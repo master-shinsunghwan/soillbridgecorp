@@ -101,7 +101,7 @@ async function load() {
     const data = await api((cases ? "cases?" : "orders?") + params);
     if (seq !== version) return;
     page = data.page;
-    const headers = cases ? ["날짜","매출거래처","매입거래처","처리진행상태","완료일","처리내용","C/S 내용","재발송운송장번호","회수운송장번호","접수자","주문일","주문금액",...fields] : ["주문일","매출처","주문금액",...fields];
+    const headers = cases ? ["날짜","처리진행상태","완료일","처리내용","C/S 내용","재발송운송장번호","회수운송장번호","접수자","주문일","주문금액",...fields] : ["주문일","매출처","주문금액",...fields];
     const csKeys={"날짜":"접수일시","처리진행상태":"처리상태","처리내용":"CS유형","C/S 내용":"처리내용"};
     const head = el("arrivalHead"); head.replaceChildren();
     const h = head.insertRow();
@@ -129,8 +129,7 @@ async function load() {
           if(k==="회수운송장번호")td.className="invoice-cell return-cell";
           if(can("ledger_edit")){td.contentEditable="plaintext-only";td.onfocus=()=>{activeField=k;activeValue=td.textContent;};td.oninput=()=>{activeValue=td.textContent;mark(item,k,activeValue);};}return td;};
         row.insertCell().textContent=String(r.created_at||"").slice(0,10);
-        row.insertCell().textContent="토스(도착보장)";
-        extraCell("매입거래처");row.insertCell().append(select);extraCell("완료일");extraCell("CS유형");
+        row.insertCell().append(select);extraCell("완료일");extraCell("CS유형");
         row.insertCell().append(note);extraCell("재발송운송장번호");extraCell("회수운송장번호");
         if (can("ledger_edit")) action.append(button("저장", async () => {
           await api("manage",{op:"edit",ledger:"cases",keys:[item],changes:{[item]:{...edits.get(item),처리상태:select.value,처리내용:note.value}}});
