@@ -31304,7 +31304,7 @@ def save_sales_report_snapshot(file_id: int, parsed: dict[str, object]) -> None:
                 )
         elif report_type == "product":
             if report_date:
-                connection.execute("DELETE FROM sales_report_product_rows WHERE report_date = ?", (report_date,))
+                connection.execute("DELETE FROM sales_report_product_rows WHERE report_date = ? AND file_id NOT IN (SELECT id FROM sales_report_uploads WHERE source_kind='toss_arrival')", (report_date,))
             elif period:
                 connection.execute(
                     "DELETE FROM sales_report_product_rows WHERE period = ? AND COALESCE(report_date, '') = ''",
@@ -32959,6 +32959,15 @@ def sales_report_detail_payload(kind: str, key: str, period: str = "") -> dict[s
                 """,
                 (f"{selected_period}%", detail_key),
             ).fetchall()
+            if is_seller and detail_key == workhub_arrival.SELLER:
+                arrival_source = """ FROM toss_arrival_orders WHERE order_day LIKE ? AND sales_hold=0
+                                     AND order_item_id NOT IN (SELECT item FROM arrival_removed) """
+                amount_units = "sum(cast(json_extract(details_json,'$.주문건수') as integer)) AS quantity"
+                ledger_rows = connection.execute("SELECT order_day AS activity_date,count(distinct order_id) AS order_count,"
+                    + amount_units + arrival_source + " GROUP BY order_day",(selected_period+"%",)).fetchall()
+                product_rows = connection.execute("SELECT order_day AS activity_date,json_extract(details_json,'$.상품명') AS product_name,"
+                    + "count(distinct order_id) AS order_count," + amount_units + arrival_source
+                    + " GROUP BY order_day,product_name ORDER BY order_day DESC,quantity DESC",(selected_period+"%",)).fetchall()
             amount_date_stats = connection.execute(
                 f"""
                 SELECT COUNT(DISTINCT rows.report_date) AS date_count,

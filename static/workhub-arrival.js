@@ -1,5 +1,5 @@
 const el = id => document.getElementById(id);
-const fields = ["주문번호","주문상품번호","상품명","옵션명","주문건수","물류사","택배사","송장번호","주문상태","구매자명","구매자 연락처","수령인명","수령인 연락처","배송지","주문요청사항"];
+const fields = ["주문번호","주문상품번호","상품명","옵션명","주문건수","물류사","택배사","송장번호","구매자명","구매자 연락처","수령인명","수령인 연락처","배송지","주문요청사항"];
 let cases, can, navigate, progress, page, version = 0, focusItem = "";
 const form = el("arrivalFilters");
 const picked=new Map(), edits=new Map(), filters=new Map();
@@ -138,6 +138,9 @@ async function load() {
       }
       [r.order_day,"토스(도착보장)",Number(r.order_amount).toLocaleString("ko-KR")+"원",...fields.map(k=>edits.get(item)?.[k]??r.details[k])].forEach((v,i)=>{
         const cell=row.insertCell(), k=fields[i-3];cell.textContent=v??"";
+        if(["구매자명","수령인명","주문요청사항"].includes(k)){
+          const width=k==="주문요청사항"?"15ch":"7em";Object.assign(cell.style,{width,maxWidth:width,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"});cell.title=v??"";
+        }
         if(i===1)cell.dataset.managementField="sales_vendor";if(k==="물류사")cell.dataset.managementField="purchase_vendor";
         if(!cases&&can("ledger_edit")&&editable.has(k)){cell.contentEditable="plaintext-only";cell.onfocus=()=>{activeField=k;activeValue=cell.textContent;};cell.oninput=()=>{activeValue=cell.textContent;mark(item,k,activeValue);row.classList.add("row-dirty");};}
       });

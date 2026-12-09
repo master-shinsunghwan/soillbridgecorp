@@ -111,6 +111,7 @@ def import_orders(c, parsed, apply, now, username):
         if apply:
             for day,(amount,qty) in delta.items():
                 if not amount and not qty:
+                    sync_products(c,day)
                     continue
                 uid = c.execute("""INSERT INTO sales_report_uploads
                     (stored_name,original_name,uploaded_at,uploaded_by,report_type,report_date,period,source_kind)
@@ -119,7 +120,23 @@ def import_orders(c, parsed, apply, now, username):
                 c.execute("""INSERT INTO sales_report_seller_rows (period,report_date,file_id,seller_name,
                     quantity,sales_amount,sales_total,profit_quantity_sales,profit_sales_amount)
                     VALUES (?,?,?,?,?,?,?,?,?)""",(day[:7],day,uid,SELLER,qty,amount,amount,qty,amount))
+                sync_products(c,day)
     return dict(counts, amount=sum(v[0] for v in delta.values()), days={k:v[0] for k,v in sorted(delta.items())})
+
+
+def sync_products(c, day):
+    uid=c.execute("SELECT min(id) FROM sales_report_uploads WHERE source_kind='toss_arrival' AND report_date=?",(day,)).fetchone()[0]
+    if uid is None:
+        return
+    c.execute("""DELETE FROM sales_report_product_rows WHERE report_date=? AND file_id IN
+                 (SELECT id FROM sales_report_uploads WHERE source_kind='toss_arrival')""",(day,))
+    c.execute("""INSERT INTO sales_report_product_rows(period,report_date,file_id,product_name,quantity,
+                 sales_amount,sales_total,profit_quantity_sales,profit_sales_amount)
+                 SELECT ?,?,?,coalesce(nullif(trim(json_extract(details_json,'$.상품명')),''),'상품명 미입력'),
+                 sum(cast(json_extract(details_json,'$.주문건수') as integer)),sum(order_amount),sum(order_amount),
+                 sum(cast(json_extract(details_json,'$.주문건수') as integer)),sum(order_amount)
+                 FROM toss_arrival_orders WHERE order_day=? AND sales_hold=0
+                 AND order_item_id NOT IN (SELECT item FROM arrival_removed) GROUP BY 4""",(day[:7],day,uid,day))
 
 
 def init(connection):
@@ -235,6 +252,7 @@ def manage(c, payload, username, now):
                     c.execute("""INSERT INTO sales_report_seller_rows(period,report_date,file_id,seller_name,
                         quantity,sales_amount,sales_total,profit_quantity_sales,profit_sales_amount) VALUES(?,?,?,?,?,?,?,?,?)""",
                         (day[:7],day,uid,SELLER,qty,amount,amount,qty,amount))
+                    sync_products(c,day)
             elif op=="edit":
                 changes=payload["changes"][key]
                 if cases:
@@ -248,6 +266,8 @@ def manage(c, payload, username, now):
                         raise ValueError("주문 원본 식별정보와 매출금액은 직접 변경할 수 없습니다.")
                     d=json.loads(r["details_json"]); d.update(changes)
                     c.execute("UPDATE toss_arrival_orders SET details_json=? WHERE order_item_id=?",(json.dumps(d,ensure_ascii=False),key))
+                    if "상품명" in changes:
+                        sync_products(c,r["order_day"])
             else:
                 raise ValueError("지원하지 않는 작업입니다.")
 
