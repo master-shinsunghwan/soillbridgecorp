@@ -21,6 +21,17 @@ function filterBox(name,label=name) {
   const box=el("arrivalColumnFilter");box.replaceChildren();box.classList.toggle("open",Boolean(name||filters.size));el("arrivalStatus").value=filters.get("처리상태")||"";
   for(const [key,val] of filters) box.append(button(((cases&&csLabels[key])||key)+": "+val+" ×",()=>{filters.delete(key);page=1;return load();}));
   if(!name)return;
+  if(cases && name==="CS유형"){
+    const select=document.createElement("select");
+    select.setAttribute("aria-label","처리내용 필터");
+    select.add(new Option("전체 처리내용",""));
+    for(const type of new Set([...progress.csTypeOptions,...el("arrivalBody").querySelectorAll("select[data-cs-type]")].map(v=>typeof v==="string"?v:v.value).concat(filters.get(name)||"").filter(Boolean))){
+      select.add(new Option(type,type));
+    }
+    select.value=filters.get(name)||"";
+    select.onchange=()=>{if(select.value)filters.set(name,select.value);else filters.delete(name);page=1;load();};
+    box.append(select);select.focus();return;
+  }
   const input=document.createElement("input");input.placeholder=label+" 필터";input.value=filters.get(name)||"";
   const apply=button("적용",()=>{if(input.value)filters.set(name,input.value);else filters.delete(name);page=1;return load();});
   input.onkeydown=e=>{if(e.key==="Enter")apply.click();};box.append(input,apply);input.focus();
@@ -121,6 +132,7 @@ async function load() {
       ck.onchange=()=>{if(ck.checked)picked.set(item,r);else picked.delete(item);row.classList.toggle("arrival-picked",ck.checked);};row.classList.toggle("arrival-picked",ck.checked);checks.push(ck);row.insertCell().append(ck);
       if (cases) {
         const select = document.createElement("select"), note = document.createElement("input");
+        select.className=note.className="arrival-cell-input";
         select.setAttribute("aria-label","처리진행상태"); note.setAttribute("aria-label","C/S 내용");
         statuses.forEach(s => select.add(new Option(s,s,false,s === (edits.get(item)?.처리상태??r.status))));
         note.value = edits.get(item)?.처리내용??r.note; note.maxLength = 4000; select.disabled = note.disabled = !can("ledger_edit");
@@ -130,8 +142,14 @@ async function load() {
           if(k==="회수운송장번호")td.className="invoice-cell return-cell";
           if(can("ledger_edit")){td.contentEditable="plaintext-only";td.onfocus=()=>{activeField=k;activeValue=td.textContent;};td.oninput=()=>{activeValue=td.textContent;mark(item,k,activeValue);};}return td;};
         row.insertCell().textContent=String(r.created_at||"").slice(0,10);
-        row.insertCell().append(select);extraCell("완료일");extraCell("CS유형");
-        row.insertCell().append(note);extraCell("재발송운송장번호");extraCell("회수운송장번호");
+        const statusCell=row.insertCell();statusCell.dataset.field="status";statusCell.append(select);extraCell("완료일");
+        const type=document.createElement("select"), currentType=edits.get(item)?.CS유형??r.extra?.CS유형??"";
+        type.className="arrival-cell-input";type.dataset.csType="";type.setAttribute("aria-label","처리내용");type.disabled=!can("ledger_edit");
+        for(const value of new Set(["",...progress.csTypeOptions,currentType]))type.add(new Option(value||"선택",value,false,value===currentType));
+        type.onfocus=()=>{activeField="CS유형";activeValue=type.value;};
+        type.onchange=()=>{activeField="CS유형";activeValue=type.value;mark(item,"CS유형",type.value);row.classList.add("row-dirty");};
+        const typeCell=row.insertCell();typeCell.dataset.field="cs_type";typeCell.append(type);
+        const noteCell=row.insertCell();noteCell.dataset.field="cs_content";noteCell.append(note);extraCell("재발송운송장번호");extraCell("회수운송장번호");
         if (can("ledger_edit")) action.append(button("저장", async () => {
           await api("manage",{op:"edit",ledger:"cases",keys:[item],changes:{[item]:{...edits.get(item),처리상태:select.value,처리내용:note.value}}});
           edits.delete(item);

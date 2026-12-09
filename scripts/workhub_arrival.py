@@ -172,7 +172,8 @@ def listing(c, cases, query, day, page, size=50, period="", filters=None):
         elif name in columns:
             predicates.append("instr(CAST("+columns[name]+" AS TEXT),?)>0")
         elif cases and name in CS_EXTRA:
-            predicates.append("instr((SELECT json_extract(details,?) FROM arrival_case_extra WHERE item=o.order_item_id),?)>0")
+            expr="(SELECT json_extract(details,?) FROM arrival_case_extra WHERE item=o.order_item_id)"
+            predicates.append(expr+"=?" if name=="CS유형" else "instr("+expr+",?)>0")
             args.append('$."' + name + '"')
         elif name in ORDER_FIELDS:
             predicates.append("instr(CAST(json_extract(o.details_json,?) AS TEXT),?)>0")

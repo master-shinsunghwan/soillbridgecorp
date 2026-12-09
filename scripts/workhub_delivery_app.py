@@ -5569,6 +5569,14 @@ HTML = r"""<!doctype html>
     #arrivalBody tr.arrival-picked td { background-color: #fff6d7; }
     #arrivalMonths button { flex: 0 0 auto; }
     #arrivalBody td[contenteditable]:focus { outline: 2px solid #2563eb; outline-offset: -2px; }
+    #arrivalBody .arrival-cell-input {
+      font: inherit; color: inherit; background: transparent; border: 0;
+      padding: 0; margin: 0; height: auto; min-height: 0; min-width: 0;
+      box-shadow: none; text-align: inherit;
+    }
+    #arrivalBody select.arrival-cell-input { width: auto; }
+    #arrivalBody input.arrival-cell-input { width: 20ch; }
+    #arrivalBody .arrival-cell-input:focus-visible { outline: 2px solid #2563eb; }
     .ledger-filter-summary strong { font-weight: 850; }
     .ledger-filter-chip {
       display: inline-flex;
@@ -26194,7 +26202,7 @@ ${kind} 안내드립니다.
         document.querySelector("#arrivalTitle").textContent = title;
         document.querySelector(cases ? "#ledgerNavGroup" : "#managementNavGroup").classList.add("open");
         arrivalLedger.open(cases, can, () => showWorkspace("arrivalCases"),
-          {showImportProgress,updateImportProgress,finishImportProgress,hideImportProgress,downloadWorkbookResponse,openWorkspaceWindow});
+          {showImportProgress,updateImportProgress,finishImportProgress,hideImportProgress,downloadWorkbookResponse,openWorkspaceWindow,csTypeOptions});
       } else if (showManagement) {
         setPageTitle("통합관리대장 관리");
         managementSearchInput.value = "";
