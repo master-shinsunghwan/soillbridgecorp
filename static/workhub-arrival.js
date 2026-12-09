@@ -101,7 +101,8 @@ async function load() {
     const data = await api((cases ? "cases?" : "orders?") + params);
     if (seq !== version) return;
     page = data.page;
-    const headers = cases ? ["날짜","처리진행상태","완료일","처리내용","C/S 내용","재발송운송장번호","회수운송장번호","접수자","주문일","주문금액",...fields] : ["주문일","매출처","주문금액",...fields];
+    const orderHeaders = ["주문일",...(cases ? [] : ["매출처"]),"주문금액",...fields];
+    const headers = [...(cases ? ["날짜","처리진행상태","완료일","처리내용","C/S 내용","재발송운송장번호","회수운송장번호"] : []),...orderHeaders];
     const csKeys={"날짜":"접수일시","처리진행상태":"처리상태","처리내용":"CS유형","C/S 내용":"처리내용"};
     const head = el("arrivalHead"); head.replaceChildren();
     const h = head.insertRow();
@@ -136,20 +137,19 @@ async function load() {
           edits.delete(item);
           el("arrivalInfo").textContent = "처리내용을 저장했습니다.";
         }));
-        row.insertCell().textContent = r.created_by;
       } else if (r.case_id || can("cs_receive")) {
         action.append(button(r.case_id ? "접수건 보기" : "CS접수", async () => {
           if (!r.case_id) await api("receive",{item});
           focusItem = item; navigate();
         }));
       }
-      [r.order_day,"토스(도착보장)",Number(r.order_amount).toLocaleString("ko-KR")+"원",...fields.map(k=>edits.get(item)?.[k]??r.details[k])].forEach((v,i)=>{
-        if(cases&&i===1)return;
-        const cell=row.insertCell(), k=fields[i-3];cell.textContent=v??"";
+      const orderValues={"주문일":r.order_day,"매출처":"토스(도착보장)","주문금액":Number(r.order_amount).toLocaleString("ko-KR")+"원"};
+      orderHeaders.forEach(k=>{
+        const cell=row.insertCell(), v=orderValues[k]??edits.get(item)?.[k]??r.details[k];cell.textContent=v??"";
         if(["구매자명","수령인명","주문요청사항"].includes(k)){
           const width=k==="주문요청사항"?"15ch":"7em";Object.assign(cell.style,{width,maxWidth:width,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"});cell.title=v??"";
         }
-        if(i===1)cell.dataset.managementField="sales_vendor";if(k==="물류사")cell.dataset.managementField="purchase_vendor";
+        if(k==="매출처")cell.dataset.managementField="sales_vendor";if(k==="물류사")cell.dataset.managementField="purchase_vendor";
         if(!cases&&can("ledger_edit")&&editable.has(k)){cell.contentEditable="plaintext-only";cell.onfocus=()=>{activeField=k;activeValue=cell.textContent;};cell.oninput=()=>{activeValue=cell.textContent;mark(item,k,activeValue);row.classList.add("row-dirty");};}
       });
       if(action.firstChild)action.firstChild.className="management-cs-button";row.append(action);
