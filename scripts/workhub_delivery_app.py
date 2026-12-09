@@ -6720,6 +6720,21 @@ HTML = r"""<!doctype html>
     .workspace-view.active .management-month-tabs {
       flex: 0 0 auto;
     }
+    #arrivalWorkspace, #arrivalWorkspace .workspace-mount, #arrivalWorkspace .management-fields {
+      min-width: 0;
+    }
+    #arrivalWorkspace .ledger-wrap {
+      overflow: scroll;
+      max-width: 100%;
+      scrollbar-gutter: stable;
+    }
+    #arrivalWorkspace .ledger-wrap::-webkit-scrollbar { width: 14px; height: 14px; }
+    #arrivalWorkspace .ledger-wrap::-webkit-scrollbar-track,
+    #arrivalWorkspace .ledger-wrap::-webkit-scrollbar-corner { background: #e8edf3; }
+    #arrivalWorkspace .ledger-wrap::-webkit-scrollbar-thumb {
+      border: 2px solid #e8edf3; border-radius: 6px; background: #627488;
+    }
+    #arrivalWorkspace .ledger-wrap::-webkit-scrollbar-thumb:hover { background: #425368; }
 
     .crm-tabs {
       display: grid;
