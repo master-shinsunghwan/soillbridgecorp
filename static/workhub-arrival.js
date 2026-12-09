@@ -101,7 +101,7 @@ async function load() {
     const data = await api((cases ? "cases?" : "orders?") + params);
     if (seq !== version) return;
     page = data.page;
-    const headers = [...(cases ? ["처리상태","처리내용","접수일시","접수자",...extras] : []),"주문일","매출처","매출 상태","주문금액",...fields];
+    const headers = [...(cases ? ["처리상태","처리내용","접수일시","접수자",...extras] : []),"주문일","매출처","주문금액",...fields];
     const head = el("arrivalHead"); head.replaceChildren();
     const h = head.insertRow();
     const all=document.createElement("input");all.type="checkbox";all.className="ledger-check";all.title="현재 페이지 전체 선택";h.insertCell().append(all);
@@ -136,8 +136,8 @@ async function load() {
           focusItem = item; navigate();
         }));
       }
-      [r.order_day,"토스(도착보장)",r.sales_hold ? "보류" : "",Number(r.order_amount).toLocaleString("ko-KR")+"원",...fields.map(k=>edits.get(item)?.[k]??r.details[k])].forEach((v,i)=>{
-        const cell=row.insertCell(), k=fields[i-4];cell.textContent=v??"";
+      [r.order_day,"토스(도착보장)",Number(r.order_amount).toLocaleString("ko-KR")+"원",...fields.map(k=>edits.get(item)?.[k]??r.details[k])].forEach((v,i)=>{
+        const cell=row.insertCell(), k=fields[i-3];cell.textContent=v??"";
         if(i===1)cell.dataset.managementField="sales_vendor";if(k==="물류사")cell.dataset.managementField="purchase_vendor";
         if(!cases&&can("ledger_edit")&&editable.has(k)){cell.contentEditable="plaintext-only";cell.onfocus=()=>{activeField=k;activeValue=cell.textContent;};cell.oninput=()=>{activeValue=cell.textContent;mark(item,k,activeValue);row.classList.add("row-dirty");};}
       });
