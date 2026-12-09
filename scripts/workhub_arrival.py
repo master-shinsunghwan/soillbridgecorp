@@ -8,6 +8,7 @@ from uuid import uuid4
 from openpyxl import load_workbook
 
 SELLER = "토스(도착보장)"
+CS_EXTRA = ("CS유형","재발송운송장번호","회수운송장번호","완료일")
 ORDER_FIELDS = ("주문일시 주문번호 주문상품번호 주문상태 택배사 송장번호 배송속성 상품명 옵션명 주문건수 물류사 구매자명 수령인명 배송지 주문요청사항 취소일시 주문금액".split()
                 + ["구매자 연락처", "수령인 연락처"])
 
@@ -79,6 +80,9 @@ def import_orders(c, parsed, apply, now, username):
             old = c.execute("SELECT * FROM toss_arrival_orders WHERE order_item_id=?", (key,)).fetchone()
             held = bool(r["취소일시"])
             if old:
+                if c.execute("SELECT 1 FROM arrival_removed WHERE item=?", (key,)).fetchone():
+                    counts["duplicate"] += 1
+                    continue
                 if old["sales_hold"] or not held:
                     counts["duplicate"] += 1
                     continue
@@ -119,6 +123,8 @@ def import_orders(c, parsed, apply, now, username):
 
 
 def init(connection):
+    connection.execute("CREATE TABLE IF NOT EXISTS arrival_case_extra(item TEXT PRIMARY KEY, details TEXT NOT NULL)")
+    connection.execute("CREATE TABLE IF NOT EXISTS arrival_removed(item TEXT PRIMARY KEY,removed_at TEXT NOT NULL)")
     connection.execute("""CREATE TABLE IF NOT EXISTS toss_arrival_orders (
         order_item_id TEXT PRIMARY KEY, order_id TEXT NOT NULL, order_day TEXT NOT NULL,
         sales_hold INTEGER NOT NULL, order_amount INTEGER NOT NULL, details_json TEXT NOT NULL)""")
@@ -128,10 +134,32 @@ def init(connection):
         note TEXT NOT NULL DEFAULT '')""")
 
 
-def listing(c, cases, query, day, page):
+def listing(c, cases, query, day, page, size=50, period="", filters=None):
+    size = size if size in (50,100,500,1000,2000,5000) else 500
     join = 'JOIN' if cases else 'LEFT JOIN'
     source = f' FROM toss_arrival_orders o {join} toss_arrival_cases s ON s.order_item_id=o.order_item_id'
-    predicates, args = [], []
+    predicates, args = ([] if cases else ["o.order_item_id NOT IN (SELECT item FROM arrival_removed)"]), []
+    if period:
+        predicates.append('substr(o.order_day,1,?)=?')
+        args.extend([len(period),period])
+    columns = {"주문일":"o.order_day","주문금액":"o.order_amount","매출 상태":"CASE WHEN o.sales_hold=1 THEN '보류' ELSE '' END",
+               "처리상태":"s.status","처리내용":"s.note","접수일시":"s.created_at","접수자":"s.created_by"}
+    for name,value in (filters or {}).items():
+        if not value:
+            continue
+        if name=="처리상태":
+            predicates.append("s.status=?")
+        elif name in columns:
+            predicates.append("instr(CAST("+columns[name]+" AS TEXT),?)>0")
+        elif cases and name in CS_EXTRA:
+            predicates.append("instr((SELECT json_extract(details,?) FROM arrival_case_extra WHERE item=o.order_item_id),?)>0")
+            args.append('$."' + name + '"')
+        elif name in ORDER_FIELDS:
+            predicates.append("instr(CAST(json_extract(o.details_json,?) AS TEXT),?)>0")
+            args.append('$."' + name + '"')
+        else:
+            continue
+        args.append(str(value))
     if day:
         predicates.append('o.order_day=?')
         args.append(day)
@@ -141,14 +169,15 @@ def listing(c, cases, query, day, page):
     if predicates:
         source += ' WHERE ' + ' AND '.join(predicates)
     total = c.execute('SELECT COUNT(*)' + source, args).fetchone()[0]
-    page = max(1, min(page, (total+49)//50))
+    page = max(1, min(page, (total+size-1)//size))
     order = 's.id DESC' if cases else 'o.order_day DESC,o.order_item_id DESC'
-    rows = c.execute('SELECT o.*,s.id AS case_id,s.status,s.note,s.created_at,s.created_by' + source
-                     + ' ORDER BY ' + order + ' LIMIT 50 OFFSET ?', [*args, 50*(page-1)])
+    rows = c.execute('SELECT o.*,s.id AS case_id,s.status,s.note,s.created_at,s.created_by,(SELECT details FROM arrival_case_extra WHERE item=o.order_item_id) AS extra' + source
+                     + ' ORDER BY ' + order + ' LIMIT ? OFFSET ?', [*args, size, size*(page-1)])
     result = []
     for row in rows:
         item = dict(row)
         item['details'] = json.loads(item.pop('details_json'))
+        item['extra'] = json.loads(item.get('extra') or '{}')
         result.append(item)
     return dict(rows=result, total=total, page=page)
 
@@ -161,8 +190,106 @@ def receive(c, item, user, now):
     return c.execute('SELECT id FROM toss_arrival_cases WHERE order_item_id=?', (item,)).fetchone()[0]
 
 
+EDIT_FIELDS = set(ORDER_FIELDS) - {"주문일시","주문번호","주문상품번호","배송속성","주문상태","취소일시","주문금액","주문건수"}
+
+
+def manage(c, payload, username, now):
+    op = payload["op"]
+    cases = payload.get("ledger") == "cases"
+    keys = list(dict.fromkeys(payload.get("keys", [])))
+    if op == "create" and not cases:
+        r = {k:str(payload.get("record", {}).get(k,"")).strip() for k in ORDER_FIELDS}
+        day = date.fromisoformat(r["주문일시"]).isoformat()
+        r.update(배송속성="도착보장",주문상태="주문완료")
+        for k in ("주문건수","주문금액"):
+            r[k] = int(r[k])
+        if not all(r[k] for k in ("주문번호","주문상품번호","상품명")) or r["주문건수"]<1 or r["주문금액"]<0:
+            raise ValueError("주문번호, 주문상품번호, 상품명, 수량 및 금액을 확인해주세요.")
+        result = import_orders(c,([(day,r)],0),True,now,username)
+        if not result["new"]:
+            raise ValueError("이미 등록된 주문상품번호입니다.")
+        return
+    if not keys or len(keys)>5000:
+        raise ValueError("대상 행을 선택해주세요.")
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        for key in keys:
+            r = c.execute("SELECT * FROM toss_arrival_orders WHERE order_item_id=?", (key,)).fetchone()
+            if not r:
+                raise ValueError("도착보장 주문이 없습니다.")
+            if op=="create" and cases:
+                receive(c,key,username,now)
+            elif op=="delete" and cases:
+                c.execute("DELETE FROM arrival_case_extra WHERE item=?", (key,))
+                c.execute("DELETE FROM toss_arrival_cases WHERE order_item_id=?", (key,))
+            elif op=="delete":
+                if not c.execute("INSERT OR IGNORE INTO arrival_removed VALUES (?,?)",(key,now)).rowcount:
+                    continue
+                if not r["sales_hold"]:
+                    day=r["order_day"]
+                    qty=-int(json.loads(r["details_json"])["주문건수"])
+                    amount=-r["order_amount"]
+                    uid=c.execute("""INSERT INTO sales_report_uploads(stored_name,original_name,uploaded_at,uploaded_by,
+                        report_type,report_date,period,source_kind) VALUES(?,?,?,?,'arrival_sale',?,?,'toss_arrival')""",
+                        ("arrival_"+uuid4().hex, SELLER+" 주문삭제",now,username,day,day[:7])).lastrowid
+                    c.execute("""INSERT INTO sales_report_seller_rows(period,report_date,file_id,seller_name,
+                        quantity,sales_amount,sales_total,profit_quantity_sales,profit_sales_amount) VALUES(?,?,?,?,?,?,?,?,?)""",
+                        (day[:7],day,uid,SELLER,qty,amount,amount,qty,amount))
+            elif op=="edit":
+                changes=payload["changes"][key]
+                if cases:
+                    old=c.execute("SELECT * FROM toss_arrival_cases WHERE order_item_id=?",(key,)).fetchone()
+                    if not old or set(changes)-{"처리상태","처리내용",*CS_EXTRA}:
+                        raise ValueError("수정할 CS 항목을 확인해주세요.")
+                    update(c,key,changes.get("처리상태",old["status"]),changes.get("처리내용",old["note"]))
+                    save_extra(c,key,changes)
+                else:
+                    if set(changes)-EDIT_FIELDS or any(not isinstance(v,str) or len(v)>4000 for v in changes.values()):
+                        raise ValueError("주문 원본 식별정보와 매출금액은 직접 변경할 수 없습니다.")
+                    d=json.loads(r["details_json"]); d.update(changes)
+                    c.execute("UPDATE toss_arrival_orders SET details_json=? WHERE order_item_id=?",(json.dumps(d,ensure_ascii=False),key))
+            else:
+                raise ValueError("지원하지 않는 작업입니다.")
+
+
+def save_extra(c,key,changes):
+    ext=c.execute("SELECT details FROM arrival_case_extra WHERE item=?",(key,)).fetchone()
+    values=json.loads(ext[0]) if ext else {}
+    values.update({k:str(changes[k] or "")[:4000] for k in CS_EXTRA if k in changes})
+    c.execute("INSERT OR REPLACE INTO arrival_case_extra VALUES (?,?)",(key,json.dumps(values,ensure_ascii=False)))
+
+
+def cs_import(c, content, apply, user, now):
+    with ZipFile(BytesIO(content)) as archive:
+        if sum(i.file_size for i in archive.infolist())>128*1024*1024:
+            raise ValueError("파일이 너무 큽니다.")
+    book=load_workbook(BytesIO(content),read_only=True,data_only=True)
+    try:
+        rows=iter(book.active.values)
+        header=next((r for r in rows if "주문상품번호" in r),())
+        if not {"주문상품번호","처리상태","처리내용"}<=set(header):
+            raise ValueError("도착보장 CS 다운로드 양식의 주문상품번호, 처리상태, 처리내용 열이 필요합니다.")
+        count=0
+        with c:
+            c.execute("BEGIN IMMEDIATE" if apply else "BEGIN")
+            for values in rows:
+                if not any(values):continue
+                r=dict(zip(header,values)); key=str(r["주문상품번호"] or "").strip()
+                if not c.execute("SELECT 1 FROM toss_arrival_orders WHERE order_item_id=?",(key,)).fetchone():
+                    raise ValueError(f"도착보장 주문을 찾을 수 없습니다: {key}")
+                status=str(r["처리상태"] or "접수");note=str(r["처리내용"] or "")
+                if status not in ('접수','처리중','완료','회수지시','회수 완료','재발송 완료','전체 처리완료') or len(note)>4000:
+                    raise ValueError(f"{key}: 처리상태 또는 처리내용을 확인해주세요.")
+                if apply:
+                    receive(c,key,user,now);update(c,key,status,note);save_extra(c,key,r)
+                count+=1
+        return {"count":count}
+    finally:
+        book.close()
+
+
 def update(c, item, status, note):
-    if status not in ('접수','처리중','완료') or not isinstance(note, str) or len(note)>4000:
+    if status not in ('접수','처리중','완료','회수지시','회수 완료','재발송 완료','전체 처리완료') or not isinstance(note, str) or len(note)>4000:
         raise ValueError('상태와 처리내용을 확인해주세요. (최대 4,000자)')
     if not c.execute('UPDATE toss_arrival_cases SET status=?,note=? WHERE order_item_id=?',
                      (status,note,item)).rowcount:

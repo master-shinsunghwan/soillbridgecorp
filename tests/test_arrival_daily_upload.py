@@ -43,3 +43,15 @@ class DailyUploadTest(unittest.TestCase):
         self.assertEqual(c.execute("SELECT SUM(sales_amount) FROM sales_report_seller_rows").fetchone()[0],3000)
         with self.assertRaises(ValueError):
             upload([dict(a,주문상품번호="")])
+        def manage(op,case=False,**kw):
+            app.manage(c,dict(op=op,ledger="cases" if case else "orders",keys=["003"],**kw),"qa","now")
+        manage("create",True)
+        manage("edit",True,changes={"003":{"처리상태":"회수 완료","회수운송장번호":"001234"}})
+        batch=app.listing(c,True,"","",1,100,"2026-12",{"회수운송장번호":"001234"})
+        self.assertEqual(batch["total"],1)
+        manage("delete")
+        manage("delete")
+        self.assertEqual(c.execute("SELECT SUM(sales_amount) FROM sales_report_seller_rows").fetchone()[0],0)
+        self.assertEqual(upload([rows[3]])["new"],0)
+        self.assertEqual(app.listing(c,True,"","",1)["total"],1)
+        self.assertEqual(app.listing(c,False,"","",1)["total"],2)
