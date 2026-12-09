@@ -32912,6 +32912,33 @@ def sales_report_detail_payload(kind: str, key: str, period: str = "") -> dict[s
 
         if detail_kind in {"seller", "supplier"}:
             is_seller = detail_kind == "seller"
+            if is_seller and detail_key == workhub_arrival.SELLER:
+                source = """ FROM toss_arrival_orders WHERE substr(order_day,1,7)=? AND sales_hold=0
+                        AND order_item_id NOT IN (SELECT item FROM arrival_removed) """
+                totals = """count(DISTINCT order_id) AS orders,
+                        sum(CAST(json_extract(details_json,'$.주문건수') AS INTEGER)) AS units,
+                        sum(order_amount) AS amount"""
+                connection.execute("BEGIN")
+                lines = connection.execute("""SELECT order_day,
+                        coalesce(nullif(trim(json_extract(details_json,'$.상품명')),''),'상품명 미입력') AS product,
+                        """ + totals + source + """ GROUP BY order_day,product
+                        ORDER BY order_day DESC,amount DESC,product""", (selected_period,)).fetchall()
+                daily = connection.execute("SELECT order_day," + totals + source +
+                        " GROUP BY order_day ORDER BY order_day DESC", (selected_period,)).fetchall()
+                month = connection.execute("SELECT " + totals + source,(selected_period,)).fetchone()
+                return {
+                    "kind": "seller", "title": f"{detail_key} · {selected_period}",
+                    "period": selected_period, "note": "주문일 기준이며 매출 보류 및 삭제 주문은 제외합니다.",
+                    "metrics": [_sales_detail_metric(label, month[key] or 0) for key,label in
+                               (("orders","주문건수"),("units","판매수량"),("amount","매출금액(원)"))],
+                    "sections": [
+                        {"title":"일자별 상품 매출","headers":["주문일","상품명","판매수량(개)","매출금액(원)"],
+                         "rows":[[r["order_day"],r["product"],r["units"],r["amount"]] for r in lines],
+                         "empty":"이 달에 매출로 반영된 도착보장 상품이 없습니다."},
+                        {"title":"일자별 합계","headers":["주문일","주문건수","판매수량(개)","매출금액(원)"],
+                         "rows":[[r["order_day"],r["orders"],r["units"],r["amount"]] for r in daily]},
+                    ],
+                }
             table_name = "sales_report_seller_rows" if is_seller else "sales_report_supplier_rows"
             name_column = "seller_name" if is_seller else "supplier_name"
             amount_column = "profit_sales_amount" if is_seller else "supply_total"
@@ -32959,15 +32986,6 @@ def sales_report_detail_payload(kind: str, key: str, period: str = "") -> dict[s
                 """,
                 (f"{selected_period}%", detail_key),
             ).fetchall()
-            if is_seller and detail_key == workhub_arrival.SELLER:
-                arrival_source = """ FROM toss_arrival_orders WHERE order_day LIKE ? AND sales_hold=0
-                                     AND order_item_id NOT IN (SELECT item FROM arrival_removed) """
-                amount_units = "sum(cast(json_extract(details_json,'$.주문건수') as integer)) AS quantity"
-                ledger_rows = connection.execute("SELECT order_day AS activity_date,count(distinct order_id) AS order_count,"
-                    + amount_units + arrival_source + " GROUP BY order_day",(selected_period+"%",)).fetchall()
-                product_rows = connection.execute("SELECT order_day AS activity_date,json_extract(details_json,'$.상품명') AS product_name,"
-                    + "count(distinct order_id) AS order_count," + amount_units + arrival_source
-                    + " GROUP BY order_day,product_name ORDER BY order_day DESC,quantity DESC",(selected_period+"%",)).fetchall()
             amount_date_stats = connection.execute(
                 f"""
                 SELECT COUNT(DISTINCT rows.report_date) AS date_count,
