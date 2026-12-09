@@ -11604,14 +11604,18 @@ HTML = r"""<!doctype html>
         </section>
       </section>
       <section class="workspace-view" id="arrivalWorkspace">
-        <div class="workspace-title" id="arrivalTitle"></div>
+        <div class="workspace-head"><div class="workspace-title" id="arrivalTitle"></div></div>
+        <div class="workspace-mount"><div class="management-fields">
         <form class="ledger-toolbar" id="arrivalFilters">
           <input type="search" aria-label="도착보장 검색" placeholder="주문번호, 상품명, 수령인 검색" name="query">
-          <input type="date" aria-label="주문일" name="day"><button class="btn" type="submit">조회</button>
+          <input type="date" aria-label="주문일" name="day"><button class="btn blue" type="submit">조회</button>
           <button class="btn" type="reset">초기화</button>
+          <button class="btn blue" id="arrivalUpload" type="button" hidden>도착보장 주문 업로드</button>
+          <input class="hidden-file-input" id="arrivalFile" type="file" accept=".xlsx">
         </form>
-        <div class="ledger-wrap" style="overflow:auto"><table style="width:max-content;min-width:100%;white-space:nowrap"><thead id="arrivalHead"></thead><tbody id="arrivalBody"></tbody></table></div>
+        <div class="ledger-wrap management-wrap"><table class="ledger-table" style="width:max-content;min-width:100%;white-space:nowrap;table-layout:auto"><thead id="arrivalHead"></thead><tbody id="arrivalBody"></tbody></table></div>
         <div class="ledger-toolbar"><button class="btn" id="arrivalPrev">이전</button><span role="status" id="arrivalInfo"></span><button class="btn" id="arrivalNext">다음</button></div>
+        </div></div>
       </section>
       <section class="workspace-view" id="managementWorkspace">
         <div class="workspace-head">
@@ -26166,7 +26170,8 @@ ${kind} 안내드립니다.
         setPageTitle(title);
         document.querySelector("#arrivalTitle").textContent = title;
         document.querySelector(cases ? "#ledgerNavGroup" : "#managementNavGroup").classList.add("open");
-        arrivalLedger.open(cases, can, () => showWorkspace("arrivalCases"));
+        arrivalLedger.open(cases, can, () => showWorkspace("arrivalCases"),
+          {showImportProgress,updateImportProgress,finishImportProgress,hideImportProgress});
       } else if (showManagement) {
         setPageTitle("통합관리대장 관리");
         managementSearchInput.value = "";
@@ -31171,7 +31176,7 @@ def save_sales_report_snapshot(file_id: int, parsed: dict[str, object]) -> None:
         elif report_type == "seller_daily_zip":
             report_dates = sorted({str(row.get("report_date") or "") for row in rows if row.get("report_date")})
             for target_date in report_dates:
-                connection.execute("DELETE FROM sales_report_seller_rows WHERE report_date = ?", (target_date,))
+                connection.execute("DELETE FROM sales_report_seller_rows WHERE report_date = ? AND file_id NOT IN (SELECT id FROM sales_report_uploads WHERE source_kind='toss_arrival')", (target_date,))
             for row in rows:
                 row_report_date = str(row.get("report_date") or report_date or "")
                 row_period = str(row.get("period") or row_report_date[:7] or period)
@@ -31211,9 +31216,9 @@ def save_sales_report_snapshot(file_id: int, parsed: dict[str, object]) -> None:
                 )
         elif report_type == "seller":
             if report_date:
-                connection.execute("DELETE FROM sales_report_seller_rows WHERE report_date = ?", (report_date,))
+                connection.execute("DELETE FROM sales_report_seller_rows WHERE report_date = ? AND file_id NOT IN (SELECT id FROM sales_report_uploads WHERE source_kind='toss_arrival')", (report_date,))
             else:
-                connection.execute("DELETE FROM sales_report_seller_rows WHERE period = ?", (period,))
+                connection.execute("DELETE FROM sales_report_seller_rows WHERE period = ? AND file_id NOT IN (SELECT id FROM sales_report_uploads WHERE source_kind='toss_arrival')", (period,))
             for row in rows:
                 connection.execute(
                     """
@@ -46276,6 +46281,20 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                     raise ValueError("삭제할 통합관리대장 행이 없습니다.")
                 deleted = delete_management_records(record_ids)
                 self.send_json({"message": f"통합관리대장 선택 주문 {deleted}건을 삭제했습니다.", "deleted": deleted})
+                return
+
+            if self.path in ("/api/arrival/upload-preview", "/api/arrival/upload"):
+                if not self.require_permission(user, "excel_upload", "도착보장 주문 업로드"):
+                    return
+                if int(self.headers.get("Content-Length", 0)) > 25*1024*1024:
+                    raise ValueError("25MB 이하 파일을 선택해주세요.")
+                field = parse_multipart(self.headers,self.rfile).get("file")
+                if not isinstance(field,tuple) or not field[0].lower().endswith(".xlsx"):
+                    raise ValueError("토스 주문내역 .xlsx 파일을 선택해주세요.")
+                parsed = workhub_arrival.read_orders(field[1])
+                with connect_db() as c:
+                    result = workhub_arrival.import_orders(c, parsed, self.path.endswith("/upload"), now_text(), user["username"])
+                self.send_json(result)
                 return
 
             if self.path in ("/api/arrival/receive", "/api/arrival/update"):
