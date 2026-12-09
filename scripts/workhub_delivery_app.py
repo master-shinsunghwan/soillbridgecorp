@@ -32989,7 +32989,7 @@ def sales_report_detail_payload(kind: str, key: str, period: str = "") -> dict[s
                     "kind": "seller", "title": f"{detail_key} · {selected_period}",
                     "period": selected_period, "note": "주문일 기준이며 매출 보류 및 삭제 주문은 제외합니다.",
                     "metrics": [_sales_detail_metric(label, month[key] or 0) for key,label in
-                               (("orders","주문건수"),("units","판매수량"),("amount","매출금액(원)"))],
+                               (("orders","주문건수"),("units","판매수량"),("amount","매출금액(원)"),("amount","손익마진(원)"))],
                     "sections": [
                         {"title":"일자별 상품 매출","headers":["주문일","상품명","판매수량(개)","매출금액(원)"],
                          "rows":[[r["order_day"],r["product"],r["units"],r["amount"]] for r in lines],

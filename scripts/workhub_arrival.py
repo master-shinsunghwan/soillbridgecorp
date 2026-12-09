@@ -117,11 +117,27 @@ def import_orders(c, parsed, apply, now, username):
                     (stored_name,original_name,uploaded_at,uploaded_by,report_type,report_date,period,source_kind)
                     VALUES (?,?,?,?,'arrival_sale',?,?,'toss_arrival')""",
                     ("arrival_"+uuid4().hex,SELLER+" "+day,now,username,day,day[:7])).lastrowid
-                c.execute("""INSERT INTO sales_report_seller_rows (period,report_date,file_id,seller_name,
-                    quantity,sales_amount,sales_total,profit_quantity_sales,profit_sales_amount)
-                    VALUES (?,?,?,?,?,?,?,?,?)""",(day[:7],day,uid,SELLER,qty,amount,amount,qty,amount))
+                write_seller(c,day,uid,qty,amount)
                 sync_products(c,day)
     return dict(counts, amount=sum(v[0] for v in delta.values()), days={k:v[0] for k,v in sorted(delta.items())})
+
+
+def write_seller(c,day,uid,qty,amount):
+    c.execute("""INSERT INTO sales_report_seller_rows(period,report_date,file_id,seller_name,
+        quantity,sales_amount,sales_total,profit_quantity_sales,profit_sales_amount,sales_margin,
+        profit_sales_margin,profit_margin,margin_rate)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (day[:7],day,uid,SELLER,qty,amount,amount,qty,amount,amount,amount,amount,100 if amount else 0))
+
+
+def backfill_margin(c):
+    ids="SELECT id FROM sales_report_uploads WHERE source_kind='toss_arrival'"
+    for table in ("sales_report_seller_rows","sales_report_product_rows"):
+        seller=table=="sales_report_seller_rows"
+        c.execute(f"""UPDATE {table} SET sales_margin=sales_amount,profit_margin=profit_sales_amount,
+            margin_rate=CASE WHEN profit_sales_amount=0 THEN 0 ELSE 100 END
+            {',profit_sales_margin=profit_sales_amount' if seller else ''}
+            WHERE file_id IN ({ids}) {'AND seller_name=?' if seller else ''}""",(SELLER,) if seller else ())
 
 
 def sync_products(c, day):
@@ -131,10 +147,11 @@ def sync_products(c, day):
     c.execute("""DELETE FROM sales_report_product_rows WHERE report_date=? AND file_id IN
                  (SELECT id FROM sales_report_uploads WHERE source_kind='toss_arrival')""",(day,))
     c.execute("""INSERT INTO sales_report_product_rows(period,report_date,file_id,product_name,quantity,
-                 sales_amount,sales_total,profit_quantity_sales,profit_sales_amount)
+                 sales_amount,sales_total,profit_quantity_sales,profit_sales_amount,sales_margin,profit_margin,margin_rate)
                  SELECT ?,?,?,coalesce(nullif(trim(json_extract(details_json,'$.상품명')),''),'상품명 미입력'),
                  sum(cast(json_extract(details_json,'$.주문건수') as integer)),sum(order_amount),sum(order_amount),
-                 sum(cast(json_extract(details_json,'$.주문건수') as integer)),sum(order_amount)
+                 sum(cast(json_extract(details_json,'$.주문건수') as integer)),sum(order_amount),
+                 sum(order_amount),sum(order_amount),case when sum(order_amount)=0 then 0 else 100 end
                  FROM toss_arrival_orders WHERE order_day=? AND sales_hold=0
                  AND order_item_id NOT IN (SELECT item FROM arrival_removed) GROUP BY 4""",(day[:7],day,uid,day))
 
@@ -258,9 +275,7 @@ def manage(c, payload, username, now):
                     uid=c.execute("""INSERT INTO sales_report_uploads(stored_name,original_name,uploaded_at,uploaded_by,
                         report_type,report_date,period,source_kind) VALUES(?,?,?,?,'arrival_sale',?,?,'toss_arrival')""",
                         ("arrival_"+uuid4().hex, SELLER+" 주문삭제",now,username,day,day[:7])).lastrowid
-                    c.execute("""INSERT INTO sales_report_seller_rows(period,report_date,file_id,seller_name,
-                        quantity,sales_amount,sales_total,profit_quantity_sales,profit_sales_amount) VALUES(?,?,?,?,?,?,?,?,?)""",
-                        (day[:7],day,uid,SELLER,qty,amount,amount,qty,amount))
+                    write_seller(c,day,uid,qty,amount)
                     sync_products(c,day)
             elif op=="edit":
                 changes=payload["changes"][key]

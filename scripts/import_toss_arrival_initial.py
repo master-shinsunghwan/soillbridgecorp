@@ -66,10 +66,8 @@ def apply(db, rows):
                 (stored_name, original_name, uploaded_at, report_type, report_date, period, source_kind)
                 VALUES (?,?,?,?,?,?,?)""", ("toss_arrival_initial_" + day, SELLER + " " + day,
                 datetime.now().isoformat(" ", timespec="seconds"), "arrival_sale", day, day[:7], "toss_arrival"))
-            c.execute("""INSERT INTO sales_report_seller_rows
-                (period,report_date,file_id,seller_name,quantity,sales_amount,sales_total,
-                profit_quantity_sales,profit_sales_amount) VALUES (?,?,?,?,?,?,?,?,?)""",
-                (day[:7], day, upload.lastrowid, SELLER, units[day], amount, amount, units[day], amount))
+            from workhub_arrival import write_seller
+            write_seller(c,day,upload.lastrowid,units[day],amount)
         actual = dict(c.execute("""SELECT order_day,SUM(order_amount) FROM toss_arrival_orders
             WHERE sales_hold=0 GROUP BY order_day"""))
         assert actual == dict(daily)

@@ -14,9 +14,9 @@ class DailyUploadTest(unittest.TestCase):
         c.executescript("""
             CREATE TABLE sales_report_uploads(id INTEGER PRIMARY KEY,stored_name,original_name,
                 uploaded_at,uploaded_by,report_type,report_date,period,source_kind);
-            CREATE TABLE sales_report_product_rows(period,report_date,file_id,product_name,quantity,sales_amount,sales_total,profit_quantity_sales,profit_sales_amount);
+            CREATE TABLE sales_report_product_rows(period,report_date,file_id,product_name,quantity,sales_amount,sales_total,profit_quantity_sales,profit_sales_amount,sales_margin,profit_margin,margin_rate);
             CREATE TABLE sales_report_seller_rows(period,report_date,file_id,seller_name,quantity,
-                sales_amount,sales_total,profit_quantity_sales,profit_sales_amount);""")
+                sales_amount,sales_total,profit_quantity_sales,profit_sales_amount,sales_margin,profit_sales_margin,profit_margin,margin_rate);""")
         day = "2026-12-09"
         a = dict(주문상품번호="001",주문번호="012",주문일시=day,주문건수=2,주문금액=3000,
                  배송속성="도착보장",주문상태="배송완료")
@@ -42,6 +42,8 @@ class DailyUploadTest(unittest.TestCase):
         cancel = [dict(a,취소일시=day,주문상태="결제취소")]
         self.assertEqual(upload(cancel)["amount"],-3000)
         self.assertEqual(upload(cancel)["amount"],0)
+        for table in ("sales_report_product_rows","sales_report_seller_rows"):
+            self.assertEqual(c.execute(f"SELECT SUM(profit_margin) FROM {table}").fetchone()[0],3000)
         self.assertEqual(c.execute("SELECT SUM(sales_amount) FROM sales_report_product_rows").fetchone()[0],3000)
         self.assertEqual(c.execute("SELECT SUM(sales_amount) FROM sales_report_seller_rows").fetchone()[0],3000)
         with self.assertRaises(ValueError):
@@ -54,6 +56,7 @@ class DailyUploadTest(unittest.TestCase):
         self.assertEqual(batch["total"],1)
         manage("delete")
         manage("delete")
+        self.assertEqual(c.execute("SELECT SUM(profit_margin) FROM sales_report_seller_rows").fetchone()[0],0)
         self.assertEqual(c.execute("SELECT SUM(sales_amount) FROM sales_report_seller_rows").fetchone()[0],0)
         self.assertEqual(upload([rows[3]])["new"],0)
         self.assertEqual(app.listing(c,True,"","",1)["total"],1)
