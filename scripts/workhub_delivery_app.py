@@ -5569,6 +5569,7 @@ HTML = r"""<!doctype html>
     #arrivalBody tr.arrival-picked td { background-color: #fff6d7; }
     #arrivalMonths button { flex: 0 0 auto; }
     #arrivalBody td[contenteditable]:focus { outline: 2px solid #2563eb; outline-offset: -2px; }
+    #ledgerBody select[data-inline-status],
     #ledgerBody select[data-inline-cs-type],
     #arrivalBody .arrival-cell-input {
       font: inherit; color: inherit; background: transparent; border: 0;
@@ -5576,6 +5577,13 @@ HTML = r"""<!doctype html>
       box-shadow: none; text-align: inherit;
     }
     #arrivalBody select.arrival-cell-input { width: auto; }
+    #ledgerBody td[data-field="status"] { background-color: #eff6ff; }
+    #ledgerBody .ledger-status-cell { min-width: 0; }
+    #ledgerBody select[data-inline-status] {
+      width: 13ch; max-width: 100%; color: #155bc8; font-weight: 750;
+      text-overflow: ellipsis; cursor: pointer;
+    }
+    #ledgerBody select[data-inline-status]:focus-visible { outline: 2px solid #2563eb; }
     #arrivalBody input.arrival-cell-input { width: 20ch; }
     #arrivalBody .arrival-cell-input:focus-visible { outline: 2px solid #2563eb; }
     .ledger-filter-summary strong { font-weight: 850; }
@@ -22333,10 +22341,11 @@ ${kind} 안내드립니다.
       if (cell.dataset.date === "1") cell.dataset.rawDate = nextValue;
       const displayValue = cellDisplayValue(nextValue, { date: cell.dataset.date === "1" });
       const valueNode = cell.querySelector(".ledger-cell-value");
-      const typeSelect = cell.querySelector("[data-inline-cs-type]");
+      const typeSelect = cell.querySelector("[data-inline-cs-type], [data-inline-status]");
       if (typeSelect) {
         if (![...typeSelect.options].some(option => option.value === nextValue)) typeSelect.add(new Option(nextValue,nextValue));
         typeSelect.value = nextValue;
+        if (typeSelect.hasAttribute("data-inline-status")) typeSelect.title = nextValue;
         return;
       }
       if (valueNode) valueNode.textContent = displayValue;
@@ -22370,9 +22379,9 @@ ${kind} 안내드립니다.
       const statusCell = row?.querySelector('[data-field="status"]');
       setEditableCellValue(statusCell, status);
       if (statusCell) statusCell.dataset.options = JSON.stringify(ledgerStatusOptions(status));
-      if (isFullyCompletedStatus(status) && row?.children?.[5] && !row.children[5].textContent.trim()) {
-        row.children[5].dataset.fullDate = todayString();
-        row.children[5].textContent = shortKoreanDate(todayString());
+      const completedCell = row?.querySelector('[data-field="completed_at"]');
+      if (isFullyCompletedStatus(status) && completedCell && !fieldValue(completedCell)) {
+        setEditableCellValue(completedCell, todayString());
       }
       updateLedgerRowCompletion(row);
       markRowDirty(row, true);
@@ -23901,7 +23910,7 @@ ${kind} 안내드립니다.
           ${editableCell({ scope: "ledger", field: "purchase_vendor", label: "매입거래처", value: csCase.purchase_vendor || csCase.vendor_name })}
           <td class="editable-cell" data-field="status" data-label="처리진행상태" data-value="${escapeHtml(statusValue)}" data-input="select" data-options="${escapeHtml(JSON.stringify(statusSelectOptions))}">
             <span class="ledger-status-cell">
-              <span class="ledger-cell-value">${escapeHtml(cellDisplayValue(statusValue))}</span>
+              <select data-inline-status aria-label="처리진행상태" title="${escapeHtml(statusValue)}" ${can("ledger_edit") ? "" : "disabled"}>${selectOptions(statusSelectOptions, statusValue)}</select>
               ${returnCheckButtonHtml}
             </span>
           </td>
@@ -28160,21 +28169,23 @@ ${kind} 안내드립니다.
       handleEditableCellNavigation("management", event);
     });
     ledgerBody.addEventListener("change", async (event) => {
-      const select = event.target.closest("[data-inline-cs-type]");
+      const select = event.target.closest("[data-inline-cs-type], [data-inline-status]");
       if (!select || !can("ledger_edit")) return;
       const cell = select.closest("td"), row = cell.closest("tr");
-      setEditableCellValue(cell, select.value);
+      const label = cell.dataset.label;
+      if (select.hasAttribute("data-inline-status")) setLedgerRowStatus(row, select.value);
+      else setEditableCellValue(cell, select.value);
       markRowDirty(row, true);
       select.disabled = true;
-      try { await saveEditedCellRow("ledger",row); notice.textContent = "처리내용을 저장했습니다."; }
-      catch (error) { notice.textContent = error.message || "처리내용을 저장하지 못했습니다."; }
+      try { await saveEditedCellRow("ledger",row); notice.textContent = label + " 저장 완료"; }
+      catch (error) { notice.textContent = error.message || label + " 저장 실패"; }
       finally { select.disabled = false; }
     });
-    ledgerBody.addEventListener("mousedown", (event) => { if (!event.target.closest("[data-inline-cs-type]")) handleSheetBodyMouseDown("ledger", event); });
+    ledgerBody.addEventListener("mousedown", (event) => { if (!event.target.closest("[data-inline-cs-type], [data-inline-status]")) handleSheetBodyMouseDown("ledger", event); });
     ledgerBody.addEventListener("mouseover", (event) => handleSheetBodyMouseOver("ledger", event));
     ledgerBody.addEventListener("mousemove", (event) => handleSheetBodyMouseOver("ledger", event));
     ledgerBody.addEventListener("click", (event) => {
-      if (event.target.closest("[data-inline-cs-type]")) return;
+      if (event.target.closest("[data-inline-cs-type], [data-inline-status]")) return;
       if (shouldSuppressSheetSelectionClick(event)) return;
       if (event.target.closest("[data-row-check]")) {
         syncLedgerSelectAll();
@@ -28204,12 +28215,12 @@ ${kind} 안내드립니다.
       }
     });
     ledgerBody.addEventListener("dblclick", (event) => {
-      if (event.target.closest("[data-inline-cs-type]")) return;
+      if (event.target.closest("[data-inline-cs-type], [data-inline-status]")) return;
       const editableCell = event.target.closest(".editable-cell[data-field]");
       if (editableCell) openCellEditor("ledger", editableCell);
     });
     ledgerBody.addEventListener("keydown", (event) => {
-      if (event.target.closest("[data-inline-cs-type]")) return;
+      if (event.target.closest("[data-inline-cs-type], [data-inline-status]")) return;
       handleEditableCellNavigation("ledger", event);
     });
     [ledgerCellApply, managementCellApply].forEach((button) => {
