@@ -42,6 +42,7 @@ import workhub_catalog_products
 import workhub_catalog_documents
 
 from delivery_text_summary import build_summary_payload
+import workhub_arrival
 from invoice_number_exporter import export_invoice_numbers, extract_invoice_rows
 from lotte_order_form_converter import convert_lotte_order_form
 from sales_vendor_summary_converter import convert_sales_vendor_workbook
@@ -11068,11 +11069,13 @@ HTML = r"""<!doctype html>
         <button class="nav-item" id="managementNavToggle" type="button" data-open="management" data-nav-tone="management">
           <span class="nav-label"><i data-lucide="database"></i> <span>통합관리대장 관리</span></span>
         </button>
+        <div class="nav-submenu"><button class="nav-subitem" data-open="management">일반</button><button class="nav-subitem" data-open="arrivalOrders">도착보장</button></div>
       </div>
       <div class="nav-group" id="ledgerNavGroup">
         <button class="nav-item" id="ledgerNavToggle" type="button" data-open="ledger" data-nav-tone="cs">
           <span class="nav-label"><i data-lucide="clipboard-check"></i> <span>CS 처리대장</span></span>
         </button>
+        <div class="nav-submenu"><button class="nav-subitem" data-open="ledger">일반</button><button class="nav-subitem" data-open="arrivalCases">도착보장</button></div>
       </div>
       <div class="nav-group" id="crmNavGroup">
         <button class="nav-item" id="crmNavToggle" type="button" data-open="crm" data-crm-nav-tab="dashboard" data-nav-tone="crm">
@@ -11599,6 +11602,16 @@ HTML = r"""<!doctype html>
             </table>
           </div>
         </section>
+      </section>
+      <section class="workspace-view" id="arrivalWorkspace">
+        <div class="workspace-title" id="arrivalTitle"></div>
+        <form class="ledger-toolbar" id="arrivalFilters">
+          <input type="search" aria-label="도착보장 검색" placeholder="주문번호, 상품명, 수령인 검색" name="query">
+          <input type="date" aria-label="주문일" name="day"><button class="btn" type="submit">조회</button>
+          <button class="btn" type="reset">초기화</button>
+        </form>
+        <div class="ledger-wrap" style="overflow:auto"><table style="width:max-content;min-width:100%;white-space:nowrap"><thead id="arrivalHead"></thead><tbody id="arrivalBody"></tbody></table></div>
+        <div class="ledger-toolbar"><button class="btn" id="arrivalPrev">이전</button><span role="status" id="arrivalInfo"></span><button class="btn" id="arrivalNext">다음</button></div>
       </section>
       <section class="workspace-view" id="managementWorkspace">
         <div class="workspace-head">
@@ -12924,6 +12937,7 @@ HTML = r"""<!doctype html>
   </div>
 
   <script type="module">
+    import { arrivalLedger } from "/static/workhub-arrival.js";
     import { createIcons, BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse } from "/lucide/dist/esm/lucide.js";
     createIcons({ icons: { BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse, "package": Package, "file-text": FileText, "file-spreadsheet": FileSpreadsheet, "folder-down": FolderDown, "truck": Truck, "search": Search, "arrow-right": ChevronRight, "log-out": LogOut, "warehouse": Warehouse } });
     function applyDaisyUiClasses() {
@@ -26105,6 +26119,8 @@ ${kind} 안내드립니다.
       updateTopbarSearchPlaceholder(mode);
       const showImport = mode === "import";
       const showManagement = mode === "management";
+      const showArrival = mode === "arrivalOrders" || mode === "arrivalCases";
+      document.querySelector("#arrivalWorkspace").classList.toggle("active", showArrival);
       const showLedger = mode === "ledger";
       const showCrm = mode === "crm";
       const showHermes = mode === "hermes";
@@ -26144,6 +26160,13 @@ ${kind} 안내드립니다.
         subtitle.textContent = "상품 상태와 재입고 일정을 관리하고 거래처 제안서에 반영합니다.";
         const frame = document.querySelector("#catalogFrame");
         if (!frame.getAttribute("src")) frame.src = "/catalog-editor";
+      } else if (showArrival) {
+        const cases = mode === "arrivalCases";
+        const title = (cases ? "CS처리대장" : "통합관리대장") + " · 도착보장";
+        setPageTitle(title);
+        document.querySelector("#arrivalTitle").textContent = title;
+        document.querySelector(cases ? "#ledgerNavGroup" : "#managementNavGroup").classList.add("open");
+        arrivalLedger.open(cases, can, () => showWorkspace("arrivalCases"));
       } else if (showManagement) {
         setPageTitle("통합관리대장 관리");
         managementSearchInput.value = "";
@@ -26454,6 +26477,7 @@ ${kind} 안내드립니다.
       closeLedgerFilter();
       dashboardContent.style.display = "none";
       if (orderWorkspace) orderWorkspace.classList.toggle("active", true);
+      document.querySelector("#arrivalWorkspace").classList.remove("active");
       if (importWorkspace) importWorkspace.classList.toggle("active", false);
       if (fileLibraryWorkspace) fileLibraryWorkspace.classList.toggle("active", false);
       managementWorkspace.classList.toggle("active", false);
@@ -26549,6 +26573,7 @@ ${kind} 안내드립니다.
           if (showWorkspace(mode) === false) return;
           return;
         }
+        if (mode === "arrivalOrders" || mode === "arrivalCases") { showWorkspace(mode); return; }
         openModal(mode);
       });
     });
@@ -36327,6 +36352,7 @@ def normalize_company_key(value: object) -> str:
 def init_db() -> None:
     connection = connect_db()
     try:
+        workhub_arrival.init(connection)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -44931,6 +44957,16 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             self.send_json({"cases": list_cs_cases(query=query, status=status, limit=limit, year=year, month=month)})
             return
 
+        if urlsplit(self.path).path in ("/api/arrival/orders", "/api/arrival/cases"):
+            params = parse_qs(urlsplit(self.path).query)
+            raw_page = params.get("page", ["1"])[0]
+            page = int(raw_page) if re.fullmatch(r"[0-9]{1,9}", raw_page) else 1
+            with connect_db() as c:
+                self.send_json(workhub_arrival.listing(c, self.path.startswith("/api/arrival/cases"),
+                    params.get("q", [""])[0][:200], params.get("day", [""])[0][:10],
+                    page))
+            return
+
         if self.path.startswith("/api/management-records"):
             parsed = urlsplit(self.path)
             params = parse_qs(parsed.query)
@@ -46240,6 +46276,20 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                     raise ValueError("삭제할 통합관리대장 행이 없습니다.")
                 deleted = delete_management_records(record_ids)
                 self.send_json({"message": f"통합관리대장 선택 주문 {deleted}건을 삭제했습니다.", "deleted": deleted})
+                return
+
+            if self.path in ("/api/arrival/receive", "/api/arrival/update"):
+                receive = self.path.endswith("/receive")
+                if not self.require_permission(user, "cs_receive" if receive else "ledger_edit", "도착보장 CS"):
+                    return
+                payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8"))
+                item = str(payload.get("item") or "")
+                with connect_db() as c:
+                    if receive:
+                        workhub_arrival.receive(c, item, user["username"], now_text())
+                    else:
+                        workhub_arrival.update(c, item, payload.get("status"), payload.get("note"))
+                self.send_json({"ok": True})
                 return
 
             if self.path == "/api/management-to-cs":
