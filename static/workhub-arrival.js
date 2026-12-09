@@ -5,7 +5,7 @@ const form = el("arrivalFilters");
 const picked=new Map(), edits=new Map(), filters=new Map();
 const editable=new Set(["상품명","옵션명","물류사","택배사","송장번호","구매자명","구매자 연락처","수령인명","수령인 연락처","배송지","주문요청사항"]);
 const statuses=["접수","처리중","회수지시","회수 완료","재발송 완료","전체 처리완료","완료"];
-const extras=["CS유형","재발송운송장번호","회수운송장번호","완료일"];
+const csLabels={"접수일시":"날짜","처리상태":"처리진행상태","CS유형":"처리내용","처리내용":"C/S 내용"};
 let activeField="", activeValue="";
 const mark=(key,field,value)=>edits.set(key,{...edits.get(key),[field]:value});
 const ledger=()=>cases?"cases":"orders";
@@ -17,11 +17,11 @@ function months() {
     b.className="management-month-tab"+(period.value===val?" active":"");box.append(b);
   }
 }
-function filterBox(name) {
+function filterBox(name,label=name) {
   const box=el("arrivalColumnFilter");box.replaceChildren();box.classList.toggle("open",Boolean(name||filters.size));el("arrivalStatus").value=filters.get("처리상태")||"";
-  for(const [key,val] of filters) box.append(button(key+": "+val+" ×",()=>{filters.delete(key);page=1;return load();}));
+  for(const [key,val] of filters) box.append(button(((cases&&csLabels[key])||key)+": "+val+" ×",()=>{filters.delete(key);page=1;return load();}));
   if(!name)return;
-  const input=document.createElement("input");input.placeholder=name+" 필터";input.value=filters.get(name)||"";
+  const input=document.createElement("input");input.placeholder=label+" 필터";input.value=filters.get(name)||"";
   const apply=button("적용",()=>{if(input.value)filters.set(name,input.value);else filters.delete(name);page=1;return load();});
   input.onkeydown=e=>{if(e.key==="Enter")apply.click();};box.append(input,apply);input.focus();
 }
@@ -101,13 +101,16 @@ async function load() {
     const data = await api((cases ? "cases?" : "orders?") + params);
     if (seq !== version) return;
     page = data.page;
-    const headers = [...(cases ? ["처리상태","처리내용","접수일시","접수자",...extras] : []),"주문일","매출처","주문금액",...fields];
+    const headers = cases ? ["날짜","매출거래처","매입거래처","처리진행상태","완료일","처리내용","C/S 내용","재발송운송장번호","회수운송장번호","접수자","주문일","주문금액",...fields] : ["주문일","매출처","주문금액",...fields];
+    const csKeys={"날짜":"접수일시","처리진행상태":"처리상태","처리내용":"CS유형","C/S 내용":"처리내용"};
     const head = el("arrivalHead"); head.replaceChildren();
     const h = head.insertRow();
     const all=document.createElement("input");all.type="checkbox";all.className="ledger-check";all.title="현재 페이지 전체 선택";h.insertCell().append(all);
     const checks=[];all.onchange=()=>checks.forEach(input=>{input.checked=all.checked;input.onchange();});
     headers.forEach(label => {const th=document.createElement("th");th.className="has-filter";const title=document.createElement("span");title.className="ledger-th-title";title.textContent=label;th.append(title);
-      if(label!=="매출처"){const b=button("▼",()=>filterBox(label));b.className="ledger-filter-trigger"+(filters.has(label)?" active":"");b.title=label+" 필터";th.append(b);}h.append(th);});
+      if(cases&&label==="재발송운송장번호")th.classList.add("invoice-head","reship-head");
+      if(cases&&label==="회수운송장번호")th.classList.add("invoice-head","return-head");
+      if(label!=="매출처"){const key=(cases&&csKeys[label])||label;const b=button("▼",()=>filterBox(key,label));b.className="ledger-filter-trigger"+(filters.has(key)?" active":"");b.title=label+" 필터";th.append(b);}h.append(th);});
     const end=document.createElement("th");end.textContent=cases?"작업":"CS접수";h.append(end);
     for (const r of data.rows) {
       const row = body.insertRow(), action = document.createElement("td"), item = r.order_item_id;
@@ -117,19 +120,24 @@ async function load() {
       ck.onchange=()=>{if(ck.checked)picked.set(item,r);else picked.delete(item);row.classList.toggle("arrival-picked",ck.checked);};row.classList.toggle("arrival-picked",ck.checked);checks.push(ck);row.insertCell().append(ck);
       if (cases) {
         const select = document.createElement("select"), note = document.createElement("input");
-        select.setAttribute("aria-label","처리상태"); note.setAttribute("aria-label","처리내용");
+        select.setAttribute("aria-label","처리진행상태"); note.setAttribute("aria-label","C/S 내용");
         statuses.forEach(s => select.add(new Option(s,s,false,s === (edits.get(item)?.처리상태??r.status))));
         note.value = edits.get(item)?.처리내용??r.note; note.maxLength = 4000; select.disabled = note.disabled = !can("ledger_edit");
         for(const [ctrl,key] of [[select,"처리상태"],[note,"처리내용"]]){ctrl.onfocus=()=>{activeField=key;activeValue=ctrl.value;};ctrl.oninput=()=>{activeValue=ctrl.value;mark(item,key,ctrl.value);};}
-        row.insertCell().append(select); row.insertCell().append(note);
+        const extraCell=k=>{const td=row.insertCell();td.textContent=edits.get(item)?.[k]??r.extra?.[k]??"";
+          if(k==="재발송운송장번호")td.className="invoice-cell reship-cell";
+          if(k==="회수운송장번호")td.className="invoice-cell return-cell";
+          if(can("ledger_edit")){td.contentEditable="plaintext-only";td.onfocus=()=>{activeField=k;activeValue=td.textContent;};td.oninput=()=>{activeValue=td.textContent;mark(item,k,activeValue);};}return td;};
+        row.insertCell().textContent=String(r.created_at||"").slice(0,10);
+        row.insertCell().textContent="토스(도착보장)";
+        extraCell("매입거래처");row.insertCell().append(select);extraCell("완료일");extraCell("CS유형");
+        row.insertCell().append(note);extraCell("재발송운송장번호");extraCell("회수운송장번호");
         if (can("ledger_edit")) action.append(button("저장", async () => {
           await api("manage",{op:"edit",ledger:"cases",keys:[item],changes:{[item]:{...edits.get(item),처리상태:select.value,처리내용:note.value}}});
           edits.delete(item);
           el("arrivalInfo").textContent = "처리내용을 저장했습니다.";
         }));
-        row.insertCell().textContent = r.created_at; row.insertCell().textContent = r.created_by;
-        for(const k of extras){const td=row.insertCell();td.textContent=edits.get(item)?.[k]??r.extra?.[k]??"";if(can("ledger_edit")){
-          td.contentEditable="plaintext-only";td.onfocus=()=>{activeField=k;activeValue=td.textContent;};td.oninput=()=>{activeValue=td.textContent;mark(item,k,activeValue);};}}
+        row.insertCell().textContent = r.created_by;
       } else if (r.case_id || can("cs_receive")) {
         action.append(button(r.case_id ? "접수건 보기" : "CS접수", async () => {
           if (!r.case_id) await api("receive",{item});
@@ -137,6 +145,7 @@ async function load() {
         }));
       }
       [r.order_day,"토스(도착보장)",Number(r.order_amount).toLocaleString("ko-KR")+"원",...fields.map(k=>edits.get(item)?.[k]??r.details[k])].forEach((v,i)=>{
+        if(cases&&i===1)return;
         const cell=row.insertCell(), k=fields[i-3];cell.textContent=v??"";
         if(["구매자명","수령인명","주문요청사항"].includes(k)){
           const width=k==="주문요청사항"?"15ch":"7em";Object.assign(cell.style,{width,maxWidth:width,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"});cell.title=v??"";
@@ -197,6 +206,7 @@ export const arrivalLedger = {open(isCases, permission, go, importProgress) {
   el("arrivalUpload").textContent=isCases?"CS처리대장 업로드":"도착보장 주문 업로드";
   cases=isCases; can=permission; navigate=go; page=1;
   form.elements.query.value=isCases ? focusItem : ""; form.elements.day.value="";form.elements.period.value="";
+  form.elements.query.placeholder=isCases?"업체명, 수령인, 상품명, 원송장, CS내용 검색":"주문번호, 상품명, 수령인 검색";
   picked.clear();edits.clear();filters.clear();activeField="";toolsBar();
   el("arrivalStatus").hidden=!cases;el("arrivalStatus").value="";
   focusItem=""; load();

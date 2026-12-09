@@ -8,7 +8,7 @@ from uuid import uuid4
 from openpyxl import load_workbook
 
 SELLER = "토스(도착보장)"
-CS_EXTRA = ("CS유형","재발송운송장번호","회수운송장번호","완료일")
+CS_EXTRA = ("CS유형","재발송운송장번호","회수운송장번호","완료일","매입거래처")
 ORDER_FIELDS = ("주문일시 주문번호 주문상품번호 주문상태 택배사 송장번호 배송속성 상품명 옵션명 주문건수 물류사 구매자명 수령인명 배송지 주문요청사항 취소일시 주문금액".split()
                 + ["구매자 연락처", "수령인 연락처"])
 
@@ -164,7 +164,10 @@ def listing(c, cases, query, day, page, size=50, period="", filters=None):
     for name,value in (filters or {}).items():
         if not value:
             continue
-        if name=="처리상태":
+        if cases and name=="매출거래처":
+            predicates.append("instr(?,?)>0")
+            args.append(SELLER)
+        elif name=="처리상태":
             predicates.append("s.status=?")
         elif name in columns:
             predicates.append("instr(CAST("+columns[name]+" AS TEXT),?)>0")
@@ -181,8 +184,13 @@ def listing(c, cases, query, day, page, size=50, period="", filters=None):
         predicates.append('o.order_day=?')
         args.append(day)
     if query:
-        predicates.append('(instr(o.details_json,?)>0 OR instr(o.order_item_id,?)>0)')
-        args.extend([query, query])
+        search = ['instr(o.details_json,?)>0','instr(o.order_item_id,?)>0']
+        args.extend([query,query])
+        if cases:
+            search.extend(['instr(s.note,?)>0','instr(?,?)>0',
+                'EXISTS(SELECT 1 FROM arrival_case_extra WHERE item=o.order_item_id AND instr(details,?)>0)'])
+            args.extend([query,SELLER,query,query])
+        predicates.append('('+' OR '.join(search)+')')
     if predicates:
         source += ' WHERE ' + ' AND '.join(predicates)
     total = c.execute('SELECT COUNT(*)' + source, args).fetchone()[0]
