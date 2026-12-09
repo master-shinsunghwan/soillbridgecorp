@@ -5569,6 +5569,7 @@ HTML = r"""<!doctype html>
     #arrivalBody tr.arrival-picked td { background-color: #fff6d7; }
     #arrivalMonths button { flex: 0 0 auto; }
     #arrivalBody td[contenteditable]:focus { outline: 2px solid #2563eb; outline-offset: -2px; }
+    #ledgerBody select[data-inline-cs-type],
     #arrivalBody .arrival-cell-input {
       font: inherit; color: inherit; background: transparent; border: 0;
       padding: 0; margin: 0; height: auto; min-height: 0; min-width: 0;
@@ -22332,6 +22333,12 @@ ${kind} 안내드립니다.
       if (cell.dataset.date === "1") cell.dataset.rawDate = nextValue;
       const displayValue = cellDisplayValue(nextValue, { date: cell.dataset.date === "1" });
       const valueNode = cell.querySelector(".ledger-cell-value");
+      const typeSelect = cell.querySelector("[data-inline-cs-type]");
+      if (typeSelect) {
+        if (![...typeSelect.options].some(option => option.value === nextValue)) typeSelect.add(new Option(nextValue,nextValue));
+        typeSelect.value = nextValue;
+        return;
+      }
       if (valueNode) valueNode.textContent = displayValue;
       else cell.textContent = displayValue;
       if ((cell.dataset.field || cell.dataset.managementField) === "quantity") applyQuantityClass(cell, nextValue);
@@ -22478,6 +22485,7 @@ ${kind} 안내드립니다.
         if (field === excludedField) return true;
         const value = String(filterValue || "").trim().toLowerCase();
         if (!value) return true;
+        if (field === "cs_type") return String(ledgerFieldValue(csCase, field)).trim().toLowerCase() === value;
         return String(ledgerFieldValue(csCase, field)).toLowerCase().includes(value);
       });
     }
@@ -22786,6 +22794,16 @@ ${kind} 안내드립니다.
     }
 
     function renderLedgerFilterOptions(field, searchText = "") {
+      if (field === "cs_type") {
+        const select = document.createElement("select");
+        select.setAttribute("aria-label","처리내용 필터");
+        select.add(new Option("전체 처리내용",""));
+        for (const type of new Set([...csTypeOptions, ...ledgerCases.map(row=>row.cs_type), ledgerFilters.cs_type].filter(Boolean))) select.add(new Option(type,type));
+        select.value = ledgerFilters.cs_type || "";
+        select.onchange = () => setLedgerFilter(select.value);
+        ledgerFilterOptions.replaceChildren(select);
+        return;
+      }
       const normalizedSearch = searchText.trim().toLowerCase();
       const values = Array.from(new Set(
         ledgerCases
@@ -22853,16 +22871,18 @@ ${kind} 안내드립니다.
       ledgerFilterTitle.textContent = `${button.dataset.label || "필터"} 필터`;
       if (ledgerFilterScope) ledgerFilterScope.textContent = "현재 불러온 CS 처리대장 데이터 기준으로 필터링합니다.";
       ledgerFilterSearch.value = ledgerFilters[activeLedgerFilterField] || "";
+      ledgerFilterSearch.hidden = ledgerFilterApply.hidden = activeLedgerFilterField === "cs_type";
       renderLedgerFilterOptions(activeLedgerFilterField, ledgerFilterSearch.value);
       const rect = button.getBoundingClientRect();
       ledgerFilterPopover.style.left = `${Math.min(rect.left, window.innerWidth - 280)}px`;
       ledgerFilterPopover.style.top = `${Math.min(rect.bottom + 6, window.innerHeight - 410)}px`;
       ledgerFilterPopover.classList.add("open");
-      ledgerFilterSearch?.focus();
-      ledgerFilterSearch.select();
+      if (activeLedgerFilterField === "cs_type") ledgerFilterOptions.querySelector("select").focus();
+      else { ledgerFilterSearch.focus(); ledgerFilterSearch.select(); }
     }
 
     function openManagementFilter(button) {
+      ledgerFilterSearch.hidden = ledgerFilterApply.hidden = false;
       activeLedgerFilterField = "";
       activeManagementFilterField = button.dataset.managementFilterButton || "";
       syncManagementColorFilterControl();
@@ -23871,7 +23891,7 @@ ${kind} 안내드립니다.
         const returnCheckButtonHtml = isFullyCompletedStatus(statusValue)
           ? ""
           : `<button class="ledger-row-return-check" type="button" data-return-check-row>회수확인</button>`;
-        const csTypeSelectOptions = ["", ...csTypeOptions];
+        const csTypeSelectOptions = [...new Set(["", ...csTypeOptions, csCase.cs_type || ""])];
         if (isLedgerCompletedCase(csCase)) row.classList.add("completed-cs");
         const displayDate = ledgerDisplayDate(csCase);
         row.innerHTML = `
@@ -23886,7 +23906,9 @@ ${kind} 안내드립니다.
             </span>
           </td>
           ${editableCell({ scope: "ledger", field: "completed_at", label: "완료일", value: csCase.completed_at, date: true, input: "date" })}
-          ${editableCell({ scope: "ledger", field: "cs_type", label: "처리내용", value: csCase.cs_type, input: "select", options: csTypeSelectOptions })}
+          <td class="editable-cell" data-field="cs_type" data-input="select" data-label="처리내용" data-value="${escapeHtml(csCase.cs_type || "")}" data-options="${escapeHtml(JSON.stringify(csTypeSelectOptions))}">
+            <select data-inline-cs-type aria-label="처리내용" ${can("ledger_edit") ? "" : "disabled"}>${csTypeSelectOptions.map(type=>`<option value="${escapeHtml(type)}" ${type === (csCase.cs_type || "") ? "selected" : ""}>${escapeHtml(type || "선택")}</option>`).join("")}</select>
+          </td>
           ${editableCell({ scope: "ledger", field: "cs_content", label: "C/S 내용", value: csCase.cs_content, align: "left", input: "textarea" })}
           ${editableCell({ scope: "ledger", field: "reship_invoice", label: "재발송운송장번호", value: csCase.reship_invoice, align: "invoice-cell reship-cell" })}
           ${editableCell({ scope: "ledger", field: "return_invoice", label: "회수운송장번호", value: csCase.return_invoice, align: "invoice-cell return-cell" })}
@@ -28137,10 +28159,22 @@ ${kind} 안내드립니다.
     managementBody.addEventListener("keydown", (event) => {
       handleEditableCellNavigation("management", event);
     });
-    ledgerBody.addEventListener("mousedown", (event) => handleSheetBodyMouseDown("ledger", event));
+    ledgerBody.addEventListener("change", async (event) => {
+      const select = event.target.closest("[data-inline-cs-type]");
+      if (!select || !can("ledger_edit")) return;
+      const cell = select.closest("td"), row = cell.closest("tr");
+      setEditableCellValue(cell, select.value);
+      markRowDirty(row, true);
+      select.disabled = true;
+      try { await saveEditedCellRow("ledger",row); notice.textContent = "처리내용을 저장했습니다."; }
+      catch (error) { notice.textContent = error.message || "처리내용을 저장하지 못했습니다."; }
+      finally { select.disabled = false; }
+    });
+    ledgerBody.addEventListener("mousedown", (event) => { if (!event.target.closest("[data-inline-cs-type]")) handleSheetBodyMouseDown("ledger", event); });
     ledgerBody.addEventListener("mouseover", (event) => handleSheetBodyMouseOver("ledger", event));
     ledgerBody.addEventListener("mousemove", (event) => handleSheetBodyMouseOver("ledger", event));
     ledgerBody.addEventListener("click", (event) => {
+      if (event.target.closest("[data-inline-cs-type]")) return;
       if (shouldSuppressSheetSelectionClick(event)) return;
       if (event.target.closest("[data-row-check]")) {
         syncLedgerSelectAll();
@@ -28170,10 +28204,12 @@ ${kind} 안내드립니다.
       }
     });
     ledgerBody.addEventListener("dblclick", (event) => {
+      if (event.target.closest("[data-inline-cs-type]")) return;
       const editableCell = event.target.closest(".editable-cell[data-field]");
       if (editableCell) openCellEditor("ledger", editableCell);
     });
     ledgerBody.addEventListener("keydown", (event) => {
+      if (event.target.closest("[data-inline-cs-type]")) return;
       handleEditableCellNavigation("ledger", event);
     });
     [ledgerCellApply, managementCellApply].forEach((button) => {
