@@ -179,36 +179,45 @@ def init(connection):
         note TEXT NOT NULL DEFAULT '')""")
 
 
-def listing(c, cases, query, day, page, size=50, period="", filters=None):
-    size = size if size in (50,100,500,1000,2000,5000) else 500
+def column_expression(name, cases, exact=False):
+    columns = {"주문일":"o.order_day", "주문금액":"o.order_amount",
+               "매출 상태":"CASE WHEN o.sales_hold=1 THEN '보류' ELSE '' END"}
+    if cases:
+        columns.update({"처리상태":"s.status", "처리내용":"s.note",
+                        "접수일시":"substr(s.created_at,1,10)" if exact else "s.created_at",
+                        "접수자":"s.created_by", "매출거래처":"'"+SELLER+"'"})
+    if name in columns:
+        return columns[name]
+    if cases and name in CS_EXTRA:
+        return "json_extract(e.details,'$.\"" + name + "\"')"
+    if name in ORDER_FIELDS:
+        return "json_extract(o.details_json,'$.\"" + name + "\"')"
+    return None
+
+
+def listing_source(cases, query, day, period, filters):
     join = 'JOIN' if cases else 'LEFT JOIN'
     source = f' FROM toss_arrival_orders o {join} toss_arrival_cases s ON s.order_item_id=o.order_item_id'
+    source += ' LEFT JOIN arrival_case_extra e ON e.item=o.order_item_id'
     predicates, args = ([] if cases else ["o.order_item_id NOT IN (SELECT item FROM arrival_removed)"]), []
     if period:
         predicates.append('substr(o.order_day,1,?)=?')
         args.extend([len(period),period])
-    columns = {"주문일":"o.order_day","주문금액":"o.order_amount","매출 상태":"CASE WHEN o.sales_hold=1 THEN '보류' ELSE '' END",
-               "처리상태":"s.status","처리내용":"s.note","접수일시":"s.created_at","접수자":"s.created_by"}
     for name,value in (filters or {}).items():
         if not value:
             continue
-        if cases and name=="매출거래처":
-            predicates.append("instr(?,?)>0")
-            args.append(SELLER)
-        elif name=="처리상태":
-            predicates.append("s.status=?")
-        elif name in columns:
-            predicates.append("instr(CAST("+columns[name]+" AS TEXT),?)>0")
-        elif cases and name in CS_EXTRA:
-            expr="(SELECT json_extract(details,?) FROM arrival_case_extra WHERE item=o.order_item_id)"
-            predicates.append(expr+"=?" if name=="CS유형" else "instr("+expr+",?)>0")
-            args.append('$."' + name + '"')
-        elif name in ORDER_FIELDS:
-            predicates.append("instr(CAST(json_extract(o.details_json,?) AS TEXT),?)>0")
-            args.append('$."' + name + '"')
-        else:
+        exact = isinstance(value, list)
+        expr = column_expression(name, cases, exact)
+        if expr is None:
             continue
-        args.append(str(value))
+        if exact:
+            if len(value)>220:
+                raise ValueError("선택한 필터 값이 너무 많습니다.")
+            predicates.append("coalesce(CAST("+expr+" AS TEXT),'') IN ("+','.join('?' for _ in value)+")")
+            args.extend(str(v) for v in value)
+        else:
+            predicates.append(expr+"=?" if name in ("처리상태","CS유형") else "instr(CAST("+expr+" AS TEXT),?)>0")
+            args.append(str(value))
     if day:
         predicates.append('o.order_day=?')
         args.append(day)
@@ -222,6 +231,23 @@ def listing(c, cases, query, day, page, size=50, period="", filters=None):
         predicates.append('('+' OR '.join(search)+')')
     if predicates:
         source += ' WHERE ' + ' AND '.join(predicates)
+    return source, args
+
+
+def filter_options(c, cases, field, query="", day="", period="", filters=None, search=""):
+    expr = column_expression(field, cases, exact=True)
+    if expr is None:
+        raise ValueError("선택할 필터 항목을 확인해주세요.")
+    source, args = listing_source(cases, query, day, period, {k:v for k,v in (filters or {}).items() if k!=field})
+    # Group before limiting so candidates include rows beyond the current page.
+    sql = "SELECT coalesce(CAST("+expr+" AS TEXT),'') AS value,COUNT(*) AS count"+source+" GROUP BY value"
+    rows = c.execute("SELECT * FROM ("+sql+") WHERE instr(lower(value),lower(?))>0 ORDER BY value LIMIT 220", [*args,search])
+    return {"options":[dict(row) for row in rows]}
+
+
+def listing(c, cases, query, day, page, size=50, period="", filters=None):
+    size = size if size in (50,100,500,1000,2000,5000) else 500
+    source, args = listing_source(cases, query, day, period, filters)
     total = c.execute('SELECT COUNT(*)' + source, args).fetchone()[0]
     page = max(1, min(page, (total+size-1)//size))
     order = 's.id DESC' if cases else 'o.order_day DESC,o.order_item_id DESC'

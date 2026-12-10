@@ -6075,6 +6075,12 @@ HTML = r"""<!doctype html>
       font-weight: 800;
     }
     .ledger-filter-option:hover { background: #eef6ff; }
+    .arrival-filter-popover { width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; }
+    .arrival-filter-popover .ledger-filter-option-list { max-height: min(230px, 45vh); }
+    .arrival-filter-popover .ledger-filter-option { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
+    .arrival-filter-popover .ledger-filter-option-count { flex: 0 0 auto; }
+    .arrival-filter-popover .ledger-filter-option[aria-pressed="true"] { background: #eff6ff; color: #155bc8; font-weight: 850; }
+    .arrival-filter-popover p { padding: 8px; font-size: 12px; }
     .ledger-filter-color {
       display: none;
       margin: -2px 0 8px;
@@ -45076,15 +45082,26 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             self.send_json({"cases": list_cs_cases(query=query, status=status, limit=limit, year=year, month=month)})
             return
 
-        if urlsplit(self.path).path in ("/api/arrival/orders", "/api/arrival/cases"):
+        if urlsplit(self.path).path in ("/api/arrival/orders", "/api/arrival/cases", "/api/arrival/filter-options"):
             params = parse_qs(urlsplit(self.path).query)
             raw_page = params.get("page", ["1"])[0]
             page = int(raw_page) if re.fullmatch(r"[0-9]{1,9}", raw_page) else 1
+            filters = {k[2:]:v[0] for k,v in params.items() if k.startswith("f:")}
+            filters.update({k[2:]:v for k,v in parse_qs(urlsplit(self.path).query, keep_blank_values=True).items() if k.startswith("x:")})
             with connect_db() as c:
+                if urlsplit(self.path).path == "/api/arrival/filter-options":
+                    try:
+                        result = workhub_arrival.filter_options(c, params.get("ledger",["orders"])[0]=="cases",
+                            params.get("field",[""])[0], params.get("q",[""])[0][:200], params.get("day",[""])[0][:10],
+                            params.get("period",[""])[0][:7], filters, params.get("search",[""])[0][:200])
+                        self.send_json(result)
+                    except ValueError as exc:
+                        self.send_json({"error":str(exc)}, status=400)
+                    return
                 self.send_json(workhub_arrival.listing(c, self.path.startswith("/api/arrival/cases"),
                     params.get("q", [""])[0][:200], params.get("day", [""])[0][:10],
                     page,int(params.get("size",["50"])[0]) if params.get("size",["50"])[0] in ("100","500","1000","2000","5000") else 50,
-                    params.get("period",[""])[0][:7],{k[2:]:v[0] for k,v in params.items() if k.startswith("f:")}))
+                    params.get("period",[""])[0][:7],filters))
             return
 
         if self.path.startswith("/api/management-records"):

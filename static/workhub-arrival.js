@@ -7,6 +7,7 @@ const editable=new Set(["상품명","옵션명","물류사","택배사","송장�
 const statuses=["접수","처리중","회수지시","회수 완료","재발송 완료","전체 처리완료","완료"];
 const csLabels={"접수일시":"날짜","처리상태":"처리진행상태","CS유형":"처리내용","처리내용":"C/S 내용"};
 let activeField="", activeValue="";
+let filterPopover=null, filterRequest=0, filterTimer;
 const mark=(key,field,value)=>edits.set(key,{...edits.get(key),[field]:value});
 const ledger=()=>cases?"cases":"orders";
 function months() {
@@ -17,25 +18,57 @@ function months() {
     b.className="management-month-tab"+(period.value===val?" active":"");box.append(b);
   }
 }
-function filterBox(name,label=name) {
-  const box=el("arrivalColumnFilter");box.replaceChildren();box.classList.toggle("open",Boolean(name||filters.size));el("arrivalStatus").value=filters.get("처리상태")||"";
-  for(const [key,val] of filters) box.append(button(((cases&&csLabels[key])||key)+": "+val+" ×",()=>{filters.delete(key);page=1;return load();}));
-  if(!name)return;
-  if(cases && name==="CS유형"){
-    const select=document.createElement("select");
-    select.setAttribute("aria-label","처리내용 필터");
-    select.add(new Option("전체 처리내용",""));
-    for(const type of new Set([...progress.csTypeOptions,...el("arrivalBody").querySelectorAll("select[data-cs-type]")].map(v=>typeof v==="string"?v:v.value).concat(filters.get(name)||"").filter(Boolean))){
-      select.add(new Option(type,type));
-    }
-    select.value=filters.get(name)||"";
-    select.onchange=()=>{if(select.value)filters.set(name,select.value);else filters.delete(name);page=1;load();};
-    box.append(select);select.focus();return;
-  }
-  const input=document.createElement("input");input.placeholder=label+" 필터";input.value=filters.get(name)||"";
-  const apply=button("적용",()=>{if(input.value)filters.set(name,input.value);else filters.delete(name);page=1;return load();});
-  input.onkeydown=e=>{if(e.key==="Enter")apply.click();};box.append(input,apply);input.focus();
+function filterBox() {
+  const box=el("arrivalColumnFilter");box.replaceChildren();box.classList.toggle("open",Boolean(filters.size));el("arrivalStatus").value=filters.get("처리상태")||"";
+  for(const [key,val] of filters) box.append(button(((cases&&csLabels[key])||key)+": "+(val||"(빈 값)")+" ×",()=>{filters.delete(key);page=1;return load();}));
 }
+function closeColumnFilter() {
+  ++filterRequest;clearTimeout(filterTimer);filterPopover?.remove();filterPopover=null;
+}
+function openColumnFilter(name,label,anchor) {
+  closeColumnFilter();
+  const box=document.createElement("div"), title=document.createElement("div"), search=document.createElement("input"),
+    scope=document.createElement("div"), list=document.createElement("div"), actions=document.createElement("div");
+  box.className="ledger-filter-popover arrival-filter-popover open";box.setAttribute("role","dialog");box.setAttribute("aria-label",label+" 필터");
+  title.className="ledger-filter-title";title.textContent=label+" 필터";
+  search.className="ledger-filter-search";search.type="search";search.maxLength=200;search.placeholder="검색어 입력";search.setAttribute("aria-label",label+" 목록 검색");
+  scope.className="ledger-filter-scope";scope.textContent=form.elements.period.value||"전체 기간";
+  list.className="ledger-filter-option-list";actions.className="ledger-filter-actions";
+  actions.append(button("현재 초기화",()=>{filters.delete(name);page=1;closeColumnFilter();return load();}),
+    button("전체 초기화",()=>{filters.clear();page=1;closeColumnFilter();return load();}),
+    button("닫기",closeColumnFilter));
+  box.append(title,search,scope,list,actions);document.body.append(box);filterPopover=box;
+  const rect=anchor.getBoundingClientRect();
+  box.style.left=Math.max(8,Math.min(rect.left,innerWidth-box.offsetWidth-8))+"px";
+  box.style.top=Math.max(8,Math.min(rect.bottom+4,innerHeight-box.offsetHeight-8))+"px";
+  const showMessage=text=>{list.replaceChildren();const p=document.createElement("p");p.textContent=text;list.append(p);};
+  const render=async()=>{
+    const request=++filterRequest;
+    showMessage("목록을 불러오는 중입니다.");
+    const params=new URLSearchParams({ledger:ledger(),field:name,q:form.elements.query.value,
+      day:form.elements.day.value,period:form.elements.period.value,search:search.value});
+    for(const [k,v] of filters)if(k!==name)params.set("x:"+k,v);
+    try{
+      const data=await api("filter-options?"+params);
+      if(filterPopover!==box||request!==filterRequest)return;
+      list.replaceChildren();
+      for(const item of data.options){
+        const option=button(item.value||"(빈 값)",()=>{filters.set(name,item.value);page=1;closeColumnFilter();return load();});
+        option.className="ledger-filter-option";option.title=item.value||"(빈 값)";
+        option.setAttribute("aria-pressed",String(filters.has(name)&&filters.get(name)===item.value));
+        const count=document.createElement("span");count.className="ledger-filter-option-count";count.textContent=item.count.toLocaleString("ko-KR")+"건";option.append(count);list.append(option);
+      }
+      if(!data.options.length)showMessage("표시할 값이 없습니다.");
+      box.style.top=Math.max(8,Math.min(rect.bottom+4,innerHeight-box.offsetHeight-8))+"px";
+    }catch(error){if(filterPopover===box&&request===filterRequest)showMessage(error.message);}
+  };
+  search.oninput=()=>{++filterRequest;clearTimeout(filterTimer);filterTimer=setTimeout(render,160);};
+  search.onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};
+  search.focus();render();
+}
+document.addEventListener("pointerdown",e=>{if(filterPopover&&!filterPopover.contains(e.target))closeColumnFilter();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&filterPopover){closeColumnFilter();e.preventDefault();}});
+window.addEventListener("resize",closeColumnFilter);
 function toolsBar(){
   const box=el("arrivalActions");box.replaceChildren();
   const add=(label,fn,danger=false)=>{const b=button(label,fn);b.className="workspace-button"+(danger?" danger":"");box.append(b);};
@@ -102,13 +135,14 @@ async function api(path, data) {
   return res.json();
 }
 async function load() {
+  closeColumnFilter();
   const seq = ++version, body = el("arrivalBody");
   body.replaceChildren(); el("arrivalInfo").textContent = "조회 중";
   try {
     const size=Number(form.elements.size.value);
     months();filterBox();
     const params = new URLSearchParams({q:form.elements.query.value,day:form.elements.day.value,period:form.elements.period.value,size,page});
-    for(const [k,v] of filters)params.set("f:"+k,v);
+    for(const [k,v] of filters)params.set("x:"+k,v);
     const data = await api((cases ? "cases?" : "orders?") + params);
     if (seq !== version) return;
     page = data.page;
@@ -122,7 +156,7 @@ async function load() {
     headers.forEach(label => {const th=document.createElement("th");th.className="has-filter";const title=document.createElement("span");title.className="ledger-th-title";title.textContent=label;th.append(title);
       if(cases&&label==="재발송운송장번호")th.classList.add("invoice-head","reship-head");
       if(cases&&label==="회수운송장번호")th.classList.add("invoice-head","return-head");
-      if(label!=="매출처"){const key=(cases&&csKeys[label])||label;const b=button("▼",()=>filterBox(key,label));b.className="ledger-filter-trigger"+(filters.has(key)?" active":"");b.title=label+" 필터";th.append(b);}h.append(th);});
+      if(label!=="매출처"){const key=(cases&&csKeys[label])||label;const b=button("▼",()=>openColumnFilter(key,label,b));b.className="ledger-filter-trigger"+(filters.has(key)?" active":"");b.title=label+" 필터";b.setAttribute("aria-label",label+" 필터");b.setAttribute("aria-haspopup","dialog");th.append(b);}h.append(th);});
     const end=document.createElement("th");end.textContent=cases?"작업":"CS접수";h.append(end);
     for (const r of data.rows) {
       const row = body.insertRow(), action = document.createElement("td"), item = r.order_item_id;
