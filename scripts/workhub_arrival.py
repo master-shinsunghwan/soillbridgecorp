@@ -1,6 +1,6 @@
 import json
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 from io import BytesIO
 from zipfile import ZipFile, BadZipFile
@@ -9,6 +9,7 @@ from uuid import uuid4
 from openpyxl import load_workbook
 
 SELLER = "토스(도착보장)"
+FINAL_CS_STATUSES = ("완료", "전체 처리완료")
 CS_EXTRA = ("CS유형","재발송운송장번호","회수운송장번호","완료일","매입거래처")
 ORDER_FIELDS = ("주문일시 주문번호 주문상품번호 주문상태 택배사 송장번호 배송속성 상품명 옵션명 주문건수 물류사 구매자명 수령인명 배송지 주문요청사항 취소일시 주문금액".split()
                 + ["구매자 연락처", "수령인 연락처"])
@@ -184,6 +185,10 @@ def column_expression(name, cases, exact=False):
                "매출 상태":"CASE WHEN o.sales_hold=1 THEN '보류' ELSE '' END"}
     if cases:
         columns.update({"처리상태":"s.status", "처리내용":"s.note",
+                        "날짜":"""CASE WHEN s.status IN ('완료','전체 처리완료')
+                            AND coalesce(json_extract(e.details,'$."완료일"'),'')!=''
+                            THEN substr(json_extract(e.details,'$."완료일"'),1,10)
+                            ELSE substr(s.created_at,1,10) END""",
                         "접수일시":"substr(s.created_at,1,10)" if exact else "s.created_at",
                         "접수자":"s.created_by", "매출거래처":"'"+SELLER+"'"})
     if name in columns:
@@ -251,7 +256,8 @@ def listing(c, cases, query, day, page, size=50, period="", filters=None):
     total = c.execute('SELECT COUNT(*)' + source, args).fetchone()[0]
     page = max(1, min(page, (total+size-1)//size))
     order = 's.id DESC' if cases else 'o.order_day DESC,o.order_item_id DESC'
-    rows = c.execute('SELECT o.*,s.id AS case_id,s.status,s.note,s.created_at,s.created_by,(SELECT details FROM arrival_case_extra WHERE item=o.order_item_id) AS extra' + source
+    rows = c.execute('SELECT o.*,s.id AS case_id,s.status,s.note,s.created_at,s.created_by,(SELECT details FROM arrival_case_extra WHERE item=o.order_item_id) AS extra,'
+                     + column_expression("날짜",True) + ' AS display_date' + source
                      + ' ORDER BY ' + order + ' LIMIT ? OFFSET ?', [*args, size, size*(page-1)])
     result = []
     for row in rows:
@@ -320,8 +326,9 @@ def manage(c, payload, username, now):
                     old=c.execute("SELECT * FROM toss_arrival_cases WHERE order_item_id=?",(key,)).fetchone()
                     if not old or set(changes)-{"처리상태","처리내용",*CS_EXTRA}:
                         raise ValueError("수정할 CS 항목을 확인해주세요.")
-                    update(c,key,changes.get("처리상태",old["status"]),changes.get("처리내용",old["note"]))
                     save_extra(c,key,changes)
+                    update(c,key,changes.get("처리상태",old["status"]),changes.get("처리내용",old["note"]),
+                           completion_date=changes.get("완료일"))
                 else:
                     if set(changes)-EDIT_FIELDS or any(not isinstance(v,str) or len(v)>4000 for v in changes.values()):
                         raise ValueError("주문 원본 식별정보와 매출금액은 직접 변경할 수 없습니다.")
@@ -362,16 +369,29 @@ def cs_import(c, content, apply, user, now):
                 if status not in ('접수','처리중','완료','회수지시','회수 완료','재발송 완료','전체 처리완료') or len(note)>4000:
                     raise ValueError(f"{key}: 처리상태 또는 처리내용을 확인해주세요.")
                 if apply:
-                    receive(c,key,user,now);update(c,key,status,note);save_extra(c,key,r)
+                    receive(c,key,user,now)
+                    save_extra(c,key,r)
+                    update(c,key,status,note,completion_date=r.get("완료일"))
                 count+=1
         return {"count":count}
     finally:
         book.close()
 
 
-def update(c, item, status, note):
+def update(c, item, status, note, *, completion_date=None):
     if status not in ('접수','처리중','완료','회수지시','회수 완료','재발송 완료','전체 처리완료') or not isinstance(note, str) or len(note)>4000:
         raise ValueError('상태와 처리내용을 확인해주세요. (최대 4,000자)')
-    if not c.execute('UPDATE toss_arrival_cases SET status=?,note=? WHERE order_item_id=?',
-                     (status,note,item)).rowcount:
+    old = c.execute('SELECT status FROM toss_arrival_cases WHERE order_item_id=?',(item,)).fetchone()
+    if not old:
         raise ValueError('접수된 도착보장 CS가 없습니다.')
+    completed = None
+    if status in FINAL_CS_STATUSES:
+        if completion_date:
+            completed = date.fromisoformat(str(completion_date)[:10]).isoformat()
+        elif old[0] not in FINAL_CS_STATUSES:
+            completed = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=9))).date().isoformat()
+    elif old[0] in FINAL_CS_STATUSES:
+        completed = ""
+    c.execute('UPDATE toss_arrival_cases SET status=?,note=? WHERE order_item_id=?',(status,note,item))
+    if completed is not None:
+        save_extra(c,item,{"완료일":completed})

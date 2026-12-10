@@ -1,9 +1,11 @@
 import importlib.util
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import sqlite3
 import unittest
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from scripts import workhub_arrival as arrival
@@ -26,7 +28,7 @@ class ArrivalFilterBrowserTests(unittest.TestCase):
             c.execute("INSERT INTO toss_arrival_orders VALUES (?,?,?,?,?,?)",
                       (str(i), "O"+str(i), "2026-12-01" if early else "2026-12-10", 0, 1000,
                        json.dumps(detail, ensure_ascii=False)))
-        arrival.receive(c, "120", "tester", "2026-12-10 09:00:00")
+        arrival.receive(c, "120", "tester", "2026-12-09 09:00:00")
         arrival.save_extra(c, "120", {"CS유형": "불량반품"})
         c.commit()
         source = (ROOT / "scripts/workhub_delivery_app.py").read_text(encoding="utf-8")
@@ -47,7 +49,12 @@ class ArrivalFilterBrowserTests(unittest.TestCase):
             filters = {k[2:]: v for k, v in params.items() if k.startswith("x:")}
             if parsed.path.startswith("/api/arrival/"):
                 calls.append(parsed.path)
-                if parsed.path.endswith("filter-options"):
+                if parsed.path.endswith("/manage"):
+                    with patch.object(arrival,"datetime",wraps=datetime) as clock:
+                        clock.now.return_value=datetime(2026,12,9,15,30,tzinfo=timezone.utc)
+                        arrival.manage(c,json.loads(route.request.post_data),"tester","now")
+                    data={"ok":True}
+                elif parsed.path.endswith("filter-options"):
                     data = arrival.filter_options(c, value("ledger")=="cases", value("field"),
                         value("q"), value("day"), value("period"), filters, value("search"))
                 else:
@@ -117,6 +124,20 @@ class ArrivalFilterBrowserTests(unittest.TestCase):
                 expect(page.get_by_role("dialog").get_by_title("접수", exact=True)).to_be_visible()
                 page.screenshot(path=str(output / "arrival-filter-desktop.png"))
                 self.assertIn("/api/arrival/filter-options", calls)
+                page.evaluate('arrivalLedger.open(true,p=>p==="ledger_edit",()=>{},{csTypeOptions:[]})')
+                status=page.get_by_role("combobox",name="처리진행상태",exact=True)
+                status.select_option("전체 처리완료")
+                expect(page.locator('[data-arrival-field="완료일"]')).to_have_text("2026-12-10")
+                expect(page.locator('[data-field="display_date"]')).to_have_text("2026-12-10")
+                expect(page.locator('[data-field="display_date"]')).to_have_attribute("title","접수일: 2026-12-09")
+                page.get_by_role("button",name="날짜 필터",exact=True).click()
+                expect(page.get_by_role("dialog").get_by_title("2026-12-10",exact=True)).to_be_visible()
+                page.keyboard.press("Escape")
+                page.reload()
+                page.evaluate('arrivalLedger.open(true,()=>false,()=>{},{csTypeOptions:[]})')
+                expect(page.get_by_role("combobox",name="처리진행상태",exact=True)).to_have_value("전체 처리완료")
+                expect(page.locator('[data-arrival-field="완료일"]')).to_have_text("2026-12-10")
+                page.screenshot(path=str(output / "arrival-completion-date.png"))
                 self.assertEqual(errors, [])
             finally:
                 browser.close()
