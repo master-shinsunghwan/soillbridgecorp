@@ -37,10 +37,16 @@ class DailyUploadTest(unittest.TestCase):
         self.assertEqual(preview, upload(rows))
         self.assertEqual((preview["new"],preview["held"],preview["excluded"],preview["days"]),
                          (3,1,2,{day:3000,"2026-12-08":3000}))
-        self.assertEqual(upload(rows)["amount"],0)
+        self.assertEqual([(r["day"],r["quantity"],r["unit_price"],r["amount"]) for r in preview["products"]],
+                         [("2026-12-08",2,1500,3000),(day,2,1500,3000)])
+        self.assertEqual(upload(rows)["products"],[])
+        price_check=upload([dict(a,주문상품번호=str(i+10),주문금액=p) for i,p in enumerate((2000,2000,3000))],False)
+        self.assertEqual([(r["quantity"],r["unit_price"]) for r in price_check["products"]],[(4,1000),(2,1500)])
         self.assertEqual(c.execute("SELECT SUM(sales_amount) FROM sales_report_product_rows").fetchone()[0],6000)
         cancel = [dict(a,취소일시=day,주문상태="결제취소")]
-        self.assertEqual(upload(cancel)["amount"],-3000)
+        reversal=upload(cancel)
+        self.assertEqual(reversal["amount"],-3000)
+        self.assertEqual((reversal["products"][0]["quantity"],reversal["products"][0]["kind"]),(-2,"취소"))
         self.assertEqual(upload(cancel)["amount"],0)
         for table in ("sales_report_product_rows","sales_report_seller_rows"):
             self.assertEqual(c.execute(f"SELECT SUM(profit_margin) FROM {table}").fetchone()[0],3000)

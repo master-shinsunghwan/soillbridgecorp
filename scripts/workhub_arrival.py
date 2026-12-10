@@ -1,6 +1,7 @@
 import json
 from collections import Counter, defaultdict
 from datetime import date
+from fractions import Fraction
 from io import BytesIO
 from zipfile import ZipFile, BadZipFile
 from uuid import uuid4
@@ -62,6 +63,14 @@ def import_orders(c, parsed, apply, now, username):
     rows, excluded = parsed
     counts = Counter(new=0, duplicate=0, held=0, changed=0, excluded=excluded)
     delta = defaultdict(lambda: [0,0])
+    products = defaultdict(lambda: [0,0])
+    def record(day, row, amount, qty, sign):
+        delta[day][0] += sign * amount
+        delta[day][1] += sign * qty
+        price = Fraction(amount, qty) if qty else None
+        key = (day, str(row.get("상품명") or "상품명 미입력"), str(row.get("옵션명") or ""), sign, price)
+        products[key][0] += sign * qty
+        products[key][1] += sign * amount
     seen = {}
     # Plan each key once, giving a cancellation in the same workbook precedence.
     for day,r in rows:
@@ -88,8 +97,7 @@ def import_orders(c, parsed, apply, now, username):
                     continue
                 saved = json.loads(old["details_json"])
                 day = old["order_day"]
-                delta[day][0] -= old["order_amount"]
-                delta[day][1] -= int(saved["주문건수"])
+                record(day,saved,old["order_amount"],int(saved["주문건수"]),-1)
                 saved.update(취소일시=r["취소일시"], 주문상태=r["주문상태"])
                 if apply:
                     c.execute("UPDATE toss_arrival_orders SET sales_hold=1,details_json=? WHERE order_item_id=?",
@@ -103,8 +111,7 @@ def import_orders(c, parsed, apply, now, username):
             if held:
                 counts["held"] += 1
             else:
-                delta[day][0] += r["주문금액"]
-                delta[day][1] += r["주문건수"]
+                record(day,r,r["주문금액"],r["주문건수"],1)
             if apply:
                 c.execute("INSERT INTO toss_arrival_orders VALUES (?,?,?,?,?,?)",
                           (key,r["주문번호"],day,int(held),r["주문금액"],json.dumps(r, ensure_ascii=False,default=str)))
@@ -119,7 +126,11 @@ def import_orders(c, parsed, apply, now, username):
                     ("arrival_"+uuid4().hex,SELLER+" "+day,now,username,day,day[:7])).lastrowid
                 write_seller(c,day,uid,qty,amount)
                 sync_products(c,day)
-    return dict(counts, amount=sum(v[0] for v in delta.values()), days={k:v[0] for k,v in sorted(delta.items())})
+    lines = [dict(day=day, product=name, option=option, kind="판매" if sign==1 else "취소",
+                  quantity=qty, unit_price=float(price) if price is not None else None, amount=amount)
+             for (day,name,option,sign,price),(qty,amount) in products.items()]
+    lines.sort(key=lambda r:(r["day"],r["product"],r["option"],r["kind"],r["unit_price"] or 0))
+    return dict(counts, amount=sum(v[0] for v in delta.values()), days={k:v[0] for k,v in sorted(delta.items())}, products=lines)
 
 
 def write_seller(c,day,uid,qty,amount):

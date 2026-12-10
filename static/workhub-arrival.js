@@ -184,6 +184,31 @@ form.onreset = () => { page=1; filters.clear();picked.clear();setTimeout(load,0)
 el("arrivalPrev").onclick = () => { page--; load(); };
 el("arrivalNext").onclick = () => { page++; load(); };
 el("arrivalUpload").onclick = () => el("arrivalFile").click();
+function showSalesSlip(result, filename) {
+  const dlg=document.createElement("dialog"), title=document.createElement("h3"), meta=document.createElement("p");
+  dlg.className="arrival-sales-slip"; dlg.setAttribute("aria-labelledby","arrivalSlipTitle");
+  title.id="arrivalSlipTitle"; title.textContent="ERP 입력용 상품별 판매 내역";
+  const rows=result.products||[], headers=["주문일","구분","상품명","옵션명","판매수량","단가(원)","금액(원)"];
+  const values=rows.map(r=>[r.day,r.kind,r.product,r.option,r.quantity,r.unit_price??"확인 필요",r.amount]);
+  meta.textContent=filename+" · "+rows.length+"줄 · 합계 "+result.amount.toLocaleString("ko-KR")+"원";
+  const scroll=document.createElement("div"), table=document.createElement("table");
+  const head=table.createTHead().insertRow();
+  for(const label of headers){const th=document.createElement("th");th.textContent=label;head.append(th);}
+  const body=table.createTBody();
+  for(const valuesRow of values){
+    const tr=body.insertRow();
+    for(const value of valuesRow)tr.insertCell().textContent=typeof value==="number"?value.toLocaleString("ko-KR",{maximumFractionDigits:6}):value;
+  }
+  if(!rows.length){const cell=body.insertRow().insertCell();cell.colSpan=headers.length;cell.textContent="이번 업로드에서 반영된 매출이 없습니다.";}
+  const copy=button("표 복사",async()=>{
+    const clean=v=>String(v).replace(/[\t\r\n]+/g," ");
+    await navigator.clipboard.writeText([headers,...values].map(row=>row.map(clean).join("\t")).join("\n"));
+    copy.textContent="복사 완료";
+  });
+  copy.disabled=!rows.length;
+  scroll.append(table);dlg.append(title,meta,scroll,copy,button("닫기",()=>dlg.close()));
+  dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();
+}
 el("arrivalFile").onchange = async event => {
   const input = event.target, file = input.files[0];
   if (!file) return;
@@ -205,7 +230,7 @@ el("arrivalFile").onchange = async event => {
       progress.updateImportProgress("saving");const saved=await submit("cs-upload");progress.finishImportProgress("done",saved.count+"건 저장");await load();return;
     }
     const preview = await submit("upload-preview");
-    if (!preview.new && !preview.changed) { progress.finishImportProgress("done","변경 없음 · "+describe(preview)); return; }
+    if (!preview.new && !preview.changed) { progress.finishImportProgress("done","변경 없음 · "+describe(preview)); showSalesSlip(preview,file.name); return; }
     progress.updateImportProgress("confirm");
     const days = Object.entries(preview.days).map(([day, amount]) => day+"   "+amount.toLocaleString("ko-KR")+"원");
     if (!window.confirm([describe(preview),...days,"주문 장부와 일자별 매출을 저장할까요?"].join("\n"))) {
@@ -214,6 +239,7 @@ el("arrivalFile").onchange = async event => {
     progress.updateImportProgress("saving");
     const result = await submit("upload");
     progress.finishImportProgress("done",describe(result));
+    showSalesSlip(result,file.name);
     await load();
   } catch(e) { progress.finishImportProgress("error", e.message); }
   finally { el("arrivalUpload").disabled = false; }

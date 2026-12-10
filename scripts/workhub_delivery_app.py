@@ -5585,6 +5585,15 @@ HTML = r"""<!doctype html>
     }
     #ledgerBody select[data-inline-status]:focus-visible { outline: 2px solid #2563eb; }
     #arrivalBody input.arrival-cell-input { width: 20ch; }
+    .arrival-sales-slip { width: min(960px, 94vw); max-height: 88vh; padding: 18px; border: 1px solid #cbd5e1; border-radius: 8px; color: #162337; }
+    .arrival-sales-slip::backdrop { background: rgb(16 30 45 / 32%); }
+    .arrival-sales-slip h3 { margin: 0; }
+    .arrival-sales-slip > div { overflow: auto; max-height: 54vh; margin-bottom: 12px; }
+    .arrival-sales-slip table { width: 100%; border-spacing: 0; font-size: 13px; }
+    .arrival-sales-slip th, .arrival-sales-slip td { padding: 7px; text-align: left; border-bottom: 1px solid #dce3ec; }
+    .arrival-sales-slip th { position: sticky; top: 0; background: #edf3fa; white-space: nowrap; }
+    .arrival-sales-slip :is(th,td):nth-child(n+5) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .arrival-sales-slip button { margin-right: 6px; }
     #arrivalBody .arrival-cell-input:focus-visible { outline: 2px solid #2563eb; }
     .ledger-filter-summary strong { font-weight: 850; }
     .ledger-filter-chip {
