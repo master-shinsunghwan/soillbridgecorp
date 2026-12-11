@@ -10,6 +10,7 @@ from pathlib import Path
 from workhub_product_search_edits import EditConflict, EditStore, effective
 
 DATABASE_NAME = "product_search.sqlite"
+PROPOSAL_PRICES_NAME = "product_search_soilbridge_proposal.json"
 IMAGE_ROUTE = re.compile(r"/api/product-search/(media|edited-image)/([a-f0-9]{64}|[0-9]{1,16})(/thumb)?")
 HTML = Path(__file__).resolve().parents[1] / "static" / "product-search" / "index.html"
 
@@ -18,9 +19,25 @@ def open_readonly(path):
     return closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True))
 
 
+def load_proposal_prices(config):
+    try:
+        return json.loads((config / PROPOSAL_PRICES_NAME).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def include_proposal_price(item, proposal_prices):
+    quote = proposal_prices.get(item["code"])
+    if quote is not None:
+        item["soilbridgeQuote"] = quote
+    return item
+
+
 def load_items(config):
+    proposal_prices = load_proposal_prices(config)
     with open_readonly(config / DATABASE_NAME) as conn:
-        return [json.loads(line) for (line,) in conn.execute("SELECT data FROM products ORDER BY rowid")]
+        return [include_proposal_price(json.loads(line), proposal_prices)
+                for (line,) in conn.execute("SELECT data FROM products ORDER BY rowid")]
 
 
 def load_item(config, code):
@@ -28,7 +45,7 @@ def load_item(config, code):
         return None
     with open_readonly(config / DATABASE_NAME) as conn:
         row = conn.execute("SELECT data FROM products WHERE code=?", (code,)).fetchone()
-    return json.loads(row[0]) if row else None
+    return include_proposal_price(json.loads(row[0]), load_proposal_prices(config)) if row else None
 
 
 def cost_key(value):

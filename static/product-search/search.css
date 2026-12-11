@@ -72,6 +72,7 @@ body{font-family:Pretendard,"Malgun Gothic",system-ui,sans-serif}
 .C .detail-body .detailsub{color:#647068;margin:0;font-size:13px}
 .price-summary{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:14px;padding:15px 0 0}
 .quoted-unit{text-align:right}
+.quoted-unit .quote-note{white-space:pre-line;overflow-wrap:anywhere;color:#52645b;font-size:13px;line-height:1.35;margin-top:4px}
 .quoted-unit>small{font-size:13px;color:#365d4c;font-weight:630}.quote-price{font-size:clamp(28px,2.6vw,39px);font-weight:780;letter-spacing:-.055em;line-height:1.18;white-space:nowrap}
 .quote-price small{font-size:.58em;font-weight:640;margin-left:2px}
 .C .price-summary .buyline{margin:0;padding-left:14px;border-color:#acbeb0}.C .buyline strong{font-weight:700}
