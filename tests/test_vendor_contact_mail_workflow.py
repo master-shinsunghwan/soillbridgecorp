@@ -34,6 +34,42 @@ def make_vendor_contacts_workbook(path: Path) -> None:
 
 
 class VendorContactMailWorkflowTests(unittest.TestCase):
+    def test_proposal_contacts_are_separate_and_can_be_added_and_deleted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = load_app(Path(directory))
+            app.save_vendor_contact("기존 매출처", "vendor@example.com", vendor_type="sales")
+            sales = [
+                {"name": "제안 담당자", "email": "VENDOR@example.com"},
+                {"name": "", "email": "unnamed@example.com"},
+            ]
+            self.assertEqual(app.add_proposal_contacts("sales", sales), 2)
+            self.assertEqual(app.add_proposal_contacts("sales", [
+                {"name": "중복", "email": "vendor@example.com"},
+            ]), 0)
+            self.assertEqual(app.add_proposal_contacts("purchase", sales[:1]), 1)
+            contacts = app.list_proposal_contacts()
+            sales_contacts = {row["email"]: row for row in contacts if row["vendor_type"] == "sales"}
+            self.assertEqual(sales_contacts["VENDOR@example.com"]["name"], "제안 담당자")
+            self.assertEqual(sales_contacts["unnamed@example.com"]["name"], "")
+            contact_id = sales_contacts["VENDOR@example.com"]["id"]
+            self.assertFalse(app.delete_proposal_contact("purchase", contact_id))
+            self.assertTrue(app.delete_proposal_contact("sales", contact_id))
+            self.assertEqual(len(app.list_proposal_contacts()), 2)
+            self.assertEqual(app.find_vendor_contact("기존 매출처", "sales")["email"], "vendor@example.com")
+
+    def test_invalid_proposal_batch_is_not_partially_saved(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = load_app(Path(directory))
+            app.init_db()
+            with self.assertRaises(ValueError):
+                app.add_proposal_contacts("sales", [
+                    {"name": "유효", "email": "valid@example.com"},
+                    {"name": "오류", "email": "not-an-email"},
+                ])
+            with self.assertRaises(ValueError):
+                app.add_proposal_contacts("unknown", [{"email": "valid@example.com"}])
+            self.assertEqual(app.list_proposal_contacts(), [])
+
     def test_vendor_contacts_import_to_db_with_purchase_sales_type(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             tmp_path = Path(directory)

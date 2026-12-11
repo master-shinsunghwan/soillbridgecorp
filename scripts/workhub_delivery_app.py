@@ -11159,6 +11159,7 @@ HTML = r"""<!doctype html>
           <i class="nav-chevron" data-lucide="chevron-right"></i>
         </button>
         <div class="nav-submenu">
+          <button class="nav-subitem" type="button" id="proposalContactsOpen">업무 제안 주소록</button>
           <button class="nav-subitem" type="button" data-mail-popup="cs">CS 요청</button>
           <button class="nav-subitem" type="button" data-mail-popup="inbound">입고 안내 메일</button>
           <button class="nav-subitem" type="button" data-mail-popup="soldout">품절 안내 메일</button>
@@ -13004,6 +13005,57 @@ HTML = r"""<!doctype html>
       <span class="floating-messenger-badge" id="floatingMessengerBadge">0</span>
     </button>
   </div>
+
+  <dialog id="proposalContactsDialog" aria-labelledby="proposalContactsTitle">
+    <header>
+      <h2 id="proposalContactsTitle">업무 제안 주소록</h2>
+      <form method="dialog"><button class="btn btn-sm" type="submit">닫기</button></form>
+    </header>
+    <div class="proposal-contact-types" role="group" aria-label="거래처 구분">
+      <button class="btn btn-sm" type="button" data-proposal-type="purchase" aria-pressed="false">매입처</button>
+      <button class="btn btn-sm" type="button" data-proposal-type="sales" aria-pressed="true">매출처</button>
+    </div>
+    <form id="proposalContactsAdd">
+      <label>업체명 또는 담당자<input class="input input-sm" name="contact_name" maxlength="160" /></label>
+      <label>이메일<input class="input input-sm" name="email" type="email" maxlength="254" required /></label>
+      <button class="btn btn-primary btn-sm" type="submit">추가</button>
+    </form>
+    <p id="proposalContactsStatus" role="status"></p>
+    <div id="proposalContactDelete" hidden>
+      <p id="proposalContactDeletePrompt"></p>
+      <button class="btn btn-error btn-sm" type="button" data-proposal-delete="confirm">삭제 확인</button>
+      <button class="btn btn-sm" type="button" data-proposal-delete="cancel">취소</button>
+    </div>
+    <div class="proposal-contact-list">
+      <table class="table table-sm">
+        <thead><tr><th scope="col">업체명 또는 담당자</th><th scope="col">이메일</th><th scope="col">관리</th></tr></thead>
+        <tbody id="proposalContactRows"></tbody>
+      </table>
+    </div>
+  </dialog>
+  <style>
+    #proposalContactsDialog:not([open]) { display: none; }
+    #proposalContactsDialog {
+      position: fixed; inset: 0; margin: auto; padding: 20px;
+      width: min(720px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
+      overflow: auto; border: 1px solid var(--color-base-300); border-radius: 12px;
+      background: var(--color-base-100); color: var(--color-base-content);
+    }
+    #proposalContactsDialog::backdrop { background: rgb(15 23 42 / 52%); }
+    #proposalContactsDialog header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    #proposalContactsTitle { font-size: 20px; font-weight: 700; }
+    .proposal-contact-types { display: flex; gap: 8px; margin: 12px 0; }
+    #proposalContactsAdd { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+    #proposalContactsAdd label { display: grid; flex: 1 1 185px; gap: 4px; font-size: 13px; }
+    #proposalContactsAdd input { width: 100%; }
+    #proposalContactsStatus { margin: 10px 0; min-height: 1.5em; font-size: 13px; }
+    #proposalContactDelete { padding: 10px; margin-bottom: 10px; background: var(--color-base-200); }
+    #proposalContactDeletePrompt { margin-bottom: 8px; overflow-wrap: anywhere; }
+    .proposal-contact-list { max-height: min(52vh, 450px); overflow: auto; }
+    .proposal-contact-list th { position: sticky; top: 0; background: var(--color-base-200); }
+    .proposal-contact-list td { overflow-wrap: anywhere; }
+    .proposal-contact-list td:last-child { width: 1%; }
+  </style>
 
   <script type="module">
     import { arrivalLedger } from "/static/workhub-arrival.js";
@@ -27436,6 +27488,114 @@ ${kind} 안내드립니다.
     document.querySelectorAll("[data-mail-popup]").forEach((button) => {
       button.addEventListener("click", () => openMailMessagePopup(button.dataset.mailPopup));
     });
+    const proposalDialog = document.querySelector("#proposalContactsDialog");
+    const proposalForm = document.querySelector("#proposalContactsAdd");
+    const proposalRows = document.querySelector("#proposalContactRows");
+    const proposalStatus = document.querySelector("#proposalContactsStatus");
+    const proposalTypeButtons = [...proposalDialog.querySelectorAll("[data-proposal-type]")];
+    const proposalDelete = document.querySelector("#proposalContactDelete");
+    const proposalDeletePrompt = document.querySelector("#proposalContactDeletePrompt");
+    const proposalDeleteConfirm = proposalDelete.querySelector('[data-proposal-delete="confirm"]');
+    let proposalType = "sales";
+    let proposalContacts = [];
+    let proposalBusy = false;
+    let proposalDeleteTarget = null;
+
+    function renderProposalContacts(message = "") {
+      for (const button of proposalTypeButtons) {
+        const active = button.dataset.proposalType === proposalType;
+        button.classList.toggle("btn-primary", active);
+        button.setAttribute("aria-pressed", String(active));
+        button.disabled = proposalBusy;
+      }
+      proposalForm.querySelector('button[type="submit"]').disabled = proposalBusy;
+      proposalRows.replaceChildren();
+      const contacts = proposalContacts.filter((entry) => entry.vendor_type === proposalType);
+      for (const contact of contacts) {
+        const row = proposalRows.insertRow();
+        row.insertCell().textContent = contact.name || "이름 미등록";
+        row.insertCell().textContent = contact.email;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "btn btn-sm";
+        remove.textContent = "삭제";
+        remove.setAttribute("aria-label", contact.email + " 삭제");
+        remove.disabled = proposalBusy;
+        remove.addEventListener("click", () => {
+          proposalDeleteTarget = contact;
+          proposalDeletePrompt.textContent = contact.email + " 주소를 이 목록에서 삭제할까요?";
+          proposalDelete.hidden = false;
+          proposalDeleteConfirm.focus();
+        });
+        row.insertCell().append(remove);
+      }
+      proposalStatus.textContent = message || (contacts.length ? contacts.length + "개 주소" : "등록된 주소가 없습니다.");
+    }
+    function clearProposalDelete() {
+      proposalDelete.hidden = true;
+      proposalDeleteTarget = null;
+    }
+    proposalDeleteConfirm.addEventListener("click", () => {
+      const target = proposalDeleteTarget;
+      clearProposalDelete();
+      if (target) updateProposalContacts({ action: "delete", vendor_type: target.vendor_type, id: target.id });
+    });
+    proposalDelete.querySelector('[data-proposal-delete="cancel"]').addEventListener("click", () => {
+      const target = proposalDeleteTarget;
+      clearProposalDelete();
+      const removeButton = [...proposalRows.querySelectorAll("button")].find(
+        (button) => button.getAttribute("aria-label") === target?.email + " 삭제"
+      );
+      removeButton?.focus();
+    });
+    proposalDialog.addEventListener("close", clearProposalDelete);
+
+    async function updateProposalContacts(payload) {
+      if (proposalBusy) return;
+      proposalBusy = true;
+      renderProposalContacts(payload ? "저장 중…" : "주소록 불러오는 중…");
+      let message = "";
+      try {
+        const options = payload ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Workhub-Request": "1" },
+          body: JSON.stringify(payload),
+        } : { cache: "no-store" };
+        const response = await fetch("/api/proposal-contacts", options);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "주소록을 불러오지 못했습니다.");
+        proposalContacts = data.contacts;
+        if (payload?.action === "add" && data.changed) proposalForm.reset();
+        message = data.message || "";
+      } catch (error) {
+        message = error.message || "주소록을 처리하지 못했습니다.";
+      } finally {
+        proposalBusy = false;
+        renderProposalContacts(message);
+        if (payload) proposalForm.elements.email.focus();
+      }
+    }
+    document.querySelector("#proposalContactsOpen").addEventListener("click", () => {
+      proposalDialog.showModal();
+      updateProposalContacts();
+    });
+    for (const button of proposalTypeButtons) {
+      button.addEventListener("click", () => {
+        clearProposalDelete();
+        proposalType = button.dataset.proposalType;
+        renderProposalContacts();
+      });
+    }
+    proposalForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      clearProposalDelete();
+      updateProposalContacts({
+        action: "add",
+        vendor_type: proposalType,
+        name: proposalForm.elements.contact_name.value,
+        email: proposalForm.elements.email.value,
+      });
+    });
     csAttachmentInput?.addEventListener("change", updateCsAttachmentSummary);
     generalNoticeAttachmentInput?.addEventListener("change", updateGeneralNoticeAttachmentSummary);
     document.querySelector("#adminNavToggle")?.addEventListener("click", () => {
@@ -36927,6 +37087,17 @@ def init_db() -> None:
         connection.execute("CREATE INDEX IF NOT EXISTS idx_vendor_contacts_name ON vendor_contacts(vendor_name)")
         connection.execute(
             """
+            CREATE TABLE IF NOT EXISTS proposal_contacts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                vendor_type TEXT NOT NULL CHECK(vendor_type IN ('purchase', 'sales')),
+                name TEXT NOT NULL DEFAULT '',
+                email TEXT NOT NULL COLLATE NOCASE,
+                UNIQUE(vendor_type, email)
+            )
+            """
+        )
+        connection.execute(
+            """
             CREATE TABLE IF NOT EXISTS vendor_mail_send_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 created_at TEXT NOT NULL,
@@ -43814,6 +43985,58 @@ def save_vendor_contacts_bulk(new_contacts: list[dict[str, str]]) -> tuple[list[
     return load_vendor_contacts(), saved_count
 
 
+def list_proposal_contacts() -> list[dict[str, object]]:
+    connection = connect_db()
+    try:
+        return [dict(row) for row in connection.execute(
+            "SELECT id, vendor_type, name, email FROM proposal_contacts "
+            "ORDER BY vendor_type, name COLLATE NOCASE, email"
+        )]
+    finally:
+        connection.close()
+
+
+def validate_proposal_vendor_type(vendor_type: str) -> None:
+    if vendor_type not in ("purchase", "sales"):
+        raise ValueError("매입처 또는 매출처를 선택해 주세요.")
+
+
+def add_proposal_contacts(vendor_type: str, contacts: list[dict[str, str]]) -> int:
+    validate_proposal_vendor_type(vendor_type)
+    rows = []
+    for contact in contacts:
+        name = str(contact.get("name") or "").strip()
+        email = str(contact.get("email") or "").strip()
+        if len(name) > 160:
+            raise ValueError("업체명 또는 담당자는 160자 이내로 입력해 주세요.")
+        if len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+", email):
+            raise ValueError("올바른 이메일 주소를 입력해 주세요.")
+        rows.append((vendor_type, name, email))
+    connection = connect_db()
+    try:
+        with connection:
+            cursor = connection.executemany(
+                "INSERT INTO proposal_contacts (vendor_type, name, email) VALUES (?, ?, ?) "
+                "ON CONFLICT(vendor_type, email) DO NOTHING", rows
+            )
+        return cursor.rowcount
+    finally:
+        connection.close()
+
+
+def delete_proposal_contact(vendor_type: str, contact_id: int) -> bool:
+    validate_proposal_vendor_type(vendor_type)
+    connection = connect_db()
+    try:
+        with connection:
+            cursor = connection.execute(
+                "DELETE FROM proposal_contacts WHERE vendor_type = ? AND id = ?", (vendor_type, contact_id)
+            )
+        return cursor.rowcount == 1
+    finally:
+        connection.close()
+
+
 def vendor_mail_log_from_row(row: sqlite3.Row) -> dict[str, object]:
     def parse_json_list(value: object) -> list[object]:
         try:
@@ -45081,6 +45304,12 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             if not self.require_permission(user, "mail_send", "메일 발송"):
                 return
             self.send_json(load_mail_settings(include_password=False))
+            return
+
+        if self.path == "/api/proposal-contacts":
+            if not self.require_permission(user, "mail_send", "업무 제안 주소록"):
+                return
+            self.send_json({"contacts": list_proposal_contacts()})
             return
 
         if self.path == "/api/vendor-contacts":
@@ -46702,6 +46931,35 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+                return
+
+            if self.path == "/api/proposal-contacts":
+                if not self.require_permission(user, "mail_send", "업무 제안 주소록"):
+                    return
+                if (self.headers.get("X-Workhub-Request") != "1"
+                        or self.headers.get_content_type() != "application/json"):
+                    self.send_json({"error": "허용되지 않은 요청입니다."}, status=403)
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 4096:
+                    raise ValueError("주소록 항목을 확인해 주세요.")
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("주소록 항목을 확인해 주세요.")
+                vendor_type = str(payload.get("vendor_type", ""))
+                action = payload.get("action")
+                if action == "add":
+                    changed = bool(add_proposal_contacts(vendor_type, [payload]))
+                    message = "주소를 추가했습니다." if changed else "이 목록에 이미 등록된 이메일입니다."
+                elif action == "delete":
+                    contact_id = payload.get("id")
+                    if type(contact_id) is not int or contact_id < 1:
+                        raise ValueError("삭제할 주소를 선택해 주세요.")
+                    changed = delete_proposal_contact(vendor_type, contact_id)
+                    message = "주소를 삭제했습니다." if changed else "이미 삭제된 주소입니다."
+                else:
+                    raise ValueError("주소록 작업을 확인해 주세요.")
+                self.send_json({"message": message, "changed": changed, "contacts": list_proposal_contacts()})
                 return
 
             if self.path == "/api/vendor-contact":
