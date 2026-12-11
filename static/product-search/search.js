@@ -363,7 +363,7 @@ function topbar(){
     '<form id="advanced-filters" aria-label="상세 검색 조건"'+(filtersOpen?'':' hidden')+'><div class="search-filters"><div class="bar"><label for="supplier">매입 업체 <select id="supplier"><option value="">전체 업체</option>'+options+'</select></label>'+categoryFilters()+
     '<label><input type="checkbox" id="exclusive" '+(ex?'checked':'')+'>단독 상품만</label>'+
     '<label>판매 상태<select id="sale-filter"><option value="">전체 상태</option>'+categoryOptions(saleOptions,stockFilter)+'</select></label></div>'+
-    priceFilterBar()+'</div><output id="price-error" aria-live="polite"></output><div class="filter-actions"><button type="button" id="reset-filters">조건 초기화</button><button type="submit" class="action" id="apply-filters">조건 적용 후 검색</button></div></form><div class="count" id="count" aria-live="polite"></div><div id="results"></div>';
+    priceFilterBar()+'</div><output id="price-error" aria-live="polite"></output><div class="filter-actions"><button type="button" id="reset-filters">조건 초기화</button><button type="submit" class="action" id="apply-filters">조건 적용 후 검색</button></div></form><div class="count" id="count" aria-live="polite"></div>'+exportToolbar()+'<div id="results"></div>';
 }
 
 
@@ -474,17 +474,117 @@ function listDetail(i){
 
     giftPanel(p)+'</div></div>';
 }
+const proposalSelection=new Map();
+let visibleResults=[], exportBusy=false;
+
+function exportToolbar(){
+  return '<section class="proposal-export-bar" aria-label="선택 상품 다운로드">'+
+    '<div class="proposal-export-summary"><b id="proposal-selection-count" aria-live="polite">선택 상품 0개</b><span id="proposal-selection-basis"></span></div>'+
+    '<div class="proposal-export-actions"><button type="button" id="review-selection" onclick="reviewSelection()" disabled>선택 상품 보기</button>'+
+    '<button type="button" class="action" data-export="xlsx" onclick="exportSelection(\'xlsx\')" disabled>엑셀 리스트 다운로드</button>'+
+    '<button type="button" class="action" data-export="pptx" onclick="exportSelection(\'pptx\')" disabled>PPT 다운로드</button></div>'+
+    '<p id="proposal-export-status" role="status"></p></section>';
+}
+
+function exportBasis(){
+  return tierLabel(margin)+' · '+(ship==='제외'?'배송비 제외':shippingLabel(ship)+' 포함');
+}
+
+function updateSelectionControls(){
+  $('proposal-selection-count').textContent='선택 상품 '+proposalSelection.size.toLocaleString('ko-KR')+'개';
+  $('proposal-selection-basis').textContent=proposalSelection.size?exportBasis():'';
+  $('review-selection').disabled=!proposalSelection.size;
+  for(const button of document.querySelectorAll('[data-export]'))button.disabled=exportBusy||!proposalSelection.size;
+  const all=$('select-visible-results');
+  if(all){
+    const selected=visibleResults.filter(i=>proposalSelection.has(products[i].code)).length;
+    all.checked=selected===visibleResults.length&&selected>0;
+    all.indeterminate=selected>0&&selected<visibleResults.length;
+  }
+  for(const check of document.querySelectorAll('[data-select-result]')){
+    check.checked=proposalSelection.has(products[Number(check.dataset.selectResult)].code);
+  }
+}
+
+function toggleResultSelection(index,on){
+  const code=products[index].code;
+  if(on)proposalSelection.set(code,index);
+  else proposalSelection.delete(code);
+  updateSelectionControls();
+}
+
+function selectVisibleResults(on){
+  for(const index of visibleResults){
+    const code=products[index].code;
+    if(on)proposalSelection.set(code,index);
+    else proposalSelection.delete(code);
+  }
+  updateSelectionControls();
+}
+
+function reviewSelection(){
+  const dialog=$('dialog'), content=$('modalContent');
+  $('dialogTitle').textContent='선택 상품 '+proposalSelection.size+'개';
+  const lines=Array.from(proposalSelection.values(),i=>{
+    const p=products[i];
+    return '<li><div><b>'+esc(displayName(p))+'</b><small>'+esc(p.model||p.code)+'</small></div><span>'+won(price(p))+'</span>'+
+      '<button type="button" data-remove="'+i+'" aria-label="'+esc(displayName(p))+' 선택 해제">해제</button></li>';
+  }).join('');
+  content.innerHTML='<p class="file-note">다운로드 조건 '+esc(exportBasis())+'</p>'+
+    (lines?'<ol class="selected-proposal-list">'+lines+'</ol><button type="button" id="clear-proposal-selection">전체 선택 해제</button>':'<p class="empty">선택한 상품이 없습니다.</p>');
+  content.querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{
+    toggleResultSelection(Number(button.dataset.remove),false);
+    reviewSelection();
+    (content.querySelector('[data-remove]')||dialog.querySelector('header button')).focus();
+  });
+  if($('clear-proposal-selection'))$('clear-proposal-selection').onclick=()=>{
+    proposalSelection.clear();updateSelectionControls();dialog.close();
+    document.querySelector('[data-select-result]')?.focus();
+  };
+  if(!dialog.open)dialog.showModal();
+}
+
+async function exportSelection(format){
+  if(exportBusy||!proposalSelection.size)return;
+  const status=$('proposal-export-status');
+  status.textContent='선택 상품 '+proposalSelection.size+'개의 파일을 만드는 중입니다.';
+  exportBusy=true;updateSelectionControls();
+  try{
+    const payload={codes:Array.from(proposalSelection.keys()),tier:margin,delivery:ship};
+    const response=await fetch('/api/product-search/export/'+format,{
+      method:'POST',headers:{'Content-Type':'application/json','X-Workhub-Catalog':'1'},body:JSON.stringify(payload)
+    });
+    if(!response.ok){
+      const error=await response.json().catch(()=>null);
+      throw Error(error?.message||error?.error||'제안서를 다운로드할 수 없습니다.');
+    }
+    const file=await response.blob();
+    const header=response.headers.get('Content-Disposition')||'';
+    const encoded=header.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(file);
+    link.download=encoded?decodeURIComponent(encoded):'소일브릿지_상품제안서.'+format;
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+    status.textContent='다운로드를 시작했습니다.';
+  }catch(error){
+    status.textContent=error.message||'제안서를 다운로드할 수 없습니다.';
+  }finally{
+    exportBusy=false;updateSelectionControls();
+  }
+}
+
 let resultPage=0,lastCriteria='';
 const pageSize=20;
 function splitResults(list,pageCount){
   const buttons=list.map(([p,i])=>{
     const selected=i===chosen;
-    return '<button type="button" class="listitem '+(selected?'chosen':'')+'" aria-pressed="'+selected+'" onclick="chooseResult('+i+',this)">'+photo(p)+
+    return '<div class="result-product"><label class="result-selection"><input type="checkbox" data-select-result="'+i+'" aria-label="'+esc(displayName(p))+' 선택" onchange="toggleResultSelection('+i+',this.checked)"></label><button type="button" class="listitem '+(selected?'chosen':'')+'" aria-pressed="'+selected+'" onclick="chooseResult('+i+',this)">'+photo(p)+
       '<span class="listname"><small>'+esc(p.brand)+'</small><b>'+stateBadge(p,'name-state')+esc(displayName(p))+'</b></span>'+
-      '<span class="singleprice"><small>'+shippingLabel(ship)+' · '+tierLabel(margin)+'</small><b>'+won(price(p,margin,ship))+'</b></span></button>';
+      '<span class="singleprice"><small>'+shippingLabel(ship)+' · '+tierLabel(margin)+'</small><b>'+won(price(p,margin,ship))+'</b></span></button></div>';
   }).join('');
   const pagination=pageCount>1?'<div class="result-pages"><button '+(resultPage===0?'disabled':'')+' onclick="turnPage(-1)">이전</button><span>'+(resultPage+1)+' / '+pageCount+' 페이지</span><button '+(resultPage+1>=pageCount?'disabled':'')+' onclick="turnPage(1)">다음</button></div>':'';
-  return '<div class="split"><div class="result-list"><div class="stack">'+buttons+'</div>'+pagination+'</div><section id="product-detail" class="panel resultdetail" tabindex="-1" aria-label="선택한 상품 상세">'+listDetail(chosen)+'</section></div>';
+  return '<div class="split"><div class="result-list"><label class="page-selection"><input type="checkbox" id="select-visible-results" onchange="selectVisibleResults(this.checked)"> 이 페이지 상품 선택</label><div class="stack">'+buttons+'</div>'+pagination+'</div><section id="product-detail" class="panel resultdetail" tabindex="-1" aria-label="선택한 상품 상세">'+listDetail(chosen)+'</section></div>';
 }
 function turnPage(change){resultPage+=change;renderResults();const item=document.querySelector('.listitem.chosen');if(item){item.focus({preventScroll:true});item.scrollIntoView({block:'nearest'})}}
 
@@ -493,13 +593,15 @@ const applied=[supplier,groupFilter,subFilter,ex?'단독 상품':'',stockFilter]
 if(target||ship!=='개별'||margin!==15)applied.push('적용 구간 '+tierLabel(margin),ship==='제외'?'배송비 제외':shippingLabel(ship)+' 포함');
 if(target)applied.push('제안 목표가 '+target);
 $('count').innerHTML='검색 결과 <b>'+list.length+'개</b>'+(applied.length?' · 적용 중 '+applied.map(esc).join(' · '):'');
-if(!list.length){resultPage=0;$('results').innerHTML='<div class="empty">검색 결과가 없습니다. 검색어나 적용한 조건을 변경해 보세요.</div>';return}
+if(!list.length){resultPage=0;visibleResults=[];$('results').innerHTML='<div class="empty">검색 결과가 없습니다. 검색어나 적용한 조건을 변경해 보세요.</div>';updateSelectionControls();return}
 const criteria=JSON.stringify([query,supplier,groupFilter,subFilter,ex,minPrice,maxPrice,stockFilter,ship,margin]);
 if(criteria!==lastCriteria){resultPage=0;lastCriteria=criteria}
 const pageCount=Math.ceil(list.length/pageSize);
 resultPage=Math.max(0,Math.min(resultPage,pageCount-1));list=list.slice(resultPage*pageSize,(resultPage+1)*pageSize);
 if(!list.some(x=>x[1]===chosen)){chosen=list[0][1];photoIndex=0}
+visibleResults=list.map(([,i])=>i);
 $('results').innerHTML=splitResults(list,pageCount);
+updateSelectionControls();
 }
 function search(){
   $('main').innerHTML=topbar();

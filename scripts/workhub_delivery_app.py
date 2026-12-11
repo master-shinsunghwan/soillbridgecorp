@@ -41,6 +41,7 @@ from openpyxl.utils import get_column_letter
 import workhub_catalog
 import workhub_catalog_products
 import workhub_product_search
+import workhub_product_search_export
 import workhub_catalog_documents
 
 from delivery_text_summary import build_summary_payload
@@ -45862,6 +45863,35 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                     str(user.get("username", user.get("name", ""))))
                 self.send_json({"documents": docs})
                 return
+            if self.path in {"/api/product-search/export/xlsx", "/api/product-search/export/pptx"}:
+                if not self.require_permission(user, "catalog_manage", "상품 검색"):
+                    return
+                origin = self.headers.get("Origin", "")
+                if (self.headers.get("X-Workhub-Catalog") != "1" or self.headers.get_content_type() != "application/json"
+                    or (origin and urlsplit(origin).netloc != self.headers.get("Host", ""))):
+                    self.send_json({"message": "허용되지 않은 요청입니다."}, status=403)
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 128 * 1024:
+                    self.send_json({"message": "선택 상품 목록의 크기를 확인해 주세요."}, status=413)
+                    return
+                extension = self.path.rsplit("/", 1)[-1]
+                try:
+                    payload = json.loads(self.rfile.read(length))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    self.send_json({"message": "상품 선택 정보를 확인해 주세요."}, status=400)
+                    return
+                try:
+                    data, filename = workhub_product_search_export.generate(CONFIG_DIR, DB_PATH, payload, extension)
+                except ValueError as error:
+                    self.send_json({"message": str(error)}, status=400)
+                    return
+                except (OSError, sqlite3.Error, zipfile.BadZipFile) as error:
+                    print(f"상품 제안서 다운로드 실패: {error}", file=sys.stderr)
+                    self.send_json({"message": "제안서를 만들 수 없습니다. 잠시 뒤 다시 시도해 주세요."}, status=503)
+                    return
+                self.send_bytes(data, workhub_product_search_export.FORMATS[extension], download_name=filename)
+                return
             if self.path == "/api/product-search/edit":
                 if not self.require_permission(user, "catalog_manage", "상품 검색"):
                     return
@@ -47453,7 +47483,7 @@ class WorkhubHandler(BaseHTTPRequestHandler):
         )
 
     def send_bytes(self, data: bytes, content_type: str, status: int = 200, *,
-                   encoding: str = "", cache_control: str = "") -> None:
+                   encoding: str = "", cache_control: str = "", download_name: str = "") -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Cache-Control", cache_control or "no-store, no-cache, must-revalidate, max-age=0")
@@ -47461,6 +47491,8 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             self.send_header("Pragma", "no-cache")
         if encoding:
             self.send_header("Content-Encoding", encoding)
+        if download_name:
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(download_name, safe=""))
         if self.path == "/api/product-search/data":
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("X-Content-Type-Options", "nosniff")
