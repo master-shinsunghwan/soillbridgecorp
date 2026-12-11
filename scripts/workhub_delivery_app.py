@@ -11159,7 +11159,7 @@ HTML = r"""<!doctype html>
           <i class="nav-chevron" data-lucide="chevron-right"></i>
         </button>
         <div class="nav-submenu">
-          <button class="nav-subitem" type="button" id="proposalContactsOpen">업무 제안 주소록</button>
+          <button class="nav-subitem" type="button" data-open="proposalContacts">업무 제안 주소록</button>
           <button class="nav-subitem" type="button" data-mail-popup="cs">CS 요청</button>
           <button class="nav-subitem" type="button" data-mail-popup="inbound">입고 안내 메일</button>
           <button class="nav-subitem" type="button" data-mail-popup="soldout">품절 안내 메일</button>
@@ -11978,6 +11978,56 @@ HTML = r"""<!doctype html>
             </article>
           </div>
         </section>
+      </section>
+      <section class="workspace-view" id="proposalContactsWorkspace" aria-labelledby="proposalContactsTitle">
+        <div class="proposal-directory">
+          <h1 id="proposalContactsTitle">업무 제안 주소록</h1>
+          <div class="proposal-summary" role="group" aria-label="거래처 구분별 주소 현황">
+            <article class="proposal-summary-card">
+              <h2>전체 주소</h2>
+              <p class="proposal-summary-value"><strong data-proposal-count="all">–</strong><span>건</span></p>
+            </article>
+            <button class="proposal-summary-card" type="button" data-proposal-type="purchase" aria-pressed="false">
+              <span class="proposal-summary-label">매입처</span>
+              <span class="proposal-summary-value"><strong data-proposal-count="purchase">–</strong><span>건</span></span>
+              <span class="proposal-summary-action" aria-hidden="true">목록 보기</span>
+            </button>
+            <button class="proposal-summary-card" type="button" data-proposal-type="sales" aria-pressed="true">
+              <span class="proposal-summary-label">매출처</span>
+              <span class="proposal-summary-value"><strong data-proposal-count="sales">–</strong><span>건</span></span>
+              <span class="proposal-summary-action" aria-hidden="true">목록 보기</span>
+            </button>
+          </div>
+          <div class="proposal-directory-grid">
+            <section class="proposal-address-list" aria-labelledby="proposalListTitle">
+              <div class="proposal-list-head">
+                <h2 id="proposalListTitle">매출처 목록</h2>
+                <input id="proposalContactsSearch" class="input input-sm" type="search" aria-label="업체명 또는 이메일 검색" placeholder="업체명 또는 이메일 검색" autocomplete="off" />
+              </div>
+              <div id="proposalContactDelete" hidden>
+                <p id="proposalContactDeletePrompt"></p>
+                <button class="btn btn-error btn-sm" type="button" data-proposal-delete="confirm">삭제 확인</button>
+                <button class="btn btn-sm" type="button" data-proposal-delete="cancel">취소</button>
+              </div>
+              <div class="proposal-contact-list">
+                <table class="table table-sm" aria-labelledby="proposalListTitle">
+                  <thead><tr><th scope="col">업체명 또는 담당자</th><th scope="col">이메일</th><th scope="col">관리</th></tr></thead>
+                  <tbody id="proposalContactRows"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="proposal-add-card" aria-labelledby="proposalAddTitle">
+              <h2 id="proposalAddTitle">주소 추가</h2>
+              <p class="proposal-add-target">등록 구분 <strong id="proposalAddTarget">매출처</strong></p>
+              <form id="proposalContactsAdd">
+                <label>업체명 또는 담당자<input class="input input-sm" name="contact_name" maxlength="160" placeholder="예: 업체명 또는 담당자" /></label>
+                <label>이메일<input class="input input-sm" name="email" type="email" maxlength="254" placeholder="name@example.com" required /></label>
+                <button class="btn btn-sm" type="submit">주소 추가</button>
+              </form>
+              <p id="proposalContactsStatus" role="status"></p>
+            </section>
+          </div>
+        </div>
       </section>
       __LEAVE_WORKSPACE__
       __ADMIN_WORKSPACE__
@@ -13006,55 +13056,79 @@ HTML = r"""<!doctype html>
     </button>
   </div>
 
-  <dialog id="proposalContactsDialog" aria-labelledby="proposalContactsTitle">
-    <header>
-      <h2 id="proposalContactsTitle">업무 제안 주소록</h2>
-      <form method="dialog"><button class="btn btn-sm" type="submit">닫기</button></form>
-    </header>
-    <div class="proposal-contact-types" role="group" aria-label="거래처 구분">
-      <button class="btn btn-sm" type="button" data-proposal-type="purchase" aria-pressed="false">매입처</button>
-      <button class="btn btn-sm" type="button" data-proposal-type="sales" aria-pressed="true">매출처</button>
-    </div>
-    <form id="proposalContactsAdd">
-      <label>업체명 또는 담당자<input class="input input-sm" name="contact_name" maxlength="160" /></label>
-      <label>이메일<input class="input input-sm" name="email" type="email" maxlength="254" required /></label>
-      <button class="btn btn-primary btn-sm" type="submit">추가</button>
-    </form>
-    <p id="proposalContactsStatus" role="status"></p>
-    <div id="proposalContactDelete" hidden>
-      <p id="proposalContactDeletePrompt"></p>
-      <button class="btn btn-error btn-sm" type="button" data-proposal-delete="confirm">삭제 확인</button>
-      <button class="btn btn-sm" type="button" data-proposal-delete="cancel">취소</button>
-    </div>
-    <div class="proposal-contact-list">
-      <table class="table table-sm">
-        <thead><tr><th scope="col">업체명 또는 담당자</th><th scope="col">이메일</th><th scope="col">관리</th></tr></thead>
-        <tbody id="proposalContactRows"></tbody>
-      </table>
-    </div>
-  </dialog>
   <style>
-    #proposalContactsDialog:not([open]) { display: none; }
-    #proposalContactsDialog {
-      position: fixed; inset: 0; margin: auto; padding: 20px;
-      width: min(720px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
-      overflow: auto; border: 1px solid var(--color-base-300); border-radius: 12px;
-      background: var(--color-base-100); color: var(--color-base-content);
+    #proposalContactsWorkspace {
+      --proposal-panel: #fff;
+      --proposal-line: #dce1e7;
+      --proposal-text: #202b3e;
+      --proposal-muted: #536177;
+      --proposal-blue: #214ca8;
+      --proposal-soft: #eef3ff;
+      min-width: 0;
+      padding: clamp(14px, 2.5vw, 36px);
+      background: #f2f3f5;
+      color: var(--proposal-text);
+      overflow: auto;
     }
-    #proposalContactsDialog::backdrop { background: rgb(15 23 42 / 52%); }
-    #proposalContactsDialog header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-    #proposalContactsTitle { font-size: 20px; font-weight: 700; }
-    .proposal-contact-types { display: flex; gap: 8px; margin: 12px 0; }
-    #proposalContactsAdd { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
-    #proposalContactsAdd label { display: grid; flex: 1 1 185px; gap: 4px; font-size: 13px; }
-    #proposalContactsAdd input { width: 100%; }
-    #proposalContactsStatus { margin: 10px 0; min-height: 1.5em; font-size: 13px; }
-    #proposalContactDelete { padding: 10px; margin-bottom: 10px; background: var(--color-base-200); }
+    .proposal-directory { width: 100%; max-width: 1280px; margin-inline: auto; }
+    #proposalContactsTitle { margin: 0 0 18px; font-size: 24px; line-height: 1.3; font-weight: 750; letter-spacing: -.03em; }
+    .proposal-summary, .proposal-directory-grid { display: grid; gap: 16px; }
+    .proposal-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .proposal-summary-card, .proposal-add-card {
+      border: 1px solid var(--proposal-line); border-radius: 5px; background: var(--proposal-panel);
+    }
+    .proposal-summary-card {
+      display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+      min-width: 0; padding: 15px 16px; text-align: left;
+    }
+    button.proposal-summary-card { cursor: pointer; }
+    button.proposal-summary-card:disabled { cursor: wait; }
+    button.proposal-summary-card:hover, button.proposal-summary-card[aria-pressed="true"] {
+      border-color: #82a0e2;
+    }
+    button.proposal-summary-card[aria-pressed="true"] { box-shadow: inset 0 -3px var(--proposal-blue); }
+    .proposal-summary-card h2, .proposal-summary-label, .proposal-directory-grid h2 { margin: 0; font-size: 15px; font-weight: 700; }
+    .proposal-summary-value { display: flex; align-items: baseline; gap: 5px; margin: 0; color: var(--proposal-muted); font-size: 12px; }
+    .proposal-summary-value strong { font-size: 28px; line-height: 1; color: var(--proposal-text); font-variant-numeric: tabular-nums; }
+    [data-proposal-type] .proposal-summary-value strong { color: var(--proposal-blue); }
+    .proposal-summary-action { padding: 3px 6px; border-radius: 4px; background: var(--proposal-soft); color: var(--proposal-blue); font-size: 12px; }
+    .proposal-directory-grid { grid-template-columns: minmax(0, 2.4fr) minmax(210px, 1fr); margin-top: 20px; align-items: start; }
+    .proposal-address-list { min-width: 0; }
+    .proposal-list-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 9px; flex-wrap: wrap; }
+    #proposalContactsSearch { width: min(240px, 100%); background: #fff; }
+    .proposal-contact-list { max-height: min(54vh, 520px); overflow: auto; border-top: 1px solid #697687; }
+    .proposal-contact-list th { position: sticky; top: 0; z-index: 1; background: #f2f3f5; color: var(--proposal-muted); white-space: normal; }
+    .proposal-contact-list td { overflow-wrap: anywhere; white-space: normal; }
+    .proposal-contact-list th:last-child, .proposal-contact-list td:last-child { width: 1%; text-align: right; }
+    .proposal-contact-list tbody tr:hover { background: #eaf0fa; }
+    .proposal-contact-list .proposal-empty { text-align: center; padding: 24px 8px; color: var(--proposal-muted); }
+    #proposalContactsWorkspace .btn { min-width: 0; min-height: 32px; height: 32px; padding: 0 12px; font-size: 12px; }
+    .proposal-contact-list .proposal-remove { color: var(--proposal-muted); background: transparent; border-color: #ccd4df; box-shadow: none; white-space: nowrap; }
+    .proposal-add-card { padding: 16px; }
+    .proposal-add-target { margin: 9px 0 13px; padding-bottom: 10px; border-bottom: 1px solid var(--proposal-line); color: var(--proposal-muted); font-size: 13px; }
+    .proposal-add-target strong { margin-left: 6px; color: var(--proposal-blue); }
+    #proposalContactsAdd { display: grid; gap: 10px; }
+    #proposalContactsAdd label { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
+    #proposalContactsAdd input { width: 100%; background: #fff; }
+    #proposalContactsAdd button { justify-self: start; background: var(--proposal-blue); border-color: var(--proposal-blue); color: #fff; }
+    #proposalContactsStatus { margin: 8px 0 0; color: var(--proposal-muted); font-size: 13px; overflow-wrap: anywhere; }
+    #proposalContactsStatus:empty { margin: 0; }
+    #proposalContactDelete { padding: 10px; margin-bottom: 10px; background: var(--proposal-panel); border: 1px solid var(--proposal-line); border-radius: 5px; }
     #proposalContactDeletePrompt { margin-bottom: 8px; overflow-wrap: anywhere; }
-    .proposal-contact-list { max-height: min(52vh, 450px); overflow: auto; }
-    .proposal-contact-list th { position: sticky; top: 0; background: var(--color-base-200); }
-    .proposal-contact-list td { overflow-wrap: anywhere; }
-    .proposal-contact-list td:last-child { width: 1%; }
+    #proposalContactsWorkspace :is(button, input):focus-visible { outline: 2px solid var(--proposal-blue); outline-offset: 2px; }
+    @media (max-width: 800px) {
+      .proposal-directory-grid { grid-template-columns: minmax(0, 1fr); }
+      .proposal-add-card { grid-row: 1; }
+      .proposal-contact-list { max-height: none; overflow: visible; }
+    }
+    @media (max-width: 520px) {
+      .proposal-summary { gap: 6px; }
+      .proposal-summary-card { gap: 8px; padding: 10px 7px; }
+      .proposal-summary-value strong { font-size: 23px; }
+      .proposal-summary-card h2, .proposal-summary-label { font-size: 13px; }
+      .proposal-contact-list :is(th, td) { padding-inline: 8px; }
+      .proposal-contact-list th:first-child { width: 30%; }
+    }
   </style>
 
   <script type="module">
@@ -26234,6 +26308,12 @@ ${kind} 안내드립니다.
         document.querySelector("#ledgerNavGroup")?.classList.add("open");
         return;
       }
+      if (mode === "proposalContacts") {
+        document.querySelector("#distributionMailNavToggle")?.classList.add("active");
+        document.querySelector("#distributionMailNavGroup")?.classList.add("open");
+        document.querySelector('[data-open="proposalContacts"]')?.classList.add("active");
+        return;
+      }
       if (mode === "importCost") {
         document.querySelector("#importCostNavToggle")?.classList.add("active");
         document.querySelector("#importCostNavGroup")?.classList.add("open");
@@ -26260,6 +26340,7 @@ ${kind} 안내드립니다.
       if (mode === "systemUpdate" && !systemUpdateWorkspace) mode = "dashboard";
       if (mode === "fileLibrary" && !fileLibraryWorkspace) mode = "dashboard";
       if (mode === "crm" && !can("crm_view")) mode = "dashboard";
+      if (mode === "proposalContacts" && !can("mail_send")) mode = "dashboard";
       if (mode === "hermes" && (!hermesWorkspace || !can("hermes_use"))) mode = "dashboard";
       if (mode === "importCost" && (!importCostWorkspace || !canViewImportCostProgram())) mode = "dashboard";
       if (["catalog", "productSearch"].includes(mode) && !can("catalog_manage")) mode = "dashboard";
@@ -26270,6 +26351,7 @@ ${kind} 안내드립니다.
       const showArrival = mode === "arrivalOrders" || mode === "arrivalCases";
       document.querySelector("#arrivalWorkspace").classList.toggle("active", showArrival);
       const showLedger = mode === "ledger";
+      const showProposals = mode === "proposalContacts";
       const showCrm = mode === "crm";
       const showHermes = mode === "hermes";
       const showImportCost = mode === "importCost" && Boolean(importCostWorkspace);
@@ -26290,6 +26372,8 @@ ${kind} 안내드립니다.
       if (fileLibraryWorkspace) fileLibraryWorkspace.classList.toggle("active", showFileLibrary);
       managementWorkspace.classList.toggle("active", showManagement);
       ledgerWorkspace.classList.toggle("active", showLedger);
+      proposalWorkspace.classList.toggle("active", showProposals);
+      if (!showProposals) clearProposalDelete();
       crmWorkspace.classList.toggle("active", showCrm);
       if (hermesWorkspace) hermesWorkspace.classList.toggle("active", showHermes);
       if (importCostWorkspace) importCostWorkspace.classList.toggle("active", showImportCost);
@@ -26339,6 +26423,10 @@ ${kind} 안내드립니다.
         Object.keys(ledgerFilters).forEach((key) => delete ledgerFilters[key]);
         closeLedgerFilter();
         loadLedgerCases();
+      } else if (showProposals) {
+        setPageTitle("업무 제안 주소록");
+        closeLedgerFilter();
+        updateProposalContacts();
       } else if (showCrm) {
         setPageTitle("업무관리");
         closeLedgerFilter();
@@ -26412,6 +26500,7 @@ ${kind} 안내드립니다.
         crm: "업무명, 직원, 번호 검색",
         hermes: "헤르메스 업무채팅 내용 입력",
         importCost: "HBL, 인보이스, 제품명 검색",
+        proposalContacts: "업무 제안 주소록 검색",
       };
       topbarSearchInput.placeholder = placeholders[mode] || "CS 처리대장 바로 검색";
     }
@@ -26432,6 +26521,12 @@ ${kind} 안내드립니다.
       if (currentMode === "ledger") {
         ledgerSearchInput.value = query;
         await loadLedgerCases();
+        return;
+      }
+      if (currentMode === "proposalContacts") {
+        proposalSearch.value = query;
+        clearProposalDelete();
+        renderProposalContacts();
         return;
       }
       if (currentMode === "crm") {
@@ -26458,6 +26553,7 @@ ${kind} 안내드립니다.
       try {
         if (currentMode === "management") await loadManagementWorkspaceData();
         else if (currentMode === "ledger") await loadLedgerCases();
+        else if (currentMode === "proposalContacts") await updateProposalContacts();
         else if (currentMode === "crm") await loadCrmAll();
         else if (currentMode === "hermes") await loadHermesAll();
         else if (currentMode === "import") await loadImportShipments();
@@ -27488,36 +27584,58 @@ ${kind} 안내드립니다.
     document.querySelectorAll("[data-mail-popup]").forEach((button) => {
       button.addEventListener("click", () => openMailMessagePopup(button.dataset.mailPopup));
     });
-    const proposalDialog = document.querySelector("#proposalContactsDialog");
+    const proposalWorkspace = document.querySelector("#proposalContactsWorkspace");
     const proposalForm = document.querySelector("#proposalContactsAdd");
     const proposalRows = document.querySelector("#proposalContactRows");
     const proposalStatus = document.querySelector("#proposalContactsStatus");
-    const proposalTypeButtons = [...proposalDialog.querySelectorAll("[data-proposal-type]")];
+    const proposalSearch = document.querySelector("#proposalContactsSearch");
+    const proposalListTitle = document.querySelector("#proposalListTitle");
+    const proposalAddTarget = document.querySelector("#proposalAddTarget");
+    const proposalTypeButtons = [...proposalWorkspace.querySelectorAll("[data-proposal-type]")];
+    const proposalCountLabels = [...proposalWorkspace.querySelectorAll("[data-proposal-count]")];
     const proposalDelete = document.querySelector("#proposalContactDelete");
     const proposalDeletePrompt = document.querySelector("#proposalContactDeletePrompt");
     const proposalDeleteConfirm = proposalDelete.querySelector('[data-proposal-delete="confirm"]');
     let proposalType = "sales";
     let proposalContacts = [];
     let proposalBusy = false;
+    let proposalLoaded = false;
     let proposalDeleteTarget = null;
 
     function renderProposalContacts(message = "") {
+      const typeLabel = proposalType === "sales" ? "매출처" : "매입처";
+      const grouped = { sales: [], purchase: [] };
+      for (const contact of proposalContacts) grouped[contact.vendor_type].push(contact);
+      const counts = { all: proposalContacts.length, purchase: grouped.purchase.length, sales: grouped.sales.length };
+      for (const label of proposalCountLabels) {
+        label.textContent = proposalLoaded ? counts[label.dataset.proposalCount].toLocaleString("ko-KR") : "–";
+      }
       for (const button of proposalTypeButtons) {
         const active = button.dataset.proposalType === proposalType;
-        button.classList.toggle("btn-primary", active);
         button.setAttribute("aria-pressed", String(active));
         button.disabled = proposalBusy;
       }
+      proposalListTitle.textContent = typeLabel + " 목록";
+      proposalAddTarget.textContent = typeLabel;
       proposalForm.querySelector('button[type="submit"]').disabled = proposalBusy;
       proposalRows.replaceChildren();
-      const contacts = proposalContacts.filter((entry) => entry.vendor_type === proposalType);
+      const query = proposalSearch.value.trim().toLowerCase();
+      const contacts = grouped[proposalType].filter(({name, email}) => !query
+        || name.toLowerCase().includes(query) || email.toLowerCase().includes(query));
+      if (!contacts.length) {
+        const cell = proposalRows.insertRow().insertCell();
+        cell.colSpan = 3;
+        cell.className = "proposal-empty";
+        cell.textContent = !proposalLoaded ? (proposalBusy ? "주소록 불러오는 중…" : "주소록을 불러오지 못했습니다.")
+          : query ? "검색 결과가 없습니다." : "등록된 주소가 없습니다.";
+      }
       for (const contact of contacts) {
         const row = proposalRows.insertRow();
         row.insertCell().textContent = contact.name || "이름 미등록";
         row.insertCell().textContent = contact.email;
         const remove = document.createElement("button");
         remove.type = "button";
-        remove.className = "btn btn-sm";
+        remove.className = "btn btn-sm proposal-remove";
         remove.textContent = "삭제";
         remove.setAttribute("aria-label", contact.email + " 삭제");
         remove.disabled = proposalBusy;
@@ -27529,7 +27647,7 @@ ${kind} 안내드립니다.
         });
         row.insertCell().append(remove);
       }
-      proposalStatus.textContent = message || (contacts.length ? contacts.length + "개 주소" : "등록된 주소가 없습니다.");
+      proposalStatus.textContent = message;
     }
     function clearProposalDelete() {
       proposalDelete.hidden = true;
@@ -27548,12 +27666,15 @@ ${kind} 안내드립니다.
       );
       removeButton?.focus();
     });
-    proposalDialog.addEventListener("close", clearProposalDelete);
+    proposalSearch.addEventListener("input", () => {
+      clearProposalDelete();
+      renderProposalContacts();
+    });
 
     async function updateProposalContacts(payload) {
       if (proposalBusy) return;
       proposalBusy = true;
-      renderProposalContacts(payload ? "저장 중…" : "주소록 불러오는 중…");
+      renderProposalContacts(payload ? "저장 중…" : "");
       let message = "";
       try {
         const options = payload ? {
@@ -27565,6 +27686,7 @@ ${kind} 안내드립니다.
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "주소록을 불러오지 못했습니다.");
         proposalContacts = data.contacts;
+        proposalLoaded = true;
         if (payload?.action === "add" && data.changed) proposalForm.reset();
         message = data.message || "";
       } catch (error) {
@@ -27572,17 +27694,14 @@ ${kind} 안내드립니다.
       } finally {
         proposalBusy = false;
         renderProposalContacts(message);
-        if (payload) proposalForm.elements.email.focus();
+        if (payload?.action === "add" && currentMode === "proposalContacts") proposalForm.elements.email.focus();
       }
     }
-    document.querySelector("#proposalContactsOpen").addEventListener("click", () => {
-      proposalDialog.showModal();
-      updateProposalContacts();
-    });
     for (const button of proposalTypeButtons) {
       button.addEventListener("click", () => {
         clearProposalDelete();
         proposalType = button.dataset.proposalType;
+        proposalSearch.value = "";
         renderProposalContacts();
       });
     }
@@ -28663,7 +28782,7 @@ ${kind} 안내드립니다.
     });
 
     const initialView = location.pathname === "/catalog-admin" ? "catalog" : new URLSearchParams(window.location.search).get("view");
-    showWorkspace(["catalog", "productSearch", "management", "ledger", "arrivalOrders", "arrivalCases", "crm", "hermes", "import", "importCost", "fileLibrary", "leave", "userAdmin", "salesReport", "backup", "systemUpdate"].includes(initialView) ? initialView : "dashboard");
+    showWorkspace(["catalog", "productSearch", "management", "ledger", "arrivalOrders", "arrivalCases", "crm", "hermes", "import", "importCost", "fileLibrary", "leave", "userAdmin", "salesReport", "backup", "systemUpdate", "proposalContacts"].includes(initialView) ? initialView : "dashboard");
   </script>
 </body>
 </html>
