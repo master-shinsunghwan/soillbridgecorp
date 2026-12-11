@@ -86,7 +86,7 @@ class ProductSearchProposalExportTests(unittest.TestCase):
         _, specs = proposal_detail_sections({'description': '★ 손쉬운 이동', 'composition': '제품 구성: 본체\n2.5kg'})
         self.assertEqual(specs, ['▶ 제품 구성 : 본체', '▶ 2.5kg'])
 
-    def test_exports_use_main_images_with_gallery_fallback_and_exclusive_exception(self):
+    def test_ppt_uses_main_images_for_exclusive_products_too(self):
         picture_data = {}
         for color in ('red', 'blue', 'green'):
             picture = BytesIO()
@@ -112,18 +112,18 @@ class ProductSearchProposalExportTests(unittest.TestCase):
             deck, _ = generate(Path(temporary), None, payload, 'pptx')
             sheet_data, _ = generate(Path(temporary), None, payload, 'xlsx')
 
-        expected = (0, 1, 2, 2, 2)
+        expected_xlsx = (0, 1, 2, 2, 2)
         workbook = load_workbook(BytesIO(sheet_data))
         try:
-            self.assertEqual(len(workbook.active._images), len(expected))
-            for image, channel in zip(workbook.active._images, expected):
+            self.assertEqual(len(workbook.active._images), len(expected_xlsx))
+            for image, channel in zip(workbook.active._images, expected_xlsx):
                 with Image.open(BytesIO(image._data())) as photo:
                     pixel = photo.getpixel((0, 0))
                     self.assertEqual(pixel.index(max(pixel)), channel)
         finally:
             workbook.close()
         with ZipFile(BytesIO(deck)) as archive:
-            for index, channel in enumerate(expected, 1):
+            for index, channel in enumerate((0, 1, 2, 2, 0), 1):
                 rels = ElementTree.fromstring(archive.read(f'ppt/slides/_rels/slide{index}.xml.rels'))
                 target = next(rel.get('Target') for rel in rels if rel.get('Id') == 'rId2')
                 with Image.open(BytesIO(archive.read('ppt/' + target.removeprefix('../')))) as photo:
