@@ -1,10 +1,8 @@
 """Build a one-sheet customer proposal from selected product search rows."""
 
 from io import BytesIO
-from math import ceil
 from pathlib import Path
 import re
-from unicodedata import east_asian_width
 from urllib.parse import urlsplit
 
 from openpyxl import load_workbook
@@ -15,11 +13,11 @@ from openpyxl.drawing.xdr import XDRPositiveSize2D
 
 
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates' / 'product_search_offer.xlsx'
+BANNER_NAME = 'product_search_offer_banner.png'
 FIRST_PRODUCT_ROW = 3
 PHOTO_COLUMN_WIDTH_PT = 168
 PHOTO_MARGIN_PT = 8
 EMU_PER_POINT = 12_700
-MAX_ROW_HEIGHT_PT = 409.5
 SHIPPING_BASIS = re.compile(r'(?:개별\s*|카톤\s*)?배송(?:비)?\s*(?:별도|포함|제외)')
 
 
@@ -68,25 +66,21 @@ def _cell_values(row, sequence):
     }
 
 
-def _row_height(sheet, row_number, values, minimum):
-    height = minimum
-    for column, text in values.items():
-        cell = sheet[f'{column}{row_number}']
-        if column == 'C' or not isinstance(text, str) or not cell.alignment.wrap_text:
-            continue
-        width = max(4, sheet.column_dimensions[column].width - 2)
-        line_count = 0
-        for line in text.split('\n'):
-            units = sum(2 if east_asian_width(char) in ('F', 'W') else 1 for char in line)
-            line_count += max(1, ceil(units / width))
-        height = max(height, line_count * cell.font.sz * 1.4 + 4)
-    return min(MAX_ROW_HEIGHT_PT, ceil(height * 4 / 3) * .75)
+def _add_banner(sheet, path):
+    banner = Image(str(path))
+    # Follow the original Excel drawing's offsets and dimensions in EMUs.
+    banner.anchor = OneCellAnchor(
+        _from=AnchorMarker(col=0, row=0, colOff=18821, rowOff=27601),
+        ext=XDRPositiveSize2D(4617447, 2215956),
+    )
+    sheet['A1'] = None
+    sheet.add_image(banner)
 
 
-def _add_photo(sheet, row_number, raw, height, template_height):
+def _add_photo(sheet, row_number, raw, height):
     image = Image(BytesIO(raw))
     scale = min((PHOTO_COLUMN_WIDTH_PT - 2 * PHOTO_MARGIN_PT) / image.width,
-                (template_height - 2 * PHOTO_MARGIN_PT) / image.height)
+                (height - 2 * PHOTO_MARGIN_PT) / image.height)
     width_pt, height_pt = image.width * scale, image.height * scale
     left_pt = (PHOTO_COLUMN_WIDTH_PT - width_pt) / 2
     top_pt = (height - height_pt) / 2
@@ -98,7 +92,7 @@ def _add_photo(sheet, row_number, raw, height, template_height):
     sheet.add_image(image)
 
 
-def build_xlsx(rows) -> bytes:
+def build_xlsx(rows, *, banner_path=None) -> bytes:
     """Render ordered product rows using supplied prices, shipping text and optional JPEG/PNG photos."""
     workbook = load_workbook(TEMPLATE)
     sheet = workbook.active
@@ -106,6 +100,8 @@ def build_xlsx(rows) -> bytes:
     template_row = sheet.row_dimensions[FIRST_PRODUCT_ROW]
     template_height = template_row.height
     last_row = FIRST_PRODUCT_ROW
+    if banner_path is not None and banner_path.is_file():
+        _add_banner(sheet, banner_path)
 
     for row_number, row in enumerate(rows, FIRST_PRODUCT_ROW):
         last_row = row_number
@@ -126,11 +122,10 @@ def build_xlsx(rows) -> bytes:
             if column in ('N', 'P'):
                 cell.hyperlink = cell.value
 
-        height = _row_height(sheet, row_number, values, template_height)
-        sheet.row_dimensions[row_number].height = height
+        sheet.row_dimensions[row_number].height = template_height
         sheet.row_dimensions[row_number]._style = template_row._style
         if row.get('image'):
-            _add_photo(sheet, row_number, row['image'], height, template_height)
+            _add_photo(sheet, row_number, row['image'], template_height)
 
     sheet.auto_filter.ref = f'A2:M{last_row}'
     sheet.print_area = f'A1:Q{last_row}'

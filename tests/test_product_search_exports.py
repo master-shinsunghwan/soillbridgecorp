@@ -2,7 +2,9 @@ from io import BytesIO
 from pathlib import Path
 import re
 import sys
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
@@ -10,7 +12,7 @@ from openpyxl import load_workbook
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from workhub_product_search_export import unit_supply
+from workhub_product_search_export import generate, unit_supply
 from workhub_product_search_pptx import build_pptx
 from workhub_product_search_xlsx import build_xlsx
 
@@ -31,17 +33,28 @@ class ProductSearchProposalExportTests(unittest.TestCase):
         Image.new('RGB', (80, 60), '#405b83').save(picture, 'JPEG')
         rows = [
             {'code': 'QA-02', 'name': '테스트 상품 둘', 'supply_price': 33000,
-             'shipping': '개별배송 포함', 'tax': '부가세 포함', 'image': picture.getvalue()},
+             'shipping': '개별배송 포함', 'tax': '부가세 포함', 'image': picture.getvalue(),
+             'description': '긴 상품 설명입니다.\n' * 35},
             {'code': 'QA-01', 'name': '테스트 상품 하나', 'supply_price': 9100,
              'shipping': '배송비 별도', 'tax': '면세'},
         ]
-        workbook = load_workbook(BytesIO(build_xlsx(rows)), data_only=True)
+        with TemporaryDirectory() as temporary:
+            banner = Path(temporary) / 'banner.png'
+            Image.new('RGB', (2215, 1063), '#eef6fb').save(banner)
+            workbook = load_workbook(BytesIO(build_xlsx(rows, banner_path=banner)), data_only=True)
         try:
             self.assertEqual(len(workbook.worksheets), 1)
             sheet = workbook.active
             lines = [(row[1], row[9]) for row in sheet.iter_rows(max_col=10, values_only=True) if isinstance(row[0], int)]
             self.assertEqual(lines, [('테스트 상품 둘', 33000), ('테스트 상품 하나', 9100)])
-            self.assertEqual(len(sheet._images), 1)
+            self.assertEqual([sheet.row_dimensions[row].height for row in range(1, 5)], [177, 27, 120, 120])
+            self.assertIsNone(sheet['A1'].value)
+            self.assertEqual(sheet['I3'].value, rows[0]['description'])
+            self.assertEqual(len(sheet._images), 2)
+            banner_anchor, product_anchor = (image.anchor for image in sheet._images)
+            self.assertEqual((banner_anchor._from.col, banner_anchor._from.row), (0, 0))
+            self.assertEqual((banner_anchor.ext.cx, banner_anchor.ext.cy), (4617447, 2215956))
+            self.assertEqual((product_anchor._from.col, product_anchor._from.row), (4, 2))
         finally:
             workbook.close()
         with ZipFile(BytesIO(build_pptx(rows))) as deck:
@@ -52,6 +65,39 @@ class ProductSearchProposalExportTests(unittest.TestCase):
                 text = ' '.join(node.text or '' for node in root.iter('{http://schemas.openxmlformats.org/drawingml/2006/main}t'))
                 self.assertIn(row['name'], text)
                 self.assertIn(display_price, text)
+
+    def test_ppt_prefers_registered_main_images_and_falls_back_to_gallery(self):
+        picture_data = {}
+        for color in ('red', 'blue', 'green'):
+            picture = BytesIO()
+            Image.new('RGB', (80, 60), color).save(picture, 'PNG')
+            picture_data[color] = picture.getvalue()
+
+        edited = '/api/product-search/edited-image/1'
+        gallery = '/api/product-search/media/' + 'a' * 64
+        remote = 'https://gi.esmplus.com/example/main.png'
+        missing = 'https://gi.esmplus.com/example/missing.png'
+        items = [
+            {'code': code, 'name': code, 'mainFiles': main_files, 'gallery': [{'src': gallery}],
+             'photo': gallery + '/thumb'}
+            for code, main_files in [('local', [edited]), ('remote', [remote]), ('fallback', [missing]), ('absent', [])]
+        ]
+        payload = {'codes': [item['code'] for item in items], 'tier': 15, 'delivery': '제외'}
+        paths = {edited: picture_data['red'], gallery: picture_data['blue']}
+        with TemporaryDirectory() as temporary, \
+                patch('workhub_product_search_export.catalog.items', return_value=items), \
+                patch('workhub_product_search_export.catalog.image', side_effect=lambda _, __, path: ('image/png', paths[path])), \
+                patch('workhub_product_search_export._download_main_image',
+                      side_effect=lambda url: picture_data['green'] if url == remote else b'invalid'):
+            deck, _ = generate(Path(temporary), None, payload, 'pptx')
+
+        with ZipFile(BytesIO(deck)) as archive:
+            for index, channel in enumerate((0, 1, 2, 2), 1):
+                rels = ElementTree.fromstring(archive.read(f'ppt/slides/_rels/slide{index}.xml.rels'))
+                target = next(rel.get('Target') for rel in rels if rel.get('Id') == 'rId2')
+                with Image.open(BytesIO(archive.read('ppt/' + target.removeprefix('../')))) as photo:
+                    pixel = photo.getpixel((0, 0))
+                    self.assertEqual(pixel.index(max(pixel)), channel)
 
 
 if __name__ == '__main__':

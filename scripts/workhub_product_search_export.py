@@ -1,10 +1,15 @@
 """Build outward-facing proposal rows from the current Workhub catalog."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
+from functools import partial
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from io import BytesIO
 import math
 import re
-from urllib.parse import urlsplit
+from time import monotonic
+from urllib.parse import quote, urlsplit
 import warnings
 
 from PIL import Image, ImageOps
@@ -16,6 +21,15 @@ FORMATS = {
     'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 }
 DELIVERY_LABEL = {'제외': '배송비 별도', '개별': '개별배송 포함', '카톤': '카톤배송 포함'}
+MAIN_IMAGE_HOSTS = frozenset({
+    'ai.esmplus.com', 'gi.esmplus.com', 'img.ofgod.com', 'store.img11.co.kr',
+    'shop-phinf.pstatic.net', 'img.namutechscm.com', 'img.cowinsmall.com',
+    'twolcmall.com', 'www.twolcmall.com', 'twolc0317.cafe24.com',
+    'doctorcia.cafe24.com', 'www.gaonfood.com', 'sdclight2022.speedgabia.com',
+    'lliche.godohosting.com', 'insele.godohosting.com', 'www.innoview.co.kr',
+    'innoview.co.kr', 'rodky125.diskn.com', 'cowins.linuxtest.net',
+})
+MAIN_IMAGE_MAX_BYTES = 8 * 1024 * 1024
 
 
 def number(value):
@@ -73,21 +87,57 @@ def load_facts(config, codes):
         return {code: dict(zip(fields, values)) for code, *values in db.execute(query.format(slots), codes)}
 
 
-def proposal_image(config, db_path, item):
-    sources = [photo.get('src') for photo in item.get('gallery', [])]
-    sources.extend(item.get('mainFiles') or [])
+def _download_main_image(source):
+    try:
+        url = urlsplit(source)
+        connections = {'https': (HTTPSConnection, 443), 'http': (HTTPConnection, 80)}
+        if url.scheme not in connections or url.hostname not in MAIN_IMAGE_HOSTS or url.username or url.password:
+            return None
+        connection, port = connections[url.scheme]
+        if url.port not in (None, port):
+            return None
+        path = quote(url.path or '/', safe="/%:@!$&'()*+,;=")
+        if url.query:
+            path += '?' + quote(url.query, safe="/%:@!$&'()*+,;=?")
+        deadline = monotonic() + 5
+        # Connect only to catalog image hosts and never follow redirects.
+        with closing(connection(url.hostname, port, timeout=3)) as client:
+            client.request('GET', path, headers={'Accept': 'image/*'})
+            with client.getresponse() as response:
+                content_type = response.getheader('Content-Type', '').split(';', 1)[0].lower()
+                if response.status != 200 or not (content_type.startswith('image/') or content_type in ('', 'application/octet-stream')):
+                    return None
+                data = bytearray()
+                while len(data) <= MAIN_IMAGE_MAX_BYTES and monotonic() < deadline:
+                    chunk = response.read1(min(65536, MAIN_IMAGE_MAX_BYTES + 1 - len(data)))
+                    if not chunk:
+                        return bytes(data)
+                    data.extend(chunk)
+    except (HTTPException, OSError, ValueError):
+        return None
+    return None
+
+
+def proposal_image(config, db_path, item, *, prefer_main=False):
+    main = item.get('mainFiles') or []
+    gallery = [photo.get('src') for photo in item.get('gallery', [])]
+    sources = [*main, *gallery] if prefer_main else [*gallery, *main]
     sources.append(item.get('photo'))
+    remote_main = set(main) if prefer_main else set()
     for source in dict.fromkeys(s for s in sources if isinstance(s, str)):
         path = source.removesuffix('/thumb')
-        if not catalog.IMAGE_ROUTE.fullmatch(path):
-            continue
-        asset = catalog.image(config, db_path, path)
-        if not asset:
+        raw = None
+        if catalog.IMAGE_ROUTE.fullmatch(path):
+            asset = catalog.image(config, db_path, path)
+            raw = asset[1] if asset else None
+        elif source in remote_main:
+            raw = _download_main_image(source)
+        if not raw:
             continue
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter('error', Image.DecompressionBombWarning)
-                with Image.open(BytesIO(asset[1])) as image:
+                with Image.open(BytesIO(raw)) as image:
                     if image.width * image.height > 40_000_000:
                         continue
                     picture = ImageOps.exif_transpose(image)
@@ -121,7 +171,7 @@ def shipping_description(item, delivery, supply):
     return basis if delivery == '제외' else '배송비 확인 필요'
 
 
-def selected_rows(config, db_path, payload):
+def selected_rows(config, db_path, payload, *, prefer_main_image=False):
     if not isinstance(payload, dict):
         raise ValueError('상품 선택 정보를 확인해 주세요.')
     codes, tier, delivery = payload.get('codes'), payload.get('tier'), payload.get('delivery')
@@ -159,19 +209,28 @@ def selected_rows(config, db_path, payload):
                    model=clean_text(item.get('model'), 400), brand=clean_text(item.get('brand'), 200),
                    code=code, supply_price=supply, price_basis=shipping, shipping=shipping,
                    pack_qty=item.get('qty'), tax=tax, notes=note,
-                   image=proposal_image(config, db_path, item),
                    main_link=public_link(item.get('mainFiles')), detail_link=public_link(item.get('detailFiles')))
         rows.append(row)
+    get_image = partial(proposal_image, config, db_path, prefer_main=prefer_main_image)
+    ordered_items = [items[code] for code in codes]
+    if prefer_main_image and len(rows) > 1:
+        with ThreadPoolExecutor(max_workers=min(8, len(rows))) as workers:
+            for row, image in zip(rows, workers.map(get_image, ordered_items)):
+                row['image'] = image
+    else:
+        for row, item in zip(rows, ordered_items):
+            row['image'] = get_image(item)
     return rows
 
 
 def generate(config, db_path, payload, extension):
-    rows = selected_rows(config, db_path, payload)
     if extension == 'xlsx':
-        from workhub_product_search_xlsx import build_xlsx
-        data = build_xlsx(rows)
+        from workhub_product_search_xlsx import BANNER_NAME, build_xlsx
+        rows = selected_rows(config, db_path, payload)
+        data = build_xlsx(rows, banner_path=config / BANNER_NAME)
     elif extension == 'pptx':
         from workhub_product_search_pptx import build_pptx
+        rows = selected_rows(config, db_path, payload, prefer_main_image=True)
         data = build_pptx(rows)
     else:
         raise ValueError('다운로드 형식을 확인해 주세요.')
