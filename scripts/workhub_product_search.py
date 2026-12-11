@@ -1,0 +1,112 @@
+"""Workhub's private product search catalog, images, and latest import costs."""
+import json
+import math
+import re
+import sqlite3
+import unicodedata
+from contextlib import closing
+from pathlib import Path
+
+from workhub_product_search_edits import EditConflict, EditStore, effective
+
+DATABASE_NAME = "product_search.sqlite"
+IMAGE_ROUTE = re.compile(r"/api/product-search/(media|edited-image)/([a-f0-9]{64}|[0-9]{1,16})(/thumb)?")
+HTML = Path(__file__).resolve().parents[1] / "static" / "product-search" / "index.html"
+
+
+def open_readonly(path):
+    return closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True))
+
+
+def load_items(config):
+    with open_readonly(config / DATABASE_NAME) as conn:
+        return [json.loads(line) for (line,) in conn.execute("SELECT data FROM products ORDER BY rowid")]
+
+
+def load_item(config, code):
+    if not isinstance(code, str) or len(code) > 40:
+        return None
+    with open_readonly(config / DATABASE_NAME) as conn:
+        row = conn.execute("SELECT data FROM products WHERE code=?", (code,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def cost_key(value):
+    return "".join(unicodedata.normalize("NFKC", str(value or "")).split()).casefold()
+
+
+def latest_import_costs(db_path):
+    """Index available calculation lines from the live Workhub DB, latest first."""
+    with open_readonly(db_path) as conn:
+        reports = conn.execute("""
+            SELECT id, updated_at, managed_product_name, result_json
+            FROM import_cost_reports ORDER BY updated_at DESC, id DESC
+        """).fetchall()
+    by_line = {}
+    by_report = {}
+    for ident, updated, report_name, raw in reports:
+        try:
+            result = json.loads(raw or "{}")
+        except json.JSONDecodeError:
+            continue
+        for line in result.get("products", []) if isinstance(result, dict) else []:
+            if not isinstance(line, dict):
+                continue
+            name = cost_key(line.get("name"))
+            value = line.get("landed_unit")
+            if not name or type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                continue
+            cost = {"unit": value, "id": ident, "updated": updated}
+            by_line.setdefault(name, []).append((cost_key(report_name), cost))
+            by_report.setdefault((ident, name), cost)
+    return by_line, by_report
+
+
+def apply_import_cost(row, costs):
+    match = row.pop("importMatch", None)
+    if not match:
+        return row
+    ident, name = match
+    line = cost_key(name)
+    by_line, by_report = costs
+    # Generic names such as "20cm후라이" are only comparable within the verified family.
+    family = {6: "에센", 29: "베르크"}.get(ident)
+    if family:
+        cost = next((price for report, price in by_line.get(line, [])
+                     if family in report or price["id"] == ident), None)
+    else:
+        cost = next((price for _, price in by_line.get(line, [])), None)
+    if cost:
+        row["importCost"] = cost
+    elif (ident, line) in by_report:
+        row["importCost"] = by_report[ident, line]
+    return row
+
+
+def store(db_path):
+    # Use the normal Workhub DB so staff edits and replacement images follow its backup.
+    return EditStore(db_path)
+
+
+def items(config, db_path):
+    base = load_items(config)
+    overrides = store(db_path).latest()
+    costs = latest_import_costs(db_path)
+    return [apply_import_cost(effective(item, *overrides.get(item["code"], (0, {}))), costs)
+            for item in base]
+
+
+def image(config, db_path, route):
+    match = IMAGE_ROUTE.fullmatch(route)
+    if match is None:
+        return None
+    kind, ident, thumbnail = match.groups()
+    if kind == "edited-image":
+        if not ident.isascii() or not ident.isdigit() or len(ident) > 16:
+            return None
+        return store(db_path).image(int(ident), bool(thumbnail))
+    if len(ident) != 64:
+        return None
+    query = "SELECT 'image/jpeg', thumbnail FROM media WHERE id=?" if thumbnail else "SELECT mime, original FROM media WHERE id=?"
+    with open_readonly(config / DATABASE_NAME) as conn:
+        return conn.execute(query, (ident,)).fetchone()

@@ -14,6 +14,7 @@ import time
 import threading
 import base64
 import ctypes
+import gzip
 import hashlib
 import hmac
 import secrets
@@ -39,6 +40,7 @@ from openpyxl.utils import get_column_letter
 
 import workhub_catalog
 import workhub_catalog_products
+import workhub_product_search
 import workhub_catalog_documents
 
 from delivery_text_summary import build_summary_payload
@@ -11092,6 +11094,11 @@ HTML = r"""<!doctype html>
           <button class="nav-subitem" type="button" data-view="dashboard" data-company-tab="chat">사내 메신저</button>
         </div>
       </div>
+      <div class="nav-group">
+        <button class="nav-item" id="productSearchNav" type="button" data-view="productSearch" data-nav-tone="home">
+          <span class="nav-label"><i data-lucide="search"></i> <span>상품 검색</span></span>
+        </button>
+      </div>
       <div class="nav-group" id="catalogNavGroup">
         <button class="nav-item" id="catalogNavToggle" type="button" data-view="catalog" data-nav-tone="home">
           <span class="nav-label"><i data-lucide="package"></i> <span>상품 제안서 · 품절 관리</span></span>
@@ -11194,6 +11201,9 @@ HTML = r"""<!doctype html>
         </div>
       </header>
 
+      <section id="productSearchWorkspace" style="display:none;height:calc(100dvh - 100px);min-height:360px">
+        <iframe id="productSearchFrame" title="상품 검색" style="display:block;width:100%;height:100%;border:0"></iframe>
+      </section>
       <section id="catalogWorkspace" style="display:none;height:calc(100vh - 100px);min-height:500px"><iframe id="catalogFrame" title="상품 제안서 · 품절 관리" style="width:100%;height:100%;border:0" ></iframe></section>
       <section class="content company-portal notice-calendar-mode" id="dashboardContent">
         <div class="company-tabs">
@@ -26124,9 +26134,14 @@ ${kind} 안내드립니다.
 
     function setActiveNav(mode) {
       const subtitle = document.querySelector(".subtitle");
-      if (mode !== "catalog" && subtitle.dataset.beforeCatalog) {subtitle.textContent = subtitle.dataset.beforeCatalog; delete subtitle.dataset.beforeCatalog;}
+      if (!["catalog", "productSearch"].includes(mode) && subtitle.dataset.beforeCatalog) {subtitle.textContent = subtitle.dataset.beforeCatalog; delete subtitle.dataset.beforeCatalog;}
+      document.querySelector("#productSearchWorkspace").style.display = mode === "productSearch" ? "block" : "none";
       document.querySelector("#catalogWorkspace").style.display = mode === "catalog" ? "block" : "none";
       document.querySelectorAll(".nav-item, .nav-subitem").forEach((item) => item.classList.remove("active"));
+      if (mode === "productSearch") {
+        document.querySelector("#productSearchNav").classList.add("active");
+        return;
+      }
       if (mode === "catalog") {
         document.querySelector("#catalogNavToggle")?.classList.add("active");
         return;
@@ -26195,7 +26210,7 @@ ${kind} 안내드립니다.
       if (mode === "crm" && !can("crm_view")) mode = "dashboard";
       if (mode === "hermes" && (!hermesWorkspace || !can("hermes_use"))) mode = "dashboard";
       if (mode === "importCost" && (!importCostWorkspace || !canViewImportCostProgram())) mode = "dashboard";
-      if (mode === "catalog" && !can("catalog_manage")) mode = "dashboard";
+      if (["catalog", "productSearch"].includes(mode) && !can("catalog_manage")) mode = "dashboard";
       currentMode = mode;
       updateTopbarSearchPlaceholder(mode);
       const showImport = mode === "import";
@@ -26234,7 +26249,14 @@ ${kind} 안내드립니다.
       if (backupWorkspace) backupWorkspace.classList.toggle("active", showBackup);
       if (systemUpdateWorkspace) systemUpdateWorkspace.classList.toggle("active", showSystemUpdate);
       setActiveNav(mode);
-      if (mode === "catalog") {
+      if (mode === "productSearch") {
+        setPageTitle("상품 검색");
+        const subtitle = document.querySelector(".subtitle");
+        if (!subtitle.dataset.beforeCatalog) subtitle.dataset.beforeCatalog = subtitle.textContent;
+        subtitle.textContent = "상품 사진, 매입가, 배송비, 목표 마진별 단가를 확인합니다.";
+        const frame = document.querySelector("#productSearchFrame");
+        if (!frame.getAttribute("src")) frame.src = "/product-search";
+      } else if (mode === "catalog") {
         setPageTitle("상품 제안서 · 품절 관리");
         const subtitle = document.querySelector(".subtitle");
         if (!subtitle.dataset.beforeCatalog) subtitle.dataset.beforeCatalog = subtitle.textContent;
@@ -28481,7 +28503,7 @@ ${kind} 안내드립니다.
     });
 
     const initialView = location.pathname === "/catalog-admin" ? "catalog" : new URLSearchParams(window.location.search).get("view");
-    showWorkspace(["catalog", "management", "ledger", "arrivalOrders", "arrivalCases", "crm", "hermes", "import", "importCost", "fileLibrary", "leave", "userAdmin", "salesReport", "backup", "systemUpdate"].includes(initialView) ? initialView : "dashboard");
+    showWorkspace(["catalog", "productSearch", "management", "ledger", "arrivalOrders", "arrivalCases", "crm", "hermes", "import", "importCost", "fileLibrary", "leave", "userAdmin", "salesReport", "backup", "systemUpdate"].includes(initialView) ? initialView : "dashboard");
   </script>
 </body>
 </html>
@@ -44655,6 +44677,37 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             self.send_bytes(render_app_html(user).encode("utf-8"), "text/html; charset=utf-8")
             return
 
+        if self.path == "/product-search" or self.path.startswith("/api/product-search/"):
+            if not self.require_permission(user, "catalog_manage", "상품 검색"):
+                return
+            if self.path == "/product-search":
+                self.send_bytes(workhub_product_search.HTML.read_bytes(), "text/html; charset=utf-8")
+                return
+            if self.path == "/api/product-search/data":
+                try:
+                    items = workhub_product_search.items(CONFIG_DIR, DB_PATH)
+                except sqlite3.Error as error:
+                    print(f"상품 검색 DB를 읽을 수 없습니다: {error}", file=sys.stderr)
+                    self.send_json({"message": "상품 데이터베이스를 불러올 수 없습니다."}, status=503)
+                    return
+                data = json.dumps({"items": items, "editable": True}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                if any(entry.strip().split(";")[0] == "gzip" and "q=0" not in entry.replace(" ", "").split(";")[1:]
+                       for entry in self.headers.get("Accept-Encoding", "").split(",")):
+                    self.send_bytes(gzip.compress(data, compresslevel=3), "application/json; charset=utf-8", encoding="gzip")
+                else:
+                    self.send_bytes(data, "application/json; charset=utf-8")
+                return
+            try:
+                asset = workhub_product_search.image(CONFIG_DIR, DB_PATH, self.path)
+            except sqlite3.Error:
+                asset = None
+            if asset is None:
+                self.send_error(404)
+            else:
+                mime, data = asset
+                self.send_bytes(data, mime, cache_control="private, max-age=900")
+            return
+
         if self.path in ("/catalog-admin", "/catalog-editor", "/api/catalog-status"):
             if not self.require_permission(user, "catalog_manage", "상품 제안서 관리"):
                 return
@@ -45411,6 +45464,41 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                     int(self.headers.get("X-Document-Revision", "-1")),
                     str(user.get("username", user.get("name", ""))))
                 self.send_json({"documents": docs})
+                return
+            if self.path == "/api/product-search/edit":
+                if not self.require_permission(user, "catalog_manage", "상품 검색"):
+                    return
+                origin = self.headers.get("Origin", "")
+                if (self.headers.get("X-Workhub-Catalog") != "1" or self.headers.get_content_type() != "application/json"
+                    or (origin and urlsplit(origin).netloc != self.headers.get("Host", ""))):
+                    self.send_json({"message": "허용되지 않은 요청입니다."}, status=403)
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 45_000_000:
+                    self.send_json({"message": "이미지 파일 크기를 확인해 주세요."}, status=413)
+                    return
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    self.send_json({"message": "수정 항목을 확인해 주세요."}, status=400)
+                    return
+                source = workhub_product_search.load_item(CONFIG_DIR, payload.get("code"))
+                if source is None:
+                    self.send_json({"message": "상품을 찾을 수 없습니다."}, status=404)
+                    return
+                store = workhub_product_search.store(DB_PATH)
+                costs = workhub_product_search.latest_import_costs(DB_PATH)
+                try:
+                    item = store.save(source, payload.get("revision"), payload.get("fields", {}),
+                                      payload.get("images", {}), str(user.get("username") or ""))
+                except workhub_product_search.EditConflict:
+                    current = workhub_product_search.effective(source, *store.latest().get(source["code"], (0, {})))
+                    self.send_json({"message": "다른 직원이 상품을 수정했습니다.",
+                                    "item": workhub_product_search.apply_import_cost(current, costs)}, status=409)
+                    return
+                except ValueError as error:
+                    self.send_json({"message": str(error)}, status=400)
+                    return
+                self.send_json(workhub_product_search.apply_import_cost(item, costs))
                 return
             if self.path in {"/api/catalog-product", "/api/catalog-product-new"}:
                 if not self.require_permission(user, "catalog_manage", "상품 제안서 관리"):
@@ -46938,13 +47026,20 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             status,
         )
 
-    def send_bytes(self, data: bytes, content_type: str, status: int = 200) -> None:
+    def send_bytes(self, data: bytes, content_type: str, status: int = 200, *,
+                   encoding: str = "", cache_control: str = "") -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
-        self.send_header("Pragma", "no-cache")
+        self.send_header("Cache-Control", cache_control or "no-store, no-cache, must-revalidate, max-age=0")
+        if not cache_control:
+            self.send_header("Pragma", "no-cache")
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
+        if self.path == "/api/product-search/data":
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "SAMEORIGIN" if self.path == "/catalog-editor" else "DENY")
+        frame_pages = ("/catalog-editor", "/product-search")
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if self.path in frame_pages else "DENY")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
