@@ -20,7 +20,7 @@ EXTERNAL_IMAGE_HOSTS = frozenset({
     'ai.esmplus.com', 'gi.esmplus.com', 'img.ofgod.com', 'store.img11.co.kr',
     'shop-phinf.pstatic.net', 'sell.smartstore.naver.com', 'img.namutechscm.com', 'img.cowinsmall.com',
     'twolcmall.com', 'www.twolcmall.com', 'twolc0317.cafe24.com',
-    'doctorcia.cafe24.com', 'www.gaonfood.com', 'sdclight2022.speedgabia.com',
+    'doctorcia.cafe24.com', 'www.gaonfood.com', 'sdclight2022.speedgabia.com', 'bestdeal.speedgabia.com',
     'lliche.godohosting.com', 'insele.godohosting.com', 'www.innoview.co.kr',
     'innoview.co.kr', 'rodky125.diskn.com', 'cowins.linuxtest.net',
     'luce21.diskn.com', 'mapopasco.cafe24.com', 'img.ibottle.kr',
