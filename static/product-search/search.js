@@ -265,7 +265,10 @@ function editProduct(i){
         throw Error(data.message||'저장하지 못했습니다.');
       }
       products[i]=data;
-      if(chosen===i)photoIndex=images.mainImage?Math.max(0,galleryFor(data).length-1):0;
+      if(chosen===i){
+        const uploaded=data.mainFiles?.[0];
+        photoIndex=images.mainImage?Math.max(0,galleryFor(data).findIndex(photo=>photo.src===uploaded)):0;
+      }
       if(form.isConnected&&dialog.open)dialog.close();
       renderResults();
       $('count').append(document.createTextNode(' · 변경 저장됨'));
@@ -353,7 +356,7 @@ function searchRows(text,items){
 function dataRows(){
   return searchRows(query,products).filter(([p])=>(!supplier||p.purchaseSupplier===supplier)&&(!ex||p.ex)&&inCategory(p)&&inPriceAndStock(p));
 }
-function photo(p){const badge=stateBadge(p,'photo-state');return '<span class="catalog-thumb'+(badge?' has-state':'')+'">'+(p.photo?'<img class="thumb" loading="lazy" src="'+esc(p.photo)+'" alt="">':'<span class="thumb" aria-label="사진 미등록"></span>')+badge+'</span>'}
+function photo(p,i){const badge=stateBadge(p,'photo-state');return '<span class="catalog-thumb'+(badge?' has-state':'')+'">'+resultImage(i)+badge+'</span>'}
 function shippingLabel(value){return value==='제외'?'배송비 제외':value+'배송'}
 function topbar(){
   const suppliers=[...new Set(products.map(p=>p.purchaseSupplier).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
@@ -406,13 +409,50 @@ function giftPanel(p){
 }
 
 let photoIndex=0;
-function galleryFor(p){return p.gallery||[{label:'제품 사진',src:p.photo}]}
+const unavailablePhotos=new Set();
+function photoSource(src){
+  return src?.startsWith('/api/product-search/')?src.replace(/\/thumb$/,''):src;
+}
+function galleryFor(p){
+  const main=p.ex?[]:(p.mainFiles||[]).map(src=>({src,label:'메인 이미지'}));
+  const entries=[...main,...(p.gallery||[]),{src:p.photo,label:'제품 사진'}];
+  const unique=new Map();
+  for(const entry of entries){
+    const src=photoSource(entry.src);
+    if(src&&!unavailablePhotos.has(src)&&!unique.has(src))unique.set(src,{src,label:entry.label});
+  }
+  return [...unique.values()];
+}
+function thumbSource(src){return src.startsWith('/api/product-search/')?src+'/thumb':src}
+function resultImage(i){
+  const p=products[i], original=photoSource(p.photo);
+  const src=p.ex&&original&&!unavailablePhotos.has(original)?original:galleryFor(p)[0]?.src;
+  return src?'<img class="thumb" loading="lazy" decoding="async" src="'+esc(thumbSource(src))+'" onerror="photoFailed(this,'+i+')" alt="">':'<span class="thumb" aria-label="사진 미등록"></span>';
+}
+function photoFailed(image,i){
+  if(!image.isConnected)return;
+  const failed=image.getAttribute('src'), original=photoSource(failed);
+  if(!original)return;
+  if(failed!==original){image.src=original;return}
+  const product=products[i], selected=galleryFor(product)[photoIndex]?.src;
+  unavailablePhotos.add(original);
+  if(image.classList.contains('thumb'))image.outerHTML=resultImage(i);
+  if(chosen!==i)return;
+  const remaining=galleryFor(product);
+  photoIndex=Math.max(0,remaining.findIndex(photo=>photo.src===selected));
+  const area=$('product-detail')?.querySelector('.product-gallery');
+  if(area)area.innerHTML=gallery(i);
+  if(image.classList.contains('zoom-photo')){
+    if(remaining.length)zoomPhoto(i);
+    else $('dialog').close();
+  }
+}
 function gallery(i){
-  const product=products[i], photos=galleryFor(product), index=photoIndex;
+  const product=products[i], photos=galleryFor(product), index=Math.min(photoIndex,photos.length-1);
   if(!photos.length)return '<div class="empty">등록된 상품 사진이 없습니다.</div><div class="photo-tools">'+downloadButton(i)+'</div>';
   const photo=photos[index], description=esc(product.name+' · '+photo.label);
-  const buttons=photos.map((item,n)=>'<button type="button" data-photo="'+n+'" aria-label="'+esc(item.label)+' 보기" aria-pressed="'+(n===index)+'" onclick="selectPhoto('+i+','+n+')"><img src="'+esc(item.src)+'" alt=""></button>').join('');
-  return '<div class="photo-stage"><button class="photo-open" type="button" onclick="zoomPhoto('+i+')" aria-label="'+description+' 확대"><img src="'+esc(photo.src)+'" alt="'+description+'"></button>'+stateBadge(product,'name-state')+
+  const buttons=photos.map((item,n)=>'<button type="button" data-photo="'+n+'" aria-label="'+esc(item.label)+' 보기" aria-pressed="'+(n===index)+'" onclick="selectPhoto('+i+','+n+')"><img loading="lazy" src="'+esc(thumbSource(item.src))+'" onerror="photoFailed(this,'+i+')" alt=""></button>').join('');
+  return '<div class="photo-stage"><button class="photo-open" type="button" onclick="zoomPhoto('+i+')" aria-label="'+description+' 확대"><img src="'+esc(photo.src)+'" onerror="photoFailed(this,'+i+')" alt="'+description+'"></button>'+stateBadge(product,'name-state')+
     '<div class="photo-tools"><button type="button" onclick="zoomPhoto('+i+')">사진 확대</button>'+downloadButton(i)+'</div></div>'+
     (photos.length>1?'<div class="gallery-strip" role="group" aria-label="상품 사진 선택">'+buttons+'<span class="gallery-status" aria-live="polite">'+esc(photo.label)+' · '+(index+1)+' / '+photos.length+'</span></div>':'');
 }
@@ -423,11 +463,12 @@ function selectPhoto(i,n){
   area.querySelector('[data-photo="'+n+'"]').focus({preventScroll:true});
 }
 function zoomPhoto(i){
-  const product=products[i], photo=galleryFor(product)[photoIndex];
+  const product=products[i], photos=galleryFor(product), photo=photos[Math.min(photoIndex,photos.length-1)];
+  if(!photo)return;
   const label=esc(product.name+' · '+photo.label);
   $('dialogTitle').textContent=product.name+' · '+photo.label;
-  $('modalContent').innerHTML='<img class="zoom-photo" src="'+esc(photo.src)+'" alt="'+label+'"><div class="zoom-actions">'+downloadButton(i)+'</div>';
-  $('dialog').showModal();
+  $('modalContent').innerHTML='<img class="zoom-photo" src="'+esc(photo.src)+'" onerror="photoFailed(this,'+i+')" alt="'+label+'"><div class="zoom-actions">'+downloadButton(i)+'</div>';
+  if(!$('dialog').open)$('dialog').showModal();
 }
 function chooseResult(i,button){
   photoIndex=0;
@@ -579,7 +620,7 @@ const pageSize=20;
 function splitResults(list,pageCount){
   const buttons=list.map(([p,i])=>{
     const selected=i===chosen;
-    return '<div class="result-product"><label class="result-selection"><input type="checkbox" data-select-result="'+i+'" aria-label="'+esc(displayName(p))+' 선택" onchange="toggleResultSelection('+i+',this.checked)"></label><button type="button" class="listitem '+(selected?'chosen':'')+'" aria-pressed="'+selected+'" onclick="chooseResult('+i+',this)">'+photo(p)+
+    return '<div class="result-product"><label class="result-selection"><input type="checkbox" data-select-result="'+i+'" aria-label="'+esc(displayName(p))+' 선택" onchange="toggleResultSelection('+i+',this.checked)"></label><button type="button" class="listitem '+(selected?'chosen':'')+'" aria-pressed="'+selected+'" onclick="chooseResult('+i+',this)">'+photo(p,i)+
       '<span class="listname"><small>'+esc(p.brand)+'</small><b>'+stateBadge(p,'name-state')+esc(displayName(p))+'</b></span>'+
       '<span class="singleprice"><small>'+shippingLabel(ship)+' · '+tierLabel(margin)+'</small><b>'+won(price(p,margin,ship))+'</b></span></button></div>';
   }).join('');

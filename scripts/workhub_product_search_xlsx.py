@@ -1,6 +1,7 @@
 """Build a one-sheet customer proposal from selected product search rows."""
 
 from io import BytesIO
+from copy import copy
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
@@ -10,6 +11,8 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.drawing.image import Image
 from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
 from openpyxl.drawing.xdr import XDRPositiveSize2D
+
+from workhub_product_search_details import FEATURE_TITLE, SPEC_TITLE, proposal_detail_sections
 
 
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates' / 'product_search_offer.xlsx'
@@ -47,6 +50,7 @@ def _cell_values(row, sequence):
     notes = row.get('notes')
     if manufacturer and brand and manufacturer.casefold() != brand.casefold():
         notes = '\n'.join(filter(None, (f'브랜드 {brand}', notes)))
+    features, specs = proposal_detail_sections(row)
     return {
         'A': sequence,
         'B': row.get('name'),
@@ -55,7 +59,7 @@ def _cell_values(row, sequence):
         'F': manufacturer or brand,
         'G': row.get('origin'),
         'H': row.get('composition'),
-        'I': row.get('description'),
+        'I': '\n'.join((FEATURE_TITLE, '', *features, '', SPEC_TITLE, *specs)),
         'J': row.get('supply_price'),
         'K': _shipping_text(row),
         'L': row.get('pack_qty'),
@@ -97,6 +101,9 @@ def build_xlsx(rows, *, banner_path=None) -> bytes:
     sheet = workbook.active
     sheet['A1'] = '(주)소일브릿지 상품 제안서'
     prototypes = tuple(sheet[FIRST_PRODUCT_ROW])
+    alignment = copy(sheet[f'I{FIRST_PRODUCT_ROW}'].alignment)
+    alignment.vertical = 'top'
+    sheet[f'I{FIRST_PRODUCT_ROW}'].alignment = alignment
     template_row = sheet.row_dimensions[FIRST_PRODUCT_ROW]
     template_height = template_row.height
     last_row = FIRST_PRODUCT_ROW

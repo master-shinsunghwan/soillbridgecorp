@@ -12,6 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image
 
+from workhub_product_search_details import FEATURE_TITLE, SPEC_TITLE, proposal_detail_sections
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "templates" / "product_search_offer.pptx"
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -124,6 +125,10 @@ def _write_text(shape, lines, size, spacing=None, vertical=None):
             space = ET.Element(f"{{{A}}}lnSpc")
             ET.SubElement(space, f"{{{A}}}spcPts", val=str(round(spacing * 100)))
             style.insert(0, space)
+            for offset, tag in enumerate(("spcBef", "spcAft"), 1):
+                space = ET.Element(f"{{{A}}}{tag}")
+                ET.SubElement(space, f"{{{A}}}spcPts", val="0")
+                style.insert(offset, space)
         paragraph.append(style)
         for label, relationship in ([(line, None)] if isinstance(line, str) else line):
             run = ET.SubElement(paragraph, f"{{{A}}}r")
@@ -148,33 +153,42 @@ def _single(shape, value, sizes=(7.0, 6.5, 6.0)):
     return truncated
 
 
-def _features(shape, description, notes, composition):
-    facts = []
-    if _text(notes):
-        facts.append("비고  " + _text(notes)[:2200])
-    if composition:
-        facts.append("구성  " + composition[:2500])
-    description = re.sub(r"(?i)_x000[abcd]_", "\n", str(description or "")[:6000])
-    for line in description.splitlines():
-        line = re.sub(r"^(?:\s*[-•▪·]\s*|\s*\d+[.)]\s*)", "", _text(line))
-        if line and line not in facts:
-            facts.append(line)
-    facts = facts or ["제품 특장점 정보 미등록"]
-    # Leave room for the final line's descenders inside the original rounded panel.
+def _section_wrap(items, width):
+    lines = []
+    for item in items:
+        first, *rest = _wrap(_text(item), width - 1)
+        lines.extend((first, *("  " + line for line in rest)))
+    return lines
+
+
+def _limit_section(lines, count, width):
+    if len(lines) <= count:
+        return lines
+    visible = lines[:count]
+    tail = visible[-1].rstrip()
+    while _measure(tail + "…") > width:
+        tail = tail[:-1].rstrip()
+    visible[-1] = tail + "…"
+    return visible
+
+
+def _features(shape, row):
+    features, specs = proposal_detail_sections(row)
+    note = _text(row.get("notes"))
     width = _available_width(shape)
-    for size, spacing, count in ((10, 17, 14), (9.5, 15.5, 15), (9, 14, 17)):
-        lines = []
-        for fact in facts:
-            wrapped = _wrap(fact, width / size - 1.4)
-            lines.extend(["• " + wrapped[0], *["  " + line for line in wrapped[1:]]])
-        if len(lines) <= count:
+    for size, spacing, count in ((10, 15.5, 16), (9.5, 14, 17), (9, 12.5, 19)):
+        feature_lines = _section_wrap(features, width / size)
+        spec_lines = _section_wrap(specs, width / size)
+        note_lines = _section_wrap(["비고  " + note], width / size) if note else []
+        if 3 + len(feature_lines) + len(spec_lines) + len(note_lines) <= count:
             break
-    if len(lines) > count:
-        lines = lines[:count]
-        tail = lines[-1]
-        while _measure(tail + "…") > width / size:
-            tail = tail[:-1].rstrip()
-        lines[-1] = tail.rstrip() + "…"
+    # Reserve room for both headings and the technical details even on dense slides.
+    note_lines = _limit_section(note_lines, 2, width / size)
+    budget = count - 3 - len(note_lines)
+    reserved_specs = min(len(spec_lines), budget // 2)
+    feature_lines = _limit_section(feature_lines, budget - reserved_specs, width / size)
+    spec_lines = _limit_section(spec_lines, budget - len(feature_lines), width / size)
+    lines = [FEATURE_TITLE, *feature_lines, "", SPEC_TITLE, *spec_lines, *note_lines]
     _write_text(shape, lines, size, spacing=spacing)
 
 
@@ -283,8 +297,8 @@ def _slide(template, relationships, row, index, total, archive, written_media):
     for box, value in ((18, _text(row.get("code"))), (22, tax), (26, _text(row.get("model"))), (30, _text(row.get("origin"))),
                        (38, maker_text), (42, pack_shipping)):
         _single(text[box], value or "—")
-    summary_truncated = _single(text[34], summary or "—")
-    _features(text[13], row.get("description"), row.get("notes"), summary if summary_truncated else "")
+    _single(text[34], summary or "—")
+    _features(text[13], row)
     _single(text[48], f"{index:02d} / {total:02d}", (7.5, 7, 6.5))
 
     links = []

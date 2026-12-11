@@ -13,6 +13,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from workhub_product_search_export import generate, unit_supply
+from workhub_product_search_details import proposal_detail_sections
 from workhub_product_search_pptx import build_pptx
 from workhub_product_search_xlsx import build_xlsx
 
@@ -34,7 +35,7 @@ class ProductSearchProposalExportTests(unittest.TestCase):
         rows = [
             {'code': 'QA-02', 'name': '테스트 상품 둘', 'supply_price': 33000,
              'shipping': '개별배송 포함', 'tax': '부가세 포함', 'image': picture.getvalue(),
-             'description': '긴 상품 설명입니다.\n' * 35},
+             'description': '■ 제품특징\n\n3. 넉넉한 수납\n● 손쉬운 이동\n\n■ SPEC.\n▶ 용량: 60L'},
             {'code': 'QA-01', 'name': '테스트 상품 하나', 'supply_price': 9100,
              'shipping': '배송비 별도', 'tax': '면세'},
         ]
@@ -50,7 +51,9 @@ class ProductSearchProposalExportTests(unittest.TestCase):
             self.assertEqual([sheet.row_dimensions[row].height for row in range(1, 5)], [177, 27, 120, 120])
             self.assertEqual(sheet['A1'].value, '(주)소일브릿지 상품 제안서')
             self.assertEqual(sheet['A1'].alignment.horizontal, 'center')
-            self.assertEqual(sheet['I3'].value, rows[0]['description'])
+            self.assertEqual(sheet['I3'].value, '■ 제품 특징\n\n1. 넉넉한 수납\n2. 손쉬운 이동\n\n■ SPEC.\n▶ 용량 : 60L')
+            self.assertEqual(sheet['I3'].alignment.vertical, 'top')
+            self.assertIn('▶ 제품 사양 확인 필요', sheet['I4'].value)
             self.assertEqual(len(sheet._images), 2)
             banner_anchor, product_anchor = (image.anchor for image in sheet._images)
             self.assertEqual((banner_anchor._from.col, banner_anchor._from.row), (0, 0))
@@ -66,8 +69,24 @@ class ProductSearchProposalExportTests(unittest.TestCase):
                 text = ' '.join(node.text or '' for node in root.iter('{http://schemas.openxmlformats.org/drawingml/2006/main}t'))
                 self.assertIn(row['name'], text)
                 self.assertIn(display_price, text)
+                self.assertLess(text.index('■ 제품 특징'), text.index('■ SPEC.'))
+            first = ElementTree.fromstring(deck.read(slides[0]))
+            paragraphs = [node.text for node in first.iter('{http://schemas.openxmlformats.org/drawingml/2006/main}t')]
+            self.assertIn('1. 넉넉한 수납', paragraphs)
+            self.assertIn('2. 손쉬운 이동', paragraphs)
+            self.assertIn('▶ 용량 : 60L', paragraphs)
 
-    def test_ppt_prefers_registered_main_images_and_falls_back_to_gallery(self):
+    def test_specs_are_separated_from_features_and_reuse_catalog_composition(self):
+        features, specs = proposal_detail_sections({
+            'description': '■ 정격전압 220-240V\n● 다루기 쉬운 손잡이\n    세척에도 편리합니다.\n사이즈: 30cm\n■ 제품의 특성 및 장점\n★ 접이식 보관',
+            'composition': '구성 : 본체',
+        })
+        self.assertEqual(features, ['1. 다루기 쉬운 손잡이 세척에도 편리합니다.', '2. 접이식 보관'])
+        self.assertEqual(specs, ['▶ 정격전압 : 220-240V', '▶ 사이즈 : 30cm'])
+        _, specs = proposal_detail_sections({'description': '★ 손쉬운 이동', 'composition': '제품 구성: 본체\n2.5kg'})
+        self.assertEqual(specs, ['▶ 제품 구성 : 본체', '▶ 2.5kg'])
+
+    def test_exports_use_main_images_with_gallery_fallback_and_exclusive_exception(self):
         picture_data = {}
         for color in ('red', 'blue', 'green'):
             picture = BytesIO()
@@ -79,9 +98,9 @@ class ProductSearchProposalExportTests(unittest.TestCase):
         remote = 'https://gi.esmplus.com/example/main.png'
         missing = 'https://gi.esmplus.com/example/missing.png'
         items = [
-            {'code': code, 'name': code, 'mainFiles': main_files, 'gallery': [{'src': gallery}],
+            {'code': code, 'name': code, 'ex': code == 'exclusive', 'mainFiles': main_files, 'gallery': [{'src': gallery}],
              'photo': gallery + '/thumb'}
-            for code, main_files in [('local', [edited]), ('remote', [remote]), ('fallback', [missing]), ('absent', [])]
+            for code, main_files in [('local', [edited]), ('remote', [remote]), ('fallback', [missing]), ('absent', []), ('exclusive', [edited])]
         ]
         payload = {'codes': [item['code'] for item in items], 'tier': 15, 'delivery': '제외'}
         paths = {edited: picture_data['red'], gallery: picture_data['blue']}
@@ -91,9 +110,20 @@ class ProductSearchProposalExportTests(unittest.TestCase):
                 patch('workhub_product_search_export._download_main_image',
                       side_effect=lambda url: picture_data['green'] if url == remote else b'invalid'):
             deck, _ = generate(Path(temporary), None, payload, 'pptx')
+            sheet_data, _ = generate(Path(temporary), None, payload, 'xlsx')
 
+        expected = (0, 1, 2, 2, 2)
+        workbook = load_workbook(BytesIO(sheet_data))
+        try:
+            self.assertEqual(len(workbook.active._images), len(expected))
+            for image, channel in zip(workbook.active._images, expected):
+                with Image.open(BytesIO(image._data())) as photo:
+                    pixel = photo.getpixel((0, 0))
+                    self.assertEqual(pixel.index(max(pixel)), channel)
+        finally:
+            workbook.close()
         with ZipFile(BytesIO(deck)) as archive:
-            for index, channel in enumerate((0, 1, 2, 2), 1):
+            for index, channel in enumerate(expected, 1):
                 rels = ElementTree.fromstring(archive.read(f'ppt/slides/_rels/slide{index}.xml.rels'))
                 target = next(rel.get('Target') for rel in rels if rel.get('Id') == 'rId2')
                 with Image.open(BytesIO(archive.read('ppt/' + target.removeprefix('../')))) as photo:

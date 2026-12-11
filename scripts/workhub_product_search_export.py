@@ -118,12 +118,11 @@ def _download_main_image(source):
     return None
 
 
-def proposal_image(config, db_path, item, *, prefer_main=False):
-    main = item.get('mainFiles') or []
+def proposal_image(config, db_path, item):
+    main = [] if item.get('ex') else item.get('mainFiles') or []
     gallery = [photo.get('src') for photo in item.get('gallery', [])]
-    sources = [*main, *gallery] if prefer_main else [*gallery, *main]
-    sources.append(item.get('photo'))
-    remote_main = set(main) if prefer_main else set()
+    sources = [*main, *gallery, item.get('photo')]
+    remote_main = set(main)
     for source in dict.fromkeys(s for s in sources if isinstance(s, str)):
         path = source.removesuffix('/thumb')
         raw = None
@@ -171,7 +170,7 @@ def shipping_description(item, delivery, supply):
     return basis if delivery == '제외' else '배송비 확인 필요'
 
 
-def selected_rows(config, db_path, payload, *, prefer_main_image=False):
+def selected_rows(config, db_path, payload):
     if not isinstance(payload, dict):
         raise ValueError('상품 선택 정보를 확인해 주세요.')
     codes, tier, delivery = payload.get('codes'), payload.get('tier'), payload.get('delivery')
@@ -211,9 +210,9 @@ def selected_rows(config, db_path, payload, *, prefer_main_image=False):
                    pack_qty=item.get('qty'), tax=tax, notes=note,
                    main_link=public_link(item.get('mainFiles')), detail_link=public_link(item.get('detailFiles')))
         rows.append(row)
-    get_image = partial(proposal_image, config, db_path, prefer_main=prefer_main_image)
+    get_image = partial(proposal_image, config, db_path)
     ordered_items = [items[code] for code in codes]
-    if prefer_main_image and len(rows) > 1:
+    if len(rows) > 1:
         with ThreadPoolExecutor(max_workers=min(8, len(rows))) as workers:
             for row, image in zip(rows, workers.map(get_image, ordered_items)):
                 row['image'] = image
@@ -230,7 +229,7 @@ def generate(config, db_path, payload, extension):
         data = build_xlsx(rows, banner_path=config / BANNER_NAME)
     elif extension == 'pptx':
         from workhub_product_search_pptx import build_pptx
-        rows = selected_rows(config, db_path, payload, prefer_main_image=True)
+        rows = selected_rows(config, db_path, payload)
         data = build_pptx(rows)
     else:
         raise ValueError('다운로드 형식을 확인해 주세요.')
