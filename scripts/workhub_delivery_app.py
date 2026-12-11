@@ -882,6 +882,12 @@ HTML = r"""<!doctype html>
       cursor: pointer;
       transition: background .16s ease, color .16s ease, transform .16s ease, box-shadow .16s ease;
     }
+    .proposal-nav-toggle { display: flex; align-items: center; justify-content: space-between; gap: 6px; list-style: none; }
+    .proposal-nav-toggle::-webkit-details-marker { display: none; }
+    .proposal-nav-toggle svg { width: 10px; height: 10px; flex: none; }
+    #proposalNavBranch[open] > .proposal-nav-toggle svg { transform: rotate(90deg); }
+    .proposal-nav-children { display: grid; gap: 3px; margin: 1px 0 4px 13px; padding-left: 8px; border-left: 1px solid rgba(255,255,255,.14); }
+    .proposal-nav-children button { width: 100%; }
     #crmNavGroup .nav-subitem {
       display: flex;
       align-items: center;
@@ -11159,7 +11165,13 @@ HTML = r"""<!doctype html>
           <i class="nav-chevron" data-lucide="chevron-right"></i>
         </button>
         <div class="nav-submenu">
-          <button class="nav-subitem" type="button" data-open="proposalContacts">업무 제안 주소록</button>
+          <details id="proposalNavBranch">
+            <summary class="nav-subitem proposal-nav-toggle">업무 제안 주소록 <i data-lucide="chevron-right" aria-hidden="true"></i></summary>
+            <ul class="proposal-nav-children">
+              <li><button class="nav-subitem" type="button" data-proposal-nav-type="purchase">매입처</button></li>
+              <li><button class="nav-subitem" type="button" data-proposal-nav-type="sales">매출처</button></li>
+            </ul>
+          </details>
           <button class="nav-subitem" type="button" data-mail-popup="cs">CS 요청</button>
           <button class="nav-subitem" type="button" data-mail-popup="inbound">입고 안내 메일</button>
           <button class="nav-subitem" type="button" data-mail-popup="soldout">품절 안내 메일</button>
@@ -26264,6 +26276,7 @@ ${kind} 안내드립니다.
       document.querySelector("#productSearchWorkspace").style.display = mode === "productSearch" ? "block" : "none";
       document.querySelector("#catalogWorkspace").style.display = mode === "catalog" ? "block" : "none";
       document.querySelectorAll(".nav-item, .nav-subitem").forEach((item) => item.classList.remove("active"));
+      syncProposalNav(mode);
       if (mode === "productSearch") {
         document.querySelector("#productSearchNav").classList.add("active");
         return;
@@ -26311,7 +26324,7 @@ ${kind} 안내드립니다.
       if (mode === "proposalContacts") {
         document.querySelector("#distributionMailNavToggle")?.classList.add("active");
         document.querySelector("#distributionMailNavGroup")?.classList.add("open");
-        document.querySelector('[data-open="proposalContacts"]')?.classList.add("active");
+        proposalNavBranch.open = true;
         return;
       }
       if (mode === "importCost") {
@@ -26330,8 +26343,8 @@ ${kind} 안내드립니다.
       if (activeItem) activeItem.classList.add("active");
     }
 
-    function showWorkspace(mode) {
-      if (!confirmSaveBeforeLeaving(mode, () => showWorkspace(mode))) return false;
+    function showWorkspace(mode, proposalCategory) {
+      if (!confirmSaveBeforeLeaving(mode, () => showWorkspace(mode, proposalCategory))) return false;
       closeModal();
       if (mode === "userAdmin" && (!userAdminWorkspace || currentUser.role !== "admin")) mode = "dashboard";
       if (mode === "salesReport" && (!userAdminWorkspace || !can("sales_report_manage"))) mode = "dashboard";
@@ -26426,6 +26439,7 @@ ${kind} 안내드립니다.
       } else if (showProposals) {
         setPageTitle("업무 제안 주소록");
         closeLedgerFilter();
+        if (proposalCategory) selectProposalType(proposalCategory);
         updateProposalContacts();
       } else if (showCrm) {
         setPageTitle("업무관리");
@@ -26637,6 +26651,8 @@ ${kind} 안내드립니다.
       directItems.forEach((item) => { item.style.display = ""; });
       groups.forEach((group) => {
         group.style.display = "";
+        const branch = group.querySelector("#proposalNavBranch");
+        if (branch) branch.style.display = "";
         group.querySelectorAll(".nav-subitem").forEach((subitem) => { subitem.style.display = ""; });
       });
       if (!query) return;
@@ -26650,11 +26666,25 @@ ${kind} 안내드립니다.
         const groupText = (toggle?.innerText || "").toLowerCase();
         const groupMatched = groupText.includes(query);
         let hasMatch = groupMatched;
+        const branch = group.querySelector("#proposalNavBranch");
         group.querySelectorAll(".nav-subitem").forEach((subitem) => {
+          if (branch?.contains(subitem)) return;
           const matched = subitem.innerText.toLowerCase().includes(query) || groupMatched;
           subitem.style.display = matched ? "" : "none";
           hasMatch = hasMatch || matched;
         });
+        if (branch) {
+          const branchMatched = groupMatched || branch.querySelector("summary").textContent.trim().includes(query);
+          let leafMatched = false;
+          branch.querySelectorAll("[data-proposal-nav-type]").forEach((leaf) => {
+            const matched = leaf.textContent.trim().includes(query);
+            leaf.style.display = branchMatched || matched ? "" : "none";
+            leafMatched = leafMatched || matched;
+          });
+          branch.style.display = branchMatched || leafMatched ? "" : "none";
+          if (branchMatched || leafMatched) branch.open = true;
+          hasMatch = hasMatch || branchMatched || leafMatched;
+        }
         group.style.display = hasMatch ? "" : "none";
         if (hasMatch) group.classList.add("open");
       });
@@ -27585,6 +27615,8 @@ ${kind} 안내드립니다.
       button.addEventListener("click", () => openMailMessagePopup(button.dataset.mailPopup));
     });
     const proposalWorkspace = document.querySelector("#proposalContactsWorkspace");
+    const proposalNavBranch = document.querySelector("#proposalNavBranch");
+    const proposalNavButtons = [...proposalNavBranch.querySelectorAll("[data-proposal-nav-type]")];
     const proposalForm = document.querySelector("#proposalContactsAdd");
     const proposalRows = document.querySelector("#proposalContactRows");
     const proposalStatus = document.querySelector("#proposalContactsStatus");
@@ -27601,6 +27633,25 @@ ${kind} 안내드립니다.
     let proposalBusy = false;
     let proposalLoaded = false;
     let proposalDeleteTarget = null;
+
+    function syncProposalNav(mode = currentMode) {
+      const inDirectory = mode === "proposalContacts";
+      proposalNavBranch.querySelector("summary").classList.toggle("active", inDirectory);
+      for (const button of proposalNavButtons) {
+        const active = inDirectory && button.dataset.proposalNavType === proposalType;
+        button.classList.toggle("active", active);
+        if (active) button.setAttribute("aria-current", "true");
+        else button.removeAttribute("aria-current");
+      }
+    }
+
+    function selectProposalType(type) {
+      clearProposalDelete();
+      proposalType = type;
+      proposalSearch.value = "";
+      syncProposalNav();
+      renderProposalContacts();
+    }
 
     function renderProposalContacts(message = "") {
       const typeLabel = proposalType === "sales" ? "매출처" : "매입처";
@@ -27698,12 +27749,10 @@ ${kind} 안내드립니다.
       }
     }
     for (const button of proposalTypeButtons) {
-      button.addEventListener("click", () => {
-        clearProposalDelete();
-        proposalType = button.dataset.proposalType;
-        proposalSearch.value = "";
-        renderProposalContacts();
-      });
+      button.addEventListener("click", () => selectProposalType(button.dataset.proposalType));
+    }
+    for (const button of proposalNavButtons) {
+      button.addEventListener("click", () => showWorkspace("proposalContacts", button.dataset.proposalNavType));
     }
     proposalForm.addEventListener("submit", (event) => {
       event.preventDefault();
