@@ -48,7 +48,8 @@ class ProductSearchProposalExportTests(unittest.TestCase):
             lines = [(row[1], row[9]) for row in sheet.iter_rows(max_col=10, values_only=True) if isinstance(row[0], int)]
             self.assertEqual(lines, [('테스트 상품 둘', 33000), ('테스트 상품 하나', 9100)])
             self.assertEqual([sheet.row_dimensions[row].height for row in range(1, 5)], [177, 27, 120, 120])
-            self.assertIsNone(sheet['A1'].value)
+            self.assertEqual(sheet['A1'].value, '(주)소일브릿지 상품 제안서')
+            self.assertEqual(sheet['A1'].alignment.horizontal, 'center')
             self.assertEqual(sheet['I3'].value, rows[0]['description'])
             self.assertEqual(len(sheet._images), 2)
             banner_anchor, product_anchor = (image.anchor for image in sheet._images)

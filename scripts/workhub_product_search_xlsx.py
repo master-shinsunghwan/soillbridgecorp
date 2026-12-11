@@ -73,7 +73,6 @@ def _add_banner(sheet, path):
         _from=AnchorMarker(col=0, row=0, colOff=18821, rowOff=27601),
         ext=XDRPositiveSize2D(4617447, 2215956),
     )
-    sheet['A1'] = None
     sheet.add_image(banner)
 
 
@@ -96,6 +95,7 @@ def build_xlsx(rows, *, banner_path=None) -> bytes:
     """Render ordered product rows using supplied prices, shipping text and optional JPEG/PNG photos."""
     workbook = load_workbook(TEMPLATE)
     sheet = workbook.active
+    sheet['A1'] = '(주)소일브릿지 상품 제안서'
     prototypes = tuple(sheet[FIRST_PRODUCT_ROW])
     template_row = sheet.row_dimensions[FIRST_PRODUCT_ROW]
     template_height = template_row.height
