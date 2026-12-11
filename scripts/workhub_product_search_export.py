@@ -1,15 +1,12 @@
 """Build outward-facing proposal rows from the current Workhub catalog."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from functools import partial
-from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from io import BytesIO
 import math
 import re
-from time import monotonic
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 import warnings
 
 from PIL import Image, ImageOps
@@ -21,15 +18,6 @@ FORMATS = {
     'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 }
 DELIVERY_LABEL = {'제외': '배송비 별도', '개별': '개별배송 포함', '카톤': '카톤배송 포함'}
-MAIN_IMAGE_HOSTS = frozenset({
-    'ai.esmplus.com', 'gi.esmplus.com', 'img.ofgod.com', 'store.img11.co.kr',
-    'shop-phinf.pstatic.net', 'img.namutechscm.com', 'img.cowinsmall.com',
-    'twolcmall.com', 'www.twolcmall.com', 'twolc0317.cafe24.com',
-    'doctorcia.cafe24.com', 'www.gaonfood.com', 'sdclight2022.speedgabia.com',
-    'lliche.godohosting.com', 'insele.godohosting.com', 'www.innoview.co.kr',
-    'innoview.co.kr', 'rodky125.diskn.com', 'cowins.linuxtest.net',
-})
-MAIN_IMAGE_MAX_BYTES = 8 * 1024 * 1024
 
 
 def number(value):
@@ -88,34 +76,7 @@ def load_facts(config, codes):
 
 
 def _download_main_image(source):
-    try:
-        url = urlsplit(source)
-        connections = {'https': (HTTPSConnection, 443), 'http': (HTTPConnection, 80)}
-        if url.scheme not in connections or url.hostname not in MAIN_IMAGE_HOSTS or url.username or url.password:
-            return None
-        connection, port = connections[url.scheme]
-        if url.port not in (None, port):
-            return None
-        path = quote(url.path or '/', safe="/%:@!$&'()*+,;=")
-        if url.query:
-            path += '?' + quote(url.query, safe="/%:@!$&'()*+,;=?")
-        deadline = monotonic() + 5
-        # Connect only to catalog image hosts and never follow redirects.
-        with closing(connection(url.hostname, port, timeout=3)) as client:
-            client.request('GET', path, headers={'Accept': 'image/*'})
-            with client.getresponse() as response:
-                content_type = response.getheader('Content-Type', '').split(';', 1)[0].lower()
-                if response.status != 200 or not (content_type.startswith('image/') or content_type in ('', 'application/octet-stream')):
-                    return None
-                data = bytearray()
-                while len(data) <= MAIN_IMAGE_MAX_BYTES and monotonic() < deadline:
-                    chunk = response.read1(min(65536, MAIN_IMAGE_MAX_BYTES + 1 - len(data)))
-                    if not chunk:
-                        return bytes(data)
-                    data.extend(chunk)
-    except (HTTPException, OSError, ValueError):
-        return None
-    return None
+    return catalog.download_remote_image(source)
 
 
 def proposal_image(config, db_path, item):

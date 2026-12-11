@@ -45089,6 +45089,25 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                 else:
                     self.send_bytes(data, "application/json; charset=utf-8")
                 return
+            if self.path.partition("?")[0] == "/api/product-search/original-image":
+                params = parse_qs(urlsplit(self.path).query)
+                code = params.get("code", [""])[0]
+                kind = params.get("kind", [""])[0]
+                index = params.get("index", [""])[0]
+                if not code or len(code) > 40 or kind not in {"main", "detail"} or not re.fullmatch(r"[0-9]{1,4}", index):
+                    self.send_json({"message": "다운로드할 이미지 정보를 확인해 주세요."}, status=400)
+                    return
+                try:
+                    asset = workhub_product_search.original_image(CONFIG_DIR, DB_PATH, code, kind, int(index))
+                except sqlite3.Error:
+                    self.send_json({"message": "상품 이미지 정보를 불러올 수 없습니다."}, status=503)
+                    return
+                if asset is None:
+                    self.send_json({"message": "등록된 원본 이미지를 불러올 수 없습니다."}, status=404)
+                    return
+                mime, data = asset
+                self.send_bytes(data, mime)
+                return
             try:
                 asset = workhub_product_search.image(CONFIG_DIR, DB_PATH, self.path)
             except sqlite3.Error:

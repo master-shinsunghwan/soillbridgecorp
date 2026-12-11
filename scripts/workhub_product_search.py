@@ -5,7 +5,10 @@ import re
 import sqlite3
 import unicodedata
 from contextlib import closing
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
+from time import monotonic
+from urllib.parse import quote, urljoin, urlsplit
 
 from workhub_product_search_edits import EditConflict, EditStore, effective
 
@@ -13,6 +16,14 @@ DATABASE_NAME = "product_search.sqlite"
 PROPOSAL_PRICES_NAME = "product_search_soilbridge_proposal.json"
 IMAGE_ROUTE = re.compile(r"/api/product-search/(media|edited-image)/([a-f0-9]{64}|[0-9]{1,16})(/thumb)?")
 HTML = Path(__file__).resolve().parents[1] / "static" / "product-search" / "index.html"
+EXTERNAL_IMAGE_HOSTS = frozenset({
+    'ai.esmplus.com', 'gi.esmplus.com', 'img.ofgod.com', 'store.img11.co.kr',
+    'shop-phinf.pstatic.net', 'sell.smartstore.naver.com', 'img.namutechscm.com', 'img.cowinsmall.com',
+    'twolcmall.com', 'www.twolcmall.com', 'twolc0317.cafe24.com',
+    'doctorcia.cafe24.com', 'www.gaonfood.com', 'sdclight2022.speedgabia.com',
+    'lliche.godohosting.com', 'insele.godohosting.com', 'www.innoview.co.kr',
+    'innoview.co.kr', 'rodky125.diskn.com', 'cowins.linuxtest.net',
+})
 
 
 def open_readonly(path):
@@ -127,3 +138,76 @@ def image(config, db_path, route):
     query = "SELECT 'image/jpeg', thumbnail FROM media WHERE id=?" if thumbnail else "SELECT mime, original FROM media WHERE id=?"
     with open_readonly(config / DATABASE_NAME) as conn:
         return conn.execute(query, (ident,)).fetchone()
+
+
+def download_remote_image(source, *, max_bytes=8 * 1024 * 1024, timeout=5, allow_redirects=False):
+    """Download a known catalog image without sending browser credentials."""
+    deadline = monotonic() + timeout
+    connections = {'https': (HTTPSConnection, 443), 'http': (HTTPConnection, 80)}
+    try:
+        for _ in range(3 if allow_redirects else 1):
+            url = urlsplit(source)
+            if url.scheme not in connections or url.hostname not in EXTERNAL_IMAGE_HOSTS or url.username or url.password:
+                return None
+            connection, port = connections[url.scheme]
+            remaining_time = deadline - monotonic()
+            if url.port not in (None, port) or remaining_time <= 0:
+                return None
+            path = quote(url.path or '/', safe="/%:@!$&'()*+,;=")
+            if url.query:
+                path += '?' + quote(url.query, safe="/%:@!$&'()*+,;=?")
+            with closing(connection(url.hostname, port, timeout=min(5 if allow_redirects else 3, remaining_time))) as client:
+                client.request('GET', path, headers={'Accept': 'image/*'})
+                with client.getresponse() as response:
+                    location = response.getheader('Location')
+                    if allow_redirects and response.status in (301, 302, 303, 307, 308) and location:
+                        target = urlsplit(urljoin(source, location))
+                        if target.hostname != url.hostname or (url.scheme == 'https' and target.scheme != 'https'):
+                            return None
+                        source = target.geturl()
+                        continue
+                    kind = response.getheader('Content-Type', '').split(';', 1)[0].strip().lower()
+                    length = response.getheader('Content-Length')
+                    length = int(length) if length and length.isascii() and length.isdigit() else None
+                    if response.status != 200 or (length is not None and length > max_bytes):
+                        return None
+                    if not (kind.startswith('image/') or kind in ('', 'application/octet-stream')):
+                        return None
+                    data = bytearray()
+                    while len(data) <= max_bytes and monotonic() < deadline:
+                        chunk = response.read1(min(65536, max_bytes + 1 - len(data)))
+                        if not chunk:
+                            return bytes(data) if length is None or len(data) == length else None
+                        data.extend(chunk)
+    except (HTTPException, OSError, ValueError):
+        return None
+    return None
+
+
+def original_image(config, db_path, code, kind, index):
+    """Read a main or detail file registered against the requested product."""
+    if kind not in ('main', 'detail') or type(index) is not int or index < 0:
+        return None
+    item = load_item(config, code)
+    if item is None:
+        return None
+    item = effective(item, *store(db_path).latest().get(code, (0, {})))
+    if kind == 'main':
+        files = item.get('mainFiles') or [entry.get('src') for entry in item.get('gallery', [])] or [item.get('photo')]
+    else:
+        files = item.get('detailFiles') or []
+    if index >= len(files) or not isinstance(files[index], str):
+        return None
+    source = files[index]
+    if IMAGE_ROUTE.fullmatch(source):
+        return image(config, db_path, source.removesuffix('/thumb'))
+
+    data = download_remote_image(source, max_bytes=32 * 1024 * 1024, timeout=18, allow_redirects=True)
+    if data:
+        for signature, mime in ((b'\xff\xd8\xff', 'image/jpeg'), (b'\x89PNG\r\n\x1a\n', 'image/png'),
+                                (b'GIF87a', 'image/gif'), (b'GIF89a', 'image/gif')):
+            if data.startswith(signature):
+                return mime, data
+        if data.startswith(b'RIFF') and data[8:12] == b'WEBP':
+            return 'image/webp', data
+    return None

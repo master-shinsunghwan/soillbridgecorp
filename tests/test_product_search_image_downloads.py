@@ -1,0 +1,43 @@
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import MagicMock, Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import workhub_product_search as catalog
+
+
+class ProductImageDownloadTests(unittest.TestCase):
+    def test_reads_only_registered_kind_and_index_and_preserves_original(self):
+        source = 'https://img.ofgod.com/example/detail.jpg'
+        raw = b'\xff\xd8\xfforiginal-image-data'
+        item = {'code': 'QA-01', 'name': '상품', 'ex': False, 'purchaseCost': 1000,
+                'mainFiles': [], 'gallery': [{'src': '/api/product-search/media/' + 'a' * 64}],
+                'detailFiles': [source]}
+        with patch.object(catalog, 'load_item', return_value=item), \
+                patch.object(catalog, 'store', return_value=Mock(latest=Mock(return_value={}))), \
+                patch.object(catalog, 'image', return_value=('image/jpeg', raw)) as local, \
+                patch.object(catalog, 'download_remote_image', return_value=raw) as remote:
+            self.assertEqual(catalog.original_image(Path('.'), Path('db'), 'QA-01', 'detail', 0), ('image/jpeg', raw))
+            self.assertEqual(remote.call_args.args[0], source)
+            self.assertEqual(catalog.original_image(Path('.'), Path('db'), 'QA-01', 'main', 0), ('image/jpeg', raw))
+            self.assertEqual(local.call_args.args[2], item['gallery'][0]['src'])
+            self.assertIsNone(catalog.original_image(Path('.'), Path('db'), 'QA-01', 'detail', 1))
+            self.assertIsNone(catalog.original_image(Path('.'), Path('db'), 'QA-01', 'detail', -1))
+            self.assertEqual(remote.call_count, 1)
+
+    def test_only_same_host_redirects_and_known_download_hosts_are_allowed(self):
+        source = 'https://img.ofgod.com/example/image.jpg'
+        client = MagicMock()
+        response = client.getresponse.return_value.__enter__.return_value
+        response.status = 302
+        response.getheader.return_value = 'https://unlisted.example/image.jpg'
+        with patch.object(catalog, 'HTTPSConnection', return_value=client) as request:
+            self.assertIsNone(catalog.download_remote_image(source, allow_redirects=True))
+            self.assertEqual(request.call_count, 1)
+            self.assertIsNone(catalog.download_remote_image('https://unlisted.example/image.jpg'))
+            self.assertEqual(request.call_count, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

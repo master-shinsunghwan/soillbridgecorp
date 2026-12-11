@@ -43,8 +43,8 @@ function downloadButton(i){
 function openDownloads(i){
   const p=products[i];
   const groups=[
-    {name:'메인 이미지',files:p.mainFiles?.length?p.mainFiles:galleryFor(p).slice(0,1).map(img=>img.src)},
-    {name:'상세페이지',files:p.detailFiles||[],note:p.detailSource}
+    {key:'main',name:'메인 이미지',files:p.mainFiles?.length?p.mainFiles:galleryFor(p).slice(0,1).map(img=>img.src)},
+    {key:'detail',name:'상세페이지',files:p.detailFiles||[],note:p.detailSource}
   ];
   $('dialogTitle').textContent='이미지 다운로드';
   $('modalContent').innerHTML='<p>'+esc(p.name)+'</p><div class="file-choices">'+groups.map((g,n)=>
@@ -61,42 +61,50 @@ function openDownloads(i){
     const cancel=()=>controller.abort();
     dialog.addEventListener('close',cancel,{once:true});
     boxes.forEach(b=>b.disabled=true);submit.disabled=true;
-    const filename=(p.brand+' '+p.name).replace(/[\\/:*?"<>|]/g,'_');
-    let pending='',done=0;
+    const filename=[p.brand,p.name].filter(Boolean).join(' ').replace(/[\\/:*?"<>|]/g,'_');
+    const failed=[];
+    let done=0,processed=0;
     try{
       const zip=count>1?new JSZip():null;
       let output,saveAs;
       for(const g of selected){
         for(const [n,url] of g.files.entries()){
-          pending=g.name+' '+(n+1)+'번';
-          status.textContent='파일 준비 중 '+(done+1)+' / '+count;
-          const response=await fetch(url,{signal:controller.signal,credentials:'same-origin'});
-          if(!response.ok)throw Error();
-          const blob=await response.blob();
-          const ext={'image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/webp':'webp'}[blob.type.split(';')[0]];
-          if(!ext||!blob.size)throw Error();
-          const part=g.name+'_'+String(n+1).padStart(2,'0')+'.'+ext;
-          if(zip)zip.file(g.name+'/'+part,await blob.arrayBuffer());
-          else{output=blob;saveAs=filename+'_'+part}
-          done++;
+          status.textContent='파일 준비 중 '+(++processed)+' / '+count;
+          const params=new URLSearchParams({code:p.code,kind:g.key,index:n});
+          const source=url.startsWith('/api/product-search/')?photoSource(url):'/api/product-search/original-image?'+params;
+          try {
+            const response=await fetch(source,{signal:controller.signal,credentials:'same-origin'});
+            if(!response.ok)throw Error();
+            const blob=await response.blob();
+            const ext={'image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/webp':'webp'}[blob.type.split(';')[0]];
+            if(!ext||!blob.size)throw Error();
+            const part=g.name+'_'+String(n+1).padStart(2,'0')+'.'+ext;
+            if(zip)zip.file(g.name+'/'+part,await blob.arrayBuffer());
+            else{output=blob;saveAs=filename+'_'+part}
+            done++;
+          }catch(error){
+            if(controller.signal.aborted)throw error;
+            failed.push({url,label:g.name+' '+(n+1)+'번'});
+          }
         }
       }
-      if(zip){output=await zip.generateAsync({type:'blob'});saveAs=filename+'_이미지.zip'}
+      if(done&&zip){output=await zip.generateAsync({type:'blob'});saveAs=filename+'_이미지.zip'}
       if(controller.signal.aborted)return;
-      const objectUrl=URL.createObjectURL(output), link=document.createElement('a');
-      link.href=objectUrl;link.download=saveAs;document.body.append(link);link.click();link.remove();
-      setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
-      status.textContent=count+'장 다운로드를 시작했습니다.';
-    }catch{
-      if(!controller.signal.aborted){
-        status.textContent=pending+' 파일을 불러오지 못했습니다.';
-        for(const g of selected)for(const url of g.files){
-          if(!/^https?:\/\//.test(url))continue;
-          const link=document.createElement('a');
-          link.href=url;link.textContent=g.name+' 원본 열기';link.target='_blank';link.rel='noopener noreferrer';
-          status.append(' ',link);
-        }
+      if(done){
+        const objectUrl=URL.createObjectURL(output), link=document.createElement('a');
+        link.href=objectUrl;link.download=saveAs;document.body.append(link);link.click();link.remove();
+        setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
       }
+      status.textContent=done?done+'장 다운로드를 시작했습니다.':'이미지를 불러오지 못했습니다.';
+      if(failed.length)status.append(' 확인 필요 '+failed.map(file=>file.label).join(', ')+'.');
+      for(const {url,label} of failed){
+        if(!/^https?:\/\//.test(url))continue;
+        const link=document.createElement('a');
+        link.href=url;link.textContent=label+' 원본 열기';link.target='_blank';link.rel='noopener noreferrer';
+        status.append(' ',link);
+      }
+    }catch{
+      if(!controller.signal.aborted)status.textContent='다운로드 파일을 만들지 못했습니다.';
     }finally{
       dialog.removeEventListener('close',cancel);
       boxes.forEach(b=>b.disabled=!groups[Number(b.value)].files.length);submit.disabled=false;
