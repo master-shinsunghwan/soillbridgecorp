@@ -449,10 +449,11 @@ function listDetail(i){
     }).join('');
     return '<tr><th scope="row">'+m+'%</th>'+cells+'</tr>';
   }).join('');
-  const productPrice15=price(p,15,'제외');
+  const purchaseCost=p.ex?p.importCost?.unit:p.purchaseCost;
+  const purchaseCostWithMarkup=Number.isFinite(purchaseCost)?Math.ceil(purchaseCost*115/10000)*100:null;
   return '<div class="detail"><div class="product-gallery">'+gallery(i)+'</div><div class="detail-body"><button class="back-list" type="button" onclick="backToResult()">검색 목록으로</button>'+
     '<div class="product-controls"><div class="product-meta">'+esc(p.brand)+' '+tagged(p)+'</div>'+editButton(i)+'</div><h2>'+stateBadge(p,'name-state')+esc(displayName(p))+'</h2><p class="detailsub">'+esc([p.purchaseSupplier,p.model,p.code,statusLine(p)].filter(Boolean).join(' · '))+'</p>'+
-    categoryLine(i)+'<div class="price-summary">'+purchaseFacts(p)+'<div class="quoted-unit"><small>15% 마진 공급가 · 배송비 제외</small><div class="quote-price">'+(productPrice15==null?'확인 필요':productPrice15.toLocaleString('ko-KR')+'<small>원</small>')+'</div></div></div>'+shippingFacts(p)+
+    categoryLine(i)+'<div class="price-summary">'+purchaseFacts(p)+'<div class="quoted-unit"><small>매입가 × 1.15 · 100원 단위 올림</small><div class="quote-price">'+(purchaseCostWithMarkup==null?'확인 필요':purchaseCostWithMarkup.toLocaleString('ko-KR')+'<small>원</small>')+'</div></div></div>'+shippingFacts(p)+
     '<div class="prices-title"><h3>마진별 목표 공급가</h3><span class="small">제품 1개 기준</span></div>'+
     '<div class="pricetable"><table aria-label="마진 및 배송 방식별 개당 공급가"><thead><tr><th scope="col">목표 마진</th><th scope="col">배송비 제외</th><th scope="col">개별배송 포함</th><th scope="col">카톤배송 포함</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
 
