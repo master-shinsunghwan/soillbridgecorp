@@ -23,6 +23,7 @@ EXTERNAL_IMAGE_HOSTS = frozenset({
     'doctorcia.cafe24.com', 'www.gaonfood.com', 'sdclight2022.speedgabia.com',
     'lliche.godohosting.com', 'insele.godohosting.com', 'www.innoview.co.kr',
     'innoview.co.kr', 'rodky125.diskn.com', 'cowins.linuxtest.net',
+    'luce21.diskn.com', 'mapopasco.cafe24.com', 'img.ibottle.kr',
 })
 
 
