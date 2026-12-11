@@ -75,15 +75,14 @@ def load_facts(config, codes):
         return {code: dict(zip(fields, values)) for code, *values in db.execute(query.format(slots), codes)}
 
 
-def _download_main_image(source):
-    return catalog.download_remote_image(source)
-
-
-def proposal_image(config, db_path, item, *, prefer_exclusive_main=False):
-    main = (item.get('mainFiles') or []) if prefer_exclusive_main or not item.get('ex') else []
+def proposal_image(config, db_path, item, *, for_ppt=False):
+    exclusive = item.get('ex')
+    main = (item.get('mainFiles') or []) if for_ppt or not exclusive else []
+    proposal_photo = item.get('pptImage') if for_ppt and exclusive else None
     gallery = [photo.get('src') for photo in item.get('gallery', [])]
-    sources = [*main, *gallery, item.get('photo')]
+    sources = [proposal_photo, *main, *gallery, item.get('photo')]
     remote_main = set(main)
+    options = {'max_bytes': 32 * 1024 * 1024, 'timeout': 12, 'allow_redirects': True} if for_ppt else {}
     for source in dict.fromkeys(s for s in sources if isinstance(s, str)):
         path = source.removesuffix('/thumb')
         raw = None
@@ -91,7 +90,7 @@ def proposal_image(config, db_path, item, *, prefer_exclusive_main=False):
             asset = catalog.image(config, db_path, path)
             raw = asset[1] if asset else None
         elif source in remote_main:
-            raw = _download_main_image(source)
+            raw = catalog.download_remote_image(source, **options)
         if not raw:
             continue
         try:
@@ -131,7 +130,7 @@ def shipping_description(item, delivery, supply):
     return basis if delivery == '제외' else '배송비 확인 필요'
 
 
-def selected_rows(config, db_path, payload, *, prefer_exclusive_main=False):
+def selected_rows(config, db_path, payload, *, for_ppt=False):
     if not isinstance(payload, dict):
         raise ValueError('상품 선택 정보를 확인해 주세요.')
     codes, tier, delivery = payload.get('codes'), payload.get('tier'), payload.get('delivery')
@@ -171,7 +170,7 @@ def selected_rows(config, db_path, payload, *, prefer_exclusive_main=False):
                    pack_qty=item.get('qty'), tax=tax, notes=note,
                    main_link=public_link(item.get('mainFiles')), detail_link=public_link(item.get('detailFiles')))
         rows.append(row)
-    get_image = partial(proposal_image, config, db_path, prefer_exclusive_main=prefer_exclusive_main)
+    get_image = partial(proposal_image, config, db_path, for_ppt=for_ppt)
     ordered_items = [items[code] for code in codes]
     if len(rows) > 1:
         with ThreadPoolExecutor(max_workers=min(8, len(rows))) as workers:
@@ -190,7 +189,7 @@ def generate(config, db_path, payload, extension):
         data = build_xlsx(rows, banner_path=config / BANNER_NAME)
     elif extension == 'pptx':
         from workhub_product_search_pptx import build_pptx
-        rows = selected_rows(config, db_path, payload, prefer_exclusive_main=True)
+        rows = selected_rows(config, db_path, payload, for_ppt=True)
         data = build_pptx(rows)
     else:
         raise ValueError('다운로드 형식을 확인해 주세요.')

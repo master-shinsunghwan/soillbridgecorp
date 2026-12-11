@@ -86,7 +86,7 @@ class ProductSearchProposalExportTests(unittest.TestCase):
         _, specs = proposal_detail_sections({'description': '★ 손쉬운 이동', 'composition': '제품 구성: 본체\n2.5kg'})
         self.assertEqual(specs, ['▶ 제품 구성 : 본체', '▶ 2.5kg'])
 
-    def test_ppt_uses_main_images_for_exclusive_products_too(self):
+    def test_ppt_prefers_own_proposal_photos_and_supplier_main_images(self):
         picture_data = {}
         for color in ('red', 'blue', 'green'):
             picture = BytesIO()
@@ -95,24 +95,34 @@ class ProductSearchProposalExportTests(unittest.TestCase):
 
         edited = '/api/product-search/edited-image/1'
         gallery = '/api/product-search/media/' + 'a' * 64
+        original_ppt = '/api/product-search/media/' + 'b' * 64
         remote = 'https://gi.esmplus.com/example/main.png'
+        redirected = 'http://www.gaonfood.com/example/main.png'
         missing = 'https://gi.esmplus.com/example/missing.png'
         items = [
-            {'code': code, 'name': code, 'ex': code == 'exclusive', 'mainFiles': main_files, 'gallery': [{'src': gallery}],
+            {'code': code, 'name': code, 'ex': code.startswith('exclusive'), 'mainFiles': main_files, 'gallery': [{'src': gallery}],
              'photo': gallery + '/thumb'}
-            for code, main_files in [('local', [edited]), ('remote', [remote]), ('fallback', [missing]), ('absent', []), ('exclusive', [edited])]
+            for code, main_files in [('local', [edited]), ('remote', [remote]), ('redirected', [redirected]),
+                                     ('fallback', [missing]), ('absent', []), ('exclusive', [edited]), ('exclusive-ppt', [edited])]
         ]
+        items[0]['pptImage'] = original_ppt
+        items[-1]['pptImage'] = original_ppt
         payload = {'codes': [item['code'] for item in items], 'tier': 15, 'delivery': '제외'}
-        paths = {edited: picture_data['red'], gallery: picture_data['blue']}
+        paths = {edited: picture_data['red'], gallery: picture_data['blue'], original_ppt: picture_data['green']}
+
+        def download(url, **options):
+            if url == remote or (url == redirected and options.get('allow_redirects')):
+                return picture_data['green']
+            return b'invalid'
+
         with TemporaryDirectory() as temporary, \
                 patch('workhub_product_search_export.catalog.items', return_value=items), \
                 patch('workhub_product_search_export.catalog.image', side_effect=lambda _, __, path: ('image/png', paths[path])), \
-                patch('workhub_product_search_export._download_main_image',
-                      side_effect=lambda url: picture_data['green'] if url == remote else b'invalid'):
+                patch('workhub_product_search_export.catalog.download_remote_image', side_effect=download):
             deck, _ = generate(Path(temporary), None, payload, 'pptx')
             sheet_data, _ = generate(Path(temporary), None, payload, 'xlsx')
 
-        expected_xlsx = (0, 1, 2, 2, 2)
+        expected_xlsx = (0, 1, 2, 2, 2, 2, 2)
         workbook = load_workbook(BytesIO(sheet_data))
         try:
             self.assertEqual(len(workbook.active._images), len(expected_xlsx))
@@ -123,7 +133,7 @@ class ProductSearchProposalExportTests(unittest.TestCase):
         finally:
             workbook.close()
         with ZipFile(BytesIO(deck)) as archive:
-            for index, channel in enumerate((0, 1, 2, 2, 0), 1):
+            for index, channel in enumerate((0, 1, 1, 2, 2, 0, 1), 1):
                 rels = ElementTree.fromstring(archive.read(f'ppt/slides/_rels/slide{index}.xml.rels'))
                 target = next(rel.get('Target') for rel in rels if rel.get('Id') == 'rId2')
                 with Image.open(BytesIO(archive.read('ppt/' + target.removeprefix('../')))) as photo:
