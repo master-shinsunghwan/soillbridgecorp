@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image
 
-from workhub_product_search_details import FEATURE_TITLE, SPEC_TITLE, proposal_detail_sections
+from workhub_product_search_details import proposal_detail_sections
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "templates" / "product_search_offer.pptx"
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -147,51 +147,6 @@ def _write_text(shape, lines, size, spacing=None, vertical=None):
             node.text = label
 
 
-def _single(shape, value, sizes=(7.0, 6.5, 6.0)):
-    size, lines, truncated = _fit_lines(shape, value, sizes)
-    _write_text(shape, lines, size)
-    return truncated
-
-
-def _section_wrap(items, width):
-    lines = []
-    for item in items:
-        first, *rest = _wrap(_text(item), width - 1)
-        lines.extend((first, *("  " + line for line in rest)))
-    return lines
-
-
-def _limit_section(lines, count, width):
-    if len(lines) <= count:
-        return lines
-    visible = lines[:count]
-    tail = visible[-1].rstrip()
-    while _measure(tail + "…") > width:
-        tail = tail[:-1].rstrip()
-    visible[-1] = tail + "…"
-    return visible
-
-
-def _features(shape, row):
-    features, specs = proposal_detail_sections(row)
-    note = _text(row.get("notes"))
-    width = _available_width(shape)
-    for size, spacing, count in ((10, 15.5, 16), (9.5, 14, 17), (9, 12.5, 19)):
-        feature_lines = _section_wrap(features, width / size)
-        spec_lines = _section_wrap(specs, width / size)
-        note_lines = _section_wrap(["비고  " + note], width / size) if note else []
-        if 3 + len(feature_lines) + len(spec_lines) + len(note_lines) <= count:
-            break
-    # Reserve room for both headings and the technical details even on dense slides.
-    note_lines = _limit_section(note_lines, 2, width / size)
-    budget = count - 3 - len(note_lines)
-    reserved_specs = min(len(spec_lines), budget // 2)
-    feature_lines = _limit_section(feature_lines, budget - reserved_specs, width / size)
-    spec_lines = _limit_section(spec_lines, budget - len(feature_lines), width / size)
-    lines = [FEATURE_TITLE, *feature_lines, "", SPEC_TITLE, *spec_lines, *note_lines]
-    _write_text(shape, lines, size, spacing=spacing)
-
-
 def _external_link(value):
     if not isinstance(value, str) or not value or len(value) > 2048 or re.search(r"[\s\x00-\x1f\x7f]", value):
         return None
@@ -219,41 +174,159 @@ def _product_image(raw):
     return None
 
 
-def _place_image(tree, picture, feature_box, raw, relationships, archive, written_media, name):
-    image = _product_image(raw)
-    if image:
-        kind, width, height = image
+def _box(shape, x, y, width, height):
+    transform = shape.find("p:spPr/a:xfrm", NS)
+    transform.find("a:off", NS).attrib.update(x=str(round(x * 9525)), y=str(round(y * 9525)))
+    transform.find("a:ext", NS).attrib.update(cx=str(round(width * 9525)), cy=str(round(height * 9525)))
+
+
+def _gallery(slide, shapes, row, relationships, archive, written_media):
+    """The template pairs each tile with a click-to-enlarge copy and two triggers."""
+    tree = slide.find("p:cSld/p:spTree", NS)
+    photos = []
+    for raw in row.get("images") or [row.get("image")]:
+        info = _product_image(raw)
+        if info and all(raw != prior[0] for prior in photos):
+            photos.append((raw, info))
+        if len(photos) == 4:
+            break
+    count = len(photos)
+    cells = {
+        0: [],
+        1: [(50, 63, 502, 502)],
+        2: [(56, 69, 241, 490), (305, 69, 241, 490)],
+        3: [(56, 69, 241, 490), (305, 69, 241, 241), (305, 318, 241, 241)],
+        4: [(56, 69, 241, 241), (305, 69, 241, 241), (56, 318, 241, 241), (305, 318, 241, 241)],
+    }[count]
+    timing = slide.find("p:timing", NS)
+    group = timing.find("p:tnLst/p:par/p:cTn/p:childTnLst", NS)
+    sequences = group.findall("p:seq", NS)
+    for i in range(4):
+        tile, view = shapes[f"Tile{i+1}"], shapes[f"View{i+1}"]
+        if i >= count:
+            tree.remove(tile)
+        if i >= count or count < 2:
+            tree.remove(view)
+            for seq in sequences[i*2:i*2+2]:
+                group.remove(seq)
+            if i >= count:
+                continue
+        raw, (kind, width, height) = photos[i]
         filename = f"product-{sha256(raw).hexdigest()}.{kind}"
         if filename not in written_media:
             archive.writestr(f"ppt/media/{filename}", raw)
             written_media.add(filename)
-        _add_relationship(relationships, "rId2", "image", f"../media/{filename}")
-        picture.find("p:nvPicPr/p:cNvPr", NS).set("descr", name)
-        offset = picture.find("p:spPr/a:xfrm/a:off", NS)
-        extent = picture.find("p:spPr/a:xfrm/a:ext", NS)
-        frame_width, frame_height = int(extent.get("cx")), int(extent.get("cy"))
-        ratio = min(frame_width / width, frame_height / height)
-        cx, cy = round(width * ratio), round(height * ratio)
-        offset.set("x", str(int(offset.get("x")) + (frame_width - cx) // 2))
-        offset.set("y", str(int(offset.get("y")) + (frame_height - cy) // 2))
-        extent.set("cx", str(max(1, cx)))
-        extent.set("cy", str(max(1, cy)))
+        rid = "rId2" if not i else f"rIdPhoto{i+1}"
+        _add_relationship(relationships, rid, "image", f"../media/{filename}")
+        x, y, w, h = cells[i]
+        cx, cy = x+w/2, y+h/2
+        scale = min(w/width, h/height)
+        for image in (tile, view):
+            _box(image, cx-width*scale/2, cy-height*scale/2, width*scale, height*scale)
+            image.find("p:blipFill/a:blip", NS).set(f"{{{R}}}embed", rid)
+            image.find("p:nvPicPr/p:cNvPr", NS).set("descr", f"{_text(row.get('name'))} 사진 {i+1}")
+        if count > 1:
+            show = sequences[2*i]
+            factor = str(round(100000 * 502 / max(width, height) / scale))
+            show.find(".//p:animScale/p:by", NS).attrib.update(x=factor, y=factor)
+            motion = show.find(".//p:animMotion", NS)
+            motion.set("path", f"M 0 0 L {(301-cx)/1280:.8f} {(314-cy)/720:.8f} E")
+    if count < 2:
+        slide.remove(timing)
+        slide.remove(slide.find("p:transition", NS))
+    caption = shapes["사진 안내"]
+    parts = []
+    if count > 1:
+        parts.append(("슬라이드 쇼에서 사진을 눌러 확대하거나 접으세요.", None))
+    for field, label, key in (("main_link", "대표 이미지", "rId4"), ("detail_link", "상세페이지", "rId5")):
+        url = _external_link(row.get(field))
+        if url:
+            if parts:
+                parts.append(("   ·   ", None))
+            _add_relationship(relationships, key, "hyperlink", url, external=True)
+            parts.append((label, key))
+    if not photos:
+        _box(caption, 38, 282, 526, 64)
+        parts = [("등록된 사진이 없습니다.", None), ("   ", None)] + parts
+    elif not parts:
+        tree.remove(caption)
         return
+    _write_text(caption, [parts], min(11.5, 393 / max(1, _measure("".join(t for t, _ in parts)))))
 
-    # Reuse the product panel and show a small editable message at its center.
-    message = deepcopy(feature_box)
-    props = message.find("p:nvSpPr/p:cNvPr", NS)
-    props.attrib.update(id="5000", name="Image availability")
-    transform = message.find("p:spPr/a:xfrm", NS)
-    picture_box = picture.find("p:spPr/a:xfrm", NS)
-    box_offset, box_extent = picture_box
-    transform.find("a:off", NS).attrib.update(box_offset.attrib)
-    transform.find("a:ext", NS).attrib.update(box_extent.attrib)
-    message.find("p:txBody/a:p/a:pPr", NS).set("algn", "ctr")
-    _write_text(message, ["상품 이미지 미등록"], 10, vertical="ctr")
-    i = list(tree).index(picture)
-    tree.remove(picture)
-    tree.insert(i, message)
+
+def _details(row):
+    if row.get("curated"):
+        return row["curated"]["features"], row["curated"]["spec"]
+    raw_features, raw_specs = proposal_detail_sections(row)
+    features, specs = [], []
+    for line in raw_features:
+        body = re.sub(r"^\d+\.\s*", "", line)
+        label, sep, value = body.replace("：", ":", 1).partition(":")
+        if sep and 0 < len(label.strip()) <= 9 and value.strip():
+            features.append((label.strip(), value.strip()))
+        elif body != "제품 특징 확인 필요":
+            features.append(("", body))
+    # The shared Excel formatter only uses composition when no other spec is present.
+    composition = proposal_detail_sections({"composition": row.get("composition")})[1]
+    for raw in dict.fromkeys([*composition, *raw_specs]):
+        text = raw.removeprefix("▶ ").strip()
+        label, sep, value = text.replace("：", ":", 1).partition(":")
+        if not sep or len(label) > 20:
+            label, value = ("구성" if raw in composition else "사양"), text
+        if value.strip() not in ("", "-", "제품 사양 확인 필요", "상세페이지 참조"):
+            specs.append((label.strip(), value.strip()))
+    return features, specs
+
+
+def _table(shape, rows, height):
+    """Resize native table rows and preserve the template's label and value styles."""
+    table = shape.find(".//a:tbl", NS)
+    widths = [int(c.get("w"))/EMU_PER_POINT for c in table.findall("a:tblGrid/a:gridCol", NS)]
+    originals = table.findall("a:tr", NS)
+    for tr in originals:
+        table.remove(tr)
+    row_height = height / len(rows)
+    for i, values in enumerate(rows):
+        tr = deepcopy(originals[min(i, len(originals)-1)])
+        table.append(tr)
+        tr.set("h", str(round(row_height*9525)))
+        for cell, width, value in zip(tr.findall("a:tc", NS), widths, values):
+            text = _text(value)
+            available = width-15
+            size = min(12.5, row_height*.46, available / max(1, _measure(text)))
+            if size < 9:
+                size = 9
+                lines = _wrap(text, available/size)
+                if len(lines) > 1:
+                    cell.find("a:tcPr", NS).set("anchor", "ctr")
+                    cell.find("a:txBody/a:bodyPr", NS).set("wrap", "none")
+                    # Keep a long value accessible when the printed cell is abbreviated.
+                    summary = lines[0].rstrip()
+                    while _measure(summary+"…") > available/size:
+                        summary = summary[:-1]
+                    text = summary+"…"
+            cell.find(".//a:rPr", NS).set("sz", str(round(size*100)))
+            cell.find(".//a:t", NS).text = text
+    full = "\n".join("  ".join(_text(v) for v in line) for line in rows)
+    shape.find("p:nvGraphicFramePr/p:cNvPr", NS).set("descr", full)
+
+
+def _shipping(row):
+    shipping = _text(row.get("shipping") or row.get("price_basis"))
+    method = shipping.partition(" · ")[0]
+    fees = []
+    for key, amount in re.findall(r"(개별|카톤)\s*([\d,]+원)", shipping):
+        fees.append((key+" 배송비", amount))
+    note = " · ".join(t for t in map(_text, (row.get("notes") or "").splitlines()) if t and t != row.get("sale"))
+    if not fees:
+        fees.append(("배송 조건", shipping or "확인 필요"))
+    if note:
+        if len(fees) == 2:
+            fees = [("개별 / 카톤", " / ".join(v for _, v in fees))]
+        fees.append(("비고", note))
+    if len(fees) == 1:
+        fees.append(("과세 구분", _text(row.get("tax")) or "확인 필요"))
+    return method, fees
 
 
 def _slide(template, relationships, row, index, total, archive, written_media):
@@ -264,56 +337,100 @@ def _slide(template, relationships, row, index, total, archive, written_media):
         props = shape.find("./*/p:cNvPr", NS)
         if props is not None:
             shapes[props.get("name")] = shape
-    text = {int(key.split()[-1]): shape for key,shape in shapes.items() if key.startswith("TextBox ")}
-    name = _text(row.get("name"))[:1200] or _text(row.get("model")) or "상품"
-    size, lines, _ = _fit_lines(text[4], name, (21, 19, 17, 15), max_lines=2)
-    if len(lines) == 2 and size > 15:
-        size, lines, _ = _fit_lines(text[4], name, (17, 15), max_lines=2)
-    _write_text(text[4], lines, size, spacing=size * 1.05, vertical="ctr")
+
+    def field(key, value, size, minimum=10, lines=1):
+        shape = shapes[key]
+        text = _text(value)
+        if not text:
+            tree.remove(shape)
+            return
+        sizes = [size] + list(range(int(size)-1, minimum-1, -1))
+        fitted, parts, truncated = _fit_lines(shape, text, sizes, max_lines=lines)
+        if truncated:
+            shape.find("./*/p:cNvPr", NS).set("descr", text)
+        _write_text(shape, parts, min(fitted, 13) if len(parts) > 1 else fitted)
+
+    copy = row.get("curated") or {}
+    name = copy.get("title") or _text(row.get("name")) or _text(row.get("model")) or "상품"
+    field("Title", name, 24 if _measure(name) < 35 else 14, 11, 1 if _measure(name) < 35 else 2)
+    category = copy.get("cat") or _text(row.get("category"))
+    field("상품 분류", (category+"   /   " if category else "")+"상품 제안서", 13)
+    field("단독상품", "단독상품" if row.get("exclusive") else f"{index:02d} / {total:02d}", 12)
+    field("상품 특징", copy.get("tag") or row.get("brand"), 12, 9)
+    field("재고 상태", row.get("sale"), 12)
+    qty = row.get("pack_qty")
+    unit = {"대당 공급가": "대", "세트당 공급가": "세트", "병당 공급가": "병"}.get(copy.get("unit"), "개")
+    pack = f"{qty:,}{unit}" if type(qty) is int and qty > 0 else ""
+    if not row.get("sale"):
+        _box(shapes["구성 수량"], 839, 72, 395, 34)
+    field("구성 수량", copy.get("qty") or (f"박스당 {pack}" if pack else row.get("code")), 12.5)
 
     price = row.get("supply_price")
-    has_price = type(price) is int and price >= 0
-    if has_price:
-        _single(text[6], "개당 공급가", (5.5, 5))
-    else:
-        tree.remove(text[6])
-    _single(text[7], f"{price:,}원" if has_price else "공급가 확인 필요", (12, 11, 10, 9))
-    basis = _text(row.get("price_basis"))
+    priced = type(price) is int and price >= 0
+    value = f"{price:,}원" if priced else "공급가 확인 필요"
+    width = min(260, max(179, round(_measure(value)*47)))
+    _box(shapes["공급 단가"], 588, 158, width, 57)
+    _box(shapes["단가 기준"], 592+width, 169, 348-width, 39)
+    field("공급 단가", value, 34 if priced else 22, 16)
+    field("단가 기준", (copy.get("unit") or "개당 공급가") if priced else "", 15, 10)
+    method, fees = _shipping(row)
     tax = _text(row.get("tax")).replace("과세·", "")
-    if re.search(r"(?i)(?:부가세|VAT)\s*(?:포함|별도)|면세", tax):
-        basis = re.sub(r"(?i)(?:부가세|VAT)\s*(?:포함|별도)|면세", "", basis).strip(" ·/()-")
-    if has_price and basis:
-        _single(text[8], basis, (6, 5.5, 5))
-    else:
-        tree.remove(text[8])
+    field("세금과 배송", ", ".join(filter(None, (tax, method))), 12.5, 9)
 
-    brand = _text(row.get("brand"))
+    features, specs = _details(row)
+    if not features:
+        tree.remove(shapes["제목 제품 특장점"])
+    display = list(features[:5])
+    if len(features) > 5 and not any(label for label, _ in features):
+        display = []
+        for _, text in features:
+            if display and _measure(display[-1][1]+"  ·  "+text) < 32:
+                display[-1] = ("", display[-1][1]+"  ·  "+text)
+            else:
+                display.append(("", text))
+        display = display[:5]
+    for i in range(5):
+        key, desc = f"핵심어 {i+1}", f"특장점 설명 {i+1}"
+        if i >= len(display):
+            tree.remove(shapes[key])
+            tree.remove(shapes[desc])
+            continue
+        label, body = display[i]
+        height = min(52, 145/len(display))
+        y = 261 + i * height
+        if label:
+            _box(shapes[key], 590, y, 150, height)
+            _box(shapes[desc], 742, y, 496, height)
+            field(key, label, 13.5)
+            field(desc, body, 13.5, 10, 2 if height > 40 else 1)
+        else:
+            tree.remove(shapes[desc])
+            _box(shapes[key], 590, y, 644, height)
+            shapes[key].find(".//a:rPr", NS).set("b", "0")
+            field(key, body, 13.5, 10, 2 if height > 40 else 1)
+    if features:
+        shapes["제목 제품 특장점"].find("./*/p:cNvPr", NS).set(
+            "descr", "\n".join(" ".join(filter(None, pair)) for pair in features))
+    if len(specs) > 5:
+        specs = specs[:4] + [("기타 사양", " · ".join(f"{k} {v}" for k, v in specs[4:]))]
+    if specs:
+        _table(shapes["상품 구성 및 사양"], specs, 132)
+    else:
+        tree.remove(shapes["상품 구성 및 사양"])
+        tree.remove(shapes["제목 구성 및 상세 사양"])
+
+    model = _text(row.get("model"))
+    if model.replace(" ", "") in {"면세상품", "면세", "과세", "해당없음", "-"}:
+        model = ""
     maker = _text(row.get("manufacturer"))
-    maker_text = " · ".join(dict.fromkeys(value for value in (brand, maker) if value))
-    qty = row.get("pack_qty")
-    shipping = _text(row.get("shipping"))
-    pack_shipping = " · ".join(value for value in (f"{qty}개입" if type(qty) is int and qty > 0 else "", shipping) if value)
-    summary = _text(row.get("composition"))
-    for box, value in ((18, _text(row.get("code"))), (22, tax), (26, _text(row.get("model"))), (30, _text(row.get("origin"))),
-                       (38, maker_text), (42, pack_shipping)):
-        _single(text[box], value or "—")
-    _single(text[34], summary or "—")
-    _features(text[13], row)
-    _single(text[48], f"{index:02d} / {total:02d}", (7.5, 7, 6.5))
-
-    links = []
-    for field, label, key in (("main_link", "대표 이미지", "rId4"), ("detail_link", "상세페이지", "rId5")):
-        url = _external_link(row.get(field))
-        if url:
-            if links:
-                links.append(("  ·  ", None))
-            _add_relationship(relationships, key, "hyperlink", url, external=True)
-            links.append((label, key))
-    if links:
-        _write_text(text[46], [links], 7.5)
-    else:
-        _single(text[46], "—")
-    _place_image(tree, shapes["Picture 10"], text[13], row.get("image"), relationships, archive, written_media, name)
+    identity = next(((k, v) for k, v in (("모델명", model), ("브랜드", row.get("brand")),
+                                         ("제조원", maker)) if v), ("모델명", "—"))
+    bottom = [
+        [identity[0], identity[1] or "—", "원산지", row.get("origin") or "—", *fees[0]],
+        ["상품코드", row.get("code"), "박스당 수량", pack or "—", *fees[1]],
+    ]
+    _table(shapes["상품 및 배송 정보"], bottom, 62)
+    _gallery(slide, shapes, row, relationships, archive, written_media)
     return _xml(slide)
 
 

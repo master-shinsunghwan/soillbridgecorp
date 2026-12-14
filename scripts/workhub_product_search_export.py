@@ -4,7 +4,10 @@ from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from functools import partial
 from io import BytesIO
+import json
 import math
+from time import monotonic
+from zipfile import BadZipFile, ZipFile
 import re
 from urllib.parse import urlsplit
 import warnings
@@ -75,7 +78,8 @@ def load_facts(config, codes):
         return {code: dict(zip(fields, values)) for code, *values in db.execute(query.format(slots), codes)}
 
 
-def proposal_image(config, db_path, item, *, for_ppt=False):
+def _photos(config, db_path, item, *, for_ppt=False):
+    """Keep the original lead image and collect up to three distinct alternatives."""
     exclusive = item.get('ex')
     main = (item.get('mainFiles') or []) if for_ppt or not exclusive else []
     proposal_photo = item.get('pptImage') if for_ppt and exclusive else None
@@ -83,13 +87,24 @@ def proposal_image(config, db_path, item, *, for_ppt=False):
     sources = [proposal_photo, *main, *gallery, item.get('photo')]
     remote_main = set(main)
     options = {'max_bytes': 32 * 1024 * 1024, 'timeout': 12, 'allow_redirects': True} if for_ppt else {}
+    visited = set()
+    pictures = []
+    deadline = monotonic() + 14
     for source in dict.fromkeys(s for s in sources if isinstance(s, str)):
         path = source.removesuffix('/thumb')
+        if path in visited:
+            continue
+        visited.add(path)
         raw = None
         if catalog.IMAGE_ROUTE.fullmatch(path):
             asset = catalog.image(config, db_path, path)
             raw = asset[1] if asset else None
         elif source in remote_main:
+            if for_ppt:
+                remaining = deadline - monotonic()
+                if remaining < 1:
+                    continue
+                options['timeout'] = min(12, remaining)
             raw = catalog.download_remote_image(source, **options)
         if not raw:
             continue
@@ -106,10 +121,45 @@ def proposal_image(config, db_path, item, *, for_ppt=False):
                     backdrop.paste(rgba, mask=rgba.getchannel('A'))
                     output = BytesIO()
                     backdrop.save(output, format='JPEG', quality=88, optimize=True)
-                    return output.getvalue()
+                    photo = output.getvalue()
+                    if photo not in pictures:
+                        pictures.append(photo)
+                    if not for_ppt or len(pictures) == 4:
+                        break
         except (OSError, SyntaxError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
             continue
-    return None
+    return pictures
+
+
+def proposal_image(config, db_path, item, *, for_ppt=False):
+    photos = _photos(config, db_path, item, for_ppt=for_ppt)
+    return photos[0] if photos else None
+
+
+def _presentation_materials(config, items, rows):
+    """Optional approved copy and photos. A changed source always takes precedence."""
+    path = config / 'product_search_ppt_assets.zip'
+    if not path.is_file():
+        return
+    try:
+        with ZipFile(path) as assets:
+            for row in rows:
+                code = row['code']
+                item = items[code]
+                if not item.get('ex') or not re.fullmatch(r'EX-\d+', code) or item.get('revision'):
+                    continue
+                try:
+                    entry = json.loads(assets.read(f'{code}/product.json'))
+                    if any(row[key] != entry[key] for key in ('name', 'model', 'composition', 'description')):
+                        continue
+                    if entry['mainFiles'] != item.get('mainFiles', []) or entry['source'] != item.get('pptImage'):
+                        continue
+                    photos = [assets.read(f'{code}/{i}.jpg') for i in range(1, 5)]
+                    row.update(images=photos, image=photos[0], curated=entry['copy'])
+                except (BadZipFile, KeyError, ValueError, TypeError):
+                    continue
+    except (BadZipFile, OSError):
+        return
 
 
 def shipping_description(item, delivery, supply):
@@ -169,6 +219,13 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
                    code=code, supply_price=supply, price_basis=shipping, shipping=shipping,
                    pack_qty=item.get('qty'), tax=tax, notes=note,
                    main_link=public_link(item.get('mainFiles')), detail_link=public_link(item.get('detailFiles')))
+        if for_ppt:
+            categories = item.get('category') or []
+            if isinstance(categories, str):
+                categories = [categories]
+            category = ' · '.join(dict.fromkeys(clean_text(c, 60) for c in categories if c and c not in ('기타', '미분류')))
+            row.update(exclusive=bool(item.get('ex')), category=category,
+                       sale=sale if sale in {'품절', '일시품절', '단종'} else '')
         if not for_ppt:
             # Only send public, verified links to the customer workbook.
             for field in ('main', 'detail', 'shared'):
@@ -180,15 +237,16 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
                     verified is not None and isinstance(url, str) and url.startswith('http://'))]
                 row[field + '_link'] = next(iter(row[field + '_links']), '')
         rows.append(row)
-    get_image = partial(proposal_image, config, db_path, for_ppt=for_ppt)
-    ordered_items = [items[code] for code in codes]
-    if len(rows) > 1:
-        with ThreadPoolExecutor(max_workers=min(8, len(rows))) as workers:
-            for row, image in zip(rows, workers.map(get_image, ordered_items)):
-                row['image'] = image
-    else:
-        for row, item in zip(rows, ordered_items):
-            row['image'] = get_image(item)
+    if for_ppt:
+        _presentation_materials(config, items, rows)
+    missing = [row for row in rows if 'images' not in row]
+    if missing:
+        get_images = partial(_photos, config, db_path, for_ppt=for_ppt)
+        with ThreadPoolExecutor(max_workers=min(8, len(missing))) as workers:
+            for row, photos in zip(missing, workers.map(get_images, [items[r['code']] for r in missing])):
+                row['image'] = photos[0] if photos else None
+                if for_ppt:
+                    row['images'] = photos
     return rows
 
 

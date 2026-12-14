@@ -69,12 +69,20 @@ class ProductSearchProposalExportTests(unittest.TestCase):
                 text = ' '.join(node.text or '' for node in root.iter('{http://schemas.openxmlformats.org/drawingml/2006/main}t'))
                 self.assertIn(row['name'], text)
                 self.assertIn(display_price, text)
-                self.assertLess(text.index('■ 제품 특징'), text.index('■ SPEC.'))
+                self.assertIn('상품 및 배송 정보', text)
+                self.assertIn(row['code'], text)
+                self.assertNotIn('■ SPEC.', text)
+                self.assertNotIn('단독상품', text)
             first = ElementTree.fromstring(deck.read(slides[0]))
             paragraphs = [node.text for node in first.iter('{http://schemas.openxmlformats.org/drawingml/2006/main}t')]
-            self.assertIn('1. 넉넉한 수납', paragraphs)
-            self.assertIn('2. 손쉬운 이동', paragraphs)
-            self.assertIn('▶ 용량 : 60L', paragraphs)
+            self.assertLess(paragraphs.index('제품 특장점'), paragraphs.index('구성 및 상세 사양'))
+            self.assertLess(paragraphs.index('구성 및 상세 사양'), paragraphs.index('상품 및 배송 정보'))
+            self.assertIn('넉넉한 수납', paragraphs)
+            self.assertIn('손쉬운 이동', paragraphs)
+            self.assertIn('용량', paragraphs)
+            self.assertIn('60L', paragraphs)
+            self.assertEqual(len(first.findall('.//{*}tbl')), 2)
+            self.assertEqual(len(first.findall('.//{*}buChar')), 2)
 
     def test_offer_has_separate_fees_safe_links_and_specification_fields(self):
         rows = [dict(name='=원본', code='QA-03', notes='단종', composition='＊구성: 본체',
