@@ -180,6 +180,45 @@ def _box(shape, x, y, width, height):
     transform.find("a:ext", NS).attrib.update(cx=str(round(width * 9525)), cy=str(round(height * 9525)))
 
 
+def _lock_layout(tree):
+    """Keep text editable while protecting the approved positions and dimensions."""
+    for shape in tree:
+        for kind in ("sp", "pic", "graphicFrame"):
+            if shape.tag != f"{{{P}}}{kind}":
+                continue
+            props = shape.find(f"./*/p:cNv{kind[0].upper() + kind[1:]}Pr", NS)
+            locks = props.find(f"a:{kind}Locks", NS)
+            if locks is None:
+                locks = ET.Element(f"{{{A}}}{kind}Locks")
+                props.insert(0, locks)
+            locks.attrib.update(noMove="1", noResize="1", noGrp="1")
+            if kind == "graphicFrame":
+                locks.set("noDrilldown", "1")
+            else:
+                locks.attrib.update(noRot="1", noEditPoints="1", noAdjustHandles="1",
+                                    noChangeArrowheads="1", noChangeShapeType="1")
+                if kind == "pic":
+                    locks.attrib.update(noCrop="1", noChangeAspect="1")
+
+
+def _toggle_tiles(group, sequences, targets):
+    """Hide the base tiles on zoom, even for a portrait with wide side margins."""
+    next_id = 1 + max(int(node.get("id")) for node in group.findall(".//p:cTn", NS))
+    for index, seq in enumerate(sequences):
+        showing = index % 2 == 0
+        effects = seq.find("p:cTn/p:childTnLst/p:par/p:cTn/p:childTnLst/p:par/p:cTn/p:childTnLst", NS)
+        for target in targets:
+            effect = deepcopy(effects.find("p:par", NS))
+            effect.find("p:cTn", NS).attrib.update(
+                presetClass="exit" if showing else "entr", nodeType="withEffect")
+            for node in effect.findall(".//p:cTn", NS):
+                node.set("id", str(next_id))
+                next_id += 1
+            effect.find(".//p:spTgt", NS).set("spid", target)
+            effect.find(".//p:to/p:strVal", NS).set("val", "hidden" if showing else "visible")
+            effects.append(effect)
+
+
 def _gallery(slide, shapes, row, relationships, archive, written_media):
     """The template pairs each tile with a click-to-enlarge copy and two triggers."""
     tree = slide.find("p:cSld/p:spTree", NS)
@@ -188,15 +227,14 @@ def _gallery(slide, shapes, row, relationships, archive, written_media):
         info = _product_image(raw)
         if info and all(raw != prior[0] for prior in photos):
             photos.append((raw, info))
-        if len(photos) == 4:
+        if len(photos) == 3:
             break
     count = len(photos)
     cells = {
         0: [],
-        1: [(50, 63, 502, 502)],
-        2: [(56, 69, 241, 490), (305, 69, 241, 490)],
-        3: [(56, 69, 241, 490), (305, 69, 241, 241), (305, 318, 241, 241)],
-        4: [(56, 69, 241, 241), (305, 69, 241, 241), (56, 318, 241, 241), (305, 318, 241, 241)],
+        1: [(56, 69, 490, 490)],
+        2: [(56, 69, 490, 260), (56, 333, 490, 226)],
+        3: [(56, 69, 490, 284), (56, 358, 241, 201), (305, 358, 241, 201)],
     }[count]
     timing = slide.find("p:timing", NS)
     group = timing.find("p:tnLst/p:par/p:cTn/p:childTnLst", NS)
@@ -234,6 +272,9 @@ def _gallery(slide, shapes, row, relationships, archive, written_media):
     if count < 2:
         slide.remove(timing)
         slide.remove(slide.find("p:transition", NS))
+    else:
+        targets = [shapes[f"Tile{j+1}"].find("p:nvPicPr/p:cNvPr", NS).get("id") for j in range(count)]
+        _toggle_tiles(group, sequences[:count*2], targets)
     if count and _text(row.get("sale")).replace(" ", "") in {"품절", "일시품절"}:
         # Keep the stock notice on the lead photo without changing the original image.
         badge = deepcopy(shapes["재고 상태"])
@@ -250,7 +291,10 @@ def _gallery(slide, shapes, row, relationships, archive, written_media):
     caption = shapes["사진 안내"]
     parts = []
     if count > 1:
-        parts.append(("슬라이드 쇼에서 사진을 눌러 확대하거나 접으세요.", None))
+        linked = any(_external_link(row.get(k)) for k in ("main_link", "detail_link"))
+        hint = ("슬라이드 쇼에서 사진을 눌러 확대하세요." if linked else
+                "슬라이드 쇼에서 사진을 누르면 커지고, 다시 누르면 원래대로 돌아옵니다.")
+        parts.append((hint, None))
     for field, label, key in (("main_link", "대표 이미지", "rId4"), ("detail_link", "상세페이지", "rId5")):
         url = _external_link(row.get(field))
         if url:
@@ -264,7 +308,8 @@ def _gallery(slide, shapes, row, relationships, archive, written_media):
     elif not parts:
         tree.remove(caption)
         return
-    _write_text(caption, [parts], min(11.5, 393 / max(1, _measure("".join(t for t, _ in parts)))))
+    caption_size = min(11.5, 393 / max(1, _measure("".join(t for t, _ in parts))))
+    _write_text(caption, [parts], int(caption_size * 2) / 2)
 
 
 def _details(row):
@@ -306,7 +351,7 @@ def _table(shape, rows, height):
         for cell, width, value in zip(tr.findall("a:tc", NS), widths, values):
             text = _text(value)
             available = width-15
-            size = min(12.5, row_height*.46, available / max(1, _measure(text)))
+            size = int(2 * min(12.5, row_height*.46, available / max(1, _measure(text)))) / 2
             if size < 9:
                 size = 9
                 lines = _wrap(text, available/size)
@@ -345,8 +390,11 @@ def _shipping(row):
 def _color_box_notice(tree, shapes, row, price_width, tax_and_shipping):
     """Use the live product note, keeping the optional charge out of the quote."""
     name = _text(row.get("name"))
-    if not re.search(r"(?:칼라|컬러)\s*박스\s*(?:추가|선택)\s*(?:시)?\s*\+?\s*1,?000\s*원", name):
+    option = (row.get("curated") or {}).get("box")
+    if option not in ("칼라박스", "기프트박스") and not re.search(
+            r"(?:칼라|컬러)\s*박스\s*(?:추가|선택)\s*(?:시)?\s*\+?\s*1,?000\s*원", name):
         return
+    label = "기프트박스" if option == "기프트박스" else "칼라박스"
     notice = deepcopy(shapes["상품 특징"])
     props = notice.find("p:nvSpPr/p:cNvPr", NS)
     new_id = max(int(n.get("id")) for n in tree.findall(".//p:cNvPr", NS)) + 1
@@ -355,12 +403,12 @@ def _color_box_notice(tree, shapes, row, price_width, tax_and_shipping):
     # Use the blank space between the unit and the right-aligned shipping note.
     # Stack the two parts for longer delivery labels, without resizing any existing fields.
     x = min(935, 710 + price_width)
-    if _measure(tax_and_shipping) > 12:
-        _box(notice, x, 167, 78, 43)
-        _write_text(notice, ["칼라박스", "+1,000원"], 10.5, spacing=13)
+    if _measure(tax_and_shipping) > 12 or label == "기프트박스":
+        _box(notice, x, 167, 88, 43)
+        _write_text(notice, [label, "+1,000원"], 10.5, spacing=13)
     else:
         _box(notice, x, 173, 119, 30)
-        _write_text(notice, ["칼라박스 +1,000원"], 10.5)
+        _write_text(notice, [label+" +1,000원"], 10.5)
     notice.find("p:spPr/a:solidFill/a:srgbClr", NS).set("val", "FFF0D8")
     for color in notice.findall("p:txBody//a:srgbClr", NS):
         color.set("val", "944305")
@@ -393,7 +441,8 @@ def _slide(template, relationships, row, index, total, archive, written_media):
     field("Title", name, 24 if _measure(name) < 35 else 14, 11, 1 if _measure(name) < 35 else 2)
     category = copy.get("cat") or _text(row.get("category"))
     field("상품 분류", (category+"   /   " if category else "")+"상품 제안서", 13)
-    field("단독상품", "단독상품" if row.get("exclusive") else f"{index:02d} / {total:02d}", 12)
+    badge = "단독상품" if row.get("exclusive") else (copy.get("brand") or f"{index:02d} / {total:02d}")
+    field("단독상품", badge, 12, 9)
     field("상품 특징", copy.get("tag") or row.get("brand"), 12, 9)
     field("재고 상태", "일시 품절" if row.get("sale") == "일시품절" else row.get("sale"), 12)
     qty = row.get("pack_qty")
@@ -404,8 +453,8 @@ def _slide(template, relationships, row, index, total, archive, written_media):
     field("구성 수량", copy.get("qty") or (f"박스당 {pack}" if pack else row.get("code")), 12.5)
 
     price = row.get("supply_price")
-    priced = type(price) is int and price >= 0
-    value = f"{price:,}원" if priced else "공급가 확인 필요"
+    priced = type(price) is int and price > 0
+    value = f"{price:,}원" if priced else ("단종 상품" if row.get("sale") == "단종" else "공급가 확인 필요")
     width = min(260, max(179, round(_measure(value)*47)))
     _box(shapes["공급 단가"], 588, 158, width, 57)
     _box(shapes["단가 기준"], 592+width, 169, 348-width, 39)
@@ -458,12 +507,16 @@ def _slide(template, relationships, row, index, total, archive, written_media):
         tree.remove(shapes["상품 구성 및 사양"])
         tree.remove(shapes["제목 구성 및 상세 사양"])
 
-    model = _text(row.get("model"))
+    model = _text(copy.get("model", row.get("model")))
     if model.replace(" ", "") in {"면세상품", "면세", "과세", "해당없음", "-"}:
         model = ""
     maker = _text(row.get("manufacturer"))
-    identity = next(((k, v) for k, v in (("모델명", model), ("브랜드", row.get("brand")),
+    identity = next(((k, v) for k, v in (("모델명", model), ("브랜드", row.get("brand") or copy.get("brand")),
                                          ("제조원", maker)) if v), ("모델명", "—"))
+    if copy.get("brand") and not model and maker:
+        identity = ("제조원", maker)
+    if len(fees) > 1 and fees[1][0] == "카톤 배송비" and copy.get("brand"):
+        fees[1] = ("합포장·카톤 배송비", fees[1][1])
     bottom = [
         [identity[0], identity[1] or "—", "원산지", row.get("origin") or "—", *fees[0]],
         ["상품코드", row.get("code"), "박스당 수량", pack or "—", *fees[1]],
@@ -471,6 +524,7 @@ def _slide(template, relationships, row, index, total, archive, written_media):
     _table(shapes["상품 및 배송 정보"], bottom, 62)
     _gallery(slide, shapes, row, relationships, archive, written_media)
     _color_box_notice(tree, shapes, row, width, tax_and_shipping)
+    _lock_layout(tree)
     return _xml(slide)
 
 
@@ -511,5 +565,7 @@ def build_pptx(rows):
             result.writestr(f"ppt/slides/_rels/slide{index}.xml.rels", _xml(slide_rels))
         result.writestr("ppt/presentation.xml", _xml(presentation))
         result.writestr(rels_path, _xml(presentation_rels))
-        result.writestr("[Content_Types].xml", _xml(contents))
+        # The package part uses a default namespace. Avoid changing the process-wide registry.
+        types_xml = _xml(contents).replace(b"xmlns:ns0=", b"xmlns=").replace(b"ns0:", b"")
+        result.writestr("[Content_Types].xml", types_xml)
     return output.getvalue()

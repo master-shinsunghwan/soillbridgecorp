@@ -79,7 +79,7 @@ def load_facts(config, codes):
 
 
 def _photos(config, db_path, item, *, for_ppt=False):
-    """Keep the original lead image and collect up to three distinct alternatives."""
+    """Keep the original lead image and collect up to two distinct alternatives."""
     exclusive = item.get('ex')
     main = (item.get('mainFiles') or []) if for_ppt or not exclusive else []
     proposal_photo = item.get('pptImage') if for_ppt and exclusive else None
@@ -124,7 +124,7 @@ def _photos(config, db_path, item, *, for_ppt=False):
                     photo = output.getvalue()
                     if photo not in pictures:
                         pictures.append(photo)
-                    if not for_ppt or len(pictures) == 4:
+                    if not for_ppt or len(pictures) == 3:
                         break
         except (OSError, SyntaxError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
             continue
@@ -138,30 +138,44 @@ def proposal_image(config, db_path, item, *, for_ppt=False):
 
 def _presentation_materials(config, items, rows):
     """Optional approved copy and photos. A changed source always takes precedence."""
-    path = config / 'product_search_ppt_assets.zip'
-    if not path.is_file():
-        return
-    try:
-        with ZipFile(path) as assets:
-            for row in rows:
-                code = row['code']
-                item = items[code]
-                if not item.get('ex') or not re.fullmatch(r'EX-\d+', code) or item.get('revision'):
-                    continue
-                try:
-                    entry = json.loads(assets.read(f'{code}/product.json'))
-                    if any(row[key] != entry[key] for key in ('name', 'model', 'composition', 'description')):
+    for exclusive, filename in ((True, 'product_search_ppt_assets.zip'),
+                                (False, 'product_search_ppt_general.zip')):
+        path = config / filename
+        if not path.is_file():
+            continue
+        try:
+            with ZipFile(path) as assets:
+                for row in rows:
+                    code = row['code']
+                    item = items[code]
+                    if bool(item.get('ex')) != exclusive:
                         continue
-                    if entry['mainFiles'] != item.get('mainFiles', []) or entry['source'] != item.get('pptImage'):
+                    if not re.fullmatch(r'EX-\d+' if exclusive else r'SB-\d+', code):
                         continue
-                    photos = [assets.read(f'{code}/{i}.jpg') for i in range(1, 5)]
-                    row.update(images=photos, image=photos[0], curated=entry['copy'])
-                    if item.get('saleState') in (None, '', '미확인') and entry.get('status') == '일시품절':
-                        row['sale'] = '일시품절'
-                except (BadZipFile, KeyError, ValueError, TypeError):
-                    continue
-    except (BadZipFile, OSError):
-        return
+                    try:
+                        entry = json.loads(assets.read(f'{code}/product.json'))
+                        if (item.get('revision') or 0) != entry.get('revision', 0):
+                            continue
+                        if any(row[key] != entry[key] for key in ('name', 'model', 'composition', 'description')):
+                            continue
+                        if entry['mainFiles'] != item.get('mainFiles', []) or entry['source'] != item.get('pptImage'):
+                            continue
+                        if not exclusive and any(entry[k] != item.get(k) for k in ('detailFiles', 'photo')):
+                            continue
+                        count = entry.get('count', 3)
+                        if type(count) is not int or not 1 <= count <= 3:
+                            continue
+                        photos = [assets.read(f'{code}/{i}.jpg') for i in range(1, count+1)]
+                        row.update(images=photos, image=photos[0], curated=entry['copy'])
+                        for key in ('main_link', 'detail_link'):
+                            if key in entry.get('omit_links', []):
+                                row[key] = ''
+                        if item.get('saleState') in (None, '', '미확인') and entry.get('status') == '일시품절':
+                            row['sale'] = '일시품절'
+                    except (BadZipFile, KeyError, ValueError, TypeError):
+                        continue
+        except (BadZipFile, OSError):
+            continue
 
 
 def shipping_description(item, delivery, supply):
@@ -195,6 +209,25 @@ def _proposal_items(config, codes):
         return {code: json.loads(data) for code, data in db.execute(query, codes)}
 
 
+def _apply_ppt_terms(row, source, item):
+    """Use the approved workbook terms only for the corresponding A quote."""
+    if not row.get('curated') or not source or item.get('revision'):
+        return
+    if row['composition'] != source.get('spec') or row['description'] != source.get('features'):
+        return
+    if item.get('qty') == source.get('base_qty'):
+        row['pack_qty'] = source.get('pack')
+    terms = clean_text(source.get('shipping'))
+    fees = []
+    for label, amount in re.findall(r'(개별|합포·카톤)배송비\s*([\d,]+원)', terms):
+        if label == '개별' and not item.get('individualBlocked'):
+            fees.append(f'개별 {amount}/건')
+        if label == '합포·카톤':
+            fees.append(f'카톤 {amount}/박스')
+    if fees:
+        row['shipping'] = '배송비 별도 · ' + ' / '.join(fees)
+
+
 def selected_rows(config, db_path, payload, *, for_ppt=False):
     if not isinstance(payload, dict):
         raise ValueError('상품 선택 정보를 확인해 주세요.')
@@ -209,7 +242,8 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
     if len(items) != len(codes):
         raise ValueError('상품 목록이 변경되었습니다. 새로고침 후 상품을 다시 선택해 주세요.')
     additional = load_facts(config, codes)
-    approved = {} if for_ppt else _proposal_items(config, codes)
+    workbook_terms = delivery == '제외' and tier == 15
+    approved = _proposal_items(config, codes) if not for_ppt or workbook_terms else {}
     rows = []
     for code in codes:
         item = items[code]
@@ -226,7 +260,7 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
             tax = '부가세 확인 필요'
         # The single-piece carton fallback is for price calculation only.
         freight = item
-        if not for_ppt and delivery == '제외' and item.get('cartonFallback'):
+        if delivery == '제외' and item.get('cartonFallback'):
             freight = dict(item, carton=None)
         shipping = shipping_description(freight, delivery, supply)
         sale = item.get('saleState')
@@ -275,6 +309,10 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
         rows.append(row)
     if for_ppt:
         _presentation_materials(config, items, rows)
+        if workbook_terms:
+            for row in rows:
+                code = row['code']
+                _apply_ppt_terms(row, approved.get(code), items[code])
     missing = [row for row in rows if 'images' not in row]
     if missing:
         get_images = partial(_photos, config, db_path, for_ppt=for_ppt)
