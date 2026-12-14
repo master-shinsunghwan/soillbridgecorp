@@ -84,6 +84,17 @@ class ProductSearchProposalExportTests(unittest.TestCase):
             self.assertEqual(len(first.findall('.//{*}tbl')), 2)
             self.assertEqual(len(first.findall('.//{*}buChar')), 2)
 
+    def test_calculation_fallback_is_not_advertised_as_a_second_shipping_fee(self):
+        item = dict(code='A', name='단품', qty=1, individual=4000, carton=4000, cartonFallback=True,
+                    purchaseCost=9000, mainFiles=[], detailFiles=[], gallery=[])
+        payload = dict(codes=['A'], tier=15, delivery='제외')
+        with TemporaryDirectory() as folder, patch('workhub_product_search.items', return_value=[item]):
+            data, _ = generate(Path(folder), None, payload, 'xlsx')
+        book = load_workbook(BytesIO(data))
+        self.assertEqual(book.active['K3'].value, '개별배송비  4,000원')
+        self.assertEqual(unit_supply(item, 15, '카톤'), unit_supply(item, 15, '개별'))
+        book.close()
+
     def test_offer_has_separate_fees_safe_links_and_specification_fields(self):
         rows = [dict(name='=원본', code='QA-03', notes='단종', composition='＊구성: 본체',
                      description='■ 가벼운 손잡이\n■ 용량 : 1L',

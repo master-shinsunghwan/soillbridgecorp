@@ -208,9 +208,13 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
             tax = '부가세 포함'
         else:
             tax = '부가세 확인 필요'
-        shipping = shipping_description(item, delivery, supply)
+        # The single-piece carton fallback is for price calculation only.
+        freight = item
+        if not for_ppt and delivery == '제외' and item.get('cartonFallback'):
+            freight = dict(item, carton=None)
+        shipping = shipping_description(freight, delivery, supply)
         sale = item.get('saleState')
-        note = '\n'.join(filter(None, [sale if sale in {'품절', '단종'} else '',
+        note = '\n'.join(filter(None, [sale if sale in {'품절', '일시품절', '단종'} else '',
                                        clean_text((item.get('soilbridgeQuote') or {}).get('note'), 250) if supply is not None else '']))
         row = {field: clean_text(item.get(field) or facts.get(field), 400 if field in {'manufacturer','origin'} else 4000)
                for field in ('manufacturer','origin','composition','description')}
