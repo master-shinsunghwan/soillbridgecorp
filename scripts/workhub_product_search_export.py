@@ -169,6 +169,16 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
                    code=code, supply_price=supply, price_basis=shipping, shipping=shipping,
                    pack_qty=item.get('qty'), tax=tax, notes=note,
                    main_link=public_link(item.get('mainFiles')), detail_link=public_link(item.get('detailFiles')))
+        if not for_ppt:
+            # Only send public, verified links to the customer workbook.
+            for field in ('main', 'detail', 'shared'):
+                urls = item.get(field + 'Files') or []
+                verified = item.get('proposal' + field.title() + 'Files')
+                if verified is not None:
+                    urls = [url for url in verified if url in urls]
+                row[field + '_links'] = [url for url in urls if public_link([url]) or (
+                    verified is not None and isinstance(url, str) and url.startswith('http://'))]
+                row[field + '_link'] = next(iter(row[field + '_links']), '')
         rows.append(row)
     get_image = partial(proposal_image, config, db_path, for_ppt=for_ppt)
     ordered_items = [items[code] for code in codes]
@@ -184,9 +194,9 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
 
 def generate(config, db_path, payload, extension):
     if extension == 'xlsx':
-        from workhub_product_search_xlsx import BANNER_NAME, build_xlsx
+        from workhub_product_search_xlsx import build_xlsx
         rows = selected_rows(config, db_path, payload)
-        data = build_xlsx(rows, banner_path=config / BANNER_NAME)
+        data = build_xlsx(rows)
     elif extension == 'pptx':
         from workhub_product_search_pptx import build_pptx
         rows = selected_rows(config, db_path, payload, for_ppt=True)

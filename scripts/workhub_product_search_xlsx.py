@@ -1,141 +1,240 @@
-"""Build a one-sheet customer proposal from selected product search rows."""
-
+"""Fill the approved customer proposal without altering its Excel styles or artwork."""
+from copy import deepcopy
 from io import BytesIO
-from copy import copy
 from pathlib import Path
-import re
 from urllib.parse import urlsplit
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile, ZIP_DEFLATED
+from math import ceil
+import re
 
-from openpyxl import load_workbook
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-from openpyxl.drawing.image import Image
-from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
-from openpyxl.drawing.xdr import XDRPositiveSize2D
-
-from workhub_product_search_details import FEATURE_TITLE, SPEC_TITLE, proposal_detail_sections
-
+from PIL import Image
+from workhub_offer_text import split_text, display_text, line_count
 
 TEMPLATE = Path(__file__).resolve().parents[1] / 'templates' / 'product_search_offer.xlsx'
-BANNER_NAME = 'product_search_offer_banner.png'
-FIRST_PRODUCT_ROW = 3
-PHOTO_COLUMN_WIDTH_PT = 168
-PHOTO_MARGIN_PT = 8
-EMU_PER_POINT = 12_700
-SHIPPING_BASIS = re.compile(r'(?:개별\s*|카톤\s*)?배송(?:비)?\s*(?:별도|포함|제외)')
+BASE = 'http://schemas.openxmlformats.org/'
+S = '{' + BASE + 'spreadsheetml/2006/main}'
+D = '{' + BASE + 'drawingml/2006/spreadsheetDrawing}'
+A = '{' + BASE + 'drawingml/2006/main}'
+REL = BASE + 'officeDocument/2006/relationships'
+RID = '{' + REL + '}id'
+PKG = '{' + BASE + 'package/2006/relationships}'
+CT = '{' + BASE + 'package/2006/content-types}'
+sub = ET.SubElement
+FONT = 'Noto Sans KR'
+BLUE, RED = '1B60BD', 'D03942'
+CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
 
 
-def _shipping_text(row):
-    shipping = row.get('shipping')
-    if shipping:
-        return shipping
-    match = SHIPPING_BASIS.search(row.get('price_basis') or '')
-    return match.group() if match else None
+def _relation(root, kind, target):
+    key = 'rId' + str(len(root) + 1)
+    item = sub(root, PKG+'Relationship', Id=key, Type=REL+'/'+kind, Target=target)
+    if kind == 'hyperlink':
+        item.set('TargetMode', 'External')
+    return key
 
 
-def _web_link(value):
-    if not isinstance(value, str) or not value:
-        return None
+def _text(node, value):
+    el = sub(node, S+'t')
+    el.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+    el.text = CONTROL.sub('', str(value))[:32767]
+
+
+def _value(cell, value):
+    if value is None or value == '':
+        return
+    if isinstance(value, (int, float)):
+        sub(cell, S+'v').text = str(value)
+    else:
+        cell.set('t', 'inlineStr')
+        _text(sub(cell, S+'is'), value)
+
+
+def _rich(cell, parts):
+    if not parts:
+        return
+    cell.set('t', 'inlineStr')
+    box = sub(cell, S+'is')
+    for text, color, bold in parts:
+        run = sub(box, S+'r')
+        props = sub(run, S+'rPr')
+        sub(props, S+'rFont', val=FONT)
+        if bold:
+            sub(props, S+'b')
+        sub(props, S+'color', rgb='FF'+color)
+        sub(props, S+'sz', val='10')
+        _text(run, text)
+
+
+def _section(cell, text, kind):
+    parts = []
+    for i, line in enumerate(text.splitlines()):
+        label, split, body = line.partition(' :' if kind == 'H' else ' ')
+        color = '235BA6' if kind == 'H' else '00866B'
+        parts.append((('\n' if i else '')+label, color, True))
+        parts.append((split+body, '303B47', False))
+    _rich(cell, parts)
+
+
+def _fees(row):
+    shipping = row.get('shipping') or row.get('price_basis') or ''
+    parts = []
+    if shipping.startswith('배송비 별도'):
+        for name, price in re.findall(r'(개별|카톤)\s*([\d,.]+원)', shipping):
+            label, color = ('개별배송비', BLUE) if name == '개별' else ('합포·카톤배송비', RED)
+            parts.append((('\n\n' if parts else '')+label+'  '+price, color, True))
+    if not parts and shipping:
+        color = BLUE if '개별' in shipping else RED if '카톤' in shipping else '465566'
+        parts.append((shipping, color, True))
+    return parts
+
+
+def _anchor(drawing, col, row, left, top, width, height):
+    anchor = sub(drawing, D+'twoCellAnchor')
+    for name, x, y in [('from', left, top), ('to', left+width, top+height)]:
+        marker = sub(anchor, D+name)
+        for tag, value in [('col', col), ('colOff', round(x*9525)),
+                           ('row', row-1), ('rowOff', round(y*9525))]:
+            sub(marker, D+tag).text = str(value)
+    return anchor
+
+
+def _photo(drawing, rels, files, row, raw, height):
+    with Image.open(BytesIO(raw)) as im:
+        w, h = im.size
+        suffix = {'JPEG':'jpg', 'PNG':'png'}[im.format]
+    scale = min((158-26)/w, (height-26)/h)
+    w, h = w*scale, h*scale
+    path = f'media/picture{row}.{suffix}'
+    files['xl/'+path] = raw
+    anchor = _anchor(drawing, 4, row, (158-w)/2, (height-h)/2, w, h)
+    pic = sub(anchor, D+'pic')
+    nv = sub(pic, D+'nvPicPr')
+    sub(nv, D+'cNvPr', id=str(len(drawing)), name=f'photo_{row}_5')
+    sub(sub(nv, D+'cNvPicPr'), A+'picLocks', noChangeAspect='1')
+    fill = sub(pic, D+'blipFill')
+    sub(fill, A+'blip').set('{'+REL+'}embed', _relation(rels, 'image', '../'+path))
+    sub(sub(fill, A+'stretch'), A+'fillRect')
+    sub(sub(sub(pic, D+'spPr'), A+'prstGeom', prst='rect'), A+'avLst')
+    sub(anchor, D+'clientData')
+
+
+def _chip(drawing, rels, label, row, col, box, url=None):
+    anchor = _anchor(drawing, col, row, *box)
+    shape = sub(anchor, D+'sp')
+    props = sub(shape, D+'nvSpPr')
+    meta = sub(props, D+'cNvPr', id=str(len(drawing)), name=f'item_{row}_{col}_{label}')
+    if url:
+        sub(meta, A+'hlinkClick', tooltip='이미지 열기').set(RID, _relation(rels, 'hyperlink', url))
+    sub(props, D+'cNvSpPr', txBox='1')
+    geom = sub(shape, D+'spPr')
+    sub(sub(geom, A+'prstGeom', prst='roundRect'), A+'avLst')
+    bg = 'EAF1FF' if url else '465566' if label == '단종' else 'D03942'
+    sub(sub(geom, A+'solidFill'), A+'srgbClr', val=bg)
+    sub(sub(geom, A+'ln'), A+'noFill')
+    body = sub(shape, D+'txBody')
+    sub(body, A+'bodyPr', wrap='none', lIns='0', tIns='0', rIns='0', bIns='0', anchor='ctr')
+    sub(body, A+'lstStyle')
+    p = sub(body, A+'p')
+    sub(p, A+'pPr', algn='ctr')
+    run = sub(p, A+'r')
+    style = sub(run, A+'rPr', lang='ko-KR', sz='900', b='1')
+    sub(sub(style, A+'solidFill'), A+'srgbClr', val=BLUE if url else 'FFFFFF')
+    sub(style, A+'latin', typeface=FONT)
+    sub(run, A+'t').text = label
+    sub(anchor, D+'clientData')
+
+
+def _valid(value):
     try:
-        url = urlsplit(value)
-    except ValueError:
-        return None
-    if url.scheme in ('http', 'https') and url.hostname and not url.username and not url.password:
-        return value
-    return None
+        parsed = urlsplit(value)
+        return parsed.scheme in ('https','http') and parsed.hostname and not (
+            parsed.username or parsed.password or re.search(r'\s', value))
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 
-def _cell_values(row, sequence):
-    manufacturer = row.get('manufacturer')
-    brand = row.get('brand')
-    notes = row.get('notes')
-    if manufacturer and brand and manufacturer.casefold() != brand.casefold():
-        notes = '\n'.join(filter(None, (f'브랜드 {brand}', notes)))
-    features, specs = proposal_detail_sections(row)
-    return {
-        'A': sequence,
-        'B': row.get('name'),
-        'C': row.get('code'),
-        'D': row.get('model'),
-        'F': manufacturer or brand,
-        'G': row.get('origin'),
-        'H': row.get('composition'),
-        'I': '\n'.join((FEATURE_TITLE, '', *features, '', SPEC_TITLE, *specs)),
-        'J': row.get('supply_price'),
-        'K': _shipping_text(row),
-        'L': row.get('pack_qty'),
-        'M': notes,
-        'N': _web_link(row.get('main_link')),
-        'P': _web_link(row.get('detail_link')),
-        'Q': row.get('tax'),
-    }
-
-
-def _add_banner(sheet, path):
-    banner = Image(str(path))
-    # Follow the original Excel drawing's offsets and dimensions in EMUs.
-    banner.anchor = OneCellAnchor(
-        _from=AnchorMarker(col=0, row=0, colOff=18821, rowOff=27601),
-        ext=XDRPositiveSize2D(4617447, 2215956),
-    )
-    sheet.add_image(banner)
-
-
-def _add_photo(sheet, row_number, raw, height):
-    image = Image(BytesIO(raw))
-    scale = min((PHOTO_COLUMN_WIDTH_PT - 2 * PHOTO_MARGIN_PT) / image.width,
-                (height - 2 * PHOTO_MARGIN_PT) / image.height)
-    width_pt, height_pt = image.width * scale, image.height * scale
-    left_pt = (PHOTO_COLUMN_WIDTH_PT - width_pt) / 2
-    top_pt = (height - height_pt) / 2
-    image.anchor = OneCellAnchor(
-        _from=AnchorMarker(col=4, row=row_number - 1,
-                           colOff=round(left_pt * EMU_PER_POINT), rowOff=round(top_pt * EMU_PER_POINT)),
-        ext=XDRPositiveSize2D(round(width_pt * EMU_PER_POINT), round(height_pt * EMU_PER_POINT)),
-    )
-    sheet.add_image(image)
-
-
-def build_xlsx(rows, *, banner_path=None) -> bytes:
-    """Render ordered product rows using supplied prices, shipping text and optional JPEG/PNG photos."""
-    workbook = load_workbook(TEMPLATE)
-    sheet = workbook.active
-    sheet['A1'] = '(주)소일브릿지 상품 제안서'
-    prototypes = tuple(sheet[FIRST_PRODUCT_ROW])
-    alignment = copy(sheet[f'I{FIRST_PRODUCT_ROW}'].alignment)
-    alignment.vertical = 'top'
-    sheet[f'I{FIRST_PRODUCT_ROW}'].alignment = alignment
-    template_row = sheet.row_dimensions[FIRST_PRODUCT_ROW]
-    template_height = template_row.height
-    last_row = FIRST_PRODUCT_ROW
-    if banner_path is not None and banner_path.is_file():
-        _add_banner(sheet, banner_path)
-
-    for row_number, row in enumerate(rows, FIRST_PRODUCT_ROW):
-        last_row = row_number
-        if row_number != FIRST_PRODUCT_ROW:
-            for prototype in prototypes:
-                sheet.cell(row_number, prototype.column)._style = prototype._style
-
-        values = _cell_values(row, row_number - FIRST_PRODUCT_ROW + 1)
-        for column, value in values.items():
-            if value is None or value == '':
-                continue
-            cell = sheet[f'{column}{row_number}']
-            if isinstance(value, str):
-                cell.value = ILLEGAL_CHARACTERS_RE.sub('', value)
-                cell.data_type = 's'
-            else:
-                cell.value = value
-            if column in ('N', 'P'):
-                cell.hyperlink = cell.value
-
-        sheet.row_dimensions[row_number].height = template_height
-        sheet.row_dimensions[row_number]._style = template_row._style
+def build_xlsx(rows, *, banner_path=None):
+    """Use the source price and shipping basis. Never include purchase costs."""
+    with ZipFile(TEMPLATE) as book:
+        files = {n:book.read(n) for n in book.namelist()}
+    path = 'xl/worksheets/sheet1.xml'
+    sheet = ET.fromstring(files[path])
+    data = sheet.find(S+'sheetData')
+    template = data[-1]
+    data.remove(template)
+    links = ET.Element(S+'hyperlinks')
+    drawing = ET.Element(D+'wsDr')
+    rels, images = ET.Element(PKG+'Relationships'), ET.Element(PKG+'Relationships')
+    for j, row in enumerate(rows, 3):
+        line = deepcopy(template)
+        data.append(line)
+        line.set('r', str(j))
+        cells = {c.get('r')[0]:c for c in line}
+        for col, cell in cells.items():
+            cell.set('r', col+str(j))
+        name = row.get('name') or ''
+        notes = row.get('notes') or ''
+        manufacturer, brand = row.get('manufacturer'), row.get('brand')
+        if manufacturer and brand and manufacturer.casefold() != brand.casefold():
+            notes = ('브랜드 '+brand+'\n'+notes).strip()
+        fields = {'A':j-2, 'B':name, 'C':row.get('code'), 'D':row.get('model'),
+                  'F':manufacturer or brand, 'G':row.get('origin'), 'J':row.get('supply_price'),
+                  'L':row.get('pack_qty'), 'M':notes, 'Q':row.get('tax')}
+        for col, value in fields.items():
+            _value(cells[col], value)
+        specs, features = split_text(name, row.get('composition'), row.get('description'))
+        h, f = display_text(specs, 54), display_text(features, 46, 7)
+        _section(cells['H'], h, 'H')
+        _section(cells['I'], f, 'I')
+        _rich(cells['K'], _fees(row))
+        status = next((v for v in ('단종','일시품절','품절') if v in notes.splitlines()), None)
+        lines = max(line_count(h, 54), line_count(f, 46), line_count(notes, 23),
+                    line_count(name, 25)+(3 if status else 0), line_count(str(row.get('model') or ''), 15))
+        height = max(114, min(405, 16*lines+10))
+        line.set('ht', str(height))
         if row.get('image'):
-            _add_photo(sheet, row_number, row['image'], template_height)
-
-    sheet.auto_filter.ref = f'A2:M{last_row}'
-    sheet.print_area = f'A1:Q{last_row}'
+            _photo(drawing, images, files, j, row['image'], height*4/3)
+        if status:
+            _chip(drawing, images, status, j, 1, (8, 5, 78, 23))
+        for col, key, title, width in [('N','main','대표',123),('O','shared','공용',117),('P','detail','상세',127)]:
+            paths = row.get(key+'_links') or [row.get(key+'_link')]
+            urls = list(dict.fromkeys(u for u in paths if isinstance(u,str) and _valid(u)))
+            if not urls:
+                continue
+            if len(urls) == 1:
+                _value(cells[col], title+' 이미지 열기')
+                sub(links, S+'hyperlink', ref=col+str(j), tooltip=title+' 이미지 열기').set(
+                    RID, _relation(rels, 'hyperlink', urls[0]))
+            else:
+                _value(cells[col], title+' '+str(len(urls))+'개')
+                cells[col].set('s', '115')
+                count = min(5 if len(urls)>20 else 4 if len(urls)>9 else 3, len(urls))
+                w = min(36,(width-8)/count)
+                size = min(28,(height*4/3-28)/ceil(len(urls)/count))
+                for index, url in enumerate(urls):
+                    x = (width-count*w)/2 + index%count*w
+                    y = 24 + index//count*size
+                    _chip(drawing, images, str(index+1), j, ord(col)-65, (x,y,w-2,size-2), url)
+    sheet.find(S+'autoFilter').set('ref', f'A2:Q{max(2,len(data))}')
+    if len(links):
+        sheet.insert(list(sheet).index(sheet.find(S+'pageMargins')), links)
+    def put(name, root):
+        files[name] = ET.tostring(root, encoding='utf-8', xml_declaration=True)
+    if len(drawing):
+        types = ET.fromstring(files['[Content_Types].xml'])
+        for ext,mime in [('png','image/png'),('jpg','image/jpeg')]:
+            sub(types, CT+'Default', Extension=ext, ContentType=mime)
+        sub(types, CT+'Override', PartName='/xl/drawings/drawing1.xml',
+            ContentType='application/vnd.openxmlformats-officedocument.drawing+xml')
+        put('[Content_Types].xml', types)
+        sub(sheet, S+'drawing').set(RID, _relation(rels, 'drawing', '../drawings/drawing1.xml'))
+        put('xl/drawings/drawing1.xml', drawing)
+        put('xl/drawings/_rels/drawing1.xml.rels', images)
+    put(path, sheet)
+    put('xl/worksheets/_rels/sheet1.xml.rels', rels)
     stream = BytesIO()
-    workbook.save(stream)
+    with ZipFile(stream,'w',ZIP_DEFLATED) as archive:
+        for name, value in files.items():
+            archive.writestr(name, value)
     return stream.getvalue()

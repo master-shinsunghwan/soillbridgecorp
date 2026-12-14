@@ -48,16 +48,16 @@ class ProductSearchProposalExportTests(unittest.TestCase):
             sheet = workbook.active
             lines = [(row[1], row[9]) for row in sheet.iter_rows(max_col=10, values_only=True) if isinstance(row[0], int)]
             self.assertEqual(lines, [('테스트 상품 둘', 33000), ('테스트 상품 하나', 9100)])
-            self.assertEqual([sheet.row_dimensions[row].height for row in range(1, 5)], [177, 27, 120, 120])
+            self.assertEqual([sheet.row_dimensions[row].height for row in range(1, 5)], [36, 39, 114, 114])
             self.assertEqual(sheet['A1'].value, '(주)소일브릿지 상품 제안서')
-            self.assertEqual(sheet['A1'].alignment.horizontal, 'center')
-            self.assertEqual(sheet['I3'].value, '■ 제품 특징\n\n1. 넉넉한 수납\n2. 손쉬운 이동\n\n■ SPEC.\n▶ 용량 : 60L')
-            self.assertEqual(sheet['I3'].alignment.vertical, 'top')
-            self.assertIn('▶ 제품 사양 확인 필요', sheet['I4'].value)
-            self.assertEqual(len(sheet._images), 2)
-            banner_anchor, product_anchor = (image.anchor for image in sheet._images)
-            self.assertEqual((banner_anchor._from.col, banner_anchor._from.row), (0, 0))
-            self.assertEqual((banner_anchor.ext.cx, banner_anchor.ext.cy), (4617447, 2215956))
+            self.assertEqual(sheet.freeze_panes, 'F3')
+            self.assertEqual(sheet.auto_filter.ref, 'A2:Q4')
+            self.assertEqual(sheet['H3'].value, '＊ 용량 : 60L')
+            self.assertEqual(sheet['I3'].value, '■ 넉넉한 수납\n■ 손쉬운 이동')
+            self.assertIsNone(sheet['I4'].value)
+            self.assertNotEqual(sheet['H3'].fill.fgColor, sheet['I3'].fill.fgColor)
+            self.assertEqual(len(sheet._images), 1)
+            product_anchor = sheet._images[0].anchor
             self.assertEqual((product_anchor._from.col, product_anchor._from.row), (4, 2))
         finally:
             workbook.close()
@@ -75,6 +75,32 @@ class ProductSearchProposalExportTests(unittest.TestCase):
             self.assertIn('1. 넉넉한 수납', paragraphs)
             self.assertIn('2. 손쉬운 이동', paragraphs)
             self.assertIn('▶ 용량 : 60L', paragraphs)
+
+    def test_offer_has_separate_fees_safe_links_and_specification_fields(self):
+        rows = [dict(name='=원본', code='QA-03', notes='단종', composition='＊구성: 본체',
+                     description='■ 가벼운 손잡이\n■ 용량 : 1L',
+                     shipping='배송비 별도 · 개별 3,300원/건 / 카톤 5,000원/박스',
+                     main_links=['https://example.org/first.jpg', 'https://example.org/second.jpg'],
+                     detail_link='https://example.org/details.jpg'),
+                dict(name='단일 요금', shipping='배송비 별도 · 개별 4,000원/건',
+                     main_link='file:///private', description='■ 접이식')]
+        data = build_xlsx(rows)
+        book = load_workbook(BytesIO(data), rich_text=True)
+        sheet = book.active
+        self.assertEqual(sheet['B3'].data_type, 's')
+        self.assertEqual(str(sheet['H3'].value), '＊ 구성 : 본체\n＊ 용량 : 1L')
+        self.assertEqual(str(sheet['I3'].value), '■ 가벼운 손잡이')
+        self.assertIsNone(sheet['H3'].hyperlink)
+        self.assertIsNone(sheet['I3'].hyperlink)
+        self.assertEqual(str(sheet['K3'].value), '개별배송비  3,300원\n\n합포·카톤배송비  5,000원')
+        self.assertEqual([part.font.color.rgb for part in sheet['K3'].value], ['FF1B60BD','FFD03942'])
+        self.assertNotIn('카톤', str(sheet['K4'].value))
+        self.assertIsNone(sheet['N4'].hyperlink)
+        self.assertEqual(sheet['P3'].hyperlink.target, 'https://example.org/details.jpg')
+        with ZipFile(BytesIO(data)) as obj:
+            self.assertNotIn(b'file://', obj.read('xl/worksheets/_rels/sheet1.xml.rels'))
+            self.assertIn(b'second.jpg', obj.read('xl/drawings/_rels/drawing1.xml.rels'))
+        book.close()
 
     def test_specs_are_separated_from_features_and_reuse_catalog_composition(self):
         features, specs = proposal_detail_sections({
