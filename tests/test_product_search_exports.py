@@ -1,6 +1,8 @@
 from io import BytesIO
+import json
 from pathlib import Path
 import re
+import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -48,16 +50,20 @@ class ProductSearchProposalExportTests(unittest.TestCase):
             sheet = workbook.active
             lines = [(row[1], row[9]) for row in sheet.iter_rows(max_col=10, values_only=True) if isinstance(row[0], int)]
             self.assertEqual(lines, [('테스트 상품 둘', 33000), ('테스트 상품 하나', 9100)])
-            self.assertEqual([sheet.row_dimensions[row].height for row in range(1, 5)], [36, 39, 114, 114])
-            self.assertEqual(sheet['A1'].value, '(주)소일브릿지 상품 제안서')
+            self.assertEqual([sheet.row_dimensions[row].height for row in range(1, 5)], [149, 39, 114, 114])
+            self.assertIsNone(sheet['A1'].value)
+            self.assertEqual(sheet['D1'].value, '(주)소일브릿지\n\n상품 제안서')
+            self.assertIn('D1:Q1', sheet.merged_cells)
+            self.assertEqual(sheet['D1'].alignment.horizontal, 'center')
             self.assertEqual(sheet.freeze_panes, 'F3')
             self.assertEqual(sheet.auto_filter.ref, 'A2:Q4')
             self.assertEqual(sheet['H3'].value, '＊ 용량 : 60L')
             self.assertEqual(sheet['I3'].value, '■ 넉넉한 수납\n■ 손쉬운 이동')
             self.assertIsNone(sheet['I4'].value)
             self.assertNotEqual(sheet['H3'].fill.fgColor, sheet['I3'].fill.fgColor)
-            self.assertEqual(len(sheet._images), 1)
-            product_anchor = sheet._images[0].anchor
+            self.assertEqual(len(sheet._images), 2)
+            self.assertEqual(sheet._images[0].anchor._from.col, 0)
+            product_anchor = sheet._images[1].anchor
             self.assertEqual((product_anchor._from.col, product_anchor._from.row), (4, 2))
         finally:
             workbook.close()
@@ -120,6 +126,50 @@ class ProductSearchProposalExportTests(unittest.TestCase):
             self.assertNotIn(b'file://', obj.read('xl/worksheets/_rels/sheet1.xml.rels'))
             self.assertIn(b'second.jpg', obj.read('xl/drawings/_rels/drawing1.xml.rels'))
         book.close()
+
+    def test_merged_source_title_and_required_notice(self):
+        group = [4, '(주)소일브릿지(SOILBRIDGE)\n\n신제품 추가', None]
+        other = [17, '(주)소일브릿지(SOILBRIDGE)\n\n토기 일본 도자기', '판매 전 협의 필요']
+        for sections, title, end, notice in [
+            ([[other, group], [group]], group[1], 'Q', None),
+            ([[other]], other[1], 'M', other[2]),
+            ([[group], [other]], '(주)소일브릿지\n\n상품 제안서', 'Q', None)
+        ]:
+            data = build_xlsx([dict(name='상품', sections=values) for values in sections])
+            book = load_workbook(BytesIO(data))
+            sheet = book.active
+            self.assertEqual(sheet['D1'].value, title)
+            self.assertIn('D1:'+end+'1', sheet.merged_cells)
+            self.assertEqual(sheet['N1'].value, notice)
+            self.assertIsNone(sheet['C1'].value)
+            book.close()
+
+    def test_catalog_approval_applies_to_excel_without_repricing_other_tiers(self):
+        item = dict(code='QA', name='상품', qty=5, purchaseCost=11100,
+                    soilbridgeQuote={'amount': 12770}, individual=4500, carton=5500)
+        section = [4, '(주)소일브릿지(SOILBRIDGE)\n\n신제품 추가', None]
+        source = dict(sections=[section], spec='＊ 용량 : 1.5L', features='■ 유리 몸체',
+                      base_qty=5, pack=12, shipping='개별배송비  4,000원')
+        with TemporaryDirectory() as folder, \
+                patch('workhub_product_search_export.catalog.items', return_value=[item]), \
+                patch('workhub_product_search_export._photos', return_value=[]):
+            config = Path(folder)
+            with sqlite3.connect(config / 'product_search.sqlite') as conn:
+                conn.execute('create table proposal_items(code text, data text)')
+                conn.execute('insert into proposal_items values(?,?)', ('QA', json.dumps(source)))
+            conn.close()
+            for delivery, amount, qty in [('제외', 12770, 12), ('카톤', 13900, 5)]:
+                payload = dict(codes=['QA'], tier=15, delivery=delivery)
+                data, _ = generate(config, None, payload, 'xlsx')
+                book = load_workbook(BytesIO(data))
+                sheet = book.active
+                self.assertEqual(sheet['D1'].value, section[1])
+                self.assertEqual(sheet['J3'].value, amount)
+                self.assertEqual(sheet['L3'].value, qty)
+                self.assertEqual(sheet['H3'].value, source['spec'])
+                if delivery == '제외':
+                    self.assertEqual(sheet['K3'].value, source['shipping'])
+                book.close()
 
     def test_specs_are_separated_from_features_and_reuse_catalog_composition(self):
         features, specs = proposal_detail_sections({

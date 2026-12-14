@@ -182,6 +182,19 @@ def shipping_description(item, delivery, supply):
     return basis if delivery == '제외' else '배송비 확인 필요'
 
 
+def _proposal_items(config, codes):
+    """Look up approved workbook fields without exposing purchase details."""
+    path = config / catalog.DATABASE_NAME
+    if not path.is_file():
+        return {}
+    with catalog.open_readonly(path) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='proposal_items'").fetchone():
+            return {}
+        slots = ','.join('?' for _ in codes)
+        query = f'SELECT code,data FROM proposal_items WHERE code IN ({slots})'
+        return {code: json.loads(data) for code, data in db.execute(query, codes)}
+
+
 def selected_rows(config, db_path, payload, *, for_ppt=False):
     if not isinstance(payload, dict):
         raise ValueError('상품 선택 정보를 확인해 주세요.')
@@ -196,6 +209,7 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
     if len(items) != len(codes):
         raise ValueError('상품 목록이 변경되었습니다. 새로고침 후 상품을 다시 선택해 주세요.')
     additional = load_facts(config, codes)
+    approved = {} if for_ppt else _proposal_items(config, codes)
     rows = []
     for code in codes:
         item = items[code]
@@ -233,6 +247,22 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
             row.update(exclusive=bool(item.get('ex')), category=category,
                        sale=sale if sale in {'품절', '일시품절', '일시 품절', '단종'} else '')
         if not for_ppt:
+            source = approved.get(code)
+            if source:
+                row['sections'] = source['sections']
+                row['approved_spec'] = source.get('spec')
+                row['approved_features'] = source.get('features')
+                # Only the shipping-excluded A quote uses the workbook's published
+                # terms. Other selections keep their computed tier and freight.
+                if tier == 15 and delivery == '제외':
+                    row['approved_shipping'] = source.get('shipping')
+                    if item.get('qty') == source.get('base_qty'):
+                        row['pack_qty'] = source.get('pack') or row['pack_qty']
+                    if source.get('unit_options') and supply is None:
+                        row['supply_price'] = source['unit_options']
+                    terms = source.get('terms')
+                    if terms:
+                        row['notes'] = '\n'.join(dict.fromkeys(filter(None, [note, terms])))
             # Only send public, verified links to the customer workbook.
             for field in ('main', 'detail', 'shared'):
                 urls = item.get(field + 'Files') or []
@@ -260,7 +290,7 @@ def generate(config, db_path, payload, extension):
     if extension == 'xlsx':
         from workhub_product_search_xlsx import build_xlsx
         rows = selected_rows(config, db_path, payload)
-        data = build_xlsx(rows)
+        data = build_xlsx(rows, banner_path=config / 'product_search_offer_banner.png')
     elif extension == 'pptx':
         from workhub_product_search_pptx import build_pptx
         rows = selected_rows(config, db_path, payload, for_ppt=True)

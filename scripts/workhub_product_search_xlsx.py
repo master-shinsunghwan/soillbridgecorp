@@ -77,6 +77,11 @@ def _section(cell, text, kind):
 
 
 def _fees(row):
+    if row.get('approved_shipping'):
+        lines = row['approved_shipping'].split('\n\n')
+        return [(('\n\n' if index else '')+line,
+                 BLUE if line.startswith('개별') else RED, True)
+                for index, line in enumerate(lines)]
     shipping = row.get('shipping') or row.get('price_basis') or ''
     parts = []
     if shipping.startswith('배송비 별도'):
@@ -154,6 +159,49 @@ def _valid(value):
         return False
 
 
+def _heading(sheet, rows, banner_path, drawing, images, files):
+    # Use a shared source sheet even when a product appears in multiple sections.
+    first = rows[0].get('sections', []) if rows else []
+    common = next((section for section in first
+                   if all(section in row.get('sections', []) for row in rows)), None)
+    title, notice = common[1:] if common else ('(주)소일브릿지\n\n상품 제안서', '')
+    brand, _, label = title.partition('\n\n')
+    header = sheet.find(S+'sheetData')[0]
+    _rich(header[3], [(brand, '00859F', True), ('\n\n', 'FFFFFF', False),
+                      (label, '18354D', True)])
+    sizes = (12, 6, 25 if len(label) <= 12 else 19)
+    for size, node in zip(sizes, header[3].iter(S+'sz')):
+        node.set('val', str(size))
+    if notice:
+        merges = sheet.find(S+'mergeCells')
+        merges[1].set('ref', 'D1:M1')
+        sub(merges, S+'mergeCell', ref='N1:Q1')
+        merges.set('count', str(len(merges)))
+        _rich(header[13], [(notice, '465A68', False)])
+    if not banner_path or not banner_path.is_file():
+        return
+    raw = banner_path.read_bytes()
+    with Image.open(BytesIO(raw)) as image:
+        w, h = image.size
+    scale = min(396 / w, 190 / h)
+    w, h = w * scale, h * scale
+    files['xl/media/banner.png'] = raw
+    anchor = sub(drawing, D+'oneCellAnchor')
+    start = sub(anchor, D+'from')
+    for tag, value in [('col', 0), ('colOff', (404-w)/2), ('row', 0), ('rowOff', (149*4/3-h)/2)]:
+        sub(start, D+tag).text = str(round(value * 9525))
+    sub(anchor, D+'ext', cx=str(round(w*9525)), cy=str(round(h*9525)))
+    pic = sub(anchor, D+'pic')
+    nv = sub(pic, D+'nvPicPr')
+    sub(nv, D+'cNvPr', id=str(len(drawing)), name='Soilbridge_Banner')
+    sub(sub(nv, D+'cNvPicPr'), A+'picLocks', noChangeAspect='1')
+    fill = sub(pic, D+'blipFill')
+    sub(fill, A+'blip').set('{'+REL+'}embed', _relation(images, 'image', '../media/banner.png'))
+    sub(sub(fill, A+'stretch'), A+'fillRect')
+    sub(sub(sub(pic, D+'spPr'), A+'prstGeom', prst='rect'), A+'avLst')
+    sub(anchor, D+'clientData')
+
+
 def build_xlsx(rows, *, banner_path=None):
     """Use the source price and shipping basis. Never include purchase costs."""
     with ZipFile(TEMPLATE) as book:
@@ -166,6 +214,7 @@ def build_xlsx(rows, *, banner_path=None):
     links = ET.Element(S+'hyperlinks')
     drawing = ET.Element(D+'wsDr')
     rels, images = ET.Element(PKG+'Relationships'), ET.Element(PKG+'Relationships')
+    _heading(sheet, rows, banner_path, drawing, images, files)
     for j, row in enumerate(rows, 3):
         line = deepcopy(template)
         data.append(line)
@@ -185,6 +234,8 @@ def build_xlsx(rows, *, banner_path=None):
             _value(cells[col], value)
         specs, features = split_text(name, row.get('composition'), row.get('description'))
         h, f = display_text(specs, 54), display_text(features, 46, 7)
+        h = row.get('approved_spec') or h
+        f = row.get('approved_features') or f
         _section(cells['H'], h, 'H')
         _section(cells['I'], f, 'I')
         _rich(cells['K'], _fees(row))
