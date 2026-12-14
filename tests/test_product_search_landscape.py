@@ -68,6 +68,37 @@ class LandscapeTests(unittest.TestCase):
                     self.assertEqual(int(pos.get('x')), 64 * 9525)
                     self.assertGreaterEqual(int(pos.get('y')), 77 * 9525)
 
+    def test_color_box_notice_is_separate_and_preserves_existing_slide(self):
+        base = dict(code="P-11", images=[picture(i) for i in range(4)], supply_price=25000,
+                    sale="일시품절", tax="부가세 포함", shipping="배송비 별도",
+                    curated=dict(title="팬 세트", features=[["조리", "뚜껑 포함"]],
+                                 spec=[["포장", "선택 가능"]], unit="세트당 공급가"))
+
+        def slide(note, shipping="배송비 별도"):
+            row = dict(base, name="팬 세트 " + note, shipping=shipping)
+            with ZipFile(BytesIO(build_pptx([row]))) as z:
+                return ET.fromstring(z.read("ppt/slides/slide1.xml"))
+
+        for shipping in ("배송비 별도", "개별배송 포함", "카톤배송 포함"):
+            for note in ("※컬러박스 추가 1,000원※", "칼라박스 추가 시 1000원", "컬러박스 선택시 +1,000원 추가"):
+                with patch("workhub_product_search_pptx._color_box_notice"):
+                    original = slide(note, shipping)
+                root = slide(note, shipping)
+                tree = root.find("p:cSld/p:spTree", NS)
+                ids = [p.get("id") for p in tree.findall(".//p:cNvPr", NS)]
+                self.assertEqual(len(ids), len(set(ids)))
+                badges = [s for s in tree.findall("p:sp", NS)
+                          if s.find("p:nvSpPr/p:cNvPr", NS).get("name") == "칼라박스 추가금"]
+                self.assertEqual(len(badges), 1)
+                self.assertEqual("".join(badges[0].itertext()).replace(" ", ""), "칼라박스+1,000원")
+                self.assertEqual(len(badges[0].findall("p:txBody/a:p", NS)), 1 if shipping == "배송비 별도" else 2)
+                tree.remove(badges[0])
+                self.assertIn("25,000원", list(root.itertext()))
+                self.assertEqual(ET.tostring(original), ET.tostring(root))
+        for note in ("칼라박스 포함", "컬러박스 선택 불가", "택배비 추가 1,000원",
+                     "컬러박스 추가 10,000원", "칼라박스 추가 1,500원", "칼라박스 추가 비용 별도"):
+            self.assertNotIn("칼라박스 추가금", ET.tostring(slide(note), encoding="unicode"))
+
     def test_materials_never_override_live_price_stock_or_new_edits(self):
         item = dict(code="EX-001", name="시료", model="M", ex=True, individual=3000,
                     soilbridgeQuote={"amount": 11500}, saleState="단종")

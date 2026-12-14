@@ -342,6 +342,31 @@ def _shipping(row):
     return method, fees
 
 
+def _color_box_notice(tree, shapes, row, price_width, tax_and_shipping):
+    """Use the live product note, keeping the optional charge out of the quote."""
+    name = _text(row.get("name"))
+    if not re.search(r"(?:칼라|컬러)\s*박스\s*(?:추가|선택)\s*(?:시)?\s*\+?\s*1,?000\s*원", name):
+        return
+    notice = deepcopy(shapes["상품 특징"])
+    props = notice.find("p:nvSpPr/p:cNvPr", NS)
+    new_id = max(int(n.get("id")) for n in tree.findall(".//p:cNvPr", NS)) + 1
+    props.attrib.update(id=str(new_id), name="칼라박스 추가금")
+    props.attrib.pop("descr", None)
+    # Use the blank space between the unit and the right-aligned shipping note.
+    # Stack the two parts for longer delivery labels, without resizing any existing fields.
+    x = min(935, 710 + price_width)
+    if _measure(tax_and_shipping) > 12:
+        _box(notice, x, 167, 78, 43)
+        _write_text(notice, ["칼라박스", "+1,000원"], 10.5, spacing=13)
+    else:
+        _box(notice, x, 173, 119, 30)
+        _write_text(notice, ["칼라박스 +1,000원"], 10.5)
+    notice.find("p:spPr/a:solidFill/a:srgbClr", NS).set("val", "FFF0D8")
+    for color in notice.findall("p:txBody//a:srgbClr", NS):
+        color.set("val", "944305")
+    tree.append(notice)
+
+
 def _slide(template, relationships, row, index, total, archive, written_media):
     slide = deepcopy(template)
     tree = slide.find("p:cSld/p:spTree", NS)
@@ -388,7 +413,8 @@ def _slide(template, relationships, row, index, total, archive, written_media):
     field("단가 기준", (copy.get("unit") or "개당 공급가") if priced else "", 15, 10)
     method, fees = _shipping(row)
     tax = _text(row.get("tax")).replace("과세·", "")
-    field("세금과 배송", ", ".join(filter(None, (tax, method))), 12.5, 9)
+    tax_and_shipping = ", ".join(filter(None, (tax, method)))
+    field("세금과 배송", tax_and_shipping, 12.5, 9)
 
     features, specs = _details(row)
     if not features:
@@ -444,6 +470,7 @@ def _slide(template, relationships, row, index, total, archive, written_media):
     ]
     _table(shapes["상품 및 배송 정보"], bottom, 62)
     _gallery(slide, shapes, row, relationships, archive, written_media)
+    _color_box_notice(tree, shapes, row, width, tax_and_shipping)
     return _xml(slide)
 
 
