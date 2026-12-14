@@ -234,6 +234,19 @@ def _gallery(slide, shapes, row, relationships, archive, written_media):
     if count < 2:
         slide.remove(timing)
         slide.remove(slide.find("p:transition", NS))
+    if count and _text(row.get("sale")).replace(" ", "") in {"품절", "일시품절"}:
+        # Keep the stock notice on the lead photo without changing the original image.
+        badge = deepcopy(shapes["재고 상태"])
+        props = badge.find("p:nvSpPr/p:cNvPr", NS)
+        next_id = max(int(n.get("id")) for n in tree.findall(".//p:cNvPr", NS)) + 1
+        props.attrib.update(id=str(next_id), name="대표 사진 품절 표시")
+        origin = shapes["Tile1"].find("p:spPr/a:xfrm/a:off", NS)
+        _box(badge, int(origin.get("x"))/9525 + 8, int(origin.get("y"))/9525 + 8, 95, 33)
+        badge.find("p:spPr/a:solidFill/a:srgbClr", NS).set("val", "C92D40")
+        _write_text(badge, ["일시 품절"], 13)
+        for color in badge.findall("p:txBody//a:srgbClr", NS):
+            color.set("val", "FFFFFF")
+        tree.insert(list(tree).index(shapes["사진 안내"]), badge)
     caption = shapes["사진 안내"]
     parts = []
     if count > 1:
@@ -357,7 +370,7 @@ def _slide(template, relationships, row, index, total, archive, written_media):
     field("상품 분류", (category+"   /   " if category else "")+"상품 제안서", 13)
     field("단독상품", "단독상품" if row.get("exclusive") else f"{index:02d} / {total:02d}", 12)
     field("상품 특징", copy.get("tag") or row.get("brand"), 12, 9)
-    field("재고 상태", row.get("sale"), 12)
+    field("재고 상태", "일시 품절" if row.get("sale") == "일시품절" else row.get("sale"), 12)
     qty = row.get("pack_qty")
     unit = {"대당 공급가": "대", "세트당 공급가": "세트", "병당 공급가": "병"}.get(copy.get("unit"), "개")
     pack = f"{qty:,}{unit}" if type(qty) is int and qty > 0 else ""

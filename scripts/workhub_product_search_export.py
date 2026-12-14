@@ -156,6 +156,8 @@ def _presentation_materials(config, items, rows):
                         continue
                     photos = [assets.read(f'{code}/{i}.jpg') for i in range(1, 5)]
                     row.update(images=photos, image=photos[0], curated=entry['copy'])
+                    if item.get('saleState') in (None, '', '미확인') and entry.get('status') == '일시품절':
+                        row['sale'] = '일시품절'
                 except (BadZipFile, KeyError, ValueError, TypeError):
                     continue
     except (BadZipFile, OSError):
@@ -229,7 +231,7 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
                 categories = [categories]
             category = ' · '.join(dict.fromkeys(clean_text(c, 60) for c in categories if c and c not in ('기타', '미분류')))
             row.update(exclusive=bool(item.get('ex')), category=category,
-                       sale=sale if sale in {'품절', '일시품절', '단종'} else '')
+                       sale=sale if sale in {'품절', '일시품절', '일시 품절', '단종'} else '')
         if not for_ppt:
             # Only send public, verified links to the customer workbook.
             for field in ('main', 'detail', 'shared'):

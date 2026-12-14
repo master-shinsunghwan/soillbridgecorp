@@ -50,12 +50,30 @@ class LandscapeTests(unittest.TestCase):
                 for value in ('3,300원', '5,000원', '본체', '1L', '세척', '간편하게 씻을 수 있습니다.'):
                     self.assertIn(value, text)
 
+    def test_stock_notice_only_on_lead_image_for_sold_out_rows(self):
+        states = ["판매중", "일시품절", "품절", "단종", "일시 품절", "품절"]
+        rows = [dict(code=f"P-{i}", sale=state, images=[picture(k) for k in range(4)] if i < 5 else [])
+                for i, state in enumerate(states)]
+        with ZipFile(BytesIO(build_pptx(rows))) as z:
+            for i in range(len(rows)):
+                root = ET.fromstring(z.read(f'ppt/slides/slide{i+1}.xml'))
+                objects = root.findall('.//p:cNvPr', NS)
+                self.assertEqual(len(objects), len({o.get('id') for o in objects}))
+                badges = [s for s in root.findall('.//p:sp', NS)
+                          if s.find('p:nvSpPr/p:cNvPr', NS).get('name') == '대표 사진 품절 표시']
+                self.assertEqual(len(badges), int(i in (1, 2, 4)))
+                if badges:
+                    self.assertEqual(badges[0].find('.//a:t', NS).text, '일시 품절')
+                    pos = badges[0].find('p:spPr/a:xfrm/a:off', NS)
+                    self.assertEqual(int(pos.get('x')), 64 * 9525)
+                    self.assertGreaterEqual(int(pos.get('y')), 77 * 9525)
+
     def test_materials_never_override_live_price_stock_or_new_edits(self):
         item = dict(code="EX-001", name="시료", model="M", ex=True, individual=3000,
                     soilbridgeQuote={"amount": 11500}, saleState="단종")
         payload = dict(codes=[item['code']], tier=20, delivery="개별")
         entry = dict(name=item['name'], model=item['model'], composition="", description="",
-                     mainFiles=[], source=None, copy={"title": "시료 M"})
+                     mainFiles=[], source=None, status="일시품절", copy={"title": "시료 M"})
         with TemporaryDirectory() as folder, patch("workhub_product_search_export.catalog.items", return_value=[item]):
             config = Path(folder)
             with ZipFile(config/"product_search_ppt_assets.zip", "w") as z:
@@ -70,6 +88,10 @@ class LandscapeTests(unittest.TestCase):
             self.assertEqual(approved["supply_price"], 15000)
             self.assertEqual(approved["sale"], "단종")
             self.assertNotIn("curated", selected_rows(config, None, payload)[0])
+            item["saleState"] = "미확인"
+            self.assertEqual(row()["sale"], "일시품절")
+            item["saleState"] = "판매중"
+            self.assertEqual(row()["sale"], "")
             item["revision"] = 1
             self.assertNotIn("curated", row())
             item.update(revision=0, model="NEW")
