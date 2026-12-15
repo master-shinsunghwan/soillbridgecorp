@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>제안서 만들기</title>
+  <link rel="stylesheet" href="/static/proposal-request/request.css">
+  <script src="/static/proposal-request/request.js" defer></script>
+</head>
+<body>
+  <main>
+    <nav aria-label="제안서 작성 단계">
+      <ol id="steps"><li>메일·양식</li><li>요청 확인</li><li>상품 추천</li><li>최종 검토</li></ol>
+    </nav>
+    <div id="notice" role="status" aria-live="polite" hidden></div>
+    <section id="intake" class="panel" aria-labelledby="intake-title">
+      <h1 id="intake-title">메일과 제출 양식</h1>
+      <div class="intake-grid">
+        <label>업체 요청 메일<textarea id="mail" rows="12" maxlength="20000" placeholder="받은 메일 본문을 붙여넣으세요."></textarea></label>
+        <div class="fields">
+          <label>저장된 양식<select id="template"><option value="">양식 선택</option></select></label>
+          <label>새 양식 업로드 <input type="file" id="upload" accept=".xlsx"></label>
+          <span class="muted">.xlsx · 최대 16MB</span>
+          <button id="edit-map" type="button" class="secondary" hidden>시트·열 연결 보기</button>
+        </div>
+      </div>
+      <div id="mapping" hidden></div>
+      <div class="actions"><button id="parse" type="button">요청 내용 확인</button></div>
+    </section>
+    <section id="confirmation" class="panel" aria-labelledby="confirmation-title" hidden>
+      <h2 id="confirmation-title">요청 내용 확인</h2>
+      <form id="terms"></form>
+    </section>
+    <section id="recommendations" class="panel" aria-labelledby="recommend-title" hidden>
+      <h2 id="recommend-title">추천 상품</h2>
+      <div id="results"></div>
+    </section>
+    <section id="review" class="panel" aria-labelledby="review-title" hidden>
+      <h2 id="review-title">선택 상품 검토</h2>
+      <div id="selected"></div>
+    </section>
+  </main>
+</body>
+</html>

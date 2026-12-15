@@ -42,6 +42,7 @@ import workhub_catalog
 import workhub_catalog_products
 import workhub_product_search
 import workhub_product_search_export
+import workhub_proposal_routes
 import workhub_catalog_documents
 
 from delivery_text_summary import build_summary_payload
@@ -11106,6 +11107,11 @@ HTML = r"""<!doctype html>
           <span class="nav-label"><i data-lucide="search"></i> <span>상품 검색</span></span>
         </button>
       </div>
+      <div class="nav-group">
+        <button class="nav-item" id="proposalRequestNav" type="button" data-view="proposalRequest" data-nav-tone="home">
+          <span class="nav-label"><i data-lucide="file-text"></i> <span>제안서 만들기</span></span>
+        </button>
+      </div>
       <div class="nav-group" id="catalogNavGroup">
         <button class="nav-item" id="catalogNavToggle" type="button" data-view="catalog" data-nav-tone="home">
           <span class="nav-label"><i data-lucide="package"></i> <span>상품 제안서 · 품절 관리</span></span>
@@ -11215,6 +11221,9 @@ HTML = r"""<!doctype html>
         </div>
       </header>
 
+      <section id="proposalRequestWorkspace" style="display:none;height:calc(100dvh - 100px);min-height:360px">
+        <iframe id="proposalRequestFrame" title="제안서 만들기" style="display:block;width:100%;height:100%;border:0"></iframe>
+      </section>
       <section id="productSearchWorkspace" style="display:none;height:calc(100dvh - 100px);min-height:360px">
         <iframe id="productSearchFrame" title="상품 검색" style="display:block;width:100%;height:100%;border:0"></iframe>
       </section>
@@ -26273,11 +26282,16 @@ ${kind} 안내드립니다.
 
     function setActiveNav(mode) {
       const subtitle = document.querySelector(".subtitle");
-      if (!["catalog", "productSearch"].includes(mode) && subtitle.dataset.beforeCatalog) {subtitle.textContent = subtitle.dataset.beforeCatalog; delete subtitle.dataset.beforeCatalog;}
+      if (!["catalog", "productSearch", "proposalRequest"].includes(mode) && subtitle.dataset.beforeCatalog) {subtitle.textContent = subtitle.dataset.beforeCatalog; delete subtitle.dataset.beforeCatalog;}
       document.querySelector("#productSearchWorkspace").style.display = mode === "productSearch" ? "block" : "none";
       document.querySelector("#catalogWorkspace").style.display = mode === "catalog" ? "block" : "none";
+      document.querySelector("#proposalRequestWorkspace").style.display = mode === "proposalRequest" ? "block" : "none";
       document.querySelectorAll(".nav-item, .nav-subitem").forEach((item) => item.classList.remove("active"));
       syncProposalNav(mode);
+      if (mode === "proposalRequest") {
+        document.querySelector("#proposalRequestNav").classList.add("active");
+        return;
+      }
       if (mode === "productSearch") {
         document.querySelector("#productSearchNav").classList.add("active");
         return;
@@ -26357,7 +26371,7 @@ ${kind} 안내드립니다.
       if (mode === "proposalContacts" && !can("mail_send")) mode = "dashboard";
       if (mode === "hermes" && (!hermesWorkspace || !can("hermes_use"))) mode = "dashboard";
       if (mode === "importCost" && (!importCostWorkspace || !canViewImportCostProgram())) mode = "dashboard";
-      if (["catalog", "productSearch"].includes(mode) && !can("catalog_manage")) mode = "dashboard";
+      if (["catalog", "productSearch", "proposalRequest"].includes(mode) && !can("catalog_manage")) mode = "dashboard";
       currentMode = mode;
       updateTopbarSearchPlaceholder(mode);
       const showImport = mode === "import";
@@ -26399,7 +26413,14 @@ ${kind} 안내드립니다.
       if (backupWorkspace) backupWorkspace.classList.toggle("active", showBackup);
       if (systemUpdateWorkspace) systemUpdateWorkspace.classList.toggle("active", showSystemUpdate);
       setActiveNav(mode);
-      if (mode === "productSearch") {
+      if (mode === "proposalRequest") {
+        setPageTitle("제안서 만들기");
+        const subtitle = document.querySelector(".subtitle");
+        if (!subtitle.dataset.beforeCatalog) subtitle.dataset.beforeCatalog = subtitle.textContent;
+        subtitle.textContent = "업체 양식과 요청 메일로 제안 상품을 고릅니다.";
+        const frame = document.querySelector("#proposalRequestFrame");
+        if (!frame.getAttribute("src")) frame.src = "/proposal-request";
+      } else if (mode === "productSearch") {
         setPageTitle("상품 검색");
         const subtitle = document.querySelector(".subtitle");
         if (!subtitle.dataset.beforeCatalog) subtitle.dataset.beforeCatalog = subtitle.textContent;
@@ -28832,7 +28853,7 @@ ${kind} 안내드립니다.
     });
 
     const initialView = location.pathname === "/catalog-admin" ? "catalog" : new URLSearchParams(window.location.search).get("view");
-    showWorkspace(["catalog", "productSearch", "management", "ledger", "arrivalOrders", "arrivalCases", "crm", "hermes", "import", "importCost", "fileLibrary", "leave", "userAdmin", "salesReport", "backup", "systemUpdate", "proposalContacts"].includes(initialView) ? initialView : "dashboard");
+    showWorkspace(["catalog", "productSearch", "proposalRequest", "management", "ledger", "arrivalOrders", "arrivalCases", "crm", "hermes", "import", "importCost", "fileLibrary", "leave", "userAdmin", "salesReport", "backup", "systemUpdate", "proposalContacts"].includes(initialView) ? initialView : "dashboard");
   </script>
 </body>
 </html>
@@ -45069,6 +45090,11 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             self.send_bytes(render_app_html(user).encode("utf-8"), "text/html; charset=utf-8")
             return
 
+        if self.path == "/proposal-request" or self.path.startswith("/api/proposal-request/"):
+            if self.require_permission(user, "catalog_manage", "제안서 만들기"):
+                workhub_proposal_routes.get(self, self.path, DB_PATH)
+            return
+
         if self.path == "/product-search" or self.path.startswith("/api/product-search/"):
             if not self.require_permission(user, "catalog_manage", "상품 검색"):
                 return
@@ -45861,6 +45887,11 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             user = self.current_user()
             if not user:
                 self.send_json({"error": "로그인이 필요합니다."}, status=401)
+                return
+
+            if self.path.startswith("/api/proposal-request/"):
+                if self.require_permission(user, "catalog_manage", "제안서 만들기"):
+                    workhub_proposal_routes.post(self, self.path, CONFIG_DIR, DB_PATH)
                 return
 
             if self.path.startswith("/api/catalog-document/"):
@@ -47515,7 +47546,7 @@ class WorkhubHandler(BaseHTTPRequestHandler):
         if self.path == "/api/product-search/data":
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("X-Content-Type-Options", "nosniff")
-        frame_pages = ("/catalog-editor", "/product-search")
+        frame_pages = ("/catalog-editor", "/product-search", "/proposal-request")
         self.send_header("X-Frame-Options", "SAMEORIGIN" if self.path in frame_pages else "DENY")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Content-Length", str(len(data)))
