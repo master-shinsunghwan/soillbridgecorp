@@ -1,0 +1,111 @@
+@font-face {
+  font-family: "Noto Sans KR";
+  src: url("./noto-sans-kr-2.04.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --quote-font: "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  --quote-title: #173652;
+  --quote-ink: #222529;
+  --quote-text: #303b47;
+  --quote-muted: #4e5359;
+  --quote-neutral: #f2f3f5;
+  --quote-paper: #fafafa;
+  --quote-divider: #cfd7e1;
+  --quote-rule: #879ab1;
+  --quote-blue: #2257a8;
+  --quote-blue-header: #dfecff;
+  --quote-blue-cell: #f3f8ff;
+  --quote-green: #08755f;
+  --quote-green-header: #daf3eb;
+  --quote-green-cell: #f1fbf7;
+  --quote-red: #a82d35;
+  --quote-red-header: #fdebec;
+}
+
+#catalogWorkflowNav {
+  font-family: var(--quote-font);
+}
+#catalogWorkflowNav .nav-label span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+#catalogWorkflowNav.active {
+  background: var(--quote-blue-header);
+  color: var(--quote-blue);
+}
+#catalogWorkflowNav.active .nav-label span,
+#catalogWorkflowNav.active .nav-label svg {
+  color: var(--quote-blue);
+}
+.catalog-workflow-title {
+  font-family: var(--quote-font);
+  color: var(--quote-title);
+}
+.catalog-workflow {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: calc(100dvh - 100px);
+  min-height: 360px;
+  margin: 12px 16px 0;
+  overflow: hidden;
+  border: 1px solid var(--quote-divider);
+  border-radius: 10px;
+  background: var(--quote-paper);
+  font-family: var(--quote-font);
+}
+.catalog-workflow[hidden], .catalog-workflow [hidden] {
+  display: none;
+}
+.catalog-workflow-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 8px 14px 0;
+  border-bottom: 1px solid var(--quote-rule);
+  background: #fff;
+}
+.catalog-workflow-tabs button {
+  margin-bottom: -1px;
+  min-height: 40px;
+  padding: 7px 15px 9px;
+  border: 1px solid var(--quote-divider);
+  border-radius: 6px 6px 0 0;
+  background: var(--quote-neutral);
+  color: var(--quote-muted);
+  font: 650 14px/1.4 var(--quote-font);
+  cursor: pointer;
+}
+.catalog-workflow-tabs button[aria-selected="true"] {
+  border-color: var(--quote-rule);
+  border-bottom-color: var(--quote-blue-header);
+  background: var(--quote-blue-header);
+  color: var(--quote-blue);
+}
+.catalog-workflow-tabs button[data-catalog-view="proposalRequest"][aria-selected="true"] {
+  border-bottom-color: var(--quote-green-header);
+  background: var(--quote-green-header);
+  color: var(--quote-green);
+}
+.catalog-workflow-tabs button:focus-visible {
+  position: relative;
+  outline: 2px solid var(--quote-blue);
+  outline-offset: 2px;
+}
+.catalog-workflow [role="tabpanel"] {
+  min-width: 0;
+  min-height: 0;
+}
+.catalog-workflow iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 700px) {
+  .catalog-workflow { margin: 8px 8px 0; }
+  .catalog-workflow-tabs { padding-inline: 8px; }
+}

@@ -318,6 +318,7 @@ HTML = r"""<!doctype html>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M8 20h16v3H8zm2-11h12v3H10zm0 5h12v3H10z' fill='white'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/static/workhub.css" />
   <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" type="text/css" />
+  <link rel="stylesheet" href="/static/catalog-workflow/theme.css" />
   <style>
     :root {
       --bg: #f5f7fb;
@@ -11103,13 +11104,8 @@ HTML = r"""<!doctype html>
         </div>
       </div>
       <div class="nav-group">
-        <button class="nav-item" id="productSearchNav" type="button" data-view="productSearch" data-nav-tone="home">
-          <span class="nav-label"><i data-lucide="search"></i> <span>상품 검색</span></span>
-        </button>
-      </div>
-      <div class="nav-group">
-        <button class="nav-item" id="proposalRequestNav" type="button" data-view="proposalRequest" data-nav-tone="home">
-          <span class="nav-label"><i data-lucide="file-text"></i> <span>제안서 만들기</span></span>
+        <button class="nav-item" id="catalogWorkflowNav" type="button" data-view="productSearch" data-nav-tone="home">
+          <span class="nav-label"><i data-lucide="search"></i> <span>상품 검색 및 제안서 만들기</span></span>
         </button>
       </div>
       <div class="nav-group" id="catalogNavGroup">
@@ -11221,11 +11217,17 @@ HTML = r"""<!doctype html>
         </div>
       </header>
 
-      <section id="proposalRequestWorkspace" style="display:none;height:calc(100dvh - 100px);min-height:360px">
-        <iframe id="proposalRequestFrame" title="제안서 만들기" style="display:block;width:100%;height:100%;border:0"></iframe>
-      </section>
-      <section id="productSearchWorkspace" style="display:none;height:calc(100dvh - 100px);min-height:360px">
-        <iframe id="productSearchFrame" title="상품 검색" style="display:block;width:100%;height:100%;border:0"></iframe>
+      <section id="catalogWorkflowWorkspace" class="catalog-workflow" aria-label="상품 검색 및 제안서 만들기" hidden>
+        <div id="catalogWorkflowTabs" class="catalog-workflow-tabs" role="tablist" aria-label="상품 업무 선택">
+          <button id="catalogSearchTab" type="button" role="tab" aria-selected="true" aria-controls="productSearchWorkspace" data-catalog-view="productSearch">상품 검색</button>
+          <button id="catalogProposalTab" type="button" role="tab" aria-selected="false" aria-controls="proposalRequestWorkspace" tabindex="-1" data-catalog-view="proposalRequest">제안서 만들기</button>
+        </div>
+        <div id="productSearchWorkspace" role="tabpanel" aria-labelledby="catalogSearchTab">
+          <iframe id="productSearchFrame" title="상품 검색" data-src="/product-search"></iframe>
+        </div>
+        <div id="proposalRequestWorkspace" role="tabpanel" aria-labelledby="catalogProposalTab" hidden>
+          <iframe id="proposalRequestFrame" title="제안서 만들기" data-src="/proposal-request"></iframe>
+        </div>
       </section>
       <section id="catalogWorkspace" style="display:none;height:calc(100vh - 100px);min-height:500px"><iframe id="catalogFrame" title="상품 제안서 · 품절 관리" style="width:100%;height:100%;border:0" ></iframe></section>
       <section class="content company-portal notice-calendar-mode" id="dashboardContent">
@@ -26280,20 +26282,39 @@ ${kind} 안내드립니다.
       });
     }
 
+    const catalogWorkflowModes = ["productSearch", "proposalRequest"];
+    const catalogWorkflowTabs = [...document.querySelectorAll("#catalogWorkflowTabs [role=tab]")];
+    let activeCatalogTab = "productSearch";
+
+    function syncCatalogWorkflow(mode) {
+      const open = catalogWorkflowModes.includes(mode);
+      document.querySelector("#catalogWorkflowWorkspace").hidden = !open;
+      if (!open) return;
+      activeCatalogTab = mode;
+      for (const tab of catalogWorkflowTabs) {
+        const selected = tab.dataset.catalogView === mode;
+        tab.setAttribute("aria-selected", String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        const panel = document.getElementById(tab.getAttribute("aria-controls"));
+        panel.hidden = !selected;
+        if (selected) {
+          const frame = panel.querySelector("iframe");
+          if (!frame.hasAttribute("src")) frame.src = frame.dataset.src;
+        }
+      }
+    }
+
     function setActiveNav(mode) {
       const subtitle = document.querySelector(".subtitle");
-      if (!["catalog", "productSearch", "proposalRequest"].includes(mode) && subtitle.dataset.beforeCatalog) {subtitle.textContent = subtitle.dataset.beforeCatalog; delete subtitle.dataset.beforeCatalog;}
-      document.querySelector("#productSearchWorkspace").style.display = mode === "productSearch" ? "block" : "none";
+      const catalogWorkflowOpen = catalogWorkflowModes.includes(mode);
+      pageTitle.classList.toggle("catalog-workflow-title", catalogWorkflowOpen);
+      if (mode !== "catalog" && !catalogWorkflowOpen && subtitle.dataset.beforeCatalog) {subtitle.textContent = subtitle.dataset.beforeCatalog; delete subtitle.dataset.beforeCatalog;}
+      syncCatalogWorkflow(mode);
       document.querySelector("#catalogWorkspace").style.display = mode === "catalog" ? "block" : "none";
-      document.querySelector("#proposalRequestWorkspace").style.display = mode === "proposalRequest" ? "block" : "none";
       document.querySelectorAll(".nav-item, .nav-subitem").forEach((item) => item.classList.remove("active"));
       syncProposalNav(mode);
-      if (mode === "proposalRequest") {
-        document.querySelector("#proposalRequestNav").classList.add("active");
-        return;
-      }
-      if (mode === "productSearch") {
-        document.querySelector("#productSearchNav").classList.add("active");
+      if (catalogWorkflowOpen) {
+        document.querySelector("#catalogWorkflowNav").classList.add("active");
         return;
       }
       if (mode === "catalog") {
@@ -26413,20 +26434,13 @@ ${kind} 안내드립니다.
       if (backupWorkspace) backupWorkspace.classList.toggle("active", showBackup);
       if (systemUpdateWorkspace) systemUpdateWorkspace.classList.toggle("active", showSystemUpdate);
       setActiveNav(mode);
-      if (mode === "proposalRequest") {
-        setPageTitle("제안서 만들기");
+      if (catalogWorkflowModes.includes(mode)) {
+        setPageTitle("상품 검색 및 제안서 만들기");
         const subtitle = document.querySelector(".subtitle");
         if (!subtitle.dataset.beforeCatalog) subtitle.dataset.beforeCatalog = subtitle.textContent;
-        subtitle.textContent = "업체 양식과 요청 메일로 제안 상품을 고릅니다.";
-        const frame = document.querySelector("#proposalRequestFrame");
-        if (!frame.getAttribute("src")) frame.src = "/proposal-request";
-      } else if (mode === "productSearch") {
-        setPageTitle("상품 검색");
-        const subtitle = document.querySelector(".subtitle");
-        if (!subtitle.dataset.beforeCatalog) subtitle.dataset.beforeCatalog = subtitle.textContent;
-        subtitle.textContent = "상품 사진, 매입가, 배송비, 목표 마진별 단가를 확인합니다.";
-        const frame = document.querySelector("#productSearchFrame");
-        if (!frame.getAttribute("src")) frame.src = "/product-search";
+        subtitle.textContent = mode === "productSearch"
+          ? "상품 사진, 매입가, 배송비, 구간별 공급가를 확인합니다."
+          : "업체 요청 메일과 제출 양식으로 제안 상품을 고릅니다.";
       } else if (mode === "catalog") {
         setPageTitle("상품 제안서 · 품절 관리");
         const subtitle = document.querySelector(".subtitle");
@@ -26881,11 +26895,26 @@ ${kind} 안내드립니다.
         openModal(mode);
       });
     });
+    for (const [index, tab] of catalogWorkflowTabs.entries()) {
+      tab.addEventListener("click", () => showWorkspace(tab.dataset.catalogView));
+      tab.addEventListener("keydown", (event) => {
+        const last = catalogWorkflowTabs.length - 1;
+        const destinations = {Home: 0, End: last, ArrowLeft: index === 0 ? last : index - 1,
+          ArrowRight: index === last ? 0 : index + 1};
+        if (!Object.hasOwn(destinations, event.key)) return;
+        event.preventDefault();
+        const next = catalogWorkflowTabs[destinations[event.key]];
+        showWorkspace(next.dataset.catalogView);
+        next.focus();
+      });
+    }
+
     document.querySelectorAll("[data-view]").forEach((button) => {
       button.addEventListener("click", () => {
         const companyGroup = document.querySelector("#companyNavGroup");
         if (button.id === "companyNavToggle" && collapseCurrentPrimaryNav(button, "dashboard")) return;
-        if (showWorkspace(button.dataset.view) === false) return;
+        const view = button.id === "catalogWorkflowNav" ? activeCatalogTab : button.dataset.view;
+        if (showWorkspace(view) === false) return;
         if (button.dataset.companyTab) setCompanyTab(button.dataset.companyTab);
         if (button.id === "companyNavToggle") {
           companyGroup?.classList.add("open");
@@ -45037,7 +45066,9 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             target = (STATIC_DIR / relative).resolve()
             if STATIC_DIR.resolve() in target.parents and target.is_file():
                 content_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
-                self.send_bytes(target.read_bytes(), content_type)
+                assets_cache = ("public, max-age=31536000, immutable"
+                                if relative == "catalog-workflow/noto-sans-kr-2.04.woff2" else "")
+                self.send_bytes(target.read_bytes(), content_type, cache_control=assets_cache)
                 return
 
         if self.path.startswith("/lucide/"):
