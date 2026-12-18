@@ -1,4 +1,4 @@
-// Local drafts only. Each supplier and channel has its own editable message.
+// Each supplier has separate drafts. Sending requires a confirmed address from the purchase directory.
 const inquiry = (() => {
   function open(indices) {
     if(!indices.length)return;
@@ -14,6 +14,73 @@ const inquiry = (() => {
     const topics=[...dialog.querySelectorAll('.ask-options input')];
     const radios=[...dialog.querySelectorAll('[name=ask-mode]')];
     let group, mode='short';
+    let busy=false;
+    const sendButton=$('ask-send'), lookupButton=$('ask-lookup');
+    const selection=g=>({supplier:g.name,codes:g.items.map(row=>row.product.code)});
+    async function request(action,data){
+      const res=await fetch('/api/product-search/inquiry/'+action,{
+        method:'POST',headers:{'Content-Type':'application/json','X-Workhub-Catalog':'1'},
+        body:JSON.stringify(data)
+      });
+      const reply=await res.json();
+      if(!res.ok)throw new Error(reply.error||'주소록과 메일 발송 권한을 확인해 주세요.');
+      return reply;
+    }
+    function showAddress(){
+      const email=mode==='email', mail=group.mail;
+      $('ask-mail').hidden=sendButton.hidden=!email;
+      sendButton.disabled=busy||!mail?.ticket;
+      lookupButton.hidden=busy||!mail?.message||group.name==='매입처 확인 필요';
+      $('ask-route').textContent=mail?.message||(mail?.ticket?
+        '받는 사람  '+group.name+'  ·  '+mail.recipient+'\n보내는 사람  '+mail.sender:'저장된 매입처 주소 확인 중…');
+    }
+    async function lookup(g){
+      if(g.mail||mode!=='email')return;
+      g.mail={};
+      if(g.name==='매입처 확인 필요'){
+        g.mail.message='매입처 정보가 없어 복사만 가능합니다.';
+      }else{
+        try{g.mail=await request('preview',selection(g))}
+        catch(err){g.mail={message:err instanceof TypeError?'주소록을 불러오지 못했습니다.':err.message}}
+      }
+      if(dialog.open&&g===group)showAddress();
+    }
+    lookupButton.onclick=()=>{group.mail=null;showAddress();lookup(group)};
+    dialog.oncancel=e=>{if(busy)e.preventDefault()};
+    sendButton.onclick=async()=>{
+      const mail=group.mail;
+      if(busy||mode!=='email'||!mail?.ticket)return;
+      const invalid=$('ask-products').querySelector('input:invalid');
+      if(invalid){invalid.reportValidity();return}
+      const subject=$('ask-subject').value.trim(), body=$('ask-text').value.trim();
+      if(!subject||!body||subject.length>300||body.length>100000){
+        $('ask-status').textContent='제목은 300자 이내, 본문은 10만 자 이내로 입력해 주세요.';
+        return;
+      }
+      if(!confirm(group.name+'에 아래 문의 메일을 발송할까요?\n\n받는 사람  '+mail.recipient+
+         '\n보내는 사람  '+mail.sender+'\n제목  '+subject+'\n\n발송 후에는 취소할 수 없습니다.'))return;
+      busy=true;
+      dialog.setAttribute('aria-busy','true');
+      for(const el of dialog.children)el.inert=true;
+      sendButton.disabled=true;
+      sendButton.textContent='발송 중…';
+      $('ask-status').textContent='메일을 보내고 있습니다.';
+      try{
+        const reply=await request('send',{...selection(group),ticket:mail.ticket,subject,body});
+        group.mail={message:reply.message+'\n'+mail.recipient};
+      }catch(err){
+        group.mail={message:err instanceof TypeError||err instanceof SyntaxError?
+          '발송 여부가 확인되지 않습니다. 재발송 전 보낸메일함을 확인해 주세요.':err.message};
+      }finally{
+        for(const el of dialog.children)el.inert=false;
+        dialog.removeAttribute('aria-busy');
+        busy=false;
+        sendButton.textContent='이메일 보내기';
+        $('ask-status').textContent='';
+        showAddress();
+        $('ask-route').scrollIntoView({block:'nearest'});
+      }
+    };
     radios[0].checked=true;
     select.innerHTML=list.map((v,n)=>'<option value="'+n+'">'+esc(v.name)+' · '+v.items.length+'개 상품'+
       (v.name==='매입처 확인 필요'?' · '+esc(v.items[0].product.code):'')+'</option>').join('');
@@ -46,7 +113,10 @@ const inquiry = (() => {
       $('ask-text').value=message.text;
       $('copy-message').textContent=email?'본문 복사':'문구 복사';
       $('ask-status').textContent=edits?'직접 수정한 항목은 유지됩니다. 조건을 다시 적용하려면 문구를 다시 만드세요.':
-        group.name==='매입처 확인 필요'?'매입처를 확인한 후 사용해 주세요.':'선택한 업체의 상품만 포함합니다. 복사 후 직접 발송하세요.';
+        group.name==='매입처 확인 필요'?'매입처를 확인한 후 사용해 주세요.':email?
+        '주소와 본문을 확인해 주세요. 발송 전 한 번 더 확인합니다.':'선택한 업체의 상품만 포함합니다. 복사 후 직접 발송하세요.';
+      showAddress();
+      lookup(group);
     }
     function showGroup(){
       group=list[Number(select.value)];

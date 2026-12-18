@@ -38,7 +38,7 @@ const negotiation = (() => {
     }).join('');
     return '<section class="gift-panel" aria-labelledby="gift-title">'+heading+
       (rows.length?'<div class="gift-table"><table aria-labelledby="gift-title"><thead><tr><th>채널</th><th>부가세 별도</th><th>부가세 포함</th><th>계산</th></tr></thead><tbody>'+body+'</tbody></table></div>':'')+
-      '<p class="gift-source">'+(rows.length?'원 단위 반올림':esc(p.giftPriceNote||'채널 단가를 확인할 수 없습니다.'))+reference+'</p></section>';
+      '<p class="gift-source">'+(rows.length?'카톤 기준 · 원 단위 반올림':esc(p.giftPriceNote||'채널 단가를 확인할 수 없습니다.'))+reference+'</p></section>';
   }
 
   function values() {
@@ -95,7 +95,10 @@ const negotiation = (() => {
       amountsRow('기존 책정가',d.original)+(d.agreed?amountsRow('협의가',d.agreed):'')+'</tbody></table>':'';
     $('deal-apply').disabled=!!d.error;
     const notes=[];
-    if($('deal-source').value!=='-1')notes.push('채널 단가에 선택한 배송 조건을 적용합니다.');
+    if($('deal-source').value!=='-1'){
+      notes.push($('deal-ship').value==='카톤'?'기프트 책정가는 카톤 기준입니다.':
+        '카톤 기준인 기프트 단가는 그대로 두고, 선택한 배송 조건으로 이익을 계산합니다.');
+    }
     if(d.error){
       $('deal-basis-note').textContent=notes.join(' ');
       $('deal-results').innerHTML=prices+'<p class="deal-warning">'+esc(d.error)+'</p>';
@@ -103,10 +106,10 @@ const negotiation = (() => {
     }
     if(d.delivery==='카톤'){
       if(item.cartonFallback)notes.push('별도 카톤 운임이 없어 개별 운임을 적용했습니다.');
-      else if(item.qty>0)notes.push('카톤당 '+item.qty+'개 · 개당 운임으로 계산합니다.');
+      else if(item.qty>0)notes.push('카톤 운임 '+money(item.carton)+' ÷ '+item.qty+'개 = 개당 '+money(d.freight));
     }
     if(d.estimate)notes.push('실매입가 미확인 · 제안가에서 역산한 추정치입니다.');
-    notes.push('마진과 매입가는 '+taxLabel(tax)+' 기준입니다.');
+    notes.push('마진과 매입가는 '+taxLabel(tax)+' 기준입니다. 사이트 수수료는 차감하지 않습니다.');
     $('deal-basis-note').textContent=notes.join(' ');
     const loss=d.profit<0, unmet=d.required>0;
     const change=d.difference<0?'인상':'할인';
@@ -114,6 +117,8 @@ const negotiation = (() => {
       '<div class="deal-delta">'+money(Math.abs(d.difference))+' '+change+' · 실제 '+change+'율 '+percent(Math.abs(d.discount))+'</div>'+
       '<div class="deal-profit '+(loss?'loss':unmet?'low':'good')+'"><b>'+(loss?'손실 예상':unmet?'목표 미달':'목표 충족')+
       '</b><span>개당 이익 <strong>'+money(d.profit)+'</strong></span></div>'+
+      '<div class="deal-equation">협의가 '+money(tax==='별도'?d.agreed.net:d.agreed.gross)+
+      ' − '+(d.estimate?'추정 원가 ':'매입가 ')+money(d.cost)+' − 운임 '+money(d.freight)+'</div>'+
       line('예상 총이익 ('+d.quantity.toLocaleString('ko-KR')+'개)',money(d.profitTotal))+
       line('원가 기준 마진율',percent(d.costRate))+line('판매가 기준 마진율',percent(d.saleRate))+
       line('목표 최소 제안가',won(d.minimum))+
@@ -137,11 +142,22 @@ const negotiation = (() => {
     $('deal-source').innerHTML='<option value="-1">제안가 · '+(baseline.rate===null?'마진율 입력 필요':quoteMargin.label(baseline.rate,baseline.basis))+'</option>'+
       rates.map((c,n)=>'<option value="'+n+'">'+esc(c.name)+'</option>').join('');
     $('deal-source').value=String(channel??keep?.source??-1);
-    $('deal-ship').value=keep?.delivery||ship;
+    // A stored gift price includes per-piece carton freight, regardless of the global quote selector.
+    const baseShipping=keep?.source===-1?keep.delivery:ship;
+    const channelShipping=()=> $('deal-source').value==='-1'?baseShipping:'카톤';
+    const defaultQuantity=()=> $('deal-ship').value==='카톤'&&item.qty>0?item.qty:1;
+    $('deal-ship').value=keep?.delivery||channelShipping();
     $('deal-vat').innerHTML=tax==='면세'?'<option value="면세">면세</option>':'<option value="포함">부가세 포함</option><option value="별도">부가세 별도</option>';
     $('deal-vat').value=keep?.vat||(tax||'포함');
     $('deal-vat').disabled=tax==='면세'||!tax;
-    $('deal-qty').value=keep?.quantity||($('deal-ship').value==='카톤'&&item.qty>0?item.qty:1);
+    $('deal-qty').value=keep?.quantity||defaultQuantity();
+    let customQuantity=!!keep;
+    $('deal-qty').oninput=()=>{customQuantity=true};
+    $('deal-source').onchange=()=>{
+      $('deal-ship').value=channelShipping();
+      if(!customQuantity)$('deal-qty').value=defaultQuantity();
+    };
+    $('deal-ship').onchange=()=>{if(!customQuantity)$('deal-qty').value=defaultQuantity()};
     $('deal-basis').value=keep?.basis||baseline.basis||'cost';
     $('deal-target').value=keep?.target??baseline.rate??'';
     form.elements.dealMode.value=keep?.mode||'discount';

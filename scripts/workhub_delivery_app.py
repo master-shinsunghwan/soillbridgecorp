@@ -44916,6 +44916,96 @@ def send_naver_mail(
         raise ValueError("네이버 메일 로그인에 실패했습니다. 아이디/비밀번호와 네이버 메일 SMTP 사용 설정을 확인해주세요.") from exc
 
 
+# A preview binds one user, the selected catalog items and both saved addresses.
+# A restarted server simply requires a fresh preview. No mail is queued or retried.
+_inquiry_previews: dict[str, tuple] = {}
+_inquiry_lock = threading.Lock()
+
+
+def inquiry_address(payload: dict) -> tuple[str, str, tuple[str, ...]]:
+    codes = payload.get("codes")
+    vendor = payload.get("supplier")
+    if (not isinstance(vendor, str) or not normalize_company_key(vendor)
+            or vendor in ("매입처 미기재", "매입처 확인 필요")
+            or not isinstance(codes, list) or not codes
+            or any(not isinstance(code, str) or not 0 < len(code) <= 40 for code in codes)
+            or len(set(codes)) != len(codes)):
+        raise ValueError("문의 상품과 매입처를 확인해 주세요.")
+    selected = set(codes)
+    # purchaseSupplier comes from the original catalog, not editable proposal fields.
+    found = {p["code"] for p in workhub_product_search.load_items(CONFIG_DIR)
+             if p["code"] in selected and p.get("purchaseSupplier") == vendor}
+    if found != selected:
+        raise ValueError("상품의 매입처가 다르거나 변경됐습니다. 상품을 다시 조회해 주세요.")
+    key = normalize_company_key(vendor)
+    recipients = {row["email"].strip().lower() for row in load_vendor_contacts("purchase")
+                  if normalize_company_key(row["vendor_name"]) == key}
+    if not recipients:
+        raise ValueError("저장된 주소가 없습니다. 매입처 관리에서 이메일을 등록해 주세요.")
+    if len(recipients) != 1:
+        raise ValueError("주소가 여러 개입니다. 매입처 관리에서 수신 주소를 확인해 주세요.")
+    address = recipients.pop()
+    if not re.fullmatch(r"[a-z0-9_+%.-]+@[a-z0-9.-]+\.[a-z]{2,}", address) or ".." in address:
+        raise ValueError("매입처 관리에서 이메일 주소 한 개를 정확히 등록해 주세요.")
+    return vendor, address, tuple(codes)
+
+
+def product_inquiry(payload: dict, actor: str, *, send: bool) -> tuple[dict, int]:
+    fields = {"supplier", "codes"}
+    if send:
+        fields.update(("ticket", "subject", "body"))
+    if not isinstance(payload, dict) or set(payload) != fields or not actor:
+        raise ValueError("매입처 문의 정보를 확인해 주세요.")
+    if send:
+        ticket, subject, body = payload["ticket"], payload["subject"], payload["body"]
+        if (not isinstance(ticket, str) or not isinstance(subject, str) or not isinstance(body, str)
+                or not subject.strip() or len(subject) > 300 or re.search(r"[\x00-\x1f\x7f]", subject)
+                or not body.strip() or len(body) > 100000 or "\x00" in body):
+            raise ValueError("제목은 300자 이내, 본문은 10만 자 이내로 입력해 주세요.")
+    vendor, recipient, codes = inquiry_address(payload)
+    settings = load_mail_settings(include_password=send)
+    sender = normalize_naver_email(settings.get("naver_email"))
+    if not sender or not settings.get("has_password") or (send and not settings.get("naver_password")):
+        raise ValueError("관리자 설정에서 발신 메일 계정을 확인해 주세요.")
+    binding = (actor, vendor, codes, sender, recipient)
+    with _inquiry_lock:
+        now = time.monotonic()
+        for old in [key for key, (expiry, _) in _inquiry_previews.items() if expiry <= now]:
+            del _inquiry_previews[old]
+        if not send:
+            ticket = secrets.token_urlsafe(32)
+            if len(_inquiry_previews) >= 512:
+                _inquiry_previews.pop(next(iter(_inquiry_previews)))
+            _inquiry_previews[ticket] = (now + 1800, binding)
+            return {"ticket": ticket, "sender": sender, "recipient": recipient}, 200
+        if _inquiry_previews.get(ticket, (0, None))[1] != binding:
+            return {"error": "발송 확인이 만료됐거나 주소가 변경됐습니다. 주소를 다시 확인해 주세요."}, 409
+        del _inquiry_previews[ticket]
+
+    mail = {"vendor_type": "purchase", "vendor_name": vendor, "recipient_email": recipient,
+            "subject": subject.strip(), "body": body.strip()}
+    try:
+        send_naver_mail(sender, str(settings["naver_password"]), recipient, mail["subject"], mail["body"],
+                        smtp_port=int(settings["smtp_port"]), smtp_security=str(settings["smtp_security"]))
+    except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError, ValueError):
+        error = "메일 발송이 거절됐습니다. 수신 주소와 발신 계정 설정을 확인해 주세요."
+    except (OSError, smtplib.SMTPException):
+        error = "발송 결과를 확인할 수 없습니다. 다시 보내기 전에 보낸메일함을 확인해 주세요."
+    else:
+        error = ""
+    try:
+        save_vendor_mail_send_log(mail, "failed" if error else "sent", error=error,
+                                  sent_by=actor, mail_type="product_inquiry")
+    except Exception:
+        # A log failure must not prompt a second delivery of an accepted message.
+        print("매입처 상품 문의 발송 기록 저장 실패", file=sys.stderr)
+        if not error:
+            return {"message": "발송했습니다. 발송 기록을 저장하지 못했습니다."}, 200
+    if error:
+        return {"error": error}, 502
+    return {"message": f"{vendor}에 문의 메일을 발송했습니다."}, 200
+
+
 def send_mail_test(payload: dict) -> None:
     saved = load_mail_settings(include_password=True)
     naver_email = normalize_naver_email(saved.get("naver_email"))
@@ -45938,6 +46028,32 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                     int(self.headers.get("X-Document-Revision", "-1")),
                     str(user.get("username", user.get("name", ""))))
                 self.send_json({"documents": docs})
+                return
+            if self.path in {"/api/product-search/inquiry/preview", "/api/product-search/inquiry/send"}:
+                if not self.require_permission(user, "catalog_manage", "상품 검색"):
+                    return
+                if not self.require_permission(user, "mail_send", "메일 발송"):
+                    return
+                origin = self.headers.get("Origin", "")
+                if (self.headers.get("X-Workhub-Catalog") != "1" or self.headers.get_content_type() != "application/json"
+                        or (origin and urlsplit(origin).netloc != self.headers.get("Host", ""))):
+                    self.send_json({"error": "허용되지 않은 요청입니다."}, status=403)
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < length <= 512 * 1024:
+                        self.send_json({"error": "문의 내용이 너무 깁니다."}, status=413)
+                        return
+                    body = json.loads(self.rfile.read(length))
+                    result, status = product_inquiry(body, str(user.get("username") or ""),
+                                                     send=self.path.endswith("/send"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    result, status = {"error": "문의 형식을 확인해 주세요."}, 400
+                except ValueError as exc:
+                    result, status = {"error": str(exc)}, 400
+                except (OSError, sqlite3.Error):
+                    result, status = {"error": "매입처와 발신 정보를 불러오지 못했습니다."}, 503
+                self.send_json(result, status=status)
                 return
             if self.path in {"/api/product-search/export/xlsx", "/api/product-search/export/pptx"}:
                 if not self.require_permission(user, "catalog_manage", "상품 검색"):

@@ -21,7 +21,7 @@ class ProposalBuilderTests(unittest.TestCase):
                  purchaseCost=20000, individual=3000, carton=6000, qty=10)
             for n in range(22)
         ]
-        exports, errors = [], []
+        exports, errors, messages = [], [], []
 
         def handle(route):
             path = urlsplit(route.request.url).path
@@ -31,6 +31,13 @@ class ProposalBuilderTests(unittest.TestCase):
                 route.fulfill(path=str(ROOT / path.lstrip("/")))
             elif path == "/api/product-search/data":
                 route.fulfill(json={"editable": False, "items": items})
+            elif path == "/api/product-search/inquiry/preview":
+                name = route.request.post_data_json["supplier"]
+                route.fulfill(json=dict(sender="test@example.invalid", ticket="preview",
+                                         recipient=("one" if name == "첫번째" else "two") + "@example.invalid"))
+            elif path == "/api/product-search/inquiry/send":
+                messages.append(route.request.post_data_json)
+                route.fulfill(json={"message": "발송했습니다."})
             elif path.startswith("/api/product-search/export/"):
                 exports.append((path.split("/")[-1], route.request.post_data_json))
                 route.fulfill(content_type="application/octet-stream", body=b"test")
@@ -204,6 +211,7 @@ class ProposalBuilderTests(unittest.TestCase):
                 find("#copy-message").click()
                 self.assertEqual(page.evaluate("window.testCopy"), short)
                 find("[name=ask-mode][value=email]").check()
+                expect(find("#ask-route")).to_contain_text("one@example.invalid")
                 find("#copy-title").click()
                 self.assertIn("상품 0", page.evaluate("window.testCopy"))
                 find("#ask-subject").fill("수정한 문의 제목")
@@ -212,12 +220,23 @@ class ProposalBuilderTests(unittest.TestCase):
                 self.assertIn("포장 조건", find("#ask-text").input_value())
                 find("#ask-text").fill("첫 업체에만 보내는 내용")
                 find("#ask-supplier").select_option("1")
+                expect(find("#ask-route")).to_contain_text("two@example.invalid")
                 other = find("#ask-text").input_value()
                 self.assertIn("상품 20", other)
                 self.assertNotIn("첫 업체", other)
                 self.assertNotIn("포장 조건", other)
                 find("#ask-supplier").select_option("0")
                 expect(find("#ask-text")).to_have_value("첫 업체에만 보내는 내용")
+                expect(find("#ask-route")).to_contain_text("one@example.invalid")
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                find("#ask-send").click()
+                self.assertFalse(messages)
+                page.once("dialog", lambda dialog: dialog.accept())
+                find("#ask-send").click()
+                expect(find("#ask-route")).to_contain_text("발송했습니다.")
+                expect(find("#ask-send")).to_be_disabled()
+                self.assertEqual(messages, [dict(codes=["TEST-000"], supplier="첫번째", ticket="preview",
+                                                 subject="수정한 문의 제목", body="첫 업체에만 보내는 내용")])
                 find("[name=ask-mode][value=short]").check()
                 expect(find("#ask-text")).to_have_value(short.replace("인쇄가 가능한가요?", "포장 조건을 알려 주세요."))
                 page.keyboard.press("Escape")
@@ -233,6 +252,19 @@ class ProposalBuilderTests(unittest.TestCase):
                 find(".listitem").click()
                 find("#return-draft").click()
                 expect(find("#mobile-draft #make-proposal")).to_be_visible()
+                page.keyboard.press("Escape")
+                page.set_viewport_size({"width": 1320, "height": 810})
+                find("#shipping").select_option("개별")
+                find(".listitem").click()
+                find(".gift-table button").click()
+                expect(find("#deal-ship")).to_have_value("카톤")
+                expect(find("#deal-results")).to_contain_text("2,500원")
+                find("#deal-ship").select_option("개별")
+                expect(find(".deal-profit strong")).to_have_text("100원")
+                find("#deal-source").select_option("-1")
+                expect(find("#deal-ship")).to_have_value("개별")
+                find("#deal-source").select_option("0")
+                expect(find("#deal-ship")).to_have_value("카톤")
                 self.assertFalse(errors)
             finally:
                 browser.close()

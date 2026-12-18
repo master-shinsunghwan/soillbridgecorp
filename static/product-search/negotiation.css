@@ -23,6 +23,7 @@
 .deal-prices th:first-child {width:24%;text-align:left}
 .deal-prices tbody tr:last-child:not(:only-child)>* {background:#e5efff;font-weight:730;color:var(--accent);font-size:16px}
 .deal-delta {font-size:12px;text-align:right;padding:4px;color:#455d79}
+.deal-equation {font-size:12px;color:#425a76;line-height:1.4;padding:2px 4px 5px;word-break:keep-all}
 .deal-profit,.deal-line {display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:13px;padding:2px 4px}
 .deal-profit {border-radius:7px;padding:7px 10px;margin:3px 0 5px}
 .deal-profit strong {font-size:18px;margin-left:5px}
@@ -62,8 +63,17 @@
 #ask-dialog textarea {resize:vertical;line-height:1.6}
 .ask-output>label {flex:1;grid-template-rows:auto 1fr}
 #ask-text {height:100%}
+#ask-mail {display:flex;align-items:center;gap:8px;padding:9px 11px;background:#eef5ff;border-radius:7px}
+#ask-route {white-space:pre-line;overflow-wrap:anywhere;flex:1;font-size:13px}
+#ask-dialog #ask-lookup {font-size:12px;padding:5px}
+#ask-dialog .ask-actions {flex-wrap:wrap;gap:6px}
+#ask-dialog .ask-actions button {padding:8px 10px;font-size:13px}
+#ask-dialog:has(#ask-send:not([hidden])) #copy-message {background:white;color:var(--accent)}
+#ask-send {color:white;background:var(--accent);border-color:var(--accent);font-weight:700}
+#ask-send:disabled {background:#677b95;border-color:#677b95;cursor:default}
+#ask-dialog[aria-busy=true] {cursor:progress}
 @media(min-width:681px) and (min-height:790px){
-  #ask-dialog #ask-text {min-height:340px}
+  #ask-dialog #ask-text {min-height:clamp(220px,calc(94dvh - 438px),340px)}
 }
 @media(min-width:681px) and (max-height:790px){
   #deal-dialog,#ask-dialog {padding:10px 18px;max-height:97dvh}

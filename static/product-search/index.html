@@ -84,12 +84,17 @@
         <label><input type="radio" name="ask-mode" value="short" checked>카카오톡·문자</label>
         <label><input type="radio" name="ask-mode" value="email">이메일</label>
       </div>
-      <div id="ask-subject-line" hidden><label>메일 제목<textarea id="ask-subject" rows="2"></textarea></label><button id="copy-title" type="button">제목 복사</button></div>
+      <div id="ask-mail" hidden>
+        <div id="ask-route" role="status"></div>
+        <button type="button" id="ask-lookup" hidden>주소 다시 확인</button>
+      </div>
+      <div id="ask-subject-line" hidden><label>메일 제목<textarea id="ask-subject" rows="2" maxlength="300"></textarea></label><button id="copy-title" type="button">제목 복사</button></div>
       <label>문의 내용<textarea id="ask-text" rows="9"></textarea></label>
       <p id="ask-status" role="status"></p>
       <div class="ask-actions">
         <button type="button" id="ask-refresh">문구 다시 만들기</button>
         <button type="button" id="copy-message" class="action">문구 복사</button>
+        <button type="button" id="ask-send" hidden disabled>이메일 보내기</button>
       </div>
     </div>
   </dialog>
