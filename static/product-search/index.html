@@ -7,21 +7,91 @@
   <title>상품 제안서 만들기 · 소일브릿지</title>
   <link rel="stylesheet" href="/static/catalog-workflow/theme.css">
   <link rel="stylesheet" href="/static/product-search/search.css">
+  <link rel="stylesheet" href="/static/product-search/negotiation.css">
+  <link rel="stylesheet" href="/static/product-search/detail.css">
   <script defer src="/static/product-search/jszip.min.js"></script>
   <script src="/static/catalog-workflow/margin.js" defer></script>
+  <script src="/static/product-search/negotiation.js" defer></script>
+  <script src="/static/product-search/inquiry.js" defer></script>
   <script defer src="/static/product-search/search.js"></script>
 </head>
 <body class="C">
   <main id="main"></main>
   <dialog class="dialog" id="product-detail" aria-label="상품 상세">
     <header><b>상품 상세</b>
-      <button type="button" id="detail-select"></button>
-      <form method="dialog"><button>닫기</button></form>
+      <form method="dialog"><button id="return-draft">제안 상품 보기</button></form>
     </header>
     <div id="detail-content"></div>
+    <footer class="detail-actions">
+      <button type="button" id="detail-ask">업체 문의</button>
+      <button type="button" id="detail-deal">네고 계산</button>
+      <button type="button" class="action" id="detail-select"></button>
+    </footer>
   </dialog>
   <dialog class="dialog" id="mobile-draft" aria-label="제안 상품 및 조건">
     <form method="dialog"><button>상품 목록으로</button></form>
+  </dialog>
+  <dialog class="dialog" id="deal-dialog" aria-labelledby="deal-title">
+    <header><h2 id="deal-title">네고 시뮬레이션</h2><form method="dialog"><button>닫기</button></form></header>
+    <div id="deal-product"></div>
+    <form id="deal-form" novalidate>
+      <div class="deal-settings">
+        <label>기존 책정가 기준<select id="deal-source"></select></label>
+        <label>배송 방식<select id="deal-ship"><option value="개별">개별배송 포함</option><option value="카톤">카톤배송 포함</option><option value="제외">배송비 제외</option></select></label>
+        <label>입력 및 제출 기준<select id="deal-vat"><option value="포함">부가세 포함</option><option value="별도">부가세 별도</option></select></label>
+      </div>
+      <div class="deal-layout">
+        <div class="deal-entry">
+          <div class="deal-switch">
+            <label><input type="radio" name="dealMode" value="discount" checked>할인율 적용</label>
+            <label><input type="radio" name="dealMode" value="amount">협의가 입력</label>
+          </div>
+          <label id="discount-line">네고 할인율 (%)<input id="deal-discount" type="number" min="0" max="99.99" step="0.01" inputmode="decimal" required></label>
+          <label id="requested-line" hidden>협의 단가 (원)<input id="deal-amount" type="number" min="1" max="10000000000" step="1" inputmode="numeric" required></label>
+          <div id="deal-rounding" class="deal-hint"></div>
+          <label>예상 수량 (개)<input id="deal-qty" type="number" min="1" max="10000000" step="1" inputmode="numeric" required></label>
+          <div class="deal-target">
+            <label>목표 마진율 (%)<input id="deal-target" type="number" min="0" max="100" step="0.01" inputmode="decimal" required></label>
+            <label>계산 기준<select id="deal-basis"><option value="cost">원가 기준</option><option value="sale">판매가 기준</option></select></label>
+          </div>
+          <p id="deal-basis-note" class="deal-hint"></p>
+        </div>
+        <section id="deal-results" aria-label="네고 계산 결과" role="status" aria-atomic="true"></section>
+      </div>
+      <div class="deal-actions">
+        <button type="button" id="deal-reset">협의가 해제</button>
+        <span>이번 제안서에만 적용</span>
+        <button type="submit" id="deal-apply" class="action">협의가로 담기</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="dialog" id="ask-dialog" aria-labelledby="ask-title">
+    <header><h2 id="ask-title">매입처 문의</h2><form method="dialog"><button>닫기</button></form></header>
+    <div id="ask-settings">
+      <label>매입처<select id="ask-supplier"></select></label>
+      <div id="ask-products"></div>
+      <div class="ask-options">
+        <label><input type="checkbox" value="재고" checked>가용 재고</label>
+        <label><input type="checkbox" value="납기" checked>출고·납기</label>
+        <label><input type="checkbox" value="배송">배송비·입수량</label>
+        <label><input type="checkbox" value="단가">단가 협의</label>
+      </div>
+      <label>희망 도착일<input type="date" id="ask-date"></label>
+      <label>추가 문의<textarea id="ask-extra" rows="2" placeholder="색상, 포장, 인쇄 등 확인할 내용을 입력하세요."></textarea></label>
+    </div>
+    <div class="ask-output">
+      <div class="deal-switch">
+        <label><input type="radio" name="ask-mode" value="short" checked>카카오톡·문자</label>
+        <label><input type="radio" name="ask-mode" value="email">이메일</label>
+      </div>
+      <div id="ask-subject-line" hidden><label>메일 제목<textarea id="ask-subject" rows="2"></textarea></label><button id="copy-title" type="button">제목 복사</button></div>
+      <label>문의 내용<textarea id="ask-text" rows="9"></textarea></label>
+      <p id="ask-status" role="status"></p>
+      <div class="ask-actions">
+        <button type="button" id="ask-refresh">문구 다시 만들기</button>
+        <button type="button" id="copy-message" class="action">문구 복사</button>
+      </div>
+    </div>
   </dialog>
   <dialog class="dialog" id="proposal-dialog" aria-labelledby="format-title">
     <header><b id="format-title">제안서 만들기</b><form method="dialog"><button>닫기</button></form></header>

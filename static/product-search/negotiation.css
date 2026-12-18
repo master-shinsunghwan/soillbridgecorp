@@ -1,0 +1,94 @@
+#deal-dialog,#ask-dialog {width:min(830px,96vw);max-height:94dvh;color:var(--quote-title);font:14px/1.5 var(--quote-font);padding:20px 24px;border:1px solid #bdcee4}
+:is(#deal-dialog,#ask-dialog) h2 {font-size:22px;margin:0;font-weight:750}
+:is(#deal-dialog,#ask-dialog) header {display:flex;justify-content:space-between;align-items:center;margin:0 0 10px}
+:is(#deal-dialog,#ask-dialog) button {font-size:14px;padding:8px 13px;border-radius:7px}
+:is(#deal-dialog,#ask-dialog) label {display:grid;gap:5px;font-size:13px;font-weight:650;min-width:0}
+:is(#deal-dialog,#ask-dialog) :is(input:not([type=radio],[type=checkbox]),select,textarea) {background:white;width:100%;min-width:0;border:1px solid #bacbe3;border-radius:6px;font:inherit;font-weight:470;font-size:14px;padding:8px 9px;color:var(--quote-title);min-height:38px}
+:is(#deal-dialog,#ask-dialog) [hidden] {display:none!important}
+#deal-dialog input[type=number] {font-variant-numeric:tabular-nums;text-align:right;font-size:16px;font-weight:650}
+#deal-product {overflow-wrap:anywhere;background:#f0f6ff;padding:9px 12px;color:var(--accent);font-weight:680;border-radius:6px}
+.deal-settings,.deal-layout,.deal-target {display:grid;gap:10px}
+.deal-settings {grid-template-columns:1.25fr 1fr 1fr;margin:14px 0}
+.deal-layout {grid-template-columns:minmax(0,1fr) minmax(0,1.34fr);gap:20px;border-block:1px solid var(--line);padding:15px 0}
+.deal-entry {min-width:0;display:flex;flex-direction:column;gap:12px}
+.deal-target,.deal-switch {display:grid;grid-template-columns:1fr 1fr;gap:7px}
+:is(#deal-dialog,#ask-dialog) .deal-switch label,#ask-dialog .ask-options label {display:flex;gap:6px;align-items:center;justify-content:center;border:1px solid #bfd0e6;padding:8px 2px;border-radius:7px;cursor:pointer;white-space:nowrap}
+:is(#deal-dialog,#ask-dialog) :is(.deal-switch,.ask-options) label:has(:checked) {border-color:var(--accent);background:var(--soft);color:var(--accent)}
+:is(#deal-dialog,#ask-dialog) :is(input[type=radio],input[type=checkbox]) {margin:0;accent-color:var(--accent);height:15px;width:15px;flex-shrink:0}
+.deal-hint,#ask-status {font-size:12px;color:#4a617c;margin:0;word-break:keep-all}
+#deal-rounding {margin-top:-8px}
+#deal-results {font-variant-numeric:tabular-nums;min-width:0}
+.deal-prices {width:100%;table-layout:fixed;border-collapse:collapse}
+.deal-prices :is(td,th) {font-size:13px;padding:6px;text-align:right;background:#f5f8fd;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.deal-prices th:first-child {width:24%;text-align:left}
+.deal-prices tbody tr:last-child:not(:only-child)>* {background:#e5efff;font-weight:730;color:var(--accent);font-size:16px}
+.deal-delta {font-size:12px;text-align:right;padding:4px;color:#455d79}
+.deal-profit,.deal-line {display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:13px;padding:2px 4px}
+.deal-profit {border-radius:7px;padding:7px 10px;margin:3px 0 5px}
+.deal-profit strong {font-size:18px;margin-left:5px}
+.deal-profit.good {background:#ddf6ed;color:#00624b}
+.deal-profit.low {background:#fff3d6;color:#805100}
+.deal-profit.loss,.deal-warning {background:#ffe8ea;color:#9a2030}
+.deal-warning {padding:10px}
+.deal-purchase {padding:9px 10px;border:1px solid #b9cfe7;border-radius:8px;margin-top:8px}
+.deal-purchase>strong {display:block;padding:0 3px 5px;color:var(--accent);overflow-wrap:anywhere}
+.deal-purchase .deal-line:last-child {border-top:1px solid #dbe6f3;padding-top:5px;margin-top:4px}
+.deal-actions,.ask-actions {display:flex;align-items:center;justify-content:flex-end;gap:12px}
+.deal-actions {padding-top:14px;font-size:12px;color:#52667e;flex-wrap:wrap}
+#deal-reset {margin-right:auto}
+#deal-apply,#copy-message {background:var(--accent);color:white;border:1px solid var(--accent);font-weight:680}
+#deal-apply:disabled {background:#697990;border-color:#697990}
+.C button.deal-link,#inquire-draft {border:1px solid #98b9df;color:#194f9e;background:white;border-radius:6px;padding:5px 9px;font-size:13px;white-space:nowrap}
+.C button.deal-link:hover,#inquire-draft:hover {color:white;background:var(--accent)}
+.preview-top {gap:5px}
+#preview-deal,#inquire-draft {margin-left:auto}
+#clear-proposal-selection {margin-left:0}
+.draft-item {grid-template-columns:minmax(0,1fr) auto auto}
+.draft-item .draft-deal {display:block;color:#08735f;font-size:12px;font-weight:650}
+.draft-item .draft-show {min-width:0}
+.draft-item .draft-show>span:last-child {min-width:0}
+#ask-dialog[open] {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:12px 20px}
+#ask-dialog header {grid-column:1/-1}
+#ask-settings,.ask-output {display:flex;min-width:0;flex-direction:column;gap:13px}
+#ask-products {min-height:46px;max-height:26dvh;overflow:auto;flex:auto;background:#f4f8ff;padding:4px 10px;border-radius:7px}
+#ask-products label {display:flex;align-items:center;gap:4px;padding:7px 0}
+#ask-products label+label {border-top:1px solid #d2deef}
+#ask-products label span {flex:1;overflow-wrap:anywhere}
+#ask-products label small {display:block;color:#536981;overflow-wrap:anywhere}
+#ask-dialog #ask-products input {width:82px;text-align:right}
+.ask-options {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#ask-subject-line {display:flex;align-items:end;gap:6px}
+#ask-subject-line label {flex:1}
+#ask-dialog textarea {resize:vertical;line-height:1.6}
+.ask-output>label {flex:1;grid-template-rows:auto 1fr}
+#ask-text {height:100%}
+@media(min-width:681px) and (min-height:790px){
+  #ask-dialog #ask-text {min-height:340px}
+}
+@media(min-width:681px) and (max-height:790px){
+  #deal-dialog,#ask-dialog {padding:10px 18px;max-height:97dvh}
+  :is(#deal-dialog,#ask-dialog) header {margin-bottom:5px}
+  :is(#deal-dialog,#ask-dialog) h2 {font-size:19px}
+  :is(#deal-dialog,#ask-dialog) button {padding:6px 10px}
+  #deal-product {padding:5px 10px}
+  .deal-settings {margin:7px 0}
+  .deal-layout {padding:8px 0}
+  .deal-entry,#ask-settings,.ask-output {gap:9px}
+  .deal-prices :is(td,th) {padding:4px}
+  .deal-line {padding:1px 4px}
+  .deal-profit {padding:4px 8px}
+  .deal-purchase {padding:6px;margin-top:4px}
+  .deal-actions {padding-top:7px}
+}
+@media(max-width:680px){
+  #deal-dialog,#ask-dialog {width:96vw;padding:14px}
+  .deal-layout,#ask-dialog[open] {grid-template-columns:1fr}
+  .deal-settings {grid-template-columns:1fr 1fr;gap:7px}
+  .deal-settings label:first-child {grid-column:1/-1}
+  .deal-entry {gap:8px}
+  .deal-actions {gap:5px}
+  .deal-actions span {width:100%;text-align:right;order:-1}
+  .deal-prices :is(td,th),.deal-prices tbody tr:last-child:not(:only-child)>* {font-size:13px}
+  .deal-switch {gap:4px}
+  #ask-dialog .ask-actions button {font-size:13px;padding:8px}
+}

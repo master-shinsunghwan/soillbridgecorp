@@ -1,0 +1,60 @@
+#draft-slot:has(#product-detail[open]) #draft {display:none}
+#product-detail[open] {display:flex;flex-direction:column;overflow:hidden}
+#draft-slot #product-detail {position:static;width:100%;max-width:100%;height:100%;max-height:100%;margin:0;border:1px solid #aac3e7;border-radius:12px;container-type:inline-size;outline:none}
+#detail-content {overflow:auto;min-height:0;flex:auto;scrollbar-width:thin;scrollbar-color:#b4c7e0 transparent}
+#product-detail header,.detail-actions {flex:none;display:flex;align-items:center;gap:7px;justify-content:space-between;background:#f1f6ff;padding:10px 12px}
+#product-detail header b {font-size:17px}
+#product-detail header button {color:var(--accent);border-color:#b1c9e8;background:white;font-size:13px}
+.detail-actions {border-top:1px solid #c7d7eb}
+.detail-actions button {white-space:nowrap;background:white;padding:8px 9px;font-size:13px;flex:auto;border-radius:7px}
+#detail-select {background:var(--accent);color:white;border-color:var(--accent)}
+#detail-select[aria-pressed=true] {color:var(--accent);background:#fff}
+#draft-slot #product-detail .photo-open img {height:clamp(124px,21vh,230px)}
+#draft-slot .photo-tools {justify-content:center;padding:5px 6px}
+#draft-slot .photo-tools :is(button,a) {font-size:12px;padding:4px 8px}
+#draft-slot .gallery-strip {padding:6px 10px;gap:6px}
+#draft-slot .gallery-strip button {width:40px;height:40px}
+#draft-slot .gallery-strip img {max-width:100%;max-height:100%}
+#draft-slot .gallery-status {font-size:12px}
+#draft-slot #product-detail .detail-body {padding:12px}
+#draft-slot .detail-body h2 {font-size:19px;overflow-wrap:anywhere}
+#draft-slot .detailsub {overflow-wrap:anywhere}
+#draft-slot .product-controls {gap:5px}
+#draft-slot .product-controls button {font-size:12px;padding:4px 8px}
+#draft-slot .price-summary {padding-top:10px;gap:7px}
+#draft-slot :is(.buyline,.quoted-unit) {min-width:0;overflow-wrap:anywhere}
+#draft-slot .price-summary .buyline {padding:6px 8px}
+#draft-slot .price-summary :is(.buyline strong,.quote-price) {font-size:19px}
+#draft-slot :is(.price-summary,.shippingfacts) :is(small,.basis) {font-size:11px}
+#draft-slot .shippingfacts {grid-template-columns:repeat(3,minmax(0,1fr))}
+#draft-slot .shippingfacts>div {padding:7px}
+#draft-slot .shippingfacts dd {font-size:13px;overflow-wrap:anywhere}
+#draft-slot :is(.prices-title,.gift-heading) {gap:3px;flex-wrap:wrap;margin-top:12px}
+#draft-slot .gift-heading {margin-top:0}
+#draft-slot :is(.prices-title,.gift-heading) h3 {font-size:15px}
+#draft-slot .prices-title .small {font-size:11px}
+#draft-slot #product-detail .pricetable table {min-width:0;width:100%}
+#draft-slot .pricetable :is(th,td) {word-break:keep-all;overflow-wrap:anywhere;font-size:12px;padding:7px 3px}
+#draft-slot .pricetable th:first-child {width:20%}
+.gift-table {overflow-x:auto}
+.C .gift-table :is(td,th) {font-size:13px;word-break:keep-all;overflow-wrap:anywhere}
+.C .gift-table tr>:not(:first-child) {text-align:right}
+.C .gift-table button.deal-link {padding:4px 6px;font-size:12px}
+.C .gift-source {overflow-wrap:anywhere}
+#draft-slot .gift-table table {table-layout:fixed}
+#draft-slot .gift-table :is(td,th) {padding:6px 3px;font-size:12px}
+#draft-slot .gift-table tr>:last-child {width:46px}
+@container (max-width:350px) {
+  #draft-slot .detail-actions {padding:8px 6px;gap:4px}
+  #draft-slot .detail-actions button {padding:7px 4px;font-size:12px}
+  #draft-slot .pricetable :is(th,td),#draft-slot .gift-table :is(th,td){font-size:11px}
+}
+@media(max-width:440px){
+  #product-detail .detail-actions {padding:8px 6px;gap:4px}
+  .detail-actions button {padding:7px 5px;font-size:12px}
+  .preview-top h3 {font-size:14px}
+  #draft .draft-heading {gap:4px}
+  #draft .draft-item .draft-show {gap:5px}
+  #draft .draft-item .catalog-thumb {width:40px}
+  .C button.deal-link,#inquire-draft {padding:5px 6px;font-size:12px}
+}

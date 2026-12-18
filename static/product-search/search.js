@@ -294,6 +294,7 @@ function editProduct(i){
       const data=await res.json();
       if(!res.ok){
         if(res.status===409&&data.item){
+          negotiation.saved.delete(products[i].code);
           products[i]=data.item;renderResults(true);
           if(form.isConnected){
             feedback.textContent=data.message+' ';const reload=document.createElement('button');
@@ -303,6 +304,7 @@ function editProduct(i){
         }
         throw Error(data.message||'저장하지 못했습니다.');
       }
+      negotiation.saved.delete(products[i].code);
       products[i]=data;
       if(chosen===i){
         const uploaded=data.mainFiles?.[0];
@@ -448,24 +450,12 @@ function shippingFacts(p){
   const perUnit=Number.isFinite(p.carton)&&p.qty>0?p.carton/p.qty:null;
   const split=perUnit==null?'확인 필요':Number.isInteger(perUnit)?won(perUnit):'약 '+won(Math.round(perUnit));
   const singleNote=p.individualBundle!=null?'배송·포장 포함 매입가 '+won(p.individualBundle):'제품 1개 배송 기준';
-  const boxNote='개당 '+split+(p.cartonFallback?' · 개별 운임 적용':'');
+  const boxNote=p.cartonFallback?'계산 시 개별 운임 적용':'개당 '+split;
+  const carton=p.cartonFallback?'별도 요금 미기재':won(p.carton)+' / 박스';
   return '<dl class="shippingfacts"><div class="carton-count"><dt>카톤 입수량</dt><dd>'+(p.qty?p.qty+'개 / 박스':'확인 필요')+'</dd></div><div><dt>'+ (p.individualBundle!=null?'개별배송·포장비':'개별배송비')+'</dt><dd>'+won(p.individual)+' / 건<small>'+singleNote+'</small></dd></div>'+
-    '<div><dt>카톤배송비</dt><dd>'+won(p.carton)+' / 박스<small>'+boxNote+'</small></dd></div></dl>';
+    '<div><dt>카톤배송비</dt><dd>'+carton+'<small>'+boxNote+'</small></dd></div></dl>';
 }
 
-function giftPanel(p){
-  const channels=(p.giftChannels||[]).filter(c=>!['페이북 쇼핑','도비·유비코리아','하나원비즈마켓'].includes(c.name));
-  const heading='<div class="gift-heading"><h3 id="gift-title">기프트 채널별 제안가</h3><span class="gift-tax">부가세 별도</span></div>';
-  const source=p.giftSource;
-  const reference=source?' · '+esc(source.file)+' / '+esc(source.sheet)+' '+esc(source.row)+'행':'';
-  if(!channels.length)return '<section class="gift-panel" aria-labelledby="gift-title">'+heading+'<p class="gift-source">'+esc(p.giftPriceNote||'채널 단가를 확인할 수 없습니다.')+reference+'</p></section>';
-  const rows=channels.map(c=>{
-    const amount=Math.round(c.included?c.amount/1.1:c.amount);
-    const basis=c.included?'<small>원본 '+won(Math.round(c.amount))+' · 부가세 포함</small>':'';
-    return '<tr><th scope="row">'+esc(c.name)+basis+'</th><td><b>'+won(amount)+'</b> <small>부가세 별도</small></td></tr>';
-  }).join('');
-  return '<section class="gift-panel" aria-labelledby="gift-title">'+heading+'<table aria-labelledby="gift-title"><thead><tr><th scope="col">채널</th><th scope="col">개당 제안가</th></tr></thead><tbody>'+rows+'</tbody></table><p class="gift-source">원 단위 반올림'+reference+'</p></section>';
-}
 
 let photoIndex=0;
 const unavailablePhotos=new Set();
@@ -538,20 +528,27 @@ function chooseResult(i){
   $('detail-content').innerHTML=listDetail(i);
   $('detail-select').onclick=()=>toggleResultSelection(i,!proposalSelection.has(products[i].code));
   updateDetailSelection();
-  detail.showModal();
-  detail.scrollTop=0;
+  if(!detail.open){
+    if(detail.parentElement===$('draft-slot'))detail.show();
+    else detail.showModal();
+  }
+  $('detail-content').scrollTop=0;
 }
 
 function updateDetailSelection(){
-  const on=proposalSelection.has(products[chosen].code);
-  $('detail-select').textContent=on?'제안 상품에서 빼기':'제안 상품에 담기';
+  const p=products[chosen], on=proposalSelection.has(p.code);
+  $('detail-content').querySelector('.quoted-unit').outerHTML=displayedSupplyPrice(p);
+  $('detail-select').textContent=on?'목록에서 빼기':'+ 제안에 담기';
+  $('detail-deal').textContent=negotiation.saved.has(products[chosen].code)?'네고 수정':'네고 계산';
+  $('return-draft').textContent=proposalSelection.size?'제안 상품 '+proposalSelection.size+'개 · 조건 보기 ›':'제안 조건 보기 ›';
   $('detail-select').setAttribute('aria-pressed',String(on));
 }
 function displayedSupplyPrice(p){
   const quote=p.soilbridgeQuote;
-  const amount=price(p);
-  const label=exportBasis()+' 공급가';
-  const cartonTotal=ship==='카톤'&&Number.isFinite(amount)&&Number.isInteger(p.qty)&&p.qty>0&&!p.cartonFallback
+  const deal=negotiation.saved.get(p.code);
+  const amount=deal?.amount??price(p);
+  const label=deal?'협의가 · '+negotiation.taxLabel(deal.vat)+' · '+shippingLabel(deal.delivery):exportBasis()+' 공급가';
+  const cartonTotal=(deal?.delivery??ship)==='카톤'&&Number.isFinite(amount)&&Number.isInteger(p.qty)&&p.qty>0&&!p.cartonFallback
     ?'<small class="carton-total">1카톤 ('+p.qty+'개) 합계 '+won(amount*p.qty)+'</small>':'';
   const note=quote?.note?'<div class="quote-note">'+esc(quote.note)+'</div>':'';
   const money=Number.isFinite(amount)?amount.toLocaleString('ko-KR')+'<small>원</small>':note?'':'확인 필요';
@@ -578,7 +575,7 @@ function listDetail(i){
     '<div class="prices-title"><h3>구간별 목표 공급가</h3><span class="small">제품 1개 기준 · 배송비 합산 후 올림</span></div>'+
     '<div class="pricetable"><table aria-label="구간 및 배송 방식별 개당 공급가"><thead><tr><th scope="col">적용 구간</th><th scope="col">배송비 제외</th><th scope="col">개별배송 포함</th><th scope="col">카톤배송 포함</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
 
-    giftPanel(p)+'</div></div>';
+    negotiation.channelTable(p,i)+'</div></div>';
 }
 const proposalSelection=new Map();
 let visibleResults=[], exportBusy=false;
@@ -586,10 +583,10 @@ let previewIndex=null;
 
 function exportToolbar(){
   return '<aside id="draft" aria-label="제안서 구성"><div class="draft-heading"><i class="ico document"></i>'+
-    '<h2 id="proposal-selection-count" aria-live="polite"></h2><button type="button" id="clear-proposal-selection">전체 해제</button></div>'+
+    '<h2 id="proposal-selection-count" aria-live="polite"></h2><button type="button" id="inquire-draft">업체 문의</button><button type="button" id="clear-proposal-selection">전체 해제</button></div>'+
     '<div id="proposal-items"></div>'+priceFilterBar()+
     '<section id="price-preview" aria-label="단가 미리보기" hidden>'+
-    '<div class="preview-top"><h3>단가 미리보기</h3><button type="button" id="preview-add">+ 담기</button></div>'+
+    '<div class="preview-top"><h3>단가 미리보기</h3><button type="button" id="preview-deal" class="deal-link" aria-haspopup="dialog">네고 계산</button><button type="button" id="preview-add">+ 담기</button></div>'+
     '<div id="preview-body" role="status" aria-atomic="true"></div></section>'+
     '<div class="draft-footer"><p id="proposal-export-status" role="status"></p>'+
     '<button type="button" id="make-proposal" aria-haspopup="dialog"><i class="ico document"></i>제안서 만들기<i class="ico forward"></i></button></div></aside>';
@@ -609,11 +606,16 @@ function revealPreview(){
   if(!panel.hidden&&panel.offsetWidth)panel.scrollIntoView({block:'nearest'});
 }
 
+function showDraft(){
+  if($('product-detail').open)$('product-detail').close();
+  const mobile=$('mobile-draft');
+  if($('open-draft').offsetWidth&&!mobile.open)mobile.showModal();
+}
+
 function previewResult(i){
   previewIndex=i;
   renderPreview();
-  const mobile=$('mobile-draft');
-  if($('open-draft').offsetWidth&&!mobile.open)mobile.showModal();
+  showDraft();
   revealPreview();
 }
 
@@ -621,14 +623,29 @@ function renderPreview(){
   const panel=$('price-preview'), add=$('preview-add'), body=$('preview-body');
   const p=products[previewIndex];
   for(const button of document.querySelectorAll('[data-preview]')){
-    button.setAttribute('aria-pressed',String(Number(button.dataset.preview)===previewIndex));
+    const i=Number(button.dataset.preview), product=products[i];
+    const deal=negotiation.saved.get(product.code);
+    button.setAttribute('aria-pressed',String(i===previewIndex));
+    button.querySelector('small').textContent=deal?'협의가 · '+deal.vat+' ›':'제안가 ›';
+    button.querySelector('b').textContent=deal?won(deal.amount):resultAmount(product);
   }
   panel.hidden=!p;
   if(!p){body.replaceChildren();return}
   const selected=proposalSelection.has(p.code);
+  $('preview-deal').disabled=margin===null;
+  $('preview-deal').textContent=negotiation.saved.has(p.code)?'네고 수정':'네고 계산';
   add.disabled=selected||margin===null;
   add.textContent=selected?'담은 상품':'+ 담기';
   const title=esc(displayName(p));
+  const applied=negotiation.saved.get(p.code);
+  if(applied){
+    body.innerHTML='<strong class="preview-name" title="'+title+'">'+title+'</strong>'+
+      '<div class="preview-math">협의가 적용 · '+shippingLabel(applied.delivery)+' · '+negotiation.taxLabel(applied.vat)+'</div>'+
+      '<div class="preview-prices"><div><span>기존 책정가</span><b>'+won(applied.amount+applied.difference)+'</b></div>'+
+      '<div class="preview-current"><span>협의가</span><b>'+won(applied.amount)+'</b></div>'+
+      '<div><span>개당 이익</span><b>'+won(Math.round(applied.profit))+'</b></div></div>';
+    return;
+  }
   const goods=merchandise(p,margin,marginBasis);
   const lines=[];
   if(margin===null)lines.push('마진율을 입력해 주세요.');
@@ -656,9 +673,12 @@ function renderPreview(){
 
 function draftItem(i){
   const p=products[i], title=esc(displayName(p));
+  const deal=negotiation.saved.get(p.code);
+  const applied=deal?'<span class="draft-deal">협의가 · '+negotiation.taxLabel(deal.vat)+' · '+shippingLabel(deal.delivery)+'</span>':'';
   return '<div class="draft-item"><button type="button" class="draft-show" onclick="chooseResult('+i+')" aria-haspopup="dialog">'+
-    photo(p,i)+'<span><b>'+stateBadge(p,'name-state')+title+'</b><small>'+won(price(p))+'</small>'+
+    photo(p,i)+'<span><b>'+stateBadge(p,'name-state')+title+'</b><small>'+won(deal?.amount??price(p))+'</small>'+applied+
     '<span class="item-id">'+esc(p.model||p.code)+'</span></span></button>'+
+    '<button type="button" class="deal-link" onclick="negotiation.open('+i+')" aria-haspopup="dialog">'+(deal?'네고 수정':'네고')+'</button>'+
     '<button type="button" data-remove="'+i+'" aria-label="'+title+' 선택 해제"><i class="ico remove"></i></button></div>';
 }
 
@@ -668,6 +688,7 @@ function updateSelectionControls(){
   $('proposal-selection-count').textContent=label;
   $('open-draft').textContent=label+' · 제안 조건 보기';
   $('clear-proposal-selection').hidden=!count;
+  $('inquire-draft').hidden=!count;
   const disabled=exportBusy||!count||margin===null;
   $('make-proposal').disabled=disabled;
   for(const button of document.querySelectorAll('[data-export]'))button.disabled=disabled;
@@ -695,7 +716,7 @@ function toggleResultSelection(index,on){
   const code=products[index].code;
   previewIndex=index;
   if(on)proposalSelection.set(code,index);
-  else proposalSelection.delete(code);
+  else {proposalSelection.delete(code);negotiation.saved.delete(code)}
   $('proposal-export-status').textContent='';
   renderDraft();
   if(on)$('proposal-items').scrollTop=$('proposal-items').scrollHeight;
@@ -705,13 +726,24 @@ function selectVisibleResults(on){
   for(const index of visibleResults){
     const code=products[index].code;
     if(on)proposalSelection.set(code,index);
-    else proposalSelection.delete(code);
+    else {proposalSelection.delete(code);negotiation.saved.delete(code)}
   }
   $('proposal-export-status').textContent='';
   renderDraft();
 }
 
 function bindDraft(){
+  const detail=$('product-detail'), slot=$('draft-slot');
+  $('detail-deal').onclick=()=>negotiation.open(chosen);
+  $('detail-ask').onclick=()=>inquiry.open([chosen]);
+  $('inquire-draft').onclick=()=>inquiry.open([...proposalSelection.values()]);
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&detail.open&&detail.parentElement===slot&&!document.querySelector('dialog:modal')){
+      event.preventDefault();
+      detail.close();
+    }
+  });
+  $('preview-deal').onclick=()=>negotiation.open(previewIndex);
   $('preview-add').onclick=()=>{
     if(previewIndex!==null&&!proposalSelection.has(products[previewIndex].code)){
       toggleResultSelection(previewIndex,true);
@@ -728,12 +760,13 @@ function bindDraft(){
   $('clear-proposal-selection').onclick=()=>{
     if(!confirm('담은 제안 상품을 모두 해제할까요?'))return;
     proposalSelection.clear();
+    negotiation.saved.clear();
     $('proposal-export-status').textContent='';
     renderDraft();
     $('margin').focus();
   };
   $('make-proposal').onclick=()=>{
-    $('format-summary').textContent=$('proposal-selection-count').textContent+' · '+exportBasis();
+    $('format-summary').textContent=$('proposal-selection-count').textContent+' · 기본 '+exportBasis()+negotiation.summary();
     $('format-status').textContent='';
     $('proposal-dialog').showModal();
   };
@@ -741,11 +774,14 @@ function bindDraft(){
     button.onclick=()=>exportSelection(button.dataset.export);
   });
   const mobile=$('mobile-draft');
-  $('open-draft').onclick=()=>mobile.showModal();
+  $('open-draft').onclick=showDraft;
+  $('return-draft').onclick=event=>{event.preventDefault();showDraft()};
   const narrow=matchMedia('(max-width: 760px)');
   function placeDraft(){
     if(!narrow.matches&&mobile.open)mobile.close();
-    (narrow.matches?mobile:$('draft-slot')).append($('draft'));
+    if(detail.open)detail.close();
+    (narrow.matches?mobile:slot).append($('draft'));
+    (narrow.matches?document.body:slot).append(detail);
   }
   narrow.addEventListener('change',placeDraft);
   placeDraft();
@@ -754,6 +790,7 @@ function bindDraft(){
 let pendingCodes=[];
 function addRecommendations(){
   if(!pendingCodes.length||!$('draft'))return;
+  if($('product-detail').open)$('product-detail').close();
   const lookup=new Map(products.map((p,i)=>[p.code,i]));
   let added=0, missing=0;
   for(const code of pendingCodes){
@@ -865,7 +902,7 @@ async function exportSelection(format){
   const status=$('proposal-export-status');
   status.textContent=$('format-status').textContent='선택 상품 '+proposalSelection.size+'개의 파일을 만드는 중입니다.';
   try{
-    await downloadExport(format,{codes:Array.from(proposalSelection.keys()),tier:margin,marginBasis,delivery:ship});
+    await downloadExport(format,{codes:Array.from(proposalSelection.keys()),tier:margin,marginBasis,delivery:ship,...negotiation.payload()});
     $('proposal-dialog').close();
     status.textContent='다운로드를 시작했습니다.';
   }catch(error){

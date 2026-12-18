@@ -89,6 +89,43 @@ class CustomMarginTests(unittest.TestCase):
                 with self.subTest(basis=basis, rate=rate), self.assertRaisesRegex(ValueError, '마진율'):
                     fn()
 
+    def test_negotiation_is_per_item_and_not_part_of_the_supplier_list(self):
+        self.product['costBasis'] = '과세·부가세 포함'
+        other = dict(self.product, code='QA-2', name='다른 팬')
+        deal = dict(amount=21025, vat='별도', delivery='개별')
+        form = dict(self.payload, codes=['QA-1', 'QA-2'], negotiated={'QA-1': deal})
+        with patch.object(export.catalog, 'items', return_value=[self.product, other]):
+            data, _ = export.generate(self.config, None, form, 'xlsx')
+            book = load_workbook(BytesIO(data), data_only=True)
+            self.addCleanup(book.close)
+            self.assertEqual(book.active['J3'].value, 21025)
+            self.assertIn('개별', book.active['K3'].value)
+            self.assertEqual(book.active['Q3'].value, '부가세 별도')
+            self.assertEqual(book.active['J4'].value, 24100)
+            self.assertEqual(book.active['Q4'].value, '부가세 포함')
+            data, _ = export.generate(self.config, None, form, 'pptx')
+            with ZipFile(BytesIO(data)) as z:
+                text = ' '.join(ElementTree.fromstring(z.read('ppt/slides/slide1.xml')).itertext())
+                self.assertIn('21,025', text)
+                self.assertIn('별도', text)
+                self.assertNotIn('가상매입처', text)
+        with self.assertRaises(ValueError):
+            export.selected_rows(self.config, None, dict(form, supplier='가상매입처', audience='customer', scope='all'))
+        self.assertEqual(export.selected_rows(self.config, None, self.payload)[0]['supply_price'], 24100)
+
+    def test_invalid_negotiation(self):
+        self.product['costBasis'] = '과세·부가세 포함'
+        deal = dict(amount=21025, vat='별도', delivery='개별')
+        for bad in [None, [], {'QA-2': deal}, {'QA-1': None}, {'QA-1': {}},
+                    *[{'QA-1': dict(deal, **d)} for d in (
+                        dict(amount=0), dict(amount=True), dict(amount=12.5), dict(vat='면세'),
+                        dict(delivery='없음'), dict(other=1))]]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                export.selected_rows(self.config, None, dict(self.payload, negotiated=bad))
+        self.product['costBasis'] = ''
+        with self.assertRaises(ValueError):
+            export.selected_rows(self.config, None, dict(self.payload, negotiated={'QA-1': deal}))
+
     def test_supplier_customer_and_internal(self):
         for audience in ('customer', 'internal'):
             form = dict(self.payload, supplier='가상매입처', audience=audience, scope='all')

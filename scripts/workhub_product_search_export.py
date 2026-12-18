@@ -266,6 +266,14 @@ def _selection(config, db_path, payload, *, for_ppt=False):
         raise ValueError('배송 방식을 확인해 주세요.')
     wanted = set(codes)
     by_supplier = any(field in payload for field in ('audience', 'supplier', 'scope'))
+    deals = payload.get('negotiated', {})
+    if not isinstance(deals, dict) or not set(deals).issubset(wanted) or (deals and by_supplier):
+        raise ValueError('협의 단가는 선택한 상품의 제안서에만 적용할 수 있습니다.')
+    for deal in deals.values():
+        if (not isinstance(deal, dict) or set(deal) != {'amount', 'vat', 'delivery'}
+                or type(deal['amount']) is not int or not 1 <= deal['amount'] <= 10_000_000_000
+                or deal['delivery'] not in tuple(DELIVERY_LABEL) or deal['vat'] not in ('포함', '별도', '면세')):
+            raise ValueError('협의 단가와 배송·부가세 조건을 확인해 주세요.')
     if by_supplier:
         supplier = payload.get('supplier')
         if (for_ppt or not isinstance(supplier, str) or not supplier.strip()
@@ -309,13 +317,16 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
     codes, tier, delivery = payload['codes'], payload['tier'], payload['delivery']
     additional = load_facts(config, codes)
     basis = payload.get('marginBasis', 'cost')
+    deals = payload.get('negotiated', {})
     workbook_terms = delivery == '제외' and tier == 15 and basis == 'cost'
     approved = _proposal_items(config, codes) if not for_ppt or workbook_terms else {}
     rows = []
     for code in codes:
         item = items[code]
         facts = additional.get(code, {})
-        supply = unit_supply(item, tier, delivery, basis)
+        deal = deals.get(code)
+        method = deal['delivery'] if deal else delivery
+        supply = unit_supply(item, tier, method, basis)
         tax_basis = str(item.get('costBasis') or '')
         if '면세' in tax_basis:
             tax = '면세'
@@ -325,11 +336,17 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
             tax = '부가세 포함'
         else:
             tax = '부가세 확인 필요'
+        if deal:
+            if (supply is None or tax == '부가세 확인 필요'
+                    or (tax == '면세') != (deal['vat'] == '면세')):
+                raise ValueError(f'{code}의 협의 단가 적용 전 원가·배송비·과세 구분을 확인해 주세요.')
+            supply = deal['amount']
+            tax = '면세' if deal['vat'] == '면세' else '부가세 ' + deal['vat']
         # The single-piece carton fallback is for price calculation only.
         freight = item
-        if delivery == '제외' and item.get('cartonFallback'):
+        if method == '제외' and item.get('cartonFallback'):
             freight = dict(item, carton=None)
-        shipping = shipping_description(freight, delivery, supply)
+        shipping = shipping_description(freight, method, supply)
         sale = item.get('saleState')
         note = '\n'.join(filter(None, [sale if sale in {'품절', '일시품절', '단종'} else '',
                                        clean_text((item.get('soilbridgeQuote') or {}).get('note'), 250) if supply is not None else '']))
@@ -355,7 +372,7 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
                 row['approved_features'] = source.get('features')
                 # Only the shipping-excluded A quote uses the workbook's published
                 # terms. Other selections keep their computed tier and freight.
-                if workbook_terms:
+                if workbook_terms and not deal:
                     row['approved_shipping'] = source.get('shipping')
                     if item.get('qty') == source.get('base_qty'):
                         row['pack_qty'] = source.get('pack') or row['pack_qty']
@@ -379,7 +396,8 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
         if workbook_terms:
             for row in rows:
                 code = row['code']
-                _apply_ppt_terms(row, approved.get(code), items[code])
+                if code not in deals:
+                    _apply_ppt_terms(row, approved.get(code), items[code])
     missing = [row for row in rows if 'images' not in row]
     if missing:
         if payload.get('audience') == 'customer':
