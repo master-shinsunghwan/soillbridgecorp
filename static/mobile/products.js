@@ -3,10 +3,47 @@ onCatalogReady(()=>{
   const host=parent.salesMobile;
   if(!host)return;
   const prefix='workhub:products:'+host.user+':';
-  const read=key=>{try{return JSON.parse(localStorage.getItem(prefix+key))||[]}catch{return []}};
-  const write=(key,values)=>{try{localStorage.setItem(prefix+key,JSON.stringify(values))}catch{}};
-  const favorites=new Set(read('favorites'));
-  let recent=read('recent');
+  const read=key=>{
+    try{
+      const codes=JSON.parse(localStorage.getItem(prefix+key));
+      return Array.isArray(codes)?codes.filter(code=>typeof code==='string'):[];
+    }catch{return []}
+  };
+  let favorites=new Set(read('favorites').reverse()), recent=read('recent');
+  const compare=new Set();
+  let queue=Promise.resolve(),initialized=false;
+  function updateLibrary(change){
+    queue=queue.then(async()=>{
+      if(!initialized){
+        // Import oldest batches first. The API ignores duplicate codes on retry.
+        const old=read('favorites'),history=read('recent');
+        let data;
+        for(let start=0;start<old.length;start+=500){
+          data=await host.api('library',{action:'import',favorites:old.slice(start,start+500).reverse()});
+        }
+        if(history.length)data=await host.api('library',{action:'import',recent:history});
+        if(!data)data=await host.api('library');
+        favorites=new Set(data.favorites);
+        recent=data.recent;
+        initialized=true;
+        try{
+          for(const [key,values,received] of [['favorites',old,[...favorites]],['recent',history,recent]]){
+            const missing=values.filter(c=>!received.includes(c));
+            if(missing.length)localStorage.setItem(prefix+'unmatched-'+key,JSON.stringify(missing));
+            localStorage.removeItem(prefix+key);
+          }
+        }catch{}
+      }
+      if(change){
+        const data=await host.api('library',change);
+        favorites=new Set(data.favorites);
+        recent=data.recent;
+      }
+      mark();
+      host.cardsChanged();
+    }).catch(e=>host.notice('목록 동기화 실패 · '+e.message));
+    return queue;
+  }
   const lookup=new Map(products.map((p,i)=>[p.code,i]));
   const count=()=>proposalSelection.size;
   function quote(i){
@@ -19,7 +56,8 @@ onCatalogReady(()=>{
   const items=()=>[...proposalSelection.values()].map(quote);
   const tools=document.createElement('section');
   tools.id='mobile-tools';
-  tools.innerHTML='<button id="mobile-save">제안 저장 · PC에서 열기</button><button id="mobile-present">거래처 보여주기</button>'+
+  tools.innerHTML='<button id="draft-share">카톡 공유 · 링크</button><button id="draft-compare">상품 비교</button>'+
+    '<button id="mobile-save">제안 저장 · PC에서 열기</button><button id="mobile-present">거래처 보여주기</button>'+
     '<div hidden id="mobile-saved"><span></span><button id="copy-link">PC 링크 복사</button></div>';
   $('proposal-items').after(tools);
   const sync=()=>{
@@ -53,61 +91,63 @@ onCatalogReady(()=>{
 
   const extra=document.createElement('div');
   extra.id='mobile-detail-actions';
-  extra.innerHTML='<button id="mark"></button><button id="copy-item">제안 문구 복사</button><button id="share-photo">사진 공유</button><button id="show-item">거래처 보여주기</button><small role="status" id="share-status"></small>';
+  extra.innerHTML='<button id="mark">☆ 즐겨찾기</button><button id="compare-item">비교 담기</button><button id="stock-item">재고 이력</button>'+
+    '<button id="share-item">카톡 공유</button><button id="save-image">사진 저장</button><button id="show-item">거래처 보기</button>'+
+    '<button id="check-stock">재고 문의</button><button id="check-price">단가 문의</button><button id="compare-open">비교 보기</button>';
   $('detail-content').before(extra);
   function mark(){
-    const added=favorites.has(products[chosen].code);
+    if(!products[chosen])return;
+    const added=favorites.has(products[chosen].code),inList=compare.has(chosen);
     $('mark').textContent=added?'★ 즐겨찾기':'☆ 즐겨찾기';
     $('mark').setAttribute('aria-pressed',String(added));
+    $('compare-item').textContent=inList?'비교 빼기':'비교 담기';
+    $('compare-item').setAttribute('aria-pressed',String(inList));
+    $('compare-open').textContent='비교 보기 '+compare.size;
+    host.comparisonChanged(compare.size);
   }
-  $('mark').onclick=()=>{
-    const code=products[chosen].code;
-    if(favorites.has(code))favorites.delete(code);else favorites.add(code);
-    write('favorites',[...favorites]);
+  const favorite=async i=>{
+    const code=products[i].code;
+    await updateLibrary({action:'favorite',code,on:!favorites.has(code)});
+  };
+  $('mark').onclick=async()=>{
+    $('mark').disabled=true;
+    try{await favorite(chosen)}finally{$('mark').disabled=false}
+  };
+  function toggleCompare(i){
+    if(!compare.delete(i)){
+      if(compare.size>=4){host.notice('최대 4개까지 비교할 수 있습니다.');return false}
+      compare.add(i);
+    }
     mark();
-  };
-  $('copy-item').onclick=async()=>{
-    const item=quote(chosen);
-    if(!item.amount){$('share-status').textContent='제안가를 먼저 확인해 주세요.';return}
-    try{await navigator.clipboard.writeText(item.text);$('share-status').textContent='상품명과 제안 조건을 복사했습니다.'}
-    catch{prompt('거래처에 전달할 문구입니다.',item.text)}
-  };
+    return true;
+  }
+  function ask(ids,topic){
+    inquiry.open(ids);
+    const options=document.querySelectorAll('#ask-dialog .ask-options input');
+    for(const box of options)box.checked=box.value===topic;
+    options[0].dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  $('compare-item').onclick=()=>toggleCompare(chosen);
+  $('compare-open').onclick=()=>host.openTool('compare');
+  $('share-item').onclick=()=>host.openTool('share',[chosen]);
   $('show-item').onclick=()=>host.prepareShow([quote(chosen)]);
-  $('share-photo').onclick=async()=>{
-    const product=products[chosen], current=galleryFor(product)[photoIndex];
-    if(!current)return;
-    try{
-      const mains=product.mainFiles?.length?product.mainFiles:
-        product.gallery?.length?product.gallery.map(img=>img.src):[product.photo];
-      const detail=(product.detailFiles||[]).indexOf(current.src);
-      const kind=detail>=0?'detail':'main';
-      const index=detail>=0?detail:mains.indexOf(current.src);
-      const src=current.src.startsWith('/api/product-search/')?current.src:
-        '/api/product-search/original-image?'+new URLSearchParams({kind,index,code:product.code});
-      if(!current.src.startsWith('/api/product-search/')&&index<0)throw Error();
-      const res=await fetch(src);
-      if(!res.ok)throw Error();
-      const blob=await res.blob();
-      const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'}[blob.type];
-      if(!ext)throw Error();
-      const files=[new File([blob],'상품사진.'+ext,{type:blob.type})];
-      if(navigator.canShare?.({files}))await navigator.share({files});
-      else{
-        const a=document.createElement('a');
-        a.href=URL.createObjectURL(blob);a.download=files[0].name;a.click();
-        setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-        $('share-status').textContent='사진을 저장한 후 공유하세요.';
-      }
-    }catch(e){if(e.name!=='AbortError')$('share-status').textContent='사진 확대 또는 이미지 다운로드를 이용해 주세요.'}
+  $('save-image').onclick=()=>host.openTool('photos',[chosen]);
+  $('stock-item').onclick=()=>host.openTool('stock',[chosen]);
+  $('check-stock').onclick=()=>ask([chosen],'재고');
+  $('check-price').onclick=()=>ask([chosen],'단가');
+  $('draft-share').onclick=()=>host.openTool('share',[...proposalSelection.values()]);
+  $('draft-compare').onclick=()=>{
+    if(!count()||count()>4){host.notice('상품을 1~4개 선택해 주세요.');return}
+    compare.clear();
+    for(const i of proposalSelection.values())compare.add(i);
+    mark();
+    host.openTool('compare');
   };
   new MutationObserver(()=>{
-    if(!$('product-detail').open)return;
+    if(!$('product-detail').open||!products[chosen])return;
     const code=products[chosen].code;
-    recent=[code,...recent.filter(c=>c!==code)].slice(0,20);
-    write('recent',recent);
     mark();
-    $('share-status').textContent='';
-    $('share-photo').disabled=!galleryFor(products[chosen]).length;
+    updateLibrary({action:'recent',code});
   }).observe($('detail-content'),{childList:true});
   new MutationObserver(()=>host.highlight($('mobile-draft').open?'draft':'products'))
     .observe($('mobile-draft'),{attributes:true,attributeFilter:['open']});
@@ -116,10 +156,35 @@ onCatalogReady(()=>{
   close.onclick=()=>$('product-detail').close();
   $('product-detail').querySelector('header').append(close);
 
+  updateLibrary();
   host.ready({
-    count,items,
+    count,items,quote,favorite,toggleCompare,ask,
+    results:()=>visibleResults.slice(0,16),
+    compared:()=>[...compare],basket:()=>[...proposalSelection.values()],
+    add(i){if(!proposalSelection.has(products[i].code))toggleResultSelection(i,true)},
+    clearRecent:()=>updateLibrary({action:'clear'}),
+    index:code=>lookup.get(code),
+    product(i){
+      const p=products[i], photos=galleryFor(p);
+      const mains=p.mainFiles?.length?p.mainFiles:(p.gallery||[]).map(r=>r.src);
+      function src(file,kind,index){
+        return file.startsWith('/api/product-search/')?photoSource(file):
+          '/api/product-search/original-image?'+new URLSearchParams({code:p.code,kind,index});
+      }
+      const gallery=photos.map(({src:file})=>{
+        const n=mains.indexOf(file);
+        if(n<0&&mains.length&&!file.startsWith('/api/product-search/'))return null;
+        return src(file,'main',Math.max(0,n));
+      }).filter(Boolean);
+      return {name:displayName(p),model:p.model,code:p.code,composition:p.composition,
+        photo:p.photo?photoSource(p.photo):photos[0]?.src||'',gallery,
+        details:(p.detailFiles||[]).map((file,j)=>src(file,'detail',j)),
+        individual:p.individualBlocked?'배송 불가':won(p.individual),
+        carton:p.cartonFallback?'별도 요금 미기재':won(p.carton),qty:p.qty?p.qty+'개':'미확인',
+        supplier:supplierLabel(p),status:saleOf(p)};
+    },
     cards(starred){
-      const codes=starred?[...favorites].reverse():recent;
+      const codes=starred?[...favorites]:recent;
       const ids=codes.map(c=>lookup.get(c)).filter(i=>i!==undefined);
       const list=starred||ids.length?ids:products.map((p,i)=>i).filter(i=>products[i].photo&&saleOf(products[i])!=='품절'&&saleOf(products[i])!=='단종').slice(0,8);
       return {title:starred?'즐겨찾기':ids.length?'최근 본 상품':'상품 둘러보기',

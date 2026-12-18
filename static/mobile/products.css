@@ -45,3 +45,14 @@ body.C #mobile-draft,body.C #product-detail{max-width:none;width:100%;max-height
   #product-detail header{padding-block:2px}
   #product-detail .detail-actions{padding-block:3px}
 }
+
+#mobile-detail-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:3px 10px}
+#mobile-detail-actions button{border-radius:9px;min-width:0;min-height:40px;font-weight:650}
+#mobile-detail-actions #share-item,#mobile-tools #draft-share{background:#fee650;border-color:#f5dc42;color:#362617}
+#mobile-detail-actions #compare-item[aria-pressed=true]{background:#e7f1ff;color:#1857b6}
+#mobile-detail-actions #show-item{background:#e9f9f3}
+#mobile-detail-actions #check-stock,#mobile-detail-actions #check-price,#mobile-detail-actions #compare-open{background:#f4f7fb;border-color:#e1e8f3;color:#2d4666}
+#mobile-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+#mobile-tools button{border-radius:9px;min-height:44px}
+@media(max-width:350px){#mobile-detail-actions button,#mobile-tools button{font-size:12px}}
+@media(max-height:490px){#mobile-detail-actions{grid-template-columns:repeat(5,minmax(0,1fr))}#mobile-detail-actions button{min-height:34px}}

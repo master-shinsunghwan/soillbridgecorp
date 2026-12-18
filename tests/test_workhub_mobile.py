@@ -5,6 +5,7 @@ import importlib
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import sys
@@ -59,6 +60,9 @@ class MobileTests(unittest.TestCase):
     def setUp(self):
         with closing(self.app.connect_db()) as db, db:
             db.execute("DELETE FROM mobile_sales_drafts")
+            db.execute("DELETE FROM mobile_library")
+            db.execute("DELETE FROM mobile_offers")
+            db.execute("DELETE FROM mobile_stock_log")
         self.token = self.app.create_login_session("seller")
         self.cookie = self.app.SESSION_COOKIE_NAME + "=" + self.token
 
@@ -279,3 +283,157 @@ class MobileTests(unittest.TestCase):
             status,image,headers=self.request(path,cookie="")
             self.assertEqual((status,headers.get_content_type()),(200,"image/png"))
             self.assertEqual(image[16:24],size.to_bytes(4,"big")*2)
+
+    def test_sales_library_and_stock(self):
+        other=self.app.SESSION_COOKIE_NAME+"="+self.app.create_login_session("limited")
+        lib="/api/mobile/library"
+        self.assertEqual(self.request(lib,{"action":"import","recent":["T-1"],"favorites":["T-1"]})[0],200)
+        for payload in (dict(action="favorite",code="T-1",on=True),dict(action="recent",code="T-1")):
+            self.assertEqual(self.request(lib,payload,marker=False)[0],403)
+            self.assertEqual(self.request(lib,payload)[0],200)
+        self.assertEqual(json.loads(self.request(lib)[1]),dict(favorites=["T-1"],recent=["T-1"]))
+        self.assertEqual(json.loads(self.request(lib,cookie=other)[1]),dict(favorites=[],recent=[]))
+        self.assertEqual(self.request(lib,dict(action="clear"))[0],200)
+        self.assertEqual(json.loads(self.request(lib)[1])["recent"],[])
+        self.assertEqual(self.request(lib,dict(action="favorite",code="T-1",on=False))[0],200)
+        self.assertEqual(json.loads(self.request(lib)[1])["favorites"],[])
+        stock="/api/mobile/stock"
+        self.assertEqual(self.request(stock,cookie="")[0],401)
+        for qty in (-1,0.1,True,None):
+            self.assertEqual(self.request(stock,dict(code="T-1",qty=qty))[0],400)
+        for qty in (1200,0):
+            self.assertEqual(self.request(stock,dict(code="T-1",qty=qty,note="블랙",author="fake"))[0],200)
+        rows=json.loads(self.request(stock+"?code=T-1",cookie=other)[1])["records"]
+        self.assertEqual([r["qty"] for r in rows[:2]],[0,1200])
+        self.assertEqual(rows[0]["author"],"영업팀")
+        self.assertEqual(self.request(stock,dict(code="missing",qty=5))[0],400)
+        self.assertEqual(json.loads(self.request(stock)[1])["records"][0]["qty"],0)
+
+    def test_shared_offer_expiry_revocation_price_privacy_and_photo_scope(self):
+        other=self.app.SESSION_COOKIE_NAME+"="+self.app.create_login_session("limited")
+        endpoint="/api/mobile/offers"
+        photo=SAMPLE['photo']
+        with closing(sqlite3.connect(self.app.CONFIG_DIR/"product_search.sqlite")) as db,db:
+            p=dict(SAMPLE,code="T-OFFER",detailFiles=[photo],name="포트",model="매입가 1234",
+                   composition="내부공급업체 단가 1234")
+            db.execute("INSERT INTO products VALUES (?,?)",(p['code'],json.dumps(p)))
+        payload=dict(action="preview",items=[dict(code=c,amount=18700,delivery="카톤",vat="포함",
+                         cost=999,supplier="비공개") for c in ("T-1","T-OFFER")],details=True)
+        self.assertEqual(self.request(endpoint,payload,cookie="")[0],401)
+        self.assertEqual(self.request(endpoint,payload,marker=False)[0],403)
+        preview=json.loads(self.request(endpoint,payload)[1])
+        self.assertNotIn("token",preview)
+        self.assertEqual(len(preview["items"]),2)
+        create=dict(payload,action="create",version=preview["version"])
+        self.assertEqual(self.request(endpoint,dict(create,details=False))[0],409)
+        result=json.loads(self.request(endpoint,create)[1])
+        path="/api/mobile/view/"+result["token"]
+        status,body,headers=self.request(path,cookie="")
+        self.assertEqual(status,200)
+        self.assertIn("no-store",headers["Cache-Control"])
+        self.assertNotIn("Set-Cookie",headers)
+        for internal in ["T-1","T-OFFER","내부공급업체","매입가","비공개","purchase","1234","/api/product-search"]:
+            self.assertNotIn(internal,body.decode())
+        items=json.loads(body)["items"]
+        self.assertEqual(items,preview["items"])
+        self.assertEqual(items[1]["details"],1)
+        self.assertEqual(items[1]["amount"],18700)
+        self.assertEqual(self.request(path+"/1/detail/0",cookie="")[0],200)
+        self.assertEqual(self.request(path+"/0/main/0",cookie="")[0],200)
+        self.assertEqual(self.request(path+"/0/detail/0",cookie="")[0],404)
+        self.assertEqual(self.request(path+"/1/detail/1",cookie="")[0],404)
+        revoke=dict(action="revoke",id=result["id"])
+        self.assertEqual(self.request(endpoint,revoke,cookie=other)[0],404)
+        self.assertEqual(self.request(path,cookie="")[0],200)
+        with closing(self.app.connect_db()) as db,db:
+            db.execute("UPDATE mobile_offers SET expires=0 WHERE id=?",(result["id"],))
+        self.assertEqual(self.request(path,cookie="")[0],404)
+        result=json.loads(self.request(endpoint,create)[1])
+        self.assertEqual(self.request(endpoint,dict(revoke,id=result["id"]))[0],200)
+        self.assertEqual(self.request("/api/mobile/view/"+result["token"]+"/0/main/0",cookie="")[0],404)
+        self.assertIsNotNone(self.app.current_user_from_token(self.token))
+
+    def test_mobile_photo_sources_and_no_partial_details(self):
+        media=self.app.workhub_mobile.sales.approved_media
+        p=dict(SAMPLE,detailFiles=[SAMPLE["photo"],"https://unlisted.invalid/2.jpg"])
+        self.assertEqual(media(p,True)["detail"],[])
+        p["detailFiles"]=[SAMPLE["photo"]]
+        self.assertEqual(media(p,True)["detail"],[p["photo"]])
+        self.assertEqual(media(p,False)["detail"],[])
+        self.assertEqual(media({"mainFiles":["https://unlisted.invalid/1.jpg"]},True)["main"],[])
+        for path in ("/","/product-search","/product-search?resume=1"):
+            data=self.request(path,ua=DESKTOP)[1]
+            self.assertNotIn(b"/static/mobile/sales.",data)
+            self.assertNotIn(b"/static/mobile/products.",data)
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "Playwright is optional")
+    def test_phone_compare_and_share_uses_guest_link_not_staff_session(self):
+        from playwright.sync_api import sync_playwright,Error,expect
+        with closing(sqlite3.connect(self.app.CONFIG_DIR/"product_search.sqlite")) as db,db:
+            for i in range(4):
+                code="COMPARE-"+str(i)
+                row=dict(SAMPLE,name="비교 상품 "+str(i),code=code,detailFiles=[SAMPLE["photo"]])
+                db.execute("INSERT INTO products VALUES (?,?)",(code,json.dumps(row)))
+        with sync_playwright() as pw:
+            try:
+                browser=pw.chromium.launch(executable_path=os.getenv("WORKHUB_TEST_BROWSER"))
+            except Error:
+                if os.getenv("WORKHUB_TEST_BROWSER"):
+                    raise
+                self.skipTest("Install Chromium or set WORKHUB_TEST_BROWSER")
+            page=browser.new_page(viewport={"width":360,"height":780},user_agent=PHONE,is_mobile=True,has_touch=True)
+            page.context.add_cookies([dict(name=self.app.SESSION_COOKIE_NAME,value=self.token,url=self.base)])
+            page.add_init_script("""Object.defineProperty(navigator,'share',{value:async data=>window.received=data});
+                Object.defineProperty(navigator,'canShare',{value:()=>true});""")
+            errors=[]
+            page.on("pageerror",lambda e:errors.append(str(e)))
+            page.set_default_timeout(5000)
+            page.goto(self.base)
+            page.fill("#home-query","비교 상품")
+            page.press("#home-query","Enter")
+            f=page.frame_locator("#products")
+            f.locator(".listitem").filter(has_text="비교 상품 0").first.click()
+            f.locator("#mark").click()
+            expect(f.locator("#mark")).to_have_attribute("aria-pressed","true")
+            f.locator("#save-image").click()
+            with page.expect_download() as dl:
+                page.locator(".file-card button").first.click()
+            self.assertTrue(dl.value.suggested_filename.endswith(".png"))
+            page.locator("#sales-actions button").click()
+            page.locator("#sales-actions .kakao").click()
+            self.assertEqual(page.evaluate("window.received.files.length"),1)
+            page.click("#exit-panel")
+            f.locator("#compare-item").click()
+            f.locator("#compare-open").click()
+            for n in range(3):
+                page.locator("#sales-body .product-line").filter(has_text="비교 상품").first.click()
+            expect(page.locator(".compare-name")).to_have_count(4)
+            expect(page.locator("#sales-body .product-line")).to_have_count(0)
+            page.locator("#sales-actions button").first.click()
+            f.locator("#shipping").select_option("카톤")
+            f.locator("#draft-share").click()
+            copy=page.locator("#share-copy")
+            expect(copy).to_have_value(re.compile("12,000원.*카톤배송"))
+            copy.fill("추천 상품을 확인해 주세요.")
+            page.locator("#sales-actions button").first.click()
+            page.locator("#sales-body a").wait_for()
+            page.locator(".share-head button").last.click()
+            page.get_by_text("‹ 공유 문구로 돌아가기").click()
+            expect(copy).to_have_value("추천 상품을 확인해 주세요.")
+            page.locator("#sales-actions .kakao").click()
+            text=page.evaluate("window.received.text")
+            self.assertTrue(text.startswith("추천 상품을 확인해 주세요."))
+            guest=browser.new_page(viewport={"width":320,"height":760},user_agent="Android",is_mobile=True,has_touch=True)
+            guest.goto(text.splitlines()[-1])
+            expect(guest.locator("article")).to_have_count(4)
+            expect(guest.locator("main")).to_contain_text("12,000원")
+            expect(guest.locator("body")).not_to_contain_text("내부공급업체")
+            guest.locator("summary").first.click()
+            expect(guest.locator("details img")).to_have_count(1)
+            self.assertEqual(guest.request.get(self.base+"/api/mobile/draft").status,401)
+            page.goto(self.base)
+            page.locator("#recent-all").wait_for()
+            page.click("#favorites")
+            expect(page.locator(".library-line").filter(has_text="비교 상품 0")).to_have_count(1)
+            self.assertEqual(errors,[])
+            browser.close()

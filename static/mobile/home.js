@@ -42,7 +42,7 @@ function go(view, options={}){
   }
   if(view==='requests'&&!requestFrame.hasAttribute('src'))requestFrame.src='/proposal-request';
   if(view==='contacts') loadContacts();
-  if(view==='home'&&catalog) renderCards();
+  if(view==='home'&&catalog){renderCards();mobileSales.refresh()}
   const url=new URL(location.href);
   if(page==='products'||page==='requests')url.searchParams.set('view',page==='products'?'productSearch':'proposalRequest');
   else url.searchParams.delete('view');
@@ -53,13 +53,10 @@ document.querySelectorAll('[data-close]').forEach(n=>n.onclick=()=>n.closest('di
 el('options').onclick=()=>el('settings').showModal();
 el('home-search').onsubmit=e=>{e.preventDefault();go('products',{query:el('home-query').value})};
 el('today').textContent=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'long'}).format(new Date());
-el('favorites').onclick=()=>{
-  el('favorites').setAttribute('aria-pressed',String(el('favorites').getAttribute('aria-pressed')!=='true'));
-  if(catalog) renderCards();
-};
 function renderCards(){
-  const starred=el('favorites').getAttribute('aria-pressed')==='true';
-  const {title,items}=catalog.cards(starred);
+  const {title,items}=catalog.cards();
+  el('recent-all').hidden=title!=='최근 본 상품';
+  el('recent').scrollLeft=0;
   el('list-title').textContent=title;
   el('recent').replaceChildren(...items.map(({name,photo,index})=>{
     const button=node('button'),image=node(photo?'img':'div');
@@ -71,7 +68,7 @@ function renderCards(){
     button.onclick=()=>go('products',{index});
     return button;
   }));
-  if(!items.length)el('recent').textContent=starred?'상품 상세에서 별표를 눌러 상품을 저장하세요.':'등록된 상품이 없습니다.';
+  if(!items.length)el('recent').textContent='등록된 상품이 없습니다.';
 }
 function setSaved(result){
   savedDraft=result.draft;
@@ -120,7 +117,13 @@ window.addEventListener('storage',e=>{
 window.addEventListener('pagehide',()=>document.documentElement.style.visibility='hidden');
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 window.salesMobile={
-  user:document.body.dataset.user, api, prepareShow, setSaved,
+  user:document.body.dataset.user, api, prepareShow, setSaved, notice,
+  openTool:(key,indices)=>mobileSales.open(key,indices),
+  cardsChanged(){if(catalog)renderCards()},
+  comparisonChanged(n){
+    el('compare-count').hidden=!n;
+    el('compare-count').textContent=n;
+  },
   sync(count){
     el('basket-count').textContent=count;
     document.querySelector('nav [data-go=draft]').lastChild.textContent=count?'제안함 '+count:'제안함';
@@ -129,6 +132,7 @@ window.salesMobile={
   confirmSave(){return !savedDraft||confirm('이 계정에 저장해 둔 제안을 현재 제안으로 바꿀까요?')},
   ready(bridge){
     catalog=bridge;
+    mobileSales.init();
     renderCards();
     if(pending){const run=pending;pending=null;run()}
   }
@@ -213,6 +217,10 @@ form.onsubmit=async event=>{
   }catch(e){el('contact-error').textContent=e.message}
   finally{submit.disabled=false}
 };
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{
+  if(!catalog){notice('상품을 불러오고 있습니다. 잠시 후 다시 눌러 주세요.');return}
+  mobileSales.open(b.dataset.tool);
+});
 const initial=new URLSearchParams(location.search).get('view');
 go(initial==='productSearch'?'products':initial==='proposalRequest'?'requests':'home');
 frame.src='/mobile/products';

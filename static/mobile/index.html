@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f7fb">
   <title>소일브릿지 · 모바일 업무자동화</title>
+  <link rel="icon" href="/static/mobile/icon-180.png">
   <link rel="manifest" href="/static/mobile/app.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="/static/mobile/icon-180.png">
   <meta name="apple-mobile-web-app-title" content="소일브릿지">
@@ -13,6 +14,8 @@
   <link rel="stylesheet" href="/static/mobile/install.css">
   <script defer src="/static/mobile/install.js"></script>
   <link rel="stylesheet" href="/static/mobile/mobile.css">
+  <link rel="stylesheet" href="/static/mobile/sales.css">
+  <script defer src="/static/mobile/sales.js"></script>
   <script defer src="/static/mobile/home.js"></script>
 </head>
 <body data-contacts="__CONTACTS__" data-user="__UID__">
@@ -24,6 +27,10 @@
   <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4M10 7l5 3-5 3z"/></symbol>
   <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
   <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+  <symbol id="compare" viewBox="0 0 24 24"><rect x="2" y="5" width="8" height="15" rx="2"/><rect x="14" y="4" width="8" height="15" rx="2"/><path d="M5 15h2m10-6h2"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7 5l9 5v4"/></symbol>
+  <symbol id="talk" viewBox="0 0 24 24"><path d="M21.5 10.5c0 4.4-4.3 8-9.5 8a12 12 0 0 1-2.2-.2L5 21.5l1.3-4.7a7.7 7.7 0 0 1-3.8-6.3c0-4.4 4.3-8 9.5-8s9.5 3.6 9.5 8Z"/><path d="M8 10.5h.1m3.9 0h.1m3.9 0h.1"/></symbol>
+  <symbol id="links" viewBox="0 0 24 24"><path d="m10 8 4-4a5 5 0 0 1 7 7l-4 4M7 9l-4 4a5 5 0 0 0 7 7l4-4m-6 0 8-8"/></symbol>
   <symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3.2 6.5 7 1-5.1 5 1.2 7L12 18l-6.3 3.5 1.2-7-5.1-5 7-1z"/></symbol>
 </svg>
 <header id="bar">
@@ -37,14 +44,25 @@
     <form role="search" id="home-search"><input type="search" id="home-query" placeholder="상품명, 브랜드, 모델명 또는 코드" aria-label="상품 검색어"><button aria-label="검색"><svg><use href="#search"/></svg></button></form>
     <button data-go="products" class="hero-link">상품 검색 및 영업지원 <svg><use href="#next"/></svg></button>
   </section>
-  <div class="shortcuts">
-    <button data-go="draft"><svg><use href="#doc"/></svg><span>제안함 <b id="basket-count">0</b></span></button>
-    <button id="show"><svg><use href="#monitor"/></svg><span>거래처 보여주기</span></button>
+  <div class="quick" aria-label="영업 바로가기">
+    <button id="favorites" data-tool="stars"><span><svg><use href="#star"/></svg></span>즐겨찾기</button>
+    <button data-tool="compare"><span><svg><use href="#compare"/></svg><b hidden id="compare-count"></b></span>상품 비교</button>
+    <button data-tool="stock"><span><svg><use href="#box"/></svg></span>재고 이력</button>
+    <button data-tool="share"><span><svg><use href="#talk"/></svg></span>카톡 공유</button>
   </div>
+  <section class="sales-desk">
+    <div class="row"><button data-go="draft"><svg><use href="#doc"/></svg>제안함 <b id="basket-count">0</b><svg><use href="#next"/></svg></button></div>
+    <div><button id="show"><svg><use href="#monitor"/></svg>거래처 보여주기</button>
+    <button data-tool="links"><svg><use href="#links"/></svg>공유 링크 관리</button></div>
+  </section>
   <button id="resume" hidden><span>저장한 제안 이어서 작업 <small id="saved-date"></small></span><svg><use href="#next"/></svg></button>
   <section id="browsing">
-    <div class="row"><h2 id="list-title">상품 둘러보기</h2><button id="favorites" aria-pressed="false"><svg><use href="#star"/></svg>즐겨찾기</button></div>
+    <div class="row"><h2 id="list-title">상품 둘러보기</h2><button id="recent-all" data-tool="recent" hidden>전체 보기 <svg><use href="#next"/></svg></button></div>
     <div id="recent" class="cards" aria-live="polite">상품을 불러오는 중입니다.</div>
+  </section>
+  <section id="activity" hidden>
+    <div class="row"><h2>최근 재고 확인</h2><button data-tool="stock">전체 보기 <svg><use href="#next"/></svg></button></div>
+    <div id="checks"></div>
   </section>
   <button class="contact-link" data-go="contacts"><svg><use href="#contacts"/></svg><span>거래처 관리<small>매입처 · 매출처 연락처 찾기</small></span><svg><use href="#next"/></svg></button>
 </main>
@@ -87,6 +105,12 @@
   <p id="explain"></p><div id="preview"></div>
   <p id="show-error" role="alert"></p>
   <button id="start-show" class="primary"></button>
+</dialog>
+<dialog id="sales-panel" aria-labelledby="sales-title">
+  <header class="row"><h2 id="sales-title"></h2><button id="exit-panel" aria-label="닫기">×</button></header>
+  <div id="sales-body"></div>
+  <p id="sales-status" role="status" hidden></p>
+  <footer id="sales-actions"></footer>
 </dialog>
 <div id="notice" role="status" hidden></div>
 </body>

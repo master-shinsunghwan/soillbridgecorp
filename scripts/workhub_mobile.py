@@ -9,6 +9,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 import workhub_product_search as catalog
+import workhub_mobile_sales as sales
 
 SHOW = "/api/mobile/showcase"
 SHOW_SECONDS = 30 * 60
@@ -18,6 +19,7 @@ PHONE = re.compile(r"Android|iPhone|iPod|iPad|Windows Phone|Mobile", re.I)
 
 
 def init(db):
+    sales.init(db)
     db.execute("""CREATE TABLE IF NOT EXISTS mobile_vendor_details (
         vendor_type TEXT NOT NULL, vendor_name TEXT NOT NULL, person TEXT NOT NULL,
         phone TEXT NOT NULL, PRIMARY KEY (vendor_type,vendor_name))""")
@@ -102,30 +104,36 @@ def draft(data):
                 negotiated={c: terms(deals[c]) for c in codes if c in deals})
 
 
-def build_showcase(app, items):
+def build_showcase(app, items, *, link=False, details=False):
     if not isinstance(items, list) or not 1 <= len(items) <= 50:
         raise ValueError("보여줄 상품을 1~50개 선택해 주세요.")
     updates = catalog.store(app.DB_PATH).latest()
     result = []
     for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("선택한 상품을 확인해 주세요.")
         quote = terms(item)
         row = catalog.load_item(app.CONFIG_DIR, item.get("code"))
         if not row:
             raise ValueError("상품을 다시 검색해 주세요.")
         row = catalog.effective(row, *updates.get(row["code"], (0, {})))
         # No supplier identifiers, editing notes, cost basis, links, or arbitrary client copy.
-        private = str(row.get("purchaseSupplier") or "")
+        private = catalog.cost_key(row.get("purchaseSupplier"))
         def public(key):
             value = re.sub(r"※[^※\n]*※", "", str(row.get(key) or "")).strip()
-            if (private and private in value) or re.search(
-                    r"원가|(?<![0-9])매입|마진|수입가|공급가|네고|운임|사입|https?://|@|[0-9,]+\s*원\b", value, re.I):
+            if (private and private in catalog.cost_key(value)) or re.search(
+                    r"원가|(?<![0-9])매입|마진|수입가|공급가|공급처|구매처|네고|운임|사입|https?://|@|[0-9,]+\s*원\b", value, re.I):
                 return ""
             return value[:1200]
         name = public("name")
         if not name:
             raise ValueError("내부 정보가 포함된 상품명을 확인해 주세요.")
-        result.append(dict(**quote, name=name, model=public("model"), composition=public("composition"),
-                           code=row["code"], photo=row.get("photo") or ""))
+        entry = dict(**quote, name=name, model=public("model"), composition=public("composition"))
+        if link:
+            entry.update(sales.approved_media(row, details))
+        else:
+            entry.update(code=row["code"], photo=row.get("photo") or "")
+        result.append(entry)
     return result
 
 
@@ -194,6 +202,8 @@ def mobile_api(h, app, user, post=False):
             raise ValueError("요청을 확인해 주세요.")
         if h.path == SHOW + "/end":
             return guest_request(h, app, end=True)
+    elif h.path.startswith("/api/mobile/view/"):
+        return sales.view(h, app)
     elif h.path == SHOW or h.path.startswith(SHOW+"/photo/"):
         return guest_request(h, app)
     if not user:
@@ -207,6 +217,16 @@ def mobile_api(h, app, user, post=False):
             return h.send_json({"contacts":contacts(db)})
     if not h.require_permission(user, "catalog_manage", "상품 검색"):
         return
+    path = urlsplit(h.path)
+    if path.path in ("/api/mobile/library", "/api/mobile/stock"):
+        with closing(app.connect_db()) as db, db:
+            if path.path.endswith("/library"):
+                reply = sales.library(app, db, user["id"], data if post else None)
+            else:
+                reply = sales.stock(app, db, user, data if post else None, path.query)
+        return h.send_json(reply)
+    if h.path == "/api/mobile/offers":
+        return sales.offers(h, app, user, data if post else None, build_showcase)
     if h.path == SHOW and post:
         return start_showcase(h, app, data)
     if h.path == "/api/mobile/draft":

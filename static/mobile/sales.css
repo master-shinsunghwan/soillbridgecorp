@@ -1,0 +1,90 @@
+.hero{padding-top:17px;border-radius:18px}
+.hero h1{margin:5px 0 14px}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin:19px -6px 17px}
+.quick button{flex-direction:column;gap:8px;font-size:14px;letter-spacing:-.4px}
+.quick span{width:49px;height:49px;border-radius:17px;display:grid;place-items:center;position:relative;background:#ffedc6;color:#985112}
+.quick button:nth-child(2) span{background:#deebff;color:#1857b6}
+.quick button:nth-child(3) span{background:#d0f2ea;color:#007368}
+.quick button:last-child span,.kakao{background:#fee650;color:#362617}
+.quick svg{width:25px;height:25px}
+.quick b{background:var(--blue);color:white;border-radius:999px;font-size:12px;padding:2px 6px;position:absolute;top:-4px;right:-4px}
+.sales-desk,#checks{background:white;border:1px solid var(--line);border-radius:16px;padding:0 14px}
+.sales-desk>div{display:flex;align-items:center}
+.sales-desk .row button{width:100%;justify-content:flex-start;min-height:51px;gap:8px}
+.sales-desk svg{color:#2256ac;width:20px}
+.sales-desk .row svg:last-child{margin-left:auto;color:var(--muted);width:16px}
+.sales-desk b{font-size:13px;background:#e7f1ff;color:#174b99;padding:2px 7px;border-radius:14px}
+.sales-desk>div+div{border-top:1px solid var(--line)}
+.sales-desk>div+div button{flex:1;font-size:14px;min-height:49px;letter-spacing:-.4px}
+.sales-desk>div+div button+button{position:relative}
+.sales-desk>div+div button+button:before{content:"";display:block;height:18px;position:absolute;left:0;border-left:1px solid var(--line)}
+.sales-desk>div+div svg{color:var(--mint);width:18px}
+#resume,#activity{margin-top:12px}
+#browsing{margin:12px 0 10px}
+#activity{margin-bottom:16px}
+#recent-all,#activity .row button{font-size:14px;color:var(--muted);gap:2px}
+#recent-all svg,#activity .row svg{width:16px}
+#sales-panel{width:min(100%,640px);max-width:100%;max-height:94dvh;padding:0;margin:auto auto 0;
+  border-radius:21px 21px 0 0;overflow:hidden;background:#fff;word-break:keep-all;overflow-wrap:anywhere}
+#sales-panel[open]{display:flex;flex-direction:column}
+#sales-panel header{padding:6px 16px;border-bottom:1px solid var(--line)}
+#exit-panel{font-size:26px;width:44px;margin-right:-9px}
+#sales-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:10px 16px 18px;font-size:15px;line-height:1.45}
+#sales-panel :is(header,footer),#sales-status{flex:none}
+#sales-actions{display:flex;gap:8px;padding:10px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#sales-actions:empty{border:none;padding-top:0}
+#sales-actions button,.wide{flex:1;width:100%;font-size:15px;letter-spacing:-.35px;border-radius:11px;min-height:48px}
+#sales-actions button:not(.primary,.kakao),.wide{background:#eaf2ff;color:var(--blue)}
+#sales-status{margin:0;padding:8px 16px;color:#1a509b;background:#f0f6ff;font-size:13px}
+#sales-body h3{font-size:16px;margin:14px 0 8px}
+#sales-body .wide{margin:10px 0}
+.product-line,.library-line,.stock-entry,.link-line,.share-head,.offer-line,.stock-fields{display:flex;align-items:center;gap:12px;width:100%;text-align:left;justify-content:space-between}
+.product-line{padding:11px 0;min-width:0}
+.product-line+.product-line,.library-line+.library-line,.stock-record+.stock-record,.link-line+.link-line{border-top:1px solid var(--line)}
+.product-line img,.no-picture,.offer-line img{width:54px;height:54px;background:white;object-fit:contain;border:1px solid var(--line);border-radius:10px;flex:none}
+.no-picture{display:grid;place-items:center;color:var(--muted);font-size:12px;text-align:center}
+.line-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.line-text strong{font-size:15px;letter-spacing:-.3px;line-height:1.4;display:block}
+.product-line b,.stock-entry b,.offer-line b{font-size:15px;color:var(--blue);flex:none}
+.unstar{color:#b67210;font-size:22px;width:44px}
+.stop{color:#ae352a;flex:none;font-size:14px}
+.link-line{padding:12px 0}
+.compare-rail{overflow:auto;margin:8px -16px 0}
+.compare-rail table{width:100%;border-spacing:0;font-size:14px;table-layout:auto;text-align:left}
+.compare-rail td,.compare-rail th{border-bottom:1px solid var(--line);padding:10px;vertical-align:top}
+.compare-rail th{background:#f4f8ff;position:sticky;left:0;min-width:70px;font-size:13px;color:#455d7b;padding:12px 7px;text-align:center}
+.compare-rail td{min-width:clamp(120px,40vw,175px);max-width:190px;border-left:1px solid var(--line)}
+.compare-rail button{font-size:13px;color:#1b5193}
+.compare-rail .compare-photo{display:flex;flex-direction:column;color:var(--ink);text-align:left;font-size:14px;align-items:flex-start}
+.compare-rail img{width:100%;height:87px;object-fit:contain}
+.quote-cell b{font-size:17px;color:var(--blue)}
+#stock-form{margin:7px 0 16px;background:#f1f6fd;border-radius:13px;padding:14px}
+#stock-form input{margin:0}
+#stock-form .stock-fields{margin:10px 0 8px;gap:8px}
+#stock-form button{flex:0 0 73px}
+#stock-form small{margin-top:10px}
+.stock-entry{padding:13px 0}
+.stock-record p{margin:0 0 12px;font-size:14px;white-space:pre-line}
+.stock-list>small{padding-bottom:8px}
+.share-head button,.file-card button,#sales-body a{font-size:14px;color:#1c55a3}
+#share-copy{display:block;width:100%;padding:12px;border:1px solid #b4c7e0;background:#f9fbff;border-radius:10px;font:inherit;font-size:16px;line-height:1.5;color:var(--ink);resize:vertical}
+#share-copy+small{margin:8px 0}
+#sales-panel .detail-check,.file-card label{display:flex;align-items:center;gap:8px;margin:0;min-height:42px}
+#sales-panel input[type=checkbox]{width:19px;min-height:19px;height:19px;margin:0;accent-color:var(--blue)}
+.offer-item{border-top:1px solid var(--line);padding:12px 0}
+.offer-item summary{font-size:14px;color:var(--blue);padding:12px 0;cursor:pointer}
+.offer-item details img{width:100%;height:auto;display:block}
+.photo-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.file-card{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.file-card label{flex-wrap:wrap;padding:10px}
+.file-card img{width:100%;height:130px;object-fit:contain}
+.file-card button{width:100%;background:#eff5ff}
+@media(max-width:360px){
+ .quick button,.sales-desk>div+div button{font-size:13px}
+ .sales-desk{padding-inline:8px}
+ #sales-actions button{font-size:14px}
+ #sales-body{padding-inline:12px}
+ .compare-rail{margin-inline:-12px}
+ .compare-rail td{min-width:38vw}
+}
+@media(min-width:640px){#sales-panel{margin:auto;border-radius:21px}}
