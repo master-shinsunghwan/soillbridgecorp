@@ -89,3 +89,18 @@ body:has(.catalog-workflow:not([hidden])) .floating-messenger-fab { width:44px; 
 .margin-entry input[type=number] { width: 7em; text-align: right; font-variant-numeric: tabular-nums; }
 .margin-entry span { color: var(--quote-blue); font-weight: 650; }
 .margin-entry input:invalid:not(:placeholder-shown) { border-color: var(--quote-red); }
+.margin-control .margin-method { grid-column: 1 / -1; min-width: 0; }
+.margin-method[hidden] { display: none; }
+.margin-method [role=radiogroup] { display: flex; gap: 6px; margin-top: 2px; }
+.margin-control .margin-method label {
+  display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1;
+  cursor: pointer; border: 1px solid #c4d3e7; border-radius: 6px; padding: 7px 2px;
+  background: white; color: #344864; font-size: 14px; line-height: 1.4;
+}
+.margin-control .margin-method label:has(:checked) {
+  color: var(--quote-blue); border-color: var(--quote-blue); background: #eef5ff;
+}
+.margin-control .margin-method input[type=radio] {
+  margin: 0; padding: 0; min-height: 0; width: 15px; height: 15px; accent-color: var(--quote-blue);
+}
+.margin-method small { display: block; margin-top: 4px; color: #455d79; font-size: 13px; }

@@ -1,5 +1,5 @@
 const products=[];const $=id=>document.getElementById(id);const won=v=>Number.isFinite(v)?v.toLocaleString('ko-KR')+'원':'확인 필요';
-let query='',ex=false,ship='개별',margin=15,chosen=0;
+let query='',ex=false,ship='개별',margin=15,marginBasis,chosen=0;
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 let supplier='';
 const categoryTree={
@@ -140,9 +140,9 @@ function inPriceAndStock(p){
 function priceFilterBar(){
   const shipping=['개별','카톤','제외'].map(v=>'<option value="'+v+'"'+(v===ship?' selected':'')+'>'+
     (v==='제외'?'배송비 제외':shippingLabel(v)+' 포함')+'</option>').join('');
-  return '<div class="offer-terms"><h3>제안 조건</h3>'+quoteMargin.control('margin','마진율',margin)+
+  return '<div class="offer-terms"><h3>제안 조건</h3>'+quoteMargin.control('margin','마진율',margin,marginBasis)+
     '<label for="shipping">배송 방식</label><select id="shipping">'+shipping+'</select>'+
-    '<p id="rate-error" role="alert" hidden>'+quoteMargin.hint+'</p></div>';
+    '<p id="rate-error" role="alert" hidden></p></div>';
 }
 
 function priceRange(){
@@ -166,17 +166,22 @@ function parseWon(raw){
 }
 function bindSearchFilters(){
   const form=$('advanced-filters');
-  const resetMargin=quoteMargin.bind('margin');
-  function changeTerms(){
-    const rate=quoteMargin.read('margin');
-    $('rate-error').hidden=rate!==null;
+  const resetMargin=quoteMargin.bind('margin',$('shipping'));
+  function readTerms(){
     // An incomplete manual entry must not be exported with the previous rate.
-    margin=rate;
+    margin=quoteMargin.read('margin');
+    marginBasis=quoteMargin.basis('margin');
+    $('rate-error').hidden=margin!==null;
+    $('rate-error').textContent=margin===null?quoteMargin.hint(marginBasis):'';
     ship=$('shipping').value;
+  }
+  function changeTerms(){
+    readTerms();
     $('proposal-export-status').textContent='';
     renderResults(true);
   }
   $('margin').addEventListener('change',changeTerms);
+  $('margin-method').addEventListener('change',changeTerms);
   $('margin-custom').addEventListener('input',changeTerms);
   $('shipping').onchange=changeTerms;
   $('supplier').onchange=()=>{supplier=$('supplier').value;renderResults()};
@@ -210,8 +215,7 @@ function bindSearchFilters(){
     }
     supplier=$('supplier').value;ex=$('exclusive').checked;stockFilter=$('sale-filter').value;
     groupFilter=$('category-filter').value;subFilter=$('subcategory-filter').value;
-    ship=$('shipping').value;margin=quoteMargin.read('margin');
-    $('rate-error').hidden=margin!==null;
+    readTerms();
     minText=$('min-price').value;maxText=$('max-price').value;
     minPrice=parseWon(minText);maxPrice=parseWon(maxText);
     renderResults(true);
@@ -306,11 +310,7 @@ function editProduct(i){
 }
 
 
-function tierLabel(percent){
-  return quoteMargin.label(percent);
-}
-
-function price(p,percent=margin,delivery=ship){
+function price(p,percent=margin,delivery=ship,basis=marginBasis){
   if(percent===null)return null;
   const quote=p.soilbridgeQuote;
   const base=quote?quote.amount:p.ex?p.importCost?.unit:p.purchaseCost;
@@ -319,9 +319,13 @@ function price(p,percent=margin,delivery=ship){
   const fee=delivery==='카톤'?p.carton:delivery==='개별'?p.individual:0;
   const qty=delivery==='카톤'&&fee!==0?p.qty:1;
   if(!Number.isFinite(fee)||!Number.isFinite(qty)||qty<=0)return null;
-  if(quote&&percent===15&&fee===0)return base;
-  const denominator=quote?11500:10000;
-  const hundreds=(base*(10000+Math.round(percent*100))*qty+fee*denominator)/(100*denominator*qty);
+  const sale=basis==='sale';
+  if(!sale&&quote&&percent===15&&fee===0)return base;
+  // Reverse the A quote's markup first. Freight is added per unit without any margin.
+  const points=Math.round(percent*100);
+  const numerator=sale?1000000:10000+points;
+  const denominator=(quote?115:100)*(sale?10000-points:100);
+  const hundreds=(base*numerator*qty+fee*denominator)/(100*denominator*qty);
   return Math.ceil(hundreds-Number.EPSILON*Math.abs(hundreds))*100;
 }
 function tagged(p){return p.ex?'<span class="tag">소일브릿지 단독</span>':''}
@@ -532,21 +536,26 @@ function displayedSupplyPrice(p){
   const quote=p.soilbridgeQuote;
   const amount=price(p);
   const label=exportBasis()+' 공급가';
+  const cartonTotal=ship==='카톤'&&Number.isFinite(amount)&&Number.isInteger(p.qty)&&p.qty>0&&!p.cartonFallback
+    ?'<small class="carton-total">1카톤 ('+p.qty+'개) 합계 '+won(amount*p.qty)+'</small>':'';
   const note=quote?.note?'<div class="quote-note">'+esc(quote.note)+'</div>':'';
   const money=Number.isFinite(amount)?amount.toLocaleString('ko-KR')+'<small>원</small>':note?'':'확인 필요';
   return '<div class="quoted-unit"><small>'+label+'</small>'+
-    (money?'<div class="quote-price">'+money+'</div>':'')+note+'</div>';
+    (money?'<div class="quote-price">'+money+'</div>':'')+cartonTotal+note+'</div>';
 }
 
 function listDetail(i){
   const p=products[i];
-  const rates=margin===null||quoteMargin.presets.includes(margin)?quoteMargin.presets:[...quoteMargin.presets,margin];
-  const rows=rates.map(m=>{
+  const rates=quoteMargin.presets.map(rate=>[rate,null]);
+  if(margin!==null&&marginBasis)rates.push([margin,marginBasis]);
+  const rows=rates.map(([m,basis])=>{
+    const label=quoteMargin.label(m,basis);
     const cells=['제외','개별','카톤'].map(d=>{
-      const isSelected=m===margin && d===ship;
-      return '<td'+(isSelected?' class="currentprice" aria-label="선택한 조건 '+tierLabel(m)+' '+shippingLabel(d)+' '+won(price(p,m,d))+'"':'')+'>'+won(price(p,m,d))+'</td>';
+      const isSelected=m===margin && basis===(marginBasis||null) && d===ship;
+      const value=won(price(p,m,d,basis));
+      return '<td'+(isSelected?' class="currentprice" aria-label="선택한 조건 '+label+' '+shippingLabel(d)+' '+value+'"':'')+'>'+value+'</td>';
     }).join('');
-    return '<tr><th scope="row">'+tierLabel(m)+'</th>'+cells+'</tr>';
+    return '<tr><th scope="row">'+label+'</th>'+cells+'</tr>';
   }).join('');
   return '<div class="detail"><div class="product-gallery">'+gallery(i)+'</div><div class="detail-body">'+
     '<div class="product-controls"><div class="product-meta">'+esc(p.brand)+' '+tagged(p)+'</div>'+editButton(i)+'</div><h2>'+stateBadge(p,'name-state')+esc(displayName(p))+'</h2><p class="detailsub">'+esc([p.purchaseSupplier,p.model,p.code,statusLine(p)].filter(Boolean).join(' · '))+'</p>'+
@@ -567,9 +576,9 @@ function exportToolbar(){
     '<button type="button" id="make-proposal" aria-haspopup="dialog"><i class="ico document"></i>제안서 만들기<i class="ico forward"></i></button></div></aside>';
 }
 
-function exportBasis(rate=margin){
+function exportBasis(rate=margin,basis=marginBasis){
   if(rate===null)return '마진율 입력 필요';
-  return tierLabel(rate)+' · '+(ship==='제외'?'배송비 제외':shippingLabel(ship)+' 포함');
+  return quoteMargin.label(rate,basis)+' · '+(ship==='제외'?'배송비 제외':shippingLabel(ship)+' 포함');
 }
 
 function draftItem(i){
@@ -696,8 +705,8 @@ function openSupplierDownload(){
   form.reset();
   name.innerHTML='<option value="">업체 선택</option>'+categoryOptions(names,'');
   name.value=supplier||(matchedNames.size===1?supplierLabel(matches[0]):'');
-  $('supplier-rate').innerHTML=quoteMargin.control('supplier-margin','이 파일의 마진율',margin);
-  quoteMargin.bind('supplier-margin');
+  $('supplier-rate').innerHTML=quoteMargin.control('supplier-margin','이 파일의 마진율',margin,marginBasis);
+  quoteMargin.bind('supplier-margin',ship);
   const fields=form.elements;
   let all=[],filtered=[];
   const selected=()=>fields.scope.value==='filtered'?filtered:all;
@@ -705,7 +714,8 @@ function openSupplierDownload(){
   function refresh(){
     const rows=selected();
     const rate=quoteMargin.read('supplier-margin');
-    $('supplier-basis').textContent=rate===null?quoteMargin.hint:exportBasis(rate);
+    const basis=quoteMargin.basis('supplier-margin')||null;
+    $('supplier-basis').textContent=rate===null?quoteMargin.hint(basis):exportBasis(rate,basis);
     $('supplier-warning').hidden=fields.audience.value!=='internal';
     submit.disabled=!rows.length||exportBusy||rate===null;
     submit.textContent=(rows.length?count(rows)+' ':'')+'엑셀 다운로드';
@@ -726,9 +736,9 @@ function openSupplierDownload(){
     const rows=selected();
     if(exportBusy||!rows.length||!name.value)return;
     const payload={supplier:name.value,scope:fields.scope.value,audience:fields.audience.value,
-      codes:rows.map(p=>p.code),tier:quoteMargin.read('supplier-margin'),delivery:ship};
+      codes:rows.map(p=>p.code),tier:quoteMargin.read('supplier-margin'),marginBasis:quoteMargin.basis('supplier-margin'),delivery:ship};
     const type=payload.audience==='internal'?'내부 관리용':'거래처용';
-    const summary=name.value+' · '+type+' '+count(rows)+' · '+tierLabel(payload.tier);
+    const summary=name.value+' · '+type+' '+count(rows)+' · '+quoteMargin.label(payload.tier,payload.marginBasis);
     const controls=[...form.querySelectorAll('select,input,button')].filter(c=>!c.disabled);
     controls.forEach(c=>c.disabled=true);
     status.textContent=$('proposal-export-status').textContent=summary+' 파일을 만드는 중입니다.';
@@ -775,7 +785,7 @@ async function exportSelection(format){
   const status=$('proposal-export-status');
   status.textContent=$('format-status').textContent='선택 상품 '+proposalSelection.size+'개의 파일을 만드는 중입니다.';
   try{
-    await downloadExport(format,{codes:Array.from(proposalSelection.keys()),tier:margin,delivery:ship});
+    await downloadExport(format,{codes:Array.from(proposalSelection.keys()),tier:margin,marginBasis,delivery:ship});
     $('proposal-dialog').close();
     status.textContent='다운로드를 시작했습니다.';
   }catch(error){
@@ -805,7 +815,7 @@ function renderResults(refreshDraft=false){
   const list=dataRows(), target=targetRangeLabel();
   const applied=[groupFilter,subFilter,ex?'단독 상품':'',stockFilter,target].filter(Boolean);
   $('count').innerHTML='검색 결과 <b>'+list.length.toLocaleString('ko-KR')+'개</b>'+(applied.length?' · '+applied.map(esc).join(' · '):'');
-  const criteria=JSON.stringify([query,supplier,groupFilter,subFilter,ex,minPrice,maxPrice,stockFilter,ship,margin]);
+  const criteria=JSON.stringify([query,supplier,groupFilter,subFilter,ex,minPrice,maxPrice,stockFilter,ship,margin,marginBasis]);
   if(criteria!==lastCriteria){resultPage=0;lastCriteria=criteria}
   const pageCount=Math.ceil(list.length/pageSize);
   resultPage=Math.max(0,Math.min(resultPage,pageCount-1));

@@ -1,4 +1,4 @@
-"""The custom margin is a percentage on cost, using each workflow's shipping rules."""
+"""Custom pricing on cost or sale price, with freight added per unit."""
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -36,6 +36,58 @@ class CustomMarginTests(unittest.TestCase):
         anchored = dict(self.product, soilbridgeQuote={'amount': 23000})
         self.assertEqual(export.unit_supply(anchored, 17.5, '카톤'), 24100)
         self.assertEqual(export.unit_supply(anchored, 17.5, '개별'), 26500)
+
+    def test_sale_price_shipping_and_base_quote(self):
+        item = dict(self.product, purchaseCost=10000, carton=4000, qty=20)
+        for product in (item, dict(item, soilbridgeQuote={'amount': 11500}),
+                        dict(item, ex=True, importCost={'unit': 10000})):
+            for mode, cost, sale in [('제외', 12000, 12500), ('개별', 15000, 15500), ('카톤', 12200, 12700)]:
+                self.assertEqual(export.unit_supply(product, 20, mode), cost)
+                self.assertEqual(export.unit_supply(product, 20, mode, 'cost'), cost)
+                self.assertEqual(export.unit_supply(product, 20, mode, 'sale'), sale)
+                terms = request.terms(dict(self.payload, delivery=mode, marginBasis='sale', tier=20,
+                                           vat='포함', maxItems=1, exception=0, tiers=[dict(low=sale, high=sale)]))
+                self.assertEqual(request.candidate(product, terms)['price'], sale)
+        self.assertEqual(export.unit_supply(product, 15, '제외', 'sale'), 11800)
+        self.assertEqual(export.unit_supply(item, 0, '카톤', 'sale'), 10200)
+        self.assertEqual(export.unit_supply(item, 99.99, '제외', 'sale'), 100000000)
+        self.assertIsNone(export.unit_supply(dict(item, qty=None), 20, '카톤', 'sale'))
+        self.assertIsNone(export.unit_supply(dict(item, carton=None), 20, '카톤', 'sale'))
+        self.assertEqual(export.unit_supply(dict(item, qty=12), 20, '카톤', 'sale'), 12900)
+        self.assertEqual(request.prices(dict(item, qty=12), terms)[0], 12900)
+
+    def test_sale_price_exports_and_no_label_collision(self):
+        self.product['soilbridgeQuote'] = {'amount': 23000}
+        form = dict(self.payload, tier=15, marginBasis='sale', delivery='제외')
+        with patch.object(export, '_proposal_items', return_value={'QA-1': {'sections': [], 'shipping': 'A 기준'}}):
+            row = export.selected_rows(self.config, None, form)[0]
+            self.assertNotIn('approved_shipping', row)
+            self.assertEqual(row['supply_price'], 23600)
+        form.update(tier=20, delivery='카톤')
+        data, _ = export.generate(self.config, None, form, 'pptx')
+        with ZipFile(BytesIO(data)) as z:
+            text = ' '.join(ElementTree.fromstring(z.read('ppt/slides/slide1.xml')).itertext())
+            self.assertIn('25,600', text)
+            self.assertNotIn('판매가 기준', text)
+        for audience in ('customer', 'internal'):
+            form.update(audience=audience, supplier='가상매입처', scope='all')
+            data, _ = export.generate(self.config, None, form, 'xlsx')
+            book = load_workbook(BytesIO(data))
+            self.addCleanup(book.close)
+            if audience == 'internal':
+                self.assertIn('판매가 기준(20%)', book.active['A2'].value)
+                self.assertEqual(book.active['F4'].value, 25600)
+            else:
+                self.assertEqual(book.active['J3'].value, 25600)
+                self.assertNotIn('판매가 기준', str(list(book.active.values)))
+
+    def test_sale_margin_rejects_invalid_basis_and_one_hundred(self):
+        for basis, rate in [('sale', 100), ('sale', 99.991), ('other', 15), (None, 10), ([], 0)]:
+            form = dict(self.payload, tier=rate, marginBasis=basis, vat='포함', maxItems=3,
+                        exception=0, tiers=[dict(low=0, high=30000)])
+            for fn in (lambda: request.terms(form), lambda: export.generate(self.config, None, form, 'xlsx')):
+                with self.subTest(basis=basis, rate=rate), self.assertRaisesRegex(ValueError, '마진율'):
+                    fn()
 
     def test_supplier_customer_and_internal(self):
         for audience in ('customer', 'internal'):

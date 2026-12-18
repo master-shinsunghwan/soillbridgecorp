@@ -45,7 +45,7 @@ def _fields(item, supply):
     )
 
 
-def build_internal(rows, tier, shipping, day):
+def build_internal(rows, tier, shipping, day, basis=None):
     book = Workbook()
     sheet = book.active
     sheet.title = '내부관리용'
@@ -63,7 +63,9 @@ def build_internal(rows, tier, shipping, day):
     border = Border(bottom=Side(style='thin', color='CFD7E1'))
     fills = {c: PatternFill('solid', fgColor=c) for c in
              ['173652', '2257A8', '08755F', 'F3F8FF', 'F1FBF7', 'FDEBEC', 'F2F3F5', 'FFFFFF']}
-    tier_name = {10: 'S', 15: 'A', 20: 'B'}.get(tier, '직접 입력')
+    tier_name = {10: 'S', 15: 'A', 20: 'B'}.get(tier, '원가 기준')
+    if basis is not None:
+        tier_name = '판매가 기준' if basis == 'sale' else '원가 기준'
     for n, text, color in [
         (1, f'내부 관리용  |  매입가 포함 · 외부 공유 금지     {rows[0][0]["purchaseSupplier"]}', 'FDEBEC'),
         (2, f'{day[:4]}.{day[4:6]}.{day[6:]}    상품 {len(rows):,}개    ·    {tier_name}({tier:g}%)    ·    {shipping}    ·    금액 단위 원', 'F3F8FF'),

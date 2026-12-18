@@ -27,20 +27,28 @@ def number(value):
     return type(value) in (int, float) and math.isfinite(value)
 
 
-def margin_percent(value):
+def margin_percent(value, basis='cost'):
     """Validate the JSON percentage shared by search and request exports."""
+    if basis not in ('cost', 'sale'):
+        raise ValueError('마진율 계산 기준을 확인해 주세요.')
     if (type(value) not in (int, float) or not 0 <= value <= 100
             or (Fraction(str(value)) * 100).denominator != 1):
         raise ValueError('마진율은 0~100% 범위에서 소수점 둘째 자리까지 입력해 주세요.')
+    if basis == 'sale' and value >= 100:
+        raise ValueError('판매가 기준 마진율은 0~99.99%까지 입력해 주세요.')
     return int(value) if value == int(value) else value
 
 
-def price_factor(tier, anchored):
+def price_factor(tier, anchored, basis='cost'):
     # The published A quote already includes a 15% markup.
-    return (100 + Fraction(str(tier))) / (115 if anchored else 100)
+    percent = Fraction(str(tier))
+    cost = Fraction(100, 115) if anchored else 1
+    if basis == 'sale':
+        return cost * 100 / (100 - percent)
+    return cost * (100 + percent) / 100
 
 
-def unit_supply(item, tier, delivery):
+def unit_supply(item, tier, delivery, basis='cost'):
     quote = item.get('soilbridgeQuote')
     if quote is not None:
         base = quote.get('amount')
@@ -56,9 +64,9 @@ def unit_supply(item, tier, delivery):
     qty = item.get('qty') if delivery == '카톤' and fee != 0 else 1
     if not number(fee) or not number(qty) or qty <= 0:
         return None
-    if quote is not None and tier == 15 and fee == 0:
+    if quote is not None and basis == 'cost' and tier == 15 and fee == 0:
         return base
-    subtotal = Fraction(str(base)) * price_factor(tier, quote is not None)
+    subtotal = Fraction(str(base)) * price_factor(tier, quote is not None, basis)
     freight = Fraction(str(fee)) / Fraction(str(qty))
     return math.ceil((subtotal + freight) / 100) * 100
 
@@ -253,7 +261,7 @@ def _selection(config, db_path, payload, *, for_ppt=False):
     valid_codes = isinstance(codes, list) and codes and all(isinstance(code, str) and 0 < len(code) <= 40 for code in codes)
     if not valid_codes or len(set(codes)) != len(codes):
         raise ValueError('다운로드할 상품을 선택해 주세요.')
-    margin_percent(tier)
+    margin_percent(tier, payload.get('marginBasis', 'cost'))
     if not isinstance(delivery, str) or delivery not in DELIVERY_LABEL:
         raise ValueError('배송 방식을 확인해 주세요.')
     wanted = set(codes)
@@ -300,13 +308,14 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
     items = _selection(config, db_path, payload, for_ppt=for_ppt)
     codes, tier, delivery = payload['codes'], payload['tier'], payload['delivery']
     additional = load_facts(config, codes)
-    workbook_terms = delivery == '제외' and tier == 15
+    basis = payload.get('marginBasis', 'cost')
+    workbook_terms = delivery == '제외' and tier == 15 and basis == 'cost'
     approved = _proposal_items(config, codes) if not for_ppt or workbook_terms else {}
     rows = []
     for code in codes:
         item = items[code]
         facts = additional.get(code, {})
-        supply = unit_supply(item, tier, delivery)
+        supply = unit_supply(item, tier, delivery, basis)
         tax_basis = str(item.get('costBasis') or '')
         if '면세' in tax_basis:
             tax = '면세'
@@ -346,7 +355,7 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
                 row['approved_features'] = source.get('features')
                 # Only the shipping-excluded A quote uses the workbook's published
                 # terms. Other selections keep their computed tier and freight.
-                if tier == 15 and delivery == '제외':
+                if workbook_terms:
                     row['approved_shipping'] = source.get('shipping')
                     if item.get('qty') == source.get('base_qty'):
                         row['pack_qty'] = source.get('pack') or row['pack_qty']
@@ -399,8 +408,9 @@ def generate(config, db_path, payload, extension):
         from workhub_supplier_list import build_internal
         items = _selection(config, db_path, payload)
         tier, delivery = payload['tier'], payload['delivery']
-        rows = [(items[code], unit_supply(items[code], tier, delivery)) for code in payload['codes']]
-        data = build_internal(rows, tier, DELIVERY_LABEL[delivery], day)
+        basis = payload.get('marginBasis')
+        rows = [(items[code], unit_supply(items[code], tier, delivery, basis or 'cost')) for code in payload['codes']]
+        data = build_internal(rows, tier, DELIVERY_LABEL[delivery], day, basis)
         supplier = re.sub(r'[\\/:*?"<>|]', '_', clean_text(payload['supplier'], 60))
         return data, f'내부관리용_매입가포함_{supplier}_{day}.xlsx'
     if extension == 'xlsx':

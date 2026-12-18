@@ -100,7 +100,8 @@ def terms(payload):
         raise ValueError('배송 방식과 부가세 기준을 확인해 주세요.')
     result = {key: clean_text(payload.get(key), 500) for key in (
         'agency', 'client', 'event', 'deadline', 'replyTo', 'quantity', 'due', 'preferences', 'notes', 'supplier')}
-    result.update(delivery=delivery, vat=vat, tier=margin_percent(payload.get('tier')),
+    basis = payload.get('marginBasis', 'cost')
+    result.update(delivery=delivery, vat=vat, tier=margin_percent(payload.get('tier'), basis), marginBasis=basis,
                   maxItems=integer(payload.get('maxItems'), 1, 60), exception=integer(payload.get('exception'), 0, 30))
     bands = payload.get('tiers')
     if not isinstance(bands, list) or not 1 <= len(bands) <= 12:
@@ -133,12 +134,17 @@ def prices(item, request):
     exempt = '면세' in basis
     raw_gross = Fraction(str(raw)) * (Fraction(11, 10) if '별도' in basis and not exempt and reference is None else 1)
     tier = request['tier']
-    if reference is not None and tier == 15:
-        goods = raw_gross
+    margin_basis = request.get('marginBasis', 'cost')
+    freight = Fraction(str(fee)) / Fraction(str(qty))
+    if margin_basis == 'sale':
+        # Match the catalog's per-unit rounding, including fractional carton freight.
+        goods = raw_gross * price_factor(tier, reference is not None, margin_basis)
+        gross = math.ceil((goods + freight) / 100) * 100
+    elif reference is not None and tier == 15:
+        gross = math.ceil(raw_gross + freight)
     else:
         goods = math.ceil(raw_gross * price_factor(tier, reference is not None) / 100) * 100
-    freight = Fraction(str(fee)) / Fraction(str(qty))
-    gross = math.ceil(goods + freight)
+        gross = math.ceil(goods + freight)
     return gross, gross if exempt else math.floor(Fraction(gross * 10, 11) + Fraction(1, 2))
 
 
