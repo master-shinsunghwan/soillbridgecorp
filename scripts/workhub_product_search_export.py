@@ -368,6 +368,14 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
                 row['image'] = photos[0] if photos else None
                 if for_ppt:
                     row['images'] = photos
+    if payload.get('audience') == 'customer':
+        # Reuse only verified presentation photos, never PPT wording or terms.
+        missing_photos = [row for row in rows if not row['image']]
+        if missing_photos:
+            copies = [row.copy() for row in missing_photos]
+            _presentation_materials(config, items, copies)
+            for row, material in zip(missing_photos, copies):
+                row['image'] = material['image']
     return rows
 
 

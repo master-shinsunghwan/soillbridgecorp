@@ -38,6 +38,16 @@ class ProductImageDownloadTests(unittest.TestCase):
             self.assertIsNone(catalog.download_remote_image('https://unlisted.example/image.jpg'))
             self.assertEqual(request.call_count, 1)
 
+    def test_extra_supplier_image_sources_are_https_only(self):
+        with patch.object(catalog, 'HTTPConnection') as plain, patch.object(catalog, 'HTTPSConnection') as tls:
+            tls.return_value.getresponse.return_value.__enter__.return_value.status = 404
+            for host in catalog.HTTPS_CATALOG_HOSTS:
+                catalog.download_remote_image(f'http://{host}/photo.jpg')
+                catalog.download_remote_image(f'https://{host}.invalid/photo.jpg')
+                catalog.download_remote_image(f'https://{host}/photo.jpg')
+            plain.assert_not_called()
+            self.assertEqual(tls.call_count, len(catalog.HTTPS_CATALOG_HOSTS))
+
 
 if __name__ == '__main__':
     unittest.main()

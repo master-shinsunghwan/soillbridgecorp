@@ -1,9 +1,11 @@
 from io import BytesIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import sys
 import unittest
+from zipfile import ZipFile
 
 from openpyxl import load_workbook
 from PIL import Image
@@ -55,6 +57,24 @@ class SupplierDownloadTests(unittest.TestCase):
         values = str(list(sheet.values))
         for private in ('한빛', '12345', '내부판매조건', '다른 상품'):
             self.assertNotIn(private, values)
+
+    def test_verified_ppt_image_fallback_respects_revision(self):
+        item = self.products[0]
+        item.update(code='EX-028', ex=True, model='A1', revision=0)
+        image = BytesIO()
+        Image.new('RGB', (160, 120), 'white').save(image, 'JPEG')
+        entry = dict(name=item['name'], model='A1', composition='', description='', revision=0,
+                     mainFiles=[], source=None, copy={}, count=1)
+        with ZipFile(self.config/'product_search_ppt_assets.zip', 'w') as z:
+            z.writestr('EX-028/product.json', json.dumps(entry))
+            z.writestr('EX-028/1.jpg', image.getvalue())
+        order = dict(self.form, scope='filtered', codes=['EX-028'])
+        row, = export.selected_rows(self.config, None, order)
+        self.assertEqual(row['image'], image.getvalue())
+        self.assertNotIn('curated', row)
+        item['revision'] = 1
+        row, = export.selected_rows(self.config, None, order)
+        self.assertIsNone(row['image'])
 
     def test_internal_filtered_order_and_stock(self):
         self.products[1].update(purchaseCost=None, individualBlocked=True, cartonFallback=True,

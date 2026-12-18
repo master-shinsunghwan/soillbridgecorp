@@ -25,6 +25,9 @@ EXTERNAL_IMAGE_HOSTS = frozenset({
     'innoview.co.kr', 'rodky125.diskn.com', 'cowins.linuxtest.net',
     'luce21.diskn.com', 'mapopasco.cafe24.com', 'img.ibottle.kr',
 })
+HTTPS_CATALOG_HOSTS = frozenset({
+    'ecimg.cafe24img.com', 'img.danuri.io', 'oasisprodproduct.edge.naverncp.com', 'srcommerce.co.kr',
+})
 
 
 def open_readonly(path):
@@ -148,7 +151,9 @@ def download_remote_image(source, *, max_bytes=8 * 1024 * 1024, timeout=5, allow
     try:
         for _ in range(3 if allow_redirects else 1):
             url = urlsplit(source)
-            if url.scheme not in connections or url.hostname not in EXTERNAL_IMAGE_HOSTS or url.username or url.password:
+            allowed = url.hostname in EXTERNAL_IMAGE_HOSTS or (
+                url.scheme == 'https' and url.hostname in HTTPS_CATALOG_HOSTS)
+            if url.scheme not in connections or not allowed or url.username or url.password:
                 return None
             connection, port = connections[url.scheme]
             remaining_time = deadline - monotonic()
