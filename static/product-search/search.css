@@ -396,3 +396,15 @@ main{max-width:1460px;margin:auto;padding:20px 2% 32px}
   .supplier-options small {font-size:12px}
   #supplier-submit {width:100%}
 }
+
+/* Keep the catalog's A price separate from delivery-inclusive proposal estimates. */
+.C .freight-info,.C #preview-rates {margin-top:8px;border-top:1px solid #dbe5f1}
+.C .freight-info summary,.C #preview-rates summary {color:#225699;cursor:pointer;font-size:13px;font-weight:650;padding:11px 0;line-height:1.4}
+.C .freight-info .shippingfacts {margin-top:0}
+.C .carton-total {display:block;text-align:right;margin:7px 0;font-size:13px;color:#184782;font-weight:700}
+#price-preview .pricetable {overflow-x:auto}
+#price-preview .pricetable table {width:100%;min-width:350px}
+#price-preview .pricetable :is(th,td) {font-size:12px;word-break:keep-all;padding:8px 4px;overflow-wrap:anywhere}
+#price-preview .pricetable th:first-child {width:22%}
+.C .singleprice small {font-size:12px;letter-spacing:-.35px}
+@media(max-width:420px){.C .singleprice small{font-size:11px}}

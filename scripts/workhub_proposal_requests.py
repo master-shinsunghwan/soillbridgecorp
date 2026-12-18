@@ -5,7 +5,7 @@ import re
 import unicodedata
 
 import workhub_product_search as catalog
-from workhub_product_search_export import DELIVERY_LABEL, clean_text, margin_percent, number, price_factor
+from workhub_product_search_export import DELIVERY_LABEL, clean_text, margin_percent, number, price_factor, reference_quote
 
 AMOUNT = r'\d[\d,]*(?:\.\d+)?(?:\s*[만천백]\s*(?:\d[\d,]*(?:\.\d+)?)?)*'
 RANGE = re.compile(rf'({AMOUNT})\s*원?\s*[~∼〜–—-]\s*({AMOUNT})\s*원?')
@@ -121,7 +121,7 @@ def prices(item, request):
     """Return delivery-inclusive VAT amount and the corresponding pre-tax amount."""
     if item.get('priceBlocked') or (request['delivery'] == '개별' and item.get('individualBlocked')):
         return None
-    quote = item.get('soilbridgeQuote') or {}
+    quote = reference_quote(item, request['tier'], request.get('marginBasis', 'cost')) or {}
     reference = quote.get('amount')
     raw = reference if reference is not None else (
         (item.get('importCost') or {}).get('unit') if item.get('ex') else item.get('purchaseCost'))

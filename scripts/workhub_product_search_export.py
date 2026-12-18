@@ -48,8 +48,16 @@ def price_factor(tier, anchored, basis='cost'):
     return cost * (100 + percent) / 100
 
 
+def reference_quote(item, tier, basis):
+    # Regular A prices start at purchase cost. Exclusive quotes already include A.
+    if (basis == 'cost' and tier == 15 and not item.get('ex')
+            and not item.get('priceBlocked') and number(item.get('purchaseCost'))):
+        return None
+    return item.get('soilbridgeQuote')
+
+
 def unit_supply(item, tier, delivery, basis='cost'):
-    quote = item.get('soilbridgeQuote')
+    quote = reference_quote(item, tier, basis)
     if quote is not None:
         base = quote.get('amount')
     elif item.get('priceBlocked'):
@@ -67,6 +75,8 @@ def unit_supply(item, tier, delivery, basis='cost'):
     if quote is not None and basis == 'cost' and tier == 15 and fee == 0:
         return base
     subtotal = Fraction(str(base)) * price_factor(tier, quote is not None, basis)
+    if quote is None and basis == 'cost' and tier == 15:
+        subtotal = math.ceil(subtotal / 100) * 100
     freight = Fraction(str(fee)) / Fraction(str(qty))
     return math.ceil((subtotal + freight) / 100) * 100
 

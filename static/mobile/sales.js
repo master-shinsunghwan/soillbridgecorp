@@ -77,7 +77,7 @@ const mobileSales=(()=>{
     show((stars?'즐겨찾기':'최근 본 상품')+' · '+list.length);
     if(!list.length)body.append(node('p',stars?'상품 상세에서 ☆ 즐겨찾기를 눌러 주세요.':'최근 본 상품이 없습니다.'));
     for(const {index:i} of list){
-      const row=box('library-line',card(i,money(catalog.quote(i).amount)));
+      const row=box('library-line',card(i,money(catalog.quote(i).amount)+' · 배송비 제외'));
       if(stars)row.append(button('★',async()=>{
         await catalog.favorite(i);if(panel.open)library(true);
       },'unstar'));
@@ -109,7 +109,7 @@ const mobileSales=(()=>{
         b.append(image(p.photo),node('strong',p.name));
         return box('compare-name',b,button('비교 빼기',()=>{catalog.toggleCompare(p.i);compare()}));
       });
-      addRow('제안가',p=>box('quote-cell',node('b',money(p.amount)),node('small',conditions(p))));
+      addRow('A단가',p=>box('quote-cell',node('b',money(p.amount)),node('small',conditions(p))));
       addRow('구성',p=>p.composition);
       addRow('모델',p=>p.model);
       addRow('개별 운임',p=>p.individual);
@@ -131,7 +131,7 @@ const mobileSales=(()=>{
         ...catalog.cards().items.map(x=>x.index),...catalog.results()])].filter(i=>!ids.includes(i));
       body.prepend(button('＋ 검색해서 추가',()=>jump(),'wide'));
       for(const i of candidates.slice(0,12)){
-        const choose=card(i,money(catalog.quote(i).amount),()=>{catalog.toggleCompare(i);compare()});
+        const choose=card(i,money(catalog.quote(i).amount)+' · 배송비 제외',()=>{catalog.toggleCompare(i);compare()});
         choose.append(node('b','＋ 담기'));body.append(choose);
       }
     }
@@ -281,7 +281,7 @@ const mobileSales=(()=>{
     }
     actions.append(button('제안함에서 공유',()=>open('share'),'primary'));
   }
-  async function share(ids){
+  async function share(ids,fromDraft){
     let v=show('카카오톡 영업지원');
     if(!ids.length){
       body.append(node('p','상품 상세에서 카톡 공유를 누르거나, 여러 상품을 제안함에 담아 함께 공유하세요.'));
@@ -290,7 +290,7 @@ const mobileSales=(()=>{
     }
     const products=ids.slice(0,50).map(catalog.product);
     const payload={items:ids.slice(0,50).map(i=>{
-      const {code,amount,delivery,vat}=catalog.quote(i);
+      const {code,amount,delivery,vat}=catalog.quote(i,fromDraft);
       return {code,amount,delivery,vat};
     }),details:true};
     if(ids.length>50||payload.items.some(x=>!(x.amount>0))){
@@ -308,6 +308,7 @@ const mobileSales=(()=>{
       [(n+1)+'. '+r.name,r.model&&!r.name.includes(r.model)?r.model:'',r.composition,
        '개당 '+money(r.amount)+' · '+conditions(r)].filter(Boolean).join('\n')).join('\n\n');
     const intro=box('share-head',node('strong','거래처 전달 문구'),button('문구 복사',()=>copy(text.value.trim())));
+    if(!fromDraft)body.append(node('small','A단가 · 배송비 제외 기준입니다. 선택한 배송비나 협의가를 반영하려면 제안함에서 공유하세요.'));
     body.append(intro,text,node('small','문구를 직접 수정할 수 있습니다. 링크의 상품 정보와 가격은 아래 미리보기와 같습니다.'));
     function showPhotos(){
       // Keep the existing link, edited copy, and scroll position while choosing files.
@@ -386,7 +387,7 @@ const mobileSales=(()=>{
       else if(key==='stock')await stock(ids?.[0]);
       else if(key==='links')await links();
       else if(key==='photos')photos(ids);
-      else if(key==='share')await share(ids||catalog.basket());
+      else if(key==='share')await share(ids||catalog.basket(),ids===undefined);
     }catch(e){report(e.message)}
   }
   return {init,open,refresh};

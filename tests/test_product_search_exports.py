@@ -26,10 +26,18 @@ class ProductSearchProposalExportTests(unittest.TestCase):
         self.assertEqual([unit_supply(regular, tier, '제외') for tier in (10, 15, 20)], [33000, 34500, 36000])
         self.assertEqual(unit_supply(regular, 15, '개별'), 37500)
         self.assertEqual(unit_supply(regular, 15, '카톤'), 35100)
-        anchored = {**regular, 'soilbridgeQuote': {'amount': 9500}}
+        anchored = {**regular, 'ex': True, 'soilbridgeQuote': {'amount': 9500}}
         self.assertEqual([unit_supply(anchored, tier, '제외') for tier in (10, 15, 20)], [9100, 9500, 10000])
         self.assertIsNone(unit_supply({**regular, 'individualBlocked': True}, 15, '개별'))
-        self.assertIsNone(unit_supply({**regular, 'soilbridgeQuote': {'amount': None}}, 15, '제외'))
+        self.assertIsNone(unit_supply({**regular, 'ex': True, 'soilbridgeQuote': {'amount': None}}, 15, '제외'))
+
+    def test_catalog_a_price_is_rounded_before_freight_and_exclusive_is_already_marked_up(self):
+        p = dict(purchaseCost=5700, soilbridgeQuote={'amount':9500}, individual=3000, carton=4100, qty=20)
+        self.assertEqual([unit_supply(p,15,d) for d in ('제외','개별','카톤')], [6600,9600,6900])
+        self.assertEqual([unit_supply(dict(p,ex=True),15,d) for d in ('제외','개별','카톤')], [9500,12500,9800])
+        self.assertEqual(unit_supply(dict(p,individualBlocked=True),15,'제외'),6600)
+        self.assertIsNone(unit_supply(dict(p,individualBlocked=True),15,'개별'))
+        self.assertEqual(unit_supply(dict(p,purchaseCost=None),15,'제외'),9500)
 
     def test_formats_include_only_selected_products_in_order(self):
         picture = BytesIO()
@@ -145,7 +153,7 @@ class ProductSearchProposalExportTests(unittest.TestCase):
             book.close()
 
     def test_catalog_approval_applies_to_excel_without_repricing_other_tiers(self):
-        item = dict(code='QA', name='상품', qty=5, purchaseCost=11100,
+        item = dict(code='QA', name='상품', qty=5, ex=True, purchaseCost=11100,
                     soilbridgeQuote={'amount': 12770}, individual=4500, carton=5500)
         section = [4, '(주)소일브릿지(SOILBRIDGE)\n\n신제품 추가', None]
         source = dict(sections=[section], spec='＊ 용량 : 1.5L', features='■ 유리 몸체',

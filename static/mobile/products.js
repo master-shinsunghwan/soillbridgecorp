@@ -46,14 +46,15 @@ onCatalogReady(()=>{
   }
   const lookup=new Map(products.map((p,i)=>[p.code,i]));
   const count=()=>proposalSelection.size;
-  function quote(i){
-    const p=products[i],deal=negotiation.saved.get(p.code);
-    const amount=deal?.amount??price(p),delivery=deal?.delivery??ship,vat=deal?.vat??negotiation.taxOf(p);
+  function quote(i,fromDraft=false){
+    const p=products[i],deal=fromDraft?negotiation.saved.get(p.code):null;
+    const amount=fromDraft?(deal?.amount??price(p)):catalogPrice(p);
+    const delivery=fromDraft?(deal?.delivery??ship):'제외',vat=deal?.vat??negotiation.taxOf(p);
     const title=displayName(p).replace(/※[^※\n]*※/g,'').trim();
     const text=[title,p.model,won(amount),vat?negotiation.taxLabel(vat):'',shippingLabel(delivery)+(delivery==='제외'?'':' 포함')].filter(Boolean).join(' · ');
     return {code:p.code,amount,delivery,vat,text};
   }
-  const items=()=>[...proposalSelection.values()].map(quote);
+  const items=()=>[...proposalSelection.values()].map(i=>quote(i,true));
   const tools=document.createElement('section');
   tools.id='mobile-tools';
   tools.innerHTML='<button id="draft-share">카톡 공유 · 링크</button><button id="draft-compare">상품 비교</button>'+
@@ -135,7 +136,7 @@ onCatalogReady(()=>{
   $('stock-item').onclick=()=>host.openTool('stock',[chosen]);
   $('check-stock').onclick=()=>ask([chosen],'재고');
   $('check-price').onclick=()=>ask([chosen],'단가');
-  $('draft-share').onclick=()=>host.openTool('share',[...proposalSelection.values()]);
+  $('draft-share').onclick=()=>host.openTool('share');
   $('draft-compare').onclick=()=>{
     if(!count()||count()>4){host.notice('상품을 1~4개 선택해 주세요.');return}
     compare.clear();
