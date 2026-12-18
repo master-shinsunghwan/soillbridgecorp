@@ -16,7 +16,9 @@
 :is(#deal-dialog,#ask-dialog) :is(.deal-switch,.ask-options) label:has(:checked) {border-color:var(--accent);background:var(--soft);color:var(--accent)}
 :is(#deal-dialog,#ask-dialog) :is(input[type=radio],input[type=checkbox]) {margin:0;accent-color:var(--accent);height:15px;width:15px;flex-shrink:0}
 .deal-hint,#ask-status {font-size:12px;color:#4a617c;margin:0;word-break:keep-all}
-#deal-rounding {margin-top:-8px}
+#deal-rounding {margin-top:-5px}
+#deal-saving {display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:6px 10px;margin-top:-3px;border-radius:7px;font-size:13px;background:#e5efff;color:var(--accent);font-variant-numeric:tabular-nums}
+#deal-saving strong {font-size:17px}
 #deal-results {font-variant-numeric:tabular-nums;min-width:0}
 .deal-prices {width:100%;table-layout:fixed;border-collapse:collapse}
 .deal-prices :is(td,th) {font-size:13px;padding:6px;text-align:right;background:#f5f8fd;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
@@ -26,7 +28,7 @@
 .deal-equation {font-size:12px;color:#425a76;line-height:1.4;padding:2px 4px 5px;word-break:keep-all}
 .deal-profit,.deal-line {display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:13px;padding:2px 4px}
 .deal-profit {border-radius:7px;padding:7px 10px;margin:3px 0 5px}
-.deal-profit strong {font-size:18px;margin-left:5px}
+.deal-profit strong {font-size:20px;font-weight:750}
 .deal-profit.good {background:#ddf6ed;color:#00624b}
 .deal-profit.low {background:#fff3d6;color:#805100}
 .deal-profit.loss,.deal-warning {background:#ffe8ea;color:#9a2030}

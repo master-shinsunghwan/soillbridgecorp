@@ -55,19 +55,20 @@ const negotiation = (() => {
     if(!Number.isFinite(base)||base<=0)return {error:'선택한 기준의 책정가를 확인해 주세요.'};
     const input=$(mode==='discount'?'deal-discount':'deal-amount');
     const quantity=$('deal-qty').valueAsNumber, basis=$('deal-basis').value, target=$('deal-target').valueAsNumber;
-    const fail=error=>({original,error});
+    const fail=(error,difference)=>({original,error,difference});
     if(!input.validity.valid)return fail(mode==='discount'?'할인율은 0~99.99%까지 소수점 두 자리로 입력해 주세요.':'협의 단가를 1원 이상 정수로 입력해 주세요.');
-    if(!$('deal-qty').validity.valid)return fail('예상 수량은 1~10,000,000개까지 정수로 입력해 주세요.');
-    if(!$('deal-target').validity.valid)return fail('목표 마진율은 0~'+(basis==='sale'?'99.99':'100')+'%까지 소수점 두 자리로 입력해 주세요.');
     const inputValue=input.valueAsNumber;
     // A zero discount must preserve the original. Cap rounding at the original price.
     const amount=mode==='amount'?inputValue:Math.min(base,Math.ceil(base*(10000-Math.round(inputValue*100))/1000000)*100);
     if(amount<1||amount>1e10)return fail('협의 단가를 확인해 주세요.');
+    const difference=base-amount;
+    if(!$('deal-qty').validity.valid)return fail('예상 수량은 1~10,000,000개까지 정수로 입력해 주세요.',difference);
+    if(!$('deal-target').validity.valid)return fail('목표 마진율은 0~'+(basis==='sale'?'99.99':'100')+'%까지 소수점 두 자리로 입력해 주세요.',difference);
     const agreed=amounts(amount,vat,tax);
     const raw=item.ex?item.importCost?.unit:item.purchaseCost;
     const estimate=!(Number.isFinite(raw)&&raw>0);
     const cost=estimate?merchandise(item,baseline.rate,baseline.basis).cost:raw;
-    if(!(cost>0))return fail('매입원가 확인이 필요합니다.');
+    if(!(cost>0))return fail('매입원가 확인이 필요합니다.',difference);
     const freight=fee/pack;
     // Keep every calculation on the source cost's VAT basis. Exclude freight from both margin denominators.
     const revenue=(tax==='별도'?agreed.net:agreed.gross)-freight;
@@ -79,7 +80,7 @@ const negotiation = (() => {
     return {original,agreed,amount,vat,mode,delivery,basis,target,quantity,source,inputValue,
       baseline,tax,freight,cost,estimate,cap,required,minimum,profit,profitTotal:profit*quantity,
       costRate:profit/cost*100,saleRate:revenue>0?profit/revenue*100:null,
-      difference:base-amount,discount:(base-amount)*100/base};
+      difference,discount:difference*100/base};
   }
 
   function render() {
@@ -89,6 +90,8 @@ const negotiation = (() => {
     $('deal-target').max=$('deal-basis').value==='sale'?'99.99':'100';
     $('deal-rounding').textContent=byRate?'할인 후 100원 단위 올림 · 기존가 이내':'입력한 금액 그대로 적용';
     const d=values(), tax=taxOf(item);
+    $('deal-saving').hidden=!byRate;
+    $('deal-saving-value').textContent=byRate&&Number.isFinite(d.difference)?money(d.difference):'—';
     const line=(label,v)=>'<div class="deal-line"><span>'+label+'</span><b>'+v+'</b></div>';
     const amountsRow=(label,pair)=>'<tr><th scope="row">'+label+'</th><td>'+won(pair.net)+'</td><td>'+won(pair.gross)+'</td></tr>';
     const prices=d.original?'<table class="deal-prices"><thead><tr><th>개당 단가</th><th>부가세 별도</th><th>부가세 포함</th></tr></thead><tbody>'+
@@ -114,9 +117,10 @@ const negotiation = (() => {
     const loss=d.profit<0, unmet=d.required>0;
     const change=d.difference<0?'인상':'할인';
     $('deal-results').innerHTML=prices+
-      '<div class="deal-delta">'+money(Math.abs(d.difference))+' '+change+' · 실제 '+change+'율 '+percent(Math.abs(d.discount))+'</div>'+
-      '<div class="deal-profit '+(loss?'loss':unmet?'low':'good')+'"><b>'+(loss?'손실 예상':unmet?'목표 미달':'목표 충족')+
-      '</b><span>개당 이익 <strong>'+money(d.profit)+'</strong></span></div>'+
+      '<div class="deal-delta">'+(byRate?'':money(Math.abs(d.difference))+' '+change+' · ')+
+      '실제 '+change+'율 '+percent(Math.abs(d.discount))+'</div>'+
+      '<div class="deal-profit '+(loss?'loss':unmet?'low':'good')+'"><b>'+(loss?'개당 손실':'개당 이익')+
+      '</b><strong>'+money(d.profit)+'</strong></div>'+
       '<div class="deal-equation">협의가 '+money(tax==='별도'?d.agreed.net:d.agreed.gross)+
       ' − '+(d.estimate?'추정 원가 ':'매입가 ')+money(d.cost)+' − 운임 '+money(d.freight)+'</div>'+
       line('예상 총이익 ('+d.quantity.toLocaleString('ko-KR')+'개)',money(d.profitTotal))+

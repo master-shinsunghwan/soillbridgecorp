@@ -47,6 +47,7 @@
             <label><input type="radio" name="dealMode" value="amount">협의가 입력</label>
           </div>
           <label id="discount-line">네고 할인율 (%)<input id="deal-discount" type="number" min="0" max="99.99" step="0.01" inputmode="decimal" required></label>
+          <output id="deal-saving" for="deal-discount deal-source deal-vat deal-ship" aria-atomic="true"><b>개당 할인 금액</b><strong id="deal-saving-value"></strong></output>
           <label id="requested-line" hidden>협의 단가 (원)<input id="deal-amount" type="number" min="1" max="10000000000" step="1" inputmode="numeric" required></label>
           <div id="deal-rounding" class="deal-hint"></div>
           <label>예상 수량 (개)<input id="deal-qty" type="number" min="1" max="10000000" step="1" inputmode="numeric" required></label>
