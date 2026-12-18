@@ -153,12 +153,12 @@ main{max-width:1460px;margin:auto;padding:20px 2% 32px}
 .C .builder-heading h1 {font-size:clamp(24px,2.45vw,36px);font-weight:800;line-height:1.22}
 #mail-request {text-decoration:none;white-space:nowrap;padding-inline:16px;font-weight:650}
 #mail-request:hover,.search-tools button:hover,.formats button:hover {background:var(--quote-blue-cell);border-color:var(--accent);color:var(--accent);filter:none}
-.builder {display:grid;flex:1;min-height:0;grid-template-columns:minmax(0,1.72fr) minmax(300px,1fr);gap:clamp(16px,2.1vw,36px)}
+.builder {display:grid;flex:1;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,2.1vw,36px)}
 .catalog,#results {display:flex;flex-direction:column;min-width:0;min-height:0}
-.catalog {overflow:auto}
-.search-tools {display:grid;grid-template-columns:minmax(165px,1fr) minmax(112px,21%) auto auto;gap:9px;padding:3px 2px;font-size:14px}
+.catalog {overflow:auto;container-type:inline-size}
+.search-tools {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:9px;padding:3px 2px;font-size:14px}
 .search-tools button {white-space:nowrap;justify-content:center;gap:6px}
-.search-tools .keyword {padding:0;gap:0}
+.search-tools .keyword {grid-column:1/-1;min-height:40px;padding:0;gap:0}
 .keyword:focus-within {border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .keyword button {padding:0 10px;min-height:38px;border:0;font-size:17px}
 .keyword input {width:100%;border:0;outline:none;min-width:0;padding:9px 6px 9px 0;font-weight:450;background:transparent}
@@ -203,7 +203,7 @@ main{max-width:1460px;margin:auto;padding:20px 2% 32px}
 .result-selection input:checked+.ico {--glyph:url(icons/check.svg);color:white}
 .result-pages {margin:0;padding:9px 2px 2px;color:#53617a;border-top:1px solid var(--line)}
 .result-pages button {padding:5px 12px;font-weight:580}
-#draft-slot {min-height:0}
+#draft-slot {min-height:0;min-width:0}
 #draft {display:flex;flex-direction:column;height:100%;padding:clamp(14px,1.65vw,26px);background:#f2f7ff;border:1px solid #b3c8e7;border-radius:12px;overflow:auto}
 .draft-heading {padding-bottom:10px;gap:10px}
 .draft-heading .ico {color:var(--accent);font-size:22px}
@@ -289,11 +289,18 @@ main{max-width:1460px;margin:auto;padding:20px 2% 32px}
   #preview-add {padding:3px 7px}
   #draft {padding:8px 12px}
 }
-@media(max-width:1150px){
-  .search-tools {grid-template-columns:minmax(120px,1fr) auto auto}
-  .keyword {grid-column:1/-1}
-  .search-tools .keyword {min-height:40px}
-  .builder {grid-template-columns:minmax(0,1.65fr) minmax(290px,1fr)}
+@media(min-width:761px){
+  @container (min-width:601px){
+    .search-tools {grid-template-columns:minmax(165px,1fr) minmax(112px,21%) auto auto}
+    .search-tools .keyword {grid-column:auto}
+  }
+  @container (max-width:460px){
+    .search-tools {gap:6px}
+    .search-tools button,.search-tools select {font-size:13px;padding:6px 8px}
+    .C .result-product .listitem {grid-template-columns:56px minmax(0,1fr);padding:8px 4px;gap:9px}
+    .C .result-product .singleprice {min-width:0;padding:6px 4px}
+    .result-selection {padding:0 5px 0 7px}
+  }
 }
 @media(max-width:760px){
   #main {min-height:480px;padding:0 10px 10px}
@@ -340,7 +347,8 @@ main{max-width:1460px;margin:auto;padding:20px 2% 32px}
 }
 @media(min-width:1330px) and (min-height:800px){
   .C .builder-heading h1 {font-size:40px}
-  .search-tools,#mail-request,.selection-line {font-size:17px}
+  #mail-request,.selection-line {font-size:17px}
+  @container (min-width:700px){.search-tools {font-size:17px}}
   .search-tools :is(select,button),#mail-request,.offer-terms select {min-height:50px}
   .C .listname b,.C .singleprice b {font-size:20px}
   .C .listname small,.page-selection,.draft-show small,.offer-terms label,.offer-terms select {font-size:16px}

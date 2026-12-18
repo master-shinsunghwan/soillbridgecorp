@@ -52,7 +52,14 @@ class ProposalBuilderTests(unittest.TestCase):
                 page.route("**/*", handle)
                 page.goto("http://catalog.test/product-search")
                 find = page.locator
+
+                def check_halves(right):
+                    left_width = find(".catalog").bounding_box()["width"]
+                    self.assertAlmostEqual(left_width, find(right).bounding_box()["width"], delta=1)
+                    self.assertTrue(find(".catalog").evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
+
                 expect(find("#make-proposal")).to_be_disabled()
+                check_halves("#draft")
                 # Inspect the second page without putting anything into the proposal.
                 find(".result-pages button").last.click()
                 find(".singleprice").last.click()
@@ -165,6 +172,10 @@ class ProposalBuilderTests(unittest.TestCase):
                 find("#margin-custom").fill("13")
                 find(".draft-show").first.click()
                 expect(find("#draft-slot #product-detail")).to_be_visible()
+                check_halves("#product-detail")
+                page.set_viewport_size({"width": 900, "height": 810})
+                check_halves("#product-detail")
+                page.set_viewport_size({"width": 1320, "height": 810})
                 expect(find(".gift-table tbody td")).to_have_text(["21,000원", "23,100원", "네고"])
                 find(".gift-table button").click()
                 expect(find("#deal-results")).to_contain_text("23,100원")
