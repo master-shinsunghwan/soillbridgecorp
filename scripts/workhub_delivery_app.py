@@ -11218,15 +11218,11 @@ HTML = r"""<!doctype html>
       </header>
 
       <section id="catalogWorkflowWorkspace" class="catalog-workflow" aria-label="상품 검색 및 제안서 만들기" hidden>
-        <div id="catalogWorkflowTabs" class="catalog-workflow-tabs" role="tablist" aria-label="상품 업무 선택">
-          <button id="catalogSearchTab" type="button" role="tab" aria-selected="true" aria-controls="productSearchWorkspace" data-catalog-view="productSearch">상품 검색</button>
-          <button id="catalogProposalTab" type="button" role="tab" aria-selected="false" aria-controls="proposalRequestWorkspace" tabindex="-1" data-catalog-view="proposalRequest">제안서 만들기</button>
+        <div id="productSearchWorkspace">
+          <iframe id="productSearchFrame" title="상품 제안서 만들기" data-src="/product-search"></iframe>
         </div>
-        <div id="productSearchWorkspace" role="tabpanel" aria-labelledby="catalogSearchTab">
-          <iframe id="productSearchFrame" title="상품 검색" data-src="/product-search"></iframe>
-        </div>
-        <div id="proposalRequestWorkspace" role="tabpanel" aria-labelledby="catalogProposalTab" hidden>
-          <iframe id="proposalRequestFrame" title="제안서 만들기" data-src="/proposal-request"></iframe>
+        <div id="proposalRequestWorkspace" hidden>
+          <iframe id="proposalRequestFrame" title="요청 메일과 제출 양식" data-src="/proposal-request"></iframe>
         </div>
       </section>
       <section id="catalogWorkspace" style="display:none;height:calc(100vh - 100px);min-height:500px"><iframe id="catalogFrame" title="상품 제안서 · 품절 관리" style="width:100%;height:100%;border:0" ></iframe></section>
@@ -26283,7 +26279,6 @@ ${kind} 안내드립니다.
     }
 
     const catalogWorkflowModes = ["productSearch", "proposalRequest"];
-    const catalogWorkflowTabs = [...document.querySelectorAll("#catalogWorkflowTabs [role=tab]")];
     let activeCatalogTab = "productSearch";
 
     function syncCatalogWorkflow(mode) {
@@ -26291,18 +26286,32 @@ ${kind} 안내드립니다.
       document.querySelector("#catalogWorkflowWorkspace").hidden = !open;
       if (!open) return;
       activeCatalogTab = mode;
-      for (const tab of catalogWorkflowTabs) {
-        const selected = tab.dataset.catalogView === mode;
-        tab.setAttribute("aria-selected", String(selected));
-        tab.tabIndex = selected ? 0 : -1;
-        const panel = document.getElementById(tab.getAttribute("aria-controls"));
-        panel.hidden = !selected;
-        if (selected) {
-          const frame = panel.querySelector("iframe");
-          if (!frame.hasAttribute("src")) frame.src = frame.dataset.src;
-        }
+      // Switch in place to preserve the basket, filters and unsaved request form.
+      for (const view of catalogWorkflowModes) {
+        const panel = document.getElementById(view + "Workspace");
+        panel.hidden = view !== mode;
+        if (panel.hidden) continue;
+        const frame = panel.querySelector("iframe");
+        if (!frame.hasAttribute("src")) frame.src = frame.dataset.src;
       }
     }
+
+    window.addEventListener("message", event => {
+      if (event.origin !== location.origin || event.data?.type !== "catalog-switch") return;
+      const current = document.getElementById(activeCatalogTab + "Frame");
+      if (event.source !== current.contentWindow || current.closest("[hidden]")) return;
+      const next = activeCatalogTab === "productSearch" ? "proposalRequest" : "productSearch";
+      const frame = document.getElementById(next + "Frame");
+      const codes = event.data.codes;
+      if (next === "productSearch" && Array.isArray(codes) && codes.length) {
+        // Only pass codes. The search frame calculates prices with its own current terms.
+        const send = () => frame.contentWindow.postMessage({type:"catalog-add", codes}, location.origin);
+        if (frame.hasAttribute("src") && frame.contentDocument?.readyState === "complete") send();
+        else frame.addEventListener("load", send, {once:true});
+      }
+      showWorkspace(next);
+      frame.focus();
+    });
 
     function setActiveNav(mode) {
       const subtitle = document.querySelector(".subtitle");
@@ -26895,20 +26904,6 @@ ${kind} 안내드립니다.
         openModal(mode);
       });
     });
-    for (const [index, tab] of catalogWorkflowTabs.entries()) {
-      tab.addEventListener("click", () => showWorkspace(tab.dataset.catalogView));
-      tab.addEventListener("keydown", (event) => {
-        const last = catalogWorkflowTabs.length - 1;
-        const destinations = {Home: 0, End: last, ArrowLeft: index === 0 ? last : index - 1,
-          ArrowRight: index === last ? 0 : index + 1};
-        if (!Object.hasOwn(destinations, event.key)) return;
-        event.preventDefault();
-        const next = catalogWorkflowTabs[destinations[event.key]];
-        showWorkspace(next.dataset.catalogView);
-        next.focus();
-      });
-    }
-
     document.querySelectorAll("[data-view]").forEach((button) => {
       button.addEventListener("click", () => {
         const companyGroup = document.querySelector("#companyNavGroup");

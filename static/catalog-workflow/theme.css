@@ -42,16 +42,21 @@
 #catalogWorkflowNav.active .nav-label svg {
   color: var(--quote-blue);
 }
-.catalog-workflow-title {
-  font-family: var(--quote-font);
-  color: var(--quote-title);
+/* The active pane supplies its own heading. Keep the global search and account controls. */
+.topbar:has(.catalog-workflow-title) .title-wrap { display:none }
+@media(min-width:761px) {
+  .topbar:has(.catalog-workflow-title) { grid-template-columns:minmax(200px,390px) auto }
+  .topbar:has(.catalog-workflow-title) .top-tools { justify-self:end }
 }
+body.standalone .topbar:has(.catalog-workflow-title) { display:none }
+body:has(.catalog-workflow:not([hidden])) .floating-messenger:not(.open) { bottom:6px; right:6px }
+body:has(.catalog-workflow:not([hidden])) .floating-messenger-fab { width:44px; height:44px }
 .catalog-workflow {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  height: calc(100dvh - 100px);
+  grid-template-rows: minmax(0, 1fr);
+  flex:1;
   min-height: 360px;
-  margin: 12px 16px 0;
+  margin: 12px 16px 14px;
   overflow: hidden;
   border: 1px solid var(--quote-divider);
   border-radius: 10px;
@@ -61,41 +66,7 @@
 .catalog-workflow[hidden], .catalog-workflow [hidden] {
   display: none;
 }
-.catalog-workflow-tabs {
-  display: flex;
-  gap: 8px;
-  padding: 8px 14px 0;
-  border-bottom: 1px solid var(--quote-rule);
-  background: #fff;
-}
-.catalog-workflow-tabs button {
-  margin-bottom: -1px;
-  min-height: 40px;
-  padding: 7px 15px 9px;
-  border: 1px solid var(--quote-divider);
-  border-radius: 6px 6px 0 0;
-  background: var(--quote-neutral);
-  color: var(--quote-muted);
-  font: 650 14px/1.4 var(--quote-font);
-  cursor: pointer;
-}
-.catalog-workflow-tabs button[aria-selected="true"] {
-  border-color: var(--quote-rule);
-  border-bottom-color: var(--quote-blue-header);
-  background: var(--quote-blue-header);
-  color: var(--quote-blue);
-}
-.catalog-workflow-tabs button[data-catalog-view="proposalRequest"][aria-selected="true"] {
-  border-bottom-color: var(--quote-green-header);
-  background: var(--quote-green-header);
-  color: var(--quote-green);
-}
-.catalog-workflow-tabs button:focus-visible {
-  position: relative;
-  outline: 2px solid var(--quote-blue);
-  outline-offset: 2px;
-}
-.catalog-workflow [role="tabpanel"] {
+.catalog-workflow > div {
   min-width: 0;
   min-height: 0;
 }
@@ -106,8 +77,7 @@
   border: 0;
 }
 @media (max-width: 700px) {
-  .catalog-workflow { margin: 8px 8px 0; }
-  .catalog-workflow-tabs { padding-inline: 8px; }
+  .catalog-workflow { margin: 6px 8px 8px; }
 }
 
 .margin-control { display: grid; gap: 4px; align-content: start; min-width: 0; }

@@ -16,6 +16,9 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px clamp(12px, 2.5vw, 30px)
 h1, h2 { color: var(--quote-title); font-size: 22px; line-height: 1.3; margin: 0 0 18px; }
 h3 { color: var(--quote-title); font-size: 16px; margin: 0; }
 p { margin: 0; }
+nav { display: flex; align-items: baseline; gap: 8px 24px; flex-wrap: wrap; }
+#back-search { display: inline-flex; gap: 6px; align-items: center; color: var(--quote-title); font-weight: 700; text-decoration: none; }
+#back-search:hover { text-decoration: underline; }
 nav ol { padding: 0; margin: 0 0 16px; list-style: none; display: flex; flex-wrap: wrap; gap: 8px 22px; color: var(--muted); }
 nav li { padding: 4px 0; border-bottom: 2px solid transparent; }
 nav [aria-current] { color: var(--primary); font-weight: 700; border-color: var(--primary); }

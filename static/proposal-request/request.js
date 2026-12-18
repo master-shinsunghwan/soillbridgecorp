@@ -16,6 +16,11 @@ const fields = {
   phone: '연락처', email: '이메일', formula: '기존 수식 유지',
 };
 const stages = ['intake', 'confirmation', 'recommendations', 'review'];
+const embedded = window.parent !== window;
+if (embedded) $('back-search').onclick = event => {
+  event.preventDefault();
+  window.parent.postMessage({type:'catalog-switch'}, location.origin);
+};
 const state = {templates: [], template: '', terms: null, parsedMail: '', groups: [], suppliers: [],
   band: 0, shown: 15, selected: new Map()};
 
@@ -214,7 +219,13 @@ function showCandidates() {
         '</td></tr>').join('') + '</tbody></table></div>' : '<p>이 구간에서 조건에 맞는 상품을 찾지 못했습니다.</p>') +
     (group.items.length > state.shown ? '<div class="bar"><button id="show-more" class="secondary" type="button">후보 더 보기</button></div>' : '') +
     '<div class="actions"><button id="change-terms" class="secondary" type="button">요청 조건 수정</button>' +
-    '<button id="check-selected" type="button"' + (state.selected.size ? '' : ' disabled') + '>선택 상품 검토</button></div>';
+    (embedded ? '<button id="add-to-proposal" type="button" class="secondary"' + (state.selected.size ? '' : ' disabled') +
+      '>기본 제안서에 담기</button>' : '') +
+    '<button id="check-selected" type="button"' + (state.selected.size ? '' : ' disabled') + '>제출 양식으로 검토</button></div>' +
+    (embedded ? '<p class="muted">기본 제안서에 담으면 상품 검색 화면의 마진율과 배송 조건으로 제안가를 다시 계산합니다.</p>' : '');
+  if (embedded) $('add-to-proposal').onclick = () => {
+    window.parent.postMessage({type:'catalog-switch', codes:[...state.selected.keys()]}, location.origin);
+  };
   $('results').querySelector('[name=displayBand]').onchange = (event) => {
     state.band = Number(event.target.value);
     state.shown = 15;
@@ -236,6 +247,7 @@ function showCandidates() {
       notice();
       $('count').textContent = selectedCount();
       $('check-selected').disabled = !state.selected.size;
+      if (embedded) $('add-to-proposal').disabled = !state.selected.size;
     };
   });
   if ($('show-more')) $('show-more').onclick = () => { state.shown += 15; showCandidates(); };

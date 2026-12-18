@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>상품 검색 · 소일브릿지</title>
+  <title>상품 제안서 만들기 · 소일브릿지</title>
   <link rel="stylesheet" href="/static/catalog-workflow/theme.css">
   <link rel="stylesheet" href="/static/product-search/search.css">
   <script defer src="/static/product-search/jszip.min.js"></script>
@@ -13,6 +13,25 @@
 </head>
 <body class="C">
   <main id="main"></main>
+  <dialog class="dialog" id="product-detail" aria-label="상품 상세">
+    <header><b>상품 상세</b>
+      <button type="button" id="detail-select"></button>
+      <form method="dialog"><button>닫기</button></form>
+    </header>
+    <div id="detail-content"></div>
+  </dialog>
+  <dialog class="dialog" id="mobile-draft" aria-label="제안 상품 및 조건">
+    <form method="dialog"><button>상품 목록으로</button></form>
+  </dialog>
+  <dialog class="dialog" id="proposal-dialog" aria-labelledby="format-title">
+    <header><b id="format-title">제안서 만들기</b><form method="dialog"><button>닫기</button></form></header>
+    <p id="format-summary"></p>
+    <div class="formats">
+      <button type="button" data-export="xlsx"><i class="ico spreadsheet"></i>엑셀 제안서<small>상품별 사진과 상세 사양</small></button>
+      <button type="button" data-export="pptx"><i class="ico slides"></i>PPT 제안서<small>상품별 소개 슬라이드</small></button>
+    </div>
+    <p id="format-status" role="status"></p>
+  </dialog>
   <dialog class="dialog" id="supplier-dialog" aria-labelledby="supplier-title">
     <header>
       <b id="supplier-title">업체별 리스트 다운로드</b>
