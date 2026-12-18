@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f7fb">
   <title>소일브릿지 · 모바일 업무자동화</title>
+  <link rel="manifest" href="/static/mobile/app.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/mobile/icon-180.png">
+  <meta name="apple-mobile-web-app-title" content="소일브릿지">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="/static/mobile/install.css">
+  <script defer src="/static/mobile/install.js"></script>
   <link rel="stylesheet" href="/static/mobile/mobile.css">
   <script defer src="/static/mobile/home.js"></script>
 </head>
@@ -57,6 +64,7 @@
 </nav>
 <dialog id="settings">
   <div class="row"><h2>내 메뉴</h2><button data-close aria-label="닫기">×</button></div>
+  <details id="install-guide" hidden></details>
   <a href="/?layout=pc">PC 화면으로 보기</a>
   <a href="/">모바일 홈 새로고침</a>
   <a href="/logout" id="logout">로그아웃</a>

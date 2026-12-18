@@ -1,0 +1,12 @@
+#install-guide[hidden], #install-guide button[hidden] {display:none}
+#install-guide {font-size:15px; color:#173862; line-height:1.55; text-align:left; word-break:keep-all}
+#install-guide summary {display:flex; min-height:48px; align-items:center; gap:10px; cursor:pointer; font-weight:700; list-style:none}
+#install-guide summary::-webkit-details-marker {display:none}
+#install-guide summary img {width:28px; height:28px; border-radius:7px}
+#install-guide summary::after {content:"＋"; margin-left:auto; font-size:19px; color:#2056aa}
+#install-guide[open] summary::after {content:"−"}
+#install-guide p {margin:6px 0 12px; font-size:14px; color:#435773}
+#install-guide strong {color:#1c4f95}
+#install-guide button {width:100%; min-height:44px; border:0; border-radius:9px; margin:4px 0 10px; font-weight:700; font-size:15px; color:white; background:#2056aa; cursor:pointer}
+#settings #install-guide {border-bottom:1px solid #dce5f0}
+.login-panel #install-guide {margin-top:14px; padding:0 12px; border-radius:10px; background:#eff5ff}

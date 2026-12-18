@@ -200,3 +200,82 @@ class MobileTests(unittest.TestCase):
             self.assertIsNone(self.app.current_user_from_token(self.token))
             self.assertEqual(errors,[])
             browser.close()
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "Playwright is optional")
+    def test_admin_select_by_login_name_and_first_button_without_saving(self):
+        from playwright.sync_api import sync_playwright, Error, expect
+        users = [dict(id=i, username=f"member{i}", display_name=f"직원 {i}", active=i==1,
+                      role="admin" if i==1 else "user", permissions=list(self.app.ALL_PERMISSIONS))
+                 for i in (1,2)]
+        html = self.app.render_app_html(users[0])
+        writes = []
+        def serve(route):
+            request = route.request
+            path = request.url.split("workhub.test",1)[-1].split("?",1)[0]
+            if request.method != "GET":
+                writes.append(path)
+                return route.abort()
+            if path == "/":
+                return route.fulfill(content_type="text/html; charset=utf-8",body=html)
+            if path == "/api/users":
+                return route.fulfill(json={"users":users,"deleted_users":[users[1]]})
+            if path.startswith("/static/") and (ROOT/path[1:]).is_file():
+                return route.fulfill(path=str(ROOT/path[1:]))
+            if path.startswith("/lucide/"):
+                return route.fulfill(content_type="application/javascript",body=self.app.LUCIDE_FALLBACK_JS)
+            return route.fulfill(json={})
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(executable_path=os.getenv("WORKHUB_TEST_BROWSER"))
+            except Error:
+                if os.getenv("WORKHUB_TEST_BROWSER"):
+                    raise
+                self.skipTest("Install Chromium or set WORKHUB_TEST_BROWSER")
+            for width in (1366,390,320):
+                page = browser.new_page(viewport={"width":width,"height":810})
+                page.set_default_timeout(3000)
+                page.route("**/*",serve)
+                page.goto("http://workhub.test/?layout=pc&view=userAdmin")
+                table=page.locator(".admin-table:has(#userAdminBody)")
+                first, second = [table.locator(f'tr[data-user-id="{i}"]') for i in (1,2)]
+                first.wait_for()
+                self.assertEqual(table.locator("th").first.inner_text(),"권한 수정")
+                self.assertEqual(first.locator("td").first.inner_text(),"권한 수정")
+                for row in (first,second):
+                    self.assertTrue(row.evaluate("""row=>{
+                      const area=row.closest('.admin-table-wrap').getBoundingClientRect();
+                      return [...row.cells].slice(0,3).every(cell=>cell.getBoundingClientRect().right<=area.right+1);
+                    }"""),width)
+                first.get_by_role("button",name="member1",exact=True).click()
+                self.assertEqual(page.locator("#userAdminId").input_value(),"1")
+                expect(page.locator("#userAdminUsername")).to_be_in_viewport()
+                second.get_by_role("button",name="직원 2",exact=True).click()
+                self.assertEqual(page.locator("#userAdminId").input_value(),"2")
+                self.assertFalse(page.locator("#userAdminActive").is_checked())
+                self.assertEqual(page.locator("#userAdminDisplayName").input_value(),"직원 2")
+                first.get_by_role("button",name="권한 수정",exact=True).press("Enter")
+                self.assertEqual(page.locator("#userAdminId").input_value(),"1")
+                self.assertTrue(first.locator('[data-user-delete]').is_disabled())
+                self.assertEqual(page.locator("#userAdminDeletedBody button").count(),0)
+                page.close()
+            self.assertEqual(writes,[])
+            browser.close()
+
+    def test_install_metadata_and_icons_available_before_login_and_after(self):
+        manifest="/static/mobile/app.webmanifest"
+        for url,cookie in [("/login",""),("/",self.cookie)]:
+            status,page,_=self.request(url,cookie=cookie)
+            self.assertEqual(status,200)
+            self.assertTrue(('rel="manifest" href="'+manifest+'"').encode() in page)
+            self.assertTrue(b'rel="apple-touch-icon"' in page)
+        status,content,headers=self.request(manifest,cookie="")
+        self.assertEqual(status,200)
+        self.assertEqual(headers.get_content_type(),"application/manifest+json")
+        doc=json.loads(content)
+        self.assertEqual((doc["start_url"],doc["scope"],doc["display"]),("/","/","standalone"))
+        images={int(i["sizes"].split("x")[0]):i["src"] for i in doc["icons"]}
+        for size in (180,192,512):
+            path=images[size] if size!=180 else "/static/mobile/icon-180.png"
+            status,image,headers=self.request(path,cookie="")
+            self.assertEqual((status,headers.get_content_type()),(200,"image/png"))
+            self.assertEqual(image[16:24],size.to_bytes(4,"big")*2)

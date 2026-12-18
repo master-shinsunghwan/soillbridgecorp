@@ -4366,6 +4366,37 @@ HTML = r"""<!doctype html>
       font-weight: 850;
       cursor: pointer;
     }
+    #userAdminBody .account-choice {
+      display: block;
+      width: 100%;
+      min-height: 34px;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      color: #174f9f;
+      font: inherit;
+      font-weight: 750;
+      text-align: left;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-color: #95b8e6;
+      cursor: pointer;
+    }
+    #userAdminBody .account-choice:is(:hover,:focus-visible) { text-decoration-color: currentColor; }
+    #userAdminBody tr.selected-account td { background: #eaf3ff; }
+    #userAdminBody tr.selected-account td:first-child { box-shadow: inset 3px 0 #2056aa; }
+    #userAdminBody .admin-action[data-user-edit] { padding: 0 9px; color: #174f9f; border-color: #aac5e8; }
+    #userAdminBody td:nth-child(5) { white-space: normal; min-width: 250px; max-width: 360px; }
+    #userAdminUsername { scroll-margin-top: 44px; }
+    @media (max-width: 720px) {
+      .admin-table:has(#userAdminBody) :is(td,th):nth-child(-n+3) { padding-inline: 4px; }
+      #userAdminBody .admin-action[data-user-edit] {
+        white-space: normal; word-break: keep-all; width: 60px; padding: 3px; min-height: 40px; height: auto;
+      }
+      #userAdminBody .account-choice {
+        max-width: clamp(56px, 18vw, 110px); white-space: normal; overflow-wrap: anywhere; min-height: 40px;
+      }
+    }
     .admin-action.danger {
       border-color: #fecaca;
       color: #b42318;
@@ -14326,6 +14357,7 @@ HTML = r"""<!doctype html>
     function resetUserAdminForm() {
       if (!userAdminId) return;
       userAdminId.value = "";
+      userAdminBody?.querySelector(".selected-account")?.classList.remove("selected-account");
       userAdminUsername.value = "";
       userAdminUsername.disabled = false;
       userAdminDisplayName.value = "";
@@ -14380,15 +14412,15 @@ HTML = r"""<!doctype html>
         return;
       }
       userAdminBody.innerHTML = userAccounts.map((user) => `
-        <tr data-user-id="${user.id}">
-          <td>${escapeHtml(user.username)}</td>
-          <td>${escapeHtml(user.display_name)}</td>
+        <tr data-user-id="${user.id}" class="${String(user.id) === userAdminId.value ? "selected-account" : ""}">
+          <td><button class="admin-action" type="button" data-user-edit="${user.id}">${user.active ? "권한 수정" : "승인/권한 수정"}</button></td>
+          <td><button class="account-choice" type="button" data-user-edit="${user.id}">${escapeHtml(user.username)}</button></td>
+          <td><button class="account-choice" type="button" data-user-edit="${user.id}">${escapeHtml(user.display_name || user.username)}</button></td>
           <td>${roleText(user.role)}</td>
           <td>${(user.permissions || []).map((permission) => permissionLabel(permission)).join(", ")}</td>
           <td>${user.active ? "사용" : (user.approved_at ? "중지" : "승인대기")}</td>
           <td>${escapeHtml(user.created_at || "")}</td>
           <td>${escapeHtml(user.last_login_at || "없음")}</td>
-          <td><button class="admin-action" type="button" data-user-edit="${user.id}">${user.active ? "권한 수정" : "승인/권한 수정"}</button></td>
           <td>
             <button class="admin-action danger" type="button" data-user-delete="${user.id}" ${String(user.id) === String(currentUser.id) ? "disabled" : ""}>삭제</button>
           </td>
@@ -14430,8 +14462,11 @@ HTML = r"""<!doctype html>
         checkbox.checked = permissions.has(checkbox.value);
       });
       userAdminMessage.textContent = `${user.username} 계정 수정 중입니다. ${user.active ? "비밀번호는 변경할 때만 입력하세요." : "사용을 체크하고 저장하면 승인됩니다."}`;
-      userAdminWorkspace?.scrollTo({ top: 0, behavior: "smooth" });
-      userAdminUsername?.focus();
+      for (const row of userAdminBody.rows) {
+        row.classList.toggle("selected-account", row.dataset.userId === userAdminId.value);
+      }
+      userAdminUsername.focus({ preventScroll: true });
+      userAdminUsername.scrollIntoView({ block: "start", inline: "nearest" });
     }
 
     async function loadUserAccounts() {
@@ -28890,6 +28925,13 @@ LOGIN_HTML = r"""<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>(주)소일브릿지 업무자동화 로그인</title>
+  <link rel="manifest" href="/static/mobile/app.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/mobile/icon-180.png">
+  <meta name="apple-mobile-web-app-title" content="소일브릿지">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="/static/mobile/install.css">
+  <script defer src="/static/mobile/install.js"></script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M8 20h16v3H8zm2-11h12v3H10zm0 5h12v3H10z' fill='white'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/static/workhub.css" />
   <style>
@@ -29048,6 +29090,7 @@ LOGIN_HTML = r"""<!doctype html>
           <input id="password" name="password" type="password" autocomplete="current-password" />
           <button type="submit">로그인</button>
         </form>
+        <details id="install-guide" hidden></details>
         <div class="hint">
           로그인 실패가 반복되면 잠시 제한됩니다.<br>
           계정은 관리자 승인 후 사용할 수 있습니다.
@@ -29995,12 +30038,13 @@ ADMIN_WORKSPACE_HTML = r"""
             <div class="permission-grid" id="userAdminPermissions">
               __PERMISSION_CHECKBOXES__
             </div>
-            <div class="admin-message" id="userAdminMessage"></div>
+            <div class="admin-message" id="userAdminMessage" role="status"></div>
             <div class="admin-message">가입 요청 계정은 기본적으로 승인대기 상태입니다. 내용을 확인한 뒤 사용을 체크하고 저장하면 로그인할 수 있습니다.</div>
             <div class="admin-table-wrap">
               <table class="admin-table">
                 <thead>
                   <tr>
+                    <th>권한 수정</th>
                     <th>아이디</th>
                     <th>표시 이름</th>
                     <th>권한</th>
@@ -30008,7 +30052,6 @@ ADMIN_WORKSPACE_HTML = r"""
                     <th>상태</th>
                     <th>생성일</th>
                     <th>마지막 로그인</th>
-                    <th>권한 수정</th>
                     <th>삭제</th>
                   </tr>
                 </thead>
@@ -45153,6 +45196,8 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             target = (STATIC_DIR / relative).resolve()
             if STATIC_DIR.resolve() in target.parents and target.is_file():
                 content_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+                if relative == "mobile/app.webmanifest":
+                    content_type = "application/manifest+json"
                 assets_cache = ("public, max-age=31536000, immutable"
                                 if relative == "catalog-workflow/noto-sans-kr-2.04.woff2" else "")
                 self.send_bytes(target.read_bytes(), content_type, cache_control=assets_cache)
