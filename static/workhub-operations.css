@@ -1,0 +1,301 @@
+/* Shared catalog-workflow tokens, scoped to operations and catalog administration. */
+.topbar:has(.operations-workflow-title) .title-wrap { display: none; }
+@media (min-width: 761px) {
+  .topbar:has(.operations-workflow-title) { grid-template-columns: minmax(200px, 390px) auto; }
+  .topbar:has(.operations-workflow-title) .top-tools { justify-self: end; }
+}
+body.standalone .topbar:has(.operations-workflow-title) { display: none; }
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) {
+  font-family: var(--quote-font);
+  color: var(--quote-text);
+  letter-spacing: 0;
+  --line: var(--quote-divider);
+  --blue: var(--quote-blue);
+  --blue-soft: var(--quote-blue-header);
+}
+:is(#importWorkspace, #importCostWorkspace) {
+  background: #fff;
+  border-color: var(--quote-divider);
+  box-shadow: none;
+}
+:is(#importWorkspace, #importCostWorkspace) .workspace-head {
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--quote-divider);
+  background: #fff;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+:is(#importWorkspace, #importCostWorkspace) .workspace-title {
+  color: var(--quote-title);
+  font-size: 22px;
+  line-height: 1.4;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+#importCostWorkspace .workspace-subtitle { color: var(--quote-muted); font-size: 13px; font-weight: 400; }
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) :is(button, input, select, textarea) {
+  font-family: inherit;
+  letter-spacing: 0;
+}
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) :is(.workspace-button, .btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  height: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--quote-rule);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--quote-title);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: normal;
+  box-shadow: none;
+}
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) button svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) button:hover:not(:disabled) {
+  border-color: var(--quote-blue);
+  background: var(--quote-blue-cell);
+  color: var(--quote-blue);
+}
+:is(#importWorkspace, #importCostWorkspace) :is(#importShipmentWorkspaceOpen, #importCostCalculate, #importCostFileUpload, #importCostReviewApply) {
+  background: var(--quote-blue);
+  border-color: var(--quote-blue);
+  color: #fff;
+}
+:is(#importShipmentPopup, #cargoShipmentPopup, #importCostWorkspace) :is(#importShipmentSave, #cargoShipmentSave, #importCostSaveFinalReport, #importCostFinalizeReport) {
+  background: var(--quote-green);
+  border-color: var(--quote-green);
+  color: #fff;
+}
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) .workspace-button.danger {
+  background: var(--quote-red-header);
+  color: var(--quote-red);
+  border-color: #e6bfc3;
+}
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+:is(#importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) :is(input:not([type=hidden]):not([type=checkbox]), select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--quote-rule);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--quote-text);
+  padding: 8px 10px;
+  font-size: 14px;
+  font-weight: 450;
+  line-height: 1.45;
+  box-shadow: none;
+}
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--quote-blue);
+  outline-offset: 2px;
+}
+:is(#importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) :is(input, select, textarea):disabled {
+  background: var(--quote-neutral);
+  color: var(--quote-muted);
+}
+:is(#importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) input[type=checkbox] { accent-color: var(--quote-blue); }
+:is(#importNavGroup, #importCostNavGroup) { font-family: var(--quote-font); }
+:is(#importNavToggle, #importCostNavToggle, #catalogNavToggle).active {
+  background: var(--quote-blue-header);
+  color: var(--quote-blue);
+}
+:is(#importNavToggle, #importCostNavToggle, #catalogNavToggle).active :is(.nav-label span, svg) { color: var(--quote-blue); }
+:is(#importNavGroup, #importCostNavGroup) .nav-subitem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: normal;
+  word-break: keep-all;
+  border-radius: 6px;
+}
+#importNavGroup .nav-subitem svg { width: 16px; height: 16px; flex: 0 0 auto; }
+:is(#importNavGroup, #importCostNavGroup) .nav-subitem:is(:hover, .active) {
+  background: var(--quote-blue-header);
+  color: var(--quote-blue);
+}
+
+#importWorkspace #importProgressCard {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  box-shadow: none;
+}
+#importWorkspace .import-progress-head { padding: 14px 22px; background: #fff; border-color: var(--quote-divider); }
+#importWorkspace .import-progress-title { color: var(--quote-title); font-size: 16px; font-weight: 650; text-align: left; }
+#importWorkspace .import-progress-summary { color: var(--quote-blue); font-weight: 650; }
+#importWorkspace .import-table-wrap { margin: 0 22px 22px; border: 1px solid var(--quote-divider); border-radius: 6px; }
+#importWorkspace .import-table { font-size: 13px; }
+#importWorkspace .import-table th {
+  height: 40px;
+  background: var(--quote-blue-header);
+  color: var(--quote-blue);
+  border: 0;
+  border-bottom: 1px solid var(--quote-rule);
+  padding: 9px 12px;
+  font-weight: 650;
+}
+#importWorkspace .import-table td { height: 44px; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--quote-divider); font-weight: 450; }
+#importWorkspace .import-table tr:hover td { background: var(--quote-blue-cell); }
+#importWorkspace .import-table tr.completed td { color: var(--quote-green); background: var(--quote-green-cell); }
+#importWorkspace .import-table :is(td, th) { font-variant-numeric: tabular-nums; }
+
+:is(#importShipmentPopup, #cargoShipmentPopup) { padding: 20px; background: rgb(23 54 82 / 28%); z-index: 90; }
+:is(#importShipmentPopup, #cargoShipmentPopup) .notice-popup {
+  width: min(860px, 100%);
+  max-height: calc(100dvh - 40px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--quote-divider);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 18px 50px rgb(23 54 82 / 18%);
+}
+:is(#importShipmentPopup, #cargoShipmentPopup) .notice-popup-head {
+  padding: 18px 22px;
+  gap: 12px;
+  flex: 0 0 auto;
+  background: #fff;
+  border-bottom: 1px solid var(--quote-divider);
+  color: var(--quote-title);
+  font-size: 19px;
+  font-weight: 700;
+}
+:is(#importShipmentPopup, #cargoShipmentPopup) .notice-template {
+  min-height: 0;
+  overflow: auto;
+  padding: 0 22px;
+  gap: 0;
+}
+:is(#importShipmentPopup, #cargoShipmentPopup) .operations-form-section { margin: 0; padding: 18px 0; border-bottom: 1px solid var(--quote-divider); }
+:is(#importShipmentPopup, #cargoShipmentPopup) h3 { margin: 0 0 14px; color: var(--quote-blue); font-size: 14px; font-weight: 650; }
+:is(#importShipmentPopup, #cargoShipmentPopup) .notice-template-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+#importShipmentPopup .operations-date-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:is(#importShipmentPopup, #cargoShipmentPopup) label { display: grid; align-content: start; min-width: 0; gap: 7px; color: var(--quote-text); font-size: 13px; font-weight: 600; }
+:is(#importShipmentPopup, #cargoShipmentPopup) :is(input, select, textarea) { width: 100%; }
+:is(#importShipmentPopup, #cargoShipmentPopup) textarea { min-height: 100px; resize: vertical; }
+:is(#importShipmentPopup, #cargoShipmentPopup) .notice-template-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 0;
+  background: #fff;
+  z-index: 1;
+}
+:is(#importShipmentPopup, #cargoShipmentPopup) .notice-template-actions > :last-child { margin-left: auto; min-width: 90px; }
+
+#importCostWorkspace .import-cost-panel { padding: 0 22px 22px; gap: 0; }
+#importCostWorkspace .import-cost-tabs { background: #fff; padding: 0; gap: 18px; border: 0; border-bottom: 1px solid var(--quote-divider); border-radius: 0; }
+#importCostWorkspace .import-cost-tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 13px 2px; color: var(--quote-muted); font-size: 14px; font-weight: 600; background: #fff; box-shadow: none; }
+#importCostWorkspace .import-cost-tab.active { color: var(--quote-blue); border-bottom-color: var(--quote-blue); background: #fff; }
+#importCostWorkspace .import-cost-card { padding: 20px 0; border: 0; border-bottom: 1px solid var(--quote-divider); border-radius: 0; background: #fff; box-shadow: none; gap: 14px; }
+#importCostWorkspace :is(.admin-section-title, .import-cost-handoff-title strong) { color: var(--quote-title); font-size: 16px; font-weight: 650; }
+#importCostWorkspace .import-cost-result-card .admin-section-title::before { display: none; }
+#importCostWorkspace :is(.hint-line, .import-cost-handoff-title span, .import-cost-muted) { font-size: 12px; font-weight: 400; color: var(--quote-muted); }
+#importCostWorkspace .import-cost-grid { gap: 16px; }
+#importCostWorkspace .import-cost-grid.compact { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#importCostWorkspace .import-cost-grid label { color: var(--quote-text); font-size: 13px; font-weight: 600; gap: 7px; }
+#importCostWorkspace .import-cost-rate-field { padding: 10px; border: 1px solid var(--quote-rule); border-radius: 6px; background: var(--quote-blue-cell); box-shadow: none; }
+#importCostWorkspace .import-cost-rate-field input { font-size: 18px; font-weight: 700; }
+#importCostWorkspace .import-cost-rate-field span { color: var(--quote-blue); font-size: 11px; font-weight: 500; }
+#importCostWorkspace :is(.import-cost-table-wrap, .import-cost-report-list) { border-color: var(--quote-divider); border-radius: 6px; box-shadow: none; }
+#importCostWorkspace :is(.import-cost-table, .import-cost-report-table) { font-size: 13px; color: var(--quote-text); font-variant-numeric: tabular-nums; }
+#importCostWorkspace :is(.import-cost-table, .import-cost-report-table) th { padding: 10px; border-color: var(--quote-divider); background: var(--quote-blue-header); color: var(--quote-blue); font-weight: 650; }
+#importCostWorkspace :is(.import-cost-table, .import-cost-report-table) td { padding: 10px; border-color: var(--quote-divider); font-weight: 450; }
+#importCostWorkspace .import-cost-table td input { min-height: 34px; font-size: 13px; }
+#importCostWorkspace .import-cost-table button { min-height: 30px; padding: 5px 9px; font-size: 12px; }
+#importCostWorkspace .import-cost-table .import-cost-unit-cost { background: var(--quote-green-cell); color: var(--quote-green); border-color: #b6d9ca; box-shadow: none; }
+#importCostWorkspace .import-cost-table th.import-cost-unit-cost { background: var(--quote-green-header); }
+#importCostWorkspace .import-cost-unit-price-card { border: 0; background: transparent; box-shadow: none; color: var(--quote-green); }
+#importCostWorkspace .import-cost-unit-price-card :is(span, strong) { color: var(--quote-green); }
+#importCostWorkspace .import-cost-unit-price-card strong { font-size: 17px; font-weight: 750; }
+#importCostWorkspace .import-cost-summary-card { border-color: var(--quote-divider); border-radius: 6px; background: var(--quote-blue-cell); box-shadow: none; }
+#importCostWorkspace .import-cost-summary-card span { color: var(--quote-muted); font-weight: 500; }
+#importCostWorkspace .import-cost-summary-card strong { color: var(--quote-title); font-size: 19px; font-weight: 700; }
+#importCostWorkspace .import-cost-summary-card.warning { border-color: #e6bfc3; background: var(--quote-red-header); }
+#importCostWorkspace .import-cost-summary-card.warning strong { color: var(--quote-red); }
+#importCostWorkspace :is(.import-cost-history-item, .import-cost-detail-item) { border-color: var(--quote-divider); border-radius: 6px; background: #fff; font-size: 13px; }
+#importCostWorkspace :is(.import-cost-history-item, .import-cost-detail-item) strong { color: var(--quote-title); font-weight: 650; }
+#importCostWorkspace .import-cost-status.final { color: var(--quote-green); background: var(--quote-green-header); border-color: #b6d9ca; }
+#importCostWorkspace .import-cost-review-dialog { border-radius: 8px; background: #fff; font-family: var(--quote-font); }
+#importCostWorkspace .import-cost-review-backdrop { z-index: 90; }
+#importCostWorkspace .import-cost-review-row.changed input { border-color: var(--quote-red); background: var(--quote-red-header); }
+
+body:has(#documentUploads) { min-height: 100vh; font-family: var(--quote-font); color: var(--quote-text); background: #fff; letter-spacing: 0; }
+body:has(#documentUploads) main { max-width: 1440px; padding: 22px; }
+body:has(#documentUploads) .heading { padding-bottom: 18px; border-bottom: 1px solid var(--quote-divider); margin-bottom: 0; }
+body:has(#documentUploads) h1 { font-size: 22px; font-weight: 750; color: var(--quote-title); letter-spacing: 0; }
+body:has(#documentUploads) :is(h2, h3) { color: var(--quote-title); letter-spacing: 0; }
+body:has(#documentUploads) .panel { padding: 22px 0; border: 0; border-bottom: 1px solid var(--quote-divider); border-radius: 0; box-shadow: none; margin-bottom: 0; }
+body:has(#documentUploads) :is(.heading p, .section-heading p, .guide, .documents-note) { color: var(--quote-muted); }
+body:has(#documentUploads) :is(button, .link, input, select, textarea) { border-radius: 6px; font-family: var(--quote-font); letter-spacing: 0; }
+body:has(#documentUploads) :is(button, .link) { font-size: 13px; color: var(--quote-title); border-color: var(--quote-rule); box-shadow: none; }
+body:has(#documentUploads) :is(button, .link):hover:not(:disabled) { color: var(--quote-blue); border-color: var(--quote-blue); background: var(--quote-blue-cell); }
+body:has(#documentUploads) .save:not(:disabled) { color: #fff; border-color: var(--quote-green); background: var(--quote-green); }
+body:has(#documentUploads) button:disabled { opacity: .55; cursor: default; }
+body:has(#documentUploads) #addProduct { color: #fff; border-color: var(--quote-blue); background: var(--quote-blue); }
+body:has(#documentUploads) :is(input, select, textarea) { border-color: var(--quote-rule); color: var(--quote-text); font-size: 14px; }
+body:has(#documentUploads) :is(button, a, input, select, textarea):focus-visible { outline: 2px solid var(--quote-blue); outline-offset: 2px; }
+body:has(#documentUploads) .stats { gap: 0; padding: 18px 0; margin: 0; border-bottom: 1px solid var(--quote-divider); }
+body:has(#documentUploads) .stat { border: 0; border-right: 1px solid var(--quote-divider); border-radius: 0; background: #fff; box-shadow: none; }
+body:has(#documentUploads) .stat:last-child { border-right: 0; }
+body:has(#documentUploads) .stat strong { font-size: 26px; color: var(--quote-blue); }
+body:has(#documentUploads) .stat:nth-child(2) strong { color: var(--quote-red); }
+body:has(#documentUploads) .document-upload-card { border-color: var(--quote-divider); border-radius: 8px; box-shadow: none; padding: 18px; }
+body:has(#documentUploads) .current-document { border: 0; border-top: 1px solid var(--quote-divider); border-radius: 0; background: #fff; padding: 12px 0 0; }
+body:has(#documentUploads) .document-kind { color: var(--quote-blue); background: var(--quote-blue-header); letter-spacing: 0; }
+body:has(#documentUploads) .document-kind.excel { color: var(--quote-green); background: var(--quote-green-header); }
+body:has(#documentUploads) .toolbar { padding: 0 0 16px; border-color: var(--quote-divider); }
+body:has(#documentUploads) .meta { color: var(--quote-muted); background: var(--quote-blue-cell); }
+body:has(#documentUploads) .item { border-color: var(--quote-divider); padding: 20px 0; gap: 22px; }
+body:has(#documentUploads) .item:hover { background: var(--quote-blue-cell); }
+body:has(#documentUploads) .product-edit summary { color: var(--quote-blue); }
+body:has(#documentUploads) .badge:is(.sold-out, .discontinued, .temporary) { color: var(--quote-red); background: var(--quote-red-header); }
+body:has(#documentUploads) .badge:is(.incoming, .notice) { color: var(--quote-blue); background: var(--quote-blue-header); }
+
+@media (max-width: 1000px) {
+  #importCostWorkspace .import-cost-grid.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #importCostWorkspace .import-cost-handoff-head { flex-direction: column; align-items: flex-start; }
+  #importCostWorkspace .import-cost-handoff-head .workspace-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
+}
+@media (max-width: 600px) {
+  :is(#importWorkspace, #importCostWorkspace) .workspace-head { padding: 14px; gap: 12px; }
+  :is(#importWorkspace, #importCostWorkspace) .workspace-title { font-size: 19px; }
+  #importWorkspace .import-progress-head { padding: 12px 14px; flex-wrap: wrap; }
+  #importWorkspace .import-table-wrap { margin: 0 14px 14px; }
+  #importCostWorkspace .import-cost-panel { padding: 0 14px 14px; }
+  #importCostWorkspace .import-cost-tabs { gap: 14px; overflow-x: auto; flex-wrap: nowrap; }
+  #importCostWorkspace .import-cost-tab { flex: 0 0 auto; }
+  #importCostWorkspace .import-cost-filter-bar { grid-template-columns: minmax(0, 1fr); }
+  #importCostWorkspace .import-cost-grid.compact { grid-template-columns: minmax(0, 1fr); }
+  :is(#importShipmentPopup, #cargoShipmentPopup) { padding: 10px; }
+  :is(#importShipmentPopup, #cargoShipmentPopup) .notice-popup { max-height: calc(100dvh - 20px); }
+  :is(#importShipmentPopup, #cargoShipmentPopup) .notice-popup-head { padding: 14px; font-size: 17px; }
+  :is(#importShipmentPopup, #cargoShipmentPopup) .notice-template { padding: 0 14px; }
+  :is(#importShipmentPopup, #cargoShipmentPopup) .notice-template-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  :is(#importShipmentPopup, #cargoShipmentPopup) .notice-template-actions > :last-child { min-width: 76px; }
+  body:has(#documentUploads) main { padding: 16px 14px; }
+  body:has(#documentUploads) .heading { align-items: flex-start; gap: 12px; }
+  body:has(#documentUploads) .section-heading { flex-wrap: wrap; gap: 12px; }
+  body:has(#documentUploads) .document-upload-card { padding: 14px; }
+  body:has(#documentUploads) .fields { grid-template-columns: minmax(0, 1fr); }
+}

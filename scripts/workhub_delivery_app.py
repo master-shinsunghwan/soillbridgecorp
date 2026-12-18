@@ -11107,6 +11107,7 @@ HTML = r"""<!doctype html>
       .action-grid { grid-template-columns: 1fr; }
     }
   </style>
+  <link rel="stylesheet" href="/static/workhub-operations.css" />
 </head>
 <body>
   <div class="app">
@@ -11153,9 +11154,9 @@ HTML = r"""<!doctype html>
           <i class="nav-chevron" data-lucide="chevron-right"></i>
         </button>
         <div class="nav-submenu">
-          <button class="nav-subitem" id="importShipmentInputOpen" type="button">수입제품 입고 진행 입력</button>
-          <button class="nav-subitem" id="cargoInboundInputOpen" type="button">화물 입고 예정건 입력</button>
-          <button class="nav-subitem" id="cargoShipmentInputOpen" type="button">화물 출고건 입력</button>
+          <button class="nav-subitem" id="importShipmentInputOpen" type="button"><i data-lucide="package"></i>수입제품 입고 진행 입력</button>
+          <button class="nav-subitem" id="cargoInboundInputOpen" type="button"><i data-lucide="warehouse"></i>화물 입고 예정건 입력</button>
+          <button class="nav-subitem" id="cargoShipmentInputOpen" type="button"><i data-lucide="truck"></i>화물 출고건 입력</button>
         </div>
       </div>
       <div class="nav-group" id="orderNavGroup">
@@ -11680,8 +11681,8 @@ HTML = r"""<!doctype html>
         <div class="workspace-head">
           <div class="workspace-title">수출입 업무 및 화물 입 출고 관리</div>
           <div class="workspace-actions">
-            <button class="workspace-button" type="button" id="importShipmentWorkspaceOpen">수입제품 입고 진행 입력</button>
-            <button class="workspace-button" type="button" id="importShipmentRefresh">새로고침</button>
+            <button class="workspace-button" type="button" id="importShipmentWorkspaceOpen"><i data-lucide="plus-square"></i>수입제품 입고 진행 입력</button>
+            <button class="workspace-button" type="button" id="importShipmentRefresh"><i data-lucide="refresh-cw"></i>새로고침</button>
           </div>
         </div>
         <section class="import-progress-card open" id="importProgressCard">
@@ -12251,73 +12252,88 @@ HTML = r"""<!doctype html>
   </div>
 
   <div class="notice-popup-backdrop" id="cargoShipmentPopup">
-    <div class="notice-popup" role="dialog" aria-modal="true">
+    <div class="notice-popup" role="dialog" aria-modal="true" aria-labelledby="cargoShipmentPopupTitle">
       <div class="notice-popup-head">
         <span id="cargoShipmentPopupTitle">화물 출고건 입력</span>
         <button class="close popup-close-button" id="cargoShipmentClose" type="button" aria-label="닫기"><i data-lucide="x"></i></button>
       </div>
       <div class="notice-template">
         <input id="cargoShipmentId" type="hidden" />
-        <div class="notice-template-grid">
-          <input id="cargoShipDate" type="text" placeholder="출고일 예) 6/21" />
-          <input id="cargoCustomer" type="text" placeholder="거래처/현장" />
-          <input id="cargoItem" type="text" placeholder="제품명" />
+        <section class="operations-form-section">
+          <h3>일정 · 거래처</h3>
+          <div class="notice-template-grid">
+            <label for="cargoShipDate"><span id="cargoShipDateLabel">출고일</span><input id="cargoShipDate" type="text" placeholder="출고일 예) 6/21" /></label>
+            <label for="cargoCustomer"><span id="cargoCustomerLabel">거래처/현장</span><input id="cargoCustomer" type="text" placeholder="거래처/현장" /></label>
+            <label for="cargoDestination"><span id="cargoDestinationLabel">도착지</span><input id="cargoDestination" type="text" placeholder="도착지" /></label>
+          </div>
+        </section>
+        <section class="operations-form-section">
+          <h3>화물 정보</h3>
+          <div class="notice-template-grid">
+            <label for="cargoItem">제품명<input id="cargoItem" type="text" placeholder="제품명" /></label>
+            <label for="cargoQuantity">수량<input id="cargoQuantity" type="text" placeholder="수량" /></label>
+            <label for="cargoStatus">진행상태<select id="cargoStatus">
+              <option>출고 예정</option>
+              <option>배차 완료</option>
+              <option>출고 완료</option>
+              <option>보류</option>
+            </select></label>
+          </div>
+        </section>
+        <div class="operations-form-section">
+          <label for="cargoMemo">메모<textarea id="cargoMemo" placeholder="메모 예) 차량번호 / 담당자 / 주의사항"></textarea></label>
         </div>
-        <div class="notice-template-grid">
-          <input id="cargoQuantity" type="text" placeholder="수량" />
-          <input id="cargoDestination" type="text" placeholder="도착지" />
-          <select id="cargoStatus">
-            <option>출고 예정</option>
-            <option>배차 완료</option>
-            <option>출고 완료</option>
-            <option>보류</option>
-          </select>
-        </div>
-        <textarea id="cargoMemo" placeholder="메모 예) 차량번호 / 담당자 / 주의사항"></textarea>
         <div class="notice-template-actions">
           <button class="workspace-button" type="button" id="cargoVehicleReceiptLink">인수증 출력 연결</button>
           <button class="workspace-button" type="button" id="cargoShipmentReset">초기화</button>
           <button class="workspace-button danger" type="button" id="cargoShipmentDelete" hidden>삭제</button>
-          <button class="workspace-button" type="button" id="cargoShipmentSave">저장</button>
+          <button class="workspace-button" type="button" id="cargoShipmentSave"><i data-lucide="clipboard-check"></i>저장</button>
         </div>
       </div>
     </div>
   </div>
 
   <div class="notice-popup-backdrop" id="importShipmentPopup">
-    <div class="notice-popup" role="dialog" aria-modal="true">
+    <div class="notice-popup" role="dialog" aria-modal="true" aria-labelledby="importShipmentPopupTitle">
       <div class="notice-popup-head">
-        <span>수입제품 입고 진행 입력</span>
+        <span id="importShipmentPopupTitle">수입제품 입고 진행 입력</span>
         <button class="close popup-close-button" id="importShipmentClose" type="button" aria-label="닫기"><i data-lucide="x"></i></button>
       </div>
       <div class="notice-template">
         <input id="importShipmentId" type="hidden" />
         <input id="importArrivalPort" type="hidden" />
         <input id="importShipper" type="hidden" />
-        <div class="notice-template-grid">
-          <label>컨테이너 하역 예정일<input id="importWarehouseDueDate" type="date" /></label>
-          <label>하역 예정 시간 (한국시간 · 선택)<input id="importWarehouseDueTime" type="time" step="60" /></label>
-          <input id="importDepartureDate" type="text" placeholder="출항일 예) 6/10" />
-          <input id="importArrivalDate" type="text" placeholder="입항일 예) 6/13" />
-        </div>
-        <div class="notice-template-grid">
-          <input id="importLoadingPort" type="text" placeholder="선적항" />
-          <input id="importItem" type="text" placeholder="제품명" />
-          <input id="importQuantity" type="text" placeholder="제품수량" />
-        </div>
-        <div class="notice-template-grid">
-          <input id="importVesselName" type="text" placeholder="선명" />
-          <input id="importHblNo" type="text" placeholder="HBL NO." />
-          <input id="importSize" type="text" placeholder="SIZE" />
-        </div>
-        <div class="notice-template-grid">
-          <input id="importProgressStatus" type="text" placeholder="진행상황" />
-          <input id="importFreeTime" type="text" placeholder="프리타임 예) 7일" />
-        </div>
+        <section class="operations-form-section">
+          <h3>입출항 · 하역 일정</h3>
+          <div class="notice-template-grid operations-date-grid">
+            <label for="importWarehouseDueDate">컨테이너 하역 예정일<input id="importWarehouseDueDate" type="date" /></label>
+            <label for="importWarehouseDueTime">하역 예정 시간 (한국시간 · 선택)<input id="importWarehouseDueTime" type="time" step="60" /></label>
+            <label for="importDepartureDate">출항일<input id="importDepartureDate" type="text" placeholder="출항일 예) 6/10" /></label>
+            <label for="importArrivalDate">입항일<input id="importArrivalDate" type="text" placeholder="입항일 예) 6/13" /></label>
+          </div>
+        </section>
+        <section class="operations-form-section">
+          <h3>제품 · 선적 정보</h3>
+          <div class="notice-template-grid">
+            <label for="importLoadingPort">선적항<input id="importLoadingPort" type="text" placeholder="선적항" /></label>
+            <label for="importItem">제품명<input id="importItem" type="text" placeholder="제품명" /></label>
+            <label for="importQuantity">제품수량<input id="importQuantity" type="text" placeholder="제품수량" /></label>
+            <label for="importVesselName">선명<input id="importVesselName" type="text" placeholder="선명" /></label>
+            <label for="importHblNo">HBL NO.<input id="importHblNo" type="text" placeholder="HBL NO." /></label>
+            <label for="importSize">SIZE<input id="importSize" type="text" placeholder="SIZE" /></label>
+          </div>
+        </section>
+        <section class="operations-form-section">
+          <h3>진행상황</h3>
+          <div class="notice-template-grid operations-date-grid">
+            <label for="importProgressStatus">진행상황<input id="importProgressStatus" type="text" placeholder="진행상황" /></label>
+            <label for="importFreeTime">프리타임<input id="importFreeTime" type="text" placeholder="프리타임 예) 7일" /></label>
+          </div>
+        </section>
         <div class="notice-template-actions">
           <button class="workspace-button" type="button" id="importShipmentReset">초기화</button>
           <button class="workspace-button danger" type="button" id="importShipmentDelete" hidden>삭제</button>
-          <button class="workspace-button" type="button" id="importShipmentSave">저장</button>
+          <button class="workspace-button" type="button" id="importShipmentSave"><i data-lucide="clipboard-check"></i>저장</button>
         </div>
       </div>
     </div>
@@ -15574,6 +15590,9 @@ HTML = r"""<!doctype html>
     function resetCargoShipmentForm(record = null) {
       cargoShipmentMode = record?.cargo_type || cargoShipmentMode || "outbound";
       const isInbound = cargoShipmentMode === "inbound";
+      document.querySelector("#cargoShipDateLabel").textContent = isInbound ? "컨테이너 하역 예정일" : "출고일";
+      document.querySelector("#cargoCustomerLabel").textContent = isInbound ? "매입처/입고처" : "거래처/현장";
+      document.querySelector("#cargoDestinationLabel").textContent = isInbound ? "입고장소" : "도착지";
       if (cargoShipmentPopupTitle) cargoShipmentPopupTitle.textContent = isInbound ? "화물 입고 예정건 입력" : "화물 출고건 입력";
       if (cargoShipDate) cargoShipDate.placeholder = isInbound ? "컨테이너 하역 예정일 예) 6/21" : "출고일 예) 6/21";
       if (cargoCustomer) cargoCustomer.placeholder = isInbound ? "매입처/입고처" : "거래처/현장";
@@ -26353,6 +26372,7 @@ ${kind} 안내드립니다.
       const subtitle = document.querySelector(".subtitle");
       const catalogWorkflowOpen = catalogWorkflowModes.includes(mode);
       pageTitle.classList.toggle("catalog-workflow-title", catalogWorkflowOpen);
+      pageTitle.classList.toggle("operations-workflow-title", ["import", "importCost", "catalog"].includes(mode));
       if (mode !== "catalog" && !catalogWorkflowOpen && subtitle.dataset.beforeCatalog) {subtitle.textContent = subtitle.dataset.beforeCatalog; delete subtitle.dataset.beforeCatalog;}
       syncCatalogWorkflow(mode);
       document.querySelector("#catalogWorkspace").style.display = mode === "catalog" ? "block" : "none";
