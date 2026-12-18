@@ -413,7 +413,7 @@ function supplierNames(){
 }
 function topbar(){
   const options=categoryOptions(supplierNames(),supplier);
-  return '<header class="builder-heading"><h1>상품 제안서 만들기</h1>'+
+  return '<header class="builder-heading"><h1>상품 검색 및 영업지원</h1>'+
     '<a id="mail-request" href="/?view=proposalRequest" target="_blank" rel="noopener"><i class="ico envelope"></i>요청 메일 불러오기</a></header>'+
     '<div class="builder"><section class="catalog" aria-label="상품 검색">'+
     '<div class="search-tools"><form class="keyword" id="keyword-search" role="search">'+

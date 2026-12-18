@@ -11105,7 +11105,7 @@ HTML = r"""<!doctype html>
       </div>
       <div class="nav-group">
         <button class="nav-item" id="catalogWorkflowNav" type="button" data-view="productSearch" data-nav-tone="home">
-          <span class="nav-label"><i data-lucide="search"></i> <span>상품 검색 및 제안서 만들기</span></span>
+          <span class="nav-label"><i data-lucide="search"></i> <span>상품 검색 및 영업지원</span></span>
         </button>
       </div>
       <div class="nav-group" id="catalogNavGroup">
@@ -11217,9 +11217,9 @@ HTML = r"""<!doctype html>
         </div>
       </header>
 
-      <section id="catalogWorkflowWorkspace" class="catalog-workflow" aria-label="상품 검색 및 제안서 만들기" hidden>
+      <section id="catalogWorkflowWorkspace" class="catalog-workflow" aria-label="상품 검색 및 영업지원" hidden>
         <div id="productSearchWorkspace">
-          <iframe id="productSearchFrame" title="상품 제안서 만들기" data-src="/product-search"></iframe>
+          <iframe id="productSearchFrame" title="상품 검색 및 영업지원" data-src="/product-search"></iframe>
         </div>
         <div id="proposalRequestWorkspace" hidden>
           <iframe id="proposalRequestFrame" title="요청 메일과 제출 양식" data-src="/proposal-request"></iframe>
@@ -26444,7 +26444,7 @@ ${kind} 안내드립니다.
       if (systemUpdateWorkspace) systemUpdateWorkspace.classList.toggle("active", showSystemUpdate);
       setActiveNav(mode);
       if (catalogWorkflowModes.includes(mode)) {
-        setPageTitle("상품 검색 및 제안서 만들기");
+        setPageTitle("상품 검색 및 영업지원");
         const subtitle = document.querySelector(".subtitle");
         if (!subtitle.dataset.beforeCatalog) subtitle.dataset.beforeCatalog = subtitle.textContent;
         subtitle.textContent = mode === "productSearch"
