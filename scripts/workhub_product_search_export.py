@@ -27,6 +27,19 @@ def number(value):
     return type(value) in (int, float) and math.isfinite(value)
 
 
+def margin_percent(value):
+    """Validate the JSON percentage shared by search and request exports."""
+    if (type(value) not in (int, float) or not 0 <= value <= 100
+            or (Fraction(str(value)) * 100).denominator != 1):
+        raise ValueError('마진율은 0~100% 범위에서 소수점 둘째 자리까지 입력해 주세요.')
+    return int(value) if value == int(value) else value
+
+
+def price_factor(tier, anchored):
+    # The published A quote already includes a 15% markup.
+    return (100 + Fraction(str(tier))) / (115 if anchored else 100)
+
+
 def unit_supply(item, tier, delivery):
     quote = item.get('soilbridgeQuote')
     if quote is not None:
@@ -45,7 +58,7 @@ def unit_supply(item, tier, delivery):
         return None
     if quote is not None and tier == 15 and fee == 0:
         return base
-    subtotal = Fraction(str(base)) * (100 + tier) / (115 if quote is not None else 100)
+    subtotal = Fraction(str(base)) * price_factor(tier, quote is not None)
     freight = Fraction(str(fee)) / Fraction(str(qty))
     return math.ceil((subtotal + freight) / 100) * 100
 
@@ -240,8 +253,9 @@ def _selection(config, db_path, payload, *, for_ppt=False):
     valid_codes = isinstance(codes, list) and codes and all(isinstance(code, str) and 0 < len(code) <= 40 for code in codes)
     if not valid_codes or len(set(codes)) != len(codes):
         raise ValueError('다운로드할 상품을 선택해 주세요.')
-    if type(tier) is not int or tier not in {10, 15, 20} or not isinstance(delivery, str) or delivery not in DELIVERY_LABEL:
-        raise ValueError('적용 구간과 배송 방식을 확인해 주세요.')
+    margin_percent(tier)
+    if not isinstance(delivery, str) or delivery not in DELIVERY_LABEL:
+        raise ValueError('배송 방식을 확인해 주세요.')
     wanted = set(codes)
     by_supplier = any(field in payload for field in ('audience', 'supplier', 'scope'))
     if by_supplier:

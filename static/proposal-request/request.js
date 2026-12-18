@@ -129,7 +129,8 @@ function priceInputs(tier, index) {
 function confirmedTerms(form) {
   const data = new FormData(form);
   const encoded = Object.fromEntries([...data].filter(([key]) => !/^(low|high|floor)-/.test(key)));
-  for (const key of ['tier', 'maxItems', 'exception']) encoded[key] = Number(data.get(key));
+  encoded.tier = quoteMargin.read('request-tier');
+  for (const key of ['maxItems', 'exception']) encoded[key] = Number(data.get(key));
   encoded.tiers = [...form.querySelectorAll('.ranges tbody tr')].map((_, index) => {
     const val = (key) => data.get(key + '-' + index) === '' ? null : Number(data.get(key + '-' + index));
     return {low: val('low'), high: val('high'), floor: val('floor')};
@@ -147,7 +148,7 @@ function confirmRequest() {
     .map(([name, label]) => input(name, label, data[name], 'text', 'maxlength="500"')).join('') +
     select('delivery', '배송 방식', [['', '확인 필요'], ['개별', '개별배송 포함'], ['카톤', '카톤배송 포함'], ['제외', '배송비 제외']], data.delivery) +
     select('vat', '부가세', [['', '확인 필요'], ['포함', 'VAT 포함'], ['별도', 'VAT 별도']], data.vat) +
-    select('tier', '가격 적용 구간', [[10, 'S (10%)'], [15, 'A (15%)'], [20, 'B (20%)']], data.tier) +
+    quoteMargin.control('request-tier', '마진율', data.tier) +
     input('maxItems', '최대 제안 품목 수', data.maxItems, 'number', 'required min="1" max="60"') +
     input('exception', '상한 초과 허용 (%)', data.exception, 'number', 'required min="0" max="30"') +
     '<label>매입처 검색 <input name="supplier" value="' + esc(data.supplier) + '" maxlength="100" placeholder="전체 업체" list="suppliers"></label>' +
@@ -160,6 +161,7 @@ function confirmRequest() {
     '<details><summary>요청 메일 원문</summary><p style="white-space:pre-wrap">' + esc(state.parsedMail) + '</p></details>' +
     '<div class="actions"><button id="back-intake" class="secondary" type="button">메일·양식으로</button>' +
     '<button type="submit">확인 후 상품 추천</button></div>';
+  quoteMargin.bind('request-tier');
   $('back-intake').onclick = () => { state.terms = confirmedTerms(form); stage('intake'); };
   $('add-band').onclick = () => {
     state.terms = confirmedTerms(form);
@@ -193,7 +195,7 @@ function productLabel(row) {
 }
 
 function selectedCount() {
-  return state.selected.size + ' / ' + state.terms.maxItems + '개 선택';
+  return quoteMargin.label(state.terms.tier) + ' · ' + state.selected.size + ' / ' + state.terms.maxItems + '개 선택';
 }
 
 function showCandidates() {

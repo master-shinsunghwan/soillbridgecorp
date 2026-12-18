@@ -5,7 +5,7 @@ import re
 import unicodedata
 
 import workhub_product_search as catalog
-from workhub_product_search_export import DELIVERY_LABEL, clean_text, number
+from workhub_product_search_export import DELIVERY_LABEL, clean_text, margin_percent, number, price_factor
 
 AMOUNT = r'\d[\d,]*(?:\.\d+)?(?:\s*[만천백]\s*(?:\d[\d,]*(?:\.\d+)?)?)*'
 RANGE = re.compile(rf'({AMOUNT})\s*원?\s*[~∼〜–—-]\s*({AMOUNT})\s*원?')
@@ -20,7 +20,6 @@ GROUPS = (
     ('가공식품', r'식품|먹거리|가공', r'식품|참치|가온애|식용유|사조|햄세트|올리브유|홍삼|벌꿀'),
     ('화장품', r'화장품|뷰티', r'화장품|스킨케어|선크림|마스크팩|앰플'),
 )
-TIERS = {10, 15, 20}
 SOLD = re.compile(r'품절|단종|판매\s*중지')
 
 
@@ -101,10 +100,8 @@ def terms(payload):
         raise ValueError('배송 방식과 부가세 기준을 확인해 주세요.')
     result = {key: clean_text(payload.get(key), 500) for key in (
         'agency', 'client', 'event', 'deadline', 'replyTo', 'quantity', 'due', 'preferences', 'notes', 'supplier')}
-    result.update(delivery=delivery, vat=vat, tier=integer(payload.get('tier'), 10, 20),
+    result.update(delivery=delivery, vat=vat, tier=margin_percent(payload.get('tier')),
                   maxItems=integer(payload.get('maxItems'), 1, 60), exception=integer(payload.get('exception'), 0, 30))
-    if result['tier'] not in TIERS:
-        raise ValueError('S(10%), A(15%), B(20%) 중 적용 구간을 선택해 주세요.')
     bands = payload.get('tiers')
     if not isinstance(bands, list) or not 1 <= len(bands) <= 12:
         raise ValueError('제안 가격 구간을 하나 이상 확인해 주세요.')
@@ -139,7 +136,7 @@ def prices(item, request):
     if reference is not None and tier == 15:
         goods = raw_gross
     else:
-        goods = math.ceil(raw_gross * Fraction(100 + tier, 115 if reference is not None else 100) / 100) * 100
+        goods = math.ceil(raw_gross * price_factor(tier, reference is not None) / 100) * 100
     freight = Fraction(str(fee)) / Fraction(str(qty))
     gross = math.ceil(goods + freight)
     return gross, gross if exempt else math.floor(Fraction(gross * 10, 11) + Fraction(1, 2))

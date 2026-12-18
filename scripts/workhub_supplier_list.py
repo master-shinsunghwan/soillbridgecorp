@@ -63,10 +63,10 @@ def build_internal(rows, tier, shipping, day):
     border = Border(bottom=Side(style='thin', color='CFD7E1'))
     fills = {c: PatternFill('solid', fgColor=c) for c in
              ['173652', '2257A8', '08755F', 'F3F8FF', 'F1FBF7', 'FDEBEC', 'F2F3F5', 'FFFFFF']}
-    tier_name = {10: 'S', 15: 'A', 20: 'B'}[tier]
+    tier_name = {10: 'S', 15: 'A', 20: 'B'}.get(tier, '직접 입력')
     for n, text, color in [
         (1, f'내부 관리용  |  매입가 포함 · 외부 공유 금지     {rows[0][0]["purchaseSupplier"]}', 'FDEBEC'),
-        (2, f'{day[:4]}.{day[4:6]}.{day[6:]}    상품 {len(rows):,}개    ·    {tier_name}({tier}%)    ·    {shipping}    ·    금액 단위 원', 'F3F8FF'),
+        (2, f'{day[:4]}.{day[4:6]}.{day[6:]}    상품 {len(rows):,}개    ·    {tier_name}({tier:g}%)    ·    {shipping}    ·    금액 단위 원', 'F3F8FF'),
     ]:
         sheet.merge_cells(start_row=n, start_column=1, end_row=n, end_column=16)
         cell = sheet.cell(n, 1, clean_text(text))

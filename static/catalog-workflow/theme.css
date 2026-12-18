@@ -109,3 +109,13 @@
   .catalog-workflow { margin: 8px 8px 0; }
   .catalog-workflow-tabs { padding-inline: 8px; }
 }
+
+.margin-control { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.margin-control label { font-weight: 650; }
+.margin-fields { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+.margin-fields select { flex: 1 1 auto; min-width: 0; }
+.margin-entry:not([hidden]) { display: flex; align-items: center; gap: 4px; }
+.margin-entry[hidden] { display: none; }
+.margin-entry input[type=number] { width: 7em; text-align: right; font-variant-numeric: tabular-nums; }
+.margin-entry span { color: var(--quote-blue); font-weight: 650; }
+.margin-entry input:invalid:not(:placeholder-shown) { border-color: var(--quote-red); }
