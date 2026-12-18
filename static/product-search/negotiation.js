@@ -133,11 +133,11 @@ const negotiation = (() => {
       '</div>';
   }
 
-  function open(i,channel) {
+  function open(i,channel,restore) {
     index=i;
     item=products[i];
     previous=saved.get(item.code);
-    const keep=channel===undefined?previous:null;
+    const keep=restore||(channel===undefined?previous:null);
     const dialog=$('deal-dialog'), form=$('deal-form');
     const tax=taxOf(item);
     baseline=keep?.baseline||{rate:margin,basis:marginBasis||null};
@@ -169,6 +169,12 @@ const negotiation = (() => {
     $('deal-amount').value=keep?.mode==='amount'?keep.inputValue:'';
     $('deal-apply').textContent=proposalSelection.has(item.code)?'협의가 적용':'협의가로 담기';
     $('deal-reset').hidden=!previous;
+    if(restore){
+      const result=values();
+      if(result.error||result.vat!==restore.vat||result.amount!==restore.inputValue)return false;
+      saved.set(item.code,result);
+      return true;
+    }
     form.oninput=render;
     form.onchange=render;
     form.onsubmit=event=>{
@@ -200,5 +206,8 @@ const negotiation = (() => {
     if(!saved.size)return '';
     return ' · 협의가 '+saved.size+'개 (상품별 단가·세금·배송 조건 고정)';
   }
-  return {saved, open, payload, summary, channelTable, taxLabel};
+  function restoreQuote(i,quote){
+    return open(i,undefined,{...quote,source:-1,mode:'amount',inputValue:quote.amount});
+  }
+  return {saved, open, payload, summary, channelTable, taxLabel, taxOf, restoreQuote};
 })();

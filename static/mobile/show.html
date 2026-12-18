@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>소일브릿지 · 상품 제안</title>
+  <link rel="stylesheet" href="/static/mobile/mobile.css">
+  <style>
+    header{padding:6px 20px;border-bottom:1px solid var(--line);background:white}
+    header strong{font:800 17px Arial,sans-serif;color:var(--blue)}
+    #show-items{padding-top:18px}
+    article img{width:100%;max-height:46dvh;object-fit:contain;display:block;margin-bottom:18px}
+    article h2{font-size:21px;margin:8px 0;line-height:1.35}
+    article h3{font-size:23px;color:var(--blue);margin:18px 0 5px}
+    article p{white-space:pre-line}
+  </style>
+  <script defer src="/static/mobile/show.js"></script>
+</head>
+<body>
+<header class="row"><strong>SOILBRIDGE</strong><button id="end-show">종료</button></header>
+<main id="show-items" aria-live="polite">상품을 불러오는 중입니다.</main>
+</body>
+</html>

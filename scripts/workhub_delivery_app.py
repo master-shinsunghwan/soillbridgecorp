@@ -41,6 +41,7 @@ from openpyxl.utils import get_column_letter
 import workhub_catalog
 import workhub_catalog_products
 import workhub_product_search
+import workhub_mobile
 import workhub_product_search_export
 import workhub_proposal_routes
 import workhub_catalog_documents
@@ -37299,6 +37300,7 @@ def init_db() -> None:
             """
         )
         connection.execute("CREATE INDEX IF NOT EXISTS idx_vendor_contacts_name ON vendor_contacts(vendor_name)")
+        workhub_mobile.init(connection)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS proposal_contacts (
@@ -45167,6 +45169,10 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                 self.send_bytes(LUCIDE_FALLBACK_JS.encode("utf-8"), "application/javascript; charset=utf-8")
                 return
 
+        if self.path.startswith("/api/mobile/"):
+            workhub_mobile.mobile_api(self, sys.modules[__name__], self.current_user())
+            return
+
         if self.path.startswith("/login"):
             parsed = urlsplit(self.path)
             params = parse_qs(parsed.query)
@@ -45203,12 +45209,27 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/" or self.path.startswith("/?"):
+            if workhub_mobile.is_mobile(self.path, self.headers):
+                self.send_bytes(workhub_mobile.home(STATIC_DIR, user, user_has_permission(user, "mail_send")),
+                                "text/html; charset=utf-8")
+                return
             self.send_bytes(render_app_html(user).encode("utf-8"), "text/html; charset=utf-8")
             return
 
         if self.path == "/proposal-request" or self.path.startswith("/api/proposal-request/"):
             if self.require_permission(user, "catalog_manage", "제안서 만들기"):
                 workhub_proposal_routes.get(self, self.path, DB_PATH)
+            return
+
+        if self.path in ("/mobile/products", "/product-search?resume=1"):
+            if self.require_permission(user, "catalog_manage", "상품 검색"):
+                extra = '<script defer src="/static/mobile/resume.js"></script>'
+                if self.path == "/mobile/products":
+                    extra += ('<link rel="stylesheet" href="/static/mobile/products.css">'
+                             '<script defer src="/static/mobile/products.js"></script>')
+                template = workhub_product_search.HTML.read_text(encoding="utf-8")
+                self.send_bytes(template.replace("</head>", extra + "</head>").encode("utf-8"),
+                                "text/html; charset=utf-8")
             return
 
         if self.path == "/product-search" or self.path.startswith("/api/product-search/"):
@@ -45939,6 +45960,9 @@ class WorkhubHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         try:
+            if self.path.startswith("/api/mobile/"):
+                workhub_mobile.mobile_api(self, sys.modules[__name__], self.current_user(), post=True)
+                return
             if self.path == "/login":
                 length = int(self.headers.get("Content-Length", "0"))
                 raw_body = self.rfile.read(length).decode("utf-8")
@@ -47688,7 +47712,7 @@ class WorkhubHandler(BaseHTTPRequestHandler):
         if self.path == "/api/product-search/data":
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("X-Content-Type-Options", "nosniff")
-        frame_pages = ("/catalog-editor", "/product-search", "/proposal-request")
+        frame_pages = ("/catalog-editor", "/product-search", "/proposal-request", "/mobile/products")
         self.send_header("X-Frame-Options", "SAMEORIGIN" if self.path in frame_pages else "DENY")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Content-Length", str(len(data)))

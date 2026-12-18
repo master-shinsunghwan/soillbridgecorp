@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -186,7 +187,8 @@ class WorkhubAppFeatureParityTests(unittest.TestCase):
         self.assertNotIn('id="managementImportOpen"', management_group)
         self.assertNotIn('data-management-import-mode="daily"', management_group)
         self.assertNotIn("통합관리대장 업로드", management_group)
-        self.assertNotIn('class="nav-submenu"', management_group)
+        self.assertEqual(re.findall(r'class="nav-subitem" data-open="([^"]+)"', management_group),
+                         ["management", "arrivalOrders"])
 
         self.assertIn('data-open="ledger"', ledger_group)
         self.assertNotIn('id="ledgerImportOpen"', ledger_group)
@@ -194,7 +196,8 @@ class WorkhubAppFeatureParityTests(unittest.TestCase):
         self.assertNotIn("CS처리대장 업로드", ledger_group)
         self.assertNotIn('data-mail-popup="cs"', ledger_group)
         self.assertNotIn("CS처리 요청", ledger_group)
-        self.assertNotIn('class="nav-submenu"', ledger_group)
+        self.assertEqual(re.findall(r'class="nav-subitem" data-open="([^"]+)"', ledger_group),
+                         ["ledger", "arrivalCases"])
 
         self.assertIn('data-management-import-mode="replace"', admin_group)
         self.assertIn('data-ledger-import-mode="replace"', admin_group)

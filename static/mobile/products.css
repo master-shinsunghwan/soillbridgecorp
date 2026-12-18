@@ -1,0 +1,47 @@
+/* Loaded only inside the mobile workspace */
+html,body.C{background:#fff;min-width:0;-webkit-text-size-adjust:100%}
+body.C #main{padding:8px 14px 18px;min-height:0}
+body.C .builder-heading h1{font-size:18px;letter-spacing:-.6px}
+.C .builder-heading{gap:4px}
+.C input:not([type=checkbox],[type=radio]),.C select{font-size:16px}
+.C .search-tools,.C .keyword,.C .builder,.C .catalog,.C .listname{min-width:0}
+.C .search-tools :is(select,button),.C .keyword,#product-detail .detail-actions button,.C #open-draft{min-height:43px}
+.C .keyword{width:100%}
+.C .stack{max-height:none}
+body.C #open-draft{position:absolute;visibility:hidden;width:1px;height:1px;margin:0;padding:0;min-height:0}
+body.C #mobile-draft,body.C #product-detail{max-width:none;width:100%;max-height:100dvh;height:100dvh;border:none;border-radius:0;overscroll-behavior:contain}
+#product-detail header{padding:5px 10px}
+#product-detail header form{margin-left:auto}
+#product-detail header #close-detail{background:none;border:none;font-size:24px;padding:6px;width:40px}
+#mobile-tools,#mobile-detail-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0}
+#mobile-tools[hidden]{display:none}
+#mobile-detail-actions{padding:0 10px;margin:6px 0;gap:4px}
+#mobile-tools button,#mobile-detail-actions button{font-size:13px;min-height:40px;letter-spacing:-.2px;padding:4px;border:1px solid #c6d6ef;color:#1c51a3;background:white}
+#mobile-detail-actions button[aria-pressed=true]{background:#fff8df;color:#785810}
+#mobile-tools #mobile-present,#mobile-detail-actions #show-item{background:#ecf9f7;color:#00796e;border-color:#98d5cc}
+#mobile-saved,#share-status{grid-column:1/-1;font-size:13px;line-height:1.5}
+#mobile-saved button{margin-left:6px}
+#share-status:empty{display:none}
+#mobile-draft #draft{padding:10px 14px 20px}
+#mobile-draft #proposal-items{max-height:34dvh}
+#mobile-draft #proposal-selection-count{font-size:17px}
+#mobile-draft>form{position:sticky;top:0;z-index:2;background:#f2f7ff;padding-bottom:5px}
+#mobile-draft .draft-heading{flex-wrap:wrap}
+.C .listname b,.C .listname small{overflow-wrap:anywhere}
+@media(max-width:380px){
+  #product-detail header{padding:4px 8px}
+  #product-detail .photo-open img{height:clamp(110px,25dvh,200px)}
+  .C #main .builder-heading h1{font-size:16px}
+  .C #mail-request{font-size:12px;padding:5px 6px}
+  .C #mail-request i,.C .draft-heading>i{display:none}
+  .C #main{padding-inline:9px}
+  #product-detail header b{font-size:14px}
+  #product-detail header button{font-size:12px}
+  .C .search-tools select{font-size:14px}
+}
+@media(max-height:460px) and (min-width:530px){
+  #mobile-detail-actions{grid-template-columns:repeat(4,1fr)}
+  #mobile-detail-actions button{min-height:32px}
+  #product-detail header{padding-block:2px}
+  #product-detail .detail-actions{padding-block:3px}
+}

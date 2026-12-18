@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>소일브릿지 · 모바일 업무자동화</title>
+  <link rel="stylesheet" href="/static/mobile/mobile.css">
+  <script defer src="/static/mobile/home.js"></script>
+</head>
+<body data-contacts="__CONTACTS__" data-user="__UID__">
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="doc" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM13 2v6h6M9 12h6m-6 4h6"/></symbol>
+  <symbol id="contacts" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 5 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 3q4 1 4 6"/></symbol>
+  <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4M10 7l5 3-5 3z"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+  <symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3.2 6.5 7 1-5.1 5 1.2 7L12 18l-6.3 3.5 1.2-7-5.1-5 7-1z"/></symbol>
+</svg>
+<header id="bar">
+  <button id="brand" data-go="home" aria-label="소일브릿지 홈"><svg viewBox="0 0 34 32"><path d="M2 23Q8 4 31 4L25 11Q12 10 2 23" fill="#2355ac"/><path d="M32 9Q26 28 3 28L9 21Q22 22 32 9" fill="#00a79a"/></svg>SOILBRIDGE</button>
+  <button id="options" aria-label="메뉴"><svg><use href="#menu"/></svg></button>
+</header>
+<main id="mobile-home" data-page="home">
+  <section class="hero">
+    <p id="today"></p>
+    <h1><span id="employee">__NAME__</span>님, 안녕하세요</h1>
+    <form role="search" id="home-search"><input type="search" id="home-query" placeholder="상품명, 브랜드, 모델명 또는 코드" aria-label="상품 검색어"><button aria-label="검색"><svg><use href="#search"/></svg></button></form>
+    <button data-go="products" class="hero-link">상품 검색 및 영업지원 <svg><use href="#next"/></svg></button>
+  </section>
+  <div class="shortcuts">
+    <button data-go="draft"><svg><use href="#doc"/></svg><span>제안함 <b id="basket-count">0</b></span></button>
+    <button id="show"><svg><use href="#monitor"/></svg><span>거래처 보여주기</span></button>
+  </div>
+  <button id="resume" hidden><span>저장한 제안 이어서 작업 <small id="saved-date"></small></span><svg><use href="#next"/></svg></button>
+  <section id="browsing">
+    <div class="row"><h2 id="list-title">상품 둘러보기</h2><button id="favorites" aria-pressed="false"><svg><use href="#star"/></svg>즐겨찾기</button></div>
+    <div id="recent" class="cards" aria-live="polite">상품을 불러오는 중입니다.</div>
+  </section>
+  <button class="contact-link" data-go="contacts"><svg><use href="#contacts"/></svg><span>거래처 관리<small>매입처 · 매출처 연락처 찾기</small></span><svg><use href="#next"/></svg></button>
+</main>
+<main data-page="contacts" id="partners" hidden>
+  <div class="row"><h1>거래처 관리</h1><button id="add" class="primary">＋ 등록</button></div>
+  <input type="search" id="contact-query" aria-label="거래처 검색" placeholder="업체명, 담당자, 연락처 또는 이메일">
+  <div class="row filters"><button data-kind="" aria-pressed="true">전체</button><button data-kind="purchase">매입처</button><button data-kind="sales">매출처</button><button id="reload">새로고침</button></div>
+  <div id="directory"></div>
+</main>
+<iframe id="products" data-page="products" title="상품 검색 및 영업지원" allow="web-share; clipboard-write" hidden></iframe>
+<iframe id="requests" data-page="requests" title="요청 메일 불러오기" hidden></iframe>
+<nav aria-label="주요 메뉴">
+  <button data-go="home"><svg><use href="#home"/></svg>홈</button>
+  <button data-go="products"><svg><use href="#search"/></svg>상품 검색</button>
+  <button data-go="draft"><svg><use href="#doc"/></svg>제안함</button>
+  <button data-go="contacts"><svg><use href="#contacts"/></svg>거래처</button>
+</nav>
+<dialog id="settings">
+  <div class="row"><h2>내 메뉴</h2><button data-close aria-label="닫기">×</button></div>
+  <a href="/?layout=pc">PC 화면으로 보기</a>
+  <a href="/">모바일 홈 새로고침</a>
+  <a href="/logout" id="logout">로그아웃</a>
+</dialog>
+<dialog id="editor">
+  <form id="contact-form">
+    <div class="row"><h2 id="edit-title">거래처 등록</h2><button type="button" data-close aria-label="닫기">×</button></div>
+    <label>거래처 구분<select name="vendor_type"><option value="purchase">매입처</option><option value="sales">매출처</option></select></label>
+    <label>업체명<input required name="vendor_name" maxlength="160"></label>
+    <label>이메일<input required name="email" type="email" maxlength="254"></label>
+    <label>담당자<input name="person" maxlength="80"></label>
+    <label>전화번호<input name="phone" type="tel" maxlength="26"></label>
+    <small>저장한 이메일은 업무자동화 발송 주소록에도 반영됩니다.</small>
+    <p id="contact-error" role="alert"></p>
+    <button class="primary" type="submit">저장</button>
+  </form>
+</dialog>
+<dialog id="confirm-show">
+  <div class="row"><h2>거래처 보여주기</h2><button data-close aria-label="닫기">×</button></div>
+  <p id="explain"></p><div id="preview"></div>
+  <p id="show-error" role="alert"></p>
+  <button id="start-show" class="primary"></button>
+</dialog>
+<div id="notice" role="status" hidden></div>
+</body>
+</html>
