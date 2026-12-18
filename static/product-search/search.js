@@ -178,7 +178,15 @@ function bindSearchFilters(){
   function changeTerms(){
     readTerms();
     $('proposal-export-status').textContent='';
-    renderResults(true);
+    // Only a price filter changes result membership. Keep the current row in view while typing.
+    if(minPrice!==null||maxPrice!==null)renderResults(true,true);
+    else{
+      for(const button of document.querySelectorAll('[data-preview]')){
+        button.querySelector('b').textContent=resultAmount(products[button.dataset.preview]);
+      }
+      renderDraft();
+    }
+    revealPreview();
   }
   $('margin').addEventListener('change',changeTerms);
   $('margin-method').addEventListener('change',changeTerms);
@@ -310,22 +318,27 @@ function editProduct(i){
 }
 
 
-function price(p,percent=margin,delivery=ship,basis=marginBasis){
+function merchandise(p,percent,basis){
   if(percent===null)return null;
   const quote=p.soilbridgeQuote;
   const base=quote?quote.amount:p.ex?p.importCost?.unit:p.purchaseCost;
   if(!Number.isFinite(base)||(!quote&&p.priceBlocked))return null;
-  if(delivery==='개별'&&p.individualBlocked)return null;
-  const fee=delivery==='카톤'?p.carton:delivery==='개별'?p.individual:0;
-  const qty=delivery==='카톤'&&fee!==0?p.qty:1;
-  if(!Number.isFinite(fee)||!Number.isFinite(qty)||qty<=0)return null;
   const sale=basis==='sale';
-  if(!sale&&quote&&percent===15&&fee===0)return base;
   // Reverse the A quote's markup first. Freight is added per unit without any margin.
   const points=Math.round(percent*100);
   const numerator=sale?1000000:10000+points;
   const denominator=(quote?115:100)*(sale?10000-points:100);
-  const hundreds=(base*numerator*qty+fee*denominator)/(100*denominator*qty);
+  return {cost:quote?base*100/115:base,amount:base*numerator,denominator};
+}
+function price(p,percent=margin,delivery=ship,basis=marginBasis){
+  const goods=merchandise(p,percent,basis);
+  if(!goods||(delivery==='개별'&&p.individualBlocked))return null;
+  const fee=delivery==='카톤'?p.carton:delivery==='개별'?p.individual:0;
+  const qty=delivery==='카톤'&&fee!==0?p.qty:1;
+  if(!Number.isFinite(fee)||!Number.isFinite(qty)||qty<=0)return null;
+  if(basis!=='sale'&&p.soilbridgeQuote&&percent===15&&fee===0)return p.soilbridgeQuote.amount;
+  const {amount,denominator}=goods;
+  const hundreds=(amount*qty+fee*denominator)/(100*denominator*qty);
   return Math.ceil(hundreds-Number.EPSILON*Math.abs(hundreds))*100;
 }
 function tagged(p){return p.ex?'<span class="tag">소일브릿지 단독</span>':''}
@@ -519,6 +532,8 @@ function zoomPhoto(i){
 function chooseResult(i){
   photoIndex=0;
   chosen=i;
+  previewIndex=i;
+  renderPreview();
   const detail=$('product-detail');
   $('detail-content').innerHTML=listDetail(i);
   $('detail-select').onclick=()=>toggleResultSelection(i,!proposalSelection.has(products[i].code));
@@ -567,11 +582,15 @@ function listDetail(i){
 }
 const proposalSelection=new Map();
 let visibleResults=[], exportBusy=false;
+let previewIndex=null;
 
 function exportToolbar(){
   return '<aside id="draft" aria-label="제안서 구성"><div class="draft-heading"><i class="ico document"></i>'+
     '<h2 id="proposal-selection-count" aria-live="polite"></h2><button type="button" id="clear-proposal-selection">전체 해제</button></div>'+
     '<div id="proposal-items"></div>'+priceFilterBar()+
+    '<section id="price-preview" aria-label="단가 미리보기" hidden>'+
+    '<div class="preview-top"><h3>단가 미리보기</h3><button type="button" id="preview-add">+ 담기</button></div>'+
+    '<div id="preview-body" role="status" aria-atomic="true"></div></section>'+
     '<div class="draft-footer"><p id="proposal-export-status" role="status"></p>'+
     '<button type="button" id="make-proposal" aria-haspopup="dialog"><i class="ico document"></i>제안서 만들기<i class="ico forward"></i></button></div></aside>';
 }
@@ -579,6 +598,60 @@ function exportToolbar(){
 function exportBasis(rate=margin,basis=marginBasis){
   if(rate===null)return '마진율 입력 필요';
   return quoteMargin.label(rate,basis)+' · '+(ship==='제외'?'배송비 제외':shippingLabel(ship)+' 포함');
+}
+
+function resultAmount(p){
+  return margin===null?'입력 대기':won(price(p));
+}
+
+function revealPreview(){
+  const panel=$('price-preview');
+  if(!panel.hidden&&panel.offsetWidth)panel.scrollIntoView({block:'nearest'});
+}
+
+function previewResult(i){
+  previewIndex=i;
+  renderPreview();
+  const mobile=$('mobile-draft');
+  if($('open-draft').offsetWidth&&!mobile.open)mobile.showModal();
+  revealPreview();
+}
+
+function renderPreview(){
+  const panel=$('price-preview'), add=$('preview-add'), body=$('preview-body');
+  const p=products[previewIndex];
+  for(const button of document.querySelectorAll('[data-preview]')){
+    button.setAttribute('aria-pressed',String(Number(button.dataset.preview)===previewIndex));
+  }
+  panel.hidden=!p;
+  if(!p){body.replaceChildren();return}
+  const selected=proposalSelection.has(p.code);
+  add.disabled=selected||margin===null;
+  add.textContent=selected?'담은 상품':'+ 담기';
+  const title=esc(displayName(p));
+  const goods=merchandise(p,margin,marginBasis);
+  const lines=[];
+  if(margin===null)lines.push('마진율을 입력해 주세요.');
+  else if(!goods)lines.push('기준 원가 확인 필요');
+  else{
+    const gain=goods.amount/goods.denominator-goods.cost;
+    lines.push((p.soilbridgeQuote?'역산 원가 ':'원가 ')+won(Math.round(goods.cost)),
+      '마진액 '+won(Math.round(gain)));
+    if(ship==='개별'&&!p.individualBlocked&&Number.isFinite(p.individual))lines.push('배송비 '+won(p.individual));
+    if(ship==='카톤'&&Number.isFinite(price(p))){
+      const fee=p.carton===0?0:p.carton/p.qty;
+      lines.push((p.cartonFallback?'개별 운임 적용 ':'개당 운임 ')+won(Math.round(fee)));
+    }
+  }
+  const prices=['제외','개별','카톤'].map(d=>{
+    const value=margin===null?'—':won(price(p,margin,d));
+    return '<div'+(ship===d?' class="preview-current"':'')+'><span>'+shippingLabel(d)+'</span><b>'+value+'</b></div>';
+  }).join('');
+  const outOfRange=margin!==null&&!visibleResults.includes(previewIndex)&&targetRangeLabel()&&!inPriceAndStock(p);
+  body.innerHTML='<strong class="preview-name" title="'+title+'">'+title+'</strong>'+
+    '<div class="preview-math">'+lines.join(' · ')+'</div>'+
+    '<div class="preview-prices">'+prices+'</div>'+
+    (outOfRange?'<small>현재 목표가 범위 밖의 상품입니다.</small>':'');
 }
 
 function draftItem(i){
@@ -607,18 +680,20 @@ function updateSelectionControls(){
     check.checked=proposalSelection.has(products[Number(check.dataset.selectResult)].code);
   }
   if($('product-detail').open)updateDetailSelection();
+  renderPreview();
 }
 
 function renderDraft(){
   const list=$('proposal-items');
   const position=list.scrollTop;
   list.innerHTML=proposalSelection.size?Array.from(proposalSelection.values(),draftItem).join(''):
-    '<div class="draft-empty"><i class="ico document"></i><b>제안할 상품을 담아 주세요</b><span>검색 결과에서 상품 오른쪽의 추가 버튼을 누르세요.</span></div>';
+    '<div class="draft-empty">검색 결과의 제안가를 눌러 단가를 먼저 확인하세요.</div>';
   list.scrollTop=position;
   updateSelectionControls();
 }
 function toggleResultSelection(index,on){
   const code=products[index].code;
+  previewIndex=index;
   if(on)proposalSelection.set(code,index);
   else proposalSelection.delete(code);
   $('proposal-export-status').textContent='';
@@ -637,6 +712,11 @@ function selectVisibleResults(on){
 }
 
 function bindDraft(){
+  $('preview-add').onclick=()=>{
+    if(previewIndex!==null&&!proposalSelection.has(products[previewIndex].code)){
+      toggleResultSelection(previewIndex,true);
+    }
+  };
   $('proposal-items').onclick=event=>{
     const button=event.target.closest('[data-remove]');
     if(!button)return;
@@ -798,8 +878,9 @@ function splitResults(list,pageCount){
   const buttons=list.map(([p,i])=>{
     const title=esc(displayName(p));
     return '<div class="result-product"><button type="button" class="listitem" aria-haspopup="dialog" title="상품 상세 보기" onclick="chooseResult('+i+')">'+photo(p,i)+
-      '<span class="listname"><b>'+stateBadge(p,'name-state')+title+'</b><small>'+esc(supplierLabel(p))+'</small></span>'+
-      '<span class="singleprice"><b>'+won(price(p))+'</b></span></button>'+
+      '<span class="listname"><b>'+stateBadge(p,'name-state')+title+'</b><small>'+esc(supplierLabel(p))+'</small></span></button>'+
+      '<button type="button" class="singleprice" data-preview="'+i+'" title="'+title+' 단가 미리보기" aria-controls="price-preview" onclick="previewResult('+i+')">'+
+      '<small>제안가 <span aria-hidden="true">›</span></small><b>'+resultAmount(p)+'</b></button>'+
       '<label class="result-selection" title="제안 상품 선택 또는 해제"><input type="checkbox" data-select-result="'+i+'" aria-label="'+title+' 제안 상품 선택" onchange="toggleResultSelection('+i+',this.checked)"><i class="ico"></i></label></div>';
   }).join('');
   const pagination=pageCount>1?'<div class="result-pages"><button '+(resultPage===0?'disabled':'')+' onclick="turnPage(-1)">이전</button><span>'+(resultPage+1)+' / '+pageCount+' 페이지</span><button '+(resultPage+1>=pageCount?'disabled':'')+' onclick="turnPage(1)">다음</button></div>':'';
@@ -811,16 +892,17 @@ function turnPage(change){
   document.querySelector('.listitem')?.focus({preventScroll:true});
 }
 
-function renderResults(refreshDraft=false){
+function renderResults(refreshDraft=false,keepPreview=false){
   const list=dataRows(), target=targetRangeLabel();
   const applied=[groupFilter,subFilter,ex?'단독 상품':'',stockFilter,target].filter(Boolean);
   $('count').innerHTML='검색 결과 <b>'+list.length.toLocaleString('ko-KR')+'개</b>'+(applied.length?' · '+applied.map(esc).join(' · '):'');
-  const criteria=JSON.stringify([query,supplier,groupFilter,subFilter,ex,minPrice,maxPrice,stockFilter,ship,margin,marginBasis]);
+  const criteria=JSON.stringify([query,supplier,groupFilter,subFilter,ex,minPrice,maxPrice,stockFilter]);
   if(criteria!==lastCriteria){resultPage=0;lastCriteria=criteria}
   const pageCount=Math.ceil(list.length/pageSize);
   resultPage=Math.max(0,Math.min(resultPage,pageCount-1));
   const page=list.slice(resultPage*pageSize,(resultPage+1)*pageSize);
   visibleResults=page.map(([,i])=>i);
+  if(previewIndex===null||(!keepPreview&&!visibleResults.includes(previewIndex)))previewIndex=visibleResults[0]??null;
   $('results').innerHTML=page.length?splitResults(page,pageCount):
     '<p class="empty">'+(target&&margin===null?'목표가로 검색하려면 마진율을 입력해 주세요.':'검색 결과가 없습니다. 검색어나 적용한 조건을 변경해 보세요.')+'</p>';
   if($('product-detail').open)$('detail-content').innerHTML=listDetail(chosen);
