@@ -174,3 +174,36 @@ main{max-width:1460px;margin:auto;padding:20px 2% 32px}
 .C .gift-panel thead th {background:var(--quote-neutral);color:var(--quote-title);border-bottom:1px solid var(--quote-rule)}
 .C .edit-open {color:var(--quote-green);border-color:#90c4b5}
 .C .listitem.chosen {background:var(--quote-blue-cell)}
+
+.C .head {align-items:center;justify-content:flex-start;gap:6px 12px;flex-wrap:wrap}
+#supplier-download {
+  margin-left:auto;padding:8px 13px;border-color:var(--quote-green);
+  color:var(--quote-green);background:var(--quote-green-cell);font-size:14px;font-weight:700;
+}
+#supplier-dialog {font:14px/1.5 var(--quote-font);color:var(--quote-text);max-height:92dvh}
+#supplier-title {color:var(--quote-title);font-size:18px}
+#supplier-dialog header button {font-size:13px;padding:5px 10px}
+#supplier-form {display:grid;gap:16px}
+.supplier-field {display:grid;gap:6px;font-weight:650}
+.supplier-field select {width:100%;min-width:0;padding:9px;border:1px solid var(--quote-rule);border-radius:6px;background:white}
+.supplier-options {min-width:0;padding:0;border:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.supplier-options legend {padding:0;margin-bottom:6px;font-weight:650}
+.supplier-options label {display:flex;gap:7px;align-items:baseline;padding:11px;border:1px solid var(--line);border-radius:7px;cursor:pointer;font-weight:650}
+.supplier-options label:has(:checked) {border-color:var(--quote-blue);color:var(--quote-blue);background:var(--quote-blue-cell)}
+.supplier-options input {margin:0;accent-color:var(--quote-blue)}
+.supplier-options small {display:block;margin-top:4px;font-size:13px;color:var(--quote-muted);font-weight:400}
+.supplier-options b {margin-left:auto;font-variant-numeric:tabular-nums}
+#supplier-warning {font-size:13px;color:var(--quote-red);background:var(--quote-red-header);padding:8px 10px;border-radius:6px}
+.supplier-footer {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:14px}
+#supplier-basis,#supplier-status {color:var(--quote-muted);font-size:13px}
+#supplier-status:empty {display:none}
+#supplier-submit {padding:10px 16px;background:var(--quote-green)}
+#supplier-submit:disabled,#supplier-download:disabled {opacity:.55;cursor:default}
+@media(max-width:500px){
+  #supplier-dialog {padding:14px}
+  #supplier-form {gap:12px}
+  #supplier-download {font-size:13px;padding:7px 9px}
+  .supplier-options label {font-size:13px;padding:8px;gap:5px;flex-wrap:wrap}
+  .supplier-options small {font-size:12px}
+  #supplier-submit {width:100%}
+}

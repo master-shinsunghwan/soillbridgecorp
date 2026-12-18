@@ -361,15 +361,21 @@ function searchRows(text,items){
   return rows;
 }
 
+function supplierLabel(p){
+  return !p.purchaseSupplier||p.purchaseSupplier==='매입처 미기재'?'매입처 확인 필요':p.purchaseSupplier;
+}
 function dataRows(){
-  return searchRows(query,products).filter(([p])=>(!supplier||p.purchaseSupplier===supplier)&&(!ex||p.ex)&&inCategory(p)&&inPriceAndStock(p));
+  return searchRows(query,products).filter(([p])=>(!supplier||supplierLabel(p)===supplier)&&(!ex||p.ex)&&inCategory(p)&&inPriceAndStock(p));
 }
 function photo(p,i){const badge=stateBadge(p,'photo-state');return '<span class="catalog-thumb'+(badge?' has-state':'')+'">'+resultImage(i)+badge+'</span>'}
 function shippingLabel(value){return value==='제외'?'배송비 제외':value+'배송'}
+function supplierNames(){
+  return [...new Set(products.map(supplierLabel))].sort((a,b)=>a.localeCompare(b,'ko'));
+}
 function topbar(){
-  const suppliers=[...new Set(products.map(p=>p.purchaseSupplier).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
-  const options=suppliers.map(name=>'<option value="'+esc(name)+'"'+(name===supplier?' selected':'')+'>'+esc(name)+'</option>').join('');
-  return '<div class="head"><h1>상품 검색</h1><span class="sub">'+(window.catalogLabel?esc(window.catalogLabel):'상품 '+products.length.toLocaleString('ko-KR')+'개')+'</span></div>'+
+  const options=categoryOptions(supplierNames(),supplier);
+  return '<div class="head"><h1>상품 검색</h1><span class="sub">'+(window.catalogLabel?esc(window.catalogLabel):'상품 '+products.length.toLocaleString('ko-KR')+'개')+'</span>'+
+    '<button type="button" id="supplier-download" aria-haspopup="dialog" aria-controls="supplier-dialog" onclick="openSupplierDownload()">업체별 리스트 다운로드</button></div>'+
     '<form class="query catalog-query" id="keyword-search" role="search"><i class="glass"></i><input id="query" aria-label="상품 검색어" placeholder="상품명, 브랜드, 모델명 또는 코드 검색" value="'+esc(query)+'"><button class="search-submit" type="submit">검색</button><button type="button" id="toggle-filters" aria-controls="advanced-filters" aria-expanded="'+filtersOpen+'">상세 조건</button></form>'+
     '<form id="advanced-filters" aria-label="상세 검색 조건"'+(filtersOpen?'':' hidden')+'><div class="search-filters"><div class="bar"><label for="supplier">매입 업체 <select id="supplier"><option value="">전체 업체</option>'+options+'</select></label>'+categoryFilters()+
     '<label><input type="checkbox" id="exclusive" '+(ex?'checked':'')+'>단독 상품만</label>'+
@@ -540,6 +546,7 @@ function exportBasis(){
 }
 
 function updateSelectionControls(){
+  $('supplier-download').disabled=exportBusy;
   $('proposal-selection-count').textContent='선택 상품 '+proposalSelection.size.toLocaleString('ko-KR')+'개';
   $('proposal-selection-basis').textContent=proposalSelection.size?exportBasis():'';
   $('review-selection').disabled=!proposalSelection.size;
@@ -593,33 +600,95 @@ function reviewSelection(){
   if(!dialog.open)dialog.showModal();
 }
 
-async function exportSelection(format){
-  if(exportBusy||!proposalSelection.size)return;
-  const status=$('proposal-export-status');
-  status.textContent='선택 상품 '+proposalSelection.size+'개의 파일을 만드는 중입니다.';
+function openSupplierDownload(){
+  if(exportBusy)return;
+  const dialog=$('supplier-dialog'),form=$('supplier-form'),name=$('supplier-name');
+  const submit=$('supplier-submit'),status=$('supplier-status');
+  // Snapshot all pages of the applied search. Never use or alter the proposal basket.
+  const matches=dataRows().map(([p])=>p);
+  const names=supplierNames(),matchedNames=new Set(matches.map(supplierLabel));
+  form.reset();
+  name.innerHTML='<option value="">업체 선택</option>'+categoryOptions(names,'');
+  name.value=supplier||(matchedNames.size===1?supplierLabel(matches[0]):'');
+  $('supplier-basis').textContent=exportBasis();
+  const fields=form.elements;
+  let all=[],filtered=[];
+  const selected=()=>fields.scope.value==='filtered'?filtered:all;
+  const count=list=>list.length.toLocaleString('ko-KR')+'개';
+  function refresh(){
+    const rows=selected();
+    $('supplier-warning').hidden=fields.audience.value!=='internal';
+    submit.disabled=!rows.length||exportBusy;
+    submit.textContent=(rows.length?count(rows)+' ':'')+'엑셀 다운로드';
+    status.textContent=name.value&&!rows.length?'해당 업체의 검색 결과가 없습니다. 업체 전체를 선택하거나 검색 조건을 변경해 주세요.':'';
+  }
+  function changeSupplier(){
+    all=name.value?products.filter(p=>supplierLabel(p)===name.value):[];
+    filtered=name.value?matches.filter(p=>supplierLabel(p)===name.value):[];
+    $('supplier-total').textContent=name.value?count(all):'';
+    $('supplier-matches').textContent=name.value?count(filtered):'';
+    fields.scope.value=filtered.length&&filtered.length<all.length?'filtered':'all';
+    refresh();
+  }
+  form.onchange=e=>e.target===name?changeSupplier():refresh();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const rows=selected();
+    if(exportBusy||!rows.length||!name.value)return;
+    const payload={supplier:name.value,scope:fields.scope.value,audience:fields.audience.value,
+      codes:rows.map(p=>p.code),tier:margin,delivery:ship};
+    const type=payload.audience==='internal'?'내부 관리용':'거래처용';
+    const summary=name.value+' · '+type+' '+count(rows);
+    const controls=[...form.querySelectorAll('select,input,button')];
+    controls.forEach(c=>c.disabled=true);
+    status.textContent=$('proposal-export-status').textContent=summary+' 파일을 만드는 중입니다.';
+    try{
+      await downloadExport('xlsx',payload);
+      dialog.close();
+      $('proposal-export-status').textContent=summary+' 다운로드를 시작했습니다.';
+    }catch(error){
+      status.textContent=$('proposal-export-status').textContent=error.message;
+    }finally{
+      controls.forEach(c=>c.disabled=false);
+    }
+  };
+  changeSupplier();
+  dialog.showModal();
+}
+
+async function downloadExport(format,payload){
   exportBusy=true;updateSelectionControls();
   try{
-    const payload={codes:Array.from(proposalSelection.keys()),tier:margin,delivery:ship};
     const response=await fetch('/api/product-search/export/'+format,{
       method:'POST',headers:{'Content-Type':'application/json','X-Workhub-Catalog':'1'},body:JSON.stringify(payload)
     });
-    if(!response.ok){
+    if(!response.ok||response.redirected){
       const error=await response.json().catch(()=>null);
-      throw Error(error?.message||error?.error||'제안서를 다운로드할 수 없습니다.');
+      throw Error(error?.message||error?.error||'파일을 다운로드할 수 없습니다. 로그인 상태를 확인해 주세요.');
     }
     const file=await response.blob();
     const header=response.headers.get('Content-Disposition')||'';
     const encoded=header.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
     const link=document.createElement('a');
     link.href=URL.createObjectURL(file);
-    link.download=encoded?decodeURIComponent(encoded):'소일브릿지_상품제안서.'+format;
+    const fallback=payload.audience==='internal'?'내부관리용_매입가포함':'소일브릿지_상품제안서';
+    link.download=encoded?decodeURIComponent(encoded):fallback+'.'+format;
     document.body.append(link);link.click();link.remove();
     setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+  }finally{
+    exportBusy=false;updateSelectionControls();
+  }
+}
+
+async function exportSelection(format){
+  if(exportBusy||!proposalSelection.size)return;
+  const status=$('proposal-export-status');
+  status.textContent='선택 상품 '+proposalSelection.size+'개의 파일을 만드는 중입니다.';
+  try{
+    await downloadExport(format,{codes:Array.from(proposalSelection.keys()),tier:margin,delivery:ship});
     status.textContent='다운로드를 시작했습니다.';
   }catch(error){
     status.textContent=error.message||'제안서를 다운로드할 수 없습니다.';
-  }finally{
-    exportBusy=false;updateSelectionControls();
   }
 }
 

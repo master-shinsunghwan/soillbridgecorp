@@ -1,4 +1,4 @@
-"""Build outward-facing proposal rows from the current Workhub catalog."""
+"""Build customer proposals and explicitly requested internal supplier lists."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
@@ -67,6 +67,13 @@ def public_link(values):
     return ''
 
 
+def _query_codes(db, query, codes):
+    # A supplier can have more rows than SQLite's portable parameter limit.
+    for start in range(0, len(codes), 500):
+        batch = codes[start:start + 500]
+        yield from db.execute(query.format(','.join('?' for _ in batch)), batch)
+
+
 def load_facts(config, codes):
     path = config / FACTS_NAME
     if not path.is_file():
@@ -74,8 +81,7 @@ def load_facts(config, codes):
     fields = ('manufacturer', 'origin', 'composition', 'description')
     with catalog.open_readonly(path) as db:
         query = 'SELECT code, manufacturer, origin, composition, description FROM facts WHERE code IN ({})'
-        slots = ','.join('?' for _ in codes)
-        return {code: dict(zip(fields, values)) for code, *values in db.execute(query.format(slots), codes)}
+        return {code: dict(zip(fields, values)) for code, *values in _query_codes(db, query, codes)}
 
 
 def _photos(config, db_path, item, *, for_ppt=False):
@@ -204,9 +210,8 @@ def _proposal_items(config, codes):
     with catalog.open_readonly(path) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='proposal_items'").fetchone():
             return {}
-        slots = ','.join('?' for _ in codes)
-        query = f'SELECT code,data FROM proposal_items WHERE code IN ({slots})'
-        return {code: json.loads(data) for code, data in db.execute(query, codes)}
+        query = 'SELECT code,data FROM proposal_items WHERE code IN ({})'
+        return {code: json.loads(data) for code, data in _query_codes(db, query, codes)}
 
 
 def _apply_ppt_terms(row, source, item):
@@ -228,7 +233,7 @@ def _apply_ppt_terms(row, source, item):
         row['shipping'] = '배송비 별도 · ' + ' / '.join(fees)
 
 
-def selected_rows(config, db_path, payload, *, for_ppt=False):
+def _selection(config, db_path, payload, *, for_ppt=False):
     if not isinstance(payload, dict):
         raise ValueError('상품 선택 정보를 확인해 주세요.')
     codes, tier, delivery = payload.get('codes'), payload.get('tier'), payload.get('delivery')
@@ -238,9 +243,48 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
     if type(tier) is not int or tier not in {10, 15, 20} or not isinstance(delivery, str) or delivery not in DELIVERY_LABEL:
         raise ValueError('적용 구간과 배송 방식을 확인해 주세요.')
     wanted = set(codes)
-    items = {item['code']: item for item in catalog.items(config, db_path) if item['code'] in wanted}
+    by_supplier = any(field in payload for field in ('audience', 'supplier', 'scope'))
+    if by_supplier:
+        supplier = payload.get('supplier')
+        if (for_ppt or not isinstance(supplier, str) or not supplier.strip()
+                or payload.get('audience') not in ('customer', 'internal')
+                or payload.get('scope') not in ('all', 'filtered')):
+            raise ValueError('매입 업체와 다운로드 범위, 파일 용도를 확인해 주세요.')
+    source = catalog.items(config, db_path)
+    if by_supplier:
+        if supplier == '매입처 확인 필요':
+            source = [dict(item, purchaseSupplier=supplier) for item in source
+                      if item.get('purchaseSupplier') in (None, '', '매입처 미기재', supplier)]
+        else:
+            source = [item for item in source if item.get('purchaseSupplier') == supplier]
+        if payload['scope'] == 'all' and {item['code'] for item in source} != wanted:
+            raise ValueError('업체 상품 목록이 변경되었습니다. 새로고침 후 다시 시도해 주세요.')
+    items = {item['code']: item for item in source if item['code'] in wanted}
     if len(items) != len(codes):
         raise ValueError('상품 목록이 변경되었습니다. 새로고침 후 상품을 다시 선택해 주세요.')
+    return items
+
+
+def _supplier_photos(config, db_path, item):
+    # Use the search card image at Excel display size. Avoid thousands of web
+    # requests and full-resolution bitmaps when exporting a large supplier.
+    route = item.get('photo') or ''
+    if catalog.IMAGE_ROUTE.fullmatch(route):
+        asset = catalog.image(config, db_path, route.removesuffix('/thumb') + '/thumb')
+        if asset and asset[1]:
+            try:
+                with Image.open(BytesIO(asset[1])) as preview:
+                    if preview.format in ('JPEG', 'PNG'):
+                        preview.verify()
+                        return [asset[1]]
+            except (OSError, ValueError, SyntaxError):
+                pass
+    return _photos(config, db_path, item)
+
+
+def selected_rows(config, db_path, payload, *, for_ppt=False):
+    items = _selection(config, db_path, payload, for_ppt=for_ppt)
+    codes, tier, delivery = payload['codes'], payload['tier'], payload['delivery']
     additional = load_facts(config, codes)
     workbook_terms = delivery == '제외' and tier == 15
     approved = _proposal_items(config, codes) if not for_ppt or workbook_terms else {}
@@ -315,7 +359,10 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
                 _apply_ppt_terms(row, approved.get(code), items[code])
     missing = [row for row in rows if 'images' not in row]
     if missing:
-        get_images = partial(_photos, config, db_path, for_ppt=for_ppt)
+        if payload.get('audience') == 'customer':
+            get_images = partial(_supplier_photos, config, db_path)
+        else:
+            get_images = partial(_photos, config, db_path, for_ppt=for_ppt)
         with ThreadPoolExecutor(max_workers=min(8, len(missing))) as workers:
             for row, photos in zip(missing, workers.map(get_images, [items[r['code']] for r in missing])):
                 row['image'] = photos[0] if photos else None
@@ -325,15 +372,26 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
 
 
 def generate(config, db_path, payload, extension):
+    day = datetime.now(timezone(timedelta(hours=9))).strftime('%Y%m%d')
+    if extension == 'xlsx' and isinstance(payload, dict) and payload.get('audience') == 'internal':
+        from workhub_supplier_list import build_internal
+        items = _selection(config, db_path, payload)
+        tier, delivery = payload['tier'], payload['delivery']
+        rows = [(items[code], unit_supply(items[code], tier, delivery)) for code in payload['codes']]
+        data = build_internal(rows, tier, DELIVERY_LABEL[delivery], day)
+        supplier = re.sub(r'[\\/:*?"<>|]', '_', clean_text(payload['supplier'], 60))
+        return data, f'내부관리용_매입가포함_{supplier}_{day}.xlsx'
     if extension == 'xlsx':
         from workhub_product_search_xlsx import build_xlsx
         rows = selected_rows(config, db_path, payload)
         data = build_xlsx(rows, banner_path=config / 'product_search_offer_banner.png')
+        if payload.get('audience') == 'customer':
+            # The supplier's identity must also stay out of the attachment name.
+            return data, f'소일브릿지_거래처용_상품제안서_{len(rows)}개_{day}.xlsx'
     elif extension == 'pptx':
         from workhub_product_search_pptx import build_pptx
         rows = selected_rows(config, db_path, payload, for_ppt=True)
         data = build_pptx(rows)
     else:
         raise ValueError('다운로드 형식을 확인해 주세요.')
-    day = datetime.now(timezone(timedelta(hours=9))).strftime('%Y%m%d')
     return data, f'소일브릿지_상품제안서_{day}.{extension}'
