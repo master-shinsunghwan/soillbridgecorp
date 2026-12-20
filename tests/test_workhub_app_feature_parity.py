@@ -55,10 +55,12 @@ class WorkhubAppFeatureParityTests(unittest.TestCase):
         self.assertIn('data-order-card="salesVendor"', html_source)
         self.assertIn('data-order-execute="salesVendor"', html_source)
         self.assertIn('/api/sales-vendor-summary', html_source)
-        self.assertIn('data-icon="📦"', html_source)
-        self.assertIn('data-icon="🔎"', html_source)
-        self.assertIn('data-icon="▦"', html_source)
-        self.assertIn('data-icon="🚚"', html_source)
+        for mode, icon in (("delivery", "package"), ("invoice", "search"), ("lotte", "file-spreadsheet"),
+                           ("salesVendor", "circle-dollar-sign"), ("vehicle", "truck")):
+            card = re.search(r'<article[^>]*data-order-card="' + mode + r'"[^>]*>(.*?)</article>', html_source, re.S)
+            self.assertIsNotNone(card)
+            self.assertIn('data-lucide="' + icon + '"', card.group(1))
+            self.assertNotIn("data-icon=", card.group(1))
         for mode in ("delivery", "invoice", "lotte", "salesVendor", "vehicle"):
             self.assertNotIn(f'data-order-card="{mode}" role="button" tabindex="0"', html_source)
         self.assertNotIn("onclick=\"openOrderModal('delivery')\"", html_source)

@@ -1,11 +1,11 @@
-/* Shared catalog-workflow tokens, scoped to operations and catalog administration. */
+/* Shared catalog-workflow tokens, scoped to selected workspaces and dialogs. */
 .topbar:has(.operations-workflow-title) .title-wrap { display: none; }
 @media (min-width: 761px) {
   .topbar:has(.operations-workflow-title) { grid-template-columns: minmax(200px, 390px) auto; }
   .topbar:has(.operations-workflow-title) .top-tools { justify-self: end; }
 }
 body.standalone .topbar:has(.operations-workflow-title) { display: none; }
-:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) {
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) {
   font-family: var(--quote-font);
   color: var(--quote-text);
   letter-spacing: 0;
@@ -13,19 +13,19 @@ body.standalone .topbar:has(.operations-workflow-title) { display: none; }
   --blue: var(--quote-blue);
   --blue-soft: var(--quote-blue-header);
 }
-:is(#importWorkspace, #importCostWorkspace) {
+:is(#importWorkspace, #importCostWorkspace, .workspace-view.operations-surface) {
   background: #fff;
   border-color: var(--quote-divider);
   box-shadow: none;
 }
-:is(#importWorkspace, #importCostWorkspace) .workspace-head {
+:is(#importWorkspace, #importCostWorkspace, .workspace-view.operations-surface) .workspace-head {
   padding: 18px 22px;
   border-bottom: 1px solid var(--quote-divider);
   background: #fff;
   gap: 16px;
   flex-wrap: wrap;
 }
-:is(#importWorkspace, #importCostWorkspace) .workspace-title {
+:is(#importWorkspace, #importCostWorkspace, .workspace-view.operations-surface) .workspace-title {
   color: var(--quote-title);
   font-size: 22px;
   line-height: 1.4;
@@ -33,11 +33,11 @@ body.standalone .topbar:has(.operations-workflow-title) { display: none; }
   overflow-wrap: anywhere;
 }
 #importCostWorkspace .workspace-subtitle { color: var(--quote-muted); font-size: 13px; font-weight: 400; }
-:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) :is(button, input, select, textarea) {
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) :is(button, input, select, textarea) {
   font-family: inherit;
   letter-spacing: 0;
 }
-:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) :is(.workspace-button, .btn) {
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) :is(.workspace-button, .btn) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -55,17 +55,17 @@ body.standalone .topbar:has(.operations-workflow-title) { display: none; }
   white-space: normal;
   box-shadow: none;
 }
-:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) button svg {
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) button svg {
   width: 16px;
   height: 16px;
   flex: 0 0 auto;
 }
-:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) button:hover:not(:disabled) {
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) button:hover:not(:disabled) {
   border-color: var(--quote-blue);
   background: var(--quote-blue-cell);
   color: var(--quote-blue);
 }
-:is(#importWorkspace, #importCostWorkspace) :is(#importShipmentWorkspaceOpen, #importCostCalculate, #importCostFileUpload, #importCostReviewApply) {
+:is(#importWorkspace, #importCostWorkspace, .workspace-view.operations-surface) :is(#importShipmentWorkspaceOpen, #importCostCalculate, #importCostFileUpload, #importCostReviewApply) {
   background: var(--quote-blue);
   border-color: var(--quote-blue);
   color: #fff;
@@ -75,16 +75,16 @@ body.standalone .topbar:has(.operations-workflow-title) { display: none; }
   border-color: var(--quote-green);
   color: #fff;
 }
-:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) .workspace-button.danger {
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) .workspace-button.danger {
   background: var(--quote-red-header);
   color: var(--quote-red);
   border-color: #e6bfc3;
 }
-:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) button:disabled {
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) button:disabled {
   opacity: .55;
   cursor: default;
 }
-:is(#importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) :is(input:not([type=hidden]):not([type=checkbox]), select, textarea) {
+:is(#importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) :is(input:not([type=hidden]):not([type=checkbox]), select, textarea) {
   min-width: 0;
   max-width: 100%;
   min-height: 40px;
@@ -98,15 +98,15 @@ body.standalone .topbar:has(.operations-workflow-title) { display: none; }
   line-height: 1.45;
   box-shadow: none;
 }
-:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) :is(button, input, select, textarea):focus-visible {
+:is(#importWorkspace, #importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) :is(button, input, select, textarea):focus-visible {
   outline: 2px solid var(--quote-blue);
   outline-offset: 2px;
 }
-:is(#importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) :is(input, select, textarea):disabled {
+:is(#importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) :is(input, select, textarea):disabled {
   background: var(--quote-neutral);
   color: var(--quote-muted);
 }
-:is(#importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup) input[type=checkbox] { accent-color: var(--quote-blue); }
+:is(#importCostWorkspace, #importShipmentPopup, #cargoShipmentPopup, .operations-surface) input[type=checkbox] { accent-color: var(--quote-blue); }
 :is(#importNavGroup, #importCostNavGroup) { font-family: var(--quote-font); }
 :is(#importNavToggle, #importCostNavToggle, #catalogNavToggle).active {
   background: var(--quote-blue-header);
@@ -278,8 +278,8 @@ body:has(#documentUploads) .badge:is(.incoming, .notice) { color: var(--quote-bl
   #importCostWorkspace .import-cost-handoff-head .workspace-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
 }
 @media (max-width: 600px) {
-  :is(#importWorkspace, #importCostWorkspace) .workspace-head { padding: 14px; gap: 12px; }
-  :is(#importWorkspace, #importCostWorkspace) .workspace-title { font-size: 19px; }
+  :is(#importWorkspace, #importCostWorkspace, .workspace-view.operations-surface) .workspace-head { padding: 14px; gap: 12px; }
+  :is(#importWorkspace, #importCostWorkspace, .workspace-view.operations-surface) .workspace-title { font-size: 19px; }
   #importWorkspace .import-progress-head { padding: 12px 14px; flex-wrap: wrap; }
   #importWorkspace .import-table-wrap { margin: 0 14px 14px; }
   #importCostWorkspace .import-cost-panel { padding: 0 14px 14px; }
@@ -298,4 +298,122 @@ body:has(#documentUploads) .badge:is(.incoming, .notice) { color: var(--quote-bl
   body:has(#documentUploads) .section-heading { flex-wrap: wrap; gap: 12px; }
   body:has(#documentUploads) .document-upload-card { padding: 14px; }
   body:has(#documentUploads) .fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+.workspace-view.operations-surface .workspace-mount { padding: 0; }
+#userAdminWorkspace.operations-surface .admin-panel { border: 0; border-radius: 0; box-shadow: none; background: #fff; }
+body:has(.workspace-view.operations-surface.active) .floating-messenger:not(.open) { bottom: 6px; right: 6px; }
+body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { width: 44px; height: 44px; }
+.operations-surface :is(.leave-panel, .admin-panel, .backup-panel, .system-panel) { padding: 20px 22px; gap: 18px; }
+.operations-surface :is(.leave-card, .admin-card, .backup-card, .system-card) {
+  min-width: 0;
+  padding: 18px 0;
+  border: 0;
+  border-bottom: 1px solid var(--quote-divider);
+  border-radius: 0;
+  background: #fff;
+  box-shadow: none;
+}
+.operations-surface :is(.leave-card-title, .admin-section-title, .order-download-title) {
+  color: var(--quote-title); font-size: 16px; font-weight: 650; line-height: 1.45;
+}
+.operations-surface :is(.leave-form, .admin-form) { gap: 14px; min-width: 0; }
+.operations-surface :is(.leave-form, .admin-form) label { min-width: 0; font-size: 13px; font-weight: 600; color: var(--quote-text); }
+.operations-surface :is(.leave-form, .admin-form) :is(input, select, textarea) { width: 100%; }
+.operations-surface :is(.leave-form, .admin-form) input[type=checkbox] { width: 16px; height: 16px; min-height: 0; flex: 0 0 auto; }
+.operations-surface :is(.leave-form, .admin-form) textarea { min-height: 100px; resize: vertical; }
+.operations-surface .admin-check { display: flex; align-items: center; gap: 8px; }
+.operations-surface :is(.leave-message, .admin-message, .backup-message, .system-message, .backup-note, .system-note) { color: var(--quote-muted); font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
+.operations-surface :is(.leave-summary-grid, .backup-summary-grid, .system-summary-grid) { gap: 0; border-bottom: 1px solid var(--quote-divider); padding-bottom: 16px; }
+.operations-surface .leave-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.operations-surface :is(.leave-summary-card, .backup-summary-card, .system-summary-card) {
+  min-width: 0;
+  min-height: 80px;
+  padding: 8px 16px;
+  border: 0;
+  border-right: 1px solid var(--quote-divider);
+  border-radius: 0;
+  background: #fff;
+  box-shadow: none;
+}
+.operations-surface :is(.leave-summary-card, .backup-summary-card, .system-summary-card):last-child { border-right: 0; }
+.operations-surface :is(.leave-summary-card, .backup-summary-card, .system-summary-card) span { color: var(--quote-muted); font-size: 12px; font-weight: 500; }
+.operations-surface .leave-summary-card strong { font-size: 26px; font-weight: 700; color: var(--quote-blue); }
+.operations-surface .leave-summary-card.accent strong { color: var(--quote-green); }
+.operations-surface :is(.backup-summary-card, .system-summary-card) strong { font-size: 15px; line-height: 1.5; font-weight: 650; color: var(--quote-title); overflow-wrap: anywhere; }
+.operations-surface .leave-tabs { flex-wrap: nowrap; gap: 16px; border-bottom: 1px solid var(--quote-divider); overflow-x: auto; }
+.operations-surface .leave-tab { flex: 0 0 auto; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: #fff; color: var(--quote-muted); padding: 12px 2px; font-size: 14px; font-weight: 600; }
+.operations-surface .leave-tab.active { color: var(--quote-blue); border-bottom-color: var(--quote-blue); background: #fff; }
+.operations-surface .leave-card { overflow-x: auto; }
+.operations-surface :is(.leave-table, .admin-table, .backup-table, .system-table) { width: 100%; color: var(--quote-text); font-size: 13px; font-variant-numeric: tabular-nums; }
+.operations-surface :is(.leave-table, .backup-table, .system-table) { min-width: 520px; }
+.operations-surface :is(.backup-card, .system-card) { overflow-x: auto; }
+.operations-surface :is(.leave-table, .admin-table, .backup-table, .system-table) th { padding: 10px; color: var(--quote-blue); background: var(--quote-blue-header); border-color: var(--quote-divider); font-weight: 650; white-space: nowrap; }
+.operations-surface :is(.leave-table, .admin-table, .backup-table, .system-table) td { padding: 10px; border-color: var(--quote-divider); font-weight: 450; vertical-align: middle; }
+.operations-surface :is(.leave-table, .admin-table, .backup-table, .system-table) tr:hover td { background: var(--quote-blue-cell); }
+.operations-surface :is(.leave-action, .admin-action, .backup-action) { border-radius: 5px; padding: 5px 9px; min-height: 30px; font-size: 12px; font-weight: 600; }
+.operations-surface .leave-action.approve { color: var(--quote-green); border-color: #b6d9ca; background: var(--quote-green-cell); }
+.operations-surface :is(.leave-action.reject, .admin-action.danger, .backup-action.danger) { color: var(--quote-red); border-color: #e6bfc3; background: var(--quote-red-header); }
+.operations-surface :is(#leaveRequestSubmit, #leaveAdvanceSave, #leaveBalanceSave, #leaveUsageSave, #leaveHolidaySave, #userAdminSave, #adminMailSettingsSave, #adminMailTechnicalSave, #backupSettingsSave) {
+  color: #fff; background: var(--quote-green); border-color: var(--quote-green);
+}
+.operations-surface .permission-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: max-content; align-items: start; gap: 10px; padding: 0; border: 0; border-radius: 0; background: #fff; }
+.operations-surface .permission-item { min-width: 0; height: auto; min-height: 74px; border: 1px solid var(--quote-divider); border-radius: 6px; background: #fff; padding: 12px; font-size: 13px; font-weight: 550; }
+.operations-surface .permission-item > span { min-width: 0; white-space: normal; line-height: 1.45; }
+.operations-surface .permission-item:has(:checked) { color: var(--quote-blue); border-color: var(--quote-rule); background: var(--quote-blue-cell); }
+.operations-surface .permission-item input { flex: 0 0 auto; width: 16px; height: 16px; }
+.operations-surface .permission-item small { font-size: 12px; font-weight: 400; color: var(--quote-muted); overflow-wrap: anywhere; }
+.operations-surface .dropzone { border: 1px dashed var(--quote-rule); border-radius: 8px; background: var(--quote-blue-cell); box-shadow: none; }
+.operations-surface .drop-main { color: var(--quote-title); font-size: 15px; font-weight: 600; }
+.operations-surface .drop-sub { color: var(--quote-muted); font-size: 12px; font-weight: 400; }
+
+#orderWorkspace.operations-surface { overflow-y: auto; }
+.operations-surface :is(.order-exec-panel, .order-download-panel) { padding: 20px 22px; border: 0; border-bottom: 1px solid var(--quote-divider); border-radius: 0; box-shadow: none; }
+.operations-surface .order-exec-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.operations-surface .order-exec-card { min-height: 135px; padding: 16px; border-color: var(--quote-divider); background: #fff; border-radius: 8px; }
+.operations-surface .order-exec-card-head > div { min-width: 0; flex: 1; }
+.operations-surface .order-exec-card-head > button { flex: 0 0 auto; min-width: 66px; }
+.operations-surface .order-exec-title-line { align-items: flex-start; }
+.operations-surface .order-exec-title { color: var(--quote-title); font-size: 17px; font-weight: 650; word-break: keep-all; overflow-wrap: anywhere; }
+.operations-surface .order-exec-summary .order-exec-title { font-size: 18px; }
+.operations-surface .order-exec-description { color: var(--quote-muted); font-size: 13px; font-weight: 400; }
+.operations-surface :is(.order-exec-steps, .order-exec-summary .order-exec-kicker, .order-exec-summary .order-exec-description) { display: none; }
+.operations-surface .order-exec-card-icon { color: var(--quote-blue); background: var(--quote-blue-cell); border-color: var(--quote-divider); border-radius: 6px; }
+.operations-surface .order-exec-card-icon::before { display: none; }
+
+#modal.operations-surface { z-index: 90; padding: 18px; }
+#modal.operations-surface .workhub-modal { width: min(820px, 100%); max-height: calc(100dvh - 36px); display: flex; flex-direction: column; overflow: hidden; padding: 0; border: 1px solid var(--quote-divider); border-radius: 8px; background: #fff; }
+#modal.operations-surface .workhub-modal-head { flex: 0 0 auto; padding: 18px 22px; border-bottom: 1px solid var(--quote-divider); background: #fff; color: var(--quote-title); }
+#modal.operations-surface .modal-title { color: var(--quote-title); font-size: 19px; font-weight: 700; }
+#modal.operations-surface #uploadForm { min-height: 0; overflow: auto; padding: 20px 22px; }
+#modal.operations-surface .field-label { font-size: 13px; font-weight: 600; color: var(--quote-text); }
+#modal.operations-surface .vehicle-items-wrap { overflow-x: auto; }
+#modal.operations-surface .modal-actions { position: sticky; bottom: -20px; z-index: 1; padding: 14px 0; background: #fff; border-top: 1px solid var(--quote-divider); flex-wrap: wrap; gap: 8px; }
+#modal.operations-surface #submitButton { color: #fff; background: var(--quote-blue); border-color: var(--quote-blue); }
+:is(#orderNavToggle, #adminNavToggle, .nav-item[data-open="leave"]).active { background: var(--quote-blue-header); color: var(--quote-blue); }
+:is(#orderNavToggle, #adminNavToggle, .nav-item[data-open="leave"]).active :is(span, svg) { color: var(--quote-blue); }
+#adminNavGroup .nav-subitem { font-family: var(--quote-font); font-size: 13px; word-break: keep-all; }
+#adminNavGroup .nav-subitem:is(:hover, .active) { color: var(--quote-blue); background: var(--quote-blue-header); }
+
+@media (max-width: 1000px) {
+  .operations-surface .permission-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 800px) {
+  .operations-surface .order-exec-grid { grid-template-columns: minmax(0, 1fr); }
+  .operations-surface .leave-grid.two { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .operations-surface :is(.leave-panel, .admin-panel, .backup-panel, .system-panel, .order-exec-panel, .order-download-panel) { padding: 16px 14px; }
+  .operations-surface :is(.leave-summary-grid, .backup-summary-grid, .system-summary-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
+  .operations-surface :is(.leave-summary-card, .backup-summary-card, .system-summary-card) { padding: 8px 12px; }
+  .operations-surface :is(.leave-summary-card, .backup-summary-card, .system-summary-card):nth-child(even) { border-right: 0; }
+  .operations-surface :is(.leave-form, .admin-form, .permission-grid) { grid-template-columns: minmax(0, 1fr); }
+  .operations-surface .leave-form label.wide { grid-column: auto; }
+  .operations-surface .order-exec-card { padding: 14px; }
+  .operations-surface .order-exec-title { font-size: 16px; }
+  #modal.operations-surface { padding: 10px; }
+  #modal.operations-surface .workhub-modal { max-height: calc(100dvh - 20px); }
+  #modal.operations-surface .workhub-modal-head { padding: 14px; }
+  #modal.operations-surface #uploadForm { padding: 16px 14px; }
+  #modal.operations-surface .modal-actions { bottom: -16px; }
 }

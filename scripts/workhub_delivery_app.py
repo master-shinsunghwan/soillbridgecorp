@@ -11524,7 +11524,7 @@ HTML = r"""<!doctype html>
         </section>
       </section>
 
-      <section class="workspace-view" id="orderWorkspace">
+      <section class="workspace-view operations-surface" id="orderWorkspace">
         <div class="workspace-head">
           <div class="workspace-title" id="orderWorkspaceTitle">발주업무</div>
         </div>
@@ -11539,7 +11539,7 @@ HTML = r"""<!doctype html>
               <div class="order-exec-card-head">
                 <div>
                   <div class="order-exec-title-line">
-                    <span class="order-exec-card-icon" aria-hidden="true" data-icon="📦"></span>
+                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="package"></i></span>
                     <div class="order-exec-title">개별 택배건 정리</div>
                   </div>
                   <div class="order-exec-description">주소일브릿지 엑셀을 업로드해 수령자별 택배건 정리 텍스트를 생성합니다.</div>
@@ -11556,7 +11556,7 @@ HTML = r"""<!doctype html>
               <div class="order-exec-card-head">
                 <div>
                   <div class="order-exec-title-line">
-                    <span class="order-exec-card-icon" aria-hidden="true" data-icon="🔎"></span>
+                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="search"></i></span>
                     <div class="order-exec-title">송장번호 추출</div>
                   </div>
                   <div class="order-exec-description">출고송장 엑셀에서 수하인별 송장번호를 추출해 엑셀로 다운로드합니다.</div>
@@ -11573,7 +11573,7 @@ HTML = r"""<!doctype html>
               <div class="order-exec-card-head">
                 <div>
                   <div class="order-exec-title-line">
-                    <span class="order-exec-card-icon" aria-hidden="true" data-icon="▦"></span>
+                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="file-spreadsheet"></i></span>
                     <div class="order-exec-title">롯데택배 발주서 변환</div>
                   </div>
                   <div class="order-exec-description">주소일브릿지 원본을 롯데택배 발주서 양식으로 변환합니다.</div>
@@ -11590,7 +11590,7 @@ HTML = r"""<!doctype html>
               <div class="order-exec-card-head">
                 <div>
                   <div class="order-exec-title-line">
-                    <span class="order-exec-card-icon" aria-hidden="true" data-icon="₩"></span>
+                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="circle-dollar-sign"></i></span>
                     <div class="order-exec-title">매입/매출별 테이터 정리(feat. 얼마에요)</div>
                   </div>
                   <div class="order-exec-description">주소일브릿지 원본을 매출처별 시트와 매입처 요약 형식으로 정리합니다.</div>
@@ -11607,7 +11607,7 @@ HTML = r"""<!doctype html>
               <div class="order-exec-card-head">
                 <div>
                   <div class="order-exec-title-line">
-                    <span class="order-exec-card-icon" aria-hidden="true" data-icon="🚚"></span>
+                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="truck"></i></span>
                     <div class="order-exec-title">차량인수증</div>
                   </div>
                   <div class="order-exec-description">공급받는자, 제품, 납품장소, 담당자 정보를 입력해 차량인수증을 생성합니다.</div>
@@ -26037,6 +26037,7 @@ ${kind} 안내드립니다.
       currentMode = mode;
       closeLedgerCsPopup();
       modal.classList.add("open");
+      modal.classList.toggle("operations-surface", ORDER_MODAL_MODES.has(mode));
       const modalPanel = modal.querySelector(".workhub-modal");
       modal.style.visibility = "visible";
       modalPanel.style.visibility = "visible";
@@ -26372,7 +26373,7 @@ ${kind} 안내드립니다.
       const subtitle = document.querySelector(".subtitle");
       const catalogWorkflowOpen = catalogWorkflowModes.includes(mode);
       pageTitle.classList.toggle("catalog-workflow-title", catalogWorkflowOpen);
-      pageTitle.classList.toggle("operations-workflow-title", ["import", "importCost", "catalog"].includes(mode));
+      pageTitle.classList.toggle("operations-workflow-title", ["import", "importCost", "catalog", "order", "leave", "userAdmin", "backup", "systemUpdate"].includes(mode));
       if (mode !== "catalog" && !catalogWorkflowOpen && subtitle.dataset.beforeCatalog) {subtitle.textContent = subtitle.dataset.beforeCatalog; delete subtitle.dataset.beforeCatalog;}
       syncCatalogWorkflow(mode);
       document.querySelector("#catalogWorkspace").style.display = mode === "catalog" ? "block" : "none";
@@ -26493,6 +26494,7 @@ ${kind} 안내드립니다.
       if (importCostWorkspace) importCostWorkspace.classList.toggle("active", showImportCost);
       if (leaveWorkspace) leaveWorkspace.classList.toggle("active", showLeave);
       if (userAdminWorkspace) {
+        userAdminWorkspace.classList.toggle("operations-surface", showUserAdmin);
         userAdminWorkspace.classList.toggle("active", showUserAdmin || showSalesReport);
         userAdminWorkspace.classList.toggle("sales-report-only", showSalesReport);
       }
@@ -29602,7 +29604,7 @@ LEAVE_NAV_HTML = r"""
 """
 
 LEAVE_WORKSPACE_HTML = r"""
-      <section class="workspace-view" id="leaveWorkspace">
+      <section class="workspace-view operations-surface" id="leaveWorkspace">
         <div class="workspace-head">
           <div class="workspace-title">__LEAVE_TITLE__</div>
           <div class="workspace-actions">
@@ -30100,7 +30102,7 @@ ADMIN_WORKSPACE_HTML = r"""
 """
 
 BACKUP_WORKSPACE_HTML = r"""
-      <section class="workspace-view" id="backupWorkspace">
+      <section class="workspace-view operations-surface" id="backupWorkspace">
         <div class="workspace-head">
           <div class="workspace-title">백업 관리</div>
           <div class="workspace-actions">
@@ -30184,7 +30186,7 @@ BACKUP_WORKSPACE_HTML = r"""
 """
 
 SYSTEM_WORKSPACE_HTML = r"""
-      <section class="workspace-view" id="systemUpdateWorkspace">
+      <section class="workspace-view operations-surface" id="systemUpdateWorkspace">
         <div class="workspace-head">
           <div class="workspace-title">업데이트 관리</div>
           <div class="workspace-actions">

@@ -54,6 +54,15 @@ class OperationsThemeTests(unittest.TestCase):
         for panel in ("calculate", "saved", "files", "history"):
             self.assertIn('data-import-cost-panel="'+panel+'"', markup)
 
+    def test_staff_screens_have_theme_scopes_without_changing_sales_reports(self):
+        css = (ROOT / "static/workhub-operations.css").read_text(encoding="utf-8")
+        self.assertTrue(".operations-surface" in css, "Secondary workflows need a scoped theme")
+        for markup, target in ((app.HTML,"orderWorkspace"), (app.LEAVE_WORKSPACE_HTML,"leaveWorkspace"),
+                               (app.BACKUP_WORKSPACE_HTML,"backupWorkspace"), (app.SYSTEM_WORKSPACE_HTML,"systemUpdateWorkspace")):
+            self.assertTrue('class="workspace-view operations-surface" id="'+target+'"' in markup, target)
+        self.assertTrue('classList.toggle("operations-surface", showUserAdmin)' in app.HTML,
+                        "Sales-report reuse of the administrator workspace must not inherit this theme")
+
 
 if __name__ == "__main__":
     unittest.main()

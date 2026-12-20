@@ -42,6 +42,16 @@ class OperationsBrowserTests(unittest.TestCase):
                     if payload.get("id"): issues[payload["id"]]={"type":payload["type"],"restock":payload.get("restock",""),"message":payload.get("message","")}
                     data={"products":[catalog_product],"issues":issues}
                 elif path.startswith("/api/import-cost"): data={"reports":[],"shipments":[],"files":[],"history":[]}
+                elif path=="/api/leaves":
+                    data={"summary":{"total_days":15,"used_days":3,"reserved_days":0,"remaining_days":12},
+                          "leave_types":[{"id":1,"name":"연차"}],"balances":[],"requests":[],
+                          "users":[{"id":2,"username":"qa.staff","display_name":"QA 직원"}],
+                          "can_manage":True,"can_approve":True,"can_manage_advance":True}
+                elif path=="/api/users":
+                    data={"users":[{"id":2,"username":"qa.staff","display_name":"QA 직원","role":"user","active":True,"permissions":["leave_view"]}],"deleted_users":[]}
+                elif path=="/api/backups": data={"backups":[],"settings":{"backup_dir":"/qa/backups","auto_enabled":True,"auto_hour":3}}
+                elif path=="/api/system-update":
+                    data={"status":{"available":False,"dirty":True,"source_dir":"/qa/workhub","branch":"main","current_short":"qa"},"history":[]}
                 else: data={"ok":True,"shipments":[],"events":[],"notices":[],"users":[],"messages":[],"contacts":[],"rules":[],"staff":[],"items":[],"notifications":[],"unread_count":0}
                 route.fulfill(content_type="application/json",body=json.dumps(data,ensure_ascii=False)); return
             if path=="/catalog-editor":
@@ -128,6 +138,65 @@ class OperationsBrowserTests(unittest.TestCase):
                 page.set_viewport_size({"width":1440,"height":1000})
                 page.evaluate("scrollTo(0,0)")
                 page.screenshot(path=str(output/"operations-catalog-desktop.png"))
+                page.goto("http://operations.test/?view=import")
+                page.locator("#orderNavToggle").click()
+                expect(page.locator("#orderWorkspace")).to_be_visible()
+                self.assertTrue(page.locator("#orderWorkspace").evaluate("e=>e.classList.contains('operations-surface')"))
+                page.screenshot(path=str(output/"operations-order-desktop.png"))
+                for mode in ("delivery","invoice","lotte","salesVendor","vehicle"):
+                    page.locator('[data-order-execute="'+mode+'"]').click()
+                    expect(page.locator("#modal")).to_be_visible()
+                    self.assertTrue(page.locator("#modal").evaluate("e=>e.classList.contains('operations-surface')"))
+                    if mode=="vehicle":
+                        expect(page.locator("#vehicleFields")).to_be_visible()
+                    else:
+                        expect(page.locator("#vehicleFields")).not_to_be_visible()
+                    page.screenshot(path=str(output/("operations-order-"+mode+".png")))
+                    page.locator("#closeModal").click()
+                page.locator('.nav-item[data-open="leave"]').click()
+                expect(page.locator("#leaveRemainingDays")).to_have_text("12일")
+                page.screenshot(path=str(output/"operations-leave-mine.png"))
+                for tab in ("request","advance","approvals","admin","holidays","history"):
+                    page.locator('[data-leave-tab="'+tab+'"]').click()
+                    page.screenshot(path=str(output/("operations-leave-"+tab+".png")))
+                page.locator('[data-leave-tab="request"]').click()
+                page.locator("#leaveStartDate").fill("2027-03-01")
+                page.locator("#leaveEndDate").fill("2027-03-01")
+                page.locator("#leaveReasonInput").fill("QA 신청")
+                page.locator("#leaveRequestSubmit").click()
+                expect(page.locator("#leaveMessage")).not_to_contain_text("저장하는 중")
+                self.assertEqual(next(body for path,body in posts if path=="/api/leave-request")["reason"],"QA 신청")
+                page.locator("#adminNavToggle").click()
+                page.locator('#adminNavGroup [data-open="userAdmin"]').click()
+                expect(page.locator("#userAdminBody")).to_contain_text("qa.staff")
+                self.assertTrue(page.locator("#userAdminWorkspace").evaluate("e=>e.classList.contains('operations-surface')"))
+                page.screenshot(path=str(output/"operations-admin-desktop.png"))
+                page.locator("#userAdminPermissions").scroll_into_view_if_needed()
+                self.assertTrue(page.locator(".permission-item").evaluate_all("items=>items.every(e=>e.querySelector('small').getBoundingClientRect().bottom<=e.getBoundingClientRect().bottom)"))
+                page.screenshot(path=str(output/"operations-admin-permissions.png"))
+                for mode,workspace in (("backup","backupWorkspace"),("systemUpdate","systemUpdateWorkspace")):
+                    page.locator('#adminNavGroup [data-open="'+mode+'"]').click()
+                    expect(page.locator("#"+workspace)).to_be_visible()
+                    page.screenshot(path=str(output/("operations-admin-"+mode+".png")))
+                expect(page.locator("#systemUpdateApply")).to_be_disabled()
+                page.locator("#salesReportNavToggle").click()
+                self.assertFalse(page.locator("#userAdminWorkspace").evaluate("e=>e.classList.contains('operations-surface')"))
+                page.set_viewport_size({"width":390,"height":844})
+                page.goto("http://operations.test/?view=leave")
+                page.locator('[data-leave-tab="request"]').click()
+                page.screenshot(path=str(output/"operations-leave-mobile.png"))
+                self.assertLessEqual(page.locator("#leaveReasonInput").bounding_box()["width"],390)
+                page.goto("http://operations.test/?view=userAdmin")
+                page.screenshot(path=str(output/"operations-admin-mobile.png"))
+                page.set_viewport_size({"width":1440,"height":1000})
+                page.goto("http://operations.test/?view=import")
+                page.locator("#orderNavToggle").click()
+                page.set_viewport_size({"width":390,"height":844})
+                page.locator('[data-order-execute="vehicle"]').click()
+                page.screenshot(path=str(output/"operations-order-mobile.png"))
+                bounds=page.locator("#modal .workhub-modal").bounding_box()
+                self.assertLessEqual(bounds["x"]+bounds["width"],390)
+                self.assertLessEqual(bounds["y"]+bounds["height"],844)
                 self.assertEqual(errors,[])
             finally:
                 browser.close()
