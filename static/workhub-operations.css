@@ -188,6 +188,10 @@ body.standalone .topbar:has(.operations-workflow-title) { display: none; }
 :is(#importShipmentPopup, #cargoShipmentPopup) h3 { margin: 0 0 14px; color: var(--quote-blue); font-size: 14px; font-weight: 650; }
 :is(#importShipmentPopup, #cargoShipmentPopup) .notice-template-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 #importShipmentPopup .operations-date-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#importShipmentPopup .operations-time-field { display: grid; align-content: start; min-width: 0; gap: 7px; }
+#importShipmentPopup .operations-time-selects { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+#importShipmentPopup .operations-time-selects select { appearance: auto; }
+#importWarehouseDueTimeError { margin: 0; color: var(--quote-red); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 :is(#importShipmentPopup, #cargoShipmentPopup) label { display: grid; align-content: start; min-width: 0; gap: 7px; color: var(--quote-text); font-size: 13px; font-weight: 600; }
 :is(#importShipmentPopup, #cargoShipmentPopup) :is(input, select, textarea) { width: 100%; }
 :is(#importShipmentPopup, #cargoShipmentPopup) textarea { min-height: 100px; resize: vertical; }
@@ -370,7 +374,16 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #orderWorkspace.operations-surface { overflow-y: auto; }
 .operations-surface :is(.order-exec-panel, .order-download-panel) { padding: 20px 22px; border: 0; border-bottom: 1px solid var(--quote-divider); border-radius: 0; box-shadow: none; }
 .operations-surface .order-exec-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.operations-surface .order-exec-card { min-height: 135px; padding: 16px; border-color: var(--quote-divider); background: #fff; border-radius: 8px; }
+.operations-surface .order-exec-card { min-height: 135px; padding: 16px; border: 1px solid var(--order-border); border-left: 4px solid var(--order-accent); background: var(--order-surface); border-radius: 8px; }
+#orderWorkspace [data-order-card="delivery"] { --order-accent: #08755f; --order-border: #b5dbcf; --order-surface: #f0faf6; --order-tint: #daf3eb; }
+#orderWorkspace [data-order-card="invoice"] { --order-accent: #2257a8; --order-border: #c2d4ef; --order-surface: #f2f7ff; --order-tint: #dfecff; }
+#orderWorkspace [data-order-card="lotte"] { --order-accent: #a82d50; --order-border: #ebc2d0; --order-surface: #fff5f7; --order-tint: #fbe0e8; }
+#orderWorkspace [data-order-card="salesVendor"] { --order-accent: #6d4ab0; --order-border: #d9caee; --order-surface: #f8f5ff; --order-tint: #eee6fb; }
+#orderWorkspace [data-order-card="vehicle"] { --order-accent: #936211; --order-border: #e9d5a2; --order-surface: #fffaf0; --order-tint: #f9edcb; }
+#orderWorkspace .order-exec-card:hover { border-color: var(--order-accent); background: var(--order-surface); }
+#orderWorkspace .order-exec-card .order-exec-title { color: var(--order-accent); }
+#orderWorkspace [data-order-execute] { color: #fff; border-color: var(--order-accent); background: var(--order-accent); }
+#orderWorkspace [data-order-execute]:hover { color: var(--order-accent); border-color: var(--order-accent); background: var(--order-tint); }
 .operations-surface .order-exec-card-head > div { min-width: 0; flex: 1; }
 .operations-surface .order-exec-card-head > button { flex: 0 0 auto; min-width: 66px; }
 .operations-surface .order-exec-title-line { align-items: flex-start; }
@@ -378,8 +391,8 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 .operations-surface .order-exec-summary .order-exec-title { font-size: 18px; }
 .operations-surface .order-exec-description { color: var(--quote-muted); font-size: 13px; font-weight: 400; }
 .operations-surface :is(.order-exec-steps, .order-exec-summary .order-exec-kicker, .order-exec-summary .order-exec-description) { display: none; }
-.operations-surface .order-exec-card-icon { color: var(--quote-blue); background: var(--quote-blue-cell); border-color: var(--quote-divider); border-radius: 6px; }
-.operations-surface .order-exec-card-icon::before { display: none; }
+.operations-surface .order-exec-card-icon { color: var(--order-accent); background: var(--order-tint); border-color: var(--order-border); border-radius: 6px; }
+.operations-surface .order-exec-card-icon[data-icon]::before { display: block; }
 
 #modal.operations-surface { z-index: 90; padding: 18px; }
 #modal.operations-surface .workhub-modal { width: min(820px, 100%); max-height: calc(100dvh - 36px); display: flex; flex-direction: column; overflow: hidden; padding: 0; border: 1px solid var(--quote-divider); border-radius: 8px; background: #fff; }
@@ -394,6 +407,27 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 :is(#orderNavToggle, #adminNavToggle, .nav-item[data-open="leave"]).active :is(span, svg) { color: var(--quote-blue); }
 #adminNavGroup .nav-subitem { font-family: var(--quote-font); font-size: 13px; word-break: keep-all; }
 #adminNavGroup .nav-subitem:is(:hover, .active) { color: var(--quote-blue); background: var(--quote-blue-header); }
+
+#leaveWorkspace .leave-summary-card { background: var(--leave-tint); border-top: 3px solid var(--leave-accent); }
+#leaveWorkspace .leave-summary-card:nth-child(1) { --leave-accent: #2257a8; --leave-tint: #f2f7ff; }
+#leaveWorkspace .leave-summary-card:nth-child(2) { --leave-accent: #a82d50; --leave-tint: #fff5f7; }
+#leaveWorkspace .leave-summary-card:nth-child(3) { --leave-accent: #936211; --leave-tint: #fffaf0; }
+#leaveWorkspace .leave-summary-card:nth-child(4) { --leave-accent: #08755f; --leave-tint: #f0faf6; }
+#leaveWorkspace .leave-summary-card :is(span, strong) { color: var(--leave-accent); }
+#leaveWorkspace :is(.leave-tab, .leave-tab-panel) { --leave-accent: #2257a8; --leave-tint: #dfecff; }
+#leaveWorkspace :is([data-leave-tab="request"], #leaveTabRequest) { --leave-accent: #08755f; --leave-tint: #daf3eb; }
+#leaveWorkspace :is([data-leave-tab="advance"], #leaveTabAdvance) { --leave-accent: #6d4ab0; --leave-tint: #eee6fb; }
+#leaveWorkspace :is([data-leave-tab="approvals"], #leaveTabApprovals) { --leave-accent: #936211; --leave-tint: #f9edcb; }
+#leaveWorkspace :is([data-leave-tab="holidays"], #leaveTabHolidays) { --leave-accent: #a82d50; --leave-tint: #fbe0e8; }
+#leaveWorkspace :is([data-leave-tab="history"], #leaveTabHistory) { --leave-accent: #176f78; --leave-tint: #ddf1f3; }
+#leaveWorkspace .leave-tab:is(:hover, .active) { color: var(--leave-accent); border-bottom-color: var(--leave-accent); background: #fff; }
+#leaveWorkspace .leave-tab-panel .leave-card-title { color: var(--leave-accent); }
+#leaveWorkspace .leave-tab-panel .leave-table th { color: var(--leave-accent); background: var(--leave-tint); }
+#leaveWorkspace #leaveTabMine .leave-card:first-child { --leave-accent: #08755f; --leave-tint: #daf3eb; }
+#leaveWorkspace #leaveTabMine .leave-card:nth-child(2) { --leave-accent: #6d4ab0; --leave-tint: #eee6fb; }
+#leaveWorkspace .leave-tab-panel :is(#leaveRequestSubmit, #leaveAdvanceSave, #leaveHolidaySave) { background: var(--leave-accent); border-color: var(--leave-accent); color: #fff; }
+#leaveWorkspace .leave-tab-panel :is(#leaveRequestSubmit, #leaveAdvanceSave, #leaveHolidaySave):hover { background: var(--leave-tint); border-color: var(--leave-accent); color: var(--leave-accent); }
+#leaveWorkspace .leave-notification-list { color: #795111; border-color: #e9d5a2; border-left: 3px solid #b88225; background: #fffaf0; }
 
 @media (max-width: 1000px) {
   .operations-surface .permission-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

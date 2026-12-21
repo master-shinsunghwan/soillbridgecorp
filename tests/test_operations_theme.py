@@ -38,7 +38,7 @@ class OperationsThemeTests(unittest.TestCase):
         labels = Labels()
         labels.feed(app.HTML)
         for field in ("cargoShipDate", "cargoCustomer", "cargoItem", "cargoQuantity", "cargoDestination",
-                      "cargoStatus", "cargoMemo", "importWarehouseDueDate", "importWarehouseDueTime",
+                      "cargoStatus", "cargoMemo", "importWarehouseDueDate", "importWarehouseDueHour", "importWarehouseDueMinute",
                       "importDepartureDate", "importArrivalDate", "importLoadingPort", "importItem",
                       "importQuantity", "importVesselName", "importHblNo", "importSize",
                       "importProgressStatus", "importFreeTime"):

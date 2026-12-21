@@ -11539,7 +11539,7 @@ HTML = r"""<!doctype html>
               <div class="order-exec-card-head">
                 <div>
                   <div class="order-exec-title-line">
-                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="package"></i></span>
+                    <span class="order-exec-card-icon" aria-hidden="true" data-icon="📦"></span>
                     <div class="order-exec-title">개별 택배건 정리</div>
                   </div>
                   <div class="order-exec-description">주소일브릿지 엑셀을 업로드해 수령자별 택배건 정리 텍스트를 생성합니다.</div>
@@ -11556,7 +11556,7 @@ HTML = r"""<!doctype html>
               <div class="order-exec-card-head">
                 <div>
                   <div class="order-exec-title-line">
-                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="search"></i></span>
+                    <span class="order-exec-card-icon" aria-hidden="true" data-icon="🔎"></span>
                     <div class="order-exec-title">송장번호 추출</div>
                   </div>
                   <div class="order-exec-description">출고송장 엑셀에서 수하인별 송장번호를 추출해 엑셀로 다운로드합니다.</div>
@@ -11573,7 +11573,7 @@ HTML = r"""<!doctype html>
               <div class="order-exec-card-head">
                 <div>
                   <div class="order-exec-title-line">
-                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="file-spreadsheet"></i></span>
+                    <span class="order-exec-card-icon" aria-hidden="true" data-icon="▦"></span>
                     <div class="order-exec-title">롯데택배 발주서 변환</div>
                   </div>
                   <div class="order-exec-description">주소일브릿지 원본을 롯데택배 발주서 양식으로 변환합니다.</div>
@@ -11590,7 +11590,7 @@ HTML = r"""<!doctype html>
               <div class="order-exec-card-head">
                 <div>
                   <div class="order-exec-title-line">
-                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="circle-dollar-sign"></i></span>
+                    <span class="order-exec-card-icon" aria-hidden="true" data-icon="₩"></span>
                     <div class="order-exec-title">매입/매출별 테이터 정리(feat. 얼마에요)</div>
                   </div>
                   <div class="order-exec-description">주소일브릿지 원본을 매출처별 시트와 매입처 요약 형식으로 정리합니다.</div>
@@ -11607,7 +11607,7 @@ HTML = r"""<!doctype html>
               <div class="order-exec-card-head">
                 <div>
                   <div class="order-exec-title-line">
-                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="truck"></i></span>
+                    <span class="order-exec-card-icon" aria-hidden="true" data-icon="🚚"></span>
                     <div class="order-exec-title">차량인수증</div>
                   </div>
                   <div class="order-exec-description">공급받는자, 제품, 납품장소, 담당자 정보를 입력해 차량인수증을 생성합니다.</div>
@@ -12307,7 +12307,19 @@ HTML = r"""<!doctype html>
           <h3>입출항 · 하역 일정</h3>
           <div class="notice-template-grid operations-date-grid">
             <label for="importWarehouseDueDate">컨테이너 하역 예정일<input id="importWarehouseDueDate" type="date" /></label>
-            <label for="importWarehouseDueTime">하역 예정 시간 (한국시간 · 선택)<input id="importWarehouseDueTime" type="time" step="60" /></label>
+            <div class="operations-time-field">
+              <label for="importWarehouseDueHour">하역 예정 시간 (한국시간 · 선택)</label>
+              <div class="operations-time-selects">
+                <select id="importWarehouseDueHour" aria-label="하역 예정 시" aria-describedby="importWarehouseDueTimeError"></select>
+                <label class="sr-only" for="importWarehouseDueMinute">하역 예정 분</label>
+                <select id="importWarehouseDueMinute" aria-describedby="importWarehouseDueTimeError" disabled>
+                  <option value="00">00분 (정각)</option>
+                  <option value="30">30분</option>
+                </select>
+              </div>
+              <input id="importWarehouseDueTime" type="hidden" />
+              <p id="importWarehouseDueTimeError" role="alert" hidden>하역 예정 시간은 00분(정각) 또는 30분으로 선택해 주세요.</p>
+            </div>
             <label for="importDepartureDate">출항일<input id="importDepartureDate" type="text" placeholder="출항일 예) 6/10" /></label>
             <label for="importArrivalDate">입항일<input id="importArrivalDate" type="text" placeholder="입항일 예) 6/13" /></label>
           </div>
@@ -13769,6 +13781,9 @@ HTML = r"""<!doctype html>
     const importFreeTime = document.querySelector("#importFreeTime");
     const importWarehouseDueDate = document.querySelector("#importWarehouseDueDate");
     const importWarehouseDueTime = document.querySelector("#importWarehouseDueTime");
+    const importWarehouseDueHour = document.querySelector("#importWarehouseDueHour");
+    const importWarehouseDueMinute = document.querySelector("#importWarehouseDueMinute");
+    const importWarehouseDueTimeError = document.querySelector("#importWarehouseDueTimeError");
     const managementWorkspace = document.querySelector("#managementWorkspace");
     const ledgerWorkspace = document.querySelector("#ledgerWorkspace");
     const importWorkspace = document.querySelector("#importWorkspace");
@@ -15741,6 +15756,15 @@ HTML = r"""<!doctype html>
       notice.textContent = "화물 출고건 내용을 차량인수증에 연결했습니다.";
     }
 
+    function syncImportShipmentTime() {
+      const hour = importWarehouseDueHour.value;
+      importWarehouseDueMinute.disabled = !hour;
+      if (!hour) importWarehouseDueMinute.value = "00";
+      importWarehouseDueTime.value = hour ? `${hour}:${importWarehouseDueMinute.value}` : "";
+      importWarehouseDueTimeError.textContent = "하역 예정 시간은 00분(정각) 또는 30분으로 선택해 주세요.";
+      importWarehouseDueTimeError.hidden = !hour || /^(?:[01]\d|2[0-3]):(?:00|30)$/.test(importWarehouseDueTime.value);
+    }
+
     function resetImportShipmentForm(record = null) {
       importShipmentId.value = record?.id || "";
       importDepartureDate.value = record?.departure_date || "";
@@ -15757,6 +15781,19 @@ HTML = r"""<!doctype html>
       importFreeTime.value = record?.free_time || "";
       importWarehouseDueDate.value = fullDateForSave(record?.warehouse_due_date || "", "");
       importWarehouseDueTime.value = record?.warehouse_due_time || "";
+      importWarehouseDueHour.innerHTML = '<option value="">시간 미지정</option>' + Array.from({ length: 24 }, (_, hour) => {
+        const value = String(hour).padStart(2, "0");
+        return `<option value="${value}">${value}시</option>`;
+      }).join("");
+      const timeParts = importWarehouseDueTime.value.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+      importWarehouseDueHour.value = timeParts?.[1] || "";
+      importWarehouseDueMinute.value = timeParts?.[2] || "00";
+      importWarehouseDueMinute.disabled = !importWarehouseDueHour.value;
+      const invalidTime = importWarehouseDueTime.value && !/^(?:[01]\d|2[0-3]):(?:00|30)$/.test(importWarehouseDueTime.value);
+      importWarehouseDueTimeError.hidden = !invalidTime;
+      importWarehouseDueTimeError.textContent = invalidTime
+        ? `기존 하역 예정 시간은 ${importWarehouseDueTime.value}입니다. 00분(정각) 또는 30분으로 다시 선택해 주세요.`
+        : "하역 예정 시간은 00분(정각) 또는 30분으로 선택해 주세요.";
       if (importShipmentDelete) importShipmentDelete.hidden = !record?.id;
     }
 
@@ -15888,6 +15925,11 @@ HTML = r"""<!doctype html>
         return;
       }
       const payload = importShipmentPayload();
+      if (payload.warehouse_due_time && !/^(?:[01]\d|2[0-3]):(?:00|30)$/.test(payload.warehouse_due_time)) {
+        importWarehouseDueTimeError.hidden = false;
+        (importWarehouseDueMinute.disabled ? importWarehouseDueHour : importWarehouseDueMinute).focus();
+        return;
+      }
       const hasContent = Object.entries(payload).some(([key, value]) => key !== "id" && String(value || "").trim());
       if (!hasContent) {
         notice.textContent = "수입제품 입고 진행 내용을 입력해주세요.";
@@ -28120,6 +28162,8 @@ ${kind} 안내드립니다.
     });
     importShipmentClose.addEventListener("click", closeImportShipmentPopup);
     importShipmentReset.addEventListener("click", () => resetImportShipmentForm());
+    importWarehouseDueHour.addEventListener("change", syncImportShipmentTime);
+    importWarehouseDueMinute.addEventListener("change", syncImportShipmentTime);
     importShipmentDelete?.addEventListener("click", () => {
       deleteImportShipment().catch((error) => {
         notice.textContent = error.message;
@@ -41597,8 +41641,8 @@ def save_import_shipment(payload: dict) -> int:
     now = now_text()
     values = {field: clean_payload_text(payload, field) for field in IMPORT_SHIPMENT_FIELDS}
     if values["warehouse_due_time"]:
-        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", values["warehouse_due_time"]):
-            raise ValueError("하역 예정 시간을 시:분 형식으로 입력해 주세요.")
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):(?:00|30)", values["warehouse_due_time"]):
+            raise ValueError("하역 예정 시간은 00분(정각) 또는 30분으로 선택해 주세요.")
         if not import_shipment_date_iso(values["warehouse_due_date"]):
             raise ValueError("하역 예정 시간을 입력하려면 날짜도 지정해 주세요.")
     if not any(values.values()):
