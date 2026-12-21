@@ -25,6 +25,8 @@ class OperationsBrowserTests(unittest.TestCase):
         catalog_product = dict(id="SB-EX-006",name="스텐 냄비 세트",preview="/images/qa.png",
                                main=[{"url":"/images/qa.png"}],price=10000)
         issues = {}
+        update_status = dict(available=False, dirty=True, source_dir="/qa/workhub", branch="main", current_short="qa")
+        backup_settings = dict(backup_dir="/qa/backups", auto_enabled=True, auto_hour=3)
 
         def fulfill(route):
             parsed = urlsplit(route.request.url)
@@ -48,10 +50,16 @@ class OperationsBrowserTests(unittest.TestCase):
                           "users":[{"id":2,"username":"qa.staff","display_name":"QA 직원"}],
                           "can_manage":True,"can_approve":True,"can_manage_advance":True}
                 elif path=="/api/users":
-                    data={"users":[{"id":2,"username":"qa.staff","display_name":"QA 직원","role":"user","active":True,"permissions":["leave_view"]}],"deleted_users":[]}
-                elif path=="/api/backups": data={"backups":[],"settings":{"backup_dir":"/qa/backups","auto_enabled":True,"auto_hour":3}}
+                    data={"users":[{"id":2,"username":"qa.staff","display_name":"QA 직원","role":"user","active":True,"permissions":["leave_view"]},
+                                   {"id":3,"username":"qa.pending","role":"user","active":False},
+                                   {"id":4,"username":"qa.stopped","role":"user","active":False,"approved_at":"2026-11-01"}],
+                          "deleted_users":[]}
+                elif path=="/api/backups":
+                    data={"backup_dir":"/qa/backups","backups":[{"name":"qa.zip","size":2048,"created_at":"2026-12-21 03:00"}],
+                          "settings":backup_settings,"last_backup":"2026-12-21 03:00"}
                 elif path=="/api/system-update":
-                    data={"status":{"available":False,"dirty":True,"source_dir":"/qa/workhub","branch":"main","current_short":"qa"},"history":[]}
+                    data={"status":update_status,
+                          "history":[{"action":"apply","status":state} for state in ("success","skip","fail")]}
                 else: data={"ok":True,"shipments":[],"events":[],"notices":[],"users":[],"messages":[],"contacts":[],"rules":[],"staff":[],"items":[],"notifications":[],"unread_count":0}
                 route.fulfill(content_type="application/json",body=json.dumps(data,ensure_ascii=False)); return
             if path=="/catalog-editor":
@@ -220,15 +228,41 @@ class OperationsBrowserTests(unittest.TestCase):
                 page.locator('#adminNavGroup [data-open="userAdmin"]').click()
                 expect(page.locator("#userAdminBody")).to_contain_text("qa.staff")
                 self.assertTrue(page.locator("#userAdminWorkspace").evaluate("e=>e.classList.contains('operations-surface')"))
+                def distinct_colors(selector, count, prop="color"):
+                    colors=page.locator(selector).evaluate_all("(items, prop)=>items.map(e=>getComputedStyle(e)[prop])", prop)
+                    self.assertEqual(len(set(colors)), count, (selector, colors))
+
+                distinct_colors("#userAdminWorkspace .admin-card:visible .admin-section-title",3)
+                distinct_colors("#userAdminBody td:nth-child(6)",3)
+                distinct_colors("#userAdminWorkspace .admin-table th:first-child",2,"backgroundColor")
                 page.screenshot(path=str(output/"operations-admin-desktop.png"))
                 page.locator("#userAdminPermissions").scroll_into_view_if_needed()
                 self.assertTrue(page.locator(".permission-item").evaluate_all("items=>items.every(e=>e.querySelector('small').getBoundingClientRect().bottom<=e.getBoundingClientRect().bottom)"))
                 page.screenshot(path=str(output/"operations-admin-permissions.png"))
+                page.locator("#userAdminBody").scroll_into_view_if_needed()
+                page.screenshot(path=str(output/"operations-admin-accounts.png"))
                 for mode,workspace in (("backup","backupWorkspace"),("systemUpdate","systemUpdateWorkspace")):
                     page.locator('#adminNavGroup [data-open="'+mode+'"]').click()
                     expect(page.locator("#"+workspace)).to_be_visible()
-                    page.screenshot(path=str(output/("operations-admin-"+mode+".png")))
+                    if mode=="backup":
+                        expect(page.locator("#backupBody")).to_contain_text("qa.zip")
+                        enabled_color=page.locator("#backupAutoState").evaluate("e=>getComputedStyle(e).color")
+                        distinct_colors(".backup-summary-card",3,"backgroundColor")
+                        distinct_colors("#backupBody .backup-action",3)
+                    else:
+                        expect(page.locator("#systemUpdateHistoryBody")).to_contain_text("success")
+                        distinct_colors(".system-summary-card",4,"backgroundColor")
+                        distinct_colors("#systemUpdateHistoryBody td:nth-child(3)",3)
+                    page.screenshot(path=str(output/("operations-admin-"+mode+".png")),animations="disabled")
                 expect(page.locator("#systemUpdateApply")).to_be_disabled()
+                state=page.locator("#systemUpdateState")
+                state_colors={state.evaluate("e=>getComputedStyle(e).color")}
+                for behind, label in ((1, "1개 업데이트 가능"), (0, "최신 상태")):
+                    update_status.update(available=True, dirty=False, behind=behind)
+                    page.locator("#systemUpdateRefresh").click()
+                    expect(state).to_have_text(label)
+                    state_colors.add(state.evaluate("e=>getComputedStyle(e).color"))
+                self.assertEqual(len(state_colors),3)
                 page.locator("#salesReportNavToggle").click()
                 self.assertFalse(page.locator("#userAdminWorkspace").evaluate("e=>e.classList.contains('operations-surface')"))
                 page.set_viewport_size({"width":390,"height":844})
@@ -238,6 +272,16 @@ class OperationsBrowserTests(unittest.TestCase):
                 self.assertLessEqual(page.locator("#leaveReasonInput").bounding_box()["width"],390)
                 page.goto("http://operations.test/?view=userAdmin")
                 page.screenshot(path=str(output/"operations-admin-mobile.png"))
+                backup_settings["auto_enabled"]=False
+                page.goto("http://operations.test/?view=backup")
+                expect(page.locator("#backupAutoState")).to_have_text("사용 안 함")
+                expect(page.locator("#backupAutoState")).not_to_have_css("color",enabled_color)
+                self.assertEqual(page.locator(".backup-summary-card:has(#backupPath)").bounding_box()["width"],
+                                 page.locator(".backup-summary-grid").bounding_box()["width"])
+                page.screenshot(path=str(output/"operations-admin-backup-mobile.png"))
+                page.goto("http://operations.test/?view=systemUpdate")
+                expect(page.locator("#systemUpdateState")).to_have_text("최신 상태")
+                page.screenshot(path=str(output/"operations-admin-update-mobile.png"))
                 page.set_viewport_size({"width":1440,"height":1000})
                 page.goto("http://operations.test/?view=import")
                 page.locator("#orderNavToggle").click()

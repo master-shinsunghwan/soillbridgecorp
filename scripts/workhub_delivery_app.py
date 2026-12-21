@@ -14442,21 +14442,24 @@ HTML = r"""<!doctype html>
         renderDeletedUserAccounts();
         return;
       }
-      userAdminBody.innerHTML = userAccounts.map((user) => `
+      userAdminBody.innerHTML = userAccounts.map((user) => {
+        const status = user.active ? "사용" : (user.approved_at ? "중지" : "승인대기");
+        return `
         <tr data-user-id="${user.id}" class="${String(user.id) === userAdminId.value ? "selected-account" : ""}">
           <td><button class="admin-action" type="button" data-user-edit="${user.id}">${user.active ? "권한 수정" : "승인/권한 수정"}</button></td>
           <td><button class="account-choice" type="button" data-user-edit="${user.id}">${escapeHtml(user.username)}</button></td>
           <td><button class="account-choice" type="button" data-user-edit="${user.id}">${escapeHtml(user.display_name || user.username)}</button></td>
           <td>${roleText(user.role)}</td>
           <td>${(user.permissions || []).map((permission) => permissionLabel(permission)).join(", ")}</td>
-          <td>${user.active ? "사용" : (user.approved_at ? "중지" : "승인대기")}</td>
+          <td data-account-status="${status}">${status}</td>
           <td>${escapeHtml(user.created_at || "")}</td>
           <td>${escapeHtml(user.last_login_at || "없음")}</td>
           <td>
             <button class="admin-action danger" type="button" data-user-delete="${user.id}" ${String(user.id) === String(currentUser.id) ? "disabled" : ""}>삭제</button>
           </td>
         </tr>
-      `).join("");
+        `;
+      }).join("");
       renderDeletedUserAccounts();
     }
 
@@ -14561,6 +14564,7 @@ HTML = r"""<!doctype html>
       const settings = data.settings || {};
       backupPath.textContent = data.backup_dir || "-";
       if (backupAutoState) {
+        backupAutoState.dataset.state = settings.auto_enabled === false ? "off" : "on";
         backupAutoState.textContent = settings.auto_enabled === false
           ? "사용 안 함"
           : `매일 ${String(settings.auto_hour ?? data.auto_backup_hour ?? 3).padStart(2, "0")}:00`;
@@ -14757,10 +14761,13 @@ HTML = r"""<!doctype html>
       systemUpdateBranch.textContent = status.branch || "-";
       systemUpdateCurrent.textContent = status.current_short || "-";
       if (!status.available) {
+        systemUpdateState.dataset.state = "unavailable";
         systemUpdateState.textContent = status.message || "Git 저장소 연결 없음";
       } else if (status.behind > 0) {
+        systemUpdateState.dataset.state = "pending";
         systemUpdateState.textContent = `${status.behind}개 업데이트 가능`;
       } else {
+        systemUpdateState.dataset.state = "current";
         systemUpdateState.textContent = "최신 상태";
       }
       systemUpdateMessage.textContent = status.message || "";
@@ -14770,7 +14777,7 @@ HTML = r"""<!doctype html>
           <tr>
             <td>${escapeHtml(row.created_at || "")}</td>
             <td>${escapeHtml(row.action || "")}</td>
-            <td>${escapeHtml(row.status || "")}</td>
+            <td data-update-result="${escapeHtml(row.status || "")}">${escapeHtml(row.status || "")}</td>
             <td>${escapeHtml(row.before_commit || "")}</td>
             <td>${escapeHtml(row.after_commit || "")}</td>
             <td>${escapeHtml(row.backup_name || "")}</td>

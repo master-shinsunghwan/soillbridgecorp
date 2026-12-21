@@ -429,6 +429,109 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #leaveWorkspace .leave-tab-panel :is(#leaveRequestSubmit, #leaveAdvanceSave, #leaveHolidaySave):hover { background: var(--leave-tint); border-color: var(--leave-accent); color: var(--leave-accent); }
 #leaveWorkspace .leave-notification-list { color: #795111; border-color: #e9d5a2; border-left: 3px solid #b88225; background: #fffaf0; }
 
+/* The permissions workspace also hosts the sales report outside operations mode. */
+:is(#userAdminWorkspace, #backupWorkspace, #systemUpdateWorkspace).operations-surface {
+  --admin-violet: #6944a4;
+  --admin-lilac: #eee6fb;
+  --admin-amber: #86530b;
+  --admin-gold: #f9edcb;
+  --admin-accent: var(--quote-blue);
+  --admin-tint: var(--quote-blue-cell);
+}
+#userAdminWorkspace.operations-surface .admin-card:has(#adminMailSettingsSave),
+#backupWorkspace :is(.backup-card:has(#backupSettingsSave), .backup-summary-card:has([data-state="on"])),
+#systemUpdateWorkspace .system-summary-card:has([data-state="current"]) {
+  --admin-accent: var(--quote-green);
+  --admin-tint: var(--quote-green-cell);
+}
+#userAdminWorkspace.operations-surface .admin-card:has(#adminMailTechnicalSave),
+#backupWorkspace :is(.backup-card:has(#backupExternalStatus), .backup-summary-card:has(#backupPath)),
+#systemUpdateWorkspace .system-summary-card:has(#systemUpdateBranch) {
+  --admin-accent: var(--admin-violet);
+  --admin-tint: #f8f5ff;
+}
+#systemUpdateWorkspace .system-summary-card:has(#systemUpdateSource) {
+  --admin-accent: #176f78;
+  --admin-tint: #eff9fa;
+}
+#backupWorkspace .backup-summary-card:has([data-state="off"]),
+#systemUpdateWorkspace .system-summary-card:has([data-state="pending"]) {
+  --admin-accent: var(--admin-amber);
+  --admin-tint: #fff8e9;
+}
+#systemUpdateWorkspace .system-summary-card:has([data-state="unavailable"]) {
+  --admin-accent: var(--quote-red);
+  --admin-tint: #fff5f6;
+}
+#systemUpdateWorkspace .workspace-button:disabled {
+  color: var(--quote-muted);
+  background: var(--quote-neutral);
+  border-color: var(--quote-divider);
+  opacity: 1;
+  transition: none;
+}
+:is(#backupWorkspace, #systemUpdateWorkspace) :is(.backup-summary-card, .system-summary-card) {
+  border-top: 3px solid var(--admin-accent);
+  background: var(--admin-tint);
+}
+:is(#backupWorkspace, #systemUpdateWorkspace) :is(.backup-summary-card, .system-summary-card) :is(span, strong) {
+  color: var(--admin-accent);
+}
+:is(#userAdminWorkspace, #backupWorkspace).operations-surface .admin-section-title {
+  border-left: 3px solid var(--admin-accent);
+  padding: 8px 12px;
+  background: var(--admin-tint);
+  color: var(--admin-accent);
+}
+#backupWorkspace .admin-section-title { margin-bottom: 12px; }
+:is(#userAdminWorkspace, #backupWorkspace).operations-surface input[type=checkbox] { accent-color: var(--admin-accent); }
+#userAdminWorkspace.operations-surface .permission-item:has(:checked) {
+  --admin-accent: var(--quote-green);
+  border-color: #83beac;
+  background: var(--quote-green-cell);
+  color: var(--admin-accent);
+}
+#userAdminWorkspace.operations-surface .admin-table:has(#userAdminDeletedBody) th {
+  background: var(--quote-red-header);
+  color: var(--quote-red);
+}
+#backupWorkspace .backup-table th { background: var(--quote-green-header); color: var(--quote-green); }
+#systemUpdateWorkspace .system-table th { background: var(--admin-lilac); color: var(--admin-violet); }
+.operations-surface :is([data-account-status], [data-update-result]) { font-weight: 700; }
+.operations-surface :is([data-account-status="사용"], [data-update-result="success"]) { color: var(--quote-green); }
+.operations-surface :is([data-account-status="승인대기"], [data-update-result="skip"]) { color: var(--admin-amber); }
+.operations-surface :is([data-account-status="중지"], [data-update-result="fail"]) { color: var(--quote-red); }
+
+#userAdminWorkspace.operations-surface :is(#userAdminSave, #adminMailTechnicalSave),
+#backupWorkspace #backupCreate, #systemUpdateWorkspace #systemUpdateApply:enabled {
+  color: #fff;
+  background: var(--admin-accent);
+  border-color: var(--admin-accent);
+}
+#backupWorkspace #backupCreate { --admin-accent: var(--quote-green); }
+#systemUpdateWorkspace #systemUpdateApply { --admin-accent: var(--admin-violet); }
+#userAdminWorkspace.operations-surface #adminMailTestSend,
+#backupWorkspace :is(#backupCreateSelected, #backupOfflineDownload, [data-backup-download]),
+#systemUpdateWorkspace #systemUpdateCheck:enabled {
+  background: var(--admin-tint);
+  color: var(--admin-accent);
+  border-color: var(--admin-accent);
+}
+#backupWorkspace :is([for="backupRestoreInput"], [data-backup-restore]) {
+  background: #fff8e9;
+  color: var(--admin-amber);
+  border-color: #ceac66;
+}
+#backupWorkspace :is([for="backupRestoreInput"], [data-backup-restore]):hover { background: var(--admin-gold); }
+:is(#userAdminWorkspace, #backupWorkspace, #systemUpdateWorkspace).operations-surface :is(.workspace-button, .admin-action, .backup-action):hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+:is(#userAdminWorkspace, #backupWorkspace).operations-surface .danger:hover:not(:disabled) {
+  background: var(--quote-red-header);
+  border-color: var(--quote-red);
+  color: var(--quote-red);
+}
+
 @media (max-width: 1000px) {
   .operations-surface .permission-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -439,6 +542,7 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 @media (max-width: 600px) {
   .operations-surface :is(.leave-panel, .admin-panel, .backup-panel, .system-panel, .order-exec-panel, .order-download-panel) { padding: 16px 14px; }
   .operations-surface :is(.leave-summary-grid, .backup-summary-grid, .system-summary-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
+  #backupWorkspace .backup-summary-card:has(#backupPath) { grid-column: 1 / -1; }
   .operations-surface :is(.leave-summary-card, .backup-summary-card, .system-summary-card) { padding: 8px 12px; }
   .operations-surface :is(.leave-summary-card, .backup-summary-card, .system-summary-card):nth-child(even) { border-right: 0; }
   .operations-surface :is(.leave-form, .admin-form, .permission-grid) { grid-template-columns: minmax(0, 1fr); }
