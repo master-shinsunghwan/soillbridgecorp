@@ -49,6 +49,7 @@ import workhub_catalog_documents
 from delivery_text_summary import build_summary_payload
 import workhub_arrival
 import workhub_cj_order
+import workhub_vendor_order
 from invoice_number_exporter import export_invoice_numbers, extract_invoice_rows
 from lotte_order_form_converter import convert_lotte_order_form
 from sales_vendor_summary_converter import convert_sales_vendor_workbook
@@ -11533,7 +11534,7 @@ HTML = r"""<!doctype html>
           <div class="order-exec-summary">
             <div class="order-exec-kicker">발주업무 실행</div>
             <div class="order-exec-title" id="orderWorkspacePanelTitle">작업을 선택해주세요.</div>
-            <div class="order-exec-description" id="orderWorkspaceDescription">아래 5가지 작업 중 필요한 항목의 실행 버튼을 누르면 기존 드롭/업로드 실행창이 열립니다.</div>
+            <div class="order-exec-description" id="orderWorkspaceDescription"></div>
           </div>
           <div class="order-exec-grid" id="orderWorkspaceCards">
             <article class="order-exec-card" data-order-card="delivery">
@@ -11620,6 +11621,18 @@ HTML = r"""<!doctype html>
                 <li>납품장소와 담당자명을 입력합니다.</li>
                 <li>인수증 생성 버튼으로 엑셀을 다운로드합니다.</li>
               </ul>
+            </article>
+            <article class="order-exec-card" data-order-card="vendorOrder">
+              <div class="order-exec-card-head">
+                <div>
+                  <div class="order-exec-title-line">
+                    <span class="order-exec-card-icon" aria-hidden="true"><i data-lucide="file-spreadsheet"></i></span>
+                    <div class="order-exec-title">업체 발주서 변환</div>
+                  </div>
+                  <div class="order-exec-description">모드니 · 다트 · 주식회사 식물연구소</div>
+                </div>
+                <button class="workspace-button" type="button" data-order-execute="vendorOrder">실행</button>
+              </div>
             </article>
           </div>
         </div>
@@ -12371,6 +12384,32 @@ HTML = r"""<!doctype html>
           <span class="drop-sub" id="dropSub">xlsx 파일만 처리합니다.</span>
           <input id="fileInput" name="file" type="file" accept=".xlsx,.xlsm" />
         </label>
+        <fieldset id="vendorOrderReview" disabled hidden>
+          <div class="vo-summary">
+            <strong id="voBranch"></strong><span id="voTotal" aria-live="polite"></span>
+            <label><input id="voPending" type="checkbox"> 확인 필요만</label>
+          </div>
+          <div class="vo-grid" tabindex="0">
+            <table>
+              <thead><tr><th>원본 상품명</th><th>출력 상품명</th><th>박스</th><th>입수량 비교</th><th>적용 입수량</th><th>수량</th><th>확인</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="vo-summary"><strong>발주서 · 차량인수증</strong>
+            <label><input type="checkbox" id="voRemember"> 이 지점 납품 정보 저장</label>
+          </div>
+          <div class="vo-fields">
+            <label>인수증 일자<input type="date" data-vo="date" required></label>
+            <label>주문자 / 공급받는자<input data-vo="buyer" maxlength="80" required></label>
+            <label>주문자 연락처<input type="tel" data-vo="buyer_phone" maxlength="40"></label>
+            <label>운임비용<select data-vo="payment"><option>선불</option><option>후불</option></select></label>
+            <label>수령자<input data-vo="receiver" maxlength="80" required></label>
+            <label>수령자 연락처<input type="tel" data-vo="phone" maxlength="40" required></label>
+            <label>인수증 담당자<input data-vo="manager" maxlength="80" required></label>
+            <label>배송메모<input data-vo="memo" maxlength="240"></label>
+            <label class="vo-address">상세주소 / 납품장소<input data-vo="address" maxlength="300" required></label>
+          </div>
+        </fieldset>
         <section id="cjReview" aria-label="CJ대한통운 운임 확인" hidden>
           <div class="cj-summary">
             <strong id="cjTotals" aria-live="polite"></strong>
@@ -13246,6 +13285,7 @@ HTML = r"""<!doctype html>
   <script type="module">
     import { arrivalLedger } from "/static/workhub-arrival.js";
     import { cjOrders } from "/static/workhub-cj-orders.js";
+    import { vendorOrders } from "/static/workhub-vendor-orders.js";
     import { createIcons, BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse } from "/lucide/dist/esm/lucide.js";
     createIcons({ icons: { BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse, "package": Package, "file-text": FileText, "file-spreadsheet": FileSpreadsheet, "folder-down": FolderDown, "truck": Truck, "search": Search, "arrow-right": ChevronRight, "log-out": LogOut, "warehouse": Warehouse } });
     function applyDaisyUiClasses() {
@@ -26113,6 +26153,10 @@ ${kind} 안내드립니다.
       modalTitle.textContent = title;
     }
 
+    const vendorForm = vendorOrders({
+      modal, fileInput, submitButton, notice, runUploadWithProgress, hideImportProgress,
+      downloadWorkbookResponse, loadOrderDownloads, todayString, saveDelay: CELL_EDITOR_AUTO_SAVE_DELAY_MS,
+    });
     const parcelForm = cjOrders({
       modal, fileInput, fileLabel, dropSub, submitButton, notice, runUploadWithProgress,
       hideImportProgress, downloadWorkbookResponse, loadOrderDownloads,
@@ -26197,8 +26241,13 @@ ${kind} 안내드립니다.
         fileInput.required = false;
         templateInput.required = false;
         dropSub.textContent = "출고송장 엑셀을 업로드하면 수하인별 송장번호 엑셀을 다운로드합니다.";
-      } else if (mode === "lotte") {
-        modalTitle.textContent = "택배 발주서 변환";
+      } else if (mode === "lotte" || mode === "vendorOrder") {
+        modalTitle.textContent = mode === "lotte" ? "택배 발주서 변환" : "업체 발주서 변환";
+        if (mode === "vendorOrder") {
+          fileLabel.textContent = "업체 발주서 원본";
+          dropSub.textContent = "모드니 파주·일산 / 다트 / 주식회사 식물연구소 · xlsx, xlsm";
+          submitButton.textContent = "발주서 확인";
+        }
         submitButton.className = "btn primary";
         deliveryOptions.style.display = "none";
         templateUpload.style.display = "none";
@@ -26388,11 +26437,13 @@ ${kind} 안내드립니다.
       fileDrop.style.display = mode === "vehicle" || mode === "cs" || mode === "vendor-contacts" || mode === "ledger" || mode === "management" || mode.startsWith("mail-") ? "none" : "grid";
       fileLabel.style.display = mode === "vehicle" || mode === "cs" || mode === "vendor-contacts" || mode === "ledger" || mode === "management" || mode.startsWith("mail-") ? "none" : "block";
       parcelForm.reset(mode === "lotte");
+      vendorForm.reset();
     }
 
     function requestCloseModal() {
-      if (parcelForm.saving()) {
-        parcelForm.flush().then(requestCloseModal).catch(async error => {
+      const orderForm = currentMode === "vendorOrder" ? vendorForm : parcelForm;
+      if (orderForm.saving()) {
+        orderForm.flush().then(requestCloseModal).catch(async error => {
           notice.textContent = error.message;
           const discard = await requestAppConfirm({
             kicker: "입수량 저장 실패",
@@ -26411,6 +26462,7 @@ ${kind} 안내드립니다.
     }
 
     function closeModal() {
+      if (currentMode === "vendorOrder") vendorForm.reset();
       if (parcelForm.selected()) parcelForm.reset(false);
       closeLedgerCsPopup();
       closeLedgerFilter();
@@ -26911,8 +26963,9 @@ ${kind} 안내드립니다.
       window.setInterval(guardSidebarSearchAutofill, 500);
     }
 
-    const ORDER_MODAL_MODES = new Set(["delivery", "invoice", "lotte", "salesVendor", "vehicle"]);
+    const ORDER_MODAL_MODES = new Set(["delivery", "invoice", "lotte", "salesVendor", "vehicle", "vendorOrder"]);
     const ORDER_MODAL_TITLES = {
+      vendorOrder: "업체 발주서 변환",
       delivery: "개별 택배건 정리",
       invoice: "송장번호 추출",
       lotte: "택배 발주서 변환",
@@ -26920,6 +26973,7 @@ ${kind} 안내드립니다.
       vehicle: "차량인수증",
     };
     const ORDER_WORKFLOWS = {
+      vendorOrder: {title: "업체 발주서 변환"},
       delivery: {
         title: "개별 택배건 정리",
         description: "주소일브릿지 엑셀을 업로드해 수령자별 택배건 정리 텍스트를 생성합니다.",
@@ -26978,7 +27032,6 @@ ${kind} 안내드립니다.
       setPageTitle("발주업무");
       if (orderWorkspaceTitle) orderWorkspaceTitle.textContent = "발주업무";
       if (orderWorkspacePanelTitle) orderWorkspacePanelTitle.textContent = "작업을 선택해주세요.";
-      if (orderWorkspaceDescription) orderWorkspaceDescription.textContent = "아래 5가지 작업 중 필요한 항목의 실행 버튼을 누르면 기존 드롭/업로드 실행창이 열립니다.";
       loadOrderDownloads();
     }
     function openOrderModal(mode) {
@@ -28259,7 +28312,8 @@ ${kind} 안내드립니다.
     });
     fileInput.addEventListener("change", () => {
       dropMain.textContent = fileInput.files[0] ? fileInput.files[0].name : "파일을 선택하거나 여기에 올려주세요.";
-      if (currentMode === "lotte" && parcelForm.selected() && fileInput.files.length === 1) {
+      if (currentMode === "vendorOrder") vendorForm.reset();
+      if ((currentMode === "vendorOrder" || (currentMode === "lotte" && parcelForm.selected())) && fileInput.files.length === 1) {
         uploadForm.requestSubmit();
       }
     });
@@ -28978,6 +29032,8 @@ ${kind} 안내드립니다.
           });
           loadOrderDownloads();
           notice.textContent = "매출처별 정리 엑셀 다운로드가 시작되었습니다.";
+        } else if (currentMode === "vendorOrder") {
+          await vendorForm.submit();
         } else if (currentMode === "lotte" && parcelForm.selected()) {
           await parcelForm.submit();
         } else {
@@ -30602,6 +30658,58 @@ def list_order_downloads() -> list[dict[str, str | int]]:
     return [_public_order_download(item) for item in keep]
 
 
+def order_pack_products():
+    products = []
+    if (CONFIG_DIR / workhub_product_search.DATABASE_NAME).is_file():
+        edits = workhub_product_search.store(DB_PATH).latest()
+        for item in workhub_product_search.load_items(CONFIG_DIR):
+            _, changes = edits.get(item["code"], (0, {}))
+            products.append({"code": item["code"], "name": item["name"],
+                             "qty": changes.get("qty", item.get("qty"))})
+    return products
+
+
+def vendor_order_form(fields, user):
+    upload = fields.get("file")
+    if not isinstance(upload, tuple) or not upload[0].lower().endswith((".xlsx", ".xlsm")):
+        raise ValueError("업체 발주서 엑셀 파일을 선택해 주세요.")
+    stage = fields.get("stage")
+    if stage not in ("preview", "pack", "export"):
+        raise ValueError("발주서 처리 단계를 확인해 주세요.")
+    order = workhub_vendor_order.read_order(upload[1])
+    products = order_pack_products()
+    db = connect_db()
+    try:
+        if stage != "preview":
+            db.execute("BEGIN IMMEDIATE")
+        review = workhub_vendor_order.review(db, order, products)
+        if stage == "preview":
+            return review
+        if fields.get("version") != review["version"]:
+            raise ValueError("발주서나 저장된 기준이 변경됐습니다. 원본을 다시 선택해 주세요.")
+        choices = json.loads(str(fields.get("choices", "{}")))
+        items = workhub_vendor_order.validate_choices(review, choices, saving=stage == "pack")
+        if stage == "pack":
+            workhub_vendor_order.remember(db, items, user["username"])
+            refreshed = workhub_vendor_order.review(db, order, products)
+            db.commit()
+            return refreshed
+        details = workhub_vendor_order.check_details(json.loads(str(fields.get("details", "{}"))))
+        db.commit()
+        with tempfile.TemporaryDirectory() as folder:
+            path = workhub_vendor_order.export(order, items, details, Path(folder))
+            if fields.get("save_destination") == "1":
+                db.execute("BEGIN IMMEDIATE")
+                if workhub_vendor_order.review(db, order, products)["version"] != review["version"]:
+                    raise ValueError("저장된 기준이 변경됐습니다. 원본을 다시 선택해 주세요.")
+                workhub_vendor_order.remember_destination(db, order["branch"], details, user["username"])
+                db.commit()
+            register_order_download(path, "업체 발주서 변환")
+            return path.name, path.read_bytes()
+    finally:
+        db.close()
+
+
 def cj_order_form(fields, user, *, preview, save_packs=False):
     upload = fields.get("file")
     if not isinstance(upload, tuple) or not upload[0].lower().endswith((".xlsx", ".xlsm")):
@@ -30610,13 +30718,7 @@ def cj_order_form(fields, user, *, preview, save_packs=False):
     orders = workhub_cj_order.read_orders(content)
     if preview and not save_packs and fields.get("stage") == "joint":
         return {"candidates": workhub_cj_order.candidates(orders), "count": len(orders)}
-    products = []
-    if (CONFIG_DIR / workhub_product_search.DATABASE_NAME).is_file():
-        edits = workhub_product_search.store(DB_PATH).latest()
-        for item in workhub_product_search.load_items(CONFIG_DIR):
-            _, changes = edits.get(item["code"], (0, {}))
-            products.append({"code": item["code"], "name": item["name"],
-                             "qty": changes.get("qty", item.get("qty"))})
+    products = order_pack_products()
     admin = user.get("role") == "admin"
     connection = connect_db()
     try:
@@ -37112,6 +37214,7 @@ def init_db() -> None:
     try:
         workhub_arrival.init(connection)
         workhub_cj_order.init(connection)
+        workhub_vendor_order.init(connection)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -47873,6 +47976,19 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+                return
+
+            if self.path == "/api/vendor-order":
+                if not self.require_permission(user, "excel_upload", "엑셀 업로드"):
+                    return
+                if not self.require_permission(user, "excel_download", "엑셀 다운로드"):
+                    return
+                result = vendor_order_form(fields, user)
+                if fields.get("stage") == "export":
+                    filename, data = result
+                    self.send_bytes(data, "application/zip", download_name=filename)
+                else:
+                    self.send_json(result)
                 return
 
             if self.path in ("/api/cj-order-preview", "/api/cj-order-pack", "/api/cj-order-form"):

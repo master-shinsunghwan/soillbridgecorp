@@ -1,0 +1,366 @@
+"""Convert carton orders into the Soilbridge upload form and a vehicle receipt."""
+import hashlib
+import json
+import re
+import unicodedata
+import zipfile
+from datetime import date
+from difflib import SequenceMatcher
+from io import BytesIO
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+import workhub_cj_order as cj
+from vehicle_receipt_generator import generate_vehicle_receipt
+
+FORMATS = {
+    "모드니": ("바코드", "상품명", "규격", "발주수량", "발주합계"),
+    "다트": ("상품명", "입수량", "박스"),
+    "주식회사 식물연구소": ("품목명[규격]", "발주수량(박스)"),
+}
+PACK_PATTERN = re.compile(r"\(\s*(\d+)\s*입\s*\)")
+CONTACT_FIELDS = ("buyer", "buyer_phone", "receiver", "phone", "address", "manager", "payment")
+
+
+def init(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS vendor_order_packs (
+        product TEXT PRIMARY KEY, source_name TEXT NOT NULL, spec TEXT NOT NULL, code TEXT NOT NULL,
+        pack INTEGER NOT NULL CHECK(pack BETWEEN 1 AND 999999),
+        actor TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS vendor_order_destinations (
+        branch TEXT PRIMARY KEY, details TEXT NOT NULL, actor TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+
+
+def text(value):
+    return "" if value is None else str(value).strip()
+
+
+def compact(value):
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text(value))).casefold()
+
+
+def positive(value, label):
+    if not re.fullmatch(r"[1-9][0-9]{0,5}|[1-9][0-9]{0,2},[0-9]{3}", text(value)):
+        raise ValueError(f"{label}은 1~999,999 사이 정수로 입력해 주세요.")
+    return int(text(value).replace(",", ""))
+
+
+def clean_name(name, vendor):
+    if vendor == "주식회사 식물연구소":
+        return PACK_PATTERN.sub("", unicodedata.normalize("NFKC", name)).strip()
+    return name
+
+
+def parse_sheet(sheet):
+    top = []
+    iterator = sheet.iter_rows(values_only=True)
+    for number, values in enumerate(iterator, 1):
+        if number > 40:
+            return None
+        labels = [compact(v) for v in values]
+        vendor = next((k for k, cols in FORMATS.items() if all(c in labels for c in cols)), None)
+        if vendor:
+            if any(labels.count(col) != 1 for col in FORMATS[vendor]):
+                raise ValueError("동일한 발주 열이 두 개 이상입니다. 양식을 확인해 주세요.")
+            columns = [labels.index(col) for col in FORMATS[vendor]]
+            break
+        top.extend(text(v) for v in values if text(v))
+    else:
+        return None
+
+    branch, order_date, slip = vendor, "", ""
+    if vendor == "모드니":
+        meta = {compact(k): v.strip() for entry in top for k, sep, v in [entry.partition(":")] if sep}
+        branch = compact(meta.get("발신"))
+        if branch not in ("모드니파주", "모드니일산"):
+            raise ValueError("모드니 발신 지점(파주·일산)을 확인해 주세요.")
+        order_date = date.fromisoformat(meta["발주일자"]).isoformat() if meta.get("발주일자") else ""
+        slip = meta.get("전표번호", "")
+
+    lines, total = [], None
+    for row, values in enumerate(iterator, number + 1):
+        fields = [text(values[i]) if i < len(values) else "" for i in columns]
+        if not any(fields):
+            continue
+        if total is not None:
+            raise ValueError(f"{row}행: 합계 다음에 추가 데이터가 있습니다.")
+        if any(compact(v).strip("[]") in ("총합계", "합계", "총계") for v in fields[:2]):
+            total = positive(fields[3] if vendor == "모드니" else fields[-1], f"{row}행 합계")
+            continue
+        barcode, spec, pack = "", "", None
+        if vendor == "모드니":
+            barcode, name, spec, boxes, _ = fields
+            if not re.fullmatch(r"[0-9]{6,20}", barcode):
+                raise ValueError(f"{row}행: 바코드를 확인해 주세요.")
+        elif vendor == "다트":
+            name, pack, boxes = fields
+        else:
+            name, boxes = fields
+            counts = set(PACK_PATTERN.findall(unicodedata.normalize("NFKC", name)))
+            if len(counts) > 1:
+                raise ValueError(f"{row}행: 품목명에 서로 다른 입수량이 있습니다.")
+            pack = next(iter(counts), None)
+        if not name:
+            raise ValueError(f"{row}행: 상품명이 없습니다.")
+        source = clean_name(name, vendor)
+        lines.append(dict(row=row, name=name, barcode=barcode, spec=spec,
+                          key=vendor + ":" + (barcode or compact(source)),
+                          incoming=positive(pack, f"{row}행 입수량") if pack else None,
+                          boxes=positive(boxes, f"{row}행 발주 박스")))
+    if not lines:
+        raise ValueError("발주 상품이 없습니다.")
+    if total is not None and total != sum(line["boxes"] for line in lines):
+        raise ValueError("원본의 총 박스와 상품별 박스 합계가 다릅니다. 원본을 확인해 주세요.")
+    return dict(branch=branch, vendor=vendor, order_date=order_date, slip=slip, lines=lines)
+
+
+def read_order(content):
+    book = load_workbook(BytesIO(content), read_only=True, data_only=True, keep_links=False)
+    try:
+        sheets = []
+        for sheet in book.worksheets:
+            if sheet.sheet_state == "visible":
+                sheet.reset_dimensions()
+                result = parse_sheet(sheet)
+                if result:
+                    sheets.append(result)
+        if len(sheets) != 1:
+            raise ValueError("모드니·다트·주식회사 식물연구소 중 한 업체의 발주 시트 한 개를 올려주세요.")
+        return sheets[0]
+    finally:
+        book.close()
+
+
+def match_text(value):
+    s = compact(value).replace("후라이", "프라이").replace("cm", "").replace("(eisenach)", "")
+    return re.sub(r"[\W_]", "", s)
+
+
+def candidates(name, products, linked):
+    # Fuzzy matches are suggestions only; a size match alone is never a binding.
+    target = match_text(re.sub(r"^주방/|\s*\[[^\]]+\]$", "", name))
+    sizes = re.findall(r"\d+", target)
+    ranked = []
+    for product in products:
+        if linked and product["code"] == linked:
+            ranked.append((2, product))
+            continue
+        if product["exact_name"] == compact(name):
+            ranked.append((1, product))
+            continue
+        alias = product["alias"]
+        if sizes != product["sizes"]:
+            continue
+        score = SequenceMatcher(None, target, alias).ratio()
+        if target and target in alias:
+            score = max(score, .8)
+        if score >= .58:
+            ranked.append((min(score, .99), product))
+    ranked.sort(key=lambda pair: -pair[0])
+    return [dict(code=p["code"], name=p["name"], catalog=p["catalog"], cj=p["cj"], exact=score == 1)
+            for score, p in ranked[:6]]
+
+
+def index_products(products, packs):
+    indexed = []
+    for item in products:
+        code, name = text(item["code"]), text(item["name"])
+        if not code or not name:
+            continue
+        # A line break can separate a brand from its model. Only drop explicit
+        # price notes or a repeated line for an optional carton.
+        parts = [s.strip() for s in name.splitlines() if s.strip() and not s.strip().startswith("※")]
+        if not parts:
+            continue
+        if len(parts) == 2 and compact(parts[1]) == compact(parts[0]) + "+컬러박스":
+            parts.pop()
+        name = " ".join(parts)
+        qty = text(item.get("qty"))
+        catalog = int(qty) if re.fullmatch(r"[1-9][0-9]{0,5}", qty) else None
+        cj_pack = packs.get(cj.pack_key(dict(name=name, code=code, option="")))
+        alias = match_text(name)
+        indexed.append(dict(code=code, name=name, catalog=catalog, cj=cj_pack, exact_name=compact(name),
+                            alias=alias, sizes=re.findall(r"\d+", alias)))
+    return indexed
+
+
+def review(db, order, products):
+    packs = dict(db.execute("SELECT product,pack FROM cj_pack_sizes"))
+    index = index_products(products, packs)
+    saved = {key: (name, spec, code, pack) for key, name, spec, code, pack in db.execute(
+        "SELECT product,source_name,spec,code,pack FROM vendor_order_packs")}
+    groups = {}
+    for line in order["lines"]:
+        key = line["key"]
+        if key in groups:
+            item = groups[key]
+            if any(item[k] != line[k] for k in ("name", "spec", "incoming")):
+                raise ValueError(f'{line["row"]}행: 동일 상품의 이름·규격·입수량이 서로 다릅니다.')
+            item["boxes"] += line["boxes"]
+            item["rows"].append(line["row"])
+            continue
+        name = clean_name(line["name"], order["vendor"])
+        old_name, old_spec, linked, pack = saved.get(key, ("", "", "", None))
+        options = candidates(name, index, linked)
+        exact = [p["code"] for p in options if p["exact"]]
+        code = linked or (exact[0] if len(exact) == 1 else "")
+        changed = bool(old_name and (compact(old_name) != compact(name) or compact(old_spec) != compact(line["spec"])))
+        if code and not any(p["code"] == code for p in options):
+            changed, code = True, ""
+        direct = packs.get(cj.pack_key(dict(name=name, code="", option="")))
+        groups[key] = dict(line, rows=[line["row"]], source=name, saved=pack, code=code,
+                           changed=changed, direct=direct, options=options)
+    items = list(groups.values())
+    profile = db.execute("SELECT details FROM vendor_order_destinations WHERE branch=?", (order["branch"],)).fetchone()
+    destination = json.loads(profile[0]) if profile else {}
+    version = hashlib.sha256(json.dumps([order, items, destination], sort_keys=True).encode()).hexdigest()
+    return dict(branch=order["branch"], order_date=order["order_date"], slip=order["slip"],
+                items=items, destination=destination, version=version)
+
+
+def validate_choices(inspection, choices, *, saving=False):
+    if not isinstance(choices, dict) or not choices:
+        raise ValueError("상품별 입수량을 확인해 주세요.")
+    groups = {item["key"]: item for item in inspection["items"]}
+    if not choices.keys() <= groups.keys() or (not saving and choices.keys() != groups.keys()):
+        raise ValueError("발주 상품 목록이 변경됐습니다. 파일을 다시 확인해 주세요.")
+    result = {}
+    for key, choice in choices.items():
+        item = groups[key]
+        if not isinstance(choice, dict) or type(choice.get("pack")) is not int:
+            raise ValueError(f'{item["row"]}행: 입수량을 확인해 주세요.')
+        pack = positive(choice["pack"], "입수량")
+        code = choice.get("code", "")
+        selected = next((p for p in item["options"] if p["code"] == code), None)
+        if not selected and code != "":
+            raise ValueError("연결할 상품을 다시 선택해 주세요.")
+        refs = [item["saved"], item["direct"], item["incoming"]]
+        if selected:
+            refs.extend([selected["catalog"], selected["cj"]])
+        if not selected and item["options"] and not item["saved"]:
+            if choice.get("use_source") is not True:
+                raise ValueError(f'{item["row"]}행: 상품 연결 또는 원본 상품명을 선택해 주세요.')
+        conflict = (item["changed"] or any(v and v != pack for v in refs)
+                    or (item["code"] and item["code"] != code))
+        action = choice.get("decision")
+        if conflict and action not in (("save",) if saving else ("once", "save")):
+            raise ValueError(f'{item["row"]}행: 기존 기준과 다릅니다. 입수량 확인 요망')
+        if item["boxes"] * pack > 999999999:
+            raise ValueError(f'{item["row"]}행: 환산 수량이 너무 큽니다.')
+        result[key] = dict(code=code, pack=pack, source=item["source"], spec=item["spec"],
+                           name=selected["name"] if selected else item["source"])
+    return result
+
+
+def remember(db, validated, actor):
+    db.executemany("""
+        INSERT INTO vendor_order_packs(product,source_name,spec,code,pack,actor) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(product) DO UPDATE SET source_name=excluded.source_name,spec=excluded.spec,code=excluded.code,
+            pack=excluded.pack,actor=excluded.actor,updated_at=CURRENT_TIMESTAMP
+        """, [(key, item["source"], item["spec"], item["code"], item["pack"], actor)
+              for key, item in validated.items()])
+
+
+def check_details(details):
+    if not isinstance(details, dict):
+        raise ValueError("납품 정보를 확인해 주세요.")
+    values = {}
+    for field in (*CONTACT_FIELDS, "date", "memo"):
+        value = details.get(field, "")
+        if not isinstance(value, str) or len(value) > 500 or value.lstrip().startswith("="):
+            raise ValueError("납품 정보에 잘못된 값이 있습니다.")
+        values[field] = value.strip()
+    if not all(values[field] for field in ("buyer", "receiver", "phone", "address", "manager")):
+        raise ValueError("주문자, 수령자, 연락처, 납품장소, 담당자를 확인해 주세요.")
+    if values["payment"] not in ("선불", "후불"):
+        raise ValueError("운임비용을 확인해 주세요.")
+    try:
+        values["date"] = date.fromisoformat(values["date"])
+    except ValueError:
+        raise ValueError("인수증 일자를 확인해 주세요.") from None
+    return values
+
+
+def remember_destination(db, branch, details, actor):
+    profile = {k: details[k] for k in CONTACT_FIELDS}
+    db.execute("""
+        INSERT INTO vendor_order_destinations(branch,details,actor) VALUES(?,?,?)
+        ON CONFLICT(branch) DO UPDATE SET details=excluded.details, actor=excluded.actor,
+            updated_at=CURRENT_TIMESTAMP
+        """, (branch, json.dumps(profile, ensure_ascii=False), actor))
+
+
+def upload_workbook(items, details):
+    # Preserve the supplied upload layout without distributing embedded staff images.
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "소일브릿지 발주서"
+    headings = [
+        "[(주)소일브릿지(SOILBRIDGE CORP) 상품발주서]", "  <요 청 사 항>",
+        " 1. 보내는 사람이 입력되어 있을 경우는 보내는 사람을 변경하여 발송부탁드립니다. (단, 보내는 사람 변경이 불가할 시에는 비고란에 꼭 기입해주시기 바랍니다.)",
+        " 2. 택배 발송시에는 택배사와 운송장 번호를, 퀵발송시에는 퀵운임료와 기사님 휴대폰 번호를 꼭 회신 요청드립니다.",
+        " 3. 제품의 단종이나 품절시에는 사전 통보와 함께 재입고 시기를 알려주시기를 요청드립니다.",
+    ]
+    for i, title in enumerate(headings, 1):
+        sheet.merge_cells(f"A{i}:H{i}")
+        sheet.row_dimensions[i].height = 30
+        cell = sheet.cell(i, 1, title)
+        cell.font = Font(name="맑은 고딕", bold=True, size=(14 if i == 1 else 10),
+                         color="000000" if i == 1 else "FF0000" if i == 2 else "0000FF")
+        cell.alignment = Alignment(horizontal="center" if i <= 2 else "left", vertical="center", wrap_text=True)
+    sheet.merge_cells("I1:K5")
+    sheet.append(["순번", "주문자", "주문자 연락처", "수령자", "수령자 연락처", "제 품 명",
+                  "수량", "상  세 주  소", "택배사", "운송장번호", "배송메모(요청사항)"])
+    for i, item in enumerate(items, 1):
+        sheet.append([i, details["buyer"], details["buyer_phone"], details["receiver"],
+                      details["phone"], item["product_name"], item["quantity"], details["address"],
+                      None, None, details["memo"]])
+    edge = Side(style="thin", color="ADBAC6")
+    for col, width in zip("ABCDEFGHIJK", (7, 17, 19, 17, 19, 44, 10, 40, 12, 20, 24)):
+        sheet.column_dimensions[col].width = width
+    for row in sheet.iter_rows(min_row=6):
+        sheet.row_dimensions[row[0].row].height = 25 if row[0].row == 6 else 36
+        for cell in row:
+            header = cell.row == 6
+            if isinstance(cell.value, str):
+                cell.data_type = "s"
+            cell.font = Font(name="맑은 고딕", size=10, bold=header)
+            cell.border = Border(top=edge, bottom=edge, left=edge, right=edge)
+            cell.alignment = Alignment(vertical="center", horizontal="center", wrap_text=True)
+            if header:
+                cell.fill = PatternFill("solid", fgColor="92D050")
+            elif cell.column in (3, 5, 10):
+                cell.number_format = "@"
+    sheet.auto_filter.ref = f"A6:K{sheet.max_row}"
+    sheet.print_area = f"A1:K{sheet.max_row}"
+    output = BytesIO()
+    book.save(output)
+    return output.getvalue()
+
+
+def export(order, validated, details, folder):
+    items = []
+    for line in order["lines"]:
+        item = validated[line["key"]]
+        if item["name"].lstrip().startswith("="):
+            raise ValueError("상품명에 수식은 사용할 수 없습니다.")
+        items.append(dict(product_name=item["name"], pack_quantity=item["pack"],
+                          quantity=item["pack"] * line["boxes"]))
+    branch = order["branch"]
+    boxes = sum(line["boxes"] for line in order["lines"])
+    memo = f"총 {boxes:,}박스"
+    if details["memo"]:
+        memo += " / " + details["memo"]
+    receipt = generate_vehicle_receipt(
+        supplier=details["buyer"], items=items, delivery_place=details["address"],
+        manager=details["manager"] + " / " + details["phone"], freight_payment=details["payment"],
+        receipt_type="모드니 전용" if order["vendor"] == "모드니" else "일반", request_note=memo,
+        output_dir=folder, output_date=details["date"])
+    label = f'{branch}_{details["date"]:%Y%m%d}'
+    output = folder / f"업체발주_{label}.zip"
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(f"발주모아_{label}.xlsx", upload_workbook(items, details))
+        archive.write(receipt, f"차량인수증_{label}.xlsx")
+    return output

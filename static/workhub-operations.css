@@ -380,6 +380,8 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #orderWorkspace [data-order-card="lotte"] { --order-accent: #a82d50; --order-border: #ebc2d0; --order-surface: #fff5f7; --order-tint: #fbe0e8; }
 #orderWorkspace [data-order-card="salesVendor"] { --order-accent: #6d4ab0; --order-border: #d9caee; --order-surface: #f8f5ff; --order-tint: #eee6fb; }
 #orderWorkspace [data-order-card="vehicle"] { --order-accent: #936211; --order-border: #e9d5a2; --order-surface: #fffaf0; --order-tint: #f9edcb; }
+#orderWorkspace [data-order-card="vendorOrder"] { --order-accent: #09657b; --order-border: #afd9e3; --order-surface: #f1fbfd; --order-tint: #d3f1f5; }
+#orderWorkspace [data-order-card="vendorOrder"] .order-exec-card-icon::before { display: none; }
 #orderWorkspace .order-exec-card:hover { border-color: var(--order-accent); background: var(--order-surface); }
 #orderWorkspace .order-exec-card .order-exec-title { color: var(--order-accent); }
 #orderWorkspace [data-order-execute] { color: #fff; border-color: var(--order-accent); background: var(--order-accent); }
@@ -403,6 +405,57 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #modal.operations-surface .vehicle-items-wrap { overflow-x: auto; }
 #modal.operations-surface .modal-actions { position: sticky; bottom: -20px; z-index: 1; padding: 14px 0; background: #fff; border-top: 1px solid var(--quote-divider); flex-wrap: wrap; gap: 8px; }
 #modal.operations-surface #submitButton { color: #fff; background: var(--quote-blue); border-color: var(--quote-blue); }
+#modal.operations-surface.vo-expanded .workhub-modal { width: min(1280px, 100%); }
+#modal.vo-expanded label[for=fileInput] { min-height: 0; padding: 9px; }
+#modal.vo-expanded .drop-sub, #vendorOrderReview [hidden], #vendorOrderReview[hidden] { display: none; }
+#vendorOrderReview { margin: 0; padding: 0; min-width: 0; border: 0; color: var(--quote-text); font-size: 13px; }
+#vendorOrderReview .vo-summary {
+  display: flex; gap: 8px 18px; align-items: center; flex-wrap: wrap; margin: 16px 0 8px;
+}
+#vendorOrderReview .vo-summary strong { color: var(--quote-title); font-size: 15px; }
+#vendorOrderReview .vo-summary label { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+#modal #vendorOrderReview input[type=checkbox] { height: 15px; width: 15px; min-height: 0; accent-color: var(--quote-blue); }
+#vendorOrderReview .vo-grid { max-height: 37dvh; overflow: auto; border: 1px solid var(--quote-divider); }
+#vendorOrderReview table { width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: separate; min-width: 970px; font-size: 13px; }
+#vendorOrderReview :is(td, th) { padding: 8px; text-align: left; border-bottom: 1px solid var(--quote-divider); white-space: normal; overflow-wrap: anywhere; }
+#vendorOrderReview th { position: sticky; top: 0; background: var(--quote-blue-header); color: var(--quote-title); z-index: 1; }
+#vendorOrderReview th:nth-child(1) { width: 23%; }
+#vendorOrderReview th:nth-child(2) { width: 25%; }
+#vendorOrderReview th:nth-child(3) { width: 6%; }
+#vendorOrderReview th:nth-child(4) { width: 15%; }
+#vendorOrderReview th:nth-child(5) { width: 10%; }
+#vendorOrderReview th:nth-child(6) { width: 7%; }
+#vendorOrderReview :is(td, th):is(:nth-child(3), :nth-child(6)) { text-align: right; font-variant-numeric: tabular-nums; }
+#vendorOrderReview td:nth-child(6), #voTotal { font-weight: 700; color: var(--quote-blue); }
+#vendorOrderReview td small { display: block; margin-top: 2px; color: var(--quote-muted); }
+#vendorOrderReview td strong { color: var(--quote-green); font-size: 12px; }
+#vendorOrderReview tr.vo-warning { background: #fff8e9; }
+#vendorOrderReview .vo-warning td strong { color: #974312; }
+#modal #vendorOrderReview td button {
+  min-width: 0; padding: 3px 5px; margin: 2px 4px 2px 0; border-radius: 4px;
+  background: white; border: 1px solid #cfad78; color: #7d4510; font: inherit; white-space: nowrap;
+}
+#modal #vendorOrderReview td button:hover { background: #fff0c9; }
+#vendorOrderReview .vo-fields { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px 12px; }
+#vendorOrderReview .vo-address { grid-column: 1 / -1; }
+#modal #vendorOrderReview :is(select,input:not([type=checkbox])) {
+  display: block; min-width: 0; width: 100%; height: 33px; min-height: 0; margin-top: 3px;
+  font-size: 13px; padding: 5px 7px; background-color: white; border: 1px solid var(--quote-divider); border-radius: 5px;
+}
+#modal #vendorOrderReview select { padding-right: 19px; text-overflow: ellipsis; }
+@media (max-width: 800px) {
+  #vendorOrderReview .vo-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #vendorOrderReview .vo-summary label { margin-left: 0; }
+  #vendorOrderReview table, #vendorOrderReview tbody { display: block; min-width: 0; }
+  #vendorOrderReview thead { display: none; }
+  #vendorOrderReview tr:not([hidden]) { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; padding: 12px; border-bottom: 1px solid var(--quote-divider); }
+  #vendorOrderReview td { display: block; grid-column: 1 / -1; padding: 0; border: none; }
+  #vendorOrderReview td:is(:nth-child(3),:nth-child(5),:nth-child(6)) { grid-column: span 1; grid-row: 4; text-align: left; }
+  #vendorOrderReview td:is(:nth-child(3),:nth-child(5),:nth-child(6))::before { display: block; margin-bottom: 4px; font-size: 12px; color: var(--quote-muted); }
+  #vendorOrderReview td:nth-child(3)::before { content: "박스"; }
+  #vendorOrderReview td:nth-child(5)::before { content: "입수량"; }
+  #vendorOrderReview td:nth-child(6)::before { content: "수량"; }
+}
 #modal #parcelCarrier fieldset {
   display: flex; flex-wrap: wrap; gap: 4px; border: 0; padding: 0; margin: 0 0 16px;
 }

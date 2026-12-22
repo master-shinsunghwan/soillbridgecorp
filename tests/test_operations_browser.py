@@ -200,7 +200,7 @@ class OperationsBrowserTests(unittest.TestCase):
                 expect(page.locator("#orderWorkspace")).to_be_visible()
                 self.assertTrue(page.locator("#orderWorkspace").evaluate("e=>e.classList.contains('operations-surface')"))
                 cards=page.locator("#orderWorkspaceCards .order-exec-card")
-                self.assertEqual(len(set(cards.evaluate_all("items=>items.map(e=>getComputedStyle(e).backgroundColor)"))),5)
+                self.assertEqual(len(set(cards.evaluate_all("items=>items.map(e=>getComputedStyle(e).backgroundColor)"))),6)
                 for mode,icon in (("delivery","📦"),("invoice","🔎"),("lotte","▦"),("salesVendor","₩"),("vehicle","🚚")):
                     card=page.locator('[data-order-card="'+mode+'"]')
                     badge=card.locator(".order-exec-card-icon")
@@ -208,7 +208,7 @@ class OperationsBrowserTests(unittest.TestCase):
                     self.assertIn(icon,badge.evaluate("e=>getComputedStyle(e,'::before').content"))
                     self.assertEqual(badge.evaluate("e=>getComputedStyle(e,'::before').display"),"block")
                 page.screenshot(path=str(output/"operations-order-desktop.png"))
-                for mode in ("delivery","invoice","lotte","salesVendor","vehicle"):
+                for mode in ("delivery","invoice","lotte","salesVendor","vehicle","vendorOrder"):
                     page.locator('[data-order-execute="'+mode+'"]').click()
                     expect(page.locator("#modal")).to_be_visible()
                     self.assertTrue(page.locator("#modal").evaluate("e=>e.classList.contains('operations-surface')"))
@@ -239,6 +239,10 @@ class OperationsBrowserTests(unittest.TestCase):
                         expect(page.locator("#vehicleFields")).to_be_visible()
                     else:
                         expect(page.locator("#vehicleFields")).not_to_be_visible()
+                    if mode == "vendorOrder":
+                        expect(page.locator("#fileLabel")).to_have_text("업체 발주서 원본")
+                        expect(page.locator("#vendorOrderReview")).to_be_hidden()
+                        expect(page.locator("#parcelCarrier")).to_be_hidden()
                     page.screenshot(path=str(output/("operations-order-"+mode+".png")))
                     page.locator("#closeModal").click()
                 page.locator('.nav-item[data-open="leave"]').click()
