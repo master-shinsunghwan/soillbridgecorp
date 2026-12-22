@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
+from io import BytesIO
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +19,7 @@ class OperationsBrowserTests(unittest.TestCase):
 
         html = app.render_app_html({"id":1,"username":"qa","display_name":"QA","role":"admin","permissions":app.ALL_PERMISSIONS})
         posts = []
+        parcel_steps = []
         shipment = dict(id=1,item="스텐 냄비 세트",quantity="1,200",hbl_no="QA-HBL-001",
                         warehouse_due_date="2026-12-21",warehouse_due_time="10:30",departure_date="2026-12-15",
                         arrival_date="2026-12-18",loading_port="NINGBO",vessel_name="QA VESSEL",
@@ -35,6 +37,16 @@ class OperationsBrowserTests(unittest.TestCase):
                 route.fulfill(path=str(ROOT/path.lstrip("/"))); return
             if path.startswith("/lucide/"):
                 route.fulfill(content_type="text/javascript",body=app.LUCIDE_FALLBACK_JS); return
+            if path == "/api/cj-order-preview":
+                data = route.request.post_data_buffer
+                form = app.parse_multipart({"Content-Type": route.request.headers["content-type"],
+                                            "Content-Length": len(data)}, BytesIO(data))
+                parcel_steps.append(form.get("stage", "freight"))
+                if form.get("stage") == "joint":
+                    route.fulfill(json={"candidates": [], "count": 1})
+                else:
+                    route.fulfill(json={"groups": [], "admin": True, "catalog": True})
+                return
             if path.startswith("/api/"):
                 payload = json.loads(route.request.post_data or "{}") if route.request.method=="POST" else {}
                 if route.request.method=="POST": posts.append((path,payload))
@@ -202,13 +214,27 @@ class OperationsBrowserTests(unittest.TestCase):
                     self.assertTrue(page.locator("#modal").evaluate("e=>e.classList.contains('operations-surface')"))
                     if mode=="lotte":
                         expect(page.locator('#parcelCarrier [value="cj"]')).to_be_checked()
-                        expect(page.locator("#submitButton")).to_have_text("운임 확인")
+                        expect(page.locator("#submitButton")).to_have_text("합포 확인")
                         page.locator('#parcelCarrier [value="lotte"]').check()
                         expect(page.locator("#submitButton")).to_have_text("엑셀 생성")
                         page.locator("#closeModal").click()
                         page.locator('[data-order-execute="lotte"]').click()
                         expect(page.locator('#parcelCarrier [value="cj"]')).to_be_checked()
                         expect(page.locator("#fileLabel")).to_have_text("발주모아 원본 선택")
+                        page.locator("#fileInput").set_input_files(
+                            {"name": "qa.xlsx", "mimeType": "application/octet-stream", "buffer": b"QA"})
+                        expect(page.locator("#cjJointDialog")).to_be_visible()
+                        expect(page.locator("#cjReview")).to_be_hidden()
+                        expect(page.locator("#cjJointApply")).to_be_hidden()
+                        page.keyboard.press("Escape")
+                        expect(page.locator("#cjJointDialog")).to_be_hidden()
+                        expect(page.locator("#cjReview")).to_be_hidden()
+                        page.locator("#submitButton").click()
+                        expect(page.locator("#cjJointDialog")).to_be_visible()
+                        self.assertEqual(parcel_steps, ["joint"])
+                        page.locator("#cjJointNormal").click()
+                        expect(page.locator("#cjReview")).to_be_visible()
+                        self.assertEqual(parcel_steps, ["joint", "freight"])
                     if mode=="vehicle":
                         expect(page.locator("#vehicleFields")).to_be_visible()
                     else:

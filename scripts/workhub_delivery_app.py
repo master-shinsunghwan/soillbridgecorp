@@ -12388,9 +12388,10 @@ HTML = r"""<!doctype html>
           </div>
         </section>
         <dialog id="cjJointDialog" aria-labelledby="cjJointTitle">
-          <h3 id="cjJointTitle">합포 후보 확인</h3>
+          <h3 id="cjJointTitle">합포 처리 여부</h3>
           <div id="cjJointList"></div>
           <footer>
+            <button class="workspace-button" type="button" id="cjJointCancel">취소</button>
             <button class="workspace-button" type="button" id="cjJointNormal">모두 일반</button>
             <button class="btn blue" type="button" id="cjJointApply">선택 승인</button>
           </footer>
@@ -30607,6 +30608,8 @@ def cj_order_form(fields, user, *, preview, save_packs=False):
         raise ValueError("발주모아 원본 엑셀 파일을 선택해 주세요.")
     content = upload[1]
     orders = workhub_cj_order.read_orders(content)
+    if preview and not save_packs and fields.get("stage") == "joint":
+        return {"candidates": workhub_cj_order.candidates(orders), "count": len(orders)}
     products = []
     if (CONFIG_DIR / workhub_product_search.DATABASE_NAME).is_file():
         edits = workhub_product_search.store(DB_PATH).latest()

@@ -10,12 +10,14 @@ export function cjOrders({
   const dialog = modal.querySelector("#cjJointDialog");
   const jointList = dialog.querySelector("#cjJointList");
   const apply = dialog.querySelector("#cjJointApply");
+  const normal = dialog.querySelector("#cjJointNormal");
   const reopen = review.querySelector("#cjReviewJoint");
   const approved = new Set();
   const dirty = new Map();
   let timer, savingPromise;
   const cj = carrier.querySelector('[value="cj"]');
   const selected = () => !carrier.hidden && cj.checked;
+  let inspection = null;
   let preview = null;
   let controls = [];
   let revision = 0;
@@ -28,6 +30,7 @@ export function cjOrders({
     approved.clear();
     dialog.close();
     jointList.replaceChildren();
+    inspection = null;
     preview = null;
     controls = [];
     body.replaceChildren();
@@ -37,7 +40,7 @@ export function cjOrders({
     if (carrier.hidden) return;
     fileLabel.textContent = selected() ? "발주모아 원본 선택" : "주소일브릿지 원본 선택";
     dropSub.textContent = selected() ? "CJ대한통운 · xlsx, xlsm" : "주소일브릿지 원본을 업로드하면 지정된 롯데택배 발주서 양식으로 출력합니다.";
-    submitButton.textContent = selected() ? "운임 확인" : "엑셀 생성";
+    submitButton.textContent = selected() ? "합포 확인" : "엑셀 생성";
     notice.textContent = "";
   }
 
@@ -54,9 +57,14 @@ export function cjOrders({
   });
 
   function showCandidates() {
-    const candidates = preview.candidates;
-    dialog.querySelector("h3").textContent = "합포 후보 확인 · " + candidates.length + "묶음";
+    const {candidates, count} = inspection;
+    dialog.querySelector("h3").textContent = "합포 처리 여부 · " + candidates.length + "묶음";
     jointList.replaceChildren();
+    if (!candidates.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "주문 " + count + "행 중 합포 후보가 없습니다.";
+      jointList.append(empty);
+    }
     for (const candidate of candidates) {
       const label = document.createElement("label");
       const check = input(label, "checkbox", candidate.receiver + " " + candidate.items[0].number + "행 합포");
@@ -82,27 +90,40 @@ export function cjOrders({
       jointList.append(label);
     }
     apply.disabled = !approved.size;
+    apply.hidden = !candidates.length;
+    normal.textContent = candidates.length ? "모두 일반" : "일반으로 진행";
+    normal.classList.toggle("cj-primary", !candidates.length);
+    dialog.returnValue = "";
+    const decision = new Promise(resolve => {
+      dialog.addEventListener("close", () => resolve(dialog.returnValue), {once: true});
+    });
     dialog.showModal();
     jointList.scrollTop = 0;
+    return decision;
   }
 
-  reopen.addEventListener("click", showCandidates);
+  reopen.addEventListener("click", async () => {
+    if (await confirmJoint()) refresh();
+  });
   jointList.addEventListener("change", () => {
     apply.disabled = !jointList.querySelector(":checked");
   });
 
-  function decideJoint(useSelection) {
+  async function confirmJoint() {
+    const token = revision;
+    const decision = await showCandidates();
+    if (token !== revision || !decision) return false;
     approved.clear();
-    if (useSelection) {
+    if (decision === "approve") {
       jointList.querySelectorAll("input").forEach((check, index) => {
-        if (check.checked) preview.candidates[index].items.forEach(item => approved.add(item.number));
+        if (check.checked) inspection.candidates[index].items.forEach(item => approved.add(item.number));
       });
     }
-    dialog.close();
-    refresh();
+    return true;
   }
-  apply.addEventListener("click", () => decideJoint(true));
-  dialog.querySelector("#cjJointNormal").addEventListener("click", () => decideJoint(false));
+  apply.addEventListener("click", () => dialog.close("approve"));
+  normal.addEventListener("click", () => dialog.close("normal"));
+  dialog.querySelector("#cjJointCancel").addEventListener("click", () => dialog.close(""));
 
   function packStatus(c) {
     if (dirty.has(c.group.pack_key)) return "저장 대기";
@@ -213,7 +234,7 @@ export function cjOrders({
       c.state.textContent = c.group.joint ? (approved.has(c.group.rows[0]) ? "합포" : "일반") + " · " + state : state;
     }
     totals.textContent = "주문 " + count + "행 · 택배 " + boxes + "개 · 확인 필요 " + missing + "행";
-    reopen.hidden = !preview.candidates.length;
+    reopen.hidden = !inspection.candidates.length;
     reopen.textContent = approved.size ? "합포 승인 " + approved.size + "행" : "합포 확인";
     submitButton.textContent = missing ? "미확인 항목 보기" : approved.size ? "엑셀 4개 생성" : "엑셀 생성";
     if (!missing && pending.checked) {
@@ -303,7 +324,28 @@ export function cjOrders({
     review.querySelector(".cj-grid").scrollTop = 0;
     refresh();
     notice.textContent = !data.catalog && data.groups.some(g => !g.pack) ? "미등록 상품의 입수량을 확인해 주세요." : "";
-    if (data.candidates.length) showCandidates();
+  }
+
+  async function inspectFile(file) {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("stage", "joint");
+    const result = await runUploadWithProgress({
+      title: "CJ대한통운 합포 확인",
+      fileName: file.name,
+      savingMessage: "합포 후보를 찾고 있습니다.",
+      doneMessage: "합포 후보 조회가 완료되었습니다.",
+      request: () => fetchPreview(form),
+    });
+    hideImportProgress();
+    return result;
+  }
+
+  async function fetchPreview(form) {
+    const response = await fetch("/api/cj-order-preview", {method: "POST", body: form});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "발주서 확인에 실패했습니다.");
+    return result;
   }
 
   async function submit() {
@@ -311,6 +353,15 @@ export function cjOrders({
     if (!file || fileInput.files.length !== 1) throw new Error("발주모아 원본 파일 한 개를 선택해 주세요.");
     const token = revision;
     const generating = Boolean(preview);
+    if (!generating) {
+      if (!inspection) {
+        const result = await inspectFile(file);
+        if (token !== revision) return;
+        inspection = result;
+      }
+      notice.textContent = "";
+      if (!await confirmJoint()) return;
+    }
     const split = approved.size > 0;
     const form = new FormData();
     form.append("file", file);
@@ -338,10 +389,9 @@ export function cjOrders({
       savingMessage: generating ? "발주서 생성 중입니다." : "상품별 입수량과 운임 확인 중입니다.",
       doneMessage: generating ? "발주서가 생성되었습니다." : "운임 확인이 완료되었습니다.",
       request: async () => {
-        const response = await fetch(generating ? "/api/cj-order-form" : "/api/cj-order-preview",
-                                     {method: "POST", body: form});
+        if (!generating) return fetchPreview(form);
+        const response = await fetch("/api/cj-order-form", {method: "POST", body: form});
         if (!response.ok) throw new Error((await response.json()).error || "발주서 처리에 실패했습니다.");
-        if (!generating) return response.json();
         await downloadWorkbookResponse(response, split ? "CJ대한통운_발주서.zip" : "CJ대한통운_발주서 일반.xlsx");
         loadOrderDownloads();
       },

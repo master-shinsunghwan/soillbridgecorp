@@ -35,6 +35,18 @@ def source(*lines):
 
 
 class CJOrderTests(unittest.TestCase):
+    def test_joint_check_precedes_product_and_freight_lookup(self):
+        user = {"role": "user", "username": "qa"}
+        for orders, expected in [([{}, {}], 0), ([{"address": "A"}, {"address": "A"}], 1)]:
+            fields = {"file": ("발주.xlsx", source(*orders)), "stage": "joint"}
+            with patch.object(app, "connect_db") as db, patch.object(cj, "preview") as review:
+                result = app.cj_order_form(fields, user, preview=True)
+                db.assert_not_called()
+                review.assert_not_called()
+            self.assertEqual(result["count"], 2)
+            self.assertEqual(len(result["candidates"]), expected)
+            self.assertNotIn("groups", result)
+
     def test_pack_autosave_across_quantities_not_options(self):
         with tempfile.TemporaryDirectory() as tmp, patch.multiple(
                 app, CONFIG_DIR=Path(tmp), DB_PATH=Path(tmp) / "test.db"):

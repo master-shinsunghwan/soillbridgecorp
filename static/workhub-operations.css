@@ -430,6 +430,7 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #cjJointDialog::backdrop { background: rgb(19 33 53 / 38%); }
 #cjJointDialog h3 { margin: 0; padding: 18px; font-size: 17px; font-weight: 700; color: var(--quote-title); }
 #cjJointList { overflow-y: auto; border-block: 1px solid var(--quote-divider); }
+#cjJointList p { margin: 0; padding: 18px; font-size: 14px; }
 #cjJointList label {
   display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px; padding: 16px 18px;
   cursor: pointer; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; color: var(--quote-muted);
@@ -443,8 +444,11 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
   display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; color: var(--quote-text);
 }
 #cjJointList div div strong { white-space: nowrap; color: var(--quote-blue); }
-#cjJointDialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px; }
-#modal #cjJointApply { background: var(--quote-blue); color: white; border-color: var(--quote-blue); }
+#cjJointDialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 14px 18px; }
+#modal #cjJointDialog footer button { min-width: 0; padding-inline: 12px; }
+#modal #cjJointCancel { margin-right: auto; }
+#modal #cjJointApply[hidden] { display: none; }
+#modal #cjJointApply, #modal #cjJointNormal.cj-primary { background: var(--quote-blue); color: white; border-color: var(--quote-blue); }
 #modal #cjJointApply:disabled { opacity: .5; }
 #cjReview .cj-summary {
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
