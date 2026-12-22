@@ -310,7 +310,7 @@ document.addEventListener("click",e=>{
   if(d.op)openEntry(d.op);
 });
 document.addEventListener("keydown",e=>{
-  if($("dialog").open||$("moneyDialog").open)return;
+  if(document.querySelector("dialog[open]"))return;
   if(inFinance()){
     if(e.key==="F2"){e.preventDefault();ledger.open("add");}
     if(e.key==="F12"){e.preventDefault();$("finSearch").focus();}
@@ -325,7 +325,7 @@ document.addEventListener("keydown",e=>{
 });
 refresh();
 function refreshVisible(){
-  if(!document.hidden&&!$("dialog").open&&!$("moneyDialog").open&&!document.activeElement.closest("#finance input,#finance select"))refresh();
+  if(!document.hidden&&!document.querySelector("dialog[open]")&&!document.activeElement.closest("#finance input,#finance select"))refresh();
 }
 setInterval(refreshVisible,30000);
 document.addEventListener("visibilitychange",refreshVisible);

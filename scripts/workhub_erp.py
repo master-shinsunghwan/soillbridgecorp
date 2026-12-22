@@ -35,7 +35,7 @@ def connect():
 
 def install():
     with connect() as db:
-        for name in ("001_inventory.sql", "002_ledger.sql"):
+        for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 

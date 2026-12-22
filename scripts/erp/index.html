@@ -34,4 +34,23 @@
 <p id="moneyError" role="alert"></p>
 <div class="buttons"><button type="button" id="moneyClose">닫기</button><button class="primary" id="moneySubmit">저장</button></div>
 </form></dialog>
+<dialog id="compareDialog" aria-labelledby="compareTitle"><form id="compareForm" autocomplete="off">
+<h2 id="compareTitle">정산 대조</h2>
+<div class="compareBody">
+<div class="compareScope">
+<label>거래처<select name="party" required></select></label>
+<label>구분<select name="side"><option value="sale">매출</option><option value="purchase">매입</option></select></label>
+<label>시작일<input name="from" type="date" required></label>
+<label>종료일<input name="to" type="date" required></label>
+</div>
+<label>정산서 총액<input name="stated" placeholder="반품·취소 반영 금액 (원)" required></label>
+<p id="compareTime"></p>
+<p>엑셀에서 아래 열 순서로 제목 행과 상세를 함께 복사하세요. 날짜는 YYYY-MM-DD, 합계는 세액 포함 금액입니다.</p>
+<div id="columnOrder"></div>
+<textarea name="source" rows="5" aria-label="정산서 상세" required spellcheck="false" placeholder="탭으로 구분한 9개 열을 여기에 붙여넣으세요."></textarea>
+<small>구분 예시　매출 / 매출 반품 / 매출 취소 / 매출 반품 취소<br>반품과 취소도 수량·금액을 양수로 입력하세요. 상세 차액은 정산서에서 ERP를 뺀 값입니다.</small>
+<div id="comparison" role="status"></div>
+</div>
+<div class="buttons"><button type="button" id="compareClose">닫기</button><button type="submit" class="primary">합계·상세 대조</button></div>
+</form></dialog>
 </body></html>

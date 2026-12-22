@@ -173,6 +173,31 @@ class Inventory(unittest.TestCase):
         self.assertEqual(balance(self.ledger_state(), sale), 0)
         self.quantity(100, 0, 0, 100)
 
+    def test_price_history(self):
+        products = self.ledger_state()["products"]
+        sku = str(next(p["id"] for p in products if p["code"] == self.code.upper()))
+        self.assertNotIn("safety", products[0])
+        sale = self.entry("sale", sku=sku)
+        self.entry("purchase", sku=sku, price=8000)
+        self.entry("sale", sku=sku, date="2026-01-31", price=11000)
+        self.entry("sale", False, sku=sku, price=20000)
+        newer = self.entry("sale", False, sku=sku, price=12000)
+        with self.assertRaises(erp.Invalid):
+            self.write("post", entry=newer, basis=sale)
+        with self.assertRaises(erp.Invalid):
+            self.write("post", entry=newer, basis=str(uuid4()), priceChecked="yes")
+        self.write("post", entry=newer, basis=sale, priceChecked="yes")
+        ret = self.entry("sale_return", target=newer, qty=1, price=12000, tax=1000)
+        records = {str(e["id"]): e for e in self.ledger_state()["entries"]}
+        self.assertEqual(str(records[newer]["price_basis_id"]), sale)
+        self.assertEqual(str(records[ret]["sku_id"]), sku)
+        self.write("reverse", entry=ret, date="2026-02-01", reason="입력 오류")
+        self.write("reverse", entry=newer, date="2026-02-01", reason="단가 오류")
+        current = self.entry("sale", False, sku=sku)
+        with self.assertRaises(erp.Invalid):
+            self.write("post", entry=current, basis=newer, priceChecked="yes")
+        self.write("post", entry=current, basis=sale)
+
     def test_same_day_repost_order(self):
         book = self.book()
         sale = self.entry("sale")

@@ -41,6 +41,8 @@ def validate(db, entry):
         raise Invalid("거래처와 매입·매출 방향이 일치하는 유효한 원전표를 선택하세요.")
     if entry["trade_date"] < parent["trade_date"]:
         raise Invalid("원거래보다 이른 일자로 배정할 수 없습니다.")
+    if entry["kind"].endswith("_return"):
+        entry["sku_id"] = parent["sku_id"]
     # A backdated application must fit every subsequent balance, including reversed payments.
     totals = db.execute("""
         SELECT effective_on, sum(a.factor*e.gross) AS applied,
@@ -76,6 +78,7 @@ def draft(db, uid, data):
         raise Invalid("지원하지 않는 거래 구분입니다.")
     entry = {
         "id": uid, "kind": kind, "trade_date": day(data),
+        "sku_id": ident(data, "sku") if kind in TRADES and data.get("sku") not in (None, "") else None,
         "party_id": None if kind in ("income", "expense") else ident(data, "party"),
         "book_id": ident(data, "book") if kind in CASH else None,
         "target_id": ident(data, "target") if kind in TARGET else None,
@@ -91,9 +94,24 @@ def draft(db, uid, data):
     validate(db, entry)
     db.execute("""
         INSERT INTO erp.ledger_entry
-        (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross)
+        (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross, sku_id)
         VALUES (%(id)s, %(kind)s, %(trade_date)s, %(party_id)s, %(book_id)s, %(target_id)s,
-                %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s)""", entry)
+                %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s)""", entry)
+
+
+def price_basis(db, entry, data):
+    previous = db.execute("""
+        SELECT e.id, e.price FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.decision_id
+        WHERE e.party_id=%s AND e.sku_id=%s AND e.kind=%s AND e.trade_date<=%s
+          AND e.state='posted' AND e.reversal_id IS NULL
+        ORDER BY e.trade_date DESC, a.created_at DESC, a.id DESC LIMIT 1""",
+        (entry["party_id"], entry["sku_id"], entry["kind"], entry["trade_date"])).fetchone()
+    basis = previous["id"] if previous else None
+    if data.get("basis") != (str(basis) if basis else None):
+        raise Invalid("비교 기준이 바뀌었습니다. 창을 닫고 새로고침한 뒤 단가를 확인하세요.")
+    if previous and previous["price"] != entry["price"] and data.get("priceChecked") != "yes":
+        raise Invalid("이전 단가와 다릅니다. 단가 차이를 확인하고 확정하세요.")
+    return basis
 
 
 def apply(db, uid, data):
@@ -105,6 +123,10 @@ def apply(db, uid, data):
         draft(db, uid, data)
     else:
         entry = get(db, "SELECT * FROM erp.ledger_entry WHERE id=%s FOR UPDATE", (ident(data, "entry"),))
+        priced = entry["sku_id"] and entry["kind"] in TRADES
+        if priced and op in ("post", "reverse"):
+            # Serialize price history changes before looking up the latest posted document.
+            get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (entry["sku_id"],))
         if op == "reverse":
             correction = day(data)
             if entry["state"] != "posted" or entry["reversal_id"] or correction < entry["trade_date"]:
@@ -123,8 +145,9 @@ def apply(db, uid, data):
                 raise Invalid("처리 가능한 초안이 아닙니다.")
             if op == "post":
                 validate(db, entry)
-            db.execute("UPDATE erp.ledger_entry SET state=%s,decision_id=%s WHERE id=%s",
-                       ("posted" if op == "post" else "discarded", uid, entry["id"]))
+            basis = price_basis(db, entry, data) if priced and op == "post" else None
+            db.execute("UPDATE erp.ledger_entry SET state=%s,decision_id=%s,price_basis_id=%s WHERE id=%s",
+                       ("posted" if op == "post" else "discarded", uid, basis, entry["id"]))
     return {"saved": True}
 
 
@@ -141,7 +164,8 @@ def read(db):
         SELECT e.*, p.name AS party,p.code AS party_code,b.name AS book,t.reference AS target,
                CASE WHEN e.kind IN ('sale','purchase') AND e.state='posted' AND e.reversal_id IS NULL
                     THEN (e.gross-coalesce(paid.amount,0))::bigint END AS remaining,
-               a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by
+               a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
+               row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id) AS price_order
         FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id
         LEFT JOIN erp.cash_book b ON b.id=e.book_id
         LEFT JOIN erp.ledger_entry t ON t.id=e.target_id
@@ -160,4 +184,5 @@ def read(db):
         WINDOW party_window AS (PARTITION BY party_id ORDER BY effective_on, act.created_at, act.id),
                book_window AS (PARTITION BY book_id ORDER BY effective_on, act.created_at, act.id)
         ORDER BY effective_on DESC, act.created_at DESC, act.id DESC""").fetchall()
-    return {"books": books, "entries": entries, "activity": activity}
+    products = db.execute("SELECT id,code,name,unit FROM erp.sku ORDER BY code").fetchall()
+    return {"books": books, "entries": entries, "activity": activity, "products": products}

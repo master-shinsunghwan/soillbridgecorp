@@ -69,6 +69,22 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
 .finlines strong{color:#122d4f}
 #moneyFields{padding:8px 18px;overflow-wrap:anywhere}
 #moneyFields p{color:#214f82}
+.priceNote{background:#edf5ff;color:#164975;padding:10px;line-height:1.7;border-radius:5px}
+.priceNote button{display:block;margin-top:6px}
+.priceCheck{display:flex;gap:8px;color:#923c0c;font-weight:700}
+.priceCheck input{width:20px;height:20px;min-height:0}
+#moneyFields select{min-width:0}
+#compareDialog{width:min(860px,96vw)}
+.compareBody{padding:12px 18px;line-height:1.6}
+.compareScope{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:4px 20px}
+.compareScope label{margin:2px 0;grid-template-columns:72px minmax(0,1fr)}
+#columnOrder{background:#eaf2fc;padding:8px 10px;color:#174573;font-weight:bold;word-break:keep-all}
+#compareForm .buttons{position:sticky;bottom:0}
+#comparison{scroll-margin-bottom:80px}
+#compareForm h2{position:sticky;top:0;background:#195494;z-index:1}
+#compareForm textarea{font:inherit;padding:8px;width:100%;border:1px solid var(--line);white-space:pre;resize:vertical}
+#comparison:not(:empty){margin-top:10px;max-height:32dvh;overflow:auto;background:#fff2e9;color:#8f3514;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#comparison.match:not(:empty){background:#e4f7ef;color:#075d4e}
 #moneyFields #gross{font-size:19px;font-weight:700;color:#006b5d}
 #moneyError{color:#a23a23;padding:0 18px}
 #fields p{line-height:1.6;color:#255b8c;overflow-wrap:anywhere}
