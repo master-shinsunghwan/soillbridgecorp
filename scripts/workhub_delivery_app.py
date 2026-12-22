@@ -48,6 +48,7 @@ import workhub_catalog_documents
 
 from delivery_text_summary import build_summary_payload
 import workhub_arrival
+import workhub_cj_order
 from invoice_number_exporter import export_invoice_numbers, extract_invoice_rows
 from lotte_order_form_converter import convert_lotte_order_form
 from sales_vendor_summary_converter import convert_sales_vendor_workbook
@@ -11574,16 +11575,16 @@ HTML = r"""<!doctype html>
                 <div>
                   <div class="order-exec-title-line">
                     <span class="order-exec-card-icon" aria-hidden="true" data-icon="▦"></span>
-                    <div class="order-exec-title">롯데택배 발주서 변환</div>
+                    <div class="order-exec-title">택배 발주서 변환</div>
                   </div>
-                  <div class="order-exec-description">주소일브릿지 원본을 롯데택배 발주서 양식으로 변환합니다.</div>
+                  <div class="order-exec-description">롯데택배 · CJ대한통운</div>
                 </div>
                 <button class="workspace-button" type="button" data-order-execute="lotte">실행</button>
               </div>
               <ul class="order-exec-steps">
                 <li>주소일브릿지 원본 엑셀을 선택합니다.</li>
                 <li>엑셀 생성 버튼을 누릅니다.</li>
-                <li>변환된 롯데택배 발주서를 다운로드합니다.</li>
+                <li>변환된 택배 발주서를 다운로드합니다.</li>
               </ul>
             </article>
             <article class="order-exec-card" data-order-card="salesVendor">
@@ -12358,12 +12359,33 @@ HTML = r"""<!doctype html>
         <button class="close popup-close-button" id="closeModal" aria-label="닫기"><i data-lucide="x"></i></button>
       </div>
       <form id="uploadForm">
+        <div id="parcelCarrier" hidden>
+          <fieldset aria-label="택배사">
+            <label><input type="radio" name="parcelCarrier" value="lotte" checked>롯데택배</label>
+            <label><input type="radio" name="parcelCarrier" value="cj">CJ대한통운</label>
+          </fieldset>
+        </div>
         <label class="field-label" id="fileLabel">엑셀 파일 선택</label>
         <label class="dropzone" for="fileInput">
           <span class="drop-main" id="dropMain">파일을 선택하거나 여기에 올려주세요.</span>
           <span class="drop-sub" id="dropSub">xlsx 파일만 처리합니다.</span>
           <input id="fileInput" name="file" type="file" accept=".xlsx,.xlsm" />
         </label>
+        <section id="cjReview" aria-label="CJ대한통운 운임 확인" hidden>
+          <div class="cj-summary">
+            <strong id="cjTotals" aria-live="polite"></strong>
+            <label><input type="checkbox" id="cjPending">확인 필요만</label>
+          </div>
+          <div class="cj-grid" tabindex="0">
+            <table>
+              <thead><tr>
+                <th>상품명 / 원본 행</th><th>건수</th><th>주문수량</th><th>입수량</th>
+                <th>택배수량</th><th>운임</th><th>착불</th><th id="cjRemember">기준 저장</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
         <div id="templateUpload" style="display:none; margin-top:16px;">
           <label class="field-label" for="templateInput">양식 파일 선택</label>
           <label class="dropzone" for="templateInput">
@@ -13213,6 +13235,7 @@ HTML = r"""<!doctype html>
 
   <script type="module">
     import { arrivalLedger } from "/static/workhub-arrival.js";
+    import { cjOrders } from "/static/workhub-cj-orders.js";
     import { createIcons, BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse } from "/lucide/dist/esm/lucide.js";
     createIcons({ icons: { BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse, "package": Package, "file-text": FileText, "file-spreadsheet": FileSpreadsheet, "folder-down": FolderDown, "truck": Truck, "search": Search, "arrow-right": ChevronRight, "log-out": LogOut, "warehouse": Warehouse } });
     function applyDaisyUiClasses() {
@@ -26080,6 +26103,11 @@ ${kind} 안내드립니다.
       modalTitle.textContent = title;
     }
 
+    const parcelForm = cjOrders({
+      modal, fileInput, fileLabel, dropSub, submitButton, notice, runUploadWithProgress,
+      hideImportProgress, downloadWorkbookResponse, loadOrderDownloads,
+    });
+
     function openModal(mode) {
       if (!confirmSaveBeforeLeaving(mode, () => openModal(mode))) return false;
       restoreCsFieldsToModal();
@@ -26159,7 +26187,7 @@ ${kind} 안내드립니다.
         templateInput.required = false;
         dropSub.textContent = "출고송장 엑셀을 업로드하면 수하인별 송장번호 엑셀을 다운로드합니다.";
       } else if (mode === "lotte") {
-        modalTitle.textContent = "롯데택배 발주서 변환";
+        modalTitle.textContent = "택배 발주서 변환";
         fileLabel.textContent = "주소일브릿지 원본 선택";
         submitButton.textContent = "엑셀 생성";
         submitButton.className = "btn primary";
@@ -26351,6 +26379,7 @@ ${kind} 안내드립니다.
       const fileDrop = document.querySelector("label[for='fileInput']");
       fileDrop.style.display = mode === "vehicle" || mode === "cs" || mode === "vendor-contacts" || mode === "ledger" || mode === "management" || mode.startsWith("mail-") ? "none" : "grid";
       fileLabel.style.display = mode === "vehicle" || mode === "cs" || mode === "vendor-contacts" || mode === "ledger" || mode === "management" || mode.startsWith("mail-") ? "none" : "block";
+      parcelForm.reset(mode === "lotte");
     }
 
     function requestCloseModal() {
@@ -26863,7 +26892,7 @@ ${kind} 안내드립니다.
     const ORDER_MODAL_TITLES = {
       delivery: "개별 택배건 정리",
       invoice: "송장번호 추출",
-      lotte: "롯데택배 발주서 변환",
+      lotte: "택배 발주서 변환",
       salesVendor: "매입/매출별 테이터 정리(feat. 얼마에요)",
       vehicle: "차량인수증",
     };
@@ -26883,11 +26912,11 @@ ${kind} 안내드립니다.
         steps: ["출고송장 엑셀 파일을 선택합니다.", "엑셀 생성 버튼을 누릅니다.", "생성된 송장번호 엑셀을 다운로드합니다."],
       },
       lotte: {
-        title: "롯데택배 발주서 변환",
-        description: "주소일브릿지 원본을 롯데택배 발주서 양식으로 변환합니다.",
-        action: "롯데택배 발주서 변환 실행",
+        title: "택배 발주서 변환",
+        description: "롯데택배 · CJ대한통운",
+        action: "택배 발주서 변환 실행",
         note: "지정된 롯데택배 템플릿 형식으로 엑셀이 생성됩니다.",
-        steps: ["주소일브릿지 원본 엑셀을 선택합니다.", "엑셀 생성 버튼을 누릅니다.", "변환된 롯데택배 발주서를 다운로드합니다."],
+        steps: ["택배사와 원본 엑셀을 선택합니다.", "운임을 확인합니다.", "택배 발주서를 다운로드합니다."],
       },
       salesVendor: {
         title: "매입/매출별 테이터 정리(feat. 얼마에요)",
@@ -28923,6 +28952,8 @@ ${kind} 안내드립니다.
           });
           loadOrderDownloads();
           notice.textContent = "매출처별 정리 엑셀 다운로드가 시작되었습니다.";
+        } else if (currentMode === "lotte" && parcelForm.selected()) {
+          await parcelForm.submit();
         } else {
           if (!fileInput.files[0]) {
             throw new Error(currentMode === "invoice" ? "출고송장 엑셀 파일을 선택해주세요." : "주소일브릿지 원본 엑셀 파일을 선택해주세요.");
@@ -30543,6 +30574,46 @@ def list_order_downloads() -> list[dict[str, str | int]]:
     if len(keep) != len(active) or removed:
         _save_order_download_history(keep)
     return [_public_order_download(item) for item in keep]
+
+
+def cj_order_form(fields, user, *, preview):
+    upload = fields.get("file")
+    if not isinstance(upload, tuple) or not upload[0].lower().endswith((".xlsx", ".xlsm")):
+        raise ValueError("발주모아 원본 엑셀 파일을 선택해 주세요.")
+    content = upload[1]
+    orders = workhub_cj_order.read_orders(content)
+    products = []
+    if (CONFIG_DIR / workhub_product_search.DATABASE_NAME).is_file():
+        edits = workhub_product_search.store(DB_PATH).latest()
+        for item in workhub_product_search.load_items(CONFIG_DIR):
+            _, changes = edits.get(item["code"], (0, {}))
+            products.append({"code": item["code"], "name": item["name"],
+                             "qty": changes.get("qty", item.get("qty"))})
+    admin = user.get("role") == "admin"
+    connection = connect_db()
+    try:
+        groups = workhub_cj_order.preview(orders, products, workhub_cj_order.saved_rules(connection))
+        # Bind the review to this upload and the pack sizes/rules used to show it.
+        version = hashlib.sha256(content + json.dumps(groups, sort_keys=True).encode()).hexdigest()
+        if preview:
+            return {"groups": groups, "version": version, "admin": admin,
+                    "grades": workhub_cj_order.GRADES, "catalog": bool(products)}
+        if fields.get("version") != version:
+            raise ValueError("원본 또는 상품 기준이 변경됐습니다. 파일을 다시 선택해 주세요.")
+        choices = json.loads(str(fields.get("choices", "[]")))
+        settings, updates = workhub_cj_order.reviewed(groups, choices, admin=admin)
+        filename = f"CJ대한통운_발주서_{datetime.now():%Y%m%d_%H%M%S}.xlsx"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / filename
+            workhub_cj_order.export(orders, settings, LOTTE_TEMPLATE, path)
+            data = path.read_bytes()
+            register_order_download(path, "CJ대한통운 발주서 변환")
+        if updates:
+            workhub_cj_order.save_rules(connection, updates, user["username"])
+            connection.commit()
+        return filename, data
+    finally:
+        connection.close()
 
 
 def register_order_download(output_path: str | Path, workflow: str) -> dict[str, str | int]:
@@ -36991,6 +37062,7 @@ def init_db() -> None:
     connection = connect_db()
     try:
         workhub_arrival.init(connection)
+        workhub_cj_order.init(connection)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -47751,6 +47823,19 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+                return
+
+            if self.path in ("/api/cj-order-preview", "/api/cj-order-form"):
+                if not self.require_permission(user, "excel_upload", "엑셀 업로드"):
+                    return
+                if not self.require_permission(user, "excel_download", "엑셀 다운로드"):
+                    return
+                if self.path == "/api/cj-order-preview":
+                    self.send_json(cj_order_form(fields, user, preview=True))
+                else:
+                    filename, data = cj_order_form(fields, user, preview=False)
+                    self.send_bytes(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    download_name=filename)
                 return
 
             if self.path == "/api/lotte-order-form":

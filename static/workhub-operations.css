@@ -403,6 +403,56 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #modal.operations-surface .vehicle-items-wrap { overflow-x: auto; }
 #modal.operations-surface .modal-actions { position: sticky; bottom: -20px; z-index: 1; padding: 14px 0; background: #fff; border-top: 1px solid var(--quote-divider); flex-wrap: wrap; gap: 8px; }
 #modal.operations-surface #submitButton { color: #fff; background: var(--quote-blue); border-color: var(--quote-blue); }
+#modal #parcelCarrier fieldset {
+  display: flex; flex-wrap: wrap; gap: 4px; border: 0; padding: 0; margin: 0 0 16px;
+}
+#modal #parcelCarrier label, #cjReview .cj-summary label {
+  display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+#modal #parcelCarrier label {
+  padding: 8px 13px; border-radius: 6px; border: 1px solid var(--quote-divider);
+}
+#modal #parcelCarrier label:has(:checked) {
+  color: var(--quote-blue); background: var(--quote-blue-cell); border-color: currentColor;
+}
+#modal #parcelCarrier input, #modal #cjReview input[type=checkbox] {
+  width: 15px; height: 15px; min-height: 0; margin: 0; padding: 0; accent-color: var(--quote-blue);
+}
+#modal.operations-surface.cj-expanded .workhub-modal { width: min(1140px, 100%); }
+#modal.cj-expanded label[for=fileInput] { min-height: 0; padding: 10px; }
+#modal.cj-expanded .drop-sub { display: none; }
+#cjReview .cj-summary {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  flex-wrap: wrap; margin: 18px 0 10px; color: var(--quote-title); font-size: 14px;
+}
+#cjReview .cj-grid { max-height: 45dvh; overflow: auto; border: 1px solid var(--quote-divider); }
+#cjReview table { min-width: 840px; width: 100%; border-spacing: 0; border-collapse: separate; font-size: 13px; }
+#cjReview :is(th,td) {
+  border-bottom: 1px solid var(--quote-divider); padding: 8px; text-align: center; white-space: nowrap;
+}
+#cjReview th { position: sticky; top: 0; background: var(--quote-blue-header); color: var(--quote-title); z-index: 1; }
+#cjReview :is(th,td):first-child { min-width: 230px; width: 45%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+#cjReview td small { display: block; color: var(--quote-muted); font-size: 12px; margin-top: 3px; }
+#cjReview td span { color: var(--quote-green); font-weight: 650; margin-right: 8px; }
+#cjReview .cj-missing { background: #fffaed; }
+#cjReview .cj-missing td span { color: #98510b; }
+#modal #cjReview :is(select,input[type=number]) { min-height: 32px; width: 112px; padding: 5px 6px; font-size: 13px; }
+#modal #cjReview input[type=number] { width: 80px; text-align: right; }
+@media (max-width: 940px) {
+  #cjReview table, #cjReview tbody { display: block; min-width: 0; }
+  #cjReview thead { display: none; }
+  #cjReview tr:not([hidden]) {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px;
+    border-bottom: 1px solid var(--quote-divider); padding: 12px;
+  }
+  #cjReview td:not([hidden]) { display: block; grid-column: span 3; border: none; padding: 0; text-align: left; }
+  #cjReview td:first-child { grid-column: 1 / -1; width: auto; min-width: 0; }
+  #cjReview td:nth-child(n+2):nth-child(-n+4) { grid-column: span 2; }
+  #cjReview td:not(:first-child)::before { content: attr(data-label); color: var(--quote-muted); font-size: 12px; margin-right: 6px; }
+  #cjReview td:nth-child(n+2):nth-child(-n+6)::before { display: block; margin-bottom: 3px; }
+  #modal #cjReview :is(input[type=number],select) { width: 100%; }
+  #modal #cjReview input[type=checkbox] { vertical-align: middle; }
+}
 :is(#orderNavToggle, #adminNavToggle, .nav-item[data-open="leave"]).active { background: var(--quote-blue-header); color: var(--quote-blue); }
 :is(#orderNavToggle, #adminNavToggle, .nav-item[data-open="leave"]).active :is(span, svg) { color: var(--quote-blue); }
 #adminNavGroup .nav-subitem { font-family: var(--quote-font); font-size: 13px; word-break: keep-all; }
