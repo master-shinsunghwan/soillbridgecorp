@@ -173,6 +173,32 @@ class Inventory(unittest.TestCase):
         self.assertEqual(balance(self.ledger_state(), sale), 0)
         self.quantity(100, 0, 0, 100)
 
+    def test_statement_history(self):
+        sale = self.entry("sale", False)
+        original = dict(entry=sale, lines=[sale], version=0)
+        with self.assertRaises(erp.Invalid):
+            self.write("archive_statement", **original)
+        self.write("post", entry=sale)
+        self.write("archive_statement", **original)
+        with self.assertRaises(erp.Invalid):
+            self.write("archive_statement", **dict(original, version=1, reason="중복"))
+        refund = self.entry("sale_return", target=sale, qty=3, tax=3000)
+        correction = dict(entry=sale, version=1, lines=[sale, refund])
+        for invalid in (correction, dict(correction, version=0, reason="오류"),
+                        dict(correction, lines=[sale], reason="이전 화면")):
+            with self.assertRaises(erp.Invalid):
+                self.write("archive_statement", **invalid)
+        self.write("archive_statement", **correction, actor=2, reason="3개 반품")
+        self.write("reverse", entry=refund, date="2026-02-02", reason="반품 철회")
+        self.write("reverse", entry=sale, date="2026-02-02", reason="착오")
+        with self.assertRaises(erp.Invalid):
+            self.write("archive_statement", **dict(original, version=2, reason="취소 후"))
+        versions = [v for v in self.ledger_state()["revisions"] if str(v["sale_id"]) == sale]
+        self.assertEqual([(v["revision"],v["actor"],v["reason"]) for v in versions],
+                         [(2,2,"3개 반품"),(1,1,"최초 보관")])
+        self.assertEqual([[r["gross"] for r in v["document"]["lines"]] for v in versions],
+                         [[132000,33000],[132000]])
+
     def test_fulfilment_links(self):
         order, _ = self.reserve()
         ship, ret = str(uuid4()), str(uuid4())

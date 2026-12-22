@@ -32,27 +32,77 @@ function preview(title,caption,headers,rows,total,note){
   actions.className="buttons";
   add(actions,"button","닫기").onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.replaceChildren();
-  dialog.showModal();
+  if(!dialog.open)dialog.showModal();
   dialog.scrollTop=0;
+  return {dialog,actions,content,add};
 }
 
-export function statement(db,sale){
-  if(sale?.kind!=="sale"||sale.state!=="posted"||sale.reversal_id)return;
-  const product=db.finance.products.find(p=>p.id===sale.sku_id);
+export function statement(db,sale,api,refresh,revision=null){
+  if(sale?.kind!=="sale"||sale.state!=="posted")return;
+  const history=db.finance.revisions.filter(v=>v.sale_id===sale.id);
+  if(sale.reversal_id&&!revision)revision=history[0];
+  if(sale.reversal_id&&!revision)return;
+  const saved=revision?.document;
+  const product=saved||db.finance.products.find(p=>p.id===sale.sku_id);
   const returns=db.finance.entries.filter(e=>e.kind==="sale_return"&&e.target_id===sale.id&&
     e.state==="posted"&&!e.reversal_id).sort((a,b)=>a.price_order-b.price_order);
   let subtotal=0n,tax=0n;
-  const rows=[sale,...returns].map(e=>{
+  const lines=saved?.lines||[sale,...returns];
+  const rows=lines.map(e=>{
     const sign=e.kind==="sale"?1:-1, base=sign*(e.gross-e.tax);
     subtotal+=BigInt(base);
     tax+=BigInt(sign*e.tax);
-    return [e.trade_date,e.reference,sign===1?"매출":"반품",product?product.name+" · "+product.unit:e.memo,
+    return [e.trade_date,e.reference,sign===1?"매출":"반품",product?.name?product.name+" · "+product.unit:e.memo,
       sign*e.quantity,e.price,base,sign*e.tax,sign*e.gross];
   });
-  preview("거래명세서 미리보기","소일브릿지　→　"+sale.party+" 귀중",
+  const {dialog,actions,content,add}=preview(saved?"거래명세서 보관본 "+revision.revision+"차":"거래명세서 미리보기",
+    "소일브릿지　→　"+(saved?.party||sale.party)+" 귀중",
     ["거래일","전표번호","구분","품목","수량","단가","공급가액","세액","합계"],rows,
     "공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　합계 "+fmt(subtotal+tax)+"원",
-    "원전표 "+sale.reference+" · 확정 반품 반영 · 수금 제외 · 미발송");
+    (sale.reversal_id?"취소된 원전표 ":"원전표 ")+sale.reference+" · 확정 반품 반영 · 수금 제외 · 미발송");
+  if(history.length){
+    const picker=add(add(content,"label","보관 이력"),"select");
+    if(!sale.reversal_id)add(picker,"option","현재 내역").value="";
+    for(const v of history){
+      const stamp=new Date(Date.parse(v.saved_at)+32400000).toISOString().slice(0,16).replace("T"," ");
+      add(picker,"option",v.revision+"차 · "+stamp+" · 담당자 #"+v.actor).value=v.id;
+    }
+    picker.value=revision?.id||"";
+    picker.onchange=()=>statement(db,sale,api,refresh,history.find(v=>v.id===picker.value));
+  }
+  if(saved){
+    add(content,"p","보관 사유　"+revision.reason);
+    return;
+  }
+  if(!db.permissions.includes("erp_finance_write"))return;
+  const ids=lines.map(e=>e.id);
+  if(history.length&&JSON.stringify(history[0].document.lines.map(e=>e.id))===JSON.stringify(ids)){
+    add(content,"p","최근 보관본과 동일합니다.");
+    return;
+  }
+  const reason=history.length?add(add(content,"label","정정 사유"),"input"):null;
+  if(reason){reason.required=true;reason.maxLength=160;}
+  const status=add(content,"p");
+  status.setAttribute("role","alert");
+  const save=add(actions,"button",reason?"정정본 보관":"최초본 보관");
+  save.className="primary";
+  const request=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+  save.onclick=async()=>{
+    if(save.disabled||reason&&!reason.reportValidity())return;
+    const controls=dialog.querySelectorAll("input,select,button");
+    controls.forEach(el=>el.disabled=true);
+    dialog.oncancel=e=>e.preventDefault();
+    try{
+      await api({op:"archive_statement",entry:sale.id,actor:db.actor,request,lines:ids,
+        version:history[0]?.revision||0,reason:reason?.value||""});
+      dialog.close();
+      await refresh("거래명세서를 보관했습니다. 외부 발송은 하지 않았습니다.");
+    }catch(err){status.textContent=err.message;}
+    finally{
+      dialog.oncancel=null;
+      controls.forEach(el=>el.disabled=false);
+    }
+  };
 }
 
 export function stockReport(db){

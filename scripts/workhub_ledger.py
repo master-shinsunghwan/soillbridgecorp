@@ -150,9 +150,39 @@ def price_basis(db, entry, data):
     return basis
 
 
+def archive_statement(db, uid, data):
+    from psycopg.types.json import Jsonb
+    sale_id = ident(data, "entry")
+    # Posting and reversing a return takes the same parent lock.
+    sale = get(db, """SELECT e.id,p.name AS party,s.name,s.unit FROM erp.ledger_entry e
+        JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.sku s ON s.id=e.sku_id
+        WHERE e.id=%s AND e.kind='sale' AND e.state='posted' AND e.reversal_id IS NULL
+        FOR UPDATE OF e""", (sale_id,))
+    previous = db.execute("""SELECT revision,document FROM erp.statement_revision
+        WHERE sale_id=%s ORDER BY revision DESC LIMIT 1""", (sale_id,)).fetchone()
+    version = previous["revision"] if previous else 0
+    if number(data, "version", 0) != version:
+        raise Invalid("새 보관본이 있습니다. 새로고침 후 다시 확인하세요.")
+    lines = db.execute("""SELECT e.id::text,e.trade_date::text,e.reference,e.kind,e.quantity,
+        e.memo,e.price,e.tax,e.gross FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.decision_id
+        WHERE (e.id=%s OR (e.kind='sale_return' AND e.target_id=%s))
+          AND e.state='posted' AND e.reversal_id IS NULL
+        ORDER BY (e.id=%s) DESC,e.trade_date,a.created_at,a.id""", (sale_id,sale_id,sale_id)).fetchall()
+    if data.get("lines") != [row["id"] for row in lines]:
+        raise Invalid("반품 내역이 변경되었습니다. 새로고침 후 다시 확인하세요.")
+    document = {"party": sale["party"], "name": sale["name"], "unit": sale["unit"], "lines": lines}
+    if previous and previous["document"] == document:
+        raise Invalid("최근 보관본과 내용이 같습니다.")
+    reason = text(data, "reason", 160) if version else "최초 보관"
+    db.execute("""INSERT INTO erp.statement_revision(id,sale_id,revision,reason,document)
+        VALUES (%s,%s,%s,%s,%s)""", (uid,sale_id,version+1,reason,Jsonb(document)))
+
+
 def apply(db, uid, data):
     op = data["op"]
-    if op == "cash_book":
+    if op == "archive_statement":
+        archive_statement(db, uid, data)
+    elif op == "cash_book":
         db.execute("INSERT INTO erp.cash_book(id,name,opening_date,opening) VALUES (%s,%s,%s,%s)",
                    (uid, text(data, "name", 40), day(data), money(data, "opening", -MAX_AMOUNT)))
     elif op == "draft":
@@ -221,4 +251,7 @@ def read(db):
                book_window AS (PARTITION BY book_id ORDER BY effective_on, act.created_at, act.id)
         ORDER BY effective_on DESC, act.created_at DESC, act.id DESC""").fetchall()
     products = db.execute("SELECT id,code,name,unit FROM erp.sku ORDER BY code").fetchall()
-    return {"books": books, "entries": entries, "activity": activity, "products": products}
+    revisions = db.execute("""SELECT s.*,a.actor FROM erp.statement_revision s
+        JOIN erp.action a ON a.id=s.id ORDER BY s.sale_id,s.revision DESC""").fetchall()
+    return {"books": books, "entries": entries, "activity": activity, "products": products,
+            "revisions": revisions}

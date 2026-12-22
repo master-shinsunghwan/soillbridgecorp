@@ -8,7 +8,7 @@ from uuid import UUID
 
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
-FINANCE = {"cash_book", "draft", "post", "discard", "reverse"}
+FINANCE = {"cash_book", "draft", "post", "discard", "reverse", "archive_statement"}
 OPERATIONS = {
     **dict.fromkeys(FINANCE, "erp_finance_write"),
     "party": "erp_manage", "sku": "erp_manage", "receive": "erp_manage",
@@ -35,7 +35,8 @@ def connect():
 
 def install():
     with connect() as db:
-        for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql"):
+        for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
+                     "005_statements.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 

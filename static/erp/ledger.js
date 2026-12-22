@@ -163,6 +163,7 @@ export function ledgerUI({refresh,api,openParty}) {
       }
     }
     if(r.kind==="sale"&&r.state==="posted"&&!r.reversal_id)actions=btn("statement","거래명세서 보기")+actions;
+    if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
     const links=db.finance.entries.filter(e=>e.target_id===r.id&&!e.reversal_id);
     out.innerHTML=`<div class="summary"><strong>${esc(r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <b>${money(sign(r)*r.gross)}원</b></div>
@@ -199,7 +200,7 @@ export function ledgerUI({refresh,api,openParty}) {
   }
   function open(op,shipment) {
     if(op==="compare")return openComparison();
-    if(op==="statement")return statement(db,selected);
+    if(op==="statement")return statement(db,selected,api,refresh);
     if(!canWrite()||dialog.open) return;
     if(op==="party")return openParty();
     const r=selected;
