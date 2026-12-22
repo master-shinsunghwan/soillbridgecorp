@@ -33,6 +33,10 @@ def init(db):
     db.execute("""CREATE TABLE IF NOT EXISTS vendor_order_destinations (
         branch TEXT PRIMARY KEY, details TEXT NOT NULL, actor TEXT NOT NULL,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS vendor_order_photo_names (
+        vendor TEXT NOT NULL, recognized TEXT NOT NULL, corrected TEXT NOT NULL,
+        actor TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(vendor,recognized))""")
 
 
 def text(value):
@@ -135,6 +139,31 @@ def read_order(content):
         book.close()
 
 
+def photo_rule(db, vendor, original):
+    """One exact OCR alias per vendor. Pack sizes still live in vendor_order_packs."""
+    key = compact(clean_name(original, vendor))
+    if not key:
+        return None
+    alias = db.execute("SELECT corrected FROM vendor_order_photo_names WHERE vendor=? AND recognized=?",
+                       (vendor, key)).fetchone()
+    name = alias[0] if alias else clean_name(original, vendor)
+    saved = db.execute("SELECT pack FROM vendor_order_packs WHERE product=?",
+                       (vendor + ":" + compact(name),)).fetchone()
+    if saved:
+        return dict(name=name, pack=saved[0])
+    return None
+
+
+def photo_defaults(db, draft):
+    # Allow changing the detected vendor without running OCR a second time.
+    rows = []
+    for row in draft["rows"]:
+        rules = {vendor: rule for vendor in (image.DART, image.LAB)
+                 if (rule := photo_rule(db, vendor, row["name"]))}
+        rows.append(dict(row, defaults=rules) if rules else row)
+    return dict(draft, rows=rows)
+
+
 def image_order(raw, content):
     """Reuse the Excel validation path after the operator checks the editable rows."""
     draft = json.loads(raw)
@@ -162,6 +191,22 @@ def image_order(raw, content):
         else:
             sheet.append([name, pack, boxes])
     order = parse_sheet(sheet)
+    aliases = {}
+    for row, line in zip(rows, order["lines"]):
+        # Older clients don't send the untouched OCR fields; don't learn from them.
+        if "recognized" not in row:
+            continue
+        original = row["recognized"]
+        if not isinstance(original, str) or len(original) > 300:
+            raise ValueError("원본 상품명을 확인해 주세요.")
+        original = clean_name(original, vendor)
+        key = compact(original)
+        if key and aliases.setdefault(key, line["key"]) != line["key"]:
+            raise ValueError("같은 인식 상품명에 서로 다른 수정 품명이 있습니다. 해당 행을 수기로 추가해 주세요.")
+        line["recognized"] = original
+        line["read_pack"] = text(row.get("read_pack"))
+        if "previous" in row:
+            line["previous"] = row["previous"]
     order["image_digest"] = hashlib.sha256(content).hexdigest()
     return order
 
@@ -241,12 +286,19 @@ def review(db, order, products):
     groups = {}
     for line in order["lines"]:
         key = line["key"]
+        original = line.get("recognized")
+        rule = photo_rule(db, order["vendor"], original) if original else None
+        prior = rule["pack"] if rule and (key not in saved or rule["pack"] != saved[key][3]) else None
         if key in groups:
             item = groups[key]
             if any(item[k] != line[k] for k in ("name", "spec", "incoming")):
                 raise ValueError(f'{line["row"]}행: 동일 상품의 이름·규격·입수량이 서로 다릅니다.')
             item["boxes"] += line["boxes"]
             item["rows"].append(line["row"])
+            if prior and prior not in item["prior_packs"]:
+                item["prior_packs"].append(prior)
+            if original and original not in item["recognized_names"]:
+                item["recognized_names"].append(original)
             continue
         name = clean_name(line["name"], order["vendor"])
         old_name, old_spec, linked, pack = saved.get(key, ("", "", "", None))
@@ -258,6 +310,7 @@ def review(db, order, products):
             changed, code = True, ""
         direct = packs.get(cj.pack_key(dict(name=name, code="", option="")))
         groups[key] = dict(line, rows=[line["row"]], source=name, saved=pack, code=code,
+                           recognized_names=[original] if original else [], prior_packs=[prior] if prior else [],
                            changed=changed, direct=direct, options=options)
     items = list(groups.values())
     profile = db.execute("SELECT details FROM vendor_order_destinations WHERE branch=?", (order["branch"],)).fetchone()
@@ -267,7 +320,7 @@ def review(db, order, products):
                 items=items, destination=destination, version=version)
 
 
-def validate_choices(inspection, choices, *, saving=False):
+def validate_choices(inspection, choices, *, saving=False, auto=False):
     if not isinstance(choices, dict) or not choices:
         raise ValueError("상품별 입수량을 확인해 주세요.")
     groups = {item["key"]: item for item in inspection["items"]}
@@ -283,7 +336,7 @@ def validate_choices(inspection, choices, *, saving=False):
         selected = next((p for p in item["options"] if p["code"] == code), None)
         if not selected and code != "":
             raise ValueError("연결할 상품을 다시 선택해 주세요.")
-        refs = [item["saved"], item["direct"], item["incoming"]]
+        refs = [item["saved"], item["direct"], item["incoming"], *item["prior_packs"]]
         if selected:
             refs.extend([selected["catalog"], selected["cj"]])
         if not selected and item["options"] and not item["saved"]:
@@ -293,10 +346,13 @@ def validate_choices(inspection, choices, *, saving=False):
                     or (item["code"] and item["code"] != code))
         action = choice.get("decision")
         if conflict and action not in (("save",) if saving else ("once", "save")):
+            if auto:
+                continue
             raise ValueError(f'{item["row"]}행: 기존 기준과 다릅니다. 입수량 확인 요망')
         if item["boxes"] * pack > 999999999:
             raise ValueError(f'{item["row"]}행: 환산 수량이 너무 큽니다.')
         result[key] = dict(code=code, pack=pack, source=item["source"], spec=item["spec"],
+                           aliases=item["recognized_names"],
                            name=selected["name"] if selected else item["source"])
     return result
 
@@ -308,6 +364,39 @@ def remember(db, validated, actor):
             pack=excluded.pack,actor=excluded.actor,updated_at=CURRENT_TIMESTAMP
         """, [(key, item["source"], item["spec"], item["code"], item["pack"], actor)
               for key, item in validated.items()])
+    db.executemany("""
+        INSERT INTO vendor_order_photo_names(vendor,recognized,corrected,actor) VALUES(?,?,?,?)
+        ON CONFLICT(vendor,recognized) DO UPDATE SET corrected=excluded.corrected,
+            actor=excluded.actor,updated_at=CURRENT_TIMESTAMP
+        """, [(key.partition(":")[0], compact(original), item["source"], actor)
+              for key, item in validated.items() for original in item["aliases"] if compact(original)])
+
+
+def remember_photo_edits(db, order, inspection, actor):
+    # Confirmation is the save boundary. Ignore box changes and untouched OCR.
+    choices = {}
+    by_key = {item["key"]: item for item in inspection["items"]}
+    for line in order["lines"]:
+        if "recognized" not in line:
+            continue
+        item = by_key[line["key"]]
+        original = line["recognized"]
+        rule = photo_rule(db, order["vendor"], original)
+        if "previous" in line and rule != line["previous"]:
+            raise ValueError("업체별 저장 기준이 변경됐습니다. 사진을 다시 선택해 주세요.")
+        if rule and rule["name"] == item["source"] and rule["pack"] == item["incoming"]:
+            continue
+        if original == item["source"] and line["read_pack"] == str(item["incoming"]) and not rule:
+            continue
+        if item["options"] and not item["code"] and not item["saved"]:
+            # Preserve the existing explicit product selection for ambiguous matches.
+            continue
+        choices[line["key"]] = dict(code=item["code"], pack=item["incoming"])
+    if not choices:
+        return []
+    valid = validate_choices(inspection, choices, saving=True, auto=True)
+    remember(db, valid, actor)
+    return list(valid)
 
 
 def check_details(details):

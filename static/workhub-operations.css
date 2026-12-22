@@ -424,6 +424,10 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #voPhoto th:nth-child(3), #voPhoto th:nth-child(4) { width: 70px; }
 #voPhoto th:last-child { width: 48px; }
 #voPhoto td { text-align: center; padding: 3px; }
+#voPhoto td small:not(:empty) { display: block; margin: 4px 0; text-align: left; font-size: 12px; color: var(--quote-green); overflow-wrap: anywhere; }
+#voPhoto tr.vo-warning { background: #fff8e9; }
+#voPhoto tr.vo-warning td small { font-weight: 700; color: #974312; }
+#modal #voPhoto tr.vo-warning [data-key=incoming] { border-color: #c97a17; }
 #modal #voPhoto td button { min-width: 0; padding: 4px; color: #9a372d; background: white; font-size: 12px; }
 #modal #voPhoto :is(td input, select) { display: block; min-width: 0; min-height: 0; height: 32px; width: 100%; margin: 0; padding: 4px; border: 1px solid var(--quote-divider); border-radius: 4px; font-size: 13px; }
 #modal #voPhoto #voVendor { width: 180px; padding-right: 22px; }

@@ -13,6 +13,7 @@ export function vendorOrders({
   const vendor = photo.querySelector("#voVendor");
   const confirmed = photo.querySelector("#voConfirmed");
   const back = review.querySelector("#voBack");
+  const photoData = new WeakMap();
   let imageOrder, previousDetails;
   const dirty = new Map();
   let version, revision = 0, controls = [], timer, saving;
@@ -41,13 +42,38 @@ export function vendorOrders({
     confirmed.checked = false;
     const rows = [...photoBody.rows];
     const total = rows.reduce((n, r) => n + (Number(r.cells[3].firstChild.value) || 0), 0);
-    rows.forEach((r, i) => { r.cells[0].textContent = i + 1; });
-    photo.querySelector("#voPhotoCount").textContent = rows.length + "행 · " + fmt(total) + "박스";
+    let warnings = 0;
+    rows.forEach((r, i) => {
+      r.cells[0].textContent = i + 1;
+      const data = photoData.get(r);
+      const rule = data.defaults?.[vendor.value];
+      const pack = r.cells[2].firstChild.value;
+      const mismatch = Boolean(rule && pack && Number(pack) !== rule.pack);
+      if (mismatch) warnings++;
+      r.classList.toggle("vo-warning", mismatch);
+      const note = r.querySelector("small");
+      note.textContent = !rule ? "" : (mismatch ? "확인 요망 · " : "") + "저장 " + fmt(rule.pack) + "개입"
+        + (data.incoming ? " · 사진 " + data.incoming + "개입" : " · 사진 미인식")
+        + (rule.name !== data.name ? " · 인식명: " + data.name : "");
+    });
+    photo.querySelector("#voPhotoCount").textContent = rows.length + "행 · " + fmt(total) + "박스"
+      + (warnings ? " · 확인 요망 " + warnings + "건" : "");
     photo.querySelector("#voAdd").disabled = rows.length >= 50;
+  }
+
+  function applyPhotoDefaults(row) {
+    const data = photoData.get(row);
+    const rule = data.defaults?.[vendor.value];
+    const name = row.cells[1].firstChild;
+    const pack = row.cells[2].firstChild;
+    if (!name.dataset.edited) name.value = rule?.name || data.name || "";
+    // Keep the new order's actual count visible even when a rule exists.
+    if (!pack.dataset.edited) pack.value = data.incoming || rule?.pack || "";
   }
 
   function addPhotoRow(data = {}) {
     const row = photoBody.insertRow();
+    photoData.set(row, data);
     row.insertCell();
     for (const [key, label] of [["name", "상품명"], ["incoming", "입수량"], ["boxes", "박스"]]) {
       const input = document.createElement("input");
@@ -59,6 +85,8 @@ export function vendorOrders({
       input.value = data[key] || "";
       row.insertCell().append(input);
     }
+    row.cells[1].append(document.createElement("small"));
+    applyPhotoDefaults(row);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = "삭제";
@@ -70,7 +98,12 @@ export function vendorOrders({
     return row;
   }
 
-  photo.addEventListener("input", event => { if (event.target !== confirmed) pendingPhoto(); });
+  photo.addEventListener("input", event => {
+    if (event.target === confirmed) return;
+    if (event.target.dataset.key) event.target.dataset.edited = "1";
+    if (event.target === vendor) [...photoBody.rows].forEach(applyPhotoDefaults);
+    pendingPhoto();
+  });
   photo.querySelector("#voAdd").addEventListener("click", () => {
     addPhotoRow().querySelector("input").focus();
     pendingPhoto();
@@ -81,6 +114,19 @@ export function vendorOrders({
     modal.classList.add("vo-expanded");
     submitButton.textContent = "입수량 대조";
     pendingPhoto();
+  }
+
+  function updatePhotoRules(items) {
+    if (!imageOrder) return;
+    for (const item of items) {
+      for (const index of item.rows) {
+        // Reviewed rows use the same numbering as Excel, including its header.
+        const data = photoData.get(photoBody.rows[index - 2]);
+        if (!data?.name) continue;
+        data.defaults ??= {};
+        data.defaults[vendor.value] = {name: item.source, pack: item.saved};
+      }
+    }
   }
 
   back.addEventListener("click", async () => {
@@ -123,7 +169,8 @@ export function vendorOrders({
   function references(c) {
     const match = c.item.options.find(p => p.code === c.product.value);
     return [["원본", c.item.incoming], ["상품", match?.catalog],
-            ["CJ", match?.cj], ["CJ 품명", c.item.direct], ["저장", c.item.saved]]
+            ["CJ", match?.cj], ["CJ 품명", c.item.direct], ["저장", c.item.saved],
+            ...(c.item.prior_packs || []).map(pack => ["이전 품명", pack])]
       .filter(([, n]) => n);
   }
 
@@ -177,7 +224,7 @@ export function vendorOrders({
       if (waiting) missing++;
       else quantity += count;
       boxes += item.boxes;
-      c.status.textContent = !linked ? "상품 확인" : mismatch && (!decision.value || !valid) ? "확인 요망"
+      c.status.textContent = mismatch && (!decision.value || !valid) ? "확인 요망" : !linked ? "상품 확인"
         : !valid ? "입수량 입력" : dirty.has(item.key) ? (c.failed ? "저장 실패" : "저장 대기")
         : decision.value === "once" ? "이번만 적용" : item.saved ? "저장됨" : "확인 완료";
       row.classList.toggle("vo-warning", Boolean(waiting || c.failed));
@@ -201,6 +248,7 @@ export function vendorOrders({
       const next = await request("pack", {choices: Object.fromEntries(batch)});
       if (token !== revision) return;
       version = next.version;
+      updatePhotoRules(next.items.filter(item => batch.has(item.key)));
       controls.forEach((c, i) => {
         if (!batch.has(c.item.key)) return;
         const key = c.item.key;
@@ -307,6 +355,7 @@ export function vendorOrders({
 
   function render(data) {
     version = data.version;
+    if (data.auto_saved) updatePhotoRules(data.items.filter(item => data.auto_saved.includes(item.key)));
     photo.disabled = photo.hidden = true;
     back.hidden = !imageOrder;
     review.disabled = review.hidden = false;
@@ -321,7 +370,7 @@ export function vendorOrders({
     controls = data.items.map(addRow);
     review.querySelector(".vo-grid").scrollTop = 0;
     refresh();
-    notice.textContent = "";
+    notice.textContent = data.auto_saved?.length ? "업체별 상품명·입수량 " + data.auto_saved.length + "건 자동 저장" : "";
   }
 
   async function submit() {
@@ -346,8 +395,13 @@ export function vendorOrders({
         return;
       }
       if (!confirmed.checked || !photoBody.rows.length) throw new Error("사진과 대조할 상품을 확인해 주세요.");
-      imageOrder = {confirmed: true, vendor: vendor.value, rows: [...photoBody.rows].map(r =>
-        Object.fromEntries([...r.querySelectorAll("input")].map(i => [i.dataset.key, i.value.trim()])))};
+      imageOrder = {confirmed: true, vendor: vendor.value, rows: [...photoBody.rows].map(r => {
+        const data = photoData.get(r);
+        return {
+          recognized: data.name || "", read_pack: data.incoming || "", previous: data.defaults?.[vendor.value] || null,
+          ...Object.fromEntries([...r.querySelectorAll("input")].map(i => [i.dataset.key, i.value.trim()])),
+        };
+      })};
     }
     let payload;
     if (generating) {

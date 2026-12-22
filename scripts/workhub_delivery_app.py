@@ -30708,15 +30708,22 @@ def vendor_order_form(fields, user):
     if stage not in ("scan", "preview", "pack", "export"):
         raise ValueError("발주서 처리 단계를 확인해 주세요.")
     order = workhub_vendor_order.read_upload(fields.get("file"), fields)
-    if stage == "scan":
-        return order
-    products = order_pack_products()
+    products = order_pack_products() if stage != "scan" else []
     db = connect_db()
     try:
-        if stage != "preview":
+        if stage == "scan":
+            return workhub_vendor_order.photo_defaults(db, order)
+        photo_preview = stage == "preview" and "image_digest" in order
+        if stage != "preview" or photo_preview:
             db.execute("BEGIN IMMEDIATE")
         review = workhub_vendor_order.review(db, order, products)
         if stage == "preview":
+            if photo_preview:
+                stored = workhub_vendor_order.remember_photo_edits(db, order, review, user["username"])
+                if stored:
+                    review = workhub_vendor_order.review(db, order, products)
+                    review["auto_saved"] = stored
+                db.commit()
             return review
         if fields.get("version") != review["version"]:
             raise ValueError("발주서나 저장된 기준이 변경됐습니다. 원본을 다시 선택해 주세요.")

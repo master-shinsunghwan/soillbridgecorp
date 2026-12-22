@@ -209,6 +209,76 @@ class VendorOrderTests(unittest.TestCase):
         cells = [Image.new("L", (60, 18), 255)] * 3
         self.assertEqual(vo.image._column(Ocr(), cells, "eng", digits=True), ["10", "", "4"])
 
+    def photo_preview(self, vendor="다트", **changes):
+        row = dict(name="도마(대)", recognized="도먀(대)", incoming="15", read_pack="1", boxes="2")
+        row.update(changes)
+        draft = dict(confirmed=True, vendor=vendor, rows=[row])
+        self.fields = dict(file=("발주.png", b"image"), image_order=json.dumps(draft))
+        return self.call()
+
+    def rescan(self, name="도먀(대)", incoming="15", boxes="8"):
+        draft = dict(vendor="다트", rows=[dict(name=name, incoming=incoming, boxes=boxes)])
+        with patch.object(vo.image, "scan", return_value=draft):
+            return self.call("scan")["rows"][0]
+
+    def test_photo_corrections_are_vendor_and_size_specific_and_never_reuse_boxes(self):
+        preview = self.photo_preview()
+        self.assertEqual(preview["auto_saved"], ["다트:도마(대)"])
+        self.assertEqual(preview["items"][0]["saved"], 15)
+        self.assertNotIn("defaults", self.rescan("도먀(소)"))
+        self.photo_preview("주식회사 식물연구소", name="양면도마(대)", incoming="12")
+        row = self.rescan("도먀 (대)", incoming="", boxes="19")
+        self.assertEqual(row["boxes"], "19")
+        self.assertEqual(row["defaults"], {
+            "다트": {"name": "도마(대)", "pack": 15},
+            "주식회사 식물연구소": {"name": "양면도마(대)", "pack": 12},
+        })
+        self.assertNotIn("auto_saved", self.photo_preview(read_pack="", boxes="19"))
+        self.assertEqual(app.list_order_downloads(), [])
+
+    def test_photo_changed_pack_requires_decision_even_after_rename(self):
+        self.photo_preview()
+        rescan = self.rescan(incoming="18")
+        self.assertEqual((rescan["incoming"], rescan["defaults"]["다트"]["pack"]), ("18", 15))
+        for name in ("도마(대)", "큰도마"):
+            preview = self.photo_preview(name=name, incoming="18", read_pack="18")
+            self.assertNotIn("auto_saved", preview)
+            for stage in ("pack", "export"):
+                with self.assertRaisesRegex(ValueError, "확인 요망"):
+                    self.call(stage, **self.choice(preview, 18))
+            self.call("export", **self.choice(preview, 18, decision="once"))
+            self.assertEqual(self.rescan()["defaults"]["다트"], {"name": "도마(대)", "pack": 15})
+        self.call("pack", **self.choice(preview, 18, decision="save"))
+        self.assertEqual(self.rescan()["defaults"]["다트"], {"name": "큰도마", "pack": 18})
+
+    def test_photo_unchanged_rows_not_learned_and_pack_only_change_recalled(self):
+        preview = self.photo_preview(recognized="도마(대)", read_pack="15", boxes="9")
+        self.assertNotIn("auto_saved", preview)
+        self.assertNotIn("defaults", self.rescan("도마(대)"))
+        self.photo_preview(recognized="도마(대)", read_pack="1")
+        self.assertEqual(self.rescan("도마(대)")["defaults"]["다트"]["pack"], 15)
+        self.photo_preview(recognized="다른도마", name="도마(대)", read_pack="15")
+        self.assertEqual(self.rescan("다른도마")["defaults"]["다트"]["name"], "도마(대)")
+
+    def test_photo_auto_save_respects_catalog_conflicts(self):
+        self.products.append(dict(code="A", name="도마(대)", qty=10))
+        preview = self.photo_preview()
+        self.assertNotIn("auto_saved", preview)
+        self.assertNotIn("defaults", self.rescan())
+        with self.assertRaisesRegex(ValueError, "확인 요망"):
+            self.call("export", **self.choice(preview, 15))
+        self.call("pack", **self.choice(preview, 15, decision="save"))
+        self.assertEqual(self.rescan()["defaults"]["다트"]["pack"], 15)
+        self.assertEqual(self.products[0]["qty"], 10)
+
+    def test_older_photo_cannot_replace_a_newer_correction(self):
+        self.photo_preview(previous=None)
+        prior = self.rescan()["defaults"]["다트"]
+        self.photo_preview(name="양면도마(대)", previous=prior)
+        with self.assertRaisesRegex(ValueError, "변경"):
+            self.photo_preview(name="이전 상품명", previous=prior)
+        self.assertEqual(self.rescan()["defaults"]["다트"]["name"], "양면도마(대)")
+
     def test_multiline_catalog_fuzzy_match_must_be_approved_and_keep_model(self):
         self.fields["file"] = ("주문.xlsx", source(["품목명[규격]", "발주수량(박스)"],
             ["주방/가나다 냄비 18편수(12입) [18편수]", 10]))
