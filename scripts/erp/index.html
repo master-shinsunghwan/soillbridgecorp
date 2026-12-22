@@ -70,6 +70,31 @@
 </section>
 <div class="buttons"><button id="bankDrafts" hidden>초안 확인</button><button id="bankClose">닫기</button></div>
 </dialog>
+<dialog id="splitDialog" aria-labelledby="splitTitle">
+<h2 id="splitTitle"></h2>
+<section>
+<p id="splitInfo"></p>
+<button id="splitAuto">오래된 전표부터 채우기</button>
+<div id="splitRows"></div>
+<p id="splitStatus" role="status"></p>
+</section>
+<div class="buttons"><button id="splitClose">닫기</button><button id="splitSave" class="primary">일괄 수금 초안</button></div>
+</dialog>
+<dialog id="termsDialog" aria-labelledby="termsTitle">
+<h2 id="termsTitle">거래처 결제일 설정</h2>
+<form id="termsForm" autocomplete="off">
+<section>
+<label>거래처<select name="party" required></select></label>
+<label>구분<select name="side"><option value="sale">매출 · 수금</option><option value="purchase">매입 · 지급</option></select></label>
+<label>계산 기준<select name="rule"><option value="none">미설정</option><option value="days">거래일로부터</option><option value="next">다음 달 지정일</option></select></label>
+<label id="termDays"><span></span><input name="days" type="number" step="1" required></label>
+<p id="termsNote" class="priceNote"></p>
+<p>해당 거래처의 현재 미결 전표와 앞으로 등록할 거래에 적용합니다. 주말과 공휴일도 포함하며 장부 금액은 그대로 유지됩니다.</p>
+<p id="termsError" role="alert"></p>
+</section>
+<div class="buttons"><button id="termsClose" type="button">닫기</button><button id="termsSave" class="primary">결제일 저장</button></div>
+</form>
+</dialog>
 <dialog id="openDialog" aria-labelledby="openTitle">
 <h2 id="openTitle">미수·미지급 현황</h2>
 <section>
@@ -77,6 +102,7 @@
 <input type="search" id="openSearch" aria-label="미결 전표 검색" placeholder="거래처명 · 코드 · 전표번호">
 <select id="openSide" aria-label="미결 구분"><option value="">전체 구분</option><option value="sale">미수</option><option value="purchase">미지급</option></select>
 <select id="openAge" aria-label="경과 일수"><option value="0">모든 기간</option><option value="30">30일 이상</option><option value="60">60일 이상</option><option value="90">90일 이상</option></select>
+<select id="openDue" aria-label="결제 일정"><option value="">모든 결제일</option><option value="alert">기한 경과·오늘·7일 이내</option><option value="late">기한 경과</option><option value="today">오늘 결제</option><option value="soon">1~7일 이내</option><option value="unset">미설정</option></select>
 </div>
 <p class="priceNote" id="openTotal" role="status"></p>
 <div id="openRows"></div>

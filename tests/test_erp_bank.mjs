@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {parseBank,matchBank,openTrades} from "../static/erp/bank.js";
+import {dueDate,reminders,distribute} from "../static/erp/collections.js";
 
 const head="거래일\t거래번호\t거래처\t입금\t출금\r\n";
 const line="2026-02-02\tabc-123\t다온유통\t10,000\t";
@@ -45,3 +46,23 @@ assert.equal(check()[0].recommended.id,"s");
 assert.equal(check([{...rows[0],amount:10001}])[0].candidates,undefined);
 assert.equal(check([{...rows[0],date:"2026-01-30"}])[0].candidates,undefined);
 console.log("PASS bank input, exact, partial, duplicate, ambiguous, drafts, reversal and age");
+
+const next={party_id:"p",side:"sale",rule:"next",value:31};
+assert.equal(dueDate("2024-01-30",next),"2024-02-29");
+assert.equal(dueDate("2026-01-31",next),"2026-02-28");
+assert.equal(dueDate("2026-12-31",next),"2027-01-31");
+assert.equal(dueDate("2026-12-31",{rule:"days",value:1}),"2027-01-01");
+assert.equal(dueDate("2026-12-31",{rule:"none",value:0}),"");
+const alerts=reminders(["01","02","09","10"].map(d=>({...sale,trade_date:"2026-02-"+d})).concat(purchase),
+  [{...next,rule:"days",value:0}],"2026-02-02");
+assert.deepEqual(alerts.map(e=>e.state),["late","today","soon","later","unset"]);
+entries.push({...sale,id:"s3",reference:"S3",remaining:5000});
+const combined={...rows[0],amount:13000};
+const group=check([combined])[0];
+assert.equal(group.split.length,2);
+assert.deepEqual(distribute(group.split,13000),[10000,3000]);
+assert.equal(check([{...combined,amount:15001}])[0].split,undefined);
+entries.push(...[10000,3000].map(gross=>({...entries[2],gross,receipt_group:"g",reversal_id:null})));
+assert.equal(check([combined])[0].saved,true);
+assert.equal(check()[0].saved,undefined);
+console.log("PASS month ends, reminder boundaries, combined deposit, split and reimport");

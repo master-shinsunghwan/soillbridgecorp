@@ -1,7 +1,8 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {statement} from "./reports.js";
 import {baljuUI} from "./balju.js";
-import {bankUI,outstanding} from "./bank.js";
+import {bankUI,outstanding,openTrades} from "./bank.js";
+import {paymentTerms,reminders} from "./collections.js";
 
 const kinds = {
   sale:"매출", purchase:"매입", receipt:"수금", payment:"지급",
@@ -74,12 +75,24 @@ export function ledgerUI({refresh,api,openParty}) {
       <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요" aria-label="장부 검색" value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
       <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
-        btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
+        (isCash()?"":btn("terms","결제일 설정"))+btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
       </div>
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
         ${btn("reset","초기화")}<small>한국 시간 · 원화 · 수기 장부</small></div>
+      <button class="dueAlert" data-fin="alerts" hidden></button>
       <div id="totals"></div><div id="finList"></div><section id="finDetail"></section>`;
+    if(!isCash()){
+      const today=db.asOf.slice(0,10),alert=area.querySelector(".dueAlert");
+      const due=reminders(openTrades(db.finance.entries,today),db.finance.terms,today)
+        .filter(r=>r.kind==="sale"&&["late","today","soon"].includes(r.state));
+      if(due.length){
+        const count=state=>due.filter(r=>r.state===state).length;
+        alert.textContent="전체 미수 알림　기한 경과 "+count("late")+"건　오늘 "+count("today")+
+          "건　7일 이내 "+count("soon")+"건　합계 "+money(due.reduce((n,r)=>n+BigInt(r.remaining),0n))+"원　내역 보기";
+        alert.hidden=false;
+      }
+    }
     $("finScope").onchange=e=>{view.scope=e.target.value;listing();};
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";listing();};
     $("finSearch").oninput=e=>{view.query=e.target.value;listing();};
@@ -154,6 +167,8 @@ export function ledgerUI({refresh,api,openParty}) {
     const r=selected;
     const lines=[
       ["통장 거래번호",r.bank_ref],
+      ["일괄 수금",r.receipt_group&&db.finance.entries.filter(e=>e.receipt_group===r.receipt_group)
+        .map(e=>e.target+" "+money(e.gross)+"원").join(" · ")],
       ["주문행",db.fulfilment?.find(m=>m.action_id===r.movement_id)?.line_ref],
       ["발주모아",r.balju_line&&r.balju_order+" · "+r.balju_line],
       ["별도 거래 사유",r.separate_reason],
@@ -216,10 +231,12 @@ export function ledgerUI({refresh,api,openParty}) {
       return bank(view.scope);
     }
     if(op==="outstanding")return outstanding(db,focusEntry);
+    if(op==="alerts")return outstanding(db,focusEntry,true);
     if(op==="balju")return balju.open();
     if(op==="compare")return openComparison();
     if(op==="statement")return statement(db,selected,api,refresh);
     if(!canWrite()||dialog.open) return;
+    if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
     if(op==="party")return openParty();
     const r=selected;
     const connected=op==="settle"||op==="credit";
@@ -284,6 +301,12 @@ export function ledgerUI({refresh,api,openParty}) {
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
         <p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`;
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
+      if(r.receipt_group){
+        payload.group=r.receipt_group;
+        const parts=db.finance.entries.filter(e=>e.receipt_group===r.receipt_group);
+        html+='<p class="baljuWarning">일괄 수금 '+parts.length+"건, 총 "+money(parts.reduce((n,e)=>n+BigInt(e.gross),0n))+
+          "원 전체를 함께 처리합니다.</p><p>"+parts.map(e=>esc(e.target)+"　"+money(e.gross)+"원").join("<br>")+"</p>";
+      }
       if(op==="reverse")html+=field("date","취소일","date",kstDate())+field("reason","취소 사유","text","",160)+
         "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
       if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>";

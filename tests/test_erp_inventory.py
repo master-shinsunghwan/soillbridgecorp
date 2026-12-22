@@ -188,6 +188,82 @@ class Inventory(unittest.TestCase):
         self.assertEqual(amounts(), (21000,82000,102000))
         self.quantity(100,0,0,100)
 
+    def test_payment_terms(self):
+        rule = dict(party=self.part, side="sale", rule="next", value=31, revision=0)
+        for bad in (dict(value=0),dict(rule="days",value=366),dict(side="receipt"),dict(revision=3)):
+            with self.assertRaises(erp.Invalid):
+                self.write("payment_terms", **dict(rule, **bad))
+        self.write("payment_terms", **rule)
+        with self.assertRaises(erp.Invalid):
+            self.write("payment_terms", **rule)
+        self.write("payment_terms", **dict(rule,rule="days",value=30,revision=1))
+        self.write("payment_terms", **dict(rule,side="purchase"))
+        terms = [t for t in self.ledger_state()["terms"] if str(t["party_id"]) == self.part]
+        self.assertEqual({(t["side"],t["value"],t["revision"]) for t in terms},
+                         {("sale",30,2),("purchase",31,1)})
+        self.assertNotIn("terms", self.state())
+
+    def test_group_rollback_and_party(self):
+        book = self.book()
+        first, second = sorted([self.entry("sale"), self.entry("sale")])
+        parts = [dict(target=first, amount=10000), dict(target=second, amount=15000)]
+        data = dict(party=self.part,book=book,bankRef="GROUP-2",date="2026-02-02",amount=25000,parts=parts)
+        self.write("party",code=self.code+"2",name="다른 거래처")
+        other = str(next(p["id"] for p in self.state()["parties"] if p["code"] == self.code.upper()+"2"))
+        other_sale = self.entry("sale",party=other)
+        with self.assertRaises(erp.Invalid):
+            self.write("receipt_group", **dict(data,parts=[parts[0],dict(target=other_sale,amount=15000)]))
+        group = str(uuid4())
+        self.write("receipt_group",request=group,**data)
+        # A later manual draft with the exact same date and deposit must block confirmation.
+        manual = self.entry("receipt",False,book=book,target=first,price=25000,date="2026-02-02")
+        with self.assertRaises(erp.Invalid):
+            self.write("post",entry=group,group=group)
+        self.write("discard",entry=manual)
+        self.write("post",entry=group,group=group)
+        with self.assertRaises(erp.Invalid):
+            self.write("reverse",entry=group,group=group,date="2026-02-01",reason="잘못된 날짜")
+        state = self.ledger_state()
+        self.assertEqual(int(next(b["balance"] for b in state["books"] if str(b["id"])==book)),25000)
+        self.assertEqual(sum(e["receipt_group"] is not None and str(e["receipt_group"])==group
+                             for e in state["entries"]),2)
+
+    def test_receipt_group(self):
+        book = self.book(100)
+        first, second = self.entry("sale"), self.entry("sale")
+        parts = [dict(target=first,amount=132000),dict(target=second,amount=18000)]
+        data = dict(party=self.part,book=book,bankRef="GROUP-1",date="2026-02-02",amount=150000,parts=parts)
+        def balances():
+            state = self.ledger_state()
+            return (int(next(b["balance"] for b in state["books"] if str(b["id"]) == book)),
+                    *(next(e["remaining"] for e in state["entries"] if str(e["id"]) == k) for k in (first,second)))
+        for bad in [dict(parts=[parts[0],parts[0]]), dict(amount=149999),
+                    dict(amount=265000,parts=[parts[0],dict(target=second,amount=133000)]),
+                    dict(party=str(uuid4())),dict(date="2026-01-31"),dict(bankRef="")]:
+            with self.assertRaises(erp.Invalid):
+                self.write("receipt_group", **dict(data,**bad))
+        group = str(uuid4())
+        self.write("receipt_group", **data,request=group)
+        self.assertTrue(self.write("receipt_group", **data,request=group)["duplicate"])
+        rows = [r for r in self.ledger_state()["entries"] if str(r["receipt_group"]) == group]
+        self.assertEqual([e["bank_ref"] for e in rows], ["GROUP-1","GROUP-1"])
+        self.assertEqual(balances(),(100,132000,132000))
+        with self.assertRaises(erp.Invalid):
+            self.write("post",entry=group)
+        with self.assertRaises(erp.Invalid):
+            self.entry("receipt",False,book=book,target=second,bankRef="group-1",price=1)
+        with self.assertRaises(erp.Invalid):
+            self.entry("receipt",False,book=book,target=second,price=115000)
+        self.write("post",entry=str(rows[0]["id"]),group=group)
+        self.assertEqual(balances(),(150100,0,114000))
+        self.write("reverse",entry=group,group=group,reason="배분 정정",date="2026-02-02")
+        self.assertEqual(balances(),(100,132000,132000))
+        retry = str(uuid4())
+        self.write("receipt_group", **data,request=retry)
+        self.write("discard",entry=retry,group=retry)
+        self.assertEqual(balances(),(100,132000,132000))
+        self.quantity(100,0,0,100)
+
     def test_competing_bank_drafts(self):
         book = self.book()
         sale = self.entry("sale")

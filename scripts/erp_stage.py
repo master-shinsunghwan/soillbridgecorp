@@ -20,7 +20,7 @@ def provision(db, role, password):
         "GRANT USAGE ON SCHEMA erp TO {}",
         "GRANT SELECT ON ALL TABLES IN SCHEMA erp TO {}",
         "GRANT INSERT ON erp.action,erp.party,erp.sku,erp.stock_key,erp.stock_hold,erp.reservation,"
-        "erp.stock_move,erp.cash_book,erp.ledger_entry,erp.statement_revision TO {}",
+        "erp.stock_move,erp.cash_book,erp.ledger_entry,erp.statement_revision,erp.payment_terms TO {}",
         "GRANT UPDATE ON erp.sku,erp.stock_hold,erp.reservation,erp.ledger_entry TO {}",
         "GRANT UPDATE(id) ON erp.stock_key TO {}",
         "GRANT UPDATE(action_id) ON erp.stock_move TO {}",

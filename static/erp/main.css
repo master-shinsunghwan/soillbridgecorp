@@ -76,6 +76,26 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
 #moneyFields select{min-width:0}
 #compareDialog{width:min(860px,96vw)}
 #bankDialog,#openDialog{width:min(1120px,96vw);line-height:1.5}
+#splitDialog{width:min(790px,96vw)}
+#splitDialog section,#termsDialog section{padding:12px 16px;line-height:1.55;overflow-wrap:anywhere}
+#splitDialog .buttons{position:sticky;bottom:0}
+#splitRows{max-height:43dvh;overflow:auto;margin-top:12px;border:1px solid var(--line)}
+#splitRows label{grid-template-columns:1fr auto 140px;gap:12px;padding:9px;margin:0;border-bottom:1px solid var(--line)}
+#splitRows label:nth-child(even){background:#f2f7fc}
+#splitRows input{text-align:right}
+#splitRows input[aria-invalid=true]{border-color:#a02c15;background:#fff2e9}
+#termDays[hidden]{display:none}
+#bankRows .splitButton{display:block;margin-top:5px}
+#termsError,.dueLate{color:#9c330a}
+.dueToday{color:#175d9d}
+#openRows small{display:block}
+#finance .dueAlert{background:#fff2e5;color:#87350b;border-color:#e2ad77;margin:0 0 5px;text-align:left;white-space:normal;width:100%}
+@media(max-width:760px){
+ #splitRows label{grid-template-columns:1fr 110px;gap:4px}
+ #splitRows input{grid-row:1/3;grid-column:2}
+ #termsDialog label{grid-template-columns:92px minmax(0,1fr)}
+ #splitDialog button,#termsDialog button{min-height:40px}
+}
 #bankDialog section,#openDialog section{padding:14px;overflow-wrap:anywhere}
 #bankDialog .buttons,#openDialog .buttons{position:sticky;bottom:0}
 #bankDialog label{margin:0;grid-template-columns:94px minmax(0,1fr);width:min(100%,440px)}

@@ -61,15 +61,19 @@ def validate_movement(db, entry, parent=None):
 def check_bank(db, entry):
     """Run under the original trade lock on both draft and posting."""
     incoming = entry["kind"] == "receipt"
+    gross = entry["gross"]
+    if entry["receipt_group"]:
+        gross = get(db, "SELECT (payload->>'amount')::bigint AS total FROM erp.action WHERE id=%s",
+                    (entry["receipt_group"],))["total"]
     if db.execute("""SELECT 1 FROM erp.ledger_entry
         WHERE book_id=%s AND id<>%s AND reversal_id IS NULL AND state<>'discarded'
         AND bank_ref=%s""", (entry["book_id"], entry["id"], entry["bank_ref"])).fetchone():
         raise Invalid("이 장부에 이미 등록된 통장 거래번호입니다.")
     if db.execute("""SELECT 1 FROM erp.ledger_entry
-        WHERE book_id=%s AND trade_date=%s AND gross=%s AND bank_ref IS NULL
+        WHERE book_id=%s AND trade_date=%s AND gross=%s AND bank_ref IS NULL AND receipt_group IS NULL
           AND state<>'discarded' AND reversal_id IS NULL AND kind IN (%s,%s)
           AND (party_id IS NULL OR party_id=%s)""",
-        (entry["book_id"], entry["trade_date"], entry["gross"], entry["kind"],
+        (entry["book_id"], entry["trade_date"], gross, entry["kind"],
          "income" if incoming else "expense", entry["party_id"])).fetchone():
         raise Invalid("동일 날짜와 금액의 수기 입출금이 있습니다. 기존 기장을 확인하세요.")
 
@@ -112,10 +116,11 @@ def validate(db, entry):
         returned += row["returned"] or 0
         tax += row["tax"]
     check_limits(parent, entry, applied, returned, tax)
-    pending = db.execute("""SELECT coalesce(sum(gross),0) AS amount, bool_or(bank_ref IS NOT NULL) AS bank
+    pending = db.execute("""SELECT coalesce(sum(gross),0) AS amount,
+        bool_or(bank_ref IS NOT NULL OR receipt_group IS NOT NULL) AS bank
         FROM erp.ledger_entry WHERE target_id=%s AND state='draft' AND id<>%s""",
         (parent["id"], entry["id"])).fetchone()
-    if (entry["bank_ref"] or pending["bank"]) and applied + pending["amount"] + entry["gross"] > parent["gross"]:
+    if (entry["bank_ref"] or entry["receipt_group"] or pending["bank"]) and applied + pending["amount"] + entry["gross"] > parent["gross"]:
         raise Invalid("미확정 초안을 포함하면 미결 잔액을 초과합니다. 초안을 먼저 확인하세요.")
 
 
@@ -159,7 +164,7 @@ def link_existing(db, uid, data):
         WHERE id=ANY(%s)""", (uid,ids[0],line,ids[0],order,ids))
 
 
-def draft(db, uid, data):
+def draft(db, uid, data, receipt_group=None):
     kind = text(data, "kind")
     if kind not in TRADES | CASH | TARGET.keys():
         raise Invalid("지원하지 않는 거래 구분입니다.")
@@ -178,6 +183,7 @@ def draft(db, uid, data):
     }
     entry["gross"] = entry["quantity"] * entry["price"] + entry["tax"]
     entry["bank_ref"] = None
+    entry["receipt_group"] = receipt_group
     if "bankRef" in data:
         ref = text(data, "bankRef", 48)
         if kind not in ("receipt", "payment") or not re.fullmatch(r"[A-Za-z0-9_-]+", ref):
@@ -211,10 +217,10 @@ def draft(db, uid, data):
     db.execute("""
         INSERT INTO erp.ledger_entry
         (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross,
-         sku_id, movement_id, balju_line, balju_order, cost_type, bank_ref)
+         sku_id, movement_id, balju_line, balju_order, cost_type, bank_ref, receipt_group)
         VALUES (%(id)s, %(kind)s, %(trade_date)s, %(party_id)s, %(book_id)s, %(target_id)s,
                 %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s,
-                %(movement_id)s, %(balju_line)s, %(balju_order)s, %(cost_type)s, %(bank_ref)s)""", entry)
+                %(movement_id)s, %(balju_line)s, %(balju_order)s, %(cost_type)s, %(bank_ref)s, %(receipt_group)s)""", entry)
 
 
 def price_basis(db, entry, data):
@@ -260,7 +266,69 @@ def archive_statement(db, uid, data):
         VALUES (%s,%s,%s,%s,%s)""", (uid,sale_id,version+1,reason,Jsonb(document)))
 
 
+def save_terms(db, uid, data):
+    party = ident(data, "party")
+    side, rule = text(data, "side"), text(data, "rule")
+    value = number(data, "value", 0)
+    if side not in TRADES or rule not in ("none", "days", "next") or (
+            rule == "none" and value or rule == "days" and value > 365 or
+            rule == "next" and not 1 <= value <= 31):
+        raise Invalid("거래일 후 0~365일 또는 다음 달 1~31일을 선택하세요.")
+    revision = number(data, "revision", 0)
+    if not db.execute("""INSERT INTO erp.payment_terms(id,party_id,side,revision,rule,value)
+        SELECT %s,%s,%s,%s,%s,%s WHERE %s=(SELECT coalesce(max(revision),0)
+            FROM erp.payment_terms WHERE party_id=%s AND side=%s)
+        ON CONFLICT DO NOTHING""", (uid,party,side,revision+1,rule,value,revision,party,side)).rowcount:
+        raise Invalid("결제 조건이 변경되었습니다. 새로고침 후 다시 확인하세요.")
+
+
+def child_action(db, uid):
+    # Ledger rows and their decisions each require distinct action IDs.
+    return db.execute("""INSERT INTO erp.action(id,actor,operation,payload)
+        SELECT gen_random_uuid(),actor,operation,jsonb_build_object('groupRequest',id)
+        FROM erp.action WHERE id=%s RETURNING id""", (uid,)).fetchone()["id"]
+
+
+def receipt_group(db, uid, data):
+    parts = data.get("parts")
+    if not isinstance(parts, list) or not 2 <= len(parts) <= 50 or not all(isinstance(p, dict) for p in parts):
+        raise Invalid("매출 원전표를 2~50건 선택하세요.")
+    amounts = {ident(p, "target"): money(p, "amount", 1) for p in parts}
+    if len(amounts) != len(parts) or sum(amounts.values()) != money(data, "amount", 1):
+        raise Invalid("중복 전표 없이 입금액 전액을 배정하세요.")
+    ref = text(data, "bankRef", 48)
+    for i, (target, amount) in enumerate(sorted(amounts.items()), 1):
+        row = dict(kind="receipt", book=data.get("book"), party=data.get("party"), date=data.get("date"),
+                   target=str(target), price=amount, reference=f"RC-{uid.hex[:12]}-{i:02}",
+                   memo=f"일괄 수금 · {ref} · {i}/{len(parts)}")
+        if i == 1:
+            row["bankRef"] = ref
+        draft(db, uid if i == 1 else child_action(db, uid), row, uid)
+
+
 def apply(db, uid, data):
+    op = data["op"]
+    if op == "payment_terms":
+        save_terms(db, uid, data)
+    elif op == "receipt_group":
+        receipt_group(db, uid, data)
+    elif op in ("post", "reverse", "discard"):
+        group = get(db, "SELECT receipt_group FROM erp.ledger_entry WHERE id=%s",
+                    (ident(data, "entry"),))["receipt_group"]
+        if not group:
+            return apply_single(db, uid, data)
+        if ident(data, "group") != group:
+            raise Invalid("일괄 수금 전표 전체를 확인하세요.")
+        rows = db.execute("""SELECT id FROM erp.ledger_entry WHERE receipt_group=%s
+                             ORDER BY target_id FOR UPDATE""", (group,)).fetchall()
+        for index, row in enumerate(rows):
+            apply_single(db, child_action(db, uid) if index else uid, dict(data, entry=str(row["id"])))
+    else:
+        return apply_single(db, uid, data)
+    return {"saved": True}
+
+
+def apply_single(db, uid, data):
     op = data["op"]
     if op == "link_balju":
         link_existing(db, uid, data)
@@ -334,7 +402,10 @@ def read(db):
         LEFT JOIN erp.action r ON r.id=e.reversal_id
         WHERE e.state<>'discarded' ORDER BY e.serial DESC""").fetchall()
     anchors = {e["balju_link"]: e for e in entries if e["balju_link"] and e["balju_line"]}
+    groups = {e["receipt_group"]: e["bank_ref"] for e in entries if e["receipt_group"] and e["bank_ref"]}
     for entry in entries:
+        if entry["receipt_group"]:
+            entry["bank_ref"] = groups[entry["receipt_group"]]
         if entry["balju_link"]:
             anchor = anchors[entry["balju_link"]]
             entry.update(balju_line=anchor["balju_line"], balju_order=anchor["balju_order"])
@@ -351,5 +422,7 @@ def read(db):
     products = db.execute("SELECT id,code,name,unit FROM erp.sku ORDER BY code").fetchall()
     revisions = db.execute("""SELECT s.*,a.actor FROM erp.statement_revision s
         JOIN erp.action a ON a.id=s.id ORDER BY s.sale_id,s.revision DESC""").fetchall()
-    return {"books": books, "entries": entries, "activity": activity, "products": products,
+    terms = db.execute("""SELECT DISTINCT ON (party_id,side) * FROM erp.payment_terms
+                          ORDER BY party_id,side,revision DESC""").fetchall()
+    return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms,
             "revisions": revisions}

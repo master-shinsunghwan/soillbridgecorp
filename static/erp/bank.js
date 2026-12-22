@@ -1,3 +1,5 @@
+import {reminders,splitReceipt} from "./collections.js";
+
 const label = value=>value.trim().toUpperCase();
 const fmt = n=>n.toLocaleString("ko-KR");
 const columns = "거래일\t거래번호\t거래처\t입금\t출금";
@@ -41,6 +43,9 @@ export function matchBank(rows,db,book){
   const {entries}=db.finance;
   const existing=entries.filter(e=>e.book_id===book.id&&!e.reversal_id&&e.state!=="discarded");
   const refs=new Map(existing.filter(e=>e.bank_ref).map(e=>[e.bank_ref,e]));
+  const totals=new Map();
+  for(const e of existing)if(e.receipt_group)
+    totals.set(e.receipt_group,(totals.get(e.receipt_group)||0)+e.gross);
   const manual=existing.filter(e=>!e.bank_ref);
   const trades=openTrades(entries,db.asOf.slice(0,10));
   const counts=new Map();
@@ -52,7 +57,7 @@ export function matchBank(rows,db,book){
     const parties=db.parties.filter(p=>[label(p.name),label(p.code)].includes(label(name)));
     const old=refs.get(ref);
     if(old){
-      if(old.trade_date!==date||old.kind!==kind||old.gross!==amount||
+      if(old.trade_date!==date||old.kind!==kind||(totals.get(old.receipt_group)??old.gross)!==amount||
           parties.length!==1||old.party_id!==parties[0].id)return {status:"기존 거래번호와 내용 다름"};
       return {status:(old.state==="posted"?"확정":"초안")+" · "+old.reference,saved:true,draft:old.state==="draft"};
     }
@@ -61,12 +66,15 @@ export function matchBank(rows,db,book){
     const previous=manual.find(e=>e.trade_date===date&&e.gross===amount&&(!e.party_id||e.party_id===party.id)&&
       [kind,incoming?"income":"expense"].includes(e.kind));
     if(previous)return {status:"수기 중복 확인 · "+previous.reference};
-    const candidates=trades.filter(e=>e.party_id===party.id&&e.kind===(incoming?"sale":"purchase")&&
-      e.trade_date<=date&&e.free>=BigInt(amount));
-    if(!candidates.length)return {status:"배정 가능한 전표 없음"};
+    const eligible=trades.filter(e=>e.party_id===party.id&&e.kind===(incoming?"sale":"purchase")&&
+      e.trade_date<=date&&e.free>0n);
+    const candidates=eligible.filter(e=>e.free>=BigInt(amount));
+    const split=incoming&&amount>=2&&eligible.length>=2&&
+      eligible.reduce((s,e)=>s+e.free,0n)>=BigInt(amount)?eligible:null;
+    if(!candidates.length)return split?{status:"여러 전표에 배정 가능",split,candidates}:{status:"배정 가능한 전표 없음"};
     const exact=candidates.filter(e=>e.free===BigInt(amount));
     const recommended=exact.length===1?exact[0]:null;
-    return {candidates,recommended,status:recommended?"잔액 일치":exact.length?"같은 금액 여러 건":"일부 배정"};
+    return {candidates,recommended,split,status:recommended?"잔액 일치":exact.length?"같은 금액 여러 건":"일부 배정"};
   });
   // Do not preselect the same outstanding amount for two different transfers.
   const seen=new Set(),conflicts=new Set();
@@ -105,27 +113,31 @@ function table(out,headers){
   };
 }
 
-export function outstanding(db,focus){
+export function outstanding(db,focus,alerts=false){
   const dialog=el("openDialog"),q=el("openSearch"),side=el("openSide"),age=el("openAge");
-  const trades=openTrades(db.finance.entries,db.asOf.slice(0,10));
+  const due=el("openDue"),today=db.asOf.slice(0,10);
+  const trades=reminders(openTrades(db.finance.entries,today),db.finance.terms,today);
   function render(){
     const filtered=trades.filter(e=>(!side.value||side.value===e.kind)&&e.age>=Number(age.value)&&
+      (!due.value||(due.value==="alert"?["late","today","soon"].includes(e.state):e.state===due.value))&&
       [e.reference,e.party,e.party_code].some(v=>label(v).includes(label(q.value))));
     const sum=kind=>fmt(filtered.reduce((n,e)=>e.kind===kind?n+BigInt(e.remaining):n,0n));
     el("openTotal").textContent=db.asOf.slice(0,10)+" 기준　"+filtered.length+"건　미수 "+sum("sale")+"원　미지급 "+sum("purchase")+"원";
-    const append=table(el("openRows"),["거래일","경과","거래처","구분","미결 잔액","초안","배정 가능","원전표"]);
+    const append=table(el("openRows"),["거래일","결제일","거래처","구분","미결 잔액","초안","배정 가능","원전표"]);
     for(const e of filtered){
-      const cells=append([e.trade_date,e.age+"일",e.party+" · "+e.party_code,e.kind==="sale"?"미수":"미지급",
+      const cells=append([e.trade_date,e.due||"—",e.party+" · "+e.party_code,e.kind==="sale"?"미수":"미지급",
         fmt(e.remaining),fmt(e.draft),e.free<0n?"초안 초과":fmt(e.free)]);
+      add(cells[0],"small",e.age+"일 경과");
+      add(cells[1],"small",e.note).className=e.state==="late"?"dueLate":"dueToday";
       add(cells[7],"button",e.reference).onclick=()=>{dialog.close();focus(e.id);};
     }
   }
-  q.value=side.value="";age.value="0";
-  q.oninput=side.onchange=age.onchange=render;
+  q.value="";age.value="0";side.value=alerts?"sale":"";due.value=alerts?"alert":"";
+  q.oninput=side.onchange=age.onchange=due.onchange=render;
   el("openClose").onclick=()=>dialog.close();
   dialog.onclose=()=>{
     el("openRows").replaceChildren();el("openTotal").textContent=q.value="";
-    q.oninput=side.onchange=age.onchange=dialog.onclose=null;
+    q.oninput=side.onchange=age.onchange=due.onchange=dialog.onclose=null;
   };
   render();dialog.showModal();
 }
@@ -158,7 +170,7 @@ export function bankUI(getDb,api,refresh,showDrafts){
     const top=out.firstChild?.scrollTop||0;
     const append=table(out,["거래일","거래번호","거래처","입출금","대조 결과 · 원전표","처리"]);
     rows.forEach((row,i)=>{
-      const {status:result,candidates,recommended,saved}=results[i];
+      const {status:result,candidates,recommended,saved,split}=results[i];
       const incoming=row.kind==="receipt";
       const cells=append([row.date,row.ref,row.name,(incoming?"입금 ":"출금 ")+fmt(row.amount)+"원"]);
       add(cells[4],"strong",result).className=saved||recommended?"saved":"check";
@@ -179,16 +191,24 @@ export function bankUI(getDb,api,refresh,showDrafts){
       choice.onchange();
       if(!save)return;
       save.className="primary";
-      save.onclick=async()=>{
+      if(!candidates.length){choice.remove();save.remove();}
+      if(split){
+        const multi=add(cells[5],"button","일괄 수금");
+        multi.className="splitButton";
+        multi.onclick=()=>splitReceipt(row,split,parts=>submit(parts));
+      }
+      save.onclick=()=>submit(null);
+      async function submit(parts){
         const e=target();
-        if(!e||busy)return;
+        if((!parts&&!e)||busy)return;
         const id=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
         lock(true);
         let saved=false;
         try{
-          await api({op:"draft",actor:db.actor,request:id,kind:row.kind,party:e.party_id,target:e.id,
-            book:b.id,date:row.date,price:row.amount,bankRef:row.ref,reference:"BK-"+id.slice(0,8)+"-"+row.ref,
-            memo:"통장 대조 · "+e.reference});
+          const common={actor:db.actor,request:id,book:b.id,date:row.date,bankRef:row.ref};
+          await api(parts?{...common,op:"receipt_group",party:split[0].party_id,amount:row.amount,parts}:
+            {...common,op:"draft",kind:row.kind,party:e.party_id,target:e.id,price:row.amount,
+             reference:"BK-"+id.slice(0,8)+"-"+row.ref,memo:"통장 대조 · "+e.reference});
           saved=true;
           if(!await refresh())throw Error("장부 갱신 실패");
           lock(false);

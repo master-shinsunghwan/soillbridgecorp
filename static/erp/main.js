@@ -250,7 +250,8 @@ async function refresh(message=""){
     $("user").textContent=result.name;
     $("notice").classList.toggle("success",Boolean(message));
     $("notice").textContent=message;
-    if(db&&JSON.stringify({...db,asOf:null})===JSON.stringify({...result,asOf:null})) {
+    if(db&&db.asOf.slice(0,10)===result.asOf.slice(0,10)&&
+       JSON.stringify({...db,asOf:null})===JSON.stringify({...result,asOf:null})) {
       db=result;
       $("clock").textContent=$("clock").textContent.replace(/^한국 시간 .* 기준/,"한국 시간 "+kst(db.asOf).replace("T"," ")+" 기준");
       return true;

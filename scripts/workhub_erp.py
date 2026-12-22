@@ -9,7 +9,7 @@ from uuid import UUID
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
 FINANCE = {"cash_book", "draft", "post", "discard", "reverse", "archive_statement",
-           "link_balju", "unlink_balju"}
+           "link_balju", "unlink_balju", "receipt_group", "payment_terms"}
 OPERATIONS = {
     **dict.fromkeys(FINANCE, "erp_finance_write"),
     "party": "erp_manage", "sku": "erp_manage", "receive": "erp_manage",
@@ -37,7 +37,8 @@ def connect():
 def install():
     with connect() as db:
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
-                     "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql"):
+                     "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql",
+                     "009_collections.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -48,7 +49,7 @@ def preflight():
     import workhub_balju
     import workhub_ledger
     assets = [ROOT / "erp" / "index.html"] + [ROOT.parent / "static" / "erp" / name for name in
-              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js", "bank.js")]
+              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js", "bank.js", "collections.js")]
     if any(not f.is_file() or not f.stat().st_size for f in assets):
         raise Invalid("ERP 화면 파일이 누락되었습니다.")
     with connect() as db:
@@ -58,10 +59,10 @@ def preflight():
         if flags["elevated"]:
             raise Invalid("운영 앱용 제한 계정으로 점검하세요.")
         db.execute("""SELECT e.balju_line,e.balju_order,e.balju_link,e.cost_type,e.bank_ref,e.movement_id,e.price_basis_id,e.sku_id,
-            v.available,f.moved_on,a.cash,r.document FROM erp.ledger_entry e,erp.stock v,
+            e.receipt_group,v.available,f.moved_on,a.cash,r.document FROM erp.ledger_entry e,erp.stock v,
             erp.fulfilment f,erp.ledger_activity a,erp.statement_revision r LIMIT 0""")
         for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move",
-                     "cash_book","ledger_entry","statement_revision"):
+                     "cash_book","ledger_entry","statement_revision","payment_terms"):
             perms = db.execute("""SELECT has_table_privilege(%s,'SELECT') AS read,
                 has_table_privilege(%s,'INSERT') AS write,has_table_privilege(%s,'UPDATE') AS modify,
                 has_table_privilege(%s,'DELETE') AS remove""", ("erp."+name,)*4).fetchone()
