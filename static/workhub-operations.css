@@ -408,7 +408,37 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #modal.operations-surface.vo-expanded .workhub-modal { width: min(1280px, 100%); }
 #modal.vo-expanded label[for=fileInput] { min-height: 0; padding: 9px; }
 #modal.vo-expanded .drop-sub, #vendorOrderReview [hidden], #vendorOrderReview[hidden] { display: none; }
-#vendorOrderReview { margin: 0; padding: 0; min-width: 0; border: 0; color: var(--quote-text); font-size: 13px; }
+#modal #voPhoto[hidden] { display: none; }
+#voPhoto, #vendorOrderReview { margin: 0; padding: 0; min-width: 0; border: 0; color: var(--quote-text); font-size: 13px; }
+#voPhoto .vo-photo-tools, #voPhoto .vo-check { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+#voPhoto .vo-photo-tools strong { color: var(--quote-title); font-size: 15px; }
+#voPhoto .vo-photo-tools button { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+#voPhoto .vo-photo-tools svg { width: 16px; height: 16px; }
+#voPhotoCount { color: var(--quote-blue); font-weight: 700; }
+#voPhoto .vo-photo-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-items: start; }
+#voPhoto .vo-photo-grid > div { overflow: auto; max-height: 48dvh; border: 1px solid var(--quote-divider); }
+#voOriginal { display: block; width: 100%; min-width: 480px; }
+#voPhoto table { table-layout: fixed; width: 100%; border-spacing: 0; font-size: 13px; }
+#voPhoto th { position: sticky; top: 0; background: var(--quote-blue-header); color: var(--quote-title); padding: 8px 0; }
+#voPhoto th:first-child { width: 34px; }
+#voPhoto th:nth-child(3), #voPhoto th:nth-child(4) { width: 70px; }
+#voPhoto th:last-child { width: 48px; }
+#voPhoto td { text-align: center; padding: 3px; }
+#modal #voPhoto td button { min-width: 0; padding: 4px; color: #9a372d; background: white; font-size: 12px; }
+#modal #voPhoto :is(td input, select) { display: block; min-width: 0; min-height: 0; height: 32px; width: 100%; margin: 0; padding: 4px; border: 1px solid var(--quote-divider); border-radius: 4px; font-size: 13px; }
+#modal #voPhoto #voVendor { width: 180px; padding-right: 22px; }
+#modal #voPhoto td input:invalid { background: #fff8e9; border-color: #cfad78; }
+#modal #voPhoto #voConfirmed { height: 16px; width: 16px; min-height: 0; accent-color: var(--quote-blue); }
+@media (max-width: 1080px) {
+  #voPhoto .vo-photo-grid { grid-template-columns: minmax(0,1fr); }
+  #voPhoto .vo-photo-grid > div { max-height: 28dvh; }
+  #voOriginal { min-width: 0; }
+  #voPhoto th:first-child { width: 28px; }
+  #voPhoto th:nth-child(3), #voPhoto th:nth-child(4) { width: 52px; }
+  #voPhoto th:last-child { width: 37px; }
+  #voPhoto th, #modal #voPhoto td button { font-size: 11px; }
+  #modal #voPhoto td input { font-size: 12px; }
+}
 #vendorOrderReview .vo-summary {
   display: flex; gap: 8px 18px; align-items: center; flex-wrap: wrap; margin: 16px 0 8px;
 }

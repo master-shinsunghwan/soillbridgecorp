@@ -12384,9 +12384,31 @@ HTML = r"""<!doctype html>
           <span class="drop-sub" id="dropSub">xlsx 파일만 처리합니다.</span>
           <input id="fileInput" name="file" type="file" accept=".xlsx,.xlsm" />
         </label>
+        <fieldset id="voPhoto" disabled hidden>
+          <div class="vo-photo-tools">
+            <strong>원본 대조</strong>
+            <select id="voVendor" aria-label="발주 업체" required>
+              <option value="">업체 선택</option>
+              <option>다트</option><option>주식회사 식물연구소</option>
+            </select>
+            <span id="voPhotoCount"></span>
+            <button id="voAdd" type="button" class="workspace-button"><i data-lucide="plus-square"></i>행 추가</button>
+          </div>
+          <div class="vo-photo-grid">
+            <div><img id="voOriginal" alt="발주서 원본"></div>
+            <div>
+              <table>
+                <thead><tr><th>번호</th><th>상품명</th><th>입수량</th><th>박스</th><th></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <label class="vo-check"><input id="voConfirmed" type="checkbox" required>원본의 상품명, 입수량, 박스 수를 확인했습니다.</label>
+        </fieldset>
         <fieldset id="vendorOrderReview" disabled hidden>
           <div class="vo-summary">
             <strong id="voBranch"></strong><span id="voTotal" aria-live="polite"></span>
+            <button id="voBack" class="workspace-button" type="button" hidden>사진 다시 확인</button>
             <label><input id="voPending" type="checkbox"> 확인 필요만</label>
           </div>
           <div class="vo-grid" tabindex="0">
@@ -24427,7 +24449,7 @@ ${kind} 안내드립니다.
       setImportProgressOpen(false);
     }
 
-    function showImportProgress({ ledgerName, title, fileName, mode = "", modeText = "" } = {}) {
+    function showImportProgress({ ledgerName, title, fileName, mode = "", modeText = "", showSteps = true } = {}) {
       if (!importProgressDialog) return;
       const progressTitle = title || `${ledgerName || "대장"} 업로드`;
       if (importProgressPanel) importProgressPanel.classList.remove("error");
@@ -24436,6 +24458,7 @@ ${kind} 안내드립니다.
       if (importProgressFile) importProgressFile.textContent = `파일명: ${fileName || "-"}`;
       if (importProgressMode) importProgressMode.textContent = modeText || `방식: ${mode ? importModeLabel(mode) : "검토 중"}`;
       if (importProgressClose) importProgressClose.hidden = true;
+      if (importProgressSteps) importProgressSteps.style.display = showSteps ? "" : "none";
       setImportProgressOpen(true);
       updateImportProgress("prepare");
     }
@@ -24458,6 +24481,7 @@ ${kind} 안내드립니다.
       if (!importProgressDialog) return;
       setImportProgressOpen(true);
       if (importProgressPanel) importProgressPanel.classList.toggle("error", status === "error");
+      if (status === "error" && importProgressDescription) importProgressDescription.textContent = "아래 내용을 확인한 뒤 다시 시도해 주세요.";
       if (status === "error") updateImportProgress("error", message);
       else updateImportProgress("done", message);
       if (importProgressClose) importProgressClose.hidden = false;
@@ -24468,12 +24492,13 @@ ${kind} 안내드립니다.
       title = "파일 업로드",
       fileName = "",
       modeText = "방식: 파일 업로드",
+      showSteps = true,
       savingMessage = "파일을 업로드하고 처리하는 중입니다.",
       doneMessage = "파일 업로드가 완료되었습니다.",
       request,
     } = {}) {
       if (typeof request !== "function") throw new Error("업로드 처리 함수가 설정되지 않았습니다.");
-      showImportProgress({ title, fileName, modeText });
+      showImportProgress({ title, fileName, modeText, showSteps });
       updateImportProgress("saving", savingMessage);
       try {
         const result = await request();
@@ -26180,6 +26205,7 @@ ${kind} 안내드립니다.
       result.classList.remove("open");
       resultText.value = "";
       fileInput.value = "";
+      fileInput.accept = mode === "vendorOrder" ? ".xlsx,.xlsm,.png,.jpg,.jpeg" : ".xlsx,.xlsm";
       templateInput.value = "";
       receiptTypeSelect.value = "일반";
       supplierInput.value = "";
@@ -26245,7 +26271,7 @@ ${kind} 안내드립니다.
         modalTitle.textContent = mode === "lotte" ? "택배 발주서 변환" : "업체 발주서 변환";
         if (mode === "vendorOrder") {
           fileLabel.textContent = "업체 발주서 원본";
-          dropSub.textContent = "모드니 파주·일산 / 다트 / 주식회사 식물연구소 · xlsx, xlsm";
+          dropSub.textContent = "모드니 파주·일산: 엑셀 / 다트·주식회사 식물연구소: 엑셀, PNG, JPG";
           submitButton.textContent = "발주서 확인";
         }
         submitButton.className = "btn primary";
@@ -28316,6 +28342,14 @@ ${kind} 안내드립니다.
       if ((currentMode === "vendorOrder" || (currentMode === "lotte" && parcelForm.selected())) && fileInput.files.length === 1) {
         uploadForm.requestSubmit();
       }
+    });
+    document.addEventListener("paste", event => {
+      if (currentMode !== "vendorOrder" || !modal.classList.contains("open") || submitButton.disabled) return;
+      const files = event.clipboardData?.files;
+      if (files?.length !== 1 || !/^image\/(png|jpeg)$/.test(files[0].type)) return;
+      event.preventDefault();
+      fileInput.files = files;
+      fileInput.dispatchEvent(new Event("change", {bubbles: true}));
     });
     templateInput.addEventListener("change", () => {
       templateDropMain.textContent = templateInput.files[0] ? templateInput.files[0].name : "롯데택배 발주서 양식을 선택해주세요.";
@@ -30670,13 +30704,12 @@ def order_pack_products():
 
 
 def vendor_order_form(fields, user):
-    upload = fields.get("file")
-    if not isinstance(upload, tuple) or not upload[0].lower().endswith((".xlsx", ".xlsm")):
-        raise ValueError("업체 발주서 엑셀 파일을 선택해 주세요.")
     stage = fields.get("stage")
-    if stage not in ("preview", "pack", "export"):
+    if stage not in ("scan", "preview", "pack", "export"):
         raise ValueError("발주서 처리 단계를 확인해 주세요.")
-    order = workhub_vendor_order.read_order(upload[1])
+    order = workhub_vendor_order.read_upload(fields.get("file"), fields)
+    if stage == "scan":
+        return order
     products = order_pack_products()
     db = connect_db()
     try:

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from openpyxl import Workbook, load_workbook
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -150,6 +151,63 @@ class VendorOrderTests(unittest.TestCase):
         self.assertTrue(preview["items"][0]["changed"])
         with self.assertRaisesRegex(ValueError, "확인 요망"):
             self.call("export", **self.choice(preview, 12))
+
+    def test_photo_is_a_draft_and_uses_the_same_comparison_as_excel(self):
+        data = BytesIO()
+        Image.new("RGB", (120, 80), "white").save(data, format="PNG")
+        self.fields["file"] = ("카카오톡.png", data.getvalue())
+        draft = dict(vendor="다트", rows=[dict(name="주방용품", incoming="15", boxes="3")])
+        with patch.object(vo.image, "scan", return_value=draft) as scan:
+            self.assertEqual(self.call("scan"), draft)
+            with self.assertRaisesRegex(ValueError, "사진"):
+                self.call(image_order=json.dumps(draft))
+            draft["confirmed"] = True
+            self.products.append(dict(name="주방용품", code="A", qty=10))
+            self.fields["image_order"] = json.dumps(draft)
+            preview = self.call()
+            self.assertIsNone(preview["items"][0]["saved"])
+            for stage in ("export", "pack"):
+                with self.assertRaisesRegex(ValueError, "확인 요망"):
+                    self.call(stage, **self.choice(preview, 15))
+            self.assertEqual(app.list_order_downloads(), [])
+            draft["rows"][0]["boxes"] = "4"
+            self.fields["image_order"] = json.dumps(draft)
+            with self.assertRaisesRegex(ValueError, "변경"):
+                self.call("export", **self.choice(preview, 15, decision="once"))
+            _, content = self.call("export", **self.choice(self.call(), 15, decision="once"))
+            with ZipFile(BytesIO(content)) as files:
+                form = load_workbook(BytesIO(files.read("발주모아_다트_20261215.xlsx"))).active
+                self.assertEqual(form["G7"].value, 60)
+            scan.assert_called_once()
+
+    def test_photo_unknown_layout_is_editable_and_lab_pack_is_checked(self):
+        data = BytesIO()
+        Image.new("RGB", (120, 80), "white").save(data, format="JPEG")
+        self.fields["file"] = ("사진.jpg", data.getvalue())
+        self.assertEqual(self.call("scan")["rows"], [])
+        row = dict(name="테스트 냄비 18편수", incoming="12", boxes="10")
+        draft = dict(confirmed=True, vendor="주식회사 식물연구소", rows=[row])
+        item = self.call(image_order=json.dumps(draft))["items"][0]
+        self.assertEqual((item["source"], item["incoming"], item["boxes"]), (row["name"], 12, 10))
+        for change in ({"name": "테스트(5입)"}, {"name": "=1+1"}, {"incoming": ""}, {"boxes": "0"}):
+            with self.assertRaises(ValueError):
+                self.call(image_order=json.dumps(dict(draft, rows=[dict(row, **change)])))
+        self.fields["file"] = ("wrong.png", b"not an image")
+        with self.assertRaisesRegex(ValueError, "이미지"):
+            self.call("scan")
+
+    def test_unreadable_digit_does_not_shift_later_rows(self):
+        class Ocr:
+            class Output:
+                DICT = "dict"
+
+            def image_to_data(self, strip, **options):
+                pitch = strip.height // 3
+                return dict(text=["10", "4"], left=[4, 4], top=[24, pitch * 2 + 24],
+                            width=[8, 4], height=[8, 8])
+
+        cells = [Image.new("L", (60, 18), 255)] * 3
+        self.assertEqual(vo.image._column(Ocr(), cells, "eng", digits=True), ["10", "", "4"])
 
     def test_multiline_catalog_fuzzy_match_must_be_approved_and_keep_model(self):
         self.fields["file"] = ("주문.xlsx", source(["품목명[규격]", "발주수량(박스)"],

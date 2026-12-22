@@ -7,11 +7,13 @@ import zipfile
 from datetime import date
 from difflib import SequenceMatcher
 from io import BytesIO
+from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 import workhub_cj_order as cj
+import workhub_vendor_image as image
 from vehicle_receipt_generator import generate_vehicle_receipt
 
 FORMATS = {
@@ -131,6 +133,51 @@ def read_order(content):
         return sheets[0]
     finally:
         book.close()
+
+
+def image_order(raw, content):
+    """Reuse the Excel validation path after the operator checks the editable rows."""
+    draft = json.loads(raw)
+    if not isinstance(draft, dict) or draft.get("confirmed") is not True:
+        raise ValueError("사진의 상품명, 입수량, 박스 수를 확인해 주세요.")
+    vendor, rows = draft.get("vendor"), draft.get("rows")
+    if vendor not in (image.DART, image.LAB):
+        raise ValueError("사진의 발주 업체를 선택해 주세요.")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= image.MAX_ROWS:
+        raise ValueError(f"상품을 1~{image.MAX_ROWS}행으로 입력해 주세요.")
+    sheet = Workbook().active
+    sheet.append(FORMATS[vendor])
+    for i, row in enumerate(rows, 1):
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            raise ValueError(f"{i}번째 상품명을 확인해 주세요.")
+        name = row["name"].strip()
+        if not name or len(name) > 300 or name.startswith("=") or compact(name).strip("[]") in ("합계", "총합계", "총계"):
+            raise ValueError(f"{i}번째 상품명을 확인해 주세요.")
+        pack = positive(row.get("incoming"), f"{i}번째 상품 입수량")
+        boxes = positive(row.get("boxes"), f"{i}번째 상품 박스 수")
+        if vendor == image.LAB:
+            if any(int(n) != pack for n in PACK_PATTERN.findall(unicodedata.normalize("NFKC", name))):
+                raise ValueError(f"{i}번째 상품명과 입력한 입수량이 다릅니다.")
+            sheet.append([clean_name(name, vendor) + f"({pack}입)", boxes])
+        else:
+            sheet.append([name, pack, boxes])
+    order = parse_sheet(sheet)
+    order["image_digest"] = hashlib.sha256(content).hexdigest()
+    return order
+
+
+def read_upload(upload, fields):
+    if not isinstance(upload, tuple):
+        raise ValueError("업체 발주서를 선택해 주세요.")
+    filename, content = upload
+    suffix = Path(filename).suffix.lower()
+    if suffix in (".png", ".jpg", ".jpeg"):
+        if fields["stage"] == "scan":
+            return image.scan(content)
+        return image_order(str(fields.get("image_order", "{}")), content)
+    if suffix in (".xlsx", ".xlsm") and fields["stage"] != "scan":
+        return read_order(content)
+    raise ValueError("발주서 엑셀(XLSX, XLSM) 또는 다트·식물연구소 표 이미지(PNG, JPG)를 선택해 주세요.")
 
 
 def match_text(value):

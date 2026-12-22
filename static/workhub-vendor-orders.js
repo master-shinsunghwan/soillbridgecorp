@@ -7,6 +7,13 @@ export function vendorOrders({
   const pending = review.querySelector("#voPending");
   const remember = review.querySelector("#voRemember");
   const fields = [...review.querySelectorAll("[data-vo]")];
+  const photo = modal.querySelector("#voPhoto");
+  const original = photo.querySelector("#voOriginal");
+  const photoBody = photo.querySelector("tbody");
+  const vendor = photo.querySelector("#voVendor");
+  const confirmed = photo.querySelector("#voConfirmed");
+  const back = review.querySelector("#voBack");
+  let imageOrder, previousDetails;
   const dirty = new Map();
   let version, revision = 0, controls = [], timer, saving;
   const fmt = n => n.toLocaleString("ko-KR");
@@ -21,13 +28,88 @@ export function vendorOrders({
     pending.checked = false;
     review.disabled = review.hidden = true;
     body.replaceChildren();
+    imageOrder = previousDetails = null;
+    if (original.hasAttribute("src")) URL.revokeObjectURL(original.src);
+    original.removeAttribute("src");
+    photo.disabled = photo.hidden = true;
+    photoBody.replaceChildren();
+    back.hidden = true;
     modal.classList.remove("vo-expanded");
+  }
+
+  function pendingPhoto() {
+    confirmed.checked = false;
+    const rows = [...photoBody.rows];
+    const total = rows.reduce((n, r) => n + (Number(r.cells[3].firstChild.value) || 0), 0);
+    rows.forEach((r, i) => { r.cells[0].textContent = i + 1; });
+    photo.querySelector("#voPhotoCount").textContent = rows.length + "행 · " + fmt(total) + "박스";
+    photo.querySelector("#voAdd").disabled = rows.length >= 50;
+  }
+
+  function addPhotoRow(data = {}) {
+    const row = photoBody.insertRow();
+    row.insertCell();
+    for (const [key, label] of [["name", "상품명"], ["incoming", "입수량"], ["boxes", "박스"]]) {
+      const input = document.createElement("input");
+      input.dataset.key = key;
+      input.setAttribute("aria-label", label);
+      input.required = true;
+      if (key === "name") input.maxLength = 300;
+      else Object.assign(input, {type: "number", min: 1, max: 999999, step: 1});
+      input.value = data[key] || "";
+      row.insertCell().append(input);
+    }
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "삭제";
+    remove.addEventListener("click", () => {
+      row.remove();
+      pendingPhoto();
+    });
+    row.insertCell().append(remove);
+    return row;
+  }
+
+  photo.addEventListener("input", event => { if (event.target !== confirmed) pendingPhoto(); });
+  photo.querySelector("#voAdd").addEventListener("click", () => {
+    addPhotoRow().querySelector("input").focus();
+    pendingPhoto();
+  });
+
+  function showPhoto() {
+    photo.hidden = photo.disabled = false;
+    modal.classList.add("vo-expanded");
+    submitButton.textContent = "입수량 대조";
+    pendingPhoto();
+  }
+
+  back.addEventListener("click", async () => {
+    if (submitButton.disabled) return;
+    const token = revision;
+    try {
+      await flush();
+      if (token !== revision) return;
+      previousDetails = {branch: vendor.value, remember: remember.checked, values: details()};
+      review.hidden = review.disabled = true;
+      pending.checked = false;
+      version = imageOrder = null;
+      controls = [];
+      body.replaceChildren();
+      showPhoto();
+    } catch (error) {
+      notice.textContent = error.message;
+    }
+  });
+
+  function details() {
+    return Object.fromEntries(fields.map(f => [f.dataset.vo, f.value.trim()]));
   }
 
   async function request(stage, extra = {}) {
     const form = new FormData();
     form.append("file", fileInput.files[0]);
     form.append("stage", stage);
+    if (imageOrder) form.append("image_order", JSON.stringify(imageOrder));
     if (version) form.append("version", version);
     for (const [k, v] of Object.entries(extra)) form.append(k, JSON.stringify(v));
     const response = await fetch("/api/vendor-order", {method: "POST", body: form});
@@ -225,13 +307,17 @@ export function vendorOrders({
 
   function render(data) {
     version = data.version;
+    photo.disabled = photo.hidden = true;
+    back.hidden = !imageOrder;
     review.disabled = review.hidden = false;
     modal.classList.add("vo-expanded");
     review.querySelector("#voBranch").textContent = [data.branch, data.slip && "전표 " + data.slip].filter(Boolean).join(" · ");
     const defaults = {date: data.order_date || todayString(), buyer: data.branch, receiver: data.branch,
                       payment: "선불", ...data.destination};
-    for (const field of fields) field.value = defaults[field.dataset.vo] || "";
-    remember.checked = !data.destination.address;
+    const restore = previousDetails?.branch === data.branch;
+    const values = restore ? previousDetails.values : defaults;
+    for (const field of fields) field.value = values[field.dataset.vo] || "";
+    remember.checked = restore ? previousDetails.remember : !data.destination.address;
     controls = data.items.map(addRow);
     review.querySelector(".vo-grid").scrollTop = 0;
     refresh();
@@ -240,9 +326,29 @@ export function vendorOrders({
 
   async function submit() {
     const file = fileInput.files[0];
-    if (!file || fileInput.files.length !== 1) throw new Error("발주서 엑셀 한 개를 선택해 주세요.");
+    if (!file || fileInput.files.length !== 1) throw new Error("발주서 엑셀 또는 표 이미지 한 개를 선택해 주세요.");
     const token = revision;
     const generating = Boolean(version);
+    if (!generating && /\.(png|jpe?g)$/i.test(file.name)) {
+      if (photo.hidden) {
+        const draft = await runUploadWithProgress({
+          title: "업체 발주서 변환", fileName: file.name, showSteps: false, modeText: "방식: 표 이미지 인식",
+          savingMessage: "상품명, 입수량, 박스 수를 읽고 있습니다.",
+          doneMessage: "원본 대조 준비 완료", request: () => request("scan"),
+        });
+        hideImportProgress();
+        if (token !== revision) return;
+        original.src = URL.createObjectURL(file);
+        vendor.value = draft.vendor;
+        (draft.rows.length ? draft.rows : [{}]).forEach(addPhotoRow);
+        notice.textContent = draft.warning || "";
+        showPhoto();
+        return;
+      }
+      if (!confirmed.checked || !photoBody.rows.length) throw new Error("사진과 대조할 상품을 확인해 주세요.");
+      imageOrder = {confirmed: true, vendor: vendor.value, rows: [...photoBody.rows].map(r =>
+        Object.fromEntries([...r.querySelectorAll("input")].map(i => [i.dataset.key, i.value.trim()])))};
+    }
     let payload;
     if (generating) {
       await flush();
@@ -258,12 +364,13 @@ export function vendorOrders({
       }
       payload = {
         choices: Object.fromEntries(controls.map(c => [c.item.key, choice(c)])),
-        details: Object.fromEntries(fields.map(f => [f.dataset.vo, f.value.trim()])),
+        details: details(),
         save_destination: Number(remember.checked),
       };
     }
     const result = await runUploadWithProgress({
-      title: "업체 발주서 변환", fileName: file.name,
+      title: "업체 발주서 변환", fileName: file.name, showSteps: false,
+      modeText: generating ? "방식: 엑셀 생성" : "방식: 입수량 대조",
       savingMessage: generating ? "발주서와 인수증 생성 중입니다." : "박스 수와 입수량 대조 중입니다.",
       doneMessage: generating ? "발주서와 인수증을 생성했습니다." : "입수량을 대조했습니다.",
       request: () => request(generating ? "export" : "preview", payload),
