@@ -1,6 +1,7 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {statement} from "./reports.js";
 import {baljuUI} from "./balju.js";
+import {bankUI,outstanding} from "./bank.js";
 
 const kinds = {
   sale:"매출", purchase:"매입", receipt:"수금", payment:"지급",
@@ -34,6 +35,10 @@ export function ledgerUI({refresh,api,openParty}) {
   const isCash = () => mode==="cash";
   const canWrite = () => db.permissions.includes("erp_finance_write");
   const balju=baljuUI(()=>db,source=>open("add",null,source),api,refresh);
+  const bank=bankUI(()=>db,api,refresh,scope=>{
+    Object.assign(view,{scope,drafts:true,id:null,query:"",from:"",to:"",scroll:0});
+    start(db,mode,view);
+  });
   function previousPrice(r){
     if(!r.sku_id || !trades.includes(r.kind))return;
     if(r.state==="posted")return entries.get(r.price_basis_id);
@@ -68,7 +73,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <select id="finState" aria-label="처리 상태">${opts([["posted","확정 내역"],["draft","미확정 초안"]],status)}</select>
       <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요" aria-label="장부 검색" value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
-      <div class="buttons">${isCash()?"":btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
+      <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
         btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
       </div>
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
@@ -89,7 +94,7 @@ export function ledgerUI({refresh,api,openParty}) {
     rows=source.filter(r=>(acct?!!r.book_id:!!r.party_id)&&
       (!view.scope||view.scope===(acct?r.book_id:r.party_id))&&
       (!view.from||r.effective_on>=view.from)&&(!view.to||r.effective_on<=view.to)&&
-      [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,products.get(r.sku_id)]
+      [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,products.get(r.sku_id)]
         .some(v=>v?.toLowerCase().includes(q)));
     const sum=fn=>money(rows.reduce((s,r)=>s+BigInt(fn(r)),0n));
     const sumBy=(a,b)=>sum(r=>sign(r)*r.gross*(r.kind===a?1:r.kind===b?-1:0));
@@ -148,6 +153,7 @@ export function ledgerUI({refresh,api,openParty}) {
     area.querySelectorAll("[data-record]").forEach(el=>el.classList.toggle(el.tagName==="TR"?"selected":"active",Number(el.dataset.record)===index));
     const r=selected;
     const lines=[
+      ["통장 거래번호",r.bank_ref],
       ["주문행",db.fulfilment?.find(m=>m.action_id===r.movement_id)?.line_ref],
       ["발주모아",r.balju_line&&r.balju_order+" · "+r.balju_line],
       ["별도 거래 사유",r.separate_reason],
@@ -205,6 +211,11 @@ export function ledgerUI({refresh,api,openParty}) {
     dialog.showModal();
   }
   function open(op,shipment,source) {
+    if(op==="bank"){
+      if(!books.length){$("notice").textContent="입출금 장부를 먼저 등록하세요.";return;}
+      return bank(view.scope);
+    }
+    if(op==="outstanding")return outstanding(db,focusEntry);
     if(op==="balju")return balju.open();
     if(op==="compare")return openComparison();
     if(op==="statement")return statement(db,selected,api,refresh);
@@ -272,6 +283,7 @@ export function ledgerUI({refresh,api,openParty}) {
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
         <p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`;
+      if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
       if(op==="reverse")html+=field("date","취소일","date",kstDate())+field("reason","취소 사유","text","",160)+
         "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
       if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>";

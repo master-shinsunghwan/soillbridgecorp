@@ -37,7 +37,7 @@ def connect():
 def install():
     with connect() as db:
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
-                     "005_statements.sql", "006_balju.sql", "007_matching.sql"):
+                     "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -48,7 +48,7 @@ def preflight():
     import workhub_balju
     import workhub_ledger
     assets = [ROOT / "erp" / "index.html"] + [ROOT.parent / "static" / "erp" / name for name in
-              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js")]
+              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js", "bank.js")]
     if any(not f.is_file() or not f.stat().st_size for f in assets):
         raise Invalid("ERP 화면 파일이 누락되었습니다.")
     with connect() as db:
@@ -57,7 +57,7 @@ def preflight():
             has_schema_privilege('erp','CREATE') AS elevated FROM pg_roles WHERE rolname=current_user""").fetchone()
         if flags["elevated"]:
             raise Invalid("운영 앱용 제한 계정으로 점검하세요.")
-        db.execute("""SELECT e.balju_line,e.balju_order,e.balju_link,e.cost_type,e.movement_id,e.price_basis_id,e.sku_id,
+        db.execute("""SELECT e.balju_line,e.balju_order,e.balju_link,e.cost_type,e.bank_ref,e.movement_id,e.price_basis_id,e.sku_id,
             v.available,f.moved_on,a.cash,r.document FROM erp.ledger_entry e,erp.stock v,
             erp.fulfilment f,erp.ledger_activity a,erp.statement_revision r LIMIT 0""")
         for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move",
@@ -72,10 +72,12 @@ def preflight():
             has_column_privilege('erp.stock_key','id','UPDATE') AND
             has_column_privilege('erp.stock_move','action_id','UPDATE') AND
             has_sequence_privilege(pg_get_serial_sequence('erp.ledger_entry','serial'),'USAGE') AND
+            EXISTS (SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('erp.ledger_bank_once')
+                    AND indisunique AND indisvalid) AND
             EXISTS (SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('erp.ledger_balju_once')
                     AND indisunique AND indisvalid) AS ok""").fetchone()
         if not valid["ok"]:
-            raise Invalid("ERP 시퀀스·잠금 권한과 발주모아 중복 방지 인덱스를 확인하세요.")
+            raise Invalid("ERP 시퀀스·잠금 권한과 통장·발주모아 중복 방지 인덱스를 확인하세요.")
 
 
 def text(data, key, limit=80, optional=False):

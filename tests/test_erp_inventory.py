@@ -159,6 +159,70 @@ class Inventory(unittest.TestCase):
             self.write("post", entry=key)
         return key
 
+    def test_bank_matching(self):
+        book = self.book(1000)
+        sale = self.entry("sale")
+        buy = self.entry("purchase")
+        incoming = dict(book=book, target=sale, price=50000, bankRef="in-01")
+        first = self.entry("receipt", False, **incoming)
+        def amounts():
+            state = self.ledger_state()
+            return (int(next(b["balance"] for b in state["books"] if str(b["id"]) == book)),
+                    *(next(e["remaining"] for e in state["entries"] if str(e["id"]) == k) for k in (sale,buy)))
+        self.assertEqual(amounts(), (1000,132000,132000))
+        with self.assertRaises(erp.Invalid):
+            self.entry("receipt", False, **dict(incoming, bankRef="IN-01"))
+        with self.assertRaises(erp.Invalid):
+            self.entry("receipt", False, **dict(incoming, bankRef="IN-02", price=82001))
+        self.write("post", entry=first)
+        self.assertEqual(amounts(), (51000,82000,132000))
+        with self.assertRaises(erp.Invalid):
+            self.entry("payment", False, **dict(incoming,target=buy))
+        self.entry("payment", book=book,target=buy,bankRef="out-02",price=30000)
+        self.assertEqual(amounts(), (21000,82000,102000))
+        self.write("reverse", entry=first, date="2026-02-01", reason="오연결")
+        self.assertEqual(amounts(), (-29000,132000,102000))
+        second = self.entry("receipt", False, **incoming)
+        self.write("discard",entry=second)
+        self.entry("receipt", **incoming)
+        self.assertEqual(amounts(), (21000,82000,102000))
+        self.quantity(100,0,0,100)
+
+    def test_competing_bank_drafts(self):
+        book = self.book()
+        sale = self.entry("sale")
+        barrier = threading.Barrier(2)
+
+        def worker(ref):
+            barrier.wait(timeout=5)
+            try:
+                self.entry("receipt", False, book=book, target=sale, price=80000, bankRef=ref)
+                return True
+            except erp.Invalid:
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(worker, ["T1","T2"])), 1)
+        entries = self.ledger_state()["entries"]
+        self.assertEqual(next(e["remaining"] for e in entries if str(e["id"]) == sale), 132000)
+        self.assertEqual(sum(e["state"] == "draft" and str(e["target_id"]) == sale for e in entries), 1)
+
+    def test_bank_exceptions(self):
+        book = self.book()
+        sale = self.entry("sale")
+        for change in [dict(bankRef="!"), dict(date="2026-01-01"), dict(price=132001)]:
+            with self.assertRaises(erp.Invalid):
+                self.entry("receipt", False, **dict(dict(book=book,target=sale,bankRef="T1"), **change))
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale", False, bankRef="T2")
+        self.entry("receipt", book=book,target=sale,price=11000)
+        with self.assertRaises(erp.Invalid):
+            self.entry("receipt", False, book=book,target=sale,price=11000,bankRef="T3")
+        self.entry("receipt", False, book=book,target=sale,price=20000,bankRef="T4")
+        other = str(uuid4())
+        self.write("cash_book",request=other,name=other,date="2026-01-01",opening=0)
+        self.entry("receipt", book=other,target=sale,price=20000,bankRef="T4")
+
     def test_ledger_sides_partial_and_reverse(self):
         book = self.book(2940000)
         sale = self.entry("sale", False)

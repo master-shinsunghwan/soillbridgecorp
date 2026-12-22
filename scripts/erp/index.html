@@ -54,6 +54,36 @@
 <div class="buttons"><button type="button" id="compareClose">닫기</button><button type="submit" class="primary">합계·상세 대조</button></div>
 </form></dialog>
 <dialog id="reportDialog" aria-labelledby="reportTitle"></dialog>
+<dialog id="bankDialog" aria-labelledby="bankTitle">
+<h2 id="bankTitle">통장 대조 · 수금 및 지급</h2>
+<section>
+<div class="period"><label>입출금 장부<select id="bankBook"></select></label><strong id="bankBalance"></strong></div>
+<details id="bankInput" open><summary>엑셀 거래내역 입력 · 수정</summary>
+<p>엑셀에서 아래 제목과 거래를 함께 복사하세요. 거래처명 또는 코드를 사용하고 계좌번호와 인증정보는 제외하세요.</p>
+<div class="bankHead">거래일　거래번호　거래처　입금　출금</div>
+<textarea id="bankText" aria-label="통장 거래내역" rows="4" maxlength="160000" autocomplete="off" spellcheck="false"
+ placeholder="거래일은 YYYY-MM-DD, 거래번호는 장부에서 고유한 영문·숫자·하이픈·밑줄 48자 이내입니다."></textarea>
+</details>
+<div class="period"><button id="bankCheck" class="primary">자동 대조</button><small>최대 500건 · 선택한 건만 초안 저장 · 장부 확정 전에는 잔액 유지</small></div>
+<p id="bankStatus" role="status"></p>
+<div id="bankRows"></div>
+</section>
+<div class="buttons"><button id="bankDrafts" hidden>초안 확인</button><button id="bankClose">닫기</button></div>
+</dialog>
+<dialog id="openDialog" aria-labelledby="openTitle">
+<h2 id="openTitle">미수·미지급 현황</h2>
+<section>
+<div class="period">
+<input type="search" id="openSearch" aria-label="미결 전표 검색" placeholder="거래처명 · 코드 · 전표번호">
+<select id="openSide" aria-label="미결 구분"><option value="">전체 구분</option><option value="sale">미수</option><option value="purchase">미지급</option></select>
+<select id="openAge" aria-label="경과 일수"><option value="0">모든 기간</option><option value="30">30일 이상</option><option value="60">60일 이상</option><option value="90">90일 이상</option></select>
+</div>
+<p class="priceNote" id="openTotal" role="status"></p>
+<div id="openRows"></div>
+<p>거래일 기준 경과 일수입니다. 미결 잔액에는 초안이 반영되지 않으며 배정 가능액에서만 초안을 차감합니다.</p>
+</section>
+<div class="buttons"><button id="openClose">닫기</button></div>
+</dialog>
 <dialog id="baljuDialog" aria-labelledby="baljuTitle">
 <h2 id="baljuTitle">발주모아 파일 확인</h2>
 <section>

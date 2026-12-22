@@ -1,4 +1,5 @@
 """Manual AR/AP and cash ledgers. All writes share the inventory action transaction."""
+import re
 from datetime import date, datetime
 
 from workhub_erp import Invalid, KST, get, ident, number, text
@@ -57,6 +58,22 @@ def validate_movement(db, entry, parent=None):
         raise Invalid("기존 전표를 취소한 날부터 다시 연결할 수 있습니다.")
 
 
+def check_bank(db, entry):
+    """Run under the original trade lock on both draft and posting."""
+    incoming = entry["kind"] == "receipt"
+    if db.execute("""SELECT 1 FROM erp.ledger_entry
+        WHERE book_id=%s AND id<>%s AND reversal_id IS NULL AND state<>'discarded'
+        AND bank_ref=%s""", (entry["book_id"], entry["id"], entry["bank_ref"])).fetchone():
+        raise Invalid("이 장부에 이미 등록된 통장 거래번호입니다.")
+    if db.execute("""SELECT 1 FROM erp.ledger_entry
+        WHERE book_id=%s AND trade_date=%s AND gross=%s AND bank_ref IS NULL
+          AND state<>'discarded' AND reversal_id IS NULL AND kind IN (%s,%s)
+          AND (party_id IS NULL OR party_id=%s)""",
+        (entry["book_id"], entry["trade_date"], entry["gross"], entry["kind"],
+         "income" if incoming else "expense", entry["party_id"])).fetchone():
+        raise Invalid("동일 날짜와 금액의 수기 입출금이 있습니다. 기존 기장을 확인하세요.")
+
+
 def validate(db, entry):
     """Lock the original document before counting committed applications."""
     if entry["movement_id"] and entry["kind"] not in ("sale", "sale_return"):
@@ -75,6 +92,8 @@ def validate(db, entry):
         raise Invalid("거래처와 매입·매출 방향이 일치하는 유효한 원전표를 선택하세요.")
     if entry["trade_date"] < parent["trade_date"]:
         raise Invalid("원거래보다 이른 일자로 배정할 수 없습니다.")
+    if entry["bank_ref"]:
+        check_bank(db, entry)
     if entry["kind"].endswith("_return"):
         entry["sku_id"] = parent["sku_id"]
         validate_movement(db, entry, parent)
@@ -93,6 +112,11 @@ def validate(db, entry):
         returned += row["returned"] or 0
         tax += row["tax"]
     check_limits(parent, entry, applied, returned, tax)
+    pending = db.execute("""SELECT coalesce(sum(gross),0) AS amount, bool_or(bank_ref IS NOT NULL) AS bank
+        FROM erp.ledger_entry WHERE target_id=%s AND state='draft' AND id<>%s""",
+        (parent["id"], entry["id"])).fetchone()
+    if (entry["bank_ref"] or pending["bank"]) and applied + pending["amount"] + entry["gross"] > parent["gross"]:
+        raise Invalid("미확정 초안을 포함하면 미결 잔액을 초과합니다. 초안을 먼저 확인하세요.")
 
 
 def check_limits(parent, entry, applied, returned, tax):
@@ -153,6 +177,12 @@ def draft(db, uid, data):
         "tax": 0 if kind in CASH else money(data, "tax"),
     }
     entry["gross"] = entry["quantity"] * entry["price"] + entry["tax"]
+    entry["bank_ref"] = None
+    if "bankRef" in data:
+        ref = text(data, "bankRef", 48)
+        if kind not in ("receipt", "payment") or not re.fullmatch(r"[A-Za-z0-9_-]+", ref):
+            raise Invalid("통장 거래번호는 수금·지급 전표에 영문, 숫자, - 또는 _로 입력하세요.")
+        entry["bank_ref"] = ref.upper()
     entry["cost_type"] = data.get("costType") or None
     if entry["cost_type"] and (entry["cost_type"] not in ("shipping","fee") or
             kind not in TRADES or entry["quantity"] != 1 or entry["sku_id"] or entry["movement_id"]):
@@ -181,10 +211,10 @@ def draft(db, uid, data):
     db.execute("""
         INSERT INTO erp.ledger_entry
         (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross,
-         sku_id, movement_id, balju_line, balju_order, cost_type)
+         sku_id, movement_id, balju_line, balju_order, cost_type, bank_ref)
         VALUES (%(id)s, %(kind)s, %(trade_date)s, %(party_id)s, %(book_id)s, %(target_id)s,
                 %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s,
-                %(movement_id)s, %(balju_line)s, %(balju_order)s, %(cost_type)s)""", entry)
+                %(movement_id)s, %(balju_line)s, %(balju_order)s, %(cost_type)s, %(bank_ref)s)""", entry)
 
 
 def price_basis(db, entry, data):

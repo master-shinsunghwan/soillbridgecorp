@@ -75,6 +75,36 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
 .priceCheck input{width:20px;height:20px;min-height:0}
 #moneyFields select{min-width:0}
 #compareDialog{width:min(860px,96vw)}
+#bankDialog,#openDialog{width:min(1120px,96vw);line-height:1.5}
+#bankDialog section,#openDialog section{padding:14px;overflow-wrap:anywhere}
+#bankDialog .buttons,#openDialog .buttons{position:sticky;bottom:0}
+#bankDialog label{margin:0;grid-template-columns:94px minmax(0,1fr);width:min(100%,440px)}
+#bankText{width:100%;border:1px solid var(--line);font:inherit;white-space:pre;padding:9px;resize:vertical;margin-bottom:8px}
+.bankHead{padding:6px 10px;background:#edf5ff;color:#164975;font-weight:600}
+#bankBalance{margin-left:auto;color:#154578}
+#bankRows select{max-width:300px;min-width:0;padding:6px;margin:4px 0;display:block}
+#bankRows td:nth-child(5){white-space:normal;overflow-wrap:anywhere;min-width:230px}
+#bankRows small{display:block}
+#bankRows .saved{color:#006455}
+#bankRows .check{color:#9b4100}
+#bankInput{margin:10px 0}
+#bankInput summary{cursor:pointer;color:var(--blue);font-weight:600;padding:6px 0}
+#openSearch{flex:1 1 250px}
+#bankRows td:nth-child(4),#openRows td:nth-child(n+5){text-align:right;font-variant-numeric:tabular-nums}
+#openDialog select{width:auto}
+@media(max-width:760px){
+ #bankRows td:nth-child(5){grid-column:1/-1;min-width:0}
+ #bankRows select{max-width:100%}
+ #openSearch{flex-basis:100%}
+ #bankRows td:nth-child(4),#openRows td:nth-child(n+5){text-align:left}
+ #bankRows td:nth-child(6){grid-column:1/-1}
+ #bankRows td:nth-child(6):empty{display:none}
+ #bankRows td:nth-child(6) button{width:100%}
+ #bankRows td:nth-child(6):before{display:none}
+ #bankDialog section,#openDialog section{padding:10px}
+ #bankRows .baljuScroll,#openRows .baljuScroll{max-height:none}
+ #bankDialog button,#openDialog button{min-height:40px}
+}
 .compareBody{padding:12px 18px;line-height:1.6}
 .compareScope{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:4px 20px}
 .compareScope label{margin:2px 0;grid-template-columns:72px minmax(0,1fr)}
