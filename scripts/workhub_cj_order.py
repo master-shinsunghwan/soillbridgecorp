@@ -2,10 +2,13 @@
 import json
 import re
 import unicodedata
+import zipfile
 from collections import Counter, defaultdict
+from copy import copy
 from io import BytesIO
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.utils import get_column_letter
 
 from lotte_order_form_converter import (
     clean_cell, clear_template_body, copy_row_style, header_map, make_order_labels,
@@ -47,6 +50,41 @@ def init(db):
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
     """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS cj_pack_sizes (
+            product TEXT PRIMARY KEY,
+            pack INTEGER NOT NULL CHECK(pack BETWEEN 1 AND 999999999),
+            actor TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+
+def pack_key(order):
+    code = key(order["code"])
+    option = key(order["option"]) or "기본"
+    return json.dumps(["code" if code else "name", code or key(order["name"]), option],
+                      ensure_ascii=False)
+
+
+def save_packs(db, groups, changes, actor):
+    # Match changes only to products in the checked preview, never to an order
+    # quantity, consignee, shipping class or the total of a combined shipment.
+    allowed = {group["pack_key"] for group in groups}
+    if not isinstance(changes, dict) or not changes or not changes.keys() <= allowed:
+        raise ValueError("입수량을 변경할 상품을 다시 확인해 주세요.")
+    for pack in changes.values():
+        if pack is not None and (type(pack) is not int or not 1 <= pack <= 999999999):
+            raise ValueError("입수량은 1 이상 9자리 이하의 정수로 입력해 주세요.")
+    for product, pack in changes.items():
+        if pack is None:
+            db.execute("DELETE FROM cj_pack_sizes WHERE product=?", (product,))
+        else:
+            db.execute("""
+                INSERT INTO cj_pack_sizes(product, pack, actor) VALUES(?, ?, ?)
+                ON CONFLICT(product) DO UPDATE SET pack=excluded.pack,
+                    actor=excluded.actor, updated_at=CURRENT_TIMESTAMP
+            """, (product, pack, actor))
 
 
 def saved_rules(db):
@@ -120,9 +158,47 @@ def condition(group, boxes):
                        group["quantity"], group["pack"], boxes], ensure_ascii=False)
 
 
-def preview(orders, products, rules):
+def destination(order):
+    return key(order["receiver"]), key(order["address"]).replace(",", "")
+
+
+def candidates(orders):
+    grouped = defaultdict(list)
+    for order in orders:
+        grouped[destination(order)].append(order)
+    result = []
+    for members in grouped.values():
+        if len(members) == 1 and "합포" not in members[0]["name"]:
+            continue
+        phones = {re.sub(r"\D", "", o["phone"]) for o in members}
+        result.append({
+            "receiver": members[0]["receiver"], "address": members[0]["address"],
+            "phone_check": len(phones) != 1 or "" in phones,
+            "items": [{f: o[f] for f in ("number", "name", "option", "quantity")} for o in members],
+        })
+    return result
+
+
+def approved_rows(candidates, selection):
+    if not isinstance(selection, list) or any(type(n) is not int for n in selection):
+        raise ValueError("합포 승인 내역을 확인해 주세요.")
+    approved = set(selection)
+    valid = set()
+    for candidate in candidates:
+        members = {item["number"] for item in candidate["items"]}
+        if approved & members:
+            if not members <= approved:
+                raise ValueError("합포 승인 내역이 일치하지 않습니다.")
+            valid.update(members)
+    if len(valid) != len(selection):
+        raise ValueError("합포 후보가 아닌 행 또는 중복된 행이 있습니다.")
+    return approved
+
+
+def preview(orders, products, rules, packs=None):
+    packs = packs or {}
     by_code, by_name = pack_indexes(products)
-    destinations = [(key(o["receiver"]), key(o["address"])) for o in orders]
+    destinations = [destination(o) for o in orders]
     counts = Counter(destinations)
     groups = {}
     for order, dest in zip(orders, destinations):
@@ -136,10 +212,12 @@ def preview(orders, products, rules):
             groups[identity]["rows"].append(order["number"])
             continue
         found = by_code.get(code) or (by_name.get(name) if option in ("", "기본") else None)
-        pack = found[0] if found and len(found) == 1 else None
+        product = pack_key(order)
+        pack = packs.get(product, found[0] if found and len(found) == 1 else None)
         boxes = (quantity + pack - 1) // pack if pack else (1 if quantity == 1 else None)
         group = {f: order[f] for f in ("name", "code", "option", "quantity")}
         group.update(rows=[order["number"]], joint=joint, pack=pack, boxes=boxes,
+                     pack_key=product, pack_saved=product in packs,
                      collect=order["payment"] == "착불")
         grade, source = "", "확인 필요"
         if joint:
@@ -218,6 +296,53 @@ def export(orders, settings, template, output):
             cell.value = value
             if isinstance(value, str):
                 cell.data_type = "s"
+    # Remove unused formatted template rows, including for a header-only part.
+    if sheet.max_row > len(orders) + 1:
+        sheet.delete_rows(len(orders) + 2, sheet.max_row - len(orders) - 1)
     sheet.auto_filter.ref = f"A1:M{len(orders) + 1}"
     remove_left_borders_for_order_columns(sheet)
     workbook.save(output)
+
+
+def export_split(content, orders, approved, settings, template, output):
+    # Build clean source sheets from the requested rows only. Do not include other
+    # worksheets, macros, or data left behind under an Excel filter.
+    original = load_workbook(BytesIO(content), data_only=True)
+    source = original.worksheets[0]
+    try:
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            for joint, label in ((False, "일반"), (True, "합포")):
+                items = [o for o in orders if (o["number"] in approved) == joint]
+                book = Workbook()
+                sheet = book.active
+                sheet.title = source.title
+                sheet.freeze_panes = source.freeze_panes
+                for letter, dimension in source.column_dimensions.items():
+                    sheet.column_dimensions[letter].width = dimension.width
+                styles = {}
+                columns = source.max_column
+                for dest, src in enumerate([1] + [o["number"] for o in items], 1):
+                    for column in range(1, columns + 1):
+                        cell = source.cell(src, column)
+                        new = sheet.cell(dest, cell.column, cell.value)
+                        if isinstance(cell.value, str):
+                            new.data_type = "s"
+                        if cell.has_style:
+                            if cell.style_id in styles:
+                                new._style = copy(styles[cell.style_id])
+                                continue
+                            new.font = copy(cell.font)
+                            new.fill = copy(cell.fill)
+                            new.alignment = copy(cell.alignment)
+                            new.border = copy(cell.border)
+                            new.number_format = cell.number_format
+                            styles[cell.style_id] = new._style
+                sheet.auto_filter.ref = f"A1:{get_column_letter(columns)}{len(items) + 1}"
+                original_data = BytesIO()
+                book.save(original_data)
+                archive.writestr(f"발주모아 {label}.xlsx", original_data.getvalue())
+                cj_data = BytesIO()
+                export(items, settings, template, cj_data)
+                archive.writestr(f"CJ대한통운_발주서 {label}.xlsx", cj_data.getvalue())
+    finally:
+        original.close()

@@ -6,6 +6,7 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from openpyxl import Workbook, load_workbook
 
@@ -22,7 +23,7 @@ def source(*lines):
                   "받으시는분 연락처", "제 품 명", "수 량", "상 세 주 소", "(공백)", "운임",
                   "배송메모", "주문상품고유번호", "상품코드", "택배사**", "주문번호", "고객선택옵션"])
     for i, line in enumerate(lines, 1):
-        sheet.append([i, None, "판매처", "", "", "수령인", "01000000000",
+        sheet.append([i, line.get("tracking"), "판매처", "", "", line.get("receiver", "수령인"), line.get("phone", "01000000000"),
                       line.get("name", "테스트"), line.get("qty", 1), line.get("address", f"배송지{i}"),
                       line.get("payment"), line.get("grade"), line.get("memo"), i, line.get("code", "ABC"),
                       line.get("carrier", "CJ대한통운"), i, line.get("option", "기본")])
@@ -34,6 +35,83 @@ def source(*lines):
 
 
 class CJOrderTests(unittest.TestCase):
+    def test_pack_autosave_across_quantities_not_options(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                app, CONFIG_DIR=Path(tmp), DB_PATH=Path(tmp) / "test.db"):
+            with app.connect_db() as db:
+                cj.init(db)
+            db.close()
+            user = {"role": "user", "username": "qa"}
+            fields = {"file": ("발주.xlsx", source({"qty": 21}, {"qty": 5}, {"qty": 4, "option": "대"}))}
+            original = app.cj_order_form(fields, user, preview=True)
+            product = original["groups"][0]["pack_key"]
+            fields.update(version=original["version"], packs=json.dumps({product: 10}))
+            saved = app.cj_order_form(fields, user, preview=True, save_packs=True)
+            self.assertEqual([(g["pack"], g["boxes"]) for g in saved["groups"]], [(10, 3), (10, 1), (None, None)])
+            with self.assertRaisesRegex(ValueError, "변경"):
+                app.cj_order_form(dict(fields, packs=json.dumps({product: 4})), user, preview=True, save_packs=True)
+            fields["file"] = ("다음.xlsx", source({"qty": 50}))
+            review = app.cj_order_form(fields, user, preview=True)
+            self.assertTrue(review["groups"][0]["pack_saved"])
+            self.assertEqual(review["groups"][0]["boxes"], 5)
+            fields["version"] = review["version"]
+            for invalid in ({product: 0}, {product: True}, {product: 1.1}, {"unknown": 8}):
+                with self.assertRaises(ValueError):
+                    app.cj_order_form(dict(fields, packs=json.dumps(invalid)), user, preview=True, save_packs=True)
+            reset = app.cj_order_form(dict(fields, packs=json.dumps({product: None})), user, preview=True, save_packs=True)
+            self.assertIsNone(reset["groups"][0]["pack"])
+
+    def test_approved_candidates_split_both_formats_by_original_row(self):
+        data = source(dict(address="가 1", name="A", memo="=메모", tracking="00123"),
+                      dict(address="나", name="B"), dict(address="가1", name="C", phone="01011111111"),
+                      dict(address="나", name="D"), dict(address="나", name="E", receiver="다른분"))
+        fields = {"file": ("발주.xlsx", data)}
+        user = {"role": "user", "username": "qa"}
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                app, CONFIG_DIR=Path(tmp), DB_PATH=Path(tmp) / "test.db"), patch.object(app, "register_order_download") as history:
+            with app.connect_db() as db:
+                cj.init(db)
+            db.close()
+            review = app.cj_order_form(fields, user, preview=True)
+            self.assertEqual([g["phone_check"] for g in review["candidates"]], [True, False])
+            choices = [dict(g, grade="극소" if g["name"] == "A" else "소") for g in review["groups"]]
+            fields.update(version=review["version"], choices=json.dumps(choices))
+            for invalid in ([2], [2, 4, 4], [6], [2, 4, 200], [True]):
+                with self.assertRaises(ValueError):
+                    app.cj_order_form(dict(fields, approved=json.dumps(invalid)), user, preview=False)
+            history.assert_not_called()
+            name, plain = app.cj_order_form(fields, user, preview=False)
+            self.assertEqual(name, "CJ대한통운_발주서 일반.xlsx")
+            self.assertEqual(load_workbook(BytesIO(plain)).active.max_row, 6)
+            name, result = app.cj_order_form(dict(fields, approved="[2,4]"), user, preview=False)
+            self.assertTrue(name.endswith(".zip"))
+            with ZipFile(BytesIO(result)) as archive:
+                self.assertCountEqual(archive.namelist(), ["발주모아 일반.xlsx", "발주모아 합포.xlsx",
+                                                           "CJ대한통운_발주서 일반.xlsx", "CJ대한통운_발주서 합포.xlsx"])
+                original = list(load_workbook(BytesIO(data)).active.values)
+                for label, ids in (("일반", [2, 4, 5]), ("합포", [1, 3])):
+                    sheet = load_workbook(BytesIO(archive.read(f"발주모아 {label}.xlsx"))).active
+                    self.assertEqual(list(sheet.values), [original[0]] + [original[i] for i in ids])
+                    form = load_workbook(BytesIO(archive.read(f"CJ대한통운_발주서 {label}.xlsx"))).active
+                    self.assertEqual([r[7] for r in list(form.values)[1:]], [original[i][7] + " - 수량 1개" for i in ids])
+                    if label == "합포":
+                        self.assertIsNone(form["L2"].value)
+                        self.assertEqual(form["L3"].value, "소")
+                        self.assertEqual(sheet["M2"].data_type, "s")
+
+    def test_all_approved_still_has_two_normal_headers_and_matching_joint_rows(self):
+        data = source({"address": "동일 주소"}, {"address": "동일 주소"}, {"name": "합포 세트"})
+        orders = cj.read_orders(data)
+        approved = cj.approved_rows(cj.candidates(orders), [2, 3, 4])
+        settings = {i: (1, "극소", False, None) for i in approved}
+        output = BytesIO()
+        cj.export_split(data, orders, approved, settings, app.LOTTE_TEMPLATE, output)
+        with ZipFile(output) as archive:
+            for prefix in ("발주모아", "CJ대한통운_발주서"):
+                for label, rows in (("일반", 1), ("합포", 4)):
+                    sheet = load_workbook(BytesIO(archive.read(f"{prefix} {label}.xlsx"))).active
+                    self.assertEqual(sheet.max_row, rows)
+
     def test_grades_reopened_and_extreme_small_is_empty(self):
         orders = cj.read_orders(source(*[dict(grade=g, memo="=1+1") for g in cj.GRADES]))
         groups = cj.preview(orders, [], {})

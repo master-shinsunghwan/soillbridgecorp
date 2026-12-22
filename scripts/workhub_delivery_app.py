@@ -12374,18 +12374,27 @@ HTML = r"""<!doctype html>
         <section id="cjReview" aria-label="CJ대한통운 운임 확인" hidden>
           <div class="cj-summary">
             <strong id="cjTotals" aria-live="polite"></strong>
+            <button id="cjReviewJoint" class="workspace-button" type="button" hidden>합포 확인</button>
             <label><input type="checkbox" id="cjPending">확인 필요만</label>
           </div>
           <div class="cj-grid" tabindex="0">
             <table>
               <thead><tr>
                 <th>상품명 / 원본 행</th><th>건수</th><th>주문수량</th><th>입수량</th>
-                <th>택배수량</th><th>운임</th><th>착불</th><th id="cjRemember">기준 저장</th>
+                <th>택배수량</th><th>운임</th><th>착불</th><th id="cjRemember">운임 저장</th>
               </tr></thead>
               <tbody></tbody>
             </table>
           </div>
         </section>
+        <dialog id="cjJointDialog" aria-labelledby="cjJointTitle">
+          <h3 id="cjJointTitle">합포 후보 확인</h3>
+          <div id="cjJointList"></div>
+          <footer>
+            <button class="workspace-button" type="button" id="cjJointNormal">모두 일반</button>
+            <button class="btn blue" type="button" id="cjJointApply">선택 승인</button>
+          </footer>
+        </dialog>
         <div id="templateUpload" style="display:none; margin-top:16px;">
           <label class="field-label" for="templateInput">양식 파일 선택</label>
           <label class="dropzone" for="templateInput">
@@ -26106,6 +26115,7 @@ ${kind} 안내드립니다.
     const parcelForm = cjOrders({
       modal, fileInput, fileLabel, dropSub, submitButton, notice, runUploadWithProgress,
       hideImportProgress, downloadWorkbookResponse, loadOrderDownloads,
+      saveDelay: CELL_EDITOR_AUTO_SAVE_DELAY_MS,
     });
 
     function openModal(mode) {
@@ -26380,12 +26390,27 @@ ${kind} 안내드립니다.
     }
 
     function requestCloseModal() {
+      if (parcelForm.saving()) {
+        parcelForm.flush().then(requestCloseModal).catch(async error => {
+          notice.textContent = error.message;
+          const discard = await requestAppConfirm({
+            kicker: "입수량 저장 실패",
+            title: "저장하지 않은 입수량을 버리고 닫을까요?",
+            message: error.message,
+            okText: "저장 없이 닫기",
+            cancelText: "계속 편집",
+          });
+          if (discard) closeModal();
+        });
+        return false;
+      }
       if (!confirmSaveBeforeLeaving("modal-close", requestCloseModal)) return false;
       closeModal();
       return true;
     }
 
     function closeModal() {
+      if (parcelForm.selected()) parcelForm.reset(false);
       closeLedgerCsPopup();
       closeLedgerFilter();
       modal.classList.remove("open");
@@ -28233,6 +28258,9 @@ ${kind} 안내드립니다.
     });
     fileInput.addEventListener("change", () => {
       dropMain.textContent = fileInput.files[0] ? fileInput.files[0].name : "파일을 선택하거나 여기에 올려주세요.";
+      if (currentMode === "lotte" && parcelForm.selected() && fileInput.files.length === 1) {
+        uploadForm.requestSubmit();
+      }
     });
     templateInput.addEventListener("change", () => {
       templateDropMain.textContent = templateInput.files[0] ? templateInput.files[0].name : "롯데택배 발주서 양식을 선택해주세요.";
@@ -30573,7 +30601,7 @@ def list_order_downloads() -> list[dict[str, str | int]]:
     return [_public_order_download(item) for item in keep]
 
 
-def cj_order_form(fields, user, *, preview):
+def cj_order_form(fields, user, *, preview, save_packs=False):
     upload = fields.get("file")
     if not isinstance(upload, tuple) or not upload[0].lower().endswith((".xlsx", ".xlsm")):
         raise ValueError("발주모아 원본 엑셀 파일을 선택해 주세요.")
@@ -30589,20 +30617,41 @@ def cj_order_form(fields, user, *, preview):
     admin = user.get("role") == "admin"
     connection = connect_db()
     try:
-        groups = workhub_cj_order.preview(orders, products, workhub_cj_order.saved_rules(connection))
-        # Bind the review to this upload and the pack sizes/rules used to show it.
-        version = hashlib.sha256(content + json.dumps(groups, sort_keys=True).encode()).hexdigest()
+        if save_packs:
+            # Serialize the version check and the write across staff sessions.
+            connection.execute("BEGIN IMMEDIATE")
+        rules = workhub_cj_order.saved_rules(connection)
+
+        def review():
+            packs = dict(connection.execute("SELECT product, pack FROM cj_pack_sizes"))
+            groups = workhub_cj_order.preview(orders, products, rules, packs)
+            version = hashlib.sha256(content + json.dumps(groups, sort_keys=True).encode()).hexdigest()
+            return groups, version
+
+        groups, version = review()
+        if (save_packs or not preview) and fields.get("version") != version:
+            raise ValueError("원본 또는 상품 기준이 변경됐습니다. 파일을 다시 선택해 주세요.")
+        if save_packs:
+            changes = json.loads(str(fields.get("packs", "{}")))
+            workhub_cj_order.save_packs(connection, groups, changes, user["username"])
+            groups, version = review()
+            connection.commit()
         if preview:
             return {"groups": groups, "version": version, "admin": admin,
+                    "candidates": workhub_cj_order.candidates(orders),
                     "grades": workhub_cj_order.GRADES, "catalog": bool(products)}
-        if fields.get("version") != version:
-            raise ValueError("원본 또는 상품 기준이 변경됐습니다. 파일을 다시 선택해 주세요.")
         choices = json.loads(str(fields.get("choices", "[]")))
         settings, updates = workhub_cj_order.reviewed(groups, choices, admin=admin)
-        filename = f"CJ대한통운_발주서_{datetime.now():%Y%m%d_%H%M%S}.xlsx"
+        approved = workhub_cj_order.approved_rows(
+            workhub_cj_order.candidates(orders), json.loads(str(fields.get("approved", "[]"))))
+        filename = (f"CJ대한통운_발주서_{datetime.now():%Y%m%d_%H%M%S}.zip" if approved
+                    else "CJ대한통운_발주서 일반.xlsx")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / filename
-            workhub_cj_order.export(orders, settings, LOTTE_TEMPLATE, path)
+            if approved:
+                workhub_cj_order.export_split(content, orders, approved, settings, LOTTE_TEMPLATE, path)
+            else:
+                workhub_cj_order.export(orders, settings, LOTTE_TEMPLATE, path)
             data = path.read_bytes()
             register_order_download(path, "CJ대한통운 발주서 변환")
         if updates:
@@ -45759,7 +45808,8 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                 return
             data = path.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.send_header("Content-Type", "application/zip" if path.suffix == ".zip" else
+                             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(filename)}")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
             self.send_header("Pragma", "no-cache")
@@ -47822,16 +47872,18 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 return
 
-            if self.path in ("/api/cj-order-preview", "/api/cj-order-form"):
+            if self.path in ("/api/cj-order-preview", "/api/cj-order-pack", "/api/cj-order-form"):
                 if not self.require_permission(user, "excel_upload", "엑셀 업로드"):
                     return
                 if not self.require_permission(user, "excel_download", "엑셀 다운로드"):
                     return
-                if self.path == "/api/cj-order-preview":
-                    self.send_json(cj_order_form(fields, user, preview=True))
+                if self.path != "/api/cj-order-form":
+                    self.send_json(cj_order_form(fields, user, preview=True,
+                                                 save_packs=self.path == "/api/cj-order-pack"))
                 else:
                     filename, data = cj_order_form(fields, user, preview=False)
-                    self.send_bytes(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    self.send_bytes(data, "application/zip" if filename.endswith(".zip") else
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                     download_name=filename)
                 return
 
