@@ -125,14 +125,27 @@ def draft(db, uid, data):
         "tax": 0 if kind in CASH else money(data, "tax"),
     }
     entry["gross"] = entry["quantity"] * entry["price"] + entry["tax"]
+    entry["balju_line"] = entry["balju_order"] = None
+    if "baljuLine" in data or "baljuOrder" in data:
+        if kind not in TRADES or not entry["sku_id"]:
+            raise Invalid("발주모아 전표는 품목을 지정한 매입·매출만 가능합니다.")
+        entry["balju_line"] = text(data, "baljuLine", 64)
+        entry["balju_order"] = text(data, "baljuOrder", 100)
+        if money(data, "baljuAmount", 1) != entry["gross"]:
+            raise Invalid("세액을 포함한 합계와 원본 상품금액이 다릅니다. 단가·세액을 확인하세요.")
+        if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND balju_line=%s
+                      AND state<>'discarded' AND reversal_id IS NULL""", (kind,entry["balju_line"])).fetchone():
+            raise Invalid("이미 등록된 발주모아 주문상품고유번호입니다. 초안과 확정 내역을 확인하세요.")
     if entry["gross"] > MAX_AMOUNT:
         raise Invalid("전표 합계는 1조원 미만으로 입력하세요.")
     validate(db, entry)
     db.execute("""
         INSERT INTO erp.ledger_entry
-        (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross, sku_id, movement_id)
+        (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross,
+         sku_id, movement_id, balju_line, balju_order)
         VALUES (%(id)s, %(kind)s, %(trade_date)s, %(party_id)s, %(book_id)s, %(target_id)s,
-                %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s, %(movement_id)s)""", entry)
+                %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s,
+                %(movement_id)s, %(balju_line)s, %(balju_order)s)""", entry)
 
 
 def price_basis(db, entry, data):

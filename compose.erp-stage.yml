@@ -1,0 +1,51 @@
+name: soilbridge-erp-stage
+services:
+  erp-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: workhub_stage
+      POSTGRES_USER: erp_stage_owner
+      POSTGRES_PASSWORD: ${STAGE_OWNER_PASSWORD:?required}
+    volumes:
+      - stage_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "erp_stage_owner", "-d", "workhub_stage"]
+      interval: 4s
+      timeout: 3s
+      retries: 20
+    networks: [isolated]
+  erp-init:
+    build: .
+    command: ["python", "/app/scripts/erp_stage.py", "init"]
+    environment:
+      WORKHUB_ERP_STAGE: isolated
+      PGPASSWORD: ${STAGE_OWNER_PASSWORD:?required}
+      STAGE_APP_PASSWORD: ${STAGE_APP_PASSWORD:?required}
+    depends_on:
+      erp-db:
+        condition: service_healthy
+    networks: [isolated]
+  erp-web:
+    build: .
+    command: ["python", "/app/scripts/erp_stage.py", "serve"]
+    environment:
+      WORKHUB_ERP_STAGE: isolated
+      PGPASSWORD: ${STAGE_APP_PASSWORD:?required}
+      WORKHUB_INITIAL_ADMIN_USERNAME: stage_admin
+      WORKHUB_INITIAL_ADMIN_PASSWORD: ${STAGE_LOGIN_PASSWORD:?required}
+      WORKHUB_SECRET_KEY: ${STAGE_WORKHUB_SECRET:?required}
+      WORKHUB_DATA_DIR: /stage-data
+    ports:
+      - "127.0.0.1:18765:8765"
+    volumes:
+      - stage_hub:/stage-data
+    depends_on:
+      erp-init:
+        condition: service_completed_successfully
+    networks: [isolated]
+networks:
+  isolated:
+    internal: true
+volumes:
+  stage_pg:
+  stage_hub:

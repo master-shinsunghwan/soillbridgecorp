@@ -36,8 +36,45 @@ def connect():
 def install():
     with connect() as db:
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
-                     "005_statements.sql"):
+                     "005_statements.sql", "006_balju.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
+
+
+def preflight():
+    """Check runtime dependencies, schema and grants without touching business rows."""
+    if not enabled():
+        raise Invalid("ERP 전용 DB 설정이 없습니다.")
+    import workhub_balju
+    import workhub_ledger
+    assets = [ROOT / "erp" / "index.html"] + [ROOT.parent / "static" / "erp" / name for name in
+              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js")]
+    if any(not f.is_file() or not f.stat().st_size for f in assets):
+        raise Invalid("ERP 화면 파일이 누락되었습니다.")
+    with connect() as db:
+        db.execute("SET TRANSACTION READ ONLY")
+        flags = db.execute("""SELECT rolsuper OR rolcreatedb OR rolcreaterole OR
+            has_schema_privilege('erp','CREATE') AS elevated FROM pg_roles WHERE rolname=current_user""").fetchone()
+        if flags["elevated"]:
+            raise Invalid("운영 앱용 제한 계정으로 점검하세요.")
+        db.execute("""SELECT e.balju_line,e.balju_order,e.movement_id,e.price_basis_id,e.sku_id,
+            v.available,f.moved_on,a.cash,r.document FROM erp.ledger_entry e,erp.stock v,
+            erp.fulfilment f,erp.ledger_activity a,erp.statement_revision r LIMIT 0""")
+        for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move",
+                     "cash_book","ledger_entry","statement_revision"):
+            perms = db.execute("""SELECT has_table_privilege(%s,'SELECT') AS read,
+                has_table_privilege(%s,'INSERT') AS write,has_table_privilege(%s,'UPDATE') AS modify,
+                has_table_privilege(%s,'DELETE') AS remove""", ("erp."+name,)*4).fetchone()
+            if not perms["read"] or not perms["write"] or perms["remove"] or (
+                    name in ("sku","stock_hold","reservation","ledger_entry") and not perms["modify"]):
+                raise Invalid("ERP 테이블 권한을 확인하세요. " + name)
+        valid = db.execute("""SELECT
+            has_column_privilege('erp.stock_key','id','UPDATE') AND
+            has_column_privilege('erp.stock_move','action_id','UPDATE') AND
+            has_sequence_privilege(pg_get_serial_sequence('erp.ledger_entry','serial'),'USAGE') AND
+            EXISTS (SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('erp.ledger_balju_once')
+                    AND indisunique AND indisvalid) AS ok""").fetchone()
+        if not valid["ok"]:
+            raise Invalid("ERP 시퀀스·잠금 권한과 발주모아 중복 방지 인덱스를 확인하세요.")
 
 
 def text(data, key, limit=80, optional=False):
@@ -238,12 +275,24 @@ def handle(handler, user, post=False):
     try:
         if post:
             origin = handler.headers.get("Origin")
+            upload = handler.path == "/api/erp/balju"
             if (handler.headers.get("X-Workhub-ERP") != "1" or
-                    handler.headers.get_content_type() != "application/json" or
+                    handler.headers.get_content_type() != ("application/octet-stream" if upload else "application/json") or
                     (origin and urlsplit(origin).netloc != handler.headers.get("Host"))):
                 handler.send_json({"error": "허용되지 않은 요청입니다."}, 403)
                 return
             size = int(handler.headers.get("Content-Length", 0))
+            if upload:
+                if ("erp_finance_view" not in rights or
+                        handler.headers.get("X-Workhub-Actor") != str(user["id"])):
+                    handler.send_json({"error": "금액 조회 권한과 로그인 계정을 확인하세요."}, 403)
+                    return
+                from workhub_balju import MAX_UPLOAD, parse_upload
+                if not 0 < size <= MAX_UPLOAD:
+                    raise Invalid("파일 크기는 8MB 이하여야 합니다.")
+                reports = parse_upload(handler.rfile.read(size))
+                handler.send_bytes(json.dumps(reports,ensure_ascii=False).encode(), "application/json; charset=utf-8")
+                return
             if not 0 < size <= 8192:
                 raise Invalid("요청 크기를 확인하세요.")
             data = json.loads(handler.rfile.read(size))
@@ -283,6 +332,16 @@ def handle(handler, user, post=False):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--init", action="store_true", required=True)
-    parser.parse_args()
-    install()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--init", action="store_true")
+    mode.add_argument("--check", action="store_true")
+    if parser.parse_args().init:
+        install()
+    else:
+        try:
+            preflight()
+        except Invalid as exc:
+            raise SystemExit(str(exc)) from None
+        except Exception as exc:
+            raise SystemExit("ERP 사전 점검 실패 · " + type(exc).__name__) from None
+        print("ERP 화면·스키마·앱 계정 권한 점검 통과")

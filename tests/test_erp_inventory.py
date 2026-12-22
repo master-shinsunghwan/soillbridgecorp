@@ -34,6 +34,19 @@ class Inventory(unittest.TestCase):
         cls.addClassCleanup(env.stop)
         erp.install()
         erp.install()
+        # Use the same limited runtime permissions as the isolated deployment.
+        from erp_stage import provision
+        runtime = "erp_app_" + uuid4().hex
+        password = uuid4().hex
+        with erp.connect() as db:
+            provision(db, runtime, password)
+        def remove_role():
+            with psycopg.connect(make_conninfo(DSN, dbname=name)) as owner:
+                owner.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(runtime)))
+            admin.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(runtime)))
+        cls.addClassCleanup(remove_role)
+        os.environ["WORKHUB_ERP_DSN"] = make_conninfo(DSN, dbname=name, user=runtime, password=password)
+        erp.preflight()
 
     def write(self, op, actor=1, **kw):
         with erp.connect() as db:
@@ -172,6 +185,21 @@ class Inventory(unittest.TestCase):
         self.entry("receipt", target=sale, book=book, price=99000, date="2026-02-02")
         self.assertEqual(balance(self.ledger_state(), sale), 0)
         self.quantity(100, 0, 0, 100)
+
+    def test_balju_source(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        data = dict(baljuLine=self.code, baljuOrder="ORD-001", baljuAmount=132000, sku=sku)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale", False, **dict(data,baljuAmount=131999))
+        initial = self.entry("sale", False, **data)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale", False, **data)
+        self.write("discard",entry=initial)
+        self.entry("sale", **data)
+        self.entry("purchase", **data)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale", False, **data)
+        self.quantity(100,0,0,100)
 
     def test_statement_history(self):
         sale = self.entry("sale", False)

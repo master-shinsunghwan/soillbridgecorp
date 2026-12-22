@@ -54,4 +54,18 @@
 <div class="buttons"><button type="button" id="compareClose">닫기</button><button type="submit" class="primary">합계·상세 대조</button></div>
 </form></dialog>
 <dialog id="reportDialog" aria-labelledby="reportTitle"></dialog>
+<dialog id="baljuDialog" aria-labelledby="baljuTitle">
+<h2 id="baljuTitle">발주모아 파일 확인</h2>
+<section>
+<p>주문 내역과 단가 엑셀을 함께 선택하거나 정산서 엑셀·일괄 ZIP을 선택하세요. Workhub 서버가 메모리에서 읽고 원본 파일은 저장하지 않습니다.</p>
+<input id="baljuFiles" type="file" multiple accept=".xlsx,.zip" aria-label="발주모아 파일">
+<p id="baljuStatus" role="status"></p>
+<div id="baljuChoices" hidden>
+<label>파일 유형<select id="baljuPicker"></select></label>
+<label>ERP 거래처<select id="baljuParty"></select></label>
+</div>
+<div id="baljuResult"></div>
+</section>
+<div class="buttons"><button id="baljuClose" type="button">닫기</button></div>
+</dialog>
 </body></html>

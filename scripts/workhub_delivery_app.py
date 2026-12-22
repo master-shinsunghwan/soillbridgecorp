@@ -46442,7 +46442,7 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                 self.send_json({"error": "로그인이 필요합니다."}, status=401)
                 return
 
-            if self.path == "/api/erp":
+            if self.path in ("/api/erp", "/api/erp/balju"):
                 workhub_erp.handle(self, user, post=True)
                 return
 
