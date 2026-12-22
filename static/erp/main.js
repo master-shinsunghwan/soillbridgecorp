@@ -1,0 +1,299 @@
+import * as lucide from "/lucide/dist/esm/lucide.js";
+
+const $ = id => document.getElementById(id);
+const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+  .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+const fmt = n => n.toLocaleString("ko-KR");
+const kst = date => new Date(new Date(date).getTime() + 32400000).toISOString().slice(0,16);
+const stamp = date => kst(date).slice(5).replace("T"," ");
+const labels = {stock:"재고관리", products:"품목대장", parties:"거래처", holds:"업체별 홀딩",
+  orders:"주문 · 출고", moves:"재고 수불부"};
+const icons = ["warehouse","package","briefcase-business","calendar-days","truck","clipboard-list"];
+const operations = {party:"거래처 추가",sku:"품목 추가",receive:"입고 등록",hold:"홀딩 요청",
+  approve:"홀딩 승인",release:"홀딩 해제",reserve:"주문예약",cancel:"예약 취소",
+  ship:"출고 확정",return:"반품 입고",inspect:"양품 전환"};
+const states = {pending:"승인 대기",approved:"확정",expired:"만료",released:"해제",used:"전환 완료"};
+const mobile = matchMedia("(max-width: 760px)");
+let db, stockById, records, selected, active = "stock", version = 0, request;
+const tabs = new Map();
+const view = () => tabs.get(active);
+const can = op => db.permissions.includes(op === "hold" ? "erp_hold" : "erp_manage");
+function button(label, attr, cls="") {
+  return `<button type="button" ${attr} class="${cls}">${escapeHTML(label)}</button>`;
+}
+function command(op, primary=false, label=operations[op]) {
+  return can(op) ? button(label,`data-op="${op}"`,primary ? "primary" : "") : "";
+}
+function go(key, query) {
+  if (!Object.hasOwn(labels,key)) return;
+  active = key;
+  if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
+  if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0});
+  $("search").value = view().query;
+  $("title").textContent = labels[active];
+  $("tabs").innerHTML = [...tabs.keys()].map(k => "<div>" +
+    button(labels[k],`data-tab="${k}"`,k===active?"active":"") +
+    (tabs.size>1 ? button("×",`data-close="${k}" aria-label="${labels[k]} 닫기"`,"close") : "")+"</div>").join("");
+  $("tabs").querySelector(".active")?.scrollIntoView({block:"nearest",inline:"nearest"});
+  $("tools").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.tab===active));
+  if (db) draw();
+}
+function table(headers, rows, withSelection=false) {
+  const th = headers.map(h=>`<th class="${h.startsWith(">")?"num":""}">${escapeHTML(h.replace(/^>/,""))}</th>`).join("");
+  const body = rows.map((r,i)=>{
+    const tr = withSelection ? `data-row="${i}" tabindex="0" class="${records[i]===selected?"selected":""}"` : "";
+    return `<tr ${tr}>`+r.map((v,j)=>{
+      const color = headers[j]===">판매가능" ? (v>0?"good":"low") : "";
+      return `<td class="${headers[j].startsWith(">")?"num":""} ${color}">${escapeHTML(typeof v==="number"?fmt(v):v)}</td>`;
+    }).join("")+"</tr>";
+  }).join("");
+  return `<table><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
+}
+const keyOf = r => r.id || r.action_id;
+const item = r => stockById.get(r.stock_id || r.id);
+const nameOf = r => item(r)?.name || r.name;
+const stockView = () => ["stock","products"].includes(active);
+function grid() {
+  const rows = records;
+  switch(active) {
+    case "parties": return [["거래처코드","거래처명",">홀딩 건수",">미출고 주문행"],rows.map(r=>[
+      r.code,r.name,db.holds.filter(h=>h.party_id===r.id&&h.status==="approved").length,
+      db.orders.filter(o=>o.party_id===r.id&&o.remaining).length])];
+    case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량","만료 (한국)","상태"],rows.map(r=>[
+      r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,stamp(r.expires_at),states[r.status]])];
+    case "orders": return [["주문행 번호","거래처","품목명","창고",">주문",">출고",">예약",">취소",">반품"],rows.map(r=>[
+      r.line_ref,r.party,nameOf(r),item(r).warehouse,r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned])];
+    case "moves": return [["일시 (한국)","처리","창고","품목명","거래처",">처리량",">실물 증감",">검수 증감","주문행"],rows.map(r=>[
+      stamp(r.created_at),operations[r.operation],item(r).warehouse,nameOf(r),r.party,r.quantity,r.delta,r.blocked_delta,r.line_ref])];
+    case "products": return [["품목코드","품목명","단위","창고",">안전재고",">실재고",">판매가능"],
+      rows.map(r=>[r.code,r.name,r.unit,r.warehouse,r.safety,r.actual,r.available])];
+    default: return [["품목코드","품목명","창고","단위",">실재고",">확정 홀딩",">출고예약",">검수",">안전",">판매가능"],
+      rows.map(r=>[r.code,r.name,r.warehouse,r.unit,r.actual,r.held,r.reserved,r.blocked,r.safety,r.available])];
+  }
+}
+function card(r,i) {
+  const s = item(r);
+  let title = nameOf(r), sub = "", value = "";
+  if (stockView()) {
+    sub = `${r.code} · ${r.warehouse} · 실물 ${fmt(r.actual)} · 홀딩 ${fmt(r.held)}`;
+    value = "가용 "+fmt(r.available)+r.unit;
+  } else if (active==="parties") {
+    sub=r.code;
+  } else if (active==="holds") {
+    sub=`${r.party} · 요청 ${r.quantity}${s.unit} · ${stamp(r.expires_at)}`;
+    value=states[r.status];
+  } else if (active==="orders") {
+    sub=`${r.party} · ${r.line_ref} · 출고 ${r.shipped}${s.unit}`;
+    value="예약 "+r.remaining+s.unit;
+  } else {
+    sub=stamp(r.created_at)+" · "+s.warehouse;
+    value=operations[r.operation]+" "+r.quantity+s.unit;
+  }
+  return `<button data-row="${i}" class="${selected===r?"active":""}"><span>${escapeHTML(title)}
+    <small>${escapeHTML(sub)}</small></span><b>${escapeHTML(value)}</b></button>`;
+}
+function detail(r) {
+  const s=item(r), info=t=>"<p>"+escapeHTML(t)+"</p>";
+  let desc="", actions="";
+  if(stockView()){
+    const holds=db.holds.filter(h=>h.stock_id===s.id && ["pending","approved"].includes(h.status));
+    desc=holds.length ? table(["업체별 홀딩",">요청",">확정 잔량","만료","상태"],holds.map(h=>
+      [h.party,h.quantity,h.status==="approved"?h.remaining:0,stamp(h.expires_at),states[h.status]])) :
+      info("이 창고에 유효한 홀딩 요청이 없습니다.");
+    actions=button("수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
+      command("reserve")+command("hold",true);
+  } else if(active==="parties"){
+    desc=info(r.code+"　"+r.name);
+    const related=db.holds.filter(h=>h.party_id===r.id);
+    desc+=related.length?table(["품목","창고",">요청","상태"],related.map(h=>[nameOf(h),item(h).warehouse,h.quantity,states[h.status]])):info("홀딩 내역 없음");
+    actions=button("홀딩 조회",'data-jump="holds"')+button("주문 조회",'data-jump="orders"');
+  } else if(active==="holds"){
+    desc=info(`${r.party}　·　${states[r.status]}　·　요청량 ${r.quantity}${s.unit}　·　${kst(r.expires_at).replace("T"," ")} 만료　·　${r.reason}`);
+    if(["pending","approved"].includes(r.status)) actions+=command("release");
+    if(r.status==="pending") {
+      if(r.requester!==db.actor) actions+=command("approve",true);
+      else desc+=info("다른 물류 관리자의 승인이 필요합니다.");
+    }
+    if(r.status==="approved") actions+=command("reserve",true,"주문 전환");
+  } else if(active==="orders"){
+    desc=info(`${r.line_ref}　·　${r.party}　·　${r.hold_id?"홀딩에서 전환":"일반 예약"}　·　미출고 ${r.remaining}　·　반품 가능 ${r.shipped-r.returned}`);
+    if(r.returned<r.shipped) actions+=command("return");
+    if(r.remaining) actions+=command("cancel")+command("ship",true);
+  } else {
+    desc=info(`${operations[r.operation]}　·　담당자 #${r.actor}　·　${r.note||"별도 메모 없음"}`);
+    actions=button("품목 재고",'data-jump="stock"');
+  }
+  const summary = s ? `<div class="summary"><strong>${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)}</strong>
+    <span>실물 ${fmt(s.actual)} − 홀딩 ${fmt(s.held)} − 예약 ${fmt(s.reserved)} − 검수 ${fmt(s.blocked)} − 안전 ${fmt(s.safety)}</span>
+    <b>판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</b></div>` : "";
+  return summary+desc+(actions?'<div class="buttons">'+actions+"</div>":"");
+}
+function draw(){
+  const v=view(), warehouses=[...new Set(db.stock.map(s=>s.warehouse))];
+  $("warehouse").hidden=active==="parties";
+  $("warehouse").innerHTML='<option value="">전체 창고</option>'+warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("");
+  $("warehouse").value=v.warehouse;
+  $("tree").innerHTML=Object.keys(labels).map(k=>button(labels[k],`data-tab="${k}"`,k===active?"active":"")).join("")+
+    "<h3>창고별 조회</h3>"+["",...warehouses].map(w=>button(w||"전체 창고",`data-wh="${escapeHTML(w)}"`,w===v.warehouse?"active":"")).join("");
+  const q=v.query.trim().toLowerCase();
+  records=(stockView()?db.stock:db[active]).filter(r=>{
+    const s=item(r);
+    return (!v.warehouse||!s||s.warehouse===v.warehouse)&&
+      [r.name,r.code,r.party,r.line_ref,r.note,s?.code,s?.name,operations[r.operation]].some(x=>x?.toLowerCase().includes(q));
+  });
+  selected=records.find(r=>keyOf(r)===v.id)||records[0];
+  v.id=selected?keyOf(selected):null;
+  $("commands").innerHTML=active==="parties"?command("party",true):
+    stockView()?command("party")+command("sku",true):button("재고 선택",'data-tab="stock"');
+  const [headers,rows]=grid();
+  $("list").innerHTML=records.length?table(headers,rows,true)+'<div class="cards">'+records.map(card).join("")+"</div>":
+    '<div class="empty">'+(db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>";
+  $("list").scrollTop=v.scroll;
+  $("detail").hidden=!selected;
+  $("detail").innerHTML=selected?detail(selected):"";
+  $("clock").textContent=`한국 시간 ${kst(db.asOf).replace("T"," ")} 기준　·　${records.length}건`+
+    (active==="moves"?"　·　최근 500건 범위":"");
+}
+function openEntry(op){
+  if(!db||!can(op)||$("dialog").open) return;
+  const r=selected, s=r&&item(r);
+  const input=(k,title,val="",type="text",max=80,required=true)=>
+    `<label>${title}<input name="${k}" type="${type}" value="${escapeHTML(val)}" maxlength="${max}"
+      ${type==="number"?'step="1" min="'+(k==="safety"?0:1)+'" max="99999999"':""} ${required?"required":""}></label>`;
+  let html="";
+  const requestKey=crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+  request={op,request:requestKey,actor:db.actor};
+  if(op==="party") html=input("code","거래처코드","","text",32)+input("name","거래처명");
+  else if(op==="sku") html=input("code","품목코드","","text",32)+input("name","품목명")+
+    input("unit","기본단위","개","text",10)+input("warehouse","창고",view().warehouse||"본창고","text",40)+
+    input("safety","안전재고",0,"number");
+  else {
+    request.stock=s.id;
+    html=`<p>${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)} · 판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</p>`;
+    if(active==="holds") request.hold=r.id;
+    if(active==="orders") request.order=r.id;
+    if(r.party) html+="<p>"+escapeHTML(r.party+"　"+(r.line_ref||"홀딩 잔여 "+r.remaining))+"</p>";
+    if(op==="hold"||op==="reserve"){
+      if(request.hold) request.party=r.party_id;
+      else {
+        if(!db.parties.length){$("notice").textContent="거래처를 먼저 등록하세요.";return;}
+        html+='<label>거래처<select name="party" required><option value="">선택</option>'+
+          db.parties.map(p=>`<option value="${p.id}">${escapeHTML(p.name)} · ${escapeHTML(p.code)}</option>`).join("")+"</select></label>";
+      }
+    }
+    if(op==="reserve") html+=input("line","주문행 번호","","text",64);
+    if(!["approve","release"].includes(op)) html+=input("qty","수량 ("+escapeHTML(s.unit)+")","","number");
+    if(op==="hold") html+=input("expiry","만료 (한국)",kst(Date.now()+86400000).slice(0,10)+"T17:00","datetime-local");
+    const required=["hold","receive","return"].includes(op);
+    html+=input("note",required?"필수 사유":"메모","","text",180,required);
+    const help={return:"회수 수량은 검수 대기로 입고됩니다.",inspect:"검수 대기 수량을 판매가능 재고로 전환합니다.",
+      cancel:"기한 내 유효한 원홀딩에서 전환한 예약은 해당 홀딩으로 돌아갑니다.",
+      approve:"승인하면 판매가능 재고에서 차감됩니다.",hold:"승인 전까지 판매가능 재고는 유지됩니다.",
+      reserve:request.hold?"이 업체의 홀딩 잔량에서 전환합니다.":"일반 판매가능 재고에서 예약합니다. 홀딩 전환은 업체별 홀딩에서 처리하세요."};
+    if(help[op]) html+="<p>"+help[op]+"</p>";
+  }
+  $("caption").textContent=operations[op];
+  $("fields").innerHTML=html;
+  $("save").textContent=["sku","party"].includes(op)?"등록":operations[op];
+  $("error").textContent="";
+  $("dialog").showModal();
+}
+async function api(data){
+  const res=await fetch("/api/erp",data?{method:"POST",headers:{"Content-Type":"application/json","X-Workhub-ERP":"1"},body:JSON.stringify(data)}:{cache:"no-store"});
+  if(res.status===401||res.status===403&& !data){
+    location.replace("/");throw new Error("접근 권한을 확인하세요.");
+  }
+  const result=await res.json();
+  if(!res.ok) throw new Error(result.error||"처리 결과를 확인하세요.");
+  return result;
+}
+async function refresh(message=""){
+  const current=++version;
+  try{
+    const result=await api();
+    if(version!==current)return;
+    if(db && db.actor!==result.actor){location.reload();return;}
+    $("user").textContent=result.name;
+    $("notice").classList.toggle("success",Boolean(message));
+    $("notice").textContent=message;
+    if(db&&JSON.stringify({...db,asOf:null})===JSON.stringify({...result,asOf:null})) {
+      db=result;
+      $("clock").textContent=$("clock").textContent.replace(/^한국 시간 .* 기준/,"한국 시간 "+kst(db.asOf).replace("T"," ")+" 기준");
+      return;
+    }
+    db=result;
+    stockById=new Map(db.stock.map(r=>[r.id,r]));
+    draw();
+  }catch(err){
+    if(version===current){
+      $("notice").classList.remove("success");
+      $("notice").textContent=(message?message+"　":"")+"조회 지연 · "+err.message;
+    }
+  }
+}
+$("entry").onsubmit=async e=>{
+  e.preventDefault();
+  if($("save").disabled)return;
+  const data={...request,...Object.fromEntries(new FormData(e.target))};
+  for(const k of ["safety","qty"]) if(k in data)data[k]=Number(data[k]);
+  $("save").disabled=$("dismiss").disabled=true;
+  try{
+    const result=await api(data);
+    $("dialog").close();
+    const next={party:"parties",sku:"products",hold:"holds",reserve:"orders",return:"stock"}[data.op];
+    if(next) go(next,data.code||data.line||"");
+    if(data.op==="hold") view().id=null;
+    if(data.op==="return") view().id=data.stock;
+    await refresh(result.duplicate?"이미 처리한 요청입니다.":operations[data.op]+" 완료");
+  }catch(err){$("error").textContent=err.message;}
+  finally{$("save").disabled=$("dismiss").disabled=false;}
+};
+$("dialog").oncancel=e=>{if($("save").disabled)e.preventDefault();};
+$("dismiss").onclick=()=>$("dialog").close();
+$("home").onclick=()=>{
+  if(window.opener&&!window.opener.closed){window.opener.focus();window.close();}
+  else location.assign(location.search.includes("mobile=1")?"/?layout=mobile":"/");
+};
+$("reload").onclick=()=>refresh();
+$("list").onscroll=()=>{view().scroll=$("list").scrollTop;};
+$("search").oninput=e=>{view().query=e.target.value;view().scroll=0;if(db)draw();};
+function filterWarehouse(w){
+  if(active==="parties")go("stock");
+  view().warehouse=w;view().scroll=0;if(db)draw();
+}
+$("warehouse").onchange=e=>filterWarehouse(e.target.value);
+document.addEventListener("click",e=>{
+  const el=e.target.closest("button,[data-row]");
+  if(!el)return;
+  const d=el.dataset;
+  if(d.tab)go(d.tab);
+  if(d.close){
+    tabs.delete(d.close);
+    go(active===d.close?[...tabs.keys()].at(-1):active);
+  }
+  if(d.wh!==undefined)filterWarehouse(d.wh);
+  if(d.row!==undefined){
+    selected=records[Number(d.row)];view().id=keyOf(selected);
+    $("list").querySelectorAll("[data-row]").forEach(a=>a.classList.toggle(a.tagName==="TR"?"selected":"active",a.dataset.row===d.row));
+    $("detail").innerHTML=detail(selected);
+    if(mobile.matches)$("detail").scrollIntoView({block:"nearest"});
+  }
+  if(d.jump)go(d.jump,active==="parties"?selected.name:item(selected).code);
+  if(d.op)openEntry(d.op);
+});
+document.addEventListener("keydown",e=>{
+  if($("dialog").open)return;
+  if(e.key==="Enter"&&e.target.matches("tr[data-row]"))e.target.click();
+  if(e.key==="F12"){e.preventDefault();$("search").focus();}
+  if(e.key==="F2"){
+    e.preventDefault();
+    (document.querySelector("#detail:not([hidden]) .primary")||document.querySelector("#commands .primary"))?.click();
+  }
+});
+$("tools").innerHTML=Object.keys(labels).map((key,i)=>
+  `<button data-tab="${key}"><i data-lucide="${icons[i]}"></i><span>${["재고","품목","거래처","홀딩","주문","수불"][i]}</span></button>`).join("");
+lucide.createIcons({icons:lucide});
+go("stock");
+refresh();
+setInterval(()=>{if(!document.hidden&&!$("dialog").open)refresh();},30000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!$("dialog").open)refresh();});

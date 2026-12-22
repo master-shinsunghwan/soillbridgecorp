@@ -42,6 +42,7 @@ import workhub_catalog
 import workhub_catalog_products
 import workhub_product_search
 import workhub_mobile
+import workhub_erp
 import workhub_product_search_export
 import workhub_proposal_routes
 import workhub_catalog_documents
@@ -203,6 +204,9 @@ PERMISSION_DEFINITIONS = (
     ("hermes_use", "헤르메스 사용", "AI 업무채팅 및 작업내역 조회"),
     ("hermes_automation", "헤르메스 자동화 요청", "AI 자동화 요청 생성"),
     ("hermes_admin", "헤르메스 관리자 설정", "Hermes Agent 연결 설정"),
+    ("erp_view", "ERP 조회", "전체 창고 재고와 거래처·수불 조회"),
+    ("erp_hold", "ERP 홀딩 요청", "재고 확보 요청 (ERP 조회 필요)"),
+    ("erp_manage", "ERP 물류 관리", "품목·거래처 등록, 홀딩 승인, 입출고 처리 (ERP 조회 필요)"),
 )
 ALL_PERMISSIONS = tuple(key for key, _, _ in PERMISSION_DEFINITIONS)
 DEFAULT_ROLE_PERMISSIONS = {
@@ -11172,6 +11176,7 @@ HTML = r"""<!doctype html>
         </button>
         <div class="nav-submenu"><button class="nav-subitem" data-open="management">일반</button><button class="nav-subitem" data-open="arrivalOrders">도착보장</button></div>
       </div>
+      __ERP_NAV__
       <div class="nav-group" id="ledgerNavGroup">
         <button class="nav-item" id="ledgerNavToggle" type="button" data-open="ledger" data-nav-tone="cs">
           <span class="nav-label"><i data-lucide="clipboard-check"></i> <span>CS 처리대장</span></span>
@@ -26781,6 +26786,16 @@ ${kind} 안내드립니다.
       }
     }
 
+    let erpWindow;
+    document.getElementById("erpOpen")?.addEventListener("click", () => {
+      if (!erpWindow || erpWindow.closed) {
+        erpWindow = window.open("", "soilbridgeERP", "popup,width=1480,height=920,resizable=yes");
+        if (!erpWindow) return window.location.assign("/erp");
+        if (erpWindow.location.href === "about:blank") erpWindow.location.replace("/erp");
+      }
+      erpWindow.focus();
+    });
+
     function openWorkspaceWindow(mode) {
       const url = new URL(window.location.href);
       url.searchParams.set("view", mode);
@@ -37025,6 +37040,12 @@ def render_app_html(user: dict[str, str]) -> str:
             "role": user.get("role", "user"),
         }, ensure_ascii=False))
         .replace("__LEAVE_NAV__", leave_nav)
+        .replace("__ERP_NAV__", (
+            '<div class="nav-group"><button class="nav-item" id="erpOpen" type="button" data-nav-tone="home">'
+            '<span class="nav-label"><i data-lucide="warehouse"></i><span>소일브릿지 ERP</span></span>'
+            '<i data-lucide="chevron-right"></i></button></div>'
+            if workhub_erp.enabled() and "erp_view" in permissions else ""
+        ))
         .replace("__HERMES_NAV__", hermes_nav)
         .replace("__SALES_REPORT_NAV__", sales_report_nav)
         .replace("__IMPORT_COST_NAV__", import_cost_nav)
@@ -45590,9 +45611,14 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             self.send_redirect("/login")
             return
 
+        if urlsplit(self.path).path in ("/erp", "/api/erp"):
+            workhub_erp.handle(self, user)
+            return
+
         if self.path == "/" or self.path.startswith("/?"):
             if workhub_mobile.is_mobile(self.path, self.headers):
-                self.send_bytes(workhub_mobile.home(STATIC_DIR, user, user_has_permission(user, "mail_send")),
+                self.send_bytes(workhub_mobile.home(STATIC_DIR, user, user_has_permission(user, "mail_send"),
+                                                    workhub_erp.enabled() and user_has_permission(user, "erp_view")),
                                 "text/html; charset=utf-8")
                 return
             self.send_bytes(render_app_html(user).encode("utf-8"), "text/html; charset=utf-8")
@@ -46410,6 +46436,10 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             user = self.current_user()
             if not user:
                 self.send_json({"error": "로그인이 필요합니다."}, status=401)
+                return
+
+            if self.path == "/api/erp":
+                workhub_erp.handle(self, user, post=True)
                 return
 
             if self.path.startswith("/api/proposal-request/"):

@@ -42,9 +42,12 @@ def is_mobile(path, headers):
     return bool(headers.get("Sec-CH-UA-Mobile") == "?1" or PHONE.search(headers.get("User-Agent", "")))
 
 
-def home(root, user, mail):
+def home(root, user, mail, erp=False):
     page = (root / "mobile" / "index.html").read_text(encoding="utf-8")
     return (page.replace("__CONTACTS__", "yes" if mail else "no")
+            .replace("<!-- ERP -->", '<a class="contact-link" href="/erp?mobile=1"><svg><use href="#box"/></svg>'
+                     '<span>소일브릿지 ERP<small>재고 조회 · 업체별 홀딩 · 주문예약</small></span>'
+                     '<svg><use href="#next"/></svg></a>' if erp else "")
             .replace("__UID__", str(int(user["id"])))
             .replace("__NAME__", escape(user.get("display_name") or user["username"]))).encode()
 
