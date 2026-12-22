@@ -200,6 +200,15 @@ class OperationsBrowserTests(unittest.TestCase):
                     page.locator('[data-order-execute="'+mode+'"]').click()
                     expect(page.locator("#modal")).to_be_visible()
                     self.assertTrue(page.locator("#modal").evaluate("e=>e.classList.contains('operations-surface')"))
+                    if mode=="lotte":
+                        expect(page.locator('#parcelCarrier [value="cj"]')).to_be_checked()
+                        expect(page.locator("#submitButton")).to_have_text("운임 확인")
+                        page.locator('#parcelCarrier [value="lotte"]').check()
+                        expect(page.locator("#submitButton")).to_have_text("엑셀 생성")
+                        page.locator("#closeModal").click()
+                        page.locator('[data-order-execute="lotte"]').click()
+                        expect(page.locator('#parcelCarrier [value="cj"]')).to_be_checked()
+                        expect(page.locator("#fileLabel")).to_have_text("발주모아 원본 선택")
                     if mode=="vehicle":
                         expect(page.locator("#vehicleFields")).to_be_visible()
                     else:

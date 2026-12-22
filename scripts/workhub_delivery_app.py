@@ -11577,7 +11577,7 @@ HTML = r"""<!doctype html>
                     <span class="order-exec-card-icon" aria-hidden="true" data-icon="▦"></span>
                     <div class="order-exec-title">택배 발주서 변환</div>
                   </div>
-                  <div class="order-exec-description">롯데택배 · CJ대한통운</div>
+                  <div class="order-exec-description">CJ대한통운 · 롯데택배</div>
                 </div>
                 <button class="workspace-button" type="button" data-order-execute="lotte">실행</button>
               </div>
@@ -12361,8 +12361,8 @@ HTML = r"""<!doctype html>
       <form id="uploadForm">
         <div id="parcelCarrier" hidden>
           <fieldset aria-label="택배사">
-            <label><input type="radio" name="parcelCarrier" value="lotte" checked>롯데택배</label>
-            <label><input type="radio" name="parcelCarrier" value="cj">CJ대한통운</label>
+            <label><input type="radio" name="parcelCarrier" value="cj" checked>CJ대한통운</label>
+            <label><input type="radio" name="parcelCarrier" value="lotte">롯데택배</label>
           </fieldset>
         </div>
         <label class="field-label" id="fileLabel">엑셀 파일 선택</label>
@@ -26188,8 +26188,6 @@ ${kind} 안내드립니다.
         dropSub.textContent = "출고송장 엑셀을 업로드하면 수하인별 송장번호 엑셀을 다운로드합니다.";
       } else if (mode === "lotte") {
         modalTitle.textContent = "택배 발주서 변환";
-        fileLabel.textContent = "주소일브릿지 원본 선택";
-        submitButton.textContent = "엑셀 생성";
         submitButton.className = "btn primary";
         deliveryOptions.style.display = "none";
         templateUpload.style.display = "none";
@@ -26200,7 +26198,6 @@ ${kind} 안내드립니다.
         messagePlaceholder.style.display = "none";
         fileInput.required = false;
         templateInput.required = false;
-        dropSub.textContent = "주소일브릿지 원본을 업로드하면 지정된 롯데택배 발주서 양식으로 출력합니다.";
       } else if (mode === "salesVendor") {
         modalTitle.textContent = "매입/매출별 테이터 정리(feat. 얼마에요)";
         fileLabel.textContent = "주소일브릿지 원본 선택";
@@ -26913,9 +26910,9 @@ ${kind} 안내드립니다.
       },
       lotte: {
         title: "택배 발주서 변환",
-        description: "롯데택배 · CJ대한통운",
+        description: "CJ대한통운 · 롯데택배",
         action: "택배 발주서 변환 실행",
-        note: "지정된 롯데택배 템플릿 형식으로 엑셀이 생성됩니다.",
+        note: "기본 양식: CJ대한통운",
         steps: ["택배사와 원본 엑셀을 선택합니다.", "운임을 확인합니다.", "택배 발주서를 다운로드합니다."],
       },
       salesVendor: {

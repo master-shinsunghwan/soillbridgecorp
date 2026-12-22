@@ -7,8 +7,8 @@ export function cjOrders({
   const pending = review.querySelector("#cjPending");
   const body = review.querySelector("tbody");
   const totals = review.querySelector("#cjTotals");
-  const lotte = carrier.querySelector('[value="lotte"]');
-  const selected = () => !carrier.hidden && !lotte.checked;
+  const cj = carrier.querySelector('[value="cj"]');
+  const selected = () => !carrier.hidden && cj.checked;
   let preview = null;
   let controls = [];
   let revision = 0;
@@ -31,7 +31,7 @@ export function cjOrders({
   function reset(enabled) {
     carrier.hidden = !enabled;
     carrier.querySelector("fieldset").disabled = !enabled;
-    lotte.checked = true;
+    cj.checked = true;
     resetReview();
   }
 
