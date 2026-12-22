@@ -24,7 +24,8 @@ const select = (key,label,items,id) => `<label>${label}<select required name="${
 const btn = (key,label,primary=false) =>
   `<button type="button" data-fin="${key}" class="${primary?"primary":""}">${label}</button>`;
 const partyLabel = p => p.name+" · "+p.code;
-const caption = r => (r.factor === -1 ? "취소 · " : "") + kinds[r.kind];
+const costs = {shipping:"배송비",fee:"수수료"};
+const caption = r => (r.factor === -1 ? "취소 · " : "") + kinds[r.kind]+(r.cost_type?" · "+costs[r.cost_type]:"");
 const sign = r => r.factor===-1 ? -1 : 1;
 
 export function ledgerUI({refresh,api,openParty}) {
@@ -32,7 +33,7 @@ export function ledgerUI({refresh,api,openParty}) {
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products;
   const isCash = () => mode==="cash";
   const canWrite = () => db.permissions.includes("erp_finance_write");
-  const balju=baljuUI(()=>db,source=>open("add",null,source));
+  const balju=baljuUI(()=>db,source=>open("add",null,source),api,refresh);
   function previousPrice(r){
     if(!r.sku_id || !trades.includes(r.kind))return;
     if(r.state==="posted")return entries.get(r.price_basis_id);
@@ -149,6 +150,8 @@ export function ledgerUI({refresh,api,openParty}) {
     const lines=[
       ["주문행",db.fulfilment?.find(m=>m.action_id===r.movement_id)?.line_ref],
       ["발주모아",r.balju_line&&r.balju_order+" · "+r.balju_line],
+      ["별도 거래 사유",r.separate_reason],
+      ["연결 전표",r.balju_link&&db.finance.entries.filter(e=>e.balju_link===r.balju_link).map(e=>e.reference).join(", ")],
       ["품목",products.get(r.sku_id)],
       ["이전 단가",r.sku_id&&trades.includes(r.kind)&&priceInfo(previousPrice(r),r.price)],
       ["거래일",r.trade_date],["적요",r.memo],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
@@ -160,7 +163,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(canWrite()){
       if(view.drafts) actions=btn("discard","초안 폐기")+btn("post","장부 확정",true);
       else if(!r.reversal_id){
-        actions=btn("reverse","전표 취소");
+        actions=r.balju_link?btn("unlink_balju","발주모아 연결 해제"):btn("reverse","전표 취소");
         if(r.remaining>0) actions+=(!r.movement_id||db.fulfilment?btn("credit","반품 감액"):"")+
           btn("settle",r.kind==="sale"?"수금 등록":"지급 등록",true);
       }
@@ -235,7 +238,7 @@ export function ledgerUI({refresh,api,openParty}) {
     const date=field("date","거래일","date",shipment?.moved_on||kstDate());
     const code=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
-    const action={book:"장부 등록",post:"장부 확정",reverse:"전표 취소",discard:"초안 폐기"}[op]||"초안 저장";
+    const action={book:"장부 등록",post:"장부 확정",reverse:"전표 취소",discard:"초안 폐기",unlink_balju:"연결 해제"}[op]||"초안 저장";
     let html="";
     if(op==="book"){
       html=field("name","장부 별칭","text","",40)+field("date","기초 기준일","date",kstDate())+
@@ -251,6 +254,8 @@ export function ledgerUI({refresh,api,openParty}) {
           [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free]),recoveries[0].action_id);
         html+=`<p>원전표 ${esc(r.reference)} · ${esc(r.party)} · 잔여 ${money(r.remaining)}원</p>`;
       }else if(!needsBook) html+=select("party","거래처",db.parties.map(p=>[p.id,partyLabel(p)]),view.scope);
+      if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType">'+
+        opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label><div id="priceInfo" hidden></div>';
       if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,b.name]),isCash()?view.scope:"");
@@ -260,6 +265,7 @@ export function ledgerUI({refresh,api,openParty}) {
         html+=field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+field("price","단가 (세별도)","number",connected?r.price:"")+
           field("tax","세액 (원)","number",0);
       }
+      if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label></div>';
       html+='<p id="gross"></p><p>수기 금액만 반영합니다. 재고 수량은 물류 화면에서 처리하세요.</p>';
     }else{
       payload.entry=r.id;
@@ -276,6 +282,12 @@ export function ledgerUI({refresh,api,openParty}) {
         if(basis&&basis.price!==r.price)html+='<label class="priceCheck"><input type="checkbox" required name="priceChecked" value="yes">단가 차이를 확인했습니다.</label>';
       }
       if(op==="post")html+="<p>확정 후에는 취소 전표로만 정정할 수 있습니다.</p>";
+      if(op==="unlink_balju"){
+        payload.link=r.balju_link;
+        const linked=db.finance.entries.filter(e=>e.balju_link===r.balju_link).map(e=>e.reference);
+        html+='<p class="baljuWarning">'+esc(r.balju_order)+" · "+esc(linked.join(", "))+
+          " 전체 연결이 해제됩니다. 금액과 재고는 유지됩니다.</p>"+field("reason","해제 사유","text","",160);
+      }
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
@@ -320,7 +332,25 @@ export function ledgerUI({refresh,api,openParty}) {
     $("moneyError").textContent="";
     form.oninput=()=>{
       if(!draft)return;
+      if(form.elements.costType){
+        const f=form.elements,charge=Boolean(f.costType.value);
+        f.sku.disabled=charge;
+        f.qty.readOnly=charge;
+        if(charge){f.sku.value="";f.qty.value="1";}
+      }
       const values=new FormData(form);
+      if(source){
+        const matches=db.finance.entries.filter(e=>e.kind===source.side&&!e.balju_line&&!e.reversal_id&&
+          e.sku_id===source.sku.id&&e.party_id===values.get("party")&&e.quantity<=source.row.qty&&
+          e.gross<=payload.baljuAmount&&Math.abs(Date.parse(e.trade_date)-Date.parse(values.get("date")))<=7*86400000);
+        const note=$("candidateNote");
+        note.hidden=!matches.length;
+        form.elements.separateReason.required=!!matches.length;
+        form.elements.separateReason.disabled=!matches.length;
+        note.querySelector("p").textContent="거래일 전후 7일 이내 기존 전표 후보 "+matches.length+"건 · "+
+          matches.slice(0,5).map(e=>e.reference+" "+money(e.gross)+"원").join(", ")+
+          ". 같은 거래면 창을 닫고 기존 전표를 연결하세요.";
+      }
       if(shipment)for(const key of ["party","sku","kind"])values.set(key,payload[key]);
       if(source)for(const key of ["sku","kind"])values.set(key,payload[key]);
       const number=k=>BigInt(/^\d{1,12}$/.test(values.get(k))?values.get(k):0);
@@ -361,7 +391,7 @@ export function ledgerUI({refresh,api,openParty}) {
       dialog.close();
       const next=data.op==="draft"?"초안 저장 완료 · 내용을 확인한 뒤 장부 확정을 눌러 주세요.":$("moneySubmit").textContent+" 완료";
       Object.assign(view,{drafts:data.op==="draft"||data.op==="discard",id:data.entry||data.request,
-        factor:data.op==="post"?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:""});
+        factor:["post","unlink_balju"].includes(data.op)?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:""});
       if(data.op==="cash_book")view.scope=data.request;
       if(data.op==="draft")view.scope=isCash()?data.book:data.party;
       await refresh(next);

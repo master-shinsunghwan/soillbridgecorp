@@ -186,6 +186,48 @@ class Inventory(unittest.TestCase):
         self.assertEqual(balance(self.ledger_state(), sale), 0)
         self.quantity(100, 0, 0, 100)
 
+    def test_link_split_and_unlink(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        source = dict(sku=sku, baljuLine=self.code, baljuOrder="O-1", baljuAmount=22000, qty=2)
+        first = self.entry("sale", sku=sku, qty=1, tax=1000)
+        second = self.entry("sale", False, sku=sku, qty=1, tax=1000)
+        body = dict(source, kind="sale", party=self.part, entries=[first,second])
+        with self.assertRaises(erp.Invalid):
+            self.write("link_balju",**body)
+        self.write("post",entry=second,basis=first)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale", False, tax=2000, **source)
+        for mismatch in (dict(entries=[first,first]),dict(party=str(uuid4())),dict(sku=str(uuid4())),
+                         dict(kind="purchase"),dict(qty=3),dict(baljuAmount=22001)):
+            with self.assertRaises(erp.Invalid):
+                self.write("link_balju",**dict(body,**mismatch))
+        before = self.ledger_state()["activity"]
+        key = str(uuid4())
+        self.write("link_balju",request=key,**body)
+        self.assertEqual(before,self.ledger_state()["activity"])
+        linked = [e for e in self.ledger_state()["entries"] if e["balju_line"]==self.code]
+        self.assertEqual(len(linked),2)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale",False,tax=2000,separateReason="새 거래",**source)
+        with self.assertRaises(erp.Invalid):
+            self.write("reverse",entry=first,date="2026-02-02",reason="정정")
+        with self.assertRaises(erp.Invalid):
+            self.write("unlink_balju",link=key,reason="")
+        self.write("unlink_balju",link=key,reason="잘못 연결")
+        self.assertFalse(any(e["balju_line"]==self.code for e in self.ledger_state()["entries"]))
+        self.assertEqual(before,self.ledger_state()["activity"])
+        self.entry("sale", False, tax=2000, separateReason="별도 납품", **source)
+        self.quantity(100,0,0,100)
+
+    def test_charges(self):
+        for bad in (dict(qty=2,costType="shipping"),dict(qty=1,costType="other")):
+            with self.assertRaises(erp.Invalid):
+                self.entry("sale",False,**bad)
+        key = self.entry("sale", costType="shipping",qty=1,price=3500,tax=0)
+        self.entry("purchase", costType="fee",qty=1,price=500,tax=0)
+        self.assertEqual(next(e["cost_type"] for e in self.ledger_state()["entries"] if str(e["id"])==key),"shipping")
+        self.quantity(100,0,0,100)
+
     def test_balju_source(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         data = dict(baljuLine=self.code, baljuOrder="ORD-001", baljuAmount=132000, sku=sku)

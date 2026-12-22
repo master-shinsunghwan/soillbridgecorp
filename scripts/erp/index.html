@@ -68,4 +68,16 @@
 </section>
 <div class="buttons"><button id="baljuClose" type="button">닫기</button></div>
 </dialog>
+<dialog id="linkDialog" aria-labelledby="linkTitle">
+<h2 id="linkTitle">발주모아 · 기존 전표 연결</h2>
+<section>
+<p id="linkSource"></p>
+<label>거래처<select id="linkParty"></select></label>
+<label>전표 검색<input type="search" id="linkSearch" placeholder="전표번호 · 주문행 · 적요 · 일자"></label>
+<div id="linkOptions"></div>
+<div id="linkTotals" role="status"></div>
+<p id="linkError" role="alert"></p>
+</section>
+<div class="buttons"><button id="linkClose">닫기</button><button id="linkSave" class="primary">선택 전표 연결</button></div>
+</dialog>
 </body></html>

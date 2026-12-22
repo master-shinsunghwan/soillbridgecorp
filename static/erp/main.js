@@ -253,7 +253,7 @@ async function refresh(message=""){
     if(db&&JSON.stringify({...db,asOf:null})===JSON.stringify({...result,asOf:null})) {
       db=result;
       $("clock").textContent=$("clock").textContent.replace(/^한국 시간 .* 기준/,"한국 시간 "+kst(db.asOf).replace("T"," ")+" 기준");
-      return;
+      return true;
     }
     const initial=!db;
     db=result;
@@ -267,6 +267,7 @@ async function refresh(message=""){
       return go(Object.keys(labels)[0]);
     }
     draw();
+    return true;
   }catch(err){
     if(version===current){
       $("notice").classList.remove("success");

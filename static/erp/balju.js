@@ -22,6 +22,7 @@ const identity=s=>String(s||"").trim().toUpperCase();
 export function audit(report,db,partyId){
   const side=report.side;
   const entries=new Map(db.finance.entries.map(e=>[e.id,e]));
+  const costs={shipping:0n,fee:0n};
   const events=[];
   for(const a of db.finance.activity){
     if(a.effective_on<report.start||a.effective_on>report.end)continue;
@@ -29,7 +30,12 @@ export function audit(report,db,partyId){
     if(e.party_id!==partyId||![side,side+"_return"].includes(e.kind))continue;
     const parent=e.target_id?entries.get(e.target_id):e;
     const sign=(e.kind===side?1:-1)*a.factor;
+    if(parent?.cost_type){
+      costs[parent.cost_type]+=BigInt(sign)*BigInt(e.gross);
+      continue;
+    }
     events.push({ref:e.reference,uid:parent?.balju_line,order:parent?.balju_order,
+      link:parent?.balju_link,original:e.kind===side&&a.factor===1,
       credit:sign<0,qty:sign*e.quantity,goods:sign*e.gross});
   }
   const key=r=>JSON.stringify([r.uid,r.order,r.credit]);
@@ -41,12 +47,14 @@ export function audit(report,db,partyId){
     const candidates=remaining.get(k);
     if(!checks.length&&r.uid){
       if(!candidates)checks.push("원장 연결 없음");
-      else if(candidates.length!==1)checks.push("원장 여러 건 · 확인 필요");
+      else if(candidates.length>1&&!candidates.every(e=>e.original&&e.link&&e.link===candidates[0].link))
+        checks.push("원장 여러 건 · 확인 필요");
       else{
-        const [e]=candidates;
+        const qty=candidates.reduce((sum,e)=>sum+e.qty,0);
+        const gross=candidates.reduce((sum,e)=>sum+BigInt(e.goods),0n);
         remaining.delete(k);
-        if(r.qty!==e.qty)checks.push("원장 수량 "+fmt(e.qty));
-        if(r.goods!==e.goods)checks.push("상품 차액 "+fmt(r.goods-e.goods)+"원");
+        if(r.qty!==qty)checks.push("원장 수량 "+fmt(qty));
+        if(BigInt(r.goods)!==gross)checks.push("상품 차액 "+fmt(BigInt(r.goods)-gross)+"원");
       }
     }
     return [r.row,r.event,r.uid||"—",r.order||"—",fmt(r.qty),fmt(r.goods),fmt(r.shipping),
@@ -57,10 +65,11 @@ export function audit(report,db,partyId){
       e.uid?"미대조 원장":"외부 번호 없는 전표"]);
   }
   const ledger=events.reduce((sum,e)=>sum+BigInt(e.goods),0n);
-  return {rows,issues,ledger,diff:BigInt(report.goods)-ledger,review:rows.filter(r=>r.at(-1)!=="상품 일치").length};
+  return {rows,issues,ledger,costs,shippingDiff:BigInt(report.shipping||0)-costs.shipping,
+    diff:BigInt(report.goods)-ledger,review:rows.filter(r=>r.at(-1)!=="상품 일치").length};
 }
 
-export function baljuUI(getDb,openDraft){
+export function baljuUI(getDb,openDraft,api,refresh){
   const dialog=el("baljuDialog"), files=el("baljuFiles"), picker=el("baljuPicker");
   const out=el("baljuResult"), note=el("baljuStatus"), party=el("baljuParty");
   let reports=[],generation=0;
@@ -117,9 +126,12 @@ export function baljuUI(getDb,openDraft){
       }
       const result=audit(report,db,party.value);
       const status=add(out,"p","ERP 상품 "+fmt(result.ledger)+"원　원본 − ERP "+fmt(result.diff)+
-        "원　확인할 행 "+result.review+"건　"+(result.issues.join(" · ")||"원본 합계 검산 통과"));
-      status.className=result.issues.length||result.review?"baljuWarning":"priceNote";
-      add(out,"small","정산기간 내 확정 전표 기준 · 상품은 세액 포함 금액으로 비교합니다. 배송비는 원본 안에서만 검산합니다.");
+        "원　상품 중 확인할 행 "+result.review+"건　"+(result.issues.join(" · ")||"원본 합계 검산 통과"));
+      status.className=result.issues.length||result.review||result.diff?"baljuWarning":"priceNote";
+      const charges=add(out,"p","ERP 배송비 "+fmt(result.costs.shipping)+"원　배송비 차액 "+
+        fmt(result.shippingDiff)+"원　별도 수수료 "+fmt(result.costs.fee)+"원");
+      charges.className=result.shippingDiff?"baljuWarning":"priceNote";
+      add(out,"small","정산기간 내 확정 전표 기준 · 차액은 원본에서 ERP를 뺀 값입니다. 수수료는 확인용이며 자동 차감하지 않습니다.");
       table(["행","구분","고유번호","주문번호","수량","상품","배송비","합계","확인"],result.rows);
       return;
     }
@@ -133,7 +145,9 @@ export function baljuUI(getDb,openDraft){
     const prices=group(reports.filter(f=>f.type==="prices").flatMap(f=>f.items),r=>r.uid);
     const skus=new Map(db.finance.products.map(p=>[identity(p.code),p]));
     const names=group(db.parties,p=>identity(p.name));
-    const existing=new Map(db.finance.entries.filter(e=>e.balju_line&&!e.reversal_id).map(e=>[e.kind+":"+e.balju_line,e]));
+    const existing=group(db.finance.entries.filter(e=>e.balju_line&&!e.reversal_id),e=>e.kind+":"+e.balju_line);
+    const available=group(db.finance.entries.filter(e=>e.state==="posted"&&!e.balju_line&&!e.reversal_id&&e.sku_id),
+      e=>e.kind+":"+e.sku_id);
     const canWrite=db.permissions.includes("erp_finance_write");
     add(out,"p","기존 수기 전표와 중복되지 않는지 확인하세요. 주문 내역과 단가를 함께 선택하면 거래처를 불러옵니다.");
     const rows=report.items.map(r=>{
@@ -146,22 +160,102 @@ export function baljuUI(getDb,openDraft){
       if(order&&(order.order!==r.order||identity(order.sku)!==identity(r.sku)||order.qty!==r.qty))
         checks.push("주문 정보 불일치");
       const action=side=>{
-        const old=existing.get(side+":"+r.uid);
-        if(old)return (old.state==="draft"?"초안 ":"확정 ")+old.reference;
-        if(!r[side].ok)return "단가·수량 확인";
-        if(!canWrite||checks.length)return "—";
         const company=order?.[side+"Name"]||(side==="sale"?r.seller:"");
         const candidates=names.get(identity(company))||[];
-        const button=document.createElement("button");
-        button.textContent=title[side]+" 초안";
-        button.onclick=()=>openDraft({row:r,side,sku,company,party:candidates.length===1?candidates[0].id:"",
-          date:order?.shipped||order?.ordered||""});
-        return button;
+        const old=existing.get(side+":"+r.uid);
+        if(old){
+          if(candidates.length===1&&candidates[0].id!==old[0].party_id)return "기존 전표 거래처 불일치";
+          if(old[0].balju_order!==r.order||old[0].sku_id!==sku?.id||
+              old.reduce((s,e)=>s+e.quantity,0)!==r.qty||old.reduce((s,e)=>s+e.gross,0)!==r[side].amount)
+            return "기존 전표와 원본 차이";
+          return (old[0].state==="draft"?"초안 ":"확정 ")+old.map(e=>e.reference).join(", ");
+        }
+        if(!r[side].ok)return "단가·수량 확인";
+        if(!canWrite||checks.length)return "—";
+        const source={row:r,side,sku,company,party:candidates.length===1?candidates[0].id:"",
+          date:order?.shipped||order?.ordered||""};
+        const controls=document.createElement("div");
+        controls.className="baljuActions";
+        const options=available.get(side+":"+sku.id);
+        if(options?.some(e=>!source.party||source.party===e.party_id))
+          add(controls,"button","기존 연결").onclick=()=>linkDialog(source,options);
+        add(controls,"button",title[side]+" 초안").onclick=()=>openDraft(source);
+        return controls;
       };
       return [r.row,r.uid,r.order,r.sku+" "+(sku?.name||""),r.qty,fmt(r.purchase.price),fmt(r.sale.price),
         checks.join(" · ")||(order?"주문 일치":"거래처 확인"),action("purchase"),action("sale")];
     });
     table(["행","고유번호","주문번호","품목","수량","매입단가","매출단가","확인","매입","매출"],rows);
+  }
+  function linkDialog(source,options){
+    const {row,side,sku,company}=source,db=getDb();
+    const modal=el("linkDialog"),selector=el("linkParty"),search=el("linkSearch");
+    const save=el("linkSave"),close=el("linkClose"),list=el("linkOptions"),err=el("linkError");
+    const refs=new Map((db.fulfilment||[]).map(m=>[m.action_id,m.line_ref]));
+    const selected=new Map();
+    el("linkSource").textContent=title[side]+" · "+(company||"거래처 확인")+" · "+row.order+" / "+row.uid+
+      "　"+sku.code+" "+sku.name+"　"+row.qty+sku.unit+" · "+fmt(row[side].amount)+"원";
+    selector.replaceChildren();
+    add(selector,"option","선택").value="";
+    db.parties.forEach(p=>add(selector,"option",p.name+" · "+p.code).value=p.id);
+    selector.value=source.party;
+    selector.disabled=Boolean(source.party);
+    search.value="";err.textContent="";
+    function totals(){
+      let qty=0,amount=0n;
+      for(const e of selected.values()){qty+=e.quantity;amount+=BigInt(e.gross);}
+      const diff=BigInt(row[side].amount)-amount;
+      save.disabled=selected.size<1||selected.size>100||qty!==row.qty||diff!==0n;
+      const panel=el("linkTotals");
+      panel.className=save.disabled?"baljuWarning":"priceNote";
+      panel.textContent="선택 "+selected.size+"건 · "+qty+sku.unit+" · "+fmt(amount)+"원　차이 "+
+        (row.qty-qty)+sku.unit+" / "+fmt(diff)+"원";
+    }
+    function choices(){
+      list.replaceChildren();
+      const q=identity(search.value);
+      for(const e of options){
+        if(e.party_id!==selector.value)continue;
+        const detail=[e.trade_date,e.reference,refs.get(e.movement_id),e.memo].filter(Boolean).join(" · ");
+        if(!selected.has(e.id)&&!identity(detail).includes(q))continue;
+        const line=add(list,"label","");
+        const tick=add(line,"input","");
+        tick.type="checkbox";tick.checked=selected.has(e.id);
+        add(line,"span",detail);
+        add(line,"strong",e.quantity+sku.unit+" · "+fmt(e.gross)+"원");
+        tick.onchange=()=>{
+          if(tick.checked)selected.set(e.id,e);else selected.delete(e.id);
+          totals();
+        };
+      }
+      if(!list.childElementCount)add(list,"p","선택 조건에 맞는 미연결 확정 전표가 없습니다.");
+      totals();
+    }
+    selector.onchange=()=>{selected.clear();choices();};
+    search.oninput=choices;
+    close.onclick=()=>modal.close();
+    save.onclick=async()=>{
+      if(save.disabled)return;
+      const request=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+      const controls=modal.querySelectorAll("input:enabled,select:enabled,button:enabled");
+      controls.forEach(c=>c.disabled=true);
+      modal.oncancel=e=>e.preventDefault();
+      try{
+        await api({op:"link_balju",actor:db.actor,request,kind:side,party:selector.value,sku:sku.id,
+          entries:[...selected.keys()],baljuLine:row.uid,baljuOrder:row.order,baljuAmount:row[side].amount,qty:row.qty});
+        modal.close();
+        if(!await refresh("기존 전표 연결 완료")){
+          clear();files.value="";
+          note.textContent="연결은 저장됐지만 원장을 갱신하지 못했습니다. 파일을 다시 선택하세요.";
+          return;
+        }
+        render();
+        note.textContent=row.order+" · "+selected.size+"건 연결 완료. 재고와 장부 금액은 그대로입니다.";
+      }catch(error){err.textContent=error.message;}
+      finally{controls.forEach(c=>c.disabled=false);modal.oncancel=null;}
+    };
+    modal.onclose=()=>{list.replaceChildren();selector.replaceChildren();search.oninput=selector.onchange=save.onclick=null;};
+    choices();modal.showModal();
   }
   picker.onchange=()=>{
     const report=reports[Number(picker.value)];
@@ -193,15 +287,19 @@ export function baljuUI(getDb,openDraft){
           batch.push({...report,file:file.name});
         }
       }
+      // A different workstation can link entries without changing balances.
+      // Wait for a fresh ledger, including when a manual refresh was still in flight.
+      if(!await refresh())throw Error("최신 원장을 불러오지 못했습니다. 파일을 다시 선택하세요.");
+      if(token!==generation)return;
       reports=batch;
       reports.forEach((r,i)=>add(picker,"option",(i+1)+". "+title[r.type]+" · "+(r.party||"")+
         " "+r.items.length+"행 · "+r.file).value=i);
       add(party,"option","선택").value="";
-      db.parties.forEach(p=>add(party,"option",p.name+" · "+p.code).value=p.id);
+      getDb().parties.forEach(p=>add(party,"option",p.name+" · "+p.code).value=p.id);
       el("baljuChoices").hidden=false;
       note.textContent="원본 "+reports.length+"개 · "+count+"행　확정 전표와 재고는 변경되지 않습니다.";
       picker.onchange();
-    }catch(error){if(token===generation){clear();note.textContent=error.message;}}
+    }catch(error){if(token===generation){clear();files.value="";note.textContent=error.message;}}
   };
   el("baljuClose").onclick=()=>dialog.close();
   dialog.onclose=()=>{clear();files.value="";};

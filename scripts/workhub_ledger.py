@@ -107,6 +107,34 @@ def check_limits(parent, entry, applied, returned, tax):
             raise Invalid("전량 반품 시 원거래의 세액을 모두 반영하세요.")
 
 
+def link_existing(db, uid, data):
+    """Only add a reference to posted rows. No new entry or movement."""
+    keys = data.get("entries")
+    if not isinstance(keys, list) or not 1 <= len(keys) <= 100:
+        raise Invalid("연결할 전표를 1~100건 선택하세요.")
+    ids = [ident({"id": key}, "id") for key in keys]
+    party, sku = ident(data, "party"), ident(data, "sku")
+    kind = text(data, "kind")
+    line, order = text(data, "baljuLine", 64), text(data, "baljuOrder", 100)
+    rows = db.execute("""SELECT * FROM erp.ledger_entry WHERE id=ANY(%s)
+                         ORDER BY id FOR UPDATE""", (ids,)).fetchall()
+    if len(rows) != len(ids) or kind not in TRADES or any(
+        r["kind"] != kind or r["state"] != "posted" or r["reversal_id"] or
+        r["party_id"] != party or r["sku_id"] != sku or r["balju_link"] or r["balju_line"]
+        for r in rows
+    ):
+        raise Invalid("같은 거래처·품목·구분의 미연결 확정 전표만 선택하세요.")
+    if (sum(r["quantity"] for r in rows) != number(data) or
+            sum(r["gross"] for r in rows) != money(data, "baljuAmount", 1)):
+        raise Invalid("선택한 전표의 수량과 세액 포함 합계가 원본과 일치해야 합니다.")
+    if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND balju_line=%s
+                     AND state<>'discarded' AND reversal_id IS NULL""", (kind,line)).fetchone():
+        raise Invalid("이미 연결한 주문상품입니다. 새로고침 후 확인하세요.")
+    db.execute("""UPDATE erp.ledger_entry SET balju_link=%s,
+        balju_line=CASE WHEN id=%s THEN %s END, balju_order=CASE WHEN id=%s THEN %s END
+        WHERE id=ANY(%s)""", (uid,ids[0],line,ids[0],order,ids))
+
+
 def draft(db, uid, data):
     kind = text(data, "kind")
     if kind not in TRADES | CASH | TARGET.keys():
@@ -125,6 +153,10 @@ def draft(db, uid, data):
         "tax": 0 if kind in CASH else money(data, "tax"),
     }
     entry["gross"] = entry["quantity"] * entry["price"] + entry["tax"]
+    entry["cost_type"] = data.get("costType") or None
+    if entry["cost_type"] and (entry["cost_type"] not in ("shipping","fee") or
+            kind not in TRADES or entry["quantity"] != 1 or entry["sku_id"] or entry["movement_id"]):
+        raise Invalid("배송비와 수수료는 품목 없이 수량 1로 별도 기장하세요.")
     entry["balju_line"] = entry["balju_order"] = None
     if "baljuLine" in data or "baljuOrder" in data:
         if kind not in TRADES or not entry["sku_id"]:
@@ -136,16 +168,23 @@ def draft(db, uid, data):
         if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND balju_line=%s
                       AND state<>'discarded' AND reversal_id IS NULL""", (kind,entry["balju_line"])).fetchone():
             raise Invalid("이미 등록된 발주모아 주문상품고유번호입니다. 초안과 확정 내역을 확인하세요.")
+        if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND party_id=%s AND sku_id=%s
+                AND trade_date BETWEEN %s::date-7 AND %s::date+7
+                AND balju_link IS NULL AND balju_line IS NULL AND reversal_id IS NULL
+                AND state<>'discarded' AND quantity<=%s AND gross<=%s LIMIT 1""",
+                (kind,entry["party_id"],entry["sku_id"],entry["trade_date"],entry["trade_date"],
+                 entry["quantity"],entry["gross"])).fetchone() and not text(data,"separateReason",160,True):
+            raise Invalid("기존 전표 후보가 있습니다. 기존 전표를 연결하거나 별도 거래 사유를 입력하세요.")
     if entry["gross"] > MAX_AMOUNT:
         raise Invalid("전표 합계는 1조원 미만으로 입력하세요.")
     validate(db, entry)
     db.execute("""
         INSERT INTO erp.ledger_entry
         (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross,
-         sku_id, movement_id, balju_line, balju_order)
+         sku_id, movement_id, balju_line, balju_order, cost_type)
         VALUES (%(id)s, %(kind)s, %(trade_date)s, %(party_id)s, %(book_id)s, %(target_id)s,
                 %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s,
-                %(movement_id)s, %(balju_line)s, %(balju_order)s)""", entry)
+                %(movement_id)s, %(balju_line)s, %(balju_order)s, %(cost_type)s)""", entry)
 
 
 def price_basis(db, entry, data):
@@ -193,7 +232,15 @@ def archive_statement(db, uid, data):
 
 def apply(db, uid, data):
     op = data["op"]
-    if op == "archive_statement":
+    if op == "link_balju":
+        link_existing(db, uid, data)
+    elif op == "unlink_balju":
+        link = ident(data, "link")
+        text(data, "reason", 160)
+        if not db.execute("""UPDATE erp.ledger_entry SET balju_link=NULL,balju_line=NULL,balju_order=NULL
+                          WHERE balju_link=%s""", (link,)).rowcount:
+            raise Invalid("이미 해제되었거나 대상이 변경되었습니다.")
+    elif op == "archive_statement":
         archive_statement(db, uid, data)
     elif op == "cash_book":
         db.execute("INSERT INTO erp.cash_book(id,name,opening_date,opening) VALUES (%s,%s,%s,%s)",
@@ -207,6 +254,8 @@ def apply(db, uid, data):
             # Serialize price history changes before looking up the latest posted document.
             get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (entry["sku_id"],))
         if op == "reverse":
+            if entry["balju_link"]:
+                raise Invalid("발주모아 연결을 먼저 해제하세요.")
             correction = day(data)
             if entry["state"] != "posted" or entry["reversal_id"] or correction < entry["trade_date"]:
                 raise Invalid("취소 대상 또는 취소 일자를 확인하세요.")
@@ -244,6 +293,7 @@ def read(db):
                CASE WHEN e.kind IN ('sale','purchase') AND e.state='posted' AND e.reversal_id IS NULL
                     THEN (e.gross-coalesce(paid.amount,0))::bigint END AS remaining,
                a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
+               a.payload->>'separateReason' AS separate_reason,
                row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id) AS price_order
         FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id
         LEFT JOIN erp.cash_book b ON b.id=e.book_id
@@ -253,6 +303,11 @@ def read(db):
         LEFT JOIN erp.action d ON d.id=e.decision_id
         LEFT JOIN erp.action r ON r.id=e.reversal_id
         WHERE e.state<>'discarded' ORDER BY e.serial DESC""").fetchall()
+    anchors = {e["balju_link"]: e for e in entries if e["balju_link"] and e["balju_line"]}
+    for entry in entries:
+        if entry["balju_link"]:
+            anchor = anchors[entry["balju_link"]]
+            entry.update(balju_line=anchor["balju_line"], balju_order=anchor["balju_order"])
     activity = db.execute("""
         SELECT a.id, a.factor, a.effective_on, a.ar, a.ap, a.cash,
                (sum(ar) OVER party_window)::text AS ar_balance,

@@ -14,3 +14,22 @@ if(changed.diff!==0n||changed.review!==1)throw Error("equal amount hides quantit
 if(audit({...report,items:[item]},db,"p").review!==1)throw Error("missing return");
 if(!audit({...report,items:[{...item,order:"other"},refund]},db,"p").review)throw Error("wrong order");
 console.log("PASS Balju paired sale, return, missing row, partner, quantity and order checks");
+
+const part={...entry,quantity:1,gross:10000,balju_link:"group"};
+const charge={party_id:"p",kind:"sale",quantity:1,cost_type:"shipping"};
+const entries=[{...part,id:"s1"},{...part,id:"s2"},{...charge,id:"h",gross:3500},
+  {...charge,id:"f",cost_type:"fee",gross:300},{...charge,id:"later",gross:900}];
+const activity=entries.map(({id})=>({id,effective_on:id==="later"?"2026-03-01":"2026-02-02",factor:1}));
+const split={...report,items:[item],goods:20000,shipping:3500};
+const compare=()=>audit(split,{finance:{entries,activity}},"p");
+const matched=compare();
+if(matched.review||matched.diff||matched.shippingDiff||matched.costs.fee!==300n)throw Error("split with costs");
+entries[1].balju_link="unrelated";
+if(!compare().review)throw Error("unrelated entries combined");
+entries[1].balju_link="group";
+entries.push({...credit,id:"return",target_id:"h",gross:3500});
+activity.push({id:"return",effective_on:"2026-02-03",factor:1});
+if(compare().shippingDiff!==3500n||compare().review||compare().diff)throw Error("shipping refund");
+activity.push({id:"return",effective_on:"2026-02-04",factor:-1});
+if(compare().shippingDiff||compare().review)throw Error("shipping correction");
+console.log("PASS linked splits, unrelated rows, fees, shipping refunds and corrections");

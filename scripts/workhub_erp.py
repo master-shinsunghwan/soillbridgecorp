@@ -8,7 +8,8 @@ from uuid import UUID
 
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
-FINANCE = {"cash_book", "draft", "post", "discard", "reverse", "archive_statement"}
+FINANCE = {"cash_book", "draft", "post", "discard", "reverse", "archive_statement",
+           "link_balju", "unlink_balju"}
 OPERATIONS = {
     **dict.fromkeys(FINANCE, "erp_finance_write"),
     "party": "erp_manage", "sku": "erp_manage", "receive": "erp_manage",
@@ -36,7 +37,7 @@ def connect():
 def install():
     with connect() as db:
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
-                     "005_statements.sql", "006_balju.sql"):
+                     "005_statements.sql", "006_balju.sql", "007_matching.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -56,7 +57,7 @@ def preflight():
             has_schema_privilege('erp','CREATE') AS elevated FROM pg_roles WHERE rolname=current_user""").fetchone()
         if flags["elevated"]:
             raise Invalid("운영 앱용 제한 계정으로 점검하세요.")
-        db.execute("""SELECT e.balju_line,e.balju_order,e.movement_id,e.price_basis_id,e.sku_id,
+        db.execute("""SELECT e.balju_line,e.balju_order,e.balju_link,e.cost_type,e.movement_id,e.price_basis_id,e.sku_id,
             v.available,f.moved_on,a.cash,r.document FROM erp.ledger_entry e,erp.stock v,
             erp.fulfilment f,erp.ledger_activity a,erp.statement_revision r LIMIT 0""")
         for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move",
