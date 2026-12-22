@@ -207,6 +207,8 @@ PERMISSION_DEFINITIONS = (
     ("erp_view", "ERP 조회", "전체 창고 재고와 거래처·수불 조회"),
     ("erp_hold", "ERP 홀딩 요청", "재고 확보 요청 (ERP 조회 필요)"),
     ("erp_manage", "ERP 물류 관리", "품목·거래처 등록, 홀딩 승인, 입출고 처리 (ERP 조회 필요)"),
+    ("erp_finance_view", "ERP 금액 조회", "거래처원장, 모든 수기 입출금 장부와 잔액 조회"),
+    ("erp_finance_write", "ERP 기장", "거래처·장부 등록, 거래 초안·확정·취소 (ERP 금액 조회 필요)"),
 )
 ALL_PERMISSIONS = tuple(key for key, _, _ in PERMISSION_DEFINITIONS)
 DEFAULT_ROLE_PERMISSIONS = {
@@ -37044,7 +37046,7 @@ def render_app_html(user: dict[str, str]) -> str:
             '<div class="nav-group"><button class="nav-item" id="erpOpen" type="button" data-nav-tone="home">'
             '<span class="nav-label"><i data-lucide="warehouse"></i><span>소일브릿지 ERP</span></span>'
             '<i data-lucide="chevron-right"></i></button></div>'
-            if workhub_erp.enabled() and "erp_view" in permissions else ""
+            if workhub_erp.enabled() and ("erp_view" in permissions or "erp_finance_view" in permissions) else ""
         ))
         .replace("__HERMES_NAV__", hermes_nav)
         .replace("__SALES_REPORT_NAV__", sales_report_nav)
@@ -45618,7 +45620,9 @@ class WorkhubHandler(BaseHTTPRequestHandler):
         if self.path == "/" or self.path.startswith("/?"):
             if workhub_mobile.is_mobile(self.path, self.headers):
                 self.send_bytes(workhub_mobile.home(STATIC_DIR, user, user_has_permission(user, "mail_send"),
-                                                    workhub_erp.enabled() and user_has_permission(user, "erp_view")),
+                                                    workhub_erp.enabled() and (
+                                                        user_has_permission(user, "erp_view") or
+                                                        user_has_permission(user, "erp_finance_view"))),
                                 "text/html; charset=utf-8")
                 return
             self.send_bytes(render_app_html(user).encode("utf-8"), "text/html; charset=utf-8")

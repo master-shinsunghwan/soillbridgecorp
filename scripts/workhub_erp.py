@@ -8,7 +8,9 @@ from uuid import UUID
 
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
+FINANCE = {"cash_book", "draft", "post", "discard", "reverse"}
 OPERATIONS = {
+    **dict.fromkeys(FINANCE, "erp_finance_write"),
     "party": "erp_manage", "sku": "erp_manage", "receive": "erp_manage",
     "approve": "erp_manage", "release": "erp_manage", "reserve": "erp_manage",
     "cancel": "erp_manage", "ship": "erp_manage", "return": "erp_manage",
@@ -33,7 +35,8 @@ def connect():
 
 def install():
     with connect() as db:
-        db.execute((ROOT / "erp" / "001_inventory.sql").read_text(encoding="utf8"))
+        for name in ("001_inventory.sql", "002_ledger.sql"):
+            db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
 def text(data, key, limit=80, optional=False):
@@ -66,12 +69,21 @@ def get(db, query, args):
     return row
 
 
-def snapshot(db):
+def snapshot(db, permissions=("erp_view",)):
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-    return {
+    result = {
         "asOf": datetime.now(KST).isoformat(timespec="seconds"),
-        "stock": db.execute("SELECT * FROM erp.stock ORDER BY warehouse,code").fetchall(),
         "parties": db.execute("SELECT * FROM erp.party ORDER BY name,code").fetchall(),
+        "stock": [], "holds": [], "orders": [], "moves": [],
+    }
+    if "erp_finance_view" in permissions:
+        import workhub_ledger
+        result["finance"] = workhub_ledger.read(db)
+    if "erp_view" not in permissions:
+        return result
+    return {
+        **result,
+        "stock": db.execute("SELECT * FROM erp.stock ORDER BY warehouse,code").fetchall(),
         "holds": db.execute("""
             SELECT h.*,p.name AS party,
               CASE WHEN state='released' THEN state WHEN remaining=0 THEN 'used'
@@ -104,6 +116,9 @@ def mutate(db, actor, data):
         if old["actor"] != actor or old["payload"] != data:
             raise Invalid("기존 요청과 내용이 다릅니다. 처리 결과를 먼저 확인하세요.")
         return {"duplicate": True}
+    if op in FINANCE:
+        import workhub_ledger
+        return workhub_ledger.apply(db, uid, data)
     if op == "party":
         db.execute("INSERT INTO erp.party(code,name) VALUES (%s,%s)",
                    (text(data, "code", 32).upper(), text(data, "name")))
@@ -204,7 +219,9 @@ def handle(handler, user, post=False):
     if not enabled():
         handler.send_json({"error": "ERP 전용 DB가 설정되지 않았습니다."}, 503)
         return
-    if not handler.require_permission(user, "erp_view", "ERP 조회"):
+    rights = set(user["permissions"])
+    if not rights.intersection(("erp_view", "erp_finance_view")):
+        handler.send_json({"error": "ERP 조회 권한이 없습니다."}, 403)
         return
     if not post and urlsplit(handler.path).path == "/erp":
         handler.send_bytes((ROOT / "erp" / "index.html").read_bytes(), "text/html; charset=utf-8")
@@ -226,17 +243,22 @@ def handle(handler, user, post=False):
             if not 0 < size <= 8192:
                 raise Invalid("요청 크기를 확인하세요.")
             data = json.loads(handler.rfile.read(size))
-            if not isinstance(data, dict) or text(data, "op") not in OPERATIONS:
+            if not isinstance(data, dict) or not isinstance(data.get("op"), str) or data["op"] not in OPERATIONS:
                 raise Invalid("요청 항목을 확인하세요.")
             if data.get("actor") != int(user["id"]):
                 raise Invalid("로그인 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
-            if not handler.require_permission(user, OPERATIONS[data["op"]], "ERP 처리"):
+            op = data["op"]
+            required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
+            if op == "party" and {"erp_finance_view","erp_finance_write"} <= rights:
+                required = {"erp_finance_view","erp_finance_write"}
+            if not required <= rights:
+                handler.send_json({"error": "이 작업을 처리할 권한이 없습니다."}, 403)
                 return
             with connect() as db:
                 result = mutate(db, int(user["id"]), data)
         else:
             with connect() as db:
-                result = snapshot(db)
+                result = snapshot(db, rights)
             result.update(actor=int(user["id"]), permissions=user["permissions"],
                           name=user.get("display_name") or user["username"])
         handler.send_bytes(json.dumps(result, default=str, ensure_ascii=False).encode(),
@@ -246,7 +268,7 @@ def handle(handler, user, post=False):
     except (ValueError, TypeError, RecursionError):
         handler.send_json({"error": "입력값을 확인하세요."}, 400)
     except psycopg.IntegrityError:
-        handler.send_json({"error": "중복된 코드·주문행 또는 유효하지 않은 참조입니다."}, 409)
+        handler.send_json({"error": "코드·주문행·장부명·전표번호가 중복되거나 참조가 유효하지 않습니다."}, 409)
     except psycopg.Error as exc:
         handler.log_error("ERP %s", type(exc).__name__)
         handler.send_json({"error": "ERP 연결이 지연됩니다. 처리 내역을 확인하고 다시 시도하세요."}, 503)

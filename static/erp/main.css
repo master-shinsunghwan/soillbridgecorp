@@ -51,6 +51,26 @@ label{display:grid;grid-template-columns:116px 1fr;align-items:center;margin:12p
 dialog input,dialog select{width:100%;padding:10px}
 dialog .buttons{background:#edf4fb;padding:14px 18px}
 dialog button{min-width:90px}#error{padding:0 18px 14px}
+.accounting #list,.accounting #detail,.accounting #bar{display:none}
+#finance:not([hidden]){display:flex;flex-direction:column;gap:7px;flex:1;min-height:0}
+.finbar,.period,.finlines{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.finbar .buttons{padding:0;margin-left:auto}
+.finbar select{max-width:235px}
+.period small{color:#49637e;margin-left:auto;font-size:13px}
+#totals{padding:10px 12px;background:#e0edfc;color:#164475;border:1px solid #c0d4eb;line-height:1.6}
+#totals b{color:#006b5d;font-size:16px}
+#finList,#finDetail{overflow:auto;border:1px solid var(--line);background:white}
+#finList{flex:1;min-height:95px}
+#finDetail{max-height:44%}
+#finList tbody tr{cursor:pointer}
+#finList tbody tr.selected{background:#2367ae;color:white}
+#finList tbody tr:not(.selected):hover{background:#e0edfb}
+.finlines{padding:10px 14px;gap:10px 24px;color:#415775;overflow-wrap:anywhere;border-bottom:1px solid #e0e7ed}
+.finlines strong{color:#122d4f}
+#moneyFields{padding:8px 18px;overflow-wrap:anywhere}
+#moneyFields p{color:#214f82}
+#moneyFields #gross{font-size:19px;font-weight:700;color:#006b5d}
+#moneyError{color:#a23a23;padding:0 18px}
 #fields p{line-height:1.6;color:#255b8c;overflow-wrap:anywhere}
 .cards{display:none}
 @media(max-width:1100px){aside{display:none}}
@@ -75,4 +95,16 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
  #detail table{font-size:13px}#detail td,#detail th{padding:8px}
  .summary{gap:9px}.summary strong,.summary b{width:100%}.summary b{font-size:20px;padding:12px}
  footer{border:0;padding:0 14px 18px}label{grid-template-columns:90px 1fr}
+ #tools button{font-size:11px;padding-inline:0}
+ #finList table{display:none}
+ #finList{flex:auto;max-height:30dvh;min-height:0}
+ #finList,#finDetail{border-radius:8px;border-color:#d5e0ed}
+ #finDetail{max-height:none;scroll-margin-bottom:85px}
+ .finbar{display:grid;grid-template-columns:minmax(0,1fr) auto}
+ .finbar .buttons{grid-column:1/-1;width:100%}
+ .period input{flex:1;width:0;padding:6px;font-size:13px}
+ .period small{display:none}
+ .finlines{gap:6px 16px;font-size:13px}
+ #totals{font-size:13px;border-radius:7px}
+ #totals b{font-size:14px}
 }

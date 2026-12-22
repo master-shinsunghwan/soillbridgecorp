@@ -1,0 +1,245 @@
+const kinds = {
+  sale:"매출", purchase:"매입", receipt:"수금", payment:"지급",
+  sale_return:"매출 반품", purchase_return:"매입 반품", income:"기타 입금", expense:"기타 출금"
+};
+const trades = ["sale","purchase"];
+const cash = ["receipt","payment","income","expense"];
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;")
+  .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
+const money = n => BigInt(n ?? 0).toLocaleString("ko-KR");
+const kstDate = () => new Date(Date.now()+32400000).toISOString().slice(0,10);
+const field = (key,label,type="text",value="",max=64) =>
+  `<label>${label}<input required name="${key}" type="${type}" value="${esc(value)}" maxlength="${max}"
+  ${type==="date"?'max="'+kstDate()+'"':""} ${type==="number"?
+    'step="1" min="'+(key==="opening"?-999999999999:key==="tax"?0:1)+'" max="'+(key==="qty"?99999999:999999999999)+'"':""}></label>`;
+const opts = (items,id) => items.map(([k,v]) =>
+  `<option value="${esc(k)}" ${id===k?"selected":""}>${esc(v)}</option>`).join("");
+const select = (key,label,items,id) => `<label>${label}<select required name="${key}">
+  <option value="">선택</option>${opts(items,id)}</select></label>`;
+const btn = (key,label,primary=false) =>
+  `<button type="button" data-fin="${key}" class="${primary?"primary":""}">${label}</button>`;
+const partyLabel = p => p.name+" · "+p.code;
+const caption = r => (r.factor === -1 ? "취소 · " : "") + kinds[r.kind];
+const sign = r => r.factor===-1 ? -1 : 1;
+
+export function ledgerUI({refresh,api,openParty}) {
+  const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
+  let db, mode, view, entries, all, rows, selected, writing, books, payload;
+  const isCash = () => mode==="cash";
+  const canWrite = () => db.permissions.includes("erp_finance_write");
+
+  function start(data,key,state){
+    db=data;mode=key;view=state;
+    entries=new Map(db.finance.entries.map(e=>[e.id,e]));
+    books=db.finance.books;
+    all=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
+    const options=isCash()?books.map(b=>[b.id,b.name]):db.parties.map(p=>[p.id,partyLabel(p)]);
+    view.scope ??= "";
+    view.from ??= "";
+    view.to ??= "";
+    const status=view.drafts?"draft":"posted";
+    area.innerHTML=`<div class="finbar">
+      <select id="finScope" aria-label="조회 대상"><option value="">${isCash()?"전체 장부":"전체 거래처"}</option>${opts(options,view.scope)}</select>
+      <select id="finState" aria-label="처리 상태">${opts([["posted","확정 내역"],["draft","미확정 초안"]],status)}</select>
+      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요" aria-label="장부 검색" value="${esc(view.query)}">
+      <button type="button" data-fin="refresh">새로고침</button>
+      <div class="buttons">${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
+        btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
+      </div>
+      <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
+        <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
+        ${btn("reset","초기화")}<small>한국 시간 · 원화 · 수기 장부</small></div>
+      <div id="totals"></div><div id="finList"></div><section id="finDetail"></section>`;
+    $("finScope").onchange=e=>{view.scope=e.target.value;listing();};
+    $("finState").onchange=e=>{view.drafts=e.target.value==="draft";listing();};
+    $("finSearch").oninput=e=>{view.query=e.target.value;listing();};
+    for(const id of ["from","to"]) $(id).onchange=e=>{view[id]=e.target.value;listing();};
+    $("finList").onscroll=()=>{view.scroll=$("finList").scrollTop;};
+    listing();
+  }
+
+  function listing(){
+    const acct=isCash(), q=view.query.trim().toLowerCase();
+    const source=view.drafts?db.finance.entries.filter(e=>e.state==="draft").map(e=>({...e,effective_on:e.trade_date})):all;
+    rows=source.filter(r=>(acct?!!r.book_id:!!r.party_id)&&
+      (!view.scope||view.scope===(acct?r.book_id:r.party_id))&&
+      (!view.from||r.effective_on>=view.from)&&(!view.to||r.effective_on<=view.to)&&
+      [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason].some(v=>v?.toLowerCase().includes(q)));
+    const sum=fn=>money(rows.reduce((s,r)=>s+BigInt(fn(r)),0n));
+    const sumBy=(a,b)=>sum(r=>sign(r)*r.gross*(r.kind===a?1:r.kind===b?-1:0));
+    const until=all.filter(a=>!view.to||a.effective_on<=view.to);
+    const book=books.find(b=>b.id===view.scope);
+    let summary;
+    if(view.drafts) summary="초안 "+rows.length+"건　·　확정할 때만 장부에 반영됩니다.";
+    else if(acct){
+      const balance=book?until.find(a=>a.book_id===book.id)?.book_balance??book.opening:null;
+      summary=`조회 입금 <b>${sum(r=>Math.max(0,r.cash))}</b>　출금 <b>${sum(r=>Math.max(0,-r.cash))}</b>`+
+        (book?`　기초(${book.opening_date}) ${money(book.opening)}　종료일 잔액 <b>${view.to&&view.to<book.opening_date?"개설 전":money(balance)}</b>`:"　장부를 고르면 잔액을 확인할 수 있습니다.");
+    } else {
+      const balances=until.filter(a=>a.party_id&&(!view.scope||a.party_id===view.scope));
+      const outstanding=k=>money(balances.reduce((s,a)=>s+BigInt(a[k]),0n));
+      summary=`조회 순매출 <b>${sumBy("sale","sale_return")}</b>　순매입 <b>${sumBy("purchase","purchase_return")}</b>
+       　종료일 미수 <b>${outstanding("ar")}</b>　미지급 <b>${outstanding("ap")}</b>`;
+    }
+    $("totals").innerHTML=summary;
+    const headings=["일자","전표번호","구분",acct?"장부":"거래처","적요",...(view.drafts?["합계"]:
+      acct?["입금","출금","장부 잔액"]:["미수 증감","미지급 증감","미수 잔액","미지급 잔액"])];
+    const cells=r=>[r.effective_on,r.reference,caption(r),acct?r.book:r.party,r.memo,...(view.drafts?[money(r.gross)]:
+      acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:
+      [r.ar?money(r.ar):"",r.ap?money(r.ap):"",money(r.ar_balance),money(r.ap_balance)])];
+    const list=$("finList");
+    if(!rows.length){
+      list.innerHTML='<div class="empty">'+(view.from&&view.to&&view.from>view.to?"조회 기간을 확인하세요.":
+        view.drafts?"확인할 초안이 없습니다.":acct&&!books.length?"장부 별칭과 기초잔액을 먼저 등록하세요.":"조회 기간과 조건에 해당하는 거래가 없습니다.")+"</div>";
+    }else{
+      list.innerHTML='<table><thead><tr>'+headings.map((v,i)=>`<th class="${i>=5?"num":""}">${v}</th>`).join("")+
+        '</tr></thead><tbody>'+rows.map((r,i)=>`<tr data-record="${i}" tabindex="0">`+
+          cells(r).map((v,j)=>`<td class="${j>=5?"num":""}">${esc(v)}</td>`).join("")+
+          "</tr>").join("")+"</tbody></table><div class='cards'>"+
+        rows.map((r,i)=>`<button data-record="${i}"><span>${esc(caption(r))} · ${esc(r.party||r.book)}
+          <small>${esc(r.effective_on)} · ${esc(r.reference)}</small></span><b>${money(view.drafts?r.gross:acct?r.cash:r.ar||r.ap)}원</b></button>`).join("")+"</div>";
+    }
+    list.scrollTop=view.scroll;
+    choose(Math.max(0,rows.findIndex(r=>r.id===view.id&&r.factor===view.factor)));
+    $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　"+rows.length+"건";
+  }
+
+  function choose(index){
+    selected=rows[index];
+    const out=$("finDetail");
+    out.hidden=!selected;
+    if(!selected){out.replaceChildren();return;}
+    view.id=selected.id;view.factor=selected.factor;
+    area.querySelectorAll("[data-record]").forEach(el=>el.classList.toggle(el.tagName==="TR"?"selected":"active",Number(el.dataset.record)===index));
+    const r=selected;
+    const lines=[
+      ["거래일",r.trade_date],["적요",r.memo],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
+      ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
+      ["공급가 계산",!r.book_id&&money(r.quantity)+" × "+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
+      ["현재 미결",r.remaining!=null&&money(r.remaining)+"원"],["취소",r.reversed_on&&r.reversed_on+" · "+r.reason]
+    ];
+    let actions="";
+    if(canWrite()){
+      if(view.drafts) actions=btn("discard","초안 폐기")+btn("post","장부 확정",true);
+      else if(!r.reversal_id){
+        actions=btn("reverse","전표 취소");
+        if(r.remaining>0) actions+=btn("credit","반품 감액")+btn("settle",r.kind==="sale"?"수금 등록":"지급 등록",true);
+      }
+    }
+    const links=db.finance.entries.filter(e=>e.target_id===r.id&&!e.reversal_id);
+    out.innerHTML=`<div class="summary"><strong>${esc(r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
+      <b>${money(sign(r)*r.gross)}원</b></div>
+      <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>
+      ${links.length?'<div class="finlines">연결 내역　'+links.map(e=>esc(e.reference)+" · "+kinds[e.kind]+" "+money(e.gross)+"원"+(e.state==="draft"?" (초안)":"")).join("　")+"</div>":""}
+      <div class="buttons">${actions}</div>`;
+  }
+  function open(op) {
+    if(!canWrite()||dialog.open) return;
+    if(op==="party")return openParty();
+    const r=selected;
+    const connected=op==="settle"||op==="credit";
+    const choices=connected?[op==="credit"?r.kind+"_return":r.kind==="sale"?"receipt":"payment"]:
+      isCash()?["income","expense"]:trades;
+    const draft=["add","settle","credit"].includes(op);
+    const needsBook=op==="settle"||op==="add"&&isCash();
+    const noBook=needsBook&&!books.length;
+    if(noBook){
+      $("notice").textContent="입출금 장부에서 장부를 먼저 등록하세요.";
+      $("notice").classList.remove("success");return;
+    }
+    const date=field("date","거래일","date",kstDate());
+    const code=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+    payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
+    const action={book:"장부 등록",post:"장부 확정",reverse:"전표 취소",discard:"초안 폐기"}[op]||"초안 저장";
+    let html="";
+    if(op==="book"){
+      html=field("name","장부 별칭","text","",40)+field("date","기초 기준일","date",kstDate())+
+        field("opening","기초잔액","number",0)+"<p>계좌번호 대신 구분할 수 있는 별칭을 입력하세요. 등록 즉시 기초잔액에 반영됩니다.</p>";
+    } else if(draft){
+      if(!needsBook&&!db.parties.length){
+        $("notice").textContent="거래처를 먼저 추가하세요.";return;
+      }
+      html=date+'<label>거래 구분<select name="kind">'+opts(choices.map(k=>[k,kinds[k]]),choices[0])+'</select></label>';
+      if(connected){
+        Object.assign(payload,{target:r.id,party:r.party_id});
+        html+=`<p>원전표 ${esc(r.reference)} · ${esc(r.party)} · 잔여 ${money(r.remaining)}원</p>`;
+      }else if(!needsBook) html+=select("party","거래처",db.parties.map(p=>[p.id,partyLabel(p)]),view.scope);
+      if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,b.name]),isCash()?view.scope:"");
+      html+=field("reference","전표번호")+field("memo","품목 · 적요","text",connected?r.memo:"",160);
+      if(needsBook) html+=field("price","금액 (원)","number",connected?r.remaining:"");
+      else {
+        html+=field("qty","수량","number",1)+field("price","단가 (세별도)","number",connected?r.price:"")+
+          field("tax","세액 (원)","number",0);
+      }
+      html+='<p id="gross"></p><p>수기 금액만 반영합니다. 재고 수량은 물류 화면에서 처리하세요.</p>';
+    }else{
+      payload.entry=r.id;
+      html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
+        <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
+        <p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`;
+      if(op==="reverse")html+=field("date","취소일","date",kstDate())+field("reason","취소 사유","text","",160)+
+        "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
+      if(op==="post")html+="<p>확정 후에는 취소 전표로만 정정할 수 있습니다.</p>";
+    }
+    $("moneyTitle").textContent=draft?"수기 거래 입력":action;
+    $("moneyFields").innerHTML=html;
+    $("moneySubmit").textContent=action;
+    $("moneyError").textContent="";
+    form.oninput=()=>{
+      if(!draft)return;
+      const values=new FormData(form);
+      const number=k=>BigInt(/^\d{1,12}$/.test(values.get(k))?values.get(k):0);
+      $("gross").textContent="합계 "+money((needsBook?1n:number("qty"))*number("price")+number("tax"))+"원";
+    };
+    form.oninput();
+    dialog.showModal();
+  }
+
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(writing)return;
+    const data={...payload,...Object.fromEntries(new FormData(form))};
+    for(const k of ["qty","price","tax","opening"]) if(k in data){
+      if(!/^-?\d{1,12}$/.test(data[k])){
+        $("moneyError").textContent="수량과 금액은 정수로 입력하세요.";
+        return;
+      }
+      data[k]=Number(data[k]);
+    }
+    writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
+    try{
+      await api(data);
+      dialog.close();
+      const next=data.op==="draft"?"초안 저장 완료 · 내용을 확인한 뒤 장부 확정을 눌러 주세요.":$("moneySubmit").textContent+" 완료";
+      Object.assign(view,{drafts:data.op==="draft"||data.op==="discard",id:data.entry||data.request,
+        factor:data.op==="post"?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:""});
+      if(data.op==="cash_book")view.scope=data.request;
+      if(data.op==="draft")view.scope=isCash()?data.book:data.party;
+      await refresh(next);
+    }catch(err){$("moneyError").textContent=err.message;}
+    finally{writing=$("moneySubmit").disabled=$("moneyClose").disabled=false;}
+  };
+  dialog.oncancel=e=>{if(writing)e.preventDefault();};
+  $("moneyClose").onclick=()=>dialog.close();
+  area.onclick=e=>{
+    const node=e.target.closest("[data-record],[data-fin]");
+    if(!node)return;
+    if(node.dataset.record!==undefined){
+      choose(Number(node.dataset.record));
+      if(matchMedia("(max-width:760px)").matches)$("finDetail").scrollIntoView({block:"nearest"});
+      return;
+    }
+    const op=node.dataset.fin;
+    if(op==="refresh")return refresh();
+    if(op==="reset"){
+      Object.assign(view,{scope:"",from:"",to:"",query:"",scroll:0});
+      return start(db,mode,view);
+    }
+    open(op);
+  };
+  area.onkeydown=e=>{
+    if(e.key==="Enter"&&e.target.matches("tr[data-record]"))e.target.click();
+  };
+  return {start, open};
+}

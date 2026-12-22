@@ -46,7 +46,7 @@ def home(root, user, mail, erp=False):
     page = (root / "mobile" / "index.html").read_text(encoding="utf-8")
     return (page.replace("__CONTACTS__", "yes" if mail else "no")
             .replace("<!-- ERP -->", '<a class="contact-link" href="/erp?mobile=1"><svg><use href="#box"/></svg>'
-                     '<span>소일브릿지 ERP<small>재고 조회 · 업체별 홀딩 · 주문예약</small></span>'
+                     '<span>소일브릿지 ERP<small>재고 · 홀딩 · 거래처원장 · 입출금 장부</small></span>'
                      '<svg><use href="#next"/></svg></a>' if erp else "")
             .replace("__UID__", str(int(user["id"])))
             .replace("__NAME__", escape(user.get("display_name") or user["username"]))).encode()

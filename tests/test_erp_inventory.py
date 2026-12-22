@@ -125,5 +125,99 @@ class Inventory(unittest.TestCase):
         self.quantity(100, 0, 0, 100)
 
 
+    def ledger_state(self):
+        with erp.connect() as db:
+            snap = erp.snapshot(db, ["erp_finance_view"])
+            self.assertEqual(snap["stock"], [])
+            self.assertNotIn("finance", self.state())
+            return snap["finance"]
+
+    def book(self, opening=0):
+        key = str(uuid4())
+        self.write("cash_book", request=key, name=self.code, date="2026-01-01", opening=opening)
+        return key
+
+    def entry(self, kind, post=True, **values):
+        key = str(uuid4())
+        data = dict(request=key, kind=kind, reference=key, memo="거래 확인", party=self.part,
+                    date="2026-02-01", price=10000, qty=12, tax=12000)
+        self.write("draft", **dict(data, **values))
+        if post:
+            self.write("post", entry=key)
+        return key
+
+    def test_ledger_sides_partial_and_reverse(self):
+        book = self.book(2940000)
+        sale = self.entry("sale", False)
+        buy = self.entry("purchase", price=7000, qty=10, tax=0)
+        self.assertFalse(any(str(a["id"]) == sale for a in self.ledger_state()["activity"]))
+        self.write("post", entry=sale)
+        self.entry("sale_return", target=sale, qty=3, tax=3000)
+        payment = self.entry("receipt", target=sale, book=book, price=60000)
+        pay = self.entry("payment", target=buy, book=book, price=20000)
+        snap = self.ledger_state()
+        def balance(s, k):
+            return next(e["remaining"] for e in s["entries"] if str(e["id"]) == k)
+        self.assertEqual(balance(snap, sale), 39000)
+        self.assertEqual(balance(snap, buy), 50000)
+        self.assertEqual(next(b["balance"] for b in snap["books"] if str(b["id"]) == book), "2980000")
+        last = next(a for a in snap["activity"] if str(a["id"]) == pay)
+        self.assertEqual((last["ar_balance"],last["ap_balance"]), ("39000","50000"))
+        with self.assertRaises(erp.Invalid):
+            self.write("reverse", entry=sale, date="2026-02-02", reason="취소")
+        self.write("reverse", entry=payment, date="2026-02-02", reason="수금 착오")
+        self.assertEqual(balance(self.ledger_state(), sale), 99000)
+        with self.assertRaises(erp.Invalid):
+            self.entry("receipt", target=sale, book=book, price=99000, date="2026-02-01")
+        self.entry("receipt", target=sale, book=book, price=99000, date="2026-02-02")
+        self.assertEqual(balance(self.ledger_state(), sale), 0)
+        self.quantity(100, 0, 0, 100)
+
+    def test_same_day_repost_order(self):
+        book = self.book()
+        sale = self.entry("sale")
+        old = self.entry("receipt", target=sale, book=book, price=132000)
+        self.write("reverse", entry=old, date="2026-02-01", reason="수금 착오")
+        new = self.entry("receipt", target=sale, book=book, price=125000)
+        rows = [r for r in self.ledger_state()["activity"] if str(r["id"]) in (old, new)]
+        self.assertEqual([(str(r["id"]), r["ar_balance"], r["book_balance"]) for r in rows],
+                         [(new, "7000", "125000"), (old, "132000", "0"), (old, "0", "132000")])
+
+    def test_ledger_overallocation_and_wrong_side(self):
+        book = self.book()
+        sale = self.entry("sale")
+        with self.assertRaises(erp.Invalid):
+            self.entry("payment", target=sale, book=book, price=1000)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale_return", target=sale, qty=13, tax=0)
+        keys = [self.entry("receipt", False, target=sale, book=book, price=90000) for _ in range(2)]
+        barrier = threading.Barrier(2)
+        def post(k):
+            barrier.wait(timeout=3)
+            try:
+                self.write("post", entry=k)
+                return True
+            except erp.Invalid:
+                return False
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(post, keys)), 1)
+        snap = self.ledger_state()
+        self.assertEqual(next(e["remaining"] for e in snap["entries"] if str(e["id"])==sale),42000)
+
+    def test_book_and_draft_rules(self):
+        book = self.book()
+        old = self.entry("income", False, book=book, price=1000)
+        self.write("discard", entry=old)
+        with self.assertRaises(erp.Invalid):
+            self.write("post", entry=old)
+        with self.assertRaises(erp.Invalid):
+            self.entry("expense", book=book, date="2025-12-31", price=100)
+        with self.assertRaises(erp.Invalid):
+            self.entry("income", book=book, price=True)
+        self.entry("income", book=book, price=500)
+        self.entry("expense", book=book, price=50)
+        self.assertEqual(next(b["balance"] for b in self.ledger_state()["books"] if str(b["id"])==book),"450")
+
+
 if __name__ == "__main__":
     unittest.main()

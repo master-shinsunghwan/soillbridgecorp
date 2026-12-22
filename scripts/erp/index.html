@@ -18,6 +18,7 @@
 <div id="bar"><input id="search" type="search" aria-label="검색" placeholder="품목명 · 코드 · 거래처 검색">
 <select aria-label="창고" id="warehouse"></select><button id="reload">새로고침</button><div id="commands"></div></div>
 <p id="notice" role="status">장부를 불러오는 중입니다.</p>
+<section id="finance" hidden></section>
 <div id="list"></div>
 <section id="detail"></section>
 </article>
@@ -27,5 +28,10 @@
 <h2 id="caption"></h2><div id="fields"></div>
 <p id="error" role="alert"></p>
 <div class="buttons"><button type="button" id="dismiss">취소</button><button class="primary" id="save">저장</button></div>
+</form></dialog>
+<dialog id="moneyDialog"><form id="moneyForm">
+<h2 id="moneyTitle"></h2><div id="moneyFields"></div>
+<p id="moneyError" role="alert"></p>
+<div class="buttons"><button type="button" id="moneyClose">닫기</button><button class="primary" id="moneySubmit">저장</button></div>
 </form></dialog>
 </body></html>

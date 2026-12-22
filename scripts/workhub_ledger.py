@@ -1,0 +1,163 @@
+"""Manual AR/AP and cash ledgers. All writes share the inventory action transaction."""
+from datetime import date, datetime
+
+from workhub_erp import Invalid, KST, get, ident, number, text
+
+TARGET = {"receipt": "sale", "payment": "purchase",
+          "sale_return": "sale", "purchase_return": "purchase"}
+CASH = {"receipt", "payment", "income", "expense"}
+TRADES = {"sale", "purchase"}
+MAX_AMOUNT = 999_999_999_999
+
+
+def money(data, key, minimum=0):
+    amount = data.get(key)
+    if type(amount) is not int or not minimum <= amount <= MAX_AMOUNT:
+        raise Invalid("금액은 허용 범위의 원 단위 정수로 입력하세요.")
+    return amount
+
+
+def day(data):
+    try:
+        value = date.fromisoformat(text(data, "date", 10))
+    except ValueError:
+        raise Invalid("거래일을 확인하세요.") from None
+    if value > datetime.now(KST).date():
+        raise Invalid("미래 일자로 등록할 수 없습니다.")
+    return value
+
+
+def validate(db, entry):
+    """Lock the original document before counting committed applications."""
+    if entry["book_id"]:
+        book = get(db, "SELECT opening_date FROM erp.cash_book WHERE id=%s", (entry["book_id"],))
+        if entry["trade_date"] < book["opening_date"]:
+            raise Invalid("기초잔액 기준일보다 이른 거래입니다.")
+    if not entry["target_id"]:
+        return
+    parent = get(db, "SELECT * FROM erp.ledger_entry WHERE id=%s FOR UPDATE", (entry["target_id"],))
+    if (parent["state"] != "posted" or parent["reversal_id"] or
+            parent["kind"] != TARGET[entry["kind"]] or parent["party_id"] != entry["party_id"]):
+        raise Invalid("거래처와 매입·매출 방향이 일치하는 유효한 원전표를 선택하세요.")
+    if entry["trade_date"] < parent["trade_date"]:
+        raise Invalid("원거래보다 이른 일자로 배정할 수 없습니다.")
+    # A backdated application must fit every subsequent balance, including reversed payments.
+    totals = db.execute("""
+        SELECT effective_on, sum(a.factor*e.gross) AS applied,
+               sum(a.factor*e.quantity) FILTER (WHERE e.kind IN ('sale_return','purchase_return')) AS returned,
+               sum(a.factor*e.tax) AS tax
+        FROM erp.ledger_activity a JOIN erp.ledger_entry e ON e.id=a.id
+        WHERE a.target_id=%s GROUP BY effective_on ORDER BY effective_on""", (parent["id"],))
+    applied = returned = tax = 0
+    for row in totals:
+        if row["effective_on"] > entry["trade_date"]:
+            check_limits(parent, entry, applied, returned, tax)
+        applied += row["applied"]
+        returned += row["returned"] or 0
+        tax += row["tax"]
+    check_limits(parent, entry, applied, returned, tax)
+
+
+def check_limits(parent, entry, applied, returned, tax):
+    if applied + entry["gross"] > parent["gross"]:
+        raise Invalid("해당 일자 이후의 미결 잔액을 초과합니다. 전표와 기배정 내역을 확인하세요.")
+    if entry["kind"].endswith("_return"):
+        if entry["price"] != parent["price"] or returned + entry["quantity"] > parent["quantity"]:
+            raise Invalid("반품 단가 또는 수량이 원거래 범위를 벗어납니다.")
+        if tax + entry["tax"] > parent["tax"]:
+            raise Invalid("반품 세액이 원거래 세액을 초과합니다.")
+        if returned + entry["quantity"] == parent["quantity"] and tax + entry["tax"] != parent["tax"]:
+            raise Invalid("전량 반품 시 원거래의 세액을 모두 반영하세요.")
+
+
+def draft(db, uid, data):
+    kind = text(data, "kind")
+    if kind not in TRADES | CASH | TARGET.keys():
+        raise Invalid("지원하지 않는 거래 구분입니다.")
+    entry = {
+        "id": uid, "kind": kind, "trade_date": day(data),
+        "party_id": None if kind in ("income", "expense") else ident(data, "party"),
+        "book_id": ident(data, "book") if kind in CASH else None,
+        "target_id": ident(data, "target") if kind in TARGET else None,
+        "reference": text(data, "reference", 64),
+        "memo": text(data, "memo", 160),
+        "quantity": 1 if kind in CASH else number(data),
+        "price": money(data, "price", 1),
+        "tax": 0 if kind in CASH else money(data, "tax"),
+    }
+    entry["gross"] = entry["quantity"] * entry["price"] + entry["tax"]
+    if entry["gross"] > MAX_AMOUNT:
+        raise Invalid("전표 합계는 1조원 미만으로 입력하세요.")
+    validate(db, entry)
+    db.execute("""
+        INSERT INTO erp.ledger_entry
+        (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross)
+        VALUES (%(id)s, %(kind)s, %(trade_date)s, %(party_id)s, %(book_id)s, %(target_id)s,
+                %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s)""", entry)
+
+
+def apply(db, uid, data):
+    op = data["op"]
+    if op == "cash_book":
+        db.execute("INSERT INTO erp.cash_book(id,name,opening_date,opening) VALUES (%s,%s,%s,%s)",
+                   (uid, text(data, "name", 40), day(data), money(data, "opening", -MAX_AMOUNT)))
+    elif op == "draft":
+        draft(db, uid, data)
+    else:
+        entry = get(db, "SELECT * FROM erp.ledger_entry WHERE id=%s FOR UPDATE", (ident(data, "entry"),))
+        if op == "reverse":
+            correction = day(data)
+            if entry["state"] != "posted" or entry["reversal_id"] or correction < entry["trade_date"]:
+                raise Invalid("취소 대상 또는 취소 일자를 확인하세요.")
+            # Child operations serialize on the same parent as posting.
+            if entry["target_id"]:
+                get(db, "SELECT id FROM erp.ledger_entry WHERE id=%s FOR UPDATE", (entry["target_id"],))
+            if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE target_id=%s
+                    AND (state='draft' OR (state='posted' AND (reversed_on IS NULL OR reversed_on>%s)))""",
+                          (entry["id"], correction)).fetchone():
+                raise Invalid("연결된 입출금·반품 초안과 확정 건을 먼저 정리하세요. 취소 일자도 확인하세요.")
+            db.execute("""UPDATE erp.ledger_entry SET reversal_id=%s,reversed_on=%s,reason=%s WHERE id=%s""",
+                       (uid, correction, text(data, "reason", 160), entry["id"]))
+        else:
+            if entry["state"] != "draft" or op not in ("post", "discard"):
+                raise Invalid("처리 가능한 초안이 아닙니다.")
+            if op == "post":
+                validate(db, entry)
+            db.execute("UPDATE erp.ledger_entry SET state=%s,decision_id=%s WHERE id=%s",
+                       ("posted" if op == "post" else "discarded", uid, entry["id"]))
+    return {"saved": True}
+
+
+def read(db):
+    books = db.execute("""
+        SELECT b.*, (b.opening + coalesce(sum(a.cash),0))::text AS balance
+        FROM erp.cash_book b LEFT JOIN erp.ledger_activity a ON b.id=a.book_id
+        GROUP BY b.id ORDER BY b.name""").fetchall()
+    entries = db.execute("""
+        WITH paid AS (
+          SELECT target_id, sum(gross) AS amount FROM erp.ledger_entry
+          WHERE state='posted' AND reversal_id IS NULL AND target_id IS NOT NULL GROUP BY target_id
+        )
+        SELECT e.*, p.name AS party,p.code AS party_code,b.name AS book,t.reference AS target,
+               CASE WHEN e.kind IN ('sale','purchase') AND e.state='posted' AND e.reversal_id IS NULL
+                    THEN (e.gross-coalesce(paid.amount,0))::bigint END AS remaining,
+               a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by
+        FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id
+        LEFT JOIN erp.cash_book b ON b.id=e.book_id
+        LEFT JOIN erp.ledger_entry t ON t.id=e.target_id
+        LEFT JOIN paid ON paid.target_id=e.id
+        JOIN erp.action a ON a.id=e.id
+        LEFT JOIN erp.action d ON d.id=e.decision_id
+        LEFT JOIN erp.action r ON r.id=e.reversal_id
+        WHERE e.state<>'discarded' ORDER BY e.serial DESC""").fetchall()
+    activity = db.execute("""
+        SELECT a.id, a.factor, a.effective_on, a.ar, a.ap, a.cash,
+               (sum(ar) OVER party_window)::text AS ar_balance,
+               (sum(ap) OVER party_window)::text AS ap_balance,
+               (b.opening+sum(cash) OVER book_window)::text AS book_balance
+        FROM erp.ledger_activity a LEFT JOIN erp.cash_book b ON b.id=a.book_id
+        JOIN erp.action act ON act.id=a.action_id
+        WINDOW party_window AS (PARTITION BY party_id ORDER BY effective_on, act.created_at, act.id),
+               book_window AS (PARTITION BY book_id ORDER BY effective_on, act.created_at, act.id)
+        ORDER BY effective_on DESC, act.created_at DESC, act.id DESC""").fetchall()
+    return {"books": books, "entries": entries, "activity": activity}

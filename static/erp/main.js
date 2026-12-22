@@ -1,4 +1,5 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
+import {ledgerUI} from "./ledger.js";
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -6,9 +7,15 @@ const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replace
 const fmt = n => n.toLocaleString("ko-KR");
 const kst = date => new Date(new Date(date).getTime() + 32400000).toISOString().slice(0,16);
 const stamp = date => kst(date).slice(5).replace("T"," ");
-const labels = {stock:"재고관리", products:"품목대장", parties:"거래처", holds:"업체별 홀딩",
+const inventoryLabels = {stock:"재고관리", products:"품목대장", parties:"거래처", holds:"업체별 홀딩",
   orders:"주문 · 출고", moves:"재고 수불부"};
-const icons = ["warehouse","package","briefcase-business","calendar-days","truck","clipboard-list"];
+const financeLabels = {ledger:"거래처원장", cash:"입출금 장부"};
+const labels = {};
+const icons = {stock:"warehouse",products:"package",parties:"briefcase-business",holds:"calendar-days",
+  orders:"truck",moves:"clipboard-list",ledger:"file-spreadsheet",cash:"circle-dollar-sign"};
+const short = {stock:"재고",products:"품목",parties:"거래처",holds:"홀딩",orders:"주문",moves:"수불",ledger:"원장",cash:"입출금"};
+const inFinance = () => Object.hasOwn(financeLabels,active);
+const ledger = ledgerUI({refresh,api,openParty:()=>openEntry("party")});
 const operations = {party:"거래처 추가",sku:"품목 추가",receive:"입고 등록",hold:"홀딩 요청",
   approve:"홀딩 승인",release:"홀딩 해제",reserve:"주문예약",cancel:"예약 취소",
   ship:"출고 확정",return:"반품 입고",inspect:"양품 전환"};
@@ -17,7 +24,8 @@ const mobile = matchMedia("(max-width: 760px)");
 let db, stockById, records, selected, active = "stock", version = 0, request;
 const tabs = new Map();
 const view = () => tabs.get(active);
-const can = op => db.permissions.includes(op === "hold" ? "erp_hold" : "erp_manage");
+const can = op => (op==="party" && db.finance && db.permissions.includes("erp_finance_write")) ||
+  db.permissions.includes(op === "hold" ? "erp_hold" : "erp_manage");
 function button(label, attr, cls="") {
   return `<button type="button" ${attr} class="${cls}">${escapeHTML(label)}</button>`;
 }
@@ -130,6 +138,16 @@ function detail(r) {
 }
 function draw(){
   const v=view(), warehouses=[...new Set(db.stock.map(s=>s.warehouse))];
+  $("finance").hidden=!inFinance();
+  document.querySelector("article").classList.toggle("accounting",inFinance());
+  document.querySelector("aside h3").textContent=inFinance()?"장부 · 물류":"재고물류";
+  $("search").value=v.query;
+  if(inFinance()){
+    $("tree").innerHTML=Object.keys(labels).map(k=>button(labels[k],`data-tab="${k}"`,k===active?"active":"")).join("");
+    $("list").replaceChildren();
+    $("detail").replaceChildren();
+    return ledger.start(db,active,v);
+  }
   $("warehouse").hidden=active==="parties";
   $("warehouse").innerHTML='<option value="">전체 창고</option>'+warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("");
   $("warehouse").value=v.warehouse;
@@ -212,7 +230,7 @@ async function refresh(message=""){
   try{
     const result=await api();
     if(version!==current)return;
-    if(db && db.actor!==result.actor){location.reload();return;}
+    if(db && (db.actor!==result.actor||String(db.permissions)!==String(result.permissions))){location.reload();return;}
     $("user").textContent=result.name;
     $("notice").classList.toggle("success",Boolean(message));
     $("notice").textContent=message;
@@ -221,8 +239,17 @@ async function refresh(message=""){
       $("clock").textContent=$("clock").textContent.replace(/^한국 시간 .* 기준/,"한국 시간 "+kst(db.asOf).replace("T"," ")+" 기준");
       return;
     }
+    const initial=!db;
     db=result;
     stockById=new Map(db.stock.map(r=>[r.id,r]));
+    if(initial){
+      if(db.permissions.includes("erp_view"))Object.assign(labels,inventoryLabels);
+      if(db.finance)Object.assign(labels,financeLabels);
+      $("tools").innerHTML=Object.keys(labels).map(key=>
+        `<button data-tab="${key}"><i data-lucide="${icons[key]}"></i><span>${short[key]}</span></button>`).join("");
+      lucide.createIcons({icons:lucide});
+      return go(Object.keys(labels)[0]);
+    }
     draw();
   }catch(err){
     if(version===current){
@@ -241,7 +268,7 @@ $("entry").onsubmit=async e=>{
     const result=await api(data);
     $("dialog").close();
     const next={party:"parties",sku:"products",hold:"holds",reserve:"orders",return:"stock"}[data.op];
-    if(next) go(next,data.code||data.line||"");
+    if(next && !inFinance()) go(next,data.code||data.line||"");
     if(data.op==="hold") view().id=null;
     if(data.op==="return") view().id=data.stock;
     await refresh(result.duplicate?"이미 처리한 요청입니다.":operations[data.op]+" 완료");
@@ -255,9 +282,10 @@ $("home").onclick=()=>{
   else location.assign(location.search.includes("mobile=1")?"/?layout=mobile":"/");
 };
 $("reload").onclick=()=>refresh();
-$("list").onscroll=()=>{view().scroll=$("list").scrollTop;};
-$("search").oninput=e=>{view().query=e.target.value;view().scroll=0;if(db)draw();};
+$("list").onscroll=()=>{if(view()&&!inFinance())view().scroll=$("list").scrollTop;};
+$("search").oninput=e=>{if(!view())return;view().query=e.target.value;view().scroll=0;draw();};
 function filterWarehouse(w){
+  if(!view())return;
   if(active==="parties")go("stock");
   view().warehouse=w;view().scroll=0;if(db)draw();
 }
@@ -282,7 +310,12 @@ document.addEventListener("click",e=>{
   if(d.op)openEntry(d.op);
 });
 document.addEventListener("keydown",e=>{
-  if($("dialog").open)return;
+  if($("dialog").open||$("moneyDialog").open)return;
+  if(inFinance()){
+    if(e.key==="F2"){e.preventDefault();ledger.open("add");}
+    if(e.key==="F12"){e.preventDefault();$("finSearch").focus();}
+    return;
+  }
   if(e.key==="Enter"&&e.target.matches("tr[data-row]"))e.target.click();
   if(e.key==="F12"){e.preventDefault();$("search").focus();}
   if(e.key==="F2"){
@@ -290,10 +323,9 @@ document.addEventListener("keydown",e=>{
     (document.querySelector("#detail:not([hidden]) .primary")||document.querySelector("#commands .primary"))?.click();
   }
 });
-$("tools").innerHTML=Object.keys(labels).map((key,i)=>
-  `<button data-tab="${key}"><i data-lucide="${icons[i]}"></i><span>${["재고","품목","거래처","홀딩","주문","수불"][i]}</span></button>`).join("");
-lucide.createIcons({icons:lucide});
-go("stock");
 refresh();
-setInterval(()=>{if(!document.hidden&&!$("dialog").open)refresh();},30000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!$("dialog").open)refresh();});
+function refreshVisible(){
+  if(!document.hidden&&!$("dialog").open&&!$("moneyDialog").open&&!document.activeElement.closest("#finance input,#finance select"))refresh();
+}
+setInterval(refreshVisible,30000);
+document.addEventListener("visibilitychange",refreshVisible);
