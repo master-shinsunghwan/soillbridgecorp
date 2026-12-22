@@ -35,7 +35,7 @@ def connect():
 
 def install():
     with connect() as db:
-        for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql"):
+        for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -79,6 +79,9 @@ def snapshot(db, permissions=("erp_view",)):
     if "erp_finance_view" in permissions:
         import workhub_ledger
         result["finance"] = workhub_ledger.read(db)
+        if "erp_view" in permissions:
+            result["fulfilment"] = db.execute(
+                "SELECT * FROM erp.fulfilment ORDER BY created_at,action_id").fetchall()
     if "erp_view" not in permissions:
         return result
     return {
@@ -249,6 +252,8 @@ def handle(handler, user, post=False):
                 raise Invalid("로그인 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
             op = data["op"]
             required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
+            if op == "draft" and "movement" in data:
+                required.add("erp_view")
             if op == "party" and {"erp_finance_view","erp_finance_write"} <= rights:
                 required = {"erp_finance_view","erp_finance_write"}
             if not required <= rights:

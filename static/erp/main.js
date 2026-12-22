@@ -128,6 +128,20 @@ function detail(r) {
     desc=info(`${r.line_ref}　·　${r.party}　·　${r.hold_id?"홀딩에서 전환":"일반 예약"}　·　미출고 ${r.remaining}　·　반품 가능 ${r.shipped-r.returned}`);
     if(r.returned<r.shipped) actions+=command("return");
     if(r.remaining) actions+=command("cancel")+command("ship",true);
+    if(db.fulfilment){
+      const linked=db.finance.entries.filter(e=>e.movement_id&&!e.reversal_id);
+      for(const move of db.fulfilment.filter(m=>m.reservation_id===r.id)){
+        const entries=linked.filter(e=>e.movement_id===move.action_id);
+        const rest=move.quantity-entries.reduce((n,e)=>n+e.quantity,0);
+        const sale=move.operation==="ship";
+        const links=entries.map(e=>button((e.state==="draft"?"초안 ":"확정 ")+e.reference,
+          'data-bill="'+e.id+'"')).join("");
+        const add=sale&&rest&&db.permissions.includes("erp_finance_write")?
+          button("매출 초안 작성",'data-ship="'+move.action_id+'"',"primary"):"";
+        desc+='<div class="finlines">'+stamp(move.created_at)+" "+(sale?"출고":"회수")+" "+move.quantity+
+          "　미배정 "+rest+links+add+(!sale&&rest?"　해당 매출에서 반품 감액을 선택하세요.":"")+"</div>";
+      }
+    }
   } else {
     desc=info(`${operations[r.operation]}　·　담당자 #${r.actor}　·　${r.note||"별도 메모 없음"}`);
     actions=button("품목 재고",'data-jump="stock"');
@@ -297,6 +311,12 @@ document.addEventListener("click",e=>{
   if(!el)return;
   const d=el.dataset;
   if(d.tab)go(d.tab);
+  if(d.ship||d.bill){
+    go("ledger");
+    if(d.ship)ledger.open("add",db.fulfilment.find(m=>m.action_id===d.ship));
+    else ledger.focusEntry(d.bill);
+    return;
+  }
   if(d.report==="stock"&&db.permissions.includes("erp_view"))stockReport(db);
   if(d.close){
     tabs.delete(d.close);

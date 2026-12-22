@@ -27,8 +27,42 @@ def day(data):
     return value
 
 
+def validate_movement(db, entry, parent=None):
+    movement = entry["movement_id"]
+    if not movement:
+        if parent and parent["movement_id"]:
+            raise Invalid("출고에 연결한 매출은 실제 회수 내역을 선택해 감액하세요.")
+        return
+    # Serialize competing allocations to a return, even across different sales.
+    get(db, "SELECT action_id FROM erp.stock_move WHERE action_id=%s FOR UPDATE", (movement,))
+    source = get(db, "SELECT * FROM erp.fulfilment WHERE action_id=%s", (movement,))
+    if (entry["party_id"] != source["party_id"] or entry["sku_id"] != source["sku_id"] or
+            entry["trade_date"] < source["moved_on"]):
+        raise Invalid("거래처, 품목과 수불 일자를 확인하세요.")
+    if parent:
+        original = get(db, "SELECT * FROM erp.fulfilment WHERE action_id=%s", (parent["movement_id"],))
+        if (source["operation"] != "return" or source["reservation_id"] != original["reservation_id"]
+                or source["created_at"] < original["created_at"]):
+            raise Invalid("같은 주문행의 출고 이후 회수 내역을 선택하세요.")
+    elif source["operation"] != "ship" or source["quantity"] != entry["quantity"]:
+        raise Invalid("출고 1건의 전체 수량을 매출 전표에 반영하세요.")
+    usage = db.execute("""
+        SELECT coalesce(sum(quantity) FILTER (WHERE reversal_id IS NULL),0) AS used,
+               max(reversed_on) AS last_reversal
+        FROM erp.ledger_entry WHERE movement_id=%s AND id<>%s AND state<>'discarded'""",
+        (movement, entry["id"])).fetchone()
+    if usage["used"] + entry["quantity"] > source["quantity"]:
+        raise Invalid("이미 초안 또는 확정 전표에 배정된 수량입니다. 새로고침 후 확인하세요.")
+    if usage["last_reversal"] and entry["trade_date"] < usage["last_reversal"]:
+        raise Invalid("기존 전표를 취소한 날부터 다시 연결할 수 있습니다.")
+
+
 def validate(db, entry):
     """Lock the original document before counting committed applications."""
+    if entry["movement_id"] and entry["kind"] not in ("sale", "sale_return"):
+        raise Invalid("출고 및 회수 내역은 매출과 매출 반품에만 연결하세요.")
+    if entry["kind"] == "sale":
+        validate_movement(db, entry)
     if entry["book_id"]:
         book = get(db, "SELECT opening_date FROM erp.cash_book WHERE id=%s", (entry["book_id"],))
         if entry["trade_date"] < book["opening_date"]:
@@ -43,6 +77,7 @@ def validate(db, entry):
         raise Invalid("원거래보다 이른 일자로 배정할 수 없습니다.")
     if entry["kind"].endswith("_return"):
         entry["sku_id"] = parent["sku_id"]
+        validate_movement(db, entry, parent)
     # A backdated application must fit every subsequent balance, including reversed payments.
     totals = db.execute("""
         SELECT effective_on, sum(a.factor*e.gross) AS applied,
@@ -78,6 +113,7 @@ def draft(db, uid, data):
         raise Invalid("지원하지 않는 거래 구분입니다.")
     entry = {
         "id": uid, "kind": kind, "trade_date": day(data),
+        "movement_id": ident(data, "movement") if "movement" in data else None,
         "sku_id": ident(data, "sku") if kind in TRADES and data.get("sku") not in (None, "") else None,
         "party_id": None if kind in ("income", "expense") else ident(data, "party"),
         "book_id": ident(data, "book") if kind in CASH else None,
@@ -94,9 +130,9 @@ def draft(db, uid, data):
     validate(db, entry)
     db.execute("""
         INSERT INTO erp.ledger_entry
-        (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross, sku_id)
+        (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross, sku_id, movement_id)
         VALUES (%(id)s, %(kind)s, %(trade_date)s, %(party_id)s, %(book_id)s, %(target_id)s,
-                %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s)""", entry)
+                %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s, %(movement_id)s)""", entry)
 
 
 def price_basis(db, entry, data):

@@ -173,6 +173,62 @@ class Inventory(unittest.TestCase):
         self.assertEqual(balance(self.ledger_state(), sale), 0)
         self.quantity(100, 0, 0, 100)
 
+    def test_fulfilment_links(self):
+        order, _ = self.reserve()
+        ship, ret = str(uuid4()), str(uuid4())
+        self.write("ship", stock=self.stock, order=order, qty=12, request=ship)
+        self.write("return", stock=self.stock, order=order, qty=3, request=ret, note="회수")
+        with erp.connect() as db:
+            snap = erp.snapshot(db, ["erp_view", "erp_finance_view"])
+        shipments = [r for r in snap["fulfilment"] if str(r["reservation_id"]) == order]
+        self.assertEqual([r["operation"] for r in shipments], ["ship", "return"])
+        src = dict(movement=ship, sku=str(shipments[0]["sku_id"]), date=str(shipments[0]["moved_on"]))
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale", qty=11, **src)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale", **dict(src, sku=str(uuid4())))
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale", **dict(src, date="2020-01-01"))
+        sale = self.entry("sale", False, **src)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale", False, **src)
+        self.write("post", entry=sale)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale", False, **src)
+        credit = dict(date=str(shipments[1]["moved_on"]), target=sale, qty=2, tax=2000)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale_return", False, **credit)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale_return", False, movement=ship, **credit)
+        self.write("reserve", stock=self.stock, party=self.part, qty=4, line=self.code+"-B")
+        other = str(self.state()["orders"][0]["id"])
+        self.write("ship", stock=self.stock, order=other, qty=4)
+        wrong = str(uuid4())
+        self.write("return", stock=self.stock, order=other, qty=2, request=wrong, note="별개 주문")
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale_return", False, movement=wrong, **credit)
+        before = self.state()["stock"]
+        barrier = threading.Barrier(2)
+        def allocate(_):
+            barrier.wait(timeout=4)
+            try:
+                return self.entry("sale_return", False, movement=ret, **credit)
+            except erp.Invalid:
+                return None
+        with ThreadPoolExecutor(2) as pool:
+            drafts = [k for k in pool.map(allocate, range(2)) if k]
+        self.assertEqual(len(drafts), 1)
+        self.write("post", entry=drafts[0])
+        self.entry("sale_return", movement=ret, **dict(credit, qty=1, tax=1000))
+        def outstanding():
+            return next(e["remaining"] for e in self.ledger_state()["entries"] if str(e["id"]) == sale)
+        self.assertEqual(outstanding(), 99000)
+        self.write("reverse", entry=drafts[0], date=credit["date"], reason="정정")
+        self.assertEqual(outstanding(), 121000)
+        self.entry("sale_return", movement=ret, **credit)
+        self.assertEqual(outstanding(), 99000)
+        self.assertEqual(before, self.state()["stock"])
+
     def test_price_history(self):
         products = self.ledger_state()["products"]
         sku = str(next(p["id"] for p in products if p["code"] == self.code.upper()))
