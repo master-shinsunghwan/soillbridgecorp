@@ -1,5 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI} from "./ledger.js";
+import {stockReport} from "./reports.js";
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -163,6 +164,7 @@ function draw(){
   v.id=selected?keyOf(selected):null;
   $("commands").innerHTML=active==="parties"?command("party",true):
     stockView()?command("party")+command("sku",true):button("재고 선택",'data-tab="stock"');
+  if(active==="stock")$("commands").insertAdjacentHTML("afterbegin",button("전체 재고 보고",'data-report="stock"'));
   const [headers,rows]=grid();
   $("list").innerHTML=records.length?table(headers,rows,true)+'<div class="cards">'+records.map(card).join("")+"</div>":
     '<div class="empty">'+(db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>";
@@ -295,6 +297,7 @@ document.addEventListener("click",e=>{
   if(!el)return;
   const d=el.dataset;
   if(d.tab)go(d.tab);
+  if(d.report==="stock"&&db.permissions.includes("erp_view"))stockReport(db);
   if(d.close){
     tabs.delete(d.close);
     go(active===d.close?[...tabs.keys()].at(-1):active);

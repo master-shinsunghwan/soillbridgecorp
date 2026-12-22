@@ -90,6 +90,22 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
 #fields p{line-height:1.6;color:#255b8c;overflow-wrap:anywhere}
 .cards{display:none}
 @media(max-width:1100px){aside{display:none}}
+#reportDialog{width:min(1100px,96vw)}
+#reportDialog section{padding:18px;overflow-wrap:anywhere;line-height:1.6}
+#reportDialog section>strong{font-size:17px;color:#154578}
+#reportDialog section>p{color:#466284}
+#reportDialog table{border:1px solid var(--line)}
+#reportDialog td{white-space:normal;max-width:200px}
+#reportDialog h3{text-align:right;margin-top:14px;color:#006455;background:#e6f6f0}
+#reportDialog .buttons{position:sticky;bottom:0}
+@media(max-width:1050px){
+ #reportDialog thead{display:none}
+ #reportDialog table,#reportDialog tbody{display:block;border:0}
+ #reportDialog tr{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);margin-top:10px}
+ #reportDialog td{display:block;text-align:left;max-width:none;min-width:0;font-weight:600}
+ #reportDialog td:before{display:block;content:attr(data-label);color:#526981;font-size:12px;font-weight:400}
+ #reportDialog td:last-child{background:#e6f6f0;color:#006455}
+}
 @media(max-width:760px){
  body{height:auto;min-height:100dvh;padding:0 0 calc(72px + env(safe-area-inset-bottom));background:#f3f7fb}
  header{position:sticky;top:0;z-index:3;gap:9px;padding:12px;background:white;color:#15365f;border-bottom:1px solid #d7e1ef}

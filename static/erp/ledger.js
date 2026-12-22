@@ -1,4 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
+import {statement} from "./reports.js";
 
 const kinds = {
   sale:"매출", purchase:"매입", receipt:"수금", payment:"지급",
@@ -150,6 +151,7 @@ export function ledgerUI({refresh,api,openParty}) {
         if(r.remaining>0) actions+=btn("credit","반품 감액")+btn("settle",r.kind==="sale"?"수금 등록":"지급 등록",true);
       }
     }
+    if(r.kind==="sale"&&r.state==="posted"&&!r.reversal_id)actions=btn("statement","거래명세서 보기")+actions;
     const links=db.finance.entries.filter(e=>e.target_id===r.id&&!e.reversal_id);
     out.innerHTML=`<div class="summary"><strong>${esc(r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <b>${money(sign(r)*r.gross)}원</b></div>
@@ -186,6 +188,7 @@ export function ledgerUI({refresh,api,openParty}) {
   }
   function open(op) {
     if(op==="compare")return openComparison();
+    if(op==="statement")return statement(db,selected);
     if(!canWrite()||dialog.open) return;
     if(op==="party")return openParty();
     const r=selected;
