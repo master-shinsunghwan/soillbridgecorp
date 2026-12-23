@@ -576,7 +576,7 @@ function listDetail(i){
   return '<div class="detail"><div class="product-gallery">'+gallery(i)+'</div><div class="detail-body">'+
     '<div class="product-controls"><div class="product-meta">'+esc(p.brand)+' '+tagged(p)+'</div>'+editButton(i)+'</div><h2>'+stateBadge(p,'name-state')+esc(displayName(p))+'</h2><p class="detailsub">'+esc([p.purchaseSupplier,p.model,p.code,statusLine(p)].filter(Boolean).join(' · '))+'</p>'+
     categoryLine(i)+'<div class="price-summary">'+purchaseFacts(p)+displayedSupplyPrice(p)+'</div>'+
-    '<details class="freight-info"><summary>배송비 · 카톤 입수량 보기</summary>'+shippingFacts(p)+'</details>'+
+    '<section class="freight-info"><h3>배송비 · 카톤 입수량</h3>'+shippingFacts(p)+'</section>'+
     negotiation.channelTable(p,i)+'</div></div>';
 }
 const proposalSelection=new Map();

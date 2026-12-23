@@ -399,7 +399,9 @@ main{max-width:1460px;margin:auto;padding:20px 2% 32px}
 
 /* Keep the catalog's A price separate from delivery-inclusive proposal estimates. */
 .C .freight-info,.C #preview-rates {margin-top:8px;border-top:1px solid #dbe5f1}
-.C .freight-info summary,.C #preview-rates summary {color:#225699;cursor:pointer;font-size:13px;font-weight:650;padding:11px 0;line-height:1.4}
+.C .freight-info h3,.C #preview-rates summary {color:#225699;font-size:13px;font-weight:650;padding:11px 0;line-height:1.4}
+.C .freight-info h3 {margin:0}
+.C #preview-rates summary {cursor:pointer}
 .C .freight-info .shippingfacts {margin-top:0}
 .C .carton-total {display:block;text-align:right;margin:7px 0;font-size:13px;color:#184782;font-weight:700}
 #price-preview .pricetable {overflow-x:auto}
