@@ -175,7 +175,7 @@ class Inventory(unittest.TestCase):
         import json
 
         for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
-                         ("transfer_xlsx", "erp_finance_view")]:
+                         ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view")]:
             handler = Mock(path="/api/erp", headers=Message())
             body = json.dumps({"op": op, "actor": 1}).encode()
             handler.headers["Content-Type"] = "application/json"
@@ -183,7 +183,8 @@ class Inventory(unittest.TestCase):
             handler.headers["Content-Length"] = str(len(body))
             handler.rfile = BytesIO(body)
             with patch.object(erp, "connect") as connection:
-                erp.handle(handler, {"permissions": ["erp_finance_view", role], "id": 1}, post=True)
+                permissions = [role] if op == "journal_xlsx" else ["erp_finance_view", role]
+                erp.handle(handler, {"permissions": permissions, "id": 1}, post=True)
                 connection.assert_not_called()
                 self.assertEqual(handler.send_json.call_args.args[1], 403)
 
@@ -540,6 +541,32 @@ class Inventory(unittest.TestCase):
         if post:
             self.write("post", entry=key)
         return key
+
+    def test_journal_workbook(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from workhub_ledger import journal_workbook
+
+        sale = self.entry("sale", memo="=1+1")
+        draft = self.entry("sale", post=False)
+        self.write("reverse", entry=sale, date="2026-02-02", reason="재입력")
+        with erp.connect() as db:
+            def export(rows, detail=True):
+                return journal_workbook(db, {"rows": rows, "detail": detail})
+
+            for rows in ([], [[draft,1]], [[sale,0]], [[sale,True]], [[sale,1]]*2, [[sale,1]]*301):
+                with self.assertRaises(erp.Invalid):
+                    export(rows)
+            content, filename = export([[sale,-1],[sale,1]])
+            simple, _ = export([[sale,1]], False)
+        self.assertIn("입출내역", filename)
+        ws = load_workbook(BytesIO(content)).active
+        self.assertEqual(ws.max_row, 3)
+        self.assertEqual(ws["J2"].data_type, "s")
+        self.assertEqual(ws["J2"].value, "=1+1")
+        self.assertEqual((ws["G2"].value, ws["G3"].value), (-132000, 132000))
+        self.assertEqual(ws["D2"].value, "취소 매출")
+        self.assertEqual(load_workbook(BytesIO(simple)).active.max_column, 8)
 
     def test_refund_after_full_payment(self):
         book = self.book()

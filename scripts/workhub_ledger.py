@@ -537,6 +537,93 @@ def apply_single(db, uid, data):
     return {"saved": True}
 
 
+def journal_workbook(db, data):
+    from io import BytesIO
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    picks, detail = data.get("rows"), data.get("detail")
+    if not isinstance(picks, list) or not 1 <= len(picks) <= 300 or type(detail) is not bool:
+        raise Invalid("입출내역을 1~300건 선택하세요.")
+    keys = []
+    for pair in picks:
+        if (not isinstance(pair, list) or len(pair) != 2 or type(pair[1]) is not int
+                or pair[1] not in (-1, 1)):
+            raise Invalid("선택한 전표를 다시 확인하세요.")
+        keys.append((ident({"id": pair[0]}, "id"), pair[1]))
+    if len(set(keys)) != len(keys):
+        raise Invalid("전표가 중복 선택되었습니다.")
+    rows = db.execute("""SELECT a.effective_on,a.factor,e.kind,e.reference,e.gross,e.memo,
+              e.reason,e.balju_order,e.quantity,e.price,e.tax,e.cost_type,
+              p.name AS party,p.code AS party_code,b.name AS book,s.code,s.name,s.unit
+        FROM unnest(%s::uuid[],%s::int[]) WITH ORDINALITY AS picked(id,factor,seq)
+        JOIN erp.ledger_activity a ON a.id=picked.id AND a.factor=picked.factor
+        JOIN erp.ledger_entry e ON e.id=a.id AND e.state='posted'
+        LEFT JOIN erp.party p ON p.id=e.party_id
+        LEFT JOIN erp.cash_book b ON b.id=e.book_id
+        LEFT JOIN erp.sku s ON s.id=e.sku_id
+        ORDER BY picked.seq""", ([k[0] for k in keys], [k[1] for k in keys])).fetchall()
+    if len(rows) != len(keys):
+        raise Invalid("확정된 전표를 다시 조회하세요.")
+    kinds = {"sale": "매출", "purchase": "매입", "sale_return": "반입", "purchase_return": "반출",
+             "receipt": "입금", "payment": "출금", "income": "입금", "expense": "출금",
+             "sale_credit": "매출 차감", "purchase_credit": "매입 차감",
+             "sale_refund": "환불 출금", "purchase_refund": "환불 입금"}
+    accounts = {"sale": "매출", "purchase": "매입", "sale_return": "매출", "purchase_return": "매입",
+                "receipt": "외상매출", "payment": "외상매입", "income": "기타 입금", "expense": "기타 출금",
+                "sale_credit": "반품 이월", "purchase_credit": "반품 이월",
+                "sale_refund": "반품 환불", "purchase_refund": "반품 환불"}
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "입출내역관리"
+    sheet.freeze_panes = "D2"
+    sheet.sheet_view.showGridLines = False
+    sheet.print_title_rows = "1:1"
+    sheet.page_setup.orientation = "landscape"
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
+    columns = ["날짜", "장부명", "거래처코드", "구분", "전표번호", "입고입금액", "출고출금액", "장부 차감액"]
+    widths = [16, 24, 18, 18, 22, 16, 16, 16]
+    if detail:
+        columns += ["계정과목", "적요", "비고", "품목코드", "품목명", "수량", "단위", "단가", "공급가액", "세액"]
+        widths += [16, 32, 22, 18, 30, 12, 9, 16, 16, 14]
+    sheet.append(columns)
+    for r in rows:
+        kind = r["kind"]
+        factor = r["factor"] * (-1 if kind.endswith("_return") else 1)
+        amount = factor * r["gross"]
+        incoming = kind in ("purchase", "sale_return", "receipt", "income", "purchase_refund")
+        credit = kind.endswith("_credit")
+        values = [r["effective_on"], r["party"] or r["book"], r["party_code"],
+                  ("취소 " if r["factor"] == -1 else "") + kinds[kind], r["reference"],
+                  amount if incoming else None, amount if not incoming and not credit else None,
+                  amount if credit else None]
+        if detail:
+            values += [accounts[kind], r["memo"], r["book"] if r["party"] and r["book"] else
+                       r["reason"] or r["balju_order"]]
+            if r["code"] and not r["cost_type"] and kind in TRADES | {"sale_return", "purchase_return"}:
+                tax = (r["tax"] or 0) * factor
+                values += [r["code"], r["name"], r["quantity"] * factor, r["unit"], r["price"], amount-tax, tax]
+        sheet.append(values)
+    sheet.auto_filter.ref = sheet.dimensions
+    for i, width in enumerate(widths, 1):
+        sheet.column_dimensions[get_column_letter(i)].width = width
+    for i, cells in enumerate(sheet, 1):
+        sheet.row_dimensions[i].height = 25 if i == 1 else 35
+        for cell in cells:
+            if isinstance(cell.value, str):
+                cell.data_type = "s"
+            elif isinstance(cell.value, int):
+                cell.number_format = '#,##0;[Red](#,##0);0'
+            cell.font = Font(name="맑은 고딕", size=10, bold=i == 1, color="FFFFFF" if i == 1 else "292D33")
+            cell.fill = PatternFill("solid", fgColor="414D39" if i == 1 else ("F4F3EE" if i % 2 else "FFFFFF"))
+            cell.alignment = Alignment(vertical="center", wrap_text=True)
+    buf = BytesIO()
+    book.save(buf)
+    return buf.getvalue(), f"소일브릿지_입출내역_{datetime.now(KST):%Y%m%d_%H%M}.xlsx"
+
+
 def read(db):
     books = db.execute("""
         SELECT b.*, (b.opening + coalesce(sum(a.cash),0))::text AS balance

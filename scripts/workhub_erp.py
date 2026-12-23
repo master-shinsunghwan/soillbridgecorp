@@ -8,7 +8,7 @@ from uuid import UUID
 
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
-DOCUMENT_READ = {"document_list", "document_pdf", "document_zip"}
+DOCUMENT_READ = {"document_list", "document_pdf", "document_zip", "journal_xlsx"}
 STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan"}
@@ -435,7 +435,7 @@ def handle(handler, user, post=False):
             if data.get("actor") != int(user["id"]):
                 raise Invalid("로그인 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
             op = data["op"]
-            if size>8192 and op not in ("bank_batch", "transfer_xlsx"):
+            if size>8192 and op not in ("bank_batch", "transfer_xlsx", "journal_xlsx"):
                 raise Invalid("요청 크기를 확인하세요.")
             required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
             if op in ("bank_feed","bank_batch"):
@@ -481,6 +481,14 @@ def handle(handler, user, post=False):
                     handler.send_bytes(body, workhub_stock.XLSX, download_name=filename)
                     return
                 result.update(permissions=user["permissions"], actor=int(user["id"]))
+            elif op == "journal_xlsx":
+                from workhub_ledger import journal_workbook
+                from workhub_stock import XLSX
+                with connect() as db:
+                    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                    body, filename = journal_workbook(db, data)
+                handler.send_bytes(body, XLSX, download_name=filename)
+                return
             elif op in DOCUMENT_READ:
                 import workhub_documents as docs
                 with connect() as db:

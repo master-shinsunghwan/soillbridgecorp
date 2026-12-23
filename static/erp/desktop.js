@@ -1,4 +1,5 @@
 // Desktop navigation and read-only journal over the existing ERP snapshot.
+import {downloadStockSheet as downloadSheet} from "./stock.js";
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;")
   .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
@@ -527,6 +528,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
     <label>인쇄 양식<select name="layout"><option value="list">한장에 모아서</option><option value="single">한장에 하나씩</option></select></label>
     <label><input name="detail" type="checkbox" checked>세부내역</label>
     <label><input name="total" type="checkbox" checked>소계함</label>
+    ${cash?"":'<button type="button" data-xlsx>엑셀 출력</button><small data-sheet-status role="status"></small>'}
     <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button>
     </form><div class="sheets"></div>`;
   const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
@@ -535,6 +537,23 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   function draw(){
     const q=Object.fromEntries(new FormData(form));
     const data=journalReportRows(rows,products,q,current,checked,cash);
+    if(!cash){
+      const download=form.querySelector("[data-xlsx]"),status=form.querySelector("[data-sheet-status]");
+      const tooMany=data.length>300;
+      status.textContent=tooMany?"엑셀은 300건까지 지원합니다. 기간이나 선택 범위를 줄이세요.":"엑셀은 소계 제외 · 최대 300건";
+      download.disabled=!data.length||tooMany;
+      download.onclick=async()=>{
+        const inputs=[...form.querySelectorAll("select,input,[data-xlsx]")];
+        for(const control of inputs)control.disabled=true;
+        status.textContent="엑셀 준비 중";
+        try{
+          await downloadSheet({op:"journal_xlsx",actor:db.actor,detail:!!q.detail,
+            rows:data.map(({entry})=>[entry.id,entry.factor])});
+          status.textContent="엑셀 "+data.length+"건 · 소계 제외";
+        }catch(err){status.textContent=err.message;}
+        finally{for(const control of inputs)control.disabled=false;}
+      };
+    }
     print.disabled=!data.length;
     sheets.replaceChildren();
     if(!data.length){
