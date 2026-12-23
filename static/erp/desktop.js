@@ -537,14 +537,23 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
       <label hidden>직접 입력<input type="number" name="limit" inputmode="numeric" min="10" max="9999" step="1" value="50" disabled></label>
       <label class="saveDirection"><input type="checkbox" name="remember">입출구분 저장</label>
     </div><div class="buttons"><button type="reset">초기화</button><button type="submit" class="primary">검색</button>
+      <button type="button" data-select-slip disabled>선택</button>
       <button type="button" data-print>인쇄</button><button type="button" data-close>닫기</button></div></form>
     <p role="status"></p><details class="ioStats" hidden></details><section></section>`;
   document.body.append(modal);
   const form=modal.querySelector("form"),out=modal.querySelector("section"),summary=modal.querySelector("p");
   const print=modal.querySelector("[data-print]");
   const stats=modal.querySelector(".ioStats");
+  const selectSlip=form.querySelector("[data-select-slip]");
+  function highlight(hit){
+    out.querySelector("[aria-selected=true]")?.removeAttribute("aria-selected");
+    hit?.setAttribute("aria-selected","true");
+    selectSlip.disabled=!hit;
+    selectSlip.title=hit?shown[Number(hit.dataset.hit)].reference:"";
+  }
   function clearResults(){
     out.replaceChildren();shown=[];print.disabled=true;
+    highlight(null);
     stats.hidden=true;stats.replaceChildren();
   }
   if(code){
@@ -639,6 +648,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
           `<td><button type="button">${esc(r.reference)}</button></td></tr>`;
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
+    highlight(out.querySelector("[data-hit]"));
   }
   form.onsubmit=e=>{e.preventDefault();draw();};
   form.oninput=()=>{clearResults();summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";};
@@ -657,12 +667,30 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
   form.onreset=()=>setTimeout(()=>{limitMode();draw();},0);
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   print.onclick=()=>{if(!shown.length&&!stats.hidden)stats.open=true;window.print();};
-  out.onclick=e=>{
-    const hit=e.target.closest("[data-hit]");
-    if(!hit||(!e.target.closest("button")&&e.detail!==2))return;
+  selectSlip.onclick=()=>{
+    const hit=out.querySelector("[data-hit][aria-selected=true]");
+    if(!hit)return;
     const r=shown[Number(hit.dataset.hit)];
+    if(!r)return;
     modal.close();
     pick(r);
+  };
+  out.onclick=e=>{
+    const hit=e.target.closest("[data-hit]");
+    if(!hit)return;
+    highlight(hit);
+    if(e.target.closest("button")||e.detail===2)selectSlip.click();
+  };
+  out.addEventListener("focusin",e=>{
+    const hit=e.target.closest("[data-hit]");
+    if(hit)highlight(hit);
+  });
+  out.onkeydown=e=>{
+    if(!["ArrowDown","ArrowUp"].includes(e.key))return;
+    const hit=e.target.closest("[data-hit]");
+    if(!hit)return;
+    e.preventDefault();
+    (e.key==="ArrowDown"?hit.nextElementSibling:hit.previousElementSibling)?.querySelector("button").focus();
   };
   modal.onclose=()=>modal.remove();
   draw();

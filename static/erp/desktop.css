@@ -428,6 +428,12 @@
  #slipSearch .ioLine span{padding:2px}
 }
 #slipSearch section{overflow:auto;max-height:46dvh}
+@media screen{
+ #slipSearch tr[data-hit]{cursor:pointer}
+ #slipSearch tr[aria-selected=true] td{background:var(--selected);color:var(--green)}
+ #slipSearch tr[aria-selected=true]{box-shadow:inset 3px 0 var(--green);background:var(--selected)}
+ #slipSearch .buttons [data-select-slip]:enabled{font-weight:700;color:var(--green)}
+}
 #slipSearch td:nth-child(n+6):not(:nth-child(8)){text-align:right}
 #slipSearch td button{color:var(--green);text-decoration:underline;min-width:0}
 #slipSearch tr[data-hit]:hover td{background:var(--hover)}
