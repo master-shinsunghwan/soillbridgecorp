@@ -135,6 +135,10 @@ def save(db, uid, data):
     from psycopg.types.json import Jsonb
     kind,start,end = scope(data)
     party = ident(data,"party")
+    # Serialize only this statement's revisions and channel previews. Under
+    # READ COMMITTED the next query sees the previous writer's committed version.
+    db.execute("SELECT pg_advisory_xact_lock(14002, hashtext(%s))",
+               (f"{party}/{kind}/{start}/{end}",))
     previous = db.execute("""SELECT id,revision,document FROM erp.party_document
         WHERE party_id=%s AND kind=%s AND starts=%s AND ends=%s ORDER BY revision DESC LIMIT 1""",
         (party,kind,start,end)).fetchone()

@@ -1333,6 +1333,35 @@ class Inventory(unittest.TestCase):
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             return read(db, dict(data,op="document_list"))
 
+    def test_document_concurrent_revisions_and_previews(self):
+        self.entry("sale")
+        query = {"from":"2026-02-01", "to":"2026-02-28", "kind":"sales", "party":self.part}
+        doc = self.document_list(query)["documents"][0]
+        save = dict(query, stamp=doc["stamp"], version=0)
+        self.write("save_document", **save)
+        save.update(version=1)
+
+        def simultaneous(op, **options):
+            gate = threading.Barrier(2)
+            def commit(index):
+                gate.wait(timeout=10)
+                try:
+                    self.write(op, actor=index, reason="검토", **options)
+                    return True
+                except erp.Invalid as exc:
+                    self.assertIn("변경되었습니다", str(exc))
+                    return False
+            with ThreadPoolExecutor(2) as pool:
+                self.assertEqual(sum(pool.map(commit, (1, 2))), 1)
+
+        simultaneous("save_document", note="정정 문구", **save)
+        history = self.document_list(query)["history"]
+        self.assertEqual([v["revision"] for v in history], [2, 1])
+        save.update(version=2)
+        simultaneous("save_preview", revisionId=str(history[0]["id"]), channel="email", count=0, **save)
+        latest = self.document_list(query)["history"][0]
+        self.assertEqual(len(latest["previews"]), 1)
+
     def test_document_revisions(self):
         sale = self.entry("sale",memo="내부 전용 메모")
         query = {"from":"2026-02-01", "to":"2026-02-28", "kind":"sales","party":self.part}
