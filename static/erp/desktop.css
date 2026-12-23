@@ -279,6 +279,13 @@
 #statementPrint select{width:auto;margin-right:auto}
 #statementPrint label{display:flex;align-items:center;gap:5px;margin:0}
 #statementPrint input{width:18px;height:18px;min-height:0}
+#statementPrint .buttons [hidden]{display:none}
+#statementPrint .formChoices{flex:1 0 100%;grid-column:1/-1;display:grid;gap:5px}
+#statementPrint .formChoices>div{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,2fr) 64px;gap:5px;align-items:center}
+#statementPrint .formChoices select{width:100%;min-width:0}
+#statementPrint .formChoices small{line-height:1.5;word-break:keep-all}
+#statementPrint .formChoices label{white-space:nowrap}
+#statementPrint .buttons:has(.formChoices:not([hidden])){position:static}
 #statementPrint section{padding:16px;overflow-wrap:anywhere}
 #statementPrint section+section{border-top:1px dashed var(--control)}
 #statementPrint .canceled{font-weight:bold;text-decoration:underline}
@@ -293,6 +300,10 @@
  #statementPrint .buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));position:static;gap:8px}
  #statementPrint select{width:100%;min-width:0;font-size:13px}
  #statementPrint select[name=copies]{grid-column:1/-1;grid-row:2}
+ #statementPrint .buttons:has(.formChoices:not([hidden])) [name=document]{grid-column:1/-1}
+ #statementPrint .formChoices>div{grid-template-columns:1fr 68px}
+ #statementPrint .formChoices label{grid-column:1/-1;padding:5px 0}
+ #statementPrint .formChoices>div:not(:has(:checked)) select{display:none}
  #statementPrint label:has([name=sets]){grid-column:2;grid-row:1;white-space:nowrap}
  #statementPrint label{font-size:13px}
  #statementPrint table,#statementPrint tbody{display:block}

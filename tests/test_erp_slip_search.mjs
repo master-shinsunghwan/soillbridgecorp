@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates} from "../static/erp/ledger.js";
-import {statementOptions,statementRegisterRows} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,printForms} from "../static/erp/reports.js";
 import {rankQuote,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 
 {
@@ -322,4 +322,17 @@ assert.equal(statementOptions({...due,remaining:0},lines,[],false).bill,null);
 assert.equal(statementOptions({...due,remaining:11000},lines,[],false).bill,null);
 assert.equal(statementOptions({...due,cost_type:"shipping"},lines,[],false).logistics,null);
 assert.deepEqual(statementOptions(due,lines,[{target_id:due.id,state:"draft"}],false),{bill:null,logistics:null});
+{
+  const choices={statement:{sets:2,which:"both"},bill:{sets:1,which:"buyer"},
+    dispatch:{sets:3,which:"seller"},receipt:{sets:1,which:"buyer"}};
+  const live=statementOptions(due,lines,[],false);
+  const forms=printForms(live,choices,false,true);
+  assert.deepEqual(forms.map(f=>[f.doc,f.amounts,f.total]),[
+    ["statement",false,true],["bill",true,true],["dispatch",false,false],["receipt",false,false]]);
+  assert.equal(forms.reduce((n,f)=>n+f.sets*(f.which==="both"?2:1),0),9);
+  assert.deepEqual(printForms({},choices,true,true).map(f=>f.doc),["statement"]);
+  assert.deepEqual(printForms(live,{dispatch:{sets:0,which:"seller"},receipt:{sets:6,which:"buyer"},
+    bill:{sets:1,which:"other"}},true,true),[]);
+  console.log("PASS multiple statement forms, per-form quantities, permitted forms and amount isolation");
+}
 console.log("PASS statement options for outstanding, settled, reversed, archived, pending and fees");
