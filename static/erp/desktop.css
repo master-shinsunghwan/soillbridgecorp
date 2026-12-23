@@ -149,14 +149,18 @@
 #statementPrint section{padding:16px;overflow-wrap:anywhere}
 #statementPrint section+section{border-top:1px dashed var(--control)}
 #statementPrint .canceled{font-weight:bold;text-decoration:underline}
+#statementPrint .signLines{display:grid;grid-template-columns:1fr 1fr;gap:20px;break-inside:avoid;margin:18px 0}
+#statementPrint .signLines span{padding-bottom:26px;border-bottom:1px solid currentColor}
 #statementPrint table{display:table;width:100%;table-layout:fixed;min-width:0}
 #statementPrint thead{display:table-header-group}
 #statementPrint :is(th,td){position:static;padding:6px;white-space:normal;overflow-wrap:anywhere;text-align:left}
 #statementPrint :is(th,td):nth-child(n+5),#statementPrint h3{text-align:right}
 @media screen and (max-width:760px){
  #statementPrint[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
- #statementPrint .buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
- #statementPrint select{grid-column:1/-1;width:100%}
+ #statementPrint .buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));position:static;gap:8px}
+ #statementPrint select{width:100%;min-width:0;font-size:13px}
+ #statementPrint select[name=copies]{grid-column:1/-1;grid-row:2}
+ #statementPrint label:has([name=sets]){grid-column:2;grid-row:1;white-space:nowrap}
  #statementPrint label{font-size:13px}
  #statementPrint table,#statementPrint tbody{display:block}
  #statementPrint thead{display:none}

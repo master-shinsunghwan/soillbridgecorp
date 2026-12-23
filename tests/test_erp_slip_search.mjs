@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows} from "../static/erp/desktop.js";
 import {copyableSlip} from "../static/erp/ledger.js";
+import {statementOptions} from "../static/erp/reports.js";
 const sale={id:"s",kind:"sale",party:"검증 업체",party_code:"S-01",reference:"TEST-01",memo:"주문 확인",gross:11000,sku_id:"p"};
 const finance={
   entries:[sale,{...sale,id:"r",kind:"sale_return",gross:2200,reference:"TEST-02"},
@@ -97,3 +98,13 @@ assert.equal(cashIn.length,1);
 assert.equal(cashIn[0].incoming,1500n);
 assert.equal(cashIn[0].entry.factor,-1);
 console.log("PASS journal print selection, same-ID reversal, draft exclusion, cash direction");
+const due={...item,remaining:6200};
+const lines=[due,returned];
+assert.deepEqual(statementOptions(due,lines,[],false),{bill:6200,logistics:8});
+assert.deepEqual(statementOptions(due,lines,[],true),{});
+assert.deepEqual(statementOptions({...due,reversal_id:"c"},lines,[],false),{});
+assert.equal(statementOptions({...due,remaining:0},lines,[],false).bill,null);
+assert.equal(statementOptions({...due,remaining:11000},lines,[],false).bill,null);
+assert.equal(statementOptions({...due,cost_type:"shipping"},lines,[],false).logistics,null);
+assert.deepEqual(statementOptions(due,lines,[{target_id:due.id,state:"draft"}],false),{bill:null,logistics:null});
+console.log("PASS statement options for outstanding, settled, reversed, archived, pending and fees");
