@@ -35,6 +35,13 @@ const partyLabel = p => p.name+" · "+p.code+" · "+({sale:"매출처",purchase:
 const costs = {shipping:"배송비",fee:"수수료"};
 const caption = r => (r.factor === -1 ? "취소 · " : "") + kinds[r.kind]+(r.cost_type?" · "+costs[r.cost_type]:"");
 const sign = r => r.factor===-1 ? -1 : 1;
+// Reuse editable fields only. Posting and inventory choices always start fresh.
+export function copyableSlip(r,cashView){
+  if(!r||r.state!=="posted"||r.factor===-1||r.reversal_id||r.balju_line||r.balju_link||
+    r.movement_id||r.target_id||r.bank_ref||r.receipt_group||r.credit_source_id)return false;
+  return cashView?["income","expense"].includes(r.kind)&&!!r.book_id:
+    trades.includes(r.kind)&&!!r.party_id&&!r.book_id;
+}
 const requestKey=()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
 
 export function ledgerUI({refresh,api,openParty}) {
@@ -254,6 +261,7 @@ export function ledgerUI({refresh,api,openParty}) {
       if(view.drafts) actions=btn("discard","초안 폐기")+btn("post","장부 확정",true);
       else if(!r.reversal_id){
         actions=r.balju_link?btn("unlink_balju","발주모아 연결 해제"):btn("reverse","전표 취소");
+        if(copyableSlip(r,isCash()))actions=btn("copySlip","전표 복사")+actions;
         if(eligible(r))actions+=btn("credit","반품 감액");
         if(r.remaining>0)actions+=btn("settle",r.kind==="sale"?"수금 등록":"지급 등록",true);
         if(balance&&balance.left>balance.pending)actions+=btn("useCredit",modeName(r)+" 등록",true);
@@ -449,7 +457,12 @@ export function ledgerUI({refresh,api,openParty}) {
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
     if(op==="party")return openParty();
     if(op==="sale_return"||op==="purchase_return")return chooseOriginal(op);
-    const preset=source?.side||(shipment?"sale":trades.includes(op)?op:db.parties.find(p=>p.id===view.scope)?.trade_side);
+    const copying=op==="copySlip";
+    if(copying){
+      if(source||shipment||!copyableSlip(selected,isCash()))return;
+      op="add";
+    }
+    const preset=copying?selected.kind:source?.side||(shipment?"sale":trades.includes(op)?op:db.parties.find(p=>p.id===view.scope)?.trade_side);
     if(trades.includes(op))op="add";
     const r=selected;
     const connected=op==="settle"||op==="credit";
@@ -479,7 +492,7 @@ export function ledgerUI({refresh,api,openParty}) {
         $("notice").textContent="연결할 회수 잔량이 없습니다. 주문 화면과 반품 초안을 확인하세요.";return;
       }
     }
-    const date=field("date","거래일","date",shipment?.moved_on||kstDate());
+    const date=field("date",copying?"복사 일자":"거래일","date",shipment?.moved_on||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     const action={book:"장부 등록",post:"장부 확정",reverse:"전표 취소",discard:"초안 폐기",unlink_balju:"연결 해제"}[op]||"초안 저장";
@@ -551,6 +564,24 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
+    if(copying){
+      const f=form.elements;
+      $("moneyTitle").textContent="전표 복사 · "+r.reference;
+      f.reference.value="CP-"+kstDate().replaceAll("-","")+"-"+code.slice(0,8);
+      f.memo.value=r.memo||"";
+      f.price.value=r.price;
+      if(needsBook)f.book.value=r.book_id;
+      else{
+        f.party.value=r.party_id;
+        f.sku.value=r.sku_id||"";
+        f.costType.value=r.cost_type||"";
+        f.qty.value=r.quantity;
+        f.tax.value=r.tax;
+      }
+      const note=document.createElement("p");
+      note.textContent="새 번호로 초안을 만듭니다. 결제와 재고 처리는 이어받지 않습니다.";
+      $("moneyFields").prepend(note);
+    }
     if(draft&&!connected&&!needsBook&&!source&&!shipment){
       const f=form.elements;
       f.kind.onchange=()=>{
@@ -683,6 +714,7 @@ export function ledgerUI({refresh,api,openParty}) {
     };
     form.oninput();
     dialog.showModal();
+    if(copying)form.elements.date.focus();
   }
 
   form.onsubmit=async e=>{

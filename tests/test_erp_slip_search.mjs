@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips} from "../static/erp/desktop.js";
+import {copyableSlip} from "../static/erp/ledger.js";
 const sale={id:"s",kind:"sale",party:"검증 업체",party_code:"S-01",reference:"TEST-01",memo:"주문 확인",gross:11000,sku_id:"p"};
 const finance={
   entries:[sale,{...sale,id:"r",kind:"sale_return",gross:2200,reference:"TEST-02"},
@@ -21,3 +22,16 @@ assert.equal(findSlips(amounts,{order:"party"})[0].party,"가온");
 assert.equal(findSlips(amounts,{order:"quantity"})[0].quantity,9);
 assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
+const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
+assert.equal(copyableSlip(posted,false),true);
+assert.equal(copyableSlip(posted,true),false);
+for(const field of ["reversal_id","balju_line","balju_link","movement_id","target_id","bank_ref","receipt_group","credit_source_id"]){
+  assert.equal(copyableSlip({...posted,[field]:"linked"},false),false,field);
+}
+for(const change of [{kind:"sale_return"},{factor:-1},{state:"draft"},{kind:"payment"}]){
+  assert.equal(copyableSlip({...posted,...change},false),false);
+}
+const expense={state:"posted",kind:"expense",book_id:"cash"};
+assert.equal(copyableSlip(expense,true),true);
+assert.equal(copyableSlip({...expense,bank_ref:"BANK"},true),false);
+console.log("PASS copy eligibility for posted manual vouchers and exclusions");
