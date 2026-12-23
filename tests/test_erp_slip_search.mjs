@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
-import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
 {
@@ -656,6 +656,16 @@ const due={...item,remaining:6200};
   console.log("PASS weighted unit prices by day and period, two decimals and zero quantity");
 }
 const lines=[due,returned];
+{
+  const sheet={party:"테스트",subtotal:4000n,tax:400n,rows:[["","","","팬 28cm"]]};
+  const r={sale:{reference:"S1",party_code:"B-1",remaining:0},sheet};
+  assert.ok(registerColumnMatch(r,{number:"s1",description:"28CM",buyer:"b-1",amount:"4,000",vat:"400",due:"0"}));
+  for(const fields of [{amount:"400"},{vat:"0"},{due:"400"},{number:"S2"},{buyer:"A-1"},{description:"26cm"}]){
+    assert.ok(!registerColumnMatch(r,fields));
+  }
+  assert.ok(!registerColumnMatch({...r,sale:{...r.sale,remaining:null}},{due:"0"}));
+  console.log("PASS statement register column searches, exact amounts and missing balances");
+}
 assert.deepEqual(statementOptions(due,lines,[],false),{bill:6200,logistics:8});
 assert.deepEqual(statementOptions(due,lines,[],true),{});
 assert.deepEqual(statementOptions({...due,reversal_id:"c"},lines,[],false),{});

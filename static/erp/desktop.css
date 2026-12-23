@@ -258,7 +258,10 @@
 }
 #statementRegister[open]{display:flex;flex-direction:column;width:min(1220px,96vw)}
 #statementRegister h2{margin:0;padding:10px 14px}
-#statementRegister form{display:flex;align-items:end;background:var(--soft);gap:8px}
+#statementRegister form{display:flex;flex-wrap:wrap;align-items:end;background:var(--soft);gap:8px}
+#statementRegister .registerFilters{grid-column:1/-1;flex-basis:100%;min-width:0}
+#statementRegister .registerFilters summary{cursor:pointer;color:var(--green);font-weight:600}
+#statementRegister .registerFilters>div{display:grid;gap:8px;margin-top:8px;grid-template-columns:repeat(auto-fit,minmax(132px,1fr))}
 #statementRegister label{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;flex:1 1 150px;min-width:0;margin:0;font-size:13px}
 #statementRegister form label:nth-child(3),#statementRegister form label:last-of-type{flex-grow:2}
 #statementRegister :is(input,select){width:100%;min-width:0}

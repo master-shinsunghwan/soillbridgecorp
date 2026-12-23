@@ -485,6 +485,14 @@ function printRegister(selected){
   modal.showModal();
 }
 
+export function registerColumnMatch({sale,sheet},fields){
+  const match=(value,q)=>String(value??"").toLowerCase().includes((q||"").trim().toLowerCase());
+  const exact=(n,q)=>!q?.trim()||n!=null&&String(n)===q.trim().replaceAll(",","");
+  return match(sale.reference,fields.number)&&match(sheet.party+" "+sale.party_code,fields.buyer)&&
+    match(sheet.rows[0][3],fields.description)&&exact(sheet.subtotal,fields.amount)&&
+    exact(sheet.tax,fields.vat)&&exact(sale.remaining,fields.due);
+}
+
 export function statementRegister(db,view,api,refresh,ledgerRows=null){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),write=db.permissions.includes("erp_finance_write");
@@ -499,13 +507,23 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
         <option>미보관</option><option>보관 일치</option><option>보관 후 변경</option><option>취소 · 보관본</option></select></label>
       <label>전표번호 · 거래처 · 품목<input name="query" type="search" maxlength="80"></label>
       <button type="submit">조회</button><button type="reset">초기화</button>
+      <details class="registerFilters"><summary>열별 검색 · 정렬</summary><div>
+        <label>전표번호<input name="number" type="search" maxlength="80"></label>
+        <label>거래처명 · 코드<input name="buyer" type="search" maxlength="80"></label>
+        <label>거래내역<input name="description" type="search" maxlength="80"></label>
+        <label>공급가액<input name="amount" type="search" maxlength="25" placeholder="정확한 금액"></label>
+        <label>세액<input name="vat" type="search" maxlength="25" placeholder="정확한 금액"></label>
+        <label>현재 미수<input name="due" type="search" maxlength="25" placeholder="정확한 금액"></label>
+        <label>정렬<select name="registerOrder"><option value="">최근 등록순</option><option value="number">전표번호순</option>
+        <option value="day">매출일순</option></select></label>
+      </div></details>
     </form>
     <section><p>전표번호를 눌러 현재 내역과 보관 이력을 확인하세요. 매출일 기준 · 확정 반품 반영 · 외부 미발송</p>
       <div><table><thead><tr></tr></thead><tbody></tbody></table></div></section>
     <div class="buttons"><span role="status"></span><button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),f=form.elements,footer=modal.lastElementChild;
   const summary=footer.firstElementChild,body=modal.querySelector("tbody"),thead=modal.querySelector("thead tr");
-  const headers=[...(write?["선택"]:[]),"매출일","전표번호","매출처 · 코드","공급가액","세액","합계","현재 미수","보관 상태","최근 보관 (한국)"];
+  const headers=[...(write?["선택"]:[]),"매출일","전표번호","매출처 · 코드","거래내역","공급가액","세액","합계","현재 미수","보관 상태","최근 보관 (한국)"];
   headers.forEach(label=>add(thead,"th",label));
   for(const p of db.parties.filter(p=>p.trade_side!=="purchase")){
     add(f.party,"option",p.name+" · "+p.code).value=p.id;
@@ -581,9 +599,15 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
   function render(){
     const start=f.from.value,end=f.to.value,query=f.query.value.trim().toLowerCase();
     const invalid=start&&end&&start>end;
-    shown=invalid?[]:rows.filter(({sale,state,search})=>
-      (!start||sale.trade_date>=start)&&(!end||sale.trade_date<=end)&&(!f.party.value||f.party.value===sale.party_id)
-      &&(!f.state.value||f.state.value===state)&&search.includes(query));
+    const fields=Object.fromEntries(new FormData(form));
+    const count=["number","buyer","description","amount","vat","due","registerOrder"].filter(k=>fields[k].trim()).length;
+    form.querySelector("summary").textContent="열별 검색 · 정렬"+(count?" ("+count+"개 적용)":"");
+    const badMoney=[fields.amount,fields.vat,fields.due].some(q=>q.trim()&&!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(q.trim()));
+    shown=invalid||badMoney?[]:rows.filter(r=>
+      (!start||r.sale.trade_date>=start)&&(!end||r.sale.trade_date<=end)&&(!f.party.value||f.party.value===r.sale.party_id)
+      &&(!f.state.value||f.state.value===r.state)&&r.search.includes(query)&&registerColumnMatch(r,fields));
+    if(fields.registerOrder==="number")shown.sort((a,b)=>a.sale.reference.localeCompare(b.sale.reference,"ko",{numeric:true}));
+    if(fields.registerOrder==="day")shown.sort((a,b)=>a.sale.trade_date.localeCompare(b.sale.trade_date));
     chosen.clear();
     body.replaceChildren();
     for(const r of shown){
@@ -606,6 +630,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
       const detail=add(cell(),"button",sale.reference);
       detail.onclick=()=>statement(db,sale,api,async message=>{modal.close();await refresh(message);});
       cell(sheet.party+" · "+sale.party_code);
+      cell(sheet.rows[0][3]);
       for(const n of [sheet.subtotal,sheet.tax,sheet.subtotal+sheet.tax,sale.remaining]){
         cell(n==null?"—":fmt(n)).className="num";
       }
@@ -614,6 +639,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
     }
     tick();
     if(invalid)summary.textContent="시작일과 종료일을 확인하세요.";
+    else if(badMoney)summary.textContent="공급가액·세액·미수는 원 단위 정수로 입력하세요.";
     else if(!shown.length)summary.textContent="조건에 맞는 거래명세서가 없습니다.";
   }
   form.onsubmit=e=>{e.preventDefault();render();};
@@ -621,6 +647,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
   form.onreset=e=>{
     e.preventDefault();
     f.from.value=f.to.value=f.query.value=f.party.value=f.state.value="";
+    for(const field of form.querySelectorAll(".registerFilters input,.registerFilters select"))field.value="";
     if(ledgerRows){
       f.party.value=view.scope;
       f.from.value=view.from||"";
