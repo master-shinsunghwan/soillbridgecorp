@@ -244,7 +244,11 @@
             `<button type="button" class="ec-remove" data-drop="${esc(p.code)}" aria-label="${esc(p.name)} 빼기">빼기</button>`:
             `<input type="checkbox" data-pick="${esc(p.code)}" aria-label="${esc(p.name)}" ${!pick?'disabled checked':pending.has(p.code)?'checked':''}>`}</td>
           <td>${p.photo?'<img loading="lazy" alt="" src="'+esc(p.photo)+'">':'—'}</td>
-          <td><strong>${esc(p.name)}</strong><small>${esc(p.supplier||'매입처 확인 필요')} · ${esc(p.code)}${p.buyerCode&&p.buyerCode!==p.code?' · 거래처용 '+esc(p.buyerCode):''}</small></td>
+          <td><strong>${esc(p.name)}</strong><small>${esc(p.supplier||'매입처 확인 필요')} · ${esc(p.code)}${p.buyerCode&&p.buyerCode!==p.code?' · 거래처용 '+esc(p.buyerCode):''}</small>
+            <small class="ec-delivery"><span>개별 택배비 ${p.singleBlocked?'개별 불가':won(p.single)}</span>
+              <span>박스 입수량 ${p.pack?p.pack.toLocaleString('ko-KR')+'개':'확인 필요'}</span>
+              <span>카톤 택배비 ${won(p.carton)}</span>
+              ${Number.isFinite(p.bundle)?'<span>합포 택배비 '+won(p.bundle)+'</span>':''}</small></td>
           ${['S','A','B'].map(g=>`<td class="${num(g)}">${p.prices[g]?.toLocaleString('ko-KR')||'확인 필요'}</td>`).join('')}</tr>`).join('')||
           '<tr><td colspan="6">'+(scope==='suppliers'&&!pool.length?'매입 업체를 선택하세요.':'조건에 맞는 상품이 없습니다.')+'</td></tr>';
         if(pick)syncBasket();

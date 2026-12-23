@@ -58,6 +58,8 @@ body .ec-trigger,.formats button.ec-format {border:1px solid #89947e;background:
 #ec-manager th{background:var(--soft);position:sticky;top:0;font-weight:610;z-index:1;border-top:1px solid var(--line)}
 #ec-manager td img{display:block;width:46px;height:46px;object-fit:cover;border-radius:5px;border:1px solid var(--line)}
 #ec-manager td small{display:block;margin-top:2px;font-size:12px}
+#ec-manager td .ec-delivery{display:flex;flex-wrap:wrap;gap:2px 12px;max-width:340px;margin-top:4px;color:var(--green);font-variant-numeric:tabular-nums}
+#ec-manager .ec-delivery span{white-space:nowrap}
 #ec-manager td:first-child, #ec-manager th:first-child{width:31px;padding-right:4px}
 #ec-manager .num{text-align:right}
 #ec-manager .num.active{background:var(--selected);color:var(--green);font-weight:660}

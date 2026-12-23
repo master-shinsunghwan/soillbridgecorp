@@ -6,6 +6,16 @@ const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const money = n => Number.isFinite(n) ? n.toLocaleString('ko-KR') + '원' : '확인 필요';
+const singleFee = p => p.singleBlocked ? '개별 불가' : money(p.single);
+const packSize = p => Number.isInteger(p.pack) && p.pack > 0 ? p.pack.toLocaleString('ko-KR')+'개' : '확인 필요';
+function deliveryInfo(p) {
+  return `<dl class="delivery-info" aria-label="배송 조건">
+    <div><dt>개별 택배비</dt><dd>${singleFee(p)}</dd></div>
+    <div><dt>박스 입수량</dt><dd>${packSize(p)}</dd></div>
+    <div><dt>카톤 택배비</dt><dd>${money(p.carton)}</dd></div>
+    ${Number.isFinite(p.bundle)?'<div><dt>합포 택배비</dt><dd>'+money(p.bundle)+'</dd></div>':''}
+  </dl>`;
+}
 const closed = p => ['품절','일시품절','단종'].includes(p.status);
 const root = location.pathname + '/';
 const pageSize = 36;
@@ -263,6 +273,7 @@ function render(n=1) {
         <div class="row"><span class="maker">${esc(p.brand||p.category)}</span>${closed(p)?tag(p):''}</div>
         <button class="name" data-view="${id}">${esc(p.name||p.code)}</button>
         <div class="row cost"><b class="price">${money(price(p))}</b><small>${esc(p.tax)}</small></div>
+        ${deliveryInfo(p)}
         <div class="actions"><label class="boxlabel"><input type="checkbox" data-compare="${id}" ${compare.has(p.code)?'checked':''}>비교</label>
           ${addButton(p)}</div>
       </div></article>`;
@@ -288,7 +299,7 @@ function detail(p) {
     <div class="detail"><button class="photo" data-image="${esc(p.code)}" aria-label="대표 사진 확대" ${p.photo?'':'disabled'}>${p.photo?imageTag(p,'main','대표 사진'):'대표 사진 미등록'}</button>
     <div>${tag(p)}<b class="price">${money(price(p))}</b>
       <p>${esc([p.model,p.code,p.origin,p.tax].filter(Boolean).join(' · '))}</p>
-      <p>개별배송 ${money(p.single)}<br>합포 ${money(p.bundle)}<br>카톤 ${money(p.carton)} · ${p.pack?p.pack+'개입':'입수량 확인'}</p>
+      ${deliveryInfo(p)}
       ${warning(p)}${addButton(p)}</div></div>
       ${p.spec?'<h3>구성 및 상세 사양</h3><p class="copy">'+esc(p.spec)+'</p>':''}
       ${p.features?'<h3>상품 특징</h3><p class="copy">'+esc(p.features)+'</p>':''}
@@ -299,7 +310,8 @@ function detail(p) {
 function compareProducts() {
   const products=[...compare].map(code=>byCode.get(code));
   const rows=[['상품',p=>photo(p)+'<br>'+esc(p.name)],['모델',p=>esc(p.model)],['단가',p=>money(price(p))],
-    ['세금',p=>esc(p.tax)],['개별배송',p=>money(p.single)],['카톤',p=>money(p.carton)],['상태',tag],
+    ['세금',p=>esc(p.tax)],['개별 택배비',singleFee],['박스 입수량',packSize],
+    ['카톤 택배비',p=>money(p.carton)],['합포 택배비',p=>money(p.bundle)],['상태',tag],
     ['조건',warning],['사양',p=>esc(p.spec)],['견적',addButton]];
   panel('상품 비교','<div class="scroll"><table>'+rows.map(([key,fn])=>'<tr><th>'+key+'</th>'+
     products.map(p=>'<td>'+fn(p)+'</td>').join('')+'</tr>').join('')+'</table></div>');
@@ -309,7 +321,7 @@ function openBasket() {
   const lineHtml=[...basket.values()].map(line=>{
     const p=byCode.get(line.code);
     return `<div class="line cart-row" data-code="${esc(p.code)}"><div><strong>${esc(p.name)}</strong>
-      <p>${money(price(p))} · ${esc(p.tax)} · ${p.pack?p.pack+'개입':'입수량 확인'}</p>${warning(p)}</div>
+      <p>${money(price(p))} · ${esc(p.tax)}</p>${deliveryInfo(p)}${warning(p)}</div>
       <div class="tools"><label>수량<input aria-label="수량" type="number" min="1" max="99999" value="${line.qty}"></label>
       <label>배송<select aria-label="배송 방식">${['개별','합포','카톤','협의'].map(m=>`<option ${line.method===m?'selected':''}>${m}</option>`).join('')}</select></label>
       <button data-remove="${esc(line.code)}">삭제</button></div>

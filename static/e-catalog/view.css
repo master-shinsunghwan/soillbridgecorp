@@ -60,6 +60,18 @@ nav small{font-size:12px;font-weight:670}
 .price{font-size:23px;font-weight:740;letter-spacing:-.04em}
 .price span{font-size:16px;font-weight:630;margin-left:2px}
 .cost{align-items:baseline;flex-wrap:wrap;gap:2px 6px;margin-top:auto}
+.delivery-info{margin:12px 0;padding:10px 12px;border-radius:7px;background:var(--soft);font-size:14px;line-height:1.45}
+.delivery-info>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 6px}
+.delivery-info>div+div{margin-top:4px}
+.delivery-info dt{color:var(--muted)}
+.delivery-info dd{margin:0 0 0 auto;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cardbody .delivery-info{font-size:13px;padding:8px 10px;margin:9px 0 0}
+.cardbody .delivery-info>div+div{margin-top:2px}
+.cart-row .delivery-info{margin:6px 0;font-size:13px}
+@media(max-width:480px){
+ .cardbody .delivery-info{background:none;padding:0}
+ .cardbody .delivery-info>div{gap:0 4px}
+}
 small,.muted{color:var(--muted);font-size:13px}small{font-weight:450}
 .actions{justify-content:space-between;border-top:1px solid var(--line);padding-top:12px;margin-top:13px}
 .boxlabel{font-size:13px;color:var(--muted);font-weight:540;gap:6px}

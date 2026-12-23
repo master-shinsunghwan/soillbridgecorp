@@ -86,9 +86,11 @@ def policies(app, db, user):
         grants.append(grant)
     rows = search.items(app.CONFIG_DIR, app.DB_PATH)
     suppliers = sorted({p["purchaseSupplier"] for p in rows if p.get("purchaseSupplier")})
+    approved = export._proposal_items(app.CONFIG_DIR, [p["code"] for p in rows])
     items = [dict(code=p["code"], buyerCode=buyer_code(p["code"]), name=p["name"], supplier=p.get("purchaseSupplier") or "",
                   prices=unit_prices(p, GRADES), photo=p.get("photo") if
-                  search.IMAGE_ROUTE.fullmatch(p.get("photo") or "") else "") for p in rows]
+                  search.IMAGE_ROUTE.fullmatch(p.get("photo") or "") else "",
+                  **shipping(p, approved.get(p["code"], {}))) for p in rows]
     contacts = [dict(r) for r in db.execute("SELECT name,phone,chat FROM ec_contacts ORDER BY rowid")]
     return dict(grants=grants, contacts=contacts, suppliers=suppliers, today=str(today()),
                 contact=user.get("display_name") or "", items=items)
@@ -329,7 +331,8 @@ def shipping(p, approved):
         bundle = 0 if match[1] == "무료" else int(match[1][:-1].replace(",", ""))
     def fee(value):
         return value if export.number(value) and value >= 0 else None
-    return {"single": fee(single), "carton": fee(carton), "pack": qty, "bundle": bundle}
+    return {"single": fee(single), "singleBlocked": bool(p.get("individualBlocked")),
+            "carton": fee(carton), "pack": qty, "bundle": bundle}
 
 
 # This boundary is shared by the catalog, search, quotes, messages and both downloads.

@@ -515,6 +515,10 @@ class CatalogTests(unittest.TestCase):
                     staff.check('#ec-form [name=scope][value=selected]')
                     staff.fill('#ec-form [name=company]','basket test')
                     staff.fill('#ec-q','private1')
+                    staff_fees=staff.locator('#ec-rows .ec-delivery')
+                    expect(staff_fees).to_contain_text('개별 택배비 3,000원')
+                    expect(staff_fees).to_contain_text('박스 입수량 5개')
+                    expect(staff_fees).to_contain_text('카톤 택배비 4,500원')
                     staff.check('[data-pick="P1"]')
                     staff.fill('#ec-q','private2')
                     staff.check('#ec-page')
@@ -730,6 +734,17 @@ class CatalogTests(unittest.TestCase):
                         self.assertEqual(data.value.json()['options'],ids)
                         self.assertTrue(all(''.join(p['prices'])==ids for p in products))
                         expect(page.locator('#grid article')).to_have_count(3)
+                        fees=['3,000원','5개','4,500원','4,500원']
+                        expect(page.locator('[data-product=P1] .delivery-info dd')).to_have_text(fees)
+                        self.assertTrue(page.locator('#grid article').evaluate_all(
+                            'cards=>cards.every(el=>el.scrollWidth<=el.clientWidth+1)'))
+                        if grades=='B':
+                            page.check('[data-compare=P1]')
+                            page.check('[data-compare=P2]')
+                            page.click('#compare')
+                            expect(page.locator('#content tr').filter(has_text='박스 입수량').locator('td')).to_have_text(['5개','5개'])
+                            expect(page.locator('#content tr').filter(has_text='개별 택배비').locator('td')).to_have_text(['3,000원','3,000원'])
+                            page.click('#close')
                         labels=[] if len(grades)==1 else ['단가 '+i for i in ids]
                         self.assertEqual(page.locator('#grade button').all_text_contents(),labels)
                         self.assertTrue(page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
@@ -739,6 +754,7 @@ class CatalogTests(unittest.TestCase):
                             expect(page.locator('#grid .price').first).to_have_text(prices[g])
                         page.click('[data-view=P1].photo')
                         expect(page.locator('#content .price')).to_have_text(prices[grades[-1]])
+                        expect(page.locator('#content .delivery-info dd')).to_have_text(fees)
                         page.wait_for_function("""() => document.querySelector('.detail img')?.naturalWidth>0""")
                         expect(page.locator('.detail-pic img')).to_have_count(2)
                         page.click('#jump-detail')
@@ -763,6 +779,7 @@ class CatalogTests(unittest.TestCase):
                         page.click('#close')
                         page.click('[data-add=P1]')
                         page.click('#basket')
+                        expect(page.locator('#content .cart-row .delivery-info dd')).to_have_text(fees)
                         page.click('#kakao')
                         self.assertIn(prices[grades[-1]],page.evaluate('window.shared'))
                         self.assertNotRegex(page.evaluate('window.shared'),r'[SAB] 단가|단가\s+[SAB]')
@@ -778,6 +795,13 @@ class CatalogTests(unittest.TestCase):
                 self.assertFalse(errors,errors)
                 page.close()
             browser.close()
+
+    def test_shipping_display_distinguishes_missing_fees_zero_and_blocked(self):
+        p=dict(individual=0,carton=0,qty=12)
+        self.assertEqual(ec.shipping(p,{}),dict(single=0,carton=0,pack=12,bundle=None,singleBlocked=False))
+        p.update(individualBlocked=True,cartonFallback=True,qty=0)
+        self.assertEqual(ec.shipping(p,{}),dict(single=None,carton=None,pack=None,bundle=None,singleBlocked=True))
+        self.assertIsNone(ec.shipping(dict(qty=1.5),{})['pack'])
 
     def test_no_invented_carton_or_unknown_totals(self):
         p=dict(code='X',name='상품',carton=3000,individual=3000,cartonFallback=True,qty=1)
