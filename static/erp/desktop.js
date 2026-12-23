@@ -367,7 +367,7 @@ export function itemReportGroups(index,{from,to,party,sku,mode,average}){
   }
   if(average)for(const group of groups.values())group.average=averageUnitPrice(group.net,group.quantity);
   if(transactions){
-    const lines=rows.reverse().map(r=>({day:r.effective_on,party:r.party,partyCode:r.party_code,
+    const lines=rows.reverse().map(r=>({id:r.id,factor:r.factor,day:r.effective_on,party:r.party,partyCode:r.party_code,
       code:r.code,product:r.product,unit:r.unit,kind:r.kind,reference:r.reference,price:r.price,
       ...(average?{average:groups.get(groupKey(r)).average}:{}),
       canceled:r.factor===-1,...signedItem(r)})).sort((a,b)=>a.day.localeCompare(b.day));
@@ -396,11 +396,14 @@ export function itemReport(db,initial={}){
     <label>품목<select name="sku"><option value="">전체 품목</option>${options(db.finance.products,p=>p.code+" · "+p.name)}</select></label>
     <label>평균단가보고<select name="average"><option value="">표시 안 함</option><option value="yes">평균단가 표시</option></select></label>
     <div><button type="button" data-today>오늘</button><button type="button" data-month>이번 달</button>
+      <button type="button" data-item-xlsx hidden disabled>거래내역 엑셀</button>
       <button type="submit" class="primary">인쇄</button><button type="button" data-close>닫기</button></div>
+    <small data-item-note role="status" hidden></small>
     </form><section></section>`;
   const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
   const print=modal.querySelector("[type=submit]");
   const month=today.slice(0,8)+"01";
+  const excel=form.querySelector("[data-item-xlsx]"),note=form.querySelector("[data-item-note]");
   f.from.value=initial.from||(initial.to&&initial.to<month?initial.to.slice(0,8)+"01":month);
   f.to.value=initial.to||today;
   if(initial.party==="choose")f.party.add(new Option("거래처 코드 선택","choose"),0);
@@ -411,6 +414,9 @@ export function itemReport(db,initial={}){
   function draw(){
     const q=Object.fromEntries(new FormData(form));
     print.disabled=true;
+    excel.hidden=note.hidden=true;
+    excel.disabled=true;
+    excel.onclick=null;
     if(q.party==="choose"||q.sku==="choose"){
       body.textContent="장부를 구분할 수 있도록 거래처와 품목 코드를 선택하세요.";
       return;
@@ -421,6 +427,22 @@ export function itemReport(db,initial={}){
     }
     const {lines,count,sales,purchases}=itemReportGroups(index,q);
     const transactions=q.mode==="transactions"||q.mode==="dayTransactions",dated=transactions||q.mode==="daily";
+    if(transactions&&count&&db.permissions.includes("erp_finance_write")){
+      excel.hidden=note.hidden=false;
+      excel.disabled=count>300;
+      note.textContent=count>300?"엑셀은 최대 300건입니다. 조회 범위를 줄이세요.":"엑셀은 거래별 원본 단가와 수량·금액만 출력합니다. 평균단가·소계 제외";
+      excel.onclick=async()=>{
+        const inputs=[...form.querySelectorAll(":enabled:not(option)")];
+        for(const el of inputs)el.disabled=true;
+        note.textContent="엑셀 준비 중";
+        try{
+          await downloadSheet({op:"ledger_xlsx",itemReport:"lines",memoMode:"hide",detail:true,
+            actor:db.actor,rows:lines.map(r=>[r.id,r.factor])});
+          note.textContent="거래내역 "+count+"건 · 평균단가·소계 제외";
+        }catch(err){note.textContent=err.message;}
+        finally{for(const el of inputs)el.disabled=false;}
+      };
+    }
     const columns=[...(dated?["일자"]:[]),"거래처 · 코드","품목코드 · 품목명","구분",...(transactions?["전표번호","단가"]:["건수"]),...(q.average?["평균단가"]:[]),"수량","공급가액","세액","합계"];
     const tr=(cells,tag)=>"<tr>"+cells.map((v,i)=>"<"+tag+' data-label="'+columns[i]+'">'+esc(v)+"</"+tag+">").join("")+"</tr>";
     const closing=(name,t)=>tr([...(dated?[""]:[]),name,"","",...(transactions?[fmt(t.count)+"건",""]:[fmt(t.count)]),
