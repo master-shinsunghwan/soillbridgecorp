@@ -400,6 +400,7 @@
 #slipSearch td:nth-child(n+6):not(:nth-child(8)){text-align:right}
 #slipSearch td button{color:var(--green);text-decoration:underline;min-width:0}
 #slipSearch tr[data-hit]:hover td{background:var(--hover)}
+#slipSearch tr[data-hit] td small{display:block;color:var(--green);white-space:normal;overflow-wrap:anywhere}
 @media screen and (max-width:1000px){
  #slipSearch .slipFields{grid-template-columns:repeat(3,minmax(0,1fr))}
 }

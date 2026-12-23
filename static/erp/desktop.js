@@ -181,6 +181,8 @@ export function findSlips(index,query){
     (!query.direction||r.direction===query.direction)&&(!query.kind||r.kind===query.kind)&&
     (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
     has(r.reference,query.ref)&&has(r.account,query.account)&&has(r.memo,query.memo)&&
+    has(r.slip_category?.name,query.category)&&
+    (!query.categoryKind||(r.slip_category?.kind||"none")===query.categoryKind)&&
     has([r.party,r.party_code,r.book].join(" "),query.book)&&
     (!query.code||clean(r.code)===clean(query.code))&&has(r.product,query.product));
   const sorts={
@@ -358,6 +360,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${field("book","장부·거래처")}${field("ref","전표번호")}
       ${field("memo","적요검색어")}${field("account","계정과목")}
+      ${field("category","적요범주명","search",'maxlength="40" placeholder="등록 당시 범주명"')}
+      <label>적요구분<select name="categoryKind"><option value="">전체</option><option value="memo">적요범주</option>
+        <option value="budget">예산범주</option><option value="none">미지정</option></select></label>
       ${field("code","품목코드")}${field("product","품목명")}
       ${field("amount","찾을 금액","text",'inputmode="numeric" placeholder="원 · 세액 포함"')}
       ${field("percent","허용률 ±%","text",'inputmode="decimal" placeholder="0 · 정확히 일치"')}
@@ -467,7 +472,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
         const goods=!r.book_id&&!r.credit_source_id;
         const cells=[r.effective_on,[r.party,r.party_code,r.book].filter(Boolean).join(" · "),r.type,r.account,
           r.code+" "+r.product,goods?fmt(r.quantity)+r.unit:"",goods?fmt(r.price):"",r.memo,fmt(r.amount)];
-        return `<tr data-hit="${i}">`+cells.map((v,j)=>`<td data-label="${titles[j]}">${esc(v)}</td>`).join("")+
+        const category=r.slip_category;
+        const tag=category?`<small>${category.kind==="budget"?"예산범주":"적요범주"} · ${esc(category.name)}</small>`:"";
+        return `<tr data-hit="${i}">`+cells.map((v,j)=>`<td data-label="${titles[j]}">${esc(v)}${j===7?tag:""}</td>`).join("")+
           `<td><button type="button">${esc(r.reference)}</button></td></tr>`;
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;

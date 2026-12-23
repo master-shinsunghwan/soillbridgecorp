@@ -9,6 +9,16 @@ import {gradeReference} from "../static/erp/ledger.js";
 import {ledgerScopeRows} from "../static/erp/ledger.js";
 import {verifyBalances} from "../static/erp/ledger.js";
 {
+  const sample=[{memo:"적요 A",slip_category:{kind:"memo",name:"봄 배송"}},
+    {memo:"적요 B",slip_category:{kind:"budget",name:"봄 배송"}},{memo:"봄 배송"}];
+  assert.deepEqual(findSlips(sample,{category:" 배송 "}),sample.slice(0,2));
+  assert.deepEqual(findSlips(sample,{category:"봄",categoryKind:"budget"}),[sample[1]]);
+  assert.deepEqual(findSlips(sample,{categoryKind:"memo",memo:"적요 b"}),[]);
+  assert.deepEqual(findSlips(sample,{categoryKind:"none"}),[sample[2]]);
+  assert.deepEqual(findSlips(sample,{memo:"배송"}),[sample[2]]);
+  console.log("PASS voucher search distinguishes category type, archived labels and freeform memo");
+}
+{
   const day="2026-12-01",next="2026-12-02";
   const entries=[],activity=[];
   function add(kind,gross,party_id,book_id,values,credit_amount=0,reverse=false){
