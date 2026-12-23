@@ -318,7 +318,7 @@ function renderItemSlipTotals(rows,periodOnly=false){
     <small>매출 부가세 ${fmt(sales.tax)}원　매입 부가세 ${fmt(purchases.tax)}원 · 거래 수량은 실재고 증감과 다를 수 있습니다.</small></div>`;
 }
 
-export function slipSearch(db,pick,code="",moves=null){
+export function slipSearch(db,pick,code="",moves=null,alias=null){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const index=slipIndex(db.finance),modal=document.createElement("dialog");
   modal.id="slipSearch";
@@ -356,6 +356,7 @@ export function slipSearch(db,pick,code="",moves=null){
     form.elements.order.options[1].textContent="거래일 오름순";
   }
   form.elements.code.defaultValue=code;
+  if(alias)form.elements.book.defaultValue=alias.party.code;
   if(moves){
     modal.querySelector("h2").textContent="입출구분별 집계 · 품목 전표";
     form.elements.from.defaultValue=moves.from||"";
@@ -383,8 +384,10 @@ export function slipSearch(db,pick,code="",moves=null){
       summary.textContent="금액은 원 단위 정수로 입력하세요.";return;
     }
     const matches=findSlips(index,q);
+    const scoped=alias&&q.book===alias.party.code;
     const found=moves?matches.filter(r=>isItemSlip(r)&&
-      (!moves.moveParty||q.book!==moves.partyCode||r.party_id===moves.moveParty)):matches;
+      (!moves.moveParty||q.book!==moves.partyCode||r.party_id===moves.moveParty)):
+      scoped?matches.filter(r=>r.party_id===alias.party.id&&[alias.side,alias.side+"_return"].includes(r.kind)):matches;
     const periodOnly=moves&&q.scope==="period";
     const totals=periodOnly?findSlips(index,{from:q.from,to:q.to}).filter(isItemSlip):found;
     stats.innerHTML=renderItemSlipTotals(totals,periodOnly);
@@ -398,6 +401,7 @@ export function slipSearch(db,pick,code="",moves=null){
     const titles=["날짜","장부명 · 코드","구분","계정과목","품목코드 · 품목명","수량","단가","적요","금액","전표번호"];
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시 · 전표번호를 누르면 원장으로 이동합니다.`;
     if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
+    if(scoped)summary.textContent+=" · 전용 별칭의 "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시합니다.";
     out.innerHTML='<table><thead><tr>'+titles.map(t=>"<th>"+t+"</th>").join("")+"</tr></thead><tbody>"+
       shown.map((r,i)=>{
         const goods=!r.book_id&&!r.credit_source_id;
@@ -423,6 +427,28 @@ export function slipSearch(db,pick,code="",moves=null){
   modal.onclose=()=>modal.remove();
   draw();
   modal.showModal();
+}
+
+export function productAliasIndex(db){
+  const byCode=new Map(),scopes=new Map();
+  if(!db.finance)return {byCode,scopes};
+  const parties=new Map(db.parties.map(p=>[p.id,p]));
+  const codes=new Map(db.finance.products.map(p=>[p.id,p.code]));
+  for(const row of db.finance.privateItems||[]){
+    const code=codes.get(row.sku_id),party=parties.get(row.party_id);
+    if(!row.active||!code||!party||party.trade_side&&party.trade_side!==row.side)continue;
+    const key=row.side+"/"+party.id;
+    const label=party.name+" · "+party.code+" · "+(row.side==="sale"?"매출처":"매입처");
+    scopes.set(key,label);
+    if(!byCode.has(code))byCode.set(code,[]);
+    byCode.get(code).push({key,label,alias:row.alias});
+  }
+  return {byCode,scopes};
+}
+
+export function productAliases(index,code,scope,query){
+  const q=query.trim().toLowerCase(),byCode=code.toLowerCase().includes(q);
+  return (index.byCode.get(code)||[]).filter(r=>(!scope||scope===r.key)&&(byCode||r.alias.toLowerCase().includes(q)));
 }
 
 export function productPrint(db,records){

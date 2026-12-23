@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
-import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances} from "../static/erp/desktop.js";
+import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows} from "../static/erp/reports.js";
+
+{
+  const item={party_id:"s",sku_id:"a",side:"sale",alias:"공동 A호",active:true};
+  const parties=[{id:"s",code:"S01",name:"동명",trade_side:"sale"},{id:"p",code:"P01",name:"동명",trade_side:"purchase"}];
+  const finance={products:[{id:"a",code:"SKU-1"}],privateItems:[item,
+    {...item,party_id:"p",side:"purchase",alias:"공동 B호"},{...item,alias:"중지",active:false},
+    {...item,party_id:"p",alias:"방향오류"},{...item,sku_id:"없음"}]};
+  const index=productAliasIndex({finance,parties});
+  assert.equal(index.scopes.size,2);
+  assert.equal(productAliases(index,"SKU-1","","공동").length,2);
+  assert.deepEqual(productAliases(index,"SKU-1","purchase/p","a호"),[]);
+  assert.equal(productAliases(index,"SKU-1","purchase/p","sku")[0].alias,"공동 B호");
+  assert.equal(productAliases(index,"SKU-1","","  a호 ")[0].label,"동명 · S01 · 매출처");
+  assert.equal(productAliases(index,"SKU-1","","").length,2);
+  assert.equal(productAliasIndex({parties}).byCode.size,0);
+  console.log("PASS private alias index boundaries, code, alias and ledger scope");
+}
 
 {
   const entry={party_id:"p",kind:"sale",state:"posted",sku_id:"a",price:1200,quantity:7,serial:20,trade_date:"2026-01-03"};

@@ -415,6 +415,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   setParties(view.scope);
+  f.query.value=view.code||"";
   draw();
   modal.showModal();
   if(pick)f.query.focus();
@@ -1102,7 +1103,7 @@ export function ledgerUI({refresh,api,openParty}) {
 
   function open(op,shipment,source) {
     if(op==="history"&&selected)return showEntryHistory(db,api,selected.id);
-    if(op==="privateItems"&&!isCash())return privateItemBook(db,view,api,refresh);
+    if(op==="privateItems"&&!isCash())return privateItemBook(db,source||view,api,refresh);
     if(op==="discarded")return discardedPreview(db,api);
     if(op==="bookSummary")return balancePreview(db,all,isCash(),view);
     if(op==="printLedger"&&!isCash())return printLedger();

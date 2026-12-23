@@ -1,6 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips} from "./ledger.js";
-import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances} from "./desktop.js";
+import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet} from "./stock.js";
@@ -29,6 +29,7 @@ const states = {pending:"승인 대기",approved:"확정",expired:"만료",relea
 const mobile = matchMedia("(max-width: 760px)");
 let db, stockById, records, selected, active = "stock", version = 0, request;
 let balances=new Map();
+let aliasIndex;
 const partyAmounts=r=>[balances.get(r.id)?.ar??0n,balances.get(r.id)?.ap??0n];
 const tabs = new Map();
 const view = () => tabs.get(active);
@@ -143,7 +144,7 @@ function go(key, query, transfers=false) {
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
-  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",hasStock:false,limit:0});
+  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",hasStock:false,limit:0});
   if(key==="moves"&&query!==undefined)view().transfers=transfers;
   $("search").value = view().query;
   $("title").textContent = labels[active];
@@ -238,6 +239,10 @@ function detail(r) {
     if(active==="products"&&can("sku")){
       desc=`<div class="skuTools">${button("품목 복사",'data-sku-mode="copy"')}${button("창고 추가",'data-sku-mode="warehouse"')}</div>`+desc;
     }
+    if(active==="products"&&db.finance&&view().searchBy==="alias"){
+      const matches=productAliases(aliasIndex,r.code,view().aliasScope,view().query);
+      desc='<div class="aliasHits">'+matches.map(a=>`<button data-alias-book="${escapeHTML(a.key)}"><b>${escapeHTML(a.alias)}</b> · ${escapeHTML(a.label)}</button>`).join("")+"</div>"+desc;
+    }
     actions=(active==="products"&&db.finance?button("거래내역 조회 (F8)","data-slip-find"):"")+
       button(active==="products"&&!db.finance?"수불내역 (F8)":"수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
       command("transfer",false,"창고 이동")+command("reserve")+command("hold",true);
@@ -311,12 +316,13 @@ function draw(){
   $("warehouse").innerHTML='<option value="">전체 창고</option>'+warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("");
   $("warehouse").value=v.warehouse;
   const q=v.query.trim().toLowerCase();
-  $("search").placeholder=active==="products"?({name:"품목명 검색",code:"품목코드 검색"}[v.searchBy]||"품목코드 · 품목명 검색"):"품목명 · 코드 · 거래처 검색";
+  $("search").placeholder=active==="products"?({name:"품목명 검색",code:"품목코드 검색",alias:"품목코드 · 전용 별칭 검색"}[v.searchBy]||"품목코드 · 품목명 검색"):"품목명 · 코드 · 거래처 검색";
   if(active==="moves"&&v.transfers)$("search").placeholder="품목명 · 코드 · 창고 검색";
   records=(stockView()?db.stock:db[active]).filter(r=>{
     const s=item(r);
     if(active==="products"){
       if((v.hasStock&&r.actual<=0)||(v.warehouse&&r.warehouse!==v.warehouse))return false;
+      if(v.searchBy==="alias")return db.finance&&productAliases(aliasIndex,r.code,v.aliasScope,q).length>0;
       const target=v.searchBy==="name"?r.name:v.searchBy==="code"?r.code:r.code+" "+r.name;
       return target.toLowerCase().includes(q);
     }
@@ -358,8 +364,24 @@ function draw(){
       <select id="productSearchBy" aria-label="품목 검색 범위"><option value="both">품목코드+품목명</option><option value="name">품목명만</option><option value="code">품목코드만</option></select>
       <select id="productLimit" aria-label="품목 최대 건수"><option value="0">전체 건수</option><option value="50">최대 50건</option><option value="100">최대 100건</option><option value="500">최대 500건</option></select>
       <button id="productPrint" ${records.length?"":"disabled"}>품목리스트 인쇄${matchedCount>records.length?" ("+records.length+"건)":""}</button>`);
+    if(db.finance){
+      $("productSearchBy").add(new Option("품목코드+전용별칭","alias"));
+      if(v.searchBy==="alias"){
+        const party=document.createElement("select");
+        party.id="aliasScope";
+        party.setAttribute("aria-label","전용 별칭 거래처");
+        party.add(new Option("전체 전용품목장",""));
+        for(const [id,label] of [...aliasIndex.scopes].sort((a,b)=>a[1].localeCompare(b[1],"ko"))){
+          party.add(new Option(label,id));
+        }
+        if(v.aliasScope&&!aliasIndex.scopes.has(v.aliasScope))party.add(new Option("사용 중인 별칭 없음",v.aliasScope));
+        party.value=v.aliasScope||"";
+        party.onchange=()=>{v.aliasScope=party.value;v.scroll=0;draw();};
+        $("productSearchBy").after(party);
+      }
+    }
     $("productSearchBy").value=v.searchBy||"both";
-    $("productSearchBy").onchange=e=>{v.searchBy=e.target.value;v.scroll=0;draw();$("search").focus();};
+    $("productSearchBy").onchange=e=>{v.searchBy=e.target.value;v.aliasScope="";v.scroll=0;draw();$("search").focus();};
     $("productLimit").value=String(v.limit||0);
     $("productLimit").onchange=e=>{v.limit=Number(e.target.value);v.scroll=0;draw();};
     $("productPrint").onclick=()=>productPrint(db,records);
@@ -550,6 +572,7 @@ async function refresh(message=""){
     const initial=!db;
     db=result;
     balances=partyBalances(db.finance);
+    aliasIndex=productAliasIndex(db);
     stockById=new Map(db.stock.map(r=>[r.id,r]));
     if(initial){
       if(db.permissions.includes("erp_view"))Object.assign(labels,inventoryLabels);
@@ -639,14 +662,23 @@ document.addEventListener("click",e=>{
         party:v.moveParty||""});
       return;
     }
+  if(d.aliasBook&&db.finance&&active==="products"&&selected){
+    const [side,scope]=d.aliasBook.split("/");
+    const code=selected.code;
+    go("ledger");
+    ledger.open("privateItems",null,{side,scope,code});
+    return;
+  }
   if(d.slipFind!==undefined&&db.finance){
     const origin=active;
+    const [side,partyId]=(origin==="products"&&view().searchBy==="alias"?view().aliasScope||"":"").split("/");
+    const party=partyId&&db.parties.find(p=>p.id===partyId);
     slipSearch(db,r=>{
       go(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger");
       ledger.focusEntry(r.id,r.factor);
       },origin==="products"?item(selected).code:origin==="moves"?stockById.get(view().exactStock)?.code||"":"",
         origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty,
-          partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null);
+          partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null);
     return;
   }
   if(d.ship||d.bill){
