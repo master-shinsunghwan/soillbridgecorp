@@ -9,9 +9,12 @@ from uuid import UUID
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
 DOCUMENT_READ = {"document_list", "document_pdf", "document_zip"}
+STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms"}
 OPERATIONS = {
+    **dict.fromkeys(STOCK_READ, "erp_view"),
+    "stock_policy": "erp_manage", "stock_recipients": "erp_manage",
     **dict.fromkeys(DOCUMENT_READ, "erp_finance_view"),
     **dict.fromkeys(FINANCE, "erp_finance_write"),
     "party": "erp_manage", "sku": "erp_manage", "receive": "erp_manage",
@@ -40,7 +43,7 @@ def install():
     with connect() as db:
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
                      "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql",
-                     "009_collections.sql", "010_documents.sql"):
+                     "009_collections.sql", "010_documents.sql", "011_stock_reports.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -51,10 +54,11 @@ def preflight():
     import workhub_balju
     import workhub_ledger
     import workhub_documents
+    import workhub_stock
     import pymupdf
     assets = [ROOT / "erp" / "index.html"] + [ROOT.parent / "static" / "erp" / name for name in
               ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js", "bank.js",
-               "collections.js", "documents.js", "documents.css")]
+               "collections.js", "documents.js", "documents.css", "stock.js", "stock.css")]
     if any(not f.is_file() or not f.stat().st_size for f in assets):
         raise Invalid("ERP 화면 파일이 누락되었습니다.")
     with connect() as db:
@@ -66,7 +70,8 @@ def preflight():
         db.execute("""SELECT e.balju_line,e.balju_order,e.balju_link,e.cost_type,e.bank_ref,e.movement_id,e.price_basis_id,e.sku_id,
             e.receipt_group,v.available,f.moved_on,a.cash,r.document FROM erp.ledger_entry e,erp.stock v,
             erp.fulfilment f,erp.ledger_activity a,erp.statement_revision r LIMIT 0""")
-        for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move",
+        db.execute("SELECT s.reorder_target,r.slot,r.observed_at,r.summary,r.workbook FROM erp.sku s,erp.stock_report r LIMIT 0")
+        for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move","stock_report",
                      "cash_book","ledger_entry","statement_revision","payment_terms","party_document","message_preview"):
             perms = db.execute("""SELECT has_table_privilege(%s,'SELECT') AS read,
                 has_table_privilege(%s,'INSERT') AS write,has_table_privilege(%s,'UPDATE') AS modify,
@@ -131,15 +136,10 @@ def snapshot(db, permissions=("erp_view",)):
                 "SELECT * FROM erp.fulfilment ORDER BY created_at,action_id").fetchall()
     if "erp_view" not in permissions:
         return result
+    import workhub_stock
     return {
         **result,
-        "stock": db.execute("SELECT * FROM erp.stock ORDER BY warehouse,code").fetchall(),
-        "holds": db.execute("""
-            SELECT h.*,p.name AS party,
-              CASE WHEN state='released' THEN state WHEN remaining=0 THEN 'used'
-                   WHEN expires_at <= now() THEN 'expired' ELSE state END AS status
-            FROM erp.stock_hold h JOIN erp.party p ON p.id=h.party_id
-            ORDER BY h.created_at DESC""").fetchall(),
+        **workhub_stock.live(db),
         "orders": db.execute("""
             SELECT r.*,p.name AS party FROM erp.reservation r
             JOIN erp.party p ON p.id=r.party_id ORDER BY r.created_at DESC""").fetchall(),
@@ -152,12 +152,14 @@ def snapshot(db, permissions=("erp_view",)):
     }
 
 
-def mutate(db, actor, data):
+def mutate(db, actor, data, staff=None):
     from psycopg.types.json import Jsonb
     op = data["op"]
-    if op not in OPERATIONS or op in DOCUMENT_READ:
+    if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ:
         raise Invalid("지원하지 않는 업무입니다.")
     uid = ident(data, "request")
+    if op == "stock_recipients":
+        db.execute("SELECT pg_advisory_xact_lock(14001, 1)")
     new = db.execute("""
         INSERT INTO erp.action(id,actor,operation,payload) VALUES (%s,%s,%s,%s)
         ON CONFLICT DO NOTHING RETURNING id""", (uid, actor, op, Jsonb(data))).fetchone()
@@ -165,7 +167,12 @@ def mutate(db, actor, data):
         old = get(db, "SELECT actor,payload FROM erp.action WHERE id=%s", (uid,))
         if old["actor"] != actor or old["payload"] != data:
             raise Invalid("기존 요청과 내용이 다릅니다. 처리 결과를 먼저 확인하세요.")
+        if op == "stock_recipients":
+            return {"duplicate": True, "version": str(uid)}
         return {"duplicate": True}
+    if op in ("stock_policy", "stock_recipients"):
+        import workhub_stock
+        return workhub_stock.save(db, uid, data, staff)
     if op in ("save_document", "save_preview"):
         import workhub_documents
         return workhub_documents.save(db, uid, data)
@@ -323,7 +330,20 @@ def handle(handler, user, post=False):
             if not required <= rights:
                 handler.send_json({"error": "이 작업을 처리할 권한이 없습니다."}, 403)
                 return
-            if op in DOCUMENT_READ:
+            staff = None
+            if op in ("stock_reports", "stock_recipients") and "erp_manage" in rights:
+                staff = handler.erp_stock_staff()
+            if op in STOCK_READ:
+                import workhub_stock
+                with connect() as db:
+                    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                    result = workhub_stock.read(db, data, staff)
+                if op == "stock_xlsx":
+                    body, filename = result
+                    handler.send_bytes(body, workhub_stock.XLSX, download_name=filename)
+                    return
+                result.update(permissions=user["permissions"], actor=int(user["id"]))
+            elif op in DOCUMENT_READ:
                 import workhub_documents as docs
                 with connect() as db:
                     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -334,7 +354,7 @@ def handle(handler, user, post=False):
                     return
             else:
                 with connect() as db:
-                    result = mutate(db, int(user["id"]), data)
+                    result = mutate(db, int(user["id"]), data, staff)
         else:
             with connect() as db:
                 result = snapshot(db, rights)

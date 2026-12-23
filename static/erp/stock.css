@@ -1,0 +1,40 @@
+#stockSignals:not([hidden]),.stockPolicy,.scheduleLine,.staffLine,#stockStaff{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#stockSignals button{color:#45617e;background:#fff;border-color:#bdcfe2}
+#stockSignals button.counted{color:#87500a;background:#fff4d9;border-color:#e6c479}
+#stockSignals [data-signal=empty].counted{color:#a12e23;background:#ffebe7;border-color:#efb9b1}
+#stockSignals [data-signal=recent].counted{color:#126754;background:#dcf6ea;border-color:#98d6c2}
+#stockSignals button[aria-pressed=true]{outline:2px solid #245fa0;outline-offset:-2px}
+#stockSignals small,#stockBody small{color:#536981;font-size:13px}
+#stockTime,.stockPolicy button{margin-left:auto}
+#stockTime.stale,#stockError,.cards .shortage b{color:#a12e23}
+.summary b.shortage{background:#ac3427}
+.stockPolicy{padding:7px 12px;border-bottom:1px solid #d5e1ee}
+.stockPolicy strong{color:#126754}
+.stockPolicy[data-level=empty] strong{color:#a12e23}
+.stockPolicy[data-level=low] strong{color:#87500a}
+#stockDialog{width:min(600px,96vw)}
+#stockDialog[open]{display:flex;flex-direction:column}
+#stockBody{padding:16px 18px;overflow:auto;line-height:1.65;overflow-wrap:anywhere}
+.scheduleLine,.staffLine{justify-content:space-between}
+.scheduleLine b{color:#155895}
+#stockStats,#stockMessages p{padding:12px 14px;margin:10px 0;white-space:pre-line;background:#e8f3ff;border-radius:5px}
+#stockMessages p{background:#fff5c8}
+#stockStaff label{display:flex;gap:6px;margin:8px 4px}
+#stockStaff input{width:18px;height:18px;min-height:0;accent-color:#155895}
+#stockError:not(:empty){padding:10px 18px;margin:0}
+#stockError:empty{display:none}
+@media(max-width:760px){
+ .cards small,#stockBody{word-break:keep-all}
+ .cards button>span{min-width:0;overflow-wrap:anywhere}
+ #stockStaff label{min-height:40px;margin-block:2px}
+ #commands:has([data-report=scheduled]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #stockSignals:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:5px}
+ #stockSignals small{font-size:11px}
+ #stockSignals button{font-size:14px}
+ #stockBody{padding:12px;flex:1}
+ #stockBody>label{grid-template-columns:72px minmax(0,1fr)}
+ #stockDialog{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;border:0;border-radius:0}
+ #stockDialog .buttons{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+ .stockPolicy{font-size:13px}
+ .stockPolicy button{font-size:13px}
+}

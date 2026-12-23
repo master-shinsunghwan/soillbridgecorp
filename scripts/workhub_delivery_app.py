@@ -45434,6 +45434,13 @@ def send_mail_test(payload: dict) -> None:
 
 
 class WorkhubHandler(BaseHTTPRequestHandler):
+    @staticmethod
+    def erp_stock_staff():
+        with connect_db() as connection:
+            staff = active_users_with_leave_permission(connection, ["erp_view"])
+        return [{"id": int(row["id"]), "name": row["display_name"] or row["username"]}
+                for row in staff]
+
     def cookie_value(self, name: str) -> str:
         cookies = self.headers.get("Cookie", "")
         for part in cookies.split(";"):
@@ -48175,6 +48182,9 @@ def run(host: str = "127.0.0.1", port: int = 8765) -> None:
     start_sales_report_nas_scheduler()
     start_sales_report_alert_scheduler()
     server = ThreadingHTTPServer((host, port), WorkhubHandler)
+    if workhub_erp.enabled() and os.getenv("WORKHUB_ERP_STOCK_REPORTS") == "1":
+        import workhub_stock
+        workhub_stock.start_scheduler()
     print(f"(주)소일브릿지 발주 업무자동화 앱 실행 중: http://{host}:{port}")
     server.serve_forever()
 

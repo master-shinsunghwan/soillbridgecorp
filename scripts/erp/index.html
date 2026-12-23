@@ -6,6 +6,7 @@
 <title>소일브릿지 ERP</title>
 <link rel="stylesheet" href="/static/erp/main.css">
 <link rel="stylesheet" href="/static/erp/documents.css">
+<link rel="stylesheet" href="/static/erp/stock.css">
 <script type="module" src="/static/erp/main.js"></script>
 </head>
 <body>
@@ -19,6 +20,7 @@
 <div id="bar"><input id="search" type="search" aria-label="검색" placeholder="품목명 · 코드 · 거래처 검색">
 <select aria-label="창고" id="warehouse"></select><button id="reload">새로고침</button><div id="commands"></div></div>
 <p id="notice" role="status">장부를 불러오는 중입니다.</p>
+<div id="stockSignals" hidden></div>
 <section id="finance" hidden></section>
 <div id="list"></div>
 <section id="detail"></section>
@@ -55,6 +57,12 @@
 <div class="buttons"><button type="button" id="compareClose">닫기</button><button type="submit" class="primary">합계·상세 대조</button></div>
 </form></dialog>
 <dialog id="reportDialog" aria-labelledby="reportTitle"></dialog>
+<dialog id="stockDialog" aria-labelledby="stockTitle">
+<h2 id="stockTitle">전체 재고 · 정기 보고</h2>
+<section id="stockBody"></section>
+<p id="stockError" role="alert"></p>
+<div class="buttons"><button id="stockClose">닫기</button><button id="stockDownload" class="primary">엑셀 다운로드</button></div>
+</dialog>
 <dialog id="docsDialog" aria-labelledby="docsTitle">
 <h2 id="docsTitle">거래명세서 · 미수금 안내장</h2>
 <section>

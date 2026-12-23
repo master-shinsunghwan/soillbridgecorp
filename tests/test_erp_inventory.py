@@ -87,6 +87,100 @@ class Inventory(unittest.TestCase):
         self.quantity(100, 10, 20, 70)
         return str(self.state()["orders"][0]["id"]), hold
 
+    def test_stock_policy(self):
+        self.write("sku", code=self.code, name="팬 28cm", safety=0, unit="개", warehouse="보조창고")
+        _, hold = self.reserve()
+        args = dict(stock=self.stock, oldSafety=0, oldTarget=0, safety=10, target=80)
+        self.write("stock_policy", **args)
+        self.quantity(100, 10, 20, 60)
+        rows = {s["warehouse"]: s for s in self.state()["stock"] if s["code"] == self.code.upper()}
+        self.assertEqual((rows["본창고"]["level"], rows["본창고"]["recommended"]), ("low", 20))
+        self.assertEqual((rows["보조창고"]["level"], rows["보조창고"]["recommended"]), ("empty", 90))
+        with self.assertRaises(erp.Invalid):
+            self.write("stock_policy", **args)
+        for bad in (-1, True, 1.25):
+            with self.assertRaises(erp.Invalid):
+                self.write("stock_policy", stock=self.stock, oldSafety=10, oldTarget=80, safety=10, target=bad)
+        self.write("release", stock=self.stock, hold=hold)
+        self.assertFalse(self.state()["holds"][0]["autoReleased"])
+
+    def test_hold_alerts(self):
+        order, hold = self.reserve()
+        with erp.connect() as db:
+            db.execute("UPDATE erp.stock_hold SET expires_at=now()+interval '2 hours' WHERE id=%s", (hold,))
+        self.assertTrue(self.state()["holds"][0]["soon"])
+        with erp.connect() as db:
+            db.execute("UPDATE erp.stock_hold SET expires_at=now() WHERE id=%s", (hold,))
+        self.quantity(100, 0, 20, 80)
+        expired = self.state()["holds"][0]
+        self.assertEqual((expired["recent"], expired["remaining"], expired["soon"]), (True, 10, False))
+        self.write("cancel", stock=self.stock, order=order, qty=20)
+        self.quantity(100, 0, 0, 100)
+        with erp.connect() as db:
+            db.execute("UPDATE erp.stock_hold SET expires_at=now()-interval '25 hours' WHERE id=%s", (hold,))
+        self.assertFalse(self.state()["holds"][0]["recent"])
+        self.write("hold", stock=self.stock, party=self.part, qty=3, note="대기",
+                   expiry=(datetime.now(erp.KST)+timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"))
+        with erp.connect() as db:
+            db.execute("UPDATE erp.stock_hold SET expires_at=now() WHERE stock_id=%s AND state='pending'", (self.stock,))
+        self.assertFalse(self.state()["holds"][0]["recent"])
+
+    def test_stock_recipients(self):
+        import workhub_stock as stock
+        staff = [{"id": 7, "name": "직원"}]
+        def choose(ids, version=""):
+            with erp.connect() as db:
+                return erp.mutate(db, 1, dict(op="stock_recipients", request=str(uuid4()), version=version,
+                                              staff=ids), staff)
+        for bad in ([7, 7], [False], [42]):
+            with self.assertRaises(erp.Invalid):
+                choose(bad)
+        version = choose([7])["version"]
+        with self.assertRaises(erp.Invalid):
+            choose([])
+        with erp.connect() as db:
+            self.assertTrue(stock.recipients(db, staff)["staff"][0]["selected"])
+            self.assertEqual(stock.recipients(db, [])["staff"], [])
+            self.assertIsNone(stock.read(db, {"op": "stock_reports"}, None)["recipients"])
+        choose([], version)
+
+    def test_stock_reports(self):
+        import workhub_stock as stock
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from datetime import timezone
+        morning = datetime(2026, 1, 15, 0, tzinfo=timezone.utc)
+        afternoon = morning + timedelta(hours=8)
+        self.assertEqual(stock.due_slot(morning).hour, 9)
+        self.assertEqual(stock.due_slot(afternoon + timedelta(minutes=14)).hour, 17)
+        for when in (morning-timedelta(seconds=1), morning+timedelta(minutes=15), afternoon+timedelta(hours=1)):
+            self.assertFalse(stock.generate_due(when))
+        _, hold = self.reserve()
+        with erp.connect() as db:
+            db.execute("UPDATE erp.sku SET name='=1+2' WHERE code=%s", (self.code.upper(),))
+        state = self.state()
+        for when in (morning, afternoon):
+            state["asOf"] = when.astimezone(erp.KST).isoformat()
+            with patch.object(stock, "live", return_value=state):
+                with ThreadPoolExecutor(2) as pool:
+                    self.assertEqual(sum(pool.map(stock.generate_due, [when, when])), 1)
+                self.assertFalse(stock.generate_due(when))
+        self.write("release", stock=self.stock, hold=hold)
+        with erp.connect() as db:
+            result = stock.read(db, {"op": "stock_reports"}, None)
+            self.assertEqual(len(result["history"]), 2)
+            content, name = stock.read(db, {"op": "stock_xlsx", "slot": morning.isoformat()}, None)
+            self.assertIn("0900", name)
+            fresh, _ = stock.read(db, {"op": "stock_xlsx", "slot": "now"}, None)
+        def row(content):
+            w = load_workbook(BytesIO(content))
+            self.assertEqual(w.sheetnames, ["전체 재고", "업체별 홀딩"])
+            cells = next(r for r in w.active.iter_rows(min_row=5) if r[1].value == self.code.upper())
+            self.assertEqual((cells[2].value, cells[2].data_type), ("=1+2", "s"))
+            return [c.value for c in cells[4:10]]
+        self.assertEqual(row(content), [100, 10, 20, 0, 0, 70])
+        self.assertEqual(row(fresh), [100, 0, 20, 0, 0, 80])
+
     def test_partial_ship_and_return(self):
         order, _ = self.reserve()
         self.write("ship", stock=self.stock, order=order, qty=12)

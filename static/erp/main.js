@@ -1,6 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI} from "./ledger.js";
 import {stockReport} from "./reports.js";
+import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime} from "./stock.js";
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -17,7 +18,7 @@ const icons = {stock:"warehouse",products:"package",parties:"briefcase-business"
 const short = {stock:"재고",products:"품목",parties:"거래처",holds:"홀딩",orders:"주문",moves:"수불",ledger:"원장",cash:"입출금"};
 const inFinance = () => Object.hasOwn(financeLabels,active);
 const ledger = ledgerUI({refresh,api,openParty:()=>openEntry("party")});
-const operations = {party:"거래처 추가",sku:"품목 추가",receive:"입고 등록",hold:"홀딩 요청",
+const operations = {party:"거래처 추가",sku:"품목 추가",stock_policy:"재고 기준 설정",receive:"입고 등록",hold:"홀딩 요청",
   approve:"홀딩 승인",release:"홀딩 해제",reserve:"주문예약",cancel:"예약 취소",
   ship:"출고 확정",return:"반품 입고",inspect:"양품 전환"};
 const states = {pending:"승인 대기",approved:"확정",expired:"만료",released:"해제",used:"전환 완료"};
@@ -37,7 +38,7 @@ function go(key, query) {
   if (!Object.hasOwn(labels,key)) return;
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
-  if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0});
+  if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:""});
   $("search").value = view().query;
   $("title").textContent = labels[active];
   $("tabs").innerHTML = [...tabs.keys()].map(k => "<div>" +
@@ -52,7 +53,8 @@ function table(headers, rows, withSelection=false) {
   const body = rows.map((r,i)=>{
     const tr = withSelection ? `data-row="${i}" tabindex="0" class="${records[i]===selected?"selected":""}"` : "";
     return `<tr ${tr}>`+r.map((v,j)=>{
-      const color = headers[j]===">판매가능" ? (v>0?"good":"low") : "";
+      const color = headers[j]===">판매가능" ? (v>0?"good":"low") :
+        headers[j]==="상태" && ["판매 불가","보충 필요","만료 임박"].includes(v)?"low":"";
       return `<td class="${headers[j].startsWith(">")?"num":""} ${color}">${escapeHTML(typeof v==="number"?fmt(v):v)}</td>`;
     }).join("")+"</tr>";
   }).join("");
@@ -68,16 +70,16 @@ function grid() {
     case "parties": return [["거래처코드","거래처명",">홀딩 건수",">미출고 주문행"],rows.map(r=>[
       r.code,r.name,db.holds.filter(h=>h.party_id===r.id&&h.status==="approved").length,
       db.orders.filter(o=>o.party_id===r.id&&o.remaining).length])];
-    case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량","만료 (한국)","상태"],rows.map(r=>[
-      r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,stamp(r.expires_at),states[r.status]])];
+    case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량",">자동 해제","만료 (한국)","상태"],rows.map(r=>[
+      r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,r.autoReleased?r.remaining:0,stamp(r.expires_at),holdLabel(r,states)])];
     case "orders": return [["주문행 번호","거래처","품목명","창고",">주문",">출고",">예약",">취소",">반품"],rows.map(r=>[
       r.line_ref,r.party,nameOf(r),item(r).warehouse,r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned])];
     case "moves": return [["일시 (한국)","처리","창고","품목명","거래처",">처리량",">실물 증감",">검수 증감","주문행"],rows.map(r=>[
       stamp(r.created_at),operations[r.operation],item(r).warehouse,nameOf(r),r.party,r.quantity,r.delta,r.blocked_delta,r.line_ref])];
-    case "products": return [["품목코드","품목명","단위","창고",">안전재고",">실재고",">판매가능"],
-      rows.map(r=>[r.code,r.name,r.unit,r.warehouse,r.safety,r.actual,r.available])];
-    default: return [["품목코드","품목명","창고","단위",">실재고",">확정 홀딩",">출고예약",">검수",">안전",">판매가능"],
-      rows.map(r=>[r.code,r.name,r.warehouse,r.unit,r.actual,r.held,r.reserved,r.blocked,r.safety,r.available])];
+    case "products": return [["품목코드","품목명","단위","창고",">안전재고",">목표가용",">실재고",">판매가능",">권장발주"],
+      rows.map(r=>[r.code,r.name,r.unit,r.warehouse,r.safety,r.target,r.actual,r.available,r.recommended])];
+    default: return [["품목코드","품목명","창고","단위",">실재고",">확정 홀딩",">출고예약",">검수",">안전",">판매가능",">권장발주","상태"],
+      rows.map(r=>[r.code,r.name,r.warehouse,r.unit,r.actual,r.held,r.reserved,r.blocked,r.safety,r.available,r.recommended,levelLabel[r.level]])];
   }
 }
 function card(r,i) {
@@ -86,11 +88,13 @@ function card(r,i) {
   if (stockView()) {
     sub = `${r.code} · ${r.warehouse} · 실물 ${fmt(r.actual)} · 홀딩 ${fmt(r.held)}`;
     value = "가용 "+fmt(r.available)+r.unit;
+    if(r.level!=="ok")sub+=" · "+levelLabel[r.level]+" · 권장발주 "+fmt(r.recommended);
   } else if (active==="parties") {
     sub=r.code;
   } else if (active==="holds") {
     sub=`${r.party} · 요청 ${r.quantity}${s.unit} · ${stamp(r.expires_at)}`;
-    value=states[r.status];
+    value=holdLabel(r,states);
+    if(r.autoReleased)sub+=" · 해제 "+fmt(r.remaining)+s.unit;
   } else if (active==="orders") {
     sub=`${r.party} · ${r.line_ref} · 출고 ${r.shipped}${s.unit}`;
     value="예약 "+r.remaining+s.unit;
@@ -98,7 +102,7 @@ function card(r,i) {
     sub=stamp(r.created_at)+" · "+s.warehouse;
     value=operations[r.operation]+" "+r.quantity+s.unit;
   }
-  return `<button data-row="${i}" class="${selected===r?"active":""}"><span>${escapeHTML(title)}
+  return `<button data-row="${i}" class="${selected===r?"active":""} ${r.level==="empty"?"shortage":""}"><span>${escapeHTML(title)}
     <small>${escapeHTML(sub)}</small></span><b>${escapeHTML(value)}</b></button>`;
 }
 function detail(r) {
@@ -107,8 +111,10 @@ function detail(r) {
   if(stockView()){
     const holds=db.holds.filter(h=>h.stock_id===s.id && ["pending","approved"].includes(h.status));
     desc=holds.length ? table(["업체별 홀딩",">요청",">확정 잔량","만료","상태"],holds.map(h=>
-      [h.party,h.quantity,h.status==="approved"?h.remaining:0,stamp(h.expires_at),states[h.status]])) :
+      [h.party,h.quantity,h.status==="approved"?h.remaining:0,stamp(h.expires_at),holdLabel(h,states)])) :
       info("이 창고에 유효한 홀딩 요청이 없습니다.");
+    desc=`<div class="stockPolicy" data-level="${s.level}"><strong>${levelLabel[s.level]}</strong>
+      목표가용 ${fmt(s.target)} · 권장발주 ${fmt(s.recommended)}${escapeHTML(s.unit)} ${command("stock_policy")}</div>`+desc;
     actions=button("수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
       command("reserve")+command("hold",true);
   } else if(active==="parties"){
@@ -117,7 +123,8 @@ function detail(r) {
     desc+=related.length?table(["품목","창고",">요청","상태"],related.map(h=>[nameOf(h),item(h).warehouse,h.quantity,states[h.status]])):info("홀딩 내역 없음");
     actions=button("홀딩 조회",'data-jump="holds"')+button("주문 조회",'data-jump="orders"');
   } else if(active==="holds"){
-    desc=info(`${r.party}　·　${states[r.status]}　·　요청량 ${r.quantity}${s.unit}　·　${kst(r.expires_at).replace("T"," ")} 만료　·　${r.reason}`);
+    desc=info(`${r.party}　·　${holdLabel(r,states)}　·　요청량 ${r.quantity}${s.unit}　·　${kst(r.expires_at).replace("T"," ")} 만료　·　${r.reason}`);
+    if(r.autoReleased)desc+=info("미사용 잔량 "+fmt(r.remaining)+s.unit+" 자동 해제 · 전환된 주문예약은 유지됩니다.");
     if(["pending","approved"].includes(r.status)) actions+=command("release");
     if(r.status==="pending") {
       if(r.requester!==db.actor) actions+=command("approve",true);
@@ -148,12 +155,14 @@ function detail(r) {
   }
   const summary = s ? `<div class="summary"><strong>${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)}</strong>
     <span>실물 ${fmt(s.actual)} − 홀딩 ${fmt(s.held)} − 예약 ${fmt(s.reserved)} − 검수 ${fmt(s.blocked)} − 안전 ${fmt(s.safety)}</span>
-    <b>판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</b></div>` : "";
+    <b class="${s.available<=0?"shortage":""}">판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</b></div>` : "";
   return summary+desc+(actions?'<div class="buttons">'+actions+"</div>":"");
 }
 function draw(){
   const v=view(), warehouses=[...new Set(db.stock.map(s=>s.warehouse))];
   $("finance").hidden=!inFinance();
+  $("stockSignals").hidden=!(stockView()||active==="holds");
+  if(!$("stockSignals").hidden)signals(db,v.signal,lastStockCheck);
   document.querySelector("article").classList.toggle("accounting",inFinance());
   document.querySelector("aside h3").textContent=inFinance()?"장부 · 물류":"재고물류";
   $("search").value=v.query;
@@ -171,14 +180,14 @@ function draw(){
   const q=v.query.trim().toLowerCase();
   records=(stockView()?db.stock:db[active]).filter(r=>{
     const s=item(r);
-    return (!v.warehouse||!s||s.warehouse===v.warehouse)&&
+    return signalMatch(r,v.signal)&&(!v.warehouse||!s||s.warehouse===v.warehouse)&&
       [r.name,r.code,r.party,r.line_ref,r.note,s?.code,s?.name,operations[r.operation]].some(x=>x?.toLowerCase().includes(q));
   });
   selected=records.find(r=>keyOf(r)===v.id)||records[0];
   v.id=selected?keyOf(selected):null;
   $("commands").innerHTML=active==="parties"?command("party",true):
     stockView()?command("party")+command("sku",true):button("재고 선택",'data-tab="stock"');
-  if(active==="stock")$("commands").insertAdjacentHTML("afterbegin",button("전체 재고 보고",'data-report="stock"'));
+  if(active==="stock")$("commands").insertAdjacentHTML("afterbegin",button("전체 재고 보고",'data-report="stock"')+button("정기 보고",'data-report="scheduled"'));
   const [headers,rows]=grid();
   $("list").innerHTML=records.length?table(headers,rows,true)+'<div class="cards">'+records.map(card).join("")+"</div>":
     '<div class="empty">'+(db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>";
@@ -193,7 +202,7 @@ function openEntry(op){
   const r=selected, s=r&&item(r);
   const input=(k,title,val="",type="text",max=80,required=true)=>
     `<label>${title}<input name="${k}" type="${type}" value="${escapeHTML(val)}" maxlength="${max}"
-      ${type==="number"?'step="1" min="'+(k==="safety"?0:1)+'" max="99999999"':""} ${required?"required":""}></label>`;
+      ${type==="number"?'step="1" min="'+(k==="qty"?1:0)+'" max="99999999"':""} ${required?"required":""}></label>`;
   let html="";
   const requestKey=crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
   request={op,request:requestKey,actor:db.actor};
@@ -201,6 +210,12 @@ function openEntry(op){
   else if(op==="sku") html=input("code","품목코드","","text",32)+input("name","품목명")+
     input("unit","기본단위","개","text",10)+input("warehouse","창고",view().warehouse||"본창고","text",40)+
     input("safety","안전재고",0,"number");
+  else if(op==="stock_policy"){
+    Object.assign(request,{stock:s.id,oldSafety:s.safety,oldTarget:s.target});
+    html=`<p>${escapeHTML(s.code+" · "+s.name)}　모든 창고에 공통 적용</p>`+
+      input("safety","안전재고",s.safety,"number")+input("target","목표가용",s.target,"number")+
+      "<p>안전재고는 판매에서 제외합니다. 권장발주는 창고별로 목표가용에 부족한 수량입니다. 실제 발주나 입출고는 발생하지 않습니다.</p>";
+  }
   else {
     request.stock=s.id;
     html=`<p>${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)} · 판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</p>`;
@@ -241,18 +256,22 @@ async function api(data){
   if(!res.ok) throw new Error(result.error||"처리 결과를 확인하세요.");
   return result;
 }
+let refreshing=false, polling=false, lastStockCheck;
 async function refresh(message=""){
   const current=++version;
+  refreshing=true;
   try{
     const result=await api();
     if(version!==current)return;
     if(db && (db.actor!==result.actor||String(db.permissions)!==String(result.permissions))){location.reload();return;}
     $("user").textContent=result.name;
+    lastStockCheck=result.asOf;
     $("notice").classList.toggle("success",Boolean(message));
     $("notice").textContent=message;
     if(db&&db.asOf.slice(0,10)===result.asOf.slice(0,10)&&
        JSON.stringify({...db,asOf:null})===JSON.stringify({...result,asOf:null})) {
       db=result;
+      updateTime(result.asOf);
       $("clock").textContent=$("clock").textContent.replace(/^한국 시간 .* 기준/,"한국 시간 "+kst(db.asOf).replace("T"," ")+" 기준");
       return true;
     }
@@ -273,14 +292,17 @@ async function refresh(message=""){
     if(version===current){
       $("notice").classList.remove("success");
       $("notice").textContent=(message?message+"　":"")+"조회 지연 · "+err.message;
+      updateTime(lastStockCheck=null);
     }
+  }finally{
+    if(current===version)refreshing=false;
   }
 }
 $("entry").onsubmit=async e=>{
   e.preventDefault();
   if($("save").disabled)return;
   const data={...request,...Object.fromEntries(new FormData(e.target))};
-  for(const k of ["safety","qty"]) if(k in data)data[k]=Number(data[k]);
+  for(const k of ["safety","qty","target"]) if(k in data)data[k]=Number(data[k]);
   $("save").disabled=$("dismiss").disabled=true;
   try{
     const result=await api(data);
@@ -320,6 +342,13 @@ document.addEventListener("click",e=>{
     return;
   }
   if(d.report==="stock"&&db.permissions.includes("erp_view"))stockReport(db);
+  if(d.report==="scheduled")openReports(db,api,escapeHTML);
+  if(d.signal!==undefined){
+    const filter=view().signal===d.signal?"":d.signal;
+    go(filter?["soon","recent"].includes(filter)?"holds":"stock":active,"");
+    view().signal=filter;
+    draw();
+  }
   if(d.close){
     tabs.delete(d.close);
     go(active===d.close?[...tabs.keys()].at(-1):active);
@@ -352,5 +381,25 @@ refresh();
 function refreshVisible(){
   if(!document.hidden&&!document.querySelector("dialog[open]")&&!document.activeElement.closest("#finance input,#finance select"))refresh();
 }
+async function pollInventory(){
+  const visible=()=>db&&!document.hidden&&(stockView()||active==="holds")&&!document.querySelector("dialog[open]");
+  if(polling||refreshing||!visible())return;
+  const current=version;
+  polling=true;
+  try{
+    const result=await api({op:"stock_live",actor:db.actor});
+    if(version!==current||!visible())return;
+    if(result.actor!==db.actor||String(result.permissions)!==String(db.permissions)){location.reload();return;}
+    if(["stock","holds"].some(k=>JSON.stringify(result[k])!==JSON.stringify(db[k]))){
+      await refresh();
+    }else{
+      lastStockCheck=result.asOf;
+      updateTime(lastStockCheck);
+    }
+  }catch{
+    if(version===current&&visible())updateTime(lastStockCheck=null);
+  }finally{polling=false;}
+}
+setInterval(pollInventory,5000);
 setInterval(refreshVisible,30000);
 document.addEventListener("visibilitychange",refreshVisible);
