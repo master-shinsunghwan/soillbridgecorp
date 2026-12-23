@@ -537,3 +537,19 @@ assert.deepEqual(statementOptions(due,lines,[{target_id:due.id,state:"draft"}],f
   console.log("PASS multiple statement forms, per-form quantities, permitted forms and amount isolation");
 }
 console.log("PASS statement options for outstanding, settled, reversed, archived, pending and fees");
+{
+  const sale={...due,id:"sale-id",party_id:"S",remaining:0};
+  const paid={kind:"receipt",state:"posted",target_id:sale.id,party_id:"S",book_id:"book",
+    gross:3000,price_order:5,trade_date:"2026-01-15",reference:"R2",receipt_group:"group",bank_ref:"hidden"};
+  const entries=[paid,{...paid,gross:5800,price_order:1,reference:"R1",receipt_group:null},
+    ...[{target_id:"other"},{party_id:"P"},{kind:"sale_credit"},{kind:"sale_return"},
+      {reversal_id:"reverse"},{kind:"income"},{book_id:null},{gross:-1}].map(p=>({...paid,...p}))];
+  const options=statementOptions(sale,lines,entries,false);
+  assert.deepEqual(options.payments,[["2026-01-15","R1","수금",5800],["2026-01-15","R2","일괄 수금 배정",3000]]);
+  const choice={paymentProof:{which:"both",sets:2}};
+  assert.deepEqual(printForms(options,choice,false,false),[{doc:"paymentProof",sets:2,which:"both",amounts:true,total:true}]);
+  for(const hidden of [statementOptions(sale,lines,entries,true),statementOptions({...sale,reversal_id:"r"},lines,entries,false),
+    statementOptions(sale,lines,[...entries,{...paid,state:"draft"}],false),statementOptions(sale,lines,[],false)])
+    assert.deepEqual(printForms(hidden,choice,true,true),[]);
+  console.log("PASS payment proof includes only confirmed linked receipts, without unrelated allocations or bank metadata");
+}

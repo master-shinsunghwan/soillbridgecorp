@@ -40,7 +40,14 @@ export function statementOptions(sale,lines,entries,archived){
   const netQty=lines.reduce((n,r)=>n+(r.kind==="sale"?1:-1)*r.quantity,0);
   const gross=lines.reduce((n,r)=>n+(r.kind==="sale"?1n:-1n)*BigInt(r.gross),0n);
   const billable=!pending&&Number.isSafeInteger(sale.remaining)&&sale.remaining>0&&BigInt(sale.remaining)<=gross;
+  // Include only this sale's posted cash allocations. A reduced balance may also reflect returns or credits.
+  const payments=pending||!sale.id||!sale.party_id?[]:entries.filter(r=>r.kind==="receipt"&&
+    r.target_id===sale.id&&r.party_id===sale.party_id&&r.state==="posted"&&!r.reversal_id&&
+    r.book_id&&Number.isSafeInteger(r.gross)&&r.gross>0)
+    .sort((a,b)=>a.price_order-b.price_order)
+    .map(r=>[r.trade_date,r.reference,r.receipt_group?"일괄 수금 배정":"수금",r.gross]);
   return {
+    ...(payments.length?{payments}:{}),
     bill:billable?sale.remaining:null,
     logistics:!pending&&sale.sku_id&&!sale.cost_type&&netQty>0?netQty:null
   };
@@ -53,17 +60,18 @@ function add(parent,tag,value){
   return el;
 }
 
-const formTitles={statement:"거래명세서",bill:"청구서",dispatch:"출고지시서",receipt:"인수증"};
+const formTitles={statement:"거래명세서",bill:"청구서",dispatch:"출고지시서",receipt:"인수증",paymentProof:"입금표"};
 
 export function printForms(options,choices,amounts,total){
   const forms=[];
   for(const doc of Object.keys(formTitles)){
     if(doc==="bill"&&!options.bill)continue;
+    if(doc==="paymentProof"&&!options.payments?.length)continue;
     if((doc==="dispatch"||doc==="receipt")&&!options.logistics)continue;
     const choice=choices[doc];
     if(!choice||!Number.isInteger(choice.sets)||choice.sets<1||choice.sets>5)continue;
     if(!["buyer","seller","both"].includes(choice.which))continue;
-    const priced=doc==="bill";
+    const priced=doc==="bill"||doc==="paymentProof";
     forms.push({doc,sets:choice.sets,which:choice.which,amounts:priced||(doc==="statement"&&amounts),
       total:priced||(doc==="statement"&&total)});
   }
@@ -73,7 +81,7 @@ export function printForms(options,choices,amounts,total){
 // Only the three statement print choices live for the current ERP window.
 const statementPreferences=new Map();
 
-function printStatement(documents,options={},actor){
+function printStatement(documents,options={},actor,asOf){
   if(document.getElementById("statementPrint"))return;
   const modal=document.createElement("dialog");
   modal.id="statementPrint";
@@ -83,7 +91,8 @@ function printStatement(documents,options={},actor){
       <option value="statement">거래명세서</option>
       ${options.bill?'<option value="bill">청구서</option>':""}
       ${options.logistics?'<option value="dispatch">출고지시서</option><option value="receipt">인수증</option>':""}
-      ${options.bill||options.logistics?'<option value="multi">여러 양식 함께 인쇄</option>':""}
+      ${options.payments?.length?'<option value="paymentProof">입금표</option>':""}
+      ${options.bill||options.logistics||options.payments?.length?'<option value="multi">여러 양식 함께 인쇄</option>':""}
     </select>
     <select aria-label="인쇄 구분" name="copies">
       <option value="buyer">공급받는자만 인쇄</option>
@@ -111,7 +120,7 @@ function printStatement(documents,options={},actor){
   };
   restore();
   const controls=[];
-  if(options.bill||options.logistics){
+  if(options.bill||options.logistics||options.payments?.length){
     for(const option of type.options){
       const doc=option.value;
       if(doc==="multi")continue;
@@ -134,9 +143,10 @@ function printStatement(documents,options={},actor){
     const multi=type.value==="multi";
     choices.hidden=!multi;
     copies.hidden=setsInput.closest("label").hidden=multi;
-    showAmounts.checked=showTotal.checked=multi||type.value==="bill";
-    showAmounts.disabled=false;
-    showTotal.disabled=type.value==="bill";
+    const proof=type.value==="paymentProof";
+    showAmounts.checked=showTotal.checked=multi||type.value==="bill"||proof;
+    showAmounts.disabled=proof;
+    showTotal.disabled=type.value==="bill"||proof;
     copies.value=type.value==="dispatch"?"seller":"buyer";
     if(type.value==="statement")restore();
   };
@@ -160,11 +170,12 @@ function printStatement(documents,options={},actor){
       showAmounts.disabled=showTotal.disabled=!selected.statement;
       forms=printForms(options,selected,showAmounts.checked,showTotal.checked);
       const count=forms.reduce((n,r)=>n+r.sets*(r.which==="both"?2:1),0);
-      status.textContent=count?`총 ${count}부 · 금액과 합계 선택은 거래명세서에만 적용됩니다. 청구서는 금액을 표시하고 출고지시서와 인수증은 숨깁니다.`:"인쇄할 양식을 선택하세요.";
+      status.textContent=count?`총 ${count}부 · 금액과 합계 선택은 거래명세서에만 적용됩니다. 청구서·입금표는 금액을 표시하고 출고지시서와 인수증은 숨깁니다.`:"인쇄할 양식을 선택하세요.";
     }else forms=[{doc:type.value,sets:Number(setsInput.value),which:copies.value,amounts:showAmounts.checked,total:showTotal.checked}];
     print.disabled=!forms.length;
     for(const {doc,sets,which,amounts,total} of forms){
-      const headers=["거래일","전표번호","구분","품목","수량",...(amounts?["단가","공급가액","세액","합계"]:[])];
+      const proof=doc==="paymentProof";
+      const headers=proof?["수금일","수금 전표번호","구분","수금액"]:["거래일","전표번호","구분","품목","수량",...(amounts?["단가","공급가액","세액","합계"]:[])];
       for(const {party,rows,subtotal,tax,revision,canceled} of documents)
       for(let set=1;set<=sets;set++)for(const role of which==="both"?["seller","buyer"]:[which]){
         const page=add(pages,"section");
@@ -176,11 +187,16 @@ function printStatement(documents,options={},actor){
         const state=add(page,"p",(canceled?"취소된 원전표 · ":"")+(revision?"보관본 "+revision+"차":"현재 내역"));
         if(canceled)state.className="canceled";
         if(doc!=="statement")add(page,"p","베타 검토용 · 실제 발행, 발송 및 재고 처리는 하지 않습니다.");
+        if(proof){
+          add(page,"p","매출 전표번호　"+rows[0][1]+" · 확정 수금만 표시");
+          const stamp=Date.parse(asOf);
+          if(Number.isFinite(stamp))add(page,"p","조회 기준　"+new Date(stamp+32400000).toISOString().slice(0,16).replace("T"," ")+" (한국)");
+        }
         const table=add(page,"table");
         const head=add(add(table,"thead"),"tr");
         for(const name of headers)add(head,"th",name);
         const body=add(table,"tbody");
-        for(const values of rows){
+        for(const values of proof?options.payments:rows){
           const tr=add(body,"tr");
           headers.forEach((name,i)=>{
             const value=values[i];
@@ -188,7 +204,10 @@ function printStatement(documents,options={},actor){
             td.dataset.label=name;
           });
         }
-        if(total)add(page,"h3",(amounts?"공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　":"")+"합계 "+fmt(subtotal+tax)+"원");
+        if(proof){
+          add(page,"h3","수금 합계　"+fmt(options.payments.reduce((n,row)=>n+BigInt(row[3]),0n))+"원");
+          add(page,"p","해당 매출에 배정한 수금액입니다. 반품·상계와 다른 전표에 배정한 금액은 제외합니다.");
+        }else if(total)add(page,"h3",(amounts?"공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　":"")+"합계 "+fmt(subtotal+tax)+"원");
         if(doc==="bill"){
           add(page,"p","조회 시점 반영된 수금·차감　"+fmt(subtotal+tax-BigInt(options.bill))+"원");
           add(page,"h3","청구 잔액　"+fmt(options.bill)+"원");
@@ -458,7 +477,7 @@ export function statement(db,sale,api,refresh,revision=null){
   }
   if(db.permissions.includes("erp_finance_write")){
     add(actions,"button","인쇄 메뉴").onclick=()=>printStatement([sheet],
-      statementOptions(sale,lines,db.finance.entries,!!saved),db.actor);
+      statementOptions(sale,lines,db.finance.entries,!!saved),db.actor,db.asOf);
   }
   if(saved){
     add(content,"p","보관 사유　"+revision.reason);
