@@ -560,6 +560,11 @@ function movementReport(v,warehouses){
     <label>품목코드<input name="code" maxlength="32" placeholder="전체 또는 정확한 코드"></label>
     <label>거래처코드<input name="party" maxlength="32" placeholder="매입처·매출처 별도"></label>
     <label>비고 검색<input name="note" maxlength="180" placeholder="포함하는 내용"></label>
+    <label>정렬순서<select name="order"><option value="asc">거래일오름순</option><option value="desc">거래일내림순</option>
+      <option value="party">거래처명순</option><option value="direction">입출구분순 (입고 먼저)</option>
+      <option value="qty">거래량순 (절댓값)</option></select></label>
+    <label>품목 표시<select name="display"><option value="name">품목코드 · 품목명</option>
+      <option value="alias">품목코드 · 현재 별칭</option></select></label>
     <div><button type="button" data-close>닫기</button><button class="primary">조회</button>
       <button type="button" data-xlsx disabled>엑셀</button><button type="button" data-print disabled>인쇄</button></div>
     </form><section><h2>물류거래내역</h2><p>실물 증감일 기준 · 한국 시간 · 최대 366일, 2,000건 · 이동은 출고·입고 각각 표시</p>
@@ -591,7 +596,7 @@ function movementReport(v,warehouses){
       const {rows,headers,revision}=await api({...q,op:"movement_report"});
       if(turn!==serial||!modal.open)return;
       const range=q.from===q.to?q.from:q.from+" ~ "+q.to;
-      status.textContent=[range,fields.scope.selectedOptions[0].text,q.warehouse||"전체 창고",
+      status.textContent=[range,fields.scope.selectedOptions[0].text,fields.order.selectedOptions[0].text,q.warehouse||"전체 창고",
         q.code&&"품목 "+q.code,q.party&&"거래처 "+q.party,q.note&&"비고 "+q.note,fmt(rows.length)+"건"].filter(Boolean).join("　·　");
       if(!rows.length)return;
       results.innerHTML=table(headers.map((h,i)=>i===5?">"+h:h),rows);

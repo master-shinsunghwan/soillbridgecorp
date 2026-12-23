@@ -326,6 +326,23 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(erp.Invalid):
             report(op="movement_xlsx", revision=before["revision"])
         self.assertEqual([r[5] for r in report()["rows"]], [100, -4])
+        for order in ("desc", "qty"):
+            self.assertEqual([r[5] for r in report(order=order)["rows"]], [-4, 100])
+        for order in ("asc", "party", "direction"):
+            self.assertEqual([r[5] for r in report(order=order)["rows"]], [100, -4])
+        self.assertEqual(report(display="alias")["rows"], report()["rows"])
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        self.write("item_profile", sku=sku, revision=0, alias="=별칭", brand="", qty=None, price=None)
+        alias = report(display="alias", order="qty")
+        self.assertEqual([r[4] for r in alias["rows"]], ["=별칭", "=별칭"])
+        with self.assertRaises(erp.Invalid):
+            report(op="movement_xlsx", order="qty", revision=alias["revision"])
+        raw, _ = report(op="movement_xlsx", order="qty", display="alias", revision=alias["revision"])
+        sheet = load_workbook(BytesIO(raw)).active
+        self.assertEqual((sheet["E2"].value, sheet["E2"].data_type, sheet["F2"].value), ("=별칭", "s", -4))
+        for change in (dict(order="price"), dict(display="private")):
+            with self.assertRaises(erp.Invalid):
+                report(**change)
         loss = report(scope="losses")
         self.assertEqual(report(note="%")["rows"], loss["rows"])
         self.assertEqual(report(scope="out")["rows"], loss["rows"])

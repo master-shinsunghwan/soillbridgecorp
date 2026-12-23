@@ -357,8 +357,14 @@ def movement_report(db, data):
     code = text(data, "code", 32, True)
     party = text(data, "party", 32, True)
     note = text(data, "note", 180, True)
+    order = text(data, "order", 12, True) or "asc"
+    display = text(data, "display", 12, True) or "name"
+    if order not in ("asc", "desc", "party", "direction", "qty") or display not in ("name", "alias"):
+        raise Invalid("수불 정렬순서와 품목 표시를 확인하세요.")
     # Physical postings only. Never expose financial references or prices to inventory viewers.
     moves = db.execute("""SELECT a.created_at,a.operation,k.warehouse,s.code,s.name,s.unit,
+                          CASE WHEN %s THEN (SELECT i.alias FROM erp.item_profile i
+                            WHERE i.sku_id=s.id ORDER BY i.revision DESC LIMIT 1) END AS alias,
                           m.delta,m.note,p.code AS party_code,p.name AS party_name
         FROM erp.action a JOIN erp.stock_move m ON m.action_id=a.id
         JOIN erp.stock_key k ON k.id=m.stock_id JOIN erp.sku s ON s.id=k.sku_id
@@ -370,16 +376,26 @@ def movement_report(db, data):
             WHEN 'losses' THEN a.operation IN ('loss','dispose')
             WHEN 'transfer' THEN a.operation IN ('transfer','transfer_in') ELSE true END
         ORDER BY a.created_at,a.operation,a.id LIMIT 2001""",
-        (start, stop, warehouse, warehouse, code, code, party, party, note, scope)).fetchall()
+        (display == "alias", start, stop, warehouse, warehouse, code, code, party, party, note, scope)).fetchall()
     if len(moves) > 2000:
         raise Invalid("조회 결과가 2,000건을 넘습니다. 기간 또는 품목을 좁혀 주세요.")
+    if order == "desc":
+        moves.reverse()
+    elif order == "party":
+        moves.sort(key=lambda r: (not r["party_name"], (r["party_name"] or "").casefold(), r["party_code"] or ""))
+    elif order == "direction":
+        moves.sort(key=lambda r: r["delta"] < 0)
+    elif order == "qty":
+        moves.sort(key=lambda r: abs(r["delta"]))
     labels = {"receive": "입고", "ship": "출고", "return": "반품 입고", "loss": "분실", "dispose": "폐기",
               "transfer": "이동 출고", "transfer_in": "이동 입고", "opening_adjust": "기초재고 수정"}
     headers = ["일시 (한국)", "구분", "창고", "품목코드", "품목명", "실물 증감", "단위", "거래처코드", "거래처명", "비고"]
+    if display == "alias":
+        headers[4] = "품목별칭 (없으면 품목명)"
     rows = [[r["created_at"].astimezone(KST).strftime("%Y-%m-%d %H:%M:%S"),
-             labels.get(r["operation"], r["note"]), r["warehouse"], r["code"], r["name"], r["delta"],
+             labels.get(r["operation"], r["note"]), r["warehouse"], r["code"], r["alias"] or r["name"], r["delta"],
              r["unit"], r["party_code"] or "", r["party_name"] or "", r["note"]] for r in moves]
-    revision = hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()
+    revision = hashlib.sha256(json.dumps([order, headers, rows], ensure_ascii=False).encode()).hexdigest()
     if data["op"] == "movement_xlsx":
         if not rows or data.get("revision") != revision:
             raise Invalid("조회 결과가 없거나 변경되었습니다. 다시 조회하세요.")
