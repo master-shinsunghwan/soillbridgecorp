@@ -31,15 +31,15 @@ function chooseRecentPrice(rows,product,form){
   modal.id="recentPrice";
   modal.setAttribute("aria-label","최근 거래 단가");
   modal.innerHTML=`<h2>최근 거래 단가</h2><p></p>
-    <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>적용</th></tr></thead>
+    <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>세액</th><th>적용</th></tr></thead>
     <tbody></tbody></table></div>
-    <div class="buttons"><span>행을 두 번 누르거나 적용을 누르면 수량과 단가를 가져옵니다. 세액은 다시 입력하세요.</span>
+    <div class="buttons"><span>두 번 누르거나 적용을 누르면 수량과 단가를 가져옵니다. 이전 세액은 확인 후 선택할 수 있습니다.</span>
     <button type="button" data-close>닫기</button></div>`;
   const top=rows[0],body=modal.querySelector("tbody");
   modal.querySelector("p").textContent=kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product;
   for(const source of rows){
     const tr=body.insertRow();
-    for(const value of [source.trade_date,source.reference,money(source.quantity),money(source.price)]){
+    for(const value of [source.trade_date,source.reference,money(source.quantity),money(source.price),money(source.tax)]){
       tr.insertCell().textContent=value;
     }
     const use=document.createElement("button");
@@ -59,6 +59,16 @@ function chooseRecentPrice(rows,product,form){
       f.tax.placeholder="이번 세액 입력 · 면세는 0";
       modal.close();
       form.oninput();
+      const vat=document.createElement("button");
+      vat.type="button";
+      vat.textContent=source.reference+" 세액 "+money(source.tax)+"원 적용";
+      vat.onclick=()=>{
+        if(!vat.isConnected||f.qty.value!==String(source.quantity)||f.price.value!==String(source.price))return;
+        f.tax.value=source.tax;
+        form.oninput();
+        f.tax.focus();
+      };
+      $("gross").append(" ",vat);
       f.tax.focus();
     };
     tr.ondblclick=use.onclick=apply;
