@@ -1400,7 +1400,7 @@ function dayReport(db,v){
   modal.showModal();
 }
 
-export function daybook(db,v,navigate,refresh,copySelection){
+export function daybook(db,v,navigate,refresh,copySelection,receipt){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
@@ -1440,12 +1440,15 @@ export function daybook(db,v,navigate,refresh,copySelection){
     v.id=r?.id;v.factor=r?.factor;
     list.querySelectorAll("[data-day]").forEach(el=>el.classList.toggle("selected",Number(el.dataset.day)===i));
     const item=r&&!r.book_id&&!r.credit_source_id;
+    const showReceipt=r&&receipt?.(db,r,entries);
     const amount=item?BigInt(r.gross)-BigInt(r.tax||0):0n;
     $("dayItems").innerHTML=`<table><thead><tr>${["품목번호","품목명","수량","단가","금액","세액","참고사항"].map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
       <tbody>${item?`<tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td><td>${fmt(r.quantity)}</td><td>${fmt(r.price)}</td><td>${fmt(amount)}</td><td>${fmt(r.tax)}</td><td>${esc(r.memo)}</td></tr>`:""}</tbody></table>
       <div class="lineTotal">${r?esc(r.reference)+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}소계　${item?fmt(amount)+"원　세액 "+fmt(r.tax)+"원":"—"}
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
+      ${showReceipt?'<button id="dayReceipt">입금표</button>':""}
       ${r?'<button id="sourceEntry">원전표 보기</button>':""}</div>`;
+    if(showReceipt)$("dayReceipt").onclick=showReceipt;
     if(r)$("sourceEntry").onclick=()=>navigate(r.party_id?"ledger":"cash","entry",r.id);
   }
   function display(){

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
-import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements,journalReceipt} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities} from "../static/erp/stock.js";
 {
@@ -603,4 +603,12 @@ console.log("PASS statement options for outstanding, settled, reversed, archived
     statementOptions(sale,lines,[...entries,{...paid,state:"draft"}],false),statementOptions(sale,lines,[],false)])
     assert.deepEqual(printForms(hidden,choice,true,true),[]);
   console.log("PASS payment proof includes only confirmed linked receipts, without unrelated allocations or bank metadata");
+  const db={permissions:["erp_finance_write"]},row={id:"paid",factor:1};
+  const index=new Map([[sale.id,sale],[row.id,paid]]);
+  assert.equal(typeof journalReceipt(db,row,index),"function");
+  assert.equal(journalReceipt({permissions:[]},row,index),undefined);
+  assert.equal(journalReceipt(db,{...row,factor:-1},index),undefined);
+  index.set(row.id,{...paid,reversal_id:"cancel"});
+  assert.equal(journalReceipt(db,row,index),undefined);
+  console.log("PASS journal payment slip requires an active receipt and print access");
 }

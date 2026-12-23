@@ -82,6 +82,18 @@ export function printForms(options,choices,amounts,total){
 // Only the three statement print choices live for the current ERP window.
 const statementPreferences=new Map();
 
+export function journalReceipt(db,row,entries){
+  if(!db.permissions.includes("erp_finance_write")||row.factor!==1)return;
+  const payment=entries.get(row.id);
+  if(payment?.kind!=="receipt"||payment.state!=="posted"||payment.reversal_id)return;
+  const sale=entries.get(payment.target_id);
+  if(!sale)return;
+  const options=statementOptions(sale,[sale],[payment],false);
+  if(!options.payments)return;
+  return ()=>printStatement([{party:sale.party,rows:[[sale.trade_date,sale.reference]]}],
+    {payments:options.payments,focused:true},db.actor,db.asOf);
+}
+
 function printStatement(documents,options={},actor,asOf){
   if(document.getElementById("statementPrint"))return;
   const modal=document.createElement("dialog");
@@ -109,6 +121,10 @@ function printStatement(documents,options={},actor,asOf){
     </div><div class="statementPages"></div>`;
   const pages=modal.querySelector(".statementPages");
   const type=modal.querySelector("[name=document]");
+  if(options.focused){
+    for(const option of [...type.options])if(option.value!=="paymentProof")option.remove();
+    modal.setAttribute("aria-label","선택 수금 전표 입금표");
+  }
   const showAmounts=modal.querySelector("[name=amounts]"),showTotal=modal.querySelector("[name=total]");
   const copies=modal.querySelector("[name=copies]"),setsInput=modal.querySelector("[name=sets]");
   const choices=modal.querySelector(".formChoices"),print=modal.querySelector("[data-print]");
@@ -218,6 +234,7 @@ function printStatement(documents,options={},actor,asOf){
         if(canceled)state.className="canceled";
         if(doc!=="statement")add(page,"p","베타 검토용 · 실제 발행, 발송 및 재고 처리는 하지 않습니다.");
         if(proof){
+          if(options.focused)add(page,"p","선택한 수금 전표 1건만 표시합니다.");
           add(page,"p","매출 전표번호　"+rows[0][1]+" · 확정 수금만 표시");
           const stamp=Date.parse(asOf);
           if(Number.isFinite(stamp))add(page,"p","조회 기준　"+new Date(stamp+32400000).toISOString().slice(0,16).replace("T"," ")+" (한국)");
@@ -261,6 +278,7 @@ function printStatement(documents,options={},actor,asOf){
     draw();
   };
   if(written)written.oninput=draw;
+  if(options.focused)type.onchange();
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   modal.querySelector("[data-print]").onclick=()=>window.print();
   modal.onclose=()=>modal.remove();
