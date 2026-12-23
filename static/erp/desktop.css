@@ -141,6 +141,41 @@
  #finance>.period:has([data-fin=purchase]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  #finance>.period:has([data-fin=purchase]) button{white-space:normal}
 }
+#statementRegister[open]{display:flex;flex-direction:column;width:min(1220px,96vw)}
+#statementRegister h2{margin:0;padding:10px 14px}
+#statementRegister form{display:flex;align-items:end;background:var(--soft);gap:8px}
+#statementRegister label{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;flex:1 1 150px;min-width:0;margin:0;font-size:13px}
+#statementRegister form label:nth-child(3),#statementRegister form label:last-of-type{flex-grow:2}
+#statementRegister :is(input,select){width:100%;min-width:0}
+#statementRegister input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0 4px;vertical-align:middle}
+#statementRegister section{overflow:auto;min-height:0;padding:0 12px 12px}
+#statementRegister p{margin:10px 0;color:var(--muted);font-size:13px;line-height:1.55}
+#statementRegister table{display:table;width:100%;min-width:950px}
+#statementRegister thead{display:table-header-group}
+#statementRegister :is(th,td){text-align:left;white-space:normal;overflow-wrap:anywhere;padding:7px}
+#statementRegister :is(.num,th){white-space:nowrap}
+#statementRegister .num{text-align:right}
+#statementRegister td button{white-space:normal;overflow-wrap:anywhere;text-decoration:underline;color:var(--green)}
+#statementRegister .buttons span{margin-right:auto;color:var(--green);font-weight:600}
+@media screen and (max-width:760px){
+ #statementRegister[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;display:block}
+ #statementRegister form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:8px}
+ #statementRegister form label:last-of-type{grid-column:1/-1}
+ #statementRegister section{overflow:visible;padding:0 8px 10px}
+ #statementRegister :is(table,tbody){display:block;min-width:0}
+ #statementRegister thead :is(tr,th){display:none}
+ #statementRegister thead:has(input),#statementRegister thead:has(input) tr,#statementRegister thead th:has(input){display:block}
+ #statementRegister thead th:has(input)::before{content:"전체 "}
+ #statementRegister tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:2px solid var(--control)}
+ #statementRegister tbody td{display:block;min-width:0;text-align:left;white-space:normal;border:0}
+ #statementRegister tbody td:before{content:attr(data-label);display:block;color:var(--muted);font-size:11px}
+ #statementRegister td button{min-width:0;max-width:100%}
+ #statementRegister>div.buttons{position:sticky;bottom:0;background:var(--soft);gap:6px;font-size:13px}
+ #statementRegister .buttons span{width:100%;line-height:1.5}
+}
+@media print{
+ #statementRegister[open]{display:none!important}
+}
 #statementPrint{width:min(1140px,96vw)}
 #statementPrint .buttons{display:flex;flex-wrap:wrap;position:sticky;top:0;z-index:1;background:var(--soft);align-items:center}
 #statementPrint select{width:auto;margin-right:auto}

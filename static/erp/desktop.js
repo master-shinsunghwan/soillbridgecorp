@@ -18,7 +18,7 @@ export function menus(labels, navigate, refresh) {
     ["기초관리",["거래처","parties"],["품목관리 대장","products"],["장부 추가","cash","book"]],
     ["회계관리",["입출내역 관리","journal"],["입출금 장부","cash"],["거래처 원장","ledger"],["폐기 초안 조회","ledger","discarded"],["통장 대조","cash","bank"]],
     ["재무보고",["미수·미지급","ledger","outstanding"],["매입·매출 분석","ledger","profit"]],
-    ["회계보고",["정산 대조","ledger","compare"],["거래명세서·안내장","ledger","documents"]],
+    ["회계보고",["정산 대조","ledger","compare"],["거래명세서 대장","ledger","register"],["거래명세서·안내장","ledger","documents"]],
     ["재고물류",["물류관리대장","moves","allMoves"],["품목관리 대장","products"],["재고관리","stock"],["창고이동내역","moves","transfers"],["업체별 홀딩","holds"],["주문·출고","orders"]],
     ["물류보고",["재고 수불부","moves","allMoves"],["전체 재고 보고","stock","report"],["정기 보고","stock","scheduled"]],
     ["영업관리",["발주모아 연동","ledger","balju"],["주문·출고","orders"],["거래처 원장","ledger"]]

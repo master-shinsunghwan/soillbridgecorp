@@ -1,7 +1,7 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findBook} from "./desktop.js";
 import {openClosing} from "./closing.js";
-import {statement} from "./reports.js";
+import {statement,statementRegister} from "./reports.js";
 import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
@@ -378,7 +378,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <button type="button" data-fin="refresh">새로고침</button>
       <button type="button" id="findBook">장부 찾기</button>
       <button type="button" data-slip-find>전표 검색</button>
-      <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("documents","명세서·안내장")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
+      <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("register","명세서 대장")+btn("documents","명세서·안내장")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
         (isCash()?"":btn("terms","결제일 설정"))+btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
       </div>
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
@@ -745,6 +745,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(op==="outstanding")return outstanding(()=>db,focusEntry,api,refresh);
     if(op==="profit"&&!isCash())return profitReport(db,view,focusEntry);
     if(op==="plan"&&selected)return planEditor(db,selected,api,refresh);
+    if(op==="register"&&!isCash())return statementRegister(db,view,api,refresh);
     if(op==="documents")return documents(db,view,api);
     if(op==="alerts"||op==="payAlerts")return outstanding(()=>db,focusEntry,api,refresh,op==="alerts"?"sale":"purchase");
     if(op==="balju")return balju.open();

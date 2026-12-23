@@ -1,7 +1,36 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup} from "../static/erp/ledger.js";
-import {statementOptions} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows} from "../static/erp/reports.js";
+
+{
+  const sale={id:"s",reference:"A1",state:"posted",kind:"sale",party_code:"S01",party:"가게",sku_id:"p",
+    gross:1100,tax:100,quantity:5,price_order:1};
+  const returned={id:"r",reference:"RET",kind:"sale_return",target_id:"s",state:"posted",gross:220,tax:20,quantity:1,price_order:2};
+  const entries=[sale,returned,{...returned,id:"d",state:"draft"},{...returned,id:"c",reversal_id:"rev"},
+    {...returned,id:"a",kind:"receipt"},{...sale,id:"other",kind:"purchase"},{...sale,id:"void",reversal_id:"v"},
+    {...sale,id:"two",price_order:5,party_code:"S02",reference:"A2",reversal_id:"rev2"}];
+  const products=[{id:"p",name:"팬",code:"SKU1",unit:"개"}];
+  const document={party:sale.party,name:"팬",unit:"개",lines:[sale]};
+  const first={sale_id:"s",revision:1,document};
+  const register=(...revisions)=>statementRegisterRows({entries,products,revisions});
+  assert.equal(register().length,1);
+  assert.equal(register()[0].state,"미보관");
+  const [rev,active]=register(first,{sale_id:"two",revision:1,document:{...document,lines:[entries.at(-1)]}});
+  assert.equal(rev.state,"취소 · 보관본");
+  assert.equal(rev.sheet.canceled,true);
+  assert.equal(rev.sheet.tax,100n);
+  assert.equal(active.state,"보관 후 변경");
+  assert.equal(active.sheet.subtotal,800n);
+  assert.equal(active.sheet.tax,80n);
+  assert.equal(active.sheet.lines.length,2);
+  assert.ok(active.search.includes("s01")&&active.search.includes("ret")&&!active.search.includes("s02"));
+  const second={sale_id:"s",revision:2,document:{...document,lines:[sale,returned]}};
+  assert.equal(register(second,first)[0].state,"보관 일치");
+  assert.equal(register({...second,document:{...second.document,name:"옛 품명"}})[0].state,"보관 후 변경");
+  assert.equal(register({...second,document:{...second.document,party:"옛 이름"}})[0].state,"보관 후 변경");
+  console.log("PASS sale register, latest revision, changed headings, canceled archives and net returns");
+}
 
 {
   const parties=[{id:"a",code:"S1",name:"동명",trade_side:"sale"},{id:"b",code:"P1",name:"동명",trade_side:"purchase"},
