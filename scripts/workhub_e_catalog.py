@@ -4,6 +4,8 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 import base64
 import gzip
+import hashlib
+import unicodedata
 from io import BytesIO
 import json
 import logging
@@ -11,7 +13,7 @@ import re
 import secrets
 import sqlite3
 import time
-from threading import BoundedSemaphore, Event, Lock
+from threading import BoundedSemaphore, Event, Lock, Thread
 from urllib.parse import urlsplit
 
 import workhub_product_search as search
@@ -84,7 +86,7 @@ def policies(app, db, user):
         grants.append(grant)
     rows = search.items(app.CONFIG_DIR, app.DB_PATH)
     suppliers = sorted({p["purchaseSupplier"] for p in rows if p.get("purchaseSupplier")})
-    items = [dict(code=p["code"], name=p["name"], supplier=p.get("purchaseSupplier") or "",
+    items = [dict(code=p["code"], buyerCode=buyer_code(p["code"]), name=p["name"], supplier=p.get("purchaseSupplier") or "",
                   prices=unit_prices(p, GRADES), photo=p.get("photo") if
                   search.IMAGE_ROUTE.fullmatch(p.get("photo") or "") else "") for p in rows]
     contacts = [dict(r) for r in db.execute("SELECT name,phone,chat FROM ec_contacts ORDER BY rowid")]
@@ -108,6 +110,15 @@ def logo_png(value):
             return out.getvalue()
     except (ValueError, OSError, Image.DecompressionBombError):
         raise ValueError("로고 파일의 크기와 형식을 확인해 주세요.") from None
+
+
+def expiry_day(body):
+    until = body.get("untilDay", "")
+    if not isinstance(until, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until):
+        raise ValueError("유효기간을 확인해 주세요.")
+    if not today() <= date.fromisoformat(until) <= today() + timedelta(days=365):
+        raise ValueError("유효기간은 오늘부터 365일 이내로 설정해 주세요.")
+    return until
 
 
 def policy(app, body, db, previous=None):
@@ -136,11 +147,7 @@ def policy(app, body, db, previous=None):
     grades = body.get("grades")
     if not isinstance(grades, str) or not re.fullmatch("S?A?B?", grades) or not grades:
         raise ValueError("허용할 단가를 선택해 주세요.")
-    until = body.get("untilDay", "")
-    if not isinstance(until, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until):
-        raise ValueError("유효기간을 확인해 주세요.")
-    if not today() <= date.fromisoformat(until) <= today() + timedelta(days=365):
-        raise ValueError("유효기간은 오늘부터 365일 이내로 설정해 주세요.")
+    until = expiry_day(body)
     scope, allowed = body.get("scope"), body.get("allowed")
     if scope not in ("all", "selected", "suppliers") or not isinstance(allowed, list):
         raise ValueError("상품 범위를 지정해 주세요.")
@@ -167,6 +174,30 @@ def issue(app, db, user, body):
         VALUES (:id,:owner,:company,:title,:contact,:phone,:grades,:scope,:allowed,:until_day,:secret,:created,:ppt_enabled)""",
                dict(grant, id=ident, owner=user["id"], secret=app.password_hash(pin), created=time.time()))
     return {"id": ident, "pin": pin}
+
+
+def extend_grant(app, db, user, body):
+    ident = field(body, "id", 32)
+    until = expiry_day(body)
+    version = body.get("version")
+    if type(version) is not int or not 0 <= version < 2**63:
+        raise ValueError("발급 목록을 새로고침해 주세요.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("""SELECT until_day,version FROM ec_grants
+            WHERE id=? AND revoked IS NULL AND (owner=? OR ?)""",
+                         (ident, user["id"], user["role"] == "admin")).fetchone()
+        if not row:
+            raise Denied()
+        if row["version"] != version:
+            raise Denied(409, "발급 정보가 변경됐습니다. 목록을 다시 열어 주세요.")
+        if until <= row["until_day"]:
+            raise ValueError("기존 만료일보다 뒤의 날짜를 선택해 주세요.")
+        # Extension never touches product scope, prices, credentials, downloads or owner.
+        db.execute("UPDATE ec_grants SET until_day=?,version=version+1 WHERE id=?", (until, ident))
+        db.execute("DELETE FROM ec_sessions WHERE grant_id=?", (ident,))
+    wake_readers(ident)
+    return {"ok": True, "untilDay": until}
 
 
 def update_grant(app, db, user, body):
@@ -219,6 +250,8 @@ def manage(h, app, db, path, body):
         with db:
             result = issue(app, db, user, body)
         return h.send_json(result)
+    if path == "/api/e-catalog/extend" and body is not None:
+        return h.send_json(extend_grant(app, db, user, body))
     if path == "/api/e-catalog/update" and body is not None:
         update_grant(app, db, user, body)
         return h.send_json({"ok": True})
@@ -259,6 +292,10 @@ def login(h, app, db, grant, body):
         raise Denied(401, "열람 코드가 일치하지 않습니다.")
     token = secrets.token_urlsafe(32)
     with db:
+        db.execute("BEGIN IMMEDIATE")
+        latest = current_grant(db, app, ident)
+        if latest["version"] != grant["version"] or latest["blocked"] > time.time():
+            raise Denied(401, "열람 상태가 변경되었습니다. 다시 접속해 주세요.")
         db.execute("DELETE FROM ec_sessions WHERE expires<=?", (now,))
         db.execute("INSERT INTO ec_sessions VALUES (?,?,?)", (app.token_digest(token), ident, now + SESSION))
         db.execute("UPDATE ec_grants SET failures=0, blocked=0,last_open=?,opens=opens+1 WHERE id=?", (now, ident))
@@ -295,12 +332,104 @@ def shipping(p, approved):
     return {"single": fee(single), "carton": fee(carton), "pack": qty, "bundle": bundle}
 
 
+# This boundary is shared by the catalog, search, quotes, messages and both downloads.
+_CORPORATE = re.compile(r"주식회사|유한회사|㈜|[（(]\s*주\s*[)）]", re.I)
+_PRIVATE_LINE = re.compile(
+    r"매입|공급처|공급사|공급업체|원가|마진|공급가|내부용|구입처|구매처|도매가|납품가|"
+    r"수입(?:판매)?[처사원자]|판매(?:처|원|업체)|유통(?:원|사)|거래처명|사업자등록|"
+    r"협력업체|담당자|연락처|문의처|고객센터|고객상담|제조(?:원|사|자)[:：]|"
+    r"(?:https?|ftp|file):|[A-Z]:\\|\\\\|www\.|(?:[a-z0-9-]+\.)+(?:kr|com|net|org|co|io|shop)\b|"
+    r"[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:^|[^\d])(?:0(?:1[016789]|2|[3-6]\d|70)[-().]?\d{3,4}[-.]?\d{4}|"
+    r"1[568]\d{2}-\d{4})(?!\d)", re.I)
+
+
 def safe_text(value, limit=3000):
-    # Supplier notes, private links and purchase economics are not product copy.
     lines = export.clean_text(value, limit).splitlines()
-    return "\n".join(line for line in lines if not re.search(
-        r"매입|공급처|공급사|원가|마진|공급가|내부용|https?://|file:|[A-Z]:\\|\\\\",
-        re.sub(r"(?<=\d)\s*매입(?![가-힣])", "", line), re.I)).strip()
+    visible = []
+    for line in lines:
+        check = re.sub(r"(?<=\d)\s*매입(?![가-힣])", "", unicodedata.normalize("NFKC", line))
+        compact = re.sub(r"[\s\u200b-\u200d\ufeff]", "", check)
+        if not _PRIVATE_LINE.search(compact):
+            visible.append(line)
+    return "\n".join(visible).strip()
+
+
+def vendor_key(value):
+    value = _CORPORATE.sub("", unicodedata.normalize("NFKC", str(value or "")))
+    return re.sub(r"[\W_]", "", value.casefold())
+
+
+@lru_cache(maxsize=8)
+def vendor_pattern(names):
+    # Permit spacing, punctuation and zero-width separators in a company name.
+    patterns = []
+    for name in sorted(names, key=len, reverse=True):
+        if not name:
+            continue
+        token = r"[\W_]*".join(map(re.escape, name))
+        # Avoid removing a short brand inside an unrelated word.
+        patterns.append(token if len(name) >= 3 else r"(?<![가-힣a-z0-9])"+token+r"(?![가-힣a-z0-9])")
+    return re.compile("|".join(patterns), re.I) if patterns else None
+
+
+def buyer_copy(product, supplier, names):
+    # Discard contact lines even when they belong to a different vendor. Match the
+    # actual item's supplier independently as well, including short names.
+    pattern = vendor_pattern(names)
+    own = vendor_key(supplier)
+    for key in ("name", "brand", "model", "origin", "category", "sub", "spec", "features", "restriction"):
+        text = product[key]
+        if not text:
+            continue
+        lines = []
+        for line in text.splitlines():
+            normalized = unicodedata.normalize("NFKC", line)
+            plain = _CORPORATE.sub("", normalized)
+            if key == "origin" and "/" in plain and (pattern and pattern.search(plain) or _CORPORATE.search(normalized)):
+                line = plain.rsplit("/", 1)[-1].strip()
+                plain = line
+            if pattern and pattern.search(plain):
+                if key not in ("name", "restriction"):
+                    continue
+                line = pattern.sub("", plain)
+                line = re.sub(r"\[\s*\]|\(\s*\)|【\s*】|『\s*』", "", line).strip(" ·,/-|")
+            if own and own in vendor_key(line):
+                continue
+            if _CORPORATE.search(line) and key not in ("name", "brand"):
+                continue
+            if line.strip():
+                lines.append(line)
+        visible = "\n".join(lines).strip()
+        if own and own in vendor_key(visible):
+            visible = ""
+        if key == "restriction" and visible != text:
+            visible = " · ".join(filter(None, (visible, "판매·배송 조건은 담당자에게 확인해 주세요.")))
+        product[key] = visible
+    product["category"] = product["category"] or "기타"
+    product["name"] = product["name"] or "상품 "+product["code"]
+    return product
+
+
+def buyer_code(code):
+    # Keep ordinary Soilbridge codes. Vendor-coded references are for staff only.
+    if "-" not in code or re.fullmatch(r"SB-\d+", code):
+        return code
+    return "SB-C"+hashlib.sha256(code.encode()).hexdigest()[:16].upper()
+
+
+@lru_cache(maxsize=2)
+def _references(path, modified, size):
+    with search.open_readonly(path) as catalog:
+        return {buyer_code(code): code for (code,) in catalog.execute("SELECT code FROM products")
+                if "-" in code and not re.fullmatch(r"SB-\d+", code)}
+
+
+def product_key(config, code):
+    if code.startswith("SB-C"):
+        path = config / search.DATABASE_NAME
+        stat = path.stat()
+        return _references(path, stat.st_mtime_ns, stat.st_size).get(code)
+    return code if code == buyer_code(code) else None
 
 
 def unit_prices(p, grades):
@@ -311,7 +440,7 @@ def unit_prices(p, grades):
     return prices
 
 
-def public_product(p, grades, facts, approved):
+def public_product(p, grades, facts, approved, names=()):
     tax = str(p.get("costBasis") or "")
     if "면세" in tax:
         tax = "면세"
@@ -334,7 +463,7 @@ def public_product(p, grades, facts, approved):
     for part in re.split(r"\s+·\s+|\n", str(p.get("stockLabel") or "") + "\n" + str(approved.get("terms") or "")):
         if re.search("불가|금지|전용|제한|별도 문의|추가비용|합포 가능", part) and part not in restriction:
             restriction = " · ".join(filter(None, [restriction, safe_text(part, 220)]))
-    return dict(code=p["code"], name=safe_text(p["name"], 500), model=safe_text(p.get("model"), 180),
+    product = dict(code=buyer_code(p["code"]), name=safe_text(p["name"], 500), model=safe_text(p.get("model"), 180),
                 brand=safe_text(p.get("brand"), 120), category=safe_text(category[0], 80) or "기타",
                 sub=safe_text(category[1], 80) if len(category) > 1 else "",
                 origin=safe_text(p.get("origin") or facts.get("origin"), 250),
@@ -343,19 +472,22 @@ def public_product(p, grades, facts, approved):
                 prices=prices, tax=tax, status=status, restriction=restriction,
                 photo=bool(p.get("photo") or p.get("mainFiles")),
                 details=len(p.get("detailFiles") or []), **shipping(p, approved))
+    return buyer_copy(product, p.get("purchaseSupplier"), names)
 
 
 def products(app, grant, only=None):
     allowed = dict.fromkeys(json.loads(grant["allowed"]))
-    records = [p for p in search.items(app.CONFIG_DIR, app.DB_PATH)
-               if (only is None or p["code"] in only) and allowed_product(p, grant["scope"], allowed)]
+    inventory = search.items(app.CONFIG_DIR, app.DB_PATH)
+    names = tuple(sorted({vendor_key(v) for v in {p.get("purchaseSupplier") for p in inventory} if v}))
+    records = [p for p in inventory
+               if (only is None or buyer_code(p["code"]) in only) and allowed_product(p, grant["scope"], allowed)]
     if grant["scope"] == "selected":
         order = {code: n for n, code in enumerate(allowed)}
         records.sort(key=lambda p: order[p["code"]])
     codes = [p["code"] for p in records]
     facts = export.load_facts(app.CONFIG_DIR, codes)
     approved = export._proposal_items(app.CONFIG_DIR, codes)
-    return [public_product(p, grant["grades"], facts.get(p["code"], {}), approved.get(p["code"], {}))
+    return [public_product(p, grant["grades"], facts.get(p["code"], {}), approved.get(p["code"], {}), names)
             for p in records]
 
 
@@ -438,7 +570,6 @@ def proposal_document(app, db, grant, quote, details, extension, digest):
               f'예상 합계 {money(quote["total"])}\n'
               '별도 세액·추가 운임 미포함. 재고와 납기는 문의해 주세요.')
     sections = [(0, '(주)소일브릿지\n\n상품 제안서', notice)]
-    facts = export.load_facts(app.CONFIG_DIR, list(details))
     rows = []
     for line in quote["rows"]:
         check_session(db, digest, grant["id"])
@@ -453,7 +584,6 @@ def proposal_document(app, db, grant, quote, details, extension, digest):
         # Pass only public product copy and the one reviewed price into both templates.
         rows.append(dict(
             code=code, name=p["name"], model=p["model"], brand=p["brand"], origin=p["origin"],
-            manufacturer=safe_text(facts.get(code, {}).get("manufacturer"), 160),
             category=p["category"], tax=p["tax"], pack_qty=p["pack"], sections=sections,
             supply_price=unit, composition=p["spec"], description=p["features"],
             approved_spec=p["spec"] if p["spec"].startswith("＊") else "",
@@ -490,25 +620,84 @@ def card_photo(config, db_path, route):
         return search.image(config, db_path, route + "/thumb")
 
 
+# A slow, approved source must not hold the browser request open for minutes.
+# Jobs never receive cookies or buyer data. Only the source bytes are shared,
+# in bounded memory, before watermarking and the final session check.
+_DETAIL_PENDING = object()
+_detail_lock = Lock()
+_detail_jobs = {}
+_detail_cache = {}
+_DETAIL_BUDGET = 96 * 1024 * 1024
+_DETAIL_WAIT = 6
+
+
+def _fetch_detail(config, db_path, source, ready):
+    asset = None
+    try:
+        asset = search.registered_image(config, db_path, {"detailFiles": [source]}, "detail", 0, timeout=125)
+    except (OSError, ValueError):
+        pass
+    finally:
+        with _detail_lock:
+            _detail_jobs.pop(source, None)
+            _detail_cache[source] = (time.monotonic() + (300 if asset else 3), asset)
+            while (len(_detail_cache) > 96 or
+                   sum(len(data[1]) for _, data in _detail_cache.values() if data) > _DETAIL_BUDGET):
+                _detail_cache.pop(next(iter(_detail_cache)))
+            ready.set()
+
+
+def detail_asset(app, item, index):
+    files = item.get("detailFiles") or []
+    if index >= len(files) or not isinstance(files[index], str):
+        return None
+    source = files[index]
+    if search.IMAGE_ROUTE.fullmatch(source):
+        return search.registered_image(app.CONFIG_DIR, app.DB_PATH, item, "detail", index)
+    with _detail_lock:
+        now = time.monotonic()
+        for key in [k for k, (until, _) in _detail_cache.items() if until <= now]:
+            del _detail_cache[key]
+        if source in _detail_cache:
+            return _detail_cache[source][1]
+        ready = _detail_jobs.get(source)
+        if not ready:
+            if len(_detail_jobs) >= 4:
+                return _DETAIL_PENDING
+            ready = _detail_jobs[source] = Event()
+            try:
+                Thread(target=_fetch_detail, args=(app.CONFIG_DIR, app.DB_PATH, source, ready),
+                       daemon=True).start()
+            except RuntimeError:
+                _detail_jobs.pop(source, None)
+                return None
+    if not ready.wait(_DETAIL_WAIT):
+        return _DETAIL_PENDING
+    with _detail_lock:
+        return _detail_cache.get(source, (0, _DETAIL_PENDING))[1]
+
+
 def picture(app, db, grant, body):
     kind, index = body.get("kind"), body.get("index", 0)
     if kind not in ("thumb", "main", "detail") or type(index) is not int or not 0 <= index < 1000:
         return None
-    code = field(body, "code", 40)
+    code = product_key(app.CONFIG_DIR, field(body, "code", 40))
+    if not code:
+        return None
     # Resolve the product first. Clients cannot ask for arbitrary media IDs or URLs.
     with search.open_readonly(app.CONFIG_DIR / search.DATABASE_NAME) as catalog:
         record = catalog.execute("SELECT data FROM products WHERE code=?", (code,)).fetchone()
     if not record:
         return None
     item = json.loads(record[0])
-    if not allowed_product(item, grant["scope"], json.loads(grant["allowed"])):
-        return None
     patch = None
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_search_revision'").fetchone():
         patch = db.execute("SELECT fields FROM product_search_revision WHERE item=? ORDER BY rev DESC LIMIT 1",
                            (code,)).fetchone()
     if patch:
         item = search.effective(item, 1, json.loads(patch[0]))
+    if not allowed_product(item, grant["scope"], json.loads(grant["allowed"])):
+        return None
     route = item.get("photo") or ""
     if kind != "detail" and index != 0:
         return None
@@ -518,9 +707,12 @@ def picture(app, db, grant, body):
             asset = card_photo(app.CONFIG_DIR, app.DB_PATH, route)
         else:
             asset = search.image(app.CONFIG_DIR, app.DB_PATH, route)
+    elif kind == "detail":
+        asset = detail_asset(app, item, index)
+        if asset is _DETAIL_PENDING:
+            return asset
     else:
-        asset = search.registered_image(app.CONFIG_DIR, app.DB_PATH, item,
-                                        "detail" if kind == "detail" else "main", index)
+        asset = search.registered_image(app.CONFIG_DIR, app.DB_PATH, item, "main", index)
     # Never cache a labeled image under a product-only key.
     return display_photo(asset, kind, grant["company"])
 
@@ -541,6 +733,8 @@ def catalog_data(app, grant):
 
 
 def send_image(h, image):
+    if image is _DETAIL_PENDING:
+        return h.send_json({"pending": True}, status=202)
     if not image or image[0] not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
         raise Denied(404)
     return h.send_bytes(image[1], image[0])

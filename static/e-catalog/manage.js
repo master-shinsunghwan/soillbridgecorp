@@ -117,7 +117,11 @@
           return `<article><strong>${esc(g.company)} · ${esc(g.title)}</strong>
             <p>${esc(scopeText(g))} · ${esc(g.grades.split('').join(' / '))} 단가 · ${esc(g.untilDay)}까지 · ${pptText(g)}</p><p>${esc(g.contact)} ${esc(g.phone)} · ${g.chat?"카카오톡 상담 연결":"카카오톡 공유·복사"}</p>
             <p>${status} · 열람 ${g.opens}회 ${g.lastOpen?' · 최근 '+new Date(g.lastOpen*1000).toLocaleString('ko-KR'):''}</p>
-            ${status==='발급됨'?`<div class="ec-row"><button data-link="${i}">링크 복사</button><button data-edit="${i}">권한 변경</button><button data-stop="${i}">권한 회수</button></div>`:''}</article>`;
+            ${!g.revoked?`<div class="ec-row">
+              ${status==='발급됨'?`<button data-link="${i}">링크 복사</button><button data-edit="${i}">권한 변경</button>`:''}
+              <button data-extend="${i}" ${g.untilDay>=dayAfter(today,365)?'disabled title="오늘부터 최대 365일까지 연장할 수 있습니다."':''}>기한 연장</button>
+              <button data-stop="${i}">권한 회수</button></div>
+              <div class="ec-extend" hidden></div>`:''}</article>`;
         }).join('')||'<p>아직 발급한 카탈로그가 없습니다.</p>'}</div>`;
       const form=qs('#ec-form');
       const el=form.elements;
@@ -165,7 +169,7 @@
         const words=qs('#ec-q').value.toLowerCase().trim().split(/\s+/);
         const pool=scope==='suppliers'?items.filter(p=>chosenSuppliers.has(p.supplier)):order;
         const filtered=pool.filter(p=>(!pick||!qs('#ec-picked input').checked||selected.has(p.code))&&
-          words.every(w=>[p.name,p.code,p.supplier].join(' ').toLowerCase().includes(w)));
+          words.every(w=>[p.name,p.code,p.buyerCode,p.supplier].join(' ').toLowerCase().includes(w)));
         page=Math.min(page,Math.max(0,Math.ceil(filtered.length/limit)-1));
         const shown=filtered.slice(page*limit,(page+1)*limit);
         const num=g=>rates.includes(g)?'num active':'num';
@@ -173,7 +177,7 @@
         qs('#ec-rows').innerHTML=shown.map(p=>`<tr>
           <td><input type="checkbox" data-pick="${esc(p.code)}" aria-label="${esc(p.name)}" ${!pick?'disabled':''} ${!pick||selected.has(p.code)?'checked':''}></td>
           <td>${p.photo?'<img loading="lazy" alt="" src="'+esc(p.photo)+'">':'—'}</td>
-          <td><strong>${esc(p.name)}</strong><small>${esc(p.supplier||'매입처 확인 필요')} · ${esc(p.code)}</small></td>
+          <td><strong>${esc(p.name)}</strong><small>${esc(p.supplier||'매입처 확인 필요')} · ${esc(p.code)}${p.buyerCode&&p.buyerCode!==p.code?' · 거래처용 '+esc(p.buyerCode):''}</small></td>
           ${['S','A','B'].map(g=>`<td class="${num(g)}">${p.prices[g]?.toLocaleString('ko-KR')||'확인 필요'}</td>`).join('')}</tr>`).join('')||
           '<tr><td colspan="6">'+(scope==='suppliers'&&!pool.length?'매입 업체를 선택하세요.':'조건에 맞는 상품이 없습니다.')+'</td></tr>';
         qs('#ec-count').textContent=(pick?selected.size:pool.length).toLocaleString('ko-KR')+'개 공개';
@@ -203,6 +207,40 @@
         const button=e.target.closest('button');
         if(!button || busy)return;
         if(button.dataset.link)return copy(url(grants[button.dataset.link].id),button);
+        const extension=button.closest('article')?.querySelector('.ec-extend');
+        if(button.dataset.extend!==undefined){
+          const i=button.dataset.extend,g=grants[i];
+          const max=dayAfter(today,365);
+          const min=g.untilDay<today?today:dayAfter(g.untilDay,1);
+          const base=g.untilDay<today?today:g.untilDay;
+          const next=days=>dayAfter(base,days)>max?max:dayAfter(base,days);
+          extension.innerHTML=`
+            <strong>${g.untilDay<today?'만료된 카탈로그 다시 열기':'열람 기한 연장'}</strong>
+            <div class="ec-row"><label>새 만료일 <input type="date" min="${min}" max="${max}" value="${next(30)}" required></label>
+              ${[7,30,90].map(d=>`<button data-day="${dayAfter(base,d)}" ${dayAfter(base,d)>max?'disabled':''}>+${d}일</button>`).join('')}</div>
+            <small>${g.untilDay<today?'오늘':'기존 만료일'} 기준 · 링크와 코드, 단가, 상품 범위, 다운로드 권한은 유지됩니다. 열린 화면에서는 다시 접속해야 합니다.</small>
+            <div class="ec-row"><button data-cancel>취소</button><button class="primary" data-save-until="${i}">연장 저장</button></div>`;
+          extension.hidden=false;
+          extension.querySelector('input').focus();
+          extension.scrollIntoView({block:'nearest'});
+          return;
+        }
+        if(button.hasAttribute('data-cancel')){extension.hidden=true;return;}
+        if(button.dataset.day){extension.querySelector('input').value=button.dataset.day;return;}
+        if(button.dataset.saveUntil!==undefined){
+          const g=grants[button.dataset.saveUntil],input=extension.querySelector('input');
+          if(!input.reportValidity())return;
+          const untilDay=input.value;
+          if(!confirm(g.company+' · '+g.untilDay+' → '+untilDay+'\n기존 링크와 코드로 열람 기간을 연장할까요?'))return;
+          busy=true;
+          try{
+            await api('extend',{id:g.id,version:g.version,untilDay});
+            await show('list');
+            qs('#ec-message').textContent=g.company+'의 열람 기한을 '+untilDay+'까지 연장했습니다.';
+          }catch(err){msg.textContent=err.message;}
+          finally{busy=false;}
+          return;
+        }
         if(button.dataset.edit!==undefined){
           const g=editing=grants[button.dataset.edit];
           form.reset();

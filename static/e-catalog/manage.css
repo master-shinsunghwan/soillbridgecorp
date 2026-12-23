@@ -135,3 +135,7 @@ body .ec-trigger,.formats button.ec-format {border:1px solid #89947e;background:
  #ec-manager .adminfoot{font-size:13px}
 }
 @media(max-width:378px){#ec-manager .pair{grid-template-columns:1fr}}
+#ec-manager .ec-extend{margin-top:14px;border-top:1px solid var(--line);padding-top:15px}
+#ec-manager .ec-extend .ec-row{justify-content:flex-start}
+#ec-manager .ec-extend input{max-width:100%}
+#ec-manager .ec-extend small{color:var(--muted);line-height:1.6}

@@ -13,7 +13,7 @@ import sqlite3
 import time
 import sys
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -87,6 +87,35 @@ class CatalogTests(unittest.TestCase):
         path='/e-catalog/'+result['id']
         self.request(path+'/unlock',{'pin':result['pin']},204)
         return path
+
+    def test_access_response_headers_and_mandatory_reauthentication(self):
+        result=self.request('/api/e-catalog/issue',self.body)
+        path='/e-catalog/'+result['id']
+        with closing(HTTPConnection('127.0.0.1',self.server.server_port,timeout=10)) as conn:
+            headers={'Content-Type':'application/json','X-Workhub-Catalog':'1'}
+            payload=json.dumps({'pin':result['pin']})
+            conn.request('POST',path+'/unlock',payload,{**headers,'Origin':'https://unrelated.invalid'})
+            resp=conn.getresponse()
+            self.assertEqual(resp.status,403)
+            self.assertFalse(resp.getheader('Set-Cookie'))
+            resp.read()
+            with patch.object(app.WorkhubHandler,'is_secure_request',return_value=True):
+                conn.request('POST',path+'/unlock',payload,headers)
+                resp=conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status,204)
+                for field in ['Path='+path,'Secure','HttpOnly','SameSite=Strict']:
+                    self.assertIn(field,resp.getheader('Set-Cookie'))
+            self.cookie=resp.getheader('Set-Cookie').split(';')[0]
+            conn.request('GET',path+'/data',headers={'Cookie':self.cookie,'X-Catalog-Version':'42'})
+            resp=conn.getresponse()
+            self.assertEqual(resp.status,401)
+            self.assertIn('no-store',resp.getheader('Cache-Control'))
+            self.assertNotIn(b'prices',resp.read())
+        self.request(path+'/lock',{})
+        self.request(path+'/data',expected=401)
+        for action in ['image','quote','xlsx','pptx','email']:
+            self.request(path+'/'+action,{},401)
 
     def test_issuance_and_revocation_are_scoped(self):
         self.user['permissions']=[]
@@ -182,6 +211,39 @@ class CatalogTests(unittest.TestCase):
             db.execute("UPDATE ec_grants SET until_day='2020-01-01'")
         self.request(path+'/check',expected=403)
 
+    def test_slow_detail_poll_reauthorizes_and_cache_never_returns_a_raw_photo(self):
+        url='https://gi.esmplus.com/test/qa-detail.jpg'
+        with closing(sqlite3.connect(app.CONFIG_DIR/ec.search.DATABASE_NAME)) as db,db:
+            item=json.loads(db.execute("SELECT data FROM products WHERE code='P1'").fetchone()[0])
+            item['detailFiles']=[url]
+            db.execute("UPDATE products SET data=? WHERE code='P1'",(json.dumps(item),))
+        raw=ec.search.image(app.CONFIG_DIR,app.DB_PATH,'/api/product-search/media/'+'a'*64)[1]
+        ready=Event()
+        def load(source,**kwargs):
+            self.assertEqual(source,url)
+            self.assertEqual(kwargs['timeout'],125)
+            ready.wait(4)
+            return raw
+        def reset():
+            ready.set()
+            with ec._detail_lock:
+                ec._detail_cache.pop(url,None)
+        self.addCleanup(reset)
+        with patch.object(ec.search,'download_remote_image',side_effect=load) as download, patch.object(ec,'_DETAIL_WAIT',0.02):
+            path=self.issue(company='검수A')
+            body={'code':'P1','kind':'detail'}
+            self.assertEqual(self.request(path+'/image',body,202),{'pending':True})
+            self.request('/api/e-catalog/revoke',{'id':path.split('/')[-1]})
+            ready.set()
+            self.request(path+'/image',body,403)
+            wrong=self.issue(company='검수B',allowed=['P2'])
+            self.request(wrong+'/image',body,404)
+            a=self.request(self.issue(company='검수C')+'/image',body)
+            b=self.request(self.issue(company='검수D')+'/image',body)
+            self.assertNotEqual(a,b)
+            self.assertNotIn(raw,[a,b])
+            self.assertEqual(download.call_count,1)
+
     def test_revocation_during_image_preparation(self):
         path=self.issue()
         def revoke_before_send(asset, kind, company):
@@ -254,6 +316,107 @@ class CatalogTests(unittest.TestCase):
             self.assertNotIn('A 단가',book.active['N1'].value)
             self.assertNotIn('A 단가',payload['subject'])
             book.close()
+
+    def test_renew_current_or_expired_grant_but_never_revoked(self):
+        g=self.request('/api/e-catalog/issue',dict(self.body,chat='https://open.kakao.com/o/demo'))
+        path='/e-catalog/'+g['id']
+        pin={'pin':g['pin']}
+        self.request(path+'/unlock',pin,204)
+        endpoint='/api/e-catalog/extend'
+        body=dict(id=g['id'],version=0,untilDay=str(ec.today()+timedelta(days=40)),
+                  grades='SAB',scope='all',ppt=True,allowed=[])
+        self.user['id']='2'
+        self.request(endpoint,body,403)
+        self.user['id']='1'
+        for day in (0,1,366):
+            self.request(endpoint,dict(body,untilDay=str(ec.today()+timedelta(days=day))),400)
+        self.request(endpoint,body)
+        self.request(endpoint,body,409)
+        self.request(path+'/data',expected=401)
+        self.request(path+'/unlock',pin,204)
+        opened=self.request(path+'/data')
+        self.assertEqual(opened['until_day'],body['untilDay'])
+        self.assertEqual(opened['chat'],'https://open.kakao.com/o/demo')
+        self.assertEqual(len(opened['items']),1)
+        self.assertEqual(opened['items'][0]['prices'],{'1':11500})
+        self.assertFalse(opened['ppt'])
+        with closing(app.connect_db()) as db,db:
+            db.execute("UPDATE ec_grants SET until_day='2020-01-01' WHERE id=?",(g['id'],))
+        self.request(path+'/data',expected=403)
+        self.request(endpoint,dict(body,version=1))
+        self.request(path+'/data',expected=401)
+        self.request(path+'/unlock',pin,204)
+        self.assertEqual(self.request('/api/e-catalog/manage')['grants'][0]['opens'],3)
+        self.request('/api/e-catalog/revoke',{'id':g['id']})
+        self.request(endpoint,dict(body,version=2),403)
+        self.request(path+'/unlock',pin,403)
+
+    def test_supplier_identity_excluded_from_every_buyer_format(self):
+        internal='VN-908'
+        with closing(sqlite3.connect(app.CONFIG_DIR/ec.search.DATABASE_NAME)) as db,db:
+            p=json.loads(db.execute("SELECT data FROM products WHERE code='P1'").fetchone()[0])
+            p.update(code=internal,purchaseSupplier='(주)테스트유통',brand='테스트유통',
+                     name='[테스트 유통] 캠핑컵 30매입 소형',origin='㈜테스트유통/대한민국',
+                     description='구매처 · 테스트유통\n수입판매원 010-1111-1111\nsales@example.org\n스테인리스',
+                     composition='테스트유통 전용\n물컵',model='M-001',restriction='온라인 판매 금지',
+                     manufacturer='테스트유통',sourceNote='내부 참고')
+            db.execute("INSERT INTO products VALUES (?,?)",(internal,json.dumps(p)))
+        private=['테스트유통','010-1111-1111','sales@example.org','내부 참고','VN-908','purchaseSupplier']
+        def clean(text):
+            for word in private:self.assertNotIn(word,text.replace(' ',''))
+        path=self.issue(allowed=[internal],ppt=True)
+        data=self.request(path+'/data')
+        clean(json.dumps(data,ensure_ascii=False))
+        row=data['items'][0]
+        self.assertEqual(row['origin'],'대한민국')
+        self.assertEqual(row['name'],'캠핑컵 30매입 소형')
+        self.assertEqual(row['brand'],'')
+        self.assertIn('스테인리스',row['features'])
+        self.assertNotEqual(row['code'],internal)
+        self.assertTrue(self.request(path+'/image',dict(code=row['code'],kind='detail')))
+        self.request(path+'/image',dict(code=internal,kind='detail'),404)
+        body=dict(grade='1',lines=[dict(code=row['code'],qty=2,method='개별')])
+        body['reviewed']=self.request(path+'/quote',body)
+        clean(json.dumps(body['reviewed'],ensure_ascii=False))
+        with patch.object(ec.export,'load_facts',return_value={internal:{'manufacturer':'테스트유통'}}):
+            for ext in ['xlsx','pptx']:
+                raw=self.request(path+'/'+ext,body)
+                with ZipFile(BytesIO(raw)) as archive:
+                    for name in archive.namelist():
+                        if name.endswith(('.xml','.rels')):
+                            clean(archive.read(name).decode())
+                if ext=='xlsx':
+                    book=load_workbook(BytesIO(raw))
+                    self.assertEqual(book.active['F2'].value,'브랜드')
+                    self.assertIsNone(book.active['F3'].value)
+                    book.close()
+        staff=self.request('/api/e-catalog/manage')
+        self.assertTrue(any(r['code']==internal and r['buyerCode']==row['code']
+                            and r['supplier']=='(주)테스트유통' for r in staff['items']))
+
+    def test_policy_change_interrupts_pending_file_and_login(self):
+        g=self.request('/api/e-catalog/issue',dict(self.body,ppt=True))
+        path='/e-catalog/'+g['id']
+        pin={'pin':g['pin']}
+        extension={'id':g['id'],'version':0,'untilDay':str(ec.today()+timedelta(days=20))}
+        verify=app.verify_password
+        def change_while_verifying(*args):
+            self.request('/api/e-catalog/extend',extension)
+            return verify(*args)
+        with patch.object(app,'verify_password',side_effect=change_while_verifying):
+            self.request(path+'/unlock',pin,401)
+        self.request(path+'/unlock',pin,204)
+        body=dict(grade='1',lines=[dict(code='P1',qty=2,method='개별')])
+        body['reviewed']=self.request(path+'/quote',body)
+        build=ec.proposal_document
+        def change_before_send(*args):
+            doc=build(*args)
+            self.request('/api/e-catalog/update',dict(self.body,id=g['id'],ppt=False,version=1))
+            return doc
+        with patch.object(ec,'proposal_document',side_effect=change_before_send):
+            self.request(path+'/pptx',body,401)
+        self.request(path+'/unlock',pin,204)
+        self.request(path+'/pptx',body,403)
 
     def test_existing_grants_migrate_with_downloads_off(self):
         path=self.issue()
@@ -399,6 +562,15 @@ class CatalogTests(unittest.TestCase):
             buyer.click('#kakao')
             expect(buyer.locator('#feedback a')).to_have_attribute('href','https://open.kakao.com/o/test')
             staff.click('#ec-done')
+            staff.click('[data-extend]')
+            staff.locator('.ec-extend [data-day]').first.click()
+            new_day=staff.locator('.ec-extend input').input_value()
+            staff.click('[data-save-until]')
+            expect(staff.locator('#ec-list')).to_contain_text(new_day)
+            expect(buyer.locator('#panel')).to_be_hidden(timeout=3000)
+            buyer.fill('input[name=pin]',pin)
+            buyer.click('#unlock button')
+            expect(buyer.locator('#grid article')).to_have_count(1)
             staff.click('[data-edit]')
             expect(staff.locator('#ec-form [name=ppt]')).to_be_checked()
             staff.uncheck('#ec-form [name=ppt]')
@@ -442,6 +614,7 @@ class CatalogTests(unittest.TestCase):
             mobile=visit(first,390)
             safe=visit(other,390)
             pc.click('#grid .photo')
+            pc.wait_for_function("()=>document.querySelector('.detail .photo img')?.naturalWidth>0")
             pc.click('.detail .photo')
             pc.wait_for_function("()=>document.querySelector('#large').naturalWidth>0")
             mobile.click('[data-add]')
@@ -511,6 +684,7 @@ class CatalogTests(unittest.TestCase):
                         expect(page.locator('#content .price')).to_have_text(prices[grades[-1]])
                         page.wait_for_function("""() => document.querySelector('.detail img')?.naturalWidth>0""")
                         expect(page.locator('.detail-pic img')).to_have_count(2)
+                        page.click('#jump-detail')
                         page.locator('.detail-pic').last.scroll_into_view_if_needed()
                         page.wait_for_function("() => [...document.querySelectorAll('.detail-pic img')].every(i=>i.naturalWidth>0)")
                         page.locator('.detail-pic').last.click()

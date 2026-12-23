@@ -55,6 +55,7 @@ async function api(action, data, signal) {
     if (!signal?.aborted && [401,403].includes(response.status) && info)clearView(message);
     throw Error(message);
   }
+  if(action==='image' && response.status===202)return null;
   return ['xlsx','pptx','image','logo'].includes(action)?response.blob():response.status===204?null:response.json();
 }
 // Buyer media is loaded in the current session only. Nothing is persisted in the cart.
@@ -72,7 +73,8 @@ function releasePhoto(el){
     task.abort();
     pendingPhotos.delete(el);
   }
-  if(el.src.startsWith('blob:'))URL.revokeObjectURL(el.src);
+  if(el.src.startsWith('blob:')&&!el.dataset.shared)URL.revokeObjectURL(el.src);
+  delete el.dataset.shared;
 }
 function disposePhotos(container){
   for(const el of container.querySelectorAll('img[data-photo]')){
@@ -83,7 +85,10 @@ function disposePhotos(container){
 function replacePhotos(container,markup){
   disposePhotos(container);
   container.innerHTML=markup;
-  for(const el of container.querySelectorAll('img[data-photo]'))lazyPhotos.observe(el);
+  for(const el of container.querySelectorAll('img[data-photo]')){
+    if(el.dataset.kind==='detail'&&el.dataset.index==='0')loadPhoto(el);
+    else lazyPhotos.observe(el);
+  }
 }
 async function loadPhoto(el){
   releasePhoto(el);
@@ -93,18 +98,42 @@ async function loadPhoto(el){
   if(draft && kind==='logo'){el.src=draft.logo;return;}
   const task=new AbortController();
   pendingPhotos.set(el,task);
+  const detailButton=el.closest('.detail-pic');
+  if(detailButton){
+    detailButton.setAttribute('aria-busy','true');
+    detailButton.dataset.loading='상세 이미지를 불러오고 있습니다…';
+  }
+  const slow=detailButton?setTimeout(()=>{
+    if(!task.signal.aborted&&detailButton.isConnected&&detailButton.hasAttribute('aria-busy')){
+      detailButton.dataset.loading='사진 전송이 지연되고 있습니다. 잠시 기다려 주세요.';
+    }
+  },4500):null;
   try{
     const payload=kind==='logo'?{}:{code,kind,index:Number(index)};
     if(draft)payload.company=draft.company;
-    const blob=await api(kind==='logo'?'logo':'image',payload,task.signal);
+    let blob;
+    const deadline=Date.now()+150000;
+    do{
+      if(task.signal.aborted||!el.isConnected)return;
+      blob=await api(kind==='logo'?'logo':'image',payload,task.signal);
+      if(blob)break;
+      if(kind!=='detail'||Date.now()>=deadline)throw Error('사진 대기 시간 초과');
+      await new Promise(resolve=>setTimeout(resolve,1200));
+    }while(true);
     if(task.signal.aborted||!el.isConnected)return;
     const url=URL.createObjectURL(blob);
     el.onload=el.onerror=()=>{
-      URL.revokeObjectURL(url);
+      clearTimeout(slow);
+      if(detailButton){
+        detailButton.removeAttribute('aria-busy');
+        delete detailButton.dataset.loading;
+      }
+      if(!el.closest('[data-image]'))URL.revokeObjectURL(url);
       el.onload=el.onerror=null;
     };
     el.src=url;
   }catch{
+    clearTimeout(slow);
     if(!task.signal.aborted&&el.isConnected)el.dispatchEvent(new Event('error'));
   }finally{
     if(pendingPhotos.get(el)===task)pendingPhotos.delete(el);
@@ -255,15 +284,17 @@ function panel(title,html) {
 function detail(p) {
   const photos=Array.from({length:p.details},(_,i)=>`<button class="detail-pic" data-image="${esc(p.code)}" data-index="${i}" aria-label="상세 이미지 ${i+1} 확대">
     ${imageTag(p,'detail','상세 이미지 '+(i+1),i)}</button>`).join('');
-  panel(p.name,`<div class="detail"><button class="photo" data-image="${esc(p.code)}" aria-label="대표 사진 확대" ${p.photo?'':'disabled'}>${p.photo?imageTag(p,'main','대표 사진'):'대표 사진 미등록'}</button>
+  panel(p.name,`${photos?'<button id="jump-detail">상세 이미지 바로보기 · '+p.details+'장 ↓</button>':'<p class="guide">등록된 상세 이미지가 없습니다.</p>'}
+    <div class="detail"><button class="photo" data-image="${esc(p.code)}" aria-label="대표 사진 확대" ${p.photo?'':'disabled'}>${p.photo?imageTag(p,'main','대표 사진'):'대표 사진 미등록'}</button>
     <div>${tag(p)}<b class="price">${money(price(p))}</b>
       <p>${esc([p.model,p.code,p.origin,p.tax].filter(Boolean).join(' · '))}</p>
       <p>개별배송 ${money(p.single)}<br>합포 ${money(p.bundle)}<br>카톤 ${money(p.carton)} · ${p.pack?p.pack+'개입':'입수량 확인'}</p>
       ${warning(p)}${addButton(p)}</div></div>
       ${p.spec?'<h3>구성 및 상세 사양</h3><p class="copy">'+esc(p.spec)+'</p>':''}
       ${p.features?'<h3>상품 특징</h3><p class="copy">'+esc(p.features)+'</p>':''}
-      <h3>상세페이지 ${photos?'<small>사진을 누르면 확대됩니다</small>':''}</h3>
-      ${photos||'<p class="muted">등록된 상세 이미지가 없습니다.</p>'}`);
+      <h3 id="detail-start">상세페이지 ${photos?'<small>사진을 누르면 확대됩니다</small>':''}</h3>
+      ${photos||'<p class="muted">상품 상세 자료는 담당자에게 문의해 주세요.</p>'}`);
+  if(photos)$('jump-detail').onclick=()=>$('detail-start').scrollIntoView({block:'start'});
 }
 function compareProducts() {
   const products=[...compare].map(code=>byCode.get(code));
@@ -457,6 +488,7 @@ document.addEventListener('click',event=>{
   if(button.hasAttribute('data-retry')){
     delete button.dataset.retry;
     const {image:code,index}=button.dataset;
+    button.setAttribute('aria-label',index===undefined?'대표 사진 확대':'상세 이미지 '+(Number(index)+1)+' 확대');
     replacePhotos(button,imageTag(byCode.get(code),index===undefined?'main':'detail','상품 이미지',index||0));
   }else if(star){
     favorite.has(star)?favorite.delete(star):favorite.add(star);save();
@@ -469,7 +501,14 @@ document.addEventListener('click',event=>{
   }else if(view)detail(byCode.get(view));
   else if(image){
     Object.assign($('large').dataset,{photo:image,kind:index===undefined?'main':'detail',index:index||'0'});
-    loadPhoto($('large'));
+    const loaded=button.querySelector('img');
+    if(!loaded?.complete||!loaded.naturalWidth){
+      notify('사진을 불러온 뒤 확대할 수 있습니다.');
+      return;
+    }
+    // The zoom view shares the original button's protected blob until the panel closes.
+    $('large').dataset.shared='1';
+    $('large').src=loaded.src;
     $('large').classList.remove('wide');$('magnify').textContent='더 크게';
     $('zoom').showModal();$('canvas').scrollTo(0,0);
   }else if(add){
@@ -495,8 +534,13 @@ document.addEventListener('error',event=>{
   if(el.tagName!=='IMG')return;
   if(el===$('large')){ $('zoom').close();notify('이미지를 불러오지 못했습니다.'); }
   else if(el.parentElement?.hasAttribute('data-image')){
-    el.parentElement.dataset.retry='';
-    el.replaceWith('이미지를 불러오지 못했습니다. 다시 시도');
+    const holder=el.parentElement;
+    holder.dataset.retry='';
+    holder.removeAttribute('aria-busy');
+    delete holder.dataset.loading;
+    releasePhoto(el);
+    holder.setAttribute('aria-label','이미지 다시 시도');
+    el.replaceWith('사진을 불러오지 못했습니다. 눌러서 다시 시도해 주세요.');
   }else if(el.closest('.previewpics'))el.remove();
   else el.replaceWith('사진 준비 중');
 },true);

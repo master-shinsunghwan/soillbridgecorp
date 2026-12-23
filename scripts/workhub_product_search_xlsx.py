@@ -216,6 +216,7 @@ def build_xlsx(rows, *, banner_path=None, catalog=False):
     rels, images = ET.Element(PKG+'Relationships'), ET.Element(PKG+'Relationships')
     _heading(sheet, rows, banner_path, drawing, images, files)
     if catalog:
+        data[1][5].find(S+'v').text = '브랜드'
         # Keep the proposal layout, using the three image-link columns for the request.
         for cell, label in zip(data[1][13:16], ('요청 수량', '상품 금액', '예상 운임')):
             cell.find(S+'v').text = label

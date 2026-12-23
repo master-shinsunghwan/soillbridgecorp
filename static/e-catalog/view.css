@@ -168,3 +168,8 @@ html.checking-access body::before{
   content:"열람 권한 확인 중…";position:fixed;inset:0;display:grid;place-items:center;
   color:var(--muted);background:var(--paper)
 }
+#jump-detail{width:100%;justify-content:center;background:var(--selected);color:var(--green);border:1px solid var(--line);margin-bottom:14px}
+#detail-start{scroll-margin-top:90px}
+.detail-pic[aria-busy]{position:relative;cursor:progress}
+.detail-pic[aria-busy]::after{content:attr(data-loading);position:absolute;inset:0;display:grid;place-items:center;padding:12px;background:var(--soft);color:var(--muted);font-size:14px}
+@media print{#jump-detail{display:none!important}}

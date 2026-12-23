@@ -203,7 +203,7 @@ def original_image(config, db_path, code, kind, index):
     return registered_image(config, db_path, item, kind, index)
 
 
-def registered_image(config, db_path, item, kind, index):
+def registered_image(config, db_path, item, kind, index, *, timeout=60):
     """Resolve an image from the same item already checked for catalog access."""
     if kind not in ('main', 'detail') or type(index) is not int or index < 0:
         return None
@@ -217,7 +217,7 @@ def registered_image(config, db_path, item, kind, index):
     if IMAGE_ROUTE.fullmatch(source):
         return image(config, db_path, source.removesuffix('/thumb'))
 
-    data = download_remote_image(source, max_bytes=32 * 1024 * 1024, timeout=60, allow_redirects=True)
+    data = download_remote_image(source, max_bytes=32 * 1024 * 1024, timeout=timeout, allow_redirects=True)
     if data:
         for signature, mime in ((b'\xff\xd8\xff', 'image/jpeg'), (b'\x89PNG\r\n\x1a\n', 'image/png'),
                                 (b'GIF87a', 'image/gif'), (b'GIF89a', 'image/gif')):
