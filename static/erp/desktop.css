@@ -414,11 +414,13 @@
  #slipSearch :is(input,select){display:block;min-height:36px;font-size:14px}
  #slipSearch .buttons{position:sticky;bottom:0;z-index:1;padding:6px}
  #slipSearch button{min-width:0;font-size:13px;padding:6px}
- #slipSearch section{overflow:visible;max-height:none}
+ #slipSearch section{overflow:visible;max-height:none;scroll-margin-top:56px}
  #slipSearch :is(table,tbody){display:block}
  #slipSearch thead{display:none}
  #slipSearch tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;padding:12px;border-bottom:1px solid var(--control)}
- #slipSearch tr td:nth-child(n){white-space:normal;overflow-wrap:anywhere;text-align:left;border:none;padding:0}
+ #slipSearch tr[data-hit] td:nth-child(n){min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left;border:none;padding:0}
+ #slipSearch tr[data-hit] td:is(:nth-child(5),:nth-child(8)){grid-column:1/-1}
+ #slipSearch tr[data-hit] td:last-child{text-align:right}
  #slipSearch td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px}
  #slipSearch td button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
 }
