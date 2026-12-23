@@ -421,7 +421,7 @@
  #tradePreview.bookSummary .ioFoot td{border-top:1pt solid #222}
  #tradePreview.ioReport .ioFoot{break-inside:avoid}
 }
-#detail .skuTools{display:flex;gap:6px;padding:5px 10px;justify-content:flex-end;border-bottom:1px solid var(--line)}
+#detail .skuTools{display:flex;flex-wrap:wrap;gap:6px;padding:5px 10px;justify-content:flex-end;border-bottom:1px solid var(--line)}
 #dayPick{color:var(--green);font-weight:700}
 .ledgerPicker .pickerFields{display:flex;gap:12px;padding:12px}
 .ledgerPicker .pickerFields label{display:block;min-width:0;flex:1;margin:0}

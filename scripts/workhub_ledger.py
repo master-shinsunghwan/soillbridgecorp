@@ -243,6 +243,26 @@ def manual_stock(db, entry, action=None, reverse=False):
         (action,stock,entry["party_id"],qty,delta,blocked,note))
 
 
+def save_item_profile(db, uid, data):
+    sku = ident(data, "sku")
+    version = number(data, "revision", 0)
+    if not {"alias", "brand", "qty", "price"} <= data.keys():
+        raise Invalid("품목 기본정보를 다시 확인하세요.")
+    values = (text(data, "alias", optional=True), text(data, "brand", optional=True),
+              None if data["qty"] is None else number(data),
+              None if data["price"] is None else money(data, "price"))
+    get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (sku,))
+    previous = db.execute("""SELECT * FROM erp.item_profile WHERE sku_id=%s
+        ORDER BY revision DESC LIMIT 1""", (sku,)).fetchone()
+    if version != (previous["revision"] if previous else 0):
+        raise Invalid("다른 사용자가 품목 기본정보를 변경했습니다. 다시 조회하세요.")
+    old = (previous["alias"], previous["brand"], previous["quantity"], previous["purchase_price"]) if previous else ("", "", None, None)
+    if values == old:
+        raise Invalid("변경한 내용이 없습니다.")
+    db.execute("""INSERT INTO erp.item_profile(id,sku_id,revision,alias,brand,quantity,purchase_price)
+        VALUES (%s,%s,%s,%s,%s,%s,%s)""", (uid, sku, version+1, *values))
+
+
 def latest_private_item(db, party, side, sku):
     get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (sku,))
     return db.execute("""SELECT * FROM erp.private_item
@@ -612,6 +632,8 @@ def apply(db, uid, data, *, stock_allowed=True):
         renew_private_items(db, uid, data)
     elif op == "private_item":
         save_private_item(db, uid, data)
+    elif op == "item_profile":
+        save_item_profile(db, uid, data)
     elif op == "collection_plan":
         save_plan(db, uid, data)
     elif op == "payment_terms":

@@ -179,7 +179,8 @@ class Inventory(unittest.TestCase):
                          ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
                          ("copy_slips", "erp_finance_view"), ("private_item", "erp_finance_view"),
                          ("private_item", "erp_manage"), ("renew_items", "erp_finance_view"),
-                         ("renew_items", "erp_manage")]:
+                         ("renew_items", "erp_manage"), ("item_profile", "erp_manage"),
+                         ("item_profile", "erp_finance_write")]:
             handler = Mock(path="/api/erp", headers=Message())
             body = json.dumps({"op": op, "actor": 1}).encode()
             handler.headers["Content-Type"] = "application/json"
@@ -926,6 +927,35 @@ class Inventory(unittest.TestCase):
                     self.assertEqual("가상상사" in content,"가상상사" in name)
                     self.assertEqual("다온유통" in content,"다온유통" in name)
                     self.assertEqual("132,000" in content,"다온유통" in name)
+
+    def test_item_profile(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        data = dict(sku=sku, revision=0, alias="  볶음팬  ", brand="무이", qty=12, price=1005)
+        def current(permissions):
+            with erp.connect() as db:
+                profiles = erp.snapshot(db, permissions)["itemProfiles"]
+            return next(i for i in profiles if i["code"] == self.code.upper())
+        for bad in (dict(sku=str(uuid4())),dict(qty=0),dict(qty=True),dict(price=False),
+                    dict(price=-1),dict(price=10**12),dict(alias="가"*81),dict(brand="a\nb"),
+                    dict(revision=1),dict(alias="",brand="",qty=None,price=None)):
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", **dict(data, **bad))
+        key = str(uuid4())
+        self.write("item_profile", request=key, **data)
+        self.assertTrue(self.write("item_profile", request=key, **data)["duplicate"])
+        stock = current(["erp_view"])
+        self.assertEqual((stock["alias"],stock["brand"],stock["quantity"]), ("볶음팬","무이",12))
+        self.assertIsNone(stock["purchase_price"])
+        full = ["erp_view","erp_finance_view"]
+        self.assertEqual(current(full)["purchase_price"],1005)
+        for change in (dict(price=600),dict(revision=1)):
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", **dict(data, **change))
+        self.write("item_profile", **dict(data, revision=1, price=0))
+        self.assertEqual(current(full)["purchase_price"],0)
+        self.write("item_profile", sku=sku, revision=2, alias="", brand="", qty=None, price=None)
+        self.assertIsNone(current(full)["purchase_price"])
+        self.assertEqual(current(full)["revision"],3)
 
     def test_private_item_terms(self):
         self.assertEqual(erp.OPERATIONS["private_item"], "erp_finance_write")
