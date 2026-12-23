@@ -472,6 +472,177 @@ export function productPrint(db,records){
   draw();modal.showModal();
 }
 
+const slipKey=r=>r.id+":"+r.factor;
+
+export function journalReportRows(rows,products,{scope,order,kind},current,checked,cash=false){
+  const output=[];
+  for(const r of rows){
+    if(r.state!=="posted"||cash&&!r.book_id)continue;
+    if(scope==="selected"&&!checked.has(slipKey(r))||scope==="current"&&(!current||slipKey(current)!==slipKey(r)))continue;
+    const line=journalRow(r),sku=products.get(r.sku_id);
+    const incoming=cash?(r.cash>0?BigInt(r.cash):0n):BigInt(line[6].replaceAll(",","")||0);
+    const outgoing=cash?(r.cash<0?-BigInt(r.cash):0n):BigInt(line[7].replaceAll(",","")||0);
+    if(kind==="in"&&!incoming||kind==="out"&&!outgoing)continue;
+    const label=cash?r.book:[r.party||r.book,r.party_code].filter(Boolean).join(" · ");
+    const detail=sku&&isItemSlip(r)?signedItem(r):null;
+    output.push({line,sku,label,incoming,outgoing,detail,entry:r});
+  }
+  const cmp=(a,b)=>String(a??"").localeCompare(String(b??""),"ko",{numeric:true});
+  if(order==="party")output.sort((a,b)=>cmp(a.entry.party,b.entry.party)||cmp(a.entry.party_code,b.entry.party_code));
+  if(order==="sku")output.sort((a,b)=>cmp(a.sku?.code,b.sku?.code));
+  return output;
+}
+
+export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,to}={}){
+  if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog"),products=new Map(db.finance.products.map(p=>[p.id,p]));
+  modal.id="tradePreview";
+  modal.className="journalPrint";
+  const title=cash?"입출금 장부":"입출내역관리";
+  modal.setAttribute("aria-label",title+" 인쇄 메뉴");
+  const selected=rows.filter(r=>checked.has(slipKey(r))).length;
+  modal.innerHTML=`<form class="buttons">
+    <label>인쇄자료<select name="scope"><option value="all">조회 결과 전체</option>
+      ${cash?"":'<option value="selected">선택자료 ('+selected+'건)</option>'}
+      <option value="current">해당전표 · ${esc(current?.reference)}</option></select></label>
+    <label>구분<select name="kind"><option value="">모든자료</option>
+      <option value="in">${cash?"입금":"입고·입금"}</option><option value="out">${cash?"출금":"출고·출금"}</option></select></label>
+    <label>정렬순서<select name="order"><option value="">거래별</option><option value="party">거래처순</option>
+      ${cash?"":'<option value="sku">품목코드순</option>'}</select></label>
+    <label>인쇄 양식<select name="layout"><option value="list">한장에 모아서</option><option value="single">한장에 하나씩</option></select></label>
+    <label><input name="detail" type="checkbox" checked>세부내역</label>
+    <label><input name="total" type="checkbox" checked>소계함</label>
+    <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button>
+    </form><div class="sheets"></div>`;
+  const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
+  const print=form.querySelector("[type=submit]");
+  if(selected)f.scope.value="selected";
+  function draw(){
+    const q=Object.fromEntries(new FormData(form));
+    const data=journalReportRows(rows,products,q,current,checked,cash);
+    print.disabled=!data.length;
+    sheets.replaceChildren();
+    if(!data.length){
+      sheets.innerHTML='<p role="status">'+(q.scope==="selected"&&!selected?"선택된 전표가 없습니다.":"구분에 맞는 전표가 없습니다.")+"</p>";
+      return;
+    }
+    const headers=["날짜","장부명","구분","전표번호",...(q.detail?["계정과목","적요",cash?"거래처":"비고"]:[]),
+      ...(cash?["입금액","출금액","잔액"]:["입고입금액","출고출금액"])];
+    function sheet(part){
+      let plus=0n,minus=0n;
+      const body=part.map(({entry:r,line,label,detail,sku,incoming,outgoing})=>{
+        plus+=incoming;minus+=outgoing;
+        const cells=[line[0],label,line[2],r.reference,...(q.detail?[line[3],line[4],cash?[r.party,r.party_code].filter(Boolean).join(" · "):line[5]]:[]),
+          incoming?fmt(incoming):"",outgoing?fmt(outgoing):"",...(cash?[fmt(r.book_balance)]:[])];
+        const note=q.detail&&detail?`${sku.code} · ${sku.name}　${fmt(detail.quantity)} ${sku.unit} × ${fmt(r.price)}원　공급가액 ${fmt(detail.net)}원 · 세액 ${fmt(detail.tax)}원`:
+          !q.detail&&r.kind.endsWith("_credit")?line[5]:"";
+        return "<tbody><tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${esc(v)}</td>`).join("")+"</tr>"+
+          (note?`<tr class="printNote"><td colspan="${headers.length}">${esc(note)}</td></tr>`:"")+"</tbody>";
+      }).join("");
+      return `<section><h2>${title} · ${q.layout==="single"?"전표":"거래내역서"}</h2>
+        <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${part.length}건 · 원</p>
+        <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
+        ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${fmt(plus)}원　${cash?"출금":"출고출금"} ${fmt(minus)}원${cash?"　증감 "+fmt(plus-minus)+"원":""}</p>`:""}
+        <small>${cash?"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
+    }
+    sheets.innerHTML=q.layout==="single"?data.map(r=>sheet([r])).join(""):sheet(data);
+  }
+  form.onchange=draw;
+  form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};
+  form.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  draw();
+  modal.showModal();
+}
+
+function findJournalDate(v,source,apply){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog"),today=dateKst();
+  modal.className="ledgerPicker";
+  modal.id="dayPicker";
+  modal.setAttribute("aria-label","자료일자 찾기");
+  modal.innerHTML=`<h2>자료일자 찾기</h2><form>
+    <div class="pickerFields">
+      <label>시작일<input name="start" type="date"></label><label>종료일<input name="end" type="date"></label>
+    </div>
+    <div class="buttons"><button type="button" data-period="today">오늘</button><button type="button" data-period="last">지난달</button>
+      <button type="button" data-period="month">이번 달</button><button type="button" data-period="all">전체 기간</button></div>
+    <p role="status">확정 거래일을 선택하면 해당 날짜로 이동합니다.</p>
+    <div class="pickerList"></div>
+    <div class="buttons"><button type="button" data-close>닫기</button><button type="submit" class="primary">기간 조회</button></div>
+    </form>`;
+  const form=modal.querySelector("form"),f=form.elements;
+  f.start.value=v.from||"";f.end.value=v.to||"";
+  const counts=new Map();
+  for(const r of source)counts.set(r.effective_on,(counts.get(r.effective_on)||0)+1);
+  modal.querySelector(".pickerList").innerHTML=[...counts].reverse().map(([date,count])=>
+    `<button type="button" data-date="${esc(date)}">${esc(date)}<span>확정 ${fmt(count)}건</span></button>`).join("")||"확정 거래가 없습니다.";
+  function choose(from,to,period){
+    if(from&&to&&from>to){modal.querySelector("[role=status]").textContent="종료일이 시작일보다 빠릅니다.";return;}
+    modal.close();
+    Object.assign(v,{from,to,period,scroll:0,query:"",filters:{}});
+    apply();
+  }
+  form.onclick=e=>{
+    const button=e.target.closest("button");
+    if(!button)return;
+    const {period,date,close}=button.dataset;
+    if(close!==undefined)return modal.close();
+    if(date)return choose(date,date,"1");
+    if(period==="today")return choose(today,today,"0");
+    if(period==="all")return choose("","","2");
+    if(period==="month")return choose(today.slice(0,8)+"01",today,"2");
+    if(period==="last"){
+      const d=new Date(today.slice(0,8)+"01T00:00:00Z");
+      d.setUTCDate(0);
+      const end=d.toISOString().slice(0,10);
+      choose(end.slice(0,8)+"01",end,"2");
+    }
+  };
+  form.onsubmit=e=>{e.preventDefault();choose(f.start.value,f.end.value,f.start.value&&f.start.value===f.end.value?"1":"2");};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+}
+
+export function findBook(options,scope,cash,choose){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="bookPicker";
+  modal.className="ledgerPicker";
+  const title=cash?"입출금장부 선택":"거래처원장 선택";
+  modal.setAttribute("aria-label",title);
+  modal.innerHTML=`<h2>${title}</h2>
+    <div class="pickerFields"><input type="search" placeholder="${cash?"장부명":"거래처명 · 코드 · 매입처 · 매출처"}" aria-label="장부 찾기"></div>
+    <p role="status"></p><div class="pickerList"></div>
+    <div class="buttons"><button type="button" data-all>${cash?"전체 장부":"전체 거래처"}</button>
+    <button type="button" data-close>닫기</button></div>`;
+  const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
+  function show(){
+    const terms=input.value.toLowerCase().trim().split(/\s+/);
+    const found=options.filter(([,label])=>terms.every(t=>label.toLowerCase().includes(t)));
+    modal.querySelector("[role=status]").textContent=found.length?"검색 결과 "+fmt(found.length)+"건":"일치하는 장부가 없습니다.";
+    list.innerHTML=found.map(([id,label])=>`<button type="button" data-id="${esc(id)}" aria-pressed="${id===scope}">${esc(label)}</button>`).join("");
+    list.scrollTop=0;
+  }
+  function select(id){modal.close();choose(id);}
+  input.oninput=show;
+  input.onkeydown=e=>{
+    if(e.isComposing||e.keyCode===229)return;
+    if(e.key==="Enter"&&list.childElementCount===1){e.preventDefault();list.firstElementChild.click();}
+    if(e.key==="ArrowDown")list.firstElementChild?.focus();
+  };
+  list.onclick=e=>{const b=e.target.closest("[data-id]");if(b)select(b.dataset.id);};
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.querySelector("[data-all]").onclick=()=>select("");
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  show();
+  modal.showModal();
+  input.focus();
+}
+
 export function daybook(db,v,navigate,refresh){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
@@ -479,7 +650,7 @@ export function daybook(db,v,navigate,refresh){
   const products=new Map(db.finance.products.map(r=>[r.id,r]));
   const source=db.finance.activity.map(a=>({...entries.get(a.id),...a})).reverse();
   const headers=["일자","장부명","구분","계정과목","적요","비고","입고입금액","출고출금액","전표번호"];
-  area.innerHTML=`<div class="journalBar"><strong>${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]}</strong>
+  area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" title="자료일자 찾기">${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]} ▾</button></strong>
     <input type="date" aria-label="시작일" id="dayFrom" value="${esc(v.from)}"><input type="date" aria-label="종료일" id="dayTo" value="${esc(v.to)}">
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
     <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
@@ -487,6 +658,20 @@ export function daybook(db,v,navigate,refresh){
     <button data-slip-find>전표 검색</button><button id="dayPrint">인쇄</button></div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
+  const checked=new Set();
+  const syncChecks=()=>{
+    const boxes=list.querySelectorAll("[data-print-day]");
+    const master=list.querySelector("[data-check-page]");
+    let count=0;
+    for(const el of boxes){
+      el.checked=checked.has(slipKey(rows[Number(el.dataset.printDay)]));
+      if(el.checked)count++;
+    }
+    master.checked=!!count&&count===rows.length;
+    master.indeterminate=count>0&&count<rows.length;
+    master.disabled=$("dayPrint").disabled=!rows.length;
+    $("dayPrint").textContent=count?"선택 인쇄 ("+count+")":"인쇄";
+  };
   let rows=[];
   function choose(i){
     const r=rows[i], product=products.get(r?.sku_id);
@@ -505,10 +690,13 @@ export function daybook(db,v,navigate,refresh){
     rows=source.filter(r=>(!v.from||r.effective_on>=v.from)&&(!v.to||r.effective_on<=v.to)&&
       matchesColumns(journalRow(r),v.filters)&&[...journalRow(r),products.get(r.sku_id)?.name].some(s=>String(s||"").toLowerCase().includes(q)));
     const sum=i=>fmt(rows.reduce((n,r)=>n+BigInt(journalRow(r)[i].replaceAll(",","")||0),0n));
-    list.innerHTML=`<table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr>${columnRow(headers,v.filters)}</thead><tbody>`+
-      rows.map((r,i)=>`<tr tabindex="0" data-day="${i}">`+journalRow(r).map((s,j)=>`<td class="${j===6?"num incoming":j===7?"num outgoing":""}">${esc(s)}</td>`).join("")+"</tr>").join("")+
+    list.innerHTML=`<table><thead><tr>${headers.map((h,i)=>"<th>"+(i?"":'<input type="checkbox" data-check-page aria-label="조회 전표 전체 선택">')+h+"</th>").join("")}</tr>${columnRow(headers,v.filters)}</thead><tbody>`+
+      rows.map((r,i)=>`<tr tabindex="0" data-day="${i}">`+journalRow(r).map((s,j)=>`<td class="${j===6?"num incoming":j===7?"num outgoing":""}">${j?"":`<input type="checkbox" data-print-day="${i}" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 선택">`}${esc(s)}</td>`).join("")+"</tr>").join("")+
       "</tbody></table>"+(rows.length?"":'<div class="empty">'+(v.from>v.to&&v.to?"조회 기간을 확인하세요.":"해당 조건의 확정 거래가 없습니다. 전체 기간을 선택해 보세요.")+"</div>");
     $("daySum").textContent=`${rows.length}건　 입고입금액　${sum(6)}　 출고출금액　${sum(7)}　 ·　거래·결제 합산, 통장 잔액과 구분`;
+    const visible=new Set(rows.map(slipKey));
+    for(const key of checked)if(!visible.has(key))checked.delete(key);
+    syncChecks();
     choose(Math.max(0,rows.findIndex(r=>r.id===v.id&&r.factor===v.factor)));
     list.scrollTop=v.scroll;
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　확정 거래 "+rows.length+"건";
@@ -520,13 +708,25 @@ export function daybook(db,v,navigate,refresh){
   };
   $("dayTo").onchange=e=>{v.to=e.target.value;v.period="2";navigate("journal");};
   $("daySearch").oninput=e=>{v.query=e.target.value;display();};
+  $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
   $("dayAll").onclick=()=>navigate("journal","date","2");
   $("dayToday").onclick=()=>navigate("journal","date","0");
-  $("dayPrint").onclick=()=>window.print();
+  $("dayPrint").onclick=()=>journalPrint(db,rows,rows.find(r=>r.id===v.id&&r.factor===v.factor),
+    {checked,from:v.from,to:v.to});
   $("dayReload").onclick=()=>refresh();
   list.onscroll=()=>{v.scroll=list.scrollTop;};
   list.onclick=e=>{const tr=e.target.closest("[data-day]");if(tr)choose(Number(tr.dataset.day));};
-  list.ondblclick=e=>{if(e.target.closest("[data-day]"))$("sourceEntry")?.click();};
+  list.onchange=e=>{
+    if(e.target.matches("[data-check-page]")){
+      checked.clear();
+      if(e.target.checked)for(const r of rows)checked.add(slipKey(r));
+    }else if(e.target.matches("[data-print-day]")){
+      const key=slipKey(rows[Number(e.target.dataset.printDay)]);
+      if(e.target.checked)checked.add(key);else checked.delete(key);
+    }else return;
+    syncChecks();
+  };
+  list.ondblclick=e=>{if(!e.target.matches("input")&&e.target.closest("[data-day]"))$("sourceEntry")?.click();};
   list.onkeydown=e=>{if(e.key==="Enter"&&e.target.matches("[data-day]")){e.target.click();$("sourceEntry")?.click();}};
   bindColumns(list,v,display);
   display();

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {slipIndex,findSlips,itemSlipTotals,itemReportGroups} from "../static/erp/desktop.js";
+import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows} from "../static/erp/desktop.js";
 import {copyableSlip} from "../static/erp/ledger.js";
 const sale={id:"s",kind:"sale",party:"검증 업체",party_code:"S-01",reference:"TEST-01",memo:"주문 확인",gross:11000,sku_id:"p"};
 const finance={
@@ -80,3 +80,20 @@ assert.equal(byVoucher.lines.length,4);
 assert.equal(byVoucher.lines.at(-1).day,month.to);
 assert.equal(byVoucher.lines.find(r=>r.canceled).net,-10000n);
 assert.equal(byVoucher.lines.reduce((s,r)=>s+r.gross,0n),only.sales.gross);
+const paid={...expense,id:"out",gross:1500,cash:-1500,book:"금고",factor:1};
+const reversePaid={...paid,factor:-1,cash:1500};
+const journal=[line,{...line,factor:-1},paid,reversePaid,{...paid,state:"draft",id:"draft"}];
+const skus=new Map([["p",{code:"A",name:"팬",unit:"개"}]]);
+const selection=new Set(["s:-1","out:1","draft:1"]);
+const checked=journalReportRows(journal,skus,{scope:"selected"},line,selection);
+assert.equal(checked.length,2);
+assert.equal(checked[0].outgoing,-11000n);
+assert.equal(checked[0].detail.quantity,-10n);
+assert.equal(checked[1].outgoing,1500n);
+assert.equal(journalReportRows(journal,skus,{scope:"current"},line,selection).length,1);
+assert.equal(journalReportRows(journal,skus,{scope:"selected"},line,new Set()).length,0);
+const cashIn=journalReportRows(journal,skus,{kind:"in"},null,selection,true);
+assert.equal(cashIn.length,1);
+assert.equal(cashIn[0].incoming,1500n);
+assert.equal(cashIn[0].entry.factor,-1);
+console.log("PASS journal print selection, same-ID reversal, draft exclusion, cash direction");

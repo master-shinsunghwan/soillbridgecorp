@@ -232,7 +232,7 @@
  #slipSearch .slipFields{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media screen and (max-width:760px){
- #finance .finbar [data-slip-find]{grid-column:1/-1}
+ #finance .finbar :is(#findBook,[data-slip-find]){grid-column:auto}
  #slipSearch .slipFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px}
  #slipSearch label{display:block;min-width:0;font-size:12px}
  #slipSearch :is(input,select){display:block;min-height:36px;font-size:14px}
@@ -281,6 +281,51 @@
 @media print{
  #tradePreview.ioReport .buttons{display:none!important}
  #tradePreview.ioReport .ioFoot{break-inside:avoid}
+}
+#dayPick{color:var(--green);font-weight:700}
+.ledgerPicker .pickerFields{display:flex;gap:12px;padding:12px}
+.ledgerPicker .pickerFields label{display:block;min-width:0;flex:1;margin:0}
+.ledgerPicker .pickerFields input{width:100%;min-width:0}
+.ledgerPicker p{margin:0;padding:8px 12px;background:var(--selected);color:var(--green)}
+.ledgerPicker .pickerList{max-height:48dvh;overflow:auto}
+.ledgerPicker .pickerList button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.ledgerPicker .pickerList button[aria-pressed=true]{background:var(--leaf);color:white}
+.ledgerPicker .buttons{flex-wrap:wrap}
+@media screen and (max-width:760px){
+ .ledgerPicker[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+ .ledgerPicker .buttons{padding:8px;gap:6px}
+ .ledgerPicker .buttons button{padding:6px;min-width:0;flex:auto}
+ .ledgerPicker .pickerList{max-height:unset}
+ .ledgerPicker .buttons:last-child{position:sticky;bottom:0}
+}
+#dayList input[type=checkbox],#tradePreview.journalPrint input[type=checkbox]{width:16px;min-width:16px;height:16px;min-height:0;vertical-align:middle;margin:0 6px 0 0}
+#tradePreview.journalPrint .buttons{display:flex;flex-wrap:wrap;align-items:end;padding:10px;gap:9px}
+#tradePreview.journalPrint label{display:flex;align-items:center;gap:4px;margin:0}
+#tradePreview.journalPrint select{width:auto;max-width:220px}
+#tradePreview.journalPrint :is(h2,p){margin:0 0 10px}
+#tradePreview.journalPrint tbody{break-inside:avoid}
+#tradePreview.journalPrint .printNote td{text-align:left;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
+#tradePreview.journalPrint .printSum{background:var(--selected);color:var(--green);text-align:right;padding:8px;font-weight:600}
+#tradePreview.journalPrint section+section{border-top:1px dashed var(--control)}
+@media screen and (max-width:760px){
+ #tradePreview.journalPrint[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+ #tradePreview.journalPrint .buttons{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:7px;padding:8px;position:static}
+ #tradePreview.journalPrint label{display:block;min-width:0;font-size:13px}
+ #tradePreview.journalPrint select{display:block;width:100%;max-width:none;min-width:0}
+ #tradePreview.journalPrint section{padding:8px}
+ #tradePreview.journalPrint :is(table,tbody){display:block;min-width:0}
+ #tradePreview.journalPrint thead{display:none}
+ #tradePreview.journalPrint tbody{border-top:1px solid var(--control)}
+ #tradePreview.journalPrint tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #tradePreview.journalPrint tr td{white-space:normal;overflow-wrap:anywhere;text-align:left;border:none;font-size:13px;padding:5px}
+ #tradePreview.journalPrint tr td:empty{display:none}
+ #tradePreview.journalPrint td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px}
+ #tradePreview.journalPrint .printNote td{grid-column:1/-1;background:var(--soft)}
+}
+@media print{
+ #dayList input[type=checkbox]{display:none}
+ #tradePreview.journalPrint section+section{break-before:page;border:none}
+ #tradePreview.journalPrint .printSum{color:black}
 }
 #tradePreview{width:min(1120px,96vw)}
 #tradePreview .buttons{position:sticky;top:0;background:var(--soft);z-index:2}

@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindColumns,columnRow,matchesColumns,itemReport} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findBook} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -116,13 +116,14 @@ export function ledgerUI({refresh,api,openParty}) {
       <select id="finState" aria-label="처리 상태">${opts([["posted","확정 내역"],["draft","미확정 초안"]],status)}</select>
       <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요" aria-label="장부 검색" value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
+      <button type="button" id="findBook">장부 찾기</button>
       <button type="button" data-slip-find>전표 검색</button>
       <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("documents","명세서·안내장")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
         (isCash()?"":btn("terms","결제일 설정"))+btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
       </div>
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
-        ${btn("reset","초기화")}${isCash()?"":btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}<small>한국 시간 · 원화 · 수기 장부</small></div>
+        ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       ${!isCash()&&canWrite()?'<div class="period">'+btn("purchase","매입")+btn("sale","매출")+
         btn("sale_return","반입 · 매출 반품")+btn("purchase_return","반출 · 매입 반품")+"</div>":""}
       <button class="dueAlert" data-fin="alerts" hidden></button>
@@ -143,6 +144,11 @@ export function ledgerUI({refresh,api,openParty}) {
       }
     }
     $("finScope").onchange=e=>{view.scope=e.target.value;listing();};
+    $("findBook").onclick=()=>findBook(options,view.scope,isCash(),id=>{
+      $("finScope").value=id;
+      Object.assign(view,{scope:id,scroll:0,id:null,factor:undefined});
+      listing();
+    });
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};listing();};
     $("finSearch").oninput=e=>{view.query=e.target.value;listing();};
     for(const id of ["from","to"]) $(id).onchange=e=>{view[id]=e.target.value;listing();};
@@ -440,6 +446,14 @@ export function ledgerUI({refresh,api,openParty}) {
 
   function open(op,shipment,source) {
     if(op==="printLedger"&&!isCash())return printLedger();
+    if(op==="printCash"&&isCash()){
+      if(view.drafts||!rows.length){
+        $("notice").classList.remove("success");
+        $("notice").textContent="인쇄할 확정 입출금 내역을 조회하세요.";
+        return;
+      }
+      return journalPrint(db,[...rows].reverse(),selected,{cash:true,from:view.from,to:view.to});
+    }
     if(op==="itemReport"&&!isCash())return itemReport(db,{party:view.scope,from:view.from,to:view.to});
     if(op==="bank"){
       if(!books.length){$("notice").textContent="입출금 장부를 먼저 등록하세요.";return;}
