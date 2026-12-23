@@ -129,7 +129,8 @@
  #commands{min-width:0}
  #commands label{white-space:nowrap;display:flex;align-items:center}
  #onlyStock{width:18px;min-height:18px}
- #commands:has(#productSort){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #commands:has(#productSort),#commands:has(#partySort),#detail .buttons:has([data-party-info]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #commands:has(#partySort)>*,#detail .buttons:has([data-party-info]) button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
  #commands input[type=date]{max-width:44%}
  #commands:has(#moveFrom){flex-wrap:wrap}
  #commands:has(#moveFrom) button{flex-basis:42%}
