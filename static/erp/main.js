@@ -308,7 +308,8 @@ function detail(r) {
         "품목분류 "+(categories.get(p.category)?.name||"미분류"),
         "품목구분 "+(p.item_type||"미지정"),
         "표준수량 "+(p.quantity==null?"—":fmt(p.quantity)+s.unit),...(p.exclude_report?["품목리스트 미출력"]:[]),
-        ...(db.finance?["매입단가 "+(p.purchase_price==null?"—":fmt(p.purchase_price)+"원")]:[])].join("　·　"))+desc;
+        ...(db.finance?["매입단가 "+(p.purchase_price==null?"—":fmt(p.purchase_price)+"원"),
+          "기초재고가 "+(p.opening_price==null?"—":fmt(p.opening_price)+"원")]:[])].join("　·　"))+desc;
       const edit=can("sku")?button("품목 복사",'data-sku-mode="copy"')+button("창고 추가",'data-sku-mode="warehouse"'):"";
       const compare=db.finance?button("등급가 비교","data-rank-preview"):"";
       if(edit||compare)desc=`<div class="skuTools">${command("item_profile")}${compare}${edit}</div>`+desc;
@@ -716,7 +717,7 @@ function openEntry(op,skuMode){
   const r=selected, s=r&&item(r);
   const input=(k,title,val="",type="text",max=80,required=true)=>
     `<label>${title}<input name="${k}" type="${type}" value="${escapeHTML(val)}" maxlength="${max}"
-      ${type==="number"?'step="1" min="'+(k==="qty"?1:0)+'" max="'+(k==="price"?999999999999:99999999)+'"':""} ${required?"required":""}></label>`;
+      ${type==="number"?'step="1" min="'+(k==="qty"?1:0)+'" max="'+(["price","openingPrice"].includes(k)?999999999999:99999999)+'"':""} ${required?"required":""}></label>`;
   let html="";
   const requestKey=crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
   request={op,request:requestKey,actor:db.actor};
@@ -734,6 +735,8 @@ function openEntry(op,skuMode){
       `<label>품목분류<select name="category"><option value="">미분류</option>${
         Array.from(categories.values(),r=>`<option value="${r.code}" data-revision="${r.revision}" ${p.category===r.code?"selected":""}>${escapeHTML(r.name)}</option>`).join("")}</select></label>`+
       input("qty","표준수량",p.quantity,"number",8,false)+input("price","매입단가 (원)",p.purchase_price,"number",12,false)+
+      input("openingPrice","기초재고가 (원)",p.opening_price,"number",12,false)+
+      '<p data-opening-preview aria-live="polite">기초재고량 조회 중…</p>'+
       `<label class="lossConfirm"><input type="checkbox" name="excludeReport" ${p.exclude_report?"checked":""}>품목리스트 인쇄 시 기본 제외</label>`+
       button("매출 1~8등급가 비교","data-rank-all")+
       `<details class="gradeFields"><summary>거래처 등급별 매출단가 및 수량</summary>
@@ -825,7 +828,29 @@ function openEntry(op,skuMode){
   $("fields").innerHTML=html;
   $("fields").oninput=skuMode?()=>{$("error").textContent="";}:null;
   if(op==="item_profile"){
-    const price=$("entry").elements.price;
+    const {price,openingPrice}=$("entry").elements;
+    const preview=$("fields").querySelector("[data-opening-preview]");
+    let balance,manual=false;
+    function showOpening(){
+      if(!balance)return;
+      const value=openingPrice.value&&openingPrice.validity.valid?
+        fmt(BigInt(balance.opening)*BigInt(openingPrice.valueAsNumber))+"원":"—";
+      preview.textContent=balance.warehouse+" · 현재고 "+fmt(balance.actual)+" · 최소구비량 "+fmt(balance.safety)+
+        " · 기초재고량 "+fmt(balance.opening)+balance.unit+" · 기초금액 "+value+" (참고용)";
+    }
+    api({op:"opening_list",actor:db.actor,ids:[s.id]}).then(({balances})=>{
+      balance=balances[0];
+      showOpening();
+    }).catch(()=>{preview.textContent="기초재고량 조회 실패 · 기초재고 관리에서 다시 확인하세요.";});
+    openingPrice.oninput=()=>{manual=true;showOpening();};
+    if(!request.revision){
+      openingPrice.title="처음 기본정보를 등록할 때 매입단가를 따라갑니다. 직접 수정할 수 있습니다.";
+      price.oninput=()=>{
+        if(manual)return;
+        openingPrice.value=price.validity.valid?price.value:"";
+        showOpening();
+      };
+    }
     price.title="두 번 클릭하면 1~4등급가를 비교합니다.";
     const compare=count=>{
       const fields=$("fields").querySelector(".gradeFields");
@@ -982,7 +1007,7 @@ $("entry").onsubmit=async e=>{
     });
     if(grades.length!==8){$("error").textContent="등급별 단가 입력란을 다시 확인하세요.";return;}
     data.grades=grades.some(g=>g.price!==null||g.qty!==null)?grades:null;
-    for(const k of ["qty","price"])data[k]=data[k]===""?null:Number(data[k]);
+    for(const k of ["qty","price","openingPrice"])data[k]=data[k]===""?null:Number(data[k]);
   }else for(const k of ["safety","qty","target"]) if(k in data)data[k]=Number(data[k]);
   $("save").disabled=$("dismiss").disabled=true;
   try{

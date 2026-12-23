@@ -1549,6 +1549,30 @@ class Inventory(unittest.TestCase):
         self.assertIsNone(profile(full)["grades"])
         self.quantity(100, 0, 0, 100)
 
+    def test_opening_unit_price(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        data = dict(sku=sku, alias="", brand="", qty=None, price=250)
+        def snapshot(finance):
+            with erp.connect() as db:
+                state = erp.snapshot(db, ["erp_view", "erp_finance_view"] if finance else ["erp_view"])
+            return state["stock"], next((p for p in state["itemProfiles"] if p["code"] == self.code.upper()), None)
+        stock, _ = snapshot(False)
+        for value in (-1, 10**12, True, "0", 1.5):
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", revision=0, openingPrice=value, **data)
+        for version, value in enumerate((0, 999_999_999_999, None)):
+            self.write("item_profile", revision=version, openingPrice=value, **data)
+            current, masked = snapshot(False)
+            self.assertEqual(current, stock)
+            self.assertIsNone(masked["opening_price"])
+            _, row = snapshot(True)
+            self.assertEqual((row["purchase_price"], row["opening_price"]), (250, value))
+            if value is not None:
+                with self.assertRaises(erp.Invalid):
+                    self.write("item_profile", revision=version+1, **dict(data, price=500))
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", revision=version+1, openingPrice=value, **data)
+
     def test_item_type(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         data = dict(sku=sku, alias="", brand="", qty=None, price=None)
