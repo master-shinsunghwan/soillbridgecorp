@@ -24,6 +24,7 @@ const ledger = ledgerUI({refresh,api,openParty:()=>openEntry("party")});
 const tradeLabel=r=>({purchase:"매입처",sale:"매출처"})[r.trade_side]||"기존·미분류";
 const operations = {item_profile:"품목 기본정보",post:"전표 확정",reverse:"전표 취소",party:"거래처 추가",sku:"품목 추가",stock_policy:"재고 기준 설정",receive:"입고 등록",hold:"홀딩 요청",
   transfer:"창고 이동 출고",transfer_in:"창고 이동 입고",
+  loss:"분실",dispose:"폐기",
   approve:"홀딩 승인",release:"홀딩 해제",reserve:"주문예약",cancel:"예약 취소",
   ship:"출고 확정",return:"반품 입고",inspect:"양품 전환"};
 const states = {pending:"승인 대기",approved:"확정",expired:"만료",released:"해제",used:"전환 완료"};
@@ -118,10 +119,8 @@ function navigate(tab,task,value){
     Object.assign(state,{scope:"",drafts:true,query:value,filters:{},id:null,factor:undefined,from:"",to:"",scroll:0});
     return go(tab);
   }
-  if(tab==="moves"&&(task==="transfers"||task==="allMoves")){
-    return go(tab,"",task==="transfers");
-  }
-  if(tab==="moves"&&(task==="moveParty"||task==="moveSku"))state.transfers=false;
+  if(tab==="moves"&&["transfers","losses","allMoves"].includes(task))return go(tab,"",task);
+  if(tab==="moves"&&(task==="moveParty"||task==="moveSku"))state.transfers=state.losses=false;
   if(task==="date"){
     setPeriod(state,value);
     state.warehouse="";state.exactStock=null;state.moveParty="";
@@ -143,14 +142,14 @@ function navigate(tab,task,value){
   else if(task&&!["date","scope","drafts","moveParty","moveSku"].includes(task))ledger.open(task);
   if(task==="date"&&value==="1")$(tab==="moves"?"moveFrom":"dayFrom")?.focus();
 }
-function go(key, query, transfers=false) {
+function go(key, query, movementScope="allMoves") {
   if (!Object.hasOwn(labels,key)) return;
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
   if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",hasStock:false,limit:0});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
-  if(key==="moves"&&query!==undefined)view().transfers=transfers;
+  if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses"});
   $("search").value = view().query;
   $("title").textContent = labels[active];
   $("tabs").innerHTML = [...tabs.keys()].map(k => "<div>" +
@@ -178,6 +177,13 @@ const nameOf = r => item(r)?.name || r.name;
 const stockView = () => ["stock","products"].includes(active);
 function grid() {
   const rows = records;
+  if(active==="moves"&&view().losses){
+    return [["거래일자 (한국)","구분","창고","품목코드","품목명","차감 대상",">수량","단위","참고사항","담당자"],rows.map(r=>{
+      const s=item(r);
+      return [kst(r.created_at).replace("T"," "),operations[r.operation],s.warehouse,s.code,s.name,
+        r.blocked_delta?"검수 대기":"판매가능",r.quantity,s.unit,r.note,"#"+r.actor];
+    })];
+  }
   if(active==="moves"&&view().transfers){
     return [["이동일자 (한국)","기존창고","이동창고","품목코드","품목명",">수량","단위"],rows.map(r=>{
       const s=item(r);
@@ -265,7 +271,7 @@ function detail(r) {
     }
     actions=(active==="products"&&db.finance?button("거래내역 조회 (F8)","data-slip-find"):"")+
       button(active==="products"&&!db.finance?"수불내역 (F8)":"수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
-      command("transfer",false,"창고 이동")+command("reserve")+command("hold",true);
+      command("transfer",false,"창고 이동")+command("loss",false,"분실·폐기")+command("reserve")+command("hold",true);
   } else if(active==="parties"){
     desc=info(tradeLabel(r)+"　"+r.code+"　"+r.name);
     if(db.finance){
@@ -308,6 +314,7 @@ function detail(r) {
     }
   } else {
     desc=info(`${operations[r.operation]}　·　담당자 #${r.actor}　·　${r.note||"별도 메모 없음"}`);
+    if(["loss","dispose"].includes(r.operation))desc+=info(`${r.blocked_delta?"검수 대기":"판매가능"} 차감　·　실재고 ${fmt(r.delta)}${s.unit}　·　검수 ${fmt(r.blocked_delta)}${s.unit}`);
     actions=button("품목 재고",'data-jump="stock"');
     if(r.entry_id&&db.finance)actions+=button("원전표 보기",`data-bill="${r.entry_id}"`);
   }
@@ -341,6 +348,7 @@ function draw(){
   $("search").placeholder=active==="products"?({name:"품목명 검색",code:"품목코드 검색",alias:"품목코드 · 전용 별칭 검색",
     nickname:"품목코드 · 품목별칭 검색",brand:"품목코드 · 브랜드명 검색"}[v.searchBy]||"품목코드 · 품목명 검색"):"품목명 · 코드 · 거래처 검색";
   if(active==="moves"&&v.transfers)$("search").placeholder="품목명 · 코드 · 창고 검색";
+  if(active==="moves"&&v.losses)$("search").placeholder="품목명 · 코드 · 분실 · 폐기 · 참고사항";
   records=(stockView()?db.stock:db[active]).filter(r=>{
     const s=item(r);
     if(active==="parties"&&v.partySide&&v.partySide!==(r.trade_side||"legacy"))return false;
@@ -355,6 +363,7 @@ function draw(){
       return target.toLowerCase().includes(q);
     }
     if(active==="moves"){
+      if(v.losses&&!["loss","dispose"].includes(r.operation))return false;
       if(v.transfers){
         if(r.operation!=="transfer")return false;
         const dest=stockById.get(r.transfer_target);
@@ -449,17 +458,17 @@ function draw(){
       <input type="date" id="moveTo" aria-label="수불 종료일" value="${v.to||""}">`);
     $("moveFrom").onchange=e=>{v.from=e.target.value;if(v.period==="1"||v.period==="0"){v.period="1";v.to=v.from;}draw();};
     $("moveTo").onchange=e=>{v.to=e.target.value;v.period="2";draw();};
-    $("commands").insertAdjacentHTML("afterbegin",`<select id="moveScope" aria-label="수불 구분"><option value="all">전체 수불</option><option value="transfer">창고이동내역</option></select>`);
-    $("moveScope").value=v.transfers?"transfer":"all";
+    $("commands").insertAdjacentHTML("afterbegin",`<select id="moveScope" aria-label="수불 구분"><option value="all">전체 수불</option><option value="transfer">창고이동내역</option><option value="losses">분실폐기장</option></select>`);
+    $("moveScope").value=v.transfers?"transfer":v.losses?"losses":"all";
     $("moveScope").onchange=e=>{
-      Object.assign(v,{transfers:e.target.value==="transfer",filters:{},moveParty:"",exactStock:null,scroll:0,id:null});
+      Object.assign(v,{transfers:e.target.value==="transfer",losses:e.target.value==="losses",filters:{},moveParty:"",exactStock:null,scroll:0,id:null});
       draw();
     };
     if(v.transfers){
       $("commands").insertAdjacentHTML("beforeend",button("이동내역 인쇄",'id="printTransfers"'));
       $("commands").insertAdjacentHTML("beforeend",button("엑셀 출력",'id="exportTransfers"'));
       $("printTransfers").disabled=!rows.length;
-      $("printTransfers").onclick=()=>printTransfers(headers,rows);
+      $("printTransfers").onclick=()=>printMovements("창고이동내역",headers,rows);
       $("exportTransfers").disabled=!rows.length;
       $("exportTransfers").onclick=async e=>{
         const btn=e.currentTarget;
@@ -471,6 +480,10 @@ function draw(){
           $("notice").textContent=err.message;
         }finally{btn.disabled=false;}
       };
+    }else if(v.losses){
+      $("commands").insertAdjacentHTML("beforeend",button("분실폐기장 인쇄",'id="printLosses"'));
+      $("printLosses").disabled=!rows.length;
+      $("printLosses").onclick=()=>printMovements("분실폐기장",headers,rows);
     }else if(db.finance)$("commands").insertAdjacentHTML("beforeend",button("입출구분별 집계","data-slip-find")+button("입출품목 집계표","data-item-report"));
   }
   $("commands").insertAdjacentHTML("beforeend",button("초기화","data-reset-list"));
@@ -483,13 +496,13 @@ function draw(){
   $("clock").textContent=`한국 시간 ${kst(db.asOf).replace("T"," ")} 기준　·　${records.length}건`+
     (active==="moves"?"　·　최근 500건 범위":matchedCount>records.length?" 표시 / 전체 "+matchedCount+"건":"");
 }
-function printTransfers(headers,rows){
+function printMovements(title,headers,rows){
   if(!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="tradePreview";
-  modal.setAttribute("aria-label","창고이동내역");
+  modal.setAttribute("aria-label",title);
   modal.innerHTML=`<div class="buttons"><button data-close>닫기</button><button class="primary" data-print>인쇄</button></div>
-    <section><h2>창고이동내역</h2><p>소일브릿지　·　${escapeHTML(kst(db.asOf).replace("T"," "))} 기준　·　최근 수불 500건 중 조회된 이동 ${rows.length}건</p>
+    <section><h2>${escapeHTML(title)}</h2><p>소일브릿지　·　${escapeHTML(kst(db.asOf).replace("T"," "))} 기준　·　최근 수불 500건 중 조회된 ${rows.length}건</p>
     <div>${table(headers,rows)}</div></section>`;
   document.body.append(modal);
   modal.querySelector("[data-close]").onclick=()=>modal.close();
@@ -532,6 +545,17 @@ function openEntry(op,skuMode){
       input("safety","안전재고",skuMode?s.safety:0,"number");
     if(skuMode)html+="<p>"+(warehouse?"기존 품목과 안전재고·목표가용 기준을 공유합니다.":"새 코드로 등록하며 목표가용은 초기값을 사용합니다.")+
       " 실재고는 0으로 시작합니다. 기존 입출고·홀딩·예약·거래는 복사되지 않습니다.</p>";
+  }
+  else if(op==="loss"){
+    if(!stockView()||!s)return;
+    Object.assign(request,{stock:s.id,actual:s.actual,blocked:s.blocked,available:s.available});
+    html=`<p>${escapeHTML(s.code+" · "+s.name+" / "+s.warehouse)}<br>판매가능 ${fmt(s.available)}　·　검수 대기 ${fmt(s.blocked)}${escapeHTML(s.unit)}</p>
+      <label>거래일자<input type="date" name="date" value="${kst(db.asOf).slice(0,10)}" readonly></label>
+      <label>입출구분<select name="kind" required><option value="">구분 선택</option><option value="loss">분실</option><option value="dispose">폐기</option></select></label>
+      <label>차감 대상<select name="bucket" required><option value="available">판매가능</option><option value="blocked" disabled>검수 대기 (폐기만)</option></select></label>`+
+      input("qty","처리 수량","","number")+input("note","참고사항 (사유)","","text",180)+
+      '<p id="lossPreview" aria-live="polite"></p>'+
+      '<label class="lossConfirm"><input type="checkbox" name="confirmed" required>재고 차감을 확인했습니다. 원장·금액은 변경되지 않습니다.</label>';
   }
   else if(op==="transfer"){
     if(!stockView()||!s)return;
@@ -591,6 +615,26 @@ function openEntry(op,skuMode){
     price.ondblclick=()=>rankPreview(s,price.value,4);
     $("fields").querySelector("[data-rank-all]").onclick=()=>rankPreview(s,price.value);
   }
+  if(op==="loss"){
+    const form=$("entry").elements;
+    $("caption").textContent="분실·폐기 등록";
+    const preview=e=>{
+      if(e?.target===form.confirmed)return;
+      $("error").textContent="";
+      form.confirmed.checked=false;
+      const dispose=form.kind.value==="dispose";
+      form.bucket.options[1].disabled=!dispose||!s.blocked;
+      if(!dispose)form.bucket.value="available";
+      const limit=s[form.bucket.value],q=form.qty.valueAsNumber;
+      form.qty.max=String(Math.min(99999999,Math.max(limit,0)));
+      form.confirmed.disabled=!form.kind.value||!form.qty.validity.valid||!form.note.value.trim();
+      $("lossPreview").textContent=limit<=0?"선택한 재고에서 차감할 수량이 없습니다.":!form.qty.validity.valid?
+        `1~${fmt(Number(form.qty.max))} 사이의 정수로 입력하세요.`:
+        `실재고 ${fmt(s.actual)} → ${fmt(s.actual-q)}　·　판매가능 ${fmt(s.available)} → ${fmt(s.available-(form.bucket.value==="blocked"?0:q))}`;
+    };
+    $("fields").oninput=preview;
+    preview();
+  }
   if(op==="transfer"){
     const form=$("entry").elements;
     $("caption").textContent="창고 이동";
@@ -608,6 +652,7 @@ function openEntry(op,skuMode){
   }
   $("save").textContent=["sku","party"].includes(op)?"등록":operations[op];
   if(op==="transfer")$("save").textContent="이동 확정";
+  if(op==="loss")$("save").textContent="차감 확정";
   if(op==="item_profile")$("save").textContent="기본정보 저장";
   $("error").textContent="";
   $("dialog").showModal();
@@ -676,6 +721,14 @@ $("entry").onsubmit=async e=>{
   e.preventDefault();
   if($("save").disabled)return;
   const data={...request,...Object.fromEntries(new FormData(e.target))};
+  if(data.op==="loss"){
+    if(!["loss","dispose"].includes(data.kind)||!e.target.elements.confirmed.checked){
+      $("error").textContent="구분·수량·사유를 입력하고 재고 차감을 확인하세요.";return;
+    }
+    data.op=data.kind;
+    delete data.kind;
+    data.confirmed=true;
+  }
   if(data.skuMode){
     data.code=data.code.trim().toUpperCase();
     data.warehouse=data.warehouse.trim();

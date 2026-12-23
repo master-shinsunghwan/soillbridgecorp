@@ -129,7 +129,8 @@
  #commands{min-width:0}
  #commands label{white-space:nowrap;display:flex;align-items:center}
  #onlyStock{width:18px;min-height:18px}
- #commands:has(#productSort),#commands:has(#partySort),#detail .buttons:has([data-party-info]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #commands:has(#productSort),#commands:has(#partySort),#detail .buttons:has([data-party-info]),#detail .buttons:has([data-op=loss]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #detail .buttons:has([data-op=loss]) button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
  #commands:has(#partySort)>*,#detail .buttons:has([data-party-info]) button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
  #commands input[type=date]{max-width:44%}
  #commands:has(#moveFrom){flex-wrap:wrap}
@@ -154,6 +155,8 @@
 #privateRenew label{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;font-size:13px;margin:0}
 #privateRenew :is(select,input){min-width:0;width:100%}
 #privateRenew input[type=checkbox]{width:18px;height:18px;min-height:0;vertical-align:middle}
+#fields .lossConfirm{display:flex;align-items:center;gap:8px;line-height:1.5}
+#fields .lossConfirm input{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--green)}
 #privateRenew section{min-height:0;overflow:auto}
 #privateRenew table{display:table;width:100%;min-width:840px}
 #privateRenew thead{display:table-header-group}

@@ -135,6 +135,53 @@ class Inventory(unittest.TestCase):
             self.assertEqual(sum(pool.map(copy, ["본창고", "제2창고"])), 1)
         self.assertEqual(sum(r["code"] == code.upper() for r in self.state()["stock"]), 1)
 
+    def test_write_off(self):
+        order, _ = self.reserve()
+        self.write("ship", stock=self.stock, order=order, qty=8)
+        self.write("return", stock=self.stock, order=order, qty=4, note="파손")
+        data = dict(stock=self.stock, date=datetime.now(erp.KST).date().isoformat(),
+                    qty=3, note="파손", bucket="blocked", confirmed=True, actual=96, blocked=4, available=70)
+        for change in [dict(qty=5), dict(qty=0), dict(confirmed=1), dict(confirmed=False),
+                       dict(date="2000-01-01"), dict(note=" "), dict(bucket="held"),
+                       dict(actual=95), dict(blocked=3), dict(available=69)]:
+            with self.subTest(change=change), self.assertRaises(erp.Invalid):
+                self.write("dispose", **dict(data, **change))
+        with self.assertRaises(erp.Invalid):
+            self.write("loss", **data)
+        self.quantity(96, 10, 12, 70)
+        uid = str(uuid4())
+        self.assertTrue(self.write("dispose", request=uid, **data)["saved"])
+        self.assertTrue(self.write("dispose", request=uid, **data)["duplicate"])
+        self.quantity(93, 10, 12, 70)
+        with self.assertRaises(erp.Invalid):
+            self.write("dispose", **data)
+        data.update(actual=93, blocked=1, bucket="available", note="분실")
+        with self.assertRaises(erp.Invalid):
+            self.write("loss", **dict(data, qty=71))
+        self.write("loss", **data)
+        self.quantity(90, 10, 12, 67)
+        moves = {r["operation"]: (r["delta"], r["blocked_delta"], r["note"])
+                 for r in self.state()["moves"] if str(r["stock_id"]) == self.stock}
+        self.assertEqual(moves["dispose"], (-3, -3, "파손"))
+        self.assertEqual(moves["loss"], (-3, 0, "분실"))
+
+    def test_write_off_race(self):
+        gate = threading.Barrier(2)
+
+        def apply(op):
+            gate.wait(timeout=10)
+            try:
+                self.write(op, stock=self.stock, date=datetime.now(erp.KST).date().isoformat(),
+                           bucket="available", confirmed=True, qty=10, actual=100, blocked=0, available=100, note="실사")
+                return True
+            except erp.Invalid as exc:
+                self.assertIn("재고가 변경", str(exc))
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(apply, ["loss", "dispose"])), 1)
+        self.quantity(90, 0, 0, 90)
+
     def test_transfer_pairs_and_stock_limits(self):
         self.reserve()
         target = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
@@ -175,6 +222,7 @@ class Inventory(unittest.TestCase):
         import json
 
         for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
+                         ("loss", "erp_view"), ("dispose", "erp_finance_write"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
                          ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
                          ("party_info", "erp_view"), ("party_profile", "erp_finance_view"),

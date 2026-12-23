@@ -19,7 +19,7 @@ export function menus(labels, navigate, refresh) {
     ["회계관리",["입출내역 관리","journal"],["입출금 장부","cash"],["거래처 원장","ledger"],["폐기 초안 조회","ledger","discarded"],["통장 대조","cash","bank"]],
     ["재무보고",["미수·미지급","ledger","outstanding"],["매입·매출 분석","ledger","profit"]],
     ["회계보고",["정산 대조","ledger","compare"],["거래명세서 대장","ledger","register"],["거래명세서·안내장","ledger","documents"]],
-    ["재고물류",["물류관리대장","moves","allMoves"],["품목관리 대장","products"],["재고관리","stock"],["창고이동내역","moves","transfers"],["업체별 홀딩","holds"],["주문·출고","orders"]],
+    ["재고물류",["물류관리대장","moves","allMoves"],["품목관리 대장","products"],["재고관리","stock"],["창고이동내역","moves","transfers"],["분실폐기장","moves","losses"],["업체별 홀딩","holds"],["주문·출고","orders"]],
     ["물류보고",["재고 수불부","moves","allMoves"],["전체 재고 보고","stock","report"],["정기 보고","stock","scheduled"]],
     ["영업관리",["발주모아 연동","ledger","balju"],["주문·출고","orders"],["거래처 원장","ledger"]]
   ];
@@ -76,7 +76,8 @@ export function tree(data,mode,v,labels,warehouses){
     const parties=new Map(data.moves.filter(m=>m.party_id).map(m=>[m.party_id,m.party+" · "+m.party_code]));
     box.innerHTML=(labels.moves?dates("moves")+
       movementBranch("품목별 물류내역","moveSku",data.stock.map(s=>[s.id,s.code+" · "+s.name+" · "+s.warehouse]))+
-      movementBranch("거래처별 물류내역","moveParty",[...parties]):"")+
+      movementBranch("거래처별 물류내역","moveParty",[...parties])+
+      '<button data-route="moves" data-task="losses">분실폐기장</button>':"")+
       [["products","품목관리 대장"],["stock","재고관리"],["holds","업체별 홀딩"],["orders","주문·출고"]]
       .filter(([tab])=>labels[tab]).map(([tab,title])=>`<button data-route="${tab}" class="${tab===mode?"active":""}">${title}</button>`).join("")+
       (labels.stock?"<h3>창고별 조회</h3>"+["",...warehouses].map(w=>`<button data-wh="${esc(w)}" class="${v.warehouse===w?"active":""}">${esc(w||"전체 창고")}</button>`).join(""):"");

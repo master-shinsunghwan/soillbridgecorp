@@ -26,6 +26,7 @@ OPERATIONS = {
     "approve": "erp_manage", "release": "erp_manage", "reserve": "erp_manage",
     "cancel": "erp_manage", "ship": "erp_manage", "return": "erp_manage",
     "inspect": "erp_manage", "hold": "erp_hold", "transfer": "erp_manage",
+    "loss": "erp_manage", "dispose": "erp_manage",
 }
 
 
@@ -300,7 +301,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     # Serialize every quantity change for this SKU and warehouse before reading balances.
     get(db, "SELECT id FROM erp.stock_key WHERE id=%s FOR UPDATE", (stock,))
     balance = get(db, "SELECT * FROM erp.stock WHERE id=%s", (stock,))
-    note = text(data, "note", 180, optional=op not in ("receive", "hold", "return"))
+    note = text(data, "note", 180, optional=op not in ("receive", "hold", "return", "loss", "dispose"))
     q = number(data) if op not in ("approve", "release") else 0
     party = hold = order = None
     delta = blocked = 0
@@ -325,6 +326,23 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
                           WHERE id=%s""", (q, -delta, order))
     elif op == "receive":
         delta = q
+    elif op in ("loss", "dispose"):
+        if data.get("confirmed") is not True:
+            raise Invalid("분실·폐기 수량과 재고 차감을 확인하세요.")
+        if text(data, "date", 10) != datetime.now(KST).date().isoformat():
+            raise Invalid("분실·폐기는 오늘 날짜로만 확정할 수 있습니다.")
+        bucket = text(data, "bucket")
+        if bucket not in ("available", "blocked") or (bucket == "blocked" and op != "dispose"):
+            raise Invalid("분실은 판매가능 재고에서만 처리할 수 있습니다.")
+        if any(type(data.get(k)) is not int or data[k] != balance[k]
+               for k in ("actual", "blocked", "available")):
+            raise Invalid("재고가 변경되었습니다. 닫고 새로 조회한 뒤 다시 확인하세요.")
+        if q > balance[bucket]:
+            raise Invalid("선택한 재고의 처리 가능 수량을 초과했습니다.")
+        delta = -q
+        # Disposing of quarantined returns removes both units and their sales block.
+        if bucket == "blocked":
+            blocked = -q
     elif op == "inspect":
         if q > balance["blocked"]:
             raise Invalid("검수 대기 수량을 초과했습니다.")
