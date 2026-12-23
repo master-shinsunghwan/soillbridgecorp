@@ -7,6 +7,43 @@ import {openingPreview,warehouseRows} from "../static/erp/stock.js";
 import {ledgerMatcher} from "../static/erp/desktop.js";
 import {gradeReference} from "../static/erp/ledger.js";
 import {ledgerScopeRows} from "../static/erp/ledger.js";
+import {verifyBalances} from "../static/erp/ledger.js";
+{
+  const day="2026-12-01",next="2026-12-02";
+  const entries=[],activity=[];
+  function add(kind,gross,party_id,book_id,values,credit_amount=0,reverse=false){
+    const id=entries.length;
+    entries.push({id,reference:"V"+id,kind,gross,party_id,book_id,state:"posted",trade_date:day,credit_amount,
+      reversal_id:reverse?"rev":null,reversed_on:reverse?next:null});
+    const [ar,ar_balance,ap,ap_balance,cash,book_balance]=values;
+    activity.unshift({id,ar,ar_balance,ap,ap_balance,cash,book_balance,factor:1,effective_on:day});
+  }
+  add("sale",1000,"S",null,[1000,"1000",0,"0"]);
+  add("receipt",700,"S","B",[-700,"300",0,"0",700,"550"]);
+  add("sale_return",500,"S",null,[-300,"0",0,"0"],200);
+  add("sale_refund",100,"S","B",[0,0,0,0,-100,450]);
+  add("purchase",1000,"P",null,[0,0,1000,1000]);
+  add("payment",200,"P","B",[0,0,-200,800,-200,250]);
+  add("purchase_return",300,"P",null,[0,0,-300,500]);
+  add("purchase_credit",100,"P",null,[0,0,-100,400]);
+  add("income",200,null,"B",[0,0,0,0,200,450]);
+  add("expense",250,null,"B",[0,0,0,0,-250,200],0,true);
+  activity.unshift({...activity[0],factor:-1,cash:250,book_balance:"450",effective_on:next});
+  entries.push({id:"d",state:"draft",book_id:"B",gross:1500});
+  const db={parties:[{id:"S"},{id:"P"}],finance:{books:[{id:"B",opening:-150,balance:"450"},
+    {id:"empty",opening:23,balance:"23"}],entries,activity}};
+  const [cash,empty]=verifyBalances(db,true);
+  assert.deepEqual([cash.balance,cash.count,cash.issues,empty.count,empty.balance],[450n,6,[],0,23n]);
+  assert.deepEqual(verifyBalances(db,false).map(r=>[r.ar,r.ap,r.issues]),[[0n,0n,[]],[0n,400n,[]]]);
+  activity[1].book_balance="201";
+  assert.match(verifyBalances(db,true,"B")[0].issues[0],/V9.*200.*201/);
+  activity.pop();
+  assert.match(verifyBalances(db,false,"S")[0].issues.join(),/V0 확정 반영 누락/);
+  activity.unshift(activity[0]);
+  assert.match(verifyBalances(db,true)[0].issues.join(),/중복 반영/);
+  assert.equal(verifyBalances(db,true,"empty")[0].issues.length,0);
+  console.log("PASS independent ledger recalculation, opening, credits, refunds, missing and duplicate events");
+}
 {
   const both={book_id:"B",party_id:"S",effective_on:"2026-12-21"};
   const reversal={...both,effective_on:"2026-12-22",factor:-1};

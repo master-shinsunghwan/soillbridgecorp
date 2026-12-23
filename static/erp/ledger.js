@@ -700,6 +700,120 @@ function reportRow(values,columns){
   return "<tr>"+values.map((v,i)=>`<td data-label="${esc(columns[i])}">${esc(typeof v==="bigint"?money(v):v)}</td>`).join("")+"</tr>";
 }
 
+// Rebuild from original vouchers, independently of the server's running totals.
+// Activity is newest-first, with the server's exact tie order for same-day edits.
+export function verifyBalances(db,cash,scope=""){
+  const {books,entries,activity}=db.finance;
+  const key=cash?"book_id":"party_id";
+  const groups=new Map(),pending=new Map(),seen=new Set();
+  for(const item of cash?books:db.parties){
+    if(scope&&item.id!==scope)continue;
+    groups.set(item.id,{item,count:0,opening:cash?BigInt(item.opening):0n,
+      balance:cash?BigInt(item.opening):0n,ar:0n,ap:0n,issues:[]});
+  }
+  const ledger=new Map(entries.map(e=>[e.id,e]));
+  for(const e of entries){
+    if(e.state!=="posted"||!groups.has(e[key]))continue;
+    pending.set(e.id+"/1",e);
+    if(e.reversal_id)pending.set(e.id+"/-1",e);
+  }
+  for(let i=activity.length-1;i>=0;i--){
+    const a=activity[i],e=ledger.get(a.id);
+    if(!e)throw new Error("전표 원본을 확인할 수 없습니다. 다시 조회하세요.");
+    const row=groups.get(e[key]);
+    if(!row)continue;
+    const id=e.id+"/"+a.factor,ref=a.effective_on+" · "+e.reference;
+    if(!pending.delete(id)){
+      row.issues.push(ref+(seen.has(id)?" 중복 반영":" 반영 대상 확인"));
+      continue;
+    }
+    seen.add(id);
+    row.count++;
+    const factor=BigInt(a.factor),amount=BigInt(e.gross)*factor;
+    const net=amount-BigInt(e.credit_amount??0)*factor;
+    if((a.factor===1?e.trade_date:e.reversed_on)!==a.effective_on)row.issues.push(ref+" 반영일 확인");
+    function check(label,value,expected){
+      if(value==null||BigInt(value)!==expected)
+        row.issues.push(ref+" "+label+" · 계산 "+money(expected)+"원 / 조회 "+(value==null?"없음":money(value)+"원"));
+    }
+    if(cash){
+      const change=["receipt","income","purchase_refund"].includes(e.kind)?amount:
+        ["payment","expense","sale_refund"].includes(e.kind)?-amount:null;
+      if(change===null){row.issues.push(ref+" 입출금 구분 확인");continue;}
+      row.balance+=change;
+      check("입출금액",a.cash,change);
+      check("장부 잔액",a.book_balance,row.balance);
+    }else{
+      const ar=e.kind==="sale"?amount:["sale_return","receipt","sale_credit"].includes(e.kind)?-net:0n;
+      const ap=e.kind==="purchase"?amount:["purchase_return","payment","purchase_credit"].includes(e.kind)?-net:0n;
+      row.ar+=ar;
+      row.ap+=ap;
+      check("미수 증감",a.ar,ar);
+      check("미지급 증감",a.ap,ap);
+      check("미수 잔액",a.ar_balance,row.ar);
+      check("미지급 잔액",a.ap_balance,row.ap);
+    }
+  }
+  for(const [id,e] of pending)groups.get(e[key]).issues.push(e.reference+(id.endsWith("/1")?" 확정":" 취소")+" 반영 누락");
+  if(cash)for(const row of groups.values()){
+    if(row.item.balance==null||BigInt(row.item.balance)!==row.balance)row.issues.push("최종 장부 잔액 확인");
+  }
+  return Array.from(groups.values());
+}
+
+function balanceCheck(db,api,cash,scope){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="balanceCheck";
+  modal.className="ledgerPicker";
+  const title=(cash?"입출금장부":"거래처원장")+" 잔액 계산";
+  modal.setAttribute("aria-label",title);
+  modal.innerHTML=`<h2>${title}</h2>
+    <div class="pickerFields"><select aria-label="계산할 장부"></select>
+    <button type="button" data-calc>계산</button><button type="button" data-all>전체계산</button></div>
+    <p role="status"></p><section></section>
+    <div class="buttons"><small>전 기간 확정·취소 내역 기준 · 전표와 잔액은 변경되지 않습니다.</small>
+    <button type="button" data-close>닫기</button></div>`;
+  const pick=modal.querySelector("select"),calc=modal.querySelector("[data-calc]"),all=modal.querySelector("[data-all]");
+  const status=modal.querySelector("[role=status]"),list=modal.querySelector("section");
+  const label=cash?bookLabel:partyLabel;
+  function choices(result,id){
+    const items=cash?result.finance.books:result.parties;
+    pick.innerHTML='<option value="">'+(cash?"전체 장부":"전체 거래처")+'</option>'+opts(items.map(r=>[r.id,label(r)]),id);
+  }
+  async function run(id){
+    pick.disabled=calc.disabled=all.disabled=true;
+    list.replaceChildren();
+    status.textContent="최신 확정 전표를 조회하고 있습니다.";
+    try{
+      const result=await api();
+      if(!modal.open)return;
+      if(result.actor!==db.actor||!result.finance)throw new Error("장부 조회 권한을 확인하세요.");
+      choices(result,id);
+      const rows=verifyBalances(result,cash,id);
+      const failed=rows.filter(r=>r.issues.length).length;
+      const count=rows.reduce((n,r)=>n+r.count,0);
+      status.textContent=historyTime(result.asOf)+" 기준 · "+rows.length+"개 장부 · "+money(count)+"건 · "+
+        (failed?"차이 "+failed+"개 장부":rows.length?"차이 없음":"계산할 장부 없음");
+      const columns=[cash?"장부":"거래처 · 코드","건수",...(cash?["기초잔액","계산 잔액"]:["미수 잔액","미지급 잔액"]),"결과"];
+      if(rows.length)list.innerHTML=`<table><thead><tr>${columns.map(v=>"<th>"+v+"</th>").join("")}</tr></thead>
+        <tbody>${rows.map(r=>reportRow([label(r.item),money(r.count),...(cash?[r.opening,r.balance]:[r.ar,r.ap]),
+          r.issues.length?"확인 "+r.issues.length+"건":r.count?"일치":"거래 없음"],columns)+
+          (r.issues.length?`<tr class="differences"><td colspan="5">${r.issues.map(esc).join("<br>")}</td></tr>`:"")).join("")}</tbody></table>`;
+    }catch(err){status.textContent=err.message;}
+    finally{pick.disabled=all.disabled=false;calc.disabled=!pick.value;}
+  }
+  choices(db,scope);
+  pick.onchange=()=>run(pick.value);
+  calc.onclick=()=>run(pick.value);
+  all.onclick=()=>run("");
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  run(pick.value);
+}
+
 function balancePreview(db,records,cashView,view){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
@@ -1161,6 +1275,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
         ${btn("findDate","자료일자 찾기")}
+        ${btn("balanceCheck","잔액 계산")}
         ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}
         ${btn("inOutStatus","입출현황")}${btn("bookSummary",isCash()?"장부 잔액표":"거래처 현황")}${isCash()?"":btn("privateItems","전용품목대장")}${btn("discarded","폐기 초안 조회")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       ${!isCash()&&canWrite()?'<div class="period">'+btn("purchase","매입")+btn("sale","매출")+
@@ -1509,6 +1624,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(op==="privateItems"&&!isCash())return privateItemBook(db,source||view,api,refresh);
     if(op==="discarded")return discardedPreview(db,api);
     if(op==="bookSummary")return balancePreview(db,all,isCash(),view);
+    if(op==="balanceCheck")return balanceCheck(db,api,isCash(),view.scope);
     if(op==="inOutStatus")return inOutStatus(db,view,isCash()?"cash":"party");
     if(op==="printLedger"&&!isCash())return printLedger();
     if(op==="printCash"&&isCash()){

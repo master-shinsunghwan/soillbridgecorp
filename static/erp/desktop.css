@@ -551,6 +551,25 @@
  #tradePreview.dailyReport p{color:black;font-size:9pt}
 }
 #dayPick{color:var(--green);font-weight:700}
+#balanceCheck{width:min(910px,96vw)}
+#balanceCheck .pickerFields{gap:6px}
+#balanceCheck .pickerFields select{flex:1;min-width:0}
+#balanceCheck section{max-height:54dvh;overflow:auto}
+#balanceCheck table{display:table;width:100%;min-width:0}
+#balanceCheck :is(td,th){padding:8px;text-align:right;white-space:normal;overflow-wrap:anywhere}
+#balanceCheck :is(td,th):first-child{text-align:left;width:36%}
+#balanceCheck .differences td{color:var(--red);background:var(--soft);line-height:1.65}
+#balanceCheck .buttons small{flex:1;line-height:1.6}
+@media screen and (max-width:760px){
+ #balanceCheck[open]{display:flex;flex-direction:column}
+ #balanceCheck section{max-height:none;flex:1}
+ #balanceCheck :is(table,tbody){display:block}
+ #balanceCheck thead{display:none}
+ #balanceCheck tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid var(--control)}
+ #balanceCheck tr td:nth-child(n){display:block;text-align:left;width:auto;height:auto;border:0;padding:6px 12px}
+ #balanceCheck td:first-child{grid-column:1/-1;background:var(--soft);font-weight:600}
+ #balanceCheck td:not(:first-child)::before{content:attr(data-label);display:block;color:var(--muted);font-size:12px}
+}
 #cashBookInfo{width:min(520px,96vw)}
 #cashBookInfo .bookFields{display:grid;gap:12px;padding:14px}
 #cashBookInfo label{display:grid;grid-template-columns:86px minmax(0,1fr);align-items:center;margin:0}
