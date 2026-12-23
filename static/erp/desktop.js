@@ -171,18 +171,26 @@ export function slipBounds(amount,percent){
   return {low:Number(target-margin),high:Number(target+margin)};
 }
 
+export const voucherCategories=r=>r.slip_categories??(r.slip_category?[r.slip_category]:[]);
+
 export function findSlips(index,query){
   const limits=slipBounds(query.amount,query.percent);
   if(limits.error)return [];
   const clean=s=>String(s??"").trim().toLowerCase();
   const has=(s,term)=>!term||clean(s).includes(clean(term));
+  function categoryMatch(row){
+    const {category,categoryKind}=query;
+    if(!categoryKind&&!category)return true;
+    const labels=voucherCategories(row);
+    if(!labels.length)return !clean(category)&&(!categoryKind||categoryKind==="none");
+    return labels.some(c=>(!categoryKind||categoryKind===c.kind)&&has(c.name,category));
+  }
   const rows=index.filter(r=>
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
     (!query.direction||r.direction===query.direction)&&(!query.kind||r.kind===query.kind)&&
     (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
     has(r.reference,query.ref)&&has(r.account,query.account)&&has(r.memo,query.memo)&&
-    has(r.slip_category?.name,query.category)&&
-    (!query.categoryKind||(r.slip_category?.kind||"none")===query.categoryKind)&&
+    categoryMatch(r)&&
     has([r.party,r.party_code,r.book].join(" "),query.book)&&
     (!query.code||clean(r.code)===clean(query.code))&&has(r.product,query.product));
   const sorts={
@@ -472,8 +480,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
         const goods=!r.book_id&&!r.credit_source_id;
         const cells=[r.effective_on,[r.party,r.party_code,r.book].filter(Boolean).join(" · "),r.type,r.account,
           r.code+" "+r.product,goods?fmt(r.quantity)+r.unit:"",goods?fmt(r.price):"",r.memo,fmt(r.amount)];
-        const category=r.slip_category;
-        const tag=category?`<small>${category.kind==="budget"?"예산범주":"적요범주"} · ${esc(category.name)}</small>`:"";
+        const tag=voucherCategories(r).map(category=>
+          `<small>${category.kind==="budget"?"예산범주":"적요범주"} · ${esc(category.name)}</small>`).join("");
         return `<tr data-hit="${i}">`+cells.map((v,j)=>`<td data-label="${titles[j]}">${esc(v)}${j===7?tag:""}</td>`).join("")+
           `<td><button type="button">${esc(r.reference)}</button></td></tr>`;
       }).join("")+"</tbody></table>";

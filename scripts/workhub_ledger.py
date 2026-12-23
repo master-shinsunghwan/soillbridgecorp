@@ -592,10 +592,14 @@ def validate_slip_category(db, uid, data):
 def draft(db, uid, data, receipt_group=None):
     kind = text(data, "kind")
     if "slipCategory" in data and data["slipCategory"] != "":
-        version = str(ident(data,"slipCategory"))
+        selected = data["slipCategory"]
+        versions = selected if isinstance(selected, list) else [selected]
+        if (not versions or not all(isinstance(v,str) for v in versions)
+                or len(set(versions)) != len(versions)):
+            raise Invalid("거래범주 선택과 중복 여부를 확인하세요.")
         latest, _ = slip_categories(db)
-        if version != data["slipCategory"] or not any(
-                row["id"] == version and not row["retired"] for row in latest.values()):
+        active = {row["id"] for row in latest.values() if not row["retired"]}
+        if not active.issuperset(versions):
             raise Invalid("거래범주가 변경되었습니다. 다시 조회하세요.")
     if kind not in TRADES | CASH | TARGET.keys():
         raise Invalid("지원하지 않는 거래 구분입니다.")
@@ -1203,7 +1207,7 @@ def read(db):
                a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
-               CASE WHEN a.operation='draft' THEN a.payload->>'slipCategory' END AS category_version,
+               CASE WHEN a.operation='draft' THEN a.payload->'slipCategory' END AS category_version,
                a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,
                row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id) AS price_order
         FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id
@@ -1218,9 +1222,15 @@ def read(db):
     groups = {e["receipt_group"]: e["bank_ref"] for e in entries if e["receipt_group"] and e["bank_ref"]}
     categories, versions = slip_categories(db)
     for entry in entries:
-        category = versions.get(entry.pop("category_version"))
-        if category:
-            entry["slip_category"] = {k:category[k] for k in ("category","name","kind")}
+        raw = entry.pop("category_version")
+        if raw:
+            ids = raw if isinstance(raw, list) else [raw]
+            labels = [{k:versions[v][k] for k in ("category","name","kind")}
+                      for v in ids if isinstance(v,str) and v in versions]
+            if labels:
+                entry["slip_category"] = labels[0]
+                if len(labels) > 1:
+                    entry["slip_categories"] = labels
         if entry["receipt_group"]:
             entry["bank_ref"] = groups[entry["receipt_group"]]
         if entry["balju_link"]:

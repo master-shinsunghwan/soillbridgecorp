@@ -16,6 +16,11 @@ import {verifyBalances} from "../static/erp/ledger.js";
   assert.deepEqual(findSlips(sample,{categoryKind:"memo",memo:"적요 b"}),[]);
   assert.deepEqual(findSlips(sample,{categoryKind:"none"}),[sample[2]]);
   assert.deepEqual(findSlips(sample,{memo:"배송"}),[sample[2]]);
+  const multi=[{slip_categories:[{kind:"budget",name:"기획"},{kind:"memo",name:"국내운송"}]}];
+  assert.deepEqual(findSlips(multi,{category:"운송",categoryKind:"memo"}),multi);
+  assert.deepEqual(findSlips(multi,{category:"운송",categoryKind:"budget"}),[]);
+  assert.deepEqual(findSlips(multi,{categoryKind:"none"}),[]);
+  assert.deepEqual(findSlips(multi,{categoryKind:"budget"}),multi);
   console.log("PASS voucher search distinguishes category type, archived labels and freeform memo");
 }
 {

@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,voucherCategories} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -816,6 +816,73 @@ function balanceCheck(db,api,cash,scope){
 
 const categoryKind=kind=>kind==="budget"?"예산범주":"적요범주";
 const categoryLabel=r=>r?categoryKind(r.kind)+" · "+r.name:"";
+const voucherLabels=r=>voucherCategories(r).map(categoryLabel).join(" / ");
+
+function chooseCategories(options,selected,onApply){
+  if($("categoryChoice"))return;
+  const modal=document.createElement("dialog"),ids=new Set(selected);
+  modal.className="ledgerPicker";
+  modal.id="categoryChoice";
+  modal.setAttribute("aria-label","거래범주 자료선택");
+  modal.innerHTML=`<h2>거래범주 자료선택</h2><div class="pickerFields">
+    <input type="search" aria-label="범주명 검색" placeholder="범주명 · 비고 검색">
+    <button type="button" data-clear>전체 해제</button></div>
+    <p role="status"></p><div class="pickerList"></div>
+    <div class="buttons"><button type="button" data-cancel>취소</button>
+    <button class="primary" type="button" data-apply>선택 적용</button></div>`;
+  const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
+  const status=modal.querySelector("[role=status]");
+  function draw(){
+    const match=ledgerMatcher(input.value,"contains");
+    const found=options.filter(o=>match([o.label,o.note]));
+    const count=()=>status.textContent="검색 "+found.length+"건 · 전체 선택 "+ids.size+"건";
+    count();
+    list.innerHTML=found.map(o=>`<label><input type="checkbox" value="${esc(o.value)}" ${ids.has(o.value)?"checked":""}>
+      <span>${esc(o.label)}<small>${esc(o.note)}</small></span></label>`).join("");
+    list.onchange=e=>{
+      if(e.target.checked)ids.add(e.target.value);
+      else ids.delete(e.target.value);
+      count();
+    };
+  }
+  input.oninput=draw;
+  modal.querySelector("[data-clear]").onclick=()=>{ids.clear();draw();};
+  modal.querySelector("[data-cancel]").onclick=()=>modal.close();
+  modal.querySelector("[data-apply]").onclick=()=>{modal.close();onApply([...ids]);};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  draw();
+  modal.showModal();
+  input.focus();
+}
+
+function bindVoucherCategories(pick,items){
+  const groups=items.filter(c=>!c.retired);
+  if(groups.length<2)return;
+  const extra=document.createElement("div"),more=document.createElement("button");
+  more.type="button";
+  more.textContent="여러 범주 선택";
+  extra.className="extraCategories";
+  pick.parentElement.after(extra,more);
+  const options=groups.map(c=>({value:c.id,label:categoryLabel(c),note:c.note}));
+  const labels=new Map(options.map(o=>[o.value,o.label]));
+  const remaining=()=>Array.from(extra.children,b=>b.dataset.extra);
+  function update(ids){
+    pick.value=ids[0]||"";
+    extra.replaceChildren();
+    for(const id of ids.slice(1)){
+      const remove=document.createElement("button");
+      remove.type="button";
+      remove.dataset.extra=id;
+      remove.textContent=labels.get(id)+" ×";
+      remove.setAttribute("aria-label",labels.get(id)+" 해제");
+      remove.onclick=()=>remove.remove();
+      extra.append(remove);
+    }
+  }
+  pick.onchange=()=>update(pick.value?[pick.value,...remaining().filter(id=>id!==pick.value)]:[]);
+  more.onclick=()=>chooseCategories(options,[pick.value,...remaining()].filter(Boolean),update);
+}
 
 function categoryRegister(db,api,refresh){
   if(document.querySelector("dialog[open]"))return;
@@ -1422,7 +1489,7 @@ export function ledgerUI({refresh,api,openParty}) {
     rows=source.filter(r=>
       matchesColumns(cells(r),view.filters)&&
       (!view.from||r.effective_on>=view.from)&&(!view.to||r.effective_on<=view.to)&&
-      [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,r.booking_batch,categoryLabel(r.slip_category),products.get(r.sku_id)]
+      [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,r.booking_batch,voucherLabels(r),products.get(r.sku_id)]
         .some(v=>v?.toLowerCase().includes(q)));
     const sum=fn=>money(rows.reduce((s,r)=>s+BigInt(fn(r)),0n));
     const sumBy=(a,b)=>sum(r=>sign(r)*r.gross*(r.kind===a?1:r.kind===b?-1:0));
@@ -1505,7 +1572,7 @@ export function ledgerUI({refresh,api,openParty}) {
       [view.drafts?"확정 시 재고":"재고",!r.book_id&&movement(r,r.factor===-1)],
       ["이전 단가",r.sku_id&&trades.includes(r.kind)&&priceInfo(previousPrice(r),r.price)],
       ["전용품목",r.private_basis&&"초안 작성 시 전용 수량·단가 적용"],
-      ["거래일",r.trade_date],["적요",r.memo],["거래범주",categoryLabel(r.slip_category)],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
+      ["거래일",r.trade_date],["적요",r.memo],["거래범주",voucherLabels(r)],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
       ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
       ["공급가 계산",!r.book_id&&!r.credit_source_id&&money(r.quantity)+" × "+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
       ["반품 처리",r.return_mode&&modeName(r)+" "+money(r.credit_amount)+"원"],
@@ -1840,7 +1907,7 @@ export function ledgerUI({refresh,api,openParty}) {
       payload.entry=r.id;
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
-        ${r.slip_category?`<p>거래범주　${esc(categoryLabel(r.slip_category))}</p>`:""}
+        ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
         <p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`;
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
       if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · 입출금 별도 처리</p>";
@@ -1880,6 +1947,7 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
+    if(form.elements.slipCategory)bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
     if(copying){
       const f=form.elements;
       $("moneyTitle").textContent=(favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
@@ -2112,6 +2180,8 @@ export function ledgerUI({refresh,api,openParty}) {
       return;
     }
     const data={...payload,...Object.fromEntries(new FormData(form))};
+    const extras=Array.from(form.querySelectorAll(".extraCategories [data-extra]"),b=>b.dataset.extra);
+    if(data.slipCategory&&extras.length)data.slipCategory=[data.slipCategory,...extras];
     for(const k of ["qty","price","tax","opening"]) if(k in data){
       if(!/^-?\d{1,12}$/.test(data[k])){
         $("moneyError").textContent="수량과 금액은 정수로 입력하세요.";

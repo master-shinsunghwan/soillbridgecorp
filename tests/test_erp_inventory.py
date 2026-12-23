@@ -833,6 +833,25 @@ class Inventory(unittest.TestCase):
             self.write("post", entry=key)
         return key
 
+    def test_multiple_slip_categories(self):
+        keys = [str(uuid4()), str(uuid4())]
+        name = uuid4().hex[:10]
+        base = dict(revision=0, name=name, note="검증", retired=False)
+        for key,kind in zip(keys,("memo","budget")):
+            self.write("slip_category", request=key, kind=kind, **base)
+        for invalid in ([],[keys[0]]*2,[keys[0],None],[keys[0],{}],[""],[keys[1],str(uuid4())]):
+            with self.assertRaises(erp.Invalid):
+                self.entry("sale",post=False,slipCategory=invalid)
+        ref = self.entry("sale",slipCategory=keys)
+        self.write("slip_category", kind="budget", **dict(base,category=keys[1],revision=1,retired=True))
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale",post=False,slipCategory=keys)
+        sale = next(e for e in self.ledger_state()["entries"] if str(e["id"])==ref)
+        self.assertEqual(sale["slip_categories"],[dict(category=k,name=name,kind=kind)
+                         for k,kind in zip(keys,("memo","budget"))])
+        self.assertEqual(sale["slip_category"],sale["slip_categories"][0])
+        self.quantity(100,0,0,100)
+
     def test_slip_categories(self):
         self.assertEqual(erp.OPERATIONS["slip_category"], "erp_finance_write")
         key, name = str(uuid4()), uuid4().hex[:10]
