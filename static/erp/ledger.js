@@ -2305,6 +2305,10 @@ export function ledgerUI({refresh,api,openParty}) {
       if(allowStock)html+='<label>확정 시 재고<select name="manualStock"></select></label><p id="stockHint"></p>';
       else if(!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
       html+='<p id="gross"></p>';
+      if(op==="add"&&!source&&!shipment&&!copying){
+        html+='<label class="priceCheck"><input type="checkbox" data-continue-entry>초안 저장 후 연속 입력</label>'+
+          '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'만 이어집니다. 다음 전표는 새 번호로 입력하세요.</small>';
+      }
     }else{
       payload.entry=r.id;
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
@@ -2591,6 +2595,10 @@ export function ledgerUI({refresh,api,openParty}) {
       }
       data[k]=Number(data[k]);
     }
+    const repeat=form.querySelector("[data-continue-entry]");
+    const continueEntry=repeat?.checked&&data.op==="draft";
+    const savedView=view;
+    if(repeat)repeat.disabled=true;
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
     try{
       await api(data);
@@ -2600,10 +2608,26 @@ export function ledgerUI({refresh,api,openParty}) {
         factor:["post","unlink_balju"].includes(data.op)?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:"",filters:{}});
       if(data.op==="cash_book")view.scope=data.request;
       if(data.op==="draft")view.scope=isCash()?data.book:data.party;
-      await refresh(next);
+      const refreshed=await refresh(next);
       balju.redraw();
+      if(continueEntry&&refreshed&&view===savedView&&canWrite()&&area.getClientRects().length&&
+          !document.querySelector("dialog[open]")&&entries.get(data.request)?.state==="draft"&&
+          view.scope===(isCash()?data.book:data.party)){
+        open(data.kind);
+        const again=form.querySelector("[data-continue-entry]");
+        if(dialog.open&&again){
+          again.checked=true;
+          form.elements.date.value=data.date;
+          form.oninput();
+          $("moneyTitle").textContent="연속 입력 · 직전 초안 저장 완료";
+          form.elements.reference.focus();
+        }
+      }
     }catch(err){$("moneyError").textContent=err.message;}
-    finally{writing=$("moneySubmit").disabled=$("moneyClose").disabled=false;}
+    finally{
+      if(repeat)repeat.disabled=false;
+      writing=$("moneySubmit").disabled=$("moneyClose").disabled=false;
+    }
   };
   dialog.oncancel=e=>{if(writing)e.preventDefault();};
   $("moneyClose").onclick=()=>dialog.close();
