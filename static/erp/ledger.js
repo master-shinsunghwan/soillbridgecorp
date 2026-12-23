@@ -565,6 +565,31 @@ function copyPrivateBook(db,party,side,destination,api,refresh){
   modal.showModal();
 }
 
+export function privateItemOrder(products,brands,stock,field="code"){
+  const desc=field.startsWith("-"),key=desc?field.slice(1):field;
+  function value(row,sku){
+    switch(key){
+      case "quantity":return BigInt(row.quantity);
+      case "price":return BigInt(row.price);
+      case "actual":return stock.get(sku.code)?.[0];
+      case "available":return stock.get(sku.code)?.[1];
+      case "unit":return sku.unit;
+      case "name":return sku.name;
+      case "alias":return row.alias;
+      case "brand":return brands.get(sku.code);
+      default:return sku.code;
+    }
+  }
+  const compare=new Intl.Collator("ko",{numeric:true}).compare;
+  return (a,b)=>{
+    const p=products.get(a.sku_id),q=products.get(b.sku_id);
+    const x=value(a,p),y=value(b,q);
+    if((x==null)!==(y==null))return x==null?1:-1;
+    const delta=typeof x==="bigint"?(x<y?-1:x>y?1:0):compare(x,y);
+    return delta*(desc?-1:1)||compare(p.code,q.code);
+  };
+}
+
 function privateItemBook(db,view,api,refresh,pick=null){
   if(document.getElementById("privateItemBook")||(!pick&&document.querySelector("dialog[open]")))return;
   const modal=document.createElement("dialog"),write=!pick&&db.permissions.includes("erp_finance_write");
@@ -584,7 +609,12 @@ function privateItemBook(db,view,api,refresh,pick=null){
     <label>상태<select name="state"><option value="active">사용 중</option><option value="all">전체</option><option value="stopped">사용 중지</option></select></label>
     ${pick?"":`<label class="privateOnly"><input name="privateOnly" type="checkbox">전용품목장 사용 거래처만</label>
       <label>정렬<select name="sortBy"><option value="code">품목코드순</option><option value="name">품목명순</option>
-        <option value="alias">별칭순</option>${brands.size?'<option value="brand">브랜드순</option>':""}</select></label>`}
+        <option value="alias">별칭순</option>${brands.size?'<option value="brand">브랜드순</option>':""}
+        <option value="unit">단위순</option>
+        ${[["quantity","기준수량"],["price","기준단가"],...(db.permissions.includes("erp_view")?
+          [["actual","실재고"],["available","판매가능"]]:[])].map(([key,name])=>
+          `<option value="${key}">${name} 낮은순</option><option value="-${key}">${name} 높은순</option>`).join("")}
+        </select></label><button type="button" data-reset-private-sort>정렬 초기화</button>`}
     ${write?'<button type="button" data-renew>전용품목 갱신</button><button type="button" class="primary" data-new>품목 추가</button><button type="button" data-print-private>인쇄</button>':""}
     ${write?'<button type="button" data-copy-private>전용품목장 복사</button>':""}
     <button type="button" data-close>닫기</button></form>
@@ -674,16 +704,11 @@ function privateItemBook(db,view,api,refresh,pick=null){
     if(stopped&&pick){status.textContent="이 거래처는 일반 품목을 선택하세요.";return;}
     if(!products.size){status.textContent="먼저 품목관리 대장에 상품을 등록하세요.";return;}
     const matches=ledgerMatcher(f.query.value,mode.value);
-    const key=row=>{
-      const sku=products.get(row.sku_id);
-      return String(({name:sku.name,brand:brands.get(sku.code),alias:row.alias})[f.sortBy?.value]??sku.code);
-    };
     const result=items().filter(row=>{
       const p=products.get(row.sku_id);
       return p&&(f.state.value==="all"||(f.state.value==="active")===row.active)&&
         matches([p.code,p.name,row.alias,brands.get(p.code)||""]);
-    }).sort((a,b)=>key(a).localeCompare(key(b),"ko",{numeric:true})||
-      products.get(a.sku_id).code.localeCompare(products.get(b.sku_id).code,"ko",{numeric:true}));
+    }).sort(privateItemOrder(products,brands,stock,f.sortBy?.value));
     status.textContent=result.length+"품목 · 기준단가는 세액 별도 · 수량과 단가는 수기 전표에서 선택 적용합니다.";
     if(stopped)status.textContent=result.length+"품목 · 개별 상태는 재사용 시에만 적용됩니다.";
     if(pick)status.textContent=result.length+"품목 · 선택하면 품목과 수량·단가가 변경됩니다. 세액과 재고 반영을 확인하세요.";
@@ -796,6 +821,10 @@ function privateItemBook(db,view,api,refresh,pick=null){
     load();
     (original?e.alias:e.sku).focus();
   }
+  if(f.sortBy)filter.querySelector("[data-reset-private-sort]").onclick=()=>{
+    f.sortBy.value="code";
+    draw();
+  };
   filter.onsubmit=e=>e.preventDefault();
   filter.oninput=event=>{
     if(event.target===mode)return;

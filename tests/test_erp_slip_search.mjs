@@ -4,7 +4,21 @@ import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,le
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
-import {voucherProducts} from "../static/erp/ledger.js";
+import {voucherProducts,privateItemOrder} from "../static/erp/ledger.js";
+{
+  const products=new Map([["a",{code:"A10",unit:"개"}],["b",{code:"A2",unit:"박스"}],["c",{code:"B",unit:"개"}]]);
+  const stock=new Map([["A10",[10n,-2n]],["A2",[0n,0n]]]);
+  const rows=[{sku_id:"a",price:190,quantity:10},{sku_id:"b",price:0,quantity:2},{sku_id:"c",price:55,quantity:2}];
+  const order=field=>rows.slice().sort(privateItemOrder(products,new Map(),stock,field)).map(r=>r.sku_id).join("");
+  assert.equal(order(),"bac");
+  assert.equal(order("price"),"bca");
+  assert.equal(order("-quantity"),"abc");
+  assert.equal(order("unit"),"acb");
+  assert.equal(order("-available"),"bac");
+  assert.equal(order("actual"),"bac");
+  assert.equal(order("-actual"),"abc");
+  console.log("PASS private item sort by price, quantity, unit, missing stock last, negative available and code reset");
+}
 {
   const product={id:"a",code:"A",name:"팬",unit:"개"};
   const db={permissions:["erp_view"],parties:[{id:"S1",trade_side:"sale"}],
