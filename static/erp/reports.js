@@ -1,4 +1,5 @@
 import {downloadStockSheet as downloadSheet} from "./stock.js";
+import {arrangePrintRows} from "./desktop.js";
 
 const fmt=n=>n.toLocaleString("ko-KR");
 function preview(title,caption,headers,rows,total,note){
@@ -112,6 +113,28 @@ function printStatement(documents,options={},actor,asOf){
   const copies=modal.querySelector("[name=copies]"),setsInput=modal.querySelector("[name=sets]");
   const choices=modal.querySelector(".formChoices"),print=modal.querySelector("[data-print]");
   const written=modal.querySelector("[name=written]");
+  const ordered=new Map();
+  const sortable=documents.filter(d=>!d.revision&&!d.canceled&&d.rows.length>1);
+  const sortBar=add(modal.querySelector(".buttons"),"div");
+  sortBar.className="statementOrderTools";
+  const target=add(sortBar,"select");
+  target.setAttribute("aria-label","순서 변경할 명세서");
+  target.hidden=sortable.length<2;
+  for(const {party,period,rows} of sortable)add(target,"option",party+" · "+(period?.code||rows[0][1]));
+  const change=add(sortBar,"button","명세표 순서 변경"),reset=add(sortBar,"button","순서 초기화");
+  change.type=reset.type="button";
+  change.onclick=()=>{
+    const sheet=sortable[target.selectedIndex];
+    if(!sheet)return;
+    arrangePrintRows(ordered.get(sheet.rows)??sheet.rows,next=>{ordered.set(sheet.rows,next);draw();},{
+      id:"statementOrder",title:sheet.party+" · 거래명세표 순서 변경",
+      note:"이번 거래명세서에만 적용합니다. 보관본과 다른 양식의 순서는 유지됩니다.",
+      reference:r=>r[1],
+      describe:r=>[[r[0],r[1],r[2]].join(" · "),r[3]+"　수량 "+fmt(r[4]),
+        ...(showAmounts.checked?["단가 "+fmt(r[5])+"원 · 공급가액 "+fmt(r[6])+"원 · 세액 "+fmt(r[7])+"원"]:[])]
+    });
+  };
+  reset.onclick=()=>{ordered.delete(sortable[target.selectedIndex]?.rows);draw();};
   const prefs=statementPreferences.get(actor)||{copies:"buyer",amounts:true,total:true};
   const restore=()=>{
     copies.value=prefs.copies;
@@ -152,6 +175,9 @@ function printStatement(documents,options={},actor,asOf){
   };
   function draw(){
     pages.replaceChildren();
+    sortBar.hidden=!sortable.length||!(type.value==="statement"||
+      type.value==="multi"&&controls.some(c=>c.doc==="statement"&&c.check.checked));
+    reset.disabled=!ordered.has(sortable[target.selectedIndex]?.rows);
     if(written){
       written.closest("label").hidden=type.value!=="statement"&&type.value!=="multi";
       if(!written.closest("label").hidden&&!written.validity.valid){
@@ -200,7 +226,8 @@ function printStatement(documents,options={},actor,asOf){
         const head=add(add(table,"thead"),"tr");
         for(const name of headers)add(head,"th",name);
         const body=add(table,"tbody");
-        for(const values of proof?options.payments:rows){
+        const output=doc==="statement"&&ordered.has(rows)?ordered.get(rows):rows;
+        for(const values of proof?options.payments:output){
           const tr=add(body,"tr");
           headers.forEach((name,i)=>{
             const value=values[i];

@@ -296,6 +296,9 @@
 #statementPrint .statementDate input{width:145px;height:auto;min-height:32px}
 #statementPrint .statementDate span{color:var(--muted);font-size:12px}
 #statementPrint .buttons [hidden]{display:none}
+#statementPrint .statementOrderTools{display:flex;min-width:0;gap:6px;flex-wrap:wrap;grid-column:1/-1}
+#statementPrint .statementOrderTools select{max-width:100%;min-width:0;flex:1 1 160px}
+#statementPrint .statementOrderTools button{flex:auto}
 #statementPrint .formChoices{flex:1 0 100%;grid-column:1/-1;display:grid;gap:5px}
 #statementPrint .formChoices>div{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,2fr) 64px;gap:5px;align-items:center}
 #statementPrint .formChoices select{width:100%;min-width:0}

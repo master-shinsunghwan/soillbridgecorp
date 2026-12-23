@@ -1021,19 +1021,31 @@ export function inOutStatus(db,view,source,focused){
 }
 
 function arrangeJournal(data,apply){
+  arrangePrintRows(data,apply,{
+    id:"journalOrder",title:"거래내역 출력순서 바꾸기",
+    note:"이번 인쇄와 엑셀에만 적용합니다. 조회 조건이나 정렬을 바꾸면 초기화됩니다.",
+    reference:row=>row.entry.reference,
+    describe:({entry:r,label,line,incoming,outgoing,detail})=>[
+      [line[0],label,line[2]].join(" · "),[r.reference,line[4]].join("　"),
+      "금액 "+(r.kind.endsWith("_credit")?line[5]:fmt(incoming||outgoing)+"원")+
+      " · 세액 "+fmt(detail?.tax??(BigInt(r.tax||0)*(r.factor===-1?-1n:1n)))+"원"]
+  });
+}
+
+export function arrangePrintRows(data,apply,{id,title,note,reference,describe}){
+  if(data.length<2||$(id))return;
   const modal=document.createElement("dialog"),rows=data.slice();
   modal.className="ledgerPicker";
-  modal.id="journalOrder";
-  modal.setAttribute("aria-label","거래내역 출력순서 바꾸기");
-  modal.innerHTML=`<h2>거래내역 출력순서 바꾸기</h2>
-    <p>이번 인쇄와 엑셀에만 적용합니다. 조회 조건이나 정렬을 바꾸면 초기화됩니다.</p>
+  modal.id=id;
+  modal.setAttribute("aria-label",title);
+  modal.innerHTML=`<h2>${esc(title)}</h2>
+    <p>${esc(note)}</p>
     <div class="pickerList"></div><p role="status"></p>
     <div class="buttons"><button data-up>↑ 위로</button><button data-down>↓ 아래로</button>
     <button data-cancel>닫기</button><button data-apply class="primary">확인</button></div>`;
   const list=modal.querySelector(".pickerList"),up=modal.querySelector("[data-up]"),down=modal.querySelector("[data-down]");
-  list.innerHTML=rows.map(({entry:r,label,line,incoming,outgoing,detail})=>
-    `<button type="button" aria-pressed="false"><span>${esc(line[0])} · ${esc(label)} · ${esc(line[2])}
-      <br>${esc(r.reference)}　${esc(line[4])}<br>금액 ${r.kind.endsWith("_credit")?esc(line[5]):fmt(incoming||outgoing)+"원"} · 세액 ${fmt(detail?.tax??(BigInt(r.tax||0)*(r.factor===-1?-1n:1n)))}원</span></button>`).join("");
+  list.innerHTML=rows.map(row=>
+    `<button type="button" aria-pressed="false"><span>${describe(row).map(esc).join("<br>")}</span></button>`).join("");
   let index=0;
   function select(next){
     list.children[index].setAttribute("aria-pressed","false");
@@ -1042,7 +1054,7 @@ function arrangeJournal(data,apply){
     active.setAttribute("aria-pressed","true");
     up.disabled=index===0;
     down.disabled=index===rows.length-1;
-    modal.querySelector("[role=status]").textContent=`${rows.length}건 중 ${index+1}번째 · ${rows[index].entry.reference}`;
+    modal.querySelector("[role=status]").textContent=`${rows.length}건 중 ${index+1}번째 · ${reference(rows[index])}`;
     active.scrollIntoView({block:"nearest"});
   }
   function move(step){
