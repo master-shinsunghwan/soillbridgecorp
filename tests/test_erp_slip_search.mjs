@@ -3,7 +3,17 @@ import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,pa
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms} from "../static/erp/reports.js";
 import {rankQuote,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
-import {openingPreview} from "../static/erp/stock.js";
+import {openingPreview,warehouseRows} from "../static/erp/stock.js";
+
+{
+  const a={warehouse:"본창고",code:3,manager:"테스트 A",printable:true};
+  const b={warehouse:"2창고",code:4,manager:"테스트 B",printable:false};
+  assert.deepEqual(warehouseRows([a,b],"",false),[a]);
+  assert.deepEqual(warehouseRows([a,b],"창고 b",true),[b]);
+  assert.deepEqual(warehouseRows([a,b],"3 테스트",true),[a]);
+  assert.deepEqual(warehouseRows([a,b],"4",false),[]);
+  console.log("PASS warehouse number, manager and print visibility filters");
+}
 
 {
   const balance={opening:20,actual:130,available:10};

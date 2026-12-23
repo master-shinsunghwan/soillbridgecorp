@@ -17,6 +17,116 @@ function adjustmentKey(){
   return crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
 }
 
+export function warehouseRows(rows,query,includeHidden){
+  const terms=query.trim().toLowerCase().split(/\s+/);
+  return rows.filter(r=>(includeHidden||r.printable)&&terms.every(term=>
+    [r.warehouse,r.code,r.manager].some(v=>String(v??"").toLowerCase().includes(term))));
+}
+
+export function warehouseDialog(db,api,esc,selectWarehouse){
+  if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_view"))return;
+  const modal=document.createElement("dialog"),actor=db.actor,manage=db.permissions.includes("erp_manage");
+  modal.id="tradePreview";
+  modal.className="ioReport warehouseList";
+  modal.setAttribute("aria-label","창고관리");
+  modal.innerHTML=`<div class="buttons">
+    <label>창고 검색<input type="search" placeholder="번호 · 창고명${manage?" · 담당자":""}"></label>
+    <label class="includeHidden"><input type="checkbox" name="all">출력안함 포함</label>
+    <div><button data-close>닫기</button><button data-refresh>새로고침</button><button data-print disabled>목록 인쇄</button></div>
+    </div><section><h2>창고관리</h2><p role="status"></p>
+      <p class="guide">창고명을 누르면 재고를 조회합니다. 출력안함 창고는 이 목록 인쇄에서만 빠지며 정기 전체 재고보고에는 포함됩니다.</p>
+      <div data-list></div><div data-editor></div>
+    </section>`;
+  const find=q=>modal.querySelector(q),list=find("[data-list]"),editor=find("[data-editor]"),status=find("[role=status]");
+  const query=find("[type=search]"),all=find("[name=all]"),print=find("[data-print]"),reload=find("[data-refresh]"),close=find("[data-close]");
+  let rows=[],busy=false;
+  const lock=flag=>{busy=flag;query.disabled=all.disabled=reload.disabled=close.disabled=flag;};
+  const headers=["창고번호","창고명","등록 품목","인쇄순서","보고서",...(manage?["담당자","연락처","정보"]:[])];
+  function draw(message=""){
+    editor.replaceChildren();
+    const shown=warehouseRows(rows,query.value,all.checked);
+    const hidden=rows.filter(r=>!r.printable).length;
+    status.textContent=message+"조회 "+shown.length+"건 · 전체 "+rows.length+"건 · 출력안함 "+hidden+"건";
+    const printable=shown.filter(r=>r.printable).length;
+    print.textContent="목록 인쇄 ("+printable+")";
+    print.disabled=!printable;
+    if(!shown.length){
+      list.innerHTML="<p>조건에 맞는 창고가 없습니다.</p>";
+      return;
+    }
+    list.innerHTML=`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${
+      shown.map((r,i)=>{
+        const cells=[r.code??"미등록",`<button data-open="${i}">${esc(r.warehouse)}</button>`,r.items,r.sequence??"—",r.printable?"출력":"출력안함"];
+        if(manage)cells.push(esc(r.manager||"—"),esc(r.contact||"—"),`<button data-edit="${i}">${r.revision?"수정":"등록"}</button>`);
+        return `<tr data-printable="${r.printable}">`+cells.map((cell,j)=>`<td data-label="${headers[j]}">${cell}</td>`).join("")+"</tr>";
+      }).join("")}</tbody></table>`;
+    list.onclick=e=>{
+      if(busy)return;
+      const target=e.target.closest("button");
+      if(!target)return;
+      if(target.dataset.open!==undefined){modal.close();selectWarehouse(shown[target.dataset.open].warehouse);}
+      else if(manage&&target.dataset.edit!==undefined)edit(shown[target.dataset.edit]);
+    };
+  }
+  async function load(message=""){
+    lock(true);print.disabled=true;
+    list.replaceChildren();editor.replaceChildren();
+    rows=[];
+    status.textContent="창고 목록 조회 중…";
+    try{
+      const result=await api({op:manage?"warehouse_contacts":"warehouse_list",actor});
+      if(!modal.open)return;
+      rows=result.warehouses;
+      draw(message);
+    }catch(err){status.textContent=err.message;}
+    finally{lock(false);}
+  }
+  function edit(r){
+    editor.innerHTML=`<form autocomplete="off">
+      <h3>${esc(r.warehouse)} · 창고정보</h3>
+      <div><label>창고번호<input name="code" type="number" min="1" max="99999999" step="1" required ${r.code?"readonly":""}></label>
+      <label>인쇄순서<input name="sequence" type="number" min="1" max="99999999" step="1" required></label>
+      <label>창고담당자<input name="manager" maxlength="60"></label>
+      <label>연락처<input name="contact" maxlength="60"></label>
+      <label>창고별 보고서<select name="printable"><option value="yes">출력</option><option value="no">출력안함</option></select></label></div>
+      <p>등록한 창고번호는 변경할 수 없습니다. 담당자와 연락처는 관리자 화면에서만 표시됩니다.</p>
+      <p role="alert"></p><button type="button" data-cancel>취소</button> <button class="primary" type="submit">저장</button></form>`;
+    const form=editor.querySelector("form"),f=form.elements;
+    for(const k of ["code","sequence","manager","contact"])f[k].value=r[k]??"";
+    f.printable.value=r.printable?"yes":"no";
+    form.querySelector("[data-cancel]").onclick=()=>editor.replaceChildren();
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(busy)return;
+      const payload={op:"warehouse_profile",actor,request:adjustmentKey(),warehouse:r.warehouse,revision:r.revision,
+        code:f.code.valueAsNumber,sequence:f.sequence.valueAsNumber,manager:f.manager.value.trim(),
+        contact:f.contact.value.trim(),printable:f.printable.value==="yes"};
+      lock(true);print.disabled=true;
+      for(const field of form.elements)field.disabled=true;
+      try{
+        await api(payload);
+        if(!payload.printable)all.checked=true;
+        query.value="";
+        await load("창고정보 저장 완료 · ");
+        modal.scrollTop=0;
+      }catch(err){
+        lock(false);print.disabled=!list.querySelector('[data-printable="true"]');
+        for(const field of form.elements)field.disabled=false;
+        form.querySelector("[role=alert]").textContent=err.message;
+      }
+    };
+    (r.code?f.sequence:f.code).focus();
+    editor.scrollIntoView({block:"nearest"});
+  }
+  close.onclick=()=>modal.close();
+  modal.oncancel=e=>{if(busy)e.preventDefault();};
+  modal.onclose=()=>modal.remove();
+  query.oninput=all.onchange=()=>draw();
+  reload.onclick=()=>load();
+  print.onclick=()=>window.print();
+  document.body.append(modal);modal.showModal();load();
+}
+
 export async function openingBatch(db,api,ids,refresh,esc){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_manage"))return;
   const actor=db.actor,modal=document.createElement("dialog");

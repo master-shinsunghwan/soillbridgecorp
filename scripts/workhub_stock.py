@@ -51,6 +51,54 @@ def recipients(db, staff, exclude=None):
             "staff": [dict(u, selected=bool(latest and u["id"] in latest["ids"])) for u in staff]}
 
 
+def warehouse_list(db, *, contacts=False, exclude=None):
+    # The stock key remains the warehouse identity. No stock rows are renamed or deleted.
+    return db.execute("""WITH profiles AS (
+        SELECT DISTINCT ON (payload->>'warehouse') payload->>'warehouse' AS warehouse,payload
+        FROM erp.action WHERE operation='warehouse_profile' AND id IS DISTINCT FROM %s
+        ORDER BY payload->>'warehouse',(payload->>'revision')::int DESC
+    ), names AS (
+        SELECT warehouse,count(*) AS items FROM erp.stock_key GROUP BY warehouse
+    )
+    SELECT n.warehouse,n.items,(p.payload->>'code')::int AS code,
+           (p.payload->>'sequence')::int AS sequence,
+           coalesce((p.payload->>'printable')::boolean,true) AS printable,
+           coalesce((p.payload->>'revision')::int+1,0) AS revision,
+           CASE WHEN %s THEN btrim(p.payload->>'manager') END AS manager,
+           CASE WHEN %s THEN btrim(p.payload->>'contact') END AS contact
+    FROM names n LEFT JOIN profiles p ON p.warehouse=n.warehouse
+    ORDER BY sequence NULLS LAST,n.warehouse""", (exclude, contacts, contacts)).fetchall()
+
+
+def save_warehouse(db, uid, data):
+    name = text(data, "warehouse", 40)
+    code, position = number(data, "code"), number(data, "sequence")
+    revision = number(data, "revision", 0)
+    if name != data["warehouse"] or type(data.get("printable")) is not bool:
+        raise Invalid("창고와 보고서 출력 설정을 확인하세요.")
+    if not {"contact", "manager"} <= data.keys():
+        raise Invalid("담당자와 연락처 항목을 확인하세요.")
+    manager = text(data, "manager", 60, optional=True)
+    contact = text(data, "contact", 60, optional=True)
+    warehouses = warehouse_list(db, contacts=True, exclude=uid)
+    current = next((row for row in warehouses if row["warehouse"] == name), None)
+    if not current or current["revision"] != revision:
+        raise Invalid("창고 정보가 변경되었거나 존재하지 않습니다. 다시 조회하세요.")
+    if current["code"] is not None and current["code"] != code:
+        raise Invalid("등록된 창고번호는 변경할 수 없습니다.")
+    for other in warehouses:
+        if other["warehouse"] == name:
+            continue
+        if other["code"] == code:
+            raise Invalid("다른 창고에서 사용 중인 창고번호입니다.")
+        if other["sequence"] == position:
+            raise Invalid("다른 창고와 인쇄순서가 겹칩니다.")
+    if (current["sequence"], current["printable"], current["manager"] or "", current["contact"] or "") == (
+            position, data["printable"], manager, contact):
+        raise Invalid("변경된 내용이 없습니다.")
+    return {"saved": True}
+
+
 def opening_balances(db, stocks):
     # Opening balances are explicit adjustments, never inferred from ordinary receipts.
     result = db.execute("""SELECT v.id,v.code,v.name,v.unit,v.warehouse,v.actual,v.available,v.blocked,
@@ -135,6 +183,8 @@ def opening_batch(db, uid, data):
 
 
 def save(db, uid, data, staff):
+    if data["op"] == "warehouse_profile":
+        return save_warehouse(db, uid, data)
     if data["op"] == "opening_batch":
         return opening_batch(db, uid, data)
     if data["op"] == "opening_adjust":
@@ -340,6 +390,8 @@ def movement_report(db, data):
 
 
 def read(db, data, staff):
+    if data["op"] in ("warehouse_list", "warehouse_contacts"):
+        return {"warehouses": warehouse_list(db, contacts=data["op"] == "warehouse_contacts")}
     if data["op"] == "opening_list":
         ids = data.get("ids")
         if not isinstance(ids, list) or not 1 <= len(ids) <= 100:

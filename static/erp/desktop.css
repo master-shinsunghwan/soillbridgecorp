@@ -404,6 +404,22 @@
 #tradePreview.ioReport :is(input,select){min-width:0;width:100%;margin:0}
 #tradePreview.ioReport .buttons>div{display:flex;flex-wrap:wrap;gap:4px;justify-content:end}
 #tradePreview.ioReport .buttons button{min-width:0}
+#tradePreview.warehouseList .includeHidden{display:flex;align-items:center;gap:8px;align-self:center}
+#tradePreview.warehouseList .includeHidden input{width:18px;height:18px;min-height:0}
+#tradePreview.warehouseList td{white-space:normal;overflow-wrap:anywhere}
+#tradePreview.warehouseList button[data-open]{background:transparent;color:var(--green);border:0;padding:2px;text-decoration:underline;white-space:normal;overflow-wrap:anywhere}
+#tradePreview.warehouseList form{padding:12px;background:var(--soft);margin-top:12px}
+#tradePreview.warehouseList form>div{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:10px}
+#tradePreview.warehouseList [role=alert]{font-weight:600;color:var(--red)}
+@media screen and (max-width:760px){
+ #tradePreview.warehouseList form>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #tradePreview.warehouseList form>div label:last-child{grid-column:1/-1}
+ #tradePreview.warehouseList .buttons .includeHidden{grid-column:1/-1}
+}
+@media print{
+ #tradePreview.warehouseList :is(.guide,[role=status],[data-editor],tr[data-printable=false],th:nth-child(n+6),td:nth-child(n+6)){display:none!important}
+ #tradePreview.warehouseList button[data-open]{display:inline!important;text-decoration:none;color:black}
+}
 #tradePreview.openingStock .buttons{grid-template-columns:1fr auto}
 #tradePreview.openingStock .buttons>div{grid-column:auto;justify-content:flex-end}
 #tradePreview.openingStock form{padding:12px;margin-bottom:10px;background:var(--soft)}

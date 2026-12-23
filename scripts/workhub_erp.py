@@ -10,7 +10,7 @@ KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
 DOCUMENT_READ = {"document_list", "document_pdf", "document_zip", "journal_xlsx", "statement_xlsx"}
 STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx", "movement_report", "movement_xlsx",
-              "opening_history", "opening_list"}
+              "opening_history", "opening_list", "warehouse_list", "warehouse_contacts"}
 LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "renew_items",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips",
@@ -20,6 +20,7 @@ OPERATIONS = {
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
     "closing_history": "erp_finance_view", "reopen_period": "erp_finance_write",
     **dict.fromkeys(STOCK_READ, "erp_view"),
+    "warehouse_profile": "erp_manage", "warehouse_contacts": "erp_manage",
     "stock_policy": "erp_manage", "stock_recipients": "erp_manage",
     **dict.fromkeys(DOCUMENT_READ, "erp_finance_view"),
     **dict.fromkeys(FINANCE, "erp_finance_write"),
@@ -198,6 +199,9 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         return save_party_profile(db, actor, uid, data)
     if op == "stock_recipients":
         db.execute("SELECT pg_advisory_xact_lock(14001, 1)")
+    if op == "warehouse_profile":
+        # Warehouse numbers and report positions are unique across all active warehouses.
+        db.execute("SELECT pg_advisory_xact_lock(14001, 2)")
     new = db.execute("""
         INSERT INTO erp.action(id,actor,operation,payload) VALUES (%s,%s,%s,%s)
         ON CONFLICT DO NOTHING RETURNING id""", (uid, actor, op, Jsonb(data))).fetchone()
@@ -211,7 +215,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
             from workhub_ledger import copy_prefix
             return {"duplicate": True, "prefix": copy_prefix(uid, data)}
         return {"duplicate": True}
-    if op in ("stock_policy", "stock_recipients", "opening_adjust", "opening_batch"):
+    if op in ("stock_policy", "stock_recipients", "opening_adjust", "opening_batch", "warehouse_profile"):
         import workhub_stock
         return workhub_stock.save(db, uid, data, staff)
     if op in ("save_document", "save_preview"):

@@ -4,7 +4,7 @@ import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSe
 import {rankPreview} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
-import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch} from "./stock.js";
+import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog} from "./stock.js";
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -139,8 +139,17 @@ function navigate(tab,task,value){
   if(task==="entry")ledger.focusEntry(value);
   else if(task==="report")stockReport(db);
   else if(task==="scheduled")openReports(db,api,escapeHTML);
+  else if(task==="warehouses")showWarehouses();
   else if(task&&!["date","scope","drafts","moveParty","moveSku"].includes(task))ledger.open(task);
   if(task==="date"&&value==="1")$(tab==="moves"?"moveFrom":"dayFrom")?.focus();
+}
+function showWarehouses(){
+  warehouseDialog(db,api,escapeHTML,name=>{
+    go("stock","");
+    view().warehouse=name;
+    view().id=null;
+    draw();
+  });
 }
 function go(key, query, movementScope="allMoves") {
   if (!Object.hasOwn(labels,key)) return;
@@ -420,6 +429,10 @@ function draw(){
     }
   }
   if(active==="stock")$("commands").insertAdjacentHTML("afterbegin",button("전체 재고 보고",'data-report="stock"')+button("정기 보고",'data-report="scheduled"'));
+  if(active==="stock"){
+    $("commands").insertAdjacentHTML("beforeend",button("창고관리",'id="warehouses"'));
+    $("warehouses").onclick=showWarehouses;
+  }
   if(active==="stock"&&can("opening_batch")){
     $("commands").insertAdjacentHTML("beforeend",button("기초재고 일괄수정",'id="openingBatch"'));
     $("openingBatch").disabled=!records.length;

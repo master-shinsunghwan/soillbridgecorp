@@ -146,6 +146,65 @@ class Inventory(unittest.TestCase):
                     **{k: balance[k] for k in ("opening", "actual", "revision", "available",
                                                "blocked", "reserved", "held", "safety")})
 
+    def test_warehouse_profiles(self):
+        import workhub_stock
+        names = ["남부-"+self.code, "북부-"+self.code]
+        for name in names:
+            self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
+                       code=self.code, name="팬 28cm", unit="개", warehouse=name, safety=0)
+
+        def view(manager=False):
+            with erp.connect() as db:
+                result = workhub_stock.read(db, {"op": "warehouse_contacts" if manager else "warehouse_list"}, None)
+            return [r for r in result["warehouses"] if r["warehouse"] in names]
+
+        self.assertTrue(all(r["revision"] == 0 and r["printable"] for r in view()))
+        data = dict(warehouse=names[0], code=77, sequence=5, revision=0, printable=False,
+                    manager="담당자", contact="내선 123")
+        for bad in (dict(warehouse="없음"), dict(warehouse=names[0]+" "), dict(code=True),
+                    dict(sequence=0), dict(manager="a"*61), dict(printable=1)):
+            with self.assertRaises(erp.Invalid):
+                self.write("warehouse_profile", **dict(data, **bad))
+        uid = str(uuid4())
+        self.assertTrue(self.write("warehouse_profile", request=uid, **data)["saved"])
+        self.assertTrue(self.write("warehouse_profile", request=uid, **data)["duplicate"])
+        private, public = view(True)[0], view()[0]
+        self.assertEqual((private["contact"],private["manager"],private["revision"]), ("내선 123","담당자",1))
+        self.assertIsNone(public["contact"])
+        self.assertIsNone(public["manager"])
+        self.assertFalse(public["printable"])
+        for change in (dict(sequence=6), dict(revision=1,code=42), dict(warehouse=names[1],code=44),
+                       dict(warehouse=names[1],sequence=3), dict(revision=1)):
+            with self.assertRaises(erp.Invalid):
+                self.write("warehouse_profile", **dict(data, **change))
+        self.write("warehouse_profile", **dict(data, warehouse=names[1], code=44, sequence=3))
+        self.assertEqual([r["code"] for r in view()], [44,77])
+        self.write("warehouse_profile", **dict(data, revision=1, sequence=2, printable=True, contact=""))
+        self.assertEqual([r["code"] for r in view()], [77,44])
+        self.assertEqual(view(True)[0]["contact"], "")
+        self.assertNotIn("내선 123", str(self.state()))
+        self.quantity(100, 0, 0, 100)
+
+    def test_warehouse_number_race(self):
+        gate = threading.Barrier(2)
+        names = ["동부-"+self.code, "서부-"+self.code]
+        for name in names:
+            self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
+                       code=self.code, name="팬 28cm", unit="개", warehouse=name, safety=0)
+
+        def register(i):
+            gate.wait(timeout=10)
+            try:
+                self.write("warehouse_profile", warehouse=names[i], code=88, sequence=20+i,
+                           revision=0, printable=True, manager="", contact="")
+                return True
+            except erp.Invalid as exc:
+                self.assertIn("창고번호", str(exc))
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(register, [0,1])), 1)
+
     def test_opening_batch_atomic(self):
         import workhub_stock
         other = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
@@ -348,6 +407,8 @@ class Inventory(unittest.TestCase):
                          ("loss", "erp_view"), ("dispose", "erp_finance_write"),
                          ("opening_adjust", "erp_view"), ("opening_history", "erp_finance_view"),
                          ("opening_batch", "erp_view"), ("opening_list", "erp_finance_view"),
+                         ("warehouse_profile", "erp_view"), ("warehouse_contacts", "erp_view"),
+                         ("warehouse_list", "erp_finance_view"),
                          ("movement_report", "erp_finance_view"), ("movement_xlsx", "erp_finance_view"),
                          ("statement_xlsx", "erp_view"), ("statement_xlsx", "erp_finance_view"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
