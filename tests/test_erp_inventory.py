@@ -651,6 +651,157 @@ class Inventory(unittest.TestCase):
         self.assertEqual(next(e["cost_type"] for e in self.ledger_state()["entries"] if str(e["id"])==key),"shipping")
         self.quantity(100,0,0,100)
 
+    def closing_setup(self, side="sale", link=False):
+        from workhub_balju import parse_upload
+        from test_erp_balju import statement
+        report = parse_upload(statement(credit=False, buy=side=="purchase"))[0]
+        report["party"] = "정산-"+self.code
+        report["items"][0]["uid"] = self.code
+        self.write("party", code="C-"+self.code, name=report["party"])
+        with erp.connect() as db:
+            party = str(db.execute("SELECT id FROM erp.party WHERE name=%s", (report["party"],)).fetchone()["id"])
+            sku = str(db.execute("SELECT id FROM erp.sku WHERE code=%s", (self.code.upper(),)).fetchone()["id"])
+        source = dict(baljuLine=self.code, baljuOrder="ORD-01", baljuAmount=20000)
+        trade = self.entry(side, party=party, sku=sku, qty=2, tax=0, **({} if link else source))
+        if link:
+            self.write("link_balju", entries=[trade], party=party, sku=sku, qty=2, kind=side, **source)
+        self.entry(side, party=party, costType="shipping", qty=1, price=3500, tax=0)
+        return report, party, trade
+
+    def closing_review(self, report, version=None, reason="", actor=1):
+        from workhub_closing import process
+        with erp.connect() as db:
+            return process(db, actor, report if isinstance(report,list) else [report],
+                           "apply" if version else "preview",
+                           {"X-Workhub-Index":"0","X-Workhub-Review":version,"X-Workhub-Reason":reason})
+
+    def test_closing_period_and_reopen(self):
+        from workhub_closing import history, reopen
+        report, party, trade = self.closing_setup(link=True)
+        row = self.closing_review(report)[0]
+        self.assertEqual((row["diff"],row["issues"],row["notes"]),(0,[],[]))
+        self.closing_review(report, row["version"])
+        with erp.connect() as db:
+            record = next(r for r in history(db) if r["payload"]["party"]==party)
+            group = db.execute("SELECT balju_link FROM erp.ledger_entry WHERE id=%s",(trade,)).fetchone()
+        self.assertTrue(record["active"])
+        self.assertNotIn("rows",record["payload"])
+        self.assertIn("겹침",str(self.closing_review(dict(report,start="2026-02-27",end="2026-03-04"))))
+        with self.assertRaisesRegex(erp.Invalid,"마감"):
+            self.entry("sale",party=party)
+        with self.assertRaisesRegex(erp.Invalid,"마감"):
+            self.write("unlink_balju",link=str(group["balju_link"]),reason="확인")
+        with self.assertRaisesRegex(erp.Invalid,"마감"):
+            self.write("reverse",entry=trade,date="2026-02-20",reason="취소")
+        self.entry("purchase",party=party)
+        self.entry("sale",party=party,date="2026-03-01")
+        self.entry("receipt",party=party,book=self.book(),target=trade,price=1000)
+        key = str(record["id"])
+        with self.assertRaises(erp.Invalid), erp.connect() as db:
+            reopen(db,2,dict(closed=key,reason=" "))
+        with erp.connect() as db:
+            reopen(db,2,dict(closed=key,reason="수정 정산서"))
+        with self.assertRaises(erp.Invalid):
+            self.closing_review(report,row["version"])
+        with self.assertRaises(erp.Invalid), erp.connect() as db:
+            reopen(db,2,dict(closed=key,reason="중복"))
+        self.write("unlink_balju",link=str(group["balju_link"]),reason="재정산")
+        with erp.connect() as db:
+            events = [e for e in history(db) if e["payload"]["party"]==party]
+        self.assertEqual([e["actor"] for e in events],[2,1])
+        self.assertFalse(any(e["active"] for e in events))
+
+    def test_closing_offset_and_missing_rows(self):
+        report, party, trade = self.closing_setup("purchase")
+        item = report["items"][0]
+        item.update(goods=19000,total=22500)
+        report["items"].append(dict(item,uid="OTHER",goods=1000,qty=1,shipping=0,total=1000))
+        row = self.closing_review(report)[0]
+        self.assertEqual(row["diff"],0)
+        self.assertIn("단가 차이",str(row["rows"]))
+        self.assertIn("누락",str(row["rows"]))
+        with self.assertRaises(erp.Invalid):
+            self.closing_review(report,row["version"])
+        self.assertIn("중복",str(self.closing_review([report,report])))
+        self.assertIn("동명",str(self.closing_review(dict(report,party="모르는 업체"))))
+
+    def test_closing_stale_and_fees(self):
+        report, party, trade = self.closing_setup()
+        row = self.closing_review(report)[0]
+        self.entry("sale",party=party,costType="fee",qty=1,tax=0,price=800)
+        with self.assertRaises(erp.Invalid):
+            self.closing_review(report,row["version"],"확인")
+        row = self.closing_review(report)[0]
+        self.assertEqual((row["diff"],row["fee"]),(0,800))
+        with self.assertRaises(erp.Invalid):
+            self.closing_review(report,row["version"])
+        pending = self.entry("sale",False,party=party)
+        self.assertIn("미확정",str(self.closing_review(report)))
+        self.write("discard",entry=pending)
+        self.closing_review(report,row["version"],"수수료 별도 정산")
+        with self.assertRaisesRegex(erp.Invalid,"마감"):
+            self.write("reverse",entry=trade,date="2026-02-02",reason="오류")
+        self.write("reverse",entry=trade,date="2026-03-01",reason="후속 취소")
+
+    def test_closing_returns(self):
+        from workhub_balju import parse_upload
+        from test_erp_balju import statement
+        report, party, trade = self.closing_setup()
+        self.entry("sale_return",party=party,target=trade,price=10000,tax=0,qty=1)
+        credit = parse_upload(statement())[0]
+        credit["party"] = report["party"]
+        for item in credit["items"]:
+            item["uid"] = self.code
+        row = self.closing_review(credit)[0]
+        self.assertFalse(row["issues"])
+        self.assertIn("실물 회수",str(row["rows"]))
+        self.closing_review(credit,row["version"],"직송 반품 확인")
+        self.quantity(100,0,0,100)
+
+    def test_closing_warehouse_credit_and_price(self):
+        from workhub_balju import parse_upload
+        from test_erp_balju import statement
+        report = parse_upload(statement())[0]
+        today = datetime.now(erp.KST).date().isoformat()
+        report.update(start=today,end=today,party="회수-"+self.code)
+        for item in report["items"]:
+            item["uid"] = self.code
+        self.write("party", code="R-"+self.code, name=report["party"])
+        party = str(next(p["id"] for p in self.state()["parties"] if p["name"]==report["party"]))
+        self.write("reserve",stock=self.stock,party=party,qty=2,line=self.code)
+        order = str(next(o["id"] for o in self.state()["orders"] if str(o["party_id"])==party))
+        ship, ret = str(uuid4()), str(uuid4())
+        self.write("ship",stock=self.stock,order=order,qty=2,request=ship)
+        self.write("return",stock=self.stock,order=order,qty=1,request=ret,note="반품 검수")
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"]==self.code.upper()))
+        prior = self.entry("sale",party=party,sku=sku,date="2020-01-01",price=9000,tax=0)
+        sale = self.entry("sale",False,party=party,sku=sku,date=today,qty=2,tax=0,movement=ship,
+                          baljuLine=self.code,baljuOrder="ORD-01",baljuAmount=20000)
+        self.write("post",entry=sale,basis=prior,priceChecked="yes")
+        self.entry("sale",party=party,date=today,costType="shipping",qty=1,tax=0,price=3500)
+        self.assertIn("회수·반품 수량 차이",str(self.closing_review(report)))
+        self.entry("sale_return",party=party,target=sale,qty=1,tax=0,movement=ret,date=today)
+        row = self.closing_review(report)[0]
+        self.assertFalse(row["issues"])
+        self.assertIn("공급단가 변경",str(row["rows"]))
+        self.assertIn("회수 1개 중 1개 연결",str(row["rows"]))
+        self.closing_review(report,row["version"],"단가 승인")
+        self.quantity(99,0,0,98)
+
+    def test_closing_race(self):
+        report, party, _ = self.closing_setup("purchase")
+        row = self.closing_review(report)[0]
+        barrier = threading.Barrier(2)
+        def attempt(_):
+            barrier.wait(timeout=10)
+            try:
+                self.closing_review(report,row["version"])
+                return True
+            except erp.Invalid:
+                return False
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(attempt,range(2))),1)
+
     def booking_files(self, shipment=True):
         from test_erp_balju import workbook
         from workhub_booking import sources

@@ -44,6 +44,7 @@
 <dialog id="compareDialog" aria-labelledby="compareTitle"><form id="compareForm" autocomplete="off">
 <h2 id="compareTitle">정산 대조</h2>
 <div class="compareBody">
+<button type="button" id="closingOpen" class="primary">발주모아 정산 검증 · 마감 이력</button>
 <div class="compareScope">
 <label>거래처<select name="party" required></select></label>
 <label>구분<select name="side"><option value="sale">매출</option><option value="purchase">매입</option></select></label>
@@ -159,6 +160,32 @@
 </section>
 <div class="buttons"><button id="importClose">닫기</button><button class="primary" disabled id="importSave">선택 반영</button></div>
 </dialog>
+<dialog id="closingDialog" aria-labelledby="closingTitle">
+<h2 id="closingTitle">발주모아 · 거래처별 정산 검증</h2>
+<section>
+<div class="period">
+<input type="file" id="closingFile" aria-label="정산서 엑셀 또는 ZIP" accept=".xlsx,.zip">
+<button id="closingReview">다시 검증</button><button id="closingHistory">마감 이력</button>
+</div>
+<p id="closingStatus" role="status"></p>
+<div class="baljuScroll" id="closingList"></div>
+<div id="closingDetail" hidden>
+<div id="closingInfo"></div>
+<div class="period" id="closingFilters">
+<select id="closingFilter" aria-label="대조 결과"><option value="">전체 상세</option><option value="issues">오류만</option><option value="notes">확인 필요</option></select>
+<input id="closingQuery" type="search" placeholder="주문번호 · 품목 · 전표번호" aria-label="정산 상세 검색">
+<button id="closingPrev">이전</button><span id="closingPage"></span><button id="closingNext">다음</button>
+</div>
+<div class="baljuScroll" id="closingRows"></div>
+<div id="closingConfirm" hidden>
+<input id="closingReason" maxlength="160" aria-label="확인 또는 마감 해제 사유">
+<label><input type="checkbox" id="closingConsent"><span id="closingPrompt"></span></label>
+</div>
+</div>
+</section>
+<div class="buttons"><span id="closingNotice" role="alert"></span><button id="closingClose">닫기</button>
+<button class="primary" id="closingSave" hidden>선택 마감</button></div>
+</dialog>
 <dialog id="baljuDialog" aria-labelledby="baljuTitle">
 <h2 id="baljuTitle">발주모아 파일 확인</h2>
 <section>
@@ -170,6 +197,7 @@
 <label>ERP 거래처<select id="baljuParty"></select></label>
 </div>
 <button id="batchOpen" hidden>매입·매출 자동 기장 검토</button>
+<button id="closingFromFile" hidden>정산 검증 · 마감</button>
 <div id="baljuResult"></div>
 </section>
 <div class="buttons"><button id="baljuClose" type="button">닫기</button></div>

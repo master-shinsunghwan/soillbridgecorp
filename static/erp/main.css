@@ -169,6 +169,44 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
  #shortcutGrid svg{width:15px;height:15px;stroke:var(--leaf);flex:none}
  #shortcutHint:not(:empty){display:block;padding:6px;font-size:12px}
 }
+#closingDialog{width:min(1190px,96vw);line-height:1.5}
+#closingDialog [hidden]{display:none}
+#closingDialog[open]{display:flex;flex-direction:column}
+#closingDialog section{overflow:auto;overflow-wrap:anywhere;padding:0 15px 10px}
+#closingDialog .period{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:10px 0}
+#closingFile,#closingQuery{flex:1;min-width:160px;width:auto;padding:7px}
+#closingFilter{width:auto;padding:7px}
+#closingList{max-height:26dvh}
+#closingDialog .baljuScroll:empty{display:none}
+#closingDialog .baljuScroll :is(td,th){font-size:13px;padding:8px;white-space:normal;overflow-wrap:anywhere}
+#closingDialog tr.chosen,#closingInfo{background:var(--selected)}
+#closingInfo{padding:10px;margin:12px 0;border-left:3px solid var(--green);white-space:pre-line}
+#closingDialog .block,#closingNotice{color:var(--alert)}
+#closingDialog .pass{color:var(--green);font-weight:600}
+#closingNotice{flex:1;overflow-wrap:anywhere}
+#closingConfirm{margin-top:10px}
+#closingConfirm label{display:flex;align-items:center;gap:8px}
+#closingConsent{min-height:0;width:19px;height:19px;flex:none}
+#closingDialog .baljuScroll button{padding:5px 9px}
+#closingDialog .baljuScroll small{display:block;color:var(--muted)}
+@media(max-width:760px){
+ #closingDialog{width:100vw;max-width:100vw;max-height:100dvh;height:100dvh;border:0;border-radius:0}
+ #closingDialog section{flex:1;padding:0 10px 10px}
+ #closingDialog .buttons{padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+ #closingNotice:not(:empty){flex-basis:100%}
+ #closingNotice:empty{display:none}
+ #closingRows td:last-child{grid-column:1/-1}
+ #closingDialog #closingList td{padding:5px 7px}
+ #closingPage{font-size:12px}
+ #closingList tr{position:relative}
+ #closingDialog #closingList small{display:inline;padding-left:5px}
+ #closingDialog #closingList td:first-child button{min-height:36px}
+ #closingDialog #closingList td:first-child:before{display:none}
+ #closingDialog #closingList{max-height:27dvh}
+ #closingFile{flex-basis:100%}
+ #closingDialog .period button{min-width:58px}
+ #closingRows{max-height:none}
+}
 #batchDialog{width:min(1220px,96vw);line-height:1.5}
 #batchDialog[open]{display:flex;flex-direction:column}
 #batchDialog section{padding:0 16px;overflow:auto;overflow-wrap:anywhere}

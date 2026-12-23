@@ -13,6 +13,7 @@ STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms"}
 OPERATIONS = {
+    "closing_history": "erp_finance_view", "reopen_period": "erp_finance_write",
     **dict.fromkeys(STOCK_READ, "erp_view"),
     "stock_policy": "erp_manage", "stock_recipients": "erp_manage",
     **dict.fromkeys(DOCUMENT_READ, "erp_finance_view"),
@@ -43,7 +44,8 @@ def install():
     with connect() as db:
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
                      "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql",
-                     "009_collections.sql", "010_documents.sql", "011_stock_reports.sql", "012_order_import.sql"):
+                     "009_collections.sql", "010_documents.sql", "011_stock_reports.sql", "012_order_import.sql",
+                     "013_closing.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -58,8 +60,9 @@ def preflight():
     import pymupdf
     import workhub_order_import
     import workhub_booking
+    import workhub_closing
     assets = [ROOT / "erp" / "index.html"] + [ROOT.parent / "static" / "erp" / name for name in
-              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js", "booking.js", "bank.js",
+              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "closing.js", "balju.js", "booking.js", "bank.js",
                "collections.js", "documents.js", "documents.css", "stock.js", "stock.css", "order-import.js")]
     if any(not f.is_file() or not f.stat().st_size for f in assets):
         raise Invalid("ERP 화면 파일이 누락되었습니다.")
@@ -158,8 +161,11 @@ def snapshot(db, permissions=("erp_view",)):
 def mutate(db, actor, data, staff=None, *, source_order=None):
     from psycopg.types.json import Jsonb
     op = data["op"]
-    if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ:
+    if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in ("closing_history","reopen_period"):
         raise Invalid("지원하지 않는 업무입니다.")
+    if op in ("draft","post","reverse","link_balju","unlink_balju","return","party"):
+        from workhub_closing import serialize
+        serialize(db)
     uid = ident(data, "request")
     if op == "stock_recipients":
         db.execute("SELECT pg_advisory_xact_lock(14001, 1)")
@@ -307,7 +313,14 @@ def handle(handler, user, post=False):
             if upload:
                 mode = handler.headers.get("X-Workhub-Inventory")
                 booking = handler.headers.get("X-Workhub-Books")
+                closing = handler.headers.get("X-Workhub-Closing")
                 required = {"erp_view", "erp_manage"} if mode is not None else {"erp_finance_view"}
+                if closing is not None:
+                    if mode is not None or booking is not None or closing not in ("preview","apply"):
+                        raise Invalid("정산 검증 요청을 확인하세요.")
+                    required = {"erp_view","erp_finance_view"}
+                    if closing=="apply":
+                        required.add("erp_finance_write")
                 if booking is not None:
                     if mode is not None or booking not in ("preview", "apply"):
                         raise Invalid("기장 대조 요청을 확인하세요.")
@@ -322,7 +335,12 @@ def handle(handler, user, post=False):
                 if not 0 < size <= MAX_UPLOAD:
                     raise Invalid("파일 크기는 8MB 이하여야 합니다.")
                 raw = handler.rfile.read(size)
-                if booking is not None:
+                if closing is not None:
+                    import workhub_closing
+                    sources = parse_upload(raw)
+                    with connect() as db:
+                        reports = workhub_closing.process(db, int(user["id"]), sources, closing, handler.headers)
+                elif booking is not None:
                     import workhub_booking
                     sources = workhub_booking.sources(raw, handler.headers)
                     with connect() as db:
@@ -344,6 +362,8 @@ def handle(handler, user, post=False):
                 raise Invalid("로그인 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
             op = data["op"]
             required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
+            if op == "reopen_period":
+                required.add("erp_finance_view")
             if op in DOCUMENT_READ:
                 required = {"erp_finance_view"}
             if op == "draft" and "movement" in data:
@@ -356,7 +376,14 @@ def handle(handler, user, post=False):
             staff = None
             if op in ("stock_reports", "stock_recipients") and "erp_manage" in rights:
                 staff = handler.erp_stock_staff()
-            if op in STOCK_READ:
+            if op in ("closing_history","reopen_period"):
+                import workhub_closing
+                with connect() as db:
+                    if op=="closing_history":
+                        result = workhub_closing.history(db)
+                    else:
+                        result = workhub_closing.reopen(db, int(user["id"]), data)
+            elif op in STOCK_READ:
                 import workhub_stock
                 with connect() as db:
                     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")

@@ -3,6 +3,7 @@ import re
 from datetime import date, datetime
 
 from workhub_erp import Invalid, KST, get, ident, number, text
+from workhub_closing import check_date, check_links
 
 TARGET = {"receipt": "sale", "payment": "purchase",
           "sale_return": "sale", "purchase_return": "purchase"}
@@ -142,6 +143,7 @@ def link_existing(db, uid, data):
     if not isinstance(keys, list) or not 1 <= len(keys) <= 100:
         raise Invalid("연결할 전표를 1~100건 선택하세요.")
     ids = [ident({"id": key}, "id") for key in keys]
+    check_links(db, ids)
     party, sku = ident(data, "party"), ident(data, "sku")
     kind = text(data, "kind")
     line, order = text(data, "baljuLine", 64), text(data, "baljuOrder", 100)
@@ -182,6 +184,7 @@ def draft(db, uid, data, receipt_group=None):
         "tax": 0 if kind in CASH else money(data, "tax"),
     }
     entry["gross"] = entry["quantity"] * entry["price"] + entry["tax"]
+    check_date(db, entry, entry["trade_date"])
     entry["bank_ref"] = None
     entry["receipt_group"] = receipt_group
     if "bankRef" in data:
@@ -340,6 +343,10 @@ def apply_single(db, uid, data):
     elif op == "unlink_balju":
         link = ident(data, "link")
         text(data, "reason", 160)
+        members = db.execute("SELECT id FROM erp.ledger_entry WHERE balju_link=%s ORDER BY id FOR UPDATE",
+                             (link,)).fetchall()
+        if members:
+            check_links(db, [row["id"] for row in members])
         if not db.execute("""UPDATE erp.ledger_entry SET balju_link=NULL,balju_line=NULL,balju_order=NULL
                           WHERE balju_link=%s""", (link,)).rowcount:
             raise Invalid("이미 해제되었거나 대상이 변경되었습니다.")
@@ -357,9 +364,10 @@ def apply_single(db, uid, data):
             # Serialize price history changes before looking up the latest posted document.
             get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (entry["sku_id"],))
         if op == "reverse":
+            correction = day(data)
+            check_date(db, entry, correction)
             if entry["balju_link"]:
                 raise Invalid("발주모아 연결을 먼저 해제하세요.")
-            correction = day(data)
             if entry["state"] != "posted" or entry["reversal_id"] or correction < entry["trade_date"]:
                 raise Invalid("취소 대상 또는 취소 일자를 확인하세요.")
             # Child operations serialize on the same parent as posting.
@@ -375,6 +383,7 @@ def apply_single(db, uid, data):
             if entry["state"] != "draft" or op not in ("post", "discard"):
                 raise Invalid("처리 가능한 초안이 아닙니다.")
             if op == "post":
+                check_date(db, entry, entry["trade_date"])
                 validate(db, entry)
             basis = price_basis(db, entry, data) if priced and op == "post" else None
             db.execute("UPDATE erp.ledger_entry SET state=%s,decision_id=%s,price_basis_id=%s WHERE id=%s",

@@ -1,4 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
+import {openClosing} from "./closing.js";
 import {statement} from "./reports.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
@@ -204,6 +205,8 @@ export function ledgerUI({refresh,api,openParty}) {
       <div class="buttons">${actions}</div>`;
   }
   function openComparison(){
+    $("closingOpen").hidden=!db.permissions.includes("erp_view");
+    $("closingOpen").onclick=()=>openClosing(db,api);
     const dialog=$("compareDialog"),form=$("compareForm"),out=$("comparison");
     const controls=form.elements, today=kstDate();
     const snapshot=all, parties=db.parties, codes=new Map(db.finance.products.map(p=>[p.id,p.code]));
