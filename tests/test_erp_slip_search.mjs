@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
-import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison,periodCashRows} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
 {
   assert.deepEqual(productDisplayFields(null),[]);
@@ -220,6 +220,14 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.deepEqual(r.balances.map(line=>line.slice(1)),[[1005n,0n],[0n,-500n]]);
   assert.deepEqual(r.books.map(line=>line.slice(1)),[[5000n,5000n],[0n,3500n],[5000n,8500n]]);
   console.log("PASS daily report as-of balances, opening, leap day, returns and reversal dates");
+  const msg=opts=>dayMessage(r,"2024-03-01",opts);
+  assert.equal(msg({}),"");
+  assert.equal(msg({books:true}),"03-01결산\n장부 합계 8,500　증감 3,500");
+  assert.equal(msg({balances:true}),"03-01결산\n미수 0　증감 -1,005\n미지급 -500　증감 -500");
+  const large={trades:[["매출합계",10000n,10000n],["반입합계",25001n,10001n],["반출합계",0n,-10000n]]};
+  assert.equal(dayMessage(large,"2024-03-01",{trades:true,compact:true}),
+    "03-01결산\n매출 10,000\n반입 1만　증감 -2만\n반출 -10,000　증감 -10,000");
+  console.log("PASS daily text selection, full amounts, unchanged balances and signed rounding");
   const cashEntries=[...entries,{id:"e",state:"posted",book_id:"0"},{id:"f",state:"draft",book_id:"0"}];
   const cashActivity=[row("e","2024-02-28",0,0,250),row("e","2024-02-29",0,0,-250,-1),
     row("b","2024-03-01",0,0,-1500),row("f","2024-03-01",0,0,123),row("e","2024-03-02",0,0,1)];

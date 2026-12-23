@@ -1547,6 +1547,22 @@ export function dayComparison(finance,day){
   return {prior,trades:[...amounts.values()],balances:[ar,ap],books:[...books.values(),cash]};
 }
 
+export function dayMessage(report,day,{trades,books,balances,compact}){
+  const rows=[];
+  if(trades)for(const [label,a,b] of report.trades)rows.push([label.slice(0,2),a,b]);
+  // The ledger does not classify a book as a bank account based on its name.
+  if(books)rows.push(report.books[report.books.length-1]);
+  if(balances)for(const [label,a,b] of report.balances)rows.push([label.replace(/잔액$/,""),a,b]);
+  if(!rows.length)return "";
+  const amount=n=>{
+    const abs=n<0n?-n:n;
+    if(!compact||abs<=10000n)return fmt(n);
+    return (n<0n?"-":"")+fmt((abs+5000n)/10000n)+"만";
+  };
+  return [day.slice(5)+"결산",...rows.map(([label,a,b])=>
+    label+" "+amount(b)+(b===a?"":"　증감 "+amount(b-a)))].join("\n");
+}
+
 function dayReport(db,v){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const today=db.asOf.slice(0,10),modal=document.createElement("dialog");
@@ -1558,9 +1574,29 @@ function dayReport(db,v){
     <label>보고 기준일<input type="date" name="day" min="0001-01-02" max="${today}" value="${esc(initial)}" required></label>
     <div><button type="button" data-yesterday>전일</button><button type="button" data-today>오늘</button></div>
     <div><button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button></div>
-    </form><section></section>`;
+    </form><details class="dayMessage">
+      <summary>결산 문구 미리보기</summary>
+      <div><label><input type="checkbox" name="trades" checked>매입매출</label>
+        <label><input type="checkbox" name="books" checked>장부 합계</label>
+        <label><input type="checkbox" name="balances" checked>미수·미지급</label>
+        <label><input type="checkbox" name="compact">만 단위 반올림</label></div>
+      <textarea aria-label="결산 문구" readonly rows="8"></textarea>
+      <div><button type="button" data-select>문구 전체 선택</button><span role="status"></span></div>
+    </details><section></section>`;
   document.body.append(modal);
   const form=modal.querySelector("form"),day=form.elements.day,body=modal.querySelector("section");
+  const preview=modal.querySelector(".dayMessage"),message=preview.querySelector("textarea");
+  const select=preview.querySelector("button"),hint=preview.querySelector("[role=status]");
+  let current=null;
+  function updateMessage(){
+    const options=Object.fromEntries([...preview.querySelectorAll("input")].map(el=>[el.name,el.checked]));
+    message.value=current?dayMessage(current,day.value,options):"";
+    select.disabled=!message.value;
+    hint.textContent=!current?"보고 기준일을 확인하세요.":!message.value?"항목을 선택하세요.":
+      options.compact?"절댓값 1만 원 초과 시 반올림 · 발송 안 함":"원 단위 · 발송 안 함";
+  }
+  preview.onchange=updateMessage;
+  select.onclick=()=>{message.focus();message.select();hint.textContent="선택한 문구를 복사하세요. 발송되지 않습니다.";};
   const print=form.querySelector("[type=submit]"),back=form.querySelector("[data-yesterday]");
   const group=(title,rows)=>{
     const headers=["구분","전일","당일","증감"];
@@ -1570,8 +1606,10 @@ function dayReport(db,v){
   };
   function draw(){
     print.disabled=back.disabled=true;
-    if(!day.validity.valid){body.textContent="오늘까지의 보고 기준일을 입력하세요.";return;}
-    const report=dayComparison(db.finance,day.value);
+    current=day.validity.valid?dayComparison(db.finance,day.value):null;
+    updateMessage();
+    if(!current){body.textContent="오늘까지의 보고 기준일을 입력하세요.";return;}
+    const report=current;
     body.innerHTML=`<h2>일일 거래 보고　${esc(day.value)}</h2>
       <p>전일 ${esc(report.prior)}　·　당일 ${esc(day.value)}　·　전체 확정 전표 기준　·　원</p>
       ${group("매입매출 현황 · 세액 포함",report.trades)}
@@ -1584,7 +1622,7 @@ function dayReport(db,v){
     back.onclick=()=>{day.value=report.prior;draw();};
     print.disabled=false;
   }
-  day.onchange=draw;
+  day.oninput=draw;
   form.querySelector("[data-today]").onclick=()=>{day.value=today;draw();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
   form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
