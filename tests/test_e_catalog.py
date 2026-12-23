@@ -116,11 +116,17 @@ class CatalogTests(unittest.TestCase):
         for value in ['purchaseCost','private1','hidden','매입가','/api/product-search','11000','12000']:
             self.assertNotIn(value,str(data))
         self.assertIn('온라인 판매 금지',str(data))
-        self.request(path+'/image?code=P2&kind=thumb',expected=404)
-        self.request(path+'/image?code=P2&kind=detail',expected=404)
-        self.request(path+'/image?code=P1&kind=detail&index=2',expected=404)
-        self.assertTrue(self.request(path+'/image?code=P1&kind=detail&index=1').startswith(b'\xff\xd8'))
-        self.assertTrue(self.request(path+'/image?code=P1&kind=thumb').startswith(b'\xff\xd8'))
+        for kind in ('thumb','main','detail'):
+            self.request(path+'/image?code=P1&kind='+kind,expected=404)
+            self.request(path+'/image',dict(code='P2',kind=kind),404)
+            self.request(path+'/image',dict(code='P1',kind=kind),403,header=False)
+            result=self.request(path+'/image',dict(code='P1',kind=kind))
+            self.assertTrue(result.startswith(b'\xff\xd8'))
+            source=ec.search.image(app.CONFIG_DIR,app.DB_PATH,'/api/product-search/media/'+'a'*64)
+            self.assertNotEqual(result,source[1])
+        self.request(path+'/image',dict(code='P1',kind='detail',index=2),404)
+        self.request(path+'/image',dict(code='P1',kind='detail',index=-1),404)
+        self.assertTrue(self.request(path+'/image',dict(code='P1',kind='detail',index=1)).startswith(b'\xff\xd8'))
         line=dict(code='P1',qty=5,method='카톤',unit=1)
         for option in ('S','A','B','2','3','',1):
             self.request(path+'/quote',dict(grade=option,lines=[line]),403)
@@ -164,6 +170,14 @@ class CatalogTests(unittest.TestCase):
             db.execute("UPDATE ec_grants SET until_day='2020-01-01'")
         self.request(path+'/check',expected=403)
 
+    def test_revocation_during_image_preparation(self):
+        path=self.issue()
+        def revoke_before_send(asset, kind):
+            self.request('/api/e-catalog/revoke',{'id':path.rsplit('/',1)[1]})
+            return asset
+        with patch.object(ec,'display_photo',side_effect=revoke_before_send):
+            self.request(path+'/image',dict(code='P1',kind='main'),403)
+
     def test_email_recipient_quote_and_throttle(self):
         self.request('/api/e-catalog/issue',dict(self.body,chat='https://example.org/pf.kakao.com'),400)
         path=self.issue(chat='https://pf.kakao.com/_test')
@@ -194,11 +208,12 @@ class CatalogTests(unittest.TestCase):
         pic = BytesIO()
         Image.new('RGB', (600,180), 'blue').save(pic, 'PNG')
         path = self.issue(logo=base64.b64encode(pic.getvalue()).decode('ascii'))
-        image = self.request(path+'/logo')
+        self.request(path+'/logo',expected=404)
+        image = self.request(path+'/logo',{})
         with Image.open(BytesIO(image)) as logo:
             self.assertLessEqual(logo.width,440)
         self.cookie=''
-        self.request(path+'/logo',expected=401)
+        self.request(path+'/logo',{},401)
 
     @unittest.skipUnless(find_spec('playwright') and os.environ.get('WORKHUB_TEST_BROWSER'), 'Optional browser')
     def test_staff_to_buyer_in_browser(self):
@@ -218,6 +233,9 @@ class CatalogTests(unittest.TestCase):
             staff.click('#ec-preview')
             expect(staff.frame_locator('#ec-draft iframe').locator('#grid article')).to_have_count(1)
             expect(staff.frame_locator('#ec-draft iframe').locator('#grade')).to_be_hidden()
+            staff.frame_locator('#ec-draft iframe').locator('.photo').first.click()
+            expect(staff.frame_locator('#ec-draft iframe').locator('.detail img')).to_be_visible()
+            staff.frame_locator('#ec-draft iframe').locator('#close').click()
             self.assertEqual(self.request('/api/e-catalog/manage')['grants'],[])
             staff.click('#ec-back')
             staff.click('.ec-submit')
@@ -295,7 +313,19 @@ class CatalogTests(unittest.TestCase):
                         page.wait_for_function("() => [...document.querySelectorAll('.detail-pic img')].every(i=>i.naturalWidth>0)")
                         page.locator('.detail-pic').last.click()
                         page.wait_for_function("() => document.querySelector('#large').naturalWidth>0")
+                        self.assertTrue(page.evaluate("""() => [...document.querySelectorAll('img[data-photo]')].every(el =>
+                            !el.draggable && (!el.src || el.src.startsWith('blob:')) &&
+                            !el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})) &&
+                            !el.dispatchEvent(new Event('dragstart',{bubbles:true,cancelable:true})))"""))
+                        self.assertTrue(page.evaluate("""() => document.querySelector('#large').src.startsWith('blob:')"""))
+                        self.assertTrue(page.evaluate("""() => !document.dispatchEvent(new KeyboardEvent(
+                            'keydown',{key:'s',ctrlKey:true,cancelable:true}))"""))
+                        page.emulate_media(media='print')
+                        expect(page.locator('#large')).to_be_hidden()
+                        expect(page.locator('.detail-pic img').first).to_be_hidden()
+                        page.emulate_media(media='screen')
                         page.click('#magnify')
+                        expect(page.locator('#large')).to_have_class('wide')
                         page.click('#unzoom')
                         page.click('#close')
                         page.click('[data-add=P1]')

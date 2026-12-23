@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <title>소일브릿지 · 전자카탈로그</title>
   <link rel="stylesheet" href="/static/e-catalog/theme.css">
   <link rel="stylesheet" href="/static/e-catalog/view.css">
@@ -49,7 +49,7 @@
     </div></footer>
   </main>
   <dialog id="panel" aria-labelledby="panel-title"><div class="row dhead"><h2 id="panel-title"></h2><button class="flat" id="close" aria-label="닫기"><i data-i="X"></i></button></div><div id="content"></div></dialog>
-  <dialog id="zoom" aria-label="이미지 확대"><div class="row dhead"><button id="magnify">더 크게</button><button class="flat" id="unzoom">닫기<i data-i="X"></i></button></div><div id="canvas"><img id="large" alt="확대 이미지"></div></dialog>
+  <dialog id="zoom" aria-label="이미지 확대"><div class="row dhead"><button id="magnify">더 크게</button><button class="flat" id="unzoom">닫기<i data-i="X"></i></button></div><div id="canvas"><img id="large" draggable="false" alt="확대 이미지"></div></dialog>
   <div id="notice" role="status" hidden></div>
 </body>
 </html>

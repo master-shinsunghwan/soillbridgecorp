@@ -150,3 +150,14 @@ html:has(dialog[open]){overflow:hidden}
 }
 .grade button{width:auto;min-width:64px;padding:4px 12px;font-size:14px}
 @media(max-width:380px){.grade button{min-width:52px;padding:4px 7px}}
+/* Product photos stay tappable through their controls. Keep vertical scrolling and zoom. */
+img,.photo,.detail-pic,#canvas{
+  -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none
+}
+img{pointer-events:none}
+#canvas{cursor:zoom-in}#canvas:has(.wide){cursor:zoom-out}
+img[data-photo]:not([src]){color:transparent}
+.detail-pic img:not([src]){min-height:105px;background:var(--soft)}
+@media print{
+  img,.photo,.detail-pic,#zoom,#canvas,.previewpics{display:none!important}
+}

@@ -11,6 +11,7 @@ import re
 import secrets
 import sqlite3
 import time
+from threading import BoundedSemaphore
 from urllib.parse import parse_qs, urlsplit
 
 import workhub_product_search as search
@@ -400,7 +401,7 @@ def card_photo(config, db_path, route):
         return search.image(config, db_path, route + "/thumb")
 
 
-def picture(app, db, grant, params):
+def picture(app, db, grant, params, *, display_only=False):
     code = params.get("code", [""])[0]
     kind = params.get("kind", [""])[0]
     index = params.get("index", ["0"])[0]
@@ -427,8 +428,11 @@ def picture(app, db, grant, params):
         route = route.removesuffix("/thumb")
         if kind == "thumb":
             return card_photo(app.CONFIG_DIR, app.DB_PATH, route)
-        return search.image(app.CONFIG_DIR, app.DB_PATH, route)
-    return search.registered_image(app.CONFIG_DIR, app.DB_PATH, item, "detail" if kind == "detail" else "main", int(index))
+        asset = search.image(app.CONFIG_DIR, app.DB_PATH, route)
+    else:
+        asset = search.registered_image(app.CONFIG_DIR, app.DB_PATH, item,
+                                        "detail" if kind == "detail" else "main", int(index))
+    return display_photo(asset, kind) if display_only else asset
 
 
 def options(grant):
@@ -456,6 +460,37 @@ def send_catalog(h, result):
         data = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
         return h.send_bytes(gzip.compress(data, compresslevel=3), "application/json; charset=utf-8", encoding="gzip")
     return h.send_json(result)
+
+
+# Limit simultaneous full-resolution decodes. Keep the long side of detail pages readable.
+_preview_slots = BoundedSemaphore(2)
+
+
+def display_photo(asset, kind):
+    """Serve a display copy of still photos without embedded EXIF or source file metadata."""
+    from PIL import Image, ImageOps
+    if not asset:
+        return None
+    try:
+        with _preview_slots, Image.open(BytesIO(asset[1])) as source:
+            if getattr(source, "is_animated", False):
+                # Preserve the complete motion instead of dropping all but the first frame.
+                return asset
+            bounds = {"thumb": (560, 460), "main": (1800, 1800), "detail": (1600, 60000)}
+            source.thumbnail(bounds[kind])
+            image = ImageOps.exif_transpose(source)
+            if image.mode in ("RGBA", "LA") or "transparency" in image.info:
+                rgba = image.convert("RGBA")
+                image = Image.new("RGB", rgba.size, "white")
+                image.paste(rgba, mask=rgba.getchannel("A"))
+            elif image.mode != "RGB":
+                image = image.convert("RGB")
+            image.info.clear()
+            out = BytesIO()
+            image.save(out, "JPEG", quality=91)
+            return "image/jpeg", out.getvalue()
+    except (Image.DecompressionBombError, OSError, ValueError, SyntaxError):
+        return None
 
 
 def email_inquiry(app, db, grant, quote, body):
@@ -491,6 +526,12 @@ def email_inquiry(app, db, grant, quote, body):
     return {"ok": True}
 
 
+def check_session(db, digest, ident):
+    if not db.execute("SELECT 1 FROM ec_sessions WHERE digest=? AND grant_id=? AND expires>?",
+                      (digest, ident, time.time())).fetchone():
+        raise Denied(401, "열람 코드를 입력해 주세요.")
+
+
 def buyer(h, app, db, url, body):
     match = re.fullmatch(r"/e-catalog/([0-9a-f]{32})(?:/([a-z]+))?", url.path)
     if not match:
@@ -502,22 +543,22 @@ def buyer(h, app, db, url, body):
     if action == "unlock" and body is not None:
         return login(h, app, db, grant, body)
     digest = app.token_digest(h.cookie_value(COOKIE))
-    if not db.execute("SELECT 1 FROM ec_sessions WHERE digest=? AND grant_id=? AND expires>?",
-                      (digest, ident, time.time())).fetchone():
-        raise Denied(401, "열람 코드를 입력해 주세요.")
+    check_session(db, digest, ident)
     if action == "lock" and body is not None:
         with db:
             db.execute("DELETE FROM ec_sessions WHERE digest=?", (digest,))
         return h.send_json({"ok": True})
     if action == "check" and body is None:
         return h.send_json({"ok": True})
-    if action == "logo" and body is None:
+    if action == "logo" and body is not None:
         logo = db.execute("SELECT png FROM ec_logos WHERE grant_id=?", (ident,)).fetchone()
         if not logo:
             raise Denied(404)
         return h.send_bytes(logo[0], "image/png")
     if action == "data" and body is None:
         result = catalog_data(app, grant)
+        current_grant(db, app, ident)
+        check_session(db, digest, ident)
         result["chat"] = ""
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ec_channels'").fetchone():
             channel = db.execute("SELECT chat FROM ec_channels WHERE grant_id=?", (ident,)).fetchone()
@@ -525,17 +566,31 @@ def buyer(h, app, db, url, body):
                 result["chat"] = channel[0]
         result["logo"] = bool(db.execute("SELECT 1 FROM ec_logos WHERE grant_id=?", (ident,)).fetchone())
         return send_catalog(h, result)
-    if action == "image" and body is None:
-        return send_image(h, picture(app, db, grant, parse_qs(url.query)))
+    if action == "image" and body is not None:
+        kind, index = body.get("kind"), body.get("index", 0)
+        if kind not in ("thumb", "main", "detail") or type(index) is not int or not 0 <= index < 1000:
+            raise Denied(404)
+        code = field(body, "code", 40)
+        params = {"code": [code], "kind": [kind], "index": [str(index)]}
+        asset = picture(app, db, grant, params, display_only=True)
+        # A remote image request may have taken long enough for access to be revoked.
+        current_grant(db, app, ident)
+        check_session(db, digest, ident)
+        return send_image(h, asset)
     if action in ("quote", "xlsx", "email") and body is not None:
         quote = quotation(app, grant, body)
+        current_grant(db, app, ident)
+        check_session(db, digest, ident)
         if action == "quote":
             return h.send_json(quote)
         if quote != body.get("reviewed"):
             raise ValueError("단가 또는 조건이 변경되었습니다. 견적함을 다시 확인해 주세요.")
         if action == "email":
             return h.send_json(email_inquiry(app, db, grant, quote, body))
-        return h.send_bytes(workbook(grant, quote), export.FORMATS["xlsx"],
+        sheet = workbook(grant, quote)
+        current_grant(db, app, ident)
+        check_session(db, digest, ident)
+        return h.send_bytes(sheet, export.FORMATS["xlsx"],
                             download_name=f'소일브릿지_견적요청_{today()}.xlsx')
     raise Denied(404)
 
@@ -565,7 +620,7 @@ def handle(h, app, post=False):
     except (ValueError, TypeError, OverflowError) as exc:
         msg = str(exc) if type(exc) is ValueError and re.search("[가-힣]", str(exc)) else "입력값을 확인해 주세요."
         h.send_json({"error": msg}, status=400)
-    except (BrokenPipeError, ConnectionResetError):
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
         return
     except (OSError, sqlite3.Error, KeyError):
         logging.exception("Catalog request failed")

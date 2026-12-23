@@ -12,8 +12,9 @@ const pageSize = 36;
 let info, items, byCode, grade, favorite, basket, compare, page, savedOnly, toastTimer, generation=0, preview=0;
 const priceLabel=()=>info.options.length===1?'공급 단가':'단가 '+grade;
 const price = p => p.prices[grade];
-const img = (p,kind='thumb',index=0) => (draft?'/api/e-catalog/':root)+'image?kind='+kind+'&index='+index+'&code='+encodeURIComponent(p.code);
-const photo = p => p.photo ? '<img loading="lazy" src="'+esc(img(p))+'" alt="'+esc(p.name)+'">' : '사진 준비 중';
+const imageTag = (p,kind,alt,index=0) =>
+  `<img draggable="false" decoding="async" data-photo="${esc(p.code)}" data-kind="${kind}" data-index="${index}" alt="${esc(alt)}">`;
+const photo = p => p.photo ? imageTag(p,'thumb',p.name) : '사진 준비 중';
 const tag = p => '<span class="tag '+(closed(p)?'sold':'')+'">'+esc(p.status==='미확인'?'재고 확인':p.status)+'</span>';
 const warning = p => p.restriction ? '<p class="warning">'+esc(p.restriction)+'</p>' : '';
 const storageKey = () => 'sb-catalog'+root+grade;
@@ -26,25 +27,92 @@ function notify(text) {
 function clearView(message) {
   generation++;preview++;
   info=items=byCode=grade=favorite=basket=compare=null;
+  lazyPhotos.disconnect();
+  disposePhotos(document);
   $('zoom').close(); $('panel').close();
   for(const id of ['title','contact','company','expiry','grid','category','grade','pages','content','total','count','nav','thumbs','qty','pieces','favorites','compare','notice'])$(id).replaceChildren();
   $('large').removeAttribute('src');
+  delete $('thumbs').dataset.key;
   document.querySelector('header .brand').replaceChildren();
   $('catalog').hidden=true;$('gate').hidden=false;
   $('error').textContent=message;
   $('unlock').reset();
 }
-async function api(action, data) {
+async function api(action, data, signal) {
   const response=await fetch(root+action, data?{
-    method:'POST',headers:{'Content-Type':'application/json','X-Workhub-Catalog':'1'},body:JSON.stringify(data)
+    method:'POST',signal,cache:'no-store',headers:{'Content-Type':'application/json','X-Workhub-Catalog':'1'},body:JSON.stringify(data)
   }:{cache:'no-store'});
   if (!response.ok) {
     const message=(await response.json().catch(()=>({}))).error || '자료를 가져올 수 없습니다.';
     if ([401,403].includes(response.status) && info)clearView(message);
     throw Error(message);
   }
-  return action==='xlsx'?response.blob():response.status===204?null:response.json();
+  return ['xlsx','image','logo'].includes(action)?response.blob():response.status===204?null:response.json();
 }
+// Buyer media is loaded in the current session only. Nothing is persisted in the cart.
+const pendingPhotos=new Map();
+const lazyPhotos=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting} of entries){
+    if(!isIntersecting)continue;
+    lazyPhotos.unobserve(target);
+    if(target.isConnected)loadPhoto(target);
+  }
+},{rootMargin:'280px 0px'});
+function releasePhoto(el){
+  const task=pendingPhotos.get(el);
+  if(task){
+    task.abort();
+    pendingPhotos.delete(el);
+  }
+  if(el.src.startsWith('blob:'))URL.revokeObjectURL(el.src);
+}
+function disposePhotos(container){
+  for(const el of container.querySelectorAll('img[data-photo]')){
+    lazyPhotos.unobserve(el);
+    releasePhoto(el);
+  }
+}
+function replacePhotos(container,markup){
+  disposePhotos(container);
+  container.innerHTML=markup;
+  for(const el of container.querySelectorAll('img[data-photo]'))lazyPhotos.observe(el);
+}
+async function loadPhoto(el){
+  releasePhoto(el);
+  const {photo:code,kind,index}=el.dataset;
+  el.draggable=false;
+  el.removeAttribute('src');
+  if(draft){
+    el.src=kind==='logo'?draft.logo:'/api/e-catalog/image?'+new URLSearchParams({code,kind,index});
+    return;
+  }
+  const task=new AbortController();
+  pendingPhotos.set(el,task);
+  try{
+    const blob=await api(kind==='logo'?'logo':'image',kind==='logo'?{}:{code,kind,index:Number(index)},task.signal);
+    if(task.signal.aborted||!el.isConnected)return;
+    const url=URL.createObjectURL(blob);
+    el.onload=el.onerror=()=>{
+      URL.revokeObjectURL(url);
+      el.onload=el.onerror=null;
+    };
+    el.src=url;
+  }catch{
+    if(!task.signal.aborted&&el.isConnected)el.dispatchEvent(new Event('error'));
+  }finally{
+    if(pendingPhotos.get(el)===task)pendingPhotos.delete(el);
+  }
+}
+// Leave editing, ordinary text copying, accessible buttons and pinch-to-zoom intact.
+document.addEventListener('contextmenu',event=>{
+  if(!event.target.closest('input,textarea,select,[contenteditable=true]'))event.preventDefault();
+},true);
+document.addEventListener('dragstart',event=>{
+  if(event.target.closest('img,.photo,.detail-pic,#canvas'))event.preventDefault();
+},true);
+document.addEventListener('keydown',event=>{
+  if((event.ctrlKey||event.metaKey)&&event.key?.toLowerCase()==='s')event.preventDefault();
+},true);
 function save() {
   if(draft)return;
   try {
@@ -73,13 +141,15 @@ async function load() {
   $('gate').hidden=true;$('catalog').hidden=false;
   $('company').textContent=info.company+' 전용';
   const brand=document.querySelector('header .brand');
+  disposePhotos(brand);
   brand.innerHTML='<span class="mark">SB</span>소일브릿지<em>전자카탈로그</em>';
   if(draft){$('refresh').hidden=$('lock').hidden=true;$('basket').disabled=true;}
   if(info.logo){
     const logo=new Image();
     logo.alt=info.title;
-    logo.src=draft?draft.logo:root+'logo';
+    logo.dataset.photo='';logo.dataset.kind='logo';
     brand.replaceChildren(logo);
+    loadPhoto(logo);
   }
   $('title').textContent=info.title;
   $('contact').textContent='담당  '+info.contact+'  ';
@@ -111,7 +181,12 @@ function toolbar() {
   $('total').textContent=money(amount);
   $('qty').textContent=basket.size+'종';
   $('pieces').textContent=lines.reduce((sum,l)=>sum+l.qty,0).toLocaleString('ko-KR')+'개 선택';
-  $('thumbs').innerHTML=lines.slice(0,3).map(l=>photo(byCode.get(l.code))).join('');
+  const thumbs=lines.slice(0,3).map(line=>byCode.get(line.code));
+  const thumbKey=JSON.stringify([generation,...thumbs.map(p=>p.code)]);
+  if($('thumbs').dataset.key!==thumbKey){
+    replacePhotos($('thumbs'),thumbs.map(photo).join(''));
+    $('thumbs').dataset.key=thumbKey;
+  }
   for(const btn of $('grade').children){
     btn.classList.toggle('chosen',btn.dataset.grade===grade);
     btn.setAttribute('aria-pressed',btn.dataset.grade===grade);
@@ -141,7 +216,7 @@ function render(n=1) {
   });
   if(sort)list.sort((a,b)=>price(a)==null?Number(price(b)!=null):price(b)==null?-1:(price(a)-price(b))*(sort==='asc'?1:-1));
   $('count').textContent=low>high?'최대 금액이 최소 금액보다 작습니다.':list.length.toLocaleString('ko-KR')+'개 상품';
-  $('grid').innerHTML=list.slice((page-1)*pageSize,page*pageSize).map(p=>{
+  replacePhotos($('grid'),list.slice((page-1)*pageSize,page*pageSize).map(p=>{
     const id=esc(p.code);
     const liked=favorite.has(p.code);
     return `<article class="item" data-product="${id}">
@@ -154,7 +229,7 @@ function render(n=1) {
         <div class="actions"><label class="boxlabel"><input type="checkbox" data-compare="${id}" ${compare.has(p.code)?'checked':''}>비교</label>
           ${addButton(p)}</div>
       </div></article>`;
-  }).join('')||'<p class="empty">조건에 맞는 상품이 없습니다.</p>';
+  }).join('')||'<p class="empty">조건에 맞는 상품이 없습니다.</p>');
   for(const b of $('nav').children)b.classList.toggle('selected',b.dataset.cat===cat);
   const count=Math.ceil(list.length/pageSize);
   $('pages').innerHTML=count<2?'':`<button data-page="${page-1}" ${page===1?'disabled':''}>이전</button>
@@ -165,14 +240,14 @@ function render(n=1) {
 }
 function panel(title,html) {
   $('panel-title').textContent=title;
-  $('content').innerHTML=html;
+  replacePhotos($('content'),html);
   if(!$('panel').open)$('panel').showModal();
   $('panel').scrollTop=0;
 }
 function detail(p) {
   const photos=Array.from({length:p.details},(_,i)=>`<button class="detail-pic" data-image="${esc(p.code)}" data-index="${i}" aria-label="상세 이미지 ${i+1} 확대">
-    <img loading="lazy" decoding="async" src="${esc(img(p,'detail',i))}" alt="상세 이미지 ${i+1}"></button>`).join('');
-  panel(p.name,`<div class="detail"><button class="photo" data-image="${esc(p.code)}" aria-label="대표 사진 확대" ${p.photo?'':'disabled'}>${p.photo?'<img src="'+esc(img(p,'main'))+'" alt="대표 사진">':'대표 사진 미등록'}</button>
+    ${imageTag(p,'detail','상세 이미지 '+(i+1),i)}</button>`).join('');
+  panel(p.name,`<div class="detail"><button class="photo" data-image="${esc(p.code)}" aria-label="대표 사진 확대" ${p.photo?'':'disabled'}>${p.photo?imageTag(p,'main','대표 사진'):'대표 사진 미등록'}</button>
     <div>${tag(p)}<b class="price">${money(price(p))}</b>
       <p>${esc([p.model,p.code,p.origin,p.tax].filter(Boolean).join(' · '))}</p>
       <p>개별배송 ${money(p.single)}<br>합포 ${money(p.bundle)}<br>카톤 ${money(p.carton)} · ${p.pack?p.pack+'개입':'입수량 확인'}</p>
@@ -330,6 +405,12 @@ async function calculate(){
     };
   }catch(e){if(ticket===preview&&$('estimate'))$('estimate').textContent=e.message;}
 }
+function syncBasketButton(p){
+  for(const button of $('grid').querySelectorAll('[data-add]')){
+    if(button.dataset.add===p.code)button.outerHTML=addButton(p);
+  }
+  toolbar();
+}
 function go(n){render(n);$('grid').scrollIntoView();}
 document.addEventListener('click',event=>{
   const tile=event.target.closest('[data-product]');
@@ -338,14 +419,21 @@ document.addEventListener('click',event=>{
   if(!button||!info)return;
   const {star,add,view,image,index,remove}=button.dataset;
   if(button.hasAttribute('data-retry')){
-    const src=button.dataset.retry;
     delete button.dataset.retry;
-    const image=new Image();image.src=src;image.alt='상품 이미지';button.replaceChildren(image);
+    const {image:code,index}=button.dataset;
+    replacePhotos(button,imageTag(byCode.get(code),index===undefined?'main':'detail','상품 이미지',index||0));
   }else if(star){
-    favorite.has(star)?favorite.delete(star):favorite.add(star);save();render(savedOnly?1:page);
+    favorite.has(star)?favorite.delete(star):favorite.add(star);save();
+    if(savedOnly)render();
+    else{
+      button.classList.toggle('on',favorite.has(star));
+      button.setAttribute('aria-pressed',favorite.has(star));
+      toolbar();
+    }
   }else if(view)detail(byCode.get(view));
   else if(image){
-    $('large').src=img(byCode.get(image),index===undefined?'main':'detail',index);
+    Object.assign($('large').dataset,{photo:image,kind:index===undefined?'main':'detail',index:index||'0'});
+    loadPhoto($('large'));
     $('large').classList.remove('wide');$('magnify').textContent='더 크게';
     $('zoom').showModal();$('canvas').scrollTo(0,0);
   }else if(add){
@@ -353,9 +441,9 @@ document.addEventListener('click',event=>{
     const p=byCode.get(add);
     if(closed(p))return;
     basket.set(add,{code:add,qty:1,method:p.single==null?'협의':'개별'});
-    save();render(page);$('panel').close();notify('견적함에 담았습니다.');
+    save();syncBasketButton(p);$('panel').close();notify('견적함에 담았습니다.');
   }else if(remove){
-    basket.delete(remove);save();render(page);openBasket();
+    basket.delete(remove);save();syncBasketButton(byCode.get(remove));openBasket();
   }else if(button.dataset.page){
     go(Number(button.dataset.page));
   }
@@ -371,15 +459,15 @@ document.addEventListener('error',event=>{
   if(el.tagName!=='IMG')return;
   if(el===$('large')){ $('zoom').close();notify('이미지를 불러오지 못했습니다.'); }
   else if(el.parentElement?.hasAttribute('data-image')){
-    el.parentElement.dataset.retry=el.src;
+    el.parentElement.dataset.retry='';
     el.replaceWith('이미지를 불러오지 못했습니다. 다시 시도');
   }else if(el.closest('.previewpics'))el.remove();
   else el.replaceWith('사진 준비 중');
 },true);
-$('panel').onclose=()=>{preview++;$('content').replaceChildren();};
+$('panel').onclose=()=>{preview++;disposePhotos($('content'));$('content').replaceChildren();};
 $('close').onclick=()=>$('panel').close();
-$('zoom').onclose=()=>$('large').removeAttribute('src');
-$('magnify').onclick=$('large').onclick=()=>{
+$('zoom').onclose=()=>{releasePhoto($('large'));$('large').removeAttribute('src');delete $('large').dataset.photo;};
+$('magnify').onclick=$('canvas').onclick=()=>{
   $('magnify').textContent=$('large').classList.toggle('wide')?'화면에 맞춤':'더 크게';
 };
 $('unzoom').onclick=()=>$('zoom').close();
