@@ -396,7 +396,7 @@ export function itemReport(db,initial={}){
     <label>품목<select name="sku"><option value="">전체 품목</option>${options(db.finance.products,p=>p.code+" · "+p.name)}</select></label>
     <label>평균단가보고<select name="average"><option value="">표시 안 함</option><option value="yes">평균단가 표시</option></select></label>
     <div><button type="button" data-today>오늘</button><button type="button" data-month>이번 달</button>
-      <button type="button" data-item-xlsx hidden disabled>거래내역 엑셀</button>
+      <button type="button" data-item-xlsx title="거래내역 엑셀" hidden disabled>엑셀</button>
       <button type="submit" class="primary">인쇄</button><button type="button" data-close>닫기</button></div>
     <small data-item-note role="status" hidden></small>
     </form><section></section>`;
