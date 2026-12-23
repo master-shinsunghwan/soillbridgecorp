@@ -154,13 +154,28 @@ export function slipIndex(finance){
   });
 }
 
+// Compare positive face amounts in whole won. Do not round a fractional boundary outwards.
+export function slipBounds(amount,percent){
+  const raw=String(amount??"").trim(),rate=String(percent??"").trim();
+  if(!raw&&!rate)return {};
+  if(!raw)return {error:"허용률을 적용할 금액을 입력하세요."};
+  if(!/^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(raw))return {error:"금액은 원 단위 정수로 입력하세요."};
+  const match=/^(\d{1,3})(?:\.(\d{1,4}))?$/.exec(rate||"0");
+  const scale=1000000n,units=match?BigInt(match[1]+(match[2]||"").padEnd(4,"0")):null;
+  if(units===null||units>scale)return {error:"허용률은 0~100% 사이 소수점 네 자리까지 입력하세요."};
+  const target=BigInt(raw.replaceAll(",","")),margin=target*units/scale;
+  return {low:Number(target-margin),high:Number(target+margin)};
+}
+
 export function findSlips(index,query){
+  const limits=slipBounds(query.amount,query.percent);
+  if(limits.error)return [];
   const clean=s=>String(s??"").trim().toLowerCase();
   const has=(s,term)=>!term||clean(s).includes(clean(term));
   const rows=index.filter(r=>
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
     (!query.direction||r.direction===query.direction)&&(!query.kind||r.kind===query.kind)&&
-    (!query.amount||r.gross===Number(query.amount.replaceAll(",","")))&&
+    (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
     has(r.reference,query.ref)&&has(r.account,query.account)&&has(r.memo,query.memo)&&
     has([r.party,r.party_code,r.book].join(" "),query.book)&&
     (!query.code||clean(r.code)===clean(query.code))&&has(r.product,query.product));
@@ -318,7 +333,7 @@ function renderItemSlipTotals(rows,periodOnly=false){
     <small>매출 부가세 ${fmt(sales.tax)}원　매입 부가세 ${fmt(purchases.tax)}원 · 거래 수량은 실재고 증감과 다를 수 있습니다.</small></div>`;
 }
 
-export function slipSearch(db,pick,code="",moves=null,alias=null){
+export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const index=slipIndex(db.finance),modal=document.createElement("dialog");
   modal.id="slipSearch";
@@ -331,6 +346,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null){
       ${field("memo","적요검색어")}${field("account","계정과목")}
       ${field("code","품목코드")}${field("product","품목명")}
       ${field("amount","찾을 금액","text",'inputmode="numeric" placeholder="원 · 세액 포함"')}
+      ${field("percent","허용률 ±%","text",'inputmode="decimal" placeholder="0 · 정확히 일치"')}
       <label>입출구분<select name="direction"><option value="">모두</option><option value="in">입고·입금</option>
         <option value="out">출고·출금</option><option value="credit">이월 차감</option></select></label>
       <label>거래 구분<select name="kind"><option value="">모두</option>${Object.entries(kinds).map(([k,v])=>
@@ -338,7 +354,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null){
       <label>검색순서<select name="order"><option value="last">최근자료부터</option><option value="first">처음부터</option>
         <option value="party">거래처명순</option><option value="type">입출구분순</option>
         <option value="quantity">거래량순 · 큰 순</option><option value="price">거래단가순 · 높은 순</option></select></label>
-      <label>자료 수<select name="count"><option>50</option><option>100</option><option>500</option><option value="0">모두</option></select></label>
+      <label>자료 수<select name="count"><option>50</option><option>100</option><option>500</option><option value="0">모두</option><option value="custom">직접 입력</option></select></label>
+      <label hidden>직접 입력<input type="number" name="limit" inputmode="numeric" min="10" max="9999" step="1" value="50" disabled></label>
+      <label class="saveDirection"><input type="checkbox" name="remember">입출구분 저장</label>
     </div><div class="buttons"><button type="reset">초기화</button><button type="submit" class="primary">검색</button>
       <button type="button" data-print>인쇄</button><button type="button" data-close>닫기</button></div></form>
     <p role="status"></p><details class="ioStats" hidden></details><section></section>`;
@@ -374,15 +392,36 @@ export function slipSearch(db,pick,code="",moves=null,alias=null){
     note.textContent="전 창고 장부의 거래일 기준입니다. 기간 전체는 날짜만 반영합니다. 아래 전표 목록은 품목·거래처 등 검색 조건도 적용합니다.";
     form.before(note);
   }
+  const fields=form.elements;
+  const limitMode=()=>{
+    const manual=fields.count.value==="custom";
+    fields.limit.disabled=fields.limit.parentElement.hidden=!manual;
+    fields.limit.required=manual;
+  };
+  if(view.slipCount){
+    fields.count.value=view.slipCount.mode;
+    fields.limit.value=view.slipCount.limit;
+  }
+  limitMode();
+  if(view.slipDirection!=null&&[...fields.direction.options].some(o=>o.value===view.slipDirection)){
+    fields.direction.value=view.slipDirection;
+    fields.remember.checked=true;
+  }
+  fields.remember.title="현재 탭의 다음 검색에 적용합니다.";
   let shown=[];
   function draw(){
     const q=Object.fromEntries(new FormData(form));
     q.amount=q.amount.trim();
     clearResults();
     if(q.from&&q.to&&q.from>q.to){summary.textContent="시작일과 종료일을 확인하세요.";return;}
-    if(q.amount&&!/^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(q.amount)){
-      summary.textContent="금액은 원 단위 정수로 입력하세요.";return;
+    if(!fields.limit.validity.valid){
+      summary.textContent="자료 수는 10~9,999 사이의 정수로 입력하세요.";return;
     }
+    const bounds=slipBounds(q.amount,q.percent);
+    if(bounds.error){summary.textContent=bounds.error;return;}
+    const range=bounds.low==null?"":` · ${fmt(bounds.low)}~${fmt(bounds.high)}원 (세액 포함, 절댓값)`;
+    view.slipCount={mode:q.count,limit:q.limit||"50"};
+    view.slipDirection=q.remember?q.direction:null;
     const matches=findSlips(index,q);
     const scoped=alias&&q.book===alias.party.code;
     const found=moves?matches.filter(r=>isItemSlip(r)&&
@@ -393,13 +432,13 @@ export function slipSearch(db,pick,code="",moves=null,alias=null){
     stats.innerHTML=renderItemSlipTotals(totals,periodOnly);
     stats.hidden=!stats.firstChild;
     if(!found.length){
-      summary.textContent="조건에 맞는 확정 전표가 없습니다."+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
+      summary.textContent="조건에 맞는 확정 전표가 없습니다."+range+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
       print.disabled=stats.hidden;
       return;
     }
-    shown=found.slice(0,Number(q.count)||found.length);
+    shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
     const titles=["날짜","장부명 · 코드","구분","계정과목","품목코드 · 품목명","수량","단가","적요","금액","전표번호"];
-    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시 · 전표번호를 누르면 원장으로 이동합니다.`;
+    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · 전표번호를 누르면 원장으로 이동합니다.`;
     if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(scoped)summary.textContent+=" · 전용 별칭의 "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시합니다.";
     out.innerHTML='<table><thead><tr>'+titles.map(t=>"<th>"+t+"</th>").join("")+"</tr></thead><tbody>"+
@@ -414,7 +453,19 @@ export function slipSearch(db,pick,code="",moves=null,alias=null){
   }
   form.onsubmit=e=>{e.preventDefault();draw();};
   form.oninput=()=>{clearResults();summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";};
-  form.onreset=()=>setTimeout(draw,0);
+  form.onchange=e=>{
+    const field=e.target;
+    if(field===fields.count)limitMode();
+    if([fields.count,fields.limit,fields.direction,fields.remember,fields.order].includes(field))draw();
+    if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
+  };
+  fields.limit.onkeydown=e=>{
+    if(!["ArrowUp","ArrowDown"].includes(e.key))return;
+    e.preventDefault();
+    fields.limit.value=Math.max(10,Math.min(9999,(Number(fields.limit.value)||0)+(e.key==="ArrowUp"?10:-10)));
+    draw();
+  };
+  form.onreset=()=>setTimeout(()=>{limitMode();draw();},0);
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   print.onclick=()=>{if(!shown.length&&!stats.hidden)stats.open=true;window.print();};
   out.onclick=e=>{

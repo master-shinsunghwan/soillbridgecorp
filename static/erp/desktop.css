@@ -332,6 +332,10 @@
 #slipSearch .slipFields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 16px;padding:12px}
 #slipSearch label{grid-template-columns:78px minmax(0,1fr);margin:0}
 #slipSearch input,#slipSearch select{padding:5px}
+#slipSearch .slipFields label[hidden]{display:none}
+#slipSearch .slipFields .saveDirection{display:flex;align-items:center;gap:7px}
+#slipSearch .saveDirection input{width:17px;height:17px;min-height:0}
+#slipSearch .slipFields input[name=limit]{min-width:0}
 #slipSearch .buttons{padding:7px 12px;display:flex;justify-content:flex-end}
 #slipSearch p{padding:8px 12px;margin:0;color:var(--green);background:var(--selected)}
 #slipSearch .ioScope{display:block;padding:8px 12px 0;word-break:keep-all}

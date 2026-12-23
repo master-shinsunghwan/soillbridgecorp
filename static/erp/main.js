@@ -728,7 +728,7 @@ document.addEventListener("click",e=>{
       ledger.focusEntry(r.id,r.factor);
       },origin==="products"?item(selected).code:origin==="moves"?stockById.get(view().exactStock)?.code||"":"",
         origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty,
-          partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null);
+          partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null,view());
     return;
   }
   if(d.ship||d.bill){

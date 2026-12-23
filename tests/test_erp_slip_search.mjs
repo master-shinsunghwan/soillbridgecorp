@@ -2,7 +2,23 @@ import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows} from "../static/erp/reports.js";
-import {rankQuote,inOutRows} from "../static/erp/desktop.js";
+import {rankQuote,inOutRows,slipBounds} from "../static/erp/desktop.js";
+
+{
+  const sample=[899,900,1000,1100,1101].map(gross=>({gross}));
+  assert.deepEqual(findSlips(sample,{amount:"1,000",percent:"10"}).map(r=>r.gross),[900,1000,1100]);
+  assert.deepEqual(slipBounds("1,005","10"),{low:905,high:1105});
+  assert.deepEqual(slipBounds("999999999999","100"),{low:0,high:1999999999998});
+  assert.deepEqual(slipBounds("1000000","0.0001"),{low:999999,high:1000001});
+  assert.deepEqual(slipBounds("0","30"),{low:0,high:0});
+  for(const percent of ["-1","100.01","0.00001","2e1","11%"]){
+    assert.ok(slipBounds("1000",percent).error);
+    assert.equal(findSlips(sample,{amount:"1000",percent}).length,0);
+  }
+  assert.ok(slipBounds("","1").error);
+  assert.ok(slipBounds("1,00","10").error);
+  console.log("PASS slip percent ranges, inclusive boundaries and invalid filters");
+}
 
 {
   const options={book:{id:"p"},cash:false,from:"2026-03-01",to:"2026-03-31"};
