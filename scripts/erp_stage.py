@@ -48,8 +48,12 @@ def run(mode):
     import workhub_delivery_app as app
     app.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     app.init_db()
-    # No production schedulers, backup paths or external integrations.
-    ThreadingHTTPServer(("0.0.0.0", 8765), app.WorkhubHandler).serve_forever()
+    # The public beta exposes only a restricted subset of the isolated app.
+    handler = app.WorkhubHandler
+    if "WORKHUB_BETA_HOST" in os.environ:
+        import erp_beta
+        handler = erp_beta.configure()
+    ThreadingHTTPServer(("0.0.0.0", 8765), handler).serve_forever()
 
 
 if __name__ == "__main__":

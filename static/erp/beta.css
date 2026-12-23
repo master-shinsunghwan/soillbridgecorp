@@ -1,0 +1,36 @@
+.signin{display:grid;place-items:center;height:auto;min-height:100dvh;padding:20px;overflow:auto}
+.signin form{width:min(400px,100%);padding:clamp(20px,5vw,36px);background:var(--surface);border:1px solid var(--line);border-radius:12px;display:grid;gap:16px;box-shadow:0 10px 38px #332c2010}
+.signin h1,.signin p,#feed h2,#feed p{margin:0}
+.signin b,.signin a,#feedCount{color:var(--green)}
+.signin label{display:grid;gap:6px;font-weight:600}
+.signin input,.signin button{padding:12px;font-size:16px}
+.signin p,#feed p,#feed small{color:var(--muted)}
+.signin strong:empty{display:none}
+.signin strong,#feed .warn{color:var(--alert)}
+.signin a{text-align:center;padding:6px}
+.beta header form{margin:0}
+#liveOrders{background:var(--selected);color:var(--green);font-weight:700}
+#feed{width:min(880px,96vw);max-height:94dvh;padding:18px}
+#feed[open]{display:flex;flex-direction:column;gap:10px}
+.feedHeading,.feedFilters{display:flex;align-items:center;gap:8px}
+.feedHeading{justify-content:space-between}
+.feedFilters select{width:auto}
+#feedRows{min-height:80px;overflow:auto;border-top:2px solid var(--leaf);overscroll-behavior:contain}
+#feedRows>div{padding:12px 8px;display:grid;grid-template-columns:1fr auto;gap:5px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#feedRows>div>:nth-child(even){text-align:right}
+#feedRows>div:nth-child(even){background:var(--soft)}
+@media(max-width:760px){
+ .beta header{gap:5px;padding:9px}
+ .beta #title{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .beta header button{font-size:12px;padding:9px 7px;white-space:nowrap}
+ #liveOrders{margin-left:auto}
+ #liveOrders:before{content:"β · "}
+ #feed{max-width:100vw;width:100vw;height:100dvh;max-height:100dvh;box-sizing:border-box;padding:14px;border:0;border-radius:0}
+ #feed h2{font-size:18px}
+ .feedFilters{display:grid;grid-template-columns:1fr auto}
+ #feed .feedFilters>*{width:100%;font-size:14px}
+ #feedRows>div{display:flex;flex-direction:column}
+ #feedRows>div>:nth-child(even){text-align:left}
+ #feedRows{flex:1}
+ #feed p{font-size:12px}
+}

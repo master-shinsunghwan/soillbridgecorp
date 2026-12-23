@@ -1,0 +1,78 @@
+// Loaded only by the isolated beta. Candidate values are rendered as text.
+const byId = id => document.getElementById(id);
+byId("home").onclick = null;
+const modal = document.createElement("dialog");
+modal.id = "feed";
+modal.setAttribute("aria-labelledby", "feedTitle");
+modal.innerHTML = `
+  <div class="feedHeading"><h2 id="feedTitle">발주모아 주문 후보</h2>
+  <button id="feedClose">닫기</button></div>
+  <p>실제 주문 · 조회 전용 &nbsp; / &nbsp; 재고·장부 자동 반영 없음</p>
+  <div class="feedFilters">
+    <select id="feedDay" aria-label="업로드일"><option value="0">오늘</option><option value="1">어제</option><option value="">이틀 전체</option></select>
+    <select id="feedState" aria-label="조회 구분"><option value="candidate">주문 후보</option><option value="check">금액·매칭 확인</option><option value="excluded">제외 내역</option><option value="all">전체 상태</option></select>
+    <input type="search" id="feedQuery" aria-label="발주모아 검색" placeholder="주문번호 · 고유번호 · 품목 · 코드">
+    <button id="feedRefresh">다시 보기</button>
+  </div>
+  <p id="feedStatus" role="status"></p><b id="feedCount"></b>
+  <div id="feedRows"></div>
+  <small>한국 시간 업로드일 기준 · 약 5분마다 자동 조회 · 금액은 API 응답값이며 0 또는 빈 값은 확인이 필요합니다.</small>`;
+document.body.append(modal);
+let data = null;
+const day = offset => new Date(Date.now() + (9 - 24 * offset)*3600000).toISOString().slice(0,10);
+const money = n => n == null ? "확인 필요" : n.toLocaleString("ko-KR")+"원";
+const stamp = s => s ? s.slice(0,16).replace("T"," ") : "없음";
+const check = r => !r.matched || r.saleAmt == null || r.supplyAmt == null;
+function render() {
+  if (!data) return;
+  const d = byId("feedDay").value, filter = byId("feedState").value;
+  const query = byId("feedQuery").value.trim().toLowerCase();
+  const rows = data.rows.filter(r =>
+    (d === "" || r.day === day(Number(d))) &&
+    (filter === "all" || (filter === "excluded" ? !r.eligible : r.eligible && (filter !== "check" || check(r)))) &&
+    [r.order_num,r.order_num_id,r.mg_code,r.mg_name,r.opt_name,r.opt_code].some(x=>x.toLowerCase().includes(query)));
+  const stale = data.error || !data.success || Date.now()-Date.parse(data.success)>720000;
+  byId("feedStatus").classList.toggle("warn", stale);
+  byId("feedStatus").textContent = (stale ? "최신 조회 확인 필요 · " : "")+"마지막 성공 "+stamp(data.success)+" KST";
+  byId("feedCount").textContent = "주문 "+new Set(rows.map(r=>r.order_num)).size+"건 · 상품 "+rows.length+"행 · 수량 "+rows.reduce((s,r)=>s+r.qty,0).toLocaleString("ko-KR");
+  const container = byId("feedRows");
+  container.replaceChildren();
+  if (!rows.length) container.textContent = stale ? "조회 상태와 선택 조건을 확인해 주세요." : "조건에 맞는 주문이 없습니다.";
+  for (const r of rows) {
+    const row = document.createElement("div");
+    const cell = (tag,text,warn=false) => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      if(warn) node.className = "warn";
+      row.append(node);
+    };
+    cell("strong", (r.mg_name || "상품명 없음") + (r.opt_name ? " / "+r.opt_name : ""));
+    cell("b", r.qty+"개 · "+r.state+(r.eligible ? "" : " · 제외"), !r.eligible);
+    cell("span", r.day+" · 주문 "+r.order_num+" · 고유번호 "+r.order_num_id);
+    cell("span", "상품 "+(r.mg_code||"미확인")+" · 옵션 "+(r.opt_code||"없음")+(r.matched?"":" · 매칭 확인"), !r.matched);
+    cell("small", "판매사 "+r.seller_idx+" · 공급사 "+r.supply_idx);
+    cell("small", "매입 "+money(r.supplyAmt)+" · 매출 "+money(r.saleAmt), check(r));
+    container.append(row);
+  }
+}
+let fetching = false;
+async function refresh() {
+  if (fetching) return;
+  fetching = true;
+  try {
+    const res = await fetch("/api/beta/orders", {cache:"no-store"});
+    if (res.status === 401) { location.replace("/login"); return; }
+    if (!res.ok) throw Error();
+    data = await res.json();
+    render();
+  } catch {
+    if(data) { data.error=true; render(); }
+    byId("feedStatus").textContent = "연결 실패 · 최신 자료를 확인할 수 없습니다.";
+  } finally { fetching = false; }
+}
+byId("liveOrders").onclick = () => { modal.showModal(); refresh(); };
+byId("feedClose").onclick = () => modal.close();
+byId("feedRefresh").onclick = refresh;
+for (const id of ["feedDay","feedState","feedQuery"]) byId(id).oninput = render;
+setInterval(()=>{ if(modal.open && !document.hidden) refresh(); }, 30000);
+window.addEventListener("pageshow", e=>{ if(e.persisted) location.reload(); });

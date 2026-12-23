@@ -1,0 +1,34 @@
+# Overlay only for the isolated stage. No host ports, no production mounts.
+services:
+  erp-db:
+    restart: unless-stopped
+  erp-web:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      WORKHUB_BETA_HOST: ${WORKHUB_BETA_HOST:?required}
+    networks:
+      isolated: {}
+      beta_edge:
+        aliases: [soilbridge-beta-web]
+    volumes:
+      - beta_feed:/feed:ro
+  erp-poll:
+    build: .
+    restart: unless-stopped
+    command: ["python", "/app/scripts/erp_balju_poll.py"]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks: [poll_egress]
+    volumes:
+      - ../secrets/balju.json:/run/secrets/balju.json:ro
+      - beta_feed:/feed
+networks:
+  beta_edge:
+    external: true
+    name: soilbridge-erp-beta-edge
+  poll_egress: {}
+volumes:
+  beta_feed:
