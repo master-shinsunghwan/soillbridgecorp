@@ -379,6 +379,22 @@ def validate_item_category(db, uid, data):
         raise Invalid("변경한 내용이 없습니다.")
 
 
+def grade_values(data):
+    grades = data.get("grades")
+    if grades is None:
+        return None
+    if not isinstance(grades, list) or len(grades) != 8:
+        raise Invalid("1~8등급 단가와 수량을 확인하세요.")
+    for g in grades:
+        if not isinstance(g, dict) or set(g) != {"price", "qty"}:
+            raise Invalid("등급별 입력 항목을 확인하세요.")
+        if g["price"] is not None:
+            money(g, "price")
+        if g["qty"] is not None:
+            number(g)
+    return grades if any(g["qty"] is not None or g["price"] is not None for g in grades) else None
+
+
 def save_item_profile(db, uid, data):
     sku = ident(data, "sku")
     version = number(data, "revision", 0)
@@ -388,7 +404,7 @@ def save_item_profile(db, uid, data):
               None if data["qty"] is None else number(data),
               None if data["price"] is None else money(data, "price"))
     get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (sku,))
-    previous = db.execute("""SELECT i.*,a.payload->'category' AS category,
+    previous = db.execute("""SELECT i.*,a.payload->'category' AS category,a.payload->'grades' AS grades,
         coalesce(a.payload->'excludeReport'='true'::jsonb,false) AS exclude_report
         FROM erp.item_profile i JOIN erp.action a ON a.id=i.id WHERE i.sku_id=%s
         ORDER BY i.revision DESC LIMIT 1""", (sku,)).fetchone()
@@ -406,7 +422,11 @@ def save_item_profile(db, uid, data):
         code, revision = number(data, "category"), number(data, "categoryRevision")
         if not any(r["code"] == code and r["revision"] == revision for r in item_categories(db)["rows"]):
             raise Invalid("품목분류가 변경되었습니다. 다시 조회하세요.")
-    if values == old and data.get("excludeReport", False) == excluded and category == old_category:
+    old_grades = grade_values(previous) if previous else None
+    if old_grades and "grades" not in data:
+        raise Invalid("등급별 단가와 수량을 확인할 수 없습니다. 화면을 새로고침하세요.")
+    grades = grade_values(data)
+    if values == old and data.get("excludeReport", False) == excluded and category == old_category and grades == old_grades:
         raise Invalid("변경한 내용이 없습니다.")
     db.execute("""INSERT INTO erp.item_profile(id,sku_id,revision,alias,brand,quantity,purchase_price)
         VALUES (%s,%s,%s,%s,%s,%s,%s)""", (uid, sku, version+1, *values))

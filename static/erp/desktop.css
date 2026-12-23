@@ -155,6 +155,10 @@
 #privateRenew label{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;font-size:13px;margin:0}
 #privateRenew :is(select,input){min-width:0;width:100%}
 #privateRenew input[type=checkbox]{width:18px;height:18px;min-height:0;vertical-align:middle}
+#fields .gradeFields{border:1px solid var(--line);margin:10px 0;padding:8px}
+#fields .gradeFields summary{cursor:pointer;font-weight:600;color:var(--green)}
+#fields .gradeFields>div{display:grid;grid-template-columns:50px minmax(0,1.4fr) minmax(0,1fr);align-items:center;gap:5px;padding:3px 0}
+#fields .gradeFields input{min-width:0;width:100%;text-align:right;margin:0}
 #fields .lossConfirm{display:flex;align-items:center;gap:8px;line-height:1.5}
 #fields .lossConfirm input{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--green)}
 #privateRenew section{min-height:0;overflow:auto}

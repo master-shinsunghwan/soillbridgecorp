@@ -644,6 +644,15 @@ function openEntry(op,skuMode){
       input("qty","표준수량",p.quantity,"number",8,false)+input("price","매입단가 (원)",p.purchase_price,"number",12,false)+
       `<label class="lossConfirm"><input type="checkbox" name="excludeReport" ${p.exclude_report?"checked":""}>품목리스트 인쇄 시 기본 제외</label>`+
       button("매출 1~8등급가 비교","data-rank-all")+
+      `<details class="gradeFields"><summary>거래처 등급별 매출단가 및 수량</summary>
+      <p>참고용 기준값입니다. 기존 전표와 거래처 단가에 자동 적용되지 않습니다.</p>
+      <div><span>등급</span><span>매출단가 (원)</span><span>수량 (${escapeHTML(s.unit)})</span></div>
+      ${Array.from({length:8},(_,i)=>{
+        const g=p.grades?.[i];
+        return `<div data-grade="${i+1}"><span>${i+1}등급</span>
+          <input type="number" aria-label="${i+1}등급 매출단가" min="0" max="999999999999" step="1" inputmode="numeric" value="${escapeHTML(g?.price??"")}">
+          <input type="number" aria-label="${i+1}등급 수량" min="1" max="99999999" step="1" inputmode="numeric" value="${escapeHTML(g?.qty??"")}"></div>`;
+      }).join("")}</details>`+
       "<p>전 창고 공통 기준입니다. 비운 항목은 지워집니다. 전용품목장과 기존 전표, 실재고에는 영향을 주지 않습니다.</p>";
   }
   else if(op==="sku"){
@@ -861,12 +870,18 @@ $("entry").onsubmit=async e=>{
     data.excludeReport=e.target.elements.excludeReport.checked;
     data.category=data.category?Number(data.category):null;
     if(data.category)data.categoryRevision=Number(e.target.elements.category.selectedOptions[0].dataset.revision);
+    const grades=Array.from(e.target.querySelectorAll(".gradeFields [data-grade]"),row=>{
+      const [price,qty]=[...row.querySelectorAll("input")].map(el=>el.value===""?null:el.valueAsNumber);
+      return {price,qty};
+    });
+    if(grades.length!==8){$("error").textContent="등급별 단가 입력란을 다시 확인하세요.";return;}
+    data.grades=grades.some(g=>g.price!==null||g.qty!==null)?grades:null;
     for(const k of ["qty","price"])data[k]=data[k]===""?null:Number(data[k]);
   }else for(const k of ["safety","qty","target"]) if(k in data)data[k]=Number(data[k]);
   $("save").disabled=$("dismiss").disabled=true;
   try{
     const result=await api(data);
-    $("dialog").close();
+    if(data.op!=="item_profile")$("dialog").close();
     const next={party:"parties",sku:"products",hold:"holds",reserve:"orders",return:"stock"}[data.op];
     if(next && !inFinance()) go(next,data.code||data.line||"");
     if(data.op==="hold") view().id=null;
@@ -877,6 +892,7 @@ $("entry").onsubmit=async e=>{
     }
     const action=data.skuMode==="copy"?"품목 복사":data.skuMode==="warehouse"?"창고 추가":data.op==="transfer"?"창고 이동":operations[data.op];
     await refresh(result.duplicate?"이미 처리한 요청입니다.":action+" 완료");
+    if(data.op==="item_profile")$("dialog").close();
   }catch(err){$("error").textContent=err.message;}
   finally{$("save").disabled=$("dismiss").disabled=false;}
 };

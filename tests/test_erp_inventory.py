@@ -1337,6 +1337,32 @@ class Inventory(unittest.TestCase):
         self.assertEqual(outcome[0], any(r["code"] == code for r in snap["itemCategories"]["rows"]))
         self.assertEqual(outcome[0], any(r["category"] == code for r in snap["itemProfiles"]))
 
+    def test_item_grade_values(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        data = dict(sku=sku, revision=0, alias="", brand="", qty=None, price=None)
+        grades = [dict(price=None, qty=None) for _ in range(8)]
+        for bad in ([], grades, grades[1:], [dict(price=3)]*8, [dict(price=True,qty=1)]*8,
+                    [dict(price=10**12, qty=1)]*8, [dict(price=1234, qty=0)]*8):
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", **data, grades=bad)
+        grades[0] = dict(price=0, qty=1)
+        grades[-1] = dict(price=12345, qty=12)
+        self.write("item_profile", **data, grades=grades)
+
+        def profile(permissions):
+            with erp.connect() as db:
+                rows = erp.snapshot(db, permissions)["itemProfiles"]
+                return next(p for p in rows if p["code"] == self.code.upper())
+
+        full = ["erp_view", "erp_finance_view"]
+        self.assertIsNone(profile(["erp_view"])["grades"])
+        self.assertEqual(profile(full)["grades"], grades)
+        with self.assertRaises(erp.Invalid):
+            self.write("item_profile", **dict(data, revision=1, brand="다른 화면"))
+        self.write("item_profile", **dict(data, revision=1, grades=None))
+        self.assertIsNone(profile(full)["grades"])
+        self.quantity(100, 0, 0, 100)
+
     def test_item_profile(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         data = dict(sku=sku, revision=0, alias="  볶음팬  ", brand="무이", qty=12, price=1005)
