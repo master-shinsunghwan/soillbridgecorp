@@ -685,6 +685,16 @@ console.log("PASS statement options for outstanding, settled, reversed, archived
     ...[{target_id:"other"},{party_id:"P"},{kind:"sale_credit"},{kind:"sale_return"},
       {reversal_id:"reverse"},{kind:"income"},{book_id:null},{gross:-1}].map(p=>({...paid,...p}))];
   const options=statementOptions(sale,lines,entries,false);
+  assert.deepEqual(options.balance,{received:8800n,remaining:0});
+  assert.deepEqual(statementOptions({...sale,remaining:5800},lines,[paid],false).balance,
+    {received:3000n,remaining:5800});
+  for(const invalid of [statementOptions(sale,lines,[paid],false),statementOptions(sale,lines,entries,true),
+    statementOptions(sale,lines,[...entries,{...paid,state:"draft"}],false),
+    statementOptions({...sale,remaining:-1},lines,entries,false)])assert.equal(invalid.balance,undefined);
+  const delivery={delivery:{sets:1,which:"buyer"}};
+  assert.deepEqual(printForms(options,delivery,true,true),[{doc:"delivery",sets:1,which:"buyer",amounts:false,total:false}]);
+  assert.deepEqual(printForms({},delivery,true,true),[]);
+  console.log("PASS reconciled statement payments and amount-free delivery form");
   assert.deepEqual(options.payments,[["2026-01-15","R1","수금",5800],["2026-01-15","R2","일괄 수금 배정",3000]]);
   const choice={paymentProof:{which:"both",sets:2}};
   assert.deepEqual(printForms(options,choice,false,false),[{doc:"paymentProof",sets:2,which:"both",amounts:true,total:true}]);
