@@ -51,7 +51,19 @@ function filterTree(){
 
 export const bookLabel=b=>b.profile?b.name+" · "+b.profile.book_no:b.name;
 
-export function tree(data,mode,v,labels,warehouses){
+function productTypeTree(data,v,types){
+  const closed=new Set([...$("tree").querySelectorAll("details[data-product-group]:not([open])")].map(d=>d.dataset.productGroup));
+  const group=(field,title,options)=>
+    `<details data-product-group="${field}" ${closed.has(field)?"":"open"}><summary>${title}</summary>`+options.map(([id,name])=>{
+      const active=(v[field]||"")===id;
+      return `<button data-product-filter="${field}" data-value="${esc(id)}" class="${active?"active":""}" aria-pressed="${active}" title="${esc(name)}">${esc(name)}</button>`;
+    }).join("")+"</details>";
+  return group("itemType","품목구분별",[["","전체 구분"],["none","미지정"],...types.map(t=>[t,t])])+
+    group("category","품목분류별",[["","전체 분류"],["none","미분류"],
+      ...(data.itemCategories?.rows||[]).map(c=>[String(c.code),c.name])]);
+}
+
+export function tree(data,mode,v,labels,warehouses,types=[]){
   const box=$("tree");
   if(box.dataset.mode!==mode)$("treeSearch").value="";
   box.dataset.mode=mode;
@@ -77,7 +89,7 @@ export function tree(data,mode,v,labels,warehouses){
       options.map(([key,label])=>`<button data-route="moves" data-task="${task}" data-value="${esc(key)}">${esc(label)}</button>`).join("")+
       (options.length?"":"<small>최근 수불내역 없음</small>")+"</details>";
     const parties=new Map(data.moves.filter(m=>m.party_id).map(m=>[m.party_id,m.party+" · "+m.party_code]));
-    box.innerHTML=(labels.moves?dates("moves")+
+    box.innerHTML=(mode==="products"?productTypeTree(data,v,types):"")+(labels.moves?dates("moves")+
       movementBranch("품목별 물류내역","moveSku",data.stock.map(s=>[s.id,s.code+" · "+s.name+" · "+s.warehouse]))+
       movementBranch("거래처별 물류내역","moveParty",[...parties])+
       '<button data-route="moves" data-task="losses">분실폐기장</button>':"")+

@@ -382,7 +382,7 @@ function draw(){
   document.querySelector("article").classList.toggle("accounting",inFinance()||journal);
   $("daybook").hidden=!journal;
   if(!journal)$("daybook").replaceChildren();
-  tree(db,active,v,labels,warehouses);
+  tree(db,active,v,labels,warehouses,itemTypes);
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
     {receipt:journalReceipt,statements:journalStatements});
   $("search").value=v.query;
@@ -1031,6 +1031,12 @@ document.addEventListener("click",e=>{
     return;
   }
   if(d.resetList!==undefined){view().hasStock=false;go(active,"");return;}
+  if(active==="products"&&["itemType","category"].includes(d.productFilter)){
+    const select=$(d.productFilter==="itemType"?"productType":"productCategory");
+    select.value=d.value;
+    select.dispatchEvent(new Event("change"));
+    return;
+  }
   if(d.tab)go(d.tab);
     if(d.itemReport!==undefined&&active==="moves"&&db.finance){
       const v=view();
