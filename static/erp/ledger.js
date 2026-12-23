@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findBook,inOutStatus} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findBook,inOutStatus,bookLabel} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -106,7 +106,6 @@ export function copyableSlip(r,cashView){
   return cashView?["income","expense"].includes(r.kind)&&!!r.book_id:
     trades.includes(r.kind)&&!!r.party_id&&!r.book_id;
 }
-const bookLabel=b=>b.profile?b.name+" · "+b.profile.book_no:b.name;
 function cashBookInfo(db,scope,api,refresh){
   if(document.querySelector("dialog[open]"))return;
   const books=db.finance.books,write=db.permissions.includes("erp_finance_write");
@@ -597,7 +596,7 @@ export function bookReportRows({books,parties,records},{mode,day,scope="",side="
       if(p.opening_date>day)continue;
       const opening=BigInt(p.opening),balance=opening+a-b;
       if(nonzero&&balance===0n)continue;
-      rows.push([p.name,p.opening_date,opening,a,b,balance]);
+      rows.push([bookLabel(p),p.opening_date,opening,a,b,balance]);
     }else{
       if(side&&side!==(p.trade_side||"legacy"))continue;
       if(!directory&&nonzero&&a===0n&&b===0n)continue;
@@ -643,7 +642,7 @@ function balancePreview(db,records,cashView,view){
   modal.className="ioReport bookSummary";
   modal.setAttribute("aria-label",cashView?"입출금 장부 잔액":"거래처 현황 인쇄");
   const today=kstDate(),list=cashView?db.finance.books:db.parties;
-  const choices=list.map(p=>[p.id,cashView?p.name:partyLabel(p)]);
+  const choices=list.map(p=>[p.id,cashView?bookLabel(p):partyLabel(p)]);
   modal.innerHTML=`<form class="buttons">
     <label>보고서<select name="mode">${cashView?'<option value="cash">입출금 장부 잔액</option>':
       '<option value="party">거래처 미수·미지급</option><option value="directory">거래처 명단</option>'}</select></label>
@@ -1395,7 +1394,7 @@ export function ledgerUI({refresh,api,openParty}) {
     $("moneyTitle").textContent=kinds[kind]+" 등록";
     $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
       "　처리 가능 "+money(free)+"원</p>"+field("date","처리일","date",kstDate())+
-      (refund?select("book","입출금 장부",books.map(b=>[b.id,b.name]),""):
+      (refund?select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),""):
         select("target","후속 전표",candidates.map(t=>[t.id,t.trade_date+" · "+t.reference+" · "+money(t.free)+"원"]),""))+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
       field("memo","적요","text",kinds[kind]+" · "+r.reference,160)+

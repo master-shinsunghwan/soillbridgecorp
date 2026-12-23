@@ -49,6 +49,8 @@ function filterTree(){
   }
 }
 
+export const bookLabel=b=>b.profile?b.name+" · "+b.profile.book_no:b.name;
+
 export function tree(data,mode,v,labels,warehouses){
   const box=$("tree");
   if(box.dataset.mode!==mode)$("treeSearch").value="";
@@ -66,7 +68,7 @@ export function tree(data,mode,v,labels,warehouses){
   const dates=tab=>["오늘 거래내역","일일 거래내역","기간 거래내역"].map((label,i)=>
     `<button data-route="${tab}" data-task="date" data-value="${i}" class="${mode===tab&&v.period===String(i)?"active":""}">${label}</button>`).join("");
   if(finance){
-    box.innerHTML=(labels.journal?dates("journal"):"")+branch("입출금 장부","cash",data.finance.books.map(b=>[b.id,b.name]))+
+    box.innerHTML=(labels.journal?dates("journal"):"")+branch("입출금 장부","cash",data.finance.books.map(b=>[b.id,bookLabel(b)]))+
       branch("거래처 원장","ledger",data.parties.map(p=>[p.id,
         (p.trade_side==="sale"?"매출처":p.trade_side==="purchase"?"매입처":"기존")+" · "+p.name+" · "+p.code]))+
       route("미확정 초안","ledger","drafts")+route("통장 대조","cash","bank")+route("정산 대조","ledger","compare");
