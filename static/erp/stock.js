@@ -4,6 +4,19 @@ export const levelLabel={empty:"판매 불가",low:"보충 필요",ok:"정상"};
 export const holdLabel=(r,states)=>r.autoReleased?"자동 해제":r.soon?"만료 임박":states[r.status];
 export const signalMatch=(r,key)=>!key||(["soon","recent"].includes(key)?r[key]:r.level===key);
 
+export function productDisplayFields(finance){
+  if(!finance)return [];
+  const fields=Array.from({length:8},(_,i)=>{
+    const label=finance.gradeSettings?.ranks?.[i]?.label;
+    return {key:String(i+1),name:"매출단가 "+(i+1)+(label?" · "+label:""),unit:"원",
+      read:(r,p)=>p.grades?.[i]?.price??""};
+  });
+  fields.push({key:"purchase",name:"매입단가",unit:"원",read:(r,p)=>p.purchase_price??""},
+    {key:"actual",name:"실재고",read:r=>r.actual,second:true},
+    {key:"missing",name:"부족수량",read:r=>Math.max(0,r.safety-r.actual),second:true});
+  return fields;
+}
+
 export function forecastQuantities(actual,minimum,sales){
   if(![actual,minimum,sales].every(n=>Number.isSafeInteger(n)&&n>=0))return null;
   const shortage=minimum-actual,expected=Math.max(0,shortage+sales);

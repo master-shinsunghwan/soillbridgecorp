@@ -4,7 +4,7 @@ import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSe
 import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
-import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog, forecastDialog} from "./stock.js";
+import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog, forecastDialog, productDisplayFields} from "./stock.js";
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -158,7 +158,7 @@ function go(key, query, movementScope="allMoves") {
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
-  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false});
+  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
   if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses"});
   $("search").value = view().query;
@@ -186,13 +186,21 @@ const keyOf = r => r.id || r.action_id;
 const item = r => stockById.get(r.stock_id || r.id);
 const nameOf = r => item(r)?.name || r.name;
 const stockView = () => ["stock","products"].includes(active);
-function productColumns(detailed){
+function displayFields(){
+  const fields=productDisplayFields(db.finance);
+  if(!fields.length||!view().showItemDetail)return [];
+  const first=fields.find(f=>!f.second&&f.key===view().itemFirst)||fields[0];
+  const second=fields.find(f=>f.key===(view().itemSecond||"purchase")&&f!==first)||
+    fields.find(f=>f!==first);
+  return [first,second];
+}
+function productColumns(detailed,fields=displayFields()){
   const goods=["품목코드","품목명","단위","창고"];
   const stock=[">안전재고",">목표가용",">실재고",">판매가능",">권장발주"];
   const extra=["품목별칭","브랜드명",">표준수량"];
   if(!detailed)return [...goods,...stock,...extra,...(db.finance?[">매입단가"]:[]),"품목분류"];
-  return ["품목코드","품목명","품목별칭","브랜드명","품목분류","단위",
-    ...(db.finance?[">매출단가 1",">매입단가"]:[]),"보고서 출력","창고",">표준수량",...stock];
+  return [...new Set(["품목코드","품목명","품목별칭","브랜드명","품목분류","단위",
+    ...fields.map(f=>">"+f.name),"보고서 출력","창고",">표준수량",...stock])];
 }
 function grid() {
   const rows = records;
@@ -221,14 +229,15 @@ function grid() {
       stamp(r.created_at),["post","reverse"].includes(r.operation)?r.note:operations[r.operation],item(r).warehouse,nameOf(r),
       r.party?r.party+" · "+r.party_code:"",r.quantity,r.delta,r.blocked_delta,r.line_ref])];
     case "products": {
-      const columns=productColumns(view().showItemDetail);
+      const fields=displayFields(),columns=productColumns(view().showItemDetail,fields);
       return [columns,rows.map(r=>{
         const p=profileOf(r);
         const values={"품목코드":r.code,"품목명":r.name,"단위":r.unit,"창고":r.warehouse,
           ">안전재고":r.safety,">목표가용":r.target,">실재고":r.actual,">판매가능":r.available,">권장발주":r.recommended,
           "품목별칭":p.alias||"","브랜드명":p.brand||"",">표준수량":p.quantity??"",
-          ">매입단가":p.purchase_price??"",">매출단가 1":p.grades?.[0]?.price??"",
+          ">매입단가":p.purchase_price??"",
           "품목분류":categories.get(p.category)?.name||"미분류","보고서 출력":p.exclude_report?"미출력":"포함"};
+        for(const field of fields)values[">"+field.name]=field.read(r,p);
         return columns.map(c=>values[c]);
       })];
     }
@@ -236,7 +245,7 @@ function grid() {
       rows.map(r=>[r.code,r.name,r.warehouse,r.unit,r.actual,r.held,r.reserved,r.blocked,r.safety,r.available,r.recommended,levelLabel[r.level]])];
   }
 }
-function card(r,i) {
+function card(r,i,fields) {
   const s = item(r);
   let title = nameOf(r), sub = "", value = "";
   if (stockView()) {
@@ -251,8 +260,10 @@ function card(r,i) {
       if(view().showItemDetail){
         sub+=p.exclude_report?" · 보고서 미출력":" · 보고서 포함";
         if(p.quantity!=null)sub+=" · 표준수량 "+fmt(p.quantity)+r.unit;
-        if(db.finance&&p.grades?.[0]?.price!=null)sub+=" · 매출단가 1 "+fmt(p.grades[0].price)+"원";
-        if(db.finance&&p.purchase_price!=null)sub+=" · 매입단가 "+fmt(p.purchase_price)+"원";
+        for(const field of fields){
+          const n=field.read(r,p);
+          sub+=" · "+field.name+" "+(n===""?"—":fmt(n)+(field.unit||r.unit));
+        }
       }
     }
   } else if (active==="parties") {
@@ -526,8 +537,7 @@ function draw(){
     $("onlyStock").onchange=e=>{v.hasStock=e.target.checked;draw();};
     $("reportFilter").value=v.reportFilter||"";
     $("reportFilter").onchange=e=>{v.reportFilter=e.target.value;v.scroll=0;draw();};
-    $("showItemDetail").onchange=e=>{
-      v.showItemDetail=e.target.checked;
+    function changeProductColumns(){
       const next=productColumns(v.showItemDetail),filters={};
       for(const [index,value] of Object.entries(v.filters||{})){
         const col=next.indexOf(headers[index]);
@@ -536,7 +546,28 @@ function draw(){
       v.filters=filters;
       draw();
       $("list").scrollLeft=0;
+    }
+    $("showItemDetail").onchange=e=>{
+      v.showItemDetail=e.target.checked;
+      changeProductColumns();
     };
+    if(v.showItemDetail&&db.finance){
+      const chosen=displayFields();
+      for(const [i,key] of ["itemFirst","itemSecond"].entries()){
+        const select=document.createElement("select");
+        select.id=key;
+        select.setAttribute("aria-label","상세 표시 열 "+(i+1));
+        for(const f of productDisplayFields(db.finance)){
+          if(!i&&f.second)continue;
+          const option=new Option((i+1)+"열 · "+f.name,f.key);
+          option.disabled=f.key===chosen[1-i].key;
+          select.add(option);
+        }
+        select.value=chosen[i].key;
+        select.onchange=()=>{v[key]=select.value;changeProductColumns();};
+        $("reportFilter").before(select);
+      }
+    }
     $("productSort").value=v.sort||"code";
     $("productSort").onchange=e=>{v.sort=e.target.value;draw();};
   }
@@ -576,7 +607,8 @@ function draw(){
     }else if(db.finance)$("commands").insertAdjacentHTML("beforeend",button("입출구분별 집계","data-slip-find")+button("입출품목 집계표","data-item-report"));
   }
   $("commands").insertAdjacentHTML("beforeend",button("초기화","data-reset-list"));
-  $("list").innerHTML=table(headers,rows,true)+(records.length?'<div class="cards">'+records.map(card).join("")+"</div>":
+  const cardFields=active==="products"?displayFields():[];
+  $("list").innerHTML=table(headers,rows,true)+(records.length?'<div class="cards">'+records.map((r,i)=>card(r,i,cardFields)).join("")+"</div>":
     '<div class="empty">'+(db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>");
   bindColumns($("list"),v,draw);
   $("list").scrollTop=v.scroll;

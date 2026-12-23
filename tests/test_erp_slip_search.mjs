@@ -3,7 +3,18 @@ import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,jou
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
-import {openingPreview,warehouseRows,forecastQuantities} from "../static/erp/stock.js";
+import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
+{
+  assert.deepEqual(productDisplayFields(null),[]);
+  const fields=productDisplayFields({gradeSettings:{ranks:[{label:"테스트"}]}});
+  assert.equal(fields.filter(f=>!f.second).length,9);
+  assert.equal(fields[0].name,"매출단가 1 · 테스트");
+  const p={grades:[{price:0},null,null,null,null,null,null,{price:800}],purchase_price:400};
+  const values=fields.map(f=>f.read({safety:10,actual:4},p));
+  assert.deepEqual(values,[0,"","","","","","",800,400,4,6]);
+  assert.equal(fields.at(-1).read({actual:20,safety:12}),0);
+  console.log("PASS product display field choices, zero price, missing grade, shortfall and stock-only permissions");
+}
 {
   assert.deepEqual(forecastQuantities(16,5,20),{shortage:-11,expected:9});
   assert.deepEqual(forecastQuantities(16,5,11),{shortage:-11,expected:0});
