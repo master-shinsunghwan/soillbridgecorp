@@ -314,6 +314,29 @@ def save_party_profile(db, actor, uid, data):
     return {"saved": True}
 
 
+def copy_party(db, uid, data):
+    from psycopg.types.json import Jsonb
+    side = text(data, "tradeSide")
+    code = text(data, "code", 32).upper()
+    name = text(data, "name")
+    with_contact = data.get("withContact")
+    revision = number(data, "revision", 0)
+    if side not in TRADES or type(with_contact) is not bool:
+        raise Invalid("새 거래처의 구분과 복사 범위를 선택하세요.")
+    if with_contact:
+        db.execute("SELECT pg_advisory_xact_lock(14001, 20)")
+    source = party_info(db, data)
+    if with_contact and (not revision or source["revision"] != revision):
+        raise Invalid("원본 거래처 정보가 변경되었거나 비어 있습니다. 다시 조회하세요.")
+    if not db.execute("""INSERT INTO erp.party(id,code,name,trade_side) VALUES (%s,%s,%s,%s)
+            ON CONFLICT (code) DO NOTHING RETURNING id""", (uid, code, name, side)).fetchone():
+        raise Invalid("이미 등록된 거래처코드입니다. 새 코드를 입력하세요.")
+    if with_contact:
+        db.execute("""INSERT INTO erp.party_profile(id,party_id,revision,contact)
+            VALUES (%s,%s,1,%s)""", (uid, uid, Jsonb(source["contact"])))
+    return {"saved": True}
+
+
 def save_item_profile(db, uid, data):
     sku = ident(data, "sku")
     version = number(data, "revision", 0)
@@ -699,6 +722,8 @@ def apply(db, uid, data, *, stock_allowed=True):
         raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
     if op == "copy_slips":
         return copy_slips(db, uid, data)
+    if op == "copy_party":
+        return copy_party(db, uid, data)
     if op == "renew_items":
         renew_private_items(db, uid, data)
     elif op == "private_item":

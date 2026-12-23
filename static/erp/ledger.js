@@ -614,7 +614,54 @@ const contactFields=[
   ["postal","우편번호",5],["email","이메일",150,"email"],["address","주소",180],["workplace","사업장",180]
 ];
 
-export function partyInfo(db,api,initial){
+function copyParty(db,api,source,info,onSaved){
+  const modal=document.createElement("dialog"),request=requestKey();
+  modal.className="ledgerPicker";
+  modal.id="partyCopy";
+  modal.setAttribute("aria-label","거래처 복사");
+  modal.innerHTML=`<h2>거래처 복사</h2><form autocomplete="off">
+    <p>원본　${esc(partyLabel(info))}</p>
+    <div class="copyFields">
+      ${select("tradeSide","거래 구분",[["purchase","매입처"],["sale","매출처"]],"")}
+      ${field("code","새 거래처코드","text","",32)}
+      ${field("name","장부명","text",info.name,80)}
+      ${info.revision?'<label class="copyContact"><input type="checkbox" name="withContact">같은 사업자번호와 연락처 등 상세 정보도 복사</label>':""}
+      <small>별도 코드로 등록합니다. 미수금과 미지급금은 0원으로 시작합니다. 전표, 결제 조건, 전용품목장과 재고 홀딩은 옮기지 않습니다.</small>
+      <span role="status"></span>
+    </div>
+    <div class="buttons"><button type="button" data-close>취소</button><button class="primary" type="submit">새 장부 등록</button></div>
+    </form>`;
+  document.body.append(modal);
+  const form=modal.querySelector("form"),f=form.elements,status=form.querySelector("[role=status]");
+  let busy=false;
+  form.oninput=()=>{status.textContent="";};
+  modal.oncancel=e=>{if(busy)e.preventDefault();};
+  modal.onclose=()=>modal.remove();
+  form.querySelector("[data-close]").onclick=()=>modal.close();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(busy)return;
+    const data={op:"copy_party",actor:db.actor,request,party:source,revision:info.revision,
+      name:f.name.value.trim(),code:f.code.value.trim().toUpperCase(),tradeSide:f.tradeSide.value,
+      withContact:Boolean(f.withContact?.checked)};
+    if(data.code===info.code){status.textContent="원본과 다른 코드를 입력하세요.";f.code.focus();return;}
+    busy=true;
+    for(const el of f)el.disabled=true;
+    try{
+      await api(data);
+    }catch(err){
+      status.textContent=err.message;
+      for(const el of f)el.disabled=false;
+      busy=false;
+      return;
+    }
+    modal.close();
+    onSaved({id:request,name:data.name,code:data.code,trade_side:data.tradeSide});
+  };
+  modal.showModal();
+}
+
+export function partyInfo(db,api,initial,refresh){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="partyInfo";
@@ -629,13 +676,14 @@ export function partyInfo(db,api,initial){
     <label class="sameBusiness" hidden><input type="checkbox" name="confirm">동일 사업자번호를 별도 거래처 코드로 등록합니다.</label>
     <div role="status"></div>
     <div class="buttons"><button type="button" data-close>닫기</button>
-      ${mayEdit?'<button type="button" data-edit hidden>정보 수정</button><button type="submit" class="primary" hidden>저장</button>':""}
+      ${mayEdit?'<button type="button" data-copy hidden>거래처 복사</button><button type="button" data-edit hidden>정보 수정</button><button type="submit" class="primary" hidden>저장</button>':""}
     </div></form>`;
   document.body.append(modal);
   const form=modal.querySelector("form"),f=form.elements,pick=f.party,body=form.querySelector(".profileFields");
   const status=form.querySelector("[role=status]"),balances=form.querySelector(".partyDue"),stamp=form.querySelector(".partyStamp");
   const close=form.querySelector("[data-close]"),edit=form.querySelector("[data-edit]"),save=form.querySelector("[type=submit]");
   const warning=f.confirm.parentElement;
+  const copy=form.querySelector("[data-copy]");
   let info,editing=false,writing=false,request,serial=0;
   function show(editingNow){
     editing=editingNow;
@@ -648,7 +696,7 @@ export function partyInfo(db,api,initial){
     body.replaceChildren();
     stamp.textContent="";
     if(mayEdit){
-      edit.hidden=!info||editing;
+      copy.hidden=edit.hidden=!info||editing;
       save.hidden=!editing;
       edit.textContent=info?.revision?"정보 수정":"정보 등록";
     }
@@ -685,6 +733,12 @@ export function partyInfo(db,api,initial){
     }
   }
   pick.onchange=()=>load();
+  if(copy)copy.onclick=()=>copyParty(db,api,pick.value,info,created=>{
+    pick.add(new Option(partyLabel(created),created.id));
+    pick.value=created.id;
+    load("새 장부를 등록했습니다.");
+    refresh("거래처 복사 완료");
+  });
   if(edit)edit.onclick=()=>show(true);
   form.oninput=e=>{
     if(!editing)return;
@@ -1215,7 +1269,7 @@ export function ledgerUI({refresh,api,openParty}) {
 
   function open(op,shipment,source) {
     if(op==="history"&&selected)return showEntryHistory(db,api,selected.id);
-    if(op==="partyInfo"&&!isCash())return partyInfo(db,api,view.scope||selected?.party_id);
+    if(op==="partyInfo"&&!isCash())return partyInfo(db,api,view.scope||selected?.party_id,refresh);
     if(op==="privateItems"&&!isCash())return privateItemBook(db,source||view,api,refresh);
     if(op==="discarded")return discardedPreview(db,api);
     if(op==="bookSummary")return balancePreview(db,all,isCash(),view);

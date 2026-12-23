@@ -480,6 +480,15 @@
 .ledgerPicker .pickerList button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .ledgerPicker .pickerList button[aria-pressed=true]{background:var(--leaf);color:white}
 .ledgerPicker .buttons{flex-wrap:wrap}
+#partyCopy{width:min(480px,96vw)}
+#partyCopy .copyFields{display:grid;gap:10px;padding:12px}
+#partyCopy label{margin:0;grid-template-columns:94px minmax(0,1fr)}
+#partyCopy .copyContact{display:flex;gap:6px;align-items:center;word-break:keep-all}
+#partyCopy .copyContact input{width:18px;height:18px;min-height:0;flex-shrink:0}
+#partyCopy small{color:var(--muted);line-height:1.5}
+#partyCopy [role=status]{color:var(--red,#a93624)}
+#partyCopy p{overflow-wrap:anywhere}
+@media screen and (max-width:760px){#partyCopy[open]{width:100vw}}
 #partyInfo{width:min(730px,96vw);overflow:auto}
 #partyInfo :is(.partyPick,.profileFields label){display:grid;grid-template-columns:82px minmax(0,1fr);gap:6px;align-items:center;margin:0;min-width:0}
 #partyInfo .partyPick{padding:12px}

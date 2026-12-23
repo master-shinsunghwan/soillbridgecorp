@@ -703,7 +703,7 @@ document.addEventListener("click",e=>{
   const el=e.target.closest("button,[data-row]");
   if(!el)return;
   const d=el.dataset;
-  if(d.partyInfo&&db.finance)return partyInfo(db,api,d.partyInfo);
+  if(d.partyInfo&&db.finance)return partyInfo(db,api,d.partyInfo,refresh);
   if(d.resetList!==undefined){view().hasStock=false;go(active,"");return;}
   if(d.tab)go(d.tab);
     if(d.itemReport!==undefined&&active==="moves"&&db.finance){

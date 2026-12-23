@@ -178,6 +178,7 @@ class Inventory(unittest.TestCase):
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
                          ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
                          ("party_info", "erp_view"), ("party_profile", "erp_finance_view"),
+                         ("copy_party", "erp_finance_view"),
                          ("copy_slips", "erp_finance_view"), ("private_item", "erp_finance_view"),
                          ("private_item", "erp_manage"), ("renew_items", "erp_finance_view"),
                          ("renew_items", "erp_manage"), ("item_profile", "erp_manage"),
@@ -977,6 +978,34 @@ class Inventory(unittest.TestCase):
         self.assertEqual(read(other)["revision"],2)
         self.assertEqual(read(other)["contact"],empty)
         self.assertEqual(read(self.part)["revision"],1)
+
+    def test_copy_party(self):
+        from workhub_ledger import party_info
+        def read(party):
+            with erp.connect() as db:
+                return party_info(db, {"party":party})
+        info = read(self.part)
+        contact = dict(info["contact"],manager="원본 담당",business="0000000002")
+        self.write("party_profile",party=self.part,revision=0,contact=contact)
+        data = dict(party=self.part,revision=1,code=uuid4().hex[:12],tradeSide="sale",name=info["name"],withContact=True)
+        for bad in (dict(code=info["code"].lower()),dict(tradeSide="both"),dict(withContact=1),
+                    dict(revision=0),dict(revision=2),dict(code=""),dict(party=str(uuid4()))):
+            with self.assertRaises(erp.Invalid):
+                self.write("copy_party",**dict(data,**bad))
+        key = str(uuid4())
+        self.write("copy_party",request=key,**data)
+        self.assertTrue(self.write("copy_party",request=key,**data)["duplicate"])
+        clone = read(key)
+        self.assertEqual((clone["trade_side"],clone["code"]),("sale",data["code"].upper()))
+        self.assertEqual(clone["contact"],contact)
+        self.assertEqual((clone["ar"],clone["ap"]),("0","0"))
+        self.write("party_profile",party=key,revision=1,contact=dict(contact,manager="새 담당"))
+        self.assertEqual(read(self.part)["contact"]["manager"],"원본 담당")
+        second = str(uuid4())
+        self.write("copy_party",request=second,**dict(data,code=uuid4().hex[:12],tradeSide="purchase",withContact=False))
+        self.assertEqual(read(second)["revision"],0)
+        self.assertEqual(read(second)["contact"],info["contact"])
+        self.assertFalse(any(str(i["party_id"]) in (key,second) for i in self.ledger_state()["privateItems"]))
 
     def test_item_profile(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))

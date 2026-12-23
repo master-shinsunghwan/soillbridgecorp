@@ -13,7 +13,7 @@ STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx"}
 LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "renew_items",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips",
-           "private_item", "item_profile", "party_profile"}
+           "private_item", "item_profile", "party_profile", "copy_party"}
 OPERATIONS = {
     **dict.fromkeys(LEDGER_READ, "erp_finance_view"),
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
@@ -185,7 +185,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in LEDGER_READ or op in (
             "closing_history","reopen_period","bank_feed","bank_batch"):
         raise Invalid("지원하지 않는 업무입니다.")
-    if op in ("draft","post","reverse","link_balju","unlink_balju","return","party","copy_slips","renew_items"):
+    if op in ("draft","post","reverse","link_balju","unlink_balju","return","party","copy_party","copy_slips","renew_items"):
         from workhub_closing import serialize
         serialize(db)
     uid = ident(data, "request")
