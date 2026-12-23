@@ -820,11 +820,61 @@ def apply_single(db, uid, data):
     return {"saved": True}
 
 
-def journal_workbook(db, data):
-    from io import BytesIO
+def statement_workbook(db, data):
+    picks = data.get("rows")
+    if not isinstance(picks, list) or not 1 <= len(picks) <= 100:
+        raise Invalid("거래명세서 대장에서 1~100건을 선택하세요.")
+    ids = []
+    for row in picks:
+        if not isinstance(row, list) or len(row) != 5 or any(type(v) is not int for v in row[1:]):
+            raise Invalid("전표 선택을 확인하세요.")
+        ids.append(ident({"id": row[0]}, "id"))
+    if len(set(ids)) != len(ids):
+        raise Invalid("같은 매출 전표를 두 번 선택했습니다.")
+    # The receivable includes settlements. Only live returns change the statement itself.
+    rows = db.execute("""SELECT e.id,e.trade_date,e.reference,p.code,p.name AS party,s.name,s.unit,
+                e.gross-t.returned AS gross,e.tax-t.return_tax AS tax,e.gross-t.paid AS remaining,
+                t.returns,v.revision,v.saved_at,v.document
+        FROM unnest(%s::uuid[]) WITH ORDINALITY AS pick(id,seq)
+        JOIN erp.ledger_entry e ON e.id=pick.id AND e.kind='sale' AND e.state='posted' AND e.reversal_id IS NULL
+        JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.sku s ON s.id=e.sku_id
+        CROSS JOIN LATERAL (
+            SELECT coalesce(sum(r.gross-r.credit_amount),0)::bigint AS paid,
+                   coalesce(sum(r.gross) FILTER (WHERE r.kind='sale_return'),0)::bigint AS returned,
+                   coalesce(sum(r.tax) FILTER (WHERE r.kind='sale_return'),0)::bigint AS return_tax,
+                   array_agg(r.id::text ORDER BY r.trade_date,a.created_at,a.id)
+                       FILTER (WHERE r.kind='sale_return') AS returns
+            FROM erp.ledger_entry r JOIN erp.action a ON a.id=r.decision_id
+            WHERE r.target_id=e.id AND r.state='posted' AND r.reversal_id IS NULL
+        ) t
+        LEFT JOIN LATERAL (SELECT revision,saved_at,document FROM erp.statement_revision
+            WHERE sale_id=e.id ORDER BY revision DESC LIMIT 1) v ON true
+        ORDER BY pick.seq""", (ids,)).fetchall()
+    if len(rows) != len(ids):
+        raise Invalid("취소되었거나 유효하지 않은 매출 전표입니다. 다시 조회하세요.")
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Font, PatternFill
-    from openpyxl.utils import get_column_letter
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "거래명세서 대장"
+    sheet.append(["매출일", "전표번호", "매출처코드", "매출처명", "공급가액", "세액", "합계", "현재 미수",
+                  "보관 상태", "최근 차수", "최근 보관 (한국)"])
+    for pick, r in zip(picks, rows):
+        if pick[1:] != [r["gross"], r["tax"], r["remaining"], r["revision"] or 0]:
+            raise Invalid("금액·미수 또는 보관 이력이 바뀌었습니다. 다시 조회하세요.")
+        saved = r["document"]
+        status = "미보관"
+        if saved:
+            matches = (all(saved.get(k) == r[k] for k in ("party", "name", "unit")) and
+                       [line["id"] for line in saved["lines"]] == [str(r["id"]), *(r["returns"] or [])])
+            status = "보관 일치" if matches else "보관 후 변경"
+        stamp = r["saved_at"].astimezone(KST).replace(tzinfo=None) if saved else None
+        sheet.append([r["trade_date"], r["reference"], r["code"], r["party"], r["gross"]-r["tax"],
+                      r["tax"], r["gross"], r["remaining"], status, r["revision"], stamp])
+    return finish_ledger_sheet(book, [16, 24, 18, 26, 17, 15, 17, 17, 19, 12, 24], "거래명세서대장")
+
+
+def journal_workbook(db, data):
+    from openpyxl import Workbook
 
     picks, detail = data.get("rows"), data.get("detail")
     if not isinstance(picks, list) or not 1 <= len(picks) <= 300 or type(detail) is not bool:
@@ -860,12 +910,6 @@ def journal_workbook(db, data):
     book = Workbook()
     sheet = book.active
     sheet.title = "입출내역관리"
-    sheet.freeze_panes = "D2"
-    sheet.sheet_view.showGridLines = False
-    sheet.print_title_rows = "1:1"
-    sheet.page_setup.orientation = "landscape"
-    sheet.sheet_properties.pageSetUpPr.fitToPage = True
-    sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
     columns = ["날짜", "장부명", "거래처코드", "구분", "전표번호", "입고입금액", "출고출금액", "장부 차감액"]
     widths = [16, 24, 18, 18, 22, 16, 16, 16]
     if detail:
@@ -889,6 +933,21 @@ def journal_workbook(db, data):
                 tax = (r["tax"] or 0) * factor
                 values += [r["code"], r["name"], r["quantity"] * factor, r["unit"], r["price"], amount-tax, tax]
         sheet.append(values)
+    return finish_ledger_sheet(book, widths, "입출내역")
+
+
+def finish_ledger_sheet(book, widths, title):
+    from io import BytesIO
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    sheet = book.active
+    sheet.freeze_panes = "D2"
+    sheet.sheet_view.showGridLines = False
+    sheet.print_title_rows = "1:1"
+    sheet.page_setup.orientation = "landscape"
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
     sheet.auto_filter.ref = sheet.dimensions
     for i, width in enumerate(widths, 1):
         sheet.column_dimensions[get_column_letter(i)].width = width
@@ -904,7 +963,7 @@ def journal_workbook(db, data):
             cell.alignment = Alignment(vertical="center", wrap_text=True)
     buf = BytesIO()
     book.save(buf)
-    return buf.getvalue(), f"소일브릿지_입출내역_{datetime.now(KST):%Y%m%d_%H%M}.xlsx"
+    return buf.getvalue(), f"소일브릿지_{title}_{datetime.now(KST):%Y%m%d_%H%M}.xlsx"
 
 
 def read(db):

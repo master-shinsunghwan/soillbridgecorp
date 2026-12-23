@@ -1,3 +1,5 @@
+import {downloadStockSheet as downloadSheet} from "./stock.js";
+
 const fmt=n=>n.toLocaleString("ko-KR");
 function preview(title,caption,headers,rows,total,note){
   const dialog=document.getElementById("reportDialog");
@@ -265,7 +267,7 @@ export function statementRegister(db,view,api,refresh){
   f.from.value=view.from||"";
   f.to.value=view.to||"";
   const rows=statementRegisterRows(db.finance);
-  let shown=[],chosen=new Set(),all,print;
+  let shown=[],chosen=new Set(),all,print,excel,busy=false;
   function tick(){
     const available=shown.filter(r=>!r.sheet.canceled);
     const selected=available.filter(r=>chosen.has(r));
@@ -276,7 +278,9 @@ export function statementRegister(db,view,api,refresh){
     all.checked=!!available.length&&selected.length===available.length;
     all.indeterminate=!!selected.length&&!all.checked;
     print.disabled=!selected.length;
+    excel.disabled=busy||!selected.length||selected.length>100;
     summary.textContent+=" · 선택 "+selected.length+"건 "+fmt(sum(selected))+"원";
+    if(selected.length>100)summary.textContent+=" · 엑셀은 100건까지 선택하세요.";
   }
   if(write){
     all=add(thead.firstElementChild,"input");
@@ -291,6 +295,19 @@ export function statementRegister(db,view,api,refresh){
     print.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
       if(selected.length)printStatement(selected.map(r=>r.sheet));
+    };
+    excel=add(footer,"button","선택 엑셀");
+    excel.onclick=async()=>{
+      const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
+      if(!selected.length||selected.length>100||busy)return;
+      busy=true;
+      excel.disabled=true;
+      try{
+        await downloadSheet({op:"statement_xlsx",actor:db.actor,rows:selected.map(({sale,sheet,last})=>
+          [sale.id,Number(sheet.subtotal+sheet.tax),Number(sheet.tax),sale.remaining,last?.revision||0])});
+        tick();
+      }catch(err){summary.textContent=err.message;}
+      finally{busy=false;excel.disabled=!chosen.size||chosen.size>100;}
     };
   }
   function render(){

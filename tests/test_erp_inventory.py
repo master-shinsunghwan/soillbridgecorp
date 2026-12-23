@@ -257,6 +257,7 @@ class Inventory(unittest.TestCase):
         for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
                          ("loss", "erp_view"), ("dispose", "erp_finance_write"),
                          ("movement_report", "erp_finance_view"), ("movement_xlsx", "erp_finance_view"),
+                         ("statement_xlsx", "erp_view"), ("statement_xlsx", "erp_finance_view"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
                          ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
                          ("party_info", "erp_view"), ("party_profile", "erp_finance_view"),
@@ -1733,6 +1734,43 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(erp.Invalid):
             self.entry("sale", False, **data)
         self.quantity(100,0,0,100)
+
+    def test_statement_workbook(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from workhub_ledger import statement_workbook
+
+        def export(*rows):
+            with erp.connect() as db:
+                raw, _ = statement_workbook(db, {"rows": list(rows)})
+                return load_workbook(BytesIO(raw)).active
+
+        sale = self.entry("sale", reference="=3+2"+self.code)
+        purchase = self.entry("purchase")
+        other = self.entry("sale")
+        first = [sale, 132000, 12000, 132000, 0]
+        second = [other, *first[1:]]
+        for bad in [[], [first]*101, [first, first], [[purchase, *first[1:]]], [[other]], [[sale, 0, 0, 0, False]]]:
+            with self.assertRaises(erp.Invalid):
+                export(*bad)
+        self.assertEqual(export(first)["I2"].value, "미보관")
+        self.write("archive_statement", entry=sale, version=0, lines=[sale])
+        with self.assertRaises(erp.Invalid):
+            export(first)
+        first[4] = 1
+        self.assertEqual(export(first)["I2"].value, "보관 일치")
+        refund = self.entry("sale_return", target=sale, qty=3, tax=3000)
+        with self.assertRaises(erp.Invalid):
+            export(first)
+        revised = [sale, 99000, 9000, 99000, 1]
+        sheet = export(second, revised)
+        self.assertEqual(sheet["B3"].data_type, "s")
+        self.assertEqual([c.value for c in sheet[3][4:10]], [90000, 9000, 99000, 99000, "보관 후 변경", 1])
+        self.write("reverse", entry=refund, date="2026-02-02", reason="오류")
+        self.assertEqual(export(first)["I2"].value, "보관 일치")
+        self.write("reverse", entry=sale, date="2026-02-02", reason="취소")
+        with self.assertRaises(erp.Invalid):
+            export(first)
 
     def test_statement_history(self):
         sale = self.entry("sale", False)
