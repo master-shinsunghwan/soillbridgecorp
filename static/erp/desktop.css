@@ -745,6 +745,8 @@
 #tradePreview.journalPrint .buttons{display:flex;flex-wrap:wrap;align-items:end;padding:10px;gap:9px}
 #tradePreview.journalPrint label{display:flex;align-items:center;gap:4px;margin:0}
 #tradePreview.journalPrint select{width:auto;max-width:220px}
+#tradePreview.journalPrint .voucherFilter{display:flex;flex-wrap:wrap;gap:6px 12px;grid-column:1/-1;min-width:0;border:1px solid var(--control);padding:6px 8px;margin:0}
+#tradePreview.journalPrint .voucherFilter legend{color:var(--muted);font-size:12px;padding:0 4px}
 #tradePreview.journalPrint :is(h2,p){margin:0 0 10px}
 #tradePreview.journalPrint tbody{break-inside:avoid}
 #tradePreview.journalPrint .printNote td{text-align:left;color:var(--muted);white-space:normal;overflow-wrap:anywhere}

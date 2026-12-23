@@ -920,10 +920,12 @@ export function productPrint(db,records,view={}){
 
 const slipKey=r=>r.id+":"+r.factor;
 
-export function journalReportRows(rows,products,{scope,order,kind},current,checked,cash=false){
+const journalVoucherLabels={in:"입금전표",out:"출금전표",transfer:"대체전표"};
+export function journalReportRows(rows,products,{scope,order,kind,vouchers},current,checked,cash=false){
   const output=[];
   for(const r of rows){
     if(r.state!=="posted"||cash&&!r.book_id)continue;
+    if(!cash&&vouchers&&!vouchers.includes(r.cash>0?"in":r.cash<0?"out":"transfer"))continue;
     if(scope==="selected"&&!checked.has(slipKey(r))||scope==="current"&&(!current||slipKey(current)!==slipKey(r)))continue;
     const line=journalRow(r),sku=products.get(r.sku_id);
     const incoming=cash?(r.cash>0?BigInt(r.cash):0n):BigInt(line[6].replaceAll(",","")||0);
@@ -1155,6 +1157,8 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       ${cash?"":'<option value="sku">품목코드순</option>'}
       ${cash||!db.itemProfiles?"":'<option value="category">품목분류순</option><option value="brand">브랜드순</option><option value="itemType">품목구분순</option>'}</select></label>
     <label>인쇄 양식<select name="layout"><option value="list">한장에 모아서</option><option value="single">한장에 하나씩</option></select></label>
+    ${cash?"":`<fieldset class="voucherFilter"><legend>장부 입출금 기준 · 입출금이 없으면 대체</legend>
+      ${Object.entries(journalVoucherLabels).map(([key,label])=>`<label><input type="checkbox" name="voucher" value="${key}" checked>${label}</label>`).join("")}</fieldset>`}
     <label><input name="detail" type="checkbox" checked>세부내역</label>
     <label><input name="total" type="checkbox" checked>소계함</label>
     ${cash?"":'<button type="button" data-arrange>출력순서 변경</button><button type="button" data-reset-order disabled>순서 초기화</button>'}
@@ -1168,7 +1172,10 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   function resetOrder(){custom=null;draw();}
   const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,resetOrder);
   function draw(){
-    const q=Object.fromEntries(new FormData(form));
+    const options=new FormData(form),q=Object.fromEntries(options);
+    if(!cash)q.vouchers=options.getAll("voucher");
+    const voucherNote=!cash&&q.vouchers.length<Object.keys(journalVoucherLabels).length?
+      " · "+q.vouchers.map(v=>journalVoucherLabels[v]).join(" · "):"";
     const {filtered,condition}=categories();
     const data=custom??journalReportRows(filtered,products,q,current,checked,cash);
     if(!cash){
@@ -1214,7 +1221,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
           (note?`<tr class="printNote"><td colspan="${headers.length}">${esc(note)}</td></tr>`:"")+"</tbody>";
       }).join("");
       return `<section><h2>${title} · ${q.layout==="single"?"전표":"거래내역서"}</h2>
-        <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${part.length}건 · 원${custom?" · 수동순서":""}${condition}</p>
+        <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${part.length}건 · 원${custom?" · 수동순서":""}${voucherNote}${condition}</p>
         <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
         ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${fmt(plus)}원　${cash?"출금":"출고출금"} ${fmt(minus)}원${cash?"　증감 "+fmt(plus-minus)+"원":""}</p>`:""}
         <small>${cash?"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
@@ -1222,7 +1229,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
     sheets.innerHTML=q.layout==="single"?data.map(r=>sheet([r])).join(""):sheet(data);
   }
   form.onchange=e=>{
-    if(["scope","kind","order"].includes(e.target.name))resetOrder();
+    if(["scope","kind","order","voucher"].includes(e.target.name))resetOrder();
     else if(e.target.name!=="categoryMode")draw();
   };
   form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};
