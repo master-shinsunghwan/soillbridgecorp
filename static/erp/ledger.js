@@ -108,6 +108,92 @@ export function copyableSlip(r,cashView){
 }
 const requestKey=()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
 
+export function favoriteKey(actor,cash,slot){
+  return Number.isSafeInteger(actor)&&actor>0&&/^[1-9]\d{0,2}$/.test(slot)?
+    `erp:quickTrade:${actor}:${cash?"cash":"trade"}:${slot}`:null;
+}
+
+// Store only a source ID. Resolve the voucher against this user's current ledger on every use.
+function quickTrade(actor,cash,source,lookup,choose){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="quickTrade";
+  modal.className="ledgerPicker";
+  const heading=source?"즐겨찾기 등록":"빠른전표입력";
+  modal.setAttribute("aria-label",heading);
+  const label=r=>[kinds[r.kind],r.party_code,r.party||r.book,r.reference,r.memo].filter(Boolean).join(" · ");
+  modal.innerHTML=`<h2>${heading} · ${cash?"입출금":"매입·매출"}</h2>
+    <p>${source?esc(label(source)):"즐겨찾기를 선택하거나 번호로 불러오세요. 새 전표는 초안 저장 전까지 반영되지 않습니다."}</p>
+    <form class="pickerFields"><label>즐겨찾기 번호<input name="slot" type="text" inputmode="numeric" maxlength="3" pattern="[1-9][0-9]{0,2}" placeholder="1~999" required></label>
+      <button type="submit" class="primary">${source?"등록":"불러오기"}</button></form>
+    <p role="status"></p><div class="pickerList"></div>
+    <div class="buttons"><small>이 브라우저의 현재 계정에만 저장합니다.</small><button type="button" data-close>닫기</button></div>`;
+  const form=modal.querySelector("form"),input=form.elements.slot;
+  const list=modal.querySelector(".pickerList"),status=modal.querySelector("[role=status]");
+  const key=slot=>favoriteKey(actor,cash,slot);
+  const fail=()=>{status.textContent="이 브라우저에서 즐겨찾기를 저장하거나 불러올 수 없습니다.";};
+  input.oninput=()=>{
+    const k=key(input.value);
+    try{
+      status.textContent=!k?"1~999 사이의 번호를 입력하세요.":localStorage.getItem(k)!==null?
+        (source?"이미 등록된 번호입니다. 다른 번호를 입력하세요.":"등록된 번호입니다. 불러오기를 누르세요."):
+        (source?"등록할 수 있는 번호입니다.":"등록되지 않은 번호입니다.");
+    }catch{fail();}
+  };
+  function pick(slot,id){
+    if(!id){status.textContent="등록되지 않은 번호입니다.";return;}
+    if(localStorage.getItem(key(slot))!==id){render();status.textContent="목록이 변경되었습니다. 다시 선택하세요.";return;}
+    const r=lookup(id);
+    if(!copyableSlip(r,cash)){status.textContent="원전표를 다시 확인하세요. 취소·연결된 전표는 사용할 수 없습니다.";return;}
+    modal.close();
+    choose(r);
+  }
+  function render(){
+    list.replaceChildren();
+    try{
+      const prefix=key("1").slice(0,-1);
+      const slots=Object.keys(localStorage).filter(k=>k.startsWith(prefix)&&key(k.slice(prefix.length))===k)
+        .map(k=>k.slice(prefix.length)).sort((a,b)=>Number(a)-Number(b));
+      status.textContent=slots.length?"즐겨찾기 "+slots.length+"건":"등록된 즐겨찾기가 없습니다.";
+      for(const slot of slots){
+        const id=localStorage.getItem(key(slot)),r=lookup(id);
+        const row=document.createElement("div"),use=document.createElement("button"),remove=document.createElement("button");
+        use.textContent=slot+"번　"+(copyableSlip(r,cash)?label(r):"사용 불가 · 원전표 확인");
+        use.disabled=!!source||!copyableSlip(r,cash);
+        use.onclick=()=>{try{pick(slot,id);}catch{fail();}};
+        remove.textContent="해제";
+        remove.setAttribute("aria-label",slot+"번 즐겨찾기 해제");
+        remove.onclick=()=>{
+          try{
+            if(localStorage.getItem(key(slot))===id)localStorage.removeItem(key(slot));
+            render();
+          }catch{fail();}
+        };
+        row.append(use,remove);list.append(row);
+      }
+    }catch{fail();}
+  }
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const slot=input.value,k=key(slot);
+    if(!k)return;
+    try{
+      const id=localStorage.getItem(k);
+      if(!source)return pick(slot,id);
+      if(id!==null){status.textContent="이미 등록된 번호입니다. 다른 번호를 입력하세요.";return;}
+      if(!copyableSlip(lookup(source.id),cash)){status.textContent="원전표를 다시 확인하세요.";return;}
+      localStorage.setItem(k,source.id);
+      render();
+      status.textContent=slot+"번으로 등록했습니다.";
+      input.value="";
+    }catch{fail();}
+  };
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  render();modal.showModal();input.focus();
+}
+
 export function privateQuote(items,scope){
   if(!scope.sku_id||!scope.party_id||!trades.includes(scope.kind))return null;
   return items?.find(i=>i.active&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
@@ -920,6 +1006,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <button type="button" id="findBook">장부 찾기</button>
       ${isCash()?"":btn("partyInfo","거래처 정보")}
       <button type="button" data-slip-find>전표 검색</button>
+      ${canWrite()?btn("quickTrade","빠른전표입력"):""}
       <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("register","명세서 대장")+btn("documents","명세서·안내장")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
         (isCash()?"":btn("terms","결제일 설정"))+btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
       </div>
@@ -1071,7 +1158,7 @@ export function ledgerUI({refresh,api,openParty}) {
       if(view.drafts) actions=btn("discard","초안 폐기")+btn("post","장부 확정",true);
       else if(!r.reversal_id){
         actions=r.balju_link?btn("unlink_balju","발주모아 연결 해제"):btn("reverse","전표 취소");
-        if(copyableSlip(r,isCash()))actions=btn("copySlip","전표 복사")+actions;
+        if(copyableSlip(r,isCash()))actions=btn("copySlip","전표 복사")+btn("favorite","즐겨찾기 등록")+actions;
         if(eligible(r))actions+=btn("credit","반품 감액");
         if(r.remaining>0)actions+=btn("settle",r.kind==="sale"?"수금 등록":"지급 등록",true);
         if(balance&&balance.left>balance.pending)actions+=btn("useCredit",modeName(r)+" 등록",true);
@@ -1267,7 +1354,7 @@ export function ledgerUI({refresh,api,openParty}) {
     dialog.showModal();
   }
 
-  function open(op,shipment,source) {
+  function open(op,shipment,source,favorite=null) {
     if(op==="history"&&selected)return showEntryHistory(db,api,selected.id);
     if(op==="partyInfo"&&!isCash())return partyInfo(db,api,view.scope||selected?.party_id,refresh);
     if(op==="privateItems"&&!isCash())return privateItemBook(db,source||view,api,refresh);
@@ -1298,18 +1385,23 @@ export function ledgerUI({refresh,api,openParty}) {
     if(op==="compare")return openComparison();
     if(op==="statement")return statement(db,selected,api,refresh);
     if(!canWrite()||dialog.open) return;
+    if(op==="quickTrade"||op==="favorite"){
+      if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
+      return quickTrade(db.actor,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
+        row=>open("copySlip",null,null,row));
+    }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
     if(op==="party")return openParty();
     if(op==="sale_return"||op==="purchase_return")return chooseOriginal(op);
+    const r=favorite||selected;
     const copying=op==="copySlip";
     if(copying){
-      if(source||shipment||!copyableSlip(selected,isCash()))return;
+      if(source||shipment||!copyableSlip(r,isCash()))return;
       op="add";
     }
-    const preset=copying?selected.kind:source?.side||(shipment?"sale":trades.includes(op)?op:db.parties.find(p=>p.id===view.scope)?.trade_side);
+    const preset=copying?r.kind:source?.side||(shipment?"sale":trades.includes(op)?op:db.parties.find(p=>p.id===view.scope)?.trade_side);
     if(trades.includes(op))op="add";
-    const r=selected;
     const connected=op==="settle"||op==="credit";
     const choices=connected?[op==="credit"?r.kind+"_return":r.kind==="sale"?"receipt":"payment"]:
       isCash()?["income","expense"]:trades;
@@ -1420,7 +1512,7 @@ export function ledgerUI({refresh,api,openParty}) {
     $("moneyFields").innerHTML=html;
     if(copying){
       const f=form.elements;
-      $("moneyTitle").textContent="전표 복사 · "+r.reference;
+      $("moneyTitle").textContent=(favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
       f.reference.value="CP-"+kstDate().replaceAll("-","")+"-"+code.slice(0,8);
       f.memo.value=r.memo||"";
       f.price.value=r.price;

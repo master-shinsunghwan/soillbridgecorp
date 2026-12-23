@@ -1,8 +1,19 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms} from "../static/erp/reports.js";
 import {rankQuote,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
+
+{
+  const key=favoriteKey(3,true,"14");
+  assert.ok(key);
+  assert.notEqual(key,favoriteKey(3,false,"14"));
+  assert.notEqual(key,favoriteKey(4,true,"14"));
+  assert.notEqual(key,favoriteKey(3,true,"15"));
+  for(const invalid of ["","0","01","-1","1.5","9999","15:1","abc"])assert.equal(favoriteKey(1,false,invalid),null);
+  assert.equal(favoriteKey(null,true,"14"),null);
+  console.log("PASS quick trade slot format, actor and ledger isolation");
+}
 
 {
   const entries=[{id:"a",state:"posted",kind:"sale",gross:1005},{id:"b",state:"posted",kind:"expense",book_id:"1"},

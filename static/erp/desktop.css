@@ -500,6 +500,12 @@
 .ledgerPicker .pickerList button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .ledgerPicker .pickerList button[aria-pressed=true]{background:var(--leaf);color:white}
 .ledgerPicker .buttons{flex-wrap:wrap}
+@media screen and (min-width:761px){#quickTrade{width:min(640px,95vw)}}
+#quickTrade .pickerFields{align-items:end}
+#quickTrade .pickerList>div{display:grid;grid-template-columns:minmax(0,1fr) 65px}
+#quickTrade .pickerList button:last-child{justify-content:center;color:var(--green)}
+#quickTrade p{overflow-wrap:anywhere;line-height:1.6}
+#quickTrade .buttons small{flex:1;color:var(--muted)}
 #partyCopy{width:min(480px,96vw)}
 #partyCopy .copyFields{display:grid;gap:10px;padding:12px}
 #partyCopy label{margin:0;grid-template-columns:94px minmax(0,1fr)}
