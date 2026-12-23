@@ -442,6 +442,20 @@ const amounts=[{quantity:2,price:3400,party:"하나"},{quantity:9,price:1500,par
 assert.equal(findSlips(amounts,{order:"party"})[0].party,"가온");
 assert.equal(findSlips(amounts,{order:"quantity"})[0].quantity,9);
 assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
+{
+  const records=[{...amounts[0],direction:"in",journalNote:"주문 10"},{...amounts[1],direction:"out",journalNote:"주문 2"}];
+  for(const [asc,desc,index] of [["party","partyDesc",1],["type","typeDesc",0],
+    ["quantityAsc","quantity",0],["priceAsc","price",1],["note","noteDesc",1]]){
+    assert.equal(findSlips(records,{order:asc})[0],records[index]);
+    assert.equal(findSlips(records,{order:desc})[0],records[1-index]);
+  }
+  const cash={book_id:"A",quantity:1,price:10000};
+  for(const order of ["note","noteDesc","priceAsc","price","quantityAsc","quantity"]){
+    assert.equal(findSlips([cash,...records],{order}).at(-1),cash);
+  }
+  assert.equal(slipIndex({...finance,entries:finance.entries.map(e=>({...e,reason:"취소 확인"}))})[0].journalNote,"취소 확인");
+  console.log("PASS both sort directions on F8 results, natural note order and empty numeric cells last");
+}
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
 assert.equal(copyableSlip(posted,false),true);

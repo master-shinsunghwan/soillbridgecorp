@@ -154,7 +154,7 @@ export function slipIndex(finance){
     const line=journalRow(r);
     const direction=line[6]?"in":line[7]?"out":"credit";
     return {...r,code:product?.code||"",product:product?.name||"",unit:product?.unit||"",
-      direction,account:line[3],type:line[2],amount:(r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1)*r.gross};
+      direction,account:line[3],type:line[2],journalNote:line[5],amount:(r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1)*r.gross};
   });
 }
 
@@ -282,11 +282,20 @@ export function findSlips(index,query){
     categoryMatch(r)&&
     has([r.party,r.party_code,r.book].join(" "),query.book)&&
     (!query.code||clean(r.code)===clean(query.code))&&has(r.product,query.product));
+  const compare=(a,b)=>String(a??"").localeCompare(String(b??""),"ko",{numeric:true});
+  const party=(a,b)=>compare(a.party||a.book,b.party||b.book)||compare(a.party_code,b.party_code);
+  const direction={in:0,out:1,credit:2};
+  const type=(a,b)=>direction[a.direction]-direction[b.direction]||compare(a.type,b.type);
+  const note=sign=>(a,b)=>Number(!a.journalNote)-Number(!b.journalNote)||sign*compare(a.journalNote,b.journalNote);
+  const goods=(key,sign)=>(a,b)=>{
+    const missing=row=>!!(row.book_id||row.credit_source_id||row[key]==null);
+    if(missing(a)||missing(b))return Number(missing(a))-Number(missing(b));
+    return sign*(a[key]-b[key]);
+  };
   const sorts={
-    party:(a,b)=>(a.party||a.book||"").localeCompare(b.party||b.book||"","ko"),
-    type:(a,b)=>a.type.localeCompare(b.type,"ko"),
-    quantity:(a,b)=>b.quantity-a.quantity,
-    price:(a,b)=>b.price-a.price
+    party,partyDesc:(a,b)=>party(b,a),type,typeDesc:(a,b)=>type(b,a),
+    quantity:goods("quantity",-1),quantityAsc:goods("quantity",1),
+    price:goods("price",-1),priceAsc:goods("price",1),note:note(1),noteDesc:note(-1)
   };
   if(Object.hasOwn(sorts,query.order))return rows.sort(sorts[query.order]);
   return query.order==="first"?rows.reverse():rows;
@@ -485,8 +494,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
       <label>거래 구분<select name="kind"><option value="">모두</option>${Object.entries(kinds).map(([k,v])=>
         `<option value="${k}">${k==="income"||k==="expense"?"기타 ":""}${v}</option>`).join("")}</select></label>
       <label>검색순서<select name="order"><option value="last">최근자료부터</option><option value="first">처음부터</option>
-        <option value="party">거래처명순</option><option value="type">입출구분순</option>
-        <option value="quantity">거래량순 · 큰 순</option><option value="price">거래단가순 · 높은 순</option></select></label>
+        <option value="party">거래처명 오름순</option><option value="partyDesc">거래처명 내림순</option>
+        <option value="type">입출구분 오름순</option><option value="typeDesc">입출구분 내림순</option>
+        <option value="quantityAsc">거래량 오름순</option><option value="quantity">거래량 내림순</option>
+        <option value="priceAsc">거래단가 오름순</option><option value="price">거래단가 내림순</option>
+        <option value="note">비고 오름순</option><option value="noteDesc">비고 내림순</option></select></label>
       <label>자료 수<select name="count"><option>50</option><option>100</option><option>500</option><option value="0">모두</option><option value="custom">직접 입력</option></select></label>
       <label hidden>직접 입력<input type="number" name="limit" inputmode="numeric" min="10" max="9999" step="1" value="50" disabled></label>
       <label class="saveDirection"><input type="checkbox" name="remember">입출구분 저장</label>
@@ -578,7 +590,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
     }
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
     const titles=["날짜","장부명 · 코드","구분","계정과목","품목코드 · 품목명","수량","단가","적요","금액","전표번호"];
-    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · 전표번호를 누르면 원장으로 이동합니다.`;
+    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text} · 전표번호를 누르면 원장으로 이동합니다.`;
     if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(scoped)summary.textContent+=" · 전용 별칭의 "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시합니다.";
     out.innerHTML='<table><thead><tr>'+titles.map(t=>"<th>"+t+"</th>").join("")+"</tr></thead><tbody>"+
@@ -588,7 +600,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
           r.code+" "+r.product,goods?fmt(r.quantity)+r.unit:"",goods?fmt(r.price):"",r.memo,fmt(r.amount)];
         const tag=voucherCategories(r).map(category=>
           `<small>${category.kind==="budget"?"예산범주":"적요범주"} · ${esc(category.name)}</small>`).join("");
-        return `<tr data-hit="${i}">`+cells.map((v,j)=>`<td data-label="${titles[j]}">${esc(v)}${j===7?tag:""}</td>`).join("")+
+        const note=r.journalNote?`<small>비고 · ${esc(r.journalNote)}</small>`:"";
+        return `<tr data-hit="${i}">`+cells.map((v,j)=>`<td data-label="${titles[j]}">${esc(v)}${j===7?tag+note:""}</td>`).join("")+
           `<td><button type="button">${esc(r.reference)}</button></td></tr>`;
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
