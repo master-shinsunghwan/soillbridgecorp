@@ -85,7 +85,7 @@
           </div>
           <div class="fieldset">단가 열람 권한<div class="checks">
             ${['S','A','B'].map((g,i)=>`<label><input name="grade" type="checkbox" value="${g}" ${g===(grade||'A')?'checked':''}>${g} <small>${10+i*5}%</small></label>`).join('')}
-          </div><small>체크한 단가만 공개합니다. 배송비 별도 기준이며 네고·직접 입력 마진은 제외합니다.</small></div>
+          </div><small>체크한 금액만 공개하고 등급명은 숨깁니다. 배송비 별도 기준이며 네고·직접 입력 마진은 제외합니다.</small></div>
           <div class="pair"><label>담당자<input name="contact" required maxlength="50" value="${esc(contact)}"></label>
             <label>열람 만료일<input type="date" name="untilDay" min="${today}" max="${dayAfter(today,365)}" value="${dayAfter(today,30)}" required></label></div>
           <details><summary>연락처 · 카카오톡 · 표지 로고</summary>
@@ -154,7 +154,7 @@
           ${['S','A','B'].map(g=>`<td class="${num(g)}">${p.prices[g]?.toLocaleString('ko-KR')||'확인 필요'}</td>`).join('')}</tr>`).join('')||
           '<tr><td colspan="6">'+(scope==='suppliers'&&!pool.length?'매입 업체를 선택하세요.':'조건에 맞는 상품이 없습니다.')+'</td></tr>';
         qs('#ec-count').textContent=(pick?selected.size:pool.length).toLocaleString('ko-KR')+'개 공개';
-        qs('#ec-allowed').textContent=rates.join(' / ')||'선택 필요';
+        qs('#ec-allowed').textContent=rates.length>1?rates.map((g,i)=>g+' → 단가 '+(i+1)).join(' · '):rates[0]||'선택 필요';
         qs('#ec-prev').disabled=!page;
         qs('#ec-next').disabled=(page+1)*limit>=filtered.length;
         qs('#ec-result').textContent=filtered.length?`${page*limit+1}–${page*limit+shown.length} / ${filtered.length.toLocaleString('ko-KR')}개`:'0개';

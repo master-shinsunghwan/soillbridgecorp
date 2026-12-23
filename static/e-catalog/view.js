@@ -10,6 +10,7 @@ const closed = p => ['품절','일시품절','단종'].includes(p.status);
 const root = location.pathname + '/';
 const pageSize = 36;
 let info, items, byCode, grade, favorite, basket, compare, page, savedOnly, toastTimer, generation=0, preview=0;
+const priceLabel=()=>info.options.length===1?'공급 단가':'단가 '+grade;
 const price = p => p.prices[grade];
 const img = (p,kind='thumb',index=0) => (draft?'/api/e-catalog/':root)+'image?kind='+kind+'&index='+index+'&code='+encodeURIComponent(p.code);
 const photo = p => p.photo ? '<img loading="lazy" src="'+esc(img(p))+'" alt="'+esc(p.name)+'">' : '사진 준비 중';
@@ -88,8 +89,9 @@ async function load() {
     $('contact').append(phone);
   }
   $('expiry').textContent='열람 기간  '+info.until_day+'까지';
-  if(!grade || !info.grades.includes(grade))grade=info.grades.includes('A')?'A':info.grades[0];
-  $('grade').innerHTML=[...info.grades].map(g=>`<button data-grade="${g}" aria-label="${g} 단가">${g}</button>`).join('');
+  if(!grade || !info.options.includes(grade))grade=info.options[0];
+  $('grade').parentElement.hidden=info.options.length===1;
+  $('grade').innerHTML=info.options.length===1?'':[...info.options].map(g=>`<button data-grade="${g}" aria-label="단가 ${g}">단가 ${g}</button>`).join('');
   const counts=new Map();
   for(const item of items)counts.set(item.category,1+(counts.get(item.category)||0));
   const cats=[...counts.keys()].sort((a,b)=>a.localeCompare(b,'ko'));
@@ -199,7 +201,7 @@ function openBasket() {
       <button data-remove="${esc(line.code)}">삭제</button></div>
       <span class="calculated"></span></div>`;
   }).join('');
-  panel('견적 요청 목록 · '+grade+' 단가',lineHtml?lineHtml+`
+  panel('견적 요청 목록 · '+priceLabel(),lineHtml?lineHtml+`
       <p class="guide">개별은 건별, 합포는 같은 상품 2개부터 한 카톤 이내, 카톤은 입수량의 배수로 계산합니다. 운임 또는 수량 조건이 불명확하면 확인이 필요합니다.</p>
       <div id="estimate" role="status"></div>
       <p class="guide">부가세 별도 상품의 세액과 지역 추가 운임은 미포함입니다. 재고·납기는 담당자에게 확인해 주세요.</p>
@@ -208,7 +210,7 @@ function openBasket() {
       <div class="inquiry quote-actions"><button id="kakao">${ic('MessageCircle')}카카오톡 문의</button><button class="primary" id="email">${ic('Mail')}메일 문의</button></div>
       <form id="reply-form" hidden>
         <label>회신받을 이메일<input type="email" id="reply" required maxlength="180" autocomplete="email" placeholder="name@example.com"></label>
-        <small>위 상품과 수량, ${grade} 단가를 담은 견적서가 소일브릿지 업무 메일로 전송됩니다.</small>
+        <small>위 상품과 수량, ${priceLabel()}를 담은 견적서가 소일브릿지 업무 메일로 전송됩니다.</small>
         <button id="send" class="primary">견적 문의 보내기</button>
       </form>
       <p id="feedback" role="status"></p>`:'<p>담은 상품이 없습니다.</p>');
@@ -237,7 +239,7 @@ function setPending() {
 }
 function copyText(quote) {
   const rows=quote.rows.map(r=>[r.code,r.name,r.model,r.qty+'개',money(r.unit),r.tax,r.method+' 운임 '+money(r.fee),r.restriction].filter(Boolean).join(' / '));
-  return [info.company+' · '+info.title+' · '+grade+' 단가 견적 요청',...rows,
+  return [info.company+' · '+info.title+' · '+priceLabel()+' 견적 요청',...rows,
     '상품 '+money(quote.subtotal)+' / 운임 '+money(quote.charges)+' / 예상 합계 '+money(quote.total),
     '별도 세액·지역 추가 운임 미포함, 재고와 납기 확인 필요',info.contact+' '+info.phone,info.until_day+'까지'].join('\n');
 }
@@ -282,7 +284,7 @@ function inquiries(payload,quote,ticket){
     event.preventDefault();
     if(ticket!==preview||$('send').disabled||$('reply-form').hidden)return;
     const reply=$('reply').value.trim();
-    if(!confirm(info.company+' · '+grade+' 단가 · '+quote.rows.length+'종\n회신 주소 '+reply+'\n소일브릿지에 견적 문의 메일을 보낼까요?'))return;
+    if(!confirm(info.company+' · '+priceLabel()+' · '+quote.rows.length+'종\n회신 주소 '+reply+'\n소일브릿지에 견적 문의 메일을 보낼까요?'))return;
     const send=$('send');
     send.disabled=true;
     feedback.textContent='메일 발송 중…';
@@ -386,7 +388,7 @@ $('basket').onclick=openBasket;
 $('favorites').onclick=()=>{savedOnly=!savedOnly;render();};
 $('grade').onclick=e=>{
   const g=e.target.closest('[data-grade]')?.dataset.grade;
-  if(!g||!info.grades.includes(g)||grade===g)return;
+  if(!g||!info.options.includes(g)||grade===g)return;
   grade=g;restore();render();notify('단가별로 견적함과 관심상품이 따로 저장됩니다.');
 };
 $('filter').onclick=()=>{$('filters').hidden=!$('filters').hidden;$('filter').setAttribute('aria-expanded',!$('filters').hidden);};

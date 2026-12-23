@@ -112,7 +112,7 @@ class CatalogTests(unittest.TestCase):
         path=self.issue()
         data=self.request(path+'/data?grade=S')
         self.assertEqual([p['code'] for p in data['items']],['P1'])
-        self.assertEqual(data['items'][0]['prices'],{'A':11500})
+        self.assertEqual(data['items'][0]['prices'],{'1':11500})
         for value in ['purchaseCost','private1','hidden','매입가','/api/product-search','11000','12000']:
             self.assertNotIn(value,str(data))
         self.assertIn('온라인 판매 금지',str(data))
@@ -122,9 +122,10 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(self.request(path+'/image?code=P1&kind=detail&index=1').startswith(b'\xff\xd8'))
         self.assertTrue(self.request(path+'/image?code=P1&kind=thumb').startswith(b'\xff\xd8'))
         line=dict(code='P1',qty=5,method='카톤',unit=1)
-        self.request(path+'/quote',dict(grade='S',lines=[line]),403)
-        self.request(path+'/quote',dict(grade='A',lines=[dict(line,code='P2')]),403)
-        payload=dict(grade='A',lines=[line])
+        for option in ('S','A','B','2','3','',1):
+            self.request(path+'/quote',dict(grade=option,lines=[line]),403)
+        self.request(path+'/quote',dict(grade='1',lines=[dict(line,code='P2')]),403)
+        payload=dict(grade='1',lines=[line])
         q=self.request(path+'/quote',payload)
         self.assertEqual((q['subtotal'],q['charges'],q['total']),(57500,4500,62000))
         self.request(path+'/xlsx',payload,400)
@@ -135,14 +136,14 @@ class CatalogTests(unittest.TestCase):
         book.close()
         ec.search.store(app.DB_PATH).save(ec.search.load_item(app.CONFIG_DIR,'P1'),0,{'unit':15000},{},'qa')
         self.request(path+'/xlsx',dict(**payload,reviewed=q),400)
-        self.assertEqual(self.request(path+'/data')['items'][0]['prices']['A'],17300)
+        self.assertEqual(self.request(path+'/data')['items'][0]['prices']['1'],17300)
 
     def test_full_and_supplier_grants_do_not_share_sessions(self):
         full=self.issue(scope='all',allowed=[],grades='SAB')
         data=self.request(full+'/data')
         self.assertEqual(len(data['items']),3)
-        self.assertEqual(data['items'][0]['prices'],dict(S=11000,A=11500,B=12000))
-        self.request(full+'/quote',dict(grade='B',lines=[dict(code='P3',qty=1,method='개별')]),400)
+        self.assertEqual(data['items'][0]['prices'],{'1':11000,'2':11500,'3':12000})
+        self.request(full+'/quote',dict(grade='3',lines=[dict(code='P3',qty=1,method='개별')]),400)
         scoped=self.issue(scope='suppliers',allowed=['private2'],grades='SB')
         self.request(full+'/data',expected=401)
         self.assertEqual([p['code'] for p in self.request(scoped+'/data')['items']],['P2'])
@@ -167,7 +168,7 @@ class CatalogTests(unittest.TestCase):
         self.request('/api/e-catalog/issue',dict(self.body,chat='https://example.org/pf.kakao.com'),400)
         path=self.issue(chat='https://pf.kakao.com/_test')
         self.assertEqual(self.request(path+'/data')['chat'],'https://pf.kakao.com/_test/chat')
-        body=dict(grade='A',lines=[dict(code='P1',qty=2,method='합포')])
+        body=dict(grade='1',lines=[dict(code='P1',qty=2,method='합포')])
         quote=self.request(path+'/quote',body)
         body.update(reviewed=quote,reply='client@example.org',recipient_email='other@example.org')
         with patch.object(app,'load_mail_settings',return_value=dict(naver_email='staff@example.org',has_password=True)), \
@@ -185,6 +186,8 @@ class CatalogTests(unittest.TestCase):
             self.assertIn(body['reply'],payload['body'])
             book=load_workbook(BytesIO(send.call_args.kwargs['attachments'][0]['data']))
             self.assertEqual(book.active['E3'].value,11500)
+            self.assertNotIn('A 단가',book.active['A1'].value)
+            self.assertNotIn('A 단가',payload['subject'])
             book.close()
 
     def test_logo_requires_separate_grant(self):
@@ -214,7 +217,7 @@ class CatalogTests(unittest.TestCase):
             expect(staff.locator('[name=scope][value=selected]')).to_be_checked()
             staff.click('#ec-preview')
             expect(staff.frame_locator('#ec-draft iframe').locator('#grid article')).to_have_count(1)
-            expect(staff.frame_locator('#ec-draft iframe').locator('#grade')).to_have_text('A')
+            expect(staff.frame_locator('#ec-draft iframe').locator('#grade')).to_be_hidden()
             self.assertEqual(self.request('/api/e-catalog/manage')['grants'],[])
             staff.click('#ec-back')
             staff.click('.ec-submit')
@@ -226,8 +229,8 @@ class CatalogTests(unittest.TestCase):
             buyer.fill('input[name=pin]',pin)
             buyer.click('#unlock button')
             expect(buyer.locator('#grid article')).to_have_count(1)
-            expect(buyer.locator('#grade button')).to_have_count(1)
-            expect(buyer.locator('#grade')).to_have_text('A')
+            expect(buyer.locator('#grade button')).to_have_count(0)
+            expect(buyer.locator('#grade')).to_be_hidden()
             buyer.click('[data-star]')
             buyer.click('[data-add]')
             buyer.reload()
@@ -272,12 +275,17 @@ class CatalogTests(unittest.TestCase):
                             page.click('#unlock button')
                         products=data.value.json()['items']
                         self.assertEqual(len(products),3)
-                        self.assertTrue(all(''.join(p['prices'])==grades for p in products))
-                        expect(page.locator('#grade')).to_have_text(grades)
-                        self.assertEqual(page.locator('#grade button').all_text_contents(),list(grades))
+                        ids='123'[:len(grades)]
+                        self.assertNotIn('grades',data.value.json())
+                        self.assertEqual(data.value.json()['options'],ids)
+                        self.assertTrue(all(''.join(p['prices'])==ids for p in products))
+                        expect(page.locator('#grid article')).to_have_count(3)
+                        labels=[] if len(grades)==1 else ['단가 '+i for i in ids]
+                        self.assertEqual(page.locator('#grade button').all_text_contents(),labels)
                         self.assertTrue(page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
-                        for g in grades:
-                            page.click(f'[data-grade={g}]')
+                        for i,g in zip(ids,grades):
+                            if len(grades)>1:
+                                page.click(f'[data-grade="{i}"]')
                             expect(page.locator('#grid .price').first).to_have_text(prices[g])
                         page.click('[data-view=P1].photo')
                         expect(page.locator('#content .price')).to_have_text(prices[grades[-1]])
@@ -294,6 +302,8 @@ class CatalogTests(unittest.TestCase):
                         page.click('#basket')
                         page.click('#kakao')
                         self.assertIn(prices[grades[-1]],page.evaluate('window.shared'))
+                        self.assertNotRegex(page.evaluate('window.shared'),r'[SAB] 단가|단가\s+[SAB]')
+                        self.assertNotRegex(page.locator('#panel').inner_text(),r'[SAB] 단가|단가\s+[SAB]')
                         for other in set(prices)-set(grades):
                             self.assertNotIn(prices[other],page.evaluate('window.shared'))
                         page.click('#email')
@@ -309,7 +319,8 @@ class CatalogTests(unittest.TestCase):
     def test_no_invented_carton_or_unknown_totals(self):
         p=dict(code='X',name='상품',carton=3000,individual=3000,cartonFallback=True,qty=1)
         row=ec.public_product(p,'S',{}, {})
-        self.assertIsNone(row['prices']['S'])
+        self.assertIsNone(row['prices']['1'])
+        self.assertEqual(ec.safe_text('섬유유연시트 45매입\n매입가 1000원'),'섬유유연시트 45매입')
         self.assertIsNone(ec.freight(row,'카톤',1))
         self.assertEqual(ec.freight(row,'개별',2),6000)
         self.assertIsNone(ec.freight(row,'합포',2))

@@ -148,3 +148,5 @@ html:has(dialog[open]){overflow:hidden}
  #catalog,#notice,.quote-actions,#feedback,#reply-form,.inquiry,.guide+button,#close,[data-remove],dialog::backdrop{display:none!important}
  .cart-row{break-inside:avoid}#panel .dhead{position:static;color:black}
 }
+.grade button{width:auto;min-width:64px;padding:4px 12px;font-size:14px}
+@media(max-width:380px){.grade button{min-width:52px;padding:4px 7px}}

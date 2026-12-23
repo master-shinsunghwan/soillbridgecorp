@@ -154,8 +154,7 @@ def manage(h, app, db, path, body):
         return send_catalog(h, policies(app, db, user))
     if path == "/api/e-catalog/preview" and body is not None:
         draft = policy(app, body)
-        return send_catalog(h, {**{key: draft[key] for key in PUBLIC_FIELDS},
-                                "items": products(app, draft)})
+        return send_catalog(h, catalog_data(app, draft))
     if path == "/api/e-catalog/image" and body is None:
         return send_image(h, picture(app, db, {"scope": "all", "allowed": "[]"}, parse_qs(urlsplit(h.path).query)))
     if path == "/api/e-catalog/issue" and body is not None:
@@ -238,7 +237,8 @@ def safe_text(value, limit=3000):
     # Supplier notes, private links and purchase economics are not product copy.
     lines = export.clean_text(value, limit).splitlines()
     return "\n".join(line for line in lines if not re.search(
-        r"매입|공급처|공급사|원가|마진|공급가|내부용|https?://|file:|[A-Z]:\\|\\\\", line, re.I)).strip()
+        r"매입|공급처|공급사|원가|마진|공급가|내부용|https?://|file:|[A-Z]:\\|\\\\",
+        re.sub(r"(?<=\d)\s*매입(?![가-힣])", "", line), re.I)).strip()
 
 
 def unit_prices(p, grades):
@@ -259,7 +259,8 @@ def public_product(p, grades, facts, approved):
         tax = "부가세 포함"
     else:
         tax = "부가세 확인 필요"
-    prices = unit_prices(p, grades)
+    # Public option numbers are local to this grant. No internal grade is sent to the buyer.
+    prices = {str(i): amount for i, amount in enumerate(unit_prices(p, grades).values(), 1)}
     category = p.get("category") or ["기타"]
     status = p.get("saleState") or "미확인"
     if status == "미확인":
@@ -309,7 +310,7 @@ def freight(row, method, qty):
 
 def quotation(app, grant, body):
     grade = body.get("grade")
-    if not isinstance(grade, str) or grade not in GRADES or grade not in grant["grades"]:
+    if grade not in tuple(options(grant)):
         raise Denied()
     lines = body.get("lines")
     if not isinstance(lines, list) or not 1 <= len(lines) <= 10000:
@@ -361,7 +362,7 @@ def workbook(grant, quote):
             cell.font = Font(name="Noto Sans KR", size=10, bold=header, color="FFFFFF" if header else "173652")
             cell.fill = PatternFill("solid", fgColor="173652" if header else "F1F6FC" if cell.row % 2 else "FFFFFF")
         sheet.row_dimensions[sheet.max_row].height = 32 if header else 58
-    write([f'소일브릿지   /   {grant["title"]}   ·   {grant["company"]}   ·   {quote["grade"]} 단가   ·   {grant["until_day"]}까지'], True)
+    write([f'소일브릿지   /   {grant["title"]}   ·   {grant["company"]}   ·   {option_label(grant, quote)}   ·   {grant["until_day"]}까지'], True)
     sheet.merge_cells("A1:J1")
     write(["상품코드", "상품명", "모델", "수량", "공급 단가", "상품 금액", "배송 방식", "예상 운임", "세금 구분", "판매·배송 조건"], True)
     for row in quote["rows"]:
@@ -430,7 +431,18 @@ def picture(app, db, grant, params):
     return search.registered_image(app.CONFIG_DIR, app.DB_PATH, item, "detail" if kind == "detail" else "main", int(index))
 
 
-PUBLIC_FIELDS = ("company", "title", "grades", "phone", "contact", "until_day")
+def options(grant):
+    return "123"[:len(grant["grades"])]
+
+
+def option_label(grant, quote):
+    return "공급 단가" if len(grant["grades"]) == 1 else f'단가 {quote["grade"]}'
+
+
+def catalog_data(app, grant):
+    result = {key: grant[key] for key in ("company", "title", "phone", "contact", "until_day")}
+    result.update(options=options(grant), items=products(app, grant))
+    return result
 
 
 def send_image(h, image):
@@ -469,7 +481,7 @@ def email_inquiry(app, db, grant, quote, body):
     try:
         app.send_general_mail({
             "recipient_email": recipient, "save_credentials": False,
-            "subject": f'[전자카탈로그] {grant["company"]} · {quote["grade"]} 단가 견적 문의',
+            "subject": f'[전자카탈로그] {grant["company"]} · {option_label(grant, quote)} 견적 문의',
             "body": (f'거래처   {grant["company"]}\n카탈로그   {grant["title"]}\n담당자   {grant["contact"]}\n'
                      f'회신 요청 주소 (거래처 입력)   {reply}\n\n'
                      f'첨부한 {len(quote["rows"])}개 상품의 견적과 재고, 납기 확인을 요청합니다.'),
@@ -505,14 +517,13 @@ def buyer(h, app, db, url, body):
             raise Denied(404)
         return h.send_bytes(logo[0], "image/png")
     if action == "data" and body is None:
-        result = {key: grant[key] for key in PUBLIC_FIELDS}
+        result = catalog_data(app, grant)
         result["chat"] = ""
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ec_channels'").fetchone():
             channel = db.execute("SELECT chat FROM ec_channels WHERE grant_id=?", (ident,)).fetchone()
             if channel:
                 result["chat"] = channel[0]
         result["logo"] = bool(db.execute("SELECT 1 FROM ec_logos WHERE grant_id=?", (ident,)).fetchone())
-        result["items"] = products(app, grant)
         return send_catalog(h, result)
     if action == "image" and body is None:
         return send_image(h, picture(app, db, grant, parse_qs(url.query)))
