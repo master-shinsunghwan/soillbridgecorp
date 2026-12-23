@@ -106,6 +106,67 @@ export function copyableSlip(r,cashView){
   return cashView?["income","expense"].includes(r.kind)&&!!r.book_id:
     trades.includes(r.kind)&&!!r.party_id&&!r.book_id;
 }
+const bookLabel=b=>b.profile?b.name+" · "+b.profile.book_no:b.name;
+function cashBookInfo(db,scope,api,refresh){
+  if(document.querySelector("dialog[open]"))return;
+  const books=db.finance.books,write=db.permissions.includes("erp_finance_write");
+  const modal=document.createElement("dialog");
+  modal.id="cashBookInfo";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","입출금 장부 정보");
+  modal.innerHTML=`<h2>입출금 장부 정보</h2>
+    <form autocomplete="off"><div class="bookFields">
+    <label>장부명<select name="book">${opts(books.map(b=>[b.id,bookLabel(b)]),scope)}</select></label>
+    <p data-balance></p>
+    <label>장부 번호<input name="bookNo" inputmode="numeric" min="1" max="99999999" step="1" type="number" required></label>
+    <label>담당자<input name="manager" maxlength="40"></label>
+    <label>참고사항<input name="note" maxlength="160"></label>
+    <small>장부 번호는 내부 관리용입니다. 계좌번호나 인증정보는 입력하지 마세요.</small>
+    <small role="alert"></small></div>
+    <div class="buttons"><button type="button" data-close>닫기</button>
+      ${write&&books.length?'<button class="primary" type="submit">정보 저장</button>':""}</div></form>`;
+  const form=modal.querySelector("form"),f=form.elements,error=modal.querySelector("[role=alert]");
+  const selected=()=>books.find(b=>b.id===f.book.value);
+  let busy=false;
+  function show(){
+    const book=selected(),p=book?.profile;
+    error.textContent="";
+    f.book.disabled=!book;
+    for(const el of [f.bookNo,f.manager,f.note])el.readOnly=!write||!book;
+    f.bookNo.value=p?.book_no??"";
+    f.manager.value=p?.manager||"";
+    f.note.value=p?.note||"";
+    modal.querySelector("[data-balance]").textContent=book?
+      `기초 ${book.opening_date} · ${money(book.opening)}원　장부 잔액 ${money(book.balance)}원`+
+      (p?"　수정일 "+new Date(Date.parse(p.modified)+32400000).toISOString().slice(0,16).replace("T"," ")+" (한국)":""):
+      "먼저 입출금 장부를 추가하세요.";
+  }
+  f.book.onchange=show;
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const b=selected();
+    if(!b||!write||busy)return;
+    const data={op:"book_profile",actor:db.actor,request:requestKey(),book:b.id,revision:b.profile?.revision||0,
+      bookNo:f.bookNo.valueAsNumber,manager:f.manager.value.trim(),note:f.note.value.trim()};
+    busy=true;
+    for(const el of f)el.disabled=true;
+    try{
+      await api(data);
+      await refresh("입출금 장부 정보 저장 완료");
+      modal.close();
+    }catch(err){
+      busy=false;
+      for(const el of f)el.disabled=false;
+      error.textContent=err.message;
+    }
+  };
+  modal.oncancel=e=>{if(busy)e.preventDefault();};
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  show();modal.showModal();
+}
+
 const requestKey=()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
 
 export function favoriteKey(actor,cash,slot){
@@ -993,7 +1054,7 @@ export function ledgerUI({refresh,api,openParty}) {
     products=new Map(db.finance.products.map(p=>[p.id,p.code+" · "+p.name+" ("+p.unit+")"]));
     books=db.finance.books;
     all=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
-    const options=isCash()?books.map(b=>[b.id,b.name]):db.parties.map(p=>[p.id,partyLabel(p)]);
+    const options=isCash()?books.map(b=>[b.id,bookLabel(b)]):db.parties.map(p=>[p.id,partyLabel(p)]);
     view.scope ??= "";
     view.from ??= "";
     view.to ??= "";
@@ -1004,7 +1065,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요" aria-label="장부 검색" value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
       <button type="button" id="findBook">장부 찾기</button>
-      ${isCash()?"":btn("partyInfo","거래처 정보")}
+      ${isCash()?btn("cashInfo","장부 정보"):btn("partyInfo","거래처 정보")}
       <button type="button" data-slip-find>전표 검색</button>
       ${canWrite()?btn("quickTrade","빠른전표입력"):""}
       <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("register","명세서 대장")+btn("documents","명세서·안내장")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
@@ -1357,6 +1418,7 @@ export function ledgerUI({refresh,api,openParty}) {
   function open(op,shipment,source,favorite=null) {
     if(op==="history"&&selected)return showEntryHistory(db,api,selected.id);
     if(op==="partyInfo"&&!isCash())return partyInfo(db,api,view.scope||selected?.party_id,refresh);
+    if(op==="cashInfo"&&isCash())return cashBookInfo(db,view.scope||selected?.book_id,api,refresh);
     if(op==="privateItems"&&!isCash())return privateItemBook(db,source||view,api,refresh);
     if(op==="discarded")return discardedPreview(db,api);
     if(op==="bookSummary")return balancePreview(db,all,isCash(),view);
@@ -1453,7 +1515,7 @@ export function ledgerUI({refresh,api,openParty}) {
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?
           '<button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
-      if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,b.name]),isCash()?view.scope:"");
+      if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
       html+=field("reference","전표번호")+field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       if(needsBook) html+=field("price","금액 (원)","number",connected?r.remaining:"");
       else {

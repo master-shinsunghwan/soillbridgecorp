@@ -433,6 +433,7 @@ class Inventory(unittest.TestCase):
                          ("warehouse_profile", "erp_view"), ("warehouse_contacts", "erp_view"),
                          ("warehouse_list", "erp_finance_view"),
                          ("item_category", "erp_view"),
+                         ("book_profile", "erp_finance_view"),
                          ("warehouse_report", "erp_finance_view"), ("warehouse_xlsx", "erp_finance_view"),
                          ("movement_report", "erp_finance_view"), ("movement_xlsx", "erp_finance_view"),
                          ("statement_xlsx", "erp_view"), ("statement_xlsx", "erp_finance_view"),
@@ -800,6 +801,26 @@ class Inventory(unittest.TestCase):
         key = str(uuid4())
         self.write("cash_book", request=key, name=self.code, date="2026-01-01", opening=opening)
         return key
+
+    def test_book_profile(self):
+        key = self.book(12345)
+        other = str(uuid4())
+        self.write("cash_book", request=other, name=self.code+"B", date="2026-01-01", opening=0)
+        data = dict(book=key, revision=0, bookNo=307, manager="담당", note="가상 입출금")
+        for bad in (dict(bookNo=0),dict(bookNo=True),dict(manager="가"*41),dict(note="가"*161),
+                    dict(revision=1),dict(book=str(uuid4()))):
+            with self.assertRaises(erp.Invalid):
+                self.write("book_profile", **dict(data, **bad))
+        uid = str(uuid4())
+        self.write("book_profile", request=uid, **data)
+        self.assertTrue(self.write("book_profile", request=uid, **data)["duplicate"])
+        for bad in (dict(book=other),dict(bookNo=308),dict(revision=1)):
+            with self.assertRaises(erp.Invalid):
+                self.write("book_profile", **dict(data, **bad))
+        self.write("book_profile", **dict(data, revision=1, note="수정"))
+        b = next(b for b in self.ledger_state()["books"] if str(b["id"])==key)
+        self.assertEqual((b["profile"]["revision"], b["profile"]["note"], b["balance"]),(2,"수정","12345"))
+        self.assertNotIn("가상 입출금", str(self.state()))
 
     def entry(self, kind, post=True, **values):
         key = str(uuid4())

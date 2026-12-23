@@ -15,7 +15,7 @@ STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx", "mov
 LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "renew_items",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips",
-           "private_item", "item_profile", "party_profile", "copy_party"}
+           "private_item", "item_profile", "party_profile", "copy_party", "book_profile"}
 OPERATIONS = {
     **dict.fromkeys(LEDGER_READ, "erp_finance_view"),
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
@@ -211,6 +211,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op in ("item_category", "item_profile"):
         # Serialize category retirement with assignment, including updates from older clients.
         db.execute("SELECT pg_advisory_xact_lock(14001, 3)")
+    if op == "book_profile":
+        db.execute("SELECT pg_advisory_xact_lock(14001, 4)")
     new = db.execute("""
         INSERT INTO erp.action(id,actor,operation,payload) VALUES (%s,%s,%s,%s)
         ON CONFLICT DO NOTHING RETURNING id""", (uid, actor, op, Jsonb(data))).fetchone()

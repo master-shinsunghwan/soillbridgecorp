@@ -379,6 +379,35 @@ def validate_item_category(db, uid, data):
         raise Invalid("변경한 내용이 없습니다.")
 
 
+def book_profiles(db, skip=None):
+    rows = db.execute("""SELECT DISTINCT ON (book)
+        (payload->>'book')::uuid AS book, (payload->>'bookNo')::int AS book_no,
+        (payload->>'revision')::int+1 AS revision, payload->>'manager' AS manager,
+        payload->>'note' AS note, created_at AS modified
+        FROM erp.action WHERE operation='book_profile' AND (%s::uuid IS NULL OR id<>%s)
+        ORDER BY book, revision DESC""", (skip, skip)).fetchall()
+    return {r["book"]: r for r in rows}
+
+
+def validate_book_profile(db, uid, data):
+    book = ident(data, "book")
+    get(db, "SELECT id FROM erp.cash_book WHERE id=%s", (book,))
+    code = data.get("bookNo")
+    if type(code) is not int or not 1 <= code <= 99999999:
+        raise Invalid("장부 번호는 1~99,999,999의 정수로 입력하세요.")
+    manager, note = text(data, "manager", 40, True), text(data, "note", 160, True)
+    if manager != data.get("manager") or note != data.get("note"):
+        raise Invalid("담당자와 참고사항을 다시 확인하세요.")
+    profiles = book_profiles(db, uid)
+    current = profiles.get(book)
+    if number(data, "revision", 0) != (current["revision"] if current else 0):
+        raise Invalid("장부 정보가 변경되었습니다. 다시 조회하세요.")
+    if any(k != book and p["book_no"] == code for k,p in profiles.items()):
+        raise Invalid("이미 등록한 장부 번호입니다. 다른 번호를 입력하세요.")
+    if current and (code, manager, note) == (current["book_no"], current["manager"], current["note"]):
+        raise Invalid("변경한 내용이 없습니다.")
+
+
 def grade_values(data):
     grades = data.get("grades")
     if grades is None:
@@ -805,6 +834,8 @@ def apply(db, uid, data, *, stock_allowed=True):
         save_private_item(db, uid, data)
     elif op == "item_profile":
         save_item_profile(db, uid, data)
+    elif op == "book_profile":
+        validate_book_profile(db, uid, data)
     elif op == "collection_plan":
         save_plan(db, uid, data)
     elif op == "payment_terms":
@@ -1046,6 +1077,9 @@ def read(db):
         SELECT b.*, (b.opening + coalesce(sum(a.cash),0))::text AS balance
         FROM erp.cash_book b LEFT JOIN erp.ledger_activity a ON b.id=a.book_id
         GROUP BY b.id ORDER BY b.name""").fetchall()
+    profiles = book_profiles(db)
+    for book in books:
+        book["profile"] = profiles.get(book["id"])
     from workhub_bank import attach
     attach(db, books)
     entries = db.execute("""

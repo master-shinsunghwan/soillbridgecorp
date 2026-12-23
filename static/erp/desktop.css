@@ -542,6 +542,12 @@
  #tradePreview.dailyReport p{color:black;font-size:9pt}
 }
 #dayPick{color:var(--green);font-weight:700}
+#cashBookInfo{width:min(520px,96vw)}
+#cashBookInfo .bookFields{display:grid;gap:12px;padding:14px}
+#cashBookInfo label{display:grid;grid-template-columns:86px minmax(0,1fr);align-items:center;margin:0}
+#cashBookInfo :is(input,select){width:100%;min-width:0;margin:0}
+#cashBookInfo :is(p,small){line-height:1.6;overflow-wrap:anywhere}
+#cashBookInfo [role=alert]{color:var(--red);font-weight:600}
 .ledgerPicker .pickerFields{display:flex;gap:12px;padding:12px}
 .ledgerPicker .pickerFields label{display:block;min-width:0;flex:1;margin:0}
 .ledgerPicker .pickerFields input{width:100%;min-width:0}
