@@ -1,0 +1,212 @@
+const el=id=>document.getElementById(id);
+const won=value=>BigInt(value).toLocaleString("ko-KR")+"원";
+const kst=value=>new Date(Date.parse(value)+32400000).toISOString().slice(0,16).replace("T"," ");
+const titles={sales:"거래명세서",notice:"미수금 안내장"};
+const requestId=()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+function add(parent,tag,text="",style=""){
+  const node=document.createElement(tag);
+  node.textContent=text;
+  node.className=style;
+  parent.append(node);
+  return node;
+}
+function input(parent,title,limit){
+  const field=add(add(parent,"label",title),"input");
+  field.maxLength=limit;
+  return field;
+}
+
+export function message(doc,channel){
+  const sales=doc.kind==="sales";
+  const title=titles[doc.kind];
+  const period=sales?doc.start+" ~ "+doc.end:doc.end+" 기준";
+  const total=(sales?"거래 합계 ":"미수금 ")+won(doc.total);
+  const detail=sales?"품목별 내역을 확인해 주세요.":"이미 입금하셨다면 담당자에게 알려주세요.";
+  return (channel==="email"?"제목　[소일브릿지] "+title+" · "+period+"\n\n":"[소일브릿지] "+title+"\n")+
+    doc.name+" 담당자님, 안녕하세요.\n"+period+"\n"+total+"\n"+detail+(doc.note?"\n"+doc.note:"")+
+    (channel==="email"?"\n\n감사합니다.\n소일브릿지 드림":"");
+}
+
+function sheet(parent,doc,version){
+  const sale=doc.kind==="sales";
+  const paper=add(parent,"article");
+  add(paper,"strong","SOILBRIDGE");
+  const heading=add(paper,"div","","docCaption");
+  add(heading,"h4",titles[doc.kind]);
+  add(heading,"span",version?"보관본 "+version.revision+"차":"현재 내역");
+  const who=add(paper,"div","","docCaption");
+  add(who,"b",doc.name+" 귀중");
+  add(who,"span",sale?doc.start+" ~ "+doc.end:doc.end+" 기준");
+  const headers=sale?["거래일","전표번호","구분 / 품목","수량","단가","공급가액","세액","합계"]:
+    ["거래일","전표번호","결제일","상태","매출액","반품·수금","미수금"];
+  const table=add(add(paper,"div","","baljuScroll"),"table");
+  const head=add(add(table,"thead"),"tr");
+  headers.forEach((name,i)=>add(head,"th",name,i>=(sale?3:4)?"num":""));
+  const body=add(table,"tbody");
+  for(const line of doc.lines){
+    const tr=add(body,"tr");
+    const row=sale?[line.day,line.ref,line.label+" · "+line.item,line.qty,line.price,line.amount-line.tax,line.tax,line.amount]:
+      [line.day,line.ref,line.due,line.label,line.gross,line.applied,line.amount];
+    row.forEach((value,i)=>{
+      const numeric=typeof value==="number";
+      add(tr,"td",numeric?value.toLocaleString("ko-KR"):value,numeric?"num":"").dataset.label=headers[i];
+    });
+  }
+  add(paper,"p",sale?"공급가액 "+won(BigInt(doc.total)-BigInt(doc.tax))+"　세액 "+won(doc.tax)+"　합계 "+won(doc.total):
+    "기한 경과 "+won(doc.late)+"　미수금 합계 "+won(doc.total),"docTotal");
+  if(doc.note)add(paper,"p",doc.note);
+  add(paper,"small",sale?"확정 매출·반품·취소 기준 · 수금 제외 · 품목 없는 매출은 수기 매출로 표기":"확정 수금·반품 반영 · 결제일 미설정 건도 포함");
+  if(version)add(paper,"small","내부 보관 사유　"+version.reason+" · "+kst(version.created_at)+" · 담당자 #"+version.actor);
+  return paper;
+}
+
+export function documents(db,view,api){
+  const dialog=el("docsDialog"),form=el("docsFilter"),f=form.elements;
+  const bar=el("docsBar"),picker=el("docsParty"),versions=el("docsVersion");
+  const status=el("docsStatus"),out=el("docsBody"),zip=el("docsZip");
+  const today=db.asOf.slice(0,10),write=db.permissions.includes("erp_finance_write");
+  let result,query,busy=false;
+  function reset(){
+    result=null;out.replaceChildren();bar.hidden=true;
+    picker.replaceChildren();versions.replaceChildren();
+    status.setAttribute("role","status");
+    status.textContent=f.kind.value==="notice"?"오늘은 현재 미수금, 이전 날짜는 해당 날짜에 보관한 안내장만 조회합니다.":"기간과 거래처를 선택하고 조회하세요.";
+  }
+  async function run(task){
+    if(busy)return;
+    busy=true;
+    const controls=dialog.querySelectorAll("button:enabled,select:enabled,input:enabled");
+    controls.forEach(c=>c.disabled=true);
+    dialog.oncancel=e=>e.preventDefault();
+    try{await task();}
+    catch(err){status.setAttribute("role","alert");status.textContent=err.message;status.scrollIntoView({block:"nearest"});}
+    finally{controls.forEach(c=>c.disabled=false);dialog.oncancel=null;busy=false;}
+  }
+  async function download(op,doc,revision,print=false){
+    const win=print?window.open("about:blank","_blank"):null;
+    if(print&&!win)throw Error("인쇄 창을 열 수 없습니다. PDF를 저장한 뒤 인쇄하세요.");
+    if(win)win.opener=null;
+    try{
+      const data=op==="document_zip"?{...query,op,batch:result.batch}:
+        {...query,op,party:doc.party,stamp:doc.stamp,revisionId:revision?.id};
+      const res=await fetch("/api/erp",{method:"POST",redirect:"error",headers:{"Content-Type":"application/json","X-Workhub-ERP":"1"},
+        body:JSON.stringify(data)});
+      if(!res.ok)throw Error((await res.json()).error);
+      const file=await res.blob();
+      if(file.type!==(doc?"application/pdf":"application/zip"))throw Error("파일 형식을 확인하세요.");
+      const url=URL.createObjectURL(file);
+      if(print)win.location.replace(url);
+      else{
+        const a=document.createElement("a");
+        a.href=url;
+        a.download=(doc?doc.name+"_"+doc.code+"_":"거래처별_")+titles[query.kind]+"_"+query.to+
+          (revision?"_"+revision.revision+"차":"")+(doc?".pdf":".zip");
+        a.click();
+      }
+      setTimeout(()=>URL.revokeObjectURL(url),120000);
+    }catch(error){win?.close();throw error;}
+  }
+  async function load(prefer="",saved=""){
+    reset();
+    const end=f.to.value;
+    query={actor:db.actor,kind:f.kind.value,from:f.kind.value==="sales"?f.from.value:end,to:end,party:f.party.value};
+    result=await api({...query,op:"document_list"});
+    const choices=new Map();
+    for(const doc of [...result.documents,...result.history.map(v=>v.document)]){
+      if(!choices.has(doc.party))choices.set(doc.party,doc);
+    }
+    if(!choices.size){status.textContent="해당 조건의 내역이나 보관본이 없습니다.";return;}
+    for(const doc of choices.values())picker.add(new Option(doc.name+" · "+doc.code,doc.party));
+    if(choices.has(prefer))picker.value=prefer;
+    bar.hidden=false;
+    zip.hidden=!result.documents.length||result.documents.length>30;
+    status.textContent="현재 문서 "+result.documents.length+"건 · 보관본 "+result.history.length+
+      "건　일괄 ZIP은 현재 내역만 거래처별 PDF로 저장합니다. 최대 30곳 · 외부 미발송";
+    choose(saved);
+  }
+  function choose(saved=""){
+    const pid=picker.value;
+    const doc=result.documents.find(d=>d.party===pid);
+    const history=result.history.filter(h=>h.party_id===pid);
+    versions.replaceChildren();
+    if(doc)versions.add(new Option("현재 내역",""));
+    for(const v of history)versions.add(new Option(v.revision+"차 · "+kst(v.created_at),v.id));
+    if(saved&&history.some(h=>h.id===saved))versions.value=saved;
+    versions.onchange=()=>display(doc,history);
+    display(doc,history);
+  }
+  function display(current,history){
+    out.replaceChildren();
+    const revision=history.find(h=>h.id===versions.value),last=history[0];
+    const doc=revision?.document||current;
+    const paper=sheet(out,doc,revision);
+    const actions=add(paper,"div","","docActions");
+    add(actions,"button","PDF 저장","primary").onclick=()=>run(()=>download("document_pdf",doc,revision));
+    add(actions,"button","인쇄용 PDF 열기").onclick=()=>run(()=>download("document_pdf",doc,revision,true));
+    const edit=add(out,"div","","docEdit");
+    const base={...query,party:doc.party,version:last?.revision||0,stamp:doc.stamp};
+    if(!revision&&write){
+      add(edit,"h3",last?"정정본 보관":"최초본 보관");
+      const note=input(edit,"거래처에 표시할 문구 (선택)",120);
+      note.value=last?.document.note||"";
+      const reason=last?input(edit,"내부 정정 사유 (필수)",160):null;
+      add(edit,"small","표시 문구는 저장한 보관본의 PDF와 발송 문안에만 들어갑니다.");
+      add(edit,"button",last?"정정본 보관":"최초본 보관","primary").onclick=()=>run(async()=>{
+        const request=requestId();
+        await api({...base,op:"save_document",request,note:note.value,reason:reason?.value||""});
+        await load(doc.party,request);
+      });
+    }
+    const recent=revision&&revision===last&&current?.stamp===doc.stamp;
+    if(revision&&!recent)add(edit,"p","과거 보관본입니다. 최신 내역을 확인하세요.","baljuWarning");
+    add(edit,"h3","발송 미리보기 · 미발송");
+    const channel=add(edit,"select");
+    channel.setAttribute("aria-label","발송 채널");
+    channel.add(new Option("이메일","email"));channel.add(new Option("카카오톡","kakao"));
+    const copy=add(edit,"div","","docCopy"),events=add(edit,"div");
+    channel.onchange=()=>{
+      events.replaceChildren();
+      copy.textContent=message(doc,channel.value);
+      const log=(revision?.previews||[]).filter(e=>e.channel===channel.value);
+      if(recent&&write){
+        const reason=log.length?input(events,"재발송 검토 사유 (필수)",160):null;
+        add(events,"button",log.length?"재발송 미리보기 기록":"발송 미리보기 기록").onclick=()=>run(async()=>{
+          const selected=channel.value;
+          await api({...base,op:"save_preview",request:requestId(),revisionId:revision.id,channel:selected,
+            count:log.length,reason:reason?.value||""});
+          await load(doc.party,revision.id);
+          const next=out.querySelector(".docEdit select");
+          next.value=selected;next.onchange();
+        });
+      }
+      add(events,"small",revision?"선택 채널 미리보기 "+log.length+"회 · 실제 발송 없음":"보관 후 미리보기 이력을 기록할 수 있습니다.");
+      for(const event of log)add(events,"p",kst(event.at)+" · #"+event.actor+" · "+event.reason);
+    };
+    channel.onchange();
+  }
+  f.party.replaceChildren(new Option("전체 거래처",""));
+  for(const p of db.parties)f.party.add(new Option(p.name+" · "+p.code,p.id));
+  f.party.value=view.scope||"";
+  f.from.max=f.to.max=today;
+  f.from.value=view.from||today.slice(0,8)+"01";f.to.value=view.to||today;
+  f.kind.value="sales";
+  function mode(){
+    const notice=f.kind.value==="notice";
+    el("docsFrom").hidden=f.from.disabled=notice;
+    el("docsEnd").textContent=notice?"기준일":"종료일";
+    if(notice)f.to.value=today;
+    reset();
+  }
+  f.kind.onchange=mode;
+  form.oninput=reset;
+  form.onsubmit=e=>{e.preventDefault();run(()=>load());};
+  picker.onchange=()=>choose();
+  zip.onclick=()=>run(()=>download("document_zip"));
+  el("docsClose").onclick=()=>dialog.close();
+  dialog.onclose=()=>{
+    reset();f.party.replaceChildren();status.textContent="";
+    f.kind.onchange=form.oninput=form.onsubmit=picker.onchange=versions.onchange=zip.onclick=dialog.onclose=null;
+  };
+  mode();dialog.showModal();
+  if(form.checkValidity())run(()=>load());
+}

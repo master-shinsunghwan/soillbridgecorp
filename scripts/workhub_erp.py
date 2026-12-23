@@ -8,9 +8,11 @@ from uuid import UUID
 
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
-FINANCE = {"cash_book", "draft", "post", "discard", "reverse", "archive_statement",
+DOCUMENT_READ = {"document_list", "document_pdf", "document_zip"}
+FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms"}
 OPERATIONS = {
+    **dict.fromkeys(DOCUMENT_READ, "erp_finance_view"),
     **dict.fromkeys(FINANCE, "erp_finance_write"),
     "party": "erp_manage", "sku": "erp_manage", "receive": "erp_manage",
     "approve": "erp_manage", "release": "erp_manage", "reserve": "erp_manage",
@@ -38,7 +40,7 @@ def install():
     with connect() as db:
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
                      "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql",
-                     "009_collections.sql"):
+                     "009_collections.sql", "010_documents.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -48,8 +50,11 @@ def preflight():
         raise Invalid("ERP 전용 DB 설정이 없습니다.")
     import workhub_balju
     import workhub_ledger
+    import workhub_documents
+    import pymupdf
     assets = [ROOT / "erp" / "index.html"] + [ROOT.parent / "static" / "erp" / name for name in
-              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js", "bank.js", "collections.js")]
+              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js", "bank.js",
+               "collections.js", "documents.js", "documents.css")]
     if any(not f.is_file() or not f.stat().st_size for f in assets):
         raise Invalid("ERP 화면 파일이 누락되었습니다.")
     with connect() as db:
@@ -62,7 +67,7 @@ def preflight():
             e.receipt_group,v.available,f.moved_on,a.cash,r.document FROM erp.ledger_entry e,erp.stock v,
             erp.fulfilment f,erp.ledger_activity a,erp.statement_revision r LIMIT 0""")
         for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move",
-                     "cash_book","ledger_entry","statement_revision","payment_terms"):
+                     "cash_book","ledger_entry","statement_revision","payment_terms","party_document","message_preview"):
             perms = db.execute("""SELECT has_table_privilege(%s,'SELECT') AS read,
                 has_table_privilege(%s,'INSERT') AS write,has_table_privilege(%s,'UPDATE') AS modify,
                 has_table_privilege(%s,'DELETE') AS remove""", ("erp."+name,)*4).fetchone()
@@ -150,7 +155,7 @@ def snapshot(db, permissions=("erp_view",)):
 def mutate(db, actor, data):
     from psycopg.types.json import Jsonb
     op = data["op"]
-    if op not in OPERATIONS:
+    if op not in OPERATIONS or op in DOCUMENT_READ:
         raise Invalid("지원하지 않는 업무입니다.")
     uid = ident(data, "request")
     new = db.execute("""
@@ -161,6 +166,9 @@ def mutate(db, actor, data):
         if old["actor"] != actor or old["payload"] != data:
             raise Invalid("기존 요청과 내용이 다릅니다. 처리 결과를 먼저 확인하세요.")
         return {"duplicate": True}
+    if op in ("save_document", "save_preview"):
+        import workhub_documents
+        return workhub_documents.save(db, uid, data)
     if op in FINANCE:
         import workhub_ledger
         return workhub_ledger.apply(db, uid, data)
@@ -306,6 +314,8 @@ def handle(handler, user, post=False):
                 raise Invalid("로그인 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
             op = data["op"]
             required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
+            if op in DOCUMENT_READ:
+                required = {"erp_finance_view"}
             if op == "draft" and "movement" in data:
                 required.add("erp_view")
             if op == "party" and {"erp_finance_view","erp_finance_write"} <= rights:
@@ -313,8 +323,18 @@ def handle(handler, user, post=False):
             if not required <= rights:
                 handler.send_json({"error": "이 작업을 처리할 권한이 없습니다."}, 403)
                 return
-            with connect() as db:
-                result = mutate(db, int(user["id"]), data)
+            if op in DOCUMENT_READ:
+                import workhub_documents as docs
+                with connect() as db:
+                    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                    result = docs.read(db, data)
+                if op != "document_list":
+                    body, mime, filename = docs.export(result, data)
+                    handler.send_bytes(body, mime, download_name=filename)
+                    return
+            else:
+                with connect() as db:
+                    result = mutate(db, int(user["id"]), data)
         else:
             with connect() as db:
                 result = snapshot(db, rights)

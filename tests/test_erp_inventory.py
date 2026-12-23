@@ -188,6 +188,107 @@ class Inventory(unittest.TestCase):
         self.assertEqual(amounts(), (21000,82000,102000))
         self.quantity(100,0,0,100)
 
+    def document_list(self, data):
+        from workhub_documents import read
+        with erp.connect() as db:
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            return read(db, dict(data,op="document_list"))
+
+    def test_document_revisions(self):
+        sale = self.entry("sale",memo="내부 전용 메모")
+        query = {"from":"2026-02-01", "to":"2026-02-28", "kind":"sales","party":self.part}
+        doc = self.document_list(query)["documents"][0]
+        self.assertEqual(doc["total"],"132000")
+        self.assertNotIn("내부 전용",str(doc))
+        key = str(uuid4())
+        save = dict(query,stamp=doc["stamp"],version=0)
+        self.write("save_document",request=key,**save)
+        save.update(version=1)
+        with self.assertRaises(erp.Invalid):
+            self.write("save_document",reason="중복",**save)
+        preview = dict(save,revisionId=key,channel="email",count=0)
+        self.write("save_preview",**preview)
+        with self.assertRaises(erp.Invalid):
+            self.write("save_preview",**preview)
+        preview["count"] = 1
+        with self.assertRaises(erp.Invalid):
+            self.write("save_preview",**preview)
+        self.write("save_preview",reason="재검토",**preview)
+        self.entry("sale_return",target=sale,qty=2,tax=2000)
+        with self.assertRaises(erp.Invalid):
+            self.write("save_preview",**dict(preview,count=0,channel="kakao"))
+        with self.assertRaises(erp.Invalid):
+            self.write("save_document",reason="변경 전",**save)
+        updated = self.document_list(query)["documents"][0]
+        self.assertEqual(updated["total"],"110000")
+        self.write("save_document",reason="반품",**dict(save,stamp=updated["stamp"]))
+        history = self.document_list(query)["history"]
+        self.assertEqual([r["document"]["total"] for r in history],["110000","132000"])
+        self.assertEqual(len(history[1]["previews"]),2)
+        self.quantity(100,0,0,100)
+
+    def test_notice_and_export(self):
+        from workhub_documents import read, export
+        import pymupdf
+        from io import BytesIO
+        from zipfile import ZipFile
+        book = self.book()
+        sale = self.entry("sale")
+        self.entry("receipt",target=sale,book=book,price=32000)
+        self.entry("receipt",False,target=sale,book=book,price=5000)
+        self.write("payment_terms",party=self.part,side="sale",revision=0,rule="next",value=31)
+        day = str(datetime.now(erp.KST).date())
+        query = {"from":day,"to":day,"kind":"notice","party":self.part}
+        doc = self.document_list(query)["documents"][0]
+        self.assertEqual((doc["total"],doc["lines"][0]["due"]),("100000","2026-03-31"))
+        key = str(uuid4())
+        self.write("save_document",request=key,version=0,stamp=doc["stamp"],**query)
+        self.entry("receipt",target=sale,book=book,price=100000)
+        self.assertEqual(self.document_list(query)["documents"],[])
+        with self.assertRaises(erp.Invalid):
+            self.write("save_preview",revisionId=key,version=1,stamp=doc["stamp"],channel="kakao",count=0,**query)
+        period = {"from":"2026-02-01","to":"2026-02-01","kind":"sales","party":self.part}
+        snapshot = self.document_list(period)
+        batch = dict(period,op="document_zip",batch=snapshot["batch"])
+        with erp.connect() as db:
+            docs = read(db,batch)
+        with self.assertRaises(erp.Invalid):
+            export(docs,dict(batch,batch="changed"))
+        data,mime,_ = export(docs,batch)
+        self.assertEqual(mime,"application/zip")
+        with ZipFile(BytesIO(data)) as archive:
+            self.assertEqual(len(archive.namelist()),1)
+            with pymupdf.open(stream=archive.read(archive.namelist()[0]),filetype="pdf") as pdf:
+                self.assertIn("132,000",pdf[0].get_text())
+                self.assertIn("거래명세서",pdf[0].get_text())
+
+    def test_separate_party_pdfs(self):
+        from workhub_documents import read, export, due
+        from datetime import date
+        import pymupdf
+        from io import BytesIO
+        from zipfile import ZipFile
+        self.assertEqual(due(date(2026,1,31),"next",31),date(2026,2,28))
+        self.assertEqual(due(date(2024,1,1),"next",31),date(2024,2,29))
+        self.write("party",code=self.code+"2",name="가상상사")
+        other = str(next(p["id"] for p in self.state()["parties"] if p["code"]==self.code.upper()+"2"))
+        self.entry("sale",date="2026-01-07",memo="비공개 적요")
+        self.entry("sale",party=other,date="2026-01-07",qty=1,price=5000,tax=0)
+        query = {"from":"2026-01-07","to":"2026-01-07","kind":"sales","op":"document_zip"}
+        snapshot = self.document_list(query)
+        with erp.connect() as db:
+            docs = read(db,query)
+        content,_,_ = export(docs,dict(query,batch=snapshot["batch"]))
+        with ZipFile(BytesIO(content)) as z:
+            self.assertEqual(len(z.namelist()),2)
+            for name in z.namelist():
+                with pymupdf.open(stream=z.read(name),filetype="pdf") as pdf:
+                    content = pdf[0].get_text()
+                    self.assertNotIn("비공개",content)
+                    self.assertEqual("가상상사" in content,"가상상사" in name)
+                    self.assertEqual("다온유통" in content,"다온유통" in name)
+                    self.assertEqual("132,000" in content,"다온유통" in name)
+
     def test_payment_terms(self):
         rule = dict(party=self.part, side="sale", rule="next", value=31, revision=0)
         for bad in (dict(value=0),dict(rule="days",value=366),dict(side="receipt"),dict(revision=3)):

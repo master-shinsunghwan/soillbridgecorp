@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>소일브릿지 ERP</title>
 <link rel="stylesheet" href="/static/erp/main.css">
+<link rel="stylesheet" href="/static/erp/documents.css">
 <script type="module" src="/static/erp/main.js"></script>
 </head>
 <body>
@@ -54,6 +55,26 @@
 <div class="buttons"><button type="button" id="compareClose">닫기</button><button type="submit" class="primary">합계·상세 대조</button></div>
 </form></dialog>
 <dialog id="reportDialog" aria-labelledby="reportTitle"></dialog>
+<dialog id="docsDialog" aria-labelledby="docsTitle">
+<h2 id="docsTitle">거래명세서 · 미수금 안내장</h2>
+<section>
+<form id="docsFilter" autocomplete="off">
+<label>문서<select name="kind"><option value="sales">거래명세서</option><option value="notice">미수금 안내장</option></select></label>
+<label>거래처<select name="party"></select></label>
+<label id="docsFrom">시작일<input type="date" name="from" required></label>
+<label><span id="docsEnd">종료일</span><input type="date" name="to" required></label>
+<button class="primary" id="docsLoad">조회</button>
+</form>
+<p id="docsStatus" role="status"></p>
+<div id="docsBar" hidden>
+<select id="docsParty" aria-label="문서 선택"></select>
+<select id="docsVersion" aria-label="보관본 선택"></select>
+<button id="docsZip">현재 내역 일괄 ZIP</button>
+</div>
+<div id="docsBody"></div>
+</section>
+<div class="buttons"><button id="docsClose">닫기</button></div>
+</dialog>
 <dialog id="bankDialog" aria-labelledby="bankTitle">
 <h2 id="bankTitle">통장 대조 · 수금 및 지급</h2>
 <section>
