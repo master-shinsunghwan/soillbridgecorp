@@ -467,7 +467,7 @@ function printRegister(selected){
   modal.showModal();
 }
 
-export function statementRegister(db,view,api,refresh){
+export function statementRegister(db,view,api,refresh,ledgerRows=null){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),write=db.permissions.includes("erp_finance_write");
   modal.id="statementRegister";
@@ -496,7 +496,12 @@ export function statementRegister(db,view,api,refresh){
   if(f.party.selectedIndex<0)f.party.value="";
   f.from.value=view.from||"";
   f.to.value=view.to||"";
-  const rows=statementRegisterRows(db.finance);
+  const rows=ledgerRows??statementRegisterRows(db.finance);
+  if(ledgerRows){
+    modal.querySelector("h2").textContent="거래처원장 · 조회 매출 명세서";
+    modal.querySelector("section p").textContent="원장에서 조회한 매출만 표시합니다. 기간 밖의 확정 반입도 포함됩니다. 보관 상태를 확인하고 건별 또는 합산해 미리보세요. 실제 발송은 하지 않습니다.";
+    f.party.disabled=true;
+  }
   let shown=[],chosen=new Set(),all,print,groupPrint,registerPrint,excel,busy=false;
   function tick(){
     const available=shown.filter(r=>!r.sheet.canceled);
@@ -527,6 +532,10 @@ export function statementRegister(db,view,api,refresh){
       if(selected.length)printStatement(selected.map(r=>r.sheet),{},db.actor);
     };
     groupPrint=add(footer,"button","거래처별 집계 인쇄");
+    if(ledgerRows){
+      print.textContent="선택자료 건별로";
+      groupPrint.textContent="선택자료 하나로";
+    }
     groupPrint.onclick=()=>{
       const documents=groupedStatements(shown.filter(r=>chosen.has(r)));
       if(!documents.length){
@@ -594,12 +603,18 @@ export function statementRegister(db,view,api,refresh){
   form.onreset=e=>{
     e.preventDefault();
     f.from.value=f.to.value=f.query.value=f.party.value=f.state.value="";
+    if(ledgerRows){
+      f.party.value=view.scope;
+      f.from.value=view.from||"";
+      f.to.value=view.to||"";
+    }
     render();
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   render();
+  if(ledgerRows&&write&&!all.disabled)all.click();
   modal.showModal();
 }
 

@@ -2,7 +2,7 @@ import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
 import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter} from "./desktop.js";
 import {openClosing} from "./closing.js";
-import {statement,statementRegister} from "./reports.js";
+import {statement,statementRegister,journalStatementRows} from "./reports.js";
 import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
@@ -1510,6 +1510,11 @@ export function ledgerUI({refresh,api,openParty}) {
     $("finList").querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")
       ?.scrollIntoView({block:"nearest"});
   }
+  function linkedStatementSale(row){
+    if(!row||row.factor!==1||row.state!=="posted"||row.reversal_id||!["sale","sale_return"].includes(row.kind))return;
+    const sale=entries.get(row.kind==="sale"?row.id:row.target_id);
+    if(sale?.kind==="sale"&&sale.state==="posted"&&!sale.reversal_id&&sale.party_id===row.party_id)return sale;
+  }
   function choose(index){
     selected=rows[index];
     const out=$("finDetail");
@@ -1561,6 +1566,7 @@ export function ledgerUI({refresh,api,openParty}) {
       }
     }
     if(r.kind==="sale"&&r.state==="posted"&&!r.reversal_id)actions=btn("statement","거래명세서 보기")+actions;
+    if(r.kind==="sale_return"&&linkedStatementSale(r))actions=btn("originalStatement","원매출 명세서 보기")+actions;
     if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
     actions+=btn("history","전표 이력");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
@@ -1659,6 +1665,21 @@ export function ledgerUI({refresh,api,openParty}) {
     const close=controls.querySelector("button");
     close.insertAdjacentHTML("afterend",'<button type="button" data-xlsx>엑셀 저장</button>');
     const download=controls.querySelector("[data-xlsx]");
+    const periodStatements=singleParty&&title.trade_side!=="purchase"&&canWrite()?document.createElement("button"):null;
+    const focused=selected,original=linkedStatementSale(focused);
+    const currentStatement=original?document.createElement("button"):null;
+    if(currentStatement){
+      currentStatement.type="button";
+      currentStatement.textContent="해당 거래명세표";
+      currentStatement.title=original.reference;
+      currentStatement.onclick=()=>{preview.close();statement(db,original,api,refresh);};
+      controls.append(currentStatement);
+    }
+    if(periodStatements){
+      periodStatements.type="button";
+      periodStatements.dataset.ledgerStatements="";
+      controls.append(periodStatements);
+    }
     const progress=document.createElement("small");
     progress.setAttribute("role","status");
     const categories=reportCategoryFilter(controls,current,draw);
@@ -1668,6 +1689,21 @@ export function ledgerUI({refresh,api,openParty}) {
       memoMode.disabled=!detail;
       const {filtered,condition}=categories();
       const data=item?filtered.filter(r=>products.has(r.sku_id)):filtered;
+      if(currentStatement)currentStatement.disabled=!data.includes(focused)||pending;
+      if(periodStatements){
+        const sales=data.filter(r=>r.kind==="sale"&&r.factor===1&&!entries.get(r.id)?.reversal_id);
+        periodStatements.textContent="조회 매출 명세서 "+sales.length+"건";
+        periodStatements.disabled=!sales.length||pending;
+        periodStatements.onclick=()=>{
+          const selected=journalStatementRows(db.finance,sales);
+          if(!selected.length||selected.some(r=>r.sale.party_id!==title.id)){
+            progress.textContent="조회한 매출과 거래처를 다시 확인하세요.";
+            return;
+          }
+          preview.close();
+          statementRegister(db,view,api,refresh,selected);
+        };
+      }
       download.disabled=pending||!data.length||data.length>300||!(detail||simple);
       progress.textContent=!(detail||simple)?"엑셀 저장은 자세히·간단히 양식에서 지원합니다.":
         data.length>300?"엑셀은 300건까지 지원합니다. 조회 기간이나 범주를 좁혀 주세요.":
@@ -1830,6 +1866,11 @@ export function ledgerUI({refresh,api,openParty}) {
     if(op==="balju")return balju.open();
     if(op==="compare")return openComparison();
     if(op==="statement")return statement(db,selected,api,refresh);
+    if(op==="originalStatement"){
+      const sale=linkedStatementSale(selected);
+      if(sale)return statement(db,sale,api,refresh);
+      return;
+    }
     if(!canWrite()||dialog.open) return;
     if(op==="quickTrade"||op==="favorite"){
       if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
