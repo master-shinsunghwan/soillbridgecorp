@@ -1020,6 +1020,55 @@ export function inOutStatus(db,view,source,focused){
   modal.showModal();
 }
 
+function arrangeJournal(data,apply){
+  const modal=document.createElement("dialog"),rows=data.slice();
+  modal.className="ledgerPicker";
+  modal.id="journalOrder";
+  modal.setAttribute("aria-label","거래내역 출력순서 바꾸기");
+  modal.innerHTML=`<h2>거래내역 출력순서 바꾸기</h2>
+    <p>이번 인쇄와 엑셀에만 적용합니다. 조회 조건이나 정렬을 바꾸면 초기화됩니다.</p>
+    <div class="pickerList"></div><p role="status"></p>
+    <div class="buttons"><button data-up>↑ 위로</button><button data-down>↓ 아래로</button>
+    <button data-cancel>닫기</button><button data-apply class="primary">확인</button></div>`;
+  const list=modal.querySelector(".pickerList"),up=modal.querySelector("[data-up]"),down=modal.querySelector("[data-down]");
+  list.innerHTML=rows.map(({entry:r,label,line,incoming,outgoing,detail})=>
+    `<button type="button" aria-pressed="false"><span>${esc(line[0])} · ${esc(label)} · ${esc(line[2])}
+      <br>${esc(r.reference)}　${esc(line[4])}<br>금액 ${r.kind.endsWith("_credit")?esc(line[5]):fmt(incoming||outgoing)+"원"} · 세액 ${fmt(detail?.tax??(BigInt(r.tax||0)*(r.factor===-1?-1n:1n)))}원</span></button>`).join("");
+  let index=0;
+  function select(next){
+    list.children[index].setAttribute("aria-pressed","false");
+    index=next;
+    const active=list.children[index];
+    active.setAttribute("aria-pressed","true");
+    up.disabled=index===0;
+    down.disabled=index===rows.length-1;
+    modal.querySelector("[role=status]").textContent=`${rows.length}건 중 ${index+1}번째 · ${rows[index].entry.reference}`;
+    active.scrollIntoView({block:"nearest"});
+  }
+  function move(step){
+    const next=index+step;
+    if(next<0||next>=rows.length)return;
+    const active=list.children[index],other=list.children[next];
+    [rows[index],rows[next]]=[rows[next],rows[index]];
+    if(step<0)other.before(active);
+    else other.after(active);
+    active.setAttribute("aria-pressed","false");
+    select(next);
+  }
+  list.onclick=e=>{
+    const button=e.target.closest("button");
+    if(button)select([...list.children].indexOf(button));
+  };
+  up.onclick=()=>move(-1);
+  down.onclick=()=>move(1);
+  modal.querySelector("[data-cancel]").onclick=()=>modal.close();
+  modal.querySelector("[data-apply]").onclick=()=>{modal.close();apply(rows);};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  select(0);
+}
+
 export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,to}={}){
   if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
@@ -1044,18 +1093,27 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
     <label>인쇄 양식<select name="layout"><option value="list">한장에 모아서</option><option value="single">한장에 하나씩</option></select></label>
     <label><input name="detail" type="checkbox" checked>세부내역</label>
     <label><input name="total" type="checkbox" checked>소계함</label>
+    ${cash?"":'<button type="button" data-arrange>출력순서 변경</button><button type="button" data-reset-order disabled>순서 초기화</button>'}
     ${cash?"":'<button type="button" data-xlsx>엑셀 출력</button><small data-sheet-status role="status"></small>'}
     <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button>
     </form><div class="sheets"></div>`;
   const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
   const print=form.querySelector("[type=submit]");
   if(selected)f.scope.value="selected";
-  const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,draw);
+  let custom=null;
+  function resetOrder(){custom=null;draw();}
+  const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,resetOrder);
   function draw(){
     const q=Object.fromEntries(new FormData(form));
     const {filtered,condition}=categories();
-    const data=journalReportRows(filtered,products,q,current,checked,cash);
+    const data=custom??journalReportRows(filtered,products,q,current,checked,cash);
     if(!cash){
+      const arrange=form.querySelector("[data-arrange]"),reset=form.querySelector("[data-reset-order]");
+      arrange.disabled=data.length<2;
+      arrange.textContent=custom?"수동순서 변경":"출력순서 변경";
+      arrange.onclick=()=>arrangeJournal(data,next=>{custom=next;draw();});
+      reset.disabled=!custom;
+      reset.onclick=resetOrder;
       const download=form.querySelector("[data-xlsx]"),status=form.querySelector("[data-sheet-status]");
       const tooMany=data.length>300;
       status.textContent=tooMany?"엑셀은 300건까지 지원합니다. 기간이나 선택 범위를 줄이세요.":"엑셀은 소계 제외 · 최대 300건";
@@ -1092,14 +1150,17 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
           (note?`<tr class="printNote"><td colspan="${headers.length}">${esc(note)}</td></tr>`:"")+"</tbody>";
       }).join("");
       return `<section><h2>${title} · ${q.layout==="single"?"전표":"거래내역서"}</h2>
-        <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${part.length}건 · 원${condition}</p>
+        <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${part.length}건 · 원${custom?" · 수동순서":""}${condition}</p>
         <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
         ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${fmt(plus)}원　${cash?"출금":"출고출금"} ${fmt(minus)}원${cash?"　증감 "+fmt(plus-minus)+"원":""}</p>`:""}
         <small>${cash?"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
     }
     sheets.innerHTML=q.layout==="single"?data.map(r=>sheet([r])).join(""):sheet(data);
   }
-  form.onchange=e=>{if(e.target.name!=="categoryMode")draw();};
+  form.onchange=e=>{
+    if(["scope","kind","order"].includes(e.target.name))resetOrder();
+    else if(e.target.name!=="categoryMode")draw();
+  };
   form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
