@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
-import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
 {
@@ -438,6 +438,14 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS statement codes follow reordered rows and returns without rewriting archived data");
   assert.equal(groups[0].subtotal+groups[0].tax,1210n);
   assert.equal(groups[1].subtotal+groups[1].tax,880n);
+  const owed=(r,remaining)=>({...r,sale:{...r.sale,remaining}});
+  const toBill=[owed(early,450),owed(late,330)];
+  assert.deepEqual(selectedBill(toBill,[]),{due:780n,party:"가게",code:"S01"});
+  for(const bad of [[],[...toBill,rev],[...toBill,toBill[0]],[...toBill,owed(other,100)],
+    [owed(early,0)],[owed(early,881)],[owed(early,null)],[owed(early,-1)]])assert.ok(selectedBill(bad,[]).error);
+  assert.ok(selectedBill(toBill,[{target_id:"s",state:"draft"}]).error);
+  assert.equal(selectedBill(toBill,[{target_id:"s",state:"discarded"}]).due,780n);
+  console.log("PASS selected bills use remaining receivables and reject mixed parties and unsettled drafts");
   assert.deepEqual(groupedStatements([early,early]),[]);
   assert.deepEqual(groupedStatements([early,{...late,sale:{...late.sale,party_code:"S02"}}]),[]);
   assert.deepEqual(groupedStatements([rev,{...early,sale:{...early.sale,state:"draft"}}]),[]);

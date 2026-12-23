@@ -455,31 +455,71 @@ export function groupedStatements(selected){
   });
 }
 
-function printRegister(selected){
+// A request is for one customer. Never silently omit selected vouchers or
+// use the original invoice total when part of the amount has been settled.
+export function selectedBill(selected,entries){
+  const groups=groupedStatements(selected);
+  if(groups.length!==1||groups[0].period.count!==selected.length){
+    return {error:"같은 매출처 코드의 확정 매출만 중복 없이 선택하세요."};
+  }
+  const pending=new Set(entries.filter(e=>e.state==="draft").map(e=>e.target_id));
+  let due=0n;
+  for(const {sale,sheet} of selected){
+    if(pending.has(sale.id))return {error:sale.reference+" · 연결된 미확정 초안을 확인하세요."};
+    if(!Number.isSafeInteger(sale.remaining)||sale.remaining<=0||BigInt(sale.remaining)>sheet.subtotal+sheet.tax){
+      return {error:sale.reference+" · 현재 미수와 반품 반영 금액을 확인하세요. 완납된 전표는 선택에서 해제하세요."};
+    }
+    due+=BigInt(sale.remaining);
+  }
+  return {due,party:groups[0].party,code:groups[0].period.code};
+}
+
+function printRegister(selected,bill=null){
   if(document.getElementById("statementPrint"))return;
   const {valid,from,to,subtotal,tax,gross}=registerTotals(selected);
   if(!valid.length)return;
   const modal=document.createElement("dialog");
   modal.id="statementPrint";
-  modal.setAttribute("aria-label","거래명세서 대장 인쇄");
+  modal.setAttribute("aria-label",bill?"선택자료 청구서 미리보기":"거래명세서 대장 인쇄");
   const buttons=add(modal,"div");
   buttons.className="buttons";
+  if(bill){
+    const label=add(buttons,"label","청구서 작성일");
+    label.className="statementDate";
+    const date=add(label,"input");
+    date.type="date";date.name="billDate";date.required=true;
+    date.min="0001-01-01";date.max="9999-12-31";date.value=bill.day;
+    date.oninput=()=>{
+      const valid=date.validity.valid&&!!date.value;
+      print.disabled=!valid;
+      page.hidden=!valid;
+      stamp.textContent=valid?"작성일　"+date.value+"　·　"+bill.party+" 귀중　·　"+bill.code:"";
+    };
+  }
   add(buttons,"button","닫기").onclick=()=>modal.close();
-  add(buttons,"button","인쇄").onclick=()=>window.print();
+  const print=add(buttons,"button","인쇄");
+  print.onclick=()=>window.print();
   const page=add(modal,"section");
-  add(page,"h2","거래명세서 대장");
+  add(page,"h2",bill?"청구서 · 검토용":"거래명세서 대장");
+  const stamp=bill?add(page,"p"):null;
+  if(bill)buttons.querySelector("[name=billDate]").oninput();
   add(page,"p","소일브릿지　·　선택 매출일 "+from+(from===to?"":" ~ "+to)+"　·　"+valid.length+"건");
-  add(page,"p","조회 시점 확정 반품 반영 · 취소 전표 제외 · 보관 상태와 외부 발송 여부는 별개입니다.");
+  add(page,"p",bill?"조회 시점의 반품과 수금·차감을 반영한 선택 매출 기준입니다. 실제 발행·발송은 하지 않습니다.":
+    "조회 시점 확정 반품 반영 · 취소 전표 제외 · 보관 상태와 외부 발송 여부는 별개입니다.");
   const table=add(page,"table"),head=add(add(table,"thead"),"tr"),body=add(table,"tbody");
-  const headers=["매출일","전표번호","매출처 · 코드","보관 상태","공급가액","세액","합계","현재 미수"];
+  const headers=bill?["매출일","전표번호","공급가액","세액","합계","수금·차감","청구 잔액"]:
+    ["매출일","전표번호","매출처 · 코드","보관 상태","공급가액","세액","합계","현재 미수"];
   for(const h of headers)add(head,"th",h);
   for(const {sale,sheet,state} of valid){
     const tr=add(body,"tr");
-    const cells=[sale.trade_date,sale.reference,sheet.party+" · "+sale.party_code,state,
-      fmt(sheet.subtotal),fmt(sheet.tax),fmt(sheet.subtotal+sheet.tax),sale.remaining==null?"—":fmt(sale.remaining)];
+    const amount=sheet.subtotal+sheet.tax;
+    const cells=[sale.trade_date,sale.reference,...(bill?[]:[sheet.party+" · "+sale.party_code,state]),
+      fmt(sheet.subtotal),fmt(sheet.tax),fmt(amount),...(bill?[fmt(amount-BigInt(sale.remaining))]:[]),
+      sale.remaining==null?"—":fmt(sale.remaining)];
     cells.forEach((v,i)=>{add(tr,"td",v).dataset.label=headers[i];});
   }
   add(page,"h3","공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　합계 "+fmt(gross)+"원");
+  if(bill)add(page,"h3","수금·차감 "+fmt(gross-bill.due)+"원　청구 잔액 "+fmt(bill.due)+"원");
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
@@ -550,7 +590,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
     modal.querySelector("section p").textContent="원장에서 조회한 매출만 표시합니다. 기간 밖의 확정 반입도 포함됩니다. 보관 상태를 확인하고 건별 또는 합산해 미리보세요. 실제 발송은 하지 않습니다.";
     f.party.disabled=true;
   }
-  let shown=[],chosen=new Set(),all,print,groupPrint,registerPrint,excel,busy=false;
+  let shown=[],chosen=new Set(),all,print,groupPrint,registerPrint,billPrint,excel,busy=false;
   function tick(){
     const available=shown.filter(r=>!r.sheet.canceled);
     const selected=available.filter(r=>chosen.has(r));
@@ -560,7 +600,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
     all.disabled=!available.length;
     all.checked=!!available.length&&selected.length===available.length;
     all.indeterminate=!!selected.length&&!all.checked;
-    print.disabled=groupPrint.disabled=registerPrint.disabled=!selected.length;
+    print.disabled=groupPrint.disabled=registerPrint.disabled=billPrint.disabled=!selected.length;
     excel.disabled=busy||!selected.length||selected.length>100;
     summary.textContent+=" · 선택 "+selected.length+"건 "+fmt(sum(selected))+"원";
     if(selected.length>100)summary.textContent+=" · 엑셀은 100건까지 선택하세요.";
@@ -593,6 +633,13 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
       printStatement(documents,{},db.actor);
     };
     registerPrint=add(footer,"button","선택 대장 인쇄");
+    billPrint=add(footer,"button","선택 청구서");
+    billPrint.onclick=()=>{
+      const selected=shown.filter(r=>chosen.has(r));
+      const bill=selectedBill(selected,db.finance.entries);
+      if(bill.error){summary.textContent=bill.error;return;}
+      printRegister(selected,{...bill,day:db.asOf.slice(0,10)});
+    };
     registerPrint.onclick=()=>printRegister(shown.filter(r=>chosen.has(r)));
     excel=add(footer,"button","선택 엑셀");
     excel.onclick=async()=>{
