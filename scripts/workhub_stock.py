@@ -215,7 +215,7 @@ def summary(state):
             "released": sum(h["recent"] for h in state["holds"])}
 
 
-def workbook(state, slot=None):
+def workbook(state, slot=None, *, scope=None):
     book = Workbook()
     when = datetime.fromisoformat(state["asOf"]).astimezone(KST)
     title = slot.astimezone(KST).strftime("%H시 정기 보고") if slot else "수시 조회"
@@ -231,7 +231,7 @@ def workbook(state, slot=None):
         ws.sheet_properties.pageSetUpPr.fitToPage = True
         ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
         ws.append([f"소일브릿지    /    {name}     ·     {title}"])
-        ws.append([f"전체 창고   |   {when:%Y-%m-%d %H:%M:%S} 한국 시간 기준"])
+        ws.append([f"{scope or '전체 창고'}   |   {when:%Y-%m-%d %H:%M:%S} 한국 시간 기준"])
         ws.append([f"판매 불가 {stats['empty']}건    ·    보충 필요 {stats['low']}건    ·    "
                    f"24시간 내 만료 {stats['soon']}건    ·    최근 24시간 자동 해제 {stats['released']}건"])
         for i in range(1, 4):
@@ -258,7 +258,7 @@ def workbook(state, slot=None):
                     c.number_format = '#,##0;[Red](#,##0);0'
     labels = {"empty": "판매 불가", "low": "보충 필요", "ok": "정상"}
     items = {r["id"]: r for r in state["stock"]}
-    sheet(book.active, "전체 재고",
+    sheet(book.active, "창고별 재고" if scope else "전체 재고",
           ["창고", "품목코드", "품목명", "단위", "실물", "홀딩", "출고예약", "검수", "안전", "판매가능", "목표가용", "권장발주", "상태"],
           [18, 19, 34, 9, 11, 11, 13, 11, 11, 13, 13, 13, 14],
           ([s[k] for k in ("warehouse", "code", "name", "unit", "actual", "held", "reserved", "blocked",
@@ -389,7 +389,31 @@ def movement_report(db, data):
     return {"headers": headers, "rows": rows, "revision": revision}
 
 
+def warehouse_report(db, data):
+    # This view is explicitly separate from the scheduled all-warehouse workbook.
+    named = text(data, "warehouse", 40, optional=True)
+    warehouses = [w for w in warehouse_list(db) if w["printable"]]
+    order = {w["warehouse"]: i for i, w in enumerate(warehouses)}
+    if named and named not in order:
+        raise Invalid("출력 대상 창고가 아닙니다. 창고 설정을 확인하세요.")
+    state = live(db)
+    selected = sorted((r for r in state["stock"] if r["warehouse"] in order and
+                       (not named or named == r["warehouse"])), key=lambda r: order[r["warehouse"]])
+    keys = {s["id"] for s in selected}
+    holds = [h for h in state["holds"] if h["stock_id"] in keys and (h["status"] == "approved" or h["recent"])]
+    scope = "창고별 보고서 · " + (named or "출력 지정 창고 전체")
+    revision = hashlib.sha256(json.dumps([scope, selected, holds], default=str, sort_keys=True).encode()).hexdigest()
+    if data["op"] == "warehouse_xlsx":
+        if not selected or data.get("revision") != revision:
+            raise Invalid("창고별 자료가 변경되었거나 없습니다. 다시 조회하세요.")
+        content = workbook({"stock": selected, "holds": holds, "asOf": state["asOf"]}, scope=scope)
+        return content, f"소일브릿지_창고별재고_{datetime.now(KST):%Y%m%d_%H%M}.xlsx"
+    return {"stock": selected, "names": list(order), "revision": revision, "asOf": state["asOf"]}
+
+
 def read(db, data, staff):
+    if data["op"] in ("warehouse_report", "warehouse_xlsx"):
+        return warehouse_report(db, data)
     if data["op"] in ("warehouse_list", "warehouse_contacts"):
         return {"warehouses": warehouse_list(db, contacts=data["op"] == "warehouse_contacts")}
     if data["op"] == "opening_list":

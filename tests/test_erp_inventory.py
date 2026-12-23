@@ -173,14 +173,37 @@ class Inventory(unittest.TestCase):
         self.assertIsNone(public["contact"])
         self.assertIsNone(public["manager"])
         self.assertFalse(public["printable"])
+
+        def report(**fields):
+            with erp.connect() as db:
+                return workhub_stock.read(db, dict({"op": "warehouse_report"}, **fields), None)
+
+        from io import BytesIO
+        from openpyxl import load_workbook
+        first = report()
+        self.assertNotIn(names[0], first["names"])
+        self.assertNotIn("내선 123", str(first))
+        with self.assertRaises(erp.Invalid):
+            report(warehouse=names[0])
+        single = report(warehouse=names[1])
+        self.assertEqual([r["warehouse"] for r in single["stock"]], [names[1]])
+        raw, _ = report(op="warehouse_xlsx", warehouse=names[1], revision=single["revision"])
+        sheet = load_workbook(BytesIO(raw)).active
+        self.assertEqual((sheet.title, sheet.max_row, sheet["A5"].value), ("창고별 재고", 5, names[1]))
+        self.assertIn(names[1], sheet["A2"].value)
+        with self.assertRaises(erp.Invalid):
+            report(op="warehouse_xlsx", revision=single["revision"])
         for change in (dict(sequence=6), dict(revision=1,code=42), dict(warehouse=names[1],code=44),
                        dict(warehouse=names[1],sequence=3), dict(revision=1)):
             with self.assertRaises(erp.Invalid):
                 self.write("warehouse_profile", **dict(data, **change))
-        self.write("warehouse_profile", **dict(data, warehouse=names[1], code=44, sequence=3))
+        self.write("warehouse_profile", **dict(data, warehouse=names[1], code=44, sequence=3, printable=True))
         self.assertEqual([r["code"] for r in view()], [44,77])
         self.write("warehouse_profile", **dict(data, revision=1, sequence=2, printable=True, contact=""))
         self.assertEqual([r["code"] for r in view()], [77,44])
+        self.assertEqual([r["warehouse"] for r in report()["stock"] if r["warehouse"] in names], names)
+        with self.assertRaises(erp.Invalid):
+            report(op="warehouse_xlsx", revision=first["revision"])
         self.assertEqual(view(True)[0]["contact"], "")
         self.assertNotIn("내선 123", str(self.state()))
         self.quantity(100, 0, 0, 100)
@@ -409,6 +432,7 @@ class Inventory(unittest.TestCase):
                          ("opening_batch", "erp_view"), ("opening_list", "erp_finance_view"),
                          ("warehouse_profile", "erp_view"), ("warehouse_contacts", "erp_view"),
                          ("warehouse_list", "erp_finance_view"),
+                         ("warehouse_report", "erp_finance_view"), ("warehouse_xlsx", "erp_finance_view"),
                          ("movement_report", "erp_finance_view"), ("movement_xlsx", "erp_finance_view"),
                          ("statement_xlsx", "erp_view"), ("statement_xlsx", "erp_finance_view"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),

@@ -10,7 +10,8 @@ KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
 DOCUMENT_READ = {"document_list", "document_pdf", "document_zip", "journal_xlsx", "statement_xlsx"}
 STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx", "movement_report", "movement_xlsx",
-              "opening_history", "opening_list", "warehouse_list", "warehouse_contacts"}
+              "opening_history", "opening_list", "warehouse_list", "warehouse_contacts",
+              "warehouse_report", "warehouse_xlsx"}
 LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "renew_items",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips",
@@ -524,7 +525,7 @@ def handle(handler, user, post=False):
                 with connect() as db:
                     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                     result = workhub_stock.read(db, data, staff)
-                if op in ("stock_xlsx", "transfer_xlsx", "movement_xlsx"):
+                if op in ("stock_xlsx", "transfer_xlsx", "movement_xlsx", "warehouse_xlsx"):
                     body, filename = result
                     handler.send_bytes(body, workhub_stock.XLSX, download_name=filename)
                     return

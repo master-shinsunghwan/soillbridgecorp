@@ -23,6 +23,63 @@ export function warehouseRows(rows,query,includeHidden){
     [r.warehouse,r.code,r.manager].some(v=>String(v??"").toLowerCase().includes(term))));
 }
 
+export function warehouseReport(db,api,esc){
+  if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_view"))return;
+  const modal=document.createElement("dialog"),actor=db.actor;
+  modal.id="tradePreview";
+  modal.className="ioReport warehouseReport";
+  modal.setAttribute("aria-label","창고별 재고 보고서");
+  modal.innerHTML=`<div class="buttons">
+    <label>출력 범위<select name="warehouse"><option value="">출력 지정 창고 전체</option></select></label>
+    <div><button data-close>닫기</button><button data-reload>새로고침</button></div>
+    <div><button data-xlsx disabled>엑셀 저장</button><button data-print disabled>인쇄</button></div>
+    </div><section><h2>창고별 재고 보고서</h2><p role="status"></p><div data-list></div></section>`;
+  const find=q=>modal.querySelector(q),select=find("select"),list=find("[data-list]"),status=find("[role=status]");
+  const print=find("[data-print]"),xlsx=find("[data-xlsx]");
+  const headers=["창고","품목코드","품목명","단위","실물","홀딩","출고예약","검수","안전","판매가능"];
+  let serial=0;
+  function clear(message){
+    ++serial;
+    status.textContent=message;
+    list.replaceChildren();
+    print.disabled=xlsx.disabled=true;
+  }
+  async function load(){
+    clear("조회 중…");
+    const turn=serial,warehouse=select.value;
+    try{
+      const {stock,names,revision,asOf}=await api({op:"warehouse_report",actor,warehouse});
+      if(!modal.open||serial!==turn)return;
+      select.replaceChildren(new Option("출력 지정 창고 전체",""),...names.map(n=>new Option(n,n)));
+      select.value=warehouse;
+      status.textContent=`${warehouse||"출력 지정 창고 전체"} · ${stock.length.toLocaleString("ko-KR")}건 · ${local(asOf)} 한국 시간 기준`;
+      if(!stock.length){
+        list.textContent="출력할 재고가 없습니다. 창고관리에서 보고서 출력 설정을 확인하세요.";
+        return;
+      }
+      list.innerHTML=`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${
+        stock.map(r=>{
+          const cells=[r.warehouse,r.code,r.name,r.unit,r.actual,r.held,r.reserved,r.blocked,r.safety,r.available];
+          return "<tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${i<4?esc(v):v.toLocaleString("ko-KR")}</td>`).join("")+"</tr>";
+        }).join("")}</tbody></table>`;
+      print.disabled=xlsx.disabled=false;
+      xlsx.onclick=async()=>{
+        xlsx.disabled=true;
+        try{await downloadStockSheet({op:"warehouse_xlsx",actor,warehouse,revision});}
+        catch(err){if(turn===serial)clear(err.message);}
+        finally{if(turn===serial)xlsx.disabled=false;}
+      };
+    }catch(err){if(turn===serial)clear(err.message);}
+  }
+  select.onchange=find("[data-reload]").onclick=load;
+  print.onclick=()=>window.print();
+  find("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  load();
+}
+
 export function warehouseDialog(db,api,esc,selectWarehouse){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_view"))return;
   const modal=document.createElement("dialog"),actor=db.actor,manage=db.permissions.includes("erp_manage");
@@ -34,7 +91,7 @@ export function warehouseDialog(db,api,esc,selectWarehouse){
     <label class="includeHidden"><input type="checkbox" name="all">출력안함 포함</label>
     <div><button data-close>닫기</button><button data-refresh>새로고침</button><button data-print disabled>목록 인쇄</button></div>
     </div><section><h2>창고관리</h2><p role="status"></p>
-      <p class="guide">창고명을 누르면 재고를 조회합니다. 출력안함 창고는 이 목록 인쇄에서만 빠지며 정기 전체 재고보고에는 포함됩니다.</p>
+      <p class="guide">창고명을 누르면 재고를 조회합니다. 출력안함 창고는 목록 인쇄와 창고별 보고서에서 제외됩니다. 정기 전체 재고보고에는 포함됩니다.</p>
       <div data-list></div><div data-editor></div>
     </section>`;
   const find=q=>modal.querySelector(q),list=find("[data-list]"),editor=find("[data-editor]"),status=find("[role=status]");

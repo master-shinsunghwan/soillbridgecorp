@@ -4,7 +4,7 @@ import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSe
 import {rankPreview} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
-import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog} from "./stock.js";
+import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport} from "./stock.js";
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -140,6 +140,7 @@ function navigate(tab,task,value){
   else if(task==="report")stockReport(db);
   else if(task==="scheduled")openReports(db,api,escapeHTML);
   else if(task==="warehouses")showWarehouses();
+  else if(task==="warehouseReport")warehouseReport(db,api,escapeHTML);
   else if(task&&!["date","scope","drafts","moveParty","moveSku"].includes(task))ledger.open(task);
   if(task==="date"&&value==="1")$(tab==="moves"?"moveFrom":"dayFrom")?.focus();
 }
@@ -432,6 +433,8 @@ function draw(){
   if(active==="stock"){
     $("commands").insertAdjacentHTML("beforeend",button("창고관리",'id="warehouses"'));
     $("warehouses").onclick=showWarehouses;
+    $("commands").insertAdjacentHTML("beforeend",button("창고별 보고서",'id="warehouseReport"'));
+    $("warehouseReport").onclick=()=>warehouseReport(db,api,escapeHTML);
   }
   if(active==="stock"&&can("opening_batch")){
     $("commands").insertAdjacentHTML("beforeend",button("기초재고 일괄수정",'id="openingBatch"'));
