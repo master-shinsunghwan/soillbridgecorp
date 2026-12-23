@@ -158,7 +158,7 @@ function go(key, query, movementScope="allMoves") {
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
-  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",hasStock:false,limit:0});
+  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
   if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses"});
   $("search").value = view().query;
@@ -186,6 +186,14 @@ const keyOf = r => r.id || r.action_id;
 const item = r => stockById.get(r.stock_id || r.id);
 const nameOf = r => item(r)?.name || r.name;
 const stockView = () => ["stock","products"].includes(active);
+function productColumns(detailed){
+  const goods=["품목코드","품목명","단위","창고"];
+  const stock=[">안전재고",">목표가용",">실재고",">판매가능",">권장발주"];
+  const extra=["품목별칭","브랜드명",">표준수량"];
+  if(!detailed)return [...goods,...stock,...extra,...(db.finance?[">매입단가"]:[]),"품목분류"];
+  return ["품목코드","품목명","품목별칭","브랜드명","품목분류","단위",
+    ...(db.finance?[">매출단가 1",">매입단가"]:[]),"보고서 출력","창고",">표준수량",...stock];
+}
 function grid() {
   const rows = records;
   if(active==="moves"&&view().losses){
@@ -212,12 +220,18 @@ function grid() {
     case "moves": return [["일시 (한국)","처리","창고","품목명","거래처",">처리량",">실물 증감",">검수 증감","주문행 · 전표번호"],rows.map(r=>[
       stamp(r.created_at),["post","reverse"].includes(r.operation)?r.note:operations[r.operation],item(r).warehouse,nameOf(r),
       r.party?r.party+" · "+r.party_code:"",r.quantity,r.delta,r.blocked_delta,r.line_ref])];
-    case "products": return [["품목코드","품목명","단위","창고",">안전재고",">목표가용",">실재고",">판매가능",">권장발주",
-      "품목별칭","브랜드명",">표준수량",...(db.finance?[">매입단가"]:[]),"품목분류"],rows.map(r=>{
+    case "products": {
+      const columns=productColumns(view().showItemDetail);
+      return [columns,rows.map(r=>{
         const p=profileOf(r);
-        return [r.code,r.name,r.unit,r.warehouse,r.safety,r.target,r.actual,r.available,r.recommended,
-          p.alias||"",p.brand||"",p.quantity??"",...(db.finance?[p.purchase_price??""]:[]),categories.get(p.category)?.name||"미분류"];
+        const values={"품목코드":r.code,"품목명":r.name,"단위":r.unit,"창고":r.warehouse,
+          ">안전재고":r.safety,">목표가용":r.target,">실재고":r.actual,">판매가능":r.available,">권장발주":r.recommended,
+          "품목별칭":p.alias||"","브랜드명":p.brand||"",">표준수량":p.quantity??"",
+          ">매입단가":p.purchase_price??"",">매출단가 1":p.grades?.[0]?.price??"",
+          "품목분류":categories.get(p.category)?.name||"미분류","보고서 출력":p.exclude_report?"미출력":"포함"};
+        return columns.map(c=>values[c]);
       })];
+    }
     default: return [["품목코드","품목명","창고","단위",">실재고",">확정 홀딩",">출고예약",">검수",">안전",">판매가능",">권장발주","상태"],
       rows.map(r=>[r.code,r.name,r.warehouse,r.unit,r.actual,r.held,r.reserved,r.blocked,r.safety,r.available,r.recommended,levelLabel[r.level]])];
   }
@@ -234,6 +248,12 @@ function card(r,i) {
       if(p.alias)sub+=" · "+p.alias;
       if(p.brand)sub+=" · "+p.brand;
       if(categories.has(p.category))sub+=" · "+categories.get(p.category).name;
+      if(view().showItemDetail){
+        sub+=p.exclude_report?" · 보고서 미출력":" · 보고서 포함";
+        if(p.quantity!=null)sub+=" · 표준수량 "+fmt(p.quantity)+r.unit;
+        if(db.finance&&p.grades?.[0]?.price!=null)sub+=" · 매출단가 1 "+fmt(p.grades[0].price)+"원";
+        if(db.finance&&p.purchase_price!=null)sub+=" · 매입단가 "+fmt(p.purchase_price)+"원";
+      }
     }
   } else if (active==="parties") {
     sub=tradeLabel(r)+" · "+r.code;
@@ -369,6 +389,7 @@ function draw(){
     if(active==="parties"&&v.partySide&&v.partySide!==(r.trade_side||"legacy"))return false;
     if(active==="products"){
       if((v.hasStock&&r.actual<=0)||(v.warehouse&&r.warehouse!==v.warehouse))return false;
+      if(v.reportFilter&&!!profileOf(r).exclude_report!==(v.reportFilter==="excluded"))return false;
       if(v.category&&String(profileOf(r).category??"none")!==v.category)return false;
       if(v.searchBy==="alias")return db.finance&&productAliases(aliasIndex,r.code,v.aliasScope,q).length>0;
       if(["nickname","brand"].includes(v.searchBy)){
@@ -452,6 +473,9 @@ function draw(){
   if(active==="orders"&&can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
   if(active==="products"){
     $("commands").insertAdjacentHTML("afterbegin",`<label><input type="checkbox" id="onlyStock" ${v.hasStock?"checked":""}> 재고 품목만</label>
+      <label><input type="checkbox" id="showItemDetail" ${v.showItemDetail?"checked":""}> 품목명칭 상세히</label>
+      <select id="reportFilter" aria-label="보고서 출력 설정 조회"><option value="">미출력 포함 전체</option>
+        <option value="included">보고서 출력 품목만</option><option value="excluded">미출력 품목만</option></select>
       <select id="productSort" aria-label="품목 정렬"><option value="code">품목코드순</option><option value="name">품목명순</option><option value="brand">브랜드순</option></select>
       <select id="productSearchBy" aria-label="품목 검색 범위"><option value="both">품목코드+품목명</option><option value="name">품목명만</option><option value="code">품목코드만</option></select>
       <select id="productLimit" aria-label="품목 최대 건수"><option value="0">전체 건수</option><option value="50">최대 50건</option><option value="100">최대 100건</option><option value="500">최대 500건</option></select>
@@ -499,6 +523,19 @@ function draw(){
       $("openGradeSettings").onclick=()=>gradeSettingsDialog(db,api,refresh);
     }
     $("onlyStock").onchange=e=>{v.hasStock=e.target.checked;draw();};
+    $("reportFilter").value=v.reportFilter||"";
+    $("reportFilter").onchange=e=>{v.reportFilter=e.target.value;v.scroll=0;draw();};
+    $("showItemDetail").onchange=e=>{
+      v.showItemDetail=e.target.checked;
+      const next=productColumns(v.showItemDetail),filters={};
+      for(const [index,value] of Object.entries(v.filters||{})){
+        const col=next.indexOf(headers[index]);
+        if(col>=0)filters[col]=value;
+      }
+      v.filters=filters;
+      draw();
+      $("list").scrollLeft=0;
+    };
     $("productSort").value=v.sort||"code";
     $("productSort").onchange=e=>{v.sort=e.target.value;draw();};
   }
