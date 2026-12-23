@@ -307,6 +307,26 @@ class Inventory(unittest.TestCase):
             self.write("opening_adjust", **request)
         self.quantity(100, 0, 0, 100)
 
+    def test_stock_recalculate(self):
+        import workhub_stock
+        def report(scope, code=""):
+            with erp.connect() as db:
+                db.execute("SET TRANSACTION READ ONLY")
+                return workhub_stock.read(db, dict(op="stock_recalculate", scope=scope, code=code), None)["rows"]
+        code = self.code.upper()
+        for bad in (("item",""), ("all",code), ("wrong",""), ("item",str(uuid4())[:30])):
+            with self.assertRaises(erp.Invalid):
+                report(*bad)
+        self.write("opening_adjust", **self.opening_request(120))
+        self.write("loss", stock=self.stock, qty=4, note="재계산", confirmed=True,
+                   date=datetime.now(erp.KST).date().isoformat(), bucket="available", actual=120, blocked=0, available=120)
+        rows = report("item",code)
+        self.assertEqual(rows, [r for r in report("all") if r["code"] == code])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual([rows[0][k] for k in ("opening","incoming","outgoing","calculated","actual","sellable","available")],
+                         [20,100,4,116,116,116,116])
+        self.quantity(116, 0, 0, 116)
+
     def test_movement_report(self):
         import workhub_stock
         from io import BytesIO

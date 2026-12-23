@@ -487,6 +487,10 @@ function draw(){
     $("openingBatch").disabled=!records.length;
     $("openingBatch").onclick=()=>openingBatch(db,api,records.map(r=>r.id),refresh,escapeHTML);
   }
+  if(active==="moves"||active==="stock"){
+    $("commands").insertAdjacentHTML("beforeend",button("재고 재계산",'id="stockRecalculate"'));
+    $("stockRecalculate").onclick=()=>recalculateStock((selected&&item(selected)?.code)||stockById.get(v.exactStock)?.code);
+  }
   if(active==="orders"&&can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
   if(active==="products"){
     $("commands").insertAdjacentHTML("afterbegin",`<label><input type="checkbox" id="onlyStock" ${v.hasStock?"checked":""}> 재고 품목만</label>
@@ -626,6 +630,54 @@ function draw(){
   $("clock").textContent=`한국 시간 ${kst(db.asOf).replace("T"," ")} 기준　·　${records.length}건`+
     (active==="moves"?"　·　최근 500건 범위":matchedCount>records.length?" 표시 / 전체 "+matchedCount+"건":"");
 }
+function recalculateStock(code){
+  if(document.querySelector("dialog[open]"))return;
+  const actor=db.actor,modal=document.createElement("dialog");
+  modal.id="tradePreview";
+  modal.className="ioReport";
+  modal.setAttribute("aria-label","재고 재계산");
+  modal.innerHTML=`<form class="buttons">
+    <label>계산 범위<select name="scope">
+      ${code?`<option value="item">해당품목 재고재계산 · ${escapeHTML(code)}</option>`:""}
+      <option value="all">전체품목 재고재계산</option></select></label>
+    <div><button type="button" data-close>닫기</button><button class="primary">다시 계산</button></div>
+    </form><section><h2>재고 재계산</h2>
+    <p>모든 창고의 전체 기간 수불을 계산해 현재 재고와 비교합니다. 저장된 수량과 금액은 유지됩니다.</p>
+    <p>실재고 = 기초 + 입고 − 출고　·　판매가능 = 실재고 − 검수 − 홀딩 − 예약 − 안전</p>
+    <p role="status"></p><div data-results></div></section>`;
+  document.body.append(modal);
+  const form=modal.querySelector("form"),scope=form.elements.scope;
+  const results=modal.querySelector("[data-results]"),status=modal.querySelector("[role=status]");
+  let turn=0;
+  async function calculate(){
+    const serial=++turn;
+    status.textContent="수불내역을 합산하고 있습니다.";
+    results.replaceChildren();
+    try{
+      const {rows}=await api({op:"stock_recalculate",actor,scope:scope.value,code:scope.value==="item"?code:""});
+      if(turn!==serial||!modal.open)return;
+      const headers=["품목코드 · 품목명","창고","단위","기초","입고","출고","실재고","검수","홀딩","예약","안전","판매가능","대조"];
+      let diff=0;
+      const data=rows.map(r=>{
+        const match=r.calculated===r.actual&&r.sellable===r.available;
+        if(!match)diff++;
+        const check=match?"일치":"현재 실재고 "+fmt(r.actual)+" / 판매가능 "+fmt(r.available);
+        return [r.code+" · "+r.name,r.warehouse,r.unit,r.opening,r.incoming,r.outgoing,r.calculated,
+          r.blocked,r.held,r.reserved,r.safety,r.sellable,check];
+      });
+      status.textContent="품목·창고 "+fmt(rows.length)+"건 · 차이 "+fmt(diff)+"건";
+      results.innerHTML=table(headers.map((h,i)=>i>=3&&i<=11?">"+h:h),data);
+      for(const td of results.querySelectorAll("td"))td.dataset.label=headers[td.cellIndex];
+    }catch(err){if(serial===turn)status.textContent=err.message;}
+  }
+  scope.onchange=calculate;
+  form.onsubmit=e=>{e.preventDefault();calculate();};
+  form.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  modal.showModal();
+  calculate();
+}
+
 function movementReport(v,warehouses){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),today=kst(db.asOf).slice(0,10);

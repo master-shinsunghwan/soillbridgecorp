@@ -341,6 +341,28 @@ def movement_sheet(title, headers, widths, rows):
     return buf.getvalue(), f"소일브릿지_{title}_{datetime.now(KST):%Y%m%d_%H%M}.xlsx"
 
 
+def stock_recalculate(db, data):
+    scope = text(data, "scope")
+    if scope not in ("item", "all") or (scope == "all" and data.get("code")):
+        raise Invalid("재고 재계산 범위를 확인하세요.")
+    code = text(data, "code", 32) if scope == "item" else ""
+    # Rebuild from all physical movements in one snapshot, independent of UI limits and filters.
+    rows = db.execute("""WITH totals AS (
+          SELECT k.id, coalesce(sum(m.delta) FILTER (WHERE a.operation='opening_adjust'),0) AS opening,
+                 coalesce(sum(m.delta) FILTER (WHERE a.operation<>'opening_adjust' AND m.delta>0),0) AS incoming,
+                 coalesce(sum(-m.delta) FILTER (WHERE a.operation<>'opening_adjust' AND m.delta<0),0) AS outgoing
+          FROM erp.stock_key k JOIN erp.sku s ON s.id=k.sku_id
+          LEFT JOIN erp.stock_move m ON m.stock_id=k.id LEFT JOIN erp.action a ON a.id=m.action_id
+          WHERE (%s='' OR s.code=%s) GROUP BY k.id
+        ) SELECT v.code,v.name,v.warehouse,v.unit,t.opening,t.incoming,t.outgoing,
+                 t.opening+t.incoming-t.outgoing AS calculated,v.actual,v.blocked,v.held,v.reserved,v.safety,
+                 t.opening+t.incoming-t.outgoing-v.blocked-v.held-v.reserved-v.safety AS sellable,v.available
+          FROM totals t JOIN erp.stock v ON v.id=t.id ORDER BY v.code,v.warehouse""", (code, code)).fetchall()
+    if scope == "item" and not rows:
+        raise Invalid("품목코드를 확인하세요.")
+    return {"rows": rows}
+
+
 def movement_report(db, data):
     try:
         start, end = (datetime.strptime(text(data, key, 10), "%Y-%m-%d").replace(tzinfo=KST)
@@ -428,6 +450,8 @@ def warehouse_report(db, data):
 
 
 def read(db, data, staff):
+    if data["op"] == "stock_recalculate":
+        return stock_recalculate(db, data)
     if data["op"] in ("warehouse_report", "warehouse_xlsx"):
         return warehouse_report(db, data)
     if data["op"] in ("warehouse_list", "warehouse_contacts"):
