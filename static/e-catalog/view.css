@@ -96,7 +96,7 @@ nav{gap:18px}nav button{font-size:14px;padding:7px 0 10px}.sub{padding:10px 0}.s
 #shell>.wrap{grid-template-columns:1fr auto auto;gap:20px}#shell button{font-size:13px;padding:7px 10px}#contact,#contact a{color:var(--muted)}
 .brand img{max-width:158px;max-height:42px}
 .caption{flex-wrap:wrap}.title>div:first-child{min-width:0}.priceTools{flex-shrink:0}
-#nav{flex:1;min-width:0}#nav button{max-width:240px;overflow:hidden;text-overflow:ellipsis;display:block}
+#nav{flex:1;min-width:0}#nav button{flex:0 0 auto;max-width:240px;overflow:hidden;text-overflow:ellipsis;display:block}
 .filters select{max-width:100%}.item{cursor:pointer}.item .photo img{object-fit:contain}
 .name{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding:0;border:0;background:none}
 .maker{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -119,7 +119,7 @@ th{white-space:nowrap;background:var(--soft)}td{min-width:170px;white-space:pre-
 #content .cart-row p,.guide{font-size:13px;color:var(--muted)}.cart-row input{width:100px}
 .cart-row label{font-size:13px}.cart-row :is(input,select){display:block;height:41px;margin-top:4px}
 .cart-row .tools{align-items:end}.calculated{color:var(--green);font-weight:620;grid-column:1/-1}
-#estimate{padding:16px;background:var(--selected);border-radius:7px;font-size:17px;font-weight:670}
+#estimate{word-break:keep-all;text-wrap:balance;padding:16px;background:var(--selected);border-radius:7px;font-size:17px;font-weight:670}
 .quote-actions,.inquiry{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
 .inquiry{border-top:1px solid var(--line);padding-top:15px}
 .inquiry button{flex:1;padding:12px}.inquiry #kakao{background:#fee500;border-color:#efdb30;color:#392121}
