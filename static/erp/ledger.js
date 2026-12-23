@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -1074,6 +1074,12 @@ function discardedPreview(db,api){
   form.requestSubmit();
 }
 
+export function ledgerScopeRows(activity,entries,view,cash){
+  const key=cash?"book_id":"party_id";
+  const source=view.drafts?entries.filter(e=>e.state==="draft").map(e=>({...e,effective_on:e.trade_date})):activity;
+  return source.filter(row=>row[key]&&(!view.scope||row[key]===view.scope));
+}
+
 export function ledgerUI({refresh,api,openParty}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products;
@@ -1154,6 +1160,7 @@ export function ledgerUI({refresh,api,openParty}) {
       </div>
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
+        ${btn("findDate","자료일자 찾기")}
         ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}
         ${btn("inOutStatus","입출현황")}${btn("bookSummary",isCash()?"장부 잔액표":"거래처 현황")}${isCash()?"":btn("privateItems","전용품목대장")}${btn("discarded","폐기 초안 조회")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       ${!isCash()&&canWrite()?'<div class="period">'+btn("purchase","매입")+btn("sale","매출")+
@@ -1198,10 +1205,9 @@ export function ledgerUI({refresh,api,openParty}) {
     $("tree").querySelectorAll('[data-task="scope"]').forEach(b=>{
       b.classList.toggle("active",b.dataset.route===mode&&b.dataset.value===view.scope);
     });
-    const source=view.drafts?db.finance.entries.filter(e=>e.state==="draft").map(e=>({...e,effective_on:e.trade_date})):all;
-    rows=source.filter(r=>(acct?!!r.book_id:!!r.party_id)&&
+    const source=ledgerScopeRows(all,db.finance.entries,view,acct);
+    rows=source.filter(r=>
       matchesColumns(cells(r),view.filters)&&
-      (!view.scope||view.scope===(acct?r.book_id:r.party_id))&&
       (!view.from||r.effective_on>=view.from)&&(!view.to||r.effective_on<=view.to)&&
       [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,r.booking_batch,products.get(r.sku_id)]
         .some(v=>v?.toLowerCase().includes(q)));
@@ -1918,6 +1924,8 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     const op=node.dataset.fin;
     if(op==="refresh")return refresh();
+    if(op==="findDate")return findJournalDate(view,ledgerScopeRows(all,db.finance.entries,view,isCash()),
+      ()=>start(db,mode,view),$("finScope").selectedOptions[0].text);
     if(op==="reset"){
       Object.assign(view,{scope:"",from:"",to:"",query:"",scroll:0,filters:{}});
       return start(db,mode,view);

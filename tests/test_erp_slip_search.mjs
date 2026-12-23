@@ -6,6 +6,19 @@ import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../stat
 import {openingPreview,warehouseRows} from "../static/erp/stock.js";
 import {ledgerMatcher} from "../static/erp/desktop.js";
 import {gradeReference} from "../static/erp/ledger.js";
+import {ledgerScopeRows} from "../static/erp/ledger.js";
+{
+  const both={book_id:"B",party_id:"S",effective_on:"2026-12-21"};
+  const reversal={...both,effective_on:"2026-12-22",factor:-1};
+  const activity=[both,reversal,{book_id:"C"},{party_id:"P"}];
+  const entries=[{party_id:"P",state:"draft",trade_date:"2026-12-20"},{party_id:"S",state:"posted"}];
+  assert.deepEqual(ledgerScopeRows(activity,entries,{scope:"B"},true),[both,reversal]);
+  assert.deepEqual(ledgerScopeRows(activity,entries,{scope:"S"},false),[both,reversal]);
+  assert.equal(ledgerScopeRows(activity,entries,{},false).length,3);
+  assert.equal(ledgerScopeRows(activity,entries,{drafts:true},true).length,0);
+  assert.deepEqual(ledgerScopeRows(activity,entries,{drafts:true},false).map(r=>r.effective_on),["2026-12-20"]);
+  console.log("PASS ledger date pickers include reversal dates, split cash, party and draft rows");
+}
 {
   const grades=Array(8).fill(null);
   grades[0]={price:0,qty:null};

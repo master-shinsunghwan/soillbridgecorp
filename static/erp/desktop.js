@@ -992,7 +992,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   modal.showModal();
 }
 
-function findJournalDate(v,source,apply){
+export function findJournalDate(v,source,apply,scope=""){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),today=dateKst();
   modal.className="ledgerPicker";
@@ -1004,7 +1004,7 @@ function findJournalDate(v,source,apply){
     </div>
     <div class="buttons"><button type="button" data-period="today">오늘</button><button type="button" data-period="last">지난달</button>
       <button type="button" data-period="month">이번 달</button><button type="button" data-period="all">전체 기간</button></div>
-    <p role="status">확정 거래일을 선택하면 해당 날짜로 이동합니다.</p>
+    <p role="status">${scope?esc(scope)+" · 날짜를 선택하면 검색 조건을 초기화합니다.":"확정 거래일을 선택하면 해당 날짜로 이동합니다."}</p>
     <div class="pickerList"></div>
     <div class="buttons"><button type="button" data-close>닫기</button><button type="submit" class="primary">기간 조회</button></div>
     </form>`;
@@ -1012,12 +1012,13 @@ function findJournalDate(v,source,apply){
   f.start.value=v.from||"";f.end.value=v.to||"";
   const counts=new Map();
   for(const r of source)counts.set(r.effective_on,(counts.get(r.effective_on)||0)+1);
-  modal.querySelector(".pickerList").innerHTML=[...counts].reverse().map(([date,count])=>
-    `<button type="button" data-date="${esc(date)}">${esc(date)}<span>확정 ${fmt(count)}건</span></button>`).join("")||"확정 거래가 없습니다.";
+  const status=scope&&v.drafts?"초안":"확정";
+  modal.querySelector(".pickerList").innerHTML=[...counts].sort(([a],[b])=>b.localeCompare(a)).map(([date,count])=>
+    `<button type="button" data-date="${esc(date)}">${esc(date)}<span>${status} ${fmt(count)}건</span></button>`).join("")||status+" 거래가 없습니다.";
   function choose(from,to,period){
     if(from&&to&&from>to){modal.querySelector("[role=status]").textContent="종료일이 시작일보다 빠릅니다.";return;}
     modal.close();
-    Object.assign(v,{from,to,period,scroll:0,query:"",filters:{}});
+    Object.assign(v,{from,to,scroll:0,query:"",filters:{}},scope?{id:null,factor:undefined}:{period});
     apply();
   }
   form.onclick=e=>{
