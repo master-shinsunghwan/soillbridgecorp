@@ -592,6 +592,7 @@ export function productPrint(db,records,view={}){
   document.body.append(modal);
   const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
   const previous=view.productPrintOptions;
+  const category=view.category==="none"?"미분류":db.itemCategories?.rows.find(r=>String(r.code)===view.category)?.name;
   if(previous){
     f.title.value=previous.title;
     if([...f.column.options].some(o=>o.value===previous.column))f.column.value=previous.column;
@@ -613,6 +614,7 @@ export function productPrint(db,records,view={}){
     body.querySelector("h3").textContent=f.title.value.trim()||"품목 현황";
     const count=records.filter(r=>visible(r)&&selected.has(r.id)).length;
     body.querySelector("p").textContent=db.asOf.slice(0,16).replace("T"," ")+" 기준 · "+count+"개 품목·창고"+
+      (category?" · 품목분류 "+category:"")+
       (excluded&&f.excludeReport.checked?" · 미출력 제외 "+excluded+"건":"")+
       (f.column.value==="base"?" · 품목대장 기준 매입단가 (미등록은 공란)":
         ["purchase","sale"].includes(f.column.value)?" · 전 창고 최근 확정 단가 (세액 별도, 이력 없으면 공란)":"");

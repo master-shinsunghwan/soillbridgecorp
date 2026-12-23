@@ -23,6 +23,80 @@ export function warehouseRows(rows,query,includeHidden){
     [r.warehouse,r.code,r.manager].some(v=>String(v??"").toLowerCase().includes(term))));
 }
 
+export function categoryDialog(db,api,esc,refresh,select){
+  if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_manage"))return;
+  const modal=document.createElement("dialog"),actor=db.actor,{rows,nextCode}=db.itemCategories;
+  const counts=new Map();
+  for(const p of db.itemProfiles)if(p.category)counts.set(p.category,(counts.get(p.category)||0)+1);
+  modal.id="tradePreview";
+  modal.className="ioReport warehouseList itemCategories";
+  modal.setAttribute("aria-label","품목분류");
+  modal.innerHTML=`<div class="buttons">
+      <label>분류 검색<input type="search" placeholder="번호 · 분류명 · 비고"></label>
+      <div><button data-close>닫기</button><button data-add>분류 추가</button></div>
+    </div><section><h2>품목분류</h2><p class="guide">분류명을 누르면 해당 품목을 조회합니다. 사용 중인 분류는 삭제할 수 없습니다.</p>
+    <div data-editor></div><div data-list></div></section>`;
+  const find=q=>modal.querySelector(q),list=find("[data-list]"),editor=find("[data-editor]"),query=find("input");
+  let busy=false;
+  function draw(){
+    const term=query.value.trim().toLowerCase();
+    const shown=rows.filter(r=>[r.code,r.name,r.memo].join(" ").toLowerCase().includes(term));
+    const headers=["번호","범주와 분류","분류비고","품목 수","관리"];
+    list.innerHTML=shown.length?`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${
+      shown.map((r,i)=>{
+        const count=counts.get(r.code)||0;
+        const cells=[r.code,`<button data-open="${i}">${esc(r.name)}</button>`,esc(r.memo),count,
+          `<button data-edit="${i}">수정</button> <button data-retire="${i}" ${count?"disabled":""}>삭제</button>`];
+        return "<tr>"+cells.map((c,j)=>`<td data-label="${headers[j]}">${c}</td>`).join("")+"</tr>";
+      }).join("")}</tbody></table>`:"<p>조회된 분류가 없습니다.</p>";
+    list.onclick=e=>{
+      const target=e.target.closest("button");
+      if(!target||busy)return;
+      const d=target.dataset;
+      if(d.open!==undefined){modal.close();select(shown[d.open].code);}
+      else edit(shown[d.edit??d.retire],d.retire!==undefined);
+    };
+  }
+  function edit(row,retire=false){
+    if(busy)return;
+    editor.innerHTML=`<form autocomplete="off"><h3>${row.code} · 품목분류 ${retire?"삭제":row.revision?"수정":"추가"}</h3>
+      <div><label>분류명<input name="name" required maxlength="80"></label>
+        <label>분류비고<input name="memo" maxlength="160"></label></div>
+      ${retire?"<p>현재 목록에서 제외합니다. 기록과 번호는 보존됩니다.</p>":""}
+      <p role="alert"></p><button type="button" data-cancel>취소</button>
+      <button type="submit" class="primary">${retire?"삭제 확인":"확인"}</button></form>`;
+    const form=find("form"),name=form.elements.namedItem("name"),memo=form.elements.memo;
+    name.value=row.name;memo.value=row.memo;
+    name.readOnly=memo.readOnly=retire;
+    name.onblur=()=>{if(!retire&&!memo.value.trim())memo.value=name.value.trim();};
+    find("[data-cancel]").onclick=()=>editor.replaceChildren();
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(busy)return;
+      if(!name.value.trim()){find("[role=alert]").textContent="분류명을 입력하세요.";name.focus();return;}
+      busy=true;
+      for(const el of form.elements)el.disabled=true;
+      try{
+        await api({op:"item_category",request:adjustmentKey(),actor,code:row.code,revision:row.revision,
+          name:name.value.trim(),memo:memo.value.trim(),retire});
+        modal.close();
+        await refresh(retire?"품목분류 삭제 완료":"품목분류 저장 완료");
+      }catch(err){
+        busy=false;
+        for(const el of form.elements)el.disabled=false;
+        find("[role=alert]").textContent=err.message;
+      }
+    };
+    name.focus();editor.scrollIntoView({block:"nearest"});
+  }
+  query.oninput=draw;
+  find("[data-add]").onclick=()=>edit({code:nextCode,revision:0,name:"",memo:""});
+  find("[data-close]").onclick=()=>{if(!busy)modal.close();};
+  modal.oncancel=e=>{if(busy)e.preventDefault();};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);modal.showModal();draw();
+}
+
 export function warehouseReport(db,api,esc){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_view"))return;
   const modal=document.createElement("dialog"),actor=db.actor;

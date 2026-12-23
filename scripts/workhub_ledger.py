@@ -337,6 +337,48 @@ def copy_party(db, uid, data):
     return {"saved": True}
 
 
+def item_categories(db, *, manager=False, skip=None):
+    # The action log keeps each revision. Retired codes must never be reassigned.
+    rows = db.execute("""SELECT DISTINCT ON (code)
+        (payload->>'code')::int AS code, (payload->>'revision')::int+1 AS revision,
+        payload->>'name' AS name, payload->>'memo' AS memo,
+        (payload->>'retire')::boolean AS retired
+        FROM erp.action WHERE operation='item_category' AND (%s::uuid IS NULL OR id<>%s)
+        ORDER BY code, revision DESC""", (skip, skip)).fetchall()
+    active = [row for row in rows if not row["retired"]]
+    for row in active:
+        row["name"], row["memo"] = row["name"].strip(), row["memo"].strip()
+    if not manager:
+        return {"rows": [{k: r[k] for k in ("code", "name", "revision")} for r in active]}
+    return {"rows": active, "nextCode": max((r["code"] for r in rows), default=0)+1}
+
+
+def validate_item_category(db, uid, data):
+    code, revision = data.get("code"), data.get("revision")
+    if type(code) is not int or not 1 <= code <= 99999999 or type(revision) is not int or revision < 0:
+        raise Invalid("품목분류 번호를 다시 확인하세요.")
+    name, memo = text(data, "name"), text(data, "memo", 160, optional=True)
+    if type(data.get("retire")) is not bool or "memo" not in data:
+        raise Invalid("품목분류 입력을 확인하세요.")
+    listing = item_categories(db, manager=True, skip=uid)
+    current = next((r for r in listing["rows"] if r["code"] == code), None)
+    if (current and current["revision"] != revision) or (not current and
+            (revision or data["retire"] or code != listing["nextCode"])):
+        raise Invalid("품목분류가 변경되었습니다. 다시 조회하세요.")
+    if data["retire"]:
+        if (current["name"], current["memo"]) != (name, memo):
+            raise Invalid("삭제할 품목분류를 다시 확인하세요.")
+        if db.execute("""SELECT 1 FROM (
+            SELECT DISTINCT ON (i.sku_id) a.payload->>'category' AS category
+            FROM erp.item_profile i JOIN erp.action a ON a.id=i.id
+            ORDER BY i.sku_id,i.revision DESC) latest WHERE category=%s LIMIT 1""", (str(code),)).fetchone():
+            raise Invalid("사용 중인 품목분류입니다. 먼저 품목에서 분류를 해제하세요.")
+    elif any(r["code"] != code and r["name"].casefold() == name.casefold() for r in listing["rows"]):
+        raise Invalid("같은 분류명이 이미 등록되어 있습니다.")
+    elif current and (current["name"], current["memo"]) == (name, memo):
+        raise Invalid("변경한 내용이 없습니다.")
+
+
 def save_item_profile(db, uid, data):
     sku = ident(data, "sku")
     version = number(data, "revision", 0)
@@ -346,7 +388,8 @@ def save_item_profile(db, uid, data):
               None if data["qty"] is None else number(data),
               None if data["price"] is None else money(data, "price"))
     get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (sku,))
-    previous = db.execute("""SELECT i.*,coalesce(a.payload->'excludeReport'='true'::jsonb,false) AS exclude_report
+    previous = db.execute("""SELECT i.*,a.payload->'category' AS category,
+        coalesce(a.payload->'excludeReport'='true'::jsonb,false) AS exclude_report
         FROM erp.item_profile i JOIN erp.action a ON a.id=i.id WHERE i.sku_id=%s
         ORDER BY i.revision DESC LIMIT 1""", (sku,)).fetchone()
     if version != (previous["revision"] if previous else 0):
@@ -355,7 +398,15 @@ def save_item_profile(db, uid, data):
     excluded = previous["exclude_report"] if previous else False
     if type(data.get("excludeReport", False)) is not bool or (excluded and "excludeReport" not in data):
         raise Invalid("보고서 출력 설정을 확인하세요. 화면을 새로고침하세요.")
-    if values == old and data.get("excludeReport", False) == excluded:
+    old_category = previous["category"] if previous else None
+    if old_category is not None and "category" not in data:
+        raise Invalid("품목분류를 확인할 수 없습니다. 화면을 새로고침하세요.")
+    category = data.get("category")
+    if category is not None:
+        code, revision = number(data, "category"), number(data, "categoryRevision")
+        if not any(r["code"] == code and r["revision"] == revision for r in item_categories(db)["rows"]):
+            raise Invalid("품목분류가 변경되었습니다. 다시 조회하세요.")
+    if values == old and data.get("excludeReport", False) == excluded and category == old_category:
         raise Invalid("변경한 내용이 없습니다.")
     db.execute("""INSERT INTO erp.item_profile(id,sku_id,revision,alias,brand,quantity,purchase_price)
         VALUES (%s,%s,%s,%s,%s,%s,%s)""", (uid, sku, version+1, *values))

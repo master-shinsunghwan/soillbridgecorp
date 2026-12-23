@@ -22,6 +22,7 @@ OPERATIONS = {
     "closing_history": "erp_finance_view", "reopen_period": "erp_finance_write",
     **dict.fromkeys(STOCK_READ, "erp_view"),
     "warehouse_profile": "erp_manage", "warehouse_contacts": "erp_manage",
+    "item_category": "erp_manage",
     "stock_policy": "erp_manage", "stock_recipients": "erp_manage",
     **dict.fromkeys(DOCUMENT_READ, "erp_finance_view"),
     **dict.fromkeys(FINANCE, "erp_finance_write"),
@@ -160,11 +161,14 @@ def snapshot(db, permissions=("erp_view",)):
     if "erp_view" not in permissions:
         return result
     import workhub_stock
+    from workhub_ledger import item_categories
     return {
         **result,
         **workhub_stock.live(db),
+        "itemCategories": item_categories(db, manager="erp_manage" in permissions),
         "itemProfiles": db.execute("""SELECT DISTINCT ON (i.sku_id)
             s.code,i.revision,i.alias,i.brand,i.quantity,
+            a.payload->'category' AS category,
             coalesce(a.payload->'excludeReport'='true'::jsonb,false) AS exclude_report,
             CASE WHEN %s THEN i.purchase_price END AS purchase_price
             FROM erp.item_profile i JOIN erp.sku s ON s.id=i.sku_id JOIN erp.action a ON a.id=i.id
@@ -203,6 +207,9 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op == "warehouse_profile":
         # Warehouse numbers and report positions are unique across all active warehouses.
         db.execute("SELECT pg_advisory_xact_lock(14001, 2)")
+    if op in ("item_category", "item_profile"):
+        # Serialize category retirement with assignment, including updates from older clients.
+        db.execute("SELECT pg_advisory_xact_lock(14001, 3)")
     new = db.execute("""
         INSERT INTO erp.action(id,actor,operation,payload) VALUES (%s,%s,%s,%s)
         ON CONFLICT DO NOTHING RETURNING id""", (uid, actor, op, Jsonb(data))).fetchone()
@@ -216,6 +223,10 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
             from workhub_ledger import copy_prefix
             return {"duplicate": True, "prefix": copy_prefix(uid, data)}
         return {"duplicate": True}
+    if op == "item_category":
+        from workhub_ledger import validate_item_category
+        validate_item_category(db, uid, data)
+        return {"saved": True}
     if op in ("stock_policy", "stock_recipients", "opening_adjust", "opening_batch", "warehouse_profile"):
         import workhub_stock
         return workhub_stock.save(db, uid, data, staff)

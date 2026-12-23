@@ -414,6 +414,13 @@
 #tradePreview.warehouseList form{padding:12px;background:var(--soft);margin-top:12px}
 #tradePreview.warehouseList form>div{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:10px}
 #tradePreview.warehouseList [role=alert]{font-weight:600;color:var(--red)}
+#tradePreview.itemCategories form>div{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+#tradePreview.itemCategories td:last-child{white-space:nowrap}
+#productCategory{max-width:min(16em,95%)}
+@media(max-width:760px){
+ #tradePreview.itemCategories form>div{grid-template-columns:minmax(0,1fr)}
+ #tradePreview.itemCategories td:last-child{grid-column:2/-1;text-align:right}
+}
 @media screen and (max-width:760px){
  #tradePreview.warehouseList form>div{grid-template-columns:repeat(2,minmax(0,1fr))}
  #tradePreview.warehouseList form>div label:last-child{grid-column:1/-1}

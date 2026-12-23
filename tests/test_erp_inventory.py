@@ -432,6 +432,7 @@ class Inventory(unittest.TestCase):
                          ("opening_batch", "erp_view"), ("opening_list", "erp_finance_view"),
                          ("warehouse_profile", "erp_view"), ("warehouse_contacts", "erp_view"),
                          ("warehouse_list", "erp_finance_view"),
+                         ("item_category", "erp_view"),
                          ("warehouse_report", "erp_finance_view"), ("warehouse_xlsx", "erp_finance_view"),
                          ("movement_report", "erp_finance_view"), ("movement_xlsx", "erp_finance_view"),
                          ("statement_xlsx", "erp_view"), ("statement_xlsx", "erp_finance_view"),
@@ -1266,6 +1267,75 @@ class Inventory(unittest.TestCase):
         self.assertEqual(read(second)["revision"],0)
         self.assertEqual(read(second)["contact"],info["contact"])
         self.assertFalse(any(str(i["party_id"]) in (key,second) for i in self.ledger_state()["privateItems"]))
+
+    def test_item_category(self):
+        def catalog():
+            with erp.connect() as db:
+                return erp.snapshot(db, ["erp_view", "erp_manage"])["itemCategories"]
+
+        code = catalog()["nextCode"]
+        data = dict(code=code, revision=0, name="팬-"+self.code, memo="분류비고", retire=False)
+        for change in (dict(name=" "), dict(code=True), dict(code=code+1), dict(revision=1),
+                       dict(retire=True), dict(retire=0), dict(memo="X"*161)):
+            with self.assertRaises(erp.Invalid):
+                self.write("item_category", **dict(data, **change))
+        request = str(uuid4())
+        self.assertTrue(self.write("item_category", request=request, **data)["saved"])
+        self.assertTrue(self.write("item_category", request=request, **data)["duplicate"])
+        self.assertEqual(catalog()["nextCode"], code+1)
+        self.assertEqual(catalog()["rows"][-1]["memo"], data["memo"])
+        with erp.connect() as db:
+            self.assertNotIn("memo", erp.snapshot(db, ["erp_view"])["itemCategories"]["rows"][-1])
+        with self.assertRaises(erp.Invalid):
+            self.write("item_category", **dict(data, code=code+1))
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        link = dict(sku=sku, revision=0, alias="", brand="", qty=None, price=None)
+        self.write("item_profile", **link, category=code, categoryRevision=1)
+        with self.assertRaises(erp.Invalid):
+            self.write("item_category", **dict(data, revision=1, retire=True))
+        changed = dict(data, revision=1, name="세라믹-"+self.code)
+        self.write("item_category", **changed)
+        with self.assertRaises(erp.Invalid):
+            self.write("item_category", **dict(changed, memo="덮어쓰기"))
+        link.update(revision=1, brand="무이")
+        with self.assertRaises(erp.Invalid):
+            self.write("item_profile", **link)
+        with self.assertRaises(erp.Invalid):
+            self.write("item_profile", **link, category=code, categoryRevision=1)
+        self.write("item_profile", **link, category=None)
+        self.write("item_category", **dict(changed, revision=2, retire=True))
+        self.assertNotIn(code, [r["code"] for r in catalog()["rows"]])
+        self.assertEqual(catalog()["nextCode"], code+1)
+        with self.assertRaises(erp.Invalid):
+            self.write("item_category", **data)
+        with self.assertRaises(erp.Invalid):
+            self.write("item_profile", **dict(link, revision=2), category=code, categoryRevision=3)
+        self.quantity(100, 0, 0, 100)
+
+    def test_item_category_assignment_race(self):
+        with erp.connect() as db:
+            code = erp.snapshot(db, ["erp_view", "erp_manage"])["itemCategories"]["nextCode"]
+        category = dict(code=code, name="경합-"+self.code, memo="", revision=0, retire=False)
+        self.write("item_category", **category)
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        link = dict(sku=sku, revision=0, alias="", brand="", qty=None, price=None, category=code, categoryRevision=1)
+        gate = threading.Barrier(2)
+
+        def attempt(args):
+            gate.wait(timeout=10)
+            try:
+                self.write(args[0], **args[1])
+                return True
+            except erp.Invalid:
+                return False
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcome = list(pool.map(attempt, [("item_profile", link),
+                ("item_category", dict(category, revision=1, retire=True))]))
+        self.assertEqual(sum(outcome), 1)
+        snap = self.state()
+        self.assertEqual(outcome[0], any(r["code"] == code for r in snap["itemCategories"]["rows"]))
+        self.assertEqual(outcome[0], any(r["category"] == code for r in snap["itemProfiles"]))
 
     def test_item_profile(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
