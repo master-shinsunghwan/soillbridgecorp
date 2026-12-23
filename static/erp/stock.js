@@ -13,6 +13,97 @@ export function openingPreview(balance,desired){
   return {delta,opening,available:balance.available+delta};
 }
 
+function adjustmentKey(){
+  return crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+}
+
+export async function openingBatch(db,api,ids,refresh,esc){
+  if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_manage"))return;
+  const actor=db.actor,modal=document.createElement("dialog");
+  modal.className="ledgerPicker";
+  modal.id="openingBatchDialog";
+  modal.setAttribute("aria-label","기초재고 일괄수정");
+  modal.innerHTML=`<h2>기초재고 일괄수정</h2><p role="status">목록 조회 중…</p>
+    <form autocomplete="off" hidden>
+      <div class="pickerFields"><label>공통 수정현재고<input name="common" type="number" min="0" max="99999999" step="1" placeholder="선택 행에 같은 수량 입력"></label>
+        <button type="button" data-fill>선택에 적용</button></div>
+      <div class="adjustList"></div>
+      <div class="pickerFields"><label>일괄수정 사유<input name="note" maxlength="180" required></label></div>
+      <p data-summary aria-live="polite"></p>
+      <label class="batchVerify"><input type="checkbox" name="confirmed" disabled required>선택한 재고를 함께 수정합니다. 원장과 금액은 유지됩니다.</label>
+    </form>
+    <div class="buttons"><button type="button" data-close>닫기</button><button type="button" class="primary" data-save disabled>일괄수정 확정</button></div>`;
+  const find=q=>modal.querySelector(q),status=find("[role=status]"),form=find("form"),f=form.elements;
+  const save=find("[data-save]"),close=find("[data-close]"),list=find(".adjustList");
+  close.onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  modal.oncancel=e=>{if(close.disabled)e.preventDefault();};
+  document.body.append(modal);modal.showModal();
+  if(!ids.length||ids.length>100){
+    status.textContent="재고관리에서 품목 또는 창고를 검색해 1~100건으로 좁혀 주세요.";
+    return;
+  }
+  try{
+    const {balances,permissions}=await api({op:"opening_list",actor,ids});
+    if(!modal.open)return;
+    if(!permissions.includes("erp_manage"))throw new Error("재고 관리 권한을 확인하세요.");
+    const fmt=n=>n.toLocaleString("ko-KR");
+    const rows=balances.map(b=>{
+      const row=document.createElement("div");
+      const name=esc(b.code+" · "+b.name+" / "+b.warehouse+" ("+b.unit+")");
+      row.innerHTML=`<label><input type="checkbox" data-pick>${name}</label>
+        <span>기초 ${fmt(b.opening)} · 현재 ${fmt(b.actual)} · 판매가능 ${fmt(b.available)}</span>
+        <label>수정현재고<input type="number" min="0" max="99999999" step="1" required disabled aria-label="${name} 수정현재고"></label>
+        <output></output>`;
+      list.append(row);
+      return {b,pick:row.querySelector("[data-pick]"),qty:row.querySelector("[type=number]"),out:row.querySelector("output")};
+    });
+    status.textContent="창고별 품목을 최대 20건까지 선택하세요. 한 건이라도 오류가 있으면 전체를 저장하지 않습니다.";
+    form.hidden=false;
+    const fill=find("[data-fill]");
+    function preview(e){
+      if(e?.target!==f.confirmed)f.confirmed.checked=false;
+      let count=0,errors=0;
+      for(const {b,pick,qty,out} of rows){
+        qty.disabled=!pick.checked;
+        if(!pick.checked){out.textContent="";continue;}
+        count++;
+        const result=openingPreview(b,qty.valueAsNumber);
+        out.textContent=result.error||`수정기초 ${fmt(result.opening)} · 증감 ${fmt(result.delta)} · 판매가능 ${fmt(result.available)}`;
+        if(result.error)errors++;
+      }
+      find("[data-summary]").textContent=`선택 ${count}건 · 확인 필요 ${errors}건`+(count>20?" · 20건 이하로 선택하세요.":"");
+      fill.disabled=!count||count>20||f.common.value===""||!f.common.validity.valid;
+      f.confirmed.disabled=!count||count>20||!!errors||!f.note.value.trim()||f.common.value!=="";
+      save.disabled=f.confirmed.disabled||!f.confirmed.checked;
+    }
+    form.oninput=preview;
+    form.onsubmit=e=>e.preventDefault();
+    fill.onclick=()=>{
+      for(const {pick,qty} of rows)if(pick.checked)qty.value=f.common.value;
+      f.common.value="";preview();
+    };
+    save.onclick=async()=>{
+      if(save.disabled||!f.confirmed.checked)return;
+      const selection=rows.filter(r=>r.pick.checked).map(({b,qty})=>{
+        const {id,revision,actual,opening,available,held,reserved,blocked,safety}=b;
+        return {stock:id,revision,actual,opening,available,held,reserved,blocked,safety,desired:qty.valueAsNumber};
+      });
+      save.disabled=close.disabled=true;
+      for(const field of form.elements)field.disabled=true;
+      try{
+        await api({op:"opening_batch",actor,request:adjustmentKey(),rows:selection,note:f.note.value.trim(),confirmed:true});
+        modal.close();
+        await refresh(`기초재고 ${selection.length}건 수정 완료`);
+      }catch(err){
+        status.textContent=err.message+" 닫고 다시 조회하여 반영 여부를 확인하세요.";
+        modal.scrollTop=0;
+      }finally{close.disabled=false;}
+    };
+    preview();
+  }catch(err){status.textContent=err.message;}
+}
+
 export function openingDialog(db,api,stock,refresh,esc){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_view"))return;
   const modal=document.createElement("dialog"),actor=db.actor;
@@ -58,12 +149,10 @@ export function openingDialog(db,api,stock,refresh,esc){
       <label class="verify"><input type="checkbox" name="confirmed" required disabled>이 창고의 재고만 변경합니다. 금액과 원장은 유지됩니다.</label>
       <button type="submit" class="primary" disabled>재고 수정 확정</button></form>`;
     const form=find("form"),f=form.elements,submit=find("[type=submit]");
-    let request;
     form.oninput=e=>{
       if(saving)return;
       if(e.target!==f.confirmed){
         f.confirmed.checked=false;
-        request=null;
       }
       const draft=openingPreview(b,f.desired.valueAsNumber);
       find("[data-preview]").textContent=draft.error||
@@ -74,7 +163,7 @@ export function openingDialog(db,api,stock,refresh,esc){
     form.onsubmit=async e=>{
       e.preventDefault();
       if(submit.disabled||!f.confirmed.checked||saving)return;
-      request??=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+      const request=adjustmentKey();
       const {revision,actual,opening,available,held,reserved,blocked,safety}=b;
       const payload={op:"opening_adjust",actor,stock,request,revision,actual,opening,available,held,reserved,blocked,safety,
         desired:f.desired.valueAsNumber,note:f.note.value.trim(),confirmed:true};

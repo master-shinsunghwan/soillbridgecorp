@@ -146,6 +146,40 @@ class Inventory(unittest.TestCase):
                     **{k: balance[k] for k in ("opening", "actual", "revision", "available",
                                                "blocked", "reserved", "held", "safety")})
 
+    def test_opening_batch_atomic(self):
+        import workhub_stock
+        other = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
+                           code=self.code, name="팬 28cm", unit="개", warehouse="제2창고", safety=0)["stock"]
+
+        def rows(ids):
+            with erp.connect() as db:
+                return workhub_stock.read(db, {"op": "opening_list", "ids": ids}, None)["balances"]
+
+        for invalid in ([], [self.stock, self.stock], [self.stock]*101):
+            with self.assertRaises(erp.Invalid):
+                rows(invalid)
+        ids = [other, self.stock]
+        before = rows(ids)
+        self.assertEqual([b["actual"] for b in before], [0, 100])
+        picks = [dict(stock=str(b["id"]), desired=120, **{k: b[k] for k in (
+            "revision", "actual", "opening", "available", "blocked", "held", "reserved", "safety")}) for b in before]
+        data = dict(note="일괄 검증", confirmed=True, rows=picks)
+        for bad in [dict(rows=[]), dict(rows=picks*11), dict(rows=[picks[0]]*2),
+                    dict(confirmed=False), dict(note=" "), dict(rows=[picks[0], dict(picks[1], desired=99)])]:
+            with self.assertRaises(erp.Invalid):
+                self.write("opening_batch", **dict(data, **bad))
+            self.assertEqual(rows(ids), before)
+        self.write("receive", stock=self.stock, qty=1, note="동시 입고")
+        with self.assertRaisesRegex(erp.Invalid, "변경"):
+            self.write("opening_batch", **data)
+        self.assertEqual(rows(ids)[0], before[0])
+        picks[1].update(actual=101, available=101, revision=picks[1]["revision"]+1)
+        uid = str(uuid4())
+        self.assertEqual(self.write("opening_batch", request=uid, **data)["count"], 2)
+        self.assertTrue(self.write("opening_batch", request=uid, **data)["duplicate"])
+        self.assertEqual([(b["opening"], b["actual"]) for b in rows(ids)], [(120,120), (19,120)])
+        self.assertEqual(self.opening_snapshot()["changes"][0]["note"], "일괄 검증")
+
     def test_opening_reverse_calculation(self):
         request = self.opening_request(120)
         self.assertEqual(request["opening"], 0)
@@ -313,6 +347,7 @@ class Inventory(unittest.TestCase):
         for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
                          ("loss", "erp_view"), ("dispose", "erp_finance_write"),
                          ("opening_adjust", "erp_view"), ("opening_history", "erp_finance_view"),
+                         ("opening_batch", "erp_view"), ("opening_list", "erp_finance_view"),
                          ("movement_report", "erp_finance_view"), ("movement_xlsx", "erp_finance_view"),
                          ("statement_xlsx", "erp_view"), ("statement_xlsx", "erp_finance_view"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),

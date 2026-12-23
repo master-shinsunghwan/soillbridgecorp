@@ -10,7 +10,7 @@ KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
 DOCUMENT_READ = {"document_list", "document_pdf", "document_zip", "journal_xlsx", "statement_xlsx"}
 STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx", "movement_report", "movement_xlsx",
-              "opening_history"}
+              "opening_history", "opening_list"}
 LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "renew_items",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips",
@@ -28,7 +28,7 @@ OPERATIONS = {
     "cancel": "erp_manage", "ship": "erp_manage", "return": "erp_manage",
     "inspect": "erp_manage", "hold": "erp_hold", "transfer": "erp_manage",
     "loss": "erp_manage", "dispose": "erp_manage",
-    "opening_adjust": "erp_manage",
+    "opening_adjust": "erp_manage", "opening_batch": "erp_manage",
 }
 
 
@@ -210,7 +210,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
             from workhub_ledger import copy_prefix
             return {"duplicate": True, "prefix": copy_prefix(uid, data)}
         return {"duplicate": True}
-    if op in ("stock_policy", "stock_recipients", "opening_adjust"):
+    if op in ("stock_policy", "stock_recipients", "opening_adjust", "opening_batch"):
         import workhub_stock
         return workhub_stock.save(db, uid, data, staff)
     if op in ("save_document", "save_preview"):

@@ -4,7 +4,7 @@ import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSe
 import {rankPreview} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
-import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog} from "./stock.js";
+import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch} from "./stock.js";
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -420,6 +420,11 @@ function draw(){
     }
   }
   if(active==="stock")$("commands").insertAdjacentHTML("afterbegin",button("전체 재고 보고",'data-report="stock"')+button("정기 보고",'data-report="scheduled"'));
+  if(active==="stock"&&can("opening_batch")){
+    $("commands").insertAdjacentHTML("beforeend",button("기초재고 일괄수정",'id="openingBatch"'));
+    $("openingBatch").disabled=!records.length;
+    $("openingBatch").onclick=()=>openingBatch(db,api,records.map(r=>r.id),refresh,escapeHTML);
+  }
   if(active==="orders"&&can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
   if(active==="products"){
     $("commands").insertAdjacentHTML("afterbegin",`<label><input type="checkbox" id="onlyStock" ${v.hasStock?"checked":""}> 재고 품목만</label>

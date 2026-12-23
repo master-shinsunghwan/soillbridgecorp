@@ -51,19 +51,23 @@ def recipients(db, staff, exclude=None):
             "staff": [dict(u, selected=bool(latest and u["id"] in latest["ids"])) for u in staff]}
 
 
-def opening_balance(db, stock):
+def opening_balances(db, stocks):
     # Opening balances are explicit adjustments, never inferred from ordinary receipts.
-    return get(db, """SELECT v.id,v.code,v.name,v.unit,v.warehouse,v.actual,v.available,v.blocked,
+    result = db.execute("""SELECT v.id,v.code,v.name,v.unit,v.warehouse,v.actual,v.available,v.blocked,
             v.held,v.reserved,v.safety,t.opening,t.revision
-        FROM erp.stock v CROSS JOIN LATERAL (
+        FROM unnest(%s::uuid[]) WITH ORDINALITY AS choice(id,seq)
+        JOIN erp.stock v ON choice.id=v.id CROSS JOIN LATERAL (
             SELECT coalesce(sum(m.delta) FILTER (WHERE a.operation='opening_adjust'),0) AS opening,
                    count(*) AS revision
             FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id WHERE m.stock_id=v.id
-        ) t WHERE v.id=%s""", (stock,))
+        ) t ORDER BY choice.seq""", (stocks,)).fetchall()
+    if len(result) != len(stocks):
+        raise Invalid("대상 품목 또는 창고를 다시 확인하세요.")
+    return result
 
 
 def opening_history(db, stock):
-    balance = opening_balance(db, stock)
+    balance = opening_balances(db, [stock])[0]
     changes = db.execute("""SELECT a.actor,a.created_at,m.note,m.delta,
                 (a.payload->>'opening')::bigint AS opening,(a.payload->>'actual')::bigint AS actual
         FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id
@@ -72,14 +76,19 @@ def opening_history(db, stock):
     return {"balance": balance, "changes": changes}
 
 
-def adjust_opening(db, uid, data):
+def adjust_opening(db, uid, data, *, locked_balance=None):
     stock = ident(data, "stock")
     desired = number(data, "desired", 0)
     note = text(data, "note", 180)
     if data.get("confirmed") is not True:
         raise Invalid("수정 전후 재고를 확인하세요.")
-    get(db, "SELECT id FROM erp.stock_key WHERE id=%s FOR UPDATE", (stock,))
-    current = opening_balance(db, stock)
+    if locked_balance is None:
+        get(db, "SELECT id FROM erp.stock_key WHERE id=%s FOR UPDATE", (stock,))
+        current = opening_balances(db, [stock])[0]
+    else:
+        current = locked_balance
+        if current["id"] != stock:
+            raise Invalid("선택한 창고와 품목이 일치하지 않습니다.")
     for key in ("revision", "actual", "opening", "available", "blocked", "reserved", "held", "safety"):
         if type(data.get(key)) is not int or data[key] != current[key]:
             raise Invalid("재고 또는 기준이 변경되었습니다. 다시 조회한 뒤 확인하세요.")
@@ -96,7 +105,38 @@ def adjust_opening(db, uid, data):
     return {"saved": True, "opening": opening, "actual": desired}
 
 
+def opening_batch(db, uid, data):
+    from psycopg.types.json import Jsonb
+    rows = data.get("rows")
+    if (not isinstance(rows, list) or not 1 <= len(rows) <= 20 or
+            any(not isinstance(row, dict) for row in rows)):
+        raise Invalid("수정할 품목을 1~20건 선택하세요.")
+    ids = [ident(row, "stock") for row in rows]
+    if len(set(ids)) != len(ids):
+        raise Invalid("같은 품목과 창고가 중복되었습니다.")
+    note = text(data, "note", 180)
+    if data.get("confirmed") is not True:
+        raise Invalid("일괄수정 내용을 확인하세요.")
+    # Same lock order as warehouse transfers. All adjustments share one transaction.
+    db.execute("SELECT id FROM erp.stock_key WHERE id=ANY(%s::uuid[]) ORDER BY id FOR UPDATE", (ids,)).fetchall()
+    balances = opening_balances(db, ids)
+    for row, balance in zip(rows, balances):
+        child = {k: row.get(k) for k in ("stock", "actual", "opening", "revision", "desired",
+                                        "blocked", "held", "reserved", "available", "safety")}
+        child.update(op="opening_adjust", groupRequest=str(uid), note=note, confirmed=True)
+        member = get(db, """INSERT INTO erp.action(id,actor,operation,payload,created_at)
+            SELECT gen_random_uuid(),actor,'opening_adjust',%s,created_at FROM erp.action
+            WHERE id=%s RETURNING id""", (Jsonb(child), uid))
+        try:
+            adjust_opening(db, member["id"], child, locked_balance=balance)
+        except Invalid as exc:
+            raise Invalid(f"{balance['code']} · {balance['warehouse']} — {exc}") from None
+    return {"saved": True, "count": len(rows)}
+
+
 def save(db, uid, data, staff):
+    if data["op"] == "opening_batch":
+        return opening_batch(db, uid, data)
     if data["op"] == "opening_adjust":
         return adjust_opening(db, uid, data)
     if data["op"] == "stock_recipients":
@@ -300,6 +340,14 @@ def movement_report(db, data):
 
 
 def read(db, data, staff):
+    if data["op"] == "opening_list":
+        ids = data.get("ids")
+        if not isinstance(ids, list) or not 1 <= len(ids) <= 100:
+            raise Invalid("조회 대상을 1~100건으로 좁혀 주세요.")
+        stocks = [ident({"stock": s}, "stock") for s in ids]
+        if len(set(stocks)) != len(stocks):
+            raise Invalid("조회 대상이 중복되었습니다.")
+        return {"balances": opening_balances(db, stocks)}
     if data["op"] == "opening_history":
         return opening_history(db, ident(data, "stock"))
     if data["op"] in ("movement_report", "movement_xlsx"):
