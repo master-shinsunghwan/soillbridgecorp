@@ -468,6 +468,18 @@
 @media print{
  #tradePreview.openingStock :is([data-editor],[role=status]){display:none!important}
 }
+#tradePreview.forecastReport tr[hidden]{display:none}
+#tradePreview.forecastReport [role=status],#tradePreview.forecastReport td:nth-child(9){color:var(--green);font-weight:700}
+#tradePreview.forecastReport td input[type=text]{max-width:100px;text-align:right}
+#tradePreview.forecastReport td input[aria-invalid=true]{border:2px solid var(--red,#a52a2a)}
+#tradePreview.forecastReport td input[type=checkbox]{width:18px;height:18px;min-height:0}
+@media screen{
+ #tradePreview.forecastReport td span{display:none}
+ #tradePreview.forecastReport tr.omitted td:not(:last-child){opacity:.55}
+}
+@media print{
+ #tradePreview.forecastReport :is(input,tr.omitted,td:last-child,th:last-child){display:none!important}
+}
 #tradePreview.movementReport .buttons>div{grid-column:span 2}
 @media screen and (max-width:760px){
  #tradePreview.movementReport .buttons>:is(label:first-child,div){grid-column:1/-1}

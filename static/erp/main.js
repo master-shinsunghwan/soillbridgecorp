@@ -4,7 +4,7 @@ import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSe
 import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
-import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog} from "./stock.js";
+import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog, forecastDialog} from "./stock.js";
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -440,6 +440,9 @@ function draw(){
     $("warehouses").onclick=showWarehouses;
     $("commands").insertAdjacentHTML("beforeend",button("창고별 보고서",'id="warehouseReport"'));
     $("warehouseReport").onclick=()=>warehouseReport(db,api,escapeHTML);
+    $("commands").insertAdjacentHTML("beforeend",button("발주예측",'id="forecastOpen"'));
+    $("forecastOpen").disabled=!records.length;
+    $("forecastOpen").onclick=()=>forecastDialog(records,db.asOf,escapeHTML);
   }
   if(active==="stock"&&can("opening_batch")){
     $("commands").insertAdjacentHTML("beforeend",button("기초재고 일괄수정",'id="openingBatch"'));

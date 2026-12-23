@@ -4,6 +4,108 @@ export const levelLabel={empty:"판매 불가",low:"보충 필요",ok:"정상"};
 export const holdLabel=(r,states)=>r.autoReleased?"자동 해제":r.soon?"만료 임박":states[r.status];
 export const signalMatch=(r,key)=>!key||(["soon","recent"].includes(key)?r[key]:r.level===key);
 
+export function forecastQuantities(actual,minimum,sales){
+  if(![actual,minimum,sales].every(n=>Number.isSafeInteger(n)&&n>=0))return null;
+  const shortage=minimum-actual,expected=Math.max(0,shortage+sales);
+  return Number.isSafeInteger(expected)?{shortage,expected}:null;
+}
+
+// A temporary worksheet. Never write scenario inputs back to the item or inventory.
+export function forecastDialog(records,asOf,esc){
+  if(!records.length||document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog"),fmt=n=>n.toLocaleString("ko-KR");
+  const title="재고현황 및 발주예측";
+  modal.id="tradePreview";
+  modal.className="ioReport forecastReport";
+  modal.setAttribute("aria-label",title);
+  const headers=["창고","품목코드 · 품목명","단위","판매가능","현재고량","최소구비","부족수량","매출수량","예상발주","포함"];
+  modal.innerHTML=`<div class="buttons">
+    <label>품목·창고 찾기<input type="search" placeholder="코드, 품목명, 창고"></label>
+    <label>보기<select name="scope"><option value="">조회한 재고 전체</option>
+      <option value="order">예상발주 있는 품목</option><option value="edited">수정한 품목</option></select></label>
+    <div><button type="button" data-reset>입력 초기화</button><button type="button" data-close>닫기</button>
+    <button type="button" class="primary" data-print>인쇄</button></div></div>
+    <section><h2>${title}</h2>
+    <p>${esc(local(asOf))} 기준 · 현재고량은 실재고, 최소구비는 안전재고에서 시작합니다. 매출수량에 앞으로 판매할 수량을 입력하세요.</p>
+    <p>예상발주 = 최소구비 − 현재고량 + 매출수량 (음수는 0) · 홀딩과 출고예약은 판매가능에만 반영됩니다.</p>
+    <p>계산용 입력입니다. 닫으면 초기화되며 재고와 발주 내역은 바뀌지 않습니다. * 표시는 현재고량이나 최소구비를 조정한 행입니다.</p>
+    <p role="status"></p><div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody></tbody></table></div></section>`;
+  const tbody=modal.querySelector("tbody"),search=modal.querySelector("input"),scope=modal.querySelector("select");
+  const status=modal.querySelector("[role=status]"),print=modal.querySelector("[data-print]");
+  const cell=(n,value)=>`<td data-label="${headers[n]}">${value}</td>`;
+  const lines=records.map(r=>{
+    const name=[r.warehouse,r.code,r.name].join(" · ");
+    const input=(n,key,value)=>cell(n,`<input type="text" inputmode="numeric" data-key="${key}"
+      aria-label="${esc(name)} ${headers[n]}" value="${esc(value)}"><span></span>`);
+    const tr=document.createElement("tr");
+    tr.innerHTML=cell(0,esc(r.warehouse))+cell(1,esc(r.code)+" · "+esc(r.name)+"<strong></strong>")+
+      cell(2,esc(r.unit))+cell(3,fmt(r.available))+input(4,"actual",r.actual)+input(5,"minimum",r.safety)+
+      cell(6,"")+input(7,"sales",0)+cell(8,"")+cell(9,`<input type="checkbox" aria-label="${esc(name)} 포함" checked>`);
+    tbody.append(tr);
+    const fields=[...tr.querySelectorAll("[data-key]")],include=tr.querySelector("[type=checkbox]");
+    const line={tr,stock:r,name:name.toLowerCase(),include};
+    function update(){
+      const values=fields.map(field=>{
+        const n=/^\d+$/.test(field.value)?Number(field.value):NaN;
+        const ok=Number.isSafeInteger(n);
+        field.setAttribute("aria-invalid",String(!ok));
+        field.nextElementSibling.textContent=ok?fmt(n):"";
+        return n;
+      });
+      const [actual,minimum,sales]=values;
+      const result=forecastQuantities(actual,minimum,sales);
+      line.result=result;
+      const adjusted=actual!==r.actual||minimum!==r.safety;
+      line.edited=adjusted||sales!==0;
+      tr.querySelector("strong").textContent=adjusted?" *":"";
+      tr.cells[6].textContent=!result?"—":result.shortage<0?"여유 "+fmt(-result.shortage):fmt(result.shortage);
+      tr.cells[8].textContent=result?fmt(result.expected):"입력 확인";
+      tr.classList.toggle("omitted",!include.checked);
+    }
+    tr.oninput=()=>{update();summarize();};
+    line.reset=()=>{for(const field of fields)field.value=field.defaultValue;include.checked=true;update();};
+    update();
+    return line;
+  });
+  function summarize(){
+    let count=0,invalid=0,orders=0;
+    const totals=new Map();
+    for(const {tr,include,result,stock} of lines){
+      if(tr.hidden||!include.checked)continue;
+      count++;
+      if(!result){invalid++;continue;}
+      if(result.expected>0){
+        orders++;
+        const unit=stock.unit||"단위 미지정";
+        totals.set(unit,(totals.get(unit)||0n)+BigInt(result.expected));
+      }
+    }
+    print.disabled=!count||!!invalid;
+    status.textContent="인쇄 대상 "+fmt(count)+"건 · "+(invalid?
+      "입력 확인 "+fmt(invalid)+"건 · 0 이상의 정수를 입력하세요.":
+      "예상발주 "+fmt(orders)+"건　"+Array.from(totals,([unit,n])=>fmt(n)+" "+unit).join(" / "));
+  }
+  function filter(){
+    const q=search.value.trim().toLowerCase();
+    for(const line of lines)line.tr.hidden=!line.name.includes(q)||
+      (scope.value==="order"&&line.result?.expected===0)||(scope.value==="edited"&&!line.edited);
+    summarize();
+  }
+  search.oninput=scope.onchange=filter;
+  tbody.onchange=filter;
+  modal.querySelector("[data-reset]").onclick=()=>{
+    for(const line of lines)line.reset();
+    search.value=scope.value="";
+    filter();
+  };
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  print.onclick=()=>{filter();if(!print.disabled)window.print();};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  filter();
+  modal.showModal();
+}
+
 export function openingPreview(balance,desired){
   if(!Number.isInteger(desired)||desired<0||desired>99999999)return {error:"수정현재고를 0~99,999,999 사이의 정수로 입력하세요."};
   const delta=desired-balance.actual,opening=balance.opening+delta;

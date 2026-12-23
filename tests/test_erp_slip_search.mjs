@@ -3,7 +3,16 @@ import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,jou
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
-import {openingPreview,warehouseRows} from "../static/erp/stock.js";
+import {openingPreview,warehouseRows,forecastQuantities} from "../static/erp/stock.js";
+{
+  assert.deepEqual(forecastQuantities(16,5,20),{shortage:-11,expected:9});
+  assert.deepEqual(forecastQuantities(16,5,11),{shortage:-11,expected:0});
+  assert.deepEqual(forecastQuantities(4,8,2),{shortage:4,expected:6});
+  assert.deepEqual(forecastQuantities(16,0,0),{shortage:-16,expected:0});
+  for(const bad of [-1,NaN,1.5,"",Number.MAX_SAFE_INTEGER+1])assert.equal(forecastQuantities(0,5,bad),null);
+  assert.equal(forecastQuantities(0,5,Number.MAX_SAFE_INTEGER),null);
+  console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
+}
 import {ledgerMatcher} from "../static/erp/desktop.js";
 import {gradeReference} from "../static/erp/ledger.js";
 import {ledgerScopeRows} from "../static/erp/ledger.js";
