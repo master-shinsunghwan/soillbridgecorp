@@ -574,6 +574,17 @@
 }
 #dayPick{color:var(--green);font-weight:700}
 #tradePreview.ledgerSummary .buttons [role=status]{grid-column:1/-1;color:var(--muted);line-height:1.4}
+#tradePreview.ledgerSummary .ledgerSums:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 8px;min-width:0;border:1px solid var(--line)}
+#tradePreview.ledgerSummary .ledgerSums legend{font-size:12px;color:var(--muted)}
+#tradePreview.ledgerSummary .ledgerSums label{display:flex;align-items:center;gap:4px;margin:0}
+#tradePreview.ledgerSummary .ledgerSums input{min-height:0;width:16px;height:16px;margin:0;accent-color:var(--green)}
+#tradePreview.ledgerSummary .ledgerSubtotal td{background:var(--selected);color:var(--green);font-weight:bold}
+#tradePreview.ledgerSummary .ledgerSubtotal td[data-label]{text-align:right}
+@media screen and (max-width:760px){
+ #tradePreview.ledgerSummary .ledgerSums{grid-column:1/-1}
+ #tradePreview.ledgerSummary tr.ledgerSubtotal{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #tradePreview.ledgerSummary .ledgerSubtotal td:first-child{grid-column:1/-1}
+}
 #tradePreview.ledgerSummary section p{overflow-wrap:anywhere}
 @media screen and (max-width:760px){
  #tradePreview.ledgerSummary .buttons:has([data-categories]) label:first-child{grid-column:auto}

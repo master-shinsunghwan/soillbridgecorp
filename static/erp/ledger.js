@@ -697,6 +697,31 @@ export function ledgerRollup(records,mode){
   });
 }
 
+// Rows in the print preview are in effective-date order. Subtotals use filtered changes only.
+export function ledgerSubtotals(rows,{daily,monthly,running}){
+  const after=new Map();
+  if(!daily&&!monthly&&!running)return after;
+  let dayAr=0n,dayAp=0n,monthAr=0n,monthAp=0n,ar=0n,ap=0n;
+  rows.forEach((r,i)=>{
+    dayAr+=BigInt(r.ar);
+    dayAp+=BigInt(r.ap);
+    const day=r.effective_on,next=rows[i+1]?.effective_on;
+    if(day===next)return;
+    monthAr+=dayAr;monthAp+=dayAp;
+    ar+=dayAr;ap+=dayAp;
+    const lines=[];
+    if(daily)lines.push([day+" 일계",dayAr,dayAp]);
+    if(day.slice(0,7)!==next?.slice(0,7)){
+      if(monthly)lines.push([day.slice(0,7)+" 월계",monthAr,monthAp]);
+      monthAr=monthAp=0n;
+    }
+    if(running)lines.push([day+" 누계",ar,ap]);
+    if(lines.length)after.set(i,lines);
+    dayAr=dayAp=0n;
+  });
+  return after;
+}
+
 function reportRow(values,columns){
   return "<tr>"+values.map((v,i)=>`<td data-label="${esc(columns[i])}">${esc(typeof v==="bigint"?money(v):v)}</td>`).join("")+"</tr>";
 }
@@ -1664,6 +1689,14 @@ export function ledgerUI({refresh,api,openParty}) {
     const controls=preview.querySelector(".buttons");
     const close=controls.querySelector("button");
     close.insertAdjacentHTML("afterend",'<button type="button" data-xlsx>엑셀 저장</button>');
+    const sums=document.createElement("fieldset");
+    sums.className="ledgerSums";
+    sums.innerHTML='<legend>미수·미지급 증감</legend>'+
+      '<label><input type="checkbox" name="daily">일계</label>'+
+      '<label><input type="checkbox" name="monthly">월계</label>'+
+      '<label><input type="checkbox" name="running">누계</label>';
+    sums.onchange=draw;
+    controls.insertBefore(sums,close.parentElement);
     const download=controls.querySelector("[data-xlsx]");
     const periodStatements=singleParty&&title.trade_side!=="purchase"&&canWrite()?document.createElement("button"):null;
     const focused=selected,original=linkedStatementSale(focused);
@@ -1687,6 +1720,7 @@ export function ledgerUI({refresh,api,openParty}) {
     function draw(){
       const mode=pick.value,item=mode==="item",detail=mode==="detail",simple=mode==="simple";
       const periodItems=mode==="periodItems";
+      sums.hidden=!detail&&!simple;
       memoMode.disabled=!detail&&!periodItems;
       const {filtered,condition}=categories();
       const itemReport=item?"summary":periodItems?"lines":null;
@@ -1710,12 +1744,12 @@ export function ledgerUI({refresh,api,openParty}) {
       download.disabled=pending||!data.length||data.length>300||!(detail||simple||itemReport);
       progress.textContent=!(detail||simple||itemReport)?"엑셀은 자세히·간단히·품목별 거래집계·기간별 거래품목에서 저장할 수 있습니다.":
         data.length>300?"엑셀은 300건까지 지원합니다. 조회 기간이나 범주를 좁혀 주세요.":
-        "엑셀은 선택한 양식의 거래 내역만 저장합니다. 누계 제외 · 최대 300건";
+        "엑셀은 일계·월계·누계를 제외하고 전표 300건까지 저장합니다.";
       if(pending)progress.textContent="거래처 연락처 조회 중…";
       else if(failed)progress.textContent="연락처 조회 실패 · 표시 안 함을 선택하거나 다시 조회하세요.";
       else if(printBookTel?.value)progress.textContent+=contact?" · 연락처는 인쇄에만 포함됩니다.":" · 등록된 전화·팩스번호가 없습니다.";
       download.onclick=async()=>{
-        const enabled=[...controls.querySelectorAll("select:enabled,button:enabled")];
+        const enabled=[...controls.querySelectorAll("select:enabled,button:enabled,input:enabled")];
         for(const el of enabled)el.disabled=true;
         progress.textContent="엑셀 준비 중";
         try{
@@ -1750,6 +1784,12 @@ export function ledgerUI({refresh,api,openParty}) {
           ...(detail?[description(r),r.book_id||r.credit_source_id?"":money(r.quantity*sign(r)),
             r.book_id||r.credit_source_id?"":money(r.price),r.book_id||r.credit_source_id?"":money(r.tax*sign(r))]:[]),
           money(sign(r)*r.gross),money(r.ar),money(r.ap)]));
+        const subtotals=ledgerSubtotals(data,Object.fromEntries([...sums.querySelectorAll("input")].map(c=>[c.name,c.checked])));
+        for(const [i,parts] of subtotals){
+          lines[i]+=parts.map(([label,ar,ap])=>
+            `<tr class="ledgerSubtotal"><td colspan="${columns.length-2}">${esc(label)}</td>`+
+            `<td data-label="미수 증감">${money(ar)}</td><td data-label="미지급 증감">${money(ap)}</td></tr>`).join("");
+        }
       }else if(mode==="type"||mode==="running"){
         columns=mode==="type"?["거래구분","전표 수","전표액 (취소 차감)","미수 증감","미지급 증감"]:
           ["일자","누적 미수 증감","누적 미지급 증감"];

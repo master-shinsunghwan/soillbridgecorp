@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
@@ -446,6 +446,20 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.deepEqual(ledgerRollup(records,"running").at(-1),["2026-01-03",100n,80n]);
   assert.deepEqual(ledgerRollup(records,"type").at(-1),["수금",2,0n,0n,0n]);
   console.log("PASS as-of book balances, separated party lists, sign, category and cumulative movement");
+}
+
+{
+  const rows=[["2025-12-31","9007199254740993",10],["2025-12-31",-10,40],["2026-01-01",70,-10],["2026-01-20",15,30]]
+    .map(([effective_on,ar,ap])=>({effective_on,ar,ap}));
+  assert.equal(ledgerSubtotals(rows,{}).size,0);
+  const all=ledgerSubtotals(rows,{daily:true,monthly:true,running:true});
+  assert.deepEqual([...all.keys()],[1,2,3]);
+  assert.deepEqual(all.get(1)[0],["2025-12-31 일계",9007199254740983n,50n]);
+  assert.equal(all.get(2).length,2);
+  assert.deepEqual(all.get(3)[1],["2026-01 월계",85n,20n]);
+  assert.deepEqual(all.get(3)[2],["2026-01-20 누계",9007199254741068n,70n]);
+  assert.deepEqual([...ledgerSubtotals(rows,{monthly:true}).keys()],[1,3]);
+  console.log("PASS independent daily, monthly and running ledger subtotals across a year boundary");
 }
 
 {
