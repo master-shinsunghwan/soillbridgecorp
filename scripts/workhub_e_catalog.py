@@ -490,7 +490,8 @@ def company_label(company):
         font = label_font()
         style = dict(font=font, spacing=9, align="right")
         box = ImageDraw.Draw(Image.new("L", (1, 1))).multiline_textbbox((0, 0), text, **style)
-        label = Image.new("RGB", (box[2]-box[0]+4, box[3]-box[1]+4), "white")
+        # Right-aligned multiline bounds can be fractional on the server's FreeType build.
+        label = Image.new("RGB", (int(box[2]-box[0])+5, int(box[3]-box[1])+5), "white")
         ImageDraw.Draw(label).multiline_text((2-box[0], 2-box[1]), text, fill="#858d81", **style)
     return label
 
