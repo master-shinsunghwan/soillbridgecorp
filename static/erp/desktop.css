@@ -666,6 +666,14 @@
 #tradePreview.ledgerSummary .ledgerParties label[hidden]{display:none}
 #tradePreview.ledgerSummary .ledgerParties input[type=checkbox]{width:17px;height:17px;min-height:0;flex:none;accent-color:var(--green);margin:0}
 #tradePreview.ledgerSummary .ledgerPage+.ledgerPage{break-before:page}
+#tradePreview.ledgerSummary .ledgerTypes{break-inside:avoid}
+#tradePreview.ledgerSummary .ledgerTypes h3{font-size:14px;margin:12px 0 6px;break-after:avoid}
+@media screen and (min-width:761px),print{
+ #tradePreview.ledgerSummary .ledgerTypes tr :is(th,td):nth-child(n+2){text-align:right}
+}
+@media screen and (max-width:760px){
+ #tradePreview.ledgerSummary .ledgerTypes tr td:first-child{grid-column:1/-1;font-weight:700;color:var(--green)}
+}
 @media screen{
  #tradePreview.ledgerSummary .ledgerPage>div{overflow:auto}
  #tradePreview.ledgerSummary .ledgerPage+.ledgerPage{margin-top:20px}

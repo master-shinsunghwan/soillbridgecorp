@@ -1962,10 +1962,19 @@ export function ledgerUI({refresh,api,openParty}) {
     close.insertAdjacentHTML("afterend",'<button type="button" data-xlsx>엑셀 저장</button>');
     const sums=document.createElement("fieldset");
     sums.className="ledgerSums";
-    sums.innerHTML='<legend>미수·미지급 증감</legend>'+
+    sums.innerHTML='<legend>원장 합계 표시</legend>'+
       '<label><input type="checkbox" name="daily">일계</label>'+
       '<label><input type="checkbox" name="monthly">월계</label>'+
-      '<label><input type="checkbox" name="running">누계</label>';
+      '<label><input type="checkbox" name="running">누계</label>'+
+      '<label><input type="checkbox" name="typeTotals">거래 구분 합계</label>';
+    const typeHeaders=["거래구분","전표 수","전표액 (취소 차감)","미수 증감","미지급 증감"];
+    function typeTable(part){
+      if(sums.hidden||!sums.querySelector("[name=typeTotals]").checked||!part.length)return "";
+      return `<div class="ledgerTypes"><h3>거래 구분 합계</h3><table>
+        <thead><tr>${typeHeaders.map(t=>"<th>"+esc(t)+"</th>").join("")}</tr></thead>
+        <tbody>${ledgerRollup(part,"type").map(values=>reportRow(values,typeHeaders)).join("")}</tbody>
+        </table></div>`;
+    }
     sums.onchange=draw;
     controls.insertBefore(sums,close.parentElement);
     const download=controls.querySelector("[data-xlsx]");
@@ -2019,7 +2028,7 @@ export function ledgerUI({refresh,api,openParty}) {
       download.disabled=pending||!data.length||data.length>300||!(detail||simple||itemReport);
       progress.textContent=!(detail||simple||itemReport)?"엑셀은 자세히·간단히·품목별 거래집계·기간별 거래품목에서 저장할 수 있습니다.":
         data.length>300?"엑셀은 300건까지 지원합니다. 조회 기간이나 범주를 좁혀 주세요.":
-        "엑셀은 일계·월계·누계를 제외하고 전표 300건까지 저장합니다.";
+        "엑셀은 소계와 거래 구분 합계를 제외하고 전표 300건까지 저장합니다.";
       if(pending)progress.textContent="거래처 연락처 조회 중…";
       else if(failed)progress.textContent="연락처 조회 실패 · 표시 안 함을 선택하거나 다시 조회하세요.";
       else if(printBookTel?.value)progress.textContent+=contact?" · 연락처는 인쇄에만 포함됩니다.":" · 등록된 전화·팩스번호가 없습니다.";
@@ -2076,13 +2085,13 @@ export function ledgerUI({refresh,api,openParty}) {
               <p>${esc(view.from||current[0].effective_on)} ~ ${esc(view.to||current.at(-1).effective_on)}　조회 결과 ${part.length}건 · 원${condition}</p>
               <div><table><thead><tr>${columns.map(c=>"<th>"+esc(c)+"</th>").join("")}</tr></thead>
               <tbody>${detailLines(part).join("")}</tbody></table></div>
-              <p>누계　미수 증감 ${money(ar)}원　미지급 증감 ${money(ap)}원</p></div>`;
+              <p>누계　미수 증감 ${money(ar)}원　미지급 증감 ${money(ap)}원</p>${typeTable(part)}</div>`;
           }).join("")||"<p>선택한 거래처에 해당하는 내역이 없습니다.</p>";
           return;
         }
         lines=detailLines(data);
       }else if(mode==="type"||mode==="running"){
-        columns=mode==="type"?["거래구분","전표 수","전표액 (취소 차감)","미수 증감","미지급 증감"]:
+        columns=mode==="type"?typeHeaders:
           ["일자","누적 미수 증감","누적 미지급 증감"];
         lines=ledgerRollup(data,mode).map(row);
       }else{
@@ -2102,7 +2111,7 @@ export function ledgerUI({refresh,api,openParty}) {
         esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+data.length+"건 · 원"+
         (item?" · 품목코드가 있는 전표만 집계":periodItems?" · 매입·매출 및 반품만 포함 · 반품은 차감, 취소는 반대 부호":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
         condition+"</p>"+(contact?"<p>"+esc(contact)+"</p>":"")+"<div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
-        "</thead><tbody>"+lines.join("")+"</tbody></table></div><p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>";
+        "</thead><tbody>"+lines.join("")+"</tbody></table></div><p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>"+typeTable(data);
     }
     pick.onchange=draw;
     memoMode.onchange=draw;
