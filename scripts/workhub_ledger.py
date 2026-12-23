@@ -461,6 +461,31 @@ def save_item_profile(db, uid, data):
         VALUES (%s,%s,%s,%s,%s,%s,%s)""", (uid, sku, version+1, *values))
 
 
+def private_books(db, skip=None):
+    return db.execute("""SELECT DISTINCT ON (party_id,side)
+        (payload->>'party')::uuid AS party_id, payload->>'side' AS side,
+        (payload->>'enabled')::boolean AS enabled, (payload->>'revision')::int+1 AS revision
+        FROM erp.action WHERE operation='private_book' AND (%s::uuid IS NULL OR id<>%s)
+        ORDER BY party_id,side,revision DESC""", (skip, skip)).fetchall()
+
+
+def validate_private_book(db, uid, data):
+    party, side, enabled = ident(data, "party"), data.get("side"), data.get("enabled")
+    if side not in ("purchase", "sale") or type(enabled) is not bool:
+        raise Invalid("장부 구분과 전용품목장 사용 여부를 확인하세요.")
+    check_side(db, party, side)
+    current = next((b for b in private_books(db, uid) if b["party_id"] == party and b["side"] == side), None)
+    if number(data, "revision", 0) != (current["revision"] if current else 0):
+        raise Invalid("전용품목장 설정이 변경되었습니다. 새로고침하세요.")
+    if enabled == (current["enabled"] if current else True):
+        raise Invalid("전용품목장 설정이 동일합니다.")
+
+
+def check_private_book(db, party, side):
+    if any(not b["enabled"] and b["party_id"] == party and b["side"] == side for b in private_books(db)):
+        raise Invalid("이 거래처의 전용품목장은 사용 해제 상태입니다. 일반 품목을 선택하세요.")
+
+
 def latest_private_item(db, party, side, sku):
     get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (sku,))
     return db.execute("""SELECT * FROM erp.private_item
@@ -524,6 +549,7 @@ def draft(db, uid, data, receipt_group=None):
     if "privateBasis" in data:
         if kind not in TRADES or not entry["sku_id"] or entry["movement_id"] or "baljuLine" in data:
             raise Invalid("전용품목은 수기 상품 매입·매출에서 적용하세요.")
+        check_private_book(db, entry["party_id"], kind)
         current = latest_private_item(db, entry["party_id"], kind, entry["sku_id"])
         if (not current or not current["active"] or current["id"] != ident(data, "privateBasis") or
                 (current["quantity"],current["price"]) != (entry["quantity"],entry["price"])):
@@ -740,6 +766,7 @@ def renew_private_items(db, uid, data):
     if not isinstance(sources, list) or not 1 <= len(sources) <= 50:
         raise Invalid("갱신할 전용품목을 1~50건 선택하세요.")
     check_side(db, party, side)
+    check_private_book(db, party, side)
     expected = {}
     for item in sources:
         if not isinstance(item, dict):
@@ -831,7 +858,10 @@ def apply(db, uid, data, *, stock_allowed=True):
     if op == "renew_items":
         renew_private_items(db, uid, data)
     elif op == "private_item":
+        check_private_book(db, ident(data, "party"), text(data, "side"))
         save_private_item(db, uid, data)
+    elif op == "private_book":
+        validate_private_book(db, uid, data)
     elif op == "item_profile":
         save_item_profile(db, uid, data)
     elif op == "book_profile":
@@ -1127,9 +1157,13 @@ def read(db):
     private_items = db.execute("""SELECT DISTINCT ON (i.party_id,i.side,i.sku_id)
         i.*,a.actor,a.created_at FROM erp.private_item i JOIN erp.action a ON a.id=i.id
         ORDER BY i.party_id,i.side,i.sku_id,i.revision DESC""").fetchall()
+    private_settings = private_books(db)
+    stopped = {(p["party_id"],p["side"]) for p in private_settings if not p["enabled"]}
+    for item in private_items:
+        item["suspended"] = (item["party_id"], item["side"]) in stopped
     terms = db.execute("""SELECT DISTINCT ON (party_id,side) * FROM erp.payment_terms
                           ORDER BY party_id,side,revision DESC""").fetchall()
     plans = db.execute("""SELECT DISTINCT ON (entry_id) entry_id,revision,planned_on,amount,remaining,pending
                           FROM erp.collection_plan ORDER BY entry_id,revision DESC""").fetchall()
     return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms, "plans": plans,
-            "revisions": revisions, "privateItems": private_items}
+            "revisions": revisions, "privateItems": private_items, "privateBooks": private_settings}

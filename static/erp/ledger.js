@@ -256,11 +256,12 @@ function quickTrade(actor,cash,source,lookup,choose){
 
 export function privateQuote(items,scope){
   if(!scope.sku_id||!scope.party_id||!trades.includes(scope.kind))return null;
-  return items?.find(i=>i.active&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
+  return items?.find(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
 }
 
 // The original list uses the largest detail ID. A manual ledger entry has one line.
 export function renewalCandidates(finance,{party,side,includeNew,priceOnly}){
+  if(finance.privateBooks?.some(b=>b.party_id===party&&b.side===side&&!b.enabled))return [];
   const current=new Map(finance.privateItems.filter(v=>v.party_id===party&&v.side===side).map(v=>[v.sku_id,v]));
   const products=new Map(finance.products.map(p=>[p.id,p]));
   const latest=new Map(),rows=[];
@@ -408,6 +409,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
     <label>상태<select name="state"><option value="active">사용 중</option><option value="all">전체</option><option value="stopped">사용 중지</option></select></label>
     ${write?'<button type="button" data-renew>전용품목 갱신</button><button type="button" class="primary" data-new>품목 추가</button>':""}
     <button type="button" data-close>닫기</button></form>
+    <div class="privateState" hidden><span></span>${write?'<button type="button" data-switch></button><button type="button" data-switch-back hidden>취소</button>':""}</div>
     <p role="status"></p><section></section><form class="privateEdit" hidden></form>`;
   const filter=modal.querySelector(".privateFilter"),f=filter.elements;
   const editor=modal.querySelector(".privateEdit"),status=modal.querySelector("[role=status]");
@@ -432,10 +434,51 @@ function privateItemBook(db,view,api,refresh,pick=null){
     f.party.innerHTML='<option value="">거래처 선택</option>'+opts(choices.map(p=>[p.id,partyLabel(p)]),value);
   }
   const items=()=>db.finance.privateItems.filter(i=>i.party_id===f.party.value&&i.side===f.side.value);
+  const setting=()=>db.finance.privateBooks?.find(b=>b.party_id===f.party.value&&b.side===f.side.value);
+  const bar=modal.querySelector(".privateState"),label=bar.querySelector("span");
+  const toggle=bar.querySelector("[data-switch]"),back=bar.querySelector("[data-switch-back]");
+  let switching=false;
+  if(toggle){
+    back.onclick=()=>draw();
+    toggle.onclick=async()=>{
+      if(switching||!f.party.value)return;
+      const previous=setting(),enabled=previous?.enabled===false;
+      const party=f.party.value,side=f.side.value;
+      if(back.hidden){
+        label.textContent=f.party.selectedOptions[0].text+" · "+(enabled?
+          "사용 중인 품목의 별칭·단가 선택을 다시 허용합니다.":
+          "이 장부의 전용품목 선택과 갱신을 중지합니다. 품목과 기존 전표는 유지됩니다.");
+        back.hidden=false;
+        toggle.textContent=enabled?"사용 확인":"해제 확인";
+        return;
+      }
+      switching=true;
+      filter.inert=list.inert=toggle.disabled=back.disabled=true;
+      try{
+        await api({op:"private_book",actor:db.actor,request:requestKey(),party,side,
+          revision:previous?.revision||0,enabled});
+        await refresh(enabled?"전용품목장 사용 설정 완료":"전용품목장 사용 해제 완료");
+        modal.close();
+      }catch(err){
+        filter.inert=list.inert=toggle.disabled=back.disabled=switching=false;
+        draw();
+        status.textContent=err.message;
+      }
+    };
+    modal.oncancel=e=>{if(switching)e.preventDefault();};
+  }
   function draw(){
     list.replaceChildren();
-    if(create)create.disabled=filter.querySelector("[data-renew]").disabled=!f.party.value||!products.size;
+    const stopped=setting()?.enabled===false;
+    bar.hidden=!f.party.value||!!pick;
+    label.textContent=stopped?"전용품목장 사용 해제 · 보관 내역만 조회합니다.":"전용품목장 사용 중";
+    if(toggle){
+      back.hidden=true;
+      toggle.textContent=stopped?"전용품목장 사용":"전용품목장 해제";
+    }
+    if(create)create.disabled=filter.querySelector("[data-renew]").disabled=stopped||!f.party.value||!products.size;
     if(!f.party.value){status.textContent="조회할 거래처를 선택하세요. 매입처와 매출처는 따로 관리합니다.";return;}
+    if(stopped&&pick){status.textContent="이 거래처는 일반 품목을 선택하세요.";return;}
     if(!products.size){status.textContent="먼저 품목관리 대장에 상품을 등록하세요.";return;}
     const query=f.query.value.trim().toLowerCase();
     const result=items().filter(row=>{
@@ -444,6 +487,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
         [p.code,p.name,row.alias].some(v=>v.toLowerCase().includes(query));
     }).sort((a,b)=>products.get(a.sku_id).code.localeCompare(products.get(b.sku_id).code,"ko",{numeric:true}));
     status.textContent=result.length+"품목 · 기준단가는 세액 별도 · 수량과 단가는 수기 전표에서 선택 적용합니다.";
+    if(stopped)status.textContent=result.length+"품목 · 개별 상태는 재사용 시에만 적용됩니다.";
     if(pick)status.textContent=result.length+"품목 · 선택하면 품목과 수량·단가가 변경됩니다. 세액과 재고 반영을 확인하세요.";
     if(!result.length)return;
     const table=document.createElement("table");
@@ -479,6 +523,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
       }else if(write){
         const button=document.createElement("button");
         button.textContent=row.active?"수정":"다시 사용";
+        button.disabled=stopped;
         button.onclick=()=>edit(row);
         cell("").append(button);
       }
@@ -492,7 +537,8 @@ function privateItemBook(db,view,api,refresh,pick=null){
     draw();
   }
   function edit(original){
-    if(!write||!f.party.value)return;
+    if(!write||!f.party.value||setting()?.enabled===false)return;
+    bar.hidden=true;
     const request=requestKey(),party=f.party.value,side=f.side.value;
     let current;
     list.hidden=filter.hidden=true;
@@ -1713,7 +1759,7 @@ export function ledgerUI({refresh,api,openParty}) {
         const picker=$("pickPrivate");
         if(picker){
           picker.hidden=!scope.party_id||form.elements.sku.disabled||
-            !db.finance.privateItems?.some(i=>i.active&&i.side===scope.kind&&i.party_id===scope.party_id);
+            !db.finance.privateItems?.some(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id);
           picker.onclick=()=>privateItemBook(db,{scope:scope.party_id,side:scope.kind},api,refresh,applyQuote);
         }
         const quote=!source&&!shipment&&privateQuote(db.finance.privateItems,scope);

@@ -188,6 +188,13 @@
 #privateItemBook[open]{display:flex;flex-direction:column;width:min(1160px,96vw)}
 #privateItemBook [hidden]{display:none!important}
 #privateItemBook :is(h2,p){margin:0;padding:12px 14px;overflow-wrap:anywhere}
+#privateItemBook .privateState{display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--selected);color:var(--green)}
+#privateItemBook .privateState span{flex:1;line-height:1.5;font-weight:600;overflow-wrap:anywhere}
+#privateItemBook .privateState button{white-space:normal}
+@media screen and (max-width:760px){
+ #privateItemBook .privateState{flex-wrap:wrap}
+ #privateItemBook .privateState span{flex-basis:100%}
+}
 #privateItemBook .privateFilter{display:flex;align-items:end;flex-wrap:wrap;gap:8px;background:var(--soft);padding:12px}
 #privateItemBook label{display:grid;grid-template-columns:minmax(0,1fr);flex:1 1 120px;min-width:0;gap:4px;margin:0;font-size:13px}
 #privateItemBook .privateFilter label:is(:nth-child(2),:nth-child(3)){flex:2 1 200px}

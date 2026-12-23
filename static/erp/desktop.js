@@ -508,7 +508,7 @@ export function productAliasIndex(db){
   const codes=new Map(db.finance.products.map(p=>[p.id,p.code]));
   for(const row of db.finance.privateItems||[]){
     const code=codes.get(row.sku_id),party=parties.get(row.party_id);
-    if(!row.active||!code||!party||party.trade_side&&party.trade_side!==row.side)continue;
+    if(!row.active||row.suspended||!code||!party||party.trade_side&&party.trade_side!==row.side)continue;
     const key=row.side+"/"+party.id;
     const label=party.name+" · "+party.code+" · "+(row.side==="sale"?"매출처":"매입처");
     scopes.set(key,label);

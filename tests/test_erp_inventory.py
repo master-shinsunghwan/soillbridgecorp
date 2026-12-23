@@ -443,6 +443,7 @@ class Inventory(unittest.TestCase):
                          ("copy_party", "erp_finance_view"),
                          ("copy_slips", "erp_finance_view"), ("private_item", "erp_finance_view"),
                          ("private_item", "erp_manage"), ("renew_items", "erp_finance_view"),
+                         ("private_book", "erp_manage"), ("private_book", "erp_finance_view"),
                          ("renew_items", "erp_manage"), ("item_profile", "erp_manage"),
                          ("item_profile", "erp_finance_write")]:
             handler = Mock(path="/api/erp", headers=Message())
@@ -1422,6 +1423,42 @@ class Inventory(unittest.TestCase):
             self.write("item_profile", **dict(cleared, revision=4, alias="변경"))
         self.write("item_profile", **dict(cleared, revision=4), excludeReport=False)
         self.assertFalse(current(full)["exclude_report"])
+
+    def test_private_book_switch(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        rule = dict(party=self.part, side="sale", sku=sku, revision=0, alias="보존", qty=2, price=1000, active=True)
+        key = str(uuid4())
+        self.write("private_item", request=key, **rule)
+        self.write("private_item", **dict(rule, side="purchase"))
+        trade = dict(sku=sku, price=1000, qty=2, tax=200, privateBasis=key)
+        original = self.entry("sale", **trade)
+        switch = dict(party=self.part, side="sale", revision=0, enabled=False)
+        for change in (dict(side="both"), dict(side=["sale"]), dict(revision=1), dict(enabled=1),
+                       dict(enabled=True), dict(party=str(uuid4()))):
+            with self.assertRaises(erp.Invalid):
+                self.write("private_book", **dict(switch, **change))
+        uid = str(uuid4())
+        self.write("private_book", request=uid, **switch)
+        self.assertTrue(self.write("private_book", request=uid, **switch)["duplicate"])
+        for change in (dict(enabled=True), dict(revision=1)):
+            with self.assertRaises(erp.Invalid):
+                self.write("private_book", **dict(switch, **change))
+        def flags():
+            return {r["side"]:(r["active"],r["suspended"],r["revision"])
+                    for r in self.ledger_state()["privateItems"] if str(r["party_id"]) == self.part}
+        self.assertEqual(flags(), {"sale":(True,True,1), "purchase":(True,False,1)})
+        with self.assertRaisesRegex(erp.Invalid, "사용 해제"):
+            self.entry("sale",False,**trade)
+        with self.assertRaisesRegex(erp.Invalid, "사용 해제"):
+            self.write("private_item", **dict(rule,revision=1,alias="덮어쓰기"))
+        with self.assertRaisesRegex(erp.Invalid, "사용 해제"):
+            self.write("renew_items",party=self.part,side="sale",includeNew=True,priceOnly=True,
+                       sources=[dict(entry=original,revision=1)])
+        self.entry("sale",False,sku=sku,qty=1,price=1000,tax=100)
+        self.write("private_book", **dict(switch, revision=1, enabled=True))
+        self.assertEqual(flags()["sale"], (True,False,1))
+        self.entry("sale",False,**trade)
+        self.quantity(100, 0, 0, 100)
 
     def test_private_item_terms(self):
         self.assertEqual(erp.OPERATIONS["private_item"], "erp_finance_write")

@@ -165,6 +165,10 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.equal(productAliases(index,"SKU-1","","  a호 ")[0].label,"동명 · S01 · 매출처");
   assert.equal(productAliases(index,"SKU-1","","").length,2);
   assert.equal(productAliasIndex({parties}).byCode.size,0);
+  item.suspended=true;
+  const suspended=productAliasIndex({finance,parties});
+  assert.equal(suspended.scopes.size,1);
+  assert.equal(productAliases(suspended,"SKU-1","","")[0].alias,"공동 B호");
   console.log("PASS private alias index boundaries, code, alias and ledger scope");
 }
 
@@ -200,6 +204,7 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.equal(privateQuote(quotes,{...scope,kind:"sale_return"}),null);
   assert.equal(privateQuote(quotes,{...scope,sku_id:"x"}),null);
   assert.equal(privateQuote([{...item,active:false}],scope),null);
+  assert.equal(privateQuote([{...item,suspended:true}],scope),null);
   console.log("PASS active private item by exact party, trade side and SKU");
 }
 
