@@ -82,6 +82,66 @@ export function printForms(options,choices,amounts,total){
 // Only the three statement print choices live for the current ERP window.
 const statementPreferences=new Map();
 
+export function journalStatementRows(finance,selection){
+  const entries=new Map(finance.entries.map(e=>[e.id,e])),ids=new Set();
+  for(const {id,factor} of selection){
+    const row=entries.get(id);
+    if(factor!==1||!row||row.state!=="posted"||row.reversal_id||
+      !["sale","sale_return"].includes(row.kind))return [];
+    const sale=row.kind==="sale"?row:entries.get(row.target_id);
+    if(sale?.kind!=="sale"||sale.state!=="posted"||sale.reversal_id||!sale.party_id||
+      sale.party_id!==row.party_id)return [];
+    ids.add(sale.id);
+  }
+  if(!ids.size)return [];
+  const included=finance.entries.filter(e=>ids.has(e.id)||e.kind==="sale_return"&&ids.has(e.target_id));
+  if(included.some(e=>e.kind==="sale_return"&&e.state==="posted"&&!e.reversal_id&&
+    e.party_id!==entries.get(e.target_id).party_id))return [];
+  const rows=statementRegisterRows({...finance,entries:included});
+  return rows.length===ids.size?rows:[];
+}
+
+export function journalStatements(db,selection){
+  if(!db.permissions.includes("erp_finance_write")||document.querySelector("dialog[open]"))return;
+  const selected=journalStatementRows(db.finance,selection);
+  const dialog=document.createElement("dialog");
+  dialog.id="journalStatements";
+  dialog.className="ledgerPicker";
+  dialog.setAttribute("aria-label","입출내역 거래명세서");
+  add(dialog,"h2","거래명세서 출력 확인");
+  const list=add(dialog,"div");
+  list.className="pickerList";
+  if(!selected.length){
+    add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 선택한 내역 전체를 확인한 뒤 다시 시도하세요.");
+  }else{
+    const {gross}=registerTotals(selected);
+    add(list,"p",`대상 전표 ${selection.length}건 · 매출 ${selected.length}건 · 합계 ${fmt(gross)}원`);
+    add(list,"p","같은 매출과 반입은 한 번만 계산합니다. 조회 기간 밖의 반입도 원매출에 연결된 확정분은 모두 반영합니다.");
+    if(selected.some(r=>r.last))add(list,"p","이미 보관한 명세서가 있습니다. 아래 보관 상태를 확인하세요. 출력에는 현재 내역을 사용하며 기존 보관본은 유지됩니다.");
+    for(const {sale,sheet,state} of selected){
+      const line=add(list,"p",`${sale.trade_date} · ${sale.party} · ${sale.party_code} · ${sale.reference}`);
+      add(line,"br");
+      add(line,"strong",`${state} · 반입 ${sheet.rows.length-1}건 · ${fmt(sheet.subtotal+sheet.tax)}원`);
+    }
+    add(list,"p","인쇄 미리보기만 진행합니다. 발행 기록과 외부 발송은 발생하지 않습니다.");
+  }
+  const actions=add(dialog,"div");
+  actions.className="buttons";
+  add(actions,"button","닫기").onclick=()=>dialog.close();
+  if(selected.length){
+    const grouped=groupedStatements(selected);
+    if(grouped.length&&selected.length>1){
+      add(actions,"button","거래처별 집계").onclick=()=>printStatement(grouped,{},db.actor);
+    }
+    const single=add(actions,"button","매출별 미리보기");
+    single.className="primary";
+    single.onclick=()=>printStatement(selected.map(r=>r.sheet),{},db.actor);
+  }
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 export function journalReceipt(db,row,entries){
   if(!db.permissions.includes("erp_finance_write")||row.factor!==1)return;
   const payment=entries.get(row.id);

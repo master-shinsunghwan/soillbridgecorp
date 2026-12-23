@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
-import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements,journalReceipt} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities} from "../static/erp/stock.js";
 {
@@ -388,6 +388,17 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.deepEqual(groupedStatements([early,{...late,sale:{...late.sale,party_code:"S02"}}]),[]);
   assert.deepEqual(groupedStatements([rev,{...early,sale:{...early.sale,state:"draft"}}]),[]);
   console.log("PASS statement consolidation by party ID, chronological rows, net returns and invalid selections");
+  const finance={products,revisions:[first],entries:entries.map(e=>({...e,party_id:"p1"}))};
+  const pick=(...ids)=>journalStatementRows(finance,ids.map(id=>({id,factor:1})));
+  assert.equal(pick("s","r").length,1);
+  assert.equal(pick("r")[0].sheet.subtotal,800n);
+  assert.equal(pick("s")[0].state,"보관 후 변경");
+  for(const bad of ["c","d","a","other","void","two","absent"])assert.deepEqual(pick("s",bad),[]);
+  assert.deepEqual(journalStatementRows(finance,[{id:"s",factor:-1}]),[]);
+  finance.entries[1].party_id="p2";
+  assert.deepEqual(pick("r"),[]);
+  assert.deepEqual(pick("s"),[]);
+  console.log("PASS journal to statements links returns once and rejects mixed or invalid selections");
 }
 
 {
