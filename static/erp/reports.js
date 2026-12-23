@@ -102,7 +102,7 @@ function printStatement(documents,options={},actor,asOf){
     <label>인쇄 매수<select name="sets"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
     <label><input type="checkbox" name="amounts" checked>거래금액 포함</label>
     <label><input type="checkbox" name="total" checked>합계금액 포함</label>
-    ${documents.every(d=>!d.revision&&!d.canceled)?'<label class="statementDate">명세표 작성일자<input name="written" type="date" min="0001-01-01" max="9999-12-31"><span>공란은 매출일</span></label>':""}
+    ${documents.every(d=>!d.revision&&!d.canceled)?'<label class="statementDate">명세표 작성일자<input name="written" type="date" min="0001-01-01" max="9999-12-31"><span>공란은 '+(documents[0]?.period?"거래처별 마지막 매출일":"매출일")+'</span></label>':""}
     <div class="formChoices" hidden></div>
     <button type="button" data-close>닫기</button><button type="button" class="primary" data-print>인쇄</button>
     </div><div class="statementPages"></div>`;
@@ -176,14 +176,18 @@ function printStatement(documents,options={},actor,asOf){
     for(const {doc,sets,which,amounts,total} of forms){
       const proof=doc==="paymentProof";
       const headers=proof?["수금일","수금 전표번호","구분","수금액"]:["거래일","전표번호","구분","품목","수량",...(amounts?["단가","공급가액","세액","합계"]:[])];
-      for(const {party,rows,subtotal,tax,revision,canceled} of documents)
+      for(const {party,rows,subtotal,tax,revision,canceled,period} of documents)
       for(let set=1;set<=sets;set++)for(const role of which==="both"?["seller","buyer"]:[which]){
         const page=add(pages,"section");
         page.dataset.form=doc;
         add(page,"h2",formTitles[doc]+" · "+(role==="buyer"?"공급받는자용":"공급자 보관용")+
           (sets>1?"　"+set+" / "+sets:""));
         add(page,"p","공급자　소일브릿지　　 공급받는자　"+party+" 귀중");
-        if(doc==="statement"&&written)add(page,"p","명세표 작성일자　"+(written.value||rows[0][0]));
+        if(period){
+          add(page,"p","거래처별 집계 · "+period.code+" · 선택 매출 "+period.count+"건　"+period.from+" ~ "+period.to);
+          add(page,"p","선택 매출일 기준 · 조회 시점까지 확정된 반품 포함 · 집계 검토용 · 미발행");
+        }
+        if(doc==="statement"&&written)add(page,"p","명세표 작성일자　"+(written.value||period?.to||rows[0][0]));
         const state=add(page,"p",(canceled?"취소된 원전표 · ":"")+(revision?"보관본 "+revision+"차":"현재 내역"));
         if(canceled)state.className="canceled";
         if(doc!=="statement")add(page,"p","베타 검토용 · 실제 발행, 발송 및 재고 처리는 하지 않습니다.");
@@ -292,6 +296,26 @@ export function registerTotals(selected){
   return {valid,from:dates[0],to:dates.at(-1),subtotal,tax,gross:subtotal+tax};
 }
 
+export function groupedStatements(selected){
+  const groups=new Map(),seen=new Set();
+  for(const row of selected){
+    const {sale,sheet}=row;
+    if(sheet.canceled||sheet.revision||sale.kind!=="sale"||sale.state!=="posted"||sale.reversal_id)continue;
+    if(!sale.id||!sale.party_id||!sale.party_code||!sale.trade_date||seen.has(sale.id))return [];
+    seen.add(sale.id);
+    if(!groups.has(sale.party_id))groups.set(sale.party_id,[]);
+    const group=groups.get(sale.party_id);
+    if(group.length&&(group[0].sale.party_code!==sale.party_code||group[0].sheet.party!==sheet.party))return [];
+    group.push(row);
+  }
+  return [...groups.values()].map(group=>{
+    group.sort((a,b)=>a.sale.trade_date.localeCompare(b.sale.trade_date)||a.sale.price_order-b.sale.price_order);
+    const {from,to,subtotal,tax}=registerTotals(group);
+    return {party:group[0].sheet.party,subtotal,tax,rows:group.flatMap(r=>r.sheet.rows),
+      period:{code:group[0].sale.party_code,count:group.length,from,to}};
+  });
+}
+
 function printRegister(selected){
   if(document.getElementById("statementPrint"))return;
   const {valid,from,to,subtotal,tax,gross}=registerTotals(selected);
@@ -352,7 +376,7 @@ export function statementRegister(db,view,api,refresh){
   f.from.value=view.from||"";
   f.to.value=view.to||"";
   const rows=statementRegisterRows(db.finance);
-  let shown=[],chosen=new Set(),all,print,registerPrint,excel,busy=false;
+  let shown=[],chosen=new Set(),all,print,groupPrint,registerPrint,excel,busy=false;
   function tick(){
     const available=shown.filter(r=>!r.sheet.canceled);
     const selected=available.filter(r=>chosen.has(r));
@@ -362,7 +386,7 @@ export function statementRegister(db,view,api,refresh){
     all.disabled=!available.length;
     all.checked=!!available.length&&selected.length===available.length;
     all.indeterminate=!!selected.length&&!all.checked;
-    print.disabled=registerPrint.disabled=!selected.length;
+    print.disabled=groupPrint.disabled=registerPrint.disabled=!selected.length;
     excel.disabled=busy||!selected.length||selected.length>100;
     summary.textContent+=" · 선택 "+selected.length+"건 "+fmt(sum(selected))+"원";
     if(selected.length>100)summary.textContent+=" · 엑셀은 100건까지 선택하세요.";
@@ -380,6 +404,15 @@ export function statementRegister(db,view,api,refresh){
     print.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
       if(selected.length)printStatement(selected.map(r=>r.sheet),{},db.actor);
+    };
+    groupPrint=add(footer,"button","거래처별 집계 인쇄");
+    groupPrint.onclick=()=>{
+      const documents=groupedStatements(shown.filter(r=>chosen.has(r)));
+      if(!documents.length){
+        summary.textContent="선택한 매출의 거래처 코드와 전표 정보를 확인하세요.";
+        return;
+      }
+      printStatement(documents,{},db.actor);
     };
     registerPrint=add(footer,"button","선택 대장 인쇄");
     registerPrint.onclick=()=>printRegister(shown.filter(r=>chosen.has(r)));

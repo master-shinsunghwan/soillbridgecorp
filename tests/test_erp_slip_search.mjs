@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
-import {statementOptions,statementRegisterRows,printForms,registerTotals} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows} from "../static/erp/stock.js";
 import {ledgerMatcher} from "../static/erp/desktop.js";
@@ -365,6 +365,20 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.equal(register({...second,document:{...second.document,name:"옛 품명"}})[0].state,"보관 후 변경");
   assert.equal(register({...second,document:{...second.document,party:"옛 이름"}})[0].state,"보관 후 변경");
   console.log("PASS sale register, latest revision, changed headings, canceled archives and net returns");
+  const early={...active,sale:{...sale,party_id:"p1",trade_date:"2026-01-04"}};
+  const late={...active,sale:{...early.sale,id:"s2",trade_date:"2026-01-09"},
+    sheet:{...active.sheet,rows:[["later"]],subtotal:300n,tax:30n}};
+  const other={...early,sale:{...early.sale,id:"s3",party_id:"p2",party_code:"S02"}};
+  const groups=groupedStatements([late,other,early,rev]);
+  assert.equal(groups.length,2);
+  assert.deepEqual(groups[0].period,{code:"S01",count:2,from:"2026-01-04",to:"2026-01-09"});
+  assert.deepEqual(groups[0].rows,[...active.sheet.rows,["later"]]);
+  assert.equal(groups[0].subtotal+groups[0].tax,1210n);
+  assert.equal(groups[1].subtotal+groups[1].tax,880n);
+  assert.deepEqual(groupedStatements([early,early]),[]);
+  assert.deepEqual(groupedStatements([early,{...late,sale:{...late.sale,party_code:"S02"}}]),[]);
+  assert.deepEqual(groupedStatements([rev,{...early,sale:{...early.sale,state:"draft"}}]),[]);
+  console.log("PASS statement consolidation by party ID, chronological rows, net returns and invalid selections");
 }
 
 {
