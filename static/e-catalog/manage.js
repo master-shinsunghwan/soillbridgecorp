@@ -1,4 +1,5 @@
 (() => {
+  const ic = name => '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/static/e-catalog/icons.svg#'+name+'"/></svg>';
   const modal = document.createElement('dialog');
   modal.id = 'ec-manager';
   modal.setAttribute('aria-labelledby', 'ec-title');
@@ -22,7 +23,7 @@
   }
 
   function frame() {
-    modal.innerHTML = '<header><h2 id="ec-title">전자카탈로그 만들기</h2><button type="button" id="ec-close">닫기</button></header>' +
+    modal.innerHTML = '<header class="row"><h2 id="ec-title"><span class="mark">SB</span>전자카탈로그 만들기</h2><button type="button" id="ec-close">닫기</button></header>' +
       '<section id="ec-content"></section><p role="status" id="ec-message"></p>';
     qs('#ec-close').onclick = () => { if (!busy) modal.close(); };
   }
@@ -59,33 +60,54 @@
     const msg = qs('#ec-message');
     msg.textContent = '발급 권한과 상품 범위를 확인하고 있습니다.';
     try {
-      const {grants, suppliers, today, contact} = await api('manage');
+      const {grants, suppliers, today, contact, items} = await api('manage');
       if (request !== opened) return;
       const {codes, company, grade} = window.catalogSelection();
-      const chosen = start === 'selected' && codes.length;
+      const chosen = start === 'selected';
+      const selected=new Set(codes);
       msg.textContent = '';
       qs('#ec-content').innerHTML = `
-        <div class="ec-row ec-tabs"><button id="ec-new">새로 만들기</button><button id="ec-existing">발급 관리 (${grants.length})</button></div>
-        <form id="ec-form">
-          <label>열람 거래처<input name="company" required maxlength="70" placeholder="거래처명" value="${esc(company)}"></label>
+        <div class="row ec-toolbar"><div class="tabbar"><button id="ec-new">${ic('Settings2')}발급 설정</button><button id="ec-existing">${ic('History')}발급 관리 (${grants.length})</button></div>
+          <div class="cta" id="ec-actions"><button type="submit" form="ec-form" id="ec-preview">${ic('Eye')}거래처 미리보기</button>
+          <button class="primary ec-submit" type="submit" form="ec-form">${ic('Link2')}발급 내용 확인</button></div>
+        </div>
+        <form id="ec-form" class="workspace">
+          <section class="sheet"><h2>${ic('ShieldCheck')}거래처별 열람 권한</h2>
+          <div class="editor">
+          <label>거래처명<input name="company" required maxlength="70" placeholder="거래처명" value="${esc(company)}"></label>
           <label>카탈로그 제목<input name="title" required maxlength="90" value="소일브릿지 상품 제안서"></label>
-          <label>표지 로고 · 기본 소일브릿지 (선택, PNG·JPG 2MB 이하)<input type="file" name="logo" accept="image/png,image/jpeg"></label>
-          <fieldset><legend>공개할 상품</legend>
-            <label><input type="radio" name="scope" value="selected" ${!codes.length?'disabled':''} ${chosen?'checked':''}>선택 상품 ${codes.length}개</label>
-            <label><input type="radio" name="scope" value="suppliers">매입 업체별</label>
+          <div class="fieldset">상품 범위<div class="toggle">
             <label><input type="radio" name="scope" value="all" ${chosen?'':'checked'}>전체 상품</label>
-            <div id="ec-suppliers" hidden>${suppliers.map(name=>`<label><input type="checkbox" name="supplier" value="${esc(name)}">${esc(name)}</label>`).join('')}</div>
-          </fieldset>
-          <fieldset><legend>거래처가 볼 수 있는 공급 단가</legend>
-            ${['S','A','B'].map((g,i)=>`<label><input name="grade" type="checkbox" value="${g}" ${g===(grade||'A')?'checked':''}>${g} (${10+i*5}%)</label>`).join('')}
-            <p>선택한 등급만 표시합니다. 여러 등급을 허용하면 거래처가 단가를 바꿔 볼 수 있습니다.</p>
-          </fieldset>
-          <div class="ec-pair"><label>담당자<input name="contact" required maxlength="50" value="${esc(contact)}"></label>
-            <label>연락처<input name="phone" type="tel" maxlength="30" placeholder="선택 입력"></label></div>
-          <label>열람 만료일 · 한국 시간 기준 당일 포함<input type="date" name="untilDay" min="${today}" max="${dayAfter(today,365)}" value="${dayAfter(today,30)}" required></label>
-          <div class="ec-note">상품검색의 최신 기본 단가를 적용합니다. 네고·직접 입력 마진은 적용되지 않으며 배송비는 별도입니다. 전체·업체별 범위에는 이후 추가되는 상품도 포함됩니다.</div>
-          <button class="ec-submit" type="submit">전용 링크와 열람 코드 발급</button>
+            <label><input type="radio" name="scope" value="suppliers">업체별</label>
+            <label><input type="radio" name="scope" value="selected" ${chosen?'checked':''}>선택 상품</label>
+          </div>
+            <div id="ec-suppliers" hidden>${suppliers.map(name=>`<label class="boxlabel"><input type="checkbox" name="supplier" value="${esc(name)}">${esc(name)}</label>`).join('')}</div>
+          </div>
+          <div class="fieldset">단가 열람 권한<div class="checks">
+            ${['S','A','B'].map((g,i)=>`<label><input name="grade" type="checkbox" value="${g}" ${g===(grade||'A')?'checked':''}>${g} <small>${10+i*5}%</small></label>`).join('')}
+          </div><small>체크한 단가만 공개합니다. 배송비 별도 기준이며 네고·직접 입력 마진은 제외합니다.</small></div>
+          <div class="pair"><label>담당자<input name="contact" required maxlength="50" value="${esc(contact)}"></label>
+            <label>열람 만료일<input type="date" name="untilDay" min="${today}" max="${dayAfter(today,365)}" value="${dayAfter(today,30)}" required></label></div>
+          <details><summary>연락처 · 카카오톡 · 표지 로고</summary>
+            <label>담당자 연락처<input name="phone" type="tel" maxlength="30" placeholder="선택 입력"></label>
+            <label>카카오톡 상담 주소<input name="chat" type="url" maxlength="160" placeholder="https://pf.kakao.com/채널ID/chat"></label>
+            <small>채널이나 오픈채팅 주소를 입력하세요. 비워 두면 기기 공유 또는 복사를 사용합니다. 메일은 소일브릿지 업무 메일로 접수됩니다.</small>
+            <label>표지 로고 · PNG 또는 JPG 2MB 이하<input type="file" name="logo" accept="image/png,image/jpeg"></label>
+          </details>
+          <div class="access"><b class="group">${ic('LockKeyhole')}열람 방식</b>
+          <p>거래처 전용 링크와 별도 열람 코드</p>
+          <small>전체·업체별 범위에는 새로 등록하는 상품도 포함됩니다. 만료일은 한국 시간 기준입니다.</small></div>
+          </div></section>
+          <section class="sheet"><h2>${ic('PackageCheck')}공개 상품 확인<span class="spacer"></span><span class="badge" id="ec-count"></span></h2>
+            <div class="row adminbar"><div class="search">${ic('Search')}<input id="ec-q" type="search" placeholder="상품명, 매입처, 코드 검색" aria-label="공개 상품 검색"></div>
+            <label id="ec-picked" class="boxlabel"><input type="checkbox">선택만 보기</label>
+            <small>직원용 · 공급 단가 (원)</small></div>
+            <div class="table"><table><thead id="ec-head"></thead><tbody id="ec-rows"></tbody></table></div>
+            <div class="row adminbar"><small id="ec-result"></small><div class="group"><button type="button" id="ec-prev">이전</button><button type="button" id="ec-next">다음</button></div></div>
+            <div class="row adminfoot"><span class="group">${ic('Eye')}열람 가능 단가 <b id="ec-allowed"></b></span><small>매입처는 거래처 화면에 표시되지 않습니다.</small></div>
+          </section>
         </form>
+        <section id="ec-draft" hidden><button id="ec-back">${ic('ChevronLeft')}발급 설정으로 돌아가기</button></section>
         <div id="ec-list">${grants.map((g,i)=>{
           const status=g.revoked?'회수됨':g.untilDay<today?'만료':'발급됨';
           return `<article><strong>${esc(g.company)} · ${esc(g.title)}</strong>
@@ -96,6 +118,7 @@
       const form=qs('#ec-form');
       function tab(list) {
         form.hidden=list;
+        qs('#ec-actions').hidden=list;
         qs('#ec-list').hidden=!list;
         qs('#ec-new').setAttribute('aria-pressed',!list);
         qs('#ec-existing').setAttribute('aria-pressed',list);
@@ -104,7 +127,55 @@
       tab(start==='list');
       qs('#ec-new').onclick=()=>tab(false);
       qs('#ec-existing').onclick=()=>tab(true);
-      form.onchange=()=>{ qs('#ec-suppliers').hidden=form.elements.scope.value!=='suppliers'; };
+      let page=0;
+      const limit=40;
+      const order=chosen?[...items].sort((a,b)=>Number(selected.has(b.code))-Number(selected.has(a.code))):items;
+      const grades=()=>[...form.querySelectorAll('[name=grade]:checked')].map(el=>el.value);
+      function draw(reset=true){
+        if(reset)page=0;
+        const scope=form.elements.scope.value;
+        const pick=scope==='selected';
+        qs('#ec-suppliers').hidden=scope!=='suppliers';
+        qs('#ec-picked').hidden=!pick;
+        const chosenSuppliers=new Set([...form.querySelectorAll('[name=supplier]:checked')].map(el=>el.value));
+        const rates=grades();
+        const words=qs('#ec-q').value.toLowerCase().trim().split(/\s+/);
+        const pool=scope==='suppliers'?items.filter(p=>chosenSuppliers.has(p.supplier)):order;
+        const filtered=pool.filter(p=>(!pick||!qs('#ec-picked input').checked||selected.has(p.code))&&
+          words.every(w=>[p.name,p.code,p.supplier].join(' ').toLowerCase().includes(w)));
+        page=Math.min(page,Math.max(0,Math.ceil(filtered.length/limit)-1));
+        const shown=filtered.slice(page*limit,(page+1)*limit);
+        const num=g=>rates.includes(g)?'num active':'num';
+        qs('#ec-head').innerHTML='<tr><th>공개</th><th>사진</th><th>상품명 · 매입처</th>'+['S','A','B'].map(g=>`<th class="${num(g)}">${g} 단가</th>`).join('')+'</tr>';
+        qs('#ec-rows').innerHTML=shown.map(p=>`<tr>
+          <td><input type="checkbox" data-pick="${esc(p.code)}" aria-label="${esc(p.name)}" ${!pick?'disabled':''} ${!pick||selected.has(p.code)?'checked':''}></td>
+          <td>${p.photo?'<img loading="lazy" alt="" src="'+esc(p.photo)+'">':'—'}</td>
+          <td><strong>${esc(p.name)}</strong><small>${esc(p.supplier||'매입처 확인 필요')} · ${esc(p.code)}</small></td>
+          ${['S','A','B'].map(g=>`<td class="${num(g)}">${p.prices[g]?.toLocaleString('ko-KR')||'확인 필요'}</td>`).join('')}</tr>`).join('')||
+          '<tr><td colspan="6">'+(scope==='suppliers'&&!pool.length?'매입 업체를 선택하세요.':'조건에 맞는 상품이 없습니다.')+'</td></tr>';
+        qs('#ec-count').textContent=(pick?selected.size:pool.length).toLocaleString('ko-KR')+'개 공개';
+        qs('#ec-allowed').textContent=rates.join(' / ')||'선택 필요';
+        qs('#ec-prev').disabled=!page;
+        qs('#ec-next').disabled=(page+1)*limit>=filtered.length;
+        qs('#ec-result').textContent=filtered.length?`${page*limit+1}–${page*limit+shown.length} / ${filtered.length.toLocaleString('ko-KR')}개`:'0개';
+        if(reset)qs('.table').scrollTop=0;
+      }
+      draw();
+      qs('#ec-prev').onclick=()=>{page--;draw(false);qs('.table').scrollTop=0;};
+      qs('#ec-next').onclick=()=>{page++;draw(false);qs('.table').scrollTop=0;};
+      qs('#ec-q').oninput=()=>draw();
+      form.onkeydown=e=>{if(e.key==='Enter'&&e.target.id==='ec-q')e.preventDefault();};
+      form.onchange=e=>{
+        const code=e.target.dataset.pick;
+        if(code)e.target.checked?selected.add(code):selected.delete(code);
+        if(code||e.target.type==='radio'||e.target.type==='checkbox')draw(!code);
+      };
+      qs('#ec-back').onclick=()=>{
+        qs('iframe')?.remove();
+        qs('#ec-draft').hidden=true;
+        qs('.ec-toolbar').hidden=false;
+        tab(false);
+      };
       qs('#ec-list').onclick=async e=>{
         const button=e.target.closest('button');
         if(!button || busy)return;
@@ -119,17 +190,19 @@
       form.onsubmit=async e=>{
         e.preventDefault();
         if(busy)return;
+        const preview=e.submitter?.id==='ec-preview';
         const fields=new FormData(form);
         const scope=fields.get('scope'), grades=fields.getAll('grade').join('');
-        const allowed=scope==='selected'?codes:scope==='suppliers'?fields.getAll('supplier'):[];
+        const allowed=scope==='selected'?[...selected]:scope==='suppliers'?fields.getAll('supplier'):[];
         if(!grades || (scope!=='all'&&!allowed.length)){
           msg.textContent='상품 범위와 허용할 단가를 선택해 주세요.';return;
         }
         const policy={scope, grades, allowed};
-        for(const key of ['company','contact','title','phone','untilDay'])policy[key]=fields.get(key).trim();
-        if(!confirm(policy.company+'에 '+scopeText(policy)+' · '+grades.split('').join('/')+' 단가 열람을 허용할까요?'))return;
+        for(const key of ['company','contact','title','phone','chat','untilDay'])policy[key]=fields.get(key).trim();
+        if(!preview&&!confirm(policy.company+'에 '+scopeText(policy)+' · '+grades.split('').join('/')+' 단가 열람을 허용할까요?'))return;
         busy=true;
-        msg.textContent='발급 중입니다.';
+        msg.textContent=preview?'거래처 화면을 준비하고 있습니다.':'발급 중입니다.';
+        form.inert=true;
         try {
           const logo=fields.get('logo');
           if(logo?.size){
@@ -141,10 +214,22 @@
               reader.readAsDataURL(logo);
             });
           }
+          if(preview){
+            const [draft,html]=await Promise.all([api('preview',policy),fetch('/static/e-catalog/index.html').then(r=>r.text())]);
+            const iframe=document.createElement('iframe');
+            iframe.title='거래처 미리보기';
+            iframe.ecPreview={...draft,logo:policy.logo?'data:'+logo.type+';base64,'+policy.logo:''};
+            iframe.srcdoc=html;
+            qs('#ec-draft').append(iframe);
+            qs('#ec-draft').hidden=false;
+            form.hidden=qs('.ec-toolbar').hidden=true;
+            modal.scrollTop=0;msg.textContent='';
+            return;
+          }
           const result=await api('issue',policy);msg.textContent='';receipt(result,policy);
         }
         catch(err){msg.textContent=err.message;}
-        finally{busy=false;}
+        finally{busy=false;form.inert=false;}
       };
     } catch(error) { msg.textContent=error.message; }
   }

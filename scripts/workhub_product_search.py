@@ -26,6 +26,8 @@ EXTERNAL_IMAGE_HOSTS = frozenset({
     'luce21.diskn.com', 'mapopasco.cafe24.com', 'img.ibottle.kr',
 })
 HTTPS_CATALOG_HOSTS = frozenset({
+    'www.87gifts.com', 'asiaitems.net', 'img.gmidas.com', 'dmcstore1.cafe24.com',
+    'globalgift.co.kr', 'smile-gift.kr', 'oncegift.kr',
     'ecimg.cafe24img.com', 'img.danuri.io', 'oasisprodproduct.edge.naverncp.com', 'srcommerce.co.kr',
 })
 
@@ -198,6 +200,13 @@ def original_image(config, db_path, code, kind, index):
     if item is None:
         return None
     item = effective(item, *store(db_path).latest().get(code, (0, {})))
+    return registered_image(config, db_path, item, kind, index)
+
+
+def registered_image(config, db_path, item, kind, index):
+    """Resolve an image from the same item already checked for catalog access."""
+    if kind not in ('main', 'detail') or type(index) is not int or index < 0:
+        return None
     if kind == 'main':
         files = item.get('mainFiles') or [entry.get('src') for entry in item.get('gallery', [])] or [item.get('photo')]
     else:

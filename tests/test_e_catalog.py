@@ -52,6 +52,7 @@ class CatalogTests(unittest.TestCase):
                        purchaseCost=10000, base=10000, ex=False, purchaseSupplier=supplier, giftChannels=['hidden'],
                        stockLabel='2개~카톤(합포) 4,500원', saleState='품절' if code=='P3' else '판매중',
                        costBasis='과세·부가세 포함', individual=3000, carton=4500, qty=5, restriction='온라인 판매 금지',
+                       detailFiles=['/api/product-search/media/'+'a'*64]*2 if code=='P1' else [],
                        photo='/api/product-search/media/'+'a'*64+'/thumb', description='매입가 비공개\n공개 설명')
                 db.execute("INSERT INTO products VALUES (?,?)",(code,json.dumps(p)))
         self.server=ThreadingHTTPServer(('127.0.0.1',0),app.WorkhubHandler)
@@ -116,6 +117,9 @@ class CatalogTests(unittest.TestCase):
             self.assertNotIn(value,str(data))
         self.assertIn('온라인 판매 금지',str(data))
         self.request(path+'/image?code=P2&kind=thumb',expected=404)
+        self.request(path+'/image?code=P2&kind=detail',expected=404)
+        self.request(path+'/image?code=P1&kind=detail&index=2',expected=404)
+        self.assertTrue(self.request(path+'/image?code=P1&kind=detail&index=1').startswith(b'\xff\xd8'))
         self.assertTrue(self.request(path+'/image?code=P1&kind=thumb').startswith(b'\xff\xd8'))
         line=dict(code='P1',qty=5,method='카톤',unit=1)
         self.request(path+'/quote',dict(grade='S',lines=[line]),403)
@@ -159,6 +163,30 @@ class CatalogTests(unittest.TestCase):
             db.execute("UPDATE ec_grants SET until_day='2020-01-01'")
         self.request(path+'/check',expected=403)
 
+    def test_email_recipient_quote_and_throttle(self):
+        self.request('/api/e-catalog/issue',dict(self.body,chat='https://example.org/pf.kakao.com'),400)
+        path=self.issue(chat='https://pf.kakao.com/_test')
+        self.assertEqual(self.request(path+'/data')['chat'],'https://pf.kakao.com/_test/chat')
+        body=dict(grade='A',lines=[dict(code='P1',qty=2,method='합포')])
+        quote=self.request(path+'/quote',body)
+        body.update(reviewed=quote,reply='client@example.org',recipient_email='other@example.org')
+        with patch.object(app,'load_mail_settings',return_value=dict(naver_email='staff@example.org',has_password=True)), \
+                patch.object(app,'send_general_mail') as send:
+            self.request(path+'/email',dict(body,grade='B'),403)
+            self.request(path+'/email',dict(body,reviewed={}),400)
+            self.request(path+'/email',dict(body,reply='bad'),400)
+            send.assert_not_called()
+            self.request(path+'/email',body)
+            self.request(path+'/email',body,429)
+            send.assert_called_once()
+            payload=send.call_args.args[0]
+            self.assertEqual(payload['recipient_email'],'staff@example.org')
+            self.assertFalse(payload['save_credentials'])
+            self.assertIn(body['reply'],payload['body'])
+            book=load_workbook(BytesIO(send.call_args.kwargs['attachments'][0]['data']))
+            self.assertEqual(book.active['E3'].value,11500)
+            book.close()
+
     def test_logo_requires_separate_grant(self):
         pic = BytesIO()
         Image.new('RGB', (600,180), 'blue').save(pic, 'PNG')
@@ -184,6 +212,11 @@ class CatalogTests(unittest.TestCase):
             staff.click('[data-open-catalog=selected]')
             staff.fill('#ec-form [name=company]', 'QA buyer')
             expect(staff.locator('[name=scope][value=selected]')).to_be_checked()
+            staff.click('#ec-preview')
+            expect(staff.frame_locator('#ec-draft iframe').locator('#grid article')).to_have_count(1)
+            expect(staff.frame_locator('#ec-draft iframe').locator('#grade')).to_have_text('A')
+            self.assertEqual(self.request('/api/e-catalog/manage')['grants'],[])
+            staff.click('#ec-back')
             staff.click('.ec-submit')
             link=staff.locator('#ec-content input[readonly]').first.input_value(timeout=6000)
             pin=staff.locator('#ec-content input[readonly]').last.input_value()
@@ -193,13 +226,13 @@ class CatalogTests(unittest.TestCase):
             buyer.fill('input[name=pin]',pin)
             buyer.click('#unlock button')
             expect(buyer.locator('#grid article')).to_have_count(1)
-            expect(buyer.locator('#grade option')).to_have_count(1)
-            expect(buyer.locator('#grade')).to_have_value('A')
+            expect(buyer.locator('#grade button')).to_have_count(1)
+            expect(buyer.locator('#grade')).to_have_text('A')
             buyer.click('[data-star]')
             buyer.click('[data-add]')
             buyer.reload()
             expect(buyer.locator('#favorites')).to_have_text('관심상품 1')
-            expect(buyer.locator('#basket')).to_have_text('견적함 1')
+            expect(buyer.locator('#qty')).to_have_text('1종')
             buyer.click('#basket')
             buyer.fill('.cart-row input','5')
             buyer.select_option('.cart-row select','카톤')
@@ -214,6 +247,63 @@ class CatalogTests(unittest.TestCase):
             expect(buyer.locator('#error')).to_contain_text('권한')
             expect(buyer.locator('#grid article')).to_have_count(0)
             self.assertFalse(errors,errors)
+            browser.close()
+
+    @unittest.skipUnless(find_spec('playwright') and os.environ.get('WORKHUB_TEST_BROWSER'), 'Optional browser')
+    def test_all_grade_combinations_desktop_and_touch(self):
+        from playwright.sync_api import sync_playwright, expect
+        url=f'http://127.0.0.1:{self.server.server_port}'
+        prices={'S':'11,000원','A':'11,500원','B':'12,000원'}
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(executable_path=os.environ['WORKHUB_TEST_BROWSER'])
+            for width in (1440,390):
+                page=browser.new_page(viewport={'width':width,'height':860},is_mobile=width<600,has_touch=width<600)
+                page.set_default_timeout(6000)
+                page.add_init_script("Object.defineProperty(navigator,'share',{value:async data=>window.shared=data.text})")
+                errors=[]
+                page.on('pageerror',lambda e: errors.append(str(e)))
+                for grades in ('S','A','B','SA','SB','AB','SAB'):
+                    with self.subTest(width=width,grades=grades):
+                        result=self.request('/api/e-catalog/issue',dict(self.body,grades=grades,scope='all',allowed=[]))
+                        path='/e-catalog/'+result['id']
+                        page.goto(url+path)
+                        page.fill('[name=pin]',result['pin'])
+                        with page.expect_response(lambda r:r.url.endswith('/data') and r.ok) as data:
+                            page.click('#unlock button')
+                        products=data.value.json()['items']
+                        self.assertEqual(len(products),3)
+                        self.assertTrue(all(''.join(p['prices'])==grades for p in products))
+                        expect(page.locator('#grade')).to_have_text(grades)
+                        self.assertEqual(page.locator('#grade button').all_text_contents(),list(grades))
+                        self.assertTrue(page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+                        for g in grades:
+                            page.click(f'[data-grade={g}]')
+                            expect(page.locator('#grid .price').first).to_have_text(prices[g])
+                        page.click('[data-view=P1].photo')
+                        expect(page.locator('#content .price')).to_have_text(prices[grades[-1]])
+                        page.wait_for_function("""() => document.querySelector('.detail img')?.naturalWidth>0""")
+                        expect(page.locator('.detail-pic img')).to_have_count(2)
+                        page.locator('.detail-pic').last.scroll_into_view_if_needed()
+                        page.wait_for_function("() => [...document.querySelectorAll('.detail-pic img')].every(i=>i.naturalWidth>0)")
+                        page.locator('.detail-pic').last.click()
+                        page.wait_for_function("() => document.querySelector('#large').naturalWidth>0")
+                        page.click('#magnify')
+                        page.click('#unzoom')
+                        page.click('#close')
+                        page.click('[data-add=P1]')
+                        page.click('#basket')
+                        page.click('#kakao')
+                        self.assertIn(prices[grades[-1]],page.evaluate('window.shared'))
+                        for other in set(prices)-set(grades):
+                            self.assertNotIn(prices[other],page.evaluate('window.shared'))
+                        page.click('#email')
+                        expect(page.locator('#reply')).to_be_visible()
+                        self.assertTrue(page.evaluate("document.querySelector('#panel').scrollWidth<=document.querySelector('#panel').clientWidth"))
+                        page.click('#close')
+                        page.click('#lock')
+                        expect(page.locator('#grade')).to_be_empty()
+                self.assertFalse(errors,errors)
+                page.close()
             browser.close()
 
     def test_no_invented_carton_or_unknown_totals(self):

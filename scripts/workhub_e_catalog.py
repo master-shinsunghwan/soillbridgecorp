@@ -36,6 +36,7 @@ def init(db):
         CREATE TABLE IF NOT EXISTS ec_sessions (
             digest TEXT PRIMARY KEY, grant_id TEXT NOT NULL, expires REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS ec_sessions_grant ON ec_sessions(grant_id);
+        CREATE TABLE IF NOT EXISTS ec_channels (grant_id TEXT PRIMARY KEY, chat TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS ec_logos (grant_id TEXT PRIMARY KEY, png BLOB NOT NULL);
     """)
 
@@ -67,9 +68,13 @@ def policies(app, db, user):
         grant = dict(row)
         grant["allowed"] = json.loads(grant["allowed"])
         grants.append(grant)
-    suppliers = sorted({p["purchaseSupplier"] for p in search.load_items(app.CONFIG_DIR)
-                        if p.get("purchaseSupplier")})
-    return dict(grants=grants, suppliers=suppliers, today=str(today()), contact=user.get("display_name") or "")
+    rows = search.items(app.CONFIG_DIR, app.DB_PATH)
+    suppliers = sorted({p["purchaseSupplier"] for p in rows if p.get("purchaseSupplier")})
+    items = [dict(code=p["code"], name=p["name"], supplier=p.get("purchaseSupplier") or "",
+                  prices=unit_prices(p, GRADES), photo=p.get("photo") if
+                  search.IMAGE_ROUTE.fullmatch(p.get("photo") or "") else "") for p in rows]
+    return dict(grants=grants, suppliers=suppliers, today=str(today()),
+                contact=user.get("display_name") or "", items=items)
 
 
 def logo_png(value):
@@ -90,7 +95,12 @@ def logo_png(value):
         raise ValueError("로고 파일의 크기와 형식을 확인해 주세요.") from None
 
 
-def issue(app, db, user, body):
+def policy(app, body):
+    chat = field(body, "chat", 160, False).rstrip("/")
+    if chat and not re.fullmatch(r"https://(?:pf\.kakao\.com/[_A-Za-z0-9-]+(?:/chat)?|open\.kakao\.com/o/[A-Za-z0-9_-]+)", chat):
+        raise ValueError("카카오톡 채널 또는 오픈채팅 주소를 확인해 주세요.")
+    if chat.startswith("https://pf.kakao.com/") and not chat.endswith("/chat"):
+        chat += "/chat"
     company = field(body, "company", 70)
     title = field(body, "title", 90)
     contact = field(body, "contact", 50)
@@ -115,14 +125,21 @@ def issue(app, db, user, body):
     key = "purchaseSupplier" if scope == "suppliers" else "code"
     if not items or set(allowed) - {p.get(key) for p in items}:
         raise ValueError("상품 목록이 변경됐습니다. 다시 선택해 주세요.")
+    return dict(company=company, title=title, contact=contact, phone=phone, chat=chat,
+                grades=grades, scope=scope, allowed=json.dumps(allowed), until_day=until)
+
+
+def issue(app, db, user, body):
+    grant = policy(app, body)
     ident, pin = secrets.token_hex(16), secrets.token_urlsafe(12)
+    if grant["chat"]:
+        db.execute("INSERT INTO ec_channels VALUES (?,?)", (ident, grant["chat"]))
     if body.get("logo"):
         db.execute("INSERT INTO ec_logos VALUES (?,?)", (ident, logo_png(body["logo"])))
     db.execute("""INSERT INTO ec_grants
         (id,owner,company,title,contact,phone,grades,scope,allowed,until_day,secret,created)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-               (ident, user["id"], company, title, contact, phone, grades, scope,
-                json.dumps(allowed), until, app.password_hash(pin), time.time()))
+        VALUES (:id,:owner,:company,:title,:contact,:phone,:grades,:scope,:allowed,:until_day,:secret,:created)""",
+               dict(grant, id=ident, owner=user["id"], secret=app.password_hash(pin), created=time.time()))
     return {"id": ident, "pin": pin}
 
 
@@ -134,7 +151,13 @@ def manage(h, app, db, path, body):
         raise Denied(403, "사용자 관리에서 ‘전자카탈로그 발급’ 권한을 요청해 주세요.")
     init(db)
     if path == "/api/e-catalog/manage" and body is None:
-        return h.send_json(policies(app, db, user))
+        return send_catalog(h, policies(app, db, user))
+    if path == "/api/e-catalog/preview" and body is not None:
+        draft = policy(app, body)
+        return send_catalog(h, {**{key: draft[key] for key in PUBLIC_FIELDS},
+                                "items": products(app, draft)})
+    if path == "/api/e-catalog/image" and body is None:
+        return send_image(h, picture(app, db, {"scope": "all", "allowed": "[]"}, parse_qs(urlsplit(h.path).query)))
     if path == "/api/e-catalog/issue" and body is not None:
         with db:
             result = issue(app, db, user, body)
@@ -218,6 +241,14 @@ def safe_text(value, limit=3000):
         r"매입|공급처|공급사|원가|마진|공급가|내부용|https?://|file:|[A-Z]:\\|\\\\", line, re.I)).strip()
 
 
+def unit_prices(p, grades):
+    prices = {}
+    for grade in grades:
+        amount = export.unit_supply(p, GRADES[grade], "제외")
+        prices[grade] = amount if export.number(amount) and amount > 0 else None
+    return prices
+
+
 def public_product(p, grades, facts, approved):
     tax = str(p.get("costBasis") or "")
     if "면세" in tax:
@@ -228,10 +259,7 @@ def public_product(p, grades, facts, approved):
         tax = "부가세 포함"
     else:
         tax = "부가세 확인 필요"
-    prices = {}
-    for grade in grades:
-        amount = export.unit_supply(p, GRADES[grade], "제외")
-        prices[grade] = amount if export.number(amount) and amount > 0 else None
+    prices = unit_prices(p, grades)
     category = p.get("category") or ["기타"]
     status = p.get("saleState") or "미확인"
     if status == "미확인":
@@ -392,12 +420,63 @@ def picture(app, db, grant, params):
     if patch:
         item = search.effective(item, 1, json.loads(patch[0]))
     route = item.get("photo") or ""
+    if kind != "detail" and int(index) != 0:
+        return None
     if kind != "detail" and search.IMAGE_ROUTE.fullmatch(route):
         route = route.removesuffix("/thumb")
         if kind == "thumb":
             return card_photo(app.CONFIG_DIR, app.DB_PATH, route)
         return search.image(app.CONFIG_DIR, app.DB_PATH, route)
-    return search.original_image(app.CONFIG_DIR, app.DB_PATH, code, "detail" if kind == "detail" else "main", int(index))
+    return search.registered_image(app.CONFIG_DIR, app.DB_PATH, item, "detail" if kind == "detail" else "main", int(index))
+
+
+PUBLIC_FIELDS = ("company", "title", "grades", "phone", "contact", "until_day")
+
+
+def send_image(h, image):
+    if not image or image[0] not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+        raise Denied(404)
+    return h.send_bytes(image[1], image[0])
+
+
+def send_catalog(h, result):
+    if "gzip" in h.headers.get("Accept-Encoding", ""):
+        data = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
+        return h.send_bytes(gzip.compress(data, compresslevel=3), "application/json; charset=utf-8", encoding="gzip")
+    return h.send_json(result)
+
+
+def email_inquiry(app, db, grant, quote, body):
+    """A buyer can only contact our configured mailbox with a reviewed, server-priced quote."""
+    reply = field(body, "reply", 180)
+    if not re.fullmatch(r"[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", reply) or ".." in reply:
+        raise ValueError("회신받을 이메일 주소를 확인해 주세요.")
+    settings = app.load_mail_settings()
+    recipient = settings.get("naver_email")
+    if not recipient or not settings.get("has_password"):
+        raise Denied(503, "메일 접수 설정을 확인 중입니다. 담당자에게 문의해 주세요.")
+    content = workbook(grant, quote)
+    with db:
+        db.execute("CREATE TABLE IF NOT EXISTS ec_mail_limit (grant_id TEXT PRIMARY KEY, attempted REAL NOT NULL)")
+        db.execute("BEGIN IMMEDIATE")
+        current_grant(db, app, grant["id"])
+        now = time.time()
+        reserved = db.execute("""INSERT INTO ec_mail_limit VALUES (?,?)
+            ON CONFLICT(grant_id) DO UPDATE SET attempted=excluded.attempted
+            WHERE attempted<=?""", (grant["id"], now, now - 60))
+        if not reserved.rowcount:
+            raise Denied(429, "같은 카탈로그의 메일 문의는 1분 간격으로 보낼 수 있습니다.")
+    try:
+        app.send_general_mail({
+            "recipient_email": recipient, "save_credentials": False,
+            "subject": f'[전자카탈로그] {grant["company"]} · {quote["grade"]} 단가 견적 문의',
+            "body": (f'거래처   {grant["company"]}\n카탈로그   {grant["title"]}\n담당자   {grant["contact"]}\n'
+                     f'회신 요청 주소 (거래처 입력)   {reply}\n\n'
+                     f'첨부한 {len(quote["rows"])}개 상품의 견적과 재고, 납기 확인을 요청합니다.'),
+        }, attachments=[dict(filename="소일브릿지_견적요청.xlsx", data=content, content_type=export.FORMATS["xlsx"])])
+    except (ValueError, OSError, RuntimeError):
+        raise Denied(503, "메일 접수를 확인할 수 없습니다. 담당자에게 문의해 주세요.") from None
+    return {"ok": True}
 
 
 def buyer(h, app, db, url, body):
@@ -426,24 +505,25 @@ def buyer(h, app, db, url, body):
             raise Denied(404)
         return h.send_bytes(logo[0], "image/png")
     if action == "data" and body is None:
-        result = {key: grant[key] for key in ("company", "title", "grades", "phone", "contact", "until_day")}
+        result = {key: grant[key] for key in PUBLIC_FIELDS}
+        result["chat"] = ""
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ec_channels'").fetchone():
+            channel = db.execute("SELECT chat FROM ec_channels WHERE grant_id=?", (ident,)).fetchone()
+            if channel:
+                result["chat"] = channel[0]
         result["logo"] = bool(db.execute("SELECT 1 FROM ec_logos WHERE grant_id=?", (ident,)).fetchone())
         result["items"] = products(app, grant)
-        if "gzip" in h.headers.get("Accept-Encoding", ""):
-            data = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
-            return h.send_bytes(gzip.compress(data, compresslevel=3), "application/json; charset=utf-8", encoding="gzip")
-        return h.send_json(result)
+        return send_catalog(h, result)
     if action == "image" and body is None:
-        image = picture(app, db, grant, parse_qs(url.query))
-        if not image or image[0] not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
-            raise Denied(404)
-        return h.send_bytes(image[1], image[0])
-    if action in ("quote", "xlsx") and body is not None:
+        return send_image(h, picture(app, db, grant, parse_qs(url.query)))
+    if action in ("quote", "xlsx", "email") and body is not None:
         quote = quotation(app, grant, body)
         if action == "quote":
             return h.send_json(quote)
         if quote != body.get("reviewed"):
             raise ValueError("단가 또는 조건이 변경되었습니다. 견적함을 다시 확인해 주세요.")
+        if action == "email":
+            return h.send_json(email_inquiry(app, db, grant, quote, body))
         return h.send_bytes(workbook(grant, quote), export.FORMATS["xlsx"],
                             download_name=f'소일브릿지_견적요청_{today()}.xlsx')
     raise Denied(404)

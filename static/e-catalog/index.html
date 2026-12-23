@@ -1,20 +1,20 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" class="ec-view">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
   <title>소일브릿지 · 전자카탈로그</title>
-  <link rel="stylesheet" href="/static/catalog-workflow/theme.css">
+  <link rel="stylesheet" href="/static/e-catalog/theme.css">
   <link rel="stylesheet" href="/static/e-catalog/view.css">
   <script defer src="/static/e-catalog/view.js"></script>
 </head>
 <body>
   <section id="gate">
     <form id="unlock">
-      <div class="brand"><b>SB</b> SOILBRIDGE</div>
+      <div class="brand"><span class="mark">SB</span> 소일브릿지</div>
       <h1>거래처 전용 카탈로그</h1>
       <p>담당자에게 받은 열람 코드를 입력해 주세요.</p>
       <label>열람 코드<input name="pin" type="password" autocomplete="one-time-code" required maxlength="64" spellcheck="false"></label>
@@ -23,39 +23,33 @@
     </form>
   </section>
   <main hidden id="catalog">
-    <header>
-      <div class="wrap">
-        <div class="line"><div class="brand"><b>SB</b> SOILBRIDGE</div>
-          <div class="tools"><button id="refresh">새로고침</button><button id="lock">열람 종료</button></div></div>
-        <div class="line heading"><div><div id="company"></div><h1 id="title"></h1></div>
-          <div class="contact"><strong id="contact"></strong><span id="expiry"></span></div></div>
-      </div>
-    </header>
-    <section class="filters" aria-label="상품 검색 조건"><div class="wrap">
-      <div class="search">
-        <input id="q" aria-label="상품 검색" type="search" placeholder="상품명, 브랜드, 모델, 구성 검색">
-        <select id="category" aria-label="카테고리"></select>
-        <select id="tax" aria-label="과세 구분"><option value="">과세·면세 전체</option><option>과세</option><option>면세</option></select>
-        <select id="grade" aria-label="허용 단가"></select>
-        <select id="sort" aria-label="정렬"><option value="">기본순</option><option value="asc">낮은 가격순</option><option value="desc">높은 가격순</option></select>
-      </div>
-      <div class="line budget">
-        <div class="tools"><span>예산</span><input type="number" min="0" id="min" aria-label="최소 공급 단가" placeholder="최소 금액">~<input type="number" min="0" id="max" aria-label="최대 공급 단가" placeholder="최대 금액">원
-        <button id="reset">초기화</button></div>
-        <div class="tools"><label><input type="checkbox" id="available">품절·단종 제외</label><button id="favorites" aria-pressed="false">관심상품</button></div>
-      </div>
-    </div></section>
+    <header id="shell"><div class="wrap">
+      <div class="brand"></div><div id="contact"></div>
+      <div class="group"><button id="refresh" aria-label="새로고침"><i data-i="RefreshCw"></i></button>
+      <button id="lock"><i data-i="LogOut"></i>열람 종료</button></div>
+    </div></header>
     <div class="wrap">
-      <div class="line result"><strong id="count" aria-live="polite"></strong><span>공급 단가 기준 · 배송비 별도</span></div>
-      <section id="grid" aria-label="상품 목록"></section>
-      <nav id="pages" aria-label="상품 페이지"></nav>
+<section class="title row"><div><h1 id="title"></h1><div class="caption"><i data-i="Building2"></i><span id="company"></span><s class="sep"></s><i data-i="CalendarDays"></i><span id="expiry"></span></div></div>
+<div class="tools priceTools">공급 단가<div class="grade" id="grade" role="group" aria-label="허용 단가"></div></div></section>
+<div class="browse row"><nav id="nav"></nav>
+<div class="tools"><div class="search"><i data-i="Search"></i><input id="q" type="search" aria-label="상품 검색" placeholder="상품명, 브랜드, 모델 검색"></div><button id="filter" aria-expanded="false" aria-controls="filters"><i data-i="SlidersHorizontal"></i>상세 조건</button></div></div>
+<div class="filters" id="filters" hidden><select id="category" aria-label="카테고리"></select>
+    <select id="tax" aria-label="과세 구분"><option value="">과세·면세 전체</option><option>과세</option><option>면세</option></select>
+    <label class="boxlabel"><input type="checkbox" id="available">품절·단종 제외</label><strong>단가</strong><input type="number" min="0" id="min" aria-label="최소 단가" placeholder="최소 금액">~<input type="number" min="0" id="max" aria-label="최대 단가" placeholder="최대 금액">원<button id="reset"><i data-i="RotateCcw"></i>초기화</button></div>
+<div class="row sub"><div class="group"><strong id="count" aria-live="polite"></strong><span class="sep"></span><small>공급 단가 기준 · 배송비 별도</small></div>
+<div class="tools"><button class="flat" id="favorites"></button><span class="sep"></span><select id="sort" aria-label="정렬"><option value="">기본순</option><option value="asc">낮은 가격순</option><option value="desc">높은 가격순</option></select></div></div>
+<div class="cards" id="grid"></div>
+    <div id="pages" class="group" aria-label="상품 페이지"></div>
     </div>
-    <footer><div class="wrap line"><div><b id="total"></b><small>배송비 제외</small></div>
-      <div class="tools"><button id="compare">상품 비교</button><button id="basket" class="primary">견적함</button></div>
+    <footer><div class="wrap summary">
+      <div class="group"><span class="previewpics" id="thumbs"></span><b>견적함</b><span class="count" id="qty"></span><small id="pieces"></small></div>
+      <button id="compare">상품 비교</button><span class="spacer"></span>
+      <div class="group amount"><small>상품 합계 · 배송비 별도</small><b class="price" id="total"></b></div>
+      <button class="primary" id="basket">견적함 보기<i data-i="ArrowRight"></i></button>
     </div></footer>
   </main>
-  <dialog id="panel" aria-labelledby="panel-title"><div class="line top"><h2 id="panel-title"></h2><button id="close">닫기</button></div><div id="content"></div></dialog>
-  <dialog id="zoom" aria-label="이미지 확대"><button id="unzoom">닫기</button><img id="large" alt="확대 이미지"></dialog>
+  <dialog id="panel" aria-labelledby="panel-title"><div class="row dhead"><h2 id="panel-title"></h2><button class="flat" id="close" aria-label="닫기"><i data-i="X"></i></button></div><div id="content"></div></dialog>
+  <dialog id="zoom" aria-label="이미지 확대"><div class="row dhead"><button id="magnify">더 크게</button><button class="flat" id="unzoom">닫기<i data-i="X"></i></button></div><div id="canvas"><img id="large" alt="확대 이미지"></div></dialog>
   <div id="notice" role="status" hidden></div>
 </body>
 </html>

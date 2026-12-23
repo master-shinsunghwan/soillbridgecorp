@@ -1,31 +1,133 @@
+@import url("./theme.css");
 .C .builder-heading {flex-wrap:wrap;gap:8px}
 .builder-heading .ec-trigger {margin-left:auto}
-body .ec-trigger,.formats button.ec-format {border:1px solid #badbd3;background:#edf9f5;color:#066b57;border-radius:9px;padding:10px 15px;font-weight:700;cursor:pointer;font-size:14px}
+body .ec-trigger,.formats button.ec-format {border:1px solid #89947e;background:#e5ebdd;color:#435539;border-radius:9px;padding:10px 15px;font-weight:700;cursor:pointer;font-size:14px}
 .formats .ec-format {grid-column:1/-1}
-#ec-manager {position:fixed;inset:0;margin:auto;padding:0;width:min(580px,95vw);max-height:92dvh;overflow:auto;color:#183552;background:white;border:0;border-radius:16px;box-shadow:0 20px 80px #122a5255;font:14px/1.55 var(--quote-font);text-align:left}
-#ec-manager::backdrop {background:#0e203e85}
-#ec-manager * {box-sizing:border-box}
+
+#ec-manager{position:fixed;inset:0;margin:auto;width:min(1370px,97vw);max-width:97vw;max-height:96dvh;overflow:auto;border:1px solid var(--line);padding:0;border-radius:12px;background:var(--paper);box-shadow:0 25px 100px #292c3333;text-align:left;overscroll-behavior:contain}
+#ec-manager::backdrop{background:#292c3365}
+#ec-manager *{box-sizing:border-box}
+#ec-manager body, #ec-manager h1, #ec-manager h2, #ec-manager h3, #ec-manager p{margin:0}
 #ec-manager [hidden]{display:none!important}
-#ec-manager header,#ec-manager .ec-row {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-#ec-manager header {padding:14px 20px;justify-content:space-between;border-bottom:1px solid #dee4ec;position:sticky;top:0;background:white;z-index:1}
-#ec-manager h2 {font-size:20px;color:#173652;margin:0}
-#ec-content {padding:18px 22px;overflow-wrap:anywhere}
-#ec-manager p {font-size:13px;color:#526780;margin:6px 0;line-height:1.6}
-#ec-manager label {display:block;font-weight:600;margin-bottom:12px}
-#ec-manager input:not([type=checkbox],[type=radio]) {display:block;width:100%;font:inherit;background:white;color:#192e47;border-radius:7px;border:1px solid #bdcbd7;padding:9px 11px;margin-top:5px}
-#ec-manager fieldset {min-width:0;border:1px solid #dbe4ec;border-radius:9px;margin:0 0 12px;padding:8px 12px}
-#ec-manager legend {font-weight:700}
-#ec-manager fieldset label {display:inline-flex;align-items:center;gap:5px;margin:5px 12px 4px 0;cursor:pointer;font-weight:500}
-#ec-manager fieldset input {width:17px;height:17px;accent-color:#2257a8}
-#ec-manager .ec-pair {display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#ec-manager button {display:inline-block;cursor:pointer;color:#23549a;background:#f2f7fd;border:1px solid #ccdcec;padding:8px 13px;font:600 14px var(--quote-font);border-radius:8px}
-#ec-manager button:hover {filter:brightness(.96)}
-#ec-manager .ec-submit,#ec-manager button[aria-pressed=true] {background:#2054a1;border-color:#2054a1;color:white}
-#ec-manager .ec-submit {width:100%;padding:12px;margin-top:4px}
-#ec-manager button[data-stop] {color:#9b2936;background:#fff4f4;border-color:#f4ccce}
-#ec-manager article {padding:13px 0;border-top:1px solid #e1e8ef}
-#ec-manager .ec-row {margin-bottom:14px}
-#ec-manager .ec-note {background:#eef8f6;color:#195d50;font-size:13px;padding:13px;border-radius:9px;margin-bottom:12px}
-#ec-suppliers {max-height:170px;overflow:auto;border-top:1px solid #dbe4ec;margin-top:6px}
-#ec-manager #ec-message:not(:empty) {padding:12px 20px;margin:0;background:#fff1e5;color:#8e4613;position:sticky;bottom:0}
-@media(max-width:600px){.C .builder-heading h1{width:100%}.builder-heading .ec-trigger{margin-left:0;padding:7px 10px}.builder-heading #mail-request{margin-left:auto}body nav:has(.ec-trigger){flex-wrap:wrap}#ec-manager .ec-pair{grid-template-columns:1fr}}
+#ec-manager button, #ec-manager input, #ec-manager select{font:inherit;letter-spacing:inherit;color:inherit;min-width:0;border:1px solid var(--control);border-radius:6px;background:var(--surface);padding:9px 13px}
+#ec-manager button, #ec-manager select, #ec-manager label:has(input[type=checkbox]){cursor:pointer}
+#ec-manager button, #ec-manager .row, #ec-manager .group, #ec-manager .brand, #ec-manager .tools, #ec-manager .tabbar, #ec-manager nav, #ec-manager .caption, #ec-manager .signal, #ec-manager .cta, #ec-manager .summary, #ec-manager .steps, #ec-manager .actions, #ec-manager .boxlabel{display:flex;align-items:center;gap:8px}
+#ec-manager button{font-weight:600;justify-content:center;white-space:nowrap}
+#ec-manager svg{flex:none;display:inline-block;vertical-align:middle}
+#ec-manager button:hover, #ec-manager .item:hover .name{color:var(--green)}
+#ec-manager button:hover{border-color:var(--outline);background:var(--hover)}
+#ec-manager button:disabled{cursor:default;color:var(--muted);opacity:.56}
+#ec-manager button.primary{color:white;background:var(--ink);border-color:var(--ink);font-weight:650}
+#ec-manager button.primary:hover{background:var(--green)}
+#ec-manager :focus-visible{outline:2px solid var(--leaf);outline-offset:2px}
+#ec-manager input[type=checkbox]{width:16px;height:16px;cursor:pointer;margin:0}
+#ec-manager .mark{background:var(--leaf);color:white;font:bold 17px "DM Sans";letter-spacing:-.06em;width:34px;height:34px;border-radius:7px;display:grid;place-items:center}
+#ec-manager .brand em{font-style:normal;font-size:15px;color:var(--muted);border-left:1px solid var(--line);padding-left:13px;margin-left:4px;font-weight:560}
+#ec-manager .tabbar, #ec-manager .toggle{display:flex;background:var(--soft);border-radius:8px;padding:4px;gap:4px}
+#ec-manager .tabbar button, #ec-manager .toggle button{border:1px solid transparent;background:none;color:var(--muted);padding:7px 16px;gap:7px}
+#ec-manager .tabbar [aria-pressed=true], #ec-manager .toggle button.chosen{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px #292c3312;border-color:var(--line);font-weight:690}
+#ec-manager .tabbar [aria-pressed=true] svg{color:var(--leaf)}
+#ec-manager .search{display:flex;align-items:center;background:var(--surface);border:1px solid var(--control);border-radius:6px;padding-left:11px;color:var(--muted);width:290px}
+#ec-manager .search input{background:none;border:none;width:100%;padding:10px 9px;color:var(--ink)}
+#ec-manager .search:focus-within{outline:1px solid var(--leaf)}
+#ec-manager .search input:focus{outline:none}
+#ec-manager .workspace{display:grid;grid-template-columns:355px minmax(0,1fr);align-items:start;gap:18px}
+#ec-manager .sheet{border:1px solid var(--line);border-radius:7px;background:var(--surface);min-width:0;overflow:hidden}
+#ec-manager .sheet h2{display:flex;align-items:center;gap:9px;background:var(--soft);font-size:16px;padding:14px 18px;border-bottom:1px solid var(--line);font-weight:670}
+#ec-manager .sheet h2 svg{color:var(--leaf)}
+#ec-manager .editor{padding:16px 18px 18px;display:grid;gap:15px}
+#ec-manager .editor>label, #ec-manager .fieldset{display:grid;gap:7px;font-size:14px;font-weight:620}
+#ec-manager .editor input, #ec-manager .editor select{font-weight:460;width:100%}
+#ec-manager .editor label.boxlabel input{width:auto}
+#ec-manager .editor input[type=checkbox]{width:16px}
+#ec-manager .toggle{gap:2px}
+#ec-manager .toggle button{flex:1;font-size:13px;justify-content:center;padding:7px}
+#ec-manager .checks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#ec-manager .checks label{display:flex;align-items:center;gap:6px;justify-content:center;cursor:pointer;border-radius:6px;padding:10px 4px;border:1px solid var(--line);font-size:16px}
+#ec-manager .checks label:has(:checked){background:var(--selected);border-color:var(--outline);color:var(--green)}
+#ec-manager .checks small{font-size:12px}
+#ec-manager .editor small{font-weight:440}
+#ec-manager .pair{display:grid;grid-template-columns:1fr 1.3fr;gap:10px}
+#ec-manager .pair label{display:grid;gap:6px;font-size:14px;font-weight:600}
+#ec-manager .adminbar{padding:13px 15px;flex-wrap:wrap}
+#ec-manager .adminbar .search{width:255px}
+#ec-manager .adminbar input{padding-block:8px}
+#ec-manager table{border-spacing:0;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+#ec-manager .table{max-height:522px;overflow:auto}
+#ec-manager th, #ec-manager td{text-align:left;white-space:nowrap;padding:10px 12px;border-bottom:1px solid var(--line)}
+#ec-manager th{background:var(--soft);position:sticky;top:0;font-weight:610;z-index:1;border-top:1px solid var(--line)}
+#ec-manager td img{display:block;width:46px;height:46px;object-fit:cover;border-radius:5px;border:1px solid var(--line)}
+#ec-manager td small{display:block;margin-top:2px;font-size:12px}
+#ec-manager td:first-child, #ec-manager th:first-child{width:31px;padding-right:4px}
+#ec-manager .num{text-align:right}
+#ec-manager .num.active{background:var(--selected);color:var(--green);font-weight:660}
+#ec-manager tr:nth-child(even){background:#fbfaf6}
+#ec-manager tr:hover{background:var(--hover)}
+#ec-manager td strong{font-weight:590}
+#ec-manager th.num, #ec-manager td.num{padding-right:18px}
+#ec-manager th .group{justify-content:end;gap:4px}
+#ec-manager .adminfoot{padding:14px 17px;background:var(--soft)}
+#ec-manager .adminfoot b{color:var(--green)}
+#ec-manager .badge{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:5px;color:var(--green);background:var(--selected);font-size:13px;font-weight:620}
+#ec-manager .access{background:var(--soft);padding:12px 14px;border-radius:6px;color:var(--green);font-size:14px}
+#ec-manager .access p{margin:7px 0 4px;color:var(--ink);font-weight:570}
+#ec-manager .access small{display:block;line-height:1.5}
+#ec-manager header, #ec-manager .row, #ec-manager .ec-row{justify-content:space-between}
+#ec-manager header{background:var(--surface);padding:12px 22px;border-bottom:1px solid var(--line)}
+#ec-manager #ec-title{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:710;letter-spacing:-.035em}
+#ec-manager input, #ec-manager button, #ec-manager select{height:auto;min-height:0;line-height:1.45;box-shadow:none}
+#ec-manager button{width:auto}
+#ec-manager label{margin:0}
+#ec-manager .row, #ec-manager .ec-row, #ec-manager .cta, #ec-manager .group{display:flex;gap:8px;align-items:center}
+#ec-manager #ec-content{padding:16px 22px 20px}
+#ec-manager .ec-toolbar{gap:12px;margin:0 0 14px;flex-wrap:wrap}
+#ec-manager .tabbar{background:#ecebe3;width:auto}
+#ec-manager .toggle label{display:flex;flex:1;align-items:center;justify-content:center;position:relative;padding:8px 2px;font-size:13px;color:var(--muted);border-radius:6px;cursor:pointer}
+#ec-manager .toggle label:has(:checked){background:var(--surface);color:var(--green);box-shadow:0 1px 3px #292c3322}
+#ec-manager .toggle label:focus-within{outline:2px solid var(--leaf)}
+#ec-manager .toggle input{position:absolute;opacity:0;inset:0;cursor:pointer;height:100%;margin:0}
+#ec-manager #ec-suppliers{display:grid;gap:6px;max-height:165px;overflow:auto}
+#ec-manager .sheet h2{margin:0;letter-spacing:-.025em}
+#ec-manager .spacer{flex:1}
+#ec-manager .boxlabel{display:flex;gap:6px;align-items:center}
+#ec-manager small{color:var(--muted);font-size:13px}
+#ec-manager details label, #ec-manager #ec-content>label{display:grid;gap:6px;margin:12px 0;font-weight:620}
+#ec-manager summary{cursor:pointer;font-weight:610}
+#ec-manager #ec-content:has(#ec-done), #ec-manager #ec-list{max-width:780px;margin:auto;overflow-wrap:anywhere}
+#ec-manager #ec-list article, #ec-manager .ec-note{padding:17px 20px;background:var(--surface);border:1px solid var(--line);border-radius:8px;margin-bottom:10px}
+#ec-manager .ec-row{margin:10px 0;flex-wrap:wrap}
+#ec-manager #ec-content>p, #ec-manager #ec-content article p{margin-block:10px}
+#ec-manager #ec-content a{color:var(--green);font-weight:620}
+#ec-manager #ec-message{position:sticky;bottom:0;background:var(--linen);padding:14px 22px;color:var(--alert);z-index:3;font-weight:620}
+#ec-manager #ec-message:empty{display:none}
+#ec-manager #ec-draft iframe{display:block;height:75dvh;width:100%;border:1px solid var(--line);margin-top:12px}
+#ec-manager .table{display:block;max-height:470px;width:100%}
+#ec-manager table{table-layout:auto;min-width:625px;background:transparent}
+#ec-manager td, #ec-manager th{position:static;vertical-align:middle;white-space:nowrap;min-width:0;font-size:14px;color:var(--ink);height:auto}
+#ec-manager thead th{position:sticky;top:0}
+#ec-manager td:nth-child(3){white-space:normal;min-width:165px;max-width:340px;overflow-wrap:anywhere}
+#ec-manager td:nth-child(2){width:62px}
+#ec-manager td strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#ec-manager td img{object-fit:contain;background:white}
+#ec-manager td.num, #ec-manager th.num{min-width:85px;text-align:right}
+#ec-manager .adminfoot{flex-wrap:wrap}
+#ec-manager .editor{gap:12px}
+#ec-manager .editor input{min-width:0;max-width:100%;font-size:14px}
+#ec-manager .editor label, #ec-manager .pair{min-width:0}
+#ec-manager .pair{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+#ec-manager .checks label{font-size:15px;padding:8px 2px}
+
+@media(max-width:1100px){#ec-manager .workspace{grid-template-columns:315px minmax(0,1fr)}#ec-manager .editor{padding:12px}}
+@media(max-width:900px){#ec-manager .workspace{grid-template-columns:1fr}#ec-manager .table{max-height:380px}#ec-manager .ec-toolbar,#ec-manager .adminbar{flex-wrap:wrap}}
+@media(max-width:660px){
+ #ec-manager{width:100vw;max-width:100vw;max-height:100dvh;border-radius:0}
+ #ec-manager #ec-content,#ec-manager header{padding:10px}
+ #ec-manager #ec-title{font-size:17px}
+ #ec-manager .tabbar,#ec-manager .cta{width:100%}
+ #ec-manager .ec-toolbar button{flex:1;font-size:13px;padding:9px 5px;gap:4px}
+ #ec-manager .cta{position:sticky;top:0}
+ #ec-manager .adminbar .search{width:100%}
+ #ec-manager .editor input{font-size:16px}
+ #ec-manager .sheet h2{padding:12px}
+ #ec-manager .adminfoot{font-size:13px}
+}

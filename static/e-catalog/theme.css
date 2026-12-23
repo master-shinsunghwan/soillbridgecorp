@@ -1,0 +1,11 @@
+/* MUI / Soilbridge. Shared by the ERP window, mobile view and all ERP dialogs. */
+@font-face{font-family:Pretendard;src:url(../product-search/pretendard.woff2) format("woff2");font-weight:45 930;font-display:swap}
+@font-face{font-family:"DM Sans";src:url(../erp/DM-Sans.woff2) format("woff2");font-weight:100 1000;font-display:swap}
+html.ec-view, #ec-manager {
+ --ink:#292c33;--paper:#faf8f2;--leaf:#616c55;--sand:#deccb3;--clay:#a6563c;
+ --surface:#fffefa;--soft:#f4f3ed;--line:#deded5;--control:#bdbdb2;--muted:#61645c;
+ --selected:#e5ebdd;--green:#435539;--hover:#eeefe7;--outline:#89947e;
+ --alert:#873f29;--warning:#79531c;--linen:#f6eddc;--rose:#f9ece6;
+ font:14px/1.45 "DM Sans",Pretendard,"Malgun Gothic",sans-serif;
+ color:var(--ink);background:var(--paper);letter-spacing:-.015em;accent-color:var(--leaf)
+}

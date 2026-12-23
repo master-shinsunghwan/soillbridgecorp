@@ -1,4 +1,7 @@
 'use strict';
+const ic = name => '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/static/e-catalog/icons.svg#'+name+'"/></svg>';
+for (const el of document.querySelectorAll('[data-i]')) el.outerHTML=ic(el.dataset.i);
+const draft=location.href==='about:srcdoc' && window.frameElement?.ecPreview;
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
@@ -8,7 +11,7 @@ const root = location.pathname + '/';
 const pageSize = 36;
 let info, items, byCode, grade, favorite, basket, compare, page, savedOnly, toastTimer, generation=0, preview=0;
 const price = p => p.prices[grade];
-const img = (p,kind='thumb',index=0) => root+'image?kind='+kind+'&index='+index+'&code='+encodeURIComponent(p.code);
+const img = (p,kind='thumb',index=0) => (draft?'/api/e-catalog/':root)+'image?kind='+kind+'&index='+index+'&code='+encodeURIComponent(p.code);
 const photo = p => p.photo ? '<img loading="lazy" src="'+esc(img(p))+'" alt="'+esc(p.name)+'">' : '사진 준비 중';
 const tag = p => '<span class="tag '+(closed(p)?'sold':'')+'">'+esc(p.status==='미확인'?'재고 확인':p.status)+'</span>';
 const warning = p => p.restriction ? '<p class="warning">'+esc(p.restriction)+'</p>' : '';
@@ -23,7 +26,7 @@ function clearView(message) {
   generation++;preview++;
   info=items=byCode=grade=favorite=basket=compare=null;
   $('zoom').close(); $('panel').close();
-  for(const id of ['title','contact','company','expiry','grid','category','grade','pages','content','total','count'])$(id).replaceChildren();
+  for(const id of ['title','contact','company','expiry','grid','category','grade','pages','content','total','count','nav','thumbs','qty','pieces','favorites','compare','notice'])$(id).replaceChildren();
   $('large').removeAttribute('src');
   document.querySelector('header .brand').replaceChildren();
   $('catalog').hidden=true;$('gate').hidden=false;
@@ -42,12 +45,14 @@ async function api(action, data) {
   return action==='xlsx'?response.blob():response.status===204?null:response.json();
 }
 function save() {
+  if(draft)return;
   try {
     localStorage.setItem(storageKey(),JSON.stringify({favorite:[...favorite],lines:[...basket.values()]}));
   } catch { notify('이 기기에 관심상품과 견적함을 저장할 수 없습니다.'); }
 }
 function restore() {
   basket=new Map(); compare=new Set();favorite=new Set();
+  if(draft)return;
   try {
     const saved=JSON.parse(localStorage.getItem(storageKey())||'{}');
     for(const code of saved.favorite||[])if(byCode.has(code))favorite.add(code);
@@ -60,18 +65,19 @@ function restore() {
 }
 async function load() {
   const ticket=++generation;
-  const result=await api('data');
+  const result=draft || await api('data');
   if(ticket!==generation)return;
   info=result;items=info.items;
   byCode=new Map(items.map(p=>[p.code,p]));
   $('gate').hidden=true;$('catalog').hidden=false;
   $('company').textContent=info.company+' 전용';
   const brand=document.querySelector('header .brand');
-  brand.innerHTML='<b>SB</b> SOILBRIDGE';
+  brand.innerHTML='<span class="mark">SB</span>소일브릿지<em>전자카탈로그</em>';
+  if(draft){$('refresh').hidden=$('lock').hidden=true;$('basket').disabled=true;}
   if(info.logo){
     const logo=new Image();
     logo.alt=info.title;
-    logo.src=root+'logo';
+    logo.src=draft?draft.logo:root+'logo';
     brand.replaceChildren(logo);
   }
   $('title').textContent=info.title;
@@ -82,12 +88,14 @@ async function load() {
     $('contact').append(phone);
   }
   $('expiry').textContent='열람 기간  '+info.until_day+'까지';
-  $('grade').replaceChildren(...[...info.grades].map(g=>new Option(g+' 단가',g)));
-  if(!info.grades.includes(grade))grade=info.grades[0];
-  $('grade').value=grade;
-  $('grade').disabled=info.grades.length===1;
-  const cats=[...new Set(items.map(p=>p.category))].sort((a,b)=>a.localeCompare(b,'ko'));
+  if(!grade || !info.grades.includes(grade))grade=info.grades.includes('A')?'A':info.grades[0];
+  $('grade').innerHTML=[...info.grades].map(g=>`<button data-grade="${g}" aria-label="${g} 단가">${g}</button>`).join('');
+  const counts=new Map();
+  for(const item of items)counts.set(item.category,1+(counts.get(item.category)||0));
+  const cats=[...counts.keys()].sort((a,b)=>a.localeCompare(b,'ko'));
   $('category').replaceChildren(new Option('전체 분류',''),...cats.map(c=>new Option(c,c)));
+  const popular=cats.sort((a,b)=>counts.get(b)-counts.get(a));
+  $('nav').innerHTML=['',...popular].map(c=>`<button data-cat="${esc(c)}">${esc(c||'전체')}</button>`).join('');
   restore();reset();
 }
 function reset() {
@@ -99,14 +107,22 @@ function toolbar() {
   const amount=lines.some(l=>price(byCode.get(l.code))==null) ? null :
     lines.reduce((sum,l)=>sum+price(byCode.get(l.code))*l.qty,0);
   $('total').textContent=money(amount);
-  $('basket').textContent='견적함 '+basket.size;
+  $('qty').textContent=basket.size+'종';
+  $('pieces').textContent=lines.reduce((sum,l)=>sum+l.qty,0).toLocaleString('ko-KR')+'개 선택';
+  $('thumbs').innerHTML=lines.slice(0,3).map(l=>photo(byCode.get(l.code))).join('');
+  for(const btn of $('grade').children){
+    btn.classList.toggle('chosen',btn.dataset.grade===grade);
+    btn.setAttribute('aria-pressed',btn.dataset.grade===grade);
+  }
   $('compare').textContent='비교 '+compare.size+' / 3';
   $('compare').disabled=compare.size<2;
-  $('favorites').textContent='관심상품 '+favorite.size;
+  $('favorites').innerHTML=ic('Heart')+'관심상품 '+favorite.size;
+  $('favorites').classList.toggle('on',savedOnly);
   $('favorites').setAttribute('aria-pressed',savedOnly);
 }
 function addButton(p) {
-  return `<button class="primary" data-add="${esc(p.code)}" ${closed(p)?'disabled':''}>${closed(p)?esc(p.status):basket.has(p.code)?'견적함 보기':'견적 담기'}</button>`;
+  if(draft)return '<button disabled>미리보기</button>';
+  return `<button class="primary ${basket.has(p.code)?'chosen':''}" data-add="${esc(p.code)}" ${closed(p)?'disabled':''}>${closed(p)?esc(p.status):basket.has(p.code)?'견적함 보기':ic('Plus')+'담기'}</button>`;
 }
 function render(n=1) {
   page=n;
@@ -125,21 +141,24 @@ function render(n=1) {
   $('count').textContent=low>high?'최대 금액이 최소 금액보다 작습니다.':list.length.toLocaleString('ko-KR')+'개 상품';
   $('grid').innerHTML=list.slice((page-1)*pageSize,page*pageSize).map(p=>{
     const id=esc(p.code);
-    return `<article>
+    const liked=favorite.has(p.code);
+    return `<article class="item" data-product="${id}">
       <button class="photo" data-view="${id}" aria-label="${esc(p.name)} 상세보기">${photo(p)}</button>
-      <div class="card-body"><div class="line"><small>${esc(p.brand||p.category)}</small>${tag(p)}</div>
-        <button class="name" data-view="${id}">${esc(p.name)}</button>
-        <small>${esc(p.model||p.code)} · ${esc(p.tax)}</small>
-        <b class="price">${money(price(p))}</b>
-        <small>개별배송 ${money(p.single)}${p.pack?' · '+p.pack+'개입':''}</small>
-        ${warning(p)}
-        <div class="line choose"><label><input type="checkbox" data-compare="${id}" ${compare.has(p.code)?'checked':''}>비교</label>
-        <button data-star="${id}" aria-pressed="${favorite.has(p.code)}">${favorite.has(p.code)?'관심 해제':'관심 저장'}</button></div>
-        <div class="pair"><button data-view="${id}">상세보기</button>${addButton(p)}</div>
+      <button class="favorite ${liked?'on':''}" data-star="${id}" aria-label="관심상품" aria-pressed="${liked}">${ic('Heart')}</button>
+      <div class="cardbody">
+        <div class="row"><span class="maker">${esc(p.brand||p.category)}</span>${closed(p)?tag(p):''}</div>
+        <button class="name" data-view="${id}">${esc(p.name||p.code)}</button>
+        <div class="row cost"><b class="price">${money(price(p))}</b><small>${esc(p.tax)}</small></div>
+        <div class="actions"><label class="boxlabel"><input type="checkbox" data-compare="${id}" ${compare.has(p.code)?'checked':''}>비교</label>
+          ${addButton(p)}</div>
       </div></article>`;
-  }).join('')||'<p>조건에 맞는 상품이 없습니다.</p>';
+  }).join('')||'<p class="empty">조건에 맞는 상품이 없습니다.</p>';
+  for(const b of $('nav').children)b.classList.toggle('selected',b.dataset.cat===cat);
   const count=Math.ceil(list.length/pageSize);
-  $('pages').innerHTML=count<2?'':`<button data-page="${page-1}" ${page===1?'disabled':''}>이전</button> ${page} / ${count} <button data-page="${page+1}" ${page===count?'disabled':''}>다음</button>`;
+  $('pages').innerHTML=count<2?'':`<button data-page="${page-1}" ${page===1?'disabled':''}>이전</button>
+    <input type="number" min="1" max="${count}" value="${page}" id="jump" aria-label="이동할 페이지"> / ${count}
+    <button data-page="${page+1}" ${page===count?'disabled':''}>다음</button>`;
+  if($('jump'))$('jump').onchange=e=>{if(e.target.value&&e.target.validity.valid)go(Number(e.target.value));};
   toolbar();
 }
 function panel(title,html) {
@@ -149,15 +168,17 @@ function panel(title,html) {
   $('panel').scrollTop=0;
 }
 function detail(p) {
-  const photos=Array.from({length:p.details},(_,i)=>`<button data-image="${esc(p.code)}" data-index="${i}">상세 이미지 ${i+1}</button>`).join('');
-  panel(p.name,`<div class="detail"><div><button class="photo" data-image="${esc(p.code)}" aria-label="대표 사진 확대" ${p.photo?'':'disabled'}>${p.photo?'<img src="'+esc(img(p,'main'))+'" alt="대표 사진">':'사진 준비 중'}</button>
-    <div class="tools">${photos}</div></div>
+  const photos=Array.from({length:p.details},(_,i)=>`<button class="detail-pic" data-image="${esc(p.code)}" data-index="${i}" aria-label="상세 이미지 ${i+1} 확대">
+    <img loading="lazy" decoding="async" src="${esc(img(p,'detail',i))}" alt="상세 이미지 ${i+1}"></button>`).join('');
+  panel(p.name,`<div class="detail"><button class="photo" data-image="${esc(p.code)}" aria-label="대표 사진 확대" ${p.photo?'':'disabled'}>${p.photo?'<img src="'+esc(img(p,'main'))+'" alt="대표 사진">':'대표 사진 미등록'}</button>
     <div>${tag(p)}<b class="price">${money(price(p))}</b>
       <p>${esc([p.model,p.code,p.origin,p.tax].filter(Boolean).join(' · '))}</p>
       <p>개별배송 ${money(p.single)}<br>합포 ${money(p.bundle)}<br>카톤 ${money(p.carton)} · ${p.pack?p.pack+'개입':'입수량 확인'}</p>
       ${warning(p)}${addButton(p)}</div></div>
       ${p.spec?'<h3>구성 및 상세 사양</h3><p class="copy">'+esc(p.spec)+'</p>':''}
-      ${p.features?'<h3>상품 특징</h3><p class="copy">'+esc(p.features)+'</p>':''}`);
+      ${p.features?'<h3>상품 특징</h3><p class="copy">'+esc(p.features)+'</p>':''}
+      <h3>상세페이지 ${photos?'<small>사진을 누르면 확대됩니다</small>':''}</h3>
+      ${photos||'<p class="muted">등록된 상세 이미지가 없습니다.</p>'}`);
 }
 function compareProducts() {
   const products=[...compare].map(code=>byCode.get(code));
@@ -183,7 +204,14 @@ function openBasket() {
       <div id="estimate" role="status"></div>
       <p class="guide">부가세 별도 상품의 세액과 지역 추가 운임은 미포함입니다. 재고·납기는 담당자에게 확인해 주세요.</p>
       <div class="tools quote-actions"><button id="print">인쇄 / PDF</button><button id="copy">견적 복사</button>
-      <button id="xlsx" class="primary">엑셀 다운로드</button></div><p id="feedback" role="status"></p>`:'<p>담은 상품이 없습니다.</p>');
+      <button id="xlsx">엑셀 다운로드</button></div>
+      <div class="inquiry quote-actions"><button id="kakao">${ic('MessageCircle')}카카오톡 문의</button><button class="primary" id="email">${ic('Mail')}메일 문의</button></div>
+      <form id="reply-form" hidden>
+        <label>회신받을 이메일<input type="email" id="reply" required maxlength="180" autocomplete="email" placeholder="name@example.com"></label>
+        <small>위 상품과 수량, ${grade} 단가를 담은 견적서가 소일브릿지 업무 메일로 전송됩니다.</small>
+        <button id="send" class="primary">견적 문의 보내기</button>
+      </form>
+      <p id="feedback" role="status"></p>`:'<p>담은 상품이 없습니다.</p>');
   if(!lineHtml)return;
   let timer;
   for(const row of $('content').querySelectorAll('.cart-row')){
@@ -204,6 +232,7 @@ function openBasket() {
 function setPending() {
   for (const button of $('content').querySelectorAll('.quote-actions button'))button.disabled=true;
   for (const label of $('content').querySelectorAll('.calculated'))label.textContent='';
+  $('reply-form').hidden=true;
   $('estimate').textContent='최근 단가와 운임 확인 중…';$('feedback').textContent='';
 }
 function copyText(quote) {
@@ -212,11 +241,67 @@ function copyText(quote) {
     '상품 '+money(quote.subtotal)+' / 운임 '+money(quote.charges)+' / 예상 합계 '+money(quote.total),
     '별도 세액·지역 추가 운임 미포함, 재고와 납기 확인 필요',info.contact+' '+info.phone,info.until_day+'까지'].join('\n');
 }
+async function copyInquiry(text, chat='', ticket=preview){
+  const feedback=$('feedback');
+  try {
+    await navigator.clipboard.writeText(text);
+    if(ticket!==preview)return;
+    feedback.textContent=chat?'견적을 복사했습니다. 상담 채팅에 붙여 넣고 전송해 주세요. ':'견적을 복사했습니다. 카카오톡 대화방에 붙여 넣고 전송해 주세요.';
+  }catch{
+    if(ticket!==preview)return;
+    const box=document.createElement('textarea');box.value=text;
+    feedback.replaceChildren('견적을 복사해 대화방에 붙여 넣어 주세요.',box);box.select();
+  }
+  if(chat){
+    const link=document.createElement('a');
+    link.href=chat;link.target='_blank';link.rel='noopener noreferrer';link.textContent='카카오톡 상담 열기 ↗';
+    feedback.append(link);
+  }
+}
+function inquiries(payload,quote,ticket){
+  const feedback=$('feedback'), text=copyText(quote);
+  $('copy').onclick=()=>copyInquiry(text,'',ticket);
+  $('kakao').onclick=async()=>{
+    if(ticket!==preview)return;
+    if(info.chat||!navigator.share)return copyInquiry(text,info.chat,ticket);
+    feedback.textContent='공유할 앱에서 카카오톡과 대화방을 선택해 주세요.';
+    try{
+      await navigator.share({text});
+      feedback.textContent='공유를 요청했습니다. 카카오톡에서 전송 여부를 확인해 주세요.';
+    }catch(e){
+      if(e.name==='AbortError')feedback.textContent='공유를 취소했습니다.';
+      else await copyInquiry(text,'',ticket);
+    }
+  };
+  $('email').onclick=()=>{
+    $('reply-form').hidden=false;
+    $('reply').focus();
+    feedback.textContent='';
+  };
+  $('reply-form').onsubmit=async event=>{
+    event.preventDefault();
+    if(ticket!==preview||$('send').disabled||$('reply-form').hidden)return;
+    const reply=$('reply').value.trim();
+    if(!confirm(info.company+' · '+grade+' 단가 · '+quote.rows.length+'종\n회신 주소 '+reply+'\n소일브릿지에 견적 문의 메일을 보낼까요?'))return;
+    const send=$('send');
+    send.disabled=true;
+    feedback.textContent='메일 발송 중…';
+    try{
+      await api('email',{...payload,reviewed:quote,reply});
+      if(ticket!==preview)return;
+      feedback.textContent='소일브릿지에 견적 문의 메일을 보냈습니다.';
+      $('reply-form').hidden=true;
+      $('email').disabled=true;
+    }catch(e){
+      feedback.textContent=e.message;send.disabled=false;
+    }
+  };
+  $('send').disabled=false;
+}
 async function calculate(){
   const ticket=++preview;
   setPending();
-  if($('content').querySelector('input:invalid, input:placeholder-shown')||
-     [...$('content').querySelectorAll('input')].some(input=>!input.value)){
+  if([...$('content').querySelectorAll('.cart-row input')].some(input=>!input.value||!input.validity.valid)){
     $('estimate').textContent='상품별 수량을 확인해 주세요.';return;
   }
   const payload={grade,lines:[...basket.values()]};
@@ -230,11 +315,7 @@ async function calculate(){
     });
     $('estimate').textContent='상품 '+money(quote.subtotal)+'  +  운임 '+money(quote.charges)+'  /  예상 합계 '+money(quote.total);
     for(const button of $('content').querySelectorAll('.quote-actions button'))button.disabled=false;
-    $('copy').onclick=async()=>{
-      const text=copyText(quote);
-      try{await navigator.clipboard.writeText(text);$('feedback').textContent='복사했습니다. 카카오톡이나 메일에 붙여 넣어 주세요.';}
-      catch{const box=document.createElement('textarea');box.value=text;$('feedback').replaceChildren(box);box.select();}
-    };
+    inquiries(payload,quote,ticket);
     $('print').onclick=()=>window.print();
     $('xlsx').onclick=async()=>{
       try{
@@ -247,16 +328,24 @@ async function calculate(){
     };
   }catch(e){if(ticket===preview&&$('estimate'))$('estimate').textContent=e.message;}
 }
+function go(n){render(n);$('grid').scrollIntoView();}
 document.addEventListener('click',event=>{
+  const tile=event.target.closest('[data-product]');
+  if(info&&tile&&!event.target.closest('button,input,label'))return detail(byCode.get(tile.dataset.product));
   const button=event.target.closest('button');
   if(!button||!info)return;
   const {star,add,view,image,index,remove}=button.dataset;
-  if(star){
+  if(button.hasAttribute('data-retry')){
+    const src=button.dataset.retry;
+    delete button.dataset.retry;
+    const image=new Image();image.src=src;image.alt='상품 이미지';button.replaceChildren(image);
+  }else if(star){
     favorite.has(star)?favorite.delete(star):favorite.add(star);save();render(savedOnly?1:page);
   }else if(view)detail(byCode.get(view));
   else if(image){
     $('large').src=img(byCode.get(image),index===undefined?'main':'detail',index);
-    $('zoom').showModal();$('zoom').scrollTop=0;
+    $('large').classList.remove('wide');$('magnify').textContent='더 크게';
+    $('zoom').showModal();$('canvas').scrollTo(0,0);
   }else if(add){
     if(basket.has(add)){openBasket();return;}
     const p=byCode.get(add);
@@ -266,7 +355,7 @@ document.addEventListener('click',event=>{
   }else if(remove){
     basket.delete(remove);save();render(page);openBasket();
   }else if(button.dataset.page){
-    render(Number(button.dataset.page));window.scrollTo(0,$('grid').offsetTop-document.querySelector('.filters').offsetHeight-58);
+    go(Number(button.dataset.page));
   }
 });
 $('grid').onchange=e=>{
@@ -279,15 +368,32 @@ document.addEventListener('error',event=>{
   const el=event.target;
   if(el.tagName!=='IMG')return;
   if(el===$('large')){ $('zoom').close();notify('이미지를 불러오지 못했습니다.'); }
+  else if(el.parentElement?.hasAttribute('data-image')){
+    el.parentElement.dataset.retry=el.src;
+    el.replaceWith('이미지를 불러오지 못했습니다. 다시 시도');
+  }else if(el.closest('.previewpics'))el.remove();
   else el.replaceWith('사진 준비 중');
 },true);
 $('panel').onclose=()=>{preview++;$('content').replaceChildren();};
 $('close').onclick=()=>$('panel').close();
+$('zoom').onclose=()=>$('large').removeAttribute('src');
+$('magnify').onclick=$('large').onclick=()=>{
+  $('magnify').textContent=$('large').classList.toggle('wide')?'화면에 맞춤':'더 크게';
+};
 $('unzoom').onclick=()=>$('zoom').close();
 $('compare').onclick=compareProducts;
 $('basket').onclick=openBasket;
 $('favorites').onclick=()=>{savedOnly=!savedOnly;render();};
-$('grade').onchange=()=>{grade=$('grade').value;restore();render();notify('단가별로 견적함과 관심상품이 따로 저장됩니다.');};
+$('grade').onclick=e=>{
+  const g=e.target.closest('[data-grade]')?.dataset.grade;
+  if(!g||!info.grades.includes(g)||grade===g)return;
+  grade=g;restore();render();notify('단가별로 견적함과 관심상품이 따로 저장됩니다.');
+};
+$('filter').onclick=()=>{$('filters').hidden=!$('filters').hidden;$('filter').setAttribute('aria-expanded',!$('filters').hidden);};
+$('nav').onclick=e=>{
+  const button=e.target.closest('[data-cat]');
+  if(button){$('category').value=button.dataset.cat;render();}
+};
 for(const id of ['q','min','max','sort','tax','category','available'])$(id).oninput=()=>render();
 $('reset').onclick=reset;
 $('refresh').onclick=()=>load().catch(e=>notify(e.message));
@@ -304,7 +410,7 @@ $('unlock').onsubmit=async event=>{
   finally{form.querySelector('button').disabled=false;}
 };
 function check(){
-  if(info&&!document.hidden)api('check').catch(e=>{if(info)clearView(e.message);});
+  if(!draft&&info&&!document.hidden)api('check').catch(e=>{if(info)clearView(e.message);});
 }
 setInterval(check,30000);
 document.addEventListener('visibilitychange',check);
