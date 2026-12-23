@@ -72,10 +72,10 @@ export function tree(data,mode,v,labels,warehouses){
     const movementBranch=(title,task,options)=>`<details><summary>${title}</summary>`+
       options.map(([key,label])=>`<button data-route="moves" data-task="${task}" data-value="${esc(key)}">${esc(label)}</button>`).join("")+
       (options.length?"":"<small>최근 수불내역 없음</small>")+"</details>";
-    const parties=[...new Set(data.moves.map(m=>m.party).filter(Boolean))];
+    const parties=new Map(data.moves.filter(m=>m.party_id).map(m=>[m.party_id,m.party+" · "+m.party_code]));
     box.innerHTML=(labels.moves?dates("moves")+
       movementBranch("품목별 물류내역","moveSku",data.stock.map(s=>[s.id,s.code+" · "+s.name+" · "+s.warehouse]))+
-      movementBranch("거래처별 물류내역","moveParty",parties.map(p=>[p,p])):"")+
+      movementBranch("거래처별 물류내역","moveParty",[...parties]):"")+
       [["products","품목관리 대장"],["stock","재고관리"],["holds","업체별 홀딩"],["orders","주문·출고"]]
       .filter(([tab])=>labels[tab]).map(([tab,title])=>`<button data-route="${tab}" class="${tab===mode?"active":""}">${title}</button>`).join("")+
       (labels.stock?"<h3>창고별 조회</h3>"+["",...warehouses].map(w=>`<button data-wh="${esc(w)}" class="${v.warehouse===w?"active":""}">${esc(w||"전체 창고")}</button>`).join(""):"");
@@ -113,6 +113,21 @@ export function bindColumns(container,state,draw){
 export function setPeriod(state,period){
   const today=dateKst();
   Object.assign(state,{period,from:period==="2"?"":today,to:period==="2"?"":today,scroll:0,query:"",filters:{}});
+}
+export function partyBalances(finance){
+  const balances=new Map();
+  if(!finance)return balances;
+  const parties=new Map(finance.entries.map(e=>[e.id,e.party_id]));
+  for(const a of finance.activity){
+    const id=parties.get(a.id);
+    if(!id)continue;
+    const sum=balances.get(id)||{ar:0n,ap:0n};
+    // Activity already includes the sign of returns, receipts and reversals.
+    sum.ar+=BigInt(a.ar);
+    sum.ap+=BigInt(a.ap);
+    balances.set(id,sum);
+  }
+  return balances;
 }
 export function journalRow(r){
   const factor=r.factor===-1?-1:1;
@@ -344,7 +359,7 @@ export function slipSearch(db,pick,code="",moves=null){
     modal.querySelector("h2").textContent="입출구분별 집계 · 품목 전표";
     form.elements.from.defaultValue=moves.from||"";
     form.elements.to.defaultValue=moves.to||"";
-    form.elements.book.defaultValue=moves.moveParty||"";
+    form.elements.book.defaultValue=moves.partyCode||"";
     stats.open=true;
     for(const option of [...form.elements.kind.options]){
       if(option.value&&!itemKinds.includes(option.value))option.remove();
@@ -368,7 +383,7 @@ export function slipSearch(db,pick,code="",moves=null){
     }
     const matches=findSlips(index,q);
     const found=moves?matches.filter(r=>isItemSlip(r)&&
-      (!moves.moveParty||q.book!==moves.moveParty||r.party===moves.moveParty)):matches;
+      (!moves.moveParty||q.book!==moves.partyCode||r.party_id===moves.moveParty)):matches;
     const periodOnly=moves&&q.scope==="period";
     const totals=periodOnly?findSlips(index,{from:q.from,to:q.to}).filter(isItemSlip):found;
     stats.innerHTML=renderItemSlipTotals(totals,periodOnly);
@@ -381,7 +396,7 @@ export function slipSearch(db,pick,code="",moves=null){
     shown=found.slice(0,Number(q.count)||found.length);
     const titles=["날짜","장부명 · 코드","구분","계정과목","품목코드 · 품목명","수량","단가","적요","금액","전표번호"];
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시 · 전표번호를 누르면 원장으로 이동합니다.`;
-    if(moves?.moveParty&&q.book===moves.moveParty)summary.textContent+=" · 같은 이름의 매입처와 매출처를 모두 포함합니다.";
+    if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     out.innerHTML='<table><thead><tr>'+titles.map(t=>"<th>"+t+"</th>").join("")+"</tr></thead><tbody>"+
       shown.map((r,i)=>{
         const goods=!r.book_id&&!r.credit_source_id;

@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
-import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows} from "../static/erp/desktop.js";
+import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances} from "../static/erp/desktop.js";
 import {copyableSlip} from "../static/erp/ledger.js";
 import {statementOptions} from "../static/erp/reports.js";
+
+{
+  const totals=partyBalances({
+    entries:[{id:"1",party_id:"S",party:"동명"},{id:"2",party_id:"P",party:"동명"},
+      {id:"3",party_id:"S"},{id:"4",party_id:"S",state:"draft"},{id:"5",book_id:"C"}],
+    activity:[{id:"1",ar:150,ap:0},{id:"1",ar:-150,ap:0},{id:"2",ar:0,ap:"9007199254740993"},
+      {id:"3",ar:60,ap:0},{id:"3",ar:-10,ap:0},{id:"5",ar:0,ap:0}]
+  });
+  assert.deepEqual(totals.get("S"),{ar:50n,ap:0n});
+  assert.deepEqual(totals.get("P"),{ar:0n,ap:9007199254740993n});
+  assert.equal(totals.size,2);
+  assert.equal(partyBalances(null).size,0);
+  console.log("PASS party balances by ID, signed movements, cash exclusion and finance visibility");
+}
+
 const sale={id:"s",kind:"sale",party:"검증 업체",party_code:"S-01",reference:"TEST-01",memo:"주문 확인",gross:11000,sku_id:"p"};
 const finance={
   entries:[sale,{...sale,id:"r",kind:"sale_return",gross:2200,reference:"TEST-02"},

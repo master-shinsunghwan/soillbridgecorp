@@ -1,6 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI} from "./ledger.js";
-import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport} from "./desktop.js";
+import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet} from "./stock.js";
@@ -28,6 +28,8 @@ const operations = {post:"전표 확정",reverse:"전표 취소",party:"거래�
 const states = {pending:"승인 대기",approved:"확정",expired:"만료",released:"해제",used:"전환 완료"};
 const mobile = matchMedia("(max-width: 760px)");
 let db, stockById, records, selected, active = "stock", version = 0, request;
+let balances=new Map();
+const partyAmounts=r=>[balances.get(r.id)?.ar??0n,balances.get(r.id)?.ap??0n];
 const tabs = new Map();
 const view = () => tabs.get(active);
 function setupShortcuts(){
@@ -119,7 +121,7 @@ function navigate(tab,task,value){
     setPeriod(state,"2");
     state.moveParty=task==="moveParty"?value:"";
     state.exactStock=task==="moveSku"?value:null;
-    state.query=task==="moveSku"?stockById.get(value)?.code||"":value;
+    state.query=task==="moveSku"?stockById.get(value)?.code||"":db.parties.find(p=>p.id===value)?.code||"";
     state.warehouse=task==="moveSku"?stockById.get(value)?.warehouse||"":"";
   }
   if(task==="scope"||task==="drafts"){
@@ -173,8 +175,8 @@ function grid() {
     })];
   }
   switch(active) {
-    case "parties": return [["거래처코드","거래처명","거래 구분",">홀딩 건수",">미출고 주문행"],rows.map(r=>[
-      r.code,r.name,tradeLabel(r),db.holds.filter(h=>h.party_id===r.id&&h.status==="approved").length,
+    case "parties": return [["거래처코드","거래처명","거래 구분",...(db.finance?[">외상미수금",">외상미지급금"]:[]),">홀딩 건수",">미출고 주문행"],rows.map(r=>[
+      r.code,r.name,tradeLabel(r),...(db.finance?partyAmounts(r).map(fmt):[]),db.holds.filter(h=>h.party_id===r.id&&h.status==="approved").length,
       db.orders.filter(o=>o.party_id===r.id&&o.remaining).length])];
     case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량",">자동 해제","만료 (한국)","상태"],rows.map(r=>[
       r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,r.autoReleased?r.remaining:0,stamp(r.expires_at),holdLabel(r,states)])];
@@ -198,6 +200,12 @@ function card(r,i) {
     if(r.level!=="ok")sub+=" · "+levelLabel[r.level]+" · 권장발주 "+fmt(r.recommended);
   } else if (active==="parties") {
     sub=tradeLabel(r)+" · "+r.code;
+    if(db.finance){
+      const [ar,ap]=partyAmounts(r).map(fmt);
+      const purchase=r.trade_side==="purchase";
+      value=(purchase?"미지급 "+ap:"미수 "+ar)+"원";
+      if(purchase?ar!=="0":ap!=="0")sub+=" · "+(purchase?"미수 "+ar:"미지급 "+ap)+"원";
+    }
   } else if (active==="holds") {
     sub=`${r.party} · 요청 ${r.quantity}${s.unit} · ${stamp(r.expires_at)}`;
     value=holdLabel(r,states);
@@ -231,6 +239,10 @@ function detail(r) {
       command("transfer",false,"창고 이동")+command("reserve")+command("hold",true);
   } else if(active==="parties"){
     desc=info(tradeLabel(r)+"　"+r.code+"　"+r.name);
+    if(db.finance){
+      const [ar,ap]=partyAmounts(r).map(fmt);
+      desc+=info("확정 원장 기준　외상미수금 "+ar+"원　·　외상미지급금 "+ap+"원");
+    }
     const related=db.holds.filter(h=>h.party_id===r.id);
     desc+=related.length?table(["품목","창고",">요청","상태"],related.map(h=>[nameOf(h),item(h).warehouse,h.quantity,states[h.status]])):info("홀딩 내역 없음");
     actions=(db.finance?button("거래처 원장",`data-route="ledger" data-task="scope" data-value="${r.id}"`):"")+
@@ -310,12 +322,13 @@ function draw(){
         const dest=stockById.get(r.transfer_target);
         if(v.warehouse&&v.warehouse!==s.warehouse&&v.warehouse!==dest?.warehouse)return false;
       }
-      if(v.moveParty&&v.moveParty!==r.party)return false;
+      if(v.moveParty&&v.moveParty!==r.party_id)return false;
       const day=kst(r.created_at).slice(0,10);
       if((v.from&&day<v.from)||(v.to&&day>v.to)||(v.exactStock&&v.exactStock!==r.stock_id))return false;
     }
+    if((active==="orders"||active==="holds")&&v.moveParty&&r.party_id!==v.moveParty)return false;
     return signalMatch(r,v.signal)&&(v.transfers||!v.warehouse||!s||s.warehouse===v.warehouse)&&
-      [r.name,r.code,r.party,r.line_ref,r.balju_order,r.note,s?.code,s?.name,operations[r.operation],active==="parties"?tradeLabel(r):""].some(x=>x?.toLowerCase().includes(q));
+      [r.name,r.code,r.party,r.party_code,r.line_ref,r.balju_order,r.note,s?.code,s?.name,operations[r.operation],active==="parties"?tradeLabel(r):""].some(x=>x?.toLowerCase().includes(q));
   });
   if(active==="products")records.sort((a,b)=>a[v.sort||"code"].localeCompare(b[v.sort||"code"],"ko",{numeric:true}));
   const [headers,rawRows]=grid();
@@ -532,6 +545,7 @@ async function refresh(message=""){
     }
     const initial=!db;
     db=result;
+    balances=partyBalances(db.finance);
     stockById=new Map(db.stock.map(r=>[r.id,r]));
     if(initial){
       if(db.permissions.includes("erp_view"))Object.assign(labels,inventoryLabels);
@@ -615,10 +629,10 @@ document.addEventListener("click",e=>{
   if(d.resetList!==undefined){view().hasStock=false;go(active,"");return;}
   if(d.tab)go(d.tab);
     if(d.itemReport!==undefined&&active==="moves"&&db.finance){
-      const v=view(),matches=db.parties.filter(p=>p.name===v.moveParty);
+      const v=view();
       itemReport(db,{from:v.from,to:v.to,daily:v.period==="0"||v.period==="1",
         sku:v.exactStock?(db.finance.products.find(p=>p.code===stockById.get(v.exactStock)?.code)?.id||"choose"):"",
-        party:v.moveParty?(matches.length===1?matches[0].id:"choose"):""});
+        party:v.moveParty||""});
       return;
     }
   if(d.slipFind!==undefined&&db.finance){
@@ -627,7 +641,8 @@ document.addEventListener("click",e=>{
       go(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger");
       ledger.focusEntry(r.id,r.factor);
       },origin==="products"?item(selected).code:origin==="moves"?stockById.get(view().exactStock)?.code||"":"",
-        origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty}:null);
+        origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty,
+          partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null);
     return;
   }
   if(d.ship||d.bill){
@@ -664,7 +679,10 @@ document.addEventListener("click",e=>{
     const s=item(selected);
     go("stock",s.code);
     view().warehouse=s.warehouse;view().id=s.id;draw();
-  }else if(d.jump)go(d.jump,active==="parties"?selected.name:item(selected).code);
+  }else if(d.jump&&active==="parties"){
+    const party=selected;
+    go(d.jump,party.name);view().moveParty=party.id;draw();
+  }else if(d.jump)go(d.jump,item(selected).code);
   if(d.skuMode)return openEntry("sku",d.skuMode);
   if(d.op)openEntry(d.op);
 });
