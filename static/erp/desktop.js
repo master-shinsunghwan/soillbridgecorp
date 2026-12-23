@@ -945,6 +945,79 @@ export function findBook(options,scope,cash,choose){
   input.focus();
 }
 
+export function dayComparison(finance,day){
+  const date=new Date(day+"T00:00:00Z");
+  date.setUTCDate(date.getUTCDate()-1);
+  const prior=date.toISOString().slice(0,10);
+  const entries=new Map(finance.entries.map(r=>[r.id,r]));
+  const books=new Map(finance.books.filter(b=>b.opening_date<=day).map(b=>[b.id,
+    [b.name,b.opening_date<=prior?BigInt(b.opening):0n,BigInt(b.opening)]]));
+  const amounts=new Map(["sale","purchase","sale_return","purchase_return"].map(kind=>[kind,[kinds[kind]+"합계",0n,0n]]));
+  const ar=["미수잔액",0n,0n],ap=["미지급잔액",0n,0n],cash=["장부 합계",0n,0n];
+  for(const a of finance.activity){
+    const r=entries.get(a.id);
+    if(!r||r.state!=="posted"||a.effective_on>day)continue;
+    const trade=amounts.get(r.kind),book=books.get(r.book_id);
+    if(trade&&a.effective_on>=prior)trade[a.effective_on===day?2:1]+=BigInt(a.factor)*BigInt(r.gross);
+    for(let i=a.effective_on===day?2:1;i<=2;i++){
+      ar[i]+=BigInt(a.ar);
+      ap[i]+=BigInt(a.ap);
+      if(book)book[i]+=BigInt(a.cash);
+    }
+  }
+  for(const book of books.values()){
+    cash[1]+=book[1];
+    cash[2]+=book[2];
+  }
+  return {prior,trades:[...amounts.values()],balances:[ar,ap],books:[...books.values(),cash]};
+}
+
+function dayReport(db,v){
+  if(!db.finance||document.querySelector("dialog[open]"))return;
+  const today=db.asOf.slice(0,10),modal=document.createElement("dialog");
+  const initial=v.period==="1"&&v.from&&v.from<=today?v.from:today;
+  modal.id="tradePreview";
+  modal.className="ioReport dailyReport";
+  modal.setAttribute("aria-label","일일 거래 보고");
+  modal.innerHTML=`<form class="buttons">
+    <label>보고 기준일<input type="date" name="day" min="0001-01-02" max="${today}" value="${esc(initial)}" required></label>
+    <div><button type="button" data-yesterday>전일</button><button type="button" data-today>오늘</button></div>
+    <div><button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button></div>
+    </form><section></section>`;
+  document.body.append(modal);
+  const form=modal.querySelector("form"),day=form.elements.day,body=modal.querySelector("section");
+  const print=form.querySelector("[type=submit]"),back=form.querySelector("[data-yesterday]");
+  const group=(title,rows)=>{
+    const headers=["구분","전일","당일","증감"];
+    return `<h3>${title}</h3><div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
+      <tbody>${rows.map(([name,a,b])=>`<tr><td data-label="구분">${esc(name)}</td>${[a,b,b-a].map((amount,i)=>
+        `<td data-label="${headers[i+1]}">${fmt(amount)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  };
+  function draw(){
+    print.disabled=back.disabled=true;
+    if(!day.validity.valid){body.textContent="오늘까지의 보고 기준일을 입력하세요.";return;}
+    const report=dayComparison(db.finance,day.value);
+    body.innerHTML=`<h2>일일 거래 보고　${esc(day.value)}</h2>
+      <p>전일 ${esc(report.prior)}　·　당일 ${esc(day.value)}　·　전체 확정 전표 기준　·　원</p>
+      ${group("매입매출 현황 · 세액 포함",report.trades)}
+      <p>반입·반출은 매출·매입과 별도 집계하고 취소 금액은 취소일에 차감합니다.</p>
+      ${group("현금 및 예금 잔액 · 입출금 장부별",report.books)}
+      <p>장부 개설일부터 기초잔액과 입출금을 합산합니다. 은행 조회 잔액과 차이가 있을 수 있습니다.</p>
+      ${group("거래처 미수금 및 미지급 잔액",report.balances)}
+      <p>해당 날짜까지의 미수금과 미지급금을 구분해 합산합니다.</p>`;
+    back.disabled=report.prior<day.min;
+    back.onclick=()=>{day.value=report.prior;draw();};
+    print.disabled=false;
+  }
+  day.onchange=draw;
+  form.querySelector("[data-today]").onclick=()=>{day.value=today;draw();};
+  form.querySelector("[data-close]").onclick=()=>modal.close();
+  form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
+  modal.onclose=()=>modal.remove();
+  draw();
+  modal.showModal();
+}
+
 export function daybook(db,v,navigate,refresh,copySelection){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
@@ -957,7 +1030,7 @@ export function daybook(db,v,navigate,refresh,copySelection){
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
     <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
     ${db.permissions.includes("erp_finance_write")?route("매입·매출 (F2)","ledger","add")+route("입출금 추가","cash","add"):""}
-    <button data-slip-find>전표 검색</button><button id="dayStatus">입출현황</button><button id="dayPrint">인쇄</button>
+    <button data-slip-find>전표 검색</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button><button id="dayPrint">인쇄</button>
     ${db.permissions.includes("erp_finance_write")?'<button id="dayCopy" disabled>선택 복사</button>':""}</div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
@@ -1019,6 +1092,7 @@ export function daybook(db,v,navigate,refresh,copySelection){
   $("dayAll").onclick=()=>navigate("journal","date","2");
   $("dayToday").onclick=()=>navigate("journal","date","0");
   $("dayStatus").onclick=()=>inOutStatus(db,v,"journal",rows.find(r=>r.id===v.id&&r.factor===v.factor));
+  $("dayReport").onclick=()=>dayReport(db,v);
   if($("dayCopy"))$("dayCopy").onclick=()=>copySelection(rows.filter(r=>checked.has(slipKey(r))));
   $("dayPrint").onclick=()=>journalPrint(db,rows,rows.find(r=>r.id===v.id&&r.factor===v.factor),
     {checked,from:v.from,to:v.to});

@@ -2,7 +2,22 @@ import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows} from "../static/erp/reports.js";
-import {rankQuote,inOutRows,slipBounds} from "../static/erp/desktop.js";
+import {rankQuote,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
+
+{
+  const entries=[{id:"a",state:"posted",kind:"sale",gross:1005},{id:"b",state:"posted",kind:"expense",book_id:"1"},
+    {id:"c",state:"draft",kind:"purchase",gross:3000},{id:"d",state:"posted",kind:"purchase_return",gross:500}];
+  const books=["2024-02-27","2024-03-01","2024-03-02"].map((opening_date,i)=>({opening_date,name:"장부"+i,id:String(i),opening:5000}));
+  const row=(id,effective_on,ar,ap=0,cash=0,factor=1)=>({id,effective_on,ar,ap,cash,factor});
+  const activity=[row("a","2024-02-29",1005),row("a","2024-03-01",-1005,0,0,-1),row("b","2024-03-01",0,0,-1500),
+    row("c","2024-02-29",0,3000),row("d","2024-03-01",0,-500),row("a","2024-03-02",1005)];
+  const r=dayComparison({entries,books,activity},"2024-03-01");
+  assert.equal(r.prior,"2024-02-29");
+  assert.deepEqual(r.trades.map(line=>line.slice(1)),[[1005n,-1005n],[0n,0n],[0n,0n],[0n,500n]]);
+  assert.deepEqual(r.balances.map(line=>line.slice(1)),[[1005n,0n],[0n,-500n]]);
+  assert.deepEqual(r.books.map(line=>line.slice(1)),[[5000n,5000n],[0n,3500n],[5000n,8500n]]);
+  console.log("PASS daily report as-of balances, opening, leap day, returns and reversal dates");
+}
 
 {
   const sample=[899,900,1000,1100,1101].map(gross=>({gross}));

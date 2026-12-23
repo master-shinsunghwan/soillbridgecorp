@@ -454,6 +454,23 @@
  #tradePreview.inOutStatus :is(.ioBalance,.ioTrades){font-size:9pt;break-inside:avoid}
  #tradePreview.inOutStatus h3{break-after:avoid}
 }
+#tradePreview.dailyReport h3{margin:12px 0 4px;border-left:3px solid var(--green);padding-left:8px}
+#tradePreview.dailyReport p{color:var(--muted);margin:6px 0}
+#tradePreview.dailyReport table{table-layout:fixed}
+#tradePreview.dailyReport tr :is(th,td){overflow-wrap:anywhere;white-space:normal}
+#tradePreview.dailyReport tr td:last-child{color:var(--green);font-weight:600}
+@media screen and (min-width:761px){
+ #tradePreview.dailyReport tr :is(th,td):nth-child(n+2){text-align:right}
+}
+@media screen and (max-width:760px){
+ #tradePreview.dailyReport tr td:first-child{grid-column:1/-1;background:var(--soft);font-weight:600}
+ #tradePreview.dailyReport tr td:first-child:before{display:none}
+}
+@media print{
+ #tradePreview.dailyReport h2{background:white;color:black;padding:0}
+ #tradePreview.dailyReport h3{break-after:avoid}
+ #tradePreview.dailyReport p{color:black;font-size:9pt}
+}
 #dayPick{color:var(--green);font-weight:700}
 .ledgerPicker .pickerFields{display:flex;gap:12px;padding:12px}
 .ledgerPicker .pickerFields label{display:block;min-width:0;flex:1;margin:0}
