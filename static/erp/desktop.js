@@ -921,13 +921,14 @@ export function productPrint(db,records,view={}){
 const slipKey=r=>r.id+":"+r.factor;
 
 const journalVoucherLabels={in:"입금전표",out:"출금전표",transfer:"대체전표"};
-export function journalReportRows(rows,products,{scope,order,kind,vouchers},current,checked,cash=false){
+export function journalReportRows(rows,products,{scope,order,kind,vouchers,itemSides},current,checked,cash=false){
   const output=[];
   for(const r of rows){
     if(r.state!=="posted"||cash&&!r.book_id)continue;
     if(!cash&&vouchers&&!vouchers.includes(r.cash>0?"in":r.cash<0?"out":"transfer"))continue;
     if(scope==="selected"&&!checked.has(slipKey(r))||scope==="current"&&(!current||slipKey(current)!==slipKey(r)))continue;
     const line=journalRow(r),sku=products.get(r.sku_id);
+    if(!cash&&itemSides&&(!sku||!isItemSlip(r)||!itemSides.includes(r.kind.split("_")[0])))continue;
     const incoming=cash?(r.cash>0?BigInt(r.cash):0n):BigInt(line[6].replaceAll(",","")||0);
     const outgoing=cash?(r.cash<0?-BigInt(r.cash):0n):BigInt(line[7].replaceAll(",","")||0);
     if(kind==="in"&&!incoming||kind==="out"&&!outgoing)continue;
@@ -1135,6 +1136,22 @@ export function arrangePrintRows(data,apply,{id,title,note,reference,describe}){
   select(0);
 }
 
+function journalItemsSheet(data,title,scope,total){
+  const headers=["날짜","거래처","구분","전표번호","품목","순수량","단가","공급가액","세액","합계"];
+  const body=data.map(({entry:r,sku,line,label,detail:d})=>{
+    const cells=[line[0],label,line[2],r.reference,sku.code+" · "+sku.name,
+      fmt(d.quantity)+" "+sku.unit,fmt(r.price),fmt(d.net),fmt(d.tax),fmt(d.gross)];
+    return "<tbody><tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${esc(v)}</td>`).join("")+"</tr>"+
+      (r.memo?`<tr class="printNote"><td colspan="${headers.length}">${esc(r.memo)}</td></tr>`:"")+"</tbody>";
+  }).join("");
+  const {purchases,sales}=itemSlipTotals(data.map(row=>row.entry));
+  const sum=(label,b)=>!total||!b.count?"":`<p class="printSum">${label} ${b.count}건　공급가액 ${fmt(b.net)}원　세액 ${fmt(b.tax)}원　합계 ${fmt(b.gross)}원</p>`;
+  return `<section><h2>${title}</h2><p>${scope}　${data.length}건 · 원</p>
+    <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
+    ${sum("순매입",purchases)}${sum("순매출",sales)}
+    <small>반입과 반출은 차감하고 취소는 원거래와 반대로 계산합니다. 결제 전표는 제외합니다.</small></section>`;
+}
+
 export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,to}={}){
   if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
@@ -1145,6 +1162,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   modal.id="tradePreview";
   modal.className="journalPrint";
   const title=cash?"입출금 장부":"입출내역관리";
+  const itemTitle=(from&&from===to?"일일":"기간")+"거래 품목내역서";
   modal.setAttribute("aria-label",title+" 인쇄 메뉴");
   const selected=rows.filter(r=>checked.has(slipKey(r))).length;
   modal.innerHTML=`<form class="buttons">
@@ -1156,7 +1174,11 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
     <label>정렬순서<select name="order"><option value="">거래별</option><option value="party">거래처순</option>
       ${cash?"":'<option value="sku">품목코드순</option>'}
       ${cash||!db.itemProfiles?"":'<option value="category">품목분류순</option><option value="brand">브랜드순</option><option value="itemType">품목구분순</option>'}</select></label>
-    <label>인쇄 양식<select name="layout"><option value="list">한장에 모아서</option><option value="single">한장에 하나씩</option></select></label>
+    <label>인쇄 양식<select name="layout"><option value="list">한장에 모아서</option><option value="single">한장에 하나씩</option>
+      ${cash?"":`<option value="items">${itemTitle}</option>`}</select></label>
+    ${cash?"":`<fieldset class="itemSideFilter" hidden><legend>품목 거래 구분</legend>
+      <label><input type="checkbox" name="itemSide" value="purchase" checked>매입·반출</label>
+      <label><input type="checkbox" name="itemSide" value="sale" checked>매출·반입</label></fieldset>`}
     ${cash?"":`<fieldset class="voucherFilter"><legend>장부 입출금 기준 · 입출금이 없으면 대체</legend>
       ${Object.entries(journalVoucherLabels).map(([key,label])=>`<label><input type="checkbox" name="voucher" value="${key}" checked>${label}</label>`).join("")}</fieldset>`}
     <label><input name="detail" type="checkbox" checked>세부내역</label>
@@ -1173,8 +1195,15 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,resetOrder);
   function draw(){
     const options=new FormData(form),q=Object.fromEntries(options);
-    if(!cash)q.vouchers=options.getAll("voucher");
-    const voucherNote=!cash&&q.vouchers.length<Object.keys(journalVoucherLabels).length?
+    const items=!cash&&q.layout==="items";
+    if(!cash){
+      form.querySelector(".itemSideFilter").hidden=!items;
+      form.querySelector(".voucherFilter").hidden=items;
+      f.detail.parentElement.hidden=items;
+      if(items)q.itemSides=options.getAll("itemSide");
+      else q.vouchers=options.getAll("voucher");
+    }
+    const voucherNote=q.vouchers&&q.vouchers.length<Object.keys(journalVoucherLabels).length?
       " · "+q.vouchers.map(v=>journalVoucherLabels[v]).join(" · "):"";
     const {filtered,condition}=categories();
     const data=custom??journalReportRows(filtered,products,q,current,checked,cash);
@@ -1194,7 +1223,9 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
         for(const control of inputs)control.disabled=true;
         status.textContent="엑셀 준비 중";
         try{
-          await downloadSheet({op:"journal_xlsx",actor:db.actor,detail:!!q.detail,
+          const sheet=items?{op:"ledger_xlsx",detail:true,itemReport:"lines",memoMode:"both"}:
+            {op:"journal_xlsx",detail:!!q.detail};
+          await downloadSheet({...sheet,actor:db.actor,
             rows:data.map(({entry})=>[entry.id,entry.factor])});
           status.textContent="엑셀 "+data.length+"건 · 소계 제외";
         }catch(err){status.textContent=err.message;}
@@ -1205,6 +1236,11 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
     sheets.replaceChildren();
     if(!data.length){
       sheets.innerHTML='<p role="status">'+(q.scope==="selected"&&!selected?"선택된 전표가 없습니다.":"구분에 맞는 전표가 없습니다.")+"</p>";
+      return;
+    }
+    if(items){
+      const scope=`${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}${custom?" · 수동순서":""}${condition}`;
+      sheets.innerHTML=journalItemsSheet(data,itemTitle,scope,q.total);
       return;
     }
     const headers=["날짜","장부명","구분","전표번호",...(q.detail?["계정과목","적요",cash?"거래처":"비고"]:[]),
@@ -1229,7 +1265,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
     sheets.innerHTML=q.layout==="single"?data.map(r=>sheet([r])).join(""):sheet(data);
   }
   form.onchange=e=>{
-    if(["scope","kind","order","voucher"].includes(e.target.name))resetOrder();
+    if(["scope","kind","order","voucher","itemSide","layout"].includes(e.target.name))resetOrder();
     else if(e.target.name!=="categoryMode")draw();
   };
   form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};

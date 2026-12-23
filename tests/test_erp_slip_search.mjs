@@ -583,6 +583,15 @@ assert.deepEqual(voucherRows(["transfer","out"],"selected"),[journal[1],paid]);
 assert.deepEqual(voucherRows(["transfer","out"],"period","in"),[]);
 assert.deepEqual(voucherRows(["transfer","out","in"]),journal.slice(0,4));
 console.log("PASS journal voucher combinations and scopes");
+const journalItems=(...itemSides)=>journalReportRows([...journal,
+  {...line,kind:"sale_return"},{...line,kind:"purchase_return",factor:-1},
+  {...line,kind:"purchase"},{...line,cost_type:"shipping"},{...line,sku_id:"missing"}],
+  skus,{itemSides},line,selection).map(r=>r.detail.net);
+assert.deepEqual(journalItems(),[]);
+assert.deepEqual(journalItems("sale"),[10000n,-10000n,-10000n]);
+assert.deepEqual(journalItems("purchase"),[10000n,10000n]);
+assert.deepEqual(journalItems("sale","purchase"),[10000n,-10000n,-10000n,10000n,10000n]);
+console.log("PASS journal item report sides, missing products, returns, charges and reversals");
 const checked=journalReportRows(journal,skus,{scope:"selected"},line,selection);
 assert.equal(checked.length,2);
 assert.equal(checked[0].outgoing,-11000n);
