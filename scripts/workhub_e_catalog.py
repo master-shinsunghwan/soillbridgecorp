@@ -1,5 +1,5 @@
 """Company-scoped, live proposal catalogs. No Workhub session for a buyer."""
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 import base64
@@ -11,8 +11,8 @@ import re
 import secrets
 import sqlite3
 import time
-from threading import BoundedSemaphore
-from urllib.parse import parse_qs, urlsplit
+from threading import BoundedSemaphore, Event, Lock
+from urllib.parse import urlsplit
 
 import workhub_product_search as search
 import workhub_product_search_export as export
@@ -156,8 +156,10 @@ def manage(h, app, db, path, body):
     if path == "/api/e-catalog/preview" and body is not None:
         draft = policy(app, body)
         return send_catalog(h, catalog_data(app, draft))
-    if path == "/api/e-catalog/image" and body is None:
-        return send_image(h, picture(app, db, {"scope": "all", "allowed": "[]"}, parse_qs(urlsplit(h.path).query)))
+    if path == "/api/e-catalog/image" and body is not None:
+        # Only authenticated publishers choose the company for an unsaved preview.
+        draft = {"scope": "all", "allowed": "[]", "company": field(body, "company", 70)}
+        return send_image(h, picture(app, db, draft, body))
     if path == "/api/e-catalog/issue" and body is not None:
         with db:
             result = issue(app, db, user, body)
@@ -171,6 +173,7 @@ def manage(h, app, db, path, body):
             if not changed.rowcount:
                 raise Denied()
             db.execute("DELETE FROM ec_sessions WHERE grant_id=?", (ident,))
+        wake_readers(ident)
         return h.send_json({"ok": True})
     raise Denied(404)
 
@@ -401,12 +404,11 @@ def card_photo(config, db_path, route):
         return search.image(config, db_path, route + "/thumb")
 
 
-def picture(app, db, grant, params, *, display_only=False):
-    code = params.get("code", [""])[0]
-    kind = params.get("kind", [""])[0]
-    index = params.get("index", ["0"])[0]
-    if kind not in ("thumb", "main", "detail") or not re.fullmatch(r"\d{1,3}", index):
+def picture(app, db, grant, body):
+    kind, index = body.get("kind"), body.get("index", 0)
+    if kind not in ("thumb", "main", "detail") or type(index) is not int or not 0 <= index < 1000:
         return None
+    code = field(body, "code", 40)
     # Resolve the product first. Clients cannot ask for arbitrary media IDs or URLs.
     with search.open_readonly(app.CONFIG_DIR / search.DATABASE_NAME) as catalog:
         record = catalog.execute("SELECT data FROM products WHERE code=?", (code,)).fetchone()
@@ -422,17 +424,19 @@ def picture(app, db, grant, params, *, display_only=False):
     if patch:
         item = search.effective(item, 1, json.loads(patch[0]))
     route = item.get("photo") or ""
-    if kind != "detail" and int(index) != 0:
+    if kind != "detail" and index != 0:
         return None
     if kind != "detail" and search.IMAGE_ROUTE.fullmatch(route):
         route = route.removesuffix("/thumb")
         if kind == "thumb":
-            return card_photo(app.CONFIG_DIR, app.DB_PATH, route)
-        asset = search.image(app.CONFIG_DIR, app.DB_PATH, route)
+            asset = card_photo(app.CONFIG_DIR, app.DB_PATH, route)
+        else:
+            asset = search.image(app.CONFIG_DIR, app.DB_PATH, route)
     else:
         asset = search.registered_image(app.CONFIG_DIR, app.DB_PATH, item,
-                                        "detail" if kind == "detail" else "main", int(index))
-    return display_photo(asset, kind) if display_only else asset
+                                        "detail" if kind == "detail" else "main", index)
+    # Never cache a labeled image under a product-only key.
+    return display_photo(asset, kind, grant["company"])
 
 
 def options(grant):
@@ -466,30 +470,88 @@ def send_catalog(h, result):
 _preview_slots = BoundedSemaphore(2)
 
 
-def display_photo(asset, kind):
-    """Serve a display copy of still photos without embedded EXIF or source file metadata."""
-    from PIL import Image, ImageOps
+_font_lock = Lock()
+
+
+@lru_cache(maxsize=1)
+def label_font():
+    from PIL import ImageFont
+    return ImageFont.truetype(str(SHELL.parents[1] / "product-search" / "pretendard.woff2"), 44)
+
+
+@lru_cache(maxsize=96)
+def company_label(company):
+    """Small anti-aliased artwork keyed only by the issuing staff's company field."""
+    from PIL import Image, ImageDraw
+    name = " ".join(company.split())
+    lines = [name[i:i + 24] for i in range(0, len(name), 24)]
+    text = "\n".join(lines) + " 전용"
+    with _font_lock:
+        font = label_font()
+        style = dict(font=font, spacing=9, align="right")
+        box = ImageDraw.Draw(Image.new("L", (1, 1))).multiline_textbbox((0, 0), text, **style)
+        label = Image.new("RGB", (box[2]-box[0]+4, box[3]-box[1]+4), "white")
+        ImageDraw.Draw(label).multiline_text((2-box[0], 2-box[1]), text, fill="#858d81", **style)
+    return label
+
+
+def mark_frame(image, kind, company):
+    """Extend a white edge so the company mark never covers a pixel of the product."""
+    from PIL import Image
+    width, height = image.size
+    mark = company_label(company)
+    tall = kind == "detail" and height > 2 * width
+    size = {"thumb": .038, "main": .027, "detail": .019}[kind]
+    scale = min(max(8, width * size) / 44, width * .86 / mark.width)
+    label = mark.resize((max(1, round(mark.width * scale)), max(1, round(mark.height * scale))),
+                        Image.Resampling.LANCZOS)
+    pad = max(2, round(9 * scale))
+    band = label.height + 2 * pad
+    if tall:
+        label = label.transpose(Image.Transpose.ROTATE_90)
+        frame = Image.new("RGB", (width + band, height), "white")
+        for start in range(width // 3, height - label.height, round(width * 1.35)):
+            frame.paste(label, (width + pad, start))
+    else:
+        frame = Image.new("RGB", (width, height + band), "white")
+        frame.paste(label, (max(0, width - label.width - 2 * pad), height + pad))
+    if image.mode in ("RGBA", "LA") or "transparency" in image.info:
+        rgba = image.convert("RGBA")
+        frame.paste(rgba, (0, 0), rgba.getchannel("A"))
+    else:
+        frame.paste(image, (0, 0))
+    return frame
+
+
+def display_photo(asset, kind, company):
+    """Render a fresh display copy for this buyer, including every animation frame."""
+    from PIL import Image, ImageOps, ImageSequence
     if not asset:
         return None
     try:
         with _preview_slots, Image.open(BytesIO(asset[1])) as source:
-            if getattr(source, "is_animated", False):
-                # Preserve the complete motion instead of dropping all but the first frame.
-                return asset
-            bounds = {"thumb": (560, 460), "main": (1800, 1800), "detail": (1600, 60000)}
-            source.thumbnail(bounds[kind])
-            image = ImageOps.exif_transpose(source)
-            if image.mode in ("RGBA", "LA") or "transparency" in image.info:
-                rgba = image.convert("RGBA")
-                image = Image.new("RGB", rgba.size, "white")
-                image.paste(rgba, mask=rgba.getchannel("A"))
-            elif image.mode != "RGB":
-                image = image.convert("RGB")
-            image.info.clear()
+            bounds = {"thumb": (560, 460), "main": (1800, 1800), "detail": (1600, 60000)}[kind]
             out = BytesIO()
-            image.save(out, "JPEG", quality=91)
+            if getattr(source, "is_animated", False):
+                # Bound memory across all frames, retaining timing and playback count.
+                factor = min(1, bounds[0] / source.width, bounds[1] / source.height,
+                             (24_000_000 / (source.width * source.height * source.n_frames)) ** .5)
+                target = (max(1, int(source.width * factor)), max(1, int(source.height * factor)))
+                frames, durations = [], []
+                loop = source.info.get("loop", 1)
+                for raw in ImageSequence.Iterator(source):
+                    durations.append(raw.info.get("duration", 100))
+                    frame = raw.convert("RGBA")
+                    frame.thumbnail(target)
+                    frames.append(mark_frame(frame, kind, company))
+                frames[0].save(out, "WEBP", save_all=True, append_images=frames[1:],
+                               duration=durations, loop=loop, quality=90, method=2)
+                return "image/webp", out.getvalue()
+            source.thumbnail(bounds)
+            ImageOps.exif_transpose(source, in_place=True)
+            mark_frame(source, kind, company).save(out, "JPEG", quality=91)
             return "image/jpeg", out.getvalue()
-    except (Image.DecompressionBombError, OSError, ValueError, SyntaxError):
+    except (Image.DecompressionBombError, OSError, ValueError, SyntaxError, EOFError):
         return None
 
 
@@ -526,6 +588,41 @@ def email_inquiry(app, db, grant, quote, body):
     return {"ok": True}
 
 
+# Each active page keeps one pending HTTP request. Signal only the revoked grant
+# after commit, so a reader can never wake up to the old authorization.
+_readers = {}
+_reader_lock = Lock()
+
+
+def wake_readers(ident):
+    with _reader_lock:
+        for event in _readers.get(ident, ()):
+            event.set()
+
+
+def watch_access(db, app, ident, digest):
+    event = Event()
+    with _reader_lock:
+        _readers.setdefault(ident, set()).add(event)
+    try:
+        deadline = time.monotonic() + 15
+        while True:
+            # Check after subscribing to cover a revoke that raced registration.
+            # Periodic checks also cover expiry or changes from a second worker.
+            event.clear()
+            current_grant(db, app, ident)
+            check_session(db, digest, ident)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            event.wait(min(remaining, 3))
+    finally:
+        with _reader_lock:
+            _readers[ident].discard(event)
+            if not _readers[ident]:
+                del _readers[ident]
+
+
 def check_session(db, digest, ident):
     if not db.execute("SELECT 1 FROM ec_sessions WHERE digest=? AND grant_id=? AND expires>?",
                       (digest, ident, time.time())).fetchone():
@@ -547,6 +644,15 @@ def buyer(h, app, db, url, body):
     if action == "lock" and body is not None:
         with db:
             db.execute("DELETE FROM ec_sessions WHERE digest=?", (digest,))
+        wake_readers(ident)
+        return h.send_json({"ok": True})
+    if action == "watch" and body is None:
+        try:
+            watch_access(db, app, ident, digest)
+        except Denied as exc:
+            if exc.status == 403:
+                raise Denied(403, "열람 권한이 종료되었습니다. 담당자에게 문의해 주세요.") from None
+            raise
         return h.send_json({"ok": True})
     if action == "check" and body is None:
         return h.send_json({"ok": True})
@@ -567,12 +673,7 @@ def buyer(h, app, db, url, body):
         result["logo"] = bool(db.execute("SELECT 1 FROM ec_logos WHERE grant_id=?", (ident,)).fetchone())
         return send_catalog(h, result)
     if action == "image" and body is not None:
-        kind, index = body.get("kind"), body.get("index", 0)
-        if kind not in ("thumb", "main", "detail") or type(index) is not int or not 0 <= index < 1000:
-            raise Denied(404)
-        code = field(body, "code", 40)
-        params = {"code": [code], "kind": [kind], "index": [str(index)]}
-        asset = picture(app, db, grant, params, display_only=True)
+        asset = picture(app, db, grant, body)
         # A remote image request may have taken long enough for access to be revoked.
         current_grant(db, app, ident)
         check_session(db, digest, ident)
@@ -616,7 +717,9 @@ def handle(h, app, post=False):
                 return manage(h, app, db, url.path, body)
             return buyer(h, app, db, url, body)
     except Denied as exc:
-        h.send_json({"error": exc.message}, status=exc.status)
+        # A backgrounded tab may already have cancelled its pending watch request.
+        with suppress(ConnectionError):
+            h.send_json({"error": exc.message}, status=exc.status)
     except (ValueError, TypeError, OverflowError) as exc:
         msg = str(exc) if type(exc) is ValueError and re.search("[가-힣]", str(exc)) else "입력값을 확인해 주세요."
         h.send_json({"error": msg}, status=400)

@@ -10,6 +10,7 @@ from http.server import ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 import sqlite3
+import time
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -172,11 +173,50 @@ class CatalogTests(unittest.TestCase):
 
     def test_revocation_during_image_preparation(self):
         path=self.issue()
-        def revoke_before_send(asset, kind):
+        def revoke_before_send(asset, kind, company):
             self.request('/api/e-catalog/revoke',{'id':path.rsplit('/',1)[1]})
             return asset
         with patch.object(ec,'display_photo',side_effect=revoke_before_send):
             self.request(path+'/image',dict(code='P1',kind='main'),403)
+
+    def test_marks_belong_to_grant_and_leave_pixels_intact(self):
+        source=Image.new('RGB',(680,500),'red')
+        first=ec.mark_frame(source,'main','소일유통')
+        self.assertGreater(first.height,500)
+        self.assertEqual(first.crop((0,0,680,500)).tobytes(),source.tobytes())
+        tall=Image.new('RGB',(320,1800),'green')
+        side=ec.mark_frame(tall,'detail','소일유통')
+        self.assertGreater(side.width,tall.width)
+        self.assertEqual(side.crop((0,0,320,1800)).tobytes(),tall.tobytes())
+        self.assertNotEqual(ec.company_label('가나다').tobytes(), ec.company_label('라마바').tobytes())
+        def media(company):
+            link=self.issue(company=company)
+            return {k:self.request(link+'/image',dict(code='P1',kind=k,company='임의업체'))
+                    for k in ('thumb','main','detail')}
+        a=media('해솔유통')
+        b=media('초록유통')
+        self.assertEqual(media('해솔유통'),a)
+        for kind in a:
+            self.assertNotEqual(a[kind],b[kind])
+            preview=self.request('/api/e-catalog/image',dict(code='P1',kind=kind,company='해솔유통'))
+            self.assertEqual(preview,a[kind])
+        self.user['permissions']=[]
+        self.request('/api/e-catalog/image',dict(code='P1',kind='thumb',company='해솔유통'),403)
+
+    def test_moving_images_keep_frames_and_marks(self):
+        source=BytesIO()
+        Image.new('RGB',(240,160),'red').save(source,'GIF',save_all=True,duration=[150,230],loop=0,
+                                               append_images=[Image.new('RGB',(240,160),'blue')])
+        data=('image/gif',source.getvalue())
+        a=ec.display_photo(data,'detail','한빛유통')
+        b=ec.display_photo(data,'detail','소일유통')
+        with Image.open(BytesIO(a[1])) as one, Image.open(BytesIO(b[1])) as two:
+            self.assertEqual(one.n_frames,2)
+            self.assertGreater(one.height,160)
+            for index in (0,1):
+                one.seek(index)
+                two.seek(index)
+                self.assertNotEqual(one.tobytes(),two.tobytes())
 
     def test_email_recipient_quote_and_throttle(self):
         self.request('/api/e-catalog/issue',dict(self.body,chat='https://example.org/pf.kakao.com'),400)
@@ -264,10 +304,60 @@ class CatalogTests(unittest.TestCase):
             staff.click('#ec-done')
             staff.click('[data-stop]')
             expect(staff.locator('#ec-list')).to_contain_text('회수됨')
-            buyer.reload()
-            expect(buyer.locator('#error')).to_contain_text('권한')
+            expect(buyer.locator('#error')).to_contain_text('권한',timeout=2000)
+            expect(buyer.locator('#panel')).to_be_hidden()
             expect(buyer.locator('#grid article')).to_have_count(0)
             self.assertFalse(errors,errors)
+            browser.close()
+
+    @unittest.skipUnless(find_spec('playwright') and os.environ.get('WORKHUB_TEST_BROWSER'), 'Optional browser')
+    def test_instant_revocation_scoped_across_open_views(self):
+        from playwright.sync_api import sync_playwright, expect
+        url=f'http://127.0.0.1:{self.server.server_port}/e-catalog/'
+        first=self.request('/api/e-catalog/issue',dict(self.body,company='한빛유통',grades='B'))
+        other=self.request('/api/e-catalog/issue',dict(self.body,company='해솔유통'))
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(executable_path=os.environ['WORKHUB_TEST_BROWSER'])
+            def visit(grant,width):
+                page=browser.new_page(viewport={'width':width,'height':860},is_mobile=width<600,has_touch=width<600)
+                page.set_default_timeout(5000)
+                page.goto(url+grant['id'])
+                page.fill('[name=pin]',grant['pin'])
+                page.click('#unlock button')
+                page.wait_for_function("()=>document.querySelector('#grid img')?.naturalWidth>0")
+                return page
+            pc=visit(first,1440)
+            mobile=visit(first,390)
+            safe=visit(other,390)
+            pc.click('#grid .photo')
+            pc.click('.detail .photo')
+            pc.wait_for_function("()=>document.querySelector('#large').naturalWidth>0")
+            mobile.click('[data-add]')
+            mobile.click('#basket')
+            expect(mobile.locator('#xlsx')).to_be_enabled()
+            mobile.click('#email')
+            mobile.fill('#reply','demo@example.org')
+            mobile.click('#send')
+            expect(mobile.locator('#mail-review')).to_be_visible()
+            with ec._reader_lock:
+                self.assertGreaterEqual(len(ec._readers[first['id']]),2)
+            start=time.monotonic()
+            self.request('/api/e-catalog/revoke',dict(id=first['id']))
+            for page in (pc,mobile):
+                expect(page.locator('#gate')).to_be_visible(timeout=1800)
+                expect(page.locator('#error')).to_contain_text('권한')
+                expect(page.locator('#catalog')).to_be_hidden()
+                expect(page.locator('#zoom[open],#panel[open]')).to_have_count(0)
+                expect(page.locator('#grid img,#content img,#large[src]')).to_have_count(0)
+                self.assertNotIn('한빛유통',page.locator('body').text_content())
+            self.assertLess(time.monotonic()-start,2.5)
+            expect(safe.locator('#catalog')).to_be_visible()
+            safe.evaluate("window.dispatchEvent(new Event('pagehide'))")
+            expect(safe.locator('#catalog')).to_be_hidden()
+            self.request('/api/e-catalog/revoke',dict(id=other['id']))
+            safe.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))")
+            expect(safe.locator('#gate')).to_be_visible(timeout=1800)
+            expect(safe.locator('#grid article')).to_have_count(0)
             browser.close()
 
     @unittest.skipUnless(find_spec('playwright') and os.environ.get('WORKHUB_TEST_BROWSER'), 'Optional browser')

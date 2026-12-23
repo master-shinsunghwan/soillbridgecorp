@@ -25,6 +25,8 @@ function notify(text) {
   toastTimer=setTimeout(()=>$('notice').hidden=true,3400);
 }
 function clearView(message) {
+  stopWatch();
+  conceal(false);
   generation++;preview++;
   info=items=byCode=grade=favorite=basket=compare=null;
   lazyPhotos.disconnect();
@@ -32,19 +34,24 @@ function clearView(message) {
   $('zoom').close(); $('panel').close();
   for(const id of ['title','contact','company','expiry','grid','category','grade','pages','content','total','count','nav','thumbs','qty','pieces','favorites','compare','notice'])$(id).replaceChildren();
   $('large').removeAttribute('src');
+  delete $('large').dataset.photo;
   delete $('thumbs').dataset.key;
+  $('panel-title').textContent='';
+  $('q').value='';$('min').value='';$('max').value='';
+  $('notice').hidden=true;
   document.querySelector('header .brand').replaceChildren();
   $('catalog').hidden=true;$('gate').hidden=false;
   $('error').textContent=message;
   $('unlock').reset();
 }
 async function api(action, data, signal) {
-  const response=await fetch(root+action, data?{
+  const endpoint=draft && action==='image'?'/api/e-catalog/image':root+action;
+  const response=await fetch(endpoint, data?{
     method:'POST',signal,cache:'no-store',headers:{'Content-Type':'application/json','X-Workhub-Catalog':'1'},body:JSON.stringify(data)
-  }:{cache:'no-store'});
+  }:{signal,cache:'no-store'});
   if (!response.ok) {
     const message=(await response.json().catch(()=>({}))).error || '자료를 가져올 수 없습니다.';
-    if ([401,403].includes(response.status) && info)clearView(message);
+    if (!signal?.aborted && [401,403].includes(response.status) && info)clearView(message);
     throw Error(message);
   }
   return ['xlsx','image','logo'].includes(action)?response.blob():response.status===204?null:response.json();
@@ -82,14 +89,13 @@ async function loadPhoto(el){
   const {photo:code,kind,index}=el.dataset;
   el.draggable=false;
   el.removeAttribute('src');
-  if(draft){
-    el.src=kind==='logo'?draft.logo:'/api/e-catalog/image?'+new URLSearchParams({code,kind,index});
-    return;
-  }
+  if(draft && kind==='logo'){el.src=draft.logo;return;}
   const task=new AbortController();
   pendingPhotos.set(el,task);
   try{
-    const blob=await api(kind==='logo'?'logo':'image',kind==='logo'?{}:{code,kind,index:Number(index)},task.signal);
+    const payload=kind==='logo'?{}:{code,kind,index:Number(index)};
+    if(draft)payload.company=draft.company;
+    const blob=await api(kind==='logo'?'logo':'image',payload,task.signal);
     if(task.signal.aborted||!el.isConnected)return;
     const url=URL.createObjectURL(blob);
     el.onload=el.onerror=()=>{
@@ -137,6 +143,7 @@ async function load() {
   const result=draft || await api('data');
   if(ticket!==generation)return;
   info=result;items=info.items;
+  if(!draft)resumeView();
   byCode=new Map(items.map(p=>[p.code,p]));
   $('gate').hidden=true;$('catalog').hidden=false;
   $('company').textContent=info.company+' 전용';
@@ -286,7 +293,9 @@ function openBasket() {
       <form id="reply-form" hidden>
         <label>회신받을 이메일<input type="email" id="reply" required maxlength="180" autocomplete="email" placeholder="name@example.com"></label>
         <small>위 상품과 수량, ${priceLabel()}를 담은 견적서가 소일브릿지 업무 메일로 전송됩니다.</small>
-        <button id="send" class="primary">견적 문의 보내기</button>
+        <p id="mail-review" hidden role="status"></p>
+        <div class="group"><button id="send" class="primary">발송 내용 확인</button>
+        <button type="button" id="cancel-send" hidden>취소</button></div>
       </form>
       <p id="feedback" role="status"></p>`:'<p>담은 상품이 없습니다.</p>');
   if(!lineHtml)return;
@@ -355,12 +364,26 @@ function inquiries(payload,quote,ticket){
     $('reply').focus();
     feedback.textContent='';
   };
+  // Keep the access watcher running while the buyer reviews the message.
+  function resetReview(){
+    $('mail-review').hidden=$('cancel-send').hidden=true;
+    $('send').textContent='발송 내용 확인';
+  }
+  resetReview();
+  $('cancel-send').onclick=$('reply').oninput=resetReview;
   $('reply-form').onsubmit=async event=>{
     event.preventDefault();
     if(ticket!==preview||$('send').disabled||$('reply-form').hidden)return;
     const reply=$('reply').value.trim();
-    if(!confirm(info.company+' · '+priceLabel()+' · '+quote.rows.length+'종\n회신 주소 '+reply+'\n소일브릿지에 견적 문의 메일을 보낼까요?'))return;
     const send=$('send');
+    const review=$('mail-review');
+    if(review.hidden || review.dataset.reply!==reply){
+      review.dataset.reply=reply;
+      review.textContent=info.company+' · '+priceLabel()+' · '+quote.rows.length+'종\n회신 주소 '+reply+'\n소일브릿지에 견적 문의 메일을 보낼까요?';
+      review.hidden=$('cancel-send').hidden=false;
+      send.textContent='견적 문의 보내기';
+      return;
+    }
     send.disabled=true;
     feedback.textContent='메일 발송 중…';
     try{
@@ -499,10 +522,48 @@ $('unlock').onsubmit=async event=>{
   catch(e){$('error').textContent=e.message;}
   finally{form.querySelector('button').disabled=false;}
 };
-function check(){
-  if(!draft&&info&&!document.hidden)api('check').catch(e=>{if(info)clearView(e.message);});
+// A pending response is completed immediately when staff revoke the grant.
+// Keep the page covered across app switching and back/forward cache restores.
+let watcher=null;
+function conceal(on){
+  document.documentElement.classList.toggle('checking-access',on);
 }
-setInterval(check,30000);
-document.addEventListener('visibilitychange',check);
-window.addEventListener('pageshow',check);
+function stopWatch(){
+  watcher?.abort();
+  watcher=null;
+}
+function suspendView(){
+  if(draft||!info)return;
+  conceal(true);
+  stopWatch();
+}
+async function resumeView(){
+  if(draft||!info)return;
+  suspendView();
+  if(document.hidden)return;
+  const controller=new AbortController();
+  watcher=controller;
+  const signal=controller.signal;
+  const request=async(action,limit)=>{
+    const timeout=setTimeout(()=>controller.abort(),limit);
+    try{return await api(action,null,signal);}
+    finally{clearTimeout(timeout);}
+  };
+  try{
+    await request('check',8000);
+    if(watcher!==controller||signal.aborted||document.hidden)return;
+    conceal(false);
+    while(watcher===controller && info && !document.hidden){
+      await request('watch',22000);
+    }
+  }catch{
+    if(watcher===controller && info)clearView('열람 권한을 확인할 수 없어 화면을 닫았습니다. 다시 접속해 주세요.');
+  }
+}
+document.addEventListener('visibilitychange',()=>document.hidden?suspendView():resumeView());
+window.addEventListener('pagehide',suspendView);
+window.addEventListener('pageshow',e=>{if(e.persisted)resumeView();});
+window.addEventListener('offline',()=>{
+  if(info&&!draft)clearView('네트워크 연결이 끊겨 열람을 종료했습니다. 연결 후 다시 접속해 주세요.');
+});
 load().catch(e=>{$('error').textContent=e.message;});

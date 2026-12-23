@@ -96,7 +96,7 @@
           </details>
           <div class="access"><b class="group">${ic('LockKeyhole')}열람 방식</b>
           <p>거래처 전용 링크와 별도 열람 코드</p>
-          <small>전체·업체별 범위에는 새로 등록하는 상품도 포함됩니다. 만료일은 한국 시간 기준입니다.</small></div>
+          <small>사진 가장자리에 거래처명이 표시됩니다. 권한을 회수하면 열린 카탈로그도 닫힙니다.</small><small>전체·업체별 범위에는 새로 등록하는 상품도 포함됩니다. 만료일은 한국 시간 기준입니다.</small></div>
           </div></section>
           <section class="sheet"><h2>${ic('PackageCheck')}공개 상품 확인<span class="spacer"></span><span class="badge" id="ec-count"></span></h2>
             <div class="row adminbar"><div class="search">${ic('Search')}<input id="ec-q" type="search" placeholder="상품명, 매입처, 코드 검색" aria-label="공개 상품 검색"></div>
@@ -181,7 +181,7 @@
         if(!button || busy)return;
         if(button.dataset.link)return copy(url(grants[button.dataset.link].id),button);
         const g=grants[button.dataset.stop];
-        if(!confirm(g.company+'의 이 카탈로그 열람 권한을 회수할까요? 기존 링크와 코드를 사용할 수 없게 됩니다.'))return;
+        if(!confirm(g.company+'의 이 카탈로그 열람 권한을 회수할까요? 열려 있는 거래처 화면이 닫히고 기존 링크와 코드도 사용할 수 없게 됩니다.'))return;
         busy=true;
         try { await api('revoke',{id:g.id}); await show('list'); }
         catch(err){msg.textContent=err.message;}

@@ -161,3 +161,9 @@ img[data-photo]:not([src]){color:transparent}
 @media print{
   img,.photo,.detail-pic,#zoom,#canvas,.previewpics{display:none!important}
 }
+/* Cover the page, including top-layer dialogs, until access is revalidated. */
+html.checking-access body > *{visibility:hidden!important}
+html.checking-access body::before{
+  content:"열람 권한 확인 중…";position:fixed;inset:0;display:grid;place-items:center;
+  color:var(--muted);background:var(--paper)
+}
