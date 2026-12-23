@@ -202,7 +202,7 @@ def _heading(sheet, rows, banner_path, drawing, images, files):
     sub(anchor, D+'clientData')
 
 
-def build_xlsx(rows, *, banner_path=None):
+def build_xlsx(rows, *, banner_path=None, catalog=False):
     """Use the source price and shipping basis. Never include purchase costs."""
     with ZipFile(TEMPLATE) as book:
         files = {n:book.read(n) for n in book.namelist()}
@@ -215,6 +215,14 @@ def build_xlsx(rows, *, banner_path=None):
     drawing = ET.Element(D+'wsDr')
     rels, images = ET.Element(PKG+'Relationships'), ET.Element(PKG+'Relationships')
     _heading(sheet, rows, banner_path, drawing, images, files)
+    if catalog:
+        # Keep the proposal layout, using the three image-link columns for the request.
+        for cell, label in zip(data[1][13:16], ('요청 수량', '상품 금액', '예상 운임')):
+            cell.find(S+'v').text = label
+            cell.set('s', data[1][16].get('s'))
+        for col in sheet.find(S+'cols'):
+            if col.get('min') in ('15', '16'):
+                col.set('width', '19')
     for j, row in enumerate(rows, 3):
         line = deepcopy(template)
         data.append(line)
@@ -230,6 +238,13 @@ def build_xlsx(rows, *, banner_path=None):
         fields = {'A':j-2, 'B':name, 'C':row.get('code'), 'D':row.get('model'),
                   'F':manufacturer or brand, 'G':row.get('origin'), 'J':row.get('supply_price'),
                   'L':row.get('pack_qty'), 'M':notes, 'Q':row.get('tax')}
+        if catalog:
+            fields.update(N=row['request_qty'], O=row['amount'], P=row['freight'])
+            for col in 'NOP':
+                cells[col].set('s', cells['L' if col == 'N' else 'J'].get('s'))
+            for col in 'JOP':
+                if fields[col] is None:
+                    fields[col] = '확인 필요'
         for col, value in fields.items():
             _value(cells[col], value)
         specs, features = split_text(name, row.get('composition'), row.get('description'))
@@ -248,6 +263,8 @@ def build_xlsx(rows, *, banner_path=None):
             _photo(drawing, images, files, j, row['image'], height*4/3)
         if status:
             _chip(drawing, images, status, j, 1, (8, 5, 78, 23))
+        if catalog:
+            continue
         for col, key, title, width in [('N','main','대표',123),('O','shared','공용',117),('P','detail','상세',127)]:
             paths = row.get(key+'_links') or [row.get(key+'_link')]
             urls = list(dict.fromkeys(u for u in paths if isinstance(u,str) and _valid(u)))

@@ -33,13 +33,24 @@ def init(db):
             grades TEXT NOT NULL, scope TEXT NOT NULL, allowed TEXT NOT NULL,
             until_day TEXT NOT NULL, secret TEXT NOT NULL, created REAL NOT NULL,
             revoked REAL, revoked_by INTEGER, failures INTEGER DEFAULT 0, blocked REAL DEFAULT 0,
-            last_open REAL, opens INTEGER DEFAULT 0);
+            last_open REAL, opens INTEGER DEFAULT 0,
+            ppt_enabled INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS ec_contacts (
+            name TEXT PRIMARY KEY, phone TEXT NOT NULL, chat TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS ec_sessions (
             digest TEXT PRIMARY KEY, grant_id TEXT NOT NULL, expires REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS ec_sessions_grant ON ec_sessions(grant_id);
         CREATE TABLE IF NOT EXISTS ec_channels (grant_id TEXT PRIMARY KEY, chat TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS ec_logos (grant_id TEXT PRIMARY KEY, png BLOB NOT NULL);
     """)
+    columns = ("ppt_enabled", "version")
+    def missing():
+        return set(columns) - {row[1] for row in db.execute("PRAGMA table_info(ec_grants)")}
+    if missing():
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            for column in missing():
+                db.execute(f"ALTER TABLE ec_grants ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
 
 
 class Denied(Exception):
@@ -61,20 +72,23 @@ def field(body, name, limit, required=True):
 def policies(app, db, user):
     admin = user["role"] == "admin"
     fields = """id,company,title,contact,phone,grades,scope,until_day AS untilDay,
-                created,revoked,opens,last_open AS lastOpen,owner,allowed"""
+                created,revoked,opens,last_open AS lastOpen,owner,allowed,ppt_enabled AS ppt,version,
+                COALESCE((SELECT chat FROM ec_channels WHERE grant_id=ec_grants.id),'') AS chat"""
     rows = db.execute(f"SELECT {fields} FROM ec_grants WHERE owner=? OR ? ORDER BY created DESC",
                       (user["id"], admin))
     grants = []
     for row in rows:
         grant = dict(row)
         grant["allowed"] = json.loads(grant["allowed"])
+        grant["ppt"] = bool(grant["ppt"])
         grants.append(grant)
     rows = search.items(app.CONFIG_DIR, app.DB_PATH)
     suppliers = sorted({p["purchaseSupplier"] for p in rows if p.get("purchaseSupplier")})
     items = [dict(code=p["code"], name=p["name"], supplier=p.get("purchaseSupplier") or "",
                   prices=unit_prices(p, GRADES), photo=p.get("photo") if
                   search.IMAGE_ROUTE.fullmatch(p.get("photo") or "") else "") for p in rows]
-    return dict(grants=grants, suppliers=suppliers, today=str(today()),
+    contacts = [dict(r) for r in db.execute("SELECT name,phone,chat FROM ec_contacts ORDER BY rowid")]
+    return dict(grants=grants, contacts=contacts, suppliers=suppliers, today=str(today()),
                 contact=user.get("display_name") or "", items=items)
 
 
@@ -96,7 +110,7 @@ def logo_png(value):
         raise ValueError("로고 파일의 크기와 형식을 확인해 주세요.") from None
 
 
-def policy(app, body):
+def policy(app, body, db, previous=None):
     chat = field(body, "chat", 160, False).rstrip("/")
     if chat and not re.fullmatch(r"https://(?:pf\.kakao\.com/[_A-Za-z0-9-]+(?:/chat)?|open\.kakao\.com/o/[A-Za-z0-9_-]+)", chat):
         raise ValueError("카카오톡 채널 또는 오픈채팅 주소를 확인해 주세요.")
@@ -105,7 +119,18 @@ def policy(app, body):
     company = field(body, "company", 70)
     title = field(body, "title", 90)
     contact = field(body, "contact", 50)
-    phone = field(body, "phone", 30, False)
+    contacts = {r["name"]: r["phone"] for r in db.execute("SELECT name,phone FROM ec_contacts")}
+    if contact in contacts:
+        phone = contacts[contact]
+    elif previous and contact == previous["contact"]:
+        phone = previous["phone"]
+    elif contacts:
+        raise ValueError("목록에서 담당자를 선택해 주세요.")
+    else:
+        phone = field(body, "phone", 30, False)
+    ppt = body.get("ppt", False)
+    if type(ppt) is not bool:
+        raise ValueError("PPT 다운로드 허용 여부를 확인해 주세요.")
     if phone and not re.fullmatch(r"[0-9+ ()-]{7,30}", phone):
         raise ValueError("연락처를 확인해 주세요.")
     grades = body.get("grades")
@@ -126,22 +151,52 @@ def policy(app, body):
     key = "purchaseSupplier" if scope == "suppliers" else "code"
     if not items or set(allowed) - {p.get(key) for p in items}:
         raise ValueError("상품 목록이 변경됐습니다. 다시 선택해 주세요.")
-    return dict(company=company, title=title, contact=contact, phone=phone, chat=chat,
+    return dict(company=company, title=title, contact=contact, phone=phone, chat=chat, ppt_enabled=int(ppt),
                 grades=grades, scope=scope, allowed=json.dumps(allowed), until_day=until)
 
 
 def issue(app, db, user, body):
-    grant = policy(app, body)
+    grant = policy(app, body, db)
     ident, pin = secrets.token_hex(16), secrets.token_urlsafe(12)
     if grant["chat"]:
         db.execute("INSERT INTO ec_channels VALUES (?,?)", (ident, grant["chat"]))
     if body.get("logo"):
         db.execute("INSERT INTO ec_logos VALUES (?,?)", (ident, logo_png(body["logo"])))
     db.execute("""INSERT INTO ec_grants
-        (id,owner,company,title,contact,phone,grades,scope,allowed,until_day,secret,created)
-        VALUES (:id,:owner,:company,:title,:contact,:phone,:grades,:scope,:allowed,:until_day,:secret,:created)""",
+        (id,owner,company,title,contact,phone,grades,scope,allowed,until_day,secret,created,ppt_enabled)
+        VALUES (:id,:owner,:company,:title,:contact,:phone,:grades,:scope,:allowed,:until_day,:secret,:created,:ppt_enabled)""",
                dict(grant, id=ident, owner=user["id"], secret=app.password_hash(pin), created=time.time()))
     return {"id": ident, "pin": pin}
+
+
+def update_grant(app, db, user, body):
+    ident = field(body, "id", 32)
+    version = body.get("version")
+    if type(version) is not int or not 0 <= version < 2**63 or "ppt" not in body:
+        raise ValueError("발급 목록을 새로고침하고 다시 변경해 주세요.")
+    row = db.execute("""SELECT company,title,contact,phone FROM ec_grants
+        WHERE id=? AND revoked IS NULL AND (owner=? OR ?)""",
+                     (ident, user["id"], user["role"] == "admin")).fetchone()
+    if not row:
+        raise Denied()
+    channel = db.execute("SELECT chat FROM ec_channels WHERE grant_id=?", (ident,)).fetchone()
+    values = dict(row)
+    values["chat"] = channel[0] if channel and body.get("contact", row["contact"]) == row["contact"] else ""
+    values.update(body)
+    values.update(company=row["company"], title=row["title"])
+    grant = policy(app, values, db, row)
+    with db:
+        changed = db.execute("""UPDATE ec_grants SET grades=:grades,scope=:scope,allowed=:allowed,
+            contact=:contact,phone=:phone,until_day=:until_day,ppt_enabled=:ppt_enabled,version=version+1
+            WHERE id=:id AND version=:version AND revoked IS NULL AND (owner=:owner OR :admin)""",
+            dict(grant, id=ident, version=version, owner=user["id"], admin=user["role"] == "admin"))
+        if not changed.rowcount:
+            raise Denied(409, "발급 정보가 변경됐습니다. 목록을 다시 열어 확인해 주세요.")
+        db.execute("DELETE FROM ec_channels WHERE grant_id=?", (ident,))
+        if grant["chat"]:
+            db.execute("INSERT INTO ec_channels VALUES (?,?)", (ident, grant["chat"]))
+        db.execute("DELETE FROM ec_sessions WHERE grant_id=?", (ident,))
+    wake_readers(ident)
 
 
 def manage(h, app, db, path, body):
@@ -154,7 +209,7 @@ def manage(h, app, db, path, body):
     if path == "/api/e-catalog/manage" and body is None:
         return send_catalog(h, policies(app, db, user))
     if path == "/api/e-catalog/preview" and body is not None:
-        draft = policy(app, body)
+        draft = policy(app, body, db)
         return send_catalog(h, catalog_data(app, draft))
     if path == "/api/e-catalog/image" and body is not None:
         # Only authenticated publishers choose the company for an unsaved preview.
@@ -164,6 +219,9 @@ def manage(h, app, db, path, body):
         with db:
             result = issue(app, db, user, body)
         return h.send_json(result)
+    if path == "/api/e-catalog/update" and body is not None:
+        update_grant(app, db, user, body)
+        return h.send_json({"ok": True})
     if path == "/api/e-catalog/revoke" and body is not None:
         ident = field(body, "id", 32)
         with db:
@@ -186,7 +244,7 @@ def current_grant(db, app, ident):
                      (ident, str(today()))).fetchone()
     if not row or not app.user_has_permission(dict(row), "catalog_publish"):
         raise Denied()
-    return row
+    return {"ppt_enabled": 0, "version": 0, **dict(row)}
 
 
 def login(h, app, db, grant, body):
@@ -312,7 +370,7 @@ def freight(row, method, qty):
     return None
 
 
-def quotation(app, grant, body):
+def quotation(app, grant, body, details=None):
     grade = body.get("grade")
     if grade not in tuple(options(grant)):
         raise Denied()
@@ -331,6 +389,8 @@ def quotation(app, grant, body):
     rows = {p["code"]: p for p in products(app, grant, wanted)}
     if rows.keys() != wanted.keys():
         raise Denied()
+    if details is not None:
+        details.update(rows)
     result, subtotal, charges = [], 0, 0
     for code, (qty, method) in wanted.items():
         p = rows[code]
@@ -347,39 +407,65 @@ def quotation(app, grant, body):
                 total=None if subtotal is None or charges is None else subtotal + charges)
 
 
-def workbook(grant, quote):
-    from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Font, PatternFill
-    from openpyxl.utils import get_column_letter
+def proposal_photo(app, db, grant, code):
+    # Only use the same watermarked copy that is visible on the product card.
+    asset = picture(app, db, grant, {"code": code, "kind": "thumb"})
+    if not asset:
+        return None
+    mime, raw = asset
+    if mime in ("image/jpeg", "image/png"):
+        return raw
+    from PIL import Image
+    with Image.open(BytesIO(raw)) as photo:
+        out = BytesIO()
+        photo.convert("RGB").save(out, "JPEG", quality=87)
+        return out.getvalue()
 
-    book = Workbook()
-    sheet = book.active
-    sheet.title = "견적 요청"
-    def write(values, header=False):
-        sheet.append([v if v is not None else "확인 필요" for v in values])
-        for cell in sheet[sheet.max_row]:
-            if isinstance(cell.value, str):
-                cell.data_type = "s"
-            else:
-                cell.number_format = '#,##0'
-            cell.alignment = Alignment(vertical="center", wrap_text=True)
-            cell.font = Font(name="Noto Sans KR", size=10, bold=header, color="FFFFFF" if header else "173652")
-            cell.fill = PatternFill("solid", fgColor="173652" if header else "F1F6FC" if cell.row % 2 else "FFFFFF")
-        sheet.row_dimensions[sheet.max_row].height = 32 if header else 58
-    write([f'소일브릿지   /   {grant["title"]}   ·   {grant["company"]}   ·   {option_label(grant, quote)}   ·   {grant["until_day"]}까지'], True)
-    sheet.merge_cells("A1:J1")
-    write(["상품코드", "상품명", "모델", "수량", "공급 단가", "상품 금액", "배송 방식", "예상 운임", "세금 구분", "판매·배송 조건"], True)
-    for row in quote["rows"]:
-        write([row[k] for k in ("code", "name", "model", "qty", "unit", "amount", "method", "fee", "tax", "restriction")])
-    write(["상품 합계", quote["subtotal"], "예상 운임", quote["charges"], "예상 합계", quote["total"]], True)
-    write([f'부가세 별도 상품의 세액 및 추가 운임은 미포함입니다. 재고·납기를 확인해 주세요.   {grant["contact"]}  {grant["phone"]}'])
-    sheet.merge_cells(start_row=sheet.max_row, start_column=1, end_row=sheet.max_row, end_column=10)
-    for i, width in enumerate([17, 38, 20, 12, 16, 17, 13, 15, 20, 56], 1):
-        sheet.column_dimensions[get_column_letter(i)].width = width
-    sheet.freeze_panes = "D3"
-    buffer = BytesIO()
-    book.save(buffer)
-    return buffer.getvalue()
+
+_proposal_slots = BoundedSemaphore(2)
+
+
+def proposal_document(app, db, grant, quote, details, extension, digest):
+    from workhub_product_search_xlsx import build_xlsx
+    from workhub_product_search_pptx import build_pptx
+
+    def money(value):
+        return f"{value:,}원" if value is not None else "확인 필요"
+
+    notice = (f'{grant["company"]} 전용 · {grant["until_day"]}까지\n'
+              f'{grant["contact"]}  {grant["phone"]}\n'
+              f'상품 합계 {money(quote["subtotal"])}   /   예상 운임 {money(quote["charges"])}\n'
+              f'예상 합계 {money(quote["total"])}\n'
+              '별도 세액·추가 운임 미포함. 재고와 납기는 문의해 주세요.')
+    sections = [(0, '(주)소일브릿지\n\n상품 제안서', notice)]
+    facts = export.load_facts(app.CONFIG_DIR, list(details))
+    rows = []
+    for line in quote["rows"]:
+        check_session(db, digest, grant["id"])
+        code = line["code"]
+        p = details[code]
+        fees = [label+"  "+money(p[key]) for key, label in
+                (("single", "개별배송비"), ("bundle", "합포배송비"), ("carton", "카톤배송비"))
+                if p[key] is not None]
+        unit = line["unit"]
+        if isinstance(unit, float) and unit.is_integer():
+            unit = int(unit)
+        # Pass only public product copy and the one reviewed price into both templates.
+        rows.append(dict(
+            code=code, name=p["name"], model=p["model"], brand=p["brand"], origin=p["origin"],
+            manufacturer=safe_text(facts.get(code, {}).get("manufacturer"), 160),
+            category=p["category"], tax=p["tax"], pack_qty=p["pack"], sections=sections,
+            supply_price=unit, composition=p["spec"], description=p["features"],
+            approved_spec=p["spec"] if p["spec"].startswith("＊") else "",
+            approved_features=p["features"] if p["features"].startswith("■") else "",
+            approved_shipping="\n\n".join(fees) or "확인 필요",
+            shipping=f'배송비 별도 · {line["method"]} 예상 운임 {money(line["fee"])}',
+            notes=f'{line["method"]} 배송 · 요청 {line["qty"]:,}개\n{p["restriction"]}'.strip(),
+            request_qty=line["qty"], amount=line["amount"], freight=line["fee"],
+            image=proposal_photo(app, db, grant, code) if p["photo"] else None))
+    if extension == "pptx":
+        return build_pptx(rows)
+    return build_xlsx(rows, banner_path=app.CONFIG_DIR / "product_search_offer_banner.png", catalog=True)
 
 
 @lru_cache(maxsize=256)
@@ -449,7 +535,8 @@ def option_label(grant, quote):
 
 def catalog_data(app, grant):
     result = {key: grant[key] for key in ("company", "title", "phone", "contact", "until_day")}
-    result.update(options=options(grant), items=products(app, grant))
+    result.update(options=options(grant), items=products(app, grant),
+                  ppt=bool(grant.get("ppt_enabled")), version=grant.get("version", 0))
     return result
 
 
@@ -556,7 +643,7 @@ def display_photo(asset, kind, company):
         return None
 
 
-def email_inquiry(app, db, grant, quote, body):
+def email_inquiry(app, db, grant, quote, body, content, digest):
     """A buyer can only contact our configured mailbox with a reviewed, server-priced quote."""
     reply = field(body, "reply", 180)
     if not re.fullmatch(r"[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", reply) or ".." in reply:
@@ -565,11 +652,11 @@ def email_inquiry(app, db, grant, quote, body):
     recipient = settings.get("naver_email")
     if not recipient or not settings.get("has_password"):
         raise Denied(503, "메일 접수 설정을 확인 중입니다. 담당자에게 문의해 주세요.")
-    content = workbook(grant, quote)
     with db:
         db.execute("CREATE TABLE IF NOT EXISTS ec_mail_limit (grant_id TEXT PRIMARY KEY, attempted REAL NOT NULL)")
         db.execute("BEGIN IMMEDIATE")
         current_grant(db, app, grant["id"])
+        check_session(db, digest, grant["id"])
         now = time.time()
         reserved = db.execute("""INSERT INTO ec_mail_limit VALUES (?,?)
             ON CONFLICT(grant_id) DO UPDATE SET attempted=excluded.attempted
@@ -583,7 +670,7 @@ def email_inquiry(app, db, grant, quote, body):
             "body": (f'거래처   {grant["company"]}\n카탈로그   {grant["title"]}\n담당자   {grant["contact"]}\n'
                      f'회신 요청 주소 (거래처 입력)   {reply}\n\n'
                      f'첨부한 {len(quote["rows"])}개 상품의 견적과 재고, 납기 확인을 요청합니다.'),
-        }, attachments=[dict(filename="소일브릿지_견적요청.xlsx", data=content, content_type=export.FORMATS["xlsx"])])
+        }, attachments=[dict(filename="소일브릿지_상품제안서.xlsx", data=content, content_type=export.FORMATS["xlsx"])])
     except (ValueError, OSError, RuntimeError):
         raise Denied(503, "메일 접수를 확인할 수 없습니다. 담당자에게 문의해 주세요.") from None
     return {"ok": True}
@@ -627,7 +714,7 @@ def watch_access(db, app, ident, digest):
 def check_session(db, digest, ident):
     if not db.execute("SELECT 1 FROM ec_sessions WHERE digest=? AND grant_id=? AND expires>?",
                       (digest, ident, time.time())).fetchone():
-        raise Denied(401, "열람 코드를 입력해 주세요.")
+        raise Denied(401, "권한 변경 또는 열람 종료로 다시 접속해야 합니다. 열람 코드를 입력해 주세요.")
 
 
 def buyer(h, app, db, url, body):
@@ -638,10 +725,16 @@ def buyer(h, app, db, url, body):
     if not action and body is None:
         return h.send_bytes(SHELL.read_bytes(), "text/html; charset=utf-8")
     grant = current_grant(db, app, ident)
+    version = h.headers.get("X-Catalog-Version")
+    if version is not None and version != str(grant["version"]):
+        raise Denied(401, "열람 권한이 변경되었습니다. 열람 코드를 다시 입력해 주세요.")
     if action == "unlock" and body is not None:
         return login(h, app, db, grant, body)
     digest = app.token_digest(h.cookie_value(COOKIE))
     check_session(db, digest, ident)
+    # The session may have been replaced between the grant lookup and cookie validation.
+    if current_grant(db, app, ident)["version"] != grant["version"]:
+        raise Denied(401, "권한이 변경되었습니다. 열람 코드를 다시 입력해 주세요.")
     if action == "lock" and body is not None:
         with db:
             db.execute("DELETE FROM ec_sessions WHERE digest=?", (digest,))
@@ -679,21 +772,26 @@ def buyer(h, app, db, url, body):
         current_grant(db, app, ident)
         check_session(db, digest, ident)
         return send_image(h, asset)
-    if action in ("quote", "xlsx", "email") and body is not None:
-        quote = quotation(app, grant, body)
+    if action in ("quote", "xlsx", "pptx", "email") and body is not None:
+        if action == "pptx" and not grant["ppt_enabled"]:
+            raise Denied(403, "PPT 제안서 다운로드 권한이 없습니다.")
+        details = {}
+        quote = quotation(app, grant, body, details)
         current_grant(db, app, ident)
         check_session(db, digest, ident)
         if action == "quote":
             return h.send_json(quote)
         if quote != body.get("reviewed"):
             raise ValueError("단가 또는 조건이 변경되었습니다. 견적함을 다시 확인해 주세요.")
-        if action == "email":
-            return h.send_json(email_inquiry(app, db, grant, quote, body))
-        sheet = workbook(grant, quote)
+        extension = "pptx" if action == "pptx" else "xlsx"
+        with _proposal_slots:
+            document = proposal_document(app, db, grant, quote, details, extension, digest)
         current_grant(db, app, ident)
         check_session(db, digest, ident)
-        return h.send_bytes(sheet, export.FORMATS["xlsx"],
-                            download_name=f'소일브릿지_견적요청_{today()}.xlsx')
+        if action == "email":
+            return h.send_json(email_inquiry(app, db, grant, quote, body, document, digest))
+        return h.send_bytes(document, export.FORMATS[extension],
+                            download_name=f'소일브릿지_상품제안서_{today()}.{extension}')
     raise Denied(404)
 
 

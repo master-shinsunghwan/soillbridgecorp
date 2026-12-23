@@ -17,7 +17,7 @@ const imageTag = (p,kind,alt,index=0) =>
 const photo = p => p.photo ? imageTag(p,'thumb',p.name) : '사진 준비 중';
 const tag = p => '<span class="tag '+(closed(p)?'sold':'')+'">'+esc(p.status==='미확인'?'재고 확인':p.status)+'</span>';
 const warning = p => p.restriction ? '<p class="warning">'+esc(p.restriction)+'</p>' : '';
-const storageKey = () => 'sb-catalog'+root+grade;
+const storageKey = () => 'sb-catalog'+root+grade+(info.version?'-v'+info.version:'');
 function notify(text) {
   clearTimeout(toastTimer);
   $('notice').textContent=text;
@@ -46,15 +46,16 @@ function clearView(message) {
 }
 async function api(action, data, signal) {
   const endpoint=draft && action==='image'?'/api/e-catalog/image':root+action;
+  const headers=info&&!draft?{'X-Catalog-Version':String(info.version)}:{};
   const response=await fetch(endpoint, data?{
-    method:'POST',signal,cache:'no-store',headers:{'Content-Type':'application/json','X-Workhub-Catalog':'1'},body:JSON.stringify(data)
-  }:{signal,cache:'no-store'});
+    method:'POST',signal,cache:'no-store',headers:{...headers,'Content-Type':'application/json','X-Workhub-Catalog':'1'},body:JSON.stringify(data)
+  }:{signal,headers,cache:'no-store'});
   if (!response.ok) {
     const message=(await response.json().catch(()=>({}))).error || '자료를 가져올 수 없습니다.';
     if (!signal?.aborted && [401,403].includes(response.status) && info)clearView(message);
     throw Error(message);
   }
-  return ['xlsx','image','logo'].includes(action)?response.blob():response.status===204?null:response.json();
+  return ['xlsx','pptx','image','logo'].includes(action)?response.blob():response.status===204?null:response.json();
 }
 // Buyer media is loaded in the current session only. Nothing is persisted in the cart.
 const pendingPhotos=new Map();
@@ -288,11 +289,11 @@ function openBasket() {
       <div id="estimate" role="status"></div>
       <p class="guide">부가세 별도 상품의 세액과 지역 추가 운임은 미포함입니다. 재고·납기는 담당자에게 확인해 주세요.</p>
       <div class="tools quote-actions"><button id="print">인쇄 / PDF</button><button id="copy">견적 복사</button>
-      <button id="xlsx">엑셀 다운로드</button></div>
+      <button id="xlsx">엑셀 제안서</button>${info.ppt?'<button id="pptx">PPT 제안서</button>':''}</div>
       <div class="inquiry quote-actions"><button id="kakao">${ic('MessageCircle')}카카오톡 문의</button><button class="primary" id="email">${ic('Mail')}메일 문의</button></div>
       <form id="reply-form" hidden>
         <label>회신받을 이메일<input type="email" id="reply" required maxlength="180" autocomplete="email" placeholder="name@example.com"></label>
-        <small>위 상품과 수량, ${priceLabel()}를 담은 견적서가 소일브릿지 업무 메일로 전송됩니다.</small>
+        <small>위 상품과 수량, ${priceLabel()}를 담은 상품제안서가 소일브릿지 업무 메일로 전송됩니다.</small>
         <p id="mail-review" hidden role="status"></p>
         <div class="group"><button id="send" class="primary">발송 내용 확인</button>
         <button type="button" id="cancel-send" hidden>취소</button></div>
@@ -417,15 +418,27 @@ async function calculate(){
     for(const button of $('content').querySelectorAll('.quote-actions button'))button.disabled=false;
     inquiries(payload,quote,ticket);
     $('print').onclick=()=>window.print();
-    $('xlsx').onclick=async()=>{
-      try{
-        const blob=await api('xlsx',{...payload,reviewed:quote});
-        if(ticket!==preview)return;
-        const link=document.createElement('a');
-        link.href=URL.createObjectURL(blob);link.download='소일브릿지_견적요청.xlsx';link.click();
-        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-      }catch(e){if($('feedback'))$('feedback').textContent=e.message;}
-    };
+    for(const extension of ['xlsx','pptx']){
+      const button=$(extension);
+      if(!button)continue;
+      button.onclick=async()=>{
+        button.disabled=true;
+        const label=button.textContent;
+        button.textContent='준비 중…';
+        try{
+          const blob=await api(extension,{...payload,reviewed:quote});
+          if(ticket!==preview)return;
+          const link=document.createElement('a');
+          link.href=URL.createObjectURL(blob);link.download='소일브릿지_상품제안서.'+extension;link.click();
+          setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        }catch(e){
+          if(ticket===preview&&$('feedback'))$('feedback').textContent=e.message;
+        }finally{
+          button.textContent=label;
+          if(ticket===preview)button.disabled=false;
+        }
+      };
+    }
   }catch(e){if(ticket===preview&&$('estimate'))$('estimate').textContent=e.message;}
 }
 function syncBasketButton(p){

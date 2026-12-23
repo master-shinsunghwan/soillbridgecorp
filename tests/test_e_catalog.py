@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from openpyxl import load_workbook
 from PIL import Image
@@ -139,7 +140,17 @@ class CatalogTests(unittest.TestCase):
         raw=self.request(path+'/xlsx',dict(**payload,reviewed=q))
         book=load_workbook(BytesIO(raw))
         self.assertEqual(book.active['B3'].data_type,'s')
-        self.assertEqual(book.active['F4'].value,62000)
+        self.assertIn("62,000원", book.active['N1'].value)
+        self.assertEqual(book.active.freeze_panes,'F3')
+        self.assertEqual([book.active[key].value for key in ('J3','N3','O3','P3')],[11500,5,57500,4500])
+        self.assertEqual([book.active[key].value for key in ('N2','O2','P2')],['요청 수량','상품 금액','예상 운임'])
+        self.assertEqual(len(book.active._images),1)
+        with ZipFile(BytesIO(raw)) as z:
+            self.assertEqual(z.read('xl/media/picture3.jpg'),self.request(path+'/image',dict(code='P1',kind='thumb')))
+            for f in z.namelist():
+                if f.endswith(('.rels','.xml')):
+                    self.assertNotIn(b'TargetMode="External"', z.read(f))
+                    self.assertNotIn(b'private1', z.read(f))
         book.close()
         ec.search.store(app.DB_PATH).save(ec.search.load_item(app.CONFIG_DIR,'P1'),0,{'unit':15000},{},'qa')
         self.request(path+'/xlsx',dict(**payload,reviewed=q),400)
@@ -239,10 +250,79 @@ class CatalogTests(unittest.TestCase):
             self.assertFalse(payload['save_credentials'])
             self.assertIn(body['reply'],payload['body'])
             book=load_workbook(BytesIO(send.call_args.kwargs['attachments'][0]['data']))
-            self.assertEqual(book.active['E3'].value,11500)
-            self.assertNotIn('A 단가',book.active['A1'].value)
+            self.assertEqual(book.active['J3'].value,11500)
+            self.assertNotIn('A 단가',book.active['N1'].value)
             self.assertNotIn('A 단가',payload['subject'])
             book.close()
+
+    def test_existing_grants_migrate_with_downloads_off(self):
+        path=self.issue()
+        with closing(app.connect_db()) as db, db:
+            db.execute('ALTER TABLE ec_grants DROP COLUMN ppt_enabled')
+            db.execute('ALTER TABLE ec_grants DROP COLUMN version')
+        self.assertFalse(self.request(path+'/data')['ppt'])
+        self.request(path+'/pptx',{},403)
+        migrated=self.request('/api/e-catalog/manage')['grants'][0]
+        self.assertEqual((migrated['ppt'],migrated['version'],migrated['opens']),(False,0,1))
+        self.assertEqual(self.request(path+'/data')['items'][0]['prices'],{'1':11500})
+
+    def test_download_permission_and_in_place_updates(self):
+        self.request('/api/e-catalog/issue',dict(self.body,ppt='false'),400)
+        grant=self.request('/api/e-catalog/issue',self.body)
+        path='/e-catalog/'+grant['id']
+        pin={'pin':grant['pin']}
+        self.request(path+'/unlock',pin,204)
+        self.assertFalse(self.request(path+'/data')['ppt'])
+        self.request(path+'/pptx',{'ppt':True},403)
+        change=dict(id=grant['id'],version=0,scope='all',allowed=[],grades='B',ppt=True,
+                    untilDay=str(ec.today()+timedelta(days=3)),company='changed')
+        self.user['id']='2'
+        self.request('/api/e-catalog/update',change,403)
+        self.user['id']='1'
+        self.request('/api/e-catalog/update',change)
+        self.request('/api/e-catalog/update',change,409)
+        self.request(path+'/data',expected=401)
+        self.request(path+'/unlock',pin,204)
+        data=self.request(path+'/data')
+        self.assertEqual((data['version'],data['company'],data['ppt'],len(data['items'])),(1,'테스트',True,3))
+        self.assertEqual(data['items'][0]['prices'],{'1':12000})
+        body=dict(grade='1',lines=[dict(code='P2',qty=1,method='개별')])
+        self.request(path+'/pptx',body,400)
+        body['reviewed']=self.request(path+'/quote',body)
+        doc=self.request(path+'/pptx',body)
+        with ZipFile(BytesIO(doc)) as z:
+            slide=z.read('ppt/slides/slide1.xml')
+            self.assertIn('12,000원'.encode(),slide)
+            self.assertNotIn(b'private2',slide)
+            self.assertNotIn(b'11,500',slide)
+            self.assertNotIn('B 단가'.encode(),slide)
+            self.assertNotIn('ppt/slides/slide2.xml',z.namelist())
+            for name in z.namelist():
+                if name.endswith('.rels'):
+                    self.assertNotIn(b'TargetMode="External"',z.read(name))
+        self.request('/api/e-catalog/update',dict(change,version=1,ppt=False))
+        self.request(path+'/pptx',body,401)
+        self.request(path+'/unlock',pin,204)
+        self.request(path+'/pptx',body,403)
+        self.request('/api/e-catalog/revoke',{'id':grant['id']})
+        self.request('/api/e-catalog/update',dict(change,version=2),403)
+
+    def directory(self):
+        with closing(app.connect_db()) as db,db:
+            ec.init(db)
+            db.executemany("INSERT INTO ec_contacts VALUES (?,?,?)",[
+                ('Test','010-0000-0001','https://open.kakao.com/o/test'),
+                ('대표','010-0000-0002',''),('업무폰','010-0000-0003','')])
+
+    def test_contact_is_scoped_and_phone_confirmed_on_server(self):
+        self.directory()
+        self.request('/api/e-catalog/issue',self.body,400)
+        path=self.issue(contact='대표',phone='010-0000-9999')
+        data=self.request(path+'/data')
+        self.assertEqual(data['phone'],'010-0000-0002')
+        self.assertNotIn('010-0000-0001',str(data))
+        self.assertNotIn('010-0000-0003',str(data))
+        self.assertNotIn('open.kakao.com',str(data))
 
     def test_logo_requires_separate_grant(self):
         pic = BytesIO()
@@ -257,6 +337,7 @@ class CatalogTests(unittest.TestCase):
 
     @unittest.skipUnless(find_spec('playwright') and os.environ.get('WORKHUB_TEST_BROWSER'), 'Optional browser')
     def test_staff_to_buyer_in_browser(self):
+        self.directory()
         from playwright.sync_api import sync_playwright, expect
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.environ['WORKHUB_TEST_BROWSER'])
@@ -269,6 +350,16 @@ class CatalogTests(unittest.TestCase):
             staff.click('#make-proposal')
             staff.click('[data-open-catalog=selected]')
             staff.fill('#ec-form [name=company]', 'QA buyer')
+            expect(staff.locator('#ec-form [name=ppt]')).not_to_be_checked()
+            for width in (390, 1366):
+                staff.set_viewport_size(dict(width=width,height=900))
+                self.assertTrue(staff.locator('#ec-form [name=phone]').evaluate("e=>e.scrollWidth<=e.clientWidth+1"))
+                self.assertTrue(staff.locator('#ec-manager').evaluate("e=>e.scrollWidth<=e.clientWidth+1"))
+            staff.check('#ec-form [name=ppt]')
+            for name,n in [('대표',2),('업무폰',3),('Test',1)]:
+                staff.select_option('#ec-form [name=contact]',name)
+                expect(staff.locator('#ec-form [name=phone]')).to_have_value('010-0000-000'+str(n))
+                expect(staff.locator('#ec-form [name=chat]')).to_have_value('https://open.kakao.com/o/test' if n==1 else '')
             expect(staff.locator('[name=scope][value=selected]')).to_be_checked()
             staff.click('#ec-preview')
             expect(staff.frame_locator('#ec-draft iframe').locator('#grid article')).to_have_count(1)
@@ -279,6 +370,7 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(self.request('/api/e-catalog/manage')['grants'],[])
             staff.click('#ec-back')
             staff.click('.ec-submit')
+            expect(staff.locator('#ec-done')).to_be_visible()
             link=staff.locator('#ec-content input[readonly]').first.input_value(timeout=6000)
             pin=staff.locator('#ec-content input[readonly]').last.input_value()
             buyer=browser.new_page(viewport={'width':390,'height':844})
@@ -301,7 +393,27 @@ class CatalogTests(unittest.TestCase):
             with buyer.expect_download(timeout=6000) as download:
                 buyer.click('#xlsx')
             self.assertTrue(download.value.suggested_filename.endswith('.xlsx'))
+            with buyer.expect_download(timeout=6000) as download:
+                buyer.click('#pptx')
+            self.assertTrue(download.value.suggested_filename.endswith('.pptx'))
+            buyer.click('#kakao')
+            expect(buyer.locator('#feedback a')).to_have_attribute('href','https://open.kakao.com/o/test')
             staff.click('#ec-done')
+            staff.click('[data-edit]')
+            expect(staff.locator('#ec-form [name=ppt]')).to_be_checked()
+            staff.uncheck('#ec-form [name=ppt]')
+            staff.select_option('#ec-form [name=contact]','대표')
+            staff.click('.ec-submit')
+            expect(staff.locator('#ec-list')).to_contain_text('PPT 다운로드 미허용')
+            expect(buyer.locator('#panel')).to_be_hidden(timeout=3000)
+            expect(buyer.locator('#grid article')).to_have_count(0)
+            buyer.fill('input[name=pin]',pin)
+            buyer.click('#unlock button')
+            expect(buyer.locator('#contact')).to_contain_text('010-0000-0002')
+            buyer.click('[data-add]')
+            buyer.click('#basket')
+            expect(buyer.locator('#xlsx')).to_be_enabled()
+            expect(buyer.locator('#pptx')).to_have_count(0)
             staff.click('[data-stop]')
             expect(staff.locator('#ec-list')).to_contain_text('회수됨')
             expect(buyer.locator('#error')).to_contain_text('권한',timeout=2000)

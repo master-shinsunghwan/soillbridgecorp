@@ -114,7 +114,10 @@ body .ec-trigger,.formats button.ec-format {border:1px solid #89947e;background:
 #ec-manager .editor{gap:12px}
 #ec-manager .editor input{min-width:0;max-width:100%;font-size:14px}
 #ec-manager .editor label, #ec-manager .pair{min-width:0}
-#ec-manager .pair{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+#ec-manager .pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+#ec-manager .pair input{padding-inline:7px}
+#ec-manager .editor input[readonly]{color:var(--muted);background:var(--linen)}
+#ec-manager .editor select{max-width:100%;font-size:14px}
 #ec-manager .checks label{font-size:15px;padding:8px 2px}
 
 @media(max-width:1100px){#ec-manager .workspace{grid-template-columns:315px minmax(0,1fr)}#ec-manager .editor{padding:12px}}
@@ -127,7 +130,8 @@ body .ec-trigger,.formats button.ec-format {border:1px solid #89947e;background:
  #ec-manager .ec-toolbar button{flex:1;font-size:13px;padding:9px 5px;gap:4px}
  #ec-manager .cta{position:sticky;top:0}
  #ec-manager .adminbar .search{width:100%}
- #ec-manager .editor input{font-size:16px}
+ #ec-manager .editor input, #ec-manager .editor select{font-size:16px}
  #ec-manager .sheet h2{padding:12px}
  #ec-manager .adminfoot{font-size:13px}
 }
+@media(max-width:378px){#ec-manager .pair{grid-template-columns:1fr}}

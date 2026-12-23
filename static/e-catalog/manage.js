@@ -11,6 +11,7 @@
   const dayAfter = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
   const scopeText = g => g.scope === 'all' ? '전체 상품' :
     g.scope === 'selected' ? '선택 상품 ' + g.allowed.length + '개' : g.allowed.join(', ');
+  const pptText = g => 'PPT 다운로드 '+(g.ppt?'허용':'미허용');
   let opened = 0, busy = false;
   async function api(action, body) {
     const r = await fetch('/api/e-catalog/' + action, body ? {
@@ -41,7 +42,7 @@
   function receipt(data, policy) {
     qs('#ec-content').innerHTML = `
       <div class="ec-note"><strong>${esc(policy.company)} 전용 카탈로그를 발급했습니다.</strong>
-        <p>${esc(scopeText(policy))} · ${policy.grades.split('').join(' / ')} 단가 · ${policy.untilDay}까지</p></div>
+        <p>${esc(scopeText(policy))} · ${policy.grades.split('').join(' / ')} 단가 · ${policy.untilDay}까지 · ${pptText(policy)}</p><p>${esc(policy.contact)} ${esc(policy.phone)}</p></div>
       <label>거래처 전용 링크<input readonly value="${esc(url(data.id))}"></label>
       <div class="ec-row"><button id="ec-url">링크 복사</button><a href="${esc(url(data.id))}" target="_blank" rel="noopener noreferrer">거래처 화면 열기 ↗</a></div>
       <label>열람 코드 · 지금만 표시됩니다<input readonly value="${esc(data.pin)}"></label>
@@ -60,11 +61,12 @@
     const msg = qs('#ec-message');
     msg.textContent = '발급 권한과 상품 범위를 확인하고 있습니다.';
     try {
-      const {grants, suppliers, today, contact, items} = await api('manage');
+      const {grants, suppliers, today, contact, contacts=[], items} = await api('manage');
       if (request !== opened) return;
       const {codes, company, grade} = window.catalogSelection();
       const chosen = start === 'selected';
       const selected=new Set(codes);
+      let editing=null;
       msg.textContent = '';
       qs('#ec-content').innerHTML = `
         <div class="row ec-toolbar"><div class="tabbar"><button id="ec-new">${ic('Settings2')}발급 설정</button><button id="ec-existing">${ic('History')}발급 관리 (${grants.length})</button></div>
@@ -86,13 +88,15 @@
           <div class="fieldset">단가 열람 권한<div class="checks">
             ${['S','A','B'].map((g,i)=>`<label><input name="grade" type="checkbox" value="${g}" ${g===(grade||'A')?'checked':''}>${g} <small>${10+i*5}%</small></label>`).join('')}
           </div><small>체크한 금액만 공개하고 등급명은 숨깁니다. 배송비 별도 기준이며 네고·직접 입력 마진은 제외합니다.</small></div>
-          <div class="pair"><label>담당자<input name="contact" required maxlength="50" value="${esc(contact)}"></label>
+          <div class="fieldset"><label class="boxlabel"><input type="checkbox" name="ppt">PPT 제안서 다운로드 허용</label>
+            <small>승인한 거래처만 체크하세요. 내려받은 파일은 회수할 수 없습니다.</small></div>
+          <label>담당자${contacts.length?'<select name="contact" required></select>':'<input name="contact" required maxlength="50" value="'+esc(contact)+'">'}</label>
+          <div class="pair"><label>전화번호<input name="phone" type="tel" maxlength="30" ${contacts.length?'readonly':'placeholder="선택 입력"'}></label>
             <label>열람 만료일<input type="date" name="untilDay" min="${today}" max="${dayAfter(today,365)}" value="${dayAfter(today,30)}" required></label></div>
-          <details><summary>연락처 · 카카오톡 · 표지 로고</summary>
-            <label>담당자 연락처<input name="phone" type="tel" maxlength="30" placeholder="선택 입력"></label>
-            <label>카카오톡 상담 주소<input name="chat" type="url" maxlength="160" placeholder="https://pf.kakao.com/채널ID/chat"></label>
-            <small>채널이나 오픈채팅 주소를 입력하세요. 비워 두면 기기 공유 또는 복사를 사용합니다. 메일은 소일브릿지 업무 메일로 접수됩니다.</small>
-            <label>표지 로고 · PNG 또는 JPG 2MB 이하<input type="file" name="logo" accept="image/png,image/jpeg"></label>
+          <label>카카오톡 상담 주소<input name="chat" type="url" maxlength="160" placeholder="https://open.kakao.com/o/…">
+            <small>1:1 오픈채팅 또는 채널 링크를 입력하세요. 비워 두면 공유·복사를 사용합니다.</small></label>
+          <details><summary>표지 로고</summary>
+            <label>PNG 또는 JPG 2MB 이하<input type="file" name="logo" accept="image/png,image/jpeg"></label>
           </details>
           <div class="access"><b class="group">${ic('LockKeyhole')}열람 방식</b>
           <p>거래처 전용 링크와 별도 열람 코드</p>
@@ -111,11 +115,30 @@
         <div id="ec-list">${grants.map((g,i)=>{
           const status=g.revoked?'회수됨':g.untilDay<today?'만료':'발급됨';
           return `<article><strong>${esc(g.company)} · ${esc(g.title)}</strong>
-            <p>${esc(scopeText(g))} · ${esc(g.grades.split('').join(' / '))} 단가 · ${esc(g.untilDay)}까지</p>
+            <p>${esc(scopeText(g))} · ${esc(g.grades.split('').join(' / '))} 단가 · ${esc(g.untilDay)}까지 · ${pptText(g)}</p><p>${esc(g.contact)} ${esc(g.phone)} · ${g.chat?"카카오톡 상담 연결":"카카오톡 공유·복사"}</p>
             <p>${status} · 열람 ${g.opens}회 ${g.lastOpen?' · 최근 '+new Date(g.lastOpen*1000).toLocaleString('ko-KR'):''}</p>
-            ${status==='발급됨'?`<div class="ec-row"><button data-link="${i}">링크 복사</button><button data-stop="${i}">권한 회수</button></div>`:''}</article>`;
+            ${status==='발급됨'?`<div class="ec-row"><button data-link="${i}">링크 복사</button><button data-edit="${i}">권한 변경</button><button data-stop="${i}">권한 회수</button></div>`:''}</article>`;
         }).join('')||'<p>아직 발급한 카탈로그가 없습니다.</p>'}</div>`;
       const form=qs('#ec-form');
+      const el=form.elements;
+      function chooseContact(name){
+        const entry=contacts.find(c=>c.name===name);
+        el.phone.value=entry?.phone||'';
+        el.chat.value=entry?.chat||'';
+      }
+      if(contacts.length){
+        for(const c of contacts)el.contact.add(new Option(c.name,c.name));
+        const compact=s=>s.replace(/\s/g,'');
+        const match=contacts.find(c=>compact(c.name)===compact(contact));
+        if(!match)el.contact.add(new Option('담당자를 선택하세요',''),0);
+        el.contact.value=match?.name||'';
+        chooseContact(el.contact.value);
+        el.contact.onchange=()=>chooseContact(el.contact.value);
+      }
+      el.chat.onpaste=e=>{
+        const link=e.clipboardData?.getData('text')?.match(/https:\/\/open\.kakao\.com\/o\/[A-Za-z0-9_-]+/);
+        if(link){e.preventDefault();el.chat.value=link[0];}
+      };
       function tab(list) {
         form.hidden=list;
         qs('#ec-actions').hidden=list;
@@ -125,7 +148,7 @@
         msg.textContent='';
       }
       tab(start==='list');
-      qs('#ec-new').onclick=()=>tab(false);
+      qs('#ec-new').onclick=()=>editing?show('new'):tab(false);
       qs('#ec-existing').onclick=()=>tab(true);
       let page=0;
       const limit=40;
@@ -180,6 +203,38 @@
         const button=e.target.closest('button');
         if(!button || busy)return;
         if(button.dataset.link)return copy(url(grants[button.dataset.link].id),button);
+        if(button.dataset.edit!==undefined){
+          const g=editing=grants[button.dataset.edit];
+          form.reset();
+          for(const key of ['company','title']){
+            el[key].value=g[key];
+            el[key].readOnly=true;
+          }
+          if(contacts.length){
+            el.contact.querySelector('[data-previous]')?.remove();
+            if(!contacts.some(c=>c.name===g.contact)){
+              const old=new Option(g.contact,g.contact);
+              old.dataset.previous='1';
+              el.contact.add(old);
+            }
+          }
+          el.contact.value=g.contact;
+          el.phone.value=contacts.find(c=>c.name===g.contact)?.phone||g.phone;
+          el.chat.value=g.chat;
+          el.scope.value=g.scope;
+          el.untilDay.value=g.untilDay;
+          el.ppt.checked=g.ppt;
+          qs('details').hidden=true;
+          selected.clear();
+          if(g.scope==='selected')for(const code of g.allowed)selected.add(code);
+          for(const box of form.querySelectorAll('[name=grade]'))box.checked=g.grades.includes(box.value);
+          for(const box of form.querySelectorAll('[name=supplier]'))box.checked=g.scope==='suppliers'&&g.allowed.includes(box.value);
+          qs('.ec-submit').innerHTML=ic('ShieldCheck')+'권한 변경 저장';
+          qs('#ec-new').textContent='새로 만들기';
+          qs('#ec-title').textContent='전자카탈로그 권한 변경';
+          tab(false);draw();modal.scrollTop=0;
+          return;
+        }
         const g=grants[button.dataset.stop];
         if(!confirm(g.company+'의 이 카탈로그 열람 권한을 회수할까요? 열려 있는 거래처 화면이 닫히고 기존 링크와 코드도 사용할 수 없게 됩니다.'))return;
         busy=true;
@@ -197,11 +252,13 @@
         if(!grades || (scope!=='all'&&!allowed.length)){
           msg.textContent='상품 범위와 허용할 단가를 선택해 주세요.';return;
         }
-        const policy={scope, grades, allowed};
+        const policy={scope, grades, allowed, ppt:fields.has('ppt')};
         for(const key of ['company','contact','title','phone','chat','untilDay'])policy[key]=fields.get(key).trim();
-        if(!preview&&!confirm(policy.company+'에 '+scopeText(policy)+' · '+grades.split('').join('/')+' 단가 열람을 허용할까요?'))return;
+        const summary=policy.company+' · '+scopeText(policy)+' · '+grades.split('').join('/')+' 단가 · '+pptText(policy)+
+          '\n'+policy.contact+' '+policy.phone+' · '+policy.untilDay+'까지\n'+(policy.chat||'카카오톡 공유·복사');
+        if(!preview&&!confirm(summary+'\n\n'+(editing?'변경을 저장할까요? 열린 거래처 화면이 닫힙니다. 기존 링크와 코드로 다시 접속할 수 있습니다.':'이 설정으로 발급할까요?')))return;
         busy=true;
-        msg.textContent=preview?'거래처 화면을 준비하고 있습니다.':'발급 중입니다.';
+        msg.textContent=preview?'거래처 화면을 준비하고 있습니다.':editing?'권한을 변경하고 있습니다.':'발급 중입니다.';
         form.inert=true;
         try {
           const logo=fields.get('logo');
@@ -224,6 +281,12 @@
             qs('#ec-draft').hidden=false;
             form.hidden=qs('.ec-toolbar').hidden=true;
             modal.scrollTop=0;msg.textContent='';
+            return;
+          }
+          if(editing){
+            await api('update',{...policy,id:editing.id,version:editing.version});
+            await show('list');
+            qs('#ec-message').textContent='변경을 저장했습니다. 기존 링크와 열람 코드로 다시 접속할 수 있습니다.';
             return;
           }
           const result=await api('issue',policy);msg.textContent='';receipt(result,policy);

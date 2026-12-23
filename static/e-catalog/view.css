@@ -138,6 +138,7 @@ html:has(dialog[open]){overflow:hidden}
  .cart-row{grid-template-columns:1fr}.cart-row input{width:90px}
  #content{padding:13px}.quote-actions button,.inquiry button{font-size:13px;padding:10px 7px;gap:4px}
  .quote-actions{gap:5px}.quote-actions button{flex:1}
+ .quote-actions:has(#pptx){display:grid;grid-template-columns:1fr 1fr}
  .detail{gap:12px}.dhead{padding:12px}.dhead h2{font-size:16px}
  #estimate{font-size:15px;padding:10px}.item .tag{font-size:10px;padding:2px 4px}
  #notice{width:max-content;max-width:94vw}
