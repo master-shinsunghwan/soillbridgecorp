@@ -4,6 +4,21 @@ import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renew
 import {statementOptions,statementRegisterRows,printForms} from "../static/erp/reports.js";
 import {rankQuote,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows} from "../static/erp/stock.js";
+import {matchedCostSummary} from "../static/erp/desktop.js";
+
+{
+  const base={balju_line:"L",balju_order:"O",state:"posted",trade_date:"2026-12-01",sku_id:1,quantity:2,tax:100};
+  const entries=[{...base,id:1,kind:"sale",gross:2100},{...base,id:2,kind:"purchase",gross:1600},
+    {...base,id:3,kind:"sale",balju_line:null,gross:99000}];
+  const f={entries,products:[],activity:entries.map(e=>({id:e.id,factor:1,effective_on:e.trade_date}))};
+  const summary=matchedCostSummary(f,"","");
+  for(const term of ["2,000원","1,500원","500원","75.00%","25.00%","확인 필요 1건"])assert.ok(summary.includes(term),term);
+  assert.ok(!summary.includes("98,900"));
+  assert.match(matchedCostSummary(f,"2026-12-02",""),/계산할 수 없습니다/);
+  entries[1].quantity=1;
+  assert.match(matchedCostSummary(f,"",""),/계산할 수 없습니다/);
+  console.log("PASS period cost summary only counts matched quantities, net of tax");
+}
 
 {
   const a={warehouse:"본창고",code:3,manager:"테스트 A",printable:true};

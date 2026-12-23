@@ -1,5 +1,6 @@
 // Desktop navigation and read-only journal over the existing ERP snapshot.
 import {downloadStockSheet as downloadSheet} from "./stock.js";
+import {analyze,margins,rate} from "./profit.js";
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;")
   .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
@@ -317,6 +318,16 @@ export function itemReport(db,initial={}){
   modal.showModal();
 }
 
+export function matchedCostSummary(finance,from,to){
+  const {lines}=analyze(finance,from||"0001-01-01",to||"9999-12-31");
+  const t=margins(lines.filter(line=>line.base.sku_id));
+  if(!t.count)return "매입과 매출이 일치하는 품목 주문이 없어 원가를 계산할 수 없습니다. 확인 필요 "+fmt(t.check)+"건";
+  return `대조 완료 ${fmt(t.count)}건 · 확인 필요 ${fmt(t.check)}건 제외 · 공급가 기준 (배송비·수수료 제외)
+    <div class="ioLine costRow"><span>매출총액</span><span data-label="금액">${fmt(t.matched)}원</span><span data-label="비율">100.00%</span></div>
+    <div class="ioLine costRow"><span>매출원가</span><span data-label="금액">${fmt(t.cost)}원</span><span data-label="비율">${rate(t.cost,t.matched)}</span></div>
+    <div class="ioLine costRow"><span>매출차익</span><span data-label="금액">${fmt(t.profit)}원</span><span data-label="비율">${t.rate}</span></div>`;
+}
+
 function renderItemSlipTotals(rows,periodOnly=false){
   const {groups,sales,purchases,count}=itemSlipTotals(rows);
   if(!count)return "";
@@ -432,6 +443,13 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
     const totals=periodOnly?findSlips(index,{from:q.from,to:q.to}).filter(isItemSlip):found;
     stats.innerHTML=renderItemSlipTotals(totals,periodOnly);
     stats.hidden=!stats.firstChild;
+    if(periodOnly&&!stats.hidden){
+      const box=document.createElement("div");
+      box.className="costSummary";
+      box.innerHTML='<button type="button" data-cost>매출원가 계산</button> 기간 전체 · 발주모아 매입·매출 대조분만 계산';
+      box.querySelector("button").onclick=()=>{box.innerHTML=matchedCostSummary(db.finance,q.from,q.to);};
+      stats.append(box);
+    }
     if(!found.length){
       summary.textContent="조건에 맞는 확정 전표가 없습니다."+range+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
       print.disabled=stats.hidden;
