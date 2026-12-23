@@ -31,6 +31,7 @@ class Inventory(unittest.TestCase):
         cls.addClassCleanup(admin.execute, sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
         env = patch.dict(os.environ, WORKHUB_ERP_DSN=make_conninfo(DSN, dbname=name))
         env.start()
+        cls.fixture_db = make_conninfo(DSN, dbname=name)
         cls.addClassCleanup(env.stop)
         erp.install()
         erp.install()
@@ -340,6 +341,90 @@ class Inventory(unittest.TestCase):
         if post:
             self.write("post", entry=key)
         return key
+
+    def test_bank_sync_to_draft(self):
+        from psycopg import connect
+        from psycopg.rows import dict_row
+        from erp_bank_sync import binding,save
+        from workhub_bank import feed,batch
+        book = self.book(500000)
+        account = dict(book=book,bank="0020",number="000000009999")
+        source = binding(account,"test")
+        observed = datetime(2026,2,1,15,30)
+        day = observed.date()
+        rows = {"PB18-TEST1":(observed,self.code,132000),"PB18-TEST2":(observed,self.code,-40000)}
+        def sync(lines,link=source):
+            with connect(self.fixture_db,row_factory=dict_row) as db:
+                return save(db,link,day,day,(observed,592000,lines))
+        self.assertEqual(sync(rows),2)
+        self.assertEqual(sync(rows),0)
+        with self.assertRaises(erp.Invalid):
+            sync({})
+        with self.assertRaises(erp.Invalid):
+            sync(rows,binding(dict(account,number="000000007777"),"test"))
+        b = next(b for b in self.ledger_state()["books"] if str(b["id"])==book)
+        self.assertEqual(b["feed"]["balance"],"592000")
+        self.assertNotIn(account["number"],str(b))
+        self.assertNotIn("account_key",b["feed"])
+        self.assertNotIn("feed",str(self.state()))
+        sale = self.entry("sale")
+        purchase = self.entry("purchase",qty=4,tax=0)
+        with erp.connect() as db:
+            query = {"book":book,"from":str(day),"to":str(day)}
+            items = feed(db,query)["rows"]
+            self.assertEqual(len(items),2)
+            for item in items:
+                item["date"]=str(item["date"])
+                item["target"]=sale if item["kind"]=="receipt" else purchase
+        def run(data):
+            with erp.connect() as db:
+                return batch(db,1,dict(book=book,items=data))
+        for change in [dict(amount=40001),dict(name="위조"),dict(date="2026-01-31"),dict(kind="receipt")]:
+            with self.assertRaises(erp.Invalid):
+                run([items[0],dict(items[1],**change)])
+        with self.assertRaises(erp.Invalid):
+            self.entry("receipt",False,book=book,target=sale,bankRef="PB18-TEST1",price=100)
+        self.assertEqual(run(items)["count"],2)
+        with self.assertRaises(erp.Invalid):
+            run(items)
+        def balance():
+            return int(next(b for b in self.ledger_state()["books"] if str(b["id"])==book)["balance"])
+        self.assertEqual(balance(),500000)
+        for e in self.ledger_state()["entries"]:
+            if str(e["book_id"])==book:
+                self.write("post",entry=str(e["id"]))
+        self.assertEqual(balance(),592000)
+        extra = self.entry("sale")
+        with self.assertRaisesRegex(erp.Invalid,"다른 경로"):
+            self.entry("receipt",False,book=book,target=extra,bankRef="PASTE-1",price=132000)
+
+    def test_bank_batch_guards(self):
+        from workhub_bank import batch
+        book = self.book()
+        first = self.entry("sale")
+        other = self.entry("purchase")
+        item = dict(ref="FIRST",name=self.code,date="2026-02-01",amount=132000,kind="receipt",target=first)
+        second = dict(item,kind="payment",target=other,ref="SECOND")
+        def run(*items):
+            with erp.connect() as db:
+                return batch(db,1,dict(book=book,items=list(items)))
+        for pair in [(item,item),(item,dict(second,ref="FIRST")),(item,dict(second,amount=10000))]:
+            with self.assertRaises(erp.Invalid):
+                run(*pair)
+        self.assertFalse(any(str(e["book_id"])==book for e in self.ledger_state()["entries"]))
+        self.entry("sale")
+        with self.assertRaises(erp.Invalid):
+            run(item)
+        barrier = threading.Barrier(2)
+        def attempt(_):
+            barrier.wait(timeout=8)
+            try:
+                run(second)
+                return True
+            except erp.Invalid:
+                return False
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(attempt,range(2))),1)
 
     def test_bank_matching(self):
         book = self.book(1000)

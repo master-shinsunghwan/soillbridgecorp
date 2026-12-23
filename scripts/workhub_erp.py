@@ -13,6 +13,7 @@ STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms"}
 OPERATIONS = {
+    "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
     "closing_history": "erp_finance_view", "reopen_period": "erp_finance_write",
     **dict.fromkeys(STOCK_READ, "erp_view"),
     "stock_policy": "erp_manage", "stock_recipients": "erp_manage",
@@ -45,7 +46,7 @@ def install():
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
                      "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql",
                      "009_collections.sql", "010_documents.sql", "011_stock_reports.sql", "012_order_import.sql",
-                     "013_closing.sql"):
+                     "013_closing.sql", "014_bank_feed.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -61,6 +62,7 @@ def preflight():
     import workhub_order_import
     import workhub_booking
     import workhub_closing
+    import workhub_bank
     assets = [ROOT / "erp" / "index.html"] + [ROOT.parent / "static" / "erp" / name for name in
               ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "closing.js", "balju.js", "booking.js", "bank.js",
                "collections.js", "documents.js", "documents.css", "stock.js", "stock.css", "order-import.js")]
@@ -77,6 +79,7 @@ def preflight():
             erp.fulfilment f,erp.ledger_activity a,erp.statement_revision r LIMIT 0""")
         db.execute("SELECT s.reorder_target,r.slot,r.observed_at,r.summary,r.workbook FROM erp.sku s,erp.stock_report r LIMIT 0")
         db.execute("SELECT balju_order FROM erp.reservation LIMIT 0")
+        db.execute("SELECT b.observed_at,l.descriptor,s.suffix FROM erp.bank_snapshot b,erp.bank_line l,erp.bank_source s LIMIT 0")
         for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move","stock_report",
                      "cash_book","ledger_entry","statement_revision","payment_terms","party_document","message_preview"):
             perms = db.execute("""SELECT has_table_privilege(%s,'SELECT') AS read,
@@ -161,7 +164,8 @@ def snapshot(db, permissions=("erp_view",)):
 def mutate(db, actor, data, staff=None, *, source_order=None):
     from psycopg.types.json import Jsonb
     op = data["op"]
-    if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in ("closing_history","reopen_period"):
+    if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in (
+            "closing_history","reopen_period","bank_feed","bank_batch"):
         raise Invalid("지원하지 않는 업무입니다.")
     if op in ("draft","post","reverse","link_balju","unlink_balju","return","party"):
         from workhub_closing import serialize
@@ -353,7 +357,7 @@ def handle(handler, user, post=False):
                         reports = workhub_order_import.process(db, int(user["id"]), reports, mode, handler.headers)
                 handler.send_bytes(json.dumps(reports,ensure_ascii=False).encode(), "application/json; charset=utf-8")
                 return
-            if not 0 < size <= 8192:
+            if not 0 < size <= 16384:
                 raise Invalid("요청 크기를 확인하세요.")
             data = json.loads(handler.rfile.read(size))
             if not isinstance(data, dict) or not isinstance(data.get("op"), str) or data["op"] not in OPERATIONS:
@@ -361,7 +365,11 @@ def handle(handler, user, post=False):
             if data.get("actor") != int(user["id"]):
                 raise Invalid("로그인 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
             op = data["op"]
+            if size>8192 and op!="bank_batch":
+                raise Invalid("요청 크기를 확인하세요.")
             required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
+            if op in ("bank_feed","bank_batch"):
+                required = {"erp_finance_view", OPERATIONS[op]}
             if op == "reopen_period":
                 required.add("erp_finance_view")
             if op in DOCUMENT_READ:
@@ -376,7 +384,12 @@ def handle(handler, user, post=False):
             staff = None
             if op in ("stock_reports", "stock_recipients") and "erp_manage" in rights:
                 staff = handler.erp_stock_staff()
-            if op in ("closing_history","reopen_period"):
+            if op in ("bank_feed","bank_batch"):
+                import workhub_bank
+                with connect() as db:
+                    result = (workhub_bank.feed(db,data) if op=="bank_feed" else
+                              workhub_bank.batch(db,int(user["id"]),data))
+            elif op in ("closing_history","reopen_period"):
                 import workhub_closing
                 with connect() as db:
                     if op=="closing_history":

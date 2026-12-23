@@ -66,6 +66,16 @@ def check_bank(db, entry):
     if entry["receipt_group"]:
         gross = get(db, "SELECT (payload->>'amount')::bigint AS total FROM erp.action WHERE id=%s",
                     (entry["receipt_group"],))["total"]
+    from workhub_bank import verify_line
+    verify_line(db,entry["book_id"],entry["bank_ref"],entry["trade_date"],entry["kind"],gross)
+    if db.execute("""SELECT 1 FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+        WHERE book_id=%s AND trade_date=%s AND party_id=%s AND kind=%s
+          AND e.state<>'discarded' AND e.reversal_id IS NULL AND bank_ref IS NOT NULL
+          AND (left(bank_ref,5)='PB18-')<>%s
+          AND CASE WHEN receipt_group IS NULL THEN gross ELSE (a.payload->>'amount')::bigint END=%s""",
+        (entry["book_id"],entry["trade_date"],entry["party_id"],entry["kind"],
+         entry["bank_ref"].startswith("PB18-"),gross)).fetchone():
+        raise Invalid("같은 거래처·일자·금액으로 다른 경로에서 등록한 입출금이 있습니다.")
     if db.execute("""SELECT 1 FROM erp.ledger_entry
         WHERE book_id=%s AND id<>%s AND reversal_id IS NULL AND state<>'discarded'
         AND bank_ref=%s""", (entry["book_id"], entry["id"], entry["bank_ref"])).fetchone():
@@ -396,6 +406,8 @@ def read(db):
         SELECT b.*, (b.opening + coalesce(sum(a.cash),0))::text AS balance
         FROM erp.cash_book b LEFT JOIN erp.ledger_activity a ON b.id=a.book_id
         GROUP BY b.id ORDER BY b.name""").fetchall()
+    from workhub_bank import attach
+    attach(db, books)
     entries = db.execute("""
         WITH paid AS (
           SELECT target_id, sum(gross) AS amount FROM erp.ledger_entry

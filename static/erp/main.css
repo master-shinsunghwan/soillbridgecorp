@@ -90,6 +90,30 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
 .priceCheck input{width:20px;height:20px;min-height:0}
 #moneyFields select{min-width:0}
 #compareDialog{width:min(860px,96vw)}
+#bankDialog [hidden]{display:none}
+#feedSummary{margin:12px 0 8px;line-height:1.65;white-space:pre-line;background:var(--selected);color:var(--ink);border-left:3px solid var(--green);padding:9px 12px}
+#feedSummary:empty{display:none}
+#bankDialog .period input[type=date],#bankFilter{width:auto;padding:7px}
+#bankFilters{margin-block:9px}
+#bankQuery{min-width:145px;flex:1;width:auto;padding:7px}
+#bankAmounts{color:var(--green);margin-right:auto}
+#bankDialog .buttons{z-index:2}
+#bankRows tr:has(input:checked){background:var(--selected)}
+#bankRows td:nth-child(2),#bankRows td:nth-child(3){max-width:155px;white-space:normal;overflow-wrap:anywhere}
+#bankRows input[type=checkbox]{width:18px;height:18px;min-height:0;vertical-align:middle;accent-color:var(--green);margin-right:8px}
+#bankRows .bankAssign{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+#bankRows .bankAssign input{min-width:92px;flex:1;padding:6px}
+@media(max-width:760px){
+ #bankDialog .period input[type=date]{min-width:0;width:0;flex:1;padding:6px}
+ #bankDialog[open]{display:flex;flex-direction:column;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+ #bankDialog section{overflow:auto;flex:1}
+ #bankDialog #bankFilters button{flex-grow:1;font-size:13px}
+ #feedLoad{width:100%}
+ #bankDialog #bankRows td{max-width:none}
+ #bankAmounts:not(:empty){width:100%}
+ #bankDialog .buttons{padding:10px 8px calc(10px + env(safe-area-inset-bottom))}
+ #bankDialog .buttons button{font-size:13px;min-width:78px;white-space:normal}
+}
 #bankDialog,#openDialog{width:min(1120px,96vw);line-height:1.5}
 #splitDialog{width:min(790px,96vw)}
 #splitDialog section,#termsDialog section{padding:12px 16px;line-height:1.55;overflow-wrap:anywhere}

@@ -66,3 +66,13 @@ entries.push(...[10000,3000].map(gross=>({...entries[2],gross,receipt_group:"g",
 assert.equal(check([combined])[0].saved,true);
 assert.equal(check()[0].saved,undefined);
 console.log("PASS month ends, reminder boundaries, combined deposit, split and reimport");
+const transfer={...rows[0],ref:"REF-NEW",name:"(주) 다 온 유통"};
+assert.equal(check([transfer])[0].recommended.id,"s");
+db.parties.push({id:"p3",name:"주식회사 다온유통",code:"C03"});
+assert.equal(check([transfer])[0].assign,true);
+assert.equal(check([{...transfer,manualCode:"C01"}])[0].recommended.id,"s");
+assert.equal(check([{...transfer,name:"다온"}])[0].assign,true);
+assert.equal(check([{...transfer,name:""}])[0].assign,true);
+console.log("PASS company normalization, collisions and explicit partner code");
+db.parties.pop();
+assert.match(check([{...combined,ref:"PB18-123"}])[0].status,/다른 경로/);
