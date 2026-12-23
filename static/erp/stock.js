@@ -101,7 +101,10 @@ export function forecastDialog(records,asOf,esc){
   modal.innerHTML=`<div class="buttons">
     <label>품목·창고 찾기<input type="search" placeholder="코드, 품목명, 창고"></label>
     <label>보기<select name="scope"><option value="">조회한 재고 전체</option>
-      <option value="order">예상발주 있는 품목</option><option value="edited">수정한 품목</option></select></label>
+      <option value="shortage">부족재고가 있는 품목만</option><option value="order">예상발주 있는 품목</option><option value="edited">수정한 품목</option></select></label>
+    <label>출력순서<select name="forecastOrder"><option value="">조회 순서</option>
+      <option value="code">품목코드순</option><option value="name">품목명순</option>
+      <option value="expected">발주예정량순 · 많은 순</option></select></label>
     <div><button type="button" data-reset>입력 초기화</button><button type="button" data-close>닫기</button>
     <button type="button" class="primary" data-print>인쇄</button></div></div>
     <section><h2>${title}</h2>
@@ -110,6 +113,7 @@ export function forecastDialog(records,asOf,esc){
     <p>계산용 입력입니다. 닫으면 초기화되며 재고와 발주 내역은 바뀌지 않습니다. * 표시는 현재고량이나 최소구비를 조정한 행입니다.</p>
     <p role="status"></p><div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody></tbody></table></div></section>`;
   const tbody=modal.querySelector("tbody"),search=modal.querySelector("input"),scope=modal.querySelector("select");
+  const order=modal.querySelector("[name=forecastOrder]");
   const status=modal.querySelector("[role=status]"),print=modal.querySelector("[data-print]");
   const cell=(n,value)=>`<td data-label="${headers[n]}">${value}</td>`;
   const lines=records.map(r=>{
@@ -167,14 +171,22 @@ export function forecastDialog(records,asOf,esc){
   function filter(){
     const q=search.value.trim().toLowerCase();
     for(const line of lines)line.tr.hidden=!line.name.includes(q)||
-      (scope.value==="order"&&line.result?.expected===0)||(scope.value==="edited"&&!line.edited);
+      (scope.value==="order"&&line.result?.expected===0)||(scope.value==="edited"&&!line.edited)||
+      (scope.value==="shortage"&&line.result&&line.result.shortage<=0);
+    const sorted=[...lines];
+    if(order.value)sorted.sort((a,b)=>{
+      const key=order.value;
+      if(key==="expected")return (b.result?.expected??-1)-(a.result?.expected??-1);
+      return a.stock[key].localeCompare(b.stock[key],"ko",{numeric:true});
+    });
+    sorted.forEach(({tr},i)=>{if(tbody.rows[i]!==tr)tbody.insertBefore(tr,tbody.rows[i]);});
     summarize();
   }
-  search.oninput=scope.onchange=filter;
+  search.oninput=scope.onchange=order.onchange=filter;
   tbody.onchange=filter;
   modal.querySelector("[data-reset]").onclick=()=>{
     for(const line of lines)line.reset();
-    search.value=scope.value="";
+    search.value=scope.value=order.value="";
     filter();
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
