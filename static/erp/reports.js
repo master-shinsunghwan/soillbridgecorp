@@ -485,7 +485,16 @@ function printRegister(selected){
   modal.showModal();
 }
 
-export function registerColumnMatch({sale,sheet},fields){
+function archiveStamp(last){
+  const time=Date.parse(last?.saved_at);
+  return Number.isFinite(time)?new Date(time+32400000).toISOString().slice(0,16).replace("T"," "):"";
+}
+
+export function registerColumnMatch({sale,sheet,last},fields){
+  if(fields.savedFrom||fields.savedTo){
+    const saved=archiveStamp(last).slice(0,10);
+    if(!saved||fields.savedFrom&&saved<fields.savedFrom||fields.savedTo&&saved>fields.savedTo)return false;
+  }
   const match=(value,q)=>String(value??"").toLowerCase().includes((q||"").trim().toLowerCase());
   const exact=(n,q)=>!q?.trim()||n!=null&&String(n)===q.trim().replaceAll(",","");
   return match(sale.reference,fields.number)&&match(sheet.party+" "+sale.party_code,fields.buyer)&&
@@ -514,8 +523,11 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
         <label>공급가액<input name="amount" type="search" maxlength="25" placeholder="정확한 금액"></label>
         <label>세액<input name="vat" type="search" maxlength="25" placeholder="정확한 금액"></label>
         <label>현재 미수<input name="due" type="search" maxlength="25" placeholder="정확한 금액"></label>
+        <label>최종 보관 시작일<input name="savedFrom" type="date"></label>
+        <label>최종 보관 종료일<input name="savedTo" type="date"></label>
         <label>정렬<select name="registerOrder"><option value="">최근 등록순</option><option value="number">전표번호순</option>
-        <option value="day">매출일순</option></select></label>
+        <option value="day">매출일순</option><option value="saved">최종 보관 최신순</option></select></label>
+        <small>보관일은 한국 시간 기준입니다. 기간을 지정하면 미보관 건은 제외합니다.</small>
       </div></details>
     </form>
     <section><p>전표번호를 눌러 현재 내역과 보관 이력을 확인하세요. 매출일 기준 · 확정 반품 반영 · 외부 미발송</p>
@@ -600,14 +612,23 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
     const start=f.from.value,end=f.to.value,query=f.query.value.trim().toLowerCase();
     const invalid=start&&end&&start>end;
     const fields=Object.fromEntries(new FormData(form));
-    const count=["number","buyer","description","amount","vat","due","registerOrder"].filter(k=>fields[k].trim()).length;
+    const invalidSaved=fields.savedFrom&&fields.savedTo&&fields.savedFrom>fields.savedTo||
+      !f.savedFrom.validity.valid||!f.savedTo.validity.valid;
+    const count=["number","buyer","description","amount","vat","due","savedFrom","savedTo","registerOrder"].filter(k=>fields[k].trim()).length;
     form.querySelector("summary").textContent="열별 검색 · 정렬"+(count?" ("+count+"개 적용)":"");
     const badMoney=[fields.amount,fields.vat,fields.due].some(q=>q.trim()&&!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(q.trim()));
-    shown=invalid||badMoney?[]:rows.filter(r=>
+    shown=invalid||invalidSaved||badMoney?[]:rows.filter(r=>
       (!start||r.sale.trade_date>=start)&&(!end||r.sale.trade_date<=end)&&(!f.party.value||f.party.value===r.sale.party_id)
       &&(!f.state.value||f.state.value===r.state)&&r.search.includes(query)&&registerColumnMatch(r,fields));
     if(fields.registerOrder==="number")shown.sort((a,b)=>a.sale.reference.localeCompare(b.sale.reference,"ko",{numeric:true}));
     if(fields.registerOrder==="day")shown.sort((a,b)=>a.sale.trade_date.localeCompare(b.sale.trade_date));
+    if(fields.registerOrder==="saved"){
+      const stamp=r=>Date.parse(r.last?.saved_at);
+      shown.sort((a,b)=>{
+        const left=stamp(a),right=stamp(b);
+        return Number.isFinite(left)&&Number.isFinite(right)?right-left:Number.isFinite(right)-Number.isFinite(left);
+      });
+    }
     chosen.clear();
     body.replaceChildren();
     for(const r of shown){
@@ -635,10 +656,11 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
         cell(n==null?"—":fmt(n)).className="num";
       }
       cell(state);
-      cell(last?last.revision+"차 · "+new Date(Date.parse(last.saved_at)+32400000).toISOString().slice(0,16).replace("T"," "):"—");
+      cell(last?last.revision+"차 · "+(archiveStamp(last)||"보관일 미상"):"—");
     }
     tick();
     if(invalid)summary.textContent="시작일과 종료일을 확인하세요.";
+    else if(invalidSaved)summary.textContent="최종 보관 시작일과 종료일을 확인하세요.";
     else if(badMoney)summary.textContent="공급가액·세액·미수는 원 단위 정수로 입력하세요.";
     else if(!shown.length)summary.textContent="조건에 맞는 거래명세서가 없습니다.";
   }

@@ -301,8 +301,15 @@
  #statementRegister tbody td{display:block;min-width:0;text-align:left;white-space:normal;border:0}
  #statementRegister tbody td:before{content:attr(data-label);display:block;color:var(--muted);font-size:11px}
  #statementRegister td button{min-width:0;max-width:100%}
- #statementRegister>div.buttons{position:sticky;bottom:0;background:var(--soft);gap:6px;font-size:13px}
- #statementRegister .buttons span{width:100%;line-height:1.5}
+ #statementRegister[open]{scroll-padding-bottom:165px}
+ #statementRegister .registerFilters small{grid-column:1/-1;color:var(--muted)}
+ #statementRegister>div.buttons{position:sticky;bottom:0;background:var(--soft);gap:6px;font-size:13px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #statementRegister>div.buttons button{width:100%;min-width:0;white-space:normal;height:auto;padding:7px 3px}
+ #statementRegister .buttons span{width:100%;line-height:1.5;overflow-wrap:anywhere}
+}
+@media screen and (max-width:760px) and (max-height:540px){
+ #statementRegister>div.buttons{position:static}
+ #statementRegister[open]{scroll-padding-bottom:0}
 }
 @media print{
  #statementRegister[open]{display:none!important}
