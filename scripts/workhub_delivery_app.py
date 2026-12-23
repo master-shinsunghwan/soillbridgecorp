@@ -52,6 +52,7 @@ from delivery_text_summary import build_summary_payload
 import workhub_arrival
 import workhub_cj_order
 import workhub_vendor_order
+import workhub_sales_batch
 from invoice_number_exporter import export_invoice_numbers, extract_invoice_rows
 from lotte_order_form_converter import convert_lotte_order_form
 from sales_vendor_summary_converter import convert_sales_vendor_workbook
@@ -11118,6 +11119,7 @@ HTML = r"""<!doctype html>
     }
   </style>
   <link rel="stylesheet" href="/static/workhub-operations.css" />
+  <link rel="stylesheet" href="/static/workhub-sales-batch.css" />
 </head>
 <body>
   <div class="app">
@@ -13317,6 +13319,7 @@ HTML = r"""<!doctype html>
     import { arrivalLedger } from "/static/workhub-arrival.js";
     import { cjOrders } from "/static/workhub-cj-orders.js";
     import { vendorOrders } from "/static/workhub-vendor-orders.js";
+    import { watchSalesReports } from "/static/workhub-sales-batch.js";
     import { createIcons, BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse } from "/lucide/dist/esm/lucide.js";
     createIcons({ icons: { BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse, "package": Package, "file-text": FileText, "file-spreadsheet": FileSpreadsheet, "folder-down": FolderDown, "truck": Truck, "search": Search, "arrow-right": ChevronRight, "log-out": LogOut, "warehouse": Warehouse } });
     function applyDaisyUiClasses() {
@@ -26772,6 +26775,7 @@ ${kind} 안내드립니다.
         setPageTitle("매출현황");
         closeLedgerFilter();
         loadSalesReportDashboard();
+        if (salesWatcher) salesWatcher.scan();
       } else if (showBackup) {
         setPageTitle("백업 관리");
         closeLedgerFilter();
@@ -28515,6 +28519,17 @@ ${kind} 안내드립니다.
     automationExecuteButton?.addEventListener("click", executeAutomationAction);
     if (salesReportFileInput) salesReportFileInput.addEventListener("change", uploadSalesReportWorkbook);
     salesReportManualUpload?.addEventListener("click", openSalesReportUploadPicker);
+    const salesWatcher = currentUser.sales_automation && watchSalesReports({
+      userId: currentUser.id,
+      active: () => currentMode === "salesReport",
+      runUploadWithProgress,
+      refresh: async ({report_date, message}) => {
+        activeSalesReportPeriod = report_date.slice(0, 7);
+        salesReportUploadMessage.textContent = message;
+        await loadSalesReportDashboard();
+        if (salesEntryDeleteDate?.value === report_date) await loadSalesReportEntries();
+      },
+    });
     salesReportResetDate?.addEventListener("click", resetSalesReportDate);
     salesEntryDeleteSearch?.addEventListener("click", loadSalesReportEntries);
     salesEntryDeleteDate?.addEventListener("change", loadSalesReportEntries);
@@ -29379,7 +29394,7 @@ ADMIN_TOOLS_NAV_HTML = r"""
 SALES_REPORT_NAV_HTML = r"""
       <div class="nav-group" id="salesReportNavGroup">
         <button class="nav-item" id="salesReportNavToggle" type="button" data-nav-tone="sales">
-          <span class="nav-label"><i data-lucide="bar-chart-3"></i> <span>매출현황 및 관리</span></span>
+          <span class="nav-label"><i data-lucide="bar-chart-3"></i> <span>매출현황 및 관리</span><b id="salesBatchBadge" hidden></b></span>
         </button>
       </div>
 """
@@ -30070,6 +30085,29 @@ ADMIN_WORKSPACE_HTML = r"""
                   <button class="workspace-button danger" id="salesReportResetDate" type="button">일자별 리셋</button>
                 </div>
               </div>
+              <div id="salesBatchBar" hidden>
+                <strong><i data-lucide="folder-down"></i>발주모아 자동 감지</strong>
+                <span id="salesBatchStatus" role="status"></span>
+                <button type="button" class="sales-upload-button" id="salesBatchReview" hidden>매출일 확인</button>
+                <button type="button" class="sales-upload-button secondary" id="salesBatchConnect">다운로드 폴더 연결</button>
+                <button type="button" class="sales-upload-button secondary" id="salesBatchForget" hidden>연결 해제</button>
+              </div>
+              <dialog id="salesBatchDialog" aria-labelledby="salesBatchTitle">
+                <form>
+                  <h3 id="salesBatchTitle">발주모아 매출일 확인</h3>
+                  <p id="salesBatchTime"></p>
+                  <ul id="salesBatchFiles"></ul>
+                  <label for="salesBatchDate">매출일</label>
+                  <input type="date" id="salesBatchDate" required />
+                  <div id="salesBatchDates"></div>
+                  <p role="alert" id="salesBatchError"></p>
+                  <footer>
+                    <button class="sales-upload-button secondary" type="button" id="salesBatchSkip">이 세트 제외</button>
+                    <button class="sales-upload-button secondary" type="button" id="salesBatchLater">나중에</button>
+                    <button class="sales-upload-button" type="submit">매출 반영</button>
+                  </footer>
+                </form>
+              </dialog>
               <div class="sales-manual-form" id="salesReportManualEntryForm" hidden>
                 <div class="sales-manual-grid">
                   <label class="sales-manual-field" for="salesManualReportDate">
@@ -31347,9 +31385,8 @@ _SALES_REPORT_NAS_SCAN_LOCK = threading.Lock()
 def is_sales_automation_operator(user: dict[str, object] | None) -> bool:
     if not user:
         return False
-    username = str(user.get("username") or "").strip()
-    display_name = str(user.get("display_name") or "").strip()
-    return username == SALES_AUTOMATION_OPERATOR_NAME or display_name == SALES_AUTOMATION_OPERATOR_NAME
+    name = SALES_AUTOMATION_OPERATOR_NAME.replace(" ", "")
+    return any(str(user.get(key) or "").strip().replace(" ", "") == name for key in ("username", "display_name"))
 
 
 def sales_automation_operator_payload(settings: dict[str, object], user: dict[str, object] | None = None) -> dict[str, object]:
@@ -31995,12 +32032,15 @@ def _sales_row_sum(rows: list[dict[str, object]], key: str) -> int:
     return int(sum(_sales_report_int(row.get(key, 0)) for row in rows))
 
 
-def save_sales_report_snapshot(file_id: int, parsed: dict[str, object]) -> None:
+def save_sales_report_snapshot(
+    file_id: int, parsed: dict[str, object], *, batch_connection: sqlite3.Connection | None = None,
+) -> None:
     report_type = str(parsed.get("report_type") or "")
     report_date = str(parsed.get("report_date") or "")
     period = str(parsed.get("period") or report_date[:7] or "")
     rows = [row for row in parsed.get("rows", []) if isinstance(row, dict)]
-    connection = connect_db()
+    # A verified three-report batch owns its transaction and never replaces existing rows.
+    connection = batch_connection if batch_connection is not None else connect_db()
     try:
         if report_type == "daily":
             for row in rows:
@@ -32102,9 +32142,9 @@ def save_sales_report_snapshot(file_id: int, parsed: dict[str, object]) -> None:
                     ),
                 )
         elif report_type == "seller":
-            if report_date:
+            if report_date and batch_connection is None:
                 connection.execute("DELETE FROM sales_report_seller_rows WHERE report_date = ? AND file_id NOT IN (SELECT id FROM sales_report_uploads WHERE source_kind='toss_arrival')", (report_date,))
-            else:
+            elif not report_date:
                 connection.execute("DELETE FROM sales_report_seller_rows WHERE period = ? AND file_id NOT IN (SELECT id FROM sales_report_uploads WHERE source_kind='toss_arrival')", (period,))
             for row in rows:
                 connection.execute(
@@ -32142,9 +32182,9 @@ def save_sales_report_snapshot(file_id: int, parsed: dict[str, object]) -> None:
                     ),
                 )
         elif report_type == "supplier":
-            if report_date:
+            if report_date and batch_connection is None:
                 connection.execute("DELETE FROM sales_report_supplier_rows WHERE report_date = ?", (report_date,))
-            else:
+            elif not report_date:
                 connection.execute("DELETE FROM sales_report_supplier_rows WHERE period = ?", (period,))
             for row in rows:
                 connection.execute(
@@ -32182,14 +32222,14 @@ def save_sales_report_snapshot(file_id: int, parsed: dict[str, object]) -> None:
                     ),
                 )
         elif report_type == "product":
-            if report_date:
+            if report_date and batch_connection is None:
                 connection.execute("DELETE FROM sales_report_product_rows WHERE report_date = ? AND file_id NOT IN (SELECT id FROM sales_report_uploads WHERE source_kind='toss_arrival')", (report_date,))
-            elif period:
+            elif not report_date and period:
                 connection.execute(
                     "DELETE FROM sales_report_product_rows WHERE period = ? AND COALESCE(report_date, '') = ''",
                     (period,),
                 )
-            else:
+            elif not report_date:
                 connection.execute("DELETE FROM sales_report_product_rows WHERE file_id = ?", (file_id,))
             for row in rows:
                 connection.execute(
@@ -32224,9 +32264,11 @@ def save_sales_report_snapshot(file_id: int, parsed: dict[str, object]) -> None:
                         row.get("margin_rate", 0),
                     ),
                 )
-        connection.commit()
+        if batch_connection is None:
+            connection.commit()
     finally:
-        connection.close()
+        if batch_connection is None:
+            connection.close()
 
 
 def _sales_report_daily_public(row: sqlite3.Row | None) -> dict[str, object]:
@@ -37042,6 +37084,7 @@ def render_app_html(user: dict[str, str]) -> str:
             "username": user.get("username", ""),
             "display_name": display_name,
             "role": user.get("role", "user"),
+            "sales_automation": sales_report_enabled and is_sales_automation_operator(user),
         }, ensure_ascii=False))
         .replace("__LEAVE_NAV__", leave_nav)
         .replace("__ERP_NAV__", (
@@ -38336,10 +38379,11 @@ def create_login_session(username: str) -> str:
         connection.close()
 
 
-def current_user_from_token(token: str) -> dict[str, str] | None:
+def current_user_from_token(token: str, *, touch: bool = True) -> dict[str, str] | None:
     if not token:
         return None
-    init_db()
+    if touch:
+        init_db()
     connection = connect_db()
     try:
         row = connection.execute(
@@ -38362,12 +38406,13 @@ def current_user_from_token(token: str) -> dict[str, str] | None:
             connection.execute("DELETE FROM login_sessions WHERE token_hash = ?", (token_digest(token),))
             connection.commit()
             return None
-        next_expires_at = min(now + SESSION_IDLE_SECONDS, float(row["absolute_expires_at"]))
-        connection.execute(
-            "UPDATE login_sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?",
-            (now, next_expires_at, token_digest(token)),
-        )
-        connection.commit()
+        if touch:
+            next_expires_at = min(now + SESSION_IDLE_SECONDS, float(row["absolute_expires_at"]))
+            connection.execute(
+                "UPDATE login_sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?",
+                (now, next_expires_at, token_digest(token)),
+            )
+            connection.commit()
         return {
             "id": str(row["id"]),
             "username": row["username"],
@@ -45617,6 +45662,13 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        if self.path == "/api/sales-report-batch/access":
+            # A background folder check must not extend the user's idle session.
+            operator = current_user_from_token(self.cookie_value(SESSION_COOKIE_NAME), touch=False)
+            allowed = bool(is_sales_automation_operator(operator) and user_has_permission(operator, "sales_report_manage"))
+            self.send_json({"allowed": allowed}, status=200 if allowed else 403)
+            return
+
         user = self.current_user()
         if not user:
             if self.path.startswith("/api/"):
@@ -45857,6 +45909,14 @@ class WorkhubHandler(BaseHTTPRequestHandler):
             if not self.require_permission(user, "sales_report_manage", "매출현황"):
                 return
             self.send_json(sales_report_manual_options_payload())
+            return
+
+        if self.path == "/api/sales-report-batch":
+            if not self.require_permission(user, "sales_report_manage", "매출표 자동 감지"):
+                return
+            if not self.require_sales_automation_operator(user, "매출표 자동 감지"):
+                return
+            self.send_json(workhub_sales_batch.date_options(sys.modules[__name__]))
             return
 
         if self.path == "/api/sales-automation-settings":
@@ -47880,6 +47940,17 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                 uploaded_by = str(user.get("display_name") or user.get("username") or "")
                 save_shared_file(upload_path, original_uploaded_filename(upload_path.name), uploaded_by)
                 self.send_json({"message": "업무 파일을 저장했습니다.", "files": list_shared_files()})
+                return
+
+            if self.path == "/api/sales-report-batch":
+                if not self.require_permission(user, "sales_report_manage", "매출표 일괄 반영"):
+                    return
+                if not self.require_sales_automation_operator(user, "매출표 일괄 반영"):
+                    return
+                if int(self.headers.get("Content-Length", "0")) > workhub_sales_batch.MAX_BODY:
+                    raise ValueError("매출표 3종의 업로드 용량은 최대 30MB입니다.")
+                fields = parse_multipart(self.headers, self.rfile)
+                self.send_json(workhub_sales_batch.save(sys.modules[__name__], fields, user))
                 return
 
             fields = parse_multipart(self.headers, self.rfile)

@@ -15,11 +15,11 @@ import uuid
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 
 APP_TITLE = "(주)소일브릿지 업무자동화"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 DEFAULT_APP_URL = "https://workhub.soilbridgecorp.cloud/"
 DEFAULT_UPDATE_MANIFEST_URL = (
     "https://raw.githubusercontent.com/master-shinsunghwan/soillbridgecorp/"
@@ -597,6 +597,40 @@ def offline_html(app_url: str, message: str) -> str:
 </html>"""
 
 
+_SALES_NAME = re.compile(
+    r"Statistics_(?:Good|Sales_(?:Seller|Suppl(?:er|ier)))_\d{4}-\d{2}-\d{2}(?: ?\(\d+\))?\.xlsx?", re.I
+)
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _check_sales_operator():
+    # The JS bridge can survive navigation. Only the signed-in production operator
+    # may access local sales exports; never return session data to JavaScript.
+    if not _window or (_window.get_current_url() or "").split("?", 1)[0].split("#", 1)[0] != DEFAULT_APP_URL:
+        raise PermissionError("업무자동화 매출현황에서만 사용할 수 있습니다.")
+    token = next((c["workhub_session"].value for c in _window.get_cookies() if "workhub_session" in c), "")
+    if not token:
+        raise PermissionError("다시 로그인해 주세요.")
+    request = Request(DEFAULT_APP_URL + "api/sales-report-batch/access",
+                      headers={"Cookie": f"workhub_session={token}", "User-Agent": APP_USER_AGENT})
+    with build_opener(_NoRedirect).open(request, timeout=8) as response:
+        if response.status != 200 or json.load(response).get("allowed") is not True:
+            raise PermissionError("매출 자동 반영 권한이 없습니다.")
+
+
+def _sales_metadata(path: Path):
+    if not _SALES_NAME.fullmatch(path.name) or path.is_symlink() or not path.is_file():
+        return None
+    stat = path.stat()
+    if stat.st_nlink != 1:
+        return None
+    return {"name": path.name, "size": stat.st_size, "lastModified": stat.st_mtime_ns // 1_000_000}
+
+
 class WorkhubDesktopApi:
     def __init__(self, app_url: str):
         self.app_url = app_url
@@ -610,6 +644,57 @@ class WorkhubDesktopApi:
 
     def getDownloadSettings(self) -> dict[str, object]:
         return desktop_download_settings()
+
+    def salesFolder(self, action: str = "list", selected=None):
+        try:
+            _check_sales_operator()
+            settings = read_desktop_settings()
+            if action == "forget":
+                settings.pop("sales_folder", None)
+                write_desktop_settings(settings)
+                return {"ok": True}
+            if action == "choose":
+                import webview
+
+                chosen = _window.create_file_dialog(webview.FOLDER_DIALOG, directory=str(DEFAULT_DOWNLOAD_DIR))
+                if not chosen:
+                    return {"ok": True, "cancelled": True}
+                settings["sales_folder"] = str(Path(chosen[0] if isinstance(chosen, (tuple, list)) else chosen).resolve())
+                write_desktop_settings(settings)
+                return {"ok": True, "folder": Path(settings["sales_folder"]).name}
+            if not settings.get("sales_folder"):
+                return {"ok": True, "files": []}
+            root = Path(settings["sales_folder"])
+            if action == "read":
+                if not isinstance(selected, list) or len(selected) != 3:
+                    raise ValueError
+                result = []
+                size = 0
+                for info in selected:
+                    name = info["name"]
+                    if not _SALES_NAME.fullmatch(name):
+                        raise ValueError
+                    path = root / name
+                    if _sales_metadata(path) != info or path.resolve().parent != root:
+                        raise ValueError
+                    size += info["size"]
+                    if size >= 30 * 1024 * 1024:
+                        raise ValueError
+                    data = path.read_bytes()
+                    if len(data) != info["size"] or _sales_metadata(path) != info:
+                        raise ValueError
+                    result.append(base64.b64encode(data).decode("ascii"))
+                return {"ok": True, "content": result}
+            files = []
+            for path in root.glob("Statistics_*.xls*"):
+                info = _sales_metadata(path)
+                if info and info["lastModified"] > (time.time() - 31 * 86400) * 1000:
+                    files.append(info)
+            return {"ok": True, "folder": root.name, "files": files}
+        except (PermissionError, HTTPError):
+            return {"ok": False, "message": "매출 자동 감지 권한과 로그인 상태를 확인해 주세요."}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {"ok": False, "message": "폴더 연결, 파일 변경 여부와 용량(합계 30MB)을 확인해 주세요."}
 
     def chooseDownloadFolder(self) -> dict[str, object]:
         if _window is None:

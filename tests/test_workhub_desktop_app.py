@@ -49,6 +49,35 @@ class WorkhubDesktopAppTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"WORKHUB_DESKTOP_URL": ""}, clear=False):
             self.assertEqual(module.resolve_app_url(None), module.DEFAULT_APP_URL)
 
+    def test_sales_folder_limits_access_to_verified_exports(self) -> None:
+        module = load_desktop_module()
+        api = module.WorkhubDesktopApi(module.DEFAULT_APP_URL)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            module.DESKTOP_SETTINGS_PATH = folder / "settings.json"
+            module.write_desktop_settings({"sales_folder": tmp})
+            module._window = mock.Mock()
+            module._window.get_current_url.return_value = "https://example.test/"
+            self.assertFalse(api.salesFolder()["ok"])
+            module._window.get_current_url.return_value = module.DEFAULT_APP_URL
+            module._window.get_cookies.return_value = []
+            self.assertFalse(api.salesFolder()["ok"])
+            with mock.patch.object(module, "_check_sales_operator"):
+                for kind in ("Good", "Sales_Seller", "Sales_Suppler"):
+                    (folder / f"Statistics_{kind}_2026-12-23 (1).xls").write_bytes(b"test")
+                (folder / "private.xls").write_bytes(b"private")
+                (folder / "Statistics_Good_2026-12-23.xls.crdownload").write_bytes(b"partial")
+                items = api.salesFolder()["files"]
+                self.assertEqual(len(items), 3)
+                self.assertEqual(api.salesFolder("read", items)["content"], ["dGVzdA=="] * 3)
+                for name in ("private.xls", "../" + items[0]["name"]):
+                    self.assertFalse(api.salesFolder("read", [dict(items[0], name=name), *items[1:]])["ok"])
+                (folder / items[0]["name"]).write_bytes(b"modified")
+                self.assertFalse(api.salesFolder("read", items)["ok"])
+                api.salesFolder("forget")
+                self.assertEqual(api.salesFolder()["files"], [])
+                self.assertTrue((folder / items[0]["name"]).exists())
+
     def test_url_can_be_overridden_for_staging(self) -> None:
         module = load_desktop_module()
 
@@ -77,8 +106,8 @@ class WorkhubDesktopAppTests(unittest.TestCase):
         executable = b"MZ" + (b"WORKHUB-UPDATE" * 32)
         digest = hashlib.sha256(executable).hexdigest()
         manifest = {
-            "version": "1.1.1",
-            "url": "https://github.com/example/releases/download/desktop-v1.1.1/SoilbridgeWorkhub.exe",
+            "version": "1.2.1",
+            "url": "https://github.com/example/releases/download/desktop-v1.2.1/SoilbridgeWorkhub.exe",
             "sha256": digest,
             "size": len(executable),
             "published_at": "2026-07-16T00:00:00Z",
@@ -135,7 +164,7 @@ class WorkhubDesktopAppTests(unittest.TestCase):
             root = Path(tempdir)
             update_dir = root / "Updates"
             update_dir.mkdir()
-            staged_path = update_dir / "SoilbridgeWorkhub-1.1.1.exe"
+            staged_path = update_dir / "SoilbridgeWorkhub-1.2.1.exe"
             staged_path.write_bytes(update_bytes)
             target_path = root / "SoilbridgeWorkhub.exe"
             target_path.write_bytes(b"old")
@@ -145,7 +174,7 @@ class WorkhubDesktopAppTests(unittest.TestCase):
             module.write_json_atomic(
                 module.PENDING_UPDATE_PATH,
                 {
-                    "version": "1.1.1",
+                    "version": "1.2.1",
                     "url": "https://github.com/example/SoilbridgeWorkhub.exe",
                     "sha256": digest,
                     "size": len(update_bytes),

@@ -1,0 +1,85 @@
+#salesBatchBar:not([hidden]), #salesBatchBar strong, #salesBatchDialog footer, #salesBatchDates {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#salesBatchBar {
+  padding: 9px 12px;
+  color: #164e49;
+  background: #f1fcf8;
+  border: 1px solid #b7e5d9;
+  border-radius: 7px;
+  font-size: 13px;
+}
+#salesBatchBar strong svg { width: 17px; height: 17px; }
+#salesBatchStatus { flex: 1 1 180px; overflow-wrap: anywhere; color: #335e5b; }
+#salesBatchBadge:not([hidden]) {
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-size: 11px;
+  color: white;
+  background: #047857;
+}
+#salesBatchBar [hidden], #salesBatchBar[hidden], #salesBatchBadge[hidden], #salesBatchDialog:not([open]) { display: none; }
+#salesBatchDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(454px, calc(100% - 24px));
+  max-height: calc(100% - 32px);
+  padding: 20px;
+  box-sizing: border-box;
+  overflow: auto;
+  border: 1px solid #d1dded;
+  border-radius: 8px;
+  color: #172c48;
+  background: #fff;
+  font-size: 13px;
+  box-shadow: 0 12px 40px #0f25362e;
+}
+#salesBatchDialog::backdrop { background: #101e3761; }
+#salesBatchTitle { margin: 0; font-size: 18px; font-weight: 850; }
+#salesBatchTime { margin: 4px 0 14px; color: #51627b; }
+#salesBatchFiles { margin: 0 0 16px; padding: 0; list-style: none; font-size: 12px; }
+#salesBatchFiles li {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  padding: 8px 0;
+  border-bottom: 1px solid #e2e8f0;
+  overflow-wrap: anywhere;
+}
+#salesBatchFiles b { color: #047857; }
+#salesBatchDate {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  margin: 5px 0 9px;
+  padding: 0 10px;
+  background: #fff;
+  color: #10294c;
+  font: inherit;
+  font-weight: 750;
+  border: 1px solid #8eaddb;
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+#salesBatchDates button {
+  padding: 4px 9px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #134bad;
+  background: #eef5ff;
+  cursor: pointer;
+}
+#salesBatchDates button:hover { background: #dbeafe; }
+#salesBatchError { color: #b42318; margin: 10px 0; min-height: 18px; }
+#salesBatchDialog footer { justify-content: flex-end; }
+#salesBatchSkip { margin-right: auto; padding-inline: 4px; color: #475569; border-color: transparent; }
+#salesBatchDialog button:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 960px) {
+  #salesReportUploadCard .sales-upload-panel { grid-template-columns: 1fr; }
+  #salesReportUploadCard .sales-upload-actions { justify-content: flex-start; }
+}

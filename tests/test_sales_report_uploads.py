@@ -1896,6 +1896,7 @@ class SalesReportUploadTests(unittest.TestCase):
     def test_sales_automation_operator_is_limited_to_shin_sunghwan_manager(self) -> None:
         self.assertTrue(self.app.is_sales_automation_operator({"username": "신성환 실장", "display_name": ""}))
         self.assertTrue(self.app.is_sales_automation_operator({"username": "sunghwan", "display_name": "신성환 실장"}))
+        self.assertTrue(self.app.is_sales_automation_operator({"username": "sunghwan", "display_name": "신성환실장"}))
 
         blocked_users = [
             {"username": "admin", "display_name": "관리자", "role": "admin"},
