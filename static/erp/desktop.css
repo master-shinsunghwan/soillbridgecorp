@@ -771,6 +771,8 @@
 @media print{
  @page itemWide{size:A4 landscape;margin:10mm}
  @page itemTall{size:A4 portrait;margin:10mm}
+ html:has(#tradePreview.ledgerSummary[open]),body:has(#tradePreview.ledgerSummary[open]),#tradePreview.ledgerSummary{page:itemTall}
+ html:has(#tradePreview.ledgerSummary.landscape[open]),body:has(#tradePreview.ledgerSummary.landscape[open]),#tradePreview.ledgerSummary.landscape{page:itemWide}
  html:has(#productPreview[open]),body:has(#productPreview[open]),#productPreview{page:itemTall}
  html:has(#productPreview.landscape[open]),body:has(#productPreview.landscape[open]),#productPreview.landscape{page:itemWide}
  body:has(#productPreview[open]){height:auto;overflow:visible;display:block}

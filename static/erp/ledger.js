@@ -1621,12 +1621,40 @@ export function ledgerUI({refresh,api,openParty}) {
         ["type","거래구분 합계"],["item","품목별 거래집계"]],"detail")+
       '</select></label><label>적요 표시<select name="memoMode"><option value="fallback">품목이 없을 때만</option>'+
       '<option value="both">품목과 적요 한 줄</option><option value="hide">적요 제외</option></select></label>'+
+      '<label>인쇄 방향<select name="ledgerOrientation"><option value="portrait">세로인쇄</option><option value="landscape">가로인쇄</option></select></label>'+
       '<div><button>닫기</button><button class="primary">인쇄</button></div></div><section></section>';
     document.body.append(preview);
     const pick=preview.querySelector("select"),body=preview.querySelector("section");
     const current=[...rows].reverse();
     const title=db.parties.find(p=>p.id===view.scope);
     const memoMode=preview.querySelector('[name="memoMode"]');
+    const orientation=preview.querySelector("[name=ledgerOrientation]");
+    orientation.onchange=()=>preview.classList.toggle("landscape",orientation.value==="landscape");
+    const singleParty=title&&current.every(r=>r.party_id===title.id);
+    if(singleParty)memoMode.closest("label").insertAdjacentHTML("afterend",
+      '<label>연락처 인쇄<select name="printBookTel"><option value="">표시 안 함</option><option value="yes">전화·팩스번호 출력</option></select></label>');
+    const printBookTel=preview.querySelector("[name=printBookTel]");
+    let contact="",pending=false,failed=false,serial=0;
+    if(printBookTel)printBookTel.onchange=async()=>{
+      const turn=++serial;
+      contact="";
+      failed=false;
+      pending=!!printBookTel.value;
+      draw();
+      if(!pending)return;
+      try{
+        const info=await api({op:"party_info",actor:db.actor,party:title.id});
+        if(turn!==serial||!preview.open)return;
+        if(info.code!==title.code)throw new Error();
+        const {phone,fax}=info.contact;
+        contact=[phone&&"전화 "+phone,fax&&"팩스 "+fax].filter(Boolean).join("　");
+      }catch{
+        if(turn!==serial||!preview.open)return;
+        failed=true;
+      }
+      pending=false;
+      draw();
+    };
     const controls=preview.querySelector(".buttons");
     const close=controls.querySelector("button");
     close.insertAdjacentHTML("afterend",'<button type="button" data-xlsx>엑셀 저장</button>');
@@ -1640,10 +1668,13 @@ export function ledgerUI({refresh,api,openParty}) {
       memoMode.disabled=!detail;
       const {filtered,condition}=categories();
       const data=item?filtered.filter(r=>products.has(r.sku_id)):filtered;
-      download.disabled=!data.length||data.length>300||!(detail||simple);
+      download.disabled=pending||!data.length||data.length>300||!(detail||simple);
       progress.textContent=!(detail||simple)?"엑셀 저장은 자세히·간단히 양식에서 지원합니다.":
         data.length>300?"엑셀은 300건까지 지원합니다. 조회 기간이나 범주를 좁혀 주세요.":
         "엑셀은 선택한 양식의 거래 내역만 저장합니다. 누계 제외 · 최대 300건";
+      if(pending)progress.textContent="거래처 연락처 조회 중…";
+      else if(failed)progress.textContent="연락처 조회 실패 · 표시 안 함을 선택하거나 다시 조회하세요.";
+      else if(printBookTel?.value)progress.textContent+=contact?" · 연락처는 인쇄에만 포함됩니다.":" · 등록된 전화·팩스번호가 없습니다.";
       download.onclick=async()=>{
         const enabled=[...controls.querySelectorAll("select:enabled,button:enabled")];
         for(const el of enabled)el.disabled=true;
@@ -1655,7 +1686,7 @@ export function ledgerUI({refresh,api,openParty}) {
         }catch(err){progress.textContent=err.message;}
         finally{for(const el of enabled)el.disabled=false;}
       };
-      preview.querySelector(".primary").disabled=!data.length;
+      preview.querySelector(".primary").disabled=!data.length||pending||failed;
       const totals=data.reduce((t,r)=>[t[0]+BigInt(r.ar),t[1]+BigInt(r.ap)],[0n,0n]);
       let columns,lines=[];
       const row=values=>reportRow(values,columns);
@@ -1690,7 +1721,7 @@ export function ledgerUI({refresh,api,openParty}) {
         esc(title?partyLabel(title):"전체 거래처")+"　"+esc(view.from||current[0].effective_on)+" ~ "+
         esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+data.length+"건 · 원"+
         (item?" · 품목코드가 있는 전표만 집계":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
-        condition+"</p><div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
+        condition+"</p>"+(contact?"<p>"+esc(contact)+"</p>":"")+"<div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
         "</thead><tbody>"+lines.join("")+"</tbody></table></div><p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>";
     }
     pick.onchange=draw;
