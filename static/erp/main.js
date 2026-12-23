@@ -260,7 +260,7 @@ function detail(r) {
     if(active==="products"){
       const p=profileOf(r);
       if(p.revision)desc=info(["품목별칭 "+(p.alias||"—"),"브랜드명 "+(p.brand||"—"),
-        "표준수량 "+(p.quantity==null?"—":fmt(p.quantity)+s.unit),
+        "표준수량 "+(p.quantity==null?"—":fmt(p.quantity)+s.unit),...(p.exclude_report?["품목리스트 미출력"]:[]),
         ...(db.finance?["매입단가 "+(p.purchase_price==null?"—":fmt(p.purchase_price)+"원")]:[])].join("　·　"))+desc;
       const edit=can("sku")?button("품목 복사",'data-sku-mode="copy"')+button("창고 추가",'data-sku-mode="warehouse"'):"";
       const compare=db.finance?button("등급가 비교","data-rank-preview"):"";
@@ -604,6 +604,7 @@ function openEntry(op,skuMode){
     html="<p>"+escapeHTML(s.code+" · "+s.name+" / "+s.unit)+"</p>"+
       input("alias","품목별칭",p.alias,"text",80,false)+input("brand","브랜드명",p.brand,"text",80,false)+
       input("qty","표준수량",p.quantity,"number",8,false)+input("price","매입단가 (원)",p.purchase_price,"number",12,false)+
+      `<label class="lossConfirm"><input type="checkbox" name="excludeReport" ${p.exclude_report?"checked":""}>품목리스트 인쇄 시 기본 제외</label>`+
       button("매출 1~8등급가 비교","data-rank-all")+
       "<p>전 창고 공통 기준입니다. 비운 항목은 지워집니다. 전용품목장과 기존 전표, 실재고에는 영향을 주지 않습니다.</p>";
   }
@@ -818,6 +819,7 @@ $("entry").onsubmit=async e=>{
     }
   }
   if(data.op==="item_profile"){
+    data.excludeReport=e.target.elements.excludeReport.checked;
     for(const k of ["qty","price"])data[k]=data[k]===""?null:Number(data[k]);
   }else for(const k of ["safety","qty","target"]) if(k in data)data[k]=Number(data[k]);
   $("save").disabled=$("dismiss").disabled=true;

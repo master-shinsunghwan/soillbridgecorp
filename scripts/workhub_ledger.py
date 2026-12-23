@@ -346,12 +346,16 @@ def save_item_profile(db, uid, data):
               None if data["qty"] is None else number(data),
               None if data["price"] is None else money(data, "price"))
     get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (sku,))
-    previous = db.execute("""SELECT * FROM erp.item_profile WHERE sku_id=%s
-        ORDER BY revision DESC LIMIT 1""", (sku,)).fetchone()
+    previous = db.execute("""SELECT i.*,coalesce(a.payload->'excludeReport'='true'::jsonb,false) AS exclude_report
+        FROM erp.item_profile i JOIN erp.action a ON a.id=i.id WHERE i.sku_id=%s
+        ORDER BY i.revision DESC LIMIT 1""", (sku,)).fetchone()
     if version != (previous["revision"] if previous else 0):
         raise Invalid("다른 사용자가 품목 기본정보를 변경했습니다. 다시 조회하세요.")
     old = (previous["alias"], previous["brand"], previous["quantity"], previous["purchase_price"]) if previous else ("", "", None, None)
-    if values == old:
+    excluded = previous["exclude_report"] if previous else False
+    if type(data.get("excludeReport", False)) is not bool or (excluded and "excludeReport" not in data):
+        raise Invalid("보고서 출력 설정을 확인하세요. 화면을 새로고침하세요.")
+    if values == old and data.get("excludeReport", False) == excluded:
         raise Invalid("변경한 내용이 없습니다.")
     db.execute("""INSERT INTO erp.item_profile(id,sku_id,revision,alias,brand,quantity,purchase_price)
         VALUES (%s,%s,%s,%s,%s,%s,%s)""", (uid, sku, version+1, *values))

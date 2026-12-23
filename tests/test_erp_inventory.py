@@ -1210,6 +1210,16 @@ class Inventory(unittest.TestCase):
         self.write("item_profile", sku=sku, revision=2, alias="", brand="", qty=None, price=None)
         self.assertIsNone(current(full)["purchase_price"])
         self.assertEqual(current(full)["revision"],3)
+        self.assertFalse(current(full)["exclude_report"])
+        cleared = dict(sku=sku, revision=3, alias="", brand="", qty=None, price=None)
+        with self.assertRaises(erp.Invalid):
+            self.write("item_profile", **cleared, excludeReport="yes")
+        self.write("item_profile", **cleared, excludeReport=True)
+        self.assertTrue(current(["erp_view"])["exclude_report"])
+        with self.assertRaises(erp.Invalid):
+            self.write("item_profile", **dict(cleared, revision=4, alias="변경"))
+        self.write("item_profile", **dict(cleared, revision=4), excludeReport=False)
+        self.assertFalse(current(full)["exclude_report"])
 
     def test_private_item_terms(self):
         self.assertEqual(erp.OPERATIONS["private_item"], "erp_finance_write")

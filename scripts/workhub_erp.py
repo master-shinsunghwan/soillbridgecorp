@@ -163,8 +163,9 @@ def snapshot(db, permissions=("erp_view",)):
         **workhub_stock.live(db),
         "itemProfiles": db.execute("""SELECT DISTINCT ON (i.sku_id)
             s.code,i.revision,i.alias,i.brand,i.quantity,
+            coalesce(a.payload->'excludeReport'='true'::jsonb,false) AS exclude_report,
             CASE WHEN %s THEN i.purchase_price END AS purchase_price
-            FROM erp.item_profile i JOIN erp.sku s ON s.id=i.sku_id
+            FROM erp.item_profile i JOIN erp.sku s ON s.id=i.sku_id JOIN erp.action a ON a.id=i.id
             ORDER BY i.sku_id,i.revision DESC""", ("erp_finance_view" in permissions,)).fetchall(),
         "orders": db.execute("""
             SELECT r.*,p.name AS party FROM erp.reservation r
