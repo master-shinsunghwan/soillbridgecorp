@@ -15,7 +15,8 @@ STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx", "mov
 LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "renew_items",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips",
-           "private_item", "private_book", "item_profile", "party_profile", "copy_party", "book_profile", "grade_settings"}
+           "private_item", "private_book", "item_profile", "party_profile", "copy_party", "book_profile", "grade_settings",
+           "slip_category"}
 OPERATIONS = {
     **dict.fromkeys(LEDGER_READ, "erp_finance_view"),
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
@@ -215,6 +216,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         db.execute("SELECT pg_advisory_xact_lock(14001, 4)")
     if op == "grade_settings":
         db.execute("SELECT pg_advisory_xact_lock(14001, 6)")
+    if op == "slip_category" or (op == "draft" and data.get("slipCategory")):
+        db.execute("SELECT pg_advisory_xact_lock(14001, 7)")
     if op in ("private_book", "private_item", "renew_items") or (op == "draft" and "privateBasis" in data):
         db.execute("SELECT pg_advisory_xact_lock(14001, 5)")
     new = db.execute("""

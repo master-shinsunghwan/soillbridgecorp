@@ -556,8 +556,47 @@ def save_private_item(db, uid, data):
         (uid, party, side, sku, version+1, alias, qty, price, active))
 
 
+def slip_categories(db, skip=None):
+    # Each draft references an exact revision, so renaming never rewrites old vouchers.
+    rows = db.execute("""SELECT id::text AS id,coalesce(payload->>'category',id::text) AS category,
+        payload->>'name' AS name,payload->>'note' AS note,payload->>'kind' AS kind,
+        (payload->>'revision')::int+1 AS revision,(payload->>'retired')::boolean AS retired
+        FROM erp.action WHERE operation='slip_category' AND (%s::uuid IS NULL OR id<>%s)
+        ORDER BY revision, id""", (skip,skip)).fetchall()
+    return {row["category"]:row for row in rows}, {row["id"]:row for row in rows}
+
+
+def validate_slip_category(db, uid, data):
+    revision = number(data, "revision", 0)
+    kind, retired = data.get("kind"), data.get("retired")
+    name, note = text(data, "name", 40), text(data, "note", 160, optional=True)
+    if kind not in ("memo", "budget") or type(retired) is not bool or (name,note) != (data["name"],data.get("note")):
+        raise Invalid("적요구분·범주명·범주비고를 확인하세요.")
+    current, _ = slip_categories(db, uid)
+    key = str(ident(data, "category")) if revision else str(uid)
+    old = current.get(key)
+    if revision:
+        if not old or old["revision"] != revision or key != data["category"]:
+            raise Invalid("다른 사용자가 범주를 수정했습니다. 다시 조회하세요.")
+        if old["kind"] != kind:
+            raise Invalid("등록된 범주의 적요구분을 변경할 수 없습니다.")
+        if (old["name"],old["note"],old["retired"]) == (name,note,retired):
+            raise Invalid("변경한 내용이 없습니다.")
+    elif retired or "category" in data:
+        raise Invalid("새 범주의 등록 정보를 확인하세요.")
+    if any(k != key and r["kind"] == kind and r["name"].casefold() == name.casefold()
+           for k,r in current.items()):
+        raise Invalid("같은 구분에 동일한 범주명이 있습니다.")
+
+
 def draft(db, uid, data, receipt_group=None):
     kind = text(data, "kind")
+    if "slipCategory" in data and data["slipCategory"] != "":
+        version = str(ident(data,"slipCategory"))
+        latest, _ = slip_categories(db)
+        if version != data["slipCategory"] or not any(
+                row["id"] == version and not row["retired"] for row in latest.values()):
+            raise Invalid("거래범주가 변경되었습니다. 다시 조회하세요.")
     if kind not in TRADES | CASH | TARGET.keys():
         raise Invalid("지원하지 않는 거래 구분입니다.")
     mode = data.get("returnMode") or None
@@ -903,6 +942,8 @@ def apply(db, uid, data, *, stock_allowed=True):
         save_item_profile(db, uid, data)
     elif op == "grade_settings":
         validate_grade_settings(db, uid, data)
+    elif op == "slip_category":
+        validate_slip_category(db, uid, data)
     elif op == "book_profile":
         validate_book_profile(db, uid, data)
     elif op == "collection_plan":
@@ -1162,6 +1203,7 @@ def read(db):
                a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
+               CASE WHEN a.operation='draft' THEN a.payload->>'slipCategory' END AS category_version,
                a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,
                row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id) AS price_order
         FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id
@@ -1174,7 +1216,11 @@ def read(db):
         WHERE e.state<>'discarded' ORDER BY e.serial DESC""").fetchall()
     anchors = {e["balju_link"]: e for e in entries if e["balju_link"] and e["balju_line"]}
     groups = {e["receipt_group"]: e["bank_ref"] for e in entries if e["receipt_group"] and e["bank_ref"]}
+    categories, versions = slip_categories(db)
     for entry in entries:
+        category = versions.get(entry.pop("category_version"))
+        if category:
+            entry["slip_category"] = {k:category[k] for k in ("category","name","kind")}
         if entry["receipt_group"]:
             entry["bank_ref"] = groups[entry["receipt_group"]]
         if entry["balju_link"]:
@@ -1212,4 +1258,5 @@ def read(db):
     return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms, "plans": plans,
             "revisions": revisions, "privateItems": private_items, "privateBooks": private_settings,
             "partyGrades": {str(r["party_id"]): r["grade"] for r in grades if r["grade"]},
+            "slipCategories": sorted(categories.values(),key=lambda r:(r["kind"],r["name"])),
             "gradeSettings": grade_settings(db)}

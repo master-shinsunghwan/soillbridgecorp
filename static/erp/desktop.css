@@ -551,6 +551,16 @@
  #tradePreview.dailyReport p{color:black;font-size:9pt}
 }
 #dayPick{color:var(--green);font-weight:700}
+#slipCategories [hidden]{display:none}
+#slipCategories .pickerList button{gap:8px;align-items:center}
+#slipCategories .pickerList span:last-child{flex:none;color:var(--green)}
+#slipCategories .pickerList small{display:block;color:var(--muted);margin-top:4px}
+#slipCategories form>label{display:grid;grid-template-columns:76px minmax(0,1fr);margin:12px 16px;align-items:center}
+#slipCategories form :is(input,select){width:100%;min-width:0}
+#slipCategories form [data-retire]{grid-template-columns:auto 1fr;gap:8px}
+#slipCategories form input[type=checkbox]{width:18px;height:18px;min-height:0}
+#slipCategories form>small,#slipCategories [role=alert]{display:block;margin:12px 16px;line-height:1.5}
+#slipCategories [role=alert]{color:var(--red)}
 #balanceCheck{width:min(910px,96vw)}
 #balanceCheck .pickerFields{gap:6px}
 #balanceCheck .pickerFields select{flex:1;min-width:0}

@@ -814,6 +814,104 @@ function balanceCheck(db,api,cash,scope){
   run(pick.value);
 }
 
+const categoryKind=kind=>kind==="budget"?"예산범주":"적요범주";
+const categoryLabel=r=>r?categoryKind(r.kind)+" · "+r.name:"";
+
+function categoryRegister(db,api,refresh){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog"),write=db.permissions.includes("erp_finance_write");
+  modal.id="slipCategories";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","거래범주");
+  modal.innerHTML=`<h2>거래범주</h2>
+    <div class="pickerFields"><select aria-label="적요구분"><option value="memo">적요범주</option>
+    <option value="budget">예산범주</option></select><input type="search" aria-label="범주 검색" placeholder="범주명 · 비고 검색"></div>
+    <p role="status"></p><div class="pickerList"></div>
+    <div class="buttons"><button type="button" data-close>닫기</button>
+    ${write?'<button type="button" data-add class="primary">범주 추가</button>':""}</div>
+    <form hidden><label>적요구분<select name="kind"><option value="memo">적요범주</option>
+      <option value="budget">예산범주</option></select></label>
+    <label>범주명<input name="name" required maxlength="40"></label>
+    <label>범주비고<input name="note" maxlength="160"></label>
+    <label data-retire><input type="checkbox" name="retired">사용 중지</label>
+    <small>변경 전 전표에는 등록 당시 범주명이 유지됩니다.</small>
+    <div role="alert"></div><div class="buttons"><button type="button" data-back>취소</button>
+    <button type="submit" class="primary">저장</button></div></form>`;
+  const filter=modal.querySelector(".pickerFields"),type=filter.querySelector("select"),query=filter.querySelector("input");
+  const list=modal.querySelector(".pickerList"),status=modal.querySelector("[role=status]");
+  const buttons=modal.querySelector(".buttons"),form=modal.querySelector("form"),f=form.elements;
+  const error=form.querySelector("[role=alert]"),back=form.querySelector("[data-back]");
+  let selected,request,saving=false;
+  function draw(){
+    const matches=ledgerMatcher(query.value,"contains");
+    const rows=(db.finance.slipCategories||[]).filter(r=>r.kind===type.value&&matches([r.name,r.note]));
+    status.textContent=categoryKind(type.value)+" "+rows.length+"건 · 사용 중인 범주만 전표에서 선택할 수 있습니다.";
+    list.replaceChildren();
+    for(const row of rows){
+      const line=document.createElement("button");
+      line.type="button";
+      line.innerHTML=`<span><strong>${esc(row.name)}</strong><small>${esc(row.note)}</small></span>
+        <span>${row.retired?"사용 중지":"사용 중"}${write?" · 수정":""}</span>`;
+      line.disabled=!write;
+      if(write)line.onclick=()=>edit(row);
+      list.append(line);
+    }
+  }
+  function edit(row){
+    if(!write)return;
+    selected=row;
+    request=requestKey();
+    error.textContent="";
+    filter.hidden=list.hidden=status.hidden=buttons.hidden=true;
+    form.hidden=false;
+    f.kind.value=type.value;
+    f.kind.disabled=!!row;
+    f.name.value=row?.name||"";
+    f.note.value=row?.note||"";
+    f.retired.checked=!!row?.retired;
+    f.retired.parentElement.hidden=!row;
+    modal.querySelector("h2").textContent=categoryKind(type.value)+(row?" 수정":" 추가");
+    f.name.focus();
+  }
+  f.kind.onchange=()=>modal.querySelector("h2").textContent=categoryKind(f.kind.value)+" 추가";
+  f.name.onchange=()=>{if(!f.note.value.trim())f.note.value=f.name.value.trim();};
+  back.onclick=()=>{
+    if(saving)return;
+    form.hidden=true;
+    filter.hidden=list.hidden=status.hidden=buttons.hidden=false;
+    modal.querySelector("h2").textContent="거래범주";
+    query.focus();
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(saving||!write||form.hidden)return;
+    const data={op:"slip_category",actor:db.actor,request,kind:f.kind.value,name:f.name.value.trim(),
+      note:f.note.value.trim(),retired:f.retired.checked,revision:selected?.revision||0};
+    if(selected)data.category=selected.category;
+    if(!data.name){error.textContent="범주명을 입력하세요.";return;}
+    saving=true;
+    for(const el of f)el.disabled=true;
+    try{
+      await api(data);
+      modal.close();
+      await refresh("거래범주 저장 완료");
+    }catch(err){
+      for(const el of f)el.disabled=false;
+      f.kind.disabled=!!selected;
+      error.textContent=err.message;
+    }finally{saving=false;}
+  };
+  query.oninput=draw;
+  type.onchange=draw;
+  buttons.querySelector("[data-close]").onclick=()=>modal.close();
+  if(write)buttons.querySelector("[data-add]").onclick=()=>edit(null);
+  modal.oncancel=e=>{if(!form.hidden){e.preventDefault();back.click();}};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  draw();
+  modal.showModal();
+}
+
 function balancePreview(db,records,cashView,view){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
@@ -1275,7 +1373,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
         ${btn("findDate","자료일자 찾기")}
-        ${btn("balanceCheck","잔액 계산")}
+        ${btn("balanceCheck","잔액 계산")}${btn("categories","거래범주")}
         ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}
         ${btn("inOutStatus","입출현황")}${btn("bookSummary",isCash()?"장부 잔액표":"거래처 현황")}${isCash()?"":btn("privateItems","전용품목대장")}${btn("discarded","폐기 초안 조회")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       ${!isCash()&&canWrite()?'<div class="period">'+btn("purchase","매입")+btn("sale","매출")+
@@ -1324,7 +1422,7 @@ export function ledgerUI({refresh,api,openParty}) {
     rows=source.filter(r=>
       matchesColumns(cells(r),view.filters)&&
       (!view.from||r.effective_on>=view.from)&&(!view.to||r.effective_on<=view.to)&&
-      [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,r.booking_batch,products.get(r.sku_id)]
+      [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,r.booking_batch,categoryLabel(r.slip_category),products.get(r.sku_id)]
         .some(v=>v?.toLowerCase().includes(q)));
     const sum=fn=>money(rows.reduce((s,r)=>s+BigInt(fn(r)),0n));
     const sumBy=(a,b)=>sum(r=>sign(r)*r.gross*(r.kind===a?1:r.kind===b?-1:0));
@@ -1407,7 +1505,7 @@ export function ledgerUI({refresh,api,openParty}) {
       [view.drafts?"확정 시 재고":"재고",!r.book_id&&movement(r,r.factor===-1)],
       ["이전 단가",r.sku_id&&trades.includes(r.kind)&&priceInfo(previousPrice(r),r.price)],
       ["전용품목",r.private_basis&&"초안 작성 시 전용 수량·단가 적용"],
-      ["거래일",r.trade_date],["적요",r.memo],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
+      ["거래일",r.trade_date],["적요",r.memo],["거래범주",categoryLabel(r.slip_category)],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
       ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
       ["공급가 계산",!r.book_id&&!r.credit_source_id&&money(r.quantity)+" × "+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
       ["반품 처리",r.return_mode&&modeName(r)+" "+money(r.credit_amount)+"원"],
@@ -1625,6 +1723,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(op==="discarded")return discardedPreview(db,api);
     if(op==="bookSummary")return balancePreview(db,all,isCash(),view);
     if(op==="balanceCheck")return balanceCheck(db,api,isCash(),view.scope);
+    if(op==="categories")return categoryRegister(db,api,refresh);
     if(op==="inOutStatus")return inOutStatus(db,view,isCash()?"cash":"party");
     if(op==="printLedger"&&!isCash())return printLedger();
     if(op==="printCash"&&isCash()){
@@ -1720,6 +1819,11 @@ export function ledgerUI({refresh,api,openParty}) {
           '<button type="button" id="findItem">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
       if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
       html+=field("reference","전표번호")+field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
+      if(!source&&!shipment){
+        const groups=(db.finance.slipCategories||[]).filter(c=>!c.retired);
+        if(groups.length)html+='<label>거래범주<select name="slipCategory"><option value="">지정 안 함</option>'+
+          opts(groups.map(c=>[c.id,categoryLabel(c)]))+'</select></label>';
+      }
       if(needsBook) html+=field("price","금액 (원)","number",connected?r.remaining:"");
       else {
         html+=field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+field("price","단가 (세별도)","number",connected?r.price:"")+
@@ -1736,6 +1840,7 @@ export function ledgerUI({refresh,api,openParty}) {
       payload.entry=r.id;
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
+        ${r.slip_category?`<p>거래범주　${esc(categoryLabel(r.slip_category))}</p>`:""}
         <p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`;
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
       if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · 입출금 별도 처리</p>";

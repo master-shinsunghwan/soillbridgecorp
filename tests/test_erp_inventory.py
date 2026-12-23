@@ -833,6 +833,44 @@ class Inventory(unittest.TestCase):
             self.write("post", entry=key)
         return key
 
+    def test_slip_categories(self):
+        self.assertEqual(erp.OPERATIONS["slip_category"], "erp_finance_write")
+        key, name = str(uuid4()), uuid4().hex[:10]
+        base = dict(kind="memo", name=name, note="운반비", revision=0, retired=False)
+        for bad in (dict(name=" "),dict(kind="none"),dict(retired=1),dict(revision=1),
+                    dict(category=key),dict(retired=True),dict(note="가"*161)):
+            with self.assertRaises(erp.Invalid):
+                self.write("slip_category", **dict(base,**bad))
+        self.write("slip_category", request=key, **base)
+        self.assertTrue(self.write("slip_category", request=key, **base)["duplicate"])
+        with self.assertRaises(erp.Invalid):
+            self.write("slip_category", **dict(base,name=name.upper()))
+        self.write("slip_category", **dict(base,kind="budget"))
+        self.assertNotIn("slipCategories",self.state())
+        ref = self.entry("sale",slipCategory=key)
+        data = dict(base,category=key,revision=1,name="수정"+name)
+        for bad in (dict(kind="budget"),dict(name=name),dict(category=str(uuid4()))):
+            with self.assertRaises(erp.Invalid):
+                self.write("slip_category", **dict(data,**bad))
+        edit = str(uuid4())
+        self.write("slip_category",request=edit,**data)
+        with self.assertRaises(erp.Invalid):
+            self.write("slip_category",**data)
+        state = self.ledger_state()
+        entry = next(e for e in state["entries"] if str(e["id"])==ref)
+        self.assertEqual(entry["slip_category"],dict(category=key,name=name,kind="memo"))
+        self.assertEqual(next(c for c in state["slipCategories"] if c["category"]==key)["id"],edit)
+        for bad in (key,None,False,str(uuid4())):
+            with self.assertRaises(erp.Invalid):
+                self.entry("purchase",post=False,slipCategory=bad)
+        self.entry("purchase",post=False,slipCategory=edit)
+        stop = str(uuid4())
+        self.write("slip_category",request=stop,**dict(data,revision=2,retired=True))
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale",post=False,slipCategory=stop)
+        self.write("slip_category",**dict(data,revision=3))
+        self.quantity(100,0,0,100)
+
     def test_copy_selection_to_drafts(self):
         sale = self.entry("sale")
         expense = self.entry("expense", book=self.book(), price=300)
