@@ -16,6 +16,64 @@ function input(parent,title,limit){
   return field;
 }
 
+export function statementEmailCheck(sender,first,second,resend){
+  const from=sender.trim(),to=first.trim(),other=second.trim();
+  if(resend&&!to)return {field:1,error:"재발송은 수신 이메일 1이 필요합니다."};
+  if(!to&&!other)return {field:1,error:"수신 이메일을 하나 이상 입력하세요."};
+  if(!resend&&!from)return {field:0,error:"공급자 이메일을 입력하세요."};
+  const addresses=[from,to,...(resend?[]:[other])];
+  const field=addresses.findIndex(address=>address&&!/^[^@\s,;<>]+@[^@\s.,;<>]+(?:\.[^@\s.,;<>]+)+$/u.test(address));
+  if(field>=0)return {field,error:["공급자 이메일","수신 이메일 1","수신 이메일 2"][field]+" 형식을 확인하세요."};
+  return {message:resend?"재발송 주소 확인 완료 · 수신 이메일 1만 사용합니다.":
+    "최초 발송 주소 확인 완료 · 수신 주소 "+[to,other].filter(Boolean).length+"개"};
+}
+
+function emailReview(parent,doc,api,actor){
+  const panel=add(parent,"details","","docEmailReview");
+  add(panel,"summary","이메일 주소 확인");
+  add(panel,"small","입력한 주소는 이 화면에서만 확인합니다. 저장하거나 발송하지 않습니다.");
+  const fields=["공급자 이메일","수신 이메일 1","수신 이메일 2"].map(label=>{
+    const field=input(panel,label,150);
+    field.type="email";
+    field.autocomplete="off";
+    return field;
+  });
+  const load=add(panel,"button","거래처 이메일 불러오기");
+  const actions=add(panel,"div","","docActions");
+  const result=add(panel,"p");
+  result.setAttribute("role","status");
+  const show=(message,error=false)=>{
+    result.className=error?"baljuWarning":"";
+    result.textContent=message;
+  };
+  panel.oninput=()=>show("");
+  load.onclick=async()=>{
+    if(fields[1].value.trim()){
+      show("기존 수신 이메일 1을 지운 뒤 불러오세요.",true);
+      return;
+    }
+    load.disabled=true;
+    show("거래처 이메일 조회 중");
+    try{
+      const info=await api({op:"party_info",actor,party:doc.party});
+      if(!panel.isConnected)return;
+      if(info.code!==doc.code)throw Error();
+      if(fields[1].value.trim())return;
+      if(!info.contact.email)return show("거래처에 등록된 이메일이 없습니다.",true);
+      fields[1].value=info.contact.email;
+      show("수신 이메일 1에 거래처 주소를 불러왔습니다.");
+    }catch{show("거래처 이메일을 확인할 수 없습니다.",true);}
+    finally{load.disabled=false;}
+  };
+  for(const resend of [false,true]){
+    add(actions,"button",resend?"재발송 확인":"최초 발송 확인").onclick=()=>{
+      const check=statementEmailCheck(...fields.map(field=>field.value),resend);
+      show(check.error||check.message,!!check.error);
+      if(check.error)fields[check.field].focus();
+    };
+  }
+}
+
 export function message(doc,channel){
   const sales=doc.kind==="sales";
   const title=titles[doc.kind];
@@ -168,6 +226,9 @@ export function documents(db,view,api){
       events.replaceChildren();
       copy.textContent=message(doc,channel.value);
       const log=(revision?.previews||[]).filter(e=>e.channel===channel.value);
+      if(write&&doc.kind==="sales"&&channel.value==="email"&&(!revision||recent)){
+        emailReview(events,doc,api,db.actor);
+      }
       if(recent&&write){
         const reason=log.length?input(events,"재발송 검토 사유 (필수)",160):null;
         add(events,"button",log.length?"재발송 미리보기 기록":"발송 미리보기 기록").onclick=()=>run(async()=>{

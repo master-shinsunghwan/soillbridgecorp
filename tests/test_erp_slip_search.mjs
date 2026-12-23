@@ -1,4 +1,17 @@
 import assert from "node:assert/strict";
+import {statementEmailCheck} from "../static/erp/documents.js";
+{
+  const from="sender@example.test",to="buyer@example.test";
+  assert.equal(statementEmailCheck(""," ",to,false).field,0);
+  assert.equal(statementEmailCheck(from,""," ",false).field,1);
+  assert.ok(statementEmailCheck(from,"",to,false).message);
+  assert.equal(statementEmailCheck(from,"",to,true).field,1);
+  assert.equal(statementEmailCheck(from,to,"invalid",false).field,2);
+  assert.ok(statementEmailCheck(from,to,"invalid",true).message);
+  assert.equal(statementEmailCheck(from,"invalid",to,true).field,1);
+  assert.ok(statementEmailCheck(from,to,"second@example.test",false).message);
+  console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
+}
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";

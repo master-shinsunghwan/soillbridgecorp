@@ -1,3 +1,9 @@
+#docsBody .docEmailReview{margin:10px 0;padding:10px;background:var(--surface);border:1px solid var(--line)}
+#docsBody .docEmailReview summary{cursor:pointer;color:var(--green);font-weight:600}
+#docsBody .docEmailReview input{width:100%;min-width:0}
+#docsBody .docEmailReview .docActions button{flex:1 1 auto;width:auto}
+#docsBody .docEmailReview p{margin:8px 0 0;font-size:13px}
+#docsBody .docEmailReview p:empty{display:none}
 #docsDialog{width:min(1200px,96vw);line-height:1.5}
 #docsDialog section{padding:14px 18px;overflow-wrap:anywhere}
 #docsDialog .buttons{position:sticky;bottom:0}
