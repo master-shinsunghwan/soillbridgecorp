@@ -3,7 +3,8 @@ import {openClosing} from "./closing.js";
 import {statement} from "./reports.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
-import {bankUI,outstanding,openTrades} from "./bank.js";
+import {bankUI,openTrades} from "./bank.js";
+import {needsReview,outstanding,planEditor} from "./receivables.js";
 import {paymentTerms,reminders} from "./collections.js";
 
 const kinds = {
@@ -86,14 +87,17 @@ export function ledgerUI({refresh,api,openParty}) {
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
         ${btn("reset","초기화")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       <button class="dueAlert" data-fin="alerts" hidden></button>
+      <button class="dueAlert" data-fin="payAlerts" hidden></button>
       <div id="totals"></div><div id="finList"></div><section id="finDetail"></section>`;
     if(!isCash()){
-      const today=db.asOf.slice(0,10),alert=area.querySelector(".dueAlert");
-      const due=reminders(openTrades(db.finance.entries,today),db.finance.terms,today)
-        .filter(r=>r.kind==="sale"&&["late","today","soon"].includes(r.state));
-      if(due.length){
+      const today=db.asOf.slice(0,10);
+      const pending=reminders(openTrades(db.finance.entries,today),db.finance.terms,today);
+      for(const [kind,key,name] of [["sale","alerts","미수"],["purchase","payAlerts","미지급"]]){
+        const alert=area.querySelector("[data-fin="+key+"]");
+        const due=pending.filter(r=>r.kind===kind&&["late","today","soon"].includes(r.state));
+        if(!due.length)continue;
         const count=state=>due.filter(r=>r.state===state).length;
-        alert.textContent="전체 미수 알림　기한 경과 "+count("late")+"건　오늘 "+count("today")+
+        alert.textContent="전체 "+name+" 알림　기한 경과 "+count("late")+"건　오늘 "+count("today")+
           "건　7일 이내 "+count("soon")+"건　합계 "+money(due.reduce((n,r)=>n+BigInt(r.remaining),0n))+"원　내역 보기";
         alert.hidden=false;
       }
@@ -195,9 +199,17 @@ export function ledgerUI({refresh,api,openParty}) {
           btn("settle",r.kind==="sale"?"수금 등록":"지급 등록",true);
       }
     }
+    const links=db.finance.entries.filter(e=>e.target_id===r.id&&!e.reversal_id);
+    const plan=db.finance.plans?.find(p=>p.entry_id===r.id);
+    if(!isCash()&&(r.remaining>0||plan)){
+      actions=btn("plan",r.remaining>0&&canWrite()?(r.kind==="sale"?"수금 약속":"지급 예정"):"일정 이력")+actions;
+      if(plan?.amount&&r.remaining>0){
+        const draft=links.reduce((n,e)=>e.state==="draft"?n+BigInt(e.gross):n,0n);
+        lines.push(["등록 일정",needsReview(plan,r.remaining,draft)?"잔액 재확인":plan.planned_on+" · "+money(plan.amount)+"원"]);
+      }
+    }
     if(r.kind==="sale"&&r.state==="posted"&&!r.reversal_id)actions=btn("statement","거래명세서 보기")+actions;
     if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
-    const links=db.finance.entries.filter(e=>e.target_id===r.id&&!e.reversal_id);
     out.innerHTML=`<div class="summary"><strong>${esc(r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <b>${money(sign(r)*r.gross)}원</b></div>
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>
@@ -238,9 +250,10 @@ export function ledgerUI({refresh,api,openParty}) {
       if(!books.length){$("notice").textContent="입출금 장부를 먼저 등록하세요.";return;}
       return bank(view.scope);
     }
-    if(op==="outstanding")return outstanding(db,focusEntry);
+    if(op==="outstanding")return outstanding(()=>db,focusEntry,api,refresh);
+    if(op==="plan"&&selected)return planEditor(db,selected,api,refresh);
     if(op==="documents")return documents(db,view,api);
-    if(op==="alerts")return outstanding(db,focusEntry,true);
+    if(op==="alerts"||op==="payAlerts")return outstanding(()=>db,focusEntry,api,refresh,op==="alerts"?"sale":"purchase");
     if(op==="balju")return balju.open();
     if(op==="compare")return openComparison();
     if(op==="statement")return statement(db,selected,api,refresh);

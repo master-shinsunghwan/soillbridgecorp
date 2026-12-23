@@ -21,7 +21,7 @@ def provision(db, role, password):
         "GRANT SELECT ON ALL TABLES IN SCHEMA erp TO {}",
         "GRANT INSERT ON erp.action,erp.party,erp.sku,erp.stock_key,erp.stock_hold,erp.reservation,"
         "erp.stock_move,erp.cash_book,erp.ledger_entry,erp.statement_revision,erp.payment_terms,"
-        "erp.party_document,erp.message_preview,erp.stock_report TO {}",
+        "erp.party_document,erp.message_preview,erp.stock_report,erp.collection_plan TO {}",
         "GRANT UPDATE ON erp.sku,erp.stock_hold,erp.reservation,erp.ledger_entry TO {}",
         "GRANT UPDATE(id) ON erp.stock_key TO {}",
         "GRANT UPDATE(action_id) ON erp.stock_move TO {}",

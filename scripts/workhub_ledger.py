@@ -284,6 +284,45 @@ def archive_statement(db, uid, data):
         VALUES (%s,%s,%s,%s,%s)""", (uid,sale_id,version+1,reason,Jsonb(document)))
 
 
+def save_plan(db, uid, data):
+    entry = ident(data, "entry")
+    trade = get(db, """SELECT gross FROM erp.ledger_entry WHERE id=%s AND kind IN ('sale','purchase')
+                        AND state='posted' AND reversal_id IS NULL FOR UPDATE""", (entry,))
+    applied = db.execute("""SELECT coalesce(sum(gross) FILTER(WHERE state='posted'),0) AS paid,
+                                   coalesce(sum(gross) FILTER(WHERE state='draft'),0) AS pending
+                            FROM erp.ledger_entry WHERE target_id=%s AND reversal_id IS NULL""",
+                         (entry,)).fetchone()
+    remaining = trade["gross"] - applied["paid"]
+    pending = applied["pending"]
+    latest = db.execute("""SELECT revision,amount FROM erp.collection_plan WHERE entry_id=%s
+                          ORDER BY revision DESC LIMIT 1""", (entry,)).fetchone()
+    revision = number(data, "revision", 0)
+    if (revision != (latest["revision"] if latest else 0) or remaining<=0 or
+            remaining!=money(data,"remaining",1) or pending!=money(data,"pending")):
+        raise Invalid("잔액·초안 또는 일정이 바뀌었습니다. 새로고침 후 다시 확인하세요.")
+    amount = money(data, "amount")
+    planned = None
+    if amount:
+        try:
+            planned = date.fromisoformat(text(data,"planned",10))
+        except ValueError:
+            raise Invalid("예정일을 확인하세요.") from None
+        if planned < datetime.now(KST).date() or amount > remaining-pending:
+            raise Invalid("오늘 이후의 날짜와 초안을 제외한 배정 가능 금액을 확인하세요.")
+    elif not latest or not latest["amount"] or data.get("planned")!="":
+        raise Invalid("해제할 일정이 없습니다.")
+    db.execute("""INSERT INTO erp.collection_plan(id,entry_id,revision,planned_on,amount,remaining,pending,note)
+                  VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+               (uid,entry,revision+1,planned,amount,remaining,pending,text(data,"note",160)))
+
+
+def plan_history(db, data):
+    return db.execute("""SELECT p.revision,p.planned_on,p.amount,p.note,a.actor,
+                         to_char(a.created_at AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD HH24:MI') AS recorded
+                         FROM erp.collection_plan p JOIN erp.action a ON p.id=a.id
+                         WHERE p.entry_id=%s ORDER BY p.revision DESC""",(ident(data,"entry"),)).fetchall()
+
+
 def save_terms(db, uid, data):
     party = ident(data, "party")
     side, rule = text(data, "side"), text(data, "rule")
@@ -326,7 +365,9 @@ def receipt_group(db, uid, data):
 
 def apply(db, uid, data):
     op = data["op"]
-    if op == "payment_terms":
+    if op == "collection_plan":
+        save_plan(db, uid, data)
+    elif op == "payment_terms":
         save_terms(db, uid, data)
     elif op == "receipt_group":
         receipt_group(db, uid, data)
@@ -451,5 +492,7 @@ def read(db):
         JOIN erp.action a ON a.id=s.id ORDER BY s.sale_id,s.revision DESC""").fetchall()
     terms = db.execute("""SELECT DISTINCT ON (party_id,side) * FROM erp.payment_terms
                           ORDER BY party_id,side,revision DESC""").fetchall()
-    return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms,
+    plans = db.execute("""SELECT DISTINCT ON (entry_id) entry_id,revision,planned_on,amount,remaining,pending
+                          FROM erp.collection_plan ORDER BY entry_id,revision DESC""").fetchall()
+    return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms, "plans": plans,
             "revisions": revisions}

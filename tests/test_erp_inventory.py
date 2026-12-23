@@ -556,6 +556,63 @@ class Inventory(unittest.TestCase):
                     self.assertEqual("다온유통" in content,"다온유통" in name)
                     self.assertEqual("132,000" in content,"다온유통" in name)
 
+    def test_collection_plan_revision(self):
+        from workhub_ledger import plan_history
+        trade = self.entry("sale")
+        book = self.book()
+        first = dict(entry=trade,planned=datetime.now(erp.KST).date().isoformat(),amount=100000,
+                     note="담당자 확인",remaining=132000,pending=0,revision=0)
+        for change in [dict(note=" "),dict(amount=132001),dict(amount=0,planned=""),
+                       dict(planned="2020-01-01"),dict(revision=1),dict(remaining=1)]:
+            with self.assertRaises(erp.Invalid):
+                self.write("collection_plan",**dict(first,**change))
+        before = self.ledger_state()
+        request = str(uuid4())
+        self.write("collection_plan",request=request,**first)
+        self.assertTrue(self.write("collection_plan",request=request,**first)["duplicate"])
+        self.assertEqual(self.ledger_state()["activity"],before["activity"])
+        with self.assertRaises(erp.Invalid):
+            self.write("collection_plan",**first)
+        payment = self.entry("receipt",False,target=trade,book=book,price=50000)
+        follow = dict(first,revision=1,amount=82000)
+        with self.assertRaises(erp.Invalid):
+            self.write("collection_plan",**follow)
+        with self.assertRaises(erp.Invalid):
+            self.write("collection_plan",**dict(follow,pending=50000,amount=82001))
+        self.write("collection_plan",actor=2,**dict(follow,pending=50000))
+        self.write("post",entry=payment)
+        with self.assertRaises(erp.Invalid):
+            self.write("collection_plan",**dict(follow,revision=2,pending=50000))
+        self.write("collection_plan",**dict(follow,revision=2,remaining=82000,amount=0,planned="",note="일정 해제"))
+        self.entry("receipt",target=trade,book=book,price=82000)
+        with self.assertRaises(erp.Invalid):
+            self.write("collection_plan",**dict(follow,revision=3,remaining=82000))
+        with erp.connect() as db:
+            history = plan_history(db,{"entry":trade})
+        self.assertEqual([r["amount"] for r in history],[0,82000,100000])
+        self.assertEqual([r["actor"] for r in history],[1,2,1])
+        self.assertEqual(history[0]["note"],"일정 해제")
+        self.quantity(100,0,0,100)
+
+    def test_collection_plan_race(self):
+        trade = self.entry("purchase")
+        self.entry("purchase_return",target=trade,qty=2,price=10000,tax=2000)
+        values = dict(entry=trade,planned=datetime.now(erp.KST).date().isoformat(),amount=110000,
+                      note="월말 지급",remaining=110000,pending=0,revision=0)
+        barrier = threading.Barrier(2)
+        def save(actor):
+            barrier.wait(timeout=8)
+            try:
+                self.write("collection_plan",actor=actor,**values)
+                return True
+            except erp.Invalid:
+                return False
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(save,[1,2])),1)
+        current = self.ledger_state()
+        self.assertEqual(next(p["amount"] for p in current["plans"] if str(p["entry_id"])==trade),110000)
+        self.assertEqual(next(e["remaining"] for e in current["entries"] if str(e["id"])==trade),110000)
+
     def test_payment_terms(self):
         rule = dict(party=self.part, side="sale", rule="next", value=31, revision=0)
         for bad in (dict(value=0),dict(rule="days",value=366),dict(side="receipt"),dict(revision=3)):

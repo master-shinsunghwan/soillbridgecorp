@@ -143,17 +143,42 @@
 <dialog id="openDialog" aria-labelledby="openTitle">
 <h2 id="openTitle">미수·미지급 현황</h2>
 <section>
-<div class="period">
-<input type="search" id="openSearch" aria-label="미결 전표 검색" placeholder="거래처명 · 코드 · 전표번호">
-<select id="openSide" aria-label="미결 구분"><option value="">전체 구분</option><option value="sale">미수</option><option value="purchase">미지급</option></select>
-<select id="openAge" aria-label="경과 일수"><option value="0">모든 기간</option><option value="30">30일 이상</option><option value="60">60일 이상</option><option value="90">90일 이상</option></select>
-<select id="openDue" aria-label="결제 일정"><option value="">모든 결제일</option><option value="alert">기한 경과·오늘·7일 이내</option><option value="late">기한 경과</option><option value="today">오늘 결제</option><option value="soon">1~7일 이내</option><option value="unset">미설정</option></select>
+<div id="openNav" class="period" aria-label="미결 조회 방식">
+<button data-open-view="trade">전표별</button><button data-open-view="party">거래처별</button>
+<button data-open-view="date">결제일별</button><button data-open-view="plan">수금·지급 일정</button>
 </div>
+<div class="period">
+<input type="search" id="openSearch" aria-label="미결 전표 검색" placeholder="거래처 · 전표번호 · 주문번호">
+<select id="openSide" aria-label="미결 구분"><option value="">전체 구분</option><option value="sale">미수</option><option value="purchase">미지급</option></select>
+<select id="openAge" aria-label="거래일 경과 일수"><option value="0">모든 거래일</option><option value="30">거래 후 30일 이상</option><option value="60">거래 후 60일 이상</option><option value="90">거래 후 90일 이상</option></select>
+<select id="openDue" aria-label="결제 일정"><option value="">모든 결제일</option><option value="alert">기한 경과·오늘·7일 이내</option><option value="late">기한 경과 전체</option><option value="late1">연체 1~30일</option><option value="late2">연체 31~60일</option><option value="late3">연체 61~90일</option><option value="late4">연체 91일 이상</option><option value="today">오늘 결제</option><option value="soon">1~7일 이내</option><option value="month">8~30일 이내</option><option value="later">31일 이후</option><option value="unset">미설정</option></select>
+<select id="openPlan" aria-label="약속 상태"><option value="">전체 일정</option><option value="active">예정 등록</option><option value="missed">예정일 경과</option><option value="today">오늘 예정</option><option value="check">잔액 재확인</option><option value="none">미등록</option></select>
+<button id="openReset">초기화</button>
+</div>
+<button id="openBack" hidden></button>
 <p class="priceNote" id="openTotal" role="status"></p>
+<div id="openSummary" role="group" aria-label="결제일 필터 적용 전 구간별 잔액"></div>
 <div id="openRows"></div>
-<p>거래일 기준 경과 일수입니다. 미결 잔액에는 초안이 반영되지 않으며 배정 가능액에서만 초안을 차감합니다.</p>
+<p id="openNote"></p>
 </section>
-<div class="buttons"><button id="openClose">닫기</button></div>
+<div class="buttons"><span id="openMessage" role="status"></span><button id="openRefresh">새로고침</button><button id="openClose">닫기</button></div>
+</dialog>
+<dialog id="planDialog" aria-labelledby="planTitle">
+<h2 id="planTitle">수금·지급 일정</h2>
+<section>
+<div class="priceNote" id="planInfo"></div>
+<form id="planForm" autocomplete="off">
+<label>처리<select name="mode"><option value="set">일정 등록·변경</option><option value="remove">일정 해제</option></select></label>
+<label>예정일<input type="date" name="planned" required></label>
+<label>예정 금액<input type="text" name="amount" required inputmode="numeric" maxlength="16" placeholder="원 단위"></label>
+<label>확인 내용<input type="text" name="note" required maxlength="160" placeholder="확인 내용 또는 해제 사유"></label>
+<p>전표당 현재 일정은 한 건입니다. 일정을 변경해도 약정 결제일과 장부 금액은 그대로 유지됩니다.</p>
+</form>
+<strong>처리 이력</strong>
+<div id="planHistory"></div>
+<p id="planError" role="alert"></p>
+</section>
+<div class="buttons"><button id="planClose">닫기</button><button id="planSave" type="submit" form="planForm" class="primary">일정 저장</button></div>
 </dialog>
 <dialog id="orderImport" aria-labelledby="orderImportTitle">
 <h2 id="orderImportTitle">발주모아 주문 · 자사 재고 반영</h2>

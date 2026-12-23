@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import {dueBand,filterSchedule,grouped,schedule,summarize} from "../static/erp/receivables.js";
+
+for(const [gap,band] of [[null,"unset"],[-91,"late4"],[-90,"late3"],[-61,"late3"],[-60,"late2"],
+  [-31,"late2"],[-30,"late1"],[-1,"late1"],[0,"today"],[1,"soon"],[7,"soon"],[8,"month"],
+  [30,"month"],[31,"later"]])assert.equal(dueBand(gap),band);
+const sale={id:"s",party_id:"1",party:"한결",party_code:"A",reference:"S-1",balju_order:"WEB-11",
+  state:"posted",kind:"sale",trade_date:"2024-01-31",remaining:1000};
+const entries=[sale,{...sale,id:"p",reference:"P-1",kind:"purchase",trade_date:"2024-03-01",remaining:700},
+  {...sale,id:"s2",party_id:"2",party_code:"B",reference:"S-2",remaining:300},
+  {...sale,id:"paid",remaining:0},{...sale,id:"reversed",reversal_id:"x"},
+  {state:"draft",kind:"receipt",target_id:"s",gross:200}];
+const terms=[{party_id:"1",side:"sale",rule:"next",value:31},{party_id:"1",side:"purchase",rule:"days",value:7}];
+const plans=[{entry_id:"s",remaining:1000,pending:200,planned_on:"2024-02-29",amount:800},
+  {entry_id:"p",remaining:700,pending:0,planned_on:"2024-03-01",amount:300}];
+const db={asOf:"2024-03-01",finance:{entries,terms,plans}};
+const trades=schedule(db),total=summarize(trades);
+assert.equal(trades.length,3);
+assert.equal(total.sale.total,1300n);
+assert.equal(total.sale.late,1000n);
+assert.equal(total.sale.missed,800n);
+assert.equal(total.sale.unset,300n);
+assert.equal(total.purchase.soon,700n);
+assert.equal(total.purchase.promised,300n);
+assert.equal(filterSchedule(trades,{plan:"today"})[0].id,"p");
+assert.equal(filterSchedule(trades,{due:"alert"}).length,2);
+assert.equal(filterSchedule([{...trades[0],age:-1}],{age:"0"}).length,1);
+assert.equal(filterSchedule(trades,{due:"late1",query:"web-11"})[0].due,"2024-02-29");
+assert.equal(filterSchedule(trades,{side:"sale",age:30}).length,2);
+assert.equal(filterSchedule(trades,{due:"unset"})[0].party_code,"B");
+const parties=grouped(trades,"party");
+assert.equal(parties.length,2);
+assert.equal(parties[0].sale.total,1000n);
+assert.equal(parties[0].purchase.total,700n);
+assert.deepEqual(grouped(trades,"date").map(g=>g.key),["2024-02-29","2024-03-08",""]);
+sale.remaining=800;
+const changed=schedule(db);
+assert.equal(filterSchedule(changed,{plan:"check"})[0].id,"s");
+assert.equal(summarize(changed).sale.promised,0n);
+assert.equal(summarize(changed).sale.late,800n);
+assert.equal(summarize(Array(10000).fill({...trades[0],remaining:999999999999})).sale.total,9999999999990000n);
+console.log("PASS aging, separate balances, leap month, due dates, draft handling, changed promise and exact sums");

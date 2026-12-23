@@ -1,0 +1,300 @@
+import {openTrades} from "./bank.js";
+import {reminders} from "./collections.js";
+
+const $=id=>document.getElementById(id);
+const fmt=n=>n.toLocaleString("ko-KR");
+const won=n=>fmt(n)+"원";
+const days=(a,b)=>(Date.parse(a)-Date.parse(b))/86400000;
+const side=r=>r.kind==="sale"?"미수":"미지급";
+const dateLabel=d=>d||"미설정";
+
+export function dueBand(gap){
+  if(gap===null)return "unset";
+  if(gap<0)return gap>=-30?"late1":gap>=-60?"late2":gap>=-90?"late3":"late4";
+  return !gap?"today":gap<=7?"soon":gap<=30?"month":"later";
+}
+
+export function needsReview(plan,remaining,draft){
+  return plan?.amount>0&&(plan.remaining!==remaining||BigInt(plan.pending)!==draft);
+}
+
+export function schedule(db){
+  const today=db.asOf.slice(0,10);
+  const {entries,terms,plans=[]}=db.finance;
+  const latest=new Map(plans.map(p=>[p.entry_id,p]));
+  const trades=reminders(openTrades(entries,today),terms,today);
+  return trades.map(r=>{
+    const gap=r.due?days(r.due,today):null;
+    const plan=latest.get(r.id);
+    const changed=needsReview(plan,r.remaining,r.draft);
+    const status=!plan?.amount?"none":changed?"check":plan.planned_on<today?"missed":
+      plan.planned_on===today?"today":"next";
+    return {...r,gap,band:dueBand(gap),plan,status,
+      promised:changed?0n:BigInt(plan?.amount||0)};
+  });
+}
+
+export function filterSchedule(trades,{side="",age=0,due="",plan="",query=""}={}){
+  const q=query.trim().toUpperCase();
+  return trades.filter(r=>(!side||r.kind===side)&&(!Number(age)||r.age>=Number(age))&&
+    (!due||(due==="alert"?r.gap!==null&&r.gap<=7:due==="late"?r.state==="late":r.band===due))&&
+    (!plan||(plan==="active"?r.promised>0n:r.status===plan))&&
+    (!q||[r.reference,r.party,r.party_code,r.balju_order,r.balju_line].some(v=>v?.toUpperCase().includes(q))));
+}
+
+export function summarize(trades){
+  const sideTotal=()=>({total:0n,late:0n,today:0n,soon:0n,month:0n,later:0n,unset:0n,
+                       promised:0n,missed:0n,check:0,count:0});
+  const result={sale:sideTotal(),purchase:sideTotal()};
+  for(const r of trades){
+    const s=result[r.kind],value=BigInt(r.remaining);
+    s.count++;
+    s.total+=value;
+    s[r.state==="late"?"late":r.band]+=value;
+    s.promised+=r.promised;
+    if(r.status==="missed")s.missed+=r.promised;
+    if(r.status==="check")s.check++;
+  }
+  return result;
+}
+
+export function grouped(trades,view){
+  const buckets=new Map();
+  for(const r of trades){
+    const key=view==="party"?r.party_id:r.due;
+    if(!buckets.has(key))buckets.set(key,[]);
+    buckets.get(key).push(r);
+  }
+  return [...buckets].map(([key,rows])=>({key,first:rows[0],count:rows.length,...summarize(rows)}))
+    .sort((a,b)=>{
+      if(view==="date")return (a.key||"9999-12-32").localeCompare(b.key||"9999-12-32");
+      const diff=b.sale.late+b.purchase.late-a.sale.late-a.purchase.late;
+      return diff>0n?1:diff<0n?-1:a.first.party.localeCompare(b.first.party,"ko")||
+        a.first.party_code.localeCompare(b.first.party_code);
+    });
+}
+
+function node(parent,tag,label=""){
+  const n=document.createElement(tag);
+  n.textContent=label;
+  parent.append(n);
+  return n;
+}
+function grid(parent,headings){
+  parent.replaceChildren();
+  const frame=node(parent,"div");
+  frame.className="baljuScroll";
+  const table=node(frame,"table"),head=table.createTHead().insertRow(),body=table.createTBody();
+  headings.forEach(h=>node(head,"th",h));
+  return fields=>{
+    const tr=body.insertRow();
+    return fields.map((v,i)=>{
+      const td=tr.insertCell();
+      td.dataset.label=headings[i];
+      if(Array.isArray(v)){
+        td.textContent=v[0];
+        if(v[1])node(td,"small",v[1]);
+      }else td.textContent=v;
+      return td;
+    });
+  };
+}
+
+const statusLabel={none:"미등록",check:"잔액 재확인",today:"오늘 예정",next:"예정",missed:"예정일 경과"};
+
+export function planEditor(db,entry,api,after){
+  const dialog=$("planDialog"),form=$("planForm"),f=form.elements,save=$("planSave"),close=$("planClose");
+  const error=$("planError"),history=$("planHistory"),today=db.asOf.slice(0,10);
+  const r=schedule(db).find(t=>t.id===entry.id);
+  const plan=db.finance.plans?.find(p=>p.entry_id===entry.id);
+  const active=Boolean(plan?.amount);
+  const writable=Boolean(r&&db.permissions.includes("erp_finance_write")&&(r.free>0n||active));
+  const title=entry.kind==="sale"?"수금 약속":"지급 예정";
+  $("planTitle").textContent=title+" · "+entry.reference;
+  $("planInfo").textContent=entry.party+" · "+entry.party_code+(r?
+    "　약정 결제일 "+dateLabel(r.due)+"　미결 "+won(r.remaining)+"　초안 "+won(r.draft)+
+    "　배정 가능 "+won(r.free>0n?r.free:0n)+(r.status==="check"?"　잔액 변경 · 일정 재확인 필요":""):
+    "　종료된 전표 · 이력 조회");
+  const token=Symbol();
+  dialog.planRequest=token;
+  let busy=false;
+  form.reset();
+  form.hidden=save.hidden=!writable;
+  close.disabled=false;
+  save.disabled=true;
+  error.textContent="";
+  history.textContent="이력을 확인하고 있습니다.";
+  f.mode.options[0].disabled=!r||r.free<=0n;
+  f.mode.options[1].disabled=!active;
+  f.mode.value=r&&r.free>0n?"set":"remove";
+  f.planned.min=today;
+  f.planned.value=active&&plan.planned_on>=today?plan.planned_on:r?.due>=today?r.due:today;
+  f.amount.value=r&&r.free>0n?String(active&&BigInt(plan.amount)<=r.free?plan.amount:r.free):"";
+  function change(){
+    const removing=f.mode.value==="remove";
+    f.planned.disabled=f.amount.disabled=removing;
+    save.textContent=removing?"일정 해제":"일정 저장";
+  }
+  f.mode.onchange=change;change();
+  close.onclick=()=>dialog.close();
+  dialog.oncancel=e=>{if(busy)e.preventDefault();};
+  dialog.onclose=()=>{
+    dialog.planRequest=null;
+    form.reset();history.replaceChildren();
+    $("planInfo").textContent=$("planTitle").textContent=error.textContent="";
+    form.onsubmit=f.mode.onchange=null;
+  };
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(busy||!writable||save.disabled)return;
+    const remove=f.mode.value==="remove";
+    const amount=remove?"0":f.amount.value.trim();
+    if(!remove&&(!/^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(amount)||
+       !Number(amount.replaceAll(",",""))||BigInt(amount.replaceAll(",",""))>r.free)){
+      error.textContent="초안을 제외한 배정 가능 금액 이내로 입력하세요.";return;
+    }
+    if(!f.note.value.trim()){error.textContent="확인 내용 또는 해제 사유가 필요합니다.";return;}
+    const request=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+    const data={op:"collection_plan",actor:db.actor,request,entry:entry.id,revision:plan?.revision||0,
+      remaining:r.remaining,pending:Number(r.draft),amount:Number(amount.replaceAll(",","")),
+      planned:remove?"":f.planned.value,note:f.note.value.trim()};
+    busy=save.disabled=close.disabled=form.inert=true;
+    try{
+      await api(data);
+      dialog.close();
+    }catch(e){error.textContent=e.message;return;}
+    finally{busy=save.disabled=close.disabled=form.inert=false;}
+    await after(remove?"일정 해제 완료":"일정 저장 완료");
+  };
+  dialog.showModal();
+  api({op:"plan_history",actor:db.actor,entry:entry.id}).then(rows=>{
+    if(dialog.planRequest!==token||!dialog.open)return;
+    history.replaceChildren();
+    if(!rows.length)history.textContent="등록 이력이 없습니다.";
+    for(const item of rows){
+      const line=node(history,"div");
+      node(line,"strong",item.amount?item.planned_on+" · "+won(item.amount):"일정 해제");
+      node(line,"small",item.recorded+" · 담당자 #"+item.actor);
+      node(line,"div",item.note);
+    }
+    if((rows[0]?.revision||0)!==(plan?.revision||0)){
+      error.textContent="다른 담당자가 일정을 수정했습니다. 새로고침 후 다시 확인하세요.";
+    }else save.disabled=!writable;
+  }).catch(e=>{if(dialog.planRequest===token)error.textContent=e.message;});
+}
+
+export function outstanding(getDb,focus,api,refresh,alerts=false){
+  const dialog=$("openDialog"),q=$("openSearch"),sideFilter=$("openSide"),age=$("openAge"),
+    due=$("openDue"),plan=$("openPlan"),rows=$("openRows"),back=$("openBack"),msg=$("openMessage");
+  const tabs=[...$("openNav").querySelectorAll("button")];
+  let view="trade",scope=null,trades=schedule(getDb()),busy=false;
+  function reset(){
+    q.value=sideFilter.value=due.value=plan.value="";age.value="0";scope=null;
+  }
+  function draw(){
+    const db=getDb();
+    const base=filterSchedule(trades,{side:sideFilter.value,age:age.value,
+      plan:plan.value,query:q.value}).filter(r=>!scope||r[scope.field]===scope.key);
+    const filtered=filterSchedule(base,{due:due.value});
+    const totals=summarize(filtered),{sale,purchase}=summarize(base);
+    rows.dataset.view=view;
+    const total=$("openTotal");
+    total.replaceChildren();
+    node(total,"span",db.asOf.slice(0,10)+" 기준　"+filtered.length+"건");
+    node(total,"span","미수 "+won(totals.sale.total));
+    node(total,"span","미지급 "+won(totals.purchase.total));
+    const summary=$("openSummary");
+    summary.replaceChildren();
+    for(const [name,key] of [["연체","late"],["오늘","today"],["1~7일","soon"],["8~30일","month"],["31일 이후","later"],["미설정","unset"]]){
+      const button=node(summary,"button");
+      button.className=key==="late"?"overdue":"";
+      button.setAttribute("aria-pressed",String(key===due.value));
+      node(button,"strong",name);
+      node(button,"span","미수 "+fmt(sale[key]));
+      node(button,"span","미지급 "+fmt(purchase[key]));
+      button.onclick=()=>{due.value=due.value===key?"":key;draw();};
+    }
+    for(const tab of tabs){
+      tab.classList.toggle("active",tab.dataset.openView===view);
+      tab.setAttribute("aria-pressed",String(tab.dataset.openView===view));
+    }
+    back.hidden=!scope;
+    back.textContent=scope?"← "+scope.label+" · 목록으로":"";
+    const note=$("openNote");
+    note.textContent="단위 원 · 연체는 약정 결제일 다음 날부터 계산합니다. 초안은 배정 가능액에서만 차감합니다.";
+    if(view==="plan"){
+      const amount=s=>won(s.promised)+(s.missed?" (예정일 경과 "+won(s.missed)+")":"");
+      note.textContent="등록한 수금 약속 "+amount(totals.sale)+" · 지급 예정 "+amount(totals.purchase)+
+        "　잔액 재확인 "+(totals.sale.check+totals.purchase.check)+"건은 예정액 합계에서 제외합니다. 상단은 약정 결제일 기준입니다.";
+    }
+    if(!filtered.length){rows.textContent="조건에 맞는 미결 전표가 없습니다.";return;}
+    if(view==="party"||view==="date"){
+      const byParty=view==="party";
+      const append=grid(rows,byParty?["거래처 · 코드","미수","연체 미수","7일 내 수금","미지급","연체 미지급","7일 내 지급"]:
+        ["약정 결제일","상태","미수 건수","수금 대상","미지급 건수","지급 대상"]);
+      for(const group of grouped(filtered,view)){
+        const {first,sale:s,purchase:p}=group;
+        const cells=append(byParty?["",fmt(s.total),fmt(s.late),fmt(s.today+s.soon),fmt(p.total),fmt(p.late),fmt(p.today+p.soon)]:
+          ["",first.note,s.count,fmt(s.total),p.count,fmt(p.total)]);
+        const label=byParty?first.party:dateLabel(first.due);
+        node(cells[0],"button",label).onclick=()=>{
+          scope={field:byParty?"party_id":"due",label,key:group.key,view};
+          view="trade";draw();
+        };
+        if(byParty){
+          node(cells[0],"small",first.party_code+" · "+group.count+"건");
+          if(s.late)cells[2].className="low";
+          if(p.late)cells[5].className="low";
+        }else if(first.state==="late")cells[1].className="low";
+      }
+      return;
+    }
+    const planning=view==="plan";
+    const append=grid(rows,planning?["거래처 · 전표","구분","약정 결제일","미결 잔액","예정일","예정 금액","처리 상태","일정 관리"]:
+      ["거래일","약정 결제일","거래처","구분","미결 잔액","초안","배정 가능","원전표"]);
+    const order=r=>planning?(r.status==="check"?"0000":r.plan?.planned_on||"9999"):(r.due||"9999");
+    filtered.sort((a,b)=>order(a).localeCompare(order(b)));
+    for(const r of filtered){
+      const balance=fmt(r.remaining);
+      if(planning){
+        const cells=append([[r.party,r.party_code+" · "+r.reference],side(r),[dateLabel(r.due),r.note],
+          balance,r.plan?.planned_on||"—",r.plan?.amount?fmt(r.plan.amount):"—",statusLabel[r.status],""]);
+        if(["check","missed"].includes(r.status))cells[6].className="low";
+        const write=db.permissions.includes("erp_finance_write");
+        node(cells[7],"button",write&&(r.free>0n||r.plan?.amount)?"일정 관리":"이력 보기").onclick=()=>planEditor(db,r,api,reload);
+      }else{
+        const cells=append([[r.trade_date,r.age+"일 경과"],[dateLabel(r.due),r.note],[r.party,r.party_code],side(r),
+          balance,fmt(r.draft),r.free<0n?"초안 초과":fmt(r.free),""]);
+        if(r.state==="late")cells[1].className="low";
+        node(cells[7],"button",r.reference).onclick=()=>{dialog.close();focus(r.id);};
+        if(r.plan?.amount)node(cells[7],"small",r.status==="check"?"잔액 재확인":"예정 "+r.plan.planned_on);
+      }
+    }
+  }
+  async function reload(message=""){
+    if(busy)return;
+    busy=dialog.inert=true;
+    try{
+      if(!await refresh())throw Error("새로고침이 필요합니다.");
+      trades=schedule(getDb());draw();msg.textContent=message||"조회 완료";
+    }catch(e){msg.textContent=message+" "+e.message;}
+    finally{busy=dialog.inert=false;}
+  }
+  reset();
+  if(alerts){sideFilter.value=alerts;due.value="alert";}
+  for(const tab of tabs)tab.onclick=()=>{scope=null;view=tab.dataset.openView;draw();};
+  back.onclick=()=>{view=scope.view;scope=null;draw();};
+  $("openReset").onclick=()=>{reset();draw();};
+  q.oninput=sideFilter.onchange=age.onchange=due.onchange=plan.onchange=draw;
+  $("openRefresh").onclick=()=>reload();
+  $("openClose").onclick=()=>dialog.close();
+  dialog.oncancel=e=>{if(busy)e.preventDefault();};
+  dialog.onclose=()=>{
+    reset();
+    for(const id of ["openSummary","openRows","openTotal","openMessage","openBack","openNote"])$(id).replaceChildren();
+    tabs.forEach(t=>t.onclick=null);
+    q.oninput=sideFilter.onchange=age.onchange=due.onchange=plan.onchange=back.onclick=null;
+    $("openRefresh").onclick=$("openReset").onclick=dialog.onclose=dialog.oncancel=null;
+  };
+  draw();dialog.showModal();
+}

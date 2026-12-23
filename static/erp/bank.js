@@ -1,4 +1,4 @@
-import {reminders,splitReceipt} from "./collections.js";
+import {splitReceipt} from "./collections.js";
 
 const label = value=>value.trim().toUpperCase();
 const company=value=>label(value).replace(/\s+/g,"").replace(/^(?:주식회사|\(주\)|㈜)|(?:주식회사|\(주\)|㈜)$/g,"");
@@ -114,35 +114,6 @@ function table(out,headers){
       return td;
     });
   };
-}
-
-export function outstanding(db,focus,alerts=false){
-  const dialog=el("openDialog"),q=el("openSearch"),side=el("openSide"),age=el("openAge");
-  const due=el("openDue"),today=db.asOf.slice(0,10);
-  const trades=reminders(openTrades(db.finance.entries,today),db.finance.terms,today);
-  function render(){
-    const filtered=trades.filter(e=>(!side.value||side.value===e.kind)&&e.age>=Number(age.value)&&
-      (!due.value||(due.value==="alert"?["late","today","soon"].includes(e.state):e.state===due.value))&&
-      [e.reference,e.party,e.party_code].some(v=>label(v).includes(label(q.value))));
-    const sum=kind=>fmt(filtered.reduce((n,e)=>e.kind===kind?n+BigInt(e.remaining):n,0n));
-    el("openTotal").textContent=db.asOf.slice(0,10)+" 기준　"+filtered.length+"건　미수 "+sum("sale")+"원　미지급 "+sum("purchase")+"원";
-    const append=table(el("openRows"),["거래일","결제일","거래처","구분","미결 잔액","초안","배정 가능","원전표"]);
-    for(const e of filtered){
-      const cells=append([e.trade_date,e.due||"—",e.party+" · "+e.party_code,e.kind==="sale"?"미수":"미지급",
-        fmt(e.remaining),fmt(e.draft),e.free<0n?"초안 초과":fmt(e.free)]);
-      add(cells[0],"small",e.age+"일 경과");
-      add(cells[1],"small",e.note).className=e.state==="late"?"dueLate":"dueToday";
-      add(cells[7],"button",e.reference).onclick=()=>{dialog.close();focus(e.id);};
-    }
-  }
-  q.value="";age.value="0";side.value=alerts?"sale":"";due.value=alerts?"alert":"";
-  q.oninput=side.onchange=age.onchange=due.onchange=render;
-  el("openClose").onclick=()=>dialog.close();
-  dialog.onclose=()=>{
-    el("openRows").replaceChildren();el("openTotal").textContent=q.value="";
-    q.oninput=side.onchange=age.onchange=due.onchange=dialog.onclose=null;
-  };
-  render();dialog.showModal();
 }
 
 export function bankUI(getDb,api,refresh,showDrafts){
