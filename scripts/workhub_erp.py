@@ -47,7 +47,8 @@ def install():
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
                      "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql",
                      "009_collections.sql", "010_documents.sql", "011_stock_reports.sql", "012_order_import.sql",
-                     "013_closing.sql", "014_bank_feed.sql", "015_collection_plan.sql", "016_trade_stock.sql"):
+                     "013_closing.sql", "014_bank_feed.sql", "015_collection_plan.sql", "016_trade_stock.sql",
+                     "017_return_credit.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -80,7 +81,7 @@ def preflight():
             e.receipt_group,v.available,f.moved_on,a.cash,r.document FROM erp.ledger_entry e,erp.stock v,
             erp.fulfilment f,erp.ledger_activity a,erp.statement_revision r LIMIT 0""")
         db.execute("SELECT s.reorder_target,r.slot,r.observed_at,r.summary,r.workbook FROM erp.sku s,erp.stock_report r LIMIT 0")
-        db.execute("SELECT trade_side,manual_stock_id FROM erp.party,erp.ledger_entry LIMIT 0")
+        db.execute("SELECT trade_side,manual_stock_id,credit_source_id,credit_amount,return_mode FROM erp.party,erp.ledger_entry LIMIT 0")
         db.execute("SELECT balju_order FROM erp.reservation LIMIT 0")
         db.execute("SELECT b.observed_at,l.descriptor,s.suffix FROM erp.bank_snapshot b,erp.bank_line l,erp.bank_source s LIMIT 0")
         for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move","stock_report",

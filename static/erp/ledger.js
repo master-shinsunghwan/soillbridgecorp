@@ -10,6 +10,7 @@ import {needsReview,outstanding,planEditor} from "./receivables.js";
 import {paymentTerms,reminders} from "./collections.js";
 
 const kinds = {
+  sale_refund:"환불 출금",purchase_refund:"환불 입금",sale_credit:"매출 차감",purchase_credit:"매입 차감",
   sale:"매출", purchase:"매입", receipt:"수금", payment:"지급",
   sale_return:"반입 (매출 반품)", purchase_return:"반출 (매입 반품)", income:"기타 입금", expense:"기타 출금"
 };
@@ -34,6 +35,7 @@ const partyLabel = p => p.name+" · "+p.code+" · "+({sale:"매출처",purchase:
 const costs = {shipping:"배송비",fee:"수수료"};
 const caption = r => (r.factor === -1 ? "취소 · " : "") + kinds[r.kind]+(r.cost_type?" · "+costs[r.cost_type]:"");
 const sign = r => r.factor===-1 ? -1 : 1;
+const requestKey=()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
 
 export function ledgerUI({refresh,api,openParty}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
@@ -74,9 +76,26 @@ export function ledgerUI({refresh,api,openParty}) {
       (basis.reversal_id?" (이후 취소)":"");
   }
 
+  let creditBalances,returned;
+  const modeName=r=>r.return_mode==="refund"?(r.kind==="sale_return"?"환불 출금":"환불 입금"):"다음 거래 차감";
+  const eligible=r=>trades.includes(r.kind)&&r.state==="posted"&&!r.reversal_id&&
+    r.quantity>(returned.get(r.id)||0)&&(!r.movement_id||db.fulfilment);
   function start(data,key,state){
     db=data;mode=key;view=state;
     entries=new Map(db.finance.entries.map(e=>[e.id,e]));
+    creditBalances=new Map();
+    returned=new Map();
+    for(const e of entries.values()){
+      if(e.reversal_id||e.state!=="posted")continue;
+      if(e.kind.endsWith("_return"))returned.set(e.target_id,(returned.get(e.target_id)||0)+e.quantity);
+      if(e.credit_amount)creditBalances.set(e.id,{left:e.credit_amount,pending:0});
+    }
+    for(const e of entries.values()){
+      const balance=creditBalances.get(e.credit_source_id);
+      if(!balance||e.reversal_id)continue;
+      if(e.state==="posted")balance.left-=e.gross;
+      if(e.state==="draft")balance.pending+=e.gross;
+    }
     products=new Map(db.finance.products.map(p=>[p.id,p.code+" · "+p.name+" ("+p.unit+")"]));
     books=db.finance.books;
     all=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
@@ -100,6 +119,7 @@ export function ledgerUI({refresh,api,openParty}) {
         btn("sale_return","반입 · 매출 반품")+btn("purchase_return","반출 · 매입 반품")+"</div>":""}
       <button class="dueAlert" data-fin="alerts" hidden></button>
       <button class="dueAlert" data-fin="payAlerts" hidden></button>
+      <div id="creditQueue" hidden></div>
       <div id="totals"></div><div id="finList"></div><section id="finDetail"></section>`;
     if(!isCash()){
       const today=db.asOf.slice(0,10);
@@ -125,7 +145,8 @@ export function ledgerUI({refresh,api,openParty}) {
 
   function listing(){
     const acct=isCash(), q=view.query.trim().toLowerCase();
-    const cells=r=>[r.effective_on,r.reference,caption(r),acct?r.book:r.party+" · "+r.party_code,r.memo,...(view.drafts?[money(r.gross)]:
+    const cells=r=>[r.effective_on,r.reference,caption(r),acct?r.book:r.party+" · "+r.party_code,
+      r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(r.gross)]:
       acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:
       [r.ar?money(r.ar):"",r.ap?money(r.ap):"",money(r.ar_balance),money(r.ap_balance)])];
     $("tree").querySelectorAll('[data-task="scope"]').forEach(b=>{
@@ -155,6 +176,19 @@ export function ledgerUI({refresh,api,openParty}) {
        　종료일 미수 <b>${outstanding("ar")}</b>　미지급 <b>${outstanding("ap")}</b>`;
     }
     $("totals").innerHTML=summary;
+    const queue=$("creditQueue");
+    const pending=acct?[]:[...creditBalances].filter(([id,v])=>v.left>0&&(!view.scope||entries.get(id).party_id===view.scope));
+    queue.hidden=!pending.length;
+    if(pending.length){
+      const options=pending.map(([id,v])=>{
+        const r=entries.get(id);
+        return [id,modeName(r)+" · "+r.party+" "+r.party_code+" · "+r.reference+" · "+money(v.left)+"원"+
+          (v.pending?" (초안 "+money(v.pending)+"원)":"")];
+      });
+      queue.innerHTML='<select style="width:100%" aria-label="환불 및 차감 대기"><option value="">환불·차감 대기 '+pending.length+
+        '건 · 현재 잔액 보기</option>'+opts(options)+"</select>";
+      queue.firstChild.onchange=e=>{if(e.target.value)focusEntry(e.target.value);};
+    }
     const headings=["일자","전표번호","구분",acct?"장부":"거래처","적요",...(view.drafts?["합계"]:
       acct?["입금","출금","장부 잔액"]:["미수 증감","미지급 증감","미수 잔액","미지급 잔액"])];
     const list=$("finList");
@@ -168,7 +202,8 @@ export function ledgerUI({refresh,api,openParty}) {
           cells(r).map((v,j)=>`<td class="${j>=5?"num":""}">${esc(v)}</td>`).join("")+
           "</tr>").join("")+"</tbody></table><div class='cards'>"+
         rows.map((r,i)=>`<button data-record="${i}"><span>${esc(caption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
-          <small>${esc(r.effective_on)} · ${esc(r.reference)}</small></span><b>${money(view.drafts?r.gross:acct?r.cash:r.ar||r.ap)}원</b></button>`).join("")+"</div>";
+          <small>${esc(r.effective_on)} · ${esc(r.reference)}${r.return_mode?" · "+modeName(r):""}</small></span><b>${money(view.drafts?r.gross:acct?r.cash:r.ar||r.ap||
+            (r.credit_amount?-sign(r)*r.credit_amount:r.cash))}원</b></button>`).join("")+"</div>";
     }
     list.scrollTop=view.scroll;
     choose(Math.max(0,rows.findIndex(r=>r.id===view.id&&r.factor===view.factor)));
@@ -206,24 +241,29 @@ export function ledgerUI({refresh,api,openParty}) {
       ["이전 단가",r.sku_id&&trades.includes(r.kind)&&priceInfo(previousPrice(r),r.price)],
       ["거래일",r.trade_date],["적요",r.memo],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
       ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
-      ["공급가 계산",!r.book_id&&money(r.quantity)+" × "+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
+      ["공급가 계산",!r.book_id&&!r.credit_source_id&&money(r.quantity)+" × "+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
+      ["반품 처리",r.return_mode&&modeName(r)+" "+money(r.credit_amount)+"원"],
+      ["반품 전표",entries.get(r.credit_source_id)?.reference],
       ["현재 미결",r.remaining!=null&&money(r.remaining)+"원"],["취소",r.reversed_on&&r.reversed_on+" · "+r.reason]
     ];
+    const balance=creditBalances.get(r.id);
+    if(balance)lines.push(["미처리",money(balance.left)+"원 · 초안 "+money(balance.pending)+"원"]);
     let actions="";
     if(canWrite()){
       if(view.drafts) actions=btn("discard","초안 폐기")+btn("post","장부 확정",true);
       else if(!r.reversal_id){
         actions=r.balju_link?btn("unlink_balju","발주모아 연결 해제"):btn("reverse","전표 취소");
-        if(r.remaining>0) actions+=(!r.movement_id||db.fulfilment?btn("credit","반품 감액"):"")+
-          btn("settle",r.kind==="sale"?"수금 등록":"지급 등록",true);
+        if(eligible(r))actions+=btn("credit","반품 감액");
+        if(r.remaining>0)actions+=btn("settle",r.kind==="sale"?"수금 등록":"지급 등록",true);
+        if(balance&&balance.left>balance.pending)actions+=btn("useCredit",modeName(r)+" 등록",true);
       }
     }
-    const links=db.finance.entries.filter(e=>e.target_id===r.id&&!e.reversal_id);
+    const links=db.finance.entries.filter(e=>(e.target_id===r.id||e.credit_source_id===r.id)&&!e.reversal_id);
     const plan=db.finance.plans?.find(p=>p.entry_id===r.id);
     if(!isCash()&&(r.remaining>0||plan)){
       actions=btn("plan",r.remaining>0&&canWrite()?(r.kind==="sale"?"수금 약속":"지급 예정"):"일정 이력")+actions;
       if(plan?.amount&&r.remaining>0){
-        const draft=links.reduce((n,e)=>e.state==="draft"?n+BigInt(e.gross):n,0n);
+        const draft=links.reduce((n,e)=>e.state==="draft"?n+BigInt(e.gross-e.credit_amount):n,0n);
         lines.push(["등록 일정",needsReview(plan,r.remaining,draft)?"잔액 재확인":plan.planned_on+" · "+money(plan.amount)+"원"]);
       }
     }
@@ -231,7 +271,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
     out.innerHTML=`<table class="lineItems"><thead><tr><th>품목번호</th><th>품목명</th><th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>참고사항</th></tr></thead>
-      <tbody>${r.book_id?"":`<tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td><td>${money(r.quantity)}</td><td>${money(r.price)}</td>
+      <tbody>${r.book_id||r.credit_source_id?"":`<tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td><td>${money(r.quantity)}</td><td>${money(r.price)}</td>
       <td>${money(BigInt(r.gross)-BigInt(r.tax||0))}</td><td>${money(r.tax)}</td><td>${esc(r.memo)}</td></tr>`}</tbody></table>
       <div class="summary"><strong>${esc(r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <b>${money(sign(r)*r.gross)}원</b></div>
@@ -295,10 +335,11 @@ export function ledgerUI({refresh,api,openParty}) {
       const totals=data.reduce((t,r)=>[t[0]+BigInt(r.ar),t[1]+BigInt(r.ap)],[0n,0n]);
       let columns,lines=[];
       if(detail||simple){
-        columns=["일자","거래처 · 코드","전표번호","구분",...(detail?["품목 · 적요","수량","단가","세액"]:[]),"미수 증감","미지급 증감"];
+        columns=["일자","거래처 · 코드","전표번호","구분",...(detail?["품목 · 적요","수량","단가","세액"]:[]),"전표액","미수 증감","미지급 증감"];
         lines=data.map(r=>row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),
-          ...(detail?[products.get(r.sku_id)||r.memo,r.book_id?"":money(r.quantity*sign(r)),
-            r.book_id?"":money(r.price),r.book_id?"":money(r.tax*sign(r))]:[]),money(r.ar),money(r.ap)]));
+          ...(detail?[products.get(r.sku_id)||r.memo,r.book_id||r.credit_source_id?"":money(r.quantity*sign(r)),
+            r.book_id||r.credit_source_id?"":money(r.price),r.book_id||r.credit_source_id?"":money(r.tax*sign(r))]:[]),
+          money(sign(r)*r.gross),money(r.ar),money(r.ap)]));
       }else{
         columns=[item?"품목":mode==="day"?"일자":"월",...(item?["순매입 수량","순매출 수량"]:[]),"미수 증감","미지급 증감"];
         const groups=new Map();
@@ -327,11 +368,10 @@ export function ledgerUI({refresh,api,openParty}) {
 
   function chooseOriginal(kind){
     const side=kind.split("_")[0];
-    const originals=db.finance.entries.filter(r=>r.kind===side&&r.remaining>0&&!r.reversal_id&&
-      r.state==="posted"&&(!view.scope||view.scope===r.party_id)&&(!r.movement_id||db.fulfilment));
+    const originals=db.finance.entries.filter(r=>r.kind===side&&eligible(r)&&(!view.scope||view.scope===r.party_id));
     if(!originals.length){
       $("notice").classList.remove("success");
-      $("notice").textContent=kinds[kind]+" 가능한 미결 전표가 없습니다. 거래처와 수금·지급 내역을 확인하세요.";
+      $("notice").textContent=kinds[kind]+" 가능한 전표가 없습니다. 거래처와 남은 수량을 확인하세요.";
       return;
     }
     payload={op:"pickOriginal"};
@@ -342,12 +382,49 @@ export function ledgerUI({refresh,api,openParty}) {
     form.oninput=()=>{
       const q=f.lookup.value.trim().toLowerCase();
       const options=originals.map(e=>[e.id,[e.trade_date,e.reference,e.party,e.party_code,products.get(e.sku_id)||e.memo,
-        money(e.remaining)+"원"].join(" · ")]).filter(([,label])=>label.toLowerCase().includes(q));
+        e.remaining?"미결 "+money(e.remaining)+"원":"완납"].join(" · ")]).filter(([,label])=>label.toLowerCase().includes(q));
       f.original.innerHTML='<option value="">선택</option>'+opts(options,f.original.value||selected?.id);
-      $("originalInfo").textContent="미결 "+options.length+"건 · 원전표의 단가와 남은 수량을 기준으로 처리합니다.";
+      $("originalInfo").textContent="반품 가능 "+options.length+"건 · 완납 전표도 선택할 수 있습니다.";
     };
     form.oninput();
     $("moneySubmit").textContent="다음";
+    $("moneyError").textContent="";
+    dialog.showModal();
+  }
+
+  function useCredit(r){
+    const refund=r.return_mode==="refund",side=r.kind.split("_")[0];
+    const candidates=openTrades(db.finance.entries,kstDate()).filter(t=>t.party_id===r.party_id&&
+      t.kind===side&&t.trade_date>=r.trade_date&&t.serial>r.serial&&t.free>0n);
+    if(refund?!books.length:!candidates.length){
+      $("notice").classList.remove("success");
+      $("notice").textContent=refund?"입출금 장부를 먼저 추가하세요.":
+        "같은 거래처 코드로 반품 이후에 확정한 "+kinds[side]+" 미결 전표가 있어야 차감할 수 있습니다.";
+      $("notice").scrollIntoView({block:"center"});
+      return;
+    }
+    const balance=creditBalances.get(r.id),free=balance.left-balance.pending;
+    const kind=side+(refund?"_refund":"_credit");
+    payload={op:"draft",actor:db.actor,request:requestKey(),kind,party:r.party_id,creditSource:r.id};
+    $("moneyTitle").textContent=kinds[kind]+" 등록";
+    $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
+      "　처리 가능 "+money(free)+"원</p>"+field("date","처리일","date",kstDate())+
+      (refund?select("book","입출금 장부",books.map(b=>[b.id,b.name]),""):
+        select("target","후속 전표",candidates.map(t=>[t.id,t.trade_date+" · "+t.reference+" · "+money(t.free)+"원"]),""))+
+      field("price","처리 금액","number",free)+field("reference","전표번호")+
+      field("memo","적요","text",kinds[kind]+" · "+r.reference,160)+
+      "<p>"+(refund?"실제 입출금 확인 후 장부를 확정하세요. 은행 이체는 실행되지 않습니다.":
+        "선택한 전표의 미결 금액만 줄어듭니다. 통장 잔액과 재고는 유지됩니다.")+"</p>";
+    const f=form.elements;
+    f.date.min=r.trade_date;
+    f.price.max=free;
+    if(!refund)f.target.onchange=()=>{
+      const target=candidates.find(t=>t.id===f.target.value);
+      f.price.value=f.price.max=target?Math.min(free,Number(target.free)):free;
+      f.date.min=target?.trade_date||r.trade_date;
+    };
+    form.oninput=null;
+    $("moneySubmit").textContent="초안 저장";
     $("moneyError").textContent="";
     dialog.showModal();
   }
@@ -367,6 +444,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(op==="compare")return openComparison();
     if(op==="statement")return statement(db,selected,api,refresh);
     if(!canWrite()||dialog.open) return;
+    if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
     if(op==="party")return openParty();
     if(op==="sale_return"||op==="purchase_return")return chooseOriginal(op);
@@ -401,7 +479,7 @@ export function ledgerUI({refresh,api,openParty}) {
       }
     }
     const date=field("date","거래일","date",shipment?.moved_on||kstDate());
-    const code=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+    const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     const action={book:"장부 등록",post:"장부 확정",reverse:"전표 취소",discard:"초안 폐기",unlink_balju:"연결 해제"}[op]||"초안 저장";
     let html="";
@@ -431,6 +509,9 @@ export function ledgerUI({refresh,api,openParty}) {
           field("tax","세액 (원)","number",0);
       }
       if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label></div>';
+      if(op==="credit")html+='<div id="returnChoice" hidden><p id="creditInfo"></p>'+
+        select("returnMode","결제분 처리",[["refund",r.kind==="sale"?"환불 · 출금 예정":"환불 · 입금 예정"],["carry","다음 거래 차감"]],"")+
+        '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
       if(allowStock)html+='<label>확정 시 재고<select name="manualStock"></select></label><p id="stockHint"></p>';
       else if(!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
       html+='<p id="gross"></p>';
@@ -440,6 +521,9 @@ export function ledgerUI({refresh,api,openParty}) {
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
         <p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`;
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
+      if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · 입출금 별도 처리</p>";
+      if(r.credit_source_id)html+="<p>반품 전표 "+esc(entries.get(r.credit_source_id)?.reference)+
+        (r.target?" · 차감 전표 "+esc(r.target):" · 입출금 기록만 처리하며 이체하지 않습니다.")+"</p>";
       if(r.receipt_group){
         payload.group=r.receipt_group;
         const parts=db.finance.entries.filter(e=>e.receipt_group===r.receipt_group);
@@ -582,7 +666,19 @@ export function ledgerUI({refresh,api,openParty}) {
           info.append(use);
         }
       }
-      $("gross").textContent="합계 "+money((needsBook?1n:number("qty"))*number("price")+number("tax"))+"원";
+      const gross=(needsBook?1n:number("qty"))*number("price")+number("tax");
+      if(op==="credit"){
+        const extra=gross-BigInt(r.remaining),choice=form.elements.returnMode;
+        $("returnChoice").hidden=choice.disabled=extra<=0n;
+        if(extra>0n){
+          $("creditInfo").textContent="미결 감액 "+money(r.remaining)+"원 · 결제분 "+money(extra)+"원";
+          payload.returnCredit=Number(extra);
+        }else{
+          choice.value="";
+          delete payload.returnCredit;
+        }
+      }
+      $("gross").textContent="합계 "+money(gross)+"원";
     };
     form.oninput();
     dialog.showModal();

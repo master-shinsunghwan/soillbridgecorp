@@ -83,7 +83,7 @@ def batch(db, actor, data):
         party = matches[0]["id"]
         trades = db.execute("""SELECT e.id,e.reference FROM erp.ledger_entry e
             WHERE e.party_id=%s AND e.kind=%s AND e.state='posted' AND e.reversal_id IS NULL
-              AND e.trade_date<=%s AND e.gross-coalesce((SELECT sum(t.gross) FROM erp.ledger_entry t
+              AND e.trade_date<=%s AND e.gross-coalesce((SELECT sum(t.gross-t.credit_amount) FROM erp.ledger_entry t
                 WHERE t.target_id=e.id AND t.state<>'discarded' AND t.reversal_id IS NULL),0)=%s""",
             (party,"sale" if kind=="receipt" else "purchase",when,amount)).fetchall()
         if len(trades)!=1 or trades[0]["id"]!=target:

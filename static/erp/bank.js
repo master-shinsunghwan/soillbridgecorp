@@ -32,7 +32,7 @@ export function parseBank(source,today){
 export function openTrades(entries,today){
   const pending=new Map();
   for(const e of entries)if(e.state==="draft"&&e.target_id)
-    pending.set(e.target_id,(pending.get(e.target_id)||0n)+BigInt(e.gross));
+    pending.set(e.target_id,(pending.get(e.target_id)||0n)+BigInt(e.gross)-BigInt(e.credit_amount||0));
   return entries.filter(e=>e.state==="posted"&&!e.reversal_id&&e.remaining>0&&
     ["sale","purchase"].includes(e.kind)).map(e=>{
       const draft=pending.get(e.id)||0n;

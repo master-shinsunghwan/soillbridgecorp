@@ -6,8 +6,11 @@ from workhub_erp import Invalid, KST, get, ident, number, text
 from workhub_closing import check_date, check_links
 
 TARGET = {"receipt": "sale", "payment": "purchase",
+          "sale_credit": "sale", "purchase_credit": "purchase",
           "sale_return": "sale", "purchase_return": "purchase"}
-CASH = {"receipt", "payment", "income", "expense"}
+REFUNDS = {"sale_refund", "purchase_refund"}
+USES = REFUNDS | {"sale_credit", "purchase_credit"}
+CASH = {"receipt", "payment", "income", "expense"} | REFUNDS
 TRADES = {"sale", "purchase"}
 MAX_AMOUNT = 999_999_999_999
 
@@ -94,9 +97,28 @@ def check_side(db, party, side):
         raise Invalid("거래 구분과 거래처 코드가 다릅니다. 매입처·매출처를 확인하세요.")
 
 
+def validate_use(db, entry):
+    source = get(db, "SELECT * FROM erp.ledger_entry WHERE id=%s FOR UPDATE", (entry["credit_source_id"],))
+    side, action = entry["kind"].split("_")
+    if (source["kind"] != side+"_return" or source["state"] != "posted" or source["reversal_id"]
+            or source["party_id"] != entry["party_id"] or entry["trade_date"] < source["trade_date"]
+            or source["return_mode"] != ("refund" if action == "refund" else "carry")):
+        raise Invalid("반품 전표의 처리 방식, 거래처 코드, 일자를 확인하세요.")
+    uses = db.execute("""SELECT coalesce(sum(gross) FILTER (WHERE reversal_id IS NULL),0) AS used,
+        max(reversed_on) AS last_undo FROM erp.ledger_entry
+        WHERE credit_source_id=%s AND state<>'discarded' AND id<>%s""", (source["id"],entry["id"])).fetchone()
+    if uses["last_undo"] and uses["last_undo"] > entry["trade_date"]:
+        raise Invalid("이전 환불·차감 취소일 이후로 입력하세요.")
+    if uses["used"] + entry["gross"] > source["credit_amount"]:
+        raise Invalid("처리 가능한 반품 잔액을 초과합니다. 미확정 초안도 확인하세요.")
+    return source
+
+
 def validate(db, entry):
     """Lock the original document before counting committed applications."""
-    check_side(db, entry["party_id"], TARGET.get(entry["kind"], entry["kind"]))
+    kind = entry["kind"]
+    check_side(db, entry["party_id"], TARGET.get(kind,kind.removesuffix("_refund")))
+    source = validate_use(db, entry) if kind in USES else None
     if entry["movement_id"] and entry["kind"] not in ("sale", "sale_return"):
         raise Invalid("출고 및 회수 내역은 매출과 매출 반품에만 연결하세요.")
     if entry["kind"] == "sale":
@@ -113,6 +135,8 @@ def validate(db, entry):
         raise Invalid("거래처와 매입·매출 방향이 일치하는 유효한 원전표를 선택하세요.")
     if entry["trade_date"] < parent["trade_date"]:
         raise Invalid("원거래보다 이른 일자로 배정할 수 없습니다.")
+    if source and (parent["trade_date"] < source["trade_date"] or parent["serial"] <= source["serial"]):
+        raise Invalid("반품 이후에 등록된 같은 거래처의 후속 전표를 선택하세요.")
     if entry["bank_ref"]:
         check_bank(db, entry)
     if entry["kind"].endswith("_return"):
@@ -122,7 +146,7 @@ def validate(db, entry):
         validate_movement(db, entry, parent)
     # A backdated application must fit every subsequent balance, including reversed payments.
     totals = db.execute("""
-        SELECT effective_on, sum(a.factor*e.gross) AS applied,
+        SELECT effective_on, sum(a.factor*(e.gross-e.credit_amount)) AS applied,
                sum(a.factor*e.quantity) FILTER (WHERE e.kind IN ('sale_return','purchase_return')) AS returned,
                sum(a.factor*e.tax) AS tax
         FROM erp.ledger_activity a JOIN erp.ledger_entry e ON e.id=a.id
@@ -130,21 +154,26 @@ def validate(db, entry):
     applied = returned = tax = 0
     for row in totals:
         if row["effective_on"] > entry["trade_date"]:
+            if entry["credit_amount"]:
+                raise Invalid("연결된 마지막 결제·취소일 이후로 반품일을 지정하세요.")
             check_limits(parent, entry, applied, returned, tax)
         applied += row["applied"]
         returned += row["returned"] or 0
         tax += row["tax"]
     check_limits(parent, entry, applied, returned, tax)
-    pending = db.execute("""SELECT coalesce(sum(gross),0) AS amount,
-        bool_or(bank_ref IS NOT NULL OR receipt_group IS NOT NULL) AS bank
+    if entry["credit_amount"] and applied+entry["gross"]-parent["gross"] != entry["credit_amount"]:
+        raise Invalid("미결 잔액이 바뀌었습니다. 반품 처리 금액을 다시 확인하세요.")
+    pending = db.execute("""SELECT coalesce(sum(gross-credit_amount),0) AS amount,
+        bool_or(bank_ref IS NOT NULL OR receipt_group IS NOT NULL OR credit_source_id IS NOT NULL) AS bank
         FROM erp.ledger_entry WHERE target_id=%s AND state='draft' AND id<>%s""",
         (parent["id"], entry["id"])).fetchone()
-    if (entry["bank_ref"] or entry["receipt_group"] or pending["bank"]) and applied + pending["amount"] + entry["gross"] > parent["gross"]:
+    if (entry["bank_ref"] or entry["receipt_group"] or source or pending["bank"]) and (
+            applied + pending["amount"] + entry["gross"] - entry["credit_amount"] > parent["gross"]):
         raise Invalid("미확정 초안을 포함하면 미결 잔액을 초과합니다. 초안을 먼저 확인하세요.")
 
 
 def check_limits(parent, entry, applied, returned, tax):
-    if applied + entry["gross"] > parent["gross"]:
+    if applied + entry["gross"] - entry["credit_amount"] > parent["gross"]:
         raise Invalid("해당 일자 이후의 미결 잔액을 초과합니다. 전표와 기배정 내역을 확인하세요.")
     if entry["kind"].endswith("_return"):
         if entry["price"] != parent["price"] or returned + entry["quantity"] > parent["quantity"]:
@@ -218,8 +247,16 @@ def draft(db, uid, data, receipt_group=None):
     kind = text(data, "kind")
     if kind not in TRADES | CASH | TARGET.keys():
         raise Invalid("지원하지 않는 거래 구분입니다.")
+    mode = data.get("returnMode") or None
+    credit = money(data,"returnCredit",1) if mode else 0
+    if (mode and (mode not in ("refund","carry") or not kind.endswith("_return"))
+            or not mode and data.get("returnCredit") or kind in USES and (
+                data.get("manualStock") or data.get("movement") or data.get("sku"))):
+        raise Invalid("반품 처리 방식과 연결 정보를 확인하세요.")
     entry = {
         "id": uid, "kind": kind, "trade_date": day(data),
+        "return_mode": mode, "credit_amount": credit,
+        "credit_source_id": ident(data,"creditSource") if kind in USES else None,
         "manual_stock_id": ident(data, "manualStock") if data.get("manualStock") else None,
         "movement_id": ident(data, "movement") if "movement" in data else None,
         "sku_id": ident(data, "sku") if kind in TRADES and data.get("sku") not in (None, "") else None,
@@ -228,9 +265,9 @@ def draft(db, uid, data, receipt_group=None):
         "target_id": ident(data, "target") if kind in TARGET else None,
         "reference": text(data, "reference", 64),
         "memo": text(data, "memo", 160),
-        "quantity": 1 if kind in CASH else number(data),
+        "quantity": 1 if kind in CASH or kind in USES else number(data),
         "price": money(data, "price", 1),
-        "tax": 0 if kind in CASH else money(data, "tax"),
+        "tax": 0 if kind in CASH or kind in USES else money(data, "tax"),
     }
     entry["gross"] = entry["quantity"] * entry["price"] + entry["tax"]
     check_date(db, entry, entry["trade_date"])
@@ -270,11 +307,12 @@ def draft(db, uid, data, receipt_group=None):
     db.execute("""
         INSERT INTO erp.ledger_entry
         (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross,
-         sku_id, movement_id, balju_line, balju_order, cost_type, bank_ref, receipt_group, manual_stock_id)
+         sku_id, movement_id, balju_line, balju_order, cost_type, bank_ref, receipt_group, manual_stock_id,
+         return_mode, credit_amount, credit_source_id)
         VALUES (%(id)s, %(kind)s, %(trade_date)s, %(party_id)s, %(book_id)s, %(target_id)s,
                 %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s,
                 %(movement_id)s, %(balju_line)s, %(balju_order)s, %(cost_type)s, %(bank_ref)s, %(receipt_group)s,
-                %(manual_stock_id)s)""", entry)
+                %(manual_stock_id)s, %(return_mode)s, %(credit_amount)s, %(credit_source_id)s)""", entry)
 
 
 def last_trade(db, party_id, sku_id, kind, trade_date):
@@ -329,8 +367,8 @@ def save_plan(db, uid, data):
     entry = ident(data, "entry")
     trade = get(db, """SELECT gross FROM erp.ledger_entry WHERE id=%s AND kind IN ('sale','purchase')
                         AND state='posted' AND reversal_id IS NULL FOR UPDATE""", (entry,))
-    applied = db.execute("""SELECT coalesce(sum(gross) FILTER(WHERE state='posted'),0) AS paid,
-                                   coalesce(sum(gross) FILTER(WHERE state='draft'),0) AS pending
+    applied = db.execute("""SELECT coalesce(sum(gross-credit_amount) FILTER(WHERE state='posted'),0) AS paid,
+                                   coalesce(sum(gross-credit_amount) FILTER(WHERE state='draft'),0) AS pending
                             FROM erp.ledger_entry WHERE target_id=%s AND reversal_id IS NULL""",
                          (entry,)).fetchone()
     remaining = trade["gross"] - applied["paid"]
@@ -469,11 +507,18 @@ def apply_single(db, uid, data):
             if entry["state"] != "posted" or entry["reversal_id"] or correction < entry["trade_date"]:
                 raise Invalid("취소 대상 또는 취소 일자를 확인하세요.")
             # Child operations serialize on the same parent as posting.
+            if entry["credit_source_id"]:
+                get(db,"SELECT id FROM erp.ledger_entry WHERE id=%s FOR UPDATE",(entry["credit_source_id"],))
             if entry["target_id"]:
                 get(db, "SELECT id FROM erp.ledger_entry WHERE id=%s FOR UPDATE", (entry["target_id"],))
-            if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE target_id=%s
+                if entry["gross"] > entry["credit_amount"] and db.execute("""SELECT 1 FROM erp.ledger_entry
+                        WHERE target_id=%s AND id<>%s AND credit_amount>0 AND state='posted'
+                        AND (reversed_on IS NULL OR reversed_on>%s)""",
+                        (entry["target_id"],entry["id"],correction)).fetchone():
+                    raise Invalid("이 결제에 연결된 환불·차감 반품을 먼저 정리하세요.")
+            if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE (target_id=%s OR credit_source_id=%s)
                     AND (state='draft' OR (state='posted' AND (reversed_on IS NULL OR reversed_on>%s)))""",
-                          (entry["id"], correction)).fetchone():
+                          (entry["id"],entry["id"], correction)).fetchone():
                 raise Invalid("연결된 입출금·반품 초안과 확정 건을 먼저 정리하세요. 취소 일자도 확인하세요.")
             manual_stock(db, entry, uid, reverse=True)
             db.execute("""UPDATE erp.ledger_entry SET reversal_id=%s,reversed_on=%s,reason=%s WHERE id=%s""",
@@ -501,7 +546,7 @@ def read(db):
     attach(db, books)
     entries = db.execute("""
         WITH paid AS (
-          SELECT target_id, sum(gross) AS amount FROM erp.ledger_entry
+          SELECT target_id, sum(gross-credit_amount) AS amount FROM erp.ledger_entry
           WHERE state='posted' AND reversal_id IS NULL AND target_id IS NOT NULL GROUP BY target_id
         )
         SELECT e.*, p.name AS party,p.code AS party_code,b.name AS book,t.reference AS target,

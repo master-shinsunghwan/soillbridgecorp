@@ -5,8 +5,10 @@ const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<",
 const fmt = value => BigInt(value ?? 0).toLocaleString("ko-KR");
 const dateKst = () => new Date(Date.now()+32400000).toISOString().slice(0,10);
 const kinds = {sale:"매출",purchase:"매입",sale_return:"반입",purchase_return:"반출",
+  sale_refund:"환불 출금",purchase_refund:"환불 입금",sale_credit:"매출 차감",purchase_credit:"매입 차감",
   receipt:"입금",payment:"출금",income:"입금",expense:"출금"};
 const accounts = {sale:"매출",purchase:"매입",sale_return:"매출",purchase_return:"매입",
+  sale_refund:"반품 환불",purchase_refund:"반품 환불",sale_credit:"반품 이월",purchase_credit:"반품 이월",
   receipt:"외상매출",payment:"외상매입",income:"기타 입금",expense:"기타 출금"};
 const route = (text,tab,action="") => `<button data-route="${tab}" data-task="${action}">${esc(text)}</button>`;
 
@@ -115,7 +117,9 @@ export function setPeriod(state,period){
 export function journalRow(r){
   const factor=r.factor===-1?-1:1;
   const amount=BigInt(r.gross)*BigInt(factor)*BigInt(r.kind.endsWith("_return")?-1:1);
-  const incoming=["purchase","sale_return","receipt","income"].includes(r.kind);
+  const incoming=["purchase","sale_return","receipt","income","purchase_refund"].includes(r.kind);
+  if(r.kind.endsWith("_credit"))return [r.effective_on,r.party,(factor<0?"취소 ":"")+kinds[r.kind],
+    accounts[r.kind],r.memo,fmt(amount)+"원 · 장부 차감","","",r.reference];
   return [r.effective_on,r.party||r.book,(factor<0?"취소 ":"")+kinds[r.kind],accounts[r.kind],r.memo,
     r.party&&r.book?r.book:r.reason||r.balju_order||"",incoming?fmt(amount):"",incoming?"":fmt(amount),r.reference];
 }
@@ -140,7 +144,7 @@ export function daybook(db,v,navigate,refresh){
     const r=rows[i], product=products.get(r?.sku_id);
     v.id=r?.id;v.factor=r?.factor;
     list.querySelectorAll("[data-day]").forEach(el=>el.classList.toggle("selected",Number(el.dataset.day)===i));
-    const item=r&&!r.book_id;
+    const item=r&&!r.book_id&&!r.credit_source_id;
     const amount=item?BigInt(r.gross)-BigInt(r.tax||0):0n;
     $("dayItems").innerHTML=`<table><thead><tr>${["품목번호","품목명","수량","단가","금액","세액","참고사항"].map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
       <tbody>${item?`<tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td><td>${fmt(r.quantity)}</td><td>${fmt(r.price)}</td><td>${fmt(amount)}</td><td>${fmt(r.tax)}</td><td>${esc(r.memo)}</td></tr>`:""}</tbody></table>

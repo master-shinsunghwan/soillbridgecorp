@@ -394,6 +394,61 @@ class Inventory(unittest.TestCase):
             self.write("post", entry=key)
         return key
 
+    def test_refund_after_full_payment(self):
+        book = self.book()
+        sale = self.entry("sale")
+        paid = self.entry("receipt",book=book,target=sale,price=132000)
+        args = dict(target=sale,qty=2,tax=2000)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale_return",**args)
+        ret = self.entry("sale_return",returnMode="refund",returnCredit=22000,**args)
+        def check(balance):
+            state = self.ledger_state()
+            self.assertEqual(int(next(b["balance"] for b in state["books"] if str(b["id"])==book)),balance)
+            self.assertEqual(next(e["remaining"] for e in state["entries"] if str(e["id"])==sale),0)
+            self.assertEqual(sum(r["ar"] for r in state["activity"] if str(r["id"]) in [sale,paid,ret]),0)
+        check(132000)
+        refund = self.entry("sale_refund",False,creditSource=ret,book=book,price=22000)
+        check(132000)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale_refund",creditSource=ret,book=book,price=1)
+        self.write("post",entry=refund)
+        check(110000)
+        for key in [ret,paid]:
+            with self.assertRaises(erp.Invalid):
+                self.write("reverse",entry=key,date="2026-02-01",reason="선행 취소 금지")
+        self.write("reverse",entry=refund,date="2026-02-01",reason="재검토")
+        check(132000)
+        self.write("reverse",entry=ret,date="2026-02-01",reason="정정")
+        check(132000)
+
+    def test_carry_forward_by_party_and_direction(self):
+        book = self.book()
+        original = self.entry("purchase")
+        self.entry("payment",book=book,target=original,price=121000)
+        ret = self.entry("purchase_return",target=original,qty=3,tax=3000,returnMode="carry",returnCredit=22000)
+        first = self.entry("purchase",qty=1,tax=1000)
+        second = self.entry("purchase")
+        other = self.entry("sale")
+        self.write("party",code="OTHER"+self.code,name="다온유통",tradeSide="purchase")
+        party = str(next(p["id"] for p in self.state()["parties"] if p["code"]=="OTHER"+self.code.upper()))
+        stranger = self.entry("purchase",party=party)
+        for kind,params in [("purchase_refund",dict(book=book)),("sale_credit",dict(target=other)),
+                            ("purchase_credit",dict(target=stranger,party=party)),
+                            ("purchase_credit",dict(target=original))]:
+            with self.assertRaises(erp.Invalid):
+                self.entry(kind,creditSource=ret,price=100,**params)
+        use = self.entry("purchase_credit",target=first,creditSource=ret,price=11000)
+        with self.assertRaises(erp.Invalid):
+            self.entry("purchase_credit",target=second,creditSource=ret,price=11001)
+        self.entry("purchase_credit",target=second,creditSource=ret,price=11000)
+        state = self.ledger_state()
+        remaining = {str(e["id"]):e["remaining"] for e in state["entries"]}
+        self.assertEqual([remaining[k] for k in [original,first,second,other]],[0,0,121000,132000])
+        self.assertEqual(int(next(b["balance"] for b in state["books"] if str(b["id"])==book)),-121000)
+        self.write("reverse",entry=use,date="2026-02-01",reason="재배정")
+        self.assertEqual(next(e["remaining"] for e in self.ledger_state()["entries"] if str(e["id"])==first),11000)
+
     def test_bank_sync_to_draft(self):
         from psycopg import connect
         from psycopg.rows import dict_row

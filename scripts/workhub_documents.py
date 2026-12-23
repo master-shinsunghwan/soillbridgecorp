@@ -53,7 +53,7 @@ def rows(db, kind, start, end, party):
             (start,end,party,party))
     return db.execute("""
         WITH payments AS (
-            SELECT target_id,sum(gross) AS amount FROM erp.ledger_entry
+            SELECT target_id,sum(gross-credit_amount) AS amount FROM erp.ledger_entry
             WHERE target_id IS NOT NULL AND state='posted' AND reversal_id IS NULL GROUP BY target_id
         ), terms AS (
             SELECT DISTINCT ON (party_id) party_id,rule,value FROM erp.payment_terms
