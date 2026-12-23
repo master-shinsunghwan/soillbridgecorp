@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
-import {statementOptions,statementRegisterRows,printForms} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,printForms,registerTotals} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows} from "../static/erp/stock.js";
 {
@@ -16,6 +16,15 @@ import {openingPreview,warehouseRows} from "../static/erp/stock.js";
 }
 
 import {matchedCostSummary} from "../static/erp/desktop.js";
+
+{
+  const make=(trade_date,subtotal,tax,canceled=false)=>({sale:{trade_date},sheet:{subtotal,tax,canceled}});
+  const records=[make("2026-12-20",4000n,400n),make("2026-12-10",3000n,300n),make("2026-11-01",888n,88n,true)];
+  const result=registerTotals(records);
+  assert.deepEqual(result,{valid:records.slice(0,2),from:"2026-12-10",to:"2026-12-20",subtotal:7000n,tax:700n,gross:7700n});
+  assert.equal(registerTotals(records.slice(2)).gross,0n);
+  console.log("PASS selected statement register dates, taxes and canceled exclusions");
+}
 
 {
   const base={balju_line:"L",balju_order:"O",state:"posted",trade_date:"2026-12-01",sku_id:1,quantity:2,tax:100};

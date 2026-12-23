@@ -70,7 +70,10 @@ export function printForms(options,choices,amounts,total){
   return forms;
 }
 
-function printStatement(documents,options={}){
+// Only the three statement print choices live for the current ERP window.
+const statementPreferences=new Map();
+
+function printStatement(documents,options={},actor){
   if(document.getElementById("statementPrint"))return;
   const modal=document.createElement("dialog");
   modal.id="statementPrint";
@@ -90,6 +93,7 @@ function printStatement(documents,options={}){
     <label>인쇄 매수<select name="sets"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
     <label><input type="checkbox" name="amounts" checked>거래금액 포함</label>
     <label><input type="checkbox" name="total" checked>합계금액 포함</label>
+    ${documents.every(d=>!d.revision&&!d.canceled)?'<label class="statementDate">명세표 작성일자<input name="written" type="date" min="0001-01-01" max="9999-12-31"><span>공란은 매출일</span></label>':""}
     <div class="formChoices" hidden></div>
     <button type="button" data-close>닫기</button><button type="button" class="primary" data-print>인쇄</button>
     </div><div class="statementPages"></div>`;
@@ -98,6 +102,14 @@ function printStatement(documents,options={}){
   const showAmounts=modal.querySelector("[name=amounts]"),showTotal=modal.querySelector("[name=total]");
   const copies=modal.querySelector("[name=copies]"),setsInput=modal.querySelector("[name=sets]");
   const choices=modal.querySelector(".formChoices"),print=modal.querySelector("[data-print]");
+  const written=modal.querySelector("[name=written]");
+  const prefs=statementPreferences.get(actor)||{copies:"buyer",amounts:true,total:true};
+  const restore=()=>{
+    copies.value=prefs.copies;
+    showAmounts.checked=prefs.amounts;
+    showTotal.checked=prefs.total;
+  };
+  restore();
   const controls=[];
   if(options.bill||options.logistics){
     for(const option of type.options){
@@ -122,14 +134,22 @@ function printStatement(documents,options={}){
     const multi=type.value==="multi";
     choices.hidden=!multi;
     copies.hidden=setsInput.closest("label").hidden=multi;
-    const priced=multi||type.value==="statement"||type.value==="bill";
-    showAmounts.checked=showTotal.checked=priced;
+    showAmounts.checked=showTotal.checked=multi||type.value==="bill";
     showAmounts.disabled=false;
     showTotal.disabled=type.value==="bill";
     copies.value=type.value==="dispatch"?"seller":"buyer";
+    if(type.value==="statement")restore();
   };
   function draw(){
     pages.replaceChildren();
+    if(written){
+      written.closest("label").hidden=type.value!=="statement"&&type.value!=="multi";
+      if(!written.closest("label").hidden&&!written.validity.valid){
+        print.disabled=true;
+        add(pages,"p","명세표 작성일자를 확인하세요.");
+        return;
+      }
+    }
     let forms;
     if(type.value==="multi"){
       const selected={};
@@ -152,6 +172,7 @@ function printStatement(documents,options={}){
         add(page,"h2",formTitles[doc]+" · "+(role==="buyer"?"공급받는자용":"공급자 보관용")+
           (sets>1?"　"+set+" / "+sets:""));
         add(page,"p","공급자　소일브릿지　　 공급받는자　"+party+" 귀중");
+        if(doc==="statement"&&written)add(page,"p","명세표 작성일자　"+(written.value||rows[0][0]));
         const state=add(page,"p",(canceled?"취소된 원전표 · ":"")+(revision?"보관본 "+revision+"차":"현재 내역"));
         if(canceled)state.className="canceled";
         if(doc!=="statement")add(page,"p","베타 검토용 · 실제 발행, 발송 및 재고 처리는 하지 않습니다.");
@@ -182,7 +203,14 @@ function printStatement(documents,options={}){
       }
     }
   }
-  modal.onchange=draw;
+  modal.onchange=e=>{
+    if(type.value==="statement"&&[copies,showAmounts,showTotal].includes(e.target)){
+      Object.assign(prefs,{copies:copies.value,amounts:showAmounts.checked,total:showTotal.checked});
+      if(actor!=null)statementPreferences.set(actor,prefs);
+    }
+    draw();
+  };
+  if(written)written.oninput=draw;
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   modal.querySelector("[data-print]").onclick=()=>window.print();
   modal.onclose=()=>modal.remove();
@@ -237,6 +265,44 @@ export function statementRegisterRows({entries,products,revisions}){
   return result.sort((a,b)=>b.sale.price_order-a.sale.price_order);
 }
 
+export function registerTotals(selected){
+  const valid=selected.filter(r=>!r.sheet.canceled);
+  const dates=valid.map(r=>r.sale.trade_date).sort();
+  const subtotal=valid.reduce((sum,r)=>sum+r.sheet.subtotal,0n);
+  const tax=valid.reduce((sum,r)=>sum+r.sheet.tax,0n);
+  return {valid,from:dates[0],to:dates.at(-1),subtotal,tax,gross:subtotal+tax};
+}
+
+function printRegister(selected){
+  if(document.getElementById("statementPrint"))return;
+  const {valid,from,to,subtotal,tax,gross}=registerTotals(selected);
+  if(!valid.length)return;
+  const modal=document.createElement("dialog");
+  modal.id="statementPrint";
+  modal.setAttribute("aria-label","거래명세서 대장 인쇄");
+  const buttons=add(modal,"div");
+  buttons.className="buttons";
+  add(buttons,"button","닫기").onclick=()=>modal.close();
+  add(buttons,"button","인쇄").onclick=()=>window.print();
+  const page=add(modal,"section");
+  add(page,"h2","거래명세서 대장");
+  add(page,"p","소일브릿지　·　선택 매출일 "+from+(from===to?"":" ~ "+to)+"　·　"+valid.length+"건");
+  add(page,"p","조회 시점 확정 반품 반영 · 취소 전표 제외 · 보관 상태와 외부 발송 여부는 별개입니다.");
+  const table=add(page,"table"),head=add(add(table,"thead"),"tr"),body=add(table,"tbody");
+  const headers=["매출일","전표번호","매출처 · 코드","보관 상태","공급가액","세액","합계","현재 미수"];
+  for(const h of headers)add(head,"th",h);
+  for(const {sale,sheet,state} of valid){
+    const tr=add(body,"tr");
+    const cells=[sale.trade_date,sale.reference,sheet.party+" · "+sale.party_code,state,
+      fmt(sheet.subtotal),fmt(sheet.tax),fmt(sheet.subtotal+sheet.tax),sale.remaining==null?"—":fmt(sale.remaining)];
+    cells.forEach((v,i)=>{add(tr,"td",v).dataset.label=headers[i];});
+  }
+  add(page,"h3","공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　합계 "+fmt(gross)+"원");
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+}
+
 export function statementRegister(db,view,api,refresh){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),write=db.permissions.includes("erp_finance_write");
@@ -267,7 +333,7 @@ export function statementRegister(db,view,api,refresh){
   f.from.value=view.from||"";
   f.to.value=view.to||"";
   const rows=statementRegisterRows(db.finance);
-  let shown=[],chosen=new Set(),all,print,excel,busy=false;
+  let shown=[],chosen=new Set(),all,print,registerPrint,excel,busy=false;
   function tick(){
     const available=shown.filter(r=>!r.sheet.canceled);
     const selected=available.filter(r=>chosen.has(r));
@@ -277,7 +343,7 @@ export function statementRegister(db,view,api,refresh){
     all.disabled=!available.length;
     all.checked=!!available.length&&selected.length===available.length;
     all.indeterminate=!!selected.length&&!all.checked;
-    print.disabled=!selected.length;
+    print.disabled=registerPrint.disabled=!selected.length;
     excel.disabled=busy||!selected.length||selected.length>100;
     summary.textContent+=" · 선택 "+selected.length+"건 "+fmt(sum(selected))+"원";
     if(selected.length>100)summary.textContent+=" · 엑셀은 100건까지 선택하세요.";
@@ -294,8 +360,10 @@ export function statementRegister(db,view,api,refresh){
     print.className="primary";
     print.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
-      if(selected.length)printStatement(selected.map(r=>r.sheet));
+      if(selected.length)printStatement(selected.map(r=>r.sheet),{},db.actor);
     };
+    registerPrint=add(footer,"button","선택 대장 인쇄");
+    registerPrint.onclick=()=>printRegister(shown.filter(r=>chosen.has(r)));
     excel=add(footer,"button","선택 엑셀");
     excel.onclick=async()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
@@ -390,7 +458,7 @@ export function statement(db,sale,api,refresh,revision=null){
   }
   if(db.permissions.includes("erp_finance_write")){
     add(actions,"button","인쇄 메뉴").onclick=()=>printStatement([sheet],
-      statementOptions(sale,lines,db.finance.entries,!!saved));
+      statementOptions(sale,lines,db.finance.entries,!!saved),db.actor);
   }
   if(saved){
     add(content,"p","보관 사유　"+revision.reason);
