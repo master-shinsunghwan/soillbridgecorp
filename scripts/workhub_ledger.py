@@ -1107,7 +1107,8 @@ def journal_workbook(db, data):
         keys.append((ident({"id": pair[0]}, "id"), pair[1]))
     if len(set(keys)) != len(keys):
         raise Invalid("전표가 중복 선택되었습니다.")
-    rows = db.execute("""SELECT a.effective_on,a.factor,e.kind,e.reference,e.gross,e.memo,
+    rows = db.execute("""SELECT a.effective_on,a.factor,a.ar,a.ap,e.kind,e.reference,e.gross,e.memo,
+              e.credit_source_id,e.book_id,e.party_id,
               e.reason,e.balju_order,e.quantity,e.price,e.tax,e.cost_type,
               p.name AS party,p.code AS party_code,b.name AS book,s.code,s.name,s.unit
         FROM unnest(%s::uuid[],%s::int[]) WITH ORDINALITY AS picked(id,factor,seq)
@@ -1129,6 +1130,35 @@ def journal_workbook(db, data):
                 "sale_refund": "반품 환불", "purchase_refund": "반품 환불"}
     book = Workbook()
     sheet = book.active
+    if data.get("op") == "ledger_xlsx":
+        mode = data.get("memoMode")
+        if mode not in ("fallback","both","hide") or any(not r["party_id"] for r in rows):
+            raise Invalid("거래처원장 선택과 적요 표시를 확인하세요.")
+        sheet.title = "거래처원장"
+        columns = ["일자","거래처코드","거래처","전표번호","구분"]
+        widths = [16,18,26,24,20]
+        if detail:
+            columns += ["품목코드","품목명","수량","단위","단가","세액"]
+            widths += [18,28,12,10,16,16]
+            if mode != "hide":
+                columns.append("적요")
+                widths.append(36)
+        sheet.append(columns + ["전표액","미수 증감","미지급 증감"])
+        for r in rows:
+            factor = r["factor"]
+            label = {"receipt":"수금","payment":"지급","sale_return":"반입 (매출 반품)",
+                     "purchase_return":"반출 (매입 반품)"}.get(r["kind"],kinds[r["kind"]])
+            label += {"shipping":" · 배송비","fee":" · 수수료"}.get(r["cost_type"],"")
+            values = [r["effective_on"],r["party_code"],r["party"],r["reference"],
+                      ("취소 · " if factor == -1 else "")+label]
+            if detail:
+                item = not r["book_id"] and not r["credit_source_id"]
+                values += [r["code"],r["name"],r["quantity"]*factor if item else None,r["unit"],
+                           r["price"] if item else None, (r["tax"] or 0)*factor if item else None]
+                if mode != "hide":
+                    values.append(r["memo"] if mode == "both" or not r["code"] else None)
+            sheet.append(values + [r["gross"]*factor,r["ar"],r["ap"]])
+        return finish_ledger_sheet(book, widths+[17,17,17], "거래처원장")
     sheet.title = "입출내역관리"
     columns = ["날짜", "장부명", "거래처코드", "구분", "전표번호", "입고입금액", "출고출금액", "장부 차감액"]
     widths = [16, 24, 18, 18, 22, 16, 16, 16]

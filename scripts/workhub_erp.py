@@ -8,7 +8,7 @@ from uuid import UUID
 
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
-DOCUMENT_READ = {"document_list", "document_pdf", "document_zip", "journal_xlsx", "statement_xlsx"}
+DOCUMENT_READ = {"document_list", "document_pdf", "document_zip", "journal_xlsx", "statement_xlsx", "ledger_xlsx"}
 STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx", "movement_report", "movement_xlsx",
               "opening_history", "opening_list", "warehouse_list", "warehouse_contacts",
               "warehouse_report", "warehouse_xlsx"}
@@ -498,7 +498,7 @@ def handle(handler, user, post=False):
             if data.get("actor") != int(user["id"]):
                 raise Invalid("로그인 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
             op = data["op"]
-            if size>8192 and op not in ("bank_batch", "transfer_xlsx", "journal_xlsx", "statement_xlsx"):
+            if size>8192 and op not in ("bank_batch", "transfer_xlsx", "journal_xlsx", "statement_xlsx", "ledger_xlsx"):
                 raise Invalid("요청 크기를 확인하세요.")
             required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
             if op in ("item_profile", "grade_settings"):
@@ -551,7 +551,7 @@ def handle(handler, user, post=False):
                     handler.send_bytes(body, workhub_stock.XLSX, download_name=filename)
                     return
                 result.update(permissions=user["permissions"], actor=int(user["id"]))
-            elif op in ("journal_xlsx", "statement_xlsx"):
+            elif op in ("journal_xlsx", "statement_xlsx", "ledger_xlsx"):
                 from workhub_ledger import journal_workbook, statement_workbook
                 from workhub_stock import XLSX
                 workbook = statement_workbook if op == "statement_xlsx" else journal_workbook

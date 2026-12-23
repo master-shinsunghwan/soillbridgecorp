@@ -976,6 +976,35 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 discarded_list(db, dict(args, to="2000-01-01"))
 
+    def test_ledger_workbook(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from workhub_ledger import journal_workbook
+        self.assertEqual(erp.OPERATIONS["ledger_xlsx"], "erp_finance_view")
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"]==self.code.upper()))
+        sale = self.entry("sale",sku=sku,memo="=1+1")
+        purchase = self.entry("purchase")
+        draft = self.entry("sale",post=False)
+        cash = self.entry("income",book=self.book(),price=500)
+        self.write("reverse",entry=sale,date="2026-02-02",reason="검증")
+        with erp.connect() as db:
+            def export(rows,detail=True,mode="both"):
+                content,filename = journal_workbook(db,dict(op="ledger_xlsx",rows=rows,detail=detail,memoMode=mode))
+                self.assertIn("거래처원장",filename)
+                return load_workbook(BytesIO(content)).active
+            for key in (cash,draft):
+                with self.assertRaises(erp.Invalid):
+                    export([[key,1]])
+            with self.assertRaises(erp.Invalid):
+                export([[sale,1]],mode="wrong")
+            ws = export([[sale,-1],[sale,1],[purchase,1]])
+            self.assertEqual((ws["L2"].value,ws["L2"].data_type),("=1+1","s"))
+            self.assertEqual((ws["H2"].value,ws["K2"].value,ws["M2"].value),(-12,-12000,-132000))
+            self.assertEqual((ws["N2"].value,ws["N3"].value,ws["O4"].value),(-132000,132000,132000))
+            self.assertIsNone(export([[sale,1]],mode="fallback")["L2"].value)
+            self.assertEqual(export([[sale,1]],mode="hide").max_column,14)
+            self.assertEqual(export([[sale,1]],False).max_column,8)
+
     def test_journal_workbook(self):
         from io import BytesIO
         from openpyxl import load_workbook

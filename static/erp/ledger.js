@@ -1,4 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
+import {downloadStockSheet as downloadSheet} from "./stock.js";
 import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,voucherCategories} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister} from "./reports.js";
@@ -1692,6 +1693,10 @@ export function ledgerUI({refresh,api,openParty}) {
     const labels=new Map(options.map(o=>[o.value,o.label]));
     const controls=preview.querySelector(".buttons");
     const close=controls.querySelector("button");
+    close.insertAdjacentHTML("afterend",'<button type="button" data-xlsx>엑셀 저장</button>');
+    const download=controls.querySelector("[data-xlsx]");
+    const progress=document.createElement("small");
+    progress.setAttribute("role","status");
     let selection=[],categoryMode,clear;
     if(options.length){
       controls.insertAdjacentHTML("beforeend",`<button type="button" data-categories>거래범주검색</button>
@@ -1708,12 +1713,28 @@ export function ledgerUI({refresh,api,openParty}) {
       clear.onclick=()=>{selection=[];draw();};
       categoryMode.onchange=draw;
     }
+    controls.append(progress);
     function draw(){
       const mode=pick.value,item=mode==="item",detail=mode==="detail",simple=mode==="simple";
       memoMode.disabled=!detail;
       if(categoryMode)categoryMode.disabled=clear.disabled=!selection.length;
       const filtered=filterLedgerCategories(current,selection,categoryMode?.value);
       const data=item?filtered.filter(r=>products.has(r.sku_id)):filtered;
+      download.disabled=!data.length||data.length>300||!(detail||simple);
+      progress.textContent=!(detail||simple)?"엑셀 저장은 자세히·간단히 양식에서 지원합니다.":
+        data.length>300?"엑셀은 300건까지 지원합니다. 조회 기간이나 범주를 좁혀 주세요.":
+        "엑셀은 선택한 양식의 거래 내역만 저장합니다. 누계 제외 · 최대 300건";
+      download.onclick=async()=>{
+        const enabled=[...controls.querySelectorAll("select:enabled,button:enabled")];
+        for(const el of enabled)el.disabled=true;
+        progress.textContent="엑셀 준비 중";
+        try{
+          await downloadSheet({op:"ledger_xlsx",actor:db.actor,detail,memoMode:memoMode.value,
+            rows:data.map(r=>[r.id,r.factor])});
+          progress.textContent="엑셀 "+data.length+"건 · 누계 제외";
+        }catch(err){progress.textContent=err.message;}
+        finally{for(const el of enabled)el.disabled=false;}
+      };
       const condition=selection.length?"<br>거래범주 · "+esc(categoryMode.selectedOptions[0].text)+
         "　"+esc(selection.map(id=>labels.get(id)).join(" / ")):"";
       preview.querySelector(".primary").disabled=!data.length;
@@ -1756,6 +1777,7 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     pick.onchange=draw;
     memoMode.onchange=draw;
+    preview.oncancel=e=>{if(close.disabled)e.preventDefault();};
     close.onclick=()=>preview.close();
     preview.querySelector(".primary").onclick=()=>window.print();
     preview.onclose=()=>preview.remove();
