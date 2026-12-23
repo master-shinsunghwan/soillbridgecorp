@@ -1062,6 +1062,7 @@ export function daybook(db,v,navigate,refresh,copySelection){
     $("dayItems").innerHTML=`<table><thead><tr>${["품목번호","품목명","수량","단가","금액","세액","참고사항"].map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
       <tbody>${item?`<tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td><td>${fmt(r.quantity)}</td><td>${fmt(r.price)}</td><td>${fmt(amount)}</td><td>${fmt(r.tax)}</td><td>${esc(r.memo)}</td></tr>`:""}</tbody></table>
       <div class="lineTotal">${r?esc(r.reference)+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}소계　${item?fmt(amount)+"원　세액 "+fmt(r.tax)+"원":"—"}
+      ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
       ${r?'<button id="sourceEntry">원전표 보기</button>':""}</div>`;
     if(r)$("sourceEntry").onclick=()=>navigate(r.party_id?"ledger":"cash","entry",r.id);
   }

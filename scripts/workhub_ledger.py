@@ -243,6 +243,77 @@ def manual_stock(db, entry, action=None, reverse=False):
         (action,stock,entry["party_id"],qty,delta,blocked,note))
 
 
+CONTACT_LIMITS = {"business": 12, "ceo": 60, "manager": 60, "phone": 24, "mobile": 24,
+                  "fax": 24, "email": 150, "postal": 5, "address": 180, "workplace": 180,
+                  "industry": 80, "sector": 80}
+
+
+def party_info(db, data):
+    party = ident(data, "party")
+    row = get(db, """SELECT p.code,p.name,p.trade_side,i.revision,i.contact,a.actor,a.created_at,
+        (SELECT coalesce(sum(ar),0)::text FROM erp.ledger_activity WHERE party_id=p.id) AS ar,
+        (SELECT coalesce(sum(ap),0)::text FROM erp.ledger_activity WHERE party_id=p.id) AS ap
+        FROM erp.party p LEFT JOIN LATERAL (
+          SELECT * FROM erp.party_profile WHERE party_id=p.id ORDER BY revision DESC LIMIT 1
+        ) i ON true LEFT JOIN erp.action a ON a.id=i.id WHERE p.id=%s""", (party,))
+    row["contact"] = row["contact"] or dict.fromkeys(CONTACT_LIMITS, "")
+    row["revision"] = row["revision"] or 0
+    return row
+
+
+def validate_contact(raw):
+    if not isinstance(raw, dict) or raw.keys() != CONTACT_LIMITS.keys():
+        raise Invalid("거래처 정보 항목을 다시 확인하세요.")
+    c = {k: text(raw, k, size, optional=True) for k, size in CONTACT_LIMITS.items()}
+    if c["business"] and not re.fullmatch(r"[0-9]{10}|[0-9]{3}-[0-9]{2}-[0-9]{5}", c["business"]):
+        raise Invalid("사업자번호는 숫자 10자리로 입력하세요.")
+    c["business"] = c["business"].replace("-", "")
+    if c["postal"] and not re.fullmatch(r"[0-9]{5}", c["postal"]):
+        raise Invalid("우편번호는 숫자 5자리로 입력하세요.")
+    if c["email"] and not re.fullmatch(r"[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+", c["email"]):
+        raise Invalid("이메일 형식을 확인하세요.")
+    for key in ("phone", "mobile", "fax"):
+        if c[key] and (not re.fullmatch(r"\+?[0-9() -]+", c[key])
+                       or not 7 <= len(re.sub(r"[^0-9]", "", c[key])) <= 15):
+            raise Invalid("연락번호·휴대폰·팩스 형식을 확인하세요.")
+    return c
+
+
+def save_party_profile(db, actor, uid, data):
+    from psycopg.types.json import Jsonb
+    party = ident(data, "party")
+    revision = number(data, "revision", 0)
+    contact = validate_contact(data.get("contact"))
+    # Serialize the cross-ledger duplicate check, never store contacts twice in the action log.
+    db.execute("SELECT pg_advisory_xact_lock(14001, 20)")
+    payload = {"party": str(party), "revision": revision}
+    added = db.execute("""INSERT INTO erp.action(id,actor,operation,payload)
+        VALUES (%s,%s,'party_profile',%s) ON CONFLICT DO NOTHING RETURNING id""",
+        (uid, actor, Jsonb(payload))).fetchone()
+    if not added:
+        old = db.execute("""SELECT a.actor,a.payload,i.contact FROM erp.action a
+            JOIN erp.party_profile i ON i.id=a.id WHERE a.id=%s""", (uid,)).fetchone()
+        if not old or old["actor"] != actor or old["payload"] != payload or old["contact"] != contact:
+            raise Invalid("기존 요청과 내용이 다릅니다. 거래처 정보를 다시 조회하세요.")
+        return {"duplicate": True}
+    current = party_info(db, data)
+    if current["revision"] != revision:
+        raise Invalid("다른 사용자가 변경했습니다. 거래처 정보를 다시 조회하세요.")
+    if current["contact"] == contact:
+        raise Invalid("변경한 내용이 없습니다.")
+    business = contact["business"]
+    if business and business != current["contact"]["business"] and data.get("confirmBusiness") != business:
+        other = db.execute("""SELECT 1 FROM (
+            SELECT DISTINCT ON (party_id) contact FROM erp.party_profile
+            WHERE party_id<>%s ORDER BY party_id,revision DESC
+            ) latest WHERE contact->>'business'=%s LIMIT 1""", (party, business)).fetchone()
+        if other:
+            raise Invalid("동일한 사업자번호가 다른 거래처에 있습니다. 별도 코드 등록 여부를 확인하세요.")
+    db.execute("""INSERT INTO erp.party_profile(id,party_id,revision,contact) VALUES (%s,%s,%s,%s)""",
+               (uid, party, revision+1, Jsonb(contact)))
+    return {"saved": True}
+
+
 def save_item_profile(db, uid, data):
     sku = ident(data, "sku")
     version = number(data, "revision", 0)

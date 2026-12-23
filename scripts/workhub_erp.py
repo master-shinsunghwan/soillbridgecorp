@@ -10,9 +10,10 @@ KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
 DOCUMENT_READ = {"document_list", "document_pdf", "document_zip", "journal_xlsx"}
 STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx"}
-LEDGER_READ = {"plan_history", "entry_history", "discarded_list"}
+LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "renew_items",
-           "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips", "private_item", "item_profile"}
+           "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips",
+           "private_item", "item_profile", "party_profile"}
 OPERATIONS = {
     **dict.fromkeys(LEDGER_READ, "erp_finance_view"),
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
@@ -49,7 +50,7 @@ def install():
                      "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql",
                      "009_collections.sql", "010_documents.sql", "011_stock_reports.sql", "012_order_import.sql",
                      "013_closing.sql", "014_bank_feed.sql", "015_collection_plan.sql", "016_trade_stock.sql",
-                     "017_return_credit.sql", "018_private_item.sql", "019_item_profile.sql"):
+                     "017_return_credit.sql", "018_private_item.sql", "019_item_profile.sql", "020_party_profile.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -87,12 +88,13 @@ def preflight():
         db.execute("SELECT b.observed_at,l.descriptor,s.suffix FROM erp.bank_snapshot b,erp.bank_line l,erp.bank_source s LIMIT 0")
         db.execute("SELECT party_id,side,sku_id,revision,alias,quantity,price,active FROM erp.private_item LIMIT 0")
         db.execute("SELECT sku_id,revision,alias,brand,quantity,purchase_price FROM erp.item_profile LIMIT 0")
-        for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move","stock_report","private_item","item_profile",
+        db.execute("SELECT party_id,revision,contact FROM erp.party_profile LIMIT 0")
+        for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move","stock_report","private_item","item_profile","party_profile",
                      "cash_book","ledger_entry","statement_revision","payment_terms","collection_plan","party_document","message_preview"):
             perms = db.execute("""SELECT has_table_privilege(%s,'SELECT') AS read,
                 has_table_privilege(%s,'INSERT') AS write,has_table_privilege(%s,'UPDATE') AS modify,
                 has_table_privilege(%s,'DELETE') AS remove""", ("erp."+name,)*4).fetchone()
-            if not perms["read"] or not perms["write"] or perms["remove"] or (name in ("private_item","item_profile") and perms["modify"]) or (
+            if not perms["read"] or not perms["write"] or perms["remove"] or (name in ("private_item","item_profile","party_profile") and perms["modify"]) or (
                     name in ("sku","stock_hold","reservation","ledger_entry") and not perms["modify"]):
                 raise Invalid("ERP 테이블 권한을 확인하세요. " + name)
         valid = db.execute("""SELECT
@@ -187,6 +189,9 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         from workhub_closing import serialize
         serialize(db)
     uid = ident(data, "request")
+    if op == "party_profile":
+        from workhub_ledger import save_party_profile
+        return save_party_profile(db, actor, uid, data)
     if op == "stock_recipients":
         db.execute("SELECT pg_advisory_xact_lock(14001, 1)")
     new = db.execute("""
@@ -472,6 +477,7 @@ def handle(handler, user, post=False):
                 with connect() as db:
                     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                     result = {"plan_history": workhub_ledger.plan_history,
+                              "party_info": workhub_ledger.party_info,
                               "entry_history": workhub_ledger.entry_history,
                               "discarded_list": workhub_ledger.discarded_list}[op](db, data)
             elif op in ("bank_feed","bank_batch"):

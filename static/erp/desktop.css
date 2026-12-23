@@ -480,6 +480,25 @@
 .ledgerPicker .pickerList button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .ledgerPicker .pickerList button[aria-pressed=true]{background:var(--leaf);color:white}
 .ledgerPicker .buttons{flex-wrap:wrap}
+#partyInfo{width:min(730px,96vw);overflow:auto}
+#partyInfo :is(.partyPick,.profileFields label){display:grid;grid-template-columns:82px minmax(0,1fr);gap:6px;align-items:center;margin:0;min-width:0}
+#partyInfo .partyPick{padding:12px}
+#partyInfo .partyDue{font-weight:600;overflow-wrap:anywhere}
+#partyInfo .profileFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;padding:12px}
+#partyInfo .profileFields:empty{display:none}
+#partyInfo .profileFields .wide{grid-column:1/-1}
+#partyInfo :is(input,select){min-width:0;width:100%}
+#partyInfo input:read-only:not([type=checkbox]){background:var(--soft)}
+#partyInfo .partyStamp{display:block;color:var(--muted);padding:0 12px 10px;line-height:1.5}
+#partyInfo .sameBusiness{display:flex;align-items:center;gap:6px;padding:6px 12px}
+#partyInfo .sameBusiness input{width:18px;height:18px;min-height:0;flex-shrink:0}
+#partyInfo [role=status]:not(:empty){padding:6px 12px;overflow-wrap:anywhere}
+#partyInfo [hidden]{display:none}
+#partyInfo .buttons{position:sticky;bottom:0;background:var(--soft);padding:10px}
+@media screen and (max-width:760px){
+ #partyInfo[open]{width:100vw}
+ #partyInfo .profileFields{grid-template-columns:minmax(0,1fr);gap:6px}
+}
 #entryHistory{width:min(540px,96vw)}
 #entryHistory .historyEvent{display:grid;gap:4px;padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #entryHistory .historyEvent span{font-size:13px;color:var(--muted)}

@@ -608,6 +608,117 @@ function historyTime(value){
   return new Date(new Date(value).getTime()+32400000).toISOString().slice(0,19).replace("T"," ");
 }
 
+const contactFields=[
+  ["business","사업자번호",12],["ceo","대표자",60],["industry","업태",80],["sector","종목",80],
+  ["manager","담당자",60],["phone","연락번호",24,"tel"],["mobile","휴대폰",24,"tel"],["fax","팩스",24,"tel"],
+  ["postal","우편번호",5],["email","이메일",150,"email"],["address","주소",180],["workplace","사업장",180]
+];
+
+export function partyInfo(db,api,initial){
+  if(!db.finance||document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="partyInfo";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","거래처 정보");
+  const mayEdit=db.permissions.includes("erp_finance_write");
+  modal.innerHTML=`<h2>거래처 정보</h2><form autocomplete="off">
+    <label class="partyPick">장부명<select name="party"><option value="">거래처 선택</option>
+      ${opts(db.parties.map(p=>[p.id,partyLabel(p)]),initial)}</select></label>
+    <p class="partyDue" hidden></p><div class="profileFields"></div>
+    <small class="partyStamp"></small>
+    <label class="sameBusiness" hidden><input type="checkbox" name="confirm">동일 사업자번호를 별도 거래처 코드로 등록합니다.</label>
+    <div role="status"></div>
+    <div class="buttons"><button type="button" data-close>닫기</button>
+      ${mayEdit?'<button type="button" data-edit hidden>정보 수정</button><button type="submit" class="primary" hidden>저장</button>':""}
+    </div></form>`;
+  document.body.append(modal);
+  const form=modal.querySelector("form"),f=form.elements,pick=f.party,body=form.querySelector(".profileFields");
+  const status=form.querySelector("[role=status]"),balances=form.querySelector(".partyDue"),stamp=form.querySelector(".partyStamp");
+  const close=form.querySelector("[data-close]"),edit=form.querySelector("[data-edit]"),save=form.querySelector("[type=submit]");
+  const warning=f.confirm.parentElement;
+  let info,editing=false,writing=false,request,serial=0;
+  function show(editingNow){
+    editing=editingNow;
+    status.textContent="";
+    warning.hidden=true;
+    f.confirm.checked=false;
+    pick.disabled=editing;
+    close.textContent=editing?"수정 취소":"닫기";
+    balances.hidden=!info;
+    body.replaceChildren();
+    stamp.textContent="";
+    if(mayEdit){
+      edit.hidden=!info||editing;
+      save.hidden=!editing;
+      edit.textContent=info?.revision?"정보 수정":"정보 등록";
+    }
+    if(!info)return;
+    balances.textContent="외상미수금 "+money(info.ar)+"원　 ·　 외상미지급금 "+money(info.ap)+"원";
+    body.innerHTML=contactFields.map(([key,label,max,type])=>{
+      let value=info.contact[key];
+      if(key==="business"&&value)value=value.replace(/^(\d{3})(\d{2})(\d{5})$/,"$1-$2-$3");
+      return `<label class="${max===180?"wide":""}">${label}
+        <input name="${key}" type="${type||"text"}" maxlength="${max}" value="${esc(value)}"
+          placeholder="${editing?(key==="business"?"000-00-00000":"선택 입력"):"—"}" ${editing?"":"readonly"}></label>`;
+    }).join("");
+    stamp.textContent=editing?"선택한 코드의 정보만 변경합니다. 비운 항목은 지워지며 기존 전표는 유지됩니다.":
+      (info.revision?historyTime(info.created_at)+" (한국) · 수정자 #"+info.actor+" · "+info.revision+"차":"등록된 상세 정보가 없습니다.");
+    if(editing){
+      request=requestKey();
+      f.business.focus();
+    }
+  }
+  async function load(message=""){
+    const n=++serial,party=pick.value;
+    info=null;
+    show(false);
+    if(!party){status.textContent="조회할 거래처를 선택하세요.";return;}
+    status.textContent="거래처 정보를 조회하고 있습니다.";
+    try{
+      const result=await api({op:"party_info",actor:db.actor,party});
+      if(n!==serial||!modal.open)return;
+      info=result;
+      show(false);
+      status.textContent=message;
+    }catch(err){
+      if(n===serial)status.textContent=(message?message+" ":"")+err.message;
+    }
+  }
+  pick.onchange=()=>load();
+  if(edit)edit.onclick=()=>show(true);
+  form.oninput=e=>{
+    if(!editing)return;
+    if(e.target===f.business){warning.hidden=true;f.confirm.checked=false;}
+    status.textContent="";
+  };
+  close.onclick=()=>editing?show(false):modal.close();
+  modal.oncancel=e=>{if(writing||editing){e.preventDefault();if(!writing)show(false);}};
+  modal.onclose=()=>modal.remove();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(!mayEdit||!editing||writing||!info)return;
+    const contact=Object.fromEntries(contactFields.map(([key])=>[key,f[key].value.trim()]));
+    const confirmBusiness=f.confirm.checked?contact.business.replaceAll("-",""):"";
+    writing=save.disabled=close.disabled=f.confirm.disabled=true;
+    for(const [key] of contactFields)f[key].readOnly=true;
+    try{
+      await api({op:"party_profile",party:pick.value,actor:db.actor,request,revision:info.revision,contact,confirmBusiness});
+      await load("거래처 정보를 저장했습니다.");
+    }catch(err){
+      status.textContent=err.message;
+      if(err.message.includes("동일한 사업자번호")){
+        warning.hidden=false;
+        warning.scrollIntoView({block:"nearest"});
+      }
+      for(const [key] of contactFields)f[key].readOnly=false;
+    }finally{
+      writing=save.disabled=close.disabled=f.confirm.disabled=false;
+    }
+  };
+  modal.showModal();
+  load();
+}
+
 async function showEntryHistory(db,api,entry){
   const modal=document.createElement("dialog");
   modal.id="entryHistory";
@@ -753,6 +864,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요" aria-label="장부 검색" value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
       <button type="button" id="findBook">장부 찾기</button>
+      ${isCash()?"":btn("partyInfo","거래처 정보")}
       <button type="button" data-slip-find>전표 검색</button>
       <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("register","명세서 대장")+btn("documents","명세서·안내장")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
         (isCash()?"":btn("terms","결제일 설정"))+btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
@@ -1103,6 +1215,7 @@ export function ledgerUI({refresh,api,openParty}) {
 
   function open(op,shipment,source) {
     if(op==="history"&&selected)return showEntryHistory(db,api,selected.id);
+    if(op==="partyInfo"&&!isCash())return partyInfo(db,api,view.scope||selected?.party_id);
     if(op==="privateItems"&&!isCash())return privateItemBook(db,source||view,api,refresh);
     if(op==="discarded")return discardedPreview(db,api);
     if(op==="bookSummary")return balancePreview(db,all,isCash(),view);

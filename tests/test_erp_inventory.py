@@ -177,6 +177,7 @@ class Inventory(unittest.TestCase):
         for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
                          ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
+                         ("party_info", "erp_view"), ("party_profile", "erp_finance_view"),
                          ("copy_slips", "erp_finance_view"), ("private_item", "erp_finance_view"),
                          ("private_item", "erp_manage"), ("renew_items", "erp_finance_view"),
                          ("renew_items", "erp_manage"), ("item_profile", "erp_manage"),
@@ -188,7 +189,7 @@ class Inventory(unittest.TestCase):
             handler.headers["Content-Length"] = str(len(body))
             handler.rfile = BytesIO(body)
             with patch.object(erp, "connect") as connection:
-                permissions = [role] if op in ("journal_xlsx","entry_history","discarded_list") else ["erp_finance_view", role]
+                permissions = [role] if op in ("journal_xlsx","entry_history","discarded_list","party_info") else ["erp_finance_view", role]
                 erp.handle(handler, {"permissions": permissions, "id": 1}, post=True)
                 connection.assert_not_called()
                 self.assertEqual(handler.send_json.call_args.args[1], 403)
@@ -927,6 +928,55 @@ class Inventory(unittest.TestCase):
                     self.assertEqual("가상상사" in content,"가상상사" in name)
                     self.assertEqual("다온유통" in content,"다온유통" in name)
                     self.assertEqual("132,000" in content,"다온유통" in name)
+
+    def test_party_info(self):
+        from workhub_ledger import party_info
+        self.assertEqual(erp.OPERATIONS["party_profile"], "erp_finance_write")
+        self.assertEqual(erp.OPERATIONS["party_info"], "erp_finance_view")
+        def read(party):
+            with erp.connect() as db:
+                return party_info(db, {"party":party})
+        first = read(self.part)
+        self.assertEqual((first["revision"],first["ar"],first["ap"]), (0,"0","0"))
+        empty = first["contact"]
+        contact = dict(empty, business="000-00-00001", manager="가상 담당", phone="02-000-0000",
+                       postal="01234", email="test@example.invalid", sector="도매")
+        data = dict(party=self.part,revision=0,contact=contact)
+        for bad in (dict(business="000000-0000000"),dict(phone="abcdefg"),dict(email="이메일"),
+                    dict(postal="0012"),dict(fax="123"),dict(ceo="가"*61),dict(address="x\ny"),
+                    dict(manager=True),dict(bank="0000")):
+            with self.assertRaises(erp.Invalid):
+                self.write("party_profile", **dict(data,contact=dict(contact,**bad)))
+        for bad in (dict(contact={}),dict(contact=empty),dict(revision=1),dict(party=str(uuid4()))):
+            with self.assertRaises(erp.Invalid):
+                self.write("party_profile", **dict(data,**bad))
+        request = str(uuid4())
+        self.write("party_profile",request=request,**data)
+        self.assertTrue(self.write("party_profile",request=request,**data)["duplicate"])
+        self.assertEqual(read(self.part)["contact"], dict(contact,business="0000000001"))
+        self.assertNotIn("가상 담당", str(self.state()))
+        with erp.connect() as db:
+            self.assertNotIn("가상 담당",str(erp.snapshot(db,["erp_finance_view","erp_view"])))
+            log = db.execute("SELECT payload FROM erp.action WHERE id=%s",(request,)).fetchone()["payload"]
+            self.assertEqual(set(log), {"party","revision"})
+        for kwargs in (dict(request=request,actor=2),dict(request=request,contact=empty),
+                       dict(contact=empty),dict(revision=1)):
+            with self.assertRaises(erp.Invalid):
+                self.write("party_profile",**dict(data,**kwargs))
+        code = uuid4().hex[:10].upper()
+        self.write("party",tradeSide="purchase",name=first["name"],code=code)
+        other = str(next(p["id"] for p in self.state()["parties"] if p["code"]==code))
+        other_data = dict(data,party=other,contact=dict(contact,manager="다른 담당"))
+        for ack in ("","0000000002"):
+            with self.assertRaisesRegex(erp.Invalid, "동일한 사업자번호"):
+                self.write("party_profile",confirmBusiness=ack,**other_data)
+        self.write("party_profile",confirmBusiness="0000000001",**other_data)
+        self.assertEqual(read(self.part)["contact"]["manager"],"가상 담당")
+        self.assertEqual(read(other)["contact"]["manager"],"다른 담당")
+        self.write("party_profile",party=other,revision=1,contact=empty)
+        self.assertEqual(read(other)["revision"],2)
+        self.assertEqual(read(other)["contact"],empty)
+        self.assertEqual(read(self.part)["revision"],1)
 
     def test_item_profile(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))

@@ -1,5 +1,5 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {ledgerUI,copySelectedSlips} from "./ledger.js";
+import {ledgerUI,copySelectedSlips,partyInfo} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
 import {rankPreview} from "./desktop.js";
 import {stockReport} from "./reports.js";
@@ -273,7 +273,7 @@ function detail(r) {
     }
     const related=db.holds.filter(h=>h.party_id===r.id);
     desc+=related.length?table(["품목","창고",">요청","상태"],related.map(h=>[nameOf(h),item(h).warehouse,h.quantity,states[h.status]])):info("홀딩 내역 없음");
-    actions=(db.finance?button("거래처 원장",`data-route="ledger" data-task="scope" data-value="${r.id}"`):"")+
+    actions=(db.finance?button("거래처 정보",`data-party-info="${r.id}"`)+button("거래처 원장",`data-route="ledger" data-task="scope" data-value="${r.id}"`):"")+
       (r.trade_side==="purchase"?"":button("홀딩 조회",'data-jump="holds"')+button("주문 조회",'data-jump="orders"'));
   } else if(active==="holds"){
     desc=info(`${r.party}　·　${holdLabel(r,states)}　·　요청량 ${r.quantity}${s.unit}　·　${kst(r.expires_at).replace("T"," ")} 만료　·　${r.reason}`);
@@ -703,6 +703,7 @@ document.addEventListener("click",e=>{
   const el=e.target.closest("button,[data-row]");
   if(!el)return;
   const d=el.dataset;
+  if(d.partyInfo&&db.finance)return partyInfo(db,api,d.partyInfo);
   if(d.resetList!==undefined){view().hasStock=false;go(active,"");return;}
   if(d.tab)go(d.tab);
     if(d.itemReport!==undefined&&active==="moves"&&db.finance){
