@@ -8,17 +8,21 @@
 <link rel="stylesheet" href="/static/erp/documents.css">
 <link rel="stylesheet" href="/static/erp/stock.css">
 <link rel="stylesheet" href="/static/erp/profit.css">
+<link rel="stylesheet" href="/static/erp/desktop.css">
 <script type="module" src="/static/erp/main.js"></script>
 </head>
 <body>
 <header><strong>소일브릿지 <b>ERP</b></strong><span id="title"></span><small id="user"></small>
 <button id="home">Workhub 복귀</button></header>
+<div id="menuBar" aria-label="분류별 업무"></div>
 <nav id="tools" aria-label="업무 메뉴"></nav>
 <div id="tabs" aria-label="열린 장부"></div>
 <main>
-<aside><h3>재고물류</h3><div id="tree"></div>
+<aside><div id="treeBar"><input id="treeSearch" type="search" placeholder="목록 검색" aria-label="왼쪽 목록 검색"><button id="treeReload">목록갱신</button></div>
+<h3>재고물류</h3><div id="tree"></div>
 <section id="shortcuts" aria-label="바로가기">
-<h3>바로가기<button id="editShortcuts" aria-pressed="false">편집</button></h3>
+<h3>바로가기<button id="recentToggle" aria-pressed="false" hidden>최근 거래처</button><button id="editShortcuts" aria-pressed="false">편집</button></h3>
+<div id="recentGrid" hidden></div>
 <div id="shortcutGrid"></div><small id="shortcutHint" role="status"></small>
 </section></aside>
 <article>
@@ -27,6 +31,7 @@
 <p id="notice" role="status">장부를 불러오는 중입니다.</p>
 <div id="stockSignals" hidden></div>
 <section id="finance" hidden></section>
+<section id="daybook" hidden></section>
 <div id="list"></div>
 <section id="detail"></section>
 </article>

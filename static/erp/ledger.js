@@ -1,4 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
+import {bindColumns,columnRow,matchesColumns} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -40,11 +41,11 @@ export function ledgerUI({refresh,api,openParty}) {
   const isCash = () => mode==="cash";
   const canWrite = () => db.permissions.includes("erp_finance_write");
   const balju=baljuUI(()=>db,source=>open("add",null,source),api,refresh,batch=>{
-    Object.assign(view,{drafts:true,id:null,scope:"",query:batch.slice(0,12),from:"",to:"",scroll:0});
+    Object.assign(view,{drafts:true,id:null,scope:"",query:batch.slice(0,12),from:"",to:"",scroll:0,filters:{}});
     start(db,mode,view);
   });
   const bank=bankUI(()=>db,api,refresh,scope=>{
-    Object.assign(view,{scope,drafts:true,id:null,query:"",from:"",to:"",scroll:0});
+    Object.assign(view,{scope,drafts:true,id:null,query:"",from:"",to:"",scroll:0,filters:{}});
     start(db,mode,view);
   });
   function previousPrice(r){
@@ -104,17 +105,25 @@ export function ledgerUI({refresh,api,openParty}) {
       }
     }
     $("finScope").onchange=e=>{view.scope=e.target.value;listing();};
-    $("finState").onchange=e=>{view.drafts=e.target.value==="draft";listing();};
+    $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};listing();};
     $("finSearch").oninput=e=>{view.query=e.target.value;listing();};
     for(const id of ["from","to"]) $(id).onchange=e=>{view[id]=e.target.value;listing();};
     $("finList").onscroll=()=>{view.scroll=$("finList").scrollTop;};
+    bindColumns($("finList"),view,listing);
     listing();
   }
 
   function listing(){
     const acct=isCash(), q=view.query.trim().toLowerCase();
+    const cells=r=>[r.effective_on,r.reference,caption(r),acct?r.book:r.party,r.memo,...(view.drafts?[money(r.gross)]:
+      acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:
+      [r.ar?money(r.ar):"",r.ap?money(r.ap):"",money(r.ar_balance),money(r.ap_balance)])];
+    $("tree").querySelectorAll('[data-task="scope"]').forEach(b=>{
+      b.classList.toggle("active",b.dataset.route===mode&&b.dataset.value===view.scope);
+    });
     const source=view.drafts?db.finance.entries.filter(e=>e.state==="draft").map(e=>({...e,effective_on:e.trade_date})):all;
     rows=source.filter(r=>(acct?!!r.book_id:!!r.party_id)&&
+      matchesColumns(cells(r),view.filters)&&
       (!view.scope||view.scope===(acct?r.book_id:r.party_id))&&
       (!view.from||r.effective_on>=view.from)&&(!view.to||r.effective_on<=view.to)&&
       [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,r.booking_batch,products.get(r.sku_id)]
@@ -138,16 +147,14 @@ export function ledgerUI({refresh,api,openParty}) {
     $("totals").innerHTML=summary;
     const headings=["일자","전표번호","구분",acct?"장부":"거래처","적요",...(view.drafts?["합계"]:
       acct?["입금","출금","장부 잔액"]:["미수 증감","미지급 증감","미수 잔액","미지급 잔액"])];
-    const cells=r=>[r.effective_on,r.reference,caption(r),acct?r.book:r.party,r.memo,...(view.drafts?[money(r.gross)]:
-      acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:
-      [r.ar?money(r.ar):"",r.ap?money(r.ap):"",money(r.ar_balance),money(r.ap_balance)])];
     const list=$("finList");
+    const top='<table><thead><tr>'+headings.map((v,i)=>`<th class="${i>=5?"num":""}">${v}</th>`).join("")+
+      '</tr>'+columnRow(headings,view.filters)+'</thead><tbody>';
     if(!rows.length){
-      list.innerHTML='<div class="empty">'+(view.from&&view.to&&view.from>view.to?"조회 기간을 확인하세요.":
+      list.innerHTML=top+'</tbody></table><div class="empty">'+(view.from&&view.to&&view.from>view.to?"조회 기간을 확인하세요.":
         view.drafts?"확인할 초안이 없습니다.":acct&&!books.length?"장부 별칭과 기초잔액을 먼저 등록하세요.":"조회 기간과 조건에 해당하는 거래가 없습니다.")+"</div>";
     }else{
-      list.innerHTML='<table><thead><tr>'+headings.map((v,i)=>`<th class="${i>=5?"num":""}">${v}</th>`).join("")+
-        '</tr></thead><tbody>'+rows.map((r,i)=>`<tr data-record="${i}" tabindex="0">`+
+      list.innerHTML=top+rows.map((r,i)=>`<tr data-record="${i}" tabindex="0">`+
           cells(r).map((v,j)=>`<td class="${j>=5?"num":""}">${esc(v)}</td>`).join("")+
           "</tr>").join("")+"</tbody></table><div class='cards'>"+
         rows.map((r,i)=>`<button data-record="${i}"><span>${esc(caption(r))} · ${esc(r.party||r.book)}
@@ -162,7 +169,7 @@ export function ledgerUI({refresh,api,openParty}) {
     const r=entries.get(id);
     if(!r)return;
     const drafts=r.state==="draft";
-    Object.assign(view,{id,drafts,factor:drafts?undefined:1,scope:r.party_id,query:"",from:"",to:"",scroll:0});
+    Object.assign(view,{id,drafts,factor:drafts?undefined:1,scope:(isCash()?r.book_id:r.party_id)||"",query:"",from:"",to:"",scroll:0,filters:{}});
     start(db,mode,view);
     $("finList").querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")
       ?.scrollIntoView({block:"nearest"});
@@ -211,7 +218,11 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     if(r.kind==="sale"&&r.state==="posted"&&!r.reversal_id)actions=btn("statement","거래명세서 보기")+actions;
     if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
-    out.innerHTML=`<div class="summary"><strong>${esc(r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
+    const product=db.finance.products.find(p=>p.id===r.sku_id);
+    out.innerHTML=`<table class="lineItems"><thead><tr><th>품목번호</th><th>품목명</th><th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>참고사항</th></tr></thead>
+      <tbody>${r.book_id?"":`<tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td><td>${money(r.quantity)}</td><td>${money(r.price)}</td>
+      <td>${money(BigInt(r.gross)-BigInt(r.tax||0))}</td><td>${money(r.tax)}</td><td>${esc(r.memo)}</td></tr>`}</tbody></table>
+      <div class="summary"><strong>${esc(r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <b>${money(sign(r)*r.gross)}원</b></div>
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>
       ${links.length?'<div class="finlines">연결 내역　'+links.map(e=>esc(e.reference)+" · "+kinds[e.kind]+" "+money(e.gross)+"원"+(e.state==="draft"?" (초안)":"")).join("　")+"</div>":""}
@@ -450,7 +461,7 @@ export function ledgerUI({refresh,api,openParty}) {
       dialog.close();
       const next=data.op==="draft"?"초안 저장 완료 · 내용을 확인한 뒤 장부 확정을 눌러 주세요.":$("moneySubmit").textContent+" 완료";
       Object.assign(view,{drafts:data.op==="draft"||data.op==="discard",id:data.entry||data.request,
-        factor:["post","unlink_balju"].includes(data.op)?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:""});
+        factor:["post","unlink_balju"].includes(data.op)?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:"",filters:{}});
       if(data.op==="cash_book")view.scope=data.request;
       if(data.op==="draft")view.scope=isCash()?data.book:data.party;
       await refresh(next);
@@ -471,7 +482,7 @@ export function ledgerUI({refresh,api,openParty}) {
     const op=node.dataset.fin;
     if(op==="refresh")return refresh();
     if(op==="reset"){
-      Object.assign(view,{scope:"",from:"",to:"",query:"",scroll:0});
+      Object.assign(view,{scope:"",from:"",to:"",query:"",scroll:0,filters:{}});
       return start(db,mode,view);
     }
     open(op);

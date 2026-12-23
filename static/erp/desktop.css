@@ -1,0 +1,142 @@
+/* Compact desktop workbench. Keep the mobile toolbar and touch controls. */
+#tools .narrow,.colSearch,#menuBar,.lineItems{display:none}
+#daybook:not([hidden]){display:flex;flex-direction:column;gap:5px;min-height:0;flex:1}
+.journalBar,.lineTotal{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.journalBar strong{margin-right:auto}
+#daySearch{width:135px}
+#dayList,#dayItems{overflow:auto;border:1px solid var(--control);background:var(--surface)}
+#dayList{flex:1;min-height:100px}
+#dayItems{height:27%;min-height:88px;position:relative;display:flex;flex-direction:column}
+#dayItems table{margin-bottom:auto}
+#dayItems td:nth-child(n+3):nth-child(-n+6){text-align:right}
+.lineTotal,#daySum{background:var(--soft);border-top:1px solid var(--line);font-weight:600;padding:4px 9px;text-align:right}
+.lineTotal{justify-content:flex-end;position:sticky;bottom:0;left:0}
+#dayList tr[data-day]{cursor:pointer}
+#dayList td.incoming{color:var(--alert)}
+#dayList td.outgoing{color:var(--green)}
+#dayList td:nth-child(3){text-align:center;font-weight:700;background:var(--selected)}
+#dayList tbody tr:hover{background:var(--hover)}
+#dayList tr.selected td{background:var(--leaf);color:white}
+#tree button[hidden]{display:none}
+@media(min-width:761px){
+ body:has(#menuBar){font-size:13px;background:var(--soft);gap:0}
+ body:has(#menuBar)>header{gap:16px;background:var(--leaf);color:white;padding:3px 12px;min-height:31px}
+ header strong{font-size:15px}header strong b{color:var(--paper)}
+ header #home,header #liveOrders{font-size:12px;line-height:18px;padding:1px 10px;border-radius:3px}
+ #menuBar{display:flex;gap:3px;align-items:center;padding:1px 8px;border-bottom:1px solid var(--line);background:var(--paper);z-index:9}
+ #menuBar details{position:relative}#menuBar summary{cursor:pointer;padding:3px 9px;list-style:none;white-space:nowrap}
+ #menuBar summary:after{content:"▾";font-size:10px;margin-left:5px;color:var(--leaf)}
+ #menuBar details[open] summary,#menuBar summary:hover{background:var(--selected)}
+ #menuBar details div{position:absolute;left:0;top:100%;min-width:162px;padding:3px;background:var(--surface);border:1px solid var(--control);box-shadow:0 5px 12px #292c3322}
+ #menuBar button{display:block;text-align:left;width:100%;padding:6px 10px;border:0;border-radius:0}
+ #tools{padding:3px 10px;gap:2px;border-bottom:1px solid var(--control);background:var(--paper)}
+ #tools button{font-size:12.5px;min-width:67px;padding:3px 10px;gap:1px;border-radius:3px}
+ #tools button:is([data-tab=parties],[data-tab=stock]){margin-right:12px}
+ #tools button:hover,#tools button.active{background:var(--selected);border:1px solid var(--outline)}
+ #tools svg{width:24px;height:24px;stroke-width:1.8}
+ #tools button:nth-child(3n+2) svg{stroke:var(--clay)}
+ #tools button:nth-child(3n) svg{stroke:var(--ink)}
+ #tabs{padding:3px 7px 0;border-bottom:1px solid var(--control);gap:2px;background:#e9e8e1}
+ #tabs button,#tabs .close{font-size:12px;padding:4px 9px;border-radius:3px 3px 0 0;min-width:auto}
+ #tabs button:not(.close){min-width:100px}
+ #tabs .active{background:var(--paper)}
+ main{gap:10px;padding:8px;min-height:0}
+ main>aside{display:flex;flex-direction:column;width:clamp(238px,18.8vw,385px);overflow:hidden;background:var(--surface);border:1px solid var(--control)}
+ #treeBar{display:flex;background:var(--soft);gap:5px;padding:4px;border-bottom:1px solid var(--line)}
+ #treeBar input{width:0;flex:1;padding:2px 6px}
+ #treeBar button{border:1px solid var(--control);padding:3px 8px;width:auto;border-radius:2px}
+ aside h3,#shortcuts h3{font-size:13px;padding:4px 8px;margin:0;background:var(--soft);border-bottom:1px solid var(--line);color:var(--green)}
+ aside>h3:before{content:"▾";margin-right:6px}
+ #tree{flex:1;overflow:auto;min-height:70px}
+ #tree button,#tree summary{padding:3px 6px 3px 12px;line-height:17px;background:var(--surface);border-bottom:1px solid var(--line);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #tree button:before{content:"┊ ─ ◫";letter-spacing:-1px;color:var(--leaf);margin-right:7px}
+ #tree details>button{padding-left:25px}
+ #tree button:is(.active,:hover),#tree summary:hover{background:var(--selected);color:var(--green)}
+ #shortcuts{border-top:1px solid var(--control);flex:none}
+ #shortcuts h3{display:flex;align-items:center;justify-content:space-between}
+ #editShortcuts{width:auto;padding:0 5px}
+ #recentToggle{width:auto;margin-left:auto;margin-right:6px;padding:0 6px;font-size:12px;font-weight:500;color:var(--green)}
+ #recentGrid:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #recentGrid button{padding:5px 6px;text-overflow:ellipsis;white-space:nowrap;border-right:1px solid var(--line)}
+ #shortcutGrid[hidden]{display:none}
+ #shortcutGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shortcutGrid button{padding:4px 5px;display:flex;gap:5px;align-items:center;border-right:1px solid var(--line);font-size:12px;line-height:17px}
+ #shortcutGrid svg{width:15px;height:15px;stroke:var(--leaf);flex:none;fill:none;stroke-width:1.7}
+ #shortcutGrid button:hover{background:var(--hover)}
+ article{gap:4px;overflow:auto}
+ article :is(button,input,select),#treeBar input{font-size:12.5px;line-height:18px;padding:3px 8px;border-radius:2px}
+ article input[type=checkbox]{vertical-align:middle}
+ #commands label:has(#onlyStock){display:flex;align-items:center;gap:4px}
+ article input[type=date]{width:132px}
+ #bar,.finbar,.period,#commands,#finance:not([hidden]){gap:4px}
+ #bar,.finbar,.journalBar{min-height:30px;padding:2px 0}
+ #search{width:185px}
+ #finScope{max-width:185px}#finSearch{width:176px}
+ .finbar .buttons{flex-wrap:wrap;gap:3px}
+ #totals,.summary,.finlines,#finDetail .buttons,#detail .buttons{padding:4px 8px;gap:6px 14px}
+ #totals b{font-size:13px}
+ #list,#detail,#finList,#finDetail{border:1px solid var(--control);border-radius:0}
+ article table{font-size:13px;line-height:18px}
+ article th,article td{border-color:var(--line);padding:5px 7px;max-width:360px;overflow:hidden;text-overflow:ellipsis}
+ article th{padding:3px 6px;text-align:center;background:linear-gradient(var(--surface),#ebece5);font-weight:540}
+ article thead{position:sticky;top:0;z-index:1}
+ article thead th{position:static}
+ article .colSearch{display:table-row}
+ article .colSearch th{padding:0;background:var(--surface)}
+ article .colSearch input{display:block;border:0;width:100%;min-width:46px;background:transparent;font-size:12px;font-weight:400;padding:4px 5px}
+ .colSearch input::placeholder{color:#898b82}
+ #list tr.selected td,#finList tr.selected td,#list tr.selected td:is(.good,.low){background:var(--leaf);color:white}
+ #finDetail .lineItems{display:table}
+ #finDetail .buttons,#detail .buttons{position:sticky;bottom:0;left:0;background:var(--soft)}
+ #finDetail .finlines{font-size:12px}
+ #dayList td:nth-child(5),#finList td:nth-child(5){white-space:normal;min-width:125px}
+ #dayList td:nth-child(2){max-width:190px}
+ #dayItems th:first-child{width:12%}
+ #dayItems th:nth-child(2){width:24%}
+ footer{font-size:12px;padding:3px 8px;border-top:1px solid var(--line)}
+}
+@media(max-width:760px){
+ #tools .wide{display:none}#tools .narrow{display:inline}
+ #tools button{min-width:32px;font-size:10px}
+ #daybook{width:100%;max-width:100%}
+ #dayList{max-height:38dvh}
+ #dayItems{height:auto;min-height:130px}
+ #dayItems table,#dayList table{display:table}
+ #dayList tr[data-day]{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;padding:9px;border-bottom:1px solid var(--line)}
+ #dayList tr.selected{background:var(--leaf)}
+ #dayList table,#dayList tbody{display:block}
+ #dayList thead{display:none}
+ #dayList td{border:0;white-space:normal;overflow-wrap:anywhere;padding:0;font-size:12px}
+ #dayList td:nth-child(2){grid-row:1;grid-column:1;font-size:14px;font-weight:650}
+ #dayList td:nth-child(3){grid-row:1;grid-column:2}
+ #dayList td:nth-child(4){display:none}
+ #dayList td:nth-child(5){grid-column:1/-1}
+ #dayList td:nth-child(7):not(:empty)::before{content:"입고입금 "}
+ #dayList td:nth-child(8):not(:empty)::before{content:"출고출금 "}
+ #dayList td.num:not(:empty){grid-column:1/-1;font-size:14px;font-weight:650}
+ #dayList td:nth-child(9){color:inherit;opacity:.85}
+ #dayList td:nth-child(1){grid-column:1/-1}
+ #dayList td:empty{display:none}
+ #dayItems td,#dayItems th{padding:5px;font-size:12px}
+ #dayItems table{width:100%}
+ #dayItems th:nth-child(7),#dayItems td:nth-child(7){white-space:normal}
+ #dayItems .lineTotal{flex-wrap:wrap;overflow-wrap:anywhere}
+ #daySum,.lineTotal{font-size:12px}
+ .journalBar>*{max-width:100%}
+ .journalBar input[type=date]{width:45%}
+ .journalBar strong{width:100%}
+ #bar{grid-template-columns:minmax(0,1fr) auto}
+ #commands{min-width:0}
+ #commands label{white-space:nowrap;display:flex;align-items:center}
+ #onlyStock{width:18px;min-height:18px}
+ #commands:has(#productSort){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #commands input[type=date]{max-width:44%}
+ #commands:has(#moveFrom){flex-wrap:wrap}
+ #commands:has(#moveFrom) button{flex-basis:42%}
+}
+@media print{
+ body:has(#daybook:not([hidden])){height:auto;background:white;display:block;overflow:visible}
+ body:has(#daybook:not([hidden])) :is(header,aside,footer,#tabs,#tools,#menuBar,.journalBar button,.journalBar input,.colSearch,#dayItems,#notice){display:none}
+ body:has(#daybook:not([hidden])) :is(main,article,#daybook,#dayList){display:block;overflow:visible;height:auto;border:none}
+ #daybook td{color:black!important;background:white!important;white-space:normal;overflow-wrap:anywhere}
+}

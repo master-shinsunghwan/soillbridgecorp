@@ -1,5 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI} from "./ledger.js";
+import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime} from "./stock.js";
@@ -29,13 +30,22 @@ const tabs = new Map();
 const view = () => tabs.get(active);
 function setupShortcuts(){
   const links=[
-    ["입출내역관리","cash","circle-dollar-sign"],["거래처원장","ledger","clipboard-list"],
+    ["입출내역관리",labels.journal?"journal":"cash","circle-dollar-sign"],["거래처원장","ledger","clipboard-list"],
     ["품목대장","products","package"],["발주모아 연동","ledger","file-spreadsheet","balju"],
     ["재고관리","stock","warehouse"],["재고 홀딩","holds","calendar-days"],
     ["통장관리","cash","briefcase-business","bank"],["정산검증","ledger","clipboard-check","compare"],
     ["거래명세서","ledger","file-text","documents"],["보고서","stock","bar-chart-3","report"]
   ];
   const grid=$("shortcutGrid"), edit=$("editShortcuts"), hint=$("shortcutHint");
+  const recent=$("recentToggle");
+  recent.hidden=!labels.ledger;
+  recent.onclick=()=>{
+    const show=$("recentGrid").hidden;
+    recent.setAttribute("aria-pressed",String(show));
+    recent.textContent=show?"업무 메뉴":"최근 거래처";
+    $("recentGrid").hidden=!show;
+    grid.hidden=edit.hidden=show;
+  };
   const key="erp.shortcuts."+db.actor;
   let order=links.map((_,i)=>i), editing=false, first=null;
   try{
@@ -71,6 +81,7 @@ function setupShortcuts(){
   };
   edit.onclick=()=>{
     editing=!editing;first=null;
+    recent.disabled=editing;
     edit.textContent=editing?"완료":"편집";
     edit.setAttribute("aria-pressed",String(editing));
     hint.textContent=editing?"위치를 맞바꿀 두 항목을 선택하세요.":"";
@@ -90,11 +101,36 @@ function button(label, attr, cls="") {
 function command(op, primary=false, label=operations[op]) {
   return can(op) ? button(label,`data-op="${op}"`,primary ? "primary" : "") : "";
 }
+function navigate(tab,task,value){
+  if(!Object.hasOwn(labels,tab))return;
+  if(!tabs.has(tab))tabs.set(tab,{query:"",warehouse:"",id:null,scroll:0});
+  const state=tabs.get(tab);
+  if(task==="date"){
+    setPeriod(state,value);
+    state.warehouse="";state.exactStock=null;state.moveParty="";
+  }
+  if(task==="moveParty"||task==="moveSku"){
+    setPeriod(state,"2");
+    state.moveParty=task==="moveParty"?value:"";
+    state.exactStock=task==="moveSku"?value:null;
+    state.query=task==="moveSku"?stockById.get(value)?.code||"":value;
+    state.warehouse=task==="moveSku"?stockById.get(value)?.warehouse||"":"";
+  }
+  if(task==="scope"||task==="drafts"){
+    Object.assign(state,{scope:value||"",query:"",drafts:task==="drafts",filters:{},from:"",to:"",scroll:0});
+  }
+  go(tab);
+  if(task==="entry")ledger.focusEntry(value);
+  else if(task==="report")stockReport(db);
+  else if(task==="scheduled")openReports(db,api,escapeHTML);
+  else if(task&&!["date","scope","drafts","moveParty","moveSku"].includes(task))ledger.open(task);
+  if(task==="date"&&value==="1")$(tab==="moves"?"moveFrom":"dayFrom")?.focus();
+}
 function go(key, query) {
   if (!Object.hasOwn(labels,key)) return;
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
-  if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:""});
+  if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
   $("search").value = view().query;
   $("title").textContent = labels[active];
   $("tabs").innerHTML = [...tabs.keys()].map(k => "<div>" +
@@ -114,7 +150,7 @@ function table(headers, rows, withSelection=false) {
       return `<td class="${headers[j].startsWith(">")?"num":""} ${color}">${escapeHTML(typeof v==="number"?fmt(v):v)}</td>`;
     }).join("")+"</tr>";
   }).join("");
-  return `<table><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
+  return `<table><thead><tr>${th}</tr>${withSelection?columnRow(headers,view().filters):""}</thead><tbody>${body}</tbody></table>`;
 }
 const keyOf = r => r.id || r.action_id;
 const item = r => stockById.get(r.stock_id || r.id);
@@ -171,7 +207,7 @@ function detail(r) {
       info("이 창고에 유효한 홀딩 요청이 없습니다.");
     desc=`<div class="stockPolicy" data-level="${s.level}"><strong>${levelLabel[s.level]}</strong>
       목표가용 ${fmt(s.target)} · 권장발주 ${fmt(s.recommended)}${escapeHTML(s.unit)} ${command("stock_policy")}</div>`+desc;
-    actions=button("수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
+    actions=button(active==="products"?"거래내역 조회 (F8)":"수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
       command("reserve")+command("hold",true);
   } else if(active==="parties"){
     desc=info(r.code+"　"+r.name);
@@ -217,14 +253,18 @@ function detail(r) {
 }
 function draw(){
   const v=view(), warehouses=[...new Set(db.stock.map(s=>s.warehouse))];
+  if(active==="journal"&&v.period===undefined)setPeriod(v,"0");
   $("finance").hidden=!inFinance();
-  $("stockSignals").hidden=!(stockView()||active==="holds");
+  $("stockSignals").hidden=!(active==="stock"||active==="holds");
   if(!$("stockSignals").hidden)signals(db,v.signal,lastStockCheck);
-  document.querySelector("article").classList.toggle("accounting",inFinance());
-  document.querySelector("aside h3").textContent=inFinance()?"장부 · 물류":"재고물류";
+  const journal=active==="journal";
+  document.querySelector("article").classList.toggle("accounting",inFinance()||journal);
+  $("daybook").hidden=!journal;
+  if(!journal)$("daybook").replaceChildren();
+  tree(db,active,v,labels,warehouses);
+  if(journal)return daybook(db,v,navigate,refresh);
   $("search").value=v.query;
   if(inFinance()){
-    $("tree").innerHTML=Object.keys(labels).map(k=>button(labels[k],`data-tab="${k}"`,k===active?"active":"")).join("");
     $("list").replaceChildren();
     $("detail").replaceChildren();
     return ledger.start(db,active,v);
@@ -232,13 +272,24 @@ function draw(){
   $("warehouse").hidden=active==="parties";
   $("warehouse").innerHTML='<option value="">전체 창고</option>'+warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("");
   $("warehouse").value=v.warehouse;
-  $("tree").innerHTML=Object.keys(labels).map(k=>button(labels[k],`data-tab="${k}"`,k===active?"active":"")).join("")+
-    "<h3>창고별 조회</h3>"+["",...warehouses].map(w=>button(w||"전체 창고",`data-wh="${escapeHTML(w)}"`,w===v.warehouse?"active":"")).join("");
   const q=v.query.trim().toLowerCase();
   records=(stockView()?db.stock:db[active]).filter(r=>{
     const s=item(r);
+    if(active==="products"&&v.hasStock&&r.actual<=0)return false;
+    if(active==="moves"){
+      if(v.moveParty&&v.moveParty!==r.party)return false;
+      const day=kst(r.created_at).slice(0,10);
+      if((v.from&&day<v.from)||(v.to&&day>v.to)||(v.exactStock&&v.exactStock!==r.stock_id))return false;
+    }
     return signalMatch(r,v.signal)&&(!v.warehouse||!s||s.warehouse===v.warehouse)&&
       [r.name,r.code,r.party,r.line_ref,r.balju_order,r.note,s?.code,s?.name,operations[r.operation]].some(x=>x?.toLowerCase().includes(q));
+  });
+  if(active==="products")records.sort((a,b)=>a[v.sort||"code"].localeCompare(b[v.sort||"code"],"ko",{numeric:true}));
+  const [headers,rawRows]=grid();
+  const rows=[];
+  records=records.filter((r,i)=>{
+    if(!matchesColumns(rawRows[i],v.filters))return false;
+    rows.push(rawRows[i]);return true;
   });
   selected=records.find(r=>keyOf(r)===v.id)||records[0];
   v.id=selected?keyOf(selected):null;
@@ -246,9 +297,23 @@ function draw(){
     stockView()?command("party")+command("sku",true):button("재고 선택",'data-tab="stock"');
   if(active==="stock")$("commands").insertAdjacentHTML("afterbegin",button("전체 재고 보고",'data-report="stock"')+button("정기 보고",'data-report="scheduled"'));
   if(active==="orders"&&can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
-  const [headers,rows]=grid();
-  $("list").innerHTML=records.length?table(headers,rows,true)+'<div class="cards">'+records.map(card).join("")+"</div>":
-    '<div class="empty">'+(db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>";
+  if(active==="products"){
+    $("commands").insertAdjacentHTML("afterbegin",`<label><input type="checkbox" id="onlyStock" ${v.hasStock?"checked":""}> 재고 품목만</label>
+      <select id="productSort" aria-label="품목 정렬"><option value="code">품목코드순</option><option value="name">품목명순</option></select>`);
+    $("onlyStock").onchange=e=>{v.hasStock=e.target.checked;draw();};
+    $("productSort").value=v.sort||"code";
+    $("productSort").onchange=e=>{v.sort=e.target.value;draw();};
+  }
+  if(active==="moves"){
+    $("commands").insertAdjacentHTML("afterbegin",`<input type="date" id="moveFrom" aria-label="수불 시작일" value="${v.from||""}"> ~
+      <input type="date" id="moveTo" aria-label="수불 종료일" value="${v.to||""}">`);
+    $("moveFrom").onchange=e=>{v.from=e.target.value;if(v.period==="1"||v.period==="0"){v.period="1";v.to=v.from;}draw();};
+    $("moveTo").onchange=e=>{v.to=e.target.value;v.period="2";draw();};
+  }
+  $("commands").insertAdjacentHTML("beforeend",button("초기화","data-reset-list"));
+  $("list").innerHTML=table(headers,rows,true)+(records.length?'<div class="cards">'+records.map(card).join("")+"</div>":
+    '<div class="empty">'+(db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>");
+  bindColumns($("list"),v,draw);
   $("list").scrollTop=v.scroll;
   $("detail").hidden=!selected;
   $("detail").innerHTML=selected?detail(selected):"";
@@ -339,10 +404,14 @@ async function refresh(message=""){
     if(initial){
       if(db.permissions.includes("erp_view"))Object.assign(labels,inventoryLabels);
       if(db.finance)Object.assign(labels,financeLabels);
-      $("tools").innerHTML=Object.keys(labels).map(key=>
-        `<button data-tab="${key}"><i data-lucide="${icons[key]}"></i><span>${short[key]}</span></button>`).join("");
+      if(db.finance&&labels.stock)labels.journal="입출내역 관리";
+      const order=["journal","cash","ledger","parties","moves","products","stock","holds","orders"];
+      const desktop={journal:"회계",cash:"입출금",ledger:"장부",parties:"거래처",moves:"물류",products:"품목",stock:"재고관리",holds:"홀딩",orders:"주문·출고"};
+      $("tools").innerHTML=order.filter(key=>labels[key]).map(key=>
+        `<button data-tab="${key}" title="${labels[key]}"><i data-lucide="${icons[key]||"clipboard-check"}"></i><span class="wide">${desktop[key]}</span><span class="narrow">${short[key]||"내역"}</span></button>`).join("");
+      menus({...labels,canWrite:db.permissions.includes("erp_finance_write")},navigate,refresh);
       setupShortcuts();
-      return go(Object.keys(labels)[0]);
+      return go(labels.journal&&!mobile.matches?"journal":Object.keys(labels)[0]);
     }
     draw();
     return true;
@@ -381,10 +450,11 @@ $("home").onclick=()=>{
 };
 $("reload").onclick=()=>refresh();
 $("list").onscroll=()=>{if(view()&&!inFinance())view().scroll=$("list").scrollTop;};
-$("search").oninput=e=>{if(!view())return;view().query=e.target.value;view().scroll=0;draw();};
+$("search").oninput=e=>{if(!view())return;view().exactStock=null;view().moveParty="";view().query=e.target.value;view().scroll=0;draw();};
 function filterWarehouse(w){
   if(!view())return;
-  if(active==="parties")go("stock");
+  if(active==="parties"||inFinance()||active==="journal")go("stock");
+  view().exactStock=null;
   view().warehouse=w;view().scroll=0;if(db)draw();
 }
 $("warehouse").onchange=e=>filterWarehouse(e.target.value);
@@ -392,6 +462,7 @@ document.addEventListener("click",e=>{
   const el=e.target.closest("button,[data-row]");
   if(!el)return;
   const d=el.dataset;
+  if(d.resetList!==undefined){view().hasStock=false;go(active,"");return;}
   if(d.tab)go(d.tab);
   if(d.ship||d.bill){
     go("ledger");
@@ -419,11 +490,21 @@ document.addEventListener("click",e=>{
     $("detail").innerHTML=detail(selected);
     if(mobile.matches)$("detail").scrollIntoView({block:"nearest"});
   }
-  if(d.jump)go(d.jump,active==="parties"?selected.name:item(selected).code);
+  if(d.jump==="moves"&&stockView()){
+    const s=item(selected);
+    go("moves",s.code);
+    view().exactStock=s.id;view().warehouse=s.warehouse;draw();
+  }else if(d.jump)go(d.jump,active==="parties"?selected.name:item(selected).code);
   if(d.op)openEntry(d.op);
 });
 document.addEventListener("keydown",e=>{
   if(document.querySelector("dialog[open]"))return;
+  if(active==="journal"){
+    if(e.key==="F2"){e.preventDefault();navigate("ledger","add");}
+    if(e.key==="F12"){e.preventDefault();$("daySearch").focus();}
+    return;
+  }
+  if(active==="products"&&e.key==="F8"){e.preventDefault();document.querySelector("#detail [data-jump=moves]")?.click();}
   if(inFinance()){
     if(e.key==="F2"){e.preventDefault();ledger.open("add");}
     if(e.key==="F12"){e.preventDefault();$("finSearch").focus();}
@@ -438,7 +519,7 @@ document.addEventListener("keydown",e=>{
 });
 refresh();
 function refreshVisible(){
-  if(!document.hidden&&!document.querySelector("dialog[open]")&&!document.activeElement.closest("#finance input,#finance select"))refresh();
+  if(!document.hidden&&!document.querySelector("dialog[open]")&&!document.activeElement.closest("main input,main select"))refresh();
 }
 async function pollInventory(){
   const visible=()=>db&&!document.hidden&&(stockView()||active==="holds")&&!document.querySelector("dialog[open]");
