@@ -426,6 +426,39 @@ def child_action(db, uid):
         FROM erp.action WHERE id=%s RETURNING id""", (uid,)).fetchone()["id"]
 
 
+def copy_prefix(uid, data):
+    return f"CP-{day(data):%Y%m%d}-{uid.hex[:10]}-"
+
+
+def copy_slips(db, uid, data):
+    source_ids = data.get("sources")
+    if not isinstance(source_ids, list) or not 1 <= len(source_ids) <= 50:
+        raise Invalid("복사할 전표를 1~50건 선택하세요.")
+    ids = [ident({"id": v}, "id") for v in source_ids]
+    if len(set(ids)) != len(ids):
+        raise Invalid("중복된 전표는 복사할 수 없습니다.")
+    when = day(data).isoformat()
+    sources = {r["id"]: r for r in db.execute("""SELECT * FROM erp.ledger_entry
+        WHERE id=ANY(%s) AND state='posted' AND reversal_id IS NULL AND target_id IS NULL
+        AND kind IN ('sale','purchase','income','expense') AND receipt_group IS NULL
+        AND credit_source_id IS NULL AND bank_ref IS NULL AND movement_id IS NULL
+        AND balju_link IS NULL AND balju_line IS NULL ORDER BY id FOR UPDATE""", (ids,)).fetchall()}
+    if len(sources) != len(ids):
+        raise Invalid("복사할 수 없는 전표가 있습니다. 연결·취소 여부를 다시 확인하세요.")
+    prefix = copy_prefix(uid, data)
+    for index, key in enumerate(ids, 1):
+        r = sources[key]
+        values = dict(kind=r["kind"], date=when, memo=r["memo"], price=r["price"],
+                      reference=f"{prefix}{index:02}")
+        if r["kind"] in TRADES:
+            values.update(party=str(r["party_id"]), sku=str(r["sku_id"]) if r["sku_id"] else "",
+                          qty=r["quantity"], tax=r["tax"], costType=r["cost_type"])
+        else:
+            values["book"] = str(r["book_id"])
+        draft(db, child_action(db, uid), values)
+    return {"saved": True, "prefix": prefix}
+
+
 def receipt_group(db, uid, data):
     parts = data.get("parts")
     if not isinstance(parts, list) or not 2 <= len(parts) <= 50 or not all(isinstance(p, dict) for p in parts):
@@ -447,6 +480,8 @@ def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
     if not stock_allowed and op == "draft" and data.get("manualStock"):
         raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
+    if op == "copy_slips":
+        return copy_slips(db, uid, data)
     if op == "collection_plan":
         save_plan(db, uid, data)
     elif op == "payment_terms":

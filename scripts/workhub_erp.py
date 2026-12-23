@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 DOCUMENT_READ = {"document_list", "document_pdf", "document_zip", "journal_xlsx"}
 STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement",
-           "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan"}
+           "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips"}
 OPERATIONS = {
     "plan_history": "erp_finance_view",
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
@@ -175,7 +175,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in (
             "closing_history","reopen_period","bank_feed","bank_batch","plan_history"):
         raise Invalid("지원하지 않는 업무입니다.")
-    if op in ("draft","post","reverse","link_balju","unlink_balju","return","party"):
+    if op in ("draft","post","reverse","link_balju","unlink_balju","return","party","copy_slips"):
         from workhub_closing import serialize
         serialize(db)
     uid = ident(data, "request")
@@ -190,6 +190,9 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
             raise Invalid("기존 요청과 내용이 다릅니다. 처리 결과를 먼저 확인하세요.")
         if op == "stock_recipients":
             return {"duplicate": True, "version": str(uid)}
+        if op == "copy_slips":
+            from workhub_ledger import copy_prefix
+            return {"duplicate": True, "prefix": copy_prefix(uid, data)}
         return {"duplicate": True}
     if op in ("stock_policy", "stock_recipients"):
         import workhub_stock

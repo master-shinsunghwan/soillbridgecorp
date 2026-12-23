@@ -677,7 +677,7 @@ export function findBook(options,scope,cash,choose){
   input.focus();
 }
 
-export function daybook(db,v,navigate,refresh){
+export function daybook(db,v,navigate,refresh,copySelection){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
@@ -689,7 +689,8 @@ export function daybook(db,v,navigate,refresh){
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
     <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
     ${db.permissions.includes("erp_finance_write")?route("매입·매출 (F2)","ledger","add")+route("입출금 추가","cash","add"):""}
-    <button data-slip-find>전표 검색</button><button id="dayPrint">인쇄</button></div>
+    <button data-slip-find>전표 검색</button><button id="dayPrint">인쇄</button>
+    ${db.permissions.includes("erp_finance_write")?'<button id="dayCopy" disabled>선택 복사</button>':""}</div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
   const checked=new Set();
@@ -705,6 +706,10 @@ export function daybook(db,v,navigate,refresh){
     master.indeterminate=count>0&&count<rows.length;
     master.disabled=$("dayPrint").disabled=!rows.length;
     $("dayPrint").textContent=count?"선택 인쇄 ("+count+")":"인쇄";
+    if($("dayCopy")){
+      $("dayCopy").disabled=!count;
+      $("dayCopy").textContent=count?"선택 복사 ("+count+")":"선택 복사";
+    }
   };
   let rows=[];
   function choose(i){
@@ -745,6 +750,7 @@ export function daybook(db,v,navigate,refresh){
   $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
   $("dayAll").onclick=()=>navigate("journal","date","2");
   $("dayToday").onclick=()=>navigate("journal","date","0");
+  if($("dayCopy"))$("dayCopy").onclick=()=>copySelection(rows.filter(r=>checked.has(slipKey(r))));
   $("dayPrint").onclick=()=>journalPrint(db,rows,rows.find(r=>r.id===v.id&&r.factor===v.factor),
     {checked,from:v.from,to:v.to});
   $("dayReload").onclick=()=>refresh();

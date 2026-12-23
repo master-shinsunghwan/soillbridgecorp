@@ -1,5 +1,5 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {ledgerUI} from "./ledger.js";
+import {ledgerUI,copySelectedSlips} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -109,6 +109,10 @@ function navigate(tab,task,value){
   if(!Object.hasOwn(labels,tab))return;
   if(!tabs.has(tab))tabs.set(tab,{query:"",warehouse:"",id:null,scroll:0});
   const state=tabs.get(tab);
+  if(task==="copyDrafts"){
+    Object.assign(state,{scope:"",drafts:true,query:value,filters:{},id:null,factor:undefined,from:"",to:"",scroll:0});
+    return go(tab);
+  }
   if(tab==="moves"&&(task==="transfers"||task==="allMoves")){
     return go(tab,"",task==="transfers");
   }
@@ -296,7 +300,7 @@ function draw(){
   $("daybook").hidden=!journal;
   if(!journal)$("daybook").replaceChildren();
   tree(db,active,v,labels,warehouses);
-  if(journal)return daybook(db,v,navigate,refresh);
+  if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate));
   $("search").value=v.query;
   if(inFinance()){
     $("list").replaceChildren();

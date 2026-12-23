@@ -175,7 +175,8 @@ class Inventory(unittest.TestCase):
         import json
 
         for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
-                         ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view")]:
+                         ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
+                         ("copy_slips", "erp_finance_view")]:
             handler = Mock(path="/api/erp", headers=Message())
             body = json.dumps({"op": op, "actor": 1}).encode()
             handler.headers["Content-Type"] = "application/json"
@@ -541,6 +542,68 @@ class Inventory(unittest.TestCase):
         if post:
             self.write("post", entry=key)
         return key
+
+    def test_copy_selection_to_drafts(self):
+        sale = self.entry("sale")
+        expense = self.entry("expense", book=self.book(), price=300)
+        stale = self.entry("purchase", post=False)
+        args = dict(sources=[sale, expense], date="2026-02-02")
+        token = str(uuid4())
+        for sources in ([], [sale, sale], [sale, stale], [sale] * 51):
+            with self.assertRaises(erp.Invalid):
+                self.write("copy_slips", sources=sources, date=args["date"])
+        first = self.write("copy_slips", request=token, **args)
+        retry = self.write("copy_slips", request=token, **args)
+        self.assertTrue(retry["duplicate"])
+        self.assertEqual(first["prefix"], retry["prefix"])
+        with erp.connect() as db:
+            copies = db.execute("SELECT * FROM erp.ledger_entry WHERE reference LIKE %s ORDER BY reference",
+                                ("CP-20260202-" + token.replace("-", "")[:10] + "-%",)).fetchall()
+        self.assertEqual([r["kind"] for r in copies], ["sale", "expense"])
+        self.assertTrue(all(r["state"] == "draft" and not r["manual_stock_id"] for r in copies))
+        self.assertEqual([r["gross"] for r in copies], [132000, 300])
+        self.quantity(100, 0, 0, 100)
+        self.write("reverse", entry=sale, date="2026-02-02", reason="다시 입력")
+        with self.assertRaises(erp.Invalid):
+            self.write("copy_slips", **args)
+
+    def test_copy_retry_leaves_original_stock_untouched(self):
+        with erp.connect() as db:
+            sku = str(db.execute("SELECT sku_id FROM erp.stock_key WHERE id=%s", (self.stock,)).fetchone()["sku_id"])
+        source = self.entry("sale", sku=sku, manualStock=self.stock)
+        self.quantity(88, 0, 0, 88)
+        token = str(uuid4())
+        gate = threading.Barrier(2)
+
+        def attempt(_):
+            gate.wait(timeout=10)
+            return self.write("copy_slips", request=token, sources=[source], date="2026-02-03")
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(attempt, [0, 1]))
+        self.assertEqual(sum(bool(r.get("duplicate")) for r in results), 1)
+        copies = [e for e in self.ledger_state()["entries"] if e["reference"].startswith(results[0]["prefix"])]
+        self.assertEqual(len(copies), 1)
+        self.assertEqual(str(copies[0]["sku_id"]), sku)
+        self.assertIsNone(copies[0]["manual_stock_id"])
+        self.quantity(88, 0, 0, 88)
+
+    def test_copy_selection_locked_or_linked(self):
+        report, party, linked = self.closing_setup()
+        with self.assertRaises(erp.Invalid):
+            self.write("copy_slips", sources=[linked], date="2026-02-02")
+        current = datetime.now(erp.KST).date().isoformat()
+        source = self.entry("sale", party=party, date=current)
+        self.closing_review(report, self.closing_review(report)[0]["version"])
+        expense = self.entry("expense", book=self.book(), price=300)
+        token = str(uuid4())
+        with self.assertRaisesRegex(erp.Invalid, "마감"):
+            self.write("copy_slips", request=token, sources=[expense, source], date="2026-02-01")
+        with erp.connect() as db:
+            self.assertFalse(db.execute("SELECT id FROM erp.action WHERE id=%s OR payload->>'groupRequest'=%s",
+                                        (token, token)).fetchall())
+        with self.assertRaises(erp.Invalid):
+            self.write("copy_slips", sources=[expense], date="2999-01-01")
 
     def test_journal_workbook(self):
         from io import BytesIO

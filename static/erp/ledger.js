@@ -159,6 +159,74 @@ function balancePreview(db,records,cashView,view){
   modal.showModal();
 }
 
+export function copySelectedSlips(db,rows,api,refresh,navigate){
+  if(!db.permissions.includes("erp_finance_write")||!rows.length||document.querySelector("dialog[open]"))return;
+  const request=requestKey();
+  const invalid=rows.filter(r=>!copyableSlip(r,!!r.book_id));
+  const cashCount=rows.filter(r=>r.book_id).length,tradeCount=rows.length-cashCount;
+  const modal=document.createElement("dialog");
+  modal.id="copySelected";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-labelledby","copyTitle");
+  modal.innerHTML=`<form>
+    <h2 id="copyTitle">선택 전표 복사 · ${rows.length}건</h2>
+    <div class="pickerFields"><label>복사 일자<input type="date" name="date" value="${kstDate()}" max="${kstDate()}" required></label></div>
+    <p>거래처원장 ${tradeCount}건　·　입출금 장부 ${cashCount}건</p>
+    <div class="pickerList">${rows.map(r=>`<div class="copyItem">${esc(r.effective_on)}　${esc(r.reference)}　${esc(caption(r))}
+      <span>${esc([r.party||r.book,r.party_code].filter(Boolean).join(" · "))}　${money(r.gross)}원</span>
+      ${invalid.includes(r)?"<b>복사 불가</b>":""}</div>`).join("")}</div>
+    <small>새 전표번호로 수기 초안만 저장합니다. 결제·주문 연결과 재고 반영은 복사하지 않습니다.</small>
+    <div class="copyStatus" role="status"></div>
+    <div class="buttons"><button type="button" data-close>취소</button><button class="primary" type="submit">초안 복사</button></div>
+  </form>`;
+  document.body.append(modal);
+  const form=modal.querySelector("form"),date=form.elements.date,buttons=form.querySelector(".buttons");
+  const submit=form.querySelector("[type=submit]"),cancel=form.querySelector("[data-close]"),status=form.querySelector("[role=status]");
+  const blocked=rows.length>50||invalid.length>0;
+  if(blocked){
+    status.textContent=rows.length>50?"한 번에 50건까지 선택하세요.":
+      "복사 불가 "+invalid.length+"건의 선택을 해제하세요. 수기 매입·매출과 기타 입출금만 복사할 수 있습니다.";
+    submit.disabled=true;
+  }
+  let busy=false,saved=false;
+  date.oninput=()=>{if(!blocked&&!busy&&!saved)status.textContent="";};
+  cancel.onclick=()=>modal.close();
+  modal.oncancel=e=>{if(busy)e.preventDefault();};
+  modal.onclose=()=>modal.remove();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(busy||saved||blocked)return;
+    busy=submit.disabled=cancel.disabled=date.disabled=true;
+    status.textContent="초안을 저장하고 있습니다.";
+    try{
+      const result=await api({op:"copy_slips",actor:db.actor,request,date:date.value,sources:rows.map(r=>r.id)});
+      saved=true;
+      submit.remove();
+      cancel.textContent="닫기";
+      status.classList.add("saved");
+      status.textContent=(result.duplicate?"이미 저장한 초안입니다.":"초안 "+rows.length+"건을 저장했습니다.")+"　"+result.prefix;
+      const updated=await refresh("선택 전표 복사 · 미확정 초안 "+rows.length+"건");
+      if(!updated){
+        status.textContent+=" 새로고침 후 초안에서 위 번호를 검색하세요.";
+        return;
+      }
+      for(const [target,label,count] of [["ledger","거래처원장",tradeCount],["cash","입출금",cashCount]]){
+        if(!count)continue;
+        const link=document.createElement("button");
+        link.type="button";
+        link.className="primary";
+        link.textContent=label+" 초안 "+count+"건";
+        link.onclick=()=>{modal.close();navigate(target,"copyDrafts",result.prefix);};
+        buttons.append(link);
+      }
+    }catch(err){
+      status.textContent=err.message;
+      if(!saved)submit.disabled=date.disabled=false;
+    }finally{busy=cancel.disabled=false;}
+  };
+  modal.showModal();
+}
+
 export function ledgerUI({refresh,api,openParty}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products;

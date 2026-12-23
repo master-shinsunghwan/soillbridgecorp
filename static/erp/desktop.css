@@ -302,6 +302,17 @@
 .ledgerPicker .pickerList button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .ledgerPicker .pickerList button[aria-pressed=true]{background:var(--leaf);color:white}
 .ledgerPicker .buttons{flex-wrap:wrap}
+#copySelected{width:min(540px,96vw)}
+#copySelected .copyItem{padding:9px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#copySelected .copyItem span,#copySelected small{display:block;color:var(--muted)}
+#copySelected small,#copySelected .copyStatus{padding:9px 12px;line-height:1.55;overflow-wrap:anywhere}
+#copySelected .copyStatus:empty{display:none}
+#copySelected .copyStatus,#copySelected .copyItem b{color:var(--red,#a93624)}
+#copySelected .saved{color:var(--green)}
+@media screen and (max-width:760px){
+ #copySelected[open]{width:100vw}
+ #copySelected .pickerList{max-height:42dvh}
+}
 @media screen and (max-width:760px){
  .ledgerPicker[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
  .ledgerPicker .buttons{padding:8px;gap:6px}
