@@ -109,6 +109,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <select id="finState" aria-label="처리 상태">${opts([["posted","확정 내역"],["draft","미확정 초안"]],status)}</select>
       <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요" aria-label="장부 검색" value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
+      <button type="button" data-slip-find>전표 검색</button>
       <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("documents","명세서·안내장")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
         (isCash()?"":btn("terms","결제일 설정"))+btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
       </div>
@@ -210,11 +211,11 @@ export function ledgerUI({refresh,api,openParty}) {
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　"+rows.length+"건";
   }
 
-  function focusEntry(id){
+  function focusEntry(id,factor=1){
     const r=entries.get(id);
     if(!r)return;
     const drafts=r.state==="draft";
-    Object.assign(view,{id,drafts,factor:drafts?undefined:1,scope:(isCash()?r.book_id:r.party_id)||"",query:"",from:"",to:"",scroll:0,filters:{}});
+    Object.assign(view,{id,drafts,factor:drafts?undefined:factor,scope:(isCash()?r.book_id:r.party_id)||"",query:"",from:"",to:"",scroll:0,filters:{}});
     start(db,mode,view);
     $("finList").querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")
       ?.scrollIntoView({block:"nearest"});

@@ -124,6 +124,177 @@ export function journalRow(r){
     r.party&&r.book?r.book:r.reason||r.balju_order||"",incoming?fmt(amount):"",incoming?"":fmt(amount),r.reference];
 }
 
+// The search index only contains posted activities exposed to this finance user.
+export function slipIndex(finance){
+  const entries=new Map(finance.entries.map(r=>[r.id,r]));
+  const sku=new Map(finance.products.map(p=>[p.id,p]));
+  return finance.activity.map(a=>{
+    const r={...entries.get(a.id),...a};
+    const product=sku.get(r.sku_id);
+    const line=journalRow(r);
+    const direction=line[6]?"in":line[7]?"out":"credit";
+    return {...r,code:product?.code||"",product:product?.name||"",unit:product?.unit||"",
+      direction,account:line[3],type:line[2],amount:(r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1)*r.gross};
+  });
+}
+
+export function findSlips(index,query){
+  const clean=s=>String(s??"").trim().toLowerCase();
+  const has=(s,term)=>!term||clean(s).includes(clean(term));
+  const rows=index.filter(r=>
+    (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
+    (!query.direction||r.direction===query.direction)&&(!query.kind||r.kind===query.kind)&&
+    (!query.amount||r.gross===Number(query.amount.replaceAll(",","")))&&
+    has(r.reference,query.ref)&&has(r.account,query.account)&&has(r.memo,query.memo)&&
+    has([r.party,r.party_code,r.book].join(" "),query.book)&&
+    (!query.code||clean(r.code)===clean(query.code))&&has(r.product,query.product));
+  const sorts={
+    party:(a,b)=>(a.party||a.book||"").localeCompare(b.party||b.book||"","ko"),
+    type:(a,b)=>a.type.localeCompare(b.type,"ko"),
+    quantity:(a,b)=>b.quantity-a.quantity,
+    price:(a,b)=>b.price-a.price
+  };
+  if(Object.hasOwn(sorts,query.order))return rows.sort(sorts[query.order]);
+  return query.order==="first"?rows.reverse():rows;
+}
+
+export function slipSearch(db,pick,code=""){
+  if(!db.finance||document.querySelector("dialog[open]"))return;
+  const index=slipIndex(db.finance),modal=document.createElement("dialog");
+  modal.id="slipSearch";
+  modal.setAttribute("aria-labelledby","slipTitle");
+  const field=(name,title,type="search",attr="")=>`<label>${title}<input name="${name}" type="${type}" ${attr}></label>`;
+  modal.innerHTML=`<h2 id="slipTitle">전표 검색</h2>
+    <form><div class="slipFields">
+      ${field("from","시작일","date")}${field("to","종료일","date")}
+      ${field("book","장부·거래처")}${field("ref","전표번호")}
+      ${field("memo","적요검색어")}${field("account","계정과목")}
+      ${field("code","품목코드")}${field("product","품목명")}
+      ${field("amount","찾을 금액","text",'inputmode="numeric" placeholder="원 · 세액 포함"')}
+      <label>입출구분<select name="direction"><option value="">모두</option><option value="in">입고·입금</option>
+        <option value="out">출고·출금</option><option value="credit">이월 차감</option></select></label>
+      <label>거래 구분<select name="kind"><option value="">모두</option>${Object.entries(kinds).map(([k,v])=>
+        `<option value="${k}">${k==="income"||k==="expense"?"기타 ":""}${v}</option>`).join("")}</select></label>
+      <label>검색순서<select name="order"><option value="last">최근자료부터</option><option value="first">처음부터</option>
+        <option value="party">거래처명순</option><option value="type">입출구분순</option>
+        <option value="quantity">거래량순 · 큰 순</option><option value="price">거래단가순 · 높은 순</option></select></label>
+      <label>자료 수<select name="count"><option>50</option><option>100</option><option>500</option><option value="0">모두</option></select></label>
+    </div><div class="buttons"><button type="reset">초기화</button><button type="submit" class="primary">검색</button>
+      <button type="button" data-print>인쇄</button><button type="button" data-close>닫기</button></div></form>
+    <p role="status"></p><section></section>`;
+  document.body.append(modal);
+  const form=modal.querySelector("form"),out=modal.querySelector("section"),summary=modal.querySelector("p");
+  const print=modal.querySelector("[data-print]");
+  if(code){
+    modal.querySelector("h2").textContent="품목 거래내역 조회";
+    form.elements.order.options[0].textContent="거래일 내림순";
+    form.elements.order.options[1].textContent="거래일 오름순";
+  }
+  form.elements.code.defaultValue=code;
+  let shown=[];
+  function draw(){
+    const q=Object.fromEntries(new FormData(form));
+    q.amount=q.amount.trim();
+    out.replaceChildren();shown=[];print.disabled=true;
+    if(q.from&&q.to&&q.from>q.to){summary.textContent="시작일과 종료일을 확인하세요.";return;}
+    if(q.amount&&!/^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(q.amount)){
+      summary.textContent="금액은 원 단위 정수로 입력하세요.";return;
+    }
+    const found=findSlips(index,q);
+    if(!found.length){summary.textContent="조건에 맞는 확정 전표가 없습니다.";return;}
+    shown=found.slice(0,Number(q.count)||found.length);
+    const titles=["날짜","장부명 · 코드","구분","계정과목","품목코드 · 품목명","수량","단가","적요","금액","전표번호"];
+    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시 · 전표번호를 누르면 원장으로 이동합니다.`;
+    out.innerHTML='<table><thead><tr>'+titles.map(t=>"<th>"+t+"</th>").join("")+"</tr></thead><tbody>"+
+      shown.map((r,i)=>{
+        const goods=!r.book_id&&!r.credit_source_id;
+        const cells=[r.effective_on,[r.party,r.party_code,r.book].filter(Boolean).join(" · "),r.type,r.account,
+          r.code+" "+r.product,goods?fmt(r.quantity)+r.unit:"",goods?fmt(r.price):"",r.memo,fmt(r.amount)];
+        return `<tr data-hit="${i}">`+cells.map((v,j)=>`<td data-label="${titles[j]}">${esc(v)}</td>`).join("")+
+          `<td><button type="button">${esc(r.reference)}</button></td></tr>`;
+      }).join("")+"</tbody></table>";
+    out.scrollTop=out.scrollLeft=0;print.disabled=false;
+  }
+  form.onsubmit=e=>{e.preventDefault();draw();};
+  form.oninput=()=>{shown=[];out.replaceChildren();print.disabled=true;summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";};
+  form.onreset=()=>setTimeout(draw,0);
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  print.onclick=()=>window.print();
+  out.onclick=e=>{
+    const hit=e.target.closest("[data-hit]");
+    if(!hit||(!e.target.closest("button")&&e.detail!==2))return;
+    const r=shown[Number(hit.dataset.hit)];
+    modal.close();
+    pick(r);
+  };
+  modal.onclose=()=>modal.remove();
+  draw();
+  modal.showModal();
+}
+
+export function productPrint(db,records){
+  if(!records.length||document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="productPreview";
+  modal.setAttribute("aria-labelledby","productPreviewTitle");
+  modal.innerHTML=`<h2 id="productPreviewTitle">품목리스트 인쇄옵션</h2>
+    <form><div class="printOptions">
+      <label>보고서 제목<input name="title" value="품목 현황" maxlength="60"></label>
+      <label>보고서 유형<select name="format"><option value="simple">간단히</option><option value="detail">자세히</option></select></label>
+      <label>표시 항목<select name="column"><option value="empty">공란으로</option><option value="stock">재고 수량</option>
+       ${db.finance?'<option value="sale">출고 단가 · 최근 매출</option><option value="purchase">입고 단가 · 최근 매입</option>':""}
+      </select></label>
+      <label>인쇄 방향<select name="orientation"><option value="portrait">세로인쇄</option><option value="landscape">가로인쇄</option></select></label>
+    </div><div class="buttons"><button type="button" data-all>전체 선택</button><button type="button" data-none>전체 해제</button>
+      <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button></div></form>
+    <section><h3></h3><p></p><div></div></section>`;
+  document.body.append(modal);
+  const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
+  const selected=new Set(records.map(r=>r.id)),prices=new Map();
+  if(db.finance){
+    const codes=new Map(db.finance.products.map(p=>[p.id,p.code]));
+    for(const e of db.finance.entries){
+      if(!e.sku_id||e.state!=="posted"||e.reversal_id||!["purchase","sale"].includes(e.kind))continue;
+      const key=e.kind+":"+codes.get(e.sku_id);
+      if(!prices.has(key)||prices.get(key).price_order<e.price_order)prices.set(key,e);
+    }
+  }
+  function summary(){
+    body.querySelector("h3").textContent=f.title.value.trim()||"품목 현황";
+    body.querySelector("p").textContent=db.asOf.slice(0,16).replace("T"," ")+" 기준 · "+selected.size+"개 품목·창고"+
+      (["purchase","sale"].includes(f.column.value)?" · 전 창고 최근 확정 단가 (세액 별도, 이력 없으면 공란)":"");
+    modal.querySelector("button[type=submit]").disabled=!selected.size;
+  }
+  function draw(){
+    const detail=f.format.value==="detail",key=f.column.value;
+    modal.classList.toggle("landscape",f.orientation.value==="landscape");
+    const headings=["선택","품목코드","품목명","단위","창고",...(detail?["안전재고","확정 홀딩","출고예약","검수 대기","판매가능"]:[]),
+      {sale:"출고 단가",purchase:"입고 단가",stock:"실재고",empty:"기록란"}[key]];
+    body.querySelector("div").innerHTML="<table><thead><tr>"+headings.map(h=>"<th>"+h+"</th>").join("")+"</tr></thead><tbody>"+
+      records.map((r,i)=>{
+        const amount=key==="stock"?r.actual:prices.get(key+":"+r.code)?.price;
+        const cells=[r.code,r.name,r.unit,r.warehouse,...(detail?[r.safety,r.held,r.reserved,r.blocked,r.available].map(fmt):[]),
+          amount==null?"":fmt(amount)];
+        return `<tr><td><input aria-label="${esc(r.name)} ${esc(r.warehouse)} 선택" type="checkbox" data-index="${i}" ${selected.has(r.id)?"checked":""}></td>`+
+          cells.map(c=>"<td>"+esc(c)+"</td>").join("")+"</tr>";
+      }).join("")+"</tbody></table>";
+    summary();
+  }
+  body.onchange=e=>{
+    const id=records[Number(e.target.dataset.index)].id;
+    if(e.target.checked)selected.add(id);else selected.delete(id);
+    summary();
+  };
+  f.title.oninput=summary;
+  form.onchange=e=>{if(e.target!==f.title)draw();};
+  form.onsubmit=e=>{e.preventDefault();if(selected.size)window.print();};
+  form.querySelector("[data-all]").onclick=()=>{records.forEach(r=>selected.add(r.id));draw();};
+  form.querySelector("[data-none]").onclick=()=>{selected.clear();draw();};
+  form.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  draw();modal.showModal();
+}
+
 export function daybook(db,v,navigate,refresh){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
@@ -136,7 +307,7 @@ export function daybook(db,v,navigate,refresh){
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
     <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
     ${db.permissions.includes("erp_finance_write")?route("매입·매출 (F2)","ledger","add")+route("입출금 추가","cash","add"):""}
-    <button id="dayPrint">인쇄</button></div>
+    <button data-slip-find>전표 검색</button><button id="dayPrint">인쇄</button></div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
   let rows=[];

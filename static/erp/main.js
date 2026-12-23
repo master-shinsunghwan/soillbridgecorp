@@ -1,6 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI} from "./ledger.js";
-import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns} from "./desktop.js";
+import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime} from "./stock.js";
@@ -209,7 +209,8 @@ function detail(r) {
       info("이 창고에 유효한 홀딩 요청이 없습니다.");
     desc=`<div class="stockPolicy" data-level="${s.level}"><strong>${levelLabel[s.level]}</strong>
       목표가용 ${fmt(s.target)} · 권장발주 ${fmt(s.recommended)}${escapeHTML(s.unit)} ${command("stock_policy")}</div>`+desc;
-    actions=button(active==="products"?"거래내역 조회 (F8)":"수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
+    actions=(active==="products"&&db.finance?button("거래내역 조회 (F8)","data-slip-find"):"")+
+      button(active==="products"&&!db.finance?"수불내역 (F8)":"수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
       command("reserve")+command("hold",true);
   } else if(active==="parties"){
     desc=info(tradeLabel(r)+"　"+r.code+"　"+r.name);
@@ -303,7 +304,9 @@ function draw(){
   if(active==="orders"&&can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
   if(active==="products"){
     $("commands").insertAdjacentHTML("afterbegin",`<label><input type="checkbox" id="onlyStock" ${v.hasStock?"checked":""}> 재고 품목만</label>
-      <select id="productSort" aria-label="품목 정렬"><option value="code">품목코드순</option><option value="name">품목명순</option></select>`);
+      <select id="productSort" aria-label="품목 정렬"><option value="code">품목코드순</option><option value="name">품목명순</option></select>
+      <button id="productPrint" ${records.length?"":"disabled"}>품목리스트 인쇄</button>`);
+    $("productPrint").onclick=()=>productPrint(db,records);
     $("onlyStock").onchange=e=>{v.hasStock=e.target.checked;draw();};
     $("productSort").value=v.sort||"code";
     $("productSort").onchange=e=>{v.sort=e.target.value;draw();};
@@ -469,6 +472,14 @@ document.addEventListener("click",e=>{
   const d=el.dataset;
   if(d.resetList!==undefined){view().hasStock=false;go(active,"");return;}
   if(d.tab)go(d.tab);
+  if(d.slipFind!==undefined&&db.finance){
+    const origin=active;
+    slipSearch(db,r=>{
+      go(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger");
+      ledger.focusEntry(r.id,r.factor);
+    },origin==="products"?item(selected).code:"");
+    return;
+  }
   if(d.ship||d.bill){
     go("ledger");
     if(d.ship)ledger.open("add",db.fulfilment.find(m=>m.action_id===d.ship));
@@ -509,7 +520,7 @@ document.addEventListener("keydown",e=>{
     if(e.key==="F12"){e.preventDefault();$("daySearch").focus();}
     return;
   }
-  if(active==="products"&&e.key==="F8"){e.preventDefault();document.querySelector("#detail [data-jump=moves]")?.click();}
+  if(active==="products"&&e.key==="F8"){e.preventDefault();document.querySelector("#detail [data-slip-find],#detail [data-jump=moves]")?.click();}
   if(inFinance()){
     if(e.key==="F2"){e.preventDefault();ledger.open("add");}
     if(e.key==="F12"){e.preventDefault();$("finSearch").focus();}
