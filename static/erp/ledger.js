@@ -601,13 +601,21 @@ function privateItemBook(db,view,api,refresh,pick=null){
     modal.querySelector("h2").textContent="전용품목 선택 · 수량과 단가 적용";
     f.side.disabled=f.party.disabled=f.state.disabled=true;
     f.state.parentElement.hidden=true;
-    filter.querySelector("[data-close]").textContent="전체 품목 (Alt+A)";
+    const all=document.createElement("button");
+    all.type="button";
+    all.textContent="전체 품목 (Alt+A)";
+    all.setAttribute("aria-keyshortcuts","Alt+A");
+    filter.querySelector("[data-close]").before(all);
+    all.onclick=()=>{
+      if(!modal.open)return;
+      modal.close();
+      $("findItem")?.click();
+    };
     modal.onkeydown=e=>{
       if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.code==="KeyA"){
         e.preventDefault();
         e.stopPropagation();
-        modal.close();
-        $("moneyFields").querySelector("[name=sku]").focus();
+        all.click();
       }
     };
   }
