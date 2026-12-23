@@ -1,0 +1,31 @@
+.C .builder-heading {flex-wrap:wrap;gap:8px}
+.builder-heading .ec-trigger {margin-left:auto}
+body .ec-trigger,.formats button.ec-format {border:1px solid #badbd3;background:#edf9f5;color:#066b57;border-radius:9px;padding:10px 15px;font-weight:700;cursor:pointer;font-size:14px}
+.formats .ec-format {grid-column:1/-1}
+#ec-manager {position:fixed;inset:0;margin:auto;padding:0;width:min(580px,95vw);max-height:92dvh;overflow:auto;color:#183552;background:white;border:0;border-radius:16px;box-shadow:0 20px 80px #122a5255;font:14px/1.55 var(--quote-font);text-align:left}
+#ec-manager::backdrop {background:#0e203e85}
+#ec-manager * {box-sizing:border-box}
+#ec-manager [hidden]{display:none!important}
+#ec-manager header,#ec-manager .ec-row {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#ec-manager header {padding:14px 20px;justify-content:space-between;border-bottom:1px solid #dee4ec;position:sticky;top:0;background:white;z-index:1}
+#ec-manager h2 {font-size:20px;color:#173652;margin:0}
+#ec-content {padding:18px 22px;overflow-wrap:anywhere}
+#ec-manager p {font-size:13px;color:#526780;margin:6px 0;line-height:1.6}
+#ec-manager label {display:block;font-weight:600;margin-bottom:12px}
+#ec-manager input:not([type=checkbox],[type=radio]) {display:block;width:100%;font:inherit;background:white;color:#192e47;border-radius:7px;border:1px solid #bdcbd7;padding:9px 11px;margin-top:5px}
+#ec-manager fieldset {min-width:0;border:1px solid #dbe4ec;border-radius:9px;margin:0 0 12px;padding:8px 12px}
+#ec-manager legend {font-weight:700}
+#ec-manager fieldset label {display:inline-flex;align-items:center;gap:5px;margin:5px 12px 4px 0;cursor:pointer;font-weight:500}
+#ec-manager fieldset input {width:17px;height:17px;accent-color:#2257a8}
+#ec-manager .ec-pair {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#ec-manager button {display:inline-block;cursor:pointer;color:#23549a;background:#f2f7fd;border:1px solid #ccdcec;padding:8px 13px;font:600 14px var(--quote-font);border-radius:8px}
+#ec-manager button:hover {filter:brightness(.96)}
+#ec-manager .ec-submit,#ec-manager button[aria-pressed=true] {background:#2054a1;border-color:#2054a1;color:white}
+#ec-manager .ec-submit {width:100%;padding:12px;margin-top:4px}
+#ec-manager button[data-stop] {color:#9b2936;background:#fff4f4;border-color:#f4ccce}
+#ec-manager article {padding:13px 0;border-top:1px solid #e1e8ef}
+#ec-manager .ec-row {margin-bottom:14px}
+#ec-manager .ec-note {background:#eef8f6;color:#195d50;font-size:13px;padding:13px;border-radius:9px;margin-bottom:12px}
+#ec-suppliers {max-height:170px;overflow:auto;border-top:1px solid #dbe4ec;margin-top:6px}
+#ec-manager #ec-message:not(:empty) {padding:12px 20px;margin:0;background:#fff1e5;color:#8e4613;position:sticky;bottom:0}
+@media(max-width:600px){.C .builder-heading h1{width:100%}.builder-heading .ec-trigger{margin-left:0;padding:7px 10px}.builder-heading #mail-request{margin-left:auto}body nav:has(.ec-trigger){flex-wrap:wrap}#ec-manager .ec-pair{grid-template-columns:1fr}}

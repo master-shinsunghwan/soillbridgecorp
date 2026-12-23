@@ -23,6 +23,8 @@ if (embedded) $('back-search').onclick = event => {
 };
 const state = {templates: [], template: '', terms: null, parsedMail: '', groups: [], suppliers: [],
   band: 0, shown: 15, selected: new Map()};
+window.catalogSelection = () => ({codes: [...state.selected.keys()], company: state.terms?.client || state.terms?.agency,
+  grade: ({10:'S',15:'A',20:'B'})[state.terms?.tier]});
 
 function notice(message = '') {
   $('notice').textContent = message;
@@ -271,6 +273,7 @@ function reviewSelection() {
         input('stock', '확인한 가용 수량', row.check.stock, 'number', 'min="1"') +
         '</div><p class="reason warning" aria-live="polite"></p></article>';
     }).join('') + '</div><div class="actions"><button id="back-candidates" class="secondary" type="button">상품 선택 수정</button>' +
+    '<button type="button" data-open-catalog="selected" class="ec-trigger">전자카탈로그 만들기</button>' +
     '<button id="download" type="button">양식에 맞춰 엑셀 다운로드</button></div>';
   $('selected').querySelectorAll('[data-code]').forEach((card) => {
     const row = state.selected.get(card.dataset.code);

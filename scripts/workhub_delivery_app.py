@@ -46,6 +46,7 @@ import workhub_erp
 import workhub_product_search_export
 import workhub_proposal_routes
 import workhub_catalog_documents
+import workhub_e_catalog
 
 from delivery_text_summary import build_summary_payload
 import workhub_arrival
@@ -180,6 +181,7 @@ DEFAULT_LOCAL_BOOTSTRAP_USERS = (
 PERMISSION_DEFINITIONS = (
     ("ledger_delete", "대장 삭제", "통합관리대장/CS처리대장 선택 삭제"),
     ("catalog_manage", "상품 제안서 관리", "상품 품절 상태와 재입고 일정 관리"),
+    ("catalog_publish", "전자카탈로그 발급", "거래처별 상품 범위·단가 권한 지정, 링크 발급 및 회수"),
     ("notice_manage", "공지사항 관리", "공지사항 작성/수정/삭제"),
     ("ledger_edit", "대장 수정", "통합관리대장/CS처리대장 내용 저장"),
     ("excel_upload", "엑셀 업로드", "업로드/대량 등록 기능 사용"),
@@ -45507,6 +45509,9 @@ class WorkhubHandler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self) -> None:
+        if self.path.startswith(("/e-catalog/", "/api/e-catalog/")):
+            workhub_e_catalog.handle(self, sys.modules[__name__])
+            return
         if self.path == "/api/catalog-products":
             self.send_json(workhub_catalog_products.products(CONFIG_DIR))
             return
@@ -46380,6 +46385,9 @@ class WorkhubHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         try:
+            if self.path.startswith(("/e-catalog/", "/api/e-catalog/")):
+                workhub_e_catalog.handle(self, sys.modules[__name__], post=True)
+                return
             if self.path.startswith("/api/mobile/"):
                 workhub_mobile.mobile_api(self, sys.modules[__name__], self.current_user(), post=True)
                 return

@@ -420,6 +420,7 @@ function supplierNames(){
 function topbar(){
   const options=categoryOptions(supplierNames(),supplier);
   return '<header class="builder-heading"><h1>상품 검색 및 영업지원</h1>'+
+    '<button type="button" class="ec-trigger" data-open-catalog="all" aria-haspopup="dialog">전자카탈로그</button>'+
     '<a id="mail-request" href="/?view=proposalRequest" target="_blank" rel="noopener"><i class="ico envelope"></i>요청 메일 불러오기</a></header>'+
     '<div class="builder"><section class="catalog" aria-label="상품 검색">'+
     '<div class="search-tools"><form class="keyword" id="keyword-search" role="search">'+
@@ -579,6 +580,7 @@ function listDetail(i){
     negotiation.channelTable(p,i)+'</div></div>';
 }
 const proposalSelection=new Map();
+window.catalogSelection=()=>({codes:[...proposalSelection.keys()], grade:({10:'S',15:'A',20:'B'})[margin]});
 let visibleResults=[], exportBusy=false;
 let previewIndex=null;
 

@@ -7,12 +7,15 @@
   <link rel="stylesheet" href="/static/catalog-workflow/theme.css">
   <link rel="stylesheet" href="/static/proposal-request/request.css">
   <script src="/static/catalog-workflow/margin.js" defer></script>
+  <link rel="stylesheet" href="/static/e-catalog/manage.css">
+  <script src="/static/e-catalog/manage.js" defer></script>
   <script src="/static/proposal-request/request.js" defer></script>
 </head>
 <body>
   <main>
     <nav aria-label="제안서 작성 단계">
       <a id="back-search" href="/?view=productSearch"><img src="/static/product-search/icons/arrow-left.svg" alt="" width="17" height="17">상품 검색으로</a>
+      <button type="button" data-open-catalog="all" class="ec-trigger">전자카탈로그 만들기</button>
       <ol id="steps"><li>메일·양식</li><li>요청 확인</li><li>상품 추천</li><li>최종 검토</li></ol>
     </nav>
     <div id="notice" role="status" aria-live="polite" hidden></div>

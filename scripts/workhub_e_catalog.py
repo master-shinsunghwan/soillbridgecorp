@@ -1,0 +1,481 @@
+"""Company-scoped, live proposal catalogs. No Workhub session for a buyer."""
+from contextlib import closing
+from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
+import base64
+import gzip
+from io import BytesIO
+import json
+import logging
+import re
+import secrets
+import sqlite3
+import time
+from urllib.parse import parse_qs, urlsplit
+
+import workhub_product_search as search
+import workhub_product_search_export as export
+
+GRADES = {"S": 10, "A": 15, "B": 20}
+KST = timezone(timedelta(hours=9))
+COOKIE = "sb_catalog"
+SHELL = search.HTML.parents[1] / "e-catalog" / "index.html"
+SESSION = 7200
+UNAVAILABLE = {"품절", "일시품절", "단종"}
+
+
+def init(db):
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS ec_grants (
+            id TEXT PRIMARY KEY, owner INTEGER NOT NULL, company TEXT NOT NULL,
+            title TEXT NOT NULL, contact TEXT NOT NULL, phone TEXT NOT NULL,
+            grades TEXT NOT NULL, scope TEXT NOT NULL, allowed TEXT NOT NULL,
+            until_day TEXT NOT NULL, secret TEXT NOT NULL, created REAL NOT NULL,
+            revoked REAL, revoked_by INTEGER, failures INTEGER DEFAULT 0, blocked REAL DEFAULT 0,
+            last_open REAL, opens INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS ec_sessions (
+            digest TEXT PRIMARY KEY, grant_id TEXT NOT NULL, expires REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS ec_sessions_grant ON ec_sessions(grant_id);
+        CREATE TABLE IF NOT EXISTS ec_logos (grant_id TEXT PRIMARY KEY, png BLOB NOT NULL);
+    """)
+
+
+class Denied(Exception):
+    def __init__(self, status=403, message="유효한 열람 권한이 없습니다. 담당자에게 문의해 주세요."):
+        self.status, self.message = status, message
+
+
+def today():
+    return datetime.now(KST).date()
+
+
+def field(body, name, limit, required=True):
+    val = body.get(name, "")
+    if not isinstance(val, str) or len(val) > limit or (required and not val.strip()) or re.search(r"[\x00-\x1f]", val):
+        raise ValueError("거래처, 제목, 담당자와 연락처를 확인해 주세요.")
+    return val.strip()
+
+
+def policies(app, db, user):
+    admin = user["role"] == "admin"
+    fields = """id,company,title,contact,phone,grades,scope,until_day AS untilDay,
+                created,revoked,opens,last_open AS lastOpen,owner,allowed"""
+    rows = db.execute(f"SELECT {fields} FROM ec_grants WHERE owner=? OR ? ORDER BY created DESC",
+                      (user["id"], admin))
+    grants = []
+    for row in rows:
+        grant = dict(row)
+        grant["allowed"] = json.loads(grant["allowed"])
+        grants.append(grant)
+    suppliers = sorted({p["purchaseSupplier"] for p in search.load_items(app.CONFIG_DIR)
+                        if p.get("purchaseSupplier")})
+    return dict(grants=grants, suppliers=suppliers, today=str(today()), contact=user.get("display_name") or "")
+
+
+def logo_png(value):
+    from PIL import Image, ImageOps
+    if not isinstance(value, str) or len(value) > 2800000:
+        raise ValueError("로고는 2MB 이하의 PNG 또는 JPG를 선택해 주세요.")
+    try:
+        with Image.open(BytesIO(base64.b64decode(value, validate=True))) as logo:
+            if logo.format not in ("PNG", "JPEG") or logo.width * logo.height > 8000000:
+                raise ValueError()
+            logo.thumbnail((440, 120))
+            out = BytesIO()
+            image = ImageOps.exif_transpose(logo).convert("RGBA")
+            image.info.clear()
+            image.save(out, "PNG")
+            return out.getvalue()
+    except (ValueError, OSError, Image.DecompressionBombError):
+        raise ValueError("로고 파일의 크기와 형식을 확인해 주세요.") from None
+
+
+def issue(app, db, user, body):
+    company = field(body, "company", 70)
+    title = field(body, "title", 90)
+    contact = field(body, "contact", 50)
+    phone = field(body, "phone", 30, False)
+    if phone and not re.fullmatch(r"[0-9+ ()-]{7,30}", phone):
+        raise ValueError("연락처를 확인해 주세요.")
+    grades = body.get("grades")
+    if not isinstance(grades, str) or not re.fullmatch("S?A?B?", grades) or not grades:
+        raise ValueError("허용할 단가를 선택해 주세요.")
+    until = body.get("untilDay", "")
+    if not isinstance(until, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until):
+        raise ValueError("유효기간을 확인해 주세요.")
+    if not today() <= date.fromisoformat(until) <= today() + timedelta(days=365):
+        raise ValueError("유효기간은 오늘부터 365일 이내로 설정해 주세요.")
+    scope, allowed = body.get("scope"), body.get("allowed")
+    if scope not in ("all", "selected", "suppliers") or not isinstance(allowed, list):
+        raise ValueError("상품 범위를 지정해 주세요.")
+    if (scope == "all") != (not allowed) or not all(isinstance(v, str) and v for v in allowed):
+        raise ValueError("상품 또는 매입 업체를 선택해 주세요.")
+    allowed = list(dict.fromkeys(allowed))
+    items = search.load_items(app.CONFIG_DIR)
+    key = "purchaseSupplier" if scope == "suppliers" else "code"
+    if not items or set(allowed) - {p.get(key) for p in items}:
+        raise ValueError("상품 목록이 변경됐습니다. 다시 선택해 주세요.")
+    ident, pin = secrets.token_hex(16), secrets.token_urlsafe(12)
+    if body.get("logo"):
+        db.execute("INSERT INTO ec_logos VALUES (?,?)", (ident, logo_png(body["logo"])))
+    db.execute("""INSERT INTO ec_grants
+        (id,owner,company,title,contact,phone,grades,scope,allowed,until_day,secret,created)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+               (ident, user["id"], company, title, contact, phone, grades, scope,
+                json.dumps(allowed), until, app.password_hash(pin), time.time()))
+    return {"id": ident, "pin": pin}
+
+
+def manage(h, app, db, path, body):
+    user = h.current_user()
+    if not user:
+        raise Denied(401, "로그인이 필요합니다.")
+    if not app.user_has_permission(user, "catalog_publish"):
+        raise Denied(403, "사용자 관리에서 ‘전자카탈로그 발급’ 권한을 요청해 주세요.")
+    init(db)
+    if path == "/api/e-catalog/manage" and body is None:
+        return h.send_json(policies(app, db, user))
+    if path == "/api/e-catalog/issue" and body is not None:
+        with db:
+            result = issue(app, db, user, body)
+        return h.send_json(result)
+    if path == "/api/e-catalog/revoke" and body is not None:
+        ident = field(body, "id", 32)
+        with db:
+            changed = db.execute("""UPDATE ec_grants SET revoked=?, revoked_by=?,secret=''
+                WHERE id=? AND revoked IS NULL AND (owner=? OR ?)""",
+                                 (time.time(), user["id"], ident, user["id"], user["role"] == "admin"))
+            if not changed.rowcount:
+                raise Denied()
+            db.execute("DELETE FROM ec_sessions WHERE grant_id=?", (ident,))
+        return h.send_json({"ok": True})
+    raise Denied(404)
+
+
+def current_grant(db, app, ident):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ec_grants'").fetchone():
+        raise Denied()
+    row = db.execute("""SELECT g.*, u.permissions, u.role FROM ec_grants g JOIN users u
+        ON u.id=g.owner WHERE g.id=? AND u.active=1 AND g.revoked IS NULL AND g.until_day>=?""",
+                     (ident, str(today()))).fetchone()
+    if not row or not app.user_has_permission(dict(row), "catalog_publish"):
+        raise Denied()
+    return row
+
+
+def login(h, app, db, grant, body):
+    now, ident = time.time(), grant["id"]
+    if grant["blocked"] > now:
+        raise Denied(429, "입력 오류가 누적되었습니다. 10분 뒤 다시 시도해 주세요.")
+    pin = field(body, "pin", 64, False)
+    if not app.verify_password(pin, grant["secret"]):
+        with db:
+            db.execute("""UPDATE ec_grants SET failures=(failures+1)%5,
+                blocked=CASE WHEN failures>=4 THEN ? ELSE blocked END WHERE id=?""", (now + 600, ident))
+        raise Denied(401, "열람 코드가 일치하지 않습니다.")
+    token = secrets.token_urlsafe(32)
+    with db:
+        db.execute("DELETE FROM ec_sessions WHERE expires<=?", (now,))
+        db.execute("INSERT INTO ec_sessions VALUES (?,?,?)", (app.token_digest(token), ident, now + SESSION))
+        db.execute("UPDATE ec_grants SET failures=0, blocked=0,last_open=?,opens=opens+1 WHERE id=?", (now, ident))
+    h.send_response(204)
+    secure = "; Secure" if h.is_secure_request() else ""
+    h.send_header("Set-Cookie", f"{COOKIE}={token}; Path=/e-catalog/{ident}; Max-Age={SESSION}; HttpOnly; SameSite=Strict{secure}")
+    h.send_header("Cache-Control", "no-store")
+    h.end_headers()
+
+
+def allowed_product(item, scope, allowed):
+    if scope == "all":
+        return True
+    if scope == "selected":
+        return item["code"] in allowed
+    return scope == "suppliers" and item.get("purchaseSupplier") in allowed
+
+
+def shipping(p, approved):
+    single = None if p.get("individualBlocked") else p.get("individual")
+    carton = None if p.get("cartonFallback") else p.get("carton")
+    qty = p.get("qty")
+    if type(qty) not in (int, float) or not 0 < qty <= 1000000 or int(qty) != qty:
+        qty = None
+    # Only explicitly stated bundle quantities and charges may be used.
+    note = "\n".join(str(s or "") for s in
+                     (p.get("stockLabel"), approved.get("shipping"), approved.get("terms")))
+    bundle = None
+    match = re.search(r"(?:2개\s*[~～]\s*카톤\s*(?:\(합포\)|까지)|합포·카톤배송비)\s*(무료|[\d,]+원)", note)
+    if match and qty and qty > 1 and not p.get("cartonFallback") and not p.get("revision"):
+        bundle = 0 if match[1] == "무료" else int(match[1][:-1].replace(",", ""))
+    def fee(value):
+        return value if export.number(value) and value >= 0 else None
+    return {"single": fee(single), "carton": fee(carton), "pack": qty, "bundle": bundle}
+
+
+def safe_text(value, limit=3000):
+    # Supplier notes, private links and purchase economics are not product copy.
+    lines = export.clean_text(value, limit).splitlines()
+    return "\n".join(line for line in lines if not re.search(
+        r"매입|공급처|공급사|원가|마진|공급가|내부용|https?://|file:|[A-Z]:\\|\\\\", line, re.I)).strip()
+
+
+def public_product(p, grades, facts, approved):
+    tax = str(p.get("costBasis") or "")
+    if "면세" in tax:
+        tax = "면세"
+    elif "부가세" in tax or "VAT" in tax.upper():
+        tax = "부가세 별도" if "별도" in tax else "부가세 포함"
+    elif p.get("ex") and (p.get("soilbridgeQuote") or {}).get("amount") is not None:
+        tax = "부가세 포함"
+    else:
+        tax = "부가세 확인 필요"
+    prices = {}
+    for grade in grades:
+        amount = export.unit_supply(p, GRADES[grade], "제외")
+        prices[grade] = amount if export.number(amount) and amount > 0 else None
+    category = p.get("category") or ["기타"]
+    status = p.get("saleState") or "미확인"
+    if status == "미확인":
+        note = str(approved.get("note") or "")
+        status = next((s for s in ("단종", "일시품절", "품절") if s in note), status)
+    if status not in UNAVAILABLE | {"판매중"}:
+        status = "미확인"
+    restriction = safe_text(p.get("restriction"), 600)
+    for part in re.split(r"\s+·\s+|\n", str(p.get("stockLabel") or "") + "\n" + str(approved.get("terms") or "")):
+        if re.search("불가|금지|전용|제한|별도 문의|추가비용|합포 가능", part) and part not in restriction:
+            restriction = " · ".join(filter(None, [restriction, safe_text(part, 220)]))
+    return dict(code=p["code"], name=safe_text(p["name"], 500), model=safe_text(p.get("model"), 180),
+                brand=safe_text(p.get("brand"), 120), category=safe_text(category[0], 80) or "기타",
+                sub=safe_text(category[1], 80) if len(category) > 1 else "",
+                origin=safe_text(p.get("origin") or facts.get("origin"), 250),
+                spec=safe_text(approved.get("spec") or p.get("composition") or facts.get("composition")),
+                features=safe_text(approved.get("features") or p.get("description") or facts.get("description")),
+                prices=prices, tax=tax, status=status, restriction=restriction,
+                photo=bool(p.get("photo") or p.get("mainFiles")),
+                details=len(p.get("detailFiles") or []), **shipping(p, approved))
+
+
+def products(app, grant, only=None):
+    allowed = dict.fromkeys(json.loads(grant["allowed"]))
+    records = [p for p in search.items(app.CONFIG_DIR, app.DB_PATH)
+               if (only is None or p["code"] in only) and allowed_product(p, grant["scope"], allowed)]
+    if grant["scope"] == "selected":
+        order = {code: n for n, code in enumerate(allowed)}
+        records.sort(key=lambda p: order[p["code"]])
+    codes = [p["code"] for p in records]
+    facts = export.load_facts(app.CONFIG_DIR, codes)
+    approved = export._proposal_items(app.CONFIG_DIR, codes)
+    return [public_product(p, grant["grades"], facts.get(p["code"], {}), approved.get(p["code"], {}))
+            for p in records]
+
+
+def freight(row, method, qty):
+    pack = row["pack"]
+    if method == "개별":
+        return None if row["single"] is None else row["single"] * qty
+    if method == "카톤" and pack and qty % pack == 0 and row["carton"] is not None:
+        return row["carton"] * (qty // pack)
+    if method == "합포" and pack and 2 <= qty <= pack and row["bundle"] is not None:
+        return row["bundle"]
+    return None
+
+
+def quotation(app, grant, body):
+    grade = body.get("grade")
+    if not isinstance(grade, str) or grade not in GRADES or grade not in grant["grades"]:
+        raise Denied()
+    lines = body.get("lines")
+    if not isinstance(lines, list) or not 1 <= len(lines) <= 10000:
+        raise ValueError("견적 상품을 확인해 주세요.")
+    wanted = {}
+    for line in lines:
+        if not isinstance(line, dict):
+            raise ValueError("상품을 확인해 주세요.")
+        code, qty, method = line.get("code"), line.get("qty"), line.get("method")
+        if (not isinstance(code, str) or code in wanted or type(qty) is not int
+                or not 1 <= qty <= 99999 or method not in ("개별", "카톤", "합포", "협의")):
+            raise ValueError("상품, 수량, 배송 방식을 확인해 주세요.")
+        wanted[code] = (qty, method)
+    rows = {p["code"]: p for p in products(app, grant, wanted)}
+    if rows.keys() != wanted.keys():
+        raise Denied()
+    result, subtotal, charges = [], 0, 0
+    for code, (qty, method) in wanted.items():
+        p = rows[code]
+        if p["status"] in UNAVAILABLE:
+            raise ValueError(f'{p["name"]} 상품이 {p["status"]} 상태입니다. 목록을 새로고침해 주세요.')
+        unit = p["prices"][grade]
+        amount = unit * qty if unit is not None else None
+        fee = freight(p, method, qty)
+        result.append(dict(code=code, name=p["name"], model=p["model"], qty=qty, unit=unit, amount=amount,
+                           method=method, fee=fee, tax=p["tax"], restriction=p["restriction"]))
+        subtotal = None if subtotal is None or amount is None else subtotal + amount
+        charges = None if charges is None or fee is None else charges + fee
+    return dict(grade=grade, rows=result, subtotal=subtotal, charges=charges,
+                total=None if subtotal is None or charges is None else subtotal + charges)
+
+
+def workbook(grant, quote):
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "견적 요청"
+    def write(values, header=False):
+        sheet.append([v if v is not None else "확인 필요" for v in values])
+        for cell in sheet[sheet.max_row]:
+            if isinstance(cell.value, str):
+                cell.data_type = "s"
+            else:
+                cell.number_format = '#,##0'
+            cell.alignment = Alignment(vertical="center", wrap_text=True)
+            cell.font = Font(name="Noto Sans KR", size=10, bold=header, color="FFFFFF" if header else "173652")
+            cell.fill = PatternFill("solid", fgColor="173652" if header else "F1F6FC" if cell.row % 2 else "FFFFFF")
+        sheet.row_dimensions[sheet.max_row].height = 32 if header else 58
+    write([f'소일브릿지   /   {grant["title"]}   ·   {grant["company"]}   ·   {quote["grade"]} 단가   ·   {grant["until_day"]}까지'], True)
+    sheet.merge_cells("A1:J1")
+    write(["상품코드", "상품명", "모델", "수량", "공급 단가", "상품 금액", "배송 방식", "예상 운임", "세금 구분", "판매·배송 조건"], True)
+    for row in quote["rows"]:
+        write([row[k] for k in ("code", "name", "model", "qty", "unit", "amount", "method", "fee", "tax", "restriction")])
+    write(["상품 합계", quote["subtotal"], "예상 운임", quote["charges"], "예상 합계", quote["total"]], True)
+    write([f'부가세 별도 상품의 세액 및 추가 운임은 미포함입니다. 재고·납기를 확인해 주세요.   {grant["contact"]}  {grant["phone"]}'])
+    sheet.merge_cells(start_row=sheet.max_row, start_column=1, end_row=sheet.max_row, end_column=10)
+    for i, width in enumerate([17, 38, 20, 12, 16, 17, 13, 15, 20, 56], 1):
+        sheet.column_dimensions[get_column_letter(i)].width = width
+    sheet.freeze_panes = "D3"
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+@lru_cache(maxsize=256)
+def card_photo(config, db_path, route):
+    """Resize the original for a catalog card, not the small staff search icon."""
+    from PIL import Image, ImageOps
+    source = search.image(config, db_path, route)
+    if not source:
+        return None
+    try:
+        with Image.open(BytesIO(source[1])) as photo:
+            if photo.width * photo.height > 24_000_000:
+                return search.image(config, db_path, route + "/thumb")
+            photo.thumbnail((560, 460))
+            rgba = ImageOps.exif_transpose(photo).convert("RGBA")
+            rgb = Image.new("RGB", rgba.size, "white")
+            rgb.paste(rgba, mask=rgba.getchannel("A"))
+            out = BytesIO()
+            rgb.save(out, "JPEG", quality=86)
+            return "image/jpeg", out.getvalue()
+    except (Image.DecompressionBombError, OSError, ValueError):
+        return search.image(config, db_path, route + "/thumb")
+
+
+def picture(app, db, grant, params):
+    code = params.get("code", [""])[0]
+    kind = params.get("kind", [""])[0]
+    index = params.get("index", ["0"])[0]
+    if kind not in ("thumb", "main", "detail") or not re.fullmatch(r"\d{1,3}", index):
+        return None
+    # Resolve the product first. Clients cannot ask for arbitrary media IDs or URLs.
+    with search.open_readonly(app.CONFIG_DIR / search.DATABASE_NAME) as catalog:
+        record = catalog.execute("SELECT data FROM products WHERE code=?", (code,)).fetchone()
+    if not record:
+        return None
+    item = json.loads(record[0])
+    if not allowed_product(item, grant["scope"], json.loads(grant["allowed"])):
+        return None
+    patch = None
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_search_revision'").fetchone():
+        patch = db.execute("SELECT fields FROM product_search_revision WHERE item=? ORDER BY rev DESC LIMIT 1",
+                           (code,)).fetchone()
+    if patch:
+        item = search.effective(item, 1, json.loads(patch[0]))
+    route = item.get("photo") or ""
+    if kind != "detail" and search.IMAGE_ROUTE.fullmatch(route):
+        route = route.removesuffix("/thumb")
+        if kind == "thumb":
+            return card_photo(app.CONFIG_DIR, app.DB_PATH, route)
+        return search.image(app.CONFIG_DIR, app.DB_PATH, route)
+    return search.original_image(app.CONFIG_DIR, app.DB_PATH, code, "detail" if kind == "detail" else "main", int(index))
+
+
+def buyer(h, app, db, url, body):
+    match = re.fullmatch(r"/e-catalog/([0-9a-f]{32})(?:/([a-z]+))?", url.path)
+    if not match:
+        raise Denied(404)
+    ident, action = match.groups()
+    if not action and body is None:
+        return h.send_bytes(SHELL.read_bytes(), "text/html; charset=utf-8")
+    grant = current_grant(db, app, ident)
+    if action == "unlock" and body is not None:
+        return login(h, app, db, grant, body)
+    digest = app.token_digest(h.cookie_value(COOKIE))
+    if not db.execute("SELECT 1 FROM ec_sessions WHERE digest=? AND grant_id=? AND expires>?",
+                      (digest, ident, time.time())).fetchone():
+        raise Denied(401, "열람 코드를 입력해 주세요.")
+    if action == "lock" and body is not None:
+        with db:
+            db.execute("DELETE FROM ec_sessions WHERE digest=?", (digest,))
+        return h.send_json({"ok": True})
+    if action == "check" and body is None:
+        return h.send_json({"ok": True})
+    if action == "logo" and body is None:
+        logo = db.execute("SELECT png FROM ec_logos WHERE grant_id=?", (ident,)).fetchone()
+        if not logo:
+            raise Denied(404)
+        return h.send_bytes(logo[0], "image/png")
+    if action == "data" and body is None:
+        result = {key: grant[key] for key in ("company", "title", "grades", "phone", "contact", "until_day")}
+        result["logo"] = bool(db.execute("SELECT 1 FROM ec_logos WHERE grant_id=?", (ident,)).fetchone())
+        result["items"] = products(app, grant)
+        if "gzip" in h.headers.get("Accept-Encoding", ""):
+            data = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
+            return h.send_bytes(gzip.compress(data, compresslevel=3), "application/json; charset=utf-8", encoding="gzip")
+        return h.send_json(result)
+    if action == "image" and body is None:
+        image = picture(app, db, grant, parse_qs(url.query))
+        if not image or image[0] not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+            raise Denied(404)
+        return h.send_bytes(image[1], image[0])
+    if action in ("quote", "xlsx") and body is not None:
+        quote = quotation(app, grant, body)
+        if action == "quote":
+            return h.send_json(quote)
+        if quote != body.get("reviewed"):
+            raise ValueError("단가 또는 조건이 변경되었습니다. 견적함을 다시 확인해 주세요.")
+        return h.send_bytes(workbook(grant, quote), export.FORMATS["xlsx"],
+                            download_name=f'소일브릿지_견적요청_{today()}.xlsx')
+    raise Denied(404)
+
+
+def handle(h, app, post=False):
+    try:
+        body = None
+        if post:
+            origin = h.headers.get("Origin")
+            if origin and urlsplit(origin).netloc != h.headers.get("Host", ""):
+                raise Denied()
+            if h.headers.get("X-Workhub-Catalog") != "1" or h.headers.get_content_type() != "application/json":
+                raise Denied()
+            size = int(h.headers.get("Content-Length", "0"))
+            if not 0 < size <= 8 * 1024 * 1024:
+                raise ValueError("요청 크기를 확인해 주세요.")
+            body = json.loads(h.rfile.read(size))
+            if not isinstance(body, dict):
+                raise ValueError("요청 형식이 올바르지 않습니다.")
+        url = urlsplit(h.path)
+        with closing(app.connect_db()) as db:
+            if url.path.startswith("/api/e-catalog/"):
+                return manage(h, app, db, url.path, body)
+            return buyer(h, app, db, url, body)
+    except Denied as exc:
+        h.send_json({"error": exc.message}, status=exc.status)
+    except (ValueError, TypeError, OverflowError) as exc:
+        msg = str(exc) if type(exc) is ValueError and re.search("[가-힣]", str(exc)) else "입력값을 확인해 주세요."
+        h.send_json({"error": msg}, status=400)
+    except (BrokenPipeError, ConnectionResetError):
+        return
+    except (OSError, sqlite3.Error, KeyError):
+        logging.exception("Catalog request failed")
+        h.send_json({"error": "상품 자료를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."}, status=503)

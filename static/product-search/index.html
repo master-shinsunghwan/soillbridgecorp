@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="/static/product-search/detail.css">
   <script defer src="/static/product-search/jszip.min.js"></script>
   <script src="/static/catalog-workflow/margin.js" defer></script>
+  <link rel="stylesheet" href="/static/e-catalog/manage.css">
+  <script src="/static/e-catalog/manage.js" defer></script>
   <script src="/static/product-search/negotiation.js" defer></script>
   <script src="/static/product-search/inquiry.js" defer></script>
   <script defer src="/static/product-search/search.js"></script>
@@ -105,6 +107,7 @@
     <div class="formats">
       <button type="button" data-export="xlsx"><i class="ico spreadsheet"></i>엑셀 제안서<small>상품별 사진과 상세 사양</small></button>
       <button type="button" data-export="pptx"><i class="ico slides"></i>PPT 제안서<small>상품별 소개 슬라이드</small></button>
+      <button type="button" data-open-catalog="selected" class="ec-format">전자카탈로그 만들기<small>선택 상품 · 거래처별 단가와 열람 권한 지정</small></button>
     </div>
     <p id="format-status" role="status"></p>
   </dialog>
