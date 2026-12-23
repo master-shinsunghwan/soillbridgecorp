@@ -1,0 +1,62 @@
+#profitDialog{width:min(1190px,96vw);font-variant-numeric:tabular-nums}
+#profitDialog[open]{display:flex;flex-direction:column}
+#profitDialog section{min-height:0;overflow:auto;padding:16px}
+#profitDialog button{min-width:0}
+#profitDialog :is(input,select){min-width:0;padding:7px 9px}
+#profitFilters{display:grid;grid-template-columns:160px 160px 120px 1fr auto;gap:7px}
+#profitNav,#profitTools,#profitPages{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#profitNav{margin:12px 0;border-bottom:1px solid var(--line);padding-bottom:10px}
+#profitNav button{min-width:88px}
+#profitNav .active{background:var(--green);color:var(--surface)}
+#profitTotals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#profitTotals div{background:var(--paper);padding:12px 14px;border-radius:6px;border:1px solid var(--line);overflow-wrap:anywhere}
+#profitTotals div:nth-child(n+3){color:var(--green);background:var(--selected)}
+#profitTotals div.negative{color:var(--alert);background:var(--rose)}
+#profitDialog small,#profitNote,#profitStamp{display:block;color:var(--muted);font-size:13px;line-height:1.55}
+#profitTotals strong{display:block;font-size:21px;margin:3px 0}
+#profitTools{margin:12px 0;min-height:35px;overflow-wrap:anywhere}
+#profitTools select{width:auto}
+#profitScope{margin-right:auto}
+#profitRows{max-height:42dvh;overflow:auto;border:1px solid var(--line);border-radius:5px}
+#profitRows:empty{display:none}
+#profitRows p{padding:0 12px}
+#profitRows :is(th,td){white-space:normal;overflow-wrap:anywhere;font-size:13px;text-align:right}
+#profitRows :is(th,td):first-child{text-align:left;width:19%}
+#profitRows button{white-space:normal;overflow-wrap:anywhere;padding:4px 8px;text-align:left}
+#profitPages:not(:empty){justify-content:center;margin-top:10px}
+#profitNote{margin:10px 0 0}
+#profitDialog .buttons{flex:none}
+#profitStamp{margin-right:auto}
+#profitClose{min-width:90px}
+@media(max-width:760px){
+ #profitDialog[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+ #profitDialog section{flex:1;padding:10px}
+ #profitDialog :is(input,select,button){min-height:40px;font-size:13px;padding:6px}
+ #profitFilters{grid-template-columns:repeat(2,minmax(0,1fr)) 90px;gap:5px}
+ #profitFilters input[type=search]{grid-column:span 2}
+ #profitNav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:9px 0}
+ #profitNav button{min-width:0}
+ #profitTotals{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+ #profitTotals div{padding:7px 9px}
+ #profitTotals strong{font-size:17px}
+ #profitDialog small,#profitNote,#profitStamp{font-size:12px}
+ #profitTools{font-size:13px;margin:8px 0}
+ #profitTools:has(#profitSort:not([hidden])) #profitScope{flex:1 1 65%}
+ #profitTools select{flex:1 1 42%}
+ #profitDialog .buttons #profitClose{flex:0 0 84px}
+ #profitRows{overflow:visible;max-height:none}
+ #profitRows :is(table,tbody){display:block}
+ #profitRows thead{display:none}
+ #profitRows tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #profitRows tr+tr{border-top:2px solid var(--line)}
+ #profitRows tr td{display:block;text-align:left;padding:7px 10px;min-width:0}
+ #profitRows tr td:first-child{width:auto;grid-column:1/-1}
+ #profitRows td::before{content:attr(data-label);display:block;color:var(--muted);font-size:12px;font-weight:400}
+ #profitRows td:first-child small{display:inline;margin-left:7px}
+ #profitDialog .buttons{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+ #profitStamp{flex:1}
+}
+@media(max-width:365px){
+ #profitFilters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #profitFilters input[type=search]{grid-area:3/1/4/3}
+}

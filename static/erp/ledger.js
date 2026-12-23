@@ -1,6 +1,7 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {openClosing} from "./closing.js";
 import {statement} from "./reports.js";
+import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
 import {bankUI,openTrades} from "./bank.js";
@@ -85,7 +86,7 @@ export function ledgerUI({refresh,api,openParty}) {
       </div>
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
-        ${btn("reset","초기화")}<small>한국 시간 · 원화 · 수기 장부</small></div>
+        ${btn("reset","초기화")}${isCash()?"":btn("profit","매입·매출 분석")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       <button class="dueAlert" data-fin="alerts" hidden></button>
       <button class="dueAlert" data-fin="payAlerts" hidden></button>
       <div id="totals"></div><div id="finList"></div><section id="finDetail"></section>`;
@@ -251,6 +252,7 @@ export function ledgerUI({refresh,api,openParty}) {
       return bank(view.scope);
     }
     if(op==="outstanding")return outstanding(()=>db,focusEntry,api,refresh);
+    if(op==="profit"&&!isCash())return profitReport(db,view,focusEntry);
     if(op==="plan"&&selected)return planEditor(db,selected,api,refresh);
     if(op==="documents")return documents(db,view,api);
     if(op==="alerts"||op==="payAlerts")return outstanding(()=>db,focusEntry,api,refresh,op==="alerts"?"sale":"purchase");

@@ -66,7 +66,8 @@ def preflight():
     import workhub_bank
     assets = [ROOT / "erp" / "index.html"] + [ROOT.parent / "static" / "erp" / name for name in
               ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "closing.js", "balju.js", "booking.js", "bank.js",
-               "collections.js", "receivables.js", "documents.js", "documents.css", "stock.js", "stock.css", "order-import.js")]
+               "collections.js", "receivables.js", "profit.js", "profit.css", "documents.js", "documents.css",
+               "stock.js", "stock.css", "order-import.js")]
     if any(not f.is_file() or not f.stat().st_size for f in assets):
         raise Invalid("ERP 화면 파일이 누락되었습니다.")
     with connect() as db:
