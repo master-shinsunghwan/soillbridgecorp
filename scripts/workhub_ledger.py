@@ -513,6 +513,45 @@ def child_action(db, uid):
         FROM erp.action WHERE id=%s RETURNING id""", (uid,)).fetchone()["id"]
 
 
+def renew_private_items(db, uid, data):
+    party, side = ident(data, "party"), text(data, "side")
+    include_new, price_only = data.get("includeNew"), data.get("priceOnly")
+    sources = data.get("sources")
+    if side not in TRADES or type(include_new) is not bool or type(price_only) is not bool:
+        raise Invalid("전용품목 갱신 방식을 확인하세요.")
+    if not isinstance(sources, list) or not 1 <= len(sources) <= 50:
+        raise Invalid("갱신할 전용품목을 1~50건 선택하세요.")
+    check_side(db, party, side)
+    expected = {}
+    for item in sources:
+        if not isinstance(item, dict):
+            raise Invalid("선택한 전표를 확인하세요.")
+        entry = ident(item, "entry")
+        if entry in expected:
+            raise Invalid("동일한 전표가 중복되었습니다.")
+        expected[entry] = number(item, "revision", 0)
+    # Resolve the latest non-canceled original per SKU again under the ledger write lock.
+    rows = db.execute("""WITH latest AS (
+            SELECT DISTINCT ON (sku_id) id,sku_id,quantity,price
+            FROM erp.ledger_entry WHERE party_id=%s AND kind=%s AND sku_id IS NOT NULL
+                AND state='posted' AND reversal_id IS NULL AND price>0 AND quantity>0
+            ORDER BY sku_id,serial DESC)
+        SELECT l.*,s.name FROM latest l JOIN erp.sku s ON s.id=l.sku_id
+        WHERE l.id=ANY(%s) ORDER BY l.sku_id""", (party, side, list(expected))).fetchall()
+    if len(rows) != len(expected):
+        raise Invalid("최근 확정 전표가 달라졌습니다. 새로고침 후 다시 비교하세요.")
+    for row in rows:
+        current = latest_private_item(db, party, side, row["sku_id"])
+        if (not current and not include_new) or (current and not current["active"]):
+            raise Invalid("신규 품목 포함 여부와 전용품목 사용 상태를 확인하세요.")
+        qty = (current["quantity"] if current else 1) if price_only else row["quantity"]
+        save_private_item(db, child_action(db, uid), {
+            "party": str(party), "side": side, "sku": str(row["sku_id"]),
+            "revision": expected[row["id"]], "active": True, "price": row["price"],
+            "qty": qty, "alias": current["alias"] if current else row["name"],
+        })
+
+
 def copy_prefix(uid, data):
     return f"CP-{day(data):%Y%m%d}-{uid.hex[:10]}-"
 
@@ -569,7 +608,9 @@ def apply(db, uid, data, *, stock_allowed=True):
         raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
     if op == "copy_slips":
         return copy_slips(db, uid, data)
-    if op == "private_item":
+    if op == "renew_items":
+        renew_private_items(db, uid, data)
+    elif op == "private_item":
         save_private_item(db, uid, data)
     elif op == "collection_plan":
         save_plan(db, uid, data)

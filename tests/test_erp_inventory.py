@@ -178,7 +178,8 @@ class Inventory(unittest.TestCase):
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
                          ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
                          ("copy_slips", "erp_finance_view"), ("private_item", "erp_finance_view"),
-                         ("private_item", "erp_manage")]:
+                         ("private_item", "erp_manage"), ("renew_items", "erp_finance_view"),
+                         ("renew_items", "erp_manage")]:
             handler = Mock(path="/api/erp", headers=Message())
             body = json.dumps({"op": op, "actor": 1}).encode()
             handler.headers["Content-Type"] = "application/json"
@@ -969,6 +970,50 @@ class Inventory(unittest.TestCase):
         self.assertEqual(saved["gross"],3300)
         self.assertEqual(saved["private_basis"],key)
         self.write("private_item", **dict(new,revision=3))
+        self.quantity(100,0,0,100)
+
+    def test_private_item_batch_from_sales(self):
+        self.write("sku", code=self.code+"B", name="팬 세트", safety=0, unit="세트", warehouse="본창고")
+        products = self.ledger_state()["products"]
+        a, b = [str(next(p["id"] for p in products if p["code"] == self.code.upper()+suffix))
+                for suffix in ("","B")]
+        rule = dict(party=self.part,side="sale",sku=a,alias="거래처 팬",qty=5,price=950,revision=0,active=True)
+        self.write("private_item", **rule)
+        older = self.entry("sale", sku=a, price=1000,qty=3,tax=300)
+        newer = self.entry("sale", sku=a, price=1100,qty=4,tax=440,date="2026-01-30")
+        other = self.entry("sale", sku=b, price=2000,qty=2,tax=400)
+        purchase = self.entry("purchase", sku=a, price=700,qty=3,tax=210)
+        draft = self.entry("sale",False,sku=b, price=2100,qty=3,tax=630)
+        unlinked = self.entry("sale", price=500,qty=1,tax=50)
+        updated = dict(entry=newer,revision=1)
+        added = dict(entry=other,revision=0)
+        data = dict(party=self.part,side="sale",includeNew=True,priceOnly=True,sources=[updated,added])
+        for bad in (dict(side="purchase"),dict(includeNew=False),dict(priceOnly=1),dict(includeNew=None),
+                    dict(sources=[updated,updated]),dict(sources=[]),dict(sources=[added]*51),
+                    dict(sources=[updated,dict(added,revision=1)]),dict(sources=[dict(updated,revision=0),added]),
+                    *(dict(sources=[dict(added,entry=k)]) for k in (unlinked,older,purchase,draft))):
+            with self.assertRaises(erp.Invalid):
+                self.write("renew_items",**dict(data,**bad))
+        def terms():
+            return {str(r["sku_id"]):(r["alias"],r["quantity"],r["price"],r["revision"])
+                    for r in self.ledger_state()["privateItems"] if str(r["party_id"])==self.part}
+        self.assertEqual(terms(), {a:("거래처 팬",5,950,1)})
+        request = str(uuid4())
+        self.write("renew_items",request=request,**data)
+        self.assertTrue(self.write("renew_items",request=request,**data)["duplicate"])
+        self.assertEqual(terms(), {a:("거래처 팬",5,1100,2),b:("팬 세트",1,2000,1)})
+        both = dict(data,includeNew=False,priceOnly=False,
+                    sources=[dict(updated,revision=2),dict(added,revision=1)])
+        self.write("renew_items",**both)
+        self.assertEqual(terms(), {a:("거래처 팬",4,1100,3),b:("팬 세트",2,2000,2)})
+        with self.assertRaises(erp.Invalid):
+            self.write("renew_items",**dict(both,sources=[dict(updated,revision=3)]))
+        self.write("reverse",entry=newer,date="2026-02-02",reason="갱신 기준 취소")
+        with self.assertRaises(erp.Invalid):
+            self.write("renew_items",**dict(both,sources=[dict(updated,revision=3)]))
+        self.write("private_item",**dict(rule,active=False,qty=4,price=1100,revision=3))
+        with self.assertRaises(erp.Invalid):
+            self.write("renew_items",**dict(data,sources=[dict(entry=older,revision=4)]))
         self.quantity(100,0,0,100)
 
     def test_private_item_race(self):

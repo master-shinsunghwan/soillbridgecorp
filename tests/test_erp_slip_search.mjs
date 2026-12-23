@@ -1,7 +1,30 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows} from "../static/erp/reports.js";
+
+{
+  const entry={party_id:"p",kind:"sale",state:"posted",sku_id:"a",price:1200,quantity:7,serial:20,trade_date:"2026-01-03"};
+  const current={party_id:"p",side:"sale",active:true,sku_id:"a",price:1100,quantity:2};
+  const finance={
+    products:["a","b","c","d","e"].map(id=>({id,code:id})),
+    entries:[entry,{...entry,serial:22,trade_date:"2026-01-01",price:1300},{...entry,serial:23,state:"draft"},
+      {...entry,serial:24,reversal_id:"rev"},{...entry,serial:25,party_id:"x"},{...entry,serial:26,kind:"purchase"},
+      {...entry,serial:27,kind:"sale_return"},{...entry,sku_id:"b"},{...entry,sku_id:"c"},{...entry,sku_id:"d"},
+      {...entry,sku_id:"e",price:999999999999,quantity:1}],
+    privateItems:[current,{...current,sku_id:"c",active:false},{...current,sku_id:"d",price:1200,quantity:7},
+      {...current,sku_id:"e"}]
+  };
+  const preview=(includeNew,priceOnly)=>renewalCandidates(finance,{side:"sale",party:"p",includeNew,priceOnly});
+  const {rows,inactive,unchanged,skipped,exceeded}=preview(false,true);
+  assert.deepEqual([inactive,unchanged,skipped,exceeded],[1,1,1,1]);
+  assert.equal(rows[0].source.price,1300);
+  assert.deepEqual(rows.map(r=>r.qty),[2]);
+  assert.deepEqual(preview(true,true).rows.map(r=>r.qty),[2,1]);
+  assert.deepEqual(preview(false,false).rows.map(r=>r.qty),[7,1]);
+  assert.deepEqual(preview(true,false).rows.map(r=>r.qty),[7,7,1]);
+  console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
+}
 
 {
   const item={party_id:"s",sku_id:"p",side:"sale",active:true,price:4200};
