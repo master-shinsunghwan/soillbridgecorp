@@ -149,6 +149,7 @@ function go(key, query, transfers=false) {
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
   if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",hasStock:false,limit:0});
+  if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
   if(key==="moves"&&query!==undefined)view().transfers=transfers;
   $("search").value = view().query;
   $("title").textContent = labels[active];
@@ -274,6 +275,8 @@ function detail(r) {
     const related=db.holds.filter(h=>h.party_id===r.id);
     desc+=related.length?table(["품목","창고",">요청","상태"],related.map(h=>[nameOf(h),item(h).warehouse,h.quantity,states[h.status]])):info("홀딩 내역 없음");
     actions=(db.finance?button("거래처 정보",`data-party-info="${r.id}"`)+button("거래처 원장",`data-route="ledger" data-task="scope" data-value="${r.id}"`):"")+
+      (db.finance&&r.trade_side?button("전용품목장",`data-party-book="private" data-id="${r.id}"`):"")+
+      (db.finance?button("거래내역 인쇄",`data-party-book="print" data-id="${r.id}"`):"")+
       (r.trade_side==="purchase"?"":button("홀딩 조회",'data-jump="holds"')+button("주문 조회",'data-jump="orders"'));
   } else if(active==="holds"){
     desc=info(`${r.party}　·　${holdLabel(r,states)}　·　요청량 ${r.quantity}${s.unit}　·　${kst(r.expires_at).replace("T"," ")} 만료　·　${r.reason}`);
@@ -340,6 +343,7 @@ function draw(){
   if(active==="moves"&&v.transfers)$("search").placeholder="품목명 · 코드 · 창고 검색";
   records=(stockView()?db.stock:db[active]).filter(r=>{
     const s=item(r);
+    if(active==="parties"&&v.partySide&&v.partySide!==(r.trade_side||"legacy"))return false;
     if(active==="products"){
       if((v.hasStock&&r.actual<=0)||(v.warehouse&&r.warehouse!==v.warehouse))return false;
       if(v.searchBy==="alias")return db.finance&&productAliases(aliasIndex,r.code,v.aliasScope,q).length>0;
@@ -368,6 +372,17 @@ function draw(){
     const order=r=>v.sort==="brand"?profileOf(r).brand||"":r[v.sort||"code"];
     records.sort((a,b)=>order(a).localeCompare(order(b),"ko",{numeric:true})||a.code.localeCompare(b.code,"ko",{numeric:true}));
   }
+  if(active==="parties"){
+    const sort=v.partySort||"name";
+    const cmp=(a,b)=>a.localeCompare(b,"ko",{numeric:true});
+    records.sort((a,b)=>{
+      if(sort==="ar"||sort==="ap"){
+        const diff=(balances.get(b.id)?.[sort]??0n)-(balances.get(a.id)?.[sort]??0n);
+        if(diff)return diff>0n?1:-1;
+      }
+      return (sort==="code"?0:cmp(a.name,b.name))||cmp(a.code,b.code);
+    });
+  }
   const [headers,rawRows]=grid();
   const rows=[];
   records=records.filter((r,i)=>{
@@ -383,6 +398,17 @@ function draw(){
   v.id=selected?keyOf(selected):null;
   $("commands").innerHTML=active==="parties"?command("party",true):
     stockView()?command("party")+command("sku",true):button("재고 선택",'data-tab="stock"');
+  if(active==="parties"){
+    $("commands").insertAdjacentHTML("afterbegin",`<select id="partySide" aria-label="거래처 구분">
+        <option value="">전체 거래처</option><option value="purchase">매입처</option><option value="sale">매출처</option>
+        <option value="legacy">기존·미분류</option></select>
+      <select id="partySort" aria-label="거래처 정렬"><option value="name">장부명순</option><option value="code">번호순</option>
+        ${db.finance?'<option value="ar">외상미수금 큰 순</option><option value="ap">외상미지급금 큰 순</option>':""}</select>`);
+    for(const key of ["partySide","partySort"]){
+      $(key).value=v[key]||(key==="partySide"?"":"name");
+      $(key).onchange=e=>{v[key]=e.target.value;v.scroll=0;v.id=null;draw();};
+    }
+  }
   if(active==="stock")$("commands").insertAdjacentHTML("afterbegin",button("전체 재고 보고",'data-report="stock"')+button("정기 보고",'data-report="scheduled"'));
   if(active==="orders"&&can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
   if(active==="products"){
@@ -704,6 +730,13 @@ document.addEventListener("click",e=>{
   if(!el)return;
   const d=el.dataset;
   if(d.partyInfo&&db.finance)return partyInfo(db,api,d.partyInfo,refresh);
+  if(d.partyBook&&active==="parties"&&db.finance&&selected?.id===d.id){
+    const party=selected;
+    navigate("ledger","scope",party.id);
+    if(d.partyBook==="print")ledger.open("printLedger");
+    else if(party.trade_side)ledger.open("privateItems",null,{scope:party.id,side:party.trade_side});
+    return;
+  }
   if(d.resetList!==undefined){view().hasStock=false;go(active,"");return;}
   if(d.tab)go(d.tab);
     if(d.itemReport!==undefined&&active==="moves"&&db.finance){
