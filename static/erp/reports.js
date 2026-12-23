@@ -37,6 +37,58 @@ function preview(title,caption,headers,rows,total,note){
   return {dialog,actions,content,add};
 }
 
+function printStatement({party,rows,subtotal,tax,revision,canceled,add}){
+  if(document.getElementById("statementPrint"))return;
+  const modal=document.createElement("dialog");
+  modal.id="statementPrint";
+  modal.setAttribute("aria-label","거래명세서 인쇄 메뉴");
+  modal.innerHTML=`<div class="buttons">
+    <select aria-label="인쇄 구분" name="copies">
+      <option value="buyer">공급받는자만 인쇄</option>
+      <option value="both">공급자와 공급받는자 인쇄</option>
+      <option value="seller">공급자 보관용</option>
+    </select>
+    <label><input type="checkbox" name="amounts" checked>거래금액 포함</label>
+    <label><input type="checkbox" name="total" checked>합계금액 포함</label>
+    <button type="button" data-close>닫기</button><button type="button" class="primary" data-print>인쇄</button>
+    </div><div class="statementPages"></div>`;
+  const pages=modal.querySelector(".statementPages");
+  function draw(){
+    const which=modal.querySelector("[name=copies]").value;
+    const amounts=modal.querySelector("[name=amounts]").checked;
+    const total=modal.querySelector("[name=total]").checked;
+    const headers=["거래일","전표번호","구분","품목","수량",...(amounts?["단가","공급가액","세액","합계"]:[])];
+    pages.replaceChildren();
+    for(const role of which==="both"?["seller","buyer"]:[which]){
+      const page=add(pages,"section");
+      add(page,"h2","거래명세서 · "+(role==="buyer"?"공급받는자용":"공급자 보관용"));
+      add(page,"p","공급자　소일브릿지　　 공급받는자　"+party+" 귀중");
+      const state=add(page,"p",(canceled?"취소된 원전표 · ":"")+(revision?"보관본 "+revision+"차":"현재 내역"));
+      if(canceled)state.className="canceled";
+      const table=add(page,"table");
+      const head=add(add(table,"thead"),"tr");
+      for(const name of headers)add(head,"th",name);
+      const body=add(table,"tbody");
+      for(const values of rows){
+        const tr=add(body,"tr");
+        headers.forEach((name,i)=>{
+          const value=values[i];
+          const td=add(tr,"td",typeof value==="number"?fmt(value):value);
+          td.dataset.label=name;
+        });
+      }
+      if(total)add(page,"h3",(amounts?"공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　":"")+"합계 "+fmt(subtotal+tax)+"원");
+    }
+  }
+  modal.onchange=draw;
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.querySelector("[data-print]").onclick=()=>window.print();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  draw();
+  modal.showModal();
+}
+
 export function statement(db,sale,api,refresh,revision=null){
   if(sale?.kind!=="sale"||sale.state!=="posted")return;
   const history=db.finance.revisions.filter(v=>v.sale_id===sale.id);
@@ -69,6 +121,11 @@ export function statement(db,sale,api,refresh,revision=null){
     }
     picker.value=revision?.id||"";
     picker.onchange=()=>statement(db,sale,api,refresh,history.find(v=>v.id===picker.value));
+  }
+  if(db.permissions.includes("erp_finance_write")){
+    add(actions,"button","인쇄 메뉴").onclick=()=>printStatement({
+      party:saved?.party||sale.party,rows,subtotal,tax,revision:revision?.revision,canceled:!!sale.reversal_id,add
+    });
   }
   if(saved){
     add(content,"p","보관 사유　"+revision.reason);
