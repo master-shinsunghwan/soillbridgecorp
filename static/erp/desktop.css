@@ -472,6 +472,20 @@
 @media print{
  #tradePreview.openingStock :is([data-editor],[role=status]){display:none!important}
 }
+#forecastEdit{width:min(490px,96vw);max-height:96dvh;overflow:auto}
+#forecastEdit .forecastFields{display:grid;gap:9px;padding:16px}
+#forecastEdit label{margin:0;display:grid;align-items:center;grid-template-columns:88px minmax(0,1fr);gap:8px}
+#forecastEdit :is(input,select){width:100%;min-width:0}
+#forecastEdit input{text-align:right}
+#forecastEdit input[aria-invalid=true]{border-color:var(--red,#a52a2a)}
+#forecastEdit output{background:var(--soft);padding:8px;overflow-wrap:anywhere;text-align:right}
+#forecastEdit [name=expected]{color:var(--green);font-weight:bold;background:var(--selected)}
+#forecastEdit [role=status]{line-height:1.6;color:var(--muted)}
+#forecastEdit .buttons{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px;padding:10px}
+#tradePreview.forecastReport [data-edit]{padding:3px 7px;font-size:12px;min-height:28px}
+@media print{
+ #tradePreview.forecastReport [data-edit],#forecastEdit{display:none!important}
+}
 #tradePreview.forecastReport tr[hidden]{display:none}
 #tradePreview.forecastReport [role=status],#tradePreview.forecastReport td:nth-child(9){color:var(--green);font-weight:700}
 #tradePreview.forecastReport td input[type=text]{max-width:100px;text-align:right}

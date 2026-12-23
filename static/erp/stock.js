@@ -23,6 +23,72 @@ export function forecastQuantities(actual,minimum,sales){
   return Number.isSafeInteger(expected)?{shortage,expected}:null;
 }
 
+function readForecast(field){
+  const n=/^\d+$/.test(field.value)?Number(field.value):NaN;
+  const valid=Number.isSafeInteger(n);
+  field.setAttribute("aria-invalid",String(!valid));
+  return valid?n:NaN;
+}
+
+function forecastEdit(lines,initial,filter){
+  const dialog=document.createElement("dialog"),fmt=n=>n.toLocaleString("ko-KR");
+  dialog.id="forecastEdit";
+  dialog.setAttribute("aria-labelledby","forecastEditTitle");
+  dialog.innerHTML=`<form><h2 id="forecastEditTitle">예상발주품목 수정</h2>
+    <div class="forecastFields">
+      <label>품목코드<select name="stock"></select></label>
+      <label>품목명<output name="itemName"></output></label>
+      <label>현 재고량<input name="actual" inputmode="numeric" autocomplete="off"></label>
+      <label>최소구비량<input name="minimum" inputmode="numeric" autocomplete="off"></label>
+      <label>부족 수량<output name="shortage"></output></label>
+      <label>매출 수량<input name="sales" inputmode="numeric" autocomplete="off"></label>
+      <label>예상발주량<output name="expected"></output></label>
+      <small role="status"></small>
+    </div><div class="buttons"><button type="button" data-reset>다시 불러오기</button>
+      <button type="button" data-close>취소</button><button type="submit" class="primary">예측표에 적용</button>
+    </div></form>`;
+  const form=dialog.querySelector("form"),f=form.elements,apply=form.querySelector("[type=submit]");
+  const inputs=[f.actual,f.minimum,f.sales],status=form.querySelector("[role=status]");
+  const visible=lines.filter(line=>!line.tr.hidden);
+  for(const {stock} of visible)f.stock.add(new Option([stock.code,stock.name,stock.warehouse].join(" · "),stock.id));
+  let line=initial;
+  function update(){
+    const result=forecastQuantities(...inputs.map(readForecast));
+    f.stock.disabled=inputs.some((field,i)=>field.value!==line.fields[i].value);
+    f.shortage.value=!result?"—":result.shortage<0?"여유 "+fmt(-result.shortage):fmt(result.shortage);
+    f.expected.value=result?fmt(result.expected):"—";
+    apply.disabled=!result;
+    status.textContent=!result?"수량은 계산 가능한 범위의 0 이상 정수로 입력하세요.":
+      "예측표에서만 계산합니다. 품목대장과 실제 재고는 변경하지 않습니다."+
+      (f.stock.disabled?" 다른 품목을 보려면 다시 불러오세요.":"");
+  }
+  function load(){
+    line=visible[f.stock.selectedIndex];
+    f.itemName.value=line.stock.name+" · "+line.stock.unit;
+    inputs.forEach((field,i)=>field.value=line.fields[i].value);
+    update();
+  }
+  f.stock.selectedIndex=visible.indexOf(initial);
+  f.stock.onchange=load;
+  for(const input of inputs)input.oninput=update;
+  form.querySelector("[data-reset]").onclick=load;
+  form.querySelector("[data-close]").onclick=()=>dialog.close();
+  form.onsubmit=e=>{
+    e.preventDefault();
+    update();
+    if(apply.disabled)return;
+    inputs.forEach((field,i)=>line.fields[i].value=field.value);
+    line.update();
+    filter();
+    dialog.close();
+  };
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  load();
+  dialog.showModal();
+  f.sales.select();
+}
+
 // A temporary worksheet. Never write scenario inputs back to the item or inventory.
 export function forecastDialog(records,asOf,esc){
   if(!records.length||document.querySelector("dialog[open]"))return;
@@ -51,18 +117,18 @@ export function forecastDialog(records,asOf,esc){
     const input=(n,key,value)=>cell(n,`<input type="text" inputmode="numeric" data-key="${key}"
       aria-label="${esc(name)} ${headers[n]}" value="${esc(value)}"><span></span>`);
     const tr=document.createElement("tr");
-    tr.innerHTML=cell(0,esc(r.warehouse))+cell(1,esc(r.code)+" · "+esc(r.name)+"<strong></strong>")+
+    tr.innerHTML=cell(0,esc(r.warehouse))+cell(1,esc(r.code)+" · "+esc(r.name)+"<strong></strong>"+
+      ` <button type="button" data-edit aria-label="${esc(name)} 예측 수정">수정</button>`)+
       cell(2,esc(r.unit))+cell(3,fmt(r.available))+input(4,"actual",r.actual)+input(5,"minimum",r.safety)+
       cell(6,"")+input(7,"sales",0)+cell(8,"")+cell(9,`<input type="checkbox" aria-label="${esc(name)} 포함" checked>`);
     tbody.append(tr);
     const fields=[...tr.querySelectorAll("[data-key]")],include=tr.querySelector("[type=checkbox]");
-    const line={tr,stock:r,name:name.toLowerCase(),include};
+    const line={tr,stock:r,name:name.toLowerCase(),include,fields,update};
+    tr.querySelector("[data-edit]").onclick=()=>forecastEdit(lines,line,filter);
     function update(){
       const values=fields.map(field=>{
-        const n=/^\d+$/.test(field.value)?Number(field.value):NaN;
-        const ok=Number.isSafeInteger(n);
-        field.setAttribute("aria-invalid",String(!ok));
-        field.nextElementSibling.textContent=ok?fmt(n):"";
+        const n=readForecast(field);
+        field.nextElementSibling.textContent=Number.isSafeInteger(n)?fmt(n):"";
         return n;
       });
       const [actual,minimum,sales]=values;
