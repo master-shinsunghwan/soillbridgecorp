@@ -62,7 +62,7 @@ def batch(db, actor, data):
         raise Invalid("같은 원전표를 두 번 배정할 수 없습니다.")
     db.execute("SELECT id FROM erp.ledger_entry WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
                (targets,)).fetchall()
-    parties = db.execute("SELECT id,code,name FROM erp.party").fetchall()
+    parties = db.execute("SELECT id,code,name,trade_side FROM erp.party").fetchall()
     prepared = []
     for item,target in zip(items,targets):
         ref = text(item,"ref",48).upper()
@@ -75,8 +75,9 @@ def batch(db, actor, data):
         if desc is not None and name!=desc:
             raise Invalid("거래 표시명 변경 · 다시 조회하세요.")
         key = company(name)
-        matches = [p for p in parties if p["code"].upper()==name.upper() or
-                   (key and key==company(p["name"]))]
+        side = "sale" if kind == "receipt" else "purchase"
+        matches = [p for p in parties if p["trade_side"] in (None, side) and
+                   (p["code"].upper()==name.upper() or (key and key==company(p["name"])))]
         if len(matches)!=1:
             raise Invalid("거래처를 하나로 확인할 수 없습니다.")
         party = matches[0]["id"]

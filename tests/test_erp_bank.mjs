@@ -22,6 +22,11 @@ const check=(items=rows)=>matchBank(items,db,book);
 assert.equal(check()[0].recommended.id,"s");
 assert.equal(check()[1].status,"일부 배정");
 assert.equal(check()[1].candidates[0].id,"p1");
+const separated={...db,parties:[{...party,trade_side:"sale"},
+  {...party,id:"supplier",code:"P01",trade_side:"purchase"}],
+  finance:{entries:[sale,{...purchase,party_id:"supplier"}]}};
+const both=matchBank([rows[0],{...rows[1],name:party.name,amount:12000}],separated,book);
+assert.deepEqual(both.map(m=>m.recommended.id),["s","p1"]);
 assert.ok(check([rows[0],rows[0]]).every(r=>!r.candidates));
 assert.ok(check([rows[0],{...rows[0],ref:"NEW"}]).every(r=>!r.recommended&&r.candidates.length===1));
 db.parties.push({...party,id:"d",code:"C02"});

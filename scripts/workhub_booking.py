@@ -35,7 +35,10 @@ def review(db, data, source, use_movement_day, lock):
     reference_counts = Counter(uid.lower() for uid in uids)
     codes = sorted({i["sku"].upper() for i in data["prices"]})
     names = {r[k] for r in data["orders"] for k in ("saleName", "purchaseName")}
-    parties = group(db.execute("SELECT id,name FROM erp.party WHERE name=ANY(%s)", (list(names),)), "name")
+    parties = group(db.execute("SELECT id,name,trade_side FROM erp.party WHERE name=ANY(%s)", (list(names),)), "name")
+
+    def matching(name, side):
+        return [p for p in parties[name] if p["trade_side"] in (None, side)]
     products = {p["code"]: p for p in db.execute(
         "SELECT id,code,name FROM erp.sku WHERE code=ANY(%s) ORDER BY id" +
         (" FOR UPDATE" if lock else ""), (codes,))}
@@ -95,13 +98,13 @@ def review(db, data, source, use_movement_day, lock):
                 or reserved["returned"] or len(shipments[uid]) != 1
                 or shipments[uid][0]["quantity"] != item["qty"]):
             errors.append("자사 출고 미일치 · 미출고·분할·반품 확인")
-        elif reserved and (len(parties[order["saleName"]]) != 1 or
-                           reserved["party_id"] != parties[order["saleName"]][0]["id"]):
+        elif reserved and (len(matching(order["saleName"], "sale")) != 1 or
+                           reserved["party_id"] != matching(order["saleName"], "sale")[0]["id"]):
             errors.append("출고 매출처 불일치")
         for kind, tag in (("purchase","P"), ("sale","S")):
             value = item.get(kind, {})
             name = order.get(kind+"Name","")
-            company = parties[name]
+            company = matching(name, kind)
             row = dict(uid=uid, order=item["order"], code=item["sku"], qty=item["qty"],
                        kind=kind, name=name, amount=value.get("amount"), unit=value.get("price"),
                        shipped=shipped, date=shipped, state="check", reasons=list(errors))

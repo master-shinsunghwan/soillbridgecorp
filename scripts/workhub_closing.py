@@ -170,7 +170,8 @@ def review(db, report):
                   shipping=report["shipping"], goods=report["goods"], issues=list(report["issues"]),
                   notes=[], rows=[])
     issues, notes = result["issues"], result["notes"]
-    parties = db.execute("SELECT id,code FROM erp.party WHERE name=%s", (report["party"],)).fetchall()
+    parties = db.execute("""SELECT id,code FROM erp.party WHERE name=%s AND
+                            (trade_side IS NULL OR trade_side=%s)""", (report["party"],side)).fetchall()
     if len(parties)!=1:
         issues.append("거래처 미등록 또는 동명 · 거래처 확인")
         return result

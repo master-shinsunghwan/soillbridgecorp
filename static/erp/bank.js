@@ -55,8 +55,9 @@ export function matchBank(rows,db,book){
     if(counts.get(ref)>1)return {status:"입력 번호 중복"};
     if(date<book.opening_date)return {status:"장부 개설 전"};
     const key=company(name);
-    const parties=db.parties.filter(p=>row.manualCode?label(p.code)===row.manualCode:
-      label(p.code)===label(name)||(key&&company(p.name)===key));
+    const side=kind==="receipt"?"sale":"purchase";
+    const parties=db.parties.filter(p=>(!p.trade_side||p.trade_side===side)&&
+      (row.manualCode?label(p.code)===row.manualCode:label(p.code)===label(name)||(key&&company(p.name)===key)));
     const old=refs.get(ref);
     if(old){
       if(old.trade_date!==date||old.kind!==kind||(totals.get(old.receipt_group)??old.gross)!==amount||

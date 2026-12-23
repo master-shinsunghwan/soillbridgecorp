@@ -51,7 +51,7 @@ export function tree(data,mode,v,labels,warehouses){
   box.dataset.mode=mode;
   const finance=["journal","cash","ledger"].includes(mode);
   if(data.finance){
-    const partyById=new Map(data.parties.map(p=>[p.id,p.name]));
+    const partyById=new Map(data.parties.map(p=>[p.id,p.name+" · "+p.code]));
     const byEntry=new Map(data.finance.entries.map(r=>[r.id,r.party_id]));
     const ids=[...new Set(data.finance.activity.map(r=>byEntry.get(r.id)).filter(id=>partyById.has(id)))].slice(0,10);
     $("recentGrid").innerHTML=ids.map(id=>`<button data-route="ledger" data-task="scope" data-value="${esc(id)}" title="${esc(partyById.get(id))}">${esc(partyById.get(id))}</button>`).join("")||"<small>확정된 거래가 없습니다.</small>";
@@ -63,7 +63,8 @@ export function tree(data,mode,v,labels,warehouses){
     `<button data-route="${tab}" data-task="date" data-value="${i}" class="${mode===tab&&v.period===String(i)?"active":""}">${label}</button>`).join("");
   if(finance){
     box.innerHTML=(labels.journal?dates("journal"):"")+branch("입출금 장부","cash",data.finance.books.map(b=>[b.id,b.name]))+
-      branch("거래처 원장","ledger",data.parties.map(p=>[p.id,p.name]))+
+      branch("거래처 원장","ledger",data.parties.map(p=>[p.id,
+        (p.trade_side==="sale"?"매출처":p.trade_side==="purchase"?"매입처":"기존")+" · "+p.name+" · "+p.code]))+
       route("미확정 초안","ledger","drafts")+route("통장 대조","cash","bank")+route("정산 대조","ledger","compare");
   }else{
     const movementBranch=(title,task,options)=>`<details><summary>${title}</summary>`+

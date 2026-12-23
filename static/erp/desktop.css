@@ -134,7 +134,30 @@
  #commands:has(#moveFrom){flex-wrap:wrap}
  #commands:has(#moveFrom) button{flex-basis:42%}
 }
+@media screen and (max-width:760px){
+ #finance>.period input[type=date]{flex:1 1 40%;min-width:0;max-width:48%}
+ #finance>.period button{flex-grow:1}
+ #finance #totals{word-break:keep-all}
+ #finance>.period:has([data-fin=purchase]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #finance>.period:has([data-fin=purchase]) button{white-space:normal}
+}
+#tradePreview{width:min(1120px,96vw)}
+#tradePreview .buttons{position:sticky;top:0;background:var(--soft);z-index:2}
+#tradePreview select{margin-right:auto}
+#tradePreview section{padding:12px}
+#tradePreview section>div{overflow:auto}
+#tradePreview table{display:table;width:100%}
+#tradePreview thead{display:table-header-group}
+#tradePreview :is(th,td){white-space:nowrap;text-align:right}
+#tradePreview :is(th,td):first-child{text-align:left}
 @media print{
+ body:has(#tradePreview[open]){height:auto;overflow:visible;display:block}
+ body:has(#tradePreview[open])>:not(#tradePreview),#tradePreview .buttons{display:none!important}
+ #tradePreview[open],#tradePreview section>div{position:static;inset:auto;margin:0;padding:0;max-height:none;max-width:none;width:100%;height:auto;overflow:visible;border:none}
+ #tradePreview::backdrop{background:transparent}
+ #tradePreview :is(th,td){position:static;white-space:normal;overflow-wrap:anywhere;color:black;background:white;padding:3px;font-size:9pt}
+ #tradePreview table{table-layout:fixed;min-width:0}
+ #tradePreview tr{break-inside:avoid}
  body:has(#daybook:not([hidden])){height:auto;background:white;display:block;overflow:visible}
  body:has(#daybook:not([hidden])) :is(header,aside,footer,#tabs,#tools,#menuBar,.journalBar button,.journalBar input,.colSearch,#dayItems,#notice){display:none}
  body:has(#daybook:not([hidden])) :is(main,article,#daybook,#dayList){display:block;overflow:visible;height:auto;border:none}

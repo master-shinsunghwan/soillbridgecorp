@@ -89,8 +89,14 @@ def check_bank(db, entry):
         raise Invalid("동일 날짜와 금액의 수기 입출금이 있습니다. 기존 기장을 확인하세요.")
 
 
+def check_side(db, party, side):
+    if party and get(db, "SELECT trade_side FROM erp.party WHERE id=%s", (party,))["trade_side"] not in (None, side):
+        raise Invalid("거래 구분과 거래처 코드가 다릅니다. 매입처·매출처를 확인하세요.")
+
+
 def validate(db, entry):
     """Lock the original document before counting committed applications."""
+    check_side(db, entry["party_id"], TARGET.get(entry["kind"], entry["kind"]))
     if entry["movement_id"] and entry["kind"] not in ("sale", "sale_return"):
         raise Invalid("출고 및 회수 내역은 매출과 매출 반품에만 연결하세요.")
     if entry["kind"] == "sale":
@@ -110,6 +116,8 @@ def validate(db, entry):
     if entry["bank_ref"]:
         check_bank(db, entry)
     if entry["kind"].endswith("_return"):
+        if entry["manual_stock_id"] and (parent["movement_id"] or parent["balju_line"] or parent["balju_link"]):
+            raise Invalid("연동 전표의 반품 재고는 물류에서 처리하세요.")
         entry["sku_id"] = parent["sku_id"]
         validate_movement(db, entry, parent)
     # A backdated application must fit every subsequent balance, including reversed payments.
@@ -176,12 +184,43 @@ def link_existing(db, uid, data):
         WHERE id=ANY(%s)""", (uid,ids[0],line,ids[0],order,ids))
 
 
+def manual_stock(db, entry, action=None, reverse=False):
+    stock = entry["manual_stock_id"]
+    if not stock:
+        return
+    kind = entry["kind"]
+    if (kind in CASH or not entry["sku_id"] or entry["movement_id"] or entry["balju_line"]
+            or entry.get("balju_link") or entry["cost_type"]):
+        raise Invalid("연동 내역이 없는 수기 상품 전표에만 재고를 반영할 수 있습니다.")
+    key = get(db, "SELECT sku_id FROM erp.stock_key WHERE id=%s FOR UPDATE", (stock,))
+    if key["sku_id"] != entry["sku_id"]:
+        raise Invalid("품목과 창고가 일치하지 않습니다.")
+    if not action:
+        return
+    balance = get(db, "SELECT available,blocked FROM erp.stock WHERE id=%s", (stock,))
+    qty = entry["quantity"]
+    delta = qty if kind in ("purchase", "sale_return") else -qty
+    if reverse:
+        delta = -delta
+    blocked = delta if kind == "sale_return" else 0
+    if blocked < 0 and balance["blocked"] < qty:
+        raise Invalid("검수 대기 수량이 부족합니다. 반입 검수 내역을 확인하세요.")
+    if not blocked and delta < 0 and balance["available"] < qty:
+        raise Invalid("판매가능 재고가 부족합니다. 홀딩·예약·검수 대기·안전재고를 확인하세요.")
+    label = {"sale":"매출", "purchase":"매입", "sale_return":"반입", "purchase_return":"반출"}[kind]
+    note = label + (" 취소" if reverse else " 확정")
+    db.execute("""INSERT INTO erp.stock_move
+        (action_id,stock_id,party_id,quantity,delta,blocked_delta,note) VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+        (action,stock,entry["party_id"],qty,delta,blocked,note))
+
+
 def draft(db, uid, data, receipt_group=None):
     kind = text(data, "kind")
     if kind not in TRADES | CASH | TARGET.keys():
         raise Invalid("지원하지 않는 거래 구분입니다.")
     entry = {
         "id": uid, "kind": kind, "trade_date": day(data),
+        "manual_stock_id": ident(data, "manualStock") if data.get("manualStock") else None,
         "movement_id": ident(data, "movement") if "movement" in data else None,
         "sku_id": ident(data, "sku") if kind in TRADES and data.get("sku") not in (None, "") else None,
         "party_id": None if kind in ("income", "expense") else ident(data, "party"),
@@ -227,13 +266,15 @@ def draft(db, uid, data, receipt_group=None):
     if entry["gross"] > MAX_AMOUNT:
         raise Invalid("전표 합계는 1조원 미만으로 입력하세요.")
     validate(db, entry)
+    manual_stock(db, entry)
     db.execute("""
         INSERT INTO erp.ledger_entry
         (id, kind, trade_date, party_id, book_id, target_id, reference, memo, quantity, price, tax, gross,
-         sku_id, movement_id, balju_line, balju_order, cost_type, bank_ref, receipt_group)
+         sku_id, movement_id, balju_line, balju_order, cost_type, bank_ref, receipt_group, manual_stock_id)
         VALUES (%(id)s, %(kind)s, %(trade_date)s, %(party_id)s, %(book_id)s, %(target_id)s,
                 %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s,
-                %(movement_id)s, %(balju_line)s, %(balju_order)s, %(cost_type)s, %(bank_ref)s, %(receipt_group)s)""", entry)
+                %(movement_id)s, %(balju_line)s, %(balju_order)s, %(cost_type)s, %(bank_ref)s, %(receipt_group)s,
+                %(manual_stock_id)s)""", entry)
 
 
 def last_trade(db, party_id, sku_id, kind, trade_date):
@@ -326,6 +367,7 @@ def plan_history(db, data):
 def save_terms(db, uid, data):
     party = ident(data, "party")
     side, rule = text(data, "side"), text(data, "rule")
+    check_side(db, party, side)
     value = number(data, "value", 0)
     if side not in TRADES or rule not in ("none", "days", "next") or (
             rule == "none" and value or rule == "days" and value > 365 or
@@ -363,8 +405,10 @@ def receipt_group(db, uid, data):
         draft(db, uid if i == 1 else child_action(db, uid), row, uid)
 
 
-def apply(db, uid, data):
+def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    if not stock_allowed and op == "draft" and data.get("manualStock"):
+        raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
     if op == "collection_plan":
         save_plan(db, uid, data)
     elif op == "payment_terms":
@@ -372,8 +416,11 @@ def apply(db, uid, data):
     elif op == "receipt_group":
         receipt_group(db, uid, data)
     elif op in ("post", "reverse", "discard"):
-        group = get(db, "SELECT receipt_group FROM erp.ledger_entry WHERE id=%s",
-                    (ident(data, "entry"),))["receipt_group"]
+        row = get(db, "SELECT receipt_group,manual_stock_id FROM erp.ledger_entry WHERE id=%s",
+                  (ident(data, "entry"),))
+        if row["manual_stock_id"] and op != "discard" and not stock_allowed:
+            raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
+        group = row["receipt_group"]
         if not group:
             return apply_single(db, uid, data)
         if ident(data, "group") != group:
@@ -428,6 +475,7 @@ def apply_single(db, uid, data):
                     AND (state='draft' OR (state='posted' AND (reversed_on IS NULL OR reversed_on>%s)))""",
                           (entry["id"], correction)).fetchone():
                 raise Invalid("연결된 입출금·반품 초안과 확정 건을 먼저 정리하세요. 취소 일자도 확인하세요.")
+            manual_stock(db, entry, uid, reverse=True)
             db.execute("""UPDATE erp.ledger_entry SET reversal_id=%s,reversed_on=%s,reason=%s WHERE id=%s""",
                        (uid, correction, text(data, "reason", 160), entry["id"]))
         else:
@@ -437,6 +485,8 @@ def apply_single(db, uid, data):
                 check_date(db, entry, entry["trade_date"])
                 validate(db, entry)
             basis = price_basis(db, entry, data) if priced and op == "post" else None
+            if op == "post":
+                manual_stock(db, entry, uid)
             db.execute("UPDATE erp.ledger_entry SET state=%s,decision_id=%s,price_basis_id=%s WHERE id=%s",
                        ("posted" if op == "post" else "discarded", uid, basis, entry["id"]))
     return {"saved": True}

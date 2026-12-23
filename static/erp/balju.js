@@ -173,7 +173,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         checks.push("주문 정보 불일치");
       const action=side=>{
         const company=order?.[side+"Name"]||(side==="sale"?r.seller:"");
-        const candidates=names.get(identity(company))||[];
+        const candidates=(names.get(identity(company))||[]).filter(p=>!p.trade_side||p.trade_side===side);
         const old=existing.get(side+":"+r.uid);
         if(old){
           if(candidates.length===1&&candidates[0].id!==old[0].party_id)return "기존 전표 거래처 불일치";
@@ -209,7 +209,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
       "　"+sku.code+" "+sku.name+"　"+row.qty+sku.unit+" · "+fmt(row[side].amount)+"원";
     selector.replaceChildren();
     add(selector,"option","선택").value="";
-    db.parties.forEach(p=>add(selector,"option",p.name+" · "+p.code).value=p.id);
+    db.parties.filter(p=>!p.trade_side||p.trade_side===side).forEach(p=>add(selector,"option",p.name+" · "+p.code).value=p.id);
     selector.value=source.party;
     selector.disabled=Boolean(source.party);
     search.value="";err.textContent="";
@@ -271,7 +271,11 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
   }
   picker.onchange=()=>{
     const report=reports[Number(picker.value)];
-    const possible=getDb().parties.filter(p=>identity(p.name)===identity(report.party));
+    const candidates=getDb().parties.filter(p=>!report.side||!p.trade_side||p.trade_side===report.side);
+    party.replaceChildren();
+    add(party,"option","선택").value="";
+    candidates.forEach(p=>add(party,"option",p.name+" · "+p.code).value=p.id);
+    const possible=candidates.filter(p=>identity(p.name)===identity(report.party));
     party.value=possible.length===1?possible[0].id:"";
     render();
   };
@@ -309,8 +313,6 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         reports.some(r=>r.type==="prices")&&reports.some(r=>r.type==="orders")&&db.permissions.includes("erp_view"));
       reports.forEach((r,i)=>add(picker,"option",(i+1)+". "+title[r.type]+" · "+(r.party||"")+
         " "+r.items.length+"행 · "+r.file).value=i);
-      add(party,"option","선택").value="";
-      getDb().parties.forEach(p=>add(party,"option",p.name+" · "+p.code).value=p.id);
       el("baljuChoices").hidden=false;
       note.textContent="원본 "+reports.length+"개 · "+count+"행　확정 전표와 재고는 변경되지 않습니다.";
       picker.onchange();

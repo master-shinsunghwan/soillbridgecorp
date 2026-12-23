@@ -47,7 +47,7 @@ def install():
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
                      "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql",
                      "009_collections.sql", "010_documents.sql", "011_stock_reports.sql", "012_order_import.sql",
-                     "013_closing.sql", "014_bank_feed.sql", "015_collection_plan.sql"):
+                     "013_closing.sql", "014_bank_feed.sql", "015_collection_plan.sql", "016_trade_stock.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -80,6 +80,7 @@ def preflight():
             e.receipt_group,v.available,f.moved_on,a.cash,r.document FROM erp.ledger_entry e,erp.stock v,
             erp.fulfilment f,erp.ledger_activity a,erp.statement_revision r LIMIT 0""")
         db.execute("SELECT s.reorder_target,r.slot,r.observed_at,r.summary,r.workbook FROM erp.sku s,erp.stock_report r LIMIT 0")
+        db.execute("SELECT trade_side,manual_stock_id FROM erp.party,erp.ledger_entry LIMIT 0")
         db.execute("SELECT balju_order FROM erp.reservation LIMIT 0")
         db.execute("SELECT b.observed_at,l.descriptor,s.suffix FROM erp.bank_snapshot b,erp.bank_line l,erp.bank_source s LIMIT 0")
         for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move","stock_report",
@@ -155,15 +156,18 @@ def snapshot(db, permissions=("erp_view",)):
             SELECT r.*,p.name AS party FROM erp.reservation r
             JOIN erp.party p ON p.id=r.party_id ORDER BY r.created_at DESC""").fetchall(),
         "moves": db.execute("""
-            SELECT m.*,a.actor,a.operation,a.created_at,p.name AS party,r.line_ref
+            SELECT m.*,a.actor,a.operation,a.created_at,p.name AS party,p.code AS party_code,
+                   coalesce(r.line_ref,CASE WHEN %s THEN e.reference END) AS line_ref,
+                   CASE WHEN %s THEN e.id END AS entry_id
             FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id
+            LEFT JOIN erp.ledger_entry e ON e.decision_id=m.action_id OR e.reversal_id=m.action_id
             LEFT JOIN erp.party p ON p.id=m.party_id
             LEFT JOIN erp.reservation r ON r.id=m.reservation_id
-            ORDER BY a.created_at DESC LIMIT 500""").fetchall(),
+            ORDER BY a.created_at DESC LIMIT 500""", ("erp_finance_view" in permissions,)*2).fetchall(),
     }
 
 
-def mutate(db, actor, data, staff=None, *, source_order=None):
+def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True):
     from psycopg.types.json import Jsonb
     op = data["op"]
     if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in (
@@ -193,10 +197,13 @@ def mutate(db, actor, data, staff=None, *, source_order=None):
         return workhub_documents.save(db, uid, data)
     if op in FINANCE:
         import workhub_ledger
-        return workhub_ledger.apply(db, uid, data)
+        return workhub_ledger.apply(db, uid, data, stock_allowed=stock_allowed)
     if op == "party":
-        db.execute("INSERT INTO erp.party(code,name) VALUES (%s,%s)",
-                   (text(data, "code", 32).upper(), text(data, "name")))
+        side = data.get("tradeSide")
+        if "tradeSide" in data and side not in ("purchase", "sale"):
+            raise Invalid("매입처 또는 매출처를 선택하세요.")
+        db.execute("INSERT INTO erp.party(code,name,trade_side) VALUES (%s,%s,%s)",
+                   (text(data, "code", 32).upper(), text(data, "name"), side))
         return {"saved": True}
     if op == "sku":
         product = get(db, """
@@ -213,6 +220,9 @@ def mutate(db, actor, data, staff=None, *, source_order=None):
         return {"saved": True}
 
     stock = ident(data, "stock")
+    if op in ("hold","reserve") and get(db, "SELECT trade_side FROM erp.party WHERE id=%s",
+                                      (ident(data, "party"),))["trade_side"] == "purchase":
+        raise Invalid("홀딩·출고 예약에는 매출처 코드를 선택하세요.")
     # Serialize every quantity change for this SKU and warehouse before reading balances.
     get(db, "SELECT id FROM erp.stock_key WHERE id=%s FOR UPDATE", (stock,))
     balance = get(db, "SELECT * FROM erp.stock WHERE id=%s", (stock,))
@@ -424,7 +434,10 @@ def handle(handler, user, post=False):
                     return
             else:
                 with connect() as db:
-                    result = mutate(db, int(user["id"]), data, staff)
+                    if op == "party" and "tradeSide" not in data:
+                        raise Invalid("매입처 또는 매출처를 선택하세요.")
+                    result = mutate(db, int(user["id"]), data, staff,
+                                    stock_allowed={"erp_view","erp_manage"} <= rights)
         else:
             with connect() as db:
                 result = snapshot(db, rights)

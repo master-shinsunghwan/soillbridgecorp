@@ -21,7 +21,8 @@ def plan(db, items, warehouse, lock):
     stocks = {s["code"]: s for s in db.execute(
         "SELECT * FROM erp.stock WHERE warehouse=%s AND code=ANY(%s)", (warehouse, codes))}
     partners = defaultdict(list)
-    for p in db.execute("SELECT id,name FROM erp.party WHERE name=ANY(%s)", ([i["saleName"] for i in items],)):
+    for p in db.execute("""SELECT id,name FROM erp.party WHERE trade_side IS DISTINCT FROM 'purchase'
+                           AND name=ANY(%s)""", ([i["saleName"] for i in items],)):
         partners[p["name"]].append(p["id"])
     old = {r["line_ref"]: r for r in db.execute(
         "SELECT * FROM erp.reservation WHERE line_ref=ANY(%s)", ([i["uid"] for i in items],))}

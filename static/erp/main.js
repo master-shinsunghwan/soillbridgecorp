@@ -20,7 +20,8 @@ const icons = {stock:"warehouse",products:"package",parties:"briefcase-business"
 const short = {stock:"재고",products:"품목",parties:"거래처",holds:"홀딩",orders:"주문",moves:"수불",ledger:"원장",cash:"입출금"};
 const inFinance = () => Object.hasOwn(financeLabels,active);
 const ledger = ledgerUI({refresh,api,openParty:()=>openEntry("party")});
-const operations = {party:"거래처 추가",sku:"품목 추가",stock_policy:"재고 기준 설정",receive:"입고 등록",hold:"홀딩 요청",
+const tradeLabel=r=>({purchase:"매입처",sale:"매출처"})[r.trade_side]||"기존·미분류";
+const operations = {post:"전표 확정",reverse:"전표 취소",party:"거래처 추가",sku:"품목 추가",stock_policy:"재고 기준 설정",receive:"입고 등록",hold:"홀딩 요청",
   approve:"홀딩 승인",release:"홀딩 해제",reserve:"주문예약",cancel:"예약 취소",
   ship:"출고 확정",return:"반품 입고",inspect:"양품 전환"};
 const states = {pending:"승인 대기",approved:"확정",expired:"만료",released:"해제",used:"전환 완료"};
@@ -159,15 +160,16 @@ const stockView = () => ["stock","products"].includes(active);
 function grid() {
   const rows = records;
   switch(active) {
-    case "parties": return [["거래처코드","거래처명",">홀딩 건수",">미출고 주문행"],rows.map(r=>[
-      r.code,r.name,db.holds.filter(h=>h.party_id===r.id&&h.status==="approved").length,
+    case "parties": return [["거래처코드","거래처명","거래 구분",">홀딩 건수",">미출고 주문행"],rows.map(r=>[
+      r.code,r.name,tradeLabel(r),db.holds.filter(h=>h.party_id===r.id&&h.status==="approved").length,
       db.orders.filter(o=>o.party_id===r.id&&o.remaining).length])];
     case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량",">자동 해제","만료 (한국)","상태"],rows.map(r=>[
       r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,r.autoReleased?r.remaining:0,stamp(r.expires_at),holdLabel(r,states)])];
     case "orders": return [["주문행 번호","거래처","품목명","창고",">주문",">출고",">예약",">취소",">반품"],rows.map(r=>[
       r.line_ref,r.party,nameOf(r),item(r).warehouse,r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned])];
-    case "moves": return [["일시 (한국)","처리","창고","품목명","거래처",">처리량",">실물 증감",">검수 증감","주문행"],rows.map(r=>[
-      stamp(r.created_at),operations[r.operation],item(r).warehouse,nameOf(r),r.party,r.quantity,r.delta,r.blocked_delta,r.line_ref])];
+    case "moves": return [["일시 (한국)","처리","창고","품목명","거래처",">처리량",">실물 증감",">검수 증감","주문행 · 전표번호"],rows.map(r=>[
+      stamp(r.created_at),["post","reverse"].includes(r.operation)?r.note:operations[r.operation],item(r).warehouse,nameOf(r),
+      r.party?r.party+" · "+r.party_code:"",r.quantity,r.delta,r.blocked_delta,r.line_ref])];
     case "products": return [["품목코드","품목명","단위","창고",">안전재고",">목표가용",">실재고",">판매가능",">권장발주"],
       rows.map(r=>[r.code,r.name,r.unit,r.warehouse,r.safety,r.target,r.actual,r.available,r.recommended])];
     default: return [["품목코드","품목명","창고","단위",">실재고",">확정 홀딩",">출고예약",">검수",">안전",">판매가능",">권장발주","상태"],
@@ -182,7 +184,7 @@ function card(r,i) {
     value = "가용 "+fmt(r.available)+r.unit;
     if(r.level!=="ok")sub+=" · "+levelLabel[r.level]+" · 권장발주 "+fmt(r.recommended);
   } else if (active==="parties") {
-    sub=r.code;
+    sub=tradeLabel(r)+" · "+r.code;
   } else if (active==="holds") {
     sub=`${r.party} · 요청 ${r.quantity}${s.unit} · ${stamp(r.expires_at)}`;
     value=holdLabel(r,states);
@@ -210,10 +212,11 @@ function detail(r) {
     actions=button(active==="products"?"거래내역 조회 (F8)":"수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
       command("reserve")+command("hold",true);
   } else if(active==="parties"){
-    desc=info(r.code+"　"+r.name);
+    desc=info(tradeLabel(r)+"　"+r.code+"　"+r.name);
     const related=db.holds.filter(h=>h.party_id===r.id);
     desc+=related.length?table(["품목","창고",">요청","상태"],related.map(h=>[nameOf(h),item(h).warehouse,h.quantity,states[h.status]])):info("홀딩 내역 없음");
-    actions=button("홀딩 조회",'data-jump="holds"')+button("주문 조회",'data-jump="orders"');
+    actions=(db.finance?button("거래처 원장",`data-route="ledger" data-task="scope" data-value="${r.id}"`):"")+
+      (r.trade_side==="purchase"?"":button("홀딩 조회",'data-jump="holds"')+button("주문 조회",'data-jump="orders"'));
   } else if(active==="holds"){
     desc=info(`${r.party}　·　${holdLabel(r,states)}　·　요청량 ${r.quantity}${s.unit}　·　${kst(r.expires_at).replace("T"," ")} 만료　·　${r.reason}`);
     if(r.autoReleased)desc+=info("미사용 잔량 "+fmt(r.remaining)+s.unit+" 자동 해제 · 전환된 주문예약은 유지됩니다.");
@@ -245,6 +248,7 @@ function detail(r) {
   } else {
     desc=info(`${operations[r.operation]}　·　담당자 #${r.actor}　·　${r.note||"별도 메모 없음"}`);
     actions=button("품목 재고",'data-jump="stock"');
+    if(r.entry_id&&db.finance)actions+=button("원전표 보기",`data-bill="${r.entry_id}"`);
   }
   const summary = s ? `<div class="summary"><strong>${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)}</strong>
     <span>실물 ${fmt(s.actual)} − 홀딩 ${fmt(s.held)} − 예약 ${fmt(s.reserved)} − 검수 ${fmt(s.blocked)} − 안전 ${fmt(s.safety)}</span>
@@ -282,7 +286,7 @@ function draw(){
       if((v.from&&day<v.from)||(v.to&&day>v.to)||(v.exactStock&&v.exactStock!==r.stock_id))return false;
     }
     return signalMatch(r,v.signal)&&(!v.warehouse||!s||s.warehouse===v.warehouse)&&
-      [r.name,r.code,r.party,r.line_ref,r.balju_order,r.note,s?.code,s?.name,operations[r.operation]].some(x=>x?.toLowerCase().includes(q));
+      [r.name,r.code,r.party,r.line_ref,r.balju_order,r.note,s?.code,s?.name,operations[r.operation],active==="parties"?tradeLabel(r):""].some(x=>x?.toLowerCase().includes(q));
   });
   if(active==="products")records.sort((a,b)=>a[v.sort||"code"].localeCompare(b[v.sort||"code"],"ko",{numeric:true}));
   const [headers,rawRows]=grid();
@@ -329,7 +333,8 @@ function openEntry(op){
   let html="";
   const requestKey=crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
   request={op,request:requestKey,actor:db.actor};
-  if(op==="party") html=input("code","거래처코드","","text",32)+input("name","거래처명");
+  if(op==="party") html='<label>거래 구분<select name="tradeSide" required><option value="">선택</option><option value="purchase">매입처</option><option value="sale">매출처</option></select></label>'+
+    input("code","거래처코드","","text",32)+input("name","거래처명")+"<p>같은 업체와 매입·매출을 모두 거래하면 구분별로 다른 코드를 등록하세요.</p>";
   else if(op==="sku") html=input("code","품목코드","","text",32)+input("name","품목명")+
     input("unit","기본단위","개","text",10)+input("warehouse","창고",view().warehouse||"본창고","text",40)+
     input("safety","안전재고",0,"number");
@@ -350,7 +355,7 @@ function openEntry(op){
       else {
         if(!db.parties.length){$("notice").textContent="거래처를 먼저 등록하세요.";return;}
         html+='<label>거래처<select name="party" required><option value="">선택</option>'+
-          db.parties.map(p=>`<option value="${p.id}">${escapeHTML(p.name)} · ${escapeHTML(p.code)}</option>`).join("")+"</select></label>";
+          db.parties.filter(p=>p.trade_side!=="purchase").map(p=>`<option value="${p.id}">${escapeHTML(p.name)} · ${escapeHTML(p.code)}</option>`).join("")+"</select></label>";
       }
     }
     if(op==="reserve") html+=input("line","주문행 번호","","text",64);

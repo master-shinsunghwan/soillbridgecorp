@@ -105,6 +105,9 @@ export function paymentTerms(db,party,api,refresh){
       "거래일 당일은 0일입니다. 최대 365일까지 입력하세요.":"해당 날짜가 없는 달은 말일로 계산합니다. 매월 말일은 31을 입력하세요.";
   }
   function load(){
+    const side=db.parties.find(p=>p.id===f.party.value)?.trade_side;
+    f.side.disabled=!!side;
+    if(side)f.side.value=side;
     const current=db.finance.terms.find(t=>t.party_id===f.party.value&&t.side===f.side.value);
     revision=current?.revision||0;
     f.rule.value=current?.rule||"none";

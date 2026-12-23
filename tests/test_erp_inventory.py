@@ -88,6 +88,58 @@ class Inventory(unittest.TestCase):
         self.quantity(100, 10, 20, 70)
         return str(self.state()["orders"][0]["id"]), hold
 
+    def test_party_sides_manual_trade_and_both_returns(self):
+        today = datetime.now(erp.KST).date().isoformat()
+        for side in ("purchase", "sale"):
+            self.write("party", code=self.code+side, name=self.code, tradeSide=side)
+        partners = {p["trade_side"]:str(p["id"]) for p in self.state()["parties"] if p["name"] == self.code}
+        self.assertNotEqual(partners["purchase"], partners["sale"])
+        with erp.connect() as db:
+            sku = str(db.execute("SELECT sku_id FROM erp.stock_key WHERE id=%s", (self.stock,)).fetchone()["sku_id"])
+
+        def draft(kind, qty, **kw):
+            key = str(uuid4())
+            fields = dict(party=partners[kind.split("_")[0]], kind=kind, sku=sku, date=today, manualStock=self.stock,
+                          qty=qty, price=100, tax=0, memo="검증", reference=key, request=key)
+            self.write("draft", **(fields | kw))
+            return key
+
+        for opts in (dict(party=partners["purchase"]), dict(sku=""),
+                     dict(baljuLine=self.code, baljuOrder=self.code, baljuAmount=500)):
+            with self.assertRaises(erp.Invalid):
+                draft("sale", 5, **opts)
+        with self.assertRaises(erp.Invalid):
+            self.write("reserve", stock=self.stock, party=partners["purchase"], qty=5, line=self.code)
+        purchase = draft("purchase", 10)
+        sale = draft("sale", 8)
+        self.quantity(100, 0, 0, 100)
+        with self.assertRaises(erp.Invalid), erp.connect() as db:
+            erp.mutate(db, 1, dict(op="post", entry=purchase, request=str(uuid4())), stock_allowed=False)
+        self.write("post", entry=purchase)
+        self.quantity(110, 0, 0, 110)
+        request = str(uuid4())
+        self.write("post", entry=sale, request=request)
+        self.assertTrue(self.write("post", entry=sale, request=request)["duplicate"])
+        self.quantity(102, 0, 0, 102)
+        incoming = draft("sale_return", 3, target=sale)
+        outgoing = draft("purchase_return", 2, target=purchase)
+        self.write("post", entry=incoming)
+        self.quantity(105, 0, 0, 102)
+        self.write("post", entry=outgoing)
+        self.quantity(103, 0, 0, 100)
+        with self.assertRaises(erp.Invalid):
+            draft("sale_return", 6, target=sale)
+        for entry in (incoming, outgoing, sale, purchase):
+            self.write("reverse", entry=entry, date=today, reason="취소")
+        self.quantity(100, 0, 0, 100)
+        self.hold()
+        blocked = draft("sale", 71)
+        with self.assertRaisesRegex(erp.Invalid, "판매가능"):
+            self.write("post", entry=blocked)
+        self.write("discard", entry=blocked)
+        self.write("post", entry=draft("sale", 71, manualStock=""))
+        self.quantity(100, 30, 0, 70)
+
     def test_stock_policy(self):
         self.write("sku", code=self.code, name="팬 28cm", safety=0, unit="개", warehouse="보조창고")
         _, hold = self.reserve()
@@ -972,6 +1024,8 @@ class Inventory(unittest.TestCase):
 
     def test_booking_paired_drafts(self):
         files = self.booking_files()
+        self.write("party", code="P-"+self.code, name="발주-"+self.code, tradeSide="purchase")
+        self.write("party", code="S-"+self.code, name="공급-"+self.code, tradeSide="sale")
         before = self.state()["stock"]
         review = self.booking(files)
         self.assertNotIn("PRIVATE",str(review))
