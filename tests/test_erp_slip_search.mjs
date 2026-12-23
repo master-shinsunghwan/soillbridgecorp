@@ -4,6 +4,20 @@ import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renew
 import {statementOptions,statementRegisterRows,printForms,registerTotals} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows} from "../static/erp/stock.js";
+import {ledgerMatcher} from "../static/erp/desktop.js";
+{
+  const fields=["A-028","팬 28cm","특판용 프라이팬"];
+  assert.equal(ledgerMatcher(" 028 ","prefix")(fields),false);
+  assert.equal(ledgerMatcher(" 028 ","contains")(fields),true);
+  assert.equal(ledgerMatcher("a- 팬","prefix")(fields),true);
+  assert.equal(ledgerMatcher("팬 28C","prefix")(fields),true);
+  assert.equal(ledgerMatcher("프라이팬","prefix")(fields),false);
+  assert.equal(ledgerMatcher("프라이팬 028","contains")(fields),true);
+  assert.equal(ledgerMatcher("매입처 P-","prefix")(["상사","S-001","매출처"]),false);
+  assert.equal(ledgerMatcher("매입처 P-","prefix")(["상사","P-001","매입처"]),true);
+  assert.equal(ledgerMatcher(" ","prefix")([]),true);
+  console.log("PASS book and item field prefixes, aliases and multi-term searches");
+}
 {
   const before=["100","200","300","400","500","600","700",""];
   const result=gradeChanges("1000",["10","0","","-60","-100","0","  ","1.25"],before);

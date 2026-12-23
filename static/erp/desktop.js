@@ -1042,23 +1042,51 @@ function findJournalDate(v,source,apply){
   modal.showModal();
 }
 
-export function findBook(options,scope,cash,choose){
-  if(document.querySelector("dialog[open]"))return;
+export function ledgerMatcher(query,mode){
+  const q=query.trim().toLowerCase(),terms=q.split(/\s+/);
+  return fields=>{
+    if(!q)return true;
+    const values=fields.map(s=>(s||"").trim().toLowerCase());
+    if(mode==="prefix")return values.some(s=>s.startsWith(q))||
+      terms.every(t=>values.some(s=>s.startsWith(t)));
+    return terms.every(t=>values.some(s=>s.includes(t)));
+  };
+}
+
+export function searchMode(actor,redraw){
+  const mode=document.createElement("select"),key="erp.findMode."+actor;
+  mode.setAttribute("aria-label","품목/장부 검색방식");
+  mode.add(new Option("글자포함찾기","contains"));
+  mode.add(new Option("첫글자찾기","prefix"));
+  try{if(actor&&sessionStorage.getItem(key)==="prefix")mode.value="prefix";}catch{}
+  mode.onchange=()=>{
+    try{if(actor)sessionStorage.setItem(key,mode.value);}catch{}
+    redraw();
+  };
+  return mode;
+}
+
+export function findLedgerRow(options,scope,type,actor,choose){
+  const item=type==="sku",cash=type==="cash";
+  if(item?document.querySelector("dialog[open]:not(#moneyDialog)"):document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
-  modal.id="bookPicker";
+  modal.id=item?"itemPicker":"bookPicker";
   modal.className="ledgerPicker";
-  const title=cash?"입출금장부 선택":"거래처원장 선택";
+  const title=item?"품목 선택":cash?"입출금장부 선택":"거래처원장 선택";
   modal.setAttribute("aria-label",title);
   modal.innerHTML=`<h2>${title}</h2>
-    <div class="pickerFields"><input type="search" placeholder="${cash?"장부명":"거래처명 · 코드 · 매입처 · 매출처"}" aria-label="장부 찾기"></div>
+    <div class="pickerFields"><input type="search" placeholder="${item?"품목코드 · 품목명":cash?"장부명 · 장부번호":"거래처명 · 코드 · 매입처 · 매출처"}" aria-label="${item?"품목":"장부"} 찾기"></div>
     <p role="status"></p><div class="pickerList"></div>
-    <div class="buttons"><button type="button" data-all>${cash?"전체 장부":"전체 거래처"}</button>
+    <div class="buttons">${item?"":`<button type="button" data-all>${cash?"전체 장부":"전체 거래처"}</button>`}
     <button type="button" data-close>닫기</button></div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
+  const mode=searchMode(actor,show);
+  input.after(mode);
   function show(){
-    const terms=input.value.toLowerCase().trim().split(/\s+/);
-    const found=options.filter(([,label])=>terms.every(t=>label.toLowerCase().includes(t)));
-    modal.querySelector("[role=status]").textContent=found.length?"검색 결과 "+fmt(found.length)+"건":"일치하는 장부가 없습니다.";
+    const matches=ledgerMatcher(input.value,mode.value);
+    const found=options.filter(([,label,fields])=>matches(fields||label.split(" · ")));
+    modal.querySelector("[role=status]").textContent=found.length?"검색 결과 "+fmt(found.length)+"건":
+      item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";
     list.innerHTML=found.map(([id,label])=>`<button type="button" data-id="${esc(id)}" aria-pressed="${id===scope}">${esc(label)}</button>`).join("");
     list.scrollTop=0;
   }
@@ -1071,7 +1099,7 @@ export function findBook(options,scope,cash,choose){
   };
   list.onclick=e=>{const b=e.target.closest("[data-id]");if(b)select(b.dataset.id);};
   modal.querySelector("[data-close]").onclick=()=>modal.close();
-  modal.querySelector("[data-all]").onclick=()=>select("");
+  if(!item)modal.querySelector("[data-all]").onclick=()=>select("");
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   show();

@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findBook,inOutStatus,bookLabel} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -412,6 +412,8 @@ function privateItemBook(db,view,api,refresh,pick=null){
     <div class="privateState" hidden><span></span>${write?'<button type="button" data-switch></button><button type="button" data-switch-back hidden>취소</button>':""}</div>
     <p role="status"></p><section></section><form class="privateEdit" hidden></form>`;
   const filter=modal.querySelector(".privateFilter"),f=filter.elements;
+  const mode=searchMode(db.actor,draw);
+  f.state.parentElement.after(mode);
   const editor=modal.querySelector(".privateEdit"),status=modal.querySelector("[role=status]");
   const list=modal.querySelector("section"),create=modal.querySelector("[data-new]");
   f.side.value=view.side||db.parties.find(p=>p.id===view.scope)?.trade_side||"sale";
@@ -480,11 +482,11 @@ function privateItemBook(db,view,api,refresh,pick=null){
     if(!f.party.value){status.textContent="조회할 거래처를 선택하세요. 매입처와 매출처는 따로 관리합니다.";return;}
     if(stopped&&pick){status.textContent="이 거래처는 일반 품목을 선택하세요.";return;}
     if(!products.size){status.textContent="먼저 품목관리 대장에 상품을 등록하세요.";return;}
-    const query=f.query.value.trim().toLowerCase();
+    const matches=ledgerMatcher(f.query.value,mode.value);
     const result=items().filter(row=>{
       const p=products.get(row.sku_id);
       return p&&(f.state.value==="all"||(f.state.value==="active")===row.active)&&
-        [p.code,p.name,row.alias].some(v=>v.toLowerCase().includes(query));
+        matches([p.code,p.name,row.alias]);
     }).sort((a,b)=>products.get(a.sku_id).code.localeCompare(products.get(b.sku_id).code,"ko",{numeric:true}));
     status.textContent=result.length+"품목 · 기준단가는 세액 별도 · 수량과 단가는 수기 전표에서 선택 적용합니다.";
     if(stopped)status.textContent=result.length+"품목 · 개별 상태는 재사용 시에만 적용됩니다.";
@@ -592,6 +594,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
   }
   filter.onsubmit=e=>e.preventDefault();
   filter.oninput=event=>{
+    if(event.target===mode)return;
     if(event.target===f.side)setParties("");
     draw();
   };
@@ -1140,7 +1143,7 @@ export function ledgerUI({refresh,api,openParty}) {
       }
     }
     $("finScope").onchange=e=>{view.scope=e.target.value;listing();};
-    $("findBook").onclick=()=>findBook(options,view.scope,isCash(),id=>{
+    $("findBook").onclick=()=>findLedgerRow(options,view.scope,isCash()?"cash":"party",db.actor,id=>{
       $("finScope").value=id;
       Object.assign(view,{scope:id,scroll:0,id:null,factor:undefined});
       listing();
@@ -1559,7 +1562,7 @@ export function ledgerUI({refresh,api,openParty}) {
         opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?
-          '<button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
+          '<button type="button" id="findItem">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
       if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
       html+=field("reference","전표번호")+field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       if(needsBook) html+=field("price","금액 (원)","number",connected?r.remaining:"");
@@ -1698,11 +1701,24 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     $("moneySubmit").textContent=action;
     $("moneyError").textContent="";
+    const findItem=$("findItem");
+    if(findItem)findItem.onclick=()=>{
+      const f=form.elements;
+      if(f.sku.disabled)return;
+      const options=db.finance.products.map(p=>[p.id,products.get(p.id),[p.code,p.name]]);
+      findLedgerRow(options,f.sku.value,"sku",db.actor,id=>{
+        if(!dialog.open||f.sku.disabled||!products.has(id))return;
+        f.sku.value=id;
+        form.oninput();
+        f.sku.focus();
+      });
+    };
     form.oninput=()=>{
       if(!draft)return;
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
         f.sku.disabled=charge;
+        if(findItem)findItem.hidden=charge||!products.size;
         f.qty.readOnly=charge;
         if(charge){f.sku.value="";f.qty.value="1";}
       }
