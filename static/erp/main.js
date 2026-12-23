@@ -160,7 +160,7 @@ function go(key, query, movementScope="allMoves") {
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
   if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
-  if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses"});
+  if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false});
   $("search").value = view().query;
   $("title").textContent = labels[active];
   $("tabs").innerHTML = [...tabs.keys()].map(k => "<div>" +
@@ -215,6 +215,7 @@ function grid() {
   if(active==="moves"&&view().transfers){
     return [["이동일자 (한국)","기존창고","이동창고","품목코드","품목명",">수량","단위"],rows.map(r=>{
       const s=item(r);
+      if(r.unlinked_transfer_in)return [kst(r.created_at).replace("T"," "),"출고 미연결",s.warehouse,s.code,s.name,r.quantity,s.unit];
       return [kst(r.created_at).replace("T"," "),s.warehouse,stockById.get(r.transfer_target)?.warehouse,s.code,s.name,r.quantity,s.unit];
     })];
   }
@@ -287,6 +288,7 @@ function card(r,i,fields) {
     const dest=view().transfers&&stockById.get(r.transfer_target);
     sub=stamp(r.created_at)+" · "+s.warehouse+(dest?" → "+dest.warehouse:"");
     value=(dest?"창고 이동":operations[r.operation])+" "+r.quantity+s.unit;
+    if(view().transfers&&r.unlinked_transfer_in)sub=stamp(r.created_at)+" · 출고 미연결 → "+s.warehouse;
   }
   return `<button data-row="${i}" class="${selected===r?"active":""} ${r.level==="empty"?"shortage":""}"><span>${escapeHTML(title)}
     <small>${escapeHTML(sub)}</small></span><b>${escapeHTML(value)}</b></button>`;
@@ -420,7 +422,7 @@ function draw(){
     if(active==="moves"){
       if(v.losses&&!["loss","dispose"].includes(r.operation))return false;
       if(v.transfers){
-        if(r.operation!=="transfer")return false;
+        if(r.operation!=="transfer"&&!(v.showHiddenTransfers&&r.operation==="transfer_in"&&r.unlinked_transfer_in))return false;
         const dest=stockById.get(r.transfer_target);
         if(v.warehouse&&v.warehouse!==s.warehouse&&v.warehouse!==dest?.warehouse)return false;
       }
@@ -595,10 +597,12 @@ function draw(){
     $("commands").insertAdjacentHTML("beforeend",button("물류거래내역",'id="movementReport"'));
     $("movementReport").onclick=()=>movementReport(v,warehouses);
     $("moveScope").onchange=e=>{
-      Object.assign(v,{transfers:e.target.value==="transfer",losses:e.target.value==="losses",filters:{},moveParty:"",exactStock:null,scroll:0,id:null});
+      Object.assign(v,{transfers:e.target.value==="transfer",losses:e.target.value==="losses",showHiddenTransfers:false,filters:{},moveParty:"",exactStock:null,scroll:0,id:null});
       draw();
     };
     if(v.transfers){
+      $("commands").insertAdjacentHTML("beforeend",`<label><input type="checkbox" id="showHiddenTransfers" ${v.showHiddenTransfers?"checked":""}> 숨김자료 표시 (출고 미연결)</label>`);
+      $("showHiddenTransfers").onchange=e=>{v.showHiddenTransfers=e.target.checked;v.scroll=0;v.id=null;draw();};
       $("commands").insertAdjacentHTML("beforeend",button("이동내역 인쇄",'id="printTransfers"'));
       $("commands").insertAdjacentHTML("beforeend",button("엑셀 출력",'id="exportTransfers"'));
       $("printTransfers").disabled=!rows.length;
@@ -608,7 +612,7 @@ function draw(){
         const btn=e.currentTarget;
         btn.disabled=true;
         try{
-          await downloadStockSheet({op:"transfer_xlsx",actor:db.actor,ids:records.map(r=>r.action_id)});
+          await downloadStockSheet({op:"transfer_xlsx",actor:db.actor,includeHidden:!!v.showHiddenTransfers,ids:records.map(r=>r.action_id)});
         }catch(err){
           $("notice").classList.remove("success");
           $("notice").textContent=err.message;

@@ -285,22 +285,38 @@ def filename(when):
     return f"소일브릿지_재고보고_{when.astimezone(KST):%Y%m%d_%H%M}.xlsx"
 
 
+# The inbound action points at the outbound one. Check the full ledger, since
+# a pair can straddle the recent-movements window. Both queries alias it as a.
+UNLINKED_TRANSFER_IN = """(a.operation='transfer_in' AND NOT EXISTS (
+    SELECT 1 FROM erp.action origin JOIN erp.stock_move sent ON sent.action_id=origin.id
+    WHERE origin.operation='transfer' AND origin.id=CASE
+        WHEN a.payload->>'groupRequest' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        THEN (a.payload->>'groupRequest')::uuid END
+))"""
+
+
 def transfer_workbook(db, data):
-    # Only the outbound member of each pair represents a transfer in the list.
+    # A normal pair is always represented once. Never export its inbound twice.
     ids = data.get("ids")
-    if not isinstance(ids, list) or not 1 <= len(ids) <= 250:
+    show_unlinked = data.get("includeHidden") is True
+    if not isinstance(ids, list) or not 1 <= len(ids) <= (500 if show_unlinked else 250):
         raise Invalid("최근 수불 500건에서 창고이동내역을 선택하세요.")
     keys = [ident({"id": value}, "id") for value in ids]
     if len(set(keys)) != len(keys):
         raise Invalid("중복된 창고이동내역입니다.")
-    rows = db.execute("""SELECT a.created_at,src.warehouse AS origin,dst.warehouse AS destination,
+    rows = db.execute(f"""SELECT a.created_at,
+                                CASE WHEN a.operation='transfer' THEN src.warehouse ELSE '출고 미연결' END AS origin,
+                                CASE WHEN a.operation='transfer' THEN dst.warehouse ELSE src.warehouse END AS destination,
                                 s.code,s.name,m.quantity,s.unit
         FROM unnest(%s::uuid[]) WITH ORDINALITY AS request(id,seq)
-        JOIN erp.action a ON a.id=request.id AND a.operation='transfer'
+        JOIN erp.action a ON a.id=request.id
         JOIN erp.stock_move m ON m.action_id=a.id
         JOIN erp.stock_key src ON src.id=m.stock_id
-        JOIN erp.stock_key dst ON dst.id=(a.payload->>'targetStock')::uuid AND dst.sku_id=src.sku_id
-        JOIN erp.sku s ON s.id=src.sku_id ORDER BY request.seq""", (keys,)).fetchall()
+        LEFT JOIN erp.stock_key dst ON dst.id=CASE WHEN a.operation='transfer' THEN (a.payload->>'targetStock')::uuid END
+            AND dst.sku_id=src.sku_id
+        JOIN erp.sku s ON s.id=src.sku_id
+        WHERE (a.operation='transfer' AND dst.id IS NOT NULL) OR (%s AND {UNLINKED_TRANSFER_IN})
+        ORDER BY request.seq""", (keys, show_unlinked)).fetchall()
     if len(rows) != len(keys):
         raise Invalid("이동 자료를 다시 조회하세요.")
     return movement_sheet("창고이동내역", ["이동일자 (한국)", "기존창고", "이동창고", "품목코드", "품목명", "수량", "단위"],

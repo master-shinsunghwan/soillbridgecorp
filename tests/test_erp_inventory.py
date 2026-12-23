@@ -516,6 +516,58 @@ class Inventory(unittest.TestCase):
         self.quantity(40, 0, 0, 40)
         self.assertEqual(next(s["actual"] for s in self.state()["stock"] if str(s["id"]) == target), 60)
 
+    def test_hidden_transfer_display_and_export(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        import psycopg
+        import workhub_stock
+        target = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
+                            code=self.code, name="팬 28cm", unit="개", warehouse="보조", safety=0)["stock"]
+        pair, orphan = str(uuid4()), str(uuid4())
+        self.write("transfer", stock=self.stock, targetStock=target, request=pair,
+                   date=datetime.now(erp.KST).date().isoformat(), qty=2)
+        with psycopg.connect(self.fixture_db) as db:
+            db.execute("""INSERT INTO erp.action(id,actor,operation,payload)
+                          VALUES (%s,1,'transfer_in','{"groupRequest":"missing"}')""", (orphan,))
+            db.execute("""INSERT INTO erp.stock_move(action_id,stock_id,quantity,delta,note)
+                          VALUES (%s,%s,3,3,'연결 확인')""", (orphan, target))
+        moves = [r for r in self.state()["moves"] if str(r["stock_id"]) == target]
+        self.assertEqual([str(r["action_id"]) for r in moves if r["unlinked_transfer_in"]], [orphan])
+        incoming = next(str(r["action_id"]) for r in moves if r["operation"] == "transfer_in"
+                        and str(r["action_id"]) != orphan)
+        with erp.connect() as db:
+            for hidden, key in [(False, orphan), ("true", orphan), (True, incoming)]:
+                with self.assertRaises(erp.Invalid):
+                    workhub_stock.transfer_workbook(db, {"ids": [key], "includeHidden": hidden})
+            data, _ = workhub_stock.transfer_workbook(db, {"ids": [pair, orphan], "includeHidden": True})
+        sheet = load_workbook(BytesIO(data)).active
+        self.assertEqual(sheet.max_row, 3)
+        self.assertEqual((sheet["B3"].value, sheet["C3"].value, sheet["F3"].value), ("출고 미연결", "보조", 3))
+        # The window contains the inbound action but not its valid, older partner.
+        earlier = str(uuid4())
+        with psycopg.connect(self.fixture_db) as db:
+            db.execute("""INSERT INTO erp.action(id,actor,operation,payload)
+                VALUES (%s,1,'transfer',jsonb_build_object('targetStock',%s::uuid))""", (earlier, target))
+            db.execute("""INSERT INTO erp.stock_move(action_id,stock_id,quantity,delta,note)
+                VALUES (%s,%s,2,-2,'이전 출고')""", (earlier, self.stock))
+            db.execute("""WITH newer AS (
+                INSERT INTO erp.action(id,actor,operation,payload)
+                SELECT gen_random_uuid(),1,'receive','{}' FROM generate_series(1,500) RETURNING id)
+                INSERT INTO erp.stock_move(action_id,stock_id,quantity,delta,note)
+                SELECT id,%s,1,1,'범위 검사' FROM newer""", (self.stock,))
+            db.execute("""WITH arrived AS (
+                INSERT INTO erp.action(id,actor,operation,payload,created_at)
+                VALUES (gen_random_uuid(),1,'transfer_in',jsonb_build_object('groupRequest',%s::uuid),
+                        clock_timestamp()+interval '1 second')
+                RETURNING id)
+                INSERT INTO erp.stock_move(action_id,stock_id,quantity,delta,note)
+                SELECT id,%s,2,2,'이전 출고와 연결' FROM arrived""", (earlier, target))
+        window = self.state()["moves"]
+        self.assertEqual(len(window), 500)
+        self.assertNotIn(earlier, {str(row["action_id"]) for row in window})
+        self.assertEqual(window[0]["note"], "이전 출고와 연결")
+        self.assertFalse(window[0]["unlinked_transfer_in"])
+
     def test_transfer_list_export(self):
         from io import BytesIO
         from openpyxl import load_workbook

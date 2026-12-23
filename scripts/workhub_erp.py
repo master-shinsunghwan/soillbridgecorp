@@ -180,8 +180,9 @@ def snapshot(db, permissions=("erp_view",)):
         "orders": db.execute("""
             SELECT r.*,p.name AS party FROM erp.reservation r
             JOIN erp.party p ON p.id=r.party_id ORDER BY r.created_at DESC""").fetchall(),
-        "moves": db.execute("""
+        "moves": db.execute(f"""
             SELECT m.*,a.actor,a.operation,a.created_at,p.name AS party,p.code AS party_code,
+                   {workhub_stock.UNLINKED_TRANSFER_IN} AS unlinked_transfer_in,
                    CASE WHEN a.operation='transfer' THEN (a.payload->>'targetStock')::uuid::text END AS transfer_target,
                    coalesce(r.line_ref,CASE WHEN %s THEN e.reference END) AS line_ref,
                    CASE WHEN %s THEN e.id END AS entry_id
