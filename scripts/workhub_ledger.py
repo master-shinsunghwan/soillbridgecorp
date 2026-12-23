@@ -395,6 +395,53 @@ def save_plan(db, uid, data):
                (uid,entry,revision+1,planned,amount,remaining,pending,text(data,"note",160)))
 
 
+def entry_history(db, data):
+    entry = ident(data, "entry")
+    record = get(db, """SELECT e.reference,e.serial,e.trade_date,e.state,e.reversed_on,e.reason,
+            a.actor AS author,a.created_at,a.operation,d.actor AS reviewer,d.created_at AS decided_at,
+            r.actor AS canceled_by,r.created_at AS canceled_at
+        FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+        LEFT JOIN erp.action d ON d.id=e.decision_id LEFT JOIN erp.action r ON r.id=e.reversal_id
+        WHERE e.id=%s""", (entry,))
+    events = []
+
+    def event(when, actor, label, note=""):
+        events.append({"time": when, "actor": actor, "label": label, "note": note})
+
+    event(record["created_at"], record["author"],
+          "선택 복사 초안" if record["operation"] == "copy_slips" else "전표 등록")
+    if record["decided_at"]:
+        event(record["decided_at"], record["reviewer"],
+              "초안 폐기" if record["state"] == "discarded" else "장부 확정")
+    for revision in db.execute("""SELECT s.saved_at,s.revision,s.reason,a.actor
+            FROM erp.statement_revision s JOIN erp.action a ON a.id=s.id
+            WHERE s.sale_id=%s ORDER BY s.revision""", (entry,)):
+        event(revision["saved_at"], revision["actor"], f"명세서 {revision['revision']}차 보관", revision["reason"])
+    if record["canceled_at"]:
+        event(record["canceled_at"], record["canceled_by"], "전표 취소",
+              f"취소일 {record['reversed_on']} · {record['reason']}")
+    return {"reference": record["reference"], "serial": record["serial"], "date": record["trade_date"],
+            "events": sorted(events, key=lambda e: e["time"])}
+
+
+def discarded_list(db, data):
+    first, last = (date.fromisoformat(text(data, k, 10)) for k in ("from", "to"))
+    if first > last:
+        raise Invalid("폐기일 조회 기간을 확인하세요.")
+    term = text(data, "query", 80, optional=True)
+    # Expose only the fields needed for the discarded draft register, never action payloads.
+    rows = db.execute("""SELECT e.id,e.serial,e.trade_date,e.reference,e.kind,e.tax,e.gross,e.memo,
+            p.name AS party,p.code AS party_code,b.name AS book,a.actor AS author,d.actor AS reviewer,
+            d.created_at AS discarded_at
+        FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id JOIN erp.action d ON d.id=e.decision_id
+        LEFT JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.cash_book b ON b.id=e.book_id
+        WHERE e.state='discarded'
+            AND (d.created_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN %s AND %s
+            AND strpos(lower(concat_ws(' ',e.reference,p.name,p.code,b.name,e.memo)),lower(%s))>0
+        ORDER BY d.created_at DESC,e.serial DESC LIMIT 201""", (first, last, term)).fetchall()
+    return {"items": rows[:200], "more": len(rows)>200}
+
+
 def plan_history(db, data):
     return db.execute("""SELECT p.revision,p.planned_on,p.amount,p.note,a.actor,
                          to_char(a.created_at AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD HH24:MI') AS recorded

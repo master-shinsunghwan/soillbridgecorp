@@ -176,6 +176,7 @@ class Inventory(unittest.TestCase):
 
         for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
+                         ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
                          ("copy_slips", "erp_finance_view")]:
             handler = Mock(path="/api/erp", headers=Message())
             body = json.dumps({"op": op, "actor": 1}).encode()
@@ -184,7 +185,7 @@ class Inventory(unittest.TestCase):
             handler.headers["Content-Length"] = str(len(body))
             handler.rfile = BytesIO(body)
             with patch.object(erp, "connect") as connection:
-                permissions = [role] if op == "journal_xlsx" else ["erp_finance_view", role]
+                permissions = [role] if op in ("journal_xlsx","entry_history","discarded_list") else ["erp_finance_view", role]
                 erp.handle(handler, {"permissions": permissions, "id": 1}, post=True)
                 connection.assert_not_called()
                 self.assertEqual(handler.send_json.call_args.args[1], 403)
@@ -604,6 +605,30 @@ class Inventory(unittest.TestCase):
                                         (token, token)).fetchall())
         with self.assertRaises(erp.Invalid):
             self.write("copy_slips", sources=[expense], date="2999-01-01")
+
+    def test_readonly_voucher_events_and_discarded_list(self):
+        from workhub_ledger import entry_history, discarded_list
+        day = datetime.now(erp.KST).date().isoformat()
+        sale = self.entry("sale")
+        self.write("archive_statement", actor=2, entry=sale, lines=[sale], version=0)
+        self.write("reverse", actor=3, entry=sale, date="2026-02-02", reason="정정")
+        draft = self.entry("expense", post=False, book=self.book(), memo="보류 "+self.code)
+        self.write("discard", actor=4, entry=draft)
+        with erp.connect() as db:
+            db.execute("SET TRANSACTION READ ONLY")
+            events = entry_history(db, {"entry": sale})["events"]
+            self.assertEqual([r["label"] for r in events], ["전표 등록", "장부 확정", "명세서 1차 보관", "전표 취소"])
+            self.assertEqual([r["actor"] for r in events], [1, 1, 2, 3])
+            self.assertIn("정정", events[-1]["note"])
+            args = {"from": day, "to": day, "query": self.code.upper()}
+            result = discarded_list(db, args)
+            self.assertFalse(result["more"])
+            self.assertEqual([str(r["id"]) for r in result["items"]], [draft])
+            self.assertEqual(discarded_list(db, dict(args, query=sale))["items"], [])
+            self.assertEqual(entry_history(db, {"entry": draft})["events"][-1]["label"], "초안 폐기")
+            self.assertEqual(discarded_list(db, {"from": day, "to": day})["items"][0]["reviewer"], 4)
+            with self.assertRaises(erp.Invalid):
+                discarded_list(db, dict(args, to="2000-01-01"))
 
     def test_journal_workbook(self):
         from io import BytesIO

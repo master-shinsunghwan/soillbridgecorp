@@ -302,6 +302,16 @@
 .ledgerPicker .pickerList button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .ledgerPicker .pickerList button[aria-pressed=true]{background:var(--leaf);color:white}
 .ledgerPicker .buttons{flex-wrap:wrap}
+#entryHistory{width:min(540px,96vw)}
+#entryHistory .historyEvent{display:grid;gap:4px;padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#entryHistory .historyEvent span{font-size:13px;color:var(--muted)}
+#tradePreview.discardedPreview [data-history]{text-decoration:underline;color:var(--green);white-space:normal;overflow-wrap:anywhere}
+#tradePreview.discardedPreview td:nth-child(6){white-space:normal;overflow-wrap:anywhere;text-align:left}
+@media screen and (max-width:760px){
+ #entryHistory[open]{width:100vw}
+ #tradePreview.discardedPreview tr :is([data-label="폐기일시 (한국)"],[data-label="장부명 · 코드"],[data-label="적요"]){grid-column:1/-1}
+ #tradePreview.discardedPreview tr [data-history]{min-width:0;max-width:100%}
+}
 #copySelected{width:min(540px,96vw)}
 #copySelected .copyItem{padding:9px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #copySelected .copyItem span,#copySelected small{display:block;color:var(--muted)}

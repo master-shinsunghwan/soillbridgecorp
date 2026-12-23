@@ -227,6 +227,83 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   modal.showModal();
 }
 
+function historyTime(value){
+  return new Date(new Date(value).getTime()+32400000).toISOString().slice(0,19).replace("T"," ");
+}
+
+async function showEntryHistory(db,api,entry){
+  const modal=document.createElement("dialog");
+  modal.id="entryHistory";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","전표 이력");
+  modal.innerHTML=`<h2>전표 이력</h2><p role="status">이력을 조회하고 있습니다.</p>
+    <div class="pickerList"></div><div class="buttons"><button>닫기</button></div>`;
+  document.body.append(modal);
+  modal.querySelector("button").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  modal.showModal();
+  const info=modal.querySelector("p"),body=modal.querySelector(".pickerList");
+  try{
+    const result=await api({op:"entry_history",actor:db.actor,entry});
+    if(!modal.open)return;
+    info.textContent=`${result.reference}　·　자료일자 ${result.date}　·　일련번호 ${result.serial}`;
+    body.innerHTML=result.events.map(r=>`<div class="historyEvent"><strong>${esc(r.label)}</strong>
+      <span>${historyTime(r.time)} (한국)　·　사용자 #${esc(r.actor)}</span>
+      ${r.note?"<small>"+esc(r.note)+"</small>":""}</div>`).join("");
+  }catch(err){info.textContent=err.message;}
+}
+
+function discardedPreview(db,api){
+  if(document.querySelector("dialog[open]"))return;
+  const today=kstDate(),modal=document.createElement("dialog");
+  modal.id="tradePreview";
+  modal.className="ioReport discardedPreview";
+  modal.setAttribute("aria-label","폐기 초안 조회");
+  modal.innerHTML=`<h2>폐기 초안 조회</h2><form class="buttons">
+    <label>전표번호 · 장부명 · 코드 · 적요<input type="search" name="query" maxlength="80"></label>
+    <label>폐기 시작일<input name="from" type="date" required max="${today}" value="${today.slice(0,8)}01"></label>
+    <label>폐기 종료일<input name="to" type="date" required max="${today}" value="${today}"></label>
+    <div><button type="button" data-close>닫기</button><button type="submit" class="primary">조회</button></div>
+    </form><section><p role="status"></p><div></div></section>`;
+  document.body.append(modal);
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  modal.showModal();
+  const form=modal.querySelector("form"),body=modal.querySelector("section>div"),info=modal.querySelector("[role=status]");
+  const columns=["폐기일시 (한국)","자료일자","전표번호","장부명 · 코드","구분","적요","금액","세액","최초작성자","폐기자"];
+  let version=0;
+  form.oninput=()=>{
+    version++;
+    info.textContent="변경한 조건으로 조회하세요.";
+    body.replaceChildren();
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const filters=Object.fromEntries(new FormData(form)),run=++version;
+    body.replaceChildren();
+    if(filters.from>filters.to){info.textContent="폐기 시작일과 종료일을 확인하세요.";return;}
+    info.textContent="폐기한 초안을 조회하고 있습니다.";
+    try{
+      const {items,more}=await api({op:"discarded_list",actor:db.actor,...filters});
+      if(!modal.open||run!==version)return;
+      info.textContent=(more?"최근 200건만 표시합니다. 기간을 좁혀 주세요.":"폐기 초안 "+items.length+"건")+
+        "　·　확정 후 취소된 전표는 원장에서 확인하세요.";
+      if(!items.length)return;
+      body.innerHTML=`<table><thead><tr>${columns.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody>${items.map(r=>{
+        const values=[historyTime(r.discarded_at),r.trade_date,r.reference,[r.party||r.book,r.party_code].filter(Boolean).join(" · "),
+          caption(r),r.memo,money(r.gross),money(r.tax),"#"+r.author,"#"+r.reviewer];
+        return "<tr>"+values.map((v,i)=>`<td data-label="${columns[i]}">${i===2?
+          `<button type="button" data-history="${esc(r.id)}">${esc(v)}</button>`:esc(v)}</td>`).join("")+"</tr>";
+      }).join("")}</tbody></table>`;
+    }catch(err){if(run===version)info.textContent=err.message;}
+  };
+  body.onclick=e=>{
+    const button=e.target.closest("[data-history]");
+    if(button)showEntryHistory(db,api,button.dataset.history);
+  };
+  form.requestSubmit();
+}
+
 export function ledgerUI({refresh,api,openParty}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products;
@@ -307,7 +384,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
         ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}
-        ${btn("bookSummary",isCash()?"장부 잔액표":"거래처 현황")}<small>한국 시간 · 원화 · 수기 장부</small></div>
+        ${btn("bookSummary",isCash()?"장부 잔액표":"거래처 현황")}${btn("discarded","폐기 초안 조회")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       ${!isCash()&&canWrite()?'<div class="period">'+btn("purchase","매입")+btn("sale","매출")+
         btn("sale_return","반입 · 매출 반품")+btn("purchase_return","반출 · 매입 반품")+"</div>":""}
       <button class="dueAlert" data-fin="alerts" hidden></button>
@@ -468,6 +545,7 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     if(r.kind==="sale"&&r.state==="posted"&&!r.reversal_id)actions=btn("statement","거래명세서 보기")+actions;
     if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
+    actions+=btn("history","전표 이력");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
     out.innerHTML=`<table class="lineItems"><thead><tr><th>품목번호</th><th>품목명</th><th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>참고사항</th></tr></thead>
       <tbody>${r.book_id||r.credit_source_id?"":`<tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td><td>${money(r.quantity)}</td><td>${money(r.price)}</td>
@@ -647,6 +725,8 @@ export function ledgerUI({refresh,api,openParty}) {
   }
 
   function open(op,shipment,source) {
+    if(op==="history"&&selected)return showEntryHistory(db,api,selected.id);
+    if(op==="discarded")return discardedPreview(db,api);
     if(op==="bookSummary")return balancePreview(db,all,isCash(),view);
     if(op==="printLedger"&&!isCash())return printLedger();
     if(op==="printCash"&&isCash()){

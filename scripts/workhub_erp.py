@@ -10,10 +10,11 @@ KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
 DOCUMENT_READ = {"document_list", "document_pdf", "document_zip", "journal_xlsx"}
 STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx"}
+LEDGER_READ = {"plan_history", "entry_history", "discarded_list"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips"}
 OPERATIONS = {
-    "plan_history": "erp_finance_view",
+    **dict.fromkeys(LEDGER_READ, "erp_finance_view"),
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
     "closing_history": "erp_finance_view", "reopen_period": "erp_finance_write",
     **dict.fromkeys(STOCK_READ, "erp_view"),
@@ -172,8 +173,8 @@ def snapshot(db, permissions=("erp_view",)):
 def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True):
     from psycopg.types.json import Jsonb
     op = data["op"]
-    if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in (
-            "closing_history","reopen_period","bank_feed","bank_batch","plan_history"):
+    if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in LEDGER_READ or op in (
+            "closing_history","reopen_period","bank_feed","bank_batch"):
         raise Invalid("지원하지 않는 업무입니다.")
     if op in ("draft","post","reverse","link_balju","unlink_balju","return","party","copy_slips"):
         from workhub_closing import serialize
@@ -445,7 +446,7 @@ def handle(handler, user, post=False):
                 required = {"erp_finance_view", OPERATIONS[op]}
             if op == "reopen_period":
                 required.add("erp_finance_view")
-            if op in DOCUMENT_READ or op=="plan_history":
+            if op in DOCUMENT_READ or op in LEDGER_READ:
                 required = {"erp_finance_view"}
             if op == "draft" and "movement" in data:
                 required.add("erp_view")
@@ -457,11 +458,13 @@ def handle(handler, user, post=False):
             staff = None
             if op in ("stock_reports", "stock_recipients") and "erp_manage" in rights:
                 staff = handler.erp_stock_staff()
-            if op=="plan_history":
+            if op in LEDGER_READ:
                 import workhub_ledger
                 with connect() as db:
-                    db.execute("SET TRANSACTION READ ONLY")
-                    result = workhub_ledger.plan_history(db, data)
+                    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                    result = {"plan_history": workhub_ledger.plan_history,
+                              "entry_history": workhub_ledger.entry_history,
+                              "discarded_list": workhub_ledger.discarded_list}[op](db, data)
             elif op in ("bank_feed","bank_batch"):
                 import workhub_bank
                 with connect() as db:
