@@ -108,6 +108,159 @@ export function copyableSlip(r,cashView){
 }
 const requestKey=()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
 
+export function privateQuote(items,scope){
+  if(!scope.sku_id||!scope.party_id||!trades.includes(scope.kind))return null;
+  return items?.find(i=>i.active&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
+}
+
+function privateItemBook(db,view,api,refresh){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog"),write=db.permissions.includes("erp_finance_write");
+  modal.id="privateItemBook";
+  modal.setAttribute("aria-label","전용품목대장");
+  const products=new Map(db.finance.products.map(p=>[p.id,p]));
+  const stock=new Map();
+  if(db.permissions.includes("erp_view"))for(const row of db.stock){
+    const sum=stock.get(row.code)||[0n,0n];
+    stock.set(row.code,[sum[0]+BigInt(row.actual),sum[1]+BigInt(row.available)]);
+  }
+  modal.innerHTML=`<h2>전용품목대장</h2><form class="privateFilter">
+    <label>장부 구분<select name="side"><option value="sale">매출처</option><option value="purchase">매입처</option></select></label>
+    <label>거래처 · 코드<select name="party"></select></label>
+    <label>품목코드 · 품목명 · 별칭<input name="query" type="search" maxlength="80"></label>
+    <label>상태<select name="state"><option value="active">사용 중</option><option value="all">전체</option><option value="stopped">사용 중지</option></select></label>
+    ${write?'<button type="button" class="primary" data-new>품목 추가</button>':""}
+    <button type="button" data-close>닫기</button></form>
+    <p role="status"></p><section></section><form class="privateEdit" hidden></form>`;
+  const filter=modal.querySelector(".privateFilter"),f=filter.elements;
+  const editor=modal.querySelector(".privateEdit"),status=modal.querySelector("[role=status]");
+  const list=modal.querySelector("section"),create=modal.querySelector("[data-new]");
+  f.side.value=db.parties.find(p=>p.id===view.scope)?.trade_side||"sale";
+  function setParties(value){
+    const choices=db.parties.filter(p=>!p.trade_side||p.trade_side===f.side.value);
+    f.party.innerHTML='<option value="">거래처 선택</option>'+opts(choices.map(p=>[p.id,partyLabel(p)]),value);
+  }
+  const items=()=>db.finance.privateItems.filter(i=>i.party_id===f.party.value&&i.side===f.side.value);
+  function draw(){
+    list.replaceChildren();
+    if(create)create.disabled=!f.party.value||!products.size;
+    if(!f.party.value){status.textContent="조회할 거래처를 선택하세요. 매입처와 매출처는 따로 관리합니다.";return;}
+    if(!products.size){status.textContent="먼저 품목관리 대장에 상품을 등록하세요.";return;}
+    const query=f.query.value.trim().toLowerCase();
+    const result=items().filter(row=>{
+      const p=products.get(row.sku_id);
+      return p&&(f.state.value==="all"||(f.state.value==="active")===row.active)&&
+        [p.code,p.name,row.alias].some(v=>v.toLowerCase().includes(query));
+    }).sort((a,b)=>products.get(a.sku_id).code.localeCompare(products.get(b.sku_id).code,"ko",{numeric:true}));
+    status.textContent=result.length+"품목 · 기준단가는 세액 별도 · 수량과 단가는 수기 전표에서 선택 적용합니다.";
+    if(!result.length)return;
+    const table=document.createElement("table");
+    const headers=["품목코드","품목명","전용 별칭","단위","기준수량","기준단가",
+      ...(db.permissions.includes("erp_view")?["실재고","판매가능"]:[]),"상태","최근 변경 (한국)",...(write?["관리"]:[])];
+    const head=table.createTHead().insertRow(),body=table.createTBody();
+    for(const label of headers){
+      const th=document.createElement("th");
+      th.textContent=label;
+      head.append(th);
+    }
+    for(const row of result){
+      const p=products.get(row.sku_id),totals=stock.get(p.code);
+      const tr=body.insertRow();
+      function cell(value){
+        const td=tr.insertCell();
+        td.dataset.label=headers[td.cellIndex];
+        td.textContent=value;
+        return td;
+      }
+      for(const value of [p.code,p.name,row.alias,p.unit])cell(value);
+      for(const n of [row.quantity,row.price,...(db.permissions.includes("erp_view")?totals||[null,null]:[])]){
+        cell(n==null?"—":money(n)).className="num";
+      }
+      cell(row.active?"사용 중":"사용 중지");
+      cell(new Date(Date.parse(row.created_at)+32400000).toISOString().slice(0,16).replace("T"," ")+
+        " · "+row.revision+"차 · #"+row.actor);
+      if(write){
+        const button=document.createElement("button");
+        button.textContent=row.active?"수정":"다시 사용";
+        button.onclick=()=>edit(row);
+        cell("").append(button);
+      }
+    }
+    list.append(table);
+  }
+  function closeEditor(){
+    editor.hidden=true;
+    editor.replaceChildren();
+    list.hidden=filter.hidden=false;
+    draw();
+  }
+  function edit(original){
+    if(!write||!f.party.value)return;
+    const request=requestKey(),party=f.party.value,side=f.side.value;
+    let current;
+    list.hidden=filter.hidden=true;
+    editor.hidden=false;
+    status.textContent=f.party.selectedOptions[0].text+" · "+kinds[side];
+    editor.innerHTML=select("sku","품목코드 · 품목명",Array.from(products,([id,p])=>
+      [id,p.code+" · "+p.name+" ("+p.unit+")"]),original?.sku_id)+
+      field("alias","전용 별칭","text","",80)+field("qty","기준수량","number",1)+field("price","기준단가 (세액 별도)","number")+
+      `<p data-tip></p><p role="alert"></p><div class="buttons">
+      <button type="button" data-back>목록</button><button type="button" data-stop>사용 중지</button>
+      <button type="submit" class="primary">등록</button></div>`;
+    const e=editor.elements,save=editor.querySelector("[type=submit]"),stop=editor.querySelector("[data-stop]");
+    const error=editor.querySelector("[role=alert]"),tip=editor.querySelector("[data-tip]");
+    e.qty.max=99999999;
+    e.sku.disabled=!!original;
+    function load(){
+      current=items().find(row=>row.sku_id===e.sku.value);
+      const product=products.get(e.sku.value);
+      e.alias.value=current?.alias||product?.name||"";
+      e.qty.value=current?.quantity||1;
+      e.price.value=current?.price||"";
+      stop.hidden=!current?.active;
+      save.disabled=!product;
+      save.textContent=current?(current.active?"수정 저장":"다시 사용"):"등록";
+      tip.textContent=current?"기존 "+current.revision+"차 전용품목입니다. 저장해도 과거 전표는 바뀌지 않습니다.":
+        "전체 품목대장에 등록된 품목을 선택하세요.";
+      error.textContent="";
+    }
+    async function submit(active){
+      if(save.disabled)return;
+      if(!active&&!confirm("이 거래처의 전용품목 사용을 중지할까요? 기존 단가와 전표는 보존됩니다."))return;
+      const data={op:"private_item",request,actor:db.actor,party,side,sku:e.sku.value,active,
+        revision:current?.revision||0,alias:active?e.alias.value:current.alias,
+        qty:active?Number(e.qty.value):current.quantity,price:active?Number(e.price.value):current.price};
+      const controls=editor.querySelectorAll(":enabled");
+      controls.forEach(c=>c.disabled=true);
+      modal.oncancel=event=>event.preventDefault();
+      try{
+        await api(data);
+        modal.close();
+        await refresh(active?"전용품목 저장 완료 · 기존 전표는 유지됩니다.":"전용품목 사용 중지 완료");
+      }catch(err){error.textContent=err.message;}
+      finally{controls.forEach(c=>c.disabled=false);modal.oncancel=null;}
+    }
+    editor.querySelector("[data-back]").onclick=closeEditor;
+    stop.onclick=()=>submit(false);
+    editor.onsubmit=event=>{event.preventDefault();submit(true);};
+    e.sku.onchange=load;
+    load();
+    (original?e.alias:e.sku).focus();
+  }
+  filter.onsubmit=e=>e.preventDefault();
+  filter.oninput=event=>{
+    if(event.target===f.side)setParties("");
+    draw();
+  };
+  if(create)create.onclick=()=>edit(null);
+  filter.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  setParties(view.scope);
+  draw();
+  modal.showModal();
+}
+
 // records is the same posted activity stream used for the journal, including reversal rows.
 export function bookReportRows({books,parties,records},{mode,day,scope="",side="",nonzero=false}){
   const cashView=mode==="cash",directory=mode==="directory",sums=new Map();
@@ -447,7 +600,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
         ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}
-        ${btn("bookSummary",isCash()?"장부 잔액표":"거래처 현황")}${btn("discarded","폐기 초안 조회")}<small>한국 시간 · 원화 · 수기 장부</small></div>
+        ${btn("bookSummary",isCash()?"장부 잔액표":"거래처 현황")}${isCash()?"":btn("privateItems","전용품목대장")}${btn("discarded","폐기 초안 조회")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       ${!isCash()&&canWrite()?'<div class="period">'+btn("purchase","매입")+btn("sale","매출")+
         btn("sale_return","반입 · 매출 반품")+btn("purchase_return","반출 · 매입 반품")+"</div>":""}
       <button class="dueAlert" data-fin="alerts" hidden></button>
@@ -577,6 +730,7 @@ export function ledgerUI({refresh,api,openParty}) {
       ["품목",products.get(r.sku_id)],
       [view.drafts?"확정 시 재고":"재고",!r.book_id&&movement(r,r.factor===-1)],
       ["이전 단가",r.sku_id&&trades.includes(r.kind)&&priceInfo(previousPrice(r),r.price)],
+      ["전용품목",r.private_basis&&"초안 작성 시 전용 수량·단가 적용"],
       ["거래일",r.trade_date],["적요",r.memo],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
       ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
       ["공급가 계산",!r.book_id&&!r.credit_source_id&&money(r.quantity)+" × "+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
@@ -789,6 +943,7 @@ export function ledgerUI({refresh,api,openParty}) {
 
   function open(op,shipment,source) {
     if(op==="history"&&selected)return showEntryHistory(db,api,selected.id);
+    if(op==="privateItems"&&!isCash())return privateItemBook(db,view,api,refresh);
     if(op==="discarded")return discardedPreview(db,api);
     if(op==="bookSummary")return balancePreview(db,all,isCash(),view);
     if(op==="printLedger"&&!isCash())return printLedger();
@@ -913,6 +1068,14 @@ export function ledgerUI({refresh,api,openParty}) {
       if(op==="post"&&r.sku_id&&trades.includes(r.kind)){
         const basis=previousPrice(r);
         if(basis)payload.basis=basis.id;
+        const quote=privateQuote(db.finance.privateItems,r);
+        if(quote||r.private_basis){
+          const current=quote?esc(quote.alias)+" · "+money(quote.quantity)+" × "+money(quote.price)+"원":"사용 중지";
+          const changed=r.private_basis&&r.private_basis!==quote?.id;
+          html+='<p class="'+(changed?"baljuWarning":"priceNote")+'">현재 전용품목　'+current+
+            (changed?"<br>초안 작성 후 조건이 바뀌었습니다. 확정하면 초안의 금액을 그대로 반영합니다.":
+             r.private_basis?" · 초안에 적용됨":" · 비교용")+"</p>";
+        }
         html+='<p class="priceNote">이전 단가　'+esc(priceInfo(basis,r.price))+'</p>';
         if(basis&&basis.price!==r.price)html+='<label class="priceCheck"><input type="checkbox" required name="priceChecked" value="yes">단가 차이를 확인했습니다.</label>';
       }
@@ -1054,6 +1217,27 @@ export function ledgerUI({refresh,api,openParty}) {
         const basis=previousPrice(scope);
         info.className="priceNote";
         info.textContent=values.get("party")?priceInfo(basis,Number(number("price"))):"거래처를 선택하세요.";
+        const quote=!source&&!shipment&&privateQuote(db.finance.privateItems,scope);
+        if(!quote||quote.id!==payload.privateBasis||quote.quantity!==Number(number("qty"))||
+            quote.price!==Number(number("price")))delete payload.privateBasis;
+        if(quote){
+          const use=document.createElement("button");
+          use.type="button";
+          use.textContent=(payload.privateBasis?"전용 적용 중 · ":"전용 수량·단가 적용 · ")+
+            quote.alias+" · "+money(quote.quantity)+" × "+money(quote.price)+"원";
+          use.disabled=!!payload.privateBasis;
+          use.onclick=()=>{
+            const f=form.elements;
+            f.qty.value=quote.quantity;
+            f.price.value=quote.price;
+            f.tax.value="";
+            f.tax.placeholder="이번 세액 입력 · 면세는 0";
+            payload.privateBasis=quote.id;
+            form.oninput();
+            f.tax.focus();
+          };
+          info.append(use);
+        }
         if(basis){
           const use=document.createElement("button");
           use.type="button";use.textContent="이전 단가 적용";

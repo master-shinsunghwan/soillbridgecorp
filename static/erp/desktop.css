@@ -141,6 +141,39 @@
  #finance>.period:has([data-fin=purchase]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  #finance>.period:has([data-fin=purchase]) button{white-space:normal}
 }
+#privateItemBook[open]{display:flex;flex-direction:column;width:min(1160px,96vw)}
+#privateItemBook [hidden]{display:none!important}
+#privateItemBook :is(h2,p){margin:0;padding:12px 14px;overflow-wrap:anywhere}
+#privateItemBook .privateFilter{display:flex;align-items:end;flex-wrap:wrap;gap:8px;background:var(--soft);padding:12px}
+#privateItemBook label{display:grid;grid-template-columns:minmax(0,1fr);flex:1 1 120px;min-width:0;gap:4px;margin:0;font-size:13px}
+#privateItemBook .privateFilter label:is(:nth-child(2),:nth-child(3)){flex:2 1 200px}
+#privateItemBook :is(select,input){width:100%;min-width:0}
+#privateItemBook section{overflow:auto}
+#privateItemBook table{display:table;width:100%;min-width:860px}
+#privateItemBook thead{display:table-header-group}
+#privateItemBook :is(td,th){text-align:left;white-space:normal;overflow-wrap:anywhere;padding:7px}
+#privateItemBook :is(th,.num){white-space:nowrap}
+#privateItemBook .num{text-align:right}
+#privateItemBook .privateEdit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px;overflow:auto;max-width:720px;width:100%;margin:auto}
+#privateItemBook .privateEdit :is(p,.buttons){grid-column:1/-1;padding:4px 0}
+#privateItemBook .privateEdit p:empty{display:none}
+#privateItemBook [role=alert]{color:var(--red);font-weight:600}
+#priceInfo button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+@media screen and (max-width:760px){
+ #privateItemBook[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:none;border-radius:0;display:block}
+ #privateItemBook .privateFilter{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);padding:8px}
+ #privateItemBook .privateFilter label:nth-child(3){grid-row:2;grid-column:2}
+ #privateItemBook .privateFilter label:nth-child(4){grid-row:2;grid-column:1}
+ #privateItemBook .privateFilter [data-new]{grid-row:3;grid-column:2}
+ #privateItemBook .privateFilter [data-close]{grid-row:3;grid-column:1}
+ #privateItemBook .privateEdit{grid-template-columns:minmax(0,1fr)}
+ #privateItemBook .privateEdit .buttons button{flex:1;min-width:80px;padding:7px 4px}
+ #privateItemBook :is(table,tbody){display:block;min-width:0}
+ #privateItemBook thead{display:none}
+ #privateItemBook tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:2px solid var(--control)}
+ #privateItemBook tr td{display:block;min-width:0;text-align:left;white-space:normal;border:0}
+ #privateItemBook td:before{content:attr(data-label);display:block;color:var(--muted);font-size:11px}
+}
 #priceInfo button{display:inline-block;margin-right:6px}
 #priceInfo button:first-of-type{display:block}
 #recentPrice[open]{width:min(700px,96vw);display:flex;flex-direction:column}

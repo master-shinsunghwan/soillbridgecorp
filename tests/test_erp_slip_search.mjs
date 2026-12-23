@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,ledgerRollup,recentPrices} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows} from "../static/erp/reports.js";
+
+{
+  const item={party_id:"s",sku_id:"p",side:"sale",active:true,price:4200};
+  const scope={party_id:"s",sku_id:"p",kind:"sale"};
+  const quotes=[{...item,side:"purchase",price:2000},{...item,party_id:"t"},item];
+  assert.equal(privateQuote(quotes,scope),item);
+  assert.equal(privateQuote(quotes,{...scope,kind:"purchase"}).price,2000);
+  assert.equal(privateQuote(quotes,{...scope,kind:"sale_return"}),null);
+  assert.equal(privateQuote(quotes,{...scope,sku_id:"x"}),null);
+  assert.equal(privateQuote([{...item,active:false}],scope),null);
+  console.log("PASS active private item by exact party, trade side and SKU");
+}
 
 {
   const scope={kind:"sale",sku_id:"item",party_id:"S01",trade_date:"2026-12-23"};

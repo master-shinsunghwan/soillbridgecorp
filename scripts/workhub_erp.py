@@ -12,7 +12,7 @@ DOCUMENT_READ = {"document_list", "document_pdf", "document_zip", "journal_xlsx"
 STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx"}
 LEDGER_READ = {"plan_history", "entry_history", "discarded_list"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement",
-           "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips"}
+           "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips", "private_item"}
 OPERATIONS = {
     **dict.fromkeys(LEDGER_READ, "erp_finance_view"),
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
@@ -49,7 +49,7 @@ def install():
                      "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql",
                      "009_collections.sql", "010_documents.sql", "011_stock_reports.sql", "012_order_import.sql",
                      "013_closing.sql", "014_bank_feed.sql", "015_collection_plan.sql", "016_trade_stock.sql",
-                     "017_return_credit.sql"):
+                     "017_return_credit.sql", "018_private_item.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -85,12 +85,13 @@ def preflight():
         db.execute("SELECT trade_side,manual_stock_id,credit_source_id,credit_amount,return_mode FROM erp.party,erp.ledger_entry LIMIT 0")
         db.execute("SELECT balju_order FROM erp.reservation LIMIT 0")
         db.execute("SELECT b.observed_at,l.descriptor,s.suffix FROM erp.bank_snapshot b,erp.bank_line l,erp.bank_source s LIMIT 0")
-        for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move","stock_report",
+        db.execute("SELECT party_id,side,sku_id,revision,alias,quantity,price,active FROM erp.private_item LIMIT 0")
+        for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move","stock_report","private_item",
                      "cash_book","ledger_entry","statement_revision","payment_terms","collection_plan","party_document","message_preview"):
             perms = db.execute("""SELECT has_table_privilege(%s,'SELECT') AS read,
                 has_table_privilege(%s,'INSERT') AS write,has_table_privilege(%s,'UPDATE') AS modify,
                 has_table_privilege(%s,'DELETE') AS remove""", ("erp."+name,)*4).fetchone()
-            if not perms["read"] or not perms["write"] or perms["remove"] or (
+            if not perms["read"] or not perms["write"] or perms["remove"] or (name=="private_item" and perms["modify"]) or (
                     name in ("sku","stock_hold","reservation","ledger_entry") and not perms["modify"]):
                 raise Invalid("ERP 테이블 권한을 확인하세요. " + name)
         valid = db.execute("""SELECT

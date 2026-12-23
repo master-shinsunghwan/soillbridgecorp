@@ -15,7 +15,7 @@ const route = (text,tab,action="") => `<button data-route="${tab}" data-task="${
 
 export function menus(labels, navigate, refresh) {
   const groups = [
-    ["기초관리",["거래처","parties"],["품목관리 대장","products"],["장부 추가","cash","book"]],
+    ["기초관리",["거래처","parties"],["품목관리 대장","products"],["전용품목대장","ledger","privateItems"],["장부 추가","cash","book"]],
     ["회계관리",["입출내역 관리","journal"],["입출금 장부","cash"],["거래처 원장","ledger"],["폐기 초안 조회","ledger","discarded"],["통장 대조","cash","bank"]],
     ["재무보고",["미수·미지급","ledger","outstanding"],["매입·매출 분석","ledger","profit"]],
     ["회계보고",["정산 대조","ledger","compare"],["거래명세서 대장","ledger","register"],["거래명세서·안내장","ledger","documents"]],

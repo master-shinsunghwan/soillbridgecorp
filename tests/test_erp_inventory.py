@@ -177,7 +177,8 @@ class Inventory(unittest.TestCase):
         for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
                          ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
-                         ("copy_slips", "erp_finance_view")]:
+                         ("copy_slips", "erp_finance_view"), ("private_item", "erp_finance_view"),
+                         ("private_item", "erp_manage")]:
             handler = Mock(path="/api/erp", headers=Message())
             body = json.dumps({"op": op, "actor": 1}).encode()
             handler.headers["Content-Type"] = "application/json"
@@ -924,6 +925,65 @@ class Inventory(unittest.TestCase):
                     self.assertEqual("가상상사" in content,"가상상사" in name)
                     self.assertEqual("다온유통" in content,"다온유통" in name)
                     self.assertEqual("132,000" in content,"다온유통" in name)
+
+    def test_private_item_terms(self):
+        self.assertEqual(erp.OPERATIONS["private_item"], "erp_finance_write")
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        sale, buy = str(uuid4()), str(uuid4())
+        for key, side in ((sale,"sale"),(buy,"purchase")):
+            self.write("party", request=key, name="동명 거래처", code=key[:12], tradeSide=side)
+        parties = {p["code"]:str(p["id"]) for p in self.state()["parties"]}
+        sale, buy = parties[sale[:12].upper()], parties[buy[:12].upper()]
+        data = dict(party=sale, side="sale", sku=sku, revision=0, alias="전용 팬", qty=3, price=1000, active=True)
+        for bad in (dict(sku=str(uuid4())),dict(party=buy),dict(side="purchase"),dict(side="both"),
+                    dict(price=0),dict(qty=True),dict(price=999999999999),dict(active=False),
+                    dict(alias=" "),dict(alias="가"*81),dict(active=1),dict(revision=1)):
+            with self.assertRaises(erp.Invalid):
+                self.write("private_item", **dict(data, **bad))
+        key = str(uuid4())
+        self.write("private_item", request=key, **data)
+        self.assertTrue(self.write("private_item", request=key, **data)["duplicate"])
+        self.write("private_item", **dict(data,party=buy,side="purchase",price=700))
+        for change in ({},dict(revision=1),dict(revision=1,active=False,price=1100)):
+            with self.assertRaises(erp.Invalid):
+                self.write("private_item", **dict(data,**change))
+        terms = dict(party=sale, sku=sku, price=1000, qty=3, tax=300, privateBasis=key)
+        for mismatch in (dict(price=1100),dict(qty=1),dict(party=buy),dict(privateBasis=str(uuid4()))):
+            with self.assertRaises(erp.Invalid):
+                self.entry("sale",False,**dict(terms,**mismatch))
+        voucher = self.entry("sale",**terms)
+        new = dict(data,revision=1,price=1250)
+        self.write("private_item", **new)
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale",False,**terms)
+        disabled = str(uuid4())
+        self.write("private_item",request=disabled,**dict(new,revision=2,active=False))
+        with self.assertRaises(erp.Invalid):
+            self.entry("sale",False,**dict(terms,privateBasis=disabled,price=1250))
+        state = self.ledger_state()
+        rows = {str(p["party_id"]):p for p in state["privateItems"] if str(p["sku_id"])==sku}
+        self.assertFalse(rows[sale]["active"])
+        self.assertEqual(rows[sale]["revision"],3)
+        self.assertEqual(rows[buy]["price"],700)
+        saved = next(e for e in state["entries"] if str(e["id"]) == voucher)
+        self.assertEqual(saved["gross"],3300)
+        self.assertEqual(saved["private_basis"],key)
+        self.write("private_item", **dict(new,revision=3))
+        self.quantity(100,0,0,100)
+
+    def test_private_item_race(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        start = threading.Barrier(2)
+        def save(actor):
+            start.wait(timeout=8)
+            try:
+                self.write("private_item",actor=actor,party=self.part,side="purchase",sku=sku,
+                           revision=0,alias="동시 등록",qty=1,price=actor*500,active=True)
+                return True
+            except erp.Invalid:
+                return False
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(save,[1,2])),1)
 
     def test_collection_plan_revision(self):
         from workhub_ledger import plan_history

@@ -243,6 +243,39 @@ def manual_stock(db, entry, action=None, reverse=False):
         (action,stock,entry["party_id"],qty,delta,blocked,note))
 
 
+def latest_private_item(db, party, side, sku):
+    get(db, "SELECT id FROM erp.sku WHERE id=%s FOR UPDATE", (sku,))
+    return db.execute("""SELECT * FROM erp.private_item
+        WHERE party_id=%s AND side=%s AND sku_id=%s ORDER BY revision DESC LIMIT 1""",
+        (party, side, sku)).fetchone()
+
+
+def save_private_item(db, uid, data):
+    party, sku = ident(data, "party"), ident(data, "sku")
+    side, active = text(data, "side"), data.get("active")
+    if side not in TRADES or type(active) is not bool:
+        raise Invalid("전용품목의 거래 구분과 사용 상태를 확인하세요.")
+    check_side(db, party, side)
+    previous = latest_private_item(db, party, side, sku)
+    version = number(data, "revision", 0)
+    if version != (previous["revision"] if previous else 0):
+        raise Invalid("전용품목이 변경되었습니다. 새로고침 후 다시 확인하세요.")
+    alias, qty, price = text(data, "alias"), number(data), money(data, "price", 1)
+    if qty * price > MAX_AMOUNT:
+        raise Invalid("기준수량과 단가의 곱이 전표 한도를 초과합니다.")
+    if not previous and not active:
+        raise Invalid("신규 전용품목은 사용 상태로 등록하세요.")
+    if previous:
+        same = (alias, qty, price) == (previous["alias"], previous["quantity"], previous["price"])
+        if same and active == previous["active"]:
+            raise Invalid("변경한 내용이 없습니다.")
+        if not active and not same:
+            raise Invalid("사용 중지 시 품목 정보는 유지하세요.")
+    db.execute("""INSERT INTO erp.private_item(id,party_id,side,sku_id,revision,alias,quantity,price,active)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (uid, party, side, sku, version+1, alias, qty, price, active))
+
+
 def draft(db, uid, data, receipt_group=None):
     kind = text(data, "kind")
     if kind not in TRADES | CASH | TARGET.keys():
@@ -270,6 +303,13 @@ def draft(db, uid, data, receipt_group=None):
         "tax": 0 if kind in CASH or kind in USES else money(data, "tax"),
     }
     entry["gross"] = entry["quantity"] * entry["price"] + entry["tax"]
+    if "privateBasis" in data:
+        if kind not in TRADES or not entry["sku_id"] or entry["movement_id"] or "baljuLine" in data:
+            raise Invalid("전용품목은 수기 상품 매입·매출에서 적용하세요.")
+        current = latest_private_item(db, entry["party_id"], kind, entry["sku_id"])
+        if (not current or not current["active"] or current["id"] != ident(data, "privateBasis") or
+                (current["quantity"],current["price"]) != (entry["quantity"],entry["price"])):
+            raise Invalid("전용품목 조건이 달라졌습니다. 새로고침 후 다시 확인하세요.")
     check_date(db, entry, entry["trade_date"])
     entry["bank_ref"] = None
     entry["receipt_group"] = receipt_group
@@ -529,7 +569,9 @@ def apply(db, uid, data, *, stock_allowed=True):
         raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
     if op == "copy_slips":
         return copy_slips(db, uid, data)
-    if op == "collection_plan":
+    if op == "private_item":
+        save_private_item(db, uid, data)
+    elif op == "collection_plan":
         save_plan(db, uid, data)
     elif op == "payment_terms":
         save_terms(db, uid, data)
@@ -723,6 +765,7 @@ def read(db):
                     THEN (e.gross-coalesce(paid.amount,0))::bigint END AS remaining,
                a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
                a.payload->>'separateReason' AS separate_reason,
+               CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
                a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,
                row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id) AS price_order
         FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id
@@ -754,9 +797,12 @@ def read(db):
     products = db.execute("SELECT id,code,name,unit FROM erp.sku ORDER BY code").fetchall()
     revisions = db.execute("""SELECT s.*,a.actor FROM erp.statement_revision s
         JOIN erp.action a ON a.id=s.id ORDER BY s.sale_id,s.revision DESC""").fetchall()
+    private_items = db.execute("""SELECT DISTINCT ON (i.party_id,i.side,i.sku_id)
+        i.*,a.actor,a.created_at FROM erp.private_item i JOIN erp.action a ON a.id=i.id
+        ORDER BY i.party_id,i.side,i.sku_id,i.revision DESC""").fetchall()
     terms = db.execute("""SELECT DISTINCT ON (party_id,side) * FROM erp.payment_terms
                           ORDER BY party_id,side,revision DESC""").fetchall()
     plans = db.execute("""SELECT DISTINCT ON (entry_id) entry_id,revision,planned_on,amount,remaining,pending
                           FROM erp.collection_plan ORDER BY entry_id,revision DESC""").fetchall()
     return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms, "plans": plans,
-            "revisions": revisions}
+            "revisions": revisions, "privateItems": private_items}
