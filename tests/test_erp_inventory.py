@@ -135,6 +135,62 @@ class Inventory(unittest.TestCase):
             self.assertEqual(sum(pool.map(copy, ["본창고", "제2창고"])), 1)
         self.assertEqual(sum(r["code"] == code.upper() for r in self.state()["stock"]), 1)
 
+    def opening_snapshot(self):
+        import workhub_stock
+        with erp.connect() as db:
+            return workhub_stock.read(db, {"op": "opening_history", "stock": self.stock}, None)
+
+    def opening_request(self, desired):
+        balance = self.opening_snapshot()["balance"]
+        return dict(stock=self.stock, desired=desired, note="실사 확인", confirmed=True,
+                    **{k: balance[k] for k in ("opening", "actual", "revision", "available",
+                                               "blocked", "reserved", "held", "safety")})
+
+    def test_opening_reverse_calculation(self):
+        request = self.opening_request(120)
+        self.assertEqual(request["opening"], 0)
+        for change in [dict(desired=100), dict(desired=99), dict(desired=True), dict(note="  "),
+                       dict(confirmed=1), dict(confirmed=False), dict(revision=0), dict(available=90),
+                       dict(opening=2), dict(desired=100000000)]:
+            with self.subTest(change=change), self.assertRaises(erp.Invalid):
+                self.write("opening_adjust", **dict(request, **change))
+        uid = str(uuid4())
+        response = self.write("opening_adjust", request=uid, **request)
+        self.assertEqual((response["opening"], response["actual"]), (20, 120))
+        self.assertTrue(self.write("opening_adjust", request=uid, **request)["duplicate"])
+        self.write("receive", stock=self.stock, qty=10, note="별도 입고")
+        self.write("opening_adjust", actor=2, **self.opening_request(126))
+        self.quantity(126, 0, 0, 126)
+        result = self.opening_snapshot()
+        self.assertEqual(result["balance"]["opening"], 16)
+        self.assertEqual([(r["actor"], r["opening"], r["actual"], r["delta"]) for r in result["changes"]],
+                         [(2, 20, 130, -4), (1, 0, 100, 20)])
+        self.write("reserve", stock=self.stock, party=self.part, line=self.code, qty=120)
+        with self.assertRaisesRegex(erp.Invalid, "홀딩"):
+            self.write("opening_adjust", **self.opening_request(119))
+        self.write("opening_adjust", **self.opening_request(120))
+        self.quantity(120, 0, 120, 0)
+
+    def test_opening_adjustment_race(self):
+        request = self.opening_request(110)
+        gate = threading.Barrier(2)
+
+        def adjust(actor):
+            gate.wait(timeout=10)
+            try:
+                self.write("opening_adjust", actor=actor, **request)
+                return True
+            except erp.Invalid as exc:
+                self.assertIn("변경", str(exc))
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(adjust, [1, 2])), 1)
+        self.write("opening_adjust", **self.opening_request(100))
+        with self.assertRaisesRegex(erp.Invalid, "변경"):
+            self.write("opening_adjust", **request)
+        self.quantity(100, 0, 0, 100)
+
     def test_movement_report(self):
         import workhub_stock
         from io import BytesIO
@@ -256,6 +312,7 @@ class Inventory(unittest.TestCase):
 
         for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
                          ("loss", "erp_view"), ("dispose", "erp_finance_write"),
+                         ("opening_adjust", "erp_view"), ("opening_history", "erp_finance_view"),
                          ("movement_report", "erp_finance_view"), ("movement_xlsx", "erp_finance_view"),
                          ("statement_xlsx", "erp_view"), ("statement_xlsx", "erp_finance_view"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),

@@ -51,7 +51,54 @@ def recipients(db, staff, exclude=None):
             "staff": [dict(u, selected=bool(latest and u["id"] in latest["ids"])) for u in staff]}
 
 
+def opening_balance(db, stock):
+    # Opening balances are explicit adjustments, never inferred from ordinary receipts.
+    return get(db, """SELECT v.id,v.code,v.name,v.unit,v.warehouse,v.actual,v.available,v.blocked,
+            v.held,v.reserved,v.safety,t.opening,t.revision
+        FROM erp.stock v CROSS JOIN LATERAL (
+            SELECT coalesce(sum(m.delta) FILTER (WHERE a.operation='opening_adjust'),0) AS opening,
+                   count(*) AS revision
+            FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id WHERE m.stock_id=v.id
+        ) t WHERE v.id=%s""", (stock,))
+
+
+def opening_history(db, stock):
+    balance = opening_balance(db, stock)
+    changes = db.execute("""SELECT a.actor,a.created_at,m.note,m.delta,
+                (a.payload->>'opening')::bigint AS opening,(a.payload->>'actual')::bigint AS actual
+        FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id
+        WHERE m.stock_id=%s AND a.operation='opening_adjust'
+        ORDER BY (a.payload->>'revision')::bigint DESC LIMIT 200""", (stock,)).fetchall()
+    return {"balance": balance, "changes": changes}
+
+
+def adjust_opening(db, uid, data):
+    stock = ident(data, "stock")
+    desired = number(data, "desired", 0)
+    note = text(data, "note", 180)
+    if data.get("confirmed") is not True:
+        raise Invalid("수정 전후 재고를 확인하세요.")
+    get(db, "SELECT id FROM erp.stock_key WHERE id=%s FOR UPDATE", (stock,))
+    current = opening_balance(db, stock)
+    for key in ("revision", "actual", "opening", "available", "blocked", "reserved", "held", "safety"):
+        if type(data.get(key)) is not int or data[key] != current[key]:
+            raise Invalid("재고 또는 기준이 변경되었습니다. 다시 조회한 뒤 확인하세요.")
+    delta = desired - current["actual"]
+    opening = current["opening"] + delta
+    if not delta:
+        raise Invalid("현재고와 수정현재고가 같습니다.")
+    if not 0 <= opening <= 99_999_999:
+        raise Invalid("수정기초재고는 0~99,999,999 범위여야 합니다. 기존 입고는 기초재고에 포함되지 않습니다.")
+    if delta < 0 and -delta > current["available"]:
+        raise Invalid("홀딩·출고예약·검수 대기·안전재고를 침범할 수 없습니다.")
+    db.execute("""INSERT INTO erp.stock_move(action_id,stock_id,quantity,delta,note)
+                  VALUES (%s,%s,%s,%s,%s)""", (uid, stock, abs(delta), delta, note))
+    return {"saved": True, "opening": opening, "actual": desired}
+
+
 def save(db, uid, data, staff):
+    if data["op"] == "opening_adjust":
+        return adjust_opening(db, uid, data)
     if data["op"] == "stock_recipients":
         ids = data.get("staff")
         if (staff is None or not isinstance(ids, list) or any(type(i) is not int for i in ids)
@@ -237,7 +284,7 @@ def movement_report(db, data):
     if len(moves) > 2000:
         raise Invalid("조회 결과가 2,000건을 넘습니다. 기간 또는 품목을 좁혀 주세요.")
     labels = {"receive": "입고", "ship": "출고", "return": "반품 입고", "loss": "분실", "dispose": "폐기",
-              "transfer": "이동 출고", "transfer_in": "이동 입고"}
+              "transfer": "이동 출고", "transfer_in": "이동 입고", "opening_adjust": "기초재고 수정"}
     headers = ["일시 (한국)", "구분", "창고", "품목코드", "품목명", "실물 증감", "단위", "거래처코드", "거래처명", "비고"]
     rows = [[r["created_at"].astimezone(KST).strftime("%Y-%m-%d %H:%M:%S"),
              labels.get(r["operation"], r["note"]), r["warehouse"], r["code"], r["name"], r["delta"],
@@ -253,6 +300,8 @@ def movement_report(db, data):
 
 
 def read(db, data, staff):
+    if data["op"] == "opening_history":
+        return opening_history(db, ident(data, "stock"))
     if data["op"] in ("movement_report", "movement_xlsx"):
         return movement_report(db, data)
     if data["op"] == "transfer_xlsx":

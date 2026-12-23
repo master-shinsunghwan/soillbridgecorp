@@ -3,6 +3,17 @@ import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,pa
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms} from "../static/erp/reports.js";
 import {rankQuote,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
+import {openingPreview} from "../static/erp/stock.js";
+
+{
+  const balance={opening:20,actual:130,available:10};
+  assert.deepEqual(openingPreview(balance,120),{delta:-10,opening:10,available:0});
+  assert.deepEqual(openingPreview(balance,150),{delta:20,opening:40,available:30});
+  for(const desired of [-1,119,130,0,3.1,NaN,100000000])assert.ok(openingPreview(balance,desired).error);
+  assert.ok(openingPreview({...balance,opening:0},129).error);
+  assert.ok(openingPreview({...balance,available:-1},131).available===0);
+  console.log("PASS opening stock reverse calculation, integer limits and protected balances");
+}
 
 {
   const key=favoriteKey(3,true,"14");

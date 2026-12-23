@@ -403,6 +403,22 @@
 #tradePreview.ioReport :is(input,select){min-width:0;width:100%;margin:0}
 #tradePreview.ioReport .buttons>div{display:flex;flex-wrap:wrap;gap:4px;justify-content:end}
 #tradePreview.ioReport .buttons button{min-width:0}
+#tradePreview.openingStock .buttons{grid-template-columns:1fr auto}
+#tradePreview.openingStock .buttons>div{grid-column:auto;justify-content:flex-end}
+#tradePreview.openingStock form{padding:12px;margin-bottom:10px;background:var(--soft)}
+#tradePreview.openingStock form>div{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-bottom:10px}
+#tradePreview.openingStock .verify{display:flex;align-items:center;gap:6px;line-height:1.6;margin:10px 0}
+#tradePreview.openingStock .verify input{width:19px;height:19px;min-height:0;flex:none}
+#tradePreview.openingStock [data-preview]{font-weight:600;color:var(--green)}
+#tradePreview.openingStock td{overflow-wrap:anywhere;white-space:normal}
+@media screen and (max-width:760px){
+ #tradePreview.openingStock .buttons,#tradePreview.openingStock form>div{grid-template-columns:minmax(0,1fr)}
+ #tradePreview.openingStock .buttons>div,#tradePreview.openingStock td:is(:first-child,:last-child){grid-column:1/-1}
+ #tradePreview.openingStock [type=submit]{width:100%}
+}
+@media print{
+ #tradePreview.openingStock :is([data-editor],[role=status]){display:none!important}
+}
 #tradePreview.movementReport .buttons>div{grid-column:span 2}
 @media screen and (max-width:760px){
  #tradePreview.movementReport .buttons>:is(label:first-child,div){grid-column:1/-1}

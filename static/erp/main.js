@@ -4,7 +4,7 @@ import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSe
 import {rankPreview} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
-import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet} from "./stock.js";
+import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog} from "./stock.js";
 
 const $ = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -24,7 +24,7 @@ const ledger = ledgerUI({refresh,api,openParty:()=>openEntry("party")});
 const tradeLabel=r=>({purchase:"매입처",sale:"매출처"})[r.trade_side]||"기존·미분류";
 const operations = {item_profile:"품목 기본정보",post:"전표 확정",reverse:"전표 취소",party:"거래처 추가",sku:"품목 추가",stock_policy:"재고 기준 설정",receive:"입고 등록",hold:"홀딩 요청",
   transfer:"창고 이동 출고",transfer_in:"창고 이동 입고",
-  loss:"분실",dispose:"폐기",
+  loss:"분실",dispose:"폐기",opening_adjust:"기초재고 수정",
   approve:"홀딩 승인",release:"홀딩 해제",reserve:"주문예약",cancel:"예약 취소",
   ship:"출고 확정",return:"반품 입고",inspect:"양품 전환"};
 const states = {pending:"승인 대기",approved:"확정",expired:"만료",released:"해제",used:"전환 완료"};
@@ -255,7 +255,8 @@ function detail(r) {
       [h.party,h.quantity,h.status==="approved"?h.remaining:0,stamp(h.expires_at),holdLabel(h,states)])) :
       info("이 창고에 유효한 홀딩 요청이 없습니다.");
     desc=`<div class="stockPolicy" data-level="${s.level}"><strong>${levelLabel[s.level]}</strong>
-      목표가용 ${fmt(s.target)} · 권장발주 ${fmt(s.recommended)}${escapeHTML(s.unit)} ${command("stock_policy")}</div>`+desc;
+      목표가용 ${fmt(s.target)} · 권장발주 ${fmt(s.recommended)}${escapeHTML(s.unit)} ${command("stock_policy")}
+      ${button("기초재고 관리",'data-opening="'+s.id+'"')}</div>`+desc;
     if(active==="products"){
       const p=profileOf(r);
       if(p.revision)desc=info(["품목별칭 "+(p.alias||"—"),"브랜드명 "+(p.brand||"—"),
@@ -895,6 +896,7 @@ document.addEventListener("click",e=>{
   }
   if(d.report==="stock"&&db.permissions.includes("erp_view"))stockReport(db);
   if(d.report==="scheduled")openReports(db,api,escapeHTML);
+  if(d.opening&&stockView()&&selected?.id===d.opening)return openingDialog(db,api,d.opening,refresh,escapeHTML);
   if(d.importOrders!==undefined&&active==="orders"&&can("reserve"))orderImport(db,view().warehouse,refresh);
   if(d.signal!==undefined){
     const filter=view().signal===d.signal?"":d.signal;

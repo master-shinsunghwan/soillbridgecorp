@@ -4,6 +4,99 @@ export const levelLabel={empty:"판매 불가",low:"보충 필요",ok:"정상"};
 export const holdLabel=(r,states)=>r.autoReleased?"자동 해제":r.soon?"만료 임박":states[r.status];
 export const signalMatch=(r,key)=>!key||(["soon","recent"].includes(key)?r[key]:r.level===key);
 
+export function openingPreview(balance,desired){
+  if(!Number.isInteger(desired)||desired<0||desired>99999999)return {error:"수정현재고를 0~99,999,999 사이의 정수로 입력하세요."};
+  const delta=desired-balance.actual,opening=balance.opening+delta;
+  if(!delta)return {error:"현재고와 수정현재고가 같습니다."};
+  if(opening<0||opening>99999999)return {error:"수정기초재고가 허용 범위(0~99,999,999)를 벗어납니다."};
+  if(delta<0&&-delta>balance.available)return {error:"홀딩·출고예약·검수 대기·안전재고를 침범할 수 없습니다."};
+  return {delta,opening,available:balance.available+delta};
+}
+
+export function openingDialog(db,api,stock,refresh,esc){
+  if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_view"))return;
+  const modal=document.createElement("dialog"),actor=db.actor;
+  const fmt=n=>n.toLocaleString("ko-KR");
+  modal.id="tradePreview";
+  modal.className="ioReport openingStock";
+  modal.setAttribute("aria-label","기초재고 관리");
+  modal.innerHTML=`<div class="buttons"><strong>기초재고 관리</strong>
+    <div><button data-close>닫기</button><button data-again>다시 조회</button><button data-print disabled>이력 인쇄</button></div>
+    </div><section><h2></h2><p data-balance></p><div data-editor></div><p role="status"></p><div data-history></div></section>`;
+  const find=query=>modal.querySelector(query);
+  const print=find("[data-print]"),close=find("[data-close]"),again=find("[data-again]");
+  const editor=find("[data-editor]"),history=find("[data-history]"),status=find("[role=status]");
+  let saving=false;
+  async function load(){
+    if(saving)return;
+    again.disabled=print.disabled=true;
+    editor.replaceChildren();history.replaceChildren();
+    find("h2").textContent=find("[data-balance]").textContent="";
+    status.textContent="재고와 이력을 조회하고 있습니다.";
+    try{
+      const {balance:b,changes,permissions}=await api({op:"opening_history",actor,stock});
+      if(!modal.open)return;
+      find("h2").textContent=b.code+" · "+b.name+" / "+b.warehouse+" ("+b.unit+")";
+      find("[data-balance]").textContent=`기초재고 ${fmt(b.opening)}　·　현재고 ${fmt(b.actual)}　·　판매가능 ${fmt(b.available)}`;
+      const headers=["수정일자 (한국)","수정자","기초 전","기초 후","현재 전","현재 후","증감","수정 사유"];
+      history.innerHTML=changes.length?`<h3>수정이력 · 최근 200건까지</h3><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead>
+        <tbody>${changes.map(r=>`<tr>${[local(r.created_at),"#"+r.actor,r.opening,r.opening+r.delta,r.actual,r.actual+r.delta,r.delta,r.note]
+          .map((v,i)=>`<td data-label="${headers[i]}">${esc(typeof v==="number"?fmt(v):v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`:
+        "<p>기초재고 수정이력이 없습니다.</p>";
+      status.textContent="";
+      print.disabled=!changes.length;
+      if(permissions.includes("erp_manage"))edit(b);
+    }catch(err){status.textContent=err.message;}
+    finally{again.disabled=false;}
+  }
+  function edit(b){
+    editor.innerHTML=`<form autocomplete="off">
+      <p>수정기초재고 = 기초재고 + (수정현재고 − 현재고)　·　기존 입고는 기초재고에서 제외합니다.</p>
+      <div><label>수정현재고<input name="desired" type="number" min="0" max="99999999" step="1" required></label>
+        <label>수정 사유<input name="note" maxlength="180" required></label></div>
+      <p data-preview aria-live="polite"></p>
+      <label class="verify"><input type="checkbox" name="confirmed" required disabled>이 창고의 재고만 변경합니다. 금액과 원장은 유지됩니다.</label>
+      <button type="submit" class="primary" disabled>재고 수정 확정</button></form>`;
+    const form=find("form"),f=form.elements,submit=find("[type=submit]");
+    let request;
+    form.oninput=e=>{
+      if(saving)return;
+      if(e.target!==f.confirmed){
+        f.confirmed.checked=false;
+        request=null;
+      }
+      const draft=openingPreview(b,f.desired.valueAsNumber);
+      find("[data-preview]").textContent=draft.error||
+        `수정기초재고 ${fmt(draft.opening)}　·　현재고 증감 ${fmt(draft.delta)}　·　수정 후 판매가능 ${fmt(draft.available)}`;
+      f.confirmed.disabled=!!draft.error||!f.note.value.trim();
+      submit.disabled=f.confirmed.disabled||!f.confirmed.checked;
+    };
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(submit.disabled||!f.confirmed.checked||saving)return;
+      request??=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+      const {revision,actual,opening,available,held,reserved,blocked,safety}=b;
+      const payload={op:"opening_adjust",actor,stock,request,revision,actual,opening,available,held,reserved,blocked,safety,
+        desired:f.desired.valueAsNumber,note:f.note.value.trim(),confirmed:true};
+      saving=again.disabled=close.disabled=true;
+      for(const field of form.elements)field.disabled=true;
+      try{
+        await api(payload);
+        modal.close();
+        await refresh("기초재고 수정 완료");
+      }catch(err){
+        status.textContent=err.message+" 다시 조회하여 반영 여부를 확인하세요.";
+      }finally{saving=again.disabled=close.disabled=false;}
+    };
+  }
+  close.onclick=()=>modal.close();
+  again.onclick=load;
+  print.onclick=()=>window.print();
+  modal.oncancel=e=>{if(saving)e.preventDefault();};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);modal.showModal();load();
+}
+
 export async function downloadStockSheet(data){
   const res=await fetch("/api/erp",{method:"POST",headers:{"Content-Type":"application/json","X-Workhub-ERP":"1"},
     body:JSON.stringify(data)});
