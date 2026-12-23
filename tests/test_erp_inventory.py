@@ -88,6 +88,53 @@ class Inventory(unittest.TestCase):
         self.quantity(100, 10, 20, 70)
         return str(self.state()["orders"][0]["id"]), hold
 
+    def test_sku_copy_and_new_warehouse_are_distinct(self):
+        self.reserve()
+        new_code = self.code + "-copy"
+        new = dict(skuMode="copy", sourceStock=self.stock, oldSafety=0,
+                   code=new_code, name="팬 30cm", unit="개", warehouse="본창고", safety=2)
+        shared = dict(skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
+                      code=self.code, name="팬 28cm", unit="개", warehouse="제2창고", safety=0)
+        token = str(uuid4())
+        copied = self.write("sku", request=token, **new)["stock"]
+        self.assertTrue(self.write("sku", request=token, **new)["duplicate"])
+        added = self.write("sku", **shared)["stock"]
+        for invalid in [shared, dict(shared, oldSafety=7, warehouse="제3창고"),
+                        dict(shared, name="변경", warehouse="제3창고"),
+                        dict(shared, skuMode="copy", warehouse="제3창고"),
+                        dict(new, warehouse="제3창고"), dict(new, code="  ")]:
+            with self.assertRaises(erp.Invalid):
+                self.write("sku", **invalid)
+        stock = {str(r["id"]): r for r in self.state()["stock"]}
+        self.assertEqual(stock[copied]["code"], new_code.upper())
+        self.assertEqual(stock[copied]["safety"], 2)
+        self.assertEqual(stock[added]["code"], self.code.upper())
+        for r in (stock[added], stock[copied]):
+            self.assertEqual((r["actual"], r["held"], r["reserved"], r["blocked"]), (0, 0, 0, 0))
+        self.quantity(100, 10, 20, 70)
+        with erp.connect() as db:
+            rows = db.execute("""SELECT sku_id FROM erp.stock_key
+                WHERE id IN (%s,%s,%s)""", (self.stock, added, copied)).fetchall()
+            self.assertEqual(len({r["sku_id"] for r in rows}), 2)
+
+    def test_sku_copy_race_across_warehouses(self):
+        gate = threading.Barrier(2)
+        code = self.code + "-new"
+
+        def copy(warehouse):
+            gate.wait(timeout=10)
+            try:
+                self.write("sku", skuMode="copy", sourceStock=self.stock, oldSafety=0,
+                           code=code, name="팬 30cm", unit="개", warehouse=warehouse, safety=0)
+                return True
+            except erp.Invalid as exc:
+                self.assertIn("이미 등록된 품목코드", str(exc))
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(copy, ["본창고", "제2창고"])), 1)
+        self.assertEqual(sum(r["code"] == code.upper() for r in self.state()["stock"]), 1)
+
     def test_party_sides_manual_trade_and_both_returns(self):
         today = datetime.now(erp.KST).date().isoformat()
         for side in ("purchase", "sale"):

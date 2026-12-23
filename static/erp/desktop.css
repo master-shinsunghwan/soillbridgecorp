@@ -286,6 +286,7 @@
  #tradePreview.ioReport .buttons{display:none!important}
  #tradePreview.ioReport .ioFoot{break-inside:avoid}
 }
+#detail .skuTools{display:flex;gap:6px;padding:5px 10px;justify-content:flex-end;border-bottom:1px solid var(--line)}
 #dayPick{color:var(--green);font-weight:700}
 .ledgerPicker .pickerFields{display:flex;gap:12px;padding:12px}
 .ledgerPicker .pickerFields label{display:block;min-width:0;flex:1;margin:0}

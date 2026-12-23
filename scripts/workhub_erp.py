@@ -207,6 +207,36 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
                    (text(data, "code", 32).upper(), text(data, "name"), side))
         return {"saved": True}
     if op == "sku":
+        if "skuMode" in data:
+            # Copy creates a new SKU, while an extra warehouse shares the same
+            # identity and safety policy. Neither operation moves any stock.
+            mode = data["skuMode"]
+            if mode not in ("copy", "warehouse"):
+                raise Invalid("품목 등록 방식을 확인하세요.")
+            source = get(db, """SELECT s.id,s.code,s.name,s.unit,s.safety FROM erp.sku s
+                JOIN erp.stock_key k ON s.id=k.sku_id WHERE k.id=%s FOR UPDATE OF s""",
+                (ident(data, "sourceStock"),))
+            if number(data, "oldSafety", 0) != source["safety"]:
+                raise Invalid("기준 품목의 안전재고가 변경되었습니다. 다시 조회하세요.")
+            code, name = text(data, "code", 32).upper(), text(data, "name")
+            unit, safety = text(data, "unit", 10), number(data, "safety", 0)
+            warehouse = text(data, "warehouse", 40)
+            if mode == "copy":
+                product = db.execute("""INSERT INTO erp.sku(code,name,unit,safety)
+                    VALUES (%s,%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id""",
+                    (code, name, unit, safety)).fetchone()
+                if not product:
+                    raise Invalid("이미 등록된 품목코드입니다. 복사할 새 코드를 입력하세요.")
+            else:
+                if (code, name, unit, safety) != tuple(source[k] for k in ("code","name","unit","safety")):
+                    raise Invalid("창고를 추가할 때 기존 품목 정보는 변경할 수 없습니다.")
+                product = source
+            created = db.execute("""INSERT INTO erp.stock_key(sku_id,warehouse)
+                VALUES (%s,%s) ON CONFLICT(sku_id,warehouse) DO NOTHING RETURNING id""",
+                (product["id"], warehouse)).fetchone()
+            if not created:
+                raise Invalid("이 품목이 등록된 창고입니다. 다른 창고를 입력하세요.")
+            return {"saved": True, "stock": str(created["id"])}
         product = get(db, """
             INSERT INTO erp.sku(code,name,unit,safety) VALUES (%s,%s,%s,%s)
             ON CONFLICT(code) DO UPDATE SET code=excluded.code
