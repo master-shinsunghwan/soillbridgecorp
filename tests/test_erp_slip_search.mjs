@@ -504,6 +504,16 @@ assert.equal(cashIn.length,1);
 assert.equal(cashIn[0].incoming,1500n);
 assert.equal(cashIn[0].entry.factor,-1);
 console.log("PASS journal print selection, same-ID reversal, draft exclusion, cash direction");
+{
+  const products=new Map([["a",{code:"A2",category:10,brand:"다"}],["b",{code:"A10",category:2,brand:"나"}],
+    ["c",{code:"A3",category:2,brand:"다"}]]);
+  const sample=["d","a","b","c"].map(sku_id=>({...line,sku_id}));
+  const ordered=order=>journalReportRows(sample,products,{order}).map(r=>r.entry.sku_id);
+  assert.deepEqual(ordered("category"),["c","b","a","d"]);
+  assert.deepEqual(ordered("brand"),["b","a","c","d"]);
+  assert.deepEqual(ordered(""),["d","a","b","c"]);
+  console.log("PASS journal group and brand ordering, numeric SKU tie-break, missing profiles last");
+}
 const due={...item,remaining:6200};
 const lines=[due,returned];
 assert.deepEqual(statementOptions(due,lines,[],false),{bill:6200,logistics:8});
