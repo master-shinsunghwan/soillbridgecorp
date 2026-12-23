@@ -280,10 +280,16 @@
  #tradePreview.ioReport tr [data-label="공급가액"]{grid-column:1}
  #tradePreview.ioReport td:before{content:attr(data-label);display:block;font-size:11px;font-weight:400;color:var(--muted)}
  #tradePreview.ioReport .ioFoot td[data-label="거래처 · 코드"]:before{display:none}
+ #tradePreview.bookSummary .ioFoot td:first-child{grid-column:1/-1}
+ #tradePreview.bookSummary .ioFoot td:first-child:before{display:none}
+ #tradePreview.bookSummary .ioFoot tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #tradePreview.ledgerSummary tr :is([data-label="품목 · 적요"],[data-label="품목"]){grid-column:1/-1}
  #tradePreview.ioReport .ioFoot td[data-label="전표번호"]:before{content:"건수"}
 }
 @media print{
  #tradePreview.ioReport .buttons{display:none!important}
+ #tradePreview:is(.bookSummary,.ledgerSummary) h2{color:black;background:white;padding:0 0 8px}
+ #tradePreview.bookSummary .ioFoot td{border-top:1pt solid #222}
  #tradePreview.ioReport .ioFoot{break-inside:avoid}
 }
 #detail .skuTools{display:flex;gap:6px;padding:5px 10px;justify-content:flex-end;border-bottom:1px solid var(--line)}

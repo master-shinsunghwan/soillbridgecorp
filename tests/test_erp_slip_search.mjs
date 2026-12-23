@@ -1,7 +1,31 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances} from "../static/erp/desktop.js";
-import {copyableSlip} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,ledgerRollup} from "../static/erp/ledger.js";
 import {statementOptions} from "../static/erp/reports.js";
+
+{
+  const parties=[{id:"a",code:"S1",name:"동명",trade_side:"sale"},{id:"b",code:"P1",name:"동명",trade_side:"purchase"},
+    {id:"c",code:"S2",name:"잔액 없음",trade_side:"sale"}];
+  const books=[{id:"k",name:"금고",opening_date:"2026-01-01",opening:"9007199254740993"},
+    {id:"z",name:"새 장부",opening_date:"2026-01-03",opening:100}];
+  const records=[
+    {party_id:"a",kind:"sale",ar:100,ap:0,cash:0,gross:100,effective_on:"2026-01-01"},
+    {party_id:"b",kind:"purchase",ar:0,ap:80,cash:0,gross:80,effective_on:"2026-01-01"},
+    {party_id:"a",kind:"receipt",book_id:"k",cash:40,ar:-40,ap:0,gross:40,effective_on:"2026-01-02"},
+    {party_id:"a",kind:"receipt",book_id:"k",cash:-40,ar:40,ap:0,gross:40,factor:-1,effective_on:"2026-01-03"}];
+  const report=(mode,extra={})=>bookReportRows({books,parties,records},{mode,day:"2026-01-02",...extra});
+  assert.deepEqual(report("cash").rows,[["금고","2026-01-01",9007199254740993n,40n,0n,9007199254741033n]]);
+  assert.deepEqual(report("cash",{day:"2026-01-03"}).totals,[9007199254741093n,40n,40n,9007199254741093n]);
+  assert.deepEqual(report("cash",{scope:"z"}).rows,[]);
+  assert.deepEqual(report("party",{nonzero:true}).totals,[60n,80n]);
+  assert.equal(report("party",{nonzero:true}).rows.length,2);
+  assert.deepEqual(report("party",{scope:"a",day:"2026-01-03"}).totals,[100n,0n]);
+  assert.deepEqual(report("directory",{side:"purchase"}).rows,[["P1","동명","매입처"]]);
+  assert.deepEqual(report("directory",{side:"sale",scope:"b"}).rows,[]);
+  assert.deepEqual(ledgerRollup(records,"running").at(-1),["2026-01-03",100n,80n]);
+  assert.deepEqual(ledgerRollup(records,"type").at(-1),["수금",2,0n,0n,0n]);
+  console.log("PASS as-of book balances, separated party lists, sign, category and cumulative movement");
+}
 
 {
   const totals=partyBalances({

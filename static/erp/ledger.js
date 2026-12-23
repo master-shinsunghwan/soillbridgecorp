@@ -44,6 +44,121 @@ export function copyableSlip(r,cashView){
 }
 const requestKey=()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
 
+// records is the same posted activity stream used for the journal, including reversal rows.
+export function bookReportRows({books,parties,records},{mode,day,scope="",side="",nonzero=false}){
+  const cashView=mode==="cash",directory=mode==="directory",sums=new Map();
+  if(!directory){
+    for(const r of records){
+      const id=cashView?r.book_id:r.party_id;
+      if(!id||r.effective_on>day)continue;
+      const pair=sums.get(id)||[0n,0n];
+      if(cashView){
+        const change=BigInt(r.cash);
+        if(change>=0n)pair[0]+=change;
+        else pair[1]-=change;
+      }else{
+        pair[0]+=BigInt(r.ar);
+        pair[1]+=BigInt(r.ap);
+      }
+      sums.set(id,pair);
+    }
+  }
+  const columns=cashView?["장부명","개설일","기초잔액","입금 합계","출금 합계","장부 잔액"]:
+    ["거래처코드","거래처명","거래 구분",...(directory?[]:["외상미수금","외상미지급금"])];
+  const totals=Array(cashView?4:directory?0:2).fill(0n),rows=[];
+  for(const p of cashView?books:parties){
+    if(scope&&scope!==p.id)continue;
+    const [a,b]=sums.get(p.id)||[0n,0n];
+    if(cashView){
+      if(p.opening_date>day)continue;
+      const opening=BigInt(p.opening),balance=opening+a-b;
+      if(nonzero&&balance===0n)continue;
+      rows.push([p.name,p.opening_date,opening,a,b,balance]);
+    }else{
+      if(side&&side!==(p.trade_side||"legacy"))continue;
+      if(!directory&&nonzero&&a===0n&&b===0n)continue;
+      rows.push([p.code,p.name,({purchase:"매입처",sale:"매출처"})[p.trade_side]||"기존·미분류",...(directory?[]:[a,b])]);
+    }
+    const row=rows.at(-1);
+    totals.forEach((_,i)=>{totals[i]+=row[row.length-totals.length+i];});
+  }
+  return {columns,rows,totals};
+}
+
+export function ledgerRollup(records,mode){
+  const groups=new Map();
+  for(const r of records){
+    const type=mode==="type";
+    const key=type?kinds[r.kind]+(r.cost_type?" · "+costs[r.cost_type]:""):r.effective_on;
+    const values=groups.get(key)||(type?[0,0n,0n,0n]:[0n,0n]);
+    if(type){
+      values[0]++;
+      values[1]+=BigInt(sign(r))*BigInt(r.gross);
+    }
+    values[values.length-2]+=BigInt(r.ar);
+    values[values.length-1]+=BigInt(r.ap);
+    groups.set(key,values);
+  }
+  if(mode==="type")return Array.from(groups,([label,values])=>[label,...values]);
+  let ar=0n,ap=0n;
+  return [...groups.keys()].sort().map(day=>{
+    const changes=groups.get(day);
+    ar+=changes[0];ap+=changes[1];
+    return [day,ar,ap];
+  });
+}
+
+function reportRow(values,columns){
+  return "<tr>"+values.map((v,i)=>`<td data-label="${esc(columns[i])}">${esc(typeof v==="bigint"?money(v):v)}</td>`).join("")+"</tr>";
+}
+
+function balancePreview(db,records,cashView,view){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="tradePreview";
+  modal.className="ioReport bookSummary";
+  modal.setAttribute("aria-label",cashView?"입출금 장부 잔액":"거래처 현황 인쇄");
+  const today=kstDate(),list=cashView?db.finance.books:db.parties;
+  const choices=list.map(p=>[p.id,cashView?p.name:partyLabel(p)]);
+  modal.innerHTML=`<form class="buttons">
+    <label>보고서<select name="mode">${cashView?'<option value="cash">입출금 장부 잔액</option>':
+      '<option value="party">거래처 미수·미지급</option><option value="directory">거래처 명단</option>'}</select></label>
+    <label>조회 대상<select name="scope"><option value="">${cashView?"전체 장부":"전체 거래처"}</option>${opts(choices,view.scope)}</select></label>
+    <label>기준일<input name="day" type="date" required max="${today}" value="${view.to&&view.to<today?esc(view.to):today}"></label>
+    ${cashView?"":'<label>구분<select name="side"><option value="">전체 구분</option><option value="purchase">매입처</option><option value="sale">매출처</option><option value="legacy">기존·미분류</option></select></label>'}
+    <label>잔액 표시<select name="filter"><option value="all">전체 표시</option><option value="nonzero">잔액 있는 장부만</option></select></label>
+    <div><button type="button" data-close>닫기</button><button class="primary" type="submit">인쇄</button></div>
+  </form><section></section>`;
+  document.body.append(modal);
+  const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
+  const print=form.querySelector("[type=submit]");
+  function draw(){
+    const directory=f.mode.value==="directory";
+    f.day.disabled=f.filter.disabled=directory;
+    print.disabled=true;
+    if(!directory&&!f.day.validity.valid){
+      body.textContent="오늘까지의 기준일을 선택하세요.";return;
+    }
+    const {columns,rows,totals}=bookReportRows({books:db.finance.books,parties:db.parties,records},{
+      mode:f.mode.value,scope:f.scope.value,day:f.day.value,side:f.side?.value,nonzero:f.filter.value==="nonzero"
+    });
+    const note=directory?"현재 등록된 거래처":f.day.value+"까지 확정된 전체 거래 기준 · 원 · 전표 검색 조건 제외"+
+      (cashView?" · 개설 전 장부 제외":"");
+    body.innerHTML=`<h2>${esc(f.mode.selectedOptions[0].text)}</h2><p>소일브릿지　·　${esc(note)}　·　${rows.length}건</p>`;
+    if(!rows.length){body.insertAdjacentHTML("beforeend","<p>조건에 맞는 자료가 없습니다.</p>");return;}
+    const sum=totals.length?'<tbody class="ioFoot">'+reportRow(["합계",...Array(columns.length-totals.length-1).fill(""),...totals],columns)+"</tbody>":"";
+    body.insertAdjacentHTML("beforeend",`<div><table><thead><tr>${columns.map(h=>"<th>"+esc(h)+"</th>").join("")}</tr></thead>
+      <tbody>${rows.map(row=>reportRow(row,columns)).join("")}</tbody>${sum}</table></div>`);
+    print.disabled=false;
+  }
+  form.oninput=draw;
+  form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};
+  form.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  draw();
+  modal.showModal();
+}
+
 export function ledgerUI({refresh,api,openParty}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products;
@@ -123,7 +238,8 @@ export function ledgerUI({refresh,api,openParty}) {
       </div>
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
-        ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}<small>한국 시간 · 원화 · 수기 장부</small></div>
+        ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}
+        ${btn("bookSummary",isCash()?"장부 잔액표":"거래처 현황")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       ${!isCash()&&canWrite()?'<div class="period">'+btn("purchase","매입")+btn("sale","매출")+
         btn("sale_return","반입 · 매출 반품")+btn("purchase_return","반출 · 매입 반품")+"</div>":""}
       <button class="dueAlert" data-fin="alerts" hidden></button>
@@ -335,26 +451,42 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     const preview=document.createElement("dialog");
     preview.id="tradePreview";
+    preview.className="ioReport ledgerSummary";
     preview.setAttribute("aria-label","거래처원장 인쇄 미리보기");
-    preview.innerHTML='<div class="buttons"><select aria-label="인쇄 양식">'+
-      opts([["detail","자세히"],["simple","간단히"],["day","일계"],["month","월계"],["item","품목별 거래집계"]],"detail")+
-      '</select><button>닫기</button><button class="primary">인쇄</button></div><section></section>';
+    preview.innerHTML='<div class="buttons"><label>인쇄 양식<select aria-label="인쇄 양식">'+
+      opts([["detail","자세히"],["simple","간단히"],["day","일계"],["month","월계"],["running","누계"],
+        ["type","거래구분 합계"],["item","품목별 거래집계"]],"detail")+
+      '</select></label><label>적요 표시<select name="memoMode"><option value="fallback">품목이 없을 때만</option>'+
+      '<option value="both">품목과 적요 한 줄</option><option value="hide">적요 제외</option></select></label>'+
+      '<div><button>닫기</button><button class="primary">인쇄</button></div></div><section></section>';
     document.body.append(preview);
     const pick=preview.querySelector("select"),body=preview.querySelector("section");
     const current=[...rows].reverse();
     const title=db.parties.find(p=>p.id===view.scope);
-    const row=(values,head=false)=>"<tr>"+values.map(v=>head?"<th>"+esc(v)+"</th>":"<td>"+esc(v)+"</td>").join("")+"</tr>";
+    const memoMode=preview.querySelector('[name="memoMode"]');
     function draw(){
       const mode=pick.value,item=mode==="item",detail=mode==="detail",simple=mode==="simple";
+      memoMode.disabled=!detail;
       const data=item?current.filter(r=>products.has(r.sku_id)):current;
+      preview.querySelector(".primary").disabled=!data.length;
       const totals=data.reduce((t,r)=>[t[0]+BigInt(r.ar),t[1]+BigInt(r.ap)],[0n,0n]);
       let columns,lines=[];
+      const row=values=>reportRow(values,columns);
       if(detail||simple){
-        columns=["일자","거래처 · 코드","전표번호","구분",...(detail?["품목 · 적요","수량","단가","세액"]:[]),"전표액","미수 증감","미지급 증감"];
+        const description=r=>{
+          const itemName=products.get(r.sku_id);
+          if(memoMode.value==="hide")return itemName||"";
+          return memoMode.value==="both"?[itemName,r.memo].filter(Boolean).join(" / "):itemName||r.memo;
+        };
+        columns=["일자","거래처 · 코드","전표번호","구분",...(detail?[memoMode.value==="hide"?"품목":"품목 · 적요","수량","단가","세액"]:[]),"전표액","미수 증감","미지급 증감"];
         lines=data.map(r=>row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),
-          ...(detail?[products.get(r.sku_id)||r.memo,r.book_id||r.credit_source_id?"":money(r.quantity*sign(r)),
+          ...(detail?[description(r),r.book_id||r.credit_source_id?"":money(r.quantity*sign(r)),
             r.book_id||r.credit_source_id?"":money(r.price),r.book_id||r.credit_source_id?"":money(r.tax*sign(r))]:[]),
           money(sign(r)*r.gross),money(r.ar),money(r.ap)]));
+      }else if(mode==="type"||mode==="running"){
+        columns=mode==="type"?["거래구분","전표 수","전표액 (취소 차감)","미수 증감","미지급 증감"]:
+          ["일자","누적 미수 증감","누적 미지급 증감"];
+        lines=ledgerRollup(data,mode).map(row);
       }else{
         columns=[item?"품목":mode==="day"?"일자":"월",...(item?["순매입 수량","순매출 수량"]:[]),"미수 증감","미지급 증감"];
         const groups=new Map();
@@ -370,10 +502,12 @@ export function ledgerUI({refresh,api,openParty}) {
       body.innerHTML="<h2>거래처원장 · "+esc(pick.selectedOptions[0].text)+"</h2><p>"+
         esc(title?partyLabel(title):"전체 거래처")+"　"+esc(view.from||current[0].effective_on)+" ~ "+
         esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+data.length+"건 · 원"+
-        (item?" · 품목코드가 있는 전표만 집계":"")+"</p><div><table><thead>"+row(columns,true)+
+        (item?" · 품목코드가 있는 전표만 집계":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
+        "</p><div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
         "</thead><tbody>"+lines.join("")+"</tbody></table></div><p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>";
     }
     pick.onchange=draw;
+    memoMode.onchange=draw;
     preview.querySelector("button").onclick=()=>preview.close();
     preview.querySelector(".primary").onclick=()=>window.print();
     preview.onclose=()=>preview.remove();
@@ -445,6 +579,7 @@ export function ledgerUI({refresh,api,openParty}) {
   }
 
   function open(op,shipment,source) {
+    if(op==="bookSummary")return balancePreview(db,all,isCash(),view);
     if(op==="printLedger"&&!isCash())return printLedger();
     if(op==="printCash"&&isCash()){
       if(view.drafts||!rows.length){
