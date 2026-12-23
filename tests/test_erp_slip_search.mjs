@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {slipIndex,findSlips} from "../static/erp/desktop.js";
+import {slipIndex,findSlips,itemSlipTotals} from "../static/erp/desktop.js";
 import {copyableSlip} from "../static/erp/ledger.js";
 const sale={id:"s",kind:"sale",party:"검증 업체",party_code:"S-01",reference:"TEST-01",memo:"주문 확인",gross:11000,sku_id:"p"};
 const finance={
@@ -35,3 +35,23 @@ const expense={state:"posted",kind:"expense",book_id:"cash"};
 assert.equal(copyableSlip(expense,true),true);
 assert.equal(copyableSlip({...expense,bank_ref:"BANK"},true),false);
 console.log("PASS copy eligibility for posted manual vouchers and exclusions");
+const item={...posted,quantity:10,tax:1000,unit:"개"};
+const returned={...item,kind:"sale_return",quantity:2,gross:2200,tax:200};
+const purchase={...item,kind:"purchase",unit:"박스",quantity:5,tax:500,gross:5500};
+const items=[item,returned,purchase,{...returned,kind:"purchase_return",quantity:1,unit:"박스"},
+  {...item,quantity:1,unit:"세트",tax:0,gross:3000,manual_stock_id:null},
+  {...item,state:"draft"},{...item,sku_id:null},{...item,kind:"receipt"},{...item,cost_type:"shipping"}];
+const summary=itemSlipTotals(items);
+assert.equal(summary.count,5);
+assert.deepEqual([...summary.sales.quantities],[["개",8n],["세트",1n]]);
+assert.equal(summary.groups.get("sale_return").net,-2000n);
+assert.deepEqual([summary.sales.net,summary.sales.tax,summary.sales.gross],[11000n,800n,11800n]);
+assert.deepEqual([summary.purchases.net,summary.purchases.tax,summary.purchases.gross],[3000n,300n,3300n]);
+const restored=itemSlipTotals([item,returned,{...returned,factor:-1}]);
+assert.equal(restored.sales.quantities.get("개"),10n);
+assert.equal(restored.sales.tax,1000n);
+const canceled=itemSlipTotals([item,{...item,factor:-1}]);
+assert.equal(canceled.sales.gross,0n);
+assert.equal(canceled.sales.net,0n);
+assert.equal(itemSlipTotals(Array(10000).fill({...item,gross:999999999999})).sales.gross,9999999999990000n);
+console.log("PASS SKU totals, mixed units, VAT, book-only entries, returns, reversals and large totals");

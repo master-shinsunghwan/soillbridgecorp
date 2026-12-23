@@ -165,6 +165,29 @@
 #slipSearch input,#slipSearch select{padding:5px}
 #slipSearch .buttons{padding:7px 12px;display:flex;justify-content:flex-end}
 #slipSearch p{padding:8px 12px;margin:0;color:var(--green);background:var(--selected)}
+#slipSearch .ioScope{display:block;padding:8px 12px 0;word-break:keep-all}
+#slipSearch .ioStats :is(summary,small){word-break:keep-all}
+#slipSearch .ioStats{font-variant-numeric:tabular-nums;border-bottom:1px solid var(--control)}
+#slipSearch .ioStats summary{cursor:pointer;font-weight:600;padding:9px 12px;color:var(--green);background:var(--soft);overflow-wrap:anywhere}
+#slipSearch .ioSheet small{display:block;padding:6px 12px}
+#slipSearch .ioLine{display:grid;grid-template-columns:1fr .75fr 1.6fr repeat(3,1.5fr);border-top:1px solid var(--line)}
+#slipSearch .ioLine span{text-align:right;padding:4px 10px;overflow-wrap:anywhere}
+#slipSearch .ioLine span:first-child{text-align:left}
+#slipSearch .ioHead{background:var(--soft)}
+#slipSearch .ioTotal{background:var(--selected);font-weight:600;color:var(--green)}
+@media screen and (max-width:760px){
+ #slipSearch .ioLine{grid-template-columns:repeat(3,minmax(0,1fr));padding:6px}
+ #slipSearch .ioLine span{padding:2px 4px;font-size:13px}
+ #slipSearch .ioLine span:nth-child(4){text-align:left}
+ #slipSearch .ioLine span::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;font-weight:400}
+ #slipSearch .ioHead{display:none}
+}
+@media print{
+ #slipSearch .ioStats{break-inside:avoid;font-size:9pt}
+ #slipSearch .ioStats:not([open]){display:none}
+ #slipSearch .ioStats summary{list-style:none}
+ #slipSearch .ioLine span{padding:2px}
+}
 #slipSearch section{overflow:auto;max-height:46dvh}
 #slipSearch td:nth-child(n+6):not(:nth-child(8)){text-align:right}
 #slipSearch td button{color:var(--green);text-decoration:underline;min-width:0}

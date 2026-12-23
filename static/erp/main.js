@@ -316,6 +316,7 @@ function draw(){
       <input type="date" id="moveTo" aria-label="수불 종료일" value="${v.to||""}">`);
     $("moveFrom").onchange=e=>{v.from=e.target.value;if(v.period==="1"||v.period==="0"){v.period="1";v.to=v.from;}draw();};
     $("moveTo").onchange=e=>{v.to=e.target.value;v.period="2";draw();};
+    if(db.finance)$("commands").insertAdjacentHTML("beforeend",button("입출구분별 집계","data-slip-find"));
   }
   $("commands").insertAdjacentHTML("beforeend",button("초기화","data-reset-list"));
   $("list").innerHTML=table(headers,rows,true)+(records.length?'<div class="cards">'+records.map(card).join("")+"</div>":
@@ -477,7 +478,8 @@ document.addEventListener("click",e=>{
     slipSearch(db,r=>{
       go(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger");
       ledger.focusEntry(r.id,r.factor);
-    },origin==="products"?item(selected).code:"");
+      },origin==="products"?item(selected).code:origin==="moves"?stockById.get(view().exactStock)?.code||"":"",
+        origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty}:null);
     return;
   }
   if(d.ship||d.bill){
