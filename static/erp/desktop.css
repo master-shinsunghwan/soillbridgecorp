@@ -392,6 +392,11 @@
 #tradePreview.ioReport :is(input,select){min-width:0;width:100%;margin:0}
 #tradePreview.ioReport .buttons>div{display:flex;flex-wrap:wrap;gap:4px;justify-content:end}
 #tradePreview.ioReport .buttons button{min-width:0}
+#tradePreview.movementReport .buttons>div{grid-column:span 2}
+@media screen and (max-width:760px){
+ #tradePreview.movementReport .buttons>:is(label:first-child,div){grid-column:1/-1}
+ #tradePreview.movementReport tr :is([data-label="일시 (한국)"],[data-label="비고"]){grid-column:1/-1}
+}
 #tradePreview.ioReport :is(h2,p){margin:0 0 8px;word-break:keep-all}
 #tradePreview.ioReport .ioFoot td{color:var(--green);background:var(--selected);font-weight:600}
 #tradePreview.ioReport :is(td,th):nth-child(-n+3){text-align:left}

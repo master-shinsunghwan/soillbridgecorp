@@ -135,6 +135,39 @@ class Inventory(unittest.TestCase):
             self.assertEqual(sum(pool.map(copy, ["본창고", "제2창고"])), 1)
         self.assertEqual(sum(r["code"] == code.upper() for r in self.state()["stock"]), 1)
 
+    def test_movement_report(self):
+        import workhub_stock
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        day = datetime.now(erp.KST).date().isoformat()
+        params = {"op": "movement_report", "from": day, "to": day, "code": self.code.upper(), "scope": "all"}
+
+        def report(**values):
+            with erp.connect() as db:
+                return workhub_stock.read(db, dict(params, **values), None)
+
+        before = report()
+        self.assertEqual(len(before["rows"]), 1)
+        self.write("loss", stock=self.stock, qty=4, note="=1+2%실사", confirmed=True, date=day,
+                   bucket="available", actual=100, blocked=0, available=100)
+        with self.assertRaises(erp.Invalid):
+            report(op="movement_xlsx", revision=before["revision"])
+        self.assertEqual([r[5] for r in report()["rows"]], [100, -4])
+        loss = report(scope="losses")
+        self.assertEqual(report(note="%")["rows"], loss["rows"])
+        self.assertEqual(report(scope="out")["rows"], loss["rows"])
+        self.assertEqual(report(warehouse="다른창고")["rows"], [])
+        self.assertEqual(report(party=self.code.upper())["rows"], [])
+        for change in [dict(scope="sale"), {"from": "2000-01-01"}, {"to": "2024-02-30"}]:
+            with self.assertRaises(erp.Invalid):
+                report(**change)
+        raw, _ = report(op="movement_xlsx", scope="losses", revision=loss["revision"])
+        sheet = load_workbook(BytesIO(raw)).active
+        self.assertEqual(sheet["F2"].value, -4)
+        self.assertEqual(sheet["J2"].data_type, "s")
+        self.assertEqual(sheet["J2"].value, "=1+2%실사")
+
     def test_write_off(self):
         order, _ = self.reserve()
         self.write("ship", stock=self.stock, order=order, qty=8)
@@ -223,6 +256,7 @@ class Inventory(unittest.TestCase):
 
         for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
                          ("loss", "erp_view"), ("dispose", "erp_finance_write"),
+                         ("movement_report", "erp_finance_view"), ("movement_xlsx", "erp_finance_view"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
                          ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
                          ("party_info", "erp_view"), ("party_profile", "erp_finance_view"),

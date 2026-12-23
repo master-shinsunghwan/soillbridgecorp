@@ -1,4 +1,6 @@
 """Inventory alerts, staff-only report previews and opt-in KST snapshots."""
+import hashlib
+import json
 import logging
 import os
 import threading
@@ -164,21 +166,27 @@ def transfer_workbook(db, data):
         JOIN erp.sku s ON s.id=src.sku_id ORDER BY request.seq""", (keys,)).fetchall()
     if len(rows) != len(keys):
         raise Invalid("이동 자료를 다시 조회하세요.")
+    return movement_sheet("창고이동내역", ["이동일자 (한국)", "기존창고", "이동창고", "품목코드", "품목명", "수량", "단위"],
+                          [23, 20, 20, 21, 36, 14, 10], [
+                              [r["created_at"].astimezone(KST).replace(tzinfo=None), r["origin"],
+                               r["destination"], r["code"], r["name"], r["quantity"], r["unit"]] for r in rows])
+
+
+def movement_sheet(title, headers, widths, rows):
     book = Workbook()
     sheet = book.active
-    sheet.title = "창고이동내역"
+    sheet.title = title
     sheet.freeze_panes = "D2"
     sheet.print_title_rows = "1:1"
     sheet.sheet_view.showGridLines = False
     sheet.page_setup.orientation = "landscape"
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
     sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
-    sheet.append(["이동일자 (한국)", "기존창고", "이동창고", "품목코드", "품목명", "수량", "단위"])
+    sheet.append(headers)
     for row in rows:
-        sheet.append([row["created_at"].astimezone(KST).replace(tzinfo=None), row["origin"],
-                      row["destination"], row["code"], row["name"], row["quantity"], row["unit"]])
+        sheet.append(row)
     sheet.auto_filter.ref = sheet.dimensions
-    for i, width in enumerate([23, 20, 20, 21, 36, 14, 10], 1):
+    for i, width in enumerate(widths, 1):
         sheet.column_dimensions[get_column_letter(i)].width = width
     for i, cells in enumerate(sheet, 1):
         sheet.row_dimensions[i].height = 26 if i == 1 else 35
@@ -193,10 +201,60 @@ def transfer_workbook(db, data):
             cells[5].number_format = "#,##0"
     buf = BytesIO()
     book.save(buf)
-    return buf.getvalue(), f"소일브릿지_창고이동내역_{datetime.now(KST):%Y%m%d_%H%M}.xlsx"
+    return buf.getvalue(), f"소일브릿지_{title}_{datetime.now(KST):%Y%m%d_%H%M}.xlsx"
+
+
+def movement_report(db, data):
+    try:
+        start, end = (datetime.strptime(text(data, key, 10), "%Y-%m-%d").replace(tzinfo=KST)
+                      for key in ("from", "to"))
+        stop = end + timedelta(days=1)
+    except (ValueError, OverflowError):
+        raise Invalid("조회 날짜를 확인하세요.") from None
+    if not 1 <= (stop - start).days <= 366:
+        raise Invalid("시작일과 종료일을 순서대로 지정하세요. 최대 366일입니다.")
+    scope = text(data, "scope")
+    if scope not in ("all", "in", "out", "losses", "transfer"):
+        raise Invalid("입출구분을 선택하세요.")
+    warehouse = text(data, "warehouse", 40, True)
+    code = text(data, "code", 32, True)
+    party = text(data, "party", 32, True)
+    note = text(data, "note", 180, True)
+    # Physical postings only. Never expose financial references or prices to inventory viewers.
+    moves = db.execute("""SELECT a.created_at,a.operation,k.warehouse,s.code,s.name,s.unit,
+                          m.delta,m.note,p.code AS party_code,p.name AS party_name
+        FROM erp.action a JOIN erp.stock_move m ON m.action_id=a.id
+        JOIN erp.stock_key k ON k.id=m.stock_id JOIN erp.sku s ON s.id=k.sku_id
+        LEFT JOIN erp.party p ON p.id=m.party_id
+        WHERE a.created_at >= %s AND a.created_at < %s AND m.delta <> 0
+          AND (%s='' OR k.warehouse=%s) AND (%s='' OR s.code=%s) AND (%s='' OR p.code=%s)
+          AND strpos(lower(m.note),lower(%s))>0
+          AND CASE %s WHEN 'in' THEN m.delta>0 WHEN 'out' THEN m.delta<0
+            WHEN 'losses' THEN a.operation IN ('loss','dispose')
+            WHEN 'transfer' THEN a.operation IN ('transfer','transfer_in') ELSE true END
+        ORDER BY a.created_at,a.operation,a.id LIMIT 2001""",
+        (start, stop, warehouse, warehouse, code, code, party, party, note, scope)).fetchall()
+    if len(moves) > 2000:
+        raise Invalid("조회 결과가 2,000건을 넘습니다. 기간 또는 품목을 좁혀 주세요.")
+    labels = {"receive": "입고", "ship": "출고", "return": "반품 입고", "loss": "분실", "dispose": "폐기",
+              "transfer": "이동 출고", "transfer_in": "이동 입고"}
+    headers = ["일시 (한국)", "구분", "창고", "품목코드", "품목명", "실물 증감", "단위", "거래처코드", "거래처명", "비고"]
+    rows = [[r["created_at"].astimezone(KST).strftime("%Y-%m-%d %H:%M:%S"),
+             labels.get(r["operation"], r["note"]), r["warehouse"], r["code"], r["name"], r["delta"],
+             r["unit"], r["party_code"] or "", r["party_name"] or "", r["note"]] for r in moves]
+    revision = hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()
+    if data["op"] == "movement_xlsx":
+        if not rows or data.get("revision") != revision:
+            raise Invalid("조회 결과가 없거나 변경되었습니다. 다시 조회하세요.")
+        for row in rows:
+            row[0] = datetime.fromisoformat(row[0])
+        return movement_sheet("물류거래내역", headers, [23, 15, 20, 21, 36, 14, 10, 18, 24, 42], rows)
+    return {"headers": headers, "rows": rows, "revision": revision}
 
 
 def read(db, data, staff):
+    if data["op"] in ("movement_report", "movement_xlsx"):
+        return movement_report(db, data)
     if data["op"] == "transfer_xlsx":
         return transfer_workbook(db, data)
     if data["op"] == "stock_live":

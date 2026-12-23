@@ -460,6 +460,8 @@ function draw(){
     $("moveTo").onchange=e=>{v.to=e.target.value;v.period="2";draw();};
     $("commands").insertAdjacentHTML("afterbegin",`<select id="moveScope" aria-label="수불 구분"><option value="all">전체 수불</option><option value="transfer">창고이동내역</option><option value="losses">분실폐기장</option></select>`);
     $("moveScope").value=v.transfers?"transfer":v.losses?"losses":"all";
+    $("commands").insertAdjacentHTML("beforeend",button("물류거래내역",'id="movementReport"'));
+    $("movementReport").onclick=()=>movementReport(v,warehouses);
     $("moveScope").onchange=e=>{
       Object.assign(v,{transfers:e.target.value==="transfer",losses:e.target.value==="losses",filters:{},moveParty:"",exactStock:null,scroll:0,id:null});
       draw();
@@ -495,6 +497,73 @@ function draw(){
   $("detail").innerHTML=selected?detail(selected):"";
   $("clock").textContent=`한국 시간 ${kst(db.asOf).replace("T"," ")} 기준　·　${records.length}건`+
     (active==="moves"?"　·　최근 500건 범위":matchedCount>records.length?" 표시 / 전체 "+matchedCount+"건":"");
+}
+function movementReport(v,warehouses){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog"),today=kst(db.asOf).slice(0,10);
+  const actor=db.actor;
+  modal.id="tradePreview";
+  modal.className="ioReport movementReport";
+  modal.setAttribute("aria-label","물류거래내역");
+  modal.innerHTML=`<form class="buttons">
+    <label>시작일<input type="date" name="from" required></label>
+    <label>종료일<input type="date" name="to" required></label>
+    <label>입출구분<select name="scope"><option value="all">모두</option><option value="in">입고</option>
+      <option value="out">출고</option><option value="losses">분실폐기</option><option value="transfer">창고 이동 양쪽</option></select></label>
+    <label>창고<select name="warehouse"><option value="">전체 창고</option>${warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("")}</select></label>
+    <label>품목코드<input name="code" maxlength="32" placeholder="전체 또는 정확한 코드"></label>
+    <label>거래처코드<input name="party" maxlength="32" placeholder="매입처·매출처 별도"></label>
+    <label>비고 검색<input name="note" maxlength="180" placeholder="포함하는 내용"></label>
+    <div><button type="button" data-close>닫기</button><button class="primary">조회</button>
+      <button type="button" data-xlsx disabled>엑셀</button><button type="button" data-print disabled>인쇄</button></div>
+    </form><section><h2>물류거래내역</h2><p>실물 증감일 기준 · 한국 시간 · 최대 366일, 2,000건 · 이동은 출고·입고 각각 표시</p>
+    <p role="status"></p><div data-results></div></section>`;
+  document.body.append(modal);
+  const form=modal.querySelector("form"),fields=form.elements;
+  const status=modal.querySelector("[role=status]"),results=modal.querySelector("[data-results]");
+  const print=modal.querySelector("[data-print]"),xlsx=modal.querySelector("[data-xlsx]");
+  fields.from.value=v.from||v.to||today;
+  fields.to.value=v.to||today;
+  fields.scope.value=v.losses?"losses":v.transfers?"transfer":"all";
+  fields.warehouse.value=v.warehouse||"";
+  fields.code.value=stockById.get(v.exactStock)?.code||"";
+  fields.party.value=db.parties.find(p=>p.id===v.moveParty)?.code||"";
+  let serial=0;
+  function clear(){
+    ++serial;
+    results.replaceChildren();
+    status.textContent="조건을 확인하고 조회하세요.";
+    print.disabled=xlsx.disabled=true;
+  }
+  form.oninput=clear;
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    clear();
+    const turn=serial,q={actor,...Object.fromEntries(new FormData(form))};
+    status.textContent="조회 중…";
+    try{
+      const {rows,headers,revision}=await api({...q,op:"movement_report"});
+      if(turn!==serial||!modal.open)return;
+      const range=q.from===q.to?q.from:q.from+" ~ "+q.to;
+      status.textContent=[range,fields.scope.selectedOptions[0].text,q.warehouse||"전체 창고",
+        q.code&&"품목 "+q.code,q.party&&"거래처 "+q.party,q.note&&"비고 "+q.note,fmt(rows.length)+"건"].filter(Boolean).join("　·　");
+      if(!rows.length)return;
+      results.innerHTML=table(headers.map((h,i)=>i===5?">"+h:h),rows);
+      for(const cell of results.querySelectorAll("td"))cell.dataset.label=headers[cell.cellIndex];
+      print.disabled=xlsx.disabled=false;
+      xlsx.onclick=async()=>{
+        xlsx.disabled=true;
+        try{await downloadStockSheet({...q,op:"movement_xlsx",revision});}
+        catch(err){if(turn===serial){clear();status.textContent=err.message;}}
+        finally{if(turn===serial)xlsx.disabled=false;}
+      };
+    }catch(err){if(turn===serial)status.textContent=err.message;}
+  };
+  print.onclick=()=>window.print();
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  modal.showModal();
+  form.requestSubmit();
 }
 function printMovements(title,headers,rows){
   if(!rows.length||document.querySelector("dialog[open]"))return;
