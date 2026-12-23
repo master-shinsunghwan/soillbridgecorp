@@ -9,7 +9,7 @@ from uuid import UUID
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent
 DOCUMENT_READ = {"document_list", "document_pdf", "document_zip"}
-STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx"}
+STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan"}
 OPERATIONS = {
@@ -23,7 +23,7 @@ OPERATIONS = {
     "party": "erp_manage", "sku": "erp_manage", "receive": "erp_manage",
     "approve": "erp_manage", "release": "erp_manage", "reserve": "erp_manage",
     "cancel": "erp_manage", "ship": "erp_manage", "return": "erp_manage",
-    "inspect": "erp_manage", "hold": "erp_hold",
+    "inspect": "erp_manage", "hold": "erp_hold", "transfer": "erp_manage",
 }
 
 
@@ -158,13 +158,14 @@ def snapshot(db, permissions=("erp_view",)):
             JOIN erp.party p ON p.id=r.party_id ORDER BY r.created_at DESC""").fetchall(),
         "moves": db.execute("""
             SELECT m.*,a.actor,a.operation,a.created_at,p.name AS party,p.code AS party_code,
+                   CASE WHEN a.operation='transfer' THEN (a.payload->>'targetStock')::uuid::text END AS transfer_target,
                    coalesce(r.line_ref,CASE WHEN %s THEN e.reference END) AS line_ref,
                    CASE WHEN %s THEN e.id END AS entry_id
             FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id
             LEFT JOIN erp.ledger_entry e ON e.decision_id=m.action_id OR e.reversal_id=m.action_id
             LEFT JOIN erp.party p ON p.id=m.party_id
             LEFT JOIN erp.reservation r ON r.id=m.reservation_id
-            ORDER BY a.created_at DESC LIMIT 500""", ("erp_finance_view" in permissions,)*2).fetchall(),
+            ORDER BY a.created_at DESC,a.operation,m.action_id LIMIT 500""", ("erp_finance_view" in permissions,)*2).fetchall(),
     }
 
 
@@ -251,6 +252,32 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         return {"saved": True}
 
     stock = ident(data, "stock")
+    if op == "transfer":
+        dest = ident(data, "targetStock")
+        q = number(data)
+        note = text(data, "note", 180, optional=True)
+        if stock == dest:
+            raise Invalid("기준창고와 다른 이동창고를 선택하세요.")
+        # Lock both balances in the same order for opposing transfers.
+        keys = db.execute("""SELECT id,sku_id,warehouse FROM erp.stock_key
+            WHERE id IN (%s,%s) ORDER BY id FOR UPDATE""", (stock, dest)).fetchall()
+        if len(keys) != 2 or keys[0]["sku_id"] != keys[1]["sku_id"]:
+            raise Invalid("같은 품목이 등록된 이동창고를 선택하세요.")
+        if text(data, "date", 10) != datetime.now(KST).date().isoformat():
+            raise Invalid("창고 이동은 오늘 날짜로만 확정할 수 있습니다. 다시 조회하세요.")
+        balance = get(db, "SELECT available FROM erp.stock WHERE id=%s", (stock,))
+        if q > balance["available"]:
+            raise Invalid("기준창고의 판매가능 수량을 초과했습니다.")
+        names = {r["id"]: r["warehouse"] for r in keys}
+        memo = f"{names[stock]} → {names[dest]}" + (f" · {note}" if note else "")
+        paired = get(db, """INSERT INTO erp.action(id,actor,operation,payload,created_at)
+            SELECT gen_random_uuid(),actor,'transfer_in',jsonb_build_object('groupRequest',id),created_at
+            FROM erp.action WHERE id=%s RETURNING id""", (uid,))
+        db.execute("""INSERT INTO erp.stock_move(action_id,stock_id,quantity,delta,note)
+            VALUES (%s,%s,%s,%s,%s),(%s,%s,%s,%s,%s)""",
+            (uid, stock, q, -q, memo, paired["id"], dest, q, q, memo))
+        return {"saved": True}
+
     if op in ("hold","reserve") and get(db, "SELECT trade_side FROM erp.party WHERE id=%s",
                                       (ident(data, "party"),))["trade_side"] == "purchase":
         raise Invalid("홀딩·출고 예약에는 매출처 코드를 선택하세요.")
@@ -408,7 +435,7 @@ def handle(handler, user, post=False):
             if data.get("actor") != int(user["id"]):
                 raise Invalid("로그인 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
             op = data["op"]
-            if size>8192 and op!="bank_batch":
+            if size>8192 and op not in ("bank_batch", "transfer_xlsx"):
                 raise Invalid("요청 크기를 확인하세요.")
             required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
             if op in ("bank_feed","bank_batch"):
@@ -449,7 +476,7 @@ def handle(handler, user, post=False):
                 with connect() as db:
                     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                     result = workhub_stock.read(db, data, staff)
-                if op == "stock_xlsx":
+                if op in ("stock_xlsx", "transfer_xlsx"):
                     body, filename = result
                     handler.send_bytes(body, workhub_stock.XLSX, download_name=filename)
                     return

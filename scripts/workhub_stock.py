@@ -146,7 +146,59 @@ def filename(when):
     return f"소일브릿지_재고보고_{when.astimezone(KST):%Y%m%d_%H%M}.xlsx"
 
 
+def transfer_workbook(db, data):
+    # Only the outbound member of each pair represents a transfer in the list.
+    ids = data.get("ids")
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 250:
+        raise Invalid("최근 수불 500건에서 창고이동내역을 선택하세요.")
+    keys = [ident({"id": value}, "id") for value in ids]
+    if len(set(keys)) != len(keys):
+        raise Invalid("중복된 창고이동내역입니다.")
+    rows = db.execute("""SELECT a.created_at,src.warehouse AS origin,dst.warehouse AS destination,
+                                s.code,s.name,m.quantity,s.unit
+        FROM unnest(%s::uuid[]) WITH ORDINALITY AS request(id,seq)
+        JOIN erp.action a ON a.id=request.id AND a.operation='transfer'
+        JOIN erp.stock_move m ON m.action_id=a.id
+        JOIN erp.stock_key src ON src.id=m.stock_id
+        JOIN erp.stock_key dst ON dst.id=(a.payload->>'targetStock')::uuid AND dst.sku_id=src.sku_id
+        JOIN erp.sku s ON s.id=src.sku_id ORDER BY request.seq""", (keys,)).fetchall()
+    if len(rows) != len(keys):
+        raise Invalid("이동 자료를 다시 조회하세요.")
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "창고이동내역"
+    sheet.freeze_panes = "D2"
+    sheet.print_title_rows = "1:1"
+    sheet.sheet_view.showGridLines = False
+    sheet.page_setup.orientation = "landscape"
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
+    sheet.append(["이동일자 (한국)", "기존창고", "이동창고", "품목코드", "품목명", "수량", "단위"])
+    for row in rows:
+        sheet.append([row["created_at"].astimezone(KST).replace(tzinfo=None), row["origin"],
+                      row["destination"], row["code"], row["name"], row["quantity"], row["unit"]])
+    sheet.auto_filter.ref = sheet.dimensions
+    for i, width in enumerate([23, 20, 20, 21, 36, 14, 10], 1):
+        sheet.column_dimensions[get_column_letter(i)].width = width
+    for i, cells in enumerate(sheet, 1):
+        sheet.row_dimensions[i].height = 26 if i == 1 else 35
+        for cell in cells:
+            if isinstance(cell.value, str):
+                cell.data_type = "s"
+            cell.font = Font(name="맑은 고딕", size=10, bold=i == 1, color="FFFFFF" if i == 1 else "292D33")
+            cell.fill = PatternFill("solid", fgColor="414D39" if i == 1 else ("F4F3EE" if i % 2 else "FFFFFF"))
+            cell.alignment = Alignment(vertical="center", wrap_text=True)
+        if i > 1:
+            cells[0].number_format = "yyyy-mm-dd hh:mm"
+            cells[5].number_format = "#,##0"
+    buf = BytesIO()
+    book.save(buf)
+    return buf.getvalue(), f"소일브릿지_창고이동내역_{datetime.now(KST):%Y%m%d_%H%M}.xlsx"
+
+
 def read(db, data, staff):
+    if data["op"] == "transfer_xlsx":
+        return transfer_workbook(db, data)
     if data["op"] == "stock_live":
         return live(db)
     if data["op"] == "stock_reports":

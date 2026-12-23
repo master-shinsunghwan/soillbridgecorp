@@ -135,6 +135,106 @@ class Inventory(unittest.TestCase):
             self.assertEqual(sum(pool.map(copy, ["본창고", "제2창고"])), 1)
         self.assertEqual(sum(r["code"] == code.upper() for r in self.state()["stock"]), 1)
 
+    def test_transfer_pairs_and_stock_limits(self):
+        self.reserve()
+        target = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
+                            code=self.code, name="팬 28cm", unit="개", warehouse="제2창고", safety=0)["stock"]
+        other = self.write("sku", skuMode="copy", sourceStock=self.stock, oldSafety=0,
+                           code=self.code+"-b", name="팬 30cm", unit="개", warehouse="제2창고", safety=0)["stock"]
+        day = datetime.now(erp.KST).date().isoformat()
+        data = dict(stock=self.stock, targetStock=target, date=day, qty=70, note="분산 보관")
+        for change in [dict(qty=71), dict(qty=0), dict(qty=1.5), dict(targetStock=other),
+                       dict(targetStock=self.stock), dict(date=""), dict(date="2000-01-01")]:
+            with self.assertRaises(erp.Invalid):
+                self.write("transfer", **dict(data, **change))
+        self.quantity(100, 10, 20, 70)
+        uid = str(uuid4())
+        self.assertTrue(self.write("transfer", request=uid, **data)["saved"])
+        self.assertTrue(self.write("transfer", request=uid, **data)["duplicate"])
+        self.quantity(30, 10, 20, 0)
+        snap = self.state()
+        self.assertEqual(next(s["actual"] for s in snap["stock"] if str(s["id"]) == target), 70)
+        moves = [r for r in snap["moves"] if str(r["stock_id"]) in (self.stock, target)
+                 and r["operation"] in ("transfer", "transfer_in")]
+        self.assertCountEqual([(str(r["stock_id"]), r["delta"]) for r in moves], [(self.stock, -70), (target, 70)])
+        self.assertTrue(all(r["quantity"] == 70 and not r["party_id"] and not r["entry_id"] for r in moves))
+        source = next(r for r in moves if r["operation"] == "transfer")
+        self.assertEqual(source["transfer_target"], target)
+        self.assertEqual(len({r["created_at"] for r in moves}), 1)
+        self.assertTrue(all("본창고 → 제2창고" in r["note"] for r in moves))
+        with self.assertRaises(erp.Invalid):
+            self.write("transfer_in", **data)
+        with erp.connect() as db:
+            self.assertEqual(db.execute("""SELECT count(*) AS n FROM erp.action
+                WHERE operation='transfer_in' AND payload->>'groupRequest'=%s""", (uid,)).fetchone()["n"], 1)
+
+    def test_transfer_access(self):
+        from email.message import Message
+        from io import BytesIO
+        from unittest.mock import Mock
+        import json
+
+        for op, role in [("transfer", "erp_view"), ("transfer", "erp_finance_write"),
+                         ("transfer_xlsx", "erp_finance_view")]:
+            handler = Mock(path="/api/erp", headers=Message())
+            body = json.dumps({"op": op, "actor": 1}).encode()
+            handler.headers["Content-Type"] = "application/json"
+            handler.headers["X-Workhub-ERP"] = "1"
+            handler.headers["Content-Length"] = str(len(body))
+            handler.rfile = BytesIO(body)
+            with patch.object(erp, "connect") as connection:
+                erp.handle(handler, {"permissions": ["erp_finance_view", role], "id": 1}, post=True)
+                connection.assert_not_called()
+                self.assertEqual(handler.send_json.call_args.args[1], 403)
+
+    def test_transfer_race(self):
+        target = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
+                            code=self.code, name="팬 28cm", unit="개", warehouse="제2창고", safety=0)["stock"]
+        gate = threading.Barrier(2)
+
+        def move(_):
+            gate.wait(timeout=10)
+            try:
+                self.write("transfer", stock=self.stock, targetStock=target, qty=60, note="보충",
+                           date=datetime.now(erp.KST).date().isoformat())
+                return True
+            except erp.Invalid as exc:
+                self.assertIn("판매가능", str(exc))
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(move, [1, 2])), 1)
+        self.quantity(40, 0, 0, 40)
+        self.assertEqual(next(s["actual"] for s in self.state()["stock"] if str(s["id"]) == target), 60)
+
+    def test_transfer_list_export(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        import workhub_stock
+        target = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
+                            code=self.code, name="팬 28cm", unit="개", warehouse="=1+1", safety=0)["stock"]
+        day = datetime.now(erp.KST).date().isoformat()
+        a, b = str(uuid4()), str(uuid4())
+        self.write("transfer", stock=self.stock, targetStock=target, request=a, date=day, qty=40)
+        self.write("transfer", stock=target, targetStock=self.stock, request=b, date=day, qty=5)
+        incoming = next(str(r["action_id"]) for r in self.state()["moves"]
+                        if r["operation"] == "transfer_in" and str(r["stock_id"]) == target)
+        with erp.connect() as db:
+            def export(ids):
+                return workhub_stock.read(db, {"op": "transfer_xlsx", "ids": ids}, None)
+
+            for invalid in ([], [a, a], [incoming], [str(uuid4())], [a] * 251):
+                with self.assertRaises(erp.Invalid):
+                    export(invalid)
+            data, filename = export([b, a])
+        self.assertIn("창고이동내역", filename)
+        sheet = load_workbook(BytesIO(data)).active
+        self.assertEqual(sheet.max_row, 3)
+        self.assertEqual(sheet["B2"].data_type, "s")
+        self.assertEqual(sheet["C3"].value, "=1+1")
+        self.assertEqual(sheet["A2"].value.date().isoformat(), day)
+        self.assertEqual((sheet["F2"].value, sheet["F3"].value), (5, 40))
+
     def test_party_sides_manual_trade_and_both_returns(self):
         today = datetime.now(erp.KST).date().isoformat()
         for side in ("purchase", "sale"):

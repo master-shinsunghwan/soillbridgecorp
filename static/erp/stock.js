@@ -4,6 +4,18 @@ export const levelLabel={empty:"판매 불가",low:"보충 필요",ok:"정상"};
 export const holdLabel=(r,states)=>r.autoReleased?"자동 해제":r.soon?"만료 임박":states[r.status];
 export const signalMatch=(r,key)=>!key||(["soon","recent"].includes(key)?r[key]:r.level===key);
 
+export async function downloadStockSheet(data){
+  const res=await fetch("/api/erp",{method:"POST",headers:{"Content-Type":"application/json","X-Workhub-ERP":"1"},
+    body:JSON.stringify(data)});
+  if(!res.ok)throw new Error((await res.json()).error||"보고서를 내려받을 수 없습니다.");
+  if(!res.headers.get("Content-Type")?.includes("spreadsheetml"))throw new Error("로그인 상태를 확인하세요.");
+  const url=URL.createObjectURL(await res.blob()), link=document.createElement("a");
+  link.download=decodeURIComponent(res.headers.get("Content-Disposition")?.split("''")[1]||"재고보고.xlsx");
+  link.href=url;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+
 export function updateTime(t){
   const el=$("stockTime");
   if(el){
@@ -97,15 +109,7 @@ export async function openReports(db,api,escapeHTML){
     lock(true);
     error.textContent="";
     try{
-      const res=await fetch("/api/erp",{method:"POST",headers:{"Content-Type":"application/json","X-Workhub-ERP":"1"},
-        body:JSON.stringify({op:"stock_xlsx",actor,slot:report().slot||"now"})});
-      if(!res.ok)throw new Error((await res.json()).error||"재고 보고를 내려받을 수 없습니다.");
-      if(!res.headers.get("Content-Type")?.includes("spreadsheetml"))throw new Error("로그인 상태를 확인하세요.");
-      const url=URL.createObjectURL(await res.blob()), link=document.createElement("a");
-      link.download=decodeURIComponent(res.headers.get("Content-Disposition")?.split("''")[1]||"재고보고.xlsx");
-      link.href=url;
-      link.click();
-      setTimeout(()=>URL.revokeObjectURL(url),30000);
+      await downloadStockSheet({op:"stock_xlsx",actor,slot:report().slot||"now"});
     }catch(e){error.textContent=e.message;}
     finally{lock(false);}
   };
