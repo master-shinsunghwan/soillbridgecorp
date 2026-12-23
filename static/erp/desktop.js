@@ -824,6 +824,11 @@ export function rankPreview(sku,cost,count=8,editor=null,settings=null){
   (base.value?rows[0].querySelector("input"):base).focus();
 }
 
+export function productPrintMatch(record,code,name){
+  const norm=text=>String(text??"").normalize("NFC").trim().toLowerCase();
+  return norm(record.code).includes(norm(code))&&norm(record.name).includes(norm(name));
+}
+
 export function productPrint(db,records,view={}){
   if(!records.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
@@ -838,6 +843,9 @@ export function productPrint(db,records,view={}){
       </select></label>
       <label>인쇄 방향<select name="orientation"><option value="portrait">세로인쇄</option><option value="landscape">가로인쇄</option></select></label>
       <label>품목구분<select name="printItemType"></select></label>
+      <label>품목코드 검색<input type="search" name="filterCode" autocomplete="off" placeholder="코드 일부"></label>
+      <label>품목명 검색<input type="search" name="filterName" autocomplete="off" placeholder="품목명 일부"></label>
+      <button type="button" data-clear-search>코드·품목명 초기화</button>
       <label class="excludeReport"><input name="excludeReport" type="checkbox" checked>보고서 미출력 품목 제외</label>
     </div><div class="buttons"><button type="button" data-all>전체 선택</button><button type="button" data-none>전체 해제</button>
       <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button></div></form>
@@ -856,7 +864,8 @@ export function productPrint(db,records,view={}){
   if(!view.itemType)f.printItemType.add(new Option("조회한 구분 전체",""));
   for(const type of new Set(records.map(typeOf)))f.printItemType.add(new Option(type==="none"?"미지정":type,type));
   f.printItemType.disabled=!!view.itemType;
-  const inScope=r=>!f.printItemType.value||typeOf(r)===f.printItemType.value;
+  const inScope=r=>(!f.printItemType.value||typeOf(r)===f.printItemType.value)&&
+    productPrintMatch(r,f.filterCode.value,f.filterName.value);
   const hiddenCodes=new Set((db.itemProfiles||[]).filter(p=>p.exclude_report).map(p=>p.code));
   const visible=r=>inScope(r)&&(!f.excludeReport.checked||!hiddenCodes.has(r.code));
   if(db.finance){
@@ -873,6 +882,7 @@ export function productPrint(db,records,view={}){
     const count=records.filter(r=>visible(r)&&selected.has(r.id)).length;
     const excluded=records.filter(r=>inScope(r)&&hiddenCodes.has(r.code)).length;
     body.querySelector("p").textContent=db.asOf.slice(0,16).replace("T"," ")+" 기준 · "+count+"개 품목·창고"+
+      (f.filterCode.value.trim()||f.filterName.value.trim()?" · 검색 결과 중 선택한 행만 출력":"")+
       (category?" · 품목분류 "+category:"")+
       (f.printItemType.value?" · 품목구분 "+f.printItemType.selectedOptions[0].text:"")+
       (excluded&&f.excludeReport.checked?" · 미출력 제외 "+excluded+"건":"")+
@@ -882,8 +892,9 @@ export function productPrint(db,records,view={}){
   }
   function draw(){
     const detail=f.format.value==="detail",key=f.column.value;
-    form.querySelector("[data-all]").textContent=f.printItemType.value?"구분 선택":"전체 선택";
-    form.querySelector("[data-none]").textContent=f.printItemType.value?"구분 해제":"전체 해제";
+    const scope=f.filterCode.value.trim()||f.filterName.value.trim()?"검색분":f.printItemType.value?"구분":"전체";
+    form.querySelector("[data-all]").textContent=scope+" 선택";
+    form.querySelector("[data-none]").textContent=scope+" 해제";
     modal.classList.toggle("landscape",f.orientation.value==="landscape");
     const headings=["선택","품목코드","품목명","단위","창고",...(detail?["안전재고","확정 홀딩","출고예약","검수 대기","판매가능"]:[]),
       {sale:"출고 단가",purchase:"입고 단가",base:"기준 매입단가",stock:"실재고",empty:"기록란"}[key]];
@@ -904,7 +915,16 @@ export function productPrint(db,records,view={}){
     summary();
   };
   f.title.oninput=summary;
-  form.onchange=e=>{if(e.target!==f.title)draw();};
+  for(const field of [f.filterCode,f.filterName]){
+    field.oninput=draw;
+    field.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)e.preventDefault();};
+  }
+  form.querySelector("[data-clear-search]").onclick=()=>{
+    f.filterCode.value=f.filterName.value="";
+    draw();
+    f.filterCode.focus();
+  };
+  form.onchange=e=>{if(![f.title,f.filterCode,f.filterName].includes(e.target))draw();};
   form.onsubmit=e=>{
     e.preventDefault();
     if(!records.some(r=>visible(r)&&selected.has(r.id)))return;

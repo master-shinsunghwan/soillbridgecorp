@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
+import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
@@ -561,6 +561,12 @@ assert.equal(canceled.sales.net,0n);
 assert.equal(itemSlipTotals(Array(10000).fill({...item,gross:999999999999})).sales.gross,9999999999990000n);
 console.log("PASS SKU totals, mixed units, VAT, book-only entries, returns, reversals and large totals");
 const line={...item,code:"A",party_code:"S1",product:"팬",effective_on:"2026-12-01"};
+const labelSku={code:"A-026",name:"팬 26cm"};
+assert.ok(productPrintMatch(labelSku," a-0 ","팬 26CM".normalize("NFD")));
+assert.ok(productPrintMatch(labelSku,"",""));
+assert.ok(!productPrintMatch(labelSku,"28","팬"));
+assert.ok(!productPrintMatch(labelSku,"026","28cm"));
+console.log("PASS product print filters combine Korean names and codes");
 const month={from:"2026-12-01",to:"2026-12-31"};
 const records=[line,{...line,effective_on:month.to},{...line,effective_on:"2027-01-01"},
   {...line,party_code:"S2",party_id:"S2"},{...line,code:"B",sku_id:"b"},
