@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
+import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
@@ -529,6 +529,20 @@ console.log("PASS journal print selection, same-ID reversal, draft exclusion, ca
   console.log("PASS journal group and brand ordering, numeric SKU tie-break, missing profiles last");
 }
 const due={...item,remaining:6200};
+{
+  assert.equal(averageUnitPrice(1n,8n),"0.13");
+  assert.equal(averageUnitPrice(-100n,-3n),"33.33");
+  assert.equal(averageUnitPrice(12n,0n),"—");
+  const a={...item,party_id:"a",quantity:1,gross:1100,tax:100,effective_on:"2026-01-01"};
+  const b={...a,quantity:2,gross:4400,tax:400,effective_on:"2026-01-02"};
+  const summary=mode=>itemReportGroups([b,a],{mode,average:true}).lines.map(r=>r.average);
+  assert.deepEqual(summary("period"),["1,666.67"]);
+  assert.deepEqual(summary("daily"),["1,000","2,000"]);
+  assert.deepEqual(summary("transactions"),["1,666.67","1,666.67"]);
+  assert.deepEqual(summary("dayTransactions"),["1,000","2,000"]);
+  assert.equal(itemReportGroups([a,{...a,factor:-1}],{average:true}).lines[0].average,"—");
+  console.log("PASS weighted unit prices by day and period, two decimals and zero quantity");
+}
 const lines=[due,returned];
 assert.deepEqual(statementOptions(due,lines,[],false),{bill:6200,logistics:8});
 assert.deepEqual(statementOptions(due,lines,[],true),{});

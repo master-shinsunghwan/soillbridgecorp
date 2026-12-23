@@ -321,24 +321,36 @@ export function itemSlipTotals(rows){
 }
 
 // Keep party accounts and SKU identifiers separate even if display names coincide.
-export function itemReportGroups(index,{from,to,party,sku,mode}){
+export function averageUnitPrice(net,quantity){
+  if(quantity===0n)return "—";
+  const amount=net<0n?-net:net,units=quantity<0n?-quantity:quantity;
+  const cents=(amount*100n+units/2n)/units;
+  const sign=cents>0n&&(net<0n)!==(quantity<0n)?"-":"";
+  return sign+fmt(cents/100n)+(cents%100n?"."+String(cents%100n).padStart(2,"0").replace(/0$/,""):"");
+}
+
+export function itemReportGroups(index,{from,to,party,sku,mode,average}){
   const rows=index.filter(r=>isItemSlip(r)&&(!from||r.effective_on>=from)&&(!to||r.effective_on<=to)&&
     (!party||r.party_id===party)&&(!sku||r.sku_id===sku));
-  if(mode==="transactions"||mode==="dayTransactions"){
-    const lines=rows.reverse().map(r=>({day:r.effective_on,party:r.party,partyCode:r.party_code,
-      code:r.code,product:r.product,unit:r.unit,kind:r.kind,reference:r.reference,price:r.price,
-      canceled:r.factor===-1,...signedItem(r)})).sort((a,b)=>a.day.localeCompare(b.day));
-    return {lines,...itemSlipTotals(rows)};
-  }
+  const transactions=mode==="transactions"||mode==="dayTransactions";
+  const date=r=>mode==="daily"||mode==="dayTransactions"?r.effective_on:"";
+  const groupKey=r=>JSON.stringify([date(r),r.party_id,r.sku_id,r.unit,r.kind]);
   const groups=new Map();
-  for(const r of rows){
-    const day=mode==="daily"?r.effective_on:"";
-    const key=JSON.stringify([day,r.party_id,r.sku_id,r.unit,r.kind]);
+  if(!transactions||average)for(const r of rows){
+    const day=date(r),key=groupKey(r);
     if(!groups.has(key))groups.set(key,{day,party:r.party,partyCode:r.party_code,code:r.code,
       product:r.product,unit:r.unit,kind:r.kind,count:0,quantity:0n,net:0n,tax:0n,gross:0n});
     const line=groups.get(key);
     const {quantity,net,tax,gross}=signedItem(r);
     line.count++;line.quantity+=quantity;line.net+=net;line.tax+=tax;line.gross+=gross;
+  }
+  if(average)for(const group of groups.values())group.average=averageUnitPrice(group.net,group.quantity);
+  if(transactions){
+    const lines=rows.reverse().map(r=>({day:r.effective_on,party:r.party,partyCode:r.party_code,
+      code:r.code,product:r.product,unit:r.unit,kind:r.kind,reference:r.reference,price:r.price,
+      ...(average?{average:groups.get(groupKey(r)).average}:{}),
+      canceled:r.factor===-1,...signedItem(r)})).sort((a,b)=>a.day.localeCompare(b.day));
+    return {lines,...itemSlipTotals(rows)};
   }
   const compare=(a,b)=>String(a??"").localeCompare(String(b??""),"ko",{numeric:true});
   const lines=[...groups.values()].sort((a,b)=>compare(a.day,b.day)||compare(a.partyCode,b.partyCode)||
@@ -361,6 +373,7 @@ export function itemReport(db,initial={}){
     <label>거래처 장부<select name="party"><option value="">전체 거래처</option>${options(db.parties,p=>
       p.name+" · "+p.code+" · "+({sale:"매출처",purchase:"매입처"}[p.trade_side]||"미분류"))}</select></label>
     <label>품목<select name="sku"><option value="">전체 품목</option>${options(db.finance.products,p=>p.code+" · "+p.name)}</select></label>
+    <label>평균단가보고<select name="average"><option value="">표시 안 함</option><option value="yes">평균단가 표시</option></select></label>
     <div><button type="button" data-today>오늘</button><button type="button" data-month>이번 달</button>
       <button type="submit" class="primary">인쇄</button><button type="button" data-close>닫기</button></div>
     </form><section></section>`;
@@ -387,13 +400,16 @@ export function itemReport(db,initial={}){
     }
     const {lines,count,sales,purchases}=itemReportGroups(index,q);
     const transactions=q.mode==="transactions"||q.mode==="dayTransactions",dated=transactions||q.mode==="daily";
-    const columns=[...(dated?["일자"]:[]),"거래처 · 코드","품목코드 · 품목명","구분",...(transactions?["전표번호","단가"]:["건수"]),"수량","공급가액","세액","합계"];
+    const columns=[...(dated?["일자"]:[]),"거래처 · 코드","품목코드 · 품목명","구분",...(transactions?["전표번호","단가"]:["건수"]),...(q.average?["평균단가"]:[]),"수량","공급가액","세액","합계"];
     const tr=(cells,tag)=>"<tr>"+cells.map((v,i)=>"<"+tag+' data-label="'+columns[i]+'">'+esc(v)+"</"+tag+">").join("")+"</tr>";
     const closing=(name,t)=>tr([...(dated?[""]:[]),name,"","",...(transactions?[fmt(t.count)+"건",""]:[fmt(t.count)]),
+      ...(q.average?[""]:[]),
       Array.from(t.quantities,([unit,qty])=>fmt(qty)+" "+unit).join(" / ")||"—",fmt(t.net),fmt(t.tax),fmt(t.gross)],"td");
     body.innerHTML=`<h2>${transactions?f.mode.selectedOptions[0].text:"입출품목 집계표 · "+(dated?"일일":"기간")}</h2>
       <p>${esc(q.from)} ~ ${esc(q.to)}　${esc(f.party.selectedOptions[0].text)}　${esc(f.sku.selectedOptions[0].text)}　확정 ${fmt(count)}건</p>
       <p>전 창고 장부 기준 · 장부에만 반영한 품목 포함 · 취소와 반품은 차감 · 금액 단위 원</p>`;
+    if(q.average)body.insertAdjacentHTML("beforeend","<p>평균단가 · "+(q.mode==="daily"||q.mode==="dayTransactions"?"일별":"기간 전체")+
+      " 거래처·품목·단위·거래구분별 공급가액 합계 ÷ 수량 합계 · 소수 둘째 자리까지 반올림 · 수량 0은 —</p>");
     if(!count){
       body.insertAdjacentHTML("beforeend",'<p role="status">선택한 기간에 해당하는 확정 품목 전표가 없습니다.</p>');
       return;
@@ -403,6 +419,7 @@ export function itemReport(db,initial={}){
         '<tr class="ioDay"><th colspan="'+columns.length+'">'+esc(r.day)+' 거래내역</th></tr>':"")+
         tr([...(dated?[r.day]:[]),[r.party,r.partyCode].filter(Boolean).join(" · "),r.code+" · "+r.product,
         (r.canceled?"취소 · ":"")+kinds[r.kind],...(transactions?[r.reference,fmt(r.price)]:[fmt(r.count)]),
+        ...(q.average?[r.average]:[]),
         fmt(r.quantity)+" "+(r.unit||"단위 미지정"),fmt(r.net),fmt(r.tax),fmt(r.gross)],"td")).join("")+
       '</tbody><tbody class="ioFoot">'+closing("순매출",sales)+closing("순매입",purchases)+"</tbody></table></div>");
     print.disabled=false;
