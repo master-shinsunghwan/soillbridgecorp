@@ -1013,6 +1013,45 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 discarded_list(db, dict(args, to="2000-01-01"))
 
+    def test_period_item_workbook(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from workhub_ledger import journal_workbook
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"]==self.code.upper()))
+        sale = self.entry("sale",sku=sku,memo="=1+1")
+        incoming = self.entry("sale_return",target=sale,qty=3,tax=3000)
+        purchase = self.entry("purchase",memo="수기")
+        outgoing = self.entry("purchase_return",target=purchase,qty=2,tax=2000)
+        pay = self.entry("receipt",target=sale,book=self.book(),price=100)
+        self.write("reverse",entry=incoming,date="2026-02-02",reason="확인")
+        with erp.connect() as db:
+            def export(**kwargs):
+                params = dict(op="ledger_xlsx", rows=[[sale,1],[incoming,1],[incoming,-1],[purchase,1],[outgoing,1]],
+                              detail=True, itemReport="lines", memoMode="both")
+                content, filename = journal_workbook(db, dict(params, **kwargs))
+                self.assertIn("기간별 거래품목", filename)
+                return load_workbook(BytesIO(content)).active
+            for bad in (dict(detail=False),dict(itemReport=1),dict(rows=[[pay,1]]),dict(itemReport="summary")):
+                with self.assertRaises(erp.Invalid):
+                    export(**bad)
+            sheet = export()
+            self.assertEqual((sheet.title,sheet.max_row,sheet.max_column),("기간별 거래품목",6,14))
+            self.assertEqual((sheet["M2"].value,sheet["M2"].data_type),("=1+1","s"))
+            self.assertEqual([sheet.cell(i,8).value for i in range(2,7)], [12,-3,3,12,-2])
+            self.assertEqual([sheet.cell(3,i).value for i in (10,11,12,14)], [10000,-30000,-3000,-33000])
+            self.assertEqual(sheet["N4"].value,33000)
+            self.assertEqual(export(memoMode="hide")["M6"].value,-22000)
+            sheet = export(memoMode="fallback")
+            self.assertIsNone(sheet["M2"].value)
+            self.assertEqual(sheet["M5"].value,"수기")
+            raw, filename = journal_workbook(db,dict(op="ledger_xlsx",detail=True,itemReport="summary",
+                memoMode="hide",rows=[[sale,1],[incoming,1]]))
+            self.assertIn("품목별 거래집계",filename)
+            summary = load_workbook(BytesIO(raw)).active
+            self.assertEqual(summary.max_row,2)
+            self.assertEqual(summary["A2"].value,self.code.upper())
+            self.assertEqual([summary.cell(2,i).value for i in range(4,8)], [0,9,99000,0])
+
     def test_ledger_workbook(self):
         from io import BytesIO
         from openpyxl import load_workbook

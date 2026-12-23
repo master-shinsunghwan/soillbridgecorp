@@ -1150,16 +1150,41 @@ def journal_workbook(db, data):
         mode = data.get("memoMode")
         if mode not in ("fallback","both","hide") or any(not r["party_id"] for r in rows):
             raise Invalid("거래처원장 선택과 적요 표시를 확인하세요.")
-        sheet.title = "거래처원장"
+        report = data.get("itemReport")
+        if report not in (None, "lines", "summary") or (report and (not detail or any(
+                r["kind"] not in ("sale", "purchase", "sale_return", "purchase_return") for r in rows))):
+            raise Invalid("기간별 거래품목에는 매입·매출·반입·반출 전표만 선택하세요.")
+        if report == "summary":
+            sheet.title = "품목별 거래집계"
+            sheet.append(["품목코드","품목명","단위","순매입 수량","순매출 수량","미수 증감","미지급 증감"])
+            groups = {}
+            for r in rows:
+                if not r["code"]:
+                    raise Invalid("품목코드가 있는 전표만 집계할 수 있습니다.")
+                values = groups.setdefault((r["code"],r["name"],r["unit"]), [0,0,0,0])
+                direction = -r["factor"] if r["kind"].endswith("_return") else r["factor"]
+                values[1 if r["kind"].startswith("sale") else 0] += r["quantity"]*direction
+                values[2] += r["ar"]
+                values[3] += r["ap"]
+            for key, values in groups.items():
+                sheet.append([*key, *values])
+            return finish_ledger_sheet(book, [20,32,12,16,16,18,18], sheet.title)
+        items = report == "lines"
+        sheet.title = "기간별 거래품목" if items else "거래처원장"
         columns = ["일자","거래처코드","거래처","전표번호","구분"]
         widths = [16,18,26,24,20]
         if detail:
-            columns += ["품목코드","품목명","수량","단위","단가","세액"]
-            widths += [18,28,12,10,16,16]
+            columns += ["품목코드","품목명","순수량" if items else "수량","단위","단가"]
+            widths += [18,28,12,10,16]
+            if items:
+                columns.append("공급가액")
+                widths.append(17)
+            columns.append("세액")
+            widths.append(16)
             if mode != "hide":
                 columns.append("적요")
                 widths.append(36)
-        sheet.append(columns + ["전표액","미수 증감","미지급 증감"])
+        sheet.append(columns + (["합계"] if items else ["전표액","미수 증감","미지급 증감"]))
         for r in rows:
             factor = r["factor"]
             label = {"receipt":"수금","payment":"지급","sale_return":"반입 (매출 반품)",
@@ -1167,6 +1192,15 @@ def journal_workbook(db, data):
             label += {"shipping":" · 배송비","fee":" · 수수료"}.get(r["cost_type"],"")
             values = [r["effective_on"],r["party_code"],r["party"],r["reference"],
                       ("취소 · " if factor == -1 else "")+label]
+            if items:
+                direction = -factor if r["kind"].endswith("_return") else factor
+                tax = r["tax"] or 0
+                values += [r["code"], r["name"], r["quantity"]*direction, r["unit"], r["price"],
+                           (r["gross"]-tax)*direction, tax*direction]
+                if mode != "hide":
+                    values.append(r["memo"] if mode == "both" or not r["code"] else None)
+                sheet.append(values + [r["gross"]*direction])
+                continue
             if detail:
                 item = not r["book_id"] and not r["credit_source_id"]
                 values += [r["code"],r["name"],r["quantity"]*factor if item else None,r["unit"],
@@ -1174,7 +1208,7 @@ def journal_workbook(db, data):
                 if mode != "hide":
                     values.append(r["memo"] if mode == "both" or not r["code"] else None)
             sheet.append(values + [r["gross"]*factor,r["ar"],r["ap"]])
-        return finish_ledger_sheet(book, widths+[17,17,17], "거래처원장")
+        return finish_ledger_sheet(book, widths+([17] if items else [17,17,17]), sheet.title)
     sheet.title = "입출내역관리"
     columns = ["날짜", "장부명", "거래처코드", "구분", "전표번호", "입고입금액", "출고출금액", "장부 차감액"]
     widths = [16, 24, 18, 18, 22, 16, 16, 16]

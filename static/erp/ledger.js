@@ -1689,8 +1689,9 @@ export function ledgerUI({refresh,api,openParty}) {
       const periodItems=mode==="periodItems";
       memoMode.disabled=!detail&&!periodItems;
       const {filtered,condition}=categories();
-      const data=item?filtered.filter(r=>products.has(r.sku_id)):periodItems?
-        filtered.filter(r=>["sale","sale_return","purchase","purchase_return"].includes(r.kind)):filtered;
+      const itemReport=item?"summary":periodItems?"lines":null;
+      const data=itemReport?filtered.filter(r=>["sale","sale_return","purchase","purchase_return"].includes(r.kind)
+        &&(!item||products.has(r.sku_id))):filtered;
       if(currentStatement)currentStatement.disabled=!data.includes(focused)||pending;
       if(periodStatements){
         const sales=data.filter(r=>r.kind==="sale"&&r.factor===1&&!entries.get(r.id)?.reversal_id);
@@ -1706,8 +1707,8 @@ export function ledgerUI({refresh,api,openParty}) {
           statementRegister(db,view,api,refresh,selected);
         };
       }
-      download.disabled=pending||!data.length||data.length>300||!(detail||simple);
-      progress.textContent=!(detail||simple)?"엑셀 저장은 자세히·간단히 양식에서 지원합니다.":
+      download.disabled=pending||!data.length||data.length>300||!(detail||simple||itemReport);
+      progress.textContent=!(detail||simple||itemReport)?"엑셀은 자세히·간단히·품목별 거래집계·기간별 거래품목에서 저장할 수 있습니다.":
         data.length>300?"엑셀은 300건까지 지원합니다. 조회 기간이나 범주를 좁혀 주세요.":
         "엑셀은 선택한 양식의 거래 내역만 저장합니다. 누계 제외 · 최대 300건";
       if(pending)progress.textContent="거래처 연락처 조회 중…";
@@ -1718,9 +1719,9 @@ export function ledgerUI({refresh,api,openParty}) {
         for(const el of enabled)el.disabled=true;
         progress.textContent="엑셀 준비 중";
         try{
-          await downloadSheet({op:"ledger_xlsx",actor:db.actor,detail,memoMode:memoMode.value,
+          await downloadSheet({op:"ledger_xlsx",actor:db.actor,detail:detail||!!itemReport,itemReport,memoMode:memoMode.value,
             rows:data.map(r=>[r.id,r.factor])});
-          progress.textContent="엑셀 "+data.length+"건 · 누계 제외";
+          progress.textContent=item?"엑셀 "+lines.length+"품목 · 전표 "+data.length+"건":"엑셀 "+data.length+"건 · 누계 제외";
         }catch(err){progress.textContent=err.message;}
         finally{for(const el of enabled)el.disabled=false;}
       };
