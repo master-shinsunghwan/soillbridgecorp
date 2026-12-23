@@ -172,6 +172,95 @@ export function slipBounds(amount,percent){
 }
 
 export const voucherCategories=r=>r.slip_categories??(r.slip_category?[r.slip_category]:[]);
+export const categoryKind=kind=>kind==="budget"?"예산범주":"적요범주";
+export const categoryLabel=r=>r?categoryKind(r.kind)+" · "+r.name:"";
+export const voucherLabels=r=>voucherCategories(r).map(categoryLabel).join(" / ");
+
+export function ledgerCategoryOptions(rows){
+  const grouped=new Map();
+  for(const row of rows)for(const c of voucherCategories(row)){
+    if(!grouped.has(c.category))grouped.set(c.category,new Set());
+    grouped.get(c.category).add(categoryLabel(c));
+  }
+  return [...grouped].map(([value,names])=>({value,label:[...names].join(" → ")}));
+}
+
+export function filterLedgerCategories(rows,selected,mode){
+  if(!selected.length)return rows;
+  const target=new Set(selected);
+  return rows.filter(row=>{
+    const assigned=new Set(voucherCategories(row).map(c=>c.category));
+    if(mode==="any")return selected.some(id=>assigned.has(id));
+    if(mode==="exact"&&target.size!==assigned.size)return false;
+    return selected.every(id=>assigned.has(id));
+  });
+}
+
+export function chooseCategories(options,selected,onApply){
+  if($("categoryChoice"))return;
+  const modal=document.createElement("dialog"),ids=new Set(selected);
+  modal.className="ledgerPicker";
+  modal.id="categoryChoice";
+  modal.setAttribute("aria-label","거래범주 자료선택");
+  modal.innerHTML=`<h2>거래범주 자료선택</h2><div class="pickerFields">
+    <input type="search" aria-label="범주명 검색" placeholder="범주명 · 비고 검색">
+    <button type="button" data-clear>전체 해제</button></div>
+    <p role="status"></p><div class="pickerList"></div>
+    <div class="buttons"><button type="button" data-cancel>취소</button>
+    <button class="primary" type="button" data-apply>선택 적용</button></div>`;
+  const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
+  const status=modal.querySelector("[role=status]");
+  function draw(){
+    const match=ledgerMatcher(input.value,"contains");
+    const found=options.filter(o=>match([o.label,o.note]));
+    const count=()=>status.textContent="검색 "+found.length+"건 · 전체 선택 "+ids.size+"건";
+    count();
+    list.innerHTML=found.map(o=>`<label><input type="checkbox" value="${esc(o.value)}" ${ids.has(o.value)?"checked":""}>
+      <span>${esc(o.label)}<small>${esc(o.note)}</small></span></label>`).join("");
+    list.onchange=e=>{
+      if(e.target.checked)ids.add(e.target.value);
+      else ids.delete(e.target.value);
+      count();
+    };
+  }
+  input.oninput=draw;
+  modal.querySelector("[data-clear]").onclick=()=>{ids.clear();draw();};
+  modal.querySelector("[data-cancel]").onclick=()=>modal.close();
+  modal.querySelector("[data-apply]").onclick=()=>{modal.close();onApply([...ids]);};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  draw();
+  modal.showModal();
+  input.focus();
+}
+
+export function reportCategoryFilter(controls,current,draw){
+  const options=ledgerCategoryOptions(current);
+  const labels=new Map(options.map(o=>[o.value,o.label]));
+  let selection=[],categoryMode,clear;
+  if(options.length){
+    controls.insertAdjacentHTML("beforeend",`<button type="button" data-categories>거래범주검색</button>
+      <label>범주 조건<select name="categoryMode" disabled>
+      <option value="all">모두 포함된 자료</option><option value="any">각각 포함</option>
+      <option value="exact">정확히 일치</option></select></label>
+      <button type="button" data-clear disabled>범주 해제</button>`);
+    categoryMode=controls.querySelector("[name=categoryMode]");
+    clear=controls.querySelector("[data-clear]");
+    controls.querySelector("[data-categories]").onclick=()=>chooseCategories(options,selection,next=>{
+      selection=next;
+      draw();
+    });
+    clear.onclick=()=>{selection=[];draw();};
+    categoryMode.onchange=draw;
+  }
+  return ()=>{
+    if(categoryMode)categoryMode.disabled=clear.disabled=!selection.length;
+    const filtered=filterLedgerCategories(current,selection,categoryMode?.value);
+    const condition=selection.length?"<br>거래범주 · "+esc(categoryMode.selectedOptions[0].text)+
+      "　"+esc(selection.map(id=>labels.get(id)).join(" / ")):"";
+    return {filtered,condition};
+  };
+}
 
 export function findSlips(index,query){
   const limits=slipBounds(query.amount,query.percent);
@@ -961,16 +1050,18 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
   const print=form.querySelector("[type=submit]");
   if(selected)f.scope.value="selected";
+  const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,draw);
   function draw(){
     const q=Object.fromEntries(new FormData(form));
-    const data=journalReportRows(rows,products,q,current,checked,cash);
+    const {filtered,condition}=categories();
+    const data=journalReportRows(filtered,products,q,current,checked,cash);
     if(!cash){
       const download=form.querySelector("[data-xlsx]"),status=form.querySelector("[data-sheet-status]");
       const tooMany=data.length>300;
       status.textContent=tooMany?"엑셀은 300건까지 지원합니다. 기간이나 선택 범위를 줄이세요.":"엑셀은 소계 제외 · 최대 300건";
       download.disabled=!data.length||tooMany;
       download.onclick=async()=>{
-        const inputs=[...form.querySelectorAll("select,input,[data-xlsx]")];
+        const inputs=[...form.querySelectorAll("select:enabled,input:enabled,button:enabled")];
         for(const control of inputs)control.disabled=true;
         status.textContent="엑셀 준비 중";
         try{
@@ -1001,14 +1092,14 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
           (note?`<tr class="printNote"><td colspan="${headers.length}">${esc(note)}</td></tr>`:"")+"</tbody>";
       }).join("");
       return `<section><h2>${title} · ${q.layout==="single"?"전표":"거래내역서"}</h2>
-        <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${part.length}건 · 원</p>
+        <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${part.length}건 · 원${condition}</p>
         <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
         ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${fmt(plus)}원　${cash?"출금":"출고출금"} ${fmt(minus)}원${cash?"　증감 "+fmt(plus-minus)+"원":""}</p>`:""}
         <small>${cash?"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
     }
     sheets.innerHTML=q.layout==="single"?data.map(r=>sheet([r])).join(""):sheet(data);
   }
-  form.onchange=draw;
+  form.onchange=e=>{if(e.target.name!=="categoryMode")draw();};
   form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();

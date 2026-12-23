@@ -8,7 +8,7 @@ import {ledgerMatcher} from "../static/erp/desktop.js";
 import {gradeReference} from "../static/erp/ledger.js";
 import {ledgerScopeRows} from "../static/erp/ledger.js";
 import {verifyBalances} from "../static/erp/ledger.js";
-import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/ledger.js";
+import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/desktop.js";
 {
   const a={category:"1",kind:"memo",name:"가을"},b={category:"2",kind:"budget",name:"가을"};
   const other={category:"3",kind:"memo",name:"행사"};

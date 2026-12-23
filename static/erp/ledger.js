@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,voucherCategories} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -815,68 +815,6 @@ function balanceCheck(db,api,cash,scope){
   run(pick.value);
 }
 
-const categoryKind=kind=>kind==="budget"?"예산범주":"적요범주";
-const categoryLabel=r=>r?categoryKind(r.kind)+" · "+r.name:"";
-const voucherLabels=r=>voucherCategories(r).map(categoryLabel).join(" / ");
-
-export function ledgerCategoryOptions(rows){
-  const grouped=new Map();
-  for(const row of rows)for(const c of voucherCategories(row)){
-    if(!grouped.has(c.category))grouped.set(c.category,new Set());
-    grouped.get(c.category).add(categoryLabel(c));
-  }
-  return [...grouped].map(([value,names])=>({value,label:[...names].join(" → ")}));
-}
-
-export function filterLedgerCategories(rows,selected,mode){
-  if(!selected.length)return rows;
-  const target=new Set(selected);
-  return rows.filter(row=>{
-    const assigned=new Set(voucherCategories(row).map(c=>c.category));
-    if(mode==="any")return selected.some(id=>assigned.has(id));
-    if(mode==="exact"&&target.size!==assigned.size)return false;
-    return selected.every(id=>assigned.has(id));
-  });
-}
-
-function chooseCategories(options,selected,onApply){
-  if($("categoryChoice"))return;
-  const modal=document.createElement("dialog"),ids=new Set(selected);
-  modal.className="ledgerPicker";
-  modal.id="categoryChoice";
-  modal.setAttribute("aria-label","거래범주 자료선택");
-  modal.innerHTML=`<h2>거래범주 자료선택</h2><div class="pickerFields">
-    <input type="search" aria-label="범주명 검색" placeholder="범주명 · 비고 검색">
-    <button type="button" data-clear>전체 해제</button></div>
-    <p role="status"></p><div class="pickerList"></div>
-    <div class="buttons"><button type="button" data-cancel>취소</button>
-    <button class="primary" type="button" data-apply>선택 적용</button></div>`;
-  const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
-  const status=modal.querySelector("[role=status]");
-  function draw(){
-    const match=ledgerMatcher(input.value,"contains");
-    const found=options.filter(o=>match([o.label,o.note]));
-    const count=()=>status.textContent="검색 "+found.length+"건 · 전체 선택 "+ids.size+"건";
-    count();
-    list.innerHTML=found.map(o=>`<label><input type="checkbox" value="${esc(o.value)}" ${ids.has(o.value)?"checked":""}>
-      <span>${esc(o.label)}<small>${esc(o.note)}</small></span></label>`).join("");
-    list.onchange=e=>{
-      if(e.target.checked)ids.add(e.target.value);
-      else ids.delete(e.target.value);
-      count();
-    };
-  }
-  input.oninput=draw;
-  modal.querySelector("[data-clear]").onclick=()=>{ids.clear();draw();};
-  modal.querySelector("[data-cancel]").onclick=()=>modal.close();
-  modal.querySelector("[data-apply]").onclick=()=>{modal.close();onApply([...ids]);};
-  modal.onclose=()=>modal.remove();
-  document.body.append(modal);
-  draw();
-  modal.showModal();
-  input.focus();
-}
-
 function bindVoucherCategories(pick,items){
   const groups=items.filter(c=>!c.retired);
   if(groups.length<2)return;
@@ -1689,36 +1627,18 @@ export function ledgerUI({refresh,api,openParty}) {
     const current=[...rows].reverse();
     const title=db.parties.find(p=>p.id===view.scope);
     const memoMode=preview.querySelector('[name="memoMode"]');
-    const options=ledgerCategoryOptions(current);
-    const labels=new Map(options.map(o=>[o.value,o.label]));
     const controls=preview.querySelector(".buttons");
     const close=controls.querySelector("button");
     close.insertAdjacentHTML("afterend",'<button type="button" data-xlsx>엑셀 저장</button>');
     const download=controls.querySelector("[data-xlsx]");
     const progress=document.createElement("small");
     progress.setAttribute("role","status");
-    let selection=[],categoryMode,clear;
-    if(options.length){
-      controls.insertAdjacentHTML("beforeend",`<button type="button" data-categories>거래범주검색</button>
-        <label>범주 조건<select name="categoryMode" disabled>
-        <option value="all">모두 포함된 자료</option><option value="any">각각 포함</option>
-        <option value="exact">정확히 일치</option></select></label>
-        <button type="button" data-clear disabled>범주 해제</button>`);
-      categoryMode=controls.querySelector("[name=categoryMode]");
-      clear=controls.querySelector("[data-clear]");
-      controls.querySelector("[data-categories]").onclick=()=>chooseCategories(options,selection,next=>{
-        selection=next;
-        draw();
-      });
-      clear.onclick=()=>{selection=[];draw();};
-      categoryMode.onchange=draw;
-    }
+    const categories=reportCategoryFilter(controls,current,draw);
     controls.append(progress);
     function draw(){
       const mode=pick.value,item=mode==="item",detail=mode==="detail",simple=mode==="simple";
       memoMode.disabled=!detail;
-      if(categoryMode)categoryMode.disabled=clear.disabled=!selection.length;
-      const filtered=filterLedgerCategories(current,selection,categoryMode?.value);
+      const {filtered,condition}=categories();
       const data=item?filtered.filter(r=>products.has(r.sku_id)):filtered;
       download.disabled=!data.length||data.length>300||!(detail||simple);
       progress.textContent=!(detail||simple)?"엑셀 저장은 자세히·간단히 양식에서 지원합니다.":
@@ -1735,8 +1655,6 @@ export function ledgerUI({refresh,api,openParty}) {
         }catch(err){progress.textContent=err.message;}
         finally{for(const el of enabled)el.disabled=false;}
       };
-      const condition=selection.length?"<br>거래범주 · "+esc(categoryMode.selectedOptions[0].text)+
-        "　"+esc(selection.map(id=>labels.get(id)).join(" / ")):"";
       preview.querySelector(".primary").disabled=!data.length;
       const totals=data.reduce((t,r)=>[t[0]+BigInt(r.ar),t[1]+BigInt(r.ap)],[0n,0n]);
       let columns,lines=[];
