@@ -963,7 +963,18 @@ function categoryRegister(db,api,refresh){
   modal.showModal();
 }
 
-function balancePreview(db,records,cashView,view){
+export function labelPages(start,copies,wide){
+  const size=wide?15:14;
+  if(!Number.isInteger(start)||start<1||start>size||!Number.isInteger(copies)||copies<1||copies>100)return [];
+  const pages=[];
+  for(let offset=0;offset<start-1+copies;offset+=size){
+    const skip=offset?0:start-1;
+    pages.push({skip,count:Math.min(size-skip,start-1+copies-offset-skip)});
+  }
+  return pages;
+}
+
+function balancePreview(db,records,cashView,view,api){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="tradePreview";
@@ -973,20 +984,76 @@ function balancePreview(db,records,cashView,view){
   const choices=list.map(p=>[p.id,cashView?bookLabel(p):partyLabel(p)]);
   modal.innerHTML=`<form class="buttons">
     <label>보고서<select name="mode">${cashView?'<option value="cash">입출금 장부 잔액</option>':
-      '<option value="party">거래처 미수·미지급</option><option value="directory">거래처 명단</option>'}</select></label>
+      '<option value="party">거래처 미수·미지급</option><option value="directory">거래처 명단</option><option value="labels">거래처 라벨인쇄</option>'}</select></label>
     <label>조회 대상<select name="scope"><option value="">${cashView?"전체 장부":"전체 거래처"}</option>${opts(choices,view.scope)}</select></label>
     <label>기준일<input name="day" type="date" required max="${today}" value="${view.to&&view.to<today?esc(view.to):today}"></label>
     ${cashView?"":'<label>구분<select name="side"><option value="">전체 구분</option><option value="purchase">매입처</option><option value="sale">매출처</option><option value="legacy">기존·미분류</option></select></label>'}
     <label>잔액 표시<select name="filter"><option value="all">전체 표시</option><option value="nonzero">잔액 있는 장부만</option></select></label>
+    ${cashView?"":`<label hidden>인쇄방향<select name="labelDirection"><option value="portrait">A4 세로 · 2열 7행</option><option value="landscape">A4 가로 · 3열 5행</option></select></label>
+      <label hidden>시작라벨<input name="startLabel" type="number" min="1" value="1" required></label>
+      <label hidden>인쇄매수<input name="copies" type="number" min="1" max="100" value="1" required></label>`}
     <div><button type="button" data-close>닫기</button><button class="primary" type="submit">인쇄</button></div>
   </form><section></section>`;
   document.body.append(modal);
   const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
   const print=form.querySelector("[type=submit]");
+  let activeParty="",serial=0,address=null;
+  async function loadAddress(party){
+    const turn=++serial;
+    activeParty=party.id;
+    address=null;
+    body.textContent="등록 주소 조회 중";
+    try{
+      const info=await api({op:"party_info",actor:db.actor,party:party.id});
+      if(!modal.open||serial!==turn)return;
+      if(info.code!==party.code)throw new Error();
+      address={postal:info.contact.postal,street:info.contact.address};
+    }catch{
+      if(!modal.open||serial!==turn)return;
+      activeParty="";
+      body.textContent="주소 조회 실패 · 거래처를 다시 선택하세요.";
+      return;
+    }
+    draw();
+  }
+  function labels(wide){
+    const party=list.find(p=>p.id===f.scope.value);
+    if(!party){
+      body.textContent="조회 대상에서 라벨을 인쇄할 거래처 한 곳을 선택하세요.";
+      return;
+    }
+    if(activeParty!==party.id)return loadAddress(party);
+    if(!address)return;
+    if(!address.street?.trim()){
+      body.textContent="거래처 등록정보에 주소가 없습니다.";
+      return;
+    }
+    const pages=labelPages(f.startLabel.valueAsNumber,f.copies.valueAsNumber,wide);
+    if(!pages.length){
+      body.textContent=`시작라벨은 1~${f.startLabel.max}, 인쇄매수는 1~100 사이의 정수로 입력하세요.`;
+      return;
+    }
+    const compact=address.street.length+party.name.length>105;
+    const label=`<div class="addressLabel${compact?" compact":""}"><span>${esc(address.postal||"")}</span>
+      <span>${esc(address.street)}</span><strong>${esc(party.name)} 귀중</strong></div>`;
+    body.innerHTML=`<p>${esc(party.code)} · 라벨 ${Number(f.copies.value)}개 · ${pages.length}장　일반 A4 기준입니다. 먼저 용지와 여백을 확인하세요.</p>`+
+      pages.map(({skip,count})=>`<div class="labelSheet">${'<div aria-hidden="true"></div>'.repeat(skip)}${label.repeat(count)}</div>`).join("");
+    print.disabled=false;
+  }
   function draw(){
     const directory=f.mode.value==="directory";
-    f.day.disabled=f.filter.disabled=directory;
+    const labelMode=f.mode.value==="labels",wide=labelMode&&f.labelDirection.value==="landscape";
+    modal.classList.toggle("addressPrint",labelMode);
+    modal.classList.toggle("landscape",wide);
+    if(!cashView){
+      for(const input of [f.day,f.side,f.filter])input.parentElement.hidden=labelMode;
+      for(const input of [f.labelDirection,f.startLabel,f.copies])input.parentElement.hidden=input.disabled=!labelMode;
+      f.startLabel.max=wide?"15":"14";
+    }
+    f.day.disabled=f.filter.disabled=directory||labelMode;
     print.disabled=true;
+    if(!labelMode||activeParty!==f.scope.value){serial++;activeParty="";address=null;}
+    if(labelMode)return labels(wide);
     if(!directory&&!f.day.validity.valid){
       body.textContent="오늘까지의 기준일을 선택하세요.";return;
     }
@@ -1892,7 +1959,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(op==="cashInfo"&&isCash())return cashBookInfo(db,view.scope||selected?.book_id,api,refresh);
     if(op==="privateItems"&&!isCash())return privateItemBook(db,source||view,api,refresh);
     if(op==="discarded")return discardedPreview(db,api);
-    if(op==="bookSummary")return balancePreview(db,all,isCash(),view);
+    if(op==="bookSummary")return balancePreview(db,all,isCash(),view,api);
     if(op==="balanceCheck")return balanceCheck(db,api,isCash(),view.scope);
     if(op==="categories")return categoryRegister(db,api,refresh);
     if(op==="inOutStatus")return inOutStatus(db,view,isCash()?"cash":"party");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
@@ -431,6 +431,18 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
     {party_id:"b",kind:"purchase",ar:0,ap:80,cash:0,gross:80,effective_on:"2026-01-01"},
     {party_id:"a",kind:"receipt",book_id:"k",cash:40,ar:-40,ap:0,gross:40,effective_on:"2026-01-02"},
     {party_id:"a",kind:"receipt",book_id:"k",cash:-40,ar:40,ap:0,gross:40,factor:-1,effective_on:"2026-01-03"}];
+  assert.deepEqual(labelPages(14,3,false),[{skip:13,count:1},{skip:0,count:2}]);
+  assert.deepEqual(labelPages(15,16,true),[{skip:14,count:1},{skip:0,count:15}]);
+  for(const [start,copies] of [[15,1],[1,0],[0,1],[1,101],[NaN,1],[1,1.2]]){
+    assert.deepEqual(labelPages(start,copies,false),[]);
+  }
+  for(const wide of [true,false])for(let pos=1;pos<=(wide?15:14);pos++)for(let n=1;n<=100;n++){
+    const pages=labelPages(pos,n,wide);
+    assert.equal(pages.reduce((s,p)=>s+p.count,0),n);
+    assert.equal(pages[0].skip,pos-1);
+    assert.ok(pages.every(p=>p.count>0&&p.skip+p.count<=(wide?15:14)));
+  }
+  console.log("PASS party label start position, copies and page boundaries");
   const report=(mode,extra={})=>bookReportRows({books,parties,records},{mode,day:"2026-01-02",...extra});
   assert.deepEqual(report("cash").rows,[["금고","2026-01-01",9007199254740993n,40n,0n,9007199254741033n]]);
   books[0].profile={book_no:307,manager:"비공개",note:"참고사항"};
