@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -1687,7 +1687,7 @@ export function ledgerUI({refresh,api,openParty}) {
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
         ${btn("findDate","자료일자 찾기")}
         ${btn("balanceCheck","잔액 계산")}${btn("categories","거래범주")}
-        ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}
+        ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄")+btn("cashPeriod","기간별 출납보고"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}
         ${btn("inOutStatus","입출현황")}${btn("bookSummary",isCash()?"장부 잔액표":"거래처 현황")}${isCash()?"":btn("privateItems","전용품목대장")}${btn("discarded","폐기 초안 조회")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       ${!isCash()&&canWrite()?'<div class="period">'+btn("purchase","매입")+btn("sale","매출")+
         btn("sale_return","반입 · 매출 반품")+btn("purchase_return","반출 · 매입 반품")+"</div>":""}
@@ -2179,6 +2179,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(op==="categories")return categoryRegister(db,api,refresh);
     if(op==="inOutStatus")return inOutStatus(db,view,isCash()?"cash":"party");
     if(op==="printLedger"&&!isCash())return printLedger();
+    if(op==="cashPeriod"&&isCash())return periodCashReport(db,view,view.scope||"");
     if(op==="printCash"&&isCash()){
       if(view.drafts||!rows.length){
         $("notice").classList.remove("success");

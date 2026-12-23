@@ -582,6 +582,12 @@
  #tradePreview.addressPrint .addressLabel{font:9pt/1.2 sans-serif;padding:2mm 4mm;color:black;gap:1mm}
  #tradePreview.addressPrint .addressLabel.compact{font-size:7pt;line-height:1.1;gap:.5mm;word-break:break-all}
 }
+#tradePreview.periodCash .buttons>div{grid-column:1/-1}
+#tradePreview.periodCash section>div:first-of-type tbody tr:last-child{font-weight:bold;color:var(--green);background:var(--selected)}
+#tradePreview.periodCash h3{padding:8px 0;margin:8px 0;break-after:avoid;font-size:15px}
+@media screen and (max-width:760px){
+ #tradePreview.periodCash tr td:first-child{font-weight:600}
+}
 #tradePreview.inOutStatus .carry{display:flex;gap:8px;align-items:center;align-self:center}
 #tradePreview.inOutStatus .carry input{width:17px;height:17px;min-height:0}
 #tradePreview.inOutStatus :is(.ioBalance,.ioTrades){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 12px;padding:10px 12px;background:var(--selected);color:var(--green);margin-bottom:8px;overflow-wrap:anywhere}

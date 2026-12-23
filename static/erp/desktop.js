@@ -1415,6 +1415,100 @@ export function findLedgerRow(options,scope,type,actor,choose){
   input.focus();
 }
 
+export function periodCashRows(finance,from,to,bookId=""){
+  const entries=new Map(finance.entries.map(r=>[r.id,r]));
+  const totals=new Map(),days=new Map();
+  const zero=()=>[0n,0n,0n,0n];
+  const daily=day=>{
+    if(!days.has(day))days.set(day,zero());
+    return days.get(day);
+  };
+  for(const book of finance.books){
+    if(bookId&&book.id!==bookId||book.opening_date>to)continue;
+    const values=zero(),amount=BigInt(book.opening);
+    if(book.opening_date<from)values[0]=amount;
+    else{
+      values[1]=amount;
+      daily(book.opening_date)[1]+=amount;
+    }
+    totals.set(book.id,{book,values});
+  }
+  for(const a of finance.activity){
+    const entry=entries.get(a.id),date=a.effective_on;
+    if(entry?.state!=="posted"||!totals.has(entry.book_id)||date>to)continue;
+    const {book,values}=totals.get(entry.book_id);
+    if(date<book.opening_date)continue;
+    const n=BigInt(a.cash);
+    if(date<from)values[0]+=n;
+    else if(n!==0n){
+      const i=n>0n?2:3,positive=n>0n?n:-n;
+      values[i]+=positive;
+      daily(date)[i]+=positive;
+    }
+  }
+  const end=([opening,added,plus,minus])=>opening+added+plus-minus;
+  const sum=zero(),books=[];
+  for(const {book,values} of totals.values()){
+    values.forEach((v,i)=>sum[i]+=v);
+    books.push([bookLabel(book),...values,end(values)]);
+  }
+  let running=sum[0];
+  const dates=[...days.keys()].sort().map(day=>{
+    const values=days.get(day);
+    values[0]=running;
+    running=end(values);
+    return [day,...values,running];
+  });
+  return {books,dates,summary:["합계",...sum,end(sum)]};
+}
+
+export function periodCashReport(db,view,scope=""){
+  if(!db.finance||document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog"),today=db.asOf.slice(0,10);
+  const first=db.finance.books.reduce((day,b)=>b.opening_date<day?b.opening_date:day,today);
+  modal.id="tradePreview";
+  modal.className="ioReport periodCash";
+  modal.setAttribute("aria-label","기간별 출납보고");
+  modal.innerHTML=`<form class="buttons">
+    <label>장부<select name="book"><option value="">입출금 장부 전체</option></select></label>
+    <label>보고 시작일<input type="date" name="from" required max="${today}"></label>
+    <label>보고 종료일<input type="date" name="to" required max="${today}"></label>
+    <div><button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button></div>
+    </form><section></section>`;
+  const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
+  const print=form.querySelector("[type=submit]");
+  for(const b of db.finance.books)f.book.add(new Option(bookLabel(b),b.id));
+  f.book.value=scope;
+  f.from.value=view.from||first;
+  f.to.value=view.to||today;
+  function table(label,rows){
+    const columns=[label,"이월","기간 중 개설잔액","입금","출금","마감잔액"];
+    return `<div><table><thead><tr>${columns.map(c=>"<th>"+c+"</th>").join("")}</tr></thead>
+      <tbody>${rows.map(row=>"<tr>"+row.map((v,i)=>`<td data-label="${columns[i]}">${i?fmt(v):esc(v)}</td>`).join("")+"</tr>").join("")}</tbody></table></div>`;
+  }
+  function draw(){
+    print.disabled=true;
+    if(!form.checkValidity()||f.from.value>f.to.value||f.book.selectedIndex<0){
+      body.textContent="장부와 보고 기간을 확인하세요. 오늘까지 조회할 수 있습니다.";return;
+    }
+    const {books,dates,summary}=periodCashRows(db.finance,f.from.value,f.to.value,f.book.value);
+    if(!books.length){body.textContent="보고 종료일까지 개설한 장부가 없습니다.";return;}
+    body.innerHTML=`<h2>소일브릿지 · 기간별 출납보고</h2>
+      <p>${esc(f.book.selectedOptions[0].text)}　${esc(f.from.value)} ~ ${esc(f.to.value)}　·　원</p>
+      <p>장부별 전체 확정 내역 기준입니다. 검색 조건은 제외하며 취소는 취소일에 반영합니다.</p>
+      ${table("장부명",[...books,summary])}
+      <h3>일자별 출납 · 개설일과 입출금 발생일</h3>
+      ${dates.length?table("일자",dates):"<p>기간 중 장부 개설과 입출금이 없습니다.</p>"}`;
+    print.disabled=false;
+  }
+  form.oninput=draw;
+  form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
+  form.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  draw();modal.showModal();
+}
+
 export function dayComparison(finance,day){
   const date=new Date(day+"T00:00:00Z");
   date.setUTCDate(date.getUTCDate()-1);
@@ -1529,7 +1623,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
     <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
     ${db.permissions.includes("erp_finance_write")?route("매입·매출 (F2)","ledger","add")+route("입출금 추가","cash","add"):""}
-    <button data-slip-find>전표 검색</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button><button id="dayPrint">인쇄</button>
+    <button data-slip-find>전표 검색</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button><button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
     ${db.permissions.includes("erp_finance_write")?'<button id="dayStatement" disabled>거래명세서</button><button id="dayCopy" disabled>선택 복사</button>':""}</div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
@@ -1603,6 +1697,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayToday").onclick=()=>navigate("journal","date","0");
   $("dayStatus").onclick=()=>inOutStatus(db,v,"journal",rows.find(r=>r.id===v.id&&r.factor===v.factor));
   $("dayReport").onclick=()=>dayReport(db,v);
+  $("cashPeriod").onclick=()=>periodCashReport(db,v);
   if($("dayCopy"))$("dayCopy").onclick=()=>copySelection(rows.filter(r=>checked.has(slipKey(r))));
   if($("dayStatement"))$("dayStatement").onclick=()=>statements(db,rows.filter(r=>
     checked.size?checked.has(slipKey(r)):r.id===v.id&&r.factor===v.factor));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
-import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
 {
   assert.deepEqual(productDisplayFields(null),[]);
@@ -220,6 +220,16 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.deepEqual(r.balances.map(line=>line.slice(1)),[[1005n,0n],[0n,-500n]]);
   assert.deepEqual(r.books.map(line=>line.slice(1)),[[5000n,5000n],[0n,3500n],[5000n,8500n]]);
   console.log("PASS daily report as-of balances, opening, leap day, returns and reversal dates");
+  const cashEntries=[...entries,{id:"e",state:"posted",book_id:"0"},{id:"f",state:"draft",book_id:"0"}];
+  const cashActivity=[row("e","2024-02-28",0,0,250),row("e","2024-02-29",0,0,-250,-1),
+    row("b","2024-03-01",0,0,-1500),row("f","2024-03-01",0,0,123),row("e","2024-03-02",0,0,1)];
+  const finance={entries:cashEntries,activity:cashActivity,books};
+  const period=periodCashRows(finance,"2024-02-29","2024-03-01");
+  assert.deepEqual(period.summary,["합계",5250n,5000n,0n,1750n,8500n]);
+  assert.deepEqual(period.dates,[["2024-02-29",5250n,0n,0n,250n,5000n],["2024-03-01",5000n,5000n,0n,1500n,8500n]]);
+  assert.equal(periodCashRows(finance,"2024-02-27","2024-03-01","0").summary[3],250n);
+  assert.equal(periodCashRows(finance,"2024-02-29","2024-03-01","2").books.length,0);
+  console.log("PASS period cash carry, opening, reversal, selected book and daily closing");
 }
 
 {
