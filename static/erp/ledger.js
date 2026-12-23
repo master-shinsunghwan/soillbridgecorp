@@ -2482,7 +2482,7 @@ export function ledgerUI({refresh,api,openParty}) {
         f.sku.value=id;
         form.oninput();
         f.sku.focus();
-      });
+      },db);
     };
     form.oninput=()=>{
       if(!draft)return;

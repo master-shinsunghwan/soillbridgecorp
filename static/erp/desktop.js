@@ -506,9 +506,11 @@ function renderItemSlipTotals(rows,periodOnly=false){
     <small>매출 부가세 ${fmt(sales.tax)}원　매입 부가세 ${fmt(purchases.tax)}원 · 거래 수량은 실재고 증감과 다를 수 있습니다.</small></div>`;
 }
 
-export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
-  if(!db.finance||document.querySelector("dialog[open]"))return;
-  const index=slipIndex(db.finance),modal=document.createElement("dialog");
+export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null){
+  if(!db.finance||document.querySelector(pickerItem?
+    "dialog[open]:not(#moneyDialog):not(#itemPicker)":"dialog[open]"))return;
+  const all=slipIndex(db.finance),modal=document.createElement("dialog");
+  const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):all;
   modal.id="slipSearch";
   modal.setAttribute("aria-labelledby","slipTitle");
   const field=(name,title,type="search",attr="")=>`<label>${title}<input name="${name}" type="${type}" ${attr}></label>`;
@@ -562,6 +564,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
     form.elements.order.options[1].textContent="거래일 오름순";
   }
   form.elements.code.defaultValue=code;
+  if(pickerItem){
+    modal.querySelector("h2").textContent=pickerItem.name+" · 품목 거래내역";
+    form.elements.code.readOnly=true;
+    form.elements.remember.closest("label").hidden=true;
+    print.hidden=selectSlip.hidden=true;
+  }
   if(alias)form.elements.book.defaultValue=alias.party.code;
   if(moves){
     modal.querySelector("h2").textContent="입출구분별 집계 · 품목 전표";
@@ -633,7 +641,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
     }
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
     const titles=["날짜","장부명 · 코드","구분","계정과목","품목코드 · 품목명","수량","단가","적요","금액","전표번호"];
-    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text} · 전표번호를 누르면 원장으로 이동합니다.`;
+    summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
+      (pickerItem?" · 조회 전용 · 닫으면 품목 선택으로 돌아갑니다.":" · 전표번호를 누르면 원장으로 이동합니다.");
     if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(scoped)summary.textContent+=" · 전용 별칭의 "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시합니다.";
     out.innerHTML='<table><thead><tr>'+titles.map(t=>"<th>"+t+"</th>").join("")+"</tr></thead><tbody>"+
@@ -645,7 +654,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
           `<small>${category.kind==="budget"?"예산범주":"적요범주"} · ${esc(category.name)}</small>`).join("");
         const note=r.journalNote?`<small>비고 · ${esc(r.journalNote)}</small>`:"";
         return `<tr data-hit="${i}">`+cells.map((v,j)=>`<td data-label="${titles[j]}">${esc(v)}${j===7?tag+note:""}</td>`).join("")+
-          `<td><button type="button">${esc(r.reference)}</button></td></tr>`;
+          (pickerItem?`<td>${esc(r.reference)}</td></tr>`:`<td><button type="button">${esc(r.reference)}</button></td></tr>`);
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
     highlight(out.querySelector("[data-hit]"));
@@ -668,6 +677,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   print.onclick=()=>{if(!shown.length&&!stats.hidden)stats.open=true;window.print();};
   selectSlip.onclick=()=>{
+    if(pickerItem)return;
     const hit=out.querySelector("[data-hit][aria-selected=true]");
     if(!hit)return;
     const r=shown[Number(hit.dataset.hit)];
@@ -679,7 +689,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
     const hit=e.target.closest("[data-hit]");
     if(!hit)return;
     highlight(hit);
-    if(e.target.closest("button")||e.detail===2)selectSlip.click();
+    if(!pickerItem&&(e.target.closest("button")||e.detail===2))selectSlip.click();
   };
   out.addEventListener("focusin",e=>{
     const hit=e.target.closest("[data-hit]");
@@ -690,7 +700,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={}){
     const hit=e.target.closest("[data-hit]");
     if(!hit)return;
     e.preventDefault();
-    (e.key==="ArrowDown"?hit.nextElementSibling:hit.previousElementSibling)?.querySelector("button").focus();
+    (e.key==="ArrowDown"?hit.nextElementSibling:hit.previousElementSibling)?.querySelector("button")?.focus();
   };
   modal.onclose=()=>modal.remove();
   draw();
@@ -1435,7 +1445,7 @@ export function searchMode(actor,redraw){
   return mode;
 }
 
-export function findLedgerRow(options,scope,type,actor,choose){
+export function findLedgerRow(options,scope,type,actor,choose,db=null){
   const item=type==="sku",cash=type==="cash";
   if(item?document.querySelector("dialog[open]:not(#moneyDialog)"):document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
@@ -1451,6 +1461,7 @@ export function findLedgerRow(options,scope,type,actor,choose){
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
   const mode=searchMode(actor,show);
   input.after(mode);
+  const history=item&&db?.finance;
   if(item){
     input.placeholder="품목코드 · 품목명 · 별칭 · 브랜드";
     const guide=document.createElement("small");
@@ -1467,7 +1478,8 @@ export function findLedgerRow(options,scope,type,actor,choose){
       const text=item&&info?`<strong>${esc(label)}</strong>
         ${info.labels.length?"<span>"+esc(info.labels.join(" · "))+"</span>":""}
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
-      return `<button type="button" data-id="${esc(id)}" aria-pressed="${id===scope}">${text}</button>`;
+      const button=`<button type="button" data-id="${esc(id)}" aria-pressed="${id===scope}">${text}</button>`;
+      return history?`<div class="skuChoice">${button}<button type="button" data-history="${esc(id)}" aria-label="${esc(label)} 거래내역">거래내역 (F8)</button></div>`:button;
     }).join("");
     list.scrollTop=0;
   }
@@ -1475,10 +1487,33 @@ export function findLedgerRow(options,scope,type,actor,choose){
   input.oninput=show;
   input.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
-    if(e.key==="Enter"&&list.childElementCount===1){e.preventDefault();list.firstElementChild.click();}
-    if(e.key==="ArrowDown")list.firstElementChild?.focus();
+    if(e.key==="Enter"&&list.childElementCount===1){e.preventDefault();list.querySelector("[data-id]").click();}
+    if(e.key==="ArrowDown"){e.preventDefault();list.querySelector("[data-id]")?.focus();}
   };
-  list.onclick=e=>{const b=e.target.closest("[data-id]");if(b)select(b.dataset.id);};
+  function inspect(id){
+    const product=db.finance.products.find(p=>p.id===id);
+    if(product)slipSearch(db,null,product.code,null,null,{},product);
+  }
+  list.onclick=e=>{
+    const b=e.target.closest("[data-id],[data-history]");
+    if(!b)return;
+    if(b.dataset.history)inspect(b.dataset.history);
+    else select(b.dataset.id);
+  };
+  if(history)modal.onkeydown=e=>{
+    const row=e.target.closest(".skuChoice");
+    if(e.key==="F8"){
+      e.preventDefault();
+      if(e.repeat)return;
+      const target=row||list.querySelector("[aria-pressed=true]")?.closest(".skuChoice")||
+        (list.childElementCount===1?list.firstElementChild:null);
+      if(target)inspect(target.querySelector("[data-id]").dataset.id);
+      else modal.querySelector("[role=status]").textContent="조회할 품목에 초점을 맞추거나 거래내역 버튼을 누르세요.";
+    }else if(row&&["ArrowUp","ArrowDown"].includes(e.key)){
+      e.preventDefault();
+      (e.key==="ArrowUp"?row.previousElementSibling:row.nextElementSibling)?.querySelector("[data-id]")?.focus();
+    }
+  };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   if(!item)modal.querySelector("[data-all]").onclick=()=>select("");
   modal.onclose=()=>modal.remove();

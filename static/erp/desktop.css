@@ -755,6 +755,10 @@
 #itemPicker .pickerList button span{font-size:13px}
 #itemPicker .pickerList button[aria-pressed=false] .skuStock{color:var(--green)}
 #itemPicker .pickerList button:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
+#itemPicker .skuChoice{display:grid;grid-template-columns:minmax(0,1fr) 86px}
+#itemPicker .skuChoice [data-history]{align-content:center;text-align:center;background:var(--soft);color:var(--green);font-size:13px}
+#slipSearch .buttons [hidden],#slipSearch .slipFields [hidden]{display:none}
+#slipSearch h2{overflow-wrap:anywhere}
 @media screen and (min-width:761px){#itemPicker{width:min(720px,94vw)}}
 @media screen and (max-width:760px){#itemPicker .pickerFields{flex-wrap:wrap;gap:6px}#itemPicker .pickerFields input{flex:1 1 205px}}
 #openingBatchDialog{width:min(1050px,96vw)}
