@@ -1,5 +1,5 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {ledgerUI,copySelectedSlips,partyInfo} from "./ledger.js";
+import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
 import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
@@ -385,7 +385,8 @@ function draw(){
   if(!journal)$("daybook").replaceChildren();
   tree(db,active,v,labels,warehouses,itemTypes);
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
-    {receipt:journalReceipt,statements:journalStatements});
+    {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
+      readParty:party=>api({op:"party_info",actor:db.actor,party})});
   $("search").value=v.query;
   if(inFinance()){
     $("list").replaceChildren();

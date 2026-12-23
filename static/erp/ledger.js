@@ -1526,7 +1526,7 @@ export function partyInfo(db,api,initial,refresh){
   load();
 }
 
-async function showEntryHistory(db,api,entry){
+export async function showEntryHistory(db,api,entry){
   const modal=document.createElement("dialog");
   modal.id="entryHistory";
   modal.className="ledgerPicker";

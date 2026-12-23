@@ -1172,7 +1172,7 @@ function journalItemsSheet(data,title,scope,total){
     <small>반입과 반출은 차감하고 취소는 원거래와 반대로 계산합니다. 결제 전표는 제외합니다.</small></section>`;
 }
 
-export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,to}={}){
+export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,to,currentOnly=false}={}){
   if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
   const products=new Map(db.finance.products.map(p=>{
@@ -1209,7 +1209,10 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
     </form><div class="sheets"></div>`;
   const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
   const print=form.querySelector("[type=submit]");
-  if(selected)f.scope.value="selected";
+  if(currentOnly){
+    f.scope.value="current";
+    for(const option of [...f.scope.options])if(!option.selected)option.remove();
+  }else if(selected)f.scope.value="selected";
   let custom=null;
   function resetOrder(){custom=null;draw();}
   const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,resetOrder);
@@ -1485,7 +1488,36 @@ function dayReport(db,v){
   modal.showModal();
 }
 
-export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements}={}){
+function bookDescription(row,readParty){
+  const panel=document.createElement("div");
+  panel.className="bookDescription";
+  panel.innerHTML=`<select aria-label="장부설명 표시 설정">
+    <option value="">거래처 장부명만</option><option value="ceo">대표자 포함</option>
+    <option value="manager">담당자 포함</option><option value="business">사업자번호 포함</option>
+    </select><span role="status"></span>`;
+  const select=panel.querySelector("select"),status=panel.querySelector("span");
+  const title=[row.party,row.party_code].filter(Boolean).join(" · ");
+  const labels={ceo:"대표자",manager:"담당자",business:"사업자번호"};
+  let serial=0;
+  status.textContent=title;
+  select.onchange=async()=>{
+    const key=select.value,turn=++serial;
+    status.textContent=title;
+    if(!key)return;
+    status.textContent+=" · 조회 중";
+    try{
+      const result=await readParty(row.party_id);
+      if(turn!==serial||!panel.isConnected)return;
+      if(result.code!==row.party_code)throw new Error();
+      status.textContent=title+" · "+labels[key]+" "+(result.contact[key]||"미등록");
+    }catch{
+      if(turn===serial&&panel.isConnected)status.textContent=title+" · 등록정보 조회 실패";
+    }
+  };
+  return panel;
+}
+
+export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history}={}){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
@@ -1534,7 +1566,12 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements}
       <div class="lineTotal">${r?esc(r.reference)+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}소계　${item?fmt(amount)+"원　세액 "+fmt(r.tax)+"원":"—"}
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
       ${showReceipt?'<button id="dayReceipt">입금표</button>':""}
+      ${r&&history?'<button id="dayHistory">전표 이력</button>':""}
+      ${r?'<button id="daySingle">해당전표 출력</button>':""}
       ${r?'<button id="sourceEntry">원전표 보기</button>':""}</div>`;
+    if(r?.party_id&&readParty)$("dayItems").prepend(bookDescription(r,readParty));
+    if(r&&history)$("dayHistory").onclick=()=>history(r.id);
+    if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
     if(showReceipt)$("dayReceipt").onclick=showReceipt;
     if(r)$("sourceEntry").onclick=()=>navigate(r.party_id?"ledger":"cash","entry",r.id);
   }

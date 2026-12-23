@@ -8,6 +8,13 @@
 #dayList{flex:1;min-height:100px}
 #dayItems{height:27%;min-height:88px;position:relative;display:flex;flex-direction:column}
 #dayItems table{margin-bottom:auto}
+#dayItems .bookDescription{display:flex;gap:8px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#dayItems .bookDescription select{width:auto;max-width:100%;font-size:13px}
+#dayItems .bookDescription span{font-size:13px;color:var(--green);overflow-wrap:anywhere}
+@media screen and (min-width:761px) and (max-height:840px){
+ #dayItems{min-height:155px}
+ #dayItems .lineTotal{position:static}
+}
 #dayItems td:nth-child(n+3):nth-child(-n+6){text-align:right}
 .lineTotal,#daySum{background:var(--soft);border-top:1px solid var(--line);font-weight:600;padding:4px 9px;text-align:right}
 .lineTotal{justify-content:flex-end;position:sticky;bottom:0;left:0}
@@ -105,7 +112,10 @@
  #dayList tr[data-day]{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;padding:9px;border-bottom:1px solid var(--line)}
  #dayList tr.selected{background:var(--leaf)}
  #dayList table,#dayList tbody{display:block}
- #dayList thead{display:none}
+ #dayList thead,#dayList thead tr:first-child,#dayList thead th:first-child{display:block}
+ #dayList thead tr:not(:first-child),#dayList thead th:not(:first-child){display:none}
+ #dayList thead th:first-child{width:100%;text-align:left;padding:7px}
+ #dayList thead th:first-child::after{content:" · 조회 전표 전체 선택";font-weight:500}
  #dayList td{border:0;white-space:normal;overflow-wrap:anywhere;padding:0;font-size:12px}
  #dayList td:nth-child(2){grid-row:1;grid-column:1;font-size:14px;font-weight:650}
  #dayList td:nth-child(3){grid-row:1;grid-column:2}
