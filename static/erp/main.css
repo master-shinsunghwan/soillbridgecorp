@@ -155,6 +155,46 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
 #fields p{line-height:1.6;color:var(--ink);overflow-wrap:anywhere}
 .cards{display:none}
 @media(max-width:1100px){aside{display:none}}
+@media(min-width:1101px){
+ aside{display:flex;flex-direction:column}
+ #tree{flex:1;min-height:95px;overflow:auto}
+ #shortcuts{flex:none;border-top:1px solid var(--line)}
+ #shortcuts h3{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;font-size:14px}
+ #editShortcuts{width:auto;padding:3px 5px;color:var(--green);font-size:12px;border:0}
+ #shortcutGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shortcutGrid button{display:flex;align-items:center;gap:5px;padding:8px 5px;font-size:12px;background:var(--surface)}
+ #shortcutGrid button:nth-child(odd){border-right:1px solid var(--line)}
+ #shortcutGrid button:is(:hover,.active){background:var(--selected)}
+ #shortcutGrid button:disabled{cursor:not-allowed}
+ #shortcutGrid svg{width:15px;height:15px;stroke:var(--leaf);flex:none}
+ #shortcutHint:not(:empty){display:block;padding:6px;font-size:12px}
+}
+#batchDialog{width:min(1220px,96vw);line-height:1.5}
+#batchDialog[open]{display:flex;flex-direction:column}
+#batchDialog section{padding:0 16px;overflow:auto;overflow-wrap:anywhere}
+#batchDialog label{display:flex;align-items:center;gap:8px;margin:0}
+#batchDialog label[hidden]{display:none}
+#batchDialog select,#batchQuery{width:auto;padding:8px}
+#batchDialog input[type=checkbox]{width:18px;height:18px;min-height:0;flex:none}
+#batchSummary:not(:empty){padding:10px;background:var(--soft);margin:12px 0;font-weight:600}
+#batchAmounts{margin-right:auto;color:var(--green)}
+#batchRows:empty{display:none}
+#batchRows td{white-space:normal;overflow-wrap:anywhere}
+#batchRows :is(td,th){padding:9px 7px;font-size:13px}
+#batchRows small{display:block;color:var(--muted)}
+#batchRows tr:has(input:checked){background:var(--selected)}
+#batchRows .check,#batchStatus[role=alert]{color:var(--alert)}
+#batchRows .ready{color:var(--green)}
+@media(max-width:760px){
+ #batchDialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+ #batchDialog section{padding:0 10px;flex:1}
+ #batchDialog label,#batchQuery{width:100%}
+ #batchSource{flex:1}
+ #batchRows{max-height:none}
+ #batchRows td:last-child{grid-column:1/-1}
+ #batchAmounts{width:100%;font-size:13px}
+ #batchDialog .buttons{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+}
 .baljuActions{display:flex;gap:5px;flex-wrap:wrap}
 #linkDialog{width:min(790px,96vw)}
 #linkDialog section{padding:0 16px;line-height:1.6;overflow-wrap:anywhere}

@@ -36,7 +36,10 @@ export function ledgerUI({refresh,api,openParty}) {
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products;
   const isCash = () => mode==="cash";
   const canWrite = () => db.permissions.includes("erp_finance_write");
-  const balju=baljuUI(()=>db,source=>open("add",null,source),api,refresh);
+  const balju=baljuUI(()=>db,source=>open("add",null,source),api,refresh,batch=>{
+    Object.assign(view,{drafts:true,id:null,scope:"",query:batch.slice(0,12),from:"",to:"",scroll:0});
+    start(db,mode,view);
+  });
   const bank=bankUI(()=>db,api,refresh,scope=>{
     Object.assign(view,{scope,drafts:true,id:null,query:"",from:"",to:"",scroll:0});
     start(db,mode,view);
@@ -108,7 +111,7 @@ export function ledgerUI({refresh,api,openParty}) {
     rows=source.filter(r=>(acct?!!r.book_id:!!r.party_id)&&
       (!view.scope||view.scope===(acct?r.book_id:r.party_id))&&
       (!view.from||r.effective_on>=view.from)&&(!view.to||r.effective_on<=view.to)&&
-      [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,products.get(r.sku_id)]
+      [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,r.booking_batch,products.get(r.sku_id)]
         .some(v=>v?.toLowerCase().includes(q)));
     const sum=fn=>money(rows.reduce((s,r)=>s+BigInt(fn(r)),0n));
     const sumBy=(a,b)=>sum(r=>sign(r)*r.gross*(r.kind===a?1:r.kind===b?-1:0));
@@ -172,6 +175,7 @@ export function ledgerUI({refresh,api,openParty}) {
         .map(e=>e.target+" "+money(e.gross)+"원").join(" · ")],
       ["주문행",db.fulfilment?.find(m=>m.action_id===r.movement_id)?.line_ref],
       ["발주모아",r.balju_line&&r.balju_order+" · "+r.balju_line],
+      ["일괄 기장",r.booking_batch?.slice(0,12)],["원본 출고일",r.source_shipped],
       ["별도 거래 사유",r.separate_reason],
       ["연결 전표",r.balju_link&&db.finance.entries.filter(e=>e.balju_link===r.balju_link).map(e=>e.reference).join(", ")],
       ["품목",products.get(r.sku_id)],

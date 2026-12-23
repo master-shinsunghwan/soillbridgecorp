@@ -223,13 +223,18 @@ def draft(db, uid, data, receipt_group=None):
                 %(movement_id)s, %(balju_line)s, %(balju_order)s, %(cost_type)s, %(bank_ref)s, %(receipt_group)s)""", entry)
 
 
-def price_basis(db, entry, data):
-    previous = db.execute("""
-        SELECT e.id, e.price FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.decision_id
+def last_trade(db, party_id, sku_id, kind, trade_date):
+    return db.execute("""
+        SELECT e.id,e.price,e.gross,e.quantity,e.reference,e.trade_date
+        FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.decision_id
         WHERE e.party_id=%s AND e.sku_id=%s AND e.kind=%s AND e.trade_date<=%s
           AND e.state='posted' AND e.reversal_id IS NULL
         ORDER BY e.trade_date DESC, a.created_at DESC, a.id DESC LIMIT 1""",
-        (entry["party_id"], entry["sku_id"], entry["kind"], entry["trade_date"])).fetchone()
+        (party_id, sku_id, kind, trade_date)).fetchone()
+
+
+def price_basis(db, entry, data):
+    previous = last_trade(db, entry["party_id"], entry["sku_id"], entry["kind"], entry["trade_date"])
     basis = previous["id"] if previous else None
     if data.get("basis") != (str(basis) if basis else None):
         raise Invalid("비교 기준이 바뀌었습니다. 창을 닫고 새로고침한 뒤 단가를 확인하세요.")
@@ -392,6 +397,7 @@ def read(db):
                     THEN (e.gross-coalesce(paid.amount,0))::bigint END AS remaining,
                a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
                a.payload->>'separateReason' AS separate_reason,
+               a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,
                row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id) AS price_order
         FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id
         LEFT JOIN erp.cash_book b ON b.id=e.book_id

@@ -27,6 +27,61 @@ const mobile = matchMedia("(max-width: 760px)");
 let db, stockById, records, selected, active = "stock", version = 0, request;
 const tabs = new Map();
 const view = () => tabs.get(active);
+function setupShortcuts(){
+  const links=[
+    ["입출내역관리","cash","circle-dollar-sign"],["거래처원장","ledger","clipboard-list"],
+    ["품목대장","products","package"],["발주모아 연동","ledger","file-spreadsheet","balju"],
+    ["재고관리","stock","warehouse"],["재고 홀딩","holds","calendar-days"],
+    ["통장관리","cash","briefcase-business","bank"],["정산검증","ledger","clipboard-check","compare"],
+    ["거래명세서","ledger","file-text","documents"],["보고서","stock","bar-chart-3","report"]
+  ];
+  const grid=$("shortcutGrid"), edit=$("editShortcuts"), hint=$("shortcutHint");
+  const key="erp.shortcuts."+db.actor;
+  let order=links.map((_,i)=>i), editing=false, first=null;
+  try{
+    const saved=JSON.parse(localStorage.getItem(key));
+    if(Array.isArray(saved)&&saved.length===order.length&&order.every(i=>saved.includes(i)))order=saved;
+  }catch{}
+  function drawLinks(){
+    grid.innerHTML=order.map(i=>{
+      const [name,tab,icon]=links[i];
+      return `<button data-quick="${i}" class="${first===i?"active":""}" ${!editing&&!labels[tab]?"disabled":""}><i data-lucide="${icon}"></i>${name}</button>`;
+    }).join("");
+    lucide.createIcons({icons:lucide});
+  }
+  grid.onclick=e=>{
+    const node=e.target.closest("[data-quick]");
+    if(!node)return;
+    const i=Number(node.dataset.quick);
+    if(editing){
+      if(first===null)first=i;
+      else{
+        const a=order.indexOf(first),b=order.indexOf(i);
+        [order[a],order[b]]=[order[b],order[a]];
+        first=null;
+      }
+      drawLinks();
+      return;
+    }
+    const [,tab,,action]=links[i];
+    if(!labels[tab])return;
+    go(tab);
+    if(action==="report")stockReport(db);
+    else if(action)ledger.open(action);
+  };
+  edit.onclick=()=>{
+    editing=!editing;first=null;
+    edit.textContent=editing?"완료":"편집";
+    edit.setAttribute("aria-pressed",String(editing));
+    hint.textContent=editing?"위치를 맞바꿀 두 항목을 선택하세요.":"";
+    if(!editing){
+      try{localStorage.setItem(key,JSON.stringify(order));}
+      catch{hint.textContent="이 창에서만 순서가 유지됩니다.";}
+    }
+    drawLinks();
+  };
+  drawLinks();
+}
 const can = op => (op==="party" && db.finance && db.permissions.includes("erp_finance_write")) ||
   db.permissions.includes(op === "hold" ? "erp_hold" : "erp_manage");
 function button(label, attr, cls="") {
@@ -286,7 +341,7 @@ async function refresh(message=""){
       if(db.finance)Object.assign(labels,financeLabels);
       $("tools").innerHTML=Object.keys(labels).map(key=>
         `<button data-tab="${key}"><i data-lucide="${icons[key]}"></i><span>${short[key]}</span></button>`).join("");
-      lucide.createIcons({icons:lucide});
+      setupShortcuts();
       return go(Object.keys(labels)[0]);
     }
     draw();

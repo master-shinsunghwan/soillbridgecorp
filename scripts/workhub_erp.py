@@ -57,8 +57,9 @@ def preflight():
     import workhub_stock
     import pymupdf
     import workhub_order_import
+    import workhub_booking
     assets = [ROOT / "erp" / "index.html"] + [ROOT.parent / "static" / "erp" / name for name in
-              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js", "bank.js",
+              ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js", "booking.js", "bank.js",
                "collections.js", "documents.js", "documents.css", "stock.js", "stock.css", "order-import.js")]
     if any(not f.is_file() or not f.stat().st_size for f in assets):
         raise Invalid("ERP 화면 파일이 누락되었습니다.")
@@ -305,7 +306,14 @@ def handle(handler, user, post=False):
             size = int(handler.headers.get("Content-Length", 0))
             if upload:
                 mode = handler.headers.get("X-Workhub-Inventory")
+                booking = handler.headers.get("X-Workhub-Books")
                 required = {"erp_view", "erp_manage"} if mode is not None else {"erp_finance_view"}
+                if booking is not None:
+                    if mode is not None or booking not in ("preview", "apply"):
+                        raise Invalid("기장 대조 요청을 확인하세요.")
+                    required = {"erp_view", "erp_finance_view"}
+                    if booking == "apply":
+                        required.add("erp_finance_write")
                 if (not required <= rights or
                         handler.headers.get("X-Workhub-Actor") != str(user["id"])):
                     handler.send_json({"error": "업무 권한과 로그인 계정을 확인하세요."}, 403)
@@ -313,7 +321,14 @@ def handle(handler, user, post=False):
                 from workhub_balju import MAX_UPLOAD, parse_upload
                 if not 0 < size <= MAX_UPLOAD:
                     raise Invalid("파일 크기는 8MB 이하여야 합니다.")
-                reports = parse_upload(handler.rfile.read(size))
+                raw = handler.rfile.read(size)
+                if booking is not None:
+                    import workhub_booking
+                    sources = workhub_booking.sources(raw, handler.headers)
+                    with connect() as db:
+                        reports = workhub_booking.process(db, int(user["id"]), sources, booking, handler.headers)
+                else:
+                    reports = parse_upload(raw)
                 if mode is not None:
                     import workhub_order_import
                     with connect() as db:

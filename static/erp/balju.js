@@ -1,3 +1,4 @@
+import {bookingReview} from "./booking.js";
 const fmt=n=>n.toLocaleString("ko-KR");
 const title={orders:"주문 내역",prices:"매입·매출 단가",settlement:"정산서",sale:"매출",purchase:"매입"};
 const el=id=>document.getElementById(id);
@@ -69,12 +70,19 @@ export function audit(report,db,partyId){
     diff:BigInt(report.goods)-ledger,review:rows.filter(r=>r.at(-1)!=="상품 일치").length};
 }
 
-export function baljuUI(getDb,openDraft,api,refresh){
+export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
   const dialog=el("baljuDialog"), files=el("baljuFiles"), picker=el("baljuPicker");
   const out=el("baljuResult"), note=el("baljuStatus"), party=el("baljuParty");
   let reports=[],generation=0;
+  const batchButton=el("batchOpen");
+  batchButton.onclick=()=>bookingReview(getDb(),Array.from(files.files),async()=>{
+    if(!await refresh())return false;
+    render();
+    return true;
+  },batch=>{dialog.close();showDrafts(batch);});
   function clear(){
     generation++;
+    batchButton.hidden=true;
     reports=[];out.replaceChildren();note.textContent="";
     picker.replaceChildren();party.replaceChildren();
     el("baljuChoices").hidden=true;
@@ -292,6 +300,8 @@ export function baljuUI(getDb,openDraft,api,refresh){
       if(!await refresh())throw Error("최신 원장을 불러오지 못했습니다. 파일을 다시 선택하세요.");
       if(token!==generation)return;
       reports=batch;
+      batchButton.hidden=!(selected.length===2&&reports.length===2&&
+        reports.some(r=>r.type==="prices")&&reports.some(r=>r.type==="orders")&&db.permissions.includes("erp_view"));
       reports.forEach((r,i)=>add(picker,"option",(i+1)+". "+title[r.type]+" · "+(r.party||"")+
         " "+r.items.length+"행 · "+r.file).value=i);
       add(party,"option","선택").value="";

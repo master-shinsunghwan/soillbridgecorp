@@ -651,6 +651,114 @@ class Inventory(unittest.TestCase):
         self.assertEqual(next(e["cost_type"] for e in self.ledger_state()["entries"] if str(e["id"])==key),"shipping")
         self.quantity(100,0,0,100)
 
+    def booking_files(self, shipment=True):
+        from test_erp_balju import workbook
+        from workhub_booking import sources
+        row = self.import_row(qty=2, shipped=datetime.now(erp.KST).date().isoformat())
+        if shipment:
+            self.import_batch([row], self.import_batch([row]))
+        self.write("party", code="SUP-"+self.code, name="공급-"+self.code)
+        state = self.state()
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"]==self.code.upper()))
+        for kind, company, price in [("sale",row["saleName"],10000),("purchase","공급-"+self.code,7000)]:
+            party = str(next(p["id"] for p in state["parties"] if p["name"]==company))
+            self.entry(kind, sku=sku, party=party, qty=1, price=price, tax=price//10, date="2024-01-01")
+        a = workbook([["판매사","주문번호","주문상품고유번호","상품코드","주문수량","매입단가","매입가","매출단가","매출가"],
+                      [row["saleName"],row["order"],row["uid"],row["sku"],2,7700,15400,11000,22000]])
+        b = workbook([["매출거래처","매입거래처","거래구분","주문일","출고일","주문번호","주문상품고유번호","상품코드","수량","주소"],
+                      [row["saleName"],"공급-"+self.code,"매출",row["ordered"],row["shipped"],row["order"],
+                       row["uid"],row["sku"],2,"PRIVATE"]])
+        return sources(b+a, {"X-Workhub-Split":str(len(b))})
+
+    def booking(self, files, review=None, selected="[0,1]", source="warehouse", day="0"):
+        from workhub_booking import process
+        with erp.connect() as db:
+            return process(db,1,files,"apply" if review else "preview",
+                           {"X-Workhub-Source":source,"X-Workhub-Movement-Day":day,
+                            "X-Workhub-Review":review and review["version"],"X-Workhub-Rows":selected})
+
+    def test_booking_paired_drafts(self):
+        files = self.booking_files()
+        before = self.state()["stock"]
+        review = self.booking(files)
+        self.assertNotIn("PRIVATE",str(review))
+        self.assertEqual([(r["state"],r["price"],r["tax"]) for r in review["rows"]],
+                         [("ready",7000,1400),("ready",10000,2000)])
+        result = self.booking(files,review)
+        ledger = self.ledger_state()
+        batch = [e for e in ledger["entries"] if e["booking_batch"]==result["batch"]]
+        self.assertEqual(len(batch),2)
+        for e in batch:
+            self.assertEqual(e["state"],"draft")
+            self.assertEqual(bool(e["movement_id"]),e["kind"]=="sale")
+            self.assertFalse(any(a["id"]==e["id"] for a in ledger["activity"]))
+        with self.assertRaises(erp.Invalid):
+            self.booking(files,review)
+        self.assertEqual([r["state"] for r in self.booking(files)["rows"]],["existing","existing"])
+        self.assertEqual(self.state()["stock"],before)
+        for e in batch:
+            basis = next(r["basis"] for r in review["rows"] if r["kind"]==e["kind"])
+            self.write("post", entry=str(e["id"]), basis=basis)
+        self.assertEqual(self.state()["stock"],before)
+
+    def test_booking_price_and_file_exceptions(self):
+        files = self.booking_files(shipment=False)
+        self.assertTrue(all(r["state"]=="check" for r in self.booking(files)["rows"]))
+        def direct():
+            return self.booking(files,source="direct")
+        files["prices"][0]["sale"].update(price=12000,amount=24000)
+        review = direct()
+        self.assertEqual([r["state"] for r in review["rows"]],["ready","check"])
+        self.assertIn("기존 단가와 차이",review["rows"][1]["reasons"])
+        for selected in ("[0,1]","[0,0]","[false]","[-1]"):
+            with self.assertRaises(erp.Invalid):
+                self.booking(files,review,selected,"direct")
+        self.booking(files,review,"[0]","direct")
+        self.assertEqual(direct()["rows"][0]["state"],"existing")
+        files["orders"][0]["qty"]=3
+        self.assertIn("불일치",str(direct()))
+        files["prices"].append(files["prices"][0])
+        self.assertIn("중복",str(direct()))
+        files["prices"]=[]
+        self.assertIn("단가 파일에 없음",str(direct()))
+
+    def test_booking_reference_collision(self):
+        files = self.booking_files(shipment=False)
+        for rows in files.values():
+            rows[0]["uid"] = "Order-A"
+            rows.append(dict(rows[0], uid="order-a"))
+        reviewed = self.booking(files, source="direct")["rows"]
+        self.assertEqual(len(reviewed), 4)
+        self.assertTrue(all("상품 고유번호 중복" in r["reasons"] for r in reviewed))
+
+    def test_booking_dates_and_stale_basis(self):
+        files = self.booking_files()
+        files["orders"][0]["shipped"]="2025-01-02"
+        self.assertEqual(self.booking(files)["rows"][1]["state"],"check")
+        review = self.booking(files,day="1")
+        sale = review["rows"][1]
+        self.assertEqual(sale["state"],"ready")
+        self.assertNotEqual(sale["date"],sale["shipped"])
+        self.write("reverse",entry=sale["basis"],reason="단가 재확인",date=datetime.now(erp.KST).date().isoformat())
+        with self.assertRaises(erp.Invalid):
+            self.booking(files,review,day="1")
+        self.assertIn("첫 거래",str(self.booking(files,day="1")))
+        self.assertFalse(any(e["balju_line"]==self.code for e in self.ledger_state()["entries"]))
+
+    def test_booking_manual_and_race(self):
+        files = self.booking_files()
+        row = self.booking(files)["rows"][0]
+        self.entry("purchase",False,sku=row["sku"],party=row["party"],date=row["date"],qty=1,price=7000,tax=700)
+        review = self.booking(files)
+        self.assertIn("수기 전표 후보",str(review))
+        def once(_):
+            try:
+                return self.booking(files,review,"[1]")["count"]
+            except erp.Invalid:
+                return 0
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(once,[1,2])),1)
+
     def test_balju_source(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         data = dict(baljuLine=self.code, baljuOrder="ORD-001", baljuAmount=132000, sku=sku)
