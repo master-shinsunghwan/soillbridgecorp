@@ -1769,6 +1769,53 @@ class Inventory(unittest.TestCase):
         self.write("private_item", **dict(new,revision=3))
         self.quantity(100,0,0,100)
 
+    def test_private_copy(self):
+        for side in ("purchase", "sale"):
+            self.write("party", code=self.code+side, name=self.code, tradeSide=side)
+        partners = {p["trade_side"]:str(p["id"]) for p in self.state()["parties"] if p["name"] == self.code}
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        rule = dict(party=self.part, side="sale", sku=sku, revision=0, alias="동일품목", qty=4, price=1350, active=True)
+        source = str(uuid4())
+        self.write("private_item", request=source, **rule)
+        data = dict(party=partners["sale"], sourceParty=self.part, side="sale", sources=[source])
+        for bad in (dict(side="purchase"),dict(party=partners["purchase"]),dict(party=self.part),
+                    dict(sources=[]),dict(sources=[source]*51),dict(sources=[source,source]),
+                    dict(sources=[source,str(uuid4())]),dict(sourceParty=partners["purchase"])):
+            with self.assertRaises(erp.Invalid):
+                self.write("copy_private", **dict(data, **bad))
+        changed = str(uuid4())
+        self.write("private_item", request=changed, **dict(rule, revision=1, price=1400))
+        with self.assertRaises(erp.Invalid):
+            self.write("copy_private", **data)
+        data["sources"] = [changed]
+        self.write("private_book",party=self.part,side="sale",enabled=False,revision=0)
+        with self.assertRaises(erp.Invalid):
+            self.write("copy_private", **data)
+        self.write("private_book",party=self.part,side="sale",enabled=True,revision=1)
+        request = str(uuid4())
+        self.write("copy_private", request=request, **data)
+        self.assertTrue(self.write("copy_private",request=request,**data)["duplicate"])
+        with self.assertRaises(erp.Invalid):
+            self.write("copy_private", **data)
+        copied = [r for r in self.ledger_state()["privateItems"] if str(r["party_id"])==data["party"]]
+        self.assertEqual([(r["alias"],r["price"],r["quantity"],r["revision"]) for r in copied],
+                         [("동일품목",1400,4,1)])
+        self.write("sku",code=self.code+"B",name="복사 테스트",unit="개",warehouse="본창고",safety=0)
+        other = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"]==self.code.upper()+"B"))
+        second = str(uuid4())
+        self.write("private_item",request=second,**dict(rule,sku=other))
+        with self.assertRaises(erp.Invalid):
+            self.write("copy_private",**dict(data,sources=[second,changed]))
+        self.assertEqual(sum(str(r["party_id"])==data["party"] for r in self.ledger_state()["privateItems"]),1)
+        self.write("private_book",party=data["party"],side="sale",enabled=False,revision=0)
+        with self.assertRaises(erp.Invalid):
+            self.write("copy_private",**dict(data,sources=[second]))
+        self.write("private_book",party=data["party"],side="sale",enabled=True,revision=1)
+        self.write("private_item",**dict(rule,sku=other,revision=1,active=False))
+        with self.assertRaises(erp.Invalid):
+            self.write("copy_private",**dict(data,sources=[second]))
+
+
     def test_private_item_batch_from_sales(self):
         self.write("sku", code=self.code+"B", name="팬 세트", safety=0, unit="세트", warehouse="본창고")
         products = self.ledger_state()["products"]

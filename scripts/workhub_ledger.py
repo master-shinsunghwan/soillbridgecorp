@@ -852,6 +852,33 @@ def child_action(db, uid):
         FROM erp.action WHERE id=%s RETURNING id""", (uid,)).fetchone()["id"]
 
 
+def copy_private_items(db, uid, data):
+    party, source, side = ident(data, "party"), ident(data, "sourceParty"), text(data, "side")
+    ids = data.get("sources")
+    if party == source or side not in TRADES or not isinstance(ids, list) or not 1 <= len(ids) <= 50:
+        raise Invalid("같은 거래 구분의 다른 전용품목장에서 1~50건을 선택하세요.")
+    for target in (party, source):
+        check_side(db, target, side)
+        check_private_book(db, target, side)
+    expected = [ident({"id": value}, "id") for value in ids]
+    if len(set(expected)) != len(expected):
+        raise Invalid("동일한 전용품목이 중복되었습니다.")
+    # Do not accept item terms from the client. Recheck current revisions under the book lock.
+    rows = db.execute("""SELECT DISTINCT ON (sku_id) id,sku_id,active,alias,quantity,price
+        FROM erp.private_item WHERE party_id=%s AND side=%s
+        ORDER BY sku_id,revision DESC""", (source, side)).fetchall()
+    selected = set(expected)
+    rows = [r for r in rows if r["active"] and r["id"] in selected]
+    if len(rows) != len(selected):
+        raise Invalid("원본 전용품목이 변경되었습니다. 다시 확인하세요.")
+    for row in rows:
+        save_private_item(db, child_action(db, uid), {
+            "party": str(party), "side": side, "sku": str(row["sku_id"]),
+            "revision": 0, "active": True, "price": row["price"],
+            "qty": row["quantity"], "alias": row["alias"],
+        })
+
+
 def renew_private_items(db, uid, data):
     party, side = ident(data, "party"), text(data, "side")
     include_new, price_only = data.get("includeNew"), data.get("priceOnly")
@@ -952,6 +979,8 @@ def apply(db, uid, data, *, stock_allowed=True):
         return copy_party(db, uid, data)
     if op == "renew_items":
         renew_private_items(db, uid, data)
+    elif op == "copy_private":
+        copy_private_items(db, uid, data)
     elif op == "private_item":
         check_private_book(db, ident(data, "party"), text(data, "side"))
         save_private_item(db, uid, data)

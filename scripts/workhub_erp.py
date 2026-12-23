@@ -13,7 +13,7 @@ STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx", "mov
               "opening_history", "opening_list", "stock_recalculate", "warehouse_list", "warehouse_contacts",
               "warehouse_report", "warehouse_xlsx"}
 LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info"}
-FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "renew_items",
+FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "copy_private","renew_items",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips",
            "private_item", "private_book", "item_profile", "party_profile", "copy_party", "book_profile", "grade_settings",
            "slip_category"}
@@ -199,7 +199,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in LEDGER_READ or op in (
             "closing_history","reopen_period","bank_feed","bank_batch"):
         raise Invalid("지원하지 않는 업무입니다.")
-    if op in ("draft","post","reverse","link_balju","unlink_balju","return","party","copy_party","copy_slips","renew_items"):
+    if op in ("draft","post","reverse","link_balju","unlink_balju","return","party","copy_party","copy_slips","copy_private","renew_items"):
         from workhub_closing import serialize
         serialize(db)
     uid = ident(data, "request")
@@ -220,7 +220,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         db.execute("SELECT pg_advisory_xact_lock(14001, 6)")
     if op == "slip_category" or (op == "draft" and data.get("slipCategory")):
         db.execute("SELECT pg_advisory_xact_lock(14001, 7)")
-    if op in ("private_book", "private_item", "renew_items") or (op == "draft" and "privateBasis" in data):
+    if op in ("private_book", "private_item", "copy_private","renew_items") or (op == "draft" and "privateBasis" in data):
         db.execute("SELECT pg_advisory_xact_lock(14001, 5)")
     new = db.execute("""
         INSERT INTO erp.action(id,actor,operation,payload) VALUES (%s,%s,%s,%s)

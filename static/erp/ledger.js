@@ -433,6 +433,101 @@ function printPrivateBook(party,columns,rows,stopped){
   dialog.showModal();
 }
 
+function copyPrivateBook(db,party,side,destination,api,refresh){
+  const modal=document.createElement("dialog");
+  modal.id="privateCopy";
+  modal.setAttribute("aria-label","전용품목장 복사");
+  modal.innerHTML=`<h2>전용품목장 복사</h2><strong>받는 장부　${esc(destination)}</strong>
+    <form class="renewOptions"><label>가져올 장부<select name="sourceParty">
+      <option value="">거래처 선택</option></select></label>
+      <label>품목코드 · 품목명 · 별칭<input name="query" type="search" maxlength="80"></label>
+      <button type="button" data-all>조회분 전체 선택</button>
+    </form>
+    <p>같은 거래 구분에서 별칭·수량·단가만 복사합니다. 중지된 품목을 포함해 받는 장부에 이미 있는 품목은 제외합니다.</p>
+    <p data-count></p>
+    <section><table><thead><tr><th>선택</th><th>구분</th><th>품목코드</th><th>품목명 · 단위</th>
+      <th>전용 별칭</th><th>수량</th><th>단가 (세액 별도)</th></tr></thead><tbody></tbody></table></section>
+    <div class="buttons"><span role="alert"></span><button type="button" data-close>취소</button>
+      <button type="submit" form="privateCopyForm" class="primary">선택 복사</button></div>`;
+  const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("tbody");
+  form.id="privateCopyForm";
+  const all=modal.querySelector("[data-all]"),apply=modal.querySelector("[type=submit]");
+  const message=modal.querySelector("[role=alert]"),count=modal.querySelector("[data-count]");
+  const eligible=activePrivateParties(db.finance,side);
+  const choices=db.parties.filter(p=>p.id!==party&&eligible.has(p.id)&&(!p.trade_side||p.trade_side===side));
+  for(const p of choices)f.sourceParty.add(new Option(partyLabel(p),p.id));
+  const items=db.finance.privateItems.filter(i=>i.side===side);
+  const existing=new Set(items.filter(i=>i.party_id===party).map(i=>i.sku_id));
+  const products=new Map(db.finance.products.map(p=>[p.id,p]));
+  const headers=Array.from(modal.querySelectorAll("th"),th=>th.textContent);
+  let request,busy=false;
+  function update(){
+    request=requestKey();
+    const available=body.querySelectorAll("input:enabled").length;
+    const n=body.querySelectorAll("input:checked").length;
+    apply.disabled=!n||n>50;
+    all.disabled=!available||available>50;
+    all.textContent=available&&n===available?"전체 해제":"조회분 전체 선택";
+    count.textContent=!choices.length?"가져올 수 있는 같은 구분의 전용품목장이 없습니다.":
+      !f.sourceParty.value?"가져올 장부를 선택하세요.":
+      `복사 가능 ${available}건 · 선택 ${n}건 (최대 50건) · 검색을 변경하면 선택이 초기화됩니다.`;
+    message.textContent="";
+  }
+  function draw(){
+    body.replaceChildren();
+    const matches=ledgerMatcher(f.query.value,"contains");
+    for(const r of items){
+      if(!r.active||r.party_id!==f.sourceParty.value)continue;
+      const sku=products.get(r.sku_id);
+      if(!sku||!matches([sku.code,sku.name,r.alias]))continue;
+      const blocked=existing.has(r.sku_id);
+      const row=body.insertRow();
+      const cells=["",blocked?"등록됨":"신규",sku.code,sku.name+" · "+sku.unit,r.alias,money(r.quantity),money(r.price)];
+      cells.forEach((value,i)=>{
+        const td=row.insertCell();
+        td.dataset.label=headers[i];
+        td.textContent=value;
+        if(i>=5)td.className="num";
+      });
+      const check=document.createElement("input");
+      check.type="checkbox";check.value=r.id;check.disabled=blocked;
+      check.setAttribute("aria-label",sku.code+" 복사");
+      row.cells[0].append(check);
+    }
+    update();
+  }
+  all.onclick=()=>{
+    const checks=[...body.querySelectorAll("input:enabled")],select=checks.some(c=>!c.checked);
+    for(const check of checks)check.checked=select;
+    update();
+  };
+  f.sourceParty.onchange=f.query.oninput=draw;
+  body.onchange=update;
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(busy||apply.disabled)return;
+    const sources=Array.from(body.querySelectorAll("input:checked"),c=>c.value);
+    if(!confirm(f.sourceParty.selectedOptions[0].text+" → "+destination+"\n선택한 "+sources.length+"개 품목을 새로 등록할까요?"))return;
+    busy=modal.inert=true;
+    try{
+      await api({op:"copy_private",actor:db.actor,request,party,side,sourceParty:f.sourceParty.value,sources});
+    }catch(err){
+      message.textContent=err.message;
+      busy=modal.inert=false;
+      return;
+    }
+    modal.close();
+    $("privateItemBook")?.close();
+    await refresh("전용품목 "+sources.length+"건 복사 완료 · 전표와 재고는 유지됩니다.");
+  };
+  modal.oncancel=e=>{if(busy)e.preventDefault();};
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  draw();
+  modal.showModal();
+}
+
 function privateItemBook(db,view,api,refresh,pick=null){
   if(document.getElementById("privateItemBook")||(!pick&&document.querySelector("dialog[open]")))return;
   const modal=document.createElement("dialog"),write=!pick&&db.permissions.includes("erp_finance_write");
@@ -454,6 +549,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
       <label>정렬<select name="sortBy"><option value="code">품목코드순</option><option value="name">품목명순</option>
         <option value="alias">별칭순</option>${brands.size?'<option value="brand">브랜드순</option>':""}</select></label>`}
     ${write?'<button type="button" data-renew>전용품목 갱신</button><button type="button" class="primary" data-new>품목 추가</button><button type="button" data-print-private>인쇄</button>':""}
+    ${write?'<button type="button" data-copy-private>전용품목장 복사</button>':""}
     <button type="button" data-close>닫기</button></form>
     <div class="privateState" hidden><span></span>${write?'<button type="button" data-switch></button><button type="button" data-switch-back hidden>취소</button>':""}</div>
     <p role="status"></p><section></section><form class="privateEdit" hidden></form>`;
@@ -521,6 +617,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
     list.replaceChildren();
     if(printBook){printBook.disabled=true;printBook.onclick=null;}
     const stopped=setting()?.enabled===false;
+    if(write)filter.querySelector("[data-copy-private]").disabled=stopped||!f.party.value;
     bar.hidden=!f.party.value||!!pick;
     label.textContent=stopped?"전용품목장 사용 해제 · 보관 내역만 조회합니다.":"전용품목장 사용 중";
     if(toggle){
@@ -663,6 +760,8 @@ function privateItemBook(db,view,api,refresh,pick=null){
   };
   if(create){
     create.onclick=()=>edit(null);
+    filter.querySelector("[data-copy-private]").onclick=()=>copyPrivateBook(db,f.party.value,f.side.value,
+      f.party.selectedOptions[0].text,api,refresh);
     filter.querySelector("[data-renew]").onclick=()=>renewPrivateItems(db,f.party.value,f.side.value,
       f.party.selectedOptions[0].text,api,refresh);
   }
