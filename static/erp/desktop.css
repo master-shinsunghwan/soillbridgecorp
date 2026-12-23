@@ -750,6 +750,13 @@
 .ledgerPicker .pickerList button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .ledgerPicker .pickerList button[aria-pressed=true]{background:var(--leaf);color:white}
 .ledgerPicker .buttons{flex-wrap:wrap}
+#itemPicker .skuNote{display:block;padding:7px 12px;color:var(--muted);line-height:1.5}
+#itemPicker .pickerList button{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;line-height:1.4}
+#itemPicker .pickerList button span{font-size:13px}
+#itemPicker .pickerList button[aria-pressed=false] .skuStock{color:var(--green)}
+#itemPicker .pickerList button:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
+@media screen and (min-width:761px){#itemPicker{width:min(720px,94vw)}}
+@media screen and (max-width:760px){#itemPicker .pickerFields{flex-wrap:wrap;gap:6px}#itemPicker .pickerFields input{flex:1 1 205px}}
 #openingBatchDialog{width:min(1050px,96vw)}
 #openingBatchDialog .pickerFields{align-items:end}
 #openingBatchDialog .adjustList{max-height:42dvh;overflow:auto}

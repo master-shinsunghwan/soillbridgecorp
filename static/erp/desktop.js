@@ -1451,12 +1451,24 @@ export function findLedgerRow(options,scope,type,actor,choose){
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
   const mode=searchMode(actor,show);
   input.after(mode);
+  if(item){
+    input.placeholder="품목코드 · 품목명 · 별칭 · 브랜드";
+    const guide=document.createElement("small");
+    guide.className="skuNote";
+    guide.textContent="품목만 선택합니다. 품목대장 기준 단가와 수량은 참고용입니다.";
+    list.before(guide);
+  }
   function show(){
     const matches=ledgerMatcher(input.value,mode.value);
     const found=options.filter(([,label,fields])=>matches(fields||label.split(" · ")));
     modal.querySelector("[role=status]").textContent=found.length?"검색 결과 "+fmt(found.length)+"건":
       item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";
-    list.innerHTML=found.map(([id,label])=>`<button type="button" data-id="${esc(id)}" aria-pressed="${id===scope}">${esc(label)}</button>`).join("");
+    list.innerHTML=found.map(([id,label,,info])=>{
+      const text=item&&info?`<strong>${esc(label)}</strong>
+        ${info.labels.length?"<span>"+esc(info.labels.join(" · "))+"</span>":""}
+        ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
+      return `<button type="button" data-id="${esc(id)}" aria-pressed="${id===scope}">${text}</button>`;
+    }).join("");
     list.scrollTop=0;
   }
   function select(id){modal.close();choose(id);}

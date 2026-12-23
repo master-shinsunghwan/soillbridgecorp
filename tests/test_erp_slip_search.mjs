@@ -4,6 +4,22 @@ import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,le
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
+import {voucherProducts} from "../static/erp/ledger.js";
+{
+  const product={id:"a",code:"A",name:"팬",unit:"개"};
+  const db={permissions:["erp_view"],parties:[{id:"S1",trade_side:"sale"}],
+    finance:{products:[product],partyGrades:{S1:2}},
+    stock:[{code:"B",warehouse:"외부",actual:10,available:4},{code:"A",warehouse:"본사",actual:8,available:2},
+      {code:"A",warehouse:"지점",actual:2,available:0}],
+    itemProfiles:[{code:"A",alias:"별칭",brand:"브랜드",purchase_price:0,grades:[{price:500},{price:800}]}]};
+  const [sale]=voucherProducts(db,"sale","S1");
+  assert.deepEqual(sale[2],["A","팬","별칭","브랜드"]);
+  assert.deepEqual(sale[3].inventory,["본사 · 현재고 8 · 판매가능 2개","지점 · 현재고 2 · 판매가능 0개"]);
+  assert.ok(sale[3].labels.includes("2등급 매출단가 800원"));
+  assert.ok(voucherProducts(db,"purchase","P1")[0][3].labels.includes("매입단가 0원"));
+  assert.deepEqual(voucherProducts({...db,permissions:[]},"sale","S1")[0].slice(2),[["A","팬"],{labels:[],inventory:[]}]);
+  console.log("PASS voucher picker by sale grade or purchase, warehouse identity and stock permissions");
+}
 {
   assert.deepEqual(productDisplayFields(null),[]);
   const fields=productDisplayFields({gradeSettings:{ranks:[{label:"테스트"}]}});

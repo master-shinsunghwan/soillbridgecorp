@@ -269,6 +269,34 @@ function gradeLabel(finance,grade){
   return grade+"등급"+(label?" · "+label:"");
 }
 
+// Reference information only. Selecting a product never selects a warehouse or a price.
+export function voucherProducts(db,kind,partyId){
+  const visible=db.permissions.includes("erp_view");
+  const profiles=new Map(visible?(db.itemProfiles||[]).map(p=>[p.code,p]):[]);
+  const stock=new Map();
+  if(visible)for(const s of db.stock){
+    if(!stock.has(s.code))stock.set(s.code,[]);
+    stock.get(s.code).push(s);
+  }
+  const assigned=db.parties.some(p=>p.id===partyId&&p.trade_side==="sale")?
+    db.finance.partyGrades?.[partyId]:null;
+  const grade=Number.isInteger(assigned)&&assigned>=1&&assigned<=8?assigned:1;
+  return db.finance.products.map(product=>{
+    const {id,code,name,unit}=product;
+    const p=profiles.get(code),locations=stock.get(code);
+    const fields=[code,name,p?.alias,p?.brand].filter(Boolean);
+    const labels=[];
+    if(p?.item_type)labels.push(p.item_type);
+    if(p?.alias)labels.push("별칭 "+p.alias);
+    if(p?.brand)labels.push("브랜드 "+p.brand);
+    if(p?.quantity!=null)labels.push("표준수량 "+money(p.quantity)+unit);
+    const price=kind==="purchase"?p?.purchase_price:p?.grades?.[grade-1]?.price;
+    if(price!=null)labels.push((kind==="purchase"?"매입단가":gradeLabel(db.finance,grade)+" 매출단가")+" "+money(price)+"원");
+    const inventory=locations?.map(s=>s.warehouse+" · 현재고 "+money(s.actual)+" · 판매가능 "+money(s.available)+unit)||[];
+    return [id,code+" · "+name+" ("+unit+")",fields,{labels,inventory}];
+  });
+}
+
 export function gradeReference(db,{party_id,sku_id,kind}){
   if(kind!=="sale"||!sku_id||!party_id||!db.itemProfiles||
       !db.parties.some(p=>p.id===party_id&&p.trade_side==="sale"))return null;
@@ -2448,7 +2476,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(findItem)findItem.onclick=()=>{
       const f=form.elements;
       if(f.sku.disabled)return;
-      const options=db.finance.products.map(p=>[p.id,products.get(p.id),[p.code,p.name]]);
+      const options=voucherProducts(db,f.kind.value,f.party.value);
       findLedgerRow(options,f.sku.value,"sku",db.actor,id=>{
         if(!dialog.open||f.sku.disabled||!products.has(id))return;
         f.sku.value=id;
