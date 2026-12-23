@@ -565,6 +565,14 @@ function copyPrivateBook(db,party,side,destination,api,refresh){
   modal.showModal();
 }
 
+export function privateItemDefaults(db,party,side,product){
+  if(!product||!db.permissions.includes("erp_view"))return null;
+  if(side==="sale")return gradeReference(db,{party_id:party,sku_id:product.id,kind:side});
+  if(side!=="purchase"||!db.parties.some(p=>p.id===party&&p.trade_side===side))return null;
+  const profile=db.itemProfiles?.find(p=>p.code===product.code);
+  return profile?{label:"품목대장 매입",qty:profile.quantity,price:profile.purchase_price,unit:product.unit}:null;
+}
+
 export function privateItemOrder(products,brands,stock,field="code"){
   const desc=field.startsWith("-"),key=desc?field.slice(1):field;
   function value(row,sku){
@@ -788,14 +796,17 @@ function privateItemBook(db,view,api,refresh,pick=null){
     function load(){
       current=items().find(row=>row.sku_id===e.sku.value);
       const product=products.get(e.sku.value);
+      const basis=current?null:privateItemDefaults(db,party,side,product);
       e.alias.value=current?.alias||product?.name||"";
-      e.qty.value=current?.quantity||1;
-      e.price.value=current?.price||"";
+      e.qty.value=current?.quantity||basis?.qty||1;
+      e.price.value=current?.price||basis?.price||"";
       stop.hidden=!current?.active;
       save.disabled=!product;
       save.textContent=current?(current.active?"수정 저장":"다시 사용"):"등록";
       tip.textContent=current?"기존 "+current.revision+"차 전용품목입니다. 저장해도 과거 전표는 바뀌지 않습니다.":
         "전체 품목대장에 등록된 품목을 선택하세요.";
+      if(basis)tip.textContent=basis.label+" 기준 · 단위 "+basis.unit+" · "+
+        (basis.price?"수량과 세액 별도 단가를 확인하세요.":"단가가 없거나 0원입니다. 1원 이상 입력하세요.");
       error.textContent="";
     }
     async function submit(active){
@@ -817,7 +828,10 @@ function privateItemBook(db,view,api,refresh,pick=null){
     editor.querySelector("[data-back]").onclick=closeEditor;
     stop.onclick=()=>submit(false);
     editor.onsubmit=event=>{event.preventDefault();submit(true);};
-    e.sku.onchange=load;
+    e.sku.onchange=()=>{
+      load();
+      if(e.sku.value)e.qty.focus();
+    };
     load();
     (original?e.alias:e.sku).focus();
   }

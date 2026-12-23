@@ -4,7 +4,24 @@ import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,le
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
-import {voucherProducts,privateItemOrder} from "../static/erp/ledger.js";
+import {voucherProducts,privateItemOrder,privateItemDefaults} from "../static/erp/ledger.js";
+{
+  const p={id:"1",code:"P1",unit:"갑"};
+  const db={permissions:["erp_view"],parties:[{id:"S",trade_side:"sale"},{id:"P",trade_side:"purchase"}],
+    finance:{products:[p],partyGrades:{S:2}},
+    itemProfiles:[{code:"P1",purchase_price:500,quantity:6,grades:[{price:1000,qty:1},{price:900,qty:3}]}]};
+  const defaults=(party,side)=>privateItemDefaults(db,party,side,p);
+  assert.equal(defaults("S","sale").price,900);
+  assert.equal(defaults("S","sale").qty,3);
+  assert.equal(defaults("P","purchase").price,500);
+  assert.equal(defaults("P","purchase").qty,6);
+  assert.equal(defaults("S","purchase"),null);
+  db.finance.partyGrades.S=8;
+  assert.equal(defaults("S","sale"),null);
+  db.permissions=[];
+  assert.equal(defaults("P","purchase"),null);
+  console.log("PASS private catalog suggestions use purchase standard or assigned sales grade without crossing sides");
+}
 {
   const products=new Map([["a",{code:"A10",unit:"개"}],["b",{code:"A2",unit:"박스"}],["c",{code:"B",unit:"개"}]]);
   const stock=new Map([["A10",[10n,-2n]],["A2",[0n,0n]]]);
