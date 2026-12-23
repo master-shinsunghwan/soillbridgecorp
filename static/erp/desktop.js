@@ -451,6 +451,57 @@ export function productAliases(index,code,scope,query){
   return (index.byCode.get(code)||[]).filter(r=>(!scope||scope===r.key)&&(byCode||r.alias.toLowerCase().includes(q)));
 }
 
+// Item master manual comparison only. Prices are won, rates may carry 4 decimal places.
+export function rankQuote(cost,rate){
+  const base=String(cost??"").trim(), value=String(rate??"").trim();
+  if(!/^\d{1,12}$/.test(base))return {error:"매입단가 확인"};
+  if(!value)return {};
+  const match=/^([+-]?)(\d{1,9})(?:\.(\d{1,4}))?$/.exec(value);
+  if(!match)return {error:"비율 확인"};
+  const scale=1000000n;
+  const units=BigInt(match[2]+(match[3]||"").padEnd(4,"0"))*(match[1]==="-"?-1n:1n);
+  if(units===0n)return {skip:true};
+  if(units < -scale)return {error:"−100% 미만"};
+  const price=(BigInt(base)*(scale+units)+scale/2n)/scale;
+  return price>999999999999n?{error:"단가 한도 초과"}:{price};
+}
+
+export function rankPreview(sku,cost,count=8){
+  if($("rankPreview"))return;
+  const modal=document.createElement("dialog");
+  modal.id="rankPreview";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","매출 등급가 비교");
+  modal.innerHTML=`<h2>매출 등급가 비교</h2>
+    <p>${esc(sku.code)} · ${esc(sku.name)}</p>
+    <label class="rankBase">매입단가 (원)<input inputmode="numeric" maxlength="12" value="${esc(cost)}"></label>
+    <div class="rankRow rankHead"><span>등급</span><span>가산율 (%)</span><span>매출단가 (원)</span></div>
+    ${Array.from({length:count},(_,i)=>`<label class="rankRow">${i+1}등급
+       <input aria-label="${i+1}등급 가산율 (%)" inputmode="decimal" maxlength="15">
+       <output aria-live="polite"></output></label>`).join("")}
+    <small>매입단가에 입력한 비율만큼 더한 뒤 원 단위로 반올림합니다. 비율은 소수점 네 자리까지 입력하세요. 0%는 기존 단가를 유지합니다. 비교값은 저장되지 않습니다.</small>
+    <div class="buttons"><button data-reset>비율 지우기</button><button class="primary" data-close>닫기</button></div>`;
+  document.body.append(modal);
+  const base=modal.querySelector(".rankBase input"), rows=[...modal.querySelectorAll("label.rankRow")];
+  const draw=()=>{
+    for(const row of rows){
+      const result=rankQuote(base.value,row.querySelector("input").value), out=row.querySelector("output");
+      out.textContent=result.error||(result.skip?"유지":result.price==null?"—":fmt(result.price));
+      out.classList.toggle("invalid",Boolean(result.error));
+    }
+  };
+  modal.oninput=draw;
+  modal.querySelector("[data-reset]").onclick=()=>{
+    for(const row of rows)row.querySelector("input").value="";
+    draw();
+  };
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  draw();
+  modal.showModal();
+  (base.value?rows[0].querySelector("input"):base).focus();
+}
+
 export function productPrint(db,records){
   if(!records.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");

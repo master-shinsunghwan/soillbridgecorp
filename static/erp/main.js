@@ -1,6 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
+import {rankPreview} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet} from "./stock.js";
@@ -253,7 +254,9 @@ function detail(r) {
       if(p.revision)desc=info(["품목별칭 "+(p.alias||"—"),"브랜드명 "+(p.brand||"—"),
         "표준수량 "+(p.quantity==null?"—":fmt(p.quantity)+s.unit),
         ...(db.finance?["매입단가 "+(p.purchase_price==null?"—":fmt(p.purchase_price)+"원")]:[])].join("　·　"))+desc;
-      if(can("sku"))desc=`<div class="skuTools">${command("item_profile")}${button("품목 복사",'data-sku-mode="copy"')}${button("창고 추가",'data-sku-mode="warehouse"')}</div>`+desc;
+      const edit=can("sku")?button("품목 복사",'data-sku-mode="copy"')+button("창고 추가",'data-sku-mode="warehouse"'):"";
+      const compare=db.finance?button("등급가 비교","data-rank-preview"):"";
+      if(edit||compare)desc=`<div class="skuTools">${command("item_profile")}${compare}${edit}</div>`+desc;
     }
     if(active==="products"&&db.finance&&view().searchBy==="alias"){
       const matches=productAliases(aliasIndex,r.code,view().aliasScope,view().query);
@@ -487,6 +490,7 @@ function openEntry(op,skuMode){
     html="<p>"+escapeHTML(s.code+" · "+s.name+" / "+s.unit)+"</p>"+
       input("alias","품목별칭",p.alias,"text",80,false)+input("brand","브랜드명",p.brand,"text",80,false)+
       input("qty","표준수량",p.quantity,"number",8,false)+input("price","매입단가 (원)",p.purchase_price,"number",12,false)+
+      button("매출 1~8등급가 비교","data-rank-all")+
       "<p>전 창고 공통 기준입니다. 비운 항목은 지워집니다. 전용품목장과 기존 전표, 실재고에는 영향을 주지 않습니다.</p>";
   }
   else if(op==="sku"){
@@ -555,6 +559,12 @@ function openEntry(op,skuMode){
   $("caption").textContent=skuMode==="copy"?"품목 복사":skuMode==="warehouse"?"창고 추가":operations[op];
   $("fields").innerHTML=html;
   $("fields").oninput=skuMode?()=>{$("error").textContent="";}:null;
+  if(op==="item_profile"){
+    const price=$("entry").elements.price;
+    price.title="두 번 클릭하면 1~4등급가를 비교합니다.";
+    price.ondblclick=()=>rankPreview(s,price.value,4);
+    $("fields").querySelector("[data-rank-all]").onclick=()=>rankPreview(s,price.value);
+  }
   if(op==="transfer"){
     const form=$("entry").elements;
     $("caption").textContent="창고 이동";
@@ -760,6 +770,7 @@ document.addEventListener("click",e=>{
     go(d.jump,party.name);view().moveParty=party.id;draw();
   }else if(d.jump)go(d.jump,item(selected).code);
   if(d.skuMode)return openEntry("sku",d.skuMode);
+  if("rankPreview" in d&&db.finance&&active==="products"&&selected)return rankPreview(selected,profileOf(selected).purchase_price);
   if(d.op)openEntry(d.op);
 });
 document.addEventListener("keydown",e=>{

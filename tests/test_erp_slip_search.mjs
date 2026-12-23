@@ -2,6 +2,22 @@ import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows} from "../static/erp/reports.js";
+import {rankQuote} from "../static/erp/desktop.js";
+
+{
+  assert.deepEqual(rankQuote(1005,"10"),{price:1106n});
+  assert.deepEqual(rankQuote("1005","-10"),{price:905n});
+  assert.deepEqual(rankQuote("300","0.5"),{price:302n});
+  assert.deepEqual(rankQuote(1000000,"0.0001"),{price:1000001n});
+  assert.deepEqual(rankQuote(0,"11.25"),{price:0n});
+  assert.deepEqual(rankQuote(325,"-100"),{price:0n});
+  assert.deepEqual(rankQuote(0,"0.0000"),{skip:true});
+  assert.deepEqual(rankQuote(1700,""),{});
+  for(const rate of ["-100.0001","1e3","3.25678","5%","<b>"])assert.ok(rankQuote(1234,rate).error);
+  for(const price of ["",null,"-1","1.5",1000000000000])assert.ok(rankQuote(price,"10").error);
+  assert.ok(rankQuote(999999999999,"1").error);
+  console.log("PASS rank preview won rounding, zero skips, reductions, precision and overflow");
+}
 
 {
   const item={party_id:"s",sku_id:"a",side:"sale",alias:"공동 A호",active:true};

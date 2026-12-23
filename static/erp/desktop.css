@@ -441,6 +441,18 @@
  #tradePreview.discardedPreview tr :is([data-label="폐기일시 (한국)"],[data-label="장부명 · 코드"],[data-label="적요"]){grid-column:1/-1}
  #tradePreview.discardedPreview tr [data-history]{min-width:0;max-width:100%}
 }
+#rankPreview{width:min(500px,96vw);overflow:auto}
+#rankPreview p{overflow-wrap:anywhere}
+#rankPreview :is(.rankBase,.rankRow){display:grid;grid-template-columns:56px minmax(78px,1fr) minmax(112px,1.25fr);gap:8px;margin:0;padding:4px 12px;align-items:center;border-bottom:1px solid var(--line)}
+#rankPreview .rankBase{grid-template-columns:105px 1fr;padding:12px}
+#rankPreview .rankHead{background:var(--soft);font-weight:600}
+#rankPreview .rankHead span:last-child,#rankPreview output{text-align:right}
+#rankPreview input{width:100%;min-width:0;text-align:right}
+#rankPreview output{color:var(--green);font-weight:600;overflow-wrap:anywhere}
+#rankPreview output.invalid{color:var(--red,#a93624)}
+#rankPreview small{display:block;padding:10px 12px;line-height:1.5;color:var(--muted)}
+#rankPreview .buttons{position:sticky;bottom:0;background:var(--soft)}
+@media screen and (max-width:760px){#rankPreview[open]{width:100vw}}
 #copySelected{width:min(540px,96vw)}
 #copySelected .copyItem{padding:9px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #copySelected .copyItem span,#copySelected small{display:block;color:var(--muted)}
