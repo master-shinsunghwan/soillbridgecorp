@@ -113,9 +113,9 @@ export function privateQuote(items,scope){
   return items?.find(i=>i.active&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
 }
 
-function privateItemBook(db,view,api,refresh){
-  if(document.querySelector("dialog[open]"))return;
-  const modal=document.createElement("dialog"),write=db.permissions.includes("erp_finance_write");
+function privateItemBook(db,view,api,refresh,pick=null){
+  if(document.getElementById("privateItemBook")||(!pick&&document.querySelector("dialog[open]")))return;
+  const modal=document.createElement("dialog"),write=!pick&&db.permissions.includes("erp_finance_write");
   modal.id="privateItemBook";
   modal.setAttribute("aria-label","전용품목대장");
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
@@ -135,7 +135,21 @@ function privateItemBook(db,view,api,refresh){
   const filter=modal.querySelector(".privateFilter"),f=filter.elements;
   const editor=modal.querySelector(".privateEdit"),status=modal.querySelector("[role=status]");
   const list=modal.querySelector("section"),create=modal.querySelector("[data-new]");
-  f.side.value=db.parties.find(p=>p.id===view.scope)?.trade_side||"sale";
+  f.side.value=view.side||db.parties.find(p=>p.id===view.scope)?.trade_side||"sale";
+  if(pick){
+    modal.querySelector("h2").textContent="전용품목 선택 · 수량과 단가 적용";
+    f.side.disabled=f.party.disabled=f.state.disabled=true;
+    f.state.parentElement.hidden=true;
+    filter.querySelector("[data-close]").textContent="전체 품목 (Alt+A)";
+    modal.onkeydown=e=>{
+      if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.code==="KeyA"){
+        e.preventDefault();
+        e.stopPropagation();
+        modal.close();
+        $("moneyFields").querySelector("[name=sku]").focus();
+      }
+    };
+  }
   function setParties(value){
     const choices=db.parties.filter(p=>!p.trade_side||p.trade_side===f.side.value);
     f.party.innerHTML='<option value="">거래처 선택</option>'+opts(choices.map(p=>[p.id,partyLabel(p)]),value);
@@ -153,10 +167,11 @@ function privateItemBook(db,view,api,refresh){
         [p.code,p.name,row.alias].some(v=>v.toLowerCase().includes(query));
     }).sort((a,b)=>products.get(a.sku_id).code.localeCompare(products.get(b.sku_id).code,"ko",{numeric:true}));
     status.textContent=result.length+"품목 · 기준단가는 세액 별도 · 수량과 단가는 수기 전표에서 선택 적용합니다.";
+    if(pick)status.textContent=result.length+"품목 · 선택하면 품목과 수량·단가가 변경됩니다. 세액과 재고 반영을 확인하세요.";
     if(!result.length)return;
     const table=document.createElement("table");
     const headers=["품목코드","품목명","전용 별칭","단위","기준수량","기준단가",
-      ...(db.permissions.includes("erp_view")?["실재고","판매가능"]:[]),"상태","최근 변경 (한국)",...(write?["관리"]:[])];
+      ...(db.permissions.includes("erp_view")?["실재고","판매가능"]:[]),"상태","최근 변경 (한국)",...(write?["관리"]:pick?["적용"]:[])];
     const head=table.createTHead().insertRow(),body=table.createTBody();
     for(const label of headers){
       const th=document.createElement("th");
@@ -179,7 +194,12 @@ function privateItemBook(db,view,api,refresh){
       cell(row.active?"사용 중":"사용 중지");
       cell(new Date(Date.parse(row.created_at)+32400000).toISOString().slice(0,16).replace("T"," ")+
         " · "+row.revision+"차 · #"+row.actor);
-      if(write){
+      if(pick){
+        const button=document.createElement("button");
+        button.textContent="선택";
+        button.onclick=tr.ondblclick=()=>{if(modal.open){modal.close();pick(row);}};
+        cell("").append(button);
+      }else if(write){
         const button=document.createElement("button");
         button.textContent=row.active?"수정":"다시 사용";
         button.onclick=()=>edit(row);
@@ -253,12 +273,16 @@ function privateItemBook(db,view,api,refresh){
     draw();
   };
   if(create)create.onclick=()=>edit(null);
-  filter.querySelector("[data-close]").onclick=()=>modal.close();
+  filter.querySelector("[data-close]").onclick=()=>{
+    modal.close();
+    if(pick)$("moneyFields").querySelector("[name=sku]").focus();
+  };
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   setParties(view.scope);
   draw();
   modal.showModal();
+  if(pick)f.query.focus();
 }
 
 // records is the same posted activity stream used for the journal, including reversal rows.
@@ -1031,7 +1055,8 @@ export function ledgerUI({refresh,api,openParty}) {
       if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType">'+
         opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
-        opts([...products])+'</select></label><div id="priceInfo" hidden></div>';
+        opts([...products])+'</select></label>'+(!source&&!shipment?
+          '<button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
       if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,b.name]),isCash()?view.scope:"");
       html+=field("reference","전표번호")+field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       if(needsBook) html+=field("price","금액 (원)","number",connected?r.remaining:"");
@@ -1217,6 +1242,23 @@ export function ledgerUI({refresh,api,openParty}) {
         const basis=previousPrice(scope);
         info.className="priceNote";
         info.textContent=values.get("party")?priceInfo(basis,Number(number("price"))):"거래처를 선택하세요.";
+        const applyQuote=quote=>{
+          const f=form.elements;
+          f.sku.value=quote.sku_id;
+          f.qty.value=quote.quantity;
+          f.price.value=quote.price;
+          f.tax.value="";
+          f.tax.placeholder="이번 세액 입력 · 면세는 0";
+          payload.privateBasis=quote.id;
+          form.oninput();
+          f.tax.focus();
+        };
+        const picker=$("pickPrivate");
+        if(picker){
+          picker.hidden=!scope.party_id||form.elements.sku.disabled||
+            !db.finance.privateItems?.some(i=>i.active&&i.side===scope.kind&&i.party_id===scope.party_id);
+          picker.onclick=()=>privateItemBook(db,{scope:scope.party_id,side:scope.kind},api,refresh,applyQuote);
+        }
         const quote=!source&&!shipment&&privateQuote(db.finance.privateItems,scope);
         if(!quote||quote.id!==payload.privateBasis||quote.quantity!==Number(number("qty"))||
             quote.price!==Number(number("price")))delete payload.privateBasis;
@@ -1226,16 +1268,7 @@ export function ledgerUI({refresh,api,openParty}) {
           use.textContent=(payload.privateBasis?"전용 적용 중 · ":"전용 수량·단가 적용 · ")+
             quote.alias+" · "+money(quote.quantity)+" × "+money(quote.price)+"원";
           use.disabled=!!payload.privateBasis;
-          use.onclick=()=>{
-            const f=form.elements;
-            f.qty.value=quote.quantity;
-            f.price.value=quote.price;
-            f.tax.value="";
-            f.tax.placeholder="이번 세액 입력 · 면세는 0";
-            payload.privateBasis=quote.id;
-            form.oninput();
-            f.tax.focus();
-          };
+          use.onclick=()=>applyQuote(quote);
           info.append(use);
         }
         if(basis){
