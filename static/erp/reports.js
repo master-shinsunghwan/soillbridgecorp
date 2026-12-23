@@ -174,6 +174,7 @@ function printStatement(documents,options={},actor,asOf){
     </select>
     <label>인쇄 매수<select name="sets"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
     <label><input type="checkbox" name="amounts" checked>거래금액 포함</label>
+    <label><input type="checkbox" name="hideQuantity">명세서 수량 출력 안함</label>
     <label><input type="checkbox" name="total" checked>합계금액 포함</label>
     ${documents.every(d=>!d.revision&&!d.canceled)?'<label class="statementDate">명세표 작성일자<input name="written" type="date" min="0001-01-01" max="9999-12-31"><span>공란은 '+(documents[0]?.period?"거래처별 마지막 매출일":"매출일")+'</span></label>':""}
     <div class="formChoices" hidden></div>
@@ -186,6 +187,7 @@ function printStatement(documents,options={},actor,asOf){
     modal.setAttribute("aria-label","선택 수금 전표 입금표");
   }
   const showAmounts=modal.querySelector("[name=amounts]"),showTotal=modal.querySelector("[name=total]");
+  const hideQuantity=modal.querySelector("[name=hideQuantity]");
   const copies=modal.querySelector("[name=copies]"),setsInput=modal.querySelector("[name=sets]");
   const choices=modal.querySelector(".formChoices"),print=modal.querySelector("[data-print]");
   const written=modal.querySelector("[name=written]");
@@ -251,6 +253,7 @@ function printStatement(documents,options={},actor,asOf){
   };
   function draw(){
     pages.replaceChildren();
+    hideQuantity.closest("label").hidden=type.value!=="statement"&&type.value!=="multi";
     sortBar.hidden=!sortable.length||!(type.value==="statement"||
       type.value==="multi"&&controls.some(c=>c.doc==="statement"&&c.check.checked));
     reset.disabled=!ordered.has(sortable[target.selectedIndex]?.rows);
@@ -277,7 +280,8 @@ function printStatement(documents,options={},actor,asOf){
     print.disabled=!forms.length;
     for(const {doc,sets,which,amounts,total} of forms){
       const proof=doc==="paymentProof";
-      const headers=proof?["수금일","수금 전표번호","구분","수금액"]:["거래일","전표번호","구분","품목","수량",...(amounts?["단가","공급가액","세액","합계"]:[])];
+      const omit=doc==="statement"&&hideQuantity.checked;
+      const headers=proof?["수금일","수금 전표번호","구분","수금액"]:["거래일","전표번호","구분","품목",...(omit?[]:["수량"]),...(amounts?["단가","공급가액","세액","합계"]:[])];
       for(const {party,rows,subtotal,tax,revision,canceled,period} of documents)
       for(let set=1;set<=sets;set++)for(const role of which==="both"?["seller","buyer"]:[which]){
         const page=add(pages,"section");
@@ -307,7 +311,7 @@ function printStatement(documents,options={},actor,asOf){
         for(const values of proof?options.payments:output){
           const tr=add(body,"tr");
           headers.forEach((name,i)=>{
-            const value=values[i];
+            const value=values[omit&&i>=4?i+1:i];
             const td=add(tr,"td",typeof value==="number"?fmt(value):value);
             td.dataset.label=name;
           });
