@@ -15,7 +15,7 @@ STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx", "mov
 LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "renew_items",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips",
-           "private_item", "private_book", "item_profile", "party_profile", "copy_party", "book_profile"}
+           "private_item", "private_book", "item_profile", "party_profile", "copy_party", "book_profile", "grade_settings"}
 OPERATIONS = {
     **dict.fromkeys(LEDGER_READ, "erp_finance_view"),
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
@@ -213,6 +213,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         db.execute("SELECT pg_advisory_xact_lock(14001, 3)")
     if op == "book_profile":
         db.execute("SELECT pg_advisory_xact_lock(14001, 4)")
+    if op == "grade_settings":
+        db.execute("SELECT pg_advisory_xact_lock(14001, 6)")
     if op in ("private_book", "private_item", "renew_items") or (op == "draft" and "privateBasis" in data):
         db.execute("SELECT pg_advisory_xact_lock(14001, 5)")
     new = db.execute("""
@@ -496,7 +498,7 @@ def handle(handler, user, post=False):
             if size>8192 and op not in ("bank_batch", "transfer_xlsx", "journal_xlsx", "statement_xlsx"):
                 raise Invalid("요청 크기를 확인하세요.")
             required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
-            if op == "item_profile":
+            if op in ("item_profile", "grade_settings"):
                 required.update({"erp_view", "erp_manage"})
             if op in ("bank_feed","bank_batch"):
                 required = {"erp_finance_view", OPERATIONS[op]}

@@ -444,6 +444,7 @@ class Inventory(unittest.TestCase):
                          ("copy_slips", "erp_finance_view"), ("private_item", "erp_finance_view"),
                          ("private_item", "erp_manage"), ("renew_items", "erp_finance_view"),
                          ("private_book", "erp_manage"), ("private_book", "erp_finance_view"),
+                         ("grade_settings", "erp_manage"), ("grade_settings", "erp_finance_write"),
                          ("renew_items", "erp_manage"), ("item_profile", "erp_manage"),
                          ("item_profile", "erp_finance_write")]:
             handler = Mock(path="/api/erp", headers=Message())
@@ -1358,6 +1359,31 @@ class Inventory(unittest.TestCase):
         snap = self.state()
         self.assertEqual(outcome[0], any(r["code"] == code for r in snap["itemCategories"]["rows"]))
         self.assertEqual(outcome[0], any(r["category"] == code for r in snap["itemProfiles"]))
+
+    def test_grade_settings(self):
+        initial = self.ledger_state()["gradeSettings"]
+        self.assertFalse(initial["enabled"])
+        rows = [dict(label="", rate="") for _ in range(8)]
+        rows[0] = dict(label="도매", rate="12.3456")
+        rows[7] = dict(label="기타", rate="-100")
+        data = dict(ranks=rows, enabled=True, revision=0)
+        for bad in (dict(enabled=1), dict(ranks=rows[1:]), dict(revision=1),
+                    dict(ranks=[dict(label="가"*17,rate="10")]*8)):
+            with self.assertRaises(erp.Invalid):
+                self.write("grade_settings", **dict(data, **bad))
+        for rate in (True, None, "0.12345", "-100.001", "NaN", "1e4", "1."):
+            with self.assertRaises(erp.Invalid):
+                self.write("grade_settings", **dict(data,ranks=rows[:7]+[dict(label="",rate=rate)]))
+        uid = str(uuid4())
+        self.write("grade_settings", request=uid, **data)
+        self.assertTrue(self.write("grade_settings", request=uid, **data)["duplicate"])
+        self.assertEqual(self.ledger_state()["gradeSettings"], dict(data, revision=1))
+        with self.assertRaises(erp.Invalid):
+            self.write("grade_settings", **dict(data,enabled=False))
+        self.write("grade_settings", **dict(data,enabled=False,revision=1))
+        self.assertEqual(self.ledger_state()["gradeSettings"], dict(data,enabled=False,revision=2))
+        self.assertNotIn("gradeSettings", str(self.state()))
+        self.quantity(100, 0, 0, 100)
 
     def test_item_grade_values(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))

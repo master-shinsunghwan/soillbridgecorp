@@ -1,5 +1,6 @@
 """Manual AR/AP and cash ledgers. All writes share the inventory action transaction."""
 import re
+from decimal import Decimal
 from datetime import date, datetime
 
 from workhub_erp import Invalid, KST, get, ident, number, text
@@ -405,6 +406,32 @@ def validate_book_profile(db, uid, data):
     if any(k != book and p["book_no"] == code for k,p in profiles.items()):
         raise Invalid("이미 등록한 장부 번호입니다. 다른 번호를 입력하세요.")
     if current and (code, manager, note) == (current["book_no"], current["manager"], current["note"]):
+        raise Invalid("변경한 내용이 없습니다.")
+
+
+def grade_settings(db, skip=None):
+    return db.execute("""SELECT (payload->>'revision')::int+1 AS revision,
+        (payload->>'enabled')::boolean AS enabled, payload->'ranks' AS ranks
+        FROM erp.action WHERE operation='grade_settings' AND (%s::uuid IS NULL OR id<>%s)
+        ORDER BY revision DESC LIMIT 1""", (skip, skip)).fetchone() or {
+            "revision": 0, "enabled": False, "ranks": [{"label": "", "rate": ""} for _ in range(8)]}
+
+
+def validate_grade_settings(db, uid, data):
+    ranks, enabled = data.get("ranks"), data.get("enabled")
+    if type(enabled) is not bool or not isinstance(ranks, list) or len(ranks) != 8:
+        raise Invalid("비율조정 여부와 8개 등급을 확인하세요.")
+    for i, row in enumerate(ranks, 1):
+        if not isinstance(row, dict) or set(row) != {"label", "rate"}:
+            raise Invalid("등급별 라벨과 비율을 확인하세요.")
+        label, rate = text(row, "label", 16, True), text(row, "rate", 15, True)
+        if label != row["label"] or rate != row["rate"] or (rate and (
+                not re.fullmatch(r"[+-]?[0-9]{1,9}(?:[.][0-9]{1,4})?", rate) or Decimal(rate) < -100)):
+            raise Invalid(f"{i}등급 라벨 및 비율을 확인하세요. -100% 이상, 소수점 넷째 자리까지 입력하세요.")
+    current = grade_settings(db, uid)
+    if number(data, "revision", 0) != current["revision"]:
+        raise Invalid("다른 사용자가 매출등급가 설정을 수정했습니다. 다시 조회하세요.")
+    if current["ranks"] == ranks and current["enabled"] == enabled:
         raise Invalid("변경한 내용이 없습니다.")
 
 
@@ -864,6 +891,8 @@ def apply(db, uid, data, *, stock_allowed=True):
         validate_private_book(db, uid, data)
     elif op == "item_profile":
         save_item_profile(db, uid, data)
+    elif op == "grade_settings":
+        validate_grade_settings(db, uid, data)
     elif op == "book_profile":
         validate_book_profile(db, uid, data)
     elif op == "collection_plan":
@@ -1166,4 +1195,5 @@ def read(db):
     plans = db.execute("""SELECT DISTINCT ON (entry_id) entry_id,revision,planned_on,amount,remaining,pending
                           FROM erp.collection_plan ORDER BY entry_id,revision DESC""").fetchall()
     return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms, "plans": plans,
-            "revisions": revisions, "privateItems": private_items, "privateBooks": private_settings}
+            "revisions": revisions, "privateItems": private_items, "privateBooks": private_settings,
+            "gradeSettings": grade_settings(db)}

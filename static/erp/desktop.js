@@ -552,7 +552,64 @@ export function gradeChanges(cost,rates,previous){
   return {changes};
 }
 
-export function rankPreview(sku,cost,count=8,editor=null){
+export function gradeSettingsDialog(db,api,refresh){
+  if(document.querySelector("dialog[open]")||!db.finance?.gradeSettings||
+    !["erp_view","erp_manage","erp_finance_write"].every(p=>db.permissions.includes(p)))return;
+  const modal=document.createElement("dialog"),settings=db.finance.gradeSettings;
+  modal.id="gradeSettings";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","매출등급가 설정");
+  modal.innerHTML=`<h2>매출등급가 설정</h2>
+    <form autocomplete="off">
+      <label class="gradeMode">매출등급가 비율조정<select name="mode">
+        <option value="off">사용안함</option><option value="on">사용함</option></select></label>
+      <div class="gradeSettingRow"><span>등급</span><span>매출등급 라벨</span><span>등급별 비율 (%)</span></div>
+      ${settings.ranks.map((r,i)=>`<div class="gradeSettingRow" data-rank="${i+1}">
+        <span>${i+1}등급</span>
+        <input aria-label="${i+1}등급 라벨" maxlength="16" value="${esc(r.label)}">
+        <input aria-label="${i+1}등급 비율" maxlength="15" inputmode="decimal" value="${esc(r.rate)}"></div>`).join("")}
+      <p>직원 공통 설정입니다. 사용함을 선택하면 등급가 비교창에서 비율을 불러올 수 있습니다. 기존 단가는 그대로 유지됩니다.</p>
+      <p role="alert"></p><div class="buttons"><button type="button" data-close>닫기</button>
+        <button type="submit" class="primary">설정 저장</button></div>
+    </form>`;
+  const form=modal.querySelector("form"),error=form.querySelector("[role=alert]");
+  form.elements.mode.value=settings.enabled?"on":"off";
+  let busy=false;
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(busy)return;
+    const ranks=Array.from(form.querySelectorAll("[data-rank]"),row=>{
+      const [label,rate]=Array.from(row.querySelectorAll("input"),el=>el.value.trim());
+      return {label,rate};
+    });
+    const bad=ranks.findIndex(r=>rankQuote(1,r.rate).error);
+    if(bad>=0){
+      error.textContent=(bad+1)+"등급 비율을 확인하세요. −100% 이상, 소수점 넷째 자리까지 입력하세요.";
+      form.querySelectorAll("[data-rank]")[bad].lastElementChild.focus();
+      return;
+    }
+    const request=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+    const payload={op:"grade_settings",actor:db.actor,request,ranks,enabled:form.elements.mode.value==="on",revision:settings.revision};
+    busy=true;
+    for(const el of form.elements)el.disabled=true;
+    try{
+      await api(payload);
+      await refresh("매출등급가 설정 저장 완료");
+      modal.close();
+    }catch(err){
+      busy=false;
+      for(const el of form.elements)el.disabled=false;
+      error.textContent=err.message;
+    }
+  };
+  modal.oncancel=e=>{if(busy)e.preventDefault();};
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+}
+
+export function rankPreview(sku,cost,count=8,editor=null,settings=null){
   if($("rankPreview"))return;
   const modal=document.createElement("dialog");
   modal.id="rankPreview";
@@ -562,13 +619,13 @@ export function rankPreview(sku,cost,count=8,editor=null){
     <p>${esc(sku.code)} · ${esc(sku.name)}</p>
     <label class="rankBase">매입단가 (원)<input inputmode="numeric" maxlength="12" value="${esc(cost)}"></label>
     <div class="rankRow rankHead"><span>등급</span><span>가산율 (%)</span><span>매출단가 (원)</span></div>
-    ${Array.from({length:count},(_,i)=>`<label class="rankRow">${i+1}등급
+    ${Array.from({length:count},(_,i)=>`<label class="rankRow"><span>${i+1}등급${settings?.ranks[i].label?" · "+esc(settings.ranks[i].label):""}</span>
        <input aria-label="${i+1}등급 가산율 (%)" inputmode="decimal" maxlength="15">
        <output aria-live="polite"></output></label>`).join("")}
     <small>매입단가에 입력한 비율만큼 더한 뒤 원 단위로 반올림합니다. 비율은 소수점 네 자리까지 입력하세요. 공란과 0%는 기존 단가를 유지합니다.
       ${editor?"단가만 입력란에 반영하며 기본정보 저장 시 확정됩니다.":"비교값은 저장되지 않습니다."}</small>
     ${editor?'<div data-changes role="status"></div>':""}
-    <div class="buttons"><button data-reset>비율 지우기</button><button data-close>닫기</button>
+    <div class="buttons">${settings?.enabled?"<button data-load>설정 비율 불러오기</button>":""}<button data-reset>비율 지우기</button><button data-close>닫기</button>
     ${editor?'<button class="primary" data-apply disabled>변경 확인</button>':""}</div>`;
   document.body.append(modal);
   const base=modal.querySelector(".rankBase input"), rows=[...modal.querySelectorAll("label.rankRow")];
@@ -606,6 +663,10 @@ export function rankPreview(sku,cost,count=8,editor=null){
     review.scrollIntoView({block:"nearest"});
   };
   modal.oninput=draw;
+  if(settings?.enabled)modal.querySelector("[data-load]").onclick=()=>{
+    rows.forEach((row,i)=>{row.querySelector("input").value=settings.ranks[i].rate;});
+    draw();
+  };
   modal.querySelector("[data-reset]").onclick=()=>{
     for(const row of rows)row.querySelector("input").value="";
     draw();

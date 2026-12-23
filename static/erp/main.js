@@ -1,7 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
-import {rankPreview} from "./desktop.js";
+import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog} from "./stock.js";
@@ -491,6 +491,10 @@ function draw(){
     $("productLimit").value=String(v.limit||0);
     $("productLimit").onchange=e=>{v.limit=Number(e.target.value);v.scroll=0;draw();};
     $("productPrint").onclick=()=>productPrint(db,records,v);
+    if(can("item_profile")&&db.finance.gradeSettings){
+      $("productPrint").insertAdjacentHTML("beforebegin",button("매출등급가 설정",'id="openGradeSettings"'));
+      $("openGradeSettings").onclick=()=>gradeSettingsDialog(db,api,refresh);
+    }
     $("onlyStock").onchange=e=>{v.hasStock=e.target.checked;draw();};
     $("productSort").value=v.sort||"code";
     $("productSort").onchange=e=>{v.sort=e.target.value;draw();};
@@ -746,7 +750,7 @@ function openEntry(op,skuMode){
           fields.open=true;
           inputs[changes[0].index].focus();
         }
-      });
+      },db.finance.gradeSettings);
     };
     price.ondblclick=()=>compare(4);
     $("fields").querySelector("[data-rank-all]").onclick=()=>compare(8);
@@ -1005,7 +1009,7 @@ document.addEventListener("click",e=>{
     go(d.jump,party.name);view().moveParty=party.id;draw();
   }else if(d.jump)go(d.jump,item(selected).code);
   if(d.skuMode)return openEntry("sku",d.skuMode);
-  if("rankPreview" in d&&db.finance&&active==="products"&&selected)return rankPreview(selected,profileOf(selected).purchase_price);
+  if("rankPreview" in d&&db.finance&&active==="products"&&selected)return rankPreview(selected,profileOf(selected).purchase_price,8,null,db.finance.gradeSettings);
   if(d.op)openEntry(d.op);
 });
 document.addEventListener("keydown",e=>{
