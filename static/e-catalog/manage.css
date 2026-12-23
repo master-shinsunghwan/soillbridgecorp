@@ -139,3 +139,25 @@ body .ec-trigger,.formats button.ec-format {border:1px solid #89947e;background:
 #ec-manager .ec-extend .ec-row{justify-content:flex-start}
 #ec-manager .ec-extend input{max-width:100%}
 #ec-manager .ec-extend small{color:var(--muted);line-height:1.6}
+
+#ec-manager .ec-range, #ec-manager #ec-basket{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 15px 13px}
+#ec-manager .ec-range label, #ec-manager .ec-amounts, #ec-manager #ec-basket label{display:flex;align-items:center;gap:8px;font-size:14px;white-space:nowrap}
+#ec-manager .ec-range input, #ec-manager .ec-range select{padding:8px;font-size:14px}
+#ec-manager .ec-range input{width:107px;text-align:right;font-variant-numeric:tabular-nums}
+#ec-manager .ec-range .ec-error{color:#b42318}
+#ec-manager #ec-basket{background:var(--soft);padding-top:12px;border-top:1px solid var(--line)}
+#ec-manager #ec-basket label{cursor:pointer}
+#ec-manager #ec-basket button, #ec-manager #ec-reset{padding:8px 12px;font-size:14px}
+#ec-manager #ec-picked[aria-pressed=true]{border-color:var(--green);color:var(--green)}
+#ec-manager .ec-remove{color:var(--green);padding:6px 8px;font-size:13px}
+#ec-manager #ec-pick-note{width:100%;line-height:1.45}
+@media(max-width:660px){
+ #ec-manager .ec-range, #ec-manager #ec-basket{padding-inline:10px;gap:8px}
+ #ec-manager .ec-range input, #ec-manager .ec-range select{font-size:16px}
+ #ec-manager .ec-amounts{width:100%}
+ #ec-manager .ec-amounts input{flex:1;width:0}
+ #ec-manager #ec-basket button{min-height:40px;flex:1}
+ #ec-manager #ec-basket label{padding:8px 0}
+ #ec-manager .ec-remove{min-height:38px}
+ #ec-manager #ec-basket input, #ec-manager [data-pick]{width:20px;height:20px}
+}

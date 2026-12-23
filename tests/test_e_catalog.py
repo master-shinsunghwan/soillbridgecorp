@@ -499,6 +499,63 @@ class CatalogTests(unittest.TestCase):
         self.request(path+'/logo',{},401)
 
     @unittest.skipUnless(find_spec('playwright') and os.environ.get('WORKHUB_TEST_BROWSER'), 'Optional browser')
+    def test_basket_across_search_and_amount_filters(self):
+        self.directory()
+        from playwright.sync_api import sync_playwright, expect
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(executable_path=os.environ['WORKHUB_TEST_BROWSER'])
+            try:
+                for width in [1366,390]:
+                    staff=browser.new_page(viewport={'width':width,'height':900},has_touch=width==390)
+                    errors=[]
+                    staff.on('pageerror',lambda exc:errors.append(str(exc)))
+                    staff.set_default_timeout(6000)
+                    staff.goto(f'http://127.0.0.1:{self.server.server_port}/product-search')
+                    staff.click('[data-open-catalog=all]')
+                    staff.check('#ec-form [name=scope][value=selected]')
+                    staff.fill('#ec-form [name=company]','basket test')
+                    staff.fill('#ec-q','private1')
+                    staff.check('[data-pick="P1"]')
+                    staff.fill('#ec-q','private2')
+                    staff.check('#ec-page')
+                    staff.fill('#ec-q','private1')
+                    expect(staff.locator('[data-pick="P1"]')).to_be_checked()
+                    expect(staff.locator('#ec-add')).to_have_text('선택상품 담기 (2)')
+                    staff.click('#ec-preview')
+                    expect(staff.locator('#ec-message')).to_contain_text('체크한 상품')
+                    staff.click('#ec-add')
+                    staff.fill('#ec-q','private3')
+                    staff.select_option('#ec-basis','B')
+                    staff.fill('#ec-min','12,000')
+                    staff.fill('#ec-max','12000')
+                    expect(staff.locator('[data-pick="P3"]')).to_have_count(1)
+                    staff.select_option('#ec-basis','S')
+                    expect(staff.locator('[data-pick="P3"]')).to_have_count(0)
+                    staff.fill('#ec-min','')
+                    expect(staff.locator('[data-pick="P3"]')).to_have_count(1)
+                    staff.fill('#ec-min','12001')
+                    expect(staff.locator('#ec-filter-note')).to_contain_text('최저가')
+                    staff.fill('#ec-min','1.5')
+                    expect(staff.locator('#ec-filter-note')).to_contain_text('숫자')
+                    staff.click('#ec-picked')
+                    expect(staff.locator('[data-drop]')).to_have_count(2)
+                    self.assertTrue(staff.locator('#ec-manager').evaluate("e=>e.scrollWidth<=e.clientWidth+1"))
+                    staff.click('#ec-close')
+                    staff.fill('#query','선물')
+                    staff.click('[data-open-catalog=all]')
+                    expect(staff.locator('#ec-count')).to_have_text('2개 공개')
+                    staff.fill('#ec-form [name=company]','basket test')
+                    staff.click('[data-drop="P1"]')
+                    expect(staff.locator('#ec-count')).to_have_text('1개 공개')
+                    with staff.expect_request(lambda r:r.method=='POST' and 'e-catalog' in r.url) as req:
+                        staff.click('#ec-preview')
+                    self.assertEqual(req.value.post_data_json['allowed'],['P2'])
+                    self.assertEqual(errors,[])
+                    staff.close()
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(find_spec('playwright') and os.environ.get('WORKHUB_TEST_BROWSER'), 'Optional browser')
     def test_staff_to_buyer_in_browser(self):
         self.directory()
         from playwright.sync_api import sync_playwright, expect

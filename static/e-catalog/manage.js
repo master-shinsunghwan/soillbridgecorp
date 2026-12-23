@@ -13,6 +13,9 @@
     g.scope === 'selected' ? '선택 상품 ' + g.allowed.length + '개' : g.allowed.join(', ');
   const pptText = g => 'PPT 다운로드 '+(g.ppt?'허용':'미허용');
   let opened = 0, busy = false;
+  // A new catalog may be closed to search the proposal list again. Never share the
+  // working selection with a grant being edited, another browser tab or a new issue.
+  let draft = null;
   async function api(action, body) {
     const r = await fetch('/api/e-catalog/' + action, body ? {
       method:'POST', headers:{'Content-Type':'application/json', 'X-Workhub-Catalog':'1'},
@@ -64,9 +67,23 @@
       const {grants, suppliers, today, contact, contacts=[], items} = await api('manage');
       if (request !== opened) return;
       const {codes, company, grade} = window.catalogSelection();
-      const chosen = start === 'selected';
-      const selected=new Set(codes);
+      const available=new Set(items.map(p=>p.code));
+      const chosen=start==='selected'||(start==='all'&&draft!==null);
+      const selected=new Set(codes.filter(c=>available.has(c)));
+      const pending=new Set();
       let editing=null;
+      if(start!=='new'&&draft){
+        for(const code of draft.removed)selected.delete(code);
+        for(const code of draft.added)if(available.has(code))selected.add(code);
+        for(const code of draft.pending)if(available.has(code)&&!selected.has(code))pending.add(code);
+      }
+      function remember(){
+        if(editing)return;
+        const fromProposal=new Set(codes);
+        const added=[...selected].filter(code=>!fromProposal.has(code));
+        const removed=codes.filter(code=>!selected.has(code));
+        draft=added.length||removed.length||pending.size?{added,removed,pending:[...pending]}:null;
+      }
       msg.textContent = '';
       qs('#ec-content').innerHTML = `
         <div class="row ec-toolbar"><div class="tabbar"><button id="ec-new">${ic('Settings2')}발급 설정</button><button id="ec-existing">${ic('History')}발급 관리 (${grants.length})</button></div>
@@ -104,8 +121,23 @@
           </div></section>
           <section class="sheet"><h2>${ic('PackageCheck')}공개 상품 확인<span class="spacer"></span><span class="badge" id="ec-count"></span></h2>
             <div class="row adminbar"><div class="search">${ic('Search')}<input id="ec-q" type="search" placeholder="상품명, 매입처, 코드 검색" aria-label="공개 상품 검색"></div>
-            <label id="ec-picked" class="boxlabel"><input type="checkbox">선택만 보기</label>
+            <button type="button" id="ec-reset">검색 초기화</button>
             <small>직원용 · 공급 단가 (원)</small></div>
+            <div class="ec-range">
+              <label>금액 구간 <select id="ec-basis" aria-label="필터 기준 단가">
+                ${['S','A','B'].map(g=>`<option ${g===(grade||'A')?'selected':''} value="${g}">${g} 단가</option>`).join('')}
+              </select></label>
+              <div class="ec-amounts"><input type="text" inputmode="numeric" id="ec-min" placeholder="최저가" aria-label="최저 단가" maxlength="20">
+              <span>~</span><input type="text" inputmode="numeric" id="ec-max" placeholder="최고가" aria-label="최고 단가" maxlength="20"> 원</div>
+              <small id="ec-filter-note" role="status"></small>
+            </div>
+            <div id="ec-basket" hidden>
+              <label class="boxlabel"><input type="checkbox" id="ec-page">이 페이지 선택</label>
+              <button type="button" id="ec-add" class="primary"></button>
+              <button type="button" id="ec-picked" aria-pressed="false"></button>
+              <button type="button" id="ec-clear-pending">체크 해제</button>
+              <small id="ec-pick-note" role="status"></small>
+            </div>
             <div class="table"><table><thead id="ec-head"></thead><tbody id="ec-rows"></tbody></table></div>
             <div class="row adminbar"><small id="ec-result"></small><div class="group"><button type="button" id="ec-prev">이전</button><button type="button" id="ec-next">다음</button></div></div>
             <div class="row adminfoot"><span class="group">${ic('Eye')}열람 가능 단가 <b id="ec-allowed"></b></span><small>매입처는 거래처 화면에 표시되지 않습니다.</small></div>
@@ -157,29 +189,65 @@
       let page=0;
       const limit=40;
       const order=chosen?[...items].sort((a,b)=>Number(selected.has(b.code))-Number(selected.has(a.code))):items;
+      let shown=[], basketOnly=false;
+      const minInput=qs('#ec-min'),maxInput=qs('#ec-max'),basis=qs('#ec-basis');
+      const picked=qs('#ec-picked'),note=qs('#ec-pick-note');
+      function clearFilters(){
+        qs('#ec-q').value=minInput.value=maxInput.value='';
+      }
+      function syncBasket(){
+        const pageCodes=shown.filter(p=>!selected.has(p.code));
+        const n=pageCodes.filter(p=>pending.has(p.code)).length;
+        const all=qs('#ec-page');
+        all.disabled=!pageCodes.length;
+        all.checked=!!n&&n===pageCodes.length;
+        all.indeterminate=n>0&&n<pageCodes.length;
+        qs('#ec-add').disabled=!pending.size;
+        qs('#ec-add').textContent='선택상품 담기 ('+pending.size+')';
+        qs('#ec-clear-pending').hidden=!pending.size;
+        picked.setAttribute('aria-pressed',String(basketOnly));
+        picked.textContent=basketOnly?'전체 목록 보기':'담은 상품 보기 ('+selected.size+')';
+        note.textContent=pending.size?'다른 검색에서 체크한 상품까지 '+pending.size+'개를 함께 담습니다.':
+          basketOnly?'빼기를 누르면 공개 목록에서 제외됩니다.':'검색어와 금액을 바꿔도 선택은 유지됩니다.';
+      }
       const grades=()=>[...form.querySelectorAll('[name=grade]:checked')].map(el=>el.value);
       function draw(reset=true){
         if(reset)page=0;
         const scope=form.elements.scope.value;
         const pick=scope==='selected';
         qs('#ec-suppliers').hidden=scope!=='suppliers';
-        qs('#ec-picked').hidden=!pick;
+        qs('#ec-basket').hidden=!pick;
         const chosenSuppliers=new Set([...form.querySelectorAll('[name=supplier]:checked')].map(el=>el.value));
         const rates=grades();
         const words=qs('#ec-q').value.toLowerCase().trim().split(/\s+/);
         const pool=scope==='suppliers'?items.filter(p=>chosenSuppliers.has(p.supplier)):order;
-        const filtered=pool.filter(p=>(!pick||!qs('#ec-picked input').checked||selected.has(p.code))&&
+        const min=parseWon(minInput.value),max=parseWon(maxInput.value);
+        const invalid=Number.isNaN(min)||Number.isNaN(max);
+        const reversed=min!==null&&max!==null&&min>max;
+        const inRange=p=>{
+          if(min===null&&max===null)return true;
+          const value=p.prices[basis.value];
+          return Number.isFinite(value)&&value>0&&(min===null||value>=min)&&(max===null||value<=max);
+        };
+        const filterNote=qs('#ec-filter-note');
+        filterNote.classList.toggle('ec-error',invalid||reversed);
+        filterNote.textContent=invalid?'금액은 원 단위 숫자로 입력하세요.':reversed?'최저가가 최고가보다 큽니다.':
+          pick?'목록만 필터링합니다.':'검색 조건으로 공개 범위가 바뀌지 않습니다.';
+        const filtered=invalid||reversed?[]:pool.filter(p=>(!pick||!basketOnly||selected.has(p.code))&&inRange(p)&&
           words.every(w=>[p.name,p.code,p.buyerCode,p.supplier].join(' ').toLowerCase().includes(w)));
         page=Math.min(page,Math.max(0,Math.ceil(filtered.length/limit)-1));
-        const shown=filtered.slice(page*limit,(page+1)*limit);
+        shown=filtered.slice(page*limit,(page+1)*limit);
         const num=g=>rates.includes(g)?'num active':'num';
-        qs('#ec-head').innerHTML='<tr><th>공개</th><th>사진</th><th>상품명 · 매입처</th>'+['S','A','B'].map(g=>`<th class="${num(g)}">${g} 단가</th>`).join('')+'</tr>';
+        qs('#ec-head').innerHTML='<tr><th>'+(pick?'선택':'공개')+'</th><th>사진</th><th>상품명 · 매입처</th>'+['S','A','B'].map(g=>`<th class="${num(g)}">${g} 단가</th>`).join('')+'</tr>';
         qs('#ec-rows').innerHTML=shown.map(p=>`<tr>
-          <td><input type="checkbox" data-pick="${esc(p.code)}" aria-label="${esc(p.name)}" ${!pick?'disabled':''} ${!pick||selected.has(p.code)?'checked':''}></td>
+          <td>${pick&&selected.has(p.code)?
+            `<button type="button" class="ec-remove" data-drop="${esc(p.code)}" aria-label="${esc(p.name)} 빼기">빼기</button>`:
+            `<input type="checkbox" data-pick="${esc(p.code)}" aria-label="${esc(p.name)}" ${!pick?'disabled checked':pending.has(p.code)?'checked':''}>`}</td>
           <td>${p.photo?'<img loading="lazy" alt="" src="'+esc(p.photo)+'">':'—'}</td>
           <td><strong>${esc(p.name)}</strong><small>${esc(p.supplier||'매입처 확인 필요')} · ${esc(p.code)}${p.buyerCode&&p.buyerCode!==p.code?' · 거래처용 '+esc(p.buyerCode):''}</small></td>
           ${['S','A','B'].map(g=>`<td class="${num(g)}">${p.prices[g]?.toLocaleString('ko-KR')||'확인 필요'}</td>`).join('')}</tr>`).join('')||
           '<tr><td colspan="6">'+(scope==='suppliers'&&!pool.length?'매입 업체를 선택하세요.':'조건에 맞는 상품이 없습니다.')+'</td></tr>';
+        if(pick)syncBasket();
         qs('#ec-count').textContent=(pick?selected.size:pool.length).toLocaleString('ko-KR')+'개 공개';
         qs('#ec-allowed').textContent=rates.length>1?rates.map((g,i)=>g+' → 단가 '+(i+1)).join(' · '):rates[0]||'선택 필요';
         qs('#ec-prev').disabled=!page;
@@ -190,12 +258,42 @@
       draw();
       qs('#ec-prev').onclick=()=>{page--;draw(false);qs('.table').scrollTop=0;};
       qs('#ec-next').onclick=()=>{page++;draw(false);qs('.table').scrollTop=0;};
-      qs('#ec-q').oninput=()=>draw();
-      form.onkeydown=e=>{if(e.key==='Enter'&&e.target.id==='ec-q')e.preventDefault();};
+      const filters=[qs('#ec-q'),minInput,maxInput];
+      for(const field of filters)field.oninput=()=>draw();
+      for(const field of [minInput,maxInput])field.onblur=()=>{
+        const amount=parseWon(field.value);
+        if(Number.isFinite(amount))field.value=amount.toLocaleString('ko-KR');
+      };
+      basis.onchange=()=>draw();
+      qs('#ec-reset').onclick=()=>{clearFilters();draw();};
+      picked.onclick=()=>{basketOnly=!basketOnly;clearFilters();draw();};
+      qs('#ec-add').onclick=()=>{
+        const count=pending.size;
+        for(const code of pending)selected.add(code);
+        pending.clear();remember();draw(false);
+        note.textContent=count+'개를 담았습니다. 총 '+selected.size+'개가 공개됩니다.';
+        msg.textContent='';
+      };
+      qs('#ec-clear-pending').onclick=()=>{pending.clear();remember();draw(false);};
+      qs('#ec-rows').onclick=e=>{
+        const button=e.target.closest('[data-drop]');
+        if(!button)return;
+        selected.delete(button.dataset.drop);remember();draw(false);
+      };
+      form.onkeydown=e=>{if(e.key==='Enter'&&filters.includes(e.target))e.preventDefault();};
       form.onchange=e=>{
         const code=e.target.dataset.pick;
-        if(code)e.target.checked?selected.add(code):selected.delete(code);
-        if(code||e.target.type==='radio'||e.target.type==='checkbox')draw(!code);
+        if(code){
+          e.target.checked?pending.add(code):pending.delete(code);
+          remember();syncBasket();return;
+        }
+        if(e.target.id==='ec-page'){
+          for(const p of shown)if(!selected.has(p.code)){
+            e.target.checked?pending.add(p.code):pending.delete(p.code);
+          }
+          remember();draw(false);return;
+        }
+        if(e.target.type==='radio'||e.target.type==='checkbox')draw();
       };
       qs('#ec-back').onclick=()=>{
         qs('iframe')?.remove();
@@ -263,7 +361,8 @@
           el.untilDay.value=g.untilDay;
           el.ppt.checked=g.ppt;
           qs('details').hidden=true;
-          selected.clear();
+          selected.clear();pending.clear();basketOnly=false;clearFilters();
+          basis.value=g.grades[0];
           if(g.scope==='selected')for(const code of g.allowed)selected.add(code);
           for(const box of form.querySelectorAll('[name=grade]'))box.checked=g.grades.includes(box.value);
           for(const box of form.querySelectorAll('[name=supplier]'))box.checked=g.scope==='suppliers'&&g.allowed.includes(box.value);
@@ -287,6 +386,10 @@
         const fields=new FormData(form);
         const scope=fields.get('scope'), grades=fields.getAll('grade').join('');
         const allowed=scope==='selected'?[...selected]:scope==='suppliers'?fields.getAll('supplier'):[];
+        if(scope==='selected'&&pending.size){
+          msg.textContent='체크한 상품이 남았습니다. 선택상품 담기 또는 체크 해제를 눌러 주세요.';
+          qs('#ec-add').focus();return;
+        }
         if(!grades || (scope!=='all'&&!allowed.length)){
           msg.textContent='상품 범위와 허용할 단가를 선택해 주세요.';return;
         }
@@ -327,7 +430,7 @@
             qs('#ec-message').textContent='변경을 저장했습니다. 기존 링크와 열람 코드로 다시 접속할 수 있습니다.';
             return;
           }
-          const result=await api('issue',policy);msg.textContent='';receipt(result,policy);
+          const result=await api('issue',policy);draft=null;msg.textContent='';receipt(result,policy);
         }
         catch(err){msg.textContent=err.message;}
         finally{busy=false;form.inert=false;}
