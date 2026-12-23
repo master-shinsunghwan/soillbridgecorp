@@ -674,6 +674,56 @@ export function bookReportRows({books,parties,records},{mode,day,scope="",side="
   return {columns,rows,totals};
 }
 
+export function partyLedgerGroups(records,selected){
+  const groups=new Map();
+  for(const r of records){
+    if(!selected.has(r.party_id))continue;
+    if(!groups.has(r.party_id))groups.set(r.party_id,[]);
+    groups.get(r.party_id).push(r);
+  }
+  return [...groups.values()];
+}
+
+function ledgerPartyPicker(controls,records,redraw){
+  const choices=new Map(records.map(r=>[r.party_id,r.party+" · "+r.party_code]));
+  if(choices.size<2)return null;
+  const selected=new Set(choices.keys());
+  const menu=document.createElement("details");
+  menu.className="ledgerParties";
+  menu.innerHTML=`<summary></summary><div><input type="search" placeholder="거래처명 · 코드 검색" aria-label="인쇄 거래처 검색">
+    <button type="button" data-add>검색분 선택</button><button type="button" data-clear-picks>전체 해제</button></div>
+    <div class="partyChoices">${Array.from(choices,([id,name])=>`<label><input type="checkbox" value="${esc(id)}" checked>${esc(name)}</label>`).join("")}</div>
+    <label><input type="checkbox" name="separateBooks">거래처별 새 페이지 · 자세히와 간단히에 적용</label>`;
+  const boxes=[...menu.querySelectorAll(".partyChoices input")],search=menu.querySelector("[type=search]");
+  const separate=menu.querySelector("[name=separateBooks]");
+  function update(){
+    menu.querySelector("summary").textContent=`인쇄 거래처 ${selected.size} / ${choices.size}곳${separate.checked&&!separate.disabled?" · 장부별":""}`;
+  }
+  search.oninput=()=>{
+    const q=search.value.trim().toLowerCase();
+    for(const box of boxes)box.parentElement.hidden=!choices.get(box.value).toLowerCase().includes(q);
+  };
+  menu.onchange=()=>{
+    selected.clear();
+    for(const box of boxes)if(box.checked)selected.add(box.value);
+    redraw();
+  };
+  menu.querySelector("[data-add]").onclick=()=>{
+    for(const box of boxes)if(!box.parentElement.hidden)box.checked=true;
+    menu.onchange();
+  };
+  menu.querySelector("[data-clear-picks]").onclick=()=>{
+    for(const box of boxes)box.checked=false;
+    menu.onchange();
+  };
+  controls.append(menu);
+  return {selected,split(allowed){
+    separate.disabled=!allowed;
+    update();
+    return allowed&&separate.checked;
+  }};
+}
+
 export function ledgerRollup(records,mode){
   const groups=new Map();
   for(const r of records){
@@ -1783,13 +1833,17 @@ export function ledgerUI({refresh,api,openParty}) {
     const progress=document.createElement("small");
     progress.setAttribute("role","status");
     const categories=reportCategoryFilter(controls,current,draw);
+    const parties=title?null:ledgerPartyPicker(controls,current,draw);
     controls.append(progress);
     function draw(){
       const mode=pick.value,item=mode==="item",detail=mode==="detail",simple=mode==="simple";
       const periodItems=mode==="periodItems";
       sums.hidden=!detail&&!simple;
       memoMode.disabled=!detail&&!periodItems;
-      const {filtered,condition}=categories();
+      const {filtered:matches,condition}=categories();
+      const split=parties?.split(detail||simple);
+      const groups=split?partyLedgerGroups(matches,parties.selected):null;
+      const filtered=split?groups.flat():parties?matches.filter(r=>parties.selected.has(r.party_id)):matches;
       const itemReport=item?"summary":periodItems?"lines":null;
       const data=itemReport?filtered.filter(r=>["sale","sale_return","purchase","purchase_return"].includes(r.kind)
         &&(!item||products.has(r.sku_id))):filtered;
@@ -1847,16 +1901,32 @@ export function ledgerUI({refresh,api,openParty}) {
           return memoMode.value==="both"?[itemName,r.memo].filter(Boolean).join(" / "):itemName||r.memo;
         };
         columns=["일자","거래처 · 코드","전표번호","구분",...(detail?[memoMode.value==="hide"?"품목":"품목 · 적요","수량","단가","세액"]:[]),"전표액","미수 증감","미지급 증감"];
-        lines=data.map(r=>row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),
-          ...(detail?[description(r),r.book_id||r.credit_source_id?"":money(r.quantity*sign(r)),
-            r.book_id||r.credit_source_id?"":money(r.price),r.book_id||r.credit_source_id?"":money(r.tax*sign(r))]:[]),
-          money(sign(r)*r.gross),money(r.ar),money(r.ap)]));
-        const subtotals=ledgerSubtotals(data,Object.fromEntries([...sums.querySelectorAll("input")].map(c=>[c.name,c.checked])));
-        for(const [i,parts] of subtotals){
-          lines[i]+=parts.map(([label,ar,ap])=>
-            `<tr class="ledgerSubtotal"><td colspan="${columns.length-2}">${esc(label)}</td>`+
-            `<td data-label="미수 증감">${money(ar)}</td><td data-label="미지급 증감">${money(ap)}</td></tr>`).join("");
+        function detailLines(part){
+          const result=part.map(r=>row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),
+            ...(detail?[description(r),r.book_id||r.credit_source_id?"":money(r.quantity*sign(r)),
+              r.book_id||r.credit_source_id?"":money(r.price),r.book_id||r.credit_source_id?"":money(r.tax*sign(r))]:[]),
+            money(sign(r)*r.gross),money(r.ar),money(r.ap)]));
+          const subtotals=ledgerSubtotals(part,Object.fromEntries([...sums.querySelectorAll("input")].map(c=>[c.name,c.checked])));
+          for(const [i,parts] of subtotals){
+            result[i]+=parts.map(([label,ar,ap])=>
+              `<tr class="ledgerSubtotal"><td colspan="${columns.length-2}">${esc(label)}</td>`+
+              `<td data-label="미수 증감">${money(ar)}</td><td data-label="미지급 증감">${money(ap)}</td></tr>`).join("");
+          }
+          return result;
         }
+        if(split){
+          body.innerHTML=groups.map(part=>{
+            const first=part[0];
+            const [ar,ap]=part.reduce(([a,b],r)=>[a+BigInt(r.ar),b+BigInt(r.ap)],[0n,0n]);
+            return `<div class="ledgerPage"><h2>거래처원장 · ${esc(first.party)} · ${esc(first.party_code)}</h2>
+              <p>${esc(view.from||current[0].effective_on)} ~ ${esc(view.to||current.at(-1).effective_on)}　조회 결과 ${part.length}건 · 원${condition}</p>
+              <div><table><thead><tr>${columns.map(c=>"<th>"+esc(c)+"</th>").join("")}</tr></thead>
+              <tbody>${detailLines(part).join("")}</tbody></table></div>
+              <p>누계　미수 증감 ${money(ar)}원　미지급 증감 ${money(ap)}원</p></div>`;
+          }).join("")||"<p>선택한 거래처에 해당하는 내역이 없습니다.</p>";
+          return;
+        }
+        lines=detailLines(data);
       }else if(mode==="type"||mode==="running"){
         columns=mode==="type"?["거래구분","전표 수","전표액 (취소 차감)","미수 증감","미지급 증감"]:
           ["일자","누적 미수 증감","누적 미지급 증감"];
@@ -1874,7 +1944,7 @@ export function ledgerUI({refresh,api,openParty}) {
         lines=Array.from(groups,([key,t])=>row([key,...t.slice(item?0:2).map(money)]));
       }
       body.innerHTML="<h2>거래처원장 · "+esc(pick.selectedOptions[0].text)+"</h2><p>"+
-        esc(title?partyLabel(title):"전체 거래처")+"　"+esc(view.from||current[0].effective_on)+" ~ "+
+        esc(title?partyLabel(title):parties?"선택 거래처 "+parties.selected.size+"곳":"전체 거래처")+"　"+esc(view.from||current[0].effective_on)+" ~ "+
         esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+data.length+"건 · 원"+
         (item?" · 품목코드가 있는 전표만 집계":periodItems?" · 매입·매출 및 반품만 포함 · 반품은 차감, 취소는 반대 부호":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
         condition+"</p>"+(contact?"<p>"+esc(contact)+"</p>":"")+"<div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+

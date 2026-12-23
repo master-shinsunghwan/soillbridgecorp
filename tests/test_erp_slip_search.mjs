@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
@@ -443,6 +443,10 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
     assert.ok(pages.every(p=>p.count>0&&p.skip+p.count<=(wide?15:14)));
   }
   console.log("PASS party label start position, copies and page boundaries");
+  const sameName=["a","b","a","c","b"].map((party_id,i)=>({party_id,party:"유통",i}));
+  assert.deepEqual(partyLedgerGroups(sameName,new Set(["b","a"])).map(a=>a.map(r=>r.i)),[[0,2],[1,4]]);
+  assert.deepEqual(partyLedgerGroups(sameName,new Set()),[]);
+  console.log("PASS separate selected ledgers retain date order within each party ID");
   const report=(mode,extra={})=>bookReportRows({books,parties,records},{mode,day:"2026-01-02",...extra});
   assert.deepEqual(report("cash").rows,[["금고","2026-01-01",9007199254740993n,40n,0n,9007199254741033n]]);
   books[0].profile={book_no:307,manager:"비공개",note:"참고사항"};
