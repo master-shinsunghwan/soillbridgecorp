@@ -1624,7 +1624,7 @@ export function ledgerUI({refresh,api,openParty}) {
     preview.setAttribute("aria-label","거래처원장 인쇄 미리보기");
     preview.innerHTML='<div class="buttons"><label>인쇄 양식<select aria-label="인쇄 양식">'+
       opts([["detail","자세히"],["simple","간단히"],["day","일계"],["month","월계"],["running","누계"],
-        ["type","거래구분 합계"],["item","품목별 거래집계"]],"detail")+
+        ["type","거래구분 합계"],["item","품목별 거래집계"],["periodItems","기간별 거래품목"]],"detail")+
       '</select></label><label>적요 표시<select name="memoMode"><option value="fallback">품목이 없을 때만</option>'+
       '<option value="both">품목과 적요 한 줄</option><option value="hide">적요 제외</option></select></label>'+
       '<label>인쇄 방향<select name="ledgerOrientation"><option value="portrait">세로인쇄</option><option value="landscape">가로인쇄</option></select></label>'+
@@ -1686,9 +1686,11 @@ export function ledgerUI({refresh,api,openParty}) {
     controls.append(progress);
     function draw(){
       const mode=pick.value,item=mode==="item",detail=mode==="detail",simple=mode==="simple";
-      memoMode.disabled=!detail;
+      const periodItems=mode==="periodItems";
+      memoMode.disabled=!detail&&!periodItems;
       const {filtered,condition}=categories();
-      const data=item?filtered.filter(r=>products.has(r.sku_id)):filtered;
+      const data=item?filtered.filter(r=>products.has(r.sku_id)):periodItems?
+        filtered.filter(r=>["sale","sale_return","purchase","purchase_return"].includes(r.kind)):filtered;
       if(currentStatement)currentStatement.disabled=!data.includes(focused)||pending;
       if(periodStatements){
         const sales=data.filter(r=>r.kind==="sale"&&r.factor===1&&!entries.get(r.id)?.reversal_id);
@@ -1726,7 +1728,17 @@ export function ledgerUI({refresh,api,openParty}) {
       const totals=data.reduce((t,r)=>[t[0]+BigInt(r.ar),t[1]+BigInt(r.ap)],[0n,0n]);
       let columns,lines=[];
       const row=values=>reportRow(values,columns);
-      if(detail||simple){
+      if(periodItems){
+        columns=["일자","거래처 · 코드","전표번호","구분",memoMode.value==="hide"?"품목":"품목 · 적요","순수량","단가","공급가액","세액","합계"];
+        lines=data.map(r=>{
+          const direction=BigInt(sign(r)*(r.kind.endsWith("_return")?-1:1));
+          const product=products.get(r.sku_id);
+          const memo=memoMode.value==="both"||!product&&memoMode.value!=="hide"?r.memo:"";
+          return row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),[product||"코드 미지정",memo].filter(Boolean).join(" / "),
+            money(direction*BigInt(r.quantity)),money(r.price),money(direction*BigInt(r.gross-r.tax)),
+            money(direction*BigInt(r.tax)),money(direction*BigInt(r.gross))]);
+        });
+      }else if(detail||simple){
         const description=r=>{
           const itemName=products.get(r.sku_id);
           if(memoMode.value==="hide")return itemName||"";
@@ -1756,7 +1768,7 @@ export function ledgerUI({refresh,api,openParty}) {
       body.innerHTML="<h2>거래처원장 · "+esc(pick.selectedOptions[0].text)+"</h2><p>"+
         esc(title?partyLabel(title):"전체 거래처")+"　"+esc(view.from||current[0].effective_on)+" ~ "+
         esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+data.length+"건 · 원"+
-        (item?" · 품목코드가 있는 전표만 집계":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
+        (item?" · 품목코드가 있는 전표만 집계":periodItems?" · 매입·매출 및 반품만 포함 · 반품은 차감, 취소는 반대 부호":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
         condition+"</p>"+(contact?"<p>"+esc(contact)+"</p>":"")+"<div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
         "</thead><tbody>"+lines.join("")+"</tbody></table></div><p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>";
     }
