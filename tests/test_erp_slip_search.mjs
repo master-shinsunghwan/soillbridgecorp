@@ -2,7 +2,41 @@ import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows} from "../static/erp/reports.js";
-import {rankQuote} from "../static/erp/desktop.js";
+import {rankQuote,inOutRows} from "../static/erp/desktop.js";
+
+{
+  const options={book:{id:"p"},cash:false,from:"2026-03-01",to:"2026-03-31"};
+  const sale={party_id:"p",state:"posted",kind:"sale",effective_on:"2026-03-02",
+    ar:1100,ap:0,cash:0,tax:100,gross:1100,factor:1};
+  const rows=[{...sale,effective_on:"2026-04-01"},{...sale,state:"draft"},{...sale,party_id:"p2"},
+    {...sale,kind:"receipt",cash:700,ar:-700,book_id:"c"},
+    {...sale,kind:"sale_return",ar:-110,factor:1,gross:220,tax:20,credit_amount:110},
+    {...sale,kind:"sale_credit",ar:-110,cash:0},sale,{...sale,effective_on:"2026-02-28"}];
+  const report=inOutRows(rows,options);
+  assert.deepEqual([report.opening,report.debit,report.credit,report.balance],[1100n,1100n,920n,1280n]);
+  assert.deepEqual(report.lines.map(l=>l.balance),[2200n,2090n,1980n,1280n]);
+  assert.equal(report.groups.find(g=>g.account==="매출").count,2);
+  assert.deepEqual(report.trades.get("sale_return"),{net:200n,tax:20n});
+  assert.deepEqual(report.trades.get("sale"),{net:1000n,tax:100n});
+  assert.equal(inOutRows(rows,{...options,carry:false}).balance,180n);
+  const purchase={...sale,kind:"purchase",ap:1100,ar:0};
+  const paid=inOutRows([{...purchase,kind:"payment",ap:-550,cash:-550},purchase],options);
+  assert.equal(paid.balance,-550n);
+  assert.equal(paid.expense,550n);
+  const neutral=inOutRows([{...purchase,ap:-1100,factor:-1},purchase],options);
+  assert.deepEqual(neutral.trades.get("purchase"),{net:0n,tax:0n});
+  assert.equal(neutral.balance,0n);
+  const book={id:"c",opening:300,opening_date:"2026-02-01"};
+  const cash={...options,cash:true,book};
+  const expense={...sale,book_id:"c",kind:"expense",ar:0,cash:-500};
+  const transactions=[expense,...rows,{...expense,effective_on:"2026-02-28"}];
+  const money=inOutRows(transactions,cash);
+  assert.deepEqual([money.opening,money.income,money.expense,money.balance],[-200n,700n,500n,0n]);
+  assert.equal(inOutRows(transactions,{...cash,carry:false}).balance,200n);
+  assert.equal(inOutRows([],{...cash,to:"2026-01-31"}).opening,0n);
+  assert.equal(inOutRows([],{...cash,book:{...book,opening:"9007199254740993"}}).balance,9007199254740993n);
+  console.log("PASS single-book status, period carry, split credits, VAT, cash and reversal totals");
+}
 
 {
   assert.deepEqual(rankQuote(1005,"10"),{price:1106n});

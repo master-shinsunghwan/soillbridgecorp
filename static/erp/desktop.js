@@ -598,6 +598,134 @@ export function journalReportRows(rows,products,{scope,order,kind},current,check
   return output;
 }
 
+// The activity stream is already in effective date / decision order (newest first).
+// One book at a time: cash, or receivables less payables for a single party code.
+export function inOutRows(records,{cash,book,from="",to="",carry=true}){
+  const trades=new Map(itemKinds.map(kind=>[kind,{net:0n,tax:0n}]));
+  const groups=new Map(),lines=[];
+  let opening=carry&&cash&&(!to||book.opening_date<=to)?BigInt(book.opening):0n;
+  let debit=0n,credit=0n,income=0n,expense=0n;
+  for(let i=records.length-1;i>=0;i--){
+    const r=records[i];
+    if(r.state!=="posted"||(cash?r.book_id:r.party_id)!==book.id||to&&r.effective_on>to)continue;
+    const change=cash?BigInt(r.cash):BigInt(r.ar)-BigInt(r.ap);
+    if(from&&r.effective_on<from){
+      if(carry)opening+=change;
+      continue;
+    }
+    const account=accounts[r.kind]||"기타";
+    const group=groups.get(account)||{account,debit:0n,credit:0n,count:0};
+    const dr=change>0n?change:0n,cr=change<0n?-change:0n;
+    group.count++;
+    group.debit+=dr;
+    group.credit+=cr;
+    groups.set(account,group);
+    debit+=dr;
+    credit+=cr;
+    const flow=BigInt(r.cash);
+    if(flow>0n)income+=flow;
+    else expense-=flow;
+    if(trades.has(r.kind)){
+      const amounts=trades.get(r.kind),sign=BigInt(r.factor);
+      amounts.net+=sign*(BigInt(r.gross)-BigInt(r.tax||0));
+      amounts.tax+=sign*BigInt(r.tax||0);
+    }
+    lines.push({r,account,dr,cr,balance:opening+debit-credit});
+  }
+  return {trades,groups:[...groups.values()],lines,opening,debit,credit,income,expense,balance:opening+debit-credit};
+}
+
+export function inOutStatus(db,view,source,focused){
+  if(!db.finance||document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="tradePreview";
+  modal.className="ioReport inOutStatus";
+  modal.setAttribute("aria-label","입출현황");
+  const books=db.finance.books,parties=db.parties,today=db.asOf.slice(0,10);
+  const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
+  const records=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
+  const cash=source==="cash"||source==="journal"&&(focused?.book_id||!parties.length);
+  const initial=source==="journal"?(cash?focused?.book_id:focused?.party_id):view.scope;
+  modal.innerHTML=`<form class="buttons">
+    <label>장부 구분<select name="mode"><option value="party">거래처원장</option><option value="cash">입출금 장부</option></select></label>
+    <label>조회 장부<select name="scope"></select></label>
+    <label class="carry"><input type="checkbox" name="carry" checked>이월기초잔액 포함</label>
+    <label>시작일<input name="from" type="date" max="${today}" value="${esc(view.from)}"></label>
+    <label>종료일<input name="to" type="date" max="${today}" value="${esc(view.to)}"></label>
+    <div><button type="button" data-close>닫기</button><button class="primary" type="submit">인쇄</button></div>
+    </form><section></section>`;
+  document.body.append(modal);
+  const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
+  const print=form.querySelector("[type=submit]");
+  f.mode.value=cash?"cash":"party";
+  f.carry.checked=view.inOutCarry??true;
+  let group="";
+  function directory(id){
+    const money=f.mode.value==="cash",items=money?books:parties;
+    f.scope.replaceChildren();
+    for(const p of items){
+      const side=({purchase:"매입처",sale:"매출처"})[p.trade_side]||"미분류";
+      f.scope.add(new Option(money?p.name:p.name+" · "+p.code+" · "+side,p.id));
+    }
+    if(items.some(p=>p.id===id))f.scope.value=id;
+  }
+  const table=(titles,rows,cls)=>`<div><table class="${cls}"><thead><tr>${titles.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
+    <tbody>${rows.map(row=>"<tr>"+row.map((v,i)=>`<td data-label="${titles[i]}">${typeof v==="bigint"?fmt(v):esc(v)}</td>`).join("")+"</tr>").join("")}</tbody></table></div>`;
+  function draw(){
+    print.disabled=true;
+    const cash=f.mode.value==="cash",book=(cash?books:parties).find(p=>p.id===f.scope.value);
+    if(!book){body.textContent="조회할 장부가 없습니다.";return;}
+    const from=f.from.value,to=f.to.value,carry=f.carry.checked;
+    if(!form.checkValidity()||from&&to&&from>to){body.textContent="오늘까지의 조회 기간을 확인하세요.";return;}
+    if(cash&&to&&book.opening_date>to){body.textContent="장부 개설일 이전입니다.";return;}
+    const s=inOutRows(records,{cash,book,from,to,carry});
+    const detail=group?s.lines.filter(x=>x.account===group):s.lines;
+    const summary=[["전체",s.lines.length,s.debit,s.credit,s.debit-s.credit],
+      ...s.groups.map(g=>[g.account,g.count,g.debit,g.credit,g.debit-g.credit])];
+    const desc=cash?"입금은 차변, 출금은 대변":"미수 증가·미지급 감소는 차변, 미수 감소·미지급 증가는 대변";
+    const title=f.scope.selectedOptions[0].text;
+    body.innerHTML=`<h2>${esc(title)} 입출현황</h2>
+      <p>${esc(from||"처음")} ~ ${esc(to||today)}　·　확정 전체 기준 (검색어·열 필터 제외)　·　원</p>
+      <div class="ioBalance"><span>${carry?"이월·기초":"이월 제외"}　${fmt(s.opening)}</span>
+        <span>입금합계　${fmt(s.income)}</span><span>출금합계　${fmt(s.expense)}</span>
+        <b>${carry?(cash?"장부 잔액":"미수 − 미지급"):"기간 증감"}　${fmt(s.balance)}</b></div>
+      ${cash?"":`<div class="ioTrades">${[...s.trades].map(([kind,t])=>`<span><b>${kinds[kind]}</b>　공급가 ${fmt(t.net)}　세액 ${fmt(t.tax)}</span>`).join("")}</div>`}
+      <p>${desc} · 취소는 반대 방향으로 반영합니다.</p>
+      ${table(["계정과목","건수","차변","대변","증감"],summary,"ioAccounts")}
+      <h3>${esc(group||"전체")} 거래내역 · ${detail.length}건</h3>
+      ${detail.length?table(["거래일","계정과목","적요","전표번호","차변","대변",carry?"장부 잔액":"누적 증감"],
+        detail.map(({r,account,dr,cr,balance})=>[r.effective_on,account,(r.factor<0?"취소 ":"")+kinds[r.kind]+" · "+(r.memo||""),
+          r.reference,dr,cr,balance]),"ioDetails"):"<p>해당 기간의 확정 거래가 없습니다.</p>"}
+      <p>계정과목을 선택하면 해당 내역만 표시합니다. 잔액과 합계는 선택한 장부 전체 기준입니다.</p>`;
+    body.querySelectorAll(".ioAccounts tbody tr").forEach((tr,i)=>{
+      const key=i?summary[i][0]:"";
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent=summary[i][0];
+      button.setAttribute("aria-pressed",String(key===group));
+      tr.cells[0].replaceChildren(button);
+      tr.onclick=()=>{
+        group=key;
+        draw();
+        body.querySelector(".ioAccounts button[aria-pressed=true]").focus({preventScroll:true});
+      };
+    });
+    print.disabled=false;
+  }
+  form.onchange=e=>{
+    if(e.target===f.mode)directory();
+    if(e.target===f.carry)view.inOutCarry=f.carry.checked;
+    group="";
+    draw();
+  };
+  form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
+  form.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  directory(initial);
+  draw();
+  modal.showModal();
+}
+
 export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,to}={}){
   if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),products=new Map(db.finance.products.map(p=>[p.id,p]));
@@ -778,7 +906,7 @@ export function daybook(db,v,navigate,refresh,copySelection){
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
     <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
     ${db.permissions.includes("erp_finance_write")?route("매입·매출 (F2)","ledger","add")+route("입출금 추가","cash","add"):""}
-    <button data-slip-find>전표 검색</button><button id="dayPrint">인쇄</button>
+    <button data-slip-find>전표 검색</button><button id="dayStatus">입출현황</button><button id="dayPrint">인쇄</button>
     ${db.permissions.includes("erp_finance_write")?'<button id="dayCopy" disabled>선택 복사</button>':""}</div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
@@ -839,6 +967,7 @@ export function daybook(db,v,navigate,refresh,copySelection){
   $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
   $("dayAll").onclick=()=>navigate("journal","date","2");
   $("dayToday").onclick=()=>navigate("journal","date","0");
+  $("dayStatus").onclick=()=>inOutStatus(db,v,"journal",rows.find(r=>r.id===v.id&&r.factor===v.factor));
   if($("dayCopy"))$("dayCopy").onclick=()=>copySelection(rows.filter(r=>checked.has(slipKey(r))));
   $("dayPrint").onclick=()=>journalPrint(db,rows,rows.find(r=>r.id===v.id&&r.factor===v.factor),
     {checked,from:v.from,to:v.to});
