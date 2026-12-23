@@ -1,6 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI} from "./ledger.js";
-import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint} from "./desktop.js";
+import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport} from "./desktop.js";
 import {stockReport} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime} from "./stock.js";
@@ -316,7 +316,7 @@ function draw(){
       <input type="date" id="moveTo" aria-label="수불 종료일" value="${v.to||""}">`);
     $("moveFrom").onchange=e=>{v.from=e.target.value;if(v.period==="1"||v.period==="0"){v.period="1";v.to=v.from;}draw();};
     $("moveTo").onchange=e=>{v.to=e.target.value;v.period="2";draw();};
-    if(db.finance)$("commands").insertAdjacentHTML("beforeend",button("입출구분별 집계","data-slip-find"));
+    if(db.finance)$("commands").insertAdjacentHTML("beforeend",button("입출구분별 집계","data-slip-find")+button("입출품목 집계표","data-item-report"));
   }
   $("commands").insertAdjacentHTML("beforeend",button("초기화","data-reset-list"));
   $("list").innerHTML=table(headers,rows,true)+(records.length?'<div class="cards">'+records.map(card).join("")+"</div>":
@@ -473,6 +473,13 @@ document.addEventListener("click",e=>{
   const d=el.dataset;
   if(d.resetList!==undefined){view().hasStock=false;go(active,"");return;}
   if(d.tab)go(d.tab);
+    if(d.itemReport!==undefined&&active==="moves"&&db.finance){
+      const v=view(),matches=db.parties.filter(p=>p.name===v.moveParty);
+      itemReport(db,{from:v.from,to:v.to,daily:v.period==="0"||v.period==="1",
+        sku:v.exactStock?(db.finance.products.find(p=>p.code===stockById.get(v.exactStock)?.code)?.id||"choose"):"",
+        party:v.moveParty?(matches.length===1?matches[0].id:"choose"):""});
+      return;
+    }
   if(d.slipFind!==undefined&&db.finance){
     const origin=active;
     slipSearch(db,r=>{

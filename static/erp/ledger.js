@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindColumns,columnRow,matchesColumns} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -122,7 +122,7 @@ export function ledgerUI({refresh,api,openParty}) {
       </div>
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
-        ${btn("reset","초기화")}${isCash()?"":btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")}<small>한국 시간 · 원화 · 수기 장부</small></div>
+        ${btn("reset","초기화")}${isCash()?"":btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       ${!isCash()&&canWrite()?'<div class="period">'+btn("purchase","매입")+btn("sale","매출")+
         btn("sale_return","반입 · 매출 반품")+btn("purchase_return","반출 · 매입 반품")+"</div>":""}
       <button class="dueAlert" data-fin="alerts" hidden></button>
@@ -440,6 +440,7 @@ export function ledgerUI({refresh,api,openParty}) {
 
   function open(op,shipment,source) {
     if(op==="printLedger"&&!isCash())return printLedger();
+    if(op==="itemReport"&&!isCash())return itemReport(db,{party:view.scope,from:view.from,to:view.to});
     if(op==="bank"){
       if(!books.length){$("notice").textContent="입출금 장부를 먼저 등록하세요.";return;}
       return bank(view.scope);

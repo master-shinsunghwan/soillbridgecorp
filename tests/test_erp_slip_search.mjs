@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {slipIndex,findSlips,itemSlipTotals} from "../static/erp/desktop.js";
+import {slipIndex,findSlips,itemSlipTotals,itemReportGroups} from "../static/erp/desktop.js";
 import {copyableSlip} from "../static/erp/ledger.js";
 const sale={id:"s",kind:"sale",party:"검증 업체",party_code:"S-01",reference:"TEST-01",memo:"주문 확인",gross:11000,sku_id:"p"};
 const finance={
@@ -55,3 +55,28 @@ assert.equal(canceled.sales.gross,0n);
 assert.equal(canceled.sales.net,0n);
 assert.equal(itemSlipTotals(Array(10000).fill({...item,gross:999999999999})).sales.gross,9999999999990000n);
 console.log("PASS SKU totals, mixed units, VAT, book-only entries, returns, reversals and large totals");
+const line={...item,code:"A",party_code:"S1",product:"팬",effective_on:"2026-12-01"};
+const month={from:"2026-12-01",to:"2026-12-31"};
+const records=[line,{...line,effective_on:month.to},{...line,effective_on:"2027-01-01"},
+  {...line,party_code:"S2",party_id:"S2"},{...line,code:"B",sku_id:"b"},
+  {...line,party_id:"P1",party_code:"P1",kind:"purchase"},
+  {...line,kind:"sale_return",quantity:2,gross:2200,tax:200},
+  {...line,factor:-1},{...line,state:"draft"}];
+const report=itemReportGroups(records,month);
+assert.equal(report.count,7);
+assert.equal(report.lines.length,5);
+assert.equal(report.sales.net,28000n);
+assert.equal(report.purchases.net,10000n);
+const only=itemReportGroups(records,{...month,party:"S1",sku:"p"});
+assert.deepEqual(only.lines.map(r=>[r.kind,r.quantity,r.net]),[["sale",10n,10000n],["sale_return",-2n,-2000n]]);
+assert.equal(only.purchases.count,0);
+const daily=itemReportGroups(records,{...month,party:"S1",sku:"p",mode:"daily"});
+assert.deepEqual(daily.lines.map(r=>r.day),[month.from,month.from,month.to]);
+assert.equal(daily.sales.gross,only.sales.gross);
+assert.equal(itemReportGroups(records,{...month,party:"missing"}).count,0);
+console.log("PASS daily and period reports, party-code separation, product and dates");
+const byVoucher=itemReportGroups(records,{...month,party:"S1",sku:"p",mode:"dayTransactions"});
+assert.equal(byVoucher.lines.length,4);
+assert.equal(byVoucher.lines.at(-1).day,month.to);
+assert.equal(byVoucher.lines.find(r=>r.canceled).net,-10000n);
+assert.equal(byVoucher.lines.reduce((s,r)=>s+r.gross,0n),only.sales.gross);
