@@ -2338,6 +2338,15 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(erp.Invalid):
             export(first)
 
+    def test_statement_code_snapshot(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        sale = self.entry("sale", sku=sku)
+        self.write("archive_statement", entry=sale, version=0, lines=[sale], code="FAKE")
+        doc = next(v["document"] for v in self.ledger_state()["revisions"] if str(v["sale_id"]) == sale)
+        self.assertEqual(doc["code"], self.code.upper())
+        with self.assertRaises(erp.Invalid):
+            self.write("archive_statement", entry=sale, version=1, lines=[sale], reason="중복")
+
     def test_statement_history(self):
         sale = self.entry("sale", False)
         original = dict(entry=sale, lines=[sale], version=0)
