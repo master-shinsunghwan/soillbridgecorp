@@ -825,6 +825,7 @@ export function productPrint(db,records,view={}){
        ${db.finance?'<option value="sale">출고 단가 · 최근 매출</option><option value="purchase">입고 단가 · 최근 매입</option><option value="base">입고 단가 · 품목대장 기준</option>':""}
       </select></label>
       <label>인쇄 방향<select name="orientation"><option value="portrait">세로인쇄</option><option value="landscape">가로인쇄</option></select></label>
+      <label>품목구분<select name="printItemType"></select></label>
       <label class="excludeReport"><input name="excludeReport" type="checkbox" checked>보고서 미출력 품목 제외</label>
     </div><div class="buttons"><button type="button" data-all>전체 선택</button><button type="button" data-none>전체 해제</button>
       <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button></div></form>
@@ -838,9 +839,14 @@ export function productPrint(db,records,view={}){
     if([...f.column.options].some(o=>o.value===previous.column))f.column.value=previous.column;
   }
   const selected=new Set(records.map(r=>r.id)),prices=new Map();
+  const types=new Map((db.itemProfiles||[]).map(p=>[p.code,p.item_type]));
+  const typeOf=r=>types.get(r.code)||"none";
+  if(!view.itemType)f.printItemType.add(new Option("조회한 구분 전체",""));
+  for(const type of new Set(records.map(typeOf)))f.printItemType.add(new Option(type==="none"?"미지정":type,type));
+  f.printItemType.disabled=!!view.itemType;
+  const inScope=r=>!f.printItemType.value||typeOf(r)===f.printItemType.value;
   const hiddenCodes=new Set((db.itemProfiles||[]).filter(p=>p.exclude_report).map(p=>p.code));
-  const visible=r=>!f.excludeReport.checked||!hiddenCodes.has(r.code);
-  const excluded=records.filter(r=>hiddenCodes.has(r.code)).length;
+  const visible=r=>inScope(r)&&(!f.excludeReport.checked||!hiddenCodes.has(r.code));
   if(db.finance){
     for(const row of db.itemProfiles||[])prices.set("base:"+row.code,{price:row.purchase_price});
     const codes=new Map(db.finance.products.map(p=>[p.id,p.code]));
@@ -853,8 +859,10 @@ export function productPrint(db,records,view={}){
   function summary(){
     body.querySelector("h3").textContent=f.title.value.trim()||"품목 현황";
     const count=records.filter(r=>visible(r)&&selected.has(r.id)).length;
+    const excluded=records.filter(r=>inScope(r)&&hiddenCodes.has(r.code)).length;
     body.querySelector("p").textContent=db.asOf.slice(0,16).replace("T"," ")+" 기준 · "+count+"개 품목·창고"+
       (category?" · 품목분류 "+category:"")+
+      (f.printItemType.value?" · 품목구분 "+f.printItemType.selectedOptions[0].text:"")+
       (excluded&&f.excludeReport.checked?" · 미출력 제외 "+excluded+"건":"")+
       (f.column.value==="base"?" · 품목대장 기준 매입단가 (미등록은 공란)":
         ["purchase","sale"].includes(f.column.value)?" · 전 창고 최근 확정 단가 (세액 별도, 이력 없으면 공란)":"");
@@ -862,6 +870,8 @@ export function productPrint(db,records,view={}){
   }
   function draw(){
     const detail=f.format.value==="detail",key=f.column.value;
+    form.querySelector("[data-all]").textContent=f.printItemType.value?"구분 선택":"전체 선택";
+    form.querySelector("[data-none]").textContent=f.printItemType.value?"구분 해제":"전체 해제";
     modal.classList.toggle("landscape",f.orientation.value==="landscape");
     const headings=["선택","품목코드","품목명","단위","창고",...(detail?["안전재고","확정 홀딩","출고예약","검수 대기","판매가능"]:[]),
       {sale:"출고 단가",purchase:"입고 단가",base:"기준 매입단가",stock:"실재고",empty:"기록란"}[key]];
@@ -890,7 +900,7 @@ export function productPrint(db,records,view={}){
     window.print();
   };
   form.querySelector("[data-all]").onclick=()=>{records.filter(visible).forEach(r=>selected.add(r.id));draw();};
-  form.querySelector("[data-none]").onclick=()=>{selected.clear();draw();};
+  form.querySelector("[data-none]").onclick=()=>{records.filter(inScope).forEach(r=>selected.delete(r.id));draw();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
   draw();modal.showModal();
