@@ -2,8 +2,19 @@ import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances,productAliases,productAliasIndex} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,ledgerRollup,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,printForms} from "../static/erp/reports.js";
-import {rankQuote,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows} from "../static/erp/stock.js";
+{
+  const before=["100","200","300","400","500","600","700",""];
+  const result=gradeChanges("1000",["10","0","","-60","-100","0","  ","1.25"],before);
+  assert.deepEqual(result.changes,[{index:0,before:"100",after:"1100"},{index:4,before:"500",after:"0"},
+    {index:7,before:"",after:"1013"}]);
+  assert.deepEqual(gradeChanges("1000",["10","0","","-101"],before).changes,[]);
+  assert.match(gradeChanges("1000",["10","0","","bad"],before).error,/4등급/);
+  assert.equal(before[0],"100");
+  console.log("PASS draft grade review skips unchanged prices and rejects partial invalid edits");
+}
+
 import {matchedCostSummary} from "../static/erp/desktop.js";
 
 {

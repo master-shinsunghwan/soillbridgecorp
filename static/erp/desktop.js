@@ -536,7 +536,21 @@ export function rankQuote(cost,rate){
   return price>999999999999n?{error:"단가 한도 초과"}:{price};
 }
 
-export function rankPreview(sku,cost,count=8){
+export function gradeChanges(cost,rates,previous){
+  const changes=[];
+  for(const [index,rate] of rates.entries()){
+    if(!String(rate??"").trim())continue;
+    const result=rankQuote(cost,rate);
+    if(result.error)return {error:(index+1)+"등급 · "+result.error,changes:[]};
+    if(result.skip||result.price==null)continue;
+    const before=previous[index]??"",after=String(result.price);
+    if(before!==""&&!/^\d{1,12}$/.test(String(before)))return {error:(index+1)+"등급 기존 단가 확인",changes:[]};
+    if(String(before)!==after)changes.push({index,before,after});
+  }
+  return {changes};
+}
+
+export function rankPreview(sku,cost,count=8,editor=null){
   if($("rankPreview"))return;
   const modal=document.createElement("dialog");
   modal.id="rankPreview";
@@ -549,16 +563,45 @@ export function rankPreview(sku,cost,count=8){
     ${Array.from({length:count},(_,i)=>`<label class="rankRow">${i+1}등급
        <input aria-label="${i+1}등급 가산율 (%)" inputmode="decimal" maxlength="15">
        <output aria-live="polite"></output></label>`).join("")}
-    <small>매입단가에 입력한 비율만큼 더한 뒤 원 단위로 반올림합니다. 비율은 소수점 네 자리까지 입력하세요. 0%는 기존 단가를 유지합니다. 비교값은 저장되지 않습니다.</small>
-    <div class="buttons"><button data-reset>비율 지우기</button><button class="primary" data-close>닫기</button></div>`;
+    <small>매입단가에 입력한 비율만큼 더한 뒤 원 단위로 반올림합니다. 비율은 소수점 네 자리까지 입력하세요. 공란과 0%는 기존 단가를 유지합니다.
+      ${editor?"단가만 입력란에 반영하며 기본정보 저장 시 확정됩니다.":"비교값은 저장되지 않습니다."}</small>
+    ${editor?'<div data-changes role="status"></div>':""}
+    <div class="buttons"><button data-reset>비율 지우기</button><button data-close>닫기</button>
+    ${editor?'<button class="primary" data-apply disabled>변경 확인</button>':""}</div>`;
   document.body.append(modal);
   const base=modal.querySelector(".rankBase input"), rows=[...modal.querySelectorAll("label.rankRow")];
+  const apply=modal.querySelector("[data-apply]"),review=modal.querySelector("[data-changes]");
+  const collect=()=>gradeChanges(base.value,rows.map(row=>row.querySelector("input").value),editor.values);
+  let pending=null;
   const draw=()=>{
     for(const row of rows){
       const result=rankQuote(base.value,row.querySelector("input").value), out=row.querySelector("output");
       out.textContent=result.error||(result.skip?"유지":result.price==null?"—":fmt(result.price));
       out.classList.toggle("invalid",Boolean(result.error));
     }
+    if(apply){
+      pending=null;
+      const {changes,error}=collect();
+      const mismatch=base.value!==String(cost??"");
+      apply.disabled=mismatch||!changes.length;
+      apply.textContent="변경 확인";
+      review.textContent=mismatch?"매입단가는 품목 기본정보에서 먼저 수정하세요.":error||
+        (changes.length?changes.length+"개 등급 변경 예정":"변경할 등급이 없습니다.");
+    }
+  };
+  if(apply)apply.onclick=()=>{
+    const {changes}=collect();
+    if(!changes.length||base.value!==String(cost??""))return draw();
+    if(pending===JSON.stringify(changes)){
+      modal.close();
+      editor.apply(changes);
+      return;
+    }
+    pending=JSON.stringify(changes);
+    review.textContent=changes.map(({index,before,after})=>
+      (index+1)+"등급　"+(before===""?"미등록":fmt(before)+"원")+" → "+fmt(after)+"원").join("\n");
+    apply.textContent="입력란에 반영";
+    review.scrollIntoView({block:"nearest"});
   };
   modal.oninput=draw;
   modal.querySelector("[data-reset]").onclick=()=>{

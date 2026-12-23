@@ -617,7 +617,8 @@
 #rankPreview output{color:var(--green);font-weight:600;overflow-wrap:anywhere}
 #rankPreview output.invalid{color:var(--red,#a93624)}
 #rankPreview small{display:block;padding:10px 12px;line-height:1.5;color:var(--muted)}
-#rankPreview .buttons{position:sticky;bottom:0;background:var(--soft)}
+#rankPreview [data-changes]{padding:8px 12px;color:var(--green);background:var(--selected);font-weight:600;white-space:pre-line;line-height:1.6}
+#rankPreview .buttons{position:sticky;bottom:0;background:var(--soft);flex-wrap:wrap}
 @media screen and (max-width:760px){#rankPreview[open]{width:100vw}}
 #copySelected{width:min(540px,96vw)}
 #copySelected .copyItem{padding:9px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}

@@ -735,8 +735,21 @@ function openEntry(op,skuMode){
   if(op==="item_profile"){
     const price=$("entry").elements.price;
     price.title="두 번 클릭하면 1~4등급가를 비교합니다.";
-    price.ondblclick=()=>rankPreview(s,price.value,4);
-    $("fields").querySelector("[data-rank-all]").onclick=()=>rankPreview(s,price.value);
+    const compare=count=>{
+      const fields=$("fields").querySelector(".gradeFields");
+      const inputs=Array.from(fields.querySelectorAll("[data-grade]"),row=>row.querySelector("input"));
+      rankPreview(s,price.value,count,{
+        values:inputs.map(input=>input.value),
+        apply:changes=>{
+          if(!fields.isConnected||!$("dialog").open)return;
+          for(const {index,after} of changes)inputs[index].value=after;
+          fields.open=true;
+          inputs[changes[0].index].focus();
+        }
+      });
+    };
+    price.ondblclick=()=>compare(4);
+    $("fields").querySelector("[data-rank-all]").onclick=()=>compare(8);
   }
   if(op==="loss"){
     const form=$("entry").elements;
