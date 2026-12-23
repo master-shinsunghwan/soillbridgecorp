@@ -1001,7 +1001,14 @@ export function inOutRows(records,{cash,book,from="",to="",carry=true}){
     }
     lines.push({r,account,dr,cr,balance:opening+debit-credit});
   }
-  return {trades,groups:[...groups.values()],lines,opening,debit,credit,income,expense,balance:opening+debit-credit};
+  // Returns retain their own sign in the account activity. Deduct them once,
+  // independently of the credit or cash used to settle the return.
+  const afterReturns=kind=>{
+    const original=trades.get(kind),returned=trades.get(kind+"_return");
+    return {net:original.net-returned.net,tax:original.tax-returned.tax};
+  };
+  return {trades,sales:afterReturns("sale"),purchases:afterReturns("purchase"),
+    groups:[...groups.values()],lines,opening,debit,credit,income,expense,balance:opening+debit-credit};
 }
 
 export function inOutStatus(db,view,source,focused){
@@ -1058,7 +1065,11 @@ export function inOutStatus(db,view,source,focused){
       <div class="ioBalance"><span>${carry?"이월·기초":"이월 제외"}　${fmt(s.opening)}</span>
         <span>입금합계　${fmt(s.income)}</span><span>출금합계　${fmt(s.expense)}</span>
         <b>${carry?(cash?"장부 잔액":"미수 − 미지급"):"기간 증감"}　${fmt(s.balance)}</b></div>
-      ${cash?"":`<div class="ioTrades">${[...s.trades].map(([kind,t])=>`<span><b>${kinds[kind]}</b>　공급가 ${fmt(t.net)}　세액 ${fmt(t.tax)}</span>`).join("")}</div>`}
+      ${cash?"":`<h3>입출구분 집계 · 장부 금액</h3>
+        ${table(["구분","공급가액","세액","부가세 포함금액"],[
+          ...Array.from(s.trades,([kind,t])=>[kinds[kind],t]),["순매출",s.sales],["순매입",s.purchases]
+        ].map(([label,t])=>[label,t.net,t.tax,t.net+t.tax]),"ioTrades")}
+        <p>순매출은 매출에서 반입을, 순매입은 매입에서 반출을 뺀 금액입니다. 환불·이월 정산은 중복 차감하지 않습니다.</p>`}
       <p>${desc} · 취소는 반대 방향으로 반영합니다.</p>
       ${table(["계정과목","건수","차변","대변","증감"],summary,"ioAccounts")}
       <h3>${esc(group||"전체")} 거래내역 · ${detail.length}건</h3>
