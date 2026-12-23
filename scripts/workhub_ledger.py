@@ -252,6 +252,8 @@ CONTACT_LIMITS = {"business": 12, "ceo": 60, "manager": 60, "phone": 24, "mobile
 def party_info(db, data):
     party = ident(data, "party")
     row = get(db, """SELECT p.code,p.name,p.trade_side,i.revision,i.contact,a.actor,a.created_at,
+        CASE WHEN p.trade_side='sale' THEN coalesce(
+          CASE WHEN a.operation='party_profile' THEN (a.payload->>'grade')::int END,1) END AS grade,
         (SELECT coalesce(sum(ar),0)::text FROM erp.ledger_activity WHERE party_id=p.id) AS ar,
         (SELECT coalesce(sum(ap),0)::text FROM erp.ledger_activity WHERE party_id=p.id) AS ap
         FROM erp.party p LEFT JOIN LATERAL (
@@ -288,6 +290,10 @@ def save_party_profile(db, actor, uid, data):
     # Serialize the cross-ledger duplicate check, never store contacts twice in the action log.
     db.execute("SELECT pg_advisory_xact_lock(14001, 20)")
     payload = {"party": str(party), "revision": revision}
+    if "grade" in data:
+        if type(data["grade"]) is not int or not 1 <= data["grade"] <= 8:
+            raise Invalid("매출등급은 1~8등급 중에서 선택하세요.")
+        payload["grade"] = data["grade"]
     added = db.execute("""INSERT INTO erp.action(id,actor,operation,payload)
         VALUES (%s,%s,'party_profile',%s) ON CONFLICT DO NOTHING RETURNING id""",
         (uid, actor, Jsonb(payload))).fetchone()
@@ -300,7 +306,11 @@ def save_party_profile(db, actor, uid, data):
     current = party_info(db, data)
     if current["revision"] != revision:
         raise Invalid("다른 사용자가 변경했습니다. 거래처 정보를 다시 조회하세요.")
-    if current["contact"] == contact:
+    if "grade" in data and current["trade_side"] != "sale":
+        raise Invalid("매출처 코드에만 매출등급을 지정할 수 있습니다.")
+    if current["grade"] not in (None, 1) and "grade" not in data:
+        raise Invalid("매출등급을 확인하고 거래처 정보를 다시 조회하세요.")
+    if current["contact"] == contact and current["grade"] == data.get("grade", current["grade"]):
         raise Invalid("변경한 내용이 없습니다.")
     business = contact["business"]
     if business and business != current["contact"]["business"] and data.get("confirmBusiness") != business:
@@ -1181,6 +1191,11 @@ def read(db):
                book_window AS (PARTITION BY book_id ORDER BY effective_on, act.created_at, act.id)
         ORDER BY effective_on DESC, act.created_at DESC, act.id DESC""").fetchall()
     products = db.execute("SELECT id,code,name,unit FROM erp.sku ORDER BY code").fetchall()
+    grades = db.execute("""SELECT DISTINCT ON (i.party_id) i.party_id,
+        CASE WHEN a.operation='party_profile' THEN (a.payload->>'grade')::int END AS grade
+        FROM erp.party_profile i JOIN erp.action a ON a.id=i.id
+        JOIN erp.party p ON p.id=i.party_id WHERE p.trade_side='sale'
+        ORDER BY i.party_id,i.revision DESC""").fetchall()
     revisions = db.execute("""SELECT s.*,a.actor FROM erp.statement_revision s
         JOIN erp.action a ON a.id=s.id ORDER BY s.sale_id,s.revision DESC""").fetchall()
     private_items = db.execute("""SELECT DISTINCT ON (i.party_id,i.side,i.sku_id)
@@ -1196,4 +1211,5 @@ def read(db):
                           FROM erp.collection_plan ORDER BY entry_id,revision DESC""").fetchall()
     return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms, "plans": plans,
             "revisions": revisions, "privateItems": private_items, "privateBooks": private_settings,
+            "partyGrades": {str(r["party_id"]): r["grade"] for r in grades if r["grade"]},
             "gradeSettings": grade_settings(db)}

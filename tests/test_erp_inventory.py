@@ -1214,6 +1214,41 @@ class Inventory(unittest.TestCase):
                     self.assertEqual("다온유통" in content,"다온유통" in name)
                     self.assertEqual("132,000" in content,"다온유통" in name)
 
+    def test_party_grade(self):
+        from workhub_ledger import party_info
+        def read(key):
+            with erp.connect() as db:
+                return party_info(db, {"party":key})
+        codes = [uuid4().hex[:12].upper() for _ in range(2)]
+        for side, code in zip(("sale", "purchase"), codes):
+            self.write("party", tradeSide=side, code=code, name="검증상사")
+        parties = {p["code"]:str(p["id"]) for p in self.state()["parties"]}
+        sale, purchase = (parties[code] for code in codes)
+        self.assertEqual(read(sale)["grade"], 1)
+        self.assertIsNone(read(purchase)["grade"])
+        data = dict(party=sale,revision=0,contact=read(sale)["contact"])
+        for bad in (None, 0, 9, True, "2", 1, 3.5):
+            with self.assertRaises(erp.Invalid):
+                self.write("party_profile", **data, grade=bad)
+        for party in (purchase, self.part):
+            with self.assertRaises(erp.Invalid):
+                self.write("party_profile", **dict(data, party=party), grade=2)
+        request = str(uuid4())
+        self.write("party_profile", **data, request=request, grade=8)
+        self.assertTrue(self.write("party_profile", **data, request=request, grade=8)["duplicate"])
+        self.assertEqual(read(sale)["grade"], 8)
+        with erp.connect() as db:
+            grades = erp.snapshot(db, ["erp_finance_view"])["finance"]["partyGrades"]
+            self.assertEqual(grades[sale], 8)
+            self.assertNotIn(purchase, grades)
+        for bad in (dict(request=request,grade=7), dict(grade=6),
+                    dict(revision=1,contact=dict(data["contact"],manager="가상"))):
+            with self.assertRaises(erp.Invalid):
+                self.write("party_profile", **dict(data,**bad))
+        self.write("party_profile", **dict(data, revision=1, grade=1))
+        self.assertEqual(read(sale)["grade"], 1)
+        self.quantity(100, 0, 0, 100)
+
     def test_party_info(self):
         from workhub_ledger import party_info
         self.assertEqual(erp.OPERATIONS["party_profile"], "erp_finance_write")

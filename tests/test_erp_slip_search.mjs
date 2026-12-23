@@ -5,6 +5,26 @@ import {statementOptions,statementRegisterRows,printForms,registerTotals} from "
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows} from "../static/erp/stock.js";
 import {ledgerMatcher} from "../static/erp/desktop.js";
+import {gradeReference} from "../static/erp/ledger.js";
+{
+  const grades=Array(8).fill(null);
+  grades[0]={price:0,qty:null};
+  grades[7]={price:1013,qty:12};
+  const db={finance:{products:[{id:"sku",code:"P",unit:"개"}],partyGrades:{s:8},
+    gradeSettings:{ranks:[...Array(7),{label:"가상"}]}},
+    parties:[{id:"s",trade_side:"sale"},{id:"p",trade_side:"purchase"},{id:"legacy"}],
+    itemProfiles:[{code:"P",grades}]};
+  const scope={kind:"sale",party_id:"s",sku_id:"sku"};
+  assert.deepEqual(gradeReference(db,scope),{price:1013,qty:12,label:"8등급 · 가상",unit:"개"});
+  for(const change of [{kind:"purchase"},{kind:"sale_return"},{party_id:"p"},{party_id:"legacy"},{sku_id:"missing"}])
+    assert.equal(gradeReference(db,{...scope,...change}),null);
+  assert.equal(gradeReference({...db,itemProfiles:undefined},scope),null);
+  db.finance.partyGrades.s=3;
+  assert.equal(gradeReference(db,scope),null);
+  delete db.finance.partyGrades.s;
+  assert.equal(gradeReference(db,scope).price,0);
+  console.log("PASS sales ledger grade reference, exact SKU and grade, missing rates and permissions");
+}
 {
   const fields=["A-028","팬 28cm","특판용 프라이팬"];
   assert.equal(ledgerMatcher(" 028 ","prefix")(fields),false);

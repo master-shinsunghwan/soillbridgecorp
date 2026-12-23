@@ -254,6 +254,22 @@ function quickTrade(actor,cash,source,lookup,choose){
   render();modal.showModal();input.focus();
 }
 
+function gradeLabel(finance,grade){
+  const label=finance.gradeSettings?.ranks?.[grade-1]?.label;
+  return grade+"등급"+(label?" · "+label:"");
+}
+
+export function gradeReference(db,{party_id,sku_id,kind}){
+  if(kind!=="sale"||!sku_id||!party_id||!db.itemProfiles||
+      !db.parties.some(p=>p.id===party_id&&p.trade_side==="sale"))return null;
+  const grade=db.finance.partyGrades?.[party_id]??1;
+  const item=db.finance.products.find(p=>p.id===sku_id);
+  if(!item||!Number.isInteger(grade)||grade<1||grade>8)return null;
+  const row=db.itemProfiles.find(p=>p.code===item.code)?.grades?.[grade-1];
+  if(!row||row.price==null)return null;
+  return {label:gradeLabel(db.finance,grade),price:row.price,qty:row.qty,unit:item.unit};
+}
+
 export function privateQuote(items,scope){
   if(!scope.sku_id||!scope.party_id||!trades.includes(scope.kind))return null;
   return items?.find(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
@@ -904,6 +920,16 @@ export function partyInfo(db,api,initial,refresh){
         <input name="${key}" type="${type||"text"}" maxlength="${max}" value="${esc(value)}"
           placeholder="${editing?(key==="business"?"000-00-00000":"선택 입력"):"—"}" ${editing?"":"readonly"}></label>`;
     }).join("");
+    if(info.trade_side==="sale"){
+      const line=document.createElement("label"),grade=document.createElement("select");
+      line.textContent="매출등급";
+      grade.name="grade";
+      for(let i=1;i<=8;i++)grade.add(new Option(gradeLabel(db.finance,i),String(i)));
+      grade.value=String(info.grade??1);
+      grade.disabled=!editing;
+      line.append(grade);
+      body.prepend(line);
+    }
     stamp.textContent=editing?"선택한 코드의 정보만 변경합니다. 비운 항목은 지워지며 기존 전표는 유지됩니다.":
       (info.revision?historyTime(info.created_at)+" (한국) · 수정자 #"+info.actor+" · "+info.revision+"차":"등록된 상세 정보가 없습니다.");
     if(editing){
@@ -948,12 +974,19 @@ export function partyInfo(db,api,initial,refresh){
     if(!mayEdit||!editing||writing||!info)return;
     const contact=Object.fromEntries(contactFields.map(([key])=>[key,f[key].value.trim()]));
     const confirmBusiness=f.confirm.checked?contact.business.replaceAll("-",""):"";
+    const assignment=f.grade?{grade:Number(f.grade.value)}:{};
+    if(f.grade)f.grade.disabled=true;
     writing=save.disabled=close.disabled=f.confirm.disabled=true;
     for(const [key] of contactFields)f[key].readOnly=true;
     try{
-      await api({op:"party_profile",party:pick.value,actor:db.actor,request,revision:info.revision,contact,confirmBusiness});
+      await api({op:"party_profile",party:pick.value,actor:db.actor,request,revision:info.revision,contact,confirmBusiness,...assignment});
+      if(assignment.grade&&assignment.grade!==info.grade){
+        (db.finance.partyGrades??={})[pick.value]=assignment.grade;
+        refresh();
+      }
       await load("거래처 정보를 저장했습니다.");
     }catch(err){
+      if(f.grade)f.grade.disabled=false;
       status.textContent=err.message;
       if(err.message.includes("동일한 사업자번호")){
         warning.hidden=false;
@@ -1788,6 +1821,24 @@ export function ledgerUI({refresh,api,openParty}) {
             quote.alias+" · "+money(quote.quantity)+" × "+money(quote.price)+"원";
           use.disabled=!!payload.privateBasis;
           use.onclick=()=>applyQuote(quote);
+          info.append(use);
+        }
+        const reference=!source&&!shipment&&!form.elements.sku.disabled&&gradeReference(db,scope);
+        if(reference){
+          const use=document.createElement("button");
+          use.type="button";
+          use.dataset.gradePrice="";
+          use.textContent=reference.label+" · "+money(reference.price)+"원 단가만 적용"+
+            (reference.qty==null?"":" · 참고 수량 "+money(reference.qty)+reference.unit);
+          use.onclick=()=>{
+            const f=form.elements;
+            f.price.value=reference.price;
+            f.tax.value="";
+            f.tax.placeholder="이번 세액 입력 · 면세는 0";
+            delete payload.privateBasis;
+            form.oninput();
+            f.tax.focus();
+          };
           info.append(use);
         }
         if(basis){
