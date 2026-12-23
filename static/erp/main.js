@@ -413,7 +413,7 @@ function draw(){
     $("productSearchBy").onchange=e=>{v.searchBy=e.target.value;v.aliasScope="";v.scroll=0;draw();$("search").focus();};
     $("productLimit").value=String(v.limit||0);
     $("productLimit").onchange=e=>{v.limit=Number(e.target.value);v.scroll=0;draw();};
-    $("productPrint").onclick=()=>productPrint(db,records);
+    $("productPrint").onclick=()=>productPrint(db,records,v);
     $("onlyStock").onchange=e=>{v.hasStock=e.target.checked;draw();};
     $("productSort").value=v.sort||"code";
     $("productSort").onchange=e=>{v.sort=e.target.value;draw();};

@@ -502,7 +502,7 @@ export function rankPreview(sku,cost,count=8){
   (base.value?rows[0].querySelector("input"):base).focus();
 }
 
-export function productPrint(db,records){
+export function productPrint(db,records,view={}){
   if(!records.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="productPreview";
@@ -512,7 +512,7 @@ export function productPrint(db,records){
       <label>보고서 제목<input name="title" value="품목 현황" maxlength="60"></label>
       <label>보고서 유형<select name="format"><option value="simple">간단히</option><option value="detail">자세히</option></select></label>
       <label>표시 항목<select name="column"><option value="empty">공란으로</option><option value="stock">재고 수량</option>
-       ${db.finance?'<option value="sale">출고 단가 · 최근 매출</option><option value="purchase">입고 단가 · 최근 매입</option>':""}
+       ${db.finance?'<option value="sale">출고 단가 · 최근 매출</option><option value="purchase">입고 단가 · 최근 매입</option><option value="base">입고 단가 · 품목대장 기준</option>':""}
       </select></label>
       <label>인쇄 방향<select name="orientation"><option value="portrait">세로인쇄</option><option value="landscape">가로인쇄</option></select></label>
     </div><div class="buttons"><button type="button" data-all>전체 선택</button><button type="button" data-none>전체 해제</button>
@@ -520,8 +520,14 @@ export function productPrint(db,records){
     <section><h3></h3><p></p><div></div></section>`;
   document.body.append(modal);
   const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
+  const previous=view.productPrintOptions;
+  if(previous){
+    f.title.value=previous.title;
+    if([...f.column.options].some(o=>o.value===previous.column))f.column.value=previous.column;
+  }
   const selected=new Set(records.map(r=>r.id)),prices=new Map();
   if(db.finance){
+    for(const row of db.itemProfiles||[])prices.set("base:"+row.code,{price:row.purchase_price});
     const codes=new Map(db.finance.products.map(p=>[p.id,p.code]));
     for(const e of db.finance.entries){
       if(!e.sku_id||e.state!=="posted"||e.reversal_id||!["purchase","sale"].includes(e.kind))continue;
@@ -532,14 +538,15 @@ export function productPrint(db,records){
   function summary(){
     body.querySelector("h3").textContent=f.title.value.trim()||"품목 현황";
     body.querySelector("p").textContent=db.asOf.slice(0,16).replace("T"," ")+" 기준 · "+selected.size+"개 품목·창고"+
-      (["purchase","sale"].includes(f.column.value)?" · 전 창고 최근 확정 단가 (세액 별도, 이력 없으면 공란)":"");
+      (f.column.value==="base"?" · 품목대장 기준 매입단가 (미등록은 공란)":
+        ["purchase","sale"].includes(f.column.value)?" · 전 창고 최근 확정 단가 (세액 별도, 이력 없으면 공란)":"");
     modal.querySelector("button[type=submit]").disabled=!selected.size;
   }
   function draw(){
     const detail=f.format.value==="detail",key=f.column.value;
     modal.classList.toggle("landscape",f.orientation.value==="landscape");
     const headings=["선택","품목코드","품목명","단위","창고",...(detail?["안전재고","확정 홀딩","출고예약","검수 대기","판매가능"]:[]),
-      {sale:"출고 단가",purchase:"입고 단가",stock:"실재고",empty:"기록란"}[key]];
+      {sale:"출고 단가",purchase:"입고 단가",base:"기준 매입단가",stock:"실재고",empty:"기록란"}[key]];
     body.querySelector("div").innerHTML="<table><thead><tr>"+headings.map(h=>"<th>"+h+"</th>").join("")+"</tr></thead><tbody>"+
       records.map((r,i)=>{
         const amount=key==="stock"?r.actual:prices.get(key+":"+r.code)?.price;
@@ -557,7 +564,12 @@ export function productPrint(db,records){
   };
   f.title.oninput=summary;
   form.onchange=e=>{if(e.target!==f.title)draw();};
-  form.onsubmit=e=>{e.preventDefault();if(selected.size)window.print();};
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(!selected.size)return;
+    view.productPrintOptions={title:f.title.value.trim()||"품목 현황",column:f.column.value};
+    window.print();
+  };
   form.querySelector("[data-all]").onclick=()=>{records.forEach(r=>selected.add(r.id));draw();};
   form.querySelector("[data-none]").onclick=()=>{selected.clear();draw();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
