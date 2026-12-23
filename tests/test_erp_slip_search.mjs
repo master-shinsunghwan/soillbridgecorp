@@ -8,6 +8,23 @@ import {ledgerMatcher} from "../static/erp/desktop.js";
 import {gradeReference} from "../static/erp/ledger.js";
 import {ledgerScopeRows} from "../static/erp/ledger.js";
 import {verifyBalances} from "../static/erp/ledger.js";
+import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/ledger.js";
+{
+  const a={category:"1",kind:"memo",name:"가을"},b={category:"2",kind:"budget",name:"가을"};
+  const other={category:"3",kind:"memo",name:"행사"};
+  const rows=[{slip_category:a},{slip_categories:[b,{...a,name:"겨울"}]},
+    {slip_categories:[a,b,other]},{}];
+  const options=ledgerCategoryOptions(rows);
+  assert.equal(options.length,3);
+  assert.equal(options[0].label,"적요범주 · 가을 → 적요범주 · 겨울");
+  assert.deepEqual(filterLedgerCategories(rows,["1","2"],"all"),rows.slice(1,3));
+  assert.deepEqual(filterLedgerCategories(rows,["1","2"],"any"),rows.slice(0,3));
+  assert.deepEqual(filterLedgerCategories(rows,["1","2"],"exact"),[rows[1]]);
+  assert.deepEqual(filterLedgerCategories(rows,["2","1"],"exact"),[rows[1]]);
+  assert.deepEqual(filterLedgerCategories(rows,["1"],"exact"),[rows[0]]);
+  assert.deepEqual(filterLedgerCategories(rows,[],"all"),rows);
+  console.log("PASS ledger print category selection, identity across renames, distinct names and no double counts");
+}
 {
   const sample=[{memo:"적요 A",slip_category:{kind:"memo",name:"봄 배송"}},
     {memo:"적요 B",slip_category:{kind:"budget",name:"봄 배송"}},{memo:"봄 배송"}];

@@ -818,6 +818,26 @@ const categoryKind=kind=>kind==="budget"?"예산범주":"적요범주";
 const categoryLabel=r=>r?categoryKind(r.kind)+" · "+r.name:"";
 const voucherLabels=r=>voucherCategories(r).map(categoryLabel).join(" / ");
 
+export function ledgerCategoryOptions(rows){
+  const grouped=new Map();
+  for(const row of rows)for(const c of voucherCategories(row)){
+    if(!grouped.has(c.category))grouped.set(c.category,new Set());
+    grouped.get(c.category).add(categoryLabel(c));
+  }
+  return [...grouped].map(([value,names])=>({value,label:[...names].join(" → ")}));
+}
+
+export function filterLedgerCategories(rows,selected,mode){
+  if(!selected.length)return rows;
+  const target=new Set(selected);
+  return rows.filter(row=>{
+    const assigned=new Set(voucherCategories(row).map(c=>c.category));
+    if(mode==="any")return selected.some(id=>assigned.has(id));
+    if(mode==="exact"&&target.size!==assigned.size)return false;
+    return selected.every(id=>assigned.has(id));
+  });
+}
+
 function chooseCategories(options,selected,onApply){
   if($("categoryChoice"))return;
   const modal=document.createElement("dialog"),ids=new Set(selected);
@@ -1668,10 +1688,34 @@ export function ledgerUI({refresh,api,openParty}) {
     const current=[...rows].reverse();
     const title=db.parties.find(p=>p.id===view.scope);
     const memoMode=preview.querySelector('[name="memoMode"]');
+    const options=ledgerCategoryOptions(current);
+    const labels=new Map(options.map(o=>[o.value,o.label]));
+    const controls=preview.querySelector(".buttons");
+    const close=controls.querySelector("button");
+    let selection=[],categoryMode,clear;
+    if(options.length){
+      controls.insertAdjacentHTML("beforeend",`<button type="button" data-categories>거래범주검색</button>
+        <label>범주 조건<select name="categoryMode" disabled>
+        <option value="all">모두 포함된 자료</option><option value="any">각각 포함</option>
+        <option value="exact">정확히 일치</option></select></label>
+        <button type="button" data-clear disabled>범주 해제</button>`);
+      categoryMode=controls.querySelector("[name=categoryMode]");
+      clear=controls.querySelector("[data-clear]");
+      controls.querySelector("[data-categories]").onclick=()=>chooseCategories(options,selection,next=>{
+        selection=next;
+        draw();
+      });
+      clear.onclick=()=>{selection=[];draw();};
+      categoryMode.onchange=draw;
+    }
     function draw(){
       const mode=pick.value,item=mode==="item",detail=mode==="detail",simple=mode==="simple";
       memoMode.disabled=!detail;
-      const data=item?current.filter(r=>products.has(r.sku_id)):current;
+      if(categoryMode)categoryMode.disabled=clear.disabled=!selection.length;
+      const filtered=filterLedgerCategories(current,selection,categoryMode?.value);
+      const data=item?filtered.filter(r=>products.has(r.sku_id)):filtered;
+      const condition=selection.length?"<br>거래범주 · "+esc(categoryMode.selectedOptions[0].text)+
+        "　"+esc(selection.map(id=>labels.get(id)).join(" / ")):"";
       preview.querySelector(".primary").disabled=!data.length;
       const totals=data.reduce((t,r)=>[t[0]+BigInt(r.ar),t[1]+BigInt(r.ap)],[0n,0n]);
       let columns,lines=[];
@@ -1707,12 +1751,12 @@ export function ledgerUI({refresh,api,openParty}) {
         esc(title?partyLabel(title):"전체 거래처")+"　"+esc(view.from||current[0].effective_on)+" ~ "+
         esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+data.length+"건 · 원"+
         (item?" · 품목코드가 있는 전표만 집계":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
-        "</p><div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
+        condition+"</p><div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
         "</thead><tbody>"+lines.join("")+"</tbody></table></div><p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>";
     }
     pick.onchange=draw;
     memoMode.onchange=draw;
-    preview.querySelector("button").onclick=()=>preview.close();
+    close.onclick=()=>preview.close();
     preview.querySelector(".primary").onclick=()=>window.print();
     preview.onclose=()=>preview.remove();
     draw();

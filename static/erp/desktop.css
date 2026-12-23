@@ -552,6 +552,12 @@
  #tradePreview.dailyReport p{color:black;font-size:9pt}
 }
 #dayPick{color:var(--green);font-weight:700}
+#tradePreview.ledgerSummary section p{overflow-wrap:anywhere}
+@media screen and (max-width:760px){
+ #tradePreview.ledgerSummary .buttons:has([data-categories]) label:first-child{grid-column:auto}
+ #tradePreview.ledgerSummary .buttons:has([data-categories])>div{grid-row:4}
+ #tradePreview.ledgerSummary .buttons [data-clear]{grid-column:1/-1}
+}
 #categoryChoice .pickerList label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:10px 14px;align-items:center;margin:0;border-bottom:1px solid var(--control);cursor:pointer;overflow-wrap:anywhere}
 #categoryChoice .pickerList label:has(:checked){background:var(--selected)}
 #categoryChoice .pickerList input{width:18px;height:18px;min-height:0;margin:0}
