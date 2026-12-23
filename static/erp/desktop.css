@@ -204,6 +204,9 @@
 #privateItemBook .privateFilter label:is(:nth-child(2),:nth-child(3)){flex:2 1 200px}
 #privateItemBook :is(select,input){width:100%;min-width:0}
 #privateItemBook .privateFilter>select{width:auto}
+#privateItemBook .privateFilter .privateOnly{display:flex;align-items:center;flex:0 0 auto;min-height:34px;grid-column:1/-1}
+#privateItemBook .privateOnly input{width:17px;min-height:0;height:17px;accent-color:var(--green)}
+#tradePreview.privatePriceReport .buttons>div{grid-column:1/-1}
 #privateItemBook section{overflow:auto}
 #privateItemBook table{display:table;width:100%;min-width:860px}
 #privateItemBook thead{display:table-header-group}

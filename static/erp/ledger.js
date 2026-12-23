@@ -408,11 +408,37 @@ function renewPrivateItems(db,party,side,partyLabel,api,refresh){
   modal.showModal();
 }
 
+export function activePrivateParties(finance,side){
+  const ids=new Set(finance.privateItems.filter(row=>row.side===side&&row.active).map(row=>row.party_id));
+  for(const book of finance.privateBooks||[])if(book.side===side&&!book.enabled)ids.delete(book.party_id);
+  return ids;
+}
+
+function printPrivateBook(party,columns,rows,stopped){
+  if(!rows.length||document.getElementById("tradePreview"))return;
+  const dialog=document.createElement("dialog");
+  dialog.id="tradePreview";
+  dialog.className="ioReport privatePriceReport";
+  dialog.setAttribute("aria-label","전용품목대장 인쇄");
+  dialog.innerHTML=`<div class="buttons"><div><button type="button" data-close>닫기</button>
+    <button type="button" class="primary">인쇄</button></div></div>
+    <section><h2>전용품목대장 · ${esc(party)}</h2>
+      <p>${stopped?"사용 해제 장부 · ":""}조회 결과 ${rows.length}품목 · 기준단가 원, 세액 별도</p>
+      <div><table><thead><tr>${columns.map(h=>"<th>"+esc(h)+"</th>").join("")}</tr></thead>
+      <tbody>${rows.map(row=>reportRow(row,columns)).join("")}</tbody></table></div></section>`;
+  dialog.querySelector("[data-close]").onclick=()=>dialog.close();
+  dialog.querySelector(".primary").onclick=()=>window.print();
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function privateItemBook(db,view,api,refresh,pick=null){
   if(document.getElementById("privateItemBook")||(!pick&&document.querySelector("dialog[open]")))return;
   const modal=document.createElement("dialog"),write=!pick&&db.permissions.includes("erp_finance_write");
   modal.id="privateItemBook";
   modal.setAttribute("aria-label","전용품목대장");
+  const brands=new Map((db.itemProfiles||[]).map(p=>[p.code,p.brand]));
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
   const stock=new Map();
   if(db.permissions.includes("erp_view"))for(const row of db.stock){
@@ -422,9 +448,12 @@ function privateItemBook(db,view,api,refresh,pick=null){
   modal.innerHTML=`<h2>전용품목대장</h2><form class="privateFilter">
     <label>장부 구분<select name="side"><option value="sale">매출처</option><option value="purchase">매입처</option></select></label>
     <label>거래처 · 코드<select name="party"></select></label>
-    <label>품목코드 · 품목명 · 별칭<input name="query" type="search" maxlength="80"></label>
+    <label>품목코드 · 품목명 · 별칭${brands.size?" · 브랜드":""}<input name="query" type="search" maxlength="80"></label>
     <label>상태<select name="state"><option value="active">사용 중</option><option value="all">전체</option><option value="stopped">사용 중지</option></select></label>
-    ${write?'<button type="button" data-renew>전용품목 갱신</button><button type="button" class="primary" data-new>품목 추가</button>':""}
+    ${pick?"":`<label class="privateOnly"><input name="privateOnly" type="checkbox">전용품목장 사용 거래처만</label>
+      <label>정렬<select name="sortBy"><option value="code">품목코드순</option><option value="name">품목명순</option>
+        <option value="alias">별칭순</option>${brands.size?'<option value="brand">브랜드순</option>':""}</select></label>`}
+    ${write?'<button type="button" data-renew>전용품목 갱신</button><button type="button" class="primary" data-new>품목 추가</button><button type="button" data-print-private>인쇄</button>':""}
     <button type="button" data-close>닫기</button></form>
     <div class="privateState" hidden><span></span>${write?'<button type="button" data-switch></button><button type="button" data-switch-back hidden>취소</button>':""}</div>
     <p role="status"></p><section></section><form class="privateEdit" hidden></form>`;
@@ -432,6 +461,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
   const mode=searchMode(db.actor,draw);
   f.state.parentElement.after(mode);
   const editor=modal.querySelector(".privateEdit"),status=modal.querySelector("[role=status]");
+  const printBook=filter.querySelector("[data-print-private]");
   const list=modal.querySelector("section"),create=modal.querySelector("[data-new]");
   f.side.value=view.side||db.parties.find(p=>p.id===view.scope)?.trade_side||"sale";
   if(pick){
@@ -449,7 +479,8 @@ function privateItemBook(db,view,api,refresh,pick=null){
     };
   }
   function setParties(value){
-    const choices=db.parties.filter(p=>!p.trade_side||p.trade_side===f.side.value);
+    const active=f.privateOnly?.checked?activePrivateParties(db.finance,f.side.value):null;
+    const choices=db.parties.filter(p=>(!p.trade_side||p.trade_side===f.side.value)&&(!active||active.has(p.id)));
     f.party.innerHTML='<option value="">거래처 선택</option>'+opts(choices.map(p=>[p.id,partyLabel(p)]),value);
   }
   const items=()=>db.finance.privateItems.filter(i=>i.party_id===f.party.value&&i.side===f.side.value);
@@ -488,6 +519,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
   }
   function draw(){
     list.replaceChildren();
+    if(printBook){printBook.disabled=true;printBook.onclick=null;}
     const stopped=setting()?.enabled===false;
     bar.hidden=!f.party.value||!!pick;
     label.textContent=stopped?"전용품목장 사용 해제 · 보관 내역만 조회합니다.":"전용품목장 사용 중";
@@ -500,17 +532,22 @@ function privateItemBook(db,view,api,refresh,pick=null){
     if(stopped&&pick){status.textContent="이 거래처는 일반 품목을 선택하세요.";return;}
     if(!products.size){status.textContent="먼저 품목관리 대장에 상품을 등록하세요.";return;}
     const matches=ledgerMatcher(f.query.value,mode.value);
+    const key=row=>{
+      const sku=products.get(row.sku_id);
+      return String(({name:sku.name,brand:brands.get(sku.code),alias:row.alias})[f.sortBy?.value]??sku.code);
+    };
     const result=items().filter(row=>{
       const p=products.get(row.sku_id);
       return p&&(f.state.value==="all"||(f.state.value==="active")===row.active)&&
-        matches([p.code,p.name,row.alias]);
-    }).sort((a,b)=>products.get(a.sku_id).code.localeCompare(products.get(b.sku_id).code,"ko",{numeric:true}));
+        matches([p.code,p.name,row.alias,brands.get(p.code)||""]);
+    }).sort((a,b)=>key(a).localeCompare(key(b),"ko",{numeric:true})||
+      products.get(a.sku_id).code.localeCompare(products.get(b.sku_id).code,"ko",{numeric:true}));
     status.textContent=result.length+"품목 · 기준단가는 세액 별도 · 수량과 단가는 수기 전표에서 선택 적용합니다.";
     if(stopped)status.textContent=result.length+"품목 · 개별 상태는 재사용 시에만 적용됩니다.";
     if(pick)status.textContent=result.length+"품목 · 선택하면 품목과 수량·단가가 변경됩니다. 세액과 재고 반영을 확인하세요.";
     if(!result.length)return;
     const table=document.createElement("table");
-    const headers=["품목코드","품목명","전용 별칭","단위","기준수량","기준단가",
+    const headers=["품목코드","품목명","전용 별칭",...(brands.size?["브랜드명"]:[]),"단위","기준수량","기준단가",
       ...(db.permissions.includes("erp_view")?["실재고","판매가능"]:[]),"상태","최근 변경 (한국)",...(write?["관리"]:pick?["적용"]:[])];
     const head=table.createTHead().insertRow(),body=table.createTBody();
     for(const label of headers){
@@ -527,7 +564,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
         td.textContent=value;
         return td;
       }
-      for(const value of [p.code,p.name,row.alias,p.unit])cell(value);
+      for(const value of [p.code,p.name,row.alias,...(brands.size?[brands.get(p.code)||""]:[]),p.unit])cell(value);
       for(const n of [row.quantity,row.price,...(db.permissions.includes("erp_view")?totals||[null,null]:[])]){
         cell(n==null?"—":money(n)).className="num";
       }
@@ -548,6 +585,14 @@ function privateItemBook(db,view,api,refresh,pick=null){
       }
     }
     list.append(table);
+    if(printBook){
+      printBook.disabled=false;
+      printBook.onclick=()=>{
+        const columns=headers.slice(0,headers.indexOf("상태")+1);
+        const rows=Array.from(body.rows,tr=>Array.from(tr.cells).slice(0,columns.length).map(td=>td.textContent));
+        printPrivateBook(f.party.selectedOptions[0].text,columns,rows,stopped);
+      };
+    }
   }
   function closeEditor(){
     editor.hidden=true;
@@ -613,6 +658,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
   filter.oninput=event=>{
     if(event.target===mode)return;
     if(event.target===f.side)setParties("");
+    if(event.target===f.privateOnly)setParties(f.party.value);
     draw();
   };
   if(create){

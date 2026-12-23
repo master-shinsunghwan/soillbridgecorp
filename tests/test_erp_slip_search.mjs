@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
@@ -447,6 +447,13 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.deepEqual(partyLedgerGroups(sameName,new Set(["b","a"])).map(a=>a.map(r=>r.i)),[[0,2],[1,4]]);
   assert.deepEqual(partyLedgerGroups(sameName,new Set()),[]);
   console.log("PASS separate selected ledgers retain date order within each party ID");
+  const privateFixture={privateItems:[
+    {party_id:"p",side:"purchase",active:true},{party_id:"s",side:"sale",active:true},
+    {party_id:"p",side:"sale",active:true},{party_id:"t",side:"sale",active:false}
+  ],privateBooks:[{party_id:"p",side:"sale",enabled:false}]};
+  assert.deepEqual([...activePrivateParties(privateFixture,"sale")],["s"]);
+  assert.deepEqual([...activePrivateParties(privateFixture,"purchase")],["p"]);
+  console.log("PASS active private price books respect the side, pause switch and item activity");
   const report=(mode,extra={})=>bookReportRows({books,parties,records},{mode,day:"2026-01-02",...extra});
   assert.deepEqual(report("cash").rows,[["금고","2026-01-01",9007199254740993n,40n,0n,9007199254741033n]]);
   books[0].profile={book_no:307,manager:"비공개",note:"참고사항"};
