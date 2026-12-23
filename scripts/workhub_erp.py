@@ -43,7 +43,7 @@ def install():
     with connect() as db:
         for name in ("001_inventory.sql", "002_ledger.sql", "003_prices.sql", "004_fulfilment.sql",
                      "005_statements.sql", "006_balju.sql", "007_matching.sql", "008_bank.sql",
-                     "009_collections.sql", "010_documents.sql", "011_stock_reports.sql"):
+                     "009_collections.sql", "010_documents.sql", "011_stock_reports.sql", "012_order_import.sql"):
             db.execute((ROOT / "erp" / name).read_text(encoding="utf8"))
 
 
@@ -56,9 +56,10 @@ def preflight():
     import workhub_documents
     import workhub_stock
     import pymupdf
+    import workhub_order_import
     assets = [ROOT / "erp" / "index.html"] + [ROOT.parent / "static" / "erp" / name for name in
               ("main.js", "main.css", "ledger.js", "reports.js", "reconcile.js", "balju.js", "bank.js",
-               "collections.js", "documents.js", "documents.css", "stock.js", "stock.css")]
+               "collections.js", "documents.js", "documents.css", "stock.js", "stock.css", "order-import.js")]
     if any(not f.is_file() or not f.stat().st_size for f in assets):
         raise Invalid("ERP 화면 파일이 누락되었습니다.")
     with connect() as db:
@@ -71,6 +72,7 @@ def preflight():
             e.receipt_group,v.available,f.moved_on,a.cash,r.document FROM erp.ledger_entry e,erp.stock v,
             erp.fulfilment f,erp.ledger_activity a,erp.statement_revision r LIMIT 0""")
         db.execute("SELECT s.reorder_target,r.slot,r.observed_at,r.summary,r.workbook FROM erp.sku s,erp.stock_report r LIMIT 0")
+        db.execute("SELECT balju_order FROM erp.reservation LIMIT 0")
         for name in ("action","party","sku","stock_key","stock_hold","reservation","stock_move","stock_report",
                      "cash_book","ledger_entry","statement_revision","payment_terms","party_document","message_preview"):
             perms = db.execute("""SELECT has_table_privilege(%s,'SELECT') AS read,
@@ -152,7 +154,7 @@ def snapshot(db, permissions=("erp_view",)):
     }
 
 
-def mutate(db, actor, data, staff=None):
+def mutate(db, actor, data, staff=None, *, source_order=None):
     from psycopg.types.json import Jsonb
     op = data["op"]
     if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ:
@@ -266,9 +268,9 @@ def mutate(db, actor, data, staff=None):
         elif q > balance["available"]:
             raise Invalid("판매가능 수량을 초과했습니다.")
         order = get(db, """INSERT INTO erp.reservation
-            (stock_id,party_id,hold_id,line_ref,quantity,remaining)
-            VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
-            (stock, party, hold, text(data, "line", 64), q, q))["id"]
+            (stock_id,party_id,hold_id,line_ref,quantity,remaining,balju_order)
+            VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (stock, party, hold, text(data, "line", 64), q, q, source_order))["id"]
     db.execute("""INSERT INTO erp.stock_move
         (action_id,stock_id,party_id,hold_id,reservation_id,quantity,delta,blocked_delta,note)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
@@ -302,14 +304,20 @@ def handle(handler, user, post=False):
                 return
             size = int(handler.headers.get("Content-Length", 0))
             if upload:
-                if ("erp_finance_view" not in rights or
+                mode = handler.headers.get("X-Workhub-Inventory")
+                required = {"erp_view", "erp_manage"} if mode is not None else {"erp_finance_view"}
+                if (not required <= rights or
                         handler.headers.get("X-Workhub-Actor") != str(user["id"])):
-                    handler.send_json({"error": "금액 조회 권한과 로그인 계정을 확인하세요."}, 403)
+                    handler.send_json({"error": "업무 권한과 로그인 계정을 확인하세요."}, 403)
                     return
                 from workhub_balju import MAX_UPLOAD, parse_upload
                 if not 0 < size <= MAX_UPLOAD:
                     raise Invalid("파일 크기는 8MB 이하여야 합니다.")
                 reports = parse_upload(handler.rfile.read(size))
+                if mode is not None:
+                    import workhub_order_import
+                    with connect() as db:
+                        reports = workhub_order_import.process(db, int(user["id"]), reports, mode, handler.headers)
                 handler.send_bytes(json.dumps(reports,ensure_ascii=False).encode(), "application/json; charset=utf-8")
                 return
             if not 0 < size <= 8192:

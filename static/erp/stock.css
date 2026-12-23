@@ -1,3 +1,23 @@
+#orderImport{width:min(1050px,96vw)}
+#orderImport[open]{display:flex;flex-direction:column}
+#orderImport section{padding:0 16px;line-height:1.55;overflow:auto;overflow-wrap:anywhere;word-break:keep-all}
+#orderImport .buttons{position:sticky;bottom:0}
+#orderImport label{grid-template-columns:90px minmax(0,1fr)}
+#orderImport input[type=checkbox]{width:19px;height:19px;min-height:0}
+#importReview label{display:flex;gap:8px}
+#importStatus[role=alert]{color:var(--alert)}
+#importRows td:last-child{white-space:normal;min-width:145px}
+#importRows .skip{color:var(--alert)}
+@media(max-width:760px){
+ #orderImport{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+ #orderImport section{flex:1}
+ #orderImport .buttons{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+ #orderImport section{padding:0 10px}
+ #orderImport label{grid-template-columns:66px minmax(0,1fr);font-size:14px}
+ #importRows td:last-child{min-width:0}
+ #importRows td{word-break:normal}
+ #importRows{max-height:42dvh}
+}
 #stockSignals:not([hidden]),.stockPolicy,.scheduleLine,.staffLine,#stockStaff{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 #stockSignals button{color:var(--muted);background:#fff;border-color:var(--control)}
 #stockSignals button.counted{color:var(--warning);background:var(--linen);border-color:var(--sand)}

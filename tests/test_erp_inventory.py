@@ -181,6 +181,94 @@ class Inventory(unittest.TestCase):
         self.assertEqual(row(content), [100, 10, 20, 0, 0, 70])
         self.assertEqual(row(fresh), [100, 0, 20, 0, 0, 80])
 
+    def import_row(self, **values):
+        name = "발주-" + self.code
+        self.write("party", code="BM" + self.code, name=name)
+        row = dict(row=2, order="SO-" + self.code, uid=self.code, saleName=name, trade="매출",
+                   ordered="2025-01-01", shipped="", sku=self.code, qty=20, issues=[])
+        return dict(row, **values)
+
+    def import_batch(self, items, preview=None, selected=None):
+        from workhub_order_import import process
+        headers = {"X-Workhub-Warehouse": "본창고"}
+        if preview:
+            import json
+            headers.update({"X-Workhub-Review": preview["version"],
+                            "X-Workhub-Rows": json.dumps(selected or [2])})
+        with erp.connect() as db:
+            return process(db, 1, [{"type":"orders", "items":items}],
+                           "apply" if preview else "preview", headers)
+
+    def test_import_reserve_ship_return(self):
+        row = self.import_row()
+        def apply(action):
+            review = self.import_batch([row])
+            self.assertEqual(review["rows"][0]["action"], action)
+            self.assertEqual(self.import_batch([row], review)["applied"], 1)
+            with self.assertRaises(erp.Invalid):
+                self.import_batch([row], review)
+        apply("reserve")
+        self.quantity(100, 0, 20, 80)
+        row["shipped"] = "2025-01-02"
+        apply("ship")
+        self.quantity(80, 0, 0, 80)
+        for change in (dict(trade="취소"), dict(order="다른 번호"), dict(qty=5), dict(trade="교환")):
+            self.assertIn("reason", self.import_batch([dict(row, **change)])["rows"][0])
+        row["trade"] = "반품"
+        apply("return")
+        self.quantity(100, 0, 0, 80)
+        self.write("inspect", stock=self.stock, qty=20)
+        self.quantity(100, 0, 0, 100)
+
+    def test_import_hold_cancel(self):
+        row = self.import_row()
+        party = next(p for p in self.state()["parties"] if p["name"]==row["saleName"])
+        self.write("hold", stock=self.stock, party=str(party["id"]), qty=30, note="선확보",
+                   expiry=(datetime.now(erp.KST)+timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"))
+        hold = str(self.state()["holds"][0]["id"])
+        before = self.import_batch([row])
+        self.write("approve", 2, stock=self.stock, hold=hold)
+        with self.assertRaises(erp.Invalid):
+            self.import_batch([row], before)
+        review = self.import_batch([row])
+        self.assertEqual(review["rows"][0]["hold"], hold)
+        self.import_batch([row], review)
+        self.quantity(100, 10, 20, 70)
+        row["trade"] = "취소"
+        self.import_batch([row], self.import_batch([row]))
+        self.quantity(100, 30, 0, 70)
+
+    def test_import_batch_guards(self):
+        row = self.import_row(shipped="2025-01-02", qty=60)
+        batch = [row, dict(row, row=3, uid=self.code+"b")]
+        review = self.import_batch(batch)
+        self.assertEqual(review["rows"][0]["action"], "dispatch")
+        self.assertIn("reason", review["rows"][1])
+        for selected in ([2,3], [2,2], [True], [3]):
+            with self.assertRaises(erp.Invalid):
+                self.import_batch(batch, review, selected)
+        self.quantity(100, 0, 0, 100)
+        self.write("reserve", stock=self.stock, party=self.part, qty=50, line="manual-"+self.code)
+        with self.assertRaises(erp.Invalid):
+            self.import_batch(batch, review)
+        self.quantity(100, 0, 50, 50)
+        for change in (dict(sku="unknown"), dict(trade="매입"), dict(saleName="등록 안 된 거래처"),
+                       dict(invalidShipDate=True), dict(issues=["주문상품고유번호 중복"])):
+            bad = dict(row, qty=1, **change)
+            self.assertIn("reason", self.import_batch([bad])["rows"][0])
+
+    def test_import_race(self):
+        row = self.import_row(shipped="2025-01-02")
+        preview = self.import_batch([row])
+        def apply_once(_):
+            try:
+                return self.import_batch([row], preview)["applied"]
+            except erp.Invalid:
+                return 0
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(apply_once,[1,2])),1)
+        self.quantity(80, 0, 0, 80)
+
     def test_partial_ship_and_return(self):
         order, _ = self.reserve()
         self.write("ship", stock=self.stock, order=order, qty=12)

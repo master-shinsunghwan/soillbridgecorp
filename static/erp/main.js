@@ -1,6 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI} from "./ledger.js";
 import {stockReport} from "./reports.js";
+import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime} from "./stock.js";
 
 const $ = id => document.getElementById(id);
@@ -96,7 +97,7 @@ function card(r,i) {
     value=holdLabel(r,states);
     if(r.autoReleased)sub+=" · 해제 "+fmt(r.remaining)+s.unit;
   } else if (active==="orders") {
-    sub=`${r.party} · ${r.line_ref} · 출고 ${r.shipped}${s.unit}`;
+    sub=`${r.party} · ${r.balju_order?r.balju_order+" · ":""}${r.line_ref} · 출고 ${r.shipped}${s.unit}`;
     value="예약 "+r.remaining+s.unit;
   } else {
     sub=stamp(r.created_at)+" · "+s.warehouse;
@@ -133,6 +134,7 @@ function detail(r) {
     if(r.status==="approved") actions+=command("reserve",true,"주문 전환");
   } else if(active==="orders"){
     desc=info(`${r.line_ref}　·　${r.party}　·　${r.hold_id?"홀딩에서 전환":"일반 예약"}　·　미출고 ${r.remaining}　·　반품 가능 ${r.shipped-r.returned}`);
+    if(r.balju_order)desc+=info("발주모아 주문번호 "+r.balju_order);
     if(r.returned<r.shipped) actions+=command("return");
     if(r.remaining) actions+=command("cancel")+command("ship",true);
     if(db.fulfilment){
@@ -181,13 +183,14 @@ function draw(){
   records=(stockView()?db.stock:db[active]).filter(r=>{
     const s=item(r);
     return signalMatch(r,v.signal)&&(!v.warehouse||!s||s.warehouse===v.warehouse)&&
-      [r.name,r.code,r.party,r.line_ref,r.note,s?.code,s?.name,operations[r.operation]].some(x=>x?.toLowerCase().includes(q));
+      [r.name,r.code,r.party,r.line_ref,r.balju_order,r.note,s?.code,s?.name,operations[r.operation]].some(x=>x?.toLowerCase().includes(q));
   });
   selected=records.find(r=>keyOf(r)===v.id)||records[0];
   v.id=selected?keyOf(selected):null;
   $("commands").innerHTML=active==="parties"?command("party",true):
     stockView()?command("party")+command("sku",true):button("재고 선택",'data-tab="stock"');
   if(active==="stock")$("commands").insertAdjacentHTML("afterbegin",button("전체 재고 보고",'data-report="stock"')+button("정기 보고",'data-report="scheduled"'));
+  if(active==="orders"&&can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
   const [headers,rows]=grid();
   $("list").innerHTML=records.length?table(headers,rows,true)+'<div class="cards">'+records.map(card).join("")+"</div>":
     '<div class="empty">'+(db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>";
@@ -343,6 +346,7 @@ document.addEventListener("click",e=>{
   }
   if(d.report==="stock"&&db.permissions.includes("erp_view"))stockReport(db);
   if(d.report==="scheduled")openReports(db,api,escapeHTML);
+  if(d.importOrders!==undefined&&active==="orders"&&can("reserve"))orderImport(db,view().warehouse,refresh);
   if(d.signal!==undefined){
     const filter=view().signal===d.signal?"":d.signal;
     go(filter?["soon","recent"].includes(filter)?"holds":"stock":active,"");

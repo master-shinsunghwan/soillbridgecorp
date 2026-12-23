@@ -139,6 +139,22 @@
 </section>
 <div class="buttons"><button id="openClose">닫기</button></div>
 </dialog>
+<dialog id="orderImport" aria-labelledby="orderImportTitle">
+<h2 id="orderImportTitle">발주모아 주문 · 자사 재고 반영</h2>
+<section>
+<p>자사 물류 주문만 선택하세요. 출고일이 있으면 출고로, 비어 있으면 예약으로 대조합니다. 매입·매출 전표는 변경하지 않습니다.</p>
+<label>출고 창고<select id="importWarehouse"></select></label>
+<label>주문 내역<input type="file" id="importFile" accept=".xlsx"></label>
+<button id="importCheck">주문 대조</button>
+<p id="importStatus" role="status"></p>
+<div class="baljuScroll" id="importRows" hidden></div>
+<div id="importReview" hidden>
+<label><input type="checkbox" id="importAll">반영 가능 행 선택 (최대 100건)</label>
+<label><input type="checkbox" id="importConfirm">창고와 선택 내역을 확인했습니다. 출고·반품은 실제 출고·회수된 건입니다.</label>
+</div>
+</section>
+<div class="buttons"><button id="importClose">닫기</button><button class="primary" disabled id="importSave">선택 반영</button></div>
+</dialog>
 <dialog id="baljuDialog" aria-labelledby="baljuTitle">
 <h2 id="baljuTitle">발주모아 파일 확인</h2>
 <section>

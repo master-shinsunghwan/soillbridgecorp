@@ -75,6 +75,8 @@ def orders(rows, prices):
         else:
             item.update(saleName=string(r["매출거래처"]), purchaseName=string(r["매입거래처"]),
                         trade=string(r["거래구분"]), ordered=iso(r["주문일"]), shipped=iso(r["출고일"]))
+            if string(r["출고일"]) and not item["shipped"]:
+                item["invalidShipDate"] = True
             if string(r.get("장부입력확인")).upper() not in ("", "N", "NO", "0", "미입력", "미등록"):
                 item["issues"].append("장부입력확인 표시 · 기존 기장 확인")
             if any(word in item["trade"] for word in ("반품","취소","교환","환불")):
