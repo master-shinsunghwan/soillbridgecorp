@@ -175,21 +175,29 @@ export function favoriteKey(actor,cash,slot){
 }
 
 // Store only a source ID. Resolve the voucher against this user's current ledger on every use.
-function quickTrade(actor,cash,source,lookup,choose){
+function quickTrade(actor,cash,source,lookup,choose,startNew){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="quickTrade";
   modal.className="ledgerPicker";
   const heading=source?"즐겨찾기 등록":"빠른전표입력";
   modal.setAttribute("aria-label",heading);
-  const label=r=>[kinds[r.kind],r.party_code,r.party||r.book,r.reference,r.memo].filter(Boolean).join(" · ");
+  const label=r=>[kinds[r.kind],r.trade_date,r.party_code,r.party||r.book,r.reference,r.memo,
+    r.gross==null?"":"합계 "+money(r.gross)+"원"].filter(Boolean).join(" · ");
+  const io=cash?[["expense","1. 출금"],["income","2. 입금"]]:
+    [["purchase","3. 매입"],["sale","4. 매출"],["sale_return","5. 반입"],["purchase_return","6. 반출"]];
   modal.innerHTML=`<h2>${heading} · ${cash?"입출금":"매입·매출"}</h2>
-    <p>${source?esc(label(source)):"즐겨찾기를 선택하거나 번호로 불러오세요. 새 전표는 초안 저장 전까지 반영되지 않습니다."}</p>
+    <p>${source?esc(label(source)):"새 거래를 시작하거나 즐겨찾기 번호로 기존 전표를 복사하세요. 장부와 재고는 확정할 때 반영됩니다."}</p>
+    ${source?"":`<div class="quickKinds" role="group" aria-label="새 전표 구분">${io.map(([kind,title])=>
+      `<button type="button" data-quick-kind="${kind}">${title}</button>`).join("")}</div>`}
     <form class="pickerFields"><label>즐겨찾기 번호<input name="slot" type="text" inputmode="numeric" maxlength="3" pattern="[1-9][0-9]{0,2}" placeholder="1~999" required></label>
       <button type="submit" class="primary">${source?"등록":"불러오기"}</button></form>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><small>이 브라우저의 현재 계정에만 저장합니다.</small><button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
+  for(const button of modal.querySelectorAll("[data-quick-kind]")){
+    button.onclick=()=>{modal.close();startNew(button.dataset.quickKind);};
+  }
   const list=modal.querySelector(".pickerList"),status=modal.querySelector("[role=status]");
   const key=slot=>favoriteKey(actor,cash,slot);
   const fail=()=>{status.textContent="이 브라우저에서 즐겨찾기를 저장하거나 불러올 수 없습니다.";};
@@ -252,7 +260,8 @@ function quickTrade(actor,cash,source,lookup,choose){
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
-  render();modal.showModal();input.focus();
+  render();modal.showModal();
+  if(source||!matchMedia("(max-width:760px)").matches)input.focus();
 }
 
 function gradeLabel(finance,grade){
@@ -2211,7 +2220,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(op==="quickTrade"||op==="favorite"){
       if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
       return quickTrade(db.actor,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
-        row=>open("copySlip",null,null,row));
+        row=>open("copySlip",null,null,row),kind=>open(kind));
     }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
@@ -2223,8 +2232,9 @@ export function ledgerUI({refresh,api,openParty}) {
       if(source||shipment||!copyableSlip(r,isCash()))return;
       op="add";
     }
-    const preset=copying?r.kind:source?.side||(shipment?"sale":trades.includes(op)?op:db.parties.find(p=>p.id===view.scope)?.trade_side);
-    if(trades.includes(op))op="add";
+    const quickCash=isCash()&&(op==="income"||op==="expense");
+    const preset=copying?r.kind:source?.side||(shipment?"sale":(trades.includes(op)||quickCash)?op:db.parties.find(p=>p.id===view.scope)?.trade_side);
+    if(trades.includes(op)||quickCash)op="add";
     const connected=op==="settle"||op==="credit";
     const choices=connected?[op==="credit"?r.kind+"_return":r.kind==="sale"?"receipt":"payment"]:
       isCash()?["income","expense"]:trades;
