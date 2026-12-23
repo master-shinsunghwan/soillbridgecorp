@@ -169,6 +169,7 @@ def snapshot(db, permissions=("erp_view",)):
         "itemCategories": item_categories(db, manager="erp_manage" in permissions),
         "itemProfiles": db.execute("""SELECT DISTINCT ON (i.sku_id)
             s.code,i.revision,i.alias,i.brand,i.quantity,
+            a.payload->>'itemType' AS item_type,
             a.payload->'category' AS category,
             CASE WHEN %s THEN a.payload->'grades' END AS grades,
             coalesce(a.payload->'excludeReport'='true'::jsonb,false) AS exclude_report,

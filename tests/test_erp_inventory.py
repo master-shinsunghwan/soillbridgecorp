@@ -1549,6 +1549,23 @@ class Inventory(unittest.TestCase):
         self.assertIsNone(profile(full)["grades"])
         self.quantity(100, 0, 0, 100)
 
+    def test_item_type(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        data = dict(sku=sku, alias="", brand="", qty=None, price=None)
+        for value in ("세트", "원자재", False, [], ""):
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", revision=0, itemType=value, **data)
+        for version, value in enumerate(("일반", "제품", "부품", "반제품", None)):
+            self.write("item_profile", revision=version, itemType=value, **data)
+            with erp.connect() as db:
+                row = next(p for p in erp.snapshot(db, ["erp_view"])["itemProfiles"] if p["code"] == self.code.upper())
+            self.assertEqual((row["revision"], row["item_type"]), (version+1, value))
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", revision=version+1, itemType=value, **data)
+            if value is not None:
+                with self.assertRaises(erp.Invalid):
+                    self.write("item_profile", revision=version+1, **dict(data, brand="이전 화면"))
+
     def test_item_profile(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         data = dict(sku=sku, revision=0, alias="  볶음팬  ", brand="무이", qty=12, price=1005)

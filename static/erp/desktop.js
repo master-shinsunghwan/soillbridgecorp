@@ -914,7 +914,7 @@ export function journalReportRows(rows,products,{scope,order,kind},current,check
   const cmp=(a,b)=>String(a??"").localeCompare(String(b??""),"ko",{numeric:true});
   if(order==="party")output.sort((a,b)=>cmp(a.entry.party,b.entry.party)||cmp(a.entry.party_code,b.entry.party_code));
   if(order==="sku")output.sort((a,b)=>cmp(a.sku?.code,b.sku?.code));
-  if(!cash&&(order==="category"||order==="brand")){
+  if(!cash&&(order==="category"||order==="brand"||order==="itemType")){
     const group=r=>r.sku?.[order]??"";
     output.sort((a,b)=>Number(group(a)==="")-Number(group(b)==="")||
       cmp(group(a),group(b))||cmp(a.sku?.code,b.sku?.code));
@@ -1116,7 +1116,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   const modal=document.createElement("dialog"),profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
   const products=new Map(db.finance.products.map(p=>{
     const profile=profiles.get(p.code);
-    return [p.id,{...p,brand:profile?.brand,category:profile?.category}];
+    return [p.id,{...p,brand:profile?.brand,category:profile?.category,itemType:profile?.item_type}];
   }));
   modal.id="tradePreview";
   modal.className="journalPrint";
@@ -1131,7 +1131,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       <option value="in">${cash?"입금":"입고·입금"}</option><option value="out">${cash?"출금":"출고·출금"}</option></select></label>
     <label>정렬순서<select name="order"><option value="">거래별</option><option value="party">거래처순</option>
       ${cash?"":'<option value="sku">품목코드순</option>'}
-      ${cash||!db.itemProfiles?"":'<option value="category">품목분류순</option><option value="brand">브랜드순</option>'}</select></label>
+      ${cash||!db.itemProfiles?"":'<option value="category">품목분류순</option><option value="brand">브랜드순</option><option value="itemType">품목구분순</option>'}</select></label>
     <label>인쇄 양식<select name="layout"><option value="list">한장에 모아서</option><option value="single">한장에 하나씩</option></select></label>
     <label><input name="detail" type="checkbox" checked>세부내역</label>
     <label><input name="total" type="checkbox" checked>소계함</label>

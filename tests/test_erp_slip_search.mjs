@@ -572,6 +572,10 @@ console.log("PASS journal print selection, same-ID reversal, draft exclusion, ca
   assert.deepEqual(ordered("brand"),["b","a","c","d"]);
   assert.deepEqual(ordered(""),["d","a","b","c"]);
   console.log("PASS journal group and brand ordering, numeric SKU tie-break, missing profiles last");
+  products.get("a").itemType="제품";
+  products.get("b").itemType=products.get("c").itemType="부품";
+  assert.deepEqual(ordered("itemType"),["c","b","a","d"]);
+  console.log("PASS journal item type ordering independent of brand and category");
 }
 const due={...item,remaining:6200};
 {

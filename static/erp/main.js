@@ -158,7 +158,7 @@ function go(key, query, movementScope="allMoves") {
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
-  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
+  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
   if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses"});
   $("search").value = view().query;
@@ -194,13 +194,14 @@ function displayFields(){
     fields.find(f=>f!==first);
   return [first,second];
 }
+const itemTypes=["일반","제품","부품","반제품"];
 function productColumns(detailed,fields=displayFields()){
   const goods=["품목코드","품목명","단위","창고"];
   const stock=[">안전재고",">목표가용",">실재고",">판매가능",">권장발주"];
   const extra=["품목별칭","브랜드명",">표준수량"];
   if(!detailed)return [...goods,...stock,...extra,...(db.finance?[">매입단가"]:[]),"품목분류"];
   return [...new Set(["품목코드","품목명","품목별칭","브랜드명","품목분류","단위",
-    ...fields.map(f=>">"+f.name),"보고서 출력","창고",">표준수량",...stock])];
+    ...fields.map(f=>">"+f.name),"품목구분","보고서 출력","창고",">표준수량",...stock])];
 }
 function grid() {
   const rows = records;
@@ -235,7 +236,7 @@ function grid() {
         const values={"품목코드":r.code,"품목명":r.name,"단위":r.unit,"창고":r.warehouse,
           ">안전재고":r.safety,">목표가용":r.target,">실재고":r.actual,">판매가능":r.available,">권장발주":r.recommended,
           "품목별칭":p.alias||"","브랜드명":p.brand||"",">표준수량":p.quantity??"",
-          ">매입단가":p.purchase_price??"",
+          ">매입단가":p.purchase_price??"","품목구분":p.item_type||"미지정",
           "품목분류":categories.get(p.category)?.name||"미분류","보고서 출력":p.exclude_report?"미출력":"포함"};
         for(const field of fields)values[">"+field.name]=field.read(r,p);
         return columns.map(c=>values[c]);
@@ -258,6 +259,7 @@ function card(r,i,fields) {
       if(p.brand)sub+=" · "+p.brand;
       if(categories.has(p.category))sub+=" · "+categories.get(p.category).name;
       if(view().showItemDetail){
+        sub+=" · 품목구분 "+(p.item_type||"미지정");
         sub+=p.exclude_report?" · 보고서 미출력":" · 보고서 포함";
         if(p.quantity!=null)sub+=" · 표준수량 "+fmt(p.quantity)+r.unit;
         for(const field of fields){
@@ -304,6 +306,7 @@ function detail(r) {
       const p=profileOf(r);
       if(p.revision)desc=info(["품목별칭 "+(p.alias||"—"),"브랜드명 "+(p.brand||"—"),
         "품목분류 "+(categories.get(p.category)?.name||"미분류"),
+        "품목구분 "+(p.item_type||"미지정"),
         "표준수량 "+(p.quantity==null?"—":fmt(p.quantity)+s.unit),...(p.exclude_report?["품목리스트 미출력"]:[]),
         ...(db.finance?["매입단가 "+(p.purchase_price==null?"—":fmt(p.purchase_price)+"원")]:[])].join("　·　"))+desc;
       const edit=can("sku")?button("품목 복사",'data-sku-mode="copy"')+button("창고 추가",'data-sku-mode="warehouse"'):"";
@@ -403,6 +406,7 @@ function draw(){
       if((v.hasStock&&r.actual<=0)||(v.warehouse&&r.warehouse!==v.warehouse))return false;
       if(v.reportFilter&&!!profileOf(r).exclude_report!==(v.reportFilter==="excluded"))return false;
       if(v.category&&String(profileOf(r).category??"none")!==v.category)return false;
+      if(v.itemType&&(profileOf(r).item_type||"none")!==v.itemType)return false;
       if(v.searchBy==="alias")return db.finance&&productAliases(aliasIndex,r.code,v.aliasScope,q).length>0;
       if(["nickname","brand"].includes(v.searchBy)){
         const field=v.searchBy==="nickname"?"alias":"brand";
@@ -486,6 +490,8 @@ function draw(){
   if(active==="products"){
     $("commands").insertAdjacentHTML("afterbegin",`<label><input type="checkbox" id="onlyStock" ${v.hasStock?"checked":""}> 재고 품목만</label>
       <label><input type="checkbox" id="showItemDetail" ${v.showItemDetail?"checked":""}> 품목명칭 상세히</label>
+      <select id="productType" aria-label="품목구분 조회"><option value="">전체 구분</option><option value="none">미지정</option>
+        ${itemTypes.map(type=>`<option>${type}</option>`).join("")}</select>
       <select id="reportFilter" aria-label="보고서 출력 설정 조회"><option value="">미출력 포함 전체</option>
         <option value="included">보고서 출력 품목만</option><option value="excluded">미출력 품목만</option></select>
       <select id="productSort" aria-label="품목 정렬"><option value="code">품목코드순</option><option value="name">품목명순</option><option value="brand">브랜드순</option></select>
@@ -508,6 +514,8 @@ function draw(){
         $("productSearchBy").after(party);
       }
     }
+    $("productType").value=v.itemType||"";
+    $("productType").onchange=e=>{v.itemType=e.target.value;v.scroll=0;draw();};
     const category=document.createElement("select");
     category.id="productCategory";
     category.setAttribute("aria-label","품목분류 조회");
@@ -721,6 +729,8 @@ function openEntry(op,skuMode){
     Object.assign(request,{sku:sku.id,revision:p.revision||0});
     html="<p>"+escapeHTML(s.code+" · "+s.name+" / "+s.unit)+"</p>"+
       input("alias","품목별칭",p.alias,"text",80,false)+input("brand","브랜드명",p.brand,"text",80,false)+
+      `<label>품목구분<select name="itemType"><option value="">미지정</option>${
+        itemTypes.map(type=>`<option ${p.item_type===type?"selected":""}>${type}</option>`).join("")}</select></label>`+
       `<label>품목분류<select name="category"><option value="">미분류</option>${
         Array.from(categories.values(),r=>`<option value="${r.code}" data-revision="${r.revision}" ${p.category===r.code?"selected":""}>${escapeHTML(r.name)}</option>`).join("")}</select></label>`+
       input("qty","표준수량",p.quantity,"number",8,false)+input("price","매입단가 (원)",p.purchase_price,"number",12,false)+
@@ -963,6 +973,7 @@ $("entry").onsubmit=async e=>{
   }
   if(data.op==="item_profile"){
     data.excludeReport=e.target.elements.excludeReport.checked;
+    data.itemType=data.itemType||null;
     data.category=data.category?Number(data.category):null;
     if(data.category)data.categoryRevision=Number(e.target.elements.category.selectedOptions[0].dataset.revision);
     const grades=Array.from(e.target.querySelectorAll(".gradeFields [data-grade]"),row=>{
