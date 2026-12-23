@@ -182,7 +182,7 @@ export function itemSlipTotals(rows){
   return {groups,sales,purchases,count:sales.count+purchases.count};
 }
 
-function renderItemSlipTotals(rows){
+function renderItemSlipTotals(rows,periodOnly=false){
   const {groups,sales,purchases,count}=itemSlipTotals(rows);
   if(!count)return "";
   const labels=["구분","건수","거래 수량","공급가액","세액","합계"];
@@ -191,8 +191,8 @@ function renderItemSlipTotals(rows){
     const cells=[label,fmt(b.count),quantities.join(" / ")||"—",fmt(b.net),fmt(b.tax),fmt(b.gross)];
     return `<div class="ioLine ${cls}">${cells.map((v,i)=>`<span data-label="${labels[i]}">${esc(v)}</span>`).join("")}</div>`;
   };
-  return `<summary>입출구분별 집계 · 품목 전표 ${fmt(count)}건　매출 ${fmt(sales.net)}원 · 매입 ${fmt(purchases.net)}원 (세액 별도)</summary>
-    <div class="ioSheet"><small>검색 전체 ${fmt(rows.length)}건 기준 · 품목 없는 거래와 입출금 제외 · 장부만 처리한 품목 포함 · 반품과 취소는 차감</small>
+  return `<summary>입출구분별 집계 · ${periodOnly?"기간 전체 · ":""}품목 전표 ${fmt(count)}건　매출 ${fmt(sales.net)}원 · 매입 ${fmt(purchases.net)}원 (세액 별도)</summary>
+    <div class="ioSheet"><small>${periodOnly?"기간 전체 · 품목 및 거래처 조건 제외":"검색 전체"} ${fmt(rows.length)}건 기준 · 품목 없는 거래와 입출금 제외 · 장부만 처리한 품목 포함 · 반품과 취소는 차감</small>
     <div class="ioLine ioHead">${labels.map(h=>"<span>"+h+"</span>").join("")}</div>
     ${Array.from(groups,([kind,b])=>line(kinds[kind],b)).join("")}
     ${line("순매출",sales,"ioTotal")}${line("순매입",purchases,"ioTotal")}
@@ -247,9 +247,11 @@ export function slipSearch(db,pick,code="",moves=null){
       if(option.value&&!itemKinds.includes(option.value))option.remove();
     }
     form.elements.direction.querySelector('[value="credit"]').remove();
+    form.querySelector(".slipFields").insertAdjacentHTML("beforeend",
+      '<label>집계 범위<select name="scope"><option value="period">기간 전체</option><option value="filtered">검색 결과만</option></select></label>');
     const note=document.createElement("small");
     note.className="ioScope";
-    note.textContent="전 창고 장부의 거래일 기준입니다. 수불부의 기간과 왼쪽에서 선택한 품목·거래처를 가져옵니다. 창고와 목록 검색어는 적용하지 않습니다.";
+    note.textContent="전 창고 장부의 거래일 기준입니다. 기간 전체는 날짜만 반영합니다. 아래 전표 목록은 품목·거래처 등 검색 조건도 적용합니다.";
     form.before(note);
   }
   let shown=[];
@@ -264,10 +266,16 @@ export function slipSearch(db,pick,code="",moves=null){
     const matches=findSlips(index,q);
     const found=moves?matches.filter(r=>isItemSlip(r)&&
       (!moves.moveParty||q.book!==moves.moveParty||r.party===moves.moveParty)):matches;
-    if(!found.length){summary.textContent="조건에 맞는 확정 전표가 없습니다.";return;}
-    shown=found.slice(0,Number(q.count)||found.length);
-    stats.innerHTML=renderItemSlipTotals(found);
+    const periodOnly=moves&&q.scope==="period";
+    const totals=periodOnly?findSlips(index,{from:q.from,to:q.to}).filter(isItemSlip):found;
+    stats.innerHTML=renderItemSlipTotals(totals,periodOnly);
     stats.hidden=!stats.firstChild;
+    if(!found.length){
+      summary.textContent="조건에 맞는 확정 전표가 없습니다."+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
+      print.disabled=stats.hidden;
+      return;
+    }
+    shown=found.slice(0,Number(q.count)||found.length);
     const titles=["날짜","장부명 · 코드","구분","계정과목","품목코드 · 품목명","수량","단가","적요","금액","전표번호"];
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시 · 전표번호를 누르면 원장으로 이동합니다.`;
     if(moves?.moveParty&&q.book===moves.moveParty)summary.textContent+=" · 같은 이름의 매입처와 매출처를 모두 포함합니다.";
@@ -285,7 +293,7 @@ export function slipSearch(db,pick,code="",moves=null){
   form.oninput=()=>{clearResults();summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";};
   form.onreset=()=>setTimeout(draw,0);
   modal.querySelector("[data-close]").onclick=()=>modal.close();
-  print.onclick=()=>window.print();
+  print.onclick=()=>{if(!shown.length&&!stats.hidden)stats.open=true;window.print();};
   out.onclick=e=>{
     const hit=e.target.closest("[data-hit]");
     if(!hit||(!e.target.closest("button")&&e.detail!==2))return;
