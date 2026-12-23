@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,journalReportRows,partyBalances} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,ledgerRollup} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,ledgerRollup,recentPrices} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows} from "../static/erp/reports.js";
+
+{
+  const scope={kind:"sale",sku_id:"item",party_id:"S01",trade_date:"2026-12-23"};
+  const sale={...scope,state:"posted",price_order:4,quantity:7,price:1500};
+  const older={...sale,price_order:3,quantity:5,price:1400};
+  const entries=[older,{...sale,reversal_id:"rev"},{...sale,state:"draft"},{...sale,trade_date:"2026-12-24"},
+    {...sale,party_id:"S02"},{...sale,sku_id:"other"},{...sale,kind:"sale_return"},sale,{...sale,kind:"purchase"}];
+  assert.deepEqual(recentPrices(entries.values(),scope),[sale,older]);
+  assert.deepEqual(recentPrices(entries,{...scope,kind:"purchase"}),[entries.at(-1)]);
+  assert.deepEqual(recentPrices(entries,{...scope,kind:"sale_return"}),[]);
+  assert.deepEqual(recentPrices(entries,{...scope,sku_id:null}),[]);
+  assert.deepEqual(recentPrices(entries,{...scope,trade_date:"2026-12-22"}),[]);
+  console.log("PASS recent quantity and price by party, SKU, direction and day with posted entries only");
+}
 
 {
   const sale={id:"s",reference:"A1",state:"posted",kind:"sale",party_code:"S01",party:"가게",sku_id:"p",

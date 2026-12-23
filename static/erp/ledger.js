@@ -15,6 +15,60 @@ const kinds = {
   sale_return:"반입 (매출 반품)", purchase_return:"반출 (매입 반품)", income:"기타 입금", expense:"기타 출금"
 };
 const trades = ["sale","purchase"];
+function samePriceScope(e,r){
+  return e.state==="posted"&&!e.reversal_id&&e.kind===r.kind&&e.sku_id===r.sku_id&&
+    e.party_id===r.party_id&&e.trade_date<=r.trade_date;
+}
+
+export function recentPrices(entries,r){
+  if(!r.party_id||!r.sku_id||!r.trade_date||!trades.includes(r.kind))return [];
+  return Array.from(entries).filter(e=>samePriceScope(e,r)).sort((a,b)=>b.price_order-a.price_order);
+}
+
+function chooseRecentPrice(rows,product,form){
+  if(!rows.length||document.getElementById("recentPrice"))return;
+  const modal=document.createElement("dialog");
+  modal.id="recentPrice";
+  modal.setAttribute("aria-label","최근 거래 단가");
+  modal.innerHTML=`<h2>최근 거래 단가</h2><p></p>
+    <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>적용</th></tr></thead>
+    <tbody></tbody></table></div>
+    <div class="buttons"><span>행을 두 번 누르거나 적용을 누르면 수량과 단가를 가져옵니다. 세액은 다시 입력하세요.</span>
+    <button type="button" data-close>닫기</button></div>`;
+  const top=rows[0],body=modal.querySelector("tbody");
+  modal.querySelector("p").textContent=kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product;
+  for(const source of rows){
+    const tr=body.insertRow();
+    for(const value of [source.trade_date,source.reference,money(source.quantity),money(source.price)]){
+      tr.insertCell().textContent=value;
+    }
+    const use=document.createElement("button");
+    use.type="button";
+    use.textContent="적용";
+    use.setAttribute("aria-label",source.reference+" 수량과 단가 적용");
+    tr.insertCell().append(use);
+    const apply=()=>{
+      if(!modal.open)return;
+      const f=form.elements;
+      if(f.qty.readOnly||f.price.readOnly||!samePriceScope(source,{
+          kind:f.kind.value,party_id:f.party.value,sku_id:f.sku.value,trade_date:f.date.value
+        }))return;
+      f.qty.value=source.quantity;
+      f.price.value=source.price;
+      f.tax.value="";
+      f.tax.placeholder="이번 세액 입력 · 면세는 0";
+      modal.close();
+      form.oninput();
+      f.tax.focus();
+    };
+    tr.ondblclick=use.onclick=apply;
+  }
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+}
+
 const cash = ["receipt","payment","income","expense"];
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;")
@@ -330,8 +384,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(r.state==="posted")return entries.get(r.price_basis_id);
     let best;
     for(const e of entries.values()){
-      if(e.state==="posted" && !e.reversal_id && e.kind===r.kind && e.sku_id===r.sku_id &&
-          e.party_id===r.party_id && e.trade_date<=r.trade_date && (!best||e.price_order>best.price_order))best=e;
+      if(samePriceScope(e,r)&&(!best||e.price_order>best.price_order))best=e;
     }
     return best;
   }
@@ -986,8 +1039,9 @@ export function ledgerUI({refresh,api,openParty}) {
       if($("priceInfo")){
         const info=$("priceInfo");
         info.hidden=!values.get("sku");
-        const basis=previousPrice({sku_id:values.get("sku"),kind:values.get("kind"),
-          party_id:values.get("party"),trade_date:values.get("date")});
+        const scope={sku_id:values.get("sku"),kind:values.get("kind"),
+          party_id:values.get("party"),trade_date:values.get("date")};
+        const basis=previousPrice(scope);
         info.className="priceNote";
         info.textContent=values.get("party")?priceInfo(basis,Number(number("price"))):"거래처를 선택하세요.";
         if(basis){
@@ -995,6 +1049,13 @@ export function ledgerUI({refresh,api,openParty}) {
           use.type="button";use.textContent="이전 단가 적용";
           use.onclick=()=>{form.elements.price.value=basis.price;form.oninput();};
           info.append(use);
+          if(!source&&!shipment&&!form.elements.qty.readOnly){
+            const recent=document.createElement("button");
+            recent.type="button";
+            recent.textContent="최근 수량·단가";
+            recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope),products.get(scope.sku_id),form);
+            info.append(recent);
+          }
         }
       }
       const gross=(needsBook?1n:number("qty"))*number("price")+number("tax");
@@ -1009,7 +1070,7 @@ export function ledgerUI({refresh,api,openParty}) {
           delete payload.returnCredit;
         }
       }
-      $("gross").textContent="합계 "+money(gross)+"원";
+      $("gross").textContent=form.elements.tax?.value===""?"세액 입력 후 합계를 확인하세요.":"합계 "+money(gross)+"원";
     };
     form.oninput();
     dialog.showModal();

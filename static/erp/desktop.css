@@ -141,6 +141,28 @@
  #finance>.period:has([data-fin=purchase]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  #finance>.period:has([data-fin=purchase]) button{white-space:normal}
 }
+#priceInfo button{display:inline-block;margin-right:6px}
+#priceInfo button:first-of-type{display:block}
+#recentPrice[open]{width:min(700px,96vw);display:flex;flex-direction:column}
+#recentPrice :is(h2,p){margin:0;padding:12px 14px;overflow-wrap:anywhere}
+#recentPrice>div:first-of-type{overflow:auto}
+#recentPrice table{display:table;width:100%;min-width:0}
+#recentPrice thead{display:table-header-group}
+#recentPrice :is(th,td){white-space:normal;overflow-wrap:anywhere;text-align:left}
+#recentPrice :is(th,td):nth-child(n+3){text-align:right}
+#recentPrice tbody tr:hover{background:var(--selected)}
+#recentPrice .buttons span{flex:1;color:var(--muted);font-size:13px;line-height:1.5}
+@media screen and (max-width:760px){
+ #recentPrice[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:none;border-radius:0}
+ #recentPrice table,#recentPrice tbody{display:block}
+ #recentPrice thead{display:none}
+ #recentPrice tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 82px;border-top:1px solid var(--control)}
+ #recentPrice tr td:nth-child(n){display:block;min-width:0;text-align:left;border:0;padding:7px}
+ #recentPrice td:nth-child(3)::before{content:"수량 ";color:var(--muted)}
+ #recentPrice td:nth-child(4)::before{content:"단가 ";color:var(--muted)}
+ #recentPrice tr td:last-child{grid-column:3;grid-row:1/3;align-self:center}
+ #recentPrice td button{min-width:0;width:100%}
+}
 #statementRegister[open]{display:flex;flex-direction:column;width:min(1220px,96vw)}
 #statementRegister h2{margin:0;padding:10px 14px}
 #statementRegister form{display:flex;align-items:end;background:var(--soft);gap:8px}
