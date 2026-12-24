@@ -1517,6 +1517,35 @@ def validate_proof_selection(db, data):
         raise Invalid("발주모아·물류 연결 반품에는 증빙없음을 지정할 수 없습니다.")
 
 
+def automatic_slip_reference(db, data):
+    """Number a manual draft once, after the request has passed the retry check."""
+    kind = text(data, "kind")
+    if (data["op"] != "draft" or data["autoReference"] is not True or data.get("reference") != ""
+            or kind not in TRADES | {"income", "expense", "sale_return", "purchase_return"}
+            or any(k in data for k in ("movement", "baljuLine", "baljuOrder", "baljuAmount", "baljuLink",
+                                       "bookingBatch", "bankRef", "groupRequest", "manualItem", "shipped"))):
+        raise Invalid("자동번호는 전표번호가 비어 있는 수기 거래에만 사용할 수 있습니다.")
+    if kind.endswith("_return") and db.execute("""SELECT 1 FROM erp.ledger_entry WHERE id=%s
+            AND (movement_id IS NOT NULL OR balju_line IS NOT NULL OR balju_link IS NOT NULL)""",
+            (ident(data, "target"),)).fetchone():
+        raise Invalid("발주모아·물류 연결 반품은 자동번호를 사용할 수 없습니다.")
+    extras = data.get("extraItems", [])
+    if not isinstance(extras, list) or len(extras) > 9:
+        raise Invalid("자동번호를 적용할 전표의 품목 수를 확인하세요.")
+    # Each ERP database has its own ledger. Take the lock before reading its
+    # latest serial. Manual numbers remain protected by the unique index.
+    db.execute("SELECT pg_advisory_xact_lock(14001, 12)")
+    number = db.execute("SELECT coalesce(max(serial),0)+1 AS n FROM erp.ledger_entry").fetchone()["n"]
+    while True:
+        base = f"SB-{number:08d}"
+        refs = [base] + [f"{base}-{i:02d}" for i in range(2, len(extras)+2)]
+        if not db.execute("""SELECT 1 FROM erp.ledger_entry
+                WHERE state<>'discarded' AND lower(reference)=ANY(%s) LIMIT 1""",
+                ([r.lower() for r in refs],)).fetchone():
+            return base
+        number += 1
+
+
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
     # Display provenance only. Never infer quick entry from a reference or a price.
@@ -1538,6 +1567,10 @@ def apply(db, uid, data, *, stock_allowed=True):
         validate_payment_plan(db, data)
     if "paymentMethod" in data and op != "voucher_settlement":
         raise Invalid("실제 결제방법은 전표 전체 수금·지급에서 지정하세요.")
+    if "autoReference" in data:
+        # Keep the original action payload intact for idempotent retries.
+        data = dict(data, reference=automatic_slip_reference(db, data))
+        del data["autoReference"]
     if op == "draft" and "extraItems" in data:
         return draft_items(db, uid, data, stock_allowed)
     if "oneVoucher" in data:

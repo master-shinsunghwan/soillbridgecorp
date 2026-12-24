@@ -992,6 +992,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields :is(.memoEntry,.priceEntry) button{min-width:44px;flex:none;padding-inline:8px}
 #moneyFields .priceEntry input{min-width:0}
 #moneyFields [data-qty-label]{overflow-wrap:anywhere;padding-right:4px}
+#moneyFields .priceCheck.autoReference{margin:-4px 0 12px;align-items:center;color:var(--green);font-weight:500;line-height:1.5}
+#moneyFields .autoReference input{flex:0 0 20px}
 #moneyFields input[type=number]:is([name=qty],[name=price],[name=tax]){appearance:textfield}
 #moneyFields input[type=number]:is([name=qty],[name=price],[name=tax])::-webkit-inner-spin-button,
 #moneyFields input[type=number]:is([name=qty],[name=price],[name=tax])::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}

@@ -2164,6 +2164,63 @@ class Inventory(unittest.TestCase):
             self.assertEqual(export([[sale,1]],mode="hide").max_column,14)
             self.assertEqual(export([[sale,1]],False).max_column,8)
 
+    def test_automatic_slip_reference(self):
+        auto = dict(reference="", autoReference=True)
+        sale = self.entry("sale", **auto)
+        keys = [sale, self.entry("sale_return", False, target=sale, **auto)]
+        buy = self.entry("purchase", **auto)
+        keys.extend([buy, self.entry("purchase_return", False, target=buy, **auto)])
+        book = self.book()
+        for kind in ("income", "expense"):
+            keys.append(self.entry(kind, False, book=book, quickEntry=True, **auto))
+        for bad in (dict(autoReference=1), dict(reference="이미 입력"), dict(baljuLine="X"),
+                    dict(baljuOrder="X"), dict(movement=str(uuid4())), dict(bankRef="Y")):
+            with self.assertRaisesRegex(erp.Invalid, "자동번호"):
+                self.entry("sale", False, **dict(auto, **bad))
+        rows = {str(e["id"]): e for e in self.ledger_state()["entries"]}
+        self.assertEqual(len({rows[k]["reference"] for k in keys}), 6)
+        for key in keys:
+            self.assertRegex(rows[key]["reference"], r"^SB-[0-9]{8,}$")
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        source = self.entry("purchase", sku=sku, baljuOrder="QA-AUTO", baljuLine=self.code, baljuAmount=132000)
+        with self.assertRaisesRegex(erp.Invalid, "자동번호"):
+            self.entry("purchase_return", False, target=source, **auto)
+        with self.assertRaisesRegex(erp.Invalid, "발주모아"):
+            self.entry("purchase", False, sku=sku, manualStock=self.stock, **auto)
+        self.quantity(100,0,0,100)
+
+    def test_automatic_slip_reference_race(self):
+        def write(request):
+            return self.write("draft", request=request, kind="sale", date="2026-02-01",
+                              party=self.part, qty=1, price=500, tax=0, memo="동시 입력",
+                              reference="", autoReference=True)
+        ids = [str(uuid4()) for _ in range(3)]
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(write, ids + ids[:1]))
+        self.assertEqual(sum(bool(r.get("duplicate")) for r in results), 1)
+        saved = [e for e in self.ledger_state()["entries"] if str(e["id"]) in ids]
+        self.assertEqual(len(saved), 3)
+        self.assertEqual(len({e["reference"] for e in saved}), 3)
+
+    def test_automatic_slip_reference_group(self):
+        self.write("sku", code=self.code+"B", name="뚜껑", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        self.entry("sale", False)
+        with erp.connect() as db:
+            n = db.execute("SELECT max(serial) AS n FROM erp.ledger_entry").fetchone()["n"]
+        self.entry("purchase", False, reference=f"sb-{n+2:08d}-02")
+        second = dict(sku=skus[self.code.upper()+"B"], memo="두 번째", qty=1, price=500, tax=0)
+        group = self.entry("sale", False, reference="", autoReference=True, oneVoucher=True,
+                           sku=skus[self.code.upper()], extraItems=[second])
+        rows = [r for r in self.ledger_state()["entries"] if r["manual_group"] == group]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({r["voucher_ref"] for r in rows}, {f"SB-{n+3:08d}"})
+        self.assertEqual({r["reference"] for r in rows}, {f"SB-{n+3:08d}", f"SB-{n+3:08d}-02"})
+        lines = [dict(id=str(r["id"])) for r in sorted(rows, key=lambda e: e["serial"])]
+        self.write("post", manualGroup=group, manualLines=lines, manualTotal=132500)
+        self.assertEqual(sum(r["remaining"] for r in self.ledger_state()["entries"]
+                             if r["manual_group"] == group), 132500)
+
     def test_quick_entry_source_preserved_for_every_manual_row(self):
         self.write("sku", code=self.code+"B", name="뚜껑", unit="개", warehouse="본창고", safety=0)
         skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}

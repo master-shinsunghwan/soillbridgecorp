@@ -418,6 +418,9 @@ import {tradeDateReview,reversalArchiveNotice,nextDraftFocus} from "../static/er
   const quick={...repeat,checked:true,hasAttribute:key=>key==="data-quick-repeat"};
   assert.equal(nextDraftFocus(draft,repeat),undefined);
   assert.equal(nextDraftFocus(draft,repeat,true),"reference");
+  assert.equal(nextDraftFocus({...draft,kind:"sale",autoReference:true},repeat,true),"sku");
+  assert.equal(nextDraftFocus({...draft,kind:"expense",autoReference:true},repeat,true),"price");
+  assert.equal(nextDraftFocus({...draft,kind:"purchase",autoReference:true},quick,true),"date");
   assert.equal(nextDraftFocus(draft,quick,null),"date");
   assert.equal(nextDraftFocus(draft,quick,false),undefined);
   assert.equal(nextDraftFocus(draft,{...quick,disabled:true},true),undefined);

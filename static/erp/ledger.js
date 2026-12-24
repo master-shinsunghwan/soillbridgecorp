@@ -4504,7 +4504,24 @@ function manualItemEditor(form,products,payload,db,terms){
 
 export function nextDraftFocus(data,repeat,shortcut){
   if(data.op!=="draft"||data.extraItems||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
-  return repeat.hasAttribute("data-quick-repeat")?"date":"reference";
+  if(repeat.hasAttribute("data-quick-repeat"))return "date";
+  if(data.autoReference)return trades.includes(data.kind)?"sku":"price";
+  return "reference";
+}
+function bindAutomaticReference(form,actor){
+  const option=form.querySelector("[data-auto-reference]");
+  if(!option)return;
+  const input=form.elements.reference,key="erp.autoReference."+actor;
+  const update=()=>{
+    input.required=!option.checked;
+    input.placeholder=option.checked?"저장 시 자동 부여":"직접 입력";
+  };
+  try{option.checked=localStorage.getItem(key)==="1";}catch{}
+  update();
+  option.onchange=()=>{
+    update();
+    try{localStorage.setItem(key,option.checked?"1":"0");}catch{}
+  };
 }
 function syncRepeatButtons(repeat,save){
   const more=$("moneyContinue");
@@ -5784,7 +5801,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?
           '<button type="button" id="findItem" aria-keyshortcuts="F2 F5" title="거래처 선택 후 품목 찾기 (F2 · F5)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
-      const reference=field("reference","전표번호");
+      const reference=field("reference","전표번호")+(direct?
+        '<label class="priceCheck autoReference"><input type="checkbox" data-auto-reference>빈칸이면 전표번호 자동 부여</label>':"");
       const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
         field("price","단가 (세별도)","number",connected?r.price:"");
       const editable=manual&&op==="add"&&!connected;
@@ -5845,7 +5863,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
-          '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'만 이어집니다. 다음 전표는 새 번호로 입력하세요.</small>'+
+          '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.</small>'+
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
       }
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
@@ -6012,6 +6030,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||(Boolean(source)&&op==="add"));
+    if(direct)bindAutomaticReference(form,db.actor);
     const digits=form.querySelector("[data-date-digits]");
     if(digits){
       const f=form.elements;
@@ -6575,6 +6594,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       return;
     }
     const data={...payload,...Object.fromEntries(new FormData(form))};
+    if(data.op==="draft"&&form.querySelector("[data-auto-reference]:checked")&&!data.reference.trim()){
+      data.reference="";
+      data.autoReference=true;
+    }
     if(data.manualLines){
       data.manualLines=data.manualLines.map(line=>({...line}));
       for(const box of form.querySelectorAll("[data-price-row]:checked"))
@@ -6650,7 +6673,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           form.elements.date.value=data.date;
           form.oninput();
           syncRepeatButtons(again,$("moneySubmit"));
-          $("moneyTitle").textContent="연속 입력 · 직전 초안 저장 완료";
+          $("moneyTitle").textContent="연속 입력 · 직전 초안 저장 완료"+
+            (data.autoReference?" · "+entries.get(data.request).reference:"");
           form.elements[nextFocus].focus();
         }
       }
