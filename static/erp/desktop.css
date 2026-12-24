@@ -762,6 +762,10 @@
 }
 #detail .skuTools{display:flex;flex-wrap:wrap;gap:6px;padding:5px 10px;justify-content:flex-end;border-bottom:1px solid var(--line)}
 #tradePreview.bookSummary .buttons [hidden]{display:none}
+@media screen and (min-width: 901px){
+ #tradePreview.bookSummary:not(.addressPrint) .buttons{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #tradePreview.bookSummary:not(.addressPrint) .buttons>div{grid-column-end:-1}
+}
 #tradePreview.addressPrint .labelSheet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #tradePreview.addressPrint.landscape .labelSheet{grid-template-columns:repeat(3,minmax(0,1fr))}
 #tradePreview.addressPrint .addressLabel{display:flex;flex-direction:column;justify-content:center;overflow-wrap:anywhere;min-width:0;gap:4px;padding:12px}
@@ -857,6 +861,10 @@
 #tradePreview.ledgerSummary .ledgerParties summary{cursor:pointer;color:var(--green);font-weight:600}
 #tradePreview.ledgerSummary .ledgerParties>div{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
 #tradePreview.ledgerSummary .ledgerParties input[type=search]{flex:1;min-width:120px;width:auto}
+@media screen and (max-width:760px){
+ #tradePreview.ledgerSummary .ledgerParties input[type=search]{flex-basis:100%}
+ #tradePreview.ledgerSummary .ledgerParties summary{line-height:1.6}
+}
 #tradePreview.ledgerSummary .ledgerParties .partyChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));max-height:165px;overflow:auto;background:var(--soft);padding:6px}
 #tradePreview.ledgerSummary .ledgerParties label:not([hidden]){display:flex;gap:5px;align-items:center;overflow-wrap:anywhere;margin:0}
 #tradePreview.ledgerSummary .ledgerParties label[hidden]{display:none}

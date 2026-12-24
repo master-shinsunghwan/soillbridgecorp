@@ -984,8 +984,18 @@ function privateItemBook(db,view,api,refresh,pick=null){
 }
 
 // records is the same posted activity stream used for the journal, including reversal rows.
-export function bookReportRows({books,parties,records},{mode,day,scope="",side="",nonzero=false}){
+export function bookReportRows({books,parties,records},{mode,day,scope="",side="",nonzero=false,query="",order=""}){
   const cashView=mode==="cash",directory=mode==="directory",sums=new Map();
+  const matches=ledgerMatcher(query,"contains");
+  const targets=(cashView?books:parties).filter(p=>{
+    if(scope&&scope!==p.id)return false;
+    if(cashView)return p.opening_date<=day&&matches([p.name,String(p.profile?.book_no??"")]);
+    return (!side||side===(p.trade_side||"legacy"))&&matches([p.name,p.code]);
+  });
+  if(order==="asc"||order==="desc"){
+    const direction=order==="asc"?1:-1;
+    targets.sort((a,b)=>direction*a.name.localeCompare(b.name,"ko",{sensitivity:"accent"}));
+  }
   if(!directory){
     for(const r of records){
       const id=cashView?r.book_id:r.party_id;
@@ -1005,16 +1015,13 @@ export function bookReportRows({books,parties,records},{mode,day,scope="",side="
   const columns=cashView?["장부명","개설일","기초잔액","입금 합계","출금 합계","장부 잔액"]:
     ["거래처코드","거래처명","거래 구분",...(directory?[]:["외상미수금","외상미지급금"])];
   const totals=Array(cashView?4:directory?0:2).fill(0n),rows=[];
-  for(const p of cashView?books:parties){
-    if(scope&&scope!==p.id)continue;
+  for(const p of targets){
     const [a,b]=sums.get(p.id)||[0n,0n];
     if(cashView){
-      if(p.opening_date>day)continue;
       const opening=BigInt(p.opening),balance=opening+a-b;
       if(nonzero&&balance===0n)continue;
       rows.push([bookLabel(p),p.opening_date,opening,a,b,balance]);
     }else{
-      if(side&&side!==(p.trade_side||"legacy"))continue;
       if(!directory&&nonzero&&a===0n&&b===0n)continue;
       rows.push([p.code,p.name,({purchase:"매입처",sale:"매출처"})[p.trade_side]||"기존·미분류",...(directory?[]:[a,b])]);
     }
@@ -1041,31 +1048,42 @@ function ledgerPartyPicker(controls,records,redraw){
   const menu=document.createElement("details");
   menu.className="ledgerParties";
   menu.innerHTML=`<summary></summary><div><input type="search" placeholder="거래처명 · 코드 검색" aria-label="인쇄 거래처 검색">
-    <button type="button" data-add>검색분 선택</button><button type="button" data-clear-picks>전체 해제</button></div>
+    <button type="button" data-only>검색분만 선택</button><button type="button" data-add>검색분 추가</button><button type="button" data-clear-picks>전체 해제</button></div>
     <div class="partyChoices">${Array.from(choices,([id,name])=>`<label><input type="checkbox" value="${esc(id)}" checked>${esc(name)}</label>`).join("")}</div>
     <label><input type="checkbox" name="separateBooks">거래처별 새 페이지 · 자세히와 간단히에 적용</label>`;
   const boxes=[...menu.querySelectorAll(".partyChoices input")],search=menu.querySelector("[type=search]");
   const separate=menu.querySelector("[name=separateBooks]");
+  const only=menu.querySelector("[data-only]"),add=menu.querySelector("[data-add]");
+  const summary=menu.querySelector("summary");
+  summary.setAttribute("aria-live","polite");
   function update(){
-    menu.querySelector("summary").textContent=`인쇄 거래처 ${selected.size} / ${choices.size}곳${separate.checked&&!separate.disabled?" · 장부별":""}`;
+    const visible=boxes.filter(box=>!box.parentElement.hidden);
+    const outside=selected.size-visible.filter(box=>box.checked).length;
+    only.disabled=add.disabled=!visible.length;
+    const filtered=search.value.trim()?` · 검색 ${visible.length}곳`+(outside?` · 검색 외 ${outside}곳 포함`:""):"";
+    summary.textContent=`인쇄 거래처 ${selected.size} / ${choices.size}곳${separate.checked&&!separate.disabled?" · 장부별":""}${filtered}`;
   }
   search.oninput=()=>{
-    const q=search.value.trim().toLowerCase();
-    for(const box of boxes)box.parentElement.hidden=!choices.get(box.value).toLowerCase().includes(q);
+    const matches=ledgerMatcher(search.value,"contains");
+    for(const box of boxes)box.parentElement.hidden=!matches([choices.get(box.value)]);
+    update();
   };
-  menu.onchange=()=>{
+  function applySelection(){
     selected.clear();
     for(const box of boxes)if(box.checked)selected.add(box.value);
     redraw();
-  };
-  menu.querySelector("[data-add]").onclick=()=>{
-    for(const box of boxes)if(!box.parentElement.hidden)box.checked=true;
-    menu.onchange();
-  };
-  menu.querySelector("[data-clear-picks]").onclick=()=>{
-    for(const box of boxes)box.checked=false;
-    menu.onchange();
-  };
+  }
+  menu.onchange=e=>{if(e.target!==search)applySelection();};
+  function pick(mode){
+    for(const box of boxes){
+      if(mode==="add"&&box.parentElement.hidden)continue;
+      box.checked=mode!=="clear"&&!box.parentElement.hidden;
+    }
+    applySelection();
+  }
+  only.onclick=()=>pick("only");
+  add.onclick=()=>pick("add");
+  menu.querySelector("[data-clear-picks]").onclick=()=>pick("clear");
   controls.append(menu);
   return {selected,split(allowed){
     separate.disabled=!allowed;
@@ -1389,6 +1407,8 @@ function balancePreview(db,records,cashView,view,api){
     <label>기준일<input name="day" type="date" required max="${today}" value="${view.to&&view.to<today?esc(view.to):today}"></label>
     ${cashView?"":'<label>구분<select name="side"><option value="">전체 구분</option><option value="purchase">매입처</option><option value="sale">매출처</option><option value="legacy">기존·미분류</option></select></label>'}
     <label>잔액 표시<select name="filter"><option value="all">전체 표시</option><option value="nonzero">잔액 있는 장부만</option></select></label>
+    <label>${cashView?"장부명 · 장부번호":"거래처명 · 코드"}<input name="query" type="search" autocomplete="off" placeholder="검색" maxlength="100"></label>
+    <label>정렬<select name="order"><option value="">기본 순서</option><option value="asc">이름 오름차순</option><option value="desc">이름 내림차순</option></select></label>
     ${cashView?"":`<label hidden>인쇄방향<select name="labelDirection"><option value="portrait">A4 세로 · 2열 7행</option><option value="landscape">A4 가로 · 3열 5행</option></select></label>
       <label hidden>시작라벨<input name="startLabel" type="number" min="1" value="1" required></label>
       <label hidden>인쇄매수<input name="copies" type="number" min="1" max="100" value="1" required></label>`}
@@ -1446,7 +1466,7 @@ function balancePreview(db,records,cashView,view,api){
     modal.classList.toggle("addressPrint",labelMode);
     modal.classList.toggle("landscape",wide);
     if(!cashView){
-      for(const input of [f.day,f.side,f.filter])input.parentElement.hidden=labelMode;
+      for(const input of [f.day,f.side,f.filter,f.query,f.order])input.parentElement.hidden=input.disabled=labelMode;
       for(const input of [f.labelDirection,f.startLabel,f.copies])input.parentElement.hidden=input.disabled=!labelMode;
       f.startLabel.max=wide?"15":"14";
     }
@@ -1458,11 +1478,15 @@ function balancePreview(db,records,cashView,view,api){
       body.textContent="오늘까지의 기준일을 선택하세요.";return;
     }
     const {columns,rows,totals}=bookReportRows({books:db.finance.books,parties:db.parties,records},{
-      mode:f.mode.value,scope:f.scope.value,day:f.day.value,side:f.side?.value,nonzero:f.filter.value==="nonzero"
+      mode:f.mode.value,scope:f.scope.value,day:f.day.value,side:f.side?.value,nonzero:f.filter.value==="nonzero",
+      query:f.query.value,order:f.order.value
     });
     const note=directory?"현재 등록된 거래처":f.day.value+"까지 확정된 전체 거래 기준 · 원 · 전표 검색 조건 제외"+
       (cashView?" · 개설 전 장부 제외":"");
-    body.innerHTML=`<h2>${esc(f.mode.selectedOptions[0].text)}</h2><p>소일브릿지　·　${esc(note)}　·　${rows.length}건</p>`;
+    const conditions=[f.scope.value&&"개별 조회",f.side?.value&&f.side.selectedOptions[0].text,
+      !directory&&f.filter.value==="nonzero"&&"잔액 있는 장부만",f.query.value.trim()&&"장부 검색 적용",
+      f.order.value&&f.order.selectedOptions[0].text].filter(Boolean);
+    body.innerHTML=`<h2>${esc(f.mode.selectedOptions[0].text)}</h2><p>소일브릿지　·　${esc([note,...conditions].join(" · "))}　·　${rows.length}건</p>`;
     if(!rows.length){body.insertAdjacentHTML("beforeend","<p>조건에 맞는 자료가 없습니다.</p>");return;}
     const sum=totals.length?'<tbody class="ioFoot">'+reportRow(["합계",...Array(columns.length-totals.length-1).fill(""),...totals],columns)+"</tbody>":"";
     body.insertAdjacentHTML("beforeend",`<div><table><thead><tr>${columns.map(h=>"<th>"+esc(h)+"</th>").join("")}</tr></thead>
@@ -1470,6 +1494,7 @@ function balancePreview(db,records,cashView,view,api){
     print.disabled=false;
   }
   form.oninput=draw;
+  f.query.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)e.preventDefault();};
   form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
