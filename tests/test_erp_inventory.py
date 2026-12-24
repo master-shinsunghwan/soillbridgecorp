@@ -424,6 +424,50 @@ class Inventory(unittest.TestCase):
             self.assertEqual(sum(pool.map(apply, ["loss", "dispose"])), 1)
         self.quantity(90, 0, 0, 90)
 
+    def test_component_order_and_stock_lifecycle(self):
+        self.write("party",code=self.code+"S",name="세트 매출처",tradeSide="sale")
+        party = str(next(p["id"] for p in self.state()["parties"] if p["code"]==(self.code+"S").upper()))
+        def sku(suffix):
+            self.write("sku",code=self.code+suffix,name="구성"+suffix,unit="개",safety=0,warehouse="본창고")
+            return str(next(r["id"] for r in self.state()["stock"] if r["code"]==(self.code+suffix).upper()))
+        parent, other = sku("P"), sku("C")
+        parts = [{"stock":self.stock,"qty":2},{"stock":other,"qty":3}]
+        for invalid in ([], [parts[0]]*2, [{"stock":parent,"qty":1}], [{"stock":other,"qty":0}]):
+            with self.assertRaises(erp.Invalid):
+                self.write("component_recipe",stock=parent,parts=invalid,version="")
+        version = self.write("component_recipe",stock=parent,parts=parts,version="")["version"]
+        self.assertEqual(self.state()["componentRecipes"][parent]["parts"],parts)
+        with self.assertRaises(erp.Invalid):
+            self.write("component_recipe",stock=other,parts=[parts[0]],version="")
+        with self.assertRaises(erp.Invalid):
+            self.write("reserve",stock=parent,party=party,line=self.code,qty=2)
+        order = dict(stock=parent,party=party,line=self.code,qty=4,version=version,confirmed=True)
+        with self.assertRaisesRegex(erp.Invalid,"판매가능"):
+            self.write("reserve_components",**order)
+        self.quantity(100,0,0,100)
+        self.write("receive",stock=other,qty=20,note="기초")
+        for changed in [dict(confirmed=False),dict(version=""),dict(party=self.part)]:
+            with self.assertRaises(erp.Invalid):
+                self.write("reserve_components",**dict(order,**changed))
+        key = str(uuid4())
+        self.assertEqual(self.write("reserve_components",request=key,**order)["count"],2)
+        self.assertTrue(self.write("reserve_components",request=key,**order)["duplicate"])
+        self.quantity(100,0,8,92)
+        state = self.state()
+        rows = {r["line_ref"]:r for r in state["orders"] if str(r["party_id"])==party}
+        self.assertEqual({k:v["remaining"] for k,v in rows.items()},{self.code:8,self.code+"#2":12})
+        self.assertFalse(any(str(r["stock_id"])==parent for r in state["moves"]))
+        ref = dict(stock=self.stock,order=str(rows[self.code]["id"]))
+        self.write("ship",qty=5,**ref)
+        self.quantity(95,0,3,92)
+        self.write("cancel",qty=3,**ref)
+        self.quantity(95,0,0,95)
+        self.write("return",qty=2,note="반품",**ref)
+        self.quantity(97,0,0,95)
+        self.write("component_recipe",stock=parent,version=version,parts=[],clear=True)
+        with self.assertRaises(erp.Invalid):
+            self.write("reserve_components",**order)
+
     def test_transfer_pairs_and_stock_limits(self):
         self.reserve()
         target = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,

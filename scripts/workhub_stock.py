@@ -17,6 +17,68 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 WINDOW = timedelta(minutes=15)
 
 
+def component_recipes(db, stock=None, exclude=None):
+    """Only expose validated recipe fields, never arbitrary action payloads."""
+    rows = db.execute("""SELECT DISTINCT ON (payload->>'stock')
+        payload->>'stock' AS stock, id, payload->'parts' AS parts
+        FROM erp.action WHERE operation='component_recipe'
+        AND (%s::uuid IS NULL OR payload->>'stock'=%s::text)
+        AND (%s::uuid IS NULL OR id<>%s)
+        ORDER BY payload->>'stock',created_at DESC,id DESC""", (stock, stock, exclude, exclude)).fetchall()
+    return {r["stock"]: {"version":str(r["id"]), "parts":r["parts"]} for r in rows}
+
+
+def handle_components(db, actor, uid, data):
+    from uuid import uuid4
+    from workhub_erp import mutate
+    parent = ident(data, "stock")
+    saving = data["op"] == "component_recipe"
+    recipes = component_recipes(db, exclude=uid)
+    previous = recipes.get(str(parent), {"version":"", "parts":[]})
+    if data.get("version") != previous["version"]:
+        raise Invalid("세트 구성이 변경되었습니다. 다시 조회하세요.")
+    parts = data.get("parts") if saving else previous["parts"]
+    if not isinstance(parts, list) or len(parts)>100 or data["stock"] != str(parent):
+        raise Invalid("창고와 구성품 목록을 확인하세요. 최대 100개입니다.")
+    if not parts and not (saving and previous["parts"] and data.get("clear") is True):
+        raise Invalid("세트에 포함할 구성품을 선택하세요.")
+    if saving and parts == previous["parts"]:
+        raise Invalid("이미 같은 구성으로 저장되어 있습니다.")
+    if saving and parts and any(p["stock"]==str(parent) for r in recipes.values() for p in r["parts"]):
+        raise Invalid("다른 세트의 구성품은 세트로 지정할 수 없습니다.")
+    quantities = {}
+    for part in parts:
+        if not isinstance(part, dict) or set(part) != {"stock","qty"}:
+            raise Invalid("구성품과 소요량을 확인하세요.")
+        key = ident(part, "stock")
+        if key == parent or key in quantities or part["stock"] != str(key) or recipes.get(str(key),{}).get("parts"):
+            raise Invalid("본품, 중복 품목 또는 다른 세트는 구성품으로 선택할 수 없습니다.")
+        quantities[key] = number(part)
+    ids = [parent, *quantities]
+    rows = db.execute("""SELECT k.id,k.warehouse,s.code FROM erp.stock_key k JOIN erp.sku s ON s.id=k.sku_id
+        WHERE k.id=ANY(%s::uuid[]) ORDER BY k.id FOR UPDATE OF k""", (ids,)).fetchall()
+    if len(rows)!=len(ids) or len({r["warehouse"] for r in rows})!=1:
+        raise Invalid("같은 창고에 등록된 구성품만 선택하세요.")
+    if saving:
+        return {"saved":True, "version":str(uid)}
+    if data.get("confirmed") is not True:
+        raise Invalid("구성품별 수량을 확인하세요.")
+    lots, line, party = number(data), text(data, "line", 56), ident(data,"party")
+    if get(db, "SELECT trade_side FROM erp.party WHERE id=%s", (party,))["trade_side"] != "sale":
+        raise Invalid("매출처를 선택하세요.")
+    codes = {r["id"]:r["code"] for r in rows}
+    for index,(key,per) in enumerate(quantities.items(), 1):
+        need = lots*per
+        if need>99999999 or get(db,"SELECT available FROM erp.stock WHERE id=%s",(key,))["available"]<need:
+            raise Invalid(f"{codes[key]}의 소요량과 판매가능 재고를 확인하세요. 세트 전체가 예약되지 않았습니다.")
+        # Reuse reservation, shipment, cancel and return accounting. The first
+        # row claims the original order line so a second import cannot reuse it.
+        mutate(db,actor,dict(op="reserve",request=str(uuid4()),stock=str(key),party=str(party),
+            line=line if index==1 else f"{line}#{index}",qty=need,componentOrder=str(uid),
+            note=f"세트 {codes[parent]} × {lots} · {index}/{len(parts)} · {line}"))
+    return {"saved":True, "count":len(parts)}
+
+
 def live(db):
     # erp.stock uses statement_timestamp(). Reuse that exact instant for hold labels.
     stock = db.execute("""

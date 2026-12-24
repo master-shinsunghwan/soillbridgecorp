@@ -835,6 +835,32 @@
 #gradeSettings [role=alert]{color:var(--red)}
 #gradeSettings [role=alert]:empty{display:none}
 #gradeSettings .buttons{position:sticky;bottom:0;background:var(--soft)}
+#componentPreview{width:min(820px,96vw);padding:0 16px;overflow:auto}
+#componentPreview p{margin:10px 0 3px;overflow-wrap:anywhere;font-weight:600}
+#componentPreview small{color:var(--muted)}
+#componentPreview form{display:grid;grid-template-columns:1fr 1.4fr 2fr 1fr auto;gap:8px;align-items:end;margin:14px 0}
+#componentPreview :is(label,input,select,button){min-width:0;margin:0}
+#componentPreview label{font-size:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
+#componentPreview :is(input,select,button){font-size:14px;min-height:38px;padding:7px}
+#componentPreview .planHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--selected);color:var(--green)}
+#componentPreview .planHead select{width:auto;flex:none}
+#componentPreview section>div{display:grid;grid-template-columns:minmax(0,1fr) 108px auto;gap:4px 10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+#componentPreview section :is(b,output){overflow-wrap:anywhere}
+#componentPreview output{grid-column:1/-1;font-size:13px;color:var(--green)}
+#componentPreview .componentOrder:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+#componentPreview .componentOrder small{grid-column:1/-1}
+#componentPreview [role=alert]:empty{display:none}
+#componentPreview [hidden]{display:none}
+#componentPreview .buttons{flex-wrap:wrap}
+#componentPreview .planWarning{color:var(--clay)}
+#componentPreview .buttons{margin:8px -16px 0;position:sticky;bottom:0}
+@media(max-width:760px){
+ #componentPreview .componentOrder:not([hidden]){grid-template-columns:minmax(0,1fr)}
+ #componentPreview .componentOrder label{grid-template-columns:70px minmax(0,1fr);align-items:center}
+ #componentPreview form{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #componentPreview form label:nth-child(3){grid-column:1/-1}
+ #componentPreview section>div{grid-template-columns:minmax(0,1fr) 78px auto}
+}
 #rankPreview .rankRow span{overflow-wrap:anywhere}
 #rankPreview{width:min(500px,96vw);overflow:auto}
 #rankPreview p{overflow-wrap:anywhere}

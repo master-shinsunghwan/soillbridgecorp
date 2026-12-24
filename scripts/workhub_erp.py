@@ -29,6 +29,7 @@ OPERATIONS = {
     **dict.fromkeys(FINANCE, "erp_finance_write"),
     "party": "erp_manage", "sku": "erp_manage", "receive": "erp_manage",
     "approve": "erp_manage", "release": "erp_manage", "reserve": "erp_manage",
+    "component_recipe": "erp_manage", "reserve_components": "erp_manage",
     "cancel": "erp_manage", "ship": "erp_manage", "return": "erp_manage",
     "inspect": "erp_manage", "hold": "erp_hold", "transfer": "erp_manage",
     "loss": "erp_manage", "dispose": "erp_manage",
@@ -166,6 +167,7 @@ def snapshot(db, permissions=("erp_view",)):
     return {
         **result,
         **workhub_stock.live(db),
+        "componentRecipes": workhub_stock.component_recipes(db),
         "itemCategories": item_categories(db, manager="erp_manage" in permissions),
         "itemProfiles": db.execute("""SELECT DISTINCT ON (i.sku_id)
             s.code,i.revision,i.alias,i.brand,i.quantity,
@@ -178,8 +180,15 @@ def snapshot(db, permissions=("erp_view",)):
             FROM erp.item_profile i JOIN erp.sku s ON s.id=i.sku_id JOIN erp.action a ON a.id=i.id
             ORDER BY i.sku_id,i.revision DESC""", ("erp_finance_view" in permissions,)*3).fetchall(),
         "orders": db.execute("""
-            SELECT r.*,p.name AS party FROM erp.reservation r
-            JOIN erp.party p ON p.id=r.party_id ORDER BY r.created_at DESC""").fetchall(),
+            SELECT r.*,p.name AS party,kit.note AS component_note FROM erp.reservation r
+            JOIN erp.party p ON p.id=r.party_id
+            LEFT JOIN (
+                SELECT m.reservation_id,m.note FROM erp.stock_move m
+                JOIN erp.action a ON a.id=m.action_id AND a.operation='reserve'
+                JOIN erp.action parent ON parent.operation='reserve_components'
+                    AND parent.id::text=a.payload->>'componentOrder'
+            ) kit ON kit.reservation_id=r.id
+            ORDER BY r.created_at DESC""").fetchall(),
         "moves": db.execute(f"""
             SELECT m.*,a.actor,a.operation,a.created_at,p.name AS party,p.code AS party_code,
                    {workhub_stock.UNLINKED_TRANSFER_IN} AS unlinked_transfer_in,
@@ -204,6 +213,10 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         from workhub_closing import serialize
         serialize(db)
     uid = ident(data, "request")
+    if op == "component_recipe":
+        db.execute("SELECT pg_advisory_xact_lock(14001,8)")
+    elif op in ("reserve_components", "reserve"):
+        db.execute("SELECT pg_advisory_xact_lock_shared(14001,8)")
     if op == "party_profile":
         from workhub_ledger import save_party_profile
         return save_party_profile(db, actor, uid, data)
@@ -236,6 +249,9 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
             from workhub_ledger import copy_prefix
             return {"duplicate": True, "prefix": copy_prefix(uid, data)}
         return {"duplicate": True}
+    if op in ("component_recipe", "reserve_components"):
+        import workhub_stock
+        return workhub_stock.handle_components(db, actor, uid, data)
     if op == "item_category":
         from workhub_ledger import validate_item_category
         validate_item_category(db, uid, data)
@@ -301,6 +317,11 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         return {"saved": True}
 
     stock = ident(data, "stock")
+    if op == "reserve":
+        import workhub_stock
+        recipe = workhub_stock.component_recipes(db, stock).get(str(stock))
+        if recipe and recipe["parts"]:
+            raise Invalid("세트는 품목대장의 구성품 소요량에서 구성품별로 예약하세요.")
     if op == "transfer":
         dest = ident(data, "targetStock")
         q = number(data)

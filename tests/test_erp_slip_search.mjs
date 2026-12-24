@@ -1,4 +1,17 @@
+import {componentNeeds} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+{
+  const rows=[{qty:2,available:4,price:1200},{qty:3,available:-2,price:0}];
+  const {parts,total}=componentNeeds(rows,3);
+  assert.deepEqual(parts.map(p=>[p.need,p.missing]),[[6n,2n],[9n,9n]]);
+  assert.equal(total,7200n);
+  assert.equal(componentNeeds([...rows,{qty:1}],1).total,null);
+  assert.equal(componentNeeds([{qty:4,available:null}],1).parts[0].missing,null);
+  assert.equal(componentNeeds([{qty:99999999,price:999999999999}],99999999).total,99999999n**2n*999999999999n);
+  assert.throws(()=>componentNeeds(rows,0),RangeError);
+  assert.throws(()=>componentNeeds([{qty:0}],1),RangeError);
+  console.log("PASS component requirements, unknown price/warehouse, shortages and exact products");
+}
 import {statementEmailCheck} from "../static/erp/documents.js";
 {
   const from="sender@example.test",to="buyer@example.test";

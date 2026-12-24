@@ -4,6 +4,177 @@ export const levelLabel={empty:"판매 불가",low:"보충 필요",ok:"정상"};
 export const holdLabel=(r,states)=>r.autoReleased?"자동 해제":r.soon?"만료 임박":states[r.status];
 export const signalMatch=(r,key)=>!key||(["soon","recent"].includes(key)?r[key]:r.level===key);
 
+// Read-only planning for a single warehouse. Unknown quantities and prices stay unknown.
+export function componentNeeds(rows,lots){
+  const count=BigInt(lots);
+  if(count<1n||count>99999999n)throw RangeError("계산 수량을 확인하세요.");
+  let total=rows.length?0n:null;
+  const parts=rows.map(row=>{
+    const qty=BigInt(row.qty);
+    if(qty<1n||qty>99999999n)throw RangeError("소요량을 확인하세요.");
+    const need=count*qty;
+    const available=row.available==null?null:BigInt(row.available);
+    const short=available==null?null:need-(available<0n?0n:available);
+    const amount=row.price==null?null:BigInt(row.price)*need;
+    total=total==null||amount==null?null:total+amount;
+    return {...row,need,amount,missing:short==null?null:short>0n?short:0n};
+  });
+  return {parts,total};
+}
+
+export function componentPreview(db,product,api,refresh){
+  if(!db.permissions.includes("erp_view")||document.querySelector("dialog[open]"))return;
+  const write=db.permissions.includes("erp_manage");
+  const saved=db.componentRecipes?.[product.id]||{version:"",parts:[]};
+  const modal=document.createElement("dialog");
+  modal.id="componentPreview";
+  modal.setAttribute("aria-label","구성품 소요량 미리보기");
+  modal.innerHTML=`<h2>구성품 소요량 미리보기</h2>
+    <p data-product></p><small>현재 창고의 판매가능 재고 기준입니다. 세트 구성 저장은 수량을 변경하지 않습니다.</small>
+    <form>
+      <label>세트 수량<input name="lots" type="number" required min="1" max="99999999" value="1"></label>
+      <label>품목 검색<input name="query" type="search" placeholder="품목코드 · 품목명"></label>
+      <label>구성품<select name="part" required></select></label>
+      <label>1개당 소요량<input name="qty" type="number" min="1" max="99999999" required value="1"></label>
+      <button class="primary" type="submit">추가</button>
+    </form>
+    <div class="planHead"><strong role="status"></strong><select aria-label="구성품 정렬">
+      <option value="manual">임의순</option><option value="code">코드순</option><option value="name">품명순</option>
+    </select></div>
+    <section></section>
+    ${write?`<div class="componentOrder" hidden>
+      <label>매출처<select data-party><option value="">매출처 선택</option></select></label>
+      <label>주문행 번호<input data-line maxlength="56" placeholder="주문별 고유 번호"></label>
+      <small>예약 시 구성품의 판매가능 수량만 줄어듭니다. 주문·출고에서 구성품별로 출고를 확정하면 실재고가 줄어듭니다.</small>
+    </div><p role="alert" class="planWarning"></p>`:""}
+    <div class="buttons">${write?'<button data-save>세트 구성 저장</button><button class="primary" data-reserve hidden>구성품 예약</button>':""}
+    <button type="button" data-close>닫기</button></div>`;
+  const form=modal.querySelector("form"),f=form.elements,order=modal.querySelector(".planHead select");
+  const list=modal.querySelector("section"),status=modal.querySelector("[role=status]");
+  const showPrices=!!db.finance;
+  const profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
+  const choices=new Map(),selected=new Map();
+  const save=modal.querySelector("[data-save]"),reserve=modal.querySelector("[data-reserve]");
+  const party=modal.querySelector("[data-party]"),line=modal.querySelector("[data-line]");
+  const error=modal.querySelector("[role=alert]");
+  if(write)for(const p of db.parties)if(p.trade_side==="sale")party.add(new Option(p.code+" · "+p.name,p.id));
+  for(const item of db.stock){
+    if(item.code===product.code||profiles.get(item.code)?.item_type==="세트")continue;
+    const local=item.warehouse===product.warehouse;
+    if(local||!choices.has(item.code))choices.set(item.code,{
+      code:item.code,name:item.name,unit:item.unit,stock:local?item.id:null,available:local?item.available:null,
+      price:showPrices?profiles.get(item.code)?.purchase_price:null
+    });
+  }
+  modal.querySelector("[data-product]").textContent=product.code+" · "+product.name+" / "+product.warehouse+" · "+local(db.asOf)+" 기준";
+  const fmt=n=>n==null?"미등록":n.toLocaleString("ko-KR");
+  const valid=input=>input.validity.valid&&Number.isSafeInteger(input.valueAsNumber);
+  function options(){
+    const query=f.query.value.trim().toLowerCase();
+    f.part.replaceChildren();
+    for(const [code,item] of choices){
+      if(selected.has(code)||!(code+" "+item.name).toLowerCase().includes(query))continue;
+      f.part.add(new Option(code+" · "+item.name+" ("+item.unit+")",code));
+    }
+    form.querySelector("button").disabled=!f.part.length;
+    if(!f.part.length)f.part.add(new Option("추가할 품목 없음",""));
+  }
+  const recipe=()=>Array.from(selected,([code,row])=>({stock:choices.get(code).stock,qty:row.querySelector("input").valueAsNumber}));
+  function recalc(){
+    const nodes=Array.from(list.children);
+    if(write){
+      error.textContent="";
+      reserve.disabled=save.disabled=true;
+      const changed=nodes.length!==saved.parts.length||recipe().some((part,i)=>
+        part.stock!==saved.parts[i].stock||part.qty!==saved.parts[i].qty);
+      modal.querySelector(".componentOrder").hidden=reserve.hidden=changed||!saved.parts.length;
+      save.hidden=!changed;
+      save.textContent=nodes.length?"세트 구성 저장":"세트 구성 해제";
+    }
+    if(!valid(f.lots)||nodes.some(n=>!valid(n.querySelector("input")))){
+      status.textContent="수량은 1~99,999,999 사이의 정수로 입력하세요.";
+      for(const node of nodes)node.querySelector("output").textContent="계산 대기";
+      return;
+    }
+    const {parts,total}=componentNeeds(nodes.map(n=>({...choices.get(n.dataset.code),
+      qty:n.querySelector("input").value})),f.lots.value);
+    if(write){
+      save.disabled=parts.some(r=>!r.stock);
+      reserve.disabled=!parts.length||parts.some(r=>r.missing!==0n||r.need>99999999n);
+    }
+    status.textContent=parts.length?parts.length+"품목"+(showPrices?
+      (total==null?" · 매입단가 미등록 포함":" · 매입 기준 합계 "+fmt(total)+"원"):""):"구성품을 추가하세요.";
+    parts.forEach((row,i)=>{
+      const out=nodes[i].querySelector("output");
+      out.textContent="필요 "+fmt(row.need)+row.unit+" · "+(row.missing==null?"창고 미등록":
+        "판매가능 "+fmt(row.available)+row.unit+" · 부족 "+fmt(row.missing)+row.unit)+
+        (showPrices?(row.amount==null?" · 매입단가 미등록":" · "+fmt(row.price)+"원 × "+fmt(row.need)+" = "+fmt(row.amount)+"원"):"");
+      out.classList.toggle("planWarning",row.missing==null||row.missing>0n);
+    });
+  }
+  function draw(){
+    const rows=[...selected.values()];
+    if(order.value!=="manual")rows.sort((a,b)=>choices.get(a.dataset.code)[order.value].localeCompare(
+      choices.get(b.dataset.code)[order.value],"ko",{numeric:true}));
+    list.replaceChildren(...rows);
+    recalc();
+  }
+  function append(item,value){
+    if(!item||selected.has(item.code))return;
+    const row=document.createElement("div");
+    row.dataset.code=item.code;
+    row.innerHTML='<b></b><label>소요량<input type="number" min="1" max="99999999" required></label><button type="button">삭제</button><output></output>';
+    row.querySelector("b").textContent=item.code+" · "+item.name+" ("+item.unit+")";
+    const qty=row.querySelector("input");
+    qty.value=value;
+    qty.oninput=recalc;
+    row.querySelector("button").onclick=()=>{selected.delete(item.code);options();draw();};
+    selected.set(item.code,row);
+  }
+  for(const part of saved.parts)append([...choices.values()].find(r=>r.stock===part.stock),part.qty);
+  form.onsubmit=e=>{
+    e.preventDefault();
+    append(choices.get(f.part.value),f.qty.value);
+    f.query.value="";
+    f.qty.value="1";
+    options();draw();f.query.focus();
+  };
+  f.lots.oninput=recalc;
+  f.query.oninput=options;
+  order.onchange=draw;
+  if(write){
+    let busy=false;
+    async function submit(reserving){
+      if(busy)return;
+      const parts=recipe();
+      const data={actor:db.actor,stock:product.id,version:saved.version,request:adjustmentKey()};
+      if(reserving){
+        if(!party.value||!line.value.trim()){error.textContent="매출처와 주문행 번호를 입력하세요.";return;}
+        if(!confirm(product.name+" "+f.lots.value+"세트의 구성품 "+parts.length+"종을 예약할까요?"))return;
+        Object.assign(data,{op:"reserve_components",party:party.value,line:line.value.trim(),qty:f.lots.valueAsNumber,confirmed:true});
+      }else{
+        if(!confirm(parts.length?"이 창고에서 세트 주문을 구성품별로 예약하도록 저장할까요?":"이 창고의 세트 구성을 해제할까요? 기존 예약은 유지됩니다."))return;
+        Object.assign(data,{op:"component_recipe",parts,clear:!parts.length});
+      }
+      busy=modal.inert=true;
+      try{
+        await api(data);
+        modal.close();
+        await refresh(reserving?"구성품 예약 완료 · 주문·출고에서 주문행 번호를 확인하세요.":
+          parts.length?"세트 구성 저장 완료 · 세트 주문예약을 선택하세요.":"세트 구성 해제 완료");
+      }catch(err){error.textContent=err.message;}
+      finally{busy=modal.inert=false;}
+    }
+    save.onclick=()=>submit(false);
+    reserve.onclick=()=>submit(true);
+    modal.oncancel=e=>{if(busy)e.preventDefault();};
+  }
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  options();draw();modal.showModal();
+}
+
 export function productDisplayFields(finance){
   if(!finance)return [];
   const fields=Array.from({length:8},(_,i)=>{

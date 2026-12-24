@@ -1,6 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
+import {componentPreview} from "./stock.js";
 import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -314,7 +315,8 @@ function detail(r) {
           "기초재고가 "+(p.opening_price==null?"—":fmt(p.opening_price)+"원")]:[])].join("　·　"))+desc;
       const edit=can("sku")?button("품목 복사",'data-sku-mode="copy"')+button("창고 추가",'data-sku-mode="warehouse"'):"";
       const compare=db.finance?button("등급가 비교","data-rank-preview"):"";
-      if(edit||compare)desc=`<div class="skuTools">${command("item_profile")}${compare}${edit}</div>`+desc;
+      const components=button(db.componentRecipes?.[s.id]?.parts.length?"세트 구성 변경":"구성품 소요량","data-components");
+      desc=`<div class="skuTools">${command("item_profile")}${compare}${components}${edit}</div>`+desc;
     }
     if(active==="products"&&db.finance&&view().searchBy==="alias"){
       const matches=productAliases(aliasIndex,r.code,view().aliasScope,view().query);
@@ -322,7 +324,8 @@ function detail(r) {
     }
     actions=(active==="products"&&db.finance?button("거래내역 조회 (F8)","data-slip-find"):"")+
       button(active==="products"&&!db.finance?"수불내역 (F8)":"수불내역",'data-jump="moves"')+command("receive")+(s.blocked?command("inspect"):"")+
-      command("transfer",false,"창고 이동")+command("loss",false,"분실·폐기")+command("reserve")+command("hold",true);
+      command("transfer",false,"창고 이동")+command("loss",false,"분실·폐기")+
+      (db.componentRecipes?.[s.id]?.parts.length?button(can("reserve")?"세트 주문예약":"세트 구성 조회","data-components","primary"):command("reserve")+command("hold",true));
   } else if(active==="parties"){
     desc=info(tradeLabel(r)+"　"+r.code+"　"+r.name);
     if(db.finance){
@@ -345,7 +348,7 @@ function detail(r) {
     }
     if(r.status==="approved") actions+=command("reserve",true,"주문 전환");
   } else if(active==="orders"){
-    desc=info(`${r.line_ref}　·　${r.party}　·　${r.hold_id?"홀딩에서 전환":"일반 예약"}　·　미출고 ${r.remaining}　·　반품 가능 ${r.shipped-r.returned}`);
+    desc=info(`${r.line_ref}　·　${r.party}　·　${r.component_note|| (r.hold_id?"홀딩에서 전환":"일반 예약")}　·　미출고 ${r.remaining}　·　반품 가능 ${r.shipped-r.returned}`);
     if(r.balju_order)desc+=info("발주모아 주문번호 "+r.balju_order);
     if(r.returned<r.shipped) actions+=command("return");
     if(r.remaining) actions+=command("cancel")+command("ship",true);
@@ -1186,6 +1189,7 @@ document.addEventListener("click",e=>{
     go(d.jump,party.name);view().moveParty=party.id;draw();
   }else if(d.jump)go(d.jump,item(selected).code);
   if(d.skuMode)return openEntry("sku",d.skuMode);
+  if("components" in d&&stockView()&&selected)return componentPreview(db,selected,api,refresh);
   if("rankPreview" in d&&db.finance&&active==="products"&&selected)return rankPreview(selected,profileOf(selected).purchase_price,8,null,db.finance.gradeSettings);
   if(d.op)openEntry(d.op);
 });
