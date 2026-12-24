@@ -3777,8 +3777,11 @@ function manualItemEditor(form,products,payload,db,terms){
     repeat.disabled=multi;
     if(multi)repeat.checked=false;
     form.querySelector("[data-repeat-options]").hidden=multi;
-    save.textContent=!multi?"초안 저장":single.checked?"한 전표로 저장":lines.length+"건 초안 저장";
-    save.title=multi?"Ctrl+Enter 전체 초안 저장":"Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
+    if(multi){
+      save.textContent=single.checked?"한 전표로 저장":lines.length+"건 초안 저장";
+      save.title="Ctrl+Enter 전체 초안 저장";
+    }
+    syncRepeatButtons(repeat,save);
     list.hidden=!multi;
     if(!multi){list.replaceChildren();return;}
     lines[current]=read();
@@ -3830,6 +3833,19 @@ function manualItemEditor(form,products,payload,db,terms){
   return {update,collect,dueRows:()=>lines.length===1?[read()]:lines};
 }
 
+export function nextDraftFocus(data,repeat,shortcut){
+  if(data.op!=="draft"||data.extraItems||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
+  return repeat.hasAttribute("data-quick-repeat")?"date":"reference";
+}
+function syncRepeatButtons(repeat,save){
+  const more=$("moneyContinue");
+  if(!more)return;
+  more.hidden=repeat.disabled||repeat.checked;
+  if(repeat.disabled)return;
+  save.textContent=repeat.checked?"연속 저장":"초안 저장";
+  save.title=(repeat.checked?"초안 저장 후 연속 입력 · ":"")+"Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
+}
+
 export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   function bindBookLookup(field,prompt=false){
@@ -3878,6 +3894,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   function bindDraftControls(draft,protect=false,prompt=false){
     batch=null;
     checkTotal=null;
+    $("moneyContinue")?.remove();
     protectEntry=protect;
     const close=$("moneyClose");
     if(protect){
@@ -3901,6 +3918,21 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     save.setAttribute("aria-keyshortcuts","Control+Enter Shift+Enter");
     save.title="Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
+    const repeat=form.querySelector("[data-continue-entry]");
+    if(repeat){
+      const more=document.createElement("button");
+      more.type="button";
+      more.id="moneyContinue";
+      more.textContent="연속 저장";
+      more.title="초안 저장 후 다음 전표 입력 (Alt+Enter)";
+      more.setAttribute("aria-keyshortcuts","Alt+Enter Control+Alt+Enter");
+      more.onclick=()=>{
+        if(!writing&&!save.disabled&&!more.hidden&&!repeat.disabled)submitDraft(save,true);
+      };
+      save.before(more);
+      repeat.onchange=()=>syncRepeatButtons(repeat,save);
+      syncRepeatButtons(repeat,save);
+    }
   }
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products, batch;
   let listRows=[];
@@ -5088,7 +5120,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안"></section>';
-        html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry>초안 저장 후 연속 입력</label>'+
+        html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'만 이어집니다. 다음 전표는 새 번호로 입력하세요.</small>'+
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
       }
@@ -5237,6 +5269,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||(Boolean(source)&&op==="add"));
+    if(form.querySelector("[data-quick-repeat]")){
+      const f=form.elements;
+      f.date.title+=" · Enter로 장부 이동";
+      f.date.onkeydown=e=>{
+        if(e.key!=="Enter"||!plainEntryKey(e))return;
+        e.preventDefault();
+        if(!writing&&f.date.reportValidity())(f.book||f.party).focus();
+      };
+    }
     if(bookFirst&&choices.length>1){
       const kind=form.elements.kind;
       kind.onkeydown=e=>{
@@ -5559,6 +5600,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   }
 
   let shortcutContinue=null;
+  function submitDraft(save,again){
+    // requestSubmit validates synchronously. Invalid input must not enable repeat mode.
+    shortcutContinue=again;
+    try{form.requestSubmit(save);}finally{shortcutContinue=null;}
+  }
   form.onkeydown=e=>{
     if(batch&&e.ctrlKey&&e.key==="Backspace"&&!e.altKey&&!e.metaKey&&!e.shiftKey&&!e.isComposing&&
         e.target.closest("[name=sku],#manualItemList,#sortManualItems")&&!$("sortManualItems").hidden){
@@ -5602,9 +5648,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       return;
     }
     if(action==="continue"&&!form.querySelector("[data-continue-entry]:enabled"))return;
-    // requestSubmit validates synchronously. An invalid or rejected save keeps the checkbox as it was.
-    shortcutContinue=action==="continue";
-    try{form.requestSubmit(save);}finally{shortcutContinue=null;}
+    submitDraft(save,action==="continue");
   };
   form.onsubmit=async e=>{
     e.preventDefault();
@@ -5656,7 +5700,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       data[k]=Number(data[k]);
     }
     const repeat=form.querySelector("[data-continue-entry]");
-    const continueEntry=!!repeat&&!data.extraItems&&(shortcutContinue??repeat.checked)&&data.op==="draft";
+    const nextFocus=nextDraftFocus(data,repeat,shortcutContinue);
     const savedView=view;
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
     let followEntry=null;
@@ -5688,17 +5732,19 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         const posted=entries.get(data.manualGroup||data.entry);
         if(posted?.payment_plan&&posted.state==="posted"&&!posted.reversal_id)followEntry=posted;
       }
-      if(continueEntry&&refreshed&&view===savedView&&canWrite()&&area.getClientRects().length&&
+      if(nextFocus&&refreshed&&view===savedView&&canWrite()&&area.getClientRects().length&&
           !document.querySelector("dialog[open]")&&entries.get(data.request)?.state==="draft"&&
           view.scope===(isCash()?data.book:data.party)){
-        open(data.kind);
+        if(nextFocus==="date")openForm(data.kind,{quickDay:data.date});
+        else open(data.kind);
         const again=form.querySelector("[data-continue-entry]");
         if(dialog.open&&again){
           again.checked=true;
           form.elements.date.value=data.date;
           form.oninput();
+          syncRepeatButtons(again,$("moneySubmit"));
           $("moneyTitle").textContent="연속 입력 · 직전 초안 저장 완료";
-          form.elements.reference.focus();
+          form.elements[nextFocus].focus();
         }
       }
     }catch(err){$("moneyError").textContent=err.message;}

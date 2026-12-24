@@ -396,7 +396,20 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
 import {activeClosingPeriods} from "../static/erp/closing.js";
-import {tradeDateReview,reversalArchiveNotice} from "../static/erp/ledger.js";
+import {tradeDateReview,reversalArchiveNotice,nextDraftFocus} from "../static/erp/ledger.js";
+{
+  const draft={op:"draft"},repeat={checked:false,hasAttribute:()=>false};
+  const quick={...repeat,checked:true,hasAttribute:key=>key==="data-quick-repeat"};
+  assert.equal(nextDraftFocus(draft,repeat),undefined);
+  assert.equal(nextDraftFocus(draft,repeat,true),"reference");
+  assert.equal(nextDraftFocus(draft,quick,null),"date");
+  assert.equal(nextDraftFocus(draft,quick,false),undefined);
+  assert.equal(nextDraftFocus(draft,{...quick,disabled:true},true),undefined);
+  assert.equal(nextDraftFocus({...draft,extraItems:[{}]},quick,true),undefined);
+  assert.equal(nextDraftFocus(draft,null,true),undefined);
+  assert.equal(nextDraftFocus({op:"post"},quick,true),undefined);
+  console.log("PASS quick continuation starts with date, single save wins, no repeat on batches or confirmation");
+}
 {
   const range={party:"S",side:"sale",start:"2026-02-01",end:"2026-02-28"};
   const review=(kind,date,min="2026-01-14",undo=true)=>tradeDateReview([range],"S",kind,date,min,undo);
