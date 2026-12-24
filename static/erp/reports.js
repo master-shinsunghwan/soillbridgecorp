@@ -150,23 +150,78 @@ export function journalArchive({sale,last,sheet}){
   return {sheet:saved,gross,difference:sheet.subtotal+sheet.tax-gross};
 }
 
+// Resolve the checked rows through their posted sources. A return can have a
+// different transaction date from the sale on the same statement.
+export function journalStatementScope(rows,selection,party=""){
+  const selected=party?rows.filter(r=>r.sale.party_id===party):rows;
+  const ids=new Set(selection.map(e=>e.id)),partial=new Map();
+  const sources=[];
+  for(const {sale,sheet} of selected){
+    for(const line of sheet.lines)if(ids.has(line.id))sources.push(line);
+    if(sale.voucher_ref)partial.set(sale.manual_group,(partial.get(sale.manual_group)||0)+1);
+  }
+  for(const {sale} of selected){
+    if(partial.get(sale.manual_group)===Number(sale.voucher_count))partial.delete(sale.manual_group);
+  }
+  return {selected,count:sources.length,focused:sources.length===1?sources[0]:undefined,partial};
+}
+
 export function journalStatements(db,selection){
   if(!db.permissions.includes("erp_finance_write")||document.querySelector("dialog[open]"))return;
-  const selected=journalStatementRows(db.finance,selection);
-  const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
+  const rows=journalStatementRows(db.finance,selection);
   const dialog=document.createElement("dialog");
   dialog.id="journalStatements";
   dialog.className="ledgerPicker";
   dialog.setAttribute("aria-label","입출내역 거래명세서");
   add(dialog,"h2","거래명세서 출력 확인");
+  const parties=new Map(rows.map(({sale})=>[sale.party_id,sale]));
+  let party;
+  if(parties.size>1){
+    const field=add(dialog,"label","출력 매출처");
+    party=add(field,"select");
+    party.name="printParty";
+    add(party,"option","전체 "+parties.size+"곳 · 거래처별로 나눠 출력").value="";
+    for(const [id,sale] of parties)add(party,"option",sale.party+" · "+sale.party_code).value=id;
+    party.onchange=draw;
+  }
   const list=add(dialog,"div");
   list.className="pickerList";
+  const actions=add(dialog,"div");
+  actions.className="buttons";
+  function draw(){
+    list.replaceChildren();
+    actions.replaceChildren();
+    list.scrollTop=0;
+    const scope=journalStatementScope(rows,selection,party?.value);
+    drawJournalStatements(db,dialog,list,actions,scope);
+  }
+  draw();
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial}){
+  const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
+  const options={written:focused?.trade_date};
   if(!selected.length){
     add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 선택한 내역 전체를 확인한 뒤 다시 시도하세요.");
   }else{
     const {gross}=registerTotals(selected);
     add(list,"p",single?`전표 ${single} · ${selected.length}개 품목 · 합계 ${fmt(gross)}원`:
-      `대상 전표 ${selection.length}건 · 매출 ${selected.length}건 · 합계 ${fmt(gross)}원`);
+      `대상 전표 ${count}건 · 매출 ${selected.length}건 · 합계 ${fmt(gross)}원`);
+    if(focused?.kind==="sale_return"){
+      const sale=selected[0].sale;
+      add(list,"p",`선택 반입 ${focused.reference} · ${focused.trade_date} → 원매출 ${sale.reference} · ${sale.trade_date}`);
+      add(list,"p","작성일자는 선택한 반입일입니다. 미리보기에서 날짜를 지우면 원매출일을 사용합니다.");
+    }
+    const noted=new Set();
+    for(const {sale} of selected){
+      const id=sale.manual_group;
+      if(!partial.has(id)||noted.has(id))continue;
+      noted.add(id);
+      add(list,"p",`${sale.party_code} · 전표 ${sale.voucher_ref} 전체 ${sale.voucher_count}개 중 ${partial.get(id)}개 품목만 선택했습니다.`).className="partialStatement";
+    }
     add(list,"p","같은 매출과 반입은 한 번만 계산합니다. 조회 기간 밖의 반입도 원매출에 연결된 확정분은 모두 반영합니다.");
     if(selected.some(r=>r.last))add(list,"p","이미 보관한 명세서가 있습니다. 아래에서 보관본을 따로 볼 수 있습니다. 하단의 미리보기는 현재 내역입니다.");
     for(const row of selected){
@@ -188,23 +243,18 @@ export function journalStatements(db,selection){
     }
     add(list,"p","인쇄 미리보기만 진행합니다. 발행 기록과 외부 발송은 발생하지 않습니다.");
   }
-  const actions=add(dialog,"div");
-  actions.className="buttons";
   add(actions,"button","닫기").onclick=()=>dialog.close();
   if(selected.length){
     const grouped=groupedStatements(selected);
     if(grouped.length&&selected.length>1){
       const combined=add(actions,"button",single?"전표 전체 미리보기":"거래처별 집계");
       if(single)combined.className="primary";
-      combined.onclick=()=>printStatement(grouped,{},db.actor);
+      combined.onclick=()=>printStatement(grouped,options,db.actor);
     }
     const separate=add(actions,"button",single?"품목별 미리보기":"매출별 미리보기");
     if(!single)separate.className="primary";
-    separate.onclick=()=>printStatement(selected.map(r=>r.sheet),{},db.actor);
+    separate.onclick=()=>printStatement(selected.map(r=>r.sheet),options,db.actor);
   }
-  dialog.onclose=()=>dialog.remove();
-  document.body.append(dialog);
-  dialog.showModal();
 }
 
 export function journalReceipt(db,row,entries){
@@ -285,6 +335,7 @@ function printStatement(documents,options={},actor,asOf){
   const copies=modal.querySelector("[name=copies]"),setsInput=modal.querySelector("[name=sets]");
   const choices=modal.querySelector(".formChoices"),print=modal.querySelector("[data-print]");
   const written=modal.querySelector("[name=written]");
+  if(written&&options.written)written.value=options.written;
   const ordered=new Map();
   const sortable=documents.filter(d=>!d.revision&&!d.canceled&&d.rows.length>1);
   const sortBar=add(modal.querySelector(".buttons"),"div");

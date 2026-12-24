@@ -1371,7 +1371,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
-import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,selectedBill} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
     sale:{reference,remaining:due},sheet:{subtotal,tax:0n},last:day?{saved_at:"2026-12-0"+day+"T09:00:00Z"}:null
@@ -2209,6 +2209,12 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
     assert.equal(unified.subtotal+unified.tax,1980n);
     assert.equal(picked[1].sheet.rows[0][1],"A1-02");
     assert.equal(groupedStatements([picked[1]])[0].period.voucher,undefined);
+    const secondOnly=journalStatementScope([picked[1]],[{id:"b"}]);
+    assert.equal(secondOnly.focused,child);
+    assert.equal(secondOnly.partial.get("s"),1);
+    const full=journalStatementScope(picked,sales);
+    assert.equal(full.focused,undefined);
+    assert.equal(full.partial.size,0);
     console.log("PASS one voucher keeps original item order, partial returns, common reference and independent history");
   }
   const [archived]=statementRegisterRows({entries:[{...sale,reversal_id:"c"}],products,
@@ -2236,6 +2242,17 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   assert.equal(pick("r")[0].sheet.subtotal,800n);
   assert.equal(pick("s")[0].state,"보관 후 변경");
   const [row]=pick("r","s");
+  const combined=statementRegisterRows(sameName);
+  const choice=[{id:"s"},{id:"r"},{id:"b"}];
+  assert.equal(journalStatementScope(combined,choice).count,3);
+  const scoped=journalStatementScope(combined,choice,"s1");
+  assert.equal(scoped.count,2);
+  assert.equal(scoped.selected[0].sale.party_code,"S01");
+  assert.equal(scoped.focused,undefined);
+  assert.equal(journalStatementScope(combined,choice,"s2").focused.id,"b");
+  assert.equal(journalStatementScope(pick("r"),[{id:"r"}]).focused,pick("r")[0].sheet.lines[1]);
+  assert.equal(journalStatementScope(combined,choice,"none").count,0);
+  console.log("PASS journal statements keep the selected source date, party scope and partial voucher count");
   const saved=journalArchive(row);
   assert.equal(saved.gross,1100n);
   assert.equal(saved.difference,-220n);
