@@ -404,6 +404,10 @@
  #productPreview button{font-size:13px;min-width:0;padding:5px}
 }
 #slipSearch{width:min(1180px,96vw)}
+#slipSearch .slipModes{display:flex;gap:4px;flex-wrap:wrap;padding:8px 12px 0}
+#slipSearch .slipModes button{min-width:0;flex:1 0 auto}
+#slipSearch .slipModes button[aria-pressed=true]{color:var(--green);background:var(--selected);box-shadow:inset 0 -3px var(--green);font-weight:600}
+#slipSearch .slipModes [hidden]{display:none}
 #slipSearch .slipFields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 16px;padding:12px}
 #slipSearch label{grid-template-columns:78px minmax(0,1fr);margin:0}
 #slipSearch input,#slipSearch select{padding:5px}

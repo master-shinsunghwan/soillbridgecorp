@@ -509,16 +509,31 @@ function renderItemSlipTotals(rows,periodOnly=false){
     <small>매출 부가세 ${fmt(sales.tax)}원　매입 부가세 ${fmt(purchases.tax)}원 · 거래 수량은 실재고 증감과 다를 수 있습니다.</small></div>`;
 }
 
+export function slipColumns(mode,showNotes){
+  const head=["날짜","장부명 · 코드","구분"];
+  const notes=showNotes||mode==="item"?["참고사항 · 내부용"]:[];
+  const detail=["계정과목","품목코드 · 품목명"];
+  const prices=["수량","단가"];
+  return mode==="item"?[...head,...prices,...notes,...detail,"적요"]:
+    [...head,...notes,...detail,...(mode==="trade"?[]:prices),"적요","금액"];
+}
+
 export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null){
   if(!db.finance||document.querySelector(pickerItem?
     "dialog[open]:not(#moneyDialog):not(#itemPicker)":"dialog[open]"))return;
+  const tabbed=!code&&!moves&&!alias&&!pickerItem;
+  let mode=tabbed?"trade":"all";
   const all=slipIndex(db.finance),modal=document.createElement("dialog");
   const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):all;
   modal.id="slipSearch";
   modal.setAttribute("aria-labelledby","slipTitle");
   const field=(name,title,type="search",attr="")=>`<label>${title}<input name="${name}" type="${type}" ${attr}></label>`;
   modal.innerHTML=`<h2 id="slipTitle">전표 검색</h2>
-    <form><div class="slipFields">
+    <form>${tabbed?`<div class="slipModes" role="group" aria-label="전표 검색 방식">
+      <button type="button" data-slip-mode="trade">거래검색</button>
+      <button type="button" data-slip-mode="item">내역검색</button>
+      <button type="button" data-slip-mode="all">통합검색</button>
+      <button type="button" data-find-sku hidden>품목 찾기</button></div>`:""}<div class="slipFields">
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${field("book","장부·거래처")}${field("ref","전표번호")}
       ${field("memo","적요검색어")}${field("account","계정과목")}
@@ -613,9 +628,34 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   }
   fields.remember.title="현재 탭의 다음 검색에 적용합니다.";
   let shown=[];
-  function draw(){
+  function chooseProduct(){
+    const products=db.finance.products;
+    const options=products.map(p=>[p.id,p.code+" · "+p.name,[p.code,p.name]]);
+    findLedgerRow(options,products.find(p=>p.code===fields.code.value)?.id,"sku",db.actor,id=>{
+      const product=products.find(p=>p.id===id);
+      if(!product||!modal.open)return;
+      fields.code.value=product.code;
+      fields.product.value="";
+      draw();
+    },null,fields.code);
+  }
+  function setMode(next){
+    mode=next;
+    for(const button of form.querySelectorAll("[data-slip-mode]")){
+      button.setAttribute("aria-pressed",String(button.dataset.slipMode===mode));
+    }
+    form.querySelector("[data-find-sku]").hidden=mode!=="item";
+    for(const key of ["code","product","ref","memo","account","category","categoryKind","amount","percent"]){
+      const item=key==="code"||key==="product";
+      fields[key].disabled=fields[key].parentElement.hidden=mode===(item?"trade":"item");
+    }
+    draw();
+    const focus=mode==="item"?fields.code:fields.ref;
+    focus.focus();focus.select();
+  }
+  function draw(submit=false){
     const q=Object.fromEntries(new FormData(form));
-    q.amount=q.amount.trim();
+    q.amount=(q.amount||"").trim();
     clearResults();
     if(q.from&&q.to&&q.from>q.to){summary.textContent="시작일과 종료일을 확인하세요.";return;}
     if(!fields.limit.validity.valid){
@@ -627,7 +667,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     // Presets disable the custom input and omit it from FormData.
     view.slipCount={mode:q.count,limit:fields.limit.value};
     view.slipDirection=q.remember?q.direction:null;
-    const matches=findSlips(index,q);
+    if(mode==="item"&&!q.code.trim()&&!q.product.trim()){
+      summary.textContent="품목코드 또는 품목명을 입력하거나 품목 찾기에서 선택하세요.";
+      if(submit)chooseProduct();
+      return;
+    }
+    const matches=findSlips(mode==="item"?index.filter(isItemSlip):index,q);
     const scoped=alias&&q.book===alias.party.code;
     const found=moves?matches.filter(r=>isItemSlip(r)&&
       (!moves.moveParty||q.book!==moves.partyCode||r.party_id===moves.moveParty)):
@@ -649,24 +694,23 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return;
     }
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
-    const titles=["날짜","장부명 · 코드","구분","계정과목","품목코드 · 품목명","수량","단가","적요","금액","전표번호"];
-    const showNotes=shown.some(r=>r.slip_note);
-    if(showNotes)titles.splice(3,0,"참고사항 · 내부용");
+    const titles=slipColumns(mode,shown.some(r=>r.slip_note));
+    const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
       (pickerItem?" · 조회 전용 · 닫으면 품목 선택으로 돌아갑니다.":" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(scoped)summary.textContent+=" · 전용 별칭의 "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시합니다.";
-    out.innerHTML='<table><thead><tr>'+titles.map((t,i)=>(showNotes&&i===3?'<th class="slipNote">':"<th>")+t+"</th>").join("")+"</tr></thead><tbody>"+
+    out.innerHTML='<table><thead><tr>'+titles.map(t=>`<th${noteClass(t)}>${t}</th>`).join("")+"<th>전표번호</th></tr></thead><tbody>"+
       shown.map((r,i)=>{
         const goods=!r.book_id&&!r.credit_source_id;
-        const cells=[r.effective_on,[r.party,r.party_code,r.book].filter(Boolean).join(" · "),r.type,r.account,
-          r.code+" "+r.product,goods?fmt(r.quantity)+r.unit:"",goods?fmt(r.price):"",r.memo,fmt(r.amount)];
-        if(showNotes)cells.splice(3,0,r.slip_note||"");
+        const cells={"날짜":r.effective_on,"장부명 · 코드":[r.party,r.party_code,r.book].filter(Boolean).join(" · "),
+          "구분":r.type,"계정과목":r.account,"참고사항 · 내부용":r.slip_note||"","품목코드 · 품목명":r.code+" "+r.product,
+          "수량":goods?fmt(r.quantity)+r.unit:"","단가":goods?fmt(r.price):"","적요":r.memo,"금액":fmt(r.amount)};
         const tag=voucherCategories(r).map(category=>
           `<small>${category.kind==="budget"?"예산범주":"적요범주"} · ${esc(category.name)}</small>`).join("");
         const note=r.journalNote?`<small>비고 · ${esc(r.journalNote)}</small>`:"";
-        return `<tr data-hit="${i}" tabindex="-1">`+cells.map((v,j)=>
-          `<td data-label="${titles[j]}"${showNotes&&j===3?' class="slipNote"':""}>${esc(v)}${titles[j]==="적요"?tag+note:""}</td>`).join("")+
+        return `<tr data-hit="${i}" tabindex="-1">`+titles.map(t=>
+          `<td data-label="${t}"${noteClass(t)}>${esc(cells[t])}${t==="적요"?tag+note:""}</td>`).join("")+
           (pickerItem?`<td>${esc(r.reference)}</td></tr>`:`<td><button type="button">${esc(r.reference)}</button></td></tr>`);
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
@@ -674,7 +718,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   }
   form.onsubmit=e=>{
     e.preventDefault();
-    draw();
+    draw(true);
     out.querySelector("[data-hit]")?.focus();
   };
   form.oninput=()=>{clearResults();summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";};
@@ -727,7 +771,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     (e.key==="ArrowDown"?hit.nextElementSibling:hit.previousElementSibling)?.focus();
   };
   modal.onclose=()=>modal.remove();
-  draw();
+  if(tabbed){
+    for(const button of form.querySelectorAll("[data-slip-mode]"))button.onclick=()=>setMode(button.dataset.slipMode);
+    form.querySelector("[data-find-sku]").onclick=chooseProduct;
+    setMode(mode);
+  }else draw();
   modal.showModal();
   if(firstField.value&&document.activeElement===firstField)firstField.select();
 }
@@ -1480,7 +1528,9 @@ export function searchMode(actor,redraw){
 
 export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null){
   const item=type==="sku",cash=type==="cash";
-  if((item||field)?document.querySelector("dialog[open]:not(#moneyDialog)"):document.querySelector("dialog[open]"))return;
+  const search=item&&field?.closest("#slipSearch[open]");
+  if(search?document.querySelector("dialog[open]:not(#slipSearch)"):
+    document.querySelector(item||field?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id=item?"itemPicker":"bookPicker";
   modal.className="ledgerPicker";
@@ -1496,10 +1546,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   input.after(mode);
   const history=item&&db?.finance;
   if(item){
-    input.placeholder="품목코드 · 품목명 · 별칭 · 브랜드";
+    input.placeholder=search?"품목코드 · 품목명":"품목코드 · 품목명 · 별칭 · 브랜드";
     const guide=document.createElement("small");
     guide.className="skuNote";
-    guide.textContent="품목만 선택합니다. 품목대장 기준 단가와 수량은 참고용입니다.";
+    guide.textContent=search?"선택한 품목코드로 확정 내역을 검색합니다.":"품목만 선택합니다. 품목대장 기준 단가와 수량은 참고용입니다.";
     list.before(guide);
   }
   function show(){

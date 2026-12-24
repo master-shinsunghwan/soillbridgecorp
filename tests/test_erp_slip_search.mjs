@@ -1,6 +1,16 @@
 import {componentNeeds} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {slipLineTable} from "../static/erp/desktop.js";
+import {slipLineTable,slipColumns} from "../static/erp/desktop.js";
+{
+  const trade=slipColumns("trade",false),item=slipColumns("item",false);
+  assert.equal(trade.at(-1),"금액");
+  assert.ok(!trade.includes("단가")&&!trade.includes("수량")&&!trade.includes("참고사항 · 내부용"));
+  assert.deepEqual(item.slice(0,6),["날짜","장부명 · 코드","구분","수량","단가","참고사항 · 내부용"]);
+  assert.ok(!item.includes("금액"));
+  assert.deepEqual(slipColumns("all",true),["날짜","장부명 · 코드","구분","참고사항 · 내부용",
+    "계정과목","품목코드 · 품목명","수량","단가","적요","금액"]);
+  console.log("PASS journal search separates trade amounts and item quantities while preserving combined lookup");
+}
 {
   const line={quantity:3,gross:3300,tax:300,price:1000,memo:"<내부>"};
   const item={name:"팬",code:"P",unit:"개&세트"};
