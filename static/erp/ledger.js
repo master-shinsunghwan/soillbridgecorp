@@ -2648,8 +2648,9 @@ export function ledgerScopeRows(activity,entries,view,cash){
   return source.filter(row=>row[key]&&(!view.scope||row[key]===view.scope));
 }
 
-export function slipShortcut(e){
+export function slipShortcut(e,directEntry=false){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if(directEntry&&e.key==="Escape"&&!e.ctrlKey&&!e.altKey)return e.shiftKey&&!e.repeat?"closeEntry":"keepEntry";
   if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&(e.code==="KeyM"||e.key?.toLowerCase()==="m"))return "due";
   if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return "pickItem";
   if(e.key==="F12"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&e.target?.type==="date")return "calendar";
@@ -2972,8 +2973,18 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       setTimeout(()=>{if(!field.value)lookup();},0);
     };
   }
-  function bindDraftControls(draft){
+  let directEntry=false;
+  function bindDraftControls(draft,direct=false){
     batch=null;
+    directEntry=direct;
+    const close=$("moneyClose");
+    if(direct){
+      close.setAttribute("aria-keyshortcuts","Shift+Escape");
+      close.title="저장하지 않고 닫기 (Shift+Esc)";
+    }else{
+      close.removeAttribute("aria-keyshortcuts");
+      close.removeAttribute("title");
+    }
     const save=$("moneySubmit");
     if(!draft){
       save.removeAttribute("aria-keyshortcuts");
@@ -3963,6 +3974,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const choices=connected?[op==="credit"?r.kind+"_return":r.kind==="sale"?"receipt":"payment"]:
       isCash()?["income","expense"]:trades;
     const draft=["add","settle","credit"].includes(op);
+    const manual=draft&&!source&&!shipment&&!fromMoves&&!copying&&op!=="settle";
+    const direct=manual&&(!connected||!r.movement_id&&!r.balju_line&&!r.balju_link);
     const needsBook=op==="settle"||op==="add"&&isCash();
     const allowStock=draft&&!needsBook&&!source&&!shipment&&canMove()&&
       (!connected||r.sku_id&&!r.movement_id&&!r.balju_line&&!r.balju_link);
@@ -4017,7 +4030,6 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         opts([...products])+'</select></label>'+(!source&&!shipment?
           '<button type="button" id="findItem" aria-keyshortcuts="F2 F5" title="거래처 선택 후 품목 찾기 (F2 · F5)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
       if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
-      const manual=!source&&!shipment&&!fromMoves&&!copying&&op!=="settle";
       const reference=field("reference","전표번호");
       const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
         field("price","단가 (세별도)","number",connected?r.price:"");
@@ -4028,8 +4040,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         amountField+field("tax","세액 (원)","number",0);
       // Manual entry follows SlipForm: amounts, description, category, payment, reference.
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
-      const phrase=manual&&(!connected||!r.movement_id&&!r.balju_line&&!r.balju_link);
-      html+=(manual?amounts:reference)+(phrase?'<div class="memoEntry">'+memoField+
+      html+=(manual?amounts:reference)+(direct?'<div class="memoEntry">'+memoField+
         '<button type="button" tabindex="-1" id="findDescription" title="적요 찾기 (F12)" aria-label="적요 찾기">찾기</button>'+
         '<button type="button" tabindex="-1" id="lockDescription" title="적요 고정·해제 (Alt+L)" aria-label="적요 고정">고정</button></div>':memoField);
       if(!source&&!shipment){
@@ -4064,6 +4075,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'만 이어집니다. 다음 전표는 새 번호로 입력하세요.</small>'+
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
       }
+      if(direct)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
     }else{
       payload.entry=r.id;
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
@@ -4197,7 +4209,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       };
     }
     $("moneySubmit").textContent=action;
-    bindDraftControls(draft);
+    bindDraftControls(draft,direct);
     if($("addManualItem"))batch=manualItemEditor(form,products,payload);
     $("moneyError").textContent="";
     const findItem=$("findItem");
@@ -4420,8 +4432,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!e.repeat&&!writing)$("sortManualItems").click();
       return;
     }
-    const action=slipShortcut(e);
+    const action=slipShortcut(e,directEntry);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
+    if(action==="keepEntry"||action==="closeEntry"){
+      e.preventDefault();
+      if(action==="closeEntry"&&!writing)$("moneyClose").click();
+      return;
+    }
     if(action==="due"){
       const due=$("setDuePlan");
       if(!due||due.hidden)return;
@@ -4541,7 +4558,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     if(followEntry&&!document.querySelector("dialog[open]"))openVoucherSettlement(followEntry,true);
   };
-  dialog.oncancel=e=>{if(writing)e.preventDefault();};
+  dialog.oncancel=e=>{if(writing||directEntry)e.preventDefault();};
   $("moneyClose").onclick=()=>dialog.close();
   area.onclick=e=>{
     const node=e.target.closest("[data-record],[data-fin]");

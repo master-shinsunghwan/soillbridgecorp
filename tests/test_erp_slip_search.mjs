@@ -346,6 +346,18 @@ import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaul
   console.log("PASS manual entry from stock keeps only the explicit party and single day, with write access");
 }
 {
+  for(const shiftKey of [false,true]){
+    const esc={key:"Escape",shiftKey};
+    assert.equal(slipShortcut(esc),undefined);
+    assert.equal(slipShortcut(esc,true),shiftKey?"closeEntry":"keepEntry");
+    assert.equal(slipShortcut({...esc,repeat:true},true),"keepEntry");
+    for(const ignore of [{ctrlKey:true},{altKey:true},{metaKey:true},{isComposing:true},
+      {defaultPrevented:true},{keyCode:229},{getModifierState:key=>key==="AltGraph"}])
+      assert.equal(slipShortcut({...esc,...ignore},true),undefined);
+  }
+  console.log("PASS Escape preserves manual input and only an explicit Shift+Esc closes it");
+}
+{
   const enter=options=>slipShortcut({key:"Enter",...options});
   assert.equal(enter({ctrlKey:true}),"single");
   assert.equal(enter({shiftKey:true}),"focus");
