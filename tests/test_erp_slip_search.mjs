@@ -1,6 +1,20 @@
 import {componentNeeds} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {tradeWeekday,closedTradePeriod} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod,slipShortcut} from "../static/erp/ledger.js";
+{
+  const enter=options=>slipShortcut({key:"Enter",...options});
+  assert.equal(enter({ctrlKey:true}),"single");
+  assert.equal(enter({shiftKey:true}),"focus");
+  assert.equal(enter({altKey:true}),"continue");
+  assert.equal(enter({altKey:true,ctrlKey:true}),"continue");
+  assert.equal(enter({}),undefined);
+  for(const ignore of [{metaKey:true},{isComposing:true},{keyCode:229},{defaultPrevented:true},
+    {shiftKey:true},{getModifierState:key=>key==="AltGraph"}])
+    assert.equal(enter({ctrlKey:true,...ignore}),undefined);
+  assert.equal(slipShortcut({key:"F12",target:{type:"date"}}),"calendar");
+  assert.equal(slipShortcut({key:"F12",target:{type:"text"}}),undefined);
+  console.log("PASS voucher keyboard commands and IME exclusions");
+}
 {
   const period={party:"A",side:"sale",start:"2026-02-01",end:"2026-02-28"};
   const second={...period,party:"B",side:"purchase"};

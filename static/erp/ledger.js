@@ -1750,8 +1750,31 @@ export function ledgerScopeRows(activity,entries,view,cash){
   return source.filter(row=>row[key]&&(!view.scope||row[key]===view.scope));
 }
 
+export function slipShortcut(e){
+  if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if(e.key==="F12"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&e.target?.type==="date")return "calendar";
+  if(e.key!=="Enter")return;
+  if(e.shiftKey)return !e.ctrlKey&&!e.altKey?"focus":undefined;
+  if(e.altKey)return "continue";
+  if(e.ctrlKey)return "single";
+}
 export function ledgerUI({refresh,api,openParty}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
+  function describeDraftKeys(draft){
+    const save=$("moneySubmit");
+    if(!draft){
+      save.removeAttribute("aria-keyshortcuts");
+      save.removeAttribute("title");
+      return;
+    }
+    const date=form.elements.date;
+    if(date.showPicker){
+      date.setAttribute("aria-keyshortcuts","F12");
+      date.title="F12 달력 열기";
+    }
+    save.setAttribute("aria-keyshortcuts","Control+Enter Shift+Enter");
+    save.title="Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
+  }
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products;
   const isCash = () => mode==="cash";
   const canWrite = () => db.permissions.includes("erp_finance_write");
@@ -2282,6 +2305,7 @@ export function ledgerUI({refresh,api,openParty}) {
     };
     form.oninput();
     $("moneySubmit").textContent="다음";
+    describeDraftKeys(false);
     $("moneyError").textContent="";
     dialog.showModal();
   }
@@ -2319,6 +2343,7 @@ export function ledgerUI({refresh,api,openParty}) {
     };
     form.oninput=null;
     $("moneySubmit").textContent="초안 저장";
+    describeDraftKeys(true);
     $("moneyError").textContent="";
     dialog.showModal();
   }
@@ -2457,7 +2482,8 @@ export function ledgerUI({refresh,api,openParty}) {
       html+='<p id="gross"></p>';
       if(op==="add"&&!source&&!shipment&&!copying){
         html+='<label class="priceCheck"><input type="checkbox" data-continue-entry>초안 저장 후 연속 입력</label>'+
-          '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'만 이어집니다. 다음 전표는 새 번호로 입력하세요.</small>';
+          '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'만 이어집니다. 다음 전표는 새 번호로 입력하세요.</small>'+
+          '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small>';
       }
     }else{
       payload.entry=r.id;
@@ -2602,6 +2628,7 @@ export function ledgerUI({refresh,api,openParty}) {
       };
     }
     $("moneySubmit").textContent=action;
+    describeDraftKeys(draft);
     $("moneyError").textContent="";
     const findItem=$("findItem");
     if(findItem)findItem.onclick=()=>{
@@ -2755,6 +2782,23 @@ export function ledgerUI({refresh,api,openParty}) {
     if(copying)form.elements.date.focus();
   }
 
+  let shortcutContinue=null;
+  form.onkeydown=e=>{
+    const action=slipShortcut(e);
+    if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
+    e.preventDefault();
+    const save=$("moneySubmit");
+    if(payload?.op!=="draft"||writing||save.disabled||e.repeat)return;
+    if(action==="focus")return save.focus();
+    if(action==="calendar"){
+      try{e.target.showPicker?.();}catch{e.target.focus();}
+      return;
+    }
+    if(action==="continue"&&!form.querySelector("[data-continue-entry]"))return;
+    // requestSubmit validates synchronously. An invalid or rejected save keeps the checkbox as it was.
+    shortcutContinue=action==="continue";
+    try{form.requestSubmit(save);}finally{shortcutContinue=null;}
+  };
   form.onsubmit=async e=>{
     e.preventDefault();
     if(writing)return;
@@ -2777,7 +2821,7 @@ export function ledgerUI({refresh,api,openParty}) {
       data[k]=Number(data[k]);
     }
     const repeat=form.querySelector("[data-continue-entry]");
-    const continueEntry=repeat?.checked&&data.op==="draft";
+    const continueEntry=!!repeat&&(shortcutContinue??repeat.checked)&&data.op==="draft";
     const savedView=view;
     if(repeat)repeat.disabled=true;
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
