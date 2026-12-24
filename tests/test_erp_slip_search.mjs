@@ -1369,7 +1369,32 @@ import {voucherProducts,privateItemOrder,privateItemDefaults,privateBatchQuotes,
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
-import {gradeReference,manualItemReference,batchItemReference} from "../static/erp/ledger.js";
+import {gradeReference,manualItemReference,batchItemReference,manualStockPreview} from "../static/erp/ledger.js";
+{
+  const stock={actual:25,available:11,held:5,reserved:4,blocked:3,safety:2,unit:"개"};
+  const view=(kind,qty,undo=false)=>manualStockPreview(stock,kind,qty,undo);
+  for(const [kind,undo] of [["sale",false],["purchase_return",false],["purchase",true]]){
+    const allowed=view(kind,"11",undo),short=view(kind,12,undo);
+    assert.match(allowed.text,/실재고 25 → 14개.*판매가능 11 → 0개/);
+    assert.equal(allowed.warning,false);
+    assert.equal(short.warning,true);
+    assert.match(short.text,/판매가능 1개 부족/);
+    assert.match(short.text,/홀딩 5.*예약 4.*검수 대기 3.*안전재고 2/);
+    assert.ok(!short.text.includes("→"));
+  }
+  for(const [kind,undo] of [["sale",true],["purchase_return",true],["purchase",false]]){
+    assert.match(view(kind,2,undo).text,/실재고 25 → 27개.*판매가능 11 → 13개/);
+  }
+  assert.match(view("sale_return",4).text,/실재고 25 → 29개.*판매가능 11 → 11개.*검수 대기 3 → 7개/);
+  assert.match(view("sale_return",3,true).text,/실재고 25 → 22개.*판매가능 11 → 11개.*검수 대기 3 → 0개/);
+  assert.match(view("sale_return",4,true).text,/검수 대기 1개 부족/);
+  for(const qty of ["",0,"1e2","1.5","-10","100000000"])assert.equal(view("sale",qty),null);
+  assert.equal(view("income",3),null);
+  assert.equal(manualStockPreview(null,"sale",3),null);
+  assert.equal(manualStockPreview({...stock,available:undefined},"sale",3),null);
+  assert.equal(stock.available,11);
+  console.log("PASS manual inventory preview checks available vs inspection stock, exact quantities and reverse effects");
+}
 import {batchReferenceValues} from "../static/erp/desktop.js";
 {
   const profile={code:"K",purchase_price:1500,quantity:3,grades:[{price:1000,qty:1},{price:2300,qty:5}]};

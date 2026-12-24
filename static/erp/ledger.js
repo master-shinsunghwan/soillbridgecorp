@@ -4169,6 +4169,31 @@ function bindDueDraft(form,payload,batch){
 }
 
 // One shared editor keeps item lookup, private terms and stock selection identical on every row.
+// Mirror manual_stock for one warehouse at the last refresh. The server rechecks
+// under lock at posting time, so a shortage must never prevent saving a draft.
+export function manualStockPreview(stock,kind,qty,undo=false){
+  if(!stock||!["purchase","sale","sale_return","purchase_return"].includes(kind)||
+    !/^\d{1,8}$/.test(qty)||!Number(qty))return null;
+  const values=[stock.actual,stock.available,stock.blocked,stock.held,stock.reserved,stock.safety];
+  if(!values.every(n=>Number.isSafeInteger(n)||typeof n==="string"&&/^-?\d+$/.test(n)))return null;
+  const [actual,available,blocked,held,reserved,safety]=values.map(n=>BigInt(n));
+  const inspection=kind==="sale_return";
+  const delta=(kind==="purchase"||inspection)!==undo?BigInt(qty):-BigInt(qty);
+  const unit=stock.unit||"";
+  const shortage=-delta-(inspection?blocked:available);
+  if(delta<0n&&shortage>0n){
+    const reason=inspection?"검수 대기":"판매가능";
+    const detail=inspection?"검수 대기 "+money(blocked)+unit:
+      "홀딩 "+money(held)+" · 예약 "+money(reserved)+" · 검수 대기 "+money(blocked)+" · 안전재고 "+money(safety);
+    return {warning:true,text:"조회 기준 "+reason+" "+money(shortage)+unit+" 부족 · "+(undo?"취소":"확정")+
+      " 전 재고 확인\n실재고 "+money(actual)+unit+" · 판매가능 "+money(available)+unit+" · "+detail};
+  }
+  const change=(name,n,by)=>name+" "+money(n)+" → "+money(n+by)+unit;
+  const nextAvailable=available+(inspection?0n:delta);
+  return {warning:actual<0n||nextAvailable<0n,text:"조회 기준 예상 · "+change("실재고",actual,delta)+
+    " · "+change("판매가능",available,inspection?0n:delta)+(inspection?" · "+change("검수 대기",blocked,delta):"")};
+}
+
 // A partially typed manual row has no SKU yet. Never overwrite its values on bulk selection.
 export function manualBatchRoom(rows,current){
   const row=rows[current];
@@ -4567,11 +4592,17 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   const canWrite = () => db.permissions.includes("erp_finance_write");
   const canMove = () => ["erp_view","erp_manage"].every(key=>db.permissions.includes(key));
   const partners = side => db.parties.filter(p=>!p.trade_side||p.trade_side===side).map(p=>[p.id,partyLabel(p)]);
-  function movement(r,undo=false){
+  function movement(r,undo=false,unit=""){
     if(!r.manual_stock_id)return r.movement_id||r.balju_line?"물류 연동 · 추가 반영 없음":"장부만";
     const warehouse=db.stock.find(s=>s.id===r.manual_stock_id)?.warehouse||"지정 창고";
     const plus=["purchase","sale_return"].includes(r.kind)!==undo;
-    return warehouse+" · "+(plus?"+":"−")+money(r.quantity)+(r.kind==="sale_return"?" (검수 대기)":"");
+    return warehouse+" · "+(plus?"+":"−")+money(r.quantity)+unit+(r.kind==="sale_return"?" (검수 대기)":"");
+  }
+  function stockReview(r,undo){
+    if(!r.manual_stock_id||!canMove()||r.balju_line||r.balju_link||r.movement_id)return "";
+    const stock=db.stock.find(s=>s.id===r.manual_stock_id);
+    const preview=manualStockPreview(stock,r.kind,r.quantity,undo);
+    return preview?'<small class="stockPreview"'+(preview.warning?' data-shortage':'')+'>'+esc(preview.text)+'</small>':"";
   }
   const balju=baljuUI(()=>db,source=>open("add",null,source),api,refresh,batch=>{
     Object.assign(view,{drafts:true,id:null,scope:"",query:batch.slice(0,12),from:"",to:"",scroll:0,filters:{}});
@@ -5530,6 +5561,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         <strong>${esc(voucherNumber(e))} · ${esc(products.get(e.sku_id))}</strong>
         <div>${esc(e.memo)} · ${money(e.quantity)} × ${money(e.price)}원 + 세액 ${money(e.tax)}원</div>
         <b>${money(e.gross)}원</b>　${op==="discard"?"재고 미반영":esc(movement(e,op==="reverse"))}
+        ${op==="discard"?"":stockReview(e,op==="reverse")}
         ${op==="post"?priceReview(e,payload.manualLines[i],i):""}
       </section>`).join("")}</div>
       ${slipNoteSummary(head)}
@@ -5762,7 +5794,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(op==="credit")html+='<div id="returnChoice" hidden><p id="creditInfo"></p>'+
         select("returnMode","결제분 처리",[["refund",r.kind==="sale"?"환불 · 출금 예정":"환불 · 입금 예정"],["carry","다음 거래 차감"]],"")+
         '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
-      if(allowStock)html+='<label>확정 시 재고<select name="manualStock"></select></label><p id="stockHint"></p>';
+      if(allowStock)html+='<label>확정 시 재고<select name="manualStock" aria-describedby="stockHint"></select></label><p id="stockHint" class="stockPreview" role="status"></p>';
       else if(!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
       if(!quickDay)html+=total;
       if(manual&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
@@ -5806,7 +5838,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(op==="reverse")html+=reversalFields(db.finance,[r])+
         "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
       if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>";
-      if(!r.book_id&&["post","reverse"].includes(op))html+="<p>처리 시 재고　"+esc(movement(r,op==="reverse"))+"</p>";
+      if(!r.book_id&&["post","reverse"].includes(op))html+="<p>처리 시 재고　"+esc(movement(r,op==="reverse"))+"</p>"+stockReview(r,op==="reverse");
       if(op==="post"&&r.sku_id&&trades.includes(r.kind)){
         html+=priceReview(r,payload);
       }
@@ -6169,9 +6201,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
             s.warehouse+" · 판매가능 "+money(s.available)+s.unit]));
           key.disabled=!stocks.length;
         }
-        $("stockHint").textContent=!stocks.length?"재고 반영은 창고가 등록된 품목을 선택하세요.":key.value?
-          "확정 시 "+movement({manual_stock_id:key.value,kind:f.kind.value,quantity:/^\d{1,8}$/.test(f.qty.value)?f.qty.value:0}):
-          "물류에서 이미 처리했다면 장부만 선택하세요. 초안 저장 시 수량은 바뀌지 않습니다.";
+        const hint=$("stockHint"),stock=key.value&&stocks.find(s=>s.id===key.value);
+        const preview=stock&&!f.qty.validity.rangeOverflow&&manualStockPreview(stock,f.kind.value,f.qty.value);
+        const text=!stocks.length?"재고 반영은 창고가 등록된 품목을 선택하세요.":
+          !key.value?"물류에서 이미 처리했다면 장부만 선택하세요. 초안 저장 시 수량은 바뀌지 않습니다.":
+          !preview?"수량과 창고를 확인하세요. 초안 저장 시 수량은 바뀌지 않습니다.":
+          (preview.warning?"재고 반영 요청 ":"확정 시 ")+
+            movement({manual_stock_id:key.value,kind:f.kind.value,quantity:f.qty.value},false,stock.unit)+"\n"+preview.text;
+        hint.toggleAttribute("data-shortage",Boolean(preview?.warning));
+        if(hint.textContent!==text)hint.textContent=text;
       }
       const values=new FormData(form);
       if(batch){
