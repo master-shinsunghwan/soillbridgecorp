@@ -928,8 +928,12 @@ function showTradePeriod(db,filters){
       <label>매출처<select name="party"></select></label>
       <label class="exclude"><input type="checkbox" name="excludeSaved">최근 보관본에 포함된 행 제외</label>
     </form>
-    <p>매출일과 반입일을 따로 봅니다. 기간 전에 판매했어도 기간 안에 반입했다면 반입액만 차감합니다. 대장의 검색어와 선택은 적용하지 않습니다.</p>
-    <div class="periodHeader"><label><input type="checkbox" data-all>전체 선택</label><span data-count></span></div>
+    <p>기간 안의 매출과 반입만 계산합니다. 대장의 검색어와 선택은 적용하지 않습니다.</p>
+    <div class="periodSearch">
+      <input type="search" name="customerSearch" placeholder="거래처명 · 코드 검색" aria-label="집계 매출처 검색" maxlength="100">
+      <button type="button" data-only aria-pressed="false">선택 보기</button>
+    </div>
+    <div class="periodHeader"><label><input type="checkbox" data-all>표시 전체 선택</label><span data-count></span></div>
     <section aria-label="매출처별 집계"></section>
     <div class="buttons"><span role="status"></span><button type="button" data-close>닫기</button>
       <button type="button" class="primary" data-preview>선택 미리보기</button></div>`;
@@ -942,33 +946,54 @@ function showTradePeriod(db,filters){
   f.from.value=filters.from.value||f.to.value.slice(0,8)+"01";
   for(const option of filters.party.options)f.party.append(option.cloneNode(true));
   f.party.value=filters.party.value;
-  let rows=[];
+  const search=dialog.querySelector("[name=customerSearch]"),only=dialog.querySelector("[data-only]");
+  let rows=[],checkedOnly=false,message="";
   const selected=()=>rows.filter(row=>row.check.checked).map(row=>row.doc);
   function tick(){
     const chosen=selected();
-    all.disabled=!rows.length;
-    all.checked=!!chosen.length&&chosen.length===rows.length;
-    all.indeterminate=!!chosen.length&&!all.checked;
-    preview.disabled=!chosen.length;
+    if(!chosen.length)checkedOnly=false;
+    only.disabled=!chosen.length;
+    only.textContent=checkedOnly?"목록 복귀":"선택 보기";
+    only.setAttribute("aria-pressed",String(checkedOnly));
+    search.disabled=checkedOnly;
+    const tokens=search.value.trim().normalize("NFKC").toLowerCase().split(/\s+/);
+    let shown=0,marked=0;
+    for(const {article,check,key} of rows){
+      article.hidden=checkedOnly?!check.checked:!tokens.every(t=>key.includes(t));
+      if(!article.hidden){shown++;if(check.checked)marked++;}
+    }
+    const hidden=chosen.length-marked;
+    count.textContent=rows.length&&!shown?"일치하는 매출처가 없습니다.":
+      (shown<rows.length?"표시 "+shown+"곳 · ":"")+message;
+    all.disabled=!shown;
+    all.checked=!!shown&&marked===shown;
+    all.indeterminate=!!marked&&!all.checked;
+    preview.disabled=!chosen.length||!!hidden;
     const gross=chosen.reduce((n,d)=>n+d.subtotal+d.tax,0n);
     status.textContent=chosen.length?`선택 ${chosen.length}곳 · 합계 ${fmt(gross)}원`:"미리볼 매출처를 선택하세요.";
+    if(hidden)status.textContent+=` · 숨긴 선택 ${hidden}곳을 ‘선택 보기’에서 확인하세요.`;
+    status.classList.toggle("hasHidden",!!hidden);
     if(!rows.length)status.textContent="";
   }
   function draw(){
     rows=[];
+    search.value="";
     list.replaceChildren();
     list.scrollTop=0;
     const result=tradePeriodStatements(db.finance,{from:f.from.value,to:f.to.value,party:f.party.value,
       excludeSaved:f.excludeSaved.checked});
     const {documents,excluded}=result;
-    count.textContent=result.error||`매출처 ${documents.length}곳 · 보관 행 ${excluded}건 제외`;
+    message=result.error||`매출처 ${documents.length}곳`+(excluded?" · 보관 행 "+excluded+"건 제외":"");
     if(!documents.length&&!result.error)add(list,"p","기간에 해당하는 확정 매출·반입이 없습니다.");
     for(const doc of documents){
       const {period,subtotal,tax}=doc;
       const article=add(list,"article");
       const label=add(article,"label"),check=add(label,"input");
       check.type="checkbox";
-      check.onchange=tick;
+      check.onchange=()=>{
+        tick();
+        if(article.hidden)(checkedOnly?only:search).focus();
+      };
       add(label,"span",doc.party+" · "+period.code);
       add(label,"strong",fmt(subtotal+tax)+"원");
       const detail=add(article,"details");
@@ -979,17 +1004,21 @@ function showTradePeriod(db,filters){
         add(line,"span",row[0]+" · "+row[1]+" · "+row[2]+(original?" (원매출 "+original+")":""));
         add(line,"b",fmt(row[8])+"원");
       }
-      rows.push({check,doc});
+      const key=(doc.party+" "+period.code).normalize("NFKC").toLowerCase();
+      rows.push({check,doc,article,key});
     }
     tick();
   }
   all.onchange=()=>{
-    for(const row of rows)row.check.checked=all.checked;
+    for(const row of rows)if(!row.article.hidden)row.check.checked=all.checked;
     tick();
   };
+  search.oninput=()=>{tick();list.scrollTop=0;};
+  only.onclick=()=>{checkedOnly=!checkedOnly;tick();list.scrollTop=0;};
   form.onsubmit=e=>e.preventDefault();
   form.oninput=draw;
   preview.onclick=()=>{
+    if(rows.some(row=>row.check.checked&&row.article.hidden))return;
     const docs=selected();
     if(docs.length&&form.reportValidity())printStatement(docs,{written:f.to.value},db.actor);
   };

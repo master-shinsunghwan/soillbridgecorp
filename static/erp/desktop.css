@@ -404,6 +404,12 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #statementPeriod .periodHeader,#statementPeriod details div{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #statementPeriod .periodHeader{color:var(--green);background:var(--selected);padding:9px 14px;font-size:13px}
 #statementPeriod .periodHeader label{flex:none}
+#statementPeriod .periodSearch{display:flex;align-items:center;gap:8px;margin:0 12px 8px}
+#statementPeriod .periodSearch input{flex:1;min-width:0}
+#statementPeriod .periodSearch button{flex:none}
+#statementPeriod .periodSearch button[aria-pressed=true]{color:white;background:var(--green)}
+#statementPeriod article[hidden]{display:none}
+#statementPeriod .buttons [role=status].hasHidden{color:var(--clay);line-height:1.45}
 #statementPeriod section{overflow:auto;min-height:72px}
 #statementPeriod article{border-bottom:1px solid var(--line);padding:10px 14px;overflow-wrap:anywhere}
 #statementPeriod article label{cursor:pointer;font-weight:500}
@@ -421,7 +427,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #statementPeriod form{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px;gap:6px}
  #statementPeriod form label:has(select){grid-column:1/-1}
  #statementPeriod form input[type=date]{padding:4px;font-size:13px}
- #statementPeriod .periodHeader{padding:9px 10px;flex-wrap:wrap}
+ #statementPeriod .periodHeader{padding:7px 10px;flex-wrap:wrap}
+ #statementPeriod .periodSearch{margin:0 8px 6px}
+ #statementPeriod .periodSearch :is(input,button){font-size:13px;padding:5px;min-height:36px}
  #statementPeriod article{padding:10px}
  #statementPeriod article label{display:grid;grid-template-columns:auto 1fr}
  #statementPeriod article strong{grid-column:2;margin-left:0}
