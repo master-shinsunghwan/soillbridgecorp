@@ -977,6 +977,16 @@ assert.deepEqual(statementOptions(due,lines,[{target_id:due.id,state:"draft"}],f
     bill:{sets:1,which:"other"}},true,true),[]);
   console.log("PASS multiple statement forms, per-form quantities, permitted forms and amount isolation");
 }
+{
+  const custom={sets:2,which:"both",title:"  창고 확인서  "};
+  const render=(title=custom.title,options={logistics:4})=>printForms(options,{custom:{...custom,title}},true,true);
+  assert.deepEqual(render(),[{doc:"custom",title:"창고 확인서",sets:2,which:"both",amounts:false,total:false}]);
+  assert.equal(render("  ")[0].title,"사용자정의");
+  assert.equal(render("A".repeat(41))[0].title.length,40);
+  assert.deepEqual(render("보류",{}),[]);
+  assert.deepEqual(printForms({logistics:4},{custom:{...custom,sets:0}},false,false),[]);
+  console.log("PASS multi-print custom titles, blank fallback, per-form counts and no price columns");
+}
 console.log("PASS statement options for outstanding, settled, reversed, archived, pending and fees");
 {
   const sale={...due,id:"sale-id",party_id:"S",remaining:0};

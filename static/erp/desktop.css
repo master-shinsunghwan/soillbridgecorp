@@ -342,6 +342,8 @@
 #statementPrint .formChoices{flex:1 0 100%;grid-column:1/-1;display:grid;gap:5px}
 #statementPrint .formChoices>div{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,2fr) 64px;gap:5px;align-items:center}
 #statementPrint .formChoices select{width:100%;min-width:0}
+#statementPrint .formChoices input[name=customTitle]{grid-column:1/-1;width:100%;min-width:0;height:auto;min-height:36px}
+#statementPrint [data-form=custom] h2{white-space:normal;overflow-wrap:anywhere}
 #statementPrint .formChoices small{line-height:1.5;word-break:keep-all}
 #statementPrint .formChoices label{white-space:nowrap}
 #statementPrint .buttons:has(.formChoices:not([hidden])){position:static}
@@ -362,7 +364,7 @@
  #statementPrint .buttons:has(.formChoices:not([hidden])) [name=document]{grid-column:1/-1}
  #statementPrint .formChoices>div{grid-template-columns:1fr 68px}
  #statementPrint .formChoices label{grid-column:1/-1;padding:5px 0}
- #statementPrint .formChoices>div:not(:has(:checked)) select{display:none}
+ #statementPrint .formChoices>div:not(:has(input[type=checkbox]:checked)) select{display:none}
  #statementPrint label:has([name=sets]){grid-column:2;grid-row:1;white-space:nowrap}
  #statementPrint label{font-size:13px}
  #statementPrint table,#statementPrint tbody{display:block}

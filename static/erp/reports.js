@@ -65,19 +65,20 @@ function add(parent,tag,value){
   return el;
 }
 
-const formTitles={statement:"거래명세서",bill:"청구서",dispatch:"출고지시서",delivery:"납품서",receipt:"인수증",paymentProof:"입금표"};
+const formTitles={statement:"거래명세서",bill:"청구서",dispatch:"출고지시서",delivery:"납품서",receipt:"인수증",paymentProof:"입금표",custom:"사용자정의"};
 
 export function printForms(options,choices,amounts,total){
   const forms=[];
   for(const doc of Object.keys(formTitles)){
     if(doc==="bill"&&!options.bill)continue;
     if(doc==="paymentProof"&&!options.payments?.length)continue;
-    if(["dispatch","delivery","receipt"].includes(doc)&&!options.logistics)continue;
+    if(["dispatch","delivery","receipt","custom"].includes(doc)&&!options.logistics)continue;
     const choice=choices[doc];
     if(!choice||!Number.isInteger(choice.sets)||choice.sets<1||choice.sets>5)continue;
     if(!["buyer","seller","both"].includes(choice.which))continue;
     const priced=doc==="bill"||doc==="paymentProof";
-    forms.push({doc,sets:choice.sets,which:choice.which,amounts:priced||(doc==="statement"&&amounts),
+    const title=doc==="custom"?{title:String(choice.title??"").trim().slice(0,40)||formTitles.custom}:{};
+    forms.push({doc,...title,sets:choice.sets,which:choice.which,amounts:priced||(doc==="statement"&&amounts),
       total:priced||(doc==="statement"&&total)});
   }
   return forms;
@@ -259,7 +260,9 @@ function printStatement(documents,options={},actor,asOf){
   restore();
   const controls=[];
   if(options.bill||options.logistics||options.payments?.length){
-    for(const option of type.options){
+    const available=[...type.options];
+    if(options.logistics&&!options.focused)available.push({value:"custom",text:formTitles.custom});
+    for(const option of available){
       const doc=option.value;
       if(doc==="multi")continue;
       const row=add(choices,"div"),label=add(row,"label");
@@ -272,17 +275,31 @@ function printStatement(documents,options={},actor,asOf){
       sets.setAttribute("aria-label",option.text+" 인쇄 매수");
       which.value=doc==="dispatch"?"seller":"buyer";
       row.append(which,sets);
-      controls.push({doc,check,which,sets});
+      let title;
+      if(doc==="custom"){
+        title=add(row,"input");
+        title.name="customTitle";title.maxLength=40;title.type="text";
+        title.placeholder="양식 제목 · 공란은 사용자정의";
+        title.setAttribute("aria-label","사용자정의 양식 제목");
+        title.oninput=draw;
+        title.hidden=true;
+      }
+      controls.push({doc,check,which,sets,title});
     }
   }
   const status=add(choices,"small");
   status.setAttribute("role","status");
+  let multiAmounts;
   type.onchange=()=>{
     const multi=type.value==="multi";
     choices.hidden=!multi;
     copies.hidden=setsInput.closest("label").hidden=multi;
     const proof=type.value==="paymentProof";
-    showAmounts.checked=showTotal.checked=multi||type.value==="bill"||proof;
+    if(multi){
+      const flags=multiAmounts||prefs;
+      showAmounts.checked=flags.amounts;
+      showTotal.checked=flags.total;
+    }else showAmounts.checked=showTotal.checked=type.value==="bill"||proof;
     showAmounts.disabled=proof||type.value==="delivery";
     showTotal.disabled=type.value==="bill"||proof||type.value==="delivery";
     copies.value=type.value==="dispatch"?"seller":"buyer";
@@ -290,19 +307,19 @@ function printStatement(documents,options={},actor,asOf){
   };
   function draw(){
     pages.replaceChildren();
-    hideQuantity.closest("label").hidden=type.value!=="statement"&&type.value!=="multi";
+    const hasStatement=type.value==="statement"||
+      type.value==="multi"&&controls.some(c=>c.doc==="statement"&&c.check.checked);
+    hideQuantity.closest("label").hidden=!hasStatement;
     printItemCode.hidden=hideQuantity.closest("label").hidden&&type.value!=="bill";
     if(printBalance){
-      const allowed=(type.value==="statement"||type.value==="multi"&&controls.some(c=>c.doc==="statement"&&c.check.checked))
-        &&showAmounts.checked&&showTotal.checked;
+      const allowed=hasStatement&&showAmounts.checked&&showTotal.checked;
       if(!allowed)printBalance.checked=false;
       printBalance.closest("label").hidden=!allowed;
     }
-    sortBar.hidden=!sortable.length||!(type.value==="statement"||
-      type.value==="multi"&&controls.some(c=>c.doc==="statement"&&c.check.checked));
+    sortBar.hidden=!sortable.length||!hasStatement;
     reset.disabled=!ordered.has(sortable[target.selectedIndex]?.rows);
     if(written){
-      written.closest("label").hidden=type.value!=="statement"&&type.value!=="multi";
+      written.closest("label").hidden=!hasStatement;
       if(!written.closest("label").hidden&&!written.validity.valid){
         print.disabled=true;
         add(pages,"p","명세표 작성일자를 확인하세요.");
@@ -312,17 +329,18 @@ function printStatement(documents,options={},actor,asOf){
     let forms;
     if(type.value==="multi"){
       const selected={};
-      for(const {doc,check,which,sets} of controls){
+      for(const {doc,check,which,sets,title} of controls){
         which.disabled=sets.disabled=!check.checked;
-        if(check.checked)selected[doc]={which:which.value,sets:Number(sets.value)};
+        if(title)title.hidden=title.disabled=!check.checked;
+        if(check.checked)selected[doc]={which:which.value,sets:Number(sets.value),title:title?.value};
       }
       showAmounts.disabled=showTotal.disabled=!selected.statement;
       forms=printForms(options,selected,showAmounts.checked,showTotal.checked);
       const count=forms.reduce((n,r)=>n+r.sets*(r.which==="both"?2:1),0);
-      status.textContent=count?`총 ${count}부 · 금액과 합계 선택은 거래명세서에만 적용됩니다. 청구서·입금표는 금액을 표시하고 출고지시서·납품서·인수증은 숨깁니다.`:"인쇄할 양식을 선택하세요.";
+      status.textContent=count?`총 ${count*documents.length}부 · 금액과 합계 선택은 거래명세서에만 적용됩니다. 청구서·입금표는 금액을 표시하고 물류·사용자정의 양식은 숨깁니다.`:"인쇄할 양식을 선택하세요.";
     }else forms=[{doc:type.value,sets:Number(setsInput.value),which:copies.value,amounts:showAmounts.checked,total:showTotal.checked}];
     print.disabled=!forms.length;
-    for(const {doc,sets,which,amounts,total} of forms){
+    for(const {doc,sets,which,amounts,total,title} of forms){
       const proof=doc==="paymentProof";
       const omit=doc==="statement"&&hideQuantity.checked;
       const byCode=(doc==="statement"||doc==="bill")&&!printItemCode.disabled&&printItemCode.value==="code";
@@ -331,7 +349,7 @@ function printStatement(documents,options={},actor,asOf){
       for(let set=1;set<=sets;set++)for(const role of which==="both"?["seller","buyer"]:[which]){
         const page=add(pages,"section");
         page.dataset.form=doc;
-        add(page,"h2",formTitles[doc]+" · "+(role==="buyer"?"공급받는자용":"공급자 보관용")+
+        add(page,"h2",(title||formTitles[doc])+" · "+(role==="buyer"?"공급받는자용":"공급자 보관용")+
           (sets>1?"　"+set+" / "+sets:""));
         add(page,"p","공급자　소일브릿지　　 공급받는자　"+party+" 귀중");
         if(period){
@@ -386,7 +404,11 @@ function printStatement(documents,options={},actor,asOf){
     }
   }
   modal.onchange=e=>{
+    if(type.value==="multi"&&[showAmounts,showTotal].includes(e.target)){
+      multiAmounts={amounts:showAmounts.checked,total:showTotal.checked};
+    }
     if(type.value==="statement"&&[copies,showAmounts,showTotal].includes(e.target)){
+      if(e.target!==copies)multiAmounts=null;
       Object.assign(prefs,{copies:copies.value,amounts:showAmounts.checked,total:showTotal.checked});
       saveStatementOptions(actor,prefs);
     }
