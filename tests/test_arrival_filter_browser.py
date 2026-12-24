@@ -38,7 +38,6 @@ class ArrivalFilterBrowserTests(unittest.TestCase):
                 '<style>'+css+'</style></head><body><section class="workspace-view active" id="arrivalWorkspace">'+section+'</section>'
                 '<script type="module">import {arrivalLedger} from "/static/workhub-arrival.js";'
                 'window.arrivalLedger=arrivalLedger;'
-                'document.querySelector("[name=size]").value="100";'
                 'arrivalLedger.open(false,()=>false,()=>{},{});</script></body></html>')
         calls, errors = [], []
 
@@ -78,6 +77,10 @@ class ArrivalFilterBrowserTests(unittest.TestCase):
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.route("**/*", route_request)
                 page.goto("http://arrival.test")
+                size = page.locator("[name=size]")
+                expect(size).to_have_value("500")
+                expect(page.locator("#arrivalBody tr")).to_have_count(121)
+                size.select_option("100")
                 expect(page.locator("#arrivalBody tr")).to_have_count(100)
                 page.locator("[name=period]").fill("2026-12")
                 page.locator("[name=period]").dispatch_event("change")
@@ -115,7 +118,12 @@ class ArrivalFilterBrowserTests(unittest.TestCase):
                 page.keyboard.press("Escape")
                 expect(menu).to_have_count(0)
                 page.set_viewport_size({"width": 1280, "height": 800})
+                size.select_option("500")
                 page.evaluate("arrivalLedger.open(true,()=>false,()=>{},{csTypeOptions:[]})")
+                expect(size).to_have_value("100")
+                size.select_option("500")
+                page.locator('#arrivalFilters [type="reset"]').click()
+                expect(size).to_have_value("100")
                 expect(page.locator("#arrivalBody tr")).to_have_count(1)
                 page.get_by_role("button", name="처리내용 필터", exact=True).click()
                 page.get_by_role("dialog").get_by_title("불량반품", exact=True).click()
@@ -138,6 +146,8 @@ class ArrivalFilterBrowserTests(unittest.TestCase):
                 expect(page.get_by_role("combobox",name="처리진행상태",exact=True)).to_have_value("전체 처리완료")
                 expect(page.locator('[data-arrival-field="완료일"]')).to_have_text("2026-12-10")
                 page.screenshot(path=str(output / "arrival-completion-date.png"))
+                page.evaluate('arrivalLedger.open(false,()=>false,()=>{},{})')
+                expect(size).to_have_value("500")
                 self.assertEqual(errors, [])
             finally:
                 browser.close()

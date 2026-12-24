@@ -291,6 +291,10 @@ export const arrivalLedger = {open(isCases, permission, go, importProgress) {
   progress=importProgress; el("arrivalUpload").hidden=!permission("excel_upload") || (isCases&&(!permission("cs_receive")||!permission("ledger_edit")));
   el("arrivalUpload").textContent=isCases?"CS처리대장 업로드":"도착보장 주문 업로드";
   cases=isCases; can=permission; navigate=go; page=1;
+  const size = form.elements.size;
+  const defaultSize = isCases ? "100" : "500";
+  for (const option of size.options) option.defaultSelected = option.value === defaultSize;
+  size.value = defaultSize;
   form.elements.query.value=isCases ? focusItem : ""; form.elements.day.value="";form.elements.period.value="";
   form.elements.query.placeholder=isCases?"업체명, 수령인, 상품명, 원송장, CS내용 검색":"주문번호, 상품명, 수령인 검색";
   picked.clear();edits.clear();filters.clear();activeField="";toolsBar();

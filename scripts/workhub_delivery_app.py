@@ -12799,8 +12799,8 @@ HTML = r"""<!doctype html>
             </select>
             <button class="btn blue" id="ledgerRefresh" type="button">조회</button>
             <select id="ledgerPageSize">
-              <option value="100">100개씩 보기</option>
-              <option value="500" selected>500개씩 보기</option>
+              <option value="100" selected>100개씩 보기</option>
+              <option value="500">500개씩 보기</option>
               <option value="1000">1,000개씩 보기</option>
               <option value="2000">2,000개씩 보기</option>
               <option value="5000">5,000개씩 보기</option>
@@ -24334,7 +24334,7 @@ ${kind} 안내드립니다.
 
     async function loadLedgerCases({ showPicker = false } = {}) {
       const query = ledgerSearchInput.value.trim();
-      const params = new URLSearchParams({ limit: ledgerPageSize.value || "500" });
+      const params = new URLSearchParams({ limit: ledgerPageSize.value || "100" });
       if (query) params.set("q", query);
       if (ledgerYearFilter?.value) params.set("year", ledgerYearFilter.value);
       if (ledgerMonthFilter?.value) params.set("month", ledgerMonthFilter.value);
@@ -26441,7 +26441,7 @@ ${kind} 안내드립니다.
         templateInput.required = false;
         ledgerSearchInput.value = "";
         ledgerStatusFilter.value = "";
-        ledgerPageSize.value = "500";
+        ledgerPageSize.value = "100";
         if (ledgerYearFilter) ledgerYearFilter.value = "";
         if (ledgerMonthFilter) ledgerMonthFilter.value = "";
         ledgerImportInput.value = "";
@@ -26725,7 +26725,7 @@ ${kind} 안내드립니다.
         setPageTitle("CS 처리대장");
         ledgerSearchInput.value = "";
         ledgerStatusFilter.value = "";
-        ledgerPageSize.value = "500";
+        ledgerPageSize.value = "100";
         ledgerImportInput.value = "";
         Object.keys(ledgerFilters).forEach((key) => delete ledgerFilters[key]);
         closeLedgerFilter();
