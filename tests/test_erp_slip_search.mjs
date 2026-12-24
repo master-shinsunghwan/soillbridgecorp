@@ -644,7 +644,21 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey} from "../static/erp/ledger.js";
+{
+  assert.equal(quickEntryKey({key:"Insert"},false),"day");
+  assert.equal(quickEntryKey({key:"Enter"},true),"kinds");
+  assert.equal(quickEntryKey({key:"Enter"},false),undefined);
+  for(const key of ["Insert","Enter"]){
+    for(const guard of ["defaultPrevented","repeat","isComposing","altKey","shiftKey","metaKey","ctrlKey"])
+      assert.equal(quickEntryKey({key,[guard]:true},true),undefined);
+    assert.equal(quickEntryKey({key,keyCode:229},true),undefined);
+    assert.equal(quickEntryKey({key,getModifierState:mod=>mod==="AltGraph"},true),undefined);
+  }
+  for(const key of ["Tab","End","Escape","1","5","F2","Delete"])
+    assert.equal(quickEntryKey({key},true),undefined);
+  console.log("PASS quick entry Insert and day navigation leave IME and other keyboard actions alone");
+}
 {
   assert.deepEqual(quickCashEntry("12,340"),{price:12340});
   assert.deepEqual(quickCashEntry(" 12,340 / 포장용 테이프 2개 "),{price:12340,memo:"포장용 테이프 2개"});

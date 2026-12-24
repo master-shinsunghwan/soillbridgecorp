@@ -376,6 +376,13 @@ export function quickTradeDate(today,year,month,day){
   return {year,month,day,maxMonth,maxDay,date};
 }
 
+export function quickEntryKey(e,onDay){
+  if(e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||
+     e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if(e.key==="Insert")return "day";
+  if(onDay&&e.key==="Enter")return "kinds";
+}
+
 function bindQuickDate(root){
   const year=root.querySelector("[name=quickYear]"),month=root.querySelector("[name=quickMonth]");
   const day=root.querySelector("[name=quickDay]"),weekday=root.querySelector("small");
@@ -510,9 +517,9 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
   const io=cash?[["expense","1. 출금"],["income","2. 입금"]]:
     [["purchase","3. 매입"],["sale","4. 매출"],["sale_return","5. 반입"],["purchase_return","6. 반출"]];
   modal.innerHTML=`<h2>${heading} · ${cash?"입출금":"매입·매출"}</h2>
-    <p>${source?esc(label(source)):"거래 버튼에 초점이 있으면 숫자로도 선택할 수 있습니다. 즐겨찾기 번호로 기존 전표를 복사하세요. 장부와 재고는 확정할 때 반영됩니다."}</p>
+    <p>${source?esc(label(source)):"자료입력(Insert)으로 거래일을 선택하세요. 일자에서 Enter를 누르면 거래 구분을 숫자로 고를 수 있습니다. 장부와 재고는 확정할 때 반영됩니다."}</p>
     ${source?"":`<div class="quickDate" role="group" aria-label="거래일">
-      <span>거래일</span>
+      <span><button type="button" data-quick-insert aria-keyshortcuts="Insert" title="거래일 입력 (Insert)">자료입력</button><span hidden>거래일</span></span>
       <select name="quickYear" aria-label="거래 연도"></select>
       <select name="quickMonth" aria-label="거래 월"></select>
       <select name="quickDay" aria-label="거래 일"></select>
@@ -544,6 +551,25 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
   const memoButton=modal.querySelector("[data-fast-memo]");
   const hint=modal.querySelector("p"),menuHint=hint.textContent;
   let fast=false,preview=null;
+  const insert=modal.querySelector("[data-quick-insert]");
+  if(insert){
+    const dateField=modal.querySelector("[name=quickDay]");
+    insert.onclick=()=>dateField.focus();
+    modal.onkeydown=e=>{
+      if(fast)return;
+      // Holding Enter while moving to the first choice must not start a trade.
+      if(e.repeat&&e.key==="Enter"&&e.target.matches("[data-quick-kind]")){
+        e.preventDefault();
+        return;
+      }
+      const action=quickEntryKey(e,e.target===dateField);
+      if(!action)return;
+      e.preventDefault();
+      e.stopPropagation();
+      if(action==="day")insert.click();
+      else buttons[0].focus();
+    };
+  }
   function clearPreview(){
     preview=null;
     if(amount){amount.value="";amount.inputMode="numeric";amount.disabled=true;memoButton.disabled=true;}
@@ -598,6 +624,8 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
       toggle.textContent=fast?"메뉴보기":"번개입력";
       hint.textContent=fast?"한 자리 번호는 01처럼 쓰거나 숫자 뒤에 Enter를 누르세요. 금액만 쓰면 원래 적요를 유지합니다. 적요를 바꾸려면 12000/택배비처럼 입력하세요.":menuHint;
       modal.querySelector(".quickKinds").hidden=fast;
+      insert.hidden=fast;
+      insert.nextElementSibling.hidden=!fast;
       amount.closest("label").hidden=!fast;
       memoButton.hidden=!fast;
       form.querySelector("[type=submit]").textContent=fast?"전표 검토":"불러오기";
