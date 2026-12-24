@@ -5,6 +5,62 @@ export const holdLabel=(r,states)=>r.autoReleased?"자동 해제":r.soon?"만료
 export const signalMatch=(r,key)=>!key||(["soon","recent"].includes(key)?r[key]:r.level===key);
 
 // Read-only planning for a single warehouse. Unknown quantities and prices stay unknown.
+// Plan the whole selected day before filtering by name or status. Changing
+// the visible rows must not free stock claimed by other orders.
+export function candidateStock(rows,db,warehouse){
+  const byCode=new Map(),byId=new Map(),existing=new Set(),seen=new Map(),demand=new Map();
+  const key=value=>String(value??"").trim().toUpperCase();
+  // A known parent SKU in another warehouse still makes a conflicting option unsafe.
+  const catalog=new Set(db.stock.map(stock=>key(stock.code)).filter(Boolean));
+  for(const stock of db.stock)if(stock.warehouse===warehouse){
+    byId.set(stock.id,stock);
+    const code=key(stock.code);
+    byCode.set(code,byCode.has(code)?null:stock);
+  }
+  for(const order of db.orders)existing.add(String(order.line_ref??"").trim());
+  for(const row of rows){
+    const uid=String(row.order_num_id??"").trim();
+    seen.set(uid,(seen.get(uid)||0)+1);
+  }
+  const result=new Map();
+  for(const row of rows){
+    if(!row.eligible)continue;
+    const uid=String(row.order_num_id??"").trim();
+    const skip=reason=>result.set(row,{reason});
+    if(!uid||seen.get(uid)>1){skip("고유번호 누락·중복");continue;}
+    if(existing.has(uid)){skip("기존 주문행 있음 · 재계산 제외");continue;}
+    if(!row.matched||!Number.isSafeInteger(row.qty)||row.qty<=0||row.qty>99999999){
+      skip("품목 매칭·수량 확인");continue;
+    }
+    const option=key(row.opt_code),code=key(row.mg_code);
+    if(option&&option!==code&&catalog.has(code)&&catalog.has(option)){
+      skip("상품·옵션 코드가 서로 다른 품목과 일치");continue;
+    }
+    const stock=(option||code)&&byCode.get(option||code);
+    if(!stock){skip(option?"창고의 옵션코드 확인":"창고의 상품코드 확인");continue;}
+    const parts=db.componentRecipes?.[stock.id]?.parts||[];
+    const needs=parts.length?parts:[{stock:stock.id,qty:1}];
+    if(needs.some(p=>!Number.isSafeInteger(byId.get(p.stock)?.available)||!Number.isSafeInteger(p.qty)||p.qty<1)){
+      skip("구성품 창고·소요량 확인");continue;
+    }
+    const items=needs.map(p=>{
+      const item=byId.get(p.stock),need=BigInt(row.qty)*BigInt(p.qty);
+      demand.set(item.id,(demand.get(item.id)||0n)+need);
+      return {item,need};
+    });
+    result.set(row,{items,set:!!parts.length});
+  }
+  for(const plan of result.values()){
+    for(const part of plan.items||[]){
+      part.total=demand.get(part.item.id);
+      const free=BigInt(part.item.available);
+      const diff=part.total-(free<0n?0n:free);
+      part.short=diff>0n?diff:0n;
+    }
+  }
+  return result;
+}
+
 export function componentNeeds(rows,lots){
   const count=BigInt(lots);
   if(count<1n||count>99999999n)throw RangeError("계산 수량을 확인하세요.");

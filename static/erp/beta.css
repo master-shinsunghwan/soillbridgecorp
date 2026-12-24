@@ -18,8 +18,21 @@
 #feedRows{min-height:80px;overflow:auto;border-top:2px solid var(--leaf);overscroll-behavior:contain}
 #feedRows>div{padding:12px 8px;display:grid;grid-template-columns:1fr auto;gap:5px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #feedRows>div>:nth-child(even){text-align:right}
+.feedStock{display:flex;align-items:center;gap:8px}
+.feedStock select{width:auto;max-width:100%;min-width:0}
+#feedRows .feedNeeds{grid-column:1/-1;display:grid;gap:3px;border-left:3px solid var(--leaf);padding:6px 10px;background:var(--selected);font-size:13px;color:var(--green);line-height:1.5}
+.feedPart{display:grid;grid-template-columns:1.6fr repeat(4,1fr);gap:2px 8px;font-variant-numeric:tabular-nums}
+.feedPart span{min-width:0;word-break:keep-all}
+.feedPart .warn{font-weight:700}
 #feedRows>div:nth-child(even){background:var(--soft)}
 @media(max-width:760px){
+ .feedPart{grid-template-columns:repeat(2,1fr);padding-top:4px}
+ .feedPart span:first-child{grid-column:1/-1;font-weight:600}
+ .feedPart+.feedPart{border-top:1px solid var(--line)}
+ .feedStock small{word-break:keep-all}
+ .feedStock{display:grid;gap:3px}
+ .feedStock select{width:100%;font-size:14px}
+ .feedStock small{font-size:11px}
  .beta header{gap:5px;padding:9px}
  .beta #title{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .beta header button{font-size:12px;padding:9px 7px;white-space:nowrap}

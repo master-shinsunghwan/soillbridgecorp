@@ -1,4 +1,5 @@
 // Loaded only by the isolated beta. Candidate values are rendered as text.
+import {candidateStock} from "./stock.js";
 const byId = id => document.getElementById(id);
 byId("home").onclick = null;
 const modal = document.createElement("dialog");
@@ -14,11 +15,24 @@ modal.innerHTML = `
     <input type="search" id="feedQuery" aria-label="발주모아 검색" placeholder="주문번호 · 고유번호 · 품목 · 코드">
     <button id="feedRefresh">다시 보기</button>
   </div>
+  <div class="feedStock"><select id="feedWarehouse" aria-label="재고 대조 창고"></select>
+    <small id="feedStockInfo"></small></div>
   <p id="feedStatus" role="status"></p><b id="feedCount"></b>
   <div id="feedRows"></div>
   <small>한국 시간 업로드일 기준 · 약 5분마다 자동 조회 · 금액은 API 응답값이며 0 또는 빈 값은 확인이 필요합니다.</small>`;
 document.body.append(modal);
 let data = null;
+let inventory=null;
+function setInventory(snapshot){
+  const picker=byId("feedWarehouse"),previous=picker.value;
+  inventory=snapshot?.permissions?.includes("erp_view")&&Array.isArray(snapshot.stock)&&Array.isArray(snapshot.orders)?snapshot:null;
+  picker.replaceChildren(new Option("재고 대조 창고 선택",""));
+  picker.disabled=!inventory;
+  if(!inventory)return;
+  const warehouses=[...new Set(inventory.stock.map(r=>r.warehouse))].sort((a,b)=>a.localeCompare(b,"ko"));
+  for(const name of warehouses)picker.add(new Option(name,name));
+  picker.value=warehouses.includes(previous)?previous:!previous&&warehouses.length===1?warehouses[0]:"";
+}
 const day = offset => new Date(Date.now() + (9 - 24 * offset)*3600000).toISOString().slice(0,10);
 const money = n => n == null ? "확인 필요" : n.toLocaleString("ko-KR")+"원";
 const stamp = s => s ? s.slice(0,16).replace("T"," ") : "없음";
@@ -27,11 +41,16 @@ function render() {
   if (!data) return;
   const d = byId("feedDay").value, filter = byId("feedState").value;
   const query = byId("feedQuery").value.trim().toLowerCase();
-  const rows = data.rows.filter(r =>
-    (d === "" || r.day === day(Number(d))) &&
+  const period=data.rows.filter(r=>d===""||r.day===day(Number(d)));
+  const rows = period.filter(r =>
     (filter === "all" || (filter === "excluded" ? !r.eligible : r.eligible && (filter !== "check" || check(r)))) &&
     [r.order_num,r.order_num_id,r.mg_code,r.mg_name,r.opt_name,r.opt_code].some(x=>x.toLowerCase().includes(query)));
-  const stale = data.error || !data.success || Date.now()-Date.parse(data.success)>720000;
+  const stale = data.error || !Number.isFinite(Date.parse(data.success)) || Date.now()-Date.parse(data.success)>720000;
+  const warehouse=byId("feedWarehouse").value;
+  const plans=!stale&&warehouse&&inventory?candidateStock(period,inventory,warehouse):null;
+  byId("feedStockInfo").textContent=stale?"최신 주문 조회 후 재고를 대조합니다.":
+    !inventory?"재고 조회 불가 · 주문만 표시":!warehouse?"창고를 선택하면 구성품별 소요량을 확인할 수 있습니다.":
+    "선택 기간 전체 후보 기준 · 검색과 무관 · 기존 주문행 및 매칭 미확인 제외 · 홀딩 전환 전";
   byId("feedStatus").classList.toggle("warn", stale);
   byId("feedStatus").textContent = (stale ? "최신 조회 확인 필요 · " : "")+"마지막 성공 "+stamp(data.success)+" KST";
   byId("feedCount").textContent = "주문 "+new Set(rows.map(r=>r.order_num)).size+"건 · 상품 "+rows.length+"행 · 수량 "+rows.reduce((s,r)=>s+r.qty,0).toLocaleString("ko-KR");
@@ -52,6 +71,34 @@ function render() {
     cell("span", "상품 "+(r.mg_code||"미확인")+" · 옵션 "+(r.opt_code||"없음")+(r.matched?"":" · 매칭 확인"), !r.matched);
     cell("small", "판매사 "+r.seller_idx+" · 공급사 "+r.supply_idx);
     cell("small", "매입 "+money(r.supplyAmt)+" · 매출 "+money(r.saleAmt), check(r));
+    const plan=plans?.get(r);
+    if(plan){
+      const block=document.createElement("div");
+      block.className="feedNeeds";
+      if(plan.reason){
+        block.textContent=plan.reason;
+        block.classList.add("warn");
+      }else{
+        const label=document.createElement("b");
+        label.textContent=plan.set?"세트 구성품 "+plan.items.length+"종":"일반 품목";
+        block.append(label);
+        for(const {item,need,total,short} of plan.items){
+          const detail=document.createElement("span");
+          const qty=n=>n.toLocaleString("ko-KR")+item.unit;
+          detail.className="feedPart";
+          const fields=[item.code+" · "+item.name,"이 주문 "+qty(need),"전체 필요 "+qty(total),
+            "판매가능 "+qty(item.available),"부족 "+qty(short)];
+          for(const text of fields){
+            const field=document.createElement("span");
+            field.textContent=text;
+            detail.append(field);
+          }
+          if(short>0n)detail.lastElementChild.className="warn";
+          block.append(detail);
+        }
+      }
+      row.append(block);
+    }
     container.append(row);
   }
 }
@@ -63,7 +110,15 @@ async function refresh() {
     const res = await fetch("/api/beta/orders", {cache:"no-store"});
     if (res.status === 401) { location.replace("/login"); return; }
     if (!res.ok) throw Error();
-    data = await res.json();
+    const next = await res.json();
+    try{
+      const response=await fetch("/api/erp",{cache:"no-store"});
+      if(response.status===401){location.replace("/login");return;}
+      const db=response.ok?await response.json():null;
+      setInventory(db&&{stock:db.stock,orders:db.orders?.map(r=>({line_ref:r.line_ref})),
+        permissions:db.permissions,componentRecipes:db.componentRecipes});
+    }catch{setInventory(null);}
+    data=next;
     render();
   } catch {
     if(data) { data.error=true; render(); }
@@ -73,6 +128,6 @@ async function refresh() {
 byId("liveOrders").onclick = () => { modal.showModal(); refresh(); };
 byId("feedClose").onclick = () => modal.close();
 byId("feedRefresh").onclick = refresh;
-for (const id of ["feedDay","feedState","feedQuery"]) byId(id).oninput = render;
+for (const id of ["feedDay","feedState","feedQuery","feedWarehouse"]) byId(id).oninput = render;
 setInterval(()=>{ if(modal.open && !document.hidden) refresh(); }, 30000);
 window.addEventListener("pageshow", e=>{ if(e.persisted) location.reload(); });

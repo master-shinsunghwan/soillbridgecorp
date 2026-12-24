@@ -1,4 +1,33 @@
 import {audit} from "../static/erp/balju.js";
+import assert from "node:assert/strict";
+import {candidateStock} from "../static/erp/stock.js";
+
+{
+  const stock=[{id:"k",code:"SET",warehouse:"서울",available:0},{id:"a",code:"A",warehouse:"서울",available:10},
+    {id:"b",code:"B",warehouse:"서울",available:-2},{id:"c",code:"A",warehouse:"부산",available:99}];
+  const db={stock,orders:[{line_ref:"old"}],componentRecipes:{k:{parts:[{stock:"a",qty:3},{stock:"b",qty:1}]}}};
+  const row=(id,code,qty,extra={})=>({eligible:true,matched:true,order_num_id:id,mg_code:code,qty,...extra});
+  const kit=row("1","set",3),single=row("2","A",2),old=row("old","A",4),excluded=row("4","A",5,{eligible:false});
+  const rows=[kit,single,old,excluded];
+  const plan=candidateStock(rows,db,"서울");
+  assert.deepEqual(plan.get(kit).items.map(p=>[p.need,p.total,p.short]),[[9n,11n,1n],[3n,3n,3n]]);
+  assert.equal(plan.get(single).items[0].short,1n);
+  assert.ok(plan.get(old).reason);
+  assert.ok(!plan.has(excluded));
+  assert.equal(stock[1].available,10);
+  assert.equal(candidateStock(rows,db,"부산").get(single).items[0].total,2n);
+  console.log("PASS read-only shared component demand, shortages, warehouse isolation and prior reservations");
+  const unknown=row("X","SET",1,{opt_code:"unknown"}),both=row("Y","SET",1,{opt_code:"A"});
+  const bad=[unknown,both,row("Z","SET",0),row("Q","A",2,{matched:false}),single,{...single}];
+  const review=candidateStock(bad,db,"서울");
+  for(const r of bad)assert.ok(review.get(r).reason);
+  assert.ok(candidateStock([both],db,"부산").get(both).reason);
+  const missing=row(undefined,"A",2);
+  assert.ok(candidateStock([missing],db,"서울").get(missing).reason);
+  const byOption=row("A1","MODEL",2,{opt_code:"set"});
+  assert.ok(candidateStock([byOption],db,"서울").get(byOption).set);
+  console.log("PASS option matching, ambiguous codes, repeated identifiers and invalid candidate checks");
+}
 
 const entry={id:"e",party_id:"p",kind:"sale",balju_order:"o",balju_line:"1",quantity:2,gross:20000,reference:"S"};
 const credit={id:"c",party_id:"p",target_id:"e",kind:"sale_return",quantity:1,gross:10000,reference:"R"};
