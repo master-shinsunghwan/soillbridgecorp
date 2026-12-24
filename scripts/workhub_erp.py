@@ -203,7 +203,7 @@ def snapshot(db, permissions=("erp_view",)):
     }
 
 
-def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True):
+def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True, component_holds=None):
     from psycopg.types.json import Jsonb
     op = data["op"]
     if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in LEDGER_READ or op in (
@@ -251,7 +251,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         return {"duplicate": True}
     if op in ("component_recipe", "reserve_components"):
         import workhub_stock
-        return workhub_stock.handle_components(db, actor, uid, data)
+        return workhub_stock.handle_components(db, actor, uid, data, source_order=source_order,
+                                               component_holds=component_holds)
     if op == "item_category":
         from workhub_ledger import validate_item_category
         validate_item_category(db, uid, data)

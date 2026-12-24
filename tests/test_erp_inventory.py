@@ -825,6 +825,51 @@ class Inventory(unittest.TestCase):
         self.write("inspect", stock=self.stock, qty=20)
         self.quantity(100, 0, 0, 100)
 
+    def test_import_set_review(self):
+        name = "세트매출-"+self.code
+        self.write("party",code=self.code+"S",name=name,tradeSide="sale")
+        party = str(next(p["id"] for p in self.state()["parties"] if p["name"]==name))
+        for suffix in ("K","L"):
+            self.write("sku",code=self.code+suffix,name=suffix,unit="개",safety=0,warehouse="본창고")
+        stocks = {r["code"]:str(r["id"]) for r in self.state()["stock"]}
+        parent, lid = [stocks[self.code.upper()+suffix] for suffix in ("K","L")]
+        parts = [dict(stock=self.stock,qty=3),dict(stock=lid,qty=1)]
+        version = self.write("component_recipe",stock=parent,parts=parts,version="")["version"]
+        kit = dict(row=2, order="SO-"+self.code, uid=self.code, saleName=name, trade="매출",
+                   ordered="2025-01-01", shipped="", sku=self.code+"K", qty=3, issues=[])
+        single = dict(kit, row=3, uid=self.code+"X", sku=self.code, qty=92)
+        rows = self.import_batch([kit,single])["rows"]
+        self.assertIn("부족", rows[0]["reason"])
+        self.assertEqual(rows[1]["action"],"reserve")
+        self.write("receive",stock=lid,qty=3,note="입고")
+        review = self.import_batch([kit,single])
+        self.assertEqual(review["rows"][0]["action"],"reserve_components")
+        self.assertIn("부족",review["rows"][1]["reason"])
+        self.assertIn("중복",self.import_batch([kit,dict(single,uid=self.code+"#2")])["rows"][0]["reason"])
+        self.assertIn("reason",self.import_batch([dict(kit,shipped="2025-01-02")])["rows"][0])
+        self.write("component_recipe",stock=parent,parts=list(reversed(parts)),version=version)
+        with self.assertRaises(erp.Invalid):
+            self.import_batch([kit,single],review)
+        self.quantity(100,0,0,100)
+        self.write("hold",stock=self.stock,party=party,qty=95,note="세트 홀딩",
+                   expiry=(datetime.now(erp.KST)+timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"))
+        hold = str(next(h["id"] for h in self.state()["holds"] if str(h["stock_id"])==self.stock))
+        self.write("approve",2,stock=self.stock,hold=hold)
+        checked = self.import_batch([kit])
+        self.assertEqual(checked["rows"][0]["parts"][1]["hold"],hold)
+        self.assertEqual(checked["rows"][0]["parts"][1]["held"],95)
+        self.assertEqual(self.import_batch([kit],checked)["applied"],1)
+        self.assertIn("기존 세트", self.import_batch([kit])["rows"][0]["reason"])
+        child = dict(kit,sku=self.code,uid=self.code+"#2",qty=9,trade="취소")
+        self.assertIn("기존 세트", self.import_batch([child])["rows"][0]["reason"])
+        with self.assertRaises(erp.Invalid):
+            self.import_batch([kit],checked)
+        self.quantity(100,86,9,5)
+        snap = self.state()
+        orders = [r for r in snap["orders"] if r["balju_order"]==kit["order"]]
+        self.assertEqual({r["line_ref"]:r["quantity"] for r in orders},{self.code:3,self.code+"#2":9})
+        self.assertEqual(next(r["reserved"] for r in snap["stock"] if str(r["id"])==parent),0)
+
     def test_import_hold_cancel(self):
         row = self.import_row()
         party = next(p for p in self.state()["parties"] if p["name"]==row["saleName"])

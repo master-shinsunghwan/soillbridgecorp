@@ -28,7 +28,7 @@ def component_recipes(db, stock=None, exclude=None):
     return {r["stock"]: {"version":str(r["id"]), "parts":r["parts"]} for r in rows}
 
 
-def handle_components(db, actor, uid, data):
+def handle_components(db, actor, uid, data, *, source_order=None, component_holds=None):
     from uuid import uuid4
     from workhub_erp import mutate
     parent = ident(data, "stock")
@@ -69,13 +69,17 @@ def handle_components(db, actor, uid, data):
     codes = {r["id"]:r["code"] for r in rows}
     for index,(key,per) in enumerate(quantities.items(), 1):
         need = lots*per
-        if need>99999999 or get(db,"SELECT available FROM erp.stock WHERE id=%s",(key,))["available"]<need:
+        # Only the reviewed file import supplies hold IDs. The child reservation
+        # validates the owner, stock, expiry and remaining quantity atomically.
+        hold = (component_holds or {}).get(str(key))
+        if need>99999999 or (not hold and get(db,"SELECT available FROM erp.stock WHERE id=%s",(key,))["available"]<need):
             raise Invalid(f"{codes[key]}의 소요량과 판매가능 재고를 확인하세요. 세트 전체가 예약되지 않았습니다.")
         # Reuse reservation, shipment, cancel and return accounting. The first
         # row claims the original order line so a second import cannot reuse it.
         mutate(db,actor,dict(op="reserve",request=str(uuid4()),stock=str(key),party=str(party),
             line=line if index==1 else f"{line}#{index}",qty=need,componentOrder=str(uid),
-            note=f"세트 {codes[parent]} × {lots} · {index}/{len(parts)} · {line}"))
+            hold=hold, note=f"세트 {codes[parent]} × {lots} · {index}/{len(parts)} · {line}"),
+            source_order=source_order)
     return {"saved":True, "count":len(parts)}
 
 

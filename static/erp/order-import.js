@@ -53,6 +53,15 @@ export function orderImport(db,warehouse,refresh){
           cell.append(box);
         }
       });
+      if(r.parts?.length){
+        for(const part of r.parts){
+          const detail=document.createElement("div");
+          const source=part.holdCount?"홀딩 잔량 "+part.held:"판매가능 "+part.available;
+          detail.textContent=part.code+" · "+part.name+"　필요 "+part.qty+part.unit+" / "+source+part.unit+
+            (part.holdCount>1?" · 복수 홀딩":part.hold&&r.action?" · 홀딩 전환":"");
+          tr.lastElementChild.append(detail);
+        }
+      }
       if(!r.action)tr.lastElementChild.className="skip";
     }
     rows.append(table);
