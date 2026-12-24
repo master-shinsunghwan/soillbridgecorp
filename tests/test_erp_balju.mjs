@@ -1,6 +1,27 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {candidateStock,setBalance,setEntries,orderVouchers,shippingState,orderMatches,orderStatus,sortOrderRows} from "../static/erp/stock.js";
+import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows} from "../static/erp/stock.js";
+
+{
+  const orders=[{id:"one",line_ref:"A"},{id:"two",line_ref:"B",component_line:"set",balju_order:"SO"}];
+  const move=(id,op="ship",order="one")=>({action_id:id,reservation_id:order,operation:op,quantity:4,created_at:"2026-12-01"});
+  const db={permissions:["erp_view","erp_finance_view"],finance:{entries:[
+    {id:"one-sale",movement_id:"s",kind:"sale",state:"posted",quantity:4},
+    {id:"d",movement_id:"d",kind:"sale",state:"draft",quantity:4},
+    {id:"half",movement_id:"r",kind:"sale_return",state:"draft",quantity:2,target_id:"one-sale"},
+    {id:"old",movement_id:"u",kind:"sale",state:"posted",quantity:4,reversal_id:"v"},
+    {id:"feed",balju_line:"set",kind:"sale",state:"posted",quantity:1}
+  ]},fulfilment:[move("s"),move("d"),move("r","return"),move("u"),move("t","ship","two"),move("x","return","two")]};
+  const list=voucherReview(db,orders);
+  assert.deepEqual(list.map(v=>v.status),["posted","draft","return","sale","imported","check"]);
+  assert.equal(list[2].free,2);
+  assert.deepEqual(list[2].recover.map(e=>e.id),["one-sale"]);
+  assert.deepEqual(list[5].recover,[]);
+  assert.equal(voucherReview(db,[orders[1]]).length,2);
+  assert.equal(voucherReview({...db,permissions:["erp_view"]},orders),null);
+  assert.deepEqual(voucherReview(db,[]),[]);
+  console.log("PASS multi-order voucher review separates each return, assigned drafts and imported set sales");
+}
 
 {
   const row={quantity:7,remaining:2,shipped:4,returned:1,ship_by:"2027-02-01"};

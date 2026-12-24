@@ -1,7 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
-import {componentPreview,componentFulfilment,orderVouchers,shippingState,orderMatches,orderStatus,sortOrderRows} from "./stock.js";
+import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows} from "./stock.js";
 import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -163,7 +163,7 @@ function go(key, query, movementScope="allMoves") {
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
   if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
-  if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",orderSort:""});
+  if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",orderSort:"",reviewSelection:null});
   if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false});
   $("search").value = view().query;
   $("title").textContent = labels[active];
@@ -535,6 +535,10 @@ function draw(){
     $("orderShipping").onchange=e=>{v.shipping=e.target.value;v.scroll=0;v.id=null;draw();};
     $("commands").insertAdjacentHTML("beforeend",button("수주내역 인쇄",'id="printOrders"'));
     $("printOrders").onclick=()=>orderReport(v,warehouses);
+    if(db.finance&&db.fulfilment){
+      $("commands").insertAdjacentHTML("beforeend",button("전표 대조",'id="voucherReview"'));
+      $("voucherReview").onclick=()=>reviewOrderVouchers(v);
+    }
     if(can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
   }
   if(active==="products"){
@@ -723,6 +727,134 @@ function recalculateStock(code){
   modal.onclose=()=>modal.remove();
   modal.showModal();
   calculate();
+}
+
+function reviewOrderVouchers(v){
+  if(active!=="orders"||document.querySelector("dialog[open]"))return;
+  const initial=voucherReview(db,records);
+  if(!initial)return;
+  const modal=document.createElement("dialog");
+  const checks=v.reviewSelection??=new Set();
+  const labels={sale:"매출 작성 가능",return:"반품 감액 가능",check:"연결 확인",imported:"발주모아 매출 있음",
+    draft:"초안 배정",posted:"확정 연결"};
+  const write=db.permissions.includes("erp_finance_write");
+  const pageSize=80;
+  let page=0,busy=false;
+  modal.id="tradePreview";
+  modal.className="ioReport voucherReview";
+  modal.setAttribute("aria-label","출고 · 회수 전표 대조");
+  modal.innerHTML=`<h2>출고 · 회수 전표 대조</h2>
+    <div class="buttons">
+      <label>전표 상태<select name="status">
+        <option value="pending">미배정 · 확인 필요</option><option value="all">전체 수불</option>
+        ${Object.entries(labels).map(([key,name])=>`<option value="${key}">${name}</option>`).join("")}
+      </select></label>
+      <label>결과 검색<input type="search" name="keyword" placeholder="주문행 · 거래처 · 품목 · 전표번호"></label>
+      <div><button data-only aria-pressed="false">선택만 보기</button><button data-clear>선택 해제</button>
+        <button data-exit>닫기</button></div>
+    </div>
+    <section><p>현재 주문 목록 기준 · 초안도 배정 수량에 포함합니다. 발주모아 매출이 있으면 미배정 수량이 남아도 새 매출을 만들 수 없습니다.</p>
+      <p role="status"></p><div data-results></div>
+      <div class="pager"><button data-prev>이전</button><span></span><button data-next>다음</button></div>
+    </section>`;
+  document.body.append(modal);
+  const find=q=>modal.querySelector(q);
+  const scope=find("[name=status]"),keyword=find("[name=keyword]"),only=find("[data-only]");
+  const results=find("[data-results]"),status=find("[role=status]");
+  const headers=["선택","수불일","구분","주문행","거래처","품목명","처리량","미배정","전표 상태","연결 전표 · 작성"];
+  const items=initial.reverse().map((entry,index)=>{
+    const {order,move,linked,imported,recover}=entry;
+    const stock=item(order);
+    const search=[order.party,order.line_ref,order.component_line,order.balju_order,stock.code,stock.name,
+      stock.warehouse,move.moved_on,...[...linked,...imported,...recover].map(e=>e.reference)].join(" ").toLowerCase();
+    return {...entry,index,stock,search};
+  });
+  const visibleIds=new Set(items.map(x=>x.move.action_id));
+  const count=()=>[...checks].filter(id=>visibleIds.has(id)).length;
+  const selectedOnly=()=>only.getAttribute("aria-pressed")==="true";
+  function actions(x){
+    const make=(label,op,id="")=>button(label,`data-review="${op}" data-at="${x.index}" data-ref="${escapeHTML(id)}"`);
+    const links=[...x.linked,...x.imported].map(e=>make((e.state==="draft"?"초안 ":"확정 ")+e.reference,"bill",e.id));
+    if(x.status==="check")links.push(x.move.operation==="return"?"원매출과 회수 잔량 확인":"배정 수량 확인");
+    if(write&&x.status==="sale")links.push(make("매출 초안","sale"));
+    if(write&&x.status==="return")links.push(...x.recover.map(e=>make("반품 감액 · "+e.reference,"return",e.id)));
+    return links.join(" ");
+  }
+  function render(){
+    const term=keyword.value.trim().toLowerCase();
+    const rows=items.filter(x=>(!selectedOnly()||checks.has(x.move.action_id))&&x.search.includes(term)&&
+      (scope.value==="all"||scope.value===x.status||scope.value==="pending"&&x.free!==0));
+    const pages=Math.max(1,Math.ceil(rows.length/pageSize));
+    page=Math.min(page,pages-1);
+    const shown=rows.slice(page*pageSize,(page+1)*pageSize);
+    status.textContent=`수불 ${fmt(items.length)}건 · 조회 ${fmt(rows.length)}건 · 선택 ${fmt(count())}건 · 한 건씩 전표 열기`;
+    find(".pager").hidden=pages===1;
+    find(".pager span").textContent=`${page+1} / ${pages}`;
+    find("[data-prev]").disabled=!page;
+    find("[data-next]").disabled=page+1===pages;
+    only.textContent=selectedOnly()?"전체 보기":"선택만 보기";
+    if(!shown.length){results.textContent="조건에 맞는 수불이 없습니다.";return;}
+    results.innerHTML=table(headers,shown.map(x=>["",kst(x.move.created_at).replace("T"," "),x.move.operation==="ship"?"출고":"회수",
+      x.order.line_ref,x.order.party,x.stock.name,x.move.quantity,x.free,labels[x.status],""]));
+    for(const [i,tr] of [...results.querySelectorAll("tbody tr")].entries()){
+      const x=shown[i],id=x.move.action_id;
+      for(const td of tr.cells)td.dataset.label=headers[td.cellIndex];
+      const box=document.createElement("input");
+      box.type="checkbox";
+      box.checked=checks.has(id);
+      box.setAttribute("aria-label",x.order.line_ref+" "+x.move.moved_on+" 대조 선택");
+      box.onchange=()=>{
+        if(box.checked)checks.add(id);else checks.delete(id);
+        render();
+        results.querySelectorAll("input")[i]?.focus({preventScroll:true});
+      };
+      tr.cells[0].append(box);
+      tr.cells[9].innerHTML=actions(x);
+    }
+  }
+  scope.onchange=keyword.oninput=()=>{page=0;render();};
+  only.onclick=()=>{
+    if(!selectedOnly()&&!count()){status.textContent="대조할 수불을 먼저 선택하세요.";return;}
+    if(!selectedOnly()){scope.value="all";keyword.value="";}
+    only.setAttribute("aria-pressed",String(!selectedOnly()));page=0;render();
+  };
+  find("[data-clear]").onclick=()=>{checks.clear();only.setAttribute("aria-pressed","false");page=0;render();};
+  find("[data-prev]").onclick=()=>{page--;render();};
+  find("[data-next]").onclick=()=>{page++;render();};
+  find("[data-exit]").onclick=()=>modal.close();
+  results.onclick=async event=>{
+    const action=event.target.closest("[data-review]")?.dataset;
+    if(!action||busy)return;
+    const target=items[Number(action.at)];
+    busy=true;
+    status.textContent="전표 연결 상태를 다시 확인하고 있습니다.";
+    const ok=await refresh();
+    busy=false;
+    if(!modal.open)return;
+    if(active!=="orders"){modal.close();return;}
+    if(!ok){status.textContent="새로고침에 실패했습니다. 다시 시도하세요.";return;}
+    const order=records.find(o=>o.id===target.order.id);
+    const row=order&&orderVouchers(db,order)?.find(x=>x.move.action_id===target.move.action_id);
+    const bill=row&&[...row.linked,...row.imported].find(e=>e.id===action.ref);
+    const sale=row?.recover.find(e=>e.id===action.ref);
+    if(!row||target.free!==row.free||target.status!==row.status||
+       (action.review==="bill"?!bill:!write||action.review!==row.status||action.review==="return"&&!sale)){
+      modal.close();
+      $("notice").textContent="전표 연결 상태가 달라졌습니다. 전표 대조를 다시 열어 확인하세요.";
+      return;
+    }
+    modal.close();
+    go("ledger");
+    if(bill)return ledger.focusEntry(bill.id);
+    if(sale){
+      ledger.focusEntry(sale.id);
+      return ledger.open("credit",null,null,sale,row.move.action_id);
+    }
+    ledger.open("add",row.move);
+  };
+  modal.onclose=()=>modal.remove();
+  render();
+  modal.showModal();
 }
 
 function orderSlip(r){

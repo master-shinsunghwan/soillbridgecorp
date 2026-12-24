@@ -535,6 +535,28 @@
 #tradePreview.movementReport .buttons>div{grid-column:span 2}
 #tradePreview.orderReport .buttons>div{grid-column:1/-1}
 #tradePreview.orderReport [role=status]{color:var(--green);overflow-wrap:anywhere}
+#tradePreview.voucherReview{width:min(1440px,96vw)}
+#tradePreview.voucherReview h2{margin:0}
+#tradePreview.voucherReview [role=status]{font-weight:600;color:var(--green)}
+#tradePreview.voucherReview .buttons{grid-template-columns:1fr 1.2fr 1.3fr}
+#tradePreview.voucherReview .buttons>div{grid-column:auto}
+#tradePreview.voucherReview [aria-pressed=true]{background:var(--green);color:white}
+#tradePreview.voucherReview td input{width:18px;height:18px;min-height:0;accent-color:var(--green)}
+#tradePreview.voucherReview tr:has(:checked){background:var(--selected)}
+#tradePreview.voucherReview :is(td,th):is(:nth-child(4),:nth-child(5),:nth-child(6),:last-child){white-space:normal;overflow-wrap:anywhere;text-align:left}
+#tradePreview.voucherReview td:last-child button{margin:2px 0;padding:5px 8px;font-size:13px;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#tradePreview.voucherReview td:nth-child(8){color:var(--green);font-weight:600}
+#tradePreview.voucherReview .pager:not([hidden]){display:flex;align-items:center;justify-content:center;padding:8px;gap:8px}
+@media screen and (max-width:760px){
+ #tradePreview.voucherReview .buttons{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #tradePreview.voucherReview .buttons label{grid-column:1/-1}
+ #tradePreview.voucherReview .buttons>div{grid-column:1/-1}
+ #tradePreview.voucherReview tr td:is(:nth-child(4),:nth-child(9),:last-child){grid-column:1/-1}
+ #tradePreview.voucherReview td:last-child button{min-height:38px}
+}
+@media print{
+ #tradePreview.voucherReview :is(.pager,button,td:first-child,th:first-child){display:none!important}
+}
 @media screen and (min-width:761px){
  #tradePreview.orderReport{width:min(1480px,96vw)}
  #tradePreview.orderReport :is(td,th){padding-inline:6px}
