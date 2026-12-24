@@ -709,7 +709,32 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickSlipStep} from "../static/erp/ledger.js";
+{
+  const key={key:"Enter"};
+  const fields=names=>Object.fromEntries(names.split(" ").map(name=>[name,{name}]));
+  const sale=fields("date party memo qty price tax paymentMethod reference");
+  const cash=fields("date book memo price reference");
+  const ret={...fields("date memo qty price tax reference returnMode"),price:{readOnly:true},returnMode:{disabled:true}};
+  for(const [form,order] of [[sale,"date party memo qty price tax paymentMethod"],[cash,"date book memo price reference"],
+    [ret,"date memo qty tax reference"]]){
+    const names=order.split(" ");
+    for(const [index,name] of names.entries()){
+      if(!["date","memo","qty","price","tax"].includes(name))continue;
+      assert.equal(quickSlipStep(key,name,form),names[index+1]);
+    }
+    assert.equal(quickSlipStep(key,"reference",form),"review");
+    assert.equal(quickSlipStep(key,"kind",form),undefined);
+  }
+  assert.equal(quickSlipStep(key,"tax",{...ret,returnMode:{}}),"returnMode");
+  assert.equal(quickSlipStep(key,"memo",{...sale,qty:{readOnly:true}}),"price");
+  assert.equal(quickSlipStep(key,"price",{...cash,slipCategory:{}}),"slipCategory");
+  for(const guard of ["ctrlKey","shiftKey","altKey","metaKey","isComposing","defaultPrevented","repeat"])
+    assert.equal(quickSlipStep({...key,[guard]:true},"price",sale),undefined);
+  assert.equal(quickSlipStep({key:"Tab"},"memo",sale),undefined);
+  assert.equal(quickSlipStep({...key,keyCode:229},"memo",sale),undefined);
+  console.log("PASS quick entry advances without implicit submit, skipping fixed quantities and linked return prices");
+}
 {
   const from="2026-01-01",to="2026-01-31";
   const sample={author:3,trade_date:from,quick_entry:true,state:"draft",serial:5,reference:"CP-123"};

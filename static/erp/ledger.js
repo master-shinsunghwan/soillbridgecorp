@@ -435,6 +435,34 @@ export function quickEntryKey(e,onDay){
   if(onDay&&e.key==="Enter")return "kinds";
 }
 
+// Keep native select keys, description lookup and the explicit save shortcuts.
+export function quickSlipStep(e,name,fields){
+  if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="reference")return "review";
+  if(name==="date")return fields.book?"book":fields.party?"party":"memo";
+  const order=["memo","qty","price","tax","slipCategory","paymentMethod","returnMode","reference"];
+  const index=order.indexOf(name);
+  if(index<0||index>3)return;
+  return order.slice(index+1).find(key=>fields[key]&&!fields[key].disabled&&!fields[key].readOnly);
+}
+
+// The browser accepts exponent notation, but the ledger accepts whole won only.
+function validateQuickAmounts(f,gross){
+  for(const input of [f.qty,f.price,f.tax]){
+    if(!input||input.disabled||input.readOnly)continue;
+    input.setCustomValidity(input.value&&!/^\d{1,12}$/.test(input.value)?"숫자만 사용해 정수로 입력하세요.":"");
+  }
+  if(f.qty&&!f.qty.validity.valid)return "수량을 확인하세요.";
+  if(!f.price.validity.valid)return f.qty?"단가를 확인하세요.":"금액을 확인하세요.";
+  if(f.tax&&!f.tax.validity.valid)return "세액 입력 후 합계를 확인하세요.";
+  if(gross>=1000000000000n){
+    const message="합계는 12자리까지 입력하세요.";
+    f.price.setCustomValidity(message);
+    return message;
+  }
+  return "";
+}
+
 function bindQuickDate(root){
   const year=root.querySelector("[name=quickYear]"),month=root.querySelector("[name=quickMonth]");
   const day=root.querySelector("[name=quickDay]"),weekday=root.querySelector("small");
@@ -5259,26 +5287,31 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const amounts=needsBook?amountField:field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+
         amountField+field("tax","세액 (원)","number",0)+(op==="credit"?
           '<div class="totalCheck" data-return-total role="status"><strong id="gross"></strong><small></small></div>':"");
-      // Loaded trade lines use the same amount, memo and reference order as manual entry.
-      const amountsFirst=manual||quickPayment||Boolean(shipment||source);
+      const zeroTax=quickDay?'<button type="button" id="zeroQuickTax" hidden>세액 0원 입력 (Enter)</button>':"";
+      const total=op==="credit"?"":editable&&!needsBook?
+        '<div class="lineAmounts"><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog"></button></div>':
+        '<p id="gross"></p>';
+      const referenceLast=manual||quickDay||shipment||source;
       const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
-      html+=(amountsFirst?amounts+sourceTotal:reference)+(direct?'<div class="memoEntry">'+memoField+
+      const memo=direct?'<div class="memoEntry">'+memoField+
         '<button type="button" tabindex="-1" id="findDescription" title="적요 찾기 (F12)" aria-label="적요 찾기">찾기</button>'+
-        '<button type="button" tabindex="-1" id="lockDescription" title="적요 고정·해제 (Alt+L)" aria-label="적요 고정">고정</button></div>':memoField);
+        '<button type="button" tabindex="-1" id="lockDescription" title="적요 고정·해제 (Alt+L)" aria-label="적요 고정">고정</button></div>':memoField;
+      // The quick grid places the description before the amounts, unlike the full slip.
+      html+=quickDay?memo+amounts+total:(referenceLast?amounts+sourceTotal:reference)+memo;
       if(!source&&!shipment){
         const groups=(db.finance.slipCategories||[]).filter(c=>!c.retired);
         if(groups.length)html+='<label>거래범주<select name="slipCategory"><option value="">지정 안 함</option>'+
           opts(groups.map(c=>[c.id,categoryLabel(c)]))+'</select></label>';
       }
-      if(!amountsFirst)html+=amounts;
+      if(!referenceLast)html+=amounts;
       if(manual&&op==="add"&&!needsBook){
         html+='<section class="paymentPlan">'+methodSelect()+
           select("planBook","결제장부",[],"")+'<small data-payment-hint aria-live="polite"></small>'+
           '<button type="button" id="setDuePlan" tabindex="-1" aria-haspopup="dialog" aria-keyshortcuts="Control+M"></button>'+
           '<small id="dueSummary" aria-live="polite" hidden></small></section>';
       }
-      if(amountsFirst)html+=reference;
+      if(referenceLast)html+=reference;
       html+=slipNoteInput;
       if(direct)html+='<label>자료중요도<select name="slipPriority">'+
         '<option value="normal">보통</option><option value="important">중요</option>'+
@@ -5291,9 +5324,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
       if(allowStock)html+='<label>확정 시 재고<select name="manualStock"></select></label><p id="stockHint"></p>';
       else if(!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
-      if(op!=="credit")html+=manual&&op==="add"&&!needsBook?
-        '<div class="lineAmounts"><p id="gross"></p><button type="button" id="calculateAmounts" aria-haspopup="dialog"></button></div>':
-        '<p id="gross"></p>';
+      if(!quickDay)html+=total;
       if(manual&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
         '<summary>원본 합계 대조 <span>선택</span></summary>'+
         '<label>세액 포함 총액<input inputmode="numeric" placeholder="원본 금액 (원)" autocomplete="off" aria-describedby="totalCheckHelp"></label>'+
@@ -5347,6 +5378,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
+    if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
     if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
     const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
     if(copying){
@@ -5454,14 +5486,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||(Boolean(source)&&op==="add"));
-    if(form.querySelector("[data-quick-repeat]")){
-      const f=form.elements;
-      f.date.title+=" · Enter로 장부 이동";
-      f.date.onkeydown=e=>{
-        if(e.key!=="Enter"||!plainEntryKey(e))return;
-        e.preventDefault();
-        if(!writing&&f.date.reportValidity())(f.book||f.party).focus();
-      };
+    if(quickDay&&draft){
+      form.elements.date.title+=" · Enter로 다음 칸 이동";
+      form.elements.reference.title="Enter로 초안 저장 버튼으로 이동";
     }
     if(bookFirst&&choices.length>1){
       const kind=form.elements.kind;
@@ -5539,6 +5566,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(proof)proof.oninput=()=>{proofState.checked=proof.checked;};
     const calculate=$("calculateAmounts");
     if(calculate)calculate.onclick=()=>openManualAmounts(form);
+    const zeroTax=$("zeroQuickTax");
+    if(zeroTax)zeroTax.onclick=()=>{
+      const tax=form.elements.tax;
+      if(writing||zeroTax.hidden||tax.disabled||tax.value||tax.validity.badInput)return;
+      tax.value="0";
+      form.oninput();
+      tax.focus();
+    };
     const pad=$("pricePad");
     if(pad)pad.onclick=()=>openPriceCalculator(form);
     form.oninput=()=>{
@@ -5751,8 +5786,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           if(valid)choice.value="";
           delete payload.returnCredit;
         }
-      }else $("gross").textContent=form.elements.costType&&!form.elements.party.value?"거래처 선택 후 합계를 확인하세요.":
-        form.elements.tax?.value===""?"세액 입력 후 합계를 확인하세요.":"합계 "+money(gross)+"원";
+      }else{
+        const f=form.elements;
+        const warning=quickDay?validateQuickAmounts(f,gross):"";
+        if(zeroTax)zeroTax.hidden=f.tax.disabled||f.tax.value!==""||f.tax.validity.badInput||!f.price.validity.valid;
+        $("gross").textContent=f.costType&&!f.party.value?"거래처 선택 후 합계를 확인하세요.":
+          warning||(f.tax?.value===""?"세액 입력 후 합계를 확인하세요.":"합계 "+money(gross)+"원");
+      }
       if(proof){
         const f=form.elements,account=payload.party||f.party?.value||f.book?.value||"";
         proofState=proofSelection(proofState,f.kind.value,account,db.finance.partyBranches||[]);
@@ -5791,6 +5831,24 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     try{form.requestSubmit(save);}finally{shortcutContinue=null;}
   }
   form.onkeydown=e=>{
+    if(payload?.quickEntry&&dialog.open&&e.key==="Enter"){
+      if(e.repeat){e.preventDefault();return;}
+      const f=form.elements,step=quickSlipStep(e,e.target.name,f);
+      if(step){
+        e.preventDefault();
+        if(writing)return;
+        const book=f.book||f.party;
+        if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
+        const zeroTax=$("zeroQuickTax");
+        // Clearing or leaving tax blank never changes it. Enter first previews zero in place.
+        if(e.target===f.tax&&zeroTax&&!zeroTax.hidden)return zeroTax.click();
+        if(!e.target.reportValidity())return;
+        if(step==="review"){
+          if(form.reportValidity())$("moneySubmit").focus();
+        }else f[step].focus();
+        return;
+      }
+    }
     if(batch&&e.ctrlKey&&e.key==="Backspace"&&!e.altKey&&!e.metaKey&&!e.shiftKey&&!e.isComposing&&
         e.target.closest("[name=sku],#manualItemList,#sortManualItems")&&!$("sortManualItems").hidden){
       e.preventDefault();
