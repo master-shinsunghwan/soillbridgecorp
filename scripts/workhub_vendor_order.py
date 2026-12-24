@@ -27,6 +27,9 @@ TEXT_BRANCHES = {"모드니파주": "모드니", "모드니일산": "모드니",
 
 
 def init(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS vendor_order_branches (
+        name_key TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, actor TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
     db.execute("""CREATE TABLE IF NOT EXISTS vendor_order_packs (
         product TEXT PRIMARY KEY, source_name TEXT NOT NULL, spec TEXT NOT NULL, code TEXT NOT NULL,
         pack INTEGER NOT NULL CHECK(pack BETWEEN 1 AND 999999),
@@ -46,6 +49,32 @@ def text(value):
 
 def compact(value):
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text(value))).casefold()
+
+
+def saved_branches(db):
+    return [row[0] for row in db.execute("SELECT name FROM vendor_order_branches ORDER BY name COLLATE NOCASE")]
+
+
+def add_branch(db, raw, actor):
+    if not isinstance(raw, str):
+        raise ValueError("발주 업체명을 입력해 주세요.")
+    name = unicodedata.normalize("NFC", raw.strip())
+    key = compact(name)
+    # Names are also filename components and prefixes of vendor:product pack keys.
+    if (not key or len(name) > 60 or len(name.encode()) > 150 or key[0] in ".=+-@"
+            or key.endswith(".") or re.search(r'[<>:"/\\|?*]', key)
+            or any(unicodedata.category(c).startswith("C") for c in name)):
+        raise ValueError('업체명은 60자 이내로 입력하고 파일명 특수문자(\\ / : * ? " < > |)는 빼 주세요.')
+    for existing in TEXT_BRANCHES:
+        if compact(existing) == key:
+            return existing, False
+    if key == compact("모드니"):
+        raise ValueError("모드니는 파주 또는 일산 지점을 선택해 주세요.")
+    name = " ".join(name.split())
+    result = db.execute("""INSERT INTO vendor_order_branches(name_key, name, actor)
+                            VALUES (?, ?, ?) ON CONFLICT(name_key) DO NOTHING""", (key, name, actor))
+    stored = db.execute("SELECT name FROM vendor_order_branches WHERE name_key=?", (key,)).fetchone()
+    return stored[0], result.rowcount == 1
 
 
 def positive(value, label):
@@ -172,16 +201,20 @@ def photo_defaults(db, draft):
     return dict(draft, rows=rows)
 
 
-def editable_order(raw, content=None, *, scan=False):
+def editable_order(raw, content=None, *, scan=False, db=None):
     """Validate edited rows; the raw chat stays in the browser."""
     pasted = content is None
     draft = json.loads(raw)
     if not isinstance(draft, dict) or (not scan and draft.get("confirmed") is not True):
         raise ValueError("발주 내용의 상품명과 수량을 확인해 주세요." if pasted else "사진의 상품명, 입수량, 박스 수를 확인해 주세요.")
     branch = text(draft.get("branch" if pasted else "vendor"))
-    if branch not in (TEXT_BRANCHES if pasted else (image.DART, image.LAB)):
-        raise ValueError("발주 업체를 선택해 주세요.")
-    vendor, rows = TEXT_BRANCHES[branch], draft.get("rows")
+    if branch in (TEXT_BRANCHES if pasted else (image.DART, image.LAB)):
+        vendor = TEXT_BRANCHES[branch]
+    elif pasted and db is not None and db.execute("SELECT 1 FROM vendor_order_branches WHERE name=?", (branch,)).fetchone():
+        vendor = branch
+    else:
+        raise ValueError("등록된 발주 업체를 선택해 주세요.")
+    rows = draft.get("rows")
     if not isinstance(rows, list) or not 1 <= len(rows) <= image.MAX_ROWS:
         raise ValueError(f"상품을 1~{image.MAX_ROWS}행으로 입력해 주세요.")
     lines, aliases = [], {}
@@ -235,11 +268,11 @@ def editable_order(raw, content=None, *, scan=False):
     return order
 
 
-def read_upload(upload, fields):
+def read_upload(upload, fields, db):
     if "text_order" in fields:
         if upload is not None or "image_order" in fields:
             raise ValueError("파일 또는 카카오톡 텍스트 중 하나만 선택해 주세요.")
-        return editable_order(str(fields["text_order"]), scan=fields["stage"] == "scan")
+        return editable_order(str(fields["text_order"]), scan=fields["stage"] == "scan", db=db)
     if not isinstance(upload, tuple):
         raise ValueError("업체 발주서를 선택해 주세요.")
     filename, content = upload

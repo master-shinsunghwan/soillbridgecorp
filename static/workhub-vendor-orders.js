@@ -69,6 +69,13 @@ export function vendorOrders({
   const textMode = source.querySelector("#voTextMode");
   const textInput = source.querySelector("#voTextInput");
   const branch = source.querySelector("#voBranchInput");
+  const branchOptions = source.querySelector("#voSavedBranches");
+  const branchSuggestions = source.querySelector("#voBranchSuggestions");
+  const addBranch = source.querySelector("#voAddBranch");
+  const branchEditor = source.querySelector("#voBranchEditor");
+  const newBranch = source.querySelector("#voNewBranch");
+  const saveBranch = source.querySelector("#voSaveBranch");
+  const branchStatus = source.querySelector("#voBranchStatus");
   const message = source.querySelector("#voText");
   const textOriginal = photo.querySelector("#voTextOriginal");
   const editText = photo.querySelector("#voEditText");
@@ -82,8 +89,77 @@ export function vendorOrders({
   let version, revision = 0, controls = [], timer, saving;
   const fmt = n => n.toLocaleString("ko-KR");
   const activeVendor = () => pasted ? textVendor : vendor.value;
+  const savedRule = data => Object.hasOwn(data.defaults || {}, activeVendor()) ? data.defaults[activeVendor()] : null;
+  let branchRevision = 0;
+
+  function branchNotice(text, error = false) {
+    branchStatus.textContent = text;
+    branchStatus.dataset.error = String(error);
+  }
+
+  function editBranch(open) {
+    branchEditor.hidden = branchEditor.disabled = !open;
+    addBranch.setAttribute("aria-expanded", String(open));
+    branch.disabled = addBranch.disabled = open;
+    newBranch.value = "";
+    branchNotice("");
+    if (open) newBranch.focus();
+  }
+
+  async function updateBranches(register = false) {
+    const name = newBranch.value.trim();
+    if (register && !name) {
+      branchNotice("업체명을 입력해 주세요.", true);
+      newBranch.focus();
+      return;
+    }
+    const token = ++branchRevision;
+    if (register) {
+      branchEditor.disabled = true;
+      branchNotice("업체 저장 중");
+    }
+    try {
+      const data = await request(register ? "add_branch" : "branches", {name});
+      if (token !== branchRevision) return;
+      const selected = data.branch || branch.value;
+      branchOptions.replaceChildren(...data.branches.map(s => new Option(s, s)));
+      branchOptions.hidden = !data.branches.length;
+      branch.value = selected;
+      if (data.suggestions) branchSuggestions.replaceChildren(...data.suggestions.map(s => new Option(s, s)));
+      if (register) {
+        editBranch(false);
+        branchNotice(data.created ? "업체를 추가하고 선택했습니다." : "이미 등록된 업체를 선택했습니다.");
+        branch.focus();
+      }
+    } catch (error) {
+      if (token !== branchRevision) return;
+      branchNotice(error.message, true);
+      if (register) {
+        branchEditor.disabled = false;
+        newBranch.focus();
+      }
+    }
+  }
+
+  branch.addEventListener("change", () => branchNotice(""));
+  addBranch.addEventListener("click", () => editBranch(true));
+  source.querySelector("#voCancelBranch").addEventListener("click", () => {
+    editBranch(false);
+    branch.focus();
+  });
+  saveBranch.addEventListener("click", () => updateBranches(true));
+  newBranch.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    saveBranch.click();
+  });
 
   function selectInput(isText) {
+    if (isText && !pasted) updateBranches();
+    if (!isText) {
+      branchRevision++;
+      editBranch(false);
+    }
     pasted = isText;
     fileMode.setAttribute("aria-pressed", String(!isText));
     textMode.setAttribute("aria-pressed", String(isText));
@@ -114,6 +190,11 @@ export function vendorOrders({
 
   function reset(active = false) {
     revision++;
+    branchRevision++;
+    editBranch(false);
+    branchOptions.replaceChildren();
+    branchOptions.hidden = true;
+    branchSuggestions.replaceChildren();
     clearTimeout(timer);
     dirty.clear();
     saving = null;
@@ -137,6 +218,7 @@ export function vendorOrders({
   }
 
   editText.addEventListener("click", () => {
+    draftOrder = null;
     photo.hidden = photo.disabled = true;
     photoBody.replaceChildren();
     source.hidden = false;
@@ -163,7 +245,7 @@ export function vendorOrders({
       const count = Number(r.cells[3].firstChild.value) || 0;
       if (unitOf(r) === "ea") pieces += count;
       if (unitOf(r) === "box") boxes += count;
-      const rule = data.defaults?.[activeVendor()];
+      const rule = savedRule(data);
       const pack = r.cells[2].firstChild.value;
       const mismatch = Boolean(rule && pack && Number(pack) !== rule.pack);
       const incomplete = pasted && Boolean(r.querySelector(":invalid"));
@@ -182,7 +264,7 @@ export function vendorOrders({
 
   function applyPhotoDefaults(row) {
     const data = photoData.get(row);
-    const rule = data.defaults?.[activeVendor()];
+    const rule = savedRule(data);
     const name = row.cells[1].firstChild;
     const pack = row.cells[2].firstChild;
     if (!name.dataset.edited) name.value = rule?.name || data.name || "";
@@ -265,8 +347,7 @@ export function vendorOrders({
         // Reviewed rows use the same numbering as Excel, including its header.
         const data = photoData.get(photoBody.rows[index - 2]);
         if (!data?.name) continue;
-        data.defaults ??= {};
-        data.defaults[activeVendor()] = {name: item.source, pack: item.saved};
+        data.defaults = {...data.defaults, [activeVendor()]: {name: item.source, pack: item.saved}};
       }
     }
   }
@@ -295,11 +376,14 @@ export function vendorOrders({
 
   async function request(stage, extra = {}) {
     const form = new FormData();
-    if (!pasted) form.append("file", fileInput.files[0]);
     form.append("stage", stage);
-    if (draftOrder) form.append(pasted ? "text_order" : "image_order", JSON.stringify(draftOrder));
-    if (version) form.append("version", version);
-    for (const [k, v] of Object.entries(extra)) form.append(k, JSON.stringify(v));
+    if (stage === "add_branch") form.append("name", extra.name);
+    else if (stage !== "branches") {
+      if (!pasted) form.append("file", fileInput.files[0]);
+      if (draftOrder) form.append(pasted ? "text_order" : "image_order", JSON.stringify(draftOrder));
+      if (version) form.append("version", version);
+      for (const [k, v] of Object.entries(extra)) form.append(k, JSON.stringify(v));
+    }
     const response = await fetch("/api/vendor-order", {method: "POST", body: form});
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
@@ -522,6 +606,10 @@ export function vendorOrders({
   }
 
   async function submit() {
+    if (pasted && !branchEditor.hidden) {
+      newBranch.focus();
+      throw new Error("업체 추가를 저장하거나 취소해 주세요.");
+    }
     const file = fileInput.files[0];
     if (!pasted && (!file || fileInput.files.length !== 1)) throw new Error("발주서 엑셀 또는 표 이미지 한 개를 선택해 주세요.");
     const token = revision;
@@ -565,7 +653,7 @@ export function vendorOrders({
         const data = photoData.get(r);
         const fields = Object.fromEntries([...r.querySelectorAll("input")].map(i => [i.dataset.key, i.value.trim()]));
         return {
-          recognized: data.name || "", read_pack: data.incoming || "", previous: data.defaults?.[activeVendor()] || null,
+          recognized: data.name || "", read_pack: data.incoming || "", previous: savedRule(data),
           name: fields.name, incoming: fields.incoming,
           ...(pasted ? {count: fields.boxes, unit: unitOf(r)} : {boxes: fields.boxes}),
         };

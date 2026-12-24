@@ -350,6 +350,48 @@ class VendorOrderTests(unittest.TestCase):
         self.call("export", **self.choice(preview, 12, decision="once"))
         self.assertEqual(self.rescan()["defaults"]["다트"]["pack"], 15)
 
+    def test_register_text_branch_once_and_limit_contact_suggestions(self):
+        self.fields = {}
+        self.assertTrue(self.call("add_branch", name="  ABC  본점 ")["created"])
+        self.assertEqual(self.call("add_branch", name="abc본점"),
+                         dict(branch="ABC 본점", created=False, branches=["ABC 본점"]))
+        self.assertEqual(self.call("add_branch", name="모드니 파주")["branch"], "모드니파주")
+        for name in ("", "모드니", "사:업", "업/체", "..", "＝1+1", "a\nb", "A"*61):
+            with self.assertRaises(ValueError):
+                self.call("add_branch", name=name)
+        with app.connect_db() as db:
+            db.execute("CREATE TABLE vendor_contacts(vendor_type TEXT,vendor_name TEXT,email TEXT)")
+            db.executemany("INSERT INTO vendor_contacts VALUES(?,?,?)",
+                           [("purchase", "매입처", "buy@example.org"), ("sales", "매출처", "sales@example.org")])
+        db.close()
+        self.assertEqual(self.call("branches"), dict(branches=["ABC 본점"], suggestions=[]))
+        result = app.vendor_order_form(dict(stage="branches"), dict(username="QA", permissions=["mail_send"]))
+        self.assertEqual(result, dict(branches=["ABC 본점"], suggestions=["매출처"]))
+
+    def test_custom_text_branch_keeps_own_pack_destination_and_export(self):
+        row = dict(name="테스트 냄비", unit="box", count="2")
+        self.fields = dict(text_order=json.dumps(dict(branch="가 지점", rows=[row], confirmed=True)))
+        with self.assertRaisesRegex(ValueError, "등록된"):
+            self.call("scan")
+        for branch, pack in (("가 지점", 12), ("나 지점", 8)):
+            self.call("add_branch", name=branch)
+            self.fields = dict(text_order=json.dumps(dict(branch=branch, rows=[row], confirmed=True)))
+            self.assertNotIn("defaults", self.call("scan")["rows"][0])
+            preview = self.call()
+            self.assertFalse(preview["destination"])
+            self.assertFalse(preview["items"][0]["saved"])
+            saved = self.call("pack", **self.choice(preview, pack))
+            self.details.update(buyer=branch, address=branch + " 주소")
+            _, data = self.call("export", **self.choice(saved, pack), save_destination="1")
+            with ZipFile(BytesIO(data)) as files:
+                form = load_workbook(BytesIO(files.read(f"발주모아_{branch}_20261215.xlsx"))).active
+                receipt = load_workbook(BytesIO(files.read(f"차량인수증_{branch}_20261215.xlsx"))).active
+                self.assertEqual(form["G7"].value, 2*pack)
+                self.assertEqual(receipt["G8"].value, f"{2*pack}EA")
+        self.fields = dict(text_order=json.dumps(dict(branch="가 지점", rows=[row], confirmed=True)))
+        self.assertEqual(self.call("scan")["rows"][0]["defaults"]["가 지점"]["pack"], 12)
+        self.assertEqual(self.call()["destination"]["address"], "가 지점 주소")
+
     def test_text_modni_and_invalid_drafts(self):
         self.call("pack", **self.choice(self.call(), 12))
         row = dict(name="테스트 냄비 28cm", unit="box", count="1")
@@ -390,8 +432,11 @@ class VendorOrderTests(unittest.TestCase):
                 fields = app.parse_multipart({"Content-Type": route.request.headers["content-type"],
                                               "Content-Length": len(data)}, BytesIO(data))
                 self.assertNotIn("file", fields)
-                self.assertNotIn("발신테스트", fields["text_order"])
-                stages.append(fields["stage"])
+                if fields["stage"] in ("branches", "add_branch"):
+                    self.assertNotIn("text_order", fields)
+                else:
+                    self.assertNotIn("발신테스트", fields["text_order"])
+                    stages.append(fields["stage"])
                 result = app.vendor_order_form(fields, {"username": "QA"})
                 if fields["stage"] == "export":
                     route.fulfill(content_type="application/zip", body=result[1])
@@ -454,9 +499,29 @@ class VendorOrderTests(unittest.TestCase):
             expect(page.locator("#voText")).to_have_value("")
             page.locator("#voText").fill("칼 3개")
             page.locator("#voBranchInput").select_option("다트")
+            page.locator("#voAddBranch").click()
+            page.locator("#voNewBranch").fill("취소할 업체")
+            page.locator("#voCancelBranch").click()
+            expect(page.locator("#voBranchInput")).to_have_value("다트")
+            page.locator("#voAddBranch").click()
+            page.locator("#voNewBranch").fill("신규 테스트점")
+            self.assertTrue(page.locator("#uploadForm").evaluate("el => el.scrollWidth <= el.clientWidth"))
+            page.locator("#voSaveBranch").click()
+            expect(page.locator("#voBranchInput")).to_have_value("신규 테스트점")
+            expect(page.locator("#voText")).to_have_value("칼 3개")
             submit.click()
             page.locator("#voEditText").click()
             expect(page.locator("#voText")).to_have_value("칼 3개")
+            expect(page.locator("#voBranchInput")).to_have_value("신규 테스트점")
+            page.locator("#closeModal").click()
+            page.locator('[data-order-execute="vendorOrder"]').click()
+            page.locator("#voTextMode").click()
+            page.locator("#voBranchInput").select_option("신규 테스트점")
+            page.locator("#voAddBranch").click()
+            page.locator("#voNewBranch").fill("신규테스트점")
+            page.locator("#voNewBranch").press("Enter")
+            expect(page.locator("#voBranchStatus")).to_contain_text("이미 등록된")
+            expect(page.locator("#voSavedBranches option")).to_have_count(1)
             page.locator("#closeModal").click()
             page.locator('[data-order-execute="invoice"]').click()
             expect(page.locator("#voSource")).to_be_hidden()

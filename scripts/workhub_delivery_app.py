@@ -12368,13 +12368,23 @@ HTML = r"""<!doctype html>
             <button type="button" aria-pressed="false" id="voTextMode"><i data-lucide="message-circle"></i>카카오톡 텍스트</button>
           </div>
           <fieldset id="voTextInput" disabled hidden>
-            <label>발주 업체
+            <label for="voBranchInput">발주 업체</label>
+            <div class="vo-branch-row">
               <select id="voBranchInput" required>
                 <option value="">업체 선택</option>
                 <option>다트</option><option>주식회사 식물연구소</option>
                 <option value="모드니파주">모드니 파주</option><option value="모드니일산">모드니 일산</option>
+                <optgroup id="voSavedBranches" label="추가 업체" hidden></optgroup>
               </select>
-            </label>
+              <button type="button" id="voAddBranch" aria-controls="voBranchEditor" aria-expanded="false"><i data-lucide="plus"></i>업체 추가</button>
+            </div>
+            <fieldset id="voBranchEditor" class="vo-branch-row" hidden disabled>
+              <input id="voNewBranch" list="voBranchSuggestions" aria-label="추가할 업체명" placeholder="업체명 또는 지점명" maxlength="60" autocomplete="off">
+              <datalist id="voBranchSuggestions"></datalist>
+              <button type="button" id="voSaveBranch">저장 후 선택</button>
+              <button type="button" id="voCancelBranch">취소</button>
+            </fieldset>
+            <div id="voBranchStatus" role="status"></div>
             <label for="voText">카카오톡 발주 내용</label>
             <textarea id="voText" required rows="7" placeholder="예) 스텐 찜솥 28cm (10입) 2박스&#10;     양면도마 대 3개"></textarea>
           </fieldset>
@@ -30766,14 +30776,24 @@ def order_pack_products():
 
 def vendor_order_form(fields, user):
     stage = fields.get("stage")
-    if stage not in ("scan", "preview", "pack", "export"):
+    if stage not in ("branches", "add_branch", "scan", "preview", "pack", "export"):
         raise ValueError("발주서 처리 단계를 확인해 주세요.")
-    order = workhub_vendor_order.read_upload(fields.get("file"), fields)
-    products = order_pack_products() if stage != "scan" else []
     db = connect_db()
     try:
+        if stage == "branches":
+            suggestions = []
+            if user_has_permission(user, "mail_send"):
+                suggestions = [row[0] for row in db.execute(
+                    "SELECT vendor_name FROM vendor_contacts WHERE vendor_type='sales' ORDER BY vendor_name")]
+            return {"branches": workhub_vendor_order.saved_branches(db), "suggestions": suggestions}
+        if stage == "add_branch":
+            name, created = workhub_vendor_order.add_branch(db, fields.get("name"), user["username"])
+            db.commit()
+            return {"branch": name, "created": created, "branches": workhub_vendor_order.saved_branches(db)}
+        order = workhub_vendor_order.read_upload(fields.get("file"), fields, db)
         if stage == "scan":
             return workhub_vendor_order.photo_defaults(db, order)
+        products = order_pack_products()
         editable_preview = stage == "preview" and order.get("editable")
         if stage != "preview" or editable_preview:
             db.execute("BEGIN IMMEDIATE")

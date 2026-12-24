@@ -475,7 +475,20 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #modal #voSource button svg { width: 16px; height: 16px; }
 #voTextInput { padding: 0; margin: 0; min-width: 0; border: 0; }
 #voTextInput label { display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-#modal #voBranchInput { width: 184px; min-width: 0; }
+#voTextInput .vo-branch-row {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 12px; min-width: 0; padding: 0; border: 0;
+}
+#modal #voBranchEditor[hidden] { display: none; }
+#modal #voBranchInput, #modal #voNewBranch { flex: 1; width: 100%; min-width: 0; }
+#modal #voSource .vo-branch-row button { flex: none; white-space: nowrap; }
+#modal #voSource #voAddBranch { color: var(--quote-blue); }
+#modal #voSource #voSaveBranch { background: var(--quote-blue); color: white; border-color: var(--quote-blue); }
+#voBranchStatus:not(:empty) { margin: 0 0 12px; font-size: 13px; color: var(--quote-blue); overflow-wrap: anywhere; }
+#voBranchStatus[data-error=true] { color: #b42318; }
+@media (max-width: 520px) {
+  #modal #voBranchEditor { flex-wrap: wrap; justify-content: flex-end; }
+  #modal #voNewBranch { flex-basis: 100%; }
+}
 #modal #voText { width: 100%; height: 185px; resize: vertical; line-height: 1.6; }
 #modal #voSource[hidden], #modal #voTextInput[hidden], #modal #voPhoto [hidden], #modal #voPhoto #voVendor[hidden] { display: none; }
 #voTextOriginal { margin: 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.8; }
