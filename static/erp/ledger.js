@@ -4183,7 +4183,10 @@ export function slipShortcut(e,directEntry=false,emptyCashBook=false){
   if(directEntry&&e.key==="Escape"&&!e.ctrlKey&&!e.altKey)return e.shiftKey&&!e.repeat?"closeEntry":"keepEntry";
   if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&(e.code==="KeyM"||e.key?.toLowerCase()==="m"))return "due";
   if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return directEntry&&emptyCashBook?"pickBook":"pickItem";
-  if(e.key==="F12"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&e.target?.type==="date")return "calendar";
+  if(e.key==="F12"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey){
+    if(e.target?.type==="date")return "calendar";
+    if(directEntry&&["sku","qty"].includes(e.target?.name))return "pickItem";
+  }
   if(e.key!=="Enter")return;
   if(e.shiftKey)return !e.ctrlKey&&!e.altKey?"focus":undefined;
   if(e.altKey)return "continue";
@@ -5994,7 +5997,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?
-          '<button type="button" id="findItem" aria-keyshortcuts="F2 F5" title="거래처 선택 후 품목 찾기 (F2 · F5)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
+          '<button type="button" id="findItem" aria-keyshortcuts="F2 F5 F12" title="품목 찾기 (F2 · F5 또는 품목·수량 칸에서 F12)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
       const reference=field("reference","전표번호")+(direct?
         '<label class="priceCheck autoReference"><input type="checkbox" data-auto-reference>빈칸이면 전표번호 자동 부여</label>':"");
       const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
@@ -6429,6 +6432,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(findItem){
           findItem.hidden=charge||!products.size;
           findItem.textContent=missing?"거래처 먼저 선택":"품목 찾기";
+          f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
         }
         f.qty.readOnly=charge;
         if(charge)f.sku.value="";
@@ -6751,6 +6755,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const book=form.elements.book;
     const action=slipShortcut(e,protectEntry,book&&!book.disabled&&!book.value);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
+    if(e.key==="F12"&&action==="pickItem"&&!form.querySelector("#findItem:not([hidden])"))return;
     if(action==="keepEntry"||action==="closeEntry"){
       e.preventDefault();
       if(action==="closeEntry"&&!writing)$("moneyClose").click();
