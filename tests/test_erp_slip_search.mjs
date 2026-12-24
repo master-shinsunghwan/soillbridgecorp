@@ -1,6 +1,16 @@
 import {componentNeeds} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {slipLineTable,slipColumns,slipPrintTitle} from "../static/erp/desktop.js";
+import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions} from "../static/erp/desktop.js";
+{
+  const defaults={count:"10",limit:"10",direction:null};
+  assert.deepEqual(itemSearchOptions(null),defaults);
+  for(const limit of ["0","09","10000","1e3","-40","21.5"])
+    assert.deepEqual(itemSearchOptions({count:"unknown",limit,direction:"other"}),defaults);
+  const valid={count:"custom",limit:"9999",direction:"out"};
+  assert.deepEqual(itemSearchOptions({...valid,code:"P-1",memo:"내역",ref:"B"}),valid);
+  assert.deepEqual(itemSearchOptions({count:"0",direction:""}),{...defaults,count:"0",direction:""});
+  console.log("PASS item search preferences allow only valid count and opt-in directions");
+}
 {
   const rows=[{code:"A",product:"팬",slip_note:"내부"},{code:"B",product:"팬"}];
   assert.equal(slipPrintTitle("trade",rows,3),"거래검색 결과 · 검색 3건 중 2건 출력");
