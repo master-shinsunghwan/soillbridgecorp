@@ -467,9 +467,9 @@ export function quickCashAmount(value){
   return Number(text.replaceAll(",",""));
 }
 
-// The native '+' and numeric descriptions depend on tax and account rules.
-// Only literal descriptions can be carried to a manual cash copy.
-export function quickCashEntry(value){
+// Numbers address the visible, one-based list for this cash direction only.
+// Tax shortcuts are kept separate from the saved text of a description.
+export function quickCashEntry(value,descriptions=[]){
   if(value.includes("+"))return {error:"번개입력에서는 + 기호로 세액을 계산할 수 없습니다."};
   const [raw,description,extra]=value.split("/");
   const price=quickCashAmount(raw);
@@ -478,7 +478,11 @@ export function quickCashEntry(value){
   const memo=description.trim();
   if(extra!==undefined||!memo||memo.length>160||memo.startsWith("?")||/[\x00-\x1f]/.test(description))
     return {error:"/ 뒤에 새 적요를 한 줄로 입력하세요. 최대 160자이며 /와 첫 글자 ?는 사용할 수 없습니다."};
-  if(/^\d+$/.test(memo))return {error:"적요 번호 대신 내용을 입력하거나 전표 검토에서 적요를 찾으세요."};
+  if(/^\d+$/.test(memo)){
+    const row=descriptions[Number(memo)-1];
+    if(!row?.body||row.retired)return {error:"목록에 없는 적요 번호입니다. 번호를 확인하거나 내용을 입력하세요."};
+    return {price,memo:row.body};
+  }
   return {price,memo};
 }
 
@@ -620,7 +624,7 @@ function reviewFavorites(readFavorites,cash,products,select,move){
 }
 
 // Store only a source ID. Resolve the voucher against this user's current ledger on every use.
-function quickTrade(actor,cash,source,lookup,choose,startNew,products){
+function quickTrade(actor,cash,source,lookup,choose,startNew,products,descriptions){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="quickTrade";
@@ -648,7 +652,9 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
       ${cash&&!source?`<label hidden>새 금액 (원)<input name="fastAmount" inputmode="numeric" placeholder="금액 입력" disabled></label>
         <button type="button" data-fast-memo hidden disabled>적요 입력</button>`:""}
       <button type="submit" class="primary">${source?"등록":"불러오기"}</button></form>
-    <p role="status"></p><div class="pickerList"></div>
+    <p role="status"></p>
+    ${cash&&!source?'<div data-fast-descriptions hidden><small></small><div class="pickerList"></div></div>':""}
+    <div class="pickerList" data-saved></div>
     <div class="buttons"><small>이 브라우저의 현재 계정에만 저장합니다.</small>
       ${source?"":'<button type="button" data-favorite-review aria-haspopup="dialog">즐겨찾기 확인</button>'}
       ${cash&&!source?'<button type="button" data-fast-toggle aria-pressed="false">번개입력</button>':""}
@@ -660,7 +666,8 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
   for(const button of buttons){
     button.onclick=()=>{modal.close();startNew(button.dataset.quickKind,day());};
   }
-  const list=modal.querySelector(".pickerList"),status=modal.querySelector("[role=status]");
+  const list=modal.querySelector("[data-saved]"),status=modal.querySelector("[role=status]");
+  const menu=modal.querySelector("[data-fast-descriptions]");
   const key=slot=>favoriteKey(actor,cash,slot);
   const fail=()=>{status.textContent="이 브라우저에서 즐겨찾기를 저장하거나 불러올 수 없습니다.";};
   const toggle=modal.querySelector("[data-fast-toggle]"),amount=form.elements.fastAmount;
@@ -688,15 +695,44 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
   }
   function clearPreview(){
     preview=null;
+    if(menu){menu.hidden=true;menu.querySelector(".pickerList").replaceChildren();}
     if(amount){amount.value="";amount.inputMode="numeric";amount.disabled=true;memoButton.disabled=true;}
+  }
+  function prepareDescriptions(kind){
+    const rows=matchingDescriptions(descriptions||[],kind,"");
+    preview.descriptions=rows;
+    menu.querySelector("small").textContent=kinds[kind]+" · 이 목록의 적요 번호를 입력하거나 선택하세요.";
+    const options=menu.querySelector(".pickerList");
+    rows.forEach(({name,body},i)=>{
+      const button=document.createElement("button");
+      button.type="button";
+      button.dataset.fastDescription=String(i+1);
+      button.textContent=`${i+1}. ${name} · ${body}`;
+      button.onclick=()=>{
+        const raw=amount.value.split("/")[0].trim();
+        if(preview?.descriptions!==rows||!quickCashAmount(raw))return;
+        amount.value=raw+"/"+(i+1);
+        previewAmount();
+        amount.focus();
+      };
+      options.append(button);
+    });
   }
   function previewAmount(){
     if(!preview)return;
-    const next=quickCashEntry(amount.value);
-    const withMemo=amount.value.includes("/");
+    const next=quickCashEntry(amount.value,preview.descriptions);
+    const [raw,memo,extra]=amount.value.split("/"),withMemo=memo!==undefined;
+    menu.hidden=!withMemo||extra!==undefined||!preview.descriptions.length||!quickCashAmount(raw);
+    if(!menu.hidden){
+      const active=next.price&&/^\d+$/.test(memo.trim())?Number(memo):0;
+      for(const button of menu.querySelectorAll("[data-fast-description]"))
+        button.setAttribute("aria-current",String(Number(button.dataset.fastDescription)===active));
+    }
     memoButton.disabled=withMemo||!next.price;
     amount.inputMode=withMemo?"text":"numeric";
-    const message=!amount.value?"새 금액을 입력하세요.":next.error||
+    const message=!amount.value?"새 금액을 입력하세요.":
+      !menu.hidden&&!memo.trim()?
+      "적요 내용을 입력하거나 아래에서 선택하세요.":next.error||
       "새 금액 "+money(next.price)+"원"+(next.memo?" · 새 적요 "+next.memo:"");
     status.textContent=preview.label+" · "+message;
   }
@@ -717,6 +753,7 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
       preview={slot,id,label:slot+"번 · 원전표 "+label(row)};
       if(!fast){status.textContent=preview.label;return;}
       amount.disabled=false;
+      prepareDescriptions(row.kind);
       previewAmount();
       // Keep 12 editable when e.g. 123 is also a registered favorite.
       const longer=input.value.length===2&&slot.length===2&&
@@ -738,7 +775,7 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
       fast=!fast;
       toggle.setAttribute("aria-pressed",String(fast));
       toggle.textContent=fast?"메뉴보기":"번개입력";
-      hint.textContent=fast?"한 자리 번호는 01처럼 쓰거나 숫자 뒤에 Enter를 누르세요. 금액만 쓰면 원래 적요를 유지합니다. 적요를 바꾸려면 12000/택배비처럼 입력하세요.":menuHint;
+      hint.textContent=fast?"한 자리 번호는 01처럼 쓰거나 숫자 뒤에 Enter를 누르세요. 금액만 쓰면 원래 적요가 유지됩니다. 새 적요는 12000/택배비 또는 12000/2처럼 현재 목록의 번호로 입력하세요.":menuHint;
       modal.querySelector(".quickKinds").hidden=fast;
       insert.hidden=fast;
       insert.nextElementSibling.hidden=!fast;
@@ -838,7 +875,7 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
       if(!source){
         if(!preview||preview.slot!==slot){previewSlot(false);return;}
         if(!fast)return pick(slot,preview.id);
-        const value=quickCashEntry(amount.value);
+        const value=quickCashEntry(amount.value,preview.descriptions);
         if(value.error){previewAmount();amount.focus();return;}
         return pick(slot,preview.id,value);
       }
@@ -5060,7 +5097,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
       return quickTrade(db.actor,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
         (row,quickDay,fastEntry)=>openForm("copySlip",{favorite:row,quickDay,fastEntry}),
-        (kind,quickDay)=>openForm(kind,{quickDay}),products);
+        (kind,quickDay)=>openForm(kind,{quickDay}),products,db.finance.slipDescriptions);
     }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);

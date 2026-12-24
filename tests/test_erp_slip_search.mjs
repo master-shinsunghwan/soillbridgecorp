@@ -780,7 +780,24 @@ import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateL
     assert.ok(result.error,value);
     assert.equal(result.price,undefined);
   }
-  console.log("PASS lightning entry accepts a new literal memo without silently applying tax or an account index");
+  console.log("PASS lightning entry accepts a new literal memo without silently applying tax or an unknown index");
+}
+{
+  const library=[
+    {kind:"expense",name:"Z",body:"포장/택배 + 부자재",retired:false},
+    {kind:"expense",name:"A",body:"출장 교통비",retired:false},
+    {kind:"expense",name:"B",body:"폐기",retired:true},
+    {kind:"income",name:"A",body:"정기 입금",retired:false}
+  ];
+  const expenses=matchingDescriptions(library,"expense","");
+  assert.deepEqual(quickCashEntry("7,100/01",expenses),{price:7100,memo:"출장 교통비"});
+  assert.deepEqual(quickCashEntry("7100/2",expenses),{price:7100,memo:"포장/택배 + 부자재"});
+  assert.deepEqual(quickCashEntry("7100/1",matchingDescriptions(library,"income","")),{price:7100,memo:"정기 입금"});
+  assert.deepEqual(quickCashEntry("7100/수기",expenses),{price:7100,memo:"수기"});
+  for(const value of ["7100/0","7100/3","7100/2/1","7100+/2","7100/9999999999999999999"])
+    assert.ok(quickCashEntry(value,expenses).error);
+  assert.ok(quickCashEntry("7100/1",[library[2]]).error);
+  console.log("PASS lightning memo numbers resolve against the displayed active cash descriptions only");
 }
 {
   const today="2026-03-31";

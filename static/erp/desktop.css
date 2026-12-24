@@ -1163,6 +1163,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #quickTrade .quickKinds[hidden],#quickTrade .pickerFields label[hidden]{display:none}
 #quickTrade .quickCash{display:grid;grid-template-columns:minmax(100px,1fr) minmax(120px,1.5fr) auto auto;gap:8px}
 #quickTrade [data-fast-memo][hidden]{display:none}
+#quickTrade [data-fast-descriptions] small{display:block;padding:8px 12px;color:var(--green)}
+#quickTrade [data-fast-descriptions] .pickerList{max-height:22dvh;border-block:1px solid var(--line)}
+#quickTrade [data-fast-descriptions] button:is(:hover,:focus-visible){background:var(--selected)}
 #quickTrade .quickCash input[name=fastAmount]{text-align:right}
 #quickTrade .quickCash input[inputmode=text]{text-align:left}
 #quickTrade [data-fast-toggle]{color:var(--green);border-color:var(--green)}
@@ -1192,7 +1195,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #quickTrade .quickKinds{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 #quickTrade .pickerList>div{display:grid;grid-template-columns:minmax(0,1fr) 65px}
-#quickTrade .pickerList button:last-child{justify-content:center;color:var(--green)}
+#quickTrade [data-saved] button:last-child{justify-content:center;color:var(--green)}
+#quickTrade [data-fast-descriptions] button[aria-current=true]{background:var(--selected);color:var(--green);font-weight:600}
 #quickTrade p{overflow-wrap:anywhere;line-height:1.6}
 #quickTrade .buttons small{flex:1;color:var(--muted)}
 #moneyFields #originalInfo{overflow-wrap:anywhere;line-height:1.55}
