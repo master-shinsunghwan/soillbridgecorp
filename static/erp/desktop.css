@@ -535,6 +535,23 @@
 #tradePreview.movementReport .buttons>div{grid-column:span 2}
 #tradePreview.orderReport .buttons>div{grid-column:1/-1}
 #tradePreview.orderReport [role=status]{color:var(--green);overflow-wrap:anywhere}
+#tradePreview.orderHistory{width:min(1300px,96vw)}
+#tradePreview.orderHistory h2{margin:0}
+#tradePreview.orderHistory p{overflow-wrap:anywhere}
+#tradePreview.orderHistory [data-order]{font-size:15px;color:var(--green);font-weight:600}
+#tradePreview.orderHistory [role=status]{font-size:13px;color:var(--muted)}
+#tradePreview.orderHistory tr :is(td,th):nth-child(n+6){white-space:normal;text-align:left;overflow-wrap:anywhere}
+#tradePreview.orderHistory tr[data-kind=ledger]{background:var(--soft)}
+#tradePreview.orderHistory td button{max-width:100%;padding:3px 6px;color:var(--green);white-space:normal;overflow-wrap:anywhere;text-decoration:underline}
+@media screen and (max-width:760px){
+ #tradePreview.orderHistory .buttons label{grid-column:1/-1}
+ #tradePreview.orderHistory tr td:is(:first-child,:nth-child(3),:nth-child(n+6)){grid-column:1/-1}
+ #tradePreview.orderHistory tr td:nth-child(3){grid-row:2}
+ #tradePreview.orderHistory td button{min-height:38px}
+}
+@media print{
+ #tradePreview.orderHistory td button{color:black;background:white;border:0;text-decoration:none;padding:0;font-size:9pt}
+}
 #tradePreview.voucherReview{width:min(1440px,96vw)}
 #tradePreview.voucherReview h2{margin:0}
 #tradePreview.voucherReview [role=status]{font-weight:600;color:var(--green)}

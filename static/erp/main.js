@@ -356,7 +356,7 @@ function detail(r) {
     desc=info(`${r.line_ref}　·　${r.party}　·　${r.component_note|| (r.hold_id?"홀딩에서 전환":"일반 예약")}　·　미출고 ${r.remaining}　·　반품 가능 ${r.shipped-r.returned}`);
     if(r.balju_order)desc+=info("발주모아 주문번호 "+r.balju_order);
     desc+=info("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r)+" · "+orderStatus(r));
-    actions+=button("수주서 인쇄","data-order-slip");
+    actions+=button("처리 이력","data-order-history")+button("수주서 인쇄","data-order-slip");
     if(can("reserve"))actions+=button("자료복사","data-copy-order");
     if(r.remaining)actions+=command("order_due");
     if(r.component_id){
@@ -728,6 +728,97 @@ function recalculateStock(code){
   modal.onclose=()=>modal.remove();
   modal.showModal();
   calculate();
+}
+
+function orderHistory(row){
+  if(!db.permissions.includes("erp_view")||document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  const actor=db.actor;
+  modal.id="tradePreview";
+  modal.className="ioReport orderHistory";
+  modal.setAttribute("aria-label","주문 처리 이력");
+  modal.innerHTML=`<h2>주문 처리 이력</h2><div class="buttons">
+    <label>처리 구분<select name="kind"><option value="">전체 이력</option>
+      <option value="reserve">예약</option><option value="due">출고요망일 변경</option>
+      <option value="ship">출고 확정</option><option value="cancel">예약 취소</option><option value="return">반품 입고</option>
+    </select></label>
+    <label>결과 검색<input type="search" name="query" placeholder="품목 · 날짜 · 처리 내용"></label>
+    <div><button data-again>다시 조회</button><button data-print disabled>인쇄</button><button data-exit>닫기</button></div>
+    </div>
+    <section><p data-order></p><p data-dates></p><p role="status"></p><div data-results></div></section>`;
+  document.body.append(modal);
+  const find=q=>modal.querySelector(q);
+  const kind=find("[name=kind]"),query=find("[name=query]"),results=find("[data-results]");
+  const status=find("[role=status]"),print=find("[data-print]"),again=find("[data-again]");
+  const when=value=>new Date(new Date(value).getTime()+32400000).toISOString().slice(0,19).replace("T"," ");
+  let report=null;
+  function render(){
+    if(!report)return;
+    const term=query.value.trim().toLowerCase();
+    const headers=["처리 일시 (한국)","구분","품목코드 · 품목명","수량","실재고 증감","처리 내용"];
+    if(report.finance)headers.push("전표번호");
+    const rows=[],events=[];
+    for(const e of report.events){
+      if(kind.value&&e.kind!==kind.value)continue;
+      const record=[when(e.at),e.label,[e.code,e.name].filter(Boolean).join(" · "),
+        e.quantity==null?"":fmt(e.quantity)+e.unit,e.delta==null?"":(e.delta>0?"+":"")+fmt(e.delta),e.detail];
+      if(report.finance)record.push(e.reference||"");
+      if(!record.join(" ").toLowerCase().includes(term))continue;
+      rows.push(record);events.push(e);
+    }
+    status.textContent=[kind.selectedOptions[0].text,term&&"검색 "+query.value.trim(),`${fmt(rows.length)}건 / 전체 ${fmt(report.events.length)}건`,
+      report.finance?"배정 여부는 현재 기준 · 초안 포함":"물류 이력 기준"].filter(Boolean).join("　·　");
+    print.disabled=!rows.length;
+    if(!rows.length){results.textContent="조건에 맞는 이력이 없습니다.";return;}
+    results.innerHTML=table(headers,rows);
+    results.querySelectorAll("tbody tr").forEach((tr,i)=>{
+      const event=events[i];
+      for(const cell of tr.cells)cell.dataset.label=headers[cell.cellIndex];
+      tr.dataset.kind=event.kind;
+      if(report.finance&&event.entry){
+        const link=document.createElement("button");
+        link.type="button";
+        link.textContent=event.reference;
+        link.setAttribute("aria-label",event.reference+" 전표 이력");
+        link.onclick=()=>showEntryHistory(db,api,event.entry);
+        tr.cells[6].replaceChildren(link);
+      }
+    });
+  }
+  async function load(){
+    if(again.disabled)return;
+    report=null;
+    again.disabled=print.disabled=true;
+    results.replaceChildren();
+    find("[data-order]").textContent=find("[data-dates]").textContent="";
+    status.textContent="주문 처리 이력을 확인하고 있습니다.";
+    try{
+      const data=await api({op:"order_history",actor,order:row.id});
+      if(!modal.open)return;
+      const financeOption=kind.querySelector('[value="ledger"]');
+      if(data.finance&&!financeOption)kind.add(new Option("전표 처리","ledger"));
+      if(!data.finance&&financeOption){kind.value="";financeOption.remove();}
+      query.placeholder=data.finance?"품목 · 날짜 · 전표번호":"품목 · 날짜 · 처리 내용";
+      report=data;
+      find("[data-order]").textContent=[data.line,data.party+" ("+data.partyCode+")",data.warehouse,
+        data.parent&&data.parent+" · 전체 구성품","출고요망일 "+(data.shipBy||"미지정")].filter(Boolean).join("　/　");
+      const last=(kind,label)=>{
+        const match=data.events.filter(e=>e.kind===kind).at(-1);
+        return match?label+" "+when(match.at).slice(0,10):"";
+      };
+      find("[data-dates]").textContent=[last("reserve","예약"),last("ship","최근 출고"),last("cancel","최근 예약 취소"),
+        last("return","최근 회수"),last("ledger","최근 전표 처리")].filter(Boolean).join("　·　");
+      render();
+    }catch(err){status.textContent=err.message;}
+    finally{again.disabled=false;}
+  }
+  kind.onchange=query.oninput=render;
+  print.onclick=()=>window.print();
+  again.onclick=load;
+  find("[data-exit]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  modal.showModal();
+  load();
 }
 
 function reviewOrderVouchers(v){
@@ -1425,6 +1516,7 @@ document.addEventListener("click",e=>{
   if(d.opening&&stockView()&&selected?.id===d.opening)return openingDialog(db,api,d.opening,refresh,escapeHTML);
   if(d.importOrders!==undefined&&active==="orders"&&can("reserve"))orderImport(db,view().warehouse,refresh);
   if(d.orderSlip!==undefined&&active==="orders"&&selected)return orderSlip(selected);
+  if(d.orderHistory!==undefined&&active==="orders"&&selected)return orderHistory(selected);
   if(d.copyOrder!==undefined&&active==="orders"&&selected&&can("reserve")){
     return copyOrder(db,selected,api,refresh,line=>{
       go("orders",line);

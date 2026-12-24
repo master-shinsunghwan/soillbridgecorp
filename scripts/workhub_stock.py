@@ -629,12 +629,8 @@ def order_report(db, data):
             "parties": len({row[2] for row in rows}), "lines": len({(row[2], row[5]) for row in rows})}
 
 
-def order_slip(db, data):
-    """Render only the selected reservation or its exact source order for this party."""
-    selected = ident(data, "order")
-    scope, mode, display = (text(data, key) for key in ("scope", "mode", "display"))
-    if scope not in ("line", "source") or mode not in ("original", "parts") or display not in ("qty", "hidden"):
-        raise Invalid("수주서 출력 조건을 확인하세요.")
+def related_order_rows(db, selected, scope):
+    """Find the original set children even if the recipe has changed since reservation."""
     anchor = get(db, f"SELECT party_id,balju_order,component_id FROM ({ORDER_ROWS_SQL}) r WHERE id=%s", (selected,))
     if scope == "source" and not anchor["balju_order"]:
         raise Invalid("발주모아 주문번호가 있는 예약만 묶어서 출력할 수 있습니다.")
@@ -646,7 +642,90 @@ def order_slip(db, data):
         ORDER BY coalesce(r.component_line,r.line_ref),s.code,r.id LIMIT 2001""",
         (anchor["party_id"], key)).fetchall()
     if not records or len(records) > 2000:
-        raise Invalid("수주서는 1~2,000행까지 출력할 수 있습니다. 선택한 주문행을 확인하세요.")
+        raise Invalid("주문은 1~2,000행까지 조회할 수 있습니다. 선택한 주문행을 확인하세요.")
+    return records
+
+
+def order_history(db, data, *, finance=False):
+    selected = ident(data, "order")
+    orders = related_order_rows(db, selected, "line")
+    first = orders[0]
+    anchor = first["component_id"] or selected
+    line = first["component_line"] or first["line_ref"]
+    items = {r["id"]: r for r in orders}
+    events, physical, assigned = [], {}, {}
+    labels = {"reserve": "예약", "ship": "출고 확정", "cancel": "예약 취소", "return": "반품 입고"}
+    moves = db.execute("""SELECT a.created_at,a.operation,m.action_id,m.reservation_id,m.quantity,m.delta,
+                m.hold_id,coalesce(parent.payload->>'shipBy',a.payload->>'shipBy','') AS initial_due
+        FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id
+        LEFT JOIN erp.action parent ON parent.id=%s AND parent.operation='reserve_components'
+        WHERE m.reservation_id=ANY(%s::uuid[]) AND a.operation IN ('reserve','ship','cancel','return')
+        ORDER BY a.created_at,m.action_id""", (anchor,list(items))).fetchall()
+    for m in moves:
+        r = items[m["reservation_id"]]
+        op = m["operation"]
+        detail = ""
+        if op == "reserve":
+            detail = ("홀딩 전환 · " if m["hold_id"] else "") + "출고요망일 " + (m["initial_due"] or "미지정")
+        elif op == "return":
+            detail = "입고 시 검수 대기"
+        event = dict(at=m["created_at"], kind=op, label=labels[op], code=r["code"], name=r["name"],
+                     quantity=m["quantity"], unit=r["unit"], delta=m["delta"], detail=detail)
+        events.append(event)
+        if op in ("ship","return"):
+            physical[m["action_id"]] = event
+    for change in db.execute("""SELECT created_at,payload->>'shipBy' AS due FROM erp.action
+        WHERE operation='order_due' AND payload->>'anchor'=%s ORDER BY created_at,id""", (str(anchor),)):
+        events.append(dict(at=change["created_at"],kind="due",label="출고요망일 변경",
+                           detail=change["due"] or "일정 해제"))
+
+    # Permission is supplied by the HTTP handler, never by a report parameter.
+    if finance:
+        source_sale = False
+        entries = db.execute("""SELECT e.id,e.reference,e.kind,e.trade_date,e.quantity,e.movement_id,e.state,
+                       e.reversed_on,a.created_at,d.created_at AS decided,r.created_at AS reversed_at
+            FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+            LEFT JOIN erp.action d ON d.id=e.decision_id LEFT JOIN erp.action r ON r.id=e.reversal_id
+            WHERE e.party_id=%s AND e.kind IN ('sale','sale_return') AND
+                (e.movement_id=ANY(%s::uuid[]) OR (e.movement_id IS NULL AND e.kind='sale'
+                 AND e.balju_order=%s AND e.balju_line=%s))
+            ORDER BY a.created_at,e.serial""", (first["party_id"], list(physical), first["balju_order"], line))
+        for e in entries:
+            move = physical.get(e["movement_id"])
+            if not e["reversed_at"] and e["state"] in ("posted","draft"):
+                if move:
+                    assigned[e["movement_id"]] = assigned.get(e["movement_id"],0) + e["quantity"]
+                else:
+                    source_sale = True
+            title = "매출" if e["kind"]=="sale" else "반품 감액"
+            common = dict(kind="ledger", code=move["code"] if move else "", name=move["name"] if move else "발주모아 원주문",
+                          reference=e["reference"], entry=e["id"] if e["state"]!="discarded" else None)
+            date = f"거래일 {e['trade_date']}"
+            events.append(dict(**common, at=e["created_at"], label=title+" 등록", detail=date))
+            if e["decided"]:
+                decision = "초안 폐기" if e["state"]=="discarded" else "확정"
+                events.append(dict(**common, at=e["decided"], label=title+" "+decision, detail=date))
+            if e["reversed_at"]:
+                events.append(dict(**common, at=e["reversed_at"], label=title+" 취소", detail=f"취소일 {e['reversed_on']}"))
+        for key,event in physical.items():
+            free = event["quantity"] - assigned.get(key,0)
+            if free and event["kind"]=="ship" and source_sale:
+                status = "발주모아 매출 있음 · 연결 확인"
+            else:
+                status = f"전표 미배정 {free}{event['unit']}" if free else "전표 배정됨"
+            event["detail"] = " · ".join(filter(None,[event["detail"],status]))
+    return dict(line=line, party=first["party"], partyCode=first["party_code"], warehouse=first["warehouse"],
+                parent=first["parent_name"], shipBy=first["ship_by"], finance=finance,
+                events=sorted(events,key=lambda e:e["at"]))
+
+
+def order_slip(db, data):
+    """Render only the selected reservation or its exact source order for this party."""
+    selected = ident(data, "order")
+    scope, mode, display = (text(data, key) for key in ("scope", "mode", "display"))
+    if scope not in ("line", "source") or mode not in ("original", "parts") or display not in ("qty", "hidden"):
+        raise Invalid("수주서 출력 조건을 확인하세요.")
+    records = related_order_rows(db, selected, scope)
     parts = mode == "parts"
     title = "수주서 · 구성품별" if parts else "수주서"
     headers = ["예약 등록일", "출고요망일", "거래처코드", "거래처명", "주문번호", "주문행"]
@@ -696,7 +775,7 @@ def order_slip(db, data):
             raise Invalid("수주서 내용이 변경되었습니다. 다시 조회하세요.")
         return movement_sheet(title, headers, widths, rows)
     return {"title": title, "headers": headers, "rows": rows, "revision": revision,
-            "party": records[0]["party"], "partyCode": records[0]["party_code"], "source": anchor["balju_order"]}
+            "party": records[0]["party"], "partyCode": records[0]["party_code"], "source": records[0]["balju_order"]}
 
 
 def movement_report(db, data):
@@ -778,7 +857,9 @@ def warehouse_report(db, data):
     return {"stock": selected, "names": list(order), "revision": revision, "asOf": state["asOf"]}
 
 
-def read(db, data, staff):
+def read(db, data, staff, *, finance=False):
+    if data["op"] == "order_history":
+        return order_history(db, data, finance=finance)
     if data["op"] == "stock_recalculate":
         return stock_recalculate(db, data)
     if data["op"] in ("warehouse_report", "warehouse_xlsx"):

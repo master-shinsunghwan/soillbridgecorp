@@ -471,6 +471,47 @@ class Inventory(unittest.TestCase):
             self.assertEqual(report(basis="due",scope=scope)["rows"][0][-5:],[8,4,4,2,0])
         self.quantity(98,0,2,94)  # Returned stock stays blocked pending inspection.
 
+    def test_order_history(self):
+        import workhub_stock
+        order, _ = self.reserve()
+        def history(finance=False, **params):
+            with erp.connect() as db:
+                data = dict(op="order_history", order=order, finance=True, permissions=["erp_finance_view"])
+                return workhub_stock.read(db, dict(data,**params), None, finance=finance)
+
+        self.assertIn("홀딩 전환",history()["events"][0]["detail"])
+        with self.assertRaises(erp.Invalid):
+            history(order=str(uuid4()))
+        self.write("order_due",order=order,anchor=order,version="",shipBy="2027-02-09")
+        ship = str(uuid4())
+        self.write("ship",order=order,stock=self.stock,qty=12,request=ship)
+        self.write("cancel",order=order,stock=self.stock,qty=8)
+        self.write("return",order=order,stock=self.stock,qty=3,note="회수")
+        with erp.connect() as db:
+            m = db.execute("SELECT * FROM erp.fulfilment WHERE action_id=%s",(ship,)).fetchone()
+        src = dict(movement=ship, sku=str(m["sku_id"]), date=str(m["moved_on"]))
+        draft = self.entry("sale",False,**src)
+        self.assertEqual(history(True)["events"][-1]["label"],"매출 등록")
+        self.write("discard",entry=draft)
+        sale = self.entry("sale",**src)
+        stock = history()
+        self.assertFalse(stock["finance"])
+        self.assertEqual([e["kind"] for e in stock["events"]],["reserve","due","ship","cancel","return"])
+        self.assertEqual([e.get("delta") for e in stock["events"]],[0,None,-12,0,3])
+        self.assertNotIn("전표",str(stock))
+        self.assertNotIn("reference",str(stock))
+        posted = history(True)
+        self.assertEqual(posted["shipBy"],"2027-02-09")
+        self.assertEqual(posted["events"][2]["detail"],"전표 배정됨")
+        self.assertIn("미배정 3개",posted["events"][4]["detail"])
+        self.assertEqual([e["label"] for e in posted["events"][-4:]],["매출 등록","매출 초안 폐기","매출 등록","매출 확정"])
+        self.assertIsNone(posted["events"][-3]["entry"])
+        self.write("reverse",entry=sale,date=src["date"],reason="정정")
+        reversed_history = history(True)
+        self.assertEqual(reversed_history["events"][-1]["label"],"매출 취소")
+        self.assertIn("미배정 12개",reversed_history["events"][2]["detail"])
+        self.assertEqual(stock,history())
+
     def test_order_slip(self):
         import workhub_stock
         from io import BytesIO
@@ -576,6 +617,10 @@ class Inventory(unittest.TestCase):
             self.assertEqual(slip["rows"][0][5:],[self.code,self.code.upper()+"K","K","세트","접수",4])
             pieces = workhub_stock.read(db,dict(q,mode="parts"),None)
             self.assertEqual([r[-1] for r in pieces["rows"]],[8,12])
+            timeline = workhub_stock.read(db,dict(op="order_history",order=edit["order"]),None)
+            self.assertEqual(timeline["parent"],"K")
+            self.assertEqual(sorted(e["quantity"] for e in timeline["events"] if e["kind"]=="reserve"),[8,12])
+            self.assertEqual([e["detail"] for e in timeline["events"] if e["kind"]=="due"],["2027-01-14"])
         def data(action,qty=1):
             return dict(action=action,group=group,qty=qty,version=rows()[other]["component_version"],
                         confirmed=True,note="실물 확인")
@@ -1060,6 +1105,12 @@ class Inventory(unittest.TestCase):
             sku = str(db.execute("SELECT sku_id FROM erp.stock_key WHERE id=%s",(parent,)).fetchone()["sku_id"])
         self.entry("sale",False,party=party,sku=sku,qty=3,tax=0,date=str(movement["moved_on"]),
                    baljuLine=self.code,baljuOrder=kit["order"],baljuAmount=30000)
+        import workhub_stock
+        with erp.connect() as db:
+            timeline = workhub_stock.order_history(db,dict(order=str(original["id"])),finance=True)
+        self.assertEqual([e["name"] for e in timeline["events"] if e["kind"]=="ledger"],["발주모아 원주문"])
+        self.assertEqual([e["detail"] for e in timeline["events"] if e["kind"]=="ship"],
+                         ["발주모아 매출 있음 · 연결 확인"]*2)
         with self.assertRaisesRegex(erp.Invalid,"발주모아 매출"):
             self.entry("sale",False,party=party,sku=str(movement["sku_id"]),qty=3,tax=0,
                        date=str(movement["moved_on"]),movement=str(movement["action_id"]))
