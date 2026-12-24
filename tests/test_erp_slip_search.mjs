@@ -252,7 +252,7 @@ import {statementEmailCheck} from "../static/erp/documents.js";
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerPrintPhones,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
 {
   const desc=(mode,item="팬",memo="시연",missing="")=>ledgerDescription(mode,item,memo,missing);
   assert.equal(desc("fallback"),"팬");
@@ -286,6 +286,24 @@ import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerPrintPhon
     await assert.rejects(ledgerPrintPhones(new Map([["id0","code0"]]),3,async()=>bad,()=>true));
   }
   console.log("PASS print phone batches match both party ID and code, stop on stale results, omit unrelated fields");
+  const addressApi=async({actor,op,parties})=>{
+    assert.equal(actor,3);
+    assert.equal(op,"ledger_addresses");
+    requests.push(parties.length);
+    return Object.fromEntries([...parties].reverse().map(id=>[id,{
+      code:targets.get(id),address:"주소 "+id,postal:"01234",phone:"금지"
+    }]));
+  };
+  requests.length=0;
+  const addresses=await ledgerPrintAddresses(targets,3,addressApi,()=>true);
+  assert.deepEqual(requests,[100,1]);
+  assert.deepEqual([...addresses.keys()],[...targets.keys()]);
+  assert.deepEqual(addresses.get("id100"),{postal:"01234",address:"주소 id100"});
+  assert.equal(await ledgerPrintAddresses(targets,3,addressApi,()=>false),null);
+  for(const bad of [{},{id0:{code:"code1",address:"주소",postal:""}},{id0:{code:"code0",address:123,postal:""}}]){
+    await assert.rejects(ledgerPrintAddresses(new Map([["id0","code0"]]),3,async()=>bad,()=>true));
+  }
+  console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
 import {statementPrintOptions} from "../static/erp/reports.js";
@@ -892,6 +910,9 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
     {party_id:"a",kind:"receipt",book_id:"k",cash:-40,ar:40,ap:0,gross:40,factor:-1,effective_on:"2026-01-03"}];
   assert.deepEqual(labelPages(14,3,false),[{skip:13,count:1},{skip:0,count:2}]);
   assert.deepEqual(labelPages(15,16,true),[{skip:14,count:1},{skip:0,count:15}]);
+  assert.deepEqual(labelPages(14,2,false,2),[{skip:13,count:1},{skip:0,count:3}]);
+  assert.deepEqual(labelPages(1,1,true,0),[]);
+  assert.equal(labelPages(5,2,true,101).reduce((n,p)=>n+p.count,0),202);
   for(const [start,copies] of [[15,1],[1,0],[0,1],[1,101],[NaN,1],[1,1.2]]){
     assert.deepEqual(labelPages(start,copies,false),[]);
   }
@@ -902,6 +923,21 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
     assert.ok(pages.every(p=>p.count>0&&p.skip+p.count<=(wide?15:14)));
   }
   console.log("PASS party label start position, copies and page boundaries");
+  const paper={paperW:210,paperH:297,cellW:95,cellH:39,left:10,top:10,font:9};
+  assert.deepEqual(labelLayout(paper,false),{cols:2,rows:7,size:14});
+  assert.deepEqual(labelLayout(paper,true),{cols:1,rows:1,size:1});
+  assert.equal(labelLayout({...paper,cellW:100.1},false).size,7);
+  assert.equal(labelLayout({...paper,cellW:66.6},false).cols,3);
+  assert.equal(labelLayout({...paper,font:6},true).size,1);
+  assert.equal(labelLayout({...paper,font:12},true).size,1);
+  for(const bad of [{paperW:0},{paperH:NaN},{cellW:0},{cellH:12.25},{cellW:201},{cellH:288},
+    {left:-1},{top:300},{font:13},{font:5},{font:8.5},{paperW:1001}]){
+    assert.equal(labelLayout({...paper,...bad},false),null);
+  }
+  assert.deepEqual(labelPages(1,2,false,2,1),Array(4).fill({skip:0,count:1}));
+  assert.deepEqual(labelPages(4,2,false,2,4),[{skip:3,count:1},{skip:0,count:3}]);
+  assert.deepEqual(labelPages(5,2,false,2,4),[]);
+  console.log("PASS metric sheet measurements, envelope page breaks, print bounds and font sizes");
   const sameName=["a","b","a","c","b"].map((party_id,i)=>({party_id,party:"유통",i}));
   assert.deepEqual(partyLedgerGroups(sameName,new Set(["b","a"])).map(a=>a.map(r=>r.i)),[[0,2],[1,4]]);
   assert.deepEqual(partyLedgerGroups(sameName,new Set()),[]);
@@ -914,6 +950,8 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.deepEqual([...activePrivateParties(privateFixture,"purchase")],["p"]);
   console.log("PASS active private price books respect the side, pause switch and item activity");
   const report=(mode,extra={})=>bookReportRows({books,parties,records},{mode,day:"2026-01-02",...extra});
+  assert.deepEqual(report("directory",{query:"동명"}).directoryParties.map(p=>p.id),["a","b"]);
+  assert.deepEqual(report("directory",{side:"sale",order:"desc"}).directoryParties.map(p=>p.id),["c","a"]);
   assert.deepEqual(report("cash").rows,[["금고","2026-01-01",9007199254740993n,40n,0n,9007199254741033n]]);
   books[0].profile={book_no:307,manager:"비공개",note:"참고사항"};
   assert.equal(report("cash").rows[0][0],"금고 · 307");

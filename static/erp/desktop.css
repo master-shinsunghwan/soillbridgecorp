@@ -770,6 +770,23 @@
 #tradePreview.addressPrint.landscape .labelSheet{grid-template-columns:repeat(3,minmax(0,1fr))}
 #tradePreview.addressPrint .addressLabel{display:flex;flex-direction:column;justify-content:center;overflow-wrap:anywhere;min-width:0;gap:4px;padding:12px}
 #tradePreview.addressPrint .addressLabel strong{text-align:right}
+#tradePreview.addressPrint .paperFields{grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;border:1px solid var(--control);padding:8px;margin:0;min-width:0}
+#tradePreview.addressPrint .paperFields legend{font-weight:600;color:var(--green)}
+#tradePreview.addressPrint .paperPresets{grid-column:1/-1;padding:6px 8px;min-width:0;border:1px solid var(--control)}
+#tradePreview.addressPrint .paperPresets summary{color:var(--green);cursor:pointer;font-weight:600}
+#tradePreview.addressPrint .paperPresets>div{display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;align-items:end;margin-top:6px}
+#tradePreview.customPaper .labelMeasure{position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;width:var(--cell-w);height:0;overflow:hidden}
+#tradePreview.customPaper .labelMeasure .addressLabel{width:var(--cell-w);height:var(--cell-h);font:var(--label-font)/1.2 sans-serif;gap:1mm;padding:2mm;justify-content:start}
+#tradePreview.customPaper .addressLabel>*{flex:none}
+@media screen{
+ #tradePreview.customPaper .labelSheet{grid-template-columns:repeat(var(--columns),minmax(135px,1fr))}
+ #tradePreview.customPaper .buttons{position:static}
+}
+@media screen and (max-width:760px){
+ #tradePreview.addressPrint .paperFields{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #tradePreview.addressPrint .paperPresets>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #tradePreview.bookSummary .buttons [data-print-addresses]{grid-column:1/-1}
+}
 @media screen{
  #tradePreview.addressPrint .labelSheet{margin-top:12px}
  #tradePreview.addressPrint .labelSheet>div{border:1px dashed var(--control);min-height:90px}
@@ -789,6 +806,9 @@
  #tradePreview.addressPrint .labelSheet+.labelSheet{break-before:page}
  #tradePreview.addressPrint .addressLabel{font:9pt/1.2 sans-serif;padding:2mm 4mm;color:black;gap:1mm}
  #tradePreview.addressPrint .addressLabel.compact{font-size:7pt;line-height:1.1;gap:.5mm;word-break:break-all}
+ html:has(#tradePreview.addressPrint.customPaper[open]),body:has(#tradePreview.addressPrint.customPaper[open]),#tradePreview.addressPrint.customPaper{page:ledgerLabel}
+ #tradePreview.addressPrint.customPaper .labelSheet{grid-template-columns:repeat(var(--columns),var(--cell-w));grid-auto-rows:var(--cell-h);padding:var(--top-mm) 0 0 var(--left-mm)}
+ #tradePreview.addressPrint.customPaper .labelSheet .addressLabel{font:var(--label-font)/1.2 sans-serif;gap:1mm;padding:2mm;word-break:normal}
 }
 #tradePreview.periodCash .buttons>div{grid-column:1/-1}
 #tradePreview.periodCash section>div:first-of-type tbody tr:last-child{font-weight:bold;color:var(--green);background:var(--selected)}

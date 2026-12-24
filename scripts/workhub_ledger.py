@@ -291,21 +291,29 @@ CONTACT_LIMITS = {"business": 12, "ceo": 60, "manager": 60, "phone": 24, "mobile
 
 
 def ledger_phones(db, data):
-    """Only return print fields for the requested books, keyed by party ID."""
+    return _ledger_print_fields(db, data, "phone", "fax")
+
+
+def ledger_addresses(db, data):
+    return _ledger_print_fields(db, data, "postal", "address")
+
+
+def _ledger_print_fields(db, data, first, second):
+    """Select the two fields fixed by the report, never supplied by the client."""
     parties = data.get("parties")
     if not isinstance(parties, list) or not 1 <= len(parties) <= 100:
         raise Invalid("인쇄할 거래처 목록을 확인하세요.")
     ids = [ident({"party": p}, "party") for p in parties]
     if len(set(ids)) != len(ids):
         raise Invalid("인쇄할 거래처가 중복되었습니다.")
-    rows = db.execute("""SELECT p.id, p.code, COALESCE(i.contact->>'phone','') AS phone,
-        COALESCE(i.contact->>'fax','') AS fax FROM erp.party p
+    rows = db.execute("""SELECT p.id, p.code, COALESCE(i.contact->>%s::text,'') AS field1,
+        COALESCE(i.contact->>%s::text,'') AS field2 FROM erp.party p
         LEFT JOIN LATERAL (SELECT contact FROM erp.party_profile WHERE party_id=p.id
                            ORDER BY revision DESC LIMIT 1) i ON true
-        WHERE p.id=ANY(%s::uuid[])""", (ids,)).fetchall()
+        WHERE p.id=ANY(%s::uuid[])""", (first, second, ids)).fetchall()
     if len(rows) != len(ids):
         raise Invalid("선택한 거래처를 다시 확인하세요.")
-    return {str(r["id"]): dict(code=r["code"], phone=r["phone"], fax=r["fax"]) for r in rows}
+    return {str(r["id"]): {"code": r["code"], first: r["field1"], second: r["field2"]} for r in rows}
 
 
 def party_info(db, data):

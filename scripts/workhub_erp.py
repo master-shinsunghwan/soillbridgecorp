@@ -13,7 +13,7 @@ STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx", "mov
               "order_report", "order_xlsx", "order_slip_report", "order_slip_xlsx", "order_history",
               "opening_history", "opening_list", "stock_recalculate", "warehouse_list", "warehouse_contacts",
               "warehouse_report", "warehouse_xlsx"}
-LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info", "ledger_phones"}
+LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info", "ledger_phones", "ledger_addresses"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "copy_private","renew_items",
            "link_balju", "unlink_balju", "receipt_group", "payment_terms", "collection_plan", "copy_slips",
            "private_item", "private_book", "item_profile", "party_profile", "copy_party", "book_profile", "grade_settings",
@@ -569,6 +569,7 @@ def handle(handler, user, post=False):
                     result = {"plan_history": workhub_ledger.plan_history,
                               "party_info": workhub_ledger.party_info,
                               "ledger_phones": workhub_ledger.ledger_phones,
+                              "ledger_addresses": workhub_ledger.ledger_addresses,
                               "entry_history": workhub_ledger.entry_history,
                               "discarded_list": workhub_ledger.discarded_list}[op](db, data)
             elif op in ("bank_feed","bank_batch"):

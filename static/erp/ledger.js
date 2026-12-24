@@ -1028,7 +1028,7 @@ export function bookReportRows({books,parties,records},{mode,day,scope="",side="
     const row=rows.at(-1);
     totals.forEach((_,i)=>{totals[i]+=row[row.length-totals.length+i];});
   }
-  return {columns,rows,totals};
+  return {columns,rows,totals,directoryParties:directory?targets:[]};
 }
 
 export function partyLedgerGroups(records,selected){
@@ -1042,23 +1042,32 @@ export function partyLedgerGroups(records,selected){
 }
 
 // A later selection invalidates the whole print request, including earlier batches.
-export async function ledgerPrintPhones(targets,actor,api,active){
+async function ledgerPrintFields(targets,actor,api,active,op,fields,format){
   const result=new Map(),ids=[...targets.keys()];
   for(let start=0;start<ids.length;start+=100){
     const parties=ids.slice(start,start+100);
-    const rows=await api({op:"ledger_phones",actor,parties});
+    const rows=await api({op,actor,parties});
     if(!active())return null;
     for(const id of parties){
       const entry=rows[id];
-      if(!entry||entry.code!==targets.get(id)||typeof entry.phone!=="string"||typeof entry.fax!=="string"){
-        throw new Error("거래처 연락처를 확인할 수 없습니다.");
+      if(!entry||entry.code!==targets.get(id)||fields.some(key=>typeof entry[key]!=="string")){
+        throw new Error("거래처 정보를 확인할 수 없습니다.");
       }
-      const {phone,fax}=entry;
-      const line=[phone&&"전화 "+phone,fax&&"팩스 "+fax].filter(Boolean).join("　");
-      if(line)result.set(id,line);
+      const value=format(entry);
+      if(value)result.set(id,value);
     }
   }
   return result;
+}
+
+export function ledgerPrintPhones(targets,actor,api,active){
+  return ledgerPrintFields(targets,actor,api,active,"ledger_phones",["phone","fax"],
+    ({phone,fax})=>[phone&&"전화 "+phone,fax&&"팩스 "+fax].filter(Boolean).join("　"));
+}
+
+export function ledgerPrintAddresses(targets,actor,api,active){
+  return ledgerPrintFields(targets,actor,api,active,"ledger_addresses",["postal","address"],
+    ({postal,address})=>({postal,address}));
 }
 
 function ledgerPartyPicker(controls,records,redraw){
@@ -1407,15 +1416,101 @@ function categoryRegister(db,api,refresh){
   modal.showModal();
 }
 
-export function labelPages(start,copies,wide){
-  const size=wide?15:14;
+export function labelLayout({paperW,paperH,cellW,cellH,left,top,font},envelope){
+  const lengths=[paperW,paperH,cellW,cellH,left,top];
+  if(lengths.some(n=>!Number.isFinite(n)||!Number.isInteger(n*10)||n<0||n>1000)||
+      !Number.isInteger(font)||font<6||font>12||cellW<10||cellH<10)return null;
+  // Use tenths of a millimetre to avoid losing a column at a decimal boundary.
+  const cols=Math.floor((paperW*10-left*10)/(cellW*10));
+  const rows=Math.floor((paperH*10-top*10)/(cellH*10));
+  if(cols<1||rows<1)return null;
+  return envelope?{cols:1,rows:1,size:1}:{cols,rows,size:cols*rows};
+}
+
+export function labelPages(start,copies,wide,partyCount=1,size=wide?15:14){
+  if(!Number.isInteger(size)||size<1)return [];
   if(!Number.isInteger(start)||start<1||start>size||!Number.isInteger(copies)||copies<1||copies>100)return [];
+  const count=copies*partyCount;
+  if(!Number.isSafeInteger(partyCount)||partyCount<1||!Number.isSafeInteger(count))return [];
   const pages=[];
-  for(let offset=0;offset<start-1+copies;offset+=size){
+  for(let offset=0;offset<start-1+count;offset+=size){
     const skip=offset?0:start-1;
-    pages.push({skip,count:Math.min(size-skip,start-1+copies-offset-skip)});
+    pages.push({skip,count:Math.min(size-skip,start-1+count-offset-skip)});
   }
   return pages;
+}
+
+function labelMeasurements(fields){
+  return Object.fromEntries([...fields.elements].map(el=>[el.name,el.valueAsNumber]));
+}
+
+function bindLabelPresets(form,fields,db,draw){
+  const f=form.elements,menu=form.querySelector(".paperPresets");
+  const key="erp.labelPaper.v1."+db.actor,canEdit=db.permissions.includes("erp_finance_write");
+  const select=f.paperPreset,name=f.paperName,notice=menu.querySelector("[role=status]");
+  const save=menu.querySelector("[data-save-paper]"),remove=menu.querySelector("[data-remove-paper]");
+  let raw,items=[];
+  function options(index=-1){
+    select.replaceChildren(new Option("직접 입력",""));
+    items.forEach(({name},i)=>select.add(new Option(name,String(i))));
+    select.value=index<0?"":String(index);
+    name.value=items[index]?.name||"";
+    remove.disabled=!canEdit||index<0;
+  }
+  try{
+    raw=localStorage.getItem(key);
+    const stored=JSON.parse(raw??"[]");
+    if(!Array.isArray(stored)||stored.some(item=>typeof item?.name!=="string"||
+      !["custom","envelope"].includes(item.mode)||!labelLayout(item.paper,item.mode==="envelope")))throw new Error();
+    items=stored;
+  }catch{
+    notice.textContent="이 브라우저의 규격을 읽을 수 없습니다. 직접 입력은 가능합니다.";
+    save.disabled=remove.disabled=true;
+    return;
+  }
+  options();
+  name.disabled=save.disabled=!canEdit;
+  select.onchange=()=>{
+    notice.textContent="";
+    const item=items[select.value];
+    name.value=item?.name||"";
+    remove.disabled=!canEdit||!item;
+    if(!item)return;
+    f.labelDirection.value=item.mode;
+    for(const el of fields.elements)el.value=item.paper[el.name];
+    draw();
+  };
+  name.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)e.preventDefault();};
+  function change(deleting){
+    if(!canEdit)return;
+    const index=select.value===""?-1:Number(select.value);
+    const next=items.slice(),old=items[index];
+    if(deleting){
+      if(!old||!confirm(old.name+" 규격을 이 브라우저에서 삭제할까요?"))return;
+      next.splice(index,1);
+    }else{
+      const title=name.value.trim(),mode=f.labelDirection.value,paper=labelMeasurements(fields);
+      if(!title){notice.textContent="라벨 종류를 입력하세요.";return;}
+      if(items.some((item,i)=>i!==index&&item.name===title)){notice.textContent="이미 등록한 라벨 종류입니다.";return;}
+      if(!labelLayout(paper,mode==="envelope")){notice.textContent="용지와 라벨 규격을 확인하세요.";return;}
+      if(old&&!confirm(old.name+" 규격을 변경할까요?"))return;
+      next[old?index:next.length]={name:title,mode,paper};
+    }
+    try{
+      if(localStorage.getItem(key)!==raw){
+        notice.textContent="다른 창에서 규격이 변경되었습니다. 보고서를 다시 여세요.";
+        return;
+      }
+      const encoded=JSON.stringify(next);
+      localStorage.setItem(key,encoded);
+      raw=encoded;
+      items=next;
+      options(deleting?-1:old?index:items.length-1);
+      notice.textContent=deleting?"규격을 삭제했습니다.":"이 브라우저에 저장했습니다.";
+    }catch{notice.textContent="이 브라우저에 저장할 수 없습니다.";}
+  }
+  save.onclick=()=>change(false);
+  remove.onclick=()=>change(true);
 }
 
 function balancePreview(db,records,cashView,view,api){
@@ -1435,78 +1530,163 @@ function balancePreview(db,records,cashView,view,api){
     <label>잔액 표시<select name="filter"><option value="all">전체 표시</option><option value="nonzero">잔액 있는 장부만</option></select></label>
     <label>${cashView?"장부명 · 장부번호":"거래처명 · 코드"}<input name="query" type="search" autocomplete="off" placeholder="검색" maxlength="100"></label>
     <label>정렬<select name="order"><option value="">기본 순서</option><option value="asc">이름 오름차순</option><option value="desc">이름 내림차순</option></select></label>
-    ${cashView?"":`<label hidden>인쇄방향<select name="labelDirection"><option value="portrait">A4 세로 · 2열 7행</option><option value="landscape">A4 가로 · 3열 5행</option></select></label>
+    ${cashView?"":`<label hidden>용지 · 인쇄방향<select name="labelDirection"><option value="portrait">A4 세로 · 2열 7행</option><option value="landscape">A4 가로 · 3열 5행</option>
+        <option value="custom">라벨 규격 직접 설정</option><option value="envelope">봉투인쇄 · 한 장에 한 개</option></select></label>
       <label hidden>시작라벨<input name="startLabel" type="number" min="1" value="1" required></label>
-      <label hidden>인쇄매수<input name="copies" type="number" min="1" max="100" value="1" required></label>`}
+      <label hidden>거래처당 인쇄매수<input name="copies" type="number" min="1" max="100" value="1" required></label>
+      <fieldset hidden disabled class="paperFields"><legend>용지와 라벨 규격 (mm)</legend>
+        ${[["paperW","용지 가로",210],["paperH","용지 세로",297],["cellW","라벨 가로",95],["cellH","라벨 세로",39],
+          ["left","좌측 여백",10],["top","상부 여백",10]].map(([key,label,value])=>
+          `<label>${label}<input name="${key}" type="number" min="${key==="left"||key==="top"?0:10}" max="1000" step="0.1" value="${value}" required></label>`).join("")}
+        <label>글자 (pt)<input type="number" name="font" value="9" min="6" max="12" required></label>
+      </fieldset>
+      <details hidden class="paperPresets"><summary>내 라벨 규격 · 이 브라우저</summary>
+        <div><label>등록 규격<select name="paperPreset"></select></label>
+          <label>라벨 종류<input name="paperName" maxlength="40" autocomplete="off" placeholder="규격 이름"></label>
+          <button type="button" data-save-paper>규격 저장</button><button type="button" data-remove-paper>삭제</button></div>
+        <small role="status"></small></details>
+      <button hidden type="button" data-print-addresses></button>
+      <button hidden type="button" data-directory>명단으로 돌아가기</button>`}
     <div><button type="button" data-close>닫기</button><button class="primary" type="submit">인쇄</button></div>
   </form><section></section>`;
   document.body.append(modal);
   const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
   const print=form.querySelector("[type=submit]");
-  let activeParty="",serial=0,address=null;
-  async function loadAddress(party){
-    const turn=++serial;
-    activeParty=party.id;
-    address=null;
+  const launch=form.querySelector("[data-print-addresses]"),back=form.querySelector("[data-directory]");
+  const paperFields=form.querySelector(".paperFields"),paperStyle=document.createElement("style");
+  if(!cashView)modal.append(paperStyle);
+  let directoryRows=[],batch=null,selection=null,addresses=null;
+  if(!cashView){
+    bindLabelPresets(form,paperFields,db,draw);
+    launch.onclick=()=>{
+      if(!directoryRows.length||f.mode.value!=="directory")return;
+      batch=directoryRows;
+      f.mode.value="labels";
+      draw();
+      back.focus();
+    };
+    back.onclick=()=>{
+      f.mode.value="directory";
+      draw();
+      launch.focus();
+    };
+  }
+  async function loadAddresses(parties){
+    selection=parties;
+    addresses=null;
+    const current=()=>modal.open&&selection===parties;
     body.textContent="등록 주소 조회 중";
     try{
-      const info=await api({op:"party_info",actor:db.actor,party:party.id});
-      if(!modal.open||serial!==turn)return;
-      if(info.code!==party.code)throw new Error();
-      address={postal:info.contact.postal,street:info.contact.address};
+      const targets=new Map(parties.map(p=>[p.id,p.code]));
+      const result=await ledgerPrintAddresses(targets,db.actor,api,current);
+      if(!current())return;
+      addresses=result;
     }catch{
-      if(!modal.open||serial!==turn)return;
-      activeParty="";
-      body.textContent="주소 조회 실패 · 거래처를 다시 선택하세요.";
+      if(!current())return;
+      body.textContent=batch?"주소 조회 실패 · 명단으로 돌아가 다시 시도하세요.":"주소 조회 실패 · 거래처를 다시 선택하세요.";
       return;
     }
     draw();
   }
-  function labels(wide){
-    const party=list.find(p=>p.id===f.scope.value);
-    if(!party){
-      body.textContent="조회 대상에서 라벨을 인쇄할 거래처 한 곳을 선택하세요.";
+  function labels(wide,custom,envelope){
+    let layout=null,paper=null;
+    if(custom){
+      paper=labelMeasurements(paperFields);
+      layout=labelLayout(paper,envelope);
+      f.startLabel.max=String(layout?.size||1);
+    }
+    if(!selection){
+      if(batch)return loadAddresses(batch);
+      const party=list.find(p=>p.id===f.scope.value);
+      if(party)return loadAddresses([party]);
+      body.textContent="조회 대상에서 거래처 한 곳을 선택하세요. 여러 곳은 거래처 명단에서 검색 후 라벨을 선택하세요.";
       return;
     }
-    if(activeParty!==party.id)return loadAddress(party);
-    if(!address)return;
-    if(!address.street?.trim()){
-      body.textContent="거래처 등록정보에 주소가 없습니다.";
+    if(!addresses)return;
+    const missing=selection.filter(p=>!addresses.get(p.id).address.trim());
+    if(missing.length){
+      body.textContent="거래처 등록정보에 주소가 없습니다. "+missing.map(partyLabel).join(", ");
       return;
     }
-    const pages=labelPages(f.startLabel.valueAsNumber,f.copies.valueAsNumber,wide);
+    if(custom&&!layout){
+      body.textContent="용지와 라벨은 10~1,000mm, 여백은 0mm 이상, 글자는 6~12pt로 입력하세요. 여백과 라벨을 더한 크기가 용지 안에 들어가야 합니다.";
+      return;
+    }
+    const copies=f.copies.valueAsNumber;
+    const pages=labelPages(envelope?1:f.startLabel.valueAsNumber,copies,wide,selection.length,layout?.size);
     if(!pages.length){
       body.textContent=`시작라벨은 1~${f.startLabel.max}, 인쇄매수는 1~100 사이의 정수로 입력하세요.`;
       return;
     }
-    const compact=address.street.length+party.name.length>105;
-    const label=`<div class="addressLabel${compact?" compact":""}"><span>${esc(address.postal||"")}</span>
-      <span>${esc(address.street)}</span><strong>${esc(party.name)} 귀중</strong></div>`;
-    body.innerHTML=`<p>${esc(party.code)} · 라벨 ${Number(f.copies.value)}개 · ${pages.length}장　일반 A4 기준입니다. 먼저 용지와 여백을 확인하세요.</p>`+
-      pages.map(({skip,count})=>`<div class="labelSheet">${'<div aria-hidden="true"></div>'.repeat(skip)}${label.repeat(count)}</div>`).join("");
+    const labels=selection.map(party=>{
+      const {postal,address}=addresses.get(party.id);
+      const compact=address.length+party.name.length>105;
+      return `<div class="addressLabel${compact?" compact":""}"><span>${esc(postal)}</span>
+        <span>${esc(address)}</span><strong>${esc(party.name)} 귀중</strong></div>`;
+    });
+    let index=0;
+    const target=batch?`명단 ${selection.length}곳`:esc(selection[0].code);
+    const info=custom?`${paper.paperW} × ${paper.paperH}mm · ${layout.cols}열 ${layout.rows}행`:"A4";
+    if(custom){
+      const {paperW,paperH,cellW,cellH,top,left,font}=paper;
+      paperStyle.textContent=`@page ledgerLabel{size:${paperW}mm ${paperH}mm;margin:0}
+        #tradePreview.customPaper{--columns:${layout.cols};--cell-w:${cellW}mm;--cell-h:${cellH}mm;
+          --top-mm:${top}mm;--left-mm:${left}mm;--label-font:${font}pt}`;
+      const measure=document.createElement("div");
+      measure.className="labelMeasure";
+      measure.innerHTML=labels.join("");
+      modal.append(measure);
+      const overflow=[...measure.children].findIndex(el=>el.scrollHeight>el.clientHeight||el.scrollWidth>el.clientWidth);
+      measure.remove();
+      if(overflow!==-1){
+        body.textContent=partyLabel(selection[overflow])+"의 주소가 라벨에 맞지 않습니다. 라벨을 키우거나 글자를 줄이세요.";
+        return;
+      }
+    }
+    body.innerHTML=`<p>${target} · 라벨 ${selection.length*copies}개 · ${pages.length}장　${info} · 인쇄 전 용지와 여백을 확인하세요.</p>`+
+      pages.map(({skip,count})=>{
+        const content=Array.from({length:count},()=>labels[Math.floor(index++/copies)]).join("");
+        return `<div class="labelSheet">${'<div aria-hidden="true"></div>'.repeat(skip)}${content}</div>`;
+      }).join("");
     print.disabled=false;
   }
   function draw(){
     const directory=f.mode.value==="directory";
     const labelMode=f.mode.value==="labels",wide=labelMode&&f.labelDirection.value==="landscape";
+    const envelope=labelMode&&f.labelDirection.value==="envelope";
+    const custom=envelope||labelMode&&f.labelDirection.value==="custom";
+    modal.classList.toggle("customPaper",custom);
+    paperStyle.textContent="";
     modal.classList.toggle("addressPrint",labelMode);
     modal.classList.toggle("landscape",wide);
+    if(!labelMode)batch=null;
     if(!cashView){
+      launch.hidden=!directory;
+      back.hidden=!batch;
+      f.scope.parentElement.hidden=f.scope.disabled=!!batch;
       for(const input of [f.day,f.side,f.filter,f.query,f.order])input.parentElement.hidden=input.disabled=labelMode;
       for(const input of [f.labelDirection,f.startLabel,f.copies])input.parentElement.hidden=input.disabled=!labelMode;
+      paperFields.hidden=paperFields.disabled=!custom;
+      form.querySelector(".paperPresets").hidden=!custom;
+      f.startLabel.parentElement.hidden=f.startLabel.disabled=!labelMode||envelope;
       f.startLabel.max=wide?"15":"14";
     }
     f.day.disabled=f.filter.disabled=directory||labelMode;
     print.disabled=true;
-    if(!labelMode||activeParty!==f.scope.value){serial++;activeParty="";address=null;}
-    if(labelMode)return labels(wide);
+    if(!labelMode||(!batch&&selection?.[0].id!==f.scope.value)){selection=null;addresses=null;}
+    if(labelMode)return labels(wide,custom,envelope);
     if(!directory&&!f.day.validity.valid){
       body.textContent="오늘까지의 기준일을 선택하세요.";return;
     }
-    const {columns,rows,totals}=bookReportRows({books:db.finance.books,parties:db.parties,records},{
+    const {columns,rows,totals,directoryParties}=bookReportRows({books:db.finance.books,parties:db.parties,records},{
       mode:f.mode.value,scope:f.scope.value,day:f.day.value,side:f.side?.value,nonzero:f.filter.value==="nonzero",
       query:f.query.value,order:f.order.value
     });
+    directoryRows=directoryParties;
+    if(directory){
+      launch.disabled=!directoryRows.length;
+      launch.textContent=`명단 ${directoryRows.length}곳 주소 라벨`;
+    }
     const note=directory?"현재 등록된 거래처":f.day.value+"까지 확정된 전체 거래 기준 · 원 · 전표 검색 조건 제외"+
       (cashView?" · 개설 전 장부 제외":"");
     const conditions=[f.scope.value&&"개별 조회",f.side?.value&&f.side.selectedOptions[0].text,
@@ -1519,7 +1699,7 @@ function balancePreview(db,records,cashView,view,api){
       <tbody>${rows.map(row=>reportRow(row,columns)).join("")}</tbody>${sum}</table></div>`);
     print.disabled=false;
   }
-  form.oninput=draw;
+  form.oninput=e=>{if(!e.target.closest(".paperPresets"))draw();};
   f.query.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)e.preventDefault();};
   form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();

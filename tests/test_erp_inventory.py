@@ -758,7 +758,8 @@ class Inventory(unittest.TestCase):
                          ("statement_xlsx", "erp_view"), ("statement_xlsx", "erp_finance_view"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
                          ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
-                         ("party_info", "erp_view"), ("ledger_phones", "erp_view"), ("party_profile", "erp_finance_view"),
+                         ("party_info", "erp_view"), ("ledger_phones", "erp_view"), ("ledger_addresses", "erp_view"),
+                         ("party_profile", "erp_finance_view"),
                          ("copy_party", "erp_finance_view"),
                          ("copy_slips", "erp_finance_view"), ("private_item", "erp_finance_view"),
                          ("private_item", "erp_manage"), ("renew_items", "erp_finance_view"),
@@ -2055,6 +2056,26 @@ class Inventory(unittest.TestCase):
                         [None], [str(uuid4()) for _ in range(101)]):
                 with self.assertRaises(erp.Invalid):
                     ledger_phones(db, {"parties": bad})
+
+    def test_print_label_addresses(self):
+        from workhub_ledger import ledger_addresses, party_info
+        self.assertEqual(erp.OPERATIONS["ledger_addresses"], "erp_finance_view")
+        with erp.connect() as db:
+            first = party_info(db, {"party": self.part})
+        code = uuid4().hex[:12].upper()
+        self.write("party", tradeSide="purchase", name=first["name"], code=code)
+        second = next(str(p["id"]) for p in self.state()["parties"] if p["code"] == code)
+        contact = dict(first["contact"], phone="02-000-1111", postal="01234", address="이전 주소", manager="담당")
+        self.write("party_profile", party=self.part, revision=0, contact=contact)
+        self.write("party_profile", party=self.part, revision=1, contact=dict(contact, address="현재 주소"))
+        with erp.connect() as db:
+            row = dict(code=first["code"], postal="01234", address="현재 주소")
+            self.assertEqual(ledger_addresses(db, {"parties":[self.part], "fields":["phone"]}), {self.part: row})
+            self.assertEqual(ledger_addresses(db, {"parties":[second, self.part]}),
+                             {self.part: row, second: dict(code=code, postal="", address="")})
+            for bad in ([self.part, second, self.part], [], [self.part, str(uuid4())], ["bad"]):
+                with self.assertRaises(erp.Invalid):
+                    ledger_addresses(db, {"parties": bad})
 
     def test_party_info(self):
         from workhub_ledger import party_info
