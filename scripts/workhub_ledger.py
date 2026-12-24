@@ -1647,6 +1647,8 @@ def read(db):
                CASE WHEN a.operation='draft' THEN a.payload->'slipCategory' END AS category_version,
                CASE WHEN a.operation='voucher_settlement'
                     THEN coalesce(a.payload->>'groupRequest',e.id::text) END AS settlement_group,
+               CASE WHEN a.operation='voucher_settlement' AND a.payload ? 'parts'
+                    THEN jsonb_array_length(a.payload->'parts') END AS settlement_count,
                CASE WHEN a.operation='draft' AND a.payload ? 'extraItems' THEN a.id::text
                     WHEN a.operation='draft' AND NOT (a.payload ? 'op') AND a.payload ? 'manualItem'
                     THEN a.payload->>'groupRequest' END AS manual_group,

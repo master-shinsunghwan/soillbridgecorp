@@ -1099,6 +1099,15 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .priceCheck:not([hidden]):has(#manualVoucher){display:flex;align-items:center;line-height:1.45;color:var(--green)}
 #moneyFields #manualVoucher{flex:0 0 20px}
 #dayItems tr.voucherCurrent td,#finDetail tr.voucherCurrent td{background:var(--selected);color:var(--ink)}
+:is(#dayItems,#finDetail) tr[data-line-id]{cursor:pointer}
+:is(#dayItems,#finDetail) tr[data-line-id]:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
+:is(#dayItems,#finDetail) tr[data-line-id]:hover td{background:var(--hover)}
+#dayAllocation,#finDetail .allocationPick select{width:auto;max-width:min(300px,100%);min-width:0}
+#finDetail .allocationPick{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 8px}
+@media screen and (max-width:760px){
+ :is(#dayItems,#finDetail) tr[data-line-id] td{height:38px}
+ #dayAllocation,#finDetail .allocationPick select{max-width:70vw}
+}
 #moneyFields .manualReview .priceCheck{display:flex;align-items:center;gap:8px;margin-bottom:0}
 #manualSort[open]{display:flex;flex-direction:column}
 #manualSort p{padding:0 16px;margin:6px 0;line-height:1.5;overflow-wrap:anywhere}

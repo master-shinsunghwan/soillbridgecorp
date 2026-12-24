@@ -121,7 +121,7 @@ function button(label, attr, cls="") {
 function command(op, primary=false, label=operations[op]) {
   return can(op) ? button(label,`data-op="${op}"`,primary ? "primary" : "") : "";
 }
-function navigate(tab,task,value){
+function navigate(tab,task,value,factor=1){
   if(!Object.hasOwn(labels,tab))return;
   if(!tabs.has(tab))tabs.set(tab,{query:"",warehouse:"",id:null,scroll:0});
   const state=tabs.get(tab);
@@ -146,7 +146,7 @@ function navigate(tab,task,value){
     Object.assign(state,{scope:value||"",query:"",drafts:task==="drafts",filters:{},from:"",to:"",scroll:0});
   }
   go(tab);
-  if(task==="entry")ledger.focusEntry(value);
+  if(task==="entry")ledger.focusEntry(value,factor);
   else if(task==="report")stockReport(db);
   else if(task==="scheduled")openReports(db,api,escapeHTML);
   else if(task==="warehouses")showWarehouses();

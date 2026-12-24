@@ -1665,6 +1665,7 @@ class Inventory(unittest.TestCase):
             self.write("voucher_settlement", **params)
             self.assertTrue(self.write("voucher_settlement", **params)["duplicate"])
             rows = lines("settlement_group",key)
+            self.assertEqual([e["settlement_count"] for e in rows], [2,None])
             self.assertEqual([(e["gross"],e["bank_ref"],e["state"]) for e in rows],
                              [(130000,None,"draft"),(550,None,"draft")])
             decision = dict(entry=str(rows[1]["id"]),settlementGroup=key)

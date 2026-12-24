@@ -58,7 +58,50 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
-import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,voucherDetails,voucherNumber} from "../static/erp/desktop.js";
+import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,voucherDetails,voucherNumber,
+  voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
+{
+  const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
+    voucher_line:"1",voucher_count:2,serial:10,kind:"sale",state:"posted",factor:1,sku_id:"sku-a",
+    effective_on:"2026-02-01",trade_date:"2026-02-01",gross:3960,tax:360,ar:3960,ar_balance:"4960",memo:"팬"};
+  const b={...a,id:"b",sku_id:"sku-b",manual_count:null,reference:"S-10-02",voucher_line:"2",
+    serial:11,gross:1650,tax:150,ar:1650,ar_balance:"6610",memo:"뚜껑"};
+  const other={...a,id:"other",manual_group:null,voucher_ref:null,serial:12};
+  const source=[b,a,other];
+  const grouped=voucherListRows(source,true);
+  assert.equal(grouped.length,2);
+  const [row]=grouped;
+  assert.deepEqual([row.gross,row.tax,row.ar,row.ar_balance],[5610,510,5610,"6610"]);
+  assert.equal(voucherNumber(row),"S-10");
+  assert.match(listMemo(row).memo,/팬\n2\. 뚜껑/);
+  assert.ok(rowContains(row,"b",1)&&!rowContains(row,"b",-1));
+  assert.deepEqual(grouped.flatMap(rowLines),[a,b,other]);
+  assert.equal(source[0],b);
+  assert.equal(a.gross,3960);
+  assert.equal(voucherListRows([b,other,a],true).length,3);
+  assert.equal(voucherListRows([b,other,a]).length,2);
+  assert.deepEqual(voucherListRows([b]),[b]);
+  for(const invalid of [{party_id:"s2"},{kind:"purchase"},{balju_line:"line"},
+    {movement_id:"m"},{balju_link:"link"},{voucher_line:"1"},{manual_group:null},
+    {effective_on:"2026-02-02"},{factor:-1},{state:"draft"},{reversal_id:"undo"},{id:"a"}]){
+    assert.equal(voucherListRows([a,{...b,...invalid}]).length,2);
+  }
+  const undone=[a,b].map((r,i)=>({...r,reversal_id:"u"+i,reversed_on:"2026-02-03"}));
+  const history=[...undone,...undone.map(r=>({...r,factor:-1,ar:-r.ar,effective_on:r.reversed_on}))];
+  assert.deepEqual(voucherListRows(history).map(e=>e.ar),[5610,-5610]);
+  const drafts=[a,b].map(e=>({...e,factor:undefined,state:"draft"}));
+  assert.ok(rowContains(voucherListRows(drafts)[0],"b",undefined));
+  console.log("PASS grouped voucher totals, balances, drafts, reversals, detached and linked trade rows");
+  const first={id:"r1",serial:25,kind:"receipt",party_id:"s",target_id:"a",settlement_group:"r1",
+    settlement_count:2,gross:3960,cash:3960,ar:-3960,book_id:"cash",book_balance:"3960",factor:1,state:"posted"};
+  const second={...first,id:"r2",target_id:"b",serial:26,settlement_count:null,gross:1650,cash:1650,ar:-1650,book_balance:"5610"};
+  const [cash]=voucherListRows([second,first],true);
+  assert.deepEqual([cash.cash,cash.ar,cash.book_balance],[5610,-5610,"5610"]);
+  for(const invalid of [{target_id:"a"},{book_id:"other"},{bank_ref:"BANK"},{receipt_group:"g"},{kind:"payment"}])
+    assert.equal(voucherListRows([first,{...second,...invalid}]).length,2);
+  assert.equal(voucherListRows([{...first,settlement_count:3},second]).length,2);
+  console.log("PASS full cash allocation grouping excludes bank, duplicate, incomplete and mixed payments");
+}
 {
   const a={id:"h",serial:3,manual_count:2,manual_group:"h",kind:"sale",state:"posted",factor:1,
     party_id:"P",trade_date:"2026-12-24",sku_id:"pan",reference:"S-1"};
