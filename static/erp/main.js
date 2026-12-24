@@ -165,7 +165,7 @@ function go(key, query, movementScope="allMoves") {
   if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
   if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",orderSort:"",reviewSelection:null});
-  if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false});
+  if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false,printSelection:null});
   $("search").value = view().query;
   $("title").textContent = labels[active];
   $("tabs").innerHTML = [...tabs.keys()].map(k => "<div>" +
@@ -699,7 +699,7 @@ function draw(){
     $("commands").insertAdjacentHTML("beforeend",button("물류거래내역",'id="movementReport"'));
     $("movementReport").onclick=()=>movementReport(v,warehouses);
     $("moveScope").onchange=e=>{
-      Object.assign(v,{transfers:e.target.value==="transfer",losses:e.target.value==="losses",showHiddenTransfers:false,filters:{},moveParty:"",exactStock:null,scroll:0,id:null});
+      Object.assign(v,{transfers:e.target.value==="transfer",losses:e.target.value==="losses",showHiddenTransfers:false,filters:{},moveParty:"",exactStock:null,scroll:0,id:null,printSelection:null});
       draw();
     };
     if(v.transfers){
@@ -735,7 +735,7 @@ function draw(){
           return copy;
         });
         const hints=[v.moveField==="specification"?"규격은 현재 품목대장 기준입니다.":"",measure?.hint];
-        printMovements("재고 수불부",headers,printable,records.indexOf(selected),hints.filter(Boolean).join(" "));
+        printMovements("재고 수불부",headers,printable,records.indexOf(selected),hints.filter(Boolean).join(" "),v.printSelection);
       };
     }
     if(!v.transfers&&!v.losses&&db.finance){
@@ -769,6 +769,7 @@ function draw(){
     '<div class="empty">'+(db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>");
   bindColumns($("list"),v,draw);
   if(fieldSelect){
+    bindMovementSelection(v);
     const columns=$("list").querySelectorAll("thead tr:first-child th");
     const first=headers.length-(measure?2:1);
     for(const [offset,control] of [fieldSelect,measureSelect].entries()){
@@ -1324,7 +1325,43 @@ function bindStockReport(modal,actor,type,describe){
   modal.showModal();
   form.requestSubmit();
 }
-function printMovements(title,headers,rows,focused=-1,hint=""){
+function bindMovementSelection(v){
+  const visible=new Set(records.map(r=>r.action_id));
+  const selectedIds=v.printSelection=new Set([...(v.printSelection||[])].filter(id=>visible.has(id)));
+  const print=$("printMoves");
+  const update=()=>{print.textContent="수불부 인쇄"+(selectedIds.size?" ("+selectedIds.size+"건)":"");};
+  const cards=$("list").querySelectorAll(".cards button[data-row]");
+  for(const row of $("list").querySelectorAll("tbody tr[data-row]")){
+    const index=Number(row.dataset.row),record=records[index],id=record.action_id;
+    const check=document.createElement("input");
+    check.type="checkbox";
+    check.className="moveCheck";
+    check.checked=selectedIds.has(id);
+    check.setAttribute("aria-label",(index+1)+"행 "+nameOf(record)+" 인쇄 선택");
+    check.title="인쇄 선택 · 행에서 Space";
+    const mobileCheck=check.cloneNode();
+    const wrapper=document.createElement("div");
+    wrapper.className="moveCheckCard";
+    cards[index].before(wrapper);
+    wrapper.append(mobileCheck,cards[index]);
+    row.cells[0].prepend(check);
+    check.onclick=event=>event.stopPropagation();
+    check.onchange=mobileCheck.onchange=event=>{
+      const checked=event.target.checked;
+      check.checked=mobileCheck.checked=checked;
+      if(checked)selectedIds.add(id);
+      else selectedIds.delete(id);
+      update();
+    };
+    row.onkeydown=event=>{
+      if(event.target!==row||event.key!==" "||event.ctrlKey||event.altKey||event.shiftKey||event.metaKey)return;
+      event.preventDefault();
+      if(!event.repeat)check.click();
+    };
+  }
+  update();
+}
+function printMovements(title,headers,rows,focused=-1,hint="",selection=null){
   if(!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="tradePreview";
@@ -1332,7 +1369,7 @@ function printMovements(title,headers,rows,focused=-1,hint=""){
   modal.innerHTML=`<div class="buttons"><button data-close>닫기</button><button class="primary" data-print>인쇄</button></div>
     <section><h2>${escapeHTML(title)}</h2><p>소일브릿지　·　${escapeHTML(kst(db.asOf).replace("T"," "))} 기준　·　최근 수불 500건 중 조회된 ${rows.length}건</p>
     <div>${table(headers,rows)}</div></section>`;
-  if(focused>=0)selectMovementPrintRows(modal,headers,focused);
+  if(focused>=0)selectMovementPrintRows(modal,headers,focused,selection);
   if(hint){
     const note=document.createElement("p");
     note.textContent=hint;
@@ -1344,7 +1381,7 @@ function printMovements(title,headers,rows,focused=-1,hint=""){
   modal.onclose=()=>modal.remove();
   modal.showModal();
 }
-function selectMovementPrintRows(modal,headers,focused){
+function selectMovementPrintRows(modal,headers,focused,selection){
   modal.className="ioReport movementPrint";
   const print=modal.querySelector("[data-print]"),status=modal.querySelector("p");
   const summary=status.textContent;
@@ -1356,7 +1393,7 @@ function selectMovementPrintRows(modal,headers,focused){
     for(const cell of row.cells)cell.dataset.label=headers[cell.cellIndex].replace(/^>/,"");
     const check=document.createElement("input");
     check.type="checkbox";
-    check.checked=true;
+    check.checked=!selection?.size||selection.has(records[i].action_id);
     check.setAttribute("aria-label",(i+1)+"행 "+row.cells[3].textContent+" 인쇄");
     row.cells[0].prepend(check);
     if(i===focused)row.classList.add("current");
