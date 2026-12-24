@@ -2166,22 +2166,93 @@ export function bindSlipDisplay(root,actor,r,product){
   toggle("total","소계",true);
 }
 
+// Display the two sides of one immutable activity, not a new posting. The SQL
+// ledger_activity view has already reversed ar, ap and cash for cancellations.
+export function journalSides(r){
+  const integer=n=>Number.isSafeInteger(n)||(typeof n==="string"&&/^-?\d+$/.test(n));
+  const amounts=[r.gross,r.tax,r.credit_amount,r.ar,r.ap,r.cash];
+  if(!amounts.every(integer)||![1,-1].includes(r.factor)||r.state!=="posted")return null;
+  const [gross,tax,carry,ar,ap,cash]=amounts.map(BigInt);
+  if(gross<=0n||tax<0n||tax>gross||carry<0n||carry>gross)return null;
+  const {kind}=r,sign=BigInt(r.factor);
+  const returned=kind==="sale_return"||kind==="purchase_return";
+  if(carry&&(!returned||!["refund","carry"].includes(r.return_mode)))return null;
+  const outstanding=gross-carry;
+  const effects={
+    sale:[gross,0n,0n],purchase:[0n,gross,0n],
+    sale_return:[-outstanding,0n,0n],purchase_return:[0n,-outstanding,0n],
+    receipt:[-gross,0n,gross],payment:[0n,-gross,-gross],
+    income:[0n,0n,gross],expense:[0n,0n,-gross],
+    sale_credit:[-gross,0n,0n],purchase_credit:[0n,-gross,0n],
+    sale_refund:[0n,0n,-gross],purchase_refund:[0n,0n,gross]
+  };
+  if(!Object.hasOwn(effects,kind)||[ar,ap,cash].some((n,i)=>n!==effects[kind][i]*sign))return null;
+  const debit=[],credit=[];
+  function add(label,value){
+    if(value>0n)debit.push({label,amount:value});
+    if(value<0n)credit.push({label,amount:-value});
+  }
+  add("외상매출",ar);
+  add("외상매입",-ap);
+  add(r.book||"입출금 장부",cash);
+  if(itemKinds.includes(kind)){
+    const side=sign*(kind==="purchase"||kind==="sale_return"?1n:-1n);
+    add(kinds[kind]+" 공급가액",side*(gross-tax));
+    add(kinds[kind]+" 세액",side*tax);
+    if(carry)add(r.return_mode==="refund"?"반품 환불 대기":"반품 이월",-side*carry);
+  }else if(["sale_credit","purchase_credit","sale_refund","purchase_refund"].includes(kind)){
+    add(kind.endsWith("_refund")?"반품 환불 대기":"반품 이월",kind.startsWith("sale")?sign*gross:-sign*gross);
+  }else if(kind==="income"||kind==="expense"){
+    add(accounts[kind],-cash);
+  }
+  if([debit,credit].some(side=>side.reduce((sum,line)=>sum+line.amount,0n)!==gross))return null;
+  return {debit,credit,total:gross};
+}
+
+function splitRow(r,sides){
+  const trade=journalRow(r);
+  if(r.party_code)trade[1]+=" · "+r.party_code;
+  const cells=lines=>[lines.map(l=>l.label).join("\n"),lines.map(l=>fmt(l.amount)).join("\n")];
+  return [...trade.slice(0,3),r.memo,...(sides?[...cells(sides.debit),...cells(sides.credit)]:["대조 필요","","",""]),r.reference];
+}
+
+// Keep the ledger's posting order available. Date sorts use the immutable
+// entry serial, never a customer-supplied reference, to break same-day ties.
+export function orderDayRows(rows,order){
+  if(order!=="asc"&&order!=="desc")return rows;
+  return rows.slice().sort((a,b)=>{
+    if(a.effective_on!==b.effective_on)
+      return (a.effective_on<b.effective_on?-1:1)*(order==="desc"?-1:1);
+    const left=BigInt(a.serial),right=BigInt(b.serial);
+    return left===right?b.factor-a.factor:left<right?-1:1;
+  });
+}
+
 export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history}={}){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
   const products=new Map(db.finance.products.map(r=>[r.id,r]));
   const source=db.finance.activity.map(a=>({...entries.get(a.id),...a})).reverse();
-  const headers=["일자","장부명","구분","계정과목","적요","비고","입고입금액","출고출금액","전표번호"];
+  const tradeHeaders=["일자","장부명","구분","계정과목","적요","비고","입고입금액","출고출금액","전표번호"];
+  const splitHeaders=["일자","장부명","구분","적요","차변계정","차변금액","대변계정","대변금액","전표번호"];
+  const splits=new Map();
+  const breakdown=r=>{
+    if(!splits.has(r))splits.set(r,journalSides(r));
+    return splits.get(r);
+  };
   area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" title="자료일자 찾기">${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]} ▾</button></strong>
     <input type="date" aria-label="시작일" id="dayFrom" value="${esc(v.from)}"><input type="date" aria-label="종료일" id="dayTo" value="${esc(v.to)}">
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
     <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
+    <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?route("매입·매출 (F2)","ledger","add")+route("입출금 추가","cash","add"):""}
-    <button data-slip-find>전표 검색</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button><button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
+    <button data-slip-find>전표 검색</button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button><button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
     ${db.permissions.includes("erp_finance_write")?'<button id="dayStatement" disabled>거래명세서</button><button id="dayCopy" disabled>선택 복사</button>':""}</div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
+  $("dayOrder").value=v.order||"";
+  $("dayOrder").onchange=e=>{v.order=e.target.value;v.scroll=0;display();};
   const checked=new Set();
   const syncChecks=()=>{
     const boxes=list.querySelectorAll("[data-print-day]");
@@ -2194,7 +2265,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     master.checked=!!count&&count===rows.length;
     master.indeterminate=count>0&&count<rows.length;
     master.disabled=$("dayPrint").disabled=!rows.length;
-    $("dayPrint").textContent=count?"선택 인쇄 ("+count+")":"인쇄";
+    $("dayPrint").textContent=(v.split?"거래 ":"")+(count?"선택 인쇄 ("+count+")":"인쇄");
     if($("dayCopy")){
       $("dayStatement").disabled=!rows.length;
       $("dayStatement").textContent=count?"선택 명세서 ("+count+")":"거래명세서";
@@ -2224,13 +2295,26 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   }
   function display(){
     const q=v.query.trim().toLowerCase();
-    rows=source.filter(r=>(!v.from||r.effective_on>=v.from)&&(!v.to||r.effective_on<=v.to)&&
-      matchesColumns(journalRow(r),v.filters)&&[...journalRow(r),products.get(r.sku_id)?.name].some(s=>String(s||"").toLowerCase().includes(q)));
+    const headers=v.split?splitHeaders:tradeHeaders;
+    const columns=r=>v.split?splitRow(r,breakdown(r)):journalRow(r);
+    list.classList.toggle("splitDay",!!v.split);
+    $("dayMode").textContent=v.split?"거래보기":"분개보기";
+    rows=orderDayRows(source.filter(r=>{
+      if((v.from&&r.effective_on<v.from)||(v.to&&r.effective_on>v.to))return false;
+      const cells=columns(r);
+      return matchesColumns(cells,v.filters)&&(!q||[...cells,products.get(r.sku_id)?.name].some(s=>String(s||"").toLowerCase().includes(q)));
+    }),v.order);
     const sum=i=>fmt(rows.reduce((n,r)=>n+BigInt(journalRow(r)[i].replaceAll(",","")||0),0n));
+    const cellClass=j=>j===(v.split?5:6)?"num incoming":j===7?"num outgoing":"";
     list.innerHTML=`<table><thead><tr>${headers.map((h,i)=>"<th>"+(i?"":'<input type="checkbox" data-check-page aria-label="조회 전표 전체 선택">')+h+"</th>").join("")}</tr>${columnRow(headers,v.filters)}</thead><tbody>`+
-      rows.map((r,i)=>`<tr tabindex="0" data-day="${i}">`+journalRow(r).map((s,j)=>`<td class="${j===6?"num incoming":j===7?"num outgoing":""}">${j?"":`<input type="checkbox" data-print-day="${i}" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 선택">`}${esc(s)}</td>`).join("")+"</tr>").join("")+
+      rows.map((r,i)=>`<tr tabindex="0" data-day="${i}">`+columns(r).map((s,j)=>`<td class="${cellClass(j)}">${j?"":`<input type="checkbox" data-print-day="${i}" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 선택">`}${esc(s)}</td>`).join("")+"</tr>").join("")+
       "</tbody></table>"+(rows.length?"":'<div class="empty">'+(v.from>v.to&&v.to?"조회 기간을 확인하세요.":"해당 조건의 확정 거래가 없습니다. 전체 기간을 선택해 보세요.")+"</div>");
-    $("daySum").textContent=`${rows.length}건　 입고입금액　${sum(6)}　 출고출금액　${sum(7)}　 ·　거래·결제 합산, 통장 잔액과 구분`;
+    if(v.split){
+      const pending=rows.filter(r=>!breakdown(r)).length;
+      const total=fmt(rows.reduce((n,r)=>n+(breakdown(r)?.total??0n),0n));
+      $("daySum").textContent=`분개 미리보기 · ${rows.length}건　차변 ${total}　대변 ${total}　· 취소분 역분개 포함`+
+        (pending?`　· 대조 필요 ${pending}건 합계 제외`:"");
+    }else $("daySum").textContent=`${rows.length}건　 입고입금액　${sum(6)}　 출고출금액　${sum(7)}　 ·　거래·결제 합산, 통장 잔액과 구분`;
     const visible=new Set(rows.map(slipKey));
     for(const key of checked)if(!visible.has(key))checked.delete(key);
     syncChecks();
@@ -2244,6 +2328,18 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     navigate("journal");
   };
   $("dayTo").onchange=e=>{v.to=e.target.value;v.period="2";navigate("journal");};
+  $("dayMode").onclick=()=>{
+    const before=v.split?splitHeaders:tradeHeaders,after=v.split?tradeHeaders:splitHeaders;
+    const filters={};
+    for(const [index,value] of Object.entries(v.filters||{})){
+      const column=after.indexOf(before[index]);
+      if(column>=0)filters[column]=value;
+    }
+    v.filters=filters;
+    v.split=!v.split;
+    display();
+    list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
+  };
   $("daySearch").oninput=e=>{v.query=e.target.value;display();};
   $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
   $("dayAll").onclick=()=>navigate("journal","date","2");

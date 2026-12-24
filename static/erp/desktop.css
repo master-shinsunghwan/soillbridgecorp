@@ -26,6 +26,7 @@
 #dayList tr[data-day]{cursor:pointer}
 #dayList td.incoming{color:var(--alert)}
 #dayList td.outgoing{color:var(--green)}
+#dayList.splitDay td:nth-child(n+5):nth-child(-n+8){white-space:pre;line-height:1.55;vertical-align:top}
 #dayList td:nth-child(3){text-align:center;font-weight:700;background:var(--selected)}
 #dayList tbody tr:hover{background:var(--hover)}
 #dayList tr.selected td{background:var(--leaf);color:white}
@@ -150,6 +151,14 @@
  #dayList td:nth-child(9){color:inherit;opacity:.85}
  #dayList td:nth-child(1){grid-column:1/-1}
  #dayList td:empty{display:none}
+ #dayList.splitDay td:nth-child(4):not(:empty){display:block;grid-column:1/-1}
+ #dayList.splitDay td:nth-child(n+5):nth-child(-n+8){font-size:13px;white-space:pre-line}
+ #dayList.splitDay td:is(:nth-child(5),:nth-child(7)){grid-column:1;min-width:0}
+ #dayList.splitDay td.num:not(:empty){grid-column:2}
+ #dayList.splitDay td:nth-child(5)::before{content:"차변 · ";font-weight:650}
+ #dayList.splitDay td:nth-child(7):not(:empty)::before{content:"대변 · ";font-weight:650}
+ #dayList.splitDay td:nth-child(8):not(:empty)::before{content:none}
+ #dayList.splitDay td:nth-child(9){grid-column:1/-1}
  #dayItems td,#dayItems th{padding:5px;font-size:12px}
  #dayItems table{width:100%}
  #dayItems th:last-child,#dayItems td:last-child{white-space:normal;overflow-wrap:anywhere}
