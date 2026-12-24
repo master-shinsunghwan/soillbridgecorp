@@ -13,7 +13,15 @@ import {movementPreferences} from "../static/erp/stock.js";
   }
   console.log("PASS movement preferences keep only validated scope and row count");
 }
-import {productPrintSelection} from "../static/erp/desktop.js";
+import {bulkItemError,productPrintSelection} from "../static/erp/desktop.js";
+{
+  for(const qty of ["","0","1.5","-1","100000000","1e2"])assert.equal(bulkItemError({qty,price:""}),"qty");
+  for(const price of ["0","1.5","1000000000000","1,500","-450","1e3"])assert.equal(bulkItemError({qty:"1",price}),"price");
+  assert.equal(bulkItemError({qty:"2",price:"500000000000"}),"price");
+  assert.equal(bulkItemError({qty:"99999999",price:""}),"");
+  assert.equal(bulkItemError({qty:"1",price:"999999999999"}),"");
+  console.log("PASS bulk edits validate quantity and optional price with a per-line supply limit");
+}
 {
   const rows=[{id:7,code:"P1",name:"팬"},{id:8,code:"P1",name:"팬"},{id:9,code:"P2",name:"냄비"}];
   const selected=new Set([7,9,10]);

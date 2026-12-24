@@ -3019,19 +3019,20 @@ function manualItemEditor(form,products,payload,db){
     if(!options.length){$("moneyError").textContent="추가할 수 있는 다른 품목이 없습니다.";return;}
     $("moneyError").textContent="";
     const traded=tradedProductScope(db.finance,kind,party);
-    findLedgerRow(options,"","sku",db.actor,ids=>{
+    findLedgerRow(options,"","sku",db.actor,selected=>{
+      const ids=selected.map(row=>row.sku);
       if(!bulk.isConnected||!form.closest("dialog[open]")||save.disabled||f.costType.value||
           party!==f.party.value||kind!==f.kind.value||!ids.length||ids.length>room.limit||
           new Set(ids).size!==ids.length||ids.some(id=>room.existing.has(id)||!products.has(id)))return;
-      const added=ids.map(sku=>{
+      const added=selected.map(({sku,qty,price})=>{
         const memo=itemDescription("",null,false,db.finance.products.find(p=>p.id===sku)?.name);
-        return {sku,memo,autoMemo:memo,qty:"1",price:"",tax:""};
+        return {sku,memo,autoMemo:memo,qty,price,tax:""};
       });
       // Fill an empty slot in place, otherwise leave all earlier lines untouched.
       const index=room.replace?current:lines.length;
       lines.splice(index,Number(room.replace),...added);
       edit(index);
-      f.qty.focus();
+      (added[0].price?f.tax:f.qty).focus();
     },db,null,traded,{batchLimit:Math.min(room.limit,options.length)});
   };
   const sort=$("sortManualItems");

@@ -2103,6 +2103,12 @@ export function searchMode(actor,redraw){
   return mode;
 }
 
+export function bulkItemError({qty,price}){
+  if(!/^[1-9]\d{0,7}$/.test(qty))return "qty";
+  if(price!==""&&(!/^[1-9]\d{0,11}$/.test(price)||BigInt(qty)*BigInt(price)>=1000000000000n))return "price";
+  return "";
+}
+
 export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",favoritesOnly=false,batchLimit=0}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
@@ -2154,7 +2160,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(bulk){
       const note=document.createElement("small");
       note.className="skuNote bulkNote";
-      note.textContent=`최대 ${batchLimit}개 선택 · 등록하면 입력창에만 추가됩니다. 수량·단가·세액과 재고 반영 여부를 품목별로 확인하세요.`;
+      note.textContent=`최대 ${batchLimit}개 선택 · 선택목록에서 수량과 단가를 입력할 수 있습니다. 등록 후 세액과 재고 반영 여부를 확인하세요.`;
       list.before(note);
     }
     if(traded?.ids){
@@ -2184,10 +2190,14 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     }
   }
   function matchingOptions(){
-    if(selectedOnly)return [...picks.values()];
+    if(selectedOnly)return [...picks.values()].map(p=>p.option);
     const matches=ledgerMatcher(input.value,mode.value);
     const choices=bookToggle&&favoritesOnly?favorites:options;
     return choices.filter(([id,label,fields])=>(!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
+  }
+  function showPickCount(){
+    modal.querySelector("[role=status]").textContent=picks.size?
+      `선택한 순서 · ${picks.size}개　품목명을 누르면 선택이 해제됩니다.`:"선택한 품목이 없습니다.";
   }
   function syncPicks(){
     selectedButton.textContent=selectedOnly?"검색 결과":`선택목록 (${picks.size})`;
@@ -2197,7 +2207,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     const tradeFilter=modal.querySelector(".tradedOnly");
     if(tradeFilter)tradeFilter.hidden=selectedOnly;
     modal.querySelector(".skuNote:not(.bulkNote)").hidden=selectedOnly;
-    for(const [i,[id,option]] of [...picks].entries()){
+    for(const [i,[id,{option}]] of [...picks].entries()){
       const button=list.querySelector(`[data-id="${CSS.escape(id)}"]`);
       if(button)button.querySelector("strong").textContent=`${i+1}. ${option[1]}`;
     }
@@ -2209,14 +2219,18 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       favoritesOnly?"일치하는 즐겨찾기가 없습니다. ‘즐겨찾기만’을 끄면 전체에서 찾을 수 있습니다.":
       tradedOnly?"일치하는 거래품목이 없습니다. 거래품목 검색을 끄면 전체 품목을 볼 수 있습니다.":
         item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";
-    if(selectedOnly)modal.querySelector("[role=status]").textContent=picks.size?
-      `선택한 순서 · ${picks.size}개　품목을 누르면 선택이 해제됩니다.`:"선택한 품목이 없습니다.";
+    if(selectedOnly)showPickCount();
     list.innerHTML=found.map(([id,label,,info])=>{
       const text=item&&info?`<strong>${esc(label)}</strong>
         ${info.labels.length?"<span>"+esc(info.labels.join(" · "))+"</span>":""}
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
       const button=`<button type="button" data-id="${esc(id)}" aria-pressed="${bulk?picks.has(id):id===scope}">${text}</button>`;
-      return history?`<div class="skuChoice">${button}<button type="button" data-history="${esc(id)}" aria-label="${esc(label)} 거래내역">거래내역 (F8)</button></div>`:button;
+      const line=selectedOnly?picks.get(id):null;
+      const editor=line?`<div class="bulkValues">
+        <label>수량<input data-value="qty" aria-label="${esc(label)} 수량" inputmode="numeric" value="${esc(line.qty)}"></label>
+        <label>단가 (세별도)<input data-value="price" aria-label="${esc(label)} 단가" inputmode="numeric" placeholder="나중에 입력" value="${esc(line.price)}"></label>
+      </div>`:"";
+      return history?`<div class="skuChoice">${button}<button type="button" data-history="${esc(id)}" aria-label="${esc(label)} 거래내역">거래내역 (F8)</button>${editor}</div>`:button;
     }).join("");
     if(bulk)syncPicks();
     list.scrollTop=0;
@@ -2229,7 +2243,32 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       show();
       if(!selectedOnly)input.focus();
     };
-    register.onclick=()=>{if(picks.size&&modal.open)select([...picks.keys()]);};
+    list.oninput=e=>{
+      const field=e.target.dataset.value;
+      if(!field)return;
+      const id=e.target.closest(".skuChoice").querySelector("[data-id]").dataset.id;
+      picks.get(id)[field]=e.target.value;
+      if(e.target.hasAttribute("aria-invalid")&&bulkItemError(picks.get(id))!==field){
+        e.target.removeAttribute("aria-invalid");
+        showPickCount();
+      }
+    };
+    register.onclick=()=>{
+      if(!picks.size||!modal.open)return;
+      const lines=[...picks].map(([sku,{qty,price}])=>({sku,qty,price}));
+      for(const [i,line] of lines.entries()){
+        const field=bulkItemError(line);
+        if(!field)continue;
+        if(!selectedOnly)selectedButton.click();
+        const control=list.children[i].querySelector(`[data-value="${field}"]`);
+        modal.querySelector("[role=status]").textContent=(i+1)+"번째 품목 · "+(field==="qty"?
+          "수량은 1부터 99,999,999까지 정수로 입력하세요.":"단가는 양의 정수로 입력하거나 비워 두세요. 공급가액은 1조 원 미만입니다.");
+        control.setAttribute("aria-invalid","true");
+        control.focus();
+        return;
+      }
+      select(lines);
+    };
   }
   input.oninput=show;
   input.onkeydown=e=>{
@@ -2258,7 +2297,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
           modal.querySelector("[role=status]").textContent=`최대 ${batchLimit}개까지 선택할 수 있습니다. 기존 선택을 해제하세요.`;
           return;
         }
-        picks.set(id,option);
+        picks.set(id,{option,qty:"1",price:""});
       }
       if(selectedOnly){
         const index=[...list.querySelectorAll("[data-id]")].indexOf(b);
@@ -2275,6 +2314,18 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   };
   if(history)modal.onkeydown=e=>{
     const row=e.target.closest(".skuChoice");
+    if(e.isComposing||e.keyCode===229)return;
+    if(selectedOnly&&e.target.dataset.value&&e.key!=="F8"){
+      if(e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+      const qty=e.target.dataset.value==="qty";
+      if(e.key==="Enter"||(!qty&&e.key==="Tab")){
+        e.preventDefault();
+        if(e.repeat)return;
+        const next=qty?row.querySelector('[data-value="price"]'):row.nextElementSibling?.querySelector('[data-value="qty"]');
+        if(next){next.focus();next.select();}else register.focus();
+      }
+      return;
+    }
     if(e.key==="F8"){
       e.preventDefault();
       if(e.repeat)return;
