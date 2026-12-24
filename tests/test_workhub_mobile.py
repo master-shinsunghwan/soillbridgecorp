@@ -137,7 +137,8 @@ class MobileTests(unittest.TestCase):
         self.assertEqual(item["amount"],14500)
         self.assertFalse(set(item)-{"name","model","composition","amount","delivery","vat","photo"})
         self.assertNotIn("내부공급업체",data.decode())
-        self.assertEqual(self.request(item["photo"],cookie=cookie)[0],200)
+        with patch("workhub_product_search.load_item", side_effect=AssertionError("must use the frozen photos")):
+            self.assertEqual(self.request(item["photo"],cookie=cookie)[0],200)
         self.assertEqual(self.request(endpoint+"/photo/1",cookie=cookie)[0],404)
         self.assertEqual(self.request(endpoint+"/end",{},cookie=cookie)[0],200)
         self.assertEqual(self.request(endpoint,cookie=cookie)[0],401)
@@ -371,6 +372,8 @@ class MobileTests(unittest.TestCase):
 
     def test_mobile_photo_sources_and_no_partial_details(self):
         media=self.app.workhub_mobile.sales.approved_media
+        main = '/api/product-search/edited-image/3'
+        self.assertEqual(media(dict(SAMPLE,mainFiles=[main]),False)['main'], [main])
         p=dict(SAMPLE,detailFiles=[SAMPLE["photo"],"https://unlisted.invalid/2.jpg"])
         self.assertEqual(media(p,True)["detail"],[])
         p["detailFiles"]=[SAMPLE["photo"]]

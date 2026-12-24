@@ -187,10 +187,9 @@ def candidate(item, request):
     restriction = clean_text(item.get('restriction'), 350)
     if restriction or re.search(r'특판|온라인\s*판매\s*금지', str(item.get('sourceNote') or '')):
         alerts.append('특판 진행 여부 확인')
-    photo = item.get('photo') or ''
     return dict(code=item['code'], name=name, model=clean_text(item.get('model'), 100),
                 supplier=item.get('purchaseSupplier') or '', brand=clean_text(item.get('brand'), 100), category=group,
-                photo=photo if catalog.IMAGE_ROUTE.fullmatch(photo) else '',
+                photo=catalog.cover_path(item),
                 price=price, gross=amounts[0], net=amounts[1], band=target, exceptional=exceptional,
                 stock=stock, alerts=alerts, restriction=restriction,
                 tax='면세' if '면세' in str(item.get('costBasis') or '') else '과세',

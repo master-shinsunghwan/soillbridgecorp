@@ -158,6 +158,12 @@ onCatalogReady(()=>{
   $('product-detail').querySelector('header').append(close);
 
   updateLibrary();
+  function cover(p){
+    const first=galleryFor(p)[0]?.src;
+    if(!first)return '';
+    return first.startsWith('/api/product-search/')?first:
+      '/api/product-search/original-image?kind=cover&index=0&code='+encodeURIComponent(p.code);
+  }
   host.ready({
     count,items,quote,favorite,toggleCompare,ask,
     results:()=>visibleResults.slice(0,16),
@@ -178,7 +184,7 @@ onCatalogReady(()=>{
         return src(file,'main',Math.max(0,n));
       }).filter(Boolean);
       return {name:displayName(p),model:p.model,code:p.code,composition:p.composition,
-        photo:p.photo?photoSource(p.photo):photos[0]?.src||'',gallery,
+        photo:cover(p),gallery,
         details:(p.detailFiles||[]).map((file,j)=>src(file,'detail',j)),
         individual:p.individualBlocked?'배송 불가':won(p.individual),
         carton:p.cartonFallback?'별도 요금 미기재':won(p.carton),qty:p.qty?p.qty+'개':'미확인',
@@ -187,9 +193,9 @@ onCatalogReady(()=>{
     cards(starred){
       const codes=starred?[...favorites]:recent;
       const ids=codes.map(c=>lookup.get(c)).filter(i=>i!==undefined);
-      const list=starred||ids.length?ids:products.map((p,i)=>i).filter(i=>products[i].photo&&saleOf(products[i])!=='품절'&&saleOf(products[i])!=='단종').slice(0,8);
+      const list=starred||ids.length?ids:products.map((p,i)=>i).filter(i=>cover(products[i])&&saleOf(products[i])!=='품절'&&saleOf(products[i])!=='단종').slice(0,8);
       return {title:starred?'즐겨찾기':ids.length?'최근 본 상품':'상품 둘러보기',
-        items:list.map(i=>({index:i,name:displayName(products[i]),photo:products[i].photo?photoSource(products[i].photo):''}))};
+        items:list.map(i=>({index:i,name:displayName(products[i]),photo:cover(products[i])}))};
     },
     open(view,options){
       if(view==='draft'){

@@ -5,7 +5,7 @@ import json
 import re
 import secrets
 import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 
 import workhub_product_search as catalog
 
@@ -83,24 +83,11 @@ def stock(app, db, user, data, query):
     return {"records":[dict(row) for row in rows]}
 
 
-def supported(src):
-    if not isinstance(src,str) or not src:
-        return False
-    if catalog.IMAGE_ROUTE.fullmatch(src):
-        return True
-    try:
-        url = urlsplit(src)
-        return (url.scheme in ("https","http") and not url.username and not url.password
-                and url.port in (None,443 if url.scheme=="https" else 80)
-                and (url.hostname in catalog.EXTERNAL_IMAGE_HOSTS or
-                     url.scheme=="https" and url.hostname in catalog.HTTPS_CATALOG_HOSTS))
-    except ValueError:
-        return False
+supported = catalog.supported_image
 
 
 def approved_media(row, include_details):
-    primary = [row.get("photo"), *(row.get("mainFiles") or []),
-               *(i.get("src") for i in row.get("gallery") or [])]
+    primary = catalog.main_sources(row)
     main = next((x for x in primary if supported(x)), None)
     files = row.get("detailFiles") or []
     # Never publish only some pages of a multi-part sheet.

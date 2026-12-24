@@ -139,6 +139,22 @@ class CatalogTests(unittest.TestCase):
             self.request(path+action,expected=403)
         self.request(path+'/xlsx',{},403)
 
+    def test_registered_main_precedes_card_photo_without_changing_details(self):
+        path = self.issue()
+        lead = BytesIO()
+        Image.new('RGB', (550, 480), 'blue').save(lead, 'JPEG')
+        with closing(sqlite3.connect(app.CONFIG_DIR/ec.search.DATABASE_NAME)) as db, db:
+            db.execute("INSERT INTO media VALUES(?,?,?,?)", ('b'*64,'image/jpeg',lead.getvalue(),lead.getvalue()))
+            item = json.loads(db.execute("SELECT data FROM products WHERE code='P1'").fetchone()[0])
+            item['mainFiles'] = ['/api/product-search/media/'+'c'*64, '/api/product-search/media/'+'b'*64]
+            db.execute("UPDATE products SET data=? WHERE code='P1'", (json.dumps(item),))
+        for kind in ('thumb', 'main', 'detail'):
+            data = self.request(path+'/image', dict(code='P1', kind=kind))
+            with Image.open(BytesIO(data)) as bitmap:
+                r, g, b = bitmap.getpixel((30, 30))
+                self.assertTrue(r > b if kind == 'detail' else b > r)
+        self.request(path+'/image', dict(code='P2',kind='main'), 404)
+
     def test_only_permitted_products_prices_and_images(self):
         path=self.issue()
         data=self.request(path+'/data?grade=S')

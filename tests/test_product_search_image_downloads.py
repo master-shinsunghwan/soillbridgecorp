@@ -8,6 +8,23 @@ import workhub_product_search as catalog
 
 
 class ProductImageDownloadTests(unittest.TestCase):
+    def test_main_priority_staff_cover_and_unavailable_fallback(self):
+        lead = '/api/product-search/edited-image/2'
+        fallback = '/api/product-search/edited-image/1'
+        external = 'https://gi.esmplus.com/shop/cover.jpg'
+        item = dict(code='A&B', photo=fallback+'/thumb', mainFiles=[external, lead],
+                    gallery=[{'src': fallback}], detailFiles=[lead+'9'])
+        self.assertEqual(catalog.main_sources(item), [external, lead, fallback])
+        self.assertEqual(catalog.cover_path(item), '/api/product-search/original-image?kind=cover&index=0&code=A%26B')
+        with patch.object(catalog, 'download_remote_image', return_value=None), \
+             patch.object(catalog, 'image', side_effect=lambda c,d,path: ('image/jpeg', path)):
+            self.assertEqual(next(catalog.cover_assets(None,None,item))[1], lead)
+            item['mainFiles'] = [external]
+            self.assertEqual(next(catalog.cover_assets(None,None,item))[1], fallback)
+        item['mainFiles'] = [lead]
+        self.assertEqual(catalog.cover_path(item), lead+'/thumb')
+        self.assertEqual(catalog.main_sources({'detailFiles':[lead]}), [])
+
     def test_reads_only_registered_kind_and_index_and_preserves_original(self):
         source = 'https://img.ofgod.com/example/detail.jpg'
         raw = b'\xff\xd8\xfforiginal-image-data'

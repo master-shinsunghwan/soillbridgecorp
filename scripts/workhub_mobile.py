@@ -135,7 +135,7 @@ def build_showcase(app, items, *, link=False, details=False):
         if link:
             entry.update(sales.approved_media(row, details))
         else:
-            entry.update(code=row["code"], photo=row.get("photo") or "")
+            entry.update(code=row["code"], photo=catalog.main_sources(row))
         result.append(entry)
     return result
 
@@ -162,9 +162,11 @@ def guest_request(h, app, end=False):
     match = re.fullmatch(SHOW + r"/photo/([0-9]{1,2})", h.path)
     if match and int(match[1]) < len(items):
         item = items[int(match[1])]
-        asset = catalog.image(app.CONFIG_DIR, app.DB_PATH, item["photo"].removesuffix("/thumb"))
-        if not asset:
-            asset = catalog.original_image(app.CONFIG_DIR, app.DB_PATH, item["code"], "main", 0)
+        # Only use the sources approved at handoff. Older sessions stored one photo.
+        sources = item.get("photo")
+        if isinstance(sources, str):
+            sources = [sources]
+        asset = next(catalog.cover_assets(app.CONFIG_DIR, app.DB_PATH, {"mainFiles": sources}), None)
         if asset and asset[0] in ("image/jpeg","image/png","image/gif","image/webp"):
             h.send_bytes(asset[1], asset[0])
             return

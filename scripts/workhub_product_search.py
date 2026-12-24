@@ -192,14 +192,75 @@ def download_remote_image(source, *, max_bytes=8 * 1024 * 1024, timeout=5, allow
     return None
 
 
+def supported_image(src):
+    if not isinstance(src,str) or not src:
+        return False
+    if IMAGE_ROUTE.fullmatch(src):
+        return True
+    try:
+        url = urlsplit(src)
+        return (url.scheme in ("https","http") and not url.username and not url.password
+                and url.port in (None,443 if url.scheme=="https" else 80)
+                and (url.hostname in EXTERNAL_IMAGE_HOSTS or
+                     url.scheme=="https" and url.hostname in HTTPS_CATALOG_HOSTS))
+    except ValueError:
+        return False
+
+
+def main_sources(item):
+    """Ordered product covers. Never treat a detail sheet as a cover."""
+    sources = [*(item.get('mainFiles') or []), item.get('photo'),
+               *(row.get('src') for row in item.get('gallery') or [] if isinstance(row, dict))]
+    return list(dict.fromkeys(src.removesuffix('/thumb') if IMAGE_ROUTE.fullmatch(src) else src
+                              for src in sources if supported_image(src)))
+
+
+def cover_path(item):
+    """Staff-only image URL. External addresses stay on the server."""
+    sources = main_sources(item)
+    if not sources:
+        return ''
+    if IMAGE_ROUTE.fullmatch(sources[0]):
+        return sources[0] + '/thumb'
+    return '/api/product-search/original-image?kind=cover&index=0&code=' + quote(item['code'], safe='')
+
+
+def cover_assets(config, db_path, item, *, timeout=6):
+    """Try available registered mains first with one deadline for all remote attempts."""
+    deadline = monotonic() + timeout
+    for source in main_sources(item):
+        if IMAGE_ROUTE.fullmatch(source):
+            asset = image(config, db_path, source)
+        else:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                continue
+            asset = registered_image(config, db_path, {'mainFiles': [source]}, 'main', 0,
+                                     timeout=min(4, remaining))
+        if asset:
+            if not IMAGE_ROUTE.fullmatch(source):
+                from PIL import Image
+                from io import BytesIO
+                try:
+                    with Image.open(BytesIO(asset[1])) as picture:
+                        if picture.width * picture.height > 40_000_000:
+                            continue
+                        picture.verify()
+                except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                    continue
+            yield asset
+
+
 def original_image(config, db_path, code, kind, index):
     """Read a main or detail file registered against the requested product."""
-    if kind not in ('main', 'detail') or type(index) is not int or index < 0:
+    if kind not in ('main', 'detail', 'cover') or type(index) is not int or index < 0:
         return None
     item = load_item(config, code)
     if item is None:
         return None
     item = effective(item, *store(db_path).latest().get(code, (0, {})))
+    if kind == 'cover':
+        return next(cover_assets(config, db_path, item), None) if index == 0 else None
     return registered_image(config, db_path, item, kind, index)
 
 

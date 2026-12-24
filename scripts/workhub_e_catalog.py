@@ -88,8 +88,7 @@ def policies(app, db, user):
     suppliers = sorted({p["purchaseSupplier"] for p in rows if p.get("purchaseSupplier")})
     approved = export._proposal_items(app.CONFIG_DIR, [p["code"] for p in rows])
     items = [dict(code=p["code"], buyerCode=buyer_code(p["code"]), name=p["name"], supplier=p.get("purchaseSupplier") or "",
-                  prices=unit_prices(p, GRADES), photo=p.get("photo") if
-                  search.IMAGE_ROUTE.fullmatch(p.get("photo") or "") else "",
+                  prices=unit_prices(p, GRADES), photo=search.cover_path(p),
                   **shipping(p, approved.get(p["code"], {}))) for p in rows]
     contacts = [dict(r) for r in db.execute("SELECT name,phone,chat FROM ec_contacts ORDER BY rowid")]
     return dict(grants=grants, contacts=contacts, suppliers=suppliers, today=str(today()),
@@ -473,7 +472,7 @@ def public_product(p, grades, facts, approved, names=()):
                 spec=safe_text(approved.get("spec") or p.get("composition") or facts.get("composition")),
                 features=safe_text(approved.get("features") or p.get("description") or facts.get("description")),
                 prices=prices, tax=tax, status=status, restriction=restriction,
-                photo=bool(p.get("photo") or p.get("mainFiles")),
+                photo=bool(search.main_sources(p)),
                 details=len(p.get("detailFiles") or []), **shipping(p, approved))
     return buyer_copy(product, p.get("purchaseSupplier"), names)
 
@@ -701,23 +700,23 @@ def picture(app, db, grant, body):
         item = search.effective(item, 1, json.loads(patch[0]))
     if not allowed_product(item, grant["scope"], json.loads(grant["allowed"])):
         return None
-    route = item.get("photo") or ""
-    if kind != "detail" and index != 0:
-        return None
-    if kind != "detail" and search.IMAGE_ROUTE.fullmatch(route):
-        route = route.removesuffix("/thumb")
-        if kind == "thumb":
-            asset = card_photo(app.CONFIG_DIR, app.DB_PATH, route)
-        else:
-            asset = search.image(app.CONFIG_DIR, app.DB_PATH, route)
-    elif kind == "detail":
+    if kind == "detail":
         asset = detail_asset(app, item, index)
         if asset is _DETAIL_PENDING:
             return asset
-    else:
-        asset = search.registered_image(app.CONFIG_DIR, app.DB_PATH, item, "main", index)
-    # Never cache a labeled image under a product-only key.
-    return display_photo(asset, kind, grant["company"])
+        return display_photo(asset, kind, grant["company"])
+    if index != 0:
+        return None
+    sources = search.main_sources(item)
+    if kind == "thumb" and sources and search.IMAGE_ROUTE.fullmatch(sources[0]):
+        card = card_photo(app.CONFIG_DIR, app.DB_PATH, sources[0])
+        if card:
+            return display_photo(card, kind, grant["company"])
+    for asset in search.cover_assets(app.CONFIG_DIR, app.DB_PATH, item):
+        rendered = display_photo(asset, kind, grant["company"])
+        if rendered:
+            return rendered
+    return None
 
 
 def options(grant):

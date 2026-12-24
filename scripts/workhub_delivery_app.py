@@ -45733,7 +45733,7 @@ class WorkhubHandler(BaseHTTPRequestHandler):
                 code = params.get("code", [""])[0]
                 kind = params.get("kind", [""])[0]
                 index = params.get("index", [""])[0]
-                if not code or len(code) > 40 or kind not in {"main", "detail"} or not re.fullmatch(r"[0-9]{1,4}", index):
+                if not code or len(code) > 40 or kind not in {"main", "detail", "cover"} or not re.fullmatch(r"[0-9]{1,4}", index):
                     self.send_json({"message": "다운로드할 이미지 정보를 확인해 주세요."}, status=400)
                     return
                 try:

@@ -118,10 +118,10 @@ def load_facts(config, codes):
 def _photos(config, db_path, item, *, for_ppt=False):
     """Keep the original lead image and collect up to two distinct alternatives."""
     exclusive = item.get('ex')
-    main = (item.get('mainFiles') or []) if for_ppt or not exclusive else []
+    main = [src for src in item.get('mainFiles') or [] if catalog.supported_image(src)]
     proposal_photo = item.get('pptImage') if for_ppt and exclusive else None
     gallery = [photo.get('src') for photo in item.get('gallery', [])]
-    sources = [proposal_photo, *main, *gallery, item.get('photo')]
+    sources = [*main, proposal_photo, item.get('photo'), *gallery]
     remote_main = set(main)
     options = {'max_bytes': 32 * 1024 * 1024, 'timeout': 12, 'allow_redirects': True} if for_ppt else {}
     visited = set()
@@ -306,9 +306,8 @@ def _selection(config, db_path, payload, *, for_ppt=False):
 
 
 def _supplier_photos(config, db_path, item):
-    # Use the search card image at Excel display size. Avoid thousands of web
-    # requests and full-resolution bitmaps when exporting a large supplier.
-    route = item.get('photo') or ''
+    # Prefer a local main thumbnail when available. Fall back in the same order as the catalog.
+    route = next(iter(catalog.main_sources(item)), '')
     if catalog.IMAGE_ROUTE.fullmatch(route):
         asset = catalog.image(config, db_path, route.removesuffix('/thumb') + '/thumb')
         if asset and asset[1]:
@@ -366,7 +365,7 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
                    model=clean_text(item.get('model'), 400), brand=clean_text(item.get('brand'), 200),
                    code=code, supply_price=supply, price_basis=shipping, shipping=shipping,
                    pack_qty=item.get('qty'), tax=tax, notes=note,
-                   main_link=public_link(item.get('mainFiles')), detail_link=public_link(item.get('detailFiles')))
+                   main_link=public_link(item.get('mainOriginalFiles') or item.get('mainFiles')), detail_link=public_link(item.get('detailFiles')))
         if for_ppt:
             categories = item.get('category') or []
             if isinstance(categories, str):
@@ -394,6 +393,8 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
             # Only send public, verified links to the customer workbook.
             for field in ('main', 'detail', 'shared'):
                 urls = item.get(field + 'Files') or []
+                if field == 'main' and item.get('mainOriginalFiles'):
+                    urls = item['mainOriginalFiles']
                 verified = item.get('proposal' + field.title() + 'Files')
                 if verified is not None:
                     urls = [url for url in verified if url in urls]
@@ -403,6 +404,14 @@ def selected_rows(config, db_path, payload, *, for_ppt=False):
         rows.append(row)
     if for_ppt:
         _presentation_materials(config, items, rows)
+        for row in rows:
+            item = items[row['code']]
+            if item.get('ex') and item.get('mainFiles') and row.get('images'):
+                # Keep the curated copy, but do not let an old slide lead override a registered main.
+                first = proposal_image(config, db_path, item)
+                if first:
+                    row['images'] = [first, *(p for p in row['images'] if p != first)][:3]
+                    row['image'] = first
         if workbook_terms:
             for row in rows:
                 code = row['code']

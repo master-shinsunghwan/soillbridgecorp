@@ -470,8 +470,8 @@ function photoSource(src){
   return src?.startsWith('/api/product-search/')?src.replace(/\/thumb$/,''):src;
 }
 function galleryFor(p){
-  const main=p.ex?[]:(p.mainFiles||[]).map(src=>({src,label:'메인 이미지'}));
-  const entries=[...main,...(p.gallery||[]),{src:p.photo,label:'제품 사진'}];
+  const main=(p.mainFiles||[]).map(src=>({src,label:'메인 이미지'}));
+  const entries=[...main,{src:p.photo,label:'제품 사진'},...(p.gallery||[])];
   const unique=new Map();
   for(const entry of entries){
     const src=photoSource(entry.src);
@@ -481,8 +481,7 @@ function galleryFor(p){
 }
 function thumbSource(src){return src.startsWith('/api/product-search/')?src+'/thumb':src}
 function resultImage(i){
-  const p=products[i], original=photoSource(p.photo);
-  const src=p.ex&&original&&!unavailablePhotos.has(original)?original:galleryFor(p)[0]?.src;
+  const src=galleryFor(products[i])[0]?.src;
   return src?'<img class="thumb" loading="lazy" decoding="async" src="'+esc(thumbSource(src))+'" onerror="photoFailed(this,'+i+')" alt="">':'<span class="thumb" aria-label="사진 미등록"></span>';
 }
 function photoFailed(image,i){

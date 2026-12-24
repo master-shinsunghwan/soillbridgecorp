@@ -100,6 +100,7 @@ def effective(source,revision=0,values=None):
         url='/api/product-search/edited-image/'+str(v['mainImage'])
         p['photo']=url+'/thumb'
         p['mainFiles']=[url]
+        p.pop('mainOriginalFiles', None)
         p['gallery']=[*source.get('gallery',[]),dict(label='변경한 메인 이미지',src=url)]
     if 'detailImage' in v:
         p['detailFiles']=['/api/product-search/edited-image/'+str(v['detailImage'])];p['detailSource']='직접 등록한 상세페이지'
