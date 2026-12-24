@@ -59,7 +59,22 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   console.log("PASS movement column locks, optional measure and filter identity");
 }
 import {plannedTrade} from "../static/erp/desktop.js";
-import {paymentBooks} from "../static/erp/ledger.js";
+import {categoryPrefix,paymentBooks} from "../static/erp/ledger.js";
+{
+  const memo={kind:"memo",name:"택배",id:"m"},budget={kind:"budget",name:"택배",id:"b"};
+  const more={...memo,name:"택배비",id:"m2"},other={...budget,name:"택배비",id:"b2"};
+  const items=[budget,memo,{...more,retired:true}];
+  assert.equal(categoryPrefix(items," 택 "),memo);
+  assert.equal(categoryPrefix(items,"택배"),memo);
+  assert.equal(categoryPrefix([budget,memo,more],"택배"),budget);
+  assert.equal(categoryPrefix([budget,memo,more,other],"택배"),null);
+  assert.equal(categoryPrefix([memo,more],"택배"),null);
+  assert.equal(categoryPrefix(items,"배"),null);
+  assert.equal(categoryPrefix(items,"택배비"),null);
+  assert.equal(categoryPrefix([budget],"  "),null);
+  assert.equal(categoryPrefix([budget],"택"),budget);
+  console.log("PASS voucher category prefix uses one active memo first, then one budget");
+}
 {
   const plain={id:"a",opening_date:"2026-01-01"},bank={...plain,id:"b",feed:"linked"};
   const books=[plain,bank,{...plain,id:"c",opening_date:"2026-01-02"}];

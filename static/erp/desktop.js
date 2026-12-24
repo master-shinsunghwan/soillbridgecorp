@@ -543,8 +543,10 @@ export function filterLedgerCategories(rows,selected,mode){
   });
 }
 
-export function chooseCategories(options,selected,onApply){
-  if($("categoryChoice"))return;
+export function chooseCategories(options,selected,onApply,initialQuery=""){
+  const old=$("categoryChoice");
+  if(old?.open)return;
+  old?.remove();
   const modal=document.createElement("dialog"),ids=new Set(selected);
   modal.className="ledgerPicker";
   modal.id="categoryChoice";
@@ -570,7 +572,15 @@ export function chooseCategories(options,selected,onApply){
       count();
     };
   }
+  input.value=initialQuery;
   input.oninput=draw;
+  input.onkeydown=e=>{
+    if(e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+    if(e.key==="ArrowDown"){
+      e.preventDefault();
+      list.querySelector("input")?.focus();
+    }
+  };
   modal.querySelector("[data-clear]").onclick=()=>{ids.clear();draw();};
   modal.querySelector("[data-cancel]").onclick=()=>modal.close();
   modal.querySelector("[data-apply]").onclick=()=>{modal.close();onApply([...ids]);};

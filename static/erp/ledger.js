@@ -1297,18 +1297,41 @@ function balanceCheck(db,api,cash,scope){
   run(pick.value);
 }
 
+// SlipForm tests for one prefix match within each group, in this order.
+export function categoryPrefix(items,text){
+  const prefix=text.trim();
+  if(!prefix)return null;
+  const matches=items.filter(c=>!c.retired&&c.name.startsWith(prefix));
+  for(const kind of ["memo","budget"]){
+    const group=matches.filter(c=>c.kind===kind);
+    if(group.length===1)return group[0];
+  }
+  return null;
+}
+
 function bindVoucherCategories(pick,items){
   const groups=items.filter(c=>!c.retired);
-  if(groups.length<2)return;
   const extra=document.createElement("div"),more=document.createElement("button");
+  const row=document.createElement("div"),hint=document.createElement("small");
+  row.className="categoryLookup";
+  row.innerHTML='<input type="text" maxlength="40" aria-label="거래범주 앞글자 검색" placeholder="범주명 앞글자 · Enter" enterkeyhint="search" autocomplete="off">';
+  const query=row.querySelector("input");
+  hint.setAttribute("role","status");
   more.type="button";
-  more.textContent="여러 범주 선택";
+  more.textContent=groups.length===1?"자료선택":"여러 범주 선택";
   extra.className="extraCategories";
-  pick.parentElement.after(extra,more);
+  row.append(more);
+  pick.parentElement.after(extra,row,hint);
   const options=groups.map(c=>({value:c.id,label:categoryLabel(c),note:c.note}));
   const labels=new Map(options.map(o=>[o.value,o.label]));
   const remaining=()=>Array.from(extra.children,b=>b.dataset.extra);
+  function clearQuery(){
+    query.value="";
+    query.setCustomValidity("");
+    hint.textContent="";
+  }
   function update(ids){
+    clearQuery();
     pick.value=ids[0]||"";
     extra.replaceChildren();
     for(const id of ids.slice(1)){
@@ -1321,8 +1344,55 @@ function bindVoucherCategories(pick,items){
       extra.append(remove);
     }
   }
-  pick.onchange=()=>update(pick.value?[pick.value,...remaining().filter(id=>id!==pick.value)]:[]);
-  more.onclick=()=>chooseCategories(options,[pick.value,...remaining()].filter(Boolean),update);
+  function replacePrimary(id){
+    update(id?[id,...remaining().filter(other=>other!==id)]:[]);
+  }
+  function browse(){
+    const term=query.value.trim();
+    clearQuery();
+    chooseCategories(options,[pick.value,...remaining()].filter(Boolean),update,term);
+  }
+  function resolve(){
+    const match=categoryPrefix(groups,query.value);
+    if(!match)return false;
+    replacePrimary(match.id);
+    return true;
+  }
+  pick.onchange=()=>replacePrimary(pick.value);
+  more.onclick=browse;
+  query.oninput=()=>{
+    const term=query.value.trim(),match=categoryPrefix(groups,term);
+    hint.textContent=!term?"":match?"선택 예정 · "+categoryLabel(match):"Enter로 거래범주 자료선택을 여세요.";
+    query.setCustomValidity(term?"검색한 거래범주를 선택하거나 검색어를 지우세요.":"");
+  };
+  query.onkeydown=e=>{
+    if(e.isComposing||e.keyCode===229)return;
+    if(e.key==="Escape"&&query.value){
+      e.preventDefault();
+      e.stopPropagation();
+      clearQuery();
+    }else if(e.key==="Enter"){
+      if(e.ctrlKey||e.altKey||e.shiftKey){
+        resolve();
+        return;
+      }
+      e.preventDefault();
+      if(e.repeat)return;
+      if(resolve())pick.focus();
+      else browse();
+    }else if(e.key==="Tab"&&!e.shiftKey&&query.value.trim()&&!resolve()){
+      e.preventDefault();
+      browse();
+    }
+  };
+  query.onblur=e=>{
+    if(e.relatedTarget!==more)resolve();
+  };
+  query.oninvalid=e=>{
+    if(query.form.querySelector(":invalid")!==query)return;
+    e.preventDefault();
+    if(query.isConnected)browse();
+  };
 }
 
 function categoryRegister(db,api,refresh){
@@ -3432,21 +3502,24 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         opts([...products])+'</select></label>'+(!source&&!shipment?
           '<button type="button" id="findItem" aria-keyshortcuts="F2 F5" title="거래처 선택 후 품목 찾기 (F2 · F5)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
       if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
-      html+=field("reference","전표번호")+field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
+      const manual=!source&&!shipment&&!fromMoves&&!copying&&op!=="settle";
+      const reference=field("reference","전표번호");
+      const amounts=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
+        field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+
+        field("price","단가 (세별도)","number",connected?r.price:"")+field("tax","세액 (원)","number",0);
+      // Manual entry follows SlipForm: amounts, description, category, payment, reference.
+      html+=(manual?amounts:reference)+field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       if(!source&&!shipment){
         const groups=(db.finance.slipCategories||[]).filter(c=>!c.retired);
         if(groups.length)html+='<label>거래범주<select name="slipCategory"><option value="">지정 안 함</option>'+
           opts(groups.map(c=>[c.id,categoryLabel(c)]))+'</select></label>';
       }
-      if(needsBook) html+=field("price","금액 (원)","number",connected?r.remaining:"");
-      else {
-        html+=field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+field("price","단가 (세별도)","number",connected?r.price:"")+
-          field("tax","세액 (원)","number",0);
-      }
-      if(op==="add"&&!needsBook&&!source&&!shipment&&!copying&&!fromMoves){
+      if(!manual)html+=amounts;
+      if(manual&&op==="add"&&!needsBook){
         html+='<section class="paymentPlan">'+methodSelect()+
           select("planBook","결제장부",[],"")+'<small data-payment-hint aria-live="polite"></small></section>';
       }
+      if(manual)html+=reference;
       html+=slipNoteInput;
       if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label></div>';
       if(op==="credit")html+='<div id="returnChoice" hidden><p id="creditInfo"></p>'+
