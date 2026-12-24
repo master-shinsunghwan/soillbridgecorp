@@ -209,6 +209,11 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
            component_parent=None):
     from psycopg.types.json import Jsonb
     op = data["op"]
+    if "slipPriority" in data and (op != "draft"
+            or data.get("kind") not in ("sale", "purchase", "sale_return", "purchase_return", "income", "expense")
+            or data["slipPriority"] not in ("normal", "important", "very_important")
+            or any(k in data for k in ("movement", "baljuLine", "bankRef", "bookingBatch"))):
+        raise Invalid("자료중요도는 수기 거래 입력 시 보통·중요·매우중요 중에서 선택하세요.")
     if "slipNote" in data:
         note = data["slipNote"]
         if (op != "draft" or not isinstance(note, str) or len(note) > 1000

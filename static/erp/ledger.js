@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,priorityText,priorityMark,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -124,8 +124,8 @@ export function movementTradeDefaults(db,view){
 }
 const slipNoteInput = '<label class="slipNote"><span>참고사항<br><small>내부용</small></span>'+
   '<textarea name="slipNote" rows="2" maxlength="1000" placeholder="거래명세서에 표시되지 않습니다"></textarea></label>';
-const slipNoteSummary = r => r.slip_note?
-  `<div class="slipNote finlines"><span>전표 참고사항 · 내부용</span><strong>${esc(r.slip_note)}</strong></div>`:"";
+const slipNoteSummary = r => priorityMark(r)+(r.slip_note?
+  `<div class="slipNote finlines"><span>전표 참고사항 · 내부용</span><strong>${esc(r.slip_note)}</strong></div>`:"");
 export function tradeWeekday(day){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day.startsWith("0000"))return "";
   const date=new Date(day+"T00:00:00Z");
@@ -3329,7 +3329,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
-      const found=rowLines(r).find(e=>[e.reference,voucherNumber(e),e.memo,e.slip_note,e.party,e.book,
+      const found=rowLines(r).find(e=>[e.reference,voucherNumber(e),e.memo,e.slip_note,priorityText(e),e.party,e.book,
         e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),products.get(e.sku_id)]
         .some(v=>v?.toLowerCase().includes(q)));
       if(found)listHits.set(r,found.id);
@@ -3380,7 +3380,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       list.innerHTML=top+listRows.map((r,i)=>`<tr data-record="${i}" tabindex="0">`+
           cells(r).map((v,j)=>`<td class="${j>=5?"num":""}">${j===4?slipMemoCell(listMemo(r),v):esc(v)}</td>`).join("")+
           "</tr>").join("")+"</tbody></table><div class='cards'>"+
-        listRows.map((r,i)=>`<button data-record="${i}"><span>${esc(caption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
+        listRows.map((r,i)=>`<button data-record="${i}"><span>${priorityMark(r)}${esc(caption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
           <small>${esc(r.effective_on)} · ${esc(voucherNumber(r))}${r.displayLines?" · "+r.displayLines.length+"행":""}${r.return_mode?" · "+modeName(r):""}</small></span><b>${money(view.drafts?r.gross:acct?r.cash:r.ar||r.ap||
             (r.credit_amount?-sign(r)*r.credit_amount:r.cash))}원</b></button>`).join("")+"</div>";
     }
@@ -4218,6 +4218,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       if(manual)html+=reference;
       html+=slipNoteInput;
+      if(direct)html+='<label>자료중요도<select name="slipPriority">'+
+        '<option value="normal">보통</option><option value="important">중요</option>'+
+        '<option value="very_important">매우중요</option></select></label>';
       if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label></div>';
       if(op==="credit")html+='<div id="returnChoice" hidden><p id="creditInfo"></p>'+
         select("returnMode","결제분 처리",[["refund",r.kind==="sale"?"환불 · 출금 예정":"환불 · 입금 예정"],["carry","다음 거래 차감"]],"")+
@@ -4656,6 +4659,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       delete data.paymentMethod;
     }
     if(!data.slipNote?.trim())delete data.slipNote;
+    if(data.slipPriority==="normal")delete data.slipPriority;
     const extras=Array.from(form.querySelectorAll(".extraCategories [data-extra]"),b=>b.dataset.extra);
     if(data.slipCategory&&extras.length)data.slipCategory=[data.slipCategory,...extras];
     for(const k of ["qty","price","tax","opening"]) if(k in data){

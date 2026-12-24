@@ -312,6 +312,18 @@ import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRo
     assert.doesNotMatch(slipLineTable(r,item),/data-line-unit|소계/);
   console.log("PASS voucher details separate units and sum quantity, net and tax only");
 }
+import {priorityMark,priorityText,slipMemoCell} from "../static/erp/desktop.js";
+{
+  const normal={memo:"검산",slip_priority:"normal"};
+  assert.equal(slipMemoCell(normal),"검산");
+  assert.equal(priorityMark({}),"");
+  assert.equal(priorityMark({slip_priority:"<b>중요</b>"}),"");
+  const marked={memo:"<확인>",slip_priority:"important"};
+  assert.equal(priorityText(marked),"중요");
+  assert.match(slipMemoCell(marked),/중요<\/span>&lt;확인&gt;/);
+  assert.match(slipMemoCell({memo:"가".repeat(100),slip_priority:"very_important"}),/매우중요.*data-slip-memo/);
+  console.log("PASS internal priority labels preserve normal rows, escaping and long memo controls");
+}
 import {matchingSlipMemos} from "../static/erp/ledger.js";
 {
   const accounts=new Map([["party:p","같은 상호 · S-01 · 매출처"],["party:q","같은 상호 · P-01 · 매입처"],["book:p","입출금 · 현금"]]);

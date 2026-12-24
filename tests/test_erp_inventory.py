@@ -1571,7 +1571,7 @@ class Inventory(unittest.TestCase):
         extra = dict(sku=sku, price=1000, qty=2, tax=200, memo="팬", manualStock=self.stock, privateBasis=basis)
         data = dict(request=key, kind="sale", sku=lid, price=500, qty=3, tax=150, memo="뚜껑",
                     party=self.part, date="2026-02-01", reference=key, slipNote="내부 검토", slipCategory=category,
-                    extraItems=[extra])
+                    extraItems=[extra], slipPriority="important")
         def rows():
             return sorted((r for r in self.ledger_state()["entries"] if r["reference"].startswith(key)),
                           key=lambda r: r["reference"])
@@ -1598,6 +1598,7 @@ class Inventory(unittest.TestCase):
         self.assertEqual((a["private_basis"], b["private_basis"]), (None, basis))
         for row in (a, b):
             self.assertEqual(row["manual_group"], key)
+            self.assertEqual(row["slip_priority"], "important")
             self.assertEqual((row["state"],row["slip_note"],row["slip_category"]["category"]),
                              ("draft", "내부 검토", category))
         self.quantity(100,0,0,100)
@@ -1894,25 +1895,35 @@ class Inventory(unittest.TestCase):
                 self.entry("sale", False, slipNote=bad)
         note = "사내검토\n<확인>" + "가"*991
         self.assertEqual(len(note), 1000)
-        sale = self.entry("sale", False, slipNote=note, memo="상품 적요")
+        for bad in [None, 1, ["important"], "관리자확인", "very_important "]:
+            with self.assertRaisesRegex(erp.Invalid, "중요도"):
+                self.entry("sale", False, slipPriority=bad)
+        sale = self.entry("sale", False, slipNote=note, memo="상품 적요", slipPriority="very_important")
         def read_entry():
             return next(e for e in self.ledger_state()["entries"] if str(e["id"]) == sale)
         self.assertEqual(read_entry()["slip_note"], note)
+        self.assertEqual(read_entry()["slip_priority"], "very_important")
+        with self.assertRaisesRegex(erp.Invalid, "중요도"):
+            self.write("post", entry=sale, slipPriority="normal")
         with self.assertRaisesRegex(erp.Invalid, "참고사항"):
             self.write("post", entry=sale, slipNote="변경")
         self.write("post", entry=sale)
         entry = read_entry()
+        self.assertEqual(entry["slip_priority"], "very_important")
         self.assertEqual((entry["slip_note"], entry["memo"]), (note, "상품 적요"))
         self.write("archive_statement", entry=sale, lines=[sale], version=0)
         archived = next(r for r in self.ledger_state()["revisions"] if str(r["sale_id"])==sale)
         self.assertNotIn("사내검토", str(archived["document"]))
+        self.assertNotIn("very_important", str(archived["document"]))
         with erp.connect() as db:
             raw, _ = statement_workbook(db, {"rows": [[sale, 132000, 12000, 132000, 1]]})
         for sheet in load_workbook(BytesIO(raw)):
             self.assertNotIn("사내검토", str(list(sheet.values)))
+            self.assertNotIn("very_important", str(list(sheet.values)))
         copy = self.write("copy_slips", sources=[sale], date="2026-02-02")
         duplicate = next(e for e in self.ledger_state()["entries"] if e["reference"].startswith(copy["prefix"]))
         self.assertIsNone(duplicate["slip_note"])
+        self.assertIsNone(duplicate["slip_priority"])
         self.quantity(100,0,0,100)
 
     def test_copy_selection_to_drafts(self):

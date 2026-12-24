@@ -1585,9 +1585,16 @@ export function productPrint(db,records,view={}){
 
 const slipKey=r=>r.id+":"+r.factor;
 
+export const priorityText=r=>r.slip_priority==="very_important"?"매우중요":r.slip_priority==="important"?"중요":"";
+export function priorityMark(r){
+  const label=priorityText(r);
+  return label?`<span class="entryPriority" data-level="${r.slip_priority}">${label}</span>`:"";
+}
+
 export function slipMemoCell(r,value=r.memo){
-  if(!r.memo||r.memo.length<18)return esc(value);
-  return `<button type="button" data-slip-memo title="적요 전체 보기" aria-haspopup="dialog">${esc(value)}</button>`;
+  const mark=priorityMark(r);
+  if(!r.memo||r.memo.length<18)return mark+esc(value);
+  return mark+`<button type="button" data-slip-memo title="적요 전체 보기" aria-haspopup="dialog">${esc(value)}</button>`;
 }
 
 export function showSlipMemo(r){
@@ -2868,7 +2875,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(!matchesColumns(cells,v.filters))return false;
       if(!q)return true;
       const includes=s=>String(s||"").toLowerCase().includes(q);
-      const hit=rowLines(r).find(e=>[e.reference,e.memo,e.target,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
+      const hit=rowLines(r).find(e=>[e.reference,e.memo,priorityText(e),e.target,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
       if(hit)hits.set(r,hit.id);
       return !!hit||cells.some(includes);
     }),v.order);

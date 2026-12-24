@@ -1344,7 +1344,7 @@ def draft_items(db, uid, data, stock_allowed):
     from psycopg.types.json import Jsonb
 
     items = data["extraItems"]
-    shared = {"kind", "date", "party", "slipCategory", "slipNote", "paymentPlan"}
+    shared = {"kind", "date", "party", "slipCategory", "slipNote", "slipPriority", "paymentPlan"}
     fields = {"sku", "qty", "price", "tax", "memo", "manualStock", "privateBasis"}
     single = data.get("oneVoucher", False)
     if (type(single) is not bool or not isinstance(items, list) or not 1 <= len(items) <= 9
@@ -1826,6 +1826,7 @@ def read(db):
                a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'slipNote' END AS slip_note,
+               CASE WHEN a.operation='draft' THEN a.payload->>'slipPriority' END AS slip_priority,
                CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
                CASE WHEN a.operation='draft' THEN a.payload->'slipCategory' END AS category_version,
                CASE WHEN a.operation='draft' AND e.kind IN ('sale','purchase')
