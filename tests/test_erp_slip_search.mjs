@@ -655,7 +655,30 @@ import {statementEmailCheck} from "../static/erp/documents.js";
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickCashAmount,quickFavoriteRows} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+{
+  const key=n=>favoriteKey(3,true,n);
+  const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
+  const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+  const move=(value,id="original")=>moveFavoriteSlot(storage,3,true,{slot:"7",id},value);
+  const before=new Map(data);
+  for(const n of ["0","07","01","1","000","0.1","1000"," 4","no"])assert.ok(move(n).error);
+  assert.ok(move("2","stale").error);
+  const set=storage.setItem;
+  storage.setItem=()=>{throw Error("quota");};
+  assert.throws(()=>move("2"),/quota/);
+  assert.deepEqual(data,before);
+  storage.setItem=(k,v)=>{set(k,v);data.set(key("7"),"replaced");};
+  assert.ok(move("2").error);
+  assert.equal(data.get(key("7")),"replaced");
+  assert.ok(!data.has(key("2")));
+  storage.setItem=set;
+  assert.deepEqual(move("02","replaced"),{next:"2"});
+  before.delete(key("7"));
+  before.set(key("2"),"replaced");
+  assert.deepEqual(data,before);
+  console.log("PASS change quick voucher number keeps actor and book separate and rejects stale, duplicate or failed writes");
+}
 {
   const trade={kind:"purchase",state:"posted",party_id:"p",party_code:"P-001",party:"가맹점",sku_id:"p1",
     memo:"첫 매입",gross:"22000",tax:2000,reference:"X11",trade_date:"2026-01-01"};

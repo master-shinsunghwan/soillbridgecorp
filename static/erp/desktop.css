@@ -1199,6 +1199,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #quickFavoriteReview .favoriteTable{max-height:54dvh;overflow:auto}
 #quickFavoriteReview .buttons small{margin-right:auto;color:var(--muted)}
 #quickFavoriteReview [data-slot]{min-width:60px;color:var(--green);font-weight:600}
+#quickFavoriteChange p{overflow-wrap:anywhere}
+#quickFavoriteReview [data-change]{color:var(--muted)}
+@media screen and (min-width:761px){
+ #quickFavoriteChange{width:min(440px,95vw)}
+}
 #quickFavoriteReview td:is(.book,.memo,.ref){white-space:normal;overflow-wrap:anywhere}
 #quickFavoriteReview td.total{color:var(--green);font-weight:600}
 @media screen and (min-width:761px){

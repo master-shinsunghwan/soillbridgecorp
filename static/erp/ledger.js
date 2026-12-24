@@ -505,7 +505,56 @@ export function quickFavoriteRows(saved,query,cash,products){
   return results;
 }
 
-function reviewFavorites(saved,cash,products,select){
+// Only the browser shortcut changes. Never write or copy the underlying voucher.
+export function moveFavoriteSlot(storage,actor,cash,{slot,id},value){
+  const next=quickFavoriteSlot(value);
+  const from=favoriteKey(actor,cash,slot),to=favoriteKey(actor,cash,next);
+  const stale={error:"목록이 변경되었습니다. 다시 선택하세요."};
+  if(!from||!id||storage.getItem(from)!==id)return stale;
+  if(!to)return {error:"1~999 사이의 번호를 입력하세요."};
+  if(from===to)return {error:"현재 번호와 같습니다. 다른 번호를 입력하세요."};
+  if(storage.getItem(to)!==null)return {error:"이미 등록된 번호입니다. 다른 번호를 입력하세요."};
+  // Leave the old shortcut intact if writing fails or another tab changed it.
+  storage.setItem(to,id);
+  if(storage.getItem(to)!==id)return stale;
+  if(storage.getItem(from)!==id){
+    if(storage.getItem(to)===id)storage.removeItem(to);
+    return stale;
+  }
+  storage.removeItem(from);
+  return {next};
+}
+
+function changeFavoriteNumber(row,change){
+  const modal=document.createElement("dialog");
+  modal.id="quickFavoriteChange";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","즐겨찾기 번호 변경");
+  modal.innerHTML=`<h2>즐겨찾기 번호 변경 · ${row.slot}번</h2>
+    <p>${esc([row.kind,row.book,row.ref,row.total+"원"].filter(Boolean).join(" · "))}</p>
+    <form autocomplete="off">
+      <div class="pickerFields"><label>새 번호<input name="number" type="text" inputmode="numeric" placeholder="1~999" required></label></div>
+      <p role="status">이 브라우저에서 사용하는 번호만 변경됩니다.</p>
+      <div class="buttons"><button type="button" data-close>취소</button><button type="submit" class="primary">번호 변경</button></div>
+    </form>`;
+  const input=modal.querySelector("input"),status=modal.querySelector("[role=status]");
+  modal.querySelector("form").onsubmit=e=>{
+    e.preventDefault();
+    try{
+      const error=change(input.value);
+      if(!error){modal.close();return;}
+      status.textContent=error;
+    }catch{status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";}
+    input.focus();input.select();
+  };
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  return modal;
+}
+
+function reviewFavorites(readFavorites,cash,products,select,move){
   const modal=document.createElement("dialog");
   modal.id="quickFavoriteReview";
   modal.className="ledgerPicker";
@@ -523,13 +572,14 @@ function reviewFavorites(saved,cash,products,select){
     <div class="buttons"><small>번호를 누르면 입력창으로 돌아갑니다.</small><button type="button" data-close>닫기</button></div>`;
   const query=modal.querySelector("input"),body=modal.querySelector("tbody"),status=modal.querySelector("[role=status]");
   const table=modal.querySelector(".favoriteTable");
-  let rows=[];
+  let rows=[],saved=readFavorites();
   function render(){
     rows=quickFavoriteRows(saved,query.value,cash,products);
     status.textContent=rows.length?`원전표 ${rows.length}건 · 금액 단위 원`:
       saved.length?"검색 결과가 없습니다.":"등록된 즐겨찾기가 없습니다.";
     body.innerHTML=rows.map(r=>r.usable?
-      `<tr><td><button type="button" data-slot="${r.slot}">${r.slot}번</button></td>
+      `<tr><td><button type="button" data-slot="${r.slot}">${r.slot}번</button>
+        <button type="button" data-change="${r.slot}" aria-label="${r.slot}번 즐겨찾기 번호 변경">변경</button></td>
         ${columns.map(([field,title])=>`<td data-label="${title}" class="${numeric(field)?"num":""} ${field}">${esc(r[field]||"—")}</td>`).join("")}</tr>`:
       `<tr><td>${r.slot}번</td><td colspan="${columns.length}">사용 불가 · 원전표 확인</td></tr>`).join("");
     table.scrollTop=0;
@@ -542,6 +592,19 @@ function reviewFavorites(saved,cash,products,select){
   body.onclick=e=>{
     const slot=e.target.closest("[data-slot]")?.dataset.slot;
     if(slot)choose(rows.find(r=>r.slot===slot));
+    const number=e.target.closest("[data-change]")?.dataset.change;
+    if(!number)return;
+    const row=rows.find(r=>r.slot===number);
+    if(!row?.usable)return;
+    const editor=changeFavoriteNumber(row,value=>{
+      const {next,error}=move(row,value);
+      if(error)return error;
+      saved=readFavorites();
+      query.value="";
+      render();
+      status.textContent=number+"번을 "+next+"번으로 변경했습니다.";
+      editor.addEventListener("close",()=>body.querySelector(`[data-slot="${next}"]`)?.focus());
+    });
   };
   query.oninput=render;
   query.onkeydown=e=>{
@@ -716,8 +779,25 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
       (fast&&preview?amount:input).focus();
     }catch{fail();}
   }
+  function moveFavorite(row,value){
+    const voucher=lookup(row.id);
+    if(!copyableSlip(voucher,cash))return {error:"사용 불가 · 원전표를 확인하세요."};
+    const result=moveFavoriteSlot(localStorage,actor,cash,row,value);
+    if(result.next){
+      render();
+      if(preview?.slot===row.slot&&preview.id===row.id){
+        input.value=result.next;
+        preview={...preview,slot:result.next,label:result.next+"번 · 원전표 "+label(voucher)};
+      }
+      if(preview){
+        if(fast)previewAmount();
+        else status.textContent=preview.label;
+      }
+    }
+    return result;
+  }
   if(!source)modal.querySelector("[data-favorite-review]").onclick=()=>{
-    try{reviewFavorites(readFavorites(),cash,products,selectFavorite);}catch{fail();}
+    try{reviewFavorites(readFavorites,cash,products,selectFavorite,moveFavorite);}catch{fail();}
   };
   function render(){
     list.replaceChildren();
