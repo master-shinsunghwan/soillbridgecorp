@@ -201,7 +201,31 @@ import {voucherProducts,privateItemOrder,privateItemDefaults,tradedProductScope}
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
-import {gradeReference} from "../static/erp/ledger.js";
+import {gradeReference,manualItemReference} from "../static/erp/ledger.js";
+{
+  const item={id:"p",code:"P",unit:"개"};
+  const profile={code:"P",purchase_price:1500,quantity:3,grades:[{price:1000,qty:4},{price:2300,qty:5}]};
+  const db={permissions:["erp_view"],parties:[{id:"B",trade_side:"purchase"},{id:"S",trade_side:"sale"}],
+    finance:{products:[item],partyGrades:{S:2}},itemProfiles:[profile]};
+  const ref=(party_id,kind)=>manualItemReference(db,{party_id,kind,sku_id:"p"});
+  assert.deepEqual(ref("B","purchase"),{label:"품목대장 매입",price:1500,qty:3,unit:"개"});
+  assert.deepEqual(ref("S","sale"),{label:"2등급",price:2300,qty:5,unit:"개"});
+  assert.equal(ref("S","purchase"),null);
+  assert.equal(ref("B","sale"),null);
+  assert.equal(ref("S","sale_return"),null);
+  profile.grades[1].qty=0;
+  assert.equal(ref("S","sale").qty,null);
+  profile.grades[1].price=null;
+  assert.equal(ref("S","sale").warning,"단가 미등록");
+  profile.purchase_price=0;
+  assert.equal(ref("B","purchase").warning,"등록 단가 0원");
+  profile.purchase_price=null;
+  assert.equal(ref("B","purchase").warning,"단가 미등록");
+  db.permissions=[];
+  assert.equal(ref("S","sale"),null);
+  assert.equal(ref("B","purchase"),null);
+  console.log("PASS manual reference separates purchase and sales grade, missing and zero prices, scope and permission");
+}
 import {ledgerScopeRows} from "../static/erp/ledger.js";
 import {verifyBalances} from "../static/erp/ledger.js";
 import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/desktop.js";

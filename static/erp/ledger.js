@@ -611,6 +611,21 @@ export function privateItemDefaults(db,party,side,product){
   return profile?{label:"품목대장 매입",qty:profile.quantity,price:profile.purchase_price,unit:product.unit}:null;
 }
 
+// Manual trade references are opt-in. Never infer a supplier's price from a different ledger.
+export function manualItemReference(db,{party_id,sku_id,kind}){
+  if(!trades.includes(kind)||!party_id||!sku_id||!db.permissions.includes("erp_view")||
+      !db.parties.some(p=>p.id===party_id&&p.trade_side===kind))return null;
+  const product=db.finance.products.find(p=>p.id===sku_id);
+  if(!product)return null;
+  const ref=privateItemDefaults(db,party_id,kind,product);
+  const label=ref?.label||(kind==="purchase"?"품목대장 매입":"매출 등급");
+  if(ref?.price==null)return {label,warning:"단가 미등록"};
+  if(ref.price===0)return {label,warning:"등록 단가 0원"};
+  if(!Number.isSafeInteger(ref.price)||ref.price<1||ref.price>999999999999)return {label,warning:"단가 확인 필요"};
+  const qty=Number.isInteger(ref.qty)&&ref.qty>0&&ref.qty<=99999999?ref.qty:null;
+  return {...ref,qty};
+}
+
 export function privateItemOrder(products,brands,stock,field="code"){
   const desc=field.startsWith("-"),key=desc?field.slice(1):field;
   function value(row,sku){
@@ -2782,15 +2797,16 @@ export function ledgerUI({refresh,api,openParty}) {
           use.onclick=()=>applyQuote(quote);
           info.append(use);
         }
-        const reference=!source&&!shipment&&!form.elements.sku.disabled&&gradeReference(db,scope);
-        if(reference){
-          const use=document.createElement("button");
-          use.type="button";
-          use.dataset.gradePrice="";
-          use.textContent=reference.label+" · "+money(reference.price)+"원 단가만 적용"+
-            (reference.qty==null?"":" · 참고 수량 "+money(reference.qty)+reference.unit);
-          use.onclick=()=>{
+        const reference=!source&&!shipment&&!form.elements.sku.disabled&&manualItemReference(db,scope);
+        if(reference?.warning){
+          const note=document.createElement("div");
+          note.dataset.catalogWarning="";
+          note.textContent=reference.label+" · "+reference.warning+" · 이번 단가를 직접 확인하세요.";
+          info.append(note);
+        }else if(reference){
+          const applyReference=withQuantity=>{
             const f=form.elements;
+            if(withQuantity)f.qty.value=reference.qty;
             f.price.value=reference.price;
             f.tax.value="";
             f.tax.placeholder="이번 세액 입력 · 면세는 0";
@@ -2798,7 +2814,21 @@ export function ledgerUI({refresh,api,openParty}) {
             form.oninput();
             f.tax.focus();
           };
+          const use=document.createElement("button");
+          use.type="button";
+          use.dataset.gradePrice="";
+          use.textContent=reference.label+" · "+money(reference.price)+"원 단가만 적용"+
+            (reference.qty==null?"":" · 참고 수량 "+money(reference.qty)+reference.unit);
+          use.onclick=()=>applyReference(false);
           info.append(use);
+          if(reference.qty!=null&&!form.elements.qty.readOnly){
+            const both=document.createElement("button");
+            both.type="button";
+            both.dataset.catalogPair="";
+            both.textContent=reference.label+" 수량·단가 적용 · "+money(reference.qty)+reference.unit+" × "+money(reference.price)+"원";
+            both.onclick=()=>applyReference(true);
+            info.append(both);
+          }
         }
         if(basis){
           const use=document.createElement("button");
