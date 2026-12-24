@@ -175,6 +175,7 @@ def snapshot(db, permissions=("erp_view",)):
         "itemProfiles": db.execute("""SELECT DISTINCT ON (i.sku_id)
             s.code,i.revision,i.alias,i.brand,i.quantity,
             a.payload->>'itemType' AS item_type,
+            coalesce(a.payload->>'specification','') AS specification,
             a.payload->'category' AS category,
             CASE WHEN %s THEN a.payload->'grades' END AS grades,
             CASE WHEN %s THEN a.payload->'openingPrice' END AS opening_price,

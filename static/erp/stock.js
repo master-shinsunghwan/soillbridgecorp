@@ -4,6 +4,32 @@ export const levelLabel={empty:"판매 불가",low:"보충 필요",ok:"정상"};
 export const holdLabel=(r,states)=>r.autoReleased?"자동 해제":r.soon?"만료 임박":states[r.status];
 export const signalMatch=(r,key)=>!key||(["soon","recent"].includes(key)?r[key]:r.level===key);
 
+export const movementFields=[
+  {key:"note",label:"비고",read:row=>row.note||""},
+  {key:"specification",label:"품목 규격",read:(_row,_stock,profile)=>profile?.specification||""},
+  {key:"unit",label:"품목 단위",read:(_row,stock)=>stock.unit},
+  {key:"code",label:"품목 코드",read:(_row,stock)=>stock.code}
+];
+export const movementField=key=>movementFields.find(field=>field.key===key)||movementFields[0];
+
+export function movementMeasure(db,key){
+  if(key==="actual")return {
+    label:"창고 현재고",hint:"조회 시점의 창고별 실물 수량입니다. 거래 직후의 잔량과 다를 수 있습니다.",
+    read:(_move,stock)=>stock.actual
+  };
+  if(key!=="tax"||!db.finance||!db.permissions.includes("erp_finance_view"))return null;
+  const entries=new Map(db.finance.entries.map(entry=>[entry.id,entry]));
+  return {
+    label:"원전표 세액",hint:"수불과 직접 연결된 유효한 확정 전표의 기재 세액입니다. 반입·반출도 양수로 표시합니다.",
+    read:move=>{
+      const entry=entries.get(move.entry_id);
+      if(!entry||move.operation!=="post"||entry.state!=="posted"||entry.reversal_id||
+        entry.decision_id!==move.action_id||entry.manual_stock_id!==move.stock_id)return "";
+      return entry.tax??"";
+    }
+  };
+}
+
 export function movementScope(query,key,value){
   if(!["code","party"].includes(key)||!value)return null;
   return {...query,scope:"all",warehouse:"",code:"",party:"",note:"",[key]:value};

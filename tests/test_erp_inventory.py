@@ -2166,6 +2166,35 @@ class Inventory(unittest.TestCase):
                 with self.assertRaises(erp.Invalid):
                     self.write("item_profile", revision=version+1, **dict(data, brand="이전 화면"))
 
+    def test_item_specification(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        data = dict(sku=sku, alias="", brand="", qty=None, price=1100)
+
+        def profile(rights):
+            with erp.connect() as db:
+                return next(p for p in erp.snapshot(db, rights)["itemProfiles"] if p["code"] == self.code.upper())
+
+        self.write("item_profile", revision=0, **data)
+        self.assertEqual(profile(["erp_view"])["specification"], "")
+        for value in (False, None, 10, "1\n2", " 24cm ", "가"*81):
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", revision=1, specification=value, **data)
+        spec = "팬 28cm · 2개입"
+        key = str(uuid4())
+        for duplicate in (False, True):
+            result = self.write("item_profile", request=key, revision=1, specification=spec, **data)
+            self.assertEqual(bool(result.get("duplicate")), duplicate)
+        limited = profile(["erp_view"])
+        self.assertEqual((limited["revision"], limited["specification"], limited["purchase_price"]), (2, spec, None))
+        with self.assertRaises(erp.Invalid):
+            self.write("item_profile", revision=2, **dict(data, alias="이전 화면"))
+        for revision in (1, 2):
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", revision=revision, specification=spec, **data)
+        self.write("item_profile", revision=2, specification="", **data)
+        final = profile(["erp_view", "erp_finance_view"])
+        self.assertEqual((final["revision"], final["specification"], final["purchase_price"]), (3, "", 1100))
+
     def test_item_profile(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         data = dict(sku=sku, revision=0, alias="  볶음팬  ", brand="무이", qty=12, price=1005)

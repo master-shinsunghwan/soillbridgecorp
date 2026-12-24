@@ -1,6 +1,36 @@
-import {componentNeeds,movementScope,movementPrintRows} from "../static/erp/stock.js";
+import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
 import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions} from "../static/erp/desktop.js";
+{
+  const row=Object.freeze({note:"검수",line_ref:"P1",party_code:"S-1"});
+  const stock=Object.freeze({code:"A-028",unit:"개",actual:13});
+  const profile=Object.freeze({specification:"28cm × 2",purchase_price:1200,alias:"팬"});
+  assert.deepEqual(movementFields.map(field=>field.read(row,stock,profile)),["검수","28cm × 2","개","A-028"]);
+  assert.equal(movementField("specification").read(row,stock,{}),"");
+  assert.equal(movementField("purchase_price").read(row,stock,profile),"검수");
+  assert.equal(movementField(null).key,"note");
+  console.log("PASS movement display offers only the selected stock field and never infers missing specifications");
+}
+{
+  const move={operation:"post",entry_id:"A",action_id:"posted",stock_id:"W"};
+  const entry={id:"A",decision_id:"posted",manual_stock_id:"W",state:"posted",tax:500};
+  const db={finance:{entries:[entry]},permissions:["erp_finance_view"]};
+  assert.equal(movementMeasure(db,"actual").read(move,{actual:0}),0);
+  assert.equal(movementMeasure(db,"purchase_price"),null);
+  assert.equal(movementMeasure({...db,permissions:["erp_view"]},"tax"),null);
+  assert.equal(movementMeasure({...db,finance:null},"tax"),null);
+  const tax=movementMeasure(db,"tax");
+  assert.equal(tax.read(move),500);
+  for(const invalid of [{operation:"reverse"},{action_id:"other"},{stock_id:"X"},{entry_id:"B"}])
+    assert.equal(tax.read({...move,...invalid}),"");
+  for(const invalid of [{state:"draft"},{reversal_id:"cancelled"},{manual_stock_id:null}]){
+    const finance={entries:[{...entry,...invalid}]};
+    assert.equal(movementMeasure({...db,finance},"tax").read(move),"");
+  }
+  const finance={entries:[{...entry,tax:0}]};
+  assert.equal(movementMeasure({...db,finance},"tax").read(move),0);
+  console.log("PASS movement tax requires finance view and a matching active manual posting, preserving a true zero");
+}
 {
   const range={from:"2026-12-20",to:"2026-12-23",order:"desc",display:"alias"};
   const query=Object.freeze({...range,scope:"out",warehouse:"본창고",note:"매출",code:"A",party:"S-1"});

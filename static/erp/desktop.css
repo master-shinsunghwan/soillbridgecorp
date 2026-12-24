@@ -148,6 +148,10 @@
  .journalBar input[type=date]{width:45%}
  .journalBar strong{width:100%}
  #bar{grid-template-columns:minmax(0,1fr) auto}
+ #bar:has(#moveField){grid-template-columns:repeat(3,minmax(0,1fr))}
+ #bar:has(#moveField) #search{grid-column:1/3}
+ #bar:has(#moveField) #reload{grid-row:1;grid-column:3}
+ #bar:has(#moveField) select{min-width:0;padding-inline:4px;font-size:13px}
  #commands{min-width:0}
  #commands label{white-space:nowrap;display:flex;align-items:center}
  #onlyStock,#showItemDetail{width:18px;min-height:18px}
