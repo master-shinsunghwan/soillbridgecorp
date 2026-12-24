@@ -574,6 +574,12 @@ export function quickEntryKey(e,onDay){
   if(onDay&&e.key==="Enter")return "kinds";
 }
 
+// Match the detail editor's zero-only selection without rewriting the input.
+export function selectSlipZero(e){
+  const field=e.currentTarget;
+  if(e.button===0&&plainEntryKey(e)&&!field.disabled&&!field.readOnly&&/^0+$/.test(field.value))field.select();
+}
+
 // A native number editor has no reliable caret offsets. Navigate across a filled
 // amount only when we selected it on entry. A click or edit restores caret keys.
 export function slipArrow(e,fields,{quick=false,selected=false}={}){
@@ -5784,7 +5790,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const editable=manual&&op==="add"&&!connected;
       const amountField=editable?'<div class="priceEntry">'+priceField+
         '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
-      const amounts=needsBook?amountField:field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+
+      const amounts=needsBook?amountField:field("qty",'<span data-qty-label>수량</span>',"number",shipment?.quantity||recoveries[0]?.free||1)+
         amountField+field("tax","세액 (원)","number",0)+(op==="credit"?
           '<div class="totalCheck" data-return-total role="status"><strong id="gross"></strong><small></small>'+
           '<button type="button" data-return-tax hidden></button></div>':"");
@@ -6022,7 +6028,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       f.reference.title=source?"Enter로 입력 내용 확인":"Enter로 초안 저장 버튼으로 이동";
       for(const field of [f.qty,f.price,f.tax,f.memo,f.reference,f.separateReason]){
         if(field)field.enterKeyHint="next";
-        if(field?.type==="number")field.inputMode="numeric";
+        if(field?.type==="number"){
+          field.inputMode="numeric";
+          field.onmouseup=selectSlipZero;
+        }
       }
       if(!quickDay)f.date.onkeydown=e=>{
         if(e.key!=="Enter")return;
@@ -6124,6 +6133,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const cashDateHint=form.querySelector("[data-cash-date]");
     const partyHint=form.querySelector("[data-entry-party]");
     const balanceHint=form.querySelector("[data-slip-balance]");
+    const qtyLabel=form.querySelector("[data-qty-label]");
+    let displayedSku;
     let balanceId;
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch):null;
@@ -6222,6 +6233,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           calculate.hidden=charge;
           calculate.disabled=missing;
           calculate.textContent=!f.price.value||/^0+$/.test(f.price.value)?"합계로 입력":"세액 계산";
+        }
+      }
+      if(qtyLabel){
+        const sku=connected?r.sku_id:form.elements.sku.value;
+        if(displayedSku!==sku){
+          displayedSku=sku;
+          const unit=sku&&db.finance.products.find(p=>p.id===sku)?.unit;
+          qtyLabel.textContent=unit?"수량 ("+unit+")":"수량";
         }
       }
       if(allowStock){

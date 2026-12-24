@@ -858,7 +858,7 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
   assert.equal(recentPriceMove(up,-1,3),2);
@@ -933,6 +933,21 @@ import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateL
   fields.qty.disabled=fields.price.readOnly=true;
   for(const target of [fields.qty,fields.price])assert.equal(slipArrow({key:"ArrowUp",target},fields),undefined);
   console.log("PASS ordinary draft amounts ignore vertical arrows without changing text, date or select navigation");
+}
+{
+  let selected=0;
+  const click=(value,event={},field={})=>selectSlipZero({button:0,...event,
+    currentTarget:{value,select(){selected++;},...field}});
+  click("0");
+  click("00");
+  assert.equal(selected,2);
+  for(const value of ["","10","0.0","-0","00e1","0 "])click(value);
+  for(const key of ["altKey","ctrlKey","shiftKey","metaKey","defaultPrevented"])click("0",{[key]:true});
+  for(const button of [1,2])click("0",{button});
+  click("0",{},{readOnly:true});
+  click("0",{},{disabled:true});
+  assert.equal(selected,2);
+  console.log("PASS plain click selects only editable integer zero without changing the value");
 }
 {
   const storage={getItem(k){return this[k]??null;},setItem(k,v){this[k]=v;}};
