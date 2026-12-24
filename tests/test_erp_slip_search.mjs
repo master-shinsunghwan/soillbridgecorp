@@ -145,6 +145,16 @@ import {voucherProducts,privateItemOrder,privateItemDefaults,tradedProductScope}
   assert.equal(defaults("P","purchase").price,500);
   assert.equal(defaults("P","purchase").qty,6);
   assert.equal(defaults("S","purchase"),null);
+  const sale=db.itemProfiles[0].grades[1];
+  sale.price=null;
+  assert.deepEqual(defaults("S","sale"),{label:"2등급",qty:3,price:null,unit:"갑"});
+  assert.equal(gradeReference(db,{party_id:"S",sku_id:"1",kind:"sale"}),null);
+  sale.price=0;
+  assert.equal(defaults("S","sale").price,0);
+  assert.equal(defaults("S","sale").qty,3);
+  sale.price=null;sale.qty=null;
+  assert.equal(defaults("S","sale"),null);
+  console.log("PASS private item quantity-only default keeps missing price distinct from zero and price-only lookup");
   db.finance.partyGrades.S=8;
   assert.equal(defaults("S","sale"),null);
   db.permissions=[];
