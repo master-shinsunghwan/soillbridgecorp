@@ -13,7 +13,22 @@ import {movementPreferences} from "../static/erp/stock.js";
   }
   console.log("PASS movement preferences keep only validated scope and row count");
 }
-import {bulkItemError,productPrintSelection} from "../static/erp/desktop.js";
+import {bulkItemError,bulkSlipLines,productPrintSelection} from "../static/erp/desktop.js";
+{
+  const picks=new Map();
+  const pan={qty:"3",price:"90",edited:true,reference:{label:"기준"},catalogTerms:{price:"90"}};
+  picks.set("PAN",pan);
+  picks.set("LID",{qty:"1",price:"",catalogTerms:{},option:["LID","뚜껑"]});
+  picks.get("PAN").qty="5";
+  picks.delete("PAN");
+  picks.set("PAN",pan);
+  const lines=bulkSlipLines(picks);
+  assert.deepEqual(lines,[{sku:"LID",qty:"1",price:""},{sku:"PAN",qty:"5",price:"90",catalogTerms:{price:"90"}}]);
+  pan.catalogTerms.price="100";
+  assert.equal(lines[1].catalogTerms.price,"90");
+  assert.deepEqual(bulkSlipLines(new Map()),[]);
+  console.log("PASS paired bulk lists register each SKU once in selection order and omit UI data");
+}
 {
   for(const qty of ["","0","1.5","-1","100000000","1e2"])assert.equal(bulkItemError({qty,price:""}),"qty");
   for(const price of ["0","1.5","1000000000000","1,500","-450","1e3"])assert.equal(bulkItemError({qty:"1",price}),"price");

@@ -1174,6 +1174,14 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 #itemPicker.bulkPicker .buttons{position:sticky;bottom:0;background:var(--soft)}
 #itemPicker.bulkPicker .buttons [data-selected]{margin-right:auto}
+#itemPicker.splitPicker{width:min(1200px,96vw)}
+#itemPicker.splitPicker .bulkPanels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-block:1px solid var(--line)}
+#itemPicker.splitPicker .bulkPanels section+section{border-left:1px solid var(--control)}
+#itemPicker.splitPicker .bulkPanels h3{margin:0;background:var(--soft);border-bottom:1px solid var(--line);padding:7px 12px;font-size:14px}
+#itemPicker.splitPicker .bulkPanels .pickerList{max-height:clamp(160px,calc(89dvh - 345px),52dvh);overscroll-behavior:contain}
+#itemPicker.splitPicker .skuChoice+.skuChoice{border-top:1px solid var(--line)}
+#itemPicker.splitPicker .bulkValues label{grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:8px}
+#itemPicker.splitPicker [data-split]{margin-right:auto;background:var(--selected);color:var(--green);border-color:var(--leaf)}
 #itemPicker .tradedOnly{margin:8px 12px 0}
 #itemPicker .tradedOnly[aria-pressed=true],#bookPicker [data-book-filter][aria-pressed=true]{background:var(--leaf);color:white}
 #itemPicker .pickerList button{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;line-height:1.4}
@@ -1181,7 +1189,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #itemPicker .pickerList button[aria-pressed=false] .skuStock{color:var(--green)}
 #itemPicker .pickerList button:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
 #itemPicker .skuChoice{display:grid;grid-template-columns:minmax(0,1fr) 86px}
-#itemPicker .skuChoice [data-history]{align-content:center;text-align:center;background:var(--soft);color:var(--green);font-size:13px}
+#itemPicker .skuChoice [data-history]{min-width:0;padding-inline:5px;align-content:center;text-align:center;background:var(--soft);color:var(--green);font-size:13px}
 #slipSearch .buttons [hidden],#slipSearch .slipFields [hidden]{display:none}
 #slipSearch h2{overflow-wrap:anywhere}
 @media screen and (min-width:761px){#itemPicker{width:min(720px,94vw)}}
