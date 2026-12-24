@@ -1,5 +1,19 @@
 import assert from "node:assert/strict";
-import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey} from "../static/erp/desktop.js";
+import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey} from "../static/erp/desktop.js";
+
+{
+  for(const [key,button] of [["F9","dayQuickTrade"],["F11","dayPick"],["F12","dayFindBook"],["/","daySearch"]]){
+    assert.equal(journalActionKey({key}),button);
+    assert.equal(journalActionKey({key},true),key==="F12"?"daySearch":undefined);
+    for(const guard of ["ctrlKey","altKey","metaKey","shiftKey","repeat","defaultPrevented","isComposing"])
+      assert.equal(journalActionKey({key,[guard]:true}),undefined);
+    assert.equal(journalActionKey({key,keyCode:229}),undefined);
+    assert.equal(journalActionKey({key,getModifierState:k=>k==="AltGraph"}),undefined);
+  }
+  for(const key of ["F2","F5","F6","Insert","Enter","1","Escape","toString"])
+    assert.equal(journalActionKey({key}),undefined);
+  console.log("PASS journal actions isolate date, book and text lookup from quick vouchers, editor keys and IME");
+}
 
 {
   const kinds=["expense","income","purchase","sale","sale_return","purchase_return"];

@@ -18,9 +18,23 @@ const numberedTrades=["expense","income","purchase","sale","sale_return","purcha
 export function tradeNumber(kind){
   return numberedTrades.indexOf(kind)+1;
 }
+function plainTradeKey(e){
+  return !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229&&
+    !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
+}
+export function journalActionKey(e,editing=false){
+  if(!plainTradeKey(e))return;
+  // Retain the existing search shortcut while typing in the journal's filters.
+  if(editing)return e.key==="F12"?"daySearch":undefined;
+  switch(e.key){
+    case "F9":return "dayQuickTrade";
+    case "F11":return "dayPick";
+    case "F12":return "dayFindBook";
+    case "/":return "daySearch";
+  }
+}
 export function tradeNumberKey(e){
-  if(e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||
-      e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if(!plainTradeKey(e))return;
   if(/^[1-6]$/.test(e.key))return numberedTrades[Number(e.key)-1];
 }
 
@@ -2422,6 +2436,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   input.oninput=show;
   input.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
+    if(combined&&e.key==="Escape"&&plainTradeKey(e)){
+      // A search input otherwise consumes the first Escape to clear the query.
+      e.preventDefault();
+      modal.close();
+      return;
+    }
     if(e.key==="Enter"&&list.childElementCount===1){
       e.preventDefault();
       if(!e.repeat)list.querySelector("[data-id]").click();
@@ -3027,10 +3047,11 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(!splits.has(r))splits.set(r,journalSides(r));
     return splits.get(r);
   };
-  area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" title="자료일자 찾기">${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]} ▾</button></strong>
+  area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" aria-haspopup="dialog" aria-keyshortcuts="F11" title="자료일자 찾기 (F11)">${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]} ▾</button></strong>
     <input type="date" aria-label="시작일" id="dayFrom" value="${esc(v.from)}"><input type="date" aria-label="종료일" id="dayTo" value="${esc(v.to)}">
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
-    <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
+    <input type="search" id="daySearch" placeholder="거래 검색 (/)" aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
+    <button type="button" id="dayFindBook" aria-haspopup="dialog" aria-keyshortcuts="F12" title="거래처·입출금 장부 통합 찾기 (F12)">장부 찾기</button>
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?`<div id="dayEntry" role="group" aria-label="거래 입력">
       <button type="button" data-kind="expense" title="입출금 장부 · 기타 출금">출금</button>
@@ -3048,6 +3069,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     ${db.permissions.includes("erp_finance_write")?'<button id="dayStatement" disabled>거래명세서</button><button id="dayCopy" disabled>선택 복사</button>':""}</div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
+  $("dayFindBook").onclick=()=>findAcrossBooks(db,navigate);
   $("dayMemos").onclick=openMemos;
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=reviewMoves;
   if($("dayEntry")){
@@ -3135,7 +3157,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
     });
     if($("dayAllocation"))$("dayAllocation").onchange=e=>choose(i,e.target.value);
-    $("dayPick").title=r?.party_id?"자료일자 찾기 · 오른쪽 클릭으로 선택 전표 거래처 정보":"자료일자 찾기";
+    $("dayPick").title="자료일자 찾기 (F11)"+(r?.party_id?" · 오른쪽 클릭으로 선택 전표 거래처 정보":"");
     if(r?.party_id&&readParty)$("dayItems").prepend(bookDescription(r,readParty));
     if(r)$("dayCheckJournal").onclick=()=>showJournalCheck(r,breakdown(r),readParty);
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);

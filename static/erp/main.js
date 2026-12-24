@@ -1,6 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefaults,slipMemos} from "./ledger.js";
-import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
+import {menus,tree,daybook,journalActionKey,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
@@ -2086,12 +2086,13 @@ document.addEventListener("click",e=>{
 document.addEventListener("keydown",e=>{
   if(document.querySelector("dialog[open]"))return;
   if(active==="journal"){
-    const plain=!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&
-      !e.target.closest("input:not([type=checkbox]),textarea,select,[contenteditable]");
-    if(plain&&!e.ctrlKey&&e.key==="F9"&&$("dayQuickTrade")){
-      if(e.defaultPrevented||e.keyCode===229||e.getModifierState?.("AltGraph"))return;
+    const editing=!!e.target.closest("input:not([type=checkbox]),textarea,select,[contenteditable]");
+    const plain=!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&!editing;
+    const action=journalActionKey(e,editing);
+    if(action&&$(action)){
       e.preventDefault();
-      if(!e.repeat)$("dayQuickTrade").click();
+      if(action==="daySearch")$(action).focus();
+      else $(action).click();
       return;
     }
     if(plain&&!e.ctrlKey&&e.key==="F6"&&$("dayCheckJournal")){
@@ -2118,7 +2119,6 @@ document.addEventListener("keydown",e=>{
       }
     }
     if(e.key==="F2"){e.preventDefault();navigate("ledger","add");}
-    if(e.key==="F12"){e.preventDefault();$("daySearch").focus();}
     return;
   }
   if(active==="products"&&e.key==="F8"){e.preventDefault();document.querySelector("#detail [data-slip-find],#detail [data-jump=moves]")?.click();}
