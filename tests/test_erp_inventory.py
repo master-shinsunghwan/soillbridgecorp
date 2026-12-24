@@ -424,6 +424,53 @@ class Inventory(unittest.TestCase):
             self.assertEqual(sum(pool.map(apply, ["loss", "dispose"])), 1)
         self.quantity(90, 0, 0, 90)
 
+    def test_order_report(self):
+        import workhub_stock
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        day = datetime.now(erp.KST).date().isoformat()
+        params = {"op":"order_report", "from":day, "to":day, "basis":"created", "scope":"open",
+                  "party":self.code, "display":"qty"}
+        def report(**kw):
+            with erp.connect() as db:
+                return workhub_stock.read(db, dict(params, **kw), None)
+        for invalid in ({"scope":"all"}, {"basis":"yesterday"}, {"display":"price"},
+                        {"from":"2026-02-29"}, {"from":"2026-01-01","to":"2027-01-02"}):
+            with self.assertRaises(erp.Invalid):
+                report(**invalid)
+        ref = "=1+" + self.code
+        self.write("reserve", stock=self.stock, party=self.part, line=ref, qty=8, shipBy=day)
+        self.write("reserve", stock=self.stock, party=self.part, line=self.code, qty=2)
+        original = report()
+        self.assertEqual((original["parties"], original["lines"]), (1, 2))
+        self.assertEqual(report(warehouse="외부")["rows"], [])
+        self.assertEqual(report(party=self.code+"S")["rows"], [])
+        target = dict(order=str(next(o["id"] for o in self.state()["orders"] if o["line_ref"]==ref)),stock=self.stock)
+        self.write("ship", qty=4, **target)
+        self.write("cancel", qty=1, **target)
+        self.write("return", qty=2, note="회수", **target)
+        with self.assertRaisesRegex(erp.Invalid,"변경"):
+            report(op="order_xlsx", revision=original["revision"])
+        due = report(basis="due")
+        self.assertEqual(len(due["rows"]),1)
+        self.assertEqual(due["rows"][0][-5:],[8,4,1,2,3])
+        for mode in ("qty","hidden"):
+            view = report(basis="due",display=mode)
+            body,name = report(basis="due",display=mode,op="order_xlsx",revision=view["revision"])
+            sheet = load_workbook(BytesIO(body)).active
+            self.assertIn(view["title"],name)
+            self.assertEqual(list(next(sheet.values)),view["headers"])
+            self.assertEqual(sheet["F2"].data_type,"s")
+            self.assertEqual(sheet["F2"].value,ref)
+            self.assertEqual(sheet.max_column,16 if mode=="qty" else 11)
+            self.assertFalse(any("금액" in h or "단가" in h for h in view["headers"]))
+        self.write("cancel", qty=3, **target)
+        self.assertFalse(report(basis="due")["rows"])
+        for scope in ("party","daily"):
+            self.assertEqual(report(basis="due",scope=scope)["rows"][0][-5:],[8,4,4,2,0])
+        self.quantity(98,0,2,94)  # Returned stock stays blocked pending inspection.
+
     def test_requested_shipping_date(self):
         line = dict(stock=self.stock,party=self.part,line=self.code,qty=4)
         for bad in ("2026-02-29","2026-2-02","2025-02-31",False,None):
@@ -473,6 +520,12 @@ class Inventory(unittest.TestCase):
             self.write("order_due",**dict(edit,anchor=edit["order"]))
         self.write("order_due",**edit)
         self.assertEqual([r["ship_by"] for r in rows().values()],["2027-01-14"]*2)
+        import workhub_stock
+        with erp.connect() as db:
+            view = workhub_stock.order_report(db, {"op":"order_report","from":"2027-01-14","to":"2027-01-14",
+                "basis":"due","party":self.code+"S","scope":"open","display":"qty"})
+        self.assertEqual(view["lines"],1)
+        self.assertEqual([(r[5],r[7],r[-1]) for r in view["rows"]],[(self.code,self.code.upper()+"K",q) for q in (8,12)])
         def data(action,qty=1):
             return dict(action=action,group=group,qty=qty,version=rows()[other]["component_version"],
                         confirmed=True,note="실물 확인")

@@ -522,6 +522,8 @@ function draw(){
       '<option value="upcoming">출고 예정</option><option value="unset">날짜 미지정</option></select>');
     $("orderShipping").value=v.shipping||"";
     $("orderShipping").onchange=e=>{v.shipping=e.target.value;v.scroll=0;v.id=null;draw();};
+    $("commands").insertAdjacentHTML("beforeend",button("수주내역 인쇄",'id="printOrders"'));
+    $("printOrders").onclick=()=>orderReport(v,warehouses);
     if(can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
   }
   if(active==="products"){
@@ -712,6 +714,39 @@ function recalculateStock(code){
   calculate();
 }
 
+function orderReport(v,warehouses){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog"),today=kst(db.asOf).slice(0,10);
+  modal.id="tradePreview";
+  modal.className="ioReport movementReport orderReport";
+  modal.setAttribute("aria-label","수주내역 인쇄");
+  modal.innerHTML=`<form class="buttons">
+    <label>수주내역 인쇄<select name="scope"><option value="open">기간 미출고 내역서</option>
+      <option value="daily">일일 수주 내역서</option><option value="party">거래처별 수주내역</option></select></label>
+    <label>시작일<input type="date" name="from" required></label>
+    <label>종료일<input type="date" name="to" required></label>
+    <label>날짜 기준<select name="basis"><option value="created">예약 등록일</option>
+      <option value="due">출고요망일 (미지정 제외)</option></select></label>
+    <label>창고<select name="warehouse"><option value="">전체 창고</option>${warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("")}</select></label>
+    <label>거래처코드<input name="party" maxlength="32" placeholder="전체 또는 정확한 코드"></label>
+    <label>수량 표시<select name="display"><option value="qty">수량 출력</option><option value="hidden">수량 출력 안함</option></select></label>
+    <div><button type="button" data-close>닫기</button><button class="primary">조회</button>
+      <button type="button" data-xlsx disabled>엑셀</button><button type="button" data-print disabled>인쇄</button></div>
+    </form><section><h2>수주내역 인쇄</h2>
+    <p>ERP 예약 기준 · 조회 시점의 잔량 · 세트는 구성품별 표시 · 한국 시간 · 최대 366일, 2,000행</p>
+    <p role="status"></p><div data-results></div></section>`;
+  const fields=modal.querySelector("form").elements;
+  fields.from.value=today.slice(0,8)+"01";
+  fields.to.value=today;
+  fields.warehouse.value=v.warehouse||"";
+  fields.party.value=db.parties.find(p=>p.id===v.moveParty)?.code||"";
+  bindStockReport(modal,db.actor,"order",(q,range,report)=>{
+    modal.querySelector("h2").textContent=report.title;
+    return [fields.basis.selectedOptions[0].text,range,q.warehouse||"전체 창고",q.party&&"거래처 "+q.party,
+      fields.display.selectedOptions[0].text,`거래처 ${fmt(report.parties)}곳 · 주문행 ${fmt(report.lines)}건 · 품목 ${fmt(report.rows.length)}행`];
+  });
+}
+
 function movementReport(v,warehouses){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),today=kst(db.asOf).slice(0,10);
@@ -737,16 +772,23 @@ function movementReport(v,warehouses){
       <button type="button" data-xlsx disabled>엑셀</button><button type="button" data-print disabled>인쇄</button></div>
     </form><section><h2>물류거래내역</h2><p>실물 증감일 기준 · 한국 시간 · 최대 366일, 2,000건 · 이동은 출고·입고 각각 표시</p>
     <p role="status"></p><div data-results></div></section>`;
-  document.body.append(modal);
-  const form=modal.querySelector("form"),fields=form.elements;
-  const status=modal.querySelector("[role=status]"),results=modal.querySelector("[data-results]");
-  const print=modal.querySelector("[data-print]"),xlsx=modal.querySelector("[data-xlsx]");
+  const fields=modal.querySelector("form").elements;
   fields.from.value=v.from||v.to||today;
   fields.to.value=v.to||today;
   fields.scope.value=v.losses?"losses":v.transfers?"transfer":"all";
   fields.warehouse.value=v.warehouse||"";
   fields.code.value=stockById.get(v.exactStock)?.code||"";
   fields.party.value=db.parties.find(p=>p.id===v.moveParty)?.code||"";
+  bindStockReport(modal,actor,"movement",(q,range,{rows})=>
+    [range,fields.scope.selectedOptions[0].text,fields.order.selectedOptions[0].text,q.warehouse||"전체 창고",
+      q.code&&"품목 "+q.code,q.party&&"거래처 "+q.party,q.note&&"비고 "+q.note,fmt(rows.length)+"건"]);
+}
+
+function bindStockReport(modal,actor,type,describe){
+  document.body.append(modal);
+  const form=modal.querySelector("form");
+  const status=modal.querySelector("[role=status]"),results=modal.querySelector("[data-results]");
+  const print=modal.querySelector("[data-print]"),xlsx=modal.querySelector("[data-xlsx]");
   let serial=0;
   function clear(){
     ++serial;
@@ -761,18 +803,18 @@ function movementReport(v,warehouses){
     const turn=serial,q={actor,...Object.fromEntries(new FormData(form))};
     status.textContent="조회 중…";
     try{
-      const {rows,headers,revision}=await api({...q,op:"movement_report"});
+      const report=await api({...q,op:type+"_report"});
       if(turn!==serial||!modal.open)return;
+      const {rows,headers,revision}=report;
       const range=q.from===q.to?q.from:q.from+" ~ "+q.to;
-      status.textContent=[range,fields.scope.selectedOptions[0].text,fields.order.selectedOptions[0].text,q.warehouse||"전체 창고",
-        q.code&&"품목 "+q.code,q.party&&"거래처 "+q.party,q.note&&"비고 "+q.note,fmt(rows.length)+"건"].filter(Boolean).join("　·　");
+      status.textContent=describe(q,range,report).filter(Boolean).join("　·　");
       if(!rows.length)return;
-      results.innerHTML=table(headers.map((h,i)=>i===5?">"+h:h),rows);
+      results.innerHTML=table(headers.map((h,i)=>typeof rows[0][i]==="number"?">"+h:h),rows);
       for(const cell of results.querySelectorAll("td"))cell.dataset.label=headers[cell.cellIndex];
       print.disabled=xlsx.disabled=false;
       xlsx.onclick=async()=>{
         xlsx.disabled=true;
-        try{await downloadStockSheet({...q,op:"movement_xlsx",revision});}
+        try{await downloadStockSheet({...q,op:type+"_xlsx",revision});}
         catch(err){if(turn===serial){clear();status.textContent=err.message;}}
         finally{if(turn===serial)xlsx.disabled=false;}
       };

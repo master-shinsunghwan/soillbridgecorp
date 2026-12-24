@@ -533,7 +533,18 @@
  #tradePreview.forecastReport :is(input,tr.omitted,td:last-child,th:last-child){display:none!important}
 }
 #tradePreview.movementReport .buttons>div{grid-column:span 2}
+#tradePreview.orderReport [role=status]{color:var(--green);overflow-wrap:anywhere}
+@media screen and (min-width:761px){
+ #tradePreview.orderReport{width:min(1480px,96vw)}
+ #tradePreview.orderReport :is(td,th){padding-inline:6px}
+ #tradePreview.orderReport tr .num:last-child{position:sticky;right:0;background:var(--selected);color:var(--green);font-weight:600}
+}
+@media print{
+ #tradePreview.orderReport :is(td,th){font-size:8pt;padding:2px}
+}
 @media screen and (max-width:760px){
+ #tradePreview.orderReport tr :is([data-label="주문행"],[data-label="품목명"]){grid-column:1/-1}
+ #tradePreview.orderReport tr [data-label="미출고"]{font-weight:600;color:var(--green)}
  #tradePreview.movementReport .buttons>:is(label:first-child,div){grid-column:1/-1}
  #tradePreview.movementReport tr :is([data-label="일시 (한국)"],[data-label="비고"]){grid-column:1/-1}
 }

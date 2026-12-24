@@ -118,9 +118,7 @@ def schedule_order(db, uid, data):
     return {"saved":True}
 
 
-def order_rows(db, group=None):
-    """Link to the original reservation, even after a recipe is changed or cleared."""
-    rows = db.execute("""
+ORDER_ROWS_SQL = """
         SELECT r.*,p.name AS party,CASE WHEN kit.group_id IS NOT NULL THEN kit.note END AS component_note,
                kit.group_id AS component_id,
                kit.lots AS component_lots,kit.parent_stock AS component_parent,kit.line AS component_line,
@@ -138,6 +136,12 @@ def order_rows(db, group=None):
             SELECT DISTINCT ON (payload->>'anchor') payload->>'anchor' AS anchor,id,payload->>'shipBy' AS ship_by
             FROM erp.action WHERE operation='order_due' ORDER BY payload->>'anchor',created_at DESC,id DESC
         ) due ON due.anchor=coalesce(kit.group_id,r.id)::text
+        """
+
+
+def order_rows(db, group=None):
+    """Link to the original reservation, even after a recipe is changed or cleared."""
+    rows = db.execute(ORDER_ROWS_SQL + """
         WHERE (%s::uuid IS NULL OR kit.group_id=%s)
         ORDER BY r.created_at DESC,r.id""", (group,group)).fetchall()
     groups = {}
@@ -519,12 +523,16 @@ def movement_sheet(title, headers, widths, rows):
         for cell in cells:
             if isinstance(cell.value, str):
                 cell.data_type = "s"
-            cell.font = Font(name="맑은 고딕", size=10, bold=i == 1, color="FFFFFF" if i == 1 else "292D33")
-            cell.fill = PatternFill("solid", fgColor="414D39" if i == 1 else ("F4F3EE" if i % 2 else "FFFFFF"))
+            cell.font = Font(name="Pretendard Medium" if i == 1 else "Pretendard", size=10,
+                             color="FAF8F2" if i == 1 else "292C33")
+            cell.fill = PatternFill("solid", fgColor="616C55" if i == 1 else ("FAF8F2" if i % 2 else "FFFFFF"))
             cell.alignment = Alignment(vertical="center", wrap_text=True)
         if i > 1:
-            cells[0].number_format = "yyyy-mm-dd hh:mm"
-            cells[5].number_format = "#,##0"
+            for cell in cells:
+                if isinstance(cell.value, datetime):
+                    cell.number_format = "yyyy-mm-dd hh:mm"
+                elif isinstance(cell.value, int):
+                    cell.number_format = "#,##0"
     buf = BytesIO()
     book.save(buf)
     return buf.getvalue(), f"소일브릿지_{title}_{datetime.now(KST):%Y%m%d_%H%M}.xlsx"
@@ -552,7 +560,7 @@ def stock_recalculate(db, data):
     return {"rows": rows}
 
 
-def movement_report(db, data):
+def report_range(data):
     try:
         start, end = (datetime.strptime(text(data, key, 10), "%Y-%m-%d").replace(tzinfo=KST)
                       for key in ("from", "to"))
@@ -561,6 +569,63 @@ def movement_report(db, data):
         raise Invalid("조회 날짜를 확인하세요.") from None
     if not 1 <= (stop - start).days <= 366:
         raise Invalid("시작일과 종료일을 순서대로 지정하세요. 최대 366일입니다.")
+    return start, stop
+
+
+def order_report(db, data):
+    start, stop = report_range(data)
+    scope = text(data, "scope")
+    basis = text(data, "basis")
+    display = text(data, "display")
+    titles = {"open": "기간 미출고 내역서", "daily": "일일 수주 내역서", "party": "거래처별 수주내역"}
+    if scope not in titles or basis not in ("created", "due") or display not in ("qty", "hidden"):
+        raise Invalid("수주내역 종류와 날짜 기준, 수량 표시를 확인하세요.")
+    warehouse = text(data, "warehouse", 40, True)
+    party = text(data, "party", 32, True).upper()
+    # Select physical reservation lines only. Never expand today's recipe or re-open returns.
+    date_filter = ("r.created_at >= %s AND r.created_at < %s" if basis == "created"
+                   else "r.ship_by >= %s AND r.ship_by < %s")
+    period = (start, stop) if basis == "created" else (start.date().isoformat(), stop.date().isoformat())
+    records = db.execute(f"""
+        SELECT r.*,p.code AS party_code,k.warehouse,s.code,s.name,s.unit,parent.code AS parent_code
+        FROM ({ORDER_ROWS_SQL}) r JOIN erp.party p ON p.id=r.party_id
+        JOIN erp.stock_key k ON k.id=r.stock_id JOIN erp.sku s ON s.id=k.sku_id
+        LEFT JOIN erp.stock_key pk ON pk.id::text=r.component_parent
+        LEFT JOIN erp.sku parent ON parent.id=pk.sku_id
+        WHERE {date_filter} AND (%s OR r.remaining>0)
+          AND (%s='' OR k.warehouse=%s) AND (%s='' OR p.code=%s)
+        LIMIT 2001""", (*period, scope != "open", warehouse, warehouse, party, party)).fetchall()
+    if len(records) > 2000:
+        raise Invalid("수주내역이 2,000행을 넘습니다. 기간이나 거래처를 좁혀 주세요.")
+    headers = ["예약 등록일", "출고요망일", "거래처코드", "거래처명", "주문번호", "주문행", "창고",
+               "세트코드", "품목코드", "품목명", "단위"]
+    widths = [16, 16, 16, 22, 24, 24, 15, 16, 16, 28, 9]
+    if display == "qty":
+        headers += ["예약 원수량", "누적 출고", "취소", "반품", "미출고"]
+        widths += [14, 13, 10, 10, 11]
+    rows = []
+    for r in records:
+        row = [r["created_at"].astimezone(KST).date().isoformat(), r["ship_by"], r["party_code"], r["party"],
+               r["balju_order"] or "", r["component_line"] or r["line_ref"], r["warehouse"], r["parent_code"] or "",
+               r["code"], r["name"], r["unit"]]
+        if display == "qty":
+            row += [r["quantity"], r["shipped"], r["quantity"] - r["shipped"] - r["remaining"],
+                    r["returned"], r["remaining"]]
+        rows.append(row)
+    day = 1 if basis == "due" else 0
+    rows.sort(key=lambda row: ((row[3], row[2], row[day]) if scope == "party" else (row[day], row[3], row[2]),
+                               row[4], row[5], row[6], row[8]))
+    revision = hashlib.sha256(json.dumps([scope, basis, period, warehouse, party, headers, rows], default=str).encode()).hexdigest()
+    if data["op"] == "order_xlsx":
+        if not rows or data.get("revision") != revision:
+            raise Invalid("조회 결과가 없거나 변경되었습니다. 다시 조회하세요.")
+        return movement_sheet(titles[scope], headers, widths, rows)
+    return {"title": titles[scope], "headers": headers, "rows": rows, "revision": revision,
+            "parties": len({row[2] for row in rows}), "lines": len({(row[2], row[5]) for row in rows})}
+
+
+def movement_report(db, data):
+    start, stop = report_range(data)
     scope = text(data, "scope")
     if scope not in ("all", "in", "out", "losses", "transfer"):
         raise Invalid("입출구분을 선택하세요.")
@@ -657,6 +722,8 @@ def read(db, data, staff):
         return opening_history(db, ident(data, "stock"))
     if data["op"] in ("movement_report", "movement_xlsx"):
         return movement_report(db, data)
+    if data["op"] in ("order_report", "order_xlsx"):
+        return order_report(db, data)
     if data["op"] == "transfer_xlsx":
         return transfer_workbook(db, data)
     if data["op"] == "stock_live":
