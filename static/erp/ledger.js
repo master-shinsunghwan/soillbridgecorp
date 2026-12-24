@@ -554,6 +554,21 @@ export function quickSlipStep(e,name,fields){
   return order.slice(index+1).find(key=>fields[key]&&!fields[key].disabled&&!fields[key].readOnly);
 }
 
+// The full slip puts the amounts before the description. A plain Enter in
+// these inputs must never trigger the browser's implicit form submission.
+export function directSlipStep(e,name,fields){
+  if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="reference"&&fields.separateReason?.required&&!fields.separateReason.disabled)return "separateReason";
+  if(name==="reference"||name==="separateReason")return "review";
+  const order=["qty","price","tax","memo","slipCategory","paymentMethod","reference"];
+  const index=order.indexOf(name);
+  if(index<0||index>3)return;
+  return order.slice(index+1).find(key=>{
+    const next=fields[key];
+    return next&&!next.disabled&&!next.readOnly&&!next.hidden;
+  })||"review";
+}
+
 // The browser accepts exponent notation, but the ledger accepts whole won only.
 function validateQuickAmounts(f,gross){
   for(const input of [f.qty,f.price,f.tax]){
@@ -5642,7 +5657,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!quickDay)html+=total;
       if(manual&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
         '<summary>원본 합계 대조 <span>선택</span></summary>'+
-        '<label>세액 포함 총액<input inputmode="numeric" placeholder="원본 금액 (원)" autocomplete="off" aria-describedby="totalCheckHelp"></label>'+
+        '<label>세액 포함 총액<input data-slip-review inputmode="numeric" placeholder="원본 금액 (원)" autocomplete="off" aria-describedby="totalCheckHelp"></label>'+
         '<small id="totalCheckHelp">이번에 입력한 모든 품목의 합계와 비교합니다. 비워 두면 대조를 생략합니다. 원본 금액은 저장되지 않습니다.</small>'+
         '<div role="status"></div></details>';
       if(op==="add"&&!source&&!shipment&&!copying){
@@ -5655,6 +5670,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'만 이어집니다. 다음 전표는 새 번호로 입력하세요.</small>'+
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
       }
+      if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
       if(!direct&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
       if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>';
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
@@ -5814,15 +5830,18 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           payload.party??f.party?.value,f.kind.value,day,f.date.min).warning);
       };
     }
-    if(draft&&(manual||quickDay)){
-      form.elements.date.title+=" · Enter로 다음 칸 이동";
-      if(quickDay)form.elements.reference.title="Enter로 초안 저장 버튼으로 이동";
-      else form.elements.date.onkeydown=e=>{
+    if(draft&&(protectInput||quickDay)){
+      const f=form.elements;
+      f.date.title+=" · Enter로 다음 칸 이동";
+      f.reference.title=source?"Enter로 입력 내용 확인":"Enter로 초안 저장 버튼으로 이동";
+      for(const field of [f.qty,f.price,f.tax,f.memo,f.reference,f.separateReason]){
+        if(field)field.enterKeyHint="next";
+      }
+      if(!quickDay)f.date.onkeydown=e=>{
         if(e.key!=="Enter")return;
         if(e.repeat){e.preventDefault();return;}
         if(!plainEntryKey(e))return;
         e.preventDefault();
-        const f=form.elements;
         if(writing||!f.date.reportValidity())return;
         const next=[f.book,f.party,f.movement,f.qty,f.price,f.tax,f.memo].find(field=>
           field&&!field.disabled&&!field.readOnly);
@@ -6220,9 +6239,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
     }
     if(selectedNumber||arrowTarget)clearQuickFocus();
-    if(payload?.quickEntry&&dialog.open&&e.key==="Enter"){
+    if(dialog.open&&e.key==="Enter"&&payload?.op==="draft"&&(payload.quickEntry||protectEntry)){
       if(e.repeat){e.preventDefault();return;}
-      const f=form.elements,step=quickSlipStep(e,e.target.name,f);
+      const f=form.elements,advance=payload.quickEntry?quickSlipStep:directSlipStep;
+      const step=e.target.hasAttribute("data-slip-review")&&plainEntryKey(e)?"review":advance(e,e.target.name,f);
       if(step){
         e.preventDefault();
         if(writing)return;
@@ -6233,7 +6253,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(e.target===f.tax&&zeroTax&&!zeroTax.hidden)return zeroTax.click();
         if(!e.target.reportValidity())return;
         if(step==="review"){
-          if(form.reportValidity())$("moneySubmit").focus();
+          if(form.reportValidity()&&(!checkTotal||checkTotal(true)))$("moneySubmit").focus();
         }else focusQuickField(f[step]);
         return;
       }

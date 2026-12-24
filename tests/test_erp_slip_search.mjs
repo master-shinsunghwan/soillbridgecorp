@@ -770,7 +770,7 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,quickSlipArrow} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,quickSlipArrow} from "../static/erp/ledger.js";
 {
   const fields=Object.fromEntries(["date","party","kind","sku","memo","qty","price","tax","paymentMethod","planBook","reference"]
     .map(name=>[name,{name,value:"",selectionStart:0,selectionEnd:0}]));
@@ -855,6 +855,24 @@ import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateL
   const sale=fields("date party memo qty price tax paymentMethod reference");
   const cash=fields("date book memo price reference");
   const ret={...fields("date memo qty price tax reference returnMode"),price:{readOnly:true},returnMode:{disabled:true}};
+  for(const [form,order] of [[sale,"qty price tax memo paymentMethod"],[cash,"price memo reference"],[ret,"qty tax memo reference"]]){
+    const names=order.split(" ");
+    for(const [i,name] of names.slice(0,-1).entries())assert.equal(directSlipStep(key,name,form),names[i+1]);
+    assert.equal(directSlipStep(key,"reference",form),"review");
+  }
+  assert.equal(directSlipStep(key,"price",{...cash,memo:{readOnly:true}}),"reference");
+  assert.equal(directSlipStep(key,"reference",{...sale,separateReason:{disabled:true}}),"review");
+  assert.equal(directSlipStep(key,"reference",{...sale,separateReason:{required:true}}),"separateReason");
+  assert.equal(directSlipStep(key,"separateReason",sale),"review");
+  assert.equal(directSlipStep(key,"memo",{...sale,slipCategory:{}}),"slipCategory");
+  assert.equal(directSlipStep(key,"memo",{...sale,slipCategory:{hidden:true},paymentMethod:{disabled:true}}),"reference");
+  for(const name of ["slipNote","date","book","kind","sku","paymentMethod","manualStock","returnMode",""])
+    assert.equal(directSlipStep(key,name,sale),undefined);
+  for(const guard of ["repeat","isComposing","defaultPrevented","altKey","metaKey","ctrlKey","shiftKey"])
+    assert.equal(directSlipStep({...key,[guard]:true},"qty",sale),undefined);
+  assert.equal(directSlipStep({...key,keyCode:229},"memo",cash),undefined);
+  assert.equal(directSlipStep({key:"Tab"},"reference",sale),undefined);
+  console.log("PASS full entry Enter follows amounts then description, skips locked fields and reviews without saving");
   for(const [form,order] of [[sale,"date party memo qty price tax paymentMethod"],[cash,"date book memo price reference"],
     [ret,"date memo qty tax reference"]]){
     const names=order.split(" ");
