@@ -153,6 +153,19 @@ export function returnAllocations(entries){
   return byOriginal;
 }
 
+// The user enters positive units and tax. Only the displayed effect on the
+// original purchase or sale changes sign. Never negate a stored amount.
+export function returnImpact(kind,gross,tax,undo=false){
+  if(kind!=="sale_return"&&kind!=="purchase_return")return null;
+  const side=kind==="sale_return"?"매출":"매입";
+  const amount=value=>(value===0n?"":undo?"+":"-")+money(value)+"원";
+  const sum=BigInt(gross),vat=BigInt(tax);
+  return {
+    total:side+(undo?" 감액 취소":" 감액")+" 합계 "+amount(sum),
+    detail:"공급가액 "+amount(sum-vat)+" · 세액 "+amount(vat)
+  };
+}
+
 export function returnLineTax(original,used,quantity){
   const left=original.quantity-(used?.quantity||0);
   const tax=original.tax-(used?.tax||0);
@@ -4625,7 +4638,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const amountField=editable?'<div class="priceEntry">'+priceField+
         '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
       const amounts=needsBook?amountField:field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+
-        amountField+field("tax","세액 (원)","number",0);
+        amountField+field("tax","세액 (원)","number",0)+(op==="credit"?
+          '<div class="totalCheck" data-return-total role="status"><strong id="gross"></strong><small></small></div>':"");
       // Loaded trade lines use the same amount, memo and reference order as manual entry.
       const amountsFirst=manual||Boolean(shipment||source);
       const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
@@ -4658,7 +4672,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
       if(allowStock)html+='<label>확정 시 재고<select name="manualStock"></select></label><p id="stockHint"></p>';
       else if(!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
-      html+=manual&&op==="add"&&!needsBook?
+      if(op!=="credit")html+=manual&&op==="add"&&!needsBook?
         '<div class="lineAmounts"><p id="gross"></p><button type="button" id="calculateAmounts" aria-haspopup="dialog"></button></div>':
         '<p id="gross"></p>';
       if(manual&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
@@ -4680,11 +4694,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
     }else{
       payload.entry=r.id;
+      const impact=["post","reverse"].includes(op)?returnImpact(r.kind,r.gross,r.tax,op==="reverse"):null;
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
         ${slipNoteSummary(r)}
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
-        <p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`;
+        ${impact?`<div class="totalCheck"><strong>${impact.total}</strong><small>${impact.detail}</small></div>`:
+          `<p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`}`;
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
       if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · 입출금 별도 처리</p>";
       if(r.credit_source_id)html+="<p>반품 전표 "+esc(entries.get(r.credit_source_id)?.reference)+
@@ -5070,17 +5086,22 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       const gross=(needsBook?1n:number("qty"))*number("price")+number("tax");
       if(op==="credit"){
-        const extra=gross-BigInt(r.remaining),choice=form.elements.returnMode;
-        $("returnChoice").hidden=choice.disabled=extra<=0n;
-        if(extra>0n){
+        const {qty,tax,returnMode:choice}=form.elements;
+        const valid=qty.validity.valid&&tax.validity.valid&&/^\d{1,8}$/.test(qty.value)&&
+          /^\d{1,12}$/.test(tax.value)&&gross<1000000000000n;
+        const impact=valid?returnImpact(initial,gross,number("tax")):null;
+        $("gross").textContent=impact?.total||"수량과 세액을 확인하세요.";
+        form.querySelector("[data-return-total] small").textContent=impact?.detail||"";
+        const extra=gross-BigInt(r.remaining);
+        $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
+        if(valid&&extra>0n){
           $("creditInfo").textContent="미결 감액 "+money(r.remaining)+"원 · 결제분 "+money(extra)+"원";
           payload.returnCredit=Number(extra);
         }else{
-          choice.value="";
+          if(valid)choice.value="";
           delete payload.returnCredit;
         }
-      }
-      $("gross").textContent=form.elements.costType&&!form.elements.party.value?"거래처 선택 후 합계를 확인하세요.":
+      }else $("gross").textContent=form.elements.costType&&!form.elements.party.value?"거래처 선택 후 합계를 확인하세요.":
         form.elements.tax?.value===""?"세액 입력 후 합계를 확인하세요.":"합계 "+money(gross)+"원";
       if(proof){
         const f=form.elements,account=payload.party||f.party?.value||f.book?.value||"";

@@ -395,7 +395,15 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   assert.equal(rows[0].body,"매출");
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
-import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+{
+  assert.deepEqual(returnImpact("sale_return",3300n,300n),{total:"매출 감액 합계 -3,300원",detail:"공급가액 -3,000원 · 세액 -300원"});
+  assert.deepEqual(returnImpact("purchase_return",700,0),{total:"매입 감액 합계 -700원",detail:"공급가액 -700원 · 세액 0원"});
+  assert.deepEqual(returnImpact("sale_return",101,1,true),{total:"매출 감액 취소 합계 +101원",detail:"공급가액 +100원 · 세액 +1원"});
+  assert.equal(returnImpact("purchase",110,10),null);
+  assert.equal(returnImpact("sale_refund",110,10),null);
+  console.log("PASS return previews use a negative amount and tax while reversals restore the amount");
+}
 {
   const ship={action_id:"s",operation:"ship",reservation_id:"r",sku_id:"p",party_id:"b",created_at:"09"};
   const move={...ship,operation:"return",action_id:"m1",quantity:3,created_at:"10"};
