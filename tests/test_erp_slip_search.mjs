@@ -1,5 +1,16 @@
 import {componentNeeds} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {tradeWeekday} from "../static/erp/ledger.js";
+{
+  for(const [day,expected] of Object.entries({
+    "2026-12-22":"화요일","2026-12-24":"목요일","2024-02-29":"목요일",
+    "2023-12-31":"일요일","2024-01-01":"월요일","2024-01-03":"수요일",
+    "2024-01-05":"금요일","2024-01-06":"토요일"
+  }))assert.equal(tradeWeekday(day),expected);
+  for(const day of ["",null,undefined,"0000-01-01","2026-12","2025-02-29","2026-04-31","2026-13-01"])
+    assert.equal(tradeWeekday(day),"");
+  console.log("PASS Korean trade weekdays and invalid calendar dates");
+}
 {
   const rows=[{qty:2,available:4,price:1200},{qty:3,available:-2,price:0}];
   const {parts,total}=componentNeeds(rows,3);

@@ -86,6 +86,12 @@ const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<",
   .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const money = n => BigInt(n ?? 0).toLocaleString("ko-KR");
 const kstDate = () => new Date(Date.now()+32400000).toISOString().slice(0,10);
+export function tradeWeekday(day){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day.startsWith("0000"))return "";
+  const date=new Date(day+"T00:00:00Z");
+  if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==day)return "";
+  return "일월화수목금토"[date.getUTCDay()]+"요일";
+}
 const field = (key,label,type="text",value="",max=64) =>
   `<label>${label}<input required name="${key}" type="${type}" value="${esc(value)}" maxlength="${max}"
   ${type==="date"?'max="'+kstDate()+'"':""} ${type==="number"?
@@ -2393,7 +2399,8 @@ export function ledgerUI({refresh,api,openParty}) {
         $("notice").textContent="연결할 회수 잔량이 없습니다. 주문 화면과 반품 초안을 확인하세요.";return;
       }
     }
-    const date=field("date",copying?"복사 일자":"거래일","date",shipment?.moved_on||kstDate());
+    const dateLabel=copying?"복사 일자":"거래일";
+    const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",shipment?.moved_on||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     const action={book:"장부 등록",post:"장부 확정",reverse:"전표 취소",discard:"초안 폐기",unlink_balju:"연결 해제"}[op]||"초안 저장";
@@ -2595,8 +2602,11 @@ export function ledgerUI({refresh,api,openParty}) {
         f.sku.focus();
       },db);
     };
+    const weekday=form.querySelector("[data-trade-weekday]");
     form.oninput=()=>{
       if(!draft)return;
+      const day=tradeWeekday(form.elements.date.value);
+      if(weekday.textContent!==day)weekday.textContent=day;
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
         f.sku.disabled=charge;
