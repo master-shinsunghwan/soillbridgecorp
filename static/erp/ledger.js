@@ -163,6 +163,59 @@ export function returnLineTax(original,used,quantity){
   return Math.min(tax,Number(rounded));
 }
 
+// A recovery can serve several earlier shipments. Count its free units once
+// per candidate, and leave the actual assignment to the locked server check.
+export function recoveryIndex(moves,entries){
+  const used=new Map(),ships=new Map(),groups=new Map();
+  for(const e of entries){
+    if(e.movement_id&&!e.reversal_id&&["draft","posted"].includes(e.state))
+      used.set(e.movement_id,(used.get(e.movement_id)||0)+e.quantity);
+  }
+  const key=m=>[m.reservation_id,m.party_id,m.sku_id].join("/");
+  for(const m of moves||[]){
+    if(!m.action_id||!m.reservation_id||!m.party_id||!m.sku_id||!m.created_at)continue;
+    if(m.operation==="ship")ships.set(m.action_id,m);
+    if(m.operation!=="return")continue;
+    const free=m.quantity-(used.get(m.action_id)||0);
+    if(free<=0)continue;
+    const group=key(m);
+    if(!groups.has(group))groups.set(group,[]);
+    groups.get(group).push({...m,free});
+  }
+  // Keep the original chronological order in the picker, including equal timestamps.
+  for(const rows of groups.values()){
+    rows.sort((a,b)=>a.created_at===b.created_at?0:a.created_at<b.created_at?-1:1);
+    let sum=0;
+    for(let i=rows.length-1;i>=0;i--){
+      sum+=rows[i].free;
+      rows[i].total=sum;
+    }
+  }
+  function match(id){
+    const ship=ships.get(id);
+    const rows=ship?groups.get(key(ship))||[]:[];
+    let first=0,end=rows.length;
+    while(first<end){
+      const i=Math.floor((first+end)/2);
+      if(rows[i].created_at<ship.created_at)first=i+1;
+      else end=i;
+    }
+    return {rows,first};
+  }
+  return {
+    line:id=>ships.get(id)?.line_ref,
+    available(id){
+      const {rows,first}=match(id);
+      return rows[first]?.total||0;
+    },
+    choices(id,only){
+      const {rows,first}=match(id);
+      const matches=rows.slice(first);
+      return only?matches.filter(m=>m.action_id===only):matches;
+    }
+  };
+}
+
 export function movementDateChoice(move,date,min,today){
   const day=move?.moved_on;
   if(!tradeWeekday(day)||!tradeWeekday(min)||!tradeWeekday(today))return null;
@@ -3546,17 +3599,19 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       (basis.reversal_id?" (이후 취소)":"");
   }
 
-  let creditBalances,returned;
+  let creditBalances,returned,recoveryData;
+  const recovery=()=>recoveryData??=recoveryIndex(db.fulfilment,entries.values());
   const returnRoom=r=>r.quantity-(returned.get(r.id)?.quantity||0);
   const pendingLabel=r=>returned.get(r.id)?.pending?"초안 "+money(returned.get(r.id).pending)+" 제외":"";
   const modeName=r=>r.return_mode==="refund"?(r.kind==="sale_return"?"환불 출금":"환불 입금"):"다음 거래 차감";
-  const eligible=r=>trades.includes(r.kind)&&r.state==="posted"&&!r.reversal_id&&
-    returnRoom(r)>0&&(!r.movement_id||db.fulfilment);
+  const hasRoom=r=>trades.includes(r.kind)&&r.state==="posted"&&!r.reversal_id&&returnRoom(r)>0;
+  const eligible=r=>hasRoom(r)&&(!r.movement_id||recovery().available(r.movement_id)>0);
   function prepareLedger(data,key,state){
     db=data;mode=key;view=state;
     entries=new Map(db.finance.entries.map(e=>[e.id,e]));
     creditBalances=new Map();
     returned=returnAllocations(entries.values());
+    recoveryData=null;
     for(const e of entries.values()){
       if(e.reversal_id||e.state!=="posted")continue;
       if(e.credit_amount)creditBalances.set(e.id,{left:e.credit_amount,pending:0});
@@ -4170,27 +4225,38 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   }
   function chooseOriginal(kind){
     const side=kind.split("_")[0];
-    const originals=db.finance.entries.filter(r=>r.kind===side&&eligible(r)&&(!view.scope||view.scope===r.party_id));
-    if(!originals.length){
+    const originals=db.finance.entries.filter(r=>r.kind===side&&hasRoom(r)&&(!r.movement_id||db.fulfilment)&&
+      (!view.scope||view.scope===r.party_id));
+    const lack="출고에 연결된 매출은 미배정 회수 잔량이 있어야 반입할 수 있습니다.";
+    if(!originals.some(eligible)){
       $("notice").classList.remove("success");
-      $("notice").textContent=kinds[kind]+" 가능한 전표가 없습니다. 거래처와 미확정 반품 초안, 남은 수량을 확인하세요.";
+      $("notice").textContent=originals.length?lack:kinds[kind]+" 가능한 전표가 없습니다. 거래처와 미확정 반품 초안, 남은 수량을 확인하세요.";
       return;
     }
     payload={op:"pickOriginal"};
     $("moneyTitle").textContent=kinds[kind]+" · 원전표 선택";
     $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
-      select("original","확정 전표",[],"")+'<p id="originalInfo"></p>';
+      select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>';
     const f=form.elements;
+    const source=e=>{
+      const line=e.movement_id&&recovery().line(e.movement_id);
+      return [orderReference(e),line&&line!==e.balju_line&&"출고 주문행 "+line].filter(Boolean).join(" · ");
+    };
+    const room=e=>e.movement_id?"원전표 잔여 "+money(returnRoom(e))+" · 회수분 중 반입 가능 "+
+      money(Math.min(returnRoom(e),recovery().available(e.movement_id))):"잔여 "+money(returnRoom(e));
+    const candidates=originals.map(e=>{
+      const label=[e.trade_date,voucherNumber(e),e.party,e.party_code,products.get(e.sku_id)||e.memo,
+        room(e),pendingLabel(e),source(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ");
+      return {option:[e.id,label],search:[label,e.reference,e.memo].join(" · ").toLowerCase(),available:eligible(e)};
+    });
     form.oninput=()=>{
       const q=f.lookup.value.trim().toLowerCase();
-      const options=originals.filter(e=>[e.trade_date,voucherNumber(e),e.reference,e.party,e.party_code,
-        products.get(e.sku_id),e.memo,orderReference(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"]
-        .filter(Boolean).join(" · ").toLowerCase().includes(q))
-        .map(e=>[e.id,[e.trade_date,voucherNumber(e),e.party,e.party_code,products.get(e.sku_id)||e.memo,
-          "잔여 "+money(returnRoom(e)),pendingLabel(e),orderReference(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"]
-          .filter(Boolean).join(" · ")]);
+      const matches=candidates.filter(c=>c.search.includes(q));
+      const options=matches.filter(c=>c.available).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(options,f.original.value||selected?.id);
-      $("originalInfo").textContent="반품 가능 "+options.length+"건 · 완납 전표도 선택할 수 있습니다.";
+      const current=entries.get(f.original.value);
+      $("originalInfo").textContent=current?.movement_id?[source(current),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
+        "반품 가능 "+options.length+"건 · "+(matches.length>options.length?lack:"완납 전표도 선택할 수 있습니다.");
     };
     form.oninput();
     $("moneySubmit").textContent="다음";
@@ -4511,14 +4577,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       return;
     }
     if(op==="credit"&&r.movement_id){
-      const original=db.fulfilment.find(m=>m.action_id===r.movement_id);
-      const used=new Map();
-      for(const e of entries.values()){
-        if(e.movement_id&&!e.reversal_id)used.set(e.movement_id,(used.get(e.movement_id)||0)+e.quantity);
-      }
-      recoveries=db.fulfilment.filter(m=>(!recoveryId||m.action_id===recoveryId)&&
-        m.operation==="return"&&m.reservation_id===original.reservation_id&&
-        m.created_at>=original.created_at).map(m=>({...m,free:m.quantity-(used.get(m.action_id)||0)})).filter(m=>m.free>0);
+      recoveries=recovery().choices(r.movement_id,recoveryId);
       if(!recoveries.length){
         $("notice").classList.remove("success");
         $("notice").textContent="연결할 회수 잔량이 없습니다. 주문 화면과 반품 초안을 확인하세요.";return;
@@ -4544,8 +4603,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!needsBook)html+='<p class="baljuWarning" data-closed-period role="status" hidden></p>';
       if(connected){
         Object.assign(payload,{target:r.id,party:r.party_id});
-        if(recoveries.length)html+=select("movement","회수 내역",recoveries.map((m,i)=>
-          [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free]),recoveries[0].action_id);
+        if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+opts(recoveries.map((m,i)=>
+          [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free]),recoveries[0].action_id)+'</select></label>';
         html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 ${money(r.remaining)}원</p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
         if(op==="credit"&&orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
@@ -4688,7 +4747,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       f.qty.value=Math.min(left,Number(f.qty.value));
       f.qty.oninput=()=>{f.tax.value=returnLineTax(r,used,f.qty.value);};
       f.qty.oninput();
-      if(!recoveries.length)f.qty.parentElement.insertAdjacentText("beforeend","잔여 "+left);
+      if(!recoveries.length&&!used?.pending)f.qty.parentElement.insertAdjacentText("beforeend","잔여 "+left);
       if(used?.pending){
         const note=document.createElement("small");
         note.className="priceNote";

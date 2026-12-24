@@ -395,7 +395,27 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   assert.equal(rows[0].body,"매출");
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
-import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex} from "../static/erp/ledger.js";
+{
+  const ship={action_id:"s",operation:"ship",reservation_id:"r",sku_id:"p",party_id:"b",created_at:"09"};
+  const move={...ship,operation:"return",action_id:"m1",quantity:3,created_at:"10"};
+  const used={movement_id:"m1",quantity:2,kind:"sale_return",state:"draft"};
+  const list=[ship,move,{...move,action_id:"early",created_at:"08"},
+    {...move,action_id:"other",reservation_id:"x"},{...move,action_id:"wrong",sku_id:"q"},
+    {...move,action_id:"wrong-party",party_id:"a"},{...ship,action_id:"s2",created_at:"11"},
+    {...move,action_id:"m2",created_at:"11"},{...move,action_id:"full",created_at:"13"}];
+  const index=recoveryIndex(list,[used,{...used,state:"discarded"},{...used,reversal_id:"u",state:"posted"},
+    {...used,movement_id:"full",quantity:3,state:"posted"}]);
+  assert.equal(index.available("s"),4);
+  assert.equal(index.available("s2"),3);
+  assert.equal(index.available("missing"),0);
+  assert.deepEqual(index.choices("s").map(x=>[x.action_id,x.free]),[["m1",1],["m2",3]]);
+  assert.deepEqual(index.choices("s2").map(x=>x.action_id),["m2"]);
+  assert.deepEqual(index.choices("s","m2").map(x=>x.free),[3]);
+  assert.deepEqual(index.choices("s2","m1"),[]);
+  assert.deepEqual(recoveryIndex(null,[]).choices("s"),[]);
+  console.log("PASS original return choices follow free recoveries by reservation, SKU, party and shipment time");
+}
 {
   const row={state:"draft",kind:"sale_return",quantity:2,tax:3,target_id:"a"};
   const list=returnAllocations([row,{...row,kind:"purchase_return",target_id:"b"},
