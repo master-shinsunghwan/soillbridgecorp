@@ -1478,9 +1478,9 @@ export function searchMode(actor,redraw){
   return mode;
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null){
   const item=type==="sku",cash=type==="cash";
-  if(item?document.querySelector("dialog[open]:not(#moneyDialog)"):document.querySelector("dialog[open]"))return;
+  if((item||field)?document.querySelector("dialog[open]:not(#moneyDialog)"):document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id=item?"itemPicker":"bookPicker";
   modal.className="ledgerPicker";
@@ -1489,7 +1489,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null){
   modal.innerHTML=`<h2>${title}</h2>
     <div class="pickerFields"><input type="search" placeholder="${item?"품목코드 · 품목명":cash?"장부명 · 장부번호":"거래처명 · 코드 · 매입처 · 매출처"}" aria-label="${item?"품목":"장부"} 찾기"></div>
     <p role="status"></p><div class="pickerList"></div>
-    <div class="buttons">${item?"":`<button type="button" data-all>${cash?"전체 장부":"전체 거래처"}</button>`}
+    <div class="buttons">${item||field?"":`<button type="button" data-all>${cash?"전체 장부":"전체 거래처"}</button>`}
     <button type="button" data-close>닫기</button></div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
   const mode=searchMode(actor,show);
@@ -1548,8 +1548,16 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null){
     }
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
-  if(!item)modal.querySelector("[data-all]").onclick=()=>select("");
-  modal.onclose=()=>modal.remove();
+  if(!item&&!field)modal.querySelector("[data-all]").onclick=()=>select("");
+  if(field)list.onkeydown=e=>{
+    if(e.isComposing||!["ArrowUp","ArrowDown"].includes(e.key))return;
+    e.preventDefault();
+    (e.key==="ArrowUp"?e.target.previousElementSibling||input:e.target.nextElementSibling)?.focus();
+  };
+  modal.onclose=()=>{
+    modal.remove();
+    if(field?.isConnected&&field.closest("dialog[open]"))field.focus();
+  };
   document.body.append(modal);
   show();
   modal.showModal();

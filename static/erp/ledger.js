@@ -1760,7 +1760,43 @@ export function slipShortcut(e){
 }
 export function ledgerUI({refresh,api,openParty}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
-  function describeDraftKeys(draft){
+  function bindBookLookup(field){
+    if(!field||field.disabled)return;
+    const cash=field.name==="book";
+    const wrapper=document.createElement("div"),button=document.createElement("button");
+    wrapper.className="entryBook";
+    button.type="button";
+    button.textContent="찾기";
+    button.title=(cash?"입출금 장부":"거래처")+" 찾기 (F12)";
+    button.setAttribute("aria-label",button.title);
+    field.setAttribute("aria-keyshortcuts","F12");
+    const label=field.closest("label");
+    label.before(wrapper);
+    wrapper.append(label,button);
+    const lookup=()=>{
+      if(!field.isConnected||!dialog.open||writing||field.disabled)return;
+      // The current selector already enforces the party side, including imported drafts.
+      const options=Array.from(field.options).filter(o=>o.value&&!o.disabled).map(o=>[o.value,o.text]);
+      findLedgerRow(options,field.value,cash?"cash":"party",db.actor,id=>{
+        if(!field.isConnected||field.disabled||!dialog.open||!id)return;
+        field.value=id;
+        field.dispatchEvent(new Event("input",{bubbles:true}));
+        field.dispatchEvent(new Event("change",{bubbles:true}));
+      },null,field);
+    };
+    button.onclick=lookup;
+    field.onkeydown=e=>{
+      if(e.key!=="F12"||e.isComposing||e.ctrlKey||e.altKey||e.shiftKey||e.metaKey)return;
+      e.preventDefault();
+      if(!e.repeat)lookup();
+    };
+    field.oninvalid=e=>{
+      if(!field.validity.valueMissing||form.querySelector(":invalid")!==field)return;
+      e.preventDefault();
+      setTimeout(()=>{if(!field.value)lookup();},0);
+    };
+  }
+  function bindDraftControls(draft){
     const save=$("moneySubmit");
     if(!draft){
       save.removeAttribute("aria-keyshortcuts");
@@ -1768,6 +1804,7 @@ export function ledgerUI({refresh,api,openParty}) {
       return;
     }
     const date=form.elements.date;
+    bindBookLookup(form.elements.book||form.elements.party);
     if(date.showPicker){
       date.setAttribute("aria-keyshortcuts","F12");
       date.title="F12 달력 열기";
@@ -2305,7 +2342,7 @@ export function ledgerUI({refresh,api,openParty}) {
     };
     form.oninput();
     $("moneySubmit").textContent="다음";
-    describeDraftKeys(false);
+    bindDraftControls(false);
     $("moneyError").textContent="";
     dialog.showModal();
   }
@@ -2343,7 +2380,7 @@ export function ledgerUI({refresh,api,openParty}) {
     };
     form.oninput=null;
     $("moneySubmit").textContent="초안 저장";
-    describeDraftKeys(true);
+    bindDraftControls(true);
     $("moneyError").textContent="";
     dialog.showModal();
   }
@@ -2628,7 +2665,7 @@ export function ledgerUI({refresh,api,openParty}) {
       };
     }
     $("moneySubmit").textContent=action;
-    describeDraftKeys(draft);
+    bindDraftControls(draft);
     $("moneyError").textContent="";
     const findItem=$("findItem");
     if(findItem)findItem.onclick=()=>{
