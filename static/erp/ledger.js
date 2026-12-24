@@ -2981,11 +2981,11 @@ export function ledgerScopeRows(activity,entries,view,cash){
   return source.filter(row=>row[key]&&(!view.scope||row[key]===view.scope));
 }
 
-export function slipShortcut(e,directEntry=false){
+export function slipShortcut(e,directEntry=false,emptyCashBook=false){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
   if(directEntry&&e.key==="Escape"&&!e.ctrlKey&&!e.altKey)return e.shiftKey&&!e.repeat?"closeEntry":"keepEntry";
   if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&(e.code==="KeyM"||e.key?.toLowerCase()==="m"))return "due";
-  if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return "pickItem";
+  if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return directEntry&&emptyCashBook?"pickBook":"pickItem";
   if(e.key==="F12"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&e.target?.type==="date")return "calendar";
   if(e.key!=="Enter")return;
   if(e.shiftKey)return !e.ctrlKey&&!e.altKey?"focus":undefined;
@@ -3334,6 +3334,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     button.type="button";
     button.textContent="찾기";
     button.title=(cash?"입출금 장부":"거래처")+" 찾기 (F12) · 즐겨찾기 (Ctrl+Z)";
+    if(protectEntry&&field.name==="book")button.title+=" · 장부 선택 전 F2 또는 F5";
     button.setAttribute("aria-label",button.title);
     field.setAttribute("aria-keyshortcuts","F12 Control+Z");
     const label=field.closest("label");
@@ -4926,7 +4927,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!e.repeat&&!writing)$("sortManualItems").click();
       return;
     }
-    const action=slipShortcut(e,protectEntry);
+    const book=form.elements.book;
+    const action=slipShortcut(e,protectEntry,book&&!book.disabled&&!book.value);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
     if(action==="keepEntry"||action==="closeEntry"){
       e.preventDefault();
@@ -4944,6 +4946,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     e.preventDefault();
     const save=$("moneySubmit");
     if(!["draft","voucher_settlement"].includes(payload?.op)||writing||save.disabled||e.repeat)return;
+    if(action==="pickBook"){
+      book.focus();
+      book.closest(".entryBook")?.querySelector("button")?.click();
+      return;
+    }
     if(action==="pickItem"){
       const pick=$("findItem"),party=form.elements.party;
       if(!pick||pick.hidden||!party||party.disabled&&!batch)return;

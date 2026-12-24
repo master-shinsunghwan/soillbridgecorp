@@ -454,6 +454,11 @@ import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaul
   assert.equal(slipShortcut({key:"F12",target:{type:"text"}}),undefined);
   for(const key of ["F2","F5"]){
     assert.equal(slipShortcut({key}),"pickItem");
+    assert.equal(slipShortcut({key},true,true),"pickBook");
+    assert.equal(slipShortcut({key},true,false),"pickItem");
+    assert.equal(slipShortcut({key},false,true),"pickItem");
+    for(const flag of ["shiftKey","altKey","ctrlKey","metaKey","isComposing"])
+      assert.equal(slipShortcut({key,[flag]:true},true,true),undefined);
     for(const ignore of [{ctrlKey:true},{shiftKey:true},{altKey:true},{metaKey:true},
       {isComposing:true},{keyCode:229},{defaultPrevented:true}]){
       assert.equal(slipShortcut({key,...ignore}),undefined);
