@@ -58,7 +58,20 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
-import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions} from "../static/erp/desktop.js";
+import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows} from "../static/erp/desktop.js";
+{
+  const a={id:"h",serial:3,manual_count:2,manual_group:"h",kind:"sale",state:"posted",factor:1,
+    party_id:"P",trade_date:"2026-12-24",sku_id:"pan",reference:"S-1"};
+  const b={...a,id:"b",manual_count:null,serial:7,sku_id:"lid",reference:"S-1-02"};
+  assert.deepEqual(manualPrintRows([b,{...b,manual_group:null,id:"unrelated"},a],b),[a,b]);
+  for(const bad of [{state:"draft"},{factor:-1},{party_id:"Q"},{trade_date:"2026-12-23"},
+    {kind:"sale_return"},{balju_link:"x"},{movement_id:"m"},{balju_line:"bm"},{reversal_id:"r"},{id:"h"}])
+    assert.deepEqual(manualPrintRows([a,{...b,...bad}],a),[]);
+  assert.deepEqual(manualPrintRows([a],a),[]);
+  assert.deepEqual(manualPrintRows([a,b],null),[]);
+  assert.deepEqual(manualPrintRows([a,b,{...b,factor:-1}],a),[]);
+  console.log("PASS manual sibling print preserves saved order and excludes partial, reversed and linked groups");
+}
 {
   const row=Object.freeze({note:"검수",line_ref:"P1",party_code:"S-1"});
   const stock=Object.freeze({code:"A-028",unit:"개",actual:13});

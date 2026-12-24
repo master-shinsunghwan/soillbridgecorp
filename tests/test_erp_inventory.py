@@ -1524,6 +1524,77 @@ class Inventory(unittest.TestCase):
         self.assertEqual(len([e for e in self.ledger_state()["entries"] if str(e["party_id"])==self.part]), 1)
         self.quantity(100,0,0,100)
 
+    def test_manual_group_all_or_none(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        other = self.write("sku", skuMode="warehouse", sourceStock=self.stock, oldSafety=0,
+                           code=self.code, name="팬 28cm", unit="개", warehouse="제2창고", safety=0)["stock"]
+        basis = self.entry("sale", sku=sku, price=900, qty=1, tax=90)
+        second = dict(sku=sku, qty=3, price=900, tax=270, memo="별도 창고", manualStock=other)
+        head = self.entry("sale", False, sku=sku, price=1000, qty=2, tax=200,
+                          manualStock=self.stock, extraItems=[second])
+        def group():
+            return sorted([e for e in self.ledger_state()["entries"] if e["manual_group"]==head],
+                          key=lambda e:e["serial"])
+        a,b = group()
+        self.assertEqual(a["manual_count"],2)
+        child = str(b["id"])
+        lines = [dict(id=head, basis=basis, priceChecked="yes"), dict(id=child, basis=basis)]
+        decision = dict(manualGroup=head, manualTotal=5170, manualLines=lines)
+        for bad in [dict(manualTotal=5169), dict(manualLines=lines[::-1]), dict(entry=head),
+                    dict(manualGroup=child), dict(manualLines=lines[:1]), dict(manualLines=[lines[0]]*2),
+                    dict(manualLines=[lines[0],dict(id=basis)]),dict(manualLines=[lines[0],dict(id=child)]),
+                    dict(manualLines=[dict(id=head,basis=basis),lines[1]])]:
+            with self.assertRaises(erp.Invalid):
+                self.write("post", **dict(decision, **bad))
+        with self.assertRaisesRegex(erp.Invalid, "재고 관리 권한"), erp.connect() as db:
+            erp.mutate(db, 2, dict(decision, op="post", request=str(uuid4())), stock_allowed=False)
+        request = str(uuid4())
+        with self.assertRaisesRegex(erp.Invalid,"2번째 품목 · 판매가능"):
+            self.write("post", request=request, **decision)
+        self.quantity(100,0,0,100)
+        self.assertTrue(all(e["state"]=="draft" for e in group()))
+        self.write("receive", stock=other, qty=3, note="입고")
+        self.assertEqual(self.write("post", request=request, **decision)["count"], 2)
+        self.assertTrue(self.write("post", request=request, **decision)["duplicate"])
+        with self.assertRaises(erp.Invalid):
+            self.write("post", **decision)
+        self.quantity(98,0,0,98)
+        self.assertTrue(all(str(e["price_basis_id"])==basis for e in group()))
+        returned = self.entry("sale_return", False, target=child, qty=1, price=900, tax=90)
+        reversal = dict(decision, reason="전체 취소", date="2026-02-02")
+        with self.assertRaisesRegex(erp.Invalid, "2번째 품목 · 연결된"):
+            self.write("reverse", **reversal)
+        self.assertFalse(any(e["reversal_id"] for e in group()))
+        self.quantity(98,0,0,98)
+        self.write("discard", entry=returned)
+        self.write("reverse", **reversal)
+        self.assertTrue(all(e["reversal_id"] for e in group()))
+        self.quantity(100,0,0,100)
+        self.assertEqual(next(s["actual"] for s in self.state()["stock"] if str(s["id"])==other),3)
+
+    def test_manual_group_discard_and_import_race(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        def new_group():
+            item = dict(sku=sku, qty=3, price=1000, tax=0, memo="직접 입고", manualStock=self.stock)
+            first = self.entry("purchase", False, sku=sku, qty=1, price=800, tax=0, extraItems=[item])
+            child = str(next(e["id"] for e in self.ledger_state()["entries"]
+                             if e["manual_group"]==first and str(e["id"])!=first))
+            return dict(manualGroup=first, manualLines=[dict(id=first),dict(id=child)], manualTotal=3800)
+        partial = new_group()
+        other = new_group()
+        with self.assertRaises(erp.Invalid):
+            self.write("discard", **dict(other, manualLines=[other["manualLines"][0],partial["manualLines"][1]]))
+        self.write("discard",entry=partial["manualGroup"])
+        with self.assertRaises(erp.Invalid):
+            self.write("post", **partial)
+        self.entry("purchase", False, sku=sku, price=1000, tax=0, qty=3, baljuOrder="TEST",
+                   baljuLine=self.code, baljuAmount=3000, separateReason="가상 중복 검증")
+        with self.assertRaisesRegex(erp.Invalid, "2번째 품목 · 발주모아"):
+            self.write("post", **other)
+        self.write("discard", **other)
+        self.assertFalse(any(e["manual_group"]==other["manualGroup"] for e in self.ledger_state()["entries"]))
+        self.quantity(100,0,0,100)
+
     def test_internal_slip_note(self):
         from io import BytesIO
         from openpyxl import load_workbook

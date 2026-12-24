@@ -1083,6 +1083,15 @@ def receipt_group(db, uid, data):
         draft(db, uid if i == 1 else child_action(db, uid), row, uid)
 
 
+def check_manual_source(db, kind, party, sku, trade_date, qty, price, tax):
+    if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND party_id=%s AND sku_id=%s
+            AND trade_date=%s AND quantity=%s AND price=%s AND tax=%s
+            AND (balju_line IS NOT NULL OR balju_link IS NOT NULL OR movement_id IS NOT NULL)
+            AND state<>'discarded' AND reversal_id IS NULL LIMIT 1""",
+            (kind, party, sku, trade_date, qty, price, tax)).fetchone():
+        raise Invalid("발주모아·물류 연결 거래와 일치합니다. 기존 전표를 먼저 확인하세요.")
+
+
 def draft_items(db, uid, data, stock_allowed):
     """Save ordinary manual lines atomically. Each remains an independently confirmable draft."""
     from psycopg.types.json import Jsonb
@@ -1112,13 +1121,8 @@ def draft_items(db, uid, data, stock_allowed):
             seen.add((sku, warehouse))
             ref = base if index == 1 else f"{base}-{index:02}"
             line = dict(common, **item, reference=ref)
-            if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND party_id=%s AND sku_id=%s
-                    AND trade_date=%s AND quantity=%s AND price=%s AND tax=%s
-                    AND (balju_line IS NOT NULL OR balju_link IS NOT NULL OR movement_id IS NOT NULL)
-                    AND state<>'discarded' AND reversal_id IS NULL LIMIT 1""",
-                    (line["kind"], ident(line, "party"), sku, day(line), number(line),
-                     money(line, "price", 1), money(line, "tax"))).fetchone():
-                raise Invalid("발주모아·물류 연결 거래와 일치합니다. 기존 전표를 먼저 확인하세요.")
+            check_manual_source(db, line["kind"], ident(line, "party"), sku, day(line),
+                                number(line), money(line, "price", 1), money(line, "tax"))
             # Keep the original request as the first draft for retry and selection.
             # Child actions retain their own private price basis and the shared internal notes.
             child = uid
@@ -1130,6 +1134,57 @@ def draft_items(db, uid, data, stock_allowed):
         except Invalid as exc:
             raise Invalid(f"{index}번째 품목 · {exc}") from exc
     return {"saved": True, "count": len(items) + 1}
+
+
+def decide_manual_items(db, uid, data, stock_allowed):
+    """Decide a complete, unchanged manual group in the caller's single transaction."""
+    op, group, lines = data["op"], ident(data, "manualGroup"), data.get("manualLines")
+    if ("entry" in data or "group" in data or not isinstance(lines, list) or not 2 <= len(lines) <= 10
+            or not all(isinstance(line, dict) and not line.keys() - {"id", "basis", "priceChecked"}
+                       for line in lines)):
+        raise Invalid("함께 입력한 품목 전체를 확인하세요.")
+    ids = [ident(line, "id") for line in lines]
+    # Order and membership come from the original request and server-created child actions.
+    rows = db.execute("""SELECT e.*, a.payload AS source FROM erp.ledger_entry e
+        JOIN erp.action a ON a.id=e.id AND a.operation='draft'
+        WHERE e.id=ANY(%s::uuid[]) ORDER BY e.serial FOR UPDATE OF e""", (ids,)).fetchall()
+    if (ids[0] != group or [r["id"] for r in rows] != ids
+            or not isinstance(rows[0]["source"].get("extraItems"), list)
+            or len(rows[0]["source"]["extraItems"]) + 1 != len(rows)
+            or type(data.get("manualTotal")) is not int or data["manualTotal"] != sum(r["gross"] for r in rows)):
+        raise Invalid("품목 목록이나 합계가 달라졌습니다. 새로고침 후 전체를 확인하세요.")
+    header = rows[0]
+    expected = "posted" if op == "reverse" else "draft"
+    for index, row in enumerate(rows, 1):
+        source = row["source"]
+        if (index > 1 and ("op" in source or source.get("groupRequest") != str(group)
+                          or source.get("manualItem") != index)
+                or row["kind"] not in TRADES or not row["sku_id"]
+                or any(row[k] != header[k] for k in ("party_id", "kind", "trade_date"))
+                or row["state"] != expected or row["reversal_id"] or row["balju_link"]
+                or row["balju_line"] or row["movement_id"] or row["receipt_group"]):
+            raise Invalid(f"{index}번째 품목 · 처리 상태와 연결 내역을 확인하세요. 전체 처리를 중단했습니다.")
+        if op != "discard" and row["manual_stock_id"] and not stock_allowed:
+            raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
+    reviewed = {}
+    if op == "post":
+        # Lines for one SKU in different warehouses share the same pre-posting price history.
+        db.execute("SELECT id FROM erp.sku WHERE id=ANY(%s::uuid[]) ORDER BY id FOR UPDATE",
+                   ([r["sku_id"] for r in rows],)).fetchall()
+        for index, (row, line) in enumerate(zip(rows, lines), 1):
+            try:
+                check_manual_source(db, row["kind"], row["party_id"], row["sku_id"], row["trade_date"],
+                                    row["quantity"], row["price"], row["tax"])
+                reviewed[row["id"]] = price_basis(db, row, line)
+            except Invalid as exc:
+                raise Invalid(f"{index}번째 품목 · {exc}") from exc
+    for index, row in enumerate(rows, 1):
+        try:
+            apply_single(db, uid if index == 1 else child_action(db, uid),
+                         dict(data, entry=str(row["id"])), reviewed=reviewed)
+        except Invalid as exc:
+            raise Invalid(f"{index}번째 품목 · {exc}") from exc
+    return {"saved": True, "count": len(rows)}
 
 
 def apply(db, uid, data, *, stock_allowed=True):
@@ -1166,6 +1221,8 @@ def apply(db, uid, data, *, stock_allowed=True):
     elif op == "receipt_group":
         receipt_group(db, uid, data)
     elif op in ("post", "reverse", "discard"):
+        if "manualGroup" in data or "manualLines" in data or "manualTotal" in data:
+            return decide_manual_items(db, uid, data, stock_allowed)
         row = get(db, "SELECT receipt_group,manual_stock_id FROM erp.ledger_entry WHERE id=%s",
                   (ident(data, "entry"),))
         if row["manual_stock_id"] and op != "discard" and not stock_allowed:
@@ -1184,7 +1241,7 @@ def apply(db, uid, data, *, stock_allowed=True):
     return {"saved": True}
 
 
-def apply_single(db, uid, data):
+def apply_single(db, uid, data, *, reviewed=None):
     op = data["op"]
     if op == "link_balju":
         link_existing(db, uid, data)
@@ -1241,7 +1298,9 @@ def apply_single(db, uid, data):
             if op == "post":
                 check_date(db, entry, entry["trade_date"])
                 validate(db, entry)
-            basis = price_basis(db, entry, data) if priced and op == "post" else None
+            basis = None
+            if priced and op == "post":
+                basis = price_basis(db, entry, data) if reviewed is None else reviewed[entry["id"]]
             if op == "post":
                 manual_stock(db, entry, uid)
             db.execute("UPDATE erp.ledger_entry SET state=%s,decision_id=%s,price_basis_id=%s WHERE id=%s",
@@ -1486,6 +1545,8 @@ def read(db):
                CASE WHEN a.operation='draft' AND a.payload ? 'extraItems' THEN a.id::text
                     WHEN a.operation='draft' AND NOT (a.payload ? 'op') AND a.payload ? 'manualItem'
                     THEN a.payload->>'groupRequest' END AS manual_group,
+               CASE WHEN a.operation='draft' AND jsonb_typeof(a.payload->'extraItems')='array'
+                    THEN 1+jsonb_array_length(a.payload->'extraItems') END AS manual_count,
                a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,
                row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id) AS price_order
         FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id
