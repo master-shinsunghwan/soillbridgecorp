@@ -644,6 +644,19 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
+import {quickCashEntry} from "../static/erp/ledger.js";
+{
+  assert.deepEqual(quickCashEntry("12,340"),{price:12340});
+  assert.deepEqual(quickCashEntry(" 12,340 / 포장용 테이프 2개 "),{price:12340,memo:"포장용 테이프 2개"});
+  assert.equal(quickCashEntry("100/"+"나".repeat(160)).memo.length,160);
+  for(const value of ["100/","100/  ","100/5","100/00","100/배송/반품","100/택배\n발송","100/심야+택시","100/공제+","100+","100+/기타",
+    "100/?택시","100/"+"나".repeat(161),"0/교통비","-20/교통비","1e3/교통비","100.1/수수료","1,00/택배","/없는금액"]){
+    const result=quickCashEntry(value);
+    assert.ok(result.error,value);
+    assert.equal(result.price,undefined);
+  }
+  console.log("PASS lightning entry accepts a new literal memo without silently applying tax or an account index");
+}
 {
   const today="2026-03-31";
   assert.deepEqual(quickTradeDate(today),{year:2026,month:3,day:31,maxMonth:3,maxDay:31,date:today});
