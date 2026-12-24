@@ -301,6 +301,8 @@ def party_info(db, data):
           SELECT * FROM erp.party_profile WHERE party_id=p.id ORDER BY revision DESC LIMIT 1
         ) i ON true LEFT JOIN erp.action a ON a.id=i.id WHERE p.id=%s""", (party,))
     row["contact"] = row["contact"] or dict.fromkeys(CONTACT_LIMITS, "")
+    # Keep ledger-only notes out of the contact object used for copies and address labels.
+    row["bookMemo"] = row["contact"].pop("bookMemo", "")
     row["revision"] = row["revision"] or 0
     return row
 
@@ -328,6 +330,14 @@ def save_party_profile(db, actor, uid, data):
     party = ident(data, "party")
     revision = number(data, "revision", 0)
     contact = validate_contact(data.get("contact"))
+    memo = data.get("bookMemo", "")
+    if not isinstance(memo, str):
+        raise Invalid("장부 비고를 문자로 입력하세요.")
+    memo = memo.replace("\r\n", "\n").replace("\r", "\n")
+    if len(memo)>1000 or any(ord(c)<32 and c!="\n" for c in memo):
+        raise Invalid("장부 비고는 줄바꿈을 포함해 1,000자까지 입력하세요.")
+    memo = memo.strip()
+    stored = dict(contact, bookMemo=memo) if memo else contact
     # Serialize the cross-ledger duplicate check, never store contacts twice in the action log.
     db.execute("SELECT pg_advisory_xact_lock(14001, 20)")
     payload = {"party": str(party), "revision": revision}
@@ -341,7 +351,7 @@ def save_party_profile(db, actor, uid, data):
     if not added:
         old = db.execute("""SELECT a.actor,a.payload,i.contact FROM erp.action a
             JOIN erp.party_profile i ON i.id=a.id WHERE a.id=%s""", (uid,)).fetchone()
-        if not old or old["actor"] != actor or old["payload"] != payload or old["contact"] != contact:
+        if not old or old["actor"] != actor or old["payload"] != payload or old["contact"] != stored:
             raise Invalid("기존 요청과 내용이 다릅니다. 거래처 정보를 다시 조회하세요.")
         return {"duplicate": True}
     current = party_info(db, data)
@@ -351,7 +361,10 @@ def save_party_profile(db, actor, uid, data):
         raise Invalid("매출처 코드에만 매출등급을 지정할 수 있습니다.")
     if current["grade"] not in (None, 1) and "grade" not in data:
         raise Invalid("매출등급을 확인하고 거래처 정보를 다시 조회하세요.")
-    if current["contact"] == contact and current["grade"] == data.get("grade", current["grade"]):
+    if current["bookMemo"] and "bookMemo" not in data:
+        raise Invalid("장부 비고를 확인할 수 있도록 새로고침 후 다시 수정하세요.")
+    if (current["contact"] == contact and current["bookMemo"] == memo
+            and current["grade"] == data.get("grade", current["grade"])):
         raise Invalid("변경한 내용이 없습니다.")
     business = contact["business"]
     if business and business != current["contact"]["business"] and data.get("confirmBusiness") != business:
@@ -362,7 +375,7 @@ def save_party_profile(db, actor, uid, data):
         if other:
             raise Invalid("동일한 사업자번호가 다른 거래처에 있습니다. 별도 코드 등록 여부를 확인하세요.")
     db.execute("""INSERT INTO erp.party_profile(id,party_id,revision,contact) VALUES (%s,%s,%s,%s)""",
-               (uid, party, revision+1, Jsonb(contact)))
+               (uid, party, revision+1, Jsonb(stored)))
     return {"saved": True}
 
 

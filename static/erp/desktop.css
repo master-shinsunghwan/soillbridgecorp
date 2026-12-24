@@ -853,7 +853,8 @@
 #partyCopy [role=status]{color:var(--red,#a93624)}
 #partyCopy p{overflow-wrap:anywhere}
 @media screen and (max-width:760px){#partyCopy[open]{width:100vw}}
-#partyInfo{width:min(730px,96vw);overflow:auto}
+#partyInfo{width:min(730px,96vw);overflow:auto;scroll-padding-bottom:76px}
+@media print{#partyInfo .profileFields .bookMemo{display:none}}
 #partyInfo :is(.partyPick,.profileFields label){display:grid;grid-template-columns:82px minmax(0,1fr);gap:6px;align-items:center;margin:0;min-width:0}
 #partyInfo .partyPick{padding:12px}
 #partyInfo .partyDue{font-weight:600;overflow-wrap:anywhere}
@@ -861,7 +862,8 @@
 #partyInfo .profileFields:empty{display:none}
 #partyInfo .profileFields .wide{grid-column:1/-1}
 #partyInfo :is(input,select){min-width:0;width:100%}
-#partyInfo input:read-only:not([type=checkbox]){background:var(--soft)}
+#partyInfo textarea{min-width:0;width:100%;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:6px 11px;resize:vertical;line-height:1.5}
+#partyInfo :is(input,textarea):read-only:not([type=checkbox]){background:var(--soft)}
 #partyInfo .partyStamp{display:block;color:var(--muted);padding:0 12px 10px;line-height:1.5}
 #partyInfo .sameBusiness{display:flex;align-items:center;gap:6px;padding:6px 12px}
 #partyInfo .sameBusiness input{width:18px;height:18px;min-height:0;flex-shrink:0}

@@ -1463,7 +1463,7 @@ function copyParty(db,api,source,info,onSaved){
       ${field("code","새 거래처코드","text","",32)}
       ${field("name","장부명","text",info.name,80)}
       ${info.revision?'<label class="copyContact"><input type="checkbox" name="withContact">같은 사업자번호와 연락처 등 상세 정보도 복사</label>':""}
-      <small>별도 코드로 등록합니다. 미수금과 미지급금은 0원으로 시작합니다. 전표, 결제 조건, 전용품목장과 재고 홀딩은 옮기지 않습니다.</small>
+      <small>별도 코드로 등록합니다. 미수금과 미지급금은 0원으로 시작합니다. 장부 비고, 전표, 결제 조건, 전용품목장과 재고 홀딩은 옮기지 않습니다.</small>
       <span role="status"></span>
     </div>
     <div class="buttons"><button type="button" data-close>취소</button><button class="primary" type="submit">새 장부 등록</button></div>
@@ -1546,6 +1546,22 @@ export function partyInfo(db,api,initial,refresh){
         <input name="${key}" type="${type||"text"}" maxlength="${max}" value="${esc(value)}"
           placeholder="${editing?(key==="business"?"000-00-00000":"선택 입력"):"—"}" ${editing?"":"readonly"}></label>`;
     }).join("");
+    const memoLabel=document.createElement("label");
+    memoLabel.className="wide bookMemo";
+    memoLabel.innerHTML='<span>장부 비고</span><textarea name="bookMemo" maxlength="1000" rows="3" aria-keyshortcuts="Alt+Enter"></textarea>';
+    body.append(memoLabel);
+    const memo=f.bookMemo;
+    memo.readOnly=!editing;
+    memo.value=info.bookMemo||"";
+    memo.placeholder=editing?"내부 메모 · 최대 1,000자 · Alt+Enter 줄바꿈":"—";
+    memo.onfocus=()=>memo.scrollIntoView({block:"nearest"});
+    memo.onkeydown=e=>{
+      if(memo.readOnly||e.isComposing||e.key!=="Enter"||!e.altKey||e.ctrlKey||e.shiftKey||e.metaKey)return;
+      e.preventDefault();
+      if(memo.value.length>=memo.maxLength)return;
+      memo.setRangeText("\n",memo.selectionStart,memo.selectionStart,"end");
+      memo.dispatchEvent(new Event("input",{bubbles:true}));
+    };
     if(info.trade_side==="sale"){
       const line=document.createElement("label"),grade=document.createElement("select");
       line.textContent="매출등급";
@@ -1602,10 +1618,12 @@ export function partyInfo(db,api,initial,refresh){
     const confirmBusiness=f.confirm.checked?contact.business.replaceAll("-",""):"";
     const assignment=f.grade?{grade:Number(f.grade.value)}:{};
     if(f.grade)f.grade.disabled=true;
+    f.bookMemo.readOnly=true;
     writing=save.disabled=close.disabled=f.confirm.disabled=true;
     for(const [key] of contactFields)f[key].readOnly=true;
     try{
-      await api({op:"party_profile",party:pick.value,actor:db.actor,request,revision:info.revision,contact,confirmBusiness,...assignment});
+      await api({op:"party_profile",party:pick.value,actor:db.actor,request,revision:info.revision,
+        contact,bookMemo:f.bookMemo.value,confirmBusiness,...assignment});
       if(assignment.grade&&assignment.grade!==info.grade){
         (db.finance.partyGrades??={})[pick.value]=assignment.grade;
         refresh();
@@ -1613,6 +1631,7 @@ export function partyInfo(db,api,initial,refresh){
       await load("거래처 정보를 저장했습니다.");
     }catch(err){
       if(f.grade)f.grade.disabled=false;
+      f.bookMemo.readOnly=false;
       status.textContent=err.message;
       if(err.message.includes("동일한 사업자번호")){
         warning.hidden=false;

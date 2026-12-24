@@ -1875,6 +1875,43 @@ class Inventory(unittest.TestCase):
         self.assertEqual(read(other)["contact"],empty)
         self.assertEqual(read(self.part)["revision"],1)
 
+    def test_party_book_memo(self):
+        from workhub_ledger import party_info
+        def read(key):
+            with erp.connect() as db:
+                return party_info(db, {"party":key})
+        initial = read(self.part)
+        self.assertEqual(initial["bookMemo"], "")
+        fields = dict(party=self.part, revision=0, contact=initial["contact"])
+        for invalid in [True, None, "가"*1001, "bad\x00memo", "bad\tmemo"]:
+            with self.assertRaises(erp.Invalid):
+                self.write("party_profile", **fields, bookMemo=invalid)
+        key = str(uuid4())
+        memo = "INTERNAL_NOTE\r\n둘째 줄"
+        self.write("party_profile", request=key, **fields, bookMemo=memo)
+        self.assertTrue(self.write("party_profile", request=key, **fields, bookMemo=memo)["duplicate"])
+        with self.assertRaises(erp.Invalid):
+            self.write("party_profile", request=key, **fields, bookMemo="다른 내용")
+        current = read(self.part)
+        self.assertEqual(current["bookMemo"], "INTERNAL_NOTE\n둘째 줄")
+        self.assertEqual(current["contact"], initial["contact"])
+        self.assertNotIn("INTERNAL_NOTE", str(self.state()))
+        with erp.connect() as db:
+            log = db.execute("SELECT payload FROM erp.action WHERE id=%s", (key,)).fetchone()["payload"]
+            self.assertNotIn("INTERNAL_NOTE", str(log))
+        other = str(uuid4())
+        self.write("copy_party", request=other, party=self.part, revision=1, tradeSide="purchase",
+                   name=initial["name"], code=uuid4().hex[:12], withContact=True)
+        self.assertEqual(read(other)["bookMemo"], "")
+        for change in [dict(revision=0,bookMemo="stale"),dict(revision=1,bookMemo=memo),
+                       dict(revision=1,contact=dict(initial["contact"],manager="기존화면"))]:
+            with self.assertRaises(erp.Invalid):
+                self.write("party_profile", **dict(fields,**change))
+        self.write("party_profile", **dict(fields,revision=1), bookMemo="가"*1000)
+        self.assertEqual(read(self.part)["bookMemo"], "가"*1000)
+        self.write("party_profile", **dict(fields,revision=2), bookMemo="")
+        self.assertEqual(read(self.part)["bookMemo"], "")
+
     def test_copy_party(self):
         from workhub_ledger import party_info
         def read(party):
