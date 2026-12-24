@@ -1414,14 +1414,52 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #dayAllocation,#finDetail .allocationPick select{max-width:70vw}
 }
 #moneyFields .manualReview .priceCheck{display:flex;align-items:center;gap:8px;margin-bottom:0}
-#manualSort[open]{display:flex;flex-direction:column}
-#manualSort p{padding:0 16px;margin:6px 0;line-height:1.5;overflow-wrap:anywhere}
-#manualSort .manualOrder{overflow:auto;min-height:65px;margin:8px 12px;padding:4px}
-#manualSort .manualOrder button{display:grid;gap:4px;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:0;margin:3px 0;padding:10px}
-#manualSort .manualOrder [aria-pressed=true]{background:var(--selected);border-color:var(--green);box-shadow:inset 3px 0 var(--green)}
-#manualSort .manualOrder small{color:var(--muted)}
+#manualSort[open]{display:flex;flex-direction:column;width:min(1050px,96vw);--cols:48px minmax(0,1fr) minmax(0,1.65fr) 90px minmax(110px,1fr) minmax(110px,1fr) minmax(110px,1fr) minmax(0,1.35fr)}
+#manualSort p{padding:0 16px;margin:8px 0;line-height:1.5;overflow-wrap:anywhere}
+#manualSort p:last-of-type{font-size:13px;color:var(--muted)}
+#manualSort button{min-width:0}
+#manualSort button:disabled{cursor:default}
+#manualSort .orderToolbar{display:flex;align-items:center;gap:8px;margin:0 14px 8px}
+#manualSort .orderToolbar [role=status]{flex:1;color:var(--green);font-variant-numeric:tabular-nums}
+#manualSort .orderToolbar :is(select,[data-direction]){display:none}
+#manualSort .manualOrder{overflow:auto;min-height:70px;margin:0 12px;border:1px solid var(--line)}
+#manualSort .orderHeader,#manualSort .manualOrder button{display:grid;grid-template-columns:var(--cols);align-items:center}
+#manualSort .orderHeader{margin:0 12px;background:var(--soft);border:1px solid var(--line);border-bottom:0;text-align:center}
+#manualSort .orderHeader button{background:transparent;border-radius:0;border-color:transparent;border-left-color:var(--line);padding:8px 2px;font-weight:500}
+#manualSort .orderHeader button:is(:hover,[aria-pressed=true]){background:var(--selected);color:var(--green)}
+#manualSort .manualOrder button{width:100%;padding:0;border-radius:0;border:0;text-align:left;white-space:normal;overflow-wrap:anywhere;font-size:13px}
+#manualSort .manualOrder button+button{border-top:1px solid var(--line)}
+#manualSort .manualOrder button>*{min-width:0;padding:7px 6px}
+#manualSort .manualOrder [aria-pressed=true]{background:var(--selected);box-shadow:inset 3px 0 var(--green)}
+#manualSort .manualOrder :is(.orderNumber,small){color:var(--muted);font-weight:400}
+#manualSort .orderNumber{text-align:center}
+#manualSort .orderName{font-weight:500}
+#manualSort .manualOrder :is(small,b){display:block;font-size:12px}
+#manualSort .manualOrder b{color:var(--clay);font-weight:500}
+#manualSort [data-value]{text-align:right;font-variant-numeric:tabular-nums}
+#manualSort [data-value=amount]{font-weight:600}
 #manualSort .buttons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:12px}
-#manualSort .buttons button{min-width:0;padding-inline:3px}
+#manualSort .buttons button{padding-inline:3px}
+@media(max-width:900px){
+ #manualSort[open]{width:min(560px,96vw)}
+ #manualSort .orderHeader{display:none}
+ #manualSort .orderToolbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:5px;margin:0 10px 8px}
+ #manualSort .orderToolbar [role=status]{grid-column:1/-1;font-size:13px}
+ #manualSort .orderToolbar :is(select,[data-direction],[data-reset]){display:block;padding:6px;font-size:13px;min-height:38px}
+ #manualSort .manualOrder{margin:0 9px}
+ #manualSort .manualOrder button{grid-template-columns:24px minmax(0,1fr) 24px minmax(0,1fr);padding:8px}
+ #manualSort .manualOrder button>*{padding:3px}
+ #manualSort .orderCode{grid-column:2/-1;color:var(--muted)}
+ #manualSort .manualOrder .orderName,#manualSort .manualOrder .orderNote{grid-column:1/-1}
+ #manualSort .manualOrder .orderName{font-size:15px}
+ #manualSort [data-value]{grid-column:span 2}
+ #manualSort [data-value]::before{display:block;color:var(--muted);font-size:12px;font-weight:400}
+ #manualSort [data-value=qty]::before{content:"수량"}
+ #manualSort [data-value=price]::before{content:"단가"}
+ #manualSort [data-value=amount]::before{content:"금액"}
+ #manualSort [data-value=tax]::before{content:"세액"}
+ #manualSort .buttons button{min-height:40px}
+}
 .slipKeys{display:block;margin-top:4px;color:var(--muted)}
 #moneyForm:not(:has(#moneyContinue:not([hidden]))) [data-slip-buttons] span{display:none}
 #moneyForm:has([data-slip-buttons])>.buttons button:focus-visible{outline:2px solid var(--green);outline-offset:2px}

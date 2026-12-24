@@ -91,6 +91,40 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   console.log("PASS movement column locks, optional measure and filter identity");
 }
 import {plannedTrade} from "../static/erp/desktop.js";
+import {manualOrderRows,sortManualOrder} from "../static/erp/ledger.js";
+{
+  const items=new Map([
+    ["A",{code:"T10",name:"팬 10",unit:"개"}],["B",{code:"T2",name:"팬 2",unit:"개"}]
+  ]);
+  const a={sku:"A",qty:"2",price:"900",tax:"180",memo:"팬",manualStock:"w1",privateBasis:"q1"};
+  const b={sku:"B",qty:"10",price:"100",tax:"0",memo:"세트",manualStock:"w2"};
+  const c={...a,qty:"2",price:"500",tax:"",manualStock:"w3",privateBasis:"q2"};
+  const blank={sku:"",qty:"",price:"",tax:"",memo:""};
+  const lines=[a,blank,b,c].map(Object.freeze);
+  const rows=manualOrderRows(lines,items,new Set(["B"]));
+  assert.equal(rows[0].amount,1800n);
+  assert.equal(rows[2].tax,0n);
+  assert.equal(rows[3].tax,null);
+  assert.equal(rows[1].amount,null);
+  assert.equal(rows[2].taxFree,true);
+  assert.equal(rows[0].taxFree,false);
+  const by=(key,desc=false)=>sortManualOrder(rows,key,desc).map(row=>row.line);
+  assert.deepEqual(by("code"),[b,a,c,blank]);
+  assert.deepEqual(by("name",true),[a,c,b,blank]);
+  assert.deepEqual(by("qty",true),[b,a,c,blank]);
+  assert.deepEqual(by("price"),[b,c,a,blank]);
+  assert.deepEqual(by("amount"),[b,c,a,blank]);
+  assert.deepEqual(by("tax",true),[a,b,blank,c]);
+  assert.deepEqual(by("tax"),[b,a,blank,c]);
+  assert.equal(by("amount")[1],c);
+  assert.deepEqual(rows.map(row=>row.line),lines);
+  assert.deepEqual(by("unknown"),lines);
+  const [big,bad]=manualOrderRows([{...a,qty:"99999999",price:"999999999999"},{...a,price:"1e5"}],items);
+  assert.equal(big.amount,99999999n*999999999999n);
+  assert.equal(bad.amount,null);
+  console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
+}
+
 import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,bookCategoryVersion} from "../static/erp/ledger.js";
 {
   const memo={id:"revision",category:"M",kind:"memo",name:"일반"};

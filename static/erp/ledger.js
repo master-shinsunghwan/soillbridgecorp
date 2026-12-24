@@ -4412,7 +4412,133 @@ export function voucherConflict(rows,single){
   return null;
 }
 
-function manualItemEditor(form,products,payload,db,terms){
+const manualOrderColumns={code:"품목번호",name:"품목명",qty:"수량",price:"단가",amount:"금액",tax:"세액",note:"참고사항"};
+
+// Keep the original line object. Two rows can have the same SKU in different
+// warehouses, or even be unfinished when the operator changes their order.
+export function manualOrderRows(lines,catalog,taxFreeItems=new Set()){
+  const number=(raw,zero=false)=>/^\d{1,12}$/.test(raw)&&(zero||Number(raw)>0)?BigInt(raw):null;
+  return lines.map(line=>{
+    const product=catalog.get(line.sku),taxFree=taxFreeItems.has(line.sku);
+    const qty=line.qty?.length>8?null:number(line.qty),price=number(line.price),tax=number(line.tax,true);
+    const amount=qty===null||price===null?null:qty*price;
+    const label=taxFree?(tax>0n?"면세 품목 · 세액 확인":"면세 품목"):"";
+    return {line,code:product?.code,name:product?.name,unit:product?.unit,qty,price,amount,tax,taxFree,label,
+      note:[label,line.memo.trim()].filter(Boolean).join(" · ")};
+  });
+}
+
+export function sortManualOrder(rows,key,desc=false){
+  if(!Object.hasOwn(manualOrderColumns,key))return rows.slice();
+  const compare=new Intl.Collator("ko",{numeric:true}).compare;
+  return rows.slice().sort((a,b)=>{
+    const x=a[key],y=b[key];
+    const emptyX=x==null||x==="",emptyY=y==null||y==="";
+    if(emptyX||emptyY)return Number(emptyX)-Number(emptyY);
+    const delta=typeof x==="bigint"?(x<y?-1:x>y?1:0):compare(x,y);
+    return desc?-delta:delta;
+  });
+}
+
+function showManualOrder(initial,current,caption,single,valid,apply){
+  const modal=document.createElement("dialog");
+  modal.id="manualSort";
+  modal.setAttribute("aria-labelledby","manualSortTitle");
+  const columns=Object.entries(manualOrderColumns);
+  modal.innerHTML=`<h2 id="manualSortTitle">업체 입출내역 순서 변경</h2>
+    <p>${esc(caption)}</p>
+    <div class="orderToolbar">
+      <span role="status"></span>
+      <select aria-label="정렬 기준"><option value="">직접 배치</option>${opts(columns,"")}</select>
+      <button type="button" data-direction>오름차순</button>
+      <button type="button" data-reset>원래 순서</button>
+    </div>
+    <div class="orderHeader"><span>순서</span>${columns.map(([key,label])=>
+      `<button type="button" data-sort="${key}">${label}</button>`).join("")}</div>
+    <div class="manualOrder"></div>
+    <p>확인한 순서대로 ${single?"품목":"전표"} 번호가 붙습니다.</p>
+    <div class="buttons"><button type="button" data-up>위로</button><button type="button" data-down>아래로</button>
+      <button type="button" data-close>취소</button><button type="button" data-apply class="primary">확인</button></div>`;
+  const get=selector=>modal.querySelector(selector);
+  const rows=get(".manualOrder"),up=get("[data-up]"),down=get("[data-down]");
+  const picker=get("select"),direction=get("[data-direction]"),reset=get("[data-reset]");
+  let order=initial.slice(),selected=current,key="",desc=false;
+  const displayNumber=n=>n==null?"—":money(n);
+  function display(focus=true){
+    rows.innerHTML=order.map((r,i)=>`<button type="button" data-index="${i}" aria-pressed="${selected===i}">
+      <span class="orderNumber">${i+1}</span>
+      <span class="orderCode">${esc(r.code||"—")}</span>
+      <strong class="orderName">${esc(r.name||"품목 선택")}${r.unit?" ("+esc(r.unit)+")":""}
+        <small>${esc(r.line.warehouse||"장부만")}</small></strong>
+      <span data-value="qty">${displayNumber(r.qty)}</span>
+      <span data-value="price">${displayNumber(r.price)}</span>
+      <span data-value="amount">${displayNumber(r.amount)}</span>
+      <span data-value="tax">${displayNumber(r.tax)}</span>
+      <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b>"}${r.label?"<b>"+r.label+"</b>":""}${esc(r.line.memo)}</span>
+      </button>`).join("");
+    picker.value=key;
+    direction.disabled=!key;
+    direction.textContent=desc?"내림차순":"오름차순";
+    reset.disabled=!key&&order.every((r,i)=>r===initial[i]);
+    for(const button of modal.querySelectorAll("[data-sort]")){
+      const field=button.dataset.sort,active=key===field;
+      button.setAttribute("aria-pressed",String(active));
+      button.textContent=manualOrderColumns[field]+(active?(desc?" ↓":" ↑"):"");
+    }
+    get("[role=status]").textContent=(key?manualOrderColumns[key]+" "+direction.textContent+" · ":"")+
+      (selected+1)+" / "+order.length+" 선택";
+    up.disabled=selected===0;
+    down.disabled=selected===order.length-1;
+    const row=rows.children[selected];
+    if(focus)row.focus({preventScroll:true});
+    row.scrollIntoView({block:"nearest"});
+  }
+  function sortBy(field,descending){
+    const active=order[selected];
+    key=field;
+    desc=descending;
+    order=sortManualOrder(order,key,desc);
+    selected=order.indexOf(active);
+    display(false);
+  }
+  for(const button of modal.querySelectorAll("[data-sort]")){
+    const field=button.dataset.sort;
+    button.onclick=()=>sortBy(field,key===field&&!desc);
+  }
+  picker.onchange=()=>sortBy(picker.value,false);
+  direction.onclick=()=>sortBy(key,!desc);
+  reset.onclick=()=>{
+    selected=initial.indexOf(order[selected]);
+    order=initial.slice();
+    key="";desc=false;
+    display();
+  };
+  rows.onclick=e=>{
+    const target=e.target.closest("[data-index]");
+    if(target){selected=Number(target.dataset.index);display();}
+  };
+  function move(delta){
+    const next=selected+delta;
+    if(next<0||next>=order.length)return;
+    [order[selected],order[next]]=[order[next],order[selected]];
+    selected=next;
+    key="";desc=false;
+    display();
+  }
+  up.onclick=()=>move(-1);
+  down.onclick=()=>move(1);
+  get("[data-close]").onclick=()=>modal.close();
+  get("[data-apply]").onclick=()=>{
+    modal.close();
+    apply(order.map(r=>r.line));
+  };
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  display();
+}
+
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   let catalog;
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const bulk=$("bulkManualItems");
@@ -4522,55 +4648,16 @@ function manualItemEditor(form,products,payload,db,terms){
   const single=$("manualVoucher");
   sort.onclick=()=>{
     if(save.disabled||lines.length<2||$("manualSort"))return;
+    for(const field of [f.qty,f.price,f.tax])if(field.validity.badInput){field.reportValidity();return;}
     lines[current]=read();
-    const order=lines.slice();
-    let selected=current;
-    const modal=document.createElement("dialog");
-    modal.id="manualSort";
-    modal.setAttribute("aria-labelledby","manualSortTitle");
-    modal.innerHTML=`<h2 id="manualSortTitle">업체 입출내역 순서 변경</h2>
-      <p>${esc(f.date.value)} · ${esc(f.party.selectedOptions[0].text)}</p>
-      <p>옮길 품목을 선택하세요. 확인한 순서대로 ${single.checked?"품목":"전표"} 번호가 붙습니다.</p>
-      <div class="manualOrder"></div>
-      <div class="buttons"><button type="button" data-up>위로</button><button type="button" data-down>아래로</button>
-      <button type="button" data-close>닫기</button><button type="button" data-apply class="primary">확인</button></div>`;
-    const rows=modal.querySelector(".manualOrder"),up=modal.querySelector("[data-up]"),down=modal.querySelector("[data-down]");
-    function display(){
-      rows.innerHTML=order.map((row,i)=>`<button type="button" data-index="${i}" aria-pressed="${selected===i}">
-        <strong>${i+1}. ${esc(products.get(row.sku)||"품목 선택")}</strong>
-        <span>${valid(row)?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":"입력 중"}</span>
-        <small>${esc(row.memo)} · ${esc(row.warehouse||"장부만")}</small></button>`).join("");
-      up.disabled=selected===0;
-      down.disabled=selected===order.length-1;
-      rows.children[selected].focus({preventScroll:true});
-      rows.children[selected].scrollIntoView({block:"nearest"});
-    }
-    rows.onclick=e=>{
-      const target=e.target.closest("[data-index]");
-      if(target){selected=Number(target.dataset.index);display();}
-    };
-    function move(delta){
-      const next=selected+delta;
-      if(next<0||next>=order.length)return;
-      [order[selected],order[next]]=[order[next],order[selected]];
-      selected=next;
-      display();
-    }
-    up.onclick=()=>move(-1);
-    down.onclick=()=>move(1);
-    modal.querySelector("[data-close]").onclick=()=>modal.close();
-    modal.querySelector("[data-apply]").onclick=()=>{
-      modal.close();
+    const items=manualOrderRows(lines,catalog,taxFreeItems);
+    showManualOrder(items,current,f.date.value+" · "+f.party.selectedOptions[0].text,single.checked,valid,order=>{
       if(!form.isConnected||!sort.isConnected||save.disabled)return;
       const active=lines[current];
       lines.splice(0,lines.length,...order);
       edit(lines.indexOf(active));
       list.scrollIntoView({block:"nearest"});
-    };
-    modal.onclose=()=>modal.remove();
-    document.body.append(modal);
-    modal.showModal();
-    display();
+    });
   };
   list.onclick=e=>{
     const button=e.target.closest("button[data-line]");
@@ -6302,7 +6389,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         qty:withQuantity?f.qty.value:terms.current?.qty,price:f.price.value};
       terms.notice.hidden=true;
     }
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms);
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems);
     if(batch)checkTotal=bindTotalCheck(form,batch);
     if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";
