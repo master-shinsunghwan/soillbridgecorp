@@ -1392,7 +1392,7 @@ def draft_items(db, uid, data, stock_allowed):
 
     items = data["extraItems"]
     shared = {"kind", "date", "party", "slipCategory", "slipNote", "slipPriority", "paymentPlan",
-              "noProof", "proofBasis"}
+              "noProof", "proofBasis", "quickEntry"}
     fields = {"sku", "qty", "price", "tax", "memo", "manualStock", "privateBasis"}
     single = data.get("oneVoucher", False)
     if (type(single) is not bool or not isinstance(items, list) or not 1 <= len(items) <= 9
@@ -1514,6 +1514,11 @@ def validate_proof_selection(db, data):
 
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    # Display provenance only. Never infer quick entry from a reference or a price.
+    if "quickEntry" in data and (op != "draft" or data["quickEntry"] is not True
+            or data.get("kind") not in TRADES | {"income", "expense", "receipt", "payment", "sale_return", "purchase_return"}
+            or any(k in data for k in ("baljuLine", "baljuOrder", "bookingBatch", "bankRef"))):
+        raise Invalid("빠른전표 입력 경로를 확인하세요.")
     if "noProof" in data or "proofBasis" in data:
         validate_proof_selection(db, data)
     if "duePlan" in data and (op != "draft" or data.get("kind") not in ("sale", "purchase")
@@ -1911,6 +1916,7 @@ def read(db):
                CASE WHEN e.kind IN ('sale','purchase') AND e.state='posted' AND e.reversal_id IS NULL
                     THEN (e.gross-coalesce(paid.amount,0))::bigint END AS remaining,
                a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
+               a.operation='draft' AND coalesce(a.payload->'quickEntry'='true'::jsonb,false) AS quick_entry,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'slipNote' END AS slip_note,
                CASE WHEN a.operation='draft' THEN a.payload->>'slipPriority' END AS slip_priority,

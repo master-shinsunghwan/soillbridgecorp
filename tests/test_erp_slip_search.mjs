@@ -709,7 +709,24 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows} from "../static/erp/ledger.js";
+{
+  const from="2026-01-01",to="2026-01-31";
+  const sample={author:3,trade_date:from,quick_entry:true,state:"draft",serial:5,reference:"CP-123"};
+  const posted={...sample,state:"posted",trade_date:to,serial:2};
+  const canceled={...posted,serial:1,reversal_id:"x"};
+  const entries=[posted,{...sample,author:4},{...sample,quick_entry:false},{...sample,quick_entry:undefined},
+    {...sample,state:"discarded"},{...sample,trade_date:"2025-12-31"},{...sample,trade_date:"2026-02-01"},
+    canceled,sample];
+  const results=state=>quickHistoryRows(entries,3,from,to,state).map(r=>r.entry);
+  assert.deepEqual(results(""),[sample,canceled,posted]);
+  assert.deepEqual(results("reversed"),[canceled]);
+  assert.deepEqual(results("posted"),[posted]);
+  assert.deepEqual(results("draft"),[sample]);
+  assert.deepEqual(quickHistoryRows(entries,3,to,from,""),[]);
+  assert.deepEqual(quickHistoryRows(entries,null,from,to,""),[]);
+  console.log("PASS quick voucher history requires recorded origin and author, separates statuses and checks both dates");
+}
 {
   const a="2026-06-01",b="2026-07-15";
   assert.deepEqual(cashDateLimit(),{min:"",reason:""});

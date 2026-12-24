@@ -623,9 +623,75 @@ function reviewFavorites(readFavorites,cash,products,select,move){
   render();modal.showModal();
 }
 
+export function quickHistoryRows(entries,actor,from,to,state){
+  if(!Number.isSafeInteger(actor)||actor<=0||!from||!to||from>to)return [];
+  const rows=[];
+  for(const entry of entries){
+    if(entry.quick_entry!==true||entry.author!==actor||!["draft","posted"].includes(entry.state)||
+        entry.trade_date<from||entry.trade_date>to)continue;
+    const status=entry.reversal_id?"reversed":entry.state;
+    if(state&&state!==status)continue;
+    rows.push({entry,status});
+  }
+  return rows.sort((a,b)=>a.entry.trade_date.localeCompare(b.entry.trade_date)||a.entry.serial-b.entry.serial);
+}
+
+function quickHistory(db,day){
+  if($("tradePreview"))return;
+  const modal=document.createElement("dialog"),today=kstDate();
+  modal.id="tradePreview";
+  modal.className="journalPrint quickHistory";
+  modal.setAttribute("aria-label","빠른전표 발행내역");
+  const labels={draft:"초안",posted:"확정",reversed:"취소"};
+  const columns=["날짜","장부명","구분","전표번호","적요","금액","세액","합계","결제장부","상태"];
+  modal.innerHTML=`<form class="buttons">
+    <label>시작일<input type="date" name="from" value="${day}" max="${today}" required></label>
+    <label>종료일<input type="date" name="to" value="${day}" max="${today}" required></label>
+    <label>상태<select name="state"><option value="">전체</option>${opts(Object.entries(labels))}</select></label>
+    <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button>
+  </form><section class="quickRows"></section>`;
+  const form=modal.querySelector("form"),f=form.elements,section=modal.querySelector("section");
+  const print=form.querySelector("[type=submit]");
+  function draw(){
+    const from=f.from.value,to=f.to.value;
+    print.disabled=true;
+    if(!form.checkValidity()||from>to){
+      section.textContent="거래일 범위를 확인하세요. 오늘까지 조회할 수 있습니다.";
+      return;
+    }
+    const rows=quickHistoryRows(db.finance.entries,db.actor,from,to,f.state.value);
+    const totals=new Map();
+    const body=rows.map(({entry:r,status})=>{
+      const gross=BigInt(r.gross),tax=BigInt(r.tax??0);
+      const sum=totals.get(status)||{count:0,tax:0n,gross:0n};
+      sum.count++;sum.tax+=tax;sum.gross+=gross;
+      totals.set(status,sum);
+      const label=[r.party||r.book,r.party_code].filter(Boolean).join(" · ");
+      const values=[r.trade_date,label,caption(r),voucherNumber(r),r.memo,gross-tax,tax,gross,
+        r.party?r.book:"",labels[status]];
+      return "<tbody>"+reportRow(values,columns)+"</tbody>";
+    }).join("");
+    const sums=Array.from(totals,([key,t])=>`<p class="printSum">${labels[key]} ${t.count}건　금액 ${money(t.gross-t.tax)}원　세액 ${money(t.tax)}원　합계 ${money(t.gross)}원</p>`).join("");
+    section.innerHTML=`<h2>빠른전표 발행내역</h2>
+      <p>${esc(from)} ~ ${esc(to)}　내 입력 · ${esc(labels[f.state.value]||"전체")}　${rows.length}건</p>
+      ${body?`<div><table><thead><tr>${columns.map(c=>"<th>"+c+"</th>").join("")}</tr></thead>${body}</table></div>${sums}`:
+        '<p role="status">조건에 맞는 빠른전표가 없습니다.</p>'}
+      <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
+      금액은 입력한 행별 합계입니다. 반품·결제도 각각 표시하므로 매출이나 잔액 계산에는 원장을 이용하세요.</small>`;
+    print.disabled=!rows.length;
+  }
+  form.oninput=draw;
+  form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
+  form.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  draw();modal.showModal();
+}
+
 // Store only a source ID. Resolve the voucher against this user's current ledger on every use.
-function quickTrade(actor,cash,source,lookup,choose,startNew,products,descriptions){
+function quickTrade(db,cash,source,lookup,choose,startNew,products){
   if(document.querySelector("dialog[open]"))return;
+  const actor=db.actor,descriptions=db.finance.slipDescriptions;
   const modal=document.createElement("dialog");
   modal.id="quickTrade";
   modal.className="ledgerPicker";
@@ -656,11 +722,12 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products,descriptio
     ${cash&&!source?'<div data-fast-descriptions hidden><small></small><div class="pickerList"></div></div>':""}
     <div class="pickerList" data-saved></div>
     <div class="buttons"><small>이 브라우저의 현재 계정에만 저장합니다.</small>
-      ${source?"":'<button type="button" data-favorite-review aria-haspopup="dialog">즐겨찾기 확인</button>'}
+      ${source?"":'<button type="button" data-favorite-review aria-haspopup="dialog">즐겨찾기 확인</button><button type="button" data-quick-report aria-haspopup="dialog">발행내역</button>'}
       ${cash&&!source?'<button type="button" data-fast-toggle aria-pressed="false">번개입력</button>':""}
       <button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
   const day=source?null:bindQuickDate(modal.querySelector(".quickDate"));
+  if(!source)modal.querySelector("[data-quick-report]").onclick=()=>quickHistory(db,day());
   const buttons=modal.querySelectorAll("[data-quick-kind]");
   bindTradeNumbers(buttons);
   for(const button of buttons){
@@ -5095,9 +5162,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(!canWrite()||dialog.open) return;
     if(op==="quickTrade"||op==="favorite"){
       if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
-      return quickTrade(db.actor,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
+      return quickTrade(db,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
         (row,quickDay,fastEntry)=>openForm("copySlip",{favorite:row,quickDay,fastEntry}),
-        (kind,quickDay)=>openForm(kind,{quickDay}),products,db.finance.slipDescriptions);
+        (kind,quickDay)=>openForm(kind,{quickDay}),products);
     }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
@@ -5151,6 +5218,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       shipment?.moved_on||fromMoves?.day||quickDay||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
+    if(draft&&quickDay)payload.quickEntry=true;
     const action={book:"장부 등록",post:"장부 확정",reverse:"전표 취소",discard:"초안 폐기",unlink_balju:"연결 해제"}[op]||"초안 저장";
     let html="";
     if(op==="book"){

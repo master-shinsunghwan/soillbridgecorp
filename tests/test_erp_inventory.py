@@ -2164,6 +2164,29 @@ class Inventory(unittest.TestCase):
             self.assertEqual(export([[sale,1]],mode="hide").max_column,14)
             self.assertEqual(export([[sale,1]],False).max_column,8)
 
+    def test_quick_entry_source_preserved_for_every_manual_row(self):
+        self.write("sku", code=self.code+"B", name="뚜껑", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        plain = self.entry("sale", post=False)
+        quick = self.entry("sale", quickEntry=True)
+        self.write("reverse", entry=quick, date="2026-02-02", reason="재입력")
+        ref = str(uuid4())
+        args = dict(request=ref, reference=ref, date="2026-02-01", party=self.part, kind="sale", quickEntry=True,
+                    sku=skus[self.code.upper()], qty=2, price=1000, tax=200, memo="팬",
+                    extraItems=[dict(sku=skus[self.code.upper()+"B"], qty=1, price=300, tax=30, memo="뚜껑")])
+        self.write("draft", **args)
+        self.assertTrue(self.write("draft", **args)["duplicate"])
+        for bad in (dict(quickEntry="true"), dict(quickEntry=True, bookingBatch="not-manual")):
+            with self.assertRaises(erp.Invalid):
+                self.entry("sale", post=False, **bad)
+        rows = {str(r["id"]): r for r in self.ledger_state()["entries"]}
+        self.assertFalse(rows[plain]["quick_entry"])
+        self.assertTrue(rows[quick]["quick_entry"])
+        self.assertTrue(rows[quick]["reversal_id"])
+        batch = [r for r in rows.values() if r["manual_group"] == ref]
+        self.assertEqual(len(batch), 2)
+        self.assertTrue(all(r["quick_entry"] and r["state"] == "draft" for r in batch))
+
     def test_journal_workbook(self):
         from io import BytesIO
         from openpyxl import load_workbook
