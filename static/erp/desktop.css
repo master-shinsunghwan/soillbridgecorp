@@ -1575,16 +1575,38 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #moneyFields [data-review-history]:hover{background:var(--selected)}
 #tradePreview.discardedPreview [data-history]{text-decoration:underline;color:var(--green);white-space:normal;overflow-wrap:anywhere}
 #tradePreview.discardedPreview td:is([data-label="적요"],[data-label="장부명 · 코드"]){white-space:normal;overflow-wrap:anywhere;text-align:left}
+#tradePreview.discardedPreview .discardFilter{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+#tradePreview.discardedPreview [data-count]{font-weight:600;color:var(--green);margin-right:auto}
+#tradePreview.discardedPreview .discardFilter button{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;font-size:13px}
+#tradePreview.discardedPreview [data-applied]{display:flex;gap:5px;flex-wrap:wrap;flex-basis:100%;min-width:0}
+#tradePreview.discardedPreview [data-applied]:empty,#tradePreview.discardedPreview .discardMobile{display:none}
+#tradePreview.discardedPreview [data-applied] button{background:var(--selected);color:var(--green);border-color:var(--outline)}
 @media screen and (min-width:761px){
  #tradePreview.discardedPreview{width:min(1360px,96vw)}
+ #tradePreview.discardedPreview .discardGrid{max-height:52dvh;overflow:auto}
+ #tradePreview.discardedPreview thead{position:sticky;top:0;z-index:1}
+ #tradePreview.discardedPreview th{position:static}
+ #tradePreview.discardedPreview .colSearch{display:table-row}
+ #tradePreview.discardedPreview .colSearch th{padding:2px;background:var(--surface)}
+ #tradePreview.discardedPreview .colSearch input{width:100%;min-width:72px;padding:4px;font-size:12px}
+ #tradePreview.discardedPreview .colSearch th:nth-child(3){min-width:148px}
+ #tradePreview.discardedPreview [data-history]{line-height:1.3;padding:5px 7px;text-align:left;word-break:break-all}
  #tradePreview.discardedPreview .buttons{grid-template-columns:1.15fr 1.65fr 1fr 1fr auto}
  #tradePreview.discardedPreview td:is([data-label="적요"],[data-label="장부명 · 코드"]){min-width:110px}
 }
 @media screen and (max-width:760px){
  #entryHistory[open]{width:100vw}
+ #tradePreview.discardedPreview .discardMobile{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);width:100%;gap:5px}
+ #tradePreview.discardedPreview .discardMobile :is(select,input){font-size:14px;padding:6px;min-height:42px}
+ #tradePreview.discardedPreview .discardFilter button{min-height:38px}
  #tradePreview.discardedPreview .buttons>label:nth-child(2){grid-column:1/-1}
- #tradePreview.discardedPreview tr :is([data-label="폐기일시 (한국)"],[data-label="장부명 · 코드"],[data-label="적요"]){grid-column:1/-1}
+ #tradePreview.discardedPreview tr :is([data-label="폐기일시 (한국)"],[data-label="장부명 · 코드"],[data-label="적요"],[data-label="전표번호"]){grid-column:1/-1}
+ #tradePreview.discardedPreview tr [data-label="자료일자"]{grid-column:span 2}
+ #tradePreview.discardedPreview tr [data-label="일련번호"]{grid-row:2;grid-column:3}
  #tradePreview.discardedPreview tr [data-history]{min-width:0;max-width:100%}
+}
+@media print{
+ #tradePreview.discardedPreview .discardFilter button,#tradePreview.discardedPreview .discardMobile,#tradePreview.discardedPreview .colSearch{display:none}
 }
 #gradeSettings{width:min(560px,96vw);overflow:auto}
 #gradeSettings .gradeMode{display:flex;align-items:center;gap:12px;margin:10px 12px}

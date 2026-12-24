@@ -4108,6 +4108,105 @@ export async function showEntryHistory(db,api,entry){
   }catch(err){info.textContent=err.message;}
 }
 
+const discardedHeadings=["폐기일시 (한국)","자료일자","전표번호","일련번호","장부명 · 코드","장부번호","구분","적요","금액","세액","최초작성자","폐기자"];
+const exactDiscarded=new Set([3,5,8,9,10,11]);
+export function discardedValues(r){
+  const label=[r.party,r.party_code,r.book].filter(Boolean).join(" · ");
+  return [historyTime(r.discarded_at),r.trade_date,r.reference,r.serial,label,r.book_no??"—",
+    caption(r),r.memo,money(r.gross),money(r.tax),"#"+r.author,"#"+r.reviewer];
+}
+export function matchDiscarded(values,filters){
+  return Object.entries(filters).every(([key,raw])=>{
+    const index=Number(key),term=raw.trim().toLowerCase();
+    if(!term)return true;
+    const value=String(values[index]??"").toLowerCase();
+    if(!exactDiscarded.has(index))return value.includes(term);
+    const normalize=s=>(index>=10?s.replace(/^#/,""):s).replaceAll(",","");
+    const number=normalize(term);
+    return /^\d+$/.test(number)&&normalize(value)===number;
+  });
+}
+
+// Search only the fetched preview, never the entire archive or the active ledger.
+function discardedResults(body,items,more){
+  const rows=items.map(r=>({id:r.id,values:discardedValues(r)})),filters={};
+  const matchHint=i=>exactDiscarded.has(i)?"숫자 전체 입력":"부분 일치";
+  body.innerHTML=`<div class="discardFilter">
+    <div class="discardMobile">
+      <select aria-label="결과 내 검색 항목">${discardedHeadings.map((h,i)=>`<option value="${i}">${h}</option>`).join("")}</select>
+      <input type="search" aria-label="결과 내 검색어" maxlength="80">
+    </div>
+    <span data-count aria-live="polite"></span><button type="button" data-reset>열 검색 초기화</button>
+    <div data-applied></div>
+  </div><div class="discardGrid"><table><thead><tr>${discardedHeadings.map(h=>"<th>"+h+"</th>").join("")}</tr>
+    ${columnRow(discardedHeadings)}</thead><tbody></tbody></table></div>`;
+  const grid=body.querySelector(".discardGrid"),tbody=grid.querySelector("tbody");
+  const reset=body.querySelector("[data-reset]"),count=body.querySelector("[data-count]"),applied=body.querySelector("[data-applied]");
+  const select=body.querySelector("select"),input=body.querySelector(".discardMobile input");
+  const fields=Array.from(grid.querySelectorAll("[data-column]"));
+  function mobileField(){
+    const i=Number(select.value);
+    input.value=filters[i]||"";
+    input.placeholder=matchHint(i);
+    input.inputMode=exactDiscarded.has(i)?"numeric":"search";
+  }
+  function draw(){
+    const visible=rows.filter(r=>matchDiscarded(r.values,filters));
+    const active=Object.keys(filters);
+    count.textContent=(more?"최근 ":"")+"조회 "+rows.length+"건 중 "+visible.length+"건";
+    reset.disabled=!active.length;
+    applied.replaceChildren();
+    for(const index of active){
+      const chip=document.createElement("button");
+      chip.type="button";
+      chip.textContent=discardedHeadings[index]+" · "+filters[index]+" ×";
+      chip.setAttribute("aria-label",discardedHeadings[index]+" 검색 해제");
+      chip.onclick=()=>{
+        delete filters[index];
+        fields[index].value="";
+        select.value=index;
+        mobileField();
+        draw();
+        (input.getClientRects().length?input:fields[index]).focus();
+      };
+      applied.append(chip);
+    }
+    tbody.innerHTML=visible.map(({id,values})=>"<tr>"+values.map((v,i)=>`<td data-label="${discardedHeadings[i]}">${i===2?
+      `<button type="button" data-history="${esc(id)}">${esc(v)}</button>`:esc(v)}</td>`).join("")+"</tr>").join("");
+    grid.scrollTop=0;
+  }
+  function bind(field,index){
+    const apply=()=>{
+      const i=index??Number(select.value),value=field.value;
+      if(value.trim())filters[i]=value;
+      else delete filters[i];
+      if(field!==fields[i])fields[i].value=value;
+      if(field!==input&&Number(select.value)===i)input.value=value;
+      draw();
+    };
+    field.oninput=e=>{if(!e.isComposing)apply();};
+    field.addEventListener("compositionend",apply);
+  }
+  fields.forEach((field,i)=>{
+    field.maxLength=80;
+    field.title=discardedHeadings[i]+" · "+matchHint(i);
+    field.placeholder=exactDiscarded.has(i)?"전체 숫자":"검색";
+    bind(field,i);
+  });
+  select.value="2";
+  select.onchange=mobileField;
+  reset.onclick=()=>{
+    for(const field of fields)field.value="";
+    for(const index of Object.keys(filters))delete filters[index];
+    mobileField();
+    draw();
+    (input.getClientRects().length?input:fields[2]).focus();
+  };
+  bind(input);
+  mobileField();
+  draw();
+}
+
 function discardedPreview(db,api){
   if(document.querySelector("dialog[open]"))return;
   const today=kstDate(),modal=document.createElement("dialog");
@@ -4129,7 +4228,6 @@ function discardedPreview(db,api){
   modal.onclose=()=>modal.remove();
   modal.showModal();
   const form=modal.querySelector("form"),body=modal.querySelector("section>div"),info=modal.querySelector("[role=status]");
-  const columns=["폐기일시 (한국)","자료일자","전표번호","일련번호","장부명 · 코드","장부번호","구분","적요","금액","세액","최초작성자","폐기자"];
   const {field,query}=form.elements;
   let version=0;
   form.oninput=()=>{
@@ -4152,13 +4250,7 @@ function discardedPreview(db,api){
       info.textContent=(more?"최근 200건만 표시합니다. 기간을 좁혀 주세요.":"폐기 초안 "+items.length+"건")+
         "　·　장부번호는 현재 입출금 장부 기준입니다. 확정 후 취소된 전표는 원장에서 확인하세요.";
       if(!items.length)return;
-      body.innerHTML=`<table><thead><tr>${columns.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody>${items.map(r=>{
-        const label=[r.party,r.party_code,r.book].filter(Boolean).join(" · ");
-        const values=[historyTime(r.discarded_at),r.trade_date,r.reference,r.serial,label,r.book_no??"—",
-          caption(r),r.memo,money(r.gross),money(r.tax),"#"+r.author,"#"+r.reviewer];
-        return "<tr>"+values.map((v,i)=>`<td data-label="${columns[i]}">${i===2?
-          `<button type="button" data-history="${esc(r.id)}">${esc(v)}</button>`:esc(v)}</td>`).join("")+"</tr>";
-      }).join("")}</tbody></table>`;
+      discardedResults(body,items,more);
     }catch(err){if(run===version)info.textContent=err.message;}
   };
   body.onclick=e=>{

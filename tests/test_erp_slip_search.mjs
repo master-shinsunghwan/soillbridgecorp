@@ -2483,7 +2483,23 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
-import {copyBlockReason,journalCopyBook} from "../static/erp/ledger.js";
+import {copyBlockReason,journalCopyBook,discardedValues,matchDiscarded} from "../static/erp/ledger.js";
+{
+  const row={discarded_at:"2026-12-24T18:05:07Z",trade_date:"2026-12-23",reference:"DROP-008",
+    serial:23,party:"동일상사",party_code:"S-023",kind:"sale",memo:"품목 <표시>",gross:11000,tax:1000,author:7,reviewer:10};
+  const values=discardedValues(row);
+  assert.equal(values[0],"2026-12-25 03:05:07");
+  assert.ok(matchDiscarded(values,{0:"12-25",1:"12-23",2:"drop",4:"s-023",6:"매출",7:"<표시>",8:"11,000",9:"1000",10:"7",11:"#10"}));
+  for(const [key,query] of Object.entries({1:"12-25",3:"2",4:"P-023",5:"0",7:"수정",8:"1000",9:"0",11:"1"})){
+    assert.equal(matchDiscarded(values,{[key]:query}),false);
+  }
+  const zero=discardedValues({...row,tax:0,book:"현금",book_no:731927});
+  assert.ok(matchDiscarded(zero,{5:"731927",9:"0"}));
+  assert.equal(matchDiscarded(zero,{5:"731"}),false);
+  assert.equal(matchDiscarded(zero,{8:","}),false);
+  assert.ok(matchDiscarded(zero,{}));
+  console.log("PASS discarded draft filters distinguish Korean timestamps, partner roles, literal text, exact numbers and zero tax");
+}
 assert.equal(copyBlockReason(posted,false),"");
 for(const [field,reason] of Object.entries({balju_line:"발주모아",balju_link:"발주모아",movement_id:"물류",
   target_id:"원전표",bank_ref:"통장",receipt_group:"일괄 수금",credit_source_id:"반품",reversal_id:"취소"})){
