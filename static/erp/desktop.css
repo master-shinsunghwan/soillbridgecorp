@@ -393,6 +393,47 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #recentPrice tr td:last-child{grid-column:3;grid-row:1/4;align-self:center}
  #recentPrice td button{min-width:0;width:100%}
 }
+#statementPeriod[open]{display:flex;flex-direction:column;width:min(760px,96vw);font-variant-numeric:tabular-nums}
+#statementPeriod form{display:grid;gap:10px;grid-template-columns:160px 160px minmax(0,1fr);padding:12px;background:var(--soft)}
+#statementPeriod label{display:flex;align-items:center;gap:6px;min-width:0;margin:0;font-size:14px;line-height:1.5}
+#statementPeriod form label:not(.exclude){display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+#statementPeriod :is(select,input[type=date]){width:100%;min-width:0}
+#statementPeriod input[type=checkbox]{width:19px;height:19px;min-height:0;flex:none;margin:0}
+#statementPeriod .exclude,#statementRegister [data-period]{grid-column:1/-1}
+#statementPeriod p{font-size:13px;line-height:1.6;padding:8px 14px;margin:0;color:var(--muted)}
+#statementPeriod .periodHeader,#statementPeriod details div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#statementPeriod .periodHeader{color:var(--green);background:var(--selected);padding:9px 14px;font-size:13px}
+#statementPeriod .periodHeader label{flex:none}
+#statementPeriod section{overflow:auto;min-height:72px}
+#statementPeriod article{border-bottom:1px solid var(--line);padding:10px 14px;overflow-wrap:anywhere}
+#statementPeriod article label{cursor:pointer;font-weight:500}
+#statementPeriod article strong{margin-left:auto;font-size:16px}
+#statementPeriod article:has(:checked){background:var(--paper)}
+#statementPeriod details{margin-left:25px;font-size:13px}
+#statementPeriod summary{cursor:pointer;color:var(--green);padding-top:6px;line-height:1.5}
+#statementPeriod details div{border-top:1px solid var(--line);padding:7px 0}
+#statementPeriod details b{flex:none;white-space:nowrap;color:var(--ink)}
+#statementPeriod details div span{min-width:0;word-break:keep-all}
+#statementPeriod .buttons{flex-wrap:wrap}
+#statementPeriod [role=status]{margin-right:auto;color:var(--green);font-weight:500}
+@media screen and (max-width:760px){
+ #statementPeriod[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+ #statementPeriod form{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px;gap:6px}
+ #statementPeriod form label:has(select){grid-column:1/-1}
+ #statementPeriod form input[type=date]{padding:4px;font-size:13px}
+ #statementPeriod .periodHeader{padding:9px 10px;flex-wrap:wrap}
+ #statementPeriod article{padding:10px}
+ #statementPeriod article label{display:grid;grid-template-columns:auto 1fr}
+ #statementPeriod article strong{grid-column:2;margin-left:0}
+ #statementPeriod .buttons{gap:6px;padding:8px}
+ #statementPeriod [role=status]{flex-basis:100%;font-size:14px}
+ #statementPeriod .buttons button{min-width:0;flex:auto}
+}
+@media screen and (max-height:580px){
+ #statementPeriod[open]{display:block}
+ #statementPeriod section{overflow:visible}
+}
+@media print{#statementPeriod[open]{display:none!important}}
 #statementRegister[open]{display:flex;flex-direction:column;width:min(1220px,96vw)}
 #statementRegister h2{margin:0;padding:10px 14px}
 #statementRegister form{display:flex;flex-wrap:wrap;align-items:end;background:var(--soft);gap:8px}

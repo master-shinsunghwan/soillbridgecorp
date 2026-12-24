@@ -1371,7 +1371,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
-import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,selectedBill} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,selectedBill,tradePeriodStatements} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
     sale:{reference,remaining:due},sheet:{subtotal,tax:0n},last:day?{saved_at:"2026-12-0"+day+"T09:00:00Z"}:null
@@ -2253,6 +2253,48 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   assert.equal(journalStatementScope(pick("r"),[{id:"r"}]).focused,pick("r")[0].sheet.lines[1]);
   assert.equal(journalStatementScope(combined,choice,"none").count,0);
   console.log("PASS journal statements keep the selected source date, party scope and partial voucher count");
+  {
+    const original={...sale,trade_date:"2026-12-01",party_id:"p1",price:200};
+    const back={...returned,trade_date:"2026-12-02",party_id:"p1",sku_id:"p",price:200};
+    const another={...original,party_id:"p2",id:"otherSale",party_code:"S02",reference:"B1",trade_date:back.trade_date};
+    const db={products,entries:[back,another,original,{...back,id:"d",state:"draft"},
+      {...back,id:"cancel",reversal_id:"undo"},{...back,id:"p",kind:"purchase_return"}],revisions:[first]};
+    const range=(start,end,extra={})=>tradePeriodStatements(db,{from:start,to:end,...extra});
+    const solo=range(back.trade_date,back.trade_date,{party:"p1"}).documents;
+    assert.equal(solo.length,1);
+    assert.deepEqual(solo[0].rows.map(row=>row[1]),["RET"]);
+    assert.equal(solo[0].subtotal,-200n);
+    assert.equal(solo[0].tax,-20n);
+    assert.equal(solo[0].codes.get(solo[0].rows[0]),"SKU1");
+    assert.equal(solo[0].period.sales,0);
+    assert.equal(solo[0].period.returns,1);
+    const firstDay=range(original.trade_date,original.trade_date).documents;
+    assert.equal(firstDay[0].subtotal,1000n);
+    assert.equal(firstDay[0].period.archived,1);
+    const both=range(original.trade_date,back.trade_date).documents;
+    assert.equal(both.length,2);
+    assert.equal(both[0].party,both[1].party);
+    const s1=both.find(d=>d.period.code==="S01");
+    assert.deepEqual(s1.rows.map(row=>row[1]),["A1","RET"]);
+    assert.equal(s1.subtotal+s1.tax,880n);
+    assert.equal(s1.period.archived,1);
+    assert.equal(s1.period.last,back.trade_date);
+    const fresh=range(original.trade_date,back.trade_date,{party:"p1",excludeSaved:true});
+    assert.equal(fresh.excluded,1);
+    assert.deepEqual(fresh.documents[0].rows,solo[0].rows);
+    assert.equal(range(original.trade_date,original.trade_date,{excludeSaved:true}).documents.length,0);
+    assert.equal(range(back.trade_date,original.trade_date).documents.length,0);
+    assert.ok(range("","").error);
+    for(const data of [[back],[original,back,back],[original,{...back,party_id:"p2"}],
+      [original,{...back,sku_id:"other"}],[original,{...original,id:"s3",party_code:"S02"}]]){
+      const invalid=tradePeriodStatements({...db,entries:data},{from:original.trade_date,to:back.trade_date});
+      assert.ok(invalid.error);
+      assert.equal(invalid.documents.length,0);
+    }
+    assert.equal(db.entries[0].kind,"sale_return");
+    assert.deepEqual(first.document.lines,[sale]);
+    console.log("PASS statement period uses each posted sale and return date, isolates parties and checks saved line IDs");
+  }
   const saved=journalArchive(row);
   assert.equal(saved.gross,1100n);
   assert.equal(saved.difference,-220n);

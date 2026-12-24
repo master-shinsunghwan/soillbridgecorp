@@ -288,6 +288,7 @@ export function journalReceipt(db,row,entries){
 
 function printStatement(documents,options={},actor,asOf){
   if(document.getElementById("statementPrint"))return;
+  const defaultDay=documents[0]?.period?.byTrade?"거래처별 마지막 거래일":documents[0]?.period?"거래처별 마지막 매출일":"매출일";
   const modal=document.createElement("dialog");
   modal.id="statementPrint";
   modal.setAttribute("aria-label","거래명세서 인쇄 메뉴");
@@ -313,7 +314,7 @@ function printStatement(documents,options={},actor,asOf){
     </select>
     <label><input type="checkbox" name="total" checked>합계금액 포함</label>
     ${options.balance?'<label><input type="checkbox" name="printBalance">입금·현잔액 인쇄 (해당 매출)</label>':""}
-    ${documents.every(d=>!d.revision&&!d.canceled)?'<label class="statementDate">명세표 작성일자<input name="written" type="date" min="0001-01-01" max="9999-12-31"><span>공란은 '+(documents[0]?.period?"거래처별 마지막 매출일":"매출일")+'</span></label>':""}
+    ${documents.every(d=>!d.revision&&!d.canceled)?'<label class="statementDate">명세표 작성일자<input name="written" type="date" min="0001-01-01" max="9999-12-31"><span>공란은 '+defaultDay+'</span></label>':""}
     <div class="formChoices" hidden></div>
     <button type="button" data-close>닫기</button><button type="button" class="primary" data-print>인쇄</button>
     </div><div class="statementPages"></div>`;
@@ -462,12 +463,15 @@ function printStatement(documents,options={},actor,asOf){
         add(page,"h2",(title||formTitles[doc])+" · "+(role==="buyer"?"공급받는자용":"공급자 보관용")+
           (sets>1?"　"+set+" / "+sets:""));
         add(page,"p","공급자　소일브릿지　　 공급받는자　"+party+" 귀중");
-        if(period){
+        if(period?.byTrade){
+          add(page,"p",`거래일 기준 · ${period.code} · ${period.from} ~ ${period.to} · 매출 ${period.sales}건 · 반입 ${period.returns}건`);
+          add(page,"p",(period.excludeSaved?"보관 행 제외 · ":"")+"기간 집계 검토용 · 발행 여부 미확인");
+        }else if(period){
           add(page,"p",period.voucher?`전표번호 ${period.voucher} · ${period.count}개 품목 · ${period.from}`:
             "거래처별 집계 · "+period.code+" · 선택 매출 "+period.count+"건　"+period.from+" ~ "+period.to);
           add(page,"p","선택 매출일 기준 · 조회 시점까지 확정된 반품 포함 · 집계 검토용 · 미발행");
         }
-        if(doc==="statement"&&written)add(page,"p","명세표 작성일자　"+(written.value||period?.to||rows[0][0]));
+        if(doc==="statement"&&written)add(page,"p","명세표 작성일자　"+(written.value||period?.last||period?.to||rows[0][0]));
         const state=add(page,"p",(canceled?"취소된 원전표 · ":"")+(revision?"보관본 "+revision+"차":"현재 내역"));
         if(canceled)state.className="canceled";
         if(doc!=="statement")add(page,"p","베타 검토용 · 실제 발행, 발송 및 재고 처리는 하지 않습니다.");
@@ -599,6 +603,60 @@ export function registerTotals(selected){
   const subtotal=valid.reduce((sum,r)=>sum+r.sheet.subtotal,0n);
   const tax=valid.reduce((sum,r)=>sum+r.sheet.tax,0n);
   return {valid,from:dates[0],to:dates.at(-1),subtotal,tax,gross:subtotal+tax};
+}
+
+// Unlike a statement for selected sales, this register includes only transactions
+// inside the period. A return from an earlier sale can be the only row for a party.
+export function tradePeriodStatements(finance,{from,to,party="",excludeSaved=false}){
+  const fail=error=>({documents:[],excluded:0,error});
+  if(!from||!to||from>to)return fail("거래 시작일과 종료일을 확인하세요.");
+  const invalid=()=>fail("원매출과 반입의 거래처·품목·전표번호를 확인하세요. 집계를 중단했습니다.");
+  const items=finance.entries.filter(e=>["sale","sale_return"].includes(e.kind)&&
+    e.state==="posted"&&!e.reversal_id&&e.trade_date>=from&&e.trade_date<=to&&(!party||e.party_id===party));
+  const ids=new Set(items.map(e=>e.id));
+  if(ids.size!==items.length||ids.has(undefined)||ids.has(null))return invalid();
+  const originals=new Set(items.map(e=>e.kind==="sale"?e.id:e.target_id));
+  const entries=finance.entries.filter(e=>ids.has(e.id)||originals.has(e.id));
+  const byId=new Map(entries.map(e=>[e.id,e]));
+  if(entries.length!==byId.size)return invalid();
+  for(const e of items){
+    const sale=e.kind==="sale"?e:byId.get(e.target_id);
+    if(sale?.kind!=="sale"||sale.state!=="posted"||sale.reversal_id||!sale.party_id||!sale.party_code||
+       sale.party_id!==e.party_id||e.party_code&&sale.party_code!==e.party_code||
+       e.sku_id&&e.sku_id!==sale.sku_id)return invalid();
+  }
+  const groups=new Map();
+  let excluded=0;
+  for(const {sale,sheet,last} of statementRegisterRows({...finance,entries})){
+    // An archive is evidence of a saved line, not proof of delivery or issuance.
+    const saved=new Set(last?.document?.lines?.map(e=>e.id));
+    for(const [i,line] of sheet.lines.entries()){
+      if(!ids.delete(line.id))continue;
+      if(excludeSaved&&saved.has(line.id)){excluded++;continue;}
+      if(!groups.has(sale.party_id))groups.set(sale.party_id,{party:sheet.party,code:sale.party_code,lines:[]});
+      const group=groups.get(sale.party_id);
+      if(group.party!==sheet.party||group.code!==sale.party_code)return invalid();
+      const row=sheet.rows[i];
+      group.lines.push({row,source:line,archived:saved.has(line.id),code:sheet.codes.get(row),
+        label:sheet.itemLabels.get(row),original:line.kind==="sale_return"?sale.reference:""});
+    }
+  }
+  if(ids.size)return invalid();
+  const documents=[];
+  for(const {party,code,lines} of groups.values()){
+    lines.sort((a,b)=>a.source.trade_date.localeCompare(b.source.trade_date)||
+      (a.source.serial??a.source.price_order)-(b.source.serial??b.source.price_order));
+    const rows=lines.map(l=>l.row);
+    const sum=index=>rows.reduce((n,row)=>n+BigInt(row[index]),0n);
+    const sales=lines.filter(l=>l.source.kind==="sale").length;
+    documents.push({party,rows,subtotal:sum(6),tax:sum(7),
+      codes:new Map(lines.map(l=>[l.row,l.code])),itemLabels:new Map(lines.map(l=>[l.row,l.label])),
+      period:{byTrade:true,from,to,code,sales,returns:rows.length-sales,last:rows.at(-1)[0],
+        excludeSaved,archived:lines.filter(l=>l.archived).length,
+        originals:new Map(lines.filter(l=>l.original).map(l=>[l.row,l.original]))}});
+  }
+  documents.sort((a,b)=>a.period.code.localeCompare(b.period.code,"ko",{numeric:true}));
+  return {documents,excluded};
 }
 
 export function groupedStatements(selected){
@@ -858,6 +916,90 @@ function issueListFocus(modal,body,footer,query){
   };
 }
 
+function showTradePeriod(db,filters){
+  if(!db.permissions.includes("erp_finance_write")||document.getElementById("statementPeriod"))return;
+  const dialog=document.createElement("dialog");
+  dialog.id="statementPeriod";
+  dialog.setAttribute("aria-labelledby","statementPeriodTitle");
+  dialog.innerHTML=`<h2 id="statementPeriodTitle">기간별 거래 집계</h2>
+    <form>
+      <label>거래 시작일<input name="from" type="date" required min="0001-01-01" max="9999-12-31"></label>
+      <label>거래 종료일<input name="to" type="date" required min="0001-01-01" max="9999-12-31"></label>
+      <label>매출처<select name="party"></select></label>
+      <label class="exclude"><input type="checkbox" name="excludeSaved">최근 보관본에 포함된 행 제외</label>
+    </form>
+    <p>매출일과 반입일을 따로 봅니다. 기간 전에 판매했어도 기간 안에 반입했다면 반입액만 차감합니다. 대장의 검색어와 선택은 적용하지 않습니다.</p>
+    <div class="periodHeader"><label><input type="checkbox" data-all>전체 선택</label><span data-count></span></div>
+    <section aria-label="매출처별 집계"></section>
+    <div class="buttons"><span role="status"></span><button type="button" data-close>닫기</button>
+      <button type="button" class="primary" data-preview>선택 미리보기</button></div>`;
+  const form=dialog.querySelector("form"),f=form.elements;
+  const list=dialog.querySelector("section"),count=dialog.querySelector("[data-count]");
+  const all=dialog.querySelector("[data-all]"),preview=dialog.querySelector("[data-preview]");
+  const status=dialog.querySelector("[role=status]");
+  const today=db.asOf.slice(0,10);
+  f.to.value=filters.to.value||today;
+  f.from.value=filters.from.value||f.to.value.slice(0,8)+"01";
+  for(const option of filters.party.options)f.party.append(option.cloneNode(true));
+  f.party.value=filters.party.value;
+  let rows=[];
+  const selected=()=>rows.filter(row=>row.check.checked).map(row=>row.doc);
+  function tick(){
+    const chosen=selected();
+    all.disabled=!rows.length;
+    all.checked=!!chosen.length&&chosen.length===rows.length;
+    all.indeterminate=!!chosen.length&&!all.checked;
+    preview.disabled=!chosen.length;
+    const gross=chosen.reduce((n,d)=>n+d.subtotal+d.tax,0n);
+    status.textContent=chosen.length?`선택 ${chosen.length}곳 · 합계 ${fmt(gross)}원`:"미리볼 매출처를 선택하세요.";
+    if(!rows.length)status.textContent="";
+  }
+  function draw(){
+    rows=[];
+    list.replaceChildren();
+    list.scrollTop=0;
+    const result=tradePeriodStatements(db.finance,{from:f.from.value,to:f.to.value,party:f.party.value,
+      excludeSaved:f.excludeSaved.checked});
+    const {documents,excluded}=result;
+    count.textContent=result.error||`매출처 ${documents.length}곳 · 보관 행 ${excluded}건 제외`;
+    if(!documents.length&&!result.error)add(list,"p","기간에 해당하는 확정 매출·반입이 없습니다.");
+    for(const doc of documents){
+      const {period,subtotal,tax}=doc;
+      const article=add(list,"article");
+      const label=add(article,"label"),check=add(label,"input");
+      check.type="checkbox";
+      check.onchange=tick;
+      add(label,"span",doc.party+" · "+period.code);
+      add(label,"strong",fmt(subtotal+tax)+"원");
+      const detail=add(article,"details");
+      add(detail,"summary",`매출 ${period.sales}건 · 반입 ${period.returns}건 · 보관 행 ${period.archived}건`);
+      for(const row of doc.rows){
+        const line=add(detail,"div");
+        const original=period.originals.get(row);
+        add(line,"span",row[0]+" · "+row[1]+" · "+row[2]+(original?" (원매출 "+original+")":""));
+        add(line,"b",fmt(row[8])+"원");
+      }
+      rows.push({check,doc});
+    }
+    tick();
+  }
+  all.onchange=()=>{
+    for(const row of rows)row.check.checked=all.checked;
+    tick();
+  };
+  form.onsubmit=e=>e.preventDefault();
+  form.oninput=draw;
+  preview.onclick=()=>{
+    const docs=selected();
+    if(docs.length&&form.reportValidity())printStatement(docs,{written:f.to.value},db.actor);
+  };
+  dialog.querySelector("[data-close]").onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  draw();
+  dialog.showModal();
+}
+
 export function statementRegister(db,view,api,refresh,ledgerRows=null,originHistory=null){
   // An ERP statement already has a source sale. A manual slip can look up
   // its history, but must never import it as a second sale or issue a revision.
@@ -881,6 +1023,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
         <option>미보관</option><option>보관 일치</option><option>보관 후 변경</option><option>취소 · 보관본</option></select></label>
       <label>전표번호 · 거래처 · 품목<input name="query" type="search" maxlength="80"></label>
       <button type="submit">조회</button><button type="reset">초기화</button>
+      ${write&&!ledgerRows?'<button type="button" data-period aria-haspopup="dialog">기간별 거래 집계</button>':""}
       <details class="registerFilters"><summary>열별 검색 · 정렬</summary><div>
         <label>전표번호<input name="number" type="search" maxlength="80"></label>
         <label>거래처명 · 코드<input name="buyer" type="search" maxlength="80"></label>
@@ -899,6 +1042,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       <div><table><thead><tr></tr></thead><tbody></tbody></table></div></section>
     <div class="buttons"><span role="status"></span><button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),f=form.elements,footer=modal.lastElementChild;
+  if(write&&!ledgerRows)form.querySelector("[data-period]").onclick=()=>showTradePeriod(db,f);
   const summary=footer.firstElementChild,body=modal.querySelector("tbody"),thead=modal.querySelector("thead tr");
   const headers=[...(write?["선택"]:[]),"매출일","전표번호","매출처 · 코드","거래내역","공급가액","세액","합계","현재 미수","보관 상태","최근 보관 (한국)"];
   headers.forEach(label=>add(thead,"th",label));
