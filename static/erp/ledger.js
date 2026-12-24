@@ -2171,13 +2171,14 @@ export function ledgerScopeRows(activity,entries,view,cash){
 
 export function slipShortcut(e){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return "pickItem";
   if(e.key==="F12"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&e.target?.type==="date")return "calendar";
   if(e.key!=="Enter")return;
   if(e.shiftKey)return !e.ctrlKey&&!e.altKey?"focus":undefined;
   if(e.altKey)return "continue";
   if(e.ctrlKey)return "single";
 }
-export function ledgerUI({refresh,api,openParty}) {
+export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   function bindBookLookup(field){
     if(!field||field.disabled)return;
@@ -2271,7 +2272,7 @@ export function ledgerUI({refresh,api,openParty}) {
   const modeName=r=>r.return_mode==="refund"?(r.kind==="sale_return"?"환불 출금":"환불 입금"):"다음 거래 차감";
   const eligible=r=>trades.includes(r.kind)&&r.state==="posted"&&!r.reversal_id&&
     r.quantity>(returned.get(r.id)||0)&&(!r.movement_id||db.fulfilment);
-  function start(data,key,state){
+  function prepareLedger(data,key,state){
     db=data;mode=key;view=state;
     entries=new Map(db.finance.entries.map(e=>[e.id,e]));
     creditBalances=new Map();
@@ -2289,6 +2290,21 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     products=new Map(db.finance.products.map(p=>[p.id,p.code+" · "+p.name+" ("+p.unit+")"]));
     books=db.finance.books;
+  }
+
+  // Journal entry starts with a blank scope. A previous ledger filter must not
+  // select a party or hide valid originals. Only a saved draft opens that ledger.
+  function openJournal(data,kind){
+    if(!data.finance||!data.permissions.includes("erp_finance_write")||writing||document.querySelector("dialog[open]"))return;
+    const cash=kind==="expense"||kind==="income";
+    if(!cash&&!trades.includes(kind)&&kind!=="sale_return"&&kind!=="purchase_return")return;
+    prepareLedger(data,cash?"cash":"ledger",{journalEntry:true,scope:"",query:"",warehouse:"",scroll:0});
+    selected=null;
+    open(kind);
+  }
+
+  function start(data,key,state){
+    prepareLedger(data,key,state);
     all=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
     const options=isCash()?books.map(b=>[b.id,bookLabel(b)]):db.parties.map(p=>[p.id,partyLabel(p)]);
     view.scope ??= "";
@@ -2758,6 +2774,9 @@ export function ledgerUI({refresh,api,openParty}) {
     preview.showModal();
   }
 
+  function orderReference(r){
+    return [r.balju_order&&"발주모아 "+r.balju_order,r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
+  }
   function chooseOriginal(kind){
     const side=kind.split("_")[0];
     const originals=db.finance.entries.filter(r=>r.kind===side&&eligible(r)&&(!view.scope||view.scope===r.party_id));
@@ -2768,13 +2787,13 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     payload={op:"pickOriginal"};
     $("moneyTitle").textContent=kinds[kind]+" · 원전표 선택";
-    $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="번호 · 거래처 · 품목"></label>'+
+    $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo"></p>';
     const f=form.elements;
     form.oninput=()=>{
       const q=f.lookup.value.trim().toLowerCase();
       const options=originals.map(e=>[e.id,[e.trade_date,e.reference,e.party,e.party_code,products.get(e.sku_id)||e.memo,
-        e.remaining?"미결 "+money(e.remaining)+"원":"완납"].join(" · ")]).filter(([,label])=>label.toLowerCase().includes(q));
+        orderReference(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ")]).filter(([,label])=>label.toLowerCase().includes(q));
       f.original.innerHTML='<option value="">선택</option>'+opts(options,f.original.value||selected?.id);
       $("originalInfo").textContent="반품 가능 "+options.length+"건 · 완납 전표도 선택할 수 있습니다.";
     };
@@ -2783,6 +2802,7 @@ export function ledgerUI({refresh,api,openParty}) {
     bindDraftControls(false);
     $("moneyError").textContent="";
     dialog.showModal();
+    if(view.journalEntry)f.lookup.focus();
   }
 
   function useCredit(r){
@@ -2933,13 +2953,14 @@ export function ledgerUI({refresh,api,openParty}) {
         if(recoveries.length)html+=select("movement","회수 내역",recoveries.map((m,i)=>
           [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free]),recoveries[0].action_id);
         html+=`<p>원전표 ${esc(r.reference)} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 ${money(r.remaining)}원</p>`;
+        if(op==="credit"&&orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
       if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType">'+
         opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?
-          '<button type="button" id="findItem">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
+          '<button type="button" id="findItem" aria-keyshortcuts="F2 F5" title="거래처 선택 후 품목 찾기 (F2 · F5)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
       if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
       html+=field("reference","전표번호")+field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       if(!source&&!shipment){
@@ -3129,6 +3150,7 @@ export function ledgerUI({refresh,api,openParty}) {
     const partyHint=form.querySelector("[data-entry-party]");
     form.oninput=()=>{
       if(!draft)return;
+      if(view.journalEntry)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
         const label=field.value?field.selectedOptions[0].text:"";
@@ -3283,6 +3305,10 @@ export function ledgerUI({refresh,api,openParty}) {
     form.oninput();
     dialog.showModal();
     if(copying)form.elements.date.focus();
+    else if(view.journalEntry&&draft){
+      const f=form.elements;
+      (connected?f.qty:needsBook?f.book:f.party).focus();
+    }
   }
 
   let shortcutContinue=null;
@@ -3292,6 +3318,13 @@ export function ledgerUI({refresh,api,openParty}) {
     e.preventDefault();
     const save=$("moneySubmit");
     if(payload?.op!=="draft"||writing||save.disabled||e.repeat)return;
+    if(action==="pickItem"){
+      const pick=$("findItem"),party=form.elements.party;
+      if(!pick||pick.hidden||!party||party.disabled)return;
+      if(!party.value)party.closest(".entryBook")?.querySelector("button")?.click();
+      else pick.click();
+      return;
+    }
     if(action==="focus")return save.focus();
     if(action==="calendar"){
       try{e.target.showPicker?.();}catch{e.target.focus();}
@@ -3308,6 +3341,11 @@ export function ledgerUI({refresh,api,openParty}) {
     if(payload.op==="pickOriginal"){
       const id=form.elements.original.value;
       dialog.close();
+      if(view.journalEntry){
+        const original=entries.get(id);
+        if(original&&eligible(original))open("credit",null,null,original);
+        return;
+      }
       focusEntry(id);
       if(selected?.id===id)open("credit");
       return;
@@ -3337,6 +3375,10 @@ export function ledgerUI({refresh,api,openParty}) {
       if(data.op==="cash_book")view.scope=data.request;
       if(data.op==="draft")view.scope=isCash()?data.book:data.party;
       const refreshed=await refresh(next);
+      if(refreshed&&view===savedView&&savedView.journalEntry&&data.op==="draft"){
+        delete savedView.journalEntry;
+        showJournalDraft(mode,savedView);
+      }
       balju.redraw();
       if(continueEntry&&refreshed&&view===savedView&&canWrite()&&area.getClientRects().length&&
           !document.querySelector("dialog[open]")&&entries.get(data.request)?.state==="draft"&&
@@ -3382,5 +3424,5 @@ export function ledgerUI({refresh,api,openParty}) {
   area.onkeydown=e=>{
     if(e.key==="Enter"&&e.target.matches("tr[data-record]"))e.target.click();
   };
-  return {start, open, focusEntry, openMovement:fromMoves=>openForm("add",{fromMoves})};
+  return {start, open, openJournal, focusEntry, openMovement:fromMoves=>openForm("add",{fromMoves})};
 }

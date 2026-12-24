@@ -199,6 +199,14 @@ import {tradeWeekday,closedTradePeriod,slipShortcut,movementTradeDefaults,recent
     assert.equal(enter({ctrlKey:true,...ignore}),undefined);
   assert.equal(slipShortcut({key:"F12",target:{type:"date"}}),"calendar");
   assert.equal(slipShortcut({key:"F12",target:{type:"text"}}),undefined);
+  for(const key of ["F2","F5"]){
+    assert.equal(slipShortcut({key}),"pickItem");
+    for(const ignore of [{ctrlKey:true},{shiftKey:true},{altKey:true},{metaKey:true},
+      {isComposing:true},{keyCode:229},{defaultPrevented:true}]){
+      assert.equal(slipShortcut({key,...ignore}),undefined);
+    }
+  }
+  console.log("PASS manual item shortcuts preserve modifiers and IME composition");
   console.log("PASS voucher keyboard commands and IME exclusions");
 }
 {

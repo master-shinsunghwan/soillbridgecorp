@@ -3,6 +3,16 @@
 #daybook:not([hidden]){display:flex;flex-direction:column;gap:5px;min-height:0;flex:1}
 .journalBar,.lineTotal{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .journalBar strong{margin-right:auto}
+#dayEntry{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+#dayEntry button{color:var(--green);border-color:var(--outline);background:var(--selected);font-weight:600}
+#dayEntry button:is(:hover,:focus-visible){color:var(--surface);background:var(--leaf)}
+body:has(#daybook:not([hidden])) #moneyDialog{scroll-padding-top:58px}
+body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
+@media screen and (max-width:760px){
+ #dayEntry{order:-1;width:100%}
+ #dayEntry button{padding-inline:2px;min-height:42px}
+}
+@media screen and (max-width:339px){#dayEntry{grid-template-columns:repeat(3,minmax(0,1fr))}}
 #daySearch{width:135px}
 #dayList,#dayItems{overflow:auto;border:1px solid var(--control);background:var(--surface)}
 #dayList{flex:1;min-height:100px}

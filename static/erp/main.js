@@ -22,7 +22,12 @@ const icons = {stock:"warehouse",products:"package",parties:"briefcase-business"
   orders:"truck",moves:"clipboard-list",ledger:"file-spreadsheet",cash:"circle-dollar-sign"};
 const short = {stock:"재고",products:"품목",parties:"거래처",holds:"홀딩",orders:"주문",moves:"수불",ledger:"원장",cash:"입출금"};
 const inFinance = () => Object.hasOwn(financeLabels,active);
-const ledger = ledgerUI({refresh,api,openParty:()=>openEntry("party")});
+const ledger = ledgerUI({refresh,api,openParty:()=>openEntry("party"),
+  showJournalDraft:(tab,state)=>{
+    if(active!=="journal")return;
+    tabs.set(tab,state);
+    go(tab);
+  }});
 const tradeLabel=r=>({purchase:"매입처",sale:"매출처"})[r.trade_side]||"기존·미분류";
 const operations = {item_profile:"품목 기본정보",post:"전표 확정",reverse:"전표 취소",party:"거래처 추가",sku:"품목 추가",stock_policy:"재고 기준 설정",receive:"입고 등록",hold:"홀딩 요청",
   transfer:"창고 이동 출고",transfer_in:"창고 이동 입고",
@@ -466,6 +471,7 @@ function draw(){
   tree(db,active,v,labels,warehouses,itemTypes,navigate);
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
     {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
+      enterTrade:kind=>ledger.openJournal(db,kind),
       readParty:party=>api({op:"party_info",actor:db.actor,party})});
   $("search").value=v.query;
   if(inFinance()){

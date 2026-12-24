@@ -2565,7 +2565,7 @@ export function orderDayRows(rows,order){
   });
 }
 
-export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history}={}){
+export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,enterTrade}={}){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
@@ -2583,7 +2583,14 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
     <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
-    ${db.permissions.includes("erp_finance_write")?route("매입·매출 (F2)","ledger","add")+route("입출금 추가","cash","add"):""}
+    ${db.permissions.includes("erp_finance_write")?`<div id="dayEntry" role="group" aria-label="거래 입력">
+      <button type="button" data-kind="expense" title="입출금 장부 · 기타 출금">출금</button>
+      <button type="button" data-kind="income" title="입출금 장부 · 기타 입금">입금</button>
+      <button type="button" data-kind="purchase" title="매입처 거래 입력">매입</button>
+      <button type="button" data-kind="sale" title="매출처 거래 입력">매출</button>
+      <button type="button" data-kind="sale_return" title="매출 반품 · 원전표 선택">반입</button>
+      <button type="button" data-kind="purchase_return" title="매입 반품 · 원전표 선택">반출</button>
+    </div>`:""}
     <button data-slip-find>전표 검색</button><button data-book-favorites>장부 즐겨찾기</button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button>
     <button id="dayChart" title="전체 확정 전표 집계 (Ctrl+G)" aria-keyshortcuts="Control+G">매입 매출 집계</button>
     <button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
@@ -2591,6 +2598,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     ${db.permissions.includes("erp_finance_write")?'<button id="dayStatement" disabled>거래명세서</button><button id="dayCopy" disabled>선택 복사</button>':""}</div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
+  if($("dayEntry"))$("dayEntry").onclick=e=>{
+    const button=e.target.closest("button[data-kind]");
+    if(button)enterTrade(button.dataset.kind);
+  };
   $("tree").querySelector("button.active")?.setAttribute("title","F5 목록과 왼쪽 메뉴 전환 · Insert 선택 행으로 이동");
   $("dayOrder").value=v.order||"";
   $("dayOrder").onchange=e=>{v.order=e.target.value;v.scroll=0;display();};
