@@ -1308,6 +1308,12 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #manualItemList [data-remove]{min-width:56px;display:block;margin:5px 0 0 auto;color:var(--clay)}
 #manualItemList .manualSum{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;background:var(--paper);padding:10px;margin-bottom:6px}
 #manualItemList .manualSum strong{color:var(--green);font-size:17px;margin-left:auto}
+#manualItemList .manualSum .lineConflict{flex-basis:100%;color:var(--clay);line-height:1.5}
+@media(max-width:440px){
+  #manualItemList .manualLine[data-long-amount]{grid-template-columns:minmax(0,1fr);gap:0}
+  #manualItemList .manualLine[data-long-amount]>div{display:flex;align-items:center;gap:6px;padding-left:5px;flex-wrap:wrap}
+  #manualItemList .manualLine[data-long-amount] [data-remove]{margin:0 0 0 auto}
+}
 #manualItemList small{color:var(--muted);line-height:1.6}
 #finDetail .manualSiblings{padding:7px 14px;background:var(--paper);border-bottom:1px solid var(--line)}
 #finDetail .manualSiblings summary{cursor:pointer;font-weight:600;color:var(--green);line-height:1.6}

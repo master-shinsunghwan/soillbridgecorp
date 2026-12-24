@@ -441,7 +441,27 @@ import {tradeDateReview,reversalArchiveNotice,nextDraftFocus} from "../static/er
   assert.equal(review("sale","2026-03-01").warning,"");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+{
+  const a={sku:"A",qty:"1",price:"600000000000",tax:"0"};
+  const b={sku:"B",qty:"2",price:"199999999999",tax:"1"};
+  assert.equal(voucherConflict([a,b],true),null);
+  const plus={...b,tax:"2"};
+  assert.match(voucherConflict([a,plus],true).message,/1조원 미만/);
+  assert.equal(voucherConflict([a,plus],false),null);
+  assert.equal(voucherConflict([a,{...plus,tax:""}],true),null);
+  for(const single of [true,false]){
+    const row={...b,sku:"A",manualStock:"first"};
+    assert.equal(voucherConflict([a,row],single),null);
+    assert.equal(voucherConflict([row,{...row,manualStock:"second"}],single),null);
+    const issue=voucherConflict([a,b,{...a,manualStock:""}],single);
+    assert.equal(issue.index,2);
+    assert.match(issue.message,/1번째.*3번째.*중복/);
+    assert.equal(voucherConflict([row,{...row}],single).index,1);
+    assert.equal(voucherConflict([{},{}],single),null);
+  }
+  console.log("PASS voucher sum cap applies only to a single voucher and duplicate checks keep stock locations separate");
+}
 {
   const field=value=>({value,validity:{valid:true},setCustomValidity(message){
     this.error=message;

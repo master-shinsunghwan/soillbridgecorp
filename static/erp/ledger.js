@@ -4131,6 +4131,23 @@ export function manualBatchRoom(rows,current){
   return {existing,replace:blank,limit:10-rows.length+Number(blank)};
 }
 
+// Match the server's duplicate scope across both save modes. The overall
+// cap applies only when all lines share one voucher.
+export function voucherConflict(rows,single){
+  const seen=new Map();
+  for(const [i,row] of rows.entries()){
+    if(!row.sku)continue;
+    const key=row.sku+"/"+(row.manualStock||"");
+    if(seen.has(key))return {index:i,message:(seen.get(key)+1)+"번째와 "+(i+1)+
+      "번째 줄의 품목과 재고 처리 방식이 중복됩니다. 수량을 확인하세요."};
+    seen.set(key,i);
+  }
+  if(single&&sumEntryRows(rows)>=1000000000000n){
+    return {message:"한 전표 합계는 1조원 미만이어야 합니다. 각 품목의 금액과 세액을 확인하세요."};
+  }
+  return null;
+}
+
 function manualItemEditor(form,products,payload,db,terms){
   let catalog;
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
@@ -4139,6 +4156,7 @@ function manualItemEditor(form,products,payload,db,terms){
   const fields=["sku","memo","qty","price","tax"];
   const lines=[{}];
   let current=0;
+  let reviewError="";
   const read=()=>{
     const line=Object.fromEntries(fields.map(key=>[key,f[key].value]));
     line.memoLocked=f.memo.readOnly;
@@ -4298,6 +4316,8 @@ function manualItemEditor(form,products,payload,db,terms){
   };
   function update(){
     const multi=lines.length>1;
+    if(reviewError&&$("moneyError").textContent===reviewError)$("moneyError").textContent="";
+    reviewError="";
     single.parentElement.hidden=!multi;
     sort.hidden=!multi;
     add.hidden=!!f.costType.value||!products.size;
@@ -4330,7 +4350,7 @@ function manualItemEditor(form,products,payload,db,terms){
         complete.push({sku_id:row.sku,quantity:row.qty});
       }else missing++;
       const total=ready?money(amount+BigInt(row.tax))+"원":"입력 중";
-      return `<div class="manualLine" ${i===current?'aria-current="true"':""}>
+      return `<div class="manualLine" ${total.length>11?"data-long-amount":""} ${i===current?'aria-current="true"':""}>
         <button type="button" data-line="${i}" aria-label="${i+1}번째 품목 수정">
           <strong>${i+1}. ${esc(products.get(row.sku)||"품목 선택")}${i===current?" · 편집 중":""}</strong>
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
@@ -4340,28 +4360,36 @@ function manualItemEditor(form,products,payload,db,terms){
     }).join("");
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
     const totals=slipQuantities(complete,catalog);
+    const issue=voucherConflict(lines,single.checked&&!missing);
     list.innerHTML=items+`<div class="manualSum" role="status">${missing?"미완성 "+missing+"건 · 입력 완료분 ":""}${totals?"수량 "+esc(totals.text)+" · ":""}공급가 ${money(supply)}원 · 세액 ${money(tax)}원
-      <strong>합계 ${money(supply+tax)}원</strong></div>
+      <strong>합계 ${money(supply+tax)}원</strong>
+      ${issue?`<small class="lineConflict">${esc(issue.message)}</small>`:""}</div>
       <small>품목을 누르면 수정할 수 있습니다. 참고사항과 거래범주는 공통입니다.
       ${single.checked?"전표번호 하나로 저장하고 모든 품목을 함께 확정·취소합니다. 재고 반영은 품목마다 선택합니다.":
         "첫 전표는 입력한 번호, 다음은 -02, -03 순입니다. 전체 또는 품목별 확정이 가능합니다."}</small>`;
     $("gross").textContent=current+1+"번째 품목 · "+$("gross").textContent;
   }
-  function collect(data){
+  function review(){
     if(lines.length===1)return true;
     lines[current]=read();
-    const seen=new Set();
-    for(const [i,row] of lines.entries()){
-      const key=row.sku+"/"+(row.manualStock||"");
-      if(!valid(row)||seen.has(key)){
-        edit(i);
-        $("moneyError").textContent=(i+1)+"번째 품목 · "+(seen.has(key)?
-          "같은 품목과 재고 처리 방식이 중복됩니다. 수량을 확인하세요.":"품목·적요와 수량·단가·세액을 확인하세요.");
-        form.reportValidity();
-        return false;
-      }
-      seen.add(key);
+    const incomplete=lines.findIndex(row=>!valid(row));
+    const issue=incomplete<0?voucherConflict(lines,single.checked):{
+      index:incomplete,message:(incomplete+1)+"번째 품목 · 품목·적요와 수량·단가·세액을 확인하세요."
+    };
+    if(!issue)return true;
+    if(issue.index!=null)edit(issue.index);
+    else single.focus();
+    // Duplicates and the voucher limit are already visible below the total.
+    if(incomplete>=0){
+      reviewError=issue.message;
+      $("moneyError").textContent=reviewError;
     }
+    form.reportValidity();
+    return false;
+  }
+  function collect(data){
+    if(lines.length===1)return true;
+    if(!review())return false;
     const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,appliedTerms,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
@@ -4372,7 +4400,7 @@ function manualItemEditor(form,products,payload,db,terms){
     Object.assign(data,first,{extraItems,kind:f.kind.value,party:f.party.value});
     return true;
   }
-  return {update,collect,dueRows:()=>lines.length===1?[read()]:lines};
+  return {update,review,collect,dueRows:()=>lines.length===1?[read()]:lines};
 }
 
 export function nextDraftFocus(data,repeat,shortcut){
@@ -6290,7 +6318,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(e.target===f.tax&&zeroTax&&!zeroTax.hidden)return zeroTax.click();
         if(!e.target.reportValidity())return;
         if(step==="review"){
-          if(form.reportValidity()&&(!checkTotal||checkTotal(true)))$("moneySubmit").focus();
+          if(form.reportValidity()&&(!batch||batch.review())&&(!checkTotal||checkTotal(true)))$("moneySubmit").focus();
         }else focusQuickField(f[step]);
         return;
       }
