@@ -460,13 +460,21 @@ def validate_book_profile(db, uid, data):
     code = data.get("bookNo")
     if type(code) is not int or not 1 <= code <= 99999999:
         raise Invalid("장부 번호는 1~99,999,999의 정수로 입력하세요.")
-    manager, note = text(data, "manager", 40, True), text(data, "note", 160, True)
-    if manager != data.get("manager") or note != data.get("note"):
+    manager, note = text(data, "manager", 40, True), data.get("note")
+    if (not isinstance(note, str) or len(note)>1000
+            or any(ord(c)<32 and c!="\n" for c in note)):
+        raise Invalid("장부 참고사항은 1,000자까지 입력하세요.")
+    if "\n" in note and not db.execute("""SELECT 1 FROM erp.bank_source s
+            JOIN erp.bank_snapshot b ON b.book_id=s.book_id WHERE s.book_id=%s LIMIT 1""", (book,)).fetchone():
+        raise Invalid("일반 입출금 장부의 참고사항은 한 줄로 입력하세요.")
+    if manager != data.get("manager") or note.strip() != note:
         raise Invalid("담당자와 참고사항을 다시 확인하세요.")
     profiles = book_profiles(db, uid)
     current = profiles.get(book)
     if number(data, "revision", 0) != (current["revision"] if current else 0):
         raise Invalid("장부 정보가 변경되었습니다. 다시 조회하세요.")
+    if current and "\n" in current["note"] and data.get("multiline") is not True:
+        raise Invalid("여러 줄의 참고사항을 확인할 수 있도록 새로고침 후 다시 수정하세요.")
     if any(k != book and p["book_no"] == code for k,p in profiles.items()):
         raise Invalid("이미 등록한 장부 번호입니다. 다른 번호를 입력하세요.")
     if current and (code, manager, note) == (current["book_no"], current["manager"], current["note"]):

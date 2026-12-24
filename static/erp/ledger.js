@@ -120,7 +120,7 @@ function cashBookInfo(db,scope,api,refresh){
     <p data-balance></p>
     <label>장부 번호<input name="bookNo" inputmode="numeric" min="1" max="99999999" step="1" type="number" required></label>
     <label>담당자<input name="manager" maxlength="40"></label>
-    <label>참고사항<input name="note" maxlength="160"></label>
+    <label class="bookMemo">참고사항<input name="note" maxlength="1000"></label>
     <small>장부 번호는 내부 관리용입니다. 계좌번호나 인증정보는 입력하지 마세요.</small>
     <small role="alert"></small></div>
     <div class="buttons"><button type="button" data-close>닫기</button>
@@ -132,6 +132,15 @@ function cashBookInfo(db,scope,api,refresh){
     const book=selected(),p=book?.profile;
     error.textContent="";
     f.book.disabled=!book;
+    const multiline=!!book?.feed||!!p?.note?.includes("\n");
+    if(multiline!==(f.note.tagName==="TEXTAREA")){
+      const note=document.createElement(multiline?"textarea":"input");
+      note.name="note";
+      note.maxLength=1000;
+      if(multiline)note.rows=3;
+      f.note.replaceWith(note);
+    }
+    f.note.placeholder=multiline?"여러 줄 입력 · 최대 1,000자":"한 줄 입력 · 최대 1,000자";
     for(const el of [f.bookNo,f.manager,f.note])el.readOnly=!write||!book;
     f.bookNo.value=p?.book_no??"";
     f.manager.value=p?.manager||"";
@@ -148,6 +157,7 @@ function cashBookInfo(db,scope,api,refresh){
     if(!b||!write||busy)return;
     const data={op:"book_profile",actor:db.actor,request:requestKey(),book:b.id,revision:b.profile?.revision||0,
       bookNo:f.bookNo.valueAsNumber,manager:f.manager.value.trim(),note:f.note.value.trim()};
+    if(f.note.tagName==="TEXTAREA")data.multiline=true;
     busy=true;
     for(const el of f)el.disabled=true;
     try{

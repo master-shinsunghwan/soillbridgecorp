@@ -1232,7 +1232,8 @@ class Inventory(unittest.TestCase):
         other = str(uuid4())
         self.write("cash_book", request=other, name=self.code+"B", date="2026-01-01", opening=0)
         data = dict(book=key, revision=0, bookNo=307, manager="담당", note="가상 입출금")
-        for bad in (dict(bookNo=0),dict(bookNo=True),dict(manager="가"*41),dict(note="가"*161),
+        for bad in (dict(bookNo=0),dict(bookNo=True),dict(manager="가"*41),dict(note="가"*1001),
+                    dict(note="한\n줄",multiline=True),dict(note="한\t줄"),dict(note=None),
                     dict(revision=1),dict(book=str(uuid4()))):
             with self.assertRaises(erp.Invalid):
                 self.write("book_profile", **dict(data, **bad))
@@ -1246,6 +1247,32 @@ class Inventory(unittest.TestCase):
         b = next(b for b in self.ledger_state()["books"] if str(b["id"])==key)
         self.assertEqual((b["profile"]["revision"], b["profile"]["note"], b["balance"]),(2,"수정","12345"))
         self.assertNotIn("가상 입출금", str(self.state()))
+        self.write("book_profile", **dict(data, revision=2, note="가"*1000))
+        b = next(b for b in self.ledger_state()["books"] if str(b["id"])==key)
+        self.assertEqual(b["profile"]["note"],"가"*1000)
+
+    def test_bank_book_notes(self):
+        from psycopg import connect
+        from psycopg.rows import dict_row
+        from erp_bank_sync import binding, save
+        book = self.book(12345)
+        before = self.ledger_state()["activity"]
+        link = binding(dict(book=book,bank="0020",number="000000004111"),"test")
+        observed = datetime(2026,2,1,15,30)
+        with connect(self.fixture_db,row_factory=dict_row) as db:
+            save(db,link,observed.date(),observed.date(),(observed,12345,{}))
+        data = dict(book=book, revision=0, bookNo=411, manager="담당", multiline=True,
+                    note="첫 줄\n"+"가"*996, request=str(uuid4()))
+        self.write("book_profile", **data)
+        self.assertTrue(self.write("book_profile", **data)["duplicate"])
+        b = next(b for b in self.ledger_state()["books"] if str(b["id"])==book)
+        self.assertEqual((b["profile"]["note"], b["balance"], b["feed"]["balance"]),
+                         (data["note"],"12345","12345"))
+        single = dict(book=book,revision=1,bookNo=411,manager="담당",note="한 줄")
+        with self.assertRaises(erp.Invalid):
+            self.write("book_profile", **single)
+        self.write("book_profile", **single, multiline=True)
+        self.assertEqual(self.ledger_state()["activity"], before)
 
     def entry(self, kind, post=True, **values):
         key = str(uuid4())
