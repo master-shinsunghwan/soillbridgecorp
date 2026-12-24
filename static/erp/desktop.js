@@ -40,6 +40,15 @@ export function menus(labels, navigate, refresh) {
   });
   $("treeReload").onclick=()=>{ $("treeSearch").value=""; filterTree(); refresh(); };
   $("treeSearch").oninput=filterTree;
+  if(labels.ledger&&!$("treeFindBook")){
+    const find=document.createElement("button");
+    find.id="treeFindBook";
+    find.type="button";
+    find.title="장부 통합 찾기";
+    find.textContent="찾기";
+    find.hidden=true;
+    $("treeSearch").after(find);
+  }
 }
 function filterTree(){
   const q=$("treeSearch").value.trim().toLowerCase();
@@ -50,6 +59,161 @@ function filterTree(){
 }
 
 export const bookLabel=b=>b.profile?b.name+" · "+b.profile.book_no:b.name;
+
+// Store references only. Resolve names, codes and availability from the
+// signed-in user's current finance snapshot on each opening.
+export function favoriteBooks(db){
+  const targets=new Map();
+  if(!db.finance)return targets;
+  for(const b of db.finance.books){
+    targets.set("cash:"+b.id,{tab:"cash",id:b.id,type:"입출금",label:bookLabel(b)});
+  }
+  for(const p of db.parties){
+    const type=p.trade_side==="purchase"?"매입처":p.trade_side==="sale"?"매출처":"기존 거래처";
+    targets.set("ledger:"+p.id,{tab:"ledger",id:p.id,type,label:p.name+" · "+p.code});
+  }
+  return targets;
+}
+
+export function bookSlots(raw){
+  let ids;
+  try{ids=JSON.parse(raw);}catch{}
+  return Array.from({length:10},(_,i)=>{
+    const id=Array.isArray(ids)&&ids[i];
+    return typeof id==="string"&&/^(cash|ledger):[a-zA-Z0-9_-]{1,80}$/.test(id)?id:"";
+  });
+}
+
+function visitBook(target,navigate){
+  if(!target)return;
+  $("treeSearch").value="";
+  navigate(target.tab,"scope",target.id);
+  $("finScope")?.focus();
+}
+
+function findAcrossBooks(db,navigate,query=""){
+  const targets=favoriteBooks(db);
+  const options=Array.from(targets,([key,t])=>[key,t.type+" · "+t.label]);
+  findLedgerRow(options,"","books",db.actor,key=>visitBook(targets.get(key),navigate),db,null,null,query);
+}
+
+export function openBookFavorites(db,navigate){
+  if(!db.finance||db.actor==null||document.querySelector("dialog[open]"))return;
+  const key="erp.bookmarks.v1."+db.actor,targets=favoriteBooks(db);
+  const modal=document.createElement("dialog");
+  modal.id="bookFavorites";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","장부 즐겨찾기");
+  modal.innerHTML=`<h2>장부 즐겨찾기</h2>
+    <div data-board>
+      <p>장부를 누르면 바로 열립니다. 변경은 편집 또는 오른쪽 클릭으로 할 수 있습니다.</p>
+      <div class="bookSlots"></div>
+      <div class="buttons"><small>이 브라우저의 내 계정에만 저장</small>
+        <button data-search-books>장부 통합 찾기</button><button data-close>닫기</button>
+        <button data-edit aria-pressed="false">편집</button></div>
+    </div>
+    <div data-editor hidden>
+      <div class="pickerFields">
+        <label>장부 구분<select name="kind"><option value="">전체</option><option>매입처</option><option>매출처</option><option>입출금</option><option>기존 거래처</option></select></label>
+        <label>장부명 · 코드 · 번호<input type="search" name="query" autocomplete="off"></label>
+      </div>
+      <p data-preview></p><div class="pickerList"></div>
+      <div class="buttons"><button data-empty>지정 해제</button><button data-cancel>취소</button>
+        <button data-save class="primary">저장</button></div>
+    </div><p role="status" hidden></p>`;
+  const get=selector=>modal.querySelector(selector);
+  const board=get("[data-board]"),editor=get("[data-editor]"),grid=get(".bookSlots"),list=get(".pickerList");
+  const status=get("[role=status]"),kind=get("select"),query=get("input"),edit=get("[data-edit]");
+  let slots=Array(10).fill(""),index=0,chosen="",editing=false;
+  const notice=message=>{status.hidden=!message;status.textContent=message;};
+  function draw(){
+    edit.textContent=editing?"편집 마침":"편집";
+    edit.setAttribute("aria-pressed",String(editing));
+    grid.innerHTML=slots.map((id,i)=>{
+      const target=targets.get(id);
+      const label=target?.label||(id?"다시 지정":"미지정");
+      return `<button data-slot="${i}" title="${esc(label)}">
+        <small>${String(i+1).padStart(2,"0")}　${editing?"변경 · ":""}${target?.type||"장부"}</small>
+        <span>${esc(label)}</span></button>`;
+    }).join("");
+  }
+  function selection(){
+    const t=targets.get(chosen);
+    get("[data-preview]").textContent=(index+1)+"번　"+(t?t.type+" · "+t.label:chosen?"다시 지정":"미지정");
+    get("[data-save]").disabled=chosen===slots[index]||!!(chosen&&!t);
+    get("[data-empty]").disabled=!chosen;
+    for(const b of list.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.book===chosen));
+  }
+  function options(){
+    const q=query.value.trim().toLowerCase();
+    const matches=[];
+    for(const [id,t] of targets){
+      if(kind.value&&kind.value!==t.type||!t.label.toLowerCase().includes(q))continue;
+      matches.push(`<button data-book="${esc(id)}"><span>${esc(t.label)}</span><small>${t.type}</small></button>`);
+    }
+    list.innerHTML=matches.join("")||'<div class="empty">일치하는 장부가 없습니다.</div>';
+    list.scrollTop=0;
+    selection();
+  }
+  function change(i){
+    index=i;
+    chosen=slots[i];
+    board.hidden=true;
+    editor.hidden=false;
+    query.value=kind.value="";
+    notice("");
+    options();
+    query.focus();
+  }
+  function back(message=""){
+    editor.hidden=true;
+    board.hidden=false;
+    editing=false;
+    draw();
+    notice(message);
+    grid.children[index].focus();
+  }
+  function activate(event){
+    const button=event.target.closest("button[data-slot]");
+    if(!button)return;
+    event.preventDefault();
+    const i=Number(button.dataset.slot),target=targets.get(slots[i]);
+    if(!target||editing||event.type==="contextmenu")return change(i);
+    modal.close();
+    visitBook(target,navigate);
+  }
+  grid.onclick=grid.oncontextmenu=activate;
+  get("[data-search-books]").onclick=()=>{modal.close();findAcrossBooks(db,navigate);};
+  edit.onclick=()=>{editing=!editing;draw();notice("");};
+  get("[data-close]").onclick=()=>modal.close();
+  kind.onchange=query.oninput=options;
+  list.onclick=e=>{
+    const button=e.target.closest("button[data-book]");
+    if(button){chosen=button.dataset.book;selection();}
+  };
+  get("[data-empty]").onclick=()=>{chosen="";selection();};
+  get("[data-cancel]").onclick=()=>back();
+  get("[data-save]").onclick=()=>{
+    if(chosen&&!targets.has(chosen))return;
+    try{
+      const latest=bookSlots(localStorage.getItem(key));
+      if(latest[index]!==slots[index]){
+        slots=latest;
+        return back("다른 창에서 이 칸을 변경했습니다. 최신 내용을 확인하세요.");
+      }
+      latest[index]=chosen;
+      localStorage.setItem(key,JSON.stringify(latest));
+      slots=latest;
+    }catch{notice("브라우저 저장소를 사용할 수 없어 저장하지 못했습니다.");return;}
+    back((index+1)+"번 장부 지정을 "+(chosen?"저장":"해제")+"했습니다.");
+  };
+  modal.oncancel=e=>{if(!editor.hidden){e.preventDefault();back();}};
+  modal.onclose=()=>modal.remove();
+  try{slots=bookSlots(localStorage.getItem(key));}catch{notice("브라우저 저장소를 읽지 못했습니다.");}
+  document.body.append(modal);
+  draw();
+  modal.showModal();
+}
 
 function productTypeTree(data,v,types){
   const closed=new Set([...$("tree").querySelectorAll("details[data-product-group]:not([open])")].map(d=>d.dataset.productGroup));
@@ -63,11 +227,29 @@ function productTypeTree(data,v,types){
       ...(data.itemCategories?.rows||[]).map(c=>[String(c.code),c.name])]);
 }
 
-export function tree(data,mode,v,labels,warehouses,types=[]){
+export function tree(data,mode,v,labels,warehouses,types=[],navigate){
   const box=$("tree");
   if(box.dataset.mode!==mode)$("treeSearch").value="";
   box.dataset.mode=mode;
   const finance=["journal","cash","ledger"].includes(mode);
+  const search=$("treeSearch");
+  search.placeholder=finance?"장부명 · 코드":"목록 검색";
+  search.title=finance?"장부명이나 코드를 입력하고 Enter로 찾기":"목록 검색";
+  const find=$("treeFindBook");
+  if(find){
+    find.hidden=!finance;
+    find.onclick=finance?()=>findAcrossBooks(data,navigate,search.value.trim()):null;
+  }
+  search.onkeydown=finance&&navigate?e=>{
+    if(e.key!=="Enter"||e.repeat||e.isComposing||e.keyCode===229)return;
+    e.preventDefault();
+    const query=search.value.trim();
+    if(!query){
+      (box.querySelector("button.active:not([hidden])")||box.querySelector("button:not([hidden])"))?.focus();
+      return;
+    }
+    findAcrossBooks(data,navigate,query);
+  }:null;
   if(data.finance){
     const partyById=new Map(data.parties.map(p=>[p.id,p.name+" · "+p.code]));
     const byEntry=new Map(data.finance.entries.map(r=>[r.id,r.party_id]));
@@ -1788,22 +1970,26 @@ export function searchMode(actor,redraw){
   return mode;
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null){
-  const item=type==="sku",cash=type==="cash";
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,initialQuery=""){
+  const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   if(search?document.querySelector("dialog[open]:not(#slipSearch)"):
     document.querySelector(item||field?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id=item?"itemPicker":"bookPicker";
   modal.className="ledgerPicker";
-  const title=item?"품목 선택":cash?"입출금장부 선택":"거래처원장 선택";
+  const title=item?"품목 선택":combined?"장부 통합 찾기":cash?"입출금장부 선택":"거래처원장 선택";
   modal.setAttribute("aria-label",title);
   modal.innerHTML=`<h2>${title}</h2>
     <div class="pickerFields"><input type="search" placeholder="${item?"품목코드 · 품목명":cash?"장부명 · 장부번호":"거래처명 · 코드 · 매입처 · 매출처"}" aria-label="${item?"품목":"장부"} 찾기"></div>
     <p role="status"></p><div class="pickerList"></div>
-    <div class="buttons">${item||field?"":`<button type="button" data-all>${cash?"전체 장부":"전체 거래처"}</button>`}
+    <div class="buttons">${item||field||combined?"":`<button type="button" data-all>${cash?"전체 장부":"전체 거래처"}</button>`}
     <button type="button" data-close>닫기</button></div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
+  if(combined){
+    input.placeholder="장부명 · 장부번호 · 거래처 코드";
+    input.value=initialQuery;
+  }
   const mode=searchMode(actor,show);
   input.after(mode);
   const history=item&&db?.finance;
@@ -1841,9 +2027,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       guide.before(toggle);
     }
   }
-  function show(){
+  function matchingOptions(){
     const matches=ledgerMatcher(input.value,mode.value);
-    const found=options.filter(([id,label,fields])=>(!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
+    return options.filter(([id,label,fields])=>(!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
+  }
+  function show(){
+    const found=matchingOptions();
     modal.querySelector("[role=status]").textContent=found.length?(tradedOnly?"거래품목 ":"검색 결과 ")+fmt(found.length)+"건":
       tradedOnly?"일치하는 거래품목이 없습니다. 거래품목 검색을 끄면 전체 품목을 볼 수 있습니다.":
         item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";
@@ -1888,8 +2077,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     }
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
-  if(!item&&!field)modal.querySelector("[data-all]").onclick=()=>select("");
-  if(field)list.onkeydown=e=>{
+  if(!item&&!field&&!combined)modal.querySelector("[data-all]").onclick=()=>select("");
+  if(field||combined)list.onkeydown=e=>{
     if(e.isComposing||!["ArrowUp","ArrowDown"].includes(e.key))return;
     e.preventDefault();
     (e.key==="ArrowUp"?e.target.previousElementSibling||input:e.target.nextElementSibling)?.focus();
@@ -1898,6 +2087,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     modal.remove();
     if(field?.isConnected&&field.closest("dialog[open]"))field.focus();
   };
+  if(combined&&initialQuery){
+    const results=matchingOptions();
+    if(results.length===1)return choose(results[0][0]);
+  }
   document.body.append(modal);
   show();
   modal.showModal();
@@ -2359,7 +2552,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?route("매입·매출 (F2)","ledger","add")+route("입출금 추가","cash","add"):""}
-    <button data-slip-find>전표 검색</button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button>
+    <button data-slip-find>전표 검색</button><button data-book-favorites>장부 즐겨찾기</button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button>
     <button id="dayChart" title="전체 확정 전표 집계 (Ctrl+G)" aria-keyshortcuts="Control+G">매입 매출 집계</button>
     <button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
     <button id="dayArrange" aria-keyshortcuts="Control+Backspace" disabled>일자별 출력순서</button>

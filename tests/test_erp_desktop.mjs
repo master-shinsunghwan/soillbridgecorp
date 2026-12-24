@@ -1,4 +1,26 @@
 import assert from "node:assert/strict";
+import {favoriteBooks,bookSlots} from "../static/erp/desktop.js";
+
+{
+  const db={finance:{books:[{id:"c",name:"현금",profile:{book_no:13}}]},
+    parties:[{id:"p",trade_side:"purchase",name:"가상",code:"P01"},
+      {id:"s",trade_side:"sale",name:"가상",code:"S01"}]};
+  const saved=JSON.stringify(["ledger:p","cash:c","ledger:s","ledger:no-access"]);
+  const slots=bookSlots(saved);
+  const books=favoriteBooks(db);
+  assert.equal(slots.length,10);
+  assert.equal(books.get(slots[0]).type,"매입처");
+  assert.match(books.get(slots[0]).label,/P01/);
+  assert.equal(books.get(slots[2]).type,"매출처");
+  assert.match(books.get(slots[1]).label,/13/);
+  assert.equal(books.get(slots[3]),undefined);
+  assert.equal(favoriteBooks({...db,finance:null}).size,0);
+  assert.equal(favoriteBooks({...db,parties:[]}).has(slots[0]),false);
+  assert.deepEqual(bookSlots("broken"),Array(10).fill(""));
+  assert.deepEqual(bookSlots(JSON.stringify([null,{},42,"bad","ledger:"])),Array(10).fill(""));
+  assert.equal(bookSlots(JSON.stringify(Array(16).fill("cash:c"))).length,10);
+  console.log("PASS ten book favorites resolve current authorized book IDs and separate trade sides");
+}
 import {slipMemoCell} from "../static/erp/desktop.js";
 
 {

@@ -1971,6 +1971,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요 · 참고사항" aria-label="장부 검색" value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
       <button type="button" id="findBook">장부 찾기</button>
+      <button type="button" data-book-favorites>장부 즐겨찾기</button>
       ${isCash()?btn("cashInfo","장부 정보"):btn("partyInfo","거래처 정보")}
       <button type="button" data-slip-find>전표 검색</button>
       ${canWrite()?btn("quickTrade","빠른전표입력"):""}

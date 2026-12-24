@@ -1,6 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefaults} from "./ledger.js";
-import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch} from "./desktop.js";
+import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
@@ -463,7 +463,7 @@ function draw(){
   document.querySelector("article").classList.toggle("accounting",inFinance()||journal);
   $("daybook").hidden=!journal;
   if(!journal)$("daybook").replaceChildren();
-  tree(db,active,v,labels,warehouses,itemTypes);
+  tree(db,active,v,labels,warehouses,itemTypes,navigate);
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
     {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
       readParty:party=>api({op:"party_info",actor:db.actor,party})});
@@ -1865,6 +1865,7 @@ document.addEventListener("click",e=>{
   const el=e.target.closest("button,[data-row]");
   if(!el)return;
   const d=el.dataset;
+  if(el.hasAttribute("data-book-favorites")&&db.finance)return openBookFavorites(db,navigate);
   if(d.partyInfo&&db.finance)return partyInfo(db,api,d.partyInfo,refresh);
   if(d.partyBook&&active==="parties"&&db.finance&&selected?.id===d.id){
     const party=selected;

@@ -38,6 +38,7 @@
 #dayList tbody tr:hover{background:var(--hover)}
 #dayList tr.selected td{background:var(--leaf);color:white}
 #tree button[hidden]{display:none}
+#treeFindBook[hidden]{display:none}
 #commands #movePartner{min-width:0;max-width:min(240px,100%)}
 #commands #productBrand{min-width:0;max-width:min(200px,100%)}
 #list th[draggable="true"]{cursor:grab}
@@ -939,6 +940,25 @@
 .ledgerPicker .pickerList button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .ledgerPicker .pickerList button[aria-pressed=true]{background:var(--leaf);color:white}
 .ledgerPicker .buttons{flex-wrap:wrap}
+#bookFavorites{width:min(560px,96vw)}
+#bookFavorites .bookSlots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:12px}
+#bookFavorites .bookSlots button{display:grid;gap:3px;text-align:left;min-height:58px;padding:8px 10px;white-space:normal;overflow-wrap:anywhere}
+#bookFavorites .bookSlots small{font-size:12px;color:var(--green)}
+#bookFavorites .bookSlots span{font-weight:600}
+#bookFavorites [data-edit][aria-pressed=true]{background:var(--leaf);color:white}
+#bookFavorites .buttons small{margin-right:auto;color:var(--muted)}
+#bookFavorites .pickerFields label:first-child{flex:0 0 108px}
+#bookFavorites :is(select,input){width:100%;min-width:0;margin:4px 0 0}
+#bookFavorites .pickerList button{gap:10px;align-items:center}
+#bookFavorites .pickerList small{flex:none;color:inherit}
+#bookFavorites p{overflow-wrap:anywhere;word-break:keep-all}
+@media screen and (max-width:760px){
+ #bookFavorites[open]{width:100vw}
+ #bookFavorites .bookSlots{padding:8px;gap:5px}
+ #bookFavorites .bookSlots button{padding:8px;min-height:66px;font-size:14px}
+ #bookFavorites .buttons small{width:100%}
+ #bookFavorites .pickerList{max-height:49dvh}
+}
 #itemPicker .skuNote{display:block;padding:7px 12px;color:var(--muted);line-height:1.5}
 #itemPicker .tradedOnly{margin:8px 12px 0}
 #itemPicker .tradedOnly[aria-pressed=true]{background:var(--leaf);color:white}
