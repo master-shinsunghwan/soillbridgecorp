@@ -725,7 +725,7 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,quickSlipArrow} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,quickSlipArrow} from "../static/erp/ledger.js";
 {
   const fields=Object.fromEntries(["date","party","kind","sku","memo","qty","price","tax","paymentMethod","planBook","reference"]
     .map(name=>[name,{name,value:"",selectionStart:0,selectionEnd:0}]));
@@ -852,6 +852,20 @@ import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateL
   assert.deepEqual(quickHistoryRows(entries,3,to,from,""),[]);
   assert.deepEqual(quickHistoryRows(entries,null,from,to,""),[]);
   console.log("PASS quick voucher history requires recorded origin and author, separates statuses and checks both dates");
+}
+{
+  const gross="9007199254740993";
+  for(const kind of ["sale_return","purchase_return"]){
+    const original=Object.freeze({kind,gross,tax:30});
+    const expected={gross:-9007199254740993n,tax:-30n};
+    assert.deepEqual(quickHistoryAmounts(original),expected);
+    assert.deepEqual(quickHistoryAmounts({...original,reversal_id:"r"}),expected);
+    assert.deepEqual(quickHistoryAmounts({kind,...expected}),expected);
+    assert.deepEqual(quickHistoryAmounts({kind,gross:600}),{gross:-600n,tax:0n});
+  }
+  for(const kind of ["sale","purchase","income","expense","receipt","payment"])
+    assert.deepEqual(quickHistoryAmounts({kind,gross:500,tax:50}),{gross:500n,tax:50n});
+  console.log("PASS quick voucher history signs returns once and preserves original signs in canceled history");
 }
 {
   const a="2026-06-01",b="2026-07-15";

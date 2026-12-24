@@ -782,6 +782,14 @@ function reviewFavorites(readFavorites,cash,products,select,move){
   render();modal.showModal();
 }
 
+// Show the original slip direction even in the separate canceled group.
+// Refunds and payments are independent entries, not merchandise returns.
+export function quickHistoryAmounts({kind,gross,tax}){
+  const returned=kind==="sale_return"||kind==="purchase_return";
+  const signed=value=>returned&&value>0n?-value:value;
+  return {gross:signed(BigInt(gross)),tax:signed(BigInt(tax??0))};
+}
+
 export function quickHistoryRows(entries,actor,from,to,state){
   if(!Number.isSafeInteger(actor)||actor<=0||!from||!to||from>to)return [];
   const rows=[];
@@ -868,7 +876,7 @@ function quickHistory(db,day,onSaved){
     const rows=quickHistoryRows(db.finance.entries,db.actor,from,to,f.state.value);
     const totals=new Map();
     const body=rows.map(({entry:r,status})=>{
-      const gross=BigInt(r.gross),tax=BigInt(r.tax??0);
+      const {gross,tax}=quickHistoryAmounts(r);
       const sum=totals.get(status)||{count:0,tax:0n,gross:0n};
       sum.count++;sum.tax+=tax;sum.gross+=gross;
       totals.set(status,sum);
@@ -883,7 +891,8 @@ function quickHistory(db,day,onSaved){
       ${body?`<div><table><thead><tr>${columns.map(c=>"<th>"+c+"</th>").join("")}</tr></thead>${body}</table></div>${sums}`:
         '<p role="status">조건에 맞는 빠른전표가 없습니다.</p>'}
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
-      금액은 입력한 행별 합계입니다. 반품·결제도 각각 표시하므로 매출이나 잔액 계산에는 원장을 이용하세요.</small>`;
+      반입·반출은 감액으로 표시합니다. 취소 건은 원래 금액으로 따로 합산합니다.<br>
+      결제도 별도 행으로 표시하므로 매출이나 잔액은 원장에서 확인하세요.</small>`;
     if(rows.length&&db.permissions.includes("erp_finance_write"))historyFavorites(section,rows,db.actor,onSaved);
     print.disabled=!rows.length;
   }
