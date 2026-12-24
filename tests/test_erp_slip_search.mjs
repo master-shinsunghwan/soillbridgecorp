@@ -1277,7 +1277,25 @@ import {statementPrintOptions,journalArchive} from "../static/erp/reports.js";
 }
 import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
-import {voucherProducts,privateItemOrder,privateItemDefaults,privateBatchQuotes,tradedProductScope,checkAppliedTerms} from "../static/erp/ledger.js";
+import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,privateBatchQuotes,tradedProductScope,checkAppliedTerms} from "../static/erp/ledger.js";
+{
+  const basic=privateItemSort(false,false),full=privateItemSort(true,true);
+  assert.equal(basic.columns.length,6);
+  assert.equal(full.columns.length,9);
+  for(const [key] of full.columns){
+    assert.equal(full.read(key),key);
+    assert.equal(full.read("-"+key),"-"+key);
+    assert.equal(full.next(key,key),"-"+key);
+    assert.equal(full.next("-"+key,key),key);
+  }
+  for(const value of ["-actual","available","brand","-brand","--price","party","constructor","",null])
+    assert.equal(basic.read(value),"code");
+  assert.equal(basic.read("-alias"),"-alias");
+  assert.equal(basic.next("-alias","price"),"price");
+  assert.equal(basic.next("quantity","actual"),"code");
+  assert.equal(new Set(full.options.map(([key])=>key)).size,18);
+  console.log("PASS private book sort uses only visible fields and reverses both numeric and text columns");
+}
 {
   const applied={kind:"sale",party:"S-1",sku:"A",qty:"3",price:"1200"};
   const input={...applied,tax:"360",memo:"납품",manualStock:"WH"};
@@ -1363,6 +1381,8 @@ import {voucherProducts,privateItemOrder,privateItemDefaults,privateBatchQuotes,
   assert.equal(order("price"),"bca");
   assert.equal(order("-quantity"),"abc");
   assert.equal(order("unit"),"acb");
+  assert.equal(order("-unit"),"bac");
+  assert.equal(order("-code"),"cab");
   assert.equal(order("-available"),"bac");
   assert.equal(order("actual"),"bac");
   assert.equal(order("-actual"),"abc");

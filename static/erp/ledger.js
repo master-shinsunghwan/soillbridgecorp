@@ -1761,6 +1761,16 @@ export function batchItemReference(db,scope){
   return ref?.qty&&ref.price?ref:null;
 }
 
+export function privateItemSort(brand,inventory){
+  const columns=[["code","품목코드"],["name","품목명"],["alias","전용 별칭"],
+    ...(brand?[["brand","브랜드명"]]:[]),["unit","단위"],["quantity","기준수량",true],["price","기준단가",true],
+    ...(inventory?[["actual","실재고",true],["available","판매가능",true]]:[])];
+  const options=columns.flatMap(([key,label,numeric])=>[
+    [key,label+(numeric?" 낮은순":" 오름차순")],["-"+key,label+(numeric?" 높은순":" 내림차순")]]);
+  const read=value=>options.some(([key])=>key===value)?value:"code";
+  return {columns,options,read,next:(current,key)=>read(current===key?"-"+key:key)};
+}
+
 export function privateItemOrder(products,brands,stock,field="code"){
   const desc=field.startsWith("-"),key=desc?field.slice(1):field;
   function value(row,sku){
@@ -1807,25 +1817,38 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     const sum=stock.get(row.code)||[0n,0n];
     stock.set(row.code,[sum[0]+BigInt(row.actual),sum[1]+BigInt(row.available)]);
   }
+  const sort=privateItemSort(brands.size>0,db.permissions.includes("erp_view"));
+  const sortKey=!pick&&db.actor?"erp.privateItem.sort."+db.actor:null;
   modal.innerHTML=`<h2>전용품목대장</h2><form class="privateFilter">
     <label>장부 구분<select name="side"><option value="sale">매출처</option><option value="purchase">매입처</option></select></label>
     <label>거래처 · 코드<select name="party"></select></label>
     <label>품목코드 · 품목명 · 별칭${brands.size?" · 브랜드":""}<input name="query" type="search" maxlength="80"></label>
     <label>상태<select name="state"><option value="active">사용 중</option><option value="all">전체</option><option value="stopped">사용 중지</option></select></label>
     ${pick?"":`<label class="privateOnly"><input name="privateOnly" type="checkbox">전용품목장 사용 거래처만</label>
-      <label>정렬<select name="sortBy"><option value="code">품목코드순</option><option value="name">품목명순</option>
-        <option value="alias">별칭순</option>${brands.size?'<option value="brand">브랜드순</option>':""}
-        <option value="unit">단위순</option>
-        ${[["quantity","기준수량"],["price","기준단가"],...(db.permissions.includes("erp_view")?
-          [["actual","실재고"],["available","판매가능"]]:[])].map(([key,name])=>
-          `<option value="${key}">${name} 낮은순</option><option value="-${key}">${name} 높은순</option>`).join("")}
-        </select></label><button type="button" data-reset-private-sort>정렬 초기화</button>`}
+      <label>정렬<select name="sortBy">${opts(sort.options,"code")}</select></label>
+      <button type="button" data-reset-private-sort>정렬 초기화</button>`}
     ${write?'<button type="button" data-renew>전용품목 갱신</button><button type="button" class="primary" data-new>품목 추가</button><button type="button" data-print-private>인쇄</button>':""}
     ${write?'<button type="button" data-copy-private>전용품목장 복사</button>':""}
     <button type="button" data-close>닫기</button></form>
     <div class="privateState" hidden><span></span>${write?'<button type="button" data-switch></button><button type="button" data-switch-back hidden>취소</button>':""}</div>
     <p role="status"></p><section></section><form class="privateEdit" hidden></form>`;
   const filter=modal.querySelector(".privateFilter"),f=filter.elements;
+  if(sortKey){
+    try{f.sortBy.value=sort.read(localStorage.getItem(sortKey));}catch{}
+  }
+  function saveSort(value){
+    f.sortBy.value=sort.read(value);
+    let stored=false;
+    try{
+      if(sortKey){
+        if(f.sortBy.value==="code")localStorage.removeItem(sortKey);
+        else localStorage.setItem(sortKey,f.sortBy.value);
+        stored=true;
+      }
+    }catch{}
+    draw();
+    status.textContent+=stored?"":" · 이번 창에만 정렬 적용";
+  }
   const mode=searchMode(db.actor,draw);
   f.state.parentElement.after(mode);
   const editor=modal.querySelector(".privateEdit"),status=modal.querySelector("[role=status]");
@@ -1979,12 +2002,29 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     }
     if(!result.length)return;
     const table=document.createElement("table");
-    const headers=["품목코드","품목명","전용 별칭",...(brands.size?["브랜드명"]:[]),"단위","기준수량","기준단가",
-      ...(db.permissions.includes("erp_view")?["실재고","판매가능"]:[]),...(multi?[]:["상태","최근 변경 (한국)"]),...(write?["관리"]:pick?["적용"]:[])];
+    const headers=[...sort.columns.map(([,label])=>label),...(multi?[]:["상태","최근 변경 (한국)"]),
+      ...(write?["관리"]:pick?["적용"]:[])];
     const head=table.createTHead().insertRow(),body=table.createTBody();
-    for(const label of headers){
+    for(const [index,label] of headers.entries()){
       const th=document.createElement("th");
-      th.textContent=label;
+      th.scope="col";
+      const key=sort.columns[index]?.[0];
+      if(key&&f.sortBy){
+        const direction=f.sortBy.value===key?"ascending":f.sortBy.value==="-"+key?"descending":"";
+        if(direction)th.setAttribute("aria-sort",direction);
+        const button=document.createElement("button");
+        button.type="button";
+        button.dataset.privateSort=key;
+        button.textContent=label;
+        button.title=label+(direction==="ascending"?" 내림차순":" 오름차순");
+        button.onclick=()=>{
+          const left=list.scrollLeft;
+          saveSort(sort.next(f.sortBy.value,key));
+          list.scrollLeft=left;
+          list.querySelector(`[data-private-sort="${key}"]`)?.focus({preventScroll:true});
+        };
+        th.append(button);
+      }else th.textContent=label;
       head.append(th);
     }
     for(const row of result){
@@ -2136,13 +2176,11 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     load();
     (original?e.alias:e.sku).focus();
   }
-  if(f.sortBy)filter.querySelector("[data-reset-private-sort]").onclick=()=>{
-    f.sortBy.value="code";
-    draw();
-  };
+  if(f.sortBy)filter.querySelector("[data-reset-private-sort]").onclick=()=>saveSort("code");
   filter.onsubmit=e=>e.preventDefault();
   filter.oninput=event=>{
     if(event.target===mode)return;
+    if(event.target===f.sortBy)return saveSort(f.sortBy.value);
     if(event.target===f.side)setParties("");
     if(event.target===f.privateOnly)setParties(f.party.value);
     draw();
