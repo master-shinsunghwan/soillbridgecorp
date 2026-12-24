@@ -38,6 +38,34 @@ export function tradeNumberKey(e){
   if(/^[1-6]$/.test(e.key))return numberedTrades[Number(e.key)-1];
 }
 
+// The journal's F5 path is temporary. Ordinary browser Tab navigation stays
+// available when users enter the sidebar by mouse or keyboard on their own.
+export function journalPanelStep(e,inSearch,changed){
+  if(!plainTradeKey(e))return;
+  if(e.key==="F5")return "list";
+  if(e.key==="Tab")return inSearch?(changed?"find":"list"):"search";
+}
+
+export function focusJournalTree(){
+  const search=$("treeSearch"),initial=search.value;
+  function visit(control){
+    control.focus();
+    if(document.activeElement!==control)return;
+    const move=e=>{
+      const step=journalPanelStep(e,control===search,search.value!==initial&&!!search.value.trim());
+      if(!step||!$("dayList")||!matchMedia("(min-width:761px)").matches)return;
+      e.preventDefault();
+      e.stopPropagation();
+      if(step==="search")visit(search);
+      else if(step==="find")$("treeFindBook").click();
+      else ($("dayList").querySelector("tr.selected")||$("daySearch")).focus();
+    };
+    control.addEventListener("keydown",move);
+    control.addEventListener("blur",()=>control.removeEventListener("keydown",move),{once:true});
+  }
+  visit($("tree").querySelector("button.active:not([hidden])")||search);
+}
+
 // Bind to just the visible trade buttons. Favorite slots and amount fields
 // in the same dialog must keep all their numeric input.
 export function bindTradeNumbers(buttons){
@@ -3080,7 +3108,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(button)enterTrade(button.dataset.kind);
     };
   }
-  $("tree").querySelector("button.active")?.setAttribute("title","F5 목록과 왼쪽 메뉴 전환 · Insert 선택 행으로 이동");
+  $("tree").querySelector("button.active")?.setAttribute("title","목록에서 F5 후 Tab으로 장부 검색 · Insert 선택 행으로 이동");
   $("dayOrder").value=v.order||"";
   $("dayOrder").onchange=e=>{v.order=e.target.value;v.scroll=0;display();};
   const checked=new Set();

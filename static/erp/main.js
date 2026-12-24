@@ -1,6 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefaults,slipMemos} from "./ledger.js";
-import {menus,tree,daybook,journalActionKey,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
+import {menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
@@ -2102,12 +2102,12 @@ document.addEventListener("keydown",e=>{
       $("dayCheckJournal")?.click();
       return;
     }
-    if(plain&&!e.ctrlKey&&(e.key==="F5"||e.key==="Insert")&&$("dayList")&&matchMedia("(min-width:761px)").matches){
+    if(plain&&!e.ctrlKey&&!e.defaultPrevented&&e.keyCode!==229&&(e.key==="F5"||e.key==="Insert")&&$("dayList")&&matchMedia("(min-width:761px)").matches){
       const toTree=e.key==="F5"&&e.target.closest("#dayList");
-      const target=toTree?($("tree").querySelector("button.active:not([hidden])")||$("treeSearch")):
-        ($("dayList").querySelector("tr.selected")||$("daySearch"));
       e.preventDefault();
-      target.focus();
+      if(e.repeat)return;
+      if(toTree)focusJournalTree();
+      else ($("dayList").querySelector("tr.selected")||$("daySearch")).focus();
       return;
     }
     if(plain&&e.ctrlKey){

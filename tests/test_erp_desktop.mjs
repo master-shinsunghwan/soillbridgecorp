@@ -1,5 +1,18 @@
 import assert from "node:assert/strict";
-import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey} from "../static/erp/desktop.js";
+import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep} from "../static/erp/desktop.js";
+
+{
+  const tab={key:"Tab"};
+  assert.equal(journalPanelStep(tab,false,false),"search");
+  assert.equal(journalPanelStep(tab,true,false),"list");
+  assert.equal(journalPanelStep(tab,true,true),"find");
+  assert.equal(journalPanelStep({key:"F5"},true,true),"list");
+  assert.equal(journalPanelStep({key:"Enter"},true,true),undefined);
+  assert.equal(journalPanelStep({...tab,keyCode:229},true,true),undefined);
+  for(const guard of ["shiftKey","ctrlKey","metaKey","altKey","defaultPrevented","isComposing","repeat"])
+    assert.equal(journalPanelStep({...tab,[guard]:true},true,true),undefined);
+  console.log("PASS journal F5 path only looks up an edited search on plain Tab");
+}
 
 {
   for(const [key,button] of [["F9","dayQuickTrade"],["F11","dayPick"],["F12","dayFindBook"],["/","daySearch"]]){
