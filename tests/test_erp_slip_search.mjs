@@ -1660,6 +1660,18 @@ import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/deskto
   console.log("PASS book and item field prefixes, aliases and multi-term searches");
 }
 {
+  const slips=[
+    ["주문 SO-DEMO · 주문행 LINE-1 · S1 · PAN","BM-001","가상 매출"],
+    ["주문 SO-DEMO · 주문행 LINE-2 · S1 · LID","BM-002","가상 매출"],
+    ["주문 SO-DEMO · 주문행 LINE-1 · P1 · PAN","PM-001","가상 매입"]
+  ];
+  const find=q=>slips.filter(ledgerMatcher(q,"contains")).map(s=>s[1]);
+  assert.deepEqual(find(" line-1  s1 PAN so-demo "),["BM-001"]);
+  assert.deepEqual(find("S1 LINE-2 PAN"),[]);
+  assert.deepEqual(find("가상 매입 line-1 PM-001"),["PM-001"]);
+  console.log("PASS all original voucher search terms must match one row, not separate order lines or books");
+}
+{
   const before=["100","200","300","400","500","600","700",""];
   const result=gradeChanges("1000",["10","0","","-60","-100","0","  ","1.25"],before);
   assert.deepEqual(result.changes,[{index:0,before:"100",after:"1100"},{index:4,before:"500",after:"0"},

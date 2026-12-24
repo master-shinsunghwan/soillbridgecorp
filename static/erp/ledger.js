@@ -5508,15 +5508,16 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const candidates=originals.map(e=>{
       const label=[e.trade_date,voucherNumber(e),e.party,e.party_code,products.get(e.sku_id)||e.memo,
         room(e),pendingLabel(e),source(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ");
-      return {option:[e.id,label],search:[label,e.reference,e.memo].join(" · ").toLowerCase(),available:eligible(e)};
+      return {option:[e.id,label],search:[label,e.reference,e.memo],available:eligible(e)};
     });
     showOriginals({op:"pickOriginal",quickDay},kinds[kind]+" · 원전표 선택",(f,info)=>{
-      const q=f.lookup.value.trim().toLowerCase();
-      const matches=candidates.filter(c=>c.search.includes(q));
+      const match=ledgerMatcher(f.lookup.value,"contains");
+      const matches=candidates.filter(c=>match(c.search));
       const options=matches.filter(c=>c.available).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(options,f.original.value||selected?.id);
       const current=entries.get(f.original.value);
-      info.textContent=current?.movement_id?[source(current),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
+      info.textContent=current?[current.party_code,voucherNumber(current),products.get(current.sku_id)||current.memo,
+        source(current),room(current),pendingLabel(current),"원전표 합계 "+money(current.gross)+"원"].filter(Boolean).join(" · "):
         "반품 가능 "+options.length+"건 · "+(matches.length>options.length?lack:"완납 전표도 선택할 수 있습니다.");
     });
   }
@@ -5524,9 +5525,16 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     payload=request;
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
-      select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>';
-    const f=form.elements,info=$("originalInfo");
-    form.oninput=()=>update(f,info);
+      '<small>여러 검색어는 공백으로 구분하세요. 한 전표에 모두 포함된 건만 표시합니다.</small>'+
+      select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>'+
+      '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>';
+    const f=form.elements,info=$("originalInfo"),history=$("originalHistory");
+    form.oninput=()=>{
+      update(f,info);
+      const original=entries.get(f.original.value);
+      history.hidden=history.disabled=!original;
+      history.dataset.reviewHistory=original?.id||"";
+    };
     form.oninput();
     $("moneySubmit").textContent="다음";
     bindDraftControls(false);
