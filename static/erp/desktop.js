@@ -1123,6 +1123,13 @@ export function rankPreview(sku,cost,count=8,editor=null,settings=null){
   (base.value?rows[0].querySelector("input"):base).focus();
 }
 
+export function productBrandMatch(brand,filter){
+  if(!filter)return true;
+  const name=(brand??"").trim();
+  if(filter==="assigned")return !!name;
+  if(filter==="empty")return !name;
+  return !!name&&filter==="brand:"+name;
+}
 export function productPrintMatch(record,code,name){
   const norm=text=>String(text??"").normalize("NFC").trim().toLowerCase();
   return norm(record.code).includes(norm(code))&&norm(record.name).includes(norm(name));
@@ -1153,6 +1160,8 @@ export function productPrint(db,records,view={}){
   const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
   const previous=view.productPrintOptions;
   const category=view.category==="none"?"미분류":db.itemCategories?.rows.find(r=>String(r.code)===view.category)?.name;
+  const brand=view.brandFilter==="assigned"?"등록 품목":view.brandFilter==="empty"?"미등록 품목":
+    view.brandFilter?.startsWith("brand:")?"「"+view.brandFilter.slice(6)+"」":"";
   if(previous){
     f.title.value=previous.title;
     if([...f.column.options].some(o=>o.value===previous.column))f.column.value=previous.column;
@@ -1183,6 +1192,7 @@ export function productPrint(db,records,view={}){
     body.querySelector("p").textContent=db.asOf.slice(0,16).replace("T"," ")+" 기준 · "+count+"개 품목·창고"+
       (f.filterCode.value.trim()||f.filterName.value.trim()?" · 검색 결과 중 선택한 행만 출력":"")+
       (category?" · 품목분류 "+category:"")+
+      (brand?" · 브랜드 "+brand:"")+
       (f.printItemType.value?" · 품목구분 "+f.printItemType.selectedOptions[0].text:"")+
       (excluded&&f.excludeReport.checked?" · 미출력 제외 "+excluded+"건":"")+
       (f.column.value==="base"?" · 품목대장 기준 매입단가 (미등록은 공란)":

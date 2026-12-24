@@ -1,5 +1,18 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {productBrandMatch} from "../static/erp/desktop.js";
+{
+  assert.ok(productBrandMatch("무이",""));
+  assert.ok(productBrandMatch(undefined,"empty"));
+  assert.ok(productBrandMatch("   ","empty"));
+  assert.ok(!productBrandMatch(null,"assigned"));
+  assert.ok(productBrandMatch("무이 플러스","assigned"));
+  assert.ok(productBrandMatch(" 무이 ","brand:무이"));
+  assert.ok(!productBrandMatch("무이 플러스","brand:무이"));
+  assert.ok(!productBrandMatch("empty","empty"));
+  assert.ok(productBrandMatch("empty","brand:empty"));
+  console.log("PASS exact brand filter and unassigned items");
+}
 import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js";
 {
   const base=Object.freeze([0,1,2,3]);

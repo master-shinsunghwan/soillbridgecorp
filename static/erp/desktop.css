@@ -31,6 +31,7 @@
 #dayList tr.selected td{background:var(--leaf);color:white}
 #tree button[hidden]{display:none}
 #commands #movePartner{min-width:0;max-width:min(240px,100%)}
+#commands #productBrand{min-width:0;max-width:min(200px,100%)}
 #list th[draggable="true"]{cursor:grab}
 #list th.columnLocked{box-shadow:inset 0 -3px var(--green);cursor:context-menu}
 #moveLayoutDialog :is(h2,p){margin:14px 18px;line-height:1.5}
