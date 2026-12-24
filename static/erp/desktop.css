@@ -1123,6 +1123,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #slipPrivate [role=alert]:empty{display:none}
 #slipPrivate [role=alert]{color:var(--alert)}
 #slipPrivate .buttons{flex-wrap:wrap}
+[data-applied-private]{color:var(--green);overflow-wrap:anywhere}
+@media print{[data-applied-private]{display:none!important}}
 #bookFavorites{width:min(560px,96vw)}
 #bookFavorites .bookSlots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:12px}
 #bookFavorites .bookSlots button{display:grid;gap:3px;text-align:left;min-height:58px;padding:8px 10px;white-space:normal;overflow-wrap:anywhere}

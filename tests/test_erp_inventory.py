@@ -3204,7 +3204,7 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 self.entry("sale",False,**dict(terms,**mismatch))
         voucher = self.entry("sale",**terms)
-        new = dict(data,revision=1,price=1250)
+        new = dict(data,revision=1,price=1250,alias="바뀐 별칭")
         self.write("private_item", **new)
         with self.assertRaises(erp.Invalid):
             self.entry("sale",False,**terms)
@@ -3220,6 +3220,12 @@ class Inventory(unittest.TestCase):
         saved = next(e for e in state["entries"] if str(e["id"]) == voucher)
         self.assertEqual(saved["gross"],3300)
         self.assertEqual(saved["private_basis"],key)
+        self.assertEqual((saved["private_alias"],saved["private_revision"]),("전용 팬",1))
+        self.assertEqual(saved["memo"], "거래 확인")
+        docs = self.document_list({"from":"2026-02-01","to":"2026-02-28","kind":"sales","party":sale})
+        self.assertEqual(docs["documents"][0]["total"],"3300")
+        for name in ("전용 팬","바뀐 별칭"):
+            self.assertNotIn(name, str(docs))
         self.write("private_item", **dict(new,revision=3))
         self.quantity(100,0,0,100)
 
@@ -3416,6 +3422,36 @@ class Inventory(unittest.TestCase):
         for field in ("entries", "activity"):
             self.assertEqual(before[field], after[field])
         self.quantity(97, 0, 0, 97)
+
+    def test_private_item_uses_only_the_selected_voucher_line(self):
+        self.write("party", code=self.code+"P", name=self.code, tradeSide="purchase")
+        party = str(next(p["id"] for p in self.state()["parties"] if p["name"] == self.code))
+        self.write("sku", code=self.code+"L", name="뚜껑", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        pan, lid = skus[self.code.upper()], skus[self.code.upper()+"L"]
+        extra = dict(sku=lid, qty=2, price=500, tax=100, memo="뚜껑")
+        head = self.entry("purchase", False, sku=pan, party=party, qty=3, price=1200, tax=360,
+                          oneVoucher=True, extraItems=[extra], manualStock=self.stock)
+        def lines():
+            return sorted((e for e in self.ledger_state()["entries"] if e["manual_group"] == head),
+                          key=lambda e:e["voucher_line"])
+        first, second = lines()
+        child = str(second["id"])
+        rule = dict(fromSlip=child, party=party, sku=lid, side="purchase", active=True,
+                    alias="전용 뚜껑", revision=0, qty=2, price=500)
+        with self.assertRaises(erp.Invalid):
+            self.write("private_item", **rule)
+        self.write("post", manualGroup=head, manualTotal=5060, manualLines=[dict(id=head),dict(id=child)])
+        self.assertTrue(all(e["private_item_source"] for e in lines()))
+        for bad in (dict(fromSlip=head), dict(sku=pan), dict(price=2530)):
+            with self.assertRaises(erp.Invalid):
+                self.write("private_item", **(rule | bad))
+        before = lines()
+        self.write("private_item", **rule)
+        registered = [e for e in self.ledger_state()["privateItems"] if str(e["party_id"]) == party]
+        self.assertEqual([(str(r["sku_id"]),r["quantity"],r["price"]) for r in registered],[(lid,2,500)])
+        self.assertEqual(before, lines())
+        self.quantity(103,0,0,103)
 
     def test_private_item_race(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))

@@ -1842,6 +1842,25 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
 }
 
 import {privateSlipAction,privatePriceComparison} from "../static/erp/ledger.js";
+import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
+{
+  const lines=[{id:"a",reference:"B-1"},{id:"b",reference:"B-1-02"}];
+  const search=(id,q)=>matchingSlipLine({displayLines:lines},id,e=>e.reference.includes(q));
+  assert.equal(search("b","B-1"),lines[1]);
+  assert.equal(search("a","02"),lines[1]);
+  assert.equal(search("c","B-1"),lines[0]);
+  assert.equal(search("b","B-2"),undefined);
+  console.log("PASS selected member survives a shared reference search while narrower hits still navigate");
+}
+{
+  const applied={private_basis:"old",private_alias:"기존 매입처 별칭",private_revision:2,
+    quantity:3,price:1000,tax:300,gross:3300,memo:"정상 거래"};
+  assert.equal(appliedPrivateName(applied),"기존 매입처 별칭 · 2차");
+  for(const missing of ["private_basis","private_alias","private_revision"])
+    assert.equal(appliedPrivateName({...applied,[missing]:null}),"");
+  assert.doesNotMatch(slipLineTable(applied,{name:"팬",unit:"개"}),/매입처 별칭/);
+  console.log("PASS applied party item name stays separate from trade memo and printed line table");
+}
 {
   const trade={id:"e",state:"posted",factor:1,kind:"sale",party_id:"ps",sku_id:"a",quantity:3,
     price:1200,tax:360,gross:3960,private_item_source:true};
@@ -1849,6 +1868,8 @@ import {privateSlipAction,privatePriceComparison} from "../static/erp/ledger.js"
     finance:{products:[{id:"a",code:"A",name:"팬",unit:"개"}],privateBooks:[],privateItems:[]}};
   const action=(overrides={})=>privateSlipAction(db,{...trade,...overrides});
   assert.equal(typeof action(),"function");
+  assert.equal(action({displayLines:[trade]}),null);
+  assert.equal(typeof action({voucher_ref:"P-1",voucher_count:2,voucher_line:"2"}),"function");
   assert.equal(typeof action({kind:"purchase",party_id:"pp"}),"function");
   for(const bad of [{state:"draft"},{factor:-1},{reversal_id:"x"},{movement_id:"x"},{balju_link:"x"},
     {balju_line:"x"},{private_item_source:false},{private_item_source:undefined},{kind:"sale_return"},

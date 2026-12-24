@@ -519,6 +519,13 @@ export function voucherNumber(r){
 
 // These rows exist only in the list. Decisions, history, print and copying always use original IDs.
 export const rowLines=r=>r?.displayLines||(r?[r]:[]);
+// More than one line may match the same voucher number. Keep the selected line
+// across a refresh, but switch to a different line when only it matches.
+export function matchingSlipLine(row,selected,match){
+  const lines=rowLines(row);
+  const current=selected&&lines.find(e=>e.id===selected);
+  return current&&match(current)?current:lines.find(match);
+}
 export const rowContains=(r,id,factor)=>r.factor===factor&&rowLines(r).some(e=>e.id===id);
 export function voucherListRows(source,ledger=false){
   const buckets=new Map(),byRow=new Map();
@@ -2977,8 +2984,21 @@ export function slipLineTable(r,product,voucher=null,products=null){
       <td class="num">${subtotal(tax)}</td><td></td></tr></tfoot>`:"<tbody></tbody>");
 }
 
+// Keep the applied revision in the internal UI, separate from printable item names and memos.
+export function appliedPrivateName(r){
+  if(!r?.private_basis||!r.private_alias||!(r.private_revision>0))return "";
+  return r.private_alias+" · "+r.private_revision+"차";
+}
+
 export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,products=null){
   if(!r||r.book_id||r.credit_source_id)return;
+  const applied=appliedPrivateName(r);
+  if(applied){
+    const mark=document.createElement("span");
+    mark.dataset.appliedPrivate="";
+    mark.textContent=(voucher?"선택 품목 · ":"")+"적용한 전용 별칭　"+applied;
+    root.querySelector(".finlines,.lineTotal")?.prepend(mark);
+  }
   if(voucher&&onSelect){
     for(const row of root.querySelectorAll("tr[data-line-id]")){
       row.onclick=()=>onSelect(row.dataset.lineId);
@@ -3284,7 +3304,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(!matchesColumns(cells,v.filters))return false;
       if(!q)return true;
       const includes=s=>String(s||"").toLowerCase().includes(q);
-      const hit=rowLines(r).find(e=>[e.reference,e.memo,priorityText(e),proofText(e),e.target,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
+      const hit=matchingSlipLine(r,v.id,e=>[e.reference,e.memo,priorityText(e),proofText(e),e.target,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
       if(hit)hits.set(r,hit.id);
       return !!hit||cells.some(includes);
     }),v.order);

@@ -704,8 +704,9 @@ PRIVATE_ITEM_SOURCE = """(
     AND p.trade_side=e.kind AND e.sku_id IS NOT NULL AND e.cost_type IS NULL
     AND e.quantity>0 AND e.price>0 AND e.movement_id IS NULL AND e.bank_ref IS NULL
     AND e.balju_line IS NULL AND e.balju_order IS NULL AND e.balju_link IS NULL
-    AND a.operation='draft' AND a.payload->>'op'='draft'
-    AND NOT (a.payload ?| ARRAY['extraItems','manualItem','quickEntry','privateBasis','bookingBatch','baljuLine'])
+    AND a.operation='draft' AND (a.payload->>'op'='draft'
+      OR (a.payload ? 'manualItem' AND a.payload ? 'groupRequest'))
+    AND NOT (a.payload ?| ARRAY['quickEntry','privateBasis','bookingBatch','baljuLine'])
     ) IS TRUE"""
 
 
@@ -1982,6 +1983,7 @@ def read(db):
                CASE WHEN a.operation='draft' THEN a.payload->>'slipPriority' END AS slip_priority,
                CASE WHEN a.operation='draft' THEN (a.payload->>'noProof')::boolean END AS no_proof,
                CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
+               applied.alias AS private_alias, applied.revision AS private_revision,
                CASE WHEN a.operation='draft' THEN a.payload->'slipCategory' END AS category_version,
                CASE WHEN a.operation='draft' AND e.kind IN ('sale','purchase')
                     THEN a.payload->'paymentPlan' END AS payment_plan,
@@ -2006,6 +2008,9 @@ def read(db):
         LEFT JOIN erp.ledger_entry t ON t.id=e.target_id
         LEFT JOIN paid ON paid.target_id=e.id
         JOIN erp.action a ON a.id=e.id
+        LEFT JOIN erp.private_item applied ON a.operation='draft'
+            AND applied.id::text=a.payload->>'privateBasis'
+            AND applied.party_id=e.party_id AND applied.side=e.kind AND applied.sku_id=e.sku_id
         LEFT JOIN erp.action d ON d.id=e.decision_id
         LEFT JOIN erp.action r ON r.id=e.reversal_id
         WHERE e.state<>'discarded' ORDER BY e.serial DESC""").fetchall()

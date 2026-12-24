@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
+import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -1667,7 +1667,7 @@ function copyPrivateBook(db,party,side,destination,api,refresh){
 
 // Offer a separate registration after posting. Never write terms on a trade save.
 export function privateSlipAction(db,row,api,refresh){
-  if(!row?.private_item_source||!db.permissions.includes("erp_finance_write")||
+  if(!row?.private_item_source||row.displayLines||!db.permissions.includes("erp_finance_write")||
     !copyableSlip(row,false)||!row.sku_id||!(row.quantity>0&&row.price>0))return null;
   const party=db.parties.find(p=>p.id===row.party_id&&p.trade_side===row.kind);
   const product=db.finance.products.find(p=>p.id===row.sku_id);
@@ -1686,13 +1686,13 @@ function registerSlipItem(actor,row,party,product,api,refresh){
     <form autocomplete="off">
       <section>
         <strong>${esc(partyLabel(party))}</strong>
-        <small>${esc(row.trade_date)} · ${esc(row.reference)}</small>
+        <small>${esc(row.trade_date)} · ${esc(voucherNumber(row))}</small>
         <b>${esc(product.name)} · ${esc(product.code)}</b>
         <dl>
           <dt>기준수량</dt><dd>${money(row.quantity)} ${esc(product.unit)}</dd>
           <dt>기준단가 (세액 별도)</dt><dd>${money(row.price)}원</dd>
         </dl>
-        <small>전표 공급가 ${money(row.gross-row.tax)}원 · 세액 ${money(row.tax)}원</small>
+        <small>${row.voucher_ref?"선택 품목":"전표"} 공급가 ${money(row.gross-row.tax)}원 · 세액 ${money(row.tax)}원</small>
         ${field("alias","전용 별칭","text",product.name,80)}
         <small>이 거래처의 전용품목대장에만 추가합니다. 기존 전표와 재고는 그대로 유지됩니다.</small>
         <div role="alert"></div>
@@ -4897,7 +4897,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
-      const found=rowLines(r).find(e=>[e.reference,voucherNumber(e),e.memo,e.slip_note,priorityText(e),proofText(e),e.party,e.book,
+      const found=matchingSlipLine(r,view.id,e=>[e.reference,voucherNumber(e),e.memo,e.slip_note,priorityText(e),proofText(e),e.party,e.book,
         e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),products.get(e.sku_id)]
         .some(v=>v?.toLowerCase().includes(q)));
       if(found)listHits.set(r,found.id);
@@ -5022,7 +5022,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       ["품목",products.get(r.sku_id)],
       [view.drafts?"확정 시 재고":"재고",!r.book_id&&movement(r,r.factor===-1)],
       ["이전 단가",r.sku_id&&trades.includes(r.kind)&&priceInfo(previousPrice(r),r.price)],
-      ["전용품목",r.private_basis&&"초안 작성 시 전용 수량·단가 적용"],
+      ["전용품목",r.private_basis&&!appliedPrivateName(r)&&"초안 작성 시 전용 수량·단가 적용"],
       ["거래일",r.trade_date],["적요",r.memo],["거래범주",voucherLabels(r)],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
       ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
       ["공급가 계산",!r.book_id&&!r.credit_source_id&&money(r.quantity)+" × "+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
@@ -5504,6 +5504,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(quote||r.private_basis){
       const current=quote?esc(quote.alias)+" · "+money(quote.quantity)+" × "+money(quote.price)+"원":"사용 중지";
       const changed=r.private_basis&&r.private_basis!==quote?.id;
+      if(changed&&appliedPrivateName(r))html+='<p class="priceNote" data-applied-private>초안에 적용한 전용 별칭　'+
+        esc(appliedPrivateName(r))+'</p>';
       const comparison=!r.balju_line&&!r.balju_link&&!r.movement_id&&privatePriceComparison(quote,r.price,r.quantity);
       html+='<p class="'+(changed?"baljuWarning":"priceNote")+'">현재 전용품목　'+current+
         (changed?"<br>초안 작성 후 조건이 바뀌었습니다. 확정하면 초안의 금액을 그대로 반영합니다.":
