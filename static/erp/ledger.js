@@ -6009,6 +6009,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       f.reference.title=source?"Enter로 입력 내용 확인":"Enter로 초안 저장 버튼으로 이동";
       for(const field of [f.qty,f.price,f.tax,f.memo,f.reference,f.separateReason]){
         if(field)field.enterKeyHint="next";
+        if(field?.type==="number")field.inputMode="numeric";
       }
       if(!quickDay)f.date.onkeydown=e=>{
         if(e.key!=="Enter")return;
@@ -6080,7 +6081,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(!dialog.open||f.sku.disabled||!products.has(id))return;
         f.sku.value=id;
         form.oninput();
-        f.sku.focus();
+        // Only an explicit catalog choice advances a full slip. Quick entry
+        // puts the memo before quantity and keeps its own navigation order.
+        if(quickDay||f.qty.disabled||f.qty.readOnly)f.sku.focus();
+        else focusSlipField(f.qty);
       },db,null,traded,{initialQuery});
     }
     if(findItem)findItem.onclick=()=>findCatalog();
@@ -6420,7 +6424,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   function clearQuickFocus(){selectedNumber=arrowTarget=null;}
   for(const event of ["focusout","pointerdown","input","compositionstart"])
     form.addEventListener(event,clearQuickFocus);
-  function focusQuickField(field){
+  function focusSlipField(field){
     field.focus();
     if(field.type==="number"&&document.activeElement===field){
       field.select();
@@ -6440,7 +6444,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(next){
         e.preventDefault();
         if(!writing&&next!=="stay"){
-          focusQuickField(form.elements[next]);
+          focusSlipField(form.elements[next]);
           arrowTarget=form.elements[next];
         }
         return;
@@ -6462,7 +6466,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(!e.target.reportValidity())return;
         if(step==="review"){
           if(form.reportValidity()&&(!batch||batch.review())&&(!checkTotal||checkTotal(true)))$("moneySubmit").focus();
-        }else focusQuickField(f[step]);
+        }else focusSlipField(f[step]);
         return;
       }
     }
