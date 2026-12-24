@@ -570,7 +570,22 @@ import {statementPrintOptions} from "../static/erp/reports.js";
 }
 import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
-import {voucherProducts,privateItemOrder,privateItemDefaults,tradedProductScope} from "../static/erp/ledger.js";
+import {voucherProducts,privateItemOrder,privateItemDefaults,privateBatchQuotes,tradedProductScope} from "../static/erp/ledger.js";
+{
+  const item={id:"active",party_id:"s",side:"sale",sku_id:"a",active:true,quantity:2,price:1000};
+  const second={...item,id:"other",sku_id:"b",quantity:3,price:600};
+  const finance={privateItems:[item,second,{...item,sku_id:"c",active:false},{...item,sku_id:"d",suspended:true},
+    {...item,party_id:"t",sku_id:"e"},{...item,side:"purchase",sku_id:"f"}]};
+  assert.deepEqual(privateBatchQuotes(finance,"s","sale",new Set(["a"])),[second]);
+  assert.deepEqual(privateBatchQuotes(finance,"s","sale"),[item,second]);
+  assert.deepEqual(privateBatchQuotes(finance,"s","sale_return"),[]);
+  assert.deepEqual(privateBatchQuotes(finance,"","sale"),[]);
+  finance.privateBooks=[{party_id:"s",side:"sale",enabled:false}];
+  assert.deepEqual(privateBatchQuotes(finance,"s","sale"),[]);
+  assert.deepEqual(privateBatchQuotes(finance,"s","purchase").map(i=>i.sku_id),["f"]);
+  assert.deepEqual(privateBatchQuotes(finance,"t","sale").map(i=>i.sku_id),["e"]);
+  console.log("PASS private multi-select restricts rows to this active book, direction and unused SKUs");
+}
 {
   const book={party_id:"S",side:"sale",enabled:false,revision:3};
   const line={party_id:"S",kind:"sale",sku_id:"X",quantity:1,state:"posted"};

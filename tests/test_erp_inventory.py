@@ -3020,6 +3020,51 @@ class Inventory(unittest.TestCase):
         self.write("private_item", **dict(new,revision=3))
         self.quantity(100,0,0,100)
 
+    def test_manual_batch_private_terms_checked_for_each_item(self):
+        self.write("sku", code=self.code+"B", name="뚜껑", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        sku, lid = skus[self.code.upper()], skus[self.code.upper()+"B"]
+        self.write("party", name=self.code+"매출처", code=self.code+"X", tradeSide="sale")
+        other = str(next(p["id"] for p in self.state()["parties"] if p["code"]==self.code.upper()+"X"))
+        def quote(product, **values):
+            basis = str(uuid4())
+            rule = dict(party=self.part, side="sale", sku=product, revision=0, alias="테스트",
+                        qty=2, price=1000, active=True)
+            self.write("private_item", request=basis, **dict(rule, **values))
+            return basis
+        head, old = quote(sku), quote(lid)
+        opposite = quote(lid, side="purchase")
+        foreign = quote(lid, party=other)
+        new = quote(lid, revision=1, price=1200)
+        ref = str(uuid4())
+        second = dict(sku=lid, qty=2, price=1000, tax=200, memo="뚜껑", privateBasis=old)
+        data = dict(kind="sale", party=self.part, sku=sku, qty=2, price=1000, tax=200,
+                    memo="팬", privateBasis=head, manualStock=self.stock, date="2026-02-01",
+                    request=ref, reference=ref, oneVoucher=True)
+        def rows():
+            return sorted((r for r in self.ledger_state()["entries"] if r["reference"].startswith(ref)),
+                          key=lambda r:r["reference"])
+        for basis in (old, opposite, foreign, head, new):
+            with self.assertRaisesRegex(erp.Invalid, "2번째 품목.*전용품목"):
+                self.write("draft", **data, extraItems=[dict(second, privateBasis=basis)])
+            self.assertEqual(rows(), [])
+        self.quantity(100,0,0,100)
+        changed = dict(second, price=1200, tax=240, privateBasis=new)
+        self.write("private_book", party=self.part, side="sale", enabled=False, revision=0)
+        with self.assertRaisesRegex(erp.Invalid, "전용품목장"):
+            self.write("draft", **data, extraItems=[changed])
+        self.write("private_book", party=self.part, side="sale", enabled=True, revision=1)
+        self.assertEqual(self.write("draft", **data, extraItems=[changed])["count"], 2)
+        self.assertTrue(self.write("draft", **data, extraItems=[changed])["duplicate"])
+        self.assertEqual([(r["private_basis"], r["gross"], r["state"]) for r in rows()],
+                         [(head,2200,"draft"), (new,2640,"draft")])
+        self.quantity(100,0,0,100)
+        quote(lid, revision=2, price=1200, active=False)
+        with self.assertRaisesRegex(erp.Invalid, "2번째 품목.*전용품목"):
+            self.write("draft", **dict(data, request=str(uuid4()), reference=ref+"X"), extraItems=[changed])
+        self.assertEqual(len(rows()), 2)
+        self.quantity(100,0,0,100)
+
     def test_private_copy(self):
         for side in ("purchase", "sale"):
             self.write("party", code=self.code+side, name=self.code, tradeSide=side)
