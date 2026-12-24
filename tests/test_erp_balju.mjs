@@ -1,6 +1,27 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {candidateStock} from "../static/erp/stock.js";
+import {candidateStock,setBalance,setEntries} from "../static/erp/stock.js";
+
+{
+  const order={component_id:"x",component_lots:4,quantity:8,remaining:4,shipped:4,returned:0};
+  const second={...order,quantity:12,remaining:5,shipped:7,returned:2};
+  const plan=setBalance([order,second,{...order,component_id:"other",remaining:0}],order);
+  assert.equal(plan.open,1);
+  assert.equal(plan.back,1);
+  assert.deepEqual(plan.parts.map(r=>r.per),[2,3]);
+  assert.equal(setBalance([order,{...second,quantity:11}],order),null);
+  console.log("PASS partial component movements cap whole-set shipping and returns at the limiting item");
+  const data={permissions:["erp_view","erp_finance_view"],fulfilment:[
+    {reservation_id:"r",action_id:"s",operation:"ship"},{reservation_id:"r",action_id:"c",operation:"return"},
+    {reservation_id:"other",action_id:"x",operation:"ship"}],finance:{entries:[
+      {kind:"sale",state:"posted",movement_id:"s"},{kind:"sale_return",state:"draft",movement_id:"c"},
+      {kind:"sale",state:"draft",movement_id:"x"},{kind:"sale",state:"posted",movement_id:"s",reversal_id:"y"},
+      {kind:"sale_return",state:"discarded",movement_id:"c"}]}};
+  const grouped={parts:[{row:{id:"r"}}]};
+  assert.deepEqual(setEntries(data,grouped).map(x=>x.entry.kind),["sale","sale_return"]);
+  assert.deepEqual(setEntries({...data,permissions:["erp_view"]},grouped),[]);
+  console.log("PASS linked sales and credits scoped to set, permissions and live documents");
+}
 
 {
   const stock=[{id:"k",code:"SET",warehouse:"서울",available:0},{id:"a",code:"A",warehouse:"서울",available:10},

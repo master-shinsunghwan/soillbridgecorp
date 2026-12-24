@@ -30,6 +30,7 @@ OPERATIONS = {
     "party": "erp_manage", "sku": "erp_manage", "receive": "erp_manage",
     "approve": "erp_manage", "release": "erp_manage", "reserve": "erp_manage",
     "component_recipe": "erp_manage", "reserve_components": "erp_manage",
+    "fulfil_components": "erp_manage",
     "cancel": "erp_manage", "ship": "erp_manage", "return": "erp_manage",
     "inspect": "erp_manage", "hold": "erp_hold", "transfer": "erp_manage",
     "loss": "erp_manage", "dispose": "erp_manage",
@@ -179,16 +180,7 @@ def snapshot(db, permissions=("erp_view",)):
             CASE WHEN %s THEN i.purchase_price END AS purchase_price
             FROM erp.item_profile i JOIN erp.sku s ON s.id=i.sku_id JOIN erp.action a ON a.id=i.id
             ORDER BY i.sku_id,i.revision DESC""", ("erp_finance_view" in permissions,)*3).fetchall(),
-        "orders": db.execute("""
-            SELECT r.*,p.name AS party,kit.note AS component_note FROM erp.reservation r
-            JOIN erp.party p ON p.id=r.party_id
-            LEFT JOIN (
-                SELECT m.reservation_id,m.note FROM erp.stock_move m
-                JOIN erp.action a ON a.id=m.action_id AND a.operation='reserve'
-                JOIN erp.action parent ON parent.operation='reserve_components'
-                    AND parent.id::text=a.payload->>'componentOrder'
-            ) kit ON kit.reservation_id=r.id
-            ORDER BY r.created_at DESC""").fetchall(),
+        "orders": workhub_stock.order_rows(db),
         "moves": db.execute(f"""
             SELECT m.*,a.actor,a.operation,a.created_at,p.name AS party,p.code AS party_code,
                    {workhub_stock.UNLINKED_TRANSFER_IN} AS unlinked_transfer_in,
@@ -203,9 +195,13 @@ def snapshot(db, permissions=("erp_view",)):
     }
 
 
-def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True, component_holds=None):
+def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True, component_holds=None,
+           component_parent=None):
     from psycopg.types.json import Jsonb
     op = data["op"]
+    if op == "reserve" and "componentOrder" in data and (
+            component_parent is None or data["componentOrder"] != str(component_parent)):
+        raise Invalid("구성품 예약은 세트 주문에서 처리하세요.")
     if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in LEDGER_READ or op in (
             "closing_history","reopen_period","bank_feed","bank_batch"):
         raise Invalid("지원하지 않는 업무입니다.")
@@ -249,6 +245,9 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
             from workhub_ledger import copy_prefix
             return {"duplicate": True, "prefix": copy_prefix(uid, data)}
         return {"duplicate": True}
+    if op == "fulfil_components":
+        import workhub_stock
+        return workhub_stock.fulfil_components(db, actor, uid, data)
     if op in ("component_recipe", "reserve_components"):
         import workhub_stock
         return workhub_stock.handle_components(db, actor, uid, data, source_order=source_order,

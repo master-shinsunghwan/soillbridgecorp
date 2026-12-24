@@ -835,6 +835,29 @@
 #gradeSettings [role=alert]{color:var(--red)}
 #gradeSettings [role=alert]:empty{display:none}
 #gradeSettings .buttons{position:sticky;bottom:0;background:var(--soft)}
+#setFulfilment{width:min(670px,96vw);padding:0;overflow:auto}
+#setFulfilment h2{margin:0}
+#setFulfilment>[data-parent],#setFulfilment>[data-summary]{display:block;margin:12px 16px;overflow-wrap:anywhere}
+#setFulfilment [data-parent]{font-weight:650}
+#setFulfilment [data-summary]{padding:10px;background:var(--selected);color:var(--green);font-weight:600}
+#setFulfilment form{display:block;padding:0 16px}
+#setFulfilment .setFields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#setFulfilment label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-size:13px;margin:8px 0}
+#setFulfilment .setConfirm{display:flex;align-items:center;gap:8px}
+#setFulfilment input[type=checkbox]{width:18px;height:18px;min-height:0}
+#setFulfilment section>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#setFulfilment section small{grid-column:1/-1;color:var(--muted);line-height:1.65;word-break:keep-all}
+#setFulfilment strong,#setFulfilment [role=status]{color:var(--green);font-weight:650}
+#setFulfilment [data-linked]:not(:empty){display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:10px 0;font-size:13px}
+#setFulfilment [data-linked] button{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--green)}
+#setFulfilment [role=alert]{color:var(--alert)}
+#setFulfilment [hidden],#setFulfilment [role=alert]:empty{display:none}
+#setFulfilment .buttons{position:sticky;bottom:0;margin:10px -16px 0;background:var(--soft)}
+@media(max-width:760px){
+ #setFulfilment{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:none;border-radius:0}
+ #setFulfilment :is(input,select){min-width:0;font-size:16px}
+ #setFulfilment .buttons{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+}
 #componentPreview{width:min(820px,96vw);padding:0 16px;overflow:auto}
 #componentPreview p{margin:10px 0 3px;overflow-wrap:anywhere;font-weight:600}
 #componentPreview small{color:var(--muted)}

@@ -79,8 +79,73 @@ def handle_components(db, actor, uid, data, *, source_order=None, component_hold
         mutate(db,actor,dict(op="reserve",request=str(uuid4()),stock=str(key),party=str(party),
             line=line if index==1 else f"{line}#{index}",qty=need,componentOrder=str(uid),
             hold=hold, note=f"세트 {codes[parent]} × {lots} · {index}/{len(parts)} · {line}"),
-            source_order=source_order)
+            source_order=source_order, component_parent=uid)
     return {"saved":True, "count":len(parts)}
+
+
+def order_rows(db, group=None):
+    """Link to the original reservation, even after a recipe is changed or cleared."""
+    rows = db.execute("""
+        SELECT r.*,p.name AS party,kit.note AS component_note,kit.group_id AS component_id,
+               kit.lots AS component_lots,kit.parent_stock AS component_parent,kit.line AS component_line
+        FROM erp.reservation r JOIN erp.party p ON p.id=r.party_id
+        LEFT JOIN (
+            SELECT m.reservation_id,m.note,parent.id AS group_id,parent.payload->'qty' AS lots,
+                   parent.payload->>'stock' AS parent_stock,parent.payload->>'line' AS line
+            FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id AND a.operation='reserve'
+            JOIN erp.action parent ON parent.operation='reserve_components'
+                AND parent.id::text=a.payload->>'componentOrder'
+        ) kit ON kit.reservation_id=r.id
+        WHERE (%s::uuid IS NULL OR kit.group_id=%s)
+        ORDER BY r.created_at DESC,r.id""", (group,group)).fetchall()
+    groups = {}
+    for row in rows:
+        if row["component_id"]:
+            groups.setdefault(row["component_id"],[]).append(row)
+    for parts in groups.values():
+        state = [[str(r["id"]),r["remaining"],r["shipped"],r["returned"]] for r in parts]
+        version = hashlib.sha256(json.dumps(state).encode()).hexdigest()
+        for r in parts:
+            r["component_version"] = version
+    return rows
+
+
+def fulfil_components(db, actor, uid, data):
+    from uuid import uuid4
+    from workhub_erp import mutate
+    action = data.get("action")
+    if action not in ("ship","cancel","return") or data.get("confirmed") is not True:
+        raise Invalid("세트 처리 구분과 수량을 확인하세요.")
+    lots = number(data)
+    note = text(data,"note",180,optional=action!="return")
+    group = ident(data,"group")
+    original = get(db, """SELECT a.payload, recipe.payload->'parts' AS parts
+        FROM erp.action a JOIN erp.action recipe ON recipe.operation='component_recipe'
+        AND recipe.id::text=a.payload->>'version' AND recipe.payload->>'stock'=a.payload->>'stock'
+        WHERE a.id=%s AND a.operation='reserve_components'""", (group,))
+    parts, parent = original["parts"], original["payload"]
+    # Lock every child in stock-key order before rechecking partial movements.
+    db.execute("SELECT id FROM erp.stock_key WHERE id=ANY(%s::uuid[]) ORDER BY id FOR UPDATE",
+               ([p["stock"] for p in parts],)).fetchall()
+    rows = order_rows(db, group)
+    by_stock = {str(r["stock_id"]):r for r in rows}
+    if not rows or len(parts)!=len(rows) or rows[0]["component_version"]!=data.get("version"):
+        raise Invalid("세트 예약 내역이 변경되었습니다. 다시 조회하세요.")
+    moves = []
+    for part in parts:
+        row = by_stock.get(part["stock"])
+        if (not row or row["quantity"]!=parent["qty"]*part["qty"]
+                or str(row["party_id"])!=str(ident(parent,"party"))):
+            raise Invalid("최초 세트 구성과 예약 내역이 다릅니다.")
+        limit = row["shipped"]-row["returned"] if action=="return" else row["remaining"]
+        qty = lots*part["qty"]
+        if qty>limit:
+            raise Invalid("구성품의 처리 가능 수량을 초과했습니다. 개별 처리 내역을 확인하세요.")
+        moves.append(dict(op=action,request=str(uuid4()),stock=part["stock"],order=str(row["id"]),
+                          qty=qty,note=note,componentMovement=str(uid)))
+    for move in moves:
+        mutate(db, actor, move)
+    return {"saved":True, "count":len(moves)}
 
 
 def live(db):

@@ -1,7 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
-import {componentPreview} from "./stock.js";
+import {componentPreview,componentFulfilment} from "./stock.js";
 import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -350,6 +350,11 @@ function detail(r) {
   } else if(active==="orders"){
     desc=info(`${r.line_ref}　·　${r.party}　·　${r.component_note|| (r.hold_id?"홀딩에서 전환":"일반 예약")}　·　미출고 ${r.remaining}　·　반품 가능 ${r.shipped-r.returned}`);
     if(r.balju_order)desc+=info("발주모아 주문번호 "+r.balju_order);
+    if(r.component_id){
+      const parent=stockById.get(r.component_parent);
+      desc+=info("세트 "+(parent?.name||r.component_line)+" · 최초 "+r.component_lots+"세트 · 아래 개별 버튼은 선택한 구성품에만 적용됩니다.");
+      actions+=button(can("ship")?"세트 단위 처리":"세트 현황","data-fulfil-components","primary");
+    }
     if(r.returned<r.shipped) actions+=command("return");
     if(r.remaining) actions+=command("cancel")+command("ship",true);
     if(db.fulfilment){
@@ -435,7 +440,9 @@ function draw(){
     }
     if((active==="orders"||active==="holds")&&v.moveParty&&r.party_id!==v.moveParty)return false;
     return signalMatch(r,v.signal)&&(v.transfers||!v.warehouse||!s||s.warehouse===v.warehouse)&&
-      [r.name,r.code,r.party,r.party_code,r.line_ref,r.balju_order,r.note,s?.code,s?.name,operations[r.operation],active==="parties"?tradeLabel(r):""].some(x=>x?.toLowerCase().includes(q));
+      [r.name,r.code,r.party,r.party_code,r.line_ref,r.balju_order,r.note,r.component_line,
+        stockById.get(r.component_parent)?.name,stockById.get(r.component_parent)?.code,
+        s?.code,s?.name,operations[r.operation],active==="parties"?tradeLabel(r):""].some(x=>x?.toLowerCase().includes(q));
   });
   if(active==="products"){
     const order=r=>v.sort==="brand"?profileOf(r).brand||"":r[v.sort||"code"];
@@ -1159,6 +1166,8 @@ document.addEventListener("click",e=>{
   if(d.report==="scheduled")openReports(db,api,escapeHTML);
   if(d.opening&&stockView()&&selected?.id===d.opening)return openingDialog(db,api,d.opening,refresh,escapeHTML);
   if(d.importOrders!==undefined&&active==="orders"&&can("reserve"))orderImport(db,view().warehouse,refresh);
+  if(d.fulfilComponents!==undefined&&active==="orders"&&selected?.component_id)
+    return componentFulfilment(db,selected,api,refresh,id=>{go("ledger");ledger.focusEntry(id);});
   if(d.signal!==undefined){
     const filter=view().signal===d.signal?"":d.signal;
     go(filter?["soon","recent"].includes(filter)?"holds":"stock":active,"");

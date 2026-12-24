@@ -424,6 +424,52 @@ class Inventory(unittest.TestCase):
             self.assertEqual(sum(pool.map(apply, ["loss", "dispose"])), 1)
         self.quantity(90, 0, 0, 90)
 
+    def test_group_partial_fulfilment(self):
+        self.write("party",code=self.code+"S",name="세트판매",tradeSide="sale")
+        party = str(next(p["id"] for p in self.state()["parties"] if p["code"]==(self.code+"S").upper()))
+        for suffix in ("K","B"):
+            self.write("sku",code=self.code+suffix,name=suffix,unit="개",safety=0,warehouse="본창고")
+        keys = {s["code"]:str(s["id"]) for s in self.state()["stock"]}
+        parent,other = [keys[self.code.upper()+x] for x in ("K","B")]
+        self.write("receive",stock=other,qty=12,note="입고")
+        parts = [dict(stock=self.stock,qty=2),dict(stock=other,qty=3)]
+        version = self.write("component_recipe",stock=parent,parts=parts,version="")["version"]
+        group = str(uuid4())
+        self.write("reserve_components",request=group,stock=parent,qty=4,party=party,
+                   line=self.code,version=version,confirmed=True)
+        self.write("component_recipe",stock=parent,parts=[],version=version,clear=True)
+        def rows():
+            return {str(r["stock_id"]):r for r in self.state()["orders"] if str(r["component_id"])==group}
+        def data(action,qty=1):
+            return dict(action=action,group=group,qty=qty,version=rows()[other]["component_version"],
+                        confirmed=True,note="실물 확인")
+        def apply(payload):
+            return self.write("fulfil_components",**payload)
+        original = data("ship",2)
+        for wrong in [dict(original,confirmed=False),dict(original,qty=5),dict(original,action="return")]:
+            with self.assertRaises(erp.Invalid):
+                apply(wrong)
+        with self.assertRaises(erp.Invalid):
+            self.write("reserve",stock=self.stock,party=party,line="FAKE",qty=1,componentOrder=group)
+        key = str(uuid4())
+        self.assertEqual(apply(dict(original,request=key))["count"],2)
+        self.assertTrue(apply(dict(original,request=key))["duplicate"])
+        with self.assertRaisesRegex(erp.Invalid,"변경"):
+            apply(original)
+        apply(data("cancel"))
+        apply(data("return"))
+        self.quantity(98,0,2,94)
+        before = data("ship")
+        self.write("ship",stock=other,order=str(rows()[other]["id"]),qty=1)
+        with self.assertRaisesRegex(erp.Invalid,"변경"):
+            apply(before)
+        with self.assertRaisesRegex(erp.Invalid,"초과"):
+            apply(data("ship"))
+        self.quantity(98,0,2,94)
+        final = rows()
+        self.assertEqual([(final[s]["shipped"],final[s]["remaining"],final[s]["returned"])
+                          for s in (self.stock,other)],[(4,2,2),(7,2,3)])
+
     def test_component_order_and_stock_lifecycle(self):
         self.write("party",code=self.code+"S",name="세트 매출처",tradeSide="sale")
         party = str(next(p["id"] for p in self.state()["parties"] if p["code"]==(self.code+"S").upper()))
