@@ -441,7 +441,22 @@ import {tradeDateReview,reversalArchiveNotice,nextDraftFocus} from "../static/er
   assert.equal(review("sale","2026-03-01").warning,"");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+{
+  const item={quantity:5,tax:7},used={quantity:2,tax:3,pending:2};
+  assert.equal(returnTaxIssue(item,used,"1","2"),null);
+  assert.equal(returnTaxIssue(item,used,"2","4"),null);
+  assert.equal(returnTaxIssue(item,used,"1","5").suggested,1);
+  assert.equal(returnTaxIssue(item,used,"3","3").suggested,4);
+  assert.equal(returnTaxIssue(item,used,"3","5").suggested,4);
+  assert.equal(returnTaxIssue(item,used,"3","4"),null);
+  assert.equal(returnTaxIssue(item,undefined,"5","0").suggested,7);
+  assert.equal(returnTaxIssue(item,{quantity:3,tax:7},"2","1").suggested,0);
+  assert.equal(returnTaxIssue(item,{quantity:3,tax:7},"2","0"),null);
+  for(const [qty,tax] of [["4","1"],["-1","1"],["2",""],["2","1e1"]])
+    assert.equal(returnTaxIssue(item,used,qty,tax),null);
+  console.log("PASS remaining return tax includes pending quantities, allows partial edits and requires the exact final remainder");
+}
 {
   const a={sku:"A",qty:"1",price:"600000000000",tax:"0"};
   const b={sku:"B",qty:"2",price:"199999999999",tax:"1"};

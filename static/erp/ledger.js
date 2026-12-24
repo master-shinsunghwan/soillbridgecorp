@@ -258,6 +258,21 @@ export function returnLineTax(original,used,quantity){
   return Math.min(tax,Number(rounded));
 }
 
+// The last return closes the original line, not just the selected recovery.
+// Earlier partial returns may have had a manually adjusted tax amount.
+export function returnTaxIssue(original,used,quantity,tax){
+  const suggested=returnLineTax(original,used,quantity);
+  if(suggested===""||!/^\d{1,12}$/.test(tax))return null;
+  const left=original.quantity-(used?.quantity||0),available=original.tax-(used?.tax||0);
+  if(Number(quantity)===left&&Number(tax)!==available){
+    return {suggested,message:"남은 수량을 모두 반품하려면 세액 "+money(available)+"원을 입력하세요."};
+  }
+  if(Number(tax)>available){
+    return {suggested,message:"반품 세액이 원전표의 잔여 세액 "+money(available)+"원을 초과합니다."};
+  }
+  return null;
+}
+
 // A recovery can serve several earlier shipments. Count its free units once
 // per candidate, and leave the actual assignment to the locked server check.
 export function recoveryIndex(moves,entries){
@@ -5672,7 +5687,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
       const amounts=needsBook?amountField:field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+
         amountField+field("tax","세액 (원)","number",0)+(op==="credit"?
-          '<div class="totalCheck" data-return-total role="status"><strong id="gross"></strong><small></small></div>':"");
+          '<div class="totalCheck" data-return-total role="status"><strong id="gross"></strong><small></small>'+
+          '<button type="button" data-return-tax hidden></button></div>':"");
       const zeroTax=quickDay?'<button type="button" id="zeroQuickTax" hidden>세액 0원 입력 (Enter)</button>':"";
       const total=op==="credit"?"":editable&&!needsBook?
         '<div class="lineAmounts"><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog"></button></div>':
@@ -5813,14 +5829,20 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       f.qty.value=Math.min(left,Number(f.qty.value));
       f.qty.oninput=()=>{f.tax.value=returnLineTax(r,used,f.qty.value);};
       f.qty.oninput();
-      if(!recoveries.length&&!used?.pending)f.qty.parentElement.insertAdjacentText("beforeend","잔여 "+left);
-      if(used?.pending){
-        const note=document.createElement("small");
-        note.className="priceNote";
-        note.dataset.returnPending="";
-        note.textContent="반품 "+pendingLabel(r)+" · 원전표 잔여 "+money(left)+" · 잔여 세액 "+money(r.tax-used.tax)+"원";
-        f.qty.closest("label").after(note);
-      }
+      const note=document.createElement("small");
+      note.className="priceNote";
+      if(used?.pending)note.dataset.returnPending="";
+      note.textContent=(used?.pending?"반품 "+pendingLabel(r)+" · ":"")+
+        "원전표 잔여 "+money(left)+" · 잔여 세액 "+money(r.tax-(used?.tax||0))+"원";
+      f.qty.closest("label").after(note);
+      form.querySelector("[data-return-tax]").onclick=()=>{
+        if(writing)return;
+        const issue=returnTaxIssue(r,used,f.qty.value,f.tax.value);
+        if(!issue)return;
+        f.tax.value=issue.suggested;
+        form.oninput();
+        f.tax.focus();
+      };
     }
     if(source){
       const {row,side,sku,party,company,date}=source;
@@ -6221,11 +6243,17 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const gross=(needsBook?1n:number("qty"))*number("price")+number("tax");
       const warning=validateSlipAmounts(form.elements,gross);
       if(op==="credit"){
-        const {returnMode:choice}=form.elements;
-        const valid=!warning;
+        const {returnMode:choice,qty,tax}=form.elements;
+        const panel=form.querySelector("[data-return-total]"),adjust=panel.querySelector("[data-return-tax]");
+        const issue=warning?null:returnTaxIssue(r,returned.get(r.id),qty.value,tax.value);
+        if(issue)tax.setCustomValidity(issue.message);
+        adjust.hidden=!issue;
+        if(issue)adjust.textContent="수량 기준 세액 "+money(issue.suggested)+"원 적용";
+        const valid=!warning&&!issue;
+        panel.dataset.state=valid?"ready":"invalid";
         const impact=valid?returnImpact(initial,gross,number("tax")):null;
-        $("gross").textContent=impact?.total||warning;
-        form.querySelector("[data-return-total] small").textContent=impact?.detail||"";
+        $("gross").textContent=impact?.total||issue?.message||warning;
+        panel.querySelector("small").textContent=impact?.detail||"";
         const extra=gross-BigInt(r.remaining);
         $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
         if(valid&&extra>0n){

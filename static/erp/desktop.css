@@ -1268,6 +1268,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .totalCheck [role=status]:not(:empty){margin-top:6px;line-height:1.5;font-weight:600}
 #moneyFields .totalCheck:is([data-state=invalid],[data-state=mismatch],[data-state=incomplete]) :is([role=status],summary span){color:var(--clay)}
 #moneyFields .totalCheck[data-state=match] :is([role=status],summary span){color:var(--green)}
+#moneyFields [data-return-total][data-state=invalid] #gross{color:var(--clay);font-size:15px;line-height:1.5}
+#moneyFields [data-return-tax]{margin-top:8px;color:var(--green);white-space:normal}
 :is(#manualAmounts,#dueDraft,#slipDateDigits){width:min(440px,96vw)}
 :is(#manualAmounts,#dueDraft,#slipDateDigits) .amountBody{padding:16px;line-height:1.6;overflow-wrap:anywhere}
 :is(#manualAmounts,#dueDraft,#slipDateDigits) .amountBody p{margin:0 0 8px}
