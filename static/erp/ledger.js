@@ -3037,6 +3037,25 @@ function totalCheckText(result){
   return "";
 }
 
+// Imported totals are fixed to the file's order line. The server repeats this check.
+function bindSourceTotal(form,source){
+  const panel=form.querySelector("[data-source-check]"),f=form.elements;
+  const {row,side}=source;
+  const expected=row[side].amount;
+  panel.querySelector("strong").textContent="원본 상품금액 "+money(expected)+"원";
+  panel.querySelector("small").textContent="주문 "+row.order+" · 주문행 "+row.uid;
+  const status=panel.querySelector("[role=status]");
+  return (save=false)=>{
+    const result=compareEntryTotal(expected,[{qty:f.qty.value,price:f.price.value,tax:f.tax.value}]);
+    const text=result.state==="incomplete"?"단가와 세액을 입력하면 원본과 대조합니다.":totalCheckText(result);
+    if(status.textContent!==text)status.textContent=text;
+    panel.dataset.state=result.state;
+    if(!save||result.state==="match")return true;
+    f.price.focus();
+    return false;
+  };
+}
+
 // The comparison amount is local to this draft. It is never a ledger field.
 function bindTotalCheck(form,batch){
   const panel=form.querySelector(".totalCheck");
@@ -4515,10 +4534,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
       const amounts=needsBook?amountField:field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+
         amountField+field("tax","세액 (원)","number",0);
-      // A loaded shipment, like manual entry, puts amounts before the memo and reference.
-      const amountsFirst=manual||Boolean(shipment);
+      // Loaded trade lines use the same amount, memo and reference order as manual entry.
+      const amountsFirst=manual||Boolean(shipment||source);
+      const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
-      html+=(amountsFirst?amounts:reference)+(direct?'<div class="memoEntry">'+memoField+
+      html+=(amountsFirst?amounts+sourceTotal:reference)+(direct?'<div class="memoEntry">'+memoField+
         '<button type="button" tabindex="-1" id="findDescription" title="적요 찾기 (F12)" aria-label="적요 찾기">찾기</button>'+
         '<button type="button" tabindex="-1" id="lockDescription" title="적요 고정·해제 (Alt+L)" aria-label="적요 고정">고정</button></div>':memoField);
       if(!source&&!shipment){
@@ -4651,7 +4671,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       f.kind.value=side;f.sku.value=sku.id;
       f.kind.disabled=f.sku.disabled=true;
       f.party.value=party;
-      f.qty.value=row.qty;f.qty.readOnly=true;
+      f.qty.value=row.qty;f.qty.readOnly=true;f.qty.tabIndex=-1;
       f.date.value=date;
       f.price.value=row[side].price;
       f.tax.value="";
@@ -4659,8 +4679,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       f.memo.value=(row.order+" · "+sku.name).slice(0,160);
       const warning=document.createElement("p");
       warning.className="baljuWarning";
-      warning.textContent=(company||"거래처 선택 필요")+" · 원본 상품금액 "+money(row[side].amount)+
-        "원 · 거래일과 세금 포함 여부를 확인해 단가와 세액을 입력하세요. 기존 출고 전표와 중복되지 않도록 확인하세요.";
+      warning.textContent=(company||"거래처 선택 필요")+" · 거래일과 세금 포함 여부를 확인하세요. 기존 출고 전표와 중복되지 않도록 확인하세요.";
       $("moneyFields").prepend(warning);
     }
     if(shipment){
@@ -4719,6 +4738,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms);
     if(batch)checkTotal=bindTotalCheck(form,batch);
+    if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";
     const findItem=$("findItem");
     function findCatalog(initialQuery=""){
@@ -4990,6 +5010,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     form.oninput();
     dialog.showModal();
     if(copying)form.elements.date.focus();
+    else if(source){
+      const f=form.elements;
+      (!f.date.value?f.date:!f.party.value?f.party:f.price).focus();
+    }
     else if(view.journalEntry&&draft){
       const f=form.elements;
       (shipment?f.price:connected?f.qty:needsBook?f.book:f.party).focus();
