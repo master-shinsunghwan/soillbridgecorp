@@ -567,7 +567,7 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
   console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
-import {statementPrintOptions} from "../static/erp/reports.js";
+import {statementPrintOptions,journalArchive} from "../static/erp/reports.js";
 {
   assert.deepEqual(statementPrintOptions(null),{copies:"buyer",amounts:true,total:true});
   for(const copies of ["seller","buyer","both"]){
@@ -1228,6 +1228,22 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.equal(pick("s","r").length,1);
   assert.equal(pick("r")[0].sheet.subtotal,800n);
   assert.equal(pick("s")[0].state,"보관 후 변경");
+  const [row]=pick("r","s");
+  const saved=journalArchive(row);
+  assert.equal(saved.gross,1100n);
+  assert.equal(saved.difference,-220n);
+  assert.equal(saved.sheet.revision,1);
+  assert.deepEqual(saved.sheet.lines,[sale]);
+  assert.equal(journalArchive({...row,last:null}),null);
+  assert.equal(journalArchive({...row,last:{...first,sale_id:"other"}}),null);
+  assert.equal(journalArchive({...row,last:{...first,document:{...document,lines:[returned]}}}),null);
+  assert.equal(journalArchive(rev),null);
+  const latest={...first,revision:2,document:{...document,lines:[sale,returned]}};
+  finance.revisions.unshift(latest);
+  assert.equal(journalArchive(pick("s")[0]).difference,0n);
+  assert.equal(journalArchive(pick("s")[0]).sheet.revision,2);
+  finance.revisions.shift();
+  console.log("PASS journal compares only the latest archive of the same sale, with returns counted once");
   for(const bad of ["c","d","a","other","void","two","absent"])assert.deepEqual(pick("s",bad),[]);
   assert.deepEqual(journalStatementRows(finance,[{id:"s",factor:-1}]),[]);
   finance.entries[1].party_id="p2";

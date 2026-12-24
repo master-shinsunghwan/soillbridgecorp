@@ -139,6 +139,17 @@ export function journalStatementRows(finance,selection){
   return rows.length===ids.size?(originalManualOrder(rows)||rows):[];
 }
 
+export function journalArchive({sale,last,sheet}){
+  const lines=last?.document?.lines;
+  if(sale.kind!=="sale"||sale.state!=="posted"||sale.reversal_id||last?.sale_id!==sale.id||
+      !Array.isArray(lines)||lines[0]?.id!==sale.id||lines[0]?.kind!=="sale"||
+      lines.slice(1).some(e=>e.kind!=="sale_return"))return null;
+  // Never merge a later return or a renamed catalog item into the saved printout.
+  const saved=statementSheet(sale,null,[],last);
+  const gross=saved.subtotal+saved.tax;
+  return {sheet:saved,gross,difference:sheet.subtotal+sheet.tax-gross};
+}
+
 export function journalStatements(db,selection){
   if(!db.permissions.includes("erp_finance_write")||document.querySelector("dialog[open]"))return;
   const selected=journalStatementRows(db.finance,selection);
@@ -157,12 +168,23 @@ export function journalStatements(db,selection){
     add(list,"p",single?`전표 ${single} · ${selected.length}개 품목 · 합계 ${fmt(gross)}원`:
       `대상 전표 ${selection.length}건 · 매출 ${selected.length}건 · 합계 ${fmt(gross)}원`);
     add(list,"p","같은 매출과 반입은 한 번만 계산합니다. 조회 기간 밖의 반입도 원매출에 연결된 확정분은 모두 반영합니다.");
-    if(selected.some(r=>r.last))add(list,"p","이미 보관한 명세서가 있습니다. 아래 보관 상태를 확인하세요. 출력에는 현재 내역을 사용하며 기존 보관본은 유지됩니다.");
-    for(const {sale,sheet,state} of selected){
+    if(selected.some(r=>r.last))add(list,"p","이미 보관한 명세서가 있습니다. 아래에서 보관본을 따로 볼 수 있습니다. 하단의 미리보기는 현재 내역입니다.");
+    for(const row of selected){
+      const {sale,sheet,state}=row;
       const line=add(list,"p",single?`${sale.voucher_line}. ${sheet.rows[0][3]} · ${sale.party} · ${sale.party_code}`:
         `${sale.trade_date} · ${sale.party} · ${sale.party_code} · ${sale.reference}`);
       add(line,"br");
       add(line,"strong",`${state} · 반입 ${sheet.rows.length-1}건 · ${fmt(sheet.subtotal+sheet.tax)}원`);
+      const archive=journalArchive(row);
+      if(archive){
+        add(line,"br");
+        const {difference,gross}=archive;
+        const button=add(line,"button",`보관본 ${archive.sheet.revision}차 보기 · ${fmt(gross)}원`);
+        button.type="button";
+        button.setAttribute("aria-label",sale.reference+" "+button.textContent);
+        button.onclick=()=>printStatement([archive.sheet],{},db.actor);
+        if(difference)add(line,"span",` 현재 금액 ${fmt(difference<0n?-difference:difference)}원 ${difference<0n?"감소":"증가"}`);
+      }
     }
     add(list,"p","인쇄 미리보기만 진행합니다. 발행 기록과 외부 발송은 발생하지 않습니다.");
   }
