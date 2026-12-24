@@ -558,6 +558,28 @@ export function quickFavoriteSlot(value){
   return /^[1-9]\d{0,2}$/.test(value)?value:"";
 }
 
+// Display 01…09 but keep the original unpadded storage keys. Never recycle a
+// shortcut behind the user's back, even when the original is unavailable.
+export function quickFavoriteNumbers(storage,actor,cash){
+  const first=favoriteKey(actor,cash,"1");
+  if(!first)return {slots:[],next:""};
+  const prefix=first.slice(0,-1);
+  const slots=Object.keys(storage).filter(k=>k.startsWith(prefix)&&favoriteKey(actor,cash,k.slice(prefix.length))===k)
+    .map(k=>k.slice(prefix.length)).sort((a,b)=>Number(a)-Number(b));
+  const max=Number(slots.at(-1)||0);
+  return {slots,next:max<999?String(max+1).padStart(2,"0"):""};
+}
+
+export function registerQuickFavorite(storage,actor,cash,row,value){
+  const slot=quickFavoriteSlot(value),key=favoriteKey(actor,cash,slot);
+  if(!key)return {error:"1~999 사이의 번호를 입력하세요."};
+  if(!row?.id||!copyableSlip(row,cash))return {error:"원전표를 다시 확인하세요."};
+  if(storage.getItem(key)!==null)return {error:"이미 등록된 번호입니다. 다른 번호를 입력하세요."};
+  storage.setItem(key,row.id);
+  if(storage.getItem(key)!==row.id)return {error:"목록이 변경되었습니다. 다시 확인하세요."};
+  return {slot};
+}
+
 export function quickCashAmount(value){
   const text=value.trim();
   if(!/^(?:[1-9]\d{0,11}|[1-9]\d{0,2}(?:,\d{3}){1,3})$/.test(text))return null;
@@ -626,17 +648,18 @@ export function moveFavoriteSlot(storage,actor,cash,{slot,id},value){
   return {next};
 }
 
-function changeFavoriteNumber(row,change){
+function changeFavoriteNumber(row,change,registration){
   const modal=document.createElement("dialog");
   modal.id="quickFavoriteChange";
   modal.className="ledgerPicker";
-  modal.setAttribute("aria-label","즐겨찾기 번호 변경");
-  modal.innerHTML=`<h2>즐겨찾기 번호 변경 · ${row.slot}번</h2>
+  const title=registration?"즐겨찾기 등록":"즐겨찾기 번호 변경";
+  modal.setAttribute("aria-label",title);
+  modal.innerHTML=`<h2>${title} · ${registration?registration.scope:row.slot+"번"}</h2>
     <p>${esc([row.kind,row.book,row.ref,row.total+"원"].filter(Boolean).join(" · "))}</p>
     <form autocomplete="off">
       <div class="pickerFields"><label>새 번호<input name="number" type="text" inputmode="numeric" placeholder="1~999" required></label></div>
-      <p role="status">이 브라우저에서 사용하는 번호만 변경됩니다.</p>
-      <div class="buttons"><button type="button" data-close>취소</button><button type="submit" class="primary">번호 변경</button></div>
+      <p role="status">${registration?"현재 계정의 이 브라우저에만 등록합니다. 원전표와 재고는 그대로 유지됩니다.":"이 브라우저에서 사용하는 번호만 변경됩니다."}</p>
+      <div class="buttons"><button type="button" data-close>취소</button><button type="submit" class="primary">${registration?"등록":"번호 변경"}</button></div>
     </form>`;
   const input=modal.querySelector("input"),status=modal.querySelector("[role=status]");
   modal.querySelector("form").onsubmit=e=>{
@@ -652,6 +675,13 @@ function changeFavoriteNumber(row,change){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
+  if(registration){
+    input.value=registration.next;
+    input.select();
+    const hint=status.textContent;
+    input.oninput=()=>{status.textContent=hint;};
+    if(!input.value)status.textContent="마지막 번호가 999입니다. 사용하지 않는 번호를 입력하세요.";
+  }
   return modal;
 }
 
@@ -733,7 +763,54 @@ export function quickHistoryRows(entries,actor,from,to,state){
   return rows.sort((a,b)=>a.entry.trade_date.localeCompare(b.entry.trade_date)||a.entry.serial-b.entry.serial);
 }
 
-function quickHistory(db,day){
+// History can span both books. Resolve the shortcut in the row's own book,
+// independent of the tab that opened the report.
+function historyFavorites(section,rows,actor,onSaved){
+  const numbers=cash=>quickFavoriteNumbers(localStorage,actor,cash);
+  const assigned=(cash,slots)=>new Map(slots.map(slot=>[localStorage.getItem(favoriteKey(actor,cash,slot)),slot]));
+  const index=new Map();
+  for(const [i,cell] of section.querySelectorAll("tbody tr td:last-child").entries()){
+    const {entry:r}=rows[i],cash=!!r.book_id;
+    if(!copyableSlip(r,cash))continue;
+    const button=document.createElement("button");
+    button.type="button";
+    button.dataset.historyFavorite="";
+    button.setAttribute("aria-haspopup","dialog");
+    button.setAttribute("aria-label",r.reference+" 즐겨찾기 등록");
+    button.textContent="즐겨찾기";
+    cell.append(button);
+    const mark=slot=>{
+      button.textContent=slot.padStart(2,"0")+"번 등록됨";
+      button.disabled=true;
+      button.removeAttribute("aria-label");
+      button.removeAttribute("aria-haspopup");
+    };
+    const fail=()=>{button.textContent="저장소 확인 필요";button.disabled=true;};
+    try{
+      if(!index.has(cash))index.set(cash,assigned(cash,numbers(cash).slots));
+      const slot=index.get(cash).get(r.id);
+      if(slot){mark(slot);continue;}
+    }catch{fail();continue;}
+    button.onclick=()=>{
+      try{
+        const {slots,next}=numbers(cash);
+        const present=assigned(cash,slots).get(r.id);
+        if(present)return mark(present);
+        const info={kind:caption(r),book:r.party||r.book,ref:r.reference,total:money(r.gross)};
+        changeFavoriteNumber(info,value=>{
+          const existing=assigned(cash,numbers(cash).slots).get(r.id);
+          if(existing){mark(existing);return;}
+          const result=registerQuickFavorite(localStorage,actor,cash,r,value);
+          if(result.error)return result.error;
+          mark(result.slot);
+          onSaved(cash);
+        },{scope:cash?"입출금":"거래처원장",next});
+      }catch{fail();}
+    };
+  }
+}
+
+function quickHistory(db,day,onSaved){
   if($("tradePreview"))return;
   const modal=document.createElement("dialog"),today=kstDate();
   modal.id="tradePreview";
@@ -775,6 +852,7 @@ function quickHistory(db,day){
         '<p role="status">조건에 맞는 빠른전표가 없습니다.</p>'}
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
       금액은 입력한 행별 합계입니다. 반품·결제도 각각 표시하므로 매출이나 잔액 계산에는 원장을 이용하세요.</small>`;
+    if(rows.length&&db.permissions.includes("erp_finance_write"))historyFavorites(section,rows,db.actor,onSaved);
     print.disabled=!rows.length;
   }
   form.oninput=draw;
@@ -812,7 +890,7 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     </div>
     <div class="quickKinds${cash?"":" partyKinds"}" role="group" aria-label="새 전표 구분">${io.map(([kind,title])=>
       `<button type="button" data-quick-kind="${kind}">${title}</button>`).join("")}</div>`}
-    <form class="pickerFields" autocomplete="off"><label>즐겨찾기 번호<input name="slot" type="text" inputmode="numeric" maxlength="3" pattern="${source?"[1-9][0-9]{0,2}":"0[1-9]|[1-9][0-9]{0,2}"}" placeholder="1~999" required></label>
+    <form class="pickerFields" autocomplete="off"><label>즐겨찾기 번호<input name="slot" type="text" inputmode="numeric" maxlength="3" pattern="0[1-9]|[1-9][0-9]{0,2}" placeholder="1~999" required></label>
       ${cash&&!source?`<label hidden>새 금액 (원)<input name="fastAmount" inputmode="numeric" placeholder="금액 입력" disabled></label>
         <button type="button" data-fast-memo hidden disabled>적요 입력</button>`:""}
       <button type="submit" class="primary">${source?"등록":"불러오기"}</button></form>
@@ -832,7 +910,9 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     modal.remove();
     switchBook(chosen);
   };
-  if(!source)modal.querySelector("[data-quick-report]").onclick=()=>quickHistory(db,day());
+  if(!source)modal.querySelector("[data-quick-report]").onclick=()=>quickHistory(db,day(),book=>{
+    if(book===cash)render();
+  });
   const buttons=modal.querySelectorAll("[data-quick-kind]");
   bindTradeNumbers(buttons);
   for(const button of buttons){
@@ -910,7 +990,7 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
   }
   function previewSlot(advance){
     clearPreview();
-    const slot=source?input.value:quickFavoriteSlot(input.value);
+    const slot=quickFavoriteSlot(input.value);
     const k=key(slot);
     try{
       if(!k){status.textContent="1~999 사이의 번호를 입력하세요.";return;}
@@ -970,12 +1050,10 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     choose(r,day(),fastEntry);
   }
   function readFavorites(){
-    const prefix=key("1").slice(0,-1);
-    return Object.keys(localStorage).filter(k=>k.startsWith(prefix)&&key(k.slice(prefix.length))===k)
-      .map(k=>k.slice(prefix.length)).sort((a,b)=>Number(a)-Number(b)).map(slot=>{
-        const id=localStorage.getItem(key(slot));
-        return {slot,id,row:lookup(id)};
-      });
+    return quickFavoriteNumbers(localStorage,actor,cash).slots.map(slot=>{
+      const id=localStorage.getItem(key(slot));
+      return {slot,id,row:lookup(id)};
+    });
   }
   function selectFavorite({slot,id}){
     try{
@@ -1042,7 +1120,7 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
   }
   form.onsubmit=e=>{
     e.preventDefault();
-    const slot=source?input.value:quickFavoriteSlot(input.value),k=key(slot);
+    const slot=quickFavoriteSlot(input.value),k=key(slot);
     if(!k)return;
     try{
       if(!source){
@@ -1052,10 +1130,8 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
         if(value.error){previewAmount();amount.focus();return;}
         return pick(slot,preview.id,value);
       }
-      const id=localStorage.getItem(k);
-      if(id!==null){status.textContent="이미 등록된 번호입니다. 다른 번호를 입력하세요.";return;}
-      if(!copyableSlip(lookup(source.id),cash)){status.textContent="원전표를 다시 확인하세요.";return;}
-      localStorage.setItem(k,source.id);
+      const result=registerQuickFavorite(localStorage,actor,cash,lookup(source.id),slot);
+      if(result.error){status.textContent=result.error;return;}
       render();
       status.textContent=slot+"번으로 등록했습니다.";
       input.value="";
@@ -1067,6 +1143,14 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
   render();modal.showModal();
   if(switchBook)modal.querySelector("[name=quickDay]").focus();
   else if(source||!matchMedia("(max-width:760px)").matches)input.focus();
+  if(source){
+    try{
+      input.value=quickFavoriteNumbers(localStorage,actor,cash).next;
+      input.select();
+      status.textContent=input.value?"번호를 확인하거나 바꾼 뒤 등록하세요.":
+        "마지막 번호가 999입니다. 사용하지 않는 번호를 입력하세요.";
+    }catch{fail();}
+  }
 }
 
 function gradeLabel(finance,grade){

@@ -1507,6 +1507,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #tradePreview.quickHistory label{white-space:nowrap}
 #tradePreview.quickHistory input[type=date]{width:auto}
 #tradePreview.quickHistory .printSum{break-inside:avoid;word-break:keep-all}
+#tradePreview.quickHistory [data-history-favorite]{display:block;min-height:32px;margin:4px auto 0;color:var(--green);background:var(--selected);border-color:var(--outline)}
 #tradePreview.journalPrint .journalCompact .journalBalances{border-top:1px solid var(--control);padding-top:10px;margin-top:12px;line-height:1.7}
 #tradePreview.journalPrint .journalCompact :is(.journalBalances,.printSum){break-inside:avoid;word-break:keep-all}
 #tradePreview.journalPrint section+section{border-top:1px dashed var(--control)}
@@ -1529,6 +1530,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.journalPrint .journalCompact td:nth-child(5){grid-column:1/-1;background:var(--soft)}
 }
 @media print{
+ #tradePreview.quickHistory [data-history-favorite]{display:none}
  #dayList input[type=checkbox]{display:none}
  #tradePreview.journalPrint section+section{break-before:page;border:none}
  #tradePreview.journalPrint .printSum{color:black}

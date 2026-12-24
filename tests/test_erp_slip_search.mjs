@@ -709,7 +709,35 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickSlipStep,slipDateDigits} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite} from "../static/erp/ledger.js";
+{
+  const storage={getItem(k){return this[k]??null;},setItem(k,v){this[k]=v;}};
+  const row={id:"src",state:"posted",book_id:"b",kind:"expense"};
+  const add=(v,r=row)=>registerQuickFavorite(storage,3,true,r,v);
+  const slots=()=>quickFavoriteNumbers(storage,3,true);
+  storage[favoriteKey(4,true,"257")]="other";
+  storage[favoriteKey(3,false,"953")]="other-book";
+  storage["erp:quickTrade:3:cash:09"]="bad-key";
+  assert.deepEqual(slots(),{slots:[],next:"01"});
+  for(const prop of [{state:"draft"},{reversal_id:"X"},{balju_line:"L"},{balju_link:"O"},{bank_ref:"B"},
+    {movement_id:"M"},{target_id:"T"},{receipt_group:"R"},{credit_source_id:"C"},{id:null}]){
+    assert.ok(add("01",{...row,...prop}).error);
+  }
+  for(const n of ["0","00","000","-1","1.1","1000",""])assert.ok(add(n).error);
+  assert.deepEqual(add("01"),{slot:"1"});
+  assert.ok(add("1",{...row,id:"other"}).error);
+  assert.equal(storage[favoriteKey(3,true,"1")],"src");
+  assert.equal(slots().next,"02");
+  add("09");add("05");
+  assert.deepEqual(slots(),{slots:["1","5","9"],next:"10"});
+  add("105");
+  assert.equal(slots().next,"106");
+  add("999");
+  assert.equal(slots().next,"");
+  assert.deepEqual(add("02"),{slot:"2"});
+  assert.ok(registerQuickFavorite(storage,null,true,row,"3").error);
+  console.log("PASS quick favorite suggestions use max plus one per actor and book, canonicalize and reject ineligible or occupied slots");
+}
 {
   const base="2024-11-30";
   for(const [text,date] of [["7","2024-11-07"],["09","2024-11-09"],["0229","2024-02-29"],
