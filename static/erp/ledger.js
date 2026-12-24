@@ -456,6 +456,11 @@ export function copyBlockReason(r,cashView){
 export function copyableSlip(r,cashView){
   return !copyBlockReason(r,cashView);
 }
+
+export function journalCopyBook(row){
+  const cash=!!row?.book_id;
+  return copyableSlip(row,cash)?(cash?"cash":"ledger"):"";
+}
 function cashBookInfo(db,scope,api,refresh){
   if(document.querySelector("dialog[open]"))return;
   const books=db.finance.books,write=db.permissions.includes("erp_finance_write");
@@ -4992,9 +4997,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   // select a party or hide valid originals. Only a saved draft opens that ledger.
   function openJournal(data,kind,id,journal){
     if(!data.finance||!data.permissions.includes("erp_finance_write")||writing||document.querySelector("dialog[open]"))return;
-    const cash=kind==="expense"||kind==="income";
-    if(!cash&&!trades.includes(kind)&&!["sale_return","purchase_return","voucherSettle","quickTrade"].includes(kind))return;
-    prepareLedger(data,cash?"cash":"ledger",{journalEntry:true,journalDay:journalEntryDay(journal),
+    const copy=kind==="copySlip",cash=kind==="expense"||kind==="income";
+    if(!copy&&!cash&&!trades.includes(kind)&&!["sale_return","purchase_return","voucherSettle","quickTrade"].includes(kind))return;
+    const book=copy?journalCopyBook(data.finance.entries.find(row=>row.id===id)):cash?"cash":"ledger";
+    if(!book)return;
+    prepareLedger(data,book,{journalEntry:true,journalDay:journalEntryDay(journal),
       scope:"",query:"",warehouse:"",scroll:0});
     selected=id?entries.get(id):null;
     if(id&&kind.endsWith("_return")){
@@ -6057,7 +6064,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
     }
     // Protect linked drafts too, without enabling manual overrides on imported lines.
-    const protectInput=manual||quickPayment||Boolean(shipment||source);
+    const journalCopy=copying&&view.journalEntry&&!favorite;
+    const protectInput=manual||quickPayment||journalCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
     const regular=direct&&!connected&&!view.journalEntry&&!quickDay;
     const lastDay=regular&&view.lastManual?.savedOn===kstDate()&&
@@ -6120,7 +6128,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const total=op==="credit"?"":editable&&!needsBook?
         '<div class="lineAmounts"><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog"></button></div>':
         '<p id="gross"></p>';
-      const referenceLast=manual||quickDay||shipment||source;
+      const referenceLast=manual||quickDay||shipment||source||journalCopy;
       const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       const memo=direct?'<div class="memoEntry">'+memoField+
@@ -6218,7 +6226,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
     if(copying){
       const f=form.elements;
-      $("moneyTitle").textContent=(favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
+      $("moneyTitle").textContent=(favorite?"빠른전표입력 · ":journalCopy&&r.voucher_ref?"선택 품목 복사 · ":"전표 복사 · ")+r.reference;
       f.reference.value="CP-"+kstDate().replaceAll("-","")+"-"+code.slice(0,8);
       const cashCopy=needsBook&&favorite?fastEntry:null;
       f.memo.value=cashCopy?.memo??r.memo??"";
@@ -6495,7 +6503,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           f.date.value=kstDate();
         }
       }
-      if(view.journalEntry&&!quickDay&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
+      if(view.journalEntry&&!copying&&!quickDay&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
         const label=field.value?field.selectedOptions[0].text:form.elements.costType?"거래처를 선택하면 품목과 금액을 입력할 수 있습니다.":"";

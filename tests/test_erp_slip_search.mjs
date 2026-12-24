@@ -2483,7 +2483,7 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
-import {copyBlockReason} from "../static/erp/ledger.js";
+import {copyBlockReason,journalCopyBook} from "../static/erp/ledger.js";
 assert.equal(copyBlockReason(posted,false),"");
 for(const [field,reason] of Object.entries({balju_line:"발주모아",balju_link:"발주모아",movement_id:"물류",
   target_id:"원전표",bank_ref:"통장",receipt_group:"일괄 수금",credit_source_id:"반품",reversal_id:"취소"})){
@@ -2502,6 +2502,20 @@ const expense={state:"posted",kind:"expense",book_id:"cash"};
 assert.equal(copyableSlip(expense,true),true);
 assert.equal(copyableSlip({...expense,bank_ref:"BANK"},true),false);
 console.log("PASS copy eligibility for posted manual vouchers and exclusions");
+{
+  for(const kind of ["purchase","sale"]){
+    assert.equal(journalCopyBook({...posted,kind,voucher_ref:"BATCH"}),"ledger");
+  }
+  for(const kind of ["income","expense"])assert.equal(journalCopyBook({...expense,kind}),"cash");
+  for(const field of ["balju_line","balju_link","movement_id","reversal_id","target_id","credit_source_id"]){
+    assert.equal(journalCopyBook({...posted,[field]:"linked"}),"",field);
+  }
+  for(const row of [undefined,null,{...posted,factor:-1},{...posted,state:"draft"},{...posted,kind:"sale_return"},
+    {...expense,kind:"receipt"},{...expense,bank_ref:"BANK"},{...expense,receipt_group:"PAY"}]){
+    assert.equal(journalCopyBook(row),"");
+  }
+  console.log("PASS focused journal copy selects the original book and rejects linked, draft or reversed rows");
+}
 const item={...posted,quantity:10,tax:1000,unit:"개"};
 const returned={...item,kind:"sale_return",quantity:2,gross:2200,tax:200};
 const purchase={...item,kind:"purchase",unit:"박스",quantity:5,tax:500,gross:5500};
