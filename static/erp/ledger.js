@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -4998,8 +4998,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       scope:"",query:"",warehouse:"",scroll:0});
     selected=id?entries.get(id):null;
     if(id&&kind.endsWith("_return")){
-      if(selected?.voucher_ref&&kind===selected.kind+"_return"&&eligible(selected)&&
-          !selected.balju_line&&!selected.balju_link&&!selected.movement_id)return open("credit");
+      if(selectedReturn(data.finance.entries,selected)===kind&&eligible(selected))return open("credit");
       return;
     }
     if(kind==="voucherSettle"&&!selected?.voucher_ref&&!plannedTrade(selected))return;

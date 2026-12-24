@@ -508,6 +508,19 @@ export function partyBalances(finance){
   }
   return balances;
 }
+// Return the selected original only. Orders and warehouse moves have their own
+// lookup/recovery path, and open return drafts already consume part of the limit.
+export function selectedReturn(entries,r,voucher=voucherDetails(entries,r)){
+  if(!r?.id||!r.party_id||!["sale","purchase"].includes(r.kind)||r.factor===-1||
+      r.voucher_ref&&!voucher||r.cost_type)return;
+  const linked=e=>e.state!=="posted"||e.reversal_id||e.movement_id||e.balju_order||e.balju_line||e.balju_link;
+  if(linked(r)||voucher?.lines.some(linked))return;
+  const kind=r.kind+"_return";
+  const used=entries.reduce((n,e)=>e.target_id===r.id&&e.kind===kind&&!e.reversal_id&&
+    ["draft","posted"].includes(e.state)?n+Number(e.quantity):n,0);
+  if(r.quantity>used)return kind;
+}
+
 export function plannedTrade(r){
   return !!(r?.payment_plan&&["sale","purchase"].includes(r.kind)&&!r.manual_group&&r.state==="posted"&&
     r.factor!==-1&&!r.reversal_id&&!r.movement_id&&!r.balju_line&&!r.balju_link&&r.remaining>0);
@@ -3362,8 +3375,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       voucher&&voucher.lines.every(e=>e.state==="posted"&&!e.reversal_id&&!e.movement_id&&!e.balju_line&&!e.balju_link);
     const singlePlan=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&plannedTrade(r);
     const canSettle=singlePlan||editable&&voucher.remaining>0n;
-    const canReturn=editable&&r.quantity>db.finance.entries.reduce((n,e)=>
-      e.target_id===r.id&&e.kind===r.kind+"_return"&&!e.reversal_id?n+e.quantity:n,0);
+    const returnKind=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&
+      selectedReturn(db.finance.entries,r,voucher);
     const sign=r?.factor===-1?-1n:1n;
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products)}</table>
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
@@ -3373,7 +3386,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
       ${register?'<button type="button" data-private-slip aria-haspopup="dialog">전용품목 등록</button>':""}
       ${canSettle?`<button id="daySettle">전표 전체 ${r.kind==="sale"?"수금":"지급"} ${fmt(singlePlan?r.remaining:voucher.remaining)}원</button>`:""}
-      ${canReturn?`<button id="dayReturn">선택 품목 ${r.kind==="sale"?"반입":"반출"}</button>`:""}
+      ${returnKind?`<button id="dayReturn">선택 ${voucher?"품목":"전표"} ${r.kind==="sale"?"반입":"반출"}</button>`:""}
       ${showReceipt?'<button id="dayReceipt">'+(r.settlement_group?"전표 전체 입금표":"입금표")+'</button>':""}
       ${r?'<button id="dayCheckJournal" aria-haspopup="dialog" aria-keyshortcuts="F6" title="선택 전표 분개 확인 (F6)">분개 확인</button>':""}
       ${r&&history?'<button id="dayHistory">전표 이력</button>':""}
@@ -3395,7 +3408,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(manual.length)$("dayManualItems").onclick=()=>journalPrint(db,manual,r,
       {from:r.trade_date,to:r.trade_date,manual:true});
     if(canSettle)$("daySettle").onclick=()=>enterTrade("voucherSettle",r.id);
-    if(canReturn)$("dayReturn").onclick=()=>enterTrade(r.kind+"_return",r.id);
+    if(returnKind)$("dayReturn").onclick=()=>enterTrade(returnKind,r.id);
     if(showReceipt)$("dayReceipt").onclick=showReceipt;
     if(register)$("dayItems").querySelector("[data-private-slip]").onclick=register;
     if(r)$("sourceEntry").onclick=()=>navigate(r.party_id?"ledger":"cash","entry",r.id,r.factor);

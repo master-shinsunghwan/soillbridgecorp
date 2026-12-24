@@ -90,7 +90,26 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
-import {plannedTrade} from "../static/erp/desktop.js";
+import {plannedTrade,selectedReturn} from "../static/erp/desktop.js";
+{
+  const sale={id:"s",party_id:"p",kind:"sale",quantity:5,state:"posted",factor:1};
+  const ret={target_id:"s",kind:"sale_return",state:"draft",quantity:2};
+  const rest={...ret,state:"posted",quantity:3};
+  assert.equal(selectedReturn([ret],sale),"sale_return");
+  assert.equal(selectedReturn([ret,rest],sale),undefined);
+  assert.equal(selectedReturn([ret,{...rest,reversal_id:"cancel"}],sale),"sale_return");
+  assert.equal(selectedReturn([rest,{...ret,state:"discarded"}],sale),"sale_return");
+  assert.equal(selectedReturn([ret,rest],{...sale,id:"p",kind:"purchase"}),"purchase_return");
+  for(const blocked of [{state:"draft"},{factor:-1},{kind:"sale_return"},{reversal_id:"undo"},
+    {balju_order:"order"},{balju_line:"uid"},{balju_link:"import"},{movement_id:"ship"},
+    {cost_type:"shipping"},{voucher_ref:"incomplete"},{party_id:null}]){
+    assert.equal(selectedReturn([],{...sale,...blocked}),undefined);
+  }
+  const sibling={...sale,id:"line2"};
+  assert.equal(selectedReturn([rest],sale,{lines:[sale,sibling]}),"sale_return");
+  assert.equal(selectedReturn([],sale,{lines:[sale,{...sibling,movement_id:"ship"}]}),undefined);
+  console.log("PASS selected return for a posted trade rejects linked, exhausted, incomplete or reversed sources");
+}
 import {manualOrderRows,sortManualOrder,manualQuantityReview} from "../static/erp/ledger.js";
 {
   const catalog=new Map([["A",{unit:"개"}],["B",{unit:"세트"}],["C",{unit:"개"}]]);
