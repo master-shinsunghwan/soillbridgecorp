@@ -471,7 +471,7 @@ function draw(){
   tree(db,active,v,labels,warehouses,itemTypes,navigate);
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
     {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
-      enterTrade:kind=>ledger.openJournal(db,kind),
+      enterTrade:(kind,id)=>ledger.openJournal(db,kind,id),
       readParty:party=>api({op:"party_info",actor:db.actor,party})});
   $("search").value=v.query;
   if(inFinance()){

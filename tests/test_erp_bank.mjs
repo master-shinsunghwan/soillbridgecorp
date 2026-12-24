@@ -19,6 +19,15 @@ const sale={id:"s",kind:"sale",state:"posted",party_id:"p",remaining:10000,refer
 const purchase={...sale,id:"p1",kind:"purchase",remaining:12000,reference:"P"};
 const db={asOf:"2026-02-28",finance:{entries:[sale,purchase]},parties:[party]};
 const check=(items=rows)=>matchBank(items,db,book);
+for(const row of rows){
+  const settlement=[1000,row.amount-1000].map((gross,i)=>({id:"c"+i,book_id:book.id,party_id:party.id,
+    settlement_group:"c0",kind:row.kind,trade_date:row.date,state:"draft",reference:"C"+i,gross}));
+  const match=(r,items)=>matchBank([r],{...db,finance:{entries:[...db.finance.entries,...items]}},book)[0];
+  assert.match(match(row,settlement).status,/수기 중복/);
+  assert.doesNotMatch(match({...row,amount:1000},settlement).status,/수기 중복/);
+  assert.doesNotMatch(match(row,settlement.map(e=>({...e,reversal_id:"undo"}))).status,/수기 중복/);
+}
+console.log("PASS combined manual receipt and payment totals, individual allocations and cancellations");
 assert.equal(check()[0].recommended.id,"s");
 assert.equal(check()[1].status,"일부 배정");
 assert.equal(check()[1].candidates[0].id,"p1");

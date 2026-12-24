@@ -46,7 +46,7 @@ export function statementOptions(sale,lines,entries,archived){
     r.target_id===sale.id&&r.party_id===sale.party_id&&r.state==="posted"&&!r.reversal_id&&
     r.book_id&&Number.isSafeInteger(r.gross)&&r.gross>0)
     .sort((a,b)=>a.price_order-b.price_order)
-    .map(r=>[r.trade_date,r.reference,r.receipt_group?"일괄 수금 배정":"수금",r.gross]);
+    .map(r=>[r.trade_date,r.reference,r.settlement_group?"전표 수금 배정":r.receipt_group?"일괄 수금 배정":"수금",r.gross]);
   const received=payments.reduce((sum,p)=>sum+BigInt(p[3]),0n);
   const reconciled=!pending&&sale.id&&sale.party_id&&Number.isSafeInteger(sale.remaining)&&
     sale.remaining>=0&&received+BigInt(sale.remaining)===gross;
@@ -193,6 +193,23 @@ export function journalReceipt(db,row,entries){
   if(!sale)return;
   const options=statementOptions(sale,[sale],[payment],false);
   if(!options.payments)return;
+  if(payment.settlement_group){
+    // A single payment may have multiple accounting allocations. Print just that payment.
+    const parts=[...entries.values()].filter(e=>e.settlement_group===payment.settlement_group)
+      .sort((a,b)=>a.serial-b.serial);
+    if(parts[0]?.id!==payment.settlement_group||!sale.voucher_ref||!sale.manual_group)return;
+    const payments=[];
+    for(const part of parts){
+      const target=entries.get(part.target_id);
+      if(target?.manual_group!==sale.manual_group||target.voucher_ref!==sale.voucher_ref||
+          part.trade_date!==payment.trade_date||part.party_id!==payment.party_id||part.book_id!==payment.book_id)return;
+      const line=statementOptions(target,[target],[part],false).payments?.[0];
+      if(!line)return;
+      payments.push([line[0],line[1],"품목 "+target.voucher_line+" 배정",line[3]]);
+    }
+    return ()=>printStatement([{party:sale.party,rows:[[sale.trade_date,sale.voucher_ref]]}],
+      {payments,focused:true,wholePayment:true},db.actor,db.asOf);
+  }
   return ()=>printStatement([{party:sale.party,rows:[[sale.trade_date,sale.reference]]}],
     {payments:options.payments,focused:true},db.actor,db.asOf);
 }
@@ -382,7 +399,7 @@ function printStatement(documents,options={},actor,asOf){
         if(canceled)state.className="canceled";
         if(doc!=="statement")add(page,"p","베타 검토용 · 실제 발행, 발송 및 재고 처리는 하지 않습니다.");
         if(proof){
-          if(options.focused)add(page,"p","선택한 수금 전표 1건만 표시합니다.");
+          if(options.focused)add(page,"p",options.wholePayment?"선택한 전표의 이번 수금액과 품목별 배정 내역입니다.":"선택한 수금 전표 1건만 표시합니다.");
           add(page,"p","매출 전표번호　"+rows[0][1]+" · 확정 수금만 표시");
           const stamp=Date.parse(asOf);
           if(Number.isFinite(stamp))add(page,"p","조회 기준　"+new Date(stamp+32400000).toISOString().slice(0,16).replace("T"," ")+" (한국)");

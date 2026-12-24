@@ -2473,12 +2473,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
 
   // Journal entry starts with a blank scope. A previous ledger filter must not
   // select a party or hide valid originals. Only a saved draft opens that ledger.
-  function openJournal(data,kind){
+  function openJournal(data,kind,id){
     if(!data.finance||!data.permissions.includes("erp_finance_write")||writing||document.querySelector("dialog[open]"))return;
     const cash=kind==="expense"||kind==="income";
-    if(!cash&&!trades.includes(kind)&&kind!=="sale_return"&&kind!=="purchase_return")return;
+    if(!cash&&!trades.includes(kind)&&kind!=="sale_return"&&kind!=="purchase_return"&&kind!=="voucherSettle")return;
     prepareLedger(data,cash?"cash":"ledger",{journalEntry:true,scope:"",query:"",warehouse:"",scroll:0});
-    selected=null;
+    selected=kind==="voucherSettle"?entries.get(id):null;
+    if(kind==="voucherSettle"&&!selected?.voucher_ref)return;
     open(kind);
   }
 
@@ -2632,6 +2633,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     return group.length>=2&&group[0].manual_count===group.length&&group.every(e=>
       e.state===state&&!e.reversal_id&&!e.balju_link&&!e.balju_line&&!e.movement_id);
   }
+  function settlementRows(r){
+    return r?.settlement_group?db.finance.entries.filter(e=>e.settlement_group===r.settlement_group)
+      .sort((a,b)=>a.serial-b.serial):[];
+  }
+  const settlementName=r=>["sale","receipt"].includes(r.kind)?"수금":"지급";
+  const settlementTotal=group=>group.reduce((n,e)=>n+BigInt(e.gross),0n);
   function manualSiblings(group){
     if(group.length<2)return "";
     const sum=state=>money(group.reduce((total,e)=>
@@ -2676,6 +2683,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(balance)lines.push(["미처리",money(balance.left)+"원 · 초안 "+money(balance.pending)+"원"]);
     const group=manualRows(r);
     const voucher=voucherDetails(group,r);
+    const settlement=settlementRows(r);
+    if(settlement.length){
+      lines.unshift(["전표 전체 "+settlementName(r),money(settlementTotal(settlement))+"원 · "+
+        settlement.map(e=>e.target+" "+money(e.gross)+"원").join(" · ")]);
+    }
     if(voucher){
       lines.unshift(["선택 품목",r.voucher_line+"번 · "+money(r.gross)+"원"]);
       if(r.remaining!=null)lines.unshift(["전표 미결 합계",money(voucher.remaining)+"원"]);
@@ -2693,15 +2705,19 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           actions+=view.drafts?btn("manualPost",count+"확정",true):btn("manualReverse",count+"취소");
       }
       if(view.drafts){
-        if(!r.voucher_ref)actions+=btn("discard",group.length>1?"선택 초안 폐기":"초안 폐기")+
+        if(settlement.length)actions+=btn("discard","전체 초안 폐기")+btn("post","전체 "+settlementName(r)+" 확정",true);
+        else if(!r.voucher_ref)actions+=btn("discard",group.length>1?"선택 초안 폐기":"초안 폐기")+
           btn("post",group.length>1?"선택 전표 확정":"장부 확정",!wholeGroup(group,"draft"));
       }else if(!r.reversal_id){
         if(r.balju_link)actions+=btn("unlink_balju","발주모아 연결 해제");
+        else if(settlement.length)actions+=btn("reverse","전체 "+settlementName(r)+" 취소");
         else if(!r.voucher_ref)actions+=btn("reverse",group.length>1?"선택 전표 취소":"전표 취소");
         const prefix=voucher?"선택 품목 ":"";
         if(copyableSlip(r,isCash()))actions=btn("copySlip",voucher?"선택 품목 복사":"전표 복사")+btn("favorite",prefix+"즐겨찾기 등록")+actions;
         if(eligible(r))actions+=btn("credit",prefix+"반품 감액");
-        if(r.remaining>0)actions+=btn("settle",prefix+(r.kind==="sale"?"수금 등록":"지급 등록"),true);
+        const full=voucher&&voucher.remaining>0n&&wholeGroup(group,"posted");
+        if(full)actions+=btn("voucherSettle","전표 전체 "+settlementName(r),true);
+        if(r.remaining>0)actions+=btn("settle",prefix+settlementName(r)+" 등록",!full);
         if(balance&&balance.left>balance.pending)actions+=btn("useCredit",modeName(r)+" 등록",true);
       }
     }
@@ -3088,6 +3104,67 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     return html;
   }
+  function openVoucherSettlement(){
+    const r=selected,voucher=voucherDetails(manualRows(r),r);
+    if(!canWrite()||dialog.open||writing||!voucher||voucher.remaining<=0n||!wholeGroup(voucher.lines,"posted"))return;
+    if(!books.length){
+      $("notice").classList.remove("success");
+      $("notice").textContent="입출금 장부에서 장부를 먼저 등록하세요.";
+      return;
+    }
+    const pending=db.finance.entries.find(e=>e.state==="draft"&&voucher.lines.some(t=>t.id===e.target_id));
+    if(pending){
+      $("notice").classList.remove("success");
+      $("notice").textContent="연결된 초안 "+pending.reference+"을 먼저 확정하거나 폐기하세요.";
+      return;
+    }
+    const name=settlementName(r),request=requestKey();
+    payload={op:"voucher_settlement",request,actor:db.actor,kind:r.kind==="sale"?"receipt":"payment",
+      party:r.party_id,voucher:r.manual_group,amount:Number(voucher.remaining),
+      parts:voucher.lines.filter(e=>e.remaining>0).map(e=>({target:e.id,amount:e.remaining}))};
+    $("moneyTitle").textContent="전표 전체 "+name;
+    $("moneyFields").innerHTML=`<p>${esc(r.party)} · ${esc(r.party_code)}　${esc(r.voucher_ref)}</p>
+      ${field("date",name+"일","date",kstDate())}
+      ${select("book","결제장부",books.map(b=>[b.id,bookLabel(b)]),"")}
+      ${field("reference",name+" 전표번호","text",(r.kind==="sale"?"RC-":"PY-")+request.slice(0,8),61)}
+      ${field("memo","적요","text",r.voucher_ref+" 전액 "+name,160)}
+      <div class="manualReview">${voucher.lines.map(e=>`<section>
+        <strong>${e.voucher_line}. ${esc(products.get(e.sku_id))}</strong>
+        <div>원금 ${money(e.gross)}원 · 반영액 ${money(e.gross-e.remaining)}원</div>
+        <b>${e.remaining?name+" "+money(e.remaining)+"원":"미결 없음"}</b>
+      </section>`).join("")}</div>
+      <p id="gross">${name} 합계 ${money(voucher.remaining)}원</p>
+      <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
+    bindDraftControls(true);
+    form.oninput=null;
+    $("moneyError").textContent="";
+    $("moneySubmit").textContent=name+" 초안 저장";
+    dialog.showModal();
+    form.elements.book.focus();
+  }
+  function openSettlementDecision(op){
+    const group=settlementRows(selected),head=group[0];
+    if(!canWrite()||dialog.open||writing||!head||head.id!==selected.settlement_group)return;
+    const name=settlementName(head),action="전체 "+name+" "+({post:"확정",discard:"폐기",reverse:"취소"})[op];
+    payload={op,request:requestKey(),actor:db.actor,entry:selected.id,settlementGroup:head.id};
+    $("moneyTitle").textContent=action;
+    $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
+      <p>결제장부　${esc(head.book)} · ${esc(head.memo)}</p>
+      <div class="manualReview">${group.map(e=>`<section>
+        <strong>${esc(e.target)} · ${esc(products.get(entries.get(e.target_id)?.sku_id))}</strong>
+        <div>${name} 전표 ${esc(e.reference)}</div><b>${money(e.gross)}원</b>
+      </section>`).join("")}</div>
+      <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
+      ${op==="reverse"?field("date","취소일","date",kstDate())+field("reason","취소 사유","text","",160):""}
+      <p>${op==="discard"?"결제 초안만 폐기합니다.":op==="post"?"장부와 미결 잔액에 반영합니다.":"취소일에 결제 금액을 되돌립니다."}
+      모든 품목을 함께 처리하며 재고 변동과 실제 이체는 없습니다.</p>`;
+    bindDraftControls(false);
+    form.oninput=null;
+    $("moneyError").textContent="";
+    $("moneySubmit").textContent=action;
+    dialog.showModal();
+    $("moneyClose").focus();
+  }
   function openManualDecision(op){
     const group=manualRows(selected);
     if(!canWrite()||dialog.open||writing||!wholeGroup(group,op==="reverse"?"posted":"draft"))return;
@@ -3123,6 +3200,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     return openForm(op,{shipment,source,favorite,recoveryId});
   }
   function openForm(op,{shipment,source,favorite,recoveryId,fromMoves}) {
+    if(op==="voucherSettle")return openVoucherSettlement();
+    if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
     if(op==="manualStatement"){
       const rows=manualPrintRows(all,selected);
@@ -3613,7 +3692,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
     e.preventDefault();
     const save=$("moneySubmit");
-    if(payload?.op!=="draft"||writing||save.disabled||e.repeat)return;
+    if(!["draft","voucher_settlement"].includes(payload?.op)||writing||save.disabled||e.repeat)return;
     if(action==="pickItem"){
       const pick=$("findItem"),party=form.elements.party;
       if(!pick||pick.hidden||!party||party.disabled&&!batch)return;
@@ -3672,15 +3751,17 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     try{
       await api(data);
       dialog.close();
-      const next=data.oneVoucher?"전표 초안 저장 완료 · "+(1+data.extraItems.length)+"개 품목을 확인하고 전표를 확정하세요.":
+      const isDraft=["draft","voucher_settlement"].includes(data.op);
+      const next=data.op==="voucher_settlement"?"결제 초안 저장 완료 · 장부와 금액을 확인하고 전체를 확정하세요.":
+        data.oneVoucher?"전표 초안 저장 완료 · "+(1+data.extraItems.length)+"개 품목을 확인하고 전표를 확정하세요.":
         data.extraItems?(1+data.extraItems.length)+"건 초안 저장 완료 · 전체 또는 선택한 전표를 확인하고 확정하세요.":
         data.op==="draft"?"초안 저장 완료 · 내용을 확인한 뒤 장부 확정을 눌러 주세요.":$("moneySubmit").textContent+" 완료";
-      Object.assign(view,{drafts:data.op==="draft"||data.op==="discard",id:data.entry||data.manualGroup||data.request,
+      Object.assign(view,{drafts:isDraft||data.op==="discard",id:data.entry||data.manualGroup||data.request,
         factor:["post","unlink_balju"].includes(data.op)?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:"",filters:{}});
       if(data.op==="cash_book")view.scope=data.request;
-      if(data.op==="draft")view.scope=isCash()?data.book:data.party;
+      if(isDraft)view.scope=isCash()?data.book:data.party;
       const refreshed=await refresh(next);
-      if(refreshed&&view===savedView&&savedView.journalEntry&&data.op==="draft"){
+      if(refreshed&&view===savedView&&savedView.journalEntry&&isDraft){
         delete savedView.journalEntry;
         showJournalDraft(mode,savedView);
       }

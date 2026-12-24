@@ -2683,11 +2683,14 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const showReceipt=r&&receipt?.(db,r,entries);
     const manual=manualPrintRows(source,r);
     const voucher=voucherDetails(db.finance.entries,r);
+    const canSettle=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&
+      voucher?.remaining>0n&&voucher.lines.every(e=>e.state==="posted"&&!e.reversal_id&&!e.movement_id&&!e.balju_line&&!e.balju_link);
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products)}</table>
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
       ${voucher?"전표 합계 "+fmt(voucher.gross)+"원":""}<span data-slip-display></span>
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
-      ${showReceipt?'<button id="dayReceipt">입금표</button>':""}
+      ${canSettle?`<button id="daySettle">전표 전체 ${r.kind==="sale"?"수금":"지급"} ${fmt(voucher.remaining)}원</button>`:""}
+      ${showReceipt?'<button id="dayReceipt">'+(r.settlement_group?"전표 전체 입금표":"입금표")+'</button>':""}
       ${r?'<button id="dayCheckJournal" aria-haspopup="dialog" aria-keyshortcuts="F6" title="선택 전표 분개 확인 (F6)">분개 확인</button>':""}
       ${r&&history?'<button id="dayHistory">전표 이력</button>':""}
       ${r?'<button id="daySingle">'+(voucher?"선택 품목 출력":"해당전표 출력")+'</button>':""}
@@ -2701,6 +2704,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
     if(manual.length)$("dayManualItems").onclick=()=>journalPrint(db,manual,r,
       {from:r.trade_date,to:r.trade_date,manual:true});
+    if(canSettle)$("daySettle").onclick=()=>enterTrade("voucherSettle",r.id);
     if(showReceipt)$("dayReceipt").onclick=showReceipt;
     if(r)$("sourceEntry").onclick=()=>navigate(r.party_id?"ledger":"cash","entry",r.id);
   }

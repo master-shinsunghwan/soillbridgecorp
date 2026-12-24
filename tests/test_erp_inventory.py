@@ -1635,6 +1635,79 @@ class Inventory(unittest.TestCase):
             self.write("reverse", date="2026-02-02", reason="반출 확인", **group)
         self.quantity(112,0,0,112)
 
+    def test_voucher_settlement(self):
+        self.write("sku", code=self.code+"C", name="컵", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        sku, cup = skus[self.code.upper()], skus[self.code.upper()+"C"]
+        item = dict(sku=cup, qty=2, price=500, tax=100, memo="컵")
+        book = self.book()
+        for side, kind, sign in [("sale","receipt",1), ("purchase","payment",-1)]:
+            header = self.entry(side, False, sku=sku, oneVoucher=True, extraItems=[item], manualStock=self.stock)
+            def lines(key, value):
+                return sorted((r for r in self.ledger_state()["entries"] if r[key]==value), key=lambda r:r["serial"])
+            ids = [str(e["id"]) for e in lines("manual_group", header)]
+            self.write("post", manualGroup=header, manualTotal=133100, manualLines=[dict(id=i) for i in ids])
+            self.entry(side+"_return", target=ids[1], qty=1, price=500, tax=50)
+            prior = self.entry(kind, target=header, price=2000, book=book, date="2026-02-02")
+            parts = [dict(target=header,amount=130000),dict(target=ids[1],amount=550)]
+            key = str(uuid4())
+            params = dict(request=key, kind=kind, party=self.part, date="2026-02-02", reference=key,
+                          book=book, voucher=header, memo="전액", amount=130550, parts=parts)
+            for bad in (dict(kind="payment" if sign==1 else "receipt"), dict(date="2026-02-01"),
+                        dict(parts=parts[::-1]), dict(parts=parts[:1],amount=130000), dict(amount=1),
+                        dict(voucher=ids[1]), dict(bankRef="fake"), dict(manualStock=self.stock)):
+                with self.assertRaises(erp.Invalid):
+                    self.write("voucher_settlement", **dict(params, **bad))
+            pending = self.entry(kind, False, target=header, price=1, book=book)
+            with self.assertRaisesRegex(erp.Invalid,"초안"):
+                self.write("voucher_settlement", **params)
+            self.write("discard",entry=pending)
+            self.write("voucher_settlement", **params)
+            self.assertTrue(self.write("voucher_settlement", **params)["duplicate"])
+            rows = lines("settlement_group",key)
+            self.assertEqual([(e["gross"],e["bank_ref"],e["state"]) for e in rows],
+                             [(130000,None,"draft"),(550,None,"draft")])
+            decision = dict(entry=str(rows[1]["id"]),settlementGroup=key)
+            for op in ("post","discard"):
+                with self.assertRaisesRegex(erp.Invalid,"함께"):
+                    self.write(op, entry=decision["entry"])
+            with self.assertRaisesRegex(erp.Invalid,"초안"):
+                self.entry(kind, False, target=header, price=1, book=book)
+            other = self.entry(side)
+            bank = dict(target=other, price=130550, book=book, date="2026-02-02",bankRef=uuid4().hex)
+            with self.assertRaisesRegex(erp.Invalid,"수기"):
+                self.entry(kind,False,**bank)
+            post = str(uuid4())
+            self.write("post", request=post, **decision)
+            self.assertTrue(self.write("post", request=post, **decision)["duplicate"])
+            self.assertEqual([e["remaining"] for e in lines("manual_group",header)], [0,0])
+            row_ids = {e["id"] for e in rows}
+            def total():
+                return sum(r["cash"] for r in self.ledger_state()["activity"] if r["id"] in row_ids)
+            self.assertEqual(total(), sign*130550)
+            undo = dict(reason="취소",date="2026-02-02")
+            with self.assertRaisesRegex(erp.Invalid,"함께"):
+                self.write("reverse",entry=key,**undo)
+            self.write("reverse",**decision,**undo)
+            self.assertEqual(total(),0)
+            self.assertEqual([e["remaining"] for e in lines("manual_group",header)], [130000,550])
+            bank_id = self.entry(kind,False,**bank)
+            new = str(uuid4())
+            params.update(request=new,reference=new)
+            with self.assertRaisesRegex(erp.Invalid,"통장"):
+                self.write("voucher_settlement", **params)
+            self.write("discard",entry=bank_id)
+            self.write("voucher_settlement", **params)
+            self.write("reverse",entry=prior,**undo)
+            with self.assertRaisesRegex(erp.Invalid,"미결 잔액"):
+                self.write("post",entry=new,settlementGroup=new)
+            self.assertTrue(all(e["state"]=="draft" for e in lines("settlement_group",new)))
+            self.write("discard",entry=new,settlementGroup=new)
+            self.assertFalse(lines("settlement_group",new))
+            self.entry(kind, target=header, price=132000, book=book, date="2026-02-02")
+            self.write("voucher_settlement", **dict(params,request=str(uuid4()),parts=parts[1:],amount=550))
+            self.quantity(88 if sign==1 else 100,0,0,88 if sign==1 else 100)
+
     def test_internal_slip_note(self):
         from io import BytesIO
         from openpyxl import load_workbook

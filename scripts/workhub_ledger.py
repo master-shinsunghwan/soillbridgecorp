@@ -63,8 +63,14 @@ def validate_movement(db, entry, parent=None):
         raise Invalid("기존 전표를 취소한 날부터 다시 연결할 수 있습니다.")
 
 
+def lock_settlement_book(db, book):
+    # Lock the trade(s) first, then serialize cross-channel checks even for different targets.
+    db.execute("SELECT pg_advisory_xact_lock(17002,hashtext(%s))", (str(book),))
+
+
 def check_bank(db, entry):
     """Run under the original trade lock on both draft and posting."""
+    lock_settlement_book(db, entry["book_id"])
     incoming = entry["kind"] == "receipt"
     gross = entry["gross"]
     if entry["receipt_group"]:
@@ -84,9 +90,10 @@ def check_bank(db, entry):
         WHERE book_id=%s AND id<>%s AND reversal_id IS NULL AND state<>'discarded'
         AND bank_ref=%s""", (entry["book_id"], entry["id"], entry["bank_ref"])).fetchone():
         raise Invalid("이 장부에 이미 등록된 통장 거래번호입니다.")
-    if db.execute("""SELECT 1 FROM erp.ledger_entry
-        WHERE book_id=%s AND trade_date=%s AND gross=%s AND bank_ref IS NULL AND receipt_group IS NULL
-          AND state<>'discarded' AND reversal_id IS NULL AND kind IN (%s,%s)
+    if db.execute("""SELECT 1 FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+        WHERE book_id=%s AND trade_date=%s AND bank_ref IS NULL AND receipt_group IS NULL
+          AND CASE WHEN a.operation='voucher_settlement' THEN (a.payload->>'amount')::bigint ELSE gross END=%s
+          AND e.state<>'discarded' AND reversal_id IS NULL AND kind IN (%s,%s)
           AND (party_id IS NULL OR party_id=%s)""",
         (entry["book_id"], entry["trade_date"], gross, entry["kind"],
          "income" if incoming else "expense", entry["party_id"])).fetchone():
@@ -165,8 +172,10 @@ def validate(db, entry):
     if entry["credit_amount"] and applied+entry["gross"]-parent["gross"] != entry["credit_amount"]:
         raise Invalid("미결 잔액이 바뀌었습니다. 반품 처리 금액을 다시 확인하세요.")
     pending = db.execute("""SELECT coalesce(sum(gross-credit_amount),0) AS amount,
-        bool_or(bank_ref IS NOT NULL OR receipt_group IS NOT NULL OR credit_source_id IS NOT NULL) AS bank
-        FROM erp.ledger_entry WHERE target_id=%s AND state='draft' AND id<>%s""",
+        bool_or(bank_ref IS NOT NULL OR receipt_group IS NOT NULL OR credit_source_id IS NOT NULL
+                OR a.operation='voucher_settlement') AS bank
+        FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+        WHERE target_id=%s AND e.state='draft' AND e.id<>%s""",
         (parent["id"], entry["id"])).fetchone()
     if (entry["bank_ref"] or entry["receipt_group"] or source or pending["bank"]) and (
             applied + pending["amount"] + entry["gross"] - entry["credit_amount"] > parent["gross"]):
@@ -1074,6 +1083,8 @@ def receipt_group(db, uid, data):
     if len(amounts) != len(parts) or sum(amounts.values()) != money(data, "amount", 1):
         raise Invalid("중복 전표 없이 입금액 전액을 배정하세요.")
     ref = text(data, "bankRef", 48)
+    db.execute("SELECT id FROM erp.ledger_entry WHERE id=ANY(%s::uuid[]) ORDER BY id FOR UPDATE",
+               (list(amounts),)).fetchall()
     for i, (target, amount) in enumerate(sorted(amounts.items()), 1):
         row = dict(kind="receipt", book=data.get("book"), party=data.get("party"), date=data.get("date"),
                    target=str(target), price=amount, reference=f"RC-{uid.hex[:12]}-{i:02}",
@@ -1081,6 +1092,81 @@ def receipt_group(db, uid, data):
         if i == 1:
             row["bankRef"] = ref
         draft(db, uid if i == 1 else child_action(db, uid), row, uid)
+
+
+def settlement_parts(db, data, exclude=()):
+    """Rebuild the entire unpaid balance from locked trade rows, twice (draft and post)."""
+    voucher, party, book = (ident(data, key) for key in ("voucher", "party", "book"))
+    kind, when, amount = text(data, "kind"), day(data), money(data, "amount", 1)
+    if (kind not in ("receipt", "payment") or data.keys() - {
+            "op", "request", "actor", "kind", "party", "book", "date", "voucher",
+            "amount", "parts", "reference", "memo"}):
+        raise Invalid("수기 전표의 전체 수금·지급만 선택하세요.")
+    rows = db.execute("""SELECT e.*, a.payload FROM erp.ledger_entry e
+        JOIN erp.action a ON a.id=e.id AND a.operation='draft'
+        WHERE a.payload->'oneVoucher'='true'::jsonb AND
+          (e.id=%s OR (a.payload->>'groupRequest'=%s AND NOT (a.payload ? 'op') AND a.payload ? 'manualItem'))
+        ORDER BY e.id FOR UPDATE OF e""", (voucher, str(voucher))).fetchall()
+    rows.sort(key=lambda r: r["serial"])
+    if (len(rows) < 2 or rows[0]["id"] != voucher or
+            len(rows[0]["payload"].get("extraItems", [])) + 1 != len(rows) or
+            any(r["kind"] != TARGET[kind] or r["party_id"] != party or r["state"] != "posted"
+                or r["reversal_id"] or r["balju_line"] or r["balju_link"] or r["movement_id"]
+                or r["trade_date"] > when for r in rows)):
+        raise Invalid("확정된 수기 전표의 거래처·방향·거래일과 연결 상태를 확인하세요.")
+    # Read applications after acquiring the locks so a concurrent partial settlement is visible.
+    used = {}
+    for item in db.execute("""SELECT target_id, bool_or(state='draft') AS pending,
+            max(coalesce(reversed_on, trade_date)) AS latest,
+            coalesce(sum(gross-credit_amount) FILTER (WHERE reversal_id IS NULL),0) AS applied
+        FROM erp.ledger_entry WHERE target_id=ANY(%s::uuid[]) AND state<>'discarded'
+        AND NOT (id=ANY(%s::uuid[])) GROUP BY target_id""", ([r["id"] for r in rows], list(exclude))):
+        if item["pending"]:
+            raise Invalid("연결된 결제·반품 초안을 먼저 처리하세요.")
+        if item["latest"] > when:
+            raise Invalid("마지막 결제·반품·취소일 이후로 입력하세요.")
+        used[item["target_id"]] = int(item["applied"])
+    parts = [{"target": str(r["id"]), "amount": r["gross"] - used.get(r["id"], 0)} for r in rows
+             if r["gross"] != used.get(r["id"], 0)]
+    if (not parts or parts != data.get("parts") or sum(p["amount"] for p in parts) != amount
+            or any(type(p["amount"]) is not int for p in data["parts"])):
+        raise Invalid("전표의 미결 잔액이 다릅니다. 새로고침 후 전체 금액을 확인하세요.")
+    lock_settlement_book(db, book)
+    if db.execute("""SELECT 1 FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+        WHERE e.book_id=%s AND e.trade_date=%s AND e.party_id=%s AND e.kind=%s
+          AND e.state<>'discarded' AND e.reversal_id IS NULL AND e.bank_ref IS NOT NULL
+          AND CASE WHEN e.receipt_group IS NULL THEN e.gross ELSE (a.payload->>'amount')::bigint END=%s""",
+        (book, when, party, kind, amount)).fetchone():
+        raise Invalid("같은 장부·거래처·날짜·금액의 통장 전표를 먼저 확인하세요.")
+    return parts
+
+
+def draft_settlement(db, uid, data):
+    parts = settlement_parts(db, data)
+    base = text(data, "reference", 61)
+    common = {k: data.get(k) for k in ("kind", "party", "book", "date", "memo")}
+    for index, part in enumerate(parts, 1):
+        row = dict(common, target=part["target"], price=part["amount"],
+                   reference=base if index == 1 else f"{base}-{index:02}")
+        draft(db, uid if index == 1 else child_action(db, uid), row)
+    return {"saved": True, "count": len(parts)}
+
+
+def decide_settlement(db, uid, data, group):
+    if not group or data.get("settlementGroup") != group:
+        raise Invalid("전표 전체 수금·지급 내역을 함께 처리하세요.")
+    rows = db.execute("""SELECT e.id,e.target_id,e.gross,a.payload FROM erp.ledger_entry e
+        JOIN erp.action a ON a.id=e.id AND a.operation='voucher_settlement'
+        WHERE e.id=%s OR a.payload->>'groupRequest'=%s ORDER BY e.serial FOR UPDATE OF e""",
+        (group, group)).fetchall()
+    parts = [{"target": str(r["target_id"]), "amount": r["gross"]} for r in rows]
+    if not rows or str(rows[0]["id"]) != group or parts != rows[0]["payload"].get("parts"):
+        raise Invalid("전체 수금·지급의 연결 내역을 확인하세요.")
+    if data["op"] == "post":
+        settlement_parts(db, rows[0]["payload"], [r["id"] for r in rows])
+    for index, row in enumerate(rows):
+        apply_single(db, child_action(db, uid) if index else uid, dict(data, entry=str(row["id"])))
+    return {"saved": True, "count": len(rows)}
 
 
 def check_manual_source(db, kind, party, sku, trade_date, qty, price, tax):
@@ -1227,13 +1313,19 @@ def apply(db, uid, data, *, stock_allowed=True):
         save_terms(db, uid, data)
     elif op == "receipt_group":
         receipt_group(db, uid, data)
+    elif op == "voucher_settlement":
+        return draft_settlement(db, uid, data)
     elif op in ("post", "reverse", "discard"):
         if "manualGroup" in data or "manualLines" in data or "manualTotal" in data:
             return decide_manual_items(db, uid, data, stock_allowed)
         row = get(db, """SELECT e.receipt_group,e.manual_stock_id,
+                         CASE WHEN a.operation='voucher_settlement'
+                              THEN coalesce(a.payload->>'groupRequest',e.id::text) END AS settlement_group,
                          (a.operation='draft' AND a.payload->'oneVoucher'='true'::jsonb) AS single
                          FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id WHERE e.id=%s""",
                   (ident(data, "entry"),))
+        if row["settlement_group"] or "settlementGroup" in data:
+            return decide_settlement(db, uid, data, row["settlement_group"])
         if row["single"]:
             raise Invalid("한 전표로 저장한 거래입니다. 모든 품목을 함께 처리하세요.")
         if row["manual_stock_id"] and op != "discard" and not stock_allowed:
@@ -1553,6 +1645,8 @@ def read(db):
                CASE WHEN a.operation='draft' THEN a.payload->>'slipNote' END AS slip_note,
                CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
                CASE WHEN a.operation='draft' THEN a.payload->'slipCategory' END AS category_version,
+               CASE WHEN a.operation='voucher_settlement'
+                    THEN coalesce(a.payload->>'groupRequest',e.id::text) END AS settlement_group,
                CASE WHEN a.operation='draft' AND a.payload ? 'extraItems' THEN a.id::text
                     WHEN a.operation='draft' AND NOT (a.payload ? 'op') AND a.payload ? 'manualItem'
                     THEN a.payload->>'groupRequest' END AS manual_group,

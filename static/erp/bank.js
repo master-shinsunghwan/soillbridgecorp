@@ -45,8 +45,10 @@ export function matchBank(rows,db,book){
   const existing=entries.filter(e=>e.book_id===book.id&&!e.reversal_id&&e.state!=="discarded");
   const refs=new Map(existing.filter(e=>e.bank_ref).map(e=>[e.bank_ref,e]));
   const totals=new Map();
-  for(const e of existing)if(e.receipt_group)
-    totals.set(e.receipt_group,(totals.get(e.receipt_group)||0)+e.gross);
+  for(const e of existing){
+    const group=e.receipt_group||e.settlement_group;
+    if(group)totals.set(group,(totals.get(group)||0)+e.gross);
+  }
   const trades=openTrades(entries,db.asOf.slice(0,10));
   const counts=new Map();
   for(const row of rows)counts.set(row.ref,(counts.get(row.ref)||0)+1);
@@ -67,7 +69,7 @@ export function matchBank(rows,db,book){
     if(parties.length!==1)return {status:parties.length?"동명 거래처 · 코드 필요":"거래처 미확인",assign:true};
     const party=parties[0],incoming=kind==="receipt";
     const previous=existing.find(e=>(!e.bank_ref||e.bank_ref.startsWith("PB18-")!==ref.startsWith("PB18-"))&&
-      e.trade_date===date&&(totals.get(e.receipt_group)??e.gross)===amount&&(!e.party_id||e.party_id===party.id)&&
+      e.trade_date===date&&(totals.get(e.receipt_group||e.settlement_group)??e.gross)===amount&&(!e.party_id||e.party_id===party.id)&&
       [kind,incoming?"income":"expense"].includes(e.kind));
     if(previous)return {status:(previous.bank_ref?"다른 경로 중복 확인 · ":"수기 중복 확인 · ")+previous.reference};
     const eligible=trades.filter(e=>e.party_id===party.id&&e.kind===(incoming?"sale":"purchase")&&
