@@ -26,19 +26,25 @@ export function recentPrices(entries,r){
   return Array.from(entries).filter(e=>samePriceScope(e,r)).sort((a,b)=>b.price_order-a.price_order);
 }
 
-function chooseRecentPrice(rows,product,form){
+export function recentPriceCount(value){
+  return /^[1-9]\d*$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):10;
+}
+
+function chooseRecentPrice(rows,product,form,actor){
   if(!rows.length||document.getElementById("recentPrice"))return;
   const modal=document.createElement("dialog");
   modal.id="recentPrice";
   modal.setAttribute("aria-label","최근 거래 단가");
   modal.innerHTML=`<h2>최근 거래 단가</h2><p></p>
+    <section><label>최근 자료 수 <input type="number" required min="1" step="1" inputmode="numeric"></label>
+      <span role="status"></span></section>
     <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>세액</th><th>적용</th></tr></thead>
     <tbody></tbody></table></div>
     <div class="buttons"><span>두 번 누르거나 적용을 누르면 수량과 단가를 가져옵니다. 이전 세액은 확인 후 선택할 수 있습니다.</span>
     <button type="button" data-close>닫기</button></div>`;
   const top=rows[0],body=modal.querySelector("tbody");
   modal.querySelector("p").textContent=kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product;
-  for(const source of rows){
+  function addRow(source){
     const tr=body.insertRow();
     for(const value of [source.trade_date,source.reference,money(source.quantity),money(source.price),money(source.tax)]){
       tr.insertCell().textContent=value;
@@ -74,6 +80,27 @@ function chooseRecentPrice(rows,product,form){
     };
     tr.ondblclick=use.onclick=apply;
   }
+  const count=modal.querySelector("input"),status=modal.querySelector("[role=status]");
+  const key="erp.recentPriceCount."+actor;
+  let saved;
+  try{saved=localStorage.getItem(key);}catch{}
+  count.value=recentPriceCount(saved);
+  function render(){
+    const limit=recentPriceCount(count.value);
+    body.replaceChildren();
+    for(const source of rows.slice(0,limit))addRow(source);
+    status.textContent="동일 거래처 "+money(rows.length)+"건 중 "+money(body.rows.length)+"건";
+  }
+  count.oninput=()=>{
+    if(!count.validity.valid||String(recentPriceCount(count.value))!==count.value){
+      body.replaceChildren();
+      status.textContent="1 이상의 정수를 입력하세요.";
+      return;
+    }
+    render();
+    try{localStorage.setItem(key,count.value);}catch{status.textContent+=" · 이번 창만 적용";}
+  };
+  render();
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
@@ -2864,7 +2891,7 @@ export function ledgerUI({refresh,api,openParty}) {
             const recent=document.createElement("button");
             recent.type="button";
             recent.textContent="최근 수량·단가";
-            recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope),products.get(scope.sku_id),form);
+            recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope),products.get(scope.sku_id),form,db.actor);
             info.append(recent);
           }
         }

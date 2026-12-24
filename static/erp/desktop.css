@@ -272,6 +272,10 @@
 #recentPrice[open]{width:min(700px,96vw);display:flex;flex-direction:column}
 #recentPrice :is(h2,p){margin:0;padding:12px 14px;overflow-wrap:anywhere}
 #recentPrice>div:first-of-type{overflow:auto}
+#recentPrice>section{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 14px 10px;color:var(--green)}
+#recentPrice>section label{display:flex;align-items:center;gap:6px;margin:0}
+#recentPrice>section input{width:84px}
+#recentPrice>section span{font-size:13px}
 #recentPrice table{display:table;width:100%;min-width:0}
 #recentPrice thead{display:table-header-group}
 #recentPrice :is(th,td){white-space:normal;overflow-wrap:anywhere;text-align:left}

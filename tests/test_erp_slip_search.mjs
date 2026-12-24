@@ -66,7 +66,12 @@ import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions} from "../sta
     assert.doesNotMatch(slipLineTable(r,item),/data-line-unit|소계/);
   console.log("PASS voucher details separate units and sum quantity, net and tax only");
 }
-import {tradeWeekday,closedTradePeriod,slipShortcut,movementTradeDefaults} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod,slipShortcut,movementTradeDefaults,recentPriceCount} from "../static/erp/ledger.js";
+{
+  for(const n of [null,undefined,"0","-5","1.5","2e3","9007199254740992"])assert.equal(recentPriceCount(n),10);
+  for(const n of ["1","5","30"])assert.equal(recentPriceCount(n),Number(n));
+  console.log("PASS recent trade count defaults to ten and accepts positive integers");
+}
 {
   const db={finance:{},permissions:["erp_finance_write"],parties:[{id:"s",name:"유통"},{id:"p",name:"유통"}]};
   const v=Object.freeze({moveParty:"p",from:"2026-12-17",to:"2026-12-17",id:"movement-id",exactStock:"sku1",
