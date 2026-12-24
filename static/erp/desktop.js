@@ -27,9 +27,11 @@ export function bindTradeNumbers(buttons){
   const byKind=new Map();
   for(const button of buttons){
     const kind=button.dataset.quickKind||button.dataset.kind;
-    const number=numberedTrades.indexOf(kind)+1;
+    // The same two keys pay a supplier or collect a receivable in the party ledger.
+    const keyKind=kind==="payment"?"expense":kind==="receipt"?"income":kind;
+    const number=numberedTrades.indexOf(keyKind)+1;
     if(!number)continue;
-    byKind.set(kind,button);
+    byKind.set(keyKind,button);
     button.setAttribute("aria-keyshortcuts",String(number));
     button.title=(button.title||kinds[kind])+" · 거래 버튼에 초점이 있을 때 "+number+"번";
     button.addEventListener("keydown",e=>{

@@ -4083,6 +4083,46 @@ class Inventory(unittest.TestCase):
         self.assertEqual([(str(r["id"]), r["ar_balance"], r["book_balance"]) for r in rows],
                          [(new, "7000", "125000"), (old, "132000", "0"), (old, "0", "132000")])
 
+    def test_quick_settlement_drafts_recheck_displayed_balance(self):
+        book = self.book()
+        for side, kind in (("sale", "receipt"), ("purchase", "payment")):
+            with self.subTest(kind=kind):
+                trade = self.entry(side)
+                self.entry(side+"_return", False, target=trade, qty=2, tax=2000)
+
+                def settle(amount, expected):
+                    return self.entry(kind, False, target=trade, book=book, price=amount,
+                                      quickAvailable=expected)
+
+                for amount, expected in [(1000, 132000), (110001, 110000), (1000, True)]:
+                    with self.assertRaises(erp.Invalid):
+                        settle(amount, expected)
+                barrier = threading.Barrier(2)
+
+                def save(_):
+                    barrier.wait(timeout=5)
+                    try:
+                        return settle(20000, 110000)
+                    except erp.Invalid:
+                        return None
+
+                with ThreadPoolExecutor(2) as pool:
+                    saved = [key for key in pool.map(save, range(2)) if key]
+                self.assertEqual(len(saved), 1)
+                with self.assertRaises(erp.Invalid):
+                    settle(90001, 90000)
+                second = settle(90000, 90000)
+                self.write("discard", entry=second)
+                self.write("post", entry=saved[0])
+                with self.assertRaises(erp.Invalid):
+                    settle(1000, 110000)
+                self.write("discard", entry=settle(90000, 90000))
+                snap = self.ledger_state()
+                parent = next(e for e in snap["entries"] if str(e["id"]) == trade)
+                self.assertEqual(parent["remaining"], 112000)
+        with self.assertRaises(erp.Invalid):
+            self.entry("income", False, book=book, quickAvailable=10000)
+
     def test_ledger_overallocation_and_wrong_side(self):
         book = self.book()
         sale = self.entry("sale")

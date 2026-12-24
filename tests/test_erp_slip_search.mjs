@@ -644,7 +644,31 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows} from "../static/erp/ledger.js";
+{
+  const sale={id:"s1",party_id:"s",kind:"sale",trade_date:"2026-10-03",reference:"S1",state:"posted",
+    remaining:8800,balju_order:"QA-282",balju_line:"123456",sku_id:"pan",party:"한곳"};
+  const party={...sale,id:"p1",kind:"purchase",reference:"P1",party_id:"p",remaining:14000};
+  const all=[sale,party,{...sale,id:"closed",remaining:0},{...sale,id:"void",reversal_id:"c"},
+    {...sale,id:"next",trade_date:"2026-10-05"},{...sale,id:"other",party_id:"s2"},
+    {...sale,id:"draft",state:"draft"},{...sale,id:"reserved"},
+    {kind:"receipt",target_id:"reserved",gross:8800,state:"draft",bank_ref:"test"},
+    {kind:"receipt",target_id:"s1",gross:2200,state:"draft",bank_ref:"test"},
+    {kind:"sale_return",target_id:"s1",gross:3300,credit_amount:1100,state:"draft"},
+    {kind:"receipt",target_id:"s1",gross:2200,state:"discarded"},
+    {kind:"payment",target_id:"p1",gross:500,state:"draft"}];
+  const candidates=(kind,scope)=>quickSettlementRows(all,kind,"2026-10-04",scope);
+  assert.deepEqual(candidates("receipt","s").map(e=>[e.id,e.free,e.draft,e.balju_order,e.balju_line]),
+    [["s1",4400n,4400n,"QA-282","123456"]]);
+  assert.deepEqual(candidates("payment").map(e=>[e.id,e.free]),[["p1",13500n]]);
+  assert.deepEqual(candidates("payment","s"),[]);
+  assert.deepEqual(candidates("receipt","p"),[]);
+  assert.equal(candidates("receipt").length,2);
+  assert.deepEqual(candidates("expense"),[]);
+  assert.deepEqual(candidates("sale"),[]);
+  assert.equal(sale.remaining,8800);
+  console.log("PASS quick settlement separates supplier and customer, pending bank drafts, returns, cancellations and trade date");
+}
 {
   assert.equal(quickEntryKey({key:"Insert"},false),"day");
   assert.equal(quickEntryKey({key:"Enter"},true),"kinds");

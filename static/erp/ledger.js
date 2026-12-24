@@ -376,6 +376,13 @@ export function quickTradeDate(today,year,month,day){
   return {year,month,day,maxMonth,maxDay,date};
 }
 
+export function quickSettlementRows(entries,kind,day,scope){
+  const side=kind==="payment"?"purchase":kind==="receipt"?"sale":null;
+  if(!side||!tradeWeekday(day))return [];
+  return openTrades(entries,day).filter(r=>r.kind===side&&r.party_id&&(!scope||r.party_id===scope)&&
+    r.trade_date<=day&&r.free>0n);
+}
+
 export function quickEntryKey(e,onDay){
   if(e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||
      e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.getModifierState?.("AltGraph"))return;
@@ -515,8 +522,9 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
   const label=r=>[kinds[r.kind],r.trade_date,r.party_code,r.party||r.book,r.reference,r.memo,
     r.gross==null?"":"합계 "+money(r.gross)+"원"].filter(Boolean).join(" · ");
   const io=cash?[["expense","1. 출금"],["income","2. 입금"]]:
-    [["purchase","3. 매입"],["sale","4. 매출"],["sale_return","5. 반입"],["purchase_return","6. 반출"]];
-  modal.innerHTML=`<h2>${heading} · ${cash?"입출금":"매입·매출"}</h2>
+    [["payment","1. 출금 · 지급"],["receipt","2. 입금 · 수금"],["purchase","3. 매입"],
+      ["sale","4. 매출"],["sale_return","5. 반입"],["purchase_return","6. 반출"]];
+  modal.innerHTML=`<h2>${heading} · ${cash?"입출금":"거래처원장"}</h2>
     <p>${source?esc(label(source)):"자료입력(Insert)으로 거래일을 선택하세요. 일자에서 Enter를 누르면 거래 구분을 숫자로 고를 수 있습니다. 장부와 재고는 확정할 때 반영됩니다."}</p>
     ${source?"":`<div class="quickDate" role="group" aria-label="거래일">
       <span><button type="button" data-quick-insert aria-keyshortcuts="Insert" title="거래일 입력 (Insert)">자료입력</button><span hidden>거래일</span></span>
@@ -526,7 +534,7 @@ function quickTrade(actor,cash,source,lookup,choose,startNew,products){
       <small aria-live="polite"></small>
       <button type="button" data-today>오늘</button>
     </div>
-    <div class="quickKinds" role="group" aria-label="새 전표 구분">${io.map(([kind,title])=>
+    <div class="quickKinds${cash?"":" partyKinds"}" role="group" aria-label="새 전표 구분">${io.map(([kind,title])=>
       `<button type="button" data-quick-kind="${kind}">${title}</button>`).join("")}</div>`}
     <form class="pickerFields" autocomplete="off"><label>즐겨찾기 번호<input name="slot" type="text" inputmode="numeric" maxlength="3" pattern="${source?"[1-9][0-9]{0,2}":"0[1-9]|[1-9][0-9]{0,2}"}" placeholder="1~999" required></label>
       ${cash&&!source?`<label hidden>새 금액 (원)<input name="fastAmount" inputmode="numeric" placeholder="금액 입력" disabled></label>
@@ -4511,6 +4519,31 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   function orderReference(r){
     return [r.balju_order&&"발주모아 "+r.balju_order,r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
   }
+  function chooseQuickSettlement(kind,day){
+    const paying=kind==="payment",name=paying?"출금 · 지급":"입금 · 수금";
+    const rows=quickSettlementRows(db.finance.entries,kind,day,view.scope);
+    if(!books.length||!rows.length){
+      $("notice").classList.remove("success");
+      $("notice").textContent=!books.length?"입출금 장부를 먼저 등록하세요.":
+        name+" 가능한 미결 "+(paying?"매입":"매출")+" 전표가 없습니다. 거래처 코드와 거래일, 미확정 초안을 확인하세요.";
+      return;
+    }
+    const summary=r=>[r.party_code,r.party,voucherNumber(r),products.get(r.sku_id)||r.memo,
+      orderReference(r),"미결 "+money(r.remaining)+"원",r.draft>0n&&"초안 "+money(r.draft)+"원 제외",
+      kinds[kind]+" 가능 "+money(r.free)+"원"].filter(Boolean).join(" · ");
+    const candidates=rows.map(r=>{
+      const label=r.trade_date+" · "+summary(r);
+      return {option:[r.id,label],search:[label,r.reference,r.memo,String(r.free)]};
+    });
+    showOriginals({op:"pickSettlement",kind,quickDay:day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info)=>{
+      const matches=ledgerMatcher(f.lookup.value,"contains");
+      const options=candidates.filter(c=>matches(c.search)).map(c=>c.option);
+      f.original.innerHTML='<option value="">선택</option>'+opts(options,f.original.value);
+      const current=rows.find(r=>r.id===f.original.value);
+      info.textContent=current?summary(current):
+        "배정 가능 "+options.length+"건 · 미확정 결제와 반품 초안 금액을 제외했습니다. 실제 이체는 없습니다.";
+    });
+  }
   function chooseOriginal(kind,quickDay){
     const side=kind.split("_")[0];
     const originals=db.finance.entries.filter(r=>r.kind===side&&hasRoom(r)&&(!r.movement_id||db.fulfilment)&&
@@ -4521,11 +4554,6 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       $("notice").textContent=originals.length?lack:kinds[kind]+" 가능한 전표가 없습니다. 거래처와 미확정 반품 초안, 남은 수량을 확인하세요.";
       return;
     }
-    payload={op:"pickOriginal",quickDay};
-    $("moneyTitle").textContent=kinds[kind]+" · 원전표 선택"+(quickDay?" · "+quickDay:"");
-    $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
-      select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>';
-    const f=form.elements;
     const source=e=>{
       const line=e.movement_id&&recovery().line(e.movement_id);
       return [orderReference(e),line&&line!==e.balju_line&&"출고 주문행 "+line].filter(Boolean).join(" · ");
@@ -4537,21 +4565,29 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         room(e),pendingLabel(e),source(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ");
       return {option:[e.id,label],search:[label,e.reference,e.memo].join(" · ").toLowerCase(),available:eligible(e)};
     });
-    form.oninput=()=>{
+    showOriginals({op:"pickOriginal",quickDay},kinds[kind]+" · 원전표 선택",(f,info)=>{
       const q=f.lookup.value.trim().toLowerCase();
       const matches=candidates.filter(c=>c.search.includes(q));
       const options=matches.filter(c=>c.available).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(options,f.original.value||selected?.id);
       const current=entries.get(f.original.value);
-      $("originalInfo").textContent=current?.movement_id?[source(current),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
+      info.textContent=current?.movement_id?[source(current),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
         "반품 가능 "+options.length+"건 · "+(matches.length>options.length?lack:"완납 전표도 선택할 수 있습니다.");
-    };
+    });
+  }
+  function showOriginals(request,title,update){
+    payload=request;
+    $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
+    $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
+      select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>';
+    const f=form.elements,info=$("originalInfo");
+    form.oninput=()=>update(f,info);
     form.oninput();
     $("moneySubmit").textContent="다음";
     bindDraftControls(false);
     $("moneyError").textContent="";
     dialog.showModal();
-    if(view.journalEntry)f.lookup.focus();
+    if(view.journalEntry||request.op==="pickSettlement")f.lookup.focus();
   }
 
   function useCredit(r){
@@ -4833,6 +4869,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
     if(op==="party")return openParty();
+    if(!isCash()&&quickDay&&(op==="payment"||op==="receipt"))return chooseQuickSettlement(op,quickDay);
     if(op==="sale_return"||op==="purchase_return")return chooseOriginal(op,quickDay);
     const r=original||favorite||selected;
     const copying=op==="copySlip";
@@ -4845,6 +4882,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const preset=copying?r.kind:source?.side||(shipment?"sale":(trades.includes(op)||quickCash)?op:db.parties.find(p=>p.id===scope)?.trade_side);
     if(trades.includes(op)||quickCash)op="add";
     const connected=op==="settle"||op==="credit";
+    const quickPayment=op==="settle"&&!!quickDay;
     const choices=connected?[op==="credit"?r.kind+"_return":r.kind==="sale"?"receipt":"payment"]:
       isCash()?["income","expense"]:trades;
     const draft=["add","settle","credit"].includes(op);
@@ -4873,7 +4911,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
     }
     // Protect linked drafts too, without enabling manual overrides on imported lines.
-    const protectInput=manual||Boolean(shipment||source);
+    const protectInput=manual||quickPayment||Boolean(shipment||source);
     const dateLabel=copying?"복사 일자":"거래일";
     const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",
       shipment?.moved_on||fromMoves?.day||quickDay||kstDate());
@@ -4897,7 +4935,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free]),recoveries[0].action_id)+'</select></label>';
         html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 ${money(r.remaining)}원</p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
-        if(op==="credit"&&orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
+        if((op==="credit"||quickPayment)&&orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
+        if(quickPayment)html+=`<p class="priceNote">${r.draft>0n?"초안 "+money(r.draft)+"원 제외 · ":""}${kinds[initial]} 가능 ${money(r.free)}원 · 실제 이체는 없습니다.</p>`;
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
       if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType">'+
@@ -4916,7 +4955,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         amountField+field("tax","세액 (원)","number",0)+(op==="credit"?
           '<div class="totalCheck" data-return-total role="status"><strong id="gross"></strong><small></small></div>':"");
       // Loaded trade lines use the same amount, memo and reference order as manual entry.
-      const amountsFirst=manual||Boolean(shipment||source);
+      const amountsFirst=manual||quickPayment||Boolean(shipment||source);
       const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       html+=(amountsFirst?amounts+sourceTotal:reference)+(direct?'<div class="memoEntry">'+memoField+
@@ -5031,6 +5070,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(f.manualStock)f.manualStock.value="";
         form.oninput();
       };
+    }
+    if(quickPayment){
+      const f=form.elements;
+      payload.quickAvailable=Number(r.free);
+      f.price.value=f.price.max=String(r.free);
+      f.date.min=r.trade_date;
     }
     if(op==="credit"){
       const f=form.elements;
@@ -5401,6 +5446,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     form.oninput();
     dialog.showModal();
     if(copying)form.elements.date.focus();
+    else if(quickPayment)form.elements.book.focus();
     else if(source){
       const f=form.elements;
       (!f.date.value?f.date:!f.party.value?f.party:f.price).focus();
@@ -5462,6 +5508,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   form.onsubmit=async e=>{
     e.preventDefault();
     if(writing)return;
+    if(payload.op==="pickSettlement"){
+      const {kind,quickDay}=payload;
+      const original=quickSettlementRows(db.finance.entries,kind,quickDay,view.scope)
+        .find(r=>r.id===form.elements.original.value);
+      if(!original){$("moneyError").textContent="미결 원전표를 다시 선택하세요.";return;}
+      dialog.close();
+      openForm("settle",{original,quickDay});
+      return;
+    }
     if(payload.op==="pickOriginal"){
       const original=entries.get(form.elements.original.value);
       const quickDay=payload.quickDay;

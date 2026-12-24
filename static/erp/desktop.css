@@ -1169,7 +1169,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 @media screen and (max-width:520px){
  #quickTrade .quickCash{grid-template-columns:1fr 1.3fr}
  #quickTrade .quickCash button{min-width:0}
- #quickTrade .buttons:has([data-fast-toggle]) small{flex-basis:100%}
+ #quickTrade .buttons:last-child small{flex-basis:100%}
 }
 #quickTrade .quickDate{display:grid;grid-template-columns:auto 1.3fr 1fr 1fr auto auto;gap:6px;align-items:center;padding:12px 12px 0}
 #quickTrade .quickDate select{padding:8px 4px;min-height:38px}
@@ -1185,6 +1185,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #quickTrade .quickKinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:6px;padding:12px 12px 0}
 #quickTrade .quickKinds button{min-height:38px;background:var(--soft);color:var(--green);font-weight:600}
 #quickTrade .quickKinds button:is(:hover,:focus-visible){background:var(--selected)}
+@media screen and (min-width:761px){
+ #quickTrade .quickKinds.partyKinds{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 @media screen and (max-width:760px){
  #quickTrade .quickKinds{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -1192,6 +1195,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #quickTrade .pickerList button:last-child{justify-content:center;color:var(--green)}
 #quickTrade p{overflow-wrap:anywhere;line-height:1.6}
 #quickTrade .buttons small{flex:1;color:var(--muted)}
+#moneyFields #originalInfo{overflow-wrap:anywhere;line-height:1.55}
 #quickFavoriteReview .favoriteTable{max-height:54dvh;overflow:auto}
 #quickFavoriteReview .buttons small{margin-right:auto;color:var(--muted)}
 #quickFavoriteReview [data-slot]{min-width:60px;color:var(--green);font-weight:600}

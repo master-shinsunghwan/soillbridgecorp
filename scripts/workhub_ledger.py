@@ -122,7 +122,7 @@ def validate_use(db, entry):
     return source
 
 
-def validate(db, entry):
+def validate(db, entry, *, quick_available=None):
     """Lock the original document before counting committed applications."""
     kind = entry["kind"]
     check_side(db, entry["party_id"], TARGET.get(kind,kind.removesuffix("_refund")))
@@ -186,6 +186,12 @@ def validate(db, entry):
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
         WHERE target_id=%s AND e.state='draft' AND e.id<>%s""",
         (parent["id"], entry["id"])).fetchone()
+    if quick_available is not None:
+        # Recheck the displayed amount under the original trade's row lock.
+        # Two people may have selected the same open balance before either saved.
+        available = parent["gross"] - applied - pending["amount"]
+        if available != quick_available or entry["gross"] > available:
+            raise Invalid("배정 가능 금액을 다시 확인하세요. 새로고침 후 미결 원전표와 초안을 확인하세요.")
     if entry["kind"].endswith("_return") and pending["returned"]:
         total_qty = returned + pending["returned"] + entry["quantity"]
         total_tax = tax + pending["return_tax"] + entry["tax"]
@@ -914,7 +920,12 @@ def draft(db, uid, data, receipt_group=None):
         raise Invalid("전표 합계는 1조원 미만으로 입력하세요.")
     if "duePlan" in data:
         validate_due_plan(data["duePlan"], entry["gross"], False)
-    validate(db, entry)
+    quick_available = None
+    if "quickAvailable" in data:
+        if kind not in ("receipt", "payment"):
+            raise Invalid("빠른전표의 수금·지급 거래 구분을 확인하세요.")
+        quick_available = money(data, "quickAvailable", 1)
+    validate(db, entry, quick_available=quick_available)
     manual_stock(db, entry)
     db.execute("""
         INSERT INTO erp.ledger_entry
