@@ -1763,6 +1763,23 @@ assert.deepEqual(voucherRows(["transfer","out"],"selected"),[journal[1],paid]);
 assert.deepEqual(voucherRows(["transfer","out"],"period","in"),[]);
 assert.deepEqual(voucherRows(["transfer","out","in"]),journal.slice(0,4));
 console.log("PASS journal voucher combinations and scopes");
+import {journalPrintFormat} from "../static/erp/desktop.js";
+{
+  const flagged=[{...line,no_proof:true},{...line,no_proof:true,factor:-1},paid,{...reversePaid,no_proof:false}];
+  const filtered=(options,cash)=>journalReportRows(flagged,skus,options,line,selection,cash).map(r=>r.entry);
+  assert.deepEqual(filtered({}),flagged);
+  assert.deepEqual(filtered({excludeNoProof:"on"}),flagged.slice(2));
+  assert.deepEqual(filtered({excludeNoProof:true,scope:"selected"}),[paid]);
+  assert.deepEqual(filtered({excludeNoProof:true,scope:"current"}),[]);
+  assert.deepEqual(filtered({excludeNoProof:true,itemSides:["sale"]}),flagged.slice(0,2));
+  const cashRow={...paid,no_proof:true,book_id:"book"};
+  assert.equal(journalReportRows([cashRow],skus,{excludeNoProof:true},null,selection,true).length,1);
+  assert.deepEqual(journalPrintFormat({layout:"single",detail:false,excludeNoProof:true,scope:"selected"}),
+    {layout:"single",detail:false});
+  for(const bad of [null,{},true,{layout:"items",detail:"false"}])
+    assert.deepEqual(journalPrintFormat(bad),{layout:"list",detail:true});
+  console.log("PASS journal remembers layout and detail only, optional proof flag excludes both posting and reversal");
+}
 const journalItems=(...itemSides)=>journalReportRows([...journal,
   {...line,kind:"sale_return"},{...line,kind:"purchase_return",factor:-1},
   {...line,kind:"purchase"},{...line,cost_type:"shipping"},{...line,sku_id:"missing"}],
