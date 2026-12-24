@@ -294,6 +294,19 @@ function gradeLabel(finance,grade){
   return grade+"등급"+(label?" · "+label:"");
 }
 
+// Restrict only the manual picker, never the voucher, price lookup or order mapping.
+export function tradedProductScope(finance,side,party){
+  if(!party||!trades.includes(side))return null;
+  const book=finance.privateBooks?.find(b=>b.party_id===party&&b.side===side);
+  if(book?.enabled!==false)return {locked:true};
+  const ids=new Set();
+  for(const row of finance.entries){
+    if(row.party_id===party&&row.kind===side&&row.sku_id&&row.state==="posted"&&
+      !row.reversal_id&&!row.cost_type&&row.quantity>0)ids.add(row.sku_id);
+  }
+  return {ids,party,side,revision:book.revision};
+}
+
 // Reference information only. Selecting a product never selects a warehouse or a price.
 export function voucherProducts(db,kind,partyId){
   const visible=db.permissions.includes("erp_view");
@@ -2672,12 +2685,13 @@ export function ledgerUI({refresh,api,openParty}) {
       const f=form.elements;
       if(f.sku.disabled)return;
       const options=voucherProducts(db,f.kind.value,f.party.value);
+      const traded=tradedProductScope(db.finance,f.kind.value,f.party.value);
       findLedgerRow(options,f.sku.value,"sku",db.actor,id=>{
         if(!dialog.open||f.sku.disabled||!products.has(id))return;
         f.sku.value=id;
         form.oninput();
         f.sku.focus();
-      },db);
+      },db,null,traded);
     };
     const weekday=form.querySelector("[data-trade-weekday]");
     const periodHint=form.querySelector("[data-closed-period]");

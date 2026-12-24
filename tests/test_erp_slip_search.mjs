@@ -115,7 +115,25 @@ import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,le
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
 import {rankQuote,gradeChanges,suggestedGrades,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
-import {voucherProducts,privateItemOrder,privateItemDefaults} from "../static/erp/ledger.js";
+import {voucherProducts,privateItemOrder,privateItemDefaults,tradedProductScope} from "../static/erp/ledger.js";
+{
+  const book={party_id:"S",side:"sale",enabled:false,revision:3};
+  const line={party_id:"S",kind:"sale",sku_id:"X",quantity:1,state:"posted"};
+  const entries=[line,{...line,balju_line:"A-1"},{...line,sku_id:"Y",balju_line:"A-2"},
+    ...[{reversal_id:"R"},{state:"draft"},{state:"discarded"},{cost_type:"fee"},{party_id:"P"},
+      {kind:"purchase"},{kind:"sale_return"},{quantity:0},{sku_id:null}].map(ch=>({...line,sku_id:"Z",...ch}))];
+  const finance={entries,privateBooks:[book]};
+  const scope=tradedProductScope(finance,"sale","S");
+  assert.deepEqual([...scope.ids],["X","Y"]);
+  assert.equal(scope.revision,3);
+  assert.equal(tradedProductScope(finance,"purchase","S").locked,true);
+  assert.equal(tradedProductScope(finance,"sale","P").locked,true);
+  assert.equal(tradedProductScope(finance,"sale",""),null);
+  assert.equal(tradedProductScope(finance,"sale_return","S"),null);
+  assert.equal(tradedProductScope({entries,privateBooks:[{...book,enabled:true}]},"sale","S").locked,true);
+  assert.equal(tradedProductScope({...finance,entries:[]},"sale","S").ids.size,0);
+  console.log("PASS traded items deduplicate posted order and manual lines in one party and side with private book off");
+}
 {
   const p={id:"1",code:"P1",unit:"갑"};
   const db={permissions:["erp_view"],parties:[{id:"S",trade_side:"sale"},{id:"P",trade_side:"purchase"}],

@@ -1593,7 +1593,7 @@ export function searchMode(actor,redraw){
   return mode;
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null){
   const item=type==="sku",cash=type==="cash";
   const search=item&&field?.closest("#slipSearch[open]");
   if(search?document.querySelector("dialog[open]:not(#slipSearch)"):
@@ -1612,18 +1612,46 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const mode=searchMode(actor,show);
   input.after(mode);
   const history=item&&db?.finance;
+  let tradedOnly=false;
   if(item){
     input.placeholder=search?"품목코드 · 품목명":"품목코드 · 품목명 · 별칭 · 브랜드";
     const guide=document.createElement("small");
     guide.className="skuNote";
     guide.textContent=search?"선택한 품목코드로 확정 내역을 검색합니다.":"품목만 선택합니다. 품목대장 기준 단가와 수량은 참고용입니다.";
+    if(traded?.locked)guide.textContent+=" 전용품목장 사용 중에는 거래품목 검색을 함께 사용할 수 없습니다.";
     list.before(guide);
+    if(traded?.ids){
+      const toggle=document.createElement("button");
+      toggle.type="button";
+      toggle.className="tradedOnly";
+      const key=`erp.traded.${actor}.${traded.party}.${traded.side}`;
+      const revision=String(traded.revision);
+      try{tradedOnly=Boolean(actor&&localStorage.getItem(key)===revision);}catch{}
+      const update=()=>{
+        toggle.setAttribute("aria-pressed",String(tradedOnly));
+        toggle.textContent=`거래품목 검색 사용 · ${tradedOnly?"켜짐":"꺼짐"}`;
+        guide.textContent=`이 거래처의 확정 ${traded.side==="sale"?"매출":"매입"} 품목만 찾을 수 있습니다. 취소 전표는 제외합니다. 수량과 단가는 참고용입니다.`;
+      };
+      toggle.onclick=()=>{
+        tradedOnly=!tradedOnly;
+        try{
+          if(actor){
+            if(tradedOnly)localStorage.setItem(key,revision);
+            else localStorage.removeItem(key);
+          }
+        }catch{}
+        update();show();input.focus();
+      };
+      update();
+      guide.before(toggle);
+    }
   }
   function show(){
     const matches=ledgerMatcher(input.value,mode.value);
-    const found=options.filter(([,label,fields])=>matches(fields||label.split(" · ")));
-    modal.querySelector("[role=status]").textContent=found.length?"검색 결과 "+fmt(found.length)+"건":
-      item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";
+    const found=options.filter(([id,label,fields])=>(!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
+    modal.querySelector("[role=status]").textContent=found.length?(tradedOnly?"거래품목 ":"검색 결과 ")+fmt(found.length)+"건":
+      tradedOnly?"일치하는 거래품목이 없습니다. 거래품목 검색을 끄면 전체 품목을 볼 수 있습니다.":
+        item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";
     list.innerHTML=found.map(([id,label,,info])=>{
       const text=item&&info?`<strong>${esc(label)}</strong>
         ${info.labels.length?"<span>"+esc(info.labels.join(" · "))+"</span>":""}
