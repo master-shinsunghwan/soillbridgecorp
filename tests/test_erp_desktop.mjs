@@ -1,4 +1,15 @@
 import assert from "node:assert/strict";
+import {slipMemoCell} from "../static/erp/desktop.js";
+
+{
+  const memo="가".repeat(17);
+  assert.equal(slipMemoCell({memo}),memo);
+  assert.match(slipMemoCell({memo:memo+"나"}),/data-slip-memo/);
+  const escaped=slipMemoCell({memo:memo+"<img>",reference:'"'} ,memo+"<img> · 차감");
+  assert.ok(escaped.includes("&lt;img&gt; · 차감")&&!escaped.includes("<img>"));
+  assert.equal(slipMemoCell({memo:"<b>"}),"&lt;b&gt;");
+  console.log("PASS show full memo from 18 characters without rendering markup");
+}
 import {journalRow, journalSides, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, dayPrintScope} from "../static/erp/desktop.js";
 
 {

@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,slipMemoCell,showSlipMemo} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -152,11 +152,22 @@ const costs = {shipping:"배송비",fee:"수수료"};
 const caption = r => (r.factor === -1 ? "취소 · " : "") + kinds[r.kind]+(r.cost_type?" · "+costs[r.cost_type]:"");
 const sign = r => r.factor===-1 ? -1 : 1;
 // Reuse editable fields only. Posting and inventory choices always start fresh.
-export function copyableSlip(r,cashView){
-  if(!r||r.state!=="posted"||r.factor===-1||r.reversal_id||r.balju_line||r.balju_link||
-    r.movement_id||r.target_id||r.bank_ref||r.receipt_group||r.credit_source_id)return false;
-  return cashView?["income","expense"].includes(r.kind)&&!!r.book_id:
+export function copyBlockReason(r,cashView){
+  if(r?.state!=="posted")return "확정 전표만 가능";
+  if(r.factor===-1||r.reversal_id)return "취소 전표";
+  if(r.balju_line||r.balju_link)return "발주모아 연결";
+  if(r.movement_id)return "물류 수불 연결";
+  if(r.bank_ref)return "통장 거래 연결";
+  if(r.receipt_group)return "일괄 수금 연결";
+  if(r.credit_source_id)return "반품 잔액 연결";
+  if(r.target_id)return "원전표 연결";
+  const manual=cashView?["income","expense"].includes(r.kind)&&!!r.book_id:
     trades.includes(r.kind)&&!!r.party_id&&!r.book_id;
+  return manual?"":"수기 매입·매출 또는 기타 입출금만 가능";
+}
+
+export function copyableSlip(r,cashView){
+  return !copyBlockReason(r,cashView);
 }
 function cashBookInfo(db,scope,api,refresh){
   if(document.querySelector("dialog[open]"))return;
@@ -1469,7 +1480,8 @@ function balancePreview(db,records,cashView,view,api){
 export function copySelectedSlips(db,rows,api,refresh,navigate){
   if(!db.permissions.includes("erp_finance_write")||!rows.length||document.querySelector("dialog[open]"))return;
   const request=requestKey();
-  const invalid=rows.filter(r=>!copyableSlip(r,!!r.book_id));
+  const reasons=rows.map(r=>copyBlockReason(r,!!r.book_id));
+  const invalid=reasons.filter(Boolean);
   const cashCount=rows.filter(r=>r.book_id).length,tradeCount=rows.length-cashCount;
   const modal=document.createElement("dialog");
   modal.id="copySelected";
@@ -1479,9 +1491,9 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     <h2 id="copyTitle">선택 전표 복사 · ${rows.length}건</h2>
     <div class="pickerFields"><label>복사 일자<input type="date" name="date" value="${kstDate()}" max="${kstDate()}" required></label></div>
     <p>거래처원장 ${tradeCount}건　·　입출금 장부 ${cashCount}건</p>
-    <div class="pickerList">${rows.map(r=>`<div class="copyItem">${esc(r.effective_on)}　${esc(r.reference)}　${esc(caption(r))}
+    <div class="pickerList">${rows.map((r,i)=>`<div class="copyItem">${esc(r.effective_on)}　${esc(r.reference)}　${esc(caption(r))}
       <span>${esc([r.party||r.book,r.party_code].filter(Boolean).join(" · "))}　${money(r.gross)}원</span>
-      ${invalid.includes(r)?"<b>복사 불가</b>":""}</div>`).join("")}</div>
+      ${reasons[i]?"<b>복사 불가 · "+esc(reasons[i])+"</b>":""}</div>`).join("")}</div>
     <small>새 전표번호로 수기 초안만 저장합니다. 결제·주문 연결과 재고 반영은 복사하지 않습니다.</small>
     <div class="copyStatus" role="status"></div>
     <div class="buttons"><button type="button" data-close>취소</button><button class="primary" type="submit">초안 복사</button></div>
@@ -1768,7 +1780,11 @@ function discardedPreview(db,api){
   modal.className="ioReport discardedPreview";
   modal.setAttribute("aria-label","폐기 초안 조회");
   modal.innerHTML=`<h2>폐기 초안 조회</h2><form class="buttons">
-    <label>전표번호 · 장부명 · 코드 · 적요<input type="search" name="query" maxlength="80"></label>
+    <label>검색 항목<select name="field">
+      <option value="all">전체 · 부분 일치</option><option value="serial">일련번호 · 일치</option>
+      <option value="book">장부번호 · 일치</option><option value="party">거래처 코드 · 일치</option>
+    </select></label>
+    <label>검색어<input type="search" name="query" maxlength="80" placeholder="번호 · 장부명 · 코드 · 적요"></label>
     <label>폐기 시작일<input name="from" type="date" required max="${today}" value="${today.slice(0,8)}01"></label>
     <label>폐기 종료일<input name="to" type="date" required max="${today}" value="${today}"></label>
     <div><button type="button" data-close>닫기</button><button type="submit" class="primary">조회</button></div>
@@ -1778,10 +1794,14 @@ function discardedPreview(db,api){
   modal.onclose=()=>modal.remove();
   modal.showModal();
   const form=modal.querySelector("form"),body=modal.querySelector("section>div"),info=modal.querySelector("[role=status]");
-  const columns=["폐기일시 (한국)","자료일자","전표번호","장부명 · 코드","구분","적요","금액","세액","최초작성자","폐기자"];
+  const columns=["폐기일시 (한국)","자료일자","전표번호","일련번호","장부명 · 코드","장부번호","구분","적요","금액","세액","최초작성자","폐기자"];
+  const {field,query}=form.elements;
   let version=0;
   form.oninput=()=>{
     version++;
+    query.required=field.value!=="all";
+    query.inputMode=["serial","book"].includes(field.value)?"numeric":"search";
+    query.placeholder=query.required?field.selectedOptions[0].textContent.split(" · ")[0]+" 전체 입력":"번호 · 장부명 · 코드 · 적요";
     info.textContent="변경한 조건으로 조회하세요.";
     body.replaceChildren();
   };
@@ -1795,10 +1815,11 @@ function discardedPreview(db,api){
       const {items,more}=await api({op:"discarded_list",actor:db.actor,...filters});
       if(!modal.open||run!==version)return;
       info.textContent=(more?"최근 200건만 표시합니다. 기간을 좁혀 주세요.":"폐기 초안 "+items.length+"건")+
-        "　·　확정 후 취소된 전표는 원장에서 확인하세요.";
+        "　·　장부번호는 현재 입출금 장부 기준입니다. 확정 후 취소된 전표는 원장에서 확인하세요.";
       if(!items.length)return;
       body.innerHTML=`<table><thead><tr>${columns.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody>${items.map(r=>{
-        const values=[historyTime(r.discarded_at),r.trade_date,r.reference,[r.party||r.book,r.party_code].filter(Boolean).join(" · "),
+        const label=[r.party,r.party_code,r.book].filter(Boolean).join(" · ");
+        const values=[historyTime(r.discarded_at),r.trade_date,r.reference,r.serial,label,r.book_no??"—",
           caption(r),r.memo,money(r.gross),money(r.tax),"#"+r.author,"#"+r.reviewer];
         return "<tr>"+values.map((v,i)=>`<td data-label="${columns[i]}">${i===2?
           `<button type="button" data-history="${esc(r.id)}">${esc(v)}</button>`:esc(v)}</td>`).join("")+"</tr>";
@@ -2050,7 +2071,7 @@ export function ledgerUI({refresh,api,openParty}) {
         view.drafts?"확인할 초안이 없습니다.":acct&&!books.length?"장부 별칭과 기초잔액을 먼저 등록하세요.":"조회 기간과 조건에 해당하는 거래가 없습니다.")+"</div>";
     }else{
       list.innerHTML=top+rows.map((r,i)=>`<tr data-record="${i}" tabindex="0">`+
-          cells(r).map((v,j)=>`<td class="${j>=5?"num":""}">${esc(v)}</td>`).join("")+
+          cells(r).map((v,j)=>`<td class="${j>=5?"num":""}">${j===4?slipMemoCell(r,v):esc(v)}</td>`).join("")+
           "</tr>").join("")+"</tbody></table><div class='cards'>"+
         rows.map((r,i)=>`<button data-record="${i}"><span>${esc(caption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
           <small>${esc(r.effective_on)} · ${esc(r.reference)}${r.return_mode?" · "+modeName(r):""}</small></span><b>${money(view.drafts?r.gross:acct?r.cash:r.ar||r.ap||
@@ -2128,6 +2149,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(r.kind==="sale"&&r.state==="posted"&&!r.reversal_id)actions=btn("statement","거래명세서 보기")+actions;
     if(r.kind==="sale_return"&&linkedStatementSale(r))actions=btn("originalStatement","원매출 명세서 보기")+actions;
     if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
+    if(r.memo?.length>=18)actions+=btn("viewMemo","적요 보기");
     actions+=btn("history","전표 이력");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
     out.innerHTML=`<table class="lineItems">${slipLineTable(r,product)}</table>
@@ -2994,10 +3016,12 @@ export function ledgerUI({refresh,api,openParty}) {
     if(!node)return;
     if(node.dataset.record!==undefined){
       choose(Number(node.dataset.record));
+      if(e.target.closest("[data-slip-memo]"))return showSlipMemo(selected);
       if(matchMedia("(max-width:760px)").matches)$("finDetail").scrollIntoView({block:"nearest"});
       return;
     }
     const op=node.dataset.fin;
+    if(op==="viewMemo")return showSlipMemo(selected);
     if(op==="refresh")return refresh();
     if(op==="findDate")return findJournalDate(view,ledgerScopeRows(all,db.finance.entries,view,isCash()),
       ()=>start(db,mode,view),$("finScope").selectedOptions[0].text);

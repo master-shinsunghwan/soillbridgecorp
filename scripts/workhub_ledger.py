@@ -879,16 +879,33 @@ def discarded_list(db, data):
     if first > last:
         raise Invalid("폐기일 조회 기간을 확인하세요.")
     term = text(data, "query", 80, optional=True)
+    field = text(data, "field", 12, optional=True) or "all"
+    if field not in ("all", "serial", "book", "party"):
+        raise Invalid("검색 항목을 확인하세요.")
+    if field != "all" and not term:
+        raise Invalid("검색할 번호나 코드를 입력하세요.")
     # Expose only the fields needed for the discarded draft register, never action payloads.
-    rows = db.execute("""SELECT e.id,e.serial,e.trade_date,e.reference,e.kind,e.tax,e.gross,e.memo,
-            p.name AS party,p.code AS party_code,b.name AS book,a.actor AS author,d.actor AS reviewer,
+    rows = db.execute("""WITH current_books AS (
+            SELECT DISTINCT ON (book) (payload->>'book')::uuid AS book,
+                   (payload->>'bookNo')::int AS book_no
+            FROM erp.action WHERE operation='book_profile'
+            ORDER BY book, (payload->>'revision')::int DESC
+        )
+        SELECT e.id,e.serial,e.trade_date,e.reference,e.kind,e.tax,e.gross,e.memo,
+            p.name AS party,p.code AS party_code,b.name AS book,c.book_no,a.actor AS author,d.actor AS reviewer,
             d.created_at AS discarded_at
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id JOIN erp.action d ON d.id=e.decision_id
         LEFT JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.cash_book b ON b.id=e.book_id
+        LEFT JOIN current_books c ON c.book=e.book_id
         WHERE e.state='discarded'
             AND (d.created_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN %s AND %s
-            AND strpos(lower(concat_ws(' ',e.reference,p.name,p.code,b.name,e.memo)),lower(%s))>0
-        ORDER BY d.created_at DESC,e.serial DESC LIMIT 201""", (first, last, term)).fetchall()
+            AND CASE %s
+                WHEN 'serial' THEN e.serial::text=%s
+                WHEN 'book' THEN c.book_no::text=%s
+                WHEN 'party' THEN lower(p.code)=lower(%s)
+                ELSE strpos(lower(concat_ws(' ',e.reference,p.name,p.code,b.name,e.memo,e.serial,c.book_no)),lower(%s))>0
+            END
+        ORDER BY d.created_at DESC,e.serial DESC LIMIT 201""", (first, last, field, term, term, term, term)).fetchall()
     return {"items": rows[:200], "more": len(rows)>200}
 
 

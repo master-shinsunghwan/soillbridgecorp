@@ -1317,6 +1317,27 @@ export function productPrint(db,records,view={}){
 
 const slipKey=r=>r.id+":"+r.factor;
 
+export function slipMemoCell(r,value=r.memo){
+  if(!r.memo||r.memo.length<18)return esc(value);
+  return `<button type="button" data-slip-memo title="적요 전체 보기" aria-haspopup="dialog">${esc(value)}</button>`;
+}
+
+export function showSlipMemo(r){
+  if(!r?.memo||r.memo.length<18||document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="slipMemo";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","적요 전체 보기");
+  modal.innerHTML=`<h2>적요 전체 보기</h2>
+    <p>${[r.effective_on||r.trade_date,r.reference,r.party||r.book,r.party_code].filter(Boolean).map(esc).join(" · ")}</p>
+    <div class="memoText"></div><div class="buttons"><button type="button" autofocus>닫기</button></div>`;
+  modal.querySelector(".memoText").textContent=r.memo;
+  modal.querySelector("button").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+}
+
 export function dayPrintScope(rows,current,checked){
   return current?rows.filter(r=>r.effective_on===current.effective_on&&(!checked.size||checked.has(slipKey(r)))):[];
 }
@@ -2413,7 +2434,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const sum=i=>fmt(rows.reduce((n,r)=>n+BigInt(journalRow(r)[i].replaceAll(",","")||0),0n));
     const cellClass=j=>j===(v.split?5:6)?"num incoming":j===7?"num outgoing":"";
     list.innerHTML=`<table><thead><tr>${headers.map((h,i)=>"<th>"+(i?"":'<input type="checkbox" data-check-page aria-label="조회 전표 전체 선택">')+h+"</th>").join("")}</tr>${columnRow(headers,v.filters)}</thead><tbody>`+
-      rows.map((r,i)=>`<tr tabindex="0" data-day="${i}">`+columns(r).map((s,j)=>`<td class="${cellClass(j)}">${j?"":`<input type="checkbox" data-print-day="${i}" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 선택">`}${esc(s)}</td>`).join("")+"</tr>").join("")+
+      rows.map((r,i)=>`<tr tabindex="0" data-day="${i}">`+columns(r).map((s,j)=>{
+        const check=j?"":`<input type="checkbox" data-print-day="${i}" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 선택">`;
+        return `<td class="${cellClass(j)}">${check}${j===(v.split?3:4)?slipMemoCell(r,s):esc(s)}</td>`;
+      }).join("")+"</tr>").join("")+
       "</tbody></table>"+(rows.length?"":'<div class="empty">'+(v.from>v.to&&v.to?"조회 기간을 확인하세요.":"해당 조건의 확정 거래가 없습니다. 전체 기간을 선택해 보세요.")+"</div>");
     if(v.split){
       const pending=rows.filter(r=>!breakdown(r)).length;
@@ -2473,7 +2497,13 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   $("dayReload").onclick=()=>refresh();
   list.onscroll=()=>{v.scroll=list.scrollTop;};
-  list.onclick=e=>{const tr=e.target.closest("[data-day]");if(tr)choose(Number(tr.dataset.day));};
+  list.onclick=e=>{
+    const tr=e.target.closest("[data-day]");
+    if(!tr)return;
+    const index=Number(tr.dataset.day);
+    choose(index);
+    if(e.target.closest("[data-slip-memo]"))showSlipMemo(rows[index]);
+  };
   list.onchange=e=>{
     if(e.target.matches("[data-check-page]")){
       checked.clear();
@@ -2484,7 +2514,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }else return;
     syncChecks();
   };
-  list.ondblclick=e=>{if(!e.target.matches("input")&&e.target.closest("[data-day]"))$("sourceEntry")?.click();};
+  list.ondblclick=e=>{if(!e.target.closest("input,button")&&e.target.closest("[data-day]"))$("sourceEntry")?.click();};
   list.onkeydown=e=>{if(e.key==="Enter"&&e.target.matches("[data-day]")){e.target.click();$("sourceEntry")?.click();}};
   bindColumns(list,v,display);
   display();

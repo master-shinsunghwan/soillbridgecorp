@@ -964,6 +964,13 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
+import {copyBlockReason} from "../static/erp/ledger.js";
+assert.equal(copyBlockReason(posted,false),"");
+for(const [field,reason] of Object.entries({balju_line:"발주모아",balju_link:"발주모아",movement_id:"물류",
+  target_id:"원전표",bank_ref:"통장",receipt_group:"일괄 수금",credit_source_id:"반품",reversal_id:"취소"})){
+  assert.ok(copyBlockReason({...posted,[field]:"linked"},false).includes(reason));
+}
+console.log("PASS linked slip copy refusal explains the source without showing identifiers");
 assert.equal(copyableSlip(posted,false),true);
 assert.equal(copyableSlip(posted,true),false);
 for(const field of ["reversal_id","balju_line","balju_link","movement_id","target_id","bank_ref","receipt_group","credit_source_id"]){

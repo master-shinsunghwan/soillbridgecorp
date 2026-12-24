@@ -1577,6 +1577,38 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 discarded_list(db, dict(args, to="2000-01-01"))
 
+    def test_discarded_register_numbers(self):
+        from workhub_ledger import discarded_list
+        day = datetime.now(erp.KST).date().isoformat()
+        book = self.book()
+        profile = dict(book=book, bookNo=79142836, revision=0, manager="담당", note="확인")
+        self.write("book_profile", **profile)
+        first = self.entry("expense", post=False, book=book)
+        self.write("discard", actor=4, entry=first)
+        self.write("book_profile", **dict(profile, revision=1, bookNo=79142837))
+        other = self.entry("sale", post=False, memo="79142837")
+        self.write("discard", actor=4, entry=other)
+        with erp.connect() as db:
+            db.execute("SET TRANSACTION READ ONLY")
+            def find(term, field="all"):
+                return discarded_list(db, {"from": day, "to": day, "query": term, "field": field})["items"]
+            matches = find("79142837", "book")
+            self.assertEqual([str(r["id"]) for r in matches], [first])
+            self.assertEqual(matches[0]["book_no"], 79142837)
+            self.assertFalse({"payload", "manager", "note"} & set(matches[0]))
+            self.assertFalse(find("79142836", "book"))
+            self.assertFalse(find("7914283", "book"))
+            self.assertEqual({str(r["id"]) for r in find("79142837")}, {first, other})
+            serial = str(matches[0]["serial"])
+            self.assertEqual([str(r["id"]) for r in find(serial, "serial")], [first])
+            self.assertFalse(find("0"+serial, "serial"))
+            self.assertIn(other, [str(r["id"]) for r in find(self.code, "party")])
+            self.assertFalse(find(self.code[:-1], "party"))
+            with self.assertRaises(erp.Invalid):
+                find("1", "payload")
+            with self.assertRaises(erp.Invalid):
+                find("", "serial")
+
     def test_period_item_workbook(self):
         from io import BytesIO
         from openpyxl import load_workbook
