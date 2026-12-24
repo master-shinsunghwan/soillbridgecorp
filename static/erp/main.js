@@ -1974,6 +1974,24 @@ document.addEventListener("click",e=>{
 document.addEventListener("keydown",e=>{
   if(document.querySelector("dialog[open]"))return;
   if(active==="journal"){
+    const plain=!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&
+      !e.target.closest("input:not([type=checkbox]),textarea,select,[contenteditable]");
+    if(plain&&!e.ctrlKey&&(e.key==="F5"||e.key==="Insert")&&$("dayList")&&matchMedia("(min-width:761px)").matches){
+      const toTree=e.key==="F5"&&e.target.closest("#dayList");
+      const target=toTree?($("tree").querySelector("button.active:not([hidden])")||$("treeSearch")):
+        ($("dayList").querySelector("tr.selected")||$("daySearch"));
+      e.preventDefault();
+      target.focus();
+      return;
+    }
+    if(plain&&e.ctrlKey){
+      const action=e.code==="KeyG"?$("dayChart"):e.key==="Backspace"?$("dayArrange"):null;
+      if(action){
+        e.preventDefault();
+        action.click();
+        return;
+      }
+    }
     if(e.key==="F2"){e.preventDefault();navigate("ledger","add");}
     if(e.key==="F12"){e.preventDefault();$("daySearch").focus();}
     return;

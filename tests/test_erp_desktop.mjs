@@ -1,5 +1,57 @@
 import assert from "node:assert/strict";
-import {journalRow, journalSides, orderDayRows, matchesColumns, columnRow, setPeriod} from "../static/erp/desktop.js";
+import {journalRow, journalSides, orderDayRows, matchesColumns, columnRow, setPeriod, tradePeriods, chartValue, dayPrintScope} from "../static/erp/desktop.js";
+
+{
+  const a={id:"a",factor:1,effective_on:"2026-12-23"};
+  const b={id:"b",factor:1,effective_on:"2026-12-23"};
+  const c={...a,factor:-1,effective_on:"2026-12-24"};
+  const rows=[a,b,c];
+  assert.deepEqual(dayPrintScope(rows,a,new Set()),[a,b]);
+  assert.deepEqual(dayPrintScope(rows,c,new Set(["a:1","b:1"])),[]);
+  assert.deepEqual(dayPrintScope(rows,c,new Set(["a:1","a:-1"])),[c]);
+  assert.deepEqual(dayPrintScope(rows,b,new Set(["a:1","a:-1"])),[a]);
+  assert.deepEqual(dayPrintScope(rows,undefined,new Set()),[]);
+  console.log("PASS focused-date print scope respects checks, reversal dates and empty selection");
+}
+
+{
+  const finance={entries:[],activity:[]};
+  function post(id,kind,gross,day,state="posted"){
+    finance.entries.push({id,kind,gross,state});
+    finance.activity.push({id,effective_on:day,factor:1});
+  }
+  post(1,"sale","2000","2024-01-06");
+  post(2,"sale_return",150,"2024-01-07");
+  post(3,"purchase",500,"2024-02-29");
+  post(4,"purchase_return",20,"2024-02-29");
+  post(5,"receipt",850,"2024-01-08");
+  post(6,"payment",480,"2024-02-29");
+  post(7,"sale",300,"2024-02-29","draft");
+  post(8,"sale_credit",850,"2024-02-29");
+  post(9,"sale_refund",50,"2024-02-29");
+  post(10,"sale",10,"2023-12-31");
+  finance.activity.push({id:1,effective_on:"2024-03-01",factor:-1});
+  const months=tradePeriods(finance,2024,"month",1);
+  assert.equal(months.length,12);
+  assert.equal(months[0].sale,1850n);
+  assert.equal(months[0].receipt,850n);
+  assert.equal(months[1].sale,0n);
+  assert.equal(months[1].purchase,480n);
+  assert.equal(months[2].sale,-2000n);
+  const weeks=tradePeriods(finance,2024,"week",2);
+  assert.equal(weeks[0].sale,2000n);
+  assert.equal(weeks[1].sale,-150n);
+  assert.equal(weeks[1].receipt,850n);
+  assert.equal(tradePeriods(finance,2000,"week",1).length,54);
+  const days=tradePeriods(finance,2024,"day",2);
+  assert.equal(days.length,29);
+  assert.equal(days[28].payment,480n);
+  assert.equal(tradePeriods(finance,2025,"day",2).length,28);
+  assert.equal(chartValue(-50n,4),"-0.005");
+  assert.equal(chartValue(12345678901234567891n,3),"12,345,678,901,234,567.891");
+  assert.equal(chartValue(10000n,4),"1");
+  console.log("PASS gross trades net returns and separate cash settlements by calendar period");
+}
 
 {
   const first={effective_on:"2026-12-23",serial:"10",factor:1,reference:"A"};

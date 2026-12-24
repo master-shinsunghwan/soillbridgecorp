@@ -1317,6 +1317,10 @@ export function productPrint(db,records,view={}){
 
 const slipKey=r=>r.id+":"+r.factor;
 
+export function dayPrintScope(rows,current,checked){
+  return current?rows.filter(r=>r.effective_on===current.effective_on&&(!checked.size||checked.has(slipKey(r)))):[];
+}
+
 const journalVoucherLabels={in:"입금전표",out:"출금전표",transfer:"대체전표"};
 export function journalReportRows(rows,products,{scope,order,kind,vouchers,itemSides},current,checked,cash=false){
   const output=[];
@@ -1560,7 +1564,7 @@ function journalItemsSheet(data,title,scope,total){
     <small>반입과 반출은 차감하고 취소는 원거래와 반대로 계산합니다. 결제 전표는 제외합니다.</small></section>`;
 }
 
-export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,to,currentOnly=false}={}){
+export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,to,currentOnly=false,arrangeNow=false}={}){
   if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
   const products=new Map(db.finance.products.map(p=>{
@@ -1685,6 +1689,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   document.body.append(modal);
   draw();
   modal.showModal();
+  if(arrangeNow)form.querySelector("[data-arrange]")?.click();
 }
 
 export function findJournalDate(v,source,apply,scope=""){
@@ -2015,6 +2020,92 @@ export function dayMessage(report,day,{trades,books,balances,compact}){
     label+" "+amount(b)+(b===a?"":"　증감 "+amount(b-a)))].join("\n");
 }
 
+// Work from posted activity dates so a cancellation falls in its own period.
+// The chart is company-wide and does not depend on the visible daybook filter.
+export function tradePeriods(finance,year,group,month){
+  const jan=Date.UTC(year,0,1),weekday=new Date(jan).getUTCDay();
+  const week=ms=>Math.floor(((ms-jan)/86400000+weekday)/7);
+  const count=group==="day"?new Date(Date.UTC(year,month,0)).getUTCDate():
+    group==="week"?week(Date.UTC(year,11,31))+1:12;
+  const md=day=>new Date(jan+86400000*day).toISOString().slice(5,10).replace("-","/");
+  const periods=Array.from({length:count},(_,i)=>{
+    const start=i*7-weekday;
+    const label=group==="week"?`${i+1}주 (${md(Math.max(start,0))}~${i===count-1?"12/31":md(start+6)})`:
+      (i+1)+(group==="day"?"일":"월");
+    return {label,purchase:0n,sale:0n,payment:0n,receipt:0n};
+  });
+  const entries=new Map(finance.entries.map(r=>[r.id,r]));
+  for(const a of finance.activity){
+    const r=entries.get(a.id);
+    if(r?.state!=="posted"||!a.effective_on.startsWith(year+"-"))continue;
+    const m=Number(a.effective_on.slice(5,7)),d=Number(a.effective_on.slice(8,10));
+    if(group==="day"&&m!==month)continue;
+    const row=periods[group==="week"?week(Date.UTC(year,m-1,d)):group==="day"?d-1:m-1];
+    const amount=BigInt(r.gross)*BigInt(a.factor);
+    if(r.kind==="sale_return")row.sale-=amount;
+    else if(r.kind==="purchase_return")row.purchase-=amount;
+    else if(["sale","purchase","receipt","payment"].includes(r.kind))row[r.kind]+=amount;
+  }
+  return periods;
+}
+
+export function chartValue(amount,digits){
+  const unit=10n**BigInt(digits),abs=amount<0n?-amount:amount;
+  const tail=String(abs%unit).padStart(digits,"0").replace(/0+$/,"");
+  return (amount<0n?"-":"")+fmt(abs/unit)+(tail?"."+tail:"");
+}
+
+function tradeChart(db,v){
+  if(!db.finance||document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  const current=db.asOf.slice(0,10),day=v.from||current;
+  const years=new Set([day.slice(0,4),current.slice(0,4)]);
+  for(const r of db.finance.activity)years.add(r.effective_on.slice(0,4));
+  modal.id="tradePreview";
+  modal.className="ioReport tradeChart";
+  modal.setAttribute("aria-label","매입 매출 집계");
+  modal.innerHTML=`<form class="buttons">
+    <label>집계유형<select name="pair"><option value="trade">매입 · 매출</option><option value="buy">매입 · 매입결제</option><option value="sell">매출 · 매출수금</option></select></label>
+    <label>집계기간<select name="period"><option value="month">월별 (연간)</option><option value="week">주별 (연간)</option><option value="day">일자별 (월간)</option></select></label>
+    <label>연도<select name="year">${[...years].sort().reverse().map(y=>`<option value="${esc(y)}">${esc(y)}년</option>`).join("")}</select></label>
+    <label>월<select name="month">${Array.from({length:12},(_,i)=>`<option value="${i+1}">${i+1}월</option>`).join("")}</select></label>
+    <label>단위<select name="digits"><option value="0">원</option><option value="3">천 원</option><option value="4">만 원</option></select></label>
+    <div><button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button></div>
+    </form><section></section>`;
+  const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
+  f.year.value=day.slice(0,4);
+  f.month.value=Number(day.slice(5,7));
+  const labels={purchase:"매입",sale:"매출",payment:"매입결제",receipt:"매출수금"};
+  const pairs={trade:["purchase","sale"],buy:["purchase","payment"],sell:["sale","receipt"]};
+  function draw(){
+    const pair=pairs[f.pair.value],period=f.period.value,digits=Number(f.digits.value);
+    f.month.disabled=period!=="day";
+    const rows=tradePeriods(db.finance,Number(f.year.value),period,Number(f.month.value));
+    const title=f.year.value+"년 "+(period==="day"?f.month.value+"월 일자별":period==="week"?"주별":"월별");
+    let max=0n,min=0n;
+    for(const row of rows)for(const key of pair){
+      if(row[key]>max)max=row[key];
+      if(row[key]<min)min=row[key];
+    }
+    const pct=n=>Number(n*10000n/(max-min||1n))/100;
+    const cell=(key,n,bar)=>`<span title="${fmt(n)}원">${chartValue(n,digits)}${bar?
+      `<i aria-hidden="true" style="--zero:${pct(-min)}%;--offset:${pct((n<0n?n:0n)-min)}%;--length:${pct(n<0n?-n:n)}%"></i>`:""}</span>`;
+    body.innerHTML=`<h2>${esc(title)}　${pair.map(k=>labels[k]).join(" · ")}</h2>
+      <p>전체 확정 전표 기준 · 세액 포함 · 단위 ${f.digits.selectedOptions[0].textContent}${period==="week"?" · 일요일 시작, 1월 1일부터 1주":""}</p>
+      <p>매입은 반출을, 매출은 반입을 뺀 금액입니다. 취소는 취소일에 반영합니다.${f.pair.value==="trade"?"":" 결제·수금은 지급·수금 전표만 포함하며 이월·환불은 제외합니다."}</p>
+      <div class="chartLine chartHead"><strong>기간</strong>${pair.map(k=>`<strong>${labels[k]}</strong>`).join("")}</div>
+      <div class="chartLine chartSum"><strong>합계</strong>${pair.map(k=>cell(k,rows.reduce((s,r)=>s+r[k],0n),false)).join("")}</div>
+      ${rows.map(r=>`<div class="chartLine chartRow"><span>${r.label}</span>${pair.map(k=>cell(k,r[k],true)).join("")}</div>`).join("")}`;
+    modal.scrollTop=0;
+  }
+  form.onchange=draw;
+  form.querySelector("[data-close]").onclick=()=>modal.close();
+  form.onsubmit=e=>{e.preventDefault();window.print();};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  draw();modal.showModal();
+}
+
 function dayReport(db,v){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const today=db.asOf.slice(0,10),modal=document.createElement("dialog");
@@ -2247,13 +2338,25 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     <input type="search" id="daySearch" placeholder="검색" aria-label="거래 검색" value="${esc(v.query)}">
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?route("매입·매출 (F2)","ledger","add")+route("입출금 추가","cash","add"):""}
-    <button data-slip-find>전표 검색</button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button><button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
+    <button data-slip-find>전표 검색</button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button>
+    <button id="dayChart" title="전체 확정 전표 집계 (Ctrl+G)" aria-keyshortcuts="Control+G">매입 매출 집계</button>
+    <button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
+    <button id="dayArrange" aria-keyshortcuts="Control+Backspace" disabled>일자별 출력순서</button>
     ${db.permissions.includes("erp_finance_write")?'<button id="dayStatement" disabled>거래명세서</button><button id="dayCopy" disabled>선택 복사</button>':""}</div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
+  $("tree").querySelector("button.active")?.setAttribute("title","F5 목록과 왼쪽 메뉴 전환 · Insert 선택 행으로 이동");
   $("dayOrder").value=v.order||"";
   $("dayOrder").onchange=e=>{v.order=e.target.value;v.scroll=0;display();};
   const checked=new Set();
+  function syncArrange(){
+    const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
+    const count=dayPrintScope(rows,current,checked).length;
+    const button=$("dayArrange");
+    button.disabled=count<2;
+    button.title=(current?current.effective_on+" · ":"")+(checked.size?"체크한 전표 ":"조회 전표 ")+count+"건 · 같은 날 2건 이상 (Ctrl+Backspace)";
+    button.textContent="일자별 출력순서 ("+count+")";
+  }
   const syncChecks=()=>{
     const boxes=list.querySelectorAll("[data-print-day]");
     const master=list.querySelector("[data-check-page]");
@@ -2266,6 +2369,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     master.indeterminate=count>0&&count<rows.length;
     master.disabled=$("dayPrint").disabled=!rows.length;
     $("dayPrint").textContent=(v.split?"거래 ":"")+(count?"선택 인쇄 ("+count+")":"인쇄");
+    syncArrange();
     if($("dayCopy")){
       $("dayStatement").disabled=!rows.length;
       $("dayStatement").textContent=count?"선택 명세서 ("+count+")":"거래명세서";
@@ -2277,6 +2381,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   function choose(i){
     const r=rows[i], product=products.get(r?.sku_id);
     v.id=r?.id;v.factor=r?.factor;
+    syncArrange();
     list.querySelectorAll("[data-day]").forEach(el=>el.classList.toggle("selected",Number(el.dataset.day)===i));
     const showReceipt=r&&receipt?.(db,r,entries);
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product)}</table>
@@ -2287,6 +2392,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${r?'<button id="daySingle">해당전표 출력</button>':""}
       ${r?'<button id="sourceEntry">원전표 보기</button>':""}</div>`;
     bindSlipDisplay($("dayItems"),db.actor,r,product);
+    $("dayPick").title=r?.party_id?"자료일자 찾기 · 오른쪽 클릭으로 선택 전표 거래처 정보":"자료일자 찾기";
     if(r?.party_id&&readParty)$("dayItems").prepend(bookDescription(r,readParty));
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);
     if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
@@ -2342,16 +2448,29 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   $("daySearch").oninput=e=>{v.query=e.target.value;display();};
   $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
+  $("dayPick").oncontextmenu=event=>{
+    const party=$("dayItems").querySelector("[data-party-info]");
+    if(!party)return;
+    event.preventDefault();
+    party.click();
+  };
   $("dayAll").onclick=()=>navigate("journal","date","2");
   $("dayToday").onclick=()=>navigate("journal","date","0");
   $("dayStatus").onclick=()=>inOutStatus(db,v,"journal",rows.find(r=>r.id===v.id&&r.factor===v.factor));
   $("dayReport").onclick=()=>dayReport(db,v);
+  $("dayChart").onclick=()=>tradeChart(db,v);
   $("cashPeriod").onclick=()=>periodCashReport(db,v);
   if($("dayCopy"))$("dayCopy").onclick=()=>copySelection(rows.filter(r=>checked.has(slipKey(r))));
   if($("dayStatement"))$("dayStatement").onclick=()=>statements(db,rows.filter(r=>
     checked.size?checked.has(slipKey(r)):r.id===v.id&&r.factor===v.factor));
   $("dayPrint").onclick=()=>journalPrint(db,rows,rows.find(r=>r.id===v.id&&r.factor===v.factor),
     {checked,from:v.from,to:v.to});
+  $("dayArrange").onclick=()=>{
+    const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
+    if(!current)return;
+    const day=current.effective_on;
+    journalPrint(db,rows.filter(r=>r.effective_on===day),current,{checked,from:day,to:day,arrangeNow:true});
+  };
   $("dayReload").onclick=()=>refresh();
   list.onscroll=()=>{v.scroll=list.scrollTop;};
   list.onclick=e=>{const tr=e.target.closest("[data-day]");if(tr)choose(Number(tr.dataset.day));};
