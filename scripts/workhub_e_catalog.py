@@ -477,11 +477,31 @@ def public_product(p, grades, facts, approved, names=()):
     return buyer_copy(product, p.get("purchaseSupplier"), names)
 
 
+def held_details(config):
+    """Server-only review list. Never change the staff product or its revisions."""
+    try:
+        review = json.loads((config / "e_catalog_held_details.json").read_text("utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(review, dict) or not all(isinstance(v, list) for v in review.values()):
+        raise ValueError("Invalid catalog image review list")
+    return review
+
+
+def buyer_record(item, review):
+    blocked = review.get(item["code"])
+    if not blocked:
+        return item
+    # Replacements at new URLs and restored internal media are available immediately.
+    return {**item, "detailFiles": [src for src in item.get("detailFiles") or [] if src not in blocked]}
+
+
 def products(app, grant, only=None):
     allowed = dict.fromkeys(json.loads(grant["allowed"]))
     inventory = search.items(app.CONFIG_DIR, app.DB_PATH)
     names = tuple(sorted({vendor_key(v) for v in {p.get("purchaseSupplier") for p in inventory} if v}))
-    records = [p for p in inventory
+    review = held_details(app.CONFIG_DIR)
+    records = [buyer_record(p, review) for p in inventory
                if (only is None or buyer_code(p["code"]) in only) and allowed_product(p, grant["scope"], allowed)]
     if grant["scope"] == "selected":
         order = {code: n for n, code in enumerate(allowed)}
@@ -701,7 +721,7 @@ def picture(app, db, grant, body):
     if not allowed_product(item, grant["scope"], json.loads(grant["allowed"])):
         return None
     if kind == "detail":
-        asset = detail_asset(app, item, index)
+        asset = detail_asset(app, buyer_record(item, held_details(app.CONFIG_DIR)), index)
         if asset is _DETAIL_PENDING:
             return asset
         return display_photo(asset, kind, grant["company"])

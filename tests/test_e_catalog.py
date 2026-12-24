@@ -227,6 +227,26 @@ class CatalogTests(unittest.TestCase):
             db.execute("UPDATE ec_grants SET until_day='2020-01-01'")
         self.request(path+'/check',expected=403)
 
+    def test_held_details_are_removed_from_counts_and_image_requests_until_replaced(self):
+        url = 'https://gi.esmplus.com/test/wrong-item.jpg'
+        (app.CONFIG_DIR/'e_catalog_held_details.json').write_text(json.dumps({'P1':[url]}), 'utf8')
+        def save(files):
+            with closing(sqlite3.connect(app.CONFIG_DIR/ec.search.DATABASE_NAME)) as db, db:
+                item = json.loads(db.execute("SELECT data FROM products WHERE code='P1'").fetchone()[0])
+                item['detailFiles'] = files
+                db.execute("UPDATE products SET data=? WHERE code='P1'",(json.dumps(item),))
+        save([url])
+        path = self.issue()
+        body = dict(code='P1', kind='detail', index=0)
+        with patch.object(ec.search, 'download_remote_image') as remote:
+            self.assertEqual(self.request(path+'/data')['items'][0]['details'], 0)
+            self.request(path+'/image', body, 404)
+            save([url, '/api/product-search/media/'+'a'*64])
+            self.assertEqual(self.request(path+'/data')['items'][0]['details'], 1)
+            self.assertTrue(self.request(path+'/image', body))
+            self.request(path+'/image', {**body,'index':1}, 404)
+            remote.assert_not_called()
+
     def test_slow_detail_poll_reauthorizes_and_cache_never_returns_a_raw_photo(self):
         url='https://gi.esmplus.com/test/qa-detail.jpg'
         with closing(sqlite3.connect(app.CONFIG_DIR/ec.search.DATABASE_NAME)) as db,db:
