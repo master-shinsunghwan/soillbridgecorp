@@ -1595,6 +1595,46 @@ class Inventory(unittest.TestCase):
         self.assertFalse(any(e["manual_group"]==other["manualGroup"] for e in self.ledger_state()["entries"]))
         self.quantity(100,0,0,100)
 
+    def test_one_voucher_header_protects_all_lines(self):
+        self.write("sku", code=self.code+"C", name="컵", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        sku, cup = skus[self.code.upper()], skus[self.code.upper()+"C"]
+        item = dict(sku=cup, qty=2, price=500, tax=100, memo="컵")
+        with self.assertRaises(erp.Invalid):
+            self.entry("purchase", False, sku=sku, oneVoucher=True)
+        for bad in (1, None, "true", [], {}):
+            with self.assertRaises(erp.Invalid):
+                self.entry("purchase", False, sku=sku, oneVoucher=bad, extraItems=[item])
+        with self.assertRaisesRegex(erp.Invalid, "한 전표 합계"):
+            self.entry("purchase", False, sku=sku, oneVoucher=True, extraItems=[item],
+                       qty=1, price=999999999900, tax=0)
+        header = self.entry("purchase", False, sku=sku, oneVoucher=True, extraItems=[item], manualStock=self.stock)
+        def read():
+            return sorted((e for e in self.ledger_state()["entries"] if e["manual_group"]==header),
+                          key=lambda e:e["serial"])
+        first, second = read()
+        self.assertEqual([(e["voucher_ref"],e["voucher_line"],e["voucher_count"]) for e in read()],
+                         [(header, "1", 2), (header, "2", 2)])
+        self.assertNotEqual(first["reference"],second["reference"])
+        ids = [str(e["id"]) for e in read()]
+        for entry in ids:
+            for op in ("post", "discard"):
+                with self.assertRaisesRegex(erp.Invalid, "모든 품목"):
+                    self.write(op, entry=entry)
+        self.quantity(100,0,0,100)
+        group = dict(manualGroup=header, manualLines=[dict(id=e) for e in ids], manualTotal=133100)
+        self.write("post", **group)
+        self.quantity(112,0,0,112)
+        for entry in ids:
+            with self.assertRaisesRegex(erp.Invalid,"모든 품목"):
+                self.write("reverse",entry=entry,date="2026-02-02",reason="단독 취소")
+        self.assertEqual(sum(e["remaining"] for e in read()),133100)
+        self.entry("purchase_return", target=ids[1], qty=1, price=500, tax=50)
+        self.assertEqual(sum(e["remaining"] for e in read()),132550)
+        with self.assertRaisesRegex(erp.Invalid,"연결된"):
+            self.write("reverse", date="2026-02-02", reason="반출 확인", **group)
+        self.quantity(112,0,0,112)
+
     def test_internal_slip_note(self):
         from io import BytesIO
         from openpyxl import load_workbook

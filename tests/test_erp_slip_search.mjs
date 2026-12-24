@@ -58,7 +58,7 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
-import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows} from "../static/erp/desktop.js";
+import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,voucherDetails,voucherNumber} from "../static/erp/desktop.js";
 {
   const a={id:"h",serial:3,manual_count:2,manual_group:"h",kind:"sale",state:"posted",factor:1,
     party_id:"P",trade_date:"2026-12-24",sku_id:"pan",reference:"S-1"};
@@ -887,6 +887,40 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.deepEqual(mixed.rows.slice().reverse().map(row=>mixed.itemLabels.get(row)),
     [{name:"팬 · 28 cm",unit:"세트"},{name:"팬",unit:"개"},{name:"팬",unit:"개"}]);
   assert.equal(mixed.rows.at(-1)[3],"팬 · 28 cm · 세트");
+  {
+    const head={...sale,manual_group:"s",manual_count:2,voucher_ref:"A1",voucher_count:2,voucher_line:"1",
+      serial:12,price_order:9,price:200,party_id:"p1",trade_date:"2026-01-04",remaining:880};
+    const child={...head,id:"b",sku_id:"p2",manual_count:null,reference:"A1-02",
+      voucher_line:"2",serial:14,price_order:3,remaining:500};
+    const catalog=[...products,{id:"p2",name:"뚜껑",code:"SKU2",unit:"쌍"}];
+    const sales=[child,head];
+    const voucher=voucherDetails(sales,child);
+    assert.deepEqual(voucher.lines,[head,child]);
+    assert.equal(voucher.gross,2200n);
+    assert.equal(voucher.tax,200n);
+    assert.equal(voucher.remaining,1380n);
+    assert.equal(voucherNumber(child),"A1 · 2/2");
+    assert.equal(voucherDetails([child],child),null);
+    assert.equal(voucherDetails([head,{...child,party_id:"other"}],head),null);
+    assert.equal(voucherDetails([head,{...child,reversal_id:"r"}],head),null);
+    const table=slipLineTable(child,catalog[1],voucher,new Map(catalog.map(item=>[item.id,item])));
+    assert.ok(table.indexOf("SKU1")<table.indexOf("SKU2"));
+    assert.match(table,/voucherCurrent.*SKU2/);
+    assert.match(table,/2,000/);
+    assert.doesNotMatch(table,/>10</);
+    const finance={entries:[...sales,{...returned,party_id:"p1"}],products:catalog,revisions:[]};
+    const picked=journalStatementRows(finance,sales.map(e=>({id:e.id,factor:1})));
+    assert.deepEqual(picked.map(item=>item.sale.id),["s","b"]);
+    const [unified]=groupedStatements([...picked].reverse());
+    assert.equal(unified.period.voucher,"A1");
+    assert.deepEqual(unified.rows.map(r=>r[1]),["A1","RET","A1"]);
+    assert.deepEqual(unified.rows.map(r=>unified.codes.get(r)),["SKU1","SKU1","SKU2"]);
+    assert.equal(unified.itemLabels.get(unified.rows[2]).unit,"쌍");
+    assert.equal(unified.subtotal+unified.tax,1980n);
+    assert.equal(picked[1].sheet.rows[0][1],"A1-02");
+    assert.equal(groupedStatements([picked[1]])[0].period.voucher,undefined);
+    console.log("PASS one voucher keeps original item order, partial returns, common reference and independent history");
+  }
   const [archived]=statementRegisterRows({entries:[{...sale,reversal_id:"c"}],products,
     revisions:[{...first,document:{...document,name:"옛 명칭",unit:"상자"}}]});
   assert.deepEqual(archived.sheet.itemLabels.get(archived.sheet.rows[0]),{name:"옛 명칭",unit:"상자"});

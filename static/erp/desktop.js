@@ -419,6 +419,10 @@ export function partyBalances(finance){
   }
   return balances;
 }
+export function voucherNumber(r){
+  return r.voucher_ref?r.voucher_ref+" · "+r.voucher_line+"/"+r.voucher_count:r.reference;
+}
+
 export function journalRow(r){
   const factor=r.factor===-1?-1:1;
   const amount=BigInt(r.gross)*BigInt(factor)*BigInt(r.kind.endsWith("_return")?-1:1);
@@ -426,7 +430,7 @@ export function journalRow(r){
   if(r.kind.endsWith("_credit"))return [r.effective_on,r.party,(factor<0?"취소 ":"")+kinds[r.kind],
     accounts[r.kind],r.memo,fmt(amount)+"원 · 장부 차감","","",r.reference];
   return [r.effective_on,r.party||r.book,(factor<0?"취소 ":"")+kinds[r.kind],accounts[r.kind],r.memo,
-    r.party&&r.book?r.book:r.reason||r.balju_order||"",incoming?fmt(amount):"",incoming?"":fmt(amount),r.reference];
+    r.party&&r.book?r.book:r.reason||r.balju_order||"",incoming?fmt(amount):"",incoming?"":fmt(amount),voucherNumber(r)];
 }
 
 // The search index only contains posted activities exposed to this finance user.
@@ -1767,7 +1771,7 @@ export function manualPrintRows(source,current){
 function journalItemsSheet(data,title,scope,total,manual=false){
   const headers=["날짜","거래처","구분","전표번호","품목","순수량","단가","공급가액","세액","합계"];
   const body=data.map(({entry:r,sku,line,label,detail:d})=>{
-    const cells=[line[0],label,line[2],r.reference,sku.code+" · "+sku.name,
+    const cells=[line[0],label,line[2],r.voucher_ref||r.reference,sku.code+" · "+sku.name,
       fmt(d.quantity)+" "+sku.unit,fmt(r.price),fmt(d.net),fmt(d.tax),fmt(d.gross)];
     return "<tbody><tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${esc(v)}</td>`).join("")+"</tr>"+
       (r.memo?`<tr class="printNote"><td colspan="${headers.length}">${esc(r.memo)}</td></tr>`:"")+"</tbody>";
@@ -1885,7 +1889,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       let plus=0n,minus=0n;
       const body=part.map(({entry:r,line,label,detail,sku,incoming,outgoing})=>{
         plus+=incoming;minus+=outgoing;
-        const cells=[line[0],label,line[2],r.reference,...(q.detail?[line[3],line[4],cash?[r.party,r.party_code].filter(Boolean).join(" · "):line[5]]:[]),
+        const cells=[line[0],label,line[2],voucherNumber(r),...(q.detail?[line[3],line[4],cash?[r.party,r.party_code].filter(Boolean).join(" · "):line[5]]:[]),
           incoming?fmt(incoming):"",outgoing?fmt(outgoing):"",...(cash?[fmt(r.book_balance)]:[])];
         const note=q.detail&&detail?`${sku.code} · ${sku.name}　${fmt(detail.quantity)} ${sku.unit} × ${fmt(r.price)}원　공급가액 ${fmt(detail.net)}원 · 세액 ${fmt(detail.tax)}원`:
           !q.detail&&r.kind.endsWith("_credit")?line[5]:"";
@@ -2435,24 +2439,41 @@ function bookDescription(row,readParty){
   return panel;
 }
 
-// Both ledgers show the selected voucher line, in its original quantities and amounts.
-export function slipLineTable(r,product){
-  const item=r&&!r.book_id&&!r.credit_source_id;
-  const amount=item?BigInt(r.gross)-BigInt(r.tax||0):0n;
-  const subtotal=v=>BigInt(v||0)===0n?"":fmt(v);
-  const unit=!!(item&&product?.unit);
-  return `<thead><tr><th>품목번호</th><th>품목명</th>${unit?"<th data-line-unit>단위</th>":""}
-    <th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>참고사항</th></tr></thead>`+
-    (item?`<tbody><tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td>
-      ${unit?`<td data-line-unit>${esc(product.unit)}</td>`:""}
-      <td class="num">${fmt(r.quantity)}</td><td class="num">${fmt(r.price)}</td>
-      <td class="num">${fmt(amount)}</td><td class="num">${fmt(r.tax)}</td><td>${esc(r.memo)}</td></tr></tbody>
-      <tfoot data-line-total><tr><td></td><td>소계</td>${unit?"<td data-line-unit></td>":""}
-      <td class="num">${subtotal(r.quantity)}</td><td></td><td class="num">${subtotal(amount)}</td>
-      <td class="num">${subtotal(r.tax)}</td><td></td></tr></tfoot>`:"<tbody></tbody>");
+// Assemble the full voucher from the finance snapshot, even when a search only matched one item.
+export function voucherDetails(entries,r){
+  if(!r?.voucher_ref||!r.manual_group)return null;
+  const lines=entries.filter(e=>e.manual_group===r.manual_group).sort((a,b)=>a.voucher_line-b.voucher_line);
+  if(lines.length!==r.voucher_count||lines[0]?.id!==r.manual_group||!lines.some(e=>e.id===r.id)||
+      lines.some((e,i)=>Number(e.voucher_line)!==i+1||e.voucher_ref!==r.voucher_ref||
+        e.kind!==r.kind||e.party_id!==r.party_id||e.trade_date!==r.trade_date||e.state!==r.state||
+        Boolean(e.reversal_id)!==Boolean(r.reversal_id)))return null;
+  const sum=k=>lines.reduce((n,e)=>n+BigInt(e[k]??0),0n);
+  return {lines,gross:sum("gross"),tax:sum("tax"),remaining:sum("remaining")};
 }
 
-export function bindSlipDisplay(root,actor,r,product){
+export function slipLineTable(r,product,voucher=null,products=null){
+  const item=r&&!r.book_id&&!r.credit_source_id;
+  const lines=voucher?.lines||(item?[r]:[]);
+  const tax=voucher?.tax??BigInt(r?.tax||0);
+  const amount=item?(voucher?.gross??BigInt(r.gross))-tax:0n;
+  const subtotal=v=>BigInt(v||0)===0n?"":fmt(v);
+  const unit=!!(item&&product?.unit);
+  const quantity=lines.every(e=>e.sku_id===r.sku_id)?lines.reduce((n,e)=>n+BigInt(e.quantity),0n):0n;
+  return `<thead><tr><th>품목번호</th><th>품목명</th>${unit?"<th data-line-unit>단위</th>":""}
+    <th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>참고사항</th></tr></thead>`+
+    (item?`<tbody>${lines.map(e=>{
+      const p=voucher?products.get(e.sku_id):product;
+      return `<tr${voucher&&e.id===r.id?' class="voucherCurrent"':""}><td>${esc(p?.code)}</td><td>${esc(p?.name||"미지정")}</td>
+        ${unit?`<td data-line-unit>${esc(p?.unit)}</td>`:""}
+        <td class="num">${fmt(e.quantity)}</td><td class="num">${fmt(e.price)}</td>
+        <td class="num">${fmt(BigInt(e.gross)-BigInt(e.tax||0))}</td><td class="num">${fmt(e.tax)}</td><td>${esc(e.memo)}</td></tr>`;
+    }).join("")}</tbody>
+      <tfoot data-line-total><tr><td></td><td>소계</td>${unit?"<td data-line-unit></td>":""}
+      <td class="num">${subtotal(quantity)}</td><td></td><td class="num">${subtotal(amount)}</td>
+      <td class="num">${subtotal(tax)}</td><td></td></tr></tfoot>`:"<tbody></tbody>");
+}
+
+export function bindSlipDisplay(root,actor,r,product,voucher=null){
   if(!r||r.book_id||r.credit_source_id)return;
   const controls=root.querySelector("[data-slip-display]");
   const unit=product?.unit;
@@ -2460,7 +2481,8 @@ export function bindSlipDisplay(root,actor,r,product){
   if(root.querySelector(".lineItems")){
     const compact=document.createElement("small");
     compact.className="slipCompact";
-    compact.innerHTML=(unit?`<span data-line-unit>단위 ${esc(unit)}</span>`:"")+
+    compact.innerHTML=voucher?`<span data-line-total>${voucher.lines.length}개 품목 · 공급가 ${fmt(voucher.gross-voucher.tax)}원 · 세액 ${fmt(voucher.tax)}원</span>`:
+      (unit?`<span data-line-unit>단위 ${esc(unit)}</span>`:"")+
       `<span data-line-total>소계 ${fmt(r.quantity)} · 금액 ${fmt(BigInt(r.gross)-BigInt(r.tax||0))}원 · 세액 ${fmt(r.tax)}원</span>`;
     controls.before(compact);
   }
@@ -2660,14 +2682,16 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     list.querySelectorAll("[data-day]").forEach(el=>el.classList.toggle("selected",Number(el.dataset.day)===i));
     const showReceipt=r&&receipt?.(db,r,entries);
     const manual=manualPrintRows(source,r);
-    $("dayItems").innerHTML=`<table>${slipLineTable(r,product)}</table>
-      <div class="lineTotal">${r?esc(r.reference)+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}<span data-slip-display></span>
+    const voucher=voucherDetails(db.finance.entries,r);
+    $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products)}</table>
+      <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
+      ${voucher?"전표 합계 "+fmt(voucher.gross)+"원":""}<span data-slip-display></span>
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
       ${showReceipt?'<button id="dayReceipt">입금표</button>':""}
       ${r?'<button id="dayCheckJournal" aria-haspopup="dialog" aria-keyshortcuts="F6" title="선택 전표 분개 확인 (F6)">분개 확인</button>':""}
       ${r&&history?'<button id="dayHistory">전표 이력</button>':""}
-      ${r?'<button id="daySingle">해당전표 출력</button>':""}
-      ${manual.length?'<button id="dayManualItems">함께 입력한 품목 '+manual.length+'건</button>':""}
+      ${r?'<button id="daySingle">'+(voucher?"선택 품목 출력":"해당전표 출력")+'</button>':""}
+      ${manual.length?'<button id="dayManualItems">'+(voucher?"전표 전체 출력":"함께 입력한 품목 "+manual.length+"건")+'</button>':""}
       ${r?'<button id="sourceEntry">원전표 보기</button>':""}</div>`;
     bindSlipDisplay($("dayItems"),db.actor,r,product);
     $("dayPick").title=r?.party_id?"자료일자 찾기 · 오른쪽 클릭으로 선택 전표 거래처 정보":"자료일자 찾기";
@@ -2689,7 +2713,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     rows=orderDayRows(source.filter(r=>{
       if((v.from&&r.effective_on<v.from)||(v.to&&r.effective_on>v.to))return false;
       const cells=columns(r);
-      return matchesColumns(cells,v.filters)&&(!q||[...cells,products.get(r.sku_id)?.name].some(s=>String(s||"").toLowerCase().includes(q)));
+      return matchesColumns(cells,v.filters)&&(!q||[...cells,r.reference,products.get(r.sku_id)?.name].some(s=>String(s||"").toLowerCase().includes(q)));
     }),v.order);
     const sum=i=>fmt(rows.reduce((n,r)=>n+BigInt(journalRow(r)[i].replaceAll(",","")||0),0n));
     const cellClass=j=>j===(v.split?5:6)?"num incoming":j===7?"num outgoing":"";

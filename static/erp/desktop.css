@@ -1095,6 +1095,10 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .manualReview section:last-child{border-bottom:1px solid var(--line)}
 #moneyFields .manualReview b{color:var(--green);font-size:16px;font-variant-numeric:tabular-nums}
 #moneyFields .manualReview p{margin:6px 0 0}
+#moneyFields .priceCheck[hidden]{display:none}
+#moneyFields .priceCheck:not([hidden]):has(#manualVoucher){display:flex;align-items:center;line-height:1.45;color:var(--green)}
+#moneyFields #manualVoucher{flex:0 0 20px}
+#dayItems tr.voucherCurrent td,#finDetail tr.voucherCurrent td{background:var(--selected);color:var(--ink)}
 #moneyFields .manualReview .priceCheck{display:flex;align-items:center;gap:8px;margin-bottom:0}
 #manualSort[open]{display:flex;flex-direction:column}
 #manualSort p{padding:0 16px;margin:6px 0;line-height:1.5;overflow-wrap:anywhere}

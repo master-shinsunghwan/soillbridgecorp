@@ -1099,14 +1099,16 @@ def draft_items(db, uid, data, stock_allowed):
     items = data["extraItems"]
     shared = {"kind", "date", "party", "slipCategory", "slipNote"}
     fields = {"sku", "qty", "price", "tax", "memo", "manualStock", "privateBasis"}
-    if (not isinstance(items, list) or not 1 <= len(items) <= 9
+    single = data.get("oneVoucher", False)
+    if (type(single) is not bool or not isinstance(items, list) or not 1 <= len(items) <= 9
             or text(data, "kind") not in TRADES
-            or data.keys() - shared - fields - {"op", "actor", "request", "reference", "extraItems"}):
+            or data.keys() - shared - fields - {"op", "actor", "request", "reference", "extraItems", "oneVoucher"}):
         raise Invalid("수기 상품 매입·매출만 2~10개 품목으로 입력하세요.")
     base = text(data, "reference", 61)
     common = {k: data[k] for k in shared if k in data}
     first = {k: data[k] for k in fields if k in data}
     seen = set()
+    total = 0
     for index, item in enumerate([first, *items], 1):
         try:
             if not isinstance(item, dict) or item.keys() - fields:
@@ -1121,6 +1123,9 @@ def draft_items(db, uid, data, stock_allowed):
             seen.add((sku, warehouse))
             ref = base if index == 1 else f"{base}-{index:02}"
             line = dict(common, **item, reference=ref)
+            total += number(line) * money(line, "price", 1) + money(line, "tax")
+            if single and total > MAX_AMOUNT:
+                raise Invalid("한 전표 합계는 1조원 미만으로 입력하세요.")
             check_manual_source(db, line["kind"], ident(line, "party"), sku, day(line),
                                 number(line), money(line, "price", 1), money(line, "tax"))
             # Keep the original request as the first draft for retry and selection.
@@ -1129,7 +1134,7 @@ def draft_items(db, uid, data, stock_allowed):
             if index > 1:
                 child = db.execute("""INSERT INTO erp.action(id,actor,operation,payload)
                     SELECT gen_random_uuid(),actor,operation,%s FROM erp.action WHERE id=%s RETURNING id""",
-                    (Jsonb(dict(line, groupRequest=str(uid), manualItem=index)), uid)).fetchone()["id"]
+                    (Jsonb(dict(line, groupRequest=str(uid), manualItem=index, oneVoucher=single)), uid)).fetchone()["id"]
             draft(db, child, line)
         except Invalid as exc:
             raise Invalid(f"{index}번째 품목 · {exc}") from exc
@@ -1191,6 +1196,8 @@ def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
     if op == "draft" and "extraItems" in data:
         return draft_items(db, uid, data, stock_allowed)
+    if "oneVoucher" in data:
+        raise Invalid("한 전표 입력은 여러 품목의 수기 매입·매출에서 선택하세요.")
     if not stock_allowed and op == "draft" and data.get("manualStock"):
         raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
     if op == "copy_slips":
@@ -1223,8 +1230,12 @@ def apply(db, uid, data, *, stock_allowed=True):
     elif op in ("post", "reverse", "discard"):
         if "manualGroup" in data or "manualLines" in data or "manualTotal" in data:
             return decide_manual_items(db, uid, data, stock_allowed)
-        row = get(db, "SELECT receipt_group,manual_stock_id FROM erp.ledger_entry WHERE id=%s",
+        row = get(db, """SELECT e.receipt_group,e.manual_stock_id,
+                         (a.operation='draft' AND a.payload->'oneVoucher'='true'::jsonb) AS single
+                         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id WHERE e.id=%s""",
                   (ident(data, "entry"),))
+        if row["single"]:
+            raise Invalid("한 전표로 저장한 거래입니다. 모든 품목을 함께 처리하세요.")
         if row["manual_stock_id"] and op != "discard" and not stock_allowed:
             raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
         group = row["receipt_group"]
@@ -1547,6 +1558,8 @@ def read(db):
                     THEN a.payload->>'groupRequest' END AS manual_group,
                CASE WHEN a.operation='draft' AND jsonb_typeof(a.payload->'extraItems')='array'
                     THEN 1+jsonb_array_length(a.payload->'extraItems') END AS manual_count,
+               CASE WHEN a.operation='draft' AND a.payload->'oneVoucher'='true'::jsonb
+                    THEN coalesce(a.payload->>'manualItem','1') END AS voucher_line,
                a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,
                row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id) AS price_order
         FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id
@@ -1557,10 +1570,17 @@ def read(db):
         LEFT JOIN erp.action d ON d.id=e.decision_id
         LEFT JOIN erp.action r ON r.id=e.reversal_id
         WHERE e.state<>'discarded' ORDER BY e.serial DESC""").fetchall()
+    # Keep immutable accounting keys for individual returns and price history. The first
+    # action owns the displayed voucher reference, independently of any reference suffix.
+    vouchers = {str(e["id"]): e for e in entries if e["manual_count"] and e["voucher_line"]}
     anchors = {e["balju_link"]: e for e in entries if e["balju_link"] and e["balju_line"]}
     groups = {e["receipt_group"]: e["bank_ref"] for e in entries if e["receipt_group"] and e["bank_ref"]}
     categories, versions = slip_categories(db)
     for entry in entries:
+        voucher = vouchers.get(entry["manual_group"])
+        if voucher and entry["voucher_line"]:
+            entry["voucher_ref"] = voucher["reference"]
+            entry["voucher_count"] = voucher["manual_count"]
         raw = entry.pop("category_version")
         if raw:
             ids = raw if isinstance(raw, list) else [raw]

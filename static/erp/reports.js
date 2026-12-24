@@ -108,6 +108,18 @@ function saveStatementOptions(actor,options){
   try{localStorage.setItem("erp.statement.print."+actor,JSON.stringify(prefs));}catch{}
 }
 
+// Only restore entry order for a complete manual group. Unrelated selections keep
+// the register's existing date order, independent of coincidentally similar numbers.
+function originalManualOrder(rows){
+  if(rows.length<2||!rows[0].sale.manual_group)return null;
+  const ordered=[...rows].sort((a,b)=>a.sale.serial-b.sale.serial);
+  const head=ordered[0].sale;
+  if(head.id!==head.manual_group||head.manual_count!==rows.length||
+     ordered.some(({sale})=>sale.manual_group!==head.id||sale.party_id!==head.party_id||
+       sale.trade_date!==head.trade_date||sale.reversal_id))return null;
+  return ordered;
+}
+
 export function journalStatementRows(finance,selection){
   const entries=new Map(finance.entries.map(e=>[e.id,e])),ids=new Set();
   for(const {id,factor} of selection){
@@ -124,12 +136,13 @@ export function journalStatementRows(finance,selection){
   if(included.some(e=>e.kind==="sale_return"&&e.state==="posted"&&!e.reversal_id&&
     e.party_id!==entries.get(e.target_id).party_id))return [];
   const rows=statementRegisterRows({...finance,entries:included});
-  return rows.length===ids.size?rows:[];
+  return rows.length===ids.size?(originalManualOrder(rows)||rows):[];
 }
 
 export function journalStatements(db,selection){
   if(!db.permissions.includes("erp_finance_write")||document.querySelector("dialog[open]"))return;
   const selected=journalStatementRows(db.finance,selection);
+  const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
   const dialog=document.createElement("dialog");
   dialog.id="journalStatements";
   dialog.className="ledgerPicker";
@@ -141,11 +154,13 @@ export function journalStatements(db,selection){
     add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 선택한 내역 전체를 확인한 뒤 다시 시도하세요.");
   }else{
     const {gross}=registerTotals(selected);
-    add(list,"p",`대상 전표 ${selection.length}건 · 매출 ${selected.length}건 · 합계 ${fmt(gross)}원`);
+    add(list,"p",single?`전표 ${single} · ${selected.length}개 품목 · 합계 ${fmt(gross)}원`:
+      `대상 전표 ${selection.length}건 · 매출 ${selected.length}건 · 합계 ${fmt(gross)}원`);
     add(list,"p","같은 매출과 반입은 한 번만 계산합니다. 조회 기간 밖의 반입도 원매출에 연결된 확정분은 모두 반영합니다.");
     if(selected.some(r=>r.last))add(list,"p","이미 보관한 명세서가 있습니다. 아래 보관 상태를 확인하세요. 출력에는 현재 내역을 사용하며 기존 보관본은 유지됩니다.");
     for(const {sale,sheet,state} of selected){
-      const line=add(list,"p",`${sale.trade_date} · ${sale.party} · ${sale.party_code} · ${sale.reference}`);
+      const line=add(list,"p",single?`${sale.voucher_line}. ${sheet.rows[0][3]} · ${sale.party} · ${sale.party_code}`:
+        `${sale.trade_date} · ${sale.party} · ${sale.party_code} · ${sale.reference}`);
       add(line,"br");
       add(line,"strong",`${state} · 반입 ${sheet.rows.length-1}건 · ${fmt(sheet.subtotal+sheet.tax)}원`);
     }
@@ -157,11 +172,13 @@ export function journalStatements(db,selection){
   if(selected.length){
     const grouped=groupedStatements(selected);
     if(grouped.length&&selected.length>1){
-      add(actions,"button","거래처별 집계").onclick=()=>printStatement(grouped,{},db.actor);
+      const combined=add(actions,"button",single?"전표 전체 미리보기":"거래처별 집계");
+      if(single)combined.className="primary";
+      combined.onclick=()=>printStatement(grouped,{},db.actor);
     }
-    const single=add(actions,"button","매출별 미리보기");
-    single.className="primary";
-    single.onclick=()=>printStatement(selected.map(r=>r.sheet),{},db.actor);
+    const separate=add(actions,"button",single?"품목별 미리보기":"매출별 미리보기");
+    if(!single)separate.className="primary";
+    separate.onclick=()=>printStatement(selected.map(r=>r.sheet),{},db.actor);
   }
   dialog.onclose=()=>dialog.remove();
   document.body.append(dialog);
@@ -356,7 +373,8 @@ function printStatement(documents,options={},actor,asOf){
           (sets>1?"　"+set+" / "+sets:""));
         add(page,"p","공급자　소일브릿지　　 공급받는자　"+party+" 귀중");
         if(period){
-          add(page,"p","거래처별 집계 · "+period.code+" · 선택 매출 "+period.count+"건　"+period.from+" ~ "+period.to);
+          add(page,"p",period.voucher?`전표번호 ${period.voucher} · ${period.count}개 품목 · ${period.from}`:
+            "거래처별 집계 · "+period.code+" · 선택 매출 "+period.count+"건　"+period.from+" ~ "+period.to);
           add(page,"p","선택 매출일 기준 · 조회 시점까지 확정된 반품 포함 · 집계 검토용 · 미발행");
         }
         if(doc==="statement"&&written)add(page,"p","명세표 작성일자　"+(written.value||period?.to||rows[0][0]));
@@ -502,9 +520,25 @@ export function groupedStatements(selected){
     if(group.length&&(group[0].sale.party_code!==sale.party_code||group[0].sheet.party!==sheet.party))return [];
     group.push(row);
   }
-  return [...groups.values()].map(group=>{
-    group.sort((a,b)=>a.sale.trade_date.localeCompare(b.sale.trade_date)||a.sale.price_order-b.sale.price_order);
+  return [...groups.values()].map(members=>{
+    const ordered=originalManualOrder(members);
+    const group=ordered||members.sort((a,b)=>a.sale.trade_date.localeCompare(b.sale.trade_date)||a.sale.price_order-b.sale.price_order);
+    const voucher=ordered?.[0].sale.voucher_ref;
     const {from,to,subtotal,tax}=registerTotals(group);
+    if(voucher){
+      // Display the shared reference only on this preview. Do not rewrite archived
+      // documents, individual line keys, linked return references or lookup maps.
+      const rows=[],codes=new Map(),itemLabels=new Map();
+      for(const {sheet} of group)for(const [i,row] of sheet.rows.entries()){
+        const display=[...row];
+        if(i===0)display[1]=voucher;
+        rows.push(display);
+        codes.set(display,sheet.codes.get(row));
+        itemLabels.set(display,sheet.itemLabels.get(row));
+      }
+      return {party:group[0].sheet.party,subtotal,tax,rows,codes,itemLabels,
+        period:{code:group[0].sale.party_code,count:group.length,from,to,voucher}};
+    }
     return {party:group[0].sheet.party,subtotal,tax,rows:group.flatMap(r=>r.sheet.rows),
       codes:new Map(group.flatMap(r=>[...(r.sheet.codes||[])])),
       itemLabels:new Map(group.flatMap(r=>[...(r.sheet.itemLabels||[])])),
