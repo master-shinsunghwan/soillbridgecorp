@@ -1,7 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
-import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows} from "./stock.js";
+import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder} from "./stock.js";
 import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -357,6 +357,7 @@ function detail(r) {
     if(r.balju_order)desc+=info("발주모아 주문번호 "+r.balju_order);
     desc+=info("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r)+" · "+orderStatus(r));
     actions+=button("수주서 인쇄","data-order-slip");
+    if(can("reserve"))actions+=button("자료복사","data-copy-order");
     if(r.remaining)actions+=command("order_due");
     if(r.component_id){
       const parent=stockById.get(r.component_parent);
@@ -1424,6 +1425,13 @@ document.addEventListener("click",e=>{
   if(d.opening&&stockView()&&selected?.id===d.opening)return openingDialog(db,api,d.opening,refresh,escapeHTML);
   if(d.importOrders!==undefined&&active==="orders"&&can("reserve"))orderImport(db,view().warehouse,refresh);
   if(d.orderSlip!==undefined&&active==="orders"&&selected)return orderSlip(selected);
+  if(d.copyOrder!==undefined&&active==="orders"&&selected&&can("reserve")){
+    return copyOrder(db,selected,api,refresh,line=>{
+      go("orders",line);
+      view().id=db.orders.find(o=>o.line_ref===line)?.id;
+      draw();
+    });
+  }
   if(d.fulfilComponents!==undefined&&active==="orders"&&selected?.component_id)
     return componentFulfilment(db,selected,api,refresh,id=>{go("ledger");ledger.focusEntry(id);});
   if(d.signal!==undefined){

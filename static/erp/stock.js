@@ -282,6 +282,130 @@ export function sortOrderRows(rows,order,filter){
   else if(order==="due"||(!order&&["open","late","today","upcoming","unset"].includes(filter)))rows.sort(byDue);
 }
 
+// A copy is a fresh reservation. Never carry a source order, hold, movement or voucher ID.
+export function copyOrderPlan(db,row){
+  const kit=!!row.component_id;
+  const items=new Map(db.stock.map(s=>[s.id,s]));
+  const product=items.get(kit?row.component_parent:row.stock_id);
+  if(!product)return {error:"원주문의 품목과 창고를 확인하세요."};
+  const recipe=db.componentRecipes?.[product.id];
+  const version=recipe?.version;
+  const current=recipe?.parts||[];
+  if(kit&&!current.length)return {error:"세트 구성이 해제되었습니다. 품목대장에서 구성을 확인한 뒤 복사하세요."};
+  if(!kit&&current.length)return {error:"현재 세트로 등록된 품목입니다. 품목대장에서 구성품을 확인하고 새로 예약하세요."};
+  const prior=kit?setBalance(db.orders,row):null;
+  if(kit&&!prior)return {error:"원주문의 세트 수량을 확인하세요."};
+  const old=kit?prior.parts.map(p=>({stock:p.row.stock_id,qty:p.per})):[{stock:product.id,qty:1}];
+  const next=kit?current:old;
+  const ids=new Set([...next,...old].map(p=>p.stock));
+  const parts=Array.from(ids,id=>({item:items.get(id),before:old.find(p=>p.stock===id)?.qty||0,
+    now:next.find(p=>p.stock===id)?.qty||0}));
+  if(parts.some(p=>!p.item||p.item.warehouse!==product.warehouse))return {error:"구성품과 창고를 확인하세요."};
+  return {kit,product,version,parts,changed:parts.some(p=>p.before!==p.now),
+    lots:kit?row.component_lots:row.quantity,line:row.component_line||row.line_ref};
+}
+
+export function copyOrder(db,row,api,refresh,select){
+  if(!db.permissions.includes("erp_manage")||document.querySelector("dialog[open]"))return;
+  const plan=copyOrderPlan(db,row);
+  const modal=document.createElement("dialog");
+  modal.id="copyOrder";
+  modal.setAttribute("aria-label","수주 자료복사");
+  modal.innerHTML=`<h2>수주 자료복사</h2><form>
+    <div data-inputs>
+      <p data-source></p><p>최초 주문 수량을 불러왔습니다. 기존 홀딩과 출고요망일, 발주모아 연결, 출고·반품·전표 이력은 복사하지 않습니다.</p>
+      <label>거래처<select name="party" required><option value="">거래처 선택</option></select></label>
+      <label>새 주문행 번호<span><input name="line" required autocomplete="off" placeholder="새 번호 입력">
+        <button type="button" data-number>번호 생성</button></span></label>
+      <label><b data-qty></b><input type="number" name="qty" min="1" max="99999999" required></label>
+      <label>출고요망일 (선택)<input name="shipBy" type="date"></label>
+      <div data-parts></div>
+      <label data-changed hidden><input type="checkbox" name="ack">원주문과 달라진 현재 구성으로 예약합니다.</label>
+    </div>
+    <p role="alert"></p>
+    <div class="buttons"><button type="button" data-close>닫기</button>
+      <button type="submit" class="primary">새 주문 예약</button></div>
+    </form>`;
+  const find=q=>modal.querySelector(q),form=find("form"),f=form.elements;
+  const error=find("[role=alert]"),save=find("[type=submit]");
+  find("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  if(plan.error){
+    find("[data-inputs]").hidden=save.hidden=true;
+    error.textContent=plan.error;
+    modal.showModal();
+    return;
+  }
+  const {kit,product,version,parts,changed,lots}=plan;
+  const existing=new Set(db.orders.map(o=>o.line_ref));
+  const count=parts.filter(p=>p.now).length;
+  const request=adjustmentKey();
+  find("[data-source]").textContent=`원주문 ${plan.line} · ${product.warehouse} / ${product.code} · ${product.name}`;
+  find("[data-qty]").textContent=kit?"세트 수량":"주문 수량 ("+product.unit+")";
+  f.line.maxLength=kit?56:64;
+  f.qty.value=lots;
+  for(const p of db.parties){
+    if(kit?p.trade_side!=="sale":p.trade_side==="purchase")continue;
+    f.party.add(new Option(p.code+" · "+p.name,p.id,false,p.id===row.party_id));
+  }
+  find("[data-changed]").hidden=!changed;
+  f.ack.required=changed;
+  const lines=parts.map(({item,before,now})=>{
+    const div=document.createElement("div"),name=document.createElement("strong"),out=document.createElement("output");
+    name.textContent=item.code+" · "+item.name+(kit?`　세트당 ${before===now?now:before+" → "+now}${item.unit}`:"");
+    if(before!==now)div.className="changed";
+    div.append(name,out);
+    find("[data-parts]").append(div);
+    return out;
+  });
+  function update(){
+    const line=f.line.value.trim();
+    const valid=f.qty.validity.valid&&Number.isSafeInteger(f.qty.valueAsNumber);
+    const duplicate=Array.from({length:count},(_,i)=>i?line+"#"+(i+1):line).some(id=>existing.has(id));
+    let shortage=false;
+    parts.forEach(({item,now},i)=>{
+      const n=BigInt(now)*BigInt(valid?f.qty.valueAsNumber:0),available=BigInt(item.available);
+      const missing=now>0&&(n>available||n>99999999n);
+      shortage||=missing;
+      lines[i].classList.toggle("short",missing);
+      lines[i].textContent=!now?"현재 구성에서 제외":!valid?"수량 확인 필요":
+        `필요 ${n.toLocaleString("ko-KR")} · 판매가능 ${available.toLocaleString("ko-KR")}${item.unit}`+
+        (n>99999999n?" · 수량 초과":missing?" · 부족 "+(n-available).toLocaleString("ko-KR"):"");
+    });
+    error.textContent=line&&duplicate?"이미 사용 중인 주문행 번호입니다. 다른 번호를 입력하세요.":
+      !valid?"수량을 확인하세요.":shortage?"판매가능 재고와 필요 수량을 확인하세요.":"";
+    save.disabled=!!error.textContent||!line||!f.party.value||(changed&&!f.ack.checked);
+  }
+  find("[data-number]").onclick=()=>{
+    f.line.value="SB-"+adjustmentKey().replaceAll("-","").slice(0,12).toUpperCase();
+    update();
+  };
+  let busy=false;
+  modal.oncancel=e=>{if(busy)e.preventDefault();};
+  form.oninput=update;
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(busy)return;
+    update();
+    if(save.disabled)return;
+    const data={op:kit?"reserve_components":"reserve",actor:db.actor,request,stock:product.id,
+      party:f.party.value,qty:f.qty.valueAsNumber,line:f.line.value.trim(),shipBy:f.shipBy.value};
+    if(kit)Object.assign(data,{version,confirmed:true});
+    if(!confirm(`${f.party.selectedOptions[0].text} · ${product.name} ${data.qty}${kit?"세트":product.unit}\n${data.line} 신규 예약으로 판매가능 재고를 줄일까요?`))return;
+    busy=modal.inert=true;
+    try{
+      await api(data);
+      modal.close();
+      if(await refresh("자료복사 완료 · 새 주문 예약 "+data.line))select(data.line);
+    }catch(err){error.textContent=err.message;}
+    finally{busy=modal.inert=false;}
+  };
+  update();
+  modal.showModal();
+  f.line.focus();
+}
+
 export function componentPreview(db,product,api,refresh){
   if(!db.permissions.includes("erp_view")||document.querySelector("dialog[open]"))return;
   const write=db.permissions.includes("erp_manage");

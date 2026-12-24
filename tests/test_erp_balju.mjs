@@ -1,6 +1,32 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows} from "../static/erp/stock.js";
+import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
+
+{
+  const common={component_id:"set",component_parent:"kit",component_lots:3,component_line:"A",remaining:0,returned:1};
+  const orders=[{...common,stock_id:"pan",quantity:9,shipped:9},{...common,stock_id:"lid",quantity:3,shipped:2}];
+  const stock=["pan","lid","kit","box"].map(id=>({id,warehouse:"본창고"}));
+  const recipe={version:"new",parts:[{stock:"lid",qty:1},{stock:"pan",qty:3}]};
+  const db={orders,stock,componentRecipes:{kit:recipe}};
+  const same=copyOrderPlan(db,orders[1]);
+  assert.equal(same.changed,false);
+  assert.equal(same.product.id,"kit");
+  assert.equal(same.lots,3);
+  assert.equal(same.line,"A");
+  recipe.parts=[{stock:"pan",qty:1},{stock:"box",qty:2}];
+  const updated=copyOrderPlan(db,orders[0]);
+  assert.equal(updated.changed,true);
+  assert.deepEqual(updated.parts.map(r=>[r.item.id,r.before,r.now]),[["pan",3,1],["box",0,2],["lid",1,0]]);
+  assert.ok(copyOrderPlan(db,{stock_id:"kit",quantity:1}).error);
+  recipe.parts=[];
+  assert.ok(copyOrderPlan(db,orders[0]).error);
+  const plain=copyOrderPlan(db,{stock_id:"pan",quantity:2,remaining:0,hold_id:"old",balju_order:"old"});
+  assert.equal(plain.lots,2);
+  assert.equal(plain.kit,false);
+  assert.equal(plain.hold_id,undefined);
+  assert.equal(plain.balju_order,undefined);
+  console.log("PASS order copies use original lots, compare changed recipes and reject removed or reclassified kits");
+}
 
 {
   const orders=[{id:"one",line_ref:"A"},{id:"two",line_ref:"B",component_line:"set",balju_order:"SO"}];
