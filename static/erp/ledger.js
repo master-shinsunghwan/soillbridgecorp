@@ -5835,7 +5835,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       note.textContent=(used?.pending?"반품 "+pendingLabel(r)+" · ":"")+
         "원전표 잔여 "+money(left)+" · 잔여 세액 "+money(r.tax-(used?.tax||0))+"원";
       f.qty.closest("label").after(note);
-      form.querySelector("[data-return-tax]").onclick=()=>{
+      const adjust=form.querySelector("[data-return-tax]");
+      // Keep native validity blocking, but don't cover the inline correction
+      // button with the browser's second copy of the same error.
+      f.tax.oninvalid=e=>{
+        if(adjust.hidden)return;
+        e.preventDefault();
+        if(form.querySelector(":invalid")===f.tax)f.tax.focus();
+      };
+      adjust.onclick=()=>{
         if(writing)return;
         const issue=returnTaxIssue(r,used,f.qty.value,f.tax.value);
         if(!issue)return;
@@ -6246,7 +6254,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         const {returnMode:choice,qty,tax}=form.elements;
         const panel=form.querySelector("[data-return-total]"),adjust=panel.querySelector("[data-return-tax]");
         const issue=warning?null:returnTaxIssue(r,returned.get(r.id),qty.value,tax.value);
-        if(issue)tax.setCustomValidity(issue.message);
+        if(issue){
+          tax.setCustomValidity(issue.message);
+          tax.setAttribute("aria-invalid","true");
+          tax.setAttribute("aria-describedby","gross");
+        }else{
+          tax.removeAttribute("aria-invalid");
+          tax.removeAttribute("aria-describedby");
+        }
         adjust.hidden=!issue;
         if(issue)adjust.textContent="수량 기준 세액 "+money(issue.suggested)+"원 적용";
         const valid=!warning&&!issue;
