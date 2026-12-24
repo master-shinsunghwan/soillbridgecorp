@@ -1,5 +1,17 @@
 import assert from "node:assert/strict";
-import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep} from "../static/erp/desktop.js";
+import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey} from "../static/erp/desktop.js";
+
+{
+  for(const event of [{key:"F10",shiftKey:true},{key:"ContextMenu"}]){
+    assert.equal(journalMenuKey(event),true);
+    for(const guard of ["isComposing","ctrlKey","altKey","metaKey","repeat","defaultPrevented"]){
+      assert.equal(journalMenuKey({...event,[guard]:true}),false);
+    }
+    assert.equal(journalMenuKey({...event,keyCode:229}),false);
+  }
+  for(const key of ["F10","F2","Enter","Escape","Tab","1","ArrowDown"])assert.equal(journalMenuKey({key}),false);
+  console.log("PASS journal context key or Shift+F10 only, preserving text editing and unrelated keys");
+}
 
 {
   const tab={key:"Tab"};

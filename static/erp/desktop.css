@@ -48,6 +48,26 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 .lineTotal,#daySum{background:var(--soft);border-top:1px solid var(--line);font-weight:600;padding:4px 9px;text-align:right}
 .lineTotal{justify-content:flex-end;position:sticky;bottom:0;left:0}
 #dayList tr[data-day]{cursor:pointer}
+#dayList [data-row-menu]{display:none}
+#dayList tr[data-day]:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
+#dayRowMenu{width:min(360px,94vw);overflow-wrap:anywhere}
+#dayRowMenu h2{font-size:16px;padding:10px 14px}
+#dayRowInfo{background:var(--soft);padding:9px 14px;line-height:1.55;font-size:13px}
+#dayRowInfo b{white-space:nowrap;color:var(--green)}
+#dayRowMenu .rowActions,#dayRowMenu fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:10px 12px;min-width:0;margin:0;border:0}
+#dayRowMenu fieldset{grid-template-columns:repeat(3,minmax(0,1fr));padding-top:5px}
+#dayRowMenu legend{color:var(--green);font-size:13px;font-weight:600;padding:0}
+#dayRowMenu button{min-width:0;white-space:normal;padding:6px 3px;min-height:33px}
+#dayRowMenu fieldset button{background:var(--selected);color:var(--green)}
+#dayRowMenu button:is(:focus-visible,:hover){background:var(--leaf);color:white}
+#dayRowMenu .buttons{padding:6px 12px;justify-content:flex-end;position:sticky;bottom:0}
+#dayRowMenu [data-close]{min-width:80px}
+@media screen and (max-width:760px){
+ #dayList [data-row-menu]{float:right;display:inline-block;min-height:36px;padding:2px 10px;background:var(--surface);color:var(--ink);font-size:13px}
+ #dayList [data-row-menu]::after{content:"전표 메뉴"}
+ #dayRowMenu button{min-height:42px}
+}
+@media print{#dayRowMenu,#dayList [data-row-menu]{display:none}}
 :is(#dayList,#finList) button[data-slip-memo]{display:block;max-width:22em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;text-align:left;color:inherit;background:transparent;border:0;text-decoration:underline;text-underline-offset:3px;padding:2px 0}
 #slipMemo{width:min(500px,96vw);height:auto;overflow-wrap:anywhere}
 #slipMemo .memoText{margin:10px;padding:14px;line-height:1.65;white-space:pre-wrap;user-select:text;background:var(--soft)}

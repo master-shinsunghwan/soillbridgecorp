@@ -38,6 +38,11 @@ export function tradeNumberKey(e){
   if(/^[1-6]$/.test(e.key))return numberedTrades[Number(e.key)-1];
 }
 
+export function journalMenuKey(e){
+  return !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&
+    (e.key==="F10"&&!!e.shiftKey||e.key==="ContextMenu"&&!e.shiftKey);
+}
+
 // The journal's F5 path is temporary. Ordinary browser Tab navigation stays
 // available when users enter the sidebar by mouse or keyboard on their own.
 export function journalPanelStep(e,inSearch,changed){
@@ -3360,6 +3365,77 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   let rows=[],listRows=[],currentList;
   const hits=new Map();
+  function openRowMenu(anchor,point){
+    if(document.querySelector("dialog[open]"))return;
+    const tr=anchor.closest("tr[data-day]")||list.querySelector("tr.selected");
+    if(!tr)return;
+    const index=Number(tr.dataset.day);
+    if(listRows[index]!==currentList)choose(index);
+    const row=rowLines(currentList).find(e=>e.id===v.id&&e.factor===v.factor);
+    if(!row)return;
+    anchor.focus({preventScroll:true});
+    const menu=document.createElement("dialog");
+    menu.id="dayRowMenu";
+    menu.setAttribute("aria-labelledby","dayRowTitle");
+    menu.setAttribute("aria-describedby","dayRowInfo");
+    const [date,book,kind,,,,incoming,outgoing]=journalRow(row);
+    const amount=incoming||outgoing||fmt(BigInt(row.gross)*BigInt(row.factor));
+    menu.innerHTML=`<h2 id="dayRowTitle">${esc(kind)} · ${esc(voucherNumber(row))}</h2>
+      <div id="dayRowInfo">${esc(date)} · ${esc(book)}<br>${esc(row.memo)}　<b>${amount}원</b></div>
+      <div class="rowActions"></div>
+      <div class="buttons"><button type="button" data-close>닫기</button></div>`;
+    const actions=menu.querySelector(".rowActions");
+    const add=(label,run,group=actions)=>{
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent=label;
+      button.onclick=()=>{
+        menu.close();
+        // A refresh can replace the list while the dialog is open.
+        if(tr.isConnected&&v.id===row.id&&v.factor===row.factor)run();
+      };
+      group.append(button);
+      return button;
+    };
+    // Reuse only actions enabled for this row. Batch buttons use a separate
+    // checked set and must never apply to a right-clicked line by accident.
+    for(const id of ["sourceEntry","dayHistory","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayCheckJournal","dayMode"]){
+      const target=$(id);
+      if(target&&!target.disabled&&!target.hidden)add(target.textContent,()=>{
+        target.click();
+        if(id==="dayMode")list.querySelector("tr.selected")?.focus({preventScroll:true});
+      });
+    }
+    if($("dayStatement")&&statements&&row.factor===1&&!row.reversal_id&&["sale","sale_return"].includes(row.kind)){
+      add(row.voucher_ref?"선택 품목 명세서":"거래명세서",()=>statements(db,[row]));
+    }
+    const buttons=area.querySelectorAll("#dayEntry button[data-kind]");
+    if(buttons.length){
+      const group=document.createElement("fieldset");
+      group.innerHTML="<legend>새 거래 입력</legend>";
+      for(const button of buttons){
+        const key=button.dataset.kind;
+        add(tradeNumber(key)+". "+button.textContent,()=>button.click(),group).dataset.kind=key;
+      }
+      bindTradeNumbers(group.querySelectorAll("button"));
+      actions.after(group);
+    }
+    menu.querySelector("[data-close]").onclick=()=>menu.close();
+    menu.onclick=e=>{
+      e.stopPropagation();
+      if(e.target!==menu)return;
+      const box=menu.getBoundingClientRect();
+      if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)menu.close();
+    };
+    menu.onclose=()=>menu.remove();
+    document.body.append(menu);
+    menu.showModal();
+    if(point&&matchMedia("(min-width:761px)").matches){
+      menu.style.margin="0";
+      menu.style.left=Math.max(6,Math.min(point.clientX,innerWidth-menu.offsetWidth-6))+"px";
+      menu.style.top=Math.max(6,Math.min(point.clientY,innerHeight-menu.offsetHeight-6))+"px";
+    }
+  }
   function choose(i,id){
     currentList=listRows[i];
     const lines=rowLines(currentList);
@@ -3385,6 +3461,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${fmt(sign*BigInt(currentList.gross))}원
         <select id="dayAllocation" aria-label="품목별 결제 내역">${lines.map(e=>`<option value="${esc(e.id)}" ${e.id===r.id?"selected":""}>${esc(e.target)} · ${fmt(e.gross)}원</option>`).join("")}</select>`:""}
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
+      ${r?'<button type="button" id="dayMenu" aria-haspopup="dialog" title="목록에서 마우스 오른쪽 버튼 또는 Shift+F10">전표 메뉴</button>':""}
       ${register?'<button type="button" data-private-slip aria-haspopup="dialog">전용품목 등록</button>':""}
       ${copyCurrent?`<button type="button" id="dayCopyCurrent" aria-haspopup="dialog" title="현재 행만 새 번호로 불러와 수정 후 초안 저장">${voucher?"선택 품목 복사":"거래 복사"}</button>`:""}
       ${canSettle?`<button id="daySettle">전표 전체 ${r.kind==="sale"?"수금":"지급"} ${fmt(singlePlan?r.remaining:voucher.remaining)}원</button>`:""}
@@ -3405,6 +3482,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     $("dayPick").title="자료일자 찾기 (F11)"+(r?.party_id?" · 오른쪽 클릭으로 선택 전표 거래처 정보":"");
     if(r?.party_id&&readParty)$("dayItems").prepend(bookDescription(r,readParty));
     if(r)$("dayCheckJournal").onclick=()=>showJournalCheck(r,breakdown(r),readParty);
+    if(r)$("dayMenu").onclick=e=>openRowMenu(e.currentTarget);
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);
     if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
     if(manual.length)$("dayManualItems").onclick=()=>journalPrint(db,manual,r,
@@ -3444,8 +3522,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const sum=i=>fmt(rows.reduce((n,r)=>n+BigInt(journalRow(r)[i].replaceAll(",","")||0),0n));
     const cellClass=j=>j===(v.split?5:6)?"num incoming":j===7?"num outgoing":"";
     list.innerHTML=`<table><thead><tr>${headers.map((h,i)=>"<th>"+(i?"":'<input type="checkbox" data-check-page aria-label="조회 전표 전체 선택">')+h+"</th>").join("")}</tr>${columnRow(headers,v.filters)}</thead><tbody>`+
-      listRows.map((r,i)=>`<tr tabindex="0" data-day="${i}">`+columns(r).map((s,j)=>{
-        const check=j?"":`<input type="checkbox" data-print-day="${i}" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 선택">`;
+      listRows.map((r,i)=>`<tr tabindex="0" data-day="${i}" aria-keyshortcuts="Shift+F10 ContextMenu">`+columns(r).map((s,j)=>{
+        const check=j?"":`<input type="checkbox" data-print-day="${i}" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 선택"><button type="button" data-row-menu aria-haspopup="dialog" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 메뉴"></button>`;
         return `<td class="${cellClass(j)}">${check}${j===(v.split?3:4)?slipMemoCell(listMemo(r),s):esc(s)}</td>`;
       }).join("")+"</tr>").join("")+
       "</tbody></table>"+(rows.length?"":'<div class="empty">'+(v.from>v.to&&v.to?"조회 기간을 확인하세요.":"해당 조건의 확정 거래가 없습니다. 전체 기간을 선택해 보세요.")+"</div>");
@@ -3512,9 +3590,17 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   $("dayReload").onclick=()=>refresh();
   list.onscroll=()=>{v.scroll=list.scrollTop;};
+  list.oncontextmenu=e=>{
+    const tr=e.target.closest("[data-day]");
+    if(!tr||e.target.closest("input,button")||e.shiftKey||e.ctrlKey||e.altKey||e.metaKey)return;
+    e.preventDefault();
+    openRowMenu(tr,e);
+  };
   list.onclick=e=>{
     const tr=e.target.closest("[data-day]");
     if(!tr)return;
+    const menu=e.target.closest("[data-row-menu]");
+    if(menu)return openRowMenu(menu);
     const index=Number(tr.dataset.day);
     choose(index,rowContains(listRows[index],v.id,v.factor)?v.id:null);
     if(e.target.closest("[data-slip-memo]"))showSlipMemo(listMemo(listRows[index]));
@@ -3531,7 +3617,13 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     syncChecks();
   };
   list.ondblclick=e=>{if(!e.target.closest("input,button")&&e.target.closest("[data-day]"))$("sourceEntry")?.click();};
-  list.onkeydown=e=>{if(e.key==="Enter"&&e.target.matches("[data-day]")){e.target.click();$("sourceEntry")?.click();}};
+  list.onkeydown=e=>{
+    if(!e.target.matches("[data-day]"))return;
+    if(journalMenuKey(e)){
+      e.preventDefault();
+      openRowMenu(e.target);
+    }else if(e.key==="Enter"){e.target.click();$("sourceEntry")?.click();}
+  };
   bindColumns(list,v,display);
   display();
 }
