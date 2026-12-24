@@ -596,6 +596,13 @@
  #tradePreview.forecastReport :is(input,tr.omitted,td:last-child,th:last-child){display:none!important}
 }
 #tradePreview.movementReport .buttons>div{grid-column:span 2}
+#tradePreview.movementReport .buttons .movementPrefs{display:flex;align-items:end;justify-content:start;gap:10px;grid-column:span 1}
+#tradePreview.movementReport .movementPrefs label:first-child{flex:1;min-width:95px}
+#tradePreview.movementReport .movementPrefs label:last-child{display:flex;align-items:center;gap:5px;min-height:40px;white-space:nowrap}
+#tradePreview.movementReport .movementPrefs input[type=checkbox]{min-height:0;width:18px;height:18px;accent-color:var(--green)}
+@media screen and (max-width:760px){
+ #tradePreview.movementReport .buttons .movementPrefs{grid-column:1/-1}
+}
 #tradePreview.movementPrint input[type=checkbox]{width:18px;height:18px;min-height:0;vertical-align:middle;margin:0 7px 0 0;accent-color:var(--green)}
 @media screen{
  #tradePreview.ioReport.movementPrint .buttons{display:flex;flex-wrap:wrap;align-items:center;gap:6px}

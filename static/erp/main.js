@@ -2,7 +2,7 @@ import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefaults} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
-  movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
+  movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -1184,6 +1184,10 @@ function movementReport(v,warehouses){
       <option value="note">비고오름순</option><option value="note_desc">비고내림순</option></select></label>
     <label>품목 표시<select name="display"><option value="name">품목코드 · 품목명</option>
       <option value="alias">품목코드 · 현재 별칭</option></select></label>
+    <div class="movementPrefs">
+      <label>자료수 · 최근 순<input name="rowLimit" type="number" inputmode="numeric" min="10" max="2000" step="1" required></label>
+      <label><input type="checkbox" data-remember-scope>입출구분 저장</label>
+    </div>
     <div><button type="button" data-back hidden>이전 조회로</button>
       <button type="button" data-close>닫기</button><button class="primary">조회</button>
       <button type="button" data-xlsx disabled>엑셀</button><button type="button" data-print disabled>인쇄</button>
@@ -1195,12 +1199,40 @@ function movementReport(v,warehouses){
       <div><button type="button" data-restore>조회로 복귀</button><button class="primary">선택 기간 인쇄</button></div>
     </form>
     <section><h2>물류거래내역</h2><p>실물 증감일 기준 · 한국 시간 · 최대 366일, 2,000건 · 이동은 출고·입고 각각 표시</p>
-    <p class="movementHint">품목코드나 거래처코드를 누르면 같은 기간의 해당 코드 전체 수불을 조회합니다.</p>
+    <p class="movementHint">품목코드나 거래처코드를 누르면 같은 기간과 자료수로 해당 코드의 수불을 조회합니다.</p>
     <p role="status"></p><div data-results></div></section>`;
   const fields=modal.querySelector("form").elements;
   fields.from.value=v.from||v.to||today;
   fields.to.value=v.to||today;
-  fields.scope.value=v.losses?"losses":v.transfers?"transfer":"all";
+  const remember=modal.querySelector("[data-remember-scope]");
+  const key="erp.movementReport."+actor;
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(key));}catch{}
+  const prefs=movementPreferences(saved);
+  fields.scope.value=v.losses?"losses":v.transfers?"transfer":prefs.scope;
+  fields.rowLimit.value=String(prefs.rowLimit);
+  remember.checked=prefs.remember;
+  function savePreferences(){
+    try{localStorage.setItem(key,JSON.stringify(prefs));}catch{}
+  }
+  remember.oninput=event=>{
+    event.stopPropagation();
+    prefs.remember=remember.checked;
+    prefs.scope=remember.checked?fields.scope.value:"all";
+    savePreferences();
+  };
+  fields.scope.onchange=()=>{
+    if(remember.checked){
+      prefs.scope=fields.scope.value;
+      savePreferences();
+    }
+  };
+  fields.rowLimit.onchange=()=>{
+    if(!fields.rowLimit.validity.valid)return;
+    prefs.rowLimit=fields.rowLimit.valueAsNumber;
+    fields.rowLimit.value=String(prefs.rowLimit);
+    savePreferences();
+  };
   if(db.finance&&db.permissions.includes("erp_finance_view")){
     fields.order.add(new Option("거래단가오름순 · 내부용","price"));
     fields.order.add(new Option("거래단가내림순 · 내부용","price_desc"));
@@ -1208,8 +1240,9 @@ function movementReport(v,warehouses){
   fields.warehouse.value=v.warehouse||"";
   fields.code.value=stockById.get(v.exactStock)?.code||"";
   fields.party.value=db.parties.find(p=>p.id===v.moveParty)?.code||"";
-  bindStockReport(modal,actor,"movement",(q,range,{rows})=>
+  bindStockReport(modal,actor,"movement",(q,range,{rows,total_count:total})=>
     [range,fields.scope.selectedOptions[0].text,fields.order.selectedOptions[0].text,q.warehouse||"전체 창고",
+      total>Number(q.rowLimit)&&("전체 "+fmt(total)+"건 중 최근 "+fmt(q.rowLimit)+"건 기준"),
       q.code&&"품목 "+q.code,q.party&&"거래처 "+q.party,q.note&&"비고 "+q.note,fmt(rows.length)+"건",
       ["price","price_desc"].includes(q.order)&&"내부용 · 확정 수기전표 단가만 표시 · 미연결 및 취소는 공란"]);
 }
@@ -1226,7 +1259,7 @@ function movementPrintDates(modal,form,results,status,query,report,describe){
     submit.disabled=!selected?.length;
     status.textContent=!selected?"조회 기간 안에서 인쇄 시작일과 종료일을 확인하세요.":
       !selected.length?"선택한 인쇄 기간에 수불 내역이 없습니다.":
-      describe(query,from===to?from:from+" ~ "+to,{rows:selected}).filter(Boolean).join("　·　");
+      describe(query,from===to?from:from+" ~ "+to,{rows:selected,total_count:report.total_count}).filter(Boolean).join("　·　");
   }
   open.disabled=false;
   open.onclick=()=>{
@@ -1301,7 +1334,11 @@ function movementNavigation(form,results){
       };
       if(!anchor)return;
       const row=body.rows[ids.indexOf(anchor.id)];
-      if(!row)return;
+      if(!row){
+        results.closest("dialog").querySelector(".movementHint").textContent=
+          "이전 선택 행이 현재 조회 범위에 없습니다. 자료수를 늘리거나 이전 조회로 돌아가세요.";
+        return;
+      }
       row.classList.add("movementOrigin");
       row.querySelector('[data-move-scope="'+anchor.key+'"]')?.focus({preventScroll:true});
       row.scrollIntoView({block:"center",inline:"nearest"});
@@ -1315,11 +1352,13 @@ function bindStockReport(modal,actor,type,describe){
   const status=modal.querySelector("[role=status]"),results=modal.querySelector("[data-results]");
   const print=modal.querySelector("[data-print]"),xlsx=modal.querySelector("[data-xlsx]");
   const prepareLinks=type==="movement"?movementNavigation(form,results):null;
+  const hint=modal.querySelector(".movementHint"),initialHint=hint?.textContent;
   const period=form.querySelector("[data-period]");
   let serial=0;
   function clear(){
     ++serial;
     if(period){
+      hint.textContent=initialHint;
       const priced=["price","price_desc"].includes(form.elements.order.value);
       xlsx.textContent=priced?"내부용 엑셀":"엑셀";
       print.textContent=priced?"내부용 인쇄":"인쇄";

@@ -878,6 +878,40 @@ class Inventory(unittest.TestCase):
         self.assertEqual(sheet["A2"].value.date().isoformat(), day)
         self.assertEqual((sheet["F2"].value, sheet["F3"].value), (5, 40))
 
+    def test_movement_recent_rows(self):
+        import workhub_stock
+        from io import BytesIO
+        from openpyxl import load_workbook
+        day = datetime.now(erp.KST).date().isoformat()
+        params = dict(op="movement_report", scope="all", code=self.code.upper(), to=day)
+        params["from"] = day
+        def report(**options):
+            with erp.connect() as db:
+                return workhub_stock.read(db, params | options, None)
+
+        for limit in ("9","-1","10.0","1e2","2001",True,[]):
+            with self.assertRaises(erp.Invalid):
+                report(rowLimit=limit)
+        for n in range(11):
+            self.write("receive", stock=self.stock, qty=11-n, note=f"입고 {n}")
+        full = report()
+        self.assertEqual(full["total_count"], 12)
+        self.assertEqual(full, report(rowLimit="2000"))
+        latest = report(rowLimit="10")
+        self.assertEqual(latest["total_count"], 12)
+        self.assertEqual(latest["movement_ids"],full["movement_ids"][-10:])
+        self.assertEqual(report(order="qty",rowLimit="10")["movement_ids"],latest["movement_ids"][::-1])
+        self.assertEqual(report(order="desc",rowLimit="10")["rows"],latest["rows"][::-1])
+        self.assertEqual(report(scope="out",rowLimit="10")["total_count"],0)
+        with self.assertRaises(erp.Invalid):
+            report(op="movement_xlsx",rowLimit="11",revision=latest["revision"])
+        raw,name = report(op="movement_xlsx",rowLimit="10",revision=latest["revision"])
+        self.assertIn("최근10건",name)
+        sheet = load_workbook(BytesIO(raw)).active
+        self.assertEqual((sheet.max_column,sheet.max_row),(10,11))
+        self.assertEqual([sheet.cell(i,6).value for i in range(2,12)],list(range(10,0,-1)))
+        self.quantity(166,0,0,166)
+
     def test_movement_price_report(self):
         from email.message import Message
         from io import BytesIO

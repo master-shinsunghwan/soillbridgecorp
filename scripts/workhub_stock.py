@@ -780,6 +780,10 @@ def order_slip(db, data):
 
 def movement_report(db, data, *, finance=False):
     start, stop = report_range(data)
+    raw_limit = text(data, "rowLimit", 4, True) or "2000"
+    if not raw_limit.isascii() or not raw_limit.isdigit() or not 10 <= int(raw_limit) <= 2000:
+        raise Invalid("자료수는 10~2,000 사이 정수로 입력하세요.")
+    row_limit = int(raw_limit)
     scope = text(data, "scope")
     if scope not in ("all", "in", "out", "losses", "transfer"):
         raise Invalid("입출구분을 선택하세요.")
@@ -813,6 +817,9 @@ def movement_report(db, data, *, finance=False):
         (display == "alias", start, stop, warehouse, warehouse, code, code, party, party, note, scope)).fetchall()
     if len(moves) > 2000:
         raise Invalid("조회 결과가 2,000건을 넘습니다. 기간 또는 품목을 좁혀 주세요.")
+    total_count = len(moves)
+    # Keep the same most recent movements when changing the presentation order.
+    moves = moves[-row_limit:]
     if priced:
         # Only explicit, still effective manual postings have a one-to-one stock unit price.
         # Use a separate lookup so operational reports never query the ledger or multiply rows.
@@ -856,18 +863,23 @@ def movement_report(db, data, *, finance=False):
         headers.append("원전표 단가 (내부용)")
         for row, move in zip(rows, moves):
             row.append(prices.get(move["action_id"], ""))
-    revision = hashlib.sha256(json.dumps([order, headers, rows], ensure_ascii=False).encode()).hexdigest()
+    revision = hashlib.sha256(json.dumps([order, row_limit, total_count, headers, rows],
+                                         ensure_ascii=False).encode()).hexdigest()
     if data["op"] == "movement_xlsx":
         if not rows or data.get("revision") != revision:
             raise Invalid("조회 결과가 없거나 변경되었습니다. 다시 조회하세요.")
         for row in rows:
             row[0] = datetime.fromisoformat(row[0])
         widths = [23, 15, 20, 21, 36, 14, 10, 18, 24, 42]
+        title = "물류거래내역"
+        if total_count > row_limit:
+            title += f"_최근{row_limit}건"
         if priced:
-            return movement_sheet("물류거래내역_내부용", headers, widths+[22], rows)
-        return movement_sheet("물류거래내역", headers, widths, rows)
+            title += "_내부용"
+            widths.append(22)
+        return movement_sheet(title, headers, widths, rows)
     # Distinguish even identical postings in the same second across searches and sort orders.
-    return {"headers": headers, "rows": rows, "revision": revision,
+    return {"headers": headers, "rows": rows, "revision": revision, "total_count": total_count,
             "movement_ids": [str(r["action_id"]) for r in moves]}
 
 

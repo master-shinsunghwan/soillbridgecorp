@@ -40,6 +40,13 @@ export function movementMeasure(db,key){
   };
 }
 
+export function movementPreferences(saved){
+  const remember=saved?.remember===true;
+  const scope=remember&&["all","in","out","losses","transfer"].includes(saved.scope)?saved.scope:"all";
+  const count=saved?.rowLimit;
+  const rowLimit=Number.isInteger(count)&&count>=10&&count<=2000?count:2000;
+  return {remember,scope,rowLimit};
+}
 export function movementScope(query,key,value){
   if(!["code","party"].includes(key)||!value)return null;
   return {...query,scope:"all",warehouse:"",code:"",party:"",note:"",[key]:value};

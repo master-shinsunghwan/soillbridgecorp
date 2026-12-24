@@ -1,5 +1,18 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {movementPreferences} from "../static/erp/stock.js";
+{
+  const defaults={remember:false,scope:"all",rowLimit:2000};
+  assert.deepEqual(movementPreferences(null),defaults);
+  assert.deepEqual(movementPreferences({scope:"out",remember:false,rowLimit:10}),{...defaults,rowLimit:10});
+  assert.deepEqual(movementPreferences({scope:"price",remember:true,rowLimit:2001}),{...defaults,remember:true});
+  for(const rowLimit of [1,9,Infinity,10.5,"10",null])assert.deepEqual(movementPreferences({rowLimit}),defaults);
+  for(const scope of ["in","out","losses","transfer"]){
+    const valid={remember:true,scope,rowLimit:50};
+    assert.deepEqual(movementPreferences({...valid,order:"price",party:"secret",note:"secret"}),valid);
+  }
+  console.log("PASS movement preferences keep only validated scope and row count");
+}
 import {productPrintSelection} from "../static/erp/desktop.js";
 {
   const rows=[{id:7,code:"P1",name:"팬"},{id:8,code:"P1",name:"팬"},{id:9,code:"P2",name:"냄비"}];
