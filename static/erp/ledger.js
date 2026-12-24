@@ -145,6 +145,18 @@ export function journalEntryDay({period,from,to}={},today=kstDate()){
   return period==="1"&&from===to&&tradeWeekday(from)&&from<today?from:"";
 }
 
+// Resolve the last successful manual save in this tab, not the selected or
+// most recent row (which may have been imported or written by somebody else).
+export function ledgerEntryDay(row,scope,kind,actor,periods,today=kstDate()){
+  if(!scope||!row||!actor||row.author!==actor||!["draft","posted"].includes(row.state)||
+      row.reversal_id||row.quick_entry||row.target||row.balju_line||row.balju_link||row.movement_id||row.bank_ref)return "";
+  const cash=kind==="expense"||kind==="income";
+  if(cash?row.book_id!==scope||!["expense","income"].includes(row.kind):
+      row.party_id!==scope||!trades.includes(kind)||row.kind!==kind)return "";
+  const day=row.trade_date;
+  return tradeWeekday(day)&&day<today&&!closedTradePeriod(periods,scope,kind,day)?day:"";
+}
+
 // Relative dates use the open slip, even when it belongs to an earlier month.
 export function slipDateDigits(value,base){
   const text=value.trim();
@@ -5526,9 +5538,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     // Protect linked drafts too, without enabling manual overrides on imported lines.
     const protectInput=manual||quickPayment||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
+    const regular=direct&&!connected&&!view.journalEntry&&!quickDay;
+    const lastDay=regular&&view.lastManual?.savedOn===kstDate()&&
+      ledgerEntryDay(entries.get(view.lastManual.id),scope,initial,db.actor,db.finance.closedPeriods);
+    let carried=!!lastDay;
     const dateLabel=copying?"복사 일자":"거래일";
     const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",
-      shipment?.moved_on||fromMoves?.day||quickDay||journalDay||kstDate());
+      shipment?.moved_on||fromMoves?.day||quickDay||journalDay||lastDay||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     if(draft&&quickDay)payload.quickEntry=true;
@@ -5547,7 +5563,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const dateInput=direct||quickPayment?
         '<div class="slipDateEntry"><button type="button" data-date-digits aria-label="거래일 숫자 입력" aria-haspopup="dialog" title="거래일 숫자 입력">숫자</button>'+date+'</div>':date;
       html=dateInput+(bookFirst?"":kindField);
-      if(shipment||recoveries.length||journalDay)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
+      if(shipment||recoveries.length||journalDay||lastDay)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
         periodReviewFields;
       if(connected){
@@ -5670,6 +5686,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
     if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
+    if(regular)form.elements.date.dataset.manualDay="";
     if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
     const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
     if(copying){
@@ -5870,6 +5887,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const dateHint=form.querySelector(".movementDate");
     const dateChoice=()=>{
       const f=form.elements;
+      if(lastDay)return carried&&f.date.value===lastDay?
+        {text:"이 장부의 직전 입력일입니다.",label:"오늘로 변경",value:kstDate()}:null;
       if(journalDay)return f.date.value===journalDay?
         {text:"일일 거래내역에서 선택한 날짜입니다.",label:"오늘로 변경",value:kstDate()}:null;
       const move=shipment||recoveries.find(m=>m.action_id===f.movement.value);
@@ -5878,7 +5897,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(dateHint)dateHint.querySelector("button").onclick=()=>{
       const choice=dateChoice();
       if(writing||!choice?.value)return;
-      if(journalDay)form.elements.date.max=choice.value;
+      if(journalDay||lastDay)form.elements.date.max=choice.value;
       form.elements.date.value=choice.value;
       form.oninput();
       form.elements.date.focus();
@@ -5906,6 +5925,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(pad)pad.onclick=()=>openPriceCalculator(form);
     form.oninput=()=>{
       if(!draft)return updatePeriod?.();
+      if(carried){
+        const f=form.elements;
+        if(f.date.value!==lastDay)carried=false;
+        else if((needsBook?f.book:f.party).value!==scope||!needsBook&&f.kind.value!==initial){
+          carried=false;
+          f.date.value=kstDate();
+        }
+      }
       if(view.journalEntry&&!quickDay&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
@@ -6140,7 +6167,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     };
     form.oninput();
     dialog.showModal();
-    if(copying||journalDay)form.elements.date.focus();
+    if(copying||journalDay||lastDay)form.elements.date.focus();
     else if(bookFirst&&quickDay)(form.elements.book||form.elements.party).focus();
     else if(source){
       const f=form.elements;
@@ -6298,6 +6325,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const repeat=form.querySelector("[data-continue-entry]");
     const nextFocus=nextDraftFocus(data,repeat,shortcutContinue);
     const savedView=view;
+    const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
     let followEntry=null;
     if(repeat)repeat.disabled=true;
@@ -6318,6 +6346,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         factor:["post","unlink_balju"].includes(data.op)?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:"",filters:{}});
       if(data.op==="cash_book")view.scope=data.request;
       if(isDraft)view.scope=isCash()?data.book:data.party;
+      if(isDraft)view.lastManual=rememberDay?{id:data.request,savedOn:kstDate()}:null;
       const refreshed=await refresh(next);
       if(refreshed&&view===savedView&&savedView.journalEntry&&isDraft){
         delete savedView.journalEntry;

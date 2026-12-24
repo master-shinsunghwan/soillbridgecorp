@@ -441,7 +441,7 @@ import {tradeDateReview,reversalArchiveNotice,nextDraftFocus} from "../static/er
   assert.equal(review("sale","2026-03-01").warning,"");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,ledgerEntryDay,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
 {
   const sale={party:"S",side:"sale",start:"2026-02-01",end:"2026-02-28"};
   const purchase={...sale,party:"P",side:"purchase"};
@@ -637,6 +637,22 @@ import {tradeWeekday,journalEntryDay,closedTradePeriod,dueTotal,slipShortcut,mov
   assert.equal(journalEntryDay({...daily,to:today},today),"");
   assert.equal(journalEntryDay(undefined,today),"");
   console.log("PASS only a valid past daily journal view supplies a new manual slip date");
+}
+{
+  const row={author:5,kind:"sale",party_id:"S",state:"draft",trade_date:"2026-02-17"};
+  const read=(updates={},scope="S",kind="sale",periods=[])=>ledgerEntryDay({...row,...updates},scope,kind,5,periods,"2026-02-18");
+  assert.equal(read(),row.trade_date);
+  assert.equal(read({state:"posted"}),row.trade_date);
+  assert.equal(read({kind:"expense",book_id:"A"},"A","income"),row.trade_date);
+  assert.equal(read({kind:"purchase",party_id:"P"},"P","purchase"),row.trade_date);
+  for(const updates of [{state:"discarded"},{author:6},{trade_date:"2026-02-30"},{trade_date:"2026-02-18"},
+    {trade_date:"2026-02-19"},{reversal_id:"v"},{quick_entry:true},{movement_id:"m"},{target:"s"},
+    {balju_link:"line"},{balju_line:"id"},{bank_ref:"b"},{kind:"purchase"},{kind:"sale_return"}])
+    assert.equal(read(updates),"");
+  assert.equal(read({},""),"");
+  assert.equal(read({},"P"),"");
+  assert.equal(read({},"S","sale",[{side:"sale",party:"S",start:row.trade_date,end:row.trade_date}]),"");
+  console.log("PASS prior manual dates respect the visible account, author, draft state, origin and closing period");
 }
 {
   const original="2026-12-21",today="2026-12-24";
