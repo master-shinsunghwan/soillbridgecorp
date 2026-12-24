@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
+import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -4089,6 +4089,7 @@ export function manualBatchRoom(rows,current){
 }
 
 function manualItemEditor(form,products,payload,db,terms){
+  let catalog;
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const bulk=$("bulkManualItems");
   const save=$("moneySubmit"),repeat=form.querySelector("[data-continue-entry]");
@@ -4276,10 +4277,15 @@ function manualItemEditor(form,products,payload,db,terms){
     if(!multi){list.replaceChildren();return;}
     lines[current]=read();
     let supply=0n,tax=0n,missing=0;
-    list.innerHTML=lines.map((row,i)=>{
+    const complete=[];
+    const items=lines.map((row,i)=>{
       const ready=valid(row);
       const amount=ready?BigInt(row.qty)*BigInt(row.price):0n;
-      if(ready){supply+=amount;tax+=BigInt(row.tax);}else missing++;
+      if(ready){
+        supply+=amount;
+        tax+=BigInt(row.tax);
+        complete.push({sku_id:row.sku,quantity:row.qty});
+      }else missing++;
       const total=ready?money(amount+BigInt(row.tax))+"원":"입력 중";
       return `<div class="manualLine" ${i===current?'aria-current="true"':""}>
         <button type="button" data-line="${i}" aria-label="${i+1}번째 품목 수정">
@@ -4288,7 +4294,10 @@ function manualItemEditor(form,products,payload,db,terms){
           <small>${esc(row.warehouse||"장부만")}</small></button>
         <div><b>${total}</b><button type="button" data-line="${i}" data-remove aria-label="${i+1}번째 품목 삭제">삭제</button></div>
       </div>`;
-    }).join("")+`<div class="manualSum" role="status">${missing?"미완성 "+missing+"건 · 입력 완료분 ":""}공급가 ${money(supply)}원 · 세액 ${money(tax)}원
+    }).join("");
+    catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
+    const totals=slipQuantities(complete,catalog);
+    list.innerHTML=items+`<div class="manualSum" role="status">${missing?"미완성 "+missing+"건 · 입력 완료분 ":""}${totals?"수량 "+esc(totals.text)+" · ":""}공급가 ${money(supply)}원 · 세액 ${money(tax)}원
       <strong>합계 ${money(supply+tax)}원</strong></div>
       <small>품목을 누르면 수정할 수 있습니다. 참고사항과 거래범주는 공통입니다.
       ${single.checked?"전표번호 하나로 저장하고 모든 품목을 함께 확정·취소합니다. 재고 반영은 품목마다 선택합니다.":
@@ -4821,7 +4830,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     const allocation=out.querySelector("[data-allocation]");
     if(allocation)allocation.onchange=()=>selectLine(allocation.value);
-    bindSlipDisplay(out,db.actor,r,product,voucher,selectLine);
+    bindSlipDisplay(out,db.actor,r,product,voucher,selectLine,catalog);
   }
   function openComparison(){
     $("closingOpen").hidden=!db.permissions.includes("erp_view");

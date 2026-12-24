@@ -194,7 +194,7 @@ import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatc
   assert.equal(plannedTrade(null),false);
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
-import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,voucherDetails,voucherNumber,
+import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,voucherDetails,voucherNumber,
   voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
@@ -626,6 +626,24 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,closedTradePeriod,dueTotal,s
   for(const day of ["",null,undefined,"0000-01-01","2026-12","2025-02-29","2026-04-31","2026-13-01"])
     assert.equal(tradeWeekday(day),"");
   console.log("PASS Korean trade weekdays and invalid calendar dates");
+}
+{
+  const catalog=new Map([["a",{unit:"개"}],["b",{unit:"개 "}],["c",{unit:"세트"}]]);
+  const lines=[{sku_id:"a",quantity:2},{sku_id:"b",quantity:"1000"},{sku_id:"c",quantity:4}];
+  assert.deepEqual(slipQuantities(lines.slice(0,2),catalog),{single:1002n,text:"1,002개"});
+  assert.deepEqual(slipQuantities(lines,catalog),{single:null,text:"1,002개 · 4세트"});
+  assert.equal(slipQuantities([],catalog),null);
+  assert.equal(slipQuantities(lines,new Map([["a",{unit:"개"}]])),null);
+  assert.equal(slipQuantities([{sku_id:"a",quantity:""}],catalog),null);
+  const voucher={lines:lines.map((r,i)=>({...r,id:i,gross:Number(r.quantity),tax:0})),gross:1006n,tax:0n};
+  const footer=()=>slipLineTable(lines[0],catalog.get("a"),voucher,catalog).split("<tfoot")[1];
+  assert.match(footer(),/1,002개 · 4세트/);
+  assert.doesNotMatch(footer(),/>1,006<\/td><td><\/td>/);
+  catalog.set("c",{unit:"<묶음>"});
+  assert.match(footer(),/4&lt;묶음&gt;/);
+  catalog.set("c",{unit:"개"});
+  assert.match(footer(),/>1,006<\/td><td><\/td>/);
+  console.log("PASS line quantity totals combine like units only and preserve escaped unit labels");
 }
 {
   const today="2026-03-01";

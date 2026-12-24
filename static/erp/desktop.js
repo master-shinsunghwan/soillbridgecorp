@@ -2894,6 +2894,20 @@ export function voucherDetails(entries,r){
   return {lines,gross:sum("gross"),tax:sum("tax"),remaining:sum("remaining")};
 }
 
+// Unit labels belong to the catalog. Never interpret a case as a number of
+// pieces, or show a partial quantity as the total when a product is missing.
+export function slipQuantities(lines,products){
+  const units=new Map();
+  for(const line of lines){
+    const unit=products?.get(line.sku_id)?.unit?.trim();
+    if(!unit||!/^\d+$/.test(line.quantity))return null;
+    units.set(unit,(units.get(unit)||0n)+BigInt(line.quantity));
+  }
+  if(!units.size)return null;
+  return {single:units.size===1?units.values().next().value:null,
+    text:Array.from(units,([unit,qty])=>fmt(qty)+unit).join(" · ")};
+}
+
 export function slipLineTable(r,product,voucher=null,products=null){
   const item=r&&!r.book_id&&!r.credit_source_id;
   const lines=voucher?.lines||(item?[r]:[]);
@@ -2901,7 +2915,9 @@ export function slipLineTable(r,product,voucher=null,products=null){
   const amount=item?(voucher?.gross??BigInt(r.gross))-tax:0n;
   const subtotal=v=>BigInt(v||0)===0n?"":fmt(v);
   const unit=!!(item&&product?.unit);
-  const quantity=lines.every(e=>e.sku_id===r.sku_id)?lines.reduce((n,e)=>n+BigInt(e.quantity),0n):0n;
+  const grouped=voucher&&slipQuantities(lines,products);
+  const quantity=grouped?.single??(lines.every(e=>e.sku_id===r.sku_id)?lines.reduce((n,e)=>n+BigInt(e.quantity),0n):0n);
+  const mixed=grouped&&grouped.single===null?`<span data-line-unit>${esc(grouped.text)}</span>`:"";
   return `<thead><tr><th>품목번호</th><th>품목명</th>${unit?"<th data-line-unit>단위</th>":""}
     <th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>참고사항</th></tr></thead>`+
     (item?`<tbody>${lines.map(e=>{
@@ -2912,11 +2928,11 @@ export function slipLineTable(r,product,voucher=null,products=null){
         <td class="num">${fmt(BigInt(e.gross)-BigInt(e.tax||0))}</td><td class="num">${fmt(e.tax)}</td><td>${esc(e.memo)}</td></tr>`;
     }).join("")}</tbody>
       <tfoot data-line-total><tr><td></td><td>소계</td>${unit?"<td data-line-unit></td>":""}
-      <td class="num">${subtotal(quantity)}</td><td></td><td class="num">${subtotal(amount)}</td>
+      <td class="num">${mixed||subtotal(quantity)}</td><td></td><td class="num">${subtotal(amount)}</td>
       <td class="num">${subtotal(tax)}</td><td></td></tr></tfoot>`:"<tbody></tbody>");
 }
 
-export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null){
+export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,products=null){
   if(!r||r.book_id||r.credit_source_id)return;
   if(voucher&&onSelect){
     for(const row of root.querySelectorAll("tr[data-line-id]")){
@@ -2937,9 +2953,11 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null)
   if(root.querySelector(".lineItems")){
     const compact=document.createElement("small");
     compact.className="slipCompact";
-    compact.innerHTML=voucher?`<span data-line-total>${voucher.lines.length}개 품목 · 공급가 ${fmt(voucher.gross-voucher.tax)}원 · 세액 ${fmt(voucher.tax)}원</span>`:
-      (unit?`<span data-line-unit>단위 ${esc(unit)}</span>`:"")+
-      `<span data-line-total>소계 ${fmt(r.quantity)} · 금액 ${fmt(BigInt(r.gross)-BigInt(r.tax||0))}원 · 세액 ${fmt(r.tax)}원</span>`;
+    const grouped=voucher&&slipQuantities(voucher.lines,products);
+    const quantities=grouped?`<span data-line-unit>수량 ${esc(grouped.text)} · </span>`:"";
+    compact.innerHTML=(unit?`<span data-line-unit>${voucher?"선택 품목 ":""}단위 ${esc(unit)}</span>`:"")+
+      (voucher?`<span data-line-total>${voucher.lines.length}개 품목 · ${quantities}공급가 ${fmt(voucher.gross-voucher.tax)}원 · 세액 ${fmt(voucher.tax)}원</span>`:
+        `<span data-line-total>소계 ${fmt(r.quantity)} · 금액 ${fmt(BigInt(r.gross)-BigInt(r.tax||0))}원 · 세액 ${fmt(r.tax)}원</span>`);
     controls.before(compact);
   }
   function toggle(key,label,visible){
@@ -2953,6 +2971,7 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null)
     button.dataset.display=key;
     const draw=()=>{
       button.textContent=label+(visible?"숨기기":"보기");
+      button.setAttribute("aria-pressed",String(visible));
       root.querySelectorAll("[data-line-"+key+"]").forEach(el=>el.hidden=!visible);
     };
     button.onclick=()=>{
