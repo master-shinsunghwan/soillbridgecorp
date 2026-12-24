@@ -482,8 +482,8 @@ export function quickSettlementRows(entries,kind,day,scope){
     r.trade_date<=day&&r.free>0n);
 }
 
-function plainEntryKey(e){
-  return !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229&&
+function plainEntryKey(e,allowRepeat=false){
+  return !e.defaultPrevented&&(allowRepeat||!e.repeat)&&!e.isComposing&&e.keyCode!==229&&
     !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
 }
 
@@ -499,6 +499,28 @@ export function quickEntryKey(e,onDay){
   if(!plainEntryKey(e))return;
   if(e.key==="Insert")return "day";
   if(onDay&&e.key==="Enter")return "kinds";
+}
+
+// A native number editor has no reliable caret offsets. Navigate across a filled
+// amount only when we selected it on entry. A click or edit restores caret keys.
+export function quickSlipArrow(e,fields,selected=false){
+  if(!plainEntryKey(e,true))return;
+  const input=e.target,name=input.name;
+  if(!name||fields[name]!==input||input.disabled||input.readOnly)return;
+  if(["qty","price","tax"].includes(name)){
+    if(e.key==="ArrowUp"||e.key==="ArrowDown")return "stay";
+    if(!selected&&(input.value||input.validity?.badInput))return;
+  }else if(name==="memo"||name==="reference"){
+    if(input.selectionStart!==input.selectionEnd||name==="memo"&&input.value.startsWith("?"))return;
+    if(input.selectionStart!==(e.key==="ArrowLeft"?0:input.value.length))return;
+  }else return;
+  if(e.key!=="ArrowLeft"&&e.key!=="ArrowRight"||e.repeat)return;
+  const order=["kind","sku","memo","qty","price","tax","slipCategory","paymentMethod","planBook","returnMode","reference"];
+  const step=e.key==="ArrowLeft"?-1:1;
+  for(let i=order.indexOf(name)+step;i>=0&&i<order.length;i+=step){
+    const field=fields[order[i]];
+    if(field&&!field.disabled&&!field.readOnly&&!field.hidden)return order[i];
+  }
 }
 
 // Keep native select keys, description lookup and the explicit save shortcuts.
@@ -5547,6 +5569,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
       }
       if(!direct&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
+      if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>';
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
     }else{
       payload.entry=r.id;
@@ -6065,12 +6088,37 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   }
 
   let shortcutContinue=null;
+  let selectedNumber=null,arrowTarget=null;
+  function clearQuickFocus(){selectedNumber=arrowTarget=null;}
+  for(const event of ["focusout","pointerdown","input","compositionstart"])
+    form.addEventListener(event,clearQuickFocus);
+  function focusQuickField(field){
+    field.focus();
+    if(field.type==="number"&&document.activeElement===field){
+      field.select();
+      selectedNumber=field;
+    }
+  }
   function submitDraft(save,again){
     // requestSubmit validates synchronously. Invalid input must not enable repeat mode.
     shortcutContinue=again;
     try{form.requestSubmit(save);}finally{shortcutContinue=null;}
   }
   form.onkeydown=e=>{
+    if(payload?.quickEntry&&dialog.open&&e.key.startsWith("Arrow")){
+      // Holding a direction must not change the next field's dropdown selection.
+      if(e.repeat&&e.target===arrowTarget&&plainEntryKey(e,true)){e.preventDefault();return;}
+      const next=quickSlipArrow(e,form.elements,e.target===selectedNumber);
+      if(next){
+        e.preventDefault();
+        if(!writing&&next!=="stay"){
+          focusQuickField(form.elements[next]);
+          arrowTarget=form.elements[next];
+        }
+        return;
+      }
+    }
+    if(selectedNumber||arrowTarget)clearQuickFocus();
     if(payload?.quickEntry&&dialog.open&&e.key==="Enter"){
       if(e.repeat){e.preventDefault();return;}
       const f=form.elements,step=quickSlipStep(e,e.target.name,f);
@@ -6085,7 +6133,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(!e.target.reportValidity())return;
         if(step==="review"){
           if(form.reportValidity())$("moneySubmit").focus();
-        }else f[step].focus();
+        }else focusQuickField(f[step]);
         return;
       }
     }

@@ -709,7 +709,43 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,quickSlipArrow} from "../static/erp/ledger.js";
+{
+  const fields=Object.fromEntries(["date","party","kind","sku","memo","qty","price","tax","paymentMethod","planBook","reference"]
+    .map(name=>[name,{name,value:"",selectionStart:0,selectionEnd:0}]));
+  const move=(key,name,selected=false,extra={})=>quickSlipArrow({key,target:fields[name],...extra},fields,selected);
+  for(const name of ["qty","price","tax"]){
+    for(const key of ["ArrowUp","ArrowDown"]){
+      assert.equal(move(key,name),"stay");
+      assert.equal(move(key,name,false,{repeat:true}),"stay");
+      for(const guard of ["altKey","ctrlKey","shiftKey","metaKey","isComposing","defaultPrevented"])
+        assert.equal(move(key,name,true,{[guard]:true}),undefined);
+      assert.equal(move(key,name,true,{keyCode:229}),undefined);
+    }
+  }
+  assert.equal(move("ArrowLeft","qty"),"memo");
+  assert.equal(move("ArrowRight","qty"),"price");
+  fields.price.value="100";
+  assert.equal(move("ArrowRight","price"),undefined);
+  assert.equal(move("ArrowRight","price",true),"tax");
+  fields.price.readOnly=true;
+  assert.equal(move("ArrowRight","qty"),"tax");
+  assert.equal(move("ArrowLeft","tax"),"qty");
+  fields.planBook.disabled=true;
+  assert.equal(move("ArrowLeft","reference"),"paymentMethod");
+  assert.equal(move("ArrowRight","reference"),undefined);
+  fields.memo.value="품목";
+  assert.equal(move("ArrowRight","memo"),undefined);
+  fields.memo.selectionEnd=2;
+  assert.equal(move("ArrowRight","memo"),undefined);
+  fields.memo.selectionStart=2;
+  assert.equal(move("ArrowRight","memo"),"qty");
+  assert.equal(move("ArrowRight","memo",false,{shiftKey:true}),undefined);
+  for(const control of ["date","kind","party","paymentMethod","sku"])
+    for(const key of ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"])
+      assert.equal(move(key,control),undefined);
+  console.log("PASS quick voucher arrow keys keep prices stable and honor caret boundaries, readonly fields, select controls and IME");
+}
 {
   const storage={getItem(k){return this[k]??null;},setItem(k,v){this[k]=v;}};
   const row={id:"src",state:"posted",book_id:"b",kind:"expense"};
