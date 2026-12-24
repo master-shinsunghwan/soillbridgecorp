@@ -1635,6 +1635,82 @@ class Inventory(unittest.TestCase):
             self.write("reverse", date="2026-02-02", reason="반출 확인", **group)
         self.quantity(112,0,0,112)
 
+    def test_trade_payment_plan(self):
+        from psycopg import connect
+        from psycopg.rows import dict_row
+        from erp_bank_sync import binding, save
+
+        book, bank = self.book(200000), str(uuid4())
+        self.write("cash_book",request=bank,name=bank,date="2026-01-15",opening=0)
+        link = binding(dict(book=bank,bank="0020",number="000000001815"),"test")
+        observed = datetime(2026,2,1,12)
+        with connect(self.fixture_db,row_factory=dict_row) as db:
+            save(db,link,observed.date(),observed.date(),(observed,0,{}))
+        cash = dict(method="cash",book=book)
+        planned = dict(method="bank",book=bank)
+        for invalid in (None, True, {}, dict(cash,method="credit"), dict(cash,book=bank),
+                        dict(cash,book=str(uuid4())), dict(cash,amount=1000)):
+            with self.assertRaises(erp.Invalid):
+                self.entry("sale", False, paymentPlan=invalid)
+        for other in (dict(movement=str(uuid4())), dict(bankRef="x"),dict(bookingBatch="batch"),
+                      dict(baljuLine="BM-1",baljuOrder="BM"),dict(extraItems=[{}])):
+            with self.assertRaisesRegex(erp.Invalid,"수기 매입"):
+                self.entry("sale", False, paymentPlan=cash, **other)
+        with self.assertRaisesRegex(erp.Invalid,"기초일"):
+            self.entry("sale",False,paymentPlan=planned,date="2026-01-04")
+        with self.assertRaisesRegex(erp.Invalid,"수기 매입"):
+            self.entry("expense",False,book=book,paymentPlan=cash)
+
+        def entry(key):
+            return next(e for e in self.ledger_state()["entries"] if str(e["id"])==key)
+        def balance(key):
+            return int(next(b["balance"] for b in self.ledger_state()["books"] if str(b["id"])==key))
+        sale = self.entry("sale",False,paymentPlan=planned)
+        self.assertEqual(entry(sale)["payment_plan"],planned)
+        self.assertIsNone(entry(sale)["book_id"])
+        key = str(uuid4())
+        data = dict(request=key,kind="receipt",party=self.part,book=bank,date="2026-02-01",
+                    voucher=sale,parts=[dict(target=sale,amount=132000)],amount=132000,
+                    memo="통장 수금 검증",reference=key,paymentMethod="bank")
+        with self.assertRaisesRegex(erp.Invalid,"확정된"):
+            self.write("voucher_settlement",**data)
+        self.write("post",entry=sale)
+        self.assertEqual(balance(bank),0)
+        self.assertEqual(entry(sale)["remaining"],132000)
+        for invalid in ("cash", "wire", None):
+            with self.assertRaises(erp.Invalid):
+                self.write("voucher_settlement",**dict(data,paymentMethod=invalid))
+        self.write("voucher_settlement",**data)
+        self.assertEqual(balance(bank),0)
+        self.assertIsNone(entry(key)["bank_ref"])
+        self.assertEqual(entry(key)["payment_method"],"bank")
+        self.write("post",entry=key,settlementGroup=key)
+        self.assertEqual((balance(bank),entry(sale)["remaining"]),(132000,0))
+        self.assertTrue(self.write("voucher_settlement",**data)["duplicate"])
+        with self.assertRaisesRegex(erp.Invalid,"미결 잔액"):
+            self.write("voucher_settlement",**dict(data,request=str(uuid4())))
+        self.write("reverse",entry=key,settlementGroup=key,reason="검증",date="2026-02-01")
+        self.assertEqual((balance(bank),entry(sale)["remaining"]),(0,132000))
+        self.write("sku", code=self.code+"C", name="컵", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        other = dict(sku=skus[self.code.upper()+"C"], qty=2, price=500, tax=100, memo="컵")
+        head = self.entry("purchase",False,paymentPlan=cash,sku=skus[self.code.upper()],
+                          oneVoucher=True,extraItems=[other])
+        lines = sorted((r for r in self.ledger_state()["entries"] if r["manual_group"]==head),key=lambda r:r["serial"])
+        self.assertEqual([e["payment_plan"] for e in lines],[cash,cash])
+        self.write("post",manualGroup=head,manualTotal=133100,manualLines=[dict(id=str(e["id"])) for e in lines])
+        self.assertEqual(balance(book),200000)
+        payment = str(uuid4())
+        order = dict(data,request=payment,reference=payment,book=book,paymentMethod="cash",
+                     kind="payment",voucher=head,amount=133100,
+                     parts=[dict(target=str(e["id"]),amount=e["gross"]) for e in lines])
+        self.write("voucher_settlement",**order)
+        self.write("post",entry=payment,settlementGroup=payment)
+        self.assertEqual(balance(book),66900)
+        receipts = [e for e in self.ledger_state()["entries"] if e["settlement_group"]==payment]
+        self.assertEqual([e["payment_method"] for e in receipts],["cash","cash"])
+        self.quantity(100,0,0,100)
+
     def test_voucher_settlement(self):
         self.write("sku", code=self.code+"C", name="컵", unit="개", warehouse="본창고", safety=0)
         skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}

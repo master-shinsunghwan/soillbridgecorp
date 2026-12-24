@@ -1094,26 +1094,55 @@ def receipt_group(db, uid, data):
         draft(db, uid if i == 1 else child_action(db, uid), row, uid)
 
 
+def check_payment_book(db, method, book, when):
+    if method not in ("cash", "bank"):
+        raise Invalid("결제방법은 현금 또는 은행을 선택하세요.")
+    info = get(db, """SELECT b.opening_date,
+        EXISTS (SELECT 1 FROM erp.bank_source s WHERE s.book_id=b.id) AS linked
+        FROM erp.cash_book b WHERE b.id=%s""", (book,))
+    if when < info["opening_date"]:
+        raise Invalid("결제장부 기초일 이후의 거래만 지정하세요.")
+    if method == "cash" and info["linked"]:
+        raise Invalid("통장과 연결된 결제장부는 은행을 선택하세요.")
+
+
+def validate_payment_plan(db, data):
+    # This is an instruction for the next screen. It never creates cash or a bank transaction.
+    plan = data["paymentPlan"]
+    if (data["op"] != "draft" or data.get("kind") not in ("sale", "purchase")
+            or not isinstance(plan, dict) or set(plan) != {"method", "book"}
+            or any(k in data for k in ("movement", "baljuLine", "baljuOrder", "bookingBatch", "bankRef",
+                                       "groupRequest", "manualItem", "target", "book"))
+            or ("extraItems" in data and data.get("oneVoucher") is not True)):
+        raise Invalid("결제장부는 수기 매입·매출 한 전표에만 지정할 수 있습니다.")
+    check_payment_book(db, plan["method"], ident(plan, "book"), day(data))
+
+
 def settlement_parts(db, data, exclude=()):
     """Rebuild the entire unpaid balance from locked trade rows, twice (draft and post)."""
     voucher, party, book = (ident(data, key) for key in ("voucher", "party", "book"))
     kind, when, amount = text(data, "kind"), day(data), money(data, "amount", 1)
     if (kind not in ("receipt", "payment") or data.keys() - {
             "op", "request", "actor", "kind", "party", "book", "date", "voucher",
-            "amount", "parts", "reference", "memo"}):
+            "amount", "parts", "reference", "memo", "paymentMethod"}):
         raise Invalid("수기 전표의 전체 수금·지급만 선택하세요.")
     rows = db.execute("""SELECT e.*, a.payload FROM erp.ledger_entry e
         JOIN erp.action a ON a.id=e.id AND a.operation='draft'
-        WHERE a.payload->'oneVoucher'='true'::jsonb AND
-          (e.id=%s OR (a.payload->>'groupRequest'=%s AND NOT (a.payload ? 'op') AND a.payload ? 'manualItem'))
-        ORDER BY e.id FOR UPDATE OF e""", (voucher, str(voucher))).fetchall()
+        WHERE (e.id=%s AND a.payload ? 'paymentPlan' AND a.payload->>'op'='draft'
+                        AND NOT (a.payload ? 'extraItems'))
+           OR (a.payload->'oneVoucher'='true'::jsonb AND
+              (e.id=%s OR (a.payload->>'groupRequest'=%s AND NOT (a.payload ? 'op') AND a.payload ? 'manualItem')))
+        ORDER BY e.id FOR UPDATE OF e""", (voucher, voucher, str(voucher))).fetchall()
     rows.sort(key=lambda r: r["serial"])
-    if (len(rows) < 2 or rows[0]["id"] != voucher or
+    if (not rows or rows[0]["id"] != voucher or
+            (len(rows) == 1 and not rows[0]["payload"].get("paymentPlan")) or
             len(rows[0]["payload"].get("extraItems", [])) + 1 != len(rows) or
             any(r["kind"] != TARGET[kind] or r["party_id"] != party or r["state"] != "posted"
                 or r["reversal_id"] or r["balju_line"] or r["balju_link"] or r["movement_id"]
                 or r["trade_date"] > when for r in rows)):
         raise Invalid("확정된 수기 전표의 거래처·방향·거래일과 연결 상태를 확인하세요.")
+    if rows[0]["payload"].get("paymentPlan") or "paymentMethod" in data:
+        check_payment_book(db, data.get("paymentMethod"), book, when)
     # Read applications after acquiring the locks so a concurrent partial settlement is visible.
     used = {}
     for item in db.execute("""SELECT target_id, bool_or(state='draft') AS pending,
@@ -1183,7 +1212,7 @@ def draft_items(db, uid, data, stock_allowed):
     from psycopg.types.json import Jsonb
 
     items = data["extraItems"]
-    shared = {"kind", "date", "party", "slipCategory", "slipNote"}
+    shared = {"kind", "date", "party", "slipCategory", "slipNote", "paymentPlan"}
     fields = {"sku", "qty", "price", "tax", "memo", "manualStock", "privateBasis"}
     single = data.get("oneVoucher", False)
     if (type(single) is not bool or not isinstance(items, list) or not 1 <= len(items) <= 9
@@ -1280,6 +1309,10 @@ def decide_manual_items(db, uid, data, stock_allowed):
 
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    if "paymentPlan" in data:
+        validate_payment_plan(db, data)
+    if "paymentMethod" in data and op != "voucher_settlement":
+        raise Invalid("실제 결제방법은 전표 전체 수금·지급에서 지정하세요.")
     if op == "draft" and "extraItems" in data:
         return draft_items(db, uid, data, stock_allowed)
     if "oneVoucher" in data:
@@ -1645,6 +1678,9 @@ def read(db):
                CASE WHEN a.operation='draft' THEN a.payload->>'slipNote' END AS slip_note,
                CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
                CASE WHEN a.operation='draft' THEN a.payload->'slipCategory' END AS category_version,
+               CASE WHEN a.operation='draft' AND e.kind IN ('sale','purchase')
+                    THEN a.payload->'paymentPlan' END AS payment_plan,
+               CASE WHEN a.operation='voucher_settlement' THEN a.payload->>'paymentMethod' END AS payment_method,
                CASE WHEN a.operation='voucher_settlement'
                     THEN coalesce(a.payload->>'groupRequest',e.id::text) END AS settlement_group,
                CASE WHEN a.operation='voucher_settlement' AND a.payload ? 'parts'
@@ -1669,11 +1705,14 @@ def read(db):
     # Keep immutable accounting keys for individual returns and price history. The first
     # action owns the displayed voucher reference, independently of any reference suffix.
     vouchers = {str(e["id"]): e for e in entries if e["manual_count"] and e["voucher_line"]}
+    methods = {str(e["id"]): e["payment_method"] for e in entries if e["payment_method"]}
     anchors = {e["balju_link"]: e for e in entries if e["balju_link"] and e["balju_line"]}
     groups = {e["receipt_group"]: e["bank_ref"] for e in entries if e["receipt_group"] and e["bank_ref"]}
     categories, versions = slip_categories(db)
     for entry in entries:
         voucher = vouchers.get(entry["manual_group"])
+        if entry["settlement_group"]:
+            entry["payment_method"] = methods.get(entry["settlement_group"])
         if voucher and entry["voucher_line"]:
             entry["voucher_ref"] = voucher["reference"]
             entry["voucher_count"] = voucher["manual_count"]

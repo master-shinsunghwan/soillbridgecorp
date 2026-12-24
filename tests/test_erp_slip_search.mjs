@@ -58,6 +58,25 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
+import {plannedTrade} from "../static/erp/desktop.js";
+import {paymentBooks} from "../static/erp/ledger.js";
+{
+  const plain={id:"a",opening_date:"2026-01-01"},bank={...plain,id:"b",feed:"linked"};
+  const books=[plain,bank,{...plain,id:"c",opening_date:"2026-01-02"}];
+  assert.deepEqual(paymentBooks(books,"credit","2026-01-01"),[]);
+  assert.deepEqual(paymentBooks(books,"cash","2026-01-01"),[plain]);
+  assert.deepEqual(paymentBooks(books,"bank","2026-01-01"),[plain,bank]);
+  assert.deepEqual(paymentBooks(books,"bank","2025-12-31"),[]);
+  const sale={kind:"sale",payment_plan:{method:"cash",book:"a"},remaining:3300,state:"posted"};
+  assert.equal(plannedTrade(sale),true);
+  assert.equal(plannedTrade({...sale,kind:"purchase",payment_plan:{method:"bank",book:"b"}}),true);
+  for(const patch of [{kind:"receipt"},{payment_plan:null},{remaining:0},{factor:-1},{reversal_id:"r"},
+    {manual_group:"g"},{state:"draft"},{movement_id:"m"},{balju_line:"b"},{balju_link:"l"}]){
+    assert.equal(plannedTrade({...sale,...patch}),false);
+  }
+  assert.equal(plannedTrade(null),false);
+  console.log("PASS settlement book availability and single planned trade eligibility");
+}
 import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,voucherDetails,voucherNumber,
   voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
 {

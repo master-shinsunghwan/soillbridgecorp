@@ -46,7 +46,7 @@ export function statementOptions(sale,lines,entries,archived){
     r.target_id===sale.id&&r.party_id===sale.party_id&&r.state==="posted"&&!r.reversal_id&&
     r.book_id&&Number.isSafeInteger(r.gross)&&r.gross>0)
     .sort((a,b)=>a.price_order-b.price_order)
-    .map(r=>[r.trade_date,r.reference,r.settlement_group?"전표 수금 배정":r.receipt_group?"일괄 수금 배정":"수금",r.gross]);
+    .map(r=>[r.trade_date,r.reference,r.settlement_group&&r.settlement_count!==1?"전표 수금 배정":r.receipt_group?"일괄 수금 배정":"수금",r.gross]);
   const received=payments.reduce((sum,p)=>sum+BigInt(p[3]),0n);
   const reconciled=!pending&&sale.id&&sale.party_id&&Number.isSafeInteger(sale.remaining)&&
     sale.remaining>=0&&received+BigInt(sale.remaining)===gross;
@@ -193,7 +193,7 @@ export function journalReceipt(db,row,entries){
   if(!sale)return;
   const options=statementOptions(sale,[sale],[payment],false);
   if(!options.payments)return;
-  if(payment.settlement_group){
+  if(payment.settlement_group&&!(payment.settlement_count===1&&!sale.voucher_ref&&sale.payment_plan)){
     // A single payment may have multiple accounting allocations. Print just that payment.
     const parts=[...entries.values()].filter(e=>e.settlement_group===payment.settlement_group)
       .sort((a,b)=>a.serial-b.serial);

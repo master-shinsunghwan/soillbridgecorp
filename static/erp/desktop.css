@@ -1076,6 +1076,12 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .entryBook{display:flex;align-items:center;gap:6px;margin:12px 0}
 #moneyFields .entryBook label{margin:0;flex:1;min-width:0}
 #moneyFields .entryBook button{flex:none;padding-inline:10px}
+#moneyFields .entryBook[hidden]{display:none}
+#moneyFields :is(.paymentPlan,.planReview){padding:9px 0;margin:10px 0;border-block:1px solid var(--line)}
+#moneyFields :is(.paymentPlan,.planReview) label{margin:4px 0}
+#moneyFields .planReview strong{color:var(--green);overflow-wrap:anywhere}
+#moneyFields .planReview .priceCheck{display:flex;align-items:center;gap:8px;line-height:1.5}
+#moneyFields [data-payment-hint],#moneyFields .planReview small{display:block;color:var(--muted);line-height:1.5}
 #addManualItem{margin:0 0 10px;color:var(--green);border-color:var(--green)}
 #manualItemList{border-top:1px solid var(--line);margin:0 0 12px}
 #manualItemList .manualLine{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-bottom:1px solid var(--line);gap:8px;padding:6px 8px}

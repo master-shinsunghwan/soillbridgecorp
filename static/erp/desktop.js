@@ -419,6 +419,10 @@ export function partyBalances(finance){
   }
   return balances;
 }
+export function plannedTrade(r){
+  return !!(r?.payment_plan&&["sale","purchase"].includes(r.kind)&&!r.manual_group&&r.state==="posted"&&
+    r.factor!==-1&&!r.reversal_id&&!r.movement_id&&!r.balju_line&&!r.balju_link&&r.remaining>0);
+}
 export function voucherNumber(r){
   if(r.displayLines)return r.reference;
   return r.voucher_ref?r.voucher_ref+" · "+r.voucher_line+"/"+r.voucher_count:r.reference;
@@ -2761,7 +2765,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const voucher=voucherDetails(db.finance.entries,r);
     const editable=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&
       voucher&&voucher.lines.every(e=>e.state==="posted"&&!e.reversal_id&&!e.movement_id&&!e.balju_line&&!e.balju_link);
-    const canSettle=editable&&voucher.remaining>0n;
+    const singlePlan=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&plannedTrade(r);
+    const canSettle=singlePlan||editable&&voucher.remaining>0n;
     const canReturn=editable&&r.quantity>db.finance.entries.reduce((n,e)=>
       e.target_id===r.id&&e.kind===r.kind+"_return"&&!e.reversal_id?n+e.quantity:n,0);
     const sign=r?.factor===-1?-1n:1n;
@@ -2771,7 +2776,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${fmt(sign*BigInt(currentList.gross))}원
         <select id="dayAllocation" aria-label="품목별 결제 내역">${lines.map(e=>`<option value="${esc(e.id)}" ${e.id===r.id?"selected":""}>${esc(e.target)} · ${fmt(e.gross)}원</option>`).join("")}</select>`:""}
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
-      ${canSettle?`<button id="daySettle">전표 전체 ${r.kind==="sale"?"수금":"지급"} ${fmt(voucher.remaining)}원</button>`:""}
+      ${canSettle?`<button id="daySettle">전표 전체 ${r.kind==="sale"?"수금":"지급"} ${fmt(singlePlan?r.remaining:voucher.remaining)}원</button>`:""}
       ${canReturn?`<button id="dayReturn">선택 품목 ${r.kind==="sale"?"반입":"반출"}</button>`:""}
       ${showReceipt?'<button id="dayReceipt">'+(r.settlement_group?"전표 전체 입금표":"입금표")+'</button>':""}
       ${r?'<button id="dayCheckJournal" aria-haspopup="dialog" aria-keyshortcuts="F6" title="선택 전표 분개 확인 (F6)">분개 확인</button>':""}
