@@ -396,6 +396,22 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
 import {activeClosingPeriods} from "../static/erp/closing.js";
+import {tradeDateReview,reversalArchiveNotice} from "../static/erp/ledger.js";
+{
+  const range={party:"S",side:"sale",start:"2026-02-01",end:"2026-02-28"};
+  const review=(kind,date,min="2026-01-14",undo=true)=>tradeDateReview([range],"S",kind,date,min,undo);
+  assert.match(review("sale","2026-01-13").warning,/원전표 거래일 2026-01-14/);
+  assert.equal(review("sale","2026-01-14").warning,"");
+  assert.equal(review("sale",range.start).period,range);
+  assert.match(review("sale_return",range.end).warning,/매출 정산 마감.*취소/);
+  for(const kind of ["receipt","payment","income","expense","purchase","purchase_return"])
+    assert.equal(review(kind,range.start).warning,"");
+  assert.equal(review("sale_return",range.start,range.end).period,undefined);
+  assert.match(review("sale_return",range.start,range.end,false).warning,/원거래와 회수/);
+  assert.match(review("sale",range.start,range.end,false).warning,/출고일/);
+  assert.equal(review("sale","2026-03-01").warning,"");
+  console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
+}
 import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
 {
   const sale={party:"S",side:"sale",start:"2026-02-01",end:"2026-02-28"};
@@ -1472,8 +1488,17 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.equal(journalArchive({...row,last:{...first,sale_id:"other"}}),null);
   assert.equal(journalArchive({...row,last:{...first,document:{...document,lines:[returned]}}}),null);
   assert.equal(journalArchive(rev),null);
+  const notice=(...ids)=>reversalArchiveNotice(finance,finance.entries.filter(e=>ids.includes(e.id)));
+  assert.match(notice("r"),/1차 · 1,100원 · 이번 반입 미포함/);
+  assert.equal(notice("a"),"");
+  assert.equal(notice("s","d"),"");
+  assert.equal(notice("void"),"");
   const latest={...first,revision:2,document:{...document,lines:[sale,returned]}};
   finance.revisions.unshift(latest);
+  assert.match(notice("r"),/2차 · 880원 · 이번 반입 포함/);
+  assert.doesNotMatch(notice("s"),/이번 반입|1차/);
+  assert.equal(notice("s","r").match(/2차/g).length,1);
+  console.log("PASS reversal highlights only matching archived sales, current return membership and latest saved amounts");
   assert.equal(journalArchive(pick("s")[0]).difference,0n);
   assert.equal(journalArchive(pick("s")[0]).sheet.revision,2);
   finance.revisions.shift();

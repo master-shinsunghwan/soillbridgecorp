@@ -2,7 +2,7 @@ import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
 import {bindTradeNumbers,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
-import {statement,statementRegister,journalStatementRows,journalStatements} from "./reports.js";
+import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive} from "./reports.js";
 import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
@@ -247,10 +247,39 @@ export function closedTradePeriod(periods,party,kind,day){
   if(!party||!trades.includes(side)||!tradeWeekday(day))return;
   return periods?.find(p=>p.party===party&&p.side===side&&p.start<=day&&day<=p.end);
 }
+export function tradeDateReview(periods,party,kind,day,min,reversal=false){
+  if(min&&tradeWeekday(day)&&day<min){
+    const label=reversal?"취소일은 원전표 거래일 ":kind?.endsWith("_return")?
+      "원거래와 회수 일자를 확인하세요. ":"출고일을 확인하세요. ";
+    return {warning:label+min+" 당일 또는 이후로 선택하세요."};
+  }
+  const period=closedTradePeriod(periods,party,kind,day);
+  const warning=period?(period.side==="sale"?"매출":"매입")+" 정산 마감 ("+
+    period.start+" ~ "+period.end+")으로 "+(reversal?"취소":"저장")+"할 수 없습니다.":"";
+  return {period,warning};
+}
+const periodReviewFields='<p class="baljuWarning" data-closed-period role="status" hidden><span></span> <button type="button">마감 다시 확인</button> <small></small></p>';
 const field = (key,label,type="text",value="",max=64) =>
   `<label>${label}<input required name="${key}" type="${type}" value="${esc(value)}" maxlength="${max}"
   ${type==="date"?'max="'+kstDate()+'"':""} ${type==="number"?
     'step="1" min="'+(key==="opening"?-999999999999:key==="tax"?0:1)+'" max="'+(key==="qty"?99999999:999999999999)+'"':""}></label>`;
+export function reversalArchiveNotice(finance,group){
+  if(!finance.revisions.length||!group.some(e=>e.kind==="sale"||e.kind==="sale_return"))return "";
+  const rows=journalStatementRows(finance,group.map(e=>({id:e.id,factor:1})));
+  const details=[];
+  for(const row of rows){
+    const saved=journalArchive(row);
+    if(!saved)continue;
+    const returned=group.find(e=>e.kind==="sale_return"&&e.target_id===row.sale.id);
+    const included=returned?(saved.sheet.lines.some(e=>e.id===returned.id)?" · 이번 반입 포함":" · 이번 반입 미포함"):"";
+    details.push(esc(row.sale.reference)+" · "+saved.sheet.revision+"차 · "+money(saved.gross)+"원"+included);
+  }
+  return details.length?`<p class="baljuWarning" data-archived-sales>
+    <strong>거래명세서 보관본은 취소 후에도 남습니다.</strong><br>${details.join("<br>")}<br>
+    재발행하기 전에 거래명세서 대장에서 보관 이력을 확인하세요.</p>`:"";
+}
+const reversalFields=(finance,group)=>reversalArchiveNotice(finance,group)+field("date","취소일","date",kstDate())+
+  periodReviewFields+field("reason","취소 사유","text","",160);
 const opts = (items,id) => items.map(([k,v]) =>
   `<option value="${esc(k)}" ${id===k?"selected":""}>${esc(v)}</option>`).join("");
 const select = (key,label,items,id) => `<label>${label}<select required name="${key}">
@@ -4760,6 +4789,43 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     dialog.showModal();
     form.elements.book.focus();
   }
+  function bindPeriodCheck(reversal=null){
+    const periodHint=form.querySelector("[data-closed-period]");
+    if(!periodHint)return null;
+    const f=form.elements;
+    if(reversal)f.date.min=reversal.trade_date;
+    const reviewPeriod=periodHint.querySelector("button");
+    const updatePeriod=()=>{
+      const {warning,period}=tradeDateReview(db.finance.closedPeriods,
+        reversal?.party_id??payload.party??f.party?.value,reversal?.kind??f.kind?.value,
+        f.date.value,f.date.min,!!reversal);
+      f.date.setCustomValidity(period?warning:"");
+      periodHint.hidden=!warning;
+      reviewPeriod.hidden=!period;
+      const message=periodHint.querySelector("span");
+      if(message.textContent!==warning){
+        message.textContent=warning;
+        periodHint.querySelector("small").textContent="";
+      }
+    };
+    reviewPeriod.onclick=async()=>{
+      if(writing||reviewPeriod.disabled)return;
+      const status=periodHint.querySelector("small"),date=form.elements.date;
+      reviewPeriod.disabled=true;
+      status.textContent="확인 중…";
+      try{
+        const records=await api({op:"closing_history",actor:db.actor});
+        if(!dialog.open||!form.contains(periodHint)||writing)return;
+        db.finance.closedPeriods=activeClosingPeriods(records);
+        updatePeriod();
+        status.textContent=reviewPeriod.hidden?"":"마감 상태가 유지되고 있습니다.";
+        if(document.activeElement===document.body||document.activeElement===reviewPeriod)date.focus();
+      }catch(err){
+        status.textContent="마감을 확인하지 못했습니다. "+err.message;
+      }finally{reviewPeriod.disabled=false;}
+    };
+    return updatePeriod;
+  }
   function openSettlementDecision(op){
     const group=settlementRows(selected),head=group[0];
     if(!canWrite()||dialog.open||writing||!head||head.id!==selected.settlement_group)return;
@@ -4773,11 +4839,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         <div>${name} 전표 ${esc(e.reference)}</div><b>${money(e.gross)}원</b>
       </section>`).join("")}</div>
       <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
-      ${op==="reverse"?field("date","취소일","date",kstDate())+field("reason","취소 사유","text","",160):""}
+      ${op==="reverse"?reversalFields(db.finance,group):""}
       <p>${op==="discard"?"결제 초안만 폐기합니다.":op==="post"?"장부와 미결 잔액에 반영합니다.":"취소일에 결제 금액을 되돌립니다."}
       모든 품목을 함께 처리하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(false);
-    form.oninput=null;
+    form.oninput=bindPeriodCheck(head);
+    form.oninput?.();
     $("moneyError").textContent="";
     $("moneySubmit").textContent=action;
     dialog.showModal();
@@ -4804,12 +4871,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       <p>공급가 ${money(total-tax)}원 · 세액 ${money(tax)}원</p>
       <p id="gross">합계 ${money(total)}원</p>
       ${op==="post"?planReview(head):""}
-      ${op==="reverse"?field("date","취소일","date",kstDate())+field("reason","취소 사유","text","",160):""}
+      ${op==="reverse"?reversalFields(db.finance,group):""}
       <p>${op==="discard"?"함께 입력한 초안을 모두 폐기합니다.":op==="post"?
         "품목별로 지정한 재고를 반영합니다. 확정 후에는 취소 전표로만 정정할 수 있습니다.":
         "취소일에 모든 전표의 금액과 재고 변동을 되돌립니다."} 한 건이라도 처리할 수 없으면 전체를 중단합니다.</p>`;
     bindDraftControls(false);
-    form.oninput=null;
+    form.oninput=bindPeriodCheck(head);
+    form.oninput?.();
     $("moneyError").textContent="";
     $("moneySubmit").textContent=action;
     dialog.showModal();
@@ -4947,7 +5015,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       html=date+(bookFirst?"":kindField);
       if(shipment||recoveries.length)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
-        '<p class="baljuWarning" data-closed-period role="status" hidden><span></span> <button type="button">마감 다시 확인</button> <small></small></p>';
+        periodReviewFields;
       if(connected){
         Object.assign(payload,{target:r.id,party:r.party_id});
         if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+opts(recoveries.map((m,i)=>
@@ -5045,7 +5113,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         html+='<p class="baljuWarning">일괄 수금 '+parts.length+"건, 총 "+money(parts.reduce((n,e)=>n+BigInt(e.gross),0n))+
           "원 전체를 함께 처리합니다.</p><p>"+parts.map(e=>esc(e.target)+"　"+money(e.gross)+"원").join("<br>")+"</p>";
       }
-      if(op==="reverse")html+=field("date","취소일","date",kstDate())+field("reason","취소 사유","text","",160)+
+      if(op==="reverse")html+=reversalFields(db.finance,[r])+
         "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
       if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>";
       if(!r.book_id&&["post","reverse"].includes(op))html+="<p>처리 시 재고　"+esc(movement(r,op==="reverse"))+"</p>";
@@ -5234,41 +5302,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       form.oninput();
       form.elements.date.focus();
     };
-    const periodHint=form.querySelector("[data-closed-period]");
-    const reviewPeriod=periodHint?.querySelector("button");
-    const updatePeriod=()=>{
-      if(!periodHint)return;
-      const f=form.elements,early=op==="credit"&&f.date.validity.rangeUnderflow;
-      const period=!early&&closedTradePeriod(db.finance.closedPeriods,payload.party||f.party?.value,f.kind.value,f.date.value);
-      const warning=early?
-        "원거래와 회수 일자를 확인하세요. "+f.date.min+" 당일 또는 이후로 거래일을 선택하세요.":
-        period?(period.side==="sale"?"매출":"매입")+" 정산 마감 ("+
-        period.start+" ~ "+period.end+")으로 저장할 수 없습니다.":"";
-      f.date.setCustomValidity(period?warning:"");
-      periodHint.hidden=!warning;
-      reviewPeriod.hidden=!period;
-      const message=periodHint.querySelector("span");
-      if(message.textContent!==warning){
-        message.textContent=warning;
-        periodHint.querySelector("small").textContent="";
-      }
-    };
-    if(reviewPeriod)reviewPeriod.onclick=async()=>{
-      if(writing||reviewPeriod.disabled)return;
-      const status=periodHint.querySelector("small"),date=form.elements.date;
-      reviewPeriod.disabled=true;
-      status.textContent="확인 중…";
-      try{
-        const records=await api({op:"closing_history",actor:db.actor});
-        if(!dialog.open||!form.contains(periodHint)||writing)return;
-        db.finance.closedPeriods=activeClosingPeriods(records);
-        updatePeriod();
-        status.textContent=reviewPeriod.hidden?"":"마감 상태가 유지되고 있습니다.";
-        if(document.activeElement===document.body||document.activeElement===reviewPeriod)date.focus();
-      }catch(err){
-        status.textContent="마감을 확인하지 못했습니다. "+err.message;
-      }finally{reviewPeriod.disabled=false;}
-    };
+    const updatePeriod=bindPeriodCheck(op==="reverse"?r:null);
     const cashDateHint=form.querySelector("[data-cash-date]");
     const partyHint=form.querySelector("[data-entry-party]");
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
@@ -5282,7 +5316,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const pad=$("pricePad");
     if(pad)pad.onclick=()=>openPriceCalculator(form);
     form.oninput=()=>{
-      if(!draft)return;
+      if(!draft)return updatePeriod?.();
       if(view.journalEntry&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
@@ -5309,7 +5343,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         cashDateHint.hidden=!warning;
         if(cashDateHint.textContent!==warning)cashDateHint.textContent=warning;
       }
-      updatePeriod();
+      updatePeriod?.();
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
         const missing=!f.party.value;
