@@ -2299,7 +2299,7 @@ function manualItemEditor(form,products,payload){
     single.parentElement.hidden=!multi;
     sort.hidden=!multi;
     add.hidden=!!f.costType.value||!products.size;
-    add.disabled=lines.length>=10;
+    add.disabled=!f.party.value||lines.length>=10;
     f.kind.disabled=f.party.disabled=f.costType.disabled=multi;
     f.party.closest(".entryBook").querySelector("button").disabled=multi;
     f.sku.required=multi;
@@ -3603,6 +3603,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const findItem=$("findItem");
     if(findItem)findItem.onclick=()=>{
       const f=form.elements;
+      if(!f.party.value){
+        f.party.focus();
+        f.party.closest(".entryBook")?.querySelector("button")?.click();
+        return;
+      }
       if(f.sku.disabled)return;
       const options=voucherProducts(db,f.kind.value,f.party.value);
       const traded=tradedProductScope(db.finance,f.kind.value,f.party.value);
@@ -3622,7 +3627,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(view.journalEntry)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
-        const label=field.value?field.selectedOptions[0].text:"";
+        const label=field.value?field.selectedOptions[0].text:form.elements.costType?"거래처를 선택하면 품목과 금액을 입력할 수 있습니다.":"";
+        partyHint.toggleAttribute("data-required",!field.value&&!!form.elements.costType);
         if(partyHint.textContent!==label)partyHint.textContent=label;
       }
       const day=tradeWeekday(form.elements.date.value);
@@ -3637,8 +3643,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
-        f.sku.disabled=charge;
-        if(findItem)findItem.hidden=charge||!products.size;
+        const missing=!f.party.value;
+        f.sku.disabled=charge||missing;
+        f.qty.disabled=f.price.disabled=f.tax.disabled=missing;
+        if(findItem){
+          findItem.hidden=charge||!products.size;
+          findItem.textContent=missing?"거래처 먼저 선택":"품목 찾기";
+        }
         f.qty.readOnly=charge;
         if(charge){f.sku.value="";f.qty.value="1";}
       }
@@ -3773,7 +3784,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           delete payload.returnCredit;
         }
       }
-      $("gross").textContent=form.elements.tax?.value===""?"세액 입력 후 합계를 확인하세요.":"합계 "+money(gross)+"원";
+      $("gross").textContent=form.elements.costType&&!form.elements.party.value?"거래처 선택 후 합계를 확인하세요.":
+        form.elements.tax?.value===""?"세액 입력 후 합계를 확인하세요.":"합계 "+money(gross)+"원";
       batch?.update();
       updatePayment?.();
     };
@@ -3802,8 +3814,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(action==="pickItem"){
       const pick=$("findItem"),party=form.elements.party;
       if(!pick||pick.hidden||!party||party.disabled&&!batch)return;
-      if(!party.value)party.closest(".entryBook")?.querySelector("button")?.click();
-      else pick.click();
+      pick.click();
       return;
     }
     if(action==="focus")return save.focus();

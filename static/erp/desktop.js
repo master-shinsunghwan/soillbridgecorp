@@ -2164,6 +2164,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     (e.key==="ArrowUp"?e.target.previousElementSibling||input:e.target.nextElementSibling)?.focus();
   };
   modal.onclose=()=>{
+    if(!modal.isConnected)return;
     modal.remove();
     if(field?.isConnected&&field.closest("dialog[open]"))field.focus();
   };
@@ -2171,6 +2172,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     const results=matchingOptions();
     if(results.length===1)return choose(results[0][0]);
   }
+  // The previous dialog's close event may still be queued on a rapid reopen.
+  document.querySelector("dialog#"+modal.id+":not([open])")?.remove();
   document.body.append(modal);
   show();
   modal.showModal();
