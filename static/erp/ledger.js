@@ -383,9 +383,19 @@ export function quickSettlementRows(entries,kind,day,scope){
     r.trade_date<=day&&r.free>0n);
 }
 
+function plainEntryKey(e){
+  return !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229&&
+    !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
+}
+
+export function manualKindKey(e){
+  if(!plainEntryKey(e))return;
+  if(e.key==="Delete")return "keep";
+  if(e.key?.length===1)return "choose";
+}
+
 export function quickEntryKey(e,onDay){
-  if(e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||
-     e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if(!plainEntryKey(e))return;
   if(e.key==="Insert")return "day";
   if(onDay&&e.key==="Enter")return "kinds";
 }
@@ -4887,6 +4897,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       isCash()?["income","expense"]:trades;
     const draft=["add","settle","credit"].includes(op);
     const manual=draft&&!source&&!shipment&&!fromMoves&&!copying&&op!=="settle";
+    const bookFirst=quickPayment||(manual&&op==="add");
     const direct=manual&&(!connected||!r.movement_id&&!r.balju_line&&!r.balju_link);
     const needsBook=op==="settle"||op==="add"&&isCash();
     const allowStock=draft&&!needsBook&&!source&&!shipment&&canMove()&&
@@ -4926,7 +4937,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!needsBook&&!db.parties.length){
         $("notice").textContent="거래처를 먼저 추가하세요.";return;
       }
-      html=date+'<label>거래 구분<select name="kind">'+opts(choices.map(k=>[k,kinds[k]]),initial)+'</select></label>';
+      const kindField='<label>거래 구분<select name="kind">'+opts(choices.map(k=>[k,kinds[k]]),initial)+'</select></label>';
+      html=date+(bookFirst?"":kindField);
       if(shipment||recoveries.length)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       if(!needsBook)html+='<p class="baljuWarning" data-closed-period role="status" hidden></p>';
       if(connected){
@@ -4939,12 +4951,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(quickPayment)html+=`<p class="priceNote">${r.draft>0n?"초안 "+money(r.draft)+"원 제외 · ":""}${kinds[initial]} 가능 ${money(r.free)}원 · 실제 이체는 없습니다.</p>`;
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
+      if(needsBook)html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
+      if(bookFirst)html+=kindField;
       if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType">'+
         opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?
           '<button type="button" id="findItem" aria-keyshortcuts="F2 F5" title="거래처 선택 후 품목 찾기 (F2 · F5)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
-      if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
       const reference=field("reference","전표번호");
       const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
         field("price","단가 (세별도)","number",connected?r.price:"");
@@ -5149,7 +5162,20 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       };
     }
     $("moneySubmit").textContent=action;
-    bindDraftControls(draft,protectInput,(manual||Boolean(source))&&op==="add");
+    bindDraftControls(draft,protectInput,bookFirst||(Boolean(source)&&op==="add"));
+    if(bookFirst&&choices.length>1){
+      const kind=form.elements.kind;
+      kind.onkeydown=e=>{
+        const action=manualKindKey(e);
+        if(!action)return;
+        if(action==="choose"){
+          if(!kind.showPicker)return;
+          try{kind.showPicker();}catch{return;}
+        }
+        // Unmatched text must not silently switch the party side.
+        e.preventDefault();
+      };
+    }
     const terms={current:null,notice:null};
     if(form.elements.costType){
       terms.notice=document.createElement("p");
@@ -5446,7 +5472,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     form.oninput();
     dialog.showModal();
     if(copying)form.elements.date.focus();
-    else if(quickPayment)form.elements.book.focus();
+    else if(bookFirst&&quickDay)(form.elements.book||form.elements.party).focus();
     else if(source){
       const f=form.elements;
       (!f.date.value?f.date:!f.party.value?f.party:f.price).focus();

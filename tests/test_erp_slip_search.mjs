@@ -644,7 +644,19 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey} from "../static/erp/ledger.js";
+{
+  for(const key of ["2","x","매"])assert.equal(manualKindKey({key}),"choose");
+  assert.equal(manualKindKey({key:"Delete"}),"keep");
+  for(const key of ["Enter","Tab","Escape","Alt","ArrowDown","F12","Backspace"])
+    assert.equal(manualKindKey({key}),undefined);
+  for(const key of ["a","3","Delete"]){
+    for(const flag of ["defaultPrevented","isComposing","ctrlKey","altKey","metaKey","shiftKey","repeat"])
+      assert.equal(manualKindKey({key,[flag]:true}),undefined);
+    assert.equal(manualKindKey({key,keyCode:229}),undefined);
+  }
+  console.log("PASS manual transaction kind opens a choice on printable input and preserves keyboard controls");
+}
 {
   const sale={id:"s1",party_id:"s",kind:"sale",trade_date:"2026-10-03",reference:"S1",state:"posted",
     remaining:8800,balju_order:"QA-282",balju_line:"123456",sku_id:"pan",party:"한곳"};
