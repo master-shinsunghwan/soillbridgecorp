@@ -1,5 +1,20 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js";
+{
+  const base=Object.freeze([0,1,2,3]);
+  const locked=Object.freeze([1]);
+  assert.deepEqual(moveColumn(base,locked,3,0),[3,1,0,2]);
+  assert.deepEqual(moveColumn(base,locked,0,3),[2,1,3,0]);
+  for(const [a,b] of [[1,2],[0,1],[3,3],[23,0],[0,-1]])assert.equal(moveColumn(base,locked,a,b),base);
+  assert.deepEqual(movementColumnOrder(4,[2,0,1]),[2,0,1,3]);
+  assert.deepEqual(movementColumnOrder(3,[3,2,0,1]),[2,0,1]);
+  assert.deepEqual(movementColumnOrder(4,[2,2,1]),base);
+  assert.deepEqual(movementColumnOrder(4),base);
+  const row=columnRow([">처리량","창고"],{0:"본사",1:"2"},[1,0]);
+  assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
+  console.log("PASS movement column locks, optional measure and filter identity");
+}
 import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions} from "../static/erp/desktop.js";
 {
   const row=Object.freeze({note:"검수",line_ref:"P1",party_code:"S-1"});

@@ -3,7 +3,7 @@ import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefau
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
-import {rankPreview,gradeSettingsDialog,suggestedGrades} from "./desktop.js";
+import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog, forecastDialog, productDisplayFields} from "./stock.js";
@@ -175,17 +175,19 @@ function go(key, query, movementScope="allMoves") {
   $("tools").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.tab===active));
   if (db) draw();
 }
-function table(headers, rows, withSelection=false) {
-  const th = headers.map(h=>`<th class="${h.startsWith(">")?"num":""}">${escapeHTML(h.replace(/^>/,""))}</th>`).join("");
+function table(headers, rows, withSelection=false, order=null) {
+  const arrange=cells=>order?order.map(id=>cells[id]):cells;
+  const titles=arrange(headers);
+  const th = titles.map(h=>`<th class="${h.startsWith(">")?"num":""}">${escapeHTML(h.replace(/^>/,""))}</th>`).join("");
   const body = rows.map((r,i)=>{
     const tr = withSelection ? `data-row="${i}" tabindex="0" class="${records[i]===selected?"selected":""}"` : "";
-    return `<tr ${tr}>`+r.map((v,j)=>{
-      const color = headers[j]===">판매가능" ? (v>0?"good":"low") :
-        headers[j]==="상태" && ["판매 불가","보충 필요","만료 임박"].includes(v)?"low":"";
-      return `<td class="${headers[j].startsWith(">")?"num":""} ${color}">${escapeHTML(typeof v==="number"?fmt(v):v)}</td>`;
+    return `<tr ${tr}>`+arrange(r).map((v,j)=>{
+      const color = titles[j]===">판매가능" ? (v>0?"good":"low") :
+        titles[j]==="상태" && ["판매 불가","보충 필요","만료 임박"].includes(v)?"low":"";
+      return `<td class="${titles[j].startsWith(">")?"num":""} ${color}">${escapeHTML(typeof v==="number"?fmt(v):v)}</td>`;
     }).join("")+"</tr>";
   }).join("");
-  return `<table><thead><tr>${th}</tr>${withSelection?columnRow(headers,view().filters):""}</thead><tbody>${body}</tbody></table>`;
+  return `<table><thead><tr>${th}</tr>${withSelection?columnRow(titles,view().filters,order):""}</thead><tbody>${body}</tbody></table>`;
 }
 const keyOf = r => r.id || r.action_id;
 const item = r => stockById.get(r.stock_id || r.id);
@@ -420,6 +422,8 @@ function prepareMovementFields(v){
   const key="erp.moveField."+db.actor;
   if(v.moveFieldOwner!==db.actor){
     v.moveFieldOwner=db.actor;
+    v.columnOrder=[];
+    v.columnLocks=[];
     v.moveField="note";
     v.moveMeasure="";
     try{v.moveField=movementField(localStorage.getItem(key)).key;}catch{}
@@ -725,7 +729,7 @@ function draw(){
       $("printLosses").disabled=!rows.length;
       $("printLosses").onclick=()=>printMovements("분실폐기장",headers,rows);
     }else{
-      $("commands").insertAdjacentHTML("beforeend",button("수불부 인쇄",'id="printMoves"'));
+      $("commands").insertAdjacentHTML("beforeend",button("열 설정",'id="moveLayout" aria-haspopup="dialog"')+button("수불부 인쇄",'id="printMoves"'));
       $("printMoves").disabled=!rows.length;
       $("printMoves").onclick=()=>{
         const printable=rows.map((row,i)=>{
@@ -765,7 +769,8 @@ function draw(){
   }
   $("commands").insertAdjacentHTML("beforeend",button("초기화","data-reset-list"));
   const cardFields=active==="products"?displayFields():[];
-  $("list").innerHTML=table(headers,rows,true)+(records.length?'<div class="cards">'+records.map((r,i)=>card(r,i,cardFields,measure)).join("")+"</div>":
+  const order=fieldSelect?movementColumnOrder(headers.length,v.columnOrder):null;
+  $("list").innerHTML=table(headers,rows,true,order)+(records.length?'<div class="cards">'+records.map((r,i)=>card(r,i,cardFields,measure)).join("")+"</div>":
     '<div class="empty">'+(db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>");
   bindColumns($("list"),v,draw);
   if(fieldSelect){
@@ -773,7 +778,7 @@ function draw(){
     const columns=$("list").querySelectorAll("thead tr:first-child th");
     const first=headers.length-(measure?2:1);
     for(const [offset,control] of [fieldSelect,measureSelect].entries()){
-      const column=first+offset,heading=columns[column];
+      const column=first+offset,heading=columns[order.indexOf(column)];
       if(heading){
         heading.title=control.title+" · 오른쪽 버튼으로 변경";
         heading.oncontextmenu=event=>{
@@ -790,10 +795,12 @@ function draw(){
         if(v.filters)delete v.filters[column];
         v.scroll=0;
         draw();
-        $("list").scrollLeft=$("list").scrollWidth;
+        const updated=$("list").querySelector('input[data-column="'+column+'"]');
+        updated?.scrollIntoView({block:"nearest",inline:"nearest"});
         $(control.id).focus({preventScroll:true});
       };
     }
+    bindMovementColumns(columns,headers,order,v,draw);
   }
   $("list").scrollTop=v.scroll;
   $("detail").hidden=!selected;

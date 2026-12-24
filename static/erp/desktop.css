@@ -31,6 +31,15 @@
 #dayList tr.selected td{background:var(--leaf);color:white}
 #tree button[hidden]{display:none}
 #commands #movePartner{min-width:0;max-width:min(240px,100%)}
+#list th[draggable="true"]{cursor:grab}
+#list th.columnLocked{box-shadow:inset 0 -3px var(--green);cursor:context-menu}
+#moveLayoutDialog :is(h2,p){margin:14px 18px;line-height:1.5}
+#moveLayoutDialog select{margin:0 18px 12px;width:calc(100% - 36px);height:auto;padding:4px}
+#moveLayoutDialog option{padding:4px 8px}
+#moveLayoutDialog label{display:flex;align-items:center;gap:5px;margin-left:auto}
+#moveLayoutDialog input{width:17px;height:17px;min-height:0;accent-color:var(--green)}
+#moveLayoutDialog [data-default]{margin-right:auto}
+@media(max-width:760px){#commands #moveLayout{display:none}}
 #list input.moveCheck{width:17px;height:17px;min-height:0;vertical-align:middle;accent-color:var(--green);margin:0 6px 0 0;cursor:pointer}
 #list .moveCheckCard{display:flex;align-items:center}
 #list .moveCheckCard button{min-width:0;flex:1}

@@ -103,8 +103,99 @@ export function tree(data,mode,v,labels,warehouses,types=[]){
 export function matchesColumns(values, filters={}) {
   return Object.entries(filters).every(([i,q])=>!q||String(values[i]??"").toLowerCase().replaceAll(",","").includes(q.trim().toLowerCase().replaceAll(",","")));
 }
-export function columnRow(headings, filters={}){
-  return '<tr class="colSearch">'+headings.map((h,i)=>{
+// Layout only affects the PC grid. Filters, row data and print use original column ids.
+export function movementColumnOrder(count,saved=[]){
+  const ids=Array.from({length:count},(_,i)=>i);
+  const kept=saved.filter(id=>ids.includes(id));
+  if(new Set(kept).size!==kept.length)return ids;
+  return kept.concat(ids.filter(id=>!kept.includes(id)));
+}
+export function moveColumn(order,locks,from,to){
+  const free=order.filter(id=>!locks.includes(id));
+  const a=free.indexOf(from),b=free.indexOf(to);
+  if(a<0||b<0||a===b)return order;
+  free.splice(b,0,...free.splice(a,1));
+  let i=0;
+  return order.map(id=>locks.includes(id)?id:free[i++]);
+}
+export function bindMovementColumns(columns,headers,order,v,draw){
+  const button=$("moveLayout");
+  const locks=v.columnLocks;
+  function apply(next,locked){
+    v.columnOrder=next;
+    v.columnLocks=locked;
+    draw();
+    $("moveLayout")?.focus({preventScroll:true});
+  }
+  function edit(id){
+    const dialog=document.createElement("dialog");
+    dialog.id="moveLayoutDialog";
+    dialog.setAttribute("aria-labelledby","moveLayoutTitle");
+    dialog.innerHTML='<h2 id="moveLayoutTitle">수불부 열 설정</h2>'+
+      '<p>현재 탭의 PC 목록에 적용됩니다. 모바일과 인쇄는 기본 순서입니다.</p>'+
+      '<select size="'+order.length+'" aria-label="열 순서"></select>'+
+      '<div class="buttons"><button data-left>왼쪽으로</button><button data-right>오른쪽으로</button>'+
+      '<label><input type="checkbox"> 이동 잠금</label></div>'+
+      '<p>잠근 열은 다른 열을 옮길 때도 자리를 유지합니다.</p>'+
+      '<div class="buttons"><button data-default>기본 순서·잠금 해제</button><button data-cancel>취소</button><button class="primary" data-apply>적용</button></div>';
+    const list=dialog.querySelector("select"), lock=dialog.querySelector("input");
+    const left=dialog.querySelector("[data-left]"), right=dialog.querySelector("[data-right]");
+    let draft=order,locked=locks;
+    function render(){
+      list.replaceChildren(...draft.map((n,i)=>new Option(
+        (i+1)+". "+headers[n].replace(/^>/,"")+(locked.includes(n)?"  · 잠금":""),String(n))));
+      list.value=String(id);
+      lock.checked=locked.includes(id);
+      const free=draft.filter(n=>!locked.includes(n));
+      const index=free.indexOf(id);
+      for(const [arrow,step] of [[left,-1],[right,1]]){
+        const target=free[index+step];
+        arrow.disabled=index<0||target===undefined;
+        arrow.onclick=()=>{draft=moveColumn(draft,locked,id,target);render();};
+      }
+    }
+    list.onchange=()=>{id=Number(list.value);render();};
+    lock.onchange=()=>{locked=lock.checked?[...locked,id]:locked.filter(n=>n!==id);render();};
+    dialog.querySelector("[data-default]").onclick=()=>{draft=movementColumnOrder(headers.length);locked=[];render();};
+    dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
+    dialog.querySelector("[data-apply]").onclick=()=>{dialog.close();apply(draft,locked);};
+    dialog.onclose=()=>dialog.remove();
+    render();
+    document.body.append(dialog);
+    dialog.showModal();
+    list.focus();
+  }
+  button.onclick=()=>edit(order[0]);
+  let source=null;
+  columns.forEach((heading,pos)=>{
+    const id=order[pos];
+    heading.draggable=!locks.includes(id);
+    heading.classList.toggle("columnLocked",!heading.draggable);
+    if(!heading.oncontextmenu){
+      heading.title="오른쪽 버튼으로 열 설정";
+      heading.oncontextmenu=event=>{event.preventDefault();edit(id);};
+    }
+    heading.title+=" · "+(heading.draggable?"끌어서 이동":"이동 잠금");
+    if(!heading.draggable)return;
+    heading.ondragstart=event=>{
+      source=id;
+      event.dataTransfer.effectAllowed="move";
+      event.dataTransfer.setData("application/x-erp-movement-column",String(id));
+    };
+    heading.ondragover=event=>{if(source!==null&&source!==id)event.preventDefault();};
+    heading.ondragend=()=>{source=null;};
+    heading.ondrop=event=>{
+      if(source===null)return;
+      event.preventDefault();
+      const next=moveColumn(order,locks,source,id);
+      source=null;
+      if(next!==order)apply(next,locks);
+    };
+  });
+}
+export function columnRow(headings, filters={}, order=null){
+  return '<tr class="colSearch">'+headings.map((h,pos)=>{
+    const i=order?.[pos]??pos;
     const title=esc(h.replace(/^>/,""));
     return `<th><input type="search" data-column="${i}" aria-label="${title} 검색" placeholder="${title} 검색" value="${esc(filters[i])}"></th>`;
   }).join("")+"</tr>";
