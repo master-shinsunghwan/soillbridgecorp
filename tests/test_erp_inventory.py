@@ -2173,14 +2173,18 @@ class Inventory(unittest.TestCase):
         draft = self.entry("sale", post=False)
         self.write("reverse", entry=sale, date="2026-02-02", reason="재입력")
         with erp.connect() as db:
-            def export(rows, detail=True):
-                return journal_workbook(db, {"rows": rows, "detail": detail})
+            def export(rows, detail=True, **options):
+                return journal_workbook(db, {"rows": rows, "detail": detail, **options})
 
             for rows in ([], [[draft,1]], [[sale,0]], [[sale,True]], [[sale,1]]*2, [[sale,1]]*301):
                 with self.assertRaises(erp.Invalid):
                     export(rows)
             content, filename = export([[sale,-1],[sale,1]])
             simple, _ = export([[sale,1]], False)
+            compact, _ = export([[sale,-1],[sale,1]], False, compact=True, op="journal_xlsx")
+            for invalid in (dict(detail=True), dict(compact="yes"), dict(op="ledger_xlsx")):
+                with self.assertRaises(erp.Invalid):
+                    export([[sale,1]], **dict({"detail": False, "compact": True, "op": "journal_xlsx"}, **invalid))
         self.assertIn("입출내역", filename)
         ws = load_workbook(BytesIO(content)).active
         self.assertEqual(ws.max_row, 3)
@@ -2189,6 +2193,12 @@ class Inventory(unittest.TestCase):
         self.assertEqual((ws["G2"].value, ws["G3"].value), (-132000, 132000))
         self.assertEqual(ws["D2"].value, "취소 매출")
         self.assertEqual(load_workbook(BytesIO(simple)).active.max_column, 8)
+        short = load_workbook(BytesIO(compact)).active
+        self.assertEqual((short.title, short.max_column, short.max_row), ("거래내역서", 8, 3))
+        self.assertEqual(short["E2"].data_type, "s")
+        self.assertIn("=1+1", short["E2"].value)
+        self.assertEqual((short["G2"].value, short["G3"].value), (-132000, 132000))
+        self.assertEqual(short["C2"].value, "취소 매출")
 
     def test_refund_after_full_payment(self):
         book = self.book()

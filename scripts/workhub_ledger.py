@@ -1727,6 +1727,9 @@ def journal_workbook(db, data):
     from openpyxl import Workbook
 
     picks, detail = data.get("rows"), data.get("detail")
+    compact = data.get("compact", False)
+    if type(compact) is not bool or (compact and (detail or data.get("op") != "journal_xlsx")):
+        raise Invalid("간단히는 입출내역관리 거래내역서에서만 선택하세요.")
     if not isinstance(picks, list) or not 1 <= len(picks) <= 300 or type(detail) is not bool:
         raise Invalid("입출내역을 1~300건 선택하세요.")
     keys = []
@@ -1826,6 +1829,10 @@ def journal_workbook(db, data):
     sheet.title = "입출내역관리"
     columns = ["날짜", "장부명", "거래처코드", "구분", "전표번호", "입고입금액", "출고출금액", "장부 차감액"]
     widths = [16, 24, 18, 18, 22, 16, 16, 16]
+    if compact:
+        sheet.title = "거래내역서"
+        columns = ["거래일자", "장부명", "구분", "전표번호", "적요/품목명", "입금·매입액", "출금·매출액", "장부 차감액"]
+        widths = [16, 32, 18, 24, 42, 17, 17, 17]
     if detail:
         columns += ["계정과목", "적요", "비고", "품목코드", "품목명", "수량", "단위", "단가", "공급가액", "세액"]
         widths += [16, 32, 22, 18, 30, 12, 9, 16, 16, 14]
@@ -1836,10 +1843,15 @@ def journal_workbook(db, data):
         amount = factor * r["gross"]
         incoming = kind in ("purchase", "sale_return", "receipt", "income", "purchase_refund")
         credit = kind.endswith("_credit")
-        values = [r["effective_on"], r["party"] or r["book"], r["party_code"],
-                  ("취소 " if r["factor"] == -1 else "") + kinds[kind], r["reference"],
-                  amount if incoming else None, amount if not incoming and not credit else None,
-                  amount if credit else None]
+        caption = ("취소 " if r["factor"] == -1 else "") + kinds[kind]
+        if compact:
+            label = " · ".join(filter(None, (r["party"] or r["book"], r["party_code"])))
+            memo = " · ".join(dict.fromkeys(filter(None, (r["memo"], r["name"]))))
+            values = [r["effective_on"], label, caption, r["reference"], memo]
+        else:
+            values = [r["effective_on"], r["party"] or r["book"], r["party_code"], caption, r["reference"]]
+        values += [amount if incoming else None, amount if not incoming and not credit else None,
+                   amount if credit else None]
         if detail:
             values += [accounts[kind], r["memo"], r["book"] if r["party"] and r["book"] else
                        r["reason"] or r["balju_order"]]
@@ -1847,7 +1859,7 @@ def journal_workbook(db, data):
                 tax = (r["tax"] or 0) * factor
                 values += [r["code"], r["name"], r["quantity"] * factor, r["unit"], r["price"], amount-tax, tax]
         sheet.append(values)
-    return finish_ledger_sheet(book, widths, "입출내역")
+    return finish_ledger_sheet(book, widths, "거래내역서" if compact else "입출내역")
 
 
 def finish_ledger_sheet(book, widths, title):

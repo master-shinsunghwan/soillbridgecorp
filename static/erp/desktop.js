@@ -1927,6 +1927,44 @@ function journalItemsSheet(data,title,scope,total,manual=false){
       "반입과 반출은 차감하고 취소는 원거래와 반대로 계산합니다. 결제 전표는 제외합니다."}</small></section>`;
 }
 
+// The six movement totals are based on the included activities. A cancellation
+// offsets its own kind. Return credits reduce the ledger without moving cash.
+export function journalKindTotals(data){
+  const sums={income:0n,purchase:0n,sale_return:0n,expense:0n,sale:0n,purchase_return:0n};
+  for(const {entry:r} of data){
+    const group=["receipt","purchase_refund"].includes(r.kind)?"income":
+      ["payment","sale_refund"].includes(r.kind)?"expense":r.kind;
+    if(Object.hasOwn(sums,group))sums[group]+=BigInt(r.gross)*BigInt(r.factor);
+  }
+  return sums;
+}
+
+function compactJournalSheet(data,title,scope,total,finance,balanceDay){
+  const headers=["거래일자","장부명","구분","전표번호","적요/품목명","입금·매입액","출금·매출액","장부 차감액"];
+  const rows=data.map(({entry:r,line,sku,label})=>{
+    const memo=[...new Set([r.memo,sku?.name].filter(Boolean))].join(" · ");
+    const credit=r.kind.endsWith("_credit")?fmt(BigInt(r.gross)*BigInt(r.factor)):"";
+    const cells=[line[0],label,line[2],r.reference,memo,line[6],line[7],credit];
+    return "<tbody><tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${esc(v)}</td>`).join("")+"</tr></tbody>";
+  }).join("");
+  let totals="",balances="";
+  if(total){
+    const sums=journalKindTotals(data);
+    totals=`<p class="printSum">${Object.entries(sums).map(([kind,value])=>kinds[kind]+" "+fmt(value)+"원").join("　")}</p>`;
+  }
+  if(balanceDay){
+    const report=dayComparison(finance,balanceDay);
+    const amounts=[report.books.at(-1),...report.balances];
+    balances=`<p class="journalBalances">전체 장부 · ${esc(balanceDay)} 기준　${amounts.map(([label,,v])=>label+" "+fmt(v)+"원").join("　")}<br>
+      잔액은 검색·출력 조건과 관계없이 해당 날짜까지의 확정 내역과 장부 기초잔액을 포함합니다.</p>`;
+  }
+  return `<section class="journalCompact"><h2>${title} · 간단히</h2>
+    <p>${scope}　${data.length}건 · 원</p>
+    <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${rows}</table></div>
+    ${totals}<small>반입·반출은 각각 매출·매입의 차감액입니다. 취소는 해당 구분에서 빼고, 이월 차감은 입출금에 포함하지 않습니다.</small>
+    ${balances}</section>`;
+}
+
 // Only appearance is remembered. Never carry a row filter across print sessions.
 export function journalPrintFormat(value){
   return {layout:value?.layout==="single"?"single":"list",detail:value?.detail!==false};
@@ -1972,6 +2010,9 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   modal.className="journalPrint";
   const title=cash?"입출금 장부":"입출내역관리";
   const itemTitle=manual?"함께 입력한 품목내역서":(from&&from===to?"일일":"기간")+"거래 품목내역서";
+  const daily=!!from&&from===to,canCompact=!cash&&!manual&&!currentOnly;
+  const compactTitle=(daily?"일일":"기간")+"거래 내역서";
+  const today=dateKst();
   modal.setAttribute("aria-label",title+" 인쇄 메뉴");
   const selected=rows.filter(r=>checked.has(slipKey(r))).length;
   modal.innerHTML=`<form class="buttons">
@@ -1984,7 +2025,13 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       ${cash?"":'<option value="sku">품목코드순</option>'}
       ${cash||!db.itemProfiles?"":'<option value="category">품목분류순</option><option value="brand">브랜드순</option><option value="itemType">품목구분순</option>'}</select></label>
     <label>인쇄 양식<select name="layout"><option value="list">한장에 모아서</option><option value="single">한장에 하나씩</option>
+      ${canCompact?`<option value="compact">${compactTitle} · 간단히</option>`:""}
       ${cash?"":`<option value="items">${itemTitle}</option>`}</select></label>
+    ${canCompact?`<label hidden>전체 장부 잔액 기준일<select name="balanceDate">
+      <option value="">표시 안 함</option>
+      ${!daily&&from&&from<=today?`<option value="start">시작일 · ${esc(from)}</option>`:""}
+      ${to&&to<=today?`<option value="end">${daily?"당일":"종료일"} · ${esc(to)}</option>`:""}
+    </select></label>`:""}
     ${cash?"":`<fieldset class="itemSideFilter" hidden><legend>품목 거래 구분</legend>
       <label><input type="checkbox" name="itemSide" value="purchase" checked>매입·반출</label>
       <label><input type="checkbox" name="itemSide" value="sale" checked>매출·반입</label></fieldset>`}
@@ -2000,7 +2047,6 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
   const print=form.querySelector("[type=submit]");
   const formatKey=!cash&&!manual&&db.actor?"erp.journal.format.v1."+db.actor:null;
-  const daily=!!from&&from===to;
   const updateItems=formatKey&&!currentOnly?
     bindJournalItemFormat(f,formatKey+(daily?".daily":".period"),daily):null;
   let format=journalPrintFormat();
@@ -2023,10 +2069,16 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   function draw(){
     const options=new FormData(form),q=Object.fromEntries(options);
     const items=!cash&&q.layout==="items";
+    const compact=canCompact&&q.layout==="compact";
+    if(canCompact){
+      const available=compact&&q.scope==="all"&&f.balanceDate.options.length>1;
+      f.balanceDate.parentElement.hidden=!available;
+      if(!available)f.balanceDate.value="";
+    }
     if(!cash){
       form.querySelector(".itemSideFilter").hidden=!items;
       form.querySelector(".voucherFilter").hidden=items;
-      f.detail.parentElement.hidden=items;
+      f.detail.parentElement.hidden=items||compact;
       if(items)q.itemSides=options.getAll("itemSide");
       else q.vouchers=options.getAll("voucher");
     }
@@ -2044,7 +2096,8 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       reset.onclick=resetOrder;
       const download=form.querySelector("[data-xlsx]"),status=form.querySelector("[data-sheet-status]");
       const tooMany=data.length>300;
-      status.textContent=tooMany?"엑셀은 300건까지 지원합니다. 기간이나 선택 범위를 줄이세요.":"엑셀은 소계 제외 · 최대 300건";
+      status.textContent=tooMany?"엑셀은 300건까지 지원합니다. 기간이나 선택 범위를 줄이세요.":
+        compact?"엑셀은 거래행만 저장 · 소계와 잔액 제외":"엑셀은 소계 제외 · 최대 300건";
       download.disabled=!data.length||tooMany;
       download.onclick=async()=>{
         const inputs=[...form.querySelectorAll("select:enabled,input:enabled,button:enabled")];
@@ -2052,6 +2105,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
         status.textContent="엑셀 준비 중";
         try{
           const sheet=items?{op:"ledger_xlsx",detail:true,itemReport:"lines",memoMode:"both"}:
+            compact?{op:"journal_xlsx",compact:true,detail:false}:
             {op:"journal_xlsx",detail:!!q.detail};
           await downloadSheet({...sheet,actor:db.actor,
             rows:data.map(({entry})=>[entry.id,entry.factor])});
@@ -2066,9 +2120,15 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       sheets.innerHTML='<p role="status">'+(q.scope==="selected"&&!selected?"선택된 전표가 없습니다.":"구분에 맞는 전표가 없습니다.")+"</p>";
       return;
     }
-    if(items){
+    if(items||compact){
       const scope=`${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}${custom?" · 수동순서":""}${condition}`;
-      sheets.innerHTML=journalItemsSheet(data,itemTitle,scope,q.total,manual);
+      if(items)sheets.innerHTML=journalItemsSheet(data,itemTitle,scope,q.total,manual);
+      else{
+        const balance=f.balanceDate.value;
+        const note=q.kind?" · "+esc(f.kind.selectedOptions[0].text):"";
+        sheets.innerHTML=compactJournalSheet(data,compactTitle,scope+note+voucherNote,q.total,db.finance,
+          balance==="start"?from:balance==="end"?to:null);
+      }
       return;
     }
     const headers=["날짜","장부명","구분","전표번호",...(q.detail?["계정과목","적요",cash?"거래처":"비고"]:[]),
@@ -2094,7 +2154,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   }
   form.onchange=e=>{
     updateItems?.(e.target);
-    if(formatKey&&f.layout.value!=="items"&&[f.layout,f.detail].includes(e.target)){
+    if(formatKey&&["single","list"].includes(f.layout.value)&&[f.layout,f.detail].includes(e.target)){
       format=journalPrintFormat({layout:e.target===f.layout?f.layout.value:format.layout,detail:f.detail.checked});
       try{localStorage.setItem(formatKey,JSON.stringify(format));}catch{}
     }

@@ -1803,7 +1803,20 @@ assert.deepEqual(voucherRows(["transfer","out"],"selected"),[journal[1],paid]);
 assert.deepEqual(voucherRows(["transfer","out"],"period","in"),[]);
 assert.deepEqual(voucherRows(["transfer","out","in"]),journal.slice(0,4));
 console.log("PASS journal voucher combinations and scopes");
-import {journalPrintFormat,journalItemFormat} from "../static/erp/desktop.js";
+import {journalPrintFormat,journalItemFormat,journalKindTotals} from "../static/erp/desktop.js";
+{
+  const row=(kind,gross,factor=1)=>({entry:{kind,gross,factor}});
+  const data=[row("income",2000),row("receipt",500),row("purchase_refund",750),
+    row("expense",25),row("payment",270),row("sale_refund",100),row("payment",270,-1),
+    row("sale",1000),row("sale",1000,-1),row("sale",125),row("sale_return",50),
+    row("purchase",3000),row("purchase_return",20),row("purchase_return",20,-1),
+    row("sale_credit",2500),row("purchase_credit",1700)];
+  assert.deepEqual(journalKindTotals(data),
+    {income:3250n,purchase:3000n,sale_return:50n,expense:125n,sale:125n,purchase_return:0n});
+  assert.equal(journalKindTotals([row("sale_return",77,-1)]).sale_return,-77n);
+  assert.equal(journalPrintFormat({layout:"compact",balanceDate:"end"}).layout,"list");
+  console.log("PASS compact journal keeps returns and cash separate, reverses original totals and ignores credit carryovers");
+}
 {
   const chosen={order:"sku",total:false,scope:"current",itemSides:["sale"],reference:"hidden"};
   assert.deepEqual(journalItemFormat(chosen,true),{order:"sku",total:false});
