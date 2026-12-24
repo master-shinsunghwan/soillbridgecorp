@@ -158,6 +158,25 @@ export function journalVoucherReview(db,{from,to}){
   return rows&&rows.filter(({move})=>(!from||move.moved_on>=from)&&(!to||move.moved_on<=to));
 }
 
+// Buttons refer to the original item index. Only reorder the filtered display copy.
+export function sortVoucherReview(rows,choice){
+  const match=/^(date|line|party|item|quantity|free):(asc|desc)$/.exec(choice);
+  if(!match)return rows;
+  const [,key,direction]=match;
+  const text=new Intl.Collator("ko",{numeric:true}).compare;
+  function compare(a,b){
+    switch(key){
+      case "date":return Date.parse(a.move.created_at)-Date.parse(b.move.created_at);
+      case "line":return text(a.order.line_ref,b.order.line_ref);
+      case "party":return text(a.order.party,b.order.party)||text(a.partyCode,b.partyCode);
+      case "item":return text(a.stock.name,b.stock.name)||text(a.stock.code,b.stock.code);
+      case "quantity":return a.move.quantity-b.move.quantity;
+      case "free":return a.free-b.free;
+    }
+  }
+  return [...rows].sort((a,b)=>direction==="asc"?compare(a,b):compare(b,a));
+}
+
 // Build the indexes once even when the user selects the entire order book.
 export function voucherReview(db,orders){
   if(!db.permissions.includes("erp_finance_view")||!db.finance||!db.fulfilment)return null;

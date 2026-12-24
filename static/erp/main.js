@@ -1,7 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefaults,slipMemos} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
-import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
+import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
@@ -999,6 +999,7 @@ function reviewOrderVouchers(v){
         <option value="pending">미배정 · 확인 필요</option><option value="all">전체 수불</option>
         ${Object.entries(labels).map(([key,name])=>`<option value="${key}">${name}</option>`).join("")}
       </select></label>
+      <label>정렬<select name="sort"><option value="">기본 정렬</option></select></label>
       <label>결과 검색<input type="search" name="keyword" placeholder="주문행 · 거래처 · 품목 · 전표번호"></label>
       <div><button data-only aria-pressed="false">선택만 보기</button><button data-clear>선택 해제</button>
         <button data-exit>닫기</button></div>
@@ -1012,12 +1013,23 @@ function reviewOrderVouchers(v){
   const scope=find("[name=status]"),keyword=find("[name=keyword]"),only=find("[data-only]");
   const results=find("[data-results]"),status=find("[role=status]");
   const headers=["선택","수불일","구분","주문행","거래처","품목명","처리량","미배정","전표 상태","연결 전표 · 작성"];
+  const sort=find("[name=sort]"),key="erp.voucherSort."+db.actor+"."+origin;
+  const fields=new Map([[1,"date"],[3,"line"],[4,"party"],[5,"item"],[6,"quantity"],[7,"free"]]);
+  for(const [index,field] of fields){
+    sort.add(new Option(headers[index]+" ↑",field+":asc"));
+    sort.add(new Option(headers[index]+" ↓",field+":desc"));
+  }
+  try{
+    sort.value=localStorage.getItem(key)||"";
+    if(sort.selectedIndex<0)sort.value="";
+  }catch{}
+  const partyCodes=new Map(db.parties.map(p=>[p.id,p.code]));
   const items=initial.reverse().map((entry,index)=>{
     const {order,move,linked,imported,recover}=entry;
-    const stock=item(order);
-    const search=[order.party,order.line_ref,order.component_line,order.balju_order,stock.code,stock.name,
+    const stock=item(order),partyCode=partyCodes.get(order.party_id)||"";
+    const search=[order.party,partyCode,order.line_ref,order.component_line,order.balju_order,stock.code,stock.name,
       stock.warehouse,move.moved_on,...[...linked,...imported,...recover].map(e=>e.reference)].join(" ").toLowerCase();
-    return {...entry,index,stock,search};
+    return {...entry,index,stock,partyCode,search};
   });
   const visibleIds=new Set(items.map(x=>x.move.action_id));
   const count=()=>[...checks].filter(id=>visibleIds.has(id)).length;
@@ -1032,8 +1044,8 @@ function reviewOrderVouchers(v){
   }
   function render(){
     const term=keyword.value.trim().toLowerCase();
-    const rows=items.filter(x=>(!selectedOnly()||checks.has(x.move.action_id))&&x.search.includes(term)&&
-      (scope.value==="all"||scope.value===x.status||scope.value==="pending"&&x.free!==0));
+    const rows=sortVoucherReview(items.filter(x=>(!selectedOnly()||checks.has(x.move.action_id))&&x.search.includes(term)&&
+      (scope.value==="all"||scope.value===x.status||scope.value==="pending"&&x.free!==0)),sort.value);
     const pages=Math.max(1,Math.ceil(rows.length/pageSize));
     page=Math.min(page,pages-1);
     const shown=rows.slice(page*pageSize,(page+1)*pageSize);
@@ -1048,7 +1060,24 @@ function reviewOrderVouchers(v){
       return;
     }
     results.innerHTML=table(headers,shown.map(x=>["",kst(x.move.created_at).replace("T"," "),x.move.operation==="ship"?"출고":"회수",
-      x.order.line_ref,x.order.party,x.stock.name,x.move.quantity,x.free,labels[x.status],""]));
+      x.order.line_ref,[x.order.party,x.partyCode].filter(Boolean).join(" · "),x.stock.name,x.move.quantity,x.free,labels[x.status],""]));
+    for(const [column,field] of fields){
+      const th=results.querySelectorAll("th")[column],label=headers[column];
+      const direction=sort.value===field+":asc"?"ascending":sort.value===field+":desc"?"descending":"";
+      if(direction)th.setAttribute("aria-sort",direction);
+      th.dataset.heading=label;
+      const header=document.createElement("button");
+      header.type="button";
+      header.dataset.voucherSort=field;
+      header.textContent=label+(direction==="ascending"?" ↑":direction?" ↓":"");
+      header.setAttribute("aria-label",label+(direction==="ascending"?" 내림차순":" 오름차순"));
+      header.onclick=()=>{
+        sort.value=field+(direction==="ascending"?":desc":":asc");
+        sort.onchange();
+        results.querySelector(`[data-voucher-sort="${field}"]`)?.focus({preventScroll:true});
+      };
+      th.replaceChildren(header);
+    }
     for(const [i,tr] of [...results.querySelectorAll("tbody tr")].entries()){
       const x=shown[i],id=x.move.action_id;
       for(const td of tr.cells)td.dataset.label=headers[td.cellIndex];
@@ -1066,6 +1095,10 @@ function reviewOrderVouchers(v){
     }
   }
   scope.onchange=keyword.oninput=()=>{page=0;render();};
+  sort.onchange=()=>{
+    try{localStorage.setItem(key,sort.value);}catch{}
+    page=0;render();
+  };
   only.onclick=()=>{
     if(!selectedOnly()&&!count()){status.textContent="대조할 수불을 먼저 선택하세요.";return;}
     if(!selectedOnly()){scope.value="all";keyword.value="";}

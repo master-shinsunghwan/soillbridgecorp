@@ -712,7 +712,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #tradePreview.voucherReview{width:min(1440px,96vw)}
 #tradePreview.voucherReview h2{margin:0}
 #tradePreview.voucherReview [role=status]{font-weight:600;color:var(--green)}
-#tradePreview.voucherReview .buttons{grid-template-columns:1fr 1.2fr 1.3fr}
+#tradePreview.voucherReview .buttons{grid-template-columns:1fr .8fr 1.4fr 1.5fr}
+#tradePreview.voucherReview th button{padding:2px 4px;min-height:24px;background:transparent;border:0;color:inherit;font:inherit;white-space:nowrap}
+#tradePreview.voucherReview th button:hover,#tradePreview.voucherReview th[aria-sort]{background:var(--selected);color:var(--green)}
 #tradePreview.voucherReview .buttons>div{grid-column:auto}
 #tradePreview.voucherReview [aria-pressed=true]{background:var(--green);color:white}
 #tradePreview.voucherReview td input{width:18px;height:18px;min-height:0;accent-color:var(--green)}
@@ -724,12 +726,14 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 @media screen and (max-width:760px){
  #tradePreview.voucherReview .buttons{grid-template-columns:repeat(2,minmax(0,1fr))}
  #tradePreview.voucherReview .buttons label{grid-column:1/-1}
+ #tradePreview.voucherReview.ioReport .buttons>label:nth-child(-n+2){grid-column:auto}
  #tradePreview.voucherReview .buttons>div{grid-column:1/-1}
  #tradePreview.voucherReview tr td:is(:nth-child(4),:nth-child(9),:last-child){grid-column:1/-1}
  #tradePreview.voucherReview td:last-child button{min-height:38px}
 }
 @media print{
  #tradePreview.voucherReview :is(.pager,button,td:first-child,th:first-child){display:none!important}
+ #tradePreview.voucherReview th[data-heading]::before{content:attr(data-heading)}
 }
 @media screen and (min-width:761px){
  #tradePreview.orderReport{width:min(1480px,96vw)}

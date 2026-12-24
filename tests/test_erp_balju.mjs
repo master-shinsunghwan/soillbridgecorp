@@ -1,6 +1,23 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
+import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
+
+{
+  const row=(index,n,qty,free)=>({index,order:{party:"동일업체",line_ref:"SB-"+n},partyCode:"S"+n,stock:{name:"팬 "+n},
+    move:{quantity:qty,created_at:"2026-12-"+(n+10)+"T00:00:00Z"},free});
+  const rows=[row(0,10,2,0),row(1,2,12,10),row(2,1,2,2)];
+  const ids=key=>sortVoucherReview(rows,key).map(x=>x.index);
+  for(const key of ["party","item","date","line"]){
+    assert.deepEqual(ids(key+":asc"),[2,1,0]);
+    assert.deepEqual(ids(key+":desc"),[0,1,2]);
+  }
+  assert.deepEqual(ids("quantity:desc"),[1,0,2]);
+  assert.deepEqual(ids("free:asc"),[0,2,1]);
+  assert.deepEqual(ids("free:desc"),[1,2,0]);
+  for(const invalid of ["","__proto__:asc","free:invalid","date:desc:desc",null])assert.deepEqual(ids(invalid),[0,1,2]);
+  assert.deepEqual(rows.map(x=>x.index),[0,1,2]);
+  console.log("PASS document picker sort preserves original movement indexes, numeric quantities and tied rows");
+}
 
 {
   const common={component_id:"set",component_parent:"kit",component_lots:3,component_line:"A",remaining:0,returned:1};
