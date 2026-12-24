@@ -66,7 +66,20 @@ import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions} from "../sta
     assert.doesNotMatch(slipLineTable(r,item),/data-line-unit|소계/);
   console.log("PASS voucher details separate units and sum quantity, net and tax only");
 }
-import {tradeWeekday,closedTradePeriod,slipShortcut} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod,slipShortcut,movementTradeDefaults} from "../static/erp/ledger.js";
+{
+  const db={finance:{},permissions:["erp_finance_write"],parties:[{id:"s",name:"유통"},{id:"p",name:"유통"}]};
+  const v=Object.freeze({moveParty:"p",from:"2026-12-17",to:"2026-12-17",id:"movement-id",exactStock:"sku1",
+    query:"유통",balju_line:"row1",manualStock:"w",quantity:5});
+  assert.deepEqual(movementTradeDefaults(db,v),{party:"p",day:v.from});
+  assert.deepEqual(movementTradeDefaults(db,{...v,moveParty:"s",to:"2026-12-18"}),{party:"s",day:""});
+  assert.deepEqual(movementTradeDefaults(db,{...v,moveParty:"",to:""}),{party:"",day:""});
+  for(const invalid of [{moveParty:"missing"},{transfers:true},{losses:true},{to:"2026-12-16"}])
+    assert.equal(movementTradeDefaults(db,{...v,...invalid}),null);
+  assert.equal(movementTradeDefaults({...db,permissions:["erp_manage"]},v),null);
+  assert.equal(movementTradeDefaults({...db,finance:null},v),null);
+  console.log("PASS manual entry from stock keeps only the explicit party and single day, with write access");
+}
 {
   const enter=options=>slipShortcut({key:"Enter",...options});
   assert.equal(enter({ctrlKey:true}),"single");

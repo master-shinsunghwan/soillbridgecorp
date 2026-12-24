@@ -30,6 +30,8 @@
 #dayList tbody tr:hover{background:var(--hover)}
 #dayList tr.selected td{background:var(--leaf);color:white}
 #tree button[hidden]{display:none}
+#commands #movePartner{min-width:0;max-width:min(240px,100%)}
+#moneyFields [data-entry-party]{display:none}
 @media(min-width:761px){
  body:has(#menuBar){font-size:13px;background:var(--soft);gap:0}
  body:has(#menuBar)>header{gap:16px;background:var(--leaf);color:white;padding:3px 12px;min-height:31px}
@@ -78,6 +80,8 @@
  article{gap:4px;overflow:auto}
  article :is(button,input,select),#treeBar input{font-size:12.5px;line-height:18px;padding:3px 8px;border-radius:2px}
  article input[type=checkbox]{vertical-align:middle}
+ #commands:has(#movePartner) button{padding-inline:5px}
+ #commands #movePartner{max-width:clamp(150px,11vw,240px)}
  #commands label:has(#onlyStock,#showItemDetail){display:flex;align-items:center;gap:4px}
  article input[type=date]{width:132px}
  #bar,.finbar,.period,#commands,#finance:not([hidden]){gap:4px}
@@ -151,6 +155,11 @@
  #detail .buttons:has([data-op=loss]) button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
  #commands:has(#partySort)>*,#detail .buttons:has([data-party-info]) button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
  #commands input[type=date]{max-width:44%}
+ #commands #movePartner{flex:1 1 100%;max-width:100%}
+ #commands:has(#movePartner) #moveScope{flex:1 0 100%}
+ #commands:has(#movePartner) input[type=date]{flex:1 0 42%;min-width:0;max-width:none}
+ #commands:has(#movePartner) button{flex:1 1 37%;white-space:normal;word-break:keep-all}
+ #moneyFields [data-entry-party]:not(:empty){display:block;margin:-6px 0 12px;color:var(--green);overflow-wrap:anywhere}
  #commands:has(#orderShipping){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
  #commands:has(#orderShipping)>*{width:100%;min-width:0;white-space:normal}
  #detail .buttons:has([data-order-slip]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -556,6 +565,17 @@
  #tradePreview.forecastReport :is(input,tr.omitted,td:last-child,th:last-child){display:none!important}
 }
 #tradePreview.movementReport .buttons>div{grid-column:span 2}
+#tradePreview.movementPrint input[type=checkbox]{width:18px;height:18px;min-height:0;vertical-align:middle;margin:0 7px 0 0;accent-color:var(--green)}
+@media screen{
+ #tradePreview.ioReport.movementPrint .buttons{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+ #tradePreview.movementPrint .buttons button{white-space:nowrap;flex:1 0 auto}
+ #tradePreview.movementPrint tr.current,#tradePreview.movementPrint tr.current td{background:var(--selected)}
+ #tradePreview.movementPrint tr.omitted td:not(:first-child){opacity:.55}
+ #tradePreview.movementPrint td[data-label="일시 (한국)"],#tradePreview.movementPrint td[data-label="주문행 · 전표번호"]{grid-column:1/-1}
+}
+@media print{
+ #tradePreview.movementPrint :is(input,tr.omitted){display:none!important}
+}
 #tradePreview.movementReport :is([data-back],form,tr)[hidden]{display:none!important}
 #tradePreview.movementReport .movementDates>div{grid-column:span 1}
 #tradePreview.movementReport [data-move-scope]{font:inherit;color:var(--green);min-height:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;background:transparent;border:0;padding:2px 0;text-decoration:underline;text-underline-offset:3px}

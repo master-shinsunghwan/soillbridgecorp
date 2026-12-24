@@ -1,5 +1,5 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
+import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefaults} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementScope,movementPrintRows} from "./stock.js";
@@ -670,7 +670,43 @@ function draw(){
       $("commands").insertAdjacentHTML("beforeend",button("분실폐기장 인쇄",'id="printLosses"'));
       $("printLosses").disabled=!rows.length;
       $("printLosses").onclick=()=>printMovements("분실폐기장",headers,rows);
-    }else if(db.finance)$("commands").insertAdjacentHTML("beforeend",button("입출구분별 집계","data-slip-find")+button("입출품목 집계표","data-item-report"));
+    }else{
+      $("commands").insertAdjacentHTML("beforeend",button("수불부 인쇄",'id="printMoves"'));
+      $("printMoves").disabled=!rows.length;
+      $("printMoves").onclick=()=>{
+        const printable=rows.map((row,i)=>{
+          const copy=[...row];
+          copy[0]=kst(records[i].created_at).replace("T"," ");
+          copy[3]=item(records[i]).code+" · "+row[3];
+          return copy;
+        });
+        printMovements("재고 수불부",headers,printable,records.indexOf(selected));
+      };
+    }
+    if(!v.transfers&&!v.losses&&db.finance){
+      const options=db.parties.map(p=>`<option value="${escapeHTML(p.id)}">${escapeHTML(tradeLabel(p)+" · "+p.code+" · "+p.name)}</option>`);
+      $("movementReport").insertAdjacentHTML("beforebegin",`<select id="movePartner" aria-label="수불 거래처">
+        <option value="">전체 거래처</option>${options.join("")}</select>`);
+      $("movePartner").value=v.moveParty||"";
+      $("movePartner").onchange=e=>{
+        Object.assign(v,{moveParty:e.target.value,query:"",scroll:0,id:null});
+        draw();
+      };
+      if(db.permissions.includes("erp_finance_write")){
+        $("movementReport").insertAdjacentHTML("beforebegin",button("거래 입력 (F2)",'id="moveTrade"',"primary"));
+        $("moveTrade").onclick=()=>{
+          const defaults=movementTradeDefaults(db,v);
+          if(!defaults){
+            $("notice").classList.remove("success");
+            $("notice").textContent="수불 거래처와 조회 기간을 다시 확인하세요.";
+            return;
+          }
+          go("ledger");
+          ledger.openMovement(defaults);
+        };
+      }
+      $("commands").insertAdjacentHTML("beforeend",button("입출구분별 집계","data-slip-find")+button("입출품목 집계표","data-item-report"));
+    }
   }
   $("commands").insertAdjacentHTML("beforeend",button("초기화","data-reset-list"));
   const cardFields=active==="products"?displayFields():[];
@@ -1207,7 +1243,7 @@ function bindStockReport(modal,actor,type,describe){
   modal.showModal();
   form.requestSubmit();
 }
-function printMovements(title,headers,rows){
+function printMovements(title,headers,rows,focused=-1){
   if(!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="tradePreview";
@@ -1215,11 +1251,49 @@ function printMovements(title,headers,rows){
   modal.innerHTML=`<div class="buttons"><button data-close>닫기</button><button class="primary" data-print>인쇄</button></div>
     <section><h2>${escapeHTML(title)}</h2><p>소일브릿지　·　${escapeHTML(kst(db.asOf).replace("T"," "))} 기준　·　최근 수불 500건 중 조회된 ${rows.length}건</p>
     <div>${table(headers,rows)}</div></section>`;
+  if(focused>=0)selectMovementPrintRows(modal,headers,focused);
   document.body.append(modal);
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   modal.querySelector("[data-print]").onclick=()=>window.print();
   modal.onclose=()=>modal.remove();
   modal.showModal();
+}
+function selectMovementPrintRows(modal,headers,focused){
+  modal.className="ioReport movementPrint";
+  const print=modal.querySelector("[data-print]"),status=modal.querySelector("p");
+  const summary=status.textContent;
+  status.setAttribute("role","status");
+  print.insertAdjacentHTML("beforebegin",button("전체 선택","data-all")+button("선택 해제","data-none")+
+    button("현재 행만","data-current"));
+  const rows=Array.from(modal.querySelectorAll("tbody tr"));
+  const checks=rows.map((row,i)=>{
+    for(const cell of row.cells)cell.dataset.label=headers[cell.cellIndex].replace(/^>/,"");
+    const check=document.createElement("input");
+    check.type="checkbox";
+    check.checked=true;
+    check.setAttribute("aria-label",(i+1)+"행 "+row.cells[3].textContent+" 인쇄");
+    row.cells[0].prepend(check);
+    if(i===focused)row.classList.add("current");
+    return check;
+  });
+  function update(){
+    let count=0;
+    checks.forEach((check,i)=>{
+      rows[i].classList.toggle("omitted",!check.checked);
+      if(check.checked)count++;
+    });
+    print.disabled=!count;
+    status.textContent=summary+"　·　인쇄 대상 "+count+"건";
+  }
+  function choose(match){
+    checks.forEach((check,i)=>{check.checked=match(i);});
+    update();
+  }
+  modal.querySelector("[data-current]").onclick=()=>choose(i=>i===focused);
+  modal.querySelector("[data-all]").onclick=()=>choose(()=>true);
+  modal.querySelector("[data-none]").onclick=()=>choose(()=>false);
+  modal.querySelector("tbody").onchange=update;
+  update();
 }
 function openEntry(op,skuMode){
   if(!db||!can(op)||$("dialog").open) return;
@@ -1569,7 +1643,14 @@ $("home").onclick=()=>{
 };
 $("reload").onclick=()=>refresh();
 $("list").onscroll=()=>{if(view()&&!inFinance())view().scroll=$("list").scrollTop;};
-$("search").oninput=e=>{if(!view())return;view().exactStock=null;view().moveParty="";view().query=e.target.value;view().scroll=0;draw();};
+$("search").oninput=e=>{
+  if(!view())return;
+  view().exactStock=null;
+  if(active!=="moves"||!$("movePartner"))view().moveParty="";
+  view().query=e.target.value;
+  view().scroll=0;
+  draw();
+};
 function filterWarehouse(w){
   if(!view())return;
   if(active==="parties"||inFinance()||active==="journal")go("stock");

@@ -86,6 +86,15 @@ const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<",
   .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const money = n => BigInt(n ?? 0).toLocaleString("ko-KR");
 const kstDate = () => new Date(Date.now()+32400000).toISOString().slice(0,10);
+
+// A stock report is not a source voucher. Only explicit filters can seed a new manual entry.
+export function movementTradeDefaults(db,view){
+  if(!db.finance||!db.permissions.includes("erp_finance_write")||view.transfers||view.losses)return null;
+  const party=view.moveParty||"";
+  if(party&&!db.parties.some(p=>p.id===party))return null;
+  if(view.from&&view.to&&view.from>view.to)return null;
+  return {party,day:view.from&&view.from===view.to?view.from:""};
+}
 const slipNoteInput = '<label class="slipNote"><span>참고사항<br><small>내부용</small></span>'+
   '<textarea name="slipNote" rows="2" maxlength="1000" placeholder="거래명세서에 표시되지 않습니다"></textarea></label>';
 const slipNoteSummary = r => r.slip_note?
@@ -2418,6 +2427,9 @@ export function ledgerUI({refresh,api,openParty}) {
   }
 
   function open(op,shipment,source,favorite=null,recoveryId=null) {
+    return openForm(op,{shipment,source,favorite,recoveryId});
+  }
+  function openForm(op,{shipment,source,favorite,recoveryId,fromMoves}) {
     if(op==="history"&&selected)return showEntryHistory(db,api,selected.id);
     if(op==="partyInfo"&&!isCash())return partyInfo(db,api,view.scope||selected?.party_id,refresh);
     if(op==="cashInfo"&&isCash())return cashBookInfo(db,view.scope||selected?.book_id,api,refresh);
@@ -2473,7 +2485,8 @@ export function ledgerUI({refresh,api,openParty}) {
       op="add";
     }
     const quickCash=isCash()&&(op==="income"||op==="expense");
-    const preset=copying?r.kind:source?.side||(shipment?"sale":(trades.includes(op)||quickCash)?op:db.parties.find(p=>p.id===view.scope)?.trade_side);
+    const scope=fromMoves?fromMoves.party:view.scope;
+    const preset=copying?r.kind:source?.side||(shipment?"sale":(trades.includes(op)||quickCash)?op:db.parties.find(p=>p.id===scope)?.trade_side);
     if(trades.includes(op)||quickCash)op="add";
     const connected=op==="settle"||op==="credit";
     const choices=connected?[op==="credit"?r.kind+"_return":r.kind==="sale"?"receipt":"payment"]:
@@ -2504,7 +2517,7 @@ export function ledgerUI({refresh,api,openParty}) {
       }
     }
     const dateLabel=copying?"복사 일자":"거래일";
-    const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",shipment?.moved_on||kstDate());
+    const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",shipment?.moved_on||fromMoves?.day||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     const action={book:"장부 등록",post:"장부 확정",reverse:"전표 취소",discard:"초안 폐기",unlink_balju:"연결 해제"}[op]||"초안 저장";
@@ -2523,7 +2536,8 @@ export function ledgerUI({refresh,api,openParty}) {
         if(recoveries.length)html+=select("movement","회수 내역",recoveries.map((m,i)=>
           [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free]),recoveries[0].action_id);
         html+=`<p>원전표 ${esc(r.reference)} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 ${money(r.remaining)}원</p>`;
-      }else if(!needsBook) html+=select("party","거래처",partners(initial),view.scope);
+      }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
+        '<small data-entry-party aria-live="polite"></small>';
       if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType">'+
         opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
@@ -2599,6 +2613,7 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
+    if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
     if(form.elements.slipCategory)bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
     if(copying){
       const f=form.elements;
@@ -2621,7 +2636,7 @@ export function ledgerUI({refresh,api,openParty}) {
     if(draft&&!connected&&!needsBook&&!source&&!shipment){
       const f=form.elements;
       f.kind.onchange=()=>{
-        f.party.innerHTML='<option value="">선택</option>'+opts(partners(f.kind.value),view.scope);
+        f.party.innerHTML='<option value="">선택</option>'+opts(partners(f.kind.value),scope);
         if(f.manualStock)f.manualStock.value="";
         form.oninput();
       };
@@ -2714,8 +2729,14 @@ export function ledgerUI({refresh,api,openParty}) {
     };
     const weekday=form.querySelector("[data-trade-weekday]");
     const periodHint=form.querySelector("[data-closed-period]");
+    const partyHint=form.querySelector("[data-entry-party]");
     form.oninput=()=>{
       if(!draft)return;
+      if(partyHint){
+        const field=form.elements.party;
+        const label=field.value?field.selectedOptions[0].text:"";
+        if(partyHint.textContent!==label)partyHint.textContent=label;
+      }
       const day=tradeWeekday(form.elements.date.value);
       if(weekday.textContent!==day)weekday.textContent=day;
       if(periodHint){
@@ -2962,5 +2983,5 @@ export function ledgerUI({refresh,api,openParty}) {
   area.onkeydown=e=>{
     if(e.key==="Enter"&&e.target.matches("tr[data-record]"))e.target.click();
   };
-  return {start, open, focusEntry};
+  return {start, open, focusEntry, openMovement:fromMoves=>openForm("add",{fromMoves})};
 }
