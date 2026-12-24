@@ -858,7 +858,7 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,quickSlipArrow,recentPriceMove} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove} from "../static/erp/ledger.js";
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
   assert.equal(recentPriceMove(up,-1,3),2);
@@ -881,7 +881,7 @@ import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateL
 {
   const fields=Object.fromEntries(["date","party","kind","sku","memo","qty","price","tax","paymentMethod","planBook","reference"]
     .map(name=>[name,{name,value:"",selectionStart:0,selectionEnd:0}]));
-  const move=(key,name,selected=false,extra={})=>quickSlipArrow({key,target:fields[name],...extra},fields,selected);
+  const move=(key,name,selected=false,extra={})=>slipArrow({key,target:fields[name],...extra},fields,{quick:true,selected});
   for(const name of ["qty","price","tax"]){
     for(const key of ["ArrowUp","ArrowDown"]){
       assert.equal(move(key,name),"stay");
@@ -913,6 +913,26 @@ import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateL
     for(const key of ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"])
       assert.equal(move(key,control),undefined);
   console.log("PASS quick voucher arrow keys keep prices stable and honor caret boundaries, readonly fields, select controls and IME");
+}
+{
+  const fields=Object.fromEntries(["qty","price","tax","day","book","memo","sku","reference"]
+    .map(name=>[name,{name,value:""}]));
+  for(const target of Object.values(fields)){
+    const move=(key,extra={})=>slipArrow({key,target,...extra},fields);
+    for(const key of ["ArrowUp","ArrowDown"]){
+      const expected=["qty","price","tax"].includes(target.name)?"stay":undefined;
+      assert.equal(move(key),expected);
+      assert.equal(move(key,{repeat:true}),expected);
+      for(const guard of ["altKey","ctrlKey","shiftKey","metaKey","isComposing","defaultPrevented"])
+        assert.equal(move(key,{[guard]:true}),undefined);
+      assert.equal(move(key,{keyCode:229}),undefined);
+      assert.equal(move(key,{target:{name:target.name}}),undefined);
+    }
+    for(const key of ["ArrowLeft","ArrowRight","Enter"])assert.equal(move(key),undefined);
+  }
+  fields.qty.disabled=fields.price.readOnly=true;
+  for(const target of [fields.qty,fields.price])assert.equal(slipArrow({key:"ArrowUp",target},fields),undefined);
+  console.log("PASS ordinary draft amounts ignore vertical arrows without changing text, date or select navigation");
 }
 {
   const storage={getItem(k){return this[k]??null;},setItem(k,v){this[k]=v;}};

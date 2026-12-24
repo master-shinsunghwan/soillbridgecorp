@@ -576,8 +576,10 @@ export function quickEntryKey(e,onDay){
 
 // A native number editor has no reliable caret offsets. Navigate across a filled
 // amount only when we selected it on entry. A click or edit restores caret keys.
-export function quickSlipArrow(e,fields,selected=false){
+export function slipArrow(e,fields,{quick=false,selected=false}={}){
   if(!plainEntryKey(e,true))return;
+  // Full slips keep their own field order and native horizontal caret navigation.
+  if(!quick&&e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
   const input=e.target,name=input.name;
   if(!name||fields[name]!==input||input.disabled||input.readOnly)return;
   if(["qty","price","tax"].includes(name)){
@@ -6368,10 +6370,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     try{form.requestSubmit(save);}finally{shortcutContinue=null;}
   }
   form.onkeydown=e=>{
-    if(payload?.quickEntry&&dialog.open&&e.key.startsWith("Arrow")){
+    if(payload?.op==="draft"&&dialog.open&&e.key.startsWith("Arrow")){
       // Holding a direction must not change the next field's dropdown selection.
       if(e.repeat&&e.target===arrowTarget&&plainEntryKey(e,true)){e.preventDefault();return;}
-      const next=quickSlipArrow(e,form.elements,e.target===selectedNumber);
+      const next=slipArrow(e,form.elements,{quick:payload.quickEntry,selected:e.target===selectedNumber});
       if(next){
         e.preventDefault();
         if(!writing&&next!=="stay"){
