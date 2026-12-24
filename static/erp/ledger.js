@@ -1297,6 +1297,90 @@ function balanceCheck(db,api,cash,scope){
   run(pick.value);
 }
 
+// Positive, whole-won manual item only. No rate is applied while typing a voucher.
+export function manualAmounts(quantity,price,total,rounding){
+  if(!/^\d{1,8}$/.test(quantity)||BigInt(quantity)===0n)return {error:"수량을 먼저 입력하세요."};
+  const qty=BigInt(quantity),fromTotal=!price||/^0+$/.test(price);
+  const amount=fromTotal?total:price;
+  if(!/^\d{1,12}$/.test(amount)||BigInt(amount)===0n)
+    return {error:(fromTotal?"세액 포함 합계":"단가")+"를 1원 이상 입력하세요."};
+  let supply,tax;
+  if(fromTotal){
+    // Round the supply once per line, then take the difference as tax.
+    const gross=BigInt(total);
+    supply=(gross*10n+5n)/11n;
+    if(supply%qty)return {error:"공급가액이 수량으로 나누어지지 않습니다. 단가와 세액을 직접 입력하세요."};
+    tax=gross-supply;
+  }else{
+    if(!["round","truncate"].includes(rounding))return {error:"세액의 원 미만 처리 방식을 선택하세요."};
+    supply=qty*BigInt(price);
+    tax=(supply+(rounding==="round"?5n:0n))/10n;
+  }
+  if(supply+tax>=1000000000000n)return {error:"합계는 12자리까지 입력하세요."};
+  return {price:Number(supply/qty),supply:Number(supply),tax:Number(tax),gross:Number(supply+tax)};
+}
+
+function openManualAmounts(form){
+  const f=form.elements;
+  const old=$("manualAmounts");
+  if(f.price.disabled||f.costType.value||!f.party.value||old?.open)return;
+  old?.remove();
+  const qty=f.qty.value,price=f.price.value,tax=f.tax.value;
+  const fromTotal=!price||/^0+$/.test(price);
+  if(!f.qty.reportValidity()||((!fromTotal||f.price.validity.badInput)&&!f.price.reportValidity()))return;
+  const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput||
+    (field.value&&!/^\d{1,12}$/.test(field.value)));
+  if(invalid){
+    $("moneyError").textContent="수량과 금액은 정수로 입력하세요.";
+    invalid.focus();
+    return;
+  }
+  $("moneyError").textContent="";
+  const modal=document.createElement("dialog");
+  modal.id="manualAmounts";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","단가와 세액 계산");
+  modal.innerHTML=`<h2>${fromTotal?"합계로 입력":"세액 계산"} · 10% 기준</h2>
+    <div class="amountBody">
+      <p>${esc(f.party.selectedOptions[0].text)}<br>${esc(f.sku.value?f.sku.selectedOptions[0].text:f.memo.value||"수기 품목")}</p>
+      <p>수량 ${money(qty)}${fromTotal?"":" × 단가 "+money(price)+"원"}　기존 세액 ${tax===""?"미입력":money(tax)+"원"}</p>
+      ${fromTotal?'<label>세액 포함 합계 (원)<input type="text" inputmode="numeric" maxlength="12" placeholder="합계 입력"></label>':
+        '<label>세액 원 미만 처리<select><option value="">선택</option><option value="round">반올림</option><option value="truncate">버림</option></select></label>'}
+      <section role="status"></section>
+      <small>${fromTotal?"합계를 1.1로 나눠 공급가액을 원 단위로 반올림하고 차액을 세액으로 계산합니다.":
+        "수량과 단가를 곱한 공급가액의 10%를 계산합니다. 합계에서 계산하려면 기존 단가를 비우세요."}
+        현재 품목에만 적용됩니다. 면세 등 다른 조건은 직접 입력하세요.</small>
+    </div>
+    <div class="buttons"><button type="button" data-close>취소</button>
+    <button type="button" data-apply class="primary">${fromTotal?"단가·세액 적용":"세액 적용"}</button></div>`;
+  const field=modal.querySelector("input,select"),result=modal.querySelector("[role=status]");
+  const use=modal.querySelector("[data-apply]");
+  function calculate(){
+    const r=manualAmounts(qty,price,fromTotal?field.value.trim():"",fromTotal?"":field.value);
+    use.disabled=!!r.error;
+    result.innerHTML=r.error?esc(r.error):
+      `단가 ${money(r.price)}원<br>공급가액 ${money(r.supply)}원 · 세액 ${money(r.tax)}원<br><b>합계 ${money(r.gross)}원</b>`;
+    return r;
+  }
+  field.oninput=calculate;
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  use.onclick=()=>{
+    const r=calculate();
+    if(r.error)return;
+    modal.close();
+    if(!form.isConnected||!form.closest("dialog[open]")||f.qty.value!==qty||f.price.value!==price||f.tax.value!==tax)return;
+    if(fromTotal)f.price.value=r.price;
+    f.tax.value=r.tax;
+    form.oninput();
+    f.tax.focus();
+  };
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  calculate();
+  modal.showModal();
+  field.focus();
+}
+
 // SlipForm tests for one prefix match within each group, in this order.
 export function categoryPrefix(items,text){
   const prefix=text.trim();
@@ -3527,7 +3611,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
       if(allowStock)html+='<label>확정 시 재고<select name="manualStock"></select></label><p id="stockHint"></p>';
       else if(!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
-      html+='<p id="gross"></p>';
+      html+=manual&&op==="add"&&!needsBook?
+        '<div class="lineAmounts"><p id="gross"></p><button type="button" id="calculateAmounts" aria-haspopup="dialog"></button></div>':
+        '<p id="gross"></p>';
       if(op==="add"&&!source&&!shipment&&!copying){
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem">다음 품목 추가</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
@@ -3695,6 +3781,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const periodHint=form.querySelector("[data-closed-period]");
     const partyHint=form.querySelector("[data-entry-party]");
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
+    const calculate=$("calculateAmounts");
+    if(calculate)calculate.onclick=()=>openManualAmounts(form);
     form.oninput=()=>{
       if(!draft)return;
       if(view.journalEntry)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
@@ -3725,6 +3813,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         }
         f.qty.readOnly=charge;
         if(charge){f.sku.value="";f.qty.value="1";}
+        if(calculate){
+          calculate.hidden=charge;
+          calculate.disabled=missing;
+          calculate.textContent=!f.price.value||/^0+$/.test(f.price.value)?"합계로 입력":"세액 계산";
+        }
       }
       if(allowStock){
         const f=form.elements,sku=connected?r.sku_id:f.sku.value;

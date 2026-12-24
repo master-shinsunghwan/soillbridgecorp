@@ -59,7 +59,21 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   console.log("PASS movement column locks, optional measure and filter identity");
 }
 import {plannedTrade} from "../static/erp/desktop.js";
-import {categoryPrefix,paymentBooks} from "../static/erp/ledger.js";
+import {categoryPrefix,manualAmounts,paymentBooks} from "../static/erp/ledger.js";
+{
+  assert.deepEqual(manualAmounts("3","","3300",""),{price:1000,supply:3000,tax:300,gross:3300});
+  assert.deepEqual(manualAmounts("1","0","1000",""),{price:909,supply:909,tax:91,gross:1000});
+  assert.deepEqual(manualAmounts("1","","6",""),{price:5,supply:5,tax:1,gross:6});
+  assert.deepEqual(manualAmounts("3","335","","round"),{price:335,supply:1005,tax:101,gross:1106});
+  assert.deepEqual(manualAmounts("3","335","","truncate"),{price:335,supply:1005,tax:100,gross:1105});
+  assert.deepEqual(manualAmounts("1","","999999999999",""),{price:909090909090,supply:909090909090,tax:90909090909,gross:999999999999});
+  for(const args of [["0","1","","round"],["1","10","",""],["1","1e2","","round"],["3","","1100",""],
+    ["1","","",""],["1","","-1",""],["1","","2.1",""],["1","999999999999","","round"],
+    ["100000000","1","","round"],["99999999","999999999999","","truncate"]]){
+    assert.ok(manualAmounts(...args).error);
+  }
+  console.log("PASS explicit whole-won line calculation, inclusive total and indivisible quantity");
+}
 {
   const memo={kind:"memo",name:"택배",id:"m"},budget={kind:"budget",name:"택배",id:"b"};
   const more={...memo,name:"택배비",id:"m2"},other={...budget,name:"택배비",id:"b2"};

@@ -1081,6 +1081,18 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #partyInfo #businessFormatError{grid-column:2;color:var(--clay);line-height:1.5}
 #partyInfo :is(input,select){min-width:0;width:100%}
 #partyInfo textarea,#cashBookInfo textarea,#moneyFields .slipNote textarea{min-width:0;width:100%;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:6px 11px;resize:vertical;line-height:1.5}
+#moneyFields .lineAmounts{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-block:10px}
+#moneyFields .lineAmounts #gross{margin:0}
+#moneyFields .lineAmounts button{color:var(--green)}
+#moneyFields .lineAmounts button[hidden]{display:none}
+#manualAmounts{width:min(440px,96vw)}
+#manualAmounts .amountBody{padding:16px;line-height:1.6;overflow-wrap:anywhere}
+#manualAmounts .amountBody p{margin:0 0 8px}
+#manualAmounts .amountBody label{display:grid;grid-template-columns:108px minmax(0,1fr);align-items:center;margin:12px 0}
+#manualAmounts :is(input,select){min-width:0;width:100%}
+#manualAmounts section{margin:12px 0;background:var(--selected);padding:12px;color:var(--green);font-variant-numeric:tabular-nums}
+#manualAmounts b{font-size:17px}
+#manualAmounts small{color:var(--muted)}
 #moneyFields .entryBook{display:flex;align-items:center;gap:6px;margin:12px 0}
 #moneyFields .entryBook label{margin:0;flex:1;min-width:0}
 #moneyFields .entryBook button{flex:none;padding-inline:10px}
