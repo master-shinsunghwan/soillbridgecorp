@@ -1345,6 +1345,10 @@ import {voucherProducts,privateItemOrder,privateItemDefaults,privateBatchQuotes,
   assert.deepEqual(sale[3].inventory,["본사 · 현재고 8 · 판매가능 2개","지점 · 현재고 2 · 판매가능 0개"]);
   assert.ok(sale[3].labels.includes("2등급 매출단가 800원"));
   assert.ok(voucherProducts(db,"purchase","P1")[0][3].labels.includes("매입단가 0원"));
+  assert.ok(!sale[3].labels.includes("면세 품목"));
+  db.itemProfiles[0].tax_free=true;
+  assert.ok(voucherProducts(db,"purchase","P1")[0][3].labels.includes("면세 품목"));
+  assert.ok(voucherProducts(db,"sale","S1")[0][3].labels.includes("면세 품목"));
   assert.deepEqual(voucherProducts({...db,permissions:[]},"sale","S1")[0].slice(2),[["A","팬"],{labels:[],inventory:[]}]);
   console.log("PASS voucher picker by sale grade or purchase, warehouse identity and stock permissions");
 }

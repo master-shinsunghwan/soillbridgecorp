@@ -618,13 +618,17 @@ def save_item_profile(db, uid, data):
         a.payload->>'itemType' AS item_type,
         coalesce(a.payload->>'specification','') AS specification,
         a.payload->'openingPrice' AS opening_price,
-        coalesce(a.payload->'excludeReport'='true'::jsonb,false) AS exclude_report
+        coalesce(a.payload->'excludeReport'='true'::jsonb,false) AS exclude_report,
+        coalesce(a.payload->'taxFree'='true'::jsonb,false) AS tax_free
         FROM erp.item_profile i JOIN erp.action a ON a.id=i.id WHERE i.sku_id=%s
         ORDER BY i.revision DESC LIMIT 1""", (sku,)).fetchone()
     if version != (previous["revision"] if previous else 0):
         raise Invalid("다른 사용자가 품목 기본정보를 변경했습니다. 다시 조회하세요.")
     old = (previous["alias"], previous["brand"], previous["quantity"], previous["purchase_price"]) if previous else ("", "", None, None)
     excluded = previous["exclude_report"] if previous else False
+    tax_free = previous["tax_free"] if previous else False
+    if type(data.get("taxFree", False)) is not bool or (tax_free and "taxFree" not in data):
+        raise Invalid("면세 품목 표시를 확인하세요. 화면을 새로고침하세요.")
     old_type = previous["item_type"] if previous else None
     old_spec = previous["specification"] if previous else ""
     specification = text(data, "specification", 80, True)
@@ -654,6 +658,7 @@ def save_item_profile(db, uid, data):
         raise Invalid("등급별 단가와 수량을 확인할 수 없습니다. 화면을 새로고침하세요.")
     grades = grade_values(data)
     if (values == old and specification == old_spec and data.get("excludeReport", False) == excluded and category == old_category
+            and data.get("taxFree", False) == tax_free
             and grades == old_grades and item_type == old_type and opening_price == old_opening_price):
         raise Invalid("변경한 내용이 없습니다.")
     db.execute("""INSERT INTO erp.item_profile(id,sku_id,revision,alias,brand,quantity,purchase_price)

@@ -187,6 +187,7 @@ def snapshot(db, permissions=("erp_view",)):
             CASE WHEN %s THEN a.payload->'grades' END AS grades,
             CASE WHEN %s THEN a.payload->'openingPrice' END AS opening_price,
             coalesce(a.payload->'excludeReport'='true'::jsonb,false) AS exclude_report,
+            coalesce(a.payload->'taxFree'='true'::jsonb,false) AS tax_free,
             CASE WHEN %s THEN i.purchase_price END AS purchase_price
             FROM erp.item_profile i JOIN erp.sku s ON s.id=i.sku_id JOIN erp.action a ON a.id=i.id
             ORDER BY i.sku_id,i.revision DESC""", ("erp_finance_view" in permissions,)*3).fetchall(),

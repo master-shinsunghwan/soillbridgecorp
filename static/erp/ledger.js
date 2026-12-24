@@ -1330,6 +1330,7 @@ export function voucherProducts(db,kind,partyId){
     const fields=[code,name,p?.alias,p?.brand].filter(Boolean);
     const labels=[];
     if(p?.item_type)labels.push(p.item_type);
+    if(p?.tax_free)labels.push("면세 품목");
     if(p?.alias)labels.push("별칭 "+p.alias);
     if(p?.brand)labels.push("브랜드 "+p.brand);
     if(p?.quantity!=null)labels.push("표준수량 "+money(p.quantity)+unit);
@@ -4601,6 +4602,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
   }
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products, batch;
+  let taxFreeItems;
   let listRows=[];
   const listHits=new Map();
   const isCash = () => mode==="cash";
@@ -4668,6 +4670,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(e.state==="draft")balance.pending+=e.gross;
     }
     products=new Map(db.finance.products.map(p=>[p.id,p.code+" · "+p.name+" ("+p.unit+")"]));
+    const marked=new Set(db.permissions.includes("erp_view")?
+      (db.itemProfiles||[]).filter(p=>p.tax_free).map(p=>p.code):[]);
+    taxFreeItems=new Set(db.finance.products.filter(p=>marked.has(p.code)).map(p=>p.id));
     books=db.finance.books;
   }
 
@@ -5378,6 +5383,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     dialog.showModal();
   }
 
+  // This is a current catalog hint only. Never infer an exemption from zero tax
+  // or replace an operator's memo, tax amount or a linked order's terms.
+  function taxFreeHint({kind,sku_id,balju_line,balju_link,movement_id},tax){
+    if(!trades.includes(kind)||balju_line||balju_link||movement_id||!taxFreeItems.has(sku_id))return "";
+    return "품목대장 · 면세 품목"+(Number(tax)>0?" · 입력한 세액을 확인하세요.":"");
+  }
   function priceReview(r,decision,index=null){
     const basis=previousPrice(r);
     if(basis)decision.basis=basis.id;
@@ -5392,6 +5403,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
          r.private_basis?" · 초안에 적용됨":" · 비교용")+
         (comparison?.different?'<span class="privateGap" data-different>'+esc(comparison.text)+'</span>':"")+"</p>";
     }
+    const hint=taxFreeHint(r,r.tax);
+    if(hint)html+='<p data-tax-free class="'+(r.tax>0?"baljuWarning":"priceNote")+'">'+esc(hint)+'</p>';
     html+='<p class="priceNote">'+(basis?"이전 단가　":"")+esc(priceInfo(basis,r.price))+'</p>';
     if(basis&&basis.price!==r.price){
       const key=index===null?'name="priceChecked"':'data-price-row="'+index+'"';
@@ -6260,6 +6273,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         const basis=previousPrice(scope);
         info.className="priceNote";
         info.textContent=values.get("party")?(basis?"이전 확정 거래　":"")+priceInfo(basis,Number(number("price"))):"거래처를 선택하세요.";
+        const hint=!source&&!shipment&&taxFreeHint(scope,values.get("tax"));
+        if(hint){
+          const note=document.createElement("div");
+          note.dataset.taxFree="";
+          note.textContent=hint;
+          if(number("tax")>0n)note.className="baljuWarning";
+          info.append(note);
+        }
         const applyQuote=quote=>{
           const f=form.elements;
           f.sku.value=quote.sku_id;

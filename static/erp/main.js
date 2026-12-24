@@ -343,6 +343,7 @@ function detail(r) {
         "품목 규격 "+(p.specification||"—"),
         "품목분류 "+(categories.get(p.category)?.name||"미분류"),
         "품목구분 "+(p.item_type||"미지정"),
+        ...(p.tax_free?["면세 품목"]:[]),
         "표준수량 "+(p.quantity==null?"—":fmt(p.quantity)+s.unit),...(p.exclude_report?["품목리스트 미출력"]:[]),
         ...(db.finance?["매입단가 "+(p.purchase_price==null?"—":fmt(p.purchase_price)+"원"),
           "기초재고가 "+(p.opening_price==null?"—":fmt(p.opening_price)+"원")]:[])].join("　·　"))+desc;
@@ -1637,6 +1638,8 @@ function openEntry(op,skuMode){
       input("qty","표준수량",p.quantity,"number",8,false)+input("price","매입단가 (원)",p.purchase_price,"number",12,false)+
       input("openingPrice","기초재고가 (원)",p.opening_price,"number",12,false)+
       '<p data-opening-preview aria-live="polite">기초재고량 조회 중…</p>'+
+      `<label class="lossConfirm"><input type="checkbox" name="taxFree" ${p.tax_free?"checked":""}>면세 품목으로 표시</label>`+
+      '<small>매입·매출 입력 시 참고용입니다. 전표의 세액은 자동으로 바뀌지 않습니다.</small>'+
       `<label class="lossConfirm"><input type="checkbox" name="excludeReport" ${p.exclude_report?"checked":""}>품목리스트 인쇄 시 기본 제외</label>`+
       button("매출 1~8등급가 비교","data-rank-all")+
       button("설정 비율로 비교","data-rank-suggest hidden")+
@@ -1919,6 +1922,7 @@ $("entry").onsubmit=async e=>{
   }
   if(data.op==="item_profile"){
     data.excludeReport=e.target.elements.excludeReport.checked;
+    data.taxFree=e.target.elements.taxFree.checked;
     data.specification=data.specification.trim();
     data.itemType=data.itemType||null;
     data.category=data.category?Number(data.category):null;

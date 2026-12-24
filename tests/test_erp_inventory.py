@@ -3070,6 +3070,20 @@ class Inventory(unittest.TestCase):
             self.write("item_profile", **dict(cleared, revision=4, alias="변경"))
         self.write("item_profile", **dict(cleared, revision=4), excludeReport=False)
         self.assertFalse(current(full)["exclude_report"])
+        self.assertFalse(current(full)["tax_free"])
+        for value in ("true", 1, None):
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", **dict(cleared, revision=5), taxFree=value)
+        self.write("item_profile", **dict(cleared, revision=5), taxFree=True)
+        self.assertTrue(current(["erp_view"])["tax_free"])
+        for update in (dict(revision=5, taxFree=False), dict(revision=6, alias="이전 화면"),
+                       dict(revision=6, taxFree=True)):
+            with self.assertRaises(erp.Invalid):
+                self.write("item_profile", **dict(cleared, **update))
+        self.assertTrue(current(full)["tax_free"])
+        self.write("item_profile", **dict(cleared, revision=6), taxFree=False)
+        self.assertFalse(current(full)["tax_free"])
+        self.assertIsNone(current(full)["purchase_price"])
 
     def test_private_book_switch(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
