@@ -995,7 +995,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #priceCalculator .calcKeys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0}
 #priceCalculator .calcKeys button{font-size:17px;min-width:0;min-height:44px;padding:6px}
 #priceCalculator .calcKeys button:nth-child(4n){background:var(--selected);color:var(--green)}
-#priceCalculator .calcKeys button:nth-last-child(-n+2){grid-column:span 2;font-size:14px}
+#priceCalculator .calcKeys [data-key=back]{grid-column:span 2;font-size:14px}
+#priceCalculator .calcKeys [data-key=clear]{padding-inline:2px;font-size:13px}
+#priceCalculator .calcKeys [data-key=equals]{background:var(--green);color:white}
 #priceCalculator small{display:block;color:var(--muted);line-height:1.5}
 #moneyFields .memoEntry input:read-only{background:var(--selected);color:var(--green)}
 #lockDescription[aria-pressed=true]{background:var(--leaf);color:white}

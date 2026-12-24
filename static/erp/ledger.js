@@ -441,7 +441,7 @@ export function quickEntryKey(e,onDay){
 export function quickSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   if(name==="reference")return "review";
-  if(name==="date")return fields.book?"book":fields.party?"party":"memo";
+  if(name==="date")return ["book","party","movement","memo"].find(key=>fields[key]&&!fields[key].disabled);
   const order=["memo","qty","price","tax","slipCategory","paymentMethod","returnMode","reference"];
   const index=order.indexOf(name);
   if(index<0||index>3)return;
@@ -2101,6 +2101,7 @@ function openPriceCalculator(form){
       <div class="calcKeys">${["7","8","9","÷","4","5","6","×","1","2","3","−","0","00","000","+"].map(key=>
         '<button type="button" data-key="'+key+'">'+key+'</button>').join("")}
         <button type="button" data-key="clear">전체 지움</button><button type="button" data-key="back">한 글자 지움</button>
+        <button type="button" data-key="equals" aria-label="계산 결과 확인" title="계산 결과 확인 (=)">=</button>
       </div>
       <small>곱셈과 나눗셈을 먼저 계산합니다. ${f.qty?"수량과 세액은 그대로입니다. 적용 후 세액을 확인하세요.":"적용한 금액은 전표 입력창에서 확인할 수 있습니다."}</small>
     </div><div class="buttons"><button type="button" data-close>취소</button>
@@ -2109,14 +2110,28 @@ function openPriceCalculator(form){
   const output=modal.querySelector("[role=status]"),apply=modal.querySelector("[type=submit]");
   const initial=price.value;
   input.value=initial;
+  let preview="";
   function display(){
+    preview="";
     const {result,error}=calculatorAmount(input.value);
     apply.disabled=!result;
     output.textContent=!input.value?"계산할 금액을 입력하세요.":error||money(result)+"원";
     output.classList.toggle("calcError",!!input.value&&!!error);
   }
   input.oninput=display;
+  function equals(){
+    const {result}=calculatorAmount(input.value);
+    if(!result){display();input.focus();return;}
+    if(preview===input.value&&preview===String(result))return editor.requestSubmit(apply);
+    input.value=String(result);
+    input.focus();
+    input.setSelectionRange(input.value.length,input.value.length);
+    display();
+    preview=input.value;
+    output.textContent+=" · = 한 번 더 누르면 적용";
+  }
   function append(key){
+    if(key==="equals")return equals();
     let start=input.selectionStart,end=input.selectionEnd;
     if(key==="clear")input.value="";
     else if(key==="back"){
@@ -2129,6 +2144,11 @@ function openPriceCalculator(form){
     input.focus();display();
   }
   input.onkeydown=e=>{
+    if(e.key==="="&&!e.isComposing&&e.keyCode!==229&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){
+      e.preventDefault();
+      if(!e.repeat)equals();
+      return;
+    }
     if(!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^[+*/-]$/.test(e.key)){
       e.preventDefault();append(e.key);
     }
@@ -5493,9 +5513,20 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||(Boolean(source)&&op==="add"));
-    if(quickDay&&draft){
+    if(draft&&(manual||quickDay)){
       form.elements.date.title+=" · Enter로 다음 칸 이동";
-      form.elements.reference.title="Enter로 초안 저장 버튼으로 이동";
+      if(quickDay)form.elements.reference.title="Enter로 초안 저장 버튼으로 이동";
+      else form.elements.date.onkeydown=e=>{
+        if(e.key!=="Enter")return;
+        if(e.repeat){e.preventDefault();return;}
+        if(!plainEntryKey(e))return;
+        e.preventDefault();
+        const f=form.elements;
+        if(writing||!f.date.reportValidity())return;
+        const next=[f.book,f.party,f.movement,f.qty,f.price,f.tax,f.memo].find(field=>
+          field&&!field.disabled&&!field.readOnly);
+        next?.focus();
+      };
     }
     if(bookFirst&&choices.length>1){
       const kind=form.elements.kind;
