@@ -334,6 +334,7 @@ def party_info(db, data):
     party = ident(data, "party")
     row = get(db, """SELECT p.code,p.name,p.trade_side,i.revision,i.contact,a.actor,a.created_at,
         CASE WHEN a.operation='party_profile' THEN (a.payload->>'branchTrade')::boolean END AS branch_trade,
+        CASE WHEN a.operation='party_profile' THEN a.payload->>'autoCategory' END AS auto_category,
         CASE WHEN p.trade_side='sale' THEN coalesce(
           CASE WHEN a.operation='party_profile' THEN (a.payload->>'grade')::int END,1) END AS grade,
         (SELECT coalesce(sum(ar),0)::text FROM erp.ledger_activity WHERE party_id=p.id) AS ar,
@@ -379,9 +380,16 @@ def save_party_profile(db, actor, uid, data):
         raise Invalid("장부 비고는 줄바꿈을 포함해 1,000자까지 입력하세요.")
     memo = memo.strip()
     stored = dict(contact, bookMemo=memo) if memo else contact
+    category = data.get("autoCategory", "")
+    if not isinstance(category, str):
+        raise Invalid("자동범주를 선택하거나 지워 주세요.")
+    if category:
+        db.execute("SELECT pg_advisory_xact_lock(14001, 7)")
     # Serialize the cross-ledger duplicate check, never store contacts twice in the action log.
     db.execute("SELECT pg_advisory_xact_lock(14001, 20)")
     payload = {"party": str(party), "revision": revision}
+    if category:
+        payload["autoCategory"] = category
     if data.get("branchTrade") is not None:
         if type(data["branchTrade"]) is not bool:
             raise Invalid("본지사간거래 여부를 확인하세요.")
@@ -410,7 +418,16 @@ def save_party_profile(db, actor, uid, data):
         raise Invalid("장부 비고를 확인할 수 있도록 새로고침 후 다시 수정하세요.")
     if current["branch_trade"] is not None and "branchTrade" not in data:
         raise Invalid("본지사간거래 설정을 확인할 수 있도록 새로고침 후 다시 수정하세요.")
+    if current["auto_category"] and "autoCategory" not in data:
+        raise Invalid("자동범주를 확인할 수 있도록 새로고침 후 다시 수정하세요.")
+    # The book follows a category across renames. Each new voucher pins its own revision.
+    if category and category != current["auto_category"]:
+        categories, _ = slip_categories(db)
+        selected = categories.get(category)
+        if not selected or selected["retired"] or selected["kind"] != "memo":
+            raise Invalid("사용 중인 적요범주를 다시 선택하세요.")
     if (current["contact"] == contact and current["bookMemo"] == memo
+            and current["auto_category"] == (category or None)
             and current["branch_trade"] == data.get("branchTrade")
             and current["grade"] == data.get("grade", current["grade"])):
         raise Invalid("변경한 내용이 없습니다.")
@@ -1933,7 +1950,8 @@ def read(db):
     products = db.execute("SELECT id,code,name,unit FROM erp.sku ORDER BY code").fetchall()
     profiles = db.execute("""SELECT DISTINCT ON (i.party_id) i.party_id,
         CASE WHEN a.operation='party_profile' AND p.trade_side='sale' THEN (a.payload->>'grade')::int END AS grade,
-        CASE WHEN a.operation='party_profile' THEN (a.payload->>'branchTrade')::boolean END AS branch
+        CASE WHEN a.operation='party_profile' THEN (a.payload->>'branchTrade')::boolean END AS branch,
+        CASE WHEN a.operation='party_profile' THEN a.payload->>'autoCategory' END AS auto_category
         FROM erp.party_profile i JOIN erp.action a ON a.id=i.id
         JOIN erp.party p ON p.id=i.party_id
         ORDER BY i.party_id,i.revision DESC""").fetchall()
@@ -1957,6 +1975,8 @@ def read(db):
             "revisions": revisions, "privateItems": private_items, "privateBooks": private_settings,
             "partyGrades": {str(r["party_id"]): r["grade"] for r in profiles if r["grade"]},
             "partyBranches": [str(r["party_id"]) for r in profiles if r["branch"]],
+            "partyAutoCategories": {str(r["party_id"]): r["auto_category"] for r in profiles
+                                    if (c := categories.get(r["auto_category"])) and not c["retired"] and c["kind"] == "memo"},
             "slipCategories": sorted(categories.values(),key=lambda r:(r["kind"],r["name"])),
             "slipDescriptions": slip_descriptions(db),
             "gradeSettings": grade_settings(db)}

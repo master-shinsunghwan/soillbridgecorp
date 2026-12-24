@@ -67,7 +67,17 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   console.log("PASS movement column locks, optional measure and filter identity");
 }
 import {plannedTrade} from "../static/erp/desktop.js";
-import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,paymentBooks} from "../static/erp/ledger.js";
+import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,paymentBooks,bookCategoryVersion} from "../static/erp/ledger.js";
+{
+  const memo={id:"revision",category:"M",kind:"memo",name:"일반"};
+  const items=[{...memo,id:"other",category:"B",kind:"budget"},memo];
+  assert.equal(bookCategoryVersion(items,"M"),"revision");
+  assert.equal(bookCategoryVersion(items,"B"),"");
+  assert.equal(bookCategoryVersion(items,"absent"),"");
+  assert.equal(bookCategoryVersion(items,undefined),"");
+  assert.equal(bookCategoryVersion([{...memo,retired:true}],"M"),"");
+  console.log("PASS automatic category uses active memo ID across revisions and ignores same-name budget categories");
+}
 {
   const blank={sku:"",qty:"1",price:"",tax:"0",memo:""};
   const full=Array.from({length:10},(_,i)=>({...blank,sku:"sku"+i,price:"700",memo:"팬"}));

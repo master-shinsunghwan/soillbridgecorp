@@ -2442,6 +2442,59 @@ class Inventory(unittest.TestCase):
                     self.assertEqual("다온유통" in content,"다온유통" in name)
                     self.assertEqual("132,000" in content,"다온유통" in name)
 
+    def test_party_auto_category_by_book(self):
+        from workhub_ledger import party_info
+        def read(party):
+            with erp.connect() as db:
+                return party_info(db, {"party": party})
+        copied, memo, budget, updated = (str(uuid4()) for _ in range(4))
+        for side in ("sale","purchase"):
+            self.write("party", code=self.code+side, tradeSide=side, name="가상 동일 상호")
+        ids = {p["code"]: str(p["id"]) for p in self.state()["parties"]}
+        sale, purchase = (ids[(self.code+side).upper()] for side in ("sale","purchase"))
+        name = uuid4().hex[:10]
+        cat = dict(name=name, revision=0, retired=False, note="")
+        for request,kind in ((memo,"memo"), (budget,"budget")):
+            self.write("slip_category", request=request, kind=kind, **cat)
+        data = dict(party=sale, contact=read(sale)["contact"], revision=0, grade=3, branchTrade=True)
+        for invalid in [budget, [memo], True, str(uuid4())]:
+            with self.assertRaisesRegex(erp.Invalid,"범주"):
+                self.write("party_profile", **data, autoCategory=invalid)
+        key = str(uuid4())
+        self.write("party_profile", request=key, **data, autoCategory=memo)
+        self.assertTrue(self.write("party_profile", request=key, **data, autoCategory=memo)["duplicate"])
+        self.assertEqual(read(sale)["auto_category"], memo)
+        self.assertIsNone(read(purchase)["auto_category"])
+        self.assertNotIn("autoCategory", read(sale)["contact"])
+        self.assertNotIn("partyAutoCategories", self.state())
+        self.write("copy_party", request=copied, party=sale, revision=1, code=self.code+"C",
+                   name="복사 거래처", tradeSide="sale", withContact=True)
+        self.assertIsNone(read(copied)["auto_category"])
+        with self.assertRaisesRegex(erp.Invalid,"범주"):
+            self.write("party_profile", **dict(data, revision=1, grade=2))
+        original = self.entry("sale", False, party=sale, slipCategory=memo)
+        self.write("slip_category", request=updated, kind="memo", **dict(cat, name=name+"N", revision=1, category=memo))
+        self.assertEqual(self.ledger_state()["partyAutoCategories"][sale], memo)
+        with self.assertRaisesRegex(erp.Invalid,"범주"):
+            self.entry("sale", False, party=sale, slipCategory=memo)
+        newer = self.entry("sale", False, party=sale, slipCategory=updated)
+        manual = self.entry("sale", False, party=sale, slipCategory=budget)
+        blank = self.entry("sale", False, party=sale)
+        self.write("slip_category", kind="memo", **dict(cat, category=memo, revision=2, retired=True))
+        self.assertNotIn(sale,self.ledger_state()["partyAutoCategories"])
+        with self.assertRaisesRegex(erp.Invalid,"범주"):
+            self.write("party_profile", party=purchase, revision=0, contact=data["contact"], autoCategory=memo)
+        self.write("party_profile", **dict(data, revision=1, grade=2), autoCategory=memo)
+        self.write("party_profile", **dict(data, revision=2, grade=2), autoCategory="")
+        self.assertIsNone(read(sale)["auto_category"])
+        self.assertEqual(read(sale)["grade"],2)
+        self.assertTrue(read(sale)["branch_trade"])
+        entries = {str(e["id"]):e for e in self.ledger_state()["entries"]}
+        self.assertEqual(entries[original]["slip_category"]["name"],name)
+        self.assertEqual(entries[newer]["slip_category"]["name"],name+"N")
+        self.assertEqual(entries[manual]["slip_category"]["kind"],"budget")
+        self.assertFalse(entries[blank].get("slip_category"))
+
     def test_branch_trade_and_manual_proof(self):
         from workhub_ledger import party_info
         def read(party):

@@ -1578,8 +1578,14 @@ export function categoryPrefix(items,text){
   return null;
 }
 
+export function bookCategoryVersion(items,key){
+  if(!key)return "";
+  return items.find(c=>c.category===key&&c.kind==="memo"&&!c.retired)?.id||"";
+}
+
 function bindVoucherCategories(pick,items){
   const groups=items.filter(c=>!c.retired);
+  let edited=false,lastParty;
   const extra=document.createElement("div"),more=document.createElement("button");
   const row=document.createElement("div"),hint=document.createElement("small");
   row.className="categoryLookup";
@@ -1600,6 +1606,7 @@ function bindVoucherCategories(pick,items){
     hint.textContent="";
   }
   function update(ids){
+    edited=true;
     clearQuery();
     pick.value=ids[0]||"";
     extra.replaceChildren();
@@ -1661,6 +1668,12 @@ function bindVoucherCategories(pick,items){
     if(query.form.querySelector(":invalid")!==query)return;
     e.preventDefault();
     if(query.isConnected)browse();
+  };
+  return (party,key)=>{
+    if(edited||party===lastParty)return;
+    lastParty=party;
+    pick.value=bookCategoryVersion(groups,key);
+    if(!query.value)hint.textContent=pick.value?"거래처 자동범주 · 이 전표에서 변경하거나 해제할 수 있습니다.":"";
   };
 }
 
@@ -2702,6 +2715,29 @@ export function partyInfo(db,api,initial,refresh){
     body.prepend(branch);
     f.branchTrade.disabled=!editing;
     f.branchTrade.value=info.branch_trade==null?"":info.branch_trade?"yes":"no";
+    const categories=(db.finance.slipCategories||[]).filter(c=>c.kind==="memo"&&!c.retired);
+    if(categories.length||info.auto_category){
+      const line=document.createElement("label"),choice=document.createElement("select");
+      line.textContent="자동범주";
+      choice.name="autoCategory";
+      choice.add(new Option("지정 안 함",""));
+      for(const c of categories)choice.add(new Option(c.name,c.category));
+      if(info.auto_category&&!categories.some(c=>c.category===info.auto_category)){
+        const inactive=new Option("사용 중지 · 적용 안 함",info.auto_category);
+        inactive.disabled=true;
+        choice.add(inactive);
+      }
+      choice.value=info.auto_category||"";
+      choice.disabled=!editing;
+      line.append(choice);
+      branch.after(line);
+      if(editing){
+        const help=document.createElement("small");
+        help.className="wide";
+        help.textContent="이 코드로 새 매입·매출을 입력할 때 선택할 적요범주입니다. 전표마다 바꿀 수 있습니다.";
+        line.after(help);
+      }
+    }
     if(editing){
       const hint=document.createElement("small");
       hint.className="wide";
@@ -2786,6 +2822,10 @@ export function partyInfo(db,api,initial,refresh){
     const contact=Object.fromEntries(contactFields.map(([key])=>[key,f[key].value.trim()]));
     const confirmBusiness=f.confirm.checked?contact.business.replaceAll("-",""):"";
     const assignment=f.grade?{grade:Number(f.grade.value)}:{};
+    if(f.autoCategory){
+      assignment.autoCategory=f.autoCategory.value;
+      f.autoCategory.disabled=true;
+    }
     const branchTrade=f.branchTrade.value?f.branchTrade.value==="yes":null;
     f.branchTrade.disabled=true;
     if(f.grade)f.grade.disabled=true;
@@ -2798,6 +2838,12 @@ export function partyInfo(db,api,initial,refresh){
       await api({op:"party_profile",party:pick.value,actor:db.actor,request,revision:info.revision,
         contact,bookMemo:f.bookMemo.value,confirmBusiness,branchTrade,...assignment});
       const branchChanged=branchTrade!==info.branch_trade;
+      const categoryChanged=(assignment.autoCategory||"")!==(info.auto_category||"");
+      if(categoryChanged){
+        const choices=db.finance.partyAutoCategories??={};
+        if(assignment.autoCategory)choices[pick.value]=assignment.autoCategory;
+        else delete choices[pick.value];
+      }
       if(branchChanged){
         const branches=new Set(db.finance.partyBranches);
         if(branchTrade)branches.add(pick.value);
@@ -2807,10 +2853,11 @@ export function partyInfo(db,api,initial,refresh){
       if(assignment.grade&&assignment.grade!==info.grade){
         (db.finance.partyGrades??={})[pick.value]=assignment.grade;
       }
-      if(branchChanged||assignment.grade&&assignment.grade!==info.grade)refresh();
+      if(branchChanged||categoryChanged||assignment.grade&&assignment.grade!==info.grade)refresh();
       await load("거래처 정보를 저장했습니다.");
     }catch(err){
       if(f.branchTrade)f.branchTrade.disabled=false;
+      if(f.autoCategory)f.autoCategory.disabled=false;
       if(f.grade)f.grade.disabled=false;
       f.bookMemo.readOnly=false;
       status.textContent=err.message;
@@ -4451,7 +4498,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
     if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
-    if(form.elements.slipCategory)bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
+    const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
     if(copying){
       const f=form.elements;
       $("moneyTitle").textContent=(favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
@@ -4621,6 +4668,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
         const missing=!f.party.value;
+        if(manual&&applyBookCategory)applyBookCategory(f.party.value,db.finance.partyAutoCategories?.[f.party.value]);
         f.sku.disabled=charge||missing;
         f.qty.disabled=f.price.disabled=f.tax.disabled=missing;
         if(findItem){
