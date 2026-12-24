@@ -40,3 +40,17 @@ assert.equal(summarize(changed).sale.promised,0n);
 assert.equal(summarize(changed).sale.late,800n);
 assert.equal(summarize(Array(10000).fill({...trades[0],remaining:999999999999})).sale.total,9999999999990000n);
 console.log("PASS aging, separate balances, leap month, due dates, draft handling, changed promise and exact sums");
+
+{
+  const rows=[{...sale,id:"head",remaining:3960},{...sale,id:"child",remaining:1650}];
+  const due=rows.map(({id,remaining})=>({entry_id:id,planned_on:"2024-03-04",amount:remaining,remaining,pending:0}));
+  const active=()=>summarize(schedule({...db,finance:{terms,entries:rows,plans:due}})).sale.promised;
+  assert.equal(active(),5610n);
+  rows.push({...sale,id:"draft",state:"draft",remaining:null,due_plan:{amount:5610}});
+  assert.equal(active(),5610n);
+  rows[0].remaining=3000;
+  assert.equal(active(),1650n);
+  rows[1].reversal_id="cancelled";
+  assert.equal(active(),0n);
+  console.log("PASS per-line scheduled totals exclude draft proposals, changed balances and reversals");
+}

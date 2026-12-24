@@ -2555,6 +2555,7 @@ export function ledgerScopeRows(activity,entries,view,cash){
 
 export function slipShortcut(e){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&(e.code==="KeyM"||e.key?.toLowerCase()==="m"))return "due";
   if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return "pickItem";
   if(e.key==="F12"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&e.target?.type==="date")return "calendar";
   if(e.key!=="Enter")return;
@@ -2562,6 +2563,95 @@ export function slipShortcut(e){
   if(e.altKey)return "continue";
   if(e.ctrlKey)return "single";
 }
+export function dueTotal(rows){
+  let total=0n;
+  for(const {qty,price,tax} of rows){
+    if(!/^\d{1,8}$/.test(qty)||!Number(qty)||!/^\d{1,12}$/.test(price)||!Number(price)||!/^\d{1,12}$/.test(tax))return 0;
+    total+=BigInt(qty)*BigInt(price)+BigInt(tax);
+  }
+  return total<1000000000000n?Number(total):0;
+}
+
+function bindDueDraft(form,payload,batch){
+  const f=form.elements,button=$("setDuePlan"),summary=$("dueSummary");
+  const label=()=>f.kind.value==="sale"?"수금 예정":"지급 예정";
+  let context="",message="";
+  function current(){
+    if(f.paymentMethod.disabled||f.paymentMethod.value!=="credit"||!f.party.value||!f.date.value)return;
+    const rows=batch.dueRows();
+    const total=dueTotal(rows);
+    if(!total)return;
+    const key=JSON.stringify([f.kind.value,f.party.value,f.date.value,f.costType.value,
+      rows.map(r=>[r.sku,r.qty,r.price,r.tax])]);
+    return {key,total,multiple:rows.length>1};
+  }
+  function sync(){
+    const now=current();
+    if(payload.duePlan&&context!==now?.key){
+      delete payload.duePlan;
+      message="거래 조건이 바뀌어 예정 내용을 지웠습니다. 필요하면 다시 지정하세요.";
+    }
+    const plan=payload.duePlan;
+    button.hidden=f.paymentMethod.disabled||f.paymentMethod.value!=="credit";
+    button.disabled=!now;
+    button.textContent=label()+(plan?" 수정":"")+" (Ctrl+M)";
+    summary.textContent=plan?plan.planned+" · "+money(plan.amount)+"원 · "+plan.note+" (미등록)":message;
+    summary.hidden=!summary.textContent;
+  }
+  button.onclick=()=>{
+    const now=current();
+    if(!now||$("moneySubmit").disabled||$("dueDraft")?.open)return;
+    $("dueDraft")?.remove();
+    $("moneyError").textContent="";
+    const {key,total,multiple}=now,plan=payload.duePlan,today=kstDate();
+    const modal=document.createElement("dialog");
+    modal.id="dueDraft";
+    modal.className="ledgerPicker";
+    modal.setAttribute("aria-labelledby","dueTitle");
+    modal.innerHTML=`<h2 id="dueTitle">${label()}</h2>
+      <form><div class="amountBody">
+        <p>${esc(f.party.selectedOptions[0].text)}<br>${esc(f.date.value)} · ${esc(kinds[f.kind.value])} 합계 ${money(total)}원</p>
+        <label>예정일자<input name="planned" required type="date" min="${today}"></label>
+        <label>예정 금액 (원)<input name="amount" type="text" required maxlength="12" inputmode="numeric" ${multiple?"readonly":""}></label>
+        <label>예정사항<input name="note" maxlength="160" required autocomplete="off"></label>
+        <small>${multiple?"한 전표의 전액을 품목별 금액으로 나누어 같은 날에 등록합니다.":"합계 중 일부 금액도 지정할 수 있습니다."}
+          거래 확정 시 일정을 등록할지 선택합니다. 입출금이나 이체는 실행하지 않습니다.</small>
+        <div role="alert"></div></div>
+        <div class="buttons">${plan?'<button type="button" data-remove>예정 삭제</button>':""}
+          <button type="button" data-close>취소</button><button type="submit" class="primary">전표에 적용</button></div>
+      </form>`;
+    const editor=modal.querySelector("form"),fields=editor.elements,error=modal.querySelector("[role=alert]");
+    fields.planned.value=plan?.planned||today;
+    fields.amount.value=plan?.amount||total;
+    fields.note.value=plan?.note||label();
+    modal.querySelector("[data-close]").onclick=()=>modal.close();
+    if(plan)modal.querySelector("[data-remove]").onclick=()=>{
+      delete payload.duePlan;
+      message="";
+      sync();modal.close();
+    };
+    editor.onsubmit=e=>{
+      e.preventDefault();
+      const value=fields.amount.value.trim(),note=fields.note.value.trim();
+      if(!/^\d{1,12}$/.test(value)||!Number(value)||Number(value)>total||multiple&&Number(value)!==total){
+        error.textContent="전표 합계 이내의 금액을 원 단위로 입력하세요.";
+        fields.amount.focus();return;
+      }
+      if(!note){error.textContent="예정사항을 입력하세요.";fields.note.focus();return;}
+      if(!button.isConnected||current()?.key!==key){modal.close();return;}
+      payload.duePlan={planned:fields.planned.value,amount:Number(value),note};
+      context=key;
+      message="";
+      sync();modal.close();
+    };
+    modal.onclose=()=>modal.remove();
+    document.body.append(modal);
+    modal.showModal();
+    fields.planned.focus();
+  };
+  return sync;
+}
+
 // One shared editor keeps item lookup, private terms and stock selection identical on every row.
 function manualItemEditor(form,products,payload){
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
@@ -2742,7 +2832,7 @@ function manualItemEditor(form,products,payload){
     Object.assign(data,first,{extraItems,kind:f.kind.value,party:f.party.value});
     return true;
   }
-  return {update,collect};
+  return {update,collect,dueRows:()=>lines.length===1?[read()]:lines};
 }
 
 export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
@@ -3110,6 +3200,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(balance)lines.push(["미처리",money(balance.left)+"원 · 초안 "+money(balance.pending)+"원"]);
     const group=manualRows(r);
     const voucher=voucherDetails(group,r);
+    const proposed=r.due_plan||(voucher&&group[0]?.due_plan);
+    if(proposed)lines.push([settlementName(r)+" 예정 · 미등록",proposed.planned+" · "+money(proposed.amount)+"원"]);
     const settlement=settlementRows(r);
     if(settlement.length){
       lines.unshift(["전표 전체 "+settlementName(r),money(settlementTotal(settlement))+"원 · "+
@@ -3548,6 +3640,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     return paymentNames[plan.method]+" · "+(book?bookLabel(book):"장부 재확인");
   }
   function planReview(r){
+    if(r.due_plan){
+      const plan=r.due_plan,expired=plan.planned<kstDate();
+      return `<div class="planReview"><strong>${settlementName(r)} 예정　${esc(plan.planned)} · ${money(plan.amount)}원</strong>
+        <p>${esc(plan.note)}</p>
+        <label>일정 처리<select name="dueDecision" required><option value="">선택하세요</option>
+          <option value="register" ${expired?"disabled":""}>일정도 등록</option><option value="skip">일정 제외</option></select></label>
+        <small>${expired?"예정일이 지났습니다. 제외하고 확정한 뒤 새로 등록하세요.":
+          (r.voucher_ref?"각 품목 금액으로 나누어 등록합니다. ":"")+"실제 수금·지급은 별도로 처리하세요."}</small></div>`;
+    }
     if(!r.payment_plan)return "";
     return `<div class="planReview"><strong>결제 예정　${esc(planLabel(r))}</strong>
       <label class="priceCheck"><input type="checkbox" data-follow-payment checked>거래 확정 후 ${settlementName(r)} 입력창 열기</label>
@@ -3840,7 +3941,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!manual)html+=amounts;
       if(manual&&op==="add"&&!needsBook){
         html+='<section class="paymentPlan">'+methodSelect()+
-          select("planBook","결제장부",[],"")+'<small data-payment-hint aria-live="polite"></small></section>';
+          select("planBook","결제장부",[],"")+'<small data-payment-hint aria-live="polite"></small>'+
+          '<button type="button" id="setDuePlan" tabindex="-1" aria-haspopup="dialog" aria-keyshortcuts="Control+M"></button>'+
+          '<small id="dueSummary" aria-live="polite" hidden></small></section>';
       }
       if(manual)html+=reference;
       html+=slipNoteInput;
@@ -4020,6 +4123,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const periodHint=form.querySelector("[data-closed-period]");
     const partyHint=form.querySelector("[data-entry-party]");
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
+    const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch):null;
     const updateDescription=$("findDescription")?bindDescription(form,db,api):null;
     const calculate=$("calculateAmounts");
     if(calculate)calculate.onclick=()=>openManualAmounts(form);
@@ -4195,6 +4299,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       updateDescription?.();
       batch?.update();
       updatePayment?.();
+      updateDue?.();
     };
     form.oninput();
     dialog.showModal();
@@ -4215,6 +4320,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     const action=slipShortcut(e);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
+    if(action==="due"){
+      const due=$("setDuePlan");
+      if(!due||due.hidden)return;
+      e.preventDefault();
+      if(due.disabled)$("moneyError").textContent="거래처, 수량, 단가와 세액을 먼저 입력하세요.";
+      else if(!writing&&!e.repeat){$("moneyError").textContent="";due.click();}
+      return;
+    }
     e.preventDefault();
     const save=$("moneySubmit");
     if(!["draft","voucher_settlement"].includes(payload?.op)||writing||save.disabled||e.repeat)return;
@@ -4284,7 +4397,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       await api(data);
       dialog.close();
       const isDraft=["draft","voucher_settlement"].includes(data.op);
-      const next=data.op==="voucher_settlement"?"결제 초안 저장 완료 · 장부와 금액을 확인하고 전체를 확정하세요.":
+      const next=data.dueDecision==="register"?"거래 확정 및 일정 등록 완료 · 실제 입출금은 별도로 처리하세요.":
+        data.dueDecision==="skip"?"거래 확정 완료 · 일정 제외":
+        data.duePlan?"초안 저장 완료 · 거래 확정 시 수금·지급 예정 등록 여부를 선택하세요.":
+        data.op==="voucher_settlement"?"결제 초안 저장 완료 · 장부와 금액을 확인하고 전체를 확정하세요.":
         data.oneVoucher?"전표 초안 저장 완료 · "+(1+data.extraItems.length)+"개 품목을 확인하고 전표를 확정하세요.":
         data.extraItems?(1+data.extraItems.length)+"건 초안 저장 완료 · 전체 또는 선택한 전표를 확인하고 확정하세요.":
         data.op==="draft"?"초안 저장 완료 · 내용을 확인한 뒤 장부 확정을 눌러 주세요.":$("moneySubmit").textContent+" 완료";

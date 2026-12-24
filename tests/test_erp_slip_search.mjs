@@ -299,7 +299,21 @@ import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRo
     assert.doesNotMatch(slipLineTable(r,item),/data-line-unit|소계/);
   console.log("PASS voucher details separate units and sum quantity, net and tax only");
 }
-import {tradeWeekday,closedTradePeriod,slipShortcut,movementTradeDefaults,recentPriceCount} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount} from "../static/erp/ledger.js";
+{
+  const line={qty:"2",price:"1000",tax:"200"};
+  assert.equal(dueTotal([line]),2200);
+  assert.equal(dueTotal([line,{qty:"3",price:"500",tax:"150"}]),3850);
+  for(const change of [{qty:"0"},{qty:"0.1"},{price:"0"},{price:"999999999999"},{tax:""},{tax:"-1"}]){
+    assert.equal(dueTotal([line,{...line,...change}]),0);
+  }
+  assert.equal(slipShortcut({ctrlKey:true,key:"m"}),"due");
+  assert.equal(slipShortcut({ctrlKey:true,key:"ㅡ",code:"KeyM"}),"due");
+  for(const stop of [{ctrlKey:false},{shiftKey:true},{altKey:true},{isComposing:true},{metaKey:true},{defaultPrevented:true}]){
+    assert.equal(slipShortcut({ctrlKey:true,key:"m",...stop}),undefined);
+  }
+  console.log("PASS due shortcut and complete positive trade lines including tax");
+}
 {
   for(const n of [null,undefined,"0","-5","1.5","2e3","9007199254740992"])assert.equal(recentPriceCount(n),10);
   for(const n of ["1","5","30"])assert.equal(recentPriceCount(n),Number(n));

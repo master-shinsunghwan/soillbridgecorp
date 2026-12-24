@@ -126,6 +126,11 @@ def validate(db, entry):
     """Lock the original document before counting committed applications."""
     kind = entry["kind"]
     check_side(db, entry["party_id"], TARGET.get(kind,kind.removesuffix("_refund")))
+    if (kind in TRADES and entry["sku_id"] and not entry["movement_id"]
+            and not entry["balju_line"] and not entry.get("balju_link")):
+        # A connected record may arrive after a single manual draft was saved.
+        check_manual_source(db, kind, entry["party_id"], entry["sku_id"], entry["trade_date"],
+                            entry["quantity"], entry["price"], entry["tax"])
     source = validate_use(db, entry) if kind in USES else None
     if entry["movement_id"] and entry["kind"] not in ("sale", "sale_return"):
         raise Invalid("출고 및 회수 내역은 매출과 매출 반품에만 연결하세요.")
@@ -820,6 +825,8 @@ def draft(db, uid, data, receipt_group=None):
         check_order_sale(db,[entry],entry["balju_line"],entry["balju_order"])
     if entry["gross"] > MAX_AMOUNT:
         raise Invalid("전표 합계는 1조원 미만으로 입력하세요.")
+    if "duePlan" in data:
+        validate_due_plan(data["duePlan"], entry["gross"], False)
     validate(db, entry)
     manual_stock(db, entry)
     db.execute("""
@@ -1143,6 +1150,43 @@ def check_payment_book(db, method, book, when):
         raise Invalid("통장과 연결된 결제장부는 은행을 선택하세요.")
 
 
+def validate_due_plan(plan, total, multiple):
+    if not isinstance(plan, dict) or set(plan) != {"planned", "amount", "note"}:
+        raise Invalid("수금·지급 예정일, 금액, 내용을 확인하세요.")
+    amount = money(plan, "amount", 1)
+    if amount > total or (multiple and amount != total):
+        raise Invalid("예정 금액은 합계 이내로, 여러 품목 한 전표는 전액으로 지정하세요.")
+    text(plan, "note", 160)
+    try:
+        planned = date.fromisoformat(text(plan, "planned", 10))
+    except ValueError:
+        raise Invalid("예정일을 확인하세요.") from None
+    if planned.isoformat() != plan["planned"] or planned < datetime.now(KST).date():
+        raise Invalid("오늘 이후의 예정일을 지정하세요. 지난 일정은 제외하고 확정할 수 있습니다.")
+
+
+def decide_due_plan(db, uid, data, plan, rows):
+    """Register only the proposal on the locked draft, atomically with its posting."""
+    if plan is None:
+        if "dueDecision" in data:
+            raise Invalid("초안에 등록할 일정이 없습니다.")
+        return
+    if data.get("dueDecision") == "skip":
+        return
+    if data.get("dueDecision") != "register":
+        raise Invalid("초안의 수금·지급 예정 등록 여부를 선택하세요.")
+    multiple = len(rows) > 1
+    validate_due_plan(plan, sum(row["gross"] for row in rows), multiple)
+    for row in rows:
+        # Each confirmed line has its own outstanding balance. Never repeat the voucher total.
+        action = db.execute("""INSERT INTO erp.action(id,actor,operation,payload)
+            SELECT gen_random_uuid(),actor,'collection_plan',
+                   jsonb_build_object('postRequest',id,'entry',%s::uuid)
+            FROM erp.action WHERE id=%s RETURNING id""", (row["id"], uid)).fetchone()["id"]
+        save_plan(db, action, dict(plan, entry=str(row["id"]), revision=0, pending=0,
+                                   remaining=row["gross"], amount=row["gross"] if multiple else plan["amount"]))
+
+
 def validate_payment_plan(db, data):
     # This is an instruction for the next screen. It never creates cash or a bank transaction.
     plan = data["paymentPlan"]
@@ -1254,7 +1298,7 @@ def draft_items(db, uid, data, stock_allowed):
     single = data.get("oneVoucher", False)
     if (type(single) is not bool or not isinstance(items, list) or not 1 <= len(items) <= 9
             or text(data, "kind") not in TRADES
-            or data.keys() - shared - fields - {"op", "actor", "request", "reference", "extraItems", "oneVoucher"}):
+            or data.keys() - shared - fields - {"op", "actor", "request", "reference", "extraItems", "oneVoucher", "duePlan"}):
         raise Invalid("수기 상품 매입·매출만 2~10개 품목으로 입력하세요.")
     base = text(data, "reference", 61)
     common = {k: data[k] for k in shared if k in data}
@@ -1278,8 +1322,6 @@ def draft_items(db, uid, data, stock_allowed):
             total += number(line) * money(line, "price", 1) + money(line, "tax")
             if single and total > MAX_AMOUNT:
                 raise Invalid("한 전표 합계는 1조원 미만으로 입력하세요.")
-            check_manual_source(db, line["kind"], ident(line, "party"), sku, day(line),
-                                number(line), money(line, "price", 1), money(line, "tax"))
             # Keep the original request as the first draft for retry and selection.
             # Child actions retain their own private price basis and the shared internal notes.
             child = uid
@@ -1290,6 +1332,8 @@ def draft_items(db, uid, data, stock_allowed):
             draft(db, child, line)
         except Invalid as exc:
             raise Invalid(f"{index}번째 품목 · {exc}") from exc
+    if "duePlan" in data:
+        validate_due_plan(data["duePlan"], total, True)
     return {"saved": True, "count": len(items) + 1}
 
 
@@ -1330,8 +1374,6 @@ def decide_manual_items(db, uid, data, stock_allowed):
                    ([r["sku_id"] for r in rows],)).fetchall()
         for index, (row, line) in enumerate(zip(rows, lines), 1):
             try:
-                check_manual_source(db, row["kind"], row["party_id"], row["sku_id"], row["trade_date"],
-                                    row["quantity"], row["price"], row["tax"])
                 reviewed[row["id"]] = price_basis(db, row, line)
             except Invalid as exc:
                 raise Invalid(f"{index}번째 품목 · {exc}") from exc
@@ -1341,11 +1383,21 @@ def decide_manual_items(db, uid, data, stock_allowed):
                          dict(data, entry=str(row["id"])), reviewed=reviewed)
         except Invalid as exc:
             raise Invalid(f"{index}번째 품목 · {exc}") from exc
+    if op == "post":
+        decide_due_plan(db, uid, data, header["source"].get("duePlan"), rows)
     return {"saved": True, "count": len(rows)}
 
 
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    if "duePlan" in data and (op != "draft" or data.get("kind") not in ("sale", "purchase")
+            or any(k in data for k in ("paymentPlan", "paymentMethod", "book", "target", "movement",
+                                       "baljuLine", "baljuOrder", "baljuAmount", "bookingBatch", "bankRef",
+                                       "groupRequest", "manualItem", "shipped", "separateReason"))
+            or ("extraItems" in data and data.get("oneVoucher") is not True)):
+        raise Invalid("수금·지급 예정은 수기 외상 매입·매출 한 전표에만 지정하세요.")
+    if "dueDecision" in data and op != "post":
+        raise Invalid("수금·지급 예정은 거래 확정 시에만 등록할 수 있습니다.")
     if "paymentPlan" in data:
         validate_payment_plan(db, data)
     if "paymentMethod" in data and op != "voucher_settlement":
@@ -1390,12 +1442,15 @@ def apply(db, uid, data, *, stock_allowed=True):
     elif op in ("post", "reverse", "discard"):
         if "manualGroup" in data or "manualLines" in data or "manualTotal" in data:
             return decide_manual_items(db, uid, data, stock_allowed)
-        row = get(db, """SELECT e.receipt_group,e.manual_stock_id,
+        row = get(db, """SELECT e.id,e.gross,e.receipt_group,e.manual_stock_id,
+                         CASE WHEN a.operation='draft' THEN a.payload->'duePlan' END AS due_plan,
                          CASE WHEN a.operation='voucher_settlement'
                               THEN coalesce(a.payload->>'groupRequest',e.id::text) END AS settlement_group,
                          (a.operation='draft' AND a.payload->'oneVoucher'='true'::jsonb) AS single
                          FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id WHERE e.id=%s""",
                   (ident(data, "entry"),))
+        if "dueDecision" in data and not row["due_plan"]:
+            raise Invalid("초안에 등록할 일정이 없습니다.")
         if row["settlement_group"] or "settlementGroup" in data:
             return decide_settlement(db, uid, data, row["settlement_group"])
         if row["single"]:
@@ -1404,7 +1459,10 @@ def apply(db, uid, data, *, stock_allowed=True):
             raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
         group = row["receipt_group"]
         if not group:
-            return apply_single(db, uid, data)
+            result = apply_single(db, uid, data)
+            if op == "post" and row["due_plan"]:
+                decide_due_plan(db, uid, data, row["due_plan"], [row])
+            return result
         if ident(data, "group") != group:
             raise Invalid("일괄 수금 전표 전체를 확인하세요.")
         rows = db.execute("""SELECT id FROM erp.ledger_entry WHERE receipt_group=%s
@@ -1719,6 +1777,8 @@ def read(db):
                CASE WHEN a.operation='draft' THEN a.payload->'slipCategory' END AS category_version,
                CASE WHEN a.operation='draft' AND e.kind IN ('sale','purchase')
                     THEN a.payload->'paymentPlan' END AS payment_plan,
+               CASE WHEN a.operation='draft' AND e.state='draft' AND e.kind IN ('sale','purchase')
+                    THEN a.payload->'duePlan' END AS due_plan,
                CASE WHEN a.operation='voucher_settlement' THEN a.payload->>'paymentMethod' END AS payment_method,
                CASE WHEN a.operation='voucher_settlement'
                     THEN coalesce(a.payload->>'groupRequest',e.id::text) END AS settlement_group,

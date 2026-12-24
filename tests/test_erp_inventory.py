@@ -2998,6 +2998,107 @@ class Inventory(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(sum(pool.map(save,[1,2])),1)
 
+    def test_draft_due_plan_is_an_explicit_posting_choice(self):
+        from workhub_ledger import plan_history
+        today = datetime.now(erp.KST).date()
+        plan = dict(planned=today.isoformat(), amount=75000, note="일부 수금 예정")
+        sku = next(str(p["id"]) for p in self.ledger_state()["products"] if p["code"]==self.code.upper())
+        def current(key):
+            return next(e for e in self.ledger_state()["entries"] if str(e["id"])==key)
+        def history(key):
+            with erp.connect() as db:
+                return plan_history(db,{"entry": key})
+        for invalid in [None,False,{},dict(plan,amount=True),dict(plan,amount=0),dict(plan,amount=132001),
+                        dict(plan,note=" "),dict(plan,note="가"*161),dict(plan,book="other"),
+                        dict(plan,planned="2026-02-30"),dict(plan,planned=(today-timedelta(days=1)).isoformat())]:
+            with self.assertRaises(erp.Invalid):
+                self.entry("sale",False,duePlan=invalid)
+        for source in [dict(paymentPlan={}),dict(movement=self.stock),dict(bookingBatch="other"),
+                       dict(baljuLine="LINE1",baljuOrder="ORD1"),dict(extraItems=[{}]),dict(bankRef="bank")]:
+            with self.assertRaisesRegex(erp.Invalid,"수기 외상"):
+                self.entry("sale",False,duePlan=plan,**source)
+        with self.assertRaisesRegex(erp.Invalid,"수기 외상"):
+            self.entry("income",False,duePlan=plan,book=self.book())
+        key=self.entry("sale",False,duePlan=plan,sku=sku,manualStock=self.stock)
+        self.assertEqual(current(key)["due_plan"],plan)
+        self.assertFalse(history(key))
+        for invalid in [{},dict(dueDecision="yes"),dict(dueDecision="register",duePlan=plan)]:
+            with self.assertRaises(erp.Invalid):
+                self.write("post",entry=key,**invalid)
+        self.assertEqual(current(key)["state"],"draft")
+        self.quantity(100,0,0,100)
+        request=str(uuid4())
+        decision=dict(request=request,entry=key,dueDecision="register")
+        self.write("post",actor=2,**decision)
+        self.assertTrue(self.write("post",actor=2,**decision)["duplicate"])
+        self.assertIsNone(current(key)["due_plan"])
+        self.assertEqual(current(key)["remaining"],132000)
+        self.quantity(88,0,0,88)
+        self.assertEqual([(r["revision"],r["amount"],r["note"],r["actor"]) for r in history(key)],
+                         [(1,75000,plan["note"],2)])
+        self.write("reverse",entry=key,date=today.isoformat(),reason="거래 취소")
+        self.quantity(100,0,0,100)
+        self.assertIsNone(current(key)["remaining"])
+        self.assertEqual(len(history(key)),1)
+        for op in ("discard","skip"):
+            key=self.entry("purchase",False,duePlan=plan)
+            if op=="discard":
+                self.write("discard",entry=key,reason="폐기")
+            else:
+                with patch("workhub_ledger.datetime") as clock:
+                    clock.now.return_value=datetime.now(erp.KST)+timedelta(days=1)
+                    with self.assertRaisesRegex(erp.Invalid,"지난 일정"):
+                        self.write("post",entry=key,dueDecision="register")
+                self.write("post",entry=key,dueDecision="skip")
+            self.assertFalse(history(key))
+        with self.assertRaises(erp.Invalid):
+            self.write("post",entry=self.entry("sale",False),dueDecision="register")
+
+    def test_due_plan_cannot_rebill_a_linked_source(self):
+        sku=next(str(p["id"]) for p in self.ledger_state()["products"] if p["code"]==self.code.upper())
+        plan=dict(planned=datetime.now(erp.KST).date().isoformat(),amount=132000,note="검증")
+        for side in ("sale","purchase"):
+            first=self.entry(side,False,sku=sku,manualStock=self.stock,duePlan=plan)
+            source=self.entry(side,False,sku=sku,baljuOrder="SB-TRADE",baljuLine=self.code,
+                              baljuAmount=132000,separateReason="다른 경로 확인")
+            for args in [dict(manualStock=self.stock),dict(duePlan=plan),{}]:
+                with self.assertRaisesRegex(erp.Invalid,"발주모아"):
+                    self.entry(side,False,sku=sku,**args)
+            with self.assertRaisesRegex(erp.Invalid,"발주모아"):
+                self.write("post",entry=first,dueDecision="register")
+            self.assertFalse(any(str(p["entry_id"])==first for p in self.ledger_state()["plans"]))
+            self.quantity(100,0,0,100)
+            self.write("discard",entry=source)
+            self.write("post",entry=first,dueDecision="register")
+            self.assertEqual(sum(str(p["entry_id"])==first for p in self.ledger_state()["plans"]),1)
+            self.write("reverse",entry=first,reason="검증 완료",date="2026-02-01")
+            self.quantity(100,0,0,100)
+
+    def test_due_plan_voucher_allocates_each_line_once(self):
+        plan=dict(planned=datetime.now(erp.KST).date().isoformat(),amount=133100,note="납품 후 지급")
+        self.write("sku",code=self.code+"X",name="덮개",safety=0,unit="개",warehouse="본창고")
+        skus={p["code"]:str(p["id"]) for p in self.ledger_state()["products"]}
+        options=dict(sku=skus[self.code.upper()],manualStock=self.stock,oneVoucher=True,
+                     extraItems=[dict(sku=skus[self.code.upper()+"X"],qty=2,price=500,tax=100,memo="덮개")])
+        with self.assertRaisesRegex(erp.Invalid,"전액"):
+            self.entry("purchase",False,duePlan=dict(plan,amount=132000),**options)
+        head=self.entry("purchase",False,duePlan=plan,**options)
+        lines=sorted((r for r in self.ledger_state()["entries"] if r["manual_group"]==head),key=lambda r:r["serial"])
+        self.assertEqual([r["due_plan"] for r in lines],[plan,None])
+        ids=[str(r["id"]) for r in lines]
+        decision=dict(manualGroup=head,manualTotal=133100,manualLines=[dict(id=i) for i in ids])
+        def amounts():
+            return {str(r["entry_id"]):r["amount"] for r in self.ledger_state()["plans"] if str(r["entry_id"]) in ids}
+        with self.assertRaises(erp.Invalid):
+            self.write("post",**decision)
+        self.quantity(100,0,0,100)
+        self.assertEqual(amounts(),{})
+        request=str(uuid4())
+        self.write("post",request=request,dueDecision="register",**decision)
+        self.assertTrue(self.write("post",request=request,dueDecision="register",**decision)["duplicate"])
+        self.assertEqual(amounts(),{head:132000,ids[1]:1100})
+        self.quantity(112,0,0,112)
+
     def test_collection_plan_revision(self):
         from workhub_ledger import plan_history
         trade = self.entry("sale")

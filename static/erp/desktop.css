@@ -1113,11 +1113,16 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .lineAmounts #gross{margin:0}
 #moneyFields .lineAmounts button{color:var(--green)}
 #moneyFields .lineAmounts button[hidden]{display:none}
-#manualAmounts{width:min(440px,96vw)}
-#manualAmounts .amountBody{padding:16px;line-height:1.6;overflow-wrap:anywhere}
-#manualAmounts .amountBody p{margin:0 0 8px}
-#manualAmounts .amountBody label{display:grid;grid-template-columns:108px minmax(0,1fr);align-items:center;margin:12px 0}
-#manualAmounts :is(input,select){min-width:0;width:100%}
+:is(#manualAmounts,#dueDraft){width:min(440px,96vw)}
+:is(#manualAmounts,#dueDraft) .amountBody{padding:16px;line-height:1.6;overflow-wrap:anywhere}
+:is(#manualAmounts,#dueDraft) .amountBody p{margin:0 0 8px}
+:is(#manualAmounts,#dueDraft) .amountBody label{display:grid;grid-template-columns:108px minmax(0,1fr);align-items:center;margin:12px 0}
+:is(#manualAmounts,#dueDraft) :is(input,select){min-width:0;width:100%}
+#dueDraft [role=alert]{color:var(--clay);font-weight:500}
+#dueDraft form{overflow:auto}
+#setDuePlan{margin-top:5px}
+#dueSummary:not([hidden]){display:block;margin-top:6px;color:var(--green);overflow-wrap:anywhere}
+#moneyFields .planReview p{overflow-wrap:anywhere}
 #manualAmounts section{margin:12px 0;background:var(--selected);padding:12px;color:var(--green);font-variant-numeric:tabular-nums}
 #manualAmounts b{font-size:17px}
 #manualAmounts small{color:var(--muted)}
