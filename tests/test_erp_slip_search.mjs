@@ -441,7 +441,25 @@ import {tradeDateReview,reversalArchiveNotice,nextDraftFocus} from "../static/er
   assert.equal(review("sale","2026-03-01").warning,"");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,ledgerEntryDay,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+{
+  const entries=new Map([["s",{party_id:"sale"}],["p",{party_id:"purchase"}],["draft",{party_id:"sale"}]]);
+  const finance={books:[{id:"cash",balance:"-300"}],activity:[
+    {id:"p",ar_balance:"0",ap_balance:"9007199254740993"},
+    {id:"s",factor:-1,ar_balance:"12000",ap_balance:"500"},
+    {id:"s",factor:1,ar_balance:"13000",ap_balance:"500"}
+  ]};
+  assert.equal(slipBookBalance(finance,entries,"sale",false),"미수 12,000원 · 미지급 500원");
+  assert.equal(slipBookBalance(finance,entries,"purchase",false),"미수 0원 · 미지급 9,007,199,254,740,993원");
+  assert.equal(slipBookBalance(finance,entries,"new",false),"미수 0원 · 미지급 0원");
+  assert.equal(slipBookBalance(finance,entries,"cash",true),"장부 잔액 -300원");
+  assert.equal(slipBookBalance(finance,entries,"unknown",true),"");
+  assert.equal(slipBookBalance(finance,entries,"",false),"");
+  assert.equal(slipBookBalance(finance,new Map(),"sale",false),"");
+  finance.activity[1].ar_balance=null;
+  assert.equal(slipBookBalance(finance,entries,"sale",false),"");
+  console.log("PASS draft balance hint follows selected book and latest posted balances without netting or rounding");
+}
 {
   const sale={party:"S",side:"sale",start:"2026-02-01",end:"2026-02-28"};
   const purchase={...sale,party:"P",side:"purchase"};

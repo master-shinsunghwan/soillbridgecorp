@@ -371,6 +371,24 @@ const btn = (key,label,primary=false) =>
 const partyLabel = p => p.name+" · "+p.code+" · "+({sale:"매출처",purchase:"매입처"}[p.trade_side]||"기존·미분류");
 const costs = {shipping:"배송비",fee:"수수료"};
 const paymentNames={cash:"현금",bank:"은행"};
+// The API orders activity newest first and calculates running balances after
+// reversals. Read the full snapshot here, never the filtered ledger or drafts.
+export function slipBookBalance(finance,entries,id,cash){
+  if(!id)return "";
+  if(cash){
+    const balance=finance.books.find(b=>b.id===id)?.balance;
+    return balance==null?"":"장부 잔액 "+money(balance)+"원";
+  }
+  for(const row of finance.activity){
+    const entry=entries.get(row.id);
+    if(!entry)return "";
+    if(entry.party_id!==id)continue;
+    if(row.ar_balance==null||row.ap_balance==null)return "";
+    return "미수 "+money(row.ar_balance)+"원 · 미지급 "+money(row.ap_balance)+"원";
+  }
+  return "미수 0원 · 미지급 0원";
+}
+
 export function paymentBooks(books,method,date){
   return books.filter(b=>(!date||b.opening_date<=date)&&(method==="bank"||method==="cash"&&!b.feed));
 }
@@ -5601,6 +5619,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
       if(needsBook)html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
+      html+='<small data-slip-balance aria-live="polite" title="조회 시점까지 확정과 취소를 반영한 장부 금액입니다. 입력 중인 금액과 초안은 제외합니다." hidden></small>';
       if(bookFirst)html+=kindField;
       if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType">'+
         opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
@@ -5933,6 +5952,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const updatePeriod=bindPeriodCheck(op==="reverse"?r:null);
     const cashDateHint=form.querySelector("[data-cash-date]");
     const partyHint=form.querySelector("[data-entry-party]");
+    const balanceHint=form.querySelector("[data-slip-balance]");
+    let balanceId;
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch):null;
     const updateDescription=$("findDescription")?bindDescription(form,db,api):null;
@@ -5967,6 +5988,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         const label=field.value?field.selectedOptions[0].text:form.elements.costType?"거래처를 선택하면 품목과 금액을 입력할 수 있습니다.":"";
         partyHint.toggleAttribute("data-required",!field.value&&!!form.elements.costType);
         if(partyHint.textContent!==label)partyHint.textContent=label;
+      }
+      const selectedId=needsBook?form.elements.book.value:form.elements.party?.value??payload.party;
+      if(balanceId!==selectedId){
+        balanceId=selectedId;
+        const balance=slipBookBalance(db.finance,entries,selectedId,needsBook);
+        balanceHint.hidden=!balance;
+        balanceHint.textContent=balance?balance+" · 전체 기간 확정 기준":"";
       }
       const day=tradeWeekday(form.elements.date.value);
       if(weekday.textContent!==day)weekday.textContent=day;
