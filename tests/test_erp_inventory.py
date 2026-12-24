@@ -1404,6 +1404,66 @@ class Inventory(unittest.TestCase):
             self.write("post", entry=key)
         return key
 
+    def test_separate_slip_memos(self):
+        from workhub_ledger import slip_memos
+        self.assertEqual(erp.OPERATIONS["slip_memos"], "erp_finance_view")
+        self.assertEqual(erp.OPERATIONS["slip_memo"], "erp_finance_write")
+        book, key = self.book(2900), str(uuid4())
+        base = dict(party=self.part, date="2026-02-02", body=self.code+"\n통화 예정", fixed=False, revision=0)
+        initial = self.ledger_state()
+        for bad in (dict(body=" "), dict(body="가"*1001), dict(body="a\tb"), dict(body=1),
+                    dict(book=book), dict(party=book), dict(party=""), dict(fixed=1), dict(revision=True),
+                    dict(memoId=key), dict(date="2099-01-01"), dict(date="20260202"), dict(price=100),
+                    dict(slipNote="비고"), dict(baljuLine="order"), dict(manualStock=self.stock)):
+            with self.assertRaises(erp.Invalid):
+                self.write("slip_memo", **dict(base, **bad))
+        self.write("slip_memo", request=key, **base)
+        self.assertTrue(self.write("slip_memo", request=key, **base)["duplicate"])
+        cash = dict(base, book=book, fixed=True)
+        del cash["party"]
+        with self.assertRaises(erp.Invalid):
+            self.write("slip_memo", **dict(cash, date="2025-12-31"))
+        self.write("slip_memo", **cash)
+        edit = dict(base, memoId=key, revision=1, body="가"*1000, fixed=True)
+        for bad in (dict(party=str(uuid4())), dict(memoId=str(uuid4())), dict(revision=2),
+                    dict(body=base["body"], fixed=False)):
+            with self.assertRaises(erp.Invalid):
+                self.write("slip_memo", **dict(edit, **bad))
+        self.write("slip_memo", actor=2, **edit)
+        with self.assertRaises(erp.Invalid):
+            self.write("slip_memo", **dict(edit, revision=2, date="2026-02-03"))
+        with erp.connect() as db:
+            rows = [r for r in slip_memos(db) if r["party"] == self.part or r["book"] == book]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(next(r["body"] for r in rows if r["book"]), base["body"])
+        row = next(r for r in rows if r["party"])
+        self.assertEqual((row["id"], row["revision"], row["fixed"], row["body"]), (key, 2, True, "가"*1000))
+        self.assertEqual(initial, self.ledger_state())
+        self.quantity(100, 0, 0, 100)
+
+    def test_slip_memo_revision_race_and_closed_period(self):
+        report, party, _ = self.closing_setup(link=True)
+        key = str(uuid4())
+        base = dict(party=party, date="2026-02-01", body="배송 요청", fixed=False, revision=0)
+        self.write("slip_memo", request=key, **base)
+        row = self.closing_review(report)[0]
+        edit = dict(base, memoId=key, revision=1)
+
+        def update(actor):
+            try:
+                self.write("slip_memo", actor=actor, **dict(edit, body=str(actor)))
+                return True
+            except erp.Invalid:
+                return False
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(update, [1, 2])), 1)
+        self.closing_review(report, row["version"])
+        with self.assertRaisesRegex(erp.Invalid, "마감"):
+            self.write("slip_memo", **base)
+        with self.assertRaisesRegex(erp.Invalid, "마감"):
+            self.write("slip_memo", **dict(edit, revision=2, date="2026-03-15"))
+
     def test_slip_descriptions(self):
         self.assertEqual(erp.OPERATIONS["slip_description"], "erp_finance_write")
         key, name = str(uuid4()), self.code+"-포장"

@@ -968,6 +968,25 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #priceCalculator small{display:block;color:var(--muted);line-height:1.5}
 #moneyFields .memoEntry input:read-only{background:var(--selected);color:var(--green)}
 #lockDescription[aria-pressed=true]{background:var(--leaf);color:white}
+#slipMemos [hidden]{display:none!important}
+#slipMemos .memoFilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:8px}
+#slipMemos .memoFilters :is(input,select){min-width:0}
+#slipMemos .memoEdit{padding:16px;display:grid;gap:12px}
+#slipMemos .memoEdit label{margin:0;min-width:0;grid-template-columns:76px minmax(0,1fr)}
+#slipMemos .memoEdit :is(input,select,textarea){min-width:0}
+#slipMemos textarea{font:inherit;padding:10px;border:1px solid var(--control);border-radius:6px;resize:vertical;background:var(--surface)}
+#slipMemos .priceCheck{align-items:center;color:var(--green)}
+#slipMemos small{line-height:1.5;color:var(--muted)}
+#slipMemos [role=alert]{color:var(--clay)}
+#slipMemos [role=alert]:empty{display:none}
+#slipMemos .pickerList button{display:grid;gap:6px;line-height:1.45}
+#slipMemos .pickerList strong{color:var(--green)}
+#slipMemos .pickerList span{white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+@media screen and (max-width:760px){
+ #slipMemos .memoFilters :is(select,input[type=search]){grid-column:1/-1}
+ #slipMemos .memoEdit label:not(.priceCheck){grid-template-columns:minmax(0,1fr);gap:6px}
+}
+@media print{#slipMemos{display:none!important}}
 #descriptionBook [hidden]{display:none!important}
 #descriptionBook .pickerFields{gap:6px}
 #descriptionBook .descriptionCount{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 14px;line-height:1.5;color:var(--green)}
@@ -1188,7 +1207,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #manualSort .buttons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:12px}
 #manualSort .buttons button{min-width:0;padding-inline:3px}
 .slipKeys{display:block;margin-top:4px;color:var(--muted)}
-body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts])>footer #clock+span{visibility:hidden}
+body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form:not([hidden]))>footer #clock+span{visibility:hidden}
 @media (max-width:760px) and (pointer:coarse){.slipKeys{display:none}}
 .slipNote strong{white-space:pre-wrap;overflow-wrap:anywhere;max-height:7em;overflow:auto}
 @media print{#moneyFields .slipNote,#finDetail .slipNote{display:none!important}}

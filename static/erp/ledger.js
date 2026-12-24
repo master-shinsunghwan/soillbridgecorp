@@ -1582,6 +1582,166 @@ export function matchingDescriptions(rows,kind,query,includeRetired=false){
     .sort((a,b)=>Number(a.retired)-Number(b.retired)||a.name.localeCompare(b.name,"ko"));
 }
 
+function memoAccount(row){
+  return row.party?"party:"+row.party:"book:"+row.book;
+}
+
+export function matchingSlipMemos(rows,accounts,{from,to,account,query}){
+  const term=query.trim().toLowerCase();
+  return rows.filter(row=>{
+    const key=memoAccount(row);
+    return accounts.has(key)&&(!account||key===account)&&(!from||row.date>=from)&&(!to||row.date<=to)&&
+      (!term||[accounts.get(key),row.body].some(v=>v.toLowerCase().includes(term)));
+  }).sort((a,b)=>Number(b.fixed)-Number(a.fixed)||b.date.localeCompare(a.date));
+}
+
+// Book notes have no amounts, lines or journal entries. Fetch only for this internal dialog.
+export function slipMemos(db,api,view,scope=""){
+  if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_finance_view"))return;
+  const write=db.permissions.includes("erp_finance_write"),accounts=new Map();
+  if(scope!=="book")for(const p of db.parties)accounts.set("party:"+p.id,partyLabel(p));
+  if(scope!=="party")for(const b of db.finance.books)accounts.set("book:"+b.id,"입출금 · "+bookLabel(b));
+  const options=opts([...accounts]),modal=document.createElement("dialog");
+  modal.className="ledgerPicker";
+  modal.id="slipMemos";
+  modal.setAttribute("aria-labelledby","memoTitle");
+  modal.innerHTML=`<h2 id="memoTitle">거래 메모</h2>
+    <section>
+      <div class="memoFilters">
+        <input type="date" aria-label="메모 시작일" data-from><input type="date" aria-label="메모 종료일" data-to>
+        <select aria-label="조회 장부"><option value="">전체 장부</option>${options}</select>
+        <input type="search" aria-label="메모 검색" placeholder="장부명 · 거래처 코드 · 메모">
+      </div>
+      <p role="status"></p><div class="pickerList"></div>
+      <div class="buttons"><button type="button" data-close>닫기</button>
+        <button type="button" data-reload>다시 조회</button>
+        ${write?'<button type="button" class="primary" data-add>메모 추가</button>':""}</div>
+    </section>
+    <form hidden>
+      <div class="memoEdit">
+        <label>거래일자<input type="date" name="date" required max="${kstDate()}"></label>
+        <label>장부명<select name="account" required><option value="">선택</option>${options}</select></label>
+        <label class="priceCheck"><input type="checkbox" name="fixed">고정메모</label>
+        <small>고정하면 날짜가 잠기고 조회 기간 안에서 위에 표시됩니다.</small>
+        <label>메모<textarea name="body" rows="6" maxlength="1000" required></textarea></label>
+        <small>내부용 메모입니다. 잔액·재고에 반영되지 않으며 거래명세서에도 표시되지 않습니다.</small>
+        ${write?'<small class="slipKeys">Ctrl+Enter 저장　·　Shift+Esc 저장하지 않고 목록으로</small>':""}
+        <strong role="alert"></strong>
+      </div>
+      <div class="buttons"><button type="button" data-back>목록으로</button>
+        ${write?'<button type="submit" aria-keyshortcuts="Control+Enter" class="primary">저장</button>':""}</div>
+    </form>`;
+  const el=s=>modal.querySelector(s),section=el("section"),form=el("form"),f=form.elements,
+    title=el("h2"),status=el("[role=status]"),list=el(".pickerList"),error=el("[role=alert]"),
+    from=el("[data-from]"),to=el("[data-to]"),account=el("select"),search=el("input[type=search]");
+  from.value=view.from||"";
+  to.value=view.to||"";
+  if(scope&&accounts.has(scope+":"+view.scope))account.value=scope+":"+view.scope;
+  let rows=[],current,request,busy=false;
+  function draw(message=""){
+    const matches=matchingSlipMemos(rows,accounts,{from:from.value,to:to.value,account:account.value,query:search.value});
+    list.replaceChildren();
+    status.textContent=message+(from.value&&to.value&&from.value>to.value?"조회 기간을 확인하세요.":
+      matches.length?matches.length+"건 · 기간 내 고정메모 우선":"조회된 메모가 없습니다.");
+    for(const row of matches){
+      const button=document.createElement("button");
+      button.type="button";
+      button.innerHTML=`<strong>${row.fixed?"고정 · ":""}${esc(row.date)}　${esc(accounts.get(memoAccount(row)))}</strong>
+        <span>${esc(row.body)}</span>`;
+      button.onclick=()=>edit(row);
+      list.append(button);
+    }
+  }
+  for(const input of [from,to,account,search])input.oninput=()=>draw();
+  async function reload(message=""){
+    if(busy)return;
+    busy=true;
+    rows=[];
+    list.replaceChildren();
+    status.textContent=message+"조회 중…";
+    el("[data-reload]").disabled=true;
+    if(write)el("[data-add]").disabled=true;
+    try{
+      rows=await api({op:"slip_memos",actor:db.actor});
+      draw(message);
+    }catch(e){status.textContent=message+e.message;}
+    finally{
+      el("[data-reload]").disabled=busy=false;
+      if(write)el("[data-add]").disabled=!accounts.size;
+    }
+  }
+  function edit(row){
+    if(busy)return;
+    current=row;
+    request=requestKey();
+    title.textContent=write?(row?"거래 메모 수정":"거래 메모 추가"):"거래 메모 조회";
+    error.textContent="";
+    section.hidden=true;
+    form.hidden=false;
+    f.account.value=row?memoAccount(row):account.value;
+    f.date.value=row?.date||(to.value&&to.value<kstDate()?to.value:kstDate());
+    f.fixed.checked=!!row?.fixed;
+    f.body.value=row?.body||"";
+    f.account.disabled=!write||!!row;
+    f.date.disabled=!write||f.fixed.checked;
+    f.fixed.disabled=f.body.readOnly=!write;
+    (f.account.value?f.body:f.account).focus();
+  }
+  function back(){
+    title.textContent="거래 메모";
+    form.hidden=true;
+    section.hidden=false;
+    search.focus();
+  }
+  form.oninput=()=>{error.textContent="";};
+  f.fixed.onchange=()=>{f.date.disabled=f.fixed.checked;};
+  el("[data-back]").onclick=back;
+  el("[data-close]").onclick=()=>modal.close();
+  el("[data-reload]").onclick=()=>reload();
+  if(write)el("[data-add]").onclick=()=>edit(null);
+  form.onkeydown=e=>{
+    if(e.isComposing||e.keyCode===229||e.altKey||e.metaKey)return;
+    if(e.key==="Escape"&&!e.ctrlKey){
+      e.preventDefault();
+      if((!write||e.shiftKey)&&!busy&&!e.repeat)back();
+      return;
+    }
+    if(busy||e.repeat)return;
+    if(e.key==="Enter"&&e.ctrlKey&&!e.shiftKey&&write){e.preventDefault();form.requestSubmit();}
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(!write||busy||form.hidden)return;
+    if(!f.body.value.trim()){error.textContent="메모를 입력하세요.";f.body.focus();return;}
+    const [type,id]=f.account.value.split(":");
+    if(!accounts.has(f.account.value)){error.textContent="장부를 선택하세요.";return;}
+    const data={op:"slip_memo",actor:db.actor,request,[type]:id,date:f.date.value,
+      fixed:f.fixed.checked,body:f.body.value,revision:current?.revision||0};
+    if(current)data.memoId=current.id;
+    busy=true;
+    error.textContent="";
+    const controls=Array.from(f).filter(c=>!c.disabled);
+    for(const c of controls)c.disabled=true;
+    try{await api(data);}
+    catch(err){error.textContent=err.message;return;}
+    finally{
+      for(const c of controls)c.disabled=false;
+      busy=false;
+    }
+    if(from.value>data.date)from.value=data.date;
+    if(to.value&&to.value<data.date)to.value=data.date;
+    if(account.value)account.value=f.account.value;
+    search.value="";
+    back();
+    await reload("저장했습니다. ");
+  };
+  modal.oncancel=e=>{if(!form.hidden&&write)e.preventDefault();};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  reload();
+}
+
 // The library is explicitly maintained by finance staff. Selecting a phrase changes only the visible memo.
 function descriptionBook(db,api,kind,choose=null,initial=""){
   const old=$("descriptionBook");
@@ -3104,7 +3264,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
         ${btn("findDate","자료일자 찾기")}
-        ${btn("balanceCheck","잔액 계산")}${btn("categories","거래범주")}${btn("descriptions","적요 관리")}
+        ${btn("balanceCheck","잔액 계산")}${btn("categories","거래범주")}${btn("descriptions","적요 관리")}${btn("memos","거래 메모")}
         ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄")+btn("cashPeriod","기간별 출납보고"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}
         ${btn("inOutStatus","입출현황")}${btn("bookSummary",isCash()?"장부 잔액표":"거래처 현황")}${isCash()?"":btn("privateItems","전용품목대장")}${btn("discarded","폐기 초안 조회")}<small>한국 시간 · 원화 · 수기 장부</small></div>
       ${!isCash()&&canWrite()?'<div class="period">'+btn("purchase","매입")+btn("sale","매출")+
@@ -3920,6 +4080,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(op==="balanceCheck")return balanceCheck(db,api,isCash(),view.scope);
     if(op==="categories")return categoryRegister(db,api,refresh);
     if(op==="descriptions")return descriptionBook(db,api,isCash()?"expense":"sale");
+    if(op==="memos")return slipMemos(db,api,view,isCash()?"book":"party");
     if(op==="inOutStatus")return inOutStatus(db,view,isCash()?"cash":"party");
     if(op==="printLedger"&&!isCash())return printLedger();
     if(op==="cashPeriod"&&isCash())return periodCashReport(db,view,view.scope||"");

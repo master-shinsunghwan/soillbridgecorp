@@ -676,6 +676,57 @@ def save_private_item(db, uid, data):
         (uid, party, side, sku, version+1, alias, qty, price, active))
 
 
+def slip_memos(db, data=None, *, skip=None, target=None):
+    """Read standalone book notes on demand, outside every transaction and export view."""
+    return db.execute("""SELECT DISTINCT ON (id) * FROM (
+            SELECT coalesce(payload->>'memoId',id::text) AS id,
+                   payload->>'party' AS party, payload->>'book' AS book,
+                   payload->>'date' AS date, payload->>'body' AS body,
+                   (payload->>'fixed')::boolean AS fixed, (payload->>'revision')::int+1 AS revision
+            FROM erp.action WHERE operation='slip_memo' AND (%s::uuid IS NULL OR id<>%s)
+        ) versions WHERE (%s::text IS NULL OR id=%s) ORDER BY id,revision DESC""",
+        (skip, skip, target, target)).fetchall()
+
+
+def save_slip_memo(db, uid, data):
+    revision = number(data, "revision", 0)
+    when = day(data)
+    body, fixed = data.get("body"), data.get("fixed")
+    if (data.keys() - {"request", "op", "actor", "party", "book", "date", "body", "fixed", "revision", "memoId"}
+            or ("party" in data) == ("book" in data) or bool(revision) != ("memoId" in data)
+            or when.isoformat() != data["date"] or type(fixed) is not bool):
+        raise Invalid("메모의 거래일자와 장부를 확인하세요.")
+    if (not isinstance(body, str) or not body.strip() or len(body) > 1000
+            or any(ord(c) < 32 and c != "\n" for c in body)):
+        raise Invalid("메모는 줄바꿈을 포함해 1,000자 이내로 입력하세요.")
+    field = "party" if "party" in data else "book"
+    account = ident(data, field)
+    if str(account) != data[field]:
+        raise Invalid("장부를 다시 선택하세요.")
+    dates = {when}
+    if revision:
+        key = str(ident(data, "memoId"))
+        rows = slip_memos(db, skip=uid, target=key)
+        if not rows or key != data["memoId"] or rows[0]["revision"] != revision:
+            raise Invalid("메모가 변경되었습니다. 목록을 다시 조회한 뒤 수정하세요.")
+        old = rows[0]
+        if old[field] != data[field] or (old["fixed"] and fixed and old["date"] != data["date"]):
+            raise Invalid("등록된 장부나 고정된 날짜를 변경할 수 없습니다.")
+        if all(old[k] == data[k] for k in ("date", "body", "fixed")):
+            raise Invalid("변경한 내용이 없습니다.")
+        dates.add(date.fromisoformat(old["date"]))
+    if field == "party":
+        get(db, "SELECT id FROM erp.party WHERE id=%s", (account,))
+        for stamp in dates:
+            for side in TRADES:
+                check_date(db, {"kind": side, "party_id": account}, stamp)
+    else:
+        book = get(db, "SELECT opening_date FROM erp.cash_book WHERE id=%s", (account,))
+        if when < book["opening_date"]:
+            raise Invalid("장부 기초 기준일 이전에는 메모를 등록할 수 없습니다.")
+    return {"saved": True}
+
+
 def slip_descriptions(db, skip=None):
     """Only explicitly registered phrases. Never derive options from voucher text."""
     return db.execute("""SELECT DISTINCT ON (template) * FROM (
@@ -1429,6 +1480,8 @@ def apply(db, uid, data, *, stock_allowed=True):
         validate_slip_category(db, uid, data)
     elif op == "slip_description":
         return save_slip_description(db, uid, data)
+    elif op == "slip_memo":
+        return save_slip_memo(db, uid, data)
     elif op == "book_profile":
         validate_book_profile(db, uid, data)
     elif op == "collection_plan":

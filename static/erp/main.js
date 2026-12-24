@@ -1,5 +1,5 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefaults} from "./ledger.js";
+import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefaults,slipMemos} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
@@ -472,6 +472,7 @@ function draw(){
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
     {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
       enterTrade:(kind,id)=>ledger.openJournal(db,kind,id),
+      openMemos:()=>slipMemos(db,api,v),
       readParty:party=>api({op:"party_info",actor:db.actor,party})});
   $("search").value=v.query;
   if(inFinance()){

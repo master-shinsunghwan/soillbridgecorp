@@ -13,11 +13,12 @@ STOCK_READ = {"stock_live", "stock_reports", "stock_xlsx", "transfer_xlsx", "mov
               "order_report", "order_xlsx", "order_slip_report", "order_slip_xlsx", "order_history",
               "opening_history", "opening_list", "stock_recalculate", "warehouse_list", "warehouse_contacts",
               "warehouse_report", "warehouse_xlsx"}
-LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info", "ledger_phones", "ledger_addresses"}
+LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info", "ledger_phones", "ledger_addresses",
+               "slip_memos"}
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "copy_private","renew_items",
            "link_balju", "unlink_balju", "receipt_group", "voucher_settlement", "payment_terms", "collection_plan", "copy_slips",
            "private_item", "private_book", "item_profile", "party_profile", "copy_party", "book_profile", "grade_settings",
-           "slip_category", "slip_description"}
+           "slip_category", "slip_description", "slip_memo"}
 OPERATIONS = {
     **dict.fromkeys(LEDGER_READ, "erp_finance_view"),
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
@@ -219,7 +220,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op not in OPERATIONS or op in DOCUMENT_READ or op in STOCK_READ or op in LEDGER_READ or op in (
             "closing_history","reopen_period","bank_feed","bank_batch"):
         raise Invalid("지원하지 않는 업무입니다.")
-    if op in ("draft","post","reverse","voucher_settlement","link_balju","unlink_balju","return","party","copy_party","copy_slips","copy_private","renew_items"):
+    if op in ("draft","post","reverse","voucher_settlement","link_balju","unlink_balju","return","party","copy_party","copy_slips","copy_private","renew_items","slip_memo"):
         from workhub_closing import serialize
         serialize(db)
     uid = ident(data, "request")
@@ -251,6 +252,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         db.execute("SELECT pg_advisory_xact_lock(14001, 7)")
     if op == "slip_description":
         db.execute("SELECT pg_advisory_xact_lock(14001, 11)")
+    if op == "slip_memo" and "memoId" in data:
+        db.execute("SELECT pg_advisory_xact_lock(17003,hashtext(%s))", (str(ident(data, "memoId")),))
     if op in ("private_book", "private_item", "copy_private","renew_items") or (
             op == "draft" and ("privateBasis" in data or "extraItems" in data)):
         db.execute("SELECT pg_advisory_xact_lock(14001, 5)")
@@ -580,6 +583,7 @@ def handle(handler, user, post=False):
                 with connect() as db:
                     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                     result = {"plan_history": workhub_ledger.plan_history,
+                              "slip_memos": workhub_ledger.slip_memos,
                               "party_info": workhub_ledger.party_info,
                               "ledger_phones": workhub_ledger.ledger_phones,
                               "ledger_addresses": workhub_ledger.ledger_addresses,

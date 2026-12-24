@@ -312,6 +312,26 @@ import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRo
     assert.doesNotMatch(slipLineTable(r,item),/data-line-unit|소계/);
   console.log("PASS voucher details separate units and sum quantity, net and tax only");
 }
+import {matchingSlipMemos} from "../static/erp/ledger.js";
+{
+  const accounts=new Map([["party:p","같은 상호 · S-01 · 매출처"],["party:q","같은 상호 · P-01 · 매입처"],["book:p","입출금 · 현금"]]);
+  const rows=[
+    {date:"2026-12-24",party:"p",body:"매출",fixed:false},
+    {date:"2026-12-23",party:"q",body:"매입",fixed:true},
+    {date:"2026-12-22",book:"p",body:"입출금\n내부용",fixed:false},
+    {date:"2026-12-24",party:"other",body:"장부 외",fixed:true}
+  ];
+  const found=options=>matchingSlipMemos(rows,accounts,{query:"",...options}).map(r=>r.body);
+  assert.deepEqual(found(),["매입","매출","입출금\n내부용"]);
+  assert.deepEqual(found({query:" s-01 "}),["매출"]);
+  assert.deepEqual(found({query:"내부용"}),["입출금\n내부용"]);
+  assert.deepEqual(found({account:"party:p"}),["매출"]);
+  assert.deepEqual(found({from:"2026-12-24"}),["매출"]);
+  assert.deepEqual(found({to:"2026-12-23",query:"같은 상호"}),["매입"]);
+  assert.deepEqual(found({from:"2026-12-24",to:"2026-12-23"}),[]);
+  assert.equal(rows[0].body,"매출");
+  console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
+}
 import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount} from "../static/erp/ledger.js";
 {
   const line={qty:"2",price:"1000",tax:"200"};

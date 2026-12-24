@@ -2720,7 +2720,7 @@ export function orderDayRows(rows,order){
   });
 }
 
-export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,enterTrade}={}){
+export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,enterTrade,openMemos}={}){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
@@ -2747,13 +2747,14 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       <button type="button" data-kind="sale_return" title="매출 반품 · 원전표 선택">반입</button>
       <button type="button" data-kind="purchase_return" title="매입 반품 · 원전표 선택">반출</button>
     </div>`:""}
-    <button data-slip-find>전표 검색</button><button data-book-favorites>장부 즐겨찾기</button><button id="dayLines" aria-controls="dayList"></button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button>
+    <button data-slip-find>전표 검색</button><button id="dayMemos" aria-haspopup="dialog">거래 메모</button><button data-book-favorites>장부 즐겨찾기</button><button id="dayLines" aria-controls="dayList"></button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button>
     <button id="dayChart" title="전체 확정 전표 집계 (Ctrl+G)" aria-keyshortcuts="Control+G">매입 매출 집계</button>
     <button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
     <button id="dayArrange" aria-keyshortcuts="Control+Backspace" disabled>일자별 출력순서</button>
     ${db.permissions.includes("erp_finance_write")?'<button id="dayStatement" disabled>거래명세서</button><button id="dayCopy" disabled>선택 복사</button>':""}</div>
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
+  $("dayMemos").onclick=openMemos;
   if($("dayEntry"))$("dayEntry").onclick=e=>{
     const button=e.target.closest("button[data-kind]");
     if(button)enterTrade(button.dataset.kind);
