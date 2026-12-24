@@ -1349,7 +1349,34 @@ import {voucherProducts,privateItemOrder,privateItemDefaults,privateBatchQuotes,
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
-import {gradeReference,manualItemReference} from "../static/erp/ledger.js";
+import {gradeReference,manualItemReference,batchItemReference} from "../static/erp/ledger.js";
+import {batchReferenceValues} from "../static/erp/desktop.js";
+{
+  const profile={code:"K",purchase_price:1500,quantity:3,grades:[{price:1000,qty:1},{price:2300,qty:5}]};
+  const db={permissions:["erp_view"],parties:[{id:"P",trade_side:"purchase"},{id:"S",trade_side:"sale"}],
+    finance:{products:[{id:"k",code:"K",unit:"개"}],partyGrades:{S:2}},itemProfiles:[profile]};
+  const ref=(party_id="S",kind="sale")=>batchItemReference(db,{party_id,kind,sku_id:"k"});
+  const row={qty:"1",price:""};
+  assert.deepEqual(batchReferenceValues(row,ref()),{qty:"5",price:"2300"});
+  assert.deepEqual(batchReferenceValues(row,ref("P","purchase")),{qty:"3",price:"1500"});
+  assert.equal(ref("P"),null);
+  assert.equal(ref("S","sale_return"),null);
+  for(const edit of [{edited:true},{qty:"6"},{price:"50"},{qty:""}]){
+    assert.equal(batchReferenceValues({...row,...edit},ref()),null);
+  }
+  db.finance.privateItems=[{party_id:"S",side:"sale",sku_id:"k",active:true}];
+  assert.equal(ref(),null);
+  assert.equal(ref("P","purchase").price,1500);
+  db.finance.privateItems[0].suspended=true;
+  assert.equal(ref().qty,5);
+  for(const entry of [{price:0,qty:2},{price:450,qty:null},{qty:2,price:null},{qty:2,price:5e11}]){
+    profile.grades[1]=entry;
+    assert.equal(batchReferenceValues(row,ref()),null);
+  }
+  db.permissions=[];
+  assert.equal(ref("P","purchase"),null);
+  console.log("PASS bulk references pair catalog or matching sales grade only on untouched rows without private prices");
+}
 {
   const item={id:"p",code:"P",unit:"개"};
   const profile={code:"P",purchase_price:1500,quantity:3,grades:[{price:1000,qty:4},{price:2300,qty:5}]};

@@ -1331,7 +1331,9 @@ export function voucherProducts(db,kind,partyId){
     if(p?.alias)labels.push("별칭 "+p.alias);
     if(p?.brand)labels.push("브랜드 "+p.brand);
     if(p?.quantity!=null)labels.push("표준수량 "+money(p.quantity)+unit);
-    const price=kind==="purchase"?p?.purchase_price:p?.grades?.[grade-1]?.price;
+    const rank=kind==="sale"?p?.grades?.[grade-1]:null;
+    if(rank?.qty!=null)labels.push(gradeLabel(db.finance,grade)+" 수량 "+money(rank.qty)+unit);
+    const price=kind==="purchase"?p?.purchase_price:rank?.price;
     if(price!=null)labels.push((kind==="purchase"?"매입단가":gradeLabel(db.finance,grade)+" 매출단가")+" "+money(price)+"원");
     const inventory=locations?.map(s=>s.warehouse+" · 현재고 "+money(s.actual)+" · 판매가능 "+money(s.available)+unit)||[];
     return [id,code+" · "+name+" ("+unit+")",fields,{labels,inventory}];
@@ -1645,6 +1647,13 @@ export function manualItemReference(db,{party_id,sku_id,kind}){
   if(!Number.isSafeInteger(ref.price)||ref.price<1||ref.price>999999999999)return {label,warning:"단가 확인 필요"};
   const qty=Number.isInteger(ref.qty)&&ref.qty>0&&ref.qty<=99999999?ref.qty:null;
   return {...ref,qty};
+}
+
+// A private quote must be selected through its own picker so its ID survives validation.
+export function batchItemReference(db,scope){
+  if(privateQuote(db.finance.privateItems,scope))return null;
+  const ref=manualItemReference(db,scope);
+  return ref?.qty&&ref.price?ref:null;
 }
 
 export function privateItemOrder(products,brands,stock,field="code"){
@@ -4264,10 +4273,11 @@ function manualItemEditor(form,products,payload,db,terms){
       if(!bulk.isConnected||!form.closest("dialog[open]")||save.disabled||f.costType.value||
           party!==f.party.value||kind!==f.kind.value||!ids.length||ids.length>room.limit||
           new Set(ids).size!==ids.length||ids.some(id=>room.existing.has(id)||!products.has(id)))return;
-      const added=selected.map(({sku,qty,price,privateBasis})=>{
+      const added=selected.map(({sku,qty,price,privateBasis,catalogTerms})=>{
         const memo=itemDescription("",null,false,db.finance.products.find(p=>p.id===sku)?.name);
+        const applied=privateBasis?{qty,price}:catalogTerms;
         return {sku,memo,autoMemo:memo,qty,price,tax:"",
-          ...(privateBasis?{privateBasis,appliedTerms:{sku,party,kind,qty,price}}:{})};
+          ...(privateBasis?{privateBasis}:{}),...(applied?{appliedTerms:{sku,party,kind,...applied}}:{})};
       });
       // Fill an empty slot in place, otherwise leave all earlier lines untouched.
       const index=room.replace?current:lines.length;
@@ -4279,7 +4289,10 @@ function manualItemEditor(form,products,payload,db,terms){
       const options=voucherProducts(db,kind,party).filter(([id])=>!room.existing.has(id));
       if(!options.length){$("moneyError").textContent="추가할 수 있는 다른 품목이 없습니다.";return;}
       const traded=tradedProductScope(db.finance,kind,party);
-      findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{initialQuery,batchLimit:Math.min(room.limit,options.length)});
+      findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{
+        initialQuery,batchLimit:Math.min(room.limit,options.length),
+        batchReference:sku_id=>batchItemReference(db,{party_id:party,kind,sku_id})
+      });
     }
     const quotes=privateBatchQuotes(db.finance,party,kind,room.existing).filter(row=>products.has(row.sku_id));
     if(!quotes.length)return all();

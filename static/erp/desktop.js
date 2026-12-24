@@ -2296,7 +2296,13 @@ export function bulkItemError({qty,price}){
   return "";
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",favoritesOnly=false,batchLimit=0}={}){
+export function batchReferenceValues(line,ref){
+  if(!ref||line.edited||line.qty!=="1"||line.price!=="")return null;
+  const values={qty:String(ref.qty),price:String(ref.price)};
+  return !values.price||bulkItemError(values)?null:values;
+}
+
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",favoritesOnly=false,batchLimit=0,batchReference}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -2306,6 +2312,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const bulk=item&&!search&&batchLimit>0;
   const picks=new Map();
   let selectedOnly=false;
+  const bulkHint=`최대 ${batchLimit}개 선택 · 선택목록에서 수량과 단가를 입력할 수 있습니다. 등록 후 세액과 재고 반영 여부를 확인하세요.`;
   const blocking=search?"dialog[open]:not(#slipSearch)":
     fileParty?"dialog[open]:not(#moneyDialog):not(#baljuDialog)":
     item||field?"dialog[open]:not(#moneyDialog)":"dialog[open]";
@@ -2324,6 +2331,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     ${bulk?'<button type="button" class="primary" data-register disabled>등록</button>':""}</div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
   const selectedButton=modal.querySelector("[data-selected]"),register=modal.querySelector("[data-register]");
+  let fillCatalog;
   if(combined)input.placeholder="장부명 · 장부번호 · 거래처 코드";
   if(combined||item)input.value=initialQuery;
   const mode=searchMode(actor,show);
@@ -2351,8 +2359,26 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(bulk){
       const note=document.createElement("small");
       note.className="skuNote bulkNote";
-      note.textContent=`최대 ${batchLimit}개 선택 · 선택목록에서 수량과 단가를 입력할 수 있습니다. 등록 후 세액과 재고 반영 여부를 확인하세요.`;
+      note.textContent=bulkHint;
       list.before(note);
+      if(batchReference){
+        fillCatalog=document.createElement("button");
+        fillCatalog.type="button";
+        fillCatalog.dataset.fillCatalog="";
+        fillCatalog.onclick=()=>{
+          let filled=0;
+          for(const line of picks.values()){
+            const values=batchReferenceValues(line,line.reference);
+            if(!values)continue;
+            Object.assign(line,values,{catalogTerms:values});
+            filled++;
+          }
+          show();
+          modal.querySelector("[role=status]").textContent=`기준 수량·단가 ${filled}개 적용 · 나머지 ${picks.size-filled}개 유지 · 등록 후 세액을 확인하세요.`;
+          list.querySelector('[data-value="qty"]')?.focus();
+        };
+        note.before(fillCatalog);
+      }
     }
     if(traded?.ids){
       const toggle=document.createElement("button");
@@ -2390,7 +2416,19 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     modal.querySelector("[role=status]").textContent=picks.size?
       `선택한 순서 · ${picks.size}개　품목명을 누르면 선택이 해제됩니다.`:"선택한 품목이 없습니다.";
   }
+  function syncCatalog(){
+    if(!fillCatalog)return;
+    const ready=selectedOnly?[...picks.values()].filter(line=>batchReferenceValues(line,line.reference)):[];
+    fillCatalog.hidden=!ready.length;
+    if(ready.length)fillCatalog.textContent=ready[0].reference.label+" 기준 수량·단가 채우기 ("+ready.length+"개)";
+    const hint=!selectedOnly?bulkHint:ready.length?
+      "직접 편집한 품목과 전용가격이 있는 품목은 건너뜁니다.":
+      "단가를 비워 두면 등록 후 입력할 수 있습니다. 세액과 재고 반영 여부도 확인하세요.";
+    const note=modal.querySelector(".bulkNote");
+    if(note.textContent!==hint)note.textContent=hint;
+  }
   function syncPicks(){
+    syncCatalog();
     selectedButton.textContent=selectedOnly?"검색 결과":`선택목록 (${picks.size})`;
     register.disabled=!picks.size;
     register.textContent=picks.size?`${picks.size}개 등록`:"등록";
@@ -2438,15 +2476,22 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const field=e.target.dataset.value;
       if(!field)return;
       const id=e.target.closest(".skuChoice").querySelector("[data-id]").dataset.id;
-      picks.get(id)[field]=e.target.value;
-      if(e.target.hasAttribute("aria-invalid")&&bulkItemError(picks.get(id))!==field){
+      const line=picks.get(id);
+      line[field]=e.target.value;
+      if(!line.edited){
+        line.edited=true;
+        syncCatalog();
+      }
+      if(line.catalogTerms)delete line.catalogTerms[field];
+      if(e.target.hasAttribute("aria-invalid")&&bulkItemError(line)!==field){
         e.target.removeAttribute("aria-invalid");
         showPickCount();
       }
     };
     register.onclick=()=>{
       if(!picks.size||!modal.open)return;
-      const lines=[...picks].map(([sku,{qty,price}])=>({sku,qty,price}));
+      const lines=[...picks].map(([sku,{qty,price,catalogTerms}])=>({sku,qty,price,
+        ...(catalogTerms&&Object.keys(catalogTerms).length?{catalogTerms}:{})}));
       for(const [i,line] of lines.entries()){
         const field=bulkItemError(line);
         if(!field)continue;
@@ -2494,7 +2539,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
           modal.querySelector("[role=status]").textContent=`최대 ${batchLimit}개까지 선택할 수 있습니다. 기존 선택을 해제하세요.`;
           return;
         }
-        picks.set(id,{option,qty:"1",price:""});
+        picks.set(id,{option,qty:"1",price:"",reference:batchReference?.(id)});
       }
       if(selectedOnly){
         const index=[...list.querySelectorAll("[data-id]")].indexOf(b);

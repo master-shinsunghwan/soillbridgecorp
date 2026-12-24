@@ -1126,6 +1126,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #itemPicker .skuNote{display:block;padding:7px 12px;color:var(--muted);line-height:1.5}
 #itemPicker.bulkPicker [hidden]{display:none}
 #itemPicker.bulkPicker .bulkNote{padding-top:4px;color:var(--green)}
+#itemPicker.bulkPicker [data-fill-catalog]{margin:4px 12px;max-width:calc(100% - 24px);color:var(--green);border-color:var(--green);white-space:normal;overflow-wrap:anywhere}
 #itemPicker .bulkValues{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:12px;padding:8px 12px 12px}
 #itemPicker .bulkValues label{display:grid;gap:4px;margin:0;min-width:0;font-size:13px}
 #itemPicker .bulkValues input{min-width:0;width:100%;text-align:right;font-variant-numeric:tabular-nums}
