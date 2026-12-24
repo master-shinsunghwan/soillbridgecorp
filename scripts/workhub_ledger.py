@@ -1083,8 +1083,59 @@ def receipt_group(db, uid, data):
         draft(db, uid if i == 1 else child_action(db, uid), row, uid)
 
 
+def draft_items(db, uid, data, stock_allowed):
+    """Save ordinary manual lines atomically. Each remains an independently confirmable draft."""
+    from psycopg.types.json import Jsonb
+
+    items = data["extraItems"]
+    shared = {"kind", "date", "party", "slipCategory", "slipNote"}
+    fields = {"sku", "qty", "price", "tax", "memo", "manualStock", "privateBasis"}
+    if (not isinstance(items, list) or not 1 <= len(items) <= 9
+            or text(data, "kind") not in TRADES
+            or data.keys() - shared - fields - {"op", "actor", "request", "reference", "extraItems"}):
+        raise Invalid("수기 상품 매입·매출만 2~10개 품목으로 입력하세요.")
+    base = text(data, "reference", 61)
+    common = {k: data[k] for k in shared if k in data}
+    first = {k: data[k] for k in fields if k in data}
+    seen = set()
+    for index, item in enumerate([first, *items], 1):
+        try:
+            if not isinstance(item, dict) or item.keys() - fields:
+                raise Invalid("수기 상품 정보만 입력하세요.")
+            if not stock_allowed and item.get("manualStock"):
+                raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
+            sku = ident(item, "sku")
+            get(db, "SELECT id FROM erp.sku WHERE id=%s", (sku,))
+            warehouse = ident(item, "manualStock") if item.get("manualStock") else None
+            if (sku, warehouse) in seen:
+                raise Invalid("같은 품목과 재고 처리 방식이 중복됩니다. 수량을 확인하세요.")
+            seen.add((sku, warehouse))
+            ref = base if index == 1 else f"{base}-{index:02}"
+            line = dict(common, **item, reference=ref)
+            if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND party_id=%s AND sku_id=%s
+                    AND trade_date=%s AND quantity=%s AND price=%s AND tax=%s
+                    AND (balju_line IS NOT NULL OR balju_link IS NOT NULL OR movement_id IS NOT NULL)
+                    AND state<>'discarded' AND reversal_id IS NULL LIMIT 1""",
+                    (line["kind"], ident(line, "party"), sku, day(line), number(line),
+                     money(line, "price", 1), money(line, "tax"))).fetchone():
+                raise Invalid("발주모아·물류 연결 거래와 일치합니다. 기존 전표를 먼저 확인하세요.")
+            # Keep the original request as the first draft for retry and selection.
+            # Child actions retain their own private price basis and the shared internal notes.
+            child = uid
+            if index > 1:
+                child = db.execute("""INSERT INTO erp.action(id,actor,operation,payload)
+                    SELECT gen_random_uuid(),actor,operation,%s FROM erp.action WHERE id=%s RETURNING id""",
+                    (Jsonb(dict(line, groupRequest=str(uid), manualItem=index)), uid)).fetchone()["id"]
+            draft(db, child, line)
+        except Invalid as exc:
+            raise Invalid(f"{index}번째 품목 · {exc}") from exc
+    return {"saved": True, "count": len(items) + 1}
+
+
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    if op == "draft" and "extraItems" in data:
+        return draft_items(db, uid, data, stock_allowed)
     if not stock_allowed and op == "draft" and data.get("manualStock"):
         raise Invalid("재고 반영에는 재고 관리 권한이 필요합니다.")
     if op == "copy_slips":
@@ -1432,6 +1483,9 @@ def read(db):
                CASE WHEN a.operation='draft' THEN a.payload->>'slipNote' END AS slip_note,
                CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
                CASE WHEN a.operation='draft' THEN a.payload->'slipCategory' END AS category_version,
+               CASE WHEN a.operation='draft' AND a.payload ? 'extraItems' THEN a.id::text
+                    WHEN a.operation='draft' AND NOT (a.payload ? 'op') AND a.payload ? 'manualItem'
+                    THEN a.payload->>'groupRequest' END AS manual_group,
                a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,
                row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id) AS price_order
         FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id

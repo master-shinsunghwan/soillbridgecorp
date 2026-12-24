@@ -1461,6 +1461,69 @@ class Inventory(unittest.TestCase):
         self.write("slip_category",**dict(data,revision=3))
         self.quantity(100,0,0,100)
 
+    def test_manual_product_batch(self):
+        self.write("sku", code=self.code+"B", name="뚜껑", unit="개", warehouse="본창고", safety=0)
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        sku, lid = skus[self.code.upper()], skus[self.code.upper()+"B"]
+        key, category, basis = (str(uuid4()) for _ in range(3))
+        self.write("slip_category", request=category, revision=0, kind="memo", name=self.code, note="", retired=False)
+        self.write("private_item", request=basis, party=self.part, side="sale", sku=sku,
+                   revision=0, alias="전용 팬", qty=2, price=1000, active=True)
+        extra = dict(sku=sku, price=1000, qty=2, tax=200, memo="팬", manualStock=self.stock, privateBasis=basis)
+        data = dict(request=key, kind="sale", sku=lid, price=500, qty=3, tax=150, memo="뚜껑",
+                    party=self.part, date="2026-02-01", reference=key, slipNote="내부 검토", slipCategory=category,
+                    extraItems=[extra])
+        def rows():
+            return sorted((r for r in self.ledger_state()["entries"] if r["reference"].startswith(key)),
+                          key=lambda r: r["reference"])
+        with self.assertRaisesRegex(erp.Invalid, "재고 관리 권한"), erp.connect() as db:
+            erp.mutate(db, 1, dict(data, op="draft"), stock_allowed=False)
+        for invalid in ([], None, [extra]*10, [None], [dict(extra, sku=lid)], [dict(extra, tax=-1)],
+                        [dict(extra, qty=3)], [dict(extra, manualStock=str(uuid4()))],
+                        [dict(extra, party=self.part)], [dict(extra, baljuLine=self.code)],
+                        [dict(extra, movement=str(uuid4()))], [extra,extra]):
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", **dict(data, extraItems=invalid))
+        for invalid in (dict(kind="sale_return"), dict(baljuOrder=self.code), dict(costType="shipping"),
+                        dict(reference="A"*62), dict(sku=""), dict(kind="receipt")):
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", **dict(data, **invalid))
+        self.assertEqual(rows(), [])
+        self.assertEqual(self.write("draft", **data)["count"], 2)
+        self.assertTrue(self.write("draft", **data)["duplicate"])
+        with self.assertRaises(erp.Invalid):
+            self.write("draft", **dict(data, extraItems=[dict(extra, tax=0)]))
+        a, b = rows()
+        self.assertEqual((str(a["id"]), a["reference"], b["reference"]), (key, key, key+"-02"))
+        self.assertEqual((a["memo"], b["memo"], a["gross"]+b["gross"]), ("뚜껑", "팬", 3850))
+        self.assertEqual((a["private_basis"], b["private_basis"]), (None, basis))
+        for row in (a, b):
+            self.assertEqual(row["manual_group"], key)
+            self.assertEqual((row["state"],row["slip_note"],row["slip_category"]["category"]),
+                             ("draft", "내부 검토", category))
+        self.quantity(100,0,0,100)
+        self.write("post", entry=key)
+        self.quantity(100,0,0,100)
+        self.assertEqual(rows()[1]["state"], "draft")
+        child = str(b["id"])
+        self.write("post", entry=child)
+        with self.assertRaises(erp.Invalid):
+            self.write("post", entry=child)
+        self.quantity(98,0,0,98)
+        self.entry("sale_return", target=child, price=1000, qty=1, tax=100, manualStock=self.stock)
+        self.quantity(99,0,0,98)
+        forged = self.entry("sale", False, groupRequest=key, manualItem=3, sku=sku)
+        self.assertIsNone(next(e for e in self.ledger_state()["entries"] if str(e["id"])==forged)["manual_group"])
+
+    def test_manual_product_batch_linked_duplicate(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"]==self.code.upper()))
+        self.entry("purchase", False, sku=sku, baljuOrder="TEST", baljuLine=self.code, baljuAmount=132000)
+        extra = dict(sku=sku, qty=12, price=10000, tax=12000, memo="연동", manualStock=self.stock)
+        with self.assertRaisesRegex(erp.Invalid, "2번째 품목 · 발주모아"):
+            self.entry("purchase", False, sku=sku, qty=1, tax=0, extraItems=[extra])
+        self.assertEqual(len([e for e in self.ledger_state()["entries"] if str(e["party_id"])==self.part]), 1)
+        self.quantity(100,0,0,100)
+
     def test_internal_slip_note(self):
         from io import BytesIO
         from openpyxl import load_workbook

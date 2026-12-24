@@ -1076,6 +1076,21 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .entryBook{display:flex;align-items:center;gap:6px;margin:12px 0}
 #moneyFields .entryBook label{margin:0;flex:1;min-width:0}
 #moneyFields .entryBook button{flex:none;padding-inline:10px}
+#addManualItem{margin:0 0 10px;color:var(--green);border-color:var(--green)}
+#manualItemList{border-top:1px solid var(--line);margin:0 0 12px}
+#manualItemList .manualLine{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-bottom:1px solid var(--line);gap:8px;padding:6px 8px}
+#manualItemList .manualLine[aria-current]{background:var(--selected);box-shadow:inset 3px 0 var(--green)}
+#manualItemList .manualLine>button{min-width:0;background:transparent;border:none;text-align:left;display:grid;gap:3px;white-space:normal;overflow-wrap:anywhere;padding:5px}
+#manualItemList .manualLine>div{text-align:right;font-variant-numeric:tabular-nums}
+#manualItemList [data-remove]{min-width:56px;display:block;margin:5px 0 0 auto;color:var(--clay)}
+#manualItemList .manualSum{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;background:var(--paper);padding:10px;margin-bottom:6px}
+#manualItemList .manualSum strong{color:var(--green);font-size:17px;margin-left:auto}
+#manualItemList small{color:var(--muted);line-height:1.6}
+#finDetail .manualSiblings{padding:7px 14px;background:var(--paper);border-bottom:1px solid var(--line)}
+#finDetail .manualSiblings summary{cursor:pointer;font-weight:600;color:var(--green);line-height:1.6}
+#finDetail .manualSiblings button{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-top:5px;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#finDetail .manualSiblings button:disabled{color:var(--ink);opacity:1;background:var(--selected)}
+#finDetail .manualSiblings b{margin-left:auto;font-variant-numeric:tabular-nums}
 .slipKeys{display:block;margin-top:4px;color:var(--muted)}
 @media (max-width:760px) and (pointer:coarse){.slipKeys{display:none}}
 .slipNote strong{white-space:pre-wrap;overflow-wrap:anywhere;max-height:7em;overflow:auto}

@@ -249,7 +249,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         db.execute("SELECT pg_advisory_xact_lock(14001, 6)")
     if op == "slip_category" or (op == "draft" and data.get("slipCategory")):
         db.execute("SELECT pg_advisory_xact_lock(14001, 7)")
-    if op in ("private_book", "private_item", "copy_private","renew_items") or (op == "draft" and "privateBasis" in data):
+    if op in ("private_book", "private_item", "copy_private","renew_items") or (
+            op == "draft" and ("privateBasis" in data or "extraItems" in data)):
         db.execute("SELECT pg_advisory_xact_lock(14001, 5)")
     new = db.execute("""
         INSERT INTO erp.action(id,actor,operation,payload) VALUES (%s,%s,%s,%s)
@@ -543,7 +544,8 @@ def handle(handler, user, post=False):
             if data.get("actor") != int(user["id"]):
                 raise Invalid("로그인 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
             op = data["op"]
-            if size>8192 and op not in ("bank_batch", "transfer_xlsx", "journal_xlsx", "statement_xlsx", "ledger_xlsx"):
+            if (size>8192 and not (op == "draft" and "extraItems" in data)
+                    and op not in ("bank_batch", "transfer_xlsx", "journal_xlsx", "statement_xlsx", "ledger_xlsx")):
                 raise Invalid("요청 크기를 확인하세요.")
             required = {"erp_finance_view", "erp_finance_write"} if op in FINANCE else {"erp_view", OPERATIONS[op]}
             if op in ("item_profile", "grade_settings"):
