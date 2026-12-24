@@ -1404,6 +1404,52 @@ class Inventory(unittest.TestCase):
             self.write("post", entry=key)
         return key
 
+    def test_partial_return_drafts_reserve_quantity_and_tax(self):
+        for side in ("sale", "purchase"):
+            with self.subTest(side=side):
+                trade = self.entry(side, qty=5, price=100, tax=7)
+
+                def draft(qty, tax):
+                    return self.entry(side+"_return", False, target=trade, qty=qty, price=100, tax=tax)
+
+                first = draft(2, 3)
+                with self.assertRaisesRegex(erp.Invalid, "초안"):
+                    draft(4, 0)
+                with self.assertRaisesRegex(erp.Invalid, "세액"):
+                    draft(2, 5)
+                with self.assertRaisesRegex(erp.Invalid, "세액"):
+                    draft(3, 3)
+                second = draft(3, 4)
+                self.quantity(100, 0, 0, 100)
+                self.write("discard", entry=first)
+                replacement = draft(2, 3)
+                self.write("post", entry=second)
+                self.write("post", entry=replacement)
+                self.write("reverse", entry=replacement, date="2026-02-02", reason="수량 정정")
+                self.entry(side+"_return", target=trade, qty=2, price=100, tax=3, date="2026-02-02")
+                self.quantity(100, 0, 0, 100)
+
+    def test_concurrent_returns_share_the_same_original_limit(self):
+        trade = self.entry("sale", qty=3, price=500, tax=0)
+        gate = threading.Barrier(2)
+
+        def attempt():
+            gate.wait(timeout=10)
+            try:
+                return self.entry("sale_return", False, target=trade, qty=2, price=500, tax=0)
+            except erp.Invalid as exc:
+                self.assertIn("초안", str(exc))
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: attempt(), range(2)))
+        self.assertEqual(sum(bool(r) for r in results), 1)
+        kept = next(r for r in results if r)
+        last = self.entry("sale_return", False, target=trade, qty=1, price=500, tax=0)
+        self.write("post", entry=kept)
+        self.write("post", entry=last)
+        self.quantity(100, 0, 0, 100)
+
     def test_separate_slip_memos(self):
         from workhub_ledger import slip_memos
         self.assertEqual(erp.OPERATIONS["slip_memos"], "erp_finance_view")

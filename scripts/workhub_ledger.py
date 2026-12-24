@@ -176,12 +176,23 @@ def validate(db, entry):
     check_limits(parent, entry, applied, returned, tax)
     if entry["credit_amount"] and applied+entry["gross"]-parent["gross"] != entry["credit_amount"]:
         raise Invalid("미결 잔액이 바뀌었습니다. 반품 처리 금액을 다시 확인하세요.")
+    # The parent is locked above. Reserve drafts against that line even when two
+    # different recovery movements, or two manual users, share the original.
     pending = db.execute("""SELECT coalesce(sum(gross-credit_amount),0) AS amount,
+        coalesce(sum(e.quantity) FILTER (WHERE e.kind IN ('sale_return','purchase_return')),0) AS returned,
+        coalesce(sum(e.tax) FILTER (WHERE e.kind IN ('sale_return','purchase_return')),0) AS return_tax,
         bool_or(bank_ref IS NOT NULL OR receipt_group IS NOT NULL OR credit_source_id IS NOT NULL
                 OR a.operation='voucher_settlement') AS bank
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
         WHERE target_id=%s AND e.state='draft' AND e.id<>%s""",
         (parent["id"], entry["id"])).fetchone()
+    if entry["kind"].endswith("_return") and pending["returned"]:
+        total_qty = returned + pending["returned"] + entry["quantity"]
+        total_tax = tax + pending["return_tax"] + entry["tax"]
+        if total_qty > parent["quantity"]:
+            raise Invalid("반품 초안을 포함하면 원거래 수량을 초과합니다. 미확정 초안을 확인하세요.")
+        if total_tax > parent["tax"] or (total_qty == parent["quantity"] and total_tax != parent["tax"]):
+            raise Invalid("반품 초안을 포함한 세액과 원거래 세액을 확인하세요.")
     if (entry["bank_ref"] or entry["receipt_group"] or source or pending["bank"]) and (
             applied + pending["amount"] + entry["gross"] - entry["credit_amount"] > parent["gross"]):
         raise Invalid("미확정 초안을 포함하면 미결 잔액을 초과합니다. 초안을 먼저 확인하세요.")

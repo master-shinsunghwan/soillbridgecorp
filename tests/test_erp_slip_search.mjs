@@ -395,7 +395,23 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   assert.equal(rows[0].body,"매출");
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
-import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax} from "../static/erp/ledger.js";
+{
+  const row={state:"draft",kind:"sale_return",quantity:2,tax:3,target_id:"a"};
+  const list=returnAllocations([row,{...row,kind:"purchase_return",target_id:"b"},
+    {...row,state:"posted",quantity:1,tax:1},{...row,kind:"receipt"},{...row,state:"discarded"},
+    {...row,state:"posted",reversal_id:"undo"}]);
+  assert.deepEqual(list.get("a"),{quantity:3,pending:2,tax:4});
+  assert.deepEqual(list.get("b"),{quantity:2,pending:2,tax:3});
+  const original={quantity:5,tax:7};
+  assert.equal(returnLineTax(original,list.get("a"),"1"),1);
+  assert.equal(returnLineTax(original,list.get("a"),"2"),3);
+  assert.equal(returnLineTax(original,list.get("a"),"3"),"");
+  assert.equal(returnLineTax(original,list.get("a"),""),"");
+  assert.equal(returnLineTax({quantity:2,tax:1},undefined,"1"),1);
+  assert.equal(returnLineTax({quantity:5,tax:5},{quantity:1,tax:5},"2"),0);
+  console.log("PASS draft and posted returns share original quantity and allocate residual tax only once");
+}
 {
   const row={qty:"2",price:"2500",tax:"500"},extra={qty:"1",price:"100",tax:"10"};
   const compare=(amount,lines=[row,extra])=>compareEntryTotal(amount,lines);
