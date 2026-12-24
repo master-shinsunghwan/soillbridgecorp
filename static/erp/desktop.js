@@ -1931,6 +1931,36 @@ function journalItemsSheet(data,title,scope,total,manual=false){
 export function journalPrintFormat(value){
   return {layout:value?.layout==="single"?"single":"list",detail:value?.detail!==false};
 }
+export function journalItemFormat(value,daily){
+  const order=["party","sku","brand","category","itemType"].includes(value?.order)?value.order:"";
+  return daily?{order,total:value?.total!==false}:{order};
+}
+function bindJournalItemFormat(f,key,daily){
+  let list=null,items=null;
+  const read=()=>({order:f.order.value,total:f.total.checked});
+  const apply=value=>{
+    f.order.value=Array.from(f.order.options).some(o=>o.value===value.order)?value.order:"";
+    f.total.checked=value.total;
+  };
+  try{
+    const saved=JSON.parse(localStorage.getItem(key));
+    if(saved)items=journalItemFormat(saved,daily);
+  }catch{}
+  return target=>{
+    if(target===f.layout){
+      if(f.layout.value==="items"){
+        list=read();
+        if(items)apply({...list,...items});
+      }else if(list){
+        apply(list);
+        list=null;
+      }
+    }else if(list&&(target===f.order||target===f.total)){
+      items=read();
+      try{localStorage.setItem(key,JSON.stringify(journalItemFormat(items,daily)));}catch{}
+    }
+  };
+}
 export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,to,currentOnly=false,arrangeNow=false,manual=false}={}){
   if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
@@ -1970,6 +2000,9 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
   const print=form.querySelector("[type=submit]");
   const formatKey=!cash&&!manual&&db.actor?"erp.journal.format.v1."+db.actor:null;
+  const daily=!!from&&from===to;
+  const updateItems=formatKey&&!currentOnly?
+    bindJournalItemFormat(f,formatKey+(daily?".daily":".period"),daily):null;
   let format=journalPrintFormat();
   if(formatKey){
     try{format=journalPrintFormat(JSON.parse(localStorage.getItem(formatKey)));}catch{}
@@ -2060,6 +2093,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
     sheets.innerHTML=q.layout==="single"?data.map(r=>sheet([r])).join(""):sheet(data);
   }
   form.onchange=e=>{
+    updateItems?.(e.target);
     if(formatKey&&f.layout.value!=="items"&&[f.layout,f.detail].includes(e.target)){
       format=journalPrintFormat({layout:e.target===f.layout?f.layout.value:format.layout,detail:f.detail.checked});
       try{localStorage.setItem(formatKey,JSON.stringify(format));}catch{}

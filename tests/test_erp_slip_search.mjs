@@ -1763,7 +1763,15 @@ assert.deepEqual(voucherRows(["transfer","out"],"selected"),[journal[1],paid]);
 assert.deepEqual(voucherRows(["transfer","out"],"period","in"),[]);
 assert.deepEqual(voucherRows(["transfer","out","in"]),journal.slice(0,4));
 console.log("PASS journal voucher combinations and scopes");
-import {journalPrintFormat} from "../static/erp/desktop.js";
+import {journalPrintFormat,journalItemFormat} from "../static/erp/desktop.js";
+{
+  const chosen={order:"sku",total:false,scope:"current",itemSides:["sale"],reference:"hidden"};
+  assert.deepEqual(journalItemFormat(chosen,true),{order:"sku",total:false});
+  assert.deepEqual(journalItemFormat(chosen,false),{order:"sku"});
+  for(const bad of [null,{},false,{order:"partyName",total:"false"}])
+    assert.deepEqual(journalItemFormat(bad,true),{order:"",total:true});
+  console.log("PASS daily and period item order preferences never include selected slips, party data or filters");
+}
 {
   const flagged=[{...line,no_proof:true},{...line,no_proof:true,factor:-1},paid,{...reversePaid,no_proof:false}];
   const filtered=(options,cash)=>journalReportRows(flagged,skus,options,line,selection,cash).map(r=>r.entry);
