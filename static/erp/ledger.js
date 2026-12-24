@@ -610,6 +610,14 @@ export function quickCashAmount(value){
   return Number(text.replaceAll(",",""));
 }
 
+// Index the complete active list for one direction, never a filtered search result.
+export function numberedDescription(value,rows){
+  const text=value.trim();
+  if(!/^\d+$/.test(text))return;
+  const index=Number(text)-1;
+  if(index>=0&&index<rows.length&&!rows[index].retired)return rows[index].body;
+}
+
 // Numbers address the visible, one-based list for this cash direction only.
 // Tax shortcuts are kept separate from the saved text of a description.
 export function quickCashEntry(value,descriptions=[]){
@@ -622,9 +630,9 @@ export function quickCashEntry(value,descriptions=[]){
   if(extra!==undefined||!memo||memo.length>160||memo.startsWith("?")||/[\x00-\x1f]/.test(description))
     return {error:"/ 뒤에 새 적요를 한 줄로 입력하세요. 최대 160자이며 /와 첫 글자 ?는 사용할 수 없습니다."};
   if(/^\d+$/.test(memo)){
-    const row=descriptions[Number(memo)-1];
-    if(!row?.body||row.retired)return {error:"목록에 없는 적요 번호입니다. 번호를 확인하거나 내용을 입력하세요."};
-    return {price,memo:row.body};
+    const body=numberedDescription(memo,descriptions);
+    if(!body)return {error:"목록에 없는 적요 번호입니다. 번호를 확인하거나 내용을 입력하세요."};
+    return {price,memo:body};
   }
   return {price,memo};
 }
@@ -2697,7 +2705,7 @@ export function slipMemos(db,api,view,scope=""){
 }
 
 // The library is explicitly maintained by finance staff. Selecting a phrase changes only the visible memo.
-function descriptionBook(db,api,kind,choose=null,initial=""){
+function descriptionBook(db,api,kind,choose=null,initial="",numbered=false){
   const old=$("descriptionBook");
   if(old?.open||document.querySelector(choose?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
   old?.remove();
@@ -2749,13 +2757,15 @@ function descriptionBook(db,api,kind,choose=null,initial=""){
   }
   function draw(){
     const rows=matchingDescriptions(db.finance.slipDescriptions||[],kind,search.value,all.checked);
+    const numbers=numbered?new Map(matchingDescriptions(db.finance.slipDescriptions||[],kind,"").map((row,i)=>[row,i+1])):null;
     status.textContent=rows.length?"검색 "+rows.length+"건":"일치하는 적요가 없습니다.";
     list.replaceChildren();
     for(const row of rows){
       const line=document.createElement("div"),use=document.createElement("button");
       use.type="button";
       use.disabled=choose?row.retired:!write;
-      use.innerHTML=`<strong>${row.retired?"[사용 중지] ":""}${esc(row.name)}</strong><span>${esc(row.body)}</span>`;
+      const prefix=row.retired?"[사용 중지] ":numbers?numbers.get(row)+". ":"";
+      use.innerHTML=`<strong>${prefix}${esc(row.name)}</strong><span>${esc(row.body)}</span>`;
       use.onclick=()=>{
         if(!choose)return openEditor(row);
         if(!row.retired){modal.close();choose(row.body);}
@@ -2838,6 +2848,35 @@ export function itemDescription(value,automatic,locked,name){
 
 function bindDescription(form,db,api){
   const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
+  const preview=form.querySelector("#memoNumber");
+  let choice=null;
+  function clearNumber(){
+    choice=null;
+    if(preview)preview.hidden=true;
+  }
+  function previewNumber(){
+    clearNumber();
+    if(!preview||memo.readOnly||!/^\d+$/.test(memo.value.trim()))return;
+    const kind=form.elements.kind.value;
+    const body=numberedDescription(memo.value,matchingDescriptions(db.finance.slipDescriptions||[],kind,""));
+    if(!body)return;
+    choice={kind,value:memo.value,body};
+    preview.textContent=`${Number(memo.value)}번 · ${body} 적용 (Enter) · 숫자 유지 (Tab)`;
+    preview.hidden=false;
+  }
+  function applyNumber(){
+    if(!choice||memo.readOnly||memo.disabled||memo.value!==choice.value||form.elements.kind.value!==choice.kind)return;
+    memo.value=choice.body;
+    clearNumber();
+    remember();
+    form.oninput();
+  }
+  if(preview){
+    memo.setAttribute("aria-describedby",preview.id);
+    preview.onpointerdown=e=>e.preventDefault();
+    preview.onclick=()=>{applyNumber();memo.focus();};
+    preview.onblur=clearNumber;
+  }
   let previous=memo.value,previousAuto="";
   const searching=()=>memo.value.startsWith("?");
   function remember(){
@@ -2850,7 +2889,9 @@ function bindDescription(form,db,api){
     form.oninput();
   }
   const sync=()=>{
+    if(choice&&(memo.readOnly||memo.value!==choice.value||form.elements.kind.value!==choice.kind))clearNumber();
     if(costType&&sku&&memo.dataset.lastSku!==sku.value){
+      clearNumber();
       memo.dataset.lastSku=sku.value;
       const name=sku.value&&db.finance.products.find(p=>p.id===sku.value)?.name;
       const suggestion=itemDescription(memo.value,memo.dataset.autoMemo,memo.readOnly,name);
@@ -2867,7 +2908,7 @@ function bindDescription(form,db,api){
   function lookup(useValue){
     if(!memo.isConnected||!form.closest("dialog[open]")||memo.readOnly||$("moneySubmit").disabled)return;
     const kind=form.elements.kind.value;
-    const term=searching()?memo.value.slice(1).trim():useValue&&!memo.dataset.autoMemo?memo.value.trim():"";
+    const term=searching()?memo.value.slice(1).trim():useValue&&!choice&&!memo.dataset.autoMemo?memo.value.trim():"";
     if(searching())restore();
     memo.focus();
     descriptionBook(db,api,kind,body=>{
@@ -2877,14 +2918,16 @@ function bindDescription(form,db,api){
       remember();
       form.oninput();
       memo.focus();
-    },term);
+    },term,!!preview);
   }
   memo.setAttribute("aria-keyshortcuts","F12 Alt+L");
-  memo.placeholder="?검색어 또는 F12";
+  memo.placeholder=preview?"번호 + Enter · ?검색어 · F12":"?검색어 또는 F12";
   memo.onfocus=()=>{if(!searching())remember();};
-  memo.oninput=()=>{memo.dataset.autoMemo="";};
+  memo.oninput=()=>{memo.dataset.autoMemo="";previewNumber();};
   memo.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
+    // Only expand a newly typed number. Tab keeps it as text. Let Enter advance normally.
+    if(choice&&e.key==="Enter"&&plainEntryKey(e))applyNumber();
     const toggle=e.altKey&&e.code==="KeyL"&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey;
     if(!toggle&&!(e.key==="F12"&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey)&&
        !(searching()&&["Enter","Tab","Escape"].includes(e.key)))return;
@@ -2896,6 +2939,7 @@ function bindDescription(form,db,api){
     else lookup(true);
   };
   memo.onblur=e=>{
+    if(!preview||e.relatedTarget!==preview)clearNumber();
     if(!searching()||e.relatedTarget===find||e.relatedTarget===$("moneyClose"))return;
     setTimeout(()=>{if(searching())lookup(true);},0);
   };
@@ -5526,7 +5570,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<button type="button" tabindex="-1" id="findDescription" title="적요 찾기 (F12)" aria-label="적요 찾기">찾기</button>'+
         '<button type="button" tabindex="-1" id="lockDescription" title="적요 고정·해제 (Alt+L)" aria-label="적요 고정">고정</button></div>':memoField;
       // The quick grid places the description before the amounts, unlike the full slip.
-      html+=quickDay?memo+amounts+total:(referenceLast?amounts+sourceTotal:reference)+memo;
+      const memoNumber=quickDay&&direct?'<button type="button" id="memoNumber" data-memo-number aria-live="polite" tabindex="-1" hidden></button>':"";
+      html+=quickDay?memo+memoNumber+amounts+total:(referenceLast?amounts+sourceTotal:reference)+memo;
       if(!source&&!shipment){
         const groups=(db.finance.slipCategories||[]).filter(c=>!c.retired);
         if(groups.length)html+='<label>거래범주<select name="slipCategory"><option value="">지정 안 함</option>'+

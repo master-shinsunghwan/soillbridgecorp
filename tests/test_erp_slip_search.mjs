@@ -67,7 +67,7 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   console.log("PASS movement column locks, optional measure and filter identity");
 }
 import {plannedTrade} from "../static/erp/desktop.js";
-import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,paymentBooks,bookCategoryVersion} from "../static/erp/ledger.js";
+import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,bookCategoryVersion} from "../static/erp/ledger.js";
 {
   const memo={id:"revision",category:"M",kind:"memo",name:"일반"};
   const items=[{...memo,id:"other",category:"B",kind:"budget"},memo];
@@ -131,6 +131,22 @@ import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatc
   assert.deepEqual(matchingDescriptions(rows,"unknown",""),[]);
   assert.equal(rows[0],stopped);
   console.log("PASS explicit description library filters by transaction kind and active state");
+}
+{
+  const rows=[
+    {kind:"sale",name:"택배",body:"묶음 출고"},
+    {kind:"sale",name:"가상",body:"중지됨",retired:true},
+    {kind:"purchase",name:"구매",body:"매입 전용"},
+    {kind:"sale",name:"방문",body:"방문 수령"}
+  ];
+  const sale=matchingDescriptions(rows,"sale","");
+  assert.equal(numberedDescription(" 01 ",sale),"방문 수령");
+  assert.equal(numberedDescription("2",sale),"묶음 출고");
+  assert.equal(numberedDescription("1",matchingDescriptions(rows,"purchase","")),"매입 전용");
+  assert.equal(numberedDescription("2",rows),undefined);
+  for(const text of ["0","-1","3","+2","1e0","1.0","?1","1번","","9".repeat(160)])
+    assert.equal(numberedDescription(text,sale),undefined);
+  console.log("PASS quick voucher memo numbers use the active, sorted list of one transaction kind");
 }
 {
   assert.deepEqual(manualAmounts("3","","3300",""),{price:1000,supply:3000,tax:300,gross:3300});

@@ -1000,6 +1000,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #priceCalculator .calcKeys [data-key=equals]{background:var(--green);color:white}
 #priceCalculator small{display:block;color:var(--muted);line-height:1.5}
 #moneyFields .memoEntry input:read-only{background:var(--selected);color:var(--green)}
+#moneyFields [data-memo-number]:not([hidden]){display:block;width:100%;margin:-5px 0 10px;padding:7px 10px;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.55;background:var(--selected);color:var(--green)}
+#moneyFields [data-memo-number][hidden]{display:none}
 #lockDescription[aria-pressed=true]{background:var(--leaf);color:white}
 .entryPriority{display:inline-block;width:fit-content;font-size:12px;font-weight:600;line-height:1.5;border-radius:4px;padding:1px 6px;margin-right:6px;white-space:nowrap;background:var(--sand);color:var(--ink)}
 .entryPriority[data-level=very_important]{background:var(--clay);color:var(--surface)}
