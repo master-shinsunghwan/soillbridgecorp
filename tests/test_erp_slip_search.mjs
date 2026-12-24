@@ -613,7 +613,27 @@ import {statementEmailCheck} from "../static/erp/documents.js";
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickCashAmount} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickCashAmount,quickFavoriteRows} from "../static/erp/ledger.js";
+{
+  const trade={kind:"purchase",state:"posted",party_id:"p",party_code:"P-001",party:"가맹점",sku_id:"p1",
+    memo:"첫 매입",gross:"22000",tax:2000,reference:"X11",trade_date:"2026-01-01"};
+  const cash={kind:"expense",state:"posted",book_id:"bk",book:"현금검증",memo:"가방",gross:10800};
+  const saved=[{slot:"1",id:"T",row:trade},{slot:"31",id:"S",row:trade},{slot:"7",id:"C",row:cash},
+    {slot:"8",id:"missing"},{slot:"9",id:"ban",row:{...trade,balju_line:"ext",memo:"비공개"}}];
+  const search=(q,isCash=false)=>quickFavoriteRows(saved,q,isCash,new Map([["p1","PAN · 프라이팬"]]));
+  const rows=search("01번 pan p-001 매입 가맹점 22000 2,000 x11");
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].slot,"1");
+  assert.deepEqual([rows[0].amount,rows[0].tax,rows[0].total],["20,000","2,000","22,000"]);
+  assert.deepEqual(search("9번"),[{slot:"9",usable:false}]);
+  assert.deepEqual(search("8번"),[{slot:"8",usable:false}]);
+  assert.deepEqual(search("현금검증"),[]);
+  assert.deepEqual(search("비공개"),[]);
+  assert.deepEqual(search("pan",true),[]);
+  assert.equal(search("현금검증 10800",true)[0].total,"10,800");
+  assert.equal(search("가방 10,800",true)[0].slot,"7");
+  console.log("PASS favorite review matches exact slots and only indexes reusable manual vouchers in the current book");
+}
 {
   for(const [key,expected] of [["01","1"],["9","9"],["09","9"],["17","17"],["999","999"]])
     assert.equal(quickFavoriteSlot(key),expected);

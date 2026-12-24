@@ -408,8 +408,82 @@ export function quickCashAmount(value){
   return Number(text.replaceAll(",",""));
 }
 
+export function quickFavoriteRows(saved,query,cash,products){
+  const terms=query.trim().split(/\s+/),number=t=>/^\d+번$/.test(t);
+  const slots=terms.filter(number).map(t=>quickFavoriteSlot(t.slice(0,-1)));
+  const matches=ledgerMatcher(terms.filter(t=>!number(t)).join(" "),"contains");
+  const results=[];
+  for(const {slot,id,row:r} of saved){
+    if(slots.some(n=>n!==slot))continue;
+    if(!copyableSlip(r,cash)){
+      if(matches([slot,"사용 불가"]))results.push({slot,usable:false});
+      continue;
+    }
+    const book=cash?r.book:[r.party_code,r.party].filter(Boolean).join(" · ");
+    const memo=[products.get(r.sku_id),r.memo].filter(Boolean).join(" · ");
+    const base=BigInt(r.gross)-BigInt(r.tax??0);
+    const amount=money(base),tax=money(r.tax),total=money(r.gross);
+    const kind=caption(r),date=r.trade_date,ref=r.reference;
+    const amounts=cash?[total]:[amount,tax,total];
+    if(matches([slot,book,kind,date,ref,memo,...amounts,...amounts.map(n=>n.replaceAll(",",""))]))
+      results.push({slot,id,usable:true,book,kind,date,ref,memo,amount,tax,total});
+  }
+  return results;
+}
+
+function reviewFavorites(saved,cash,products,select){
+  const modal=document.createElement("dialog");
+  modal.id="quickFavoriteReview";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","즐겨찾기 확인");
+  const columns=[["date","거래일"],["book",cash?"장부":"거래처"],["kind","구분"],
+    ["memo",cash?"적요":"품목 · 적요"],["ref","전표번호"],
+    ...(cash?[]:[["amount","공급가액"],["tax","세액"]]),["total","합계"]];
+  const numeric=field=>["amount","tax","total"].includes(field);
+  modal.innerHTML=`<h2>즐겨찾기 확인 · ${cash?"입출금":"매입·매출"}</h2>
+    <div class="pickerFields"><input type="search" aria-label="즐겨찾기 검색" placeholder="번호(1번) · ${cash?"장부":"거래처 · 품목"} · 적요 · 금액" autocomplete="off"></div>
+    <p role="status"></p>
+    <div class="favoriteTable"><table aria-label="원전표 목록"><thead><tr><th>번호</th>
+      ${columns.map(([field,title])=>`<th class="${numeric(field)?"num":""}">${title}</th>`).join("")}
+    </tr></thead><tbody></tbody></table></div>
+    <div class="buttons"><small>번호를 누르면 입력창으로 돌아갑니다.</small><button type="button" data-close>닫기</button></div>`;
+  const query=modal.querySelector("input"),body=modal.querySelector("tbody"),status=modal.querySelector("[role=status]");
+  const table=modal.querySelector(".favoriteTable");
+  let rows=[];
+  function render(){
+    rows=quickFavoriteRows(saved,query.value,cash,products);
+    status.textContent=rows.length?`원전표 ${rows.length}건 · 금액 단위 원`:
+      saved.length?"검색 결과가 없습니다.":"등록된 즐겨찾기가 없습니다.";
+    body.innerHTML=rows.map(r=>r.usable?
+      `<tr><td><button type="button" data-slot="${r.slot}">${r.slot}번</button></td>
+        ${columns.map(([field,title])=>`<td data-label="${title}" class="${numeric(field)?"num":""} ${field}">${esc(r[field]||"—")}</td>`).join("")}</tr>`:
+      `<tr><td>${r.slot}번</td><td colspan="${columns.length}">사용 불가 · 원전표 확인</td></tr>`).join("");
+    table.scrollTop=0;
+  }
+  function choose(row){
+    if(!row?.usable)return;
+    modal.close();
+    select(row);
+  }
+  body.onclick=e=>{
+    const slot=e.target.closest("[data-slot]")?.dataset.slot;
+    if(slot)choose(rows.find(r=>r.slot===slot));
+  };
+  query.oninput=render;
+  query.onkeydown=e=>{
+    if(e.key==="Enter"&&!e.isComposing&&!e.repeat&&rows.length===1){
+      e.preventDefault();
+      choose(rows[0]);
+    }
+  };
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  render();modal.showModal();
+}
+
 // Store only a source ID. Resolve the voucher against this user's current ledger on every use.
-function quickTrade(actor,cash,source,lookup,choose,startNew){
+function quickTrade(actor,cash,source,lookup,choose,startNew,products){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="quickTrade";
@@ -437,6 +511,7 @@ function quickTrade(actor,cash,source,lookup,choose,startNew){
       <button type="submit" class="primary">${source?"등록":"불러오기"}</button></form>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><small>이 브라우저의 현재 계정에만 저장합니다.</small>
+      ${source?"":'<button type="button" data-favorite-review aria-haspopup="dialog">즐겨찾기 확인</button>'}
       ${cash&&!source?'<button type="button" data-fast-toggle aria-pressed="false">번개입력</button>':""}
       <button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
@@ -511,15 +586,35 @@ function quickTrade(actor,cash,source,lookup,choose,startNew){
     modal.close();
     choose(r,day(),fastPrice);
   }
+  function readFavorites(){
+    const prefix=key("1").slice(0,-1);
+    return Object.keys(localStorage).filter(k=>k.startsWith(prefix)&&key(k.slice(prefix.length))===k)
+      .map(k=>k.slice(prefix.length)).sort((a,b)=>Number(a)-Number(b)).map(slot=>{
+        const id=localStorage.getItem(key(slot));
+        return {slot,id,row:lookup(id)};
+      });
+  }
+  function selectFavorite({slot,id}){
+    try{
+      if(localStorage.getItem(key(slot))!==id||!copyableSlip(lookup(id),cash)){
+        if(preview?.slot===slot)clearPreview();
+        render();status.textContent="목록이 변경되었습니다. 다시 선택하세요.";
+        return;
+      }
+      input.value=slot;
+      if(preview?.slot!==slot||preview.id!==id)previewSlot(false);
+      (fast&&preview?amount:input).focus();
+    }catch{fail();}
+  }
+  if(!source)modal.querySelector("[data-favorite-review]").onclick=()=>{
+    try{reviewFavorites(readFavorites(),cash,products,selectFavorite);}catch{fail();}
+  };
   function render(){
     list.replaceChildren();
     try{
-      const prefix=key("1").slice(0,-1);
-      const slots=Object.keys(localStorage).filter(k=>k.startsWith(prefix)&&key(k.slice(prefix.length))===k)
-        .map(k=>k.slice(prefix.length)).sort((a,b)=>Number(a)-Number(b));
-      status.textContent=slots.length?"즐겨찾기 "+slots.length+"건":"등록된 즐겨찾기가 없습니다.";
-      for(const slot of slots){
-        const id=localStorage.getItem(key(slot)),r=lookup(id);
+      const saved=readFavorites();
+      status.textContent=saved.length?"즐겨찾기 "+saved.length+"건":"등록된 즐겨찾기가 없습니다.";
+      for(const {slot,id,row:r} of saved){
         const row=document.createElement("div"),use=document.createElement("button"),remove=document.createElement("button");
         use.textContent=slot+"번　"+(copyableSlip(r,cash)?label(r):"사용 불가 · 원전표 확인");
         use.disabled=!!source||!copyableSlip(r,cash);
@@ -4676,7 +4771,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
       return quickTrade(db.actor,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
         (row,quickDay,fastPrice)=>openForm("copySlip",{favorite:row,quickDay,fastPrice}),
-        (kind,quickDay)=>openForm(kind,{quickDay}));
+        (kind,quickDay)=>openForm(kind,{quickDay}),products);
     }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);

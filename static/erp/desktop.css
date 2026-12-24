@@ -1188,6 +1188,30 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #quickTrade .pickerList button:last-child{justify-content:center;color:var(--green)}
 #quickTrade p{overflow-wrap:anywhere;line-height:1.6}
 #quickTrade .buttons small{flex:1;color:var(--muted)}
+#quickFavoriteReview .favoriteTable{max-height:54dvh;overflow:auto}
+#quickFavoriteReview .buttons small{margin-right:auto;color:var(--muted)}
+#quickFavoriteReview [data-slot]{min-width:60px;color:var(--green);font-weight:600}
+#quickFavoriteReview td:is(.book,.memo,.ref){white-space:normal;overflow-wrap:anywhere}
+#quickFavoriteReview td.total{color:var(--green);font-weight:600}
+@media screen and (min-width:761px){
+ #quickFavoriteReview{width:min(1140px,96vw)}
+ #quickFavoriteReview td:is(.book,.memo,.ref){min-width:110px}
+ #quickFavoriteReview td.memo{width:25%}
+ #quickFavoriteReview tbody tr:hover{background:var(--hover)}
+}
+@media screen and (max-width:760px){
+ #quickFavoriteReview .favoriteTable{max-height:unset;overflow:visible}
+ #quickFavoriteReview :is(table,tbody){display:block}
+ #quickFavoriteReview thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+ #quickFavoriteReview tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 12px;gap:6px;align-items:center;border-bottom:1px solid var(--line)}
+ #quickFavoriteReview td{padding:0;border:0;white-space:normal;overflow-wrap:anywhere}
+ #quickFavoriteReview td.date{text-align:right}
+ #quickFavoriteReview td.kind{grid-column:2;grid-row:2;text-align:right}
+ #quickFavoriteReview td:is(.memo,.ref,.total){grid-column:1/-1}
+ #quickFavoriteReview td.ref,#quickFavoriteReview td.date{font-size:13px;color:var(--muted)}
+ #quickFavoriteReview td:is(.ref,.num)::before{content:attr(data-label) " ";color:var(--muted);font-weight:400;font-size:13px}
+ #quickFavoriteReview td.total{font-size:16px}
+}
 #partyCopy{width:min(480px,96vw)}
 #partyCopy .copyFields{display:grid;gap:10px;padding:12px}
 #partyCopy label{margin:0;grid-template-columns:94px minmax(0,1fr)}
