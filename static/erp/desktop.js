@@ -1693,6 +1693,16 @@ export function inOutRows(records,{cash,book,from="",to="",carry=true}){
     groups:[...groups.values()],lines,opening,debit,credit,income,expense,balance:opening+debit-credit};
 }
 
+// Only cash books measure actual money flow. Party rows track receivables less payables.
+export function inOutColumns(cash,accounting=false){
+  if(accounting)return {group:"계정과목",increase:"차변",decrease:"대변",
+    note:cash?"입금은 차변, 출금은 대변입니다.":"미수 증가·미지급 감소는 차변, 미수 감소·미지급 증가는 대변입니다."};
+  return cash?{group:"거래 구분",increase:"입금액",decrease:"출금액",
+    note:"입금액만큼 잔액이 늘고 출금액만큼 줄어듭니다."}:
+    {group:"거래 구분",increase:"증가액",decrease:"감소액",
+      note:"잔액은 받을 돈에서 줄 돈을 뺀 금액입니다. 외상 매출과 대금 지급은 증가, 외상 매입과 수금은 감소로 표시합니다."};
+}
+
 export function inOutStatus(db,view,source,focused){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
@@ -1710,14 +1720,16 @@ export function inOutStatus(db,view,source,focused){
     <label class="carry"><input type="checkbox" name="carry" checked>이월기초잔액 포함</label>
     <label>시작일<input name="from" type="date" max="${today}" value="${esc(view.from)}"></label>
     <label>종료일<input name="to" type="date" max="${today}" value="${esc(view.to)}"></label>
-    <div><button type="button" data-close>닫기</button><button class="primary" type="submit">인쇄</button></div>
-    </form><section></section>`;
+    <div><button type="button" data-accounting aria-controls="ioResults">회계보기</button>
+      <button type="button" data-close>닫기</button><button class="primary" type="submit">인쇄</button></div>
+    </form><section id="ioResults"></section>`;
   document.body.append(modal);
   const form=modal.querySelector("form"),f=form.elements,body=modal.querySelector("section");
   const print=form.querySelector("[type=submit]");
+  const toggle=form.querySelector("[data-accounting]");
   f.mode.value=cash?"cash":"party";
   f.carry.checked=view.inOutCarry??true;
-  let group="";
+  let group="",accounting=false;
   function directory(id){
     const money=f.mode.value==="cash",items=money?books:parties;
     f.scope.replaceChildren();
@@ -1740,7 +1752,7 @@ export function inOutStatus(db,view,source,focused){
     const detail=group?s.lines.filter(x=>x.account===group):s.lines;
     const summary=[["전체",s.lines.length,s.debit,s.credit,s.debit-s.credit],
       ...s.groups.map(g=>[g.account,g.count,g.debit,g.credit,g.debit-g.credit])];
-    const desc=cash?"입금은 차변, 출금은 대변":"미수 증가·미지급 감소는 차변, 미수 감소·미지급 증가는 대변";
+    const columns=inOutColumns(cash,accounting);
     const title=f.scope.selectedOptions[0].text;
     body.innerHTML=`<h2>${esc(title)} 입출현황</h2>
       <p>${esc(from||"처음")} ~ ${esc(to||today)}　·　확정 전체 기준 (검색어·열 필터 제외)　·　원</p>
@@ -1752,13 +1764,13 @@ export function inOutStatus(db,view,source,focused){
           ...Array.from(s.trades,([kind,t])=>[kinds[kind],t]),["순매출",s.sales],["순매입",s.purchases]
         ].map(([label,t])=>[label,t.net,t.tax,t.net+t.tax]),"ioTrades")}
         <p>순매출은 매출에서 반입을, 순매입은 매입에서 반출을 뺀 금액입니다. 환불·이월 정산은 중복 차감하지 않습니다.</p>`}
-      <p>${desc} · 취소는 반대 방향으로 반영합니다.</p>
-      ${table(["계정과목","건수","차변","대변","증감"],summary,"ioAccounts")}
+      <p>${columns.note} 취소는 반대 방향으로 반영합니다.</p>
+      ${table([columns.group,"건수",columns.increase,columns.decrease,"증감"],summary,"ioAccounts")}
       <h3>${esc(group||"전체")} 거래내역 · ${detail.length}건</h3>
-      ${detail.length?table(["거래일","계정과목","적요","전표번호","차변","대변",carry?"장부 잔액":"누적 증감"],
+      ${detail.length?table(["거래일",columns.group,"적요","전표번호",columns.increase,columns.decrease,carry?"장부 잔액":"누적 증감"],
         detail.map(({r,account,dr,cr,balance})=>[r.effective_on,account,(r.factor<0?"취소 ":"")+kinds[r.kind]+" · "+(r.memo||""),
           r.reference,dr,cr,balance]),"ioDetails"):"<p>해당 기간의 확정 거래가 없습니다.</p>"}
-      <p>계정과목을 선택하면 해당 내역만 표시합니다. 잔액과 합계는 선택한 장부 전체 기준입니다.</p>`;
+      <p>${columns.group}을 선택하면 해당 내역만 표시합니다. 잔액과 합계는 선택한 장부 전체 기준입니다.</p>`;
     body.querySelectorAll(".ioAccounts tbody tr").forEach((tr,i)=>{
       const key=i?summary[i][0]:"";
       const button=document.createElement("button");
@@ -1774,6 +1786,11 @@ export function inOutStatus(db,view,source,focused){
     });
     print.disabled=false;
   }
+  toggle.onclick=()=>{
+    accounting=!accounting;
+    toggle.textContent=accounting?"거래보기":"회계보기";
+    draw();
+  };
   form.onchange=e=>{
     if(e.target===f.mode)directory();
     if(e.target===f.carry)view.inOutCarry=f.carry.checked;

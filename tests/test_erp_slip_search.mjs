@@ -546,7 +546,7 @@ import {statementPrintOptions} from "../static/erp/reports.js";
     {copies:"buyer",amounts:true,total:false});
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }
-import {rankQuote,gradeChanges,suggestedGrades,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
 import {voucherProducts,privateItemOrder,privateItemDefaults,tradedProductScope} from "../static/erp/ledger.js";
 {
@@ -952,6 +952,18 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.equal(inOutRows([],{...cash,to:"2026-01-31"}).opening,0n);
   assert.equal(inOutRows([],{...cash,book:{...book,opening:"9007199254740993"}}).balance,9007199254740993n);
   console.log("PASS single-book status, period carry, split credits, VAT, cash and reversal totals");
+  for(const isCash of [false,true]){
+    const normal=inOutColumns(isCash);
+    assert.doesNotMatch(Object.values(normal).join(" "),/차변|대변/);
+    assert.deepEqual([normal.increase,normal.decrease],isCash?["입금액","출금액"]:["증가액","감소액"]);
+    const accounting=inOutColumns(isCash,true);
+    assert.deepEqual([accounting.increase,accounting.decrease],["차변","대변"]);
+    assert.deepEqual(inOutColumns(isCash),normal);
+  }
+  // Paying a supplier increases the net party balance but decreases the cash balance.
+  assert.deepEqual([paid.lines[1].dr,paid.lines[1].cr],[550n,0n]);
+  assert.deepEqual([money.lines.at(-1).dr,money.lines.at(-1).cr],[0n,500n]);
+  console.log("PASS book status uses cash flow or net balance with opt-in debit and credit labels");
 }
 
 {
