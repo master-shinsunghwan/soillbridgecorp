@@ -2112,11 +2112,17 @@ export function bulkItemError({qty,price}){
 export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",favoritesOnly=false,batchLimit=0}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
+  // A file preview stays open under its draft. Allow only its party field to
+  // open this third dialog, keeping the existing guard for all other windows.
+  const fileParty=type==="party"&&field?.name==="party"&&
+    field.closest("#moneyDialog[open]")?.querySelector("[data-source-check]");
   const bulk=item&&!search&&batchLimit>0;
   const picks=new Map();
   let selectedOnly=false;
-  if(search?document.querySelector("dialog[open]:not(#slipSearch)"):
-    document.querySelector(item||field?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
+  const blocking=search?"dialog[open]:not(#slipSearch)":
+    fileParty?"dialog[open]:not(#moneyDialog):not(#baljuDialog)":
+    item||field?"dialog[open]:not(#moneyDialog)":"dialog[open]";
+  if(document.querySelector(blocking))return;
   const modal=document.createElement("dialog");
   modal.id=item?"itemPicker":"bookPicker";
   modal.className="ledgerPicker";

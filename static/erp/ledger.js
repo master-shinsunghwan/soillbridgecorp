@@ -4720,7 +4720,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       };
     }
     $("moneySubmit").textContent=action;
-    bindDraftControls(draft,protectInput,manual&&op==="add");
+    bindDraftControls(draft,protectInput,(manual||Boolean(source))&&op==="add");
     const terms={current:null,notice:null};
     if(form.elements.costType){
       terms.notice=document.createElement("p");
