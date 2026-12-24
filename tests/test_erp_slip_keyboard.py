@@ -38,7 +38,8 @@ class SlipKeyboardTests(unittest.TestCase):
               }));
               const db = {finance:{entries:[], products:[product], activity}};
               window.picked = [];
-              window.search = picker => slipSearch(db, r => picked.push(r.id), "", null, null, {},
+              const view = {};
+              window.search = (picker, code="") => slipSearch(db, r => picked.push(r.id), code, null, null, view,
                 picker ? product : null);
               search(false);
             }""")
@@ -46,6 +47,7 @@ class SlipKeyboardTests(unittest.TestCase):
             count = page.locator("#slipSearch [name=count]")
             query = page.locator("#slipSearch [name=ref]")
             select = page.locator("#slipSearch [data-select-slip]")
+            expect(query).to_be_focused()
             expect(rows).to_have_count(10)
             count.select_option("1")
             expect(rows).to_have_count(1)
@@ -67,7 +69,37 @@ class SlipKeyboardTests(unittest.TestCase):
             expect(page.locator("#slipSearch")).to_have_count(0)
             self.assertEqual(page.evaluate("picked"), [3])
 
-            page.evaluate("search(true)")
+            page.evaluate("search(false, 'PAN')")
+            code = page.locator("#slipSearch [name=code]")
+            expect(code).to_be_focused()
+            self.assertEqual(code.evaluate("e => e.value.slice(e.selectionStart,e.selectionEnd)"), "PAN")
+            limit = page.locator("#slipSearch [name=limit]")
+            count.select_option("custom")
+            limit.fill("11")
+            limit.press("Tab")
+            expect(rows).to_have_count(11)
+            count.select_option("100")
+            page.keyboard.press("Escape")
+            expect(page.locator("#slipSearch")).to_have_count(0)
+            page.evaluate("search(false, 'PAN')")
+            expect(count).to_have_value("100")
+            count.select_option("custom")
+            expect(limit).to_have_value("11")
+            expect(rows).to_have_count(11)
+            limit.fill("3")
+            count.select_option("50")
+            count.select_option("custom")
+            expect(limit).to_have_value("11")
+            page.locator("#slipSearch [type=reset]").click()
+            expect(rows).to_have_count(10)
+            count.select_option("custom")
+            expect(limit).to_have_value("10")
+            page.keyboard.press("Escape")
+            expect(page.locator("#slipSearch")).to_have_count(0)
+
+            page.evaluate("search(true, 'PAN')")
+            expect(code).not_to_be_editable()
+            expect(query).to_be_focused()
             query.press("Enter")
             expect(rows.first).to_be_focused()
             page.keyboard.press("ArrowDown")

@@ -589,8 +589,13 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     form.before(note);
   }
   const fields=form.elements;
+  const firstField=(code||moves)&&!pickerItem?fields.code:fields.ref;
+  firstField.autofocus=true;
   const limitMode=()=>{
     const manual=fields.count.value==="custom";
+    if(!manual&&!fields.limit.validity.valid){
+      fields.limit.value=view.slipCount?.limit||fields.limit.defaultValue;
+    }
     fields.limit.disabled=fields.limit.parentElement.hidden=!manual;
     fields.limit.required=manual;
   };
@@ -616,7 +621,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const bounds=slipBounds(q.amount,q.percent);
     if(bounds.error){summary.textContent=bounds.error;return;}
     const range=bounds.low==null?"":` · ${fmt(bounds.low)}~${fmt(bounds.high)}원 (세액 포함, 절댓값)`;
-    view.slipCount={mode:q.count,limit:q.limit||fields.limit.defaultValue};
+    // Presets disable the custom input and omit it from FormData.
+    view.slipCount={mode:q.count,limit:fields.limit.value};
     view.slipDirection=q.remember?q.direction:null;
     const matches=findSlips(index,q);
     const scoped=alias&&q.book===alias.party.code;
@@ -716,6 +722,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   modal.onclose=()=>modal.remove();
   draw();
   modal.showModal();
+  if(firstField.value&&document.activeElement===firstField)firstField.select();
 }
 
 export function productAliasIndex(db){
