@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindTradeNumbers,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
+import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -423,9 +423,11 @@ function plainEntryKey(e){
     !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
 }
 
-export function manualKindKey(e){
+export function manualKindKey(e,quickChoices=[]){
   if(!plainEntryKey(e))return;
   if(e.key==="Delete")return "keep";
+  const kind=tradeNumberKey(e);
+  if(kind&&quickChoices.includes(kind))return kind;
   if(e.key?.length===1)return "choose";
 }
 
@@ -5216,6 +5218,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const draft=["add","settle","credit"].includes(op);
     const manual=draft&&!source&&!shipment&&!fromMoves&&!copying&&op!=="settle";
     const bookFirst=quickPayment||(manual&&op==="add");
+    const quickChoices=quickDay&&bookFirst&&choices.length>1?
+      [...choices].sort((a,b)=>tradeNumber(a)-tradeNumber(b)):[];
     const direct=manual&&(!connected||!r.movement_id&&!r.balju_line&&!r.balju_link);
     const needsBook=op==="settle"||op==="add"&&isCash();
     const allowStock=draft&&!needsBook&&!source&&!shipment&&canMove()&&
@@ -5256,7 +5260,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!needsBook&&!db.parties.length){
         $("notice").textContent="거래처를 먼저 추가하세요.";return;
       }
-      const kindField='<label>거래 구분<select name="kind">'+opts(choices.map(k=>[k,kinds[k]]),initial)+'</select></label>';
+      const kindOptions=quickChoices.length?quickChoices.map(k=>[k,tradeNumber(k)+". "+kinds[k]]):
+        choices.map(k=>[k,kinds[k]]);
+      const kindField='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select></label>';
       html=date+(bookFirst?"":kindField);
       if(shipment||recoveries.length)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
@@ -5405,6 +5411,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       f.kind.onchange=()=>{
         f.party.innerHTML='<option value="">선택</option>'+opts(partners(f.kind.value),scope);
         if(f.manualStock)f.manualStock.value="";
+        if(quickChoices.length&&f.paymentMethod)f.paymentMethod.value="credit";
         form.oninput();
       };
     }
@@ -5492,9 +5499,21 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     if(bookFirst&&choices.length>1){
       const kind=form.elements.kind;
+      if(quickChoices.length){
+        kind.setAttribute("aria-keyshortcuts",quickChoices.map(tradeNumber).join(" "));
+        kind.title=quickChoices.map(k=>tradeNumber(k)+"번 "+kinds[k]).join(" · ");
+      }
       kind.onkeydown=e=>{
-        const action=manualKindKey(e);
+        const action=manualKindKey(e,quickChoices);
         if(!action)return;
+        if(quickChoices.includes(action)){
+          e.preventDefault();
+          if(writing||kind.disabled||kind.value===action)return;
+          kind.value=action;
+          kind.dispatchEvent(new Event("input",{bubbles:true}));
+          kind.dispatchEvent(new Event("change",{bubbles:true}));
+          return;
+        }
         if(action==="choose"){
           if(!kind.showPicker)return;
           try{kind.showPicker();}catch{return;}

@@ -15,6 +15,9 @@ const accounts = {sale:"매출",purchase:"매입",sale_return:"매출",purchase_
 const route = (text,tab,action="") => `<button data-route="${tab}" data-task="${action}">${esc(text)}</button>`;
 
 const numberedTrades=["expense","income","purchase","sale","sale_return","purchase_return"];
+export function tradeNumber(kind){
+  return numberedTrades.indexOf(kind)+1;
+}
 export function tradeNumberKey(e){
   if(e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||
       e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.getModifierState?.("AltGraph"))return;
@@ -29,7 +32,7 @@ export function bindTradeNumbers(buttons){
     const kind=button.dataset.quickKind||button.dataset.kind;
     // The same two keys pay a supplier or collect a receivable in the party ledger.
     const keyKind=kind==="payment"?"expense":kind==="receipt"?"income":kind;
-    const number=numberedTrades.indexOf(keyKind)+1;
+    const number=tradeNumber(keyKind);
     if(!number)continue;
     byKind.set(keyKind,button);
     button.setAttribute("aria-keyshortcuts",String(number));

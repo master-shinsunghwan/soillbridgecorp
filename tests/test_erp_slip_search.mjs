@@ -775,6 +775,18 @@ import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateL
   console.log("PASS manual transaction kind opens a choice on printable input and preserves keyboard controls");
 }
 {
+  const cash=["income","expense"],trade=["sale","purchase"];
+  for(const [key,kind] of Object.entries({1:"expense",2:"income",3:"purchase",4:"sale"})){
+    const allowed=cash.includes(kind)?cash:trade;
+    assert.equal(manualKindKey({key},allowed),kind);
+    assert.equal(manualKindKey({key},allowed===cash?trade:cash),"choose");
+    for(const flag of ["defaultPrevented","isComposing","ctrlKey","altKey","metaKey","shiftKey","repeat"])
+      assert.equal(manualKindKey({key,[flag]:true},allowed),undefined);
+  }
+  for(const key of ["5","6","7","0","ㄱ"])assert.equal(manualKindKey({key},trade),"choose");
+  console.log("PASS quick voucher editor digits only select available directions, never switch into a linked return");
+}
+{
   const sale={id:"s1",party_id:"s",kind:"sale",trade_date:"2026-10-03",reference:"S1",state:"posted",
     remaining:8800,balju_order:"QA-282",balju_line:"123456",sku_id:"pan",party:"한곳"};
   const party={...sale,id:"p1",kind:"purchase",reference:"P1",party_id:"p",remaining:14000};
