@@ -588,17 +588,27 @@ export function directSlipStep(e,name,fields){
 }
 
 // The browser accepts exponent notation, but the ledger accepts whole won only.
-function validateQuickAmounts(f,gross){
-  for(const input of [f.qty,f.price,f.tax]){
-    if(!input||input.disabled||input.readOnly)continue;
-    input.setCustomValidity(input.value&&!/^\d{1,12}$/.test(input.value)?"숫자만 사용해 정수로 입력하세요.":"");
+export function validateSlipAmounts(f,gross){
+  let warning="";
+  const price=f.qty?"단가":"금액";
+  for(const [input,label,digits] of [[f.qty,"수량",8],[f.price,price,12],[f.tax,"세액",12]]){
+    if(!input)continue;
+    // A row, cost type or book switch can change which fields are editable.
+    const editable=!input.disabled&&!input.readOnly;
+    const invalid=editable&&input.value&&(!/^\d+$/.test(input.value)||input.value.length>digits);
+    const message=invalid?label+"에 숫자만 "+digits+"자리까지 입력하세요.":"";
+    input.setCustomValidity(message);
+    if(editable&&!input.validity.valid&&!warning){
+      warning=message||label+(!input.value&&!input.validity.badInput?
+        " 입력 후 합계를 확인하세요.":" 값을 확인하세요.");
+    }
   }
-  if(f.qty&&!f.qty.validity.valid)return "수량을 확인하세요.";
-  if(!f.price.validity.valid)return f.qty?"단가를 확인하세요.":"금액을 확인하세요.";
-  if(f.tax&&!f.tax.validity.valid)return "세액 입력 후 합계를 확인하세요.";
+  if(warning)return warning;
   if(gross>=1000000000000n){
     const message="합계는 12자리까지 입력하세요.";
-    f.price.setCustomValidity(message);
+    // A return has a fixed unit price. Keep the error on an editable field.
+    const target=[f.price,f.tax,f.qty].find(input=>input&&!input.disabled&&!input.readOnly);
+    target?.setCustomValidity(message);
     return message;
   }
   return "";
@@ -6181,12 +6191,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         }
       }
       const gross=(needsBook?1n:number("qty"))*number("price")+number("tax");
+      const warning=validateSlipAmounts(form.elements,gross);
       if(op==="credit"){
-        const {qty,tax,returnMode:choice}=form.elements;
-        const valid=qty.validity.valid&&tax.validity.valid&&/^\d{1,8}$/.test(qty.value)&&
-          /^\d{1,12}$/.test(tax.value)&&gross<1000000000000n;
+        const {returnMode:choice}=form.elements;
+        const valid=!warning;
         const impact=valid?returnImpact(initial,gross,number("tax")):null;
-        $("gross").textContent=impact?.total||"수량과 세액을 확인하세요.";
+        $("gross").textContent=impact?.total||warning;
         form.querySelector("[data-return-total] small").textContent=impact?.detail||"";
         const extra=gross-BigInt(r.remaining);
         $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
@@ -6199,10 +6209,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         }
       }else{
         const f=form.elements;
-        const warning=quickDay?validateQuickAmounts(f,gross):"";
         if(zeroTax)zeroTax.hidden=f.tax.disabled||f.tax.value!==""||f.tax.validity.badInput||!f.price.validity.valid;
         $("gross").textContent=f.costType&&!f.party.value?"거래처 선택 후 합계를 확인하세요.":
-          warning||(f.tax?.value===""?"세액 입력 후 합계를 확인하세요.":"합계 "+money(gross)+"원");
+          warning||"합계 "+money(gross)+"원";
       }
       if(proof){
         const f=form.elements,account=payload.party||f.party?.value||f.book?.value||"";

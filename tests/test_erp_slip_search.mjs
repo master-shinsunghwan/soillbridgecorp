@@ -441,7 +441,42 @@ import {tradeDateReview,reversalArchiveNotice,nextDraftFocus} from "../static/er
   assert.equal(review("sale","2026-03-01").warning,"");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+{
+  const field=value=>({value,validity:{valid:true},setCustomValidity(message){
+    this.error=message;
+    this.validity.valid=!message&&!this.bad;
+  }});
+  const f={qty:field("2"),price:field("1e3"),tax:field("500")};
+  assert.match(validateSlipAmounts(f,500n),/단가/);
+  assert.ok(f.price.error);
+  f.price.value="1000";
+  assert.equal(validateSlipAmounts(f,2500n),"");
+  assert.equal(f.price.error,"");
+  f.qty.value="000000002";
+  assert.match(validateSlipAmounts(f,2500n),/수량/);
+  f.qty.readOnly=true;
+  f.qty.value="1";
+  assert.equal(validateSlipAmounts(f,1500n),"");
+  assert.equal(f.qty.error,"");
+  f.qty.readOnly=false;
+  f.price.value="999999999499";
+  assert.equal(validateSlipAmounts(f,999999999999n),"");
+  f.tax.value="501";
+  assert.match(validateSlipAmounts(f,1000000000000n),/12자리/);
+  assert.ok(f.price.error);
+  f.price.readOnly=true;
+  assert.match(validateSlipAmounts(f,1000000000000n),/12자리/);
+  assert.ok(!f.price.error&&f.tax.error);
+  f.tax.value="0";
+  assert.equal(validateSlipAmounts(f,999999999499n),"");
+  assert.equal(f.tax.error,"");
+  f.tax.value="";
+  f.tax.bad=true;
+  assert.match(validateSlipAmounts(f,999999999499n),/세액/);
+  assert.match(validateSlipAmounts({price:field("1.5")},0n),/금액/);
+  console.log("PASS full and quick slips reject non-integer input and overflow, clear errors on edit and keep fixed prices locked");
+}
 {
   const entries=new Map([["s",{party_id:"sale"}],["p",{party_id:"purchase"}],["draft",{party_id:"sale"}]]);
   const finance={books:[{id:"cash",balance:"-300"}],activity:[
