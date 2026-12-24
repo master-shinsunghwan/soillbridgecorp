@@ -1361,6 +1361,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #manualSort .buttons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:12px}
 #manualSort .buttons button{min-width:0;padding-inline:3px}
 .slipKeys{display:block;margin-top:4px;color:var(--muted)}
+#moneyForm:not(:has(#moneyContinue:not([hidden]))) [data-slip-buttons] span{display:none}
+#moneyForm:has([data-slip-buttons])>.buttons button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 @media screen and (min-height:360px){
  #moneyDialog:has(#moneyClose[aria-keyshortcuts]){scroll-padding-bottom:76px}
  #moneyForm:has(#moneyClose[aria-keyshortcuts])>.buttons{position:sticky;bottom:0;z-index:1;border-top:1px solid var(--line);padding:10px 18px}

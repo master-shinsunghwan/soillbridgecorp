@@ -580,6 +580,21 @@ export function selectSlipZero(e){
   if(e.button===0&&plainEntryKey(e)&&!field.disabled&&!field.readOnly&&/^0+$/.test(field.value))field.select();
 }
 
+// The full slip's save button is the keyboard anchor for Continue and Close.
+// Return focus with the opposite key. Navigation never activates a button.
+export function slipButtonStep(e){
+  if(!plainEntryKey(e)||e.target.disabled)return;
+  const id=e.target.id;
+  if(e.key==="ArrowLeft"){
+    if(id==="moneySubmit")return "moneyContinue";
+    if(id==="moneyClose")return "moneySubmit";
+  }
+  if(e.key==="ArrowRight"){
+    if(id==="moneySubmit")return "moneyClose";
+    if(id==="moneyContinue")return "moneySubmit";
+  }
+}
+
 // A native number editor has no reliable caret offsets. Navigate across a filled
 // amount only when we selected it on entry. A click or edit restores caret keys.
 export function slipArrow(e,fields,{quick=false,selected=false}={}){
@@ -5867,6 +5882,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
       }
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
+      if(direct&&!quickDay)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
       if(!direct&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
       if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>';
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
@@ -6499,6 +6515,16 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(payload?.op==="draft"&&dialog.open&&e.key.startsWith("Arrow")){
       // Holding a direction must not change the next field's dropdown selection.
       if(e.repeat&&e.target===arrowTarget&&plainEntryKey(e,true)){e.preventDefault();return;}
+      const button=slipButtonStep(e);
+      if(button&&form.querySelector("[data-slip-buttons]")){
+        e.preventDefault();
+        const target=$(button);
+        if(!writing&&target&&!target.hidden&&!target.disabled){
+          target.focus();
+          arrowTarget=target;
+        }
+        return;
+      }
       const next=slipArrow(e,form.elements,{quick:payload.quickEntry,selected:e.target===selectedNumber});
       if(next){
         e.preventDefault();

@@ -952,6 +952,23 @@ import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateL
   assert.equal(selected,2);
   console.log("PASS plain click selects only editable integer zero without changing the value");
 }
+import {slipButtonStep} from "../static/erp/ledger.js";
+{
+  const step=(id,key,extra={})=>slipButtonStep({target:{id},key,...extra});
+  assert.equal(step("moneySubmit","ArrowLeft"),"moneyContinue");
+  assert.equal(step("moneySubmit","ArrowRight"),"moneyClose");
+  assert.equal(step("moneyContinue","ArrowRight"),"moneySubmit");
+  assert.equal(step("moneyClose","ArrowLeft"),"moneySubmit");
+  assert.equal(step("moneyClose","ArrowRight"),undefined);
+  assert.equal(step("moneyContinue","ArrowLeft"),undefined);
+  assert.equal(step("moneySubmit","Enter"),undefined);
+  assert.equal(step("pricePad","ArrowRight"),undefined);
+  for(const key of ["repeat","defaultPrevented","isComposing","ctrlKey","altKey","metaKey","shiftKey"])
+    assert.equal(step("moneySubmit","ArrowRight",{[key]:true}),undefined);
+  assert.equal(step("moneySubmit","ArrowRight",{keyCode:229}),undefined);
+  assert.equal(step("moneySubmit","ArrowLeft",{target:{id:"moneySubmit",disabled:true}}),undefined);
+  console.log("PASS full slip save and close button navigation ignores repeats, modifiers and unrelated controls");
+}
 {
   const storage={getItem(k){return this[k]??null;},setItem(k,v){this[k]=v;}};
   const row={id:"src",state:"posted",book_id:"b",kind:"expense"};
