@@ -758,7 +758,7 @@ class Inventory(unittest.TestCase):
                          ("statement_xlsx", "erp_view"), ("statement_xlsx", "erp_finance_view"),
                          ("transfer_xlsx", "erp_finance_view"), ("journal_xlsx", "erp_view"),
                          ("entry_history", "erp_view"), ("discarded_list", "erp_view"),
-                         ("party_info", "erp_view"), ("party_profile", "erp_finance_view"),
+                         ("party_info", "erp_view"), ("ledger_phones", "erp_view"), ("party_profile", "erp_finance_view"),
                          ("copy_party", "erp_finance_view"),
                          ("copy_slips", "erp_finance_view"), ("private_item", "erp_finance_view"),
                          ("private_item", "erp_manage"), ("renew_items", "erp_finance_view"),
@@ -773,7 +773,7 @@ class Inventory(unittest.TestCase):
             handler.headers["Content-Length"] = str(len(body))
             handler.rfile = BytesIO(body)
             with patch.object(erp, "connect") as connection:
-                permissions = [role] if op in ("journal_xlsx","entry_history","discarded_list","party_info") else ["erp_finance_view", role]
+                permissions = [role] if op == "journal_xlsx" or op in erp.LEDGER_READ else ["erp_finance_view", role]
                 erp.handle(handler, {"permissions": permissions, "id": 1}, post=True)
                 connection.assert_not_called()
                 self.assertEqual(handler.send_json.call_args.args[1], 403)
@@ -2035,6 +2035,26 @@ class Inventory(unittest.TestCase):
         self.write("party_profile", **dict(data, revision=1, grade=1))
         self.assertEqual(read(sale)["grade"], 1)
         self.quantity(100, 0, 0, 100)
+
+    def test_print_ledger_phones(self):
+        from workhub_ledger import ledger_phones, party_info
+        self.assertEqual(erp.OPERATIONS["ledger_phones"], "erp_finance_view")
+        with erp.connect() as db:
+            first = party_info(db, {"party": self.part})
+        code = uuid4().hex[:12].upper()
+        self.write("party", tradeSide="purchase", name=first["name"], code=code)
+        second = next(str(p["id"]) for p in self.state()["parties"] if p["code"] == code)
+        contact = dict(first["contact"], phone="02-000-1111", manager="비공개", email="test@example.invalid")
+        self.write("party_profile", party=self.part, revision=0, contact=contact)
+        self.write("party_profile", party=self.part, revision=1, contact=dict(contact, phone="", fax="02-000-2222"))
+        with erp.connect() as db:
+            data = ledger_phones(db, {"parties": [second, self.part]})
+            self.assertEqual(data, {self.part: dict(code=first["code"], phone="", fax="02-000-2222"),
+                                    second: dict(code=code, phone="", fax="")})
+            for bad in (None, self.part, [], [self.part, self.part], [self.part, str(uuid4())],
+                        [None], [str(uuid4()) for _ in range(101)]):
+                with self.assertRaises(erp.Invalid):
+                    ledger_phones(db, {"parties": bad})
 
     def test_party_info(self):
         from workhub_ledger import party_info

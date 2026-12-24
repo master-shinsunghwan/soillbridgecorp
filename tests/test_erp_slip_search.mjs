@@ -252,7 +252,41 @@ import {statementEmailCheck} from "../static/erp/documents.js";
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerPrintPhones,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
+{
+  const desc=(mode,item="팬",memo="시연",missing="")=>ledgerDescription(mode,item,memo,missing);
+  assert.equal(desc("fallback"),"팬");
+  assert.equal(desc("fallback",null),"시연");
+  assert.equal(desc("hide",null),"");
+  assert.equal(desc("hide",null,"시연","코드 미지정"),"코드 미지정");
+  assert.equal(desc("both"),"팬 / 시연");
+  assert.equal(desc("lines"),"팬\n시연");
+  assert.equal(desc("lines","팬",""),"팬");
+  assert.equal(desc("lines",null,"시연","코드 미지정"),"코드 미지정\n시연");
+  console.log("PASS separate item and memo lines respect missing codes, hidden memos and empty values");
+}
+{
+  const targets=new Map(Array.from({length:101},(_,i)=>["id"+i,"code"+i]));
+  const requests=[];
+  const api=async({actor,op,parties})=>{
+    assert.equal(actor,3);
+    assert.equal(op,"ledger_phones");
+    requests.push(parties.length);
+    return Object.fromEntries([...parties].reverse().map(id=>[id,{
+      code:targets.get(id),phone:id==="id0"?"02-000-1111":"",fax:id==="id100"?"02-000-2222":"",note:"비공개"
+    }]));
+  };
+  const contacts=await ledgerPrintPhones(targets,3,api,()=>true);
+  assert.deepEqual(requests,[100,1]);
+  assert.deepEqual([...contacts],[["id0","전화 02-000-1111"],["id100","팩스 02-000-2222"]]);
+  requests.length=0;
+  assert.equal(await ledgerPrintPhones(targets,3,api,()=>false),null);
+  assert.deepEqual(requests,[100]);
+  for(const bad of [{},{id0:{code:"code1",phone:"1",fax:""}},{id0:{code:"code0",phone:null,fax:""}}]){
+    await assert.rejects(ledgerPrintPhones(new Map([["id0","code0"]]),3,async()=>bad,()=>true));
+  }
+  console.log("PASS print phone batches match both party ID and code, stop on stale results, omit unrelated fields");
+}
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
 import {statementPrintOptions} from "../static/erp/reports.js";
 {

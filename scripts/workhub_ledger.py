@@ -290,6 +290,24 @@ CONTACT_LIMITS = {"business": 12, "ceo": 60, "manager": 60, "phone": 24, "mobile
                   "industry": 80, "sector": 80}
 
 
+def ledger_phones(db, data):
+    """Only return print fields for the requested books, keyed by party ID."""
+    parties = data.get("parties")
+    if not isinstance(parties, list) or not 1 <= len(parties) <= 100:
+        raise Invalid("인쇄할 거래처 목록을 확인하세요.")
+    ids = [ident({"party": p}, "party") for p in parties]
+    if len(set(ids)) != len(ids):
+        raise Invalid("인쇄할 거래처가 중복되었습니다.")
+    rows = db.execute("""SELECT p.id, p.code, COALESCE(i.contact->>'phone','') AS phone,
+        COALESCE(i.contact->>'fax','') AS fax FROM erp.party p
+        LEFT JOIN LATERAL (SELECT contact FROM erp.party_profile WHERE party_id=p.id
+                           ORDER BY revision DESC LIMIT 1) i ON true
+        WHERE p.id=ANY(%s::uuid[])""", (ids,)).fetchall()
+    if len(rows) != len(ids):
+        raise Invalid("선택한 거래처를 다시 확인하세요.")
+    return {str(r["id"]): dict(code=r["code"], phone=r["phone"], fax=r["fax"]) for r in rows}
+
+
 def party_info(db, data):
     party = ident(data, "party")
     row = get(db, """SELECT p.code,p.name,p.trade_side,i.revision,i.contact,a.actor,a.created_at,

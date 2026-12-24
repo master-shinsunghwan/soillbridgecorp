@@ -893,6 +893,7 @@
  #tradePreview.ledgerSummary .ledgerSubtotal td:first-child{grid-column:1/-1}
 }
 #tradePreview.ledgerSummary section p{overflow-wrap:anywhere}
+#tradePreview.ledgerSummary.wrapMemo tr td[data-label="품목 · 적요"]{white-space:pre-line;text-align:left;overflow-wrap:anywhere}
 @media screen and (max-width:760px){
  #tradePreview.ledgerSummary .buttons:has([data-categories]) label:first-child{grid-column:auto}
  #tradePreview.ledgerSummary .buttons:has([data-categories])>div{grid-row:4}

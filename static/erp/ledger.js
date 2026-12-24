@@ -1041,6 +1041,26 @@ export function partyLedgerGroups(records,selected){
   return [...groups.values()];
 }
 
+// A later selection invalidates the whole print request, including earlier batches.
+export async function ledgerPrintPhones(targets,actor,api,active){
+  const result=new Map(),ids=[...targets.keys()];
+  for(let start=0;start<ids.length;start+=100){
+    const parties=ids.slice(start,start+100);
+    const rows=await api({op:"ledger_phones",actor,parties});
+    if(!active())return null;
+    for(const id of parties){
+      const entry=rows[id];
+      if(!entry||entry.code!==targets.get(id)||typeof entry.phone!=="string"||typeof entry.fax!=="string"){
+        throw new Error("거래처 연락처를 확인할 수 없습니다.");
+      }
+      const {phone,fax}=entry;
+      const line=[phone&&"전화 "+phone,fax&&"팩스 "+fax].filter(Boolean).join("　");
+      if(line)result.set(id,line);
+    }
+  }
+  return result;
+}
+
 function ledgerPartyPicker(controls,records,redraw){
   const choices=new Map(records.map(r=>[r.party_id,r.party+" · "+r.party_code]));
   if(choices.size<2)return null;
@@ -1090,6 +1110,12 @@ function ledgerPartyPicker(controls,records,redraw){
     update();
     return allowed&&separate.checked;
   }};
+}
+
+export function ledgerDescription(mode,item,memo,missing=""){
+  const label=item||missing;
+  if(mode==="hide"||mode==="fallback"&&item)return label;
+  return [label,memo].filter(Boolean).join(mode==="lines"?"\n":" / ");
 }
 
 export function ledgerRollup(records,mode){
@@ -2235,7 +2261,8 @@ export function ledgerUI({refresh,api,openParty}) {
       opts([["detail","자세히"],["simple","간단히"],["day","일계"],["month","월계"],["running","누계"],
         ["type","거래구분 합계"],["item","품목별 거래집계"],["periodItems","기간별 거래품목"]],"detail")+
       '</select></label><label>적요 표시<select name="memoMode"><option value="fallback">품목이 없을 때만</option>'+
-      '<option value="both">품목과 적요 한 줄</option><option value="hide">적요 제외</option></select></label>'+
+      '<option value="both">품목과 적요 한 줄</option><option value="lines">품목과 적요 줄바꿈</option>'+
+      '<option value="hide">적요 제외</option></select></label>'+
       '<label>인쇄 방향<select name="ledgerOrientation"><option value="portrait">세로인쇄</option><option value="landscape">가로인쇄</option></select></label>'+
       '<div><button>닫기</button><button class="primary">인쇄</button></div></div><section></section>';
     document.body.append(preview);
@@ -2246,25 +2273,37 @@ export function ledgerUI({refresh,api,openParty}) {
     const orientation=preview.querySelector("[name=ledgerOrientation]");
     orientation.onchange=()=>preview.classList.toggle("landscape",orientation.value==="landscape");
     const singleParty=title&&current.every(r=>r.party_id===title.id);
-    if(singleParty)memoMode.closest("label").insertAdjacentHTML("afterend",
-      '<label>연락처 인쇄<select name="printBookTel"><option value="">표시 안 함</option><option value="yes">전화·팩스번호 출력</option></select></label>');
-    const printBookTel=preview.querySelector("[name=printBookTel]");
-    let contact="",pending=false,failed=false,serial=0;
-    if(printBookTel)printBookTel.onchange=async()=>{
+    const telLabel=document.createElement("label");
+    telLabel.innerHTML='연락처 인쇄<select name="printBookTel"><option value="">표시 안 함</option><option value="yes">전화·팩스번호 출력</option></select>';
+    const printBookTel=telLabel.querySelector("select");
+    let contacts=new Map(),targets=new Map(),pending=false,failed=false,serial=0;
+    function setTargets(next){
+      if(next.size===targets.size&&[...next].every(([id,code])=>targets.get(id)===code))return;
+      targets=next;
+      serial++;
+      contacts.clear();
+      pending=failed=false;
+      printBookTel.value="";
+      if(!targets.size)telLabel.remove();
+      else if(!telLabel.isConnected)memoMode.closest("label").after(telLabel);
+    }
+    function phoneLine(id){
+      return contacts.has(id)?"<p>"+esc(contacts.get(id))+"</p>":"";
+    }
+    printBookTel.onchange=async()=>{
       const turn=++serial;
-      contact="";
+      const active=()=>turn===serial&&preview.open;
+      contacts.clear();
       failed=false;
       pending=!!printBookTel.value;
       draw();
       if(!pending)return;
       try{
-        const info=await api({op:"party_info",actor:db.actor,party:title.id});
-        if(turn!==serial||!preview.open)return;
-        if(info.code!==title.code)throw new Error();
-        const {phone,fax}=info.contact;
-        contact=[phone&&"전화 "+phone,fax&&"팩스 "+fax].filter(Boolean).join("　");
+        const result=await ledgerPrintPhones(targets,db.actor,api,active);
+        if(!active())return;
+        contacts=result;
       }catch{
-        if(turn!==serial||!preview.open)return;
+        if(!active())return;
         failed=true;
       }
       pending=false;
@@ -2316,9 +2355,13 @@ export function ledgerUI({refresh,api,openParty}) {
       const periodItems=mode==="periodItems";
       sums.hidden=!detail&&!simple;
       memoMode.disabled=!detail&&!periodItems;
+      preview.classList.toggle("wrapMemo",!memoMode.disabled&&memoMode.value==="lines");
       const {filtered:matches,condition}=categories();
       const split=parties?.split(detail||simple);
       const groups=split?partyLedgerGroups(matches,parties.selected):null;
+      const printable=singleParty?[[title.id,title.code]]:simple&&split?
+        groups.map(([first])=>[first.party_id,first.party_code]):[];
+      setTargets(new Map(printable));
       const filtered=split?groups.flat():parties?matches.filter(r=>parties.selected.has(r.party_id)):matches;
       const itemReport=item?"summary":periodItems?"lines":null;
       const data=itemReport?filtered.filter(r=>["sale","sale_return","purchase","purchase_return"].includes(r.kind)
@@ -2344,13 +2387,16 @@ export function ledgerUI({refresh,api,openParty}) {
         "엑셀은 소계와 거래 구분 합계를 제외하고 전표 300건까지 저장합니다.";
       if(pending)progress.textContent="거래처 연락처 조회 중…";
       else if(failed)progress.textContent="연락처 조회 실패 · 표시 안 함을 선택하거나 다시 조회하세요.";
-      else if(printBookTel?.value)progress.textContent+=contact?" · 연락처는 인쇄에만 포함됩니다.":" · 등록된 전화·팩스번호가 없습니다.";
+      else if(printBookTel.value)progress.textContent+=contacts.size?
+        ` · 연락처는 인쇄에만 포함됩니다. (${contacts.size}/${targets.size}곳)`:" · 등록된 전화·팩스번호가 없습니다.";
       download.onclick=async()=>{
         const enabled=[...controls.querySelectorAll("select:enabled,button:enabled,input:enabled")];
         for(const el of enabled)el.disabled=true;
         progress.textContent="엑셀 준비 중";
         try{
-          await downloadSheet({op:"ledger_xlsx",actor:db.actor,detail:detail||!!itemReport,itemReport,memoMode:memoMode.value,
+          // Spreadsheets already keep the item and memo in separate columns.
+          await downloadSheet({op:"ledger_xlsx",actor:db.actor,detail:detail||!!itemReport,itemReport,
+            memoMode:memoMode.value==="lines"?"both":memoMode.value,
             rows:data.map(r=>[r.id,r.factor])});
           progress.textContent=item?"엑셀 "+lines.length+"품목 · 전표 "+data.length+"건":"엑셀 "+data.length+"건 · 누계 제외";
         }catch(err){progress.textContent=err.message;}
@@ -2365,17 +2411,13 @@ export function ledgerUI({refresh,api,openParty}) {
         lines=data.map(r=>{
           const direction=BigInt(sign(r)*(r.kind.endsWith("_return")?-1:1));
           const product=products.get(r.sku_id);
-          const memo=memoMode.value==="both"||!product&&memoMode.value!=="hide"?r.memo:"";
-          return row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),[product||"코드 미지정",memo].filter(Boolean).join(" / "),
+          return row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),
+            ledgerDescription(memoMode.value,product,r.memo,"코드 미지정"),
             money(direction*BigInt(r.quantity)),money(r.price),money(direction*BigInt(r.gross-r.tax)),
             money(direction*BigInt(r.tax)),money(direction*BigInt(r.gross))]);
         });
       }else if(detail||simple){
-        const description=r=>{
-          const itemName=products.get(r.sku_id);
-          if(memoMode.value==="hide")return itemName||"";
-          return memoMode.value==="both"?[itemName,r.memo].filter(Boolean).join(" / "):itemName||r.memo;
-        };
+        const description=r=>ledgerDescription(memoMode.value,products.get(r.sku_id),r.memo);
         columns=["일자","거래처 · 코드","전표번호","구분",...(detail?[memoMode.value==="hide"?"품목":"품목 · 적요","수량","단가","세액"]:[]),"전표액","미수 증감","미지급 증감"];
         function detailLines(part){
           const result=part.map(r=>row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),
@@ -2395,6 +2437,7 @@ export function ledgerUI({refresh,api,openParty}) {
             const first=part[0];
             const [ar,ap]=part.reduce(([a,b],r)=>[a+BigInt(r.ar),b+BigInt(r.ap)],[0n,0n]);
             return `<div class="ledgerPage"><h2>거래처원장 · ${esc(first.party)} · ${esc(first.party_code)}</h2>
+              ${phoneLine(first.party_id)}
               <p>${esc(view.from||current[0].effective_on)} ~ ${esc(view.to||current.at(-1).effective_on)}　조회 결과 ${part.length}건 · 원${condition}</p>
               <div><table><thead><tr>${columns.map(c=>"<th>"+esc(c)+"</th>").join("")}</tr></thead>
               <tbody>${detailLines(part).join("")}</tbody></table></div>
@@ -2423,7 +2466,7 @@ export function ledgerUI({refresh,api,openParty}) {
         esc(title?partyLabel(title):parties?"선택 거래처 "+parties.selected.size+"곳":"전체 거래처")+"　"+esc(view.from||current[0].effective_on)+" ~ "+
         esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+data.length+"건 · 원"+
         (item?" · 품목코드가 있는 전표만 집계":periodItems?" · 매입·매출 및 반품만 포함 · 반품은 차감, 취소는 반대 부호":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
-        condition+"</p>"+(contact?"<p>"+esc(contact)+"</p>":"")+"<div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
+        condition+"</p>"+phoneLine(title?.id)+"<div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
         "</thead><tbody>"+lines.join("")+"</tbody></table></div><p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>"+typeTable(data);
     }
     pick.onchange=draw;
