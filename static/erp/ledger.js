@@ -360,6 +360,43 @@ export function favoriteKey(actor,cash,slot){
     `erp:quickTrade:${actor}:${cash?"cash":"trade"}:${slot}`:null;
 }
 
+// This calendar belongs to one quick entry. Ledger searches and imported
+// movement dates have separate scopes and must not set the default here.
+export function quickTradeDate(today,year,month,day){
+  if(!tradeWeekday(today))return null;
+  const [y,m,d]=today.split("-").map(Number);
+  year??=y;month??=m;day??=d;
+  if(![year,month,day].every(Number.isInteger)||year<y-5||year>y||
+      month<1||month>12||day<1||day>31)return null;
+  const maxMonth=year===y?m:12;
+  month=Math.min(month,maxMonth);
+  const maxDay=year===y&&month===m?d:new Date(Date.UTC(year,month,0)).getUTCDate();
+  day=Math.min(day,maxDay);
+  const date=[year,month,day].map(value=>String(value).padStart(2,"0")).join("-");
+  return {year,month,day,maxMonth,maxDay,date};
+}
+
+function bindQuickDate(root){
+  const year=root.querySelector("[name=quickYear]"),month=root.querySelector("[name=quickMonth]");
+  const day=root.querySelector("[name=quickDay]"),weekday=root.querySelector("small");
+  const options=(count,label,start=1)=>Array.from({length:count},(_,i)=>[start+i,(start+i)+label]);
+  let choice,today;
+  function draw(reset){
+    // An open picker can cross midnight. Refresh its entire range together.
+    if(reset)today=kstDate();
+    choice=reset?quickTradeDate(today):quickTradeDate(today,Number(year.value),Number(month.value),Number(day.value));
+    const y=Number(today.slice(0,4));
+    if(reset)year.innerHTML=opts(options(6,"년",y-5),choice.year);
+    month.innerHTML=opts(options(choice.maxMonth,"월"),choice.month);
+    day.innerHTML=opts(options(choice.maxDay,"일"),choice.day);
+    weekday.textContent=tradeWeekday(choice.date);
+  }
+  root.onchange=()=>draw(false);
+  root.querySelector("[data-today]").onclick=()=>draw(true);
+  draw(true);
+  return ()=>choice.date;
+}
+
 // Store only a source ID. Resolve the voucher against this user's current ledger on every use.
 function quickTrade(actor,cash,source,lookup,choose,startNew){
   if(document.querySelector("dialog[open]"))return;
@@ -374,17 +411,26 @@ function quickTrade(actor,cash,source,lookup,choose,startNew){
     [["purchase","3. 매입"],["sale","4. 매출"],["sale_return","5. 반입"],["purchase_return","6. 반출"]];
   modal.innerHTML=`<h2>${heading} · ${cash?"입출금":"매입·매출"}</h2>
     <p>${source?esc(label(source)):"거래 버튼에 초점이 있으면 숫자로도 선택할 수 있습니다. 즐겨찾기 번호로 기존 전표를 복사하세요. 장부와 재고는 확정할 때 반영됩니다."}</p>
-    ${source?"":`<div class="quickKinds" role="group" aria-label="새 전표 구분">${io.map(([kind,title])=>
+    ${source?"":`<div class="quickDate" role="group" aria-label="거래일">
+      <span>거래일</span>
+      <select name="quickYear" aria-label="거래 연도"></select>
+      <select name="quickMonth" aria-label="거래 월"></select>
+      <select name="quickDay" aria-label="거래 일"></select>
+      <small aria-live="polite"></small>
+      <button type="button" data-today>오늘</button>
+    </div>
+    <div class="quickKinds" role="group" aria-label="새 전표 구분">${io.map(([kind,title])=>
       `<button type="button" data-quick-kind="${kind}">${title}</button>`).join("")}</div>`}
     <form class="pickerFields"><label>즐겨찾기 번호<input name="slot" type="text" inputmode="numeric" maxlength="3" pattern="[1-9][0-9]{0,2}" placeholder="1~999" required></label>
       <button type="submit" class="primary">${source?"등록":"불러오기"}</button></form>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><small>이 브라우저의 현재 계정에만 저장합니다.</small><button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
+  const day=source?null:bindQuickDate(modal.querySelector(".quickDate"));
   const buttons=modal.querySelectorAll("[data-quick-kind]");
   bindTradeNumbers(buttons);
   for(const button of buttons){
-    button.onclick=()=>{modal.close();startNew(button.dataset.quickKind);};
+    button.onclick=()=>{modal.close();startNew(button.dataset.quickKind,day());};
   }
   const list=modal.querySelector(".pickerList"),status=modal.querySelector("[role=status]");
   const key=slot=>favoriteKey(actor,cash,slot);
@@ -403,7 +449,7 @@ function quickTrade(actor,cash,source,lookup,choose,startNew){
     const r=lookup(id);
     if(!copyableSlip(r,cash)){status.textContent="원전표를 다시 확인하세요. 취소·연결된 전표는 사용할 수 없습니다.";return;}
     modal.close();
-    choose(r);
+    choose(r,day());
   }
   function render(){
     list.replaceChildren();
@@ -4238,7 +4284,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   function orderReference(r){
     return [r.balju_order&&"발주모아 "+r.balju_order,r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
   }
-  function chooseOriginal(kind){
+  function chooseOriginal(kind,quickDay){
     const side=kind.split("_")[0];
     const originals=db.finance.entries.filter(r=>r.kind===side&&hasRoom(r)&&(!r.movement_id||db.fulfilment)&&
       (!view.scope||view.scope===r.party_id));
@@ -4248,8 +4294,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       $("notice").textContent=originals.length?lack:kinds[kind]+" 가능한 전표가 없습니다. 거래처와 미확정 반품 초안, 남은 수량을 확인하세요.";
       return;
     }
-    payload={op:"pickOriginal"};
-    $("moneyTitle").textContent=kinds[kind]+" · 원전표 선택";
+    payload={op:"pickOriginal",quickDay};
+    $("moneyTitle").textContent=kinds[kind]+" · 원전표 선택"+(quickDay?" · "+quickDay:"");
     $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>';
     const f=form.elements;
@@ -4493,7 +4539,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   function open(op,shipment,source,favorite=null,recoveryId=null) {
     return openForm(op,{shipment,source,favorite,recoveryId});
   }
-  function openForm(op,{shipment,source,favorite,recoveryId,fromMoves}) {
+  function openForm(op,{shipment,source,favorite,original,recoveryId,fromMoves,quickDay}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -4554,13 +4600,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(op==="quickTrade"||op==="favorite"){
       if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
       return quickTrade(db.actor,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
-        row=>open("copySlip",null,null,row),kind=>open(kind));
+        (row,quickDay)=>openForm("copySlip",{favorite:row,quickDay}),
+        (kind,quickDay)=>openForm(kind,{quickDay}));
     }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
     if(op==="party")return openParty();
-    if(op==="sale_return"||op==="purchase_return")return chooseOriginal(op);
-    const r=favorite||selected;
+    if(op==="sale_return"||op==="purchase_return")return chooseOriginal(op,quickDay);
+    const r=original||favorite||selected;
     const copying=op==="copySlip";
     if(copying){
       if(source||shipment||!copyableSlip(r,isCash()))return;
@@ -4601,7 +4648,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     // Protect linked drafts too, without enabling manual overrides on imported lines.
     const protectInput=manual||Boolean(shipment||source);
     const dateLabel=copying?"복사 일자":"거래일";
-    const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",shipment?.moved_on||fromMoves?.day||kstDate());
+    const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",
+      shipment?.moved_on||fromMoves?.day||quickDay||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     const action={book:"장부 등록",post:"장부 확정",reverse:"전표 취소",discard:"초안 폐기",unlink_balju:"연결 해제"}[op]||"초안 저장";
@@ -4915,9 +4963,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(periodHint){
         const f=form.elements;
         const period=closedTradePeriod(db.finance.closedPeriods,payload.party||f.party?.value,f.kind.value,f.date.value);
-        const warning=period?(period.side==="sale"?"매출":"매입")+" 정산 마감 기간입니다 ("+
+        const warning=op==="credit"&&f.date.validity.rangeUnderflow?
+          "원거래와 회수 일자를 확인하세요. "+f.date.min+" 당일 또는 이후로 거래일을 선택하세요.":
+          period?(period.side==="sale"?"매출":"매입")+" 정산 마감 기간입니다 ("+
           period.start+" ~ "+period.end+"). 거래일과 거래처를 확인하세요.":"";
-        periodHint.hidden=!period;
+        periodHint.hidden=!warning;
         if(periodHint.textContent!==warning)periodHint.textContent=warning;
       }
       if(form.elements.costType){
@@ -5185,15 +5235,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     e.preventDefault();
     if(writing)return;
     if(payload.op==="pickOriginal"){
-      const id=form.elements.original.value;
+      const original=entries.get(form.elements.original.value);
+      const quickDay=payload.quickDay;
       dialog.close();
-      if(view.journalEntry){
-        const original=entries.get(id);
-        if(original&&eligible(original))open("credit",null,null,original);
-        return;
-      }
-      focusEntry(id);
-      if(selected?.id===id)open("credit");
+      // Keep the ledger's party and date filters until the draft actually saves.
+      if(original&&eligible(original))openForm("credit",{original,quickDay});
       return;
     }
     const data={...payload,...Object.fromEntries(new FormData(form))};

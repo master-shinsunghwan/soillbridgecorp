@@ -613,7 +613,25 @@ import {statementEmailCheck} from "../static/erp/documents.js";
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate} from "../static/erp/ledger.js";
+{
+  const today="2026-03-31";
+  assert.deepEqual(quickTradeDate(today),{year:2026,month:3,day:31,maxMonth:3,maxDay:31,date:today});
+  assert.equal(quickTradeDate(today,2024,2).date,"2024-02-29");
+  assert.equal(quickTradeDate(today,2025,2).date,"2025-02-28");
+  assert.equal(quickTradeDate(today,2025,4,31).date,"2025-04-30");
+  assert.equal(quickTradeDate(today,2025,2,17).date,"2025-02-17");
+  assert.equal(quickTradeDate(today,2021,1,1).date,"2021-01-01");
+  assert.equal(quickTradeDate(today,2020,12,31),null);
+  assert.equal(quickTradeDate(today,2027,1,1),null);
+  assert.equal(quickTradeDate(today,2025,13,1),null);
+  assert.equal(quickTradeDate(today,2025,1,0),null);
+  assert.equal(quickTradeDate("2025-02-29"),null);
+  assert.deepEqual(quickTradeDate("2026-03-08",2026,12,31),
+    {year:2026,month:3,day:8,maxMonth:3,maxDay:8,date:"2026-03-08"});
+  assert.equal(quickTradeDate("2026-01-01",2025,12,31).date,"2025-12-31");
+  console.log("PASS quick entry uses a separate calendar, respects leap days and never suggests a future day");
+}
 {
   const desc=(mode,item="팬",memo="시연",missing="")=>ledgerDescription(mode,item,memo,missing);
   assert.equal(desc("fallback"),"팬");

@@ -1160,6 +1160,15 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 @media screen and (min-width:761px){#quickTrade{width:min(640px,95vw)}}
 #quickTrade .pickerFields{align-items:end}
+#quickTrade .quickDate{display:grid;grid-template-columns:auto 1.3fr 1fr 1fr auto auto;gap:6px;align-items:center;padding:12px 12px 0}
+#quickTrade .quickDate select{padding:8px 4px;min-height:38px}
+#quickTrade .quickDate small{color:var(--green)}
+#quickTrade .quickDate button{min-height:38px}
+@media screen and (max-width:520px){
+ #quickTrade .quickDate{grid-template-columns:1.25fr 1fr 1fr auto}
+ #quickTrade .quickDate span{grid-column:1/3}
+ #quickTrade .quickDate small{grid-column:3/-1;grid-row:1;text-align:right}
+}
 #quickTrade .quickKinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:6px;padding:12px 12px 0}
 #quickTrade .quickKinds button{min-height:38px;background:var(--soft);color:var(--green);font-weight:600}
 #quickTrade .quickKinds button:is(:hover,:focus-visible){background:var(--selected)}
