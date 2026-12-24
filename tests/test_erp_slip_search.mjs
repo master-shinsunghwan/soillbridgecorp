@@ -1841,7 +1841,32 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
-import {privatePriceComparison} from "../static/erp/ledger.js";
+import {privateSlipAction,privatePriceComparison} from "../static/erp/ledger.js";
+{
+  const trade={id:"e",state:"posted",factor:1,kind:"sale",party_id:"ps",sku_id:"a",quantity:3,
+    price:1200,tax:360,gross:3960,private_item_source:true};
+  const db={permissions:["erp_finance_write"],parties:[{id:"ps",trade_side:"sale"},{id:"pp",trade_side:"purchase"}],
+    finance:{products:[{id:"a",code:"A",name:"팬",unit:"개"}],privateBooks:[],privateItems:[]}};
+  const action=(overrides={})=>privateSlipAction(db,{...trade,...overrides});
+  assert.equal(typeof action(),"function");
+  assert.equal(typeof action({kind:"purchase",party_id:"pp"}),"function");
+  for(const bad of [{state:"draft"},{factor:-1},{reversal_id:"x"},{movement_id:"x"},{balju_link:"x"},
+    {balju_line:"x"},{private_item_source:false},{private_item_source:undefined},{kind:"sale_return"},
+    {party_id:"pp"},{sku_id:"b"},{quantity:0},{price:0},{kind:"income"}])assert.equal(action(bad),null);
+  db.permissions=[];
+  assert.equal(action(),null);
+  db.permissions.push("erp_finance_write");
+  const item={party_id:"ps",side:"sale",sku_id:"a"};
+  db.finance.privateBooks=[{...item,enabled:false}];
+  assert.equal(action(),null);
+  db.finance.privateBooks[0].enabled=true;
+  for(const active of [true,false]){
+    db.finance.privateItems=[{...item,active}];
+    assert.equal(action(),null);
+    assert.equal(typeof action({party_id:"pp",kind:"purchase"}),"function");
+  }
+  console.log("PASS private registration is explicit, new only and scoped to the posted manual trade");
+}
 {
   const quote={quantity:4,price:1450};
   const compare=(price,qty="3")=>privatePriceComparison(quote,price,qty);

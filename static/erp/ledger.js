@@ -1665,6 +1665,72 @@ function copyPrivateBook(db,party,side,destination,api,refresh){
   modal.showModal();
 }
 
+// Offer a separate registration after posting. Never write terms on a trade save.
+export function privateSlipAction(db,row,api,refresh){
+  if(!row?.private_item_source||!db.permissions.includes("erp_finance_write")||
+    !copyableSlip(row,false)||!row.sku_id||!(row.quantity>0&&row.price>0))return null;
+  const party=db.parties.find(p=>p.id===row.party_id&&p.trade_side===row.kind);
+  const product=db.finance.products.find(p=>p.id===row.sku_id);
+  const matches=i=>i.party_id===row.party_id&&i.side===row.kind;
+  if(!party||!product||db.finance.privateBooks?.some(b=>matches(b)&&!b.enabled)||
+    db.finance.privateItems.some(i=>matches(i)&&i.sku_id===row.sku_id))return null;
+  return ()=>registerSlipItem(db.actor,row,party,product,api,refresh);
+}
+
+function registerSlipItem(actor,row,party,product,api,refresh){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog"),request=requestKey();
+  modal.id="slipPrivate";
+  modal.setAttribute("aria-labelledby","slipPrivateTitle");
+  modal.innerHTML=`<h2 id="slipPrivateTitle">전용품목 등록</h2>
+    <form autocomplete="off">
+      <section>
+        <strong>${esc(partyLabel(party))}</strong>
+        <small>${esc(row.trade_date)} · ${esc(row.reference)}</small>
+        <b>${esc(product.name)} · ${esc(product.code)}</b>
+        <dl>
+          <dt>기준수량</dt><dd>${money(row.quantity)} ${esc(product.unit)}</dd>
+          <dt>기준단가 (세액 별도)</dt><dd>${money(row.price)}원</dd>
+        </dl>
+        <small>전표 공급가 ${money(row.gross-row.tax)}원 · 세액 ${money(row.tax)}원</small>
+        ${field("alias","전용 별칭","text",product.name,80)}
+        <small>이 거래처의 전용품목대장에만 추가합니다. 기존 전표와 재고는 그대로 유지됩니다.</small>
+        <div role="alert"></div>
+      </section>
+      <div class="buttons"><button type="button">취소</button>
+        <button type="submit" class="primary">전용품목 등록</button></div>
+    </form>`;
+  const form=modal.querySelector("form"),alias=form.elements.alias,error=form.querySelector("[role=alert]");
+  const cancel=form.querySelector("[type=button]"),save=form.querySelector("[type=submit]");
+  cancel.onclick=()=>modal.close();
+  alias.oninput=()=>{error.textContent="";};
+  alias.onkeydown=e=>{
+    if(e.key==="Enter"&&!e.isComposing){e.preventDefault();save.focus();}
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(save.disabled)return;
+    if(!alias.value.trim()){error.textContent="전용 별칭을 입력하세요.";alias.focus();return;}
+    save.disabled=cancel.disabled=alias.disabled=true;
+    modal.oncancel=event=>event.preventDefault();
+    try{
+      await api({op:"private_item",request,actor,fromSlip:row.id,party:party.id,side:row.kind,sku:product.id,
+        revision:0,active:true,alias:alias.value.trim(),qty:row.quantity,price:row.price});
+    }catch(err){
+      error.textContent=err.message;
+      save.disabled=cancel.disabled=alias.disabled=false;
+      modal.oncancel=null;
+      return;
+    }
+    modal.close();
+    await refresh(party.code+" · "+product.code+" 전용품목 등록 완료");
+  };
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  alias.select();
+}
+
 export function privateItemDefaults(db,party,side,product){
   if(!product||!db.permissions.includes("erp_view"))return null;
   if(side==="sale")return gradeReference(db,{party_id:party,sku_id:product.id,kind:side},true);
@@ -5020,6 +5086,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(r.kind==="sale"&&r.state==="posted"&&!r.reversal_id)actions=btn("statement",voucher?"선택 품목 명세서":"거래명세서 보기")+actions;
     if(r.kind==="sale_return"&&linkedStatementSale(r))actions=btn("originalStatement","원매출 명세서 보기")+actions;
     if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
+    const register=!isCash()&&privateSlipAction(db,r,api,refresh);
+    if(register)actions+='<button type="button" data-private-slip aria-haspopup="dialog">전용품목 등록</button>';
     if(r.memo?.length>=18)actions+=btn("viewMemo","적요 보기");
     actions+=btn("history","전표 이력");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
@@ -5036,6 +5104,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       ${slipNoteSummary(r)}
       ${links.length?'<div class="finlines">연결 내역　'+links.map(e=>esc(e.reference)+" · "+kinds[e.kind]+" "+money(e.gross)+"원"+(e.state==="draft"?" (초안)":"")).join("　")+"</div>":""}
       <div class="buttons">${actions}</div>`;
+    if(register)out.querySelector("[data-private-slip]").onclick=register;
     const selectLine=id=>focusEntry(id,r.factor);
     for(const button of out.querySelectorAll("[data-manual-sibling]")){
       button.onclick=()=>selectLine(button.dataset.manualSibling);

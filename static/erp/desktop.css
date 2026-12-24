@@ -1112,6 +1112,17 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 .ledgerPicker .pickerList button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .ledgerPicker .pickerList button[aria-pressed=true]{background:var(--leaf);color:white}
 .ledgerPicker .buttons{flex-wrap:wrap}
+#slipPrivate{width:min(430px,94vw);overflow-wrap:anywhere}
+#slipPrivate section{padding:16px 18px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+#slipPrivate small{line-height:1.5;color:var(--muted)}
+#slipPrivate b{margin-top:6px}
+#slipPrivate dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:8px;background:var(--selected);padding:12px}
+#slipPrivate dd{margin:0;text-align:right;color:var(--green);font-weight:600;font-variant-numeric:tabular-nums}
+#slipPrivate label{margin:4px 0;grid-template-columns:80px minmax(0,1fr)}
+#slipPrivate input{min-width:0}
+#slipPrivate [role=alert]:empty{display:none}
+#slipPrivate [role=alert]{color:var(--alert)}
+#slipPrivate .buttons{flex-wrap:wrap}
 #bookFavorites{width:min(560px,96vw)}
 #bookFavorites .bookSlots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:12px}
 #bookFavorites .bookSlots button{display:grid;gap:3px;text-align:left;min-height:58px;padding:8px 10px;white-space:normal;overflow-wrap:anywhere}

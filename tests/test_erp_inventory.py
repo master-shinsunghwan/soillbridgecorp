@@ -3359,6 +3359,64 @@ class Inventory(unittest.TestCase):
             self.write("renew_items",**dict(data,sources=[dict(entry=older,revision=4)]))
         self.quantity(100,0,0,100)
 
+    def test_private_item_from_confirmed_slip(self):
+        for side in ("sale", "purchase"):
+            self.write("party", code=self.code+side, name=self.code, tradeSide=side)
+        parties = {p["trade_side"]: str(p["id"]) for p in self.state()["parties"] if p["name"] == self.code}
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        def trade(side="sale", post=True, **more):
+            args = dict(sku=sku, qty=3, price=1200, tax=360, party=parties[side])
+            return self.entry(side, post, **(args | more))
+        def row(key):
+            return next(e for e in self.ledger_state()["entries"] if str(e["id"]) == key)
+        def items():
+            return {e["side"]: e for e in self.ledger_state()["privateItems"] if str(e["sku_id"]) == sku}
+        sale = trade(manualStock=self.stock)
+        purchase = trade("purchase", price=800, tax=240)
+        self.assertTrue(row(sale)["private_item_source"])
+        self.assertEqual(items(), {})
+        self.quantity(97, 0, 0, 97)
+        rule = dict(fromSlip=sale, party=parties["sale"], sku=sku, side="sale", active=True,
+                    alias="매출용 별칭", revision=0, qty=3, price=1200)
+        for bad in (dict(qty=1), dict(price=1320), dict(sku=str(uuid4())), dict(active=False),
+                    dict(party=parties["purchase"], side="purchase"), dict(revision=1), dict(fromSlip="")):
+            with self.assertRaises(erp.Invalid):
+                self.write("private_item", **(rule | bad))
+        reversed_id = trade(date="2026-01-31")
+        self.write("reverse", entry=reversed_id, date="2026-02-02", reason="취소 후 등록 금지")
+        for key in (reversed_id, trade(post=False), trade(quickEntry=True, date="2026-01-30"), trade(party=self.part),
+                    trade(date="2026-01-29", baljuOrder=self.code, baljuLine=self.code,
+                          baljuAmount=3960, separateReason="별도 주문")):
+            self.assertFalse(row(key)["private_item_source"])
+            with self.assertRaises(erp.Invalid):
+                self.write("private_item", **dict(rule, fromSlip=key, party=str(row(key)["party_id"])))
+        self.write("private_book", party=parties["sale"], side="sale", enabled=False, revision=0)
+        with self.assertRaises(erp.Invalid):
+            self.write("private_item", **rule)
+        self.write("private_book", party=parties["sale"], side="sale", enabled=True, revision=1)
+        self.assertEqual(items(), {})
+        before = self.ledger_state()
+        request = str(uuid4())
+        self.write("private_item", request=request, **rule)
+        self.assertTrue(self.write("private_item", request=request, **rule)["duplicate"])
+        for revision in (0, 1):
+            with self.assertRaises(erp.Invalid):
+                self.write("private_item", **dict(rule, revision=revision, alias="덮어쓰기"))
+        self.write("private_item", **dict(rule, fromSlip=purchase, side="purchase", party=parties["purchase"],
+                                          price=800, alias="매입용 별칭"))
+        self.assertEqual({k: (v["quantity"], v["price"], v["revision"]) for k,v in items().items()},
+                         {"sale": (3,1200,1), "purchase": (3,800,1)})
+        stop = dict(rule, active=False, revision=1)
+        del stop["fromSlip"]
+        self.write("private_item", **stop)
+        with self.assertRaises(erp.Invalid):
+            self.write("private_item", **dict(rule, revision=2))
+        self.assertFalse(items()["sale"]["active"])
+        after = self.ledger_state()
+        for field in ("entries", "activity"):
+            self.assertEqual(before[field], after[field])
+        self.quantity(97, 0, 0, 97)
+
     def test_private_item_race(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         start = threading.Barrier(2)

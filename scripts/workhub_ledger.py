@@ -697,17 +697,38 @@ def latest_private_item(db, party, side, sku):
         (party, side, sku)).fetchone()
 
 
+# Shared by the detail action and the locked recheck. An entry can be canceled
+# or linked to an imported order while the registration dialog is open.
+PRIVATE_ITEM_SOURCE = """(
+    e.kind IN ('sale','purchase') AND e.state='posted' AND e.reversal_id IS NULL
+    AND p.trade_side=e.kind AND e.sku_id IS NOT NULL AND e.cost_type IS NULL
+    AND e.quantity>0 AND e.price>0 AND e.movement_id IS NULL AND e.bank_ref IS NULL
+    AND e.balju_line IS NULL AND e.balju_order IS NULL AND e.balju_link IS NULL
+    AND a.operation='draft' AND a.payload->>'op'='draft'
+    AND NOT (a.payload ?| ARRAY['extraItems','manualItem','quickEntry','privateBasis','bookingBatch','baljuLine'])
+    ) IS TRUE"""
+
+
 def save_private_item(db, uid, data):
     party, sku = ident(data, "party"), ident(data, "sku")
     side, active = text(data, "side"), data.get("active")
     if side not in TRADES or type(active) is not bool:
         raise Invalid("전용품목의 거래 구분과 사용 상태를 확인하세요.")
     check_side(db, party, side)
-    previous = latest_private_item(db, party, side, sku)
     version = number(data, "revision", 0)
+    alias, qty, price = text(data, "alias"), number(data), money(data, "price", 1)
+    if "fromSlip" in data:
+        if version or not active:
+            raise Invalid("전표에서는 새 전용품목만 등록할 수 있습니다.")
+        entry = ident(data, "fromSlip")
+        if not db.execute(f"""SELECT e.id FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+                JOIN erp.party p ON p.id=e.party_id WHERE e.id=%s AND e.party_id=%s AND e.kind=%s
+                AND e.sku_id=%s AND e.quantity=%s AND e.price=%s AND {PRIVATE_ITEM_SOURCE}
+                FOR UPDATE OF e""", (entry, party, side, sku, qty, price)).fetchone():
+            raise Invalid("확정된 수기 매입·매출 전표의 거래처와 품목, 수량, 단가를 다시 확인하세요.")
+    previous = latest_private_item(db, party, side, sku)
     if version != (previous["revision"] if previous else 0):
         raise Invalid("전용품목이 변경되었습니다. 새로고침 후 다시 확인하세요.")
-    alias, qty, price = text(data, "alias"), number(data), money(data, "price", 1)
     if qty * price > MAX_AMOUNT:
         raise Invalid("기준수량과 단가의 곱이 전표 한도를 초과합니다.")
     if not previous and not active:
@@ -1945,7 +1966,7 @@ def read(db):
         book["profile"] = profiles.get(book["id"])
     from workhub_bank import attach
     attach(db, books)
-    entries = db.execute("""
+    entries = db.execute(f"""
         WITH paid AS (
           SELECT target_id, sum(gross-credit_amount) AS amount FROM erp.ledger_entry
           WHERE state='posted' AND reversal_id IS NULL AND target_id IS NOT NULL GROUP BY target_id
@@ -1954,6 +1975,7 @@ def read(db):
                CASE WHEN e.kind IN ('sale','purchase') AND e.state='posted' AND e.reversal_id IS NULL
                     THEN (e.gross-coalesce(paid.amount,0))::bigint END AS remaining,
                a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
+               {PRIVATE_ITEM_SOURCE} AS private_item_source,
                a.operation='draft' AND coalesce(a.payload->'quickEntry'='true'::jsonb,false) AS quick_entry,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'slipNote' END AS slip_note,

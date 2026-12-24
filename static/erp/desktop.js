@@ -3125,7 +3125,7 @@ export function orderDayRows(rows,order){
   });
 }
 
-export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,enterTrade,openMemos,reviewMoves}={}){
+export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,enterTrade,openMemos,reviewMoves,privateItem}={}){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
@@ -3219,6 +3219,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     syncArrange();
     list.querySelectorAll("[data-day]").forEach(el=>el.classList.toggle("selected",Number(el.dataset.day)===i));
     const showReceipt=r&&receipt?.(db,r,entries);
+    const register=r&&!v.split&&privateItem?.(r);
     const manual=manualPrintRows(source,r);
     const voucher=voucherDetails(db.finance.entries,r);
     const editable=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&
@@ -3234,6 +3235,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${fmt(sign*BigInt(currentList.gross))}원
         <select id="dayAllocation" aria-label="품목별 결제 내역">${lines.map(e=>`<option value="${esc(e.id)}" ${e.id===r.id?"selected":""}>${esc(e.target)} · ${fmt(e.gross)}원</option>`).join("")}</select>`:""}
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
+      ${register?'<button type="button" data-private-slip aria-haspopup="dialog">전용품목 등록</button>':""}
       ${canSettle?`<button id="daySettle">전표 전체 ${r.kind==="sale"?"수금":"지급"} ${fmt(singlePlan?r.remaining:voucher.remaining)}원</button>`:""}
       ${canReturn?`<button id="dayReturn">선택 품목 ${r.kind==="sale"?"반입":"반출"}</button>`:""}
       ${showReceipt?'<button id="dayReceipt">'+(r.settlement_group?"전표 전체 입금표":"입금표")+'</button>':""}
@@ -3259,6 +3261,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(canSettle)$("daySettle").onclick=()=>enterTrade("voucherSettle",r.id);
     if(canReturn)$("dayReturn").onclick=()=>enterTrade(r.kind+"_return",r.id);
     if(showReceipt)$("dayReceipt").onclick=showReceipt;
+    if(register)$("dayItems").querySelector("[data-private-slip]").onclick=register;
     if(r)$("sourceEntry").onclick=()=>navigate(r.party_id?"ledger":"cash","entry",r.id,r.factor);
   }
   function display(){
