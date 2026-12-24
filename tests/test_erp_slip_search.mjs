@@ -113,6 +113,17 @@ import {statementEmailCheck} from "../static/erp/documents.js";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
+import {statementPrintOptions} from "../static/erp/reports.js";
+{
+  assert.deepEqual(statementPrintOptions(null),{copies:"buyer",amounts:true,total:true});
+  for(const copies of ["seller","buyer","both"]){
+    const saved={copies,amounts:false,total:true};
+    assert.deepEqual(statementPrintOptions({...saved,sets:4,party:"P",written:"2026-01-01",rows:[1]}),saved);
+  }
+  assert.deepEqual(statementPrintOptions({copies:"all",amounts:"true",total:false}),
+    {copies:"buyer",amounts:true,total:false});
+  console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
+}
 import {rankQuote,gradeChanges,suggestedGrades,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
 import {voucherProducts,privateItemOrder,privateItemDefaults,tradedProductScope} from "../static/erp/ledger.js";

@@ -85,6 +85,27 @@ export function printForms(options,choices,amounts,total){
 
 // Only the three statement print choices live for the current ERP window.
 const statementPreferences=new Map();
+export function statementPrintOptions(value){
+  return {
+    copies:["buyer","seller","both"].includes(value?.copies)?value.copies:"buyer",
+    amounts:typeof value?.amounts==="boolean"?value.amounts:true,
+    total:typeof value?.total==="boolean"?value.total:true
+  };
+}
+function loadStatementOptions(actor){
+  if(actor==null)return statementPrintOptions();
+  try{
+    const raw=localStorage.getItem("erp.statement.print."+actor);
+    if(raw)return statementPrintOptions(JSON.parse(raw));
+  }catch{}
+  return statementPrintOptions(statementPreferences.get(actor));
+}
+function saveStatementOptions(actor,options){
+  if(actor==null)return;
+  const prefs=statementPrintOptions(options);
+  statementPreferences.set(actor,prefs);
+  try{localStorage.setItem("erp.statement.print."+actor,JSON.stringify(prefs));}catch{}
+}
 
 export function journalStatementRows(finance,selection){
   const entries=new Map(finance.entries.map(e=>[e.id,e])),ids=new Set();
@@ -226,7 +247,10 @@ function printStatement(documents,options={},actor,asOf){
     });
   };
   reset.onclick=()=>{ordered.delete(sortable[target.selectedIndex]?.rows);draw();};
-  const prefs=statementPreferences.get(actor)||{copies:"buyer",amounts:true,total:true};
+  const prefs=loadStatementOptions(actor);
+  for(const field of [copies,showAmounts,showTotal]){
+    field.title="거래명세서의 인쇄 구분과 금액 표시 설정은 이 브라우저에서 계정별로 기억합니다.";
+  }
   const restore=()=>{
     copies.value=prefs.copies;
     showAmounts.checked=prefs.amounts;
@@ -364,7 +388,7 @@ function printStatement(documents,options={},actor,asOf){
   modal.onchange=e=>{
     if(type.value==="statement"&&[copies,showAmounts,showTotal].includes(e.target)){
       Object.assign(prefs,{copies:copies.value,amounts:showAmounts.checked,total:showTotal.checked});
-      if(actor!=null)statementPreferences.set(actor,prefs);
+      saveStatementOptions(actor,prefs);
     }
     draw();
   };
