@@ -1160,7 +1160,8 @@ export function productPrint(db,records,view={}){
   modal.innerHTML=`<h2 id="productPreviewTitle">품목리스트 인쇄옵션</h2>
     <form><div class="printOptions">
       <label>보고서 제목<input name="title" value="품목 현황" maxlength="60"></label>
-      <label>보고서 유형<select name="format"><option value="simple">간단히</option><option value="detail">자세히</option></select></label>
+      <label>보고서 유형<select name="format"><option value="simple">간단히</option>
+        <option value="inventory">자세히 · 재고 전용</option><option value="detail">자세히 · 항목 선택</option></select></label>
       <label>표시 항목<select name="column"><option value="empty">공란으로</option><option value="stock">재고 수량</option>
        ${db.finance?'<option value="sale">출고 단가 · 최근 매출</option><option value="purchase">입고 단가 · 최근 매입</option><option value="base">입고 단가 · 품목대장 기준</option>':""}
       </select></label>
@@ -1185,6 +1186,7 @@ export function productPrint(db,records,view={}){
     f.title.value=previous.title;
     if([...f.column.options].some(o=>o.value===previous.column))f.column.value=previous.column;
   }
+  let customColumn=f.column.value;
   const selected=new Set(records.map(r=>r.id)),prices=new Map();
   const types=new Map((db.itemProfiles||[]).map(p=>[p.code,p.item_type]));
   const typeOf=r=>types.get(r.code)||"none";
@@ -1223,6 +1225,7 @@ export function productPrint(db,records,view={}){
       (f.filterCode.value.trim()||f.filterName.value.trim()?" · 검색 결과 중 선택한 행만 출력":"")+
       (category?" · 품목분류 "+category:"")+
       (brand?" · 브랜드 "+brand:"")+
+      (f.format.value==="inventory"?" · 재고 전용":"")+
       (f.printItemType.value?" · 품목구분 "+f.printItemType.selectedOptions[0].text:"")+
       (excluded&&f.excludeReport.checked?" · 미출력 제외 "+excluded+"건":"")+
       (f.column.value==="base"?" · 품목대장 기준 매입단가 (미등록은 공란)":
@@ -1231,7 +1234,10 @@ export function productPrint(db,records,view={}){
     pick.disabled=!records.some(visible);
   }
   function draw(){
-    const detail=!picker&&f.format.value==="detail",key=picker?"stock":f.column.value;
+    const inventory=f.format.value==="inventory";
+    f.column.disabled=inventory;
+    f.column.value=inventory?"stock":customColumn;
+    const detail=!picker&&(inventory||f.format.value==="detail"),key=picker?"stock":f.column.value;
     const scope=f.filterCode.value.trim()||f.filterName.value.trim()?"검색분":picker?"대상":f.printItemType.value?"구분":"전체";
     form.querySelector("[data-all]").textContent=scope+" 선택";
     form.querySelector("[data-none]").textContent=scope+" 해제";
@@ -1254,6 +1260,13 @@ export function productPrint(db,records,view={}){
     if(e.target.checked)checked().add(id);else checked().delete(id);
     summary();
   };
+  body.ondblclick=e=>{
+    if(!picker||e.target.closest("input"))return;
+    const box=e.target.closest("tbody tr")?.querySelector("input[data-index]");
+    if(!box)return;
+    box.focus({preventScroll:true});
+    box.click();
+  };
   f.title.oninput=summary;
   for(const field of [f.filterCode,f.filterName]){
     field.oninput=draw;
@@ -1264,7 +1277,10 @@ export function productPrint(db,records,view={}){
     draw();
     f.filterCode.focus();
   };
-  form.onchange=e=>{if(![f.title,f.filterCode,f.filterName].includes(e.target))draw();};
+  form.onchange=e=>{
+    if(e.target===f.column&&!f.column.disabled)customColumn=f.column.value;
+    if(![f.title,f.filterCode,f.filterName].includes(e.target))draw();
+  };
   form.onsubmit=e=>{
     e.preventDefault();
     if(picker||!records.some(r=>visible(r)&&selected.has(r.id)))return;

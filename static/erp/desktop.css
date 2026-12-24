@@ -428,6 +428,9 @@
 #productPreview.choosingItems .printOptions label:has(select,input[name=title]){display:none}
 #productPreview.choosingItems{width:min(790px,96vw)}
 #productPreview.choosingItems .excludeReport{color:var(--muted)}
+#productPreview.choosingItems tbody tr{user-select:none;cursor:pointer}
+#productPreview.choosingItems tbody tr:focus-within{box-shadow:inset 3px 0 var(--green)}
+#productPreview select:disabled{color:var(--ink);background:var(--soft);opacity:1}
 #productPreview [data-pick-items]{margin-right:auto}
 #productPreview .printOptions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;padding:12px}
 #productPreview label{margin:0;grid-template-columns:94px minmax(0,1fr)}
