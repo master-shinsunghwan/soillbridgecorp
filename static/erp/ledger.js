@@ -3366,12 +3366,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       setTimeout(()=>{if(!field.value)lookup();},0);
     };
   }
-  let directEntry=false;
-  function bindDraftControls(draft,direct=false){
+  let protectEntry=false;
+  function bindDraftControls(draft,protect=false){
     batch=null;
-    directEntry=direct;
+    protectEntry=protect;
     const close=$("moneyClose");
-    if(direct){
+    if(protect){
       close.setAttribute("aria-keyshortcuts","Shift+Escape");
       close.title="저장하지 않고 닫기 (Shift+Esc)";
     }else{
@@ -4403,6 +4403,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         $("notice").textContent="연결할 회수 잔량이 없습니다. 주문 화면과 반품 초안을 확인하세요.";return;
       }
     }
+    // Protect linked drafts too, without enabling manual overrides on imported lines.
+    const protectInput=manual||Boolean(shipment||source);
     const dateLabel=copying?"복사 일자":"거래일";
     const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",shipment?.moved_on||fromMoves?.day||kstDate());
     const code=requestKey();
@@ -4486,7 +4488,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'만 이어집니다. 다음 전표는 새 번호로 입력하세요.</small>'+
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
       }
-      if(direct)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
+      if(!direct&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
+      if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
     }else{
       payload.entry=r.id;
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
@@ -4622,7 +4625,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       };
     }
     $("moneySubmit").textContent=action;
-    bindDraftControls(draft,direct);
+    bindDraftControls(draft,protectInput);
     const terms={current:null,notice:null};
     if(form.elements.costType){
       terms.notice=document.createElement("p");
@@ -4923,7 +4926,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!e.repeat&&!writing)$("sortManualItems").click();
       return;
     }
-    const action=slipShortcut(e,directEntry);
+    const action=slipShortcut(e,protectEntry);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
     if(action==="keepEntry"||action==="closeEntry"){
       e.preventDefault();
@@ -5054,7 +5057,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     if(followEntry&&!document.querySelector("dialog[open]"))openVoucherSettlement(followEntry,true);
   };
-  dialog.oncancel=e=>{if(writing||directEntry)e.preventDefault();};
+  dialog.oncancel=e=>{if(writing||protectEntry)e.preventDefault();};
   $("moneyClose").onclick=()=>dialog.close();
   area.onclick=e=>{
     const node=e.target.closest("[data-record],[data-fin]");

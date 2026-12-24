@@ -1259,6 +1259,10 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #manualSort .buttons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:12px}
 #manualSort .buttons button{min-width:0;padding-inline:3px}
 .slipKeys{display:block;margin-top:4px;color:var(--muted)}
+@media screen and (min-height:360px){
+ #moneyDialog:has(#moneyClose[aria-keyshortcuts]){scroll-padding-bottom:76px}
+ #moneyForm:has(#moneyClose[aria-keyshortcuts])>.buttons{position:sticky;bottom:0;z-index:1;border-top:1px solid var(--line);padding:10px 18px}
+}
 body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form:not([hidden]))>footer #clock+span{visibility:hidden}
 @media (max-width:760px) and (pointer:coarse){.slipKeys{display:none}}
 .slipNote strong{white-space:pre-wrap;overflow-wrap:anywhere;max-height:7em;overflow:auto}
