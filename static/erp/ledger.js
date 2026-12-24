@@ -382,23 +382,30 @@ const field = (key,label,type="text",value="",max=64) =>
   `<label>${label}<input required name="${key}" type="${type}" value="${esc(value)}" maxlength="${max}"
   ${type==="date"?'max="'+kstDate()+'"':""} ${type==="number"?
     'step="1" min="'+(key==="opening"?-999999999999:key==="tax"?0:1)+'" max="'+(key==="qty"?99999999:999999999999)+'"':""}></label>`;
-export function reversalArchiveNotice(finance,group){
-  if(!finance.revisions.length||!group.some(e=>e.kind==="sale"||e.kind==="sale_return"))return "";
+export function reversalArchiveReview(finance,group){
+  const versions={},details=[];
+  if(!finance.revisions.length||!group.some(e=>e.kind==="sale"||e.kind==="sale_return"))return {versions,notice:""};
   const rows=journalStatementRows(finance,group.map(e=>({id:e.id,factor:1})));
-  const details=[];
   for(const row of rows){
     const saved=journalArchive(row);
     if(!saved)continue;
+    versions[row.sale.id]=saved.sheet.revision;
     const returned=group.find(e=>e.kind==="sale_return"&&e.target_id===row.sale.id);
     const included=returned?(saved.sheet.lines.some(e=>e.id===returned.id)?" · 이번 반입 포함":" · 이번 반입 미포함"):"";
-    details.push(esc(row.sale.reference)+" · "+saved.sheet.revision+"차 · "+money(saved.gross)+"원"+included);
+    details.push(esc(row.sale.reference)+" · "+saved.sheet.revision+"차 · "+money(saved.gross)+"원"+included+
+      ` <button type="button" data-review-archive="${esc(row.sale.id)}" aria-haspopup="dialog"
+        aria-label="${esc(row.sale.reference)} 명세서 최근 보관본 보기">보관본 보기</button>`);
   }
-  return details.length?`<p class="baljuWarning" data-archived-sales>
+  const notice=details.length?`<p class="baljuWarning" data-archived-sales>
     <strong>거래명세서 보관본은 취소 후에도 남습니다.</strong><br>${details.join("<br>")}<br>
     재발행하기 전에 거래명세서 대장에서 보관 이력을 확인하세요.</p>`:"";
+  return {versions,notice};
 }
-const reversalFields=(finance,group)=>reversalArchiveNotice(finance,group)+field("date","취소일","date",kstDate())+
-  periodReviewFields+field("reason","취소 사유","text","",160);
+function reversalFields(finance,group,decision){
+  const {notice,versions}=reversalArchiveReview(finance,group);
+  if(notice)decision.statementVersions=versions;
+  return notice+field("date","취소일","date",kstDate())+periodReviewFields+field("reason","취소 사유","text","",160);
+}
 const opts = (items,id) => items.map(([k,v]) =>
   `<option value="${esc(k)}" ${id===k?"selected":""}>${esc(v)}</option>`).join("");
 const select = (key,label,items,id) => `<label>${label}<select required name="${key}">
@@ -4748,7 +4755,17 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(!writing&&dialog.open)showEntryHistory(db,api,button.dataset.reviewHistory);
       };
     }
+    for(const button of form.querySelectorAll("[data-review-archive]")){
+      button.onclick=()=>{
+        if(writing||!dialog.open||payload.op!=="reverse")return;
+        const id=button.dataset.reviewArchive,version=payload.statementVersions[id];
+        const saved=db.finance.revisions.find(v=>v.sale_id===id&&v.revision===version);
+        if(saved)statement(db,entries.get(id),api,refresh,saved,key=>showEntryHistory(db,api,key));
+      };
+    }
     $("moneyContinue")?.remove();
+    $("moneyReload")?.remove();
+    $("moneySubmit").hidden=$("moneySubmit").disabled=false;
     protectEntry=protect;
     const close=$("moneyClose");
     if(protect){
@@ -5765,7 +5782,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
       </section>`).join("")}</div>
       <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
-      ${op==="reverse"?reversalFields(db.finance,group):""}
+      ${op==="reverse"?reversalFields(db.finance,group,payload):""}
       <p>${op==="discard"?"결제 초안만 폐기합니다.":op==="post"?"장부와 미결 잔액에 반영합니다.":"취소일에 결제 금액을 되돌립니다."}
       모든 품목을 함께 처리하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(false);
@@ -5798,7 +5815,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       <p>공급가 ${money(total-tax)}원 · 세액 ${money(tax)}원</p>
       <p id="gross">합계 ${money(total)}원</p>
       ${op==="post"?planReview(head):""}
-      ${op==="reverse"?reversalFields(db.finance,group):""}
+      ${op==="reverse"?reversalFields(db.finance,group,payload):""}
       <p>${op==="discard"?"함께 입력한 초안을 모두 폐기합니다.":op==="post"?
         "품목별로 지정한 재고를 반영합니다. 확정 후에는 취소 전표로만 정정할 수 있습니다.":
         "취소일에 모든 전표의 금액과 재고 변동을 되돌립니다."} 한 건이라도 처리할 수 없으면 전체를 중단합니다.</p>`;
@@ -6068,7 +6085,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         html+='<p class="baljuWarning">일괄 수금 '+parts.length+"건, 총 "+money(parts.reduce((n,e)=>n+BigInt(e.gross),0n))+
           "원 전체를 함께 처리합니다.</p><p>"+parts.map(e=>esc(e.target)+"　"+money(e.gross)+"원 "+reviewHistoryLink(e)).join("<br>")+"</p>";
       }else if(["post","reverse","discard"].includes(op))html+=reviewHistoryLink(r);
-      if(op==="reverse")html+=reversalFields(db.finance,[r])+
+      if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+
         "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
       if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>";
       if(!r.book_id&&["post","reverse"].includes(op))html+="<p>처리 시 재고　"+esc(movement(r,op==="reverse"))+"</p>"+stockReview(r,op==="reverse");
@@ -6769,9 +6786,38 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(action==="continue"&&!form.querySelector("[data-continue-entry]:enabled"))return;
     submitDraft(save,action==="continue");
   };
+  function showChangedDecision(error){
+    const id=error.changedEntry,save=$("moneySubmit"),close=$("moneyClose");
+    const reload=document.createElement("button");
+    reload.id="moneyReload";
+    reload.type="button";
+    reload.className="primary";
+    reload.textContent="장부 다시 조회";
+    save.hidden=save.disabled=true;
+    save.before(reload);
+    reload.onclick=async()=>{
+      if(writing||!dialog.open)return;
+      writing=reload.disabled=close.disabled=true;
+      try{
+        if(!await refresh()){
+          $("moneyError").textContent=error.message+" 조회가 지연됩니다. 다시 조회해 주세요.";
+          return;
+        }
+        dialog.close();
+        balju.redraw();
+        // Discarded drafts have no ledger row. Show their history, never an unrelated draft.
+        if(entries.has(id))focusEntry(id);
+        else showEntryHistory(db,api,id);
+      }finally{
+        writing=reload.disabled=close.disabled=false;
+      }
+    };
+    reload.focus();
+    $("moneyError").scrollIntoView({block:"nearest"});
+  }
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(writing)return;
+    if(writing||$("moneySubmit").disabled)return;
     if(payload.op==="pickSettlement"){
       const {kind,quickDay}=payload;
       const original=quickSettlementRows(db.finance.entries,kind,quickDay,view.scope)
@@ -6874,11 +6920,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           form.elements[nextFocus].focus();
         }
       }
-    }catch(err){$("moneyError").textContent=err.message;}
+    }catch(err){
+      $("moneyError").textContent=err.message;
+      if(err.changedEntry&&["post","discard","reverse"].includes(data.op))showChangedDecision(err);
+    }
     finally{
       if(data.extraItems)$("moneyFields").inert=false;
       if(repeat)repeat.disabled=!!data.extraItems;
-      writing=$("moneySubmit").disabled=$("moneyClose").disabled=false;
+      writing=$("moneyClose").disabled=false;
+      $("moneySubmit").disabled=$("moneySubmit").hidden;
     }
     if(followEntry&&!document.querySelector("dialog[open]"))openVoucherSettlement(followEntry,true);
   };

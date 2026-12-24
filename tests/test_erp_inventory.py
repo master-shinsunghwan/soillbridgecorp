@@ -1404,6 +1404,42 @@ class Inventory(unittest.TestCase):
             self.write("post", entry=key)
         return key
 
+    def test_two_windows_deciding_the_same_stock_draft(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        for other in ("post", "discard"):
+            draft = self.entry("sale", False, sku=sku, manualStock=self.stock)
+            gate = threading.Barrier(2)
+
+            def decide(actor, op):
+                request = str(uuid4())
+                gate.wait(timeout=10)
+                try:
+                    self.write(op, actor, request=request, entry=draft)
+                except erp.EntryChanged as exc:
+                    self.assertEqual(exc.entry, draft)
+                    return None
+                self.assertTrue(self.write(op, actor, request=request, entry=draft)["duplicate"])
+                return op
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                jobs = (pool.submit(decide, 1, "post"), pool.submit(decide, 2, other))
+                winners = [result for job in jobs if (result := job.result())]
+            self.assertEqual(len(winners), 1)
+            posted = winners[0] == "post"
+            if other == "post":
+                self.assertTrue(posted)
+            actual = 88 if posted else 100
+            self.quantity(actual, 0, 0, actual)
+            self.assertEqual(sum(str(r["id"]) == draft for r in self.ledger_state()["activity"]), int(posted))
+            with self.assertRaisesRegex(erp.EntryChanged, "확정" if posted else "폐기"):
+                self.write("discard", entry=draft)
+            if posted:
+                undo = dict(entry=draft, date="2026-02-01", reason="동시 창 확인")
+                self.write("reverse", **undo)
+                with self.assertRaisesRegex(erp.EntryChanged, "취소"):
+                    self.write("reverse", 2, **undo)
+                self.quantity(100, 0, 0, 100)
+
     def test_partial_return_drafts_reserve_quantity_and_tax(self):
         for side in ("sale", "purchase"):
             with self.subTest(side=side):
@@ -1714,7 +1750,13 @@ class Inventory(unittest.TestCase):
         self.assertFalse(any(e["reversal_id"] for e in group()))
         self.quantity(98,0,0,98)
         self.write("discard", entry=returned)
-        self.write("reverse", **reversal)
+        self.write("archive_statement", actor=2, entry=child, lines=[child], version=0)
+        with self.assertRaisesRegex(erp.EntryChanged, "2번째 품목.*거래명세서") as stale:
+            self.write("reverse", **reversal)
+        self.assertEqual(stale.exception.entry, child)
+        self.assertFalse(any(e["reversal_id"] for e in group()))
+        self.quantity(98,0,0,98)
+        self.write("reverse", statementVersions={child: 1}, **reversal)
         self.assertTrue(all(e["reversal_id"] for e in group()))
         self.quantity(100,0,0,100)
         self.assertEqual(next(s["actual"] for s in self.state()["stock"] if str(s["id"])==other),3)
@@ -1732,8 +1774,9 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(erp.Invalid):
             self.write("discard", **dict(other, manualLines=[other["manualLines"][0],partial["manualLines"][1]]))
         self.write("discard",entry=partial["manualGroup"])
-        with self.assertRaises(erp.Invalid):
+        with self.assertRaisesRegex(erp.EntryChanged, "1번째 품목.*폐기") as stale:
             self.write("post", **partial)
+        self.assertEqual(stale.exception.entry, partial["manualGroup"])
         self.entry("purchase", False, sku=sku, price=1000, tax=0, qty=3, baljuOrder="TEST",
                    baljuLine=self.code, baljuAmount=3000, separateReason="가상 중복 검증")
         with self.assertRaisesRegex(erp.Invalid, "2번째 품목 · 발주모아"):
@@ -1904,6 +1947,8 @@ class Inventory(unittest.TestCase):
             post = str(uuid4())
             self.write("post", request=post, **decision)
             self.assertTrue(self.write("post", request=post, **decision)["duplicate"])
+            with self.assertRaisesRegex(erp.EntryChanged, "확정"):
+                self.write("post", 2, **decision)
             self.assertEqual([e["remaining"] for e in lines("manual_group",header)], [0,0])
             row_ids = {e["id"] for e in rows}
             def total():
@@ -2045,7 +2090,9 @@ class Inventory(unittest.TestCase):
         day = datetime.now(erp.KST).date().isoformat()
         sale = self.entry("sale")
         self.write("archive_statement", actor=2, entry=sale, lines=[sale], version=0)
-        self.write("reverse", actor=3, entry=sale, date="2026-02-02", reason="정정")
+        with self.assertRaises(erp.EntryChanged):
+            self.write("reverse", actor=3, entry=sale, date="2026-02-02", reason="미확인", statementVersions={sale: True})
+        self.write("reverse", actor=3, entry=sale, date="2026-02-02", reason="정정", statementVersions={sale: 1})
         draft = self.entry("expense", post=False, book=self.book(), memo="보류 "+self.code)
         self.write("discard", actor=4, entry=draft)
         with erp.connect() as db:
@@ -3859,6 +3906,8 @@ class Inventory(unittest.TestCase):
         with erp.connect() as db:
             reopen(db,2,dict(closed=key,reason="수정 정산서"))
         self.assertFalse(any(p["party"]==party for p in self.ledger_state()["closedPeriods"]))
+        with self.assertRaisesRegex(erp.EntryChanged, "발주모아"):
+            self.write("reverse",entry=trade,date="2026-02-20",reason="연결 확인")
         with self.assertRaises(erp.Invalid):
             self.closing_review(report,row["version"])
         with self.assertRaises(erp.Invalid), erp.connect() as db:
@@ -4149,9 +4198,9 @@ class Inventory(unittest.TestCase):
         sheet = export(second, revised)
         self.assertEqual(sheet["B3"].data_type, "s")
         self.assertEqual([c.value for c in sheet[3][4:10]], [90000, 9000, 99000, 99000, "보관 후 변경", 1])
-        self.write("reverse", entry=refund, date="2026-02-02", reason="오류")
+        self.write("reverse", entry=refund, date="2026-02-02", reason="오류", statementVersions={sale: 1})
         self.assertEqual(export(first)["I2"].value, "보관 일치")
-        self.write("reverse", entry=sale, date="2026-02-02", reason="취소")
+        self.write("reverse", entry=sale, date="2026-02-02", reason="취소", statementVersions={sale: 1})
         with self.assertRaises(erp.Invalid):
             export(first)
 
@@ -4180,8 +4229,15 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 self.write("archive_statement", **invalid)
         self.write("archive_statement", **correction, actor=2, reason="3개 반품")
-        self.write("reverse", entry=refund, date="2026-02-02", reason="반품 철회")
-        self.write("reverse", entry=sale, date="2026-02-02", reason="착오")
+        undo = dict(date="2026-02-02", reason="반품 철회")
+        for versions in (None, [], {}, {sale: 1}, {sale: "2"}, {refund: 2}, {sale: True}):
+            with self.assertRaisesRegex(erp.EntryChanged, "거래명세서") as stale:
+                self.write("reverse", entry=refund, **undo, statementVersions=versions)
+            self.assertEqual(stale.exception.entry, refund)
+        self.write("reverse", entry=refund, **undo, statementVersions={sale: 2})
+        with self.assertRaisesRegex(erp.EntryChanged, "거래명세서"):
+            self.write("reverse", entry=sale, **undo)
+        self.write("reverse", entry=sale, date="2026-02-02", reason="착오", statementVersions={sale: 2})
         with self.assertRaises(erp.Invalid):
             self.write("archive_statement", **dict(original, version=2, reason="취소 후"))
         versions = [v for v in self.ledger_state()["revisions"] if str(v["sale_id"]) == sale]
@@ -4255,10 +4311,12 @@ class Inventory(unittest.TestCase):
         self.entry("sale", sku=sku, date="2026-01-31", price=11000)
         self.entry("sale", False, sku=sku, price=20000)
         newer = self.entry("sale", False, sku=sku, price=12000)
-        with self.assertRaises(erp.Invalid):
+        with self.assertRaises(erp.Invalid) as ordinary:
             self.write("post", entry=newer, basis=sale)
-        with self.assertRaises(erp.Invalid):
+        self.assertNotIsInstance(ordinary.exception, erp.EntryChanged)
+        with self.assertRaises(erp.EntryChanged) as stale:
             self.write("post", entry=newer, basis=str(uuid4()), priceChecked="yes")
+        self.assertEqual(stale.exception.entry, newer)
         self.write("post", entry=newer, basis=sale, priceChecked="yes")
         ret = self.entry("sale_return", target=newer, qty=1, price=12000, tax=1000)
         records = {str(e["id"]): e for e in self.ledger_state()["entries"]}

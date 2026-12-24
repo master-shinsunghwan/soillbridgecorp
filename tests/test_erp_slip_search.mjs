@@ -436,7 +436,7 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
 import {activeClosingPeriods} from "../static/erp/closing.js";
-import {tradeDateReview,reversalArchiveNotice,nextDraftFocus} from "../static/erp/ledger.js";
+import {tradeDateReview,reversalArchiveReview,nextDraftFocus} from "../static/erp/ledger.js";
 {
   const draft={op:"draft"},repeat={checked:false,hasAttribute:()=>false};
   const quick={...repeat,checked:true,hasAttribute:key=>key==="data-quick-repeat"};
@@ -2161,7 +2161,7 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   assert.equal(journalArchive({...row,last:{...first,sale_id:"other"}}),null);
   assert.equal(journalArchive({...row,last:{...first,document:{...document,lines:[returned]}}}),null);
   assert.equal(journalArchive(rev),null);
-  const notice=(...ids)=>reversalArchiveNotice(finance,finance.entries.filter(e=>ids.includes(e.id)));
+  const notice=(...ids)=>reversalArchiveReview(finance,finance.entries.filter(e=>ids.includes(e.id))).notice;
   assert.match(notice("r"),/1차 · 1,100원 · 이번 반입 미포함/);
   assert.equal(notice("a"),"");
   assert.equal(notice("s","d"),"");
@@ -2171,6 +2171,10 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   assert.match(notice("r"),/2차 · 880원 · 이번 반입 포함/);
   assert.doesNotMatch(notice("s"),/이번 반입|1차/);
   assert.equal(notice("s","r").match(/2차/g).length,1);
+  const {versions,notice:html}=reversalArchiveReview(finance,[returned]);
+  assert.match(html,/data-review-archive="s"/);
+  assert.deepEqual(versions,{s:2});
+  assert.deepEqual(reversalArchiveReview(finance,[]),{versions:{},notice:""});
   console.log("PASS reversal highlights only matching archived sales, current return membership and latest saved amounts");
   assert.equal(journalArchive(pick("s")[0]).difference,0n);
   assert.equal(journalArchive(pick("s")[0]).sheet.revision,2);

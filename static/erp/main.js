@@ -1837,6 +1837,7 @@ async function api(data){
   const result=await res.json();
   if(!res.ok){
     const error=new Error(result.error||"처리 결과를 확인하세요.");
+    if(res.status===409&&typeof result.changedEntry==="string")error.changedEntry=result.changedEntry;
     if(data?.op==="party_profile"&&Array.isArray(result.matchingParties))error.matchingParties=result.matchingParties;
     throw error;
   }

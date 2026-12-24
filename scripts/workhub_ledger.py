@@ -3,7 +3,7 @@ import re
 from decimal import Decimal
 from datetime import date, datetime
 
-from workhub_erp import DuplicateBusiness, Invalid, KST, get, ident, number, text
+from workhub_erp import DuplicateBusiness, EntryChanged, Invalid, KST, get, ident, number, text
 from workhub_closing import ACTIVE as ACTIVE_CLOSINGS, check_date, check_links
 
 TARGET = {"receipt": "sale", "payment": "purchase",
@@ -979,7 +979,7 @@ def price_basis(db, entry, data):
     previous = last_trade(db, entry["party_id"], entry["sku_id"], entry["kind"], entry["trade_date"])
     basis = previous["id"] if previous else None
     if data.get("basis") != (str(basis) if basis else None):
-        raise Invalid("비교 기준이 바뀌었습니다. 창을 닫고 새로고침한 뒤 단가를 확인하세요.")
+        raise EntryChanged(entry["id"], "직전 거래가 바뀌었습니다. 다시 조회한 뒤 단가를 확인하세요.")
     if previous and previous["price"] != entry["price"] and data.get("priceChecked") != "yes":
         raise Invalid("이전 단가와 다릅니다. 단가 차이를 확인하고 확정하세요.")
     return basis
@@ -1015,6 +1015,20 @@ def archive_statement(db, uid, data):
     reason = text(data, "reason", 160) if version else "최초 보관"
     db.execute("""INSERT INTO erp.statement_revision(id,sale_id,revision,reason,document)
         VALUES (%s,%s,%s,%s,%s)""", (uid,sale_id,version+1,reason,Jsonb(document)))
+
+
+def check_reversal_archive(db, entry, data):
+    if entry["kind"] not in ("sale", "sale_return"):
+        return
+    # archive_statement serializes on the original sale, already locked by the caller.
+    sale = entry["id"] if entry["kind"] == "sale" else entry["target_id"]
+    versions = data.get("statementVersions", {})
+    seen = versions.get(str(sale), 0) if isinstance(versions, dict) else None
+    latest = db.execute("""SELECT revision FROM erp.statement_revision
+                           WHERE sale_id=%s ORDER BY revision DESC LIMIT 1""", (sale,)).fetchone()
+    if type(seen) is not int or seen != (latest["revision"] if latest else 0):
+        raise EntryChanged(entry["id"], "거래명세서 보관 이력이 바뀌었습니다. 취소하지 않았습니다. "
+                           "다시 조회한 뒤 최근 보관본을 확인하세요.")
 
 
 def save_plan(db, uid, data):
@@ -1387,16 +1401,34 @@ def draft_settlement(db, uid, data):
     return {"saved": True, "count": len(parts)}
 
 
+def check_decision_state(row, op, prefix=""):
+    """Check the locked entry before applying any part of a reviewed decision."""
+    if row["reversal_id"]:
+        reason = "이미 취소된 전표입니다."
+    elif row["state"] == "discarded":
+        reason = "이미 폐기된 초안입니다."
+    elif op in ("post", "discard") and row["state"] == "posted":
+        reason = "이미 확정된 전표입니다."
+    elif op == "reverse" and row["balju_link"]:
+        reason = "발주모아와 연결된 전표입니다. 연결 내역을 확인하세요."
+    else:
+        return
+    raise EntryChanged(row["id"], prefix + reason + " 이번 요청은 반영되지 않았습니다.")
+
+
 def decide_settlement(db, uid, data, group):
     if not group or data.get("settlementGroup") != group:
         raise Invalid("전표 전체 수금·지급 내역을 함께 처리하세요.")
-    rows = db.execute("""SELECT e.id,e.target_id,e.gross,a.payload FROM erp.ledger_entry e
+    rows = db.execute("""SELECT e.id,e.target_id,e.gross,e.state,e.reversal_id,e.balju_link,a.payload
+        FROM erp.ledger_entry e
         JOIN erp.action a ON a.id=e.id AND a.operation='voucher_settlement'
         WHERE e.id=%s OR a.payload->>'groupRequest'=%s ORDER BY e.serial FOR UPDATE OF e""",
         (group, group)).fetchall()
     parts = [{"target": str(r["target_id"]), "amount": r["gross"]} for r in rows]
     if not rows or str(rows[0]["id"]) != group or parts != rows[0]["payload"].get("parts"):
         raise Invalid("전체 수금·지급의 연결 내역을 확인하세요.")
+    for row in rows:
+        check_decision_state(row, data["op"])
     if data["op"] == "post":
         settlement_parts(db, rows[0]["payload"], [r["id"] for r in rows])
     for index, row in enumerate(rows):
@@ -1484,6 +1516,7 @@ def decide_manual_items(db, uid, data, stock_allowed):
     expected = "posted" if op == "reverse" else "draft"
     for index, row in enumerate(rows, 1):
         source = row["source"]
+        check_decision_state(row, op, f"{index}번째 품목 · ")
         if (index > 1 and ("op" in source or source.get("groupRequest") != str(group)
                           or source.get("manualItem") != index)
                 or row["kind"] not in TRADES or not row["sku_id"]
@@ -1501,12 +1534,16 @@ def decide_manual_items(db, uid, data, stock_allowed):
         for index, (row, line) in enumerate(zip(rows, lines), 1):
             try:
                 reviewed[row["id"]] = price_basis(db, row, line)
+            except EntryChanged as exc:
+                raise EntryChanged(exc.entry, f"{index}번째 품목 · {exc}") from exc
             except Invalid as exc:
                 raise Invalid(f"{index}번째 품목 · {exc}") from exc
     for index, row in enumerate(rows, 1):
         try:
             apply_single(db, uid if index == 1 else child_action(db, uid),
                          dict(data, entry=str(row["id"])), reviewed=reviewed)
+        except EntryChanged as exc:
+            raise EntryChanged(exc.entry, f"{index}번째 품목 · {exc}") from exc
         except Invalid as exc:
             raise Invalid(f"{index}번째 품목 · {exc}") from exc
     if op == "post":
@@ -1697,8 +1734,7 @@ def apply_single(db, uid, data, *, reviewed=None):
         if op == "reverse":
             correction = day(data)
             check_date(db, entry, correction)
-            if entry["balju_link"]:
-                raise Invalid("발주모아 연결을 먼저 해제하세요.")
+            check_decision_state(entry, op)
             if entry["state"] != "posted" or entry["reversal_id"] or correction < entry["trade_date"]:
                 raise Invalid("취소 대상 또는 취소 일자를 확인하세요.")
             # Child operations serialize on the same parent as posting.
@@ -1715,10 +1751,12 @@ def apply_single(db, uid, data, *, reviewed=None):
                     AND (state='draft' OR (state='posted' AND (reversed_on IS NULL OR reversed_on>%s)))""",
                           (entry["id"],entry["id"], correction)).fetchone():
                 raise Invalid("연결된 입출금·반품 초안과 확정 건을 먼저 정리하세요. 취소 일자도 확인하세요.")
+            check_reversal_archive(db, entry, data)
             manual_stock(db, entry, uid, reverse=True)
             db.execute("""UPDATE erp.ledger_entry SET reversal_id=%s,reversed_on=%s,reason=%s WHERE id=%s""",
                        (uid, correction, text(data, "reason", 160), entry["id"]))
         else:
+            check_decision_state(entry, op)
             if entry["state"] != "draft" or op not in ("post", "discard"):
                 raise Invalid("처리 가능한 초안이 아닙니다.")
             if op == "post":

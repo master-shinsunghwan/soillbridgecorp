@@ -45,6 +45,13 @@ class Invalid(ValueError):
     pass
 
 
+class EntryChanged(Invalid):
+    """An open decision must be reviewed again against the current ledger."""
+    def __init__(self, entry, message):
+        super().__init__(message)
+        self.entry = str(entry)
+
+
 class DuplicateBusiness(Invalid):
     def __init__(self, parties):
         super().__init__("동일한 사업자번호가 다른 거래처에 있습니다. 별도 코드 등록 여부를 확인하세요.")
@@ -650,6 +657,8 @@ def handle(handler, user, post=False):
                            "application/json; charset=utf-8")
     except DuplicateBusiness as exc:
         handler.send_json({"error": str(exc), "matchingParties": exc.parties}, 409)
+    except EntryChanged as exc:
+        handler.send_json({"error": str(exc), "changedEntry": exc.entry}, 409)
     except Invalid as exc:
         handler.send_json({"error": str(exc)}, 409)
     except (ValueError, TypeError, RecursionError):
