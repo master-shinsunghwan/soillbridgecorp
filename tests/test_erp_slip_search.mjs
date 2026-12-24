@@ -13,7 +13,16 @@ import {movementPreferences} from "../static/erp/stock.js";
   }
   console.log("PASS movement preferences keep only validated scope and row count");
 }
-import {bulkItemError,bulkSlipLines,productPrintSelection} from "../static/erp/desktop.js";
+import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection} from "../static/erp/desktop.js";
+{
+  assert.deepEqual(bulkItemCaption({qty:"1200",price:""}),{qty:"수량 1,200",price:"단가 미입력"});
+  assert.deepEqual(bulkItemCaption({qty:"0",price:"7000"}),{qty:"수량 확인 필요",price:"단가 7,000원"});
+  assert.equal(bulkItemCaption({qty:"2",price:"500000000000"}).price,"단가 확인 필요");
+  for(const value of ["-1","0","<img>","1.2","1,000","9".repeat(1024)]){
+    assert.deepEqual(bulkItemCaption({qty:value,price:value}),{qty:"수량 확인 필요",price:"단가 확인 필요"});
+  }
+  console.log("PASS bulk search editing links show only validated current values and preserve blank prices");
+}
 {
   const picks=new Map();
   const pan={qty:"3",price:"90",edited:true,reference:{label:"기준"},catalogTerms:{price:"90"}};

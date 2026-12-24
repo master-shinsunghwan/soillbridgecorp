@@ -2303,6 +2303,15 @@ export function bulkItemError({qty,price}){
   return "";
 }
 
+export function bulkItemCaption({qty,price}){
+  const validQty=bulkItemError({qty,price:""})==="";
+  const validPrice=bulkItemError({qty:validQty?qty:"1",price})==="";
+  return {
+    qty:validQty?"수량 "+fmt(qty):"수량 확인 필요",
+    price:!validPrice?"단가 확인 필요":price===""?"단가 미입력":"단가 "+fmt(price)+"원"
+  };
+}
+
 export function batchReferenceValues(line,ref){
   if(!ref||line.edited||line.qty!=="1"||line.price!=="")return null;
   const values={qty:String(ref.qty),price:String(ref.price)};
@@ -2444,6 +2453,26 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     const note=modal.querySelector(".bulkNote");
     if(note.textContent!==hint)note.textContent=hint;
   }
+  function syncSearchValues(id){
+    if(selectedOnly)return;
+    const row=list.querySelector(`[data-id="${CSS.escape(id)}"]`)?.closest(".skuChoice");
+    if(!row)return;
+    let bar=row.querySelector(".bulkEditLinks");
+    const line=picks.get(id);
+    if(!line){bar?.remove();return;}
+    if(!bar){
+      bar=document.createElement("div");
+      bar.className="bulkEditLinks";
+      bar.innerHTML='<button type="button" data-edit-bulk="qty"></button><button type="button" data-edit-bulk="price"></button>';
+      row.append(bar);
+    }
+    const caption=bulkItemCaption(line);
+    for(const link of bar.children){
+      const value=caption[link.dataset.editBulk];
+      link.textContent=value+" · 수정";
+      link.setAttribute("aria-label",line.option[1]+" "+value+" 수정");
+    }
+  }
   function syncPicks(){
     syncCatalog();
     selectedButton.hidden=split;
@@ -2460,6 +2489,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(tradeFilter)tradeFilter.hidden=selectedOnly;
     modal.querySelector(".skuNote:not(.bulkNote)").hidden=selectedOnly;
     for(const [i,[id,{option}]] of [...picks].entries()){
+      syncSearchValues(id);
       for(const target of split?[list,selectedList]:[list]){
         const button=target.querySelector(`[data-id="${CSS.escape(id)}"]`);
         if(button)button.querySelector("strong").textContent=`${i+1}. ${option[1]}`;
@@ -2551,6 +2581,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const id=e.target.closest(".skuChoice").querySelector("[data-id]").dataset.id;
       const line=picks.get(id);
       line[field]=e.target.value;
+      syncSearchValues(id);
       if(!line.edited){
         line.edited=true;
         syncCatalog();
@@ -2598,6 +2629,17 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(product)slipSearch(db,null,product.code,null,null,{},product);
   }
   (panel||list).onclick=e=>{
+    const edit=e.target.closest("[data-edit-bulk]");
+    if(bulk&&edit){
+      const id=edit.closest(".skuChoice").querySelector("[data-id]").dataset.id;
+      if(!picks.has(id))return;
+      if(!split)selectedButton.click();
+      const row=editList().querySelector(`[data-id="${CSS.escape(id)}"]`)?.closest(".skuChoice");
+      const target=row?.querySelector(`[data-value="${edit.dataset.editBulk}"]`);
+      target?.focus();
+      target?.select();
+      return;
+    }
     const b=e.target.closest("[data-id],[data-history]");
     if(!b)return;
     if(b.dataset.history)inspect(b.dataset.history);
@@ -2612,7 +2654,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
           return;
         }
         picks.set(id,{option,qty:"1",price:"",reference:batchReference?.(id)});
-      }
+      }else syncSearchValues(id);
       if(selectedOnly||selectedList.contains(b)){
         const index=[...editList().querySelectorAll("[data-id]")].indexOf(b);
         if(split){
