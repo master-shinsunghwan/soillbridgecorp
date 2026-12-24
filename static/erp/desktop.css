@@ -322,6 +322,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #privateItemBook [role=alert]{color:var(--red);font-weight:600}
 #privateItemBook [data-retry-items]{color:var(--green);border-color:var(--green)}
 #priceInfo button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#moneyFields .privateGap{display:block;margin-top:5px;color:var(--green);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#moneyFields .privateGap[data-different]{border-left:3px solid var(--clay);padding:4px 8px;background:var(--rose);color:var(--alert)}
 @media screen and (max-width:760px){
  #privateItemBook[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:none;border-radius:0;display:block}
  #privateItemBook .privateFilter{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);padding:8px}

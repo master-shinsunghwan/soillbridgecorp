@@ -1358,6 +1358,21 @@ export function privateQuote(items,scope){
   return items?.find(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
 }
 
+// Compare two tax-exclusive prices at the entered quantity, never at the
+// private item's default quantity. This is informational, not a posting basis.
+export function privatePriceComparison(quote,price,qty){
+  if(!Number.isSafeInteger(quote?.price)||quote.price<1||quote.price>999999999999||
+      !/^\d{1,12}$/.test(price)||!Number(price))return null;
+  const unit=BigInt(price),reference=BigInt(quote.price),gap=unit-reference;
+  if(!gap)return {text:"전용가격과 동일",different:false};
+  const signed=n=>(n>0n?"+":"")+money(n)+"원";
+  let text="전용가격 대비 단가 "+signed(gap);
+  const count=/^\d{1,8}$/.test(qty)?BigInt(qty):0n;
+  if(count&&count*unit<1000000000000n&&count*reference<1000000000000n)
+    text+=" · 공급가액 "+signed(count*gap);
+  return {text,different:true};
+}
+
 // Only values explicitly taken from a price lookup belong to its original scope.
 // Stop tracking each field independently as soon as the operator overrides it.
 export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
@@ -4622,7 +4637,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     return best;
   }
   function priceInfo(basis,price){
-    if(!basis)return "기준 거래 없음 · 단가 직접 확인";
+    if(!basis)return "이전 확정 거래 없음";
     const gap=price-basis.price;
     return basis.trade_date+" "+basis.reference+" · "+money(basis.price)+"원"+
       (!price?"":gap?" · 차이 "+(gap>0?"+":"")+money(gap)+"원":" · 동일 단가")+
@@ -5371,11 +5386,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(quote||r.private_basis){
       const current=quote?esc(quote.alias)+" · "+money(quote.quantity)+" × "+money(quote.price)+"원":"사용 중지";
       const changed=r.private_basis&&r.private_basis!==quote?.id;
+      const comparison=!r.balju_line&&!r.balju_link&&!r.movement_id&&privatePriceComparison(quote,r.price,r.quantity);
       html+='<p class="'+(changed?"baljuWarning":"priceNote")+'">현재 전용품목　'+current+
         (changed?"<br>초안 작성 후 조건이 바뀌었습니다. 확정하면 초안의 금액을 그대로 반영합니다.":
-         r.private_basis?" · 초안에 적용됨":" · 비교용")+"</p>";
+         r.private_basis?" · 초안에 적용됨":" · 비교용")+
+        (comparison?.different?'<span class="privateGap" data-different>'+esc(comparison.text)+'</span>':"")+"</p>";
     }
-    html+='<p class="priceNote">이전 단가　'+esc(priceInfo(basis,r.price))+'</p>';
+    html+='<p class="priceNote">'+(basis?"이전 단가　":"")+esc(priceInfo(basis,r.price))+'</p>';
     if(basis&&basis.price!==r.price){
       const key=index===null?'name="priceChecked"':'data-price-row="'+index+'"';
       html+='<label class="priceCheck"><input type="checkbox" required '+key+' value="yes">단가 차이를 확인했습니다.</label>';
@@ -6238,7 +6255,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           party_id:values.get("party"),trade_date:values.get("date")};
         const basis=previousPrice(scope);
         info.className="priceNote";
-        info.textContent=values.get("party")?priceInfo(basis,Number(number("price"))):"거래처를 선택하세요.";
+        info.textContent=values.get("party")?(basis?"이전 확정 거래　":"")+priceInfo(basis,Number(number("price"))):"거래처를 선택하세요.";
         const applyQuote=quote=>{
           const f=form.elements;
           f.sku.value=quote.sku_id;
@@ -6268,14 +6285,22 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           use.disabled=!!payload.privateBasis;
           use.onclick=()=>applyQuote(quote);
           info.append(use);
+          const comparison=privatePriceComparison(quote,values.get("price"),values.get("qty"));
+          if(comparison&&!payload.privateBasis){
+            const gap=document.createElement("span");
+            gap.className="privateGap";
+            gap.toggleAttribute("data-different",comparison.different);
+            gap.textContent=comparison.text;
+            info.append(gap);
+          }
         }
         const reference=!source&&!shipment&&!form.elements.sku.disabled&&manualItemReference(db,scope);
-        if(reference?.warning){
+        if(reference?.warning&&!quote){
           const note=document.createElement("div");
           note.dataset.catalogWarning="";
-          note.textContent=reference.label+" · "+reference.warning+" · 이번 단가를 직접 확인하세요.";
+          note.textContent=reference.label+" · "+reference.warning+(basis?"":" · 이번 단가를 직접 확인하세요.");
           info.append(note);
-        }else if(reference){
+        }else if(reference&&!reference.warning){
           const applyReference=withQuantity=>{
             const f=form.elements;
             if(withQuantity)f.qty.value=reference.qty;

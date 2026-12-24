@@ -1802,6 +1802,22 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
+import {privatePriceComparison} from "../static/erp/ledger.js";
+{
+  const quote={quantity:4,price:1450};
+  const compare=(price,qty="3")=>privatePriceComparison(quote,price,qty);
+  assert.deepEqual(compare(1450),{text:"전용가격과 동일",different:false});
+  assert.deepEqual(compare("1500"),{text:"전용가격 대비 단가 +50원 · 공급가액 +150원",different:true});
+  assert.equal(compare("1350",7).text,"전용가격 대비 단가 -100원 · 공급가액 -700원");
+  assert.equal(compare("1500","1e2").text,"전용가격 대비 단가 +50원");
+  assert.ok(!compare("999999999999",2).text.includes("공급가액"));
+  for(const price of [0,"","1.5",-1,"1e3","1000000000000",null])assert.equal(compare(price),null);
+  assert.equal(privatePriceComparison(null,1000,3),null);
+  assert.equal(privatePriceComparison({...quote,price:0},1000,3),null);
+  assert.equal(privatePriceComparison({...quote,price:999999999999},1,3).text,"전용가격 대비 단가 -999,999,999,998원");
+  console.log("PASS per-party quote comparison uses entered quantity on both sides and skips invalid or oversized totals");
+}
+
 {
   const item={party_id:"s",sku_id:"p",side:"sale",active:true,price:4200};
   const scope={party_id:"s",sku_id:"p",kind:"sale"};
