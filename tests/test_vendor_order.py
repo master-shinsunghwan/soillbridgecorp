@@ -1,10 +1,13 @@
+import importlib.util
 import json
+import os
 import sys
 import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from openpyxl import Workbook, load_workbook
@@ -304,6 +307,162 @@ class VendorOrderTests(unittest.TestCase):
             self.call("pack", **self.choice(preview, 12))
         with self.assertRaisesRegex(ValueError, "확인 요망"):
             self.call("export", **self.choice(preview, 10))
+
+    def test_text_cartons_and_pieces_preserve_exact_quantities(self):
+        rows = [dict(name="냄비", incoming="10", count="2", unit="box"),
+                dict(name="냄비", count="3", unit="ea"),
+                dict(name="도마", count="5", unit="ea")]
+        draft = dict(confirmed=True, branch="다트", rows=rows)
+        self.fields = dict(text_order=json.dumps(draft))
+        preview = self.call()
+        pan, board = preview["items"]
+        self.assertEqual((pan["boxes"], pan["pieces"], pan["incoming"]), (2, 3, 10))
+        options = {pan["key"]: {"pack": 10}, board["key"]: {"pack": 0}}
+        with self.assertRaises(ValueError):
+            self.call("pack", version=preview["version"], choices=json.dumps(options))
+        _, data = self.call("export", version=preview["version"], choices=json.dumps(options),
+                            details=json.dumps(self.details))
+        with ZipFile(BytesIO(data)) as files:
+            form = load_workbook(BytesIO(files.read("발주모아_다트_20261215.xlsx"))).active
+            receipt = load_workbook(BytesIO(files.read("차량인수증_다트_20261215.xlsx"))).active
+            self.assertEqual([form[f"G{i}"].value for i in range(7, 10)], [20, 3, 5])
+            self.assertIn("총 2박스 + 8개", receipt["B13"].value)
+        rows[1]["unit"] = "box"
+        with self.assertRaisesRegex(ValueError, "변경"):
+            self.call("export", text_order=json.dumps(draft), version=preview["version"],
+                      choices=json.dumps(options), details=json.dumps(self.details))
+
+    def test_text_reuses_vendor_rules_and_checks_pack_conflicts(self):
+        self.photo_preview()
+        row = dict(name="도먀(대)", count="2", unit="box")
+        draft = dict(branch="다트", rows=[row])
+        self.fields = dict(text_order=json.dumps(draft))
+        defaults = self.call("scan")["rows"][0]["defaults"]
+        self.assertEqual(defaults, {"다트": {"name": "도마(대)", "pack": 15}})
+        other = self.call("scan", text_order=json.dumps(dict(draft, branch="주식회사 식물연구소")))
+        self.assertNotIn("defaults", other["rows"][0])
+        row.update(recognized=row["name"], name="도마(대)", previous=defaults["다트"], incoming="12")
+        self.fields = dict(text_order=json.dumps(dict(draft, confirmed=True)))
+        preview = self.call()
+        self.assertNotIn("auto_saved", preview)
+        with self.assertRaisesRegex(ValueError, "확인 요망"):
+            self.call("export", **self.choice(preview, 12))
+        self.call("export", **self.choice(preview, 12, decision="once"))
+        self.assertEqual(self.rescan()["defaults"]["다트"]["pack"], 15)
+
+    def test_text_modni_and_invalid_drafts(self):
+        self.call("pack", **self.choice(self.call(), 12))
+        row = dict(name="테스트 냄비 28cm", unit="box", count="1")
+        draft = dict(branch="모드니일산", rows=[row], confirmed=True)
+        self.fields = dict(text_order=json.dumps(draft))
+        scan = self.call("scan")
+        self.assertEqual(scan["rows"][0]["defaults"]["모드니"]["pack"], 12)
+        preview = self.call()
+        self.assertEqual(preview["branch"], "모드니일산")
+        with self.assertRaises(ValueError):
+            self.call("export", **self.choice(preview, 0))
+        for bad in (dict(confirmed=False), dict(branch="../../"), dict(rows=[row]*51),
+                    dict(rows=[dict(row, unit="")]), dict(rows=[dict(row, count="1.5")]),
+                    dict(rows=[dict(row, name="=1+1")]), dict(rows=[dict(row, count=0)])):
+            with self.assertRaises(ValueError):
+                self.call(text_order=json.dumps(dict(draft, **bad)))
+        with self.assertRaises(ValueError):
+            self.call(file=("order.xlsx", modni()))
+        self.assertEqual(app.list_order_downloads(), [])
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "Playwright is optional")
+    def test_text_paste_review_and_download_browser(self):
+        from playwright.sync_api import sync_playwright, expect, Error
+
+        html = app.render_app_html(dict(id=1, username="qa", display_name="QA", role="admin",
+                                        permissions=app.ALL_PERMISSIONS))
+        stages = []
+        errors = []
+
+        def fulfill(route):
+            path = urlsplit(route.request.url).path
+            if path.startswith("/static/"):
+                route.fulfill(path=str(ROOT / path.lstrip("/")))
+            elif path.startswith("/lucide/"):
+                route.fulfill(content_type="text/javascript", body=app.LUCIDE_FALLBACK_JS)
+            elif path == "/api/vendor-order":
+                data = route.request.post_data_buffer
+                fields = app.parse_multipart({"Content-Type": route.request.headers["content-type"],
+                                              "Content-Length": len(data)}, BytesIO(data))
+                self.assertNotIn("file", fields)
+                self.assertNotIn("발신테스트", fields["text_order"])
+                stages.append(fields["stage"])
+                result = app.vendor_order_form(fields, {"username": "QA"})
+                if fields["stage"] == "export":
+                    route.fulfill(content_type="application/zip", body=result[1])
+                else:
+                    route.fulfill(json=result)
+            elif path.startswith("/api/"):
+                route.fulfill(json=dict(ok=True, items=[], files=[], messages=[], notices=[],
+                                        notifications=[], contacts=[], users=[], events=[], shipments=[]))
+            elif path == "/":
+                route.fulfill(content_type="text/html", body=html)
+            else:
+                route.fulfill(body="")
+
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(executable_path=os.environ.get("WORKHUB_TEST_BROWSER"))
+            except Error:
+                if os.environ.get("WORKHUB_TEST_BROWSER"):
+                    raise
+                self.skipTest("Install a Playwright Chromium browser to run UI checks")
+            page = browser.new_page(viewport={"width": 1366, "height": 850})
+            page.set_default_timeout(6000)
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.route("**/*", fulfill)
+            page.goto("http://orders.test/?view=import")
+            page.locator("#orderNavToggle").click()
+            page.locator('[data-order-execute="vendorOrder"]').click()
+            message = "[발신테스트] [오전 9:11] 찜솥 (10입) 2박스\n도마 3개\n총 2박스"
+            page.evaluate("""value => {
+                const data = new DataTransfer();
+                data.setData("text/plain", value);
+                document.body.dispatchEvent(new ClipboardEvent("paste", {clipboardData: data, bubbles: true}));
+            }""", message)
+            expect(page.locator("#voText")).to_have_value(message)
+            page.locator("#voBranchInput").select_option("모드니파주")
+            submit = page.locator("#submitButton")
+            submit.click()
+            expect(page.locator("#voPhotoCount")).to_contain_text("확인 요망 1건")
+            expect(page.locator("#voVendor")).to_be_hidden()
+            page.locator("#voPhoto tbody tr").last.locator("button").click()
+            page.locator("#voConfirmed").check()
+            submit.click()
+            expect(page.locator("#voTotal")).to_contain_text("총 23개")
+            expect(page.locator("#voBranch")).to_have_text("모드니파주")
+            for key in ("phone", "manager", "address"):
+                page.locator(f'[data-vo="{key}"]').fill(self.details[key])
+            page.locator("#voBack").click()
+            expect(page.locator("#voConfirmed")).not_to_be_checked()
+            page.locator("#voConfirmed").check()
+            submit.click()
+            expect(page.locator('[data-vo="address"]')).to_have_value(self.details["address"])
+            with page.expect_download() as download:
+                submit.click()
+            with ZipFile(download.value.path()) as archive:
+                self.assertEqual(len(archive.namelist()), 2)
+            self.assertEqual(stages, ["scan", "preview", "preview", "export"])
+            expect(page.locator("#fileLabel")).to_be_visible()
+            page.set_viewport_size({"width": 390, "height": 840})
+            page.locator("#voTextMode").click()
+            expect(page.locator("#voText")).to_have_value("")
+            page.locator("#voText").fill("칼 3개")
+            page.locator("#voBranchInput").select_option("다트")
+            submit.click()
+            page.locator("#voEditText").click()
+            expect(page.locator("#voText")).to_have_value("칼 3개")
+            page.locator("#closeModal").click()
+            page.locator('[data-order-execute="invoice"]').click()
+            expect(page.locator("#voSource")).to_be_hidden()
+            expect(page.locator("#fileLabel")).to_be_visible()
+            self.assertEqual(errors, [])
+            browser.close()
 
     def test_malformed_or_incomplete_data_blocked(self):
         preview = self.call()

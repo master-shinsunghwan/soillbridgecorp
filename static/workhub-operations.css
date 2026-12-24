@@ -406,6 +406,25 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #modal.operations-surface .modal-actions { position: sticky; bottom: -20px; z-index: 1; padding: 14px 0; background: #fff; border-top: 1px solid var(--quote-divider); flex-wrap: wrap; gap: 8px; }
 #modal.operations-surface #submitButton { color: #fff; background: var(--quote-blue); border-color: var(--quote-blue); }
 #modal.operations-surface.vo-expanded .workhub-modal { width: min(1280px, 100%); }
+#modal #voSource [role=group] { display: flex; gap: 4px; margin-bottom: 16px; }
+#modal #voSource button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px;
+  min-width: 0; font-size: 13px; font-weight: 600; border: 1px solid var(--quote-divider);
+  color: var(--quote-text); background: white; border-radius: 6px;
+}
+#modal #voSource button[aria-pressed=true] {
+  background: var(--quote-blue-cell); color: var(--quote-blue); border-color: currentColor;
+}
+#modal #voSource button svg { width: 16px; height: 16px; }
+#voTextInput { padding: 0; margin: 0; min-width: 0; border: 0; }
+#voTextInput label { display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+#modal #voBranchInput { width: 184px; min-width: 0; }
+#modal #voText { width: 100%; height: 185px; resize: vertical; line-height: 1.6; }
+#modal #voSource[hidden], #modal #voTextInput[hidden], #modal #voPhoto [hidden], #modal #voPhoto #voVendor[hidden] { display: none; }
+#voTextOriginal { margin: 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.8; }
+#voPhoto.vo-text .vo-photo-grid { grid-template-columns: minmax(0, 2fr) minmax(560px, 3fr); }
+#voPhoto.vo-text th:nth-child(5) { width: 74px; }
+#vendorOrderReview.vo-text th:nth-child(3) { width: 9%; }
 #modal.vo-expanded label[for=fileInput] { min-height: 0; padding: 9px; }
 #modal.vo-expanded .drop-sub, #vendorOrderReview [hidden], #vendorOrderReview[hidden] { display: none; }
 #modal #voPhoto[hidden] { display: none; }
@@ -434,7 +453,8 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 #modal #voPhoto td input:invalid { background: #fff8e9; border-color: #cfad78; }
 #modal #voPhoto #voConfirmed { height: 16px; width: 16px; min-height: 0; accent-color: var(--quote-blue); }
 @media (max-width: 1080px) {
-  #voPhoto .vo-photo-grid { grid-template-columns: minmax(0,1fr); }
+  #voPhoto .vo-photo-grid, #voPhoto.vo-text .vo-photo-grid { grid-template-columns: minmax(0,1fr); }
+  #voPhoto.vo-text table { min-width: 465px; }
   #voPhoto .vo-photo-grid > div { max-height: 28dvh; }
   #voOriginal { min-width: 0; }
   #voPhoto th:first-child { width: 28px; }
@@ -487,6 +507,7 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
   #vendorOrderReview td:is(:nth-child(3),:nth-child(5),:nth-child(6)) { grid-column: span 1; grid-row: 4; text-align: left; }
   #vendorOrderReview td:is(:nth-child(3),:nth-child(5),:nth-child(6))::before { display: block; margin-bottom: 4px; font-size: 12px; color: var(--quote-muted); }
   #vendorOrderReview td:nth-child(3)::before { content: "박스"; }
+  #vendorOrderReview.vo-text td:nth-child(3)::before { content: "발주량"; }
   #vendorOrderReview td:nth-child(5)::before { content: "입수량"; }
   #vendorOrderReview td:nth-child(6)::before { content: "수량"; }
 }

@@ -23,6 +23,7 @@ FORMATS = {
 }
 PACK_PATTERN = re.compile(r"\(\s*(\d+)\s*입\s*\)")
 CONTACT_FIELDS = ("buyer", "buyer_phone", "receiver", "phone", "address", "manager", "payment")
+TEXT_BRANCHES = {"모드니파주": "모드니", "모드니일산": "모드니", image.DART: image.DART, image.LAB: image.LAB}
 
 
 def init(db):
@@ -140,7 +141,7 @@ def read_order(content):
 
 
 def photo_rule(db, vendor, original):
-    """One exact OCR alias per vendor. Pack sizes still live in vendor_order_packs."""
+    """Share exact name corrections across photos and pasted orders from the same vendor."""
     key = compact(clean_name(original, vendor))
     if not key:
         return None
@@ -151,48 +152,67 @@ def photo_rule(db, vendor, original):
                        (vendor + ":" + compact(name),)).fetchone()
     if saved:
         return dict(name=name, pack=saved[0])
+    if vendor == "모드니":
+        # Excel keys are barcodes. A chat message may omit the barcode and specification.
+        matches = db.execute("SELECT pack FROM vendor_order_packs WHERE product LIKE '모드니:%' AND source_name=? LIMIT 2",
+                             (name,)).fetchall()
+        if len(matches) == 1:
+            return dict(name=name, pack=matches[0][0])
     return None
 
 
 def photo_defaults(db, draft):
     # Allow changing the detected vendor without running OCR a second time.
     rows = []
+    vendors = [draft["vendor"]] if "branch" in draft else (image.DART, image.LAB)
     for row in draft["rows"]:
-        rules = {vendor: rule for vendor in (image.DART, image.LAB)
+        rules = {vendor: rule for vendor in vendors
                  if (rule := photo_rule(db, vendor, row["name"]))}
         rows.append(dict(row, defaults=rules) if rules else row)
     return dict(draft, rows=rows)
 
 
-def image_order(raw, content):
-    """Reuse the Excel validation path after the operator checks the editable rows."""
+def editable_order(raw, content=None, *, scan=False):
+    """Validate edited rows; the raw chat stays in the browser."""
+    pasted = content is None
     draft = json.loads(raw)
-    if not isinstance(draft, dict) or draft.get("confirmed") is not True:
-        raise ValueError("사진의 상품명, 입수량, 박스 수를 확인해 주세요.")
-    vendor, rows = draft.get("vendor"), draft.get("rows")
-    if vendor not in (image.DART, image.LAB):
-        raise ValueError("사진의 발주 업체를 선택해 주세요.")
+    if not isinstance(draft, dict) or (not scan and draft.get("confirmed") is not True):
+        raise ValueError("발주 내용의 상품명과 수량을 확인해 주세요." if pasted else "사진의 상품명, 입수량, 박스 수를 확인해 주세요.")
+    branch = text(draft.get("branch" if pasted else "vendor"))
+    if branch not in (TEXT_BRANCHES if pasted else (image.DART, image.LAB)):
+        raise ValueError("발주 업체를 선택해 주세요.")
+    vendor, rows = TEXT_BRANCHES[branch], draft.get("rows")
     if not isinstance(rows, list) or not 1 <= len(rows) <= image.MAX_ROWS:
         raise ValueError(f"상품을 1~{image.MAX_ROWS}행으로 입력해 주세요.")
-    sheet = Workbook().active
-    sheet.append(FORMATS[vendor])
+    lines, aliases = [], {}
     for i, row in enumerate(rows, 1):
         if not isinstance(row, dict) or not isinstance(row.get("name"), str):
             raise ValueError(f"{i}번째 상품명을 확인해 주세요.")
         name = row["name"].strip()
-        if not name or len(name) > 300 or name.startswith("=") or compact(name).strip("[]") in ("합계", "총합계", "총계"):
+        if len(name) > 300 or re.search(r"[\x00-\x1f]", name):
             raise ValueError(f"{i}번째 상품명을 확인해 주세요.")
-        pack = positive(row.get("incoming"), f"{i}번째 상품 입수량")
-        boxes = positive(row.get("boxes"), f"{i}번째 상품 박스 수")
+        if scan:
+            lines.append(dict(name=name))
+            continue
+        source = clean_name(name, vendor)
+        if not source or source.startswith("=") or compact(source).strip("[]") in ("합계", "총합계", "총계"):
+            raise ValueError(f"{i}번째 상품명을 확인해 주세요.")
+        pack = positive(row.get("incoming"), f"{i}번째 상품 입수량") if not pasted or text(row.get("incoming")) else None
+        unit = row.get("unit") if pasted else "box"
+        if unit not in ("box", "ea"):
+            raise ValueError(f"{i}번째 상품의 박스·개 단위를 선택해 주세요.")
+        count = positive(row.get("count" if pasted else "boxes"), f"{i}번째 상품 수량")
         if vendor == image.LAB:
             if any(int(n) != pack for n in PACK_PATTERN.findall(unicodedata.normalize("NFKC", name))):
                 raise ValueError(f"{i}번째 상품명과 입력한 입수량이 다릅니다.")
-            sheet.append([clean_name(name, vendor) + f"({pack}입)", boxes])
-        else:
-            sheet.append([name, pack, boxes])
-    order = parse_sheet(sheet)
-    aliases = {}
-    for row, line in zip(rows, order["lines"]):
+            name = source + (f"({pack}입)" if pack else "")
+        line = dict(row=i + 1, name=name, barcode="", spec="", key=vendor + ":" + compact(source),
+                    incoming=pack, boxes=count if unit == "box" else 0)
+        if pasted:
+            line["pieces"] = count if unit == "ea" else 0
+            if vendor == "모드니" and compact(source).isdigit():
+                raise ValueError(f"{i}번째 상품은 바코드 대신 상품명을 입력해 주세요.")
+        lines.append(line)
         # Older clients don't send the untouched OCR fields; don't learn from them.
         if "recognized" not in row:
             continue
@@ -207,11 +227,19 @@ def image_order(raw, content):
         line["read_pack"] = text(row.get("read_pack"))
         if "previous" in row:
             line["previous"] = row["previous"]
-    order["image_digest"] = hashlib.sha256(content).hexdigest()
+    if scan:
+        return dict(branch=branch, vendor=vendor, rows=lines)
+    order = dict(branch=branch, vendor=vendor, order_date="", slip="", lines=lines, editable=True)
+    if not pasted:
+        order["image_digest"] = hashlib.sha256(content).hexdigest()
     return order
 
 
 def read_upload(upload, fields):
+    if "text_order" in fields:
+        if upload is not None or "image_order" in fields:
+            raise ValueError("파일 또는 카카오톡 텍스트 중 하나만 선택해 주세요.")
+        return editable_order(str(fields["text_order"]), scan=fields["stage"] == "scan")
     if not isinstance(upload, tuple):
         raise ValueError("업체 발주서를 선택해 주세요.")
     filename, content = upload
@@ -219,7 +247,7 @@ def read_upload(upload, fields):
     if suffix in (".png", ".jpg", ".jpeg"):
         if fields["stage"] == "scan":
             return image.scan(content)
-        return image_order(str(fields.get("image_order", "{}")), content)
+        return editable_order(str(fields.get("image_order", "{}")), content)
     if suffix in (".xlsx", ".xlsm") and fields["stage"] != "scan":
         return read_order(content)
     raise ValueError("발주서 엑셀(XLSX, XLSM) 또는 다트·식물연구소 표 이미지(PNG, JPG)를 선택해 주세요.")
@@ -291,9 +319,13 @@ def review(db, order, products):
         prior = rule["pack"] if rule and (key not in saved or rule["pack"] != saved[key][3]) else None
         if key in groups:
             item = groups[key]
-            if any(item[k] != line[k] for k in ("name", "spec", "incoming")):
+            if "pieces" in line and not (item["incoming"] and line["incoming"]):
+                item["incoming"] = item["incoming"] or line["incoming"]
+            elif any(item[k] != line[k] for k in ("name", "spec", "incoming")):
                 raise ValueError(f'{line["row"]}행: 동일 상품의 이름·규격·입수량이 서로 다릅니다.')
             item["boxes"] += line["boxes"]
+            if "pieces" in line:
+                item["pieces"] += line["pieces"]
             item["rows"].append(line["row"])
             if prior and prior not in item["prior_packs"]:
                 item["prior_packs"].append(prior)
@@ -331,7 +363,6 @@ def validate_choices(inspection, choices, *, saving=False, auto=False):
         item = groups[key]
         if not isinstance(choice, dict) or type(choice.get("pack")) is not int:
             raise ValueError(f'{item["row"]}행: 입수량을 확인해 주세요.')
-        pack = positive(choice["pack"], "입수량")
         code = choice.get("code", "")
         selected = next((p for p in item["options"] if p["code"] == code), None)
         if not selected and code != "":
@@ -339,6 +370,9 @@ def validate_choices(inspection, choices, *, saving=False, auto=False):
         refs = [item["saved"], item["direct"], item["incoming"], *item["prior_packs"]]
         if selected:
             refs.extend([selected["catalog"], selected["cj"]])
+        # Piece-only orders need no fabricated pack size or saved packaging rule.
+        optional = not saving and not item["boxes"] and item.get("pieces") and not any(refs)
+        pack = None if optional and choice["pack"] == 0 else positive(choice["pack"], "입수량")
         if not selected and item["options"] and not item["saved"]:
             if choice.get("use_source") is not True:
                 raise ValueError(f'{item["row"]}행: 상품 연결 또는 원본 상품명을 선택해 주세요.')
@@ -349,7 +383,7 @@ def validate_choices(inspection, choices, *, saving=False, auto=False):
             if auto:
                 continue
             raise ValueError(f'{item["row"]}행: 기존 기준과 다릅니다. 입수량 확인 요망')
-        if item["boxes"] * pack > 999999999:
+        if item["boxes"] * (pack or 0) + item.get("pieces", 0) > 999999999:
             raise ValueError(f'{item["row"]}행: 환산 수량이 너무 큽니다.')
         result[key] = dict(code=code, pack=pack, source=item["source"], spec=item["spec"],
                            aliases=item["recognized_names"],
@@ -383,7 +417,9 @@ def remember_photo_edits(db, order, inspection, actor):
         original = line["recognized"]
         rule = photo_rule(db, order["vendor"], original)
         if "previous" in line and rule != line["previous"]:
-            raise ValueError("업체별 저장 기준이 변경됐습니다. 사진을 다시 선택해 주세요.")
+            raise ValueError("업체별 저장 기준이 변경됐습니다. 원본을 다시 확인해 주세요.")
+        if not line["incoming"]:
+            continue
         if rule and rule["name"] == item["source"] and rule["pack"] == item["incoming"]:
             continue
         if original == item["source"] and line["read_pack"] == str(item["incoming"]) and not rule:
@@ -483,10 +519,13 @@ def export(order, validated, details, folder):
         if item["name"].lstrip().startswith("="):
             raise ValueError("상품명에 수식은 사용할 수 없습니다.")
         items.append(dict(product_name=item["name"], pack_quantity=item["pack"],
-                          quantity=item["pack"] * line["boxes"]))
+                          quantity=(item["pack"] or 0) * line["boxes"] + line.get("pieces", 0)))
     branch = order["branch"]
     boxes = sum(line["boxes"] for line in order["lines"])
-    memo = f"총 {boxes:,}박스"
+    pieces = sum(line.get("pieces", 0) for line in order["lines"])
+    memo = f"총 {boxes:,}박스" if boxes else f"총 {pieces:,}개"
+    if boxes and pieces:
+        memo += f" + {pieces:,}개"
     if details["memo"]:
         memo += " / " + details["memo"]
     receipt = generate_vehicle_receipt(

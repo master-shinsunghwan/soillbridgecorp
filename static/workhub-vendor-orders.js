@@ -1,3 +1,54 @@
+// Keep the original conversation local. Only extracted fields go to the server.
+export function parseKakaoOrder(text) {
+  if (text.length > 20000) throw new Error("발주 내용을 20,000자 이내로 나눠 주세요.");
+  const rows = [];
+  const prefix = /^(?:\[[^\]\n]+\]\s*)?\[(?:오전|오후)?\s*\d{1,2}:\d{2}\]\s*/;
+  const date = /^-*\s*\d{4}(?:년\s*|[./-])\d{1,2}(?:월\s*|[./-])\d{1,2}일?(?:\s*[월화수목금토일]요일)?\s*-*$/;
+  const pack = /\(\s*(\d+)\s*(?:개\s*)?입\s*\)|(?:^|\s)(\d+)\s*(?:개\s*)?입(?=\s|$|[x×*])|입수량\s*[:：]?\s*(\d+)/gi;
+  const amount = /(\d{1,3},\d{3}|\d+)\s*(박스|박|box(?:es)?|bx|개|ea|세트|set|pcs?)\s*$/i;
+  const number = s => /^[1-9]\d{0,5}$/.test(s) ? s : "";
+  let table = false;
+  for (const [index, raw] of text.split(/\r?\n/).entries()) {
+    const line = raw.trim().replace(prefix, "")
+      .replace(/^\d{4}년 \d{1,2}월 \d{1,2}일 (?:오전|오후) \d{1,2}:\d{2},\s*[^:]+:\s*/, "").trim();
+    if (!line || date.test(line)) continue;
+    if (/^(?:상품명|품목명)\s+입수량\s+박스(?:수|수량)?$/.test(line)) {
+      table = true;
+      continue;
+    }
+    for (const segment of line.split(/(?<=(?:박스|box|개|ea|세트))\s*[,;]\s*(?=\S)/i)) {
+      let name = segment.replace(/^(?:[-•●▪▶*]|\d+[.)])\s+/, "").trim();
+      const row = {line: index + 1, name: "", incoming: "", count: "", unit: ""};
+      rows.push(row);
+      if (rows.length > 50) throw new Error("한 번에 50행까지 대조할 수 있습니다. 발주 내용을 나눠 주세요.");
+      if (name.length > 400) continue;
+      if (/^(?:합계|총계|총합계|총\s*\d|연락처|주소|수령[인자]|배송지|납품|전화|담당자|주문자|배송메모)/.test(name)
+          || /(?:취소|제외|변경|반품|보류|아니고|말고|\d{2,3}[- ]\d{3,4}[- ]\d{4})/.test(name)) continue;
+      name = name.replace(/[.!~]+$/, "").replace(/(?:발주|주문|출고|배송)?\s*(?:부탁드립니다|부탁해요|주세요|입니다|요)$/, "").trim();
+      const columns = table && name.match(/^(.+?)\s+(\d+)\s+(\d+)$/);
+      if (columns) {
+        if (number(columns[2])) Object.assign(row, {name: columns[1], incoming: columns[2], count: number(columns[3]), unit: "box"});
+        continue;
+      }
+      const qty = name.match(amount) || name.match(/\s+(\d+)$/);
+      if (!qty) continue;
+      name = name.slice(0, qty.index).trim();
+      if (/[.,+\d-]$/.test(qty.input.slice(0, qty.index)) || /[.+]$/.test(name)) continue;
+      const packs = [];
+      name = name.replace(pack, (_, a, b, c) => { packs.push(a || b || c); return " "; })
+        .replace(/\s*[:：×*]\s*$|\s+[xX-]\s*$/, "").replace(/\s+/g, " ").trim();
+      if (!name || name.startsWith("=") || /^\d+$/.test(name) || packs.length > 1
+          || /\d\s*(박스|box|개|ea|세트)\s*(?:[,+/;]|\s|$)/i.test(name)) continue;
+      row.name = name;
+      row.incoming = number(packs[0]);
+      row.count = packs.length && !row.incoming ? "" : number(qty[1].replace(",", ""));
+      row.unit = !qty[2] ? "" : /^(?:박|box|bx)/i.test(qty[2]) ? "box" : "ea";
+    }
+  }
+  if (!rows.length) throw new Error("카카오톡 발주 내용을 입력해 주세요.");
+  return rows;
+}
+
 export function vendorOrders({
   modal, fileInput, submitButton, notice, runUploadWithProgress, hideImportProgress,
   downloadWorkbookResponse, loadOrderDownloads, todayString, saveDelay,
@@ -13,13 +64,55 @@ export function vendorOrders({
   const vendor = photo.querySelector("#voVendor");
   const confirmed = photo.querySelector("#voConfirmed");
   const back = review.querySelector("#voBack");
+  const source = modal.querySelector("#voSource");
+  const fileMode = source.querySelector("#voFileMode");
+  const textMode = source.querySelector("#voTextMode");
+  const textInput = source.querySelector("#voTextInput");
+  const branch = source.querySelector("#voBranchInput");
+  const message = source.querySelector("#voText");
+  const textOriginal = photo.querySelector("#voTextOriginal");
+  const editText = photo.querySelector("#voEditText");
+  const fileLabel = modal.querySelector("#fileLabel");
+  const drop = fileInput.closest("label");
+  const unitTitle = photo.querySelector("#voUnitTitle");
+  const countTitle = photo.querySelector("th:nth-child(4)");
   const photoData = new WeakMap();
-  let imageOrder, previousDetails;
+  let draftOrder, previousDetails, textVendor, pasted = false;
   const dirty = new Map();
   let version, revision = 0, controls = [], timer, saving;
   const fmt = n => n.toLocaleString("ko-KR");
+  const activeVendor = () => pasted ? textVendor : vendor.value;
 
-  function reset() {
+  function selectInput(isText) {
+    pasted = isText;
+    fileMode.setAttribute("aria-pressed", String(!isText));
+    textMode.setAttribute("aria-pressed", String(isText));
+    textInput.disabled = textInput.hidden = !isText;
+    fileLabel.style.display = isText ? "none" : "block";
+    drop.style.display = isText ? "none" : "grid";
+    submitButton.textContent = isText ? "발주 내용 분석" : "발주서 확인";
+    notice.textContent = "";
+  }
+
+  fileMode.addEventListener("click", () => selectInput(false));
+  textMode.addEventListener("click", () => {
+    selectInput(true);
+    message.focus();
+  });
+
+  function pasteText(event) {
+    if (pasted) return true; // Keep native paste in the message and editable cells.
+    if (source.hidden || event.clipboardData?.files.length || event.target.closest?.("input,textarea,[contenteditable]")) return false;
+    const value = event.clipboardData?.getData("text/plain");
+    if (!value?.trim() || message.value) return false;
+    event.preventDefault();
+    selectInput(true);
+    message.value = value;
+    branch.focus();
+    return true;
+  }
+
+  function reset(active = false) {
     revision++;
     clearTimeout(timer);
     dirty.clear();
@@ -29,7 +122,12 @@ export function vendorOrders({
     pending.checked = false;
     review.disabled = review.hidden = true;
     body.replaceChildren();
-    imageOrder = previousDetails = null;
+    draftOrder = previousDetails = textVendor = null;
+    source.hidden = !active;
+    message.value = branch.value = textOriginal.textContent = "";
+    textInput.disabled = textInput.hidden = true;
+    pasted = false;
+    if (active) selectInput(false);
     if (original.hasAttribute("src")) URL.revokeObjectURL(original.src);
     original.removeAttribute("src");
     photo.disabled = photo.hidden = true;
@@ -38,32 +136,53 @@ export function vendorOrders({
     modal.classList.remove("vo-expanded");
   }
 
+  editText.addEventListener("click", () => {
+    photo.hidden = photo.disabled = true;
+    photoBody.replaceChildren();
+    source.hidden = false;
+    modal.classList.remove("vo-expanded");
+    selectInput(true);
+    message.focus();
+  });
+
+  function unitOf(row) {
+    return pasted ? row.querySelector("select").value : "box";
+  }
+
+  function counts(boxes, pieces) {
+    return [boxes && fmt(boxes) + "박스", pieces && fmt(pieces) + "개"].filter(Boolean).join(" + ") || "0박스";
+  }
+
   function pendingPhoto() {
     confirmed.checked = false;
     const rows = [...photoBody.rows];
-    const total = rows.reduce((n, r) => n + (Number(r.cells[3].firstChild.value) || 0), 0);
-    let warnings = 0;
+    let boxes = 0, pieces = 0, warnings = 0;
     rows.forEach((r, i) => {
-      r.cells[0].textContent = i + 1;
       const data = photoData.get(r);
-      const rule = data.defaults?.[vendor.value];
+      r.cells[0].textContent = data.line || i + 1;
+      const count = Number(r.cells[3].firstChild.value) || 0;
+      if (unitOf(r) === "ea") pieces += count;
+      if (unitOf(r) === "box") boxes += count;
+      const rule = data.defaults?.[activeVendor()];
       const pack = r.cells[2].firstChild.value;
       const mismatch = Boolean(rule && pack && Number(pack) !== rule.pack);
-      if (mismatch) warnings++;
-      r.classList.toggle("vo-warning", mismatch);
+      const incomplete = pasted && Boolean(r.querySelector(":invalid"));
+      if (mismatch || incomplete) warnings++;
+      r.classList.toggle("vo-warning", mismatch || incomplete);
       const note = r.querySelector("small");
-      note.textContent = !rule ? "" : (mismatch ? "확인 요망 · " : "") + "저장 " + fmt(rule.pack) + "개입"
-        + (data.incoming ? " · 사진 " + data.incoming + "개입" : " · 사진 미인식")
+      note.textContent = incomplete ? "원문 " + (data.line || i + 1) + "행 확인 요망" : !rule ? ""
+        : (mismatch ? "확인 요망 · " : "") + "저장 " + fmt(rule.pack) + "개입"
+        + (data.incoming ? " · 원본 " + data.incoming + "개입" : " · 원본 미표기")
         + (rule.name !== data.name ? " · 인식명: " + data.name : "");
     });
-    photo.querySelector("#voPhotoCount").textContent = rows.length + "행 · " + fmt(total) + "박스"
+    photo.querySelector("#voPhotoCount").textContent = rows.length + "행 · " + counts(boxes, pieces)
       + (warnings ? " · 확인 요망 " + warnings + "건" : "");
     photo.querySelector("#voAdd").disabled = rows.length >= 50;
   }
 
   function applyPhotoDefaults(row) {
     const data = photoData.get(row);
-    const rule = data.defaults?.[vendor.value];
+    const rule = data.defaults?.[activeVendor()];
     const name = row.cells[1].firstChild;
     const pack = row.cells[2].firstChild;
     if (!name.dataset.edited) name.value = rule?.name || data.name || "";
@@ -79,11 +198,24 @@ export function vendorOrders({
       const input = document.createElement("input");
       input.dataset.key = key;
       input.setAttribute("aria-label", label);
-      input.required = true;
+      input.required = !pasted || key !== "incoming";
       if (key === "name") input.maxLength = 300;
       else Object.assign(input, {type: "number", min: 1, max: 999999, step: 1});
-      input.value = data[key] || "";
+      input.value = (pasted && key === "boxes" ? data.count : data[key]) || "";
+      if (pasted && key === "name" && !data.name) input.placeholder = "상품명 확인 또는 행 삭제";
+      if (pasted && key === "boxes") input.setAttribute("aria-label", "발주 수량");
+      if (pasted && key === "incoming") input.placeholder = "자동";
       row.insertCell().append(input);
+    }
+    if (pasted) {
+      const unit = document.createElement("select");
+      unit.required = true;
+      unit.setAttribute("aria-label", "발주 단위");
+      unit.add(new Option("선택", ""));
+      unit.add(new Option("박스", "box"));
+      unit.add(new Option("개", "ea"));
+      unit.value = data.unit || "";
+      row.insertCell().append(unit);
     }
     row.cells[1].append(document.createElement("small"));
     applyPhotoDefaults(row);
@@ -110,6 +242,16 @@ export function vendorOrders({
   });
 
   function showPhoto() {
+    source.hidden = true;
+    textInput.disabled = true;
+    original.hidden = pasted;
+    textOriginal.hidden = editText.hidden = unitTitle.hidden = !pasted;
+    photo.classList.toggle("vo-text", pasted);
+    vendor.hidden = vendor.disabled = pasted;
+    photo.querySelector("strong").textContent = pasted ? branch.selectedOptions[0].text + " · 원본 대조" : "원본 대조";
+    countTitle.textContent = pasted ? "수량" : "박스";
+    photo.querySelector("#voCheckLabel").textContent = pasted ? "원문과 상품명, 수량, 단위를 대조했습니다." : "원본의 상품명, 입수량, 박스 수를 확인했습니다.";
+    back.textContent = pasted ? "원문 다시 확인" : "사진 다시 확인";
     photo.hidden = photo.disabled = false;
     modal.classList.add("vo-expanded");
     submitButton.textContent = "입수량 대조";
@@ -117,14 +259,14 @@ export function vendorOrders({
   }
 
   function updatePhotoRules(items) {
-    if (!imageOrder) return;
+    if (!draftOrder) return;
     for (const item of items) {
       for (const index of item.rows) {
         // Reviewed rows use the same numbering as Excel, including its header.
         const data = photoData.get(photoBody.rows[index - 2]);
         if (!data?.name) continue;
         data.defaults ??= {};
-        data.defaults[vendor.value] = {name: item.source, pack: item.saved};
+        data.defaults[activeVendor()] = {name: item.source, pack: item.saved};
       }
     }
   }
@@ -135,10 +277,10 @@ export function vendorOrders({
     try {
       await flush();
       if (token !== revision) return;
-      previousDetails = {branch: vendor.value, remember: remember.checked, values: details()};
+      previousDetails = {branch: pasted ? branch.value : vendor.value, remember: remember.checked, values: details()};
       review.hidden = review.disabled = true;
       pending.checked = false;
-      version = imageOrder = null;
+      version = draftOrder = null;
       controls = [];
       body.replaceChildren();
       showPhoto();
@@ -153,9 +295,9 @@ export function vendorOrders({
 
   async function request(stage, extra = {}) {
     const form = new FormData();
-    form.append("file", fileInput.files[0]);
+    if (!pasted) form.append("file", fileInput.files[0]);
     form.append("stage", stage);
-    if (imageOrder) form.append("image_order", JSON.stringify(imageOrder));
+    if (draftOrder) form.append(pasted ? "text_order" : "image_order", JSON.stringify(draftOrder));
     if (version) form.append("version", version);
     for (const [k, v] of Object.entries(extra)) form.append(k, JSON.stringify(v));
     const response = await fetch("/api/vendor-order", {method: "POST", body: form});
@@ -183,10 +325,11 @@ export function vendorOrders({
     const {item, product, pack, decision} = c;
     const refs = references(c);
     const number = Number(pack.value);
-    const valid = Number.isInteger(number) && number >= 1 && number <= 999999 && pack.validity.valid;
+    const optional = !item.boxes && item.pieces && !refs.length && !pack.value && !pack.validity.badInput;
+    const valid = optional || (Number.isInteger(number) && number >= 1 && number <= 999999 && pack.validity.valid);
     const linked = product.selectedIndex >= 0 && product.value !== "?";
     const mismatch = item.changed || (item.code && product.value !== item.code)
-        || new Set(refs.map(([, n]) => n).concat(valid ? [number] : [])).size > 1;
+        || new Set(refs.map(([, n]) => n).concat(valid && !optional ? [number] : [])).size > 1;
     const waiting = Boolean(!linked || !valid || (mismatch && !decision.value));
     return {valid, linked, refs, mismatch, waiting};
   }
@@ -214,16 +357,17 @@ export function vendorOrders({
   }
 
   function refresh() {
-    let boxes = 0, quantity = 0, missing = 0;
+    let boxes = 0, pieces = 0, quantity = 0, missing = 0;
     for (const c of controls) {
       const {item, row, decision} = c;
       const {valid, linked, refs, mismatch, waiting} = check(c);
-      const count = Number(c.pack.value) * item.boxes;
+      const count = Number(c.pack.value) * item.boxes + (item.pieces || 0);
       compare(c, refs, mismatch);
       c.units.textContent = waiting ? "-" : fmt(count);
       if (waiting) missing++;
       else quantity += count;
       boxes += item.boxes;
+      pieces += item.pieces || 0;
       c.status.textContent = mismatch && (!decision.value || !valid) ? "확인 요망" : !linked ? "상품 확인"
         : !valid ? "입수량 입력" : dirty.has(item.key) ? (c.failed ? "저장 실패" : "저장 대기")
         : decision.value === "once" ? "이번만 적용" : item.saved ? "저장됨" : "확인 완료";
@@ -236,7 +380,7 @@ export function vendorOrders({
       pending.checked = false;
       controls.forEach(c => { c.row.hidden = false; });
     }
-    review.querySelector("#voTotal").textContent = controls.length + "품목 · " + fmt(boxes) + "박스 · "
+    review.querySelector("#voTotal").textContent = controls.length + "품목 · " + counts(boxes, pieces) + " · "
       + (missing ? "확인 필요 " + missing + "품목" : "총 " + fmt(quantity) + "개");
     submitButton.textContent = missing ? "확인 필요 " + missing + "품목" : "발주서 · 인수증 생성";
   }
@@ -283,7 +427,7 @@ export function vendorOrders({
     const state = check(c);
     dirty.delete(c.item.key);
     c.failed = false;
-    if (!state.waiting && c.decision.value !== "once") {
+    if (!state.waiting && c.pack.value && c.decision.value !== "once") {
       dirty.set(c.item.key, choice(c));
       clearTimeout(timer);
       if (immediate) autosave();
@@ -309,7 +453,7 @@ export function vendorOrders({
     }
     if (item.code) product.value = item.code;
     row.insertCell().append(product);
-    row.insertCell().textContent = fmt(item.boxes);
+    row.insertCell().textContent = pasted ? counts(item.boxes, item.pieces) : fmt(item.boxes);
     const comparison = row.insertCell();
     const pack = document.createElement("input");
     Object.assign(pack, {type: "number", min: "1", max: "999999", step: "1", placeholder: "입력"});
@@ -327,6 +471,7 @@ export function vendorOrders({
     function suggest() {
       const values = [...new Set(references(c).map(([, n]) => n))];
       pack.value = values.length === 1 ? values[0] : "";
+      pack.placeholder = !item.boxes && !values.length ? "선택" : "입력";
       product.title = product.selectedOptions[0]?.text || "";
     }
     suggest();
@@ -357,7 +502,10 @@ export function vendorOrders({
     version = data.version;
     if (data.auto_saved) updatePhotoRules(data.items.filter(item => data.auto_saved.includes(item.key)));
     photo.disabled = photo.hidden = true;
-    back.hidden = !imageOrder;
+    source.hidden = true;
+    back.hidden = !draftOrder;
+    review.classList.toggle("vo-text", pasted);
+    review.querySelector("th:nth-child(3)").textContent = pasted ? "발주량" : "박스";
     review.disabled = review.hidden = false;
     modal.classList.add("vo-expanded");
     review.querySelector("#voBranch").textContent = [data.branch, data.slip && "전표 " + data.slip].filter(Boolean).join(" · ");
@@ -375,11 +523,29 @@ export function vendorOrders({
 
   async function submit() {
     const file = fileInput.files[0];
-    if (!file || fileInput.files.length !== 1) throw new Error("발주서 엑셀 또는 표 이미지 한 개를 선택해 주세요.");
+    if (!pasted && (!file || fileInput.files.length !== 1)) throw new Error("발주서 엑셀 또는 표 이미지 한 개를 선택해 주세요.");
     const token = revision;
     const generating = Boolean(version);
-    if (!generating && /\.(png|jpe?g)$/i.test(file.name)) {
+    if (!generating && (pasted || /\.(png|jpe?g)$/i.test(file.name))) {
       if (photo.hidden) {
+        if (pasted) {
+          const rows = parseKakaoOrder(message.value);
+          const scan = {branch: branch.value, rows: rows.map(({name}) => ({name}))};
+          textInput.disabled = fileMode.disabled = textMode.disabled = true;
+          try {
+            const draft = await request("scan", {text_order: scan});
+            if (token !== revision) return;
+            textVendor = draft.vendor;
+            textOriginal.textContent = message.value.split(/\r?\n/).map((s, i) => (i+1) + "  " + s).join("\n");
+            rows.forEach((row, i) => addPhotoRow({...row, defaults: draft.rows[i].defaults}));
+            notice.textContent = "";
+            showPhoto();
+          } finally {
+            fileMode.disabled = textMode.disabled = false;
+            if (token === revision && photo.hidden) textInput.disabled = false;
+          }
+          return;
+        }
         const draft = await runUploadWithProgress({
           title: "업체 발주서 변환", fileName: file.name, showSteps: false, modeText: "방식: 표 이미지 인식",
           savingMessage: "상품명, 입수량, 박스 수를 읽고 있습니다.",
@@ -394,12 +560,14 @@ export function vendorOrders({
         showPhoto();
         return;
       }
-      if (!confirmed.checked || !photoBody.rows.length) throw new Error("사진과 대조할 상품을 확인해 주세요.");
-      imageOrder = {confirmed: true, vendor: vendor.value, rows: [...photoBody.rows].map(r => {
+      if (!confirmed.checked || !photoBody.rows.length) throw new Error("원본과 대조할 상품을 확인해 주세요.");
+      draftOrder = {confirmed: true, vendor: activeVendor(), branch: branch.value, rows: [...photoBody.rows].map(r => {
         const data = photoData.get(r);
+        const fields = Object.fromEntries([...r.querySelectorAll("input")].map(i => [i.dataset.key, i.value.trim()]));
         return {
-          recognized: data.name || "", read_pack: data.incoming || "", previous: data.defaults?.[vendor.value] || null,
-          ...Object.fromEntries([...r.querySelectorAll("input")].map(i => [i.dataset.key, i.value.trim()])),
+          recognized: data.name || "", read_pack: data.incoming || "", previous: data.defaults?.[activeVendor()] || null,
+          name: fields.name, incoming: fields.incoming,
+          ...(pasted ? {count: fields.boxes, unit: unitOf(r)} : {boxes: fields.boxes}),
         };
       })};
     }
@@ -423,9 +591,9 @@ export function vendorOrders({
       };
     }
     const result = await runUploadWithProgress({
-      title: "업체 발주서 변환", fileName: file.name, showSteps: false,
+      title: "업체 발주서 변환", fileName: pasted ? "카카오톡 · " + branch.value : file.name, showSteps: false,
       modeText: generating ? "방식: 엑셀 생성" : "방식: 입수량 대조",
-      savingMessage: generating ? "발주서와 인수증 생성 중입니다." : "박스 수와 입수량 대조 중입니다.",
+      savingMessage: generating ? "발주서와 인수증 생성 중입니다." : "발주 수량과 입수량 대조 중입니다.",
       doneMessage: generating ? "발주서와 인수증을 생성했습니다." : "입수량을 대조했습니다.",
       request: () => request(generating ? "export" : "preview", payload),
     });
@@ -434,10 +602,10 @@ export function vendorOrders({
     if (!generating) return render(result);
     await downloadWorkbookResponse(result, "업체발주.zip");
     loadOrderDownloads();
-    reset();
+    reset(true);
     submitButton.textContent = "발주서 확인";
     notice.textContent = "발주모아 발주서와 차량인수증을 ZIP으로 다운로드합니다.";
   }
 
-  return {submit, reset, flush, saving: () => Boolean(saving || dirty.size)};
+  return {submit, reset, pasteText, flush, saving: () => Boolean(saving || dirty.size)};
 }

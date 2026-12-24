@@ -12389,6 +12389,23 @@ HTML = r"""<!doctype html>
             <label><input type="radio" name="parcelCarrier" value="lotte">롯데택배</label>
           </fieldset>
         </div>
+        <div id="voSource" hidden>
+          <div role="group" aria-label="발주서 입력 방식">
+            <button type="button" aria-pressed="true" id="voFileMode"><i data-lucide="file-spreadsheet"></i>엑셀·이미지</button>
+            <button type="button" aria-pressed="false" id="voTextMode"><i data-lucide="message-circle"></i>카카오톡 텍스트</button>
+          </div>
+          <fieldset id="voTextInput" disabled hidden>
+            <label>발주 업체
+              <select id="voBranchInput" required>
+                <option value="">업체 선택</option>
+                <option>다트</option><option>주식회사 식물연구소</option>
+                <option value="모드니파주">모드니 파주</option><option value="모드니일산">모드니 일산</option>
+              </select>
+            </label>
+            <label for="voText">카카오톡 발주 내용</label>
+            <textarea id="voText" required rows="7" placeholder="예) 스텐 찜솥 28cm (10입) 2박스&#10;     양면도마 대 3개"></textarea>
+          </fieldset>
+        </div>
         <label class="field-label" id="fileLabel">엑셀 파일 선택</label>
         <label class="dropzone" for="fileInput">
           <span class="drop-main" id="dropMain">파일을 선택하거나 여기에 올려주세요.</span>
@@ -12398,6 +12415,7 @@ HTML = r"""<!doctype html>
         <fieldset id="voPhoto" disabled hidden>
           <div class="vo-photo-tools">
             <strong>원본 대조</strong>
+            <button id="voEditText" type="button" class="workspace-button" hidden>원문 수정</button>
             <select id="voVendor" aria-label="발주 업체" required>
               <option value="">업체 선택</option>
               <option>다트</option><option>주식회사 식물연구소</option>
@@ -12406,15 +12424,15 @@ HTML = r"""<!doctype html>
             <button id="voAdd" type="button" class="workspace-button"><i data-lucide="plus-square"></i>행 추가</button>
           </div>
           <div class="vo-photo-grid">
-            <div><img id="voOriginal" alt="발주서 원본"></div>
+            <div><img id="voOriginal" alt="발주서 원본"><pre id="voTextOriginal" hidden></pre></div>
             <div>
               <table>
-                <thead><tr><th>번호</th><th>상품명</th><th>입수량</th><th>박스</th><th></th></tr></thead>
+                <thead><tr><th>번호</th><th>상품명</th><th>입수량</th><th>박스</th><th id="voUnitTitle" hidden>단위</th><th></th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
           </div>
-          <label class="vo-check"><input id="voConfirmed" type="checkbox" required>원본의 상품명, 입수량, 박스 수를 확인했습니다.</label>
+          <label class="vo-check"><input id="voConfirmed" type="checkbox" required><span id="voCheckLabel">원본의 상품명, 입수량, 박스 수를 확인했습니다.</span></label>
         </fieldset>
         <fieldset id="vendorOrderReview" disabled hidden>
           <div class="vo-summary">
@@ -26475,7 +26493,7 @@ ${kind} 안내드립니다.
       fileDrop.style.display = mode === "vehicle" || mode === "cs" || mode === "vendor-contacts" || mode === "ledger" || mode === "management" || mode.startsWith("mail-") ? "none" : "grid";
       fileLabel.style.display = mode === "vehicle" || mode === "cs" || mode === "vendor-contacts" || mode === "ledger" || mode === "management" || mode.startsWith("mail-") ? "none" : "block";
       parcelForm.reset(mode === "lotte");
-      vendorForm.reset();
+      vendorForm.reset(mode === "vendorOrder");
     }
 
     function requestCloseModal() {
@@ -28361,13 +28379,14 @@ ${kind} 안내드립니다.
     });
     fileInput.addEventListener("change", () => {
       dropMain.textContent = fileInput.files[0] ? fileInput.files[0].name : "파일을 선택하거나 여기에 올려주세요.";
-      if (currentMode === "vendorOrder") vendorForm.reset();
+      if (currentMode === "vendorOrder") vendorForm.reset(true);
       if ((currentMode === "vendorOrder" || (currentMode === "lotte" && parcelForm.selected())) && fileInput.files.length === 1) {
         uploadForm.requestSubmit();
       }
     });
     document.addEventListener("paste", event => {
       if (currentMode !== "vendorOrder" || !modal.classList.contains("open") || submitButton.disabled) return;
+      if (vendorForm.pasteText(event)) return;
       const files = event.clipboardData?.files;
       if (files?.length !== 1 || !/^image\/(png|jpeg)$/.test(files[0].type)) return;
       event.preventDefault();
@@ -30770,12 +30789,12 @@ def vendor_order_form(fields, user):
     try:
         if stage == "scan":
             return workhub_vendor_order.photo_defaults(db, order)
-        photo_preview = stage == "preview" and "image_digest" in order
-        if stage != "preview" or photo_preview:
+        editable_preview = stage == "preview" and order.get("editable")
+        if stage != "preview" or editable_preview:
             db.execute("BEGIN IMMEDIATE")
         review = workhub_vendor_order.review(db, order, products)
         if stage == "preview":
-            if photo_preview:
+            if editable_preview:
                 stored = workhub_vendor_order.remember_photo_edits(db, order, review, user["username"])
                 if stored:
                     review = workhub_vendor_order.review(db, order, products)
