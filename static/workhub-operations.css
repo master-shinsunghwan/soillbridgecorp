@@ -372,6 +372,63 @@ body:has(.workspace-view.operations-surface.active) .floating-messenger-fab { wi
 .operations-surface .drop-sub { color: var(--quote-muted); font-size: 12px; font-weight: 400; }
 
 #orderWorkspace.operations-surface { overflow-y: auto; }
+#orderRecentDownloads { container-type: inline-size; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+#orderRecentDownloads .order-download-title {
+  display: flex; align-items: center; gap: 9px; font-size: 18px;
+}
+#orderDownloadCount:not(:empty) {
+  padding: 3px 8px; border-radius: 5px; color: #2457aa; background: #ecf3ff;
+  font-size: 13px; line-height: 18px; white-space: nowrap;
+}
+#orderRecentDownloads #orderDownloadRefresh { min-width: 0; min-height: 32px; height: 32px; padding: 0 12px; flex-shrink: 0; }
+#orderDownloadList {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; column-gap: 18px;
+  max-height: min(259px, 44dvh); overflow-y: auto; font-size: 13px; color: #162b49;
+}
+#orderDownloadList .order-download-empty { grid-column: 1 / -1; }
+.order-download-columns, .order-download-item {
+  display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 91px 145px 54px;
+  text-align: center; gap: 10px; padding: 0 12px; min-height: 45px;
+  border: 1px solid #dbe3ee; border-top: 0; background: white;
+}
+.order-download-columns {
+  position: sticky; top: 0; z-index: 1; min-height: 34px; border-radius: 6px 6px 0 0; border-top: 1px solid #dbe3ee;
+  background: #eff5fe; color: #344f76; font-size: 12px; font-weight: 700;
+}
+.order-download-columns :first-child { text-align: left; }
+.order-download-columns :last-child, .order-download-size { text-align: right; }
+.order-download-size { color: #61718a; font-size: 12px; white-space: nowrap; }
+.order-download-name { display: flex; align-items: center; gap: 9px; font-weight: 600; text-align: left; }
+.order-download-name span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.order-download-name svg { width: 19px; height: 19px; flex-shrink: 0; color: #128165; }
+.order-download-name.archive svg { color: #b97512; }
+.order-download-item time { white-space: nowrap; font-variant-numeric: tabular-nums; color: #344c69; }
+#orderRecentDownloads #orderDownloadList button {
+  min-width: 0; height: 29px; min-height: 29px; padding: 0 7px; gap: 5px; border-color: #b1c8ed;
+  border-radius: 5px; color: #1452ae; font-size: 12px; white-space: nowrap;
+}
+#orderRecentDownloads #orderDownloadList button:is(:hover, :focus-visible) { background: #ecf3ff; border-color: currentColor; }
+@container (min-width: 1120px) {
+  .order-download-item:is(:nth-child(4n+5), :nth-child(4n+6)) { background: #f9fbfe; }
+  .order-download-item:last-child, .order-download-item:nth-last-child(2):nth-child(odd) { border-radius: 0 0 6px 6px; }
+}
+@container (width < 1120px) {
+  #orderDownloadList { grid-template-columns: minmax(0, 1fr); }
+  .order-download-columns + .order-download-columns { display: none; }
+  .order-download-item:nth-child(even) { background: #f9fbfe; }
+  .order-download-item:last-child { border-radius: 0 0 6px 6px; }
+}
+@container (width < 540px) {
+  #orderRecentDownloads .order-download-title { font-size: 15px; gap: 5px; }
+  #orderRecentDownloads #orderDownloadRefresh { padding: 0 8px; font-size: 12px; }
+  .order-download-columns { display: none; }
+  .order-download-item {
+    grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding: 7px 8px; text-align: left; font-size: 12px;
+  }
+  .order-download-columns + .order-download-item { border-top: 1px solid #dbe3ee; }
+  .order-download-name span { white-space: normal; overflow-wrap: anywhere; }
+  .order-download-item time { padding-left: 28px; }
+}
 .operations-surface :is(.order-exec-panel, .order-download-panel) { padding: 20px 22px; border: 0; border-bottom: 1px solid var(--quote-divider); border-radius: 0; box-shadow: none; }
 .operations-surface .order-exec-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .operations-surface .order-exec-card { min-height: 135px; padding: 16px; border: 1px solid var(--order-border); border-left: 4px solid var(--order-accent); background: var(--order-surface); border-radius: 8px; }

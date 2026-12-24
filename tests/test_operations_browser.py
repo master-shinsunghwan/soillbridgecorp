@@ -20,6 +20,10 @@ class OperationsBrowserTests(unittest.TestCase):
         html = app.render_app_html({"id":1,"username":"qa","display_name":"QA","role":"admin","permissions":app.ALL_PERMISSIONS})
         posts = []
         parcel_steps = []
+        downloads = [dict(id=str(i), workflow="업체 발주서 변환", size=5120,
+                          filename="업체발주_다트.zip" if i == 1 else "송장번호_추출.xlsx",
+                          created_at=f"2026-12-24 10:23:{59-i:02d}") for i in range(10)]
+        downloads[2]["filename"] = '긴 파일명 "예시" <파일> ' * 5 + '.xlsx'
         shipment = dict(id=1,item="스텐 냄비 세트",quantity="1,200",hbl_no="QA-HBL-001",
                         warehouse_due_date="2026-12-21",warehouse_due_time="10:30",departure_date="2026-12-15",
                         arrival_date="2026-12-18",loading_port="NINGBO",vessel_name="QA VESSEL",
@@ -37,6 +41,12 @@ class OperationsBrowserTests(unittest.TestCase):
                 route.fulfill(path=str(ROOT/path.lstrip("/"))); return
             if path.startswith("/lucide/"):
                 route.fulfill(content_type="text/javascript",body=app.LUCIDE_FALLBACK_JS); return
+            if path == "/api/order-downloads":
+                route.fulfill(json={"downloads": downloads}); return
+            if path == "/api/order-download":
+                self.assertEqual(parsed.query, "id=1")
+                route.fulfill(body=b"QA", content_type="application/zip",
+                              headers={"Content-Disposition": 'attachment; filename="order.zip"'}); return
             if path == "/api/cj-order-preview":
                 data = route.request.post_data_buffer
                 form = app.parse_multipart({"Content-Type": route.request.headers["content-type"],
@@ -208,6 +218,34 @@ class OperationsBrowserTests(unittest.TestCase):
                     self.assertIn(icon,badge.evaluate("e=>getComputedStyle(e,'::before').content"))
                     self.assertEqual(badge.evaluate("e=>getComputedStyle(e,'::before').display"),"block")
                 page.screenshot(path=str(output/"operations-order-desktop.png"))
+                page.set_viewport_size({"width": 1800, "height": 1000})
+                recent=page.locator("#orderRecentDownloads")
+                rows=recent.locator(".order-download-item")
+                expect(recent.locator("#orderDownloadCount")).to_have_text("10건")
+                expect(rows).to_have_count(10)
+                expect(recent.locator(".order-download-columns:visible")).to_have_count(2)
+                self.assertEqual(rows.nth(0).bounding_box()["y"],rows.nth(1).bounding_box()["y"])
+                self.assertLess(rows.nth(1).bounding_box()["y"],rows.nth(2).bounding_box()["y"])
+                expect(rows.nth(0).locator("time")).to_have_text(downloads[0]["created_at"])
+                expect(rows.nth(2).locator(".order-download-name")).to_contain_text("<파일>")
+                expect(rows.nth(1).locator(".archive svg")).to_be_visible()
+                recent.screenshot(path=str(output/"recent-orders.png"))
+                with page.expect_download() as event:
+                    rows.nth(1).locator("button svg").click()
+                self.assertEqual(event.value.suggested_filename, "order.zip")
+                page.set_viewport_size({"width":390,"height":844})
+                listing=recent.locator("#orderDownloadList")
+                self.assertTrue(listing.evaluate("e => e.scrollWidth <= e.clientWidth && e.scrollHeight > e.clientHeight"))
+                self.assertTrue(rows.evaluate_all("""rows => rows.every(row =>
+                    [...row.children].every(cell => cell.getBoundingClientRect().bottom <= row.getBoundingClientRect().bottom)
+                )"""))
+                expect(recent.locator(".order-download-columns:visible")).to_have_count(0)
+                recent.screenshot(path=str(output/"recent-orders-mobile.png"))
+                downloads.clear()
+                recent.locator("#orderDownloadRefresh").click()
+                expect(recent.locator("#orderDownloadCount")).to_have_text("0건")
+                expect(recent.locator(".order-download-empty")).to_be_visible()
+                page.set_viewport_size({"width":1440,"height":1000})
                 for mode in ("delivery","invoice","lotte","salesVendor","vehicle","vendorOrder"):
                     page.locator('[data-order-execute="'+mode+'"]').click()
                     expect(page.locator("#modal")).to_be_visible()

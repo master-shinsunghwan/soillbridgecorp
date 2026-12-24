@@ -254,6 +254,7 @@ const iconPaths = {
   "copy-check": "<path d='M7 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2'/><rect x='4' y='8' width='11' height='11' rx='2'/><path d='m7 14 2 2 4-4'/>",
   "database": "<ellipse cx='12' cy='5' rx='8' ry='3'/><path d='M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5'/><path d='M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/>",
   "download": "<path d='M12 3v12'/><path d='m7 10 5 5 5-5'/><path d='M5 21h14'/>",
+  "file-archive": "<path d='M13.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v11.5'/><path d='M14 2v5a1 1 0 0 0 1 1h5'/><path d='M8 12v-1M8 18v-2M8 7V6'/><circle cx='8' cy='20' r='2'/>",
   "file-spreadsheet": "<path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><path d='M14 2v6h6'/><path d='M8 13h8'/><path d='M8 17h8'/><path d='M11 11v8'/>",
   "file-text": "<path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><path d='M14 2v6h6'/><path d='M8 13h8'/><path d='M8 17h5'/>",
   "folder-down": "<path d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/><path d='M12 10v6'/><path d='m15 13-3 3-3-3'/>",
@@ -302,6 +303,7 @@ export const ClipboardCheck = {};
 export const CircleDollarSign = {};
 export const FileText = {};
 export const FileSpreadsheet = {};
+export const FileArchive = {};
 export const FolderDown = {};
 export const ClipboardList = {};
 export const BarChart3 = {};
@@ -6635,32 +6637,6 @@ HTML = r"""<!doctype html>
       font-weight: 950;
       color: #111827;
     }
-    .order-download-list {
-      display: grid;
-      gap: 8px;
-    }
-    .order-download-item {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 12px;
-      align-items: center;
-      padding: 10px 12px;
-      border: 1px solid #dfe5ec;
-      border-radius: 8px;
-      background: #fbfcff;
-    }
-    .order-download-name {
-      font-size: 13px;
-      font-weight: 900;
-      color: #1f2937;
-      overflow-wrap: anywhere;
-    }
-    .order-download-meta {
-      margin-top: 4px;
-      font-size: 12px;
-      font-weight: 750;
-      color: #667085;
-    }
     .order-download-empty {
       min-height: 52px;
       display: grid;
@@ -11649,13 +11625,10 @@ HTML = r"""<!doctype html>
         </div>
         <div class="order-download-panel" id="orderRecentDownloads">
           <div class="order-download-head">
-            <div>
-              <div class="order-exec-kicker">추가 다운로드</div>
-              <div class="order-download-title">최근 출력 파일</div>
-            </div>
-            <button class="workspace-button" type="button" id="orderDownloadRefresh">새로고침</button>
+            <div class="order-download-title">최근 출력 파일 <span id="orderDownloadCount" aria-live="polite"></span></div>
+            <button class="workspace-button" type="button" id="orderDownloadRefresh"><i data-lucide="refresh-cw"></i>새로고침</button>
           </div>
-          <div class="order-download-list" id="orderDownloadList">
+          <div class="order-download-list" id="orderDownloadList" role="region" aria-label="최근 출력 파일" tabindex="0">
             <div class="order-download-empty">최근 출력된 파일이 없습니다.</div>
           </div>
         </div>
@@ -13338,7 +13311,7 @@ HTML = r"""<!doctype html>
     import { cjOrders } from "/static/workhub-cj-orders.js";
     import { vendorOrders } from "/static/workhub-vendor-orders.js";
     import { watchSalesReports } from "/static/workhub-sales-batch.js";
-    import { createIcons, BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse } from "/lucide/dist/esm/lucide.js";
+    import { createIcons, BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FileArchive, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse } from "/lucide/dist/esm/lucide.js";
     createIcons({ icons: { BriefcaseBusiness, Home, MessageCircle, Info, ChevronDown, ChevronLeft, ChevronRight, PlusSquare, RefreshCw, Ellipsis, Headphones, Package, ClipboardCheck, CircleDollarSign, FileText, FileSpreadsheet, FolderDown, ClipboardList, BarChart3, CopyCheck, Bell, Download, Truck, Mail, Upload, Database, CalendarDays, X, Settings, Search, LogOut, Warehouse, "package": Package, "file-text": FileText, "file-spreadsheet": FileSpreadsheet, "folder-down": FolderDown, "truck": Truck, "search": Search, "arrow-right": ChevronRight, "log-out": LogOut, "warehouse": Warehouse } });
     function applyDaisyUiClasses() {
       document.querySelectorAll(".workspace-button, .crm-mini-button, .action-button, .logout-button, .top-button").forEach((element) => {
@@ -13961,6 +13934,7 @@ HTML = r"""<!doctype html>
     const orderWorkspaceDescription = document.querySelector("#orderWorkspaceDescription");
     const orderWorkspaceCards = document.querySelector("#orderWorkspaceCards");
     const orderDownloadList = document.querySelector("#orderDownloadList");
+    const orderDownloadCount = document.querySelector("#orderDownloadCount");
     const orderDownloadRefresh = document.querySelector("#orderDownloadRefresh");
     const fileLibraryWorkspace = document.querySelector("#fileLibraryWorkspace");
     const sharedFileUploadPanel = document.querySelector("#sharedFileUploadPanel");
@@ -26033,30 +26007,40 @@ ${kind} 안내드립니다.
 
     function orderDownloadSizeLabel(size) {
       const bytes = Number(size || 0);
-      if (!bytes) return "";
-      if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
-      return `${Math.max(1, Math.round(bytes / 1024))}KB`;
+      if (!bytes) return "0 KB";
+      if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+      return `${Math.max(1, Math.round(bytes / 1024))} KB`;
     }
 
     function renderOrderDownloads(downloads) {
       if (!orderDownloadList) return;
+      orderDownloadCount.textContent = downloads.length + "건";
       if (!downloads.length) {
         orderDownloadList.innerHTML = '<div class="order-download-empty">최근 출력된 파일이 없습니다.</div>';
         return;
       }
-      orderDownloadList.innerHTML = downloads.map((item) => {
-        const sizeLabel = orderDownloadSizeLabel(item.size);
-        const meta = [item.workflow, item.created_at, sizeLabel].filter(Boolean).join(" · ");
+      const header = `<div class="order-download-columns" aria-hidden="true">
+        <span>파일명</span><span>다운로드</span><span>발생 일시</span><span>크기</span>
+      </div>`;
+      orderDownloadList.innerHTML = header + header + downloads.map((item) => {
+        const archive = /\.zip$/i.test(item.filename);
+        const name = escapeHtml(item.filename);
+        const created = escapeHtml(item.created_at);
+        const title = escapeHtml([item.filename, item.workflow].filter(Boolean).join(" · "));
         return `
           <div class="order-download-item">
-            <div>
-              <div class="order-download-name">${escapeHtml(item.filename)}</div>
-              <div class="order-download-meta">${escapeHtml(meta)}</div>
+            <div class="order-download-name${archive ? " archive" : ""}" title="${title}">
+              <i data-lucide="${archive ? "file-archive" : "file-spreadsheet"}"></i><span>${name}</span>
             </div>
-            <button class="workspace-button" type="button" data-order-download-id="${escapeHtml(item.id)}">다운로드</button>
+            <button class="workspace-button" type="button" data-order-download-id="${escapeHtml(item.id)}"
+                    aria-label="${name} ${created} 다운로드"><i data-lucide="download"></i>다운로드</button>
+            <time>${created}</time>
+            <span class="order-download-size">${orderDownloadSizeLabel(item.size)}</span>
           </div>
         `;
       }).join("");
+      createIcons({icons: {FileSpreadsheet, FileArchive, Download}, root: orderDownloadList});
+      orderDownloadList.scrollTop = 0;
     }
 
     async function loadOrderDownloads() {
@@ -26067,6 +26051,7 @@ ${kind} 안내드립니다.
         if (!response.ok) throw new Error(data.error || "최근 출력 파일을 불러오지 못했습니다.");
         renderOrderDownloads(data.downloads || []);
       } catch (error) {
+        orderDownloadCount.textContent = "";
         orderDownloadList.innerHTML = `<div class="order-download-empty">${escapeHtml(error.message)}</div>`;
       }
     }
