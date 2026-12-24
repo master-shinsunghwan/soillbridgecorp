@@ -1,6 +1,28 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {candidateStock,setBalance,setEntries} from "../static/erp/stock.js";
+import {candidateStock,setBalance,setEntries,orderVouchers} from "../static/erp/stock.js";
+
+{
+  const order={id:"line2",component_line:"set",line_ref:"set#2",balju_order:"O1"};
+  const move=(action_id,operation,created_at)=>({action_id,operation,created_at,reservation_id:"line2",quantity:3});
+  const posted={id:"sale1",kind:"sale",movement_id:"s",state:"posted",quantity:3};
+  const later={...posted,id:"sale2",movement_id:"later"};
+  const credit={target_id:"sale1",kind:"sale_return",movement_id:"r",state:"draft",quantity:2};
+  const feed={id:"feed",kind:"sale",balju_line:"set",state:"draft",quantity:1};
+  const db={permissions:["erp_finance_view"],finance:{entries:[posted,later,credit,feed,
+    {...feed,id:"discarded",state:"discarded"},{...feed,id:"gone",reversal_id:"v"}]},
+    fulfilment:[move("s","ship","2026-01-01"),move("r","return","2026-01-02"),
+      move("later","ship","2026-01-03"),move("unbilled","ship","2026-01-04")]};
+  const reviewed=orderVouchers(db,order);
+  assert.equal(reviewed[1].free,1);
+  assert.deepEqual(reviewed[1].recover,[posted]);
+  assert.deepEqual(reviewed[3].imported,[feed]);
+  assert.deepEqual(orderVouchers(db,{...order,balju_order:null})[3].imported,[]);
+  assert.equal(orderVouchers({...db,permissions:["erp_view"]},order),null);
+  credit.quantity=3;
+  assert.deepEqual(orderVouchers(db,order)[1].recover,[]);
+  console.log("PASS existing set sales, split recoveries, draft usage, dates and financial access");
+}
 
 {
   const order={component_id:"x",component_lots:4,quantity:8,remaining:4,shipped:4,returned:0};

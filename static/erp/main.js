@@ -1,7 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
-import {componentPreview,componentFulfilment} from "./stock.js";
+import {componentPreview,componentFulfilment,orderVouchers} from "./stock.js";
 import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -358,17 +358,18 @@ function detail(r) {
     if(r.returned<r.shipped) actions+=command("return");
     if(r.remaining) actions+=command("cancel")+command("ship",true);
     if(db.fulfilment){
-      const linked=db.finance.entries.filter(e=>e.movement_id&&!e.reversal_id);
-      for(const move of db.fulfilment.filter(m=>m.reservation_id===r.id)){
-        const entries=linked.filter(e=>e.movement_id===move.action_id);
-        const rest=move.quantity-entries.reduce((n,e)=>n+e.quantity,0);
+      for(const {move,linked,free:rest,recover,imported} of orderVouchers(db,r)||[]){
         const sale=move.operation==="ship";
-        const links=entries.map(e=>button((e.state==="draft"?"초안 ":"확정 ")+e.reference,
+        const links=[...linked,...imported].map(e=>button((e.state==="draft"?"초안 ":"확정 ")+e.reference,
           'data-bill="'+e.id+'"')).join("");
-        const add=sale&&rest&&db.permissions.includes("erp_finance_write")?
-          button("매출 초안 작성",'data-ship="'+move.action_id+'"',"primary"):"";
+        const write=db.permissions.includes("erp_finance_write");
+        const add=sale&&rest&&!imported.length&&write?
+          button("매출 초안 작성",'data-ship="'+move.action_id+'"',"primary"):
+          !sale&&rest&&write?recover.map(e=>button("반품 감액 · "+e.reference,
+            'data-credit-sale="'+e.id+'" data-recovery="'+move.action_id+'"')).join(""):"";
         desc+='<div class="finlines">'+stamp(move.created_at)+" "+(sale?"출고":"회수")+" "+move.quantity+
-          "　미배정 "+rest+links+add+(!sale&&rest?"　해당 매출에서 반품 감액을 선택하세요.":"")+"</div>";
+          (imported.length?"　발주모아 매출 등록됨 · 수불 연결 확인":"　미배정 "+rest)+links+add+
+          (!sale&&rest&&!recover.length?"　원매출 확정 상태와 반품 잔량을 확인하세요.":"")+"</div>";
       }
     }
   } else {
@@ -1154,6 +1155,15 @@ document.addEventListener("click",e=>{
       },origin==="products"?item(selected).code:origin==="moves"?stockById.get(view().exactStock)?.code||"":"",
         origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty,
           partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null,view());
+    return;
+  }
+  if(d.creditSale&&d.recovery&&active==="orders"&&selected&&db.permissions.includes("erp_finance_write")){
+    const candidate=orderVouchers(db,selected)?.find(p=>p.move.action_id===d.recovery);
+    const sale=candidate?.recover.find(e=>e.id===d.creditSale);
+    if(!sale)return;
+    go("ledger");
+    ledger.focusEntry(sale.id);
+    ledger.open("credit",null,null,sale,d.recovery);
     return;
   }
   if(d.ship||d.bill){

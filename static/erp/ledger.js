@@ -2265,7 +2265,7 @@ export function ledgerUI({refresh,api,openParty}) {
     dialog.showModal();
   }
 
-  function open(op,shipment,source,favorite=null) {
+  function open(op,shipment,source,favorite=null,recoveryId=null) {
     if(op==="history"&&selected)return showEntryHistory(db,api,selected.id);
     if(op==="partyInfo"&&!isCash())return partyInfo(db,api,view.scope||selected?.party_id,refresh);
     if(op==="cashInfo"&&isCash())return cashBookInfo(db,view.scope||selected?.book_id,api,refresh);
@@ -2343,7 +2343,8 @@ export function ledgerUI({refresh,api,openParty}) {
       for(const e of entries.values()){
         if(e.movement_id&&!e.reversal_id)used.set(e.movement_id,(used.get(e.movement_id)||0)+e.quantity);
       }
-      recoveries=db.fulfilment.filter(m=>m.operation==="return"&&m.reservation_id===original.reservation_id&&
+      recoveries=db.fulfilment.filter(m=>(!recoveryId||m.action_id===recoveryId)&&
+        m.operation==="return"&&m.reservation_id===original.reservation_id&&
         m.created_at>=original.created_at).map(m=>({...m,free:m.quantity-(used.get(m.action_id)||0)})).filter(m=>m.free>0);
       if(!recoveries.length){
         $("notice").classList.remove("success");
@@ -2482,7 +2483,7 @@ export function ledgerUI({refresh,api,openParty}) {
         f.tax.value=qty===left?tax:Math.min(tax,Math.round(r.tax*qty/r.quantity));
       };
       f.qty.oninput();
-      f.qty.parentElement.insertAdjacentText("beforeend","잔여 "+left);
+      if(!recoveries.length)f.qty.parentElement.insertAdjacentText("beforeend","잔여 "+left);
     }
     if(source){
       const {row,side,sku,party,company,date}=source;
@@ -2514,10 +2515,27 @@ export function ledgerUI({refresh,api,openParty}) {
     }
     if(recoveries.length){
       form.elements.price.readOnly=true;
+      const f=form.elements;
+      const pending=db.finance.entries.filter(e=>e.kind==="sale_return"&&e.state==="draft"&&
+        e.target_id===r.id&&!e.reversal_id).reduce((sum,e)=>sum+e.quantity,0);
+      const remaining=Math.max(0,Number(f.qty.max)-pending);
+      const detail=document.createElement("p");
+      detail.style.overflowWrap="anywhere";
+      f.movement.closest("label").after(detail);
+      const status=document.createElement("small");
+      f.qty.closest("label").after(status);
+      const limitRecovery=m=>{
+        f.qty.max=Math.min(remaining,m.free);
+        f.qty.value=f.qty.max;
+        f.date.min=r.trade_date>m.moved_on?r.trade_date:m.moved_on;
+        detail.textContent="주문행 "+m.line_ref+" · 회수일 "+m.moved_on;
+        status.textContent="원매출 잔여 "+remaining+" · 회수 잔여 "+m.free+" · 입력 가능 "+f.qty.max;
+        f.qty.oninput();
+      };
+      limitRecovery(recoveries[0]);
       form.elements.movement.onchange=()=>{
         const m=recoveries.find(m=>m.action_id===form.elements.movement.value);
-        form.elements.qty.value=m.free;
-        form.elements.qty.oninput();
+        limitRecovery(m);
         form.oninput();
       };
     }

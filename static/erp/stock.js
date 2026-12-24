@@ -89,6 +89,30 @@ export function setBalance(orders,selected){
   return {parts,open:limit("open"),back:limit("back")};
 }
 
+// Only exact imported lines or explicit stock movement links may suggest vouchers.
+export function orderVouchers(db,order){
+  if(!db.permissions.includes("erp_finance_view")||!db.finance||!db.fulfilment)return null;
+  const line=order.component_line||order.line_ref;
+  const entries=db.finance.entries.filter(e=>!e.reversal_id&&["posted","draft"].includes(e.state));
+  const imported=order.balju_order?entries.filter(e=>e.kind==="sale"&&e.balju_line===line):[];
+  const movements=db.fulfilment.filter(m=>m.reservation_id===order.id);
+  const related=new Map(movements.map(m=>[m.action_id,[]]));
+  const credits=new Map();
+  for(const entry of entries){
+    related.get(entry.movement_id)?.push(entry);
+    if(entry.kind==="sale_return")credits.set(entry.target_id,(credits.get(entry.target_id)||0)+entry.quantity);
+  }
+  const posted=movements.filter(m=>m.operation==="ship").flatMap(m=>
+    related.get(m.action_id).filter(e=>e.kind==="sale"&&e.state==="posted"&&
+      e.quantity>(credits.get(e.id)||0)).map(e=>({sale:e,shipped:m.created_at})));
+  return movements.map(move=>{
+    const linked=related.get(move.action_id);
+    const free=move.quantity-linked.reduce((n,e)=>n+e.quantity,0);
+    const recover=move.operation==="return"&&free>0?posted.filter(p=>p.shipped<=move.created_at).map(p=>p.sale):[];
+    return {move,linked,free,recover,imported:move.operation==="ship"&&free>0?imported:[]};
+  });
+}
+
 export function setEntries(db,plan){
   if(!db.permissions.includes("erp_finance_view")||!db.finance||!db.fulfilment)return [];
   const orders=new Map(plan.parts.map(({row})=>[row.id,row]));

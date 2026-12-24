@@ -915,6 +915,18 @@ class Inventory(unittest.TestCase):
         orders = [r for r in snap["orders"] if r["balju_order"]==kit["order"]]
         self.assertEqual({r["line_ref"]:r["quantity"] for r in orders},{self.code:3,self.code+"#2":9})
         self.assertEqual(next(r["reserved"] for r in snap["stock"] if str(r["id"])==parent),0)
+        # A sale of the original set blocks a second bill even on a suffixed component.
+        original = orders[0]
+        self.write("fulfil_components",group=str(original["component_id"]),qty=1,action="ship",
+                   version=original["component_version"],confirmed=True)
+        with erp.connect() as db:
+            movement = db.execute("SELECT * FROM erp.fulfilment WHERE line_ref=%s",(self.code+"#2",)).fetchone()
+            sku = str(db.execute("SELECT sku_id FROM erp.stock_key WHERE id=%s",(parent,)).fetchone()["sku_id"])
+        self.entry("sale",False,party=party,sku=sku,qty=3,tax=0,date=str(movement["moved_on"]),
+                   baljuLine=self.code,baljuOrder=kit["order"],baljuAmount=30000)
+        with self.assertRaisesRegex(erp.Invalid,"발주모아 매출"):
+            self.entry("sale",False,party=party,sku=str(movement["sku_id"]),qty=3,tax=0,
+                       date=str(movement["moved_on"]),movement=str(movement["action_id"]))
 
     def test_import_hold_cancel(self):
         row = self.import_row()
@@ -2503,6 +2515,39 @@ class Inventory(unittest.TestCase):
             return process(db,1,files,"apply" if review else "preview",
                            {"X-Workhub-Source":source,"X-Workhub-Movement-Day":day,
                             "X-Workhub-Review":review and review["version"],"X-Workhub-Rows":selected})
+
+    def test_order_sale_duplicate_paths(self):
+        today = datetime.now(erp.KST).date().isoformat()
+        row = self.import_row(qty=2,shipped=today)
+        self.import_batch([row],self.import_batch([row]))
+        with erp.connect() as db:
+            move = db.execute("SELECT * FROM erp.fulfilment WHERE line_ref=%s",(self.code,)).fetchone()
+        shipment = str(move["action_id"])
+        base = dict(sku=str(move["sku_id"]),party=str(move["party_id"]),qty=2,tax=0,date=today)
+        feed = dict(baljuLine=row["uid"],baljuOrder=row["order"],baljuAmount=20000,separateReason="검증")
+        def draft(**extra):
+            return self.entry("sale",False,**base,**extra)
+        with self.assertRaisesRegex(erp.Invalid,"주문번호"):
+            draft(movement=shipment,**dict(feed,baljuLine="wrong"))
+        first = draft(**feed)
+        with self.assertRaisesRegex(erp.Invalid,"발주모아 매출"):
+            draft(movement=shipment)
+        self.write("discard",entry=first,reason="대조")
+        second = draft(movement=shipment)
+        with self.assertRaisesRegex(erp.Invalid,"출고에 연결된 매출"):
+            draft(**feed)
+        with self.assertRaisesRegex(erp.Invalid,"주문번호"):
+            draft(**dict(feed,baljuOrder="wrong"))
+        self.write("discard",entry=second,reason="대조")
+        def attempt(via_feed):
+            try:
+                draft(**(feed if via_feed else {"movement":shipment}))
+                return 1
+            except erp.Invalid:
+                return 0
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(attempt,[True,False])),1)
+        self.quantity(98,0,0,98)
 
     def test_booking_paired_drafts(self):
         files = self.booking_files()

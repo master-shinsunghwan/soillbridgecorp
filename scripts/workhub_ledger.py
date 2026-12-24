@@ -185,6 +185,45 @@ def check_limits(parent, entry, applied, returned, tax):
             raise Invalid("전량 반품 시 원거래의 세액을 모두 반영하세요.")
 
 
+def check_order_sale(db, rows, line=None, order=None):
+    """Keep one imported order line from being billed via both the feed and dispatch.
+
+    Multiple shipments and set children can each be billed separately. An explicit
+    link may consolidate those same posted documents, but cannot add a second bill.
+    """
+    moves = [r["movement_id"] for r in rows if r["movement_id"]]
+    if not line and not moves:
+        return
+    # Concurrent drafts can arrive via different stock movements and booking screens.
+    db.execute("SELECT pg_advisory_xact_lock(14001,9)")
+    sources = """SELECT f.action_id,r.balju_order,
+                  coalesce(parent.payload->>'line',r.line_ref) AS original_line
+              FROM erp.fulfilment f JOIN erp.reservation r ON r.id=f.reservation_id
+              JOIN erp.stock_move m ON m.reservation_id=r.id
+              JOIN erp.action a ON a.id=m.action_id AND a.operation='reserve'
+              LEFT JOIN erp.action parent ON parent.id::text=a.payload->>'componentOrder'
+                  AND parent.operation='reserve_components'
+              WHERE f.operation='ship' AND r.balju_order IS NOT NULL"""
+    if moves:
+        for src in db.execute(sources+" AND f.action_id=ANY(%s::uuid[])", (moves,)):
+            if line and (line!=src["original_line"] or order!=src["balju_order"]):
+                raise Invalid("출고에 연결된 발주모아 주문번호와 고유번호를 확인하세요.")
+            if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind='sale' AND balju_line=%s
+                    AND state<>'discarded' AND reversal_id IS NULL""", (src["original_line"],)).fetchone():
+                raise Invalid("이미 발주모아 매출 전표가 있습니다. 연결 내역을 확인하세요.")
+    if line:
+        reserved = db.execute("SELECT balju_order FROM erp.reservation WHERE line_ref=%s",(line,)).fetchone()
+        if reserved and reserved["balju_order"] and reserved["balju_order"]!=order:
+            raise Invalid("기존 예약의 발주모아 주문번호와 고유번호를 확인하세요.")
+        ids = [r["id"] for r in rows]
+        if db.execute(f"""SELECT 1 FROM ({sources} AND r.balju_order=%s) s
+                JOIN erp.ledger_entry e ON e.movement_id=s.action_id
+                WHERE s.original_line=%s AND e.kind='sale' AND e.state<>'discarded'
+                AND e.reversal_id IS NULL AND NOT (e.id=ANY(%s::uuid[])) LIMIT 1""",
+                (order,line,ids)).fetchone():
+            raise Invalid("이미 출고에 연결된 매출 전표가 있습니다. 기존 초안·확정 내역을 확인하세요.")
+
+
 def link_existing(db, uid, data):
     """Only add a reference to posted rows. No new entry or movement."""
     keys = data.get("entries")
@@ -206,6 +245,8 @@ def link_existing(db, uid, data):
     if (sum(r["quantity"] for r in rows) != number(data) or
             sum(r["gross"] for r in rows) != money(data, "baljuAmount", 1)):
         raise Invalid("선택한 전표의 수량과 세액 포함 합계가 원본과 일치해야 합니다.")
+    if kind=="sale":
+        check_order_sale(db,rows,line,order)
     if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND balju_line=%s
                      AND state<>'discarded' AND reversal_id IS NULL""", (kind,line)).fetchone():
         raise Invalid("이미 연결한 주문상품입니다. 새로고침 후 확인하세요.")
@@ -675,6 +716,8 @@ def draft(db, uid, data, receipt_group=None):
                 (kind,entry["party_id"],entry["sku_id"],entry["trade_date"],entry["trade_date"],
                  entry["quantity"],entry["gross"])).fetchone() and not text(data,"separateReason",160,True):
             raise Invalid("기존 전표 후보가 있습니다. 기존 전표를 연결하거나 별도 거래 사유를 입력하세요.")
+    if kind=="sale":
+        check_order_sale(db,[entry],entry["balju_line"],entry["balju_order"])
     if entry["gross"] > MAX_AMOUNT:
         raise Invalid("전표 합계는 1조원 미만으로 입력하세요.")
     validate(db, entry)
