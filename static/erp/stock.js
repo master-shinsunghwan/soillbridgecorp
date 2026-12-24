@@ -235,6 +235,35 @@ export function shippingState(row,today){
   return row.ship_by<today?"late":row.ship_by===today?"today":"upcoming";
 }
 
+export function orderMatches(row,filter,today){
+  switch(filter){
+    case "received":return row.remaining>0&&!row.shipped;
+    case "partial":return row.remaining>0&&row.shipped>0;
+    case "shipped":return row.quantity===row.shipped;
+    case "cancelled":return row.quantity>row.remaining+row.shipped;
+    case "returned":return row.returned>0;
+    case "open":return row.remaining>0;
+    case "":return true;
+    default:return shippingState(row,today)===filter;
+  }
+}
+
+export function orderStatus(row){
+  const state=row.remaining?(row.shipped?"부분 출고":"접수"):(row.shipped?"출고 종료":"취소");
+  const cancelled=orderMatches(row,"cancelled")&&state!=="취소";
+  return state+(cancelled?" · 취소 포함":"")+(row.returned?" · 반품 포함":"");
+}
+
+export function sortOrderRows(rows,order,filter){
+  const compare=(a,b)=>a.localeCompare(b,"ko",{numeric:true});
+  const byLine=(a,b)=>compare(a.line_ref,b.line_ref);
+  const byDue=(a,b)=>compare(a.ship_by||"9999-99-99",b.ship_by||"9999-99-99")||byLine(a,b);
+  if(order==="party")rows.sort((a,b)=>compare(a.party,b.party)||compare(a.party_id,b.party_id)||byLine(a,b));
+  else if(order==="line")rows.sort(byLine);
+  else if(order==="oldest")rows.reverse();
+  else if(order==="due"||(!order&&["open","late","today","upcoming","unset"].includes(filter)))rows.sort(byDue);
+}
+
 export function componentPreview(db,product,api,refresh){
   if(!db.permissions.includes("erp_view")||document.querySelector("dialog[open]"))return;
   const write=db.permissions.includes("erp_manage");

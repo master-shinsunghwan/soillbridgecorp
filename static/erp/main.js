@@ -1,7 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
-import {componentPreview,componentFulfilment,orderVouchers,shippingState} from "./stock.js";
+import {componentPreview,componentFulfilment,orderVouchers,shippingState,orderMatches,orderStatus,sortOrderRows} from "./stock.js";
 import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -163,7 +163,7 @@ function go(key, query, movementScope="allMoves") {
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
   if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
-  if(key==="orders"&&query!==undefined)view().shipping="";
+  if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",orderSort:""});
   if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false});
   $("search").value = view().query;
   $("title").textContent = labels[active];
@@ -229,9 +229,9 @@ function grid() {
       db.orders.filter(o=>o.party_id===r.id&&o.remaining).length])];
     case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량",">자동 해제","만료 (한국)","상태"],rows.map(r=>[
       r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,r.autoReleased?r.remaining:0,stamp(r.expires_at),holdLabel(r,states)])];
-    case "orders": return [["주문행 번호","거래처","품목명","창고","출고요망일","출고 일정",">주문",">출고",">예약",">취소",">반품"],rows.map(r=>[
+    case "orders": return [["주문행 번호","거래처","품목명","창고","출고요망일","출고 일정",">주문",">출고",">예약",">취소",">반품","처리 상태","예약 등록일","주문번호"],rows.map(r=>[
       r.line_ref,r.party,nameOf(r),item(r).warehouse,r.ship_by||"—",shippingLabel(r),
-      r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned])];
+      r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned,orderStatus(r),kst(r.created_at).slice(0,10),r.balju_order||""])];
     case "moves": return [["일시 (한국)","처리","창고","품목명","거래처",">처리량",">실물 증감",">검수 증감","주문행 · 전표번호"],rows.map(r=>[
       stamp(r.created_at),["post","reverse"].includes(r.operation)?r.note:operations[r.operation],item(r).warehouse,nameOf(r),
       r.party?r.party+" · "+r.party_code:"",r.quantity,r.delta,r.blocked_delta,r.line_ref])];
@@ -289,7 +289,7 @@ function card(r,i,fields) {
   } else if (active==="orders") {
     sub=`${r.party} · ${r.balju_order?r.balju_order+" · ":""}${r.line_ref} · 출고 ${r.shipped}${s.unit}`;
     if(r.remaining)sub+=" · "+(r.ship_by?r.ship_by+" ":"")+shippingLabel(r);
-    value="예약 "+r.remaining+s.unit;
+    value=r.remaining?"예약 "+r.remaining+s.unit:orderStatus(r);
   } else {
     const dest=view().transfers&&stockById.get(r.transfer_target);
     sub=stamp(r.created_at)+" · "+s.warehouse+(dest?" → "+dest.warehouse:"");
@@ -355,7 +355,8 @@ function detail(r) {
   } else if(active==="orders"){
     desc=info(`${r.line_ref}　·　${r.party}　·　${r.component_note|| (r.hold_id?"홀딩에서 전환":"일반 예약")}　·　미출고 ${r.remaining}　·　반품 가능 ${r.shipped-r.returned}`);
     if(r.balju_order)desc+=info("발주모아 주문번호 "+r.balju_order);
-    desc+=info("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r));
+    desc+=info("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r)+" · "+orderStatus(r));
+    actions+=button("수주서 인쇄","data-order-slip");
     if(r.remaining)actions+=command("order_due");
     if(r.component_id){
       const parent=stockById.get(r.component_parent);
@@ -419,6 +420,7 @@ function draw(){
     nickname:"품목코드 · 품목별칭 검색",brand:"품목코드 · 브랜드명 검색"}[v.searchBy]||"품목코드 · 품목명 검색"):"품목명 · 코드 · 거래처 검색";
   if(active==="moves"&&v.transfers)$("search").placeholder="품목명 · 코드 · 창고 검색";
   if(active==="moves"&&v.losses)$("search").placeholder="품목명 · 코드 · 분실 · 폐기 · 참고사항";
+  if(active==="orders")$("search").placeholder="주문번호 · 품목 · 거래처 · 상태 · 날짜";
   records=(stockView()?db.stock:db[active]).filter(r=>{
     const s=item(r);
     if(active==="parties"&&v.partySide&&v.partySide!==(r.trade_side||"legacy"))return false;
@@ -447,9 +449,10 @@ function draw(){
       if((v.from&&day<v.from)||(v.to&&day>v.to)||(v.exactStock&&v.exactStock!==r.stock_id))return false;
     }
     if((active==="orders"||active==="holds")&&v.moveParty&&r.party_id!==v.moveParty)return false;
-    if(active==="orders"&&v.shipping&&(!r.remaining||v.shipping!=="open"&&shippingState(r,kst(db.asOf).slice(0,10))!==v.shipping))return false;
+    if(active==="orders"&&v.shipping&&!orderMatches(r,v.shipping,kst(db.asOf).slice(0,10)))return false;
     return signalMatch(r,v.signal)&&(v.transfers||!v.warehouse||!s||s.warehouse===v.warehouse)&&
       [r.name,r.code,r.party,r.party_code,r.line_ref,r.balju_order,r.note,r.component_line,r.ship_by,
+        active==="orders"?orderStatus(r):"",active==="orders"?kst(r.created_at).slice(0,10):"",
         stockById.get(r.component_parent)?.name,stockById.get(r.component_parent)?.code,
         s?.code,s?.name,operations[r.operation],active==="parties"?tradeLabel(r):""].some(x=>x?.toLowerCase().includes(q));
   });
@@ -468,8 +471,7 @@ function draw(){
       return (sort==="code"?0:cmp(a.name,b.name))||cmp(a.code,b.code);
     });
   }
-  if(active==="orders"&&v.shipping)records.sort((a,b)=>!a.ship_by?Number(Boolean(b.ship_by)):
-    !b.ship_by?-1:a.ship_by.localeCompare(b.ship_by));
+  if(active==="orders")sortOrderRows(records,v.orderSort,v.shipping);
   const [headers,rawRows]=grid();
   const rows=[];
   records=records.filter((r,i)=>{
@@ -516,10 +518,19 @@ function draw(){
     $("stockRecalculate").onclick=()=>recalculateStock((selected&&item(selected)?.code)||stockById.get(v.exactStock)?.code);
   }
   if(active==="orders"){
-    $("commands").insertAdjacentHTML("afterbegin",'<select id="orderShipping" aria-label="출고 일정 조회">'+
-      '<option value="">전체 주문</option><option value="open">미출고 전체</option>'+
-      '<option value="late">기한 경과</option><option value="today">오늘 출고</option>'+
-      '<option value="upcoming">출고 예정</option><option value="unset">날짜 미지정</option></select>');
+    $("commands").insertAdjacentHTML("afterbegin",`<select id="orderShipping" aria-label="출고 일정과 처리 상태 조회">
+      <option value="">전체 주문</option><optgroup label="출고 일정"><option value="open">미출고 전체</option>
+      <option value="late">기한 경과</option><option value="today">오늘 출고</option>
+      <option value="upcoming">출고 예정</option><option value="unset">날짜 미지정</option></optgroup>
+      <optgroup label="처리 상태"><option value="received">접수 · 출고 전</option><option value="partial">부분 출고</option>
+      <option value="shipped">전량 출고 이력</option><option value="cancelled">취소 포함</option>
+      <option value="returned">반품 포함</option></optgroup></select>
+      <select id="orderSort" aria-label="주문 정렬"><option value="">기본 정렬</option>
+      <option value="newest">최근 등록순</option><option value="oldest">등록일순</option>
+      <option value="due">출고요망일순</option><option value="line">주문행 번호순</option>
+      <option value="party">거래처명순</option></select>`);
+    $("orderSort").value=v.orderSort||"";
+    $("orderSort").onchange=e=>{v.orderSort=e.target.value;v.scroll=0;v.id=null;draw();};
     $("orderShipping").value=v.shipping||"";
     $("orderShipping").onchange=e=>{v.shipping=e.target.value;v.scroll=0;v.id=null;draw();};
     $("commands").insertAdjacentHTML("beforeend",button("수주내역 인쇄",'id="printOrders"'));
@@ -712,6 +723,37 @@ function recalculateStock(code){
   modal.onclose=()=>modal.remove();
   modal.showModal();
   calculate();
+}
+
+function orderSlip(r){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="tradePreview";
+  modal.className="ioReport movementReport orderReport";
+  modal.setAttribute("aria-label","수주서 인쇄");
+  modal.innerHTML=`<form class="buttons">
+    <label>출력 범위<select name="scope"><option value="line">선택한 주문행</option>
+      ${r.balju_order?'<option value="source">같은 거래처 · 같은 발주모아 주문번호 전체</option>':""}</select></label>
+    <label>품목 표시<select name="mode"><option value="original">주문 품목 (세트 본품)</option>
+      <option value="parts">구성품별 출고 내역</option></select></label>
+    <label>수량 표시<select name="display"><option value="qty">수량 출력</option>
+      <option value="hidden">수량 출력 안함</option></select></label>
+    <div><button type="button" data-close>닫기</button><button class="primary">조회</button>
+      <button type="button" data-xlsx disabled>엑셀</button><button type="button" data-print disabled>인쇄</button></div>
+    <input type="hidden" name="order" value="${escapeHTML(r.id)}">
+    </form><section><h2>수주서</h2>
+    <p>소일브릿지 · 최초 예약 기준 · 취소와 반품은 처리 상태에 표시 · 단가·금액·세액 제외</p>
+    <p role="status"></p><div data-results></div></section>`;
+  const key="erp.orderSlip.quantity."+db.actor;
+  const display=modal.querySelector('[name="display"]');
+  try{if(localStorage.getItem(key)==="hidden")display.value="hidden";}catch{}
+  display.onchange=()=>{try{localStorage.setItem(key,display.value);}catch{}};
+  bindStockReport(modal,db.actor,"order_slip",(q,range,report)=>{
+    modal.querySelector("h2").textContent=report.title;
+    return [report.party+" ("+report.partyCode+")",report.source&&"주문번호 "+report.source,
+      q.scope==="line"?"주문행 "+(r.component_line||r.line_ref):"주문번호 전체",
+      q.display==="hidden"&&"수량 출력 안함",fmt(report.rows.length)+"행"];
+  });
 }
 
 function orderReport(v,warehouses){
@@ -1249,6 +1291,7 @@ document.addEventListener("click",e=>{
   if(d.report==="scheduled")openReports(db,api,escapeHTML);
   if(d.opening&&stockView()&&selected?.id===d.opening)return openingDialog(db,api,d.opening,refresh,escapeHTML);
   if(d.importOrders!==undefined&&active==="orders"&&can("reserve"))orderImport(db,view().warehouse,refresh);
+  if(d.orderSlip!==undefined&&active==="orders"&&selected)return orderSlip(selected);
   if(d.fulfilComponents!==undefined&&active==="orders"&&selected?.component_id)
     return componentFulfilment(db,selected,api,refresh,id=>{go("ledger");ledger.focusEntry(id);});
   if(d.signal!==undefined){

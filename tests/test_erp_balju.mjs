@@ -1,6 +1,21 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {candidateStock,setBalance,setEntries,orderVouchers,shippingState} from "../static/erp/stock.js";
+import {candidateStock,setBalance,setEntries,orderVouchers,shippingState,orderMatches,orderStatus,sortOrderRows} from "../static/erp/stock.js";
+
+{
+  const row={quantity:7,remaining:2,shipped:4,returned:1,ship_by:"2027-02-01"};
+  const filters=["open","received","partial","shipped","returned","cancelled","today","late"];
+  assert.deepEqual(filters.filter(f=>orderMatches(row,f,"2027-02-01")),["open","partial","returned","cancelled","today"]);
+  assert.equal(orderStatus(row),"부분 출고 · 취소 포함 · 반품 포함");
+  assert.equal(orderStatus({...row,shipped:0,remaining:0,returned:0}),"취소");
+  assert.equal(orderMatches({...row,remaining:0,shipped:7},"shipped"),true);
+  const rows=[{line_ref:"A10",party:"가",party_id:"p",ship_by:""},{line_ref:"A2",party:"나",party_id:"s",ship_by:"2027-01-01"}];
+  for(const [sort,filter,first] of [["line","","A2"],["party","","A10"],["","open","A2"],["oldest","","A10"],["due","","A2"]]){
+    sortOrderRows(rows,sort,filter);
+    assert.equal(rows[0].line_ref,first);
+  }
+  console.log("PASS cumulative order events, mixed return and cancellation, numeric line and due-date sorting");
+}
 
 {
   const state=(ship_by,remaining=1)=>shippingState({ship_by,remaining},"2027-01-01");

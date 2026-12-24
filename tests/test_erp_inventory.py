@@ -471,6 +471,49 @@ class Inventory(unittest.TestCase):
             self.assertEqual(report(basis="due",scope=scope)["rows"][0][-5:],[8,4,4,2,0])
         self.quantity(98,0,2,94)  # Returned stock stays blocked pending inspection.
 
+    def test_order_slip(self):
+        import workhub_stock
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        source = "SO-" + self.code
+        self.write("party", code=self.code+"B", name="다온유통", tradeSide="sale")
+        other = str(next(p["id"] for p in self.state()["parties"] if p["code"]==self.code.upper()+"B"))
+        for suffix,party,origin in (("1",self.part,source), ("2",self.part,source), ("3",other,source),
+                                    ("4",self.part,None), ("5",self.part,source+"0")):
+            with erp.connect() as db:
+                erp.mutate(db,1,dict(op="reserve",request=str(uuid4()),stock=self.stock,
+                    line=self.code+suffix,party=party,qty=6),source_order=origin)
+        orders = {o["line_ref"][-1]: str(o["id"]) for o in self.state()["orders"] if o["line_ref"].startswith(self.code)}
+        def report(**kw):
+            q = dict(op="order_slip_report",order=orders["1"],scope="line",mode="original",display="qty")
+            with erp.connect() as db:
+                return workhub_stock.read(db,dict(q,**kw),None)
+        first = report()
+        self.assertEqual(first["rows"][0][-2:],["접수",6])
+        self.assertEqual([r[5] for r in report(scope="source")["rows"]],[self.code+"1",self.code+"2"])
+        self.assertEqual(len(report(order=orders["4"])["rows"]),1)
+        for bad in (dict(scope="source",order=orders["4"]),dict(mode="amount"),dict(order=str(uuid4())),
+                    dict(display="price"),dict(scope="all")):
+            with self.assertRaises(erp.Invalid):
+                report(**bad)
+        target = dict(order=orders["1"],stock=self.stock)
+        self.write("ship",**target,qty=3)
+        self.write("cancel",**target,qty=2)
+        self.write("return",**target,qty=1,note="반품")
+        with self.assertRaisesRegex(erp.Invalid,"변경"):
+            report(op="order_slip_xlsx",revision=first["revision"])
+        self.assertEqual(report(mode="parts")["rows"][0][-5:],[6,3,2,1,1])
+        view = report(mode="parts",display="hidden")
+        self.assertEqual(view["rows"][0][-1],"부분 출고 · 취소 포함 · 반품 포함")
+        body,name = report(mode="parts",display="hidden",op="order_slip_xlsx",revision=view["revision"])
+        sheet = load_workbook(BytesIO(body)).active
+        self.assertIn("수주서",name)
+        self.assertEqual(sheet.max_column,11)
+        self.assertFalse(any(isinstance(c.value,int) for row in sheet for c in row))
+        self.assertFalse(any("금액" in h or "단가" in h for h in view["headers"]))
+        self.quantity(98,0,25,72)
+
     def test_requested_shipping_date(self):
         line = dict(stock=self.stock,party=self.part,line=self.code,qty=4)
         for bad in ("2026-02-29","2026-2-02","2025-02-31",False,None):
@@ -526,6 +569,13 @@ class Inventory(unittest.TestCase):
                 "basis":"due","party":self.code+"S","scope":"open","display":"qty"})
         self.assertEqual(view["lines"],1)
         self.assertEqual([(r[5],r[7],r[-1]) for r in view["rows"]],[(self.code,self.code.upper()+"K",q) for q in (8,12)])
+        with erp.connect() as db:
+            q = dict(op="order_slip_report",order=edit["order"],scope="line",mode="original",display="qty")
+            slip = workhub_stock.read(db,q,None)
+            self.assertEqual(len(slip["rows"]),1)
+            self.assertEqual(slip["rows"][0][5:],[self.code,self.code.upper()+"K","K","세트","접수",4])
+            pieces = workhub_stock.read(db,dict(q,mode="parts"),None)
+            self.assertEqual([r[-1] for r in pieces["rows"]],[8,12])
         def data(action,qty=1):
             return dict(action=action,group=group,qty=qty,version=rows()[other]["component_version"],
                         confirmed=True,note="실물 확인")

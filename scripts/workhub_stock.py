@@ -572,6 +572,16 @@ def report_range(data):
     return start, stop
 
 
+ORDER_REPORT_SQL = f"""
+    SELECT r.*,p.code AS party_code,k.warehouse,s.code,s.name,s.unit,
+           parent.code AS parent_code,parent.name AS parent_name
+    FROM ({ORDER_ROWS_SQL}) r JOIN erp.party p ON p.id=r.party_id
+    JOIN erp.stock_key k ON k.id=r.stock_id JOIN erp.sku s ON s.id=k.sku_id
+    LEFT JOIN erp.stock_key pk ON pk.id::text=r.component_parent
+    LEFT JOIN erp.sku parent ON parent.id=pk.sku_id
+    """
+
+
 def order_report(db, data):
     start, stop = report_range(data)
     scope = text(data, "scope")
@@ -586,12 +596,7 @@ def order_report(db, data):
     date_filter = ("r.created_at >= %s AND r.created_at < %s" if basis == "created"
                    else "r.ship_by >= %s AND r.ship_by < %s")
     period = (start, stop) if basis == "created" else (start.date().isoformat(), stop.date().isoformat())
-    records = db.execute(f"""
-        SELECT r.*,p.code AS party_code,k.warehouse,s.code,s.name,s.unit,parent.code AS parent_code
-        FROM ({ORDER_ROWS_SQL}) r JOIN erp.party p ON p.id=r.party_id
-        JOIN erp.stock_key k ON k.id=r.stock_id JOIN erp.sku s ON s.id=k.sku_id
-        LEFT JOIN erp.stock_key pk ON pk.id::text=r.component_parent
-        LEFT JOIN erp.sku parent ON parent.id=pk.sku_id
+    records = db.execute(ORDER_REPORT_SQL + f"""
         WHERE {date_filter} AND (%s OR r.remaining>0)
           AND (%s='' OR k.warehouse=%s) AND (%s='' OR p.code=%s)
         LIMIT 2001""", (*period, scope != "open", warehouse, warehouse, party, party)).fetchall()
@@ -622,6 +627,76 @@ def order_report(db, data):
         return movement_sheet(titles[scope], headers, widths, rows)
     return {"title": titles[scope], "headers": headers, "rows": rows, "revision": revision,
             "parties": len({row[2] for row in rows}), "lines": len({(row[2], row[5]) for row in rows})}
+
+
+def order_slip(db, data):
+    """Render only the selected reservation or its exact source order for this party."""
+    selected = ident(data, "order")
+    scope, mode, display = (text(data, key) for key in ("scope", "mode", "display"))
+    if scope not in ("line", "source") or mode not in ("original", "parts") or display not in ("qty", "hidden"):
+        raise Invalid("수주서 출력 조건을 확인하세요.")
+    anchor = get(db, f"SELECT party_id,balju_order,component_id FROM ({ORDER_ROWS_SQL}) r WHERE id=%s", (selected,))
+    if scope == "source" and not anchor["balju_order"]:
+        raise Invalid("발주모아 주문번호가 있는 예약만 묶어서 출력할 수 있습니다.")
+    # Never infer related orders from names, dates, or a common line prefix.
+    predicate = "r.balju_order=%s" if scope == "source" else "coalesce(r.component_id,r.id)=%s"
+    key = anchor["balju_order"] if scope == "source" else anchor["component_id"] or selected
+    records = db.execute(ORDER_REPORT_SQL + f"""
+        WHERE r.party_id=%s AND {predicate}
+        ORDER BY coalesce(r.component_line,r.line_ref),s.code,r.id LIMIT 2001""",
+        (anchor["party_id"], key)).fetchall()
+    if not records or len(records) > 2000:
+        raise Invalid("수주서는 1~2,000행까지 출력할 수 있습니다. 선택한 주문행을 확인하세요.")
+    parts = mode == "parts"
+    title = "수주서 · 구성품별" if parts else "수주서"
+    headers = ["예약 등록일", "출고요망일", "거래처코드", "거래처명", "주문번호", "주문행"]
+    widths = [16, 16, 16, 24, 25, 25]
+    if parts:
+        headers.append("세트코드")
+        widths.append(18)
+    headers += ["품목코드", "품목명", "단위", "처리 상태"]
+    widths += [18, 32, 10, 26]
+    if display == "qty":
+        headers += ["최초 수량"]
+        widths += [13]
+        if parts:
+            headers += ["누적 출고", "취소", "반품", "미출고"]
+            widths += [13, 10, 10, 11]
+    groups = {}
+    for r in records:
+        groups.setdefault(r["id"] if parts else r["component_id"] or r["id"], []).append(r)
+    rows = []
+    for group in groups.values():
+        r = group[0]
+        kit = not parts and r["component_id"] is not None
+        if kit and (not r["parent_code"] or not r["component_lots"]):
+            raise Invalid("원주문의 세트 정보를 확인하세요.")
+        remaining = any(x["remaining"] for x in group)
+        shipped = any(x["shipped"] for x in group)
+        cancelled = any(x["quantity"] > x["remaining"] + x["shipped"] for x in group)
+        state = ("부분 출고" if shipped else "접수") if remaining else ("출고 종료" if shipped else "취소")
+        if cancelled and (remaining or shipped):
+            state += " · 취소 포함"
+        if any(x["returned"] for x in group):
+            state += " · 반품 포함"
+        row = [r["created_at"].astimezone(KST).date().isoformat(), r["ship_by"] or "미지정", r["party_code"],
+               r["party"], r["balju_order"] or "", r["component_line"] or r["line_ref"]]
+        if parts:
+            row.append(r["parent_code"] or "")
+        row += [r["parent_code"] if kit else r["code"], r["parent_name"] if kit else r["name"],
+                "세트" if kit else r["unit"], state]
+        if display == "qty":
+            row.append(r["component_lots"] if kit else r["quantity"])
+            if parts:
+                row += [r["shipped"], r["quantity"] - r["remaining"] - r["shipped"], r["returned"], r["remaining"]]
+        rows.append(row)
+    revision = hashlib.sha256(json.dumps([str(selected), scope, title, headers, rows]).encode()).hexdigest()
+    if data["op"] == "order_slip_xlsx":
+        if not rows or data.get("revision") != revision:
+            raise Invalid("수주서 내용이 변경되었습니다. 다시 조회하세요.")
+        return movement_sheet(title, headers, widths, rows)
+    return {"title": title, "headers": headers, "rows": rows, "revision": revision,
+            "party": records[0]["party"], "partyCode": records[0]["party_code"], "source": anchor["balju_order"]}
 
 
 def movement_report(db, data):
@@ -724,6 +799,8 @@ def read(db, data, staff):
         return movement_report(db, data)
     if data["op"] in ("order_report", "order_xlsx"):
         return order_report(db, data)
+    if data["op"] in ("order_slip_report", "order_slip_xlsx"):
+        return order_slip(db, data)
     if data["op"] == "transfer_xlsx":
         return transfer_workbook(db, data)
     if data["op"] == "stock_live":

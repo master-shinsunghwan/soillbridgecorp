@@ -145,8 +145,8 @@
  #commands input[type=date]{max-width:44%}
  #commands:has(#orderShipping){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
  #commands:has(#orderShipping)>*{width:100%;min-width:0;white-space:normal}
- #detail .buttons:has([data-op=order_due]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
- #detail .buttons:has([data-op=order_due]) button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+ #detail .buttons:has([data-order-slip]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #detail .buttons:has([data-order-slip]) button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
  #commands:has(#moveFrom){flex-wrap:wrap}
  #commands:has(#moveFrom) button{flex-basis:42%}
 }
@@ -533,6 +533,7 @@
  #tradePreview.forecastReport :is(input,tr.omitted,td:last-child,th:last-child){display:none!important}
 }
 #tradePreview.movementReport .buttons>div{grid-column:span 2}
+#tradePreview.orderReport .buttons>div{grid-column:1/-1}
 #tradePreview.orderReport [role=status]{color:var(--green);overflow-wrap:anywhere}
 @media screen and (min-width:761px){
  #tradePreview.orderReport{width:min(1480px,96vw)}
