@@ -15,7 +15,12 @@
  #dayItems{min-height:155px}
  #dayItems .lineTotal{position:static}
 }
-#dayItems td:nth-child(n+3):nth-child(-n+6){text-align:right}
+#dayItems td.num,#finDetail .lineItems td.num{text-align:right}
+[data-line-total] td{background:var(--soft);color:var(--ink);font-weight:600}
+[data-slip-display]{display:inline-flex;gap:5px}
+[data-slip-display]:empty,.slipCompact{display:none}
+[data-slip-display] button{font-size:12px;padding:4px 9px;white-space:nowrap}
+@media print{[data-slip-display]{display:none}}
 .lineTotal,#daySum{background:var(--soft);border-top:1px solid var(--line);font-weight:600;padding:4px 9px;text-align:right}
 .lineTotal{justify-content:flex-end;position:sticky;bottom:0;left:0}
 #dayList tr[data-day]{cursor:pointer}
@@ -129,7 +134,10 @@
  #dayList td:empty{display:none}
  #dayItems td,#dayItems th{padding:5px;font-size:12px}
  #dayItems table{width:100%}
- #dayItems th:nth-child(7),#dayItems td:nth-child(7){white-space:normal}
+ #dayItems th:last-child,#dayItems td:last-child{white-space:normal;overflow-wrap:anywhere}
+ #finDetail .slipCompact{display:flex;flex-wrap:wrap;gap:6px}
+ #finDetail .slipCompact:not(:has(span:not([hidden]))){display:none}
+ [data-slip-display] button{min-height:36px;font-size:13px}
  #dayItems .lineTotal{flex-wrap:wrap;overflow-wrap:anywhere}
  #daySum,.lineTotal{font-size:12px}
  .journalBar>*{max-width:100%}

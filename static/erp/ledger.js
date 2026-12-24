@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -2062,15 +2062,15 @@ export function ledgerUI({refresh,api,openParty}) {
     if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
     actions+=btn("history","전표 이력");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
-    out.innerHTML=`<table class="lineItems"><thead><tr><th>품목번호</th><th>품목명</th><th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>참고사항</th></tr></thead>
-      <tbody>${r.book_id||r.credit_source_id?"":`<tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td><td>${money(r.quantity)}</td><td>${money(r.price)}</td>
-      <td>${money(BigInt(r.gross)-BigInt(r.tax||0))}</td><td>${money(r.tax)}</td><td>${esc(r.memo)}</td></tr>`}</tbody></table>
+    out.innerHTML=`<table class="lineItems">${slipLineTable(r,product)}</table>
       <div class="summary"><strong>${esc(r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
+      <span data-slip-display></span>
       <b>${money(sign(r)*r.gross)}원</b></div>
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>
       ${slipNoteSummary(r)}
       ${links.length?'<div class="finlines">연결 내역　'+links.map(e=>esc(e.reference)+" · "+kinds[e.kind]+" "+money(e.gross)+"원"+(e.state==="draft"?" (초안)":"")).join("　")+"</div>":""}
       <div class="buttons">${actions}</div>`;
+    bindSlipDisplay(out,db.actor,r,product);
   }
   function openComparison(){
     $("closingOpen").hidden=!db.permissions.includes("erp_view");

@@ -1,5 +1,21 @@
 import {componentNeeds} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {slipLineTable} from "../static/erp/desktop.js";
+{
+  const line={quantity:3,gross:3300,tax:300,price:1000,memo:"<내부>"};
+  const item={name:"팬",code:"P",unit:"개&세트"};
+  const table=slipLineTable(line,item);
+  assert.match(table,/품목명<\/th><th data-line-unit>단위/);
+  assert.match(table,/개&amp;세트/);
+  assert.match(table,/&lt;내부&gt;/);
+  assert.match(table,/<tfoot[^]*소계[^]*>3<[^]*>3,000<[^]*>300</);
+  const noTax=slipLineTable({...line,tax:0},null);
+  assert.doesNotMatch(noTax,/data-line-unit/);
+  assert.doesNotMatch(noTax.split("<tfoot")[1],/>0</);
+  for(const r of [null,{book_id:"C"},{credit_source_id:"R"}])
+    assert.doesNotMatch(slipLineTable(r,item),/data-line-unit|소계/);
+  console.log("PASS voucher details separate units and sum quantity, net and tax only");
+}
 import {tradeWeekday,closedTradePeriod,slipShortcut} from "../static/erp/ledger.js";
 {
   const enter=options=>slipShortcut({key:"Enter",...options});

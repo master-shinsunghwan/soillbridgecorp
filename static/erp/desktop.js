@@ -1798,6 +1798,60 @@ function bookDescription(row,readParty){
   return panel;
 }
 
+// Both ledgers show the selected voucher line, in its original quantities and amounts.
+export function slipLineTable(r,product){
+  const item=r&&!r.book_id&&!r.credit_source_id;
+  const amount=item?BigInt(r.gross)-BigInt(r.tax||0):0n;
+  const subtotal=v=>BigInt(v||0)===0n?"":fmt(v);
+  const unit=!!(item&&product?.unit);
+  return `<thead><tr><th>품목번호</th><th>품목명</th>${unit?"<th data-line-unit>단위</th>":""}
+    <th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>참고사항</th></tr></thead>`+
+    (item?`<tbody><tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td>
+      ${unit?`<td data-line-unit>${esc(product.unit)}</td>`:""}
+      <td class="num">${fmt(r.quantity)}</td><td class="num">${fmt(r.price)}</td>
+      <td class="num">${fmt(amount)}</td><td class="num">${fmt(r.tax)}</td><td>${esc(r.memo)}</td></tr></tbody>
+      <tfoot data-line-total><tr><td></td><td>소계</td>${unit?"<td data-line-unit></td>":""}
+      <td class="num">${subtotal(r.quantity)}</td><td></td><td class="num">${subtotal(amount)}</td>
+      <td class="num">${subtotal(r.tax)}</td><td></td></tr></tfoot>`:"<tbody></tbody>");
+}
+
+export function bindSlipDisplay(root,actor,r,product){
+  if(!r||r.book_id||r.credit_source_id)return;
+  const controls=root.querySelector("[data-slip-display]");
+  const unit=product?.unit;
+  // The mobile ledger uses a compact summary in place of its desktop table.
+  if(root.querySelector(".lineItems")){
+    const compact=document.createElement("small");
+    compact.className="slipCompact";
+    compact.innerHTML=(unit?`<span data-line-unit>단위 ${esc(unit)}</span>`:"")+
+      `<span data-line-total>소계 ${fmt(r.quantity)} · 금액 ${fmt(BigInt(r.gross)-BigInt(r.tax||0))}원 · 세액 ${fmt(r.tax)}원</span>`;
+    controls.before(compact);
+  }
+  function toggle(key,label,visible){
+    const storage="erp.slipDetail."+actor+"."+key;
+    try{
+      const value=actor&&localStorage.getItem(storage);
+      if(value==="1"||value==="0")visible=value==="1";
+    }catch{}
+    const button=document.createElement("button");
+    button.type="button";
+    button.dataset.display=key;
+    const draw=()=>{
+      button.textContent=label+(visible?"숨기기":"보기");
+      root.querySelectorAll("[data-line-"+key+"]").forEach(el=>el.hidden=!visible);
+    };
+    button.onclick=()=>{
+      visible=!visible;
+      draw();
+      try{if(actor)localStorage.setItem(storage,visible?"1":"0");}catch{}
+    };
+    controls.append(button);
+    draw();
+  }
+  if(unit)toggle("unit","단위",false);
+  toggle("total","소계",true);
+}
+
 export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history}={}){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
@@ -1839,17 +1893,15 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const r=rows[i], product=products.get(r?.sku_id);
     v.id=r?.id;v.factor=r?.factor;
     list.querySelectorAll("[data-day]").forEach(el=>el.classList.toggle("selected",Number(el.dataset.day)===i));
-    const item=r&&!r.book_id&&!r.credit_source_id;
     const showReceipt=r&&receipt?.(db,r,entries);
-    const amount=item?BigInt(r.gross)-BigInt(r.tax||0):0n;
-    $("dayItems").innerHTML=`<table><thead><tr>${["품목번호","품목명","수량","단가","금액","세액","참고사항"].map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
-      <tbody>${item?`<tr><td>${esc(product?.code)}</td><td>${esc(product?.name||"미지정")}</td><td>${fmt(r.quantity)}</td><td>${fmt(r.price)}</td><td>${fmt(amount)}</td><td>${fmt(r.tax)}</td><td>${esc(r.memo)}</td></tr>`:""}</tbody></table>
-      <div class="lineTotal">${r?esc(r.reference)+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}소계　${item?fmt(amount)+"원　세액 "+fmt(r.tax)+"원":"—"}
+    $("dayItems").innerHTML=`<table>${slipLineTable(r,product)}</table>
+      <div class="lineTotal">${r?esc(r.reference)+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}<span data-slip-display></span>
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
       ${showReceipt?'<button id="dayReceipt">입금표</button>':""}
       ${r&&history?'<button id="dayHistory">전표 이력</button>':""}
       ${r?'<button id="daySingle">해당전표 출력</button>':""}
       ${r?'<button id="sourceEntry">원전표 보기</button>':""}</div>`;
+    bindSlipDisplay($("dayItems"),db.actor,r,product);
     if(r?.party_id&&readParty)$("dayItems").prepend(bookDescription(r,readParty));
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);
     if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
