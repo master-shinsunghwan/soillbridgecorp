@@ -1725,7 +1725,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     <div class="pickerList">${rows.map((r,i)=>`<div class="copyItem">${esc(r.effective_on)}　${esc(r.reference)}　${esc(caption(r))}
       <span>${esc([r.party||r.book,r.party_code].filter(Boolean).join(" · "))}　${money(r.gross)}원</span>
       ${reasons[i]?"<b>복사 불가 · "+esc(reasons[i])+"</b>":""}</div>`).join("")}</div>
-    <small>새 전표번호로 수기 초안만 저장합니다. 결제·주문 연결과 재고 반영은 복사하지 않습니다.</small>
+    <small id="copyNotice">새 전표번호로 수기 초안만 저장합니다. 증빙, 결제·주문 연결, 재고 반영 여부는 복사하지 않습니다.</small>
     <div class="copyStatus" role="status"></div>
     <div class="buttons"><button type="button" data-close>취소</button><button class="primary" type="submit">초안 복사</button></div>
   </form>`;
@@ -1733,6 +1733,11 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   const form=modal.querySelector("form"),date=form.elements.date,buttons=form.querySelector(".buttons");
   const submit=form.querySelector("[type=submit]"),cancel=form.querySelector("[data-close]"),status=form.querySelector("[role=status]");
   const blocked=rows.length>50||invalid.length>0;
+  submit.setAttribute("aria-describedby","copyNotice");
+  (blocked?cancel:submit).autofocus=true;
+  form.onkeydown=e=>{
+    if(e.key==="Enter"&&e.repeat)e.preventDefault();
+  };
   if(blocked){
     status.textContent=rows.length>50?"한 번에 50건까지 선택하세요.":
       "복사 불가 "+invalid.length+"건의 선택을 해제하세요. 수기 매입·매출과 기타 입출금만 복사할 수 있습니다.";

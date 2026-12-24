@@ -1981,6 +1981,13 @@ document.addEventListener("keydown",e=>{
   if(active==="journal"){
     const plain=!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&
       !e.target.closest("input:not([type=checkbox]),textarea,select,[contenteditable]");
+    if(plain&&!e.ctrlKey&&e.key==="F6"&&$("dayCheckJournal")){
+      e.preventDefault();
+      if(e.repeat)return;
+      e.target.closest("#dayList tr[data-day]")?.click();
+      $("dayCheckJournal")?.click();
+      return;
+    }
     if(plain&&!e.ctrlKey&&(e.key==="F5"||e.key==="Insert")&&$("dayList")&&matchMedia("(min-width:761px)").matches){
       const toTree=e.key==="F5"&&e.target.closest("#dayList");
       const target=toTree?($("tree").querySelector("button.active:not([hidden])")||$("treeSearch")):

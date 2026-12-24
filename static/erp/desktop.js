@@ -2521,6 +2521,38 @@ function splitRow(r,sides){
   return [...trade.slice(0,3),r.memo,...(sides?[...cells(sides.debit),...cells(sides.credit)]:["대조 필요","","",""]),r.reference];
 }
 
+// A partial return or reversal keeps its own amounts. A linked voucher is a reference only.
+function showJournalCheck(r,sides,readParty){
+  if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="journalCheck";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-labelledby","journalCheckTitle");
+  const side=(key,label)=>`<section data-side="${key}"><h3>${label}계정</h3>
+    ${sides[key].map(line=>`<div><span>${esc(line.label)}</span><b>${fmt(line.amount)}</b></div>`).join("")}
+    <div class="sideTotal"><span>${label} 합계</span><b>${fmt(sides.total)}원</b></div></section>`;
+  const source=[r.target&&"원전표 "+r.target,r.balju_order&&"발주모아 "+r.balju_order,
+    r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
+  const hasParty=r.party_id&&readParty;
+  modal.innerHTML=`<h2 id="journalCheckTitle">분개 확인 · 미리보기</h2>
+    <p>${esc(r.effective_on)}　${esc(journalRow(r)[2])}　${esc(r.reference)}</p>
+    <div class="checkDetail">
+      ${hasParty?"":`<div>장부　${esc(r.party||r.book)}</div>`}
+      ${source?`<div>${esc(source)}</div>`:""}
+      <div>적요　${esc(r.memo)||"—"}</div>
+      ${sides?`<div>${itemKinds.includes(r.kind)?`공급가액 ${fmt(sides.total-BigInt(r.tax))}원　세액 ${fmt(r.tax)}원　`:""}합계 ${fmt(sides.total)}원</div>`:""}
+    </div>
+    ${sides?`<div class="checkSides">${side("debit","차변")}${side("credit","대변")}</div>`:
+      '<p role="alert">대조 필요 · 금액과 장부 증감이 일치하는지 원전표를 확인하세요.</p>'}
+    <div class="buttons"><small>선택한 거래의 장부 증감 기준입니다.</small>
+      <button class="primary" type="button" autofocus>확인</button></div>`;
+  if(hasParty)modal.querySelector(".checkDetail").before(bookDescription(r,readParty));
+  modal.querySelector("button").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+}
+
 // Keep the ledger's posting order available. Date sorts use the immutable
 // entry serial, never a customer-supplied reference, to break same-day ties.
 export function orderDayRows(rows,order){
@@ -2602,12 +2634,14 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       <div class="lineTotal">${r?esc(r.reference)+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}<span data-slip-display></span>
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
       ${showReceipt?'<button id="dayReceipt">입금표</button>':""}
+      ${r?'<button id="dayCheckJournal" aria-haspopup="dialog" aria-keyshortcuts="F6" title="선택 전표 분개 확인 (F6)">분개 확인</button>':""}
       ${r&&history?'<button id="dayHistory">전표 이력</button>':""}
       ${r?'<button id="daySingle">해당전표 출력</button>':""}
       ${r?'<button id="sourceEntry">원전표 보기</button>':""}</div>`;
     bindSlipDisplay($("dayItems"),db.actor,r,product);
     $("dayPick").title=r?.party_id?"자료일자 찾기 · 오른쪽 클릭으로 선택 전표 거래처 정보":"자료일자 찾기";
     if(r?.party_id&&readParty)$("dayItems").prepend(bookDescription(r,readParty));
+    if(r)$("dayCheckJournal").onclick=()=>showJournalCheck(r,breakdown(r),readParty);
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);
     if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
     if(showReceipt)$("dayReceipt").onclick=showReceipt;
