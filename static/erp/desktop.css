@@ -62,12 +62,18 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #dayRowMenu button:is(:focus-visible,:hover){background:var(--leaf);color:white}
 #dayRowMenu .buttons{padding:6px 12px;justify-content:flex-end;position:sticky;bottom:0}
 #dayRowMenu [data-close]{min-width:80px}
+#dayDescription{width:min(320px,94vw)}
+#dayDescription .descriptionChoices{display:grid;gap:5px;padding:12px}
+#dayDescription .descriptionChoices button{text-align:left;min-height:40px;padding-inline:12px}
+#dayDescription [aria-pressed=true]{background:var(--leaf);color:white}
+#dayDescription .buttons{justify-content:space-between;padding:8px 12px;gap:8px}
+#dayDescription small{color:var(--muted)}
 @media screen and (max-width:760px){
  #dayList [data-row-menu]{float:right;display:inline-block;min-height:36px;padding:2px 10px;background:var(--surface);color:var(--ink);font-size:13px}
  #dayList [data-row-menu]::after{content:"전표 메뉴"}
  #dayRowMenu button{min-height:42px}
 }
-@media print{#dayRowMenu,#dayList [data-row-menu]{display:none}}
+@media print{#dayRowMenu,#dayDescription,#dayList [data-row-menu]{display:none}}
 :is(#dayList,#finList) button[data-slip-memo]{display:block;max-width:22em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;text-align:left;color:inherit;background:transparent;border:0;text-decoration:underline;text-underline-offset:3px;padding:2px 0}
 #slipMemo{width:min(500px,96vw);height:auto;overflow-wrap:anywhere}
 #slipMemo .memoText{margin:10px;padding:14px;line-height:1.65;white-space:pre-wrap;user-select:text;background:var(--soft)}

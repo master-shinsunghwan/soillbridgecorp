@@ -43,6 +43,21 @@ export function journalMenuKey(e){
     (e.key==="F10"&&!!e.shiftKey||e.key==="ContextMenu"&&!e.shiftKey);
 }
 
+export function journalDescriptionKey(e){
+  return e.code==="KeyD"&&!!e.ctrlKey&&!!e.altKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph")&&
+    !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229;
+}
+
+export function journalRowStep(e,index,count){
+  if(!plainTradeKey(e)||!count)return;
+  switch(e.key){
+    case "Home":return 0;
+    case "End":return count-1;
+    case "ArrowUp":return Math.max(0,index-1);
+    case "ArrowDown":return Math.min(count-1,index+1);
+  }
+}
+
 // The journal's F5 path is temporary. Ordinary browser Tab navigation stays
 // available when users enter the sidebar by mouse or keyboard on their own.
 export function journalPanelStep(e,inSearch,changed){
@@ -3039,6 +3054,37 @@ function dayReport(db,v){
   modal.showModal();
 }
 
+// Show only the field the user asks to display for the current partner.
+// Never carry a previous row's contact details or choice to another book.
+function chooseBookDescription(field){
+  if(!field?.isConnected||document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog");
+  modal.id="dayDescription";
+  modal.setAttribute("aria-labelledby","dayDescriptionTitle");
+  modal.innerHTML=`<h2 id="dayDescriptionTitle">장부 설명 표시</h2>
+    <div class="descriptionChoices"></div>
+    <div class="buttons"><small>현재 거래처에만 표시합니다.</small><button type="button" data-close>닫기</button></div>`;
+  for(const option of field.options){
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=option.text;
+    button.autofocus=option.selected;
+    button.setAttribute("aria-pressed",String(option.selected));
+    button.onclick=()=>{
+      modal.close();
+      if(!field.isConnected)return;
+      field.value=option.value;
+      field.dispatchEvent(new Event("change",{bubbles:true}));
+      field.focus();
+    };
+    modal.querySelector(".descriptionChoices").append(button);
+  }
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+}
+
 function bookDescription(row,readParty){
   const panel=document.createElement("div");
   panel.className="bookDescription";
@@ -3365,6 +3411,14 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   let rows=[],listRows=[],currentList;
   const hits=new Map();
+  const descriptionField=()=>$("dayItems")?.querySelector(".bookDescription select");
+  area.onkeydown=e=>{
+    if(!journalDescriptionKey(e)||e.target.closest("input,textarea,select,[contenteditable]"))return;
+    const field=descriptionField();
+    if(!field)return;
+    e.preventDefault();
+    chooseBookDescription(field);
+  };
   function openRowMenu(anchor,point){
     if(document.querySelector("dialog[open]"))return;
     const tr=anchor.closest("tr[data-day]")||list.querySelector("tr.selected");
@@ -3409,6 +3463,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if($("dayStatement")&&statements&&row.factor===1&&!row.reversal_id&&["sale","sale_return"].includes(row.kind)){
       add(row.voucher_ref?"선택 품목 명세서":"거래명세서",()=>statements(db,[row]));
     }
+    const description=descriptionField();
+    if(description)add("장부 설명 표시",()=>chooseBookDescription(description));
     const buttons=area.querySelectorAll("#dayEntry button[data-kind]");
     if(buttons.length){
       const group=document.createElement("fieldset");
@@ -3480,7 +3536,12 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     });
     if($("dayAllocation"))$("dayAllocation").onchange=e=>choose(i,e.target.value);
     $("dayPick").title="자료일자 찾기 (F11)"+(r?.party_id?" · 오른쪽 클릭으로 선택 전표 거래처 정보":"");
-    if(r?.party_id&&readParty)$("dayItems").prepend(bookDescription(r,readParty));
+    if(r?.party_id&&readParty){
+      $("dayItems").prepend(bookDescription(r,readParty));
+      const field=descriptionField();
+      field.title="장부 설명 표시 (Ctrl+Alt+D)";
+      field.setAttribute("aria-keyshortcuts","Control+Alt+D");
+    }
     if(r)$("dayCheckJournal").onclick=()=>showJournalCheck(r,breakdown(r),readParty);
     if(r)$("dayMenu").onclick=e=>openRowMenu(e.currentTarget);
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);
@@ -3617,9 +3678,20 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     syncChecks();
   };
   list.ondblclick=e=>{if(!e.target.closest("input,button")&&e.target.closest("[data-day]"))$("sourceEntry")?.click();};
+  list.addEventListener("focusin",e=>{
+    if(!e.target.matches("[data-day]"))return;
+    const index=Number(e.target.dataset.day);
+    if(listRows[index]!==currentList)choose(index);
+  });
   list.onkeydown=e=>{
     if(!e.target.matches("[data-day]"))return;
-    if(journalMenuKey(e)){
+    const next=journalRowStep(e,Number(e.target.dataset.day),listRows.length);
+    if(next!==undefined){
+      e.preventDefault();
+      const target=list.querySelector('[data-day="'+next+'"]');
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"nearest",inline:"nearest"});
+    }else if(journalMenuKey(e)){
       e.preventDefault();
       openRowMenu(e.target);
     }else if(e.key==="Enter"){e.target.click();$("sourceEntry")?.click();}

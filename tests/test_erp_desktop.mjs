@@ -1,5 +1,28 @@
 import assert from "node:assert/strict";
-import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey} from "../static/erp/desktop.js";
+import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep} from "../static/erp/desktop.js";
+
+{
+  const shortcut={key:"ㅇ",code:"KeyD",ctrlKey:true,altKey:true};
+  assert.equal(journalDescriptionKey(shortcut),true);
+  assert.equal(journalDescriptionKey({...shortcut,ctrlKey:false}),false);
+  assert.equal(journalDescriptionKey({...shortcut,altKey:false}),false);
+  assert.equal(journalDescriptionKey({...shortcut,code:"KeyV"}),false);
+  assert.equal(journalDescriptionKey({...shortcut,getModifierState:k=>k==="AltGraph"}),false);
+  for(const key of ["ArrowDown","ArrowUp","Home","End"]){
+    const dest={ArrowDown:3,ArrowUp:1,Home:0,End:4}[key];
+    assert.equal(journalRowStep({key},2,5),dest);
+    for(const guard of ["isComposing","defaultPrevented","metaKey","repeat","shiftKey"]){
+      assert.equal(journalDescriptionKey({...shortcut,[guard]:true}),false);
+      assert.equal(journalRowStep({key,[guard]:true},2,5),undefined);
+    }
+  }
+  assert.equal(journalRowStep({key:"ArrowDown"},4,5),4);
+  assert.equal(journalRowStep({key:"ArrowUp"},0,5),0);
+  assert.equal(journalRowStep({key:"ArrowUp",altKey:true},1,5),undefined);
+  assert.equal(journalRowStep({key:"End"},0,0),undefined);
+  assert.equal(journalRowStep({key:"Tab"},2,5),undefined);
+  console.log("PASS journal focus stays in visible rows and description shortcut excludes IME and AltGraph");
+}
 
 {
   for(const event of [{key:"F10",shiftKey:true},{key:"ContextMenu"}]){
