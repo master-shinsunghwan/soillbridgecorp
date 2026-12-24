@@ -1,7 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefaults,slipMemos} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
-import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
+import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
@@ -1031,6 +1031,7 @@ function reviewOrderVouchers(v){
       stock.warehouse,move.moved_on,...[...linked,...imported,...recover].map(e=>e.reference)].join(" ").toLowerCase();
     return {...entry,index,stock,partyCode,search};
   });
+  let detailId=null;
   const visibleIds=new Set(items.map(x=>x.move.action_id));
   const count=()=>[...checks].filter(id=>visibleIds.has(id)).length;
   const selectedOnly=()=>only.getAttribute("aria-pressed")==="true";
@@ -1041,6 +1042,49 @@ function reviewOrderVouchers(v){
     if(write&&x.status==="sale")links.push(make("매출 초안","sale"));
     if(write&&x.status==="return")links.push(...x.recover.map(e=>make("반품 감액 · "+e.reference,"return",e.id)));
     return links.join(" ");
+  }
+  function detailRow(tr,x){
+    const {stock,order,move}=x;
+    const detail=document.createElement("tr");
+    detail.className="voucherDetail";
+    const cell=detail.insertCell();
+    cell.colSpan=headers.length;
+    const title=document.createElement("strong");
+    title.textContent=[stock.code,stock.name,stock.warehouse,order.balju_order&&"발주모아 "+order.balju_order,
+      order.component_line&&"세트 주문행 "+order.component_line,
+      (move.operation==="ship"?"출고 ":"회수 ")+fmt(move.quantity)+(stock.unit||"")].filter(Boolean).join(" · ");
+    cell.append(title);
+    const amounts=voucherAmounts(x);
+    if(!amounts.length){
+      const note=document.createElement("div");
+      note.textContent=move.operation==="ship"?"연결된 전표가 없습니다. 매출 작성 시 단가와 세액을 확인하세요.":
+        "회수에 배정할 원매출을 확인하세요.";
+      cell.append(note);
+    }
+    for(const {source,entry,supply} of amounts){
+      const line=document.createElement("div");
+      line.className="voucherAmounts";
+      if(!entry){
+        line.textContent=source+" · "+(order.component_line?"구성품 단가는 세트 전표에서 배분하지 않습니다.":"연결 정보는 원전표에서 확인하세요.");
+      }else{
+        const state=entry.state==="draft"?"초안":"확정";
+        const info=[source+" · "+state+" "+entry.reference,"수량 "+fmt(entry.quantity),
+          "단가 "+fmt(entry.price)+"원","공급가액 "+fmt(supply)+"원","세액 "+fmt(entry.tax)+"원","합계 "+fmt(entry.gross)+"원"];
+        for(const value of info){
+          const span=document.createElement("span");
+          span.textContent=value;
+          line.append(span);
+        }
+      }
+      cell.append(line);
+    }
+    if(x.recover.length||amounts.some(a=>a.source==="발주모아 매출"&&a.entry)){
+      const note=document.createElement("small");
+      note.textContent=x.recover.length?"원매출은 전표 전체 금액입니다. 이번 반입 금액은 회수 수량으로 계산합니다.":
+        "발주모아 매출은 주문행 전표 전체 금액입니다. 부분 출고별로 합산하지 마세요.";
+      cell.append(note);
+    }
+    tr.after(detail);
   }
   function render(){
     const term=keyword.value.trim().toLowerCase();
@@ -1091,6 +1135,22 @@ function reviewOrderVouchers(v){
         results.querySelectorAll("input")[i]?.focus({preventScroll:true});
       };
       tr.cells[0].append(box);
+      const trigger=document.createElement("button");
+      trigger.type="button";
+      trigger.dataset.moveDetail="";
+      trigger.textContent=x.order.line_ref;
+      trigger.setAttribute("aria-label",x.order.line_ref+" "+(x.move.operation==="ship"?"출고":"회수")+" 상세");
+      trigger.setAttribute("aria-expanded",String(detailId===id));
+      tr.cells[3].replaceChildren(trigger);
+      if(detailId===id)detailRow(tr,x);
+      tr.onclick=event=>{
+        if(event.target.closest("input,[data-review]"))return;
+        results.querySelector(".voucherDetail")?.remove();
+        results.querySelector('[data-move-detail][aria-expanded="true"]')?.setAttribute("aria-expanded","false");
+        detailId=detailId===id?null:id;
+        trigger.setAttribute("aria-expanded",String(detailId===id));
+        if(detailId)detailRow(tr,x);
+      };
       tr.cells[9].innerHTML=actions(x);
     }
   }

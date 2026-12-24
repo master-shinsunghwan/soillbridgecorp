@@ -1,6 +1,32 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
+import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
+
+{
+  const order={id:"o",party_id:"S",line_ref:"L",balju_order:"SO"};
+  const move={reservation_id:"o",party_id:"S",sku_id:"pan",operation:"ship",action_id:"m",line_ref:"L"};
+  const bill={id:"b",kind:"sale",state:"posted",party_id:"S",sku_id:"pan",movement_id:"m",gross:4400,tax:400,quantity:2,price:2000};
+  const row={order,move,linked:[bill],recover:[],imported:[]};
+  const [sale]=voucherAmounts(row);
+  assert.equal(sale.source,"매출");
+  assert.equal(sale.supply,4000);
+  assert.equal(sale.entry,bill);
+  const imported={...bill,movement_id:null,balju_order:"SO",balju_line:"L",state:"draft"};
+  const preview=(entry,overrides={})=>voucherAmounts({...row,linked:[],imported:[entry],...overrides})[0];
+  assert.equal(preview(imported).source,"발주모아 매출");
+  assert.equal(preview(imported).entry,imported);
+  assert.equal(preview(imported,{move:{...move,line_ref:"different"}}).entry,undefined);
+  for(const other of [{sku_id:"lid"},{party_id:"X"},{balju_order:"Z"},{balju_line:"Z"},{reversal_id:"v"},{state:"discarded"}]){
+    assert.equal(preview({...imported,...other}).entry,undefined);
+  }
+  assert.equal(preview(imported,{order:{...order,component_line:"L"}}).entry,undefined);
+  const credit={...bill,id:"c",kind:"sale_return",movement_id:"r",quantity:1,gross:2200,tax:200};
+  const recovered={...row,move:{...move,operation:"return",action_id:"r"},linked:[credit],recover:[bill]};
+  assert.deepEqual(voucherAmounts(recovered).map(a=>[a.source,a.supply]),[["반입",2000],["원매출",4000]]);
+  assert.equal(voucherAmounts({...row,linked:[credit]})[0].entry,undefined);
+  assert.equal(voucherAmounts({...row,linked:[]}).length,0);
+  console.log("PASS picker keeps recoveries distinct from original sales and hides ambiguous or component-level import amounts");
+}
 
 {
   const row=(index,n,qty,free)=>({index,order:{party:"동일업체",line_ref:"SB-"+n},partyCode:"S"+n,stock:{name:"팬 "+n},

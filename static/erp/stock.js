@@ -177,6 +177,29 @@ export function sortVoucherReview(rows,choice){
   return [...rows].sort((a,b)=>direction==="asc"?compare(a,b):compare(b,a));
 }
 
+// Show stored amounts for a single movement, never allocate a kit price to its parts.
+export function voucherAmounts({order,move,linked,imported,recover}){
+  const sale=move.operation==="ship";
+  const rows=[];
+  function add(source,entry,match){
+    if(!match||!order.id||order.id!==move.reservation_id||!order.party_id||order.party_id!==move.party_id||
+        !order.line_ref||order.line_ref!==move.line_ref||!move.action_id||
+        !move.sku_id||entry.party_id!==move.party_id||entry.sku_id!==move.sku_id||
+        entry.reversal_id||!["posted","draft"].includes(entry.state)||
+        ![entry.price,entry.tax,entry.gross,entry.quantity].every(Number.isSafeInteger)){
+      rows.push({source});
+      return;
+    }
+    rows.push({source,entry,supply:entry.gross-entry.tax});
+  }
+  for(const e of linked)add(sale?"매출":"반입",e,
+    e.movement_id===move.action_id&&e.kind===(sale?"sale":"sale_return"));
+  for(const e of imported)add("발주모아 매출",e,sale&&!order.component_line&&e.kind==="sale"&&
+    order.balju_order&&e.balju_order===order.balju_order&&e.balju_line===order.line_ref);
+  for(const e of recover)add("원매출",e,!sale&&e.kind==="sale"&&e.state==="posted");
+  return rows;
+}
+
 // Build the indexes once even when the user selects the entire order book.
 export function voucherReview(db,orders){
   if(!db.permissions.includes("erp_finance_view")||!db.finance||!db.fulfilment)return null;
