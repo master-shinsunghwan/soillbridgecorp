@@ -1724,7 +1724,11 @@ async function api(data){
     location.replace("/");throw new Error("접근 권한을 확인하세요.");
   }
   const result=await res.json();
-  if(!res.ok) throw new Error(result.error||"처리 결과를 확인하세요.");
+  if(!res.ok){
+    const error=new Error(result.error||"처리 결과를 확인하세요.");
+    if(data?.op==="party_profile"&&Array.isArray(result.matchingParties))error.matchingParties=result.matchingParties;
+    throw error;
+  }
   return result;
 }
 let refreshing=false, polling=false, lastStockCheck;

@@ -2126,6 +2126,35 @@ class Inventory(unittest.TestCase):
         self.assertEqual(read(other)["contact"],empty)
         self.assertEqual(read(self.part)["revision"],1)
 
+    def test_profile_duplicate_matches_only_current_codes(self):
+        from workhub_ledger import party_info
+        def read(key):
+            with erp.connect() as db:
+                return party_info(db, {"party": key})
+        empty = read(self.part)["contact"]
+        business = "0030000901"
+        contact = dict(empty, business=business, manager="가상 담당")
+        keys = []
+        for side in ("sale", "purchase"):
+            code = uuid4().hex[:10].upper()
+            self.write("party", tradeSide=side, name="동명 업체", code=code)
+            key = str(next(p["id"] for p in self.state()["parties"] if p["code"] == code))
+            self.write("party_profile", party=key, revision=0, contact=contact, confirmBusiness=business)
+            keys.append(key)
+        def check(expected):
+            with self.assertRaises(erp.DuplicateBusiness) as conflict:
+                self.write("party_profile", party=self.part, revision=0,
+                           contact=dict(contact, business="003-00-00901"))
+            self.assertCountEqual(conflict.exception.parties, expected)
+            self.assertNotIn("가상 담당", str(conflict.exception))
+            self.assertEqual(read(self.part)["revision"], 0)
+        check(keys)
+        self.write("party_profile", party=keys[1], revision=1, contact=empty)
+        check(keys[:1])
+        self.write("party_profile", party=keys[0], revision=1, contact=empty)
+        self.write("party_profile", party=self.part, revision=0, contact=contact)
+        self.assertEqual(read(self.part)["revision"], 1)
+
     def test_party_book_memo(self):
         from workhub_ledger import party_info
         def read(key):

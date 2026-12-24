@@ -1834,6 +1834,39 @@ function copyParty(db,api,source,info,onSaved){
   modal.showModal();
 }
 
+const businessMask=value=>value.replace(/^(\d{3})(\d{2})(\d{5})$/,"$1-$2-$3");
+
+function bindBusinessFormat(input){
+  // Reject overlong pasted numbers instead of silently saving their first 12 characters.
+  input.removeAttribute("maxlength");
+  input.inputMode="numeric";
+  const hint=document.createElement("small");
+  hint.id="businessFormatError";
+  hint.setAttribute("role","alert");
+  hint.textContent="사업자번호는 10자리입니다. 예시 000-00-00000";
+  hint.hidden=true;
+  input.after(hint);
+  input.setAttribute("aria-describedby",hint.id);
+  input.oninput=()=>{
+    hint.hidden=true;
+    input.removeAttribute("aria-invalid");
+  };
+  function validate(){
+    const value=businessMask(input.value.trim());
+    if(value&&!/^\d{3}-\d{2}-\d{5}$/.test(value)){
+      hint.hidden=false;
+      input.setAttribute("aria-invalid","true");
+      return false;
+    }
+    input.value=value;
+    hint.hidden=true;
+    input.removeAttribute("aria-invalid");
+    return true;
+  }
+  input.onblur=validate;
+  return validate;
+}
+
 export function partyInfo(db,api,initial,refresh){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
@@ -1846,7 +1879,14 @@ export function partyInfo(db,api,initial,refresh){
       ${opts(db.parties.map(p=>[p.id,partyLabel(p)]),initial)}</select></label>
     <p class="partyDue" hidden></p><div class="profileFields"></div>
     <small class="partyStamp"></small>
-    <label class="sameBusiness" hidden><input type="checkbox" name="confirm">동일 사업자번호를 별도 거래처 코드로 등록합니다.</label>
+    <div class="businessMatch" hidden>
+      <strong>동일 사업자번호 등록 내역</strong>
+      <select name="matchingParty" aria-label="같은 사업자번호의 거래처"></select>
+      <button type="button" data-lookup>정보 확인</button>
+      <button type="button" data-reenter>다시 입력</button>
+      <div data-match-info aria-live="polite"></div>
+      <label class="sameBusiness"><input type="checkbox" name="confirm">동일 사업자번호를 별도 거래처 코드로 등록합니다.</label>
+    </div>
     <div role="status"></div>
     <div class="buttons"><button type="button" data-close>닫기</button>
       ${mayEdit?'<button type="button" data-copy hidden>거래처 복사</button><button type="button" data-edit hidden>정보 수정</button><button type="submit" class="primary" hidden>저장</button>':""}
@@ -1855,14 +1895,49 @@ export function partyInfo(db,api,initial,refresh){
   const form=modal.querySelector("form"),f=form.elements,pick=f.party,body=form.querySelector(".profileFields");
   const status=form.querySelector("[role=status]"),balances=form.querySelector(".partyDue"),stamp=form.querySelector(".partyStamp");
   const close=form.querySelector("[data-close]"),edit=form.querySelector("[data-edit]"),save=form.querySelector("[type=submit]");
-  const warning=f.confirm.parentElement;
+  const warning=form.querySelector(".businessMatch"),match=f.matchingParty;
+  const details=warning.querySelector("[data-match-info]"),lookup=warning.querySelector("[data-lookup]");
+  const reenter=warning.querySelector("[data-reenter]");
   const copy=form.querySelector("[data-copy]");
-  let info,editing=false,writing=false,request,serial=0;
+  let info,editing=false,writing=false,request,serial=0,lookupSerial=0,validateBusiness;
+  function resetMatch(){
+    lookupSerial++;
+    details.textContent="";
+    match.replaceChildren();
+    warning.hidden=true;
+    f.confirm.checked=false;
+  }
+  match.onchange=()=>{lookupSerial++;details.textContent="";};
+  reenter.onclick=()=>{
+    if(writing||!editing)return;
+    resetMatch();
+    status.textContent="";
+    f.business.value="";
+    f.business.focus();
+  };
+  lookup.onclick=async()=>{
+    if(writing||!editing||!match.value)return;
+    const n=++lookupSerial;
+    details.textContent="기존 거래처를 확인하고 있습니다.";
+    try{
+      const {contact}=await api({op:"party_info",actor:db.actor,party:match.value});
+      if(n!==lookupSerial||!modal.open)return;
+      if(contact.business!==f.business.value.trim().replaceAll("-","")){
+        resetMatch();
+        status.textContent="거래처 정보가 변경되었습니다. 사업자번호를 확인하고 다시 저장하세요.";
+        f.business.focus();
+        return;
+      }
+      details.textContent=contactFields.filter(([key])=>["ceo","industry","sector","address","workplace"].includes(key)&&contact[key])
+        .map(([key,label])=>label+" "+contact[key]).join(" · ")||"등록된 대표자·업태·종목·주소·사업장이 없습니다.";
+    }catch(err){
+      if(n===lookupSerial&&modal.open)details.textContent=err.message;
+    }
+  };
   function show(editingNow){
     editing=editingNow;
     status.textContent="";
-    warning.hidden=true;
-    f.confirm.checked=false;
+    resetMatch();
     pick.disabled=editing;
     close.textContent=editing?"수정 취소":"닫기";
     balances.hidden=!info;
@@ -1877,7 +1952,7 @@ export function partyInfo(db,api,initial,refresh){
     balances.textContent="외상미수금 "+money(info.ar)+"원　 ·　 외상미지급금 "+money(info.ap)+"원";
     body.innerHTML=contactFields.map(([key,label,max,type])=>{
       let value=info.contact[key];
-      if(key==="business"&&value)value=value.replace(/^(\d{3})(\d{2})(\d{5})$/,"$1-$2-$3");
+      if(key==="business"&&value)value=businessMask(value);
       return `<label class="${max===180?"wide":""}">${label}
         <input name="${key}" type="${type||"text"}" maxlength="${max}" value="${esc(value)}"
           placeholder="${editing?(key==="business"?"000-00-00000":"선택 입력"):"—"}" ${editing?"":"readonly"}></label>`;
@@ -1912,6 +1987,9 @@ export function partyInfo(db,api,initial,refresh){
       (info.revision?historyTime(info.created_at)+" (한국) · 수정자 #"+info.actor+" · "+info.revision+"차":"등록된 상세 정보가 없습니다.");
     if(editing){
       request=requestKey();
+      validateBusiness=bindBusinessFormat(f.business);
+      f.ceo.enterKeyHint="next";
+      f.ceo.title="Enter로 주소 이동";
       f.business.focus();
     }
   }
@@ -1939,9 +2017,16 @@ export function partyInfo(db,api,initial,refresh){
     refresh("거래처 복사 완료");
   });
   if(edit)edit.onclick=()=>show(true);
+  form.onkeydown=e=>{
+    if(!editing||writing||e.key!=="Enter"||e.isComposing||e.keyCode===229)return;
+    if(e.target===f.address&&e.repeat){e.preventDefault();return;}
+    if(e.target!==f.ceo)return;
+    e.preventDefault();
+    if(!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey)f.address.focus();
+  };
   form.oninput=e=>{
     if(!editing)return;
-    if(e.target===f.business){warning.hidden=true;f.confirm.checked=false;}
+    if(e.target===f.business)resetMatch();
     status.textContent="";
   };
   close.onclick=()=>editing?show(false):modal.close();
@@ -1950,11 +2035,14 @@ export function partyInfo(db,api,initial,refresh){
   form.onsubmit=async e=>{
     e.preventDefault();
     if(!mayEdit||!editing||writing||!info)return;
+    if(!validateBusiness()){f.business.focus();return;}
     const contact=Object.fromEntries(contactFields.map(([key])=>[key,f[key].value.trim()]));
     const confirmBusiness=f.confirm.checked?contact.business.replaceAll("-",""):"";
     const assignment=f.grade?{grade:Number(f.grade.value)}:{};
     if(f.grade)f.grade.disabled=true;
     f.bookMemo.readOnly=true;
+    lookupSerial++;
+    reenter.disabled=match.disabled=lookup.disabled=true;
     writing=save.disabled=close.disabled=f.confirm.disabled=true;
     for(const [key] of contactFields)f[key].readOnly=true;
     try{
@@ -1969,12 +2057,18 @@ export function partyInfo(db,api,initial,refresh){
       if(f.grade)f.grade.disabled=false;
       f.bookMemo.readOnly=false;
       status.textContent=err.message;
-      if(err.message.includes("동일한 사업자번호")){
+      if(err.matchingParties||err.message.includes("동일한 사업자번호")){
+        resetMatch();
+        const ids=new Set(err.matchingParties);
+        for(const p of db.parties)if(ids.has(p.id))match.add(new Option(partyLabel(p),p.id));
+        match.hidden=lookup.hidden=!match.length;
+        if(!match.length)details.textContent="새로고침 후 거래처 목록을 확인하세요.";
         warning.hidden=false;
         warning.scrollIntoView({block:"nearest"});
       }
       for(const [key] of contactFields)f[key].readOnly=false;
     }finally{
+      reenter.disabled=match.disabled=lookup.disabled=false;
       writing=save.disabled=close.disabled=f.confirm.disabled=false;
     }
   };

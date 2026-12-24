@@ -44,6 +44,12 @@ class Invalid(ValueError):
     pass
 
 
+class DuplicateBusiness(Invalid):
+    def __init__(self, parties):
+        super().__init__("동일한 사업자번호가 다른 거래처에 있습니다. 별도 코드 등록 여부를 확인하세요.")
+        self.parties = parties
+
+
 def enabled():
     return bool(os.getenv("WORKHUB_ERP_DSN", "").strip())
 
@@ -625,6 +631,8 @@ def handle(handler, user, post=False):
                           name=user.get("display_name") or user["username"])
         handler.send_bytes(json.dumps(result, default=str, ensure_ascii=False).encode(),
                            "application/json; charset=utf-8")
+    except DuplicateBusiness as exc:
+        handler.send_json({"error": str(exc), "matchingParties": exc.parties}, 409)
     except Invalid as exc:
         handler.send_json({"error": str(exc)}, 409)
     except (ValueError, TypeError, RecursionError):

@@ -3,7 +3,7 @@ import re
 from decimal import Decimal
 from datetime import date, datetime
 
-from workhub_erp import Invalid, KST, get, ident, number, text
+from workhub_erp import DuplicateBusiness, Invalid, KST, get, ident, number, text
 from workhub_closing import ACTIVE as ACTIVE_CLOSINGS, check_date, check_links
 
 TARGET = {"receipt": "sale", "payment": "purchase",
@@ -394,12 +394,12 @@ def save_party_profile(db, actor, uid, data):
         raise Invalid("변경한 내용이 없습니다.")
     business = contact["business"]
     if business and business != current["contact"]["business"] and data.get("confirmBusiness") != business:
-        other = db.execute("""SELECT 1 FROM (
-            SELECT DISTINCT ON (party_id) contact FROM erp.party_profile
+        matches = db.execute("""SELECT party_id FROM (
+            SELECT DISTINCT ON (party_id) party_id,contact FROM erp.party_profile
             WHERE party_id<>%s ORDER BY party_id,revision DESC
-            ) latest WHERE contact->>'business'=%s LIMIT 1""", (party, business)).fetchone()
-        if other:
-            raise Invalid("동일한 사업자번호가 다른 거래처에 있습니다. 별도 코드 등록 여부를 확인하세요.")
+            ) latest WHERE contact->>'business'=%s""", (party, business)).fetchall()
+        if matches:
+            raise DuplicateBusiness([str(row["party_id"]) for row in matches])
     db.execute("""INSERT INTO erp.party_profile(id,party_id,revision,contact) VALUES (%s,%s,%s,%s)""",
                (uid, party, revision+1, Jsonb(stored)))
     return {"saved": True}

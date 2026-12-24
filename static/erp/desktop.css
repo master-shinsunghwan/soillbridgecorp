@@ -1046,6 +1046,7 @@
 #partyInfo .profileFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;padding:12px}
 #partyInfo .profileFields:empty{display:none}
 #partyInfo .profileFields .wide{grid-column:1/-1}
+#partyInfo #businessFormatError{grid-column:2;color:var(--clay);line-height:1.5}
 #partyInfo :is(input,select){min-width:0;width:100%}
 #partyInfo textarea,#cashBookInfo textarea,#moneyFields .slipNote textarea{min-width:0;width:100%;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:6px 11px;resize:vertical;line-height:1.5}
 #moneyFields .entryBook{display:flex;align-items:center;gap:6px;margin:12px 0}
@@ -1057,13 +1058,19 @@
 @media print{#moneyFields .slipNote,#finDetail .slipNote{display:none!important}}
 #partyInfo :is(input,textarea):read-only:not([type=checkbox]),#cashBookInfo textarea:read-only{background:var(--soft)}
 #partyInfo .partyStamp{display:block;color:var(--muted);padding:0 12px 10px;line-height:1.5}
-#partyInfo .sameBusiness{display:flex;align-items:center;gap:6px;padding:6px 12px}
+#partyInfo .businessMatch{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 12px 6px;padding:10px;border:1px solid var(--control);background:var(--soft);border-radius:6px}
+#partyInfo .businessMatch :is(strong,.sameBusiness,[data-match-info]){flex-basis:100%;overflow-wrap:anywhere;line-height:1.5}
+#partyInfo .businessMatch select{flex:1 1 220px}
+#partyInfo [data-match-info]:empty{display:none}
+#partyInfo .sameBusiness{display:flex;align-items:center;gap:6px}
 #partyInfo .sameBusiness input{width:18px;height:18px;min-height:0;flex-shrink:0}
 #partyInfo [role=status]:not(:empty){padding:6px 12px;overflow-wrap:anywhere}
 #partyInfo [hidden]{display:none}
 #partyInfo .buttons{position:sticky;bottom:0;background:var(--soft);padding:10px}
 @media screen and (max-width:760px){
  #partyInfo[open]{width:100vw}
+ #partyInfo .businessMatch select{flex-basis:100%}
+ #partyInfo .businessMatch button{flex:1}
  #partyInfo .profileFields{grid-template-columns:minmax(0,1fr);gap:6px}
 }
 #entryHistory{width:min(540px,96vw)}
