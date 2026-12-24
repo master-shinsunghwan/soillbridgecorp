@@ -858,7 +858,26 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,quickSlipArrow} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,quickSlipArrow,recentPriceMove} from "../static/erp/ledger.js";
+{
+  const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
+  assert.equal(recentPriceMove(up,-1,3),2);
+  assert.equal(recentPriceMove(down,-1,3),0);
+  assert.equal(recentPriceMove(down,-1,0),-1);
+  assert.equal(recentPriceMove(enter,-1,0),-1);
+  assert.equal(recentPriceMove(enter,-1,3),0);
+  assert.equal(recentPriceMove(enter,1,3),undefined);
+  assert.equal(recentPriceMove({...enter,repeat:true},1,3),-1);
+  assert.equal(recentPriceMove(up,0,3),0);
+  assert.equal(recentPriceMove(up,1,3),0);
+  assert.equal(recentPriceMove(down,1,3),2);
+  assert.equal(recentPriceMove(down,2,3),2);
+  for(const guard of ["isComposing","defaultPrevented","altKey","metaKey","ctrlKey","shiftKey"])
+    assert.equal(recentPriceMove({...down,[guard]:true},0,3),undefined);
+  for(const key of ["Tab","Escape","ArrowLeft","ArrowRight"])
+    assert.equal(recentPriceMove({key},0,3),undefined);
+  console.log("PASS recent price arrows keep the result limit unchanged and Enter only accepts an explicit row");
+}
 {
   const fields=Object.fromEntries(["date","party","kind","sku","memo","qty","price","tax","paymentMethod","planBook","reference"]
     .map(name=>[name,{name,value:"",selectionStart:0,selectionEnd:0}]));

@@ -30,17 +30,31 @@ export function recentPriceCount(value){
   return /^[1-9]\d*$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):10;
 }
 
+// Index -1 is the result limit. Only a focused row's own button applies it.
+export function recentPriceMove(e,index,length){
+  if(!plainEntryKey(e,true))return;
+  if(e.key==="Enter"){
+    if(e.repeat)return -1;
+    if(index<0)return length?0:-1;
+    return;
+  }
+  if(e.key!=="ArrowDown"&&e.key!=="ArrowUp")return;
+  if(!length)return -1;
+  if(index<0)return e.key==="ArrowUp"?length-1:0;
+  return Math.max(0,Math.min(length-1,index+(e.key==="ArrowUp"?-1:1)));
+}
+
 function chooseRecentPrice(rows,product,form,actor,rememberTerms){
   if(!rows.length||document.getElementById("recentPrice"))return;
   const modal=document.createElement("dialog");
   modal.id="recentPrice";
   modal.setAttribute("aria-label","최근 거래 단가");
   modal.innerHTML=`<h2>최근 거래 단가</h2><p></p>
-    <section><label>최근 자료 수 <input type="number" required min="1" step="1" inputmode="numeric"></label>
+    <section><label>최근 자료 수 <input type="number" required min="1" step="1" inputmode="numeric" aria-describedby="recentPriceHelp"></label>
       <span role="status"></span></section>
     <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>세액</th><th>적용</th></tr></thead>
     <tbody></tbody></table></div>
-    <div class="buttons"><span>두 번 누르거나 적용을 누르면 수량과 단가를 가져옵니다. 이전 세액은 확인 후 선택할 수 있습니다.</span>
+    <div class="buttons"><span id="recentPriceHelp">↑ ↓로 이동 후 Enter 또는 적용을 누르면 수량과 단가를 가져옵니다. 이전 세액은 따로 선택합니다.</span>
     <button type="button" data-close>닫기</button></div>`;
   const top=rows[0],body=modal.querySelector("tbody");
   modal.querySelector("p").textContent=kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product;
@@ -82,6 +96,14 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms){
     tr.ondblclick=use.onclick=apply;
   }
   const count=modal.querySelector("input"),status=modal.querySelector("[role=status]");
+  modal.onkeydown=e=>{
+    const row=e.target.closest("tbody tr");
+    if(e.target!==count&&!row)return;
+    const index=recentPriceMove(e,row?.sectionRowIndex??-1,body.rows.length);
+    if(index===undefined)return;
+    e.preventDefault();
+    if(index>=0)body.rows[index].querySelector("button").focus();
+  };
   const key="erp.recentPriceCount."+actor;
   let saved;
   try{saved=localStorage.getItem(key);}catch{}

@@ -360,7 +360,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #recentPrice thead{display:table-header-group}
 #recentPrice :is(th,td){white-space:normal;overflow-wrap:anywhere;text-align:left}
 #recentPrice :is(th,td):nth-child(n+3){text-align:right}
-#recentPrice tbody tr:hover{background:var(--selected)}
+#recentPrice tbody tr:hover,#recentPrice tbody tr:focus-within td{background:var(--selected)}
+#recentPrice tbody tr:focus-within td:first-child{box-shadow:inset 3px 0 var(--green)}
 #recentPrice .buttons span{flex:1;color:var(--muted);font-size:13px;line-height:1.5}
 @media screen and (max-width:760px){
  #recentPrice[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:none;border-radius:0}
