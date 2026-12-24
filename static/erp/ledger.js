@@ -138,6 +138,70 @@ export function tradeWeekday(day){
   if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==day)return "";
   return "일월화수목금토"[date.getUTCDay()]+"요일";
 }
+
+// Relative dates use the open slip, even when it belongs to an earlier month.
+export function slipDateDigits(value,base){
+  const text=value.trim();
+  let [year,month,day]=tradeWeekday(base)?base.split("-"):[];
+  if(/^\d{1,2}$/.test(text))day=text;
+  else if(/^\d{4}$/.test(text)){
+    if(Number(text)>=1900)year=text;
+    else [month,day]=[text.slice(0,2),text.slice(2)];
+  }else if(/^(?:\d{6}|\d{8})$/.test(text)){
+    [year,month,day]=[text.slice(0,-4),text.slice(-4,-2),text.slice(-2)];
+  }else if(/^\d{1,2}[-/]\d{1,2}$/.test(text)){
+    [month,day]=text.split(/[-/]/);
+  }else if(/^(?:\d{2}|\d{4})([-/])\d{1,2}\1\d{1,2}$/.test(text)){
+    [year,month,day]=text.split(/[-/]/);
+  }else return "";
+  if(!year||!month||!day)return "";
+  const date=[year.length===2?"20"+year:year,month.padStart(2,"0"),day.padStart(2,"0")].join("-");
+  return tradeWeekday(date)?date:"";
+}
+
+function editSlipDate(date,review){
+  if($("slipDateDigits")||date.disabled||date.readOnly)return;
+  const base=date.value,modal=document.createElement("dialog");
+  modal.id="slipDateDigits";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-labelledby","slipDateTitle");
+  modal.innerHTML=`<h2 id="slipDateTitle">거래일 숫자 입력</h2>
+    <form><div class="amountBody">
+      <p>기준일　${esc(base||"전체 날짜를 입력하세요")}</p>
+      <label>날짜<input inputmode="numeric" autocomplete="off" required placeholder="일 또는 월일" aria-describedby="dateExamples dateResult"></label>
+      <small id="dateExamples">7은 기준월 7일, 1202는 12월 2일입니다.<br>연도까지 입력하려면 241202 또는 20241202처럼 적으세요.</small>
+      <p role="status" id="dateResult"></p></div>
+      <div class="buttons"><button type="button" data-close>취소</button><button class="primary" type="submit" disabled>거래일 적용</button></div>
+    </form>`;
+  const editor=modal.querySelector("form"),input=editor.querySelector("input");
+  const apply=editor.querySelector("[type=submit]"),status=editor.querySelector("[role=status]");
+  function preview(){
+    const candidate=slipDateDigits(input.value,base);
+    const min=date.min>"1900-01-02"?date.min:"1900-01-02";
+    const message=!candidate?"올바른 날짜를 입력하세요.":candidate<min?min+" 이후 날짜를 선택하세요.":
+      candidate>date.max?"오늘 이후 날짜는 사용할 수 없습니다.":review(candidate);
+    apply.disabled=!!message;
+    status.textContent=!input.value?"":message||candidate+" "+tradeWeekday(candidate);
+    status.classList.toggle("invalid",!!message);
+    return message?"":candidate;
+  }
+  input.oninput=preview;
+  editor.onsubmit=e=>{
+    e.preventDefault();
+    const candidate=preview();
+    if(!candidate||!date.isConnected||date.disabled||date.readOnly||date.value!==base)return;
+    if(candidate!==base){
+      date.value=candidate;
+      date.dispatchEvent(new Event("input",{bubbles:true}));
+      date.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    modal.close();
+  };
+  editor.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>{modal.remove();date.focus();};
+  document.body.append(modal);
+  modal.showModal();input.focus();
+}
 // Draft returns consume room on the original trade, never physical stock.
 export function returnAllocations(entries){
   const byOriginal=new Map();
@@ -5283,7 +5347,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const kindOptions=quickChoices.length?quickChoices.map(k=>[k,tradeNumber(k)+". "+kinds[k]]):
         choices.map(k=>[k,kinds[k]]);
       const kindField='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select></label>';
-      html=date+(bookFirst?"":kindField);
+      const dateInput=direct||quickPayment?
+        '<div class="slipDateEntry"><button type="button" data-date-digits aria-label="거래일 숫자 입력" aria-haspopup="dialog" title="거래일 숫자 입력">숫자</button>'+date+'</div>':date;
+      html=dateInput+(bookFirst?"":kindField);
       if(shipment||recoveries.length)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
         periodReviewFields;
@@ -5513,6 +5579,16 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||(Boolean(source)&&op==="add"));
+    const digits=form.querySelector("[data-date-digits]");
+    if(digits){
+      const f=form.elements;
+      f.date.autofocus=true;
+      digits.onclick=()=>{
+        if(writing)return;
+        editSlipDate(f.date,day=>tradeDateReview(db.finance.closedPeriods,
+          payload.party??f.party?.value,f.kind.value,day,f.date.min).warning);
+      };
+    }
     if(draft&&(manual||quickDay)){
       form.elements.date.title+=" · Enter로 다음 칸 이동";
       if(quickDay)form.elements.reference.title="Enter로 초안 저장 버튼으로 이동";

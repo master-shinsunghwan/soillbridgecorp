@@ -709,7 +709,21 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickSlipStep} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickSlipStep,slipDateDigits} from "../static/erp/ledger.js";
+{
+  const base="2024-11-30";
+  for(const [text,date] of [["7","2024-11-07"],["09","2024-11-09"],["0229","2024-02-29"],
+        ["2025","2025-11-30"],["1/2","2024-01-02"],["12-30","2024-12-30"],
+        ["2022/2/3","2022-02-03"],["24-1-1","2024-01-01"],[" 240229 ","2024-02-29"],
+        ["20230228","2023-02-28"]])assert.equal(slipDateDigits(text,base),date,text);
+  for(const text of ["","0","31","0200","0231","32","13/1","1-32","240230","20231131","2024/11-2",
+    "2024-02","12 31","a3","11/22/33","12345","202402291","1.2","1e2","00000000"])
+    assert.equal(slipDateDigits(text,base),"",text);
+  assert.equal(slipDateDigits("2023","2024-02-29"),"");
+  assert.equal(slipDateDigits("0229",""),"");
+  assert.equal(slipDateDigits("20240229",""),"2024-02-29");
+  console.log("PASS slip date shorthand uses the selected year and month and never rolls a missing date forward");
+}
 {
   const key={key:"Enter"};
   const fields=names=>Object.fromEntries(names.split(" ").map(name=>[name,{name}]));

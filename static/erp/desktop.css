@@ -1263,11 +1263,14 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .totalCheck [role=status]:not(:empty){margin-top:6px;line-height:1.5;font-weight:600}
 #moneyFields .totalCheck:is([data-state=invalid],[data-state=mismatch],[data-state=incomplete]) :is([role=status],summary span){color:var(--clay)}
 #moneyFields .totalCheck[data-state=match] :is([role=status],summary span){color:var(--green)}
-:is(#manualAmounts,#dueDraft){width:min(440px,96vw)}
-:is(#manualAmounts,#dueDraft) .amountBody{padding:16px;line-height:1.6;overflow-wrap:anywhere}
-:is(#manualAmounts,#dueDraft) .amountBody p{margin:0 0 8px}
-:is(#manualAmounts,#dueDraft) .amountBody label{display:grid;grid-template-columns:108px minmax(0,1fr);align-items:center;margin:12px 0}
-:is(#manualAmounts,#dueDraft) :is(input,select){min-width:0;width:100%}
+:is(#manualAmounts,#dueDraft,#slipDateDigits){width:min(440px,96vw)}
+:is(#manualAmounts,#dueDraft,#slipDateDigits) .amountBody{padding:16px;line-height:1.6;overflow-wrap:anywhere}
+:is(#manualAmounts,#dueDraft,#slipDateDigits) .amountBody p{margin:0 0 8px}
+:is(#manualAmounts,#dueDraft,#slipDateDigits) .amountBody label{display:grid;grid-template-columns:108px minmax(0,1fr);align-items:center;margin:12px 0}
+:is(#manualAmounts,#dueDraft,#slipDateDigits) :is(input,select){min-width:0;width:100%}
+#slipDateDigits #dateResult{background:var(--selected);color:var(--green);margin:12px 0 0;padding:10px;font-weight:600}
+#slipDateDigits #dateResult.invalid{background:var(--soft);color:var(--clay)}
+#slipDateDigits #dateResult:empty{display:none}
 #dueDraft [role=alert]{color:var(--clay);font-weight:500}
 #dueDraft form{overflow:auto}
 #setDuePlan{margin-top:5px}
@@ -1276,9 +1279,15 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #manualAmounts section{margin:12px 0;background:var(--selected);padding:12px;color:var(--green);font-variant-numeric:tabular-nums}
 #manualAmounts b{font-size:17px}
 #manualAmounts small{color:var(--muted)}
-#moneyFields .entryBook{display:flex;align-items:center;gap:6px;margin:12px 0}
-#moneyFields .entryBook label{margin:0;flex:1;min-width:0}
-#moneyFields .entryBook button{flex:none;padding-inline:10px}
+#moneyFields :is(.entryBook,.slipDateEntry){display:flex;align-items:center;gap:6px;margin:12px 0}
+#moneyFields :is(.entryBook,.slipDateEntry) label{margin:0;flex:1;min-width:0}
+#moneyFields :is(.entryBook,.slipDateEntry) button{flex:none;padding-inline:10px}
+#moneyFields .slipDateEntry button{order:1}
+#moneyFields .slipDateEntry input{min-width:0;width:100%}
+@media screen and (max-width:390px){
+ #moneyFields .slipDateEntry label{grid-template-columns:1fr;gap:4px}
+ #moneyFields .slipDateEntry{align-items:end}
+}
 #moneyFields .entryBook[hidden]{display:none}
 #moneyFields :is(.paymentPlan,.planReview){padding:9px 0;margin:10px 0;border-block:1px solid var(--line)}
 #moneyFields :is(.paymentPlan,.planReview) label{margin:4px 0}
