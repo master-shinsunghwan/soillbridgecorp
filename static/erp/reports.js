@@ -494,11 +494,13 @@ function statementSheet(sale,sku,returns,revision){
   let subtotal=0n,tax=0n;
   const lines=saved?.lines||[sale,...returns.sort((a,b)=>a.price_order-b.price_order)];
   const rows=lines.map(e=>{
-    const sign=e.kind==="sale"?1:-1, base=sign*(e.gross-e.tax);
+    // Do not display a negative zero on returns with no tax.
+    const signed=value=>Number(value)===0?0:(e.kind==="sale"?1:-1)*value;
+    const base=signed(e.gross-e.tax),vat=signed(e.tax);
     subtotal+=BigInt(base);
-    tax+=BigInt(sign*e.tax);
-    return [e.trade_date,e.reference,sign===1?"매출":"반품",product?.name?[product.name,product.unit].filter(Boolean).join(" · "):e.memo,
-      sign*e.quantity,e.price,base,sign*e.tax,sign*e.gross];
+    tax+=BigInt(vat);
+    return [e.trade_date,e.reference,e.kind==="sale"?"매출":"반품",product?.name?[product.name,product.unit].filter(Boolean).join(" · "):e.memo,
+      signed(e.quantity),e.price,base,vat,signed(e.gross)];
   });
   const codes=new Map(rows.map(row=>[row,product?.code]));
   // Preserve row identity through sorting and grouping, even when a name contains a middle dot.
@@ -673,6 +675,73 @@ export function registerColumnMatch({sale,sheet,last},fields){
     exact(sheet.tax,fields.vat)&&exact(sale.remaining,fields.due);
 }
 
+// Use the sheet's own item code, including for a canceled, archived sale.
+// Earlier archives may have no code. Never mix in today's product master.
+export function statementLookupLines(sheet){
+  return sheet.rows.map(row=>[row[0],row[1],row[2],sheet.codes.get(row)||"—",...row.slice(3)]);
+}
+
+function issueListFocus(modal,body,footer,query){
+  const panel=document.createElement("div"),small=matchMedia("(max-width:760px)");
+  panel.className="issueLines";
+  panel.setAttribute("role","region");
+  panel.setAttribute("aria-label","선택 명세서 품목 상세");
+  panel.setAttribute("aria-live","polite");
+  const labels=["거래일","전표번호","구분","품목코드","품목명","수량","단가","공급가액","세액","합계"];
+  let current;
+  function place(){
+    if(!current)return;
+    if(small.matches)current.lastElementChild.append(panel);
+    else footer.before(panel);
+  }
+  function select(row,{sale,sheet}){
+    if(!row||row===current)return;
+    current?.classList.remove("issueSelected");
+    current=row;
+    row.classList.add("issueSelected");
+    panel.replaceChildren();
+    const title=sheet.canceled?"취소 · 보관본 "+sheet.revision+"차":"품목 상세";
+    add(panel,"strong",sale.reference+" · "+title);
+    const grid=add(panel,"div");
+    grid.className="issueGrid";
+    for(const label of labels)add(grid,"b",label);
+    for(const values of statementLookupLines(sheet)){
+      const item=add(grid,"div");
+      values.forEach((v,i)=>{
+        const value=add(item,"span",v==null?"—":i>=5?fmt(v):v);
+        value.dataset.label=labels[i];
+      });
+    }
+    place();
+    panel.scrollTop=0;
+  }
+  function step(event,button){
+    if(!button||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.isComposing||event.keyCode===229)return;
+    event.preventDefault();
+    button.focus();
+  }
+  query.onkeydown=e=>{if(e.key==="ArrowDown")step(e,body.querySelector("button"));};
+  small.addEventListener("change",place);
+  modal.addEventListener("close",()=>small.removeEventListener("change",place),{once:true});
+  return {
+    clear(){current=null;panel.remove();},
+    attach(row,detail,record){
+      const focus=()=>select(row,record);
+      detail.onfocus=focus;
+      detail.setAttribute("aria-haspopup","dialog");
+      detail.onkeydown=e=>{
+        if(e.key==="ArrowDown")step(e,row.nextElementSibling?.querySelector("button"));
+        if(e.key==="ArrowUp")step(e,row.previousElementSibling?.querySelector("button")||query);
+      };
+      row.onclick=focus;
+      row.ondblclick=e=>{
+        if(!small.matches&&!e.target.closest("button"))detail.click();
+      };
+      if(!current)focus();
+    }
+  };
+}
+
 export function statementRegister(db,view,api,refresh,ledgerRows=null,originHistory=null){
   // An ERP statement already has a source sale. A manual slip can look up
   // its history, but must never import it as a second sale or issue a revision.
@@ -730,12 +799,13 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     if(f.party.value!==view.scope)return;
     f.party.disabled=true;
     modal.querySelector("h2").textContent="매출처 거래명세서 내역";
-    modal.querySelector("section p").textContent="전표번호를 누르면 원매출과 보관본을 확인할 수 있습니다. 이미 장부에 기록된 거래로, 지금 입력 중인 전표에 추가되지 않습니다.";
+    modal.querySelector("section p").textContent="행을 선택하면 품목 상세가 표시됩니다. 전표번호로 원매출과 보관본을 확인하세요. 이미 장부에 기록된 거래는 다시 추가하지 않습니다.";
   }else if(ledgerRows){
     modal.querySelector("h2").textContent="거래처원장 · 조회 매출 명세서";
     modal.querySelector("section p").textContent="원장에서 조회한 매출만 표시합니다. 기간 밖의 확정 반입도 포함됩니다. 보관 상태를 확인하고 건별 또는 합산해 미리보세요. 실제 발송은 하지 않습니다.";
     f.party.disabled=true;
   }
+  const focus=lookup?issueListFocus(modal,body,footer,f.query):null;
   let shown=[],chosen=new Set(),all,print,groupPrint,registerPrint,billPrint,excel,busy=false;
   function tick(){
     const available=shown.filter(r=>!r.sheet.canceled);
@@ -823,6 +893,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       });
     }
     chosen.clear();
+    focus?.clear();
     body.replaceChildren();
     for(const r of shown){
       const {sale,sheet,last,state}=r;
@@ -850,6 +921,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       }
       cell(state);
       cell(last?last.revision+"차 · "+(archiveStamp(last)||"보관일 미상"):"—");
+      focus?.attach(row,detail,r);
     }
     tick();
     if(invalid)summary.textContent="시작일과 종료일을 확인하세요.";

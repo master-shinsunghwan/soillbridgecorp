@@ -1287,7 +1287,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
-import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,statementLookupLines,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
 import {statementPrintOptions,journalArchive} from "../static/erp/reports.js";
 {
   assert.deepEqual(statementPrintOptions(null),{copies:"buyer",amounts:true,total:true});
@@ -2017,6 +2017,15 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   const [rev,active]=register(first,{sale_id:"two",revision:1,document:{...document,lines:[entries.at(-1)]}});
   assert.equal(rev.state,"취소 · 보관본");
   assert.equal(rev.sheet.canceled,true);
+  assert.equal(statementLookupLines(rev.sheet)[0][3],"—");
+  const visibleLines=statementLookupLines(active.sheet);
+  assert.deepEqual(visibleLines.map(row=>row.slice(1,4)),[["A1","매출","SKU1"],["RET","반품","SKU1"]]);
+  assert.deepEqual(visibleLines[1].slice(5),[-1,undefined,-200,-20,-220]);
+  assert.equal(visibleLines.reduce((total,line)=>total+line[9],0),880);
+  const zeroVat=statementRegisterRows({entries:[sale,{...returned,tax:0}],products,revisions:[]})[0];
+  assert.equal(zeroVat.sheet.rows[1][7],0);
+  assert.equal(statementLookupLines(zeroVat.sheet)[1][8],0);
+  console.log("PASS focused statement lines preserve archived codes and negative return quantities and amounts");
   assert.equal(rev.sheet.tax,100n);
   assert.equal(active.state,"보관 후 변경");
   assert.equal(active.sheet.subtotal,800n);
