@@ -30,7 +30,7 @@ export function recentPriceCount(value){
   return /^[1-9]\d*$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):10;
 }
 
-function chooseRecentPrice(rows,product,form,actor){
+function chooseRecentPrice(rows,product,form,actor,rememberTerms){
   if(!rows.length||document.getElementById("recentPrice"))return;
   const modal=document.createElement("dialog");
   modal.id="recentPrice";
@@ -62,6 +62,7 @@ function chooseRecentPrice(rows,product,form,actor){
         }))return;
       f.qty.value=source.quantity;
       f.price.value=source.price;
+      rememberTerms(true);
       f.tax.value="";
       f.tax.placeholder="이번 세액 입력 · 면세는 0";
       modal.close();
@@ -405,6 +406,17 @@ export function gradeReference(db,{party_id,sku_id,kind},allowQuantityOnly=false
 export function privateQuote(items,scope){
   if(!scope.sku_id||!scope.party_id||!trades.includes(scope.kind))return null;
   return items?.find(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
+}
+
+// Only values explicitly taken from a price lookup belong to its original scope.
+// Stop tracking each field independently as soon as the operator overrides it.
+export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
+  if(!applied)return {keep:null};
+  const resetQty=applied.qty!=null&&applied.qty===qty;
+  const resetPrice=applied.price!=null&&applied.price===price;
+  if(!resetQty&&!resetPrice)return {keep:null};
+  if(kind!==applied.kind||party!==applied.party||sku!==applied.sku)return {keep:null,resetQty,resetPrice};
+  return {keep:{kind,party,sku,qty:resetQty?qty:null,price:resetPrice?price:null}};
 }
 
 export function privateBatchQuotes(finance,party,side,existing=new Set()){
@@ -3020,7 +3032,7 @@ export function manualBatchRoom(rows,current){
   return {existing,replace:blank,limit:10-rows.length+Number(blank)};
 }
 
-function manualItemEditor(form,products,payload,db){
+function manualItemEditor(form,products,payload,db,terms){
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const bulk=$("bulkManualItems");
   const save=$("moneySubmit"),repeat=form.querySelector("[data-continue-entry]");
@@ -3036,6 +3048,7 @@ function manualItemEditor(form,products,payload,db){
       line.warehouse=f.manualStock.selectedOptions[0].text;
     }
     if(payload.privateBasis)line.privateBasis=payload.privateBasis;
+    if(terms.current)line.appliedTerms=terms.current;
     return line;
   };
   const valid=row=>row.sku&&row.memo.trim()&&!row.memo.startsWith("?")&&/^\d{1,8}$/.test(row.qty)&&Number(row.qty)>0&&
@@ -3051,6 +3064,8 @@ function manualItemEditor(form,products,payload,db){
     f.tax.placeholder="이번 세액 입력 · 면세는 0";
     if(row.privateBasis)payload.privateBasis=row.privateBasis;
     else delete payload.privateBasis;
+    terms.current=row.appliedTerms||null;
+    terms.notice.hidden=true;
     $("moneyError").textContent="";
     // Rebuild the warehouse options for this SKU before restoring the row's choice.
     if(f.manualStock){
@@ -3096,7 +3111,8 @@ function manualItemEditor(form,products,payload,db){
           new Set(ids).size!==ids.length||ids.some(id=>room.existing.has(id)||!products.has(id)))return;
       const added=selected.map(({sku,qty,price,privateBasis})=>{
         const memo=itemDescription("",null,false,db.finance.products.find(p=>p.id===sku)?.name);
-        return {sku,memo,autoMemo:memo,qty,price,tax:"",...(privateBasis?{privateBasis}:{})};
+        return {sku,memo,autoMemo:memo,qty,price,tax:"",
+          ...(privateBasis?{privateBasis,appliedTerms:{sku,party,kind,qty,price}}:{})};
       });
       // Fill an empty slot in place, otherwise leave all earlier lines untouched.
       const index=room.replace?current:lines.length;
@@ -3235,7 +3251,7 @@ function manualItemEditor(form,products,payload,db){
       }
       seen.add(key);
     }
-    const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,...row})=>({
+    const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,appliedTerms,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
     delete data.manualStock;
@@ -4534,7 +4550,22 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,direct);
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db);
+    const terms={current:null,notice:null};
+    if(form.elements.costType){
+      terms.notice=document.createElement("p");
+      terms.notice.className="baljuWarning";
+      terms.notice.setAttribute("role","status");
+      terms.notice.hidden=true;
+      $("priceInfo").after(terms.notice);
+    }
+    function rememberTerms(withQuantity){
+      const f=form.elements;
+      if(!f.costType)return;
+      terms.current={kind:f.kind.value,party:f.party.value,sku:f.sku.value,
+        qty:withQuantity?f.qty.value:terms.current?.qty,price:f.price.value};
+      terms.notice.hidden=true;
+    }
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms);
     $("moneyError").textContent="";
     const findItem=$("findItem");
     function findCatalog(initialQuery=""){
@@ -4597,7 +4628,26 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           findItem.textContent=missing?"거래처 먼저 선택":"품목 찾기";
         }
         f.qty.readOnly=charge;
-        if(charge){f.sku.value="";f.qty.value="1";}
+        if(charge)f.sku.value="";
+        if(terms.current){
+          const {keep,resetQty,resetPrice}=checkAppliedTerms(terms.current,{
+            kind:f.kind.value,party:f.party.value,sku:f.sku.value,qty:f.qty.value,price:f.price.value
+          });
+          terms.current=keep;
+          if(resetQty||resetPrice){
+            if(resetQty)f.qty.value="1";
+            if(resetPrice)f.price.value="";
+            f.tax.value="";
+            if(f.manualStock)f.manualStock.value="";
+            delete payload.privateBasis;
+            const cleared=resetQty&&resetPrice?"수량을 1로 되돌리고 단가를 비웠습니다.":
+              resetQty?"수량을 1로 되돌렸습니다.":"단가를 비웠습니다.";
+            terms.notice.textContent="거래 조건이 바뀌어 "+cleared+" 세액과 재고 반영을 다시 확인하세요.";
+            terms.notice.hidden=false;
+          }
+        }
+        if(charge)f.qty.value="1";
+        if(f.tax.value!==""&&f.price.value!=="")terms.notice.hidden=true;
         if(calculate){
           calculate.hidden=charge;
           calculate.disabled=missing;
@@ -4652,6 +4702,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           f.sku.value=quote.sku_id;
           f.qty.value=quote.quantity;
           f.price.value=quote.price;
+          rememberTerms(true);
           f.tax.value="";
           f.tax.placeholder="이번 세액 입력 · 면세는 0";
           payload.privateBasis=quote.id;
@@ -4687,6 +4738,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
             const f=form.elements;
             if(withQuantity)f.qty.value=reference.qty;
             f.price.value=reference.price;
+            rememberTerms(withQuantity);
             f.tax.value="";
             f.tax.placeholder="이번 세액 입력 · 면세는 0";
             delete payload.privateBasis;
@@ -4712,13 +4764,19 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(basis){
           const use=document.createElement("button");
           use.type="button";use.textContent="이전 단가 적용";
-          use.onclick=()=>{form.elements.price.value=basis.price;form.oninput();};
+          use.onclick=()=>{
+            const f=form.elements;
+            if(f.costType&&f.price.value!==String(basis.price))f.tax.value="";
+            f.price.value=basis.price;
+            rememberTerms(false);
+            form.oninput();
+          };
           info.append(use);
           if(!source&&!shipment&&!form.elements.qty.readOnly){
             const recent=document.createElement("button");
             recent.type="button";
             recent.textContent="최근 수량·단가";
-            recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope),products.get(scope.sku_id),form,db.actor);
+            recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope),products.get(scope.sku_id),form,db.actor,rememberTerms);
             info.append(recent);
           }
         }

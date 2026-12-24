@@ -570,7 +570,23 @@ import {statementPrintOptions} from "../static/erp/reports.js";
 }
 import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
-import {voucherProducts,privateItemOrder,privateItemDefaults,privateBatchQuotes,tradedProductScope} from "../static/erp/ledger.js";
+import {voucherProducts,privateItemOrder,privateItemDefaults,privateBatchQuotes,tradedProductScope,checkAppliedTerms} from "../static/erp/ledger.js";
+{
+  const applied={kind:"sale",party:"S-1",sku:"A",qty:"3",price:"1200"};
+  const input={...applied,tax:"360",memo:"납품",manualStock:"WH"};
+  assert.deepEqual(checkAppliedTerms(applied,input),{keep:applied});
+  for(const change of [{kind:"purchase"},{party:"S-2"},{sku:"C"},{party:""},{sku:""}]){
+    assert.deepEqual(checkAppliedTerms(applied,{...input,...change}),{keep:null,resetQty:true,resetPrice:true});
+  }
+  const edited={...input,qty:"8"};
+  const {keep}=checkAppliedTerms(applied,edited);
+  assert.deepEqual(checkAppliedTerms(keep,{...edited,qty:"3",sku:"B"}),{keep:null,resetQty:false,resetPrice:true});
+  const priceEdit=checkAppliedTerms(applied,{...input,price:"2000"}).keep;
+  assert.deepEqual(checkAppliedTerms(priceEdit,{...input,party:"S-2"}),{keep:null,resetQty:true,resetPrice:false});
+  assert.deepEqual(checkAppliedTerms(applied,{...edited,price:"400"}),{keep:null});
+  assert.deepEqual(checkAppliedTerms(null,input),{keep:null});
+  console.log("PASS applied quantities and prices stay within their trade, party and SKU while manual edits survive");
+}
 {
   const item={id:"active",party_id:"s",side:"sale",sku_id:"a",active:true,quantity:2,price:1000};
   const second={...item,id:"other",sku_id:"b",quantity:3,price:600};
