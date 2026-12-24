@@ -1786,6 +1786,15 @@ export function privateItemOrder(products,brands,stock,field="code"){
   };
 }
 
+// -1 denotes the search box. Enter on a result is handled by its own button.
+export function privatePickerStep(e,index,count){
+  if(!count||!plainEntryKey(e))return;
+  if(e.key==="ArrowDown")return Math.min(index+1,count-1);
+  if(e.key==="ArrowUp")return index<0?count-1:index-1;
+  if(e.key==="Enter"&&index<0)return 0;
+  if(e.key==="/"&&index>=0)return -1;
+}
+
 function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   if(document.getElementById("privateItemBook")||(!pick&&document.querySelector("dialog[open]")))return;
   const modal=document.createElement("dialog"),write=!pick&&db.permissions.includes("erp_finance_write");
@@ -1862,16 +1871,32 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     retry.textContent="전체 품목에서 다시 찾기";
     retry.dataset.retryItems="";
     retry.onclick=()=>showAll(f.query.value.trim());
-    f.query.onkeydown=e=>{
-      if(e.key!=="Enter"||e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
-      e.preventDefault();
-      if(!e.repeat&&retry.isConnected)retry.click();
-    };
+    f.query.setAttribute("aria-keyshortcuts","ArrowDown ArrowUp Enter");
     modal.onkeydown=e=>{
       if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.code==="KeyA"){
         e.preventDefault();
         e.stopPropagation();
-        all.click();
+        if(!e.repeat&&!e.isComposing&&e.keyCode!==229)all.click();
+        return;
+      }
+      const search=e.target===f.query;
+      if(!search&&!e.target.matches("[data-private-option]"))return;
+      if(e.key==="Enter"&&search&&retry.isConnected&&plainEntryKey(e)){
+        e.preventDefault();
+        retry.click();
+        return;
+      }
+      if(!search&&(e.key==="Enter"||e.key===" ")&&!plainEntryKey(e)){
+        e.preventDefault();
+        return;
+      }
+      if(!["ArrowDown","ArrowUp","Enter","/"].includes(e.key))return;
+      const buttons=[...list.querySelectorAll("[data-private-option]")];
+      const next=privatePickerStep(e,buttons.indexOf(e.target),buttons.length);
+      if(next!==undefined){
+        e.preventDefault();
+        e.stopPropagation();
+        (next===-1?(f.query.disabled?review:f.query):buttons[next]).focus();
       }
     };
   }
@@ -1947,6 +1972,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     }
     if(stopped)status.textContent=result.length+"품목 · 개별 상태는 재사용 시에만 적용됩니다.";
     if(pick&&!multi)status.textContent=result.length+"품목 · 선택하면 품목과 수량·단가가 변경됩니다. 세액과 재고 반영을 확인하세요.";
+    if(pick&&result.length)status.textContent+="　↑↓ 이동 · Enter 선택 · / 검색";
     if(pick&&!chosenOnly&&!result.length&&f.query.value.trim()){
       status.textContent="선택할 수 있는 전용품목 중 검색 결과가 없습니다. ";
       status.append(retry);
@@ -1983,6 +2009,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         const button=document.createElement("button"),index=[...chosen.keys()].indexOf(row.sku_id);
         button.type="button";
         button.dataset.choose=row.sku_id;
+        button.dataset.privateOption=row.sku_id;
         button.setAttribute("aria-pressed",String(index>=0));
         button.setAttribute("aria-label",p.code+" "+p.name+" 선택");
         button.textContent=index>=0?`${index+1}번 선택`:"선택";
@@ -2002,6 +2029,9 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         cell("").append(button);
       }else if(pick){
         const button=document.createElement("button");
+        button.type="button";
+        button.dataset.privateOption=row.sku_id;
+        button.setAttribute("aria-label",p.code+" "+p.name+" 선택");
         button.textContent="선택";
         button.onclick=tr.ondblclick=()=>{if(modal.open){modal.close();pick(row);}};
         cell("").append(button);
@@ -2134,7 +2164,10 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   f.query.value=view.code||"";
   draw();
   modal.showModal();
-  if(pick)f.query.focus();
+  if(pick){
+    const current=!multi&&view.sku&&list.querySelector(`[data-private-option="${CSS.escape(view.sku)}"]`);
+    (current||f.query).focus();
+  }
 }
 
 // records is the same posted activity stream used for the journal, including reversal rows.
@@ -6422,7 +6455,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(picker){
           picker.hidden=!scope.party_id||form.elements.sku.disabled||
             !db.finance.privateItems?.some(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id);
-          picker.onclick=()=>privateItemBook(db,{scope:scope.party_id,side:scope.kind,showAll:findCatalog},api,refresh,applyQuote);
+          picker.onclick=()=>privateItemBook(db,{scope:scope.party_id,side:scope.kind,sku:scope.sku_id,showAll:findCatalog},api,refresh,applyQuote);
         }
         const quote=!source&&!shipment&&privateQuote(db.finance.privateItems,scope);
         if(!quote||quote.id!==payload.privateBasis||quote.quantity!==Number(number("qty"))||

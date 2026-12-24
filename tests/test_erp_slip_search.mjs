@@ -1841,7 +1841,23 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
-import {privateSlipAction,privatePriceComparison} from "../static/erp/ledger.js";
+import {privateSlipAction,privatePriceComparison,privatePickerStep} from "../static/erp/ledger.js";
+{
+  const step=(key,i=-1,n=3,event={})=>privatePickerStep({key,...event},i,n);
+  assert.equal(step("Enter"),0);
+  assert.equal(step("ArrowDown"),0);
+  assert.equal(step("ArrowUp"),2);
+  assert.equal(step("ArrowUp",0),-1);
+  assert.equal(step("ArrowDown",1),2);
+  assert.equal(step("ArrowDown",2),2);
+  assert.equal(step("/",2),-1);
+  assert.equal(step("Enter",1),undefined);
+  assert.equal(step(" ",1),undefined);
+  assert.equal(step("ArrowDown",-1,0),undefined);
+  for(const flags of [{ctrlKey:true},{altKey:true},{repeat:true},{metaKey:true},{isComposing:true},{keyCode:229}])
+    assert.equal(step("Enter",-1,2,flags),undefined);
+  console.log("PASS private picker arrows and search Enter move focus without applying a price");
+}
 import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
 {
   const lines=[{id:"a",reference:"B-1"},{id:"b",reference:"B-1-02"}];
