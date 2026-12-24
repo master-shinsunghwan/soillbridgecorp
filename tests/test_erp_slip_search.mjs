@@ -1,5 +1,22 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {productPrintSelection} from "../static/erp/desktop.js";
+{
+  const rows=[{id:7,code:"P1",name:"팬"},{id:8,code:"P1",name:"팬"},{id:9,code:"P2",name:"냄비"}];
+  const selected=new Set([7,9,10]);
+  const picker=productPrintSelection(rows,selected);
+  assert.equal(picker.size,3);
+  assert.deepEqual([...picker.checked],[7,9]);
+  assert.deepEqual(rows.filter(r=>picker.matches(r,"p1","팬")).map(r=>r.id),[7,8]);
+  assert.ok(!picker.matches({...rows[0],id:10},"P1",""));
+  picker.checked.delete(7);
+  picker.checked.add(8);
+  picker.checked.add(11);
+  assert.deepEqual([...selected],[7,9,10]);
+  picker.apply();
+  assert.deepEqual([...selected].sort((a,b)=>a-b),[8,9,10]);
+  console.log("PASS print selection stays scoped by warehouse row and does not affect other groups");
+}
 import {productBrandMatch} from "../static/erp/desktop.js";
 {
   assert.ok(productBrandMatch("무이",""));

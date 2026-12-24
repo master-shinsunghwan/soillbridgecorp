@@ -423,6 +423,12 @@
  #statementPrint tr,#statementPrint h3{break-inside:avoid}
 }
 #productPreview{width:min(1080px,96vw)}
+#productPreview:not(.choosingItems) :is([data-pick-apply],[data-pick-cancel]),
+#productPreview.choosingItems :is([data-close],[data-pick-items],button[type=submit]),
+#productPreview.choosingItems .printOptions label:has(select,input[name=title]){display:none}
+#productPreview.choosingItems{width:min(790px,96vw)}
+#productPreview.choosingItems .excludeReport{color:var(--muted)}
+#productPreview [data-pick-items]{margin-right:auto}
 #productPreview .printOptions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;padding:12px}
 #productPreview label{margin:0;grid-template-columns:94px minmax(0,1fr)}
 #productPreview section{padding:12px}
@@ -1135,6 +1141,8 @@
  html:has(#tradePreview.ledgerSummary[open]),body:has(#tradePreview.ledgerSummary[open]),#tradePreview.ledgerSummary{page:itemTall}
  html:has(#tradePreview.ledgerSummary.landscape[open]),body:has(#tradePreview.ledgerSummary.landscape[open]),#tradePreview.ledgerSummary.landscape{page:itemWide}
  html:has(#productPreview[open]),body:has(#productPreview[open]),#productPreview{page:itemTall}
+ #productPreview.choosingItems section{display:none!important}
+ #productPreview.choosingItems::before{content:"품목 선택을 적용한 후 인쇄하세요."}
  html:has(#productPreview.landscape[open]),body:has(#productPreview.landscape[open]),#productPreview.landscape{page:itemWide}
  body:has(#productPreview[open]){height:auto;overflow:visible;display:block}
  body:has(#productPreview[open])>:not(#productPreview),#productPreview :is(form,h2,tr:has(input:not(:checked)),th:first-child,td:first-child){display:none!important}

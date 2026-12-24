@@ -1135,6 +1135,23 @@ export function productPrintMatch(record,code,name){
   return norm(record.code).includes(norm(code))&&norm(record.name).includes(norm(name));
 }
 
+// The picker can narrow the current preview, never widen its print scope.
+export function productPrintSelection(rows,selected){
+  const scope=new Set(rows.map(row=>row.id));
+  const checked=new Set([...scope].filter(id=>selected.has(id)));
+  return {
+    checked,
+    matches:(row,code,name)=>scope.has(row.id)&&productPrintMatch(row,code,name),
+    get size(){return scope.size;},
+    apply(){
+      for(const id of scope){
+        if(checked.has(id))selected.add(id);
+        else selected.delete(id);
+      }
+    }
+  };
+}
+
 export function productPrint(db,records,view={}){
   if(!records.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
@@ -1153,7 +1170,9 @@ export function productPrint(db,records,view={}){
       <label>품목명 검색<input type="search" name="filterName" autocomplete="off" placeholder="품목명 일부"></label>
       <button type="button" data-clear-search>코드·품목명 초기화</button>
       <label class="excludeReport"><input name="excludeReport" type="checkbox" checked>보고서 미출력 품목 제외</label>
-    </div><div class="buttons"><button type="button" data-all>전체 선택</button><button type="button" data-none>전체 해제</button>
+    </div><div class="buttons"><button type="button" data-pick-items>품목 선택</button>
+      <button type="button" data-all>전체 선택</button><button type="button" data-none>전체 해제</button>
+      <button type="button" data-pick-cancel>선택 취소</button><button type="button" data-pick-apply class="primary">선택 적용</button>
       <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button></div></form>
     <section><h3></h3><p></p><div></div></section>`;
   document.body.append(modal);
@@ -1175,7 +1194,12 @@ export function productPrint(db,records,view={}){
   const inScope=r=>(!f.printItemType.value||typeOf(r)===f.printItemType.value)&&
     productPrintMatch(r,f.filterCode.value,f.filterName.value);
   const hiddenCodes=new Set((db.itemProfiles||[]).filter(p=>p.exclude_report).map(p=>p.code));
-  const visible=r=>inScope(r)&&(!f.excludeReport.checked||!hiddenCodes.has(r.code));
+  let picker=null;
+  const visible=r=>picker?picker.matches(r,f.filterCode.value,f.filterName.value):
+    inScope(r)&&(!f.excludeReport.checked||!hiddenCodes.has(r.code));
+  const checked=()=>picker?.checked??selected;
+  const pick=form.querySelector("[data-pick-items]");
+  const submit=form.querySelector("button[type=submit]");
   if(db.finance){
     for(const row of db.itemProfiles||[])prices.set("base:"+row.code,{price:row.purchase_price});
     const codes=new Map(db.finance.products.map(p=>[p.id,p.code]));
@@ -1186,6 +1210,12 @@ export function productPrint(db,records,view={}){
     }
   }
   function summary(){
+    if(picker){
+      body.querySelector("h3").textContent="인쇄할 품목 선택";
+      body.querySelector("p").textContent=`현재 대상 ${picker.size}건 · 검색 결과 ${records.filter(visible).length}건 · 총 선택 ${picker.checked.size}건`;
+      submit.disabled=true;
+      return;
+    }
     body.querySelector("h3").textContent=f.title.value.trim()||"품목 현황";
     const count=records.filter(r=>visible(r)&&selected.has(r.id)).length;
     const excluded=records.filter(r=>inScope(r)&&hiddenCodes.has(r.code)).length;
@@ -1197,11 +1227,12 @@ export function productPrint(db,records,view={}){
       (excluded&&f.excludeReport.checked?" · 미출력 제외 "+excluded+"건":"")+
       (f.column.value==="base"?" · 품목대장 기준 매입단가 (미등록은 공란)":
         ["purchase","sale"].includes(f.column.value)?" · 전 창고 최근 확정 단가 (세액 별도, 이력 없으면 공란)":"");
-    modal.querySelector("button[type=submit]").disabled=!count;
+    submit.disabled=!count;
+    pick.disabled=!records.some(visible);
   }
   function draw(){
-    const detail=f.format.value==="detail",key=f.column.value;
-    const scope=f.filterCode.value.trim()||f.filterName.value.trim()?"검색분":f.printItemType.value?"구분":"전체";
+    const detail=!picker&&f.format.value==="detail",key=picker?"stock":f.column.value;
+    const scope=f.filterCode.value.trim()||f.filterName.value.trim()?"검색분":picker?"대상":f.printItemType.value?"구분":"전체";
     form.querySelector("[data-all]").textContent=scope+" 선택";
     form.querySelector("[data-none]").textContent=scope+" 해제";
     modal.classList.toggle("landscape",f.orientation.value==="landscape");
@@ -1213,14 +1244,14 @@ export function productPrint(db,records,view={}){
         const amount=key==="stock"?r.actual:prices.get(key+":"+r.code)?.price;
         const cells=[r.code,r.name,r.unit,r.warehouse,...(detail?[r.safety,r.held,r.reserved,r.blocked,r.available].map(fmt):[]),
           amount==null?"":fmt(amount)];
-        return `<tr><td><input aria-label="${esc(r.name)} ${esc(r.warehouse)} 선택" type="checkbox" data-index="${i}" ${selected.has(r.id)?"checked":""}></td>`+
+        return `<tr><td><input aria-label="${esc(r.name)} ${esc(r.warehouse)} 선택" type="checkbox" data-index="${i}" ${checked().has(r.id)?"checked":""}></td>`+
           cells.map(c=>"<td>"+esc(c)+"</td>").join("")+"</tr>";
       }).join("")+"</tbody></table>";
     summary();
   }
   body.onchange=e=>{
     const id=records[Number(e.target.dataset.index)].id;
-    if(e.target.checked)selected.add(id);else selected.delete(id);
+    if(e.target.checked)checked().add(id);else checked().delete(id);
     summary();
   };
   f.title.oninput=summary;
@@ -1236,12 +1267,33 @@ export function productPrint(db,records,view={}){
   form.onchange=e=>{if(![f.title,f.filterCode,f.filterName].includes(e.target))draw();};
   form.onsubmit=e=>{
     e.preventDefault();
-    if(!records.some(r=>visible(r)&&selected.has(r.id)))return;
+    if(picker||!records.some(r=>visible(r)&&selected.has(r.id)))return;
     view.productPrintOptions={title:f.title.value.trim()||"품목 현황",column:f.column.value};
     window.print();
   };
-  form.querySelector("[data-all]").onclick=()=>{records.filter(visible).forEach(r=>selected.add(r.id));draw();};
-  form.querySelector("[data-none]").onclick=()=>{records.filter(inScope).forEach(r=>selected.delete(r.id));draw();};
+  form.querySelector("[data-all]").onclick=()=>{records.filter(visible).forEach(r=>checked().add(r.id));draw();};
+  form.querySelector("[data-none]").onclick=()=>{records.filter(picker?visible:inScope).forEach(r=>checked().delete(r.id));draw();};
+  pick.onclick=()=>{
+    picker=productPrintSelection(records.filter(visible),selected);
+    picker.previous=[f.filterCode.value,f.filterName.value];
+    f.filterCode.value=f.filterName.value="";
+    f.excludeReport.disabled=true;
+    modal.classList.add("choosingItems");
+    draw();
+    f.filterCode.focus();
+  };
+  function finishPick(apply){
+    if(apply)picker.apply();
+    [f.filterCode.value,f.filterName.value]=picker.previous;
+    picker=null;
+    f.excludeReport.disabled=false;
+    modal.classList.remove("choosingItems");
+    draw();
+    pick.focus();
+  }
+  form.querySelector("[data-pick-apply]").onclick=()=>finishPick(true);
+  form.querySelector("[data-pick-cancel]").onclick=()=>finishPick(false);
+  modal.oncancel=e=>{if(picker){e.preventDefault();finishPick(false);}};
   form.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
   draw();modal.showModal();
