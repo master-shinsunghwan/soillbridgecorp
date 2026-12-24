@@ -414,6 +414,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #statementRegister .buttons span{margin-right:auto;color:var(--green);font-weight:600}
 #statementRegister:has(.issueLines) tbody tr{cursor:pointer}
 #statementRegister tr.issueSelected td{background:var(--selected)}
+#statementRegister th:has([data-issue-sort]){padding:0}
+#statementRegister [data-issue-sort]{width:100%;min-width:0;padding:9px 7px;text-align:left;background:transparent;border:0;border-radius:0;color:inherit}
+#statementRegister [data-issue-sort]:hover,#statementRegister th[aria-sort]{background:var(--selected);color:var(--green)}
+#statementRegister th[aria-sort=ascending] button::after{content:" ↑"}
+#statementRegister th[aria-sort=descending] button::after{content:" ↓"}
 #statementRegister .issueSelected button{border-color:var(--leaf)}
 #statementRegister .issueLines{flex:none;min-width:0;max-height:24dvh;overflow:auto;border-top:1px solid var(--control);background:var(--paper);padding:8px 12px;font-size:13px}
 #statementRegister .issueLines strong{display:block;color:var(--green);overflow-wrap:anywhere;margin-bottom:6px}

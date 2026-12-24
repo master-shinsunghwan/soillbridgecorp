@@ -1287,7 +1287,23 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
-import {statementOptions,statementRegisterRows,statementLookupLines,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
+{
+  const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
+    sale:{reference,remaining:due},sheet:{subtotal,tax:0n},last:day?{saved_at:"2026-12-0"+day+"T09:00:00Z"}:null
+  }));
+  const sorted=key=>[...rows].sort(statementLookupOrder(key).compare).map(r=>r.sale.reference);
+  assert.deepEqual(sorted("number"),["B1","B2","B10"]);
+  assert.deepEqual(sorted("-gross"),["B2","B1","B10"]);
+  assert.deepEqual(sorted("due"),["B2","B10","B1"]);
+  assert.deepEqual(sorted("-due"),["B10","B2","B1"]);
+  assert.deepEqual(sorted("-saved"),["B2","B10","B1"]);
+  assert.deepEqual(sorted("saved"),["B10","B2","B1"]);
+  for(const value of ["--gross","party","constructor","S1",undefined,null]){
+    assert.deepEqual(statementLookupOrder(value),{key:"",compare:null});
+  }
+  console.log("PASS sales statement sort keys, numeric reference and amount sorting with missing values last");
+}
 import {statementPrintOptions,journalArchive} from "../static/erp/reports.js";
 {
   assert.deepEqual(statementPrintOptions(null),{copies:"buyer",amounts:true,total:true});

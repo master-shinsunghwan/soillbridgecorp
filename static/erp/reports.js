@@ -681,6 +681,71 @@ export function statementLookupLines(sheet){
   return sheet.rows.map(row=>[row[0],row[1],row[2],sheet.codes.get(row)||"—",...row.slice(3)]);
 }
 
+// The sales book is fixed in this lookup. Keep the visible column order.
+const issueSortFields=[
+  ["day",r=>r.sale.trade_date],["number",r=>r.sale.reference],null,
+  ["description",r=>r.sheet.rows[0][3]],["subtotal",r=>r.sheet.subtotal],["tax",r=>r.sheet.tax],
+  ["gross",r=>r.sheet.subtotal+r.sheet.tax],["due",r=>r.sale.remaining==null?null:BigInt(r.sale.remaining)],
+  ["state",r=>r.state],["saved",r=>archiveStamp(r.last)?Date.parse(r.last.saved_at):null]
+];
+export function statementLookupOrder(value){
+  const field=issueSortFields.find(f=>f&&(value===f[0]||value==="-"+f[0]));
+  if(!field)return {key:"",compare:null};
+  const direction=value===field[0]?1:-1,read=field[1];
+  const collate=new Intl.Collator("ko",{numeric:true}).compare;
+  return {key:value,compare:(a,b)=>{
+    const x=read(a),y=read(b);
+    if(x==null||y==null)return Number(x==null)-Number(y==null);
+    return direction*(typeof x==="string"?collate(x,y):x<y?-1:x>y?1:0);
+  }};
+}
+
+function bindIssueOrder(actor,thead,select,render){
+  const storageKey="erp.statement.lookupOrder."+actor;
+  const buttons=[];
+  select.replaceChildren(new Option("최근 등록순",""));
+  for(const [index,field] of issueSortFields.entries()){
+    if(!field)continue;
+    const [key]=field,th=thead.children[index],label=th.textContent;
+    select.add(new Option(label+" 오름차순",key));
+    select.add(new Option(label+" 내림차순","-"+key));
+    th.replaceChildren();
+    const button=add(th,"button",label);
+    button.type="button";
+    button.dataset.issueSort=key;
+    buttons.push({th,button,label,key});
+    button.onclick=()=>{
+      select.value=select.value===key?"-"+key:key;
+      save();
+      render();
+    };
+  }
+  try{
+    if(actor!=null)select.value=statementLookupOrder(localStorage.getItem(storageKey)).key;
+  }catch{}
+  function save(){
+    const value=statementLookupOrder(select.value).key;
+    if(actor==null)return;
+    try{
+      if(value)localStorage.setItem(storageKey,value);
+      else localStorage.removeItem(storageKey);
+    }catch{}
+  }
+  select.onchange=save;
+  return {
+    reset(){select.value="";save();},
+    apply(rows){
+      const {key:value,compare}=statementLookupOrder(select.value);
+      for(const {th,button,label,key} of buttons){
+        if(value===key||value==="-"+key)th.setAttribute("aria-sort",value===key?"ascending":"descending");
+        else th.removeAttribute("aria-sort");
+        button.title=label+(value===key?" 내림차순":" 오름차순");
+      }
+      if(compare)rows.sort(compare);
+    }
+  };
+}
+
 function issueListFocus(modal,body,footer,query){
   const panel=document.createElement("div"),small=matchMedia("(max-width:760px)");
   panel.className="issueLines";
@@ -806,6 +871,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     f.party.disabled=true;
   }
   const focus=lookup?issueListFocus(modal,body,footer,f.query):null;
+  const order=lookup?bindIssueOrder(db.actor,thead,f.registerOrder,render):null;
   let shown=[],chosen=new Set(),all,print,groupPrint,registerPrint,billPrint,excel,busy=false;
   function tick(){
     const available=shown.filter(r=>!r.sheet.canceled);
@@ -879,13 +945,15 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       !f.savedFrom.validity.valid||!f.savedTo.validity.valid;
     const count=["number","buyer","description","amount","vat","due","savedFrom","savedTo","registerOrder"].filter(k=>fields[k].trim()).length;
     form.querySelector("summary").textContent="열별 검색 · 정렬"+(count?" ("+count+"개 적용)":"");
+    if(order&&fields.registerOrder)form.querySelector("summary").textContent+=" · "+f.registerOrder.selectedOptions[0].text;
     const badMoney=[fields.amount,fields.vat,fields.due].some(q=>q.trim()&&!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(q.trim()));
     shown=invalid||invalidSaved||badMoney?[]:rows.filter(r=>
       (!start||r.sale.trade_date>=start)&&(!end||r.sale.trade_date<=end)&&(!f.party.value||f.party.value===r.sale.party_id)
       &&(!f.state.value||f.state.value===r.state)&&r.search.includes(query)&&registerColumnMatch(r,fields));
-    if(fields.registerOrder==="number")shown.sort((a,b)=>a.sale.reference.localeCompare(b.sale.reference,"ko",{numeric:true}));
-    if(fields.registerOrder==="day")shown.sort((a,b)=>a.sale.trade_date.localeCompare(b.sale.trade_date));
-    if(fields.registerOrder==="saved"){
+    if(order)order.apply(shown);
+    else if(fields.registerOrder==="number")shown.sort((a,b)=>a.sale.reference.localeCompare(b.sale.reference,"ko",{numeric:true}));
+    else if(fields.registerOrder==="day")shown.sort((a,b)=>a.sale.trade_date.localeCompare(b.sale.trade_date));
+    else if(fields.registerOrder==="saved"){
       const stamp=r=>Date.parse(r.last?.saved_at);
       shown.sort((a,b)=>{
         const left=stamp(a),right=stamp(b);
@@ -935,6 +1003,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     e.preventDefault();
     f.from.value=f.to.value=f.query.value=f.party.value=f.state.value="";
     for(const field of form.querySelectorAll(".registerFilters input,.registerFilters select"))field.value="";
+    order?.reset();
     if(ledgerRows){
       f.party.value=view.scope;
       f.from.value=view.from||"";
