@@ -395,7 +395,24 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   assert.equal(rows[0].body,"매출");
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
-import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal} from "../static/erp/ledger.js";
+{
+  const row={qty:"2",price:"2500",tax:"500"},extra={qty:"1",price:"100",tax:"10"};
+  const compare=(amount,lines=[row,extra])=>compareEntryTotal(amount,lines);
+  assert.equal(compare("").state,"idle");
+  assert.equal(compare("  5,610 ").state,"match");
+  assert.equal(compare("5600").difference,10n);
+  assert.equal(compare("5700").difference,-90n);
+  assert.equal(compare("5500",[row]).state,"match");
+  for(const invalid of ["0","1e3","55,00","-1","0.1","1 200","12345678901234"])
+    assert.equal(compare(invalid).state,"invalid");
+  for(const changes of [{price:""},{tax:""},{qty:"0"},{price:"3e2"},{tax:"-1"},{price:"500000000000"}])
+    assert.equal(compare("110",[extra,{...row,...changes}]).state,"incomplete");
+  const big={qty:"1",price:"999999999999",tax:"0"};
+  assert.equal(compare("1,999,999,999,998",[big,big]).state,"match");
+  assert.equal(dueTotal([big,big]),0);
+  console.log("PASS compare all item amounts and taxes in won without matching partially entered lines");
+}
 {
   const lookup=(key,state={},extra={})=>bookLookupKey({key,...extra},{empty:true,prompt:true,...state});
   assert.equal(lookup("Tab"),"search");

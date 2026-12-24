@@ -1195,6 +1195,13 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .lineAmounts #gross{margin:0}
 #moneyFields .lineAmounts button{color:var(--green)}
 #moneyFields .lineAmounts button[hidden]{display:none}
+#moneyFields .totalCheck{padding:8px 12px;margin:8px 0;background:var(--soft);border-radius:5px}
+#moneyFields .totalCheck summary{cursor:pointer;font-weight:500}
+#moneyFields .totalCheck summary span{float:right;color:var(--muted);font-size:13px}
+#moneyFields .totalCheck small{display:block;color:var(--muted);line-height:1.5}
+#moneyFields .totalCheck [role=status]:not(:empty){margin-top:6px;line-height:1.5;font-weight:600}
+#moneyFields .totalCheck:is([data-state=invalid],[data-state=mismatch],[data-state=incomplete]) :is([role=status],summary span){color:var(--clay)}
+#moneyFields .totalCheck[data-state=match] :is([role=status],summary span){color:var(--green)}
 :is(#manualAmounts,#dueDraft){width:min(440px,96vw)}
 :is(#manualAmounts,#dueDraft) .amountBody{padding:16px;line-height:1.6;overflow-wrap:anywhere}
 :is(#manualAmounts,#dueDraft) .amountBody p{margin:0 0 8px}

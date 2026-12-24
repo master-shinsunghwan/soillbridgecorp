@@ -3001,13 +3001,72 @@ export function slipShortcut(e,directEntry=false,emptyCashBook=false){
   if(e.altKey)return "continue";
   if(e.ctrlKey)return "single";
 }
-export function dueTotal(rows){
+function sumEntryRows(rows){
   let total=0n;
   for(const {qty,price,tax} of rows){
-    if(!/^\d{1,8}$/.test(qty)||!Number(qty)||!/^\d{1,12}$/.test(price)||!Number(price)||!/^\d{1,12}$/.test(tax))return 0;
-    total+=BigInt(qty)*BigInt(price)+BigInt(tax);
+    if(!/^\d{1,8}$/.test(qty)||!Number(qty)||!/^\d{1,12}$/.test(price)||!Number(price)||!/^\d{1,12}$/.test(tax))return 0n;
+    const line=BigInt(qty)*BigInt(price)+BigInt(tax);
+    if(line>=1000000000000n)return 0n;
+    total+=line;
   }
+  return total;
+}
+export function dueTotal(rows){
+  const total=sumEntryRows(rows);
   return total<1000000000000n?Number(total):0;
+}
+
+export function compareEntryTotal(value,rows){
+  const text=String(value).trim();
+  if(!text)return {state:"idle"};
+  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text))return {state:"invalid"};
+  const digits=text.replaceAll(",","");
+  if(digits.length>13||!BigInt(digits))return {state:"invalid"};
+  const expected=BigInt(digits),actual=sumEntryRows(rows);
+  if(!actual)return {state:"incomplete",expected};
+  const difference=actual-expected;
+  return {state:difference?"mismatch":"match",expected,actual,difference};
+}
+
+function totalCheckText(result){
+  if(result.state==="invalid")return "원본 합계는 1원 이상, 13자리 이내로 입력하세요.";
+  if(result.state==="incomplete")return "모든 품목의 수량·단가·세액을 확인하세요.";
+  if(result.state==="match")return "합계 일치 · "+money(result.actual)+"원";
+  if(result.state==="mismatch")return "입력 합계 "+money(result.actual)+"원 · 원본보다 "+
+    money(result.difference<0n?-result.difference:result.difference)+"원 "+(result.difference<0n?"부족":"초과");
+  return "";
+}
+
+// The comparison amount is local to this draft. It is never a ledger field.
+function bindTotalCheck(form,batch){
+  const panel=form.querySelector(".totalCheck");
+  if(!panel)return null;
+  const field=panel.querySelector("input"),status=panel.querySelector("[role=status]");
+  const f=form.elements;
+  let scope="",cleared=false;
+  return (save=false)=>{
+    const key=[f.kind.value,f.party.value,f.costType.value].join("/");
+    if(scope&&scope!==key&&field.value){
+      field.value="";
+      cleared=true;
+    }
+    scope=key;
+    field.disabled=!f.party.value;
+    if(field.value)cleared=false;
+    const result=compareEntryTotal(field.value,batch.dueRows());
+    const text=cleared?"거래처 또는 거래 구분이 바뀌어 대조 금액을 비웠습니다.":
+      field.disabled?"거래처를 먼저 선택하세요.":totalCheckText(result);
+    if(status.textContent!==text)status.textContent=text;
+    const state=cleared?"cleared":result.state;
+    if(panel.dataset.state!==state){
+      panel.dataset.state=state;
+      panel.querySelector("summary span").textContent=state==="idle"?"선택":state==="match"?"일치":cleared?"초기화됨":"확인 필요";
+    }
+    if(!save||result.state==="idle"||result.state==="match")return true;
+    panel.open=true;
+    field.focus();
+    return false;
+  };
 }
 
 function bindDueDraft(form,payload,batch){
@@ -3377,9 +3436,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       setTimeout(()=>{if(!field.value)lookup();},0);
     };
   }
-  let protectEntry=false;
+  let protectEntry=false,checkTotal=null;
   function bindDraftControls(draft,protect=false,prompt=false){
     batch=null;
+    checkTotal=null;
     protectEntry=protect;
     const close=$("moneyClose");
     if(protect){
@@ -4489,6 +4549,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       html+=manual&&op==="add"&&!needsBook?
         '<div class="lineAmounts"><p id="gross"></p><button type="button" id="calculateAmounts" aria-haspopup="dialog"></button></div>':
         '<p id="gross"></p>';
+      if(manual&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
+        '<summary>원본 합계 대조 <span>선택</span></summary>'+
+        '<label>세액 포함 총액<input inputmode="numeric" placeholder="원본 금액 (원)" autocomplete="off" aria-describedby="totalCheckHelp"></label>'+
+        '<small id="totalCheckHelp">이번에 입력한 모든 품목의 합계와 비교합니다. 비워 두면 대조를 생략합니다. 원본 금액은 저장되지 않습니다.</small>'+
+        '<div role="status"></div></details>';
       if(op==="add"&&!source&&!shipment&&!copying){
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem">다음 품목 추가</button> '+
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog">품목 일괄등록</button> '+
@@ -4653,6 +4718,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       terms.notice.hidden=true;
     }
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms);
+    if(batch)checkTotal=bindTotalCheck(form,batch);
     $("moneyError").textContent="";
     const findItem=$("findItem");
     function findCatalog(initialQuery=""){
@@ -4916,6 +4982,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       updateDescription?.();
       batch?.update();
+      checkTotal?.();
       updatePayment?.();
       updateDue?.();
       if(pad)pad.disabled=form.elements.price.disabled||form.elements.price.readOnly;
@@ -4999,6 +5066,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         data.manualLines[Number(box.dataset.priceRow)].priceChecked="yes";
     }
     if(batch&&!batch.collect(data))return;
+    if(checkTotal&&!checkTotal(true))return;
     if(data.op==="draft"&&form.elements.planBook){
       if(data.paymentMethod&&data.paymentMethod!=="credit")
         data.paymentPlan={method:data.paymentMethod,book:data.planBook};
