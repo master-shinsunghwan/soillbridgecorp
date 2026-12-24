@@ -471,7 +471,7 @@ function draw(){
   tree(db,active,v,labels,warehouses,itemTypes,navigate);
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
     {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
-      enterTrade:(kind,id)=>ledger.openJournal(db,kind,id),
+      enterTrade:(kind,id)=>ledger.openJournal(db,kind,id,v),
       reviewMoves:db.permissions.includes("erp_view")&&db.permissions.includes("erp_finance_view")&&
         db.orders&&db.fulfilment?()=>reviewOrderVouchers(v):null,
       openMemos:()=>slipMemos(db,api,v),

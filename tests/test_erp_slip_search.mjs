@@ -441,7 +441,7 @@ import {tradeDateReview,reversalArchiveNotice,nextDraftFocus} from "../static/er
   assert.equal(review("sale","2026-03-01").warning,"");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
 {
   const sale={party:"S",side:"sale",start:"2026-02-01",end:"2026-02-28"};
   const purchase={...sale,party:"P",side:"purchase"};
@@ -626,6 +626,17 @@ import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaul
   for(const day of ["",null,undefined,"0000-01-01","2026-12","2025-02-29","2026-04-31","2026-13-01"])
     assert.equal(tradeWeekday(day),"");
   console.log("PASS Korean trade weekdays and invalid calendar dates");
+}
+{
+  const today="2026-03-01";
+  const daily={period:"1",from:"2024-02-29",to:"2024-02-29"};
+  assert.equal(journalEntryDay(daily,today),daily.from);
+  for(const period of ["0","2",undefined])assert.equal(journalEntryDay({...daily,period},today),"");
+  for(const date of [today,"2026-03-02","2026-02-29","",undefined])
+    assert.equal(journalEntryDay({...daily,from:date,to:date},today),"");
+  assert.equal(journalEntryDay({...daily,to:today},today),"");
+  assert.equal(journalEntryDay(undefined,today),"");
+  console.log("PASS only a valid past daily journal view supplies a new manual slip date");
 }
 {
   const original="2026-12-21",today="2026-12-24";

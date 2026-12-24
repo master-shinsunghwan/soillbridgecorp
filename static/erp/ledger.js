@@ -139,6 +139,12 @@ export function tradeWeekday(day){
   return "일월화수목금토"[date.getUTCDay()]+"요일";
 }
 
+// Only a single daily view supplies a past date. A range is not an instruction
+// to backdate new slips, even if it happens to span a single day.
+export function journalEntryDay({period,from,to}={},today=kstDate()){
+  return period==="1"&&from===to&&tradeWeekday(from)&&from<today?from:"";
+}
+
 // Relative dates use the open slip, even when it belongs to an earlier month.
 export function slipDateDigits(value,base){
   const text=value.trim();
@@ -4477,11 +4483,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
 
   // Journal entry starts with a blank scope. A previous ledger filter must not
   // select a party or hide valid originals. Only a saved draft opens that ledger.
-  function openJournal(data,kind,id){
+  function openJournal(data,kind,id,journal){
     if(!data.finance||!data.permissions.includes("erp_finance_write")||writing||document.querySelector("dialog[open]"))return;
     const cash=kind==="expense"||kind==="income";
     if(!cash&&!trades.includes(kind)&&!["sale_return","purchase_return","voucherSettle","quickTrade"].includes(kind))return;
-    prepareLedger(data,cash?"cash":"ledger",{journalEntry:true,scope:"",query:"",warehouse:"",scroll:0});
+    prepareLedger(data,cash?"cash":"ledger",{journalEntry:true,journalDay:journalEntryDay(journal),
+      scope:"",query:"",warehouse:"",scroll:0});
     selected=id?entries.get(id):null;
     if(id&&kind.endsWith("_return")){
       if(selected?.voucher_ref&&kind===selected.kind+"_return"&&eligible(selected)&&
@@ -5518,9 +5525,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     // Protect linked drafts too, without enabling manual overrides on imported lines.
     const protectInput=manual||quickPayment||Boolean(shipment||source);
+    const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
     const dateLabel=copying?"복사 일자":"거래일";
     const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",
-      shipment?.moved_on||fromMoves?.day||quickDay||kstDate());
+      shipment?.moved_on||fromMoves?.day||quickDay||journalDay||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     if(draft&&quickDay)payload.quickEntry=true;
@@ -5539,7 +5547,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const dateInput=direct||quickPayment?
         '<div class="slipDateEntry"><button type="button" data-date-digits aria-label="거래일 숫자 입력" aria-haspopup="dialog" title="거래일 숫자 입력">숫자</button>'+date+'</div>':date;
       html=dateInput+(bookFirst?"":kindField);
-      if(shipment||recoveries.length)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
+      if(shipment||recoveries.length||journalDay)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
         periodReviewFields;
       if(connected){
@@ -5862,12 +5870,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const dateHint=form.querySelector(".movementDate");
     const dateChoice=()=>{
       const f=form.elements;
+      if(journalDay)return f.date.value===journalDay?
+        {text:"일일 거래내역에서 선택한 날짜입니다.",label:"오늘로 변경",value:kstDate()}:null;
       const move=shipment||recoveries.find(m=>m.action_id===f.movement.value);
       return movementDateChoice(move,f.date.value,f.date.min,f.date.max);
     };
     if(dateHint)dateHint.querySelector("button").onclick=()=>{
       const choice=dateChoice();
       if(writing||!choice?.value)return;
+      if(journalDay)form.elements.date.max=choice.value;
       form.elements.date.value=choice.value;
       form.oninput();
       form.elements.date.focus();
@@ -6129,7 +6140,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     };
     form.oninput();
     dialog.showModal();
-    if(copying)form.elements.date.focus();
+    if(copying||journalDay)form.elements.date.focus();
     else if(bookFirst&&quickDay)(form.elements.book||form.elements.party).focus();
     else if(source){
       const f=form.elements;
@@ -6310,6 +6321,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const refreshed=await refresh(next);
       if(refreshed&&view===savedView&&savedView.journalEntry&&isDraft){
         delete savedView.journalEntry;
+        delete savedView.journalDay;
         showJournalDraft(mode,savedView);
       }
       balju.redraw();
