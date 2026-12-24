@@ -17,7 +17,7 @@ LEDGER_READ = {"plan_history", "entry_history", "discarded_list", "party_info", 
 FINANCE = {"save_document", "save_preview", "cash_book", "draft", "post", "discard", "reverse", "archive_statement", "copy_private","renew_items",
            "link_balju", "unlink_balju", "receipt_group", "voucher_settlement", "payment_terms", "collection_plan", "copy_slips",
            "private_item", "private_book", "item_profile", "party_profile", "copy_party", "book_profile", "grade_settings",
-           "slip_category"}
+           "slip_category", "slip_description"}
 OPERATIONS = {
     **dict.fromkeys(LEDGER_READ, "erp_finance_view"),
     "bank_feed": "erp_finance_view", "bank_batch": "erp_finance_write",
@@ -249,6 +249,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         db.execute("SELECT pg_advisory_xact_lock(14001, 6)")
     if op == "slip_category" or (op == "draft" and data.get("slipCategory")):
         db.execute("SELECT pg_advisory_xact_lock(14001, 7)")
+    if op == "slip_description":
+        db.execute("SELECT pg_advisory_xact_lock(14001, 11)")
     if op in ("private_book", "private_item", "copy_private","renew_items") or (
             op == "draft" and ("privateBasis" in data or "extraItems" in data)):
         db.execute("SELECT pg_advisory_xact_lock(14001, 5)")
@@ -264,6 +266,9 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         if op == "copy_slips":
             from workhub_ledger import copy_prefix
             return {"duplicate": True, "prefix": copy_prefix(uid, data)}
+        if op == "slip_description":
+            from workhub_ledger import slip_descriptions
+            return {"duplicate": True, "slipDescriptions": slip_descriptions(db)}
         return {"duplicate": True}
     if op == "order_due":
         return workhub_stock.schedule_order(db, uid, data)

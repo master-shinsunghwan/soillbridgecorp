@@ -671,6 +671,43 @@ def save_private_item(db, uid, data):
         (uid, party, side, sku, version+1, alias, qty, price, active))
 
 
+def slip_descriptions(db, skip=None):
+    """Only explicitly registered phrases. Never derive options from voucher text."""
+    return db.execute("""SELECT DISTINCT ON (template) * FROM (
+        SELECT coalesce(payload->>'template',id::text) AS template,
+               payload->>'kind' AS kind,payload->>'name' AS name,payload->>'body' AS body,
+               (payload->>'revision')::int+1 AS revision,(payload->>'retired')::boolean AS retired
+        FROM erp.action WHERE operation='slip_description' AND (%s::uuid IS NULL OR id<>%s)
+        ) versions ORDER BY template,revision DESC""", (skip,skip)).fetchall()
+
+
+def save_slip_description(db, uid, data):
+    revision = number(data, "revision", 0)
+    kind, retired = data.get("kind"), data.get("retired")
+    name, body = text(data, "name", 50), text(data, "body", 50)
+    if (data.keys() - {"request", "op", "actor", "kind", "name", "body", "revision", "template", "retired"}
+            or kind not in ("sale", "purchase", "sale_return", "purchase_return", "income", "expense")
+            or type(retired) is not bool or (name, body) != (data["name"], data["body"])
+            or body.startswith("?")):
+        raise Invalid("거래구분과 적요·거래내역을 확인하세요. 거래내역 첫 글자 ?는 검색용입니다.")
+    current = {row["template"]: row for row in slip_descriptions(db, uid)}
+    key = str(ident(data, "template")) if revision else str(uid)
+    if revision:
+        old = current.get(key)
+        if not old or old["revision"] != revision or key != data["template"]:
+            raise Invalid("다른 사용자가 적요를 변경했습니다. 새로고침 후 다시 확인하세요.")
+        if old["kind"] != kind:
+            raise Invalid("등록된 적요의 거래구분을 변경할 수 없습니다.")
+        if (old["name"], old["body"], old["retired"]) == (name, body, retired):
+            raise Invalid("변경한 내용이 없습니다.")
+    elif retired or "template" in data:
+        raise Invalid("새 적요의 등록 정보를 확인하세요.")
+    if any(k != key and row["kind"] == kind and row["name"].casefold() == name.casefold()
+           for k, row in current.items()):
+        raise Invalid("같은 거래구분에 동일한 적요가 있습니다. 사용 중지 목록도 확인하세요.")
+    return {"saved": True, "slipDescriptions": slip_descriptions(db)}
+
+
 def slip_categories(db, skip=None):
     # Each draft references an exact revision, so renaming never rewrites old vouchers.
     rows = db.execute("""SELECT id::text AS id,coalesce(payload->>'category',id::text) AS category,
@@ -1338,6 +1375,8 @@ def apply(db, uid, data, *, stock_allowed=True):
         validate_grade_settings(db, uid, data)
     elif op == "slip_category":
         validate_slip_category(db, uid, data)
+    elif op == "slip_description":
+        return save_slip_description(db, uid, data)
     elif op == "book_profile":
         validate_book_profile(db, uid, data)
     elif op == "collection_plan":
@@ -1766,4 +1805,5 @@ def read(db):
             "revisions": revisions, "privateItems": private_items, "privateBooks": private_settings,
             "partyGrades": {str(r["party_id"]): r["grade"] for r in grades if r["grade"]},
             "slipCategories": sorted(categories.values(),key=lambda r:(r["kind"],r["name"])),
+            "slipDescriptions": slip_descriptions(db),
             "gradeSettings": grade_settings(db)}

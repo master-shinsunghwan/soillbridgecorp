@@ -59,7 +59,21 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   console.log("PASS movement column locks, optional measure and filter identity");
 }
 import {plannedTrade} from "../static/erp/desktop.js";
-import {categoryPrefix,manualAmounts,paymentBooks} from "../static/erp/ledger.js";
+import {categoryPrefix,manualAmounts,matchingDescriptions,paymentBooks} from "../static/erp/ledger.js";
+{
+  const active={kind:"purchase",name:"배송A",body:"묶음 출고",retired:false};
+  const stopped={...active,retired:true,name:"과거"};
+  const other={...active,kind:"sale"};
+  const rows=[stopped,other,active];
+  assert.deepEqual(matchingDescriptions(rows,"purchase","배송a 묶음"),[active]);
+  assert.deepEqual(matchingDescriptions(rows,"sale","출고"),[other]);
+  assert.deepEqual(matchingDescriptions(rows,"purchase","과거"),[]);
+  assert.deepEqual(matchingDescriptions(rows,"purchase","",true),[active,stopped]);
+  assert.deepEqual(matchingDescriptions(rows,"purchase_return",""),[]);
+  assert.deepEqual(matchingDescriptions(rows,"unknown",""),[]);
+  assert.equal(rows[0],stopped);
+  console.log("PASS explicit description library filters by transaction kind and active state");
+}
 {
   assert.deepEqual(manualAmounts("3","","3300",""),{price:1000,supply:3000,tax:300,gross:3300});
   assert.deepEqual(manualAmounts("1","0","1000",""),{price:909,supply:909,tax:91,gross:1000});

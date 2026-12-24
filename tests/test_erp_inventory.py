@@ -1404,6 +1404,45 @@ class Inventory(unittest.TestCase):
             self.write("post", entry=key)
         return key
 
+    def test_slip_descriptions(self):
+        self.assertEqual(erp.OPERATIONS["slip_description"], "erp_finance_write")
+        key, name = str(uuid4()), self.code+"-포장"
+        base = dict(kind="sale", name=name, body="추가 포장 1개", revision=0, retired=False)
+        initial = self.ledger_state()
+        for invalid in (dict(name=" "), dict(body=""), dict(kind="receipt"), dict(template=key),
+                        dict(revision=1), dict(retired=True), dict(retired=1), dict(body="?앞자리"),
+                        dict(body="가"*51), dict(name="a"*51), dict(body="수정\n"), dict(party=self.part),
+                        dict(price=300), dict(baljuLine="order"), dict(manualStock=self.stock)):
+            with self.assertRaises(erp.Invalid):
+                self.write("slip_description", **dict(base, **invalid))
+        saved = self.write("slip_description", request=key, **base)
+        self.assertEqual(next(t for t in saved["slipDescriptions"] if t["template"] == key),
+                         dict(base, template=key, revision=1))
+        with self.assertRaises(erp.Invalid):
+            self.write("slip_description", **dict(base, name=name.upper()))
+        self.write("slip_description", **dict(base, kind="purchase"))
+        self.assertNotIn("slipDescriptions", self.state())
+        current = self.ledger_state()
+        for field in ("entries", "activity", "books"):
+            self.assertEqual(current[field], initial[field])
+        ref = self.entry("sale", memo=base["body"])
+        stop = dict(base, template=key, revision=1, retired=True, body="문구 변경")
+        for invalid in (dict(kind="income"), dict(revision=2), dict(template=str(uuid4())),
+                        dict(retired=False, body=base["body"])):
+            with self.assertRaises(erp.Invalid):
+                self.write("slip_description", **dict(stop, **invalid))
+        self.write("slip_description", actor=2, **stop)
+        with self.assertRaises(erp.Invalid):
+            self.write("slip_description", **stop)
+        retry = self.write("slip_description", request=key, **base)
+        self.assertTrue(retry["duplicate"])
+        self.assertEqual(next(t for t in retry["slipDescriptions"] if t["template"] == key), dict(stop, revision=2))
+        self.write("slip_description", **dict(stop, revision=2, retired=False))
+        after = self.ledger_state()
+        self.assertEqual(next(r for r in after["entries"] if str(r["id"]) == ref)["memo"], base["body"])
+        self.assertEqual(next(t for t in after["slipDescriptions"] if t["template"] == key),
+                         dict(stop, revision=3, retired=False))
+
     def test_multiple_slip_categories(self):
         keys = [str(uuid4()), str(uuid4())]
         name = uuid4().hex[:10]
