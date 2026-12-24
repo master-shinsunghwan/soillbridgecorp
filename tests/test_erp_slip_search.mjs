@@ -613,7 +613,17 @@ import {statementEmailCheck} from "../static/erp/documents.js";
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickCashAmount} from "../static/erp/ledger.js";
+{
+  for(const [key,expected] of [["01","1"],["9","9"],["09","9"],["17","17"],["999","999"]])
+    assert.equal(quickFavoriteSlot(key),expected);
+  for(const key of ["","0","000","001","00","0a","1000","1.2"," 1"])assert.equal(quickFavoriteSlot(key),"");
+  assert.equal(quickCashAmount("12,340"),12340);
+  assert.equal(quickCashAmount("999999999999"),999999999999);
+  for(const amount of ["0","-9","+100","1e2","1.2","11,0000","0,001","1000000000000","123/1","10+20",""])
+    assert.equal(quickCashAmount(amount),null);
+  console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
+}
 {
   const today="2026-03-31";
   assert.deepEqual(quickTradeDate(today),{year:2026,month:3,day:31,maxMonth:3,maxDay:31,date:today});
