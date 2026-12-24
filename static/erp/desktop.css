@@ -1161,6 +1161,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #openingBatchDialog .adjustList>div:not(:has(:checked)) label:last-of-type{display:none}
 }
 @media screen and (min-width:761px){#quickTrade{width:min(640px,95vw)}}
+#quickTrade h2:has([data-quick-switch]){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#quickTrade [data-quick-switch]{font-size:13px;font-weight:500;min-height:36px;color:var(--ink);background:var(--surface)}
 #quickTrade .pickerFields{align-items:end}
 #quickTrade .quickKinds[hidden],#quickTrade .pickerFields label[hidden]{display:none}
 #quickTrade .quickCash{display:grid;grid-template-columns:minmax(100px,1fr) minmax(120px,1.5fr) auto auto;gap:8px}

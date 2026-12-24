@@ -2088,6 +2088,12 @@ document.addEventListener("keydown",e=>{
   if(active==="journal"){
     const plain=!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&
       !e.target.closest("input:not([type=checkbox]),textarea,select,[contenteditable]");
+    if(plain&&!e.ctrlKey&&e.key==="F9"&&$("dayQuickTrade")){
+      if(e.defaultPrevented||e.keyCode===229||e.getModifierState?.("AltGraph"))return;
+      e.preventDefault();
+      if(!e.repeat)$("dayQuickTrade").click();
+      return;
+    }
     if(plain&&!e.ctrlKey&&e.key==="F6"&&$("dayCheckJournal")){
       e.preventDefault();
       if(e.repeat)return;

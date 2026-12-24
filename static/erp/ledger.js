@@ -529,15 +529,18 @@ function validateQuickAmounts(f,gross){
   return "";
 }
 
-function bindQuickDate(root){
+function bindQuickDate(root,initial){
   const year=root.querySelector("[name=quickYear]"),month=root.querySelector("[name=quickMonth]");
   const day=root.querySelector("[name=quickDay]"),weekday=root.querySelector("small");
   const options=(count,label,start=1)=>Array.from({length:count},(_,i)=>[start+i,(start+i)+label]);
   let choice,today;
-  function draw(reset){
+  function draw(reset,previous){
     // An open picker can cross midnight. Refresh its entire range together.
     if(reset)today=kstDate();
-    choice=reset?quickTradeDate(today):quickTradeDate(today,Number(year.value),Number(month.value),Number(day.value));
+    if(reset){
+      const parts=previous?previous.split("-").map(Number):[];
+      choice=quickTradeDate(today,...parts)||quickTradeDate(today);
+    }else choice=quickTradeDate(today,Number(year.value),Number(month.value),Number(day.value));
     const y=Number(today.slice(0,4));
     if(reset)year.innerHTML=opts(options(6,"년",y-5),choice.year);
     month.innerHTML=opts(options(choice.maxMonth,"월"),choice.month);
@@ -546,7 +549,7 @@ function bindQuickDate(root){
   }
   root.onchange=()=>draw(false);
   root.querySelector("[data-today]").onclick=()=>draw(true);
-  draw(true);
+  draw(true,initial);
   return ()=>choice.date;
 }
 
@@ -783,7 +786,7 @@ function quickHistory(db,day){
 }
 
 // Store only a source ID. Resolve the voucher against this user's current ledger on every use.
-function quickTrade(db,cash,source,lookup,choose,startNew,products){
+function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,date}={}){
   if(document.querySelector("dialog[open]"))return;
   const actor=db.actor,descriptions=db.finance.slipDescriptions;
   const modal=document.createElement("dialog");
@@ -796,7 +799,8 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products){
   const io=cash?[["expense","1. 출금"],["income","2. 입금"]]:
     [["payment","1. 출금 · 지급"],["receipt","2. 입금 · 수금"],["purchase","3. 매입"],
       ["sale","4. 매출"],["sale_return","5. 반입"],["purchase_return","6. 반출"]];
-  modal.innerHTML=`<h2>${heading} · ${cash?"입출금":"거래처원장"}</h2>
+  modal.innerHTML=`<h2>${heading} · ${cash?"입출금":"거래처원장"}
+    ${switchBook?`<button type="button" data-quick-switch>${cash?"거래처원장으로 전환":"입출금 장부로 전환"}</button>`:""}</h2>
     <p>${source?esc(label(source)):"자료입력(Insert)으로 거래일을 선택하세요. 일자에서 Enter를 누르면 거래 구분을 숫자로 고를 수 있습니다. 장부와 재고는 확정할 때 반영됩니다."}</p>
     ${source?"":`<div class="quickDate" role="group" aria-label="거래일">
       <span><button type="button" data-quick-insert aria-keyshortcuts="Insert" title="거래일 입력 (Insert)">자료입력</button><span hidden>거래일</span></span>
@@ -820,7 +824,14 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products){
       ${cash&&!source?'<button type="button" data-fast-toggle aria-pressed="false">번개입력</button>':""}
       <button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
-  const day=source?null:bindQuickDate(modal.querySelector(".quickDate"));
+  const day=source?null:bindQuickDate(modal.querySelector(".quickDate"),date);
+  const changeBook=modal.querySelector("[data-quick-switch]");
+  if(changeBook)changeBook.onclick=()=>{
+    const chosen=day();
+    modal.close();
+    modal.remove();
+    switchBook(chosen);
+  };
   if(!source)modal.querySelector("[data-quick-report]").onclick=()=>quickHistory(db,day());
   const buttons=modal.querySelectorAll("[data-quick-kind]");
   bindTradeNumbers(buttons);
@@ -934,6 +945,7 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products){
     };
     toggle.onclick=()=>{
       fast=!fast;
+      if(changeBook)changeBook.disabled=fast;
       toggle.setAttribute("aria-pressed",String(fast));
       toggle.textContent=fast?"메뉴보기":"번개입력";
       hint.textContent=fast?"한 자리 번호는 01처럼 쓰거나 숫자 뒤에 Enter를 누르세요. 금액만 쓰면 원래 적요가 유지됩니다. 새 적요는 12000/택배비 또는 12000/2처럼 현재 목록의 번호로 입력하세요.":menuHint;
@@ -1053,7 +1065,8 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   render();modal.showModal();
-  if(source||!matchMedia("(max-width:760px)").matches)input.focus();
+  if(switchBook)modal.querySelector("[name=quickDay]").focus();
+  else if(source||!matchMedia("(max-width:760px)").matches)input.focus();
 }
 
 function gradeLabel(finance,grade){
@@ -4302,7 +4315,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   function openJournal(data,kind,id){
     if(!data.finance||!data.permissions.includes("erp_finance_write")||writing||document.querySelector("dialog[open]"))return;
     const cash=kind==="expense"||kind==="income";
-    if(!cash&&!trades.includes(kind)&&kind!=="sale_return"&&kind!=="purchase_return"&&kind!=="voucherSettle")return;
+    if(!cash&&!trades.includes(kind)&&!["sale_return","purchase_return","voucherSettle","quickTrade"].includes(kind))return;
     prepareLedger(data,cash?"cash":"ledger",{journalEntry:true,scope:"",query:"",warehouse:"",scroll:0});
     selected=id?entries.get(id):null;
     if(id&&kind.endsWith("_return")){
@@ -5276,9 +5289,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(!canWrite()||dialog.open) return;
     if(op==="quickTrade"||op==="favorite"){
       if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
+      // Only the journal uses a temporary, unfiltered view. Never change a ledger tab's scope.
+      const switchBook=view.journalEntry&&op==="quickTrade"?day=>{
+        mode=isCash()?"ledger":"cash";
+        openForm("quickTrade",{quickDay:day});
+      }:null;
       return quickTrade(db,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
         (row,quickDay,fastEntry)=>openForm("copySlip",{favorite:row,quickDay,fastEntry}),
-        (kind,quickDay)=>openForm(kind,{quickDay}),products);
+        (kind,quickDay)=>openForm(kind,{quickDay}),products,{switchBook,date:quickDay});
     }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
@@ -5704,7 +5722,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(pad)pad.onclick=()=>openPriceCalculator(form);
     form.oninput=()=>{
       if(!draft)return updatePeriod?.();
-      if(view.journalEntry&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
+      if(view.journalEntry&&!quickDay&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
         const label=field.value?field.selectedOptions[0].text:form.elements.costType?"거래처를 선택하면 품목과 금액을 입력할 수 있습니다.":"";
