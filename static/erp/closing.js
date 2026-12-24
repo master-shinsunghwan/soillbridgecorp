@@ -145,6 +145,8 @@ export function openClosing(db,api,initialFile){
       }
       log=history;
       records=log?await api({op:"closing_history",actor:db.actor}):await upload(false);
+      if(log)db.finance.closedPeriods=records.filter(r=>r.active).map(({payload:{party,side,start,end}})=>
+        ({party,side,start,end}));
       el("Notice").textContent="";
       el("Status").textContent=outcome+" "+(log?"마감·해제 이력 "+records.length+"건 · 거래처를 선택해 내역을 확인하세요.":
         source.name+" · 정산서 "+records.length+"건 · 차액은 발주모아에서 ERP를 뺀 금액입니다.")+(canWrite?"":" · 조회 전용");

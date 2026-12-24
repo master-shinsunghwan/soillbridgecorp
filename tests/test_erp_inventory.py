@@ -2625,6 +2625,9 @@ class Inventory(unittest.TestCase):
             group = db.execute("SELECT balju_link FROM erp.ledger_entry WHERE id=%s",(trade,)).fetchone()
         self.assertTrue(record["active"])
         self.assertNotIn("rows",record["payload"])
+        closed = [p for p in self.ledger_state()["closedPeriods"] if p["party"]==party]
+        self.assertEqual([{k:str(v) for k,v in p.items()} for p in closed],
+                         [dict(party=party,side="sale",start=report["start"],end=report["end"])])
         self.assertIn("겹침",str(self.closing_review(dict(report,start="2026-02-27",end="2026-03-04"))))
         with self.assertRaisesRegex(erp.Invalid,"마감"):
             self.entry("sale",party=party)
@@ -2640,6 +2643,7 @@ class Inventory(unittest.TestCase):
             reopen(db,2,dict(closed=key,reason=" "))
         with erp.connect() as db:
             reopen(db,2,dict(closed=key,reason="수정 정산서"))
+        self.assertFalse(any(p["party"]==party for p in self.ledger_state()["closedPeriods"]))
         with self.assertRaises(erp.Invalid):
             self.closing_review(report,row["version"])
         with self.assertRaises(erp.Invalid), erp.connect() as db:

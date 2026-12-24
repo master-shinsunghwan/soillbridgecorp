@@ -1,6 +1,21 @@
 import {componentNeeds} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {tradeWeekday} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod} from "../static/erp/ledger.js";
+{
+  const period={party:"A",side:"sale",start:"2026-02-01",end:"2026-02-28"};
+  const second={...period,party:"B",side:"purchase"};
+  const match=(party,kind,date)=>closedTradePeriod([period,second],party,kind,date);
+  assert.equal(match("A","sale","2026-02-01"),period);
+  assert.equal(match("A","sale_return","2026-02-28"),period);
+  assert.equal(match("B","purchase_return","2026-02-13"),second);
+  for(const kind of ["receipt","payment","expense","income","purchase","purchase_return"])
+    assert.equal(match("A",kind,"2026-02-12"),undefined);
+  for(const date of ["","2026-01-31","2026-03-01","2026-02-1"])
+    assert.equal(match("A","sale",date),undefined);
+  assert.equal(match("B","sale","2026-02-12"),undefined);
+  assert.equal(closedTradePeriod([],"A","sale","2026-02-12"),undefined);
+  console.log("PASS settlement warnings follow active dates, party and return side");
+}
 {
   for(const [day,expected] of Object.entries({
     "2026-12-22":"화요일","2026-12-24":"목요일","2024-02-29":"목요일",

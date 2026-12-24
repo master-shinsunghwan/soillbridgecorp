@@ -92,6 +92,11 @@ export function tradeWeekday(day){
   if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==day)return "";
   return "일월화수목금토"[date.getUTCDay()]+"요일";
 }
+export function closedTradePeriod(periods,party,kind,day){
+  const side=kind?.replace(/_return$/,"");
+  if(!party||!trades.includes(side)||!tradeWeekday(day))return;
+  return periods?.find(p=>p.party===party&&p.side===side&&p.start<=day&&day<=p.end);
+}
 const field = (key,label,type="text",value="",max=64) =>
   `<label>${label}<input required name="${key}" type="${type}" value="${esc(value)}" maxlength="${max}"
   ${type==="date"?'max="'+kstDate()+'"':""} ${type==="number"?
@@ -2413,6 +2418,7 @@ export function ledgerUI({refresh,api,openParty}) {
         $("notice").textContent="거래처를 먼저 추가하세요.";return;
       }
       html=date+'<label>거래 구분<select name="kind">'+opts(choices.map(k=>[k,kinds[k]]),initial)+'</select></label>';
+      if(!needsBook)html+='<p class="baljuWarning" data-closed-period role="status" hidden></p>';
       if(connected){
         Object.assign(payload,{target:r.id,party:r.party_id});
         if(recoveries.length)html+=select("movement","회수 내역",recoveries.map((m,i)=>
@@ -2603,10 +2609,19 @@ export function ledgerUI({refresh,api,openParty}) {
       },db);
     };
     const weekday=form.querySelector("[data-trade-weekday]");
+    const periodHint=form.querySelector("[data-closed-period]");
     form.oninput=()=>{
       if(!draft)return;
       const day=tradeWeekday(form.elements.date.value);
       if(weekday.textContent!==day)weekday.textContent=day;
+      if(periodHint){
+        const f=form.elements;
+        const period=closedTradePeriod(db.finance.closedPeriods,payload.party||f.party?.value,f.kind.value,f.date.value);
+        const warning=period?(period.side==="sale"?"매출":"매입")+" 정산 마감 기간입니다 ("+
+          period.start+" ~ "+period.end+"). 거래일과 거래처를 확인하세요.":"";
+        periodHint.hidden=!period;
+        if(periodHint.textContent!==warning)periodHint.textContent=warning;
+      }
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
         f.sku.disabled=charge;

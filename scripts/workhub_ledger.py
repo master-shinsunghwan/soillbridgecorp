@@ -4,7 +4,7 @@ from decimal import Decimal
 from datetime import date, datetime
 
 from workhub_erp import Invalid, KST, get, ident, number, text
-from workhub_closing import check_date, check_links
+from workhub_closing import ACTIVE as ACTIVE_CLOSINGS, check_date, check_links
 
 TARGET = {"receipt": "sale", "payment": "purchase",
           "sale_credit": "sale", "purchase_credit": "purchase",
@@ -1438,7 +1438,10 @@ def read(db):
                           ORDER BY party_id,side,revision DESC""").fetchall()
     plans = db.execute("""SELECT DISTINCT ON (entry_id) entry_id,revision,planned_on,amount,remaining,pending
                           FROM erp.collection_plan ORDER BY entry_id,revision DESC""").fetchall()
+    closed = db.execute('''SELECT party, side, first_day AS "start", last_day AS "end" FROM ('''
+                        + ACTIVE_CLOSINGS + ") AS periods").fetchall()
     return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms, "plans": plans,
+            "closedPeriods": closed,
             "revisions": revisions, "privateItems": private_items, "privateBooks": private_settings,
             "partyGrades": {str(r["party_id"]): r["grade"] for r in grades if r["grade"]},
             "slipCategories": sorted(categories.values(),key=lambda r:(r["kind"],r["name"])),
