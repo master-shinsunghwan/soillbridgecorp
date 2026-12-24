@@ -4412,6 +4412,22 @@ export function voucherConflict(rows,single){
   return null;
 }
 
+// Sale/purchase quantities include ledger-only lines. Only the chosen warehouse
+// lines move stock, and only when the user confirms the operation.
+export function manualQuantityReview(lines,catalog,kind,op="post"){
+  if(!["sale","purchase"].includes(kind)||!["post","reverse","discard"].includes(op)||
+    lines.some(e=>e.balju_line||e.balju_link||e.movement_id))return "";
+  const qty=slipQuantities(lines,catalog);
+  if(!qty)return "";
+  const total="수량 "+qty.text+" / ";
+  if(op==="discard")return total+"재고 변동 없음";
+  const moved=slipQuantities(lines.filter(e=>e.manual_stock_id),catalog);
+  if(!moved)return total+"장부만";
+  const reverse=op==="reverse";
+  const direction=(kind==="purchase")!==reverse?"입고":"출고";
+  return total+(reverse?"취소 시 "+direction:direction+" 예정")+" "+moved.text;
+}
+
 const manualOrderColumns={code:"품목번호",name:"품목명",qty:"수량",price:"단가",amount:"금액",tax:"세액",note:"참고사항"};
 
 // Keep the original line object. Two rows can have the same SKU in different
@@ -4702,7 +4718,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       if(ready){
         supply+=amount;
         tax+=BigInt(row.tax);
-        complete.push({sku_id:row.sku,quantity:row.qty});
+        complete.push({sku_id:row.sku,quantity:row.qty,manual_stock_id:row.manualStock});
       }else missing++;
       const total=ready?money(amount+BigInt(row.tax))+"원":"입력 중";
       return `<div class="manualLine" ${total.length>11?"data-long-amount":""} ${i===current?'aria-current="true"':""}>
@@ -4714,9 +4730,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       </div>`;
     }).join("");
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
-    const totals=slipQuantities(complete,catalog);
+    const quantities=manualQuantityReview(complete,catalog,f.kind.value);
     const issue=voucherConflict(lines,single.checked&&!missing);
-    list.innerHTML=items+`<div class="manualSum" role="status">${missing?"미완성 "+missing+"건 · 입력 완료분 ":""}${totals?"수량 "+esc(totals.text)+" · ":""}공급가 ${money(supply)}원 · 세액 ${money(tax)}원
+    list.innerHTML=items+`<div class="manualSum" role="status">
+      ${missing||quantities?`<div class="manualQuantities">${missing?"미완성 "+missing+"건 · 입력 완료분 ":""}${esc(quantities)}</div>`:""}
+      공급가 ${money(supply)}원 · 세액 ${money(tax)}원
       <strong>합계 ${money(supply+tax)}원</strong>
       ${issue?`<small class="lineConflict">${esc(issue.message)}</small>`:""}</div>
       <small>품목을 누르면 수정할 수 있습니다. 참고사항과 거래범주는 공통입니다.
@@ -5890,6 +5908,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const tax=group.reduce((n,e)=>n+BigInt(e.tax),0n);
     const head=group[0];
     const action=(head.voucher_ref?"전표 ":group.length+"건 전체 ")+({post:"확정",discard:"폐기",reverse:"취소"})[op];
+    const catalog=new Map(db.finance.products.map(p=>[p.id,p]));
+    const quantities=manualQuantityReview(group,catalog,head.kind,op);
     payload={op,request:requestKey(),actor:db.actor,manualGroup:head.id,manualTotal:Number(total),
       manualLines:group.map(e=>({id:e.id}))};
     $("moneyTitle").textContent=kinds[head.kind]+" · "+action;
@@ -5897,11 +5917,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       <div class="manualReview">${group.map((e,i)=>`<section>
         <strong>${esc(voucherNumber(e))} · ${esc(products.get(e.sku_id))}</strong> ${reviewHistoryLink(e)}
         <div>${esc(e.memo)} · ${money(e.quantity)} × ${money(e.price)}원 + 세액 ${money(e.tax)}원</div>
-        <b>${money(e.gross)}원</b>　${op==="discard"?"재고 미반영":esc(movement(e,op==="reverse"))}
+        <b>${money(e.gross)}원</b>　${op==="discard"?"재고 미반영":esc(movement(e,op==="reverse",catalog.get(e.sku_id)?.unit))}
         ${op==="discard"?"":stockReview(e,op==="reverse")}
         ${op==="post"?priceReview(e,payload.manualLines[i],i):""}
       </section>`).join("")}</div>
       ${slipNoteSummary(head)}
+      ${quantities?`<p class="manualQuantities">${esc(quantities)}</p>`:""}
       <p>공급가 ${money(total-tax)}원 · 세액 ${money(tax)}원</p>
       <p id="gross">합계 ${money(total)}원</p>
       ${op==="post"?planReview(head):""}

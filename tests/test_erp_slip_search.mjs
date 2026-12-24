@@ -91,7 +91,25 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   console.log("PASS movement column locks, optional measure and filter identity");
 }
 import {plannedTrade} from "../static/erp/desktop.js";
-import {manualOrderRows,sortManualOrder} from "../static/erp/ledger.js";
+import {manualOrderRows,sortManualOrder,manualQuantityReview} from "../static/erp/ledger.js";
+{
+  const catalog=new Map([["A",{unit:"개"}],["B",{unit:"세트"}],["C",{unit:"개"}]]);
+  const a={sku_id:"A",quantity:3,manual_stock_id:"main"};
+  const b={sku_id:"B",quantity:2};
+  const c={sku_id:"C",quantity:4,manual_stock_id:"other"};
+  const review=(op,kind="sale",rows=[a,b,c])=>manualQuantityReview(rows,catalog,kind,op);
+  assert.equal(review("post"),"수량 7개 · 2세트 / 출고 예정 7개");
+  assert.equal(review("reverse"),"수량 7개 · 2세트 / 취소 시 입고 7개");
+  assert.equal(review("post","purchase"),"수량 7개 · 2세트 / 입고 예정 7개");
+  assert.equal(review("reverse","purchase"),"수량 7개 · 2세트 / 취소 시 출고 7개");
+  assert.equal(review("post","sale",[b]),"수량 2세트 / 장부만");
+  assert.equal(review("post","sale",[a,{...b,manual_stock_id:"kit"}]),"수량 3개 · 2세트 / 출고 예정 3개 · 2세트");
+  assert.equal(review("discard"),"수량 7개 · 2세트 / 재고 변동 없음");
+  assert.equal(review("post","sale",[a,{...b,sku_id:"unknown"}]),"");
+  assert.equal(review("post","sale",[]),"");
+  assert.equal(review("post","sale",[{...a,balju_line:"linked"}]),"");
+  console.log("PASS manual grouped quantity and warehouse changes by unit and operation");
+}
 {
   const items=new Map([
     ["A",{code:"T10",name:"팬 10",unit:"개"}],["B",{code:"T2",name:"팬 2",unit:"개"}]
