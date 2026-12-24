@@ -1,0 +1,82 @@
+"""Exercise the real search dialog with synthetic rows and no network or database."""
+import importlib.util
+import os
+from pathlib import Path
+import unittest
+
+ERP = Path(__file__).resolve().parents[1] / "static" / "erp"
+
+
+@unittest.skipUnless(importlib.util.find_spec("playwright"), "Playwright is optional")
+class SlipKeyboardTests(unittest.TestCase):
+    def test_search_focus_and_read_only_picker(self):
+        from playwright.sync_api import Error, expect, sync_playwright
+
+        def serve(route):
+            url = route.request.url
+            if url == "https://erp.test/":
+                return route.fulfill(content_type="text/html", body="<title>ERP</title>")
+            for name in ("desktop.js", "stock.js", "profit.js"):
+                if url == "https://erp.test/" + name:
+                    return route.fulfill(path=ERP / name, content_type="text/javascript")
+            route.abort()
+
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(executable_path=os.environ.get("WORKHUB_TEST_BROWSER"))
+            except Error:
+                self.skipTest("Install a Playwright Chromium browser to run UI checks")
+            page = browser.new_page()
+            page.route("**/*", serve)
+            page.goto("https://erp.test/")
+            page.evaluate("""async () => {
+              const {slipSearch} = await import("/desktop.js");
+              const product = {id:"p", code:"PAN", name:"팬", unit:"개"};
+              const activity = Array.from({length:12}, (_,i) => ({
+                id:i+1, kind:"sale", sku_id:"p", reference:"ORDER-"+i, party:"예시",
+                effective_on:"2026-12-"+(22-i), factor:1, quantity:1, price:1000, gross:1000, tax:0
+              }));
+              const db = {finance:{entries:[], products:[product], activity}};
+              window.picked = [];
+              window.search = picker => slipSearch(db, r => picked.push(r.id), "", null, null, {},
+                picker ? product : null);
+              search(false);
+            }""")
+            rows = page.locator("#slipSearch [data-hit]")
+            count = page.locator("#slipSearch [name=count]")
+            query = page.locator("#slipSearch [name=ref]")
+            select = page.locator("#slipSearch [data-select-slip]")
+            expect(rows).to_have_count(10)
+            count.select_option("1")
+            expect(rows).to_have_count(1)
+            count.select_option("0")
+            expect(rows).to_have_count(12)
+            query.fill("missing")
+            query.press("Enter")
+            expect(rows).to_have_count(0)
+            expect(select).to_be_disabled()
+            query.fill("ORDER-")
+            query.press("Enter")
+            expect(rows.first).to_be_focused()
+            page.keyboard.press("ArrowDown")
+            expect(rows.nth(1)).to_have_attribute("aria-selected", "true")
+            rows.nth(3).locator("td").first.click()
+            page.keyboard.press("ArrowUp")
+            expect(rows.nth(2)).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(page.locator("#slipSearch")).to_have_count(0)
+            self.assertEqual(page.evaluate("picked"), [3])
+
+            page.evaluate("search(true)")
+            query.press("Enter")
+            expect(rows.first).to_be_focused()
+            page.keyboard.press("ArrowDown")
+            page.keyboard.press("Enter")
+            expect(rows.nth(1)).to_be_focused()
+            expect(select).to_be_hidden()
+            self.assertEqual(page.evaluate("picked"), [3])
+            browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -535,8 +535,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         <option value="quantityAsc">거래량 오름순</option><option value="quantity">거래량 내림순</option>
         <option value="priceAsc">거래단가 오름순</option><option value="price">거래단가 내림순</option>
         <option value="note">비고 오름순</option><option value="noteDesc">비고 내림순</option></select></label>
-      <label>자료 수<select name="count"><option>50</option><option>100</option><option>500</option><option value="0">모두</option><option value="custom">직접 입력</option></select></label>
-      <label hidden>직접 입력<input type="number" name="limit" inputmode="numeric" min="10" max="9999" step="1" value="50" disabled></label>
+      <label>자료 수<select name="count"><option>1</option><option selected>10</option><option>50</option><option>100</option><option>500</option><option value="0">모두</option><option value="custom">직접 입력</option></select></label>
+      <label hidden>직접 입력<input type="number" name="limit" inputmode="numeric" min="10" max="9999" step="1" value="10" disabled></label>
       <label class="saveDirection"><input type="checkbox" name="remember">입출구분 저장</label>
     </div><div class="buttons"><button type="reset">초기화</button><button type="submit" class="primary">검색</button>
       <button type="button" data-select-slip disabled>선택</button>
@@ -616,7 +616,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const bounds=slipBounds(q.amount,q.percent);
     if(bounds.error){summary.textContent=bounds.error;return;}
     const range=bounds.low==null?"":` · ${fmt(bounds.low)}~${fmt(bounds.high)}원 (세액 포함, 절댓값)`;
-    view.slipCount={mode:q.count,limit:q.limit||"50"};
+    view.slipCount={mode:q.count,limit:q.limit||fields.limit.defaultValue};
     view.slipDirection=q.remember?q.direction:null;
     const matches=findSlips(index,q);
     const scoped=alias&&q.book===alias.party.code;
@@ -642,7 +642,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
     const titles=["날짜","장부명 · 코드","구분","계정과목","품목코드 · 품목명","수량","단가","적요","금액","전표번호"];
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
-      (pickerItem?" · 조회 전용 · 닫으면 품목 선택으로 돌아갑니다.":" · 전표번호를 누르면 원장으로 이동합니다.");
+      (pickerItem?" · 조회 전용 · 닫으면 품목 선택으로 돌아갑니다.":" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(scoped)summary.textContent+=" · 전용 별칭의 "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시합니다.";
     out.innerHTML='<table><thead><tr>'+titles.map(t=>"<th>"+t+"</th>").join("")+"</tr></thead><tbody>"+
@@ -653,13 +653,17 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         const tag=voucherCategories(r).map(category=>
           `<small>${category.kind==="budget"?"예산범주":"적요범주"} · ${esc(category.name)}</small>`).join("");
         const note=r.journalNote?`<small>비고 · ${esc(r.journalNote)}</small>`:"";
-        return `<tr data-hit="${i}">`+cells.map((v,j)=>`<td data-label="${titles[j]}">${esc(v)}${j===7?tag+note:""}</td>`).join("")+
+        return `<tr data-hit="${i}" tabindex="-1">`+cells.map((v,j)=>`<td data-label="${titles[j]}">${esc(v)}${j===7?tag+note:""}</td>`).join("")+
           (pickerItem?`<td>${esc(r.reference)}</td></tr>`:`<td><button type="button">${esc(r.reference)}</button></td></tr>`);
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
     highlight(out.querySelector("[data-hit]"));
   }
-  form.onsubmit=e=>{e.preventDefault();draw();};
+  form.onsubmit=e=>{
+    e.preventDefault();
+    draw();
+    out.querySelector("[data-hit]")?.focus();
+  };
   form.oninput=()=>{clearResults();summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";};
   form.onchange=e=>{
     const field=e.target;
@@ -690,17 +694,24 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(!hit)return;
     highlight(hit);
     if(!pickerItem&&(e.target.closest("button")||e.detail===2))selectSlip.click();
+    else hit.focus({preventScroll:true});
   };
   out.addEventListener("focusin",e=>{
     const hit=e.target.closest("[data-hit]");
     if(hit)highlight(hit);
   });
   out.onkeydown=e=>{
-    if(!["ArrowDown","ArrowUp"].includes(e.key))return;
+    if(e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
     const hit=e.target.closest("[data-hit]");
     if(!hit)return;
+    if(e.key==="Enter"&&!pickerItem){
+      e.preventDefault();
+      if(!e.repeat)selectSlip.click();
+      return;
+    }
+    if(!["ArrowDown","ArrowUp"].includes(e.key))return;
     e.preventDefault();
-    (e.key==="ArrowDown"?hit.nextElementSibling:hit.previousElementSibling)?.querySelector("button")?.focus();
+    (e.key==="ArrowDown"?hit.nextElementSibling:hit.previousElementSibling)?.focus();
   };
   modal.onclose=()=>modal.remove();
   draw();
