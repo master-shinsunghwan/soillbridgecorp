@@ -1050,7 +1050,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 #itemPicker .skuNote{display:block;padding:7px 12px;color:var(--muted);line-height:1.5}
 #itemPicker .tradedOnly{margin:8px 12px 0}
-#itemPicker .tradedOnly[aria-pressed=true]{background:var(--leaf);color:white}
+#itemPicker .tradedOnly[aria-pressed=true],#bookPicker [data-book-filter][aria-pressed=true]{background:var(--leaf);color:white}
 #itemPicker .pickerList button{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;line-height:1.4}
 #itemPicker .pickerList button span{font-size:13px}
 #itemPicker .pickerList button[aria-pressed=false] .skuStock{color:var(--green)}

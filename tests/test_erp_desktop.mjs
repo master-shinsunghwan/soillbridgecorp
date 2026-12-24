@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {favoriteBooks,bookSlots} from "../static/erp/desktop.js";
+import {favoriteBooks,bookSlots,bookSlotOptions} from "../static/erp/desktop.js";
 
 {
   const db={finance:{books:[{id:"c",name:"현금",profile:{book_no:13}}]},
@@ -20,6 +20,15 @@ import {favoriteBooks,bookSlots} from "../static/erp/desktop.js";
   assert.deepEqual(bookSlots(JSON.stringify([null,{},42,"bad","ledger:"])),Array(10).fill(""));
   assert.equal(bookSlots(JSON.stringify(Array(16).fill("cash:c"))).length,10);
   console.log("PASS ten book favorites resolve current authorized book IDs and separate trade sides");
+  const choices=[["s","가상 · S01"],["p","가상 · P01"]];
+  assert.deepEqual(bookSlotOptions(choices,saved,false),[["p","01 · 가상 · P01"],["s","03 · 가상 · S01"]]);
+  assert.deepEqual(bookSlotOptions(choices.slice(0,1),saved,false),[["s","03 · 가상 · S01"]]);
+  assert.deepEqual(bookSlotOptions(choices,saved,true),[]);
+  assert.deepEqual(bookSlotOptions([["c","현금"]],saved,true),[["c","02 · 현금"]]);
+  assert.deepEqual(bookSlotOptions(choices,JSON.stringify(["ledger:s","ledger:s"]),false),[["s","01 · 가상 · S01"]]);
+  assert.deepEqual(bookSlotOptions(choices,"broken",false),[]);
+  assert.equal(choices[0][1],"가상 · S01");
+  console.log("PASS entry favorites preserve slot order and reject duplicate, missing and wrong-side IDs");
 }
 import {slipMemoCell} from "../static/erp/desktop.js";
 

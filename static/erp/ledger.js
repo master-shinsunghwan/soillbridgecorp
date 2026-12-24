@@ -2754,29 +2754,32 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     wrapper.className="entryBook";
     button.type="button";
     button.textContent="찾기";
-    button.title=(cash?"입출금 장부":"거래처")+" 찾기 (F12)";
+    button.title=(cash?"입출금 장부":"거래처")+" 찾기 (F12) · 즐겨찾기 (Ctrl+Z)";
     button.setAttribute("aria-label",button.title);
-    field.setAttribute("aria-keyshortcuts","F12");
+    field.setAttribute("aria-keyshortcuts","F12 Control+Z");
     const label=field.closest("label");
     label.before(wrapper);
     wrapper.append(label,button);
-    const lookup=()=>{
+    const lookup=(favoritesOnly=false)=>{
       if(!field.isConnected||!dialog.open||writing||field.disabled)return;
       // The current selector already enforces the party side, including imported drafts.
       const options=Array.from(field.options).filter(o=>o.value&&!o.disabled).map(o=>[o.value,o.text]);
       findLedgerRow(options,field.value,cash?"cash":"party",db.actor,id=>{
-        if(!field.isConnected||field.disabled||!dialog.open||!id)return;
+        if(!field.isConnected||field.disabled||!dialog.open||writing||!id||
+            !Array.from(field.options).some(o=>o.value===id&&!o.disabled))return;
         field.value=id;
         field.dispatchEvent(new Event("input",{bubbles:true}));
         field.dispatchEvent(new Event("change",{bubbles:true}));
-      },null,field);
+      },null,field,null,{favoritesOnly});
     };
-    button.onclick=lookup;
+    button.onclick=()=>lookup();
     field.onkeydown=e=>{
+      if(e.isComposing||e.keyCode===229||e.altKey||e.shiftKey||e.metaKey)return;
+      const quick=e.ctrlKey&&(e.code==="KeyZ"||e.key.toLowerCase()==="z");
       const emptyPayment=e.key==="Enter"&&!field.value&&cash&&form.elements.paymentMethod;
-      if((e.key!=="F12"&&!emptyPayment)||e.isComposing||e.ctrlKey||e.altKey||e.shiftKey||e.metaKey)return;
+      if(!quick&&(e.ctrlKey||e.key!=="F12"&&!emptyPayment))return;
       e.preventDefault();
-      if(!e.repeat)lookup();
+      if(!e.repeat)lookup(quick);
     };
     field.oninvalid=e=>{
       if(!field.validity.valueMissing||form.querySelector(":invalid")!==field)return;

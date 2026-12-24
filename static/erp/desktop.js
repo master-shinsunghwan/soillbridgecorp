@@ -84,6 +84,20 @@ export function bookSlots(raw){
   });
 }
 
+// Only the current transaction's selector can grant access to a bookmarked ID.
+export function bookSlotOptions(options,raw,cash){
+  const prefix=cash?"cash:":"ledger:";
+  const remaining=new Map(options.map(([id,label])=>[prefix+id,[id,label]]));
+  const found=[];
+  bookSlots(raw).forEach((key,i)=>{
+    const row=remaining.get(key);
+    if(!row)return;
+    remaining.delete(key);
+    found.push([row[0],String(i+1).padStart(2,"0")+" · "+row[1]]);
+  });
+  return found;
+}
+
 function visitBook(target,navigate){
   if(!target)return;
   $("treeSearch").value="";
@@ -94,7 +108,7 @@ function visitBook(target,navigate){
 function findAcrossBooks(db,navigate,query=""){
   const targets=favoriteBooks(db);
   const options=Array.from(targets,([key,t])=>[key,t.type+" · "+t.label]);
-  findLedgerRow(options,"","books",db.actor,key=>visitBook(targets.get(key),navigate),db,null,null,query);
+  findLedgerRow(options,"","books",db.actor,key=>visitBook(targets.get(key),navigate),db,null,null,{initialQuery:query});
 }
 
 export function openBookFavorites(db,navigate){
@@ -2060,7 +2074,7 @@ export function searchMode(actor,redraw){
   return mode;
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,initialQuery=""){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",favoritesOnly=false}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   if(search?document.querySelector("dialog[open]:not(#slipSearch)"):
@@ -2083,6 +2097,17 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const mode=searchMode(actor,show);
   input.after(mode);
   const history=item&&db?.finance;
+  const canFilter=field&&(cash||type==="party")&&actor!=null;
+  let favorites=[],bookToggle;
+  if(canFilter){
+    try{favorites=bookSlotOptions(options,localStorage.getItem("erp.bookmarks.v1."+actor),cash);}catch{}
+    bookToggle=document.createElement("button");
+    bookToggle.type="button";
+    bookToggle.dataset.bookFilter="";
+    bookToggle.textContent="즐겨찾기만";
+    bookToggle.onclick=()=>{favoritesOnly=!favoritesOnly;show();input.focus();};
+    modal.querySelector(".buttons").prepend(bookToggle);
+  }
   let tradedOnly=false;
   if(item){
     input.placeholder=search?"품목코드 · 품목명":"품목코드 · 품목명 · 별칭 · 브랜드";
@@ -2119,11 +2144,14 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   function matchingOptions(){
     const matches=ledgerMatcher(input.value,mode.value);
-    return options.filter(([id,label,fields])=>(!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
+    const choices=bookToggle&&favoritesOnly?favorites:options;
+    return choices.filter(([id,label,fields])=>(!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
   }
   function show(){
     const found=matchingOptions();
-    modal.querySelector("[role=status]").textContent=found.length?(tradedOnly?"거래품목 ":"검색 결과 ")+fmt(found.length)+"건":
+    if(bookToggle)bookToggle.setAttribute("aria-pressed",String(favoritesOnly));
+    modal.querySelector("[role=status]").textContent=found.length?(tradedOnly?"거래품목 ":favoritesOnly?"즐겨찾기 ":"검색 결과 ")+fmt(found.length)+"건":
+      favoritesOnly?"일치하는 즐겨찾기가 없습니다. ‘즐겨찾기만’을 끄면 전체에서 찾을 수 있습니다.":
       tradedOnly?"일치하는 거래품목이 없습니다. 거래품목 검색을 끄면 전체 품목을 볼 수 있습니다.":
         item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";
     list.innerHTML=found.map(([id,label,,info])=>{
@@ -2173,10 +2201,13 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     e.preventDefault();
     (e.key==="ArrowUp"?e.target.previousElementSibling||input:e.target.nextElementSibling)?.focus();
   };
+  const opener=document.activeElement;
   modal.onclose=()=>{
     if(!modal.isConnected)return;
     modal.remove();
-    if(field?.isConnected&&field.closest("dialog[open]"))field.focus();
+    // A queued close must not steal focus from the next field during rapid entry.
+    if(field?.isConnected&&field.closest("dialog[open]")&&
+        (document.activeElement===opener||document.activeElement===document.body))field.focus();
   };
   if(combined&&initialQuery){
     const results=matchingOptions();
