@@ -14,6 +14,34 @@ const accounts = {sale:"매출",purchase:"매입",sale_return:"매출",purchase_
   receipt:"외상매출",payment:"외상매입",income:"기타 입금",expense:"기타 출금"};
 const route = (text,tab,action="") => `<button data-route="${tab}" data-task="${action}">${esc(text)}</button>`;
 
+const numberedTrades=["expense","income","purchase","sale","sale_return","purchase_return"];
+export function tradeNumberKey(e){
+  if(e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||
+      e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if(/^[1-6]$/.test(e.key))return numberedTrades[Number(e.key)-1];
+}
+
+// Bind to just the visible trade buttons. Favorite slots and amount fields
+// in the same dialog must keep all their numeric input.
+export function bindTradeNumbers(buttons){
+  const byKind=new Map();
+  for(const button of buttons){
+    const kind=button.dataset.quickKind||button.dataset.kind;
+    const number=numberedTrades.indexOf(kind)+1;
+    if(!number)continue;
+    byKind.set(kind,button);
+    button.setAttribute("aria-keyshortcuts",String(number));
+    button.title=(button.title||kinds[kind])+" · 거래 버튼에 초점이 있을 때 "+number+"번";
+    button.addEventListener("keydown",e=>{
+      const target=byKind.get(tradeNumberKey(e));
+      if(!target||target.disabled||target.hidden)return;
+      e.preventDefault();
+      e.stopPropagation();
+      target.click();
+    });
+  }
+}
+
 export function menus(labels, navigate, refresh) {
   const groups = [
     ["기초관리",["거래처","parties"],["품목관리 대장","products"],["전용품목대장","ledger","privateItems"],["장부 추가","cash","book"]],
@@ -2905,10 +2933,13 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   const list=$("dayList");
   $("dayMemos").onclick=openMemos;
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=reviewMoves;
-  if($("dayEntry"))$("dayEntry").onclick=e=>{
-    const button=e.target.closest("button[data-kind]");
-    if(button)enterTrade(button.dataset.kind);
-  };
+  if($("dayEntry")){
+    bindTradeNumbers($("dayEntry").querySelectorAll("button[data-kind]"));
+    $("dayEntry").onclick=e=>{
+      const button=e.target.closest("button[data-kind]");
+      if(button)enterTrade(button.dataset.kind);
+    };
+  }
   $("tree").querySelector("button.active")?.setAttribute("title","F5 목록과 왼쪽 메뉴 전환 · Insert 선택 행으로 이동");
   $("dayOrder").value=v.order||"";
   $("dayOrder").onchange=e=>{v.order=e.target.value;v.scroll=0;display();};

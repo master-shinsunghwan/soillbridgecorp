@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
+import {bindTradeNumbers,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -360,7 +360,7 @@ function quickTrade(actor,cash,source,lookup,choose,startNew){
   const io=cash?[["expense","1. 출금"],["income","2. 입금"]]:
     [["purchase","3. 매입"],["sale","4. 매출"],["sale_return","5. 반입"],["purchase_return","6. 반출"]];
   modal.innerHTML=`<h2>${heading} · ${cash?"입출금":"매입·매출"}</h2>
-    <p>${source?esc(label(source)):"새 거래를 시작하거나 즐겨찾기 번호로 기존 전표를 복사하세요. 장부와 재고는 확정할 때 반영됩니다."}</p>
+    <p>${source?esc(label(source)):"거래 버튼에 초점이 있으면 숫자로도 선택할 수 있습니다. 즐겨찾기 번호로 기존 전표를 복사하세요. 장부와 재고는 확정할 때 반영됩니다."}</p>
     ${source?"":`<div class="quickKinds" role="group" aria-label="새 전표 구분">${io.map(([kind,title])=>
       `<button type="button" data-quick-kind="${kind}">${title}</button>`).join("")}</div>`}
     <form class="pickerFields"><label>즐겨찾기 번호<input name="slot" type="text" inputmode="numeric" maxlength="3" pattern="[1-9][0-9]{0,2}" placeholder="1~999" required></label>
@@ -368,7 +368,9 @@ function quickTrade(actor,cash,source,lookup,choose,startNew){
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><small>이 브라우저의 현재 계정에만 저장합니다.</small><button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
-  for(const button of modal.querySelectorAll("[data-quick-kind]")){
+  const buttons=modal.querySelectorAll("[data-quick-kind]");
+  bindTradeNumbers(buttons);
+  for(const button of buttons){
     button.onclick=()=>{modal.close();startNew(button.dataset.quickKind);};
   }
   const list=modal.querySelector(".pickerList"),status=modal.querySelector("[role=status]");

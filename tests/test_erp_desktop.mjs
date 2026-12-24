@@ -1,5 +1,21 @@
 import assert from "node:assert/strict";
-import {favoriteBooks,bookSlots,bookSlotOptions} from "../static/erp/desktop.js";
+import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey} from "../static/erp/desktop.js";
+
+{
+  const kinds=["expense","income","purchase","sale","sale_return","purchase_return"];
+  for(const [i,kind] of kinds.entries()){
+    const key=String(i+1);
+    assert.equal(tradeNumberKey({key}),kind);
+    assert.equal(tradeNumberKey({key,code:"Numpad"+key}),kind);
+    for(const ignored of ["repeat","defaultPrevented","ctrlKey","altKey","metaKey","shiftKey","isComposing"])
+      assert.equal(tradeNumberKey({key,[ignored]:true}),undefined);
+    assert.equal(tradeNumberKey({key,keyCode:229}),undefined);
+    assert.equal(tradeNumberKey({key,getModifierState:k=>k==="AltGraph"}),undefined);
+  }
+  for(const key of ["0","7","8","9","01","F2","Enter","Backspace"," "])
+    assert.equal(tradeNumberKey({key}),undefined);
+  console.log("PASS transaction numbers respect modifiers, IME and repeated keys");
+}
 
 {
   const db={finance:{books:[{id:"c",name:"현금",profile:{book_no:13}}]},
