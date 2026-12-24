@@ -376,6 +376,12 @@ export function quickTradeDate(today,year,month,day){
   return {year,month,day,maxMonth,maxDay,date};
 }
 
+export function cashDateLimit(opening="",original=""){
+  if(!opening&&!original)return {min:"",reason:""};
+  if(original>opening)return {min:original,reason:"원거래일"};
+  return {min:opening,reason:opening===original?"장부 기초 기준일과 원거래일":"장부 기초 기준일"};
+}
+
 export function quickSettlementRows(entries,kind,day,scope){
   const side=kind==="payment"?"purchase":kind==="receipt"?"sale":null;
   if(!side||!tradeWeekday(day))return [];
@@ -4940,7 +4946,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const kindField='<label>거래 구분<select name="kind">'+opts(choices.map(k=>[k,kinds[k]]),initial)+'</select></label>';
       html=date+(bookFirst?"":kindField);
       if(shipment||recoveries.length)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
-      if(!needsBook)html+='<p class="baljuWarning" data-closed-period role="status" hidden></p>';
+      html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
+        '<p class="baljuWarning" data-closed-period role="status" hidden></p>';
       if(connected){
         Object.assign(payload,{target:r.id,party:r.party_id});
         if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+opts(recoveries.map((m,i)=>
@@ -5088,7 +5095,6 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const f=form.elements;
       payload.quickAvailable=Number(r.free);
       f.price.value=f.price.max=String(r.free);
-      f.date.min=r.trade_date;
     }
     if(op==="credit"){
       const f=form.elements;
@@ -5229,6 +5235,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       form.elements.date.focus();
     };
     const periodHint=form.querySelector("[data-closed-period]");
+    const cashDateHint=form.querySelector("[data-cash-date]");
     const partyHint=form.querySelector("[data-entry-party]");
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch):null;
@@ -5258,6 +5265,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(info.textContent!==(choice?.text||""))info.textContent=choice?.text||"";
         change.hidden=!choice?.value;
         change.textContent=choice?.label||"";
+      }
+      if(cashDateHint){
+        const f=form.elements;
+        const book=books.find(b=>b.id===f.book.value);
+        const {min,reason}=cashDateLimit(book?.opening_date,op==="settle"?r.trade_date:undefined);
+        f.date.min=min;
+        const warning=f.date.validity.rangeUnderflow?reason+"("+min+") 당일 또는 이후로 거래일을 선택하세요.":"";
+        cashDateHint.hidden=!warning;
+        if(cashDateHint.textContent!==warning)cashDateHint.textContent=warning;
       }
       if(periodHint){
         const f=form.elements;

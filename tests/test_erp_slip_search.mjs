@@ -644,7 +644,17 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit} from "../static/erp/ledger.js";
+{
+  const a="2026-06-01",b="2026-07-15";
+  assert.deepEqual(cashDateLimit(),{min:"",reason:""});
+  assert.deepEqual(cashDateLimit(a),{min:a,reason:"장부 기초 기준일"});
+  assert.deepEqual(cashDateLimit(a,b),{min:b,reason:"원거래일"});
+  assert.deepEqual(cashDateLimit(b,a),{min:b,reason:"장부 기초 기준일"});
+  assert.deepEqual(cashDateLimit(undefined,b),{min:b,reason:"원거래일"});
+  assert.deepEqual(cashDateLimit(b,b),{min:b,reason:"장부 기초 기준일과 원거래일"});
+  console.log("PASS cash date validation uses the later of the book opening and the original transaction");
+}
 {
   for(const key of ["2","x","매"])assert.equal(manualKindKey({key}),"choose");
   assert.equal(manualKindKey({key:"Delete"}),"keep");
