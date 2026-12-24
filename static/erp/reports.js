@@ -514,7 +514,7 @@ function matchesRevision(sheet,sku,saved){
 }
 
 // Each row belongs to one sale. Grouped party documents have their own history.
-export function statementRegisterRows({entries,products,revisions}){
+export function statementRegisterRows({entries,products,revisions},partyId=undefined){
   const skus=new Map(products.map(p=>[p.id,p]));
   const latest=new Map(),returns=new Map(),result=[];
   for(const v of revisions){
@@ -527,6 +527,7 @@ export function statementRegisterRows({entries,products,revisions}){
   }
   for(const sale of entries){
     if(sale.kind!=="sale"||sale.state!=="posted")continue;
+    if(partyId!==undefined&&(!partyId||sale.party_id!==partyId))continue;
     const last=latest.get(sale.id),sku=skus.get(sale.sku_id);
     if(sale.reversal_id&&!last)continue;
     const sheet=statementSheet(sale,sku,returns.get(sale.id)||[],sale.reversal_id?last:null);
@@ -672,11 +673,20 @@ export function registerColumnMatch({sale,sheet,last},fields){
     exact(sheet.tax,fields.vat)&&exact(sale.remaining,fields.due);
 }
 
-export function statementRegister(db,view,api,refresh,ledgerRows=null){
-  if(document.querySelector("dialog[open]"))return;
-  const modal=document.createElement("dialog"),write=db.permissions.includes("erp_finance_write");
+export function statementRegister(db,view,api,refresh,ledgerRows=null,originHistory=null){
+  // An ERP statement already has a source sale. A manual slip can look up
+  // its history, but must never import it as a second sale or issue a revision.
+  const lookup=typeof originHistory==="function";
+  if(lookup){
+    const form=document.querySelector("#moneyDialog[open]");
+    if(!view.scope||!form||form.querySelector("[name=kind]")?.value!=="sale"||
+        form.querySelector("[name=party]")?.value!==view.scope||
+        document.querySelector("dialog[open]:not(#moneyDialog)"))return;
+    ledgerRows=statementRegisterRows(db.finance,view.scope);
+  }else if(document.querySelector("dialog[open]"))return;
+  const modal=document.createElement("dialog"),write=!lookup&&db.permissions.includes("erp_finance_write");
   modal.id="statementRegister";
-  modal.setAttribute("aria-label","거래명세서 대장");
+  modal.setAttribute("aria-label",lookup?"매출처 거래명세서 내역":"거래명세서 대장");
   modal.innerHTML=`<h2>거래명세서 대장 · 매출 전표별</h2>
     <form class="buttons">
       <label>매출 시작일<input name="from" type="date"></label>
@@ -708,6 +718,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
   const headers=[...(write?["선택"]:[]),"매출일","전표번호","매출처 · 코드","거래내역","공급가액","세액","합계","현재 미수","보관 상태","최근 보관 (한국)"];
   headers.forEach(label=>add(thead,"th",label));
   for(const p of db.parties.filter(p=>p.trade_side!=="purchase")){
+    if(lookup&&p.id!==view.scope)continue;
     add(f.party,"option",p.name+" · "+p.code).value=p.id;
   }
   if(view.scope)f.party.value=view.scope;
@@ -715,7 +726,12 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
   f.from.value=view.from||"";
   f.to.value=view.to||"";
   const rows=ledgerRows??statementRegisterRows(db.finance);
-  if(ledgerRows){
+  if(lookup){
+    if(f.party.value!==view.scope)return;
+    f.party.disabled=true;
+    modal.querySelector("h2").textContent="매출처 거래명세서 내역";
+    modal.querySelector("section p").textContent="전표번호를 누르면 원매출과 보관본을 확인할 수 있습니다. 이미 장부에 기록된 거래로, 지금 입력 중인 전표에 추가되지 않습니다.";
+  }else if(ledgerRows){
     modal.querySelector("h2").textContent="거래처원장 · 조회 매출 명세서";
     modal.querySelector("section p").textContent="원장에서 조회한 매출만 표시합니다. 기간 밖의 확정 반입도 포함됩니다. 보관 상태를 확인하고 건별 또는 합산해 미리보세요. 실제 발송은 하지 않습니다.";
     f.party.disabled=true;
@@ -826,7 +842,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
       }
       cell(sale.trade_date);
       const detail=add(cell(),"button",sale.reference);
-      detail.onclick=()=>statement(db,sale,api,async message=>{modal.close();await refresh(message);});
+      detail.onclick=()=>statement(db,sale,api,async message=>{modal.close();await refresh(message);},null,originHistory);
       cell(sheet.party+" · "+sale.party_code);
       cell(sheet.rows[0][3]);
       for(const n of [sheet.subtotal,sheet.tax,sheet.subtotal+sheet.tax,sale.remaining]){
@@ -862,7 +878,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null){
   modal.showModal();
 }
 
-export function statement(db,sale,api,refresh,revision=null){
+export function statement(db,sale,api,refresh,revision=null,originHistory=null){
   if(sale?.kind!=="sale"||sale.state!=="posted")return;
   const history=db.finance.revisions.filter(v=>v.sale_id===sale.id);
   if(sale.reversal_id&&!revision)revision=history[0];
@@ -886,7 +902,14 @@ export function statement(db,sale,api,refresh,revision=null){
       add(picker,"option",v.revision+"차 · "+stamp+" · 담당자 #"+v.actor).value=v.id;
     }
     picker.value=revision?.id||"";
-    picker.onchange=()=>statement(db,sale,api,refresh,history.find(v=>v.id===picker.value));
+    picker.onchange=()=>statement(db,sale,api,refresh,history.find(v=>v.id===picker.value),originHistory);
+  }
+  if(typeof originHistory==="function"){
+    if(saved)add(content,"p","보관 사유　"+revision.reason);
+    const source=add(actions,"button","원매출 전표 이력");
+    source.setAttribute("aria-haspopup","dialog");
+    source.onclick=()=>originHistory(sale.id);
+    return;
   }
   if(db.permissions.includes("erp_finance_write")){
     add(actions,"button","인쇄 메뉴").onclick=()=>printStatement([sheet],

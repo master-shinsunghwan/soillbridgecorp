@@ -6026,6 +6026,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<small id="totalCheckHelp">이번에 입력한 모든 품목의 합계와 비교합니다. 비워 두면 대조를 생략합니다. 원본 금액은 저장되지 않습니다.</small>'+
         '<div role="status"></div></details>';
       if(op==="add"&&!source&&!shipment&&!copying){
+        if(!needsBook&&!fromMoves&&!quickDay)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> ';
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem">다음 품목 추가</button> '+
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
@@ -6278,6 +6279,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";
     const findItem=$("findItem");
+    const issued=$("lookupSaleStatements");
+    if(issued)issued.onclick=()=>{
+      const {party,kind}=form.elements;
+      if(writing||!dialog.open||kind.value!=="sale"||!party.value)return;
+      statementRegister(db,{scope:party.value},api,refresh,null,id=>showEntryHistory(db,api,id));
+    };
     function findCatalog(initialQuery=""){
       const f=form.elements;
       if(!f.party.value){
@@ -6390,6 +6397,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
         const missing=!f.party.value;
+        if(issued)issued.hidden=missing||f.kind.value!=="sale";
         if(manual&&applyBookCategory)applyBookCategory(f.party.value,db.finance.partyAutoCategories?.[f.party.value]);
         f.sku.disabled=charge||missing;
         f.qty.disabled=f.price.disabled=f.tax.disabled=missing;

@@ -2001,6 +2001,17 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   const document={party:sale.party,name:"팬",unit:"개",lines:[sale]};
   const first={sale_id:"s",revision:1,document};
   const register=(...revisions)=>statementRegisterRows({entries,products,revisions});
+  const sameName={entries:[{...sale,party_id:"s1"},{...sale,id:"b",party_id:"s2",party_code:"S02"},
+    {...sale,id:"p",party_id:"p1",kind:"purchase"},{...sale,id:"d",party_id:"s1",state:"draft"},returned],
+    products,revisions:[first]};
+  const lookup=statementRegisterRows(sameName,"s1");
+  assert.deepEqual(lookup.map(r=>r.sale.id),["s"]);
+  assert.equal(lookup[0].sheet.subtotal,800n);
+  assert.equal(lookup[0].state,"보관 후 변경");
+  assert.deepEqual(statementRegisterRows(sameName,"s2").map(r=>r.sale.id),["b"]);
+  for(const id of [null,"","p1","missing"])assert.deepEqual(statementRegisterRows(sameName,id),[]);
+  assert.equal(statementRegisterRows(sameName).length,2);
+  console.log("PASS statement lookup filters the selected sales book by ID, preserving posted returns and revisions");
   assert.equal(register().length,1);
   assert.equal(register()[0].state,"미보관");
   const [rev,active]=register(first,{sale_id:"two",revision:1,document:{...document,lines:[entries.at(-1)]}});
