@@ -1320,6 +1320,101 @@ export function manualAmounts(quantity,price,total,rounding){
   return {price:Number(supply/qty),supply:Number(supply),tax:Number(tax),gross:Number(supply+tax)};
 }
 
+// Parse only four basic operators. Keep exact fractions until the final won amount.
+export function calculatorAmount(value){
+  const expression=value.trim().replaceAll("×","*").replaceAll("÷","/").replaceAll("−","-");
+  if(expression.length>96||!/^\d{1,12}(?:[+*/-]\d{1,12}){0,15}$/.test(expression)){
+    return {error:"숫자와 사칙연산 기호로 식을 완성하세요."};
+  }
+  const tokens=expression.match(/\d+|[+*/-]/g);
+  let total=0n,base=1n,part=BigInt(tokens[0]),divisor=1n;
+  for(let i=1;i<tokens.length;i+=2){
+    const op=tokens[i],n=BigInt(tokens[i+1]);
+    if(op==="*")part*=n;
+    else if(op==="/"){
+      if(!n)return {error:"0으로 나눌 수 없습니다."};
+      divisor*=n;
+    }else{
+      total=total*divisor+part*base;
+      base*=divisor;
+      part=op==="+"?n:-n;
+      divisor=1n;
+    }
+  }
+  total=total*divisor+part*base;
+  base*=divisor;
+  if(total%base)return {error:"원 미만의 금액이 남습니다. 계산식을 확인하세요."};
+  const result=total/base;
+  if(result<1n||result>=1000000000000n)return {error:"결과는 1원 이상 1조원 미만이어야 합니다."};
+  return {result:Number(result)};
+}
+
+function openPriceCalculator(form){
+  const f=form.elements,price=f.price;
+  if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
+  $("priceCalculator")?.remove();
+  const modal=document.createElement("dialog");
+  modal.id="priceCalculator";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-labelledby","calculatorTitle");
+  const title=f.qty?"단가":"금액";
+  modal.innerHTML=`<h2 id="calculatorTitle">${title} 계산기</h2>
+    <form><div class="calcBody">
+      <input type="text" name="expression" aria-label="계산식" maxlength="96" inputmode="none" autocomplete="off" spellcheck="false">
+      <p role="status"></p>
+      <div class="calcKeys">${["7","8","9","÷","4","5","6","×","1","2","3","−","0","00","000","+"].map(key=>
+        '<button type="button" data-key="'+key+'">'+key+'</button>').join("")}
+        <button type="button" data-key="clear">전체 지움</button><button type="button" data-key="back">한 글자 지움</button>
+      </div>
+      <small>곱셈과 나눗셈을 먼저 계산합니다. ${f.qty?"수량과 세액은 그대로입니다. 적용 후 세액을 확인하세요.":"적용한 금액은 전표 입력창에서 확인할 수 있습니다."}</small>
+    </div><div class="buttons"><button type="button" data-close>취소</button>
+    <button class="primary" type="submit">${title} 적용</button></div></form>`;
+  const editor=modal.querySelector("form"),input=editor.elements.expression;
+  const output=modal.querySelector("[role=status]"),apply=modal.querySelector("[type=submit]");
+  const initial=price.value;
+  input.value=initial;
+  function display(){
+    const {result,error}=calculatorAmount(input.value);
+    apply.disabled=!result;
+    output.textContent=!input.value?"계산할 금액을 입력하세요.":error||money(result)+"원";
+    output.classList.toggle("calcError",!!input.value&&!!error);
+  }
+  input.oninput=display;
+  function append(key){
+    let start=input.selectionStart,end=input.selectionEnd;
+    if(key==="clear")input.value="";
+    else if(key==="back"){
+      if(start===end)start=Math.max(0,start-1);
+      input.setRangeText("",start,end,"end");
+    }else{
+      if(/^[+×÷−*/-]$/.test(key)&&initial&&initial===input.value&&start===0&&end===input.value.length)start=end;
+      if(input.value.length-(end-start)+key.length<=input.maxLength)input.setRangeText(key,start,end,"end");
+    }
+    input.focus();display();
+  }
+  input.onkeydown=e=>{
+    if(!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^[+*/-]$/.test(e.key)){
+      e.preventDefault();append(e.key);
+    }
+  };
+  modal.querySelector(".calcKeys").onclick=e=>{
+    const key=e.target.closest("[data-key]")?.dataset.key;
+    if(key)append(key);
+  };
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  editor.onsubmit=e=>{
+    e.preventDefault();
+    const {result}=calculatorAmount(input.value);
+    if(!result||!price.isConnected||price.disabled||price.readOnly||price.value!==initial)return;
+    price.value=String(result);
+    price.dispatchEvent(new Event("input",{bubbles:true}));
+    modal.close();price.focus();
+  };
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  display();modal.showModal();input.select();
+}
+
 function openManualAmounts(form){
   const f=form.elements;
   const old=$("manualAmounts");
@@ -3924,9 +4019,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(needsBook) html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
       const manual=!source&&!shipment&&!fromMoves&&!copying&&op!=="settle";
       const reference=field("reference","전표번호");
-      const amounts=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
-        field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+
-        field("price","단가 (세별도)","number",connected?r.price:"")+field("tax","세액 (원)","number",0);
+      const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
+        field("price","단가 (세별도)","number",connected?r.price:"");
+      const editable=manual&&op==="add"&&!connected;
+      const amountField=editable?'<div class="priceEntry">'+priceField+
+        '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
+      const amounts=needsBook?amountField:field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+
+        amountField+field("tax","세액 (원)","number",0);
       // Manual entry follows SlipForm: amounts, description, category, payment, reference.
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       const phrase=manual&&(!connected||!r.movement_id&&!r.balju_line&&!r.balju_link);
@@ -4127,6 +4226,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const updateDescription=$("findDescription")?bindDescription(form,db,api):null;
     const calculate=$("calculateAmounts");
     if(calculate)calculate.onclick=()=>openManualAmounts(form);
+    const pad=$("pricePad");
+    if(pad)pad.onclick=()=>openPriceCalculator(form);
     form.oninput=()=>{
       if(!draft)return;
       if(view.journalEntry)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
@@ -4300,6 +4401,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       batch?.update();
       updatePayment?.();
       updateDue?.();
+      if(pad)pad.disabled=form.elements.price.disabled||form.elements.price.readOnly;
     };
     form.oninput();
     dialog.showModal();

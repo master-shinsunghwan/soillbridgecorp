@@ -59,7 +59,20 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   console.log("PASS movement column locks, optional measure and filter identity");
 }
 import {plannedTrade} from "../static/erp/desktop.js";
-import {categoryPrefix,itemDescription,manualAmounts,matchingDescriptions,paymentBooks} from "../static/erp/ledger.js";
+import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,matchingDescriptions,paymentBooks} from "../static/erp/ledger.js";
+{
+  const amount=value=>calculatorAmount(value).result;
+  assert.equal(amount("1200+30×4−160÷2"),1240);
+  assert.equal(amount("1000/3*3"),1000);
+  assert.equal(amount("1/2+1/2"),1);
+  assert.equal(amount("999999999999*999999999999/999999999999"),999999999999);
+  assert.equal(amount("8-10+3"),1);
+  for(const value of ["0","2-3","1/0","0÷0","1000/3","","12+","1*+3","1e4","1,00","0.5+0.5","2**3",
+    "999999999999+1","1+".repeat(16)+"1","alert(1)","1\n2","1234567890123"]){
+    assert.ok(calculatorAmount(value).error,value);
+  }
+  console.log("PASS integer-won calculator retains exact fractions and rejects unsafe or incomplete input");
+}
 {
   assert.equal(itemDescription("",undefined,false," 팬 28cm "),"팬 28cm");
   assert.equal(itemDescription("팬","팬",false,"전용 뚜껑"),"전용 뚜껑");

@@ -952,9 +952,20 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #categoryChoice .pickerList label:has(:checked){background:var(--selected)}
 #categoryChoice .pickerList input{width:18px;height:18px;min-height:0;margin:0}
 #categoryChoice .pickerList small{display:block;color:var(--muted);margin-top:4px}
-#moneyFields .memoEntry{display:flex;align-items:center;gap:5px;margin:12px 0}
-#moneyFields .memoEntry label{flex:1;min-width:0;margin:0}
-#moneyFields .memoEntry button{min-width:44px;flex:none;padding-inline:8px}
+#moneyFields :is(.memoEntry,.priceEntry){display:flex;align-items:center;gap:5px;margin:12px 0}
+#moneyFields :is(.memoEntry,.priceEntry) label{flex:1;min-width:0;margin:0}
+#moneyFields :is(.memoEntry,.priceEntry) button{min-width:44px;flex:none;padding-inline:8px}
+#moneyFields .priceEntry input{min-width:0}
+#priceCalculator{width:min(374px,96vw)}
+#priceCalculator .calcBody{padding:14px}
+#priceCalculator input{text-align:right;font-size:18px;font-variant-numeric:tabular-nums}
+#priceCalculator p{font-weight:600;text-align:right;min-height:44px;line-height:1.5}
+#priceCalculator p.calcError{color:var(--clay);font-weight:500}
+#priceCalculator .calcKeys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0}
+#priceCalculator .calcKeys button{font-size:17px;min-width:0;min-height:44px;padding:6px}
+#priceCalculator .calcKeys button:nth-child(4n){background:var(--selected);color:var(--green)}
+#priceCalculator .calcKeys button:nth-last-child(-n+2){grid-column:span 2;font-size:14px}
+#priceCalculator small{display:block;color:var(--muted);line-height:1.5}
 #moneyFields .memoEntry input:read-only{background:var(--selected);color:var(--green)}
 #lockDescription[aria-pressed=true]{background:var(--leaf);color:white}
 #descriptionBook [hidden]{display:none!important}
