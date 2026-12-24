@@ -1,5 +1,5 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,movementTradeDefaults,slipMemos,privateSlipAction} from "./ledger.js";
+import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction} from "./ledger.js";
 import {menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
@@ -123,6 +123,9 @@ function command(op, primary=false, label=operations[op]) {
 }
 function navigate(tab,task,value,factor=1){
   if(!Object.hasOwn(labels,tab))return;
+  if(task==="discarded"&&tab==="ledger"&&db.finance&&db.permissions.includes("erp_finance_view")){
+    return discardedPreview(db,api);
+  }
   if(!tabs.has(tab))tabs.set(tab,{query:"",warehouse:"",id:null,scroll:0});
   const state=tabs.get(tab);
   if(task==="copyDrafts"){

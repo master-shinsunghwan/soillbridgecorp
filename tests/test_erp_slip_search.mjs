@@ -2483,7 +2483,18 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
-import {copyBlockReason,journalCopyBook,discardedValues,matchDiscarded} from "../static/erp/ledger.js";
+import {copyBlockReason,journalCopyBook,discardedValues,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
+{
+  const dates=["2026-12-22","2026-12-20","2026-12-23","2026-12-22"];
+  assert.equal(discardedDateIndex(dates,"2026-12-21"),0);
+  assert.equal(discardedDateIndex(dates,"2026-12-22"),0);
+  assert.equal(discardedDateIndex(dates,"2026-12-19"),1);
+  assert.equal(discardedDateIndex(dates,"2026-12-23"),2);
+  assert.equal(discardedDateIndex(dates,"2026-12-24"),-1);
+  assert.equal(discardedDateIndex(dates,""),-1);
+  assert.equal(discardedDateIndex([],"2026-12-23"),-1);
+  console.log("PASS find the earliest visible discarded trade date on or after the requested date, keeping ties in original order");
+}
 {
   const row={discarded_at:"2026-12-24T18:05:07Z",trade_date:"2026-12-23",reference:"DROP-008",
     serial:23,party:"동일상사",party_code:"S-023",kind:"sale",memo:"품목 <표시>",gross:11000,tax:1000,author:7,reviewer:10};

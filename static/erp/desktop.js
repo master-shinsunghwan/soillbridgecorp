@@ -374,7 +374,8 @@ export function tree(data,mode,v,labels,warehouses,types=[],navigate){
     box.innerHTML=(labels.journal?dates("journal"):"")+branch("입출금 장부","cash",data.finance.books.map(b=>[b.id,bookLabel(b)]))+
       branch("거래처 원장","ledger",data.parties.map(p=>[p.id,
         (p.trade_side==="sale"?"매출처":p.trade_side==="purchase"?"매입처":"기존")+" · "+p.name+" · "+p.code]))+
-      route("미확정 초안","ledger","drafts")+route("통장 대조","cash","bank")+route("정산 대조","ledger","compare");
+      route("미확정 초안","ledger","drafts")+route("폐기 초안 조회","ledger","discarded")+
+      route("통장 대조","cash","bank")+route("정산 대조","ledger","compare");
   }else{
     const movementBranch=(title,task,options)=>`<details><summary>${title}</summary>`+
       options.map(([key,label])=>`<button data-route="moves" data-task="${task}" data-value="${esc(key)}">${esc(label)}</button>`).join("")+
@@ -3354,7 +3355,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       <button type="button" data-kind="purchase_return" title="매입 반품 · 원전표 선택">반출</button>
     </div><button type="button" id="dayQuickTrade" aria-haspopup="dialog" aria-keyshortcuts="F9">빠른전표입력 (F9)</button>`:""}
     ${reviewMoves?`<button type="button" id="dayLoadMoves" aria-haspopup="dialog" title="조회 기간에 출고·회수한 자료와 기존 전표 확인">${db.permissions.includes("erp_finance_write")?"출고·회수 불러오기":"출고·회수 대조"}</button>`:""}
-    <button data-slip-find>전표 검색</button><button id="dayMemos" aria-haspopup="dialog">거래 메모</button><button data-book-favorites>장부 즐겨찾기</button><button id="dayLines" aria-controls="dayList"></button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button>
+    <button data-slip-find>전표 검색</button>${route("폐기 초안 조회","ledger","discarded")}
+    <button id="dayMemos" aria-haspopup="dialog">거래 메모</button><button data-book-favorites>장부 즐겨찾기</button><button id="dayLines" aria-controls="dayList"></button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button>
     <button id="dayChart" title="전체 확정 전표 집계 (Ctrl+G)" aria-keyshortcuts="Control+G">매입 매출 집계</button>
     <button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
     <button id="dayArrange" aria-keyshortcuts="Control+Backspace" disabled>일자별 출력순서</button>

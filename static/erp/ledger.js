@@ -1,4 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
+import {journalRowStep} from "./desktop.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
@@ -4127,6 +4128,15 @@ export function matchDiscarded(values,filters){
   });
 }
 
+export function discardedDateIndex(dates,start){
+  if(!start)return -1;
+  let nearest=-1;
+  dates.forEach((day,i)=>{
+    if(day>=start&&(nearest===-1||day<dates[nearest]))nearest=i;
+  });
+  return nearest;
+}
+
 // Search only the fetched preview, never the entire archive or the active ledger.
 function discardedResults(body,items,more){
   const rows=items.map(r=>({id:r.id,values:discardedValues(r)})),filters={};
@@ -4137,13 +4147,21 @@ function discardedResults(body,items,more){
       <input type="search" aria-label="결과 내 검색어" maxlength="80">
     </div>
     <span data-count aria-live="polite"></span><button type="button" data-reset>열 검색 초기화</button>
+    <div class="discardDate">
+      <label>자료일자<input type="date" data-day-target required></label>
+      <button type="button" data-find-day title="현재 결과에서 입력일과 같거나 이후인 첫 자료로 이동">이동</button>
+    </div>
     <div data-applied></div>
+    <small data-position aria-live="polite"></small>
   </div><div class="discardGrid"><table><thead><tr>${discardedHeadings.map(h=>"<th>"+h+"</th>").join("")}</tr>
     ${columnRow(discardedHeadings)}</thead><tbody></tbody></table></div>`;
   const grid=body.querySelector(".discardGrid"),tbody=grid.querySelector("tbody");
   const reset=body.querySelector("[data-reset]"),count=body.querySelector("[data-count]"),applied=body.querySelector("[data-applied]");
   const select=body.querySelector("select"),input=body.querySelector(".discardMobile input");
   const fields=Array.from(grid.querySelectorAll("[data-column]"));
+  const target=body.querySelector("[data-day-target]"),find=body.querySelector("[data-find-day]");
+  const position=body.querySelector("[data-position]");
+  let visible=[];
   function mobileField(){
     const i=Number(select.value);
     input.value=filters[i]||"";
@@ -4151,7 +4169,9 @@ function discardedResults(body,items,more){
     input.inputMode=exactDiscarded.has(i)?"numeric":"search";
   }
   function draw(){
-    const visible=rows.filter(r=>matchDiscarded(r.values,filters));
+    visible=rows.filter(r=>matchDiscarded(r.values,filters));
+    position.textContent=visible.length?"전표번호를 누르면 이력이 열립니다.":"열 검색 결과가 없습니다.";
+    find.disabled=!visible.length;
     const active=Object.keys(filters);
     count.textContent=(more?"최근 ":"")+"조회 "+rows.length+"건 중 "+visible.length+"건";
     reset.disabled=!active.length;
@@ -4205,9 +4225,43 @@ function discardedResults(body,items,more){
   bind(input);
   mobileField();
   draw();
+  function focusRow(index){
+    const button=tbody.rows[index]?.querySelector("[data-history]");
+    if(!button)return;
+    button.focus({preventScroll:true});
+    button.scrollIntoView({block:"center",inline:"nearest"});
+  }
+  tbody.addEventListener("focusin",e=>{
+    const current=e.target.closest("tr");
+    if(!current)return;
+    tbody.querySelector(".discardCurrent")?.classList.remove("discardCurrent");
+    current.classList.add("discardCurrent");
+    const index=current.sectionRowIndex;
+    position.textContent=(index+1)+" / "+visible.length+"　·　자료일자 "+visible[index].values[1];
+  });
+  find.onclick=()=>{
+    if(!target.reportValidity())return;
+    const index=discardedDateIndex(visible.map(r=>r.values[1]),target.value);
+    if(index>=0)return focusRow(index);
+    tbody.querySelector(".discardCurrent")?.classList.remove("discardCurrent");
+    position.textContent="입력일 당일 또는 이후의 자료가 없습니다.";
+  };
+  target.oninput=()=>{position.textContent="현재 결과에서 자료일자를 찾습니다.";};
+  target.onkeydown=e=>{
+    if(e.key!=="Enter"||e.isComposing||e.keyCode===229)return;
+    e.preventDefault();
+    if(!e.repeat)find.click();
+  };
+  tbody.onkeydown=e=>{
+    if(!e.target.matches("[data-history]"))return;
+    const next=journalRowStep(e,e.target.closest("tr").sectionRowIndex,visible.length);
+    if(next===undefined)return;
+    e.preventDefault();
+    focusRow(next);
+  };
 }
 
-function discardedPreview(db,api){
+export function discardedPreview(db,api){
   if(document.querySelector("dialog[open]"))return;
   const today=kstDate(),modal=document.createElement("dialog");
   modal.id="tradePreview";
@@ -4255,7 +4309,10 @@ function discardedPreview(db,api){
   };
   body.onclick=e=>{
     const button=e.target.closest("[data-history]");
-    if(button)showEntryHistory(db,api,button.dataset.history);
+    if(button){
+      button.focus({preventScroll:true});
+      showEntryHistory(db,api,button.dataset.history);
+    }
   };
   form.requestSubmit();
 }
