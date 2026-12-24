@@ -2937,8 +2937,19 @@ function bindDueDraft(form,payload,batch){
 }
 
 // One shared editor keeps item lookup, private terms and stock selection identical on every row.
-function manualItemEditor(form,products,payload){
+// A partially typed manual row has no SKU yet. Never overwrite its values on bulk selection.
+export function manualBatchRoom(rows,current){
+  const row=rows[current];
+  const blank=!row.sku&&!row.memo&&!row.memoLocked&&!row.manualStock&&row.qty==="1"&&
+    !row.price&&(!row.tax||row.tax==="0");
+  if(!row.sku&&!blank)return null;
+  const existing=new Set(rows.map(r=>r.sku).filter(Boolean));
+  return {existing,replace:blank,limit:10-rows.length+Number(blank)};
+}
+
+function manualItemEditor(form,products,payload,db){
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
+  const bulk=$("bulkManualItems");
   const save=$("moneySubmit"),repeat=form.querySelector("[data-continue-entry]");
   const fields=["sku","memo","qty","price","tax"];
   const lines=[{}];
@@ -2988,6 +2999,40 @@ function manualItemEditor(form,products,payload){
     if(!valid(lines[current])){$("moneyError").textContent="적요와 수량·단가·세액을 확인하세요.";return;}
     lines.push({sku:"",memo:"",qty:"1",price:"",tax:""});
     edit(lines.length-1);
+  };
+  bulk.onclick=()=>{
+    if(save.disabled||f.costType.value||!f.party.value||f.sku.disabled||f.memo.value.startsWith("?"))return;
+    for(const field of [f.qty,f.price,f.tax])if(field.validity.badInput){field.reportValidity();return;}
+    if(f.reference.value.trim().length>61){
+      f.reference.focus();$("moneyError").textContent="여러 품목의 전표번호는 61자까지 입력하세요.";return;
+    }
+    lines[current]=read();
+    const room=manualBatchRoom(lines,current);
+    if(!room){
+      $("moneyError").textContent="입력 중인 내용이 있습니다. 현재 줄의 품목을 먼저 선택하세요.";
+      f.sku.focus();
+      return;
+    }
+    if(room.limit<1)return;
+    const kind=f.kind.value,party=f.party.value;
+    const options=voucherProducts(db,kind,party).filter(([id])=>!room.existing.has(id));
+    if(!options.length){$("moneyError").textContent="추가할 수 있는 다른 품목이 없습니다.";return;}
+    $("moneyError").textContent="";
+    const traded=tradedProductScope(db.finance,kind,party);
+    findLedgerRow(options,"","sku",db.actor,ids=>{
+      if(!bulk.isConnected||!form.closest("dialog[open]")||save.disabled||f.costType.value||
+          party!==f.party.value||kind!==f.kind.value||!ids.length||ids.length>room.limit||
+          new Set(ids).size!==ids.length||ids.some(id=>room.existing.has(id)||!products.has(id)))return;
+      const added=ids.map(sku=>{
+        const memo=itemDescription("",null,false,db.finance.products.find(p=>p.id===sku)?.name);
+        return {sku,memo,autoMemo:memo,qty:"1",price:"",tax:""};
+      });
+      // Fill an empty slot in place, otherwise leave all earlier lines untouched.
+      const index=room.replace?current:lines.length;
+      lines.splice(index,Number(room.replace),...added);
+      edit(index);
+      f.qty.focus();
+    },db,null,traded,{batchLimit:Math.min(room.limit,options.length)});
   };
   const sort=$("sortManualItems");
   const single=$("manualVoucher");
@@ -3059,6 +3104,8 @@ function manualItemEditor(form,products,payload){
     sort.hidden=!multi;
     add.hidden=!!f.costType.value||!products.size;
     add.disabled=!f.party.value||lines.length>=10;
+    bulk.hidden=add.hidden;
+    bulk.disabled=!f.party.value||lines.length>=10&&!!f.sku.value;
     f.kind.disabled=f.party.disabled=f.costType.disabled=multi;
     f.party.closest(".entryBook").querySelector("button").disabled=multi;
     f.sku.required=multi;
@@ -4262,6 +4309,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<p id="gross"></p>';
       if(op==="add"&&!source&&!shipment&&!copying){
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem">다음 품목 추가</button> '+
+          '<button type="button" id="bulkManualItems" aria-haspopup="dialog">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안"></section>';
@@ -4404,7 +4452,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,direct);
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload);
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db);
     $("moneyError").textContent="";
     const findItem=$("findItem");
     if(findItem)findItem.onclick=()=>{

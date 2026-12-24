@@ -59,7 +59,21 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   console.log("PASS movement column locks, optional measure and filter identity");
 }
 import {plannedTrade} from "../static/erp/desktop.js";
-import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,matchingDescriptions,paymentBooks} from "../static/erp/ledger.js";
+import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,paymentBooks} from "../static/erp/ledger.js";
+{
+  const blank={sku:"",qty:"1",price:"",tax:"0",memo:""};
+  const full=Array.from({length:10},(_,i)=>({...blank,sku:"sku"+i,price:"700",memo:"팬"}));
+  assert.deepEqual(manualBatchRoom([blank],0),{existing:new Set(),replace:true,limit:10});
+  assert.deepEqual(manualBatchRoom([full[0],{...blank,tax:""}],1),
+    {existing:new Set(["sku0"]),replace:true,limit:9});
+  assert.equal(manualBatchRoom(full,3).limit,0);
+  assert.equal(manualBatchRoom(full.slice(0,6),1).limit,4);
+  assert.equal(manualBatchRoom(full.slice(0,6),1).replace,false);
+  for(const change of [{memo:"적요"},{memoLocked:true},{tax:"200"},{qty:"4"},{price:"1500"},{manualStock:"w"}]){
+    assert.equal(manualBatchRoom([{...blank,...change}],0),null);
+  }
+  console.log("PASS bulk item selection caps new rows at ten and preserves partial manual input");
+}
 {
   const amount=value=>calculatorAmount(value).result;
   assert.equal(amount("1200+30×4−160÷2"),1240);
