@@ -1620,11 +1620,35 @@ function descriptionBook(db,api,kind,choose=null,initial=""){
   search.focus();
 }
 
+// Only an empty memo or a suggestion still owned by this row may follow a new SKU.
+export function itemDescription(value,automatic,locked,name){
+  if(locked||value&&value!==automatic)return null;
+  const next=(name||"").trim();
+  return next.startsWith("?")||next.length>160?"":next;
+}
+
 function bindDescription(form,db,api){
-  const memo=form.elements.memo,lock=$("lockDescription"),find=$("findDescription");
-  let previous=memo.value;
+  const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
+  let previous=memo.value,previousAuto="";
   const searching=()=>memo.value.startsWith("?");
+  function remember(){
+    previous=memo.value;
+    previousAuto=memo.dataset.autoMemo||"";
+  }
+  function restore(){
+    memo.value=previous;
+    memo.dataset.autoMemo=previousAuto;
+    form.oninput();
+  }
   const sync=()=>{
+    if(costType&&sku&&memo.dataset.lastSku!==sku.value){
+      memo.dataset.lastSku=sku.value;
+      const name=sku.value&&db.finance.products.find(p=>p.id===sku.value)?.name;
+      const suggestion=itemDescription(memo.value,memo.dataset.autoMemo,memo.readOnly,name);
+      memo.dataset.autoMemo=suggestion||"";
+      if(suggestion!==null)memo.value=suggestion;
+      if(!searching())remember();
+    }
     memo.setCustomValidity(searching()?"적요를 선택하거나 검색을 취소하세요.":"");
     lock.textContent=memo.readOnly?"해제":"고정";
     lock.setAttribute("aria-pressed",String(memo.readOnly));
@@ -1634,22 +1658,22 @@ function bindDescription(form,db,api){
   function lookup(useValue){
     if(!memo.isConnected||!form.closest("dialog[open]")||memo.readOnly||$("moneySubmit").disabled)return;
     const kind=form.elements.kind.value;
-    const term=searching()?memo.value.slice(1).trim():useValue?memo.value.trim():"";
-    if(searching()){
-      memo.value=previous;
-      form.oninput();
-    }
+    const term=searching()?memo.value.slice(1).trim():useValue&&!memo.dataset.autoMemo?memo.value.trim():"";
+    if(searching())restore();
     memo.focus();
     descriptionBook(db,api,kind,body=>{
       if(!memo.isConnected||memo.readOnly||form.elements.kind.value!==kind)return;
-      memo.value=previous=body;
+      memo.value=body;
+      memo.dataset.autoMemo="";
+      remember();
       form.oninput();
       memo.focus();
     },term);
   }
   memo.setAttribute("aria-keyshortcuts","F12 Alt+L");
   memo.placeholder="?검색어 또는 F12";
-  memo.onfocus=()=>{if(!searching())previous=memo.value;};
+  memo.onfocus=()=>{if(!searching())remember();};
+  memo.oninput=()=>{memo.dataset.autoMemo="";};
   memo.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
     const toggle=e.altKey&&e.code==="KeyL"&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey;
@@ -1659,7 +1683,7 @@ function bindDescription(form,db,api){
     e.stopPropagation();
     if(e.repeat)return;
     if(toggle)lock.click();
-    else if(e.key==="Escape"){memo.value=previous;form.oninput();}
+    else if(e.key==="Escape")restore();
     else lookup(true);
   };
   memo.onblur=e=>{
@@ -2548,6 +2572,7 @@ function manualItemEditor(form,products,payload){
   const read=()=>{
     const line=Object.fromEntries(fields.map(key=>[key,f[key].value]));
     line.memoLocked=f.memo.readOnly;
+    line.autoMemo=f.memo.dataset.autoMemo;
     if(f.manualStock?.value){
       line.manualStock=f.manualStock.value;
       line.warehouse=f.manualStock.selectedOptions[0].text;
@@ -2563,6 +2588,8 @@ function manualItemEditor(form,products,payload){
     const row=lines[index];
     for(const key of fields)f[key].value=row[key];
     f.memo.readOnly=!!row.memoLocked;
+    f.memo.dataset.lastSku=row.sku;
+    f.memo.dataset.autoMemo=row.autoMemo||"";
     f.tax.placeholder="이번 세액 입력 · 면세는 0";
     if(row.privateBasis)payload.privateBasis=row.privateBasis;
     else delete payload.privateBasis;
@@ -2705,7 +2732,7 @@ function manualItemEditor(form,products,payload){
       }
       seen.add(key);
     }
-    const [first,...extraItems]=lines.map(({warehouse,memoLocked,...row})=>({
+    const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
     delete data.manualStock;
@@ -4162,8 +4189,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       $("gross").textContent=form.elements.costType&&!form.elements.party.value?"거래처 선택 후 합계를 확인하세요.":
         form.elements.tax?.value===""?"세액 입력 후 합계를 확인하세요.":"합계 "+money(gross)+"원";
-      batch?.update();
       updateDescription?.();
+      batch?.update();
       updatePayment?.();
     };
     form.oninput();

@@ -59,7 +59,20 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   console.log("PASS movement column locks, optional measure and filter identity");
 }
 import {plannedTrade} from "../static/erp/desktop.js";
-import {categoryPrefix,manualAmounts,matchingDescriptions,paymentBooks} from "../static/erp/ledger.js";
+import {categoryPrefix,itemDescription,manualAmounts,matchingDescriptions,paymentBooks} from "../static/erp/ledger.js";
+{
+  assert.equal(itemDescription("",undefined,false," 팬 28cm "),"팬 28cm");
+  assert.equal(itemDescription("팬","팬",false,"전용 뚜껑"),"전용 뚜껑");
+  assert.equal(itemDescription("팬","팬",false,undefined),"");
+  assert.equal(itemDescription("팬","팬",true,"뚜껑"),null);
+  assert.equal(itemDescription("팬","",false,"뚜껑"),null);
+  assert.equal(itemDescription("별도 적요","팬",false,"뚜껑"),null);
+  assert.equal(itemDescription("?검색","",false,"뚜껑"),null);
+  assert.equal(itemDescription("","",false," ?검색"),"");
+  assert.equal(itemDescription("팬","팬",false,"가".repeat(161)),"");
+  assert.equal(itemDescription("","",false,"나".repeat(160)),"나".repeat(160));
+  console.log("PASS SKU changes only replace automatic descriptions and skip query text");
+}
 {
   const active={kind:"purchase",name:"배송A",body:"묶음 출고",retired:false};
   const stopped={...active,retired:true,name:"과거"};
