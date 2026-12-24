@@ -395,7 +395,20 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   assert.equal(rows[0].body,"매출");
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
+import {activeClosingPeriods} from "../static/erp/closing.js";
 import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+{
+  const sale={party:"S",side:"sale",start:"2026-02-01",end:"2026-02-28"};
+  const purchase={...sale,party:"P",side:"purchase"};
+  const periods=activeClosingPeriods([{active:true,payload:{...sale,reason:"QA"}},
+    {active:false,payload:purchase},{active:false,payload:{closed:"old"}}]);
+  assert.deepEqual(periods,[sale]);
+  assert.deepEqual(closedTradePeriod(periods,"S","sale_return",sale.end),sale);
+  for(const kind of ["sale_credit","sale_refund","receipt","payment","purchase_return"])
+    assert.equal(closedTradePeriod(periods,"S",kind,sale.start),undefined);
+  assert.deepEqual(activeClosingPeriods([{active:false,payload:sale}]),[]);
+  console.log("PASS draft recheck keeps only active closing periods and excludes payments and credits");
+}
 {
   assert.deepEqual(returnImpact("sale_return",3300n,300n),{total:"매출 감액 합계 -3,300원",detail:"공급가액 -3,000원 · 세액 -300원"});
   assert.deepEqual(returnImpact("purchase_return",700,0),{total:"매입 감액 합계 -700원",detail:"공급가액 -700원 · 세액 0원"});

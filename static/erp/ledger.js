@@ -1,7 +1,7 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
 import {bindTradeNumbers,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
-import {openClosing} from "./closing.js";
+import {activeClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements} from "./reports.js";
 import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
@@ -4947,7 +4947,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       html=date+(bookFirst?"":kindField);
       if(shipment||recoveries.length)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
-        '<p class="baljuWarning" data-closed-period role="status" hidden></p>';
+        '<p class="baljuWarning" data-closed-period role="status" hidden><span></span> <button type="button">마감 다시 확인</button> <small></small></p>';
       if(connected){
         Object.assign(payload,{target:r.id,party:r.party_id});
         if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+opts(recoveries.map((m,i)=>
@@ -5235,6 +5235,40 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       form.elements.date.focus();
     };
     const periodHint=form.querySelector("[data-closed-period]");
+    const reviewPeriod=periodHint?.querySelector("button");
+    const updatePeriod=()=>{
+      if(!periodHint)return;
+      const f=form.elements,early=op==="credit"&&f.date.validity.rangeUnderflow;
+      const period=!early&&closedTradePeriod(db.finance.closedPeriods,payload.party||f.party?.value,f.kind.value,f.date.value);
+      const warning=early?
+        "원거래와 회수 일자를 확인하세요. "+f.date.min+" 당일 또는 이후로 거래일을 선택하세요.":
+        period?(period.side==="sale"?"매출":"매입")+" 정산 마감 ("+
+        period.start+" ~ "+period.end+")으로 저장할 수 없습니다.":"";
+      f.date.setCustomValidity(period?warning:"");
+      periodHint.hidden=!warning;
+      reviewPeriod.hidden=!period;
+      const message=periodHint.querySelector("span");
+      if(message.textContent!==warning){
+        message.textContent=warning;
+        periodHint.querySelector("small").textContent="";
+      }
+    };
+    if(reviewPeriod)reviewPeriod.onclick=async()=>{
+      if(writing||reviewPeriod.disabled)return;
+      const status=periodHint.querySelector("small"),date=form.elements.date;
+      reviewPeriod.disabled=true;
+      status.textContent="확인 중…";
+      try{
+        const records=await api({op:"closing_history",actor:db.actor});
+        if(!dialog.open||!form.contains(periodHint)||writing)return;
+        db.finance.closedPeriods=activeClosingPeriods(records);
+        updatePeriod();
+        status.textContent=reviewPeriod.hidden?"":"마감 상태가 유지되고 있습니다.";
+        if(document.activeElement===document.body||document.activeElement===reviewPeriod)date.focus();
+      }catch(err){
+        status.textContent="마감을 확인하지 못했습니다. "+err.message;
+      }finally{reviewPeriod.disabled=false;}
+    };
     const cashDateHint=form.querySelector("[data-cash-date]");
     const partyHint=form.querySelector("[data-entry-party]");
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
@@ -5275,16 +5309,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         cashDateHint.hidden=!warning;
         if(cashDateHint.textContent!==warning)cashDateHint.textContent=warning;
       }
-      if(periodHint){
-        const f=form.elements;
-        const period=closedTradePeriod(db.finance.closedPeriods,payload.party||f.party?.value,f.kind.value,f.date.value);
-        const warning=op==="credit"&&f.date.validity.rangeUnderflow?
-          "원거래와 회수 일자를 확인하세요. "+f.date.min+" 당일 또는 이후로 거래일을 선택하세요.":
-          period?(period.side==="sale"?"매출":"매입")+" 정산 마감 기간입니다 ("+
-          period.start+" ~ "+period.end+"). 거래일과 거래처를 확인하세요.":"";
-        periodHint.hidden=!warning;
-        if(periodHint.textContent!==warning)periodHint.textContent=warning;
-      }
+      updatePeriod();
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
         const missing=!f.party.value;
