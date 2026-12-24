@@ -1,6 +1,15 @@
 import {componentNeeds} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {slipLineTable,slipColumns} from "../static/erp/desktop.js";
+import {slipLineTable,slipColumns,slipPrintTitle} from "../static/erp/desktop.js";
+{
+  const rows=[{code:"A",product:"팬",slip_note:"내부"},{code:"B",product:"팬"}];
+  assert.equal(slipPrintTitle("trade",rows,3),"거래검색 결과 · 검색 3건 중 2건 출력");
+  assert.equal(slipPrintTitle("item",rows.slice(0,1),2),"[A 팬] 거래내역리스트 · 검색 2건 중 1건 출력");
+  assert.match(slipPrintTitle("item",rows,2),/2개 품목/);
+  assert.equal(slipPrintTitle("item",[],0),"");
+  assert.equal(slipPrintTitle("all",rows,2),"");
+  console.log("PASS print scopes show limited row counts without mixing item codes or internal notes");
+}
 {
   const trade=slipColumns("trade",false),item=slipColumns("item",false);
   assert.equal(trade.at(-1),"금액");

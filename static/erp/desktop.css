@@ -444,6 +444,7 @@
  #slipSearch .ioLine span{padding:2px}
 }
 #slipSearch section{overflow:auto;max-height:46dvh}
+#slipSearch caption{display:none}
 @media screen{
  #slipSearch tr[data-hit]{cursor:pointer}
  #slipSearch tr[aria-selected=true] td{background:var(--selected);color:var(--green)}
@@ -1077,6 +1078,10 @@
  body:has(#slipSearch[open])>:not(#slipSearch),#slipSearch form{display:none!important}
  #slipSearch[open],#slipSearch section{position:static;inset:auto;margin:0;padding:0;max-height:none;max-width:none;width:100%;height:auto;overflow:visible;border:none}
  #slipSearch::backdrop{background:transparent}
+ #slipSearch caption{display:table-caption;color:black;font-weight:600;font-size:13pt;padding:0 0 10pt;overflow-wrap:anywhere}
+ #slipSearch:has(caption) :is(h2,p[role=status],.ioStats,[data-label="계정과목"],td small),
+ #slipSearch [data-slip-layout="trade"] [data-label="품목코드 · 품목명"],
+ #slipSearch [data-slip-layout="item"] :is(th,td):last-child{display:none!important}
  #slipSearch :is(th,td,td button){position:static;white-space:normal;overflow-wrap:anywhere;color:black;background:white;padding:2px;font-size:9pt;min-width:0;text-decoration:none}
  #slipSearch table{table-layout:fixed;min-width:0;width:100%}
  #slipSearch tr{break-inside:avoid}
