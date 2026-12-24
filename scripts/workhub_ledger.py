@@ -333,6 +333,7 @@ def _ledger_print_fields(db, data, first, second):
 def party_info(db, data):
     party = ident(data, "party")
     row = get(db, """SELECT p.code,p.name,p.trade_side,i.revision,i.contact,a.actor,a.created_at,
+        CASE WHEN a.operation='party_profile' THEN (a.payload->>'branchTrade')::boolean END AS branch_trade,
         CASE WHEN p.trade_side='sale' THEN coalesce(
           CASE WHEN a.operation='party_profile' THEN (a.payload->>'grade')::int END,1) END AS grade,
         (SELECT coalesce(sum(ar),0)::text FROM erp.ledger_activity WHERE party_id=p.id) AS ar,
@@ -381,6 +382,10 @@ def save_party_profile(db, actor, uid, data):
     # Serialize the cross-ledger duplicate check, never store contacts twice in the action log.
     db.execute("SELECT pg_advisory_xact_lock(14001, 20)")
     payload = {"party": str(party), "revision": revision}
+    if data.get("branchTrade") is not None:
+        if type(data["branchTrade"]) is not bool:
+            raise Invalid("본지사간거래 여부를 확인하세요.")
+        payload["branchTrade"] = data["branchTrade"]
     if "grade" in data:
         if type(data["grade"]) is not int or not 1 <= data["grade"] <= 8:
             raise Invalid("매출등급은 1~8등급 중에서 선택하세요.")
@@ -403,7 +408,10 @@ def save_party_profile(db, actor, uid, data):
         raise Invalid("매출등급을 확인하고 거래처 정보를 다시 조회하세요.")
     if current["bookMemo"] and "bookMemo" not in data:
         raise Invalid("장부 비고를 확인할 수 있도록 새로고침 후 다시 수정하세요.")
+    if current["branch_trade"] is not None and "branchTrade" not in data:
+        raise Invalid("본지사간거래 설정을 확인할 수 있도록 새로고침 후 다시 수정하세요.")
     if (current["contact"] == contact and current["bookMemo"] == memo
+            and current["branch_trade"] == data.get("branchTrade")
             and current["grade"] == data.get("grade", current["grade"])):
         raise Invalid("변경한 내용이 없습니다.")
     business = contact["business"]
@@ -1344,7 +1352,8 @@ def draft_items(db, uid, data, stock_allowed):
     from psycopg.types.json import Jsonb
 
     items = data["extraItems"]
-    shared = {"kind", "date", "party", "slipCategory", "slipNote", "slipPriority", "paymentPlan"}
+    shared = {"kind", "date", "party", "slipCategory", "slipNote", "slipPriority", "paymentPlan",
+              "noProof", "proofBasis"}
     fields = {"sku", "qty", "price", "tax", "memo", "manualStock", "privateBasis"}
     single = data.get("oneVoucher", False)
     if (type(single) is not bool or not isinstance(items, list) or not 1 <= len(items) <= 9
@@ -1439,8 +1448,35 @@ def decide_manual_items(db, uid, data, stock_allowed):
     return {"saved": True, "count": len(rows)}
 
 
+def validate_proof_selection(db, data):
+    """A draft flag records the operator's choice, never a document's issuance status."""
+    cash = data.get("kind") in ("income", "expense")
+    if (data["op"] != "draft" or type(data.get("noProof")) is not bool
+            or not cash and data.get("kind") not in ("sale", "purchase", "sale_return", "purchase_return")
+            or any(k in data for k in ("movement", "baljuLine", "baljuOrder", "bankRef", "bookingBatch"))
+            or cash and "proofBasis" in data):
+        raise Invalid("증빙없음은 수기 전표를 입력할 때만 지정하세요.")
+    if cash:
+        return
+    if type(data.get("proofBasis")) is not bool:
+        raise Invalid("본지사간거래 설정을 확인하세요.")
+    # Compare once for the whole draft, before creating its extra lines.
+    db.execute("SELECT pg_advisory_xact_lock_shared(14001, 20)")
+    row = db.execute("""SELECT a.operation='party_profile' AND (a.payload->>'branchTrade')::boolean AS branch
+        FROM erp.party_profile p JOIN erp.action a ON a.id=p.id
+        WHERE p.party_id=%s ORDER BY p.revision DESC LIMIT 1""", (ident(data, "party"),)).fetchone()
+    if bool(row and row["branch"]) != data["proofBasis"]:
+        raise Invalid("본지사간거래 설정이 변경되었습니다. 새로고침 후 증빙없음을 다시 확인하세요.")
+    if data["kind"].endswith("_return") and db.execute("""SELECT 1 FROM erp.ledger_entry
+            WHERE id=%s AND (movement_id IS NOT NULL OR balju_line IS NOT NULL OR balju_link IS NOT NULL)""",
+            (ident(data, "target"),)).fetchone():
+        raise Invalid("발주모아·물류 연결 반품에는 증빙없음을 지정할 수 없습니다.")
+
+
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
+    if "noProof" in data or "proofBasis" in data:
+        validate_proof_selection(db, data)
     if "duePlan" in data and (op != "draft" or data.get("kind") not in ("sale", "purchase")
             or any(k in data for k in ("paymentPlan", "paymentMethod", "book", "target", "movement",
                                        "baljuLine", "baljuOrder", "baljuAmount", "bookingBatch", "bankRef",
@@ -1827,6 +1863,7 @@ def read(db):
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'slipNote' END AS slip_note,
                CASE WHEN a.operation='draft' THEN a.payload->>'slipPriority' END AS slip_priority,
+               CASE WHEN a.operation='draft' THEN (a.payload->>'noProof')::boolean END AS no_proof,
                CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
                CASE WHEN a.operation='draft' THEN a.payload->'slipCategory' END AS category_version,
                CASE WHEN a.operation='draft' AND e.kind IN ('sale','purchase')
@@ -1894,10 +1931,11 @@ def read(db):
                book_window AS (PARTITION BY book_id ORDER BY effective_on, act.created_at, act.id)
         ORDER BY effective_on DESC, act.created_at DESC, act.id DESC""").fetchall()
     products = db.execute("SELECT id,code,name,unit FROM erp.sku ORDER BY code").fetchall()
-    grades = db.execute("""SELECT DISTINCT ON (i.party_id) i.party_id,
-        CASE WHEN a.operation='party_profile' THEN (a.payload->>'grade')::int END AS grade
+    profiles = db.execute("""SELECT DISTINCT ON (i.party_id) i.party_id,
+        CASE WHEN a.operation='party_profile' AND p.trade_side='sale' THEN (a.payload->>'grade')::int END AS grade,
+        CASE WHEN a.operation='party_profile' THEN (a.payload->>'branchTrade')::boolean END AS branch
         FROM erp.party_profile i JOIN erp.action a ON a.id=i.id
-        JOIN erp.party p ON p.id=i.party_id WHERE p.trade_side='sale'
+        JOIN erp.party p ON p.id=i.party_id
         ORDER BY i.party_id,i.revision DESC""").fetchall()
     revisions = db.execute("""SELECT s.*,a.actor FROM erp.statement_revision s
         JOIN erp.action a ON a.id=s.id ORDER BY s.sale_id,s.revision DESC""").fetchall()
@@ -1917,7 +1955,8 @@ def read(db):
     return {"books": books, "entries": entries, "activity": activity, "products": products, "terms": terms, "plans": plans,
             "closedPeriods": closed,
             "revisions": revisions, "privateItems": private_items, "privateBooks": private_settings,
-            "partyGrades": {str(r["party_id"]): r["grade"] for r in grades if r["grade"]},
+            "partyGrades": {str(r["party_id"]): r["grade"] for r in profiles if r["grade"]},
+            "partyBranches": [str(r["party_id"]) for r in profiles if r["branch"]],
             "slipCategories": sorted(categories.values(),key=lambda r:(r["kind"],r["name"])),
             "slipDescriptions": slip_descriptions(db),
             "gradeSettings": grade_settings(db)}

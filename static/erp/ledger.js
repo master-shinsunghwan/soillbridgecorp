@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,priorityText,priorityMark,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
+import {bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,bindSlipDisplay,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,voucherNumber,plannedTrade,voucherListRows,rowLines,rowContains,listMemo} from "./desktop.js";
 import {openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -124,8 +124,13 @@ export function movementTradeDefaults(db,view){
 }
 const slipNoteInput = '<label class="slipNote"><span>참고사항<br><small>내부용</small></span>'+
   '<textarea name="slipNote" rows="2" maxlength="1000" placeholder="거래명세서에 표시되지 않습니다"></textarea></label>';
-const slipNoteSummary = r => priorityMark(r)+(r.slip_note?
+const slipNoteSummary = r => internalMarks(r)+(r.slip_note?
   `<div class="slipNote finlines"><span>전표 참고사항 · 내부용</span><strong>${esc(r.slip_note)}</strong></div>`:"");
+export function proofSelection(previous,kind,account,branches){
+  if(previous?.kind===kind&&previous.account===account)return previous;
+  const basis=!!account&&!["income","expense"].includes(kind)&&branches.includes(account);
+  return {kind,account,basis,checked:basis};
+}
 export function tradeWeekday(day){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day.startsWith("0000"))return "";
   const date=new Date(day+"T00:00:00Z");
@@ -2605,6 +2610,19 @@ export function partyInfo(db,api,initial,refresh){
     memoLabel.className="wide bookMemo";
     memoLabel.innerHTML='<span>장부 비고</span><textarea name="bookMemo" maxlength="1000" rows="3" aria-keyshortcuts="Alt+Enter"></textarea>';
     body.append(memoLabel);
+    const branch=document.createElement("label");
+    branch.innerHTML='본지사간거래<select name="branchTrade"><option value="">미지정</option>'+
+      '<option value="yes">예</option><option value="no">아니요</option></select>';
+    branch.title="예로 설정하면 새 수기 거래의 증빙없음이 기본 선택됩니다.";
+    body.prepend(branch);
+    f.branchTrade.disabled=!editing;
+    f.branchTrade.value=info.branch_trade==null?"":info.branch_trade?"yes":"no";
+    if(editing){
+      const hint=document.createElement("small");
+      hint.className="wide";
+      hint.textContent=branch.title+" 기존 전표는 변경되지 않습니다.";
+      branch.after(hint);
+    }
     const memo=f.bookMemo;
     memo.readOnly=!editing;
     memo.value=info.bookMemo||"";
@@ -2683,6 +2701,8 @@ export function partyInfo(db,api,initial,refresh){
     const contact=Object.fromEntries(contactFields.map(([key])=>[key,f[key].value.trim()]));
     const confirmBusiness=f.confirm.checked?contact.business.replaceAll("-",""):"";
     const assignment=f.grade?{grade:Number(f.grade.value)}:{};
+    const branchTrade=f.branchTrade.value?f.branchTrade.value==="yes":null;
+    f.branchTrade.disabled=true;
     if(f.grade)f.grade.disabled=true;
     f.bookMemo.readOnly=true;
     lookupSerial++;
@@ -2691,13 +2711,21 @@ export function partyInfo(db,api,initial,refresh){
     for(const [key] of contactFields)f[key].readOnly=true;
     try{
       await api({op:"party_profile",party:pick.value,actor:db.actor,request,revision:info.revision,
-        contact,bookMemo:f.bookMemo.value,confirmBusiness,...assignment});
+        contact,bookMemo:f.bookMemo.value,confirmBusiness,branchTrade,...assignment});
+      const branchChanged=branchTrade!==info.branch_trade;
+      if(branchChanged){
+        const branches=new Set(db.finance.partyBranches);
+        if(branchTrade)branches.add(pick.value);
+        else branches.delete(pick.value);
+        db.finance.partyBranches=[...branches];
+      }
       if(assignment.grade&&assignment.grade!==info.grade){
         (db.finance.partyGrades??={})[pick.value]=assignment.grade;
-        refresh();
       }
+      if(branchChanged||assignment.grade&&assignment.grade!==info.grade)refresh();
       await load("거래처 정보를 저장했습니다.");
     }catch(err){
+      if(f.branchTrade)f.branchTrade.disabled=false;
       if(f.grade)f.grade.disabled=false;
       f.bookMemo.readOnly=false;
       status.textContent=err.message;
@@ -3329,7 +3357,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
-      const found=rowLines(r).find(e=>[e.reference,voucherNumber(e),e.memo,e.slip_note,priorityText(e),e.party,e.book,
+      const found=rowLines(r).find(e=>[e.reference,voucherNumber(e),e.memo,e.slip_note,priorityText(e),proofText(e),e.party,e.book,
         e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),products.get(e.sku_id)]
         .some(v=>v?.toLowerCase().includes(q)));
       if(found)listHits.set(r,found.id);
@@ -3380,7 +3408,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       list.innerHTML=top+listRows.map((r,i)=>`<tr data-record="${i}" tabindex="0">`+
           cells(r).map((v,j)=>`<td class="${j>=5?"num":""}">${j===4?slipMemoCell(listMemo(r),v):esc(v)}</td>`).join("")+
           "</tr>").join("")+"</tbody></table><div class='cards'>"+
-        listRows.map((r,i)=>`<button data-record="${i}"><span>${priorityMark(r)}${esc(caption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
+        listRows.map((r,i)=>`<button data-record="${i}"><span>${internalMarks(r)}${esc(caption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
           <small>${esc(r.effective_on)} · ${esc(voucherNumber(r))}${r.displayLines?" · "+r.displayLines.length+"행":""}${r.return_mode?" · "+modeName(r):""}</small></span><b>${money(view.drafts?r.gross:acct?r.cash:r.ar||r.ap||
             (r.credit_amount?-sign(r)*r.credit_amount:r.cash))}원</b></button>`).join("")+"</div>";
     }
@@ -4220,7 +4248,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       html+=slipNoteInput;
       if(direct)html+='<label>자료중요도<select name="slipPriority">'+
         '<option value="normal">보통</option><option value="important">중요</option>'+
-        '<option value="very_important">매우중요</option></select></label>';
+        '<option value="very_important">매우중요</option></select></label>'+
+        '<div class="proofChoice"><label class="priceCheck"><input type="checkbox" name="noProof" aria-describedby="proofHint">증빙없음</label>'+
+        '<small id="proofHint" aria-live="polite"></small></div>';
       if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label></div>';
       if(op==="credit")html+='<div id="returnChoice" hidden><p id="creditInfo"></p>'+
         select("returnMode","결제분 처리",[["refund",r.kind==="sale"?"환불 · 출금 예정":"환불 · 입금 예정"],["carry","다음 거래 차감"]],"")+
@@ -4400,6 +4430,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch):null;
     const updateDescription=$("findDescription")?bindDescription(form,db,api):null;
+    const proof=form.elements.noProof;
+    let proofState=null;
+    if(proof)proof.oninput=()=>{proofState.checked=proof.checked;};
     const calculate=$("calculateAmounts");
     if(calculate)calculate.onclick=()=>openManualAmounts(form);
     const pad=$("pricePad");
@@ -4573,6 +4606,16 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       $("gross").textContent=form.elements.costType&&!form.elements.party.value?"거래처 선택 후 합계를 확인하세요.":
         form.elements.tax?.value===""?"세액 입력 후 합계를 확인하세요.":"합계 "+money(gross)+"원";
+      if(proof){
+        const f=form.elements,account=payload.party||f.party?.value||f.book?.value||"";
+        proofState=proofSelection(proofState,f.kind.value,account,db.finance.partyBranches||[]);
+        proof.checked=proofState.checked;
+        proof.disabled=!account;
+        proof.dataset.basis=String(proofState.basis);
+        const label=proofState.basis?(proof.checked?"본지사간거래 기본값":"이 전표만 해제"):
+          "내부 표시용 · 명세서 발행 여부와 별개입니다.";
+        if($("proofHint").textContent!==label)$("proofHint").textContent=label;
+      }
       updateDescription?.();
       batch?.update();
       updatePayment?.();
@@ -4660,6 +4703,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     if(!data.slipNote?.trim())delete data.slipNote;
     if(data.slipPriority==="normal")delete data.slipPriority;
+    if(form.elements.noProof){
+      data.noProof=form.elements.noProof.checked;
+      if(data.party)data.proofBasis=form.elements.noProof.dataset.basis==="true";
+    }
     const extras=Array.from(form.querySelectorAll(".extraCategories [data-extra]"),b=>b.dataset.extra);
     if(data.slipCategory&&extras.length)data.slipCategory=[data.slipCategory,...extras];
     for(const k of ["qty","price","tax","opening"]) if(k in data){

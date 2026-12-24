@@ -1591,8 +1591,13 @@ export function priorityMark(r){
   return label?`<span class="entryPriority" data-level="${r.slip_priority}">${label}</span>`:"";
 }
 
+export const proofText=r=>r.no_proof===true?"증빙없음":"";
+export function internalMarks(r){
+  return priorityMark(r)+(proofText(r)?'<span class="entryProof">증빙없음</span>':"");
+}
+
 export function slipMemoCell(r,value=r.memo){
-  const mark=priorityMark(r);
+  const mark=internalMarks(r);
   if(!r.memo||r.memo.length<18)return mark+esc(value);
   return mark+`<button type="button" data-slip-memo title="적요 전체 보기" aria-haspopup="dialog">${esc(value)}</button>`;
 }
@@ -2875,7 +2880,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(!matchesColumns(cells,v.filters))return false;
       if(!q)return true;
       const includes=s=>String(s||"").toLowerCase().includes(q);
-      const hit=rowLines(r).find(e=>[e.reference,e.memo,priorityText(e),e.target,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
+      const hit=rowLines(r).find(e=>[e.reference,e.memo,priorityText(e),proofText(e),e.target,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
       if(hit)hits.set(r,hit.id);
       return !!hit||cells.some(includes);
     }),v.order);

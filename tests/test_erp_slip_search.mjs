@@ -312,6 +312,25 @@ import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRo
     assert.doesNotMatch(slipLineTable(r,item),/data-line-unit|소계/);
   console.log("PASS voucher details separate units and sum quantity, net and tax only");
 }
+import {internalMarks,proofText} from "../static/erp/desktop.js";
+import {proofSelection} from "../static/erp/ledger.js";
+{
+  const branches=["A"];
+  const start=proofSelection(null,"sale","A",branches);
+  assert.equal(start.basis,true);
+  assert.equal(start.checked,true);
+  const manual=proofSelection({...start,checked:false},"sale","A",branches);
+  assert.equal(manual.checked,false);
+  assert.equal(manual.basis,true);
+  assert.equal(proofSelection(manual,"sale_return","A",branches).checked,true);
+  assert.equal(proofSelection(start,"sale","B",branches).checked,false);
+  assert.equal(proofSelection(start,"income","A",branches).checked,false);
+  assert.equal(proofSelection(null,"expense","",branches).checked,false);
+  assert.equal(proofText({no_proof:"false"}),"");
+  assert.equal(internalMarks({no_proof:false}),"");
+  assert.match(internalMarks({no_proof:true,slip_priority:"very_important"}),/매우중요.*증빙없음/);
+  console.log("PASS proof flags reset by book and kind without overwriting user decisions or implying issuance");
+}
 import {priorityMark,priorityText,slipMemoCell} from "../static/erp/desktop.js";
 {
   const normal={memo:"검산",slip_priority:"normal"};

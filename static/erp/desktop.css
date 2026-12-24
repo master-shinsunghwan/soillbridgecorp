@@ -970,7 +970,12 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #lockDescription[aria-pressed=true]{background:var(--leaf);color:white}
 .entryPriority{display:inline-block;width:fit-content;font-size:12px;font-weight:600;line-height:1.5;border-radius:4px;padding:1px 6px;margin-right:6px;white-space:nowrap;background:var(--sand);color:var(--ink)}
 .entryPriority[data-level=very_important]{background:var(--clay);color:var(--surface)}
-@media print{.entryPriority{display:none!important}}
+.entryProof{display:inline-block;font-size:12px;font-weight:600;line-height:1.5;border-radius:4px;padding:1px 6px;margin-right:6px;white-space:nowrap;background:var(--selected);color:var(--green)}
+#moneyFields .proofChoice{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:10px 0}
+#moneyFields .proofChoice label{display:flex;align-items:center;min-height:32px;margin:0;color:var(--ink)}
+#moneyFields .proofChoice input{width:20px;height:20px}
+#moneyFields .proofChoice small{color:var(--muted);line-height:1.5}
+@media print{.entryPriority,.entryProof{display:none!important}}
 #slipMemos [hidden]{display:none!important}
 #slipMemos .memoFilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:8px}
 #slipMemos .memoFilters :is(input,select){min-width:0}
@@ -1139,6 +1144,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #partyInfo .profileFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;padding:12px}
 #partyInfo .profileFields:empty{display:none}
 #partyInfo .profileFields .wide{grid-column:1/-1}
+#partyInfo .profileFields small.wide{color:var(--muted);line-height:1.5}
 #partyInfo #businessFormatError{grid-column:2;color:var(--clay);line-height:1.5}
 #partyInfo :is(input,select){min-width:0;width:100%}
 #partyInfo textarea,#cashBookInfo textarea,#moneyFields .slipNote textarea{min-width:0;width:100%;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:6px 11px;resize:vertical;line-height:1.5}

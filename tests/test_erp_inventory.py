@@ -1571,7 +1571,7 @@ class Inventory(unittest.TestCase):
         extra = dict(sku=sku, price=1000, qty=2, tax=200, memo="팬", manualStock=self.stock, privateBasis=basis)
         data = dict(request=key, kind="sale", sku=lid, price=500, qty=3, tax=150, memo="뚜껑",
                     party=self.part, date="2026-02-01", reference=key, slipNote="내부 검토", slipCategory=category,
-                    extraItems=[extra], slipPriority="important")
+                    extraItems=[extra], slipPriority="important", noProof=True, proofBasis=False)
         def rows():
             return sorted((r for r in self.ledger_state()["entries"] if r["reference"].startswith(key)),
                           key=lambda r: r["reference"])
@@ -1599,6 +1599,7 @@ class Inventory(unittest.TestCase):
         for row in (a, b):
             self.assertEqual(row["manual_group"], key)
             self.assertEqual(row["slip_priority"], "important")
+            self.assertIs(row["no_proof"], True)
             self.assertEqual((row["state"],row["slip_note"],row["slip_category"]["category"]),
                              ("draft", "내부 검토", category))
         self.quantity(100,0,0,100)
@@ -1898,7 +1899,8 @@ class Inventory(unittest.TestCase):
         for bad in [None, 1, ["important"], "관리자확인", "very_important "]:
             with self.assertRaisesRegex(erp.Invalid, "중요도"):
                 self.entry("sale", False, slipPriority=bad)
-        sale = self.entry("sale", False, slipNote=note, memo="상품 적요", slipPriority="very_important")
+        sale = self.entry("sale", False, slipNote=note, memo="상품 적요", slipPriority="very_important",
+                          noProof=True, proofBasis=False)
         def read_entry():
             return next(e for e in self.ledger_state()["entries"] if str(e["id"]) == sale)
         self.assertEqual(read_entry()["slip_note"], note)
@@ -1910,11 +1912,14 @@ class Inventory(unittest.TestCase):
         self.write("post", entry=sale)
         entry = read_entry()
         self.assertEqual(entry["slip_priority"], "very_important")
+        self.assertIs(entry["no_proof"], True)
         self.assertEqual((entry["slip_note"], entry["memo"]), (note, "상품 적요"))
         self.write("archive_statement", entry=sale, lines=[sale], version=0)
         archived = next(r for r in self.ledger_state()["revisions"] if str(r["sale_id"])==sale)
         self.assertNotIn("사내검토", str(archived["document"]))
         self.assertNotIn("very_important", str(archived["document"]))
+        for label in ("no_proof", "noProof", "proofBasis", "증빙없음"):
+            self.assertNotIn(label, str(archived["document"]))
         with erp.connect() as db:
             raw, _ = statement_workbook(db, {"rows": [[sale, 132000, 12000, 132000, 1]]})
         for sheet in load_workbook(BytesIO(raw)):
@@ -1924,6 +1929,7 @@ class Inventory(unittest.TestCase):
         duplicate = next(e for e in self.ledger_state()["entries"] if e["reference"].startswith(copy["prefix"]))
         self.assertIsNone(duplicate["slip_note"])
         self.assertIsNone(duplicate["slip_priority"])
+        self.assertIsNone(duplicate["no_proof"])
         self.quantity(100,0,0,100)
 
     def test_copy_selection_to_drafts(self):
@@ -2435,6 +2441,56 @@ class Inventory(unittest.TestCase):
                     self.assertEqual("가상상사" in content,"가상상사" in name)
                     self.assertEqual("다온유통" in content,"다온유통" in name)
                     self.assertEqual("132,000" in content,"다온유통" in name)
+
+    def test_branch_trade_and_manual_proof(self):
+        from workhub_ledger import party_info
+        def read(party):
+            with erp.connect() as db:
+                return party_info(db, {"party": party})
+        copied = str(uuid4())
+        for side in ("sale", "purchase"):
+            self.write("party", code=self.code+side, tradeSide=side, name="가상 동일 상호")
+        ids = {p["code"]: str(p["id"]) for p in self.state()["parties"]}
+        sale, purchase = (ids[(self.code+side).upper()] for side in ("sale", "purchase"))
+        data = dict(party=sale, revision=0, contact=read(sale)["contact"], grade=3)
+        with self.assertRaises(erp.Invalid):
+            self.write("party_profile", **data, branchTrade=1)
+        key = str(uuid4())
+        self.write("party_profile", request=key, **data, branchTrade=True)
+        self.assertTrue(self.write("party_profile", request=key, **data, branchTrade=True)["duplicate"])
+        self.assertIs(read(sale)["branch_trade"], True)
+        self.assertIsNone(read(purchase)["branch_trade"])
+        self.assertNotIn("branchTrade", read(sale)["contact"])
+        with self.assertRaises(erp.Invalid):
+            self.write("party_profile", **dict(data, revision=1, grade=2))
+        self.write("copy_party", request=copied, party=sale, revision=1, code=self.code+"C",
+                   name="복사 거래처", tradeSide="sale", withContact=True)
+        self.assertIsNone(read(copied)["branch_trade"])
+        self.assertNotIn("partyBranches", self.state())
+        self.assertIn(sale, self.ledger_state()["partyBranches"])
+        self.assertNotIn(purchase, self.ledger_state()["partyBranches"])
+        for invalid in (dict(noProof=True), dict(proofBasis=True), dict(noProof=1, proofBasis=True),
+                        dict(noProof="yes", proofBasis=True), dict(noProof=True, proofBasis=False),
+                        dict(noProof=True, proofBasis=True, baljuLine="TEST", baljuOrder="SO", baljuAmount=132000)):
+            with self.assertRaisesRegex(erp.Invalid, "증빙|본지사"):
+                self.entry("sale", False, party=sale, **invalid)
+        marked = self.entry("sale", False, party=sale, noProof=True, proofBasis=True)
+        manual = self.entry("sale", False, party=sale, noProof=False, proofBasis=True)
+        self.write("party_profile", **dict(data, revision=1), branchTrade=False)
+        self.assertIs(read(sale)["branch_trade"], False)
+        self.assertNotIn(sale, self.ledger_state()["partyBranches"])
+        with self.assertRaisesRegex(erp.Invalid, "본지사"):
+            self.entry("sale", False, party=sale, noProof=True, proofBasis=True)
+        with self.assertRaises(erp.Invalid):
+            self.write("post", entry=marked, noProof=False)
+        self.write("post", entry=marked)
+        finance = self.ledger_state()
+        rows = {str(r["id"]): r for r in finance["entries"]}
+        self.assertIs(rows[marked]["no_proof"], True)
+        self.assertIs(rows[manual]["no_proof"], False)
+        self.assertEqual(rows[marked]["gross"], 132000)
+        self.assertEqual(read(sale)["ar"], "132000")
+        self.quantity(100,0,0,100)
 
     def test_party_grade(self):
         from workhub_ledger import party_info
