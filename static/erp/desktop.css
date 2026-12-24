@@ -1432,6 +1432,8 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #entryHistory{width:min(540px,96vw)}
 #entryHistory .historyEvent{display:grid;gap:4px;padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #entryHistory .historyEvent span{font-size:13px;color:var(--muted)}
+#moneyFields [data-review-history]{width:fit-content;min-width:0;max-width:100%;padding:5px 9px;background:var(--soft);color:var(--green);font-size:13px}
+#moneyFields [data-review-history]:hover{background:var(--selected)}
 #tradePreview.discardedPreview [data-history]{text-decoration:underline;color:var(--green);white-space:normal;overflow-wrap:anywhere}
 #tradePreview.discardedPreview td:is([data-label="적요"],[data-label="장부명 · 코드"]){white-space:normal;overflow-wrap:anywhere;text-align:left}
 @media screen and (min-width:761px){

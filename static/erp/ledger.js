@@ -4067,7 +4067,14 @@ export function partyInfo(db,api,initial,refresh){
   load();
 }
 
+function reviewHistoryLink(entry){
+  return `<button type="button" data-review-history="${esc(entry.id)}" aria-haspopup="dialog"
+    aria-label="${esc(entry.reference)} 전표 이력">전표 이력</button>`;
+}
+
 export async function showEntryHistory(db,api,entry){
+  if(document.querySelector("#entryHistory[open]"))return;
+  document.querySelector("#entryHistory:not([open])")?.remove();
   const modal=document.createElement("dialog");
   modal.id="entryHistory";
   modal.className="ledgerPicker";
@@ -4736,6 +4743,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   function bindDraftControls(draft,protect=false,prompt=false){
     batch=null;
     checkTotal=null;
+    for(const button of form.querySelectorAll("[data-review-history]")){
+      button.onclick=()=>{
+        if(!writing&&dialog.open)showEntryHistory(db,api,button.dataset.reviewHistory);
+      };
+    }
     $("moneyContinue")?.remove();
     protectEntry=protect;
     const close=$("moneyClose");
@@ -5742,7 +5754,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       <p>결제장부　${head.payment_method?paymentNames[head.payment_method]+" · ":""}${esc(head.book)} · ${esc(head.memo)}</p>
       <div class="manualReview">${group.map(e=>`<section>
         <strong>${esc(e.target)} · ${esc(products.get(entries.get(e.target_id)?.sku_id)||entries.get(e.target_id)?.memo)}</strong>
-        <div>${name} 전표 ${esc(e.reference)}</div><b>${money(e.gross)}원</b>
+        <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
       </section>`).join("")}</div>
       <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
       ${op==="reverse"?reversalFields(db.finance,group):""}
@@ -5768,7 +5780,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=kinds[head.kind]+" · "+action;
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
       <div class="manualReview">${group.map((e,i)=>`<section>
-        <strong>${esc(voucherNumber(e))} · ${esc(products.get(e.sku_id))}</strong>
+        <strong>${esc(voucherNumber(e))} · ${esc(products.get(e.sku_id))}</strong> ${reviewHistoryLink(e)}
         <div>${esc(e.memo)} · ${money(e.quantity)} × ${money(e.price)}원 + 세액 ${money(e.tax)}원</div>
         <b>${money(e.gross)}원</b>　${op==="discard"?"재고 미반영":esc(movement(e,op==="reverse"))}
         ${op==="discard"?"":stockReview(e,op==="reverse")}
@@ -6045,8 +6057,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         payload.group=r.receipt_group;
         const parts=db.finance.entries.filter(e=>e.receipt_group===r.receipt_group);
         html+='<p class="baljuWarning">일괄 수금 '+parts.length+"건, 총 "+money(parts.reduce((n,e)=>n+BigInt(e.gross),0n))+
-          "원 전체를 함께 처리합니다.</p><p>"+parts.map(e=>esc(e.target)+"　"+money(e.gross)+"원").join("<br>")+"</p>";
-      }
+          "원 전체를 함께 처리합니다.</p><p>"+parts.map(e=>esc(e.target)+"　"+money(e.gross)+"원 "+reviewHistoryLink(e)).join("<br>")+"</p>";
+      }else if(["post","reverse","discard"].includes(op))html+=reviewHistoryLink(r);
       if(op==="reverse")html+=reversalFields(db.finance,[r])+
         "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
       if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>";
