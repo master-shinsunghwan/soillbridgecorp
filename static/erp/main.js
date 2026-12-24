@@ -1178,8 +1178,10 @@ function movementReport(v,warehouses){
     <label>거래처코드<input name="party" maxlength="32" placeholder="매입처·매출처 별도"></label>
     <label>비고 검색<input name="note" maxlength="180" placeholder="포함하는 내용"></label>
     <label>정렬순서<select name="order"><option value="asc">거래일오름순</option><option value="desc">거래일내림순</option>
-      <option value="party">거래처명순</option><option value="direction">입출구분순 (입고 먼저)</option>
-      <option value="qty">거래량순 (절댓값)</option></select></label>
+      <option value="party">거래처명오름순</option><option value="party_desc">거래처명내림순</option>
+      <option value="direction">입출구분순 (입고 먼저)</option><option value="out_first">입출구분순 (출고 먼저)</option>
+      <option value="qty">거래량오름순 (절댓값)</option><option value="qty_desc">거래량내림순 (절댓값)</option>
+      <option value="note">비고오름순</option><option value="note_desc">비고내림순</option></select></label>
     <label>품목 표시<select name="display"><option value="name">품목코드 · 품목명</option>
       <option value="alias">품목코드 · 현재 별칭</option></select></label>
     <div><button type="button" data-back hidden>이전 조회로</button>
@@ -1199,12 +1201,17 @@ function movementReport(v,warehouses){
   fields.from.value=v.from||v.to||today;
   fields.to.value=v.to||today;
   fields.scope.value=v.losses?"losses":v.transfers?"transfer":"all";
+  if(db.finance&&db.permissions.includes("erp_finance_view")){
+    fields.order.add(new Option("거래단가오름순 · 내부용","price"));
+    fields.order.add(new Option("거래단가내림순 · 내부용","price_desc"));
+  }
   fields.warehouse.value=v.warehouse||"";
   fields.code.value=stockById.get(v.exactStock)?.code||"";
   fields.party.value=db.parties.find(p=>p.id===v.moveParty)?.code||"";
   bindStockReport(modal,actor,"movement",(q,range,{rows})=>
     [range,fields.scope.selectedOptions[0].text,fields.order.selectedOptions[0].text,q.warehouse||"전체 창고",
-      q.code&&"품목 "+q.code,q.party&&"거래처 "+q.party,q.note&&"비고 "+q.note,fmt(rows.length)+"건"]);
+      q.code&&"품목 "+q.code,q.party&&"거래처 "+q.party,q.note&&"비고 "+q.note,fmt(rows.length)+"건",
+      ["price","price_desc"].includes(q.order)&&"내부용 · 확정 수기전표 단가만 표시 · 미연결 및 취소는 공란"]);
 }
 
 function movementPrintDates(modal,form,results,status,query,report,describe){
@@ -1313,6 +1320,9 @@ function bindStockReport(modal,actor,type,describe){
   function clear(){
     ++serial;
     if(period){
+      const priced=["price","price_desc"].includes(form.elements.order.value);
+      xlsx.textContent=priced?"내부용 엑셀":"엑셀";
+      print.textContent=priced?"내부용 인쇄":"인쇄";
       period.disabled=true;
       form.hidden=false;
       modal.querySelector(".movementDates").hidden=true;

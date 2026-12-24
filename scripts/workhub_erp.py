@@ -550,6 +550,8 @@ def handle(handler, user, post=False):
                 required = {"erp_finance_view"}
             if op == "statement_xlsx":
                 required.add("erp_finance_write")
+            if op in ("movement_report", "movement_xlsx") and str(data.get("order", "")).strip() in ("price", "price_desc"):
+                required.add("erp_finance_view")
             if op == "draft" and "movement" in data:
                 required.add("erp_view")
             if op == "party" and {"erp_finance_view","erp_finance_write"} <= rights:

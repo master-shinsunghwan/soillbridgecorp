@@ -778,7 +778,7 @@ def order_slip(db, data):
             "party": records[0]["party"], "partyCode": records[0]["party_code"], "source": records[0]["balju_order"]}
 
 
-def movement_report(db, data):
+def movement_report(db, data, *, finance=False):
     start, stop = report_range(data)
     scope = text(data, "scope")
     if scope not in ("all", "in", "out", "losses", "transfer"):
@@ -789,7 +789,11 @@ def movement_report(db, data):
     note = text(data, "note", 180, True)
     order = text(data, "order", 12, True) or "asc"
     display = text(data, "display", 12, True) or "name"
-    if order not in ("asc", "desc", "party", "direction", "qty") or display not in ("name", "alias"):
+    priced = order in ("price", "price_desc")
+    if priced and not finance:
+        raise Invalid("거래단가순은 재무 조회 권한이 필요합니다.")
+    sorts = ("asc", "desc", "party", "party_desc", "direction", "out_first", "qty", "qty_desc", "note", "note_desc")
+    if (not priced and order not in sorts) or display not in ("name", "alias"):
         raise Invalid("수불 정렬순서와 품목 표시를 확인하세요.")
     # Physical postings only. Never expose financial references or prices to inventory viewers.
     moves = db.execute("""SELECT m.action_id,a.created_at,a.operation,k.warehouse,s.code,s.name,s.unit,
@@ -809,14 +813,37 @@ def movement_report(db, data):
         (display == "alias", start, stop, warehouse, warehouse, code, code, party, party, note, scope)).fetchall()
     if len(moves) > 2000:
         raise Invalid("조회 결과가 2,000건을 넘습니다. 기간 또는 품목을 좁혀 주세요.")
-    if order == "desc":
+    if priced:
+        # Only explicit, still effective manual postings have a one-to-one stock unit price.
+        # Use a separate lookup so operational reports never query the ledger or multiply rows.
+        prices = {r["action_id"]: r["price"] for r in db.execute("""
+            SELECT m.action_id,min(e.price) AS price
+            FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id AND a.operation='post'
+            JOIN erp.stock_key k ON k.id=m.stock_id
+            JOIN erp.ledger_entry e ON e.decision_id=m.action_id AND e.manual_stock_id=m.stock_id
+                AND e.sku_id=k.sku_id AND e.party_id=m.party_id AND e.quantity=m.quantity
+            WHERE m.action_id=ANY(%s::uuid[]) AND e.state='posted' AND e.reversal_id IS NULL
+                AND e.movement_id IS NULL AND e.balju_line IS NULL AND e.balju_link IS NULL
+                AND e.kind IN ('purchase','sale','purchase_return','sale_return')
+            GROUP BY m.action_id HAVING count(*)=1""", ([r["action_id"] for r in moves],))}
+        def price_key(row):
+            price = prices.get(row["action_id"])
+            if price is None:
+                return (True, 0)
+            return (False, -price if order == "price_desc" else price)
+        moves.sort(key=price_key)
+    elif order == "desc":
         moves.reverse()
-    elif order == "party":
-        moves.sort(key=lambda r: (not r["party_name"], (r["party_name"] or "").casefold(), r["party_code"] or ""))
-    elif order == "direction":
-        moves.sort(key=lambda r: r["delta"] < 0)
-    elif order == "qty":
-        moves.sort(key=lambda r: abs(r["delta"]))
+    elif order in ("party", "party_desc"):
+        moves.sort(key=lambda r: ((r["party_name"] or "").casefold(), r["party_code"] or ""), reverse=order=="party_desc")
+        moves.sort(key=lambda r: not r["party_name"])
+    elif order in ("direction", "out_first"):
+        moves.sort(key=lambda r: r["delta"] < 0, reverse=order=="out_first")
+    elif order in ("qty", "qty_desc"):
+        moves.sort(key=lambda r: abs(r["delta"]), reverse=order=="qty_desc")
+    elif order in ("note", "note_desc"):
+        moves.sort(key=lambda r: (r["note"] or "").casefold(), reverse=order=="note_desc")
+        moves.sort(key=lambda r: not r["note"])
     labels = {"receive": "입고", "ship": "출고", "return": "반품 입고", "loss": "분실", "dispose": "폐기",
               "transfer": "이동 출고", "transfer_in": "이동 입고", "opening_adjust": "기초재고 수정"}
     headers = ["일시 (한국)", "구분", "창고", "품목코드", "품목명", "실물 증감", "단위", "거래처코드", "거래처명", "비고"]
@@ -825,13 +852,20 @@ def movement_report(db, data):
     rows = [[r["created_at"].astimezone(KST).strftime("%Y-%m-%d %H:%M:%S"),
              labels.get(r["operation"], r["note"]), r["warehouse"], r["code"], r["alias"] or r["name"], r["delta"],
              r["unit"], r["party_code"] or "", r["party_name"] or "", r["note"]] for r in moves]
+    if priced:
+        headers.append("원전표 단가 (내부용)")
+        for row, move in zip(rows, moves):
+            row.append(prices.get(move["action_id"], ""))
     revision = hashlib.sha256(json.dumps([order, headers, rows], ensure_ascii=False).encode()).hexdigest()
     if data["op"] == "movement_xlsx":
         if not rows or data.get("revision") != revision:
             raise Invalid("조회 결과가 없거나 변경되었습니다. 다시 조회하세요.")
         for row in rows:
             row[0] = datetime.fromisoformat(row[0])
-        return movement_sheet("물류거래내역", headers, [23, 15, 20, 21, 36, 14, 10, 18, 24, 42], rows)
+        widths = [23, 15, 20, 21, 36, 14, 10, 18, 24, 42]
+        if priced:
+            return movement_sheet("물류거래내역_내부용", headers, widths+[22], rows)
+        return movement_sheet("물류거래내역", headers, widths, rows)
     # Distinguish even identical postings in the same second across searches and sort orders.
     return {"headers": headers, "rows": rows, "revision": revision,
             "movement_ids": [str(r["action_id"]) for r in moves]}
@@ -879,7 +913,7 @@ def read(db, data, staff, *, finance=False):
     if data["op"] == "opening_history":
         return opening_history(db, ident(data, "stock"))
     if data["op"] in ("movement_report", "movement_xlsx"):
-        return movement_report(db, data)
+        return movement_report(db, data, finance=finance)
     if data["op"] in ("order_report", "order_xlsx"):
         return order_report(db, data)
     if data["op"] in ("order_slip_report", "order_slip_xlsx"):

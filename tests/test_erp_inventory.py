@@ -350,6 +350,10 @@ class Inventory(unittest.TestCase):
             self.assertEqual([r[5] for r in report(order=order)["rows"]], [-4, 100])
         for order in ("asc", "party", "direction"):
             self.assertEqual([r[5] for r in report(order=order)["rows"]], [100, -4])
+        for order in ("out_first", "note"):
+            self.assertEqual([r[5] for r in report(order=order)["rows"]], [-4, 100])
+        for order in ("qty_desc", "note_desc"):
+            self.assertEqual([r[5] for r in report(order=order)["rows"]], [100, -4])
         self.assertEqual(report(display="alias")["rows"], report()["rows"])
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         self.write("item_profile", sku=sku, revision=0, alias="=별칭", brand="", qty=None, price=None)
@@ -873,6 +877,81 @@ class Inventory(unittest.TestCase):
         self.assertEqual(sheet["C3"].value, "=1+1")
         self.assertEqual(sheet["A2"].value.date().isoformat(), day)
         self.assertEqual((sheet["F2"].value, sheet["F3"].value), (5, 40))
+
+    def test_movement_price_report(self):
+        from email.message import Message
+        from io import BytesIO
+        import json
+        from openpyxl import load_workbook
+        from unittest.mock import Mock
+        import workhub_stock
+
+        day = datetime.now(erp.KST).date().isoformat()
+        query = {"op":"movement_report", "actor":1, "from":day, "to":day, "code":self.code.upper(),
+                 "scope":"all", "order":"price"}
+        def report(finance=True, **options):
+            with erp.connect() as db:
+                return workhub_stock.read(db, query | options, None, finance=finance)
+
+        # Client flags must not enable ledger access, even on the spreadsheet route.
+        for op in ("movement_report", "movement_xlsx"):
+            for order in ("price", "price_desc"):
+                payload = dict(query, op=op, order=order, finance=True, permissions=["erp_finance_view"])
+                handler = Mock(path="/api/erp", headers=Message())
+                data = json.dumps(payload).encode()
+                handler.headers["Content-Type"] = "application/json"
+                handler.headers["X-Workhub-ERP"] = "1"
+                handler.headers["Content-Length"] = str(len(data))
+                handler.rfile = BytesIO(data)
+                with patch.object(erp,"connect") as connection:
+                    erp.handle(handler, {"permissions":["erp_view"], "id":1}, post=True)
+                    connection.assert_not_called()
+                    self.assertEqual(handler.send_json.call_args.args[1], 403)
+                with self.assertRaises(erp.Invalid):
+                    report(False, op=op, order=order)
+
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        parties = {}
+        for kind, name in (("purchase","가나다"),("sale","하나")):
+            self.write("party", code=self.code+kind, name=name+self.code, tradeSide=kind)
+            parties[kind] = str(next(p["id"] for p in self.state()["parties"] if p["name"] == name+self.code))
+        def post(kind, qty, price, basis=None, **values):
+            key = str(uuid4())
+            fields = dict(party=parties[kind.split("_")[0]], sku=sku, kind=kind, date=day,
+                          manualStock=self.stock, qty=qty, price=price, tax=0,
+                          memo="검증", reference=key, request=key)
+            self.write("draft", **(fields | values))
+            self.write("post", entry=key, basis=basis, priceChecked="yes")
+            return key
+
+        purchase = post("purchase", 5, 700)
+        sale = post("sale", 4, 1200)
+        returned = post("sale_return", 1, 1200, target=sale)
+        post("purchase", 1, 3000, basis=purchase, manualStock="")
+        ordinary = report(False, order="asc")
+        self.assertEqual(ordinary, report(order="asc"))
+        self.assertEqual(len(ordinary["headers"]), 10)
+        self.assertEqual([r[5] for r in report(order="party")["rows"]], [5,-4,1,100])
+        self.assertEqual([r[5] for r in report(order="party_desc")["rows"]], [-4,1,5,100])
+        priced = report()
+        self.assertEqual([r[-1] for r in priced["rows"]], [700,1200,1200,""])
+        self.assertEqual([r[-1] for r in report(order="price_desc")["rows"]], [1200,1200,700,""])
+        self.assertEqual(set(ordinary["movement_ids"]),set(priced["movement_ids"]))
+        self.assertEqual(report(party=(self.code+"sale").upper())["rows"],priced["rows"][1:3])
+        self.assertEqual(report(warehouse="없는 창고")["rows"],[])
+        with self.assertRaises(erp.Invalid):
+            report(op="movement_xlsx", revision=ordinary["revision"])
+        raw, name = report(op="movement_xlsx",revision=priced["revision"])
+        sheet = load_workbook(BytesIO(raw)).active
+        self.assertIn("내부용",name)
+        self.assertEqual(sheet.max_column,11)
+        self.assertEqual([sheet.cell(i,11).value for i in range(2,6)], [700,1200,1200,None])
+        self.quantity(102,0,0,101)
+        self.write("reverse", entry=returned, date=day, reason="취소")
+        self.assertEqual([r[-1] for r in report()["rows"]], [700,1200,"","",""])
+        with self.assertRaises(erp.Invalid):
+            report(op="movement_xlsx", revision=priced["revision"])
+        self.quantity(101,0,0,101)
 
     def test_party_sides_manual_trade_and_both_returns(self):
         today = datetime.now(erp.KST).date().isoformat()
