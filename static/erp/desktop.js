@@ -2131,10 +2131,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     ${bulk?'<button type="button" class="primary" data-register disabled>등록</button>':""}</div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
   const selectedButton=modal.querySelector("[data-selected]"),register=modal.querySelector("[data-register]");
-  if(combined){
-    input.placeholder="장부명 · 장부번호 · 거래처 코드";
-    input.value=initialQuery;
-  }
+  if(combined)input.placeholder="장부명 · 장부번호 · 거래처 코드";
+  if(combined||item)input.value=initialQuery;
   const mode=searchMode(actor,show);
   input.after(mode);
   const history=item&&db?.finance;

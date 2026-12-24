@@ -751,7 +751,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   const printBook=filter.querySelector("[data-print-private]");
   const list=modal.querySelector("section"),create=modal.querySelector("[data-new]");
   const chosen=new Map();
-  let chosenOnly=false,review,apply;
+  let chosenOnly=false,review,apply,retry;
   if(multi){
     modal.classList.add("privateBatch");
     modal.setAttribute("aria-label","전용품목 일괄등록");
@@ -778,12 +778,22 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     all.textContent="전체 품목 (Alt+A)";
     all.setAttribute("aria-keyshortcuts","Alt+A");
     filter.querySelector("[data-close]").before(all);
-    all.onclick=()=>{
+    const showAll=query=>{
       if(!modal.open)return;
       if(chosen.size&&!confirm("전용품목 "+chosen.size+"개 선택을 해제하고 전체 품목으로 이동할까요?"))return;
       modal.close();
-      if(multi)multi.all();
-      else $("findItem")?.click();
+      view.showAll(query);
+    };
+    all.onclick=()=>showAll("");
+    retry=document.createElement("button");
+    retry.type="button";
+    retry.textContent="전체 품목에서 다시 찾기";
+    retry.dataset.retryItems="";
+    retry.onclick=()=>showAll(f.query.value.trim());
+    f.query.onkeydown=e=>{
+      if(e.key!=="Enter"||e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+      e.preventDefault();
+      if(!e.repeat&&retry.isConnected)retry.click();
     };
     modal.onkeydown=e=>{
       if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.code==="KeyA"){
@@ -865,6 +875,10 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     }
     if(stopped)status.textContent=result.length+"품목 · 개별 상태는 재사용 시에만 적용됩니다.";
     if(pick&&!multi)status.textContent=result.length+"품목 · 선택하면 품목과 수량·단가가 변경됩니다. 세액과 재고 반영을 확인하세요.";
+    if(pick&&!chosenOnly&&!result.length&&f.query.value.trim()){
+      status.textContent="선택할 수 있는 전용품목 중 검색 결과가 없습니다. ";
+      status.append(retry);
+    }
     if(!result.length)return;
     const table=document.createElement("table");
     const headers=["품목코드","품목명","전용 별칭",...(brands.size?["브랜드명"]:[]),"단위","기준수량","기준단가",
@@ -3090,17 +3104,17 @@ function manualItemEditor(form,products,payload,db){
       edit(index);
       (added[0].price?f.tax:f.qty).focus();
     }
-    function all(){
+    function all(initialQuery=""){
       const options=voucherProducts(db,kind,party).filter(([id])=>!room.existing.has(id));
       if(!options.length){$("moneyError").textContent="추가할 수 있는 다른 품목이 없습니다.";return;}
       const traded=tradedProductScope(db.finance,kind,party);
-      findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{batchLimit:Math.min(room.limit,options.length)});
+      findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{initialQuery,batchLimit:Math.min(room.limit,options.length)});
     }
     const quotes=privateBatchQuotes(db.finance,party,kind,room.existing).filter(row=>products.has(row.sku_id));
     if(!quotes.length)return all();
-    privateItemBook(db,{scope:party,side:kind},null,null,selected=>append(selected.map(row=>({
+    privateItemBook(db,{scope:party,side:kind,showAll:all},null,null,selected=>append(selected.map(row=>({
       sku:row.sku_id,qty:String(row.quantity),price:String(row.price),privateBasis:row.id
-    }))),{quotes,limit:Math.min(room.limit,quotes.length),all});
+    }))),{quotes,limit:Math.min(room.limit,quotes.length)});
   };
   const sort=$("sortManualItems");
   const single=$("manualVoucher");
@@ -4523,7 +4537,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db);
     $("moneyError").textContent="";
     const findItem=$("findItem");
-    if(findItem)findItem.onclick=()=>{
+    function findCatalog(initialQuery=""){
       const f=form.elements;
       if(!f.party.value){
         f.party.focus();
@@ -4538,8 +4552,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         f.sku.value=id;
         form.oninput();
         f.sku.focus();
-      },db,null,traded);
-    };
+      },db,null,traded,{initialQuery});
+    }
+    if(findItem)findItem.onclick=()=>findCatalog();
     const weekday=form.querySelector("[data-trade-weekday]");
     const periodHint=form.querySelector("[data-closed-period]");
     const partyHint=form.querySelector("[data-entry-party]");
@@ -4647,7 +4662,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(picker){
           picker.hidden=!scope.party_id||form.elements.sku.disabled||
             !db.finance.privateItems?.some(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id);
-          picker.onclick=()=>privateItemBook(db,{scope:scope.party_id,side:scope.kind},api,refresh,applyQuote);
+          picker.onclick=()=>privateItemBook(db,{scope:scope.party_id,side:scope.kind,showAll:findCatalog},api,refresh,applyQuote);
         }
         const quote=!source&&!shipment&&privateQuote(db.finance.privateItems,scope);
         if(!quote||quote.id!==payload.privateBasis||quote.quantity!==Number(number("qty"))||
