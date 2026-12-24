@@ -79,6 +79,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #list .moveCheckCard button{min-width:0;flex:1}
 #list .moveCheckCard .moveCheck{width:22px;height:22px;margin:8px;flex:none}
 #moneyFields [data-entry-party]{display:none}
+#moneyFields .movementDate:not([hidden]){display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;margin:6px 0 12px;padding:6px 10px;background:var(--soft);border-left:3px solid var(--green)}
+#moneyFields .movementDate small{flex:1 1 160px;line-height:1.5;color:var(--ink)}
+#moneyFields .movementDate button{color:var(--green);min-height:36px}
 #moneyFields [data-entry-party][data-required]{display:block;margin:0 0 10px;color:var(--green);line-height:1.5}
 #moneyFields:has([data-entry-party][data-required]) :is([name=sku],[name=qty],[name=price],[name=tax]):disabled{
   background:var(--soft);color:var(--muted);border-color:var(--line);cursor:not-allowed

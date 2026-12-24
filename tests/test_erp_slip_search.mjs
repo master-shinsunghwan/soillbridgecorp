@@ -395,7 +395,7 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   assert.equal(rows[0].body,"매출");
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
-import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice} from "../static/erp/ledger.js";
 {
   const line={qty:"2",price:"1000",tax:"200"};
   assert.equal(dueTotal([line]),2200);
@@ -486,6 +486,24 @@ import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaul
   for(const day of ["",null,undefined,"0000-01-01","2026-12","2025-02-29","2026-04-31","2026-13-01"])
     assert.equal(tradeWeekday(day),"");
   console.log("PASS Korean trade weekdays and invalid calendar dates");
+}
+{
+  const original="2026-12-21",today="2026-12-24";
+  const ship={operation:"ship",moved_on:original},recovery={...ship,operation:"return"};
+  assert.equal(movementDateChoice({...ship,moved_on:today},today,today,today),null);
+  const choose=(date,min=original)=>movementDateChoice(recovery,date,min,today);
+  assert.equal(choose(today).value,original);
+  assert.match(choose(today).label,/회수일/);
+  assert.match(movementDateChoice(ship,"",original,today).label,/출고일/);
+  assert.equal(choose(original).value,today);
+  const later="2026-12-23";
+  assert.equal(choose(today,later).value,later);
+  assert.match(choose(today,later).text,/원매출일/);
+  assert.equal(choose(later,later).value,today);
+  assert.equal(choose(today,today).value,"");
+  assert.equal(choose("", "2026-12-25").value,"");
+  assert.equal(movementDateChoice({...ship,moved_on:"2026-02-29"},today,original,today),null);
+  console.log("PASS movement date choices respect the source sale, movement and today");
 }
 {
   const rows=[{qty:2,available:4,price:1200},{qty:3,available:-2,price:0}];

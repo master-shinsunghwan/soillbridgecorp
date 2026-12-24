@@ -138,6 +138,19 @@ export function tradeWeekday(day){
   if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==day)return "";
   return "일월화수목금토"[date.getUTCDay()]+"요일";
 }
+export function movementDateChoice(move,date,min,today){
+  const day=move?.moved_on;
+  if(!tradeWeekday(day)||!tradeWeekday(min)||!tradeWeekday(today))return null;
+  const label=move.operation==="ship"?"출고일":"회수일";
+  const earliest=day>min?day:min;
+  if(date===day&&day===today&&min<=day)return null;
+  const later=earliest>day;
+  const text=label+" "+day+(later?" · 원매출일 "+earliest+"부터 입력 가능":
+    date&&date!==day?" · 거래일과 다릅니다.":"");
+  if(earliest>today||date===earliest&&earliest===today)return {text,label:"",value:""};
+  if(date===earliest)return {text,label:"오늘 적용",value:today};
+  return {text,label:(later?"원매출일":label)+" 적용",value:earliest};
+}
 export function closedTradePeriod(periods,party,kind,day){
   const side=kind?.replace(/_return$/,"");
   if(!party||!trades.includes(side)||!tradeWeekday(day))return;
@@ -4404,6 +4417,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         $("notice").textContent="거래처를 먼저 추가하세요.";return;
       }
       html=date+'<label>거래 구분<select name="kind">'+opts(choices.map(k=>[k,kinds[k]]),initial)+'</select></label>';
+      if(shipment||recoveries.length)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       if(!needsBook)html+='<p class="baljuWarning" data-closed-period role="status" hidden></p>';
       if(connected){
         Object.assign(payload,{target:r.id,party:r.party_id});
@@ -4428,9 +4442,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
       const amounts=needsBook?amountField:field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+
         amountField+field("tax","세액 (원)","number",0);
-      // Manual entry follows SlipForm: amounts, description, category, payment, reference.
+      // A loaded shipment, like manual entry, puts amounts before the memo and reference.
+      const amountsFirst=manual||Boolean(shipment);
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
-      html+=(manual?amounts:reference)+(direct?'<div class="memoEntry">'+memoField+
+      html+=(amountsFirst?amounts:reference)+(direct?'<div class="memoEntry">'+memoField+
         '<button type="button" tabindex="-1" id="findDescription" title="적요 찾기 (F12)" aria-label="적요 찾기">찾기</button>'+
         '<button type="button" tabindex="-1" id="lockDescription" title="적요 고정·해제 (Alt+L)" aria-label="적요 고정">고정</button></div>':memoField);
       if(!source&&!shipment){
@@ -4438,14 +4453,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(groups.length)html+='<label>거래범주<select name="slipCategory"><option value="">지정 안 함</option>'+
           opts(groups.map(c=>[c.id,categoryLabel(c)]))+'</select></label>';
       }
-      if(!manual)html+=amounts;
+      if(!amountsFirst)html+=amounts;
       if(manual&&op==="add"&&!needsBook){
         html+='<section class="paymentPlan">'+methodSelect()+
           select("planBook","결제장부",[],"")+'<small data-payment-hint aria-live="polite"></small>'+
           '<button type="button" id="setDuePlan" tabindex="-1" aria-haspopup="dialog" aria-keyshortcuts="Control+M"></button>'+
           '<small id="dueSummary" aria-live="polite" hidden></small></section>';
       }
-      if(manual)html+=reference;
+      if(amountsFirst)html+=reference;
       html+=slipNoteInput;
       if(direct)html+='<label>자료중요도<select name="slipPriority">'+
         '<option value="normal">보통</option><option value="important">중요</option>'+
@@ -4504,7 +4519,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           " 전체 연결이 해제됩니다. 금액과 재고는 유지됩니다.</p>"+field("reason","해제 사유","text","",160);
       }
     }
-    $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반품 감액":draft?"수기 거래 입력":action;
+    $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
     if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
     const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
@@ -4576,10 +4591,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         form.elements[key].disabled=true;
       }
       form.elements.qty.readOnly=true;
+      form.elements.qty.tabIndex=-1;
       form.elements.date.min=shipment.moved_on;
     }
     if(recoveries.length){
       form.elements.price.readOnly=true;
+      form.elements.price.tabIndex=-1;
       const f=form.elements;
       const pending=db.finance.entries.filter(e=>e.kind==="sale_return"&&e.state==="draft"&&
         e.target_id===r.id&&!e.reversal_id).reduce((sum,e)=>sum+e.quantity,0);
@@ -4643,6 +4660,19 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     if(findItem)findItem.onclick=()=>findCatalog();
     const weekday=form.querySelector("[data-trade-weekday]");
+    const dateHint=form.querySelector(".movementDate");
+    const dateChoice=()=>{
+      const f=form.elements;
+      const move=shipment||recoveries.find(m=>m.action_id===f.movement.value);
+      return movementDateChoice(move,f.date.value,f.date.min,f.date.max);
+    };
+    if(dateHint)dateHint.querySelector("button").onclick=()=>{
+      const choice=dateChoice();
+      if(writing||!choice?.value)return;
+      form.elements.date.value=choice.value;
+      form.oninput();
+      form.elements.date.focus();
+    };
     const periodHint=form.querySelector("[data-closed-period]");
     const partyHint=form.querySelector("[data-entry-party]");
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
@@ -4666,6 +4696,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       const day=tradeWeekday(form.elements.date.value);
       if(weekday.textContent!==day)weekday.textContent=day;
+      if(dateHint){
+        const choice=dateChoice();
+        dateHint.hidden=!choice;
+        const info=dateHint.querySelector("small"),change=dateHint.querySelector("button");
+        if(info.textContent!==(choice?.text||""))info.textContent=choice?.text||"";
+        change.hidden=!choice?.value;
+        change.textContent=choice?.label||"";
+      }
       if(periodHint){
         const f=form.elements;
         const period=closedTradePeriod(db.finance.closedPeriods,payload.party||f.party?.value,f.kind.value,f.date.value);
