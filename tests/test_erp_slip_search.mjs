@@ -28,7 +28,7 @@ import {statementEmailCheck} from "../static/erp/documents.js";
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,labelPages,partyLedgerGroups,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties} from "../static/erp/ledger.js";
 import {statementOptions,statementRegisterRows,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,selectedBill} from "../static/erp/reports.js";
-import {rankQuote,gradeChanges,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,suggestedGrades,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
 import {voucherProducts,privateItemOrder,privateItemDefaults} from "../static/erp/ledger.js";
 {
@@ -222,6 +222,20 @@ import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/deskto
   assert.match(gradeChanges("1000",["10","0","","bad"],before).error,/4등급/);
   assert.equal(before[0],"100");
   console.log("PASS draft grade review skips unchanged prices and rejects partial invalid edits");
+}
+
+{
+  const ranks=["0","20","","","","","","1.25"].map(rate=>({rate}));
+  const settings={enabled:true,ranks},before=["300","1200","","","","","",""];
+  for(const cost of ["", "0", "000", "0900", "9.5", "1e4", "1000000000000"]){
+    assert.deepEqual(suggestedGrades(cost,"900",settings,before),[]);
+  }
+  assert.deepEqual(suggestedGrades("1000","900",{...settings,enabled:false},before),[]);
+  assert.deepEqual(suggestedGrades("1000","900",null,before),[]);
+  assert.deepEqual(suggestedGrades("1000","900",settings,before),[{index:7,before:"",after:"1013"}]);
+  assert.deepEqual(suggestedGrades("1000","",settings,[...before.slice(0,7),"1013"]),[]);
+  assert.equal(before[7],"");
+  console.log("PASS changed purchase cost suggests configured grades without mutating draft or zero prices");
 }
 
 import {matchedCostSummary} from "../static/erp/desktop.js";

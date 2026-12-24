@@ -776,6 +776,12 @@ export function gradeChanges(cost,rates,previous){
   return {changes};
 }
 
+export function suggestedGrades(cost,original,settings,previous){
+  if(!settings?.enabled||!/^\d{1,12}$/.test(cost)||Number(cost)===0||
+    Number(cost)===Number(original))return [];
+  return gradeChanges(cost,settings.ranks.map(rank=>rank.rate),previous).changes;
+}
+
 export function gradeSettingsDialog(db,api,refresh){
   if(document.querySelector("dialog[open]")||!db.finance?.gradeSettings||
     !["erp_view","erp_manage","erp_finance_write"].every(p=>db.permissions.includes(p)))return;
@@ -887,17 +893,19 @@ export function rankPreview(sku,cost,count=8,editor=null,settings=null){
     review.scrollIntoView({block:"nearest"});
   };
   modal.oninput=draw;
-  if(settings?.enabled)modal.querySelector("[data-load]").onclick=()=>{
+  const loadRates=()=>{
     rows.forEach((row,i)=>{row.querySelector("input").value=settings.ranks[i].rate;});
     draw();
   };
+  if(settings?.enabled)modal.querySelector("[data-load]").onclick=loadRates;
   modal.querySelector("[data-reset]").onclick=()=>{
     for(const row of rows)row.querySelector("input").value="";
     draw();
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
-  draw();
+  if(settings?.enabled&&editor?.useRates)loadRates();
+  else draw();
   modal.showModal();
   (base.value?rows[0].querySelector("input"):base).focus();
 }

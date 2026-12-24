@@ -2,7 +2,7 @@ import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder} from "./stock.js";
-import {rankPreview,gradeSettingsDialog} from "./desktop.js";
+import {rankPreview,gradeSettingsDialog,suggestedGrades} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog, forecastDialog, productDisplayFields} from "./stock.js";
@@ -1141,6 +1141,7 @@ function openEntry(op,skuMode){
       '<p data-opening-preview aria-live="polite">기초재고량 조회 중…</p>'+
       `<label class="lossConfirm"><input type="checkbox" name="excludeReport" ${p.exclude_report?"checked":""}>품목리스트 인쇄 시 기본 제외</label>`+
       button("매출 1~8등급가 비교","data-rank-all")+
+      button("설정 비율로 비교","data-rank-suggest hidden")+
       `<details class="gradeFields"><summary>거래처 등급별 매출단가 및 수량</summary>
       <p>참고용 기준값입니다. 기존 전표와 거래처 단가에 자동 적용되지 않습니다.</p>
       <div><span>등급</span><span>매출단가 (원)</span><span>수량 (${escapeHTML(s.unit)})</span></div>
@@ -1254,20 +1255,31 @@ function openEntry(op,skuMode){
       };
     }
     price.title="두 번 클릭하면 1~4등급가를 비교합니다.";
-    const compare=count=>{
-      const fields=$("fields").querySelector(".gradeFields");
-      const inputs=Array.from(fields.querySelectorAll("[data-grade]"),row=>row.querySelector("input"));
+    const fields=$("fields").querySelector(".gradeFields");
+    const inputs=Array.from(fields.querySelectorAll("[data-grade]"),row=>row.querySelector("input"));
+    const suggest=$("fields").querySelector("[data-rank-suggest]");
+    const values=()=>inputs.map(input=>input.value);
+    const updateSuggestion=()=>{
+      const changes=suggestedGrades(price.value,price.defaultValue,db.finance.gradeSettings,values());
+      suggest.hidden=!changes.length;
+      if(changes.length)suggest.textContent="설정 비율로 비교 · "+changes.length+"개 등급";
+    };
+    const compare=(count,useRates=false)=>{
       rankPreview(s,price.value,count,{
-        values:inputs.map(input=>input.value),
+        values:values(),useRates,
         apply:changes=>{
           if(!fields.isConnected||!$("dialog").open)return;
           for(const {index,after} of changes)inputs[index].value=after;
+          updateSuggestion();
           fields.open=true;
           inputs[changes[0].index].focus();
         }
       },db.finance.gradeSettings);
     };
     price.ondblclick=()=>compare(4);
+    price.addEventListener("input",updateSuggestion);
+    fields.oninput=updateSuggestion;
+    suggest.onclick=()=>compare(8,true);
     $("fields").querySelector("[data-rank-all]").onclick=()=>compare(8);
   }
   if(op==="loss"){
