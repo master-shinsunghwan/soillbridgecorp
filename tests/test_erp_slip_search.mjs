@@ -771,6 +771,13 @@ import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateL
   assert.equal(quickSlipStep(key,"tax",{...ret,returnMode:{}}),"returnMode");
   assert.equal(quickSlipStep(key,"memo",{...sale,qty:{readOnly:true}}),"price");
   assert.equal(quickSlipStep(key,"price",{...cash,slipCategory:{}}),"slipCategory");
+  const paid={...sale,planBook:{value:"cash1"}};
+  assert.equal(quickSlipStep(key,"planBook",paid),"reference");
+  assert.equal(quickSlipStep(key,"planBook",{...sale,planBook:{value:""}}),undefined);
+  assert.equal(quickSlipStep(key,"planBook",{...sale,planBook:{value:"cash1",disabled:true}}),undefined);
+  assert.equal(quickSlipStep({...key,repeat:true},"planBook",paid),undefined);
+  assert.equal(quickSlipStep({...key,ctrlKey:true},"planBook",paid),undefined);
+  assert.equal(quickSlipStep(key,"paymentMethod",paid),undefined);
   for(const guard of ["ctrlKey","shiftKey","altKey","metaKey","isComposing","defaultPrevented","repeat"])
     assert.equal(quickSlipStep({...key,[guard]:true},"price",sale),undefined);
   assert.equal(quickSlipStep({key:"Tab"},"memo",sale),undefined);

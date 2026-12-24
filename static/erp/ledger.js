@@ -505,6 +505,8 @@ export function quickEntryKey(e,onDay){
 export function quickSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   if(name==="reference")return "review";
+  if(name==="planBook"&&fields.planBook?.value&&!fields.planBook.disabled&&
+      fields.reference&&!fields.reference.disabled)return "reference";
   if(name==="date")return ["book","party","movement","memo"].find(key=>fields[key]&&!fields[key].disabled);
   const order=["memo","qty","price","tax","slipCategory","paymentMethod","returnMode","reference"];
   const index=order.indexOf(name);
@@ -4261,6 +4263,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     let asked=false;
     const lookup=(favoritesOnly=false)=>{
       if(!field.isConnected||!dialog.open||writing||field.disabled)return;
+      if(field.name==="planBook"&&payload?.quickEntry&&!form.elements.party.value){
+        form.elements.party.focus();
+        return;
+      }
       if(!field.value)asked=true;
       // The current selector already enforces the party side, including imported drafts.
       const options=Array.from(field.options).filter(o=>o.value&&!o.disabled).map(o=>[o.value,o.text]);
@@ -5161,6 +5167,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         previous="";
         hint.textContent=split?"분리 저장 시 결제는 전표별로 등록합니다.":
           "외상으로 기록하고 나중에 "+(f.kind.value==="sale"?"수금":"지급")+"합니다.";
+        return;
+      }
+      if(planning&&payload?.quickEntry&&!f.party.value){
+        if(previous!=="party")book.innerHTML='<option value="">거래처 먼저 선택</option>';
+        previous="party";
+        hint.textContent="거래처를 먼저 선택한 뒤 결제장부를 찾으세요.";
         return;
       }
       const key=method.value+"/"+f.date.value;
