@@ -3459,6 +3459,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     open(kind);
   }
 
+  function openJournalMovement(data,row,sale){
+    if(!data.finance||!data.permissions.includes("erp_finance_write")||writing||document.querySelector("dialog[open]"))return;
+    if(sale?row.status!=="return"||!row.recover.includes(sale):row.status!=="sale")return;
+    prepareLedger(data,"ledger",{journalEntry:true,scope:"",query:"",warehouse:"",scroll:0});
+    selected=sale||null;
+    if(sale)return openForm("credit",{recoveryId:row.move.action_id});
+    openForm("add",{shipment:row.move});
+  }
+
   function start(data,key,state){
     prepareLedger(data,key,state);
     all=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
@@ -4648,7 +4657,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(pad)pad.onclick=()=>openPriceCalculator(form);
     form.oninput=()=>{
       if(!draft)return;
-      if(view.journalEntry)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
+      if(view.journalEntry&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
         const label=field.value?field.selectedOptions[0].text:form.elements.costType?"거래처를 선택하면 품목과 금액을 입력할 수 있습니다.":"";
@@ -4864,7 +4873,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(copying)form.elements.date.focus();
     else if(view.journalEntry&&draft){
       const f=form.elements;
-      (connected?f.qty:needsBook?f.book:f.party).focus();
+      (shipment?f.price:connected?f.qty:needsBook?f.book:f.party).focus();
     }
   }
 
@@ -5032,5 +5041,5 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   area.onkeydown=e=>{
     if(e.key==="Enter"&&e.target.matches("tr[data-record]"))e.target.click();
   };
-  return {start, open, openJournal, focusEntry, openMovement:fromMoves=>openForm("add",{fromMoves})};
+  return {start, open, openJournal, openJournalMovement, focusEntry, openMovement:fromMoves=>openForm("add",{fromMoves})};
 }

@@ -151,6 +151,13 @@ export function orderVouchers(db,order){
   return voucherReview(db,[order]);
 }
 
+export function journalVoucherReview(db,{from,to}){
+  if(!db.permissions.includes("erp_view")||!Array.isArray(db.orders))return null;
+  // A return in this period can be linked to a shipment from an earlier period.
+  const rows=voucherReview(db,db.orders);
+  return rows&&rows.filter(({move})=>(!from||move.moved_on>=from)&&(!to||move.moved_on<=to));
+}
+
 // Build the indexes once even when the user selects the entire order book.
 export function voucherReview(db,orders){
   if(!db.permissions.includes("erp_finance_view")||!db.finance||!db.fulfilment)return null;

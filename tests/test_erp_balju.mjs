@@ -1,6 +1,6 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
+import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
 
 {
   const common={component_id:"set",component_parent:"kit",component_lots:3,component_line:"A",remaining:0,returned:1};
@@ -46,6 +46,21 @@ import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,shippin
   assert.equal(voucherReview(db,[orders[1]]).length,2);
   assert.equal(voucherReview({...db,permissions:["erp_view"]},orders),null);
   assert.deepEqual(voucherReview(db,[]),[]);
+  const journal={...db,orders,fulfilment:db.fulfilment.map((m,i)=>({...m,moved_on:i<2?"2026-12-01":"2026-12-03"}))};
+  const period={from:"2026-12-03",to:"2026-12-03"};
+  const scoped=journalVoucherReview(journal,period);
+  assert.deepEqual(scoped.map(x=>x.status),["return","sale","imported","check"]);
+  assert.deepEqual(scoped[0].recover.map(e=>e.id),["one-sale"]);
+  assert.equal(scoped[0].free,2);
+  assert.equal(scoped[2].imported[0].id,"feed");
+  assert.equal(journalVoucherReview(journal,{to:"2026-12-02"}).length,2);
+  assert.equal(journalVoucherReview(journal,{from:"2026-12-04"}).length,0);
+  assert.equal(journalVoucherReview(journal,{}).length,6);
+  for(const permissions of [["erp_view"],["erp_finance_view"],[]]){
+    assert.equal(journalVoucherReview({...journal,permissions},period),null);
+  }
+  assert.equal(journalVoucherReview({...journal,orders:null},period),null);
+  console.log("PASS journal loads fulfilments by movement day, retaining earlier sales and imported line checks");
   console.log("PASS multi-order voucher review separates each return, assigned drafts and imported set sales");
 }
 

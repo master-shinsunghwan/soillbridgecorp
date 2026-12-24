@@ -1,7 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory,movementTradeDefaults,slipMemos} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
-import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
+import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
@@ -472,6 +472,8 @@ function draw(){
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
     {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
       enterTrade:(kind,id)=>ledger.openJournal(db,kind,id),
+      reviewMoves:db.permissions.includes("erp_view")&&db.permissions.includes("erp_finance_view")&&
+        db.orders&&db.fulfilment?()=>reviewOrderVouchers(v):null,
       openMemos:()=>slipMemos(db,api,v),
       readParty:party=>api({op:"party_info",actor:db.actor,party})});
   $("search").value=v.query;
@@ -977,8 +979,9 @@ function orderHistory(row){
 }
 
 function reviewOrderVouchers(v){
-  if(active!=="orders"||document.querySelector("dialog[open]"))return;
-  const initial=voucherReview(db,records);
+  const origin=active,journal=origin==="journal";
+  if((!journal&&origin!=="orders")||document.querySelector("dialog[open]"))return;
+  const initial=journal?journalVoucherReview(db,v):voucherReview(db,records);
   if(!initial)return;
   const modal=document.createElement("dialog");
   const checks=v.reviewSelection??=new Set();
@@ -1000,7 +1003,7 @@ function reviewOrderVouchers(v){
       <div><button data-only aria-pressed="false">선택만 보기</button><button data-clear>선택 해제</button>
         <button data-exit>닫기</button></div>
     </div>
-    <section><p>현재 주문 목록 기준 · 초안도 배정 수량에 포함합니다. 발주모아 매출이 있으면 미배정 수량이 남아도 새 매출을 만들 수 없습니다.</p>
+    <section><p>${journal?"입출내역 수불일 기준 · "+escapeHTML(v.from||"처음")+" ~ "+escapeHTML(v.to||"오늘"):"현재 주문 목록 기준"} · 초안도 배정 수량에 포함합니다. 발주모아 매출이 있으면 미배정 수량이 남아도 새 매출을 만들 수 없습니다.</p>
       <p role="status"></p><div data-results></div>
       <div class="pager"><button data-prev>이전</button><span></span><button data-next>다음</button></div>
     </section>`;
@@ -1040,7 +1043,10 @@ function reviewOrderVouchers(v){
     find("[data-prev]").disabled=!page;
     find("[data-next]").disabled=page+1===pages;
     only.textContent=selectedOnly()?"전체 보기":"선택만 보기";
-    if(!shown.length){results.textContent="조건에 맞는 수불이 없습니다.";return;}
+    if(!shown.length){
+      results.textContent=journal&&!items.length?"이 기간의 출고·회수가 없습니다. 입출내역에서 조회 기간을 변경하세요.":"조건에 맞는 수불이 없습니다.";
+      return;
+    }
     results.innerHTML=table(headers,shown.map(x=>["",kst(x.move.created_at).replace("T"," "),x.move.operation==="ship"?"출고":"회수",
       x.order.line_ref,x.order.party,x.stock.name,x.move.quantity,x.free,labels[x.status],""]));
     for(const [i,tr] of [...results.querySelectorAll("tbody tr")].entries()){
@@ -1078,9 +1084,9 @@ function reviewOrderVouchers(v){
     const ok=await refresh();
     busy=false;
     if(!modal.open)return;
-    if(active!=="orders"){modal.close();return;}
+    if(active!==origin||view()!==v){modal.close();return;}
     if(!ok){status.textContent="새로고침에 실패했습니다. 다시 시도하세요.";return;}
-    const order=records.find(o=>o.id===target.order.id);
+    const order=(journal?db.orders:records).find(o=>o.id===target.order.id);
     const row=order&&orderVouchers(db,order)?.find(x=>x.move.action_id===target.move.action_id);
     const bill=row&&[...row.linked,...row.imported].find(e=>e.id===action.ref);
     const sale=row?.recover.find(e=>e.id===action.ref);
@@ -1091,6 +1097,7 @@ function reviewOrderVouchers(v){
       return;
     }
     modal.close();
+    if(journal&&!bill)return ledger.openJournalMovement(db,row,sale);
     go("ledger");
     if(bill)return ledger.focusEntry(bill.id);
     if(sale){
