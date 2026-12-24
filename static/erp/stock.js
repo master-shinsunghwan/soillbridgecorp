@@ -17,16 +17,26 @@ export function movementMeasure(db,key){
     label:"창고 현재고",hint:"조회 시점의 창고별 실물 수량입니다. 거래 직후의 잔량과 다를 수 있습니다.",
     read:(_move,stock)=>stock.actual
   };
-  if(key!=="tax"||!db.finance||!db.permissions.includes("erp_finance_view"))return null;
+  if(!["tax","price","priceAsc"].includes(key)||!db.finance||!db.permissions.includes("erp_finance_view"))return null;
   const entries=new Map(db.finance.entries.map(entry=>[entry.id,entry]));
+  const price=key!=="tax";
+  const read=move=>{
+    const entry=entries.get(move.entry_id);
+    if(!move.entry_id||!move.action_id||!move.stock_id||!entry||move.operation!=="post"||
+      entry.state!=="posted"||entry.reversal_id||entry.decision_id!==move.action_id||
+      entry.manual_stock_id!==move.stock_id)return "";
+    return (price?entry.price:entry.tax)??"";
+  };
   return {
-    label:"원전표 세액",hint:"수불과 직접 연결된 유효한 확정 전표의 기재 세액입니다. 반입·반출도 양수로 표시합니다.",
-    read:move=>{
-      const entry=entries.get(move.entry_id);
-      if(!entry||move.operation!=="post"||entry.state!=="posted"||entry.reversal_id||
-        entry.decision_id!==move.action_id||entry.manual_stock_id!==move.stock_id)return "";
-      return entry.tax??"";
-    }
+    label:price?"원전표 단가":"원전표 세액",
+    hint:price?"직접 연결된 확정 전표의 단가입니다. 단가순에서는 공란을 마지막에 표시합니다.":
+      "수불과 직접 연결된 유효한 확정 전표의 기재 세액입니다. 반입·반출도 양수로 표시합니다.",
+    read,
+    compare:key==="priceAsc"?(a,b)=>{
+      const x=read(a),y=read(b);
+      if(x===""||y==="")return Number(x==="")-Number(y==="");
+      return Number(x)-Number(y);
+    }:null
   };
 }
 

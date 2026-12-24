@@ -74,6 +74,20 @@ import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions} from "../sta
   }
   const finance={entries:[{...entry,tax:0}]};
   assert.equal(movementMeasure({...db,finance},"tax").read(move),0);
+  const journal={entries:[{...entry,price:1600},{...entry,id:"B",decision_id:"B1",price:0},
+    {...entry,id:"C",decision_id:"C1",price:150},{...entry,id:"D",decision_id:"D1",price:10,reversal_id:"void"}]};
+  const source={...db,finance:journal};
+  const list=[{...move,operation:"ship"},move,...["B","C","D"].map(id=>({...move,entry_id:id,action_id:id+"1"}))];
+  const price=movementMeasure(source,"priceAsc");
+  assert.deepEqual([...list].sort(price.compare).map(price.read),[0,150,1600,"",""]);
+  assert.deepEqual(list.map(movementMeasure(source,"price").read),["",1600,0,150,""]);
+  for(const key of ["price","priceAsc"]){
+    assert.equal(movementMeasure({...source,permissions:["erp_view"]},key),null);
+    assert.equal(movementMeasure({...source,finance:null},key),null);
+    for(const invalid of [{operation:"reverse"},{action_id:"other"},{stock_id:"X"},{entry_id:null}])
+      assert.equal(movementMeasure(source,key).read({...move,...invalid}),"");
+  }
+  console.log("PASS stock prices use only linked postings and keep blanks after a true zero");
   console.log("PASS movement tax requires finance view and a matching active manual posting, preserving a true zero");
 }
 {

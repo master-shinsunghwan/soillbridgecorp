@@ -439,7 +439,11 @@ function prepareMovementFields(v){
   numbers.setAttribute("aria-label","수불부 추가 수치");
   numbers.add(new Option("추가 열 없음",""));
   numbers.add(new Option("창고 현재고","actual"));
-  if(db.finance&&db.permissions.includes("erp_finance_view"))numbers.add(new Option("원전표 세액","tax"));
+  if(db.finance&&db.permissions.includes("erp_finance_view")){
+    numbers.add(new Option("원전표 세액","tax"));
+    numbers.add(new Option("원전표 단가","price"));
+    numbers.add(new Option("거래단가순 ↑","priceAsc"));
+  }
   const measure=movementMeasure(db,v.moveMeasure);
   if(!measure)v.moveMeasure="";
   numbers.value=v.moveMeasure;
@@ -532,6 +536,7 @@ function draw(){
     });
   }
   if(active==="orders")sortOrderRows(records,v.orderSort,v.shipping);
+  if(measure?.compare)records.sort(measure.compare);
   const [headers,rawRows]=grid(measure);
   const rows=[];
   records=records.filter((r,i)=>{
