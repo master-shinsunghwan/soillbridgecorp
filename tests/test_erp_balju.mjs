@@ -1,6 +1,13 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {candidateStock,setBalance,setEntries,orderVouchers} from "../static/erp/stock.js";
+import {candidateStock,setBalance,setEntries,orderVouchers,shippingState} from "../static/erp/stock.js";
+
+{
+  const state=(ship_by,remaining=1)=>shippingState({ship_by,remaining},"2027-01-01");
+  assert.deepEqual([state("2026-12-31"),state("2027-01-01"),state("2027-01-02"),state(""),state("2026-12-31",0)],
+    ["late","today","upcoming","unset","closed"]);
+  console.log("PASS requested shipping dates across year boundary, open and closed rows");
+}
 
 {
   const order={id:"line2",component_line:"set",line_ref:"set#2",balju_order:"O1"};

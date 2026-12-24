@@ -424,6 +424,33 @@ class Inventory(unittest.TestCase):
             self.assertEqual(sum(pool.map(apply, ["loss", "dispose"])), 1)
         self.quantity(90, 0, 0, 90)
 
+    def test_requested_shipping_date(self):
+        line = dict(stock=self.stock,party=self.part,line=self.code,qty=4)
+        for bad in ("2026-02-29","2026-2-02","2025-02-31",False,None):
+            with self.assertRaisesRegex(erp.Invalid,"출고요망일"):
+                self.write("reserve",shipBy=bad,**line)
+        self.write("reserve",shipBy="2028-02-29",**line)
+        def current():
+            return next(o for o in self.state()["orders"] if o["line_ref"]==self.code)
+        order = str(current()["id"])
+        self.assertEqual(current()["ship_by"],"2028-02-29")
+        data = dict(order=order,anchor=order,version="",shipBy="2028-03-02")
+        key = str(uuid4())
+        self.write("order_due",request=key,**data)
+        self.assertTrue(self.write("order_due",request=key,**data)["duplicate"])
+        self.assertEqual(current()["ship_by"],"2028-03-02")
+        with self.assertRaisesRegex(erp.Invalid,"변경"):
+            self.write("order_due",**dict(data,shipBy="2028-03-03"))
+        data.update(version=key,shipBy="")
+        with self.assertRaisesRegex(erp.Invalid,"해제"):
+            self.write("order_due",**data)
+        self.write("order_due",clear=True,**data)
+        self.assertEqual(current()["ship_by"],"")
+        self.quantity(100,0,4,96)
+        self.write("ship",order=order,stock=self.stock,qty=4)
+        with self.assertRaisesRegex(erp.Invalid,"미출고"):
+            self.write("order_due",**dict(data,version=str(current()["due_version"]),shipBy="2029-09-12"))
+
     def test_group_partial_fulfilment(self):
         self.write("party",code=self.code+"S",name="세트판매",tradeSide="sale")
         party = str(next(p["id"] for p in self.state()["parties"] if p["code"]==(self.code+"S").upper()))
@@ -436,10 +463,16 @@ class Inventory(unittest.TestCase):
         version = self.write("component_recipe",stock=parent,parts=parts,version="")["version"]
         group = str(uuid4())
         self.write("reserve_components",request=group,stock=parent,qty=4,party=party,
-                   line=self.code,version=version,confirmed=True)
+                   line=self.code,version=version,confirmed=True,shipBy="2027-01-13")
         self.write("component_recipe",stock=parent,parts=[],version=version,clear=True)
         def rows():
             return {str(r["stock_id"]):r for r in self.state()["orders"] if str(r["component_id"])==group}
+        self.assertEqual([r["ship_by"] for r in rows().values()],["2027-01-13"]*2)
+        edit = dict(order=str(rows()[other]["id"]),anchor=group,version="",shipBy="2027-01-14")
+        with self.assertRaises(erp.Invalid):
+            self.write("order_due",**dict(edit,anchor=edit["order"]))
+        self.write("order_due",**edit)
+        self.assertEqual([r["ship_by"] for r in rows().values()],["2027-01-14"]*2)
         def data(action,qty=1):
             return dict(action=action,group=group,qty=qty,version=rows()[other]["component_version"],
                         confirmed=True,note="실물 확인")

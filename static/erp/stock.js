@@ -229,6 +229,12 @@ export function componentFulfilment(db,selected,api,refresh,openEntry){
   modal.showModal();
 }
 
+export function shippingState(row,today){
+  if(!row.remaining)return "closed";
+  if(!row.ship_by)return "unset";
+  return row.ship_by<today?"late":row.ship_by===today?"today":"upcoming";
+}
+
 export function componentPreview(db,product,api,refresh){
   if(!db.permissions.includes("erp_view")||document.querySelector("dialog[open]"))return;
   const write=db.permissions.includes("erp_manage");
@@ -252,6 +258,7 @@ export function componentPreview(db,product,api,refresh){
     ${write?`<div class="componentOrder" hidden>
       <label>매출처<select data-party><option value="">매출처 선택</option></select></label>
       <label>주문행 번호<input data-line maxlength="56" placeholder="주문별 고유 번호"></label>
+      <label>출고요망일 (선택)<input data-ship-by type="date"></label>
       <small>예약 시 구성품의 판매가능 수량만 줄어듭니다. 주문·출고에서 구성품별로 출고를 확정하면 실재고가 줄어듭니다.</small>
     </div><p role="alert" class="planWarning"></p>`:""}
     <div class="buttons">${write?'<button data-save>세트 구성 저장</button><button class="primary" data-reserve hidden>구성품 예약</button>':""}
@@ -358,7 +365,9 @@ export function componentPreview(db,product,api,refresh){
       if(reserving){
         if(!party.value||!line.value.trim()){error.textContent="매출처와 주문행 번호를 입력하세요.";return;}
         if(!confirm(product.name+" "+f.lots.value+"세트의 구성품 "+parts.length+"종을 예약할까요?"))return;
-        Object.assign(data,{op:"reserve_components",party:party.value,line:line.value.trim(),qty:f.lots.valueAsNumber,confirmed:true});
+        const due=modal.querySelector("[data-ship-by]");
+        if(!due.reportValidity())return;
+        Object.assign(data,{op:"reserve_components",party:party.value,line:line.value.trim(),shipBy:due.value,qty:f.lots.valueAsNumber,confirmed:true});
       }else{
         if(!confirm(parts.length?"이 창고에서 세트 주문을 구성품별로 예약하도록 저장할까요?":"이 창고의 세트 구성을 해제할까요? 기존 예약은 유지됩니다."))return;
         Object.assign(data,{op:"component_recipe",parts,clear:!parts.length});

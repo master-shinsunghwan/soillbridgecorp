@@ -1,7 +1,7 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
-import {componentPreview,componentFulfilment,orderVouchers} from "./stock.js";
+import {componentPreview,componentFulfilment,orderVouchers,shippingState} from "./stock.js";
 import {rankPreview,gradeSettingsDialog} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -27,7 +27,9 @@ const operations = {item_profile:"품목 기본정보",post:"전표 확정",reve
   transfer:"창고 이동 출고",transfer_in:"창고 이동 입고",
   loss:"분실",dispose:"폐기",opening_adjust:"기초재고 수정",
   approve:"홀딩 승인",release:"홀딩 해제",reserve:"주문예약",cancel:"예약 취소",
-  ship:"출고 확정",return:"반품 입고",inspect:"양품 전환"};
+  order_due:"출고요망일",ship:"출고 확정",return:"반품 입고",inspect:"양품 전환"};
+const dueLabels={late:"기한 경과",today:"오늘 출고",upcoming:"출고 예정",unset:"날짜 미지정",closed:"예약 잔량 없음"};
+const shippingLabel=r=>dueLabels[shippingState(r,kst(db.asOf).slice(0,10))];
 const states = {pending:"승인 대기",approved:"확정",expired:"만료",released:"해제",used:"전환 완료"};
 const mobile = matchMedia("(max-width: 760px)");
 let db, stockById, records, selected, active = "stock", version = 0, request;
@@ -161,6 +163,7 @@ function go(key, query, movementScope="allMoves") {
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
   if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
+  if(key==="orders"&&query!==undefined)view().shipping="";
   if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false});
   $("search").value = view().query;
   $("title").textContent = labels[active];
@@ -226,8 +229,9 @@ function grid() {
       db.orders.filter(o=>o.party_id===r.id&&o.remaining).length])];
     case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량",">자동 해제","만료 (한국)","상태"],rows.map(r=>[
       r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,r.autoReleased?r.remaining:0,stamp(r.expires_at),holdLabel(r,states)])];
-    case "orders": return [["주문행 번호","거래처","품목명","창고",">주문",">출고",">예약",">취소",">반품"],rows.map(r=>[
-      r.line_ref,r.party,nameOf(r),item(r).warehouse,r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned])];
+    case "orders": return [["주문행 번호","거래처","품목명","창고","출고요망일","출고 일정",">주문",">출고",">예약",">취소",">반품"],rows.map(r=>[
+      r.line_ref,r.party,nameOf(r),item(r).warehouse,r.ship_by||"—",shippingLabel(r),
+      r.quantity,r.shipped,r.remaining,r.quantity-r.shipped-r.remaining,r.returned])];
     case "moves": return [["일시 (한국)","처리","창고","품목명","거래처",">처리량",">실물 증감",">검수 증감","주문행 · 전표번호"],rows.map(r=>[
       stamp(r.created_at),["post","reverse"].includes(r.operation)?r.note:operations[r.operation],item(r).warehouse,nameOf(r),
       r.party?r.party+" · "+r.party_code:"",r.quantity,r.delta,r.blocked_delta,r.line_ref])];
@@ -284,6 +288,7 @@ function card(r,i,fields) {
     if(r.autoReleased)sub+=" · 해제 "+fmt(r.remaining)+s.unit;
   } else if (active==="orders") {
     sub=`${r.party} · ${r.balju_order?r.balju_order+" · ":""}${r.line_ref} · 출고 ${r.shipped}${s.unit}`;
+    if(r.remaining)sub+=" · "+(r.ship_by?r.ship_by+" ":"")+shippingLabel(r);
     value="예약 "+r.remaining+s.unit;
   } else {
     const dest=view().transfers&&stockById.get(r.transfer_target);
@@ -350,6 +355,8 @@ function detail(r) {
   } else if(active==="orders"){
     desc=info(`${r.line_ref}　·　${r.party}　·　${r.component_note|| (r.hold_id?"홀딩에서 전환":"일반 예약")}　·　미출고 ${r.remaining}　·　반품 가능 ${r.shipped-r.returned}`);
     if(r.balju_order)desc+=info("발주모아 주문번호 "+r.balju_order);
+    desc+=info("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r));
+    if(r.remaining)actions+=command("order_due");
     if(r.component_id){
       const parent=stockById.get(r.component_parent);
       desc+=info("세트 "+(parent?.name||r.component_line)+" · 최초 "+r.component_lots+"세트 · 아래 개별 버튼은 선택한 구성품에만 적용됩니다.");
@@ -440,8 +447,9 @@ function draw(){
       if((v.from&&day<v.from)||(v.to&&day>v.to)||(v.exactStock&&v.exactStock!==r.stock_id))return false;
     }
     if((active==="orders"||active==="holds")&&v.moveParty&&r.party_id!==v.moveParty)return false;
+    if(active==="orders"&&v.shipping&&(!r.remaining||v.shipping!=="open"&&shippingState(r,kst(db.asOf).slice(0,10))!==v.shipping))return false;
     return signalMatch(r,v.signal)&&(v.transfers||!v.warehouse||!s||s.warehouse===v.warehouse)&&
-      [r.name,r.code,r.party,r.party_code,r.line_ref,r.balju_order,r.note,r.component_line,
+      [r.name,r.code,r.party,r.party_code,r.line_ref,r.balju_order,r.note,r.component_line,r.ship_by,
         stockById.get(r.component_parent)?.name,stockById.get(r.component_parent)?.code,
         s?.code,s?.name,operations[r.operation],active==="parties"?tradeLabel(r):""].some(x=>x?.toLowerCase().includes(q));
   });
@@ -460,6 +468,8 @@ function draw(){
       return (sort==="code"?0:cmp(a.name,b.name))||cmp(a.code,b.code);
     });
   }
+  if(active==="orders"&&v.shipping)records.sort((a,b)=>!a.ship_by?Number(Boolean(b.ship_by)):
+    !b.ship_by?-1:a.ship_by.localeCompare(b.ship_by));
   const [headers,rawRows]=grid();
   const rows=[];
   records=records.filter((r,i)=>{
@@ -505,7 +515,15 @@ function draw(){
     $("commands").insertAdjacentHTML("beforeend",button("재고 재계산",'id="stockRecalculate"'));
     $("stockRecalculate").onclick=()=>recalculateStock((selected&&item(selected)?.code)||stockById.get(v.exactStock)?.code);
   }
-  if(active==="orders"&&can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
+  if(active==="orders"){
+    $("commands").insertAdjacentHTML("afterbegin",'<select id="orderShipping" aria-label="출고 일정 조회">'+
+      '<option value="">전체 주문</option><option value="open">미출고 전체</option>'+
+      '<option value="late">기한 경과</option><option value="today">오늘 출고</option>'+
+      '<option value="upcoming">출고 예정</option><option value="unset">날짜 미지정</option></select>');
+    $("orderShipping").value=v.shipping||"";
+    $("orderShipping").onchange=e=>{v.shipping=e.target.value;v.scroll=0;v.id=null;draw();};
+    if(can("reserve"))$("commands").insertAdjacentHTML("beforeend",button("발주모아 주문 대조","data-import-orders"));
+  }
   if(active==="products"){
     $("commands").insertAdjacentHTML("afterbegin",`<label><input type="checkbox" id="onlyStock" ${v.hasStock?"checked":""}> 재고 품목만</label>
       <label><input type="checkbox" id="showItemDetail" ${v.showItemDetail?"checked":""}> 품목명칭 상세히</label>
@@ -791,6 +809,14 @@ function openEntry(op,skuMode){
   request={op,request:requestKey,actor:db.actor};
   if(op==="party") html='<label>거래 구분<select name="tradeSide" required><option value="">선택</option><option value="purchase">매입처</option><option value="sale">매출처</option></select></label>'+
     input("code","거래처코드","","text",32)+input("name","거래처명")+"<p>같은 업체와 매입·매출을 모두 거래하면 구분별로 다른 코드를 등록하세요.</p>";
+  else if(op==="order_due"){
+    if(active!=="orders"||!r?.remaining)return;
+    Object.assign(request,{order:r.id,anchor:r.component_id||r.id,version:r.due_version||""});
+    html="<p>"+escapeHTML(r.party+" · "+(r.component_line||r.line_ref))+"</p>"+
+      input("shipBy","출고요망일",r.ship_by||"","date",10,false)+
+      "<p>"+(r.component_id?"세트 구성품 전체에 같은 날짜를 적용합니다. ":"")+
+      "예약 수량과 실재고는 변경되지 않습니다.</p>";
+  }
   else if(op==="item_profile"){
     if(active!=="products"||!s)return;
     const p=profileOf(s), sku=db.finance.products.find(row=>row.code===s.code);
@@ -881,7 +907,7 @@ function openEntry(op,skuMode){
           db.parties.filter(p=>p.trade_side!=="purchase").map(p=>`<option value="${p.id}">${escapeHTML(p.name)} · ${escapeHTML(p.code)}</option>`).join("")+"</select></label>";
       }
     }
-    if(op==="reserve") html+=input("line","주문행 번호","","text",64);
+    if(op==="reserve") html+=input("line","주문행 번호","","text",64)+input("shipBy","출고요망일 (선택)","","date",10,false);
     if(!["approve","release"].includes(op)) html+=input("qty","수량 ("+escapeHTML(s.unit)+")","","number");
     if(op==="hold") html+=input("expiry","만료 (한국)",kst(Date.now()+86400000).slice(0,10)+"T17:00","datetime-local");
     const required=["hold","receive","return"].includes(op);
@@ -973,6 +999,7 @@ function openEntry(op,skuMode){
   }
   $("save").textContent=["sku","party"].includes(op)?"등록":operations[op];
   if(op==="transfer")$("save").textContent="이동 확정";
+  if(op==="order_due")$("save").textContent="일정 저장";
   if(op==="loss")$("save").textContent="차감 확정";
   if(op==="item_profile")$("save").textContent="기본정보 저장";
   $("error").textContent="";
@@ -1043,6 +1070,10 @@ $("entry").onsubmit=async e=>{
   e.preventDefault();
   if($("save").disabled)return;
   const data={...request,...Object.fromEntries(new FormData(e.target))};
+  if(data.op==="order_due"&&!data.shipBy){
+    if(!confirm("출고요망일을 해제할까요?"))return;
+    data.clear=true;
+  }
   if(data.op==="loss"){
     if(!["loss","dispose"].includes(data.kind)||!e.target.elements.confirmed.checked){
       $("error").textContent="구분·수량·사유를 입력하고 재고 차감을 확인하세요.";return;

@@ -83,19 +83,61 @@ def handle_components(db, actor, uid, data, *, source_order=None, component_hold
     return {"saved":True, "count":len(parts)}
 
 
+def validate_ship_by(data):
+    value = data.get("shipBy","")
+    if value == "":
+        return
+    try:
+        if datetime.strptime(value,"%Y-%m-%d").date().isoformat()!=value:
+            raise ValueError()
+    except (TypeError, ValueError):
+        raise Invalid("출고요망일을 연-월-일 형식의 올바른 날짜로 입력하세요.") from None
+
+
+def schedule_order(db, uid, data):
+    order = ident(data,"order")
+    get(db, """SELECT k.id FROM erp.stock_key k JOIN erp.reservation r ON r.stock_id=k.id
+               WHERE r.id=%s FOR UPDATE OF k""", (order,))
+    current = get(db,"""SELECT r.remaining,coalesce(a.payload->>'componentOrder',r.id::text) AS anchor,
+                        coalesce(parent.payload->>'shipBy',a.payload->>'shipBy','') AS initial_date
+        FROM erp.reservation r JOIN erp.stock_move m ON m.reservation_id=r.id
+        JOIN erp.action a ON a.id=m.action_id AND a.operation='reserve'
+        LEFT JOIN erp.action parent ON parent.id::text=a.payload->>'componentOrder'
+            AND parent.operation='reserve_components' WHERE r.id=%s""", (order,))
+    if not current["remaining"] or current["anchor"]!=data.get("anchor"):
+        raise Invalid("미출고 예약과 주문행을 다시 확인하세요.")
+    last = db.execute("""SELECT id,payload->>'shipBy' AS ship_by FROM erp.action
+        WHERE operation='order_due' AND payload->>'anchor'=%s AND id<>%s
+        ORDER BY created_at DESC,id DESC LIMIT 1""", (current["anchor"],uid)).fetchone()
+    if data.get("version")!=(str(last["id"]) if last else ""):
+        raise Invalid("출고요망일이 변경되었습니다. 다시 조회하세요.")
+    if "shipBy" not in data or data["shipBy"]==(last["ship_by"] if last else current["initial_date"]):
+        raise Invalid("변경할 출고요망일을 확인하세요.")
+    if not data["shipBy"] and data.get("clear") is not True:
+        raise Invalid("출고요망일 해제를 확인하세요.")
+    return {"saved":True}
+
+
 def order_rows(db, group=None):
     """Link to the original reservation, even after a recipe is changed or cleared."""
     rows = db.execute("""
-        SELECT r.*,p.name AS party,kit.note AS component_note,kit.group_id AS component_id,
-               kit.lots AS component_lots,kit.parent_stock AS component_parent,kit.line AS component_line
+        SELECT r.*,p.name AS party,CASE WHEN kit.group_id IS NOT NULL THEN kit.note END AS component_note,
+               kit.group_id AS component_id,
+               kit.lots AS component_lots,kit.parent_stock AS component_parent,kit.line AS component_line,
+               coalesce(due.ship_by,kit.ship_by,'') AS ship_by,due.id AS due_version
         FROM erp.reservation r JOIN erp.party p ON p.id=r.party_id
         LEFT JOIN (
             SELECT m.reservation_id,m.note,parent.id AS group_id,parent.payload->'qty' AS lots,
-                   parent.payload->>'stock' AS parent_stock,parent.payload->>'line' AS line
+                   parent.payload->>'stock' AS parent_stock,parent.payload->>'line' AS line,
+                   coalesce(parent.payload->>'shipBy',a.payload->>'shipBy') AS ship_by
             FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id AND a.operation='reserve'
-            JOIN erp.action parent ON parent.operation='reserve_components'
+            LEFT JOIN erp.action parent ON parent.operation='reserve_components'
                 AND parent.id::text=a.payload->>'componentOrder'
         ) kit ON kit.reservation_id=r.id
+        LEFT JOIN (
+            SELECT DISTINCT ON (payload->>'anchor') payload->>'anchor' AS anchor,id,payload->>'shipBy' AS ship_by
+            FROM erp.action WHERE operation='order_due' ORDER BY payload->>'anchor',created_at DESC,id DESC
+        ) due ON due.anchor=coalesce(kit.group_id,r.id)::text
         WHERE (%s::uuid IS NULL OR kit.group_id=%s)
         ORDER BY r.created_at DESC,r.id""", (group,group)).fetchall()
     groups = {}

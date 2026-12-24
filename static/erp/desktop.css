@@ -143,6 +143,10 @@
  #detail .buttons:has([data-op=loss]) button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
  #commands:has(#partySort)>*,#detail .buttons:has([data-party-info]) button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
  #commands input[type=date]{max-width:44%}
+ #commands:has(#orderShipping){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+ #commands:has(#orderShipping)>*{width:100%;min-width:0;white-space:normal}
+ #detail .buttons:has([data-op=order_due]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #detail .buttons:has([data-op=order_due]) button{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
  #commands:has(#moveFrom){flex-wrap:wrap}
  #commands:has(#moveFrom) button{flex-basis:42%}
 }

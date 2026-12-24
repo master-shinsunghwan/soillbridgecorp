@@ -31,6 +31,7 @@ OPERATIONS = {
     "approve": "erp_manage", "release": "erp_manage", "reserve": "erp_manage",
     "component_recipe": "erp_manage", "reserve_components": "erp_manage",
     "fulfil_components": "erp_manage",
+    "order_due": "erp_manage",
     "cancel": "erp_manage", "ship": "erp_manage", "return": "erp_manage",
     "inspect": "erp_manage", "hold": "erp_hold", "transfer": "erp_manage",
     "loss": "erp_manage", "dispose": "erp_manage",
@@ -209,6 +210,11 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         from workhub_closing import serialize
         serialize(db)
     uid = ident(data, "request")
+    if op in ("reserve", "reserve_components", "order_due"):
+        import workhub_stock
+        workhub_stock.validate_ship_by(data)
+    if op == "order_due":
+        db.execute("SELECT pg_advisory_xact_lock(14001,10)")
     if op == "component_recipe":
         db.execute("SELECT pg_advisory_xact_lock(14001,8)")
     elif op in ("reserve_components", "reserve"):
@@ -245,6 +251,8 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
             from workhub_ledger import copy_prefix
             return {"duplicate": True, "prefix": copy_prefix(uid, data)}
         return {"duplicate": True}
+    if op == "order_due":
+        return workhub_stock.schedule_order(db, uid, data)
     if op == "fulfil_components":
         import workhub_stock
         return workhub_stock.fulfil_components(db, actor, uid, data)
