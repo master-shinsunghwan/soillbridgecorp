@@ -395,7 +395,23 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   assert.equal(rows[0].body,"매출");
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
-import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice} from "../static/erp/ledger.js";
+import {tradeWeekday,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey} from "../static/erp/ledger.js";
+{
+  const lookup=(key,state={},extra={})=>bookLookupKey({key,...extra},{empty:true,prompt:true,...state});
+  assert.equal(lookup("Tab"),"search");
+  assert.equal(lookup("Tab",{asked:true}),undefined);
+  assert.equal(lookup("Enter",{asked:true}),"search");
+  for(const key of ["Enter","Tab"]){
+    for(const state of [{empty:false},{prompt:false}])assert.equal(lookup(key,state),undefined);
+    for(const flag of ["shiftKey","altKey","ctrlKey","metaKey","isComposing","defaultPrevented"])
+      assert.equal(lookup(key,{},{[flag]:true}),undefined);
+    assert.equal(lookup(key,{},{keyCode:229}),undefined);
+  }
+  assert.equal(lookup("Enter",{payment:true,prompt:false}),"search");
+  assert.equal(lookup("F12",{empty:false,prompt:false}),"search");
+  assert.equal(lookup("ㅋ",{empty:false},{ctrlKey:true,code:"KeyZ"}),"favorites");
+  console.log("PASS prompt for a missing book on the first forward Tab only and retain explicit search keys");
+}
 {
   const line={qty:"2",price:"1000",tax:"200"};
   assert.equal(dueTotal([line]),2200);

@@ -2981,6 +2981,15 @@ export function ledgerScopeRows(activity,entries,view,cash){
   return source.filter(row=>row[key]&&(!view.scope||row[key]===view.scope));
 }
 
+export function bookLookupKey(e,{empty,prompt,asked,payment}){
+  if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.shiftKey||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if(e.ctrlKey)return e.code==="KeyZ"||e.key?.toLowerCase()==="z"?"favorites":undefined;
+  if(e.key==="F12")return "search";
+  if(!empty)return;
+  if(e.key==="Enter"&&(prompt||payment))return "search";
+  // Let the next Tab pass after a cancelled lookup instead of trapping focus.
+  if(e.key==="Tab"&&prompt&&!asked)return "search";
+}
 export function slipShortcut(e,directEntry=false,emptyCashBook=false){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
   if(directEntry&&e.key==="Escape"&&!e.ctrlKey&&!e.altKey)return e.shiftKey&&!e.repeat?"closeEntry":"keepEntry";
@@ -3326,7 +3335,7 @@ function manualItemEditor(form,products,payload,db,terms){
 
 export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
-  function bindBookLookup(field){
+  function bindBookLookup(field,prompt=false){
     if(!field||field.disabled)return;
     const cash=field.name==="book"||field.name==="planBook";
     const wrapper=document.createElement("div"),button=document.createElement("button");
@@ -3335,13 +3344,16 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     button.textContent="찾기";
     button.title=(cash?"입출금 장부":"거래처")+" 찾기 (F12) · 즐겨찾기 (Ctrl+Z)";
     if(protectEntry&&field.name==="book")button.title+=" · 장부 선택 전 F2 또는 F5";
+    if(prompt)button.title+=" · 미선택 시 Enter 또는 첫 Tab으로 검색";
     button.setAttribute("aria-label",button.title);
     field.setAttribute("aria-keyshortcuts","F12 Control+Z");
     const label=field.closest("label");
     label.before(wrapper);
     wrapper.append(label,button);
+    let asked=false;
     const lookup=(favoritesOnly=false)=>{
       if(!field.isConnected||!dialog.open||writing||field.disabled)return;
+      if(!field.value)asked=true;
       // The current selector already enforces the party side, including imported drafts.
       const options=Array.from(field.options).filter(o=>o.value&&!o.disabled).map(o=>[o.value,o.text]);
       findLedgerRow(options,field.value,cash?"cash":"party",db.actor,id=>{
@@ -3354,12 +3366,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     };
     button.onclick=()=>lookup();
     field.onkeydown=e=>{
-      if(e.isComposing||e.keyCode===229||e.altKey||e.shiftKey||e.metaKey)return;
-      const quick=e.ctrlKey&&(e.code==="KeyZ"||e.key.toLowerCase()==="z");
-      const emptyPayment=e.key==="Enter"&&!field.value&&cash&&form.elements.paymentMethod;
-      if(!quick&&(e.ctrlKey||e.key!=="F12"&&!emptyPayment))return;
+      const action=bookLookupKey(e,{empty:!field.value,prompt,asked,payment:cash&&form.elements.paymentMethod});
+      if(!action)return;
       e.preventDefault();
-      if(!e.repeat)lookup(quick);
+      if(!e.repeat)lookup(action==="favorites");
     };
     field.oninvalid=e=>{
       if(!field.validity.valueMissing||form.querySelector(":invalid")!==field)return;
@@ -3368,7 +3378,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     };
   }
   let protectEntry=false;
-  function bindDraftControls(draft,protect=false){
+  function bindDraftControls(draft,protect=false,prompt=false){
     batch=null;
     protectEntry=protect;
     const close=$("moneyClose");
@@ -3386,7 +3396,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       return;
     }
     const date=form.elements.date;
-    bindBookLookup(form.elements.book||form.elements.party);
+    bindBookLookup(form.elements.book||form.elements.party,prompt);
     if(date.showPicker){
       date.setAttribute("aria-keyshortcuts","F12");
       date.title="F12 달력 열기";
@@ -4626,7 +4636,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       };
     }
     $("moneySubmit").textContent=action;
-    bindDraftControls(draft,protectInput);
+    bindDraftControls(draft,protectInput,manual&&op==="add");
     const terms={current:null,notice:null};
     if(form.elements.costType){
       terms.notice=document.createElement("p");
