@@ -86,6 +86,10 @@ const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<",
   .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const money = n => BigInt(n ?? 0).toLocaleString("ko-KR");
 const kstDate = () => new Date(Date.now()+32400000).toISOString().slice(0,10);
+const slipNoteInput = '<label class="slipNote"><span>참고사항<br><small>내부용</small></span>'+
+  '<textarea name="slipNote" rows="2" maxlength="1000" placeholder="거래명세서에 표시되지 않습니다"></textarea></label>';
+const slipNoteSummary = r => r.slip_note?
+  `<div class="slipNote finlines"><span>전표 참고사항 · 내부용</span><strong>${esc(r.slip_note)}</strong></div>`:"";
 export function tradeWeekday(day){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day.startsWith("0000"))return "";
   const date=new Date(day+"T00:00:00Z");
@@ -1815,7 +1819,7 @@ export function ledgerUI({refresh,api,openParty}) {
     area.innerHTML=`<div class="finbar">
       <select id="finScope" aria-label="조회 대상"><option value="">${isCash()?"전체 장부":"전체 거래처"}</option>${opts(options,view.scope)}</select>
       <select id="finState" aria-label="처리 상태">${opts([["posted","확정 내역"],["draft","미확정 초안"]],status)}</select>
-      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요" aria-label="장부 검색" value="${esc(view.query)}">
+      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요 · 참고사항" aria-label="장부 검색" value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
       <button type="button" id="findBook">장부 찾기</button>
       ${isCash()?btn("cashInfo","장부 정보"):btn("partyInfo","거래처 정보")}
@@ -1876,7 +1880,7 @@ export function ledgerUI({refresh,api,openParty}) {
     rows=source.filter(r=>
       matchesColumns(cells(r),view.filters)&&
       (!view.from||r.effective_on>=view.from)&&(!view.to||r.effective_on<=view.to)&&
-      [r.reference,r.memo,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,r.booking_batch,voucherLabels(r),products.get(r.sku_id)]
+      [r.reference,r.memo,r.slip_note,r.party,r.book,r.target,r.party_code,r.reason,r.balju_line,r.balju_order,r.bank_ref,r.booking_batch,voucherLabels(r),products.get(r.sku_id)]
         .some(v=>v?.toLowerCase().includes(q)));
     const sum=fn=>money(rows.reduce((s,r)=>s+BigInt(fn(r)),0n));
     const sumBy=(a,b)=>sum(r=>sign(r)*r.gross*(r.kind===a?1:r.kind===b?-1:0));
@@ -2004,6 +2008,7 @@ export function ledgerUI({refresh,api,openParty}) {
       <div class="summary"><strong>${esc(r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <b>${money(sign(r)*r.gross)}원</b></div>
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>
+      ${slipNoteSummary(r)}
       ${links.length?'<div class="finlines">연결 내역　'+links.map(e=>esc(e.reference)+" · "+kinds[e.kind]+" "+money(e.gross)+"원"+(e.state==="draft"?" (초안)":"")).join("　")+"</div>":""}
       <div class="buttons">${actions}</div>`;
   }
@@ -2301,7 +2306,7 @@ export function ledgerUI({refresh,api,openParty}) {
       (refund?select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),""):
         select("target","후속 전표",candidates.map(t=>[t.id,t.trade_date+" · "+t.reference+" · "+money(t.free)+"원"]),""))+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
-      field("memo","적요","text",kinds[kind]+" · "+r.reference,160)+
+      field("memo","적요","text",kinds[kind]+" · "+r.reference,160)+slipNoteInput+
       "<p>"+(refund?"실제 입출금 확인 후 장부를 확정하세요. 은행 이체는 실행되지 않습니다.":
         "선택한 전표의 미결 금액만 줄어듭니다. 통장 잔액과 재고는 유지됩니다.")+"</p>";
     const f=form.elements;
@@ -2442,6 +2447,7 @@ export function ledgerUI({refresh,api,openParty}) {
         html+=field("qty","수량","number",shipment?.quantity||recoveries[0]?.free||1)+field("price","단가 (세별도)","number",connected?r.price:"")+
           field("tax","세액 (원)","number",0);
       }
+      html+=slipNoteInput;
       if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label></div>';
       if(op==="credit")html+='<div id="returnChoice" hidden><p id="creditInfo"></p>'+
         select("returnMode","결제분 처리",[["refund",r.kind==="sale"?"환불 · 출금 예정":"환불 · 입금 예정"],["carry","다음 거래 차감"]],"")+
@@ -2457,6 +2463,7 @@ export function ledgerUI({refresh,api,openParty}) {
       payload.entry=r.id;
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
+        ${slipNoteSummary(r)}
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
         <p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`;
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
@@ -2759,6 +2766,7 @@ export function ledgerUI({refresh,api,openParty}) {
       return;
     }
     const data={...payload,...Object.fromEntries(new FormData(form))};
+    if(!data.slipNote?.trim())delete data.slipNote;
     const extras=Array.from(form.querySelectorAll(".extraCategories [data-extra]"),b=>b.dataset.extra);
     if(data.slipCategory&&extras.length)data.slipCategory=[data.slipCategory,...extras];
     for(const k of ["qty","price","tax","opening"]) if(k in data){

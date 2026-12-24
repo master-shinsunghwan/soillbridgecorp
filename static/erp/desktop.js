@@ -298,7 +298,10 @@ export function findSlips(index,query){
   const party=(a,b)=>compare(a.party||a.book,b.party||b.book)||compare(a.party_code,b.party_code);
   const direction={in:0,out:1,credit:2};
   const type=(a,b)=>direction[a.direction]-direction[b.direction]||compare(a.type,b.type);
-  const note=sign=>(a,b)=>Number(!a.journalNote)-Number(!b.journalNote)||sign*compare(a.journalNote,b.journalNote);
+  const note=sign=>(a,b)=>{
+    const first=a.slip_note||a.journalNote,second=b.slip_note||b.journalNote;
+    return Number(!first)-Number(!second)||sign*compare(first,second);
+  };
   const goods=(key,sign)=>(a,b)=>{
     const missing=row=>!!(row.book_id||row.credit_source_id||row[key]==null);
     if(missing(a)||missing(b))return Number(missing(a))-Number(missing(b));
@@ -647,19 +650,23 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
     const titles=["날짜","장부명 · 코드","구분","계정과목","품목코드 · 품목명","수량","단가","적요","금액","전표번호"];
+    const showNotes=shown.some(r=>r.slip_note);
+    if(showNotes)titles.splice(3,0,"참고사항 · 내부용");
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
       (pickerItem?" · 조회 전용 · 닫으면 품목 선택으로 돌아갑니다.":" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(scoped)summary.textContent+=" · 전용 별칭의 "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시합니다.";
-    out.innerHTML='<table><thead><tr>'+titles.map(t=>"<th>"+t+"</th>").join("")+"</tr></thead><tbody>"+
+    out.innerHTML='<table><thead><tr>'+titles.map((t,i)=>(showNotes&&i===3?'<th class="slipNote">':"<th>")+t+"</th>").join("")+"</tr></thead><tbody>"+
       shown.map((r,i)=>{
         const goods=!r.book_id&&!r.credit_source_id;
         const cells=[r.effective_on,[r.party,r.party_code,r.book].filter(Boolean).join(" · "),r.type,r.account,
           r.code+" "+r.product,goods?fmt(r.quantity)+r.unit:"",goods?fmt(r.price):"",r.memo,fmt(r.amount)];
+        if(showNotes)cells.splice(3,0,r.slip_note||"");
         const tag=voucherCategories(r).map(category=>
           `<small>${category.kind==="budget"?"예산범주":"적요범주"} · ${esc(category.name)}</small>`).join("");
         const note=r.journalNote?`<small>비고 · ${esc(r.journalNote)}</small>`:"";
-        return `<tr data-hit="${i}" tabindex="-1">`+cells.map((v,j)=>`<td data-label="${titles[j]}">${esc(v)}${j===7?tag+note:""}</td>`).join("")+
+        return `<tr data-hit="${i}" tabindex="-1">`+cells.map((v,j)=>
+          `<td data-label="${titles[j]}"${showNotes&&j===3?' class="slipNote"':""}>${esc(v)}${titles[j]==="적요"?tag+note:""}</td>`).join("")+
           (pickerItem?`<td>${esc(r.reference)}</td></tr>`:`<td><button type="button">${esc(r.reference)}</button></td></tr>`);
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;

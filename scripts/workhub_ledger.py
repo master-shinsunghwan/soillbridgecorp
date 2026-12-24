@@ -1379,6 +1379,7 @@ def read(db):
                     THEN (e.gross-coalesce(paid.amount,0))::bigint END AS remaining,
                a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
                a.payload->>'separateReason' AS separate_reason,
+               CASE WHEN a.operation='draft' THEN a.payload->>'slipNote' END AS slip_note,
                CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
                CASE WHEN a.operation='draft' THEN a.payload->'slipCategory' END AS category_version,
                a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,

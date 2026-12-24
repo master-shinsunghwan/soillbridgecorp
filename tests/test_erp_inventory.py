@@ -1340,6 +1340,37 @@ class Inventory(unittest.TestCase):
         self.write("slip_category",**dict(data,revision=3))
         self.quantity(100,0,0,100)
 
+    def test_internal_slip_note(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from workhub_ledger import statement_workbook
+
+        for bad in [None, 100, ["내용"], "가"*1001, "잘못된\t문자", "비고\x00"]:
+            with self.assertRaisesRegex(erp.Invalid, "참고사항"):
+                self.entry("sale", False, slipNote=bad)
+        note = "사내검토\n<확인>" + "가"*991
+        self.assertEqual(len(note), 1000)
+        sale = self.entry("sale", False, slipNote=note, memo="상품 적요")
+        def read_entry():
+            return next(e for e in self.ledger_state()["entries"] if str(e["id"]) == sale)
+        self.assertEqual(read_entry()["slip_note"], note)
+        with self.assertRaisesRegex(erp.Invalid, "참고사항"):
+            self.write("post", entry=sale, slipNote="변경")
+        self.write("post", entry=sale)
+        entry = read_entry()
+        self.assertEqual((entry["slip_note"], entry["memo"]), (note, "상품 적요"))
+        self.write("archive_statement", entry=sale, lines=[sale], version=0)
+        archived = next(r for r in self.ledger_state()["revisions"] if str(r["sale_id"])==sale)
+        self.assertNotIn("사내검토", str(archived["document"]))
+        with erp.connect() as db:
+            raw, _ = statement_workbook(db, {"rows": [[sale, 132000, 12000, 132000, 1]]})
+        for sheet in load_workbook(BytesIO(raw)):
+            self.assertNotIn("사내검토", str(list(sheet.values)))
+        copy = self.write("copy_slips", sources=[sale], date="2026-02-02")
+        duplicate = next(e for e in self.ledger_state()["entries"] if e["reference"].startswith(copy["prefix"]))
+        self.assertIsNone(duplicate["slip_note"])
+        self.quantity(100,0,0,100)
+
     def test_copy_selection_to_drafts(self):
         sale = self.entry("sale")
         expense = self.entry("expense", book=self.book(), price=300)

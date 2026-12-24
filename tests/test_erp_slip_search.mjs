@@ -686,6 +686,10 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
     assert.equal(findSlips([cash,...records],{order}).at(-1),cash);
   }
   assert.equal(slipIndex({...finance,entries:finance.entries.map(e=>({...e,reason:"취소 확인"}))})[0].journalNote,"취소 확인");
+  const notes=records.map((r,i)=>({...r,slip_note:i?"확인 12":"확인 2"}));
+  assert.equal(findSlips(notes,{order:"note"})[0],notes[0]);
+  assert.equal(findSlips(notes,{order:"noteDesc"})[0],notes[1]);
+  assert.equal(findSlips(notes,{memo:"확인 12"}).length,0);
   console.log("PASS both sort directions on F8 results, natural note order and empty numeric cells last");
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");

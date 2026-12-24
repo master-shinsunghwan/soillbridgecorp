@@ -438,7 +438,9 @@
  #slipSearch tr[aria-selected=true]{box-shadow:inset 3px 0 var(--green);background:var(--selected)}
  #slipSearch .buttons [data-select-slip]:enabled{font-weight:700;color:var(--green)}
 }
-#slipSearch td:nth-child(n+6):not(:nth-child(8)){text-align:right}
+#slipSearch td:is([data-label="수량"],[data-label="단가"],[data-label="금액"],:last-child){text-align:right}
+#slipSearch tr[data-hit] td.slipNote{min-width:13em;max-width:20em;white-space:pre-wrap;overflow-wrap:anywhere}
+@media print{#slipSearch .slipNote{display:none!important}}
 #slipSearch td button{color:var(--green);text-decoration:underline;min-width:0}
 #slipSearch tr[data-hit]:hover td{background:var(--hover)}
 #slipSearch tr[data-hit] td small{display:block;color:var(--green);white-space:normal;overflow-wrap:anywhere}
@@ -457,7 +459,8 @@
  #slipSearch thead{display:none}
  #slipSearch tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;padding:12px;border-bottom:1px solid var(--control)}
  #slipSearch tr[data-hit] td:nth-child(n){min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left;border:none;padding:0}
- #slipSearch tr[data-hit] td:is(:nth-child(5),:nth-child(8)){grid-column:1/-1}
+ #slipSearch tr[data-hit] td:is([data-label="품목코드 · 품목명"],[data-label="적요"],.slipNote){grid-column:1/-1}
+ #slipSearch tr[data-hit] td.slipNote{min-width:0;max-width:none;white-space:pre-wrap}
  #slipSearch tr[data-hit] td:last-child{text-align:right}
  #slipSearch td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px}
  #slipSearch td button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
@@ -862,7 +865,9 @@
 #partyInfo .profileFields:empty{display:none}
 #partyInfo .profileFields .wide{grid-column:1/-1}
 #partyInfo :is(input,select){min-width:0;width:100%}
-#partyInfo textarea,#cashBookInfo textarea{min-width:0;width:100%;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:6px 11px;resize:vertical;line-height:1.5}
+#partyInfo textarea,#cashBookInfo textarea,#moneyFields .slipNote textarea{min-width:0;width:100%;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:6px 11px;resize:vertical;line-height:1.5}
+.slipNote strong{white-space:pre-wrap;overflow-wrap:anywhere;max-height:7em;overflow:auto}
+@media print{#moneyFields .slipNote,#finDetail .slipNote{display:none!important}}
 #partyInfo :is(input,textarea):read-only:not([type=checkbox]),#cashBookInfo textarea:read-only{background:var(--soft)}
 #partyInfo .partyStamp{display:block;color:var(--muted);padding:0 12px 10px;line-height:1.5}
 #partyInfo .sameBusiness{display:flex;align-items:center;gap:6px;padding:6px 12px}

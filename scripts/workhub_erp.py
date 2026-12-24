@@ -201,6 +201,11 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
            component_parent=None):
     from psycopg.types.json import Jsonb
     op = data["op"]
+    if "slipNote" in data:
+        note = data["slipNote"]
+        if (op != "draft" or not isinstance(note, str) or len(note) > 1000
+                or any(ord(c) < 32 and c != "\n" for c in note)):
+            raise Invalid("전표 참고사항은 줄바꿈을 포함해 1,000자 이내로 입력하세요.")
     if op == "reserve" and "componentOrder" in data and (
             component_parent is None or data["componentOrder"] != str(component_parent)):
         raise Invalid("구성품 예약은 세트 주문에서 처리하세요.")
