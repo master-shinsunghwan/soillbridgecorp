@@ -793,9 +793,22 @@ function privateItemBook(db,view,api,refresh,pick=null){
     const error=editor.querySelector("[role=alert]"),tip=editor.querySelector("[data-tip]");
     e.qty.max=99999999;
     e.sku.disabled=!!original;
+    let loadedSku="";
     function load(){
-      current=items().find(row=>row.sku_id===e.sku.value);
-      const product=products.get(e.sku.value);
+      const sku=e.sku.value,product=products.get(sku);
+      const existing=items().find(row=>row.sku_id===sku);
+      if(!original&&existing&&sku!==loadedSku){
+        const action=existing.active?"수정":"다시 사용";
+        if(!confirm(f.party.selectedOptions[0].text+" · "+kinds[side]+"\n"+
+          "이미 등록된 전용품목입니다. ["+product.code+"] "+existing.alias+"\n"+
+          "기존 수량과 단가를 불러와 "+action+"하시겠습니까? 저장 전에는 변경되지 않습니다.")){
+          e.sku.value=loadedSku;
+          e.sku.focus();
+          return false;
+        }
+      }
+      loadedSku=sku;
+      current=existing;
       const basis=current?null:privateItemDefaults(db,party,side,product);
       e.alias.value=current?.alias||product?.name||"";
       e.qty.value=current?.quantity||basis?.qty||1;
@@ -808,9 +821,10 @@ function privateItemBook(db,view,api,refresh,pick=null){
       if(basis)tip.textContent=basis.label+" 기준 · 단위 "+basis.unit+" · "+
         (basis.price?"수량과 세액 별도 단가를 확인하세요.":"단가가 없거나 0원입니다. 1원 이상 입력하세요.");
       error.textContent="";
+      return true;
     }
     async function submit(active){
-      if(save.disabled)return;
+      if(save.disabled||e.sku.value!==loadedSku)return;
       if(!active&&!confirm("이 거래처의 전용품목 사용을 중지할까요? 기존 단가와 전표는 보존됩니다."))return;
       const data={op:"private_item",request,actor:db.actor,party,side,sku:e.sku.value,active,
         revision:current?.revision||0,alias:active?e.alias.value:current.alias,
@@ -829,8 +843,7 @@ function privateItemBook(db,view,api,refresh,pick=null){
     stop.onclick=()=>submit(false);
     editor.onsubmit=event=>{event.preventDefault();submit(true);};
     e.sku.onchange=()=>{
-      load();
-      if(e.sku.value)e.qty.focus();
+      if(load()&&e.sku.value)e.qty.focus();
     };
     load();
     (original?e.alias:e.sku).focus();
