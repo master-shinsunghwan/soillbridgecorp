@@ -667,9 +667,16 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.deepEqual(groups[0].rows.map(row=>groups[0].codes.get(row)),["SKU1","SKU1",undefined]);
   assert.equal(rev.sheet.codes.get(rev.sheet.rows[0]),undefined);
   const multiple=statementRegisterRows({entries:[sale,returned,{...sale,id:"second",sku_id:"p2",price_order:3}],
-    products:[...products,{id:"p2",code:"SKU2",name:"팬",unit:"개"}],revisions:[]});
+    products:[...products,{id:"p2",code:"SKU2",name:"팬 · 28 cm",unit:"세트"}],revisions:[]});
   const [mixed]=groupedStatements(multiple.map(row=>({...row,sale:{...row.sale,party_id:"a",trade_date:"2026-01-01"}})));
   assert.deepEqual(mixed.rows.slice().reverse().map(row=>mixed.codes.get(row)),["SKU2","SKU1","SKU1"]);
+  assert.deepEqual(mixed.rows.slice().reverse().map(row=>mixed.itemLabels.get(row)),
+    [{name:"팬 · 28 cm",unit:"세트"},{name:"팬",unit:"개"},{name:"팬",unit:"개"}]);
+  assert.equal(mixed.rows.at(-1)[3],"팬 · 28 cm · 세트");
+  const [archived]=statementRegisterRows({entries:[{...sale,reversal_id:"c"}],products,
+    revisions:[{...first,document:{...document,name:"옛 명칭",unit:"상자"}}]});
+  assert.deepEqual(archived.sheet.itemLabels.get(archived.sheet.rows[0]),{name:"옛 명칭",unit:"상자"});
+  console.log("PASS multiline statement labels preserve archived units, item punctuation and row order");
   console.log("PASS statement codes follow reordered rows and returns without rewriting archived data");
   assert.equal(groups[0].subtotal+groups[0].tax,1210n);
   assert.equal(groups[1].subtotal+groups[1].tax,880n);

@@ -201,6 +201,7 @@ function printStatement(documents,options={},actor,asOf){
     <label>인쇄 매수<select name="sets"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
     <label><input type="checkbox" name="amounts" checked>거래금액 포함</label>
     <label><input type="checkbox" name="hideQuantity">명세서 수량 출력 안함</label>
+    <label><input type="checkbox" name="itemLines">명세서 품목명 여러 줄</label>
     <select name="printItemCode" aria-label="거래명세서 품목 표시">
       <option value="date">거래일자와 품목명</option><option value="code">품목코드와 품목명</option>
     </select>
@@ -218,6 +219,8 @@ function printStatement(documents,options={},actor,asOf){
   }
   const showAmounts=modal.querySelector("[name=amounts]"),showTotal=modal.querySelector("[name=total]");
   const hideQuantity=modal.querySelector("[name=hideQuantity]");
+  const itemLines=modal.querySelector("[name=itemLines]");
+  itemLines.title="품목 칸을 넓히고 단위를 다음 줄에 표시합니다.";
   const printBalance=modal.querySelector("[name=printBalance]");
   const printItemCode=modal.querySelector("[name=printItemCode]");
   const codes=new Map(documents.flatMap(sheet=>[...(sheet.codes||[])]));
@@ -309,7 +312,7 @@ function printStatement(documents,options={},actor,asOf){
     pages.replaceChildren();
     const hasStatement=type.value==="statement"||
       type.value==="multi"&&controls.some(c=>c.doc==="statement"&&c.check.checked);
-    hideQuantity.closest("label").hidden=!hasStatement;
+    hideQuantity.closest("label").hidden=itemLines.closest("label").hidden=!hasStatement;
     printItemCode.hidden=hideQuantity.closest("label").hidden&&type.value!=="bill";
     if(printBalance){
       const allowed=hasStatement&&showAmounts.checked&&showTotal.checked;
@@ -345,7 +348,7 @@ function printStatement(documents,options={},actor,asOf){
       const omit=doc==="statement"&&hideQuantity.checked;
       const byCode=(doc==="statement"||doc==="bill")&&!printItemCode.disabled&&printItemCode.value==="code";
       const headers=proof?["수금일","수금 전표번호","구분","수금액"]:[byCode?"품목코드":"거래일","전표번호","구분","품목",...(omit?[]:["수량"]),...(amounts?["단가","공급가액","세액","합계"]:[])];
-      for(const {party,rows,subtotal,tax,revision,canceled,period} of documents)
+      for(const {party,rows,subtotal,tax,revision,canceled,period,itemLabels} of documents)
       for(let set=1;set<=sets;set++)for(const role of which==="both"?["seller","buyer"]:[which]){
         const page=add(pages,"section");
         page.dataset.form=doc;
@@ -367,6 +370,8 @@ function printStatement(documents,options={},actor,asOf){
           if(Number.isFinite(stamp))add(page,"p","조회 기준　"+new Date(stamp+32400000).toISOString().slice(0,16).replace("T"," ")+" (한국)");
         }
         const table=add(page,"table");
+        const expand=doc==="statement"&&itemLines.checked;
+        if(expand)table.className="statementItemLines";
         const head=add(add(table,"thead"),"tr");
         for(const name of headers)add(head,"th",name);
         const body=add(table,"tbody");
@@ -375,7 +380,9 @@ function printStatement(documents,options={},actor,asOf){
           const tr=add(body,"tr");
           headers.forEach((name,i)=>{
             const value=byCode&&i===0?codes.get(values):values[omit&&i>=4?i+1:i];
-            const td=add(tr,"td",typeof value==="number"?fmt(value):value);
+            const item=expand&&i===3&&itemLabels?.get(values);
+            const td=add(tr,"td",item?item.name:typeof value==="number"?fmt(value):value);
+            if(item?.unit)add(td,"small","단위 "+item.unit);
             td.dataset.label=name;
           });
         }
@@ -433,11 +440,14 @@ function statementSheet(sale,sku,returns,revision){
     const sign=e.kind==="sale"?1:-1, base=sign*(e.gross-e.tax);
     subtotal+=BigInt(base);
     tax+=BigInt(sign*e.tax);
-    return [e.trade_date,e.reference,sign===1?"매출":"반품",product?.name?product.name+" · "+product.unit:e.memo,
+    return [e.trade_date,e.reference,sign===1?"매출":"반품",product?.name?[product.name,product.unit].filter(Boolean).join(" · "):e.memo,
       sign*e.quantity,e.price,base,sign*e.tax,sign*e.gross];
   });
   const codes=new Map(rows.map(row=>[row,product?.code]));
-  return {rows,codes,lines,subtotal,tax,party:saved?.party||sale.party,revision:revision?.revision,canceled:!!sale.reversal_id};
+  // Preserve row identity through sorting and grouping, even when a name contains a middle dot.
+  const label=product?.name?{name:product.name,unit:product.unit}:null;
+  const itemLabels=new Map(rows.map(row=>[row,label]));
+  return {rows,codes,itemLabels,lines,subtotal,tax,party:saved?.party||sale.party,revision:revision?.revision,canceled:!!sale.reversal_id};
 }
 
 function matchesRevision(sheet,sku,saved){
@@ -497,6 +507,7 @@ export function groupedStatements(selected){
     const {from,to,subtotal,tax}=registerTotals(group);
     return {party:group[0].sheet.party,subtotal,tax,rows:group.flatMap(r=>r.sheet.rows),
       codes:new Map(group.flatMap(r=>[...(r.sheet.codes||[])])),
+      itemLabels:new Map(group.flatMap(r=>[...(r.sheet.itemLabels||[])])),
       period:{code:group[0].sale.party_code,count:group.length,from,to}};
   });
 }
