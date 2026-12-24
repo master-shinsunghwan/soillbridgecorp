@@ -1,7 +1,8 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,partyInfo,showEntryHistory} from "./ledger.js";
 import {menus,tree,daybook,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases} from "./desktop.js";
-import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder} from "./stock.js";
+import {componentPreview,componentFulfilment,orderVouchers,voucherReview,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
+  movementScope,movementPrintRows} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -1034,9 +1035,18 @@ function movementReport(v,warehouses){
       <option value="qty">거래량순 (절댓값)</option></select></label>
     <label>품목 표시<select name="display"><option value="name">품목코드 · 품목명</option>
       <option value="alias">품목코드 · 현재 별칭</option></select></label>
-    <div><button type="button" data-close>닫기</button><button class="primary">조회</button>
-      <button type="button" data-xlsx disabled>엑셀</button><button type="button" data-print disabled>인쇄</button></div>
-    </form><section><h2>물류거래내역</h2><p>실물 증감일 기준 · 한국 시간 · 최대 366일, 2,000건 · 이동은 출고·입고 각각 표시</p>
+    <div><button type="button" data-back hidden>이전 조회로</button>
+      <button type="button" data-close>닫기</button><button class="primary">조회</button>
+      <button type="button" data-xlsx disabled>엑셀</button><button type="button" data-print disabled>인쇄</button>
+      <button type="button" data-period disabled>기간 인쇄</button></div>
+    </form>
+    <form class="buttons movementDates" hidden aria-label="물류거래내역 기간 인쇄">
+      <label>인쇄 시작일<input type="date" name="start" required></label>
+      <label>인쇄 종료일<input type="date" name="end" required></label>
+      <div><button type="button" data-restore>조회로 복귀</button><button class="primary">선택 기간 인쇄</button></div>
+    </form>
+    <section><h2>물류거래내역</h2><p>실물 증감일 기준 · 한국 시간 · 최대 366일, 2,000건 · 이동은 출고·입고 각각 표시</p>
+    <p class="movementHint">품목코드나 거래처코드를 누르면 같은 기간의 해당 코드 전체 수불을 조회합니다.</p>
     <p role="status"></p><div data-results></div></section>`;
   const fields=modal.querySelector("form").elements;
   fields.from.value=v.from||v.to||today;
@@ -1050,14 +1060,116 @@ function movementReport(v,warehouses){
       q.code&&"품목 "+q.code,q.party&&"거래처 "+q.party,q.note&&"비고 "+q.note,fmt(rows.length)+"건"]);
 }
 
+function movementPrintDates(modal,form,results,status,query,report,describe){
+  const dates=modal.querySelector(".movementDates"),open=form.querySelector("[data-period]");
+  const {start,end}=dates.elements,submit=dates.querySelector(".primary");
+  const original=status.textContent,rows=results.querySelector("tbody").rows;
+  function preview(){
+    const from=start.value,to=end.value;
+    const selected=movementPrintRows(query,report.rows,from,to);
+    const visible=new Set(selected);
+    report.rows.forEach((row,i)=>{rows[i].hidden=!visible.has(row);});
+    submit.disabled=!selected?.length;
+    status.textContent=!selected?"조회 기간 안에서 인쇄 시작일과 종료일을 확인하세요.":
+      !selected.length?"선택한 인쇄 기간에 수불 내역이 없습니다.":
+      describe(query,from===to?from:from+" ~ "+to,{rows:selected}).filter(Boolean).join("　·　");
+  }
+  open.disabled=false;
+  open.onclick=()=>{
+    for(const field of [start,end]){
+      field.min=query.from;
+      field.max=query.to;
+    }
+    start.value=query.from;
+    end.value=query.to;
+    form.hidden=true;
+    dates.hidden=false;
+    preview();
+    start.focus();
+  };
+  dates.oninput=preview;
+  dates.onsubmit=event=>{
+    event.preventDefault();
+    preview();
+    if(!submit.disabled)window.print();
+  };
+  dates.querySelector("[data-restore]").onclick=()=>{
+    dates.hidden=true;
+    form.hidden=false;
+    for(const row of rows)row.hidden=false;
+    status.textContent=original;
+    open.focus();
+  };
+}
+
+function movementNavigation(form,results){
+  const back=form.querySelector("[data-back]"),history=[];
+  let target=null;
+  function navigate(query,anchor){
+    for(const [name,value] of Object.entries(query))form.elements.namedItem(name).value=value;
+    back.hidden=!history.length;
+    target=anchor;
+    form.requestSubmit();
+  }
+  back.onclick=()=>{
+    const previous=history.pop();
+    if(previous)navigate(previous.query,previous.anchor);
+  };
+  return ()=>{
+    const anchor=target;
+    target=null;
+    return ({rows,headers,movement_ids:ids})=>{
+      if(!rows.length||ids?.length!==rows.length)return;
+      const body=results.querySelector("tbody"),query=Object.fromEntries(new FormData(form));
+      const links=[["code","품목코드","품목별"],["party","거래처코드","거래처별"]]
+        .map(([key,title,label])=>[key,headers.indexOf(title),label]);
+      for(const row of body.rows){
+        for(const [key,column,label] of links){
+          const cell=row.cells[column],code=cell?.textContent;
+          if(!code)continue;
+          const link=document.createElement("button");
+          link.type="button";
+          link.dataset.moveScope=key;
+          link.textContent=code;
+          link.setAttribute("aria-label",code+" "+label+" 물류 조회");
+          cell.replaceChildren(link);
+        }
+      }
+      body.onclick=event=>{
+        const button=event.target.closest("[data-move-scope]");
+        if(!button)return;
+        const row=button.closest("tr"),key=button.dataset.moveScope;
+        const anchor={id:ids[row.sectionRowIndex],key};
+        const next=movementScope(query,key,button.textContent);
+        if(!next)return;
+        if(Object.keys(next).some(k=>next[k]!==query[k]))history.push({query,anchor});
+        navigate(next,anchor);
+      };
+      if(!anchor)return;
+      const row=body.rows[ids.indexOf(anchor.id)];
+      if(!row)return;
+      row.classList.add("movementOrigin");
+      row.querySelector('[data-move-scope="'+anchor.key+'"]')?.focus({preventScroll:true});
+      row.scrollIntoView({block:"center",inline:"nearest"});
+    };
+  };
+}
+
 function bindStockReport(modal,actor,type,describe){
   document.body.append(modal);
   const form=modal.querySelector("form");
   const status=modal.querySelector("[role=status]"),results=modal.querySelector("[data-results]");
   const print=modal.querySelector("[data-print]"),xlsx=modal.querySelector("[data-xlsx]");
+  const prepareLinks=type==="movement"?movementNavigation(form,results):null;
+  const period=form.querySelector("[data-period]");
   let serial=0;
   function clear(){
     ++serial;
+    if(period){
+      period.disabled=true;
+      form.hidden=false;
+      modal.querySelector(".movementDates").hidden=true;
+    }
     results.replaceChildren();
     status.textContent="조건을 확인하고 조회하세요.";
     print.disabled=xlsx.disabled=true;
@@ -1067,6 +1179,7 @@ function bindStockReport(modal,actor,type,describe){
     event.preventDefault();
     clear();
     const turn=serial,q={actor,...Object.fromEntries(new FormData(form))};
+    const addLinks=prepareLinks?.();
     status.textContent="조회 중…";
     try{
       const report=await api({...q,op:type+"_report"});
@@ -1077,6 +1190,8 @@ function bindStockReport(modal,actor,type,describe){
       if(!rows.length)return;
       results.innerHTML=table(headers.map((h,i)=>typeof rows[0][i]==="number"?">"+h:h),rows);
       for(const cell of results.querySelectorAll("td"))cell.dataset.label=headers[cell.cellIndex];
+      addLinks?.(report);
+      if(period)movementPrintDates(modal,form,results,status,q,report,describe);
       print.disabled=xlsx.disabled=false;
       xlsx.onclick=async()=>{
         xlsx.disabled=true;

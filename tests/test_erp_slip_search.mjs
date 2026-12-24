@@ -1,6 +1,27 @@
-import {componentNeeds} from "../static/erp/stock.js";
+import {componentNeeds,movementScope,movementPrintRows} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
 import {slipLineTable,slipColumns,slipPrintTitle,itemSearchOptions} from "../static/erp/desktop.js";
+{
+  const range={from:"2026-12-20",to:"2026-12-23",order:"desc",display:"alias"};
+  const query=Object.freeze({...range,scope:"out",warehouse:"본창고",note:"매출",code:"A",party:"S-1"});
+  const all={...range,scope:"all",warehouse:"",note:""};
+  assert.deepEqual(movementScope(query,"party","P-1"),{...all,party:"P-1",code:""});
+  assert.deepEqual(movementScope(query,"code","A"),{...all,party:"",code:"A"});
+  assert.equal(movementScope(query,"party",""),null);
+  assert.equal(movementScope(query,"note","매출"),null);
+  console.log("PASS movement links preserve period and order, and isolate exact party or SKU");
+  const rows=[["2026-12-23 23:59:59"],["2026-12-23 23:59:59"],["2026-12-20 00:00:00"]];
+  const select=(from,to)=>movementPrintRows(query,rows,from,to);
+  assert.deepEqual(select(range.from,range.to),rows);
+  assert.deepEqual(select(range.to,range.to),rows.slice(0,2));
+  assert.equal(select(range.to,range.to)[1],rows[1]);
+  assert.deepEqual(select("2026-12-21","2026-12-22"),[]);
+  assert.equal(select(range.to,range.from),null);
+  assert.equal(select("2026-12-19",range.to),null);
+  assert.equal(select(range.from,"2026-12-24"),null);
+  assert.equal(select(range.from,""),null);
+  console.log("PASS movement print period includes both Korea date boundaries without modifying results");
+}
 {
   const defaults={count:"10",limit:"10",direction:null};
   assert.deepEqual(itemSearchOptions(null),defaults);

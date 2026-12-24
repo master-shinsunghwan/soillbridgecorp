@@ -556,6 +556,24 @@
  #tradePreview.forecastReport :is(input,tr.omitted,td:last-child,th:last-child){display:none!important}
 }
 #tradePreview.movementReport .buttons>div{grid-column:span 2}
+#tradePreview.movementReport :is([data-back],form,tr)[hidden]{display:none!important}
+#tradePreview.movementReport .movementDates>div{grid-column:span 1}
+#tradePreview.movementReport [data-move-scope]{font:inherit;color:var(--green);min-height:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;background:transparent;border:0;padding:2px 0;text-decoration:underline;text-underline-offset:3px}
+@media screen{
+ #tradePreview.movementReport .movementHint{color:var(--green);font-size:13px}
+ #tradePreview.movementReport .movementOrigin,#tradePreview.movementReport .movementOrigin td{background:var(--selected)}
+ #tradePreview.movementReport [data-move-scope]:focus-visible{outline:2px solid var(--green)}
+}
+@media screen and (max-width:760px){
+ #tradePreview.movementReport [data-move-scope]{min-height:36px;text-align:left;width:100%}
+ #tradePreview.movementReport .movementDates>div{grid-column:1/-1}
+ #tradePreview.ioReport.movementReport .movementDates>label:first-child{grid-column:auto}
+ #tradePreview.ioReport.movementReport .buttons button{white-space:nowrap;flex:1 0 auto}
+}
+@media print{
+ #tradePreview.movementReport .movementHint{display:none}
+ #tradePreview.movementReport [data-move-scope]{display:inline;color:black;text-decoration:none;padding:0}
+}
 #tradePreview.orderReport .buttons>div{grid-column:1/-1}
 #tradePreview.orderReport [role=status]{color:var(--green);overflow-wrap:anywhere}
 #tradePreview.orderHistory{width:min(1300px,96vw)}

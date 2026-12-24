@@ -4,6 +4,20 @@ export const levelLabel={empty:"판매 불가",low:"보충 필요",ok:"정상"};
 export const holdLabel=(r,states)=>r.autoReleased?"자동 해제":r.soon?"만료 임박":states[r.status];
 export const signalMatch=(r,key)=>!key||(["soon","recent"].includes(key)?r[key]:r.level===key);
 
+export function movementScope(query,key,value){
+  if(!["code","party"].includes(key)||!value)return null;
+  return {...query,scope:"all",warehouse:"",code:"",party:"",note:"",[key]:value};
+}
+
+// Keep the original order and row identities, including identical postings in the same second.
+export function movementPrintRows(query,rows,from,to){
+  if(!from||!to||from<query.from||to>query.to||from>to)return null;
+  return rows.filter(row=>{
+    const day=row[0].slice(0,10); // Report timestamps are already in Korea time.
+    return day>=from&&day<=to;
+  });
+}
+
 // Read-only planning for a single warehouse. Unknown quantities and prices stay unknown.
 // Plan the whole selected day before filtering by name or status. Changing
 // the visible rows must not free stock claimed by other orders.

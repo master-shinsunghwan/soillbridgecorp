@@ -792,7 +792,7 @@ def movement_report(db, data):
     if order not in ("asc", "desc", "party", "direction", "qty") or display not in ("name", "alias"):
         raise Invalid("수불 정렬순서와 품목 표시를 확인하세요.")
     # Physical postings only. Never expose financial references or prices to inventory viewers.
-    moves = db.execute("""SELECT a.created_at,a.operation,k.warehouse,s.code,s.name,s.unit,
+    moves = db.execute("""SELECT m.action_id,a.created_at,a.operation,k.warehouse,s.code,s.name,s.unit,
                           CASE WHEN %s THEN (SELECT i.alias FROM erp.item_profile i
                             WHERE i.sku_id=s.id ORDER BY i.revision DESC LIMIT 1) END AS alias,
                           m.delta,m.note,p.code AS party_code,p.name AS party_name
@@ -832,7 +832,9 @@ def movement_report(db, data):
         for row in rows:
             row[0] = datetime.fromisoformat(row[0])
         return movement_sheet("물류거래내역", headers, [23, 15, 20, 21, 36, 14, 10, 18, 24, 42], rows)
-    return {"headers": headers, "rows": rows, "revision": revision}
+    # Distinguish even identical postings in the same second across searches and sort orders.
+    return {"headers": headers, "rows": rows, "revision": revision,
+            "movement_ids": [str(r["action_id"]) for r in moves]}
 
 
 def warehouse_report(db, data):

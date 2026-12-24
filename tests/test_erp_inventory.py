@@ -364,6 +364,12 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 report(**change)
         loss = report(scope="losses")
+        movement_ids = report()["movement_ids"]
+        self.assertEqual(movement_ids, before["movement_ids"] + loss["movement_ids"])
+        self.assertEqual(alias["movement_ids"], movement_ids[::-1])
+        self.assertEqual(report(note="%")["movement_ids"], loss["movement_ids"])
+        self.assertEqual(report(warehouse="다른창고")["movement_ids"], [])
+        self.assertEqual(len(set(movement_ids)), 2)
         self.assertEqual(report(note="%")["rows"], loss["rows"])
         self.assertEqual(report(scope="out")["rows"], loss["rows"])
         self.assertEqual(report(warehouse="다른창고")["rows"], [])
@@ -376,6 +382,7 @@ class Inventory(unittest.TestCase):
         self.assertEqual(sheet["F2"].value, -4)
         self.assertEqual(sheet["J2"].data_type, "s")
         self.assertEqual(sheet["J2"].value, "=1+2%실사")
+        self.assertEqual(sheet.max_column, 10)
 
     def test_write_off(self):
         order, _ = self.reserve()
