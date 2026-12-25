@@ -740,6 +740,16 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
     <button class="primary" type="button" data-apply>선택 적용</button></div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
   const status=modal.querySelector("[role=status]");
+  const firstChoice=()=>list.querySelector("input:checked")||list.querySelector("input");
+  function include(box,previous=[]){
+    // A native double click toggles twice. Keep the original primary category first.
+    const order=[...previous.filter(id=>ids.has(id)||id===box.value),...ids,box.value];
+    ids.clear();
+    for(const id of order)ids.add(id);
+    box.checked=true;
+    box.dispatchEvent(new Event("change",{bubbles:true}));
+    box.focus();
+  }
   function draw(){
     const match=ledgerMatcher(input.value,"contains");
     const found=options.filter(o=>match([o.label,o.note]));
@@ -747,6 +757,16 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
     count();
     list.innerHTML=found.map(o=>`<label><input type="checkbox" value="${esc(o.value)}" ${ids.has(o.value)?"checked":""}>
       <span>${esc(o.label)}<small>${esc(o.note)}</small></span></label>`).join("");
+    let before;
+    list.onmousedown=e=>{
+      if(e.detail===1)before=[...ids];
+    };
+    list.ondblclick=e=>{
+      const box=e.target.closest("label")?.querySelector("input");
+      if(!box||!plainTradeKey(e))return;
+      e.preventDefault();
+      include(box,before);
+    };
     list.onchange=e=>{
       if(e.target.checked)ids.add(e.target.value);
       else ids.delete(e.target.value);
@@ -755,11 +775,23 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
   }
   input.value=initialQuery;
   bindSearchInput(input,draw);
+  list.onkeydown=e=>{
+    if(!e.target.matches("input")||!plainTradeKey(e))return;
+    const row=e.target.closest("label");
+    if(e.key==="Enter"){
+      e.preventDefault();
+      include(e.target);
+    }else if(e.key==="ArrowUp"||e.key==="ArrowDown"){
+      e.preventDefault();
+      const up=e.key==="ArrowUp",next=up?row.previousElementSibling:row.nextElementSibling;
+      (next?.querySelector("input")||(up?input:e.target)).focus();
+    }
+  };
   input.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
     if(e.key==="ArrowDown"){
       e.preventDefault();
-      list.querySelector("input")?.focus();
+      firstChoice()?.focus();
     }
   };
   modal.querySelector("[data-clear]").onclick=()=>{ids.clear();draw();};
@@ -769,7 +801,7 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
   document.body.append(modal);
   draw();
   modal.showModal();
-  input.focus();
+  (initialQuery?input:list.querySelector("input:checked")||input).focus();
 }
 
 export function reportCategoryFilter(controls,current,draw){
