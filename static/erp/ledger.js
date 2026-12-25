@@ -2828,6 +2828,24 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     const error=editor.querySelector("[role=alert]"),tip=editor.querySelector("[data-tip]");
     e.qty.max=99999999;
     e.sku.disabled=!!original;
+    function validateQuote(){
+      const amount=/^\d{1,8}$/.test(e.qty.value)&&/^\d{1,12}$/.test(e.price.value)?
+        BigInt(e.qty.value)*BigInt(e.price.value):0n;
+      validateSlipAmounts(e,amount);
+      e.alias.setCustomValidity(e.alias.value.trim()?"":"전용 별칭을 입력하세요.");
+    }
+    editor.oninput=validateQuote;
+    editor.onkeydown=event=>{
+      if(event.key!=="Enter"||event.isComposing||event.keyCode===229)return;
+      if(event.repeat){event.preventDefault();return;}
+      const next=event.target===e.alias?e.qty:event.target===e.qty?e.price:event.target===e.price?save:null;
+      if(!next)return;
+      const advance=plainEntryKey(event);
+      event.preventDefault();
+      if(!advance||save.disabled)return;
+      validateQuote();
+      if(next===save?editor.reportValidity():event.target.reportValidity())next.focus();
+    };
     let loadedSku="";
     function load(){
       const sku=e.sku.value,product=products.get(sku);
@@ -2848,6 +2866,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       e.alias.value=current?.alias||product?.name||"";
       e.qty.value=current?.quantity||basis?.qty||1;
       e.price.value=current?.price??(basis?.price>0?basis.price:"");
+      validateQuote();
       stop.hidden=!current?.active;
       save.disabled=!product;
       save.textContent=current?(current.active?"수정 저장":"다시 사용"):"등록";
@@ -2864,6 +2883,10 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     }
     async function submit(active){
       if(save.disabled||e.sku.value!==loadedSku)return;
+      if(active){
+        validateQuote();
+        if(!editor.reportValidity())return;
+      }
       if(!active&&!confirm("이 거래처의 전용품목 사용을 중지할까요? 기존 단가와 전표는 보존됩니다."))return;
       const data={op:"private_item",request,actor:db.actor,party,side,sku:e.sku.value,active,
         revision:current?.revision||0,alias:active?e.alias.value:current.alias,
