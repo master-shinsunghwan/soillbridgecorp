@@ -3920,7 +3920,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     openMemos();
   };
   $("dayCompare").onclick=()=>compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
-  if($("dayLoadMoves"))$("dayLoadMoves").onclick=reviewMoves;
+  if($("dayLoadMoves"))$("dayLoadMoves").onclick=()=>{
+    if(db.permissions.includes("erp_finance_write"))prepareTradeView();
+    reviewMoves();
+  };
   function prepareTradeView(){
     // Regrouping can change the visible row. Keep the original line for the editor.
     if(v.split){
@@ -4242,7 +4245,12 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayReport").onclick=()=>dayReport(db,v);
   $("dayChart").onclick=()=>tradeChart(db,v);
   $("cashPeriod").onclick=()=>periodCashReport(db,v);
-  if($("dayCopy"))$("dayCopy").onclick=()=>copySelection(rows.filter(r=>checked.has(slipKey(r))));
+  if($("dayCopy"))$("dayCopy").onclick=()=>{
+    // Capture individual lines before trade view regroups the voucher.
+    const selected=rows.filter(r=>checked.has(slipKey(r)));
+    prepareTradeView();
+    copySelection(selected);
+  };
   if($("dayStatement"))$("dayStatement").onclick=()=>statements(db,
     checked.size?rows.filter(r=>checked.has(slipKey(r))):rowLines(currentList));
   $("dayPrint").onclick=()=>journalPrint(db,rows,rows.find(r=>r.id===v.id&&r.factor===v.factor),
