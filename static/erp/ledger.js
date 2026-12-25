@@ -5009,6 +5009,20 @@ function saleOrderLookup(db,api,context,openShipment){
   render();
 }
 
+export function entryHistoryTable(db,events){
+  if(!events.length)return "<p>기록된 이력이 없습니다.</p>";
+  const rows=events.map(r=>{
+    const name=r.actor!=null&&r.actor===db.actor&&db.name?db.name:r.actorName||"미확인";
+    return `<tr class="historyEvent">
+      <td data-label="시간 (한국)">${historyTime(r.time)}</td>
+      <td data-label="상태">${esc(r.label)}${r.note?"<small>"+esc(r.note)+"</small>":""}</td>
+      <td data-label="아이디">${esc(r.actor??"—")}</td><td data-label="사용자">${esc(name)}</td>
+    </tr>`;
+  });
+  return `<table aria-label="전표 처리 내역"><thead><tr><th scope="col">시간 (한국)</th><th scope="col">상태</th>
+    <th scope="col">아이디</th><th scope="col">사용자</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
+}
+
 export async function showEntryHistory(db,api,entry){
   if(document.querySelector("#entryHistory[open]"))return;
   document.querySelector("#entryHistory:not([open])")?.remove();
@@ -5027,9 +5041,7 @@ export async function showEntryHistory(db,api,entry){
     const result=await api({op:"entry_history",actor:db.actor,entry});
     if(!modal.open)return;
     info.textContent=`${result.reference}　·　자료일자 ${result.date}　·　일련번호 ${result.serial}`;
-    body.innerHTML=result.events.map(r=>`<div class="historyEvent"><strong>${esc(r.label)}</strong>
-      <span>${historyTime(r.time)} (한국)　·　사용자 #${esc(r.actor)}</span>
-      ${r.note?"<small>"+esc(r.note)+"</small>":""}</div>`).join("");
+    body.innerHTML=entryHistoryTable(db,result.events);
   }catch(err){info.textContent=err.message;}
 }
 

@@ -602,6 +602,12 @@ def handle(handler, user, post=False):
                               "ledger_addresses": workhub_ledger.ledger_addresses,
                               "entry_history": workhub_ledger.entry_history,
                               "discarded_list": workhub_ledger.discarded_list}[op](db, data)
+                if op == "entry_history" and {"erp_view", "erp_manage"} <= rights:
+                    # Use the same visible staff as stock reports, limited to actors on this entry.
+                    names = {row["id"]: row["name"] for row in handler.erp_stock_staff()}
+                    for event in result["events"]:
+                        if names.get(event["actor"]):
+                            event["actorName"] = names[event["actor"]]
             elif op in ("bank_feed","bank_batch"):
                 import workhub_bank
                 with connect() as db:

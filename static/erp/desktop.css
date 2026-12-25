@@ -1695,9 +1695,20 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #partyInfo .businessMatch button{flex:1}
  #partyInfo .profileFields{grid-template-columns:minmax(0,1fr);gap:6px}
 }
-#entryHistory{width:min(540px,96vw)}
-#entryHistory .historyEvent{display:grid;gap:4px;padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-#entryHistory .historyEvent span{font-size:13px;color:var(--muted)}
+#entryHistory{width:min(640px,96vw);overflow-wrap:anywhere}
+#entryHistory table{table-layout:fixed}
+#entryHistory th:first-child{width:190px}
+#entryHistory th:nth-child(3){width:86px}
+#entryHistory td{white-space:normal;vertical-align:top;line-height:1.5}
+#entryHistory td small{display:block;color:var(--muted);white-space:pre-wrap}
+@media(max-width:600px){
+ #entryHistory table,#entryHistory tbody,#entryHistory tr{display:block}
+ #entryHistory thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #entryHistory .historyEvent{padding:8px 10px;border-bottom:1px solid var(--line)}
+ #entryHistory td{display:grid;grid-template-columns:80px minmax(0,1fr);padding:3px 0;border:0}
+ #entryHistory td::before{content:attr(data-label);font-size:13px;color:var(--muted)}
+ #entryHistory td small{grid-column:2}
+}
 #moneyFields [data-review-history]{width:fit-content;min-width:0;max-width:100%;padding:5px 9px;background:var(--soft);color:var(--green);font-size:13px}
 #moneyFields [data-review-history]:hover{background:var(--selected)}
 #tradePreview.discardedPreview [data-history]{text-decoration:underline;color:var(--green);white-space:normal;overflow-wrap:anywhere}

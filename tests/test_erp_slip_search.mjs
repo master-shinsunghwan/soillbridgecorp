@@ -800,7 +800,19 @@ import {returnBalanceText} from "../static/erp/ledger.js";
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,entryHistoryTable} from "../static/erp/ledger.js";
+{
+  const user={actor:7,name:"가상 <직원>"};
+  const row={actor:7,time:"2026-12-24T15:05:09Z",label:"장부 확정",note:"<b>테스트</b>"};
+  const html=entryHistoryTable(user,[row,{...row,actor:8,note:""}]);
+  assert.match(html,/2026-12-25 00:05:09/);
+  assert.match(html,/&lt;b&gt;테스트&lt;\/b&gt;/);
+  assert.equal(html.split("가상 &lt;직원&gt;").length,2);
+  assert.match(html,/8<\/td><td[^>]*>미확인/);
+  assert.doesNotMatch(entryHistoryTable(user,[]),/<table/);
+  assert.match(entryHistoryTable(user,[{...row,actor:9,actorName:"검증 <담당자>"}]),/검증 &lt;담당자&gt;/);
+  console.log("PASS ledger history shows Korean time, session name and authorized event names only");
+}
 {
   const a={id:"a",reference:"A1",state:"draft",trade_date:"2026-12-23",kind:"sale",party_id:"P",gross:1100};
   assert.match(previousDraftReview([a],a),/A1.*1,100원/);
