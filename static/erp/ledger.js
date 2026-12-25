@@ -3573,7 +3573,11 @@ function openManualAmounts(form,terms,marked){
   const field=modal.querySelector("input,select:not([data-tax-mode])"),result=modal.querySelector("[role=status]");
   const use=modal.querySelector("[data-apply]");
   const mode=modal.querySelector("[data-tax-mode]");
-  if(mode)mode.oninput=calculate;
+  if(mode)mode.oninput=()=>{
+    // A hidden rounding choice must not apply when returning to the standard rate.
+    if(!fromTotal&&mode.value!=="standard")field.value="";
+    calculate();
+  };
   function calculate(){
     const zero=mode?.value==="zero";
     if(mode){
@@ -6571,6 +6575,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,f.date.value);
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
   const note=form.querySelector("[data-item-note]");
+  const taxNote=form.querySelector("[data-tax-note]");
+  taxNote.onclick=()=>{
+    if(save.disabled||note.disabled||note.value||!taxFreeItems.has(f.sku.value)||Number(f.tax.value)>0)return;
+    note.value="면세";
+    form.oninput();
+    note.focus();
+  };
   note.onkeydown=e=>{
     if(e.key==="Enter"&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.isComposing){
       e.preventDefault();
@@ -6841,6 +6852,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       note.dataset.sku=f.sku.value;
     }
     note.parentElement.hidden=note.disabled=!f.sku.value||!!f.costType.value;
+    const exempt=!note.disabled&&taxFreeItems.has(f.sku.value);
+    taxNote.hidden=!exempt||!!note.value||Number(f.tax.value)>0||f.tax.validity.badInput;
+    note.placeholder=taxNote.hidden?"이 품목에만 저장 · 명세서 제외":"면세 품목 · 내부 비고 선택 입력";
     const key=supplyKey();
     supplyField.disabled=!f.party.value||!f.sku.value||!!f.costType.value;
     supplyField.parentElement.hidden=supplyField.disabled;
@@ -8846,6 +8860,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
           '<label hidden>품목 비고 · 내부용<input type="text" data-item-note maxlength="160" placeholder="이 품목에만 저장 · 명세서 제외"></label>'+
+          '<button type="button" data-tax-note hidden title="세액은 변경하지 않고 내부 비고에만 입력합니다">면세 비고 입력</button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F5"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.</small>'+
