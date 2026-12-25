@@ -1797,6 +1797,7 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
     })||[];
     const info={labels,inventory};
     if(visible)info.hasStock=(locations||[]).reduce((sum,s)=>sum+BigInt(s.actual),0n)>0n;
+    if(visible&&kind==="sale")info.hasAvailable=!!locations?.some(s=>s.available>0);
     return [id,code+" · "+name+" ("+unit+")",fields,info];
   });
 }

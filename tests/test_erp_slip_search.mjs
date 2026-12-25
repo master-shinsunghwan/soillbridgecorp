@@ -2267,6 +2267,11 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
     assert.ok(voucherProducts({...db,permissions:[]},kind,"").every(r=>!("hasStock" in r[3])));
   }
   console.log("PASS item search uses actual stock across warehouses even when fully reserved, without exposing hidden stock");
+  db.stock.push({code:"C",warehouse:"본사",actual:0,available:-2});
+  assert.deepEqual(voucherProducts(db,"sale","").map(r=>r[3].hasAvailable),[false,false,true,false]);
+  assert.ok(voucherProducts(db,"purchase","").every(r=>!("hasAvailable" in r[3])));
+  assert.ok(voucherProducts({...db,permissions:[]},"sale","").every(r=>!("hasAvailable" in r[3])));
+  console.log("PASS sales availability uses individual warehouses and respects inventory access");
 }
 {
   assert.deepEqual(productDisplayFields(null),[]);

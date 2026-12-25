@@ -2754,7 +2754,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     bookToggle.onclick=()=>{favoritesOnly=!favoritesOnly;show();input.focus();};
     modal.querySelector(".buttons").prepend(bookToggle);
   }
-  let tradedOnly=false,stockFilter;
+  let tradedOnly=false,stockFilter,availableFilter;
   if(item){
     input.placeholder=search?"품목코드 · 품목명":"품목코드 · 품목명 · 별칭 · 브랜드"+(stockSide&&db?.permissions.includes("erp_view")?" · 규격":"");
     const guide=document.createElement("small");
@@ -2799,22 +2799,31 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       }
     }
     if(["sale","purchase"].includes(stockSide)&&db?.permissions?.includes("erp_view")){
-      const label=document.createElement("label");
-      label.className="pickerStock";
-      label.innerHTML='<input type="checkbox" data-stock-only>재고 품목만 <small>전체 창고 실재고 합계가 0보다 큰 품목</small>';
-      stockFilter=label.querySelector("input");
-      const key="erp.picker.stockOnly."+actor+"."+stockSide;
-      try{stockFilter.checked=actor!=null&&localStorage.getItem(key)==="1";}catch{}
-      stockFilter.onchange=()=>{
-        try{
-          if(actor!=null){
-            if(stockFilter.checked)localStorage.setItem(key,"1");
-            else localStorage.removeItem(key);
-          }
-        }catch{}
-        show();
+      let anchor=modal.querySelector(".pickerFields");
+      const addFilter=(name,title,help)=>{
+        const label=document.createElement("label"),box=document.createElement("input"),note=document.createElement("small");
+        label.className="pickerStock";
+        box.type="checkbox";
+        box.dataset[name]="";
+        note.textContent=help;
+        label.append(box,title,note);
+        const key="erp.picker."+name+"."+actor+"."+stockSide;
+        try{box.checked=actor!=null&&localStorage.getItem(key)==="1";}catch{}
+        box.onchange=()=>{
+          try{
+            if(actor!=null){
+              if(box.checked)localStorage.setItem(key,"1");
+              else localStorage.removeItem(key);
+            }
+          }catch{}
+          show();
+        };
+        anchor.after(label);
+        anchor=label;
+        return box;
       };
-      modal.querySelector(".pickerFields").after(label);
+      stockFilter=addFilter("stockOnly","재고 품목만","전체 창고 실재고 합계가 0보다 큰 품목");
+      if(stockSide==="sale")availableFilter=addFilter("availableOnly","판매가능 품목만","판매가능 수량이 1개 이상인 창고가 있는 품목");
     }
     if(traded?.ids){
       const toggle=document.createElement("button");
@@ -2847,6 +2856,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     const matches=ledgerMatcher(input.value,mode.value);
     const choices=bookToggle&&favoritesOnly?favorites:options;
     const found=choices.filter(([id,label,fields,info])=>(!stockFilter?.checked||info?.hasStock)&&
+      (!availableFilter?.checked||info?.hasAvailable)&&
       (!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
     return bookOrder?orderBookChoices(found,bookOrder.value,names):found;
   }
@@ -2910,6 +2920,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     register.textContent=picks.size?`${picks.size}개 등록`:"등록";
     modal.querySelector(".pickerFields").hidden=selectedOnly;
     if(stockFilter)stockFilter.parentElement.hidden=selectedOnly;
+    if(availableFilter)availableFilter.parentElement.hidden=selectedOnly;
     const tradeFilter=modal.querySelector(".tradedOnly");
     if(tradeFilter)tradeFilter.hidden=selectedOnly;
     modal.querySelector(".skuNote:not(.bulkNote)").hidden=selectedOnly;
@@ -2925,6 +2936,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     const found=matchingOptions();
     if(bookToggle)bookToggle.setAttribute("aria-pressed",String(favoritesOnly));
     modal.querySelector("[role=status]").textContent=found.length?(tradedOnly?"거래품목 ":favoritesOnly?"즐겨찾기 ":"검색 결과 ")+fmt(found.length)+"건":
+      availableFilter?.checked?"검색 조건에 맞는 품목이 없습니다. ‘판매가능 품목만’을 해제해 보세요.":
       stockFilter?.checked?"조건에 맞는 재고 품목이 없습니다. ‘재고 품목만’을 해제해 보세요.":
       favoritesOnly?"일치하는 즐겨찾기가 없습니다. ‘즐겨찾기만’을 끄면 전체에서 찾을 수 있습니다.":
       tradedOnly?"일치하는 거래품목이 없습니다. 거래품목 검색을 끄면 전체 품목을 볼 수 있습니다.":
