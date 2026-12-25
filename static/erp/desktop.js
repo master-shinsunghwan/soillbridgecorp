@@ -2687,6 +2687,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     field.closest("#moneyDialog[open]")?.querySelector("[data-source-check]");
   const bulk=item&&!search&&batchLimit>0;
   const picks=new Map();
+  let searchIds=new Set(),selectionNotice;
   let selectedOnly=false,split=false;
   const bulkHint=`최대 ${batchLimit}개 선택 · 선택목록에서 수량과 단가를 입력할 수 있습니다. 등록 후 세액과 재고 반영 여부를 확인하세요.`;
   const blocking=search?"dialog[open]:not(#slipSearch)":
@@ -2767,6 +2768,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const note=document.createElement("small");
       note.className="skuNote bulkNote";
       note.textContent=bulkHint;
+      selectionNotice=document.createElement("strong");
+      selectionNotice.setAttribute("aria-live","polite");
+      selectionNotice.dataset.outsideSearch="";
+      guide.after(selectionNotice);
+      selectionNotice.className="skuNote";
+      selectionNotice.hidden=true;
       list.before(note);
       if(batchReference){
         if(adjustPrice){
@@ -2909,6 +2916,9 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   function syncPicks(){
     syncCatalog();
+    const outside=[...picks.keys()].filter(id=>!searchIds.has(id)).length;
+    selectionNotice.hidden=!outside||selectedOnly||split;
+    selectionNotice.textContent=selectionNotice.hidden?"":`선택 ${picks.size}개 중 검색 결과에 없는 ${outside}개도 등록됩니다. 선택목록에서 확인하세요.`;
     selectedButton.hidden=split;
     if(split){
       selectedTitle.textContent=`선택목록 (${picks.size} / ${batchLimit}) · 선택 순서`;
@@ -2923,7 +2933,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(availableFilter)availableFilter.parentElement.hidden=selectedOnly;
     const tradeFilter=modal.querySelector(".tradedOnly");
     if(tradeFilter)tradeFilter.hidden=selectedOnly;
-    modal.querySelector(".skuNote:not(.bulkNote)").hidden=selectedOnly;
+    modal.querySelector(".skuNote:not(.bulkNote):not([data-outside-search])").hidden=selectedOnly;
     for(const [i,[id,{option}]] of [...picks].entries()){
       syncSearchValues(id);
       for(const target of split?[list,selectedList]:[list]){
@@ -2934,6 +2944,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   function show(){
     const found=matchingOptions();
+    if(bulk&&!selectedOnly)searchIds=new Set(found.map(([id])=>id));
     if(bookToggle)bookToggle.setAttribute("aria-pressed",String(favoritesOnly));
     modal.querySelector("[role=status]").textContent=found.length?(tradedOnly?"거래품목 ":favoritesOnly?"즐겨찾기 ":"검색 결과 ")+fmt(found.length)+"건":
       availableFilter?.checked?"검색 조건에 맞는 품목이 없습니다. ‘판매가능 품목만’을 해제해 보세요.":
@@ -2953,7 +2964,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
       const balance=balances?.get(combined?id:(cash?"cash:":"ledger:")+id);
       const content=balance?`<span>${text}<br><small data-lookup-balance>확정 기준 · ${esc(balance)}</small></span>`:text;
-      const button=`<button type="button" data-id="${esc(id)}" aria-pressed="${bulk?picks.has(id):id===scope}">${content}</button>`;
+      const outside=bulk&&editing&&!searchIds.has(id)?'<small data-outside-item>현재 검색 결과에 없음</small>':"";
+      const button=`<button type="button" data-id="${esc(id)}" aria-pressed="${bulk?picks.has(id):id===scope}">${content}${outside}</button>`;
       const line=editing?picks.get(id):null;
       const basis=line&&catalogValues(line);
       const before=basis&&rate?.value?fmt(line.reference.price)+"원 → ":"";
