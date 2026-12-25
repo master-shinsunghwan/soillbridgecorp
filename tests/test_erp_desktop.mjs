@@ -27,6 +27,12 @@ import {journalNoteHit} from "../static/erp/desktop.js";
   assert.equal(journalNoteHit(row,"def"),"전표 참고사항 · 전표 DEF");
   assert.equal(journalNoteHit(row,""),"");
   assert.equal(journalNoteHit(row,"다른 품목"),"");
+  assert.equal(journalNoteHit(row,"Z-029 ABC",["Z-029"]),"품목 비고 · 팬 ABC");
+  assert.equal(journalNoteHit(row,"Z-029 ABC DEF",["Z-029","ABC"]),"전표 참고사항 · 전표 DEF");
+  assert.equal(journalNoteHit(row,"Z-029 ABC DEF",["Z-029"]),"품목 비고 · 팬 ABC\n전표 참고사항 · 전표 DEF");
+  assert.equal(journalNoteHit(row,"Z-029 ABC",["A-028"]),"");
+  assert.equal(journalNoteHit(row,"Z-029 ABC",["Z-029","ABC"]),"");
+  console.log("PASS compound journal query shows only the required internal notes");
   console.log("PASS journal only displays internal notes matching the current search");
 }
 import {journalPlanLabel} from "../static/erp/desktop.js";

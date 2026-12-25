@@ -948,21 +948,27 @@ export function reportCategoryFilter(controls,current,draw){
   };
 }
 
+function journalSearchFields(e,products,specs,columns){
+  const product=products.get(e.sku_id);
+  return [...columns(e),e.reference,priorityText(e),proofText(e),e.target,e.party_code,e.balju_order,
+    e.balju_line,appliedPrivateName(e,false),product?.name,product?.code,specs.get(e.sku_id)]
+    .map(value=>String(value??""));
+}
+
 // Evaluate all terms on the same source line before highlighting a grouped voucher.
 export function journalLineMatcher(query,products,specs,columns){
   const match=ledgerMatcher(query,"contains");
-  return e=>{
-    const product=products.get(e.sku_id);
-    return match([...columns(e),e.reference,e.item_note,e.slip_note,priorityText(e),proofText(e),
-      e.target,e.party_code,e.balju_order,e.balju_line,appliedPrivateName(e,false),product?.name,
-      product?.code,specs.get(e.sku_id)].map(value=>String(value??"")));
-  };
+  return e=>match([...journalSearchFields(e,products,specs,columns),e.item_note,e.slip_note]);
 }
 
-export function journalNoteHit(row,query){
+export function journalNoteHit(row,query,fields=[]){
   const q=query.trim().toLowerCase();
-  if(!q||!row)return "";
-  const match=text=>text?.toLowerCase().includes(q);
+  if(!q||!row||!(row.item_note||row.slip_note))return "";
+  const values=fields.map(s=>s.toLowerCase());
+  const needed=q.split(/\s+/).filter(term=>!values.some(value=>value.includes(term)));
+  const has=(text,term)=>text?.toLowerCase().includes(term);
+  if(needed.some(term=>!has(row.item_note,term)&&!has(row.slip_note,term)))return "";
+  const match=text=>has(text,q)||needed.some(term=>has(text,term));
   return [match(row.item_note)&&"품목 비고 · "+row.item_note,match(row.slip_note)&&"전표 참고사항 · "+row.slip_note]
     .filter(Boolean).join("\n");
 }
@@ -4195,6 +4201,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   let rows=[],listRows=[],currentList;
   const hits=new Map();
+  const columns=r=>v.split?splitRow(r,breakdown(r)):journalRow(r);
   const descriptionField=()=>$("dayItems")?.querySelector(".bookDescription select");
   area.onkeydown=e=>{
     if(!journalDescriptionKey(e)||e.target.closest("input,textarea,select,[contenteditable]"))return;
@@ -4300,7 +4307,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const returnKind=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&
       selectedReturn(db.finance.entries,r,voucher);
     const sign=r?.factor===-1?-1n:1n;
-    const noteHit=journalNoteHit(r,v.query);
+    const noteHit=journalNoteHit(r,v.query,r&&v.query?journalSearchFields(r,products,currentSpecs,columns):[]);
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products)}</table>
       ${returnProgress(r,returns.get(r?.id),product?.unit)}
       ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}
@@ -4379,7 +4386,6 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   function display(){
     const q=v.query.trim().toLowerCase();
     const headers=v.split?splitHeaders:tradeHeaders;
-    const columns=r=>v.split?splitRow(r,breakdown(r)):journalRow(r);
     const matchLine=journalLineMatcher(q,products,currentSpecs,columns);
     list.classList.toggle("splitDay",!!v.split);
     $("dayMode").textContent=v.split?"거래보기":"분개보기";
