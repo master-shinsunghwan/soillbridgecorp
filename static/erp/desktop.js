@@ -210,10 +210,18 @@ export function bookSlotOptions(options,raw,cash){
   return found;
 }
 
-function visitBook(target,navigate){
+function visitBook(target,navigate,fromSlot=false){
   if(!target)return;
   $("treeSearch").value="";
   navigate(target.tab,"scope",target.id);
+  if(fromSlot){
+    const book=$("tree").querySelector("button.active[data-task=scope]:not([hidden])");
+    if(book?.dataset.route===target.tab&&book.dataset.value===String(target.id)&&book.getClientRects().length){
+      book.focus({preventScroll:true});
+      book.scrollIntoView({block:"nearest"});
+      return;
+    }
+  }
   $("finScope")?.focus();
 }
 
@@ -306,13 +314,15 @@ export function openBookFavorites(db,navigate){
     const i=Number(button.dataset.slot),target=targets.get(slots[i]);
     if(!target||editing||event.type==="contextmenu")return change(i);
     modal.close();
-    visitBook(target,navigate);
+    visitBook(target,navigate,true);
   }
   grid.onclick=grid.oncontextmenu=activate;
   get("[data-search-books]").onclick=()=>{modal.close();findAcrossBooks(db,navigate);};
   edit.onclick=()=>{editing=!editing;draw();notice("");};
   get("[data-close]").onclick=()=>modal.close();
-  kind.onchange=query.oninput=options;
+  kind.onchange=options;
+  bindSearchInput(query,options);
+  bindLookupSteps(query,list,"button[data-book]",()=>editor.hidden);
   list.onclick=e=>{
     const button=e.target.closest("button[data-book]");
     if(button){chosen=button.dataset.book;selection();}
