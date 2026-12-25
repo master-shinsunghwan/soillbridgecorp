@@ -1067,16 +1067,13 @@ export function quickHistoryRows(entries,actor,from,to,state){
 function historyFavorites(section,rows,actor,onSaved){
   const numbers=cash=>quickFavoriteNumbers(localStorage,actor,cash);
   const assigned=(cash,slots)=>new Map(slots.map(slot=>[localStorage.getItem(favoriteKey(actor,cash,slot)),slot]));
-  const index=new Map();
+  const buttons=[];
   for(const [i,cell] of section.querySelectorAll("tbody tr td:last-child").entries()){
     const {entry:r}=rows[i],cash=!!r.book_id;
     if(!copyableSlip(r,cash))continue;
     const button=document.createElement("button");
     button.type="button";
     button.dataset.historyFavorite="";
-    button.setAttribute("aria-haspopup","dialog");
-    button.setAttribute("aria-label",r.reference+" 즐겨찾기 등록");
-    button.textContent="즐겨찾기";
     cell.append(button);
     const mark=slot=>{
       button.textContent=slot.padStart(2,"0")+"번 등록됨";
@@ -1085,11 +1082,17 @@ function historyFavorites(section,rows,actor,onSaved){
       button.removeAttribute("aria-haspopup");
     };
     const fail=()=>{button.textContent="저장소 확인 필요";button.disabled=true;};
-    try{
-      if(!index.has(cash))index.set(cash,assigned(cash,numbers(cash).slots));
-      const slot=index.get(cash).get(r.id);
-      if(slot){mark(slot);continue;}
-    }catch{fail();continue;}
+    buttons.push({cash,id:r.id,mark,fail,reset:()=>{
+      button.disabled=false;
+      button.textContent="즐겨찾기";
+      button.setAttribute("aria-haspopup","dialog");
+      button.setAttribute("aria-label",r.reference+" 즐겨찾기 등록");
+    }});
+    cell.closest("tr").oncontextmenu=e=>{
+      if(button.disabled||e.defaultPrevented||e.shiftKey||!window.getSelection()?.isCollapsed)return;
+      e.preventDefault();
+      button.click();
+    };
     button.onclick=()=>{
       try{
         const {slots,next}=numbers(cash);
@@ -1107,6 +1110,19 @@ function historyFavorites(section,rows,actor,onSaved){
       }catch{fail();}
     };
   }
+  function refresh(){
+    const index=new Map();
+    for(const {cash,id,mark,reset,fail} of buttons){
+      try{
+        if(!index.has(cash))index.set(cash,assigned(cash,numbers(cash).slots));
+        const slot=index.get(cash).get(id);
+        if(slot)mark(slot);
+        else reset();
+      }catch{fail();}
+    }
+  }
+  refresh();
+  return refresh;
 }
 
 function quickHistory(db,day,onSaved){
@@ -1125,7 +1141,9 @@ function quickHistory(db,day,onSaved){
   </form><section class="quickRows"></section>`;
   const form=modal.querySelector("form"),f=form.elements,section=modal.querySelector("section");
   const print=form.querySelector("[type=submit]");
+  let refreshFavorites;
   function draw(){
+    refreshFavorites=null;
     const from=f.from.value,to=f.to.value;
     print.disabled=true;
     if(!form.checkValidity()||from>to){
@@ -1152,13 +1170,23 @@ function quickHistory(db,day,onSaved){
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
       반입·반출은 감액으로 표시합니다. 취소 건은 원래 금액으로 따로 합산합니다.<br>
       결제도 별도 행으로 표시하므로 매출이나 잔액은 원장에서 확인하세요.</small>`;
-    if(rows.length&&db.permissions.includes("erp_finance_write"))historyFavorites(section,rows,db.actor,onSaved);
+    if(rows.length&&db.permissions.includes("erp_finance_write"))refreshFavorites=historyFavorites(section,rows,db.actor,onSaved);
     print.disabled=!rows.length;
   }
+  const sync=e=>{
+    if(!modal.open||e.storageArea!==localStorage)return;
+    for(const cash of [true,false]){
+      const first=favoriteKey(db.actor,cash,"1");
+      if(!first||e.key!==null&&!e.key.startsWith(first.slice(0,-1)))continue;
+      refreshFavorites?.();
+      onSaved(cash);
+    }
+  };
   form.oninput=draw;
   form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
-  modal.onclose=()=>modal.remove();
+  window.addEventListener("storage",sync);
+  modal.onclose=()=>{window.removeEventListener("storage",sync);modal.remove();};
   document.body.append(modal);
   draw();modal.showModal();
 }
@@ -1211,7 +1239,16 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     switchBook(chosen);
   };
   if(!source)modal.querySelector("[data-quick-report]").onclick=()=>quickHistory(db,day(),book=>{
-    if(book===cash)render();
+    if(book!==cash)return;
+    render();
+    if(!preview)return;
+    try{
+      if(localStorage.getItem(key(preview.slot))!==preview.id){
+        clearPreview();
+        status.textContent="목록이 변경되었습니다. 다시 선택하세요.";
+      }else if(fast)previewAmount();
+      else status.textContent=preview.label;
+    }catch{clearPreview();fail();}
   });
   const buttons=modal.querySelectorAll("[data-quick-kind]");
   bindTradeNumbers(buttons);
