@@ -878,7 +878,25 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
 import {activeClosingPeriods} from "../static/erp/closing.js";
-import {returnBalanceText} from "../static/erp/ledger.js";
+import {returnBalanceText,originalReturns,originalReturnHistory} from "../static/erp/ledger.js";
+{
+  const a={id:"a",kind:"sale",party_id:"p",sku_id:"S",voucher_ref:"V"};
+  const b={...a,id:"b"};
+  const r={...a,id:"r",target_id:"a",kind:"sale_return",state:"posted",reference:"<RET>",trade_date:"2026-12-22",
+    quantity:2,price:1000,tax:200,gross:2200};
+  const data=[a,b,r,{...r,id:"c",reversal_id:"void",reversed_on:"2026-12-24"},{...r,id:"d",state:"draft"},
+    {...r,id:"e",target_id:"b",reference:"NEXT"},{...r,id:"f",state:"discarded"},{...r,id:"g",party_id:"q"},
+    {...r,id:"h",sku_id:"T"},{...r,id:"i",kind:"purchase_return"}];
+  const history=originalReturns(new Map(data.map(row=>[row.id,row])));
+  assert.deepEqual(history.get("a").map(e=>e.state),["확정","취소","초안"]);
+  const html=originalReturnHistory(history.get("a"));
+  assert.match(html,/&lt;RET&gt;.*취소 2026-12-24/);
+  assert.match(html,/수량 2 · 단가 1,000원 · 세액 200원 · 합계 2,200원/);
+  assert.doesNotMatch(html,/NEXT|<RET>/);
+  assert.match(originalReturnHistory(history.get("b")),/NEXT/);
+  assert.equal(originalReturnHistory(history.get("unknown")),"");
+  console.log("PASS original return history isolates same-product voucher lines, void dates and draft status");
+}
 // Returnable amounts exclude posted and pending units regardless of the unpaid balance.
 {
   const original={kind:"sale",quantity:5,price:100,tax:7,remaining:0};

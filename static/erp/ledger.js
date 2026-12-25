@@ -773,6 +773,31 @@ export function originalOptions(options,entries,order){
   }).map(r=>r.option);
 }
 
+// Keep canceled documents searchable without counting them against remaining units.
+export function originalReturns(entries){
+  const byLine=new Map();
+  for(const row of entries.values()){
+    if(!["sale_return","purchase_return"].includes(row.kind)||!["draft","posted"].includes(row.state))continue;
+    const sale=entries.get(row.target_id);
+    if(!sale?.party_id||row.kind!==sale.kind+"_return"||row.party_id!==sale.party_id||row.sku_id!==sale.sku_id)continue;
+    const state=row.reversal_id?"취소":row.state==="draft"?"초안":"확정";
+    if(!byLine.has(row.target_id))byLine.set(row.target_id,[]);
+    byLine.get(row.target_id).push({row,state});
+  }
+  return byLine;
+}
+
+export function originalReturnHistory(records){
+  if(!records?.length)return "";
+  const title=records[0].row.kind==="sale_return"?"반입":"반출";
+  return `<details class="priceNote slipNote" data-original-returns style="overflow-wrap:anywhere">
+    <summary>선택 행 ${title} 내역 · ${records.length}건 (취소 포함)</summary>
+    <div>확정과 초안만 잔여 수량에서 뺍니다.</div>
+    ${records.map(({row,state})=>`<p>${esc(row.trade_date)} · ${esc(row.reference)} · <strong>${esc(state)}${row.reversal_id&&row.reversed_on?" "+esc(row.reversed_on):""}</strong><br>
+      수량 ${money(row.quantity)} · 단가 ${money(row.price)}원 · 세액 ${money(row.tax)}원 · 합계 ${money(row.gross)}원</p>`).join("")}
+  </details>`;
+}
+
 export function originalNotes(row){
   if(!row?.slip_note&&!row?.item_note)return "";
   return `<details class="priceNote slipNote" data-original-notes>
@@ -7540,6 +7565,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     };
     const room=e=>e.movement_id?"원전표 잔여 "+money(returnRoom(e))+" · 회수분 중 반입 가능 "+
       money(Math.min(returnRoom(e),recovery().available(e.movement_id))):"잔여 "+money(returnRoom(e));
+    const returns=originalReturns(entries);
     const scheduleFor=e=>originalSchedule(e,plans.get(e.id),pendingByTarget.get(e.id));
     const candidates=originals.map(e=>{
       const label=[e.trade_date,voucherNumber(e),e.party,e.party_code,products.get(e.sku_id)||e.memo,
@@ -7549,6 +7575,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const left=returnRoom(e);
       const quantities={원수량:e.quantity,잔여:left,가능:e.movement_id?Math.min(left,recovery().available(e.movement_id)):left};
       return {option:[e.id,label],quantities,search:[label,e.reference,e.memo,e.slip_note,e.item_note,...scheduleFor(e).terms,
+        ...(returns.get(e.id)||[]).map(({row})=>row.reference),
         ...originalAmountTerms(e.price,e.gross,balance?.total)],available:eligible(e)};
     });
     showOriginals({op:"pickOriginal",quickDay},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
@@ -7580,9 +7607,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         account.textContent=scheduleFor(current).text;
         info.append(account);
       }
-    },selected?.id);
+    },selected?.id,returns);
   }
-  function showOriginals(request,title,update,initialId){
+  function showOriginals(request,title,update,initialId,returns){
     payload=request;
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색<input type="search" name="lookup" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
@@ -7590,7 +7617,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       '전표 참고사항·품목 비고·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
-      (request.op==="pickOriginal"?" 수량 검색 예시　원수량:6 잔여:4 가능:2 (회수분 반영)":
+      (request.op==="pickOriginal"?" 취소를 포함한 반품 전표번호도 검색됩니다. 수량 검색 예시　원수량:6 잔여:4 가능:2 (회수분 반영)":
         " 금액 검색 예시　합계:12000 미결:9000 초안:1000 가능:8000")+'</small>'+
       '<label>검색순서<select name="originalOrder">'+opts(originalOrders,"default")+'</select></label>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p><div id="originalNotes"></div>'+
@@ -7600,7 +7627,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     function render(id){
       update(f,info,id);
       const original=entries.get(f.original.value);
-      if(history.dataset.reviewHistory!==original?.id)$("originalNotes").innerHTML=originalNotes(original);
+      if(history.dataset.reviewHistory!==original?.id)$("originalNotes").innerHTML=
+        originalNotes(original)+originalReturnHistory(returns?.get(original?.id));
       history.hidden=history.disabled=!original;
       history.dataset.reviewHistory=original?.id||"";
     }
