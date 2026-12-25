@@ -5929,13 +5929,16 @@ export function bookLookupKey(e,{empty,prompt,asked,payment,typed}){
   // Let the next Tab pass after a cancelled lookup instead of trapping focus.
   if(e.key==="Tab"&&prompt&&!asked)return "search";
 }
-export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false){
+export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false,hasRecentPrice=false){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
   if(directEntry&&e.key==="Escape"&&!e.ctrlKey&&!e.altKey)return e.shiftKey&&!e.repeat?"closeEntry":"keepEntry";
   if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&(e.code==="KeyM"||e.key?.toLowerCase()==="m"))return "due";
   if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return directEntry&&emptyBook?"pickBook":"pickItem";
-  if(e.key==="F8"&&directEntry&&!emptyBook&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&
-      ["sku","qty","price","tax"].includes(e.target?.name))return "itemHistory";
+  if(e.key==="F8"&&directEntry&&!emptyBook&&!e.ctrlKey&&!e.altKey&&
+      ["sku","qty","price","tax"].includes(e.target?.name)){
+    if(!e.shiftKey)return "itemHistory";
+    if(hasRecentPrice)return "recentPrice";
+  }
   if(e.key==="F12"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey){
     if(e.target?.type==="date")return "calendar";
     // Dedicated lookup fields handle F12 first. Other inputs need a ledger before item entry.
@@ -9659,6 +9662,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             const recent=document.createElement("button");
             recent.type="button";
             recent.textContent="최근 수량·단가";
+            recent.id="lookupRecentPrice";
+            recent.setAttribute("aria-haspopup","dialog");
+            recent.setAttribute("aria-keyshortcuts","Shift+F8");
+            recent.title="품목·수량·단가·세액 칸에서 Shift+F8로 조회";
             recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope),products.get(scope.sku_id),
               form,db.actor,rememberTerms,Boolean(hint),returned);
             info.append(recent);
@@ -9957,8 +9964,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const book=form.elements.book||form.elements.party;
     const pickerClose=e.key==="Escape"&&e.shiftKey&&["pickOriginal","pickSettlement"].includes(payload?.op);
     const canAppend=!!(batch&&form.elements.sku.value&&!$("bulkManualItems").hidden);
-    const action=slipShortcut(e,protectEntry||pickerClose,book&&!book.disabled&&!book.value,canAppend);
+    const recent=e.key==="F8"&&e.shiftKey&&form.querySelector("#priceInfo:not([hidden]) #lookupRecentPrice");
+    const action=slipShortcut(e,protectEntry||pickerClose,book&&!book.disabled&&!book.value,canAppend,!!recent);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
+    if(action==="recentPrice"){
+      e.preventDefault();
+      if(!writing&&!e.repeat)recent.click();
+      return;
+    }
     if(action==="itemHistory"){
       const history=$("voucherItemHistory");
       if(!history||history.hidden)return;

@@ -1611,6 +1611,11 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
   for(const name of ["sku","qty","price","tax"]){
     const key={key:"F8",target:{name}};
     assert.equal(slipShortcut(key,true),"itemHistory");
+    const lookup={...key,shiftKey:true};
+    assert.equal(slipShortcut(lookup,true,false,false,true),"recentPrice");
+    assert.equal(slipShortcut(lookup,true,true,false,true),undefined);
+    for(const flag of ["ctrlKey","altKey","metaKey","isComposing","defaultPrevented"])
+      assert.equal(slipShortcut({...lookup,[flag]:true},true,false,false,true),undefined);
     assert.equal(slipShortcut(key,true,true),undefined);
     assert.equal(slipShortcut(key,false),undefined);
     for(const flag of ["ctrlKey","altKey","shiftKey","metaKey","isComposing","defaultPrevented"])
