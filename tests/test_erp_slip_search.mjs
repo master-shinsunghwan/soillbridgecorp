@@ -420,7 +420,18 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS individual receipts and payments review the amount before saving");
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
-import {changedTaxBasis} from "../static/erp/ledger.js";
+import {changedTaxBasis,manualTaxBasis} from "../static/erp/ledger.js";
+{
+  const fields={party:"P",sku:"A",kind:"purchase",costType:"",qty:"2",price:"500",tax:"0"};
+  const basis=patch=>manualTaxBasis(Object.fromEntries(Object.entries({...fields,...patch}).map(([k,value])=>[k,{value}])));
+  assert.equal(changedTaxBasis({...fields,taxBasis:basis(),qty:"3"}),true);
+  assert.equal(changedTaxBasis({...fields,taxBasis:basis(),price:"600"}),true);
+  assert.equal(changedTaxBasis({...fields,taxBasis:basis()}),false);
+  assert.equal(basis({kind:"sale",tax:"100"}).tax,"100");
+  for(const patch of [{tax:""},{price:"0"},{qty:""},{sku:""},{party:""},{costType:"fee"},{kind:"sale_return"}])
+    assert.equal(basis(patch),null);
+  console.log("PASS explicit manual VAT basis for completed trade quantities and prices only");
+}
 import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
 {
   assert.equal(descriptionSearchTerm(" ? ",true,true,false),"?");

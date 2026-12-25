@@ -3519,6 +3519,13 @@ export function changedTaxBasis({taxBasis,qty,price,tax}){
   return !!taxBasis&&taxBasis.tax===tax&&(taxBasis.qty!==qty||taxBasis.price!==price);
 }
 
+export function manualTaxBasis(f){
+  const qty=f.qty.value,price=f.price.value,tax=f.tax.value;
+  if(!f.party.value||!f.sku.value||f.costType.value||!trades.includes(f.kind.value)||
+      !/^\d+$/.test(qty)||!Number(qty)||!/^\d+$/.test(price)||!Number(price)||!/^\d+$/.test(tax))return null;
+  return {scope:taxScope(f),qty,price,tax,method:"직접 입력"};
+}
+
 function taxScope(f,sku=f.sku.value){
   return JSON.stringify([f.party.value,f.kind.value,sku,f.costType.value]);
 }
@@ -9401,11 +9408,26 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const calculate=$("calculateAmounts");
     if(calculate){
       calculate.onclick=()=>openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value));
-      form.elements.tax.addEventListener("input",()=>{terms.taxBasis=null;});
+      form.elements.tax.addEventListener("input",()=>{terms.taxBasis=manualTaxBasis(form.elements);});
       terms.taxHint=document.createElement("p");
       terms.taxHint.className="baljuWarning";
       terms.taxHint.dataset.taxReview="";
       terms.taxHint.setAttribute("role","status");
+      terms.taxMessage=document.createElement("span");
+      const keep=terms.keepTax=document.createElement("button");
+      keep.type="button";
+      keep.dataset.keepTax="";
+      keep.textContent="현재 세액 유지";
+      keep.onclick=()=>{
+        if(writing||terms.taxHint.hidden)return;
+        const f=form.elements,next=manualTaxBasis(f);
+        if(next&&[f.qty,f.price,f.tax].every(field=>field.reportValidity())){
+          terms.taxBasis={...next,method:"세액 유지 확인"};
+          form.oninput();
+          f.tax.focus();
+        }else if(!next)f.tax.focus();
+      };
+      terms.taxHint.append(terms.taxMessage," ",keep);
       calculate.closest(".lineAmounts").after(terms.taxHint);
     }
     const zeroTax=$("zeroQuickTax");
@@ -9413,6 +9435,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const tax=form.elements.tax;
       if(writing||zeroTax.hidden||tax.disabled||tax.value||tax.validity.badInput)return;
       tax.value="0";
+      terms.taxBasis=manualTaxBasis(form.elements);
       form.oninput();
       tax.focus();
     };
@@ -9839,7 +9862,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const changed=changedTaxBasis({taxBasis:terms.taxBasis,qty:f.qty.value,price:f.price.value,tax:f.tax.value});
         terms.taxHint.hidden=!changed;
         const warning=changed?`세액 ${money(basis.tax)}원은 이전 수량 ${money(basis.qty)} × 단가 ${money(basis.price)}원 기준입니다 (${basis.method}). 세액을 다시 계산하거나 직접 입력하세요.`:"";
-        if(terms.taxHint.textContent!==warning)terms.taxHint.textContent=warning;
+        terms.keepTax.hidden=!changed||!manualTaxBasis(f);
+        if(terms.taxMessage.textContent!==warning)terms.taxMessage.textContent=warning;
       }
       batch?.update();
       const totalsReady=checkTotal?.()!==false;
