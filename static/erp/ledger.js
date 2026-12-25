@@ -1,4 +1,4 @@
-import {returnAllocations,returnProgress,slipSearch,currentProductSpecs} from "./desktop.js";
+import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderStatus,saleOrderRows} from "./stock.js";
@@ -8249,7 +8249,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       const kindOptions=quickChoices.length?quickChoices.map(k=>[k,tradeNumber(k)+". "+kinds[k]]):
         choices.map(k=>[k,kinds[k]]);
-      const kindField='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select></label>';
+      const accountHint=direct&&needsBook&&op==="add"?
+        '<small data-cash-account aria-live="polite"></small>':"";
+      const kindField='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select>'+accountHint+'</label>';
       const dateInput=direct||quickPayment||copyDate||shipment||recoveries.length?
         '<div class="slipDateEntry"><button type="button" data-date-digits aria-label="거래일 숫자 입력" aria-haspopup="dialog" title="거래일 숫자 입력">숫자</button>'+date+'</div>':date;
       html=dateInput+(bookFirst?"":kindField);
@@ -8795,8 +8797,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const pad=$("pricePad");
     if(pad)pad.onclick=()=>openPriceCalculator(form);
     const repeatCash=form.querySelector("[data-repeat-cash]");
+    const cashAccount=form.querySelector("[data-cash-account]");
     form.oninput=()=>{
       if(!draft)return updatePeriod?.();
+      if(cashAccount){
+        const label="계정과목 · "+journalAccount(form.elements.kind.value)+" (자동)";
+        if(cashAccount.textContent!==label)cashAccount.textContent=label;
+      }
       if(carried){
         const f=form.elements;
         if(f.date.value!==lastDay)carried=false;

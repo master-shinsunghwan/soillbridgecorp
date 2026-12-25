@@ -770,13 +770,17 @@ export function listMemo(r){
   return {...r,memo:r.displayLines.map((line,i)=>(i+1)+". "+line.memo).join("\n")};
 }
 
+export function journalAccount(kind){
+  return accounts[kind];
+}
+
 export function journalRow(r){
   const factor=r.factor===-1?-1:1;
   const amount=BigInt(r.gross)*BigInt(factor)*BigInt(r.kind.endsWith("_return")?-1:1);
   const incoming=["purchase","sale_return","receipt","income","purchase_refund"].includes(r.kind);
   if(r.kind.endsWith("_credit"))return [r.effective_on,r.party,(factor<0?"취소 ":"")+kinds[r.kind],
-    accounts[r.kind],r.memo,fmt(amount)+"원 · 장부 차감","","",r.reference];
-  return [r.effective_on,r.party||r.book,(factor<0?"취소 ":"")+kinds[r.kind],accounts[r.kind],r.memo,
+    journalAccount(r.kind),r.memo,fmt(amount)+"원 · 장부 차감","","",r.reference];
+  return [r.effective_on,r.party||r.book,(factor<0?"취소 ":"")+kinds[r.kind],journalAccount(r.kind),r.memo,
     r.party&&r.book?r.book:r.reason||r.balju_order||"",incoming?fmt(amount):"",incoming?"":fmt(amount),voucherNumber(r)];
 }
 
