@@ -6181,9 +6181,9 @@ export function recentLineSource(line,entries,kind,party,day){
     (source.trade_date>day?" · 거래일 확인":"");
 }
 
-function showVoucherHistory(db,fields,product){
-  const voucherParty=db.parties.find(p=>p.id===fields.party.value);
-  slipSearch(db,null,product.code,null,null,{fromVoucher:true,voucherParty,side:fields.kind.value},product);
+function showVoucherHistory(db,partyId,side,product){
+  const voucherParty=db.parties.find(p=>p.id===partyId);
+  slipSearch(db,null,product.code,null,null,{fromVoucher:true,voucherParty,side},product);
 }
 
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
@@ -6208,7 +6208,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
   const find=$("findItem"),findTitle=find?.title;
   function inspectLine(button){
     const product=catalog?.get(lines[Number(button.dataset.lineHistory)]?.sku);
-    if(product)showVoucherHistory(db,f,product);
+    if(product)showVoucherHistory(db,f.party.value,f.kind.value,product);
   }
   list.onkeydown=e=>{
     if(e.key==="F8"&&plainEntryKey(e,true)){
@@ -7658,8 +7658,23 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         " 금액 검색 예시　합계:12000 미결:9000 초안:1000 가능:8000")+'</small>'+
       '<label>검색순서<select name="originalOrder">'+opts(originalOrders,"default")+'</select></label>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p><div id="originalNotes"></div>'+
-      '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>';
+      '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>'+
+      (request.op==="pickOriginal"?' <button type="button" id="originalProductHistory" aria-haspopup="dialog" aria-keyshortcuts="F8" hidden>품목 거래내역 (F8)</button>':"");
     const f=form.elements,info=$("originalInfo"),history=$("originalHistory");
+    const productHistory=$("originalProductHistory");
+    if(productHistory){
+      productHistory.onclick=()=>{
+        const original=entries.get(f.original.value);
+        if(!original?.sku_id||writing||!dialog.open||productHistory.hidden)return;
+        const product=db.finance.products.find(p=>p.id===original.sku_id);
+        if(product)showVoucherHistory(db,original.party_id,original.kind,product);
+      };
+      f.original.onkeydown=e=>{
+        if(e.key!=="F8"||!plainEntryKey(e,true)||productHistory.hidden)return;
+        e.preventDefault();
+        if(!e.repeat)productHistory.click();
+      };
+    }
     form.oninput=null;
     function render(id){
       update(f,info,id);
@@ -7667,6 +7682,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(history.dataset.reviewHistory!==original?.id)$("originalNotes").innerHTML=
         originalNotes(original)+originalReturnHistory(returns?.get(original?.id));
       history.hidden=history.disabled=!original;
+      if(productHistory)productHistory.hidden=!products.has(original?.sku_id);
       history.dataset.reviewHistory=original?.id||"";
     }
     // Only preselect the ledger row when opening, never after clearing or filtering it out.
@@ -8618,7 +8634,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const sku=form.elements.sku;
       if(writing||!dialog.open||itemHistory.hidden||sku.disabled||!sku.value)return;
       const product=db.finance.products.find(p=>p.id===sku.value);
-      if(product)showVoucherHistory(db,form.elements,product);
+      if(product)showVoucherHistory(db,form.elements.party.value,form.elements.kind.value,product);
     };
     const issued=$("lookupSaleStatements");
     const purchases=$("lookupPurchaseLinks");
