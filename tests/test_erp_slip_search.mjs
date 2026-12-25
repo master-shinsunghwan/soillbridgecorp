@@ -237,6 +237,15 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
+import {quickHistoryItem} from "../static/erp/ledger.js";
+{
+  const entry={kind:"purchase",sku_id:"sku",quantity:3,price:2200},item={code:"A",name:"팬",unit:"개",purchase_price:9999};
+  assert.equal(quickHistoryItem(entry,item),"A · 팬 · 수량 3개 · 단가 2,200원");
+  assert.match(quickHistoryItem({...entry,kind:"sale_return"},item),/수량 -3개/);
+  assert.equal(quickHistoryItem({...entry,kind:"income"},item),"");
+  assert.equal(quickHistoryItem({...entry,sku_id:null},item),"");
+  console.log("PASS quick history uses recorded price and signed quantity");
+}
 import {returnDecisionChanged} from "../static/erp/ledger.js";
 for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,mode),true);

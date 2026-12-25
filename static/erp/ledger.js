@@ -1174,6 +1174,13 @@ function historyFavorites(section,rows,actor,onSaved){
   return refresh;
 }
 
+export function quickHistoryItem(row,product){
+  if(!row.sku_id||!["sale","purchase","sale_return","purchase_return"].includes(row.kind))return "";
+  const name=product?[product.code,product.name].filter(Boolean).join(" · "):"품목 정보 없음";
+  const sign=row.kind.endsWith("_return")?"-":"";
+  return name+" · 수량 "+sign+money(row.quantity)+(product?.unit||"")+" · 단가 "+money(row.price)+"원";
+}
+
 function quickHistory(db,day,onSaved){
   if($("tradePreview"))return;
   const modal=document.createElement("dialog"),today=kstDate();
@@ -1182,10 +1189,12 @@ function quickHistory(db,day,onSaved){
   modal.setAttribute("aria-label","빠른전표 발행내역");
   const labels={draft:"초안",posted:"확정",reversed:"취소"};
   const columns=["날짜","장부명","구분","전표번호","적요","금액","세액","합계","결제장부","상태"];
+  const products=new Map(db.finance.products.map(p=>[p.id,p]));
   modal.innerHTML=`<form class="buttons">
     <label>시작일<input type="date" name="from" value="${day}" max="${today}" required></label>
     <label>종료일<input type="date" name="to" value="${day}" max="${today}" required></label>
     <label>상태<select name="state"><option value="">전체</option>${opts(Object.entries(labels))}</select></label>
+    <button type="button" data-history-today title="상태를 유지하고 거래일을 오늘로 설정">오늘 거래</button>
     <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button>
   </form><section class="quickRows"></section>`;
   const form=modal.querySelector("form"),f=form.elements,section=modal.querySelector("section");
@@ -1219,6 +1228,14 @@ function quickHistory(db,day,onSaved){
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
       반입·반출은 감액으로 표시합니다. 취소 건은 원래 금액으로 따로 합산합니다.<br>
       결제도 별도 행으로 표시하므로 매출이나 잔액은 원장에서 확인하세요.</small>`;
+    for(const [i,cell] of section.querySelectorAll("tbody tr td:nth-child(5)").entries()){
+      const r=rows[i].entry,item=quickHistoryItem(r,products.get(r.sku_id));
+      if(!item)continue;
+      const detail=document.createElement("small");
+      detail.dataset.historyItem="";
+      detail.textContent=item;
+      cell.append(detail);
+    }
     if(rows.length&&db.permissions.includes("erp_finance_write"))refreshFavorites=historyFavorites(section,rows,db.actor,onSaved);
     print.disabled=!rows.length;
   }
@@ -1232,6 +1249,10 @@ function quickHistory(db,day,onSaved){
     }
   };
   form.oninput=draw;
+  form.querySelector("[data-history-today]").onclick=()=>{
+    f.from.value=f.to.value=f.from.max=f.to.max=kstDate();
+    draw();
+  };
   form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
   window.addEventListener("storage",sync);

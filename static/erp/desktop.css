@@ -1883,6 +1883,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #tradePreview.quickHistory :is(input,select){min-width:0;max-width:100%}
 #tradePreview.quickHistory label{white-space:nowrap}
 #tradePreview.quickHistory input[type=date]{width:auto}
+#tradePreview.quickHistory [data-history-item]{display:block;color:var(--muted);margin-top:4px}
 #tradePreview.quickHistory .printSum{break-inside:avoid;word-break:keep-all}
 #tradePreview.quickHistory [data-history-favorite]{display:block;min-height:32px;margin:4px auto 0;color:var(--green);background:var(--selected);border-color:var(--outline)}
 #tradePreview.journalPrint .journalCompact .journalBalances{border-top:1px solid var(--control);padding-top:10px;margin-top:12px;line-height:1.7}
@@ -1893,7 +1894,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.journalPrint .buttons{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:7px;padding:8px;position:static}
  #tradePreview.journalPrint label{display:block;min-width:0;font-size:13px}
  #tradePreview.quickHistory input[type=date]{display:block;width:100%}
- #tradePreview.quickHistory .buttons label:nth-child(3){grid-column:1/-1}
+ #tradePreview.quickHistory .quickRows td:nth-child(5){grid-column:1/-1;background:var(--soft)}
  #tradePreview.journalPrint select{display:block;width:100%;max-width:none;min-width:0}
  #tradePreview.journalPrint section{padding:8px}
  #tradePreview.journalPrint :is(table,tbody){display:block;min-width:0}
@@ -1907,7 +1908,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.journalPrint .journalCompact td:nth-child(5){grid-column:1/-1;background:var(--soft)}
 }
 @media print{
- #tradePreview.quickHistory [data-history-favorite]{display:none}
+ #tradePreview.quickHistory :is([data-history-favorite],[data-history-item]){display:none}
  #dayList input[type=checkbox]{display:none}
  #tradePreview.journalPrint section+section{break-before:page;border:none}
  #tradePreview.journalPrint .printSum{color:black}
