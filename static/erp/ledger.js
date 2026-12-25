@@ -8610,6 +8610,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       $("notice").classList.remove("success");return;
     }
     let recoveries=[],previousRecovery;
+    const recoveryOptions=selected=>opts(recoveries.map((m,i)=>[
+      m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free+
+        (recoveries.length>1?" · 등록 "+historyTime(m.created_at):"")
+    ]),selected);
     if(op==="credit"&&returnRoom(r)<=0){
       $("notice").classList.remove("success");
       $("notice").textContent="반품 초안과 확정 내역을 제외하면 남은 수량이 없습니다.";
@@ -8661,10 +8665,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         periodReviewFields;
       if(connected){
         Object.assign(payload,{target:r.id,party:r.party_id});
-        if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+opts(recoveries.map((m,i)=>
-          [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free+
-            (recoveries.length>1?" · 등록 "+historyTime(m.created_at):"")]),recoveries[0].action_id)+'</select></label>';
-        html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 ${money(r.remaining)}원</p>`;
+        if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+
+          recoveryOptions(recoveries[0].action_id)+'</select></label>';
+        html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 <span data-original-balance>${money(r.remaining)}원</span></p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
         if(currentSpecs.has(r.sku_id))html+=`<p class="priceNote" data-current-spec>${esc(currentSpecs.get(r.sku_id))}</p>`;
         html+=originalNotes(r);
@@ -8890,7 +8893,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       };
       syncSettlement();
     }
-    let used,returnWarning="",returnPlans=db.finance.plans;
+    let used,returnWarning="",returnPlans=db.finance.plans,refreshRecovery;
     if(op==="credit"){
       const f=form.elements;
       f.price.readOnly=true;
@@ -8943,7 +8946,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(balance)note.dataset.returnBalance="";
       note.textContent=balance||"원전표 잔여 "+money(left)+" · 잔여 세액 "+money(r.tax-(used?.tax||0))+"원";
       f.qty.closest("label").after(note);
-      if(!r.movement_id){
+      {
         const reload=document.createElement("button");
         reload.type="button";
         reload.textContent="반품 잔여 다시 조회";
@@ -8952,6 +8955,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         reload.onclick=async()=>{
           if(writing||reload.disabled)return;
           reload.disabled=true;
+          if(f.movement)f.movement.disabled=true;
           returnWarning="반품 잔여를 확인하고 있습니다.";
           note.textContent=returnWarning;
           form.oninput();
@@ -8964,11 +8968,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
                 !["kind","party_id","sku_id","trade_date","quantity","price","tax","movement_id"].every(k=>entry[k]===r[k]))
               throw Error("원전표 또는 권한이 변경되었습니다. 원전표를 다시 선택하세요.");
             r=entry;
+            form.querySelector("[data-original-balance]").textContent=money(r.remaining)+"원";
             returnPlans=fresh.finance.plans;
             used=returnAllocations(fresh.finance.entries).get(r.id);
             const available=r.quantity-(used?.quantity||0);
             f.qty.max=String(Math.max(0,available));
             returnWarning=available>0?"":"반품 가능한 잔여 수량이 없습니다.";
+            if(refreshRecovery&&!refreshRecovery(fresh)){
+              returnWarning="선택한 회수 건의 잔여를 확인할 수 없습니다. 다시 조회하거나 원전표를 다시 선택하세요.";
+            }
             note.toggleAttribute("data-return-pending",!!used?.pending);
             note.toggleAttribute("data-return-balance",!!used?.quantity);
             note.textContent=returnWarning||returnBalanceText(r,used)||
@@ -8980,6 +8988,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           }finally{
             if(dialog.open&&reload.isConnected){
               reload.disabled=false;
+              if(f.movement)f.movement.disabled=!!returnWarning;
               form.oninput();
             }
           }
@@ -9045,7 +9054,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       form.elements.price.readOnly=true;
       form.elements.price.tabIndex=-1;
       const f=form.elements;
-      const remaining=returnRoom(r);
       const detail=document.createElement("p");
       detail.style.overflowWrap="anywhere";
       f.movement.closest("label").after(detail);
@@ -9054,15 +9062,32 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       projected.dataset.recoveryRemainder="";
       projected.setAttribute("role","status");
       f.qty.closest("label").after(status,projected);
-      const limitRecovery=m=>{
+      const limitRecovery=(m,retain=false)=>{
+        const remaining=r.quantity-(used?.quantity||0);
         f.qty.max=Math.min(remaining,m.free);
-        f.qty.value=f.qty.max;
+        if(!retain)f.qty.value=f.qty.max;
         f.date.min=r.trade_date>m.moved_on?r.trade_date:m.moved_on;
         const position=recoveries.length>1?"회수 "+(recoveries.indexOf(m)+1)+"/"+recoveries.length+" · ":"";
         detail.textContent=position+"주문행 "+m.line_ref+" · 회수일 "+m.moved_on+
           " · 회수량 "+money(m.quantity)+" · 등록 "+historyTime(m.created_at)+" (한국)";
         status.textContent="원매출 잔여 "+remaining+" · 회수 잔여 "+m.free+" · 입력 가능 "+f.qty.max;
-        f.qty.oninput();
+        if(!retain)f.qty.oninput();
+      };
+      refreshRecovery=fresh=>{
+        const selected=f.movement.value;
+        const prior=recoveries.find(m=>m.action_id===selected);
+        const choices=recoveryIndex(fresh.fulfilment,fresh.finance.entries).choices(r.movement_id,recoveryId);
+        const match=choices.find(m=>m.action_id===selected);
+        if(!prior||!match||!["line_ref","party_id","sku_id","reservation_id","moved_on","quantity"].every(k=>prior[k]===match[k])){
+          f.qty.max="0";
+          status.textContent="선택한 회수 건 재확인 필요";
+          f.movement.replaceChildren(new Option("선택 회수 건 · 확인 필요",selected));
+          return false;
+        }
+        recoveries=choices;
+        f.movement.innerHTML=recoveryOptions(selected);
+        limitRecovery(match,true);
+        return true;
       };
       limitRecovery(recoveries[0]);
       form.elements.movement.onchange=()=>{
@@ -9636,7 +9661,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const valid=!warning&&!issue;
         if(recoveries.length){
           const projected=form.querySelector("[data-recovery-remainder]");
-          const text=valid?recoveryRemainder(recoveries,form.elements.movement.value,returnRoom(r),qty.value):"";
+          const text=valid?recoveryRemainder(recoveries,form.elements.movement.value,r.quantity-(used?.quantity||0),qty.value):"";
           projected.hidden=!text;
           if(projected.textContent!==text)projected.textContent=text;
         }
