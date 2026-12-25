@@ -1456,6 +1456,13 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
       <button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
   const day=source?null:bindQuickDate(modal.querySelector(".quickDate"),date);
+  if(day&&date&&day()!==date){
+    const warning=document.createElement("p");
+    warning.setAttribute("role","alert");
+    warning.textContent="조회일 "+date+"은 빠른전표입력 범위 밖입니다. 거래일이 오늘로 설정되었습니다. 조회일로 입력하려면 일반 거래 입력을 이용하세요.";
+    modal.querySelector(".quickDate").before(warning);
+    modal.querySelector(".quickDate").addEventListener("change",()=>warning.remove(),{once:true});
+  }
   const changeBook=modal.querySelector("[data-quick-switch]");
   if(changeBook)changeBook.onclick=()=>{
     const chosen=day();
@@ -7938,7 +7945,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }:null;
       return quickTrade(db,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
         (row,quickDay,fastEntry)=>openForm("copySlip",{favorite:row,quickDay,fastEntry}),
-        (kind,quickDay)=>openForm(kind,{quickDay}),products,{switchBook,date:quickDay,
+        (kind,quickDay)=>openForm(kind,{quickDay}),products,{switchBook,date:quickDay||view.journalDay,
           partyId:view.journalEntry?null:view.scope});
     }
     if(op==="useCredit")return useCredit(selected);
