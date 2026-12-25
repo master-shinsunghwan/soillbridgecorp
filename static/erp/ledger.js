@@ -4936,6 +4936,7 @@ export function bookLookupKey(e,{empty,prompt,asked,payment}){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.shiftKey||e.metaKey||e.getModifierState?.("AltGraph"))return;
   if(e.ctrlKey)return e.code==="KeyZ"||e.key?.toLowerCase()==="z"?"favorites":undefined;
   if(e.key==="F12")return "search";
+  if(e.target?.name==="planBook"&&payment&&/^[0-9a-zA-Z가-힣]$/.test(e.key))return "typeSearch";
   if(!empty)return;
   if(e.key==="Enter"&&(prompt||payment))return "search";
   // Let the next Tab pass after a cancelled lookup instead of trapping focus.
@@ -5743,7 +5744,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     label.before(wrapper);
     wrapper.append(label,button);
     let asked=false;
-    const lookup=(favoritesOnly=false)=>{
+    const lookup=(favoritesOnly=false,initialQuery="")=>{
       if(!field.isConnected||!dialog.open||writing||field.disabled)return;
       if(field.name==="planBook"&&!form.elements.party.value){
         form.elements.party.focus();
@@ -5764,14 +5765,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         field.value=id;
         field.dispatchEvent(new Event("input",{bubbles:true}));
         field.dispatchEvent(new Event("change",{bubbles:true}));
-      },null,field,null,{favoritesOnly});
+      },null,field,null,{favoritesOnly,initialQuery});
     };
     button.onclick=()=>lookup();
     field.onkeydown=e=>{
       const action=bookLookupKey(e,{empty:!field.value,prompt,asked,payment:cash&&form.elements.paymentMethod});
       if(!action)return;
       e.preventDefault();
-      if(!e.repeat)lookup(action==="favorites");
+      if(!e.repeat)lookup(action==="favorites",action==="typeSearch"?e.key:"");
     };
     field.oninvalid=e=>{
       if(!field.validity.valueMissing||form.querySelector(":invalid")!==field)return;
@@ -6754,7 +6755,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           "해당 결제방법으로 선택할 수 있는 장부가 없습니다. 결제방법과 입출금 장부를 확인하세요.";
         return;
       }
-      hint.textContent=planning?"빈 장부에서 Enter 또는 F12로 찾기 · 선택 후 Enter로 전표번호 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
+      hint.textContent=planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · 빈칸에서 Enter로 찾기 · 선택 후 Enter로 전표번호 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
         "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
     };
   }

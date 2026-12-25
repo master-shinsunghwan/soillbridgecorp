@@ -977,6 +977,12 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
 }
 {
   const lookup=(key,state={},extra={})=>bookLookupKey({key,...extra},{empty:true,prompt:true,...state});
+  const plan={target:{name:"planBook"}};
+  assert.equal(lookup("1",{payment:true},plan),"typeSearch");
+  assert.equal(lookup("b",{payment:true,empty:false},plan),"typeSearch");
+  assert.equal(lookup("1",{payment:true},{...plan,isComposing:true}),undefined);
+  assert.equal(lookup("b",{payment:true},{...plan,ctrlKey:true}),undefined);
+  assert.equal(lookup("1",{payment:true},{target:{name:"book"}}),undefined);
   assert.equal(lookup("Tab"),"search");
   assert.equal(lookup("Tab",{asked:true}),undefined);
   assert.equal(lookup("Enter",{asked:true}),"search");
