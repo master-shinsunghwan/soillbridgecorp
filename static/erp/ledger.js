@@ -2351,6 +2351,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   const printBook=filter.querySelector("[data-print-private]");
   const list=modal.querySelector("section"),create=modal.querySelector("[data-new]");
   const chosen=new Map();
+  let selectionSummary="";
   let chosenOnly=false,review,apply,retry;
   if(multi){
     modal.classList.add("privateBatch");
@@ -2380,7 +2381,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     filter.querySelector("[data-close]").before(all);
     const showAll=query=>{
       if(!modal.open)return;
-      if(chosen.size&&!confirm("전용품목 "+chosen.size+"개 선택을 해제하고 전체 품목으로 이동할까요?"))return;
+      if(chosen.size&&!confirm(selectionSummary+"\n전용품목 선택을 모두 해제하고 전체 품목으로 이동할까요?"))return;
       modal.close();
       view.showAll(query);
     };
@@ -2507,8 +2508,9 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         if(!visible.has(row.sku_id))hidden++;
         total+=BigInt(row.quantity)*BigInt(row.price);
       }
-      status.append("　선택 "+chosen.size+"개 · 기준 공급가액 "+money(total)+"원 (세액 별도)"+
-        (hidden?" · 검색 결과 밖 "+hidden+"개 포함":""));
+      selectionSummary="선택 "+chosen.size+"개 · 기준 공급가액 "+money(total)+"원 (세액 별도)"+
+        (hidden?" · 검색 결과 밖 "+hidden+"개 포함":"");
+      status.append("　"+selectionSummary);
     }
     if(!result.length)return;
     const table=document.createElement("table");
