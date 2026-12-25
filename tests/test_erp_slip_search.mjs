@@ -788,6 +788,18 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
 import {activeClosingPeriods} from "../static/erp/closing.js";
+import {returnBalanceText} from "../static/erp/ledger.js";
+// Returnable amounts exclude posted and pending units regardless of the unpaid balance.
+{
+  const original={kind:"sale",quantity:5,price:100,tax:7,remaining:0};
+  const used={quantity:3,pending:2,tax:4};
+  assert.equal(returnBalanceText(original,used),"반입 확정 1 · 반품 초안 2 제외 · 원전표 잔여 2 · 공급가액 200원 · 잔여 세액 3원 · 잔여 합계 203원");
+  assert.match(returnBalanceText({...original,kind:"purchase"},{...used,pending:0}),/^반출 확정 3 · 원전표 잔여 2/);
+  assert.match(returnBalanceText({...original,movement_id:"ship"},used),/회수 수량 별도 확인/);
+  assert.equal(returnBalanceText(original), "");
+  assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
+}
+
 import {closedDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus} from "../static/erp/ledger.js";
 {
   const draft={op:"draft"},repeat={checked:false,hasAttribute:()=>false};

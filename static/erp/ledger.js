@@ -304,6 +304,26 @@ export function returnImpact(kind,gross,tax,undo=false,quantity,unit=""){
   };
 }
 
+// This is the unallocated portion of the original line, independent of cash settlements.
+function returnBalance(original,used){
+  if(!used?.quantity)return;
+  const left=original.quantity-used.quantity;
+  const tax=original.tax-used.tax;
+  if(left<=0||tax<0)return;
+  const supply=BigInt(original.price)*BigInt(left);
+  return {left,tax,supply,total:supply+BigInt(tax)};
+}
+
+export function returnBalanceText(original,used){
+  const balance=returnBalance(original,used);
+  if(!balance)return "";
+  const {left,tax,supply,total}=balance;
+  const side=original.kind==="sale"?"반입":"반출";
+  return side+" 확정 "+money(used.quantity-used.pending)+(used.pending?" · 반품 초안 "+money(used.pending)+" 제외":"")+
+    " · 원전표 잔여 "+money(left)+" · 공급가액 "+money(supply)+"원 · 잔여 세액 "+money(tax)+
+    "원 · 잔여 합계 "+money(total)+"원"+(original.movement_id?" (회수 수량 별도 확인)":"");
+}
+
 export function returnLineTax(original,used,quantity){
   const left=original.quantity-(used?.quantity||0);
   const tax=original.tax-(used?.tax||0);
@@ -6837,7 +6857,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const candidates=originals.map(e=>{
       const label=[e.trade_date,voucherNumber(e),e.party,e.party_code,products.get(e.sku_id)||e.memo,
         room(e),pendingLabel(e),source(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ");
-      return {option:[e.id,label],search:[label,e.reference,e.memo,...originalAmountTerms(e.price,e.gross)],available:eligible(e)};
+      const balance=returnBalance(e,returned.get(e.id));
+      return {option:[e.id,label],search:[label,e.reference,e.memo,...originalAmountTerms(e.price,e.gross,balance?.total)],available:eligible(e)};
     });
     showOriginals({op:"pickOriginal",quickDay},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
       const match=ledgerMatcher(f.lookup.value,"contains");
@@ -6854,6 +6875,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         amounts.textContent=["원단가 "+money(current.price)+"원","공급가액 "+money(current.gross-current.tax)+"원",
           "세액 "+money(current.tax)+"원","원전표 합계 "+money(current.gross)+"원"].join(" · ");
         info.append(amounts);
+        const balance=returnBalanceText(current,returned.get(current.id));
+        if(balance){
+          const remaining=document.createElement("span");
+          remaining.className="originalAmounts";
+          remaining.dataset.returnBalance="";
+          remaining.textContent=balance;
+          info.append(remaining);
+        }
       }
     },selected?.id);
   }
@@ -6862,7 +6891,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>여러 검색어는 공백으로 구분하세요. 한 전표에 모두 포함된 건만 표시합니다. '+
-      (request.op==="pickSettlement"?"원전표 합계·미결·배정 가능 금액":"원단가·원전표 합계")+'도 검색할 수 있습니다.</small>'+
+      (request.op==="pickSettlement"?"원전표 합계·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'도 검색할 수 있습니다.</small>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>'+
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>';
     const f=form.elements,info=$("originalInfo"),history=$("originalHistory");
@@ -7548,8 +7577,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const note=document.createElement("small");
       note.className="priceNote";
       if(used?.pending)note.dataset.returnPending="";
-      note.textContent=(used?.pending?"반품 "+pendingLabel(r)+" · ":"")+
-        "원전표 잔여 "+money(left)+" · 잔여 세액 "+money(r.tax-(used?.tax||0))+"원";
+      const balance=returnBalanceText(r,used);
+      if(balance)note.dataset.returnBalance="";
+      note.textContent=balance||"원전표 잔여 "+money(left)+" · 잔여 세액 "+money(r.tax-(used?.tax||0))+"원";
       f.qty.closest("label").after(note);
       const adjust=form.querySelector("[data-return-tax]");
       // Keep native validity blocking, but don't cover the inline correction
@@ -8273,7 +8303,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       return;
     }
     const book=form.elements.book||form.elements.party;
-    const action=slipShortcut(e,protectEntry,book&&!book.disabled&&!book.value);
+    const pickerClose=e.key==="Escape"&&e.shiftKey&&["pickOriginal","pickSettlement"].includes(payload?.op);
+    const action=slipShortcut(e,protectEntry||pickerClose,book&&!book.disabled&&!book.value);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
     if(e.key==="F12"&&action==="pickItem"&&!form.querySelector("#findItem:not([hidden])"))return;
     if(action==="keepEntry"||action==="closeEntry"){
