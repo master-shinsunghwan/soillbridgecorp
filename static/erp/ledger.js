@@ -8904,6 +8904,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(op==="credit"){
       const f=form.elements;
       f.price.readOnly=true;
+      f.price.tabIndex=-1;
       f.date.min=r.trade_date;
       f.date.insertAdjacentHTML("afterend",'<small class="baljuWarning" role="status" data-return-date hidden></small>');
       used=returned.get(r.id);
@@ -8962,7 +8963,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         change.dataset.returnChange="";
         change.setAttribute("role","status");
         change.hidden=true;
-        note.after(change,reload);
+        note.after(change);
+        restore.after(reload);
         note.setAttribute("role","status");
         reload.onclick=async()=>{
           if(writing||reload.disabled)return;
@@ -9080,8 +9082,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       form.elements.date.min=shipment.moved_on;
     }
     if(recoveries.length){
-      form.elements.price.readOnly=true;
-      form.elements.price.tabIndex=-1;
       const f=form.elements;
       const detail=document.createElement("p");
       detail.style.overflowWrap="anywhere";
