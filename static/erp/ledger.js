@@ -4470,7 +4470,7 @@ function purchaseLinks(db,api,fields){
     e.balju_line&&["posted","draft"].includes(e.state)).map(entry=>{
     const sku=products.get(entry.sku_id);
     const state=entry.reversal_id?"취소":entry.state==="draft"?"초안":"확정";
-    const item=sku?sku.code+" · "+sku.name:entry.memo;
+    const item=sku?[sku.code,sku.name,sku.unit].filter(Boolean).join(" · "):entry.memo;
     const text=[entry.trade_date,state,entry.reference,entry.balju_order,entry.balju_line,item,entry.memo];
     return {entry,state,item,text,review:purchaseLineReview(entry,draft)};
   }).sort((a,b)=>b.entry.trade_date.localeCompare(a.entry.trade_date));
@@ -4480,7 +4480,7 @@ function purchaseLinks(db,api,fields){
   modal.setAttribute("aria-label","발주모아 매입 연결 내역");
   modal.innerHTML=`<h2>발주모아 매입 연결 내역</h2>
     <p>${esc(partyLabel(party))} · 입력 중인 거래일 ${esc(day||"미입력")}</p>
-    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 품목<input type="search" autofocus></label>
+    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 품목 · 단위 · 적요<input type="search" autofocus></label>
       <label>조회 조건<select><option value="">전체</option>
         ${skuId?'<option value="sku">동일 품목</option>':""}
         ${records.some(r=>r.review)?'<option value="compare">동일 품목·수량 대조</option><option value="difference">단가·세액·합계 차이</option>':""}
@@ -4514,6 +4514,7 @@ function purchaseLinks(db,api,fields){
       button.innerHTML=`<span><strong>${esc(e.reference)} · ${state} · ${money(e.gross)}원</strong><br>
         ${esc(e.trade_date)}${diff} · ${esc(item)}<br>주문 ${esc(e.balju_order)} · 주문행 ${esc(e.balju_line)}</span>`;
       const info=button.querySelector("span");
+      if(e.memo?.trim()&&item!==e.memo)info.append(document.createElement("br"),"전표 적요 · "+e.memo.trim());
       info.append(document.createElement("br"),"수량 "+money(e.quantity)+" · 단가 "+money(e.price)+"원 · 세액 "+money(e.tax)+"원");
       if(review){
         const line=document.createElement("small");
@@ -4574,7 +4575,7 @@ function saleOrderLookup(db,api,context,openShipment){
         ${compareDay?'<option value="dateDiff">전표일 다름</option>':""}
       </select></label>
       <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
-      <label class="lookupQuery">주문번호 · 주문행 · 품목 · 창고 · 전표번호 · 전표일<input type="search" maxlength="100" autofocus></label>
+      <label class="lookupQuery">주문번호 · 주문행 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" autofocus></label>
       <button type="button" data-refresh>다시 조회</button>
     </div>
     <p data-tip></p><p role="status"></p>
@@ -4627,7 +4628,7 @@ function saleOrderLookup(db,api,context,openShipment){
     clearChoice();
     prior?.focus();
   }
-  async function update(target=null,date=""){
+  async function update(target=null,date="",selectedSku=null){
     if(busy)return;
     pending(true);
     status.textContent="출고와 전표 연결 상태를 확인하고 있습니다.";
@@ -4643,10 +4644,16 @@ function saleOrderLookup(db,api,context,openShipment){
       if(target){
         const item=rows.find(r=>r.order.id===target.reservation_id);
         const match=item?.events.find(e=>e.move.action_id===target.action_id&&e.loadable);
+        const original=db.finance.products.find(p=>p.id===target.sku_id);
+        if(match&&(!original||[original,selectedSku].some(p=>!p||p.id!==item.sku.id||
+            p.code!==item.sku.code||p.unit!==item.sku.unit||p.name!==item.sku.name))){
+          render();
+          status.textContent="품목 또는 단위가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.";
+          return;
+        }
         const warning=tradeDateReview(data.finance.closedPeriods,partyId,"sale",date,target.moved_on).warning;
         if(editable()&&match&&tradeWeekday(date)&&date<=kstDate()&&!warning&&
-            ["party_id","sku_id","quantity","moved_on","line_ref"].every(k=>match.move[k]===target[k])&&
-            db.finance.products.some(p=>p.id===target.sku_id&&p.code===item.sku.code)){
+            ["party_id","sku_id","quantity","moved_on","line_ref"].every(k=>match.move[k]===target[k])){
           modal.close();
           openShipment(match.move,date);
           return;
@@ -4682,7 +4689,7 @@ function saleOrderLookup(db,api,context,openShipment){
         continue;
       }
       const use=add(choice,"button",(day!==move.moved_on?(date===day?"거래일 유지":"출고일 적용"):"매출 작성")+" · "+date);
-      use.onclick=()=>update(move,date);
+      use.onclick=()=>update(move,date,item.sku);
     }
     add(choice,"button","선택 취소").onclick=cancelChoice;
     // Enter on the picker must not confirm a second action when held.
@@ -4705,6 +4712,7 @@ function saleOrderLookup(db,api,context,openShipment){
       const date=add(history,"small","전표일 "+bill.trade_date+(changed?" · 거래일과 다름":""));
       date.className=changed?"billDay differentDay":"billDay";
     }
+    if(bill.memo?.trim())add(history,"small","전표 적요 · "+bill.memo.trim());
     if(bill.kind==="sale"&&[bill.quantity,bill.price,bill.tax].every(Number.isSafeInteger)){
       add(history,"small","수량 "+money(bill.quantity)+" · 단가 "+money(bill.price)+"원 · 세액 "+money(bill.tax)+"원");
       const review=reviewSale(bill);

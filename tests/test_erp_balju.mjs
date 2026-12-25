@@ -97,6 +97,10 @@ import {saleOrderRows} from "../static/erp/stock.js";
   assert.equal(ready({balju_order:"BM"}),false);
   assert.equal(ready({returned:1}),false);
   assert.equal(ready({},[entry]),false);
+  const fields=rows({},[{...entry,memo:"추가 배송"}]).search;
+  assert.ok(fields.includes("개")&&fields.includes("추가 배송"));
+  for(const change of [{party_id:"other"},{sku_id:"other"},{state:"discarded"}])
+    assert.ok(!rows({},[{...entry,memo:"제외",...change}]).search.includes("제외"));
   assert.equal(ready({},[{...entry,state:"posted"}]),false);
   assert.equal(ready({},[{...entry,state:"discarded"}]),true);
   assert.equal(ready({},[{...entry,state:"posted",reversal_id:"reverse"}]),true);
