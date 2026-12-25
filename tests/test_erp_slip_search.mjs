@@ -3041,6 +3041,13 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
   assert.equal(findSlips(notes,{order:"note"})[0],notes[0]);
   assert.equal(findSlips(notes,{order:"noteDesc"})[0],notes[1]);
   assert.equal(findSlips(notes,{memo:"확인 12"}).length,0);
+  const marked=notes.map((row,i)=>({...row,item_note:i?"B-12":"A-2"}));
+  assert.deepEqual(findSlips(marked,{internalNote:" b-12 "}),[marked[1]]);
+  assert.deepEqual(findSlips(marked,{internalNote:"확인 12"}),[marked[1]]);
+  assert.deepEqual(findSlips(marked,{internalNote:"A-2",ref:"미등록"}),[]);
+  assert.deepEqual(findSlips(marked,{order:"note"}),marked);
+  assert.deepEqual(findSlips(marked,{memo:"B-12"}),[]);
+  console.log("PASS internal note filter includes item and slip notes separately from memo");
   console.log("PASS both sort directions on F8 results, natural note order and empty numeric cells last");
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");

@@ -179,7 +179,7 @@ export function movementTradeDefaults(db,view){
 }
 const slipNoteInput = '<label class="slipNote"><span>참고사항<br><small>내부용</small></span>'+
   '<textarea name="slipNote" rows="2" maxlength="1000" placeholder="거래명세서에 표시되지 않습니다"></textarea></label>';
-const itemNoteSummary=r=>r.item_note?`<div class="priceNote">품목 비고 · 내부용　${esc(r.item_note)}</div>`:"";
+const itemNoteSummary=r=>r.item_note?`<div class="priceNote slipNote">품목 비고 · 내부용　${esc(r.item_note)}</div>`:"";
 const slipNoteSummary = r => internalMarks(r)+(r.slip_note?
   `<div class="slipNote finlines"><span>전표 참고사항 · 내부용</span><strong>${esc(r.slip_note)}</strong></div>`:"");
 export function proofSelection(previous,kind,account,branches){
@@ -6526,7 +6526,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
-      const found=matchingSlipLine(r,view.id,e=>match([e.reference,voucherNumber(e),e.memo,e.slip_note,priorityText(e),proofText(e),e.party,e.book,
+      const found=matchingSlipLine(r,view.id,e=>match([e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
         e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),products.get(e.sku_id)]));
       if(found)listHits.set(r,found.id);
       return !!found;

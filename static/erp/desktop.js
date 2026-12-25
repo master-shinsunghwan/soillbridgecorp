@@ -881,6 +881,10 @@ export function reportCategoryFilter(controls,current,draw){
   };
 }
 
+function internalSlipNotes(row){
+  return [row.item_note&&"품목 비고 · "+row.item_note,row.slip_note].filter(Boolean).join("\n");
+}
+
 export function findSlips(index,query){
   const limits=slipBounds(query.amount,query.percent);
   if(limits.error)return [];
@@ -898,6 +902,7 @@ export function findSlips(index,query){
     (!query.direction||r.direction===query.direction)&&(!query.kind||r.kind===query.kind)&&
     (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
     has(r.reference,query.ref)&&has(r.account,query.account)&&has(r.memo,query.memo)&&
+    (has(r.item_note,query.internalNote)||has(r.slip_note,query.internalNote))&&
     categoryMatch(r)&&
     has([r.party,r.party_code,r.book].join(" "),query.book)&&
     (!query.code||clean(r.code)===clean(query.code))&&has(r.product,query.product));
@@ -906,7 +911,7 @@ export function findSlips(index,query){
   const direction={in:0,out:1,credit:2};
   const type=(a,b)=>direction[a.direction]-direction[b.direction]||compare(a.type,b.type);
   const note=sign=>(a,b)=>{
-    const first=a.slip_note||a.journalNote,second=b.slip_note||b.journalNote;
+    const first=a.item_note||a.slip_note||a.journalNote,second=b.item_note||b.slip_note||b.journalNote;
     return Number(!first)-Number(!second)||sign*compare(first,second);
   };
   const goods=(key,sign)=>(a,b)=>{
@@ -1164,6 +1169,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${field("book","장부·거래처")}${field("ref","전표번호")}
       ${field("memo","적요검색어")}${field("account","계정과목")}
+      ${field("internalNote","내부 비고","search",'placeholder="품목 비고 · 전표 참고사항" autocomplete="off"')}
       ${field("category","적요범주명","search",'maxlength="40" placeholder="등록 당시 범주명"')}
       <label>적요구분<select name="categoryKind"><option value="">전체</option><option value="memo">적요범주</option>
         <option value="budget">예산범주</option><option value="none">미지정</option></select></label>
@@ -1353,7 +1359,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return;
     }
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
-    const titles=slipColumns(mode,shown.some(r=>r.slip_note));
+    const titles=slipColumns(mode,shown.some(r=>r.item_note||r.slip_note));
     const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
       (pickerItem?" · 조회 전용 · 닫으면 품목 선택으로 돌아갑니다.":" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
@@ -1366,7 +1372,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       shown.map((r,i)=>{
         const goods=!r.book_id&&!r.credit_source_id;
         const cells={"날짜":r.effective_on,"장부명 · 코드":[r.party,r.party_code,r.book].filter(Boolean).join(" · "),
-          "구분":r.type,"계정과목":r.account,"참고사항 · 내부용":r.slip_note||"","품목코드 · 품목명":r.code+" "+r.product,
+          "구분":r.type,"계정과목":r.account,"참고사항 · 내부용":internalSlipNotes(r),"품목코드 · 품목명":r.code+" "+r.product,
           "수량":goods?fmt(r.quantity)+r.unit:"","단가":goods?fmt(r.price):"","적요":r.memo,"금액":fmt(r.amount)};
         const tag=voucherCategories(r).map(category=>
           `<small>${category.kind==="budget"?"예산범주":"적요범주"} · ${esc(category.name)}</small>`).join("");
