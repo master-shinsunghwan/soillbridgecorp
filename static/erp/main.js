@@ -1863,7 +1863,7 @@ function openEntry(op,skuMode){
   if(op==="item_profile")$("save").textContent="기본정보 저장";
   $("error").textContent="";
   $("dialog").showModal();
-  if(op==="sku"||op==="party"){
+  if(op==="sku"||op==="party"||op==="item_profile"){
     const fields=registrationFields();
     for(const field of fields)field.enterKeyHint="next";
     fields[0].focus();
@@ -1976,9 +1976,10 @@ function checkRegistration(){
   return true;
 }
 $("entry").addEventListener("keydown",e=>{
-  if(!["party","sku"].includes(request?.op)||e.key!=="Enter"||e.isComposing||e.keyCode===229||e.defaultPrevented)return;
+  if(!["party","sku","item_profile"].includes(request?.op)||e.key!=="Enter"||e.isComposing||e.keyCode===229||e.defaultPrevented)return;
   if(e.repeat){e.preventDefault();return;}
-  const fields=registrationFields(),index=fields.indexOf(e.target);
+  const fields=registrationFields().filter(field=>!field.closest("details:not([open])"));
+  const index=fields.indexOf(e.target);
   if(index<0)return;
   e.preventDefault();
   if(e.ctrlKey||e.shiftKey||e.altKey||e.metaKey||$("save").disabled||!e.target.reportValidity())return;
@@ -1987,7 +1988,7 @@ $("entry").addEventListener("keydown",e=>{
     if(registrationCode().blocked){e.target.select();return;}
   }
   if(fields[index+1])fields[index+1].focus();
-  else if(checkRegistration())$("save").focus();
+  else if(request.op==="item_profile"||checkRegistration())$("save").focus();
 });
 $("entry").onsubmit=async e=>{
   e.preventDefault();
