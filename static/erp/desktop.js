@@ -172,6 +172,30 @@ function filterTree(){
 
 export const bookLabel=b=>b.profile?b.name+" · "+b.profile.book_no:b.name;
 
+// Activity is newest first. Keep the latest posted balance per code, even on reversal rows.
+export function lookupBalances(finance,type,parties=[]){
+  const balances=new Map();
+  if(!finance)return balances;
+  if(type!=="party")for(const book of finance.books){
+    if(book.balance!=null)balances.set("cash:"+book.id,"장부 잔액 "+fmt(book.balance)+"원");
+  }
+  if(type==="cash")return balances;
+  const entries=new Map(finance.entries.map(e=>[e.id,e]));
+  for(const row of finance.activity){
+    const entry=entries.get(row.id);
+    if(!entry)return balances;
+    const key="ledger:"+entry.party_id;
+    if(!entry.party_id||balances.has(key))continue;
+    balances.set(key,row.ar_balance==null||row.ap_balance==null?"":
+      "미수 "+fmt(row.ar_balance)+"원 · 미지급 "+fmt(row.ap_balance)+"원");
+  }
+  for(const party of parties){
+    const key="ledger:"+party.id;
+    if(!balances.has(key))balances.set(key,"미수 0원 · 미지급 0원");
+  }
+  return balances;
+}
+
 // Store references only. Resolve names, codes and availability from the
 // signed-in user's current finance snapshot on each opening.
 export function favoriteBooks(db){
@@ -2553,6 +2577,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const mode=searchMode(actor,show);
   input.after(mode);
   const history=item&&db?.finance;
+  const balances=item?null:lookupBalances(db?.finance,type,db?.parties);
   const canFilter=field&&(cash||type==="party")&&actor!=null;
   let favorites=[],bookToggle;
   if(canFilter){
@@ -2748,7 +2773,9 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const text=item&&info?`<strong>${esc(label)}</strong>
         ${info.labels.length?"<span>"+esc(info.labels.join(" · "))+"</span>":""}
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
-      const button=`<button type="button" data-id="${esc(id)}" aria-pressed="${bulk?picks.has(id):id===scope}">${text}</button>`;
+      const balance=balances?.get(combined?id:(cash?"cash:":"ledger:")+id);
+      const content=balance?`<span>${text}<br><small data-lookup-balance>확정 기준 · ${esc(balance)}</small></span>`:text;
+      const button=`<button type="button" data-id="${esc(id)}" aria-pressed="${bulk?picks.has(id):id===scope}">${content}</button>`;
       const line=editing?picks.get(id):null;
       const basis=line&&catalogValues(line);
       const before=basis&&rate?.value?fmt(line.reference.price)+"원 → ":"";

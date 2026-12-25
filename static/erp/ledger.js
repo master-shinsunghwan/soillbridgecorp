@@ -6026,7 +6026,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         field.value=id;
         field.dispatchEvent(new Event("input",{bubbles:true}));
         field.dispatchEvent(new Event("change",{bubbles:true}));
-      },null,field,null,{favoritesOnly,initialQuery});
+      },db,field,null,{favoritesOnly,initialQuery});
     };
     button.onclick=()=>lookup();
     field.onkeydown=e=>{
@@ -6254,7 +6254,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       $("finScope").value=id;
       Object.assign(view,{scope:id,scroll:0,id:null,factor:undefined});
       listing();
-    });
+    },db);
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};listing();};
     bindSearchInput($("finSearch"),e=>{view.query=e.target.value;listing();});
     $("finLines").onclick=()=>{

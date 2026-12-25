@@ -1,4 +1,19 @@
 import assert from "node:assert/strict";
+import {lookupBalances} from "../static/erp/desktop.js";
+{
+  const finance={books:[{id:"a",balance:"-111"}],entries:[{id:"s",party_id:"a"},{id:"p",party_id:"b"}],
+    activity:[{id:"s",factor:-1,ar_balance:"9007199254740993",ap_balance:"0"},
+      {id:"s",ar_balance:5,ap_balance:2},{id:"p",ar_balance:0,ap_balance:7}]};
+  const all=lookupBalances(finance,"books");
+  assert.equal(all.get("cash:a"),"장부 잔액 -111원");
+  assert.equal(all.get("ledger:a"),"미수 9,007,199,254,740,993원 · 미지급 0원");
+  assert.equal(all.get("ledger:b"),"미수 0원 · 미지급 7원");
+  assert.equal(lookupBalances(finance,"party").has("cash:a"),false);
+  assert.equal(lookupBalances(finance,"cash").size,1);
+  assert.equal(lookupBalances(null,"books").size,0);
+  finance.activity.unshift({id:"missing"});
+  assert.equal(lookupBalances(finance,"party").size,0);
+}
 import {bindLookupSteps} from "../static/erp/desktop.js";
 {
   let focus,blocked=false;
