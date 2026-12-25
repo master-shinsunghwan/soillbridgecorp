@@ -879,6 +879,15 @@ function plainEntryKey(e,allowRepeat=false){
     !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
 }
 
+export function missingTradeParty(side,scope){
+  const role=side==="sale"?"매출처":"매입처";
+  if(["sale","purchase"].includes(scope?.trade_side)&&scope.trade_side!==side){
+    const previous=scope.trade_side==="sale"?"매출처":"매입처";
+    return `현재 원장의 ${previous} 코드(${scope.code})는 사용할 수 없습니다. 같은 업체라도 ${role} 코드를 따로 선택하세요.`;
+  }
+  return `${role}를 선택하면 품목과 금액을 입력할 수 있습니다.`;
+}
+
 export function manualKindKey(e,quickChoices=[]){
   if(!plainEntryKey(e))return;
   if(e.key==="Delete")return "keep";
@@ -8714,6 +8723,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const updatePeriod=bindPeriodCheck(op==="reverse"?r:null,refreshDateChoice);
     const cashDateHint=form.querySelector("[data-cash-date]");
     const partyHint=form.querySelector("[data-entry-party]");
+    const scopedParty=partyHint&&regular?db.parties.find(p=>p.id===scope):null;
     const partyDetails=form.querySelector("[data-slip-party-info]");
     const slipParty=()=>form.elements.party?.value??payload.party;
     if(partyDetails)partyDetails.onclick=()=>partyInfo(db,api,slipParty(),null,true);
@@ -8778,7 +8788,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       else if(regular&&op==="add")$("moneyTitle").textContent="수기 거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
-        const label=field.value?field.selectedOptions[0].text:form.elements.costType?"거래처를 선택하면 품목과 금액을 입력할 수 있습니다.":"";
+        const label=field.value?field.selectedOptions[0].text:form.elements.costType?
+          missingTradeParty(form.elements.kind.value,scopedParty):"";
         partyHint.toggleAttribute("data-required",!field.value&&!!form.elements.costType);
         if(partyHint.textContent!==label)partyHint.textContent=label;
       }
@@ -8811,7 +8822,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(findItem){
           findItem.hidden=charge||!products.size;
           itemHistory.hidden=findItem.hidden||missing||!f.sku.value;
-          findItem.textContent=missing?"거래처 먼저 선택":"품목 찾기";
+          findItem.textContent=missing?(f.kind.value==="sale"?"매출처 먼저 선택":"매입처 먼저 선택"):"품목 찾기";
           f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
         }
         f.qty.readOnly=charge;

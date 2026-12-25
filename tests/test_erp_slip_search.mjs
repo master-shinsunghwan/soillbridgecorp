@@ -1728,6 +1728,16 @@ import {currentSlipSpecs} from "../static/erp/ledger.js";
   console.log("PASS original slip search uses current authorized specifications by SKU, never name");
 }
 import {settlementBasis,settlementBreakdown,originalAmountTerms} from "../static/erp/ledger.js";
+import {missingTradeParty} from "../static/erp/ledger.js";
+{
+  const purchase={code:"P-001",trade_side:"purchase"};
+  const sale={code:"S-001",trade_side:"sale"};
+  assert.match(missingTradeParty("purchase",sale),/매출처 코드\(S-001\).*매입처 코드/);
+  assert.match(missingTradeParty("sale",purchase),/매입처 코드\(P-001\).*매출처 코드/);
+  assert.equal(missingTradeParty("sale",sale),missingTradeParty("sale",null));
+  assert.equal(missingTradeParty("purchase",{code:"OLD"}),missingTradeParty("purchase",purchase));
+  console.log("PASS ledger party prompt separates codes without assuming legacy roles");
+}
 import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
