@@ -3245,7 +3245,7 @@ export function slipQuantities(lines,products){
     text:Array.from(units,([unit,qty])=>fmt(qty)+unit).join(" · ")};
 }
 
-export function slipLineTable(r,product,voucher=null,products=null){
+export function slipLineTable(r,product,voucher=null,products=null,{cashBook=false}={}){
   const item=r&&!r.book_id&&!r.credit_source_id;
   const lines=voucher?.lines||(item?[r]:[]);
   const tax=voucher?.tax??BigInt(r?.tax||0);
@@ -3255,7 +3255,9 @@ export function slipLineTable(r,product,voucher=null,products=null){
   const grouped=voucher&&slipQuantities(lines,products);
   const quantity=grouped?.single??(lines.every(e=>e.sku_id===r.sku_id)?lines.reduce((n,e)=>n+BigInt(e.quantity),0n):0n);
   const mixed=grouped&&grouped.single===null?`<span data-line-unit>${esc(grouped.text)}</span>`:"";
-  return `<thead><tr><th>품목번호</th><th>품목명</th>${unit?"<th data-line-unit>단위</th>":""}
+  // The mixed daybook keeps a stable header, even when a payment is selected.
+  const codeHeader=cashBook&&!item?"":"<th>품목번호</th>";
+  return `<thead><tr>${codeHeader}<th>품목명</th>${unit?"<th data-line-unit>단위</th>":""}
     <th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>참고사항</th></tr></thead>`+
     (item?`<tbody>${lines.map(e=>{
       const p=voucher?products.get(e.sku_id):product;

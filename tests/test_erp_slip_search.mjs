@@ -489,6 +489,11 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOption
   assert.doesNotMatch(noTax.split("<tfoot")[1],/>0</);
   for(const r of [null,{book_id:"C"},{credit_source_id:"R"}])
     assert.doesNotMatch(slipLineTable(r,item),/data-line-unit|소계/);
+  const cash={book_id:"C",kind:"expense"};
+  assert.doesNotMatch(slipLineTable(cash,null,null,null,{cashBook:true}),/품목번호/);
+  assert.match(slipLineTable(cash,null),/품목번호/);
+  assert.match(slipLineTable(line,item),/품목번호/);
+  console.log("PASS cash book omits unused item number and the mixed journal retains its columns");
   console.log("PASS voucher details separate units and sum quantity, net and tax only");
 }
 import {internalMarks,proofText} from "../static/erp/desktop.js";

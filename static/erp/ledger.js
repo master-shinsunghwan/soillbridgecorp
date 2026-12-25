@@ -5781,7 +5781,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     actions+=btn("history","전표 이력");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
     const catalog=voucher?new Map(db.finance.products.map(p=>[p.id,p])):null;
-    out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog)}</table>
+    out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash()})}</table>
       <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <span data-slip-display></span>
       <b>${voucher?"전표 합계 "+money(BigInt(sign(r))*voucher.gross):
