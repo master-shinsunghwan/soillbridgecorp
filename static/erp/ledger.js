@@ -1006,6 +1006,13 @@ function plainEntryKey(e,allowRepeat=false){
     !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
 }
 
+export function ledgerSearchStep(e,count,selected){
+  if(!count||!plainEntryKey(e))return;
+  if(e.key==="ArrowDown")return 0;
+  if(e.key==="ArrowUp")return count-1;
+  if(e.key==="Enter")return Number.isInteger(selected)&&selected>=0&&selected<count?selected:0;
+}
+
 export function ledgerRecordStep(e,index,count,pageSize=1){
   if(!plainEntryKey(e)||index<0||index>=count)return;
   const step=Math.max(1,Math.floor(pageSize)||1);
@@ -7077,7 +7084,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     area.innerHTML=`<div class="finbar">
       <select id="finScope" aria-label="조회 대상"><option value="">${isCash()?"전체 장부":"전체 거래처"}</option>${opts(options,view.scope)}</select>
       <select id="finState" aria-label="처리 상태">${opts([["posted","확정 내역"],["draft","미확정 초안"]],status)}</select>
-      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 품목${searchSpecs.size?" · 현재 규격":""} · 적요 · 참고사항" aria-label="장부 검색" title="공백으로 구분하면 같은 거래 행에 모든 검색어가 포함된 전표를 찾습니다." value="${esc(view.query)}">
+      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 품목${searchSpecs.size?" · 현재 규격":""} · 적요 · 참고사항" aria-label="장부 검색" aria-controls="finList" aria-keyshortcuts="ArrowDown ArrowUp Enter" title="공백으로 구분하면 같은 거래 행에 모든 검색어가 포함된 전표를 찾습니다. ↓ 첫 행 · ↑ 마지막 행 · Enter 선택 행 · 목록에서 Esc 검색 복귀" value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
       <button type="button" id="findBook">장부 찾기</button>
       <button type="button" id="finLines" aria-controls="finList" hidden></button>
@@ -9895,8 +9902,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   };
   area.onkeydown=e=>{
     const row=e.target;
-    if(!row.matches("#finList [data-record]"))return;
-    if(e.key==="Enter"){
+    const search=row===$("finSearch");
+    if(!search&&!row.matches("#finList [data-record]"))return;
+    if(!search&&e.key==="Escape"&&plainEntryKey(e)){
+      e.preventDefault();
+      $("finSearch").focus();
+      return;
+    }
+    if(!search&&e.key==="Enter"){
       if(!plainEntryKey(e))return e.preventDefault();
       if(row.tagName==="TR"){
         e.preventDefault();
@@ -9905,11 +9918,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       return;
     }
     const list=$("finList");
-    const pageSize=list.clientHeight/Math.max(1,row.offsetHeight);
-    const index=ledgerRecordStep(e,Number(row.dataset.record),listRows.length,pageSize);
+    const index=search?ledgerSearchStep(e,listRows.length,Number(list.querySelector("tr.selected")?.dataset.record)):
+      ledgerRecordStep(e,Number(row.dataset.record),listRows.length,list.clientHeight/Math.max(1,row.offsetHeight));
     if(index===undefined)return;
     e.preventDefault();
-    const next=list.querySelector(row.tagName+'[data-record="'+index+'"]');
+    const tag=matchMedia("(max-width:760px)").matches?"button":"tr";
+    const next=list.querySelector(tag+'[data-record="'+index+'"]');
     if(!next)return;
     if(!next.matches(".selected,.active"))choose(index);
     next.focus({preventScroll:true});

@@ -1366,7 +1366,17 @@ import {recoveryRemainder,recoverySummary} from "../static/erp/ledger.js";
   assert.equal(recoveryRemainder(rows,"missing",6,"1"),"");
   console.log("PASS separate projected recovery and sale quantities");
 }
-import {ledgerRecordStep} from "../static/erp/ledger.js";
+import {ledgerRecordStep,ledgerSearchStep} from "../static/erp/ledger.js";
+{
+  assert.equal(ledgerSearchStep({key:"ArrowDown"},4,2),0);
+  assert.equal(ledgerSearchStep({key:"ArrowUp"},4,2),3);
+  assert.equal(ledgerSearchStep({key:"Enter"},4,2),2);
+  assert.equal(ledgerSearchStep({key:"Enter"},0,0),undefined);
+  for(const key of ["Tab","Home","End","Escape"])assert.equal(ledgerSearchStep({key},4,1),undefined);
+  for(const guard of ["repeat","shiftKey","ctrlKey","isComposing","defaultPrevented"])
+    assert.equal(ledgerSearchStep({key:"Enter",[guard]:true},4,1),undefined);
+  console.log("PASS ledger search navigation respects text editing and composition");
+}
 {
   for(const [key,expected] of [["ArrowUp",2],["ArrowDown",4],["Home",0],["End",9],["PageUp",0],["PageDown",7]])
     assert.equal(ledgerRecordStep({key},3,10,4.7),expected);
