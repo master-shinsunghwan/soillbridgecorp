@@ -1807,6 +1807,16 @@ export function gradeReference(db,{party_id,sku_id,kind},allowQuantityOnly=false
   return {label:gradeLabel(db.finance,grade),price:row.price,qty:row.qty,unit:item.unit};
 }
 
+export function privateDraftChange(row,quote){
+  if(!row.private_basis||row.private_basis===quote?.id)return "";
+  if(!quote)return "초안 작성 후 전용품목을 사용할 수 없게 되었습니다.";
+  const qty=row.quantity!==quote.quantity,price=row.price!==quote.price;
+  if(!qty&&!price)return "전용품목이 갱신됐지만 수량과 단가는 초안과 같습니다.";
+  return "초안 작성 후 조건이 바뀌었습니다. "+
+    (qty?"수량 "+money(row.quantity)+" → "+money(quote.quantity):"수량 동일")+" · "+
+    (price?"단가 "+money(row.price)+"원 → "+money(quote.price)+"원":"단가 동일");
+}
+
 export function privateQuote(items,scope){
   if(!scope.sku_id||!scope.party_id||!trades.includes(scope.kind))return null;
   return items?.find(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
@@ -7529,12 +7539,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     let html="";
     if(quote||r.private_basis){
       const current=quote?esc(quote.alias)+" · "+money(quote.quantity)+" × "+money(quote.price)+"원":"사용 중지";
-      const changed=r.private_basis&&r.private_basis!==quote?.id;
+      const changed=privateDraftChange(r,quote);
       if(changed&&appliedPrivateName(r))html+='<p class="priceNote" data-applied-private>초안에 적용한 전용 별칭　'+
         esc(appliedPrivateName(r))+'</p>';
       const comparison=!r.balju_line&&!r.balju_link&&!r.movement_id&&privatePriceComparison(quote,r.price,r.quantity);
       html+='<p class="'+(changed?"baljuWarning":"priceNote")+'">현재 전용품목　'+current+
-        (changed?"<br>초안 작성 후 조건이 바뀌었습니다. 확정하면 초안의 금액을 그대로 반영합니다.":
+        (changed?"<br>"+esc(changed)+"<br>확정하면 초안의 수량과 금액을 그대로 반영합니다.":
          r.private_basis?" · 초안에 적용됨":" · 비교용")+
         (comparison?.different?'<span class="privateGap" data-different>'+esc(comparison.text)+'</span>':"")+"</p>";
     }

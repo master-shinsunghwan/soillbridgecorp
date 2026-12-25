@@ -2721,7 +2721,18 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
-import {privateSlipAction,privatePriceComparison,privatePickerStep} from "../static/erp/ledger.js";
+import {privateSlipAction,privatePriceComparison,privatePickerStep,privateDraftChange} from "../static/erp/ledger.js";
+{
+  const row={private_basis:"old",quantity:3,price:1000};
+  const updated={id:"new",quantity:3,price:1000};
+  assert.equal(privateDraftChange(row,{...updated,id:"old"}),"");
+  assert.equal(privateDraftChange({...row,private_basis:null},updated),"");
+  assert.match(privateDraftChange(row,null),/사용할 수 없게/);
+  assert.match(privateDraftChange(row,updated),/수량과 단가는 초안과 같습니다/);
+  assert.match(privateDraftChange(row,{...updated,quantity:4}),/수량 3 → 4 · 단가 동일/);
+  assert.match(privateDraftChange(row,{...updated,price:900}),/수량 동일 · 단가 1,000원 → 900원/);
+  console.log("PASS private item draft review separates revised quantities, prices, equal terms and inactive items");
+}
 {
   const step=(key,i=-1,n=3,event={})=>privatePickerStep({key,...event},i,n);
   assert.equal(step("Enter"),0);
