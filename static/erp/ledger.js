@@ -5839,8 +5839,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         target.focus();
         return;
       }
-      findLedgerRow(options,field.value,cash?"cash":"party",db.actor,id=>{
-        if(!field.isConnected||field.disabled||!dialog.open||writing||!id||
+      const current=field.value;
+      findLedgerRow(options,current,cash?"cash":"party",db.actor,id=>{
+        const clear=field.name==="planBook"&&id===""&&current&&field.value===current;
+        if(!field.isConnected||field.disabled||!dialog.open||writing||(!id&&!clear)||
             !Array.from(field.options).some(o=>o.value===id&&!o.disabled))return;
         field.value=id;
         field.dispatchEvent(new Event("input",{bubbles:true}));

@@ -2716,6 +2716,14 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     }).join("");
   }
   function select(id){modal.close();choose(id);}
+  if(cash&&field?.name==="planBook"&&scope){
+    const clear=document.createElement("button");
+    clear.type="button";
+    clear.dataset.clearPlanBook="";
+    clear.textContent="결제장부 선택 해제";
+    clear.onclick=()=>select("");
+    modal.querySelector("[data-close]").before(clear);
+  }
   if(bulk){
     modal.classList.add("bulkPicker");
     const wide=matchMedia("(min-width:960px)");
