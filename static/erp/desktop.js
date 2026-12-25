@@ -3477,6 +3477,19 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   const grouped=voucherListRows(source);
   const tradeHeaders=["일자","장부명","구분","계정과목","적요","비고","입고입금액","출고출금액","전표번호"];
   const splitHeaders=["일자","장부명","구분","적요","차변계정","차변금액","대변계정","대변금액","전표번호"];
+  function setSplit(split){
+    if(!!v.split===split)return;
+    const before=split?tradeHeaders:splitHeaders,after=split?splitHeaders:tradeHeaders;
+    const filters={};
+    for(const [index,value] of Object.entries(v.filters||{})){
+      const column=after.indexOf(before[index]);
+      if(column>=0)filters[column]=value;
+    }
+    v.filters=filters;
+    v.split=split;
+  }
+  // Leaving the daybook clears its contents. A refresh within it keeps the selected view.
+  if(!area.childElementCount)setSplit(false);
   const splits=new Map();
   const breakdown=r=>{
     if(!splits.has(r))splits.set(r,journalSides(r));
@@ -3512,14 +3525,21 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayCompare").onclick=()=>compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=reviewMoves;
   if($("dayEntry")){
+    const startTrade=kind=>{
+      if(v.split){
+        setSplit(false);
+        display();
+      }
+      enterTrade(kind);
+    };
     const firstBook=$("dayFirstBook");
     if(firstBook)firstBook.onclick=()=>enterTrade("book");
-    $("dayQuickTrade").onclick=()=>enterTrade("quickTrade");
+    $("dayQuickTrade").onclick=()=>startTrade("quickTrade");
     bindTradeNumbers($("dayEntry").querySelectorAll("button[data-kind]"));
     $("dayEntry").onclick=e=>{
       const button=e.target.closest("button[data-kind]");
       if(!button)return;
-      enterTrade(button.dataset.kind);
+      startTrade(button.dataset.kind);
       if(firstBook&&["income","expense"].includes(button.dataset.kind))firstBook.focus();
     };
   }
@@ -3764,14 +3784,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   $("dayTo").onchange=e=>{v.to=e.target.value;v.period="2";navigate("journal");};
   $("dayMode").onclick=()=>{
-    const before=v.split?splitHeaders:tradeHeaders,after=v.split?tradeHeaders:splitHeaders;
-    const filters={};
-    for(const [index,value] of Object.entries(v.filters||{})){
-      const column=after.indexOf(before[index]);
-      if(column>=0)filters[column]=value;
-    }
-    v.filters=filters;
-    v.split=!v.split;
+    setSplit(!v.split);
     display();
     list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
   };
