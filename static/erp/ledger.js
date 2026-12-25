@@ -749,9 +749,13 @@ export function settlementBreakdown(row,entries){
   return {text:text.join(" · "),terms:originalAmountTerms(...amounts)};
 }
 
+function carrySettlement(row){
+  return !!row.credit_source_id&&["sale_credit","purchase_credit"].includes(row.kind);
+}
+
 export function settlementBalancePreview(row,target,op,plan,pending=0n){
-  const sale=row.kind==="receipt";
-  if(!["post","reverse"].includes(op)||!["receipt","payment"].includes(row.kind)||
+  const carry=carrySettlement(row),sale=row.kind==="receipt"||row.kind==="sale_credit";
+  if(!["post","reverse"].includes(op)||(!carry&&!["receipt","payment"].includes(row.kind))||
     !target||target.id!==row.target_id||target.kind!==(sale?"sale":"purchase")||
     !row.party_id||target.party_id!==row.party_id||target.state!=="posted"||target.reversal_id||
     row.reversal_id||row.state!==(op==="post"?"draft":"posted")||
@@ -759,7 +763,7 @@ export function settlementBalancePreview(row,target,op,plan,pending=0n){
     target.remaining<0||!Number.isSafeInteger(target.gross)||target.remaining>target.gross)return "";
   const next=target.remaining+(op==="post"?-row.gross:row.gross);
   if(next<0||next>target.gross)return "원전표 잔액 재확인 필요";
-  const text=(sale?"미수":"미지급")+" 잔액 "+money(target.remaining)+"원 → "+
+  const text=(carry?"후속 전표 · ":"")+(sale?"미수":"미지급")+" 잔액 "+money(target.remaining)+"원 → "+
     (op==="post"?"확정":"취소")+" 후 예상 "+money(next)+"원";
   if(!plan?.amount||plan.entry_id!==target.id)return text;
   // The current draft leaves the pending pool on posting. A reversal has no draft to remove.
@@ -6855,7 +6859,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   const eligible=r=>hasRoom(r)&&(!r.movement_id||recovery().available(r.movement_id)>0);
   let plans,pendingByTarget;
   function settlementBalanceLine(row,op){
-    if(!["post","reverse"].includes(op)||!["receipt","payment"].includes(row.kind))return "";
+    if(!["post","reverse"].includes(op)||(!carrySettlement(row)&&!["receipt","payment"].includes(row.kind)))return "";
     const id=row.target_id;
     const text=settlementBalancePreview(row,entries.get(id),op,plans.get(id),pendingByTarget.get(id));
     return `<div class="priceNote" data-allocation-balance>${esc(text||"원전표 잔액 확인 필요")}</div>`;
@@ -7800,6 +7804,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         '<small data-slip-balance aria-live="polite" hidden></small>':
         select("target","후속 전표",candidates.map(t=>[t.id,t.trade_date+" · "+t.reference+" · "+money(t.free)+"원"]),""))+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
+      (refund?"":'<small class="priceNote" data-carry-preview role="status" hidden></small>')+
       field("memo","적요","text",kinds[kind]+" · "+r.reference,160)+slipNoteInput+
       "<p>"+(refund?"실제 입출금 확인 후 장부를 확정하세요. 은행 이체는 실행되지 않습니다.":
         "선택한 전표의 미결 금액만 줄어듭니다. 통장 잔액과 재고는 유지됩니다.")+"</p>";
@@ -7813,6 +7818,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       const target=candidates.find(t=>t.id===f.target.value);
       if(e?.target===f.target)f.price.value=f.price.max=target?Math.min(free,Number(target.free)):free;
+      const preview=form.querySelector("[data-carry-preview]");
+      preview.hidden=!target;
+      if(target){
+        const value=f.price.value;
+        const max=Math.min(free,Number(target.free));
+        const label=side==="sale"?"미수":"미지급";
+        preview.textContent=/^[1-9]\d{0,11}$/.test(value)&&Number(value)<=max?
+          "확정 후 예상 · 후속 전표 "+label+" 잔액 "+money(BigInt(target.remaining)-BigInt(value))+
+          "원 · 반품 전표 이월 잔액 "+money(free-Number(value))+"원 (다른 차감 초안 제외)":
+          "차감 금액은 1원부터 "+money(max)+"원까지 입력하세요.";
+      }else preview.textContent="";
       showDateLimit(dateHint,target?.trade_date||r.trade_date,target?"후속 전표 거래일":"반품일");
     };
     form.oninput();

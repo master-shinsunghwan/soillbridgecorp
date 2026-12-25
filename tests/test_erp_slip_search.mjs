@@ -275,6 +275,11 @@ import {settlementBalancePreview} from "../static/erp/ledger.js";
   const target={id:"s",kind:"sale",party_id:"p",state:"posted",gross:8000,remaining:3000};
   const row={target_id:"s",kind:"receipt",party_id:"p",state:"draft",gross:1200};
   assert.equal(settlementBalancePreview(row,target,"post"),"미수 잔액 3,000원 → 확정 후 예상 1,800원");
+  const carry={...row,kind:"sale_credit",credit_source_id:"return"};
+  assert.match(settlementBalancePreview(carry,target,"post"),/후속 전표 · 미수 잔액 3,000원 → 확정 후 예상 1,800원/);
+  assert.equal(settlementBalancePreview({...carry,credit_source_id:null},target,"post"),"");
+  assert.equal(settlementBalancePreview({...carry,kind:"purchase_credit"},target,"post"),"");
+  assert.equal(settlementBalancePreview({...carry,kind:"sale_refund"},target,"post"),"");
   assert.equal(settlementBalancePreview({...row,kind:"payment",state:"posted"},{...target,kind:"purchase"},"reverse"),
     "미지급 잔액 3,000원 → 취소 후 예상 4,200원");
   assert.match(settlementBalancePreview({...row,gross:3001},target,"post"),/재확인/);
