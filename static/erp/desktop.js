@@ -3223,7 +3223,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       select(lines);
     };
   }
-  const singleItem=history&&!bulk;
+  const singleItem=(history||search)&&!bulk;
   let gridFocus;
   function focusItem(button){
     gridFocus=button;
@@ -3235,7 +3235,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(next===undefined)return false;
     e.preventDefault();
     if(next<0)input.focus();
-    else focusItem(list.children[next].querySelector("[data-id]"));
+    else{
+      const target=list.children[next];
+      focusItem(target.matches("[data-id]")?target:target.querySelector("[data-id]"));
+    }
     return true;
   }
   if(singleItem){
@@ -3376,6 +3379,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   if(!item&&!field&&!combined)modal.querySelector("[data-all]").onclick=()=>select("");
   if(!item||field)list.onkeydown=e=>{
+    // Slip search renders direct buttons without the trade history wrapper.
+    if(search&&e.target.hasAttribute("data-id")){
+      if(e.key==="Enter"&&!plainTradeKey(e))e.preventDefault();
+      moveItem(e,e.target);
+      return;
+    }
     if(!item){
       if(e.isComposing||e.keyCode===229)return;
       if(e.key==="Enter"&&!plainTradeKey(e)){e.preventDefault();return;}
