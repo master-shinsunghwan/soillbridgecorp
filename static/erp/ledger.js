@@ -7452,6 +7452,24 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       $("finDetail").querySelector("[data-allocation]")?.focus({preventScroll:true});
     };
     bindSlipDisplay(out,db.actor,r,product,voucher,selectLine,catalog);
+    // Arrow keys move focus between voucher lines without selecting a new line.
+    // History follows that focus and must leave the selected line untouched.
+    if(voucher&&!isCash()&&db.parties.some(p=>p.id===r.party_id)){
+      const byId=new Map(voucher.lines.map(line=>[line.id,line]));
+      for(const row of out.querySelectorAll("tr[data-line-id]")){
+        const line=byId.get(row.dataset.lineId);
+        const side=ledgerHistorySide(line);
+        const item=side&&catalog.get(line.sku_id);
+        if(!item||line.party_id!==r.party_id)continue;
+        row.setAttribute("aria-keyshortcuts","F8");
+        row.title="F8 · 이 품목 거래내역 조회";
+        row.addEventListener("keydown",e=>{
+          if(e.target!==row||e.key!=="F8"||!plainEntryKey(e))return;
+          e.preventDefault();
+          showVoucherHistory(db,line.party_id,side,item,true);
+        });
+      }
+    }
   }
   function openComparison(){
     $("closingOpen").hidden=!db.permissions.includes("erp_view");
