@@ -399,17 +399,17 @@ function detail(r) {
     if(r.returned<r.shipped) actions+=command("return");
     if(r.remaining) actions+=command("cancel")+command("ship",true);
     if(db.fulfilment){
-      for(const {move,linked,free:rest,recover,imported} of orderVouchers(db,r)||[]){
+      for(const {move,linked,free:rest,recover,imported,status,sourceConflict} of orderVouchers(db,r)||[]){
         const sale=move.operation==="ship";
         const links=[...linked,...imported].map(e=>button((e.state==="draft"?"초안 ":"확정 ")+e.reference,
           'data-bill="'+e.id+'"')).join("");
         const write=db.permissions.includes("erp_finance_write");
-        const add=sale&&rest&&!imported.length&&write?
+        const add=status==="sale"&&write?
           button("매출 초안 작성",'data-ship="'+move.action_id+'"',"primary"):
           !sale&&rest&&write?recover.map(e=>button("반품 감액 · "+e.reference,
             'data-credit-sale="'+e.id+'" data-recovery="'+move.action_id+'"')).join(""):"";
         desc+='<div class="finlines">'+stamp(move.created_at)+" "+(sale?"출고":"회수")+" "+move.quantity+
-          (imported.length?"　발주모아 매출 등록됨 · 수불 연결 확인":"　미배정 "+rest)+links+add+
+          (sourceConflict?"　"+sourceMismatch:imported.length?"　발주모아 매출 등록됨 · 수불 연결 확인":"　미배정 "+rest)+links+add+
           (!sale&&rest&&!recover.length?"　원매출 확정 상태와 반품 잔량을 확인하세요.":"")+"</div>";
       }
     }
@@ -984,6 +984,8 @@ function orderHistory(row){
   load();
 }
 
+const sourceMismatch="발주모아 주문행의 주문번호·거래처·품목을 확인하세요.";
+
 function reviewOrderVouchers(v){
   const origin=active,journal=origin==="journal";
   if((!journal&&origin!=="orders")||document.querySelector("dialog[open]"))return;
@@ -1045,7 +1047,7 @@ function reviewOrderVouchers(v){
   function actions(x){
     const make=(label,op,id="")=>button(label,`data-review="${op}" data-at="${x.index}" data-ref="${escapeHTML(id)}"`);
     const links=[...x.linked,...x.imported].map(e=>make((e.state==="draft"?"초안 ":"확정 ")+e.reference,"bill",e.id));
-    if(x.status==="check")links.push(x.move.operation==="return"?"원매출과 회수 잔량 확인":"배정 수량 확인");
+    if(x.status==="check")links.push(x.sourceConflict?sourceMismatch:x.move.operation==="return"?"원매출과 회수 잔량 확인":"배정 수량 확인");
     if(write&&x.status==="sale")links.push(make("매출 초안","sale"));
     if(write&&x.status==="return")links.push(...x.recover.map(e=>make("반품 감액 · "+e.reference,"return",e.id)));
     return links.join(" ");
@@ -1062,7 +1064,7 @@ function reviewOrderVouchers(v){
       (move.operation==="ship"?"출고 ":"회수 ")+fmt(move.quantity)+(stock.unit||"")].filter(Boolean).join(" · ");
     cell.append(title);
     const amounts=voucherAmounts(x);
-    if(!amounts.length){
+    if(!amounts.length&&!x.sourceConflict){
       const note=document.createElement("div");
       note.textContent=move.operation==="ship"?"연결된 전표가 없습니다. 매출 작성 시 단가와 세액을 확인하세요.":
         "회수에 배정할 원매출을 확인하세요.";
@@ -2053,8 +2055,11 @@ document.addEventListener("click",e=>{
     return;
   }
   if(d.ship||d.bill){
+    const shipment=d.ship&&active==="orders"&&selected&&orderVouchers(db,selected)
+      ?.find(row=>row.move.action_id===d.ship&&row.status==="sale");
+    if(d.ship&&(!shipment||!db.permissions.includes("erp_finance_write")))return;
     go("ledger");
-    if(d.ship)ledger.open("add",db.fulfilment.find(m=>m.action_id===d.ship));
+    if(d.ship)ledger.open("add",shipment.move);
     else ledger.focusEntry(d.bill);
     return;
   }

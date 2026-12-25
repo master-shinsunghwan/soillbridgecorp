@@ -207,6 +207,18 @@ export function voucherReview(db,orders){
   const movements=db.fulfilment.filter(m=>selected.has(m.reservation_id));
   const related=new Map(movements.map(m=>[m.action_id,[]]));
   const credits=new Map(),imports=new Map(),posted=new Map();
+  // The feed sells the kit, while fulfilment records individual components.
+  // Resolve the parent SKU from the reserved stock, never from the current recipe.
+  let parentSkus;
+  function billedSku(order,move){
+    if(!order.component_line&&!order.component_id)return move.sku_id;
+    if(!order.component_line||!order.component_parent)return;
+    if(!parentSkus){
+      const byCode=new Map((db.finance.products||[]).map(p=>[p.code,p.id]));
+      parentSkus=new Map((db.stock||[]).map(s=>[s.id,byCode.get(s.code)]));
+    }
+    return parentSkus.get(order.component_parent);
+  }
   const append=(map,id,value)=>{
     if(!map.has(id))map.set(id,[]);
     map.get(id).push(value);
@@ -230,10 +242,16 @@ export function voucherReview(db,orders){
     const free=move.quantity-linked.reduce((n,e)=>n+e.quantity,0);
     const sale=move.operation==="ship";
     const recover=!sale&&free>0?(posted.get(order.id)||[]).filter(p=>p.shipped<=move.created_at).map(p=>p.sale):[];
-    const imported=sale&&free>0&&order.balju_order?imports.get(order.component_line||order.line_ref)||[]:[];
-    const status=free<0?"check":!free?linked.some(e=>e.state==="draft")?"draft":"posted":
+    const candidates=sale&&free>0&&order.balju_order?imports.get(order.component_line||order.line_ref)||[]:[];
+    const sku=candidates.length?billedSku(order,move):null;
+    // A conflicting UID still blocks a second sale. Do not offer a link to
+    // another customer's voucher or expose its number in the search index.
+    const sourceConflict=candidates.some(e=>!sku||!order.party_id||move.party_id!==order.party_id||
+      move.line_ref!==order.line_ref||e.party_id!==order.party_id||e.sku_id!==sku||e.balju_order!==order.balju_order);
+    const imported=sourceConflict?[]:candidates;
+    const status=free<0||sourceConflict?"check":!free?linked.some(e=>e.state==="draft")?"draft":"posted":
       sale?imported.length?"imported":linked.length?"check":"sale":recover.length?"return":"check";
-    return {order,move,linked,free,recover,imported,status};
+    return {order,move,linked,free,recover,imported,status,sourceConflict};
   });
 }
 

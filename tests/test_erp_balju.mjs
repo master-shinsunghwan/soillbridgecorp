@@ -104,6 +104,20 @@ import {saleOrderRows} from "../static/erp/stock.js";
   for(const conflict of [{party_id:"purchase"},{sku_id:"other"},{line_ref:"other"},{reservation_id:"other"}])
     assert.equal(rows({},[],[{...move,...conflict}]).events.length,0);
   const imported={...entry,movement_id:null,balju_line:"L-1",balju_order:"BM"};
+  const review=changes=>orderVouchers({...db,finance:{...db.finance,entries:[{...imported,...changes}]}},
+    {...order,balju_order:"BM"})[0];
+  assert.deepEqual(review({}).imported,[imported]);
+  for(const changes of [{party_id:"other"},{sku_id:"other"},{balju_order:"other"},{sku_id:null}]){
+    const candidate=review(changes);
+    assert.equal(candidate.status,"check");
+    assert.deepEqual(candidate.imported,[]);
+    assert.equal(candidate.sourceConflict,true);
+    assert.deepEqual(voucherAmounts(candidate),[]);
+  }
+  assert.equal(review({balju_line:"L-2"}).status,"sale");
+  assert.equal(review({state:"discarded"}).status,"sale");
+  assert.equal(review({reversal_id:"void"}).status,"sale");
+  console.log("PASS a reused feed line with the wrong order, party or item cannot open a bill or prompt a second sale");
   const split=rows({balju_order:"BM"},[imported],[move,{...move,quantity:2,action_id:"next"}]);
   assert.deepEqual(split.imported,[imported]);
   assert.equal(split.events.length,2);
@@ -119,14 +133,16 @@ import {saleOrderRows} from "../static/erp/stock.js";
 }
 
 {
-  const orders=[{id:"one",line_ref:"A"},{id:"two",line_ref:"B",component_line:"set",balju_order:"SO"}];
-  const move=(id,op="ship",order="one")=>({action_id:id,reservation_id:order,operation:op,quantity:4,created_at:"2026-12-01"});
-  const db={permissions:["erp_view","erp_finance_view"],finance:{entries:[
+  const orders=[{id:"one",line_ref:"A"},{id:"two",line_ref:"B",component_line:"set",balju_order:"SO",party_id:"seller",component_parent:"kit"}];
+  const move=(id,op="ship",order="one")=>({action_id:id,reservation_id:order,operation:op,quantity:4,created_at:"2026-12-01",
+    party_id:"seller",sku_id:"part",line_ref:order==="two"?"B":"A"});
+  const db={permissions:["erp_view","erp_finance_view"],stock:[{id:"kit",code:"KIT"}],
+    finance:{products:[{code:"KIT",id:"parent"}],entries:[
     {id:"one-sale",movement_id:"s",kind:"sale",state:"posted",quantity:4},
     {id:"d",movement_id:"d",kind:"sale",state:"draft",quantity:4},
     {id:"half",movement_id:"r",kind:"sale_return",state:"draft",quantity:2,target_id:"one-sale"},
     {id:"old",movement_id:"u",kind:"sale",state:"posted",quantity:4,reversal_id:"v"},
-    {id:"feed",balju_line:"set",kind:"sale",state:"posted",quantity:1}
+    {id:"feed",balju_line:"set",kind:"sale",state:"posted",quantity:1,balju_order:"SO",party_id:"seller",sku_id:"parent"}
   ]},fulfilment:[move("s"),move("d"),move("r","return"),move("u"),move("t","ship","two"),move("x","return","two")]};
   const list=voucherReview(db,orders);
   assert.deepEqual(list.map(v=>v.status),["posted","draft","return","sale","imported","check"]);
@@ -143,6 +159,9 @@ import {saleOrderRows} from "../static/erp/stock.js";
   assert.deepEqual(scoped[0].recover.map(e=>e.id),["one-sale"]);
   assert.equal(scoped[0].free,2);
   assert.equal(scoped[2].imported[0].id,"feed");
+  assert.equal(voucherAmounts(scoped[2])[0].entry,undefined);
+  assert.equal(voucherReview({...db,stock:[]},orders)[4].status,"check");
+  assert.equal(voucherReview({...db,finance:{...db.finance,products:[{code:"KIT",id:"part"}]}},orders)[4].status,"check");
   assert.equal(journalVoucherReview(journal,{to:"2026-12-02"}).length,2);
   assert.equal(journalVoucherReview(journal,{from:"2026-12-04"}).length,0);
   assert.equal(journalVoucherReview(journal,{}).length,6);
@@ -177,13 +196,14 @@ import {saleOrderRows} from "../static/erp/stock.js";
 }
 
 {
-  const order={id:"line2",component_line:"set",line_ref:"set#2",balju_order:"O1"};
-  const move=(action_id,operation,created_at)=>({action_id,operation,created_at,reservation_id:"line2",quantity:3});
+  const order={id:"line2",component_line:"set",line_ref:"set#2",balju_order:"O1",party_id:"s",component_parent:"kit"};
+  const move=(action_id,operation,created_at)=>({action_id,operation,created_at,reservation_id:"line2",quantity:3,
+    party_id:"s",sku_id:"part",line_ref:"set#2"});
   const posted={id:"sale1",kind:"sale",movement_id:"s",state:"posted",quantity:3};
   const later={...posted,id:"sale2",movement_id:"later"};
   const credit={target_id:"sale1",kind:"sale_return",movement_id:"r",state:"draft",quantity:2};
-  const feed={id:"feed",kind:"sale",balju_line:"set",state:"draft",quantity:1};
-  const db={permissions:["erp_finance_view"],finance:{entries:[posted,later,credit,feed,
+  const feed={id:"feed",kind:"sale",balju_line:"set",state:"draft",quantity:1,party_id:"s",sku_id:"kit-id",balju_order:"O1"};
+  const db={permissions:["erp_finance_view"],stock:[{id:"kit",code:"K"}],finance:{products:[{code:"K",id:"kit-id"}],entries:[posted,later,credit,feed,
     {...feed,id:"discarded",state:"discarded"},{...feed,id:"gone",reversal_id:"v"}]},
     fulfilment:[move("s","ship","2026-01-01"),move("r","return","2026-01-02"),
       move("later","ship","2026-01-03"),move("unbilled","ship","2026-01-04")]};
