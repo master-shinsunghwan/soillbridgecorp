@@ -2149,6 +2149,14 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     for(const [i,name] of names.slice(0,-1).entries())assert.equal(directSlipStep(key,name,form),names[i+1]);
     assert.equal(directSlipStep(key,"reference",form),"review");
   }
+  const picked={...sale,sku:{value:"A-028"}};
+  assert.equal(directSlipStep(key,"sku",picked),"qty");
+  for(const change of [{sku:{value:""}},{sku:{value:"A",disabled:true}},{qty:{readOnly:true}},{qty:{disabled:true}},{qty:{hidden:true}}])
+    assert.equal(directSlipStep(key,"sku",{...picked,...change}),undefined);
+  for(const event of [{key:"ArrowDown"},{key:"Tab"},{...key,repeat:true},{...key,isComposing:true},{...key,keyCode:229}])
+    assert.equal(directSlipStep(event,"sku",picked),undefined);
+  assert.equal(quickSlipStep(key,"sku",picked),undefined);
+  console.log("PASS selected manual item advances to editable quantity only on explicit Enter");
   assert.equal(directSlipStep(key,"price",{...cash,memo:{readOnly:true}}),"reference");
   assert.equal(directSlipStep(key,"reference",{...sale,separateReason:{disabled:true}}),"review");
   assert.equal(directSlipStep(key,"reference",{...sale,separateReason:{required:true}}),"separateReason");

@@ -1170,6 +1170,9 @@ export function quickSlipStep(e,name,fields){
 // these inputs must never trigger the browser's implicit form submission.
 export function directSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  // Keep the native list available while browsing. Confirm a selected item only.
+  if(name==="sku"&&fields.sku?.value&&!fields.sku.disabled&&fields.qty&&
+      !fields.qty.disabled&&!fields.qty.readOnly&&!fields.qty.hidden)return "qty";
   if(name==="planBook")return afterPaymentBook(fields);
   if(name==="reference"&&fields.separateReason?.required&&!fields.separateReason.disabled)return "separateReason";
   if(name==="reference"||name==="separateReason")return "review";
