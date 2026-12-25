@@ -4694,6 +4694,9 @@ function saleOrderLookup(db,api,context,openShipment){
       pick.scrollIntoView({block:"center"});
   }
   const differentDay=bill=>compareDay&&bill.trade_date!==day&&!!tradeWeekday(bill.trade_date);
+  const hasBill=(row,test)=>row.imported.some(test)||row.setSale?.bills.some(test)||
+    row.events.some(event=>event.bills.some(test));
+  const reviewSale=bill=>saleLineReview(bill,draft);
   function addHistory(line,bill){
     const amount=bill.kind==="sale_return"?-bill.gross:bill.gross;
     const history=add(line,"button",(bill.state==="draft"?"초안 ":"확정 ")+bill.reference+" · "+money(amount)+"원");
@@ -4704,7 +4707,7 @@ function saleOrderLookup(db,api,context,openShipment){
     }
     if(bill.kind==="sale"&&[bill.quantity,bill.price,bill.tax].every(Number.isSafeInteger)){
       add(history,"small","수량 "+money(bill.quantity)+" · 단가 "+money(bill.price)+"원 · 세액 "+money(bill.tax)+"원");
-      const review=saleLineReview(bill,draft);
+      const review=reviewSale(bill);
       if(review)add(history,"small",reviewLabel(review));
     }
     history.setAttribute("aria-haspopup","dialog");
@@ -4737,13 +4740,19 @@ function saleOrderLookup(db,api,context,openShipment){
   function render(focusSale=null){
     clearChoice();
     const match=ledgerMatcher(query.value);
-    const shown=rows.filter(({search,order,events,imported,setSale})=>{
+    if(skuId&&!scope.querySelector('[value="saleDiff"]')&&rows.some(row=>hasBill(row,reviewSale))){
+      add(scope,"option","동일 수량 · 금액 차이").value="saleDiff";
+      add(scope,"option","동일 수량 · 금액 일치").value="saleSame";
+    }
+    const shown=rows.filter(row=>{
+      const {search,order,events,imported,setSale}=row;
       if(!match(search))return false;
       switch(scope.value){
         case "ready":return events.some(e=>e.loadable);
         case "linked":return setSale||imported.length||events.some(e=>e.bills.length);
-        case "dateDiff":return imported.some(differentDay)||setSale?.bills.some(differentDay)||
-          events.some(e=>e.bills.some(differentDay));
+        case "dateDiff":return hasBill(row,differentDay);
+        case "saleDiff":return hasBill(row,bill=>reviewSale(bill)?.same===false);
+        case "saleSame":return hasBill(row,bill=>reviewSale(bill)?.same===true);
         case "open":return order.remaining>0;
         case "return":return order.returned>0;
         case "cancel":return order.quantity>order.shipped+order.remaining;
