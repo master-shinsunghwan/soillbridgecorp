@@ -284,6 +284,16 @@ for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,""),false);
 }
 console.log("PASS reselect paid return method when credit changes");
+import {voucherScheduleText} from "../static/erp/ledger.js";
+{
+  const row={id:"a",kind:"sale",state:"posted",remaining:3300};
+  const plan={entry_id:"a",planned_on:"2026-12-28",amount:2200,remaining:3300,pending:0};
+  assert.match(voucherScheduleText(row,plan),/수금 예정 .*2,200원.*1,100원 많음/);
+  assert.match(voucherScheduleText({...row,kind:"purchase",remaining:1200},plan),/지급 예정 .*잔액 재확인.*1,000원 적음/);
+  assert.equal(voucherScheduleText({...row,remaining:0},plan),"");
+  assert.equal(voucherScheduleText({...row,id:"b"},plan),"");
+  assert.equal(voucherScheduleText(row,undefined),"");
+}
 import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
 {
   for(const key of ["book","target"]){

@@ -789,6 +789,14 @@ export function originalSchedule(row,plan,draft=0n){
   return {text,schedule:schedule.join(" · "),terms:[text,...originalAmountTerms(row.remaining||null,draft||null,amount)]};
 }
 
+export function voucherScheduleText(row,plan){
+  const {schedule}=originalSchedule(row,plan);
+  if(!schedule)return "";
+  const difference=BigInt(row.remaining)-BigInt(plan.amount);
+  if(!difference)return schedule;
+  return schedule+" · 전액 처리 시 예정액보다 "+money(difference>0n?difference:-difference)+"원 "+(difference>0n?"많음":"적음");
+}
+
 export function settlementInputPreview(row,plan,value){
   const {schedule}=originalSchedule(row,plan,row.draft);
   const available=BigInt(row.free);
@@ -7653,11 +7661,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       ${plan?'<small data-payment-hint></small>':""}
       ${field("reference",name+" 전표번호","text",(r.kind==="sale"?"RC-":"PY-")+request.slice(0,8),61)}
       ${field("memo","적요","text",ref+" 전액 "+name,160)}
-      <div class="manualReview">${voucher.lines.map(e=>`<section>
+      <div class="manualReview">${voucher.lines.map(e=>{
+        const schedule=voucherScheduleText(e,plans.get(e.id));
+        return `<section>
         <strong>${e.voucher_line||1}. ${esc(products.get(e.sku_id)||e.memo)}</strong>
         <div>원금 ${money(e.gross)}원 · 반영액 ${money(e.gross-e.remaining)}원</div>
+        ${schedule?`<div data-voucher-schedule>${esc(schedule)}</div>`:""}
         <b>${e.remaining?name+" "+money(e.remaining)+"원":"미결 없음"}</b>
-      </section>`).join("")}</div>
+      </section>`}).join("")}</div>
       <p id="gross">${name} 합계 ${money(voucher.remaining)}원</p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true,false,true);
