@@ -400,6 +400,14 @@ export function returnLineTax(original,used,quantity){
   return Math.min(tax,Number(rounded));
 }
 
+// Keep only the last valid override, scoped to this dialog and recovery.
+export function manualReturnTax(original,used,qty,tax){
+  const calculated=returnLineTax(original,used,qty);
+  if(calculated===""||!/^\d{1,12}$/.test(tax)||Number(tax)===calculated||
+    returnTaxIssue(original,used,qty,tax))return null;
+  return {quantity:Number(qty),tax:Number(tax)};
+}
+
 export function excessReturnLimit(quantity,max){
   if(!/^\d{1,8}$/.test(quantity)||!/^\d{1,8}$/.test(max)||Number(max)<1||Number(quantity)<=Number(max))return "";
   return String(Number(max));
@@ -8670,7 +8678,41 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const used=returned.get(r.id),left=returnRoom(r);
       f.qty.max=left;
       f.qty.value=Math.min(left,Number(f.qty.value));
-      f.qty.oninput=()=>{f.tax.value=returnLineTax(r,used,f.qty.value);};
+      const history=document.createElement("small"),restore=document.createElement("button");
+      history.className="priceNote";
+      history.setAttribute("role","status");
+      history.dataset.returnTaxHistory="";
+      restore.type="button";
+      restore.dataset.restoreReturnTax="";
+      f.tax.closest("label").after(history,restore);
+      let manualTax=null;
+      function showTaxChange(){
+        const calculated=returnLineTax(r,used,f.qty.value);
+        const valid=calculated!==""&&!excessReturnLimit(f.qty.value,f.qty.max);
+        history.hidden=!manualTax||!valid;
+        restore.hidden=true;
+        if(history.hidden)return;
+        const same=manualTax.quantity===Number(f.qty.value);
+        restore.hidden=!same||Number(f.tax.value)===manualTax.tax;
+        restore.textContent="직접 입력한 세액 "+money(manualTax.tax)+"원 복원";
+        history.textContent=same&&restore.hidden?"직접 입력한 세액 적용 중 · 수량 기준 "+money(calculated)+"원":
+          "수량 기준 세액 "+money(calculated)+"원으로 재계산 · 이전 수량 "+money(manualTax.quantity)+" · 수기 세액 "+money(manualTax.tax)+"원";
+      }
+      f.tax.oninput=()=>{
+        manualTax=f.qty.validity.valid?manualReturnTax(r,used,f.qty.value,f.tax.value):null;
+        showTaxChange();
+      };
+      restore.onclick=()=>{
+        if(writing||!manualTax||!f.qty.validity.valid||Number(f.qty.value)!==manualTax.quantity)return;
+        f.tax.value=manualTax.tax;
+        f.tax.dispatchEvent(new Event("input",{bubbles:true}));
+        focusSlipField(f.tax);
+      };
+      f.movement?.addEventListener("change",()=>{manualTax=null;showTaxChange();});
+      f.qty.oninput=()=>{
+        f.tax.value=returnLineTax(r,used,f.qty.value);
+        showTaxChange();
+      };
       f.qty.oninput();
       const note=document.createElement("small");
       note.className="priceNote";
@@ -8701,6 +8743,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const issue=returnTaxIssue(r,used,f.qty.value,f.tax.value);
         if(!issue)return;
         f.tax.value=issue.suggested;
+        manualTax=null;
+        showTaxChange();
         form.oninput();
         f.tax.focus();
       };

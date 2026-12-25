@@ -1345,7 +1345,16 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   assert.equal(dueTotal([big,big]),0);
   console.log("PASS compare all item amounts and taxes in won without matching partially entered lines");
 }
+import {manualReturnTax} from "../static/erp/ledger.js";
 import {excessReturnLimit} from "../static/erp/ledger.js";
+{
+  const item={quantity:5,tax:7},used={quantity:2,tax:3,pending:2};
+  assert.deepEqual(manualReturnTax(item,used,"1","2"),{quantity:1,tax:2});
+  assert.deepEqual(manualReturnTax(item,used,"1","0"),{quantity:1,tax:0});
+  for(const [qty,tax] of [["1","1"],["1","5"],["1","1e0"],["1",""],["3","3"],["4","0"]])
+    assert.equal(manualReturnTax(item,used,qty,tax),null);
+  console.log("PASS valid partial return tax overrides only");
+}
 assert.equal(excessReturnLimit("4","3"),"3");
 for(const [qty,max] of [["3","3"],["2","3"],["4","0"],["4",""],["4.5","3"],["1e2","3"],["100000000","3"]])
   assert.equal(excessReturnLimit(qty,max),"");
