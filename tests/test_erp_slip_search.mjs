@@ -1,5 +1,22 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+{
+  const book={id:"b",balance:"4200"};
+  const parts=[{target:"x",amount:2200},{target:"y",amount:3300}];
+  const rows=parts.map(({target,amount},i)=>({id:i?"d2":"d1",settlement_group:"d1",book_id:"b",
+    party_id:"p",target_id:target,gross:amount,state:"draft",kind:"payment"}));
+  assert.match(voucherBookPreview(book,"receipt",parts,5500),/예상 9,700원 · 배정 2건 합계 5,500원/);
+  assert.equal(voucherBookPreview(book,"receipt",parts,2200),"");
+  assert.match(voucherDecisionPreview([book],rows,"post"),/예상 -1,300원/);
+  assert.match(voucherDecisionPreview([book],rows.map(r=>({...r,state:"posted"})),"reverse"),/예상 9,700원/);
+  assert.equal(voucherDecisionPreview([book],rows,"discard"),"");
+  for(const edit of [{id:"d1"},{target_id:"x"},{party_id:"q"},{settlement_group:"other"},
+    {kind:"receipt"},{book_id:"c"},{state:"posted"},{reversal_id:"z"},{gross:-5}]){
+    assert.equal(voucherDecisionPreview([book],[rows[0],{...rows[1],...edit}],"post"),"");
+  }
+  console.log("PASS whole voucher cash preview validates allocations and book");
+}
 import {cashBookPreview} from "../static/erp/ledger.js";
 {
   for(const kind of ["income","receipt","purchase_refund","expense","payment","sale_refund"]){

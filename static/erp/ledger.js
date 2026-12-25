@@ -562,15 +562,41 @@ function cashChange(kind,amount){
     ["payment","expense","sale_refund"].includes(kind)?-amount:null;
 }
 
-export function cashBookPreview(book,kind,value,op="post"){
+export function cashBookPreview(book,kind,value,op="post",scope="이 전표만"){
   if(book?.balance==null||!["post","reverse"].includes(op)||!/^\d{1,12}$/.test(String(value)))return "";
   const amount=BigInt(value);
   if(!amount)return "";
   const delta=cashChange(kind,op==="reverse"?-amount:amount);
   if(delta===null)return "";
   return "장부 잔액 "+money(book.balance)+"원 → "+(op==="reverse"?"취소":"확정")+
-    " 후 예상 "+money(BigInt(book.balance)+delta)+"원 · 이 전표만 반영";
+    " 후 예상 "+money(BigInt(book.balance)+delta)+"원 · "+scope+" 반영";
 }
+
+export function voucherBookPreview(book,kind,parts,total,op="post"){
+  if(!book?.id||!["receipt","payment"].includes(kind)||!parts.length)return "";
+  const targets=new Set();
+  let sum=0n;
+  for(const {target,amount} of parts){
+    if(!target||targets.has(target)||!Number.isSafeInteger(amount)||amount<=0)return "";
+    targets.add(target);
+    sum+=BigInt(amount);
+  }
+  if(String(sum)!==String(total))return "";
+  return cashBookPreview(book,kind,sum,op,"배정 "+parts.length+"건 합계 "+money(sum)+"원");
+}
+
+export function voucherDecisionPreview(books,rows,op){
+  const head=rows[0];
+  if(!head?.id||head.id!==head.settlement_group||!head.party_id||
+    new Set(rows.map(r=>r.id)).size!==rows.length||
+    rows.some(r=>!r.id||r.settlement_group!==head.id||r.party_id!==head.party_id||
+      !Number.isSafeInteger(r.gross)||r.kind!==head.kind||r.book_id!==head.book_id||r.reversal_id||
+      r.state!==(op==="post"?"draft":"posted")))return "";
+  return voucherBookPreview(books.find(b=>b.id===head.book_id),head.kind,
+    rows.map(r=>({target:r.target_id,amount:r.gross})),settlementTotal(rows),op);
+}
+
+const settlementTotal=group=>group.reduce((n,e)=>n+BigInt(e.gross),0n);
 
 export function slipBookBalance(finance,entries,id,cash){
   if(!id)return "";
@@ -7131,7 +7157,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       .sort((a,b)=>a.serial-b.serial):[];
   }
   const settlementName=r=>["sale","receipt"].includes(r.kind)?"수금":"지급";
-  const settlementTotal=group=>group.reduce((n,e)=>n+BigInt(e.gross),0n);
   function manualSiblings(group,catalog){
     if(group.length<2)return "";
     const sum=state=>money(group.reduce((total,e)=>
@@ -8041,7 +8066,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const original=voucher.lines.reduce((day,line)=>line.remaining>0&&line.trade_date>day?line.trade_date:day,"");
     form.oninput=()=>{
       updatePayment?.();
-      showSlipBalance(balanceHint,form.elements.book.value,true);
+      const book=form.elements.book;
+      const preview=voucherBookPreview(db.finance.books.find(b=>b.id===book.value),
+        payload.kind,payload.parts,payload.amount);
+      showSlipBalance(balanceHint,book.value,true,book,preview);
       updateCashDate(dateHint,original);
     };
     form.oninput();
@@ -8097,6 +8125,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const group=settlementRows(selected),head=group[0];
     if(!canWrite()||dialog.open||writing||!head||head.id!==selected.settlement_group)return;
     const name=settlementName(head),action="전체 "+name+" "+({post:"확정",discard:"폐기",reverse:"취소"})[op];
+    const preview=voucherDecisionPreview(db.finance.books,group,op);
     payload={op,request:requestKey(),actor:db.actor,entry:selected.id,settlementGroup:head.id};
     $("moneyTitle").textContent=action;
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
@@ -8107,6 +8136,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         ${settlementBalanceLine(e,op)}
       </section>`).join("")}</div>
       <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
+      ${preview?`<p class="priceNote" data-cash-preview>${esc(preview)}</p>`:""}
       ${op==="reverse"?reversalFields(db.finance,group,payload):""}
       <p>${op==="discard"?"결제 초안만 폐기합니다.":op==="post"?"장부와 미결 잔액에 반영합니다.":"취소일에 결제 금액을 되돌립니다."}
       모든 품목을 함께 처리하며 재고 변동과 실제 이체는 없습니다.</p>`;
