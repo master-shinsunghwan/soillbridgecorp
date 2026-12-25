@@ -2500,6 +2500,16 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       status.textContent="선택할 수 있는 전용품목 중 검색 결과가 없습니다. ";
       status.append(retry);
     }
+    if(multi&&chosen.size){
+      const visible=new Set(result.map(row=>row.sku_id));
+      let hidden=0,total=0n;
+      for(const row of chosen.values()){
+        if(!visible.has(row.sku_id))hidden++;
+        total+=BigInt(row.quantity)*BigInt(row.price);
+      }
+      status.append("　선택 "+chosen.size+"개 · 기준 공급가액 "+money(total)+"원 (세액 별도)"+
+        (hidden?" · 검색 결과 밖 "+hidden+"개 포함":""));
+    }
     if(!result.length)return;
     const table=document.createElement("table");
     const headers=[...sort.columns.map(([,label])=>label),...(multi?[]:["상태","최근 변경 (한국)"]),
@@ -2537,9 +2547,12 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         return td;
       }
       for(const value of [p.code,p.name,row.alias,...(brands.size?[brands.get(p.code)||""]:[]),p.unit])cell(value);
+      const descriptions=[];
       if(shared.has(row.sku_id)){
         const hint=document.createElement("small");
         hint.dataset.sharedAlias="";
+        hint.id="sharedAliasHint"+tr.rowIndex;
+        descriptions.push(hint.id);
         hint.textContent=" · 동일 별칭";
         tr.cells[2].append(hint);
       }
@@ -2549,6 +2562,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         flag.id=taxHint;
         flag.textContent=" · 면세 품목";
         tr.cells[1].append(flag);
+        descriptions.push(taxHint);
       }
       for(const n of [row.quantity,row.price,...(db.permissions.includes("erp_view")?totals||[null,null]:[])]){
         cell(n==null?"—":money(n)).className="num";
@@ -2564,7 +2578,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         button.dataset.choose=row.sku_id;
         button.dataset.privateOption=row.sku_id;
         button.setAttribute("aria-pressed",String(index>=0));
-        if(taxHint)button.setAttribute("aria-describedby",taxHint);
+        if(descriptions.length)button.setAttribute("aria-describedby",descriptions.join(" "));
         button.setAttribute("aria-label",p.code+" "+p.name+" 선택");
         button.textContent=index>=0?`${index+1}번 선택`:"선택";
         button.onclick=()=>{
@@ -2585,7 +2599,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         const button=document.createElement("button");
         button.type="button";
         button.dataset.privateOption=row.sku_id;
-        if(taxHint)button.setAttribute("aria-describedby",taxHint);
+        if(descriptions.length)button.setAttribute("aria-describedby",descriptions.join(" "));
         button.setAttribute("aria-label",p.code+" "+p.name+" 선택");
         button.textContent="선택";
         button.onclick=tr.ondblclick=()=>{if(modal.open){modal.close();pick(row);}};
