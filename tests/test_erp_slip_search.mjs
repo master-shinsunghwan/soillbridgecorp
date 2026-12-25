@@ -1,5 +1,18 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {cashBookPreview} from "../static/erp/ledger.js";
+{
+  for(const kind of ["income","receipt","purchase_refund","expense","payment","sale_refund"]){
+    const incoming=["income","receipt","purchase_refund"].includes(kind);
+    assert.ok(cashBookPreview({balance:-500},kind,"1100").includes(incoming?"예상 600원":"예상 -1,600원"));
+    assert.ok(cashBookPreview({balance:-500},kind,1100,"reverse").includes(incoming?"예상 -1,600원":"예상 600원"));
+  }
+  for(const value of ["","-1","1.5","1e3","0","1000000000000"])
+    assert.equal(cashBookPreview({balance:0},"income",value),"");
+  assert.equal(cashBookPreview({balance:0},"sale_credit",100),"");
+  assert.equal(cashBookPreview(null,"receipt",100),"");
+  assert.equal(cashBookPreview({balance:0},"income",100,"discard"),"");
+}
 import {returnOutstandingPreview} from "../static/erp/ledger.js";
 {
   const sale={kind:"sale",remaining:3300};

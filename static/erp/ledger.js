@@ -557,6 +557,21 @@ const costs = {shipping:"배송비",fee:"수수료"};
 const paymentNames={cash:"현금",bank:"은행"};
 // The API orders activity newest first and calculates running balances after
 // reversals. Read the full snapshot here, never the filtered ledger or drafts.
+function cashChange(kind,amount){
+  return ["receipt","income","purchase_refund"].includes(kind)?amount:
+    ["payment","expense","sale_refund"].includes(kind)?-amount:null;
+}
+
+export function cashBookPreview(book,kind,value,op="post"){
+  if(book?.balance==null||!["post","reverse"].includes(op)||!/^\d{1,12}$/.test(String(value)))return "";
+  const amount=BigInt(value);
+  if(!amount)return "";
+  const delta=cashChange(kind,op==="reverse"?-amount:amount);
+  if(delta===null)return "";
+  return "장부 잔액 "+money(book.balance)+"원 → "+(op==="reverse"?"취소":"확정")+
+    " 후 예상 "+money(BigInt(book.balance)+delta)+"원 · 이 전표만 반영";
+}
+
 export function slipBookBalance(finance,entries,id,cash){
   if(!id)return "";
   if(cash){
@@ -3070,8 +3085,7 @@ export function verifyBalances(db,cash,scope=""){
         row.issues.push(ref+" "+label+" · 계산 "+money(expected)+"원 / 조회 "+(value==null?"없음":money(value)+"원"));
     }
     if(cash){
-      const change=["receipt","income","purchase_refund"].includes(e.kind)?amount:
-        ["payment","expense","sale_refund"].includes(e.kind)?-amount:null;
+      const change=cashChange(e.kind,amount);
       if(change===null){row.issues.push(ref+" 입출금 구분 확인");continue;}
       row.balance+=change;
       check("입출금액",a.cash,change);
@@ -7563,10 +7577,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function orderReference(r){
     return [r.balju_order&&"발주모아 "+r.balju_order,r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
   }
-  function showSlipBalance(hint,id,cash,bookField=form.elements.book){
+  function showSlipBalance(hint,id,cash,bookField=form.elements.book,preview=""){
     const balance=slipBookBalance(db.finance,entries,id,cash);
     hint.hidden=!balance;
-    const text=balance?balance+" · 전체 기간 확정 기준":"";
+    const text=preview||(balance?balance+" · 전체 기간 확정 기준":"");
     if(hint.textContent!==text)hint.textContent=text;
     if(!cash)return;
     let details=hint.parentElement.querySelector("[data-slip-book-info]");
@@ -7580,6 +7594,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       hint.after(details);
     }
     if(details)details.hidden=!balance;
+  }
+  function previewCashEntry(hint,kind){
+    const {book,price}=form.elements;
+    const text=price.validity.valid?cashBookPreview(db.finance.books.find(b=>b.id===book.value),kind,price.value):"";
+    showSlipBalance(hint,book.value,true,book,text);
   }
   function settlementPartyBalance(r){
     const balance=slipBookBalance(db.finance,entries,r.party_id,false);
@@ -7813,7 +7832,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const dateHint=form.querySelector("[data-cash-date]");
     form.oninput=e=>{
       if(refund){
-        showSlipBalance(form.querySelector("[data-slip-balance]"),f.book.value,true);
+        const balanceHint=form.querySelector("[data-slip-balance]");
+        previewCashEntry(balanceHint,kind);
         return updateCashDate(dateHint,r.trade_date,"반품일");
       }
       const target=candidates.find(t=>t.id===f.target.value);
@@ -8334,7 +8354,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(connected||!needsBook)html+='<button type="button" data-slip-party-info aria-haspopup="dialog" hidden>거래처 정보</button>';
       if(needsBook)html+=select("book","입출금 장부",
         paymentBookOptions(books,db.finance.partyPrimaryBooks,op==="settle"?r.party_id:null),isCash()?view.scope:"");
-      html+='<small data-slip-balance aria-live="polite" title="조회 시점까지 확정과 취소를 반영한 장부 금액입니다. 입력 중인 금액과 초안은 제외합니다." hidden></small>';
+      html+='<small data-slip-balance aria-live="polite" title="현재 잔액은 조회 시점까지 확정과 취소를 반영합니다. 예상 잔액에는 입력 중인 한 건만 추가로 반영합니다." hidden></small>';
       if(bookFirst)html+=kindField;
       if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType">'+
         opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
@@ -8438,6 +8458,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
         ${impact?`<div class="totalCheck"><strong>${impact.total}</strong><small>${esc(impact.detail)}</small></div>`:
           `<p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`}`;
+      if(r.book_id&&!r.receipt_group&&!r.settlement_group){
+        const preview=cashBookPreview(db.finance.books.find(b=>b.id===r.book_id),r.kind,r.gross,op);
+        if(preview)html+='<p class="priceNote" data-cash-preview>'+esc(preview)+'</p>';
+      }
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
       if(impact){
         const original=entries.get(r.target_id),plan=db.finance.plans?.find(p=>p.entry_id===r.target_id);
@@ -8890,7 +8914,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       if(partyDetails)partyDetails.hidden=!slipParty();
       const selectedId=needsBook?form.elements.book.value:slipParty();
-      if(balanceId!==selectedId){
+      if(!needsBook&&balanceId!==selectedId){
         balanceId=selectedId;
         showSlipBalance(balanceHint,selectedId,needsBook);
       }
@@ -9152,6 +9176,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(repeatCash)repeatCash.hidden=!repeatedCashDraft(previousDraft,form.elements);
       const warning=validateSlipAmounts(form.elements,gross);
       syncSettlement?.();
+      if(needsBook)previewCashEntry(balanceHint,form.elements.kind.value);
       if(op==="credit"){
         const {returnMode:choice,qty,tax}=form.elements;
         const panel=form.querySelector("[data-return-total]"),adjust=panel.querySelector("[data-return-tax]");
