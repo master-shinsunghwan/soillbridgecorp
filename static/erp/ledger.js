@@ -6588,12 +6588,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　"+listRows.length+"건";
   }
 
-  function focusEntry(id,factor=1){
+  function focusEntry(id,factor=1,{fromSearch=false}={}){
     const r=entries.get(id);
     if(!r)return;
     const drafts=r.state==="draft";
     Object.assign(view,{id,drafts,factor:drafts?undefined:factor,scope:(isCash()?r.book_id:r.party_id)||"",query:"",from:"",to:"",scroll:0,filters:{}});
     start(db,mode,view);
+    if(fromSearch&&selected?.id===id){
+      const detail=$("finDetail");
+      const target=detail.querySelector("tr.voucherCurrent[data-line-id],select[data-allocation]");
+      const focus=target?.getClientRects().length?target:detail;
+      if(focus===detail)detail.tabIndex=-1;
+      focus.focus({preventScroll:true});
+      focus.scrollIntoView({block:"nearest",inline:"nearest"});
+      return;
+    }
     $("finList").querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")
       ?.scrollIntoView({block:"nearest"});
   }

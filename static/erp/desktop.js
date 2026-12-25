@@ -3525,6 +3525,13 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
     for(const row of root.querySelectorAll("tr[data-line-id]")){
       row.onclick=()=>onSelect(row.dataset.lineId);
       row.onkeydown=e=>{
+        if(e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.shiftKey||e.metaKey)return;
+        if(e.key==="ArrowUp"||e.key==="ArrowDown"){
+          e.preventDefault();
+          const next=e.key==="ArrowUp"?row.previousElementSibling:row.nextElementSibling;
+          if(next?.dataset.lineId)next.focus();
+          return;
+        }
         if(e.key!=="Enter"&&e.key!==" ")return;
         e.preventDefault();
         if(!e.repeat){

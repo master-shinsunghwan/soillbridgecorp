@@ -2110,7 +2110,7 @@ document.addEventListener("click",e=>{
     const party=partyId&&db.parties.find(p=>p.id===partyId);
     slipSearch(db,r=>{
       go(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger");
-      ledger.focusEntry(r.id,r.factor);
+      ledger.focusEntry(r.id,r.factor,{fromSearch:true});
       },origin==="products"?item(selected).code:origin==="moves"?stockById.get(view().exactStock)?.code||"":"",
         origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty,
           partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null,view());
