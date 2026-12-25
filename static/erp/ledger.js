@@ -3530,6 +3530,10 @@ function taxScope(f,sku=f.sku.value){
   return JSON.stringify([f.party.value,f.kind.value,sku,f.costType.value]);
 }
 
+export function amountShortcut(e){
+  return e.key==="F4"&&plainEntryKey(e,true)&&["qty","price","tax"].includes(e.target?.name);
+}
+
 function openManualAmounts(form,terms,marked){
   const f=form.elements;
   const old=$("manualAmounts");
@@ -3557,7 +3561,7 @@ function openManualAmounts(form,terms,marked){
       <p>수량 ${money(qty)}${fromTotal?"":" × 단가 "+money(price)+"원"}　기존 세액 ${tax===""?"미입력":money(tax)+"원"}</p>
       ${marked?`<p class="baljuWarning">품목대장 · 면세 품목입니다. 이번 거래의 계산 기준을 확인하세요.</p>
         <label>계산 기준<select data-tax-mode><option value="">선택</option><option value="zero">세액 0원</option><option value="standard">10% 계산</option></select></label>`:""}
-      ${fromTotal?'<label>세액 포함 합계 (원)<input type="text" inputmode="numeric" maxlength="12" placeholder="합계 입력"></label>':
+      ${fromTotal?'<label>세액 포함 합계 (원)<input type="text" inputmode="numeric" enterkeyhint="next" maxlength="12" placeholder="합계 입력"></label>':
         '<label>세액 원 미만 처리<select><option value="">선택</option><option value="round">반올림</option><option value="truncate">버림</option></select></label>'}
       <section role="status"></section>
       <small>${fromTotal?"합계를 1.1로 나눠 공급가액을 원 단위로 반올림하고 차액을 세액으로 계산합니다.":
@@ -3584,6 +3588,17 @@ function openManualAmounts(form,terms,marked){
     return r;
   }
   field.oninput=calculate;
+  modal.onkeydown=e=>{
+    if(e.key!=="Enter"||e.isComposing||e.keyCode===229)return;
+    if(!plainEntryKey(e)){e.preventDefault();return;}
+    if(e.target!==mode&&e.target!==field)return;
+    if(e.target.tagName==="SELECT"&&!e.target.value)return;
+    e.preventDefault();
+    const r=calculate();
+    if(mode&&!mode.value)mode.focus();
+    else if(e.target===mode&&!field.closest("label").hidden)field.focus();
+    else if(!r.error)use.focus();
+  };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   use.onclick=()=>{
     const r=calculate();
@@ -8773,7 +8788,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           '<button type="button" data-return-limit hidden></button><button type="button" data-return-tax hidden></button></div>':"");
       const zeroTax=quickDay?'<button type="button" id="zeroQuickTax" hidden>세액 0원 입력 (Enter)</button>':"";
       const total=op==="credit"?"":editable&&!needsBook?
-        '<div class="lineAmounts"><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog"></button></div>':
+        '<div class="lineAmounts"><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog" aria-keyshortcuts="F4" title="수량·단가·세액 칸에서 F4로 계산"></button></div>':
         '<p id="gross"></p>';
       const referenceLast=manual||quickDay||shipment||source||journalCopy||statementCopy;
       const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
@@ -9983,6 +9998,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
     }
     if(selectedNumber||arrowTarget)clearQuickFocus();
+    if(dialog.open&&amountShortcut(e)){
+      const calculate=form.querySelector("#calculateAmounts:not([hidden]):enabled");
+      if(calculate){
+        e.preventDefault();
+        if(!writing&&!e.repeat)calculate.click();
+        return;
+      }
+    }
     const settlement=payload?.op==="voucher_settlement"||
       payload?.op==="draft"&&payload.target&&form.elements.book&&!payload.quickEntry;
     const credit=payload?.op==="draft"&&payload.creditSource;

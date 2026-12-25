@@ -420,7 +420,14 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS individual receipts and payments review the amount before saving");
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
-import {changedTaxBasis,manualTaxBasis} from "../static/erp/ledger.js";
+import {amountShortcut,changedTaxBasis,manualTaxBasis} from "../static/erp/ledger.js";
+{
+  const key={key:"F4",target:{name:"price"}};
+  for(const name of ["qty","price","tax"])assert.ok(amountShortcut({...key,target:{name}}));
+  for(const extra of [{key:"F8"},{target:{name:"sku"}},{altKey:true},{ctrlKey:true},{shiftKey:true},
+    {isComposing:true},{keyCode:229},{defaultPrevented:true}])assert.ok(!amountShortcut({...key,...extra}));
+  console.log("PASS manual amount shortcut only on numeric trade fields");
+}
 {
   const fields={party:"P",sku:"A",kind:"purchase",costType:"",qty:"2",price:"500",tax:"0"};
   const basis=patch=>manualTaxBasis(Object.fromEntries(Object.entries({...fields,...patch}).map(([k,value])=>[k,{value}])));
