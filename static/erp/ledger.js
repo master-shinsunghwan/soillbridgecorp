@@ -5176,6 +5176,8 @@ function showManualOrder(initial,current,caption,single,valid,apply){
   display();
 }
 
+const missingItemParty="거래처를 먼저 선택하세요.";
+const manualItemLimit="한 번에 품목 10개까지 입력할 수 있습니다.";
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   let catalog;
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
@@ -5330,6 +5332,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     sort.hidden=!multi;
     add.hidden=!!f.costType.value||!products.size;
     add.disabled=!f.party.value||lines.length>=10;
+    if(!add.disabled&&[missingItemParty,manualItemLimit].includes($("moneyError").textContent))
+      $("moneyError").textContent="";
     bulk.hidden=add.hidden;
     bulk.disabled=!f.party.value||lines.length>=10&&!!f.sku.value;
     f.kind.disabled=f.party.disabled=f.costType.disabled=multi;
@@ -6894,7 +6898,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(!needsBook&&!fromMoves&&!quickDay)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> ';
         if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
-        if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem">다음 품목 추가</button> '+
+        if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란이나 목록에서 Insert">다음 품목 추가 (Insert)</button> '+
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
@@ -7666,6 +7670,20 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         }else focusSlipField(f[step]);
         return;
       }
+    }
+    if(batch&&dialog.open&&e.key==="Insert"&&plainEntryKey(e,true)&&
+        e.target.closest("[name=party],[name=sku],[name=memo],[name=qty],[name=price],[name=tax],[name=manualStock],#manualItemList,#addManualItem")){
+      const add=$("addManualItem");
+      if(!add||add.hidden)return;
+      e.preventDefault();
+      if(e.repeat||writing)return;
+      if(!form.elements.party.value){
+        form.elements.party.focus();
+        $("moneyError").textContent=missingItemParty;
+      }else if(add.disabled){
+        $("moneyError").textContent=manualItemLimit;
+      }else add.click();
+      return;
     }
     if(batch&&e.ctrlKey&&e.key==="Backspace"&&!e.altKey&&!e.metaKey&&!e.shiftKey&&!e.isComposing&&
         e.target.closest("[name=sku],#manualItemList,#sortManualItems")&&!$("sortManualItems").hidden){
