@@ -676,7 +676,19 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource} from "../static/erp/ledger.js";
+import {matchingTradeSource,purchaseLineReview} from "../static/erp/ledger.js";
+{
+  const row={kind:"purchase",party_id:"P",sku_id:"A",state:"posted",balju_line:"UID",quantity:2,price:1000,tax:2,gross:2002};
+  const draft={party:"P",sku:"A",qty:"2",price:"1000",tax:"2"};
+  const review=(change={},input={})=>purchaseLineReview({...row,...change},{...draft,...input});
+  assert.equal(review().same,true);
+  assert.deepEqual(review({state:"draft"},{price:"1001",tax:"0"}),{price:1n,tax:-2n,gross:0n,same:false});
+  assert.equal(review({},{price:"999"}).gross,-2n);
+  for(const change of [{reversal_id:"x"},{party_id:"P2"},{sku_id:"B"},{quantity:3},{state:"discarded"},{kind:"sale"},{balju_line:""}])
+    assert.equal(review(change),undefined);
+  for(const input of [{tax:""},{qty:"0"},{price:""},{price:"0"},{qty:"1.5"}])assert.equal(review({},input),undefined);
+  console.log("PASS purchase review separates linked rows, tax and price even at equal gross");
+}
 {
   const scope={kind:"purchase",party_id:"P1",sku_id:"pan",trade_date:"2026-12-25"};
   const row={...scope,state:"draft",quantity:2,price:1000,tax:0,balju_line:"A"};

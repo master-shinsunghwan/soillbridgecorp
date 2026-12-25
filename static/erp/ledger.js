@@ -4433,11 +4433,24 @@ function reviewHistoryLink(entry,label="전표 이력"){
 
 // Only ledger links already visible to this user. An order can span several
 // lines and charges, so each result opens its own entry, never a new draft.
+// Across dates the same line may be a different purchase. Compare only, never relink it.
+export function purchaseLineReview(entry,draft){
+  if(!entry.balju_line||entry.kind!=="purchase"||entry.reversal_id||!["posted","draft"].includes(entry.state)||
+      !draft.party||draft.party!==entry.party_id||!draft.sku||draft.sku!==entry.sku_id||
+      !/^[1-9]\d{0,7}$/.test(draft.qty)||entry.quantity!==Number(draft.qty)||
+      !/^[1-9]\d{0,11}$/.test(draft.price)||!/^\d{1,12}$/.test(draft.tax)||
+      ![entry.price,entry.tax,entry.gross].every(Number.isSafeInteger))return;
+  const price=BigInt(draft.price)-BigInt(entry.price),tax=BigInt(draft.tax)-BigInt(entry.tax);
+  const gross=BigInt(draft.qty)*BigInt(draft.price)+BigInt(draft.tax)-BigInt(entry.gross);
+  return {price,tax,gross,same:price===0n&&tax===0n&&gross===0n};
+}
+
 function purchaseLinks(db,api,fields){
   const party=db.parties.find(p=>p.id===fields.party.value);
   if(!party||party.trade_side==="sale"||fields.kind.value!=="purchase"||
       document.querySelector("dialog[open]:not(#moneyDialog)"))return;
   const day=fields.date.value,skuId=fields.sku.value;
+  const draft={party:party.id,sku:skuId,qty:fields.qty.value,price:fields.price.value,tax:fields.tax.value};
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
   const records=db.finance.entries.filter(e=>e.party_id===party.id&&e.kind==="purchase"&&
     e.balju_line&&["posted","draft"].includes(e.state)).map(entry=>{
@@ -4445,7 +4458,7 @@ function purchaseLinks(db,api,fields){
     const state=entry.reversal_id?"취소":entry.state==="draft"?"초안":"확정";
     const item=sku?sku.code+" · "+sku.name:entry.memo;
     const text=[entry.trade_date,state,entry.reference,entry.balju_order,entry.balju_line,item,entry.memo];
-    return {entry,state,item,text};
+    return {entry,state,item,text,review:purchaseLineReview(entry,draft)};
   }).sort((a,b)=>b.entry.trade_date.localeCompare(a.entry.trade_date));
   const modal=document.createElement("dialog");
   modal.id="purchaseLinks";
@@ -4456,6 +4469,7 @@ function purchaseLinks(db,api,fields){
     <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 품목<input type="search" autofocus></label>
       <label>조회 조건<select><option value="">전체</option>
         ${skuId?'<option value="sku">동일 품목</option>':""}
+        ${records.some(r=>r.review)?'<option value="compare">동일 품목·수량 대조</option><option value="difference">단가·세액·합계 차이</option>':""}
         ${day?'<option value="day">거래일 다름</option>':""}
         <option>초안</option><option>확정</option><option>취소</option></select></label></div>
     <p role="status"></p><div class="pickerList"></div>
@@ -4468,7 +4482,8 @@ function purchaseLinks(db,api,fields){
   let start=0;
   function render(offset){
     const matches=ledgerMatcher(query.value);
-    const found=records.filter(({entry,state,text})=>matches(text)&&(!scope.value||
+    const found=records.filter(({entry,state,text,review})=>matches(text)&&(!scope.value||
+      scope.value==="compare"&&review||scope.value==="difference"&&review&&!review.same||
       scope.value===state||scope.value==="sku"&&entry.sku_id===skuId||
       scope.value==="day"&&entry.trade_date!==day));
     start=Number.isInteger(offset)&&offset>=0&&offset<found.length?offset:0;
@@ -4478,12 +4493,21 @@ function purchaseLinks(db,api,fields){
     const range=prev.hidden?"":" 중 "+(start+1)+"~"+Math.min(found.length,start+size)+"건";
     status.textContent=found.length+"건"+range+" · 현재 장부에 연결된 전표만 표시합니다. 선택하면 이력만 열립니다.";
     list.replaceChildren();
-    for(const {entry:e,state,item} of found.slice(start,start+size)){
+    for(const {entry:e,state,item,review} of found.slice(start,start+size)){
       const button=document.createElement("button");
       button.type="button";
       const diff=day&&day!==e.trade_date?" · 거래일 다름":"";
       button.innerHTML=`<span><strong>${esc(e.reference)} · ${state} · ${money(e.gross)}원</strong><br>
         ${esc(e.trade_date)}${diff} · ${esc(item)}<br>주문 ${esc(e.balju_order)} · 주문행 ${esc(e.balju_line)}</span>`;
+      const info=button.querySelector("span");
+      info.append(document.createElement("br"),"수량 "+money(e.quantity)+" · 단가 "+money(e.price)+"원 · 세액 "+money(e.tax)+"원");
+      if(review){
+        const line=document.createElement("small");
+        const delta=n=>(n>0n?"+":"")+money(n)+"원";
+        line.textContent=review.same?"동일 품목·수량·단가·세액 · 중복 여부 확인":
+          "입력값 − 연결 전표 · 단가 "+delta(review.price)+" · 세액 "+delta(review.tax)+" · 합계 "+delta(review.gross);
+        info.append(document.createElement("br"),line);
+      }
       button.onclick=()=>showEntryHistory(db,api,e.id);
       list.append(button);
     }
