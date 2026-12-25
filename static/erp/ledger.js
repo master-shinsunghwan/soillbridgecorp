@@ -7523,7 +7523,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     payload=request;
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색<input type="search" name="lookup" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
-      '<small>여러 검색어는 공백으로 구분하세요. 한 전표에 모두 포함된 건만 표시합니다. '+
+      '<small>검색어를 띄어 쓰고 Enter를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다. '+
       '전표 참고사항·품목 비고·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
@@ -7544,6 +7544,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     // Only preselect the ledger row when opening, never after clearing or filtering it out.
     const refreshOriginal=()=>render(f.original.value);
     bindSearchInput(f.lookup,refreshOriginal);
+    f.lookup.onkeydown=e=>{
+      if(e.key!=="Enter"||e.isComposing||e.keyCode===229)return;
+      const advance=plainEntryKey(e);
+      e.preventDefault();
+      if(!advance||writing)return;
+      refreshOriginal();
+      const options=f.original.options;
+      if(options.length===1){
+        f.lookup.select();
+        return;
+      }
+      // Preview the sole result without submitting or bypassing review.
+      if(options.length===2)render(options[1].value);
+      f.original.focus();
+    };
     f.originalOrder.oninput=refreshOriginal;
     f.original.oninput=refreshOriginal;
     render(initialId);
