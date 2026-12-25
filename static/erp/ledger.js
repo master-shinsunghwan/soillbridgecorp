@@ -5318,6 +5318,19 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     });
   };
   list.onclick=e=>{
+    const review=e.target.closest("button[data-review-tax-line]");
+    if(review){
+      if(save.disabled)return;
+      const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
+      if(invalid){invalid.reportValidity();return;}
+      const index=Number(review.dataset.reviewTaxLine);
+      lines[current]=read();
+      if(!lines[index]||!changedTaxBasis(lines[index]))return;
+      if(index!==current)edit(index);
+      f.tax.focus();
+      f.tax.select();
+      return;
+    }
     const button=e.target.closest("button[data-line]");
     if(!button||save.disabled)return;
     const index=Number(button.dataset.line);
@@ -5389,9 +5402,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       </div>`;
     }).join("");
     const quantities=manualQuantityParts(complete,catalog,f.kind.value);
+    const reviews=lines.flatMap((row,i)=>changedTaxBasis(row)?
+      [`<button type="button" data-review-tax-line="${i}" aria-label="${i+1}번째 품목 세액 확인">${i+1}번</button>`]:[]);
     const issue=voucherConflict(lines,single.checked&&!missing);
     list.innerHTML=items+`<div class="manualSum" role="status">
       ${missing?`<small class="lineConflict">미완성 ${missing}건 · 입력 완료분만 합산합니다.</small>`:""}
+      ${reviews.length?`<div class="lineConflict">세액 재확인 ${reviews.length}건 · 수량이나 단가 변경 전의 세액입니다. 품목 번호를 누르면 세액 칸으로 이동합니다.<br>${reviews.join(" ")}</div>`:""}
       ${quantities?`<div class="manualQuantities"><span data-line-total>${esc(quantities.subtotal)} / </span>${esc(quantities.movement)}</div>`:""}
       <span data-line-total>공급가 ${money(supply)}원 · 세액 ${money(tax)}원</span>
       <strong>합계 ${money(supply+tax)}원</strong>
