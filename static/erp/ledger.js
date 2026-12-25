@@ -4210,9 +4210,9 @@ export function partyInfo(db,api,initial,refresh){
   load();
 }
 
-function reviewHistoryLink(entry){
+function reviewHistoryLink(entry,label="전표 이력"){
   return `<button type="button" data-review-history="${esc(entry.id)}" aria-haspopup="dialog"
-    aria-label="${esc(entry.reference)} 전표 이력">전표 이력</button>`;
+    aria-label="${esc(entry.reference)} ${esc(label)}">${esc(label)}</button>`;
 }
 
 const saleLookupFields=[
@@ -6951,6 +6951,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.</small>'+
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
       }
+      if(copying&&entries.has(r.id))html+=reviewHistoryLink(entries.get(r.id),"복사 원본 이력");
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
       if(direct&&!quickDay)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
       if(!direct&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
