@@ -6046,6 +6046,19 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   return {update,review,collect,edit,showChecks,appendFromAmount,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
 }
 
+export function previousDraftReview(entries,entry){
+  if(entry?.state!=="draft"||entry.reversal_id)return "";
+  const voucher=voucherDetails(entries,entry);
+  if((entry.manual_group||entry.voucher_ref)&&!voucher)return "";
+  const lines=voucher?.lines||[entry];
+  const count=voucher?" · "+lines.length+"개 품목":"";
+  const ref=entry.voucher_ref||entry.reference;
+  return `<details class="priceNote" data-previous-draft style="overflow-wrap:anywhere">
+    <summary>직전 초안 · ${esc(kinds[entry.kind])} · ${esc(ref)}${count} · ${money(voucher?.gross??entry.gross)}원</summary>
+    ${esc(entry.trade_date)} · 저장 시점 기준 · 확정 잔액에 미반영
+    ${lines.map((line,i)=>reviewHistoryLink(line,voucher?(i+1)+"번째 품목 이력":"직전 전표 이력")).join("")}
+  </details>`;
+}
 export function nextDraftFocus(data,repeat,shortcut){
   if(data.op!=="draft"||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
   if(data.extraItems&&(!data.oneVoucher||!shortcut||!repeat.hasAttribute("data-repeat-voucher")))return;
@@ -7383,7 +7396,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function open(op,shipment,source,favorite=null,recoveryId=null) {
     return openForm(op,{shipment,source,favorite,recoveryId});
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,recoveryId,fromMoves,quickDay,fastEntry,statementCopy=false}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,recoveryId,fromMoves,quickDay,fastEntry,statementCopy=false,previousDraft}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -7644,6 +7657,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.</small>'+
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
+        if(previousDraft)html+=previousDraftReview(db.finance.entries,previousDraft);
       }
       if(copying&&entries.has(r.id))html+=reviewHistoryLink(entries.get(r.id),"복사 원본 이력");
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
@@ -8641,8 +8655,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(nextFocus&&refreshed&&view===savedView&&canWrite()&&area.getClientRects().length&&
           !document.querySelector("dialog[open]")&&entries.get(data.request)?.state==="draft"&&
           view.scope===(isCash()?data.book:data.party)){
-        if(nextFocus==="date")openForm(data.kind,{quickDay:data.date});
-        else open(data.kind);
+        openForm(data.kind,{quickDay:nextFocus==="date"?data.date:undefined,previousDraft:entries.get(data.request)});
         const again=form.querySelector("[data-continue-entry]");
         if(dialog.open&&again){
           again.checked=true;

@@ -800,7 +800,20 @@ import {returnBalanceText} from "../static/erp/ledger.js";
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview} from "../static/erp/ledger.js";
+{
+  const a={id:"a",reference:"A1",state:"draft",trade_date:"2026-12-23",kind:"sale",party_id:"P",gross:1100};
+  assert.match(previousDraftReview([a],a),/A1.*1,100원/);
+  assert.equal(previousDraftReview([a],{...a,state:"posted"}),"");
+  const first={...a,manual_group:"a",voucher_ref:"<A>",voucher_line:1,voucher_count:2};
+  const last={...first,id:"b",reference:"A2",voucher_line:2,gross:2200};
+  assert.equal(previousDraftReview([first],first),"");
+  assert.equal(previousDraftReview([first,{...last,party_id:"Q"}],first),"");
+  const html=previousDraftReview([last,first],first);
+  assert.match(html,/&lt;A&gt;.*2개 품목.*3,300원/);
+  assert.equal((html.match(/data-review-history=/g)||[]).length,2);
+  console.log("PASS previous draft review excludes incomplete groups and shows the whole saved voucher");
+}
 {
   const draft={op:"draft"},repeat={checked:false,hasAttribute:()=>false};
   const quick={...repeat,checked:true,hasAttribute:key=>key==="data-quick-repeat"};
