@@ -1633,7 +1633,7 @@ export function tradedProductScope(finance,side,party){
 }
 
 // Reference information only. Selecting a product never selects a warehouse or a price.
-export function voucherProducts(db,kind,partyId){
+export function voucherProducts(db,kind,partyId,selectedId=null){
   const visible=db.permissions.includes("erp_view");
   const profiles=new Map(visible?(db.itemProfiles||[]).map(p=>[p.code,p]):[]);
   const stock=new Map();
@@ -1644,11 +1644,13 @@ export function voucherProducts(db,kind,partyId){
   const assigned=db.parties.some(p=>p.id===partyId&&p.trade_side==="sale")?
     db.finance.partyGrades?.[partyId]:null;
   const grade=Number.isInteger(assigned)&&assigned>=1&&assigned<=8?assigned:1;
-  return db.finance.products.map(product=>{
+  const products=selectedId?db.finance.products.filter(p=>p.id===selectedId):db.finance.products;
+  return products.map(product=>{
     const {id,code,name,unit}=product;
     const p=profiles.get(code),locations=stock.get(code);
-    const fields=[code,name,p?.alias,p?.brand].filter(Boolean);
+    const fields=[code,name,p?.alias,p?.brand,p?.specification].filter(Boolean);
     const labels=[];
+    if(p?.specification)labels.push("규격 "+p.specification);
     if(p?.item_type)labels.push(p.item_type);
     if(p?.tax_free)labels.push("면세 품목");
     if(p?.alias)labels.push("별칭 "+p.alias);
@@ -7800,6 +7802,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?
           '<button type="button" id="findItem" aria-keyshortcuts="F2 F5 F12" title="품목 찾기 (F2 · F5 또는 품목·수량 칸에서 F12)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
+      if(direct&&!needsBook&&!connected&&db.permissions.includes("erp_view"))
+        html+='<details class="priceNote" data-slip-product hidden><summary>품목 정보</summary><div></div></details>';
       const reference=field("reference","전표번호")+(direct?
         '<label class="priceCheck autoReference"><input type="checkbox" data-auto-reference>빈칸이면 전표번호 자동 부여</label>':"");
       const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
@@ -8210,6 +8214,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(partyDetails)partyDetails.onclick=()=>partyInfo(db,api,slipParty(),null,true);
     const balanceHint=form.querySelector("[data-slip-balance]");
     const qtyLabel=form.querySelector("[data-qty-label]");
+    const productPanel=form.querySelector("[data-slip-product]");
+    let productKey;
+    if(productPanel)productPanel.ontoggle=()=>{
+      if(!productPanel.open)return;
+      const f=form.elements;
+      if(!f.sku.value||f.sku.disabled)return;
+      const [row]=voucherProducts(db,f.kind.value,f.party.value,f.sku.value);
+      if(!row)return;
+      const [,label,,info]=row;
+      productPanel.querySelector("div").replaceChildren(...[label,...info.labels,...info.inventory].map(text=>{
+        const line=document.createElement("div");
+        line.textContent=text;
+        return line;
+      }));
+    };
     let displayedSku;
     let balanceId;
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
@@ -8306,6 +8325,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           calculate.hidden=charge;
           calculate.disabled=missing;
           calculate.textContent=!f.price.value||/^0+$/.test(f.price.value)?"합계로 입력":"세액 계산";
+        }
+      }
+      if(productPanel){
+        const f=form.elements,key=[f.kind.value,f.party.value,f.sku.value,f.sku.disabled].join("/");
+        if(productKey!==key){
+          productKey=key;
+          productPanel.open=false;
+          productPanel.querySelector("div").replaceChildren();
+          productPanel.hidden=!f.sku.value||f.sku.disabled;
         }
       }
       if(qtyLabel){

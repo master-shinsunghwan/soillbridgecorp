@@ -2075,6 +2075,13 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
     itemProfiles:[{code:"A",alias:"별칭",brand:"브랜드",purchase_price:0,grades:[{price:500},{price:800}]}]};
   const [sale]=voucherProducts(db,"sale","S1");
   assert.deepEqual(sale[2],["A","팬","별칭","브랜드"]);
+  db.itemProfiles[0].specification="28cm × 2개입";
+  const [detail]=voucherProducts(db,"sale","S1","a");
+  assert.equal(detail[2].at(-1),"28cm × 2개입");
+  assert.ok(detail[3].labels.includes("규격 28cm × 2개입"));
+  assert.deepEqual(voucherProducts(db,"sale","S1","missing"),[]);
+  assert.ok(!detail[3].labels.some(t=>t.includes("매입")));
+  console.log("PASS slip product selection and specification search respect stock and price scope");
   assert.deepEqual(sale[3].inventory,["본사 · 현재고 8 · 판매가능 2개","지점 · 현재고 2 · 판매가능 0개"]);
   assert.ok(sale[3].labels.includes("2등급 매출단가 800원"));
   assert.ok(voucherProducts(db,"purchase","P1")[0][3].labels.includes("매입단가 0원"));
