@@ -2561,8 +2561,11 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   modal.id=item?"itemPicker":"bookPicker";
   modal.className="ledgerPicker";
   const title=bulk?"일괄등록 품목선택":item?"품목 선택":combined?"장부 통합 찾기":cash?"입출금장부 선택":"거래처원장 선택";
+  const requiredBook=!scope&&field?.closest("#moneyDialog[open]")&&
+    (cash&&field.name==="book"||type==="party"&&field.name==="party");
   modal.setAttribute("aria-label",title);
   modal.innerHTML=`<h2>${title}</h2>
+    ${requiredBook?'<p class="priceNote" id="bookRequired">'+(cash?"입출금 장부":"거래처")+'를 먼저 선택하세요.</p>':""}
     <div class="pickerFields"><input type="search" placeholder="${item?"품목코드 · 품목명":cash?"장부명 · 장부번호":"거래처명 · 코드 · 매입처 · 매출처"}" aria-label="${item?"품목":"장부"} 찾기"></div>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons">${item||field||combined?"":`<button type="button" data-all>${cash?"전체 장부":"전체 거래처"}</button>`}
@@ -2570,6 +2573,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     <button type="button" data-close>닫기</button>
     ${bulk?'<button type="button" class="primary" data-register disabled>등록</button>':""}</div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
+  if(requiredBook)input.setAttribute("aria-describedby","bookRequired");
   const selectedButton=modal.querySelector("[data-selected]"),register=modal.querySelector("[data-register]");
   const splitButton=modal.querySelector("[data-split]");
   let panel,selectedList,selectedTitle;

@@ -5738,6 +5738,18 @@ function showManualOrder(initial,current,caption,single,valid,apply){
 
 const missingItemParty="거래처를 먼저 선택하세요.";
 const manualItemLimit="한 번에 품목 10개까지 입력할 수 있습니다.";
+export function manualLineIssue(row){
+  if(!row.sku)return {field:"sku",message:"등록된 품목을 선택하세요."};
+  if(!row.memo.trim()||row.memo.startsWith("?"))return {field:"memo",message:"적요를 입력하거나 검색을 완료하세요."};
+  if(!/^\d{1,8}$/.test(row.qty)||Number(row.qty)<=0)return {field:"qty",message:"수량을 1~99,999,999 사이의 정수로 입력하세요."};
+  if(!/^\d{1,12}$/.test(row.price)||Number(row.price)<=0)return {field:"price",message:"단가를 1원 이상의 12자리 이내 정수로 입력하세요."};
+  const supply=BigInt(row.qty)*BigInt(row.price);
+  if(supply>=1000000000000n)return {field:"price",message:"수량과 단가의 곱이 1조 원 미만이어야 합니다."};
+  if(!/^\d{1,12}$/.test(row.tax))return {field:"tax",message:"세액을 입력하세요. 세액이 없으면 0을 입력하세요."};
+  if(supply+BigInt(row.tax)>=1000000000000n)return {field:"tax",message:"세액을 포함한 합계가 1조 원 미만이어야 합니다."};
+  return null;
+}
+
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   let catalog;
   // Index the loaded ledger once, not once per line on every keystroke.
@@ -5782,9 +5794,17 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     if(terms.taxBasis)line.taxBasis=terms.taxBasis;
     return line;
   };
-  const valid=row=>row.sku&&row.memo.trim()&&!row.memo.startsWith("?")&&/^\d{1,8}$/.test(row.qty)&&Number(row.qty)>0&&
-    /^\d{1,12}$/.test(row.price)&&Number(row.price)>0&&/^\d{1,12}$/.test(row.tax)&&
-    BigInt(row.qty)*BigInt(row.price)+BigInt(row.tax)<1000000000000n;
+  const valid=row=>!manualLineIssue(row);
+  function requireLine(row,prefix="다음 품목 추가"){
+    const issue=manualLineIssue(row);
+    if(!issue)return true;
+    const field=f[issue.field];
+    field.focus();
+    if(field.type==="number")field.select();
+    reviewError=prefix+" · "+issue.message;
+    $("moneyError").textContent=reviewError;
+    return false;
+  }
   function edit(index){
     current=index;
     const row=lines[index];
@@ -5818,7 +5838,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       f.reference.focus();$("moneyError").textContent="여러 품목의 전표번호는 61자까지 입력하세요.";return;
     }
     lines[current]=read();
-    if(!valid(lines[current])){$("moneyError").textContent="적요와 수량·단가·세액을 확인하세요.";return;}
+    if(!requireLine(lines[current]))return;
     lines.push({sku:"",memo:"",qty:"1",price:"",tax:""});
     edit(lines.length-1);
   };
@@ -6024,17 +6044,15 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     if(lines.length===1)return true;
     lines[current]=read();
     const incomplete=lines.findIndex(row=>!valid(row));
-    const issue=incomplete<0?voucherConflict(lines,single.checked):{
-      index:incomplete,message:(incomplete+1)+"번째 품목 · 품목·적요와 수량·단가·세액을 확인하세요."
-    };
+    if(incomplete>=0){
+      edit(incomplete);
+      requireLine(lines[incomplete],(incomplete+1)+"번째 품목");
+      return false;
+    }
+    const issue=voucherConflict(lines,single.checked);
     if(!issue)return true;
     if(issue.index!=null)edit(issue.index);
     else single.focus();
-    // Duplicates and the voucher limit are already visible below the total.
-    if(incomplete>=0){
-      reviewError=issue.message;
-      $("moneyError").textContent=reviewError;
-    }
     form.reportValidity();
     return false;
   }
@@ -6061,8 +6079,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   function appendFromAmount(){
     if(!f.sku.value||bulk.hidden)return false;
     if(bulk.disabled)$("moneyError").textContent=manualItemLimit;
-    else if(!valid(read()))$("moneyError").textContent="다음 품목을 추가하려면 적요와 수량·단가·세액을 확인하세요.";
-    else bulk.click();
+    else if(requireLine(read()))bulk.click();
     return true;
   }
   return {update,review,collect,edit,showChecks,appendFromAmount,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};

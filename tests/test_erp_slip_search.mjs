@@ -809,7 +809,16 @@ import {returnBalanceText} from "../static/erp/ledger.js";
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,entryHistoryTable} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,entryHistoryTable,manualLineIssue} from "../static/erp/ledger.js";
+{
+  const row={sku:"A",memo:"팬",qty:"2",price:"1000",tax:"0"};
+  assert.equal(manualLineIssue(row),null);
+  for(const [key,value] of [["sku",""],["memo"," "],["memo","?검색"],["qty","0"],["price","0"],["tax",""],["tax","-1"]])
+    assert.equal(manualLineIssue({...row,[key]:value}).field,key);
+  assert.equal(manualLineIssue({...row,price:"500000000000"}).field,"price");
+  assert.equal(manualLineIssue({...row,price:"499999999999",tax:"2"}).field,"tax");
+  console.log("PASS manual line validation identifies the first field to correct before adding an item");
+}
 {
   const user={actor:7,name:"가상 <직원>"};
   const row={actor:7,time:"2026-12-24T15:05:09Z",label:"장부 확정",note:"<b>테스트</b>"};
