@@ -71,6 +71,8 @@ import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,picker
   const rows=[{id:7,code:"P1",name:"팬"},{id:8,code:"P1",name:"팬"},{id:9,code:"P2",name:"냄비"}];
   const option=["s1","P2 · 팬",["P1","팬","개"]];
   assert.deepEqual(pickerPrintRows(rows,[option,option]),rows.slice(0,2));
+  const other=["s2","냄비",["P2","냄비","개"]];
+  assert.deepEqual(pickerPrintRows(rows,[other,option,other]),[rows[2],rows[0],rows[1]]);
   assert.deepEqual(pickerPrintRows(rows,[]),[]);
   console.log("PASS voucher print scope uses matching codes once across all warehouses");
   const selected=new Set([7,9,10]);

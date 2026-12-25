@@ -1894,8 +1894,9 @@ export function productPrintSelection(rows,selected){
 }
 
 export function pickerPrintRows(stock,options){
-  const codes=new Set(options.map(([,,fields])=>fields[0]));
-  return stock.filter(row=>codes.has(row.code));
+  const grouped=new Map(options.map(([,,fields])=>[fields[0],[]]));
+  for(const row of stock)grouped.get(row.code)?.push(row);
+  return [...grouped.values()].flat();
 }
 
 export function productPrint(db,records,view={},source=null){
@@ -2826,7 +2827,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     bookToggle.onclick=()=>{favoritesOnly=!favoritesOnly;show();input.focus();};
     modal.querySelector(".buttons").prepend(bookToggle);
   }
-  let tradedOnly=false,stockFilter,availableFilter,printItems;
+  let tradedOnly=false,stockFilter,availableFilter,printItems,printSelected;
   if(item){
     input.placeholder=search?"품목코드 · 품목명":"품목코드 · 품목명 · 별칭 · 브랜드";
     if(stockSide)input.placeholder="품목코드 · 품목명 · 단위"+(db?.permissions.includes("erp_view")?" · 규격 · 별칭 · 브랜드":"");
@@ -2882,16 +2883,26 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       printItems.type="button";
       printItems.dataset.printItems="";
       printItems.textContent="품목리스트 인쇄";
-      printItems.onclick=()=>{
-        const rows=pickerPrintRows(db.stock,matchingOptions());
+      const preview=options=>{
+        const rows=pickerPrintRows(db.stock,options);
         if(!rows.length){
-          modal.querySelector("[role=status]").textContent="검색 결과에 인쇄할 품목·창고가 없습니다.";
+          modal.querySelector("[role=status]").textContent="인쇄할 품목·창고가 없습니다.";
           return;
         }
         // Keep voucher prices and party terms out of the picker printout.
         productPrint({asOf:db.asOf,itemProfiles:db.itemProfiles},rows,{},modal);
       };
+      printItems.onclick=()=>preview(matchingOptions());
       guide.before(printItems);
+      if(bulk){
+        printItems.textContent="검색 결과 인쇄";
+        printSelected=document.createElement("button");
+        printSelected.type="button";
+        printSelected.dataset.printSelected="";
+        printSelected.title="검색 결과 밖의 선택 품목도 포함합니다. 입력 중인 수량과 단가는 출력하지 않습니다.";
+        printSelected.onclick=()=>preview([...picks.values()].map(line=>line.option));
+        guide.before(printSelected);
+      }
       let anchor=modal.querySelector(".pickerFields");
       const addFilter=(name,title,help)=>{
         const label=document.createElement("label"),box=document.createElement("input"),note=document.createElement("small");
@@ -3002,6 +3013,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   function syncPicks(){
     syncCatalog();
+    if(printSelected){
+      printSelected.disabled=!picks.size;
+      printSelected.textContent=`선택목록 인쇄 (${picks.size})`;
+    }
     const outside=[...picks.keys()].filter(id=>!searchIds.has(id)).length;
     selectionNotice.hidden=!outside||selectedOnly||split;
     selectionNotice.textContent=selectionNotice.hidden?"":`선택 ${picks.size}개 중 검색 결과에 없는 ${outside}개도 등록됩니다. 선택목록에서 확인하세요.`;
