@@ -1280,14 +1280,16 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const limitMode=()=>{
     const manual=fields.count.value==="custom";
     if(!manual&&!fields.limit.validity.valid){
-      fields.limit.value=(mode==="item"?savedItem.limit:view.slipCount?.limit)||fields.limit.defaultValue;
+      fields.limit.value=(mode==="item"||historyFilters?savedItem.limit:view.slipCount?.limit)||fields.limit.defaultValue;
     }
     fields.limit.disabled=fields.limit.parentElement.hidden=!manual;
     fields.limit.required=manual;
   };
-  const itemKey="erp.slipSearch.item."+db.actor;
   const orderKey="erp.slipSearch.historyOrder."+db.actor;
   const itemHistory=!!code&&!moves;
+  // The nested picker has no direction-save checkbox. Never silently narrow its rows.
+  const historyFilters=itemHistory&&!pickerItem;
+  const itemKey=(historyFilters?"erp.slipSearch.historyFilters.":"erp.slipSearch.item.")+db.actor;
   let itemOrder="last",generalOrder=fields.order.value;
   if(db.actor&&(tabbed||itemHistory)){
     try{itemOrder=itemHistoryOrder(localStorage.getItem(orderKey));}catch{}
@@ -1302,23 +1304,29 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       else localStorage.setItem(orderKey,itemOrder);
     }catch{}
   }
-  let savedItem=itemSearchOptions(view.itemSearch);
-  if(tabbed&&db.actor){
+  const optionSlot=historyFilters?"historyFilters":"itemSearch";
+  let savedItem=itemSearchOptions(view[optionSlot]);
+  if((tabbed||historyFilters)&&db.actor){
     try{
       const raw=localStorage.getItem(itemKey);
       if(raw)savedItem=itemSearchOptions(JSON.parse(raw));
     }catch{}
   }
-  if(view.slipCount){
+  if(historyFilters){
+    fields.count.value=savedItem.count;
+    fields.limit.value=savedItem.limit;
+    fields.direction.value=savedItem.direction??"";
+    fields.remember.checked=savedItem.direction!=null;
+  }else if(view.slipCount){
     fields.count.value=view.slipCount.mode;
     fields.limit.value=view.slipCount.limit;
   }
   limitMode();
-  if(view.slipDirection!=null&&[...fields.direction.options].some(o=>o.value===view.slipDirection)){
+  if(!historyFilters&&view.slipDirection!=null&&[...fields.direction.options].some(o=>o.value===view.slipDirection)){
     fields.direction.value=view.slipDirection;
     fields.remember.checked=true;
   }
-  fields.remember.title="현재 탭의 다음 검색에 적용합니다.";
+  fields.remember.title=historyFilters?"이 브라우저에서 내 계정의 다음 품목 거래내역 조회에 적용합니다.":"현재 탭의 다음 검색에 적용합니다.";
   const readControls=()=>({count:fields.count.value,limit:fields.limit.value,
     direction:fields.direction.value,remember:fields.remember.checked});
   let generalControls=readControls();
@@ -1327,7 +1335,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const current=readControls();
     const counts=fields.limit.validity.valid?current:savedItem;
     savedItem=itemSearchOptions({...counts,direction:current.remember?current.direction:null});
-    view.itemSearch=savedItem;
+    view[optionSlot]=savedItem;
     try{if(db.actor)localStorage.setItem(itemKey,JSON.stringify(savedItem));}catch{}
   }
   let shown=[];
@@ -1383,7 +1391,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(bounds.error){summary.textContent=bounds.error;return;}
     const range=bounds.low==null?"":` · ${fmt(bounds.low)}~${fmt(bounds.high)}원 (세액 포함, 절댓값)`;
     // Presets disable the custom input and omit it from FormData.
-    if(mode!=="item"){
+    if(mode!=="item"&&!historyFilters){
       view.slipCount={mode:q.count,limit:fields.limit.value};
       view.slipDirection=q.remember?q.direction:null;
     }
@@ -1455,7 +1463,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const field=e.target;
     if(field===fields.count)limitMode();
     if(field===fields.order)saveHistoryOrder();
-    if(mode==="item"&&[fields.count,fields.limit,fields.direction,fields.remember].includes(field))saveItemOptions();
+    if((mode==="item"||historyFilters)&&[fields.count,fields.limit,fields.direction,fields.remember].includes(field))saveItemOptions();
     if([fields.count,fields.limit,fields.direction,fields.remember,fields.order].includes(field))draw();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
   };
@@ -1463,13 +1471,13 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(!["ArrowUp","ArrowDown"].includes(e.key))return;
     e.preventDefault();
     fields.limit.value=Math.max(10,Math.min(9999,(Number(fields.limit.value)||0)+(e.key==="ArrowUp"?10:-10)));
-    if(mode==="item")saveItemOptions();
+    if(mode==="item"||historyFilters)saveItemOptions();
     draw();
   };
   form.onreset=()=>setTimeout(()=>{
     limitMode();
     saveHistoryOrder(true);
-    if(mode==="item")saveItemOptions();
+    if(mode==="item"||historyFilters)saveItemOptions();
     draw();
   },0);
   modal.querySelector("[data-close]").onclick=()=>modal.close();
