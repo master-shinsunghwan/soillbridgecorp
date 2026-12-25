@@ -1613,7 +1613,15 @@ import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
   assert.equal(slipHeaderOrder("적요","first"),null);
   console.log("PASS item history header order pairs and active column");
 }
-import {originalOptions} from "../static/erp/ledger.js";
+import {originalOptions,returnLookup} from "../static/erp/ledger.js";
+{
+  const row={search:["SB-006 팬", "주문행 123"],quantities:{원수량:1200,잔여:16,가능:6}};
+  assert.ok(returnLookup("원수량:1,200 sb-006 잔여:16 가능：6 팬")(row));
+  for(const q of ["가능:16","잔여:6","원수량:12","가능:6 가능:1","잔여:16 뚜껑","가능:6,0"])
+    assert.ok(!returnLookup(q)(row));
+  assert.ok(returnLookup("팬 123")(row));
+  console.log("PASS return search separates exact original, remaining and recoverable quantities");
+}
 {
   const options=[["x","X"],["y","Y"],["z","Z"]];
   const rows=new Map([["x",{party:"팬",party_code:"S10",trade_date:"2026-01-01",quantity:2,price:1200}],
