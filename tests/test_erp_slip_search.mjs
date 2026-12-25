@@ -2124,6 +2124,15 @@ import {statementPrintOptions,journalArchive} from "../static/erp/reports.js";
 }
 import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
+import {sharedAliasSkus} from "../static/erp/ledger.js";
+{
+  const item={sku_id:"a",active:true,alias:"Pan  28"};
+  const other={...item,sku_id:"b",alias:" pan 28 "};
+  assert.deepEqual([...sharedAliasSkus([item,other])],["a","b"]);
+  for(const change of [{active:false},{suspended:true},{alias:" "},{sku_id:"a"},{alias:"Pan 26"}])
+    assert.equal(sharedAliasSkus([item,{...other,...change}]).size,0);
+  console.log("PASS private book marks shared aliases only for distinct enabled items");
+}
 import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,privateBatchQuotes,tradedProductScope,checkAppliedTerms} from "../static/erp/ledger.js";
 {
   const basic=privateItemSort(false,false),full=privateItemSort(true,true);

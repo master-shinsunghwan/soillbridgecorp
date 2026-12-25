@@ -2245,6 +2245,21 @@ export function privateItemSort(brand,inventory){
   return {columns,options,read,next:(current,key)=>read(current===key?"-"+key:key)};
 }
 
+// Call with the complete party/side book so filtering by code cannot hide a conflict.
+export function sharedAliasSkus(book){
+  const first=new Map(),shared=new Set();
+  for(const row of book){
+    const alias=row.alias?.trim().replace(/\s+/g," ").toLowerCase();
+    if(!alias||!row.active||row.suspended)continue;
+    if(!first.has(alias))first.set(alias,row.sku_id);
+    else if(first.get(alias)!==row.sku_id){
+      shared.add(first.get(alias));
+      shared.add(row.sku_id);
+    }
+  }
+  return shared;
+}
+
 export function privateItemOrder(products,brands,stock,field="code"){
   const desc=field.startsWith("-"),key=desc?field.slice(1):field;
   function value(row,sku){
@@ -2459,7 +2474,9 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     if(stopped&&pick){status.textContent="이 거래처는 일반 품목을 선택하세요.";return;}
     if(!products.size){status.textContent="먼저 품목관리 대장에 상품을 등록하세요.";return;}
     const matches=ledgerMatcher(f.query.value,mode.value);
-    const result=chosenOnly?[...chosen.values()]:(multi?multi.quotes:items()).filter(row=>{
+    const book=items();
+    const shared=stopped?new Set():sharedAliasSkus(book);
+    const result=chosenOnly?[...chosen.values()]:(multi?multi.quotes:book).filter(row=>{
       const p=products.get(row.sku_id);
       return p&&(f.state.value==="all"||(f.state.value==="active")===row.active)&&
         matches([p.code,p.name,row.alias,brands.get(p.code)||""]);
@@ -2478,6 +2495,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     if(pick&&!multi)status.textContent=result.length+"품목 · 선택하면 품목과 수량·단가가 변경됩니다. 세액과 재고 반영을 확인하세요.";
     if(pick&&result.some(row=>taxFree.has(row.sku_id)))status.textContent+=" 면세 표시는 현재 품목대장 기준입니다.";
     if(pick&&result.length)status.textContent+="　↑↓ 이동 · Enter 선택 · / 검색";
+    if(result.some(row=>shared.has(row.sku_id)))status.textContent+=" 같은 별칭을 쓰는 품목이 있습니다. 품목코드를 확인하세요.";
     if(pick&&!chosenOnly&&!result.length&&f.query.value.trim()){
       status.textContent="선택할 수 있는 전용품목 중 검색 결과가 없습니다. ";
       status.append(retry);
@@ -2519,6 +2537,12 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         return td;
       }
       for(const value of [p.code,p.name,row.alias,...(brands.size?[brands.get(p.code)||""]:[]),p.unit])cell(value);
+      if(shared.has(row.sku_id)){
+        const hint=document.createElement("small");
+        hint.dataset.sharedAlias="";
+        hint.textContent=" · 동일 별칭";
+        tr.cells[2].append(hint);
+      }
       const taxHint=taxFree.has(row.sku_id)?"privateTaxHint"+tr.rowIndex:"";
       if(taxHint){
         const flag=document.createElement("small");
@@ -2530,7 +2554,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         cell(n==null?"—":money(n)).className="num";
       }
       if(!multi){
-        cell(row.active?"사용 중":"사용 중지");
+        cell(!row.active?"사용 중지":stopped?"전용품목장 해제":"사용 중");
         cell(new Date(Date.parse(row.created_at)+32400000).toISOString().slice(0,16).replace("T"," ")+
           " · "+row.revision+"차 · #"+row.actor);
       }
