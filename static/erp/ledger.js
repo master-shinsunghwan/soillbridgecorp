@@ -8042,7 +8042,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(connected){
         Object.assign(payload,{target:r.id,party:r.party_id});
         if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+opts(recoveries.map((m,i)=>
-          [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free]),recoveries[0].action_id)+'</select></label>';
+          [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free+
+            (recoveries.length>1?" · 등록 "+historyTime(m.created_at):"")]),recoveries[0].action_id)+'</select></label>';
         html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 ${money(r.remaining)}원</p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
         if(currentSpecs.has(r.sku_id))html+=`<p class="priceNote" data-current-spec>${esc(currentSpecs.get(r.sku_id))}</p>`;
@@ -8338,7 +8339,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         f.qty.max=Math.min(remaining,m.free);
         f.qty.value=f.qty.max;
         f.date.min=r.trade_date>m.moved_on?r.trade_date:m.moved_on;
-        detail.textContent="주문행 "+m.line_ref+" · 회수일 "+m.moved_on;
+        detail.textContent="주문행 "+m.line_ref+" · 회수일 "+m.moved_on+
+          " · 회수량 "+money(m.quantity)+" · 등록 "+historyTime(m.created_at)+" (한국)";
         status.textContent="원매출 잔여 "+remaining+" · 회수 잔여 "+m.free+" · 입력 가능 "+f.qty.max;
         f.qty.oninput();
       };
