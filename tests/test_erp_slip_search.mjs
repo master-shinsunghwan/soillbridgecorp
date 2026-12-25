@@ -486,6 +486,47 @@ import {priorityMark,priorityText,slipMemoCell} from "../static/erp/desktop.js";
   assert.match(slipMemoCell({memo:"가".repeat(100),slip_priority:"very_important"}),/매우중요.*data-slip-memo/);
   console.log("PASS internal priority labels preserve normal rows, escaping and long memo controls");
 }
+import {statementComparisonRows,filterStatementComparison} from "../static/erp/reports.js";
+{
+  const sale={id:"s",state:"posted",party_id:"A",party:"판매처",party_code:"매출01",sku_id:"p",kind:"sale",
+    reference:"S1",quantity:3,price:1000,gross:3300,tax:300,trade_date:"2026-12-20",balju_order:"주문01",balju_line:"uid1"};
+  const returned={...sale,id:"r",target_id:"s",kind:"sale_return",quantity:1,gross:1100,tax:100,reference:"R1",trade_date:"2026-12-23"};
+  const sku={id:"p",name:"팬",code:"P-01",unit:"개"};
+  const revision=(lines,version=1,extra={})=>({sale_id:"s",revision:version,
+    document:{party:sale.party,name:sku.name,unit:sku.unit,lines,...extra}});
+  const compare=(entries,revisions)=>statementComparisonRows({entries,products:[sku],revisions});
+  const snapshot=revision([sale,returned],2);
+  const rows=compare([sale,returned,{...sale,id:"other",party_id:"B",balju_line:"uid2"},
+    {...sale,id:"excluded",state:"draft"},{...sale,id:"pay",kind:"income"},{...sale,id:"p",kind:"purchase"}],
+    [snapshot,revision([sale])]);
+  const filter=(source,options={})=>filterStatementComparison(rows,{source,...options});
+  assert.equal(rows.length,3);
+  assert.equal(filter("saved",{status:"equal"}).length,2);
+  assert.equal(filter("live",{status:"different"})[0].difference,3300n);
+  assert.equal(filter("live",{query:"매출01 주문01 uid1 팬"}).length,2);
+  assert.equal(filter("saved",{query:"uid2"}).length,0);
+  assert.equal(filter("saved",{party:"B"}).length,0);
+  const [credit]=filter("live",{from:"2026-12-23",to:"2026-12-23"});
+  assert.equal(credit.saved.subtotal,-1000n);
+  assert.equal(credit.live.tax,-100n);
+  assert.equal(credit.difference,0n);
+  const before=compare([sale,returned],[revision([sale])]);
+  assert.deepEqual(before[1].reasons,["반입 미반영"]);
+  assert.equal(before[1].difference,-1100n);
+  const canceled=compare([sale,{...returned,reversal_id:"rev"}],[snapshot]);
+  assert.equal(filterStatementComparison(canceled,{source:"live"}).length,1);
+  assert.equal(canceled[1].difference,1100n);
+  assert.deepEqual(canceled[1].reasons,["전표 취소"]);
+  assert.deepEqual(compare([],[snapshot])[0].reasons,["전표 없음"]);
+  const drift=compare([sale],[revision([{...sale,tax:250,trade_date:"2026-11-30"}],3,{code:"P-02",party:"이전 상호"})]);
+  assert.equal(drift[0].difference,0n);
+  assert.deepEqual(drift[0].reasons,["거래일","거래처명","공급가액","세액","품목코드"]);
+  assert.equal(filterStatementComparison(drift,{source:"live",from:"2026-12-01",query:"이전 P-02"}).length,1);
+  assert.equal(filterStatementComparison(drift,{source:"saved",from:"2026-12-01"}).length,0);
+  assert.throws(()=>compare([sale],[revision([sale,sale])]),/거래 행/);
+  console.log("PASS statement checks keep latest lines and separate sales, cancellations, returns, tax and party differences");
+}
+
 import {matchingSlipMemos} from "../static/erp/ledger.js";
 {
   const accounts=new Map([["party:p","같은 상호 · S-01 · 매출처"],["party:q","같은 상호 · P-01 · 매입처"],["book:p","입출금 · 현금"]]);

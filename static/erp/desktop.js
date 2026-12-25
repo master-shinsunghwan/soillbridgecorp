@@ -23,6 +23,8 @@ function plainTradeKey(e){
     !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
 }
 export function journalActionKey(e,editing=false){
+  if(!editing&&e.code==="KeyZ"&&e.ctrlKey&&e.altKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph")&&
+      !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229)return "dayCompare";
   if(!plainTradeKey(e))return;
   // Retain the existing search shortcut while typing in the journal's filters.
   if(editing)return e.key==="F12"?"daySearch":undefined;
@@ -3399,7 +3401,7 @@ export function orderDayRows(rows,order){
   });
 }
 
-export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook}={}){
+export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements}={}){
   const area=$("daybook");
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
@@ -3430,6 +3432,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     ${reviewMoves?`<button type="button" id="dayLoadMoves" aria-haspopup="dialog" title="조회 기간에 출고·회수한 자료와 기존 전표 확인">${db.permissions.includes("erp_finance_write")?"출고·회수 불러오기":"출고·회수 대조"}</button>`:""}
     <button data-slip-find>전표 검색</button>${route("폐기 초안 조회","ledger","discarded")}
     <button id="dayMemos" aria-haspopup="dialog">거래 메모</button><button data-book-favorites>장부 즐겨찾기</button><button id="dayLines" aria-controls="dayList"></button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button>
+    <button id="dayCompare" title="전체 매출처 · 거래명세서 대조 (Ctrl+Alt+Z)" aria-haspopup="dialog" aria-keyshortcuts="Control+Alt+Z">명세서 대조</button>
     <button id="dayChart" title="전체 확정 전표 집계 (Ctrl+G)" aria-keyshortcuts="Control+G">매입 매출 집계</button>
     <button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
     <button id="dayArrange" aria-keyshortcuts="Control+Backspace" disabled>일자별 출력순서</button>
@@ -3438,6 +3441,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   const list=$("dayList");
   $("dayFindBook").onclick=()=>findAcrossBooks(db,navigate);
   $("dayMemos").onclick=openMemos;
+  $("dayCompare").onclick=()=>compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=reviewMoves;
   if($("dayEntry")){
     $("dayQuickTrade").onclick=()=>enterTrade("quickTrade");

@@ -4,7 +4,7 @@ import {menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearc
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
-import {stockReport,journalReceipt,journalStatements} from "./reports.js";
+import {stockReport,journalReceipt,journalStatements,compareStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
 import {openReports, signals, signalMatch, holdLabel, levelLabel, updateTime, downloadStockSheet, openingDialog, openingBatch, warehouseDialog, warehouseReport, categoryDialog, forecastDialog, productDisplayFields} from "./stock.js";
 
@@ -476,7 +476,7 @@ function draw(){
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
     {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
       enterTrade:(kind,id)=>ledger.openJournal(db,kind,id,v),
-      journalCopyBook,
+      journalCopyBook,compareStatements,
       privateItem:row=>privateSlipAction(db,row,api,refresh),
       reviewMoves:db.permissions.includes("erp_view")&&db.permissions.includes("erp_finance_view")&&
         db.orders&&db.fulfilment?()=>reviewOrderVouchers(v):null,

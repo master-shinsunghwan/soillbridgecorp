@@ -97,6 +97,12 @@ import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,
   }
   for(const key of ["F2","F5","F6","Insert","Enter","1","Escape","toString"])
     assert.equal(journalActionKey({key}),undefined);
+  const compare={code:"KeyZ",ctrlKey:true,altKey:true};
+  assert.equal(journalActionKey(compare),"dayCompare");
+  assert.equal(journalActionKey(compare,true),undefined);
+  for(const changes of [{ctrlKey:false},{altKey:false},{keyCode:229},{getModifierState:()=>true},
+    {repeat:true},{isComposing:true},{metaKey:true},{shiftKey:true},{defaultPrevented:true}])
+    assert.equal(journalActionKey({...compare,...changes}),undefined);
   console.log("PASS journal actions isolate date, book and text lookup from quick vouchers, editor keys and IME");
 }
 
