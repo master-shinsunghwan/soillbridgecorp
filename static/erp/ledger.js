@@ -7157,6 +7157,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         kind.title=quickChoices.map(k=>tradeNumber(k)+"번 "+kinds[k]).join(" · ");
       }
       kind.onkeydown=e=>{
+        // Ignore held text keys before the browser can match a different option.
+        if(e.repeat&&plainEntryKey(e,true)&&(e.key.length===1||e.key==="Delete")){
+          e.preventDefault();
+          return;
+        }
         const action=manualKindKey(e,quickChoices);
         if(!action)return;
         if(quickChoices.includes(action)){
@@ -7167,12 +7172,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           kind.dispatchEvent(new Event("change",{bubbles:true}));
           return;
         }
-        if(action==="choose"){
-          if(!kind.showPicker)return;
-          try{kind.showPicker();}catch{return;}
-        }
-        // Unmatched text must not silently switch the party side.
+        // Space and Enter use the native select even when showPicker is unavailable.
+        if(action==="choose"&&e.key===" ")return;
         e.preventDefault();
+        if(action==="choose"&&!writing&&!kind.disabled){
+          try{kind.showPicker?.();}catch{ /* Keep the current side if the picker is blocked. */ }
+        }
       };
     }
     const terms={current:null,notice:null};
