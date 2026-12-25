@@ -5317,7 +5317,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     let supply=0n,tax=0n,missing=0;
     const complete=[];
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
-    const items=lines.map((row,i)=>{
+    const items=manualOrderRows(lines,catalog,taxFreeItems).map(({line:row,label:taxLabel,tax:lineTax},i)=>{
       const product=catalog.get(row.sku);
       const label=product?esc(product.code+" · "+product.name):"품목 선택";
       const unit=product?.unit?`<span data-line-unit> (${esc(product.unit)})</span>`:"";
@@ -5332,6 +5332,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       return `<div class="manualLine" ${total.length>11?"data-long-amount":""} ${i===current?'aria-current="true"':""}>
         <button type="button" data-line="${i}" aria-label="${i+1}번째 품목 수정">
           <strong>${i+1}. ${label}${unit}${i===current?" · 편집 중":""}</strong>
+          ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
           <small>${esc(row.warehouse||"장부만")}</small>${changedTaxBasis(row)?'<small class="lineConflict">세액 재확인</small>':""}<small data-review hidden></small></button>
         <div><b>${total}</b><button type="button" data-line="${i}" data-remove aria-label="${i+1}번째 품목 삭제">삭제</button></div>

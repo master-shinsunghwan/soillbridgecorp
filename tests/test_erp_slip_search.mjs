@@ -181,6 +181,12 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   assert.equal(rows[1].amount,null);
   assert.equal(rows[2].taxFree,true);
   assert.equal(rows[0].taxFree,false);
+  assert.equal(rows[0].label,"");
+  assert.equal(rows[2].label,"면세 품목");
+  const revised=manualOrderRows([{...b,tax:"300"},{...b,tax:""}],items,new Set(["B"]));
+  assert.deepEqual(revised.map(row=>row.label),["면세 품목 · 세액 확인","면세 품목"]);
+  assert.equal(revised[0].line.memo,"세트");
+  console.log("PASS manual item list and sorting share tax labels without changing the memo");
   const by=(key,desc=false)=>sortManualOrder(rows,key,desc).map(row=>row.line);
   assert.deepEqual(by("code"),[b,a,c,blank]);
   assert.deepEqual(by("name",true),[a,c,b,blank]);
