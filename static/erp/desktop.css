@@ -772,6 +772,12 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #slipSearch .ioLine span{padding:2px}
 }
 #slipSearch section{overflow:auto;max-height:46dvh}
+#slipSearch .historyPrintScope{display:none}
+@media print{
+ #slipSearch .historyPrintScope:not(:empty){display:block;white-space:pre-line;overflow-wrap:anywhere;text-align:center;font-size:10pt;line-height:1.6;margin-bottom:8pt}
+ #slipSearch .historyPrintScope::first-line{font-weight:600;font-size:13pt}
+ #slipSearch:has(.historyPrintScope:not(:empty)) :is(h2,p[role=status]){display:none}
+}
 #slipSearch caption{display:none}
 @media screen{
  #slipSearch tr[data-hit]{cursor:pointer}

@@ -1493,6 +1493,18 @@ import {originalNotes} from "../static/erp/ledger.js";
   assert.doesNotMatch(originalNotes({slip_note:"전표만"}),/품목 비고/);
   console.log("PASS original internal notes are escaped read-only text outside form submission");
 }
+import {historyPrintScope} from "../static/erp/desktop.js";
+{
+  const rows=[{code:"A",product:"팬"},{code:"B",product:"냄비"}];
+  const query={from:"2026-12-01",direction:"out",internalNote:"사내원가",memo:"주소"};
+  const text=historyPrintScope(rows,rows.slice(0,1),query,"거래단가 내림순");
+  assert.match(text,/2개 품목.*2건 중 1건 출력/);
+  assert.match(text,/2026-12-01 ~ 끝 · 출고·출금 · 거래단가 내림순 · 추가 검색 조건 적용/);
+  assert.doesNotMatch(text,/사내원가|주소|팬/);
+  assert.match(historyPrintScope(rows.slice(0,1),rows.slice(0,1),{},""),/A 팬/);
+  assert.equal(historyPrintScope([],[],{},""),"");
+  console.log("PASS item history print uses full match scope without private query text");
+}
 import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
 {
   for(const key of ["first","last","party","partyDesc","type","typeDesc","price","priceAsc","quantity","quantityAsc","note","noteDesc"])

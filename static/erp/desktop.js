@@ -1146,6 +1146,21 @@ export function itemSearchOptions(value){
   return {count,limit:/^[1-9]\d{1,3}$/.test(limit)?limit:"10",direction};
 }
 
+// Describe the full result, even when the display limit leaves only one product on paper.
+export function historyPrintScope(found,shown,query,orderLabel){
+  if(!shown.length)return "";
+  const products=new Map(found.filter(r=>r.code).map(r=>[r.code,r.product]));
+  const single=products.size===1&&found.every(r=>r.code);
+  const title=single?[found[0].code,found[0].product].filter(Boolean).join(" "):
+    products.size?fmt(products.size)+"개 품목"+(found.some(r=>!r.code)?" 외":""):"전표";
+  const period=query.from||query.to?(query.from||"처음")+" ~ "+(query.to||"끝"):"전체 기간";
+  const direction={in:"입고·입금",out:"출고·출금",credit:"이월 차감"}[query.direction]||"입출 전체";
+  const filtered=["book","ref","memo","account","internalNote","category","categoryKind","amount","product"]
+    .some(key=>query[key]?.trim());
+  const scope=[period,direction,kinds[query.kind],orderLabel,filtered?"추가 검색 조건 적용":""].filter(Boolean);
+  return "["+title+"] 거래내역 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력\n"+scope.join(" · ");
+}
+
 export function slipPrintTitle(mode,rows,total){
   if(mode==="all"||!rows.length)return "";
   let title="거래검색 결과";
@@ -1240,6 +1255,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     selectSlip.title=hit?shown[Number(hit.dataset.hit)].reference:"";
   }
   function clearResults(){
+    if(printScope)printScope.textContent="";
     out.replaceChildren();shown=[];print.disabled=true;
     highlight(null);
     stats.hidden=true;stats.replaceChildren();
@@ -1289,6 +1305,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const itemHistory=!!code&&!moves;
   // The nested picker has no direction-save checkbox. Never silently narrow its rows.
   const historyFilters=itemHistory&&!pickerItem;
+  const printScope=historyFilters?document.createElement("div"):null;
+  if(printScope){
+    printScope.className="historyPrintScope";
+    summary.after(printScope);
+  }
   const itemKey=(historyFilters?"erp.slipSearch.historyFilters.":"erp.slipSearch.item.")+db.actor;
   let itemOrder="last",generalOrder=fields.order.value;
   if(db.actor&&(tabbed||itemHistory)){
@@ -1422,6 +1443,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return;
     }
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
+    if(printScope)printScope.textContent=historyPrintScope(found,shown,q,fields.order.selectedOptions[0].text);
     const titles=slipColumns(mode,shown.some(r=>r.item_note||r.slip_note));
     const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
     const header=t=>{
