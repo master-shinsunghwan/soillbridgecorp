@@ -5916,6 +5916,19 @@ function syncRepeatButtons(repeat,save){
   save.title=(repeat.checked?"초안 저장 후 연속 입력 · ":"")+"Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
 }
 
+export function linkedTradeRows(parent,entries){
+  if(!parent?.id||!parent.party_id)return [];
+  const incoming=parent.kind==="sale"||parent.kind==="purchase";
+  const returned=parent.kind==="sale_return"||parent.kind==="purchase_return";
+  if(!incoming&&!returned)return [];
+  const side=returned?parent.kind.split("_")[0]:parent.kind;
+  const kinds=returned?[side+"_refund",side+"_credit"]:
+    [side==="sale"?"receipt":"payment",side+"_return",side+"_credit"];
+  return entries.filter(e=>e.id&&e.party_id===parent.party_id&&
+    (returned?e.credit_source_id:e.target_id)===parent.id&&kinds.includes(e.kind)&&
+    (e.state==="posted"||e.state==="draft"&&!e.reversal_id));
+}
+
 export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   function bindBookLookup(field,prompt=false,typed=false){
@@ -6412,7 +6425,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(balance&&balance.left>balance.pending)actions+=btn("useCredit",modeName(r)+" 등록",true);
       }
     }
-    const links=db.finance.entries.filter(e=>(e.target_id===r.id||e.credit_source_id===r.id)&&!e.reversal_id);
+    const links=linkedTradeRows(r,db.finance.entries);
     const plan=db.finance.plans?.find(p=>p.entry_id===r.id);
     if(!isCash()&&(r.remaining>0||plan)){
       actions=btn("plan",r.remaining>0&&canWrite()?(r.kind==="sale"?"수금 약속":"지급 예정"):"일정 이력")+actions;
@@ -6444,11 +6457,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         <select data-allocation>${opts(settlement.map(e=>[e.id,e.target+" · "+money(e.gross)+"원"]),r.id)}</select></label>`:""}
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>
       ${slipNoteSummary(r)}
-      ${links.length?'<div class="finlines">연결 내역　'+links.map(e=>esc(e.reference)+" · "+kinds[e.kind]+" "+money(e.gross)+"원"+(e.state==="draft"?" (초안)":"")).join("　")+"</div>":""}
+      ${links.length?`<div class="finlines linkedTrades"><strong>연결 내역</strong>
+        ${links.map((e,i)=>`<button type="button" data-linked-history="${i}" aria-haspopup="dialog">
+          ${e.reversal_id?"취소":e.state==="draft"?"초안":"확정"} · ${esc(e.trade_date)} · ${esc(e.reference)} · ${kinds[e.kind]} ${money(e.gross)}원 · 이력
+        </button>`).join("")}</div>`:""}
       <div class="buttons">${actions}</div>`;
     if(register)out.querySelector("[data-private-slip]").onclick=register;
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     if(target)out.querySelector("[data-trade-target]").onclick=()=>navigate("ledger","entry",target.id,1);
+    for(const button of out.querySelectorAll("[data-linked-history]")){
+      const link=links[Number(button.dataset.linkedHistory)];
+      button.onclick=()=>showEntryHistory(db,api,link.id);
+    }
     // Keep the current filters for both a grouped voucher and its visible detail rows.
     // Match the activity direction too, since a reversal shares the original entry ID.
     const visibleIndex=id=>visibleLines.get(lineKey(id,r.factor))??-1;

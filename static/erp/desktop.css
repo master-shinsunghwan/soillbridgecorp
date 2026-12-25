@@ -1597,6 +1597,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 #manualItemList small{color:var(--muted);line-height:1.6}
 #finDetail .manualSiblings{padding:7px 14px;background:var(--paper);border-bottom:1px solid var(--line)}
+#finDetail .linkedTrades{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+#finDetail .linkedTrades button{white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:left}
 #finDetail .manualSiblings summary{cursor:pointer;font-weight:600;color:var(--green);line-height:1.6}
 #finDetail .manualSiblings button{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-top:5px;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
 #finDetail .manualSiblings button:disabled{color:var(--ink);opacity:1;background:var(--selected)}

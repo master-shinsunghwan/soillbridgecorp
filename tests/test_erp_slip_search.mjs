@@ -111,6 +111,21 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
+import {linkedTradeRows} from "../static/erp/ledger.js";
+{
+  const sale={id:"S",party_id:"A",kind:"sale"};
+  const receipt={id:"R",target_id:"S",party_id:"A",kind:"receipt",state:"posted"};
+  const credit={...receipt,id:"C",kind:"sale_credit",credit_source_id:"T"};
+  const ret={...receipt,id:"T",kind:"sale_return"};
+  const refund={...receipt,id:"F",kind:"sale_refund",credit_source_id:"T",target_id:null};
+  const draft={...receipt,id:"D",state:"draft"},cancel={...receipt,id:"X",reversal_id:"rev"};
+  const rows=[receipt,draft,cancel,credit,ret,refund,{...receipt,kind:"payment"},
+    {...receipt,party_id:"B"},{...receipt,target_id:"S2"},{...receipt,state:"discarded"}];
+  assert.deepEqual(linkedTradeRows(sale,rows),[receipt,draft,cancel,credit,ret]);
+  assert.deepEqual(linkedTradeRows(ret,rows),[credit,refund]);
+  assert.deepEqual(linkedTradeRows(receipt,rows),[]);
+  console.log("PASS linked payments, reversals, return credits and refunds stay on the correct trade");
+}
 import {plannedTrade,selectedReturn,tradeTarget} from "../static/erp/desktop.js";
 {
   const parent={id:"s",party_id:"P",kind:"sale",state:"posted",reference:"S-02"};
