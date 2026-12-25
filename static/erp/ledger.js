@@ -6181,6 +6181,11 @@ export function recentLineSource(line,entries,kind,party,day){
     (source.trade_date>day?" · 거래일 확인":"");
 }
 
+function showVoucherHistory(db,fields,product){
+  const voucherParty=db.parties.find(p=>p.id===fields.party.value);
+  slipSearch(db,null,product.code,null,null,{fromVoucher:true,voucherParty,side:fields.kind.value},product);
+}
+
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
   let catalog;
   // Index the loaded ledger once, not once per line on every keystroke.
@@ -6203,7 +6208,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
   const find=$("findItem"),findTitle=find?.title;
   function inspectLine(button){
     const product=catalog?.get(lines[Number(button.dataset.lineHistory)]?.sku);
-    if(product)slipSearch(db,null,product.code,null,null,{fromVoucher:true},product);
+    if(product)showVoucherHistory(db,f,product);
   }
   list.onkeydown=e=>{
     if(e.key==="F8"&&plainEntryKey(e,true)){
@@ -8613,7 +8618,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const sku=form.elements.sku;
       if(writing||!dialog.open||itemHistory.hidden||sku.disabled||!sku.value)return;
       const product=db.finance.products.find(p=>p.id===sku.value);
-      if(product)slipSearch(db,null,product.code,null,null,{fromVoucher:true},product);
+      if(product)showVoucherHistory(db,form.elements,product);
     };
     const issued=$("lookupSaleStatements");
     const purchases=$("lookupPurchaseLinks");

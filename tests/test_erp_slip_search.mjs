@@ -2521,6 +2521,16 @@ import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/deskto
   console.log("PASS ledger print category selection, identity across renames, distinct names and no double counts");
 }
 {
+  const shared=["sale","sale_return","purchase","purchase_return"].map(kind=>({kind,party:"동명",party_id:"A"}));
+  const rows=[...shared,{...shared[0],party_id:"AB"}];
+  for(const side of ["sale","purchase"]){
+    const query={voucherParty:{id:"A",side},book:"동명"};
+    assert.deepEqual(findSlips(rows,query),shared.filter(r=>r.kind.startsWith(side)));
+    assert.deepEqual(findSlips(rows,{...query,book:"다른 업체"}),[]);
+  }
+  console.log("PASS voucher history separates party identity and side including returns");
+}
+{
   const sample=[{memo:"적요 A",slip_category:{kind:"memo",name:"봄 배송"}},
     {memo:"적요 B",slip_category:{kind:"budget",name:"봄 배송"}},{memo:"봄 배송"}];
   assert.deepEqual(findSlips(sample,{category:" 배송 "}),sample.slice(0,2));

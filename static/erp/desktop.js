@@ -965,6 +965,8 @@ export function findSlips(index,query){
     return labels.some(c=>(!categoryKind||categoryKind===c.kind)&&has(c.name,category));
   }
   const rows=index.filter(r=>
+    (!query.voucherParty||(r.party_id===query.voucherParty.id&&
+      (r.kind===query.voucherParty.side||r.kind===query.voucherParty.side+"_return")))&&
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
     (!query.direction||r.direction===query.direction)&&(!query.kind||r.kind===query.kind)&&
     (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
@@ -1257,6 +1259,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   let mode=tabbed?"trade":"all";
   const all=slipIndex(db.finance),modal=document.createElement("dialog");
   const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):all;
+  const party=pickerItem&&view.fromVoucher&&["sale","purchase"].includes(view.side)&&view.voucherParty;
   modal.id="slipSearch";
   modal.setAttribute("aria-labelledby","slipTitle");
   const field=(name,title,type="search",attr="")=>`<label>${title}<input name="${name}" type="${type}" ${attr}></label>`;
@@ -1267,6 +1270,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <button type="button" data-slip-mode="all">통합검색</button>
       <button type="button" data-find-sku hidden>품목 찾기</button></div>`:""}<div class="slipFields">
       ${field("from","시작일","date")}${field("to","종료일","date")}
+      ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
+        <option value="current">현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
       ${field("book","장부·거래처")}${field("ref","전표번호")}
       ${field("memo","적요검색어")}${field("account","계정과목")}
       ${field("internalNote","내부 비고","search",'placeholder="품목 비고 · 전표 참고사항" autocomplete="off"')}
@@ -1474,6 +1479,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(submit)chooseProduct();
       return;
     }
+    if(party&&q.partyScope==="current")q.voucherParty={id:party.id,side:view.side};
     const matches=findSlips(mode==="item"?index.filter(isItemSlip):index,q);
     // Match the normalization used by findSlips before deciding whether to pin the party ID.
     const bookCode=q.book?.trim().toLowerCase();
@@ -1576,7 +1582,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(field===fields.limit&&validLimit())field.value=String(field.valueAsNumber);
     if(field===fields.order)saveHistoryOrder();
     if((mode==="item"||historyFilters)&&[fields.count,fields.limit,fields.direction,fields.remember].includes(field))saveItemOptions();
-    if(field===fields.direction)draw();
+    if(field===fields.direction||field===fields.partyScope)draw();
     else if([fields.order,fields.count,fields.limit,fields.remember,fields.scope].includes(field))redrawList();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
   };
