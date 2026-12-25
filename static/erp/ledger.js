@@ -7669,12 +7669,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const product=db.finance.products.find(p=>p.id===original.sku_id);
         if(product)showVoucherHistory(db,original.party_id,original.kind,product);
       };
-      f.original.onkeydown=e=>{
-        if(e.key!=="F8"||!plainEntryKey(e,true)||productHistory.hidden)return;
+    }
+    f.original.onkeydown=e=>{
+      if(!plainEntryKey(e,true))return;
+      if(e.key==="F8"&&productHistory&&!productHistory.hidden){
         e.preventDefault();
         if(!e.repeat)productHistory.click();
-      };
-    }
+      }
+      // Keep the native dropdown when empty. Preview before advancing to the draft.
+      if(e.key==="Enter"&&f.original.value){
+        e.preventDefault();
+        if(!writing&&!e.repeat)$("moneySubmit").focus();
+      }
+    };
     form.oninput=null;
     function render(id){
       update(f,info,id);
@@ -9203,6 +9210,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     try{form.requestSubmit(save);}finally{shortcutContinue=null;}
   }
   form.onkeydown=e=>{
+    if(e.key==="Enter"&&e.repeat&&e.target===$("moneySubmit")&&
+        ["pickOriginal","pickSettlement"].includes(payload?.op)){
+      e.preventDefault();
+      return;
+    }
     if(payload?.op==="cash_book"&&dialog.open&&e.key==="Enter"){
       if(e.repeat){e.preventDefault();return;}
       const f=form.elements;
