@@ -3468,7 +3468,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       <button type="button" data-kind="sale" title="매출처 거래 입력">매출</button>
       <button type="button" data-kind="sale_return" title="매출 반품 · 원전표 선택">반입</button>
       <button type="button" data-kind="purchase_return" title="매입 반품 · 원전표 선택">반출</button>
-    </div><button type="button" id="dayQuickTrade" aria-haspopup="dialog" aria-keyshortcuts="F9">빠른전표입력 (F9)</button>`:""}
+    </div>${db.finance.books.length===0?'<button type="button" id="dayFirstBook" aria-haspopup="dialog">입출금 장부 등록</button>':""}
+    <button type="button" id="dayQuickTrade" aria-haspopup="dialog" aria-keyshortcuts="F9">빠른전표입력 (F9)</button>`:""}
     ${reviewMoves?`<button type="button" id="dayLoadMoves" aria-haspopup="dialog" title="조회 기간에 출고·회수한 자료와 기존 전표 확인">${db.permissions.includes("erp_finance_write")?"출고·회수 불러오기":"출고·회수 대조"}</button>`:""}
     <button data-slip-find>전표 검색</button>${route("폐기 초안 조회","ledger","discarded")}
     <button id="dayMemos" aria-haspopup="dialog">거래 메모</button><button data-book-favorites>장부 즐겨찾기</button><button id="dayLines" aria-controls="dayList"></button><button id="dayMode" aria-controls="dayList">분개보기</button><button id="dayStatus">입출현황</button><button id="dayReport">일일 보고</button>
@@ -3484,11 +3485,15 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayCompare").onclick=()=>compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=reviewMoves;
   if($("dayEntry")){
+    const firstBook=$("dayFirstBook");
+    if(firstBook)firstBook.onclick=()=>enterTrade("book");
     $("dayQuickTrade").onclick=()=>enterTrade("quickTrade");
     bindTradeNumbers($("dayEntry").querySelectorAll("button[data-kind]"));
     $("dayEntry").onclick=e=>{
       const button=e.target.closest("button[data-kind]");
-      if(button)enterTrade(button.dataset.kind);
+      if(!button)return;
+      enterTrade(button.dataset.kind);
+      if(firstBook&&["income","expense"].includes(button.dataset.kind))firstBook.focus();
     };
   }
   $("tree").querySelector("button.active")?.setAttribute("title","목록에서 F5 후 Tab으로 장부 검색 · Insert 선택 행으로 이동");

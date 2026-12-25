@@ -5623,7 +5623,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   // select a party or hide valid originals. Only a saved draft opens that ledger.
   function openJournal(data,kind,id,journal){
     if(!data.finance||!data.permissions.includes("erp_finance_write")||writing||document.querySelector("dialog[open]"))return;
-    const copy=kind==="copySlip",cash=kind==="expense"||kind==="income";
+    if(kind==="book"&&(id||data.finance.books.length))return;
+    const copy=kind==="copySlip",cash=kind==="expense"||kind==="income"||kind==="book";
     if(!copy&&!cash&&!trades.includes(kind)&&!["sale_return","purchase_return","voucherSettle","quickTrade"].includes(kind))return;
     const book=copy?journalCopyBook(data.finance.entries.find(row=>row.id===id)):cash?"cash":"ledger";
     if(!book)return;
@@ -6706,7 +6707,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const initial=choices.includes(preset)?preset:choices[0];
     const noBook=needsBook&&!books.length;
     if(noBook){
-      $("notice").textContent="입출금 장부에서 장부를 먼저 등록하세요.";
+      $("notice").textContent=view.journalEntry&&quickCash?
+        "입금·출금 전에 ‘입출금 장부 등록’을 눌러 장부 별칭과 기초잔액을 등록하세요.":
+        "입출금 장부에서 장부를 먼저 등록하세요.";
       $("notice").classList.remove("success");return;
     }
     let recoveries=[];
@@ -7516,7 +7519,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       });
     }
     dialog.showModal();
-    if(copying||journalDay||lastDay)form.elements.date.focus();
+    if(op==="book")form.elements.name.focus();
+    else if(copying||journalDay||lastDay)form.elements.date.focus();
     else if(bookFirst&&quickDay)(form.elements.book||form.elements.party).focus();
     else if(source){
       const f=form.elements;
@@ -7666,6 +7670,17 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   form.onsubmit=async e=>{
     e.preventDefault();
     if(writing||$("moneySubmit").disabled)return;
+    if(payload.op==="cash_book"){
+      const field=form.elements.name,alias=field.value.trim();
+      if(!alias||books.some(book=>book.name===alias)){
+        const message=alias?"이미 등록된 장부 별칭입니다. 다른 별칭을 입력하세요.":"장부 별칭을 입력하세요.";
+        $("moneyError").textContent=message;
+        field.oninput=()=>{if($("moneyError").textContent===message)$("moneyError").textContent="";};
+        field.focus();
+        field.select();
+        return;
+      }
+    }
     if(payload.op==="pickSettlement"){
       const {kind,quickDay}=payload;
       const original=quickSettlementRows(db.finance.entries,kind,quickDay,view.scope)
