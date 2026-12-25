@@ -428,6 +428,15 @@ export function returnTaxIssue(original,used,quantity,tax){
   return null;
 }
 
+export function recoveryRemainder(rows,id,remaining,quantity){
+  const index=rows.findIndex(row=>row.action_id===id);
+  if(index<0||!/^\d{1,8}$/.test(quantity)||Number(quantity)<1)return "";
+  const free=rows[index].free;
+  if(!Number.isSafeInteger(free)||!Number.isSafeInteger(remaining)||quantity>Math.min(free,remaining))return "";
+  const selected=rows.length>1?"선택 회수 "+(index+1)+"/"+rows.length:"선택 회수";
+  return "초안 저장 후 예상 · "+selected+" 잔여 "+money(free-quantity)+" · 원매출 잔여 "+money(remaining-quantity);
+}
+
 // A recovery can serve several earlier shipments. Count its free units once
 // per candidate, and leave the actual assignment to the locked server check.
 export function recoveryIndex(moves,entries){
@@ -8786,12 +8795,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       detail.style.overflowWrap="anywhere";
       f.movement.closest("label").after(detail);
       const status=document.createElement("small");
-      f.qty.closest("label").after(status);
+      const projected=document.createElement("small");
+      projected.dataset.recoveryRemainder="";
+      projected.setAttribute("role","status");
+      f.qty.closest("label").after(status,projected);
       const limitRecovery=m=>{
         f.qty.max=Math.min(remaining,m.free);
         f.qty.value=f.qty.max;
         f.date.min=r.trade_date>m.moved_on?r.trade_date:m.moved_on;
-        detail.textContent="주문행 "+m.line_ref+" · 회수일 "+m.moved_on+
+        const position=recoveries.length>1?"회수 "+(recoveries.indexOf(m)+1)+"/"+recoveries.length+" · ":"";
+        detail.textContent=position+"주문행 "+m.line_ref+" · 회수일 "+m.moved_on+
           " · 회수량 "+money(m.quantity)+" · 등록 "+historyTime(m.created_at)+" (한국)";
         status.textContent="원매출 잔여 "+remaining+" · 회수 잔여 "+m.free+" · 입력 가능 "+f.qty.max;
         f.qty.oninput();
@@ -9346,6 +9359,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         adjust.hidden=!issue;
         if(issue)adjust.textContent="수량 기준 세액 "+money(issue.suggested)+"원 적용";
         const valid=!warning&&!issue;
+        if(recoveries.length){
+          const projected=form.querySelector("[data-recovery-remainder]");
+          const text=valid?recoveryRemainder(recoveries,form.elements.movement.value,returnRoom(r),qty.value):"";
+          projected.hidden=!text;
+          if(projected.textContent!==text)projected.textContent=text;
+        }
         panel.dataset.state=valid?"ready":"invalid";
         const impact=valid?returnImpact(initial,gross,number("tax"),false,
           number("qty"),db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;

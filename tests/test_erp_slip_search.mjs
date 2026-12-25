@@ -1348,6 +1348,16 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   assert.equal(dueTotal([big,big]),0);
   console.log("PASS compare all item amounts and taxes in won without matching partially entered lines");
 }
+import {recoveryRemainder} from "../static/erp/ledger.js";
+{
+  const rows=[{action_id:"first",free:3},{action_id:"last",free:3}];
+  assert.match(recoveryRemainder(rows,"last",6,"2"),/선택 회수 2\/2 잔여 1 · 원매출 잔여 4$/);
+  assert.match(recoveryRemainder(rows,"first",2,"2"),/선택 회수 1\/2 잔여 1 · 원매출 잔여 0$/);
+  for(const qty of ["","0","3","1e0"])assert.equal(recoveryRemainder(rows,"first",2,qty),"");
+  assert.equal(recoveryRemainder(rows,"last",6,"4"),"");
+  assert.equal(recoveryRemainder(rows,"missing",6,"1"),"");
+  console.log("PASS separate projected recovery and sale quantities");
+}
 import {manualReturnTax} from "../static/erp/ledger.js";
 import {excessReturnLimit} from "../static/erp/ledger.js";
 {
