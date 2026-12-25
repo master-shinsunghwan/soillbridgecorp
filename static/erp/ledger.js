@@ -8535,7 +8535,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
     };
     reviewPeriod.onclick=async()=>{
-      if(writing||reviewPeriod.disabled)return;
+      const reload=form.querySelector("[data-return-reload]");
+      if(writing||reviewPeriod.disabled||reload?.disabled)return;
+      if(reload)reload.disabled=true;
       const status=periodHint.querySelector("small"),date=form.elements.date;
       reviewPeriod.disabled=true;
       status.textContent="확인 중…";
@@ -8549,7 +8551,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(document.activeElement===document.body||document.activeElement===reviewPeriod)date.focus();
       }catch(err){
         status.textContent="마감을 확인하지 못했습니다. "+err.message;
-      }finally{reviewPeriod.disabled=false;}
+      }finally{
+        reviewPeriod.disabled=false;
+        if(reload)reload.disabled=false;
+      }
     };
     return updatePeriod;
   }
@@ -9090,6 +9095,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       {
         const reload=document.createElement("button");
         reload.type="button";
+        reload.dataset.returnReload="";
+        reload.title="반품 가능 수량, 원전표 잔액과 정산 마감 기간을 함께 확인합니다.";
         reload.textContent="반품 잔여 다시 조회";
         const change=document.createElement("small");
         change.className="baljuWarning";
@@ -9100,7 +9107,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         restore.after(reload);
         note.setAttribute("role","status");
         reload.onclick=async()=>{
-          if(writing||reload.disabled)return;
+          const periodButton=form.querySelector("[data-closed-period] button");
+          if(writing||reload.disabled||periodButton?.disabled)return;
+          if(periodButton)periodButton.disabled=true;
           change.hidden=true;
           reload.disabled=true;
           $("moneySubmit").disabled=true;
@@ -9125,6 +9134,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             if(!entry||entry.state!=="posted"||
                 !["kind","party_id","sku_id","trade_date","quantity","price","tax","movement_id"].every(k=>entry[k]===r[k]))
               throw Error("원전표가 변경되었거나 조회되지 않습니다. 원전표를 다시 선택하세요.");
+            if(!Array.isArray(fresh.finance.closedPeriods))
+              throw Error("정산 마감 기간을 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
+            db.finance.closedPeriods=fresh.finance.closedPeriods;
+            if(periodButton)periodButton.parentElement.querySelector("small").textContent="";
             change.textContent=returnBalanceChange(r,entry);
             change.hidden=!change.textContent;
             r=entry;
@@ -9150,6 +9163,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             note.textContent=returnWarning;
           }finally{
             if(dialog.open&&reload.isConnected){
+              if(periodButton)periodButton.disabled=false;
               reload.disabled=false;
               $("moneySubmit").disabled=!!returnWarning;
               if(f.movement)f.movement.disabled=!!returnWarning;
