@@ -700,7 +700,8 @@ export function voucherSettlementStep(e,name,fields){
   if(name==="paymentMethod")return "book";
   if(name==="book")return "reference";
   if(name==="reference")return "memo";
-  if(name==="memo")return "review";
+  if(name==="memo")return fields.price?"price":"review";
+  if(name==="price")return "review";
 }
 
 export function quickSlipStep(e,name,fields){
@@ -6706,7 +6707,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(op==="party")return openParty();
     if(!isCash()&&quickDay&&(op==="payment"||op==="receipt"))return chooseQuickSettlement(op,quickDay);
     if(op==="sale_return"||op==="purchase_return")return chooseOriginal(op,quickDay);
-    const r=original||favorite||selected;
+    let r=original||favorite||selected;
+    if(op==="settle"&&!quickDay){
+      r=openTrades(db.finance.entries,kstDate()).find(row=>row.id===r?.id);
+      if(!r||r.free<=0n){
+        $("notice").classList.remove("success");
+        $("notice").textContent="배정 가능한 잔액이 없습니다. 원전표의 수금·지급 및 반품 초안을 확인하세요.";
+        return;
+      }
+    }
     const copying=op==="copySlip";
     if(copying){
       if(source||shipment||!copyableSlip(r,isCash()))return;
@@ -6788,8 +6797,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free]),recoveries[0].action_id)+'</select></label>';
         html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 ${money(r.remaining)}원</p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
-        if((op==="credit"||quickPayment)&&orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
-        if(quickPayment)html+=`<p class="priceNote" data-settlement-basis>${esc(settlementBasis(r,db.finance.entries))}</p>
+        if(orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
+        if(op==="settle")html+=`<p class="priceNote" data-settlement-basis>${esc(settlementBasis(r,db.finance.entries))}</p>
           <p class="priceNote">${r.draft>0n?"초안 "+money(r.draft)+"원 제외 · ":""}${kinds[initial]} 가능 ${money(r.free)}원 · 실제 이체는 없습니다.</p>`;
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
@@ -6945,7 +6954,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         form.oninput();
       };
     }
-    if(quickPayment){
+    if(op==="settle"){
       const f=form.elements;
       payload.quickAvailable=Number(r.free);
       f.price.value=f.price.max=String(r.free);
@@ -7036,7 +7045,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       };
     }
     $("moneySubmit").textContent=action;
-    bindDraftControls(draft,protectInput,bookFirst||(Boolean(source)&&op==="add"));
+    bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"));
     if(direct)bindAutomaticReference(form,db.actor);
     const digits=form.querySelector("[data-date-digits]");
     if(digits){
@@ -7048,10 +7057,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           payload.party??f.party?.value,f.kind.value,day,f.date.min).warning);
       };
     }
-    if(draft&&(protectInput||quickDay)){
+    if(draft&&(protectInput||quickDay||op==="settle")){
       const f=form.elements;
       f.date.title+=" · Enter로 다음 칸 이동";
-      f.reference.title=source?"Enter로 입력 내용 확인":"Enter로 초안 저장 버튼으로 이동";
+      f.reference.title=op==="settle"&&!quickDay?"Enter로 적요 이동":
+        source?"Enter로 입력 내용 확인":"Enter로 초안 저장 버튼으로 이동";
       for(const field of [f.qty,f.price,f.tax,f.memo,f.reference,f.separateReason]){
         if(field)field.enterKeyHint="next";
         if(field?.type==="number"){
@@ -7603,7 +7613,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
     }
     if(selectedNumber||arrowTarget)clearQuickFocus();
-    const settlement=payload?.op==="voucher_settlement";
+    const settlement=payload?.op==="voucher_settlement"||
+      payload?.op==="draft"&&payload.target&&form.elements.book&&!payload.quickEntry;
     if(dialog.open&&e.key==="Enter"&&(settlement||payload?.op==="draft"&&(payload.quickEntry||protectEntry))){
       if(e.repeat){e.preventDefault();return;}
       const f=form.elements,advance=settlement?voucherSettlementStep:payload.quickEntry?quickSlipStep:directSlipStep;

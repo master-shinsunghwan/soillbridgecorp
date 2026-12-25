@@ -216,6 +216,12 @@ import {voucherSettlementStep} from "../static/erp/ledger.js";
       }
     }
   }
+  const single={book:{},price:{}};
+  for(const [field,next] of [["date","book"],["book","reference"],["reference","memo"],["memo","price"],["price","review"]]){
+    assert.equal(voucherSettlementStep({key:"Enter"},field,single),next);
+    assert.equal(voucherSettlementStep({key:"Enter",ctrlKey:true},field,single),undefined);
+  }
+  console.log("PASS individual receipts and payments review the amount before saving");
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
 import {changedTaxBasis} from "../static/erp/ledger.js";
