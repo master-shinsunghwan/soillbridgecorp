@@ -3103,7 +3103,18 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
-import {privateSlipAction,privatePriceComparison,privatePickerStep,privateDraftChange} from "../static/erp/ledger.js";
+import {privateSlipAction,privatePriceComparison,privatePickerStep,privateDraftChange,privateDraftNotice} from "../static/erp/ledger.js";
+{
+  const row={state:"draft",kind:"sale",sku_id:"A",party_id:"P",private_basis:"old",price:1200,quantity:3};
+  const quote={id:"new",active:true,side:"sale",sku_id:"A",party_id:"P",quantity:9,price:1300};
+  const notice=privateDraftNotice(row,[{...quote,side:"purchase",price:700},quote]);
+  assert.match(notice,/수량 3 → 9.*초안 수량 기준.*단가 -100원.*공급가액 -300원/);
+  assert.match(privateDraftNotice(row,[{...quote,suspended:true}]),/사용할 수 없게/);
+  assert.equal(privateDraftNotice(row,[{...quote,id:"old"}]),"");
+  for(const patch of [{state:"posted"},{private_basis:null},{balju_line:"1"},{balju_link:"2"},{movement_id:"3"}])
+    assert.equal(privateDraftNotice({...row,...patch},[quote]),"");
+  console.log("PASS private draft notices compare only the matched quote at the entered quantity");
+}
 {
   const row={private_basis:"old",quantity:3,price:1000};
   const updated={id:"new",quantity:3,price:1000};

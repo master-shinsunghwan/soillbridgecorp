@@ -2017,6 +2017,16 @@ export function privateDraftChange(row,quote){
     (price?"단가 "+money(row.price)+"원 → "+money(quote.price)+"원":"단가 동일");
 }
 
+export function privateDraftNotice(row,items){
+  if(row.state!=="draft"||!row.private_basis||row.balju_line||row.balju_link||row.movement_id)return "";
+  const quote=privateQuote(items,row);
+  const change=privateDraftChange(row,quote);
+  if(!change)return "";
+  const difference=privatePriceComparison(quote,row.price,row.quantity);
+  const gap=difference?.different?" · 초안 수량 기준 "+difference.text:"";
+  return change+gap+" · 확정 시 초안의 수량과 금액을 유지합니다.";
+}
+
 export function privateQuote(items,scope){
   if(!scope.sku_id||!scope.party_id||!trades.includes(scope.kind))return null;
   return items?.find(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
@@ -7431,12 +7441,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(historySide&&db.parties.some(p=>p.id===r.party_id))
       actions+='<button type="button" data-ledger-history aria-haspopup="dialog" aria-keyshortcuts="F8">품목 거래내역 (F8)</button>';
     const catalog=voucher||group.length>1?new Map(db.finance.products.map(p=>[p.id,p])):null;
+    const privateNotice=privateDraftNotice(r,db.finance.privateItems);
     out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash()})}</table>
       <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <span data-slip-display></span>
       <b>${voucher?"전표 합계 "+money(BigInt(sign(r))*voucher.gross):
         settlement.length?"결제 합계 "+money(BigInt(sign(r))*settlementTotal(settlement)):money(sign(r)*r.gross)}원</b></div>
       ${manualSiblings(group,catalog)}
+      ${privateNotice?'<p class="baljuWarning" data-private-change>'+esc(privateNotice)+'</p>':""}
       ${returnProgress(r,returned.get(r.id),product?.unit)}
       ${settlement.length>1?`<label class="allocationPick">품목별 결제
         <select data-allocation>${opts(settlement.map(e=>[e.id,allocationLabel(e,entries,products)]),r.id)}</select></label>`:""}
@@ -8097,7 +8109,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     html+='<p class="priceNote">'+(basis?"이전 단가　":"")+esc(priceInfo(basis,r.price))+'</p>';
     if(basis&&basis.price!==r.price){
       const key=index===null?'name="priceChecked"':'data-price-row="'+index+'"';
-      html+='<label class="priceCheck"><input type="checkbox" required '+key+' value="yes">단가 차이를 확인했습니다.</label>';
+      html+='<label class="priceCheck"><input type="checkbox" required '+key+' value="yes">이전 확정 거래와의 단가 차이를 확인했습니다.</label>';
     }
     return html;
   }
