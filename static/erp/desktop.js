@@ -3872,7 +3872,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayMemos").onclick=openMemos;
   $("dayCompare").onclick=()=>compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=reviewMoves;
-  function startTrade(kind,entryId){
+  function prepareTradeView(){
     // Regrouping can change the visible row. Keep the original line for the editor.
     if(v.split){
       const opener=document.activeElement;
@@ -3885,11 +3885,14 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
         target.focus({preventScroll:true});
       }
     }
+  }
+  function startTrade(kind,entryId){
+    prepareTradeView();
     enterTrade(kind,entryId);
   }
   if($("dayEntry")){
     const firstBook=$("dayFirstBook");
-    if(firstBook)firstBook.onclick=()=>enterTrade("book");
+    if(firstBook)firstBook.onclick=()=>startTrade("book");
     $("dayQuickTrade").onclick=()=>startTrade("quickTrade");
     bindTradeNumbers($("dayEntry").querySelectorAll("button[data-kind]"));
     $("dayEntry").onclick=e=>{
@@ -4097,7 +4100,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }
     if(r)$("dayCheckJournal").onclick=()=>showJournalCheck(r,breakdown(r),readParty);
     if(r)$("dayMenu").onclick=e=>openRowMenu(e.currentTarget);
-    if(planLabel)$("dayPlan").onclick=()=>openPlan(entry);
+    if(planLabel)$("dayPlan").onclick=()=>{
+      prepareTradeView();
+      openPlan(entry);
+    };
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);
     if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
     if(manual.length)$("dayManualItems").onclick=()=>journalPrint(db,manual,r,
