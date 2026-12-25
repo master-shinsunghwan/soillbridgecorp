@@ -4435,7 +4435,15 @@ function reviewHistoryLink(entry,label="전표 이력"){
 // lines and charges, so each result opens its own entry, never a new draft.
 // Across dates the same line may be a different purchase. Compare only, never relink it.
 export function purchaseLineReview(entry,draft){
-  if(!entry.balju_line||entry.kind!=="purchase"||entry.reversal_id||!["posted","draft"].includes(entry.state)||
+  if(entry.balju_line&&entry.kind==="purchase")return tradeLineReview(entry,draft);
+}
+
+export function saleLineReview(entry,draft){
+  if((entry.balju_line||entry.movement_id)&&entry.kind==="sale")return tradeLineReview(entry,draft);
+}
+
+function tradeLineReview(entry,draft){
+  if(entry.reversal_id||!["posted","draft"].includes(entry.state)||
       !draft.party||draft.party!==entry.party_id||!draft.sku||draft.sku!==entry.sku_id||
       !/^[1-9]\d{0,7}$/.test(draft.qty)||entry.quantity!==Number(draft.qty)||
       !/^[1-9]\d{0,11}$/.test(draft.price)||!/^\d{1,12}$/.test(draft.tax)||
@@ -4443,6 +4451,12 @@ export function purchaseLineReview(entry,draft){
   const price=BigInt(draft.price)-BigInt(entry.price),tax=BigInt(draft.tax)-BigInt(entry.tax);
   const gross=BigInt(draft.qty)*BigInt(draft.price)+BigInt(draft.tax)-BigInt(entry.gross);
   return {price,tax,gross,same:price===0n&&tax===0n&&gross===0n};
+}
+
+function reviewLabel(review){
+  const delta=n=>(n>0n?"+":"")+money(n)+"원";
+  return review.same?"동일 품목·수량·단가·세액 · 중복 여부 확인":
+    "입력값 − 연결 전표 · 단가 "+delta(review.price)+" · 세액 "+delta(review.tax)+" · 합계 "+delta(review.gross);
 }
 
 function purchaseLinks(db,api,fields){
@@ -4503,9 +4517,7 @@ function purchaseLinks(db,api,fields){
       info.append(document.createElement("br"),"수량 "+money(e.quantity)+" · 단가 "+money(e.price)+"원 · 세액 "+money(e.tax)+"원");
       if(review){
         const line=document.createElement("small");
-        const delta=n=>(n>0n?"+":"")+money(n)+"원";
-        line.textContent=review.same?"동일 품목·수량·단가·세액 · 중복 여부 확인":
-          "입력값 − 연결 전표 · 단가 "+delta(review.price)+" · 세액 "+delta(review.tax)+" · 합계 "+delta(review.gross);
+        line.textContent=reviewLabel(review);
         info.append(document.createElement("br"),line);
       }
       button.onclick=()=>showEntryHistory(db,api,e.id);
@@ -4545,7 +4557,7 @@ export function saleLookupOrder(value){
 
 function saleOrderLookup(db,api,context,openShipment){
   if(document.getElementById("saleOrderLookup")||!context())return;
-  const {partyId,skuId,day}=context();
+  const {partyId,skuId,day,draft}=context();
   const compareDay=!!tradeWeekday(day);
   const party=db.parties.find(p=>p.id===partyId);
   if(!party||party.trade_side==="purchase")return;
@@ -4689,6 +4701,11 @@ function saleOrderLookup(db,api,context,openShipment){
       const changed=differentDay(bill);
       const date=add(history,"small","전표일 "+bill.trade_date+(changed?" · 거래일과 다름":""));
       date.className=changed?"billDay differentDay":"billDay";
+    }
+    if(bill.kind==="sale"&&[bill.quantity,bill.price,bill.tax].every(Number.isSafeInteger)){
+      add(history,"small","수량 "+money(bill.quantity)+" · 단가 "+money(bill.price)+"원 · 세액 "+money(bill.tax)+"원");
+      const review=saleLineReview(bill,draft);
+      if(review)add(history,"small",reviewLabel(review));
     }
     history.setAttribute("aria-haspopup","dialog");
     history.onclick=()=>showEntryHistory(data,api,bill.id);
@@ -8004,7 +8021,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
            f.kind.value!=="sale"||!f.party.value)return;
         const empty=!f.sku.value&&!f.party.disabled&&!f.costType.value&&$("manualItemList").hidden&&
           $("dueSummary").hidden&&signature()===initialFields;
-        return {partyId:f.party.value,skuId:f.sku.value,day:f.date.value,empty};
+        const draft={party:f.party.value,sku:f.sku.value,qty:f.qty.value,price:f.price.value,tax:f.tax.value};
+        return {partyId:f.party.value,skuId:f.sku.value,day:f.date.value,empty,draft};
       }
       orders.onclick=()=>saleOrderLookup(db,api,context,(shipment,day)=>{
         if(!context()?.empty)return;

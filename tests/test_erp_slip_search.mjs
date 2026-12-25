@@ -676,7 +676,17 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource,purchaseLineReview} from "../static/erp/ledger.js";
+import {matchingTradeSource,purchaseLineReview,saleLineReview} from "../static/erp/ledger.js";
+{
+  const row={kind:"sale",party_id:"S",sku_id:"KIT",state:"posted",balju_line:"UID",quantity:2,price:1000,tax:2,gross:2002};
+  const draft={party:"S",sku:"KIT",qty:"2",price:"1000",tax:"2"};
+  assert.equal(saleLineReview(row,draft).same,true);
+  assert.deepEqual(saleLineReview({...row,balju_line:null,movement_id:"M"},{...draft,price:"999",tax:"4"}),
+    {price:-1n,tax:2n,gross:0n,same:false});
+  for(const change of [{reversal_id:"X"},{party_id:"B"},{sku_id:"part"},{quantity:1},{state:"void"},{kind:"sale_return"},{kind:"purchase"},{balju_line:null}])
+    assert.equal(saleLineReview({...row,...change},draft),undefined);
+  console.log("PASS sales review isolates parties, quantities, returns and kit components");
+}
 {
   const row={kind:"purchase",party_id:"P",sku_id:"A",state:"posted",balju_line:"UID",quantity:2,price:1000,tax:2,gross:2002};
   const draft={party:"P",sku:"A",qty:"2",price:"1000",tax:"2"};
