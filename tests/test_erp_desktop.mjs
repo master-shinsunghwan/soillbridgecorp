@@ -1,5 +1,26 @@
 import assert from "node:assert/strict";
-import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep,bindSearchInput} from "../static/erp/desktop.js";
+import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep,bindSearchInput,itemPickerStep} from "../static/erp/desktop.js";
+
+{
+  const step=(key,index,count=4,grid=false)=>itemPickerStep({key},index,count,grid);
+  assert.equal(step("Enter",-1,0),undefined);
+  assert.equal(step("Enter",-1,1),undefined);
+  assert.equal(step("Enter",-1),0);
+  assert.equal(step("ArrowUp",-1),3);
+  assert.equal(step("ArrowUp",0),-1);
+  assert.equal(step("ArrowDown",-1),0);
+  assert.equal(step("ArrowDown",3),3);
+  assert.equal(step("Home",-1),undefined);
+  assert.equal(step("End",1),3);
+  assert.equal(step("Tab",1),undefined);
+  assert.equal(step("Tab",1,4,true),-1);
+  for(const modifier of ["shiftKey","ctrlKey","metaKey","altKey","repeat","isComposing","defaultPrevented"]){
+    assert.equal(itemPickerStep({key:"Tab",[modifier]:true},0,4,true),undefined);
+    assert.equal(itemPickerStep({key:"Enter",[modifier]:true},-1,4),undefined);
+  }
+  assert.equal(itemPickerStep({key:"ArrowUp",keyCode:229},0,4),undefined);
+  console.log("PASS single item picker grid returns to search without hijacking ordinary Tab or IME");
+}
 
 {
   const field=new EventTarget(),applied=[];

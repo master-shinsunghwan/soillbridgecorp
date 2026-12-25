@@ -2366,6 +2366,18 @@ export function bulkSlipLines(picks){
     ...(catalogTerms&&Object.keys(catalogTerms).length?{catalogTerms:{...catalogTerms}}:{})}));
 }
 
+// The search box is -1. Tab returns there only for rows reached by grid navigation.
+export function itemPickerStep(e,index,count,fromGrid=false){
+  if(!plainTradeKey(e)||!count)return;
+  if(index<0){
+    if(e.key==="ArrowUp")return count-1;
+    if(e.key==="ArrowDown"||e.key==="Enter"&&count>1)return 0;
+    return;
+  }
+  if(e.key==="Tab"&&fromGrid||e.key==="ArrowUp"&&index===0)return -1;
+  return journalRowStep(e,index,count);
+}
+
 export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",favoritesOnly=false,batchLimit=0,batchReference,stockSide}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
@@ -2672,9 +2684,32 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       select(lines);
     };
   }
+  const singleItem=history&&!bulk;
+  let gridFocus;
+  function focusItem(button){
+    gridFocus=button;
+    button.focus();
+  }
+  function moveItem(e,row){
+    const index=row?Array.prototype.indexOf.call(list.children,row):-1;
+    const next=itemPickerStep(e,index,list.childElementCount,e.target===gridFocus);
+    if(next===undefined)return false;
+    e.preventDefault();
+    if(next<0)input.focus();
+    else focusItem(list.children[next].querySelector("[data-id]"));
+    return true;
+  }
+  if(singleItem){
+    input.title="검색 결과가 여러 건이면 Enter로 목록 이동 · 방향키로 이동 · Tab으로 검색 복귀";
+    modal.addEventListener("pointerdown",()=>{gridFocus=null;});
+    modal.addEventListener("focusin",e=>{if(e.target!==gridFocus)gridFocus=null;});
+  }
   bindSearchInput(input,show);
   input.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
+    if(singleItem&&["ArrowUp","ArrowDown","Enter"].includes(e.key)){
+      if(!plainTradeKey(e)||moveItem(e,null))return;
+    }
     if(combined&&e.key==="Escape"&&plainTradeKey(e)){
       // A search input otherwise consumes the first Escape to clear the query.
       e.preventDefault();
@@ -2743,6 +2778,13 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   if(history)modal.onkeydown=e=>{
     const row=e.target.closest(".skuChoice");
     if(e.isComposing||e.keyCode===229)return;
+    if(singleItem&&row&&e.target.hasAttribute("data-id")){
+      if(e.key==="Enter"&&!plainTradeKey(e)){e.preventDefault();return;}
+      if(["ArrowUp","ArrowDown","Home","End","Tab"].includes(e.key)){
+        moveItem(e,row);
+        return;
+      }
+    }
     if((selectedOnly||split)&&e.target.dataset.value&&e.key!=="F8"){
       if(e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
       const qty=e.target.dataset.value==="qty";
@@ -2790,7 +2832,9 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   document.body.append(modal);
   if(!bulk)show();
   modal.showModal();
-  input.focus();
+  const current=singleItem&&scope&&!initialQuery&&list.querySelector('[data-id][aria-pressed="true"]');
+  if(current)focusItem(current);
+  else input.focus();
 }
 
 export function periodCashRows(finance,from,to,bookId=""){
