@@ -31,6 +31,9 @@ import {plannedBookPreview} from "../static/erp/ledger.js";
   assert.equal(plannedBookPreview(book,"sale",[row,{...row,sku:""}]),"");
   assert.equal(plannedBookPreview(book,"receipt",[row]),"");
   assert.equal(plannedBookPreview(null,"purchase",[row]),"");
+  const pending=plannedBookPreview(book,"purchase",[row],false);
+  assert.match(pending,/장부 잔액 200원 .*원본 금액 대조/);
+  assert.doesNotMatch(pending,/전액 지급|예상 -130원/);
   assert.equal(book.balance,200);
   console.log("PASS hypothetical settlement uses full valid trade only");
 }

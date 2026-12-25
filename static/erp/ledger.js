@@ -572,8 +572,10 @@ export function cashBookPreview(book,kind,value,op="post",scope="이 전표만")
     " 후 예상 "+money(BigInt(book.balance)+delta)+"원 · "+scope+" 반영";
 }
 
-export function plannedBookPreview(book,kind,rows){
-  if(book?.balance==null||!["purchase","sale"].includes(kind)||dueDraftIssue(rows))return "";
+export function plannedBookPreview(book,kind,rows,totalsReady=true){
+  if(book?.balance==null||!["purchase","sale"].includes(kind))return "";
+  if(!totalsReady)return "장부 잔액 "+money(book.balance)+"원 · 전체 기간 확정 기준 · 원본 금액 대조 후 예상 잔액을 표시합니다.";
+  if(dueDraftIssue(rows))return "";
   const total=BigInt(dueTotal(rows));
   if(!total)return "";
   const incoming=kind==="sale";
@@ -5905,7 +5907,8 @@ function bindTotalCheck(form,batch){
     panel.dataset.state=cleared&&state==="idle"?"cleared":state;
     summary.textContent=first>=0?first+1+"번째 확인":state==="match"?
       (result.state==="match"?"일치":vat.state==="match"?"세액 일치":"품목 "+matched+"건 일치"):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택";
-    if(!save||state==="idle"||state==="match")return true;
+    if(state==="idle"||state==="match")return true;
+    if(!save)return false;
     panel.open=true;
     if(first>=0){
       if(first!==active)batch.edit(first);
@@ -9336,12 +9339,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(terms.taxHint.textContent!==warning)terms.taxHint.textContent=warning;
       }
       batch?.update();
-      checkTotal?.();
+      const totalsReady=checkTotal?.()!==false;
       updatePayment?.();
       if(planBalance){
         const f=form.elements,book=f.planBook,id=book.disabled?"":book.value;
         const preview=id&&!warning&&f.party.value?plannedBookPreview(db.finance.books.find(b=>b.id===id),
-          f.kind.value,batch?.dueRows()??[{qty:f.qty.value,price:f.price.value,tax:f.tax.value}]):"";
+          f.kind.value,batch?.dueRows()??[{qty:f.qty.value,price:f.price.value,tax:f.tax.value}],totalsReady):"";
         showSlipBalance(planBalance,id,true,book,preview);
       }
       updateDue?.();
