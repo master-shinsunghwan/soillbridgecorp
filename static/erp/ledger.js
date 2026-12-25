@@ -2039,6 +2039,18 @@ export function privateDraftChange(row,quote){
     (price?"단가 "+money(row.price)+"원 → "+money(quote.price)+"원":"단가 동일");
 }
 
+export function postedPrivateNotice(row,items){
+  if(row.state!=="posted"||!row.private_basis||row.reversal_id||row.movement_id||row.balju_line||
+      row.balju_link||!trades.includes(row.kind)||!Array.isArray(items))return "";
+  const quote=privateQuote(items,row);
+  if(quote?.id===row.private_basis)return "";
+  const applied="확정 전표 "+money(row.quantity)+" × "+money(row.price)+"원";
+  if(!quote)return applied+" · 현재 사용 가능한 전용 조건 없음";
+  const current="현재 전용 조건 "+quote.alias+" · "+quote.revision+"차 · "+money(quote.quantity)+" × "+money(quote.price)+"원";
+  const gap=privatePriceComparison(quote,row.price,row.quantity);
+  return applied+" / "+current+(gap?" · "+gap.text:"")+" (전표 수량 기준 비교)";
+}
+
 export function privateDraftNotice(row,items){
   if(row.state!=="draft"||!row.private_basis||row.balju_line||row.balju_link||row.movement_id)return "";
   const quote=privateQuote(items,row);
@@ -7653,6 +7665,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(notice)changes.set(line.id,notice);
     }
     const privateNotice=changes.get(r.id);
+    const postedNotice=postedPrivateNotice(r,db.finance.privateItems);
     out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash()})}</table>
       <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <span data-slip-display></span>
@@ -7660,6 +7673,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         settlement.length?"결제 합계 "+money(BigInt(sign(r))*settlementTotal(settlement)):money(sign(r)*r.gross)}원</b></div>
       ${manualSiblings(group,catalog,changes)}
       ${privateNotice?'<p class="baljuWarning" data-private-change>'+esc(privateNotice)+'</p>':""}
+      ${postedNotice?'<p class="priceNote" data-posted-private>'+esc(postedNotice)+'</p>':""}
       ${returnProgress(r,returned.get(r.id),product?.unit)}
       ${settlement.length>1?`<label class="allocationPick">품목별 결제
         <select data-allocation>${opts(settlement.map(e=>[e.id,allocationLabel(e,entries,products)]),r.id)}</select></label>`:""}

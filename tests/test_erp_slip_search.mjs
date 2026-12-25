@@ -3192,6 +3192,18 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
+import {postedPrivateNotice} from "../static/erp/ledger.js";
+{
+  const row={state:"posted",kind:"sale",sku_id:"A",party_id:"S",quantity:3,price:1000,private_basis:"old"};
+  const quote={active:true,id:"new",sku_id:"A",party_id:"S",side:"sale",quantity:7,price:1100,alias:"팬",revision:2};
+  assert.match(postedPrivateNotice(row,[quote]),/팬 · 2차 · 7 × 1,100원.*단가 -100원 · 공급가액 -300원/);
+  assert.match(postedPrivateNotice(row,[{...quote,price:1000}]),/전용가격과 동일/);
+  assert.match(postedPrivateNotice(row,[{...quote,side:"purchase"}]),/조건 없음/);
+  assert.equal(postedPrivateNotice(row,[{...quote,id:"old"}]),"");
+  for(const patch of [{state:"draft"},{reversal_id:"x"},{movement_id:"x"},{balju_link:true},{balju_line:"x"},{private_basis:null}])
+    assert.equal(postedPrivateNotice({...row,...patch},[quote]),"");
+  console.log("PASS posted private comparisons preserve the booked quantity across revisions");
+}
 import {privateSlipAction,privatePriceComparison,privatePickerStep,privateDraftChange,privateDraftNotice} from "../static/erp/ledger.js";
 {
   const row={state:"draft",kind:"sale",sku_id:"A",party_id:"P",private_basis:"old",price:1200,quantity:3};
