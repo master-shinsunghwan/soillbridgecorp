@@ -1764,6 +1764,7 @@ export function currentSlipSpecs(db){
 
 export function voucherProducts(db,kind,partyId,selectedId=null){
   const visible=db.permissions.includes("erp_view");
+  const holds=visible&&kind==="sale"&&partyId?partyHoldBalances(db.holds,partyId):null;
   const profiles=new Map(visible?(db.itemProfiles||[]).map(p=>[p.code,p]):[]);
   const stock=new Map();
   if(visible)for(const s of db.stock){
@@ -1789,7 +1790,11 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
     if(rank?.qty!=null)labels.push(gradeLabel(db.finance,grade)+" 수량 "+money(rank.qty)+unit);
     const price=kind==="purchase"?p?.purchase_price:rank?.price;
     if(price!=null)labels.push((kind==="purchase"?"매입단가":gradeLabel(db.finance,grade)+" 매출단가")+" "+money(price)+"원");
-    const inventory=locations?.map(s=>s.warehouse+" · 현재고 "+money(s.actual)+" · 판매가능 "+money(s.available)+unit)||[];
+    const inventory=locations?.map(s=>{
+      const balance=holds?.get(s.id);
+      return s.warehouse+" · 현재고 "+money(s.actual)+" · 판매가능 "+money(s.available)+unit+
+        (balance?" · 선택 매출처 "+holdBalanceText(balance,unit):"");
+    })||[];
     const info={labels,inventory};
     if(visible)info.hasStock=(locations||[]).reduce((sum,s)=>sum+BigInt(s.actual),0n)>0n;
     return [id,code+" · "+name+" ("+unit+")",fields,info];
@@ -5797,20 +5802,30 @@ function bindDueDraft(form,payload,batch,db){
 // One shared editor keeps item lookup, private terms and stock selection identical on every row.
 // Mirror manual_stock for one warehouse at the last refresh. The server rechecks
 // under lock at posting time, so a shortage must never prevent saving a draft.
-export function manualHoldHint(stock,kind,party,holds){
-  if(!stock?.id||!party||!["sale","sale_return"].includes(kind))return "";
-  let approved=0n,pending=0n;
+function partyHoldBalances(holds,party,stockId=null){
+  const balances=new Map();
   for(const h of holds||[]){
-    if(h.stock_id!==stock.id||h.party_id!==party||!/^\d+$/.test(h.remaining))continue;
-    if(h.status==="approved")approved+=BigInt(h.remaining);
-    if(h.status==="pending")pending+=BigInt(h.remaining);
+    if(!h.stock_id||(stockId&&h.stock_id!==stockId)||h.party_id!==party||
+       !["approved","pending"].includes(h.status)||!/^\d+$/.test(h.remaining)||!BigInt(h.remaining))continue;
+    const balance=balances.get(h.stock_id)||{approved:0n,pending:0n};
+    balance[h.status]+=BigInt(h.remaining);
+    balances.set(h.stock_id,balance);
   }
-  if(!approved&&!pending)return "";
-  const unit=stock.unit||"";
+  return balances;
+}
+
+function holdBalanceText({approved,pending},unit=""){
   const parts=[];
   if(approved)parts.push("확정 홀딩 "+money(approved)+unit+" (판매가능에서 제외)");
   if(pending)parts.push("승인 대기 "+money(pending)+unit+" (미차감)");
-  return "\n선택 매출처 · "+parts.join(" · ")+"\n수기 전표로는 홀딩 잔량이 바뀌지 않습니다.";
+  return parts.join(" · ");
+}
+
+export function manualHoldHint(stock,kind,party,holds){
+  if(!stock?.id||!party||!["sale","sale_return"].includes(kind))return "";
+  const balance=partyHoldBalances(holds,party,stock.id).get(stock.id);
+  if(!balance)return "";
+  return "\n선택 매출처 · "+holdBalanceText(balance,stock.unit)+"\n수기 전표로는 홀딩 잔량이 바뀌지 않습니다.";
 }
 
 export function manualStockPreview(stock,kind,qty,undo=false){
