@@ -1171,6 +1171,9 @@ export function quickSlipStep(e,name,fields){
 export function directSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   // Keep the native list available while browsing. Confirm a selected item only.
+  if(name==="book"&&fields.book?.value&&!fields.book.disabled&&
+      ["income","expense"].includes(fields.kind?.value)&&fields.price&&
+      !fields.price.disabled&&!fields.price.readOnly&&!fields.price.hidden)return "price";
   if(name==="sku"&&fields.sku?.value&&!fields.sku.disabled&&fields.qty&&
       !fields.qty.disabled&&!fields.qty.readOnly&&!fields.qty.hidden)return "qty";
   if(name==="planBook")return afterPaymentBook(fields);
@@ -7135,6 +7138,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(protectEntry&&field.name==="book")button.title+=" · 장부 선택 전 F2 또는 F5";
     if(prompt)button.title+=" · 미선택 시 Enter 또는 첫 Tab으로 검색";
     if(typed)field.title=(cash?"장부번호":"거래처 코드")+" 입력으로 찾기 · F12로 전체 검색";
+    if(protectEntry&&field.name==="book"&&!payload?.quickEntry&&["income","expense"].includes(form.elements.kind?.value))
+      field.title+=(field.title?" · ":"")+"장부 선택 후 Enter로 금액 입력";
     button.setAttribute("aria-label",button.title);
     field.setAttribute("aria-keyshortcuts","F12 Control+Z");
     const label=field.closest("label");
