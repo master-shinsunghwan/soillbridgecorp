@@ -911,6 +911,9 @@ import {matchingTradeSource,purchaseLineReview,saleLineReview} from "../static/e
   const row={...scope,state:"draft",quantity:2,price:1000,tax:0,balju_line:"A"};
   const find=(changes={},fromShipment=false)=>matchingTradeSource([{...row,...changes}],scope,"2","1000","0",fromShipment);
   assert.equal(find().balju_line,"A");
+  const candidates=[row,{...row,state:"posted",balju_line:"B"},{...row,trade_date:"2026-12-24"},
+    {...row,price:999,tax:2},{...row,reversal_id:"R"}];
+  assert.deepEqual(candidates.filter(e=>matchingTradeSource([e],scope,"2","1000","0")).map(e=>e.balju_line),["A","B"]);
   assert.equal(find({state:"posted",balju_line:null,balju_link:"B"}).balju_link,"B");
   assert.equal(find({},true),undefined);
   for(const change of [{kind:"sale"},{party_id:"P2"},{sku_id:"lid"},{trade_date:"2026-12-24"},

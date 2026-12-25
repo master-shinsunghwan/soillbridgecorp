@@ -5162,6 +5162,7 @@ function purchaseLinks(db,api,fields){
       document.querySelector("dialog[open]:not(#moneyDialog)"))return;
   const day=fields.date.value,skuId=fields.sku.value;
   const draft={party:party.id,sku:skuId,qty:fields.qty.value,price:fields.price.value,tax:fields.tax.value};
+  const inputScope={kind:"purchase",party_id:party.id,sku_id:skuId,trade_date:day};
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
   const records=db.finance.entries.filter(e=>e.party_id===party.id&&e.kind==="purchase"&&
     e.balju_line&&["posted","draft"].includes(e.state)).map(entry=>{
@@ -5169,8 +5170,10 @@ function purchaseLinks(db,api,fields){
     const state=entry.reversal_id?"취소":entry.state==="draft"?"초안":"확정";
     const item=sku?[sku.code,sku.name,sku.unit].filter(Boolean).join(" · "):entry.memo;
     const text=[entry.trade_date,state,entry.reference,entry.balju_order,entry.balju_line,item,entry.memo];
-    return {entry,state,item,text,review:purchaseLineReview(entry,draft)};
+    const duplicate=Boolean(matchingTradeSource([entry],inputScope,draft.qty,draft.price,draft.tax));
+    return {entry,state,item,text,duplicate,review:purchaseLineReview(entry,draft)};
   }).sort((a,b)=>b.entry.trade_date.localeCompare(a.entry.trade_date));
+  const duplicates=records.filter(r=>r.duplicate).length;
   const modal=document.createElement("dialog");
   modal.id="purchaseLinks";
   modal.className="ledgerPicker";
@@ -5180,6 +5183,7 @@ function purchaseLinks(db,api,fields){
     <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 품목 · 단위 · 적요<input type="search" autofocus></label>
       <label>조회 조건<select><option value="">전체</option>
         ${skuId?'<option value="sku">동일 품목</option>':""}
+        ${skuId&&day?`<option value="duplicate">중복 저장 차단 대상 (${duplicates}건)</option>`:""}
         ${records.some(r=>r.review)?'<option value="compare">동일 품목·수량 대조</option><option value="difference">단가·세액·합계 차이</option>':""}
         ${day?'<option value="day">거래일 다름</option>':""}
         <option>초안</option><option>확정</option><option>취소</option></select></label></div>
@@ -5193,7 +5197,8 @@ function purchaseLinks(db,api,fields){
   let start=0;
   function render(offset){
     const matches=ledgerMatcher(query.value);
-    const found=records.filter(({entry,state,text,review})=>matches(text)&&(!scope.value||
+    const found=records.filter(({entry,state,text,review,duplicate})=>matches(text)&&(!scope.value||
+      scope.value==="duplicate"&&duplicate||
       scope.value==="compare"&&review||scope.value==="difference"&&review&&!review.same||
       scope.value===state||scope.value==="sku"&&entry.sku_id===skuId||
       scope.value==="day"&&entry.trade_date!==day));
@@ -5204,7 +5209,7 @@ function purchaseLinks(db,api,fields){
     const range=prev.hidden?"":" 중 "+(start+1)+"~"+Math.min(found.length,start+size)+"건";
     status.textContent=found.length+"건"+range+" · 현재 장부에 연결된 전표만 표시합니다. 선택하면 이력만 열립니다.";
     list.replaceChildren();
-    for(const {entry:e,state,item,review} of found.slice(start,start+size)){
+    for(const {entry:e,state,item,review,duplicate} of found.slice(start,start+size)){
       const button=document.createElement("button");
       button.type="button";
       const diff=day&&day!==e.trade_date?" · 거래일 다름":"";
@@ -5213,9 +5218,9 @@ function purchaseLinks(db,api,fields){
       const info=button.querySelector("span");
       if(e.memo?.trim()&&item!==e.memo)info.append(document.createElement("br"),"전표 적요 · "+e.memo.trim());
       info.append(document.createElement("br"),"수량 "+money(e.quantity)+" · 단가 "+money(e.price)+"원 · 세액 "+money(e.tax)+"원");
-      if(review){
+      if(duplicate||review){
         const line=document.createElement("small");
-        line.textContent=reviewLabel(review);
+        line.textContent=duplicate?"거래일과 품목·수량·단가·세액 일치 · 중복 여부 확인 · 수기 저장 차단":reviewLabel(review);
         info.append(document.createElement("br"),line);
       }
       button.onclick=()=>showEntryHistory(db,api,e.id);
