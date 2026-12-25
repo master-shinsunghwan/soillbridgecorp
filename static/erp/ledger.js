@@ -1131,7 +1131,7 @@ function quickHistory(db,day,onSaved){
 }
 
 // Store only a source ID. Resolve the voucher against this user's current ledger on every use.
-function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,date}={}){
+function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,date,partyId}={}){
   if(document.querySelector("dialog[open]"))return;
   const actor=db.actor,descriptions=db.finance.slipDescriptions;
   const modal=document.createElement("dialog");
@@ -1182,6 +1182,12 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
   });
   const buttons=modal.querySelectorAll("[data-quick-kind]");
   bindTradeNumbers(buttons);
+  const side=!cash&&partyId&&db.parties.find(p=>p.id===partyId)?.trade_side;
+  const preferred=Array.from(buttons).find(button=>button.dataset.quickKind===side);
+  if(preferred){
+    modal.querySelector("p").textContent="일자에서 Enter를 누르면 "+preferred.textContent.trim()+
+      "에 초점이 이동합니다. Enter로 열거나 다른 거래 번호를 누르세요. 장부와 재고는 확정할 때 반영됩니다.";
+  }
   for(const button of buttons){
     button.onclick=()=>{modal.close();startNew(button.dataset.quickKind,day());};
   }
@@ -1209,7 +1215,7 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
       e.preventDefault();
       e.stopPropagation();
       if(action==="day")insert.click();
-      else buttons[0].focus();
+      else (preferred||buttons[0]).focus();
     };
   }
   function clearPreview(){
@@ -6994,7 +7000,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }:null;
       return quickTrade(db,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
         (row,quickDay,fastEntry)=>openForm("copySlip",{favorite:row,quickDay,fastEntry}),
-        (kind,quickDay)=>openForm(kind,{quickDay}),products,{switchBook,date:quickDay});
+        (kind,quickDay)=>openForm(kind,{quickDay}),products,{switchBook,date:quickDay,
+          partyId:view.journalEntry?null:view.scope});
     }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
