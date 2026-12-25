@@ -360,7 +360,10 @@ export function saleOrderRows(db,partyId,skuId=""){
       Number.isSafeInteger(free)&&free>=0&&free<=move.quantity?free:null;
     const recoveryDraft=recoveryFree==null?null:bills.reduce((n,e)=>n+(e.state==="draft"?e.quantity:0),0);
     const recoveryPosted=recoveryFree==null?null:move.quantity-recoveryFree-recoveryDraft;
-    item.events.push({move,status,bills,loadable,recoveryFree,recoveryDraft,recoveryPosted});
+    const recoveryIssue=move.operation!=="return"||recoveryFree!=null?"":
+      linked.length!==bills.length?"반입 전표의 거래처·품목·거래 구분을 확인하세요.":
+      "회수 수량과 반입 전표의 배정 수량을 확인하세요.";
+    item.events.push({move,status,bills,loadable,recoveryFree,recoveryDraft,recoveryPosted,recoveryIssue});
     item.search.push(move.moved_on,...bills.flatMap(billFields));
   }
   return [...items.values()];

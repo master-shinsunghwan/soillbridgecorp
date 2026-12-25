@@ -5403,6 +5403,7 @@ function saleOrderLookup(db,api,context,openShipment){
           <option value="returnLinked">회수 건 · 반입 전표 연결</option>
           <option value="returnDraft">회수 건 · 반입 초안 있음</option>
           <option value="returnPosted">회수 건 · 반입 확정 있음</option>
+          <option value="returnReview">회수 건 · 배정 확인 필요</option>
         </optgroup>
         ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
@@ -5607,6 +5608,7 @@ function saleOrderLookup(db,api,context,openShipment){
         case "returnLinked":return events.some(e=>e.move.operation==="return"&&e.bills.length);
         case "returnDraft":return events.some(e=>e.recoveryDraft>0);
         case "returnPosted":return events.some(e=>e.recoveryPosted>0);
+        case "returnReview":return events.some(e=>e.recoveryIssue);
         case "linked":return setSale||imported.length||events.some(e=>e.bills.length);
         case "dateDiff":return hasBill(row,differentDay);
         case "orderDayDiff":return orderDay(order)!==day;
@@ -5664,10 +5666,14 @@ function saleOrderLookup(db,api,context,openShipment){
         add(line,"span","발주모아 매출 · 주문행 기준");
         for(const bill of item.imported)addHistory(line,bill);
       }
-      for(const {move,status:state,bills,loadable,recoveryFree,recoveryDraft,recoveryPosted} of events){
+      for(const {move,status:state,bills,loadable,recoveryFree,recoveryDraft,recoveryPosted,recoveryIssue} of events){
         const line=add(article,"div","");
         add(line,"span",historyTime(move.created_at).slice(0,16)+" · "+(move.operation==="ship"?"출고 ":"회수 ")+money(move.quantity)+sku.unit);
-        if(recoveryFree!=null){
+        if(recoveryIssue){
+          const warning=add(line,"small",recoveryIssue);
+          warning.className="componentWarning";
+          warning.dataset.recoveryIssue="";
+        }else if(recoveryFree!=null){
           const hint=add(line,"small","회수 건 기준 · 반입 확정 "+money(recoveryPosted)+sku.unit+
             " · 초안 "+money(recoveryDraft)+sku.unit+" · 미배정 "+money(recoveryFree)+sku.unit+
             (recoveryFree?" · 원매출 및 세트 연결 확인":""));
@@ -5688,7 +5694,7 @@ function saleOrderLookup(db,api,context,openShipment){
             if(e.button===0&&!e.target.closest("button")&&!matchMedia("(max-width:760px)").matches)
               choose(item,move,pick);
           };
-        }else if(!bills.length)add(line,"small",state==="imported"&&item.setSale?"세트 본품 전표 참조":
+        }else if(!bills.length&&!recoveryIssue)add(line,"small",state==="imported"&&item.setSale?"세트 본품 전표 참조":
           state==="imported"&&item.imported.length?"주문행 전표 참조":loadable?"미배정":"연결 확인");
       }
       list.append(article);

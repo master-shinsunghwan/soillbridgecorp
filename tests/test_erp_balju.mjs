@@ -114,6 +114,16 @@ import {saleOrderRows} from "../static/erp/stock.js";
   assert.deepEqual(recoverySplit([ret,{...confirmed,reversal_id:"rev"}]),[0,1,2]);
   assert.deepEqual(recoverySplit([{...ret,state:"discarded"},confirmed]),[1,0,2]);
   assert.deepEqual(recoverySplit([{...ret,quantity:-1},confirmed]),[null,null,null]);
+  for(const mismatch of [{party_id:"other"},{sku_id:"other"},{kind:"purchase_return"}]){
+    const review=rows({returned:3},[confirmed,{...ret,...mismatch,reference:"PRIVATE-X"}],[back]);
+    assert.match(review.events[0].recoveryIssue,/거래처/);
+    assert.deepEqual(review.events[0].bills,[confirmed]);
+    assert.ok(!review.search.join(" ").includes("PRIVATE-X"));
+    assert.equal(review.events[0].loadable,false);
+  }
+  assert.match(rows({returned:3},[{...ret,quantity:4}],[back]).events[0].recoveryIssue,/수량/);
+  assert.equal(rows({returned:3},[confirmed],[back]).events[0].recoveryIssue,"");
+  console.log("PASS recovery review distinguishes invalid quantities and hides foreign references");
   console.log("PASS recovery draft and posted quantities follow cancellation without reallocating stock");
   console.log("PASS recovery allocations exclude canceled returns and suppress conflicting quantities");
   assert.equal(ready({},[entry]),false);
