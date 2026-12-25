@@ -3054,6 +3054,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     modal.addEventListener("focusin",e=>{if(e.target!==gridFocus)gridFocus=null;});
   }
   bindSearchInput(input,show);
+  if(!item)input.title="Enter · 한 건이면 선택, 여러 건이면 목록으로 이동 · 목록에서 Home / End · 첫 항목 ↑ 검색 복귀";
   input.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
     if(singleItem&&["ArrowUp","ArrowDown","Enter"].includes(e.key)){
@@ -3065,6 +3066,15 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       modal.close();
       return;
     }
+    if(!item&&e.key==="Enter"){
+      if(!plainTradeKey(e)){e.preventDefault();return;}
+      e.preventDefault();
+      const first=list.querySelector("[data-id]");
+      if(list.childElementCount===1)first?.click();
+      else first?.focus();
+      return;
+    }
+    if(!item&&e.key==="ArrowDown"&&!plainTradeKey(e))return;
     if(e.key==="Enter"&&list.childElementCount===1){
       e.preventDefault();
       if(!e.repeat)list.querySelector("[data-id]").click();
@@ -3176,6 +3186,16 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   if(!item&&!field&&!combined)modal.querySelector("[data-all]").onclick=()=>select("");
   if(!item||field)list.onkeydown=e=>{
+    if(!item){
+      if(e.isComposing||e.keyCode===229)return;
+      if(e.key==="Enter"&&!plainTradeKey(e)){e.preventDefault();return;}
+      if(!plainTradeKey(e))return;
+      if(e.key==="Home"||e.key==="End"){
+        e.preventDefault();
+        (e.key==="Home"?list.firstElementChild:list.lastElementChild)?.focus();
+        return;
+      }
+    }
     if(e.isComposing||!["ArrowUp","ArrowDown"].includes(e.key))return;
     e.preventDefault();
     (e.key==="ArrowUp"?e.target.previousElementSibling||input:e.target.nextElementSibling)?.focus();
