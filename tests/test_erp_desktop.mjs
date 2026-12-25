@@ -1,4 +1,36 @@
 import assert from "node:assert/strict";
+import {bindLookupSteps} from "../static/erp/desktop.js";
+{
+  let focus,blocked=false;
+  const target=(id,match=true)=>({focus(){focus=id;},matches(){return match;}});
+  const query=target("search"),one=target("one"),two=target("two"),check=target("check",false);
+  let rows=[one,two];
+  const list={querySelectorAll:()=>rows};
+  bindLookupSteps(query,list,"button",()=>blocked);
+  function press(target,key,extra={}){
+    let prevented=false;
+    focus=null;
+    list.onkeydown({key,target,preventDefault(){prevented=true;},...extra});
+    assert.equal(prevented,focus!==null);
+    return focus;
+  }
+  assert.equal(press(query,"ArrowDown"),"one");
+  assert.equal(press(one,"ArrowDown"),"two");
+  assert.equal(press(one,"ArrowUp"),"search");
+  assert.equal(press(two,"Home"),"one");
+  assert.equal(press(check,"ArrowDown"),null);
+  for(const key of ["ArrowUp","Home","End","Tab","Enter"])assert.equal(press(query,key),null);
+  for(const guard of [{isComposing:true},{keyCode:229},{repeat:true},{shiftKey:true}])
+    assert.equal(press(query,"ArrowDown",guard),null);
+  blocked=true;
+  assert.equal(press(query,"ArrowDown"),null);
+  blocked=false;
+  rows=[two];
+  assert.equal(press(query,"ArrowDown"),"two");
+  rows=[];
+  assert.equal(press(query,"ArrowDown"),null);
+  console.log("PASS order and movement pickers keep editing keys, skip secondary actions and follow filtered results");
+}
 import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep,bindSearchInput,itemPickerStep} from "../static/erp/desktop.js";
 
 {

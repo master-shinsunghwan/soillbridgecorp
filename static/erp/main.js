@@ -1,6 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction} from "./ledger.js";
-import {menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
+import {menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
@@ -1006,7 +1006,7 @@ function reviewOrderVouchers(v){
         ${Object.entries(labels).map(([key,name])=>`<option value="${key}">${name}</option>`).join("")}
       </select></label>
       <label>정렬<select name="sort"><option value="">기본 정렬</option></select></label>
-      <label>결과 검색<input type="search" name="keyword" placeholder="주문행 · 거래처 · 품목 · 전표번호"></label>
+      <label>결과 검색<input type="search" name="keyword" maxlength="140" placeholder="주문번호 · 주문행 · 거래처 · 품목 · 전표번호"></label>
       <div><button data-only aria-pressed="false">선택만 보기</button><button data-clear>선택 해제</button>
         <button data-exit>닫기</button></div>
     </div>
@@ -1034,10 +1034,11 @@ function reviewOrderVouchers(v){
     const {order,move,linked,imported,recover}=entry;
     const stock=item(order),partyCode=partyCodes.get(order.party_id)||"";
     const search=[order.party,partyCode,order.line_ref,order.component_line,order.balju_order,stock.code,stock.name,
-      stock.warehouse,move.moved_on,...[...linked,...imported,...recover].map(e=>e.reference)].join(" ").toLowerCase();
+      stock.warehouse,move.moved_on,move.operation==="ship"?"출고":"회수",labels[entry.status],
+      ...[...linked,...imported,...recover].map(e=>e.reference)];
     return {...entry,index,stock,partyCode,search};
   });
-  let detailId=null;
+  let detailId=null,clickedRow=null;
   const visibleIds=new Set(items.map(x=>x.move.action_id));
   const count=()=>[...checks].filter(id=>visibleIds.has(id)).length;
   const selectedOnly=()=>only.getAttribute("aria-pressed")==="true";
@@ -1093,8 +1094,8 @@ function reviewOrderVouchers(v){
     tr.after(detail);
   }
   function render(){
-    const term=keyword.value.trim().toLowerCase();
-    const rows=sortVoucherReview(items.filter(x=>(!selectedOnly()||checks.has(x.move.action_id))&&x.search.includes(term)&&
+    const matches=ledgerMatcher(keyword.value);
+    const rows=sortVoucherReview(items.filter(x=>(!selectedOnly()||checks.has(x.move.action_id))&&matches(x.search)&&
       (scope.value==="all"||scope.value===x.status||scope.value==="pending"&&x.free!==0)),sort.value);
     const pages=Math.max(1,Math.ceil(rows.length/pageSize));
     page=Math.min(page,pages-1);
@@ -1150,6 +1151,8 @@ function reviewOrderVouchers(v){
       tr.cells[3].replaceChildren(trigger);
       if(detailId===id)detailRow(tr,x);
       tr.onclick=event=>{
+        if(event.detail>1)return;
+        clickedRow=event.detail===1&&!event.target.closest("input,button")?tr:null;
         if(event.target.closest("input,[data-review]"))return;
         results.querySelector(".voucherDetail")?.remove();
         results.querySelector('[data-move-detail][aria-expanded="true"]')?.setAttribute("aria-expanded","false");
@@ -1158,9 +1161,20 @@ function reviewOrderVouchers(v){
         if(detailId)detailRow(tr,x);
       };
       tr.cells[9].innerHTML=actions(x);
+      // Multiple original sales can cover one return. Never guess which to use.
+      const candidates=tr.cells[9].querySelectorAll("[data-review]");
+      if(candidates.length===1&&["sale","return"].includes(candidates[0].dataset.review)){
+        tr.title="행을 두 번 클릭하면 거래 입력 창이 열립니다.";
+        tr.ondblclick=e=>{
+          if(clickedRow===tr&&e.button===0&&!e.target.closest("button,input")&&!matchMedia("(max-width:760px)").matches)
+            candidates[0].click();
+        };
+      }
     }
   }
-  scope.onchange=keyword.oninput=()=>{page=0;render();};
+  bindLookupSteps(keyword,results,"[data-move-detail]",()=>busy);
+  scope.onchange=()=>{page=0;render();};
+  bindSearchInput(keyword,scope.onchange);
   sort.onchange=()=>{
     try{localStorage.setItem(key,sort.value);}catch{}
     page=0;render();

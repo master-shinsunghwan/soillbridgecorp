@@ -910,6 +910,10 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #tradePreview.orderHistory td button{color:black;background:white;border:0;text-decoration:none;padding:0;font-size:9pt}
 }
 #tradePreview.voucherReview{width:min(1440px,96vw)}
+@media screen and (min-width:761px){
+ /* Expanding a row must not recenter the dialog between two clicks. */
+ #tradePreview.voucherReview{margin-block:3dvh auto;scrollbar-gutter:stable}
+}
 #tradePreview.voucherReview h2{margin:0}
 #tradePreview.voucherReview [role=status]{font-weight:600;color:var(--green)}
 #tradePreview.voucherReview .buttons{grid-template-columns:1fr .8fr 1.4fr 1.5fr}

@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindSearchInput,journalRowStep,lookupOrder} from "./desktop.js";
+import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
@@ -4323,16 +4323,7 @@ function saleOrderLookup(db,api,context,openShipment){
     }
   }
   bindSearchInput(query,()=>{page=0;render();});
-  query.onkeydown=list.onkeydown=e=>{
-    if(busy||e.target===query&&e.key!=="ArrowDown")return;
-    const buttons=Array.from(list.querySelectorAll("button"));
-    const index=buttons.indexOf(e.target);
-    const next=journalRowStep(e,index,buttons.length);
-    if(next==null)return;
-    e.preventDefault();
-    if(index===0&&e.key==="ArrowUp")query.focus();
-    else buttons[next].focus();
-  };
+  bindLookupSteps(query,list,"button",()=>busy);
   modal.oncancel=e=>{
     if(picked&&!busy){
       e.preventDefault();

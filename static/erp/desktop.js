@@ -500,6 +500,21 @@ const searchHandlers=new WeakMap();
 function applySearch(event){
   if(!event.isComposing)searchHandlers.get(event.currentTarget)(event);
 }
+// Skip checkboxes, table headings and secondary actions. The search field
+// keeps its text editing keys and only Down enters the current result list.
+export function bindLookupSteps(query,list,selector,busy){
+  query.onkeydown=list.onkeydown=e=>{
+    if(busy()||(e.target===query?e.key!=="ArrowDown":!e.target.matches(selector)))return;
+    const buttons=Array.from(list.querySelectorAll(selector));
+    const index=buttons.indexOf(e.target);
+    const next=journalRowStep(e,index,buttons.length);
+    if(next==null)return;
+    e.preventDefault();
+    if(index===0&&e.key==="ArrowUp")query.focus();
+    else buttons[next].focus();
+  };
+}
+
 export function bindSearchInput(target,handler){
   searchHandlers.set(target,handler);
   target.addEventListener("input",applySearch);
