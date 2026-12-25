@@ -4273,11 +4273,13 @@ function saleOrderLookup(db,api,context,openShipment){
       };
       return;
     }
-    const [bill]=setSale.bills;
-    const note=add(panel,"small","최초 주문 "+money(composition.lots)+"세트 · 전표 "+money(bill.quantity)+"세트"+
-      (composition.lots===bill.quantity?"":" · 수량 확인"));
-    if(composition.lots!==bill.quantity)note.className="componentWarning";
-    addHistory(panel,bill);
+    const {bills,quantity,gross}=setSale;
+    const note=add(panel,"small","최초 주문 "+money(composition.lots)+"세트 · 전표 "+money(quantity)+"세트"+
+      (composition.lots===quantity?"":" · 수량 확인"));
+    if(composition.lots!==quantity)note.className="componentWarning";
+    if(bills.length>1)add(panel,"strong","확정 "+bills.length+"건 합계 "+money(gross)+"원");
+    const links=add(panel,"div","");
+    for(const bill of bills)addHistory(links,bill);
     return panel.querySelector("button");
   }
   function render(focusSale=null){

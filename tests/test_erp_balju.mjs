@@ -175,6 +175,21 @@ import {saleOrderRows} from "../static/erp/stock.js";
   }
   assert.ok(review([bill,{...bill,id:"ambiguous"}]).every(r=>!r.setSale&&!r.search.includes("BILL-1")));
   console.log("PASS only a unique matching parent sale can be opened, never a per-component charge");
+  const one={...bill,quantity:1,gross:8000,balju_link:"group"};
+  const two={...bill,id:"second",reference:"BILL-2",quantity:2,gross:16000,balju_link:"group"};
+  const [a,b]=review([one,two]);
+  assert.equal(a.setSale,b.setSale);
+  assert.deepEqual(a.setSale.bills,[one,two]);
+  assert.equal(a.setSale.quantity,3);
+  assert.equal(a.setSale.gross,24000n);
+  assert.ok(a.search.includes("BILL-2")&&b.search.includes("BILL-1"));
+  for(const change of [{state:"draft"},{state:"discarded"},{party_id:"other"},{id:one.id},{gross:-10},
+    {movement_id:"wrong"},{sku_id:"PAN"},{kind:"purchase"},{balju_order:"SO2"},{balju_line:"UID#2"},
+    {balju_link:"other"},{balju_link:null},{reversal_id:"R"}]){
+    const rows=review([one,{...two,...change}]);
+    assert.ok(rows.every(r=>!r.setSale&&!r.search.includes("BILL-1")&&!r.search.includes("BILL-2")));
+  }
+  console.log("PASS one verified group of split bills is reconciled as a whole, without partial disclosure");
 }
 
 {

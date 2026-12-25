@@ -282,6 +282,21 @@ function saleSetQuantities(orders,partyId,stocks,skus){
   return quantities;
 }
 
+// The ledger returns the anchor's order and line on every explicitly linked
+// entry. Do not show a partial group if one of its entries fails a check.
+function parentSale(order,skuId,bills,linkCounts){
+  if(!bills.length)return;
+  const link=bills[0].balju_link;
+  if((link?linkCounts.get(link)!==bills.length:bills.length!==1)||
+     new Set(bills.map(e=>e.id)).size!==bills.length||
+     bills.some(e=>!e.id||e.movement_id||e.balju_link!==link||link&&e.state!=="posted"||
+       e.balju_order!==order.balju_order||e.party_id!==order.party_id||e.sku_id!==skuId||
+       !Number.isSafeInteger(e.quantity)||e.quantity<=0||!Number.isSafeInteger(e.gross)||e.gross<=0))return;
+  const quantity=bills.reduce((sum,e)=>sum+e.quantity,0);
+  if(!Number.isSafeInteger(quantity))return;
+  return {bills,quantity,gross:bills.reduce((sum,e)=>sum+BigInt(e.gross),0n)};
+}
+
 // The manual sale dialog is scoped by party ID. Order numbers and names
 // are search keys only. Only an unallocated, ordinary local shipment can
 // replace an empty input. Imported orders and kit components stay read-only.
@@ -295,8 +310,9 @@ export function saleOrderRows(db,partyId,skuId=""){
   const quantities=saleSetQuantities(db.orders,partyId,stocks,skus);
   // One feed line may have zero, one or several shipments. Its total
   // belongs to the order line and must not be repeated per shipment.
-  const items=new Map(),imports=new Map(),setSales=new Map();
+  const items=new Map(),imports=new Map(),setSales=new Map(),linkCounts=new Map();
   for(const e of db.finance.entries){
+    if(e.balju_link)linkCounts.set(e.balju_link,(linkCounts.get(e.balju_link)||0)+1);
     if(e.kind!=="sale"||!e.balju_line||!e.balju_order||
        e.reversal_id||!["posted","draft"].includes(e.state))continue;
     if(!imports.has(e.balju_line))imports.set(e.balju_line,[]);
@@ -315,11 +331,8 @@ export function saleOrderRows(db,partyId,skuId=""){
       e.balju_order===order.balju_order&&e.sku_id===sku.id);
     // Keep the parent invoice separate from component charges. Use the same
     // object across siblings so filtering and sorting cannot multiply the bill.
-    if(parent&&order.balju_order&&!setSales.has(order.component_id)&&candidates.length===1){
-      const [e]=candidates;
-      if(e.id&&!e.movement_id&&!e.balju_link&&e.party_id===partyId&&e.balju_order===order.balju_order&&
-         e.sku_id===skus.get(parent.code).id&&Number.isSafeInteger(e.quantity)&&e.quantity>0&&
-         Number.isSafeInteger(e.gross)&&e.gross>0)setSales.set(order.component_id,{bills:[e]});
+    if(parent&&order.balju_order&&!setSales.has(order.component_id)){
+      setSales.set(order.component_id,parentSale(order,skus.get(parent.code).id,candidates,linkCounts));
     }
     const setSale=parent&&setSales.get(order.component_id);
     const search=[order.line_ref,order.component_line,order.balju_order,stock.warehouse,
