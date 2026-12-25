@@ -5416,7 +5416,7 @@ export function bookLookupKey(e,{empty,prompt,asked,payment,typed}){
   // Let the next Tab pass after a cancelled lookup instead of trapping focus.
   if(e.key==="Tab"&&prompt&&!asked)return "search";
 }
-export function slipShortcut(e,directEntry=false,emptyBook=false){
+export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
   if(directEntry&&e.key==="Escape"&&!e.ctrlKey&&!e.altKey)return e.shiftKey&&!e.repeat?"closeEntry":"keepEntry";
   if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&(e.code==="KeyM"||e.key?.toLowerCase()==="m"))return "due";
@@ -5425,6 +5425,7 @@ export function slipShortcut(e,directEntry=false,emptyBook=false){
     if(e.target?.type==="date")return "calendar";
     // Dedicated lookup fields handle F12 first. Other inputs need a ledger before item entry.
     if(directEntry&&emptyBook)return "pickBook";
+    if(directEntry&&canAppend&&["price","tax"].includes(e.target?.name))return "pickItem";
     if(directEntry&&["sku","qty"].includes(e.target?.name))return "pickItem";
   }
   if(e.key!=="Enter")return;
@@ -7926,7 +7927,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란이나 목록에서 Insert">다음 품목 추가 (Insert)</button> '+
-          '<button type="button" id="bulkManualItems" aria-haspopup="dialog" title="단가·세액 입력 후 F2로 다른 품목 추가">품목 일괄등록</button> '+
+          '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F12" title="단가·세액 입력 후 F2 또는 F12로 다른 품목 추가">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
@@ -8804,7 +8805,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     const book=form.elements.book||form.elements.party;
     const pickerClose=e.key==="Escape"&&e.shiftKey&&["pickOriginal","pickSettlement"].includes(payload?.op);
-    const action=slipShortcut(e,protectEntry||pickerClose,book&&!book.disabled&&!book.value);
+    const canAppend=!!(batch&&form.elements.sku.value&&!$("bulkManualItems").hidden);
+    const action=slipShortcut(e,protectEntry||pickerClose,book&&!book.disabled&&!book.value,canAppend);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
     if(e.key==="F12"&&action==="pickItem"&&!form.querySelector("#findItem:not([hidden])"))return;
     if(action==="keepEntry"||action==="closeEntry"){
@@ -8832,7 +8834,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const pick=$("findItem"),party=form.elements.party;
       if(!pick||pick.hidden||!party||party.disabled&&!batch)return;
       // In the amount fields continue the voucher without replacing the current item.
-      if(batch&&(e.key==="F2"||e.key==="F5")&&["price","tax"].includes(e.target.name)&&batch.appendFromAmount())return;
+      if(batch&&["price","tax"].includes(e.target.name)&&batch.appendFromAmount())return;
       pick.click();
       return;
     }
