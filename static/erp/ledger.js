@@ -1823,7 +1823,7 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
   return products.map(product=>{
     const {id,code,name,unit}=product;
     const p=profiles.get(code),locations=stock.get(code);
-    const fields=[code,name,p?.alias,p?.brand,p?.specification].filter(Boolean);
+    const fields=[code,name,unit,p?.alias,p?.brand,p?.specification].filter(Boolean);
     const labels=[];
     if(p?.specification)labels.push("규격 "+p.specification);
     if(p?.item_type)labels.push(p.item_type);

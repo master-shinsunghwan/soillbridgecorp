@@ -2326,7 +2326,8 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
       {code:"A",warehouse:"지점",actual:2,available:0}],
     itemProfiles:[{code:"A",alias:"별칭",brand:"브랜드",purchase_price:0,grades:[{price:500},{price:800}]}]};
   const [sale]=voucherProducts(db,"sale","S1");
-  assert.deepEqual(sale[2],["A","팬","별칭","브랜드"]);
+  assert.deepEqual(sale[2],["A","팬","개","별칭","브랜드"]);
+  assert.deepEqual(voucherProducts(db,"purchase","P1")[0][2],sale[2]);
   db.itemProfiles[0].specification="28cm × 2개입";
   const [detail]=voucherProducts(db,"sale","S1","a");
   assert.equal(detail[2].at(-1),"28cm × 2개입");
@@ -2354,7 +2355,7 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   db.itemProfiles[0].tax_free=true;
   assert.ok(voucherProducts(db,"purchase","P1")[0][3].labels.includes("면세 품목"));
   assert.ok(voucherProducts(db,"sale","S1")[0][3].labels.includes("면세 품목"));
-  assert.deepEqual(voucherProducts({...db,permissions:[]},"sale","S1")[0].slice(2),[["A","팬"],{labels:[],inventory:[]}]);
+  assert.deepEqual(voucherProducts({...db,permissions:[]},"sale","S1")[0].slice(2),[["A","팬","개"],{labels:[],inventory:[]}]);
   console.log("PASS voucher picker by sale grade or purchase, warehouse identity and stock permissions");
 }
 {

@@ -2820,7 +2820,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   let tradedOnly=false,stockFilter,availableFilter;
   if(item){
-    input.placeholder=search?"품목코드 · 품목명":"품목코드 · 품목명 · 별칭 · 브랜드"+(stockSide&&db?.permissions.includes("erp_view")?" · 규격":"");
+    input.placeholder=search?"품목코드 · 품목명":"품목코드 · 품목명 · 별칭 · 브랜드";
+    if(stockSide)input.placeholder="품목코드 · 품목명 · 단위"+(db?.permissions.includes("erp_view")?" · 규격 · 별칭 · 브랜드":"");
     const guide=document.createElement("small");
     guide.className="skuNote";
     guide.textContent=search?"선택한 품목코드로 확정 내역을 검색합니다.":

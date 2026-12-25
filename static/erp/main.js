@@ -495,6 +495,7 @@ function draw(){
   $("warehouse").value=v.warehouse;
   const q=v.query.trim().toLowerCase();
   $("search").placeholder=active==="products"?({name:"품목명 검색",code:"품목코드 검색",alias:"품목코드 · 전용 별칭 검색",
+    unit:"품목코드 · 단위 검색",
     nickname:"품목코드 · 품목별칭 검색",brand:"품목코드 · 브랜드명 검색",specification:"품목코드 · 품목 규격 검색"}[v.searchBy]||"품목코드 · 품목명 검색"):"품목명 · 코드 · 거래처 검색";
   if(active==="moves"&&v.transfers)$("search").placeholder="품목명 · 코드 · 창고 검색";
   if(active==="moves"&&v.losses)$("search").placeholder="품목명 · 코드 · 분실 · 폐기 · 참고사항";
@@ -509,6 +510,7 @@ function draw(){
       if(!productBrandMatch(profileOf(r).brand,v.brandFilter))return false;
       if(v.itemType&&(profileOf(r).item_type||"none")!==v.itemType)return false;
       if(v.searchBy==="alias")return db.finance&&productAliases(aliasIndex,r.code,v.aliasScope,q).length>0;
+      if(v.searchBy==="unit")return [r.code,r.unit||""].some(x=>x.toLowerCase().includes(q));
       if(["nickname","brand","specification"].includes(v.searchBy)){
         const field=v.searchBy==="nickname"?"alias":v.searchBy;
         return [r.code,profileOf(r)[field]||""].some(x=>x.toLowerCase().includes(q));
@@ -686,6 +688,7 @@ function draw(){
     $("productSearchBy").add(new Option("품목코드+품목별칭","nickname"));
     $("productSearchBy").add(new Option("품목코드+브랜드명","brand"));
     $("productSearchBy").add(new Option("품목코드+품목 규격","specification"));
+    $("productSearchBy").add(new Option("품목코드+단위","unit"));
     $("productSearchBy").value=v.searchBy||"both";
     $("productSearchBy").onchange=e=>{v.searchBy=e.target.value;v.aliasScope="";v.scroll=0;draw();$("search").focus();};
     $("productLimit").value=String(v.limit||0);
