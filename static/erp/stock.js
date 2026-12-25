@@ -897,7 +897,7 @@ export function forecastDialog(records,asOf,esc){
     <p>${esc(local(asOf))} 기준 · 현재고량은 실재고, 최소구비는 안전재고에서 시작합니다. 매출수량에 앞으로 판매할 수량을 입력하세요.</p>
     <p>예상발주 = 최소구비 − 현재고량 + 매출수량 (음수는 0) · 홀딩과 출고예약은 판매가능에만 반영됩니다.</p>
     <p>계산용 입력입니다. 닫으면 초기화되며 재고와 발주 내역은 바뀌지 않습니다. * 표시는 현재고량이나 최소구비를 조정한 행입니다.</p>
-    <p role="status"></p><div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody></tbody></table></div></section>`;
+    <p data-criteria hidden></p><p role="status"></p><div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody></tbody></table></div></section>`;
   const tbody=modal.querySelector("tbody"),search=modal.querySelector("input"),scope=modal.querySelector("select");
   const order=modal.querySelector("[name=forecastOrder]");
   const status=modal.querySelector("[role=status]"),print=modal.querySelector("[data-print]");
@@ -977,7 +977,28 @@ export function forecastDialog(records,asOf,esc){
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   print.onclick=()=>{filter();if(!print.disabled)window.print();};
-  modal.onclose=()=>modal.remove();
+  // Browser printing can start while a quantity field still has focus.
+  const criteria=modal.querySelector("[data-criteria]"),sheet=tbody.closest("table");
+  function preparePrint(){
+    if(!modal.open)return;
+    filter();
+    criteria.textContent=[scope.selectedOptions[0].text,order.selectedOptions[0].text,
+      search.value.trim()&&"검색 "+search.value.trim(),print.disabled&&"출력 가능한 목록이 없습니다."]
+      .filter(Boolean).join(" · ");
+    criteria.hidden=false;
+    if(print.disabled)sheet.style.display="none";
+  }
+  function finishPrint(){
+    criteria.hidden=true;
+    sheet.style.removeProperty("display");
+  }
+  window.addEventListener("beforeprint",preparePrint);
+  window.addEventListener("afterprint",finishPrint);
+  modal.onclose=()=>{
+    window.removeEventListener("beforeprint",preparePrint);
+    window.removeEventListener("afterprint",finishPrint);
+    modal.remove();
+  };
   document.body.append(modal);
   filter();
   modal.showModal();
