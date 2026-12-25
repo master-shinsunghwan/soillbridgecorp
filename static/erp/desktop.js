@@ -172,6 +172,17 @@ function filterTree(){
 
 export const bookLabel=b=>b.profile?b.name+" · "+b.profile.book_no:b.name;
 
+// Sort by the book itself, not by the transaction type or favorite slot in its label.
+export function orderBookChoices(rows,order,names){
+  if(order!=="asc"&&order!=="desc")return rows;
+  const direction=order==="asc"?1:-1;
+  return [...rows].sort(([a],[b])=>{
+    const left=names.get(a),right=names.get(b);
+    if(left==null||right==null)return Number(left==null)-Number(right==null);
+    return direction*(left<right?-1:left>right?1:0);
+  });
+}
+
 // Activity is newest first. Keep the latest posted balance per code, even on reversal rows.
 export function lookupBalances(finance,type,parties=[]){
   const balances=new Map();
@@ -2578,6 +2589,20 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   input.after(mode);
   const history=item&&db?.finance;
   const balances=item?null:lookupBalances(db?.finance,type,db?.parties);
+  const bookOrder=!item&&db?.finance?document.createElement("select"):null;
+  const names=new Map();
+  if(bookOrder){
+    bookOrder.setAttribute("aria-label","장부 정렬");
+    bookOrder.add(new Option("기본 순서",""));
+    bookOrder.add(new Option("장부명 오름차순","asc"));
+    bookOrder.add(new Option("장부명 내림차순","desc"));
+    if(combined||cash)for(const b of db.finance.books)
+      names.set(combined?"cash:"+b.id:b.id,b.name.toUpperCase());
+    if(!cash)for(const p of db.parties)
+      names.set(combined?"ledger:"+p.id:p.id,p.name.toUpperCase());
+    modal.querySelector(".buttons").prepend(bookOrder);
+    bookOrder.onchange=show;
+  }
   const canFilter=field&&(cash||type==="party")&&actor!=null;
   let favorites=[],bookToggle;
   if(canFilter){
@@ -2681,8 +2706,9 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(selectedOnly)return [...picks.values()].map(p=>p.option);
     const matches=ledgerMatcher(input.value,mode.value);
     const choices=bookToggle&&favoritesOnly?favorites:options;
-    return choices.filter(([id,label,fields,info])=>(!stockFilter?.checked||info?.hasStock)&&
+    const found=choices.filter(([id,label,fields,info])=>(!stockFilter?.checked||info?.hasStock)&&
       (!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
+    return bookOrder?orderBookChoices(found,bookOrder.value,names):found;
   }
   function showPickCount(){
     modal.querySelector("[role=status]").textContent=picks.size?
@@ -3031,7 +3057,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   if(!item&&!field&&!combined)modal.querySelector("[data-all]").onclick=()=>select("");
-  if(field||combined)list.onkeydown=e=>{
+  if(!item||field)list.onkeydown=e=>{
     if(e.isComposing||!["ArrowUp","ArrowDown"].includes(e.key))return;
     e.preventDefault();
     (e.key==="ArrowUp"?e.target.previousElementSibling||input:e.target.nextElementSibling)?.focus();

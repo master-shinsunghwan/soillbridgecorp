@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import {lookupBalances} from "../static/erp/desktop.js";
+import {lookupBalances,orderBookChoices} from "../static/erp/desktop.js";
+{
+  const rows=[["x","01 · 나"],["y","02 · 가"],["z","03 · 가"]];
+  const names=new Map([["x","나"],["y","가"],["z","가"]]);
+  assert.deepEqual(orderBookChoices(rows,"asc",names).map(r=>r[0]),["y","z","x"]);
+  assert.deepEqual(orderBookChoices(rows,"desc",names).map(r=>r[0]),["x","y","z"]);
+  assert.equal(orderBookChoices(rows,"",names),rows);
+  assert.deepEqual(rows.map(r=>r[0]),["x","y","z"]);
+}
 {
   const finance={books:[{id:"a",balance:"-111"}],entries:[{id:"s",party_id:"a"},{id:"p",party_id:"b"}],
     activity:[{id:"s",factor:-1,ar_balance:"9007199254740993",ap_balance:"0"},
