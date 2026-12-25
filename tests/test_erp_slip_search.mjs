@@ -237,6 +237,14 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
+import {returnDecisionChanged} from "../static/erp/ledger.js";
+for(const mode of ["refund","carry"]){
+  assert.equal(returnDecisionChanged(1100,2200,mode),true);
+  assert.equal(returnDecisionChanged(undefined,2200,mode),true);
+  assert.equal(returnDecisionChanged(1100,1100,mode),false);
+  assert.equal(returnDecisionChanged(1100,2200,""),false);
+}
+console.log("PASS reselect paid return method when credit changes");
 import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
 {
   for(const key of ["book","target"]){

@@ -765,6 +765,10 @@ function afterPaymentBook(fields){
   if(fields.planBook?.value&&!fields.planBook.disabled&&fields.reference&&!fields.reference.disabled)return "reference";
 }
 
+export function returnDecisionChanged(previous,amount,mode){
+  return Boolean(mode)&&previous!==amount;
+}
+
 export function returnCreditStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   if(name==="date")return fields.book?"book":"target";
@@ -7696,7 +7700,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         '<div class="proofChoice"><label class="priceCheck"><input type="checkbox" name="noProof" aria-describedby="proofHint">증빙없음</label>'+
         '<small id="proofHint" aria-live="polite"></small></div>';
       if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label></div>';
-      if(op==="credit")html+='<div id="returnChoice" hidden><p id="creditInfo"></p>'+
+      if(op==="credit")html+='<div id="returnChoice" hidden><p id="creditInfo" role="status"></p>'+
         select("returnMode","결제분 처리",[["refund",r.kind==="sale"?"환불 · 출금 예정":"환불 · 입금 예정"],["carry","다음 거래 차감"]],"")+
         '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
       if(allowStock)html+='<label>확정 시 재고<select name="manualStock" aria-describedby="stockHint"></select></label><p id="stockHint" class="stockPreview" role="status"></p>';
@@ -8353,10 +8357,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const extra=gross-BigInt(r.remaining);
         $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
         if(valid&&extra>0n){
-          $("creditInfo").textContent="미결 감액 "+money(r.remaining)+"원 · 결제분 "+money(extra)+"원";
+          if(returnDecisionChanged(payload.returnCredit,Number(extra),choice.value)){
+            choice.value="";
+            choice.dataset.reselect="1";
+          }else if(choice.value)delete choice.dataset.reselect;
+          $("creditInfo").textContent="미결 감액 "+money(r.remaining)+"원 · 결제분 "+money(extra)+"원"+
+            (choice.dataset.reselect?" · 결제분을 확인하고 처리 방법을 다시 선택하세요.":"");
           payload.returnCredit=Number(extra);
         }else{
-          if(valid)choice.value="";
+          if(valid){
+            choice.value="";
+            delete choice.dataset.reselect;
+          }
           delete payload.returnCredit;
         }
       }else{
