@@ -1330,7 +1330,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const itemHistory=!!code&&!moves;
   // The nested picker has no direction-save checkbox. Never silently narrow its rows.
   const historyFilters=itemHistory&&!pickerItem;
-  const printScope=historyFilters?document.createElement("div"):null;
+  const printScope=historyFilters||moves?document.createElement("div"):null;
   if(printScope){
     printScope.className="historyPrintScope";
     summary.after(printScope);
@@ -1469,13 +1469,22 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       box.querySelector("button").onclick=()=>{box.innerHTML=matchedCostSummary(db.finance,q.from,q.to);};
       stats.append(box);
     }
+    if(moves&&!stats.hidden){
+      const period=q.from||q.to?(q.from||"처음")+" ~ "+(q.to||"끝"):"전체 기간";
+      printScope.textContent="입출구분별 집계 · "+period+"\n"+
+        (periodOnly?"기간 전체 (날짜만 적용)":"검색 결과 전체")+" · 집계 대상 "+fmt(totals.length)+"건";
+    }
     if(!found.length){
+      if(moves&&!stats.hidden)printScope.textContent+=" · 검색 전표 0건";
       summary.textContent="조건에 맞는 확정 전표가 없습니다."+range+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
       print.disabled=stats.hidden;
       return;
     }
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
-    if(printScope)printScope.textContent=historyPrintScope(found,shown,q,fields.order.selectedOptions[0].text)+
+    if(moves){
+      printScope.textContent+="\n전표 목록 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력"+
+        (scopedMove?" · 선택한 거래처코드만 표시":"")+" · "+fields.order.selectedOptions[0].text;
+    }else if(printScope)printScope.textContent=historyPrintScope(found,shown,q,fields.order.selectedOptions[0].text)+
       (aliasScope?" · "+aliasScope:"");
     const titles=slipColumns(mode,shown.some(r=>r.item_note||r.slip_note));
     const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
@@ -1527,7 +1536,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     out.scrollLeft=left;
   }
   form.oninput=e=>{
-    if([fields.order,fields.count,fields.remember].includes(e.target))return;
+    if([fields.order,fields.count,fields.remember,fields.scope].includes(e.target))return;
     const entry=e.target===fields.limit?retainedEntry:null;
     clearResults();
     retainedEntry=entry;
@@ -1540,7 +1549,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(field===fields.order)saveHistoryOrder();
     if((mode==="item"||historyFilters)&&[fields.count,fields.limit,fields.direction,fields.remember].includes(field))saveItemOptions();
     if(field===fields.direction)draw();
-    else if([fields.order,fields.count,fields.limit,fields.remember].includes(field))redrawList();
+    else if([fields.order,fields.count,fields.limit,fields.remember,fields.scope].includes(field))redrawList();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
   };
   fields.limit.onkeydown=e=>{
