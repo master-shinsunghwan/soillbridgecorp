@@ -7576,6 +7576,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   }
 
   let shortcutContinue=null;
+  // Insert the line break at the start of a selection without deleting the
+  // selected text. Leave the actual edit and undo history to the browser.
+  form.addEventListener("beforeinput",e=>{
+    const note=e.target;
+    if(e.defaultPrevented||e.isComposing||e.inputType!=="insertLineBreak"||
+        !note.matches('textarea[name="slipNote"]')||note.selectionStart===note.selectionEnd)return;
+    if(note.value.length>=note.maxLength){e.preventDefault();return;}
+    note.setSelectionRange(note.selectionStart,note.selectionStart);
+  });
   let selectedNumber=null,arrowTarget=null;
   function clearQuickFocus(){selectedNumber=arrowTarget=null;}
   for(const event of ["focusout","pointerdown","input","compositionstart"])
