@@ -964,7 +964,19 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   console.log("PASS closed manual trade suggests today only for the same party and side when today is open");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnScheduleText} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnScheduleText,returnReversalSchedule} from "../static/erp/ledger.js";
+{
+  const sale={kind:"sale",remaining:0,gross:3300,id:"s",party_id:"p"};
+  const plan={entry_id:"s",amount:1200,planned_on:"2026-12-26",remaining:2200,pending:0};
+  const row={kind:"sale_return",target_id:"s",gross:3300,credit_amount:1100,party_id:"p",state:"posted"};
+  const draft={...row,kind:"receipt",id:"d",state:"draft",gross:400,credit_amount:0};
+  assert.match(returnReversalSchedule(sale,plan,row,[]),/미결 0원 → 취소 후 예상 2,200원.*일치/);
+  assert.match(returnReversalSchedule(sale,plan,row,[draft]),/재확인/);
+  assert.match(returnReversalSchedule(sale,{...plan,pending:400},row,[draft]),/일치/);
+  for(const change of [{state:"draft"},{credit_amount:3300},{kind:"purchase_return"},{target_id:"x"},{party_id:"x"},{reversal_id:"x"}])
+    assert.equal(returnReversalSchedule(sale,plan,{...row,...change},[]),"");
+  console.log("PASS return reversal restores only net credit against the original schedule and checks pending drafts");
+}
 {
   const sale={kind:"sale",remaining:3300,id:"s"};
   const plan={entry_id:"s",amount:2200,planned_on:"2026-12-26"};

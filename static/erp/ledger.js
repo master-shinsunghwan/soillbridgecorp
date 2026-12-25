@@ -307,6 +307,23 @@ export function returnScheduleText(original,plan,gross,credit=null){
     "원 → 확정 후 예상 "+money(after)+"원 · "+action;
 }
 
+export function returnReversalSchedule(original,plan,row,entries){
+  if(!original?.id||!plan?.amount||plan.entry_id!==original.id||original.reversal_id||
+      original.remaining==null||!["purchase","sale"].includes(original.kind)||
+      row.kind!==original.kind+"_return"||row.target_id!==original.id||
+      row.party_id!==original.party_id||row.state!=="posted"||row.reversal_id)return "";
+  const restored=BigInt(row.gross)-BigInt(row.credit_amount||0);
+  if(restored<=0n)return "";
+  const after=BigInt(original.remaining)+restored;
+  if(after>BigInt(original.gross))return "";
+  const pending=linkedTradeRows(original,entries).reduce((sum,e)=>e.state==="draft"?
+    sum+BigInt(e.gross)-BigInt(e.credit_amount||0):sum,0n);
+  const action=needsReview(plan,Number(after),pending)?"취소 후 일정을 재확인하세요.":
+    "취소 후 미결 잔액과 초안 금액이 일정 등록 당시와 일치합니다.";
+  return "기존 "+(original.kind==="sale"?"수금":"지급")+" 예정 "+plan.planned_on+" · "+money(plan.amount)+
+    "원 · 미결 "+money(original.remaining)+"원 → 취소 후 예상 "+money(after)+"원 · "+action;
+}
+
 export function returnImpact(kind,gross,tax,undo=false,quantity,unit=""){
   if(kind!=="sale_return"&&kind!=="purchase_return")return null;
   const side=kind==="sale_return"?"매출":"매입";
@@ -7986,8 +8003,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         ${impact?`<div class="totalCheck"><strong>${impact.total}</strong><small>${esc(impact.detail)}</small></div>`:
           `<p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`}`;
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
-      if(impact&&op==="post"){
-        const notice=returnScheduleText(entries.get(r.target_id),db.finance.plans?.find(p=>p.entry_id===r.target_id),r.gross,r.credit_amount||0);
+      if(impact){
+        const original=entries.get(r.target_id),plan=db.finance.plans?.find(p=>p.entry_id===r.target_id);
+        const notice=op==="reverse"?returnReversalSchedule(original,plan,r,db.finance.entries):
+          returnScheduleText(original,plan,r.gross,r.credit_amount||0);
         if(notice)html+='<p class="baljuWarning" data-return-schedule>'+esc(notice)+'</p>';
       }
       if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · 입출금 별도 처리</p>";
