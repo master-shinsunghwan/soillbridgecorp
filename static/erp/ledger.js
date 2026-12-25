@@ -1897,6 +1897,13 @@ export function privatePriceComparison(quote,price,qty){
   return {text,different:true};
 }
 
+// A manually retained price is a reminder only, never a new catalogue quote.
+export function retainedPriceBasis(previous,scope,price){
+  if(!price||!Number(price))return null;
+  if(previous?.price===price)return previous;
+  return scope?{scope,price}:null;
+}
+
 // Only values explicitly taken from a price lookup belong to its original scope.
 // Stop tracking each field independently as soon as the operator overrides it.
 export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
@@ -3311,8 +3318,8 @@ export function changedTaxBasis({taxBasis,qty,price,tax}){
   return !!taxBasis&&taxBasis.tax===tax&&(taxBasis.qty!==qty||taxBasis.price!==price);
 }
 
-function taxScope(f){
-  return JSON.stringify([f.party.value,f.kind.value,f.sku.value,f.costType.value]);
+function taxScope(f,sku=f.sku.value){
+  return JSON.stringify([f.party.value,f.kind.value,sku,f.costType.value]);
 }
 
 function openManualAmounts(form,terms,marked){
@@ -6256,6 +6263,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
     }
     if(payload.privateBasis)line.privateBasis=payload.privateBasis;
     if(terms.current)line.appliedTerms=terms.current;
+    if(terms.priceBasis)line.priceBasis=terms.priceBasis;
     if(terms.taxBasis)line.taxBasis=terms.taxBasis;
     return line;
   };
@@ -6285,6 +6293,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
     if(row.privateBasis)payload.privateBasis=row.privateBasis;
     else delete payload.privateBasis;
     terms.current=row.appliedTerms||null;
+    terms.priceBasis=row.priceBasis;
     terms.taxBasis=row.taxBasis;
     terms.notice.hidden=true;
     $("moneyError").textContent="";
@@ -6491,6 +6500,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
           <strong>${i+1}. ${label}${unit}${i===current?" · 편집 중":""}</strong>
           ${row.itemNote?`<small>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${recent?`<small data-line-recent>${esc(recent)}</small>`:""}
+          ${row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku)?'<small class="lineConflict">단가 재확인</small>':""}
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
           <small>${esc(row.warehouse||"장부만")}</small>${changedTaxBasis(row)?'<small class="lineConflict">세액 재확인</small>':""}<small data-review hidden></small></button>
@@ -6542,7 +6552,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
       return true;
     }
     if(!review())return false;
-    const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,appliedTerms,supplyReview,taxBasis,...row})=>({
+    const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,appliedTerms,supplyReview,taxBasis,priceBasis,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
     delete data.manualStock;
@@ -8629,6 +8639,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       terms.notice.setAttribute("role","status");
       terms.notice.hidden=true;
       $("priceInfo").after(terms.notice);
+      terms.priceHint=document.createElement("p");
+      terms.priceHint.className="baljuWarning";
+      terms.priceHint.dataset.retainedPrice="";
+      terms.priceHint.setAttribute("role","status");
+      terms.priceHint.hidden=true;
+      terms.notice.after(terms.priceHint);
+      form.elements.price.addEventListener("input",()=>{terms.priceBasis=null;});
     }
     function rememberTerms(withQuantity,privateId=null,recentId=null){
       // Matching amounts alone do not mean the user chose the party's quote.
@@ -8636,6 +8653,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       else delete payload.privateBasis;
       const f=form.elements;
       if(!f.costType)return;
+      terms.priceBasis=null;
       terms.current={kind:f.kind.value,party:f.party.value,sku:f.sku.value,
         qty:withQuantity?f.qty.value:terms.current?.qty,price:f.price.value};
       if(recentId)Object.assign(terms.current,{recentId,recentPair:withQuantity});
@@ -8846,6 +8864,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }
         if(charge)f.qty.value="1";
         if(f.tax.value!==""&&f.price.value!=="")terms.notice.hidden=true;
+        const scopeKey=!missing&&!charge?taxScope(f):null;
+        terms.priceBasis=charge?null:retainedPriceBasis(terms.priceBasis,scopeKey,f.price.value);
+        const review=scopeKey&&terms.priceBasis&&terms.priceBasis.scope!==scopeKey;
+        terms.priceHint.hidden=!review;
+        const message=review?"거래처, 거래 구분 또는 품목이 바뀌었습니다. 이전에 입력한 단가와 세액을 확인하세요.":"";
+        if(terms.priceHint.textContent!==message)terms.priceHint.textContent=message;
         if(calculate){
           calculate.hidden=charge;
           calculate.disabled=missing;

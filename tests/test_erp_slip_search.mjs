@@ -2224,6 +2224,16 @@ import {sharedAliasSkus} from "../static/erp/ledger.js";
     assert.equal(sharedAliasSkus([item,{...other,...change}]).size,0);
   console.log("PASS private book marks shared aliases only for distinct enabled items");
 }
+import {retainedPriceBasis} from "../static/erp/ledger.js";
+{
+  const start=retainedPriceBasis(null,"sale:S1:A","1250");
+  assert.equal(retainedPriceBasis(start,null,"1250"),start);
+  assert.equal(retainedPriceBasis(start,"purchase:P1:A","1250"),start);
+  assert.deepEqual(retainedPriceBasis(start,"purchase:P1:A","1300"),{scope:"purchase:P1:A",price:"1300"});
+  assert.equal(retainedPriceBasis(start,"purchase:P1:A",""),null);
+  assert.equal(retainedPriceBasis(null,null,"1250"),null);
+  console.log("PASS retained manual price keeps its scope across party reselection until edited");
+}
 import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,privateBatchQuotes,tradedProductScope,checkAppliedTerms} from "../static/erp/ledger.js";
 {
   const basic=privateItemSort(false,false),full=privateItemSort(true,true);
