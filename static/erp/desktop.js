@@ -2674,9 +2674,11 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
       const button=`<button type="button" data-id="${esc(id)}" aria-pressed="${bulk?picks.has(id):id===scope}">${text}</button>`;
       const line=editing?picks.get(id):null;
+      const basis=line&&batchReferenceValues(line,line.reference);
       const editor=line?`<div class="bulkValues">
         <label>수량<input data-value="qty" aria-label="${esc(label)} 수량" inputmode="numeric" value="${esc(line.qty)}"></label>
         <label>단가 (세별도)<input data-value="price" aria-label="${esc(label)} 단가" inputmode="numeric" placeholder="나중에 입력" value="${esc(line.price)}"></label>
+        ${basis?`<button type="button" data-apply-basis>${esc(line.reference.label)} · 수량 ${fmt(basis.qty)} × ${fmt(basis.price)}원 적용</button>`:""}
       </div>`:"";
       return history?`<div class="skuChoice">${button}<button type="button" data-history="${esc(id)}" aria-label="${esc(label)} 거래내역">거래내역 (F8)</button>${editor}</div>`:button;
     }).join("");
@@ -2743,6 +2745,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       syncSearchValues(id);
       if(!line.edited){
         line.edited=true;
+        e.target.closest(".bulkValues").querySelector("[data-apply-basis]")?.remove();
         syncCatalog();
       }
       if(line.catalogTerms)delete line.catalogTerms[field];
@@ -2811,6 +2814,22 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(product)slipSearch(db,null,product.code,null,null,{},product);
   }
   (panel||list).onclick=e=>{
+    const apply=e.target.closest("[data-apply-basis]");
+    if(bulk&&apply){
+      const row=apply.closest(".skuChoice"),id=row.querySelector("[data-id]").dataset.id;
+      const line=picks.get(id),values=line&&batchReferenceValues(line,line.reference);
+      if(!values)return;
+      Object.assign(line,values,{catalogTerms:values});
+      for(const [key,value] of Object.entries(values))row.querySelector(`[data-value="${key}"]`).value=value;
+      apply.remove();
+      syncSearchValues(id);
+      syncCatalog();
+      modal.querySelector("[role=status]").textContent=line.option[1]+" 기준 수량·단가 적용 · 등록 후 세액을 확인하세요.";
+      const qty=row.querySelector('[data-value="qty"]');
+      qty.focus();
+      qty.select();
+      return;
+    }
     const edit=e.target.closest("[data-edit-bulk]");
     if(bulk&&edit){
       const id=edit.closest(".skuChoice").querySelector("[data-id]").dataset.id;
