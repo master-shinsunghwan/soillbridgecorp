@@ -985,7 +985,7 @@ function reviewFavorites(readFavorites,cash,products,select,move){
     <div class="favoriteTable"><table aria-label="원전표 목록"><thead><tr><th>번호</th>
       ${columns.map(([field,title])=>`<th class="${numeric(field)?"num":""}">${title}</th>`).join("")}
     </tr></thead><tbody></tbody></table></div>
-    <div class="buttons"><small>번호를 누르면 입력창으로 돌아갑니다.</small><button type="button" data-close>닫기</button></div>`;
+    <div class="buttons"><small>번호 클릭 또는 행 더블클릭으로 선택합니다.</small><button type="button" data-close>닫기</button></div>`;
   const query=modal.querySelector("input"),body=modal.querySelector("tbody"),status=modal.querySelector("[role=status]");
   const table=modal.querySelector(".favoriteTable");
   let rows=[],saved=readFavorites();
@@ -1005,6 +1005,11 @@ function reviewFavorites(readFavorites,cash,products,select,move){
     modal.close();
     select(row);
   }
+  body.ondblclick=e=>{
+    if(!modal.open||e.target.closest("button"))return;
+    const slot=e.target.closest("tr")?.querySelector("[data-slot]")?.dataset.slot;
+    if(slot)choose(rows.find(r=>r.slot===slot));
+  };
   body.onclick=e=>{
     const slot=e.target.closest("[data-slot]")?.dataset.slot;
     if(slot)choose(rows.find(r=>r.slot===slot));
@@ -1407,12 +1412,22 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
         };
         remove.textContent="해제";
         remove.setAttribute("aria-label",slot+"번 즐겨찾기 해제");
+        row.onkeydown=e=>{
+          if(e.key!=="Delete"||!plainEntryKey(e,true))return;
+          e.preventDefault();
+          e.stopPropagation();
+          if(!e.repeat&&window.confirm(slot+"번 즐겨찾기를 해제할까요? 원전표는 그대로 유지됩니다."))remove.click();
+        };
         remove.onclick=()=>{
           try{
-            if(localStorage.getItem(key(slot))===id)localStorage.removeItem(key(slot));
+            const changed=localStorage.getItem(key(slot))!==id;
+            if(!changed)localStorage.removeItem(key(slot));
             if(preview?.slot===slot)clearPreview();
             render();
-            if(preview&&fast)previewAmount();
+            if(changed)status.textContent="목록이 변경되었습니다. 다시 선택하세요.";
+            else if(preview&&fast)previewAmount();
+            else status.textContent=slot+"번 즐겨찾기를 해제했습니다. 원전표는 유지됩니다.";
+            input.focus();
           }catch{fail();}
         };
         row.append(use,remove);list.append(row);
