@@ -55,7 +55,13 @@ export function recentPriceCount(value){
   return /^[1-9]\d*$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):10;
 }
 
-// Index -1 is the result limit. Only a focused row's own button applies it.
+export function filterRecentPrices(rows,query){
+  if(!query.trim())return rows;
+  const match=ledgerMatcher(query,"contains");
+  return rows.filter(r=>match([r.reference,r.trade_date,r.trade_date.replaceAll("-","")]));
+}
+
+// Index -1 is a filter field. Only a focused row's own button applies it.
 export function recentPriceMove(e,index,length){
   if(!plainEntryKey(e,true))return;
   if(e.key==="Enter"){
@@ -86,6 +92,7 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,marked,returned
   modal.innerHTML=`<h2>최근 거래 단가</h2><p></p>
     <section><label>최근 자료 수 <input type="number" required min="1" step="1" inputmode="numeric" aria-describedby="recentPriceHelp"></label>
       <label>적용 범위<select data-price-scope><option value="both">수량·단가</option><option value="price">단가만</option></select></label>
+      <label>검색<input type="search" placeholder="전표번호 또는 일자" aria-label="전표번호 또는 일자" autocomplete="off"></label>
       <span role="status"></span></section>
     <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>세액</th><th>적용</th></tr></thead>
     <tbody></tbody></table></div>
@@ -140,10 +147,12 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,marked,returned
     };
     tr.ondblclick=use.onclick=apply;
   }
-  const count=modal.querySelector("input"),status=modal.querySelector("[role=status]");
+  const count=modal.querySelector("input[type=number]"),status=modal.querySelector("[role=status]");
+  const search=modal.querySelector("input[type=search]");
+  bindSearchInput(search,render);
   modal.onkeydown=e=>{
     const row=e.target.closest("tbody tr");
-    if(e.target!==count&&!row)return;
+    if(e.target!==count&&e.target!==search&&!row)return;
     const index=recentPriceMove(e,row?.sectionRowIndex??-1,body.rows.length);
     if(index===undefined)return;
     e.preventDefault();
@@ -154,19 +163,20 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,marked,returned
   try{saved=localStorage.getItem(key);}catch{}
   count.value=recentPriceCount(saved);
   function render(){
-    const limit=recentPriceCount(count.value);
     body.replaceChildren();
-    for(const source of rows.slice(0,limit))addRow(source);
-    status.textContent="동일 거래처 "+money(rows.length)+"건 중 "+money(body.rows.length)+"건";
+    const limit=recentPriceCount(count.value);
+    if(!count.validity.valid||String(limit)!==count.value){
+      status.textContent="1 이상의 정수를 입력하세요.";
+      return false;
+    }
+    const matches=filterRecentPrices(rows,search.value);
+    for(const source of matches.slice(0,limit))addRow(source);
+    status.textContent=(search.value.trim()?"검색 결과 ":"동일 거래처 ")+money(matches.length)+"건 중 "+money(body.rows.length)+"건";
     if(body.querySelector("[data-price-return]"))status.textContent+=" · 반품은 조회 시점 기준입니다. 수량·단가 적용 시 반품 전 원수량을 사용합니다.";
+    return true;
   }
   count.oninput=()=>{
-    if(!count.validity.valid||String(recentPriceCount(count.value))!==count.value){
-      body.replaceChildren();
-      status.textContent="1 이상의 정수를 입력하세요.";
-      return;
-    }
-    render();
+    if(!render())return;
     try{localStorage.setItem(key,count.value);}catch{status.textContent+=" · 이번 창만 적용";}
   };
   render();

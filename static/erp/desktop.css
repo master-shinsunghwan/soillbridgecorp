@@ -412,6 +412,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #recentPrice>section{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 14px 10px;color:var(--green)}
 #recentPrice>section label{display:flex;align-items:center;gap:6px;margin:0}
 #recentPrice>section input{width:84px}
+#recentPrice>section input[type=search]{width:min(180px,55vw)}
 #recentPrice>section span{font-size:13px}
 #recentPrice table{display:table;width:100%;min-width:0}
 #recentPrice thead{display:table-header-group}

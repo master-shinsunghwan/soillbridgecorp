@@ -3268,12 +3268,19 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   console.log("PASS active private item by exact party, trade side and SKU");
 }
 
+import {filterRecentPrices} from "../static/erp/ledger.js";
 {
   const scope={kind:"sale",sku_id:"item",party_id:"S01",trade_date:"2026-12-23"};
   const sale={...scope,state:"posted",price_order:4,quantity:7,price:1500};
   const older={...sale,price_order:3,quantity:5,price:1400};
   const entries=[older,{...sale,reversal_id:"rev"},{...sale,state:"draft"},{...sale,trade_date:"2026-12-24"},
     {...sale,party_id:"S02"},{...sale,sku_id:"other"},{...sale,kind:"sale_return"},sale,{...sale,kind:"purchase"}];
+  const rows=[{reference:"A-10",trade_date:"2026-12-23"},{reference:"A-11",trade_date:"2026-12-22"}];
+  assert.deepEqual(filterRecentPrices(rows,"a- 20261222"),[rows[1]]);
+  assert.deepEqual(filterRecentPrices(rows,"A-10 12-22"),[]);
+  assert.deepEqual(filterRecentPrices(rows,"2026-12"),rows);
+  assert.equal(filterRecentPrices(rows," "),rows);
+  console.log("PASS recent price search by date and reference");
   assert.deepEqual(recentPrices(entries.values(),scope),[sale,older]);
   assert.deepEqual(recentPrices(entries,{...scope,kind:"purchase"}),[entries.at(-1)]);
   assert.deepEqual(recentPrices(entries,{...scope,kind:"sale_return"}),[]);
