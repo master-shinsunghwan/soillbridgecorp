@@ -7089,7 +7089,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function orderReference(r){
     return [r.balju_order&&"발주모아 "+r.balju_order,r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
   }
-  function showSlipBalance(hint,id,cash){
+  function showSlipBalance(hint,id,cash,bookField=form.elements.book){
     const balance=slipBookBalance(db.finance,entries,id,cash);
     hint.hidden=!balance;
     const text=balance?balance+" · 전체 기간 확정 기준":"";
@@ -7102,7 +7102,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       details.dataset.slipBookInfo="";
       details.setAttribute("aria-haspopup","dialog");
       details.textContent="장부 정보";
-      details.onclick=()=>cashBookInfo(db,form.elements.book.value,null,null,true);
+      details.onclick=()=>cashBookInfo(db,bookField.value,null,null,true);
       hint.after(details);
     }
     if(details)details.hidden=!balance;
@@ -7782,6 +7782,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(manual&&op==="add"&&!needsBook){
         html+='<section class="paymentPlan">'+methodSelect()+
           select("planBook","결제장부",[],"")+'<small data-payment-hint aria-live="polite"></small>'+
+          '<small class="priceNote" data-plan-balance aria-live="polite" hidden></small>'+
           '<button type="button" id="setDuePlan" tabindex="-1" aria-haspopup="dialog" aria-keyshortcuts="Control+M"></button>'+
           '<small id="dueSummary" aria-live="polite" hidden></small></section>';
       }
@@ -8161,6 +8162,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     let displayedSku;
     let balanceId;
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
+    const planBalance=form.querySelector("[data-plan-balance]");
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
     const updateDescription=$("findDescription")?bindDescription(form,db,api):null;
     const proof=form.elements.noProof;
@@ -8502,6 +8504,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       batch?.update();
       checkTotal?.();
       updatePayment?.();
+      if(planBalance){
+        const book=form.elements.planBook;
+        showSlipBalance(planBalance,book.disabled?"":book.value,true,book);
+      }
       updateDue?.();
       if(pad)pad.disabled=form.elements.price.disabled||form.elements.price.readOnly;
     };
