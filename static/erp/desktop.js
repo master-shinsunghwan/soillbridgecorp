@@ -2503,7 +2503,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     return result&&!bulkItemError(values)?values:null;
   }
   if(combined)input.placeholder="장부명 · 장부번호 · 거래처 코드";
-  if(combined||item||cash)input.value=initialQuery;
+  input.value=initialQuery;
   if(cash)input.placeholder="장부명 · 장부번호";
   const mode=searchMode(actor,show);
   input.after(mode);

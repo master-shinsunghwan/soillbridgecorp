@@ -983,6 +983,15 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
   assert.equal(lookup("1",{payment:true},{...plan,isComposing:true}),undefined);
   assert.equal(lookup("b",{payment:true},{...plan,ctrlKey:true}),undefined);
   assert.equal(lookup("1",{payment:true},{target:{name:"book"}}),undefined);
+  for(const name of ["book","party"]){
+    const target={name};
+    assert.equal(lookup("S",{typed:true,empty:false},{target,shiftKey:true}),"typeSearch");
+    assert.equal(lookup("0",{typed:true},{target}),"typeSearch");
+    assert.equal(lookup("s",{typed:false},{target}),undefined);
+    for(const flag of ["isComposing","ctrlKey","altKey","metaKey","defaultPrevented"]){
+      assert.equal(lookup("s",{typed:true},{target,[flag]:true}),undefined);
+    }
+  }
   assert.equal(lookup("Tab"),"search");
   assert.equal(lookup("Tab",{asked:true}),undefined);
   assert.equal(lookup("Enter",{asked:true}),"search");
