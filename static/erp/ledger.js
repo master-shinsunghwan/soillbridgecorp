@@ -1007,11 +1007,11 @@ export function slipButtonStep(e){
 // Quick trades split the original amount column into quantity, price and tax.
 // Return to the missing amount before advancing, without changing the tax.
 function quickAmountStep(fields,name,next){
-  if(name==="tax"&&(fields.returnMode||fields.paymentMethod&&!fields.paymentMethod.disabled)){
-    for(const key of ["qty","price"]){
+  if((name==="tax"||name==="planBook")&&(fields.returnMode||fields.paymentMethod&&!fields.paymentMethod.disabled)){
+    for(const key of name==="planBook"?["qty","price","tax"]:["qty","price"]){
       const field=fields[key];
       if(field&&!field.disabled&&!field.readOnly&&
-        (field.validity?.valid===false||field.value===""||/^0+$/.test(field.value)))return key;
+        (field.validity?.valid===false||field.value===""||key!=="tax"&&/^0+$/.test(field.value)))return key;
     }
   }
   return next;
@@ -1074,7 +1074,10 @@ export function voucherSettlementStep(e,name,fields){
 export function quickSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   if(name==="reference")return "review";
-  if(name==="planBook")return afterPaymentBook(fields);
+  if(name==="planBook"){
+    const next=afterPaymentBook(fields);
+    return next&&quickAmountStep(fields,name,next);
+  }
   if(name==="date")return ["book","party","movement","memo"].find(key=>fields[key]&&!fields[key].disabled);
   const order=["memo","qty","price","tax","slipCategory","paymentMethod","returnMode","reference"];
   const index=order.indexOf(name);
@@ -9450,7 +9453,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
         const zeroTax=$("zeroQuickTax");
-        if(e.target===f.tax&&(step==="qty"||step==="price")){
+        if((e.target===f.tax||e.target===f.planBook)&&["qty","price","tax"].includes(step)){
           focusSlipField(f[step]);
           f[step].reportValidity();
           return;
