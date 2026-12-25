@@ -352,6 +352,9 @@ for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,mode),true);
   assert.equal(returnDecisionChanged(undefined,2200,mode),true);
   assert.equal(returnDecisionChanged(1100,1100,mode),false);
+  assert.equal(returnDecisionChanged(1100,1100,mode,"r1","r2"),true);
+  assert.equal(returnDecisionChanged(1100,1100,mode,"r2","r2"),false);
+  assert.equal(returnDecisionChanged(1100,1100,"","r1","r2"),false);
   assert.equal(returnDecisionChanged(1100,2200,""),false);
 }
 console.log("PASS reselect paid return method when credit changes");

@@ -1073,8 +1073,8 @@ function afterPaymentBook(fields){
   if(fields.planBook?.value&&!fields.planBook.disabled&&fields.reference&&!fields.reference.disabled)return "reference";
 }
 
-export function returnDecisionChanged(previous,amount,mode){
-  return Boolean(mode)&&previous!==amount;
+export function returnDecisionChanged(previous,amount,mode,previousRecovery,recovery){
+  return Boolean(mode)&&(previous!==amount||previousRecovery!==recovery);
 }
 
 export function returnCreditStep(e,name,fields){
@@ -8389,7 +8389,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         "입출금 장부에서 장부를 먼저 등록하세요.";
       $("notice").classList.remove("success");return;
     }
-    let recoveries=[];
+    let recoveries=[],previousRecovery;
     if(op==="credit"&&returnRoom(r)<=0){
       $("notice").classList.remove("success");
       $("notice").textContent="반품 초안과 확정 내역을 제외하면 남은 수량이 없습니다.";
@@ -9357,12 +9357,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const extra=gross-BigInt(r.remaining);
         $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
         if(valid&&extra>0n){
-          if(returnDecisionChanged(payload.returnCredit,Number(extra),choice.value)){
+          const recoveryId=form.elements.movement?.value;
+          if(returnDecisionChanged(payload.returnCredit,Number(extra),choice.value,previousRecovery,recoveryId)){
             choice.value="";
-            choice.dataset.reselect="1";
+            choice.dataset.reselect=previousRecovery!==recoveryId?"recovery":"1";
           }else if(choice.value)delete choice.dataset.reselect;
           $("creditInfo").textContent="미결 감액 "+money(r.remaining)+"원 · 결제분 "+money(extra)+"원"+
-            (choice.dataset.reselect?" · 결제분을 확인하고 처리 방법을 다시 선택하세요.":"");
+            (choice.dataset.reselect==="recovery"?" · 회수 내역이 바뀌었습니다. 처리 방법을 다시 선택하세요.":
+              choice.dataset.reselect?" · 결제분을 확인하고 처리 방법을 다시 선택하세요.":"");
+          previousRecovery=recoveryId;
           payload.returnCredit=Number(extra);
         }else{
           if(valid){
