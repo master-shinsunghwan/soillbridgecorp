@@ -450,6 +450,12 @@ export function slipBookBalance(finance,entries,id,cash){
 export function paymentBooks(books,method,date){
   return books.filter(b=>(!date||b.opening_date<=date)&&(method==="bank"||method==="cash"&&!b.feed));
 }
+
+// A book's opening date is a limit, never a replacement for the entered date.
+export function firstPaymentDay(books,method){
+  return paymentBooks(books,method,"").reduce((first,b)=>
+    b.opening_date&&(!first||b.opening_date<first)?b.opening_date:first,"");
+}
 const caption = r => (r.factor === -1 ? "취소 · " : "") + kinds[r.kind]+(r.cost_type?" · "+costs[r.cost_type]:"");
 const sign = r => r.factor===-1 ? -1 : 1;
 // Reuse editable fields only. Posting and inventory choices always start fresh.
@@ -5392,6 +5398,12 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!field.value)asked=true;
       // The current selector already enforces the party side, including imported drafts.
       const options=Array.from(field.options).filter(o=>o.value&&!o.disabled).map(o=>[o.value,o.text]);
+      if(cash&&!options.length&&form.elements.paymentMethod){
+        const f=form.elements;
+        const target=firstPaymentDay(books,f.paymentMethod.value)?f.date:f.paymentMethod;
+        target.focus();
+        return;
+      }
       findLedgerRow(options,field.value,cash?"cash":"party",db.actor,id=>{
         if(!field.isConnected||field.disabled||!dialog.open||writing||!id||
             !Array.from(field.options).some(o=>o.value===id&&!o.disabled))return;
@@ -6346,8 +6358,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const f=form.elements,method=f.paymentMethod,book=planning?f.planBook:f.book;
     if(planning)bindBookLookup(book);
     const row=book.closest(".entryBook"),hint=form.querySelector("[data-payment-hint]");
+    hint.setAttribute("role","status");
     let previous="",previousParty="";
     return ()=>{
+      const focused=row.contains(document.activeElement)||method===document.activeElement;
       const split=planning&&$("manualVoucher")&&!$("manualVoucher").parentElement.hidden&&!$("manualVoucher").checked;
       if(planning&&previousParty!==f.party.value){
         previousParty=f.party.value;
@@ -6357,6 +6371,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       method.disabled=!!split;
       if(split)method.value="credit";
       const unpaid=method.value==="credit";
+      if(unpaid&&focused)(split?$("manualVoucher"):method).focus();
       row.hidden=book.disabled=unpaid;
       if(unpaid){
         book.value="";
@@ -6377,8 +6392,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       previous=key;
       const available=paymentBooks(books,method.value,f.date.value);
       book.innerHTML='<option value="">선택</option>'+opts(available.map(b=>[b.id,bookLabel(b)]),keep);
-      hint.textContent=!available.length?"이 날짜에 선택 가능한 장부가 없습니다. 입출금 장부와 기초일을 확인하세요.":
-        planning?"빈 장부에서 Enter 또는 F12로 찾기 · 선택 후 Enter로 전표번호 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
+      if(!available.length){
+        const first=firstPaymentDay(books,method.value);
+        hint.textContent=first?"선택 가능한 장부의 가장 이른 기초일은 "+first+"입니다. 거래일과 장부를 확인하세요.":
+          "해당 결제방법으로 선택할 수 있는 장부가 없습니다. 결제방법과 입출금 장부를 확인하세요.";
+        return;
+      }
+      hint.textContent=planning?"빈 장부에서 Enter 또는 F12로 찾기 · 선택 후 Enter로 전표번호 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
         "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
     };
   }

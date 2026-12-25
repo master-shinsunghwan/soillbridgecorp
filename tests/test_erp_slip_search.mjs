@@ -198,7 +198,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,bookCategoryVersion} from "../static/erp/ledger.js";
+import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion} from "../static/erp/ledger.js";
 {
   const memo={id:"revision",category:"M",kind:"memo",name:"일반"};
   const items=[{...memo,id:"other",category:"B",kind:"budget"},memo];
@@ -315,6 +315,12 @@ import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatc
   assert.deepEqual(paymentBooks(books,"cash","2026-01-01"),[plain]);
   assert.deepEqual(paymentBooks(books,"bank","2026-01-01"),[plain,bank]);
   assert.deepEqual(paymentBooks(books,"bank","2025-12-31"),[]);
+  const earlier={...bank,opening_date:"2025-12-01"};
+  assert.equal(firstPaymentDay([...books,earlier],"bank"),"2025-12-01");
+  assert.equal(firstPaymentDay([earlier,...books],"cash"),"2026-01-01");
+  assert.equal(firstPaymentDay([bank],"cash"),"");
+  assert.equal(firstPaymentDay([],"bank"),"");
+  console.log("PASS earliest eligible payment date respects method, missing books and unsorted rows");
   const sale={kind:"sale",payment_plan:{method:"cash",book:"a"},remaining:3300,state:"posted"};
   assert.equal(plannedTrade(sale),true);
   assert.equal(plannedTrade({...sale,kind:"purchase",payment_plan:{method:"bank",book:"b"}}),true);
