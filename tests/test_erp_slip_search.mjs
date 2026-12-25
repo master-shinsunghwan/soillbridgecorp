@@ -264,6 +264,17 @@ import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmou
   }
   console.log("PASS bulk item selection caps new rows at ten and preserves partial manual input");
 }
+import {adjustedUnitPrice} from "../static/erp/ledger.js";
+{
+  assert.deepEqual(adjustedUnitPrice("100+5","10"),{result:116,base:105});
+  assert.equal(adjustedUnitPrice("105","10","subtract").result,95);
+  assert.equal(adjustedUnitPrice("5000","0.01").result,5001);
+  assert.equal(adjustedUnitPrice("10000","99.99","subtract").result,1);
+  assert.equal(adjustedUnitPrice("1","99.99","subtract").result,undefined);
+  assert.ok(adjustedUnitPrice("999999999999","1").error);
+  assert.ok(adjustedUnitPrice("1/2","50").error);
+  for(const rate of ["100","10.001","-1","1e1","1."])assert.ok(adjustedUnitPrice("100",rate).error);
+}
 {
   const amount=value=>calculatorAmount(value).result;
   for(const key of ["Enter","="]){

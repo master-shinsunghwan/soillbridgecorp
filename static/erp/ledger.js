@@ -2686,6 +2686,20 @@ export function calculatorKey(e,value){
   return e.key==="Enter"&&/^\d+$/.test(value)?"apply":"equals";
 }
 
+export function adjustedUnitPrice(expression,percent="",direction="add"){
+  const amount=calculatorAmount(expression);
+  if(!percent||amount.error)return amount;
+  if(!/^\d{1,2}(?:\.\d{1,2})?$/.test(percent)||!["add","subtract"].includes(direction)){
+    return {error:"조정률은 0부터 99.99까지 소수 둘째 자리 이내로 입력하세요."};
+  }
+  const [whole,fraction=""]=percent.split(".");
+  const points=BigInt(whole+fraction.padEnd(2,"0"));
+  const factor=direction==="add"?10000n+points:10000n-points;
+  const result=(BigInt(amount.result)*factor+5000n)/10000n;
+  if(result<1n||result>=1000000000000n)return {error:"조정 단가는 1원 이상 1조원 미만이어야 합니다."};
+  return {result:Number(result),base:amount.result};
+}
+
 function openPriceCalculator(form){
   const f=form.elements,price=f.price;
   if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
@@ -2695,9 +2709,14 @@ function openPriceCalculator(form){
   modal.className="ledgerPicker";
   modal.setAttribute("aria-labelledby","calculatorTitle");
   const title=f.qty?"단가":"금액";
+  const adjust=f.qty&&["sale","purchase"].includes(f.kind?.value);
   modal.innerHTML=`<h2 id="calculatorTitle">${title} 계산기</h2>
     <form><div class="calcBody">
       <input type="text" name="expression" aria-label="계산식" maxlength="96" inputmode="none" autocomplete="off" spellcheck="false">
+      ${adjust?`<label>단가 조정 (%) · 선택
+        <select name="direction" aria-label="단가 조정 방향"><option value="add">할증 (+)</option><option value="subtract">할인 (−)</option></select>
+        <input type="text" name="percent" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="단가 조정률 (%)">
+      </label><small>원 단위 반올림 · 이번 단가만 적용</small>`:""}
       <p role="status"></p>
       <div class="calcKeys">${["7","8","9","÷","4","5","6","×","1","2","3","−","0","00","000","+"].map(key=>
         '<button type="button" data-key="'+key+'">'+key+'</button>').join("")}
@@ -2711,16 +2730,33 @@ function openPriceCalculator(form){
   const output=modal.querySelector("[role=status]"),apply=modal.querySelector("[type=submit]");
   const initial=price.value;
   input.value=initial;
+  const {percent,direction}=editor.elements;
+  const calculate=()=>adjustedUnitPrice(input.value,percent?.value,direction?.value);
   let preview="";
   function display(){
     preview="";
-    const {result,error}=calculatorAmount(input.value);
+    const {result,error,base}=calculate();
     apply.disabled=!result;
-    output.textContent=!input.value?"계산할 금액을 입력하세요.":error||money(result)+"원";
+    output.textContent=!input.value?"계산할 금액을 입력하세요.":error||(base?money(base)+"원 → ":"")+money(result)+"원";
     output.classList.toggle("calcError",!!input.value&&!!error);
   }
   input.oninput=display;
+  if(adjust){
+    percent.oninput=direction.onchange=display;
+    percent.onkeydown=e=>{
+      if(e.key==="Enter"&&!e.isComposing){e.preventDefault();equals();}
+    };
+  }
   function equals(){
+    if(percent?.value){
+      const {result}=calculate();
+      if(!result)return display();
+      if(preview===input.value)return editor.requestSubmit(apply);
+      display();
+      preview=input.value;
+      output.textContent+=" · 한 번 더 누르면 적용";
+      return;
+    }
     const {result}=calculatorAmount(input.value);
     if(!result){display();input.focus();return;}
     if(preview===input.value&&preview===String(result))return editor.requestSubmit(apply);
@@ -2734,7 +2770,10 @@ function openPriceCalculator(form){
   function append(key){
     if(key==="equals")return equals();
     let start=input.selectionStart,end=input.selectionEnd;
-    if(key==="clear")input.value="";
+    if(key==="clear"){
+      input.value="";
+      if(adjust){percent.value="";direction.value="add";}
+    }
     else if(key==="back"){
       if(start===end)start=Math.max(0,start-1);
       input.setRangeText("",start,end,"end");
@@ -2745,7 +2784,7 @@ function openPriceCalculator(form){
     input.focus();display();
   }
   input.onkeydown=e=>{
-    const action=calculatorKey(e,input.value);
+    const action=calculatorKey(e,percent?.value?"":input.value);
     if(action){
       e.preventDefault();
       if(action==="equals")equals();
@@ -2768,7 +2807,7 @@ function openPriceCalculator(form){
   modal.oncancel=e=>{e.preventDefault();closeCalculator();};
   editor.onsubmit=e=>{
     e.preventDefault();
-    const {result}=calculatorAmount(input.value);
+    const {result}=calculate();
     if(!result||!price.isConnected||price.disabled||price.readOnly||price.value!==initial)return;
     price.value=String(result);
     price.dispatchEvent(new Event("input",{bubbles:true}));
