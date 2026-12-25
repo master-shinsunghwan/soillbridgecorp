@@ -1,6 +1,6 @@
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction} from "./ledger.js";
-import {menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
+import {menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
@@ -1967,14 +1967,14 @@ $("home").onclick=()=>{
 };
 $("reload").onclick=()=>refresh();
 $("list").onscroll=()=>{if(view()&&!inFinance())view().scroll=$("list").scrollTop;};
-$("search").oninput=e=>{
+bindSearchInput($("search"),e=>{
   if(!view())return;
   view().exactStock=null;
   if(active!=="moves"||!$("movePartner"))view().moveParty="";
   view().query=e.target.value;
   view().scroll=0;
   draw();
-};
+});
 function filterWarehouse(w){
   if(!view())return;
   if(active==="parties"||inFinance()||active==="journal")go("stock");

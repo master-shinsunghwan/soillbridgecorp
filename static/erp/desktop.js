@@ -134,7 +134,7 @@ export function menus(labels, navigate, refresh) {
     if(e.key==="Escape"){bar.querySelector("details[open] summary")?.focus();close();}
   });
   $("treeReload").onclick=()=>{ $("treeSearch").value=""; filterTree(); refresh(); };
-  $("treeSearch").oninput=filterTree;
+  bindSearchInput($("treeSearch"),filterTree);
   if(labels.ledger&&!$("treeFindBook")){
     const find=document.createElement("button");
     find.id="treeFindBook";
@@ -492,9 +492,20 @@ export function columnRow(headings, filters={}, order=null){
     return `<th><input type="search" data-column="${i}" aria-label="${title} 검색" placeholder="${title} 검색" value="${esc(filters[i])}"></th>`;
   }).join("")+"</tr>";
 }
+// A shared list is rebound when tabs change. Ignore incomplete IME syllables:
+// a transient empty result would otherwise discard the user's checked rows.
+const searchHandlers=new WeakMap();
+function applySearch(event){
+  if(!event.isComposing)searchHandlers.get(event.currentTarget)(event);
+}
+export function bindSearchInput(target,handler){
+  searchHandlers.set(target,handler);
+  target.addEventListener("input",applySearch);
+  target.addEventListener("compositionend",applySearch);
+}
 export function bindColumns(container,state,draw){
-  container.oninput=e=>{
-    if(e.target.dataset.column===undefined||e.isComposing)return;
+  bindSearchInput(container,e=>{
+    if(e.target.dataset.column===undefined)return;
     const input=e.target, col=input.dataset.column;
     (state.filters??={})[col]=input.value;
     const pos=input.selectionStart, left=container.scrollLeft;
@@ -504,10 +515,7 @@ export function bindColumns(container,state,draw){
     next?.focus({preventScroll:true});
     next?.setSelectionRange(pos,pos);
     container.scrollLeft=left;
-  };
-  container.oncompositionend=e=>{
-    if(e.target.dataset.column!==undefined)e.target.dispatchEvent(new Event("input",{bubbles:true}));
-  };
+  });
 }
 
 export function setPeriod(state,period){
@@ -3626,7 +3634,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     display();
     list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
   };
-  $("daySearch").oninput=e=>{v.query=e.target.value;display();};
+  bindSearchInput($("daySearch"),e=>{v.query=e.target.value;display();});
   $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
   $("dayPick").oncontextmenu=event=>{
     const party=$("dayItems").querySelector("[data-party-info]");

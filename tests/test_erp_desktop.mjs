@@ -1,5 +1,21 @@
 import assert from "node:assert/strict";
-import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep} from "../static/erp/desktop.js";
+import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep,bindSearchInput} from "../static/erp/desktop.js";
+
+{
+  const field=new EventTarget(),applied=[];
+  bindSearchInput(field,()=>applied.push("old tab"));
+  bindSearchInput(field,event=>applied.push(event.target.value));
+  field.value="검ㅅ";
+  field.dispatchEvent(Object.assign(new Event("input"),{isComposing:true}));
+  assert.deepEqual(applied,[]);
+  field.value="검색";
+  field.dispatchEvent(new Event("compositionend"));
+  assert.deepEqual(applied,["검색"]);
+  field.value="";
+  field.dispatchEvent(new Event("input"));
+  assert.deepEqual(applied,["검색",""]);
+  console.log("PASS Korean search uses complete input and only the most recently bound list");
+}
 
 {
   const shortcut={key:"ㅇ",code:"KeyD",ctrlKey:true,altKey:true};

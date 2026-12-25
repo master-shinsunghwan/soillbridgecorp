@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {journalRowStep} from "./desktop.js";
+import {bindSearchInput,journalRowStep} from "./desktop.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
@@ -4204,8 +4204,7 @@ function discardedResults(body,items,more){
       if(field!==input&&Number(select.value)===i)input.value=value;
       draw();
     };
-    field.oninput=e=>{if(!e.isComposing)apply();};
-    field.addEventListener("compositionend",apply);
+    bindSearchInput(field,apply);
   }
   fields.forEach((field,i)=>{
     field.maxLength=80;
@@ -5224,7 +5223,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       listing();
     });
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};listing();};
-    $("finSearch").oninput=e=>{view.query=e.target.value;listing();};
+    bindSearchInput($("finSearch"),e=>{view.query=e.target.value;listing();});
     $("finLines").onclick=()=>{
       view.itemView=!view.itemView;
       listing();
