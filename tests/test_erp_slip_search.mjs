@@ -630,7 +630,7 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
 import {activeClosingPeriods} from "../static/erp/closing.js";
-import {tradeDateReview,reversalArchiveReview,nextDraftFocus} from "../static/erp/ledger.js";
+import {closedDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus} from "../static/erp/ledger.js";
 {
   const draft={op:"draft"},repeat={checked:false,hasAttribute:()=>false};
   const quick={...repeat,checked:true,hasAttribute:key=>key==="data-quick-repeat"};
@@ -660,6 +660,16 @@ import {tradeDateReview,reversalArchiveReview,nextDraftFocus} from "../static/er
   assert.match(review("sale_return",range.start,range.end,false).warning,/원거래와 회수/);
   assert.match(review("sale",range.start,range.end,false).warning,/출고일/);
   assert.equal(review("sale","2026-03-01").warning,"");
+  const today="2026-03-01",closedToday={...range,start:today,end:today};
+  assert.equal(closedDateChoice([range],"S","sale",range.end,today).value,today);
+  assert.equal(closedDateChoice([range,closedToday],"S","sale",range.end,today),null);
+  assert.equal(closedDateChoice([closedToday],"S","sale",range.start,today),null);
+  assert.equal(closedDateChoice([],"S","sale",range.start,today),undefined);
+  assert.equal(closedDateChoice([range],"S","sale",range.start,range.start),null);
+  assert.equal(closedDateChoice([range],"S","sale_return",range.start,today),undefined);
+  assert.equal(closedDateChoice([range],"S","purchase",range.start,today),undefined);
+  assert.equal(closedDateChoice([range],"B","sale",range.start,today),undefined);
+  console.log("PASS closed manual trade suggests today only for the same party and side when today is open");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
 import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact} from "../static/erp/ledger.js";

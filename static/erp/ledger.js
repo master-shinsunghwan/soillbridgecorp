@@ -380,6 +380,15 @@ export function closedTradePeriod(periods,party,kind,day){
   if(!party||!trades.includes(side)||!tradeWeekday(day))return;
   return periods?.find(p=>p.party===party&&p.side===side&&p.start<=day&&day<=p.end);
 }
+export function closedDateChoice(periods,party,kind,day,today){
+  if(!trades.includes(kind))return;
+  // null suppresses even a carried date shortcut. undefined keeps the normal date hint.
+  if(!tradeWeekday(today)||closedTradePeriod(periods,party,kind,today))return null;
+  if(!closedTradePeriod(periods,party,kind,day))return;
+  if(day>=today)return null;
+  return {text:"마감된 거래일입니다. 실제 거래일이 오늘인 경우에만 변경하세요.",label:"오늘로 변경",value:today};
+}
+
 export function tradeDateReview(periods,party,kind,day,min,reversal=false){
   if(min&&tradeWeekday(day)&&day<min){
     const label=reversal?"취소일은 원전표 거래일 ":kind?.endsWith("_return")?
@@ -6444,7 +6453,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     dialog.showModal();
     form.elements.book.focus();
   }
-  function bindPeriodCheck(reversal=null){
+  function bindPeriodCheck(reversal=null,refreshDateChoice=null){
     const periodHint=form.querySelector("[data-closed-period]");
     if(!periodHint)return null;
     const f=form.elements;
@@ -6473,6 +6482,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(!dialog.open||!form.contains(periodHint)||writing)return;
         db.finance.closedPeriods=activeClosingPeriods(records);
         updatePeriod();
+        refreshDateChoice?.();
         status.textContent=reviewPeriod.hidden?"":"마감 상태가 유지되고 있습니다.";
         if(document.activeElement===document.body||document.activeElement===reviewPeriod)date.focus();
       }catch(err){
@@ -6690,7 +6700,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const dateInput=direct||quickPayment?
         '<div class="slipDateEntry"><button type="button" data-date-digits aria-label="거래일 숫자 입력" aria-haspopup="dialog" title="거래일 숫자 입력">숫자</button>'+date+'</div>':date;
       html=dateInput+(bookFirst?"":kindField);
-      if(shipment||recoveries.length||journalDay||lastDay)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
+      if(shipment||recoveries.length||journalDay||lastDay||direct&&!connected&&!needsBook)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
         periodReviewFields;
       if(connected){
@@ -7058,6 +7068,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const dateHint=form.querySelector(".movementDate");
     const dateChoice=()=>{
       const f=form.elements;
+      if(direct&&!connected&&!needsBook){
+        const choice=closedDateChoice(db.finance.closedPeriods,f.party.value,f.kind.value,f.date.value,kstDate());
+        if(choice!==undefined)return choice;
+      }
       if(lastDay)return carried&&f.date.value===lastDay?
         {text:"이 장부의 직전 입력일입니다.",label:"오늘로 변경",value:kstDate()}:null;
       if(journalDay)return f.date.value===journalDay?
@@ -7068,12 +7082,21 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(dateHint)dateHint.querySelector("button").onclick=()=>{
       const choice=dateChoice();
       if(writing||!choice?.value)return;
-      if(journalDay||lastDay)form.elements.date.max=choice.value;
+      if(journalDay||lastDay||direct&&!connected)form.elements.date.max=choice.value;
       form.elements.date.value=choice.value;
       form.oninput();
       form.elements.date.focus();
     };
-    const updatePeriod=bindPeriodCheck(op==="reverse"?r:null);
+    const refreshDateChoice=()=>{
+      if(!dateHint)return;
+      const choice=dateChoice();
+      dateHint.hidden=!choice;
+      const info=dateHint.querySelector("small"),change=dateHint.querySelector("button");
+      if(info.textContent!==(choice?.text||""))info.textContent=choice?.text||"";
+      change.hidden=!choice?.value;
+      change.textContent=choice?.label||"";
+    };
+    const updatePeriod=bindPeriodCheck(op==="reverse"?r:null,refreshDateChoice);
     const cashDateHint=form.querySelector("[data-cash-date]");
     const partyHint=form.querySelector("[data-entry-party]");
     const balanceHint=form.querySelector("[data-slip-balance]");
@@ -7124,14 +7147,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       const day=tradeWeekday(form.elements.date.value);
       if(weekday.textContent!==day)weekday.textContent=day;
-      if(dateHint){
-        const choice=dateChoice();
-        dateHint.hidden=!choice;
-        const info=dateHint.querySelector("small"),change=dateHint.querySelector("button");
-        if(info.textContent!==(choice?.text||""))info.textContent=choice?.text||"";
-        change.hidden=!choice?.value;
-        change.textContent=choice?.label||"";
-      }
+      refreshDateChoice();
       if(cashDateHint){
         const f=form.elements;
         const book=books.find(b=>b.id===f.book.value);
