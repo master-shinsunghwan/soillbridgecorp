@@ -1348,7 +1348,15 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   assert.equal(dueTotal([big,big]),0);
   console.log("PASS compare all item amounts and taxes in won without matching partially entered lines");
 }
-import {recoveryRemainder} from "../static/erp/ledger.js";
+import {recoveryRemainder,recoverySummary} from "../static/erp/ledger.js";
+{
+  const rows=[{free:2},{free:5}];
+  assert.match(recoverySummary(rows,10),/회수 2건 · 반입 가능 합계 7 · 한 번에 최대 5/);
+  assert.match(recoverySummary(rows,3),/합계 3 · 한 번에 최대 3/);
+  assert.equal(recoverySummary([],2),"");
+  assert.equal(recoverySummary(rows,0),"");
+  console.log("PASS original picker separates all returns from one recovery limit");
+}
 {
   const rows=[{action_id:"first",free:3},{action_id:"last",free:3}];
   assert.match(recoveryRemainder(rows,"last",6,"2"),/선택 회수 2\/2 잔여 1 · 원매출 잔여 4$/);

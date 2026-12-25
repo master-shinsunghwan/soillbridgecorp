@@ -428,6 +428,18 @@ export function returnTaxIssue(original,used,quantity,tax){
   return null;
 }
 
+export function recoverySummary(rows,remaining){
+  if(!rows.length||!Number.isSafeInteger(remaining)||remaining<=0)return "";
+  let total=0,largest=0;
+  for(const {free} of rows){
+    if(!Number.isSafeInteger(free)||free<=0)return "";
+    total+=free;
+    largest=Math.max(largest,free);
+  }
+  return "회수 "+money(rows.length)+"건 · 반입 가능 합계 "+money(Math.min(remaining,total))+
+    " · 한 번에 최대 "+money(Math.min(remaining,largest))+(rows.length>1?" · 회수 건별로 입력하세요.":"");
+}
+
 export function recoveryRemainder(rows,id,remaining,quantity){
   const index=rows.findIndex(row=>row.action_id===id);
   if(index<0||!/^\d{1,8}$/.test(quantity)||Number(quantity)<1)return "";
@@ -7817,6 +7829,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         amounts.textContent=["원단가 "+money(current.price)+"원","공급가액 "+money(current.gross-current.tax)+"원",
           "세액 "+money(current.tax)+"원","원전표 합계 "+money(current.gross)+"원"].join(" · ");
         info.append(amounts);
+        if(current.movement_id){
+          const text=recoverySummary(recovery().choices(current.movement_id),returnRoom(current));
+          if(text){
+            const summary=document.createElement("span");
+            summary.className="originalAmounts";
+            summary.dataset.recoverySummary="";
+            summary.textContent=text;
+            info.append(summary);
+          }
+        }
         const balance=returnBalanceText(current,returned.get(current.id));
         if(balance){
           const remaining=document.createElement("span");
