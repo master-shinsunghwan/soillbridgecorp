@@ -198,6 +198,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
+import {changedTaxBasis} from "../static/erp/ledger.js";
 import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion} from "../static/erp/ledger.js";
 {
   const memo={id:"revision",category:"M",kind:"memo",name:"일반"};
@@ -290,6 +291,13 @@ import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmou
 }
 {
   assert.deepEqual(manualAmounts("3","","3300",""),{price:1000,supply:3000,tax:300,gross:3300});
+  const taxBasis={qty:"3",price:"1000",tax:"300"};
+  assert.equal(changedTaxBasis({...taxBasis,taxBasis}),false);
+  assert.equal(changedTaxBasis({...taxBasis,taxBasis,qty:"4"}),true);
+  assert.equal(changedTaxBasis({...taxBasis,taxBasis,price:"1100"}),true);
+  assert.equal(changedTaxBasis({...taxBasis,taxBasis,qty:"4",tax:"0"}),false);
+  assert.equal(changedTaxBasis({...taxBasis,price:"1100"}),false);
+  console.log("PASS manual tax review compares only the explicitly calculated line and preserves manual changes");
   assert.deepEqual(manualAmounts("1","0","1000",""),{price:909,supply:909,tax:91,gross:1000});
   assert.deepEqual(manualAmounts("1","","6",""),{price:5,supply:5,tax:1,gross:6});
   assert.deepEqual(manualAmounts("3","335","","round"),{price:335,supply:1005,tax:101,gross:1106});
