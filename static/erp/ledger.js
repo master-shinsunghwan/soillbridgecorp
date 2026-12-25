@@ -6512,14 +6512,14 @@ export function previousDraftReview(entries,entry){
     ${lines.map((line,i)=>reviewHistoryLink(line,voucher?(i+1)+"번째 품목 이력":"직전 전표 이력")).join("")}
   </details>${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden>직전 초안과 거래일·장부·구분·금액·적요가 같습니다. 별도 거래인지 확인하세요.</p>':""}`;
 }
-export function nextDraftFocus(data,repeat,shortcut){
+export function nextDraftFocus(data,repeat,shortcut,automatic=data.autoReference){
   if(data.op!=="draft"||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
   if(data.extraItems&&(!data.oneVoucher||!shortcut||!repeat.hasAttribute("data-repeat-voucher")))return;
   if(repeat.hasAttribute("data-quick-repeat"))return "date";
-  if(data.autoReference)return trades.includes(data.kind)?"sku":"price";
+  if(automatic)return trades.includes(data.kind)?"sku":"price";
   return "reference";
 }
-function bindAutomaticReference(form,actor){
+function bindAutomaticReference(form,actor,continued){
   const option=form.querySelector("[data-auto-reference]");
   if(!option)return;
   const input=form.elements.reference,key="erp.autoReference."+actor;
@@ -6527,7 +6527,8 @@ function bindAutomaticReference(form,actor){
     input.required=!option.checked;
     input.placeholder=option.checked?"저장 시 자동 부여":"직접 입력";
   };
-  try{option.checked=localStorage.getItem(key)==="1";}catch{}
+  if(continued!==undefined)option.checked=continued;
+  else try{option.checked=localStorage.getItem(key)==="1";}catch{}
   update();
   option.onchange=()=>{
     update();
@@ -7967,7 +7968,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function open(op,shipment,source,favorite=null,recoveryId=null) {
     return openForm(op,{shipment,source,favorite,recoveryId});
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,recoveryId,fromMoves,quickDay,fastEntry,statementCopy=false,previousDraft}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,recoveryId,fromMoves,quickDay,fastEntry,statementCopy=false,previousDraft,continuedAuto}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -8449,7 +8450,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"),manual&&op==="add");
-    if(direct)bindAutomaticReference(form,db.actor);
+    if(direct)bindAutomaticReference(form,db.actor,continuedAuto);
     const digits=form.querySelector("[data-date-digits]");
     if(digits){
       const f=form.elements;
@@ -9294,7 +9295,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       data[k]=Number(data[k]);
     }
     const repeat=form.querySelector("[data-continue-entry]");
-    const nextFocus=nextDraftFocus(data,repeat,shortcutContinue);
+    // A typed reference overrides automatic numbering for this slip only.
+    const continuedAuto=form.querySelector("[data-auto-reference]")?.checked;
+    const nextFocus=nextDraftFocus(data,repeat,shortcutContinue,continuedAuto);
     const savedView=view;
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
@@ -9332,7 +9335,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(nextFocus&&refreshed&&view===savedView&&canWrite()&&area.getClientRects().length&&
           !document.querySelector("dialog[open]")&&entries.get(data.request)?.state==="draft"&&
           view.scope===(isCash()?data.book:data.party)){
-        openForm(data.kind,{quickDay:nextFocus==="date"?data.date:undefined,previousDraft:entries.get(data.request)});
+        openForm(data.kind,{quickDay:nextFocus==="date"?data.date:undefined,previousDraft:entries.get(data.request),continuedAuto});
         const again=form.querySelector("[data-continue-entry]");
         if(dialog.open&&again){
           again.checked=true;

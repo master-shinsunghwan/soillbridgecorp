@@ -940,6 +940,13 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   assert.equal(nextDraftFocus(draft,repeat,true),"reference");
   assert.equal(nextDraftFocus({...draft,kind:"sale",autoReference:true},repeat,true),"sku");
   assert.equal(nextDraftFocus({...draft,kind:"expense",autoReference:true},repeat,true),"price");
+  for(const kind of ["income","expense","sale","purchase"]){
+    const once={...draft,kind,reference:"CUSTOM"};
+    assert.equal(nextDraftFocus(once,repeat,true,true),["income","expense"].includes(kind)?"price":"sku");
+    assert.equal(nextDraftFocus(once,repeat,true,false),"reference");
+    assert.equal(nextDraftFocus(once,quick,true,true),"date");
+  }
+  console.log("PASS one typed reference preserves automatic focus on the next full or quick slip");
   assert.equal(nextDraftFocus({...draft,kind:"purchase",autoReference:true},quick,true),"date");
   assert.equal(nextDraftFocus(draft,quick,null),"date");
   assert.equal(nextDraftFocus(draft,quick,false),undefined);
