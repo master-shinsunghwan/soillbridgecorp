@@ -255,6 +255,33 @@ export function voucherReview(db,orders){
   });
 }
 
+// Validate all siblings before applying a SKU or text filter. A partial
+// shipment can leave loose pieces, so only full sets can ship or return.
+function saleSetQuantities(orders,partyId,stocks,skus){
+  const groups=new Map(),quantities=new Map();
+  for(const row of orders){
+    if(!row.component_id||row.party_id!==partyId)continue;
+    if(!groups.has(row.component_id))groups.set(row.component_id,[]);
+    groups.get(row.component_id).push(row);
+  }
+  for(const rows of groups.values()){
+    const first=rows[0],parent=stocks.get(first.component_parent);
+    if(!parent||!skus.has(parent.code)||!first.component_line||
+      new Set(rows.map(r=>r.stock_id)).size!==rows.length||
+      rows.some(r=>r.component_count!==rows.length||r.component_parent!==parent.id||r.stock_id===parent.id||
+        r.component_line!==first.component_line||r.balju_order!==first.balju_order||
+        stocks.get(r.stock_id)?.warehouse!==parent.warehouse||!skus.has(stocks.get(r.stock_id)?.code)||
+        ![r.quantity,r.shipped,r.remaining,r.returned].every(n=>Number.isSafeInteger(n)&&n>=0)||
+        r.returned>r.shipped||r.shipped+r.remaining>r.quantity))continue;
+    const plan=setBalance(rows,first);
+    if(!plan||plan.parts.some(p=>p.row.component_per!==p.per))continue;
+    for(const {row,per} of plan.parts){
+      quantities.set(row,{per,lots:first.component_lots,open:plan.open,back:plan.back});
+    }
+  }
+  return quantities;
+}
+
 // The manual sale dialog is scoped by party ID. Order numbers and names
 // are search keys only. Only an unallocated, ordinary local shipment can
 // replace an empty input. Imported orders and kit components stay read-only.
@@ -265,6 +292,7 @@ export function saleOrderRows(db,partyId,skuId=""){
   if(!party||party.trade_side==="purchase")return [];
   const skus=new Map(db.finance.products.map(p=>[p.code,p]));
   const stocks=new Map(db.stock.map(s=>[s.id,s]));
+  const quantities=saleSetQuantities(db.orders,partyId,stocks,skus);
   // One feed line may have zero, one or several shipments. Its total
   // belongs to the order line and must not be repeated per shipment.
   const items=new Map(),imports=new Map();
@@ -277,13 +305,16 @@ export function saleOrderRows(db,partyId,skuId=""){
   for(const order of db.orders){
     if(order.party_id!==partyId)continue;
     const stock=stocks.get(order.stock_id),sku=skus.get(stock?.code);
-    if(!sku||!stock||skuId&&sku.id!==skuId)continue;
-    const parent=stocks.get(order.component_parent);
-    const imported=order.component_line||order.component_id?[]:(imports.get(order.line_ref)||[]).filter(e=>
+    if(!sku||!stock)continue;
+    const isSet=!!(order.component_id||order.component_line||order.component_parent);
+    const composition=isSet?quantities.get(order)||null:undefined;
+    const parent=composition?stocks.get(order.component_parent):undefined;
+    if(skuId&&sku.id!==skuId&&skus.get(parent?.code)?.id!==skuId)continue;
+    const imported=isSet?[]:(imports.get(order.line_ref)||[]).filter(e=>
       e.balju_order===order.balju_order&&e.sku_id===sku.id);
     const search=[order.line_ref,order.component_line,order.balju_order,stock.warehouse,
       sku.code,sku.name,parent?.code,parent?.name,order.ship_by,...imported.map(e=>e.reference)];
-    items.set(order.id,{order,stock,sku,parent,imported,events:[],search});
+    items.set(order.id,{order,stock,sku,parent,composition,imported,events:[],search});
   }
   const orders=[...items.values()].map(r=>r.order);
   const events=orders.length?voucherReview(db,orders):[];
@@ -295,7 +326,7 @@ export function saleOrderRows(db,partyId,skuId=""){
     const bills=linked.filter(e=>e.party_id===partyId&&e.sku_id===item.sku.id&&
       e.kind===(move.operation==="ship"?"sale":"sale_return"));
     const loadable=status==="sale"&&move.operation==="ship"&&!!move.action_id&&free===move.quantity&&
-      move.quantity>0&&!order.component_id&&!order.component_line&&!order.balju_order&&!order.returned&&
+      move.quantity>0&&item.composition===undefined&&!order.balju_order&&!order.returned&&
       db.permissions.includes("erp_finance_write");
     item.events.push({move,status,bills,loadable});
     item.search.push(move.moved_on,...bills.map(e=>e.reference));

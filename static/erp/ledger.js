@@ -4293,6 +4293,14 @@ function saleOrderLookup(db,api,context,openShipment){
       add(article,"small",[stock.warehouse,"수주일 "+historyTime(order.created_at).slice(0,10),
         order.ship_by&&"요망일 "+order.ship_by,order.balju_order&&"발주모아 "+order.balju_order,
         order.component_line&&"세트 "+order.component_line,parent?.name].filter(Boolean).join(" · "));
+      if(item.composition){
+        const {per,lots,open,back}=item.composition;
+        const part=add(article,"p","세트당 "+money(per)+sku.unit+" × 최초 "+money(lots)+"세트 = "+money(order.quantity)+sku.unit);
+        part.className="orderComponent";
+        add(part,"small","세트 전체 기준 · 출고 가능 "+money(open)+"세트 · 반품 가능 "+money(back)+"세트");
+      }else if(item.composition===null){
+        add(article,"p","주문 당시 세트 구성을 확인하세요.").className="componentWarning";
+      }
       add(article,"p",["주문 "+money(order.quantity)+sku.unit,"출고 "+money(order.shipped),
         "미출고 "+money(order.remaining),"취소 "+money(canceled),"회수 "+money(order.returned)].join("　"));
       if(item.imported.length){

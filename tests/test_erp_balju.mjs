@@ -131,6 +131,36 @@ import {saleOrderRows} from "../static/erp/stock.js";
   assert.ok(rows({},[entry]).search.includes("S-1"));
   console.log("PASS manual sale lookup separates party and product identities, untouched shipments, drafts, recoveries and kit/import references");
 }
+{
+  const base={component_id:"set",component_line:"UID",component_lots:3,component_parent:"kit",
+    component_count:2,balju_order:"SO",party_id:"S1"};
+  const pan={...base,id:"o1",line_ref:"UID",stock_id:"pan",component_per:3,quantity:9,shipped:6,remaining:2,returned:3};
+  const lid={...base,id:"o2",line_ref:"UID#2",stock_id:"lid",component_per:1,quantity:3,shipped:2,remaining:1,returned:1};
+  const stock=["pan","lid","kit"].map(id=>({id,code:id.toUpperCase(),warehouse:"본창고"}));
+  const products=stock.map(s=>({id:s.code,code:s.code,name:s.code,unit:"개"}));
+  const db={permissions:["erp_view","erp_finance_view","erp_finance_write"],stock,
+    parties:[{id:"S1",trade_side:"sale"},{id:"other",trade_side:"sale"}],
+    finance:{products,entries:[]},orders:[lid,pan],componentRecipes:{kit:{parts:[{stock:"pan",qty:9}]}},
+    fulfilment:[{operation:"ship",action_id:"act",reservation_id:"o1",quantity:6,sku_id:"PAN",
+      moved_on:"2026-12-01",line_ref:"UID",party_id:"S1"}]};
+  const select=(orders,sku="")=>saleOrderRows({...db,orders},"S1",sku);
+  assert.deepEqual(select([lid,pan],"KIT").map(r=>r.sku.code),["LID","PAN"]);
+  const [row]=select([lid,pan],"PAN");
+  assert.deepEqual(row.composition,{per:3,lots:3,open:0,back:1});
+  assert.equal(row.events[0].loadable,false);
+  assert.equal(select([lid,pan],"LID")[0].composition.per,1);
+  for(const changed of [{remaining:-1},{returned:3},{shipped:3},{component_count:3},{component_lots:2},
+      {component_parent:"pan"},{component_per:4},{component_line:"other"},{balju_order:"SO2"},
+      {party_id:"other"},{component_id:"other"},{component_per:null},{stock_id:"pan"}]){
+    const invalid=[pan,{...lid,...changed}];
+    assert.equal(select(invalid)[0].composition,null);
+    assert.equal(select(invalid,"KIT").length,0);
+    assert.equal(select(invalid)[0].events[0].loadable,false);
+  }
+  assert.equal(select([pan])[0].composition,null);
+  assert.equal(select([{...pan,component_lots:1,component_count:1,component_per:9}])[0].composition.per,9);
+  console.log("PASS kit composition uses the full verified order before SKU filtering and rejects inconsistent siblings");
+}
 
 {
   const orders=[{id:"one",line_ref:"A"},{id:"two",line_ref:"B",component_line:"set",balju_order:"SO",party_id:"seller",component_parent:"kit"}];

@@ -139,6 +139,32 @@ ORDER_ROWS_SQL = """
         """
 
 
+def verified_order_parts(rows, parts, party):
+    """Only show a breakdown when the complete original recipe matches its reservations."""
+    if not rows or not isinstance(parts, list) or len(parts) != len(rows):
+        return {}
+    first = rows[0]
+    lots, line = first["component_lots"], first["component_line"]
+    if type(lots) is not int or not 1 <= lots <= 99999999 or not line or not party:
+        return {}
+    by_stock = {str(r["stock_id"]): r for r in rows}
+    units = {}
+    for index, part in enumerate(parts, 1):
+        if not isinstance(part, dict):
+            return {}
+        stock, qty = part.get("stock"), part.get("qty")
+        if (not isinstance(stock, str) or stock not in by_stock or stock in units
+                or stock == first["component_parent"] or type(qty) is not int or not 1 <= qty <= 99999999):
+            return {}
+        row = by_stock[stock]
+        if (str(row["party_id"]) != party or row["quantity"] != qty * lots
+                or row["line_ref"] != (line if index == 1 else f"{line}#{index}")
+                or any(row[k] != first[k] for k in ("component_parent", "component_line", "component_lots", "balju_order"))):
+            return {}
+        units[stock] = qty
+    return units
+
+
 def order_rows(db, group=None):
     """Link to the original reservation, even after a recipe is changed or cleared."""
     rows = db.execute(ORDER_ROWS_SQL + """
@@ -153,6 +179,20 @@ def order_rows(db, group=None):
         version = hashlib.sha256(json.dumps(state).encode()).hexdigest()
         for r in parts:
             r["component_version"] = version
+    # One read for all sets in a snapshot. Fulfilment validates the recipe
+    # independently under lock and needs no display-only fields.
+    if group is None and groups:
+        originals = db.execute("""SELECT a.id,a.payload->>'party' AS party,recipe.payload->'parts' AS parts
+            FROM erp.action a JOIN erp.action recipe ON recipe.operation='component_recipe'
+                AND recipe.id::text=a.payload->>'version' AND recipe.payload->>'stock'=a.payload->>'stock'
+            WHERE a.operation='reserve_components' AND a.id=ANY(%s::uuid[])""", (list(groups),)).fetchall()
+        for original in originals:
+            rows_in_set = groups[original["id"]]
+            units = verified_order_parts(rows_in_set, original["parts"], original["party"])
+            if units:
+                for row in rows_in_set:
+                    row["component_per"] = units[str(row["stock_id"])]
+                    row["component_count"] = len(units)
     return rows
 
 

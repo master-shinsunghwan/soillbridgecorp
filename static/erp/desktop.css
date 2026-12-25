@@ -484,8 +484,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #saleOrderLookup article .orderTitle{border:0;padding-top:0;justify-content:space-between}
 #saleOrderLookup .orderTitle b{font-size:13px;color:var(--green)}
 #saleOrderLookup article p,#saleOrderLookup [data-choice] p{padding:6px 0}
+#saleOrderLookup article .orderComponent{margin:6px 0 0;padding:6px 10px;border-left:3px solid var(--green);background:var(--selected);color:var(--green);font-weight:500}
+#saleOrderLookup .orderComponent small{display:block;font-weight:400}
+#saleOrderLookup .componentWarning{color:var(--clay);font-weight:500}
 #saleOrderLookup article span{margin-right:auto;font-size:14px}
-#saleOrderLookup small{font-size:13px;color:var(--muted);line-height:1.5}
+#saleOrderLookup small{font-size:13px;color:var(--muted);line-height:1.5;word-break:keep-all}
 #saleOrderLookup [data-ship]{color:var(--surface);background:var(--green)}
 #saleOrderLookup .selectShipment:has([aria-expanded=true]){background:var(--selected);box-shadow:inset 3px 0 var(--green);padding-inline:8px}
 @media (min-width:761px) and (hover:hover){

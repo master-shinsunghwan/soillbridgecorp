@@ -593,6 +593,20 @@ class Inventory(unittest.TestCase):
         with self.assertRaisesRegex(erp.Invalid,"미출고"):
             self.write("order_due",**dict(data,version=str(current()["due_version"]),shipBy="2029-09-12"))
 
+    def test_order_composition_is_all_or_nothing(self):
+        from workhub_stock import verified_order_parts
+        parts=[{"stock":"pan","qty":2},{"stock":"lid","qty":1}]
+        row=dict(component_line="UID",component_lots=3,component_parent="set",party_id="seller",
+                 balju_order="O1",stock_id="pan",quantity=6,line_ref="UID")
+        other=dict(row,stock_id="lid",quantity=3,line_ref="UID#2")
+        self.assertEqual(verified_order_parts([other,row],parts,"seller"),{"pan":2,"lid":1})
+        for changed in (dict(quantity=6),dict(stock_id="pan"),dict(party_id="buyer"),
+                        dict(component_lots=2),dict(line_ref="UID"),dict(balju_order="O2")):
+            self.assertFalse(verified_order_parts([row,dict(other,**changed)],parts,"seller"))
+        for rows,recipe in (([row],parts),([row,other],[]),([row,other],[*parts,parts[0]]),
+                            ([row,other],[parts[0],{"stock":"lid","qty":True}])):
+            self.assertFalse(verified_order_parts(rows,recipe,"seller"))
+
     def test_group_partial_fulfilment(self):
         self.write("party",code=self.code+"S",name="세트판매",tradeSide="sale")
         party = str(next(p["id"] for p in self.state()["parties"] if p["code"]==(self.code+"S").upper()))
@@ -609,6 +623,8 @@ class Inventory(unittest.TestCase):
         self.write("component_recipe",stock=parent,parts=[],version=version,clear=True)
         def rows():
             return {str(r["stock_id"]):r for r in self.state()["orders"] if str(r["component_id"])==group}
+        self.assertEqual({k:r["component_per"] for k,r in rows().items()},{self.stock:2,other:3})
+        self.assertEqual({r["component_count"] for r in rows().values()},{2})
         self.assertEqual([r["ship_by"] for r in rows().values()],["2027-01-13"]*2)
         edit = dict(order=str(rows()[other]["id"]),anchor=group,version="",shipBy="2027-01-14")
         with self.assertRaises(erp.Invalid):
@@ -650,6 +666,7 @@ class Inventory(unittest.TestCase):
             apply(original)
         apply(data("cancel"))
         apply(data("return"))
+        self.assertEqual({k:r["component_per"] for k,r in rows().items()},{self.stock:2,other:3})
         self.quantity(98,0,2,94)
         before = data("ship")
         self.write("ship",stock=other,order=str(rows()[other]["id"]),qty=1)
@@ -1216,6 +1233,7 @@ class Inventory(unittest.TestCase):
         snap = self.state()
         orders = [r for r in snap["orders"] if r["balju_order"]==kit["order"]]
         self.assertEqual({r["line_ref"]:r["quantity"] for r in orders},{self.code:3,self.code+"#2":9})
+        self.assertEqual({r["line_ref"]:r["component_per"] for r in orders},{self.code:1,self.code+"#2":3})
         self.assertEqual(next(r["reserved"] for r in snap["stock"] if str(r["id"])==parent),0)
         # A sale of the original set blocks a second bill even on a suffixed component.
         original = orders[0]
