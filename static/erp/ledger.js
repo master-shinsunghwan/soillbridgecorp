@@ -5268,6 +5268,8 @@ const missingItemParty="거래처를 먼저 선택하세요.";
 const manualItemLimit="한 번에 품목 10개까지 입력할 수 있습니다.";
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   let catalog;
+  // Index the loaded ledger once, not once per line on every keystroke.
+  let bySku;
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const display=$("manualLineDisplay");
   const find=$("findItem"),findTitle=find?.title;
@@ -5406,13 +5408,20 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     });
   };
   list.onclick=e=>{
-    const review=e.target.closest("button[data-review-tax-line]");
+    const review=e.target.closest("button[data-review-tax-line],button[data-review-source]");
     if(review){
       if(save.disabled)return;
       const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
       if(invalid){invalid.reportValidity();return;}
-      const index=Number(review.dataset.reviewTaxLine);
+      const source=review.hasAttribute("data-review-source");
+      const index=Number(source?review.dataset.reviewSource:review.dataset.reviewTaxLine);
       lines[current]=read();
+      if(source){
+        if(!lines[index])return;
+        if(index!==current)edit(index);
+        $("priceInfo")?.querySelector(".baljuWarning button")?.focus();
+        return;
+      }
       if(!lines[index]||!changedTaxBasis(lines[index]))return;
       if(index!==current)edit(index);
       f.tax.focus();
@@ -5468,7 +5477,19 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     let supply=0n,tax=0n,missing=0;
     const complete=[];
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
+    if(!bySku){
+      bySku=new Map();
+      for(const entry of db.finance.entries){
+        if(!entry.sku_id||!(entry.movement_id||entry.balju_line||entry.balju_link))continue;
+        if(!bySku.has(entry.sku_id))bySku.set(entry.sku_id,[]);
+        bySku.get(entry.sku_id).push(entry);
+      }
+    }
+    const collisions=[];
     const items=manualOrderRows(lines,catalog,taxFreeItems).map(({line:row,label:taxLabel,tax:lineTax},i)=>{
+      const scope={kind:f.kind.value,party_id:f.party.value,trade_date:f.date.value,sku_id:row.sku};
+      const match=matchingTradeSource(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax);
+      if(match)collisions.push(`<button type="button" data-review-source="${i}">${i+1}번 · ${esc(match.reference)}</button>`);
       const product=catalog.get(row.sku);
       const label=product?esc(product.code+" · "+product.name):"품목 선택";
       const unit=product?.unit?`<span data-line-unit> (${esc(product.unit)})</span>`:"";
@@ -5494,6 +5515,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       [`<button type="button" data-review-tax-line="${i}" aria-label="${i+1}번째 품목 세액 확인">${i+1}번</button>`]:[]);
     const issue=voucherConflict(lines,single.checked&&!missing);
     list.innerHTML=items+`<div class="manualSum" role="status">
+      ${collisions.length?`<div class="lineConflict">연결 전표와 조건이 같은 품목 ${collisions.length}건 · 번호를 눌러 기존 전표를 확인하세요.<br>${collisions.join(" ")}</div>`:""}
       ${missing?`<small class="lineConflict">미완성 ${missing}건 · 입력 완료분만 합산합니다.</small>`:""}
       ${reviews.length?`<div class="lineConflict">세액 재확인 ${reviews.length}건 · 수량이나 단가 변경 전의 세액입니다. 품목 번호를 누르면 세액 칸으로 이동합니다.<br>${reviews.join(" ")}</div>`:""}
       ${quantities?`<div class="manualQuantities"><span data-line-total>${esc(quantities.subtotal)} / </span>${esc(quantities.movement)}</div>`:""}
@@ -7970,7 +7992,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const savedView=view;
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
-    let followEntry=null;
+    let followEntry=null,failedLine=null;
     if(repeat)repeat.disabled=true;
     if(data.extraItems)$("moneyFields").inert=true;
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
@@ -8019,6 +8041,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
     }catch(err){
       $("moneyError").textContent=err.message;
+      const line=data.extraItems&&/^(\d+)번째 품목 · /.exec(err.message);
+      if(line&&Number(line[1])>=1&&Number(line[1])<=data.extraItems.length+1)
+        failedLine={index:Number(line[1])-1,message:err.message};
       if(err.changedEntry&&["post","discard","reverse"].includes(data.op))showChangedDecision(err);
     }
     finally{
@@ -8026,6 +8051,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(repeat)repeat.disabled=!!data.extraItems;
       writing=$("moneyClose").disabled=false;
       $("moneySubmit").disabled=$("moneySubmit").hidden;
+    }
+    if(failedLine&&batch&&dialog.open){
+      batch.edit(failedLine.index);
+      $("moneyError").textContent=failedLine.message;
     }
     if(followEntry&&!document.querySelector("dialog[open]"))openVoucherSettlement(followEntry,true);
   };
