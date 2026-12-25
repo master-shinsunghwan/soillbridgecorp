@@ -5759,10 +5759,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const label=r.trade_date+" · "+summary(r);
       return {option:[r.id,label],search:[label,r.reference,r.memo,String(r.free)]};
     });
-    showOriginals({op:"pickSettlement",kind,quickDay:day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info)=>{
+    showOriginals({op:"pickSettlement",kind,quickDay:day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
       const matches=ledgerMatcher(f.lookup.value,"contains");
       const options=candidates.filter(c=>matches(c.search)).map(c=>c.option);
-      f.original.innerHTML='<option value="">선택</option>'+opts(options,f.original.value);
+      f.original.innerHTML='<option value="">선택</option>'+opts(options,id);
       const current=rows.find(r=>r.id===f.original.value);
       info.textContent=current?summary(current):
         "배정 가능 "+options.length+"건 · 미확정 결제와 반품 초안 금액을 제외했습니다. 실제 이체는 없습니다.";
@@ -5789,18 +5789,18 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         room(e),pendingLabel(e),source(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ");
       return {option:[e.id,label],search:[label,e.reference,e.memo],available:eligible(e)};
     });
-    showOriginals({op:"pickOriginal",quickDay},kinds[kind]+" · 원전표 선택",(f,info)=>{
+    showOriginals({op:"pickOriginal",quickDay},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
       const match=ledgerMatcher(f.lookup.value,"contains");
       const matches=candidates.filter(c=>match(c.search));
       const options=matches.filter(c=>c.available).map(c=>c.option);
-      f.original.innerHTML='<option value="">선택</option>'+opts(options,f.original.value||selected?.id);
+      f.original.innerHTML='<option value="">선택</option>'+opts(options,id);
       const current=entries.get(f.original.value);
       info.textContent=current?[current.party_code,voucherNumber(current),products.get(current.sku_id)||current.memo,
         source(current),room(current),pendingLabel(current),"원전표 합계 "+money(current.gross)+"원"].filter(Boolean).join(" · "):
         "반품 가능 "+options.length+"건 · "+(matches.length>options.length?lack:"완납 전표도 선택할 수 있습니다.");
-    });
+    },selected?.id);
   }
-  function showOriginals(request,title,update){
+  function showOriginals(request,title,update,initialId){
     payload=request;
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
@@ -5808,13 +5808,18 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>'+
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>';
     const f=form.elements,info=$("originalInfo"),history=$("originalHistory");
-    form.oninput=()=>{
-      update(f,info);
+    form.oninput=null;
+    function render(id){
+      update(f,info,id);
       const original=entries.get(f.original.value);
       history.hidden=history.disabled=!original;
       history.dataset.reviewHistory=original?.id||"";
-    };
-    form.oninput();
+    }
+    // Only preselect the ledger row when opening, never after clearing or filtering it out.
+    const refreshOriginal=()=>render(f.original.value);
+    bindSearchInput(f.lookup,refreshOriginal);
+    f.original.oninput=refreshOriginal;
+    render(initialId);
     $("moneySubmit").textContent="다음";
     bindDraftControls(false);
     $("moneyError").textContent="";
