@@ -1482,6 +1482,19 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
+import {originalOptions} from "../static/erp/ledger.js";
+{
+  const options=[["x","X"],["y","Y"],["z","Z"]];
+  const rows=new Map([["x",{party:"팬",party_code:"S10",trade_date:"2026-01-01",quantity:2,price:1200}],
+    ["y",{party:"팬",party_code:"S2",trade_date:"2026-01-02",quantity:10,price:90}],
+    ["z",{party:"팬",party_code:"S11",trade_date:"2026-01-02",quantity:null,price:null}]]);
+  for(const [order,ids] of Object.entries({latest:"yzx",oldest:"xyz",party:"yxz",price:"xyz",
+    priceAsc:"yxz",quantity:"yxz",quantityAsc:"xyz",default:"xyz"}))
+    assert.equal(originalOptions(options,rows,order).map(o=>o[0]).join(""),ids);
+  assert.equal(originalOptions(options,rows,"price")[0][1],"원단가 1,200원 · X");
+  assert.equal(options[0][1],"X");
+  console.log("PASS original filters retain source order, numeric comparisons, missing values last");
+}
 import {currentSlipSpecs} from "../static/erp/ledger.js";
 {
   const db={permissions:["erp_view"],finance:{products:[{id:"a",name:"팬",code:"A"},{id:"b",name:"팬",code:"B"}]},

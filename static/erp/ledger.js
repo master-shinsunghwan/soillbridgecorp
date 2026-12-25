@@ -708,6 +708,29 @@ export function settlementBasis(row,entries){
   return settlementBreakdown(row,entries).text;
 }
 
+const originalOrders=[["default","기본 순서"],["latest","거래일 내림순"],["oldest","거래일 오름순"],
+  ["party","거래처명순"],["quantity","원수량 내림순"],["quantityAsc","원수량 오름순"],
+  ["price","원단가 내림순"],["priceAsc","원단가 오름순"]];
+
+export function originalOptions(options,entries,order){
+  if(order==="default"||!originalOrders.some(([key])=>key===order))return options;
+  const field=order.startsWith("price")?"price":order.startsWith("quantity")?"quantity":null;
+  const ascending=order.endsWith("Asc");
+  const rows=options.map(([id,label])=>{
+    const row=entries.get(id);
+    const value=field?row[field]:null;
+    const prefix=value==null?"":field==="price"?"원단가 "+money(value)+"원 · ":"원수량 "+money(value)+" · ";
+    return {row,value,option:[id,prefix+label]};
+  });
+  return rows.sort((a,b)=>{
+    if(order==="party")return a.row.party.localeCompare(b.row.party,"ko",{numeric:true})||
+      a.row.party_code.localeCompare(b.row.party_code,"ko",{numeric:true});
+    if(!field)return (order==="latest"?-1:1)*a.row.trade_date.localeCompare(b.row.trade_date);
+    if(a.value==null||b.value==null)return Number(a.value==null)-Number(b.value==null);
+    return (ascending?1:-1)*(Number(a.value)-Number(b.value));
+  }).map(r=>r.option);
+}
+
 export function originalAmountTerms(...amounts){
   return amounts.filter(value=>value!=null).flatMap(value=>[String(value),money(value)+"원"]);
 }
@@ -7196,7 +7219,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     showOriginals({op:"pickSettlement",kind,quickDay:day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
       const matches=ledgerMatcher(f.lookup.value,"contains");
       const options=candidates.filter(c=>matches(c.search)).map(c=>c.option);
-      f.original.innerHTML='<option value="">선택</option>'+opts(options,id);
+      f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=rows.find(r=>r.id===f.original.value);
       info.textContent=current?summary(current):
         "배정 가능 "+options.length+"건 · 미확정 결제와 반품 초안 금액을 제외했습니다. 실제 이체는 없습니다.";
@@ -7242,7 +7265,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const match=ledgerMatcher(f.lookup.value,"contains");
       const matches=candidates.filter(c=>match(c.search));
       const options=matches.filter(c=>c.available).map(c=>c.option);
-      f.original.innerHTML='<option value="">선택</option>'+opts(options,id);
+      f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=entries.get(f.original.value);
       info.textContent=current?[current.party_code,voucherNumber(current),products.get(current.sku_id),current.memo,
         currentSpecs.get(current.sku_id),
@@ -7272,6 +7295,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       '<small>여러 검색어는 공백으로 구분하세요. 한 전표에 모두 포함된 건만 표시합니다. '+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'도 검색할 수 있습니다.</small>'+
+      '<label>검색순서<select name="originalOrder">'+opts(originalOrders,"default")+'</select></label>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>'+
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>';
     const f=form.elements,info=$("originalInfo"),history=$("originalHistory");
@@ -7285,6 +7309,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     // Only preselect the ledger row when opening, never after clearing or filtering it out.
     const refreshOriginal=()=>render(f.original.value);
     bindSearchInput(f.lookup,refreshOriginal);
+    f.originalOrder.oninput=refreshOriginal;
     f.original.oninput=refreshOriginal;
     render(initialId);
     $("moneySubmit").textContent="다음";
