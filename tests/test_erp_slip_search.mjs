@@ -1,5 +1,26 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {saleLookupOrder} from "../static/erp/ledger.js";
+{
+  const row=(line,due,qty,stock,product)=>({
+    order:{line_ref:line,created_at:"2026-12-20T00:00:00Z",ship_by:due,quantity:qty,
+      remaining:qty-3,shipped:3,returned:0},stock:{warehouse:stock},sku:{name:product}
+  });
+  const rows=[row("L-10","2026-12-25",12,"물류10","팬 10cm"),
+    row("L-2",null,4,"물류2","팬 8cm"),row("L-5","2026-12-24",7,"물류5","팬 9cm")];
+  const sorted=key=>[...rows].sort(saleLookupOrder(key).compare).map(r=>r.order.line_ref);
+  for(const key of ["line","warehouse","name","quantity","remaining"]){
+    assert.deepEqual(sorted(key),["L-2","L-5","L-10"]);
+    assert.deepEqual(sorted("-"+key),["L-10","L-5","L-2"]);
+  }
+  assert.deepEqual(sorted("due"),["L-5","L-10","L-2"]);
+  assert.deepEqual(sorted("-due"),["L-10","L-5","L-2"]);
+  for(const key of ["day","shipped","returned","-day"])
+    assert.deepEqual(sorted(key),["L-10","L-2","L-5"]);
+  for(const key of ["","--day","gross",null,"__proto__","-"])
+    assert.deepEqual(saleLookupOrder(key),{key:"",compare:null});
+  console.log("PASS sale lookup sorts before paging, keeps missing dates last, stable ties and natural order");
+}
 import {movementPreferences} from "../static/erp/stock.js";
 {
   const defaults={remember:false,scope:"all",rowLimit:2000};

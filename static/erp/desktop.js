@@ -2317,6 +2317,20 @@ export function findJournalDate(v,source,apply,scope=""){
   modal.showModal();
 }
 
+// Sort the filtered lookup before paging. Unknown preferences preserve the
+// incoming row order, and empty dates/amounts stay last in either direction.
+export function lookupOrder(fields,value){
+  const field=fields.find(f=>f&&(value===f[0]||value==="-"+f[0]));
+  if(!field)return {key:"",compare:null};
+  const direction=value===field[0]?1:-1,read=field[1];
+  const collate=new Intl.Collator("ko",{numeric:true}).compare;
+  return {key:value,compare:(a,b)=>{
+    const x=read(a),y=read(b);
+    if(x==null||y==null)return Number(x==null)-Number(y==null);
+    return direction*(typeof x==="string"?collate(x,y):x<y?-1:x>y?1:0);
+  }};
+}
+
 export function ledgerMatcher(query,mode){
   const q=query.trim().toLowerCase(),terms=q.split(/\s+/);
   return fields=>{

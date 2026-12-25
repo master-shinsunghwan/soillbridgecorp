@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindSearchInput,journalRowStep} from "./desktop.js";
+import {bindSearchInput,journalRowStep,lookupOrder} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
@@ -4101,6 +4101,21 @@ function reviewHistoryLink(entry){
     aria-label="${esc(entry.reference)} 전표 이력">전표 이력</button>`;
 }
 
+const saleLookupFields=[
+  ["day",r=>Date.parse(r.order.created_at),"수주일"],
+  ["due",r=>r.order.ship_by||null,"요망일"],
+  ["line",r=>r.order.line_ref,"주문행"],
+  ["name",r=>r.sku.name,"품목명"],
+  ["warehouse",r=>r.stock.warehouse,"창고"],
+  ["quantity",r=>r.order.quantity,"주문 수량"],
+  ["shipped",r=>r.order.shipped,"출고 수량"],
+  ["remaining",r=>r.order.remaining,"미출고 잔량"],
+  ["returned",r=>r.order.returned,"회수 수량"]
+];
+export function saleLookupOrder(value){
+  return lookupOrder(saleLookupFields,value);
+}
+
 function saleOrderLookup(db,api,context,openShipment){
   if(document.getElementById("saleOrderLookup")||!context())return;
   const {partyId,skuId,day}=context();
@@ -4117,7 +4132,8 @@ function saleOrderLookup(db,api,context,openShipment){
         <option value="open">미출고 잔량</option><option value="linked">연결 전표 있음</option>
         <option value="return">회수 포함</option><option value="cancel">취소 포함</option>
       </select></label>
-      <label>주문번호 · 주문행 · 품목 · 창고 · 전표번호<input type="search" maxlength="100" autofocus></label>
+      <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
+      <label class="lookupQuery">주문번호 · 주문행 · 품목 · 창고 · 전표번호<input type="search" maxlength="100" autofocus></label>
       <button type="button" data-refresh>다시 조회</button>
     </div>
     <p data-tip></p><p role="status"></p>
@@ -4126,10 +4142,18 @@ function saleOrderLookup(db,api,context,openShipment){
     <div class="buttons"><button data-prev>이전</button><span></span><button data-next>다음</button>
       <button data-close>닫기</button></div>`;
   const get=selector=>modal.querySelector(selector),list=get("section"),status=get("[role=status]");
-  const query=get("input"),scope=get("select"),choice=get("[data-choice]"),reload=get("[data-refresh]");
+  const query=get("input"),scope=get("[name=scope]"),choice=get("[data-choice]"),reload=get("[data-refresh]");
+  const sort=get("[name=order]"),sortKey="erp.saleOrder.lookupOrder."+db.actor;
+  for(const [key,,label] of saleLookupFields){
+    sort.add(new Option(label+" ↑",key));
+    sort.add(new Option(label+" ↓","-"+key));
+  }
+  try{
+    if(db.actor!=null)sort.value=saleLookupOrder(localStorage.getItem(sortKey)).key;
+  }catch{}
   const prev=get("[data-prev]"),next=get("[data-next]"),pageLabel=get(".buttons span");
   const pageSize=25;
-  let data=db,rows=[],page=0,busy=false;
+  let data=db,rows=[],page=0,busy=false,picked=null;
   const add=(parent,tag,text)=>{
     const el=document.createElement(tag);
     el.textContent=text;
@@ -4148,12 +4172,19 @@ function saleOrderLookup(db,api,context,openShipment){
     "작성 중인 내용을 유지합니다. 출고 연결은 새 매출에서 거래처를 선택한 직후, 품목과 금액을 입력하기 전에 가능합니다.";
   function pending(value){
     busy=value;
-    for(const el of [query,scope,prev,next,reload,...modal.querySelectorAll("section button,[data-choice] button")])
+    for(const el of [query,scope,sort,prev,next,reload,...modal.querySelectorAll("section button,[data-choice] button")])
       el.disabled=value;
   }
   function clearChoice(){
     choice.hidden=true;
     choice.replaceChildren();
+    picked?.setAttribute("aria-expanded","false");
+    picked=null;
+  }
+  function cancelChoice(){
+    const prior=picked;
+    clearChoice();
+    prior?.focus();
   }
   async function update(target=null,date=""){
     if(busy)return;
@@ -4194,9 +4225,11 @@ function saleOrderLookup(db,api,context,openShipment){
       if(modal.open)pending(false);
     }
   }
-  function choose(item,move){
-    if(!editable()||busy)return;
+  function choose(item,move,pick){
+    if(!editable()||busy||!list.contains(pick))return;
     clearChoice();
+    picked=pick;
+    picked.setAttribute("aria-expanded","true");
     choice.hidden=false;
     add(choice,"strong",move.line_ref+" · "+item.sku.name+" · "+money(move.quantity)+item.sku.unit+" · 출고일 "+move.moved_on);
     add(choice,"p","출고한 수량 그대로 연결합니다. 재고는 다시 차감하지 않습니다. 단가와 세액은 다음 화면에서 확인하세요.");
@@ -4210,10 +4243,14 @@ function saleOrderLookup(db,api,context,openShipment){
       const use=add(choice,"button",(day!==move.moved_on?(date===day?"거래일 유지":"출고일 적용"):"매출 작성")+" · "+date);
       use.onclick=()=>update(move,date);
     }
-    add(choice,"button","선택 취소").onclick=clearChoice;
+    add(choice,"button","선택 취소").onclick=cancelChoice;
     // Enter on the picker must not confirm a second action when held.
     choice.tabIndex=-1;
     choice.focus();
+    // Keep the selected quantity visible above the sticky confirmation sheet.
+    const bounds=pick.getBoundingClientRect();
+    if(bounds.bottom>choice.getBoundingClientRect().top||bounds.top<list.getBoundingClientRect().top)
+      pick.scrollIntoView({block:"center"});
   }
   function addHistory(line,bill){
     const amount=bill.kind==="sale_return"?-bill.gross:bill.gross;
@@ -4235,6 +4272,8 @@ function saleOrderLookup(db,api,context,openShipment){
         default:return true;
       }
     });
+    const {compare}=saleLookupOrder(sort.value);
+    if(compare)shown.sort(compare);
     const pages=Math.max(1,Math.ceil(shown.length/pageSize));
     page=Math.min(pages-1,page);
     prev.hidden=page===0;
@@ -4268,14 +4307,48 @@ function saleOrderLookup(db,api,context,openShipment){
         if(loadable&&editable()){
           const pick=add(line,"button","출고 선택");
           pick.dataset.ship=move.action_id;
-          pick.onclick=()=>choose(item,move);
+          pick.setAttribute("aria-expanded","false");
+          pick.setAttribute("aria-label",move.line_ref+" · "+money(move.quantity)+sku.unit+" 출고 선택");
+          pick.onclick=()=>choose(item,move,pick);
+          // Only the exact shipment can be picked, never an entire split order.
+          line.className="selectShipment";
+          line.title="출고 내역을 두 번 클릭하면 거래일을 확인합니다.";
+          line.ondblclick=e=>{
+            if(e.button===0&&!e.target.closest("button")&&!matchMedia("(max-width:760px)").matches)
+              choose(item,move,pick);
+          };
         }else if(!bills.length)add(line,"small",state==="imported"&&item.imported.length?"주문행 전표 참조":loadable?"미배정":"연결 확인");
       }
       list.append(article);
     }
   }
   bindSearchInput(query,()=>{page=0;render();});
+  query.onkeydown=list.onkeydown=e=>{
+    if(busy||e.target===query&&e.key!=="ArrowDown")return;
+    const buttons=Array.from(list.querySelectorAll("button"));
+    const index=buttons.indexOf(e.target);
+    const next=journalRowStep(e,index,buttons.length);
+    if(next==null)return;
+    e.preventDefault();
+    if(index===0&&e.key==="ArrowUp")query.focus();
+    else buttons[next].focus();
+  };
+  modal.oncancel=e=>{
+    if(picked&&!busy){
+      e.preventDefault();
+      cancelChoice();
+    }
+  };
   scope.onchange=()=>{page=0;render();};
+  sort.onchange=()=>{
+    page=0;
+    render();
+    if(db.actor==null)return;
+    try{
+      if(sort.value)localStorage.setItem(sortKey,sort.value);
+      else localStorage.removeItem(sortKey);
+    }catch{status.textContent+=" · 정렬은 이번 창에서만 적용됩니다.";}
+  };
   prev.onclick=()=>{page--;render();};
   next.onclick=()=>{page++;render();};
   reload.onclick=()=>update();

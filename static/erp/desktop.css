@@ -472,7 +472,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #saleOrderLookup h2{padding:12px 16px;margin:0}
 #saleOrderLookup p{margin:0;padding:8px 14px;font-size:13px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
 #saleOrderLookup [data-caption]{font-weight:600;background:var(--soft)}
-#saleOrderLookup .pickerFields{padding:10px 14px;display:grid;grid-template-columns:180px 1fr auto;gap:10px;align-items:end}
+#saleOrderLookup .pickerFields{padding:10px 14px;display:grid;grid-template-columns:154px 148px minmax(0,1fr) auto;gap:10px;align-items:end}
 #saleOrderLookup .pickerFields label{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;margin:0;gap:5px;font-size:13px}
 #saleOrderLookup :is(input,select){min-width:0}
 #saleOrderLookup [data-tip]{color:var(--muted);padding-top:0}
@@ -487,6 +487,10 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #saleOrderLookup article span{margin-right:auto;font-size:14px}
 #saleOrderLookup small{font-size:13px;color:var(--muted);line-height:1.5}
 #saleOrderLookup [data-ship]{color:var(--surface);background:var(--green)}
+#saleOrderLookup .selectShipment:has([aria-expanded=true]){background:var(--selected);box-shadow:inset 3px 0 var(--green);padding-inline:8px}
+@media (min-width:761px) and (hover:hover){
+ #saleOrderLookup .selectShipment:hover{cursor:pointer;background:var(--selected)}
+}
 #saleOrderLookup [data-choice]{background:var(--selected);padding:12px 16px}
 #saleOrderLookup [data-choice] small{display:block;color:var(--clay)}
 #saleOrderLookup [data-choice] button{margin:4px 6px 0 0}
@@ -494,8 +498,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #saleOrderLookup .buttons span{align-self:center}
 @media screen and (max-width:760px){
  #saleOrderLookup[open]{display:block;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
- #saleOrderLookup .pickerFields{grid-template-columns:minmax(0,1fr) auto;gap:6px}
- #saleOrderLookup .pickerFields label+label{grid-column:1/-1;grid-row:2}
+ #saleOrderLookup .pickerFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #saleOrderLookup .pickerFields .lookupQuery{grid-column:1/-1;grid-row:2}
+ #saleOrderLookup .pickerFields [data-refresh]{grid-column:1/-1}
  #saleOrderLookup section{overflow:visible}
  #saleOrderLookup .buttons{position:sticky;bottom:0;gap:6px;padding:8px}
  #saleOrderLookup .buttons button{min-width:0;flex:1}

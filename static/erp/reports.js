@@ -1,5 +1,5 @@
 import {downloadStockSheet as downloadSheet} from "./stock.js";
-import {arrangePrintRows,bindSearchInput,ledgerMatcher} from "./desktop.js";
+import {arrangePrintRows,bindSearchInput,ledgerMatcher,lookupOrder} from "./desktop.js";
 
 const fmt=n=>n.toLocaleString("ko-KR");
 function preview(title,caption,headers,rows,total,note){
@@ -1015,15 +1015,7 @@ const issueSortFields=[
   ["state",r=>r.state],["saved",r=>archiveStamp(r.last)?Date.parse(r.last.saved_at):null]
 ];
 export function statementLookupOrder(value){
-  const field=issueSortFields.find(f=>f&&(value===f[0]||value==="-"+f[0]));
-  if(!field)return {key:"",compare:null};
-  const direction=value===field[0]?1:-1,read=field[1];
-  const collate=new Intl.Collator("ko",{numeric:true}).compare;
-  return {key:value,compare:(a,b)=>{
-    const x=read(a),y=read(b);
-    if(x==null||y==null)return Number(x==null)-Number(y==null);
-    return direction*(typeof x==="string"?collate(x,y):x<y?-1:x>y?1:0);
-  }};
+  return lookupOrder(issueSortFields,value);
 }
 
 function bindIssueOrder(actor,thead,select,render){
