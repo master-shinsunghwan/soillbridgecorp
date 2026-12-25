@@ -1303,6 +1303,13 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.equal(quickSlipStep(key,"planBook",paid),"reference");
   assert.equal(quickSlipStep(key,"planBook",{...sale,planBook:{value:""}}),undefined);
   assert.equal(quickSlipStep(key,"planBook",{...sale,planBook:{value:"cash1",disabled:true}}),undefined);
+  assert.equal(directSlipStep(key,"planBook",paid),"reference");
+  for(const planBook of [{value:""},{value:"cash1",disabled:true}])
+    assert.equal(directSlipStep(key,"planBook",{...sale,planBook}),undefined);
+  for(const flag of ["repeat","isComposing","defaultPrevented","ctrlKey","altKey","shiftKey","metaKey"])
+    assert.equal(directSlipStep({...key,[flag]:true},"planBook",paid),undefined);
+  assert.equal(directSlipStep(key,"planBook",{...paid,reference:{disabled:true}}),undefined);
+  console.log("PASS payment book Enter follows a selected book only in full and quick slips");
   assert.equal(quickSlipStep({...key,repeat:true},"planBook",paid),undefined);
   assert.equal(quickSlipStep({...key,ctrlKey:true},"planBook",paid),undefined);
   assert.equal(quickSlipStep(key,"paymentMethod",paid),undefined);

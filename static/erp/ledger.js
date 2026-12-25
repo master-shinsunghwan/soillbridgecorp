@@ -667,11 +667,14 @@ export function slipArrow(e,fields,{quick=false,selected=false}={}){
 }
 
 // Keep native select keys, description lookup and the explicit save shortcuts.
+function afterPaymentBook(fields){
+  if(fields.planBook?.value&&!fields.planBook.disabled&&fields.reference&&!fields.reference.disabled)return "reference";
+}
+
 export function quickSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   if(name==="reference")return "review";
-  if(name==="planBook"&&fields.planBook?.value&&!fields.planBook.disabled&&
-      fields.reference&&!fields.reference.disabled)return "reference";
+  if(name==="planBook")return afterPaymentBook(fields);
   if(name==="date")return ["book","party","movement","memo"].find(key=>fields[key]&&!fields[key].disabled);
   const order=["memo","qty","price","tax","slipCategory","paymentMethod","returnMode","reference"];
   const index=order.indexOf(name);
@@ -683,6 +686,7 @@ export function quickSlipStep(e,name,fields){
 // these inputs must never trigger the browser's implicit form submission.
 export function directSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="planBook")return afterPaymentBook(fields);
   if(name==="reference"&&fields.separateReason?.required&&!fields.separateReason.disabled)return "separateReason";
   if(name==="reference"||name==="separateReason")return "review";
   const order=["qty","price","tax","memo","slipCategory","paymentMethod","reference"];
@@ -5381,7 +5385,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     let asked=false;
     const lookup=(favoritesOnly=false)=>{
       if(!field.isConnected||!dialog.open||writing||field.disabled)return;
-      if(field.name==="planBook"&&payload?.quickEntry&&!form.elements.party.value){
+      if(field.name==="planBook"&&!form.elements.party.value){
         form.elements.party.focus();
         return;
       }
@@ -6342,9 +6346,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     const f=form.elements,method=f.paymentMethod,book=planning?f.planBook:f.book;
     if(planning)bindBookLookup(book);
     const row=book.closest(".entryBook"),hint=form.querySelector("[data-payment-hint]");
-    let previous="";
+    let previous="",previousParty="";
     return ()=>{
       const split=planning&&$("manualVoucher")&&!$("manualVoucher").parentElement.hidden&&!$("manualVoucher").checked;
+      if(planning&&previousParty!==f.party.value){
+        previousParty=f.party.value;
+        previous="";
+        book.value="";
+      }
       method.disabled=!!split;
       if(split)method.value="credit";
       const unpaid=method.value==="credit";
@@ -6356,7 +6365,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           "외상으로 기록하고 나중에 "+(f.kind.value==="sale"?"수금":"지급")+"합니다.";
         return;
       }
-      if(planning&&payload?.quickEntry&&!f.party.value){
+      if(planning&&!f.party.value){
         if(previous!=="party")book.innerHTML='<option value="">거래처 먼저 선택</option>';
         previous="party";
         hint.textContent="거래처를 먼저 선택한 뒤 결제장부를 찾으세요.";
@@ -6369,7 +6378,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const available=paymentBooks(books,method.value,f.date.value);
       book.innerHTML='<option value="">선택</option>'+opts(available.map(b=>[b.id,bookLabel(b)]),keep);
       hint.textContent=!available.length?"이 날짜에 선택 가능한 장부가 없습니다. 입출금 장부와 기초일을 확인하세요.":
-        planning?"거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
+        planning?"빈 장부에서 Enter 또는 F12로 찾기 · 선택 후 Enter로 전표번호 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
         "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
     };
   }
@@ -6823,7 +6832,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       f.kind.onchange=()=>{
         f.party.innerHTML='<option value="">선택</option>'+opts(partners(f.kind.value),scope);
         if(f.manualStock)f.manualStock.value="";
-        if(quickChoices.length&&f.paymentMethod)f.paymentMethod.value="credit";
+        if(f.paymentMethod)f.paymentMethod.value="credit";
         form.oninput();
       };
     }
