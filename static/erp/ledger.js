@@ -5790,7 +5790,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     f.party.closest(".entryBook").querySelector("button").disabled=multi;
     f.sku.required=multi;
     f.reference.maxLength=multi?61:64;
-    repeat.disabled=multi;
+    repeat.disabled=multi&&!single.checked;
+    repeat.toggleAttribute("data-repeat-voucher",multi&&single.checked);
     if(multi)repeat.checked=false;
     form.querySelector("[data-repeat-options]").hidden=multi;
     if(multi){
@@ -5903,7 +5904,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
 }
 
 export function nextDraftFocus(data,repeat,shortcut){
-  if(data.op!=="draft"||data.extraItems||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
+  if(data.op!=="draft"||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
+  if(data.extraItems&&(!data.oneVoucher||!shortcut||!repeat.hasAttribute("data-repeat-voucher")))return;
   if(repeat.hasAttribute("data-quick-repeat"))return "date";
   if(data.autoReference)return trades.includes(data.kind)?"sku":"price";
   return "reference";
@@ -5927,6 +5929,10 @@ function syncRepeatButtons(repeat,save){
   const more=$("moneyContinue");
   if(!more)return;
   more.hidden=repeat.disabled||repeat.checked;
+  const voucher=repeat.hasAttribute("data-repeat-voucher");
+  more.title=voucher?"한 전표로 초안 저장 후 다음 전표 입력 (Ctrl+Alt+Enter)":"초안 저장 후 다음 전표 입력 (Alt+Enter)";
+  more.setAttribute("aria-keyshortcuts",voucher?"Control+Alt+Enter":"Alt+Enter Control+Alt+Enter");
+  if(voucher)return;
   if(repeat.disabled)return;
   save.textContent=repeat.checked?"연속 저장":"초안 저장";
   save.title=(repeat.checked?"초안 저장 후 연속 입력 · ":"")+"Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
@@ -6051,8 +6057,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       more.type="button";
       more.id="moneyContinue";
       more.textContent="연속 저장";
-      more.title="초안 저장 후 다음 전표 입력 (Alt+Enter)";
-      more.setAttribute("aria-keyshortcuts","Alt+Enter Control+Alt+Enter");
       more.onclick=()=>{
         if(!writing&&!save.disabled&&!more.hidden&&!repeat.disabled)submitDraft(save,true);
       };
@@ -8306,7 +8310,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       try{e.target.showPicker?.();}catch{e.target.focus();}
       return;
     }
-    if(action==="continue"&&!form.querySelector("[data-continue-entry]:enabled"))return;
+    if(action==="continue"){
+      const repeat=form.querySelector("[data-continue-entry]:enabled");
+      if(!repeat||repeat.hasAttribute("data-repeat-voucher")&&!e.ctrlKey)return;
+    }
     submitDraft(save,action==="continue");
   };
   function showChangedDecision(error){
@@ -8463,7 +8470,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     finally{
       if(data.extraItems)$("moneyFields").inert=false;
-      if(repeat)repeat.disabled=!!data.extraItems;
+      if(repeat)repeat.disabled=!!data.extraItems&&!data.oneVoucher;
       writing=$("moneyClose").disabled=false;
       $("moneySubmit").disabled=$("moneySubmit").hidden;
     }

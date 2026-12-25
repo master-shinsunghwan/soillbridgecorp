@@ -801,6 +801,13 @@ import {closedDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus} f
   assert.equal(nextDraftFocus(draft,quick,false),undefined);
   assert.equal(nextDraftFocus(draft,{...quick,disabled:true},true),undefined);
   assert.equal(nextDraftFocus({...draft,extraItems:[{}]},quick,true),undefined);
+  const voucher={...draft,kind:"sale",oneVoucher:true,extraItems:[{}]};
+  const combined={checked:true,hasAttribute:key=>key==="data-repeat-voucher"};
+  assert.equal(nextDraftFocus(voucher,combined,true),"reference");
+  assert.equal(nextDraftFocus(voucher,combined,null),undefined);
+  assert.equal(nextDraftFocus(voucher,combined,false),undefined);
+  assert.equal(nextDraftFocus(voucher,quick,true),undefined);
+  assert.equal(nextDraftFocus({...voucher,oneVoucher:false},combined,true),undefined);
   assert.equal(nextDraftFocus(draft,null,true),undefined);
   assert.equal(nextDraftFocus({op:"post"},quick,true),undefined);
   console.log("PASS quick continuation starts with date, single save wins, no repeat on batches or confirmation");
