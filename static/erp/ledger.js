@@ -6036,6 +6036,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   let taxFreeItems;
   let listRows=[];
   const listHits=new Map();
+  const visibleLines=new Map();
+  const lineKey=(id,factor)=>factor+":"+id;
   const isCash = () => mode==="cash";
   const canWrite = () => db.permissions.includes("erp_finance_write");
   const canMove = () => ["erp_view","erp_manage"].every(key=>db.permissions.includes(key));
@@ -6231,8 +6233,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       return !!found;
     });
     // Retain the original ledger order and balances for workbooks, summaries and printing.
-    const visible=new Set(listRows.flatMap(rowLines));
-    rows=source.filter(r=>visible.has(r));
+    visibleLines.clear();
+    listRows.forEach((display,index)=>{
+      for(const line of rowLines(display))visibleLines.set(lineKey(line.id,line.factor),index);
+    });
+    rows=source.filter(r=>visibleLines.has(lineKey(r.id,r.factor)));
     const sum=fn=>money(rows.reduce((s,r)=>s+BigInt(fn(r)),0n));
     const sumBy=(a,b)=>sum(r=>sign(r)*r.gross*(r.kind===a?1:r.kind===b?-1:0));
     const until=all.filter(a=>!view.to||a.effective_on<=view.to);
@@ -6438,13 +6443,22 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       ${links.length?'<div class="finlines">연결 내역　'+links.map(e=>esc(e.reference)+" · "+kinds[e.kind]+" "+money(e.gross)+"원"+(e.state==="draft"?" (초안)":"")).join("　")+"</div>":""}
       <div class="buttons">${actions}</div>`;
     if(register)out.querySelector("[data-private-slip]").onclick=register;
-    // A search picks the initial line. Browsing the visible voucher must not
-    // reset the date range, party, search or column filters.
+    // Keep the current filters for both a grouped voucher and its visible detail rows.
+    // Match the activity direction too, since a reversal shares the original entry ID.
+    const visibleIndex=id=>visibleLines.get(lineKey(id,r.factor))??-1;
     const selectLine=id=>{
-      if(members.some(e=>e.id===id))choose(index,id);
-      else focusEntry(id,r.factor);
+      const target=visibleIndex(id);
+      if(target<0)return focusEntry(id,r.factor);
+      choose(target,id);
+      if(target!==index)$("finList").querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")
+        ?.scrollIntoView({block:"nearest"});
     };
     for(const button of out.querySelectorAll("[data-manual-sibling]")){
+      if(!button.disabled&&visibleIndex(button.dataset.manualSibling)<0){
+        const hint=document.createElement("small");
+        hint.textContent="조회 범위 밖 · 선택 시 조회 조건 초기화";
+        button.append(hint);
+      }
       button.onclick=()=>{
         const id=button.dataset.manualSibling;
         selectLine(id);
