@@ -34,7 +34,7 @@ import {movementPreferences} from "../static/erp/stock.js";
   }
   console.log("PASS movement preferences keep only validated scope and row count");
 }
-import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection} from "../static/erp/desktop.js";
+import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows} from "../static/erp/desktop.js";
 {
   assert.deepEqual(bulkItemCaption({qty:"1200",price:""}),{qty:"수량 1,200",price:"단가 미입력"});
   assert.deepEqual(bulkItemCaption({qty:"0",price:"7000"}),{qty:"수량 확인 필요",price:"단가 7,000원"});
@@ -69,6 +69,10 @@ import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection} from 
 }
 {
   const rows=[{id:7,code:"P1",name:"팬"},{id:8,code:"P1",name:"팬"},{id:9,code:"P2",name:"냄비"}];
+  const option=["s1","P2 · 팬",["P1","팬","개"]];
+  assert.deepEqual(pickerPrintRows(rows,[option,option]),rows.slice(0,2));
+  assert.deepEqual(pickerPrintRows(rows,[]),[]);
+  console.log("PASS voucher print scope uses matching codes once across all warehouses");
   const selected=new Set([7,9,10]);
   const picker=productPrintSelection(rows,selected);
   assert.equal(picker.size,3);

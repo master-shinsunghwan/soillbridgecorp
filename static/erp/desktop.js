@@ -1893,8 +1893,16 @@ export function productPrintSelection(rows,selected){
   };
 }
 
-export function productPrint(db,records,view={}){
-  if(!records.length||document.querySelector("dialog[open]"))return;
+export function pickerPrintRows(stock,options){
+  const codes=new Set(options.map(([,,fields])=>fields[0]));
+  return stock.filter(row=>codes.has(row.code));
+}
+
+export function productPrint(db,records,view={},source=null){
+  if(!records.length)return;
+  if(source){
+    if(!source.matches("#itemPicker[open]:modal")||document.querySelector("#productPreview[open]"))return;
+  }else if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="productPreview";
   modal.setAttribute("aria-labelledby","productPreviewTitle");
@@ -2818,7 +2826,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     bookToggle.onclick=()=>{favoritesOnly=!favoritesOnly;show();input.focus();};
     modal.querySelector(".buttons").prepend(bookToggle);
   }
-  let tradedOnly=false,stockFilter,availableFilter;
+  let tradedOnly=false,stockFilter,availableFilter,printItems;
   if(item){
     input.placeholder=search?"품목코드 · 품목명":"품목코드 · 품목명 · 별칭 · 브랜드";
     if(stockSide)input.placeholder="품목코드 · 품목명 · 단위"+(db?.permissions.includes("erp_view")?" · 규격 · 별칭 · 브랜드":"");
@@ -2870,6 +2878,20 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       }
     }
     if(["sale","purchase"].includes(stockSide)&&db?.permissions?.includes("erp_view")){
+      printItems=document.createElement("button");
+      printItems.type="button";
+      printItems.dataset.printItems="";
+      printItems.textContent="품목리스트 인쇄";
+      printItems.onclick=()=>{
+        const rows=pickerPrintRows(db.stock,matchingOptions());
+        if(!rows.length){
+          modal.querySelector("[role=status]").textContent="검색 결과에 인쇄할 품목·창고가 없습니다.";
+          return;
+        }
+        // Keep voucher prices and party terms out of the picker printout.
+        productPrint({asOf:db.asOf,itemProfiles:db.itemProfiles},rows,{},modal);
+      };
+      guide.before(printItems);
       let anchor=modal.querySelector(".pickerFields");
       const addFilter=(name,title,help)=>{
         const label=document.createElement("label"),box=document.createElement("input"),note=document.createElement("small");
@@ -3008,6 +3030,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   function show(){
     const found=matchingOptions();
+    if(printItems){
+      printItems.hidden=selectedOnly;
+      printItems.disabled=!found.length;
+    }
     if(bulk&&!selectedOnly)searchIds=new Set(found.map(([id])=>id));
     if(bookToggle)bookToggle.setAttribute("aria-pressed",String(favoritesOnly));
     modal.querySelector("[role=status]").textContent=found.length?(tradedOnly?"거래품목 ":favoritesOnly?"즐겨찾기 ":"검색 결과 ")+fmt(found.length)+"건":
