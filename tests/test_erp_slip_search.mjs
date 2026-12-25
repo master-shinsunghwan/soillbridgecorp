@@ -876,6 +876,9 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   assert.deepEqual(returnImpact("sale_return",101,1,true),{total:"매출 감액 취소 합계 +101원",detail:"공급가액 +100원 · 세액 +1원"});
   assert.equal(returnImpact("purchase",110,10),null);
   assert.equal(returnImpact("sale_refund",110,10),null);
+  assert.equal(returnImpact("sale_return",3300,300,false,3,"개").detail,"매출수량 -3개 · 공급가액 -3,000원 · 세액 -300원");
+  assert.equal(returnImpact("purchase_return",1000,0,true,2,"묶음").detail,"매입수량 +2묶음 · 공급가액 +1,000원 · 세액 0원");
+  assert.equal(returnImpact("sale_return",1000,0,false,0).detail,"공급가액 -1,000원 · 세액 0원");
   console.log("PASS return previews use a negative amount and tax while reversals restore the amount");
 }
 {

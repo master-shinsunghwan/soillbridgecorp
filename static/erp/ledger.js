@@ -291,14 +291,16 @@ export function returnAllocations(entries){
 
 // The user enters positive units and tax. Only the displayed effect on the
 // original purchase or sale changes sign. Never negate a stored amount.
-export function returnImpact(kind,gross,tax,undo=false){
+export function returnImpact(kind,gross,tax,undo=false,quantity,unit=""){
   if(kind!=="sale_return"&&kind!=="purchase_return")return null;
   const side=kind==="sale_return"?"매출":"매입";
   const amount=value=>(value===0n?"":undo?"+":"-")+money(value)+"원";
   const sum=BigInt(gross),vat=BigInt(tax);
+  const change=/^[1-9]\d*$/.test(String(quantity))?
+    side+"수량 "+(undo?"+":"-")+money(quantity)+unit+" · ":"";
   return {
     total:side+(undo?" 감액 취소":" 감액")+" 합계 "+amount(sum),
-    detail:"공급가액 "+amount(sum-vat)+" · 세액 "+amount(vat)
+    detail:change+"공급가액 "+amount(sum-vat)+" · 세액 "+amount(vat)
   };
 }
 
@@ -7160,12 +7162,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
     }else{
       payload.entry=r.id;
-      const impact=["post","reverse"].includes(op)?returnImpact(r.kind,r.gross,r.tax,op==="reverse"):null;
+      const impact=["post","reverse"].includes(op)?returnImpact(r.kind,r.gross,r.tax,op==="reverse",
+        r.quantity,db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
         ${slipNoteSummary(r)}
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
-        ${impact?`<div class="totalCheck"><strong>${impact.total}</strong><small>${impact.detail}</small></div>`:
+        ${impact?`<div class="totalCheck"><strong>${impact.total}</strong><small>${esc(impact.detail)}</small></div>`:
           `<p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`}`;
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
       if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · 입출금 별도 처리</p>";
@@ -7767,7 +7770,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         if(issue)adjust.textContent="수량 기준 세액 "+money(issue.suggested)+"원 적용";
         const valid=!warning&&!issue;
         panel.dataset.state=valid?"ready":"invalid";
-        const impact=valid?returnImpact(initial,gross,number("tax")):null;
+        const impact=valid?returnImpact(initial,gross,number("tax"),false,
+          number("qty"),db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
         $("gross").textContent=impact?.total||issue?.message||warning;
         panel.querySelector("small").textContent=impact?.detail||"";
         const extra=gross-BigInt(r.remaining);
