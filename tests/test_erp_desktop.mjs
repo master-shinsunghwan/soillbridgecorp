@@ -96,6 +96,13 @@ import {bindLookupSteps} from "../static/erp/desktop.js";
   assert.equal(press(query,"ArrowDown"),null);
   console.log("PASS order and movement pickers keep editing keys, skip secondary actions and follow filtered results");
 }
+import {journalOpenKey} from "../static/erp/desktop.js";
+assert.equal(journalOpenKey({key:"Enter"}),true);
+for(const guard of ["repeat","isComposing","shiftKey","ctrlKey","altKey","metaKey","defaultPrevented"])
+  assert.equal(journalOpenKey({key:"Enter",[guard]:true}),false);
+assert.equal(journalOpenKey({key:"Enter",keyCode:229}),false);
+assert.equal(journalOpenKey({key:"Tab"}),false);
+console.log("PASS only plain Enter opens the selected journal entry");
 import {favoriteBooks,matchingFavoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep,bindSearchInput,itemPickerStep} from "../static/erp/desktop.js";
 
 {

@@ -41,6 +41,10 @@ export function tradeNumberKey(e){
   if(/^[1-6]$/.test(e.key))return numberedTrades[Number(e.key)-1];
 }
 
+export function journalOpenKey(e){
+  return e.key==="Enter"&&plainTradeKey(e);
+}
+
 export function journalMenuKey(e){
   return !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&
     (e.key==="F10"&&!!e.shiftKey||e.key==="ContextMenu"&&!e.shiftKey);
@@ -4347,7 +4351,11 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(showReceipt)$("dayReceipt").onclick=showReceipt;
     if(register)$("dayItems").querySelector("[data-private-slip]").onclick=register;
     if(copyCurrent)$("dayCopyCurrent").onclick=()=>startTrade("copySlip",r.id);
-    if(r)$("sourceEntry").onclick=()=>navigate(r.party_id?"ledger":"cash","entry",r.id,r.factor);
+    if(r)$("sourceEntry").onclick=()=>{
+      navigate(r.party_id?"ledger":"cash","entry",r.id,r.factor);
+      const active=$("finList")?.querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected");
+      active?.focus({preventScroll:true});
+    };
     if(bothBooks)$("dayCashEntry").onclick=()=>navigate("cash","entry",r.id,r.factor);
     if(target)$("dayTradeTarget").onclick=()=>navigate("ledger","entry",target.id,1);
   }
@@ -4380,7 +4388,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const sum=i=>fmt(rows.reduce((n,r)=>n+BigInt(journalRow(r)[i].replaceAll(",","")||0),0n));
     const cellClass=j=>j===(v.split?5:6)?"num incoming":j===7?"num outgoing":"";
     list.innerHTML=`<table><thead><tr>${headers.map((h,i)=>"<th>"+(i?"":'<input type="checkbox" data-check-page aria-label="조회 전표 전체 선택">')+h+"</th>").join("")}</tr>${columnRow(headers,v.filters)}</thead><tbody>`+
-      listRows.map((r,i)=>`<tr tabindex="0" data-day="${i}" aria-keyshortcuts="Shift+F10 ContextMenu">`+columns(r).map((s,j)=>{
+      listRows.map((r,i)=>`<tr tabindex="0" data-day="${i}" aria-keyshortcuts="Enter Shift+F10 ContextMenu">`+columns(r).map((s,j)=>{
         const check=j?"":`<input type="checkbox" data-print-day="${i}" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 선택"><button type="button" data-row-menu aria-haspopup="dialog" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 메뉴"></button>`;
         return `<td class="${cellClass(j)}">${check}${j===(v.split?3:4)?slipMemoCell(listMemo(r),s):esc(s)}</td>`;
       }).join("")+"</tr>").join("")+
@@ -4489,7 +4497,11 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }else if(journalMenuKey(e)){
       e.preventDefault();
       openRowMenu(e.target);
-    }else if(e.key==="Enter"){e.target.click();$("sourceEntry")?.click();}
+    }else if(journalOpenKey(e)){
+      e.preventDefault();
+      e.target.click();
+      $("sourceEntry")?.click();
+    }
   };
   bindColumns(list,v,display);
   display();
