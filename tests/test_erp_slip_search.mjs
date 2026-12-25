@@ -3243,7 +3243,18 @@ import {privateSlipAction,privatePriceComparison,privatePickerStep,privateDraftC
     assert.equal(step("Enter",-1,2,flags),undefined);
   console.log("PASS private picker arrows and search Enter move focus without applying a price");
 }
-import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
+import {appliedPrivateName,matchingSlipLine,journalLineMatcher} from "../static/erp/desktop.js";
+{
+  const displayLines=[{id:"A",sku_id:"1",balju_order:"SO-1",balju_line:501,memo:"서울 배송"},
+    {id:"B",sku_id:"2",balju_order:"SO-2",balju_line:502,memo:"부산 배송"}];
+  const products=new Map([["1",{code:"PAN"}],["2",{code:"LID"}]]);
+  const find=query=>matchingSlipLine({displayLines},"A",journalLineMatcher(query,products,new Map(),e=>[e.memo]))?.id;
+  assert.equal(find("서울 배송"),"A");
+  assert.equal(find("so-2  502 lid 부산"),"B");
+  assert.equal(find("SO-1 502"),undefined);
+  assert.equal(find("PAN 부산"),undefined);
+  console.log("PASS compound journal searches match order, line and SKU on one member only");
+}
 {
   const lines=[{id:"a",reference:"B-1"},{id:"b",reference:"B-1-02"}];
   const search=(id,q)=>matchingSlipLine({displayLines:lines},id,e=>e.reference.includes(q));
