@@ -508,6 +508,12 @@ export function slipBookBalance(finance,entries,id,cash){
   return "미수 0원 · 미지급 0원";
 }
 
+// Annotate only the books already eligible for this transaction, without changing order or selection.
+export function paymentBookOptions(books,primaryBooks,party){
+  const primary=party&&primaryBooks?.[party];
+  return books.map(b=>[b.id,bookLabel(b)+(primary&&b.id===primary?" · 주결제 장부":"")]);
+}
+
 export function paymentBooks(books,method,date){
   return books.filter(b=>(!date||b.opening_date<=date)&&(method==="bank"||method==="cash"&&!b.feed));
 }
@@ -7276,7 +7282,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
       "　처리 가능 "+money(free)+"원</p>"+settlementPartyHint(r)+field("date","처리일","date",kstDate())+
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
-      (refund?select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),"")+
+      (refund?select("book","입출금 장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),"")+
         '<small data-slip-balance aria-live="polite" hidden></small>':
         select("target","후속 전표",candidates.map(t=>[t.id,t.trade_date+" · "+t.reference+" · "+money(t.free)+"원"]),""))+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
@@ -7364,7 +7370,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(!value)choices.unshift(["credit","외상"]);
     return `<label>결제방법<select name="paymentMethod">${opts(choices,value||"credit")}</select></label>`;
   }
-  function bindPaymentFields(planning){
+  function bindPaymentFields(planning,settlementParty=null){
     const f=form.elements,method=f.paymentMethod,book=planning?f.planBook:f.book;
     if(planning)bindBookLookup(book);
     const row=book.closest(".entryBook"),hint=form.querySelector("[data-payment-hint]");
@@ -7401,8 +7407,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const keep=previous&&previous.split("/")[0]!==method.value?"":book.value;
       previous=key;
       const available=paymentBooks(books,method.value,f.date.value);
-      const primary=planning?db.finance.partyPrimaryBooks?.[f.party.value]:null;
-      book.innerHTML='<option value="">선택</option>'+opts(available.map(b=>[b.id,bookLabel(b)+(b.id===primary?" · 주결제 장부":"")]),keep);
+      const party=planning?f.party.value:settlementParty;
+      book.innerHTML='<option value="">선택</option>'+opts(paymentBookOptions(available,db.finance.partyPrimaryBooks,party),keep);
       if(!available.length){
         const first=firstPaymentDay(books,method.value);
         hint.textContent=first?"선택 가능한 장부의 가장 이른 기초일은 "+first+"입니다. 거래일과 장부를 확인하세요.":
@@ -7451,7 +7457,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       ${field("date",name+"일","date",immediate?r.trade_date:kstDate())}
       <p class="baljuWarning" data-cash-date role="status" hidden></p>
       ${plan?methodSelect(plan.method):""}
-      ${select("book","결제장부",books.map(b=>[b.id,bookLabel(b)]),plan?.book||"")}
+      ${select("book","결제장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),plan?.book||"")}
       <small data-slip-balance aria-live="polite" hidden></small>
       ${plan?'<small data-payment-hint></small>':""}
       ${field("reference",name+" 전표번호","text",(r.kind==="sale"?"RC-":"PY-")+request.slice(0,8),61)}
@@ -7464,7 +7470,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       <p id="gross">${name} 합계 ${money(voucher.remaining)}원</p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true,false,true);
-    const updatePayment=plan?bindPaymentFields(false):null;
+    const updatePayment=plan?bindPaymentFields(false,r.party_id):null;
     const balanceHint=form.querySelector("[data-slip-balance]");
     const dateHint=form.querySelector("[data-cash-date]");
     const original=voucher.lines.reduce((day,line)=>line.remaining>0&&line.trade_date>day?line.trade_date:day,"");
@@ -7764,7 +7770,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
       if(connected||!needsBook)html+='<button type="button" data-slip-party-info aria-haspopup="dialog" hidden>거래처 정보</button>';
-      if(needsBook)html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
+      if(needsBook)html+=select("book","입출금 장부",
+        paymentBookOptions(books,db.finance.partyPrimaryBooks,op==="settle"?r.party_id:null),isCash()?view.scope:"");
       html+='<small data-slip-balance aria-live="polite" title="조회 시점까지 확정과 취소를 반영한 장부 금액입니다. 입력 중인 금액과 초안은 제외합니다." hidden></small>';
       if(bookFirst)html+=kindField;
       if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType">'+
