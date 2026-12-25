@@ -2410,6 +2410,19 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   assert.ok(active.search.includes("s01")&&active.search.includes("ret")&&!active.search.includes("s02"));
   const second={sale_id:"s",revision:2,document:{...document,lines:[sale,returned]}};
   assert.equal(register(second,first)[0].state,"보관 일치");
+  for(const changed of [{price:300},{quantity:6},{tax:101},{gross:1200},{reference:"A9"},{trade_date:"2026-12-02"}]){
+    const revision={...second,document:{...document,lines:[{...sale,...changed},returned]}};
+    assert.equal(register(revision)[0].state,"보관 후 변경");
+  }
+  {
+    const selection=[{id:"s"},{id:"r"}];
+    const matched=register(second).filter(r=>r.sale.id==="s");
+    assert.equal(journalStatementScope(matched,selection).count,2);
+    assert.equal(journalStatementScope(matched,selection,"",true).excluded,1);
+    assert.equal(journalStatementScope(matched,selection,"",true).count,0);
+    assert.equal(journalStatementScope(register(first),selection,"",true).count,2);
+    console.log("PASS archived statement exclusion keeps changed amounts and later returns");
+  }
   const range={savedFrom:"2026-12-24",savedTo:"2026-12-24"};
   const before={...first,saved_at:"2026-12-23T14:59:59Z"};
   const midnight={...second,saved_at:"2026-12-23T15:00:00Z"};

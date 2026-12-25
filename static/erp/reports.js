@@ -152,8 +152,9 @@ export function journalArchive({sale,last,sheet}){
 
 // Resolve the checked rows through their posted sources. A return can have a
 // different transaction date from the sale on the same statement.
-export function journalStatementScope(rows,selection,party=""){
-  const selected=party?rows.filter(r=>r.sale.party_id===party):rows;
+export function journalStatementScope(rows,selection,party="",excludeMatched=false){
+  const scoped=party?rows.filter(r=>r.sale.party_id===party):rows;
+  const selected=excludeMatched?scoped.filter(r=>r.state!=="보관 일치"):scoped;
   const ids=new Set(selection.map(e=>e.id)),partial=new Map();
   const sources=[];
   for(const {sale,sheet} of selected){
@@ -163,7 +164,7 @@ export function journalStatementScope(rows,selection,party=""){
   for(const {sale} of selected){
     if(partial.get(sale.manual_group)===Number(sale.voucher_count))partial.delete(sale.manual_group);
   }
-  return {selected,count:sources.length,focused:sources.length===1?sources[0]:undefined,partial};
+  return {selected,count:sources.length,focused:sources.length===1?sources[0]:undefined,partial,excluded:scoped.length-selected.length};
 }
 
 export function journalStatements(db,selection){
@@ -184,6 +185,15 @@ export function journalStatements(db,selection){
     for(const [id,sale] of parties)add(party,"option",sale.party+" · "+sale.party_code).value=id;
     party.onchange=draw;
   }
+  let skip;
+  if(rows.some(r=>r.state==="보관 일치")){
+    const field=add(dialog,"label");
+    skip=add(field,"input");
+    skip.type="checkbox";
+    skip.name="excludeMatched";
+    skip.onchange=draw;
+    add(field,"span","매출별 최신 보관본과 일치하는 건 제외");
+  }
   const list=add(dialog,"div");
   list.className="pickerList";
   const actions=add(dialog,"div");
@@ -192,7 +202,15 @@ export function journalStatements(db,selection){
     list.replaceChildren();
     actions.replaceChildren();
     list.scrollTop=0;
-    const scope=journalStatementScope(rows,selection,party?.value);
+    const scope=journalStatementScope(rows,selection,party?.value,skip?.checked);
+    if(scope.excluded){
+      add(list,"p",`보관 일치 ${scope.excluded}건 제외 · 외부 발송 여부는 확인하지 않습니다.`);
+      if(!scope.selected.length){
+        add(list,"p","미리보기 대상이 없습니다. 보관본을 보려면 제외 선택을 해제하세요.");
+        add(actions,"button","닫기").onclick=()=>dialog.close();
+        return;
+      }
+    }
     drawJournalStatements(db,dialog,list,actions,scope);
   }
   draw();
@@ -567,7 +585,11 @@ function statementSheet(sale,sku,returns,revision){
 function matchesRevision(sheet,sku,saved){
   return saved.party===sheet.party&&(saved.name??null)===(sku?.name??null)&&(saved.unit??null)===(sku?.unit??null)
     &&(!Object.hasOwn(saved,"code")||saved.code===(sku?.code??null))
-    &&saved.lines.length===sheet.lines.length&&saved.lines.every((row,i)=>row.id===sheet.lines[i].id);
+    &&saved.lines.length===sheet.lines.length&&saved.lines.every((row,i)=>{
+      const live=sheet.lines[i];
+      return ["id","kind","trade_date","reference","quantity","price","gross","tax"].every(
+        key=>String(row[key]??"")===String(live[key]??""))&&(sku?.name||row.memo===live.memo);
+    });
 }
 
 // Each row belongs to one sale. Grouped party documents have their own history.
