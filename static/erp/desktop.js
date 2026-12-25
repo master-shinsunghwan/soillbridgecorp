@@ -1662,7 +1662,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(hit)highlight(hit);
   });
   out.onkeydown=e=>{
-    if(e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
     const hit=e.target.closest("[data-hit]");
     if(!hit)return;
     if(e.key==="Tab"&&e.target===hit&&tabbed&&mode!=="all"){
@@ -1676,9 +1676,27 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(!e.repeat)selectSlip.click();
       return;
     }
-    if(!["ArrowDown","ArrowUp"].includes(e.key))return;
+    if(!["ArrowDown","ArrowUp","Home","End","PageDown","PageUp"].includes(e.key))return;
     e.preventDefault();
-    (e.key==="ArrowDown"?hit.nextElementSibling:hit.previousElementSibling)?.focus();
+    let target=hit;
+    if(e.key==="Home")target=hit.parentElement.firstElementChild;
+    else if(e.key==="End")target=hit.parentElement.lastElementChild;
+    else{
+      const step=e.key.endsWith("Down")?"nextElementSibling":"previousElementSibling";
+      target=hit[step]||hit;
+      if(e.key.startsWith("Page")){
+        // Wrapped notes make the number of visible rows vary from page to page.
+        // Mobile cards scroll with the dialog, so the section may span every result.
+        const height=Math.min(out.clientHeight,modal.clientHeight)-hit.closest("table").tHead.offsetHeight;
+        const top=hit.offsetTop;
+        while(target[step]&&Math.abs(target[step].offsetTop-top)<height)target=target[step];
+      }
+    }
+    if(target!==hit){
+      const left=out.scrollLeft;
+      target.focus();
+      out.scrollLeft=left;
+    }
   };
   modal.onclose=()=>modal.remove();
   if(tabbed){
