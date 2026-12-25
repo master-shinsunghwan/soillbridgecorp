@@ -1317,9 +1317,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const fields=form.elements;
   const firstField=(code||moves)&&!pickerItem?fields.code:fields.ref;
   firstField.autofocus=true;
+  const validLimit=()=>fields.limit.validity.valid&&/^\d+$/.test(fields.limit.value);
   const limitMode=()=>{
     const manual=fields.count.value==="custom";
-    if(!manual&&!fields.limit.validity.valid){
+    if(!manual&&!validLimit()){
       fields.limit.value=(mode==="item"||historyFilters?savedItem.limit:view.slipCount?.limit)||fields.limit.defaultValue;
     }
     fields.limit.disabled=fields.limit.parentElement.hidden=!manual;
@@ -1378,7 +1379,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   let itemControls={...savedItem,direction:savedItem.direction??"",remember:savedItem.direction!=null};
   function saveItemOptions(){
     const current=readControls();
-    const counts=fields.limit.validity.valid?current:savedItem;
+    const counts=validLimit()?{...current,limit:String(Number(current.limit))}:savedItem;
     savedItem=itemSearchOptions({...counts,direction:current.remember?current.direction:null});
     view[optionSlot]=savedItem;
     try{if(db.actor)localStorage.setItem(itemKey,JSON.stringify(savedItem));}catch{}
@@ -1429,7 +1430,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     q.amount=(q.amount||"").trim();
     clearResults();
     if(q.from&&q.to&&q.from>q.to){summary.textContent="시작일과 종료일을 확인하세요.";return;}
-    if(!fields.limit.validity.valid){
+    if(!fields.limit.disabled&&!validLimit()){
       summary.textContent="자료 수는 10~9,999 사이의 정수로 입력하세요.";return;
     }
     const bounds=slipBounds(q.amount,q.percent);
@@ -1527,6 +1528,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   form.onchange=e=>{
     const field=e.target;
     if(field===fields.count)limitMode();
+    if(field===fields.limit&&validLimit())field.value=String(field.valueAsNumber);
     if(field===fields.order)saveHistoryOrder();
     if((mode==="item"||historyFilters)&&[fields.count,fields.limit,fields.direction,fields.remember].includes(field))saveItemOptions();
     if(field===fields.direction)draw();
