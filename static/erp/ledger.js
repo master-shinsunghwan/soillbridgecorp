@@ -5058,13 +5058,15 @@ export function bookLookupKey(e,{empty,prompt,asked,payment,typed}){
   // Let the next Tab pass after a cancelled lookup instead of trapping focus.
   if(e.key==="Tab"&&prompt&&!asked)return "search";
 }
-export function slipShortcut(e,directEntry=false,emptyCashBook=false){
+export function slipShortcut(e,directEntry=false,emptyBook=false){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
   if(directEntry&&e.key==="Escape"&&!e.ctrlKey&&!e.altKey)return e.shiftKey&&!e.repeat?"closeEntry":"keepEntry";
   if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&(e.code==="KeyM"||e.key?.toLowerCase()==="m"))return "due";
-  if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return directEntry&&emptyCashBook?"pickBook":"pickItem";
+  if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return directEntry&&emptyBook?"pickBook":"pickItem";
   if(e.key==="F12"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey){
     if(e.target?.type==="date")return "calendar";
+    // Dedicated lookup fields handle F12 first. Other inputs need a ledger before item entry.
+    if(directEntry&&emptyBook)return "pickBook";
     if(directEntry&&["sku","qty"].includes(e.target?.name))return "pickItem";
   }
   if(e.key!=="Enter")return;
@@ -8118,7 +8120,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(!e.repeat&&!writing)$("sortManualItems").click();
       return;
     }
-    const book=form.elements.book;
+    const book=form.elements.book||form.elements.party;
     const action=slipShortcut(e,protectEntry,book&&!book.disabled&&!book.value);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
     if(e.key==="F12"&&action==="pickItem"&&!form.querySelector("#findItem:not([hidden])"))return;

@@ -1081,6 +1081,15 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
     assert.equal(slipShortcut({key:"F12",target:{name}},true),undefined);
   }
   console.log("PASS F12 item lookup stays scoped to the product or quantity of a direct trade");
+  for(const name of ["kind","reference","price","tax","qty","sku"]){
+    const key={key:"F12",target:{name}};
+    assert.equal(slipShortcut(key,true,true),"pickBook");
+    assert.equal(slipShortcut(key,false,true),undefined);
+    for(const stop of ["defaultPrevented","isComposing","ctrlKey","altKey","metaKey","shiftKey"])
+      assert.equal(slipShortcut({...key,[stop]:true},true,true),undefined);
+  }
+  assert.equal(slipShortcut({key:"F12",target:{type:"date"}},true,true),"calendar");
+  console.log("PASS F12 resolves a missing book without taking over the calendar or an existing picker");
   for(const key of ["F2","F5"]){
     assert.equal(slipShortcut({key}),"pickItem");
     assert.equal(slipShortcut({key},true,true),"pickBook");
