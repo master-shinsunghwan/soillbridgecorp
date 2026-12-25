@@ -2817,7 +2817,7 @@ export function itemPickerStep(e,index,count,fromGrid=false){
   return journalRowStep(e,index,count);
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",showChoices=false,favoritesOnly=false,batchLimit=0,batchReference,stockSide,adjustPrice}={}){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,batchLimit=0,batchReference,stockSide,adjustPrice}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -2866,6 +2866,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   input.value=initialQuery;
   if(cash)input.placeholder="장부명 · 장부번호";
   const mode=searchMode(actor,show);
+  // Retry the private alias substring against the catalog without rewriting saved preferences.
+  if(fromPrivate&&initialQuery)mode.value="contains";
   input.after(mode);
   const history=item&&db?.finance;
   const balances=item?null:lookupBalances(db?.finance,type,db?.parties);
@@ -2903,7 +2905,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     guide.className="skuNote";
     guide.textContent=search?"선택한 품목코드로 확정 내역을 검색합니다.":
       bulk?"등록하면 선택한 순서대로 전표에 추가됩니다.":"품목만 선택합니다. 품목대장 기준 단가와 수량은 참고용입니다.";
-    if(traded?.locked)guide.textContent+=" 전용품목장 사용 중에는 거래품목 검색을 함께 사용할 수 없습니다.";
+    if(fromPrivate&&db?.permissions?.includes("erp_view"))guide.textContent+=" 전체 품목을 찾을 수 있도록 재고 필터를 끄고 열었습니다.";
+    else if(traded?.locked)guide.textContent+=" 전용품목장 사용 중에는 거래품목 검색을 함께 사용할 수 없습니다.";
     list.before(guide);
     if(bulk){
       const note=document.createElement("small");
@@ -2980,7 +2983,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         note.textContent=help;
         label.append(box,title,note);
         const key="erp.picker."+name+"."+actor+"."+stockSide;
-        try{box.checked=actor!=null&&localStorage.getItem(key)==="1";}catch{}
+        try{box.checked=!fromPrivate&&actor!=null&&localStorage.getItem(key)==="1";}catch{}
         box.onchange=()=>{
           try{
             if(actor!=null){

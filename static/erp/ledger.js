@@ -2563,7 +2563,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       if(!modal.open)return;
       if(chosen.size&&!confirm(selectionSummary+"\n전용품목 선택을 모두 해제하고 전체 품목으로 이동할까요?"))return;
       modal.close();
-      view.showAll(query);
+      view.showAll(query,true);
     };
     all.onclick=()=>showAll("");
     retry=document.createElement("button");
@@ -6537,12 +6537,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
       edit(index);
       (added[0].price?f.tax:f.qty).focus();
     }
-    function all(initialQuery=""){
+    function all(initialQuery="",fromPrivate=false){
       const options=voucherProducts(db,kind,party).filter(([id])=>!room.existing.has(id));
       if(!options.length){$("moneyError").textContent="추가할 수 있는 다른 품목이 없습니다.";return;}
       const traded=tradedProductScope(db.finance,kind,party);
       findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{
-        initialQuery,stockSide:kind,batchLimit:Math.min(room.limit,options.length),
+        initialQuery,fromPrivate,stockSide:kind,batchLimit:Math.min(room.limit,options.length),
         batchReference:sku_id=>batchItemReference(db,{party_id:party,kind,sku_id}),
         adjustPrice:adjustedUnitPrice
       });
@@ -9004,7 +9004,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(writing||!dialog.open||kind.value!=="sale"||!party.value)return;
       statementRegister(db,{scope:party.value},api,refresh,null,id=>showEntryHistory(db,api,id));
     };
-    function findCatalog(initialQuery=""){
+    function findCatalog(initialQuery="",fromPrivate=false){
       const f=form.elements;
       if(!f.party.value){
         f.party.focus();
@@ -9022,7 +9022,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         // puts the memo before quantity and keeps its own navigation order.
         if(quickDay||f.qty.disabled||f.qty.readOnly)f.sku.focus();
         else focusSlipField(f.qty);
-      },db,null,traded,{initialQuery,stockSide:f.kind.value});
+      },db,null,traded,{initialQuery,fromPrivate,stockSide:f.kind.value});
     }
     if(findItem)findItem.onclick=()=>findCatalog();
     const weekday=form.querySelector("[data-trade-weekday]");
