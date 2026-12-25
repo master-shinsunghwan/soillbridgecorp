@@ -7914,12 +7914,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const action=(head.voucher_ref?"전표 ":group.length+"건 전체 ")+({post:"확정",discard:"폐기",reverse:"취소"})[op];
     const catalog=new Map(db.finance.products.map(p=>[p.id,p]));
     const quantities=manualQuantityReview(group,catalog,head.kind,op);
+    // Compare the aliases actually applied, even if the book has since changed.
+    const shared=sharedAliasSkus(group.filter(e=>e.private_basis).map(e=>({
+      sku_id:e.sku_id,alias:e.private_alias,active:true
+    })));
     payload={op,request:requestKey(),actor:db.actor,manualGroup:head.id,manualTotal:Number(total),
       manualLines:group.map(e=>({id:e.id}))};
     $("moneyTitle").textContent=kinds[head.kind]+" · "+action;
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
       <div class="manualReview">${group.map((e,i)=>`<section>
         <strong>${esc(voucherNumber(e))} · ${esc(products.get(e.sku_id))}</strong> ${reviewHistoryLink(e)}
+        ${e.private_basis&&shared.has(e.sku_id)?'<p class="baljuWarning" data-shared-basis>동일 별칭 · '+
+          esc(appliedPrivateName(e))+' · 품목코드와 수량을 확인하세요.</p>':""}
         <div>${esc(e.memo)} · ${money(e.quantity)} × ${money(e.price)}원 + 세액 ${money(e.tax)}원</div>
         <b>${money(e.gross)}원</b>　${op==="discard"?"재고 미반영":esc(movement(e,op==="reverse",catalog.get(e.sku_id)?.unit))}
         ${itemNoteSummary(e)}
