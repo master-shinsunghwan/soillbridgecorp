@@ -353,7 +353,10 @@ export function saleOrderRows(db,partyId,skuId=""){
     const loadable=status==="sale"&&move.operation==="ship"&&!!move.action_id&&free===move.quantity&&
       move.quantity>0&&item.composition===undefined&&!order.balju_order&&!order.returned&&
       db.permissions.includes("erp_finance_write");
-    item.events.push({move,status,bills,loadable});
+    // A recovery link describes allocation only. It never authorizes another return.
+    const recoveryFree=move.operation==="return"&&linked.length===bills.length&&
+      Number.isSafeInteger(free)&&free>=0&&free<=move.quantity?free:null;
+    item.events.push({move,status,bills,loadable,recoveryFree});
     item.search.push(move.moved_on,...bills.flatMap(billFields));
   }
   return [...items.values()];

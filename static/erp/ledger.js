@@ -5399,6 +5399,8 @@ function saleOrderLookup(db,api,context,openShipment){
           <option value="received">접수 · 출고 전</option><option value="partial">부분 출고</option>
           <option value="shipped">전량 출고 이력</option>
           <option value="return">회수 포함</option><option value="cancel">취소 포함</option>
+          <option value="returnOpen">회수 건 · 반입 미배정 잔량</option>
+          <option value="returnLinked">회수 건 · 반입 전표 연결</option>
         </optgroup>
         ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
@@ -5599,6 +5601,8 @@ function saleOrderLookup(db,api,context,openShipment){
       if(!match(search))return false;
       switch(scope.value){
         case "ready":return events.some(e=>e.loadable);
+        case "returnOpen":return events.some(e=>e.recoveryFree>0);
+        case "returnLinked":return events.some(e=>e.move.operation==="return"&&e.bills.length);
         case "linked":return setSale||imported.length||events.some(e=>e.bills.length);
         case "dateDiff":return hasBill(row,differentDay);
         case "orderDayDiff":return orderDay(order)!==day;
@@ -5656,9 +5660,15 @@ function saleOrderLookup(db,api,context,openShipment){
         add(line,"span","발주모아 매출 · 주문행 기준");
         for(const bill of item.imported)addHistory(line,bill);
       }
-      for(const {move,status:state,bills,loadable} of events){
+      for(const {move,status:state,bills,loadable,recoveryFree} of events){
         const line=add(article,"div","");
         add(line,"span",historyTime(move.created_at).slice(0,16)+" · "+(move.operation==="ship"?"출고 ":"회수 ")+money(move.quantity)+sku.unit);
+        if(recoveryFree!=null){
+          const hint=add(line,"small","회수 건 기준 · 반입 배정 "+money(move.quantity-recoveryFree)+sku.unit+
+            " (초안 포함) · 미배정 "+money(recoveryFree)+sku.unit+
+            (recoveryFree?" · 원매출 및 세트 연결 확인":""));
+          hint.dataset.recoveryFree=String(recoveryFree);
+        }
         if(differentShipDay(move))add(line,"small","출고일 "+move.moved_on+" · 거래일과 다름").className="componentWarning";
         for(const bill of bills)addHistory(line,bill);
         if(loadable&&editable()){
