@@ -7550,6 +7550,18 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     try{form.requestSubmit(save);}finally{shortcutContinue=null;}
   }
   form.onkeydown=e=>{
+    if(payload?.op==="cash_book"&&dialog.open&&e.key==="Enter"){
+      if(e.repeat){e.preventDefault();return;}
+      const f=form.elements;
+      const next=e.target===f.name?f.date:e.target===f.date?f.opening:e.target===f.opening?$("moneySubmit"):null;
+      if(next){
+        const advance=plainEntryKey(e);
+        if(e.isComposing||e.keyCode===229)return;
+        e.preventDefault();
+        if(advance&&!writing&&e.target.reportValidity())focusSlipField(next);
+        return;
+      }
+    }
     if(payload?.op==="draft"&&dialog.open&&e.key.startsWith("Arrow")){
       // Holding a direction must not change the next field's dropdown selection.
       if(e.repeat&&e.target===arrowTarget&&plainEntryKey(e,true)){e.preventDefault();return;}
