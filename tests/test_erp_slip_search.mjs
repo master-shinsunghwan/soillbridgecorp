@@ -344,6 +344,12 @@ import {adjustedUnitPrice} from "../static/erp/ledger.js";
   const sale=matchingDescriptions(rows,"sale","");
   assert.equal(numberedDescription(" 01 ",sale),"방문 수령");
   assert.equal(numberedDescription("2",sale),"묶음 출고");
+  assert.deepEqual(matchingDescriptions(rows,"sale","02",true,sale),[sale[1]]);
+  assert.deepEqual(matchingDescriptions(rows,"sale","2"),[]);
+  assert.deepEqual(matchingDescriptions(rows,"sale","3",true,sale),[]);
+  assert.deepEqual(matchingDescriptions(rows,"purchase","2",false,sale),[]);
+  const literal={kind:"sale",name:"2호",body:"표준"};
+  assert.deepEqual(matchingDescriptions([...rows,literal],"sale","2",false,sale),[sale[1],literal]);
   assert.equal(numberedDescription("1",matchingDescriptions(rows,"purchase","")),"매입 전용");
   assert.equal(numberedDescription("2",rows),undefined);
   for(const text of ["0","-1","3","+2","1e0","1.0","?1","1번","","9".repeat(160)])

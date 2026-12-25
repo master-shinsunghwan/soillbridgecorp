@@ -853,11 +853,15 @@ export function quickCashAmount(value){
 }
 
 // Index the complete active list for one direction, never a filtered search result.
-export function numberedDescription(value,rows){
+function descriptionAtNumber(value,rows){
   const text=value.trim();
   if(!/^\d+$/.test(text))return;
   const index=Number(text)-1;
-  if(index>=0&&index<rows.length&&!rows[index].retired)return rows[index].body;
+  if(index>=0&&index<rows.length&&!rows[index].retired)return rows[index];
+}
+
+export function numberedDescription(value,rows){
+  return descriptionAtNumber(value,rows)?.body;
 }
 
 // Numbers address the visible, one-based list for this cash direction only.
@@ -3054,11 +3058,13 @@ function bindVoucherCategories(pick,items){
 }
 
 const descriptionKinds=["expense","income","purchase","sale","sale_return","purchase_return"];
-export function matchingDescriptions(rows,kind,query,includeRetired=false){
+export function matchingDescriptions(rows,kind,query,includeRetired=false,numbers=null){
   if(!descriptionKinds.includes(kind))return [];
   const matches=ledgerMatcher(query,"contains");
-  return rows.filter(row=>row.kind===kind&&(includeRetired||!row.retired)&&matches([row.name,row.body]))
+  const result=rows.filter(row=>row.kind===kind&&(includeRetired||!row.retired)&&matches([row.name,row.body]))
     .sort((a,b)=>Number(a.retired)-Number(b.retired)||a.name.localeCompare(b.name,"ko"));
+  const hit=numbers&&descriptionAtNumber(query,numbers);
+  return hit&&hit.kind===kind?[hit,...result.filter(row=>row!==hit)]:result;
 }
 
 function memoAccount(row){
@@ -3263,6 +3269,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false){
     </form>`;
   const library=modal.querySelector("[data-library]"),list=library.querySelector(".pickerList");
   const search=library.querySelector("[type=search]"),all=library.querySelector("[data-all]");
+  if(numbered)search.placeholder="번호 · 적요 · 거래내역 검색";
   const status=library.querySelector("[role=status]"),edit=modal.querySelector("form");
   const f=edit.elements,error=edit.querySelector("[role=alert]");
   let current,request,busy=false;
@@ -3281,8 +3288,10 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false){
     f.titleText.focus();
   }
   function draw(){
-    const rows=matchingDescriptions(db.finance.slipDescriptions||[],kind,search.value,all.checked);
-    const numbers=numbered?new Map(matchingDescriptions(db.finance.slipDescriptions||[],kind,"").map((row,i)=>[row,i+1])):null;
+    const descriptions=db.finance.slipDescriptions||[];
+    const active=numbered?matchingDescriptions(descriptions,kind,""):null;
+    const rows=matchingDescriptions(descriptions,kind,search.value,all.checked,active);
+    const numbers=active&&new Map(active.map((row,i)=>[row,i+1]));
     status.textContent=rows.length?"검색 "+rows.length+"건":"일치하는 적요가 없습니다.";
     list.replaceChildren();
     for(const row of rows){
@@ -3347,8 +3356,25 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false){
   search.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
     const targets=list.querySelectorAll("div>button:first-child:not(:disabled)");
-    if(e.key==="ArrowDown"){e.preventDefault();targets[0]?.focus();}
-    if(e.key==="Enter"&&choose&&targets.length===1){e.preventDefault();if(!e.repeat)targets[0].click();}
+    if(choose&&e.key==="Escape"&&plainEntryKey(e)){e.preventDefault();modal.close();return;}
+    if(e.key==="ArrowDown"&&plainEntryKey(e,true)){e.preventDefault();targets[0]?.focus();}
+    if(e.key==="Enter"&&choose){
+      const activate=plainEntryKey(e);
+      e.preventDefault();
+      if(!activate)return;
+      if(targets.length===1)targets[0].click();
+      else targets[0]?.focus();
+    }
+  };
+  list.onkeydown=e=>{
+    if(choose&&e.key==="Enter"&&e.repeat){e.preventDefault();return;}
+    if(!choose||!plainEntryKey(e,true)||!["ArrowUp","ArrowDown"].includes(e.key))return;
+    const targets=Array.from(list.querySelectorAll("div>button:first-child:not(:disabled)"));
+    const index=targets.indexOf(e.target);
+    if(index<0)return;
+    e.preventDefault();
+    if(index===0&&e.key==="ArrowUp")search.focus();
+    else targets[index+(e.key==="ArrowUp"?-1:1)]?.focus();
   };
   if(write)library.querySelector("[data-add]").onclick=()=>openEditor(null);
   library.querySelector("[data-close]").onclick=()=>modal.close();
@@ -3448,7 +3474,12 @@ function bindDescription(form,db,api){
   memo.setAttribute("aria-keyshortcuts","F12 Alt+L");
   memo.placeholder=preview?"번호 + Enter · ?검색어 · F12":"?검색어 또는 F12";
   memo.onfocus=()=>{if(!searching())remember();};
-  memo.oninput=()=>{memo.dataset.autoMemo="";previewNumber();};
+  memo.oninput=()=>{
+    memo.dataset.autoMemo="";
+    // A replacement search may start without the memo ever losing focus.
+    if(!searching())remember();
+    previewNumber();
+  };
   memo.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
     // Only expand a newly typed number. Tab keeps it as text. Let Enter advance normally.
