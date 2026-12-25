@@ -492,6 +492,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #saleOrderLookup .componentWarning{color:var(--clay);font-weight:500}
 #saleOrderLookup article span{margin-right:auto;font-size:14px}
 #saleOrderLookup small{font-size:13px;color:var(--muted);line-height:1.5;word-break:keep-all}
+#saleOrderLookup .billDay{display:block;margin-top:2px;font-weight:400}
+#saleOrderLookup .billDay.differentDay{color:var(--clay);font-weight:500}
 #saleOrderLookup [data-ship]{color:var(--surface);background:var(--green)}
 #saleOrderLookup .selectShipment:has([aria-expanded=true]){background:var(--selected);box-shadow:inset 3px 0 var(--green);padding-inline:8px}
 @media (min-width:761px) and (hover:hover){

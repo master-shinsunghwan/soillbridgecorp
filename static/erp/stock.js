@@ -308,6 +308,7 @@ export function saleOrderRows(db,partyId,skuId=""){
   const skus=new Map(db.finance.products.map(p=>[p.code,p]));
   const stocks=new Map(db.stock.map(s=>[s.id,s]));
   const quantities=saleSetQuantities(db.orders,partyId,stocks,skus);
+  const billFields=e=>[e.reference,e.trade_date];
   // One feed line may have zero, one or several shipments. Its total
   // belongs to the order line and must not be repeated per shipment.
   const items=new Map(),imports=new Map(),setSales=new Map(),linkCounts=new Map();
@@ -336,8 +337,8 @@ export function saleOrderRows(db,partyId,skuId=""){
     }
     const setSale=parent&&setSales.get(order.component_id);
     const search=[order.line_ref,order.component_line,order.balju_order,stock.warehouse,
-      sku.code,sku.name,parent?.code,parent?.name,order.ship_by,...imported.map(e=>e.reference)];
-    if(setSale)search.push(...setSale.bills.map(e=>e.reference));
+      sku.code,sku.name,parent?.code,parent?.name,order.ship_by,...imported.flatMap(billFields)];
+    if(setSale)search.push(...setSale.bills.flatMap(billFields));
     items.set(order.id,{order,stock,sku,parent,composition,setSale,imported,events:[],search});
   }
   const orders=[...items.values()].map(r=>r.order);
@@ -353,7 +354,7 @@ export function saleOrderRows(db,partyId,skuId=""){
       move.quantity>0&&item.composition===undefined&&!order.balju_order&&!order.returned&&
       db.permissions.includes("erp_finance_write");
     item.events.push({move,status,bills,loadable});
-    item.search.push(move.moved_on,...bills.map(e=>e.reference));
+    item.search.push(move.moved_on,...bills.flatMap(billFields));
   }
   return [...items.values()];
 }

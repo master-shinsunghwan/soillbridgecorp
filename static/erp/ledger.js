@@ -4119,6 +4119,7 @@ export function saleLookupOrder(value){
 function saleOrderLookup(db,api,context,openShipment){
   if(document.getElementById("saleOrderLookup")||!context())return;
   const {partyId,skuId,day}=context();
+  const compareDay=!!tradeWeekday(day);
   const party=db.parties.find(p=>p.id===partyId);
   if(!party||party.trade_side==="purchase")return;
   const modal=document.createElement("dialog");
@@ -4131,9 +4132,10 @@ function saleOrderLookup(db,api,context,openShipment){
         <option value="">전체 수주</option><option value="ready">출고 선택 가능</option>
         <option value="open">미출고 잔량</option><option value="linked">연결 전표 있음</option>
         <option value="return">회수 포함</option><option value="cancel">취소 포함</option>
+        ${compareDay?'<option value="dateDiff">전표일 다름</option>':""}
       </select></label>
       <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
-      <label class="lookupQuery">주문번호 · 주문행 · 품목 · 창고 · 전표번호<input type="search" maxlength="100" autofocus></label>
+      <label class="lookupQuery">주문번호 · 주문행 · 품목 · 창고 · 전표번호 · 전표일<input type="search" maxlength="100" autofocus></label>
       <button type="button" data-refresh>다시 조회</button>
     </div>
     <p data-tip></p><p role="status"></p>
@@ -4252,9 +4254,15 @@ function saleOrderLookup(db,api,context,openShipment){
     if(bounds.bottom>choice.getBoundingClientRect().top||bounds.top<list.getBoundingClientRect().top)
       pick.scrollIntoView({block:"center"});
   }
+  const differentDay=bill=>compareDay&&bill.trade_date!==day&&!!tradeWeekday(bill.trade_date);
   function addHistory(line,bill){
     const amount=bill.kind==="sale_return"?-bill.gross:bill.gross;
     const history=add(line,"button",(bill.state==="draft"?"초안 ":"확정 ")+bill.reference+" · "+money(amount)+"원");
+    if(tradeWeekday(bill.trade_date)){
+      const changed=differentDay(bill);
+      const date=add(history,"small","전표일 "+bill.trade_date+(changed?" · 거래일과 다름":""));
+      date.className=changed?"billDay differentDay":"billDay";
+    }
     history.setAttribute("aria-haspopup","dialog");
     history.onclick=()=>showEntryHistory(data,api,bill.id);
   }
@@ -4290,6 +4298,8 @@ function saleOrderLookup(db,api,context,openShipment){
       switch(scope.value){
         case "ready":return events.some(e=>e.loadable);
         case "linked":return setSale||imported.length||events.some(e=>e.bills.length);
+        case "dateDiff":return imported.some(differentDay)||setSale?.bills.some(differentDay)||
+          events.some(e=>e.bills.some(differentDay));
         case "open":return order.remaining>0;
         case "return":return order.returned>0;
         case "cancel":return order.quantity>order.shipped+order.remaining;

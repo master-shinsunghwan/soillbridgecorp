@@ -129,6 +129,8 @@ import {saleOrderRows} from "../static/erp/stock.js";
   assert.deepEqual(rows({component_line:"L-1",balju_order:"BM"},[imported]).imported,[]);
   assert.equal(rows({balju_order:"BM"},[{...imported,movement_id:move.action_id}]).events[0].bills.length,1);
   assert.ok(rows({},[entry]).search.includes("S-1"));
+  assert.ok(rows({},[{...entry,trade_date:"2026-12-09"}]).search.includes("2026-12-09"));
+  assert.ok(rows({balju_order:"BM"},[{...imported,trade_date:"2026-12-07"}],[]).search.includes("2026-12-07"));
   console.log("PASS manual sale lookup separates party and product identities, untouched shipments, drafts, recoveries and kit/import references");
 }
 {
@@ -183,6 +185,8 @@ import {saleOrderRows} from "../static/erp/stock.js";
   assert.equal(a.setSale.quantity,3);
   assert.equal(a.setSale.gross,24000n);
   assert.ok(a.search.includes("BILL-2")&&b.search.includes("BILL-1"));
+  const [searched]=review([{...one,trade_date:"2026-12-19"},{...two,trade_date:"2026-12-20"}]);
+  assert.ok(searched.search.includes("2026-12-19")&&searched.search.includes("2026-12-20"));
   for(const change of [{state:"draft"},{state:"discarded"},{party_id:"other"},{id:one.id},{gross:-10},
     {movement_id:"wrong"},{sku_id:"PAN"},{kind:"purchase"},{balju_order:"SO2"},{balju_line:"UID#2"},
     {balju_link:"other"},{balju_link:null},{reversal_id:"R"}]){
