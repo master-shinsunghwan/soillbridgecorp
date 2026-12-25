@@ -5473,7 +5473,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       const traded=tradedProductScope(db.finance,kind,party);
       findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{
         initialQuery,stockSide:kind,batchLimit:Math.min(room.limit,options.length),
-        batchReference:sku_id=>batchItemReference(db,{party_id:party,kind,sku_id})
+        batchReference:sku_id=>batchItemReference(db,{party_id:party,kind,sku_id}),
+        adjustPrice:adjustedUnitPrice
       });
     }
     const quotes=privateBatchQuotes(db.finance,party,kind,room.existing).filter(row=>products.has(row.sku_id));

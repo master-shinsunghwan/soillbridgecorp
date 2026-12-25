@@ -2462,7 +2462,7 @@ export function itemPickerStep(e,index,count,fromGrid=false){
   return journalRowStep(e,index,count);
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",showChoices=false,favoritesOnly=false,batchLimit=0,batchReference,stockSide}={}){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",showChoices=false,favoritesOnly=false,batchLimit=0,batchReference,stockSide,adjustPrice}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -2494,7 +2494,14 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const splitButton=modal.querySelector("[data-split]");
   let panel,selectedList,selectedTitle;
   const editList=()=>split?selectedList:list;
-  let fillCatalog;
+  let fillCatalog,rateBox,rate,direction;
+  function catalogValues(line){
+    const basis=batchReferenceValues(line,line.reference);
+    if(!basis||!rate?.value)return basis;
+    const {result}=adjustPrice(basis.price,rate.value,direction.value);
+    const values={qty:basis.qty,price:String(result)};
+    return result&&!bulkItemError(values)?values:null;
+  }
   if(combined)input.placeholder="장부명 · 장부번호 · 거래처 코드";
   if(combined||item)input.value=initialQuery;
   const mode=searchMode(actor,show);
@@ -2526,13 +2533,24 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       note.textContent=bulkHint;
       list.before(note);
       if(batchReference){
+        if(adjustPrice){
+          rateBox=document.createElement("div");
+          rateBox.className="pickerFields";
+          rateBox.hidden=true;
+          rateBox.innerHTML='<select aria-label="기준 단가 조정 방향"><option value="add">할증 (+%)</option><option value="subtract">할인 (−%)</option></select>'+
+            '<input aria-label="기준 단가 조정률 (%)" placeholder="선택 · 0~99.99" inputmode="decimal" autocomplete="off">';
+          direction=rateBox.firstElementChild;
+          rate=rateBox.lastElementChild;
+          rate.oninput=direction.onchange=show;
+          note.before(rateBox);
+        }
         fillCatalog=document.createElement("button");
         fillCatalog.type="button";
         fillCatalog.dataset.fillCatalog="";
         fillCatalog.onclick=()=>{
           let filled=0;
           for(const line of picks.values()){
-            const values=batchReferenceValues(line,line.reference);
+            const values=catalogValues(line);
             if(!values)continue;
             Object.assign(line,values,{catalogTerms:values});
             filled++;
@@ -2603,12 +2621,24 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(!fillCatalog)return;
     const ready=selectedOnly||split?[...picks.values()].filter(line=>batchReferenceValues(line,line.reference)):[];
     fillCatalog.hidden=!ready.length;
-    if(ready.length)fillCatalog.textContent=ready[0].reference.label+" 기준 수량·단가 채우기 ("+ready.length+"개)";
+    if(rateBox){
+      rateBox.hidden=!ready.length;
+      if(![...picks.values()].some(line=>batchReferenceValues(line,line.reference))){
+        rate.value="";
+        direction.value="add";
+      }
+    }
+    const invalid=ready.some(line=>!catalogValues(line));
+    fillCatalog.disabled=invalid;
+    const adjustment=rate?.value&&!invalid?" · "+rate.value+"% "+(direction.value==="add"?"할증":"할인"):"";
+    if(ready.length)fillCatalog.textContent=ready[0].reference.label+" 기준 수량·단가 채우기 ("+ready.length+"개)"+adjustment;
     const hint=!selectedOnly&&!split?bulkHint:ready.length?
       "직접 편집한 품목과 전용가격이 있는 품목은 건너뜁니다.":
       "단가를 비워 두면 등록 후 입력할 수 있습니다. 세액과 재고 반영 여부도 확인하세요.";
     const note=modal.querySelector(".bulkNote");
-    if(note.textContent!==hint)note.textContent=hint;
+    const message=invalid?"조정률과 각 품목의 금액 범위를 확인하세요. 조정률은 0~99.99%입니다.":
+      adjustment?"채우기 또는 품목별 적용을 눌러 반영하세요. 원 단위 반올림 · 입력한 단가와 전용가격 유지":hint;
+    if(note.textContent!==message)note.textContent=message;
   }
   function syncSearchValues(id){
     if(selectedOnly)return;
@@ -2674,11 +2704,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
       const button=`<button type="button" data-id="${esc(id)}" aria-pressed="${bulk?picks.has(id):id===scope}">${text}</button>`;
       const line=editing?picks.get(id):null;
-      const basis=line&&batchReferenceValues(line,line.reference);
+      const basis=line&&catalogValues(line);
+      const before=basis&&rate?.value?fmt(line.reference.price)+"원 → ":"";
       const editor=line?`<div class="bulkValues">
         <label>수량<input data-value="qty" aria-label="${esc(label)} 수량" inputmode="numeric" value="${esc(line.qty)}"></label>
         <label>단가 (세별도)<input data-value="price" aria-label="${esc(label)} 단가" inputmode="numeric" placeholder="나중에 입력" value="${esc(line.price)}"></label>
-        ${basis?`<button type="button" data-apply-basis>${esc(line.reference.label)} · 수량 ${fmt(basis.qty)} × ${fmt(basis.price)}원 적용</button>`:""}
+        ${basis?`<button type="button" data-apply-basis>${esc(line.reference.label)} · 수량 ${fmt(basis.qty)} × ${before}${fmt(basis.price)}원 적용</button>`:""}
       </div>`:"";
       return history?`<div class="skuChoice">${button}<button type="button" data-history="${esc(id)}" aria-label="${esc(label)} 거래내역">거래내역 (F8)</button>${editor}</div>`:button;
     }).join("");
@@ -2756,6 +2787,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     };
     register.onclick=()=>{
       if(!picks.size||!modal.open)return;
+      if(rate?.value){
+        if(!selectedOnly&&!split)selectedButton.click();
+        modal.querySelector("[role=status]").textContent="남은 기준 단가를 채우거나 조정률을 지운 뒤 등록하세요.";
+        rate.focus();
+        return;
+      }
       const lines=bulkSlipLines(picks);
       for(const [i,line] of lines.entries()){
         const field=bulkItemError(line);
@@ -2817,7 +2854,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     const apply=e.target.closest("[data-apply-basis]");
     if(bulk&&apply){
       const row=apply.closest(".skuChoice"),id=row.querySelector("[data-id]").dataset.id;
-      const line=picks.get(id),values=line&&batchReferenceValues(line,line.reference);
+      const line=picks.get(id),values=line&&catalogValues(line);
       if(!values)return;
       Object.assign(line,values,{catalogTerms:values});
       for(const [key,value] of Object.entries(values))row.querySelector(`[data-value="${key}"]`).value=value;
