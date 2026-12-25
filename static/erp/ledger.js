@@ -5094,7 +5094,7 @@ function showManualOrder(initial,current,caption,single,valid,apply){
     <div class="orderHeader"><span>순서</span>${columns.map(([key,label])=>
       `<button type="button" data-sort="${key}">${label}</button>`).join("")}</div>
     <div class="manualOrder"></div>
-    <p>확인한 순서대로 ${single?"품목":"전표"} 번호가 붙습니다.</p>
+    <p>↑↓ 선택 · Ctrl+↑↓ 순서 이동 · 확인한 순서대로 ${single?"품목":"전표"} 번호가 붙습니다.</p>
     <div class="buttons"><button type="button" data-up>위로</button><button type="button" data-down>아래로</button>
       <button type="button" data-close>취소</button><button type="button" data-apply class="primary">확인</button></div>`;
   const get=selector=>modal.querySelector(selector);
@@ -5112,7 +5112,7 @@ function showManualOrder(initial,current,caption,single,valid,apply){
       <span data-value="price">${displayNumber(r.price)}</span>
       <span data-value="amount">${displayNumber(r.amount)}</span>
       <span data-value="tax">${displayNumber(r.tax)}</span>
-      <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b>"}${r.label?"<b>"+r.label+"</b>":""}${esc(r.line.memo)}</span>
+      <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}${esc(r.line.memo)}</span>
       </button>`).join("");
     picker.value=key;
     direction.disabled=!key;
@@ -5154,6 +5154,21 @@ function showManualOrder(initial,current,caption,single,valid,apply){
   rows.onclick=e=>{
     const target=e.target.closest("[data-index]");
     if(target){selected=Number(target.dataset.index);display();}
+  };
+  rows.onkeydown=e=>{
+    const target=e.target.closest("button[data-index]");
+    if(!target||e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.shiftKey||e.metaKey||
+       !["ArrowUp","ArrowDown"].includes(e.key))return;
+    e.preventDefault();
+    if(e.repeat&&e.ctrlKey)return;
+    const delta=e.key==="ArrowUp"?-1:1;
+    selected=Number(target.dataset.index);
+    const next=selected+delta;
+    if(next>=0&&next<order.length){
+      if(e.ctrlKey)return move(delta);
+      selected=next;
+    }
+    display();
   };
   function move(delta){
     const next=selected+delta;
