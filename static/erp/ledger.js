@@ -6390,6 +6390,7 @@ function showManualOrder(initial,current,caption,single,valid,apply){
       <span data-value="tax">${displayNumber(r.tax)}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
         ${r.reviewPrice?"<b>단가 재확인</b> ":""}
+        ${r.unchecked?'<b data-order-conflict>매입 중복 확인 불가</b>':""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
         ${r.recent?`<small data-line-recent>${esc(r.recent)}</small>`:""}
         ${r.line.itemNote?`<small>내부 비고 · ${esc(r.line.itemNote)}</small>`:""}</span>
@@ -6511,8 +6512,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   // The purchase lookup can refresh while a different line is being edited.
   let bySku,indexed;
   function linkedMatch(row){
+    if(!row.sku)return;
     const data=f.kind.value==="purchase"?purchaseData(f.party.value,row.sku):db;
-    if(!data)return;
+    // null means the refreshed data cannot be used, undefined means no match.
+    if(!data)return null;
     if(indexed!==data){
       bySku=linkedEntriesBySku(data.finance.entries);
       indexed=data;
@@ -6691,6 +6694,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       item.recent=recentFor(item.line);
       item.reviewPrice=reviewPrice(item.line);
       const match=linkedMatch(item.line);
+      item.unchecked=match===null;
       if(match)item.conflict=(match.movement_id?"물류":"발주모아")+" · "+
         (match.state==="draft"?"초안 ":"확정 ")+match.reference;
     }
@@ -6726,7 +6730,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       if(source){
         if(!lines[index])return;
         if(index!==current)edit(index);
-        $("priceInfo")?.querySelector(".baljuWarning button")?.focus();
+        ($("priceInfo")?.querySelector(".baljuWarning button")||$("lookupPurchaseLinks"))?.focus();
         return;
       }
       const price=review.hasAttribute("data-review-price-line");
@@ -6793,9 +6797,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     let supply=0n,tax=0n,missing=0;
     const complete=[];
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
-    const collisions=[];
+    const collisions=[],unchecked=[];
     const items=manualOrderRows(lines,catalog,taxFreeItems).map(({line:row,label:taxLabel,tax:lineTax},i)=>{
       const match=linkedMatch(row);
+      if(match===null)unchecked.push(`<button type="button" data-review-source="${i}">${i+1}번 · 연결 내역 확인</button>`);
       if(match)collisions.push(`<button type="button" data-review-source="${i}">${i+1}번 · ${esc(match.reference)}</button>`);
       const product=catalog.get(row.sku);
       const label=product?esc(product.code+" · "+product.name):"품목 선택";
@@ -6833,6 +6838,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       [`<button type="button" data-review-tax-line="${i}" aria-label="${i+1}번째 품목 세액 확인">${i+1}번</button>`]:[]);
     const issue=voucherConflict(lines,single.checked&&!missing);
     list.innerHTML=items+`<div class="manualSum" role="status">
+      ${unchecked.length?`<div class="lineConflict">매입 중복 확인 불가 ${unchecked.length}건 · 품목 번호를 눌러 다시 조회하세요.<br>${unchecked.join(" ")}</div>`:""}
       ${collisions.length?`<div class="lineConflict">연결 전표와 조건이 같은 품목 ${collisions.length}건 · 번호를 눌러 기존 전표를 확인하세요.<br>${collisions.join(" ")}</div>`:""}
       ${missing?`<small class="lineConflict">미완성 ${missing}건 · 입력 완료분만 합산합니다.</small>`:""}
       ${priceReviews.length?`<div class="lineConflict">단가 재확인 ${priceReviews.length}건 · 품목 번호를 누르면 이전 거래 조건에서 입력한 단가로 이동합니다.<br>${priceReviews.join(" ")}</div>`:""}
