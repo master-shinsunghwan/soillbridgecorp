@@ -1277,6 +1277,8 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
   // its history, but must never import it as a second sale or issue a revision.
   const lookup=typeof originHistory==="function";
   const draftDay=lookup?document.querySelector("#moneyDialog[open] [name=date]")?.value:"";
+  const draftSku=lookup?document.querySelector("#moneyDialog[open] select[name=sku]:enabled")?.value:"";
+  const product=draftSku&&db.finance.products.find(p=>p.id===draftSku);
   if(lookup){
     const form=document.querySelector("#moneyDialog[open]");
     if(!view.scope||!form||form.querySelector("[name=kind]")?.value!=="sale"||
@@ -1295,6 +1297,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       <label>보관 상태<select name="state"><option value="">전체 상태</option>
         <option>미보관</option><option>보관 일치</option><option>보관 후 변경</option><option>취소 · 보관본</option></select></label>
       ${draftDay?'<label>입력 중인 거래일과 비교<select name="dayMatch"><option value="">거래일 전체</option><option value="same">거래일 일치</option><option value="different">거래일 다름</option></select></label>':""}
+      ${product?'<label>입력 중인 품목과 비교<select name="skuMatch"><option value="">품목 전체</option><option value="same">동일 품목</option><option value="different">다른 품목</option><option value="missing">품목 미지정</option></select></label>':""}
       <label>전표번호 · 거래처 · 품목${lookup?" · 적요 · 주문번호 · 주문행":""}<input name="query" type="search" maxlength="80"></label>
       <button type="submit">조회</button><button type="reset">초기화</button>
       ${!ledgerRows?'<button type="button" data-compare aria-haspopup="dialog">전표 대조</button>':""}
@@ -1336,6 +1339,11 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     if(f.party.value!==view.scope)return;
     f.party.disabled=true;
     modal.querySelector("h2").textContent="매출처 거래명세서 내역";
+    if(product){
+      const heading=modal.querySelector("h2");
+      heading.textContent+=" · "+product.code+" "+product.name;
+      heading.style.overflowWrap="anywhere";
+    }
     modal.querySelector("section p").textContent=(draftDay?"작성 중 거래일 "+draftDay+" · ":"")+"행을 선택하면 품목 상세가 표시됩니다. 전표번호로 원매출과 보관본을 확인하세요. 이미 장부에 기록된 거래는 다시 추가하지 않습니다.";
   }else if(ledgerRows){
     modal.querySelector("h2").textContent="거래처원장 · 조회 매출 명세서";
@@ -1420,9 +1428,11 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     if(order&&fields.registerOrder)form.querySelector("summary").textContent+=" · "+f.registerOrder.selectedOptions[0].text;
     const badMoney=[fields.amount,fields.vat,fields.due].some(q=>q.trim()&&!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(q.trim()));
     const match=lookup&&query?ledgerMatcher(query):null;
+    const skuMatch=sale=>!sale.sku_id?"missing":sale.sku_id===draftSku?"same":"different";
     shown=invalid||invalidSaved||badMoney?[]:rows.filter(r=>
       (!start||r.sale.trade_date>=start)&&(!end||r.sale.trade_date<=end)&&(!f.party.value||f.party.value===r.sale.party_id)
       &&(!fields.dayMatch||r.sale.trade_date&&(r.sale.trade_date===draftDay)===(fields.dayMatch==="same"))
+      &&(!fields.skuMatch||fields.skuMatch===skuMatch(r.sale))
       &&(!f.state.value||f.state.value===r.state)
       &&(match?match(statementLookupFields(r)):r.search.includes(query))&&registerColumnMatch(r,fields));
     if(order)order.apply(shown);
@@ -1482,6 +1492,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     e.preventDefault();
     f.from.value=f.to.value=f.query.value=f.party.value=f.state.value="";
     if(f.dayMatch)f.dayMatch.value="";
+    if(f.skuMatch)f.skuMatch.value="";
     for(const field of form.querySelectorAll(".registerFilters input,.registerFilters select"))field.value="";
     order?.reset();
     if(ledgerRows){
