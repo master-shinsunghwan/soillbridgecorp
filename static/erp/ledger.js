@@ -1910,6 +1910,12 @@ export function privatePickerStep(e,index,count){
   if(e.key==="/"&&index>=0)return -1;
 }
 
+export function taxFreeProductIds(db){
+  if(!db.permissions.includes("erp_view"))return new Set();
+  const codes=new Set((db.itemProfiles||[]).filter(p=>p.tax_free).map(p=>p.code));
+  return new Set(db.finance.products.filter(p=>codes.has(p.code)).map(p=>p.id));
+}
+
 function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   if(document.getElementById("privateItemBook")||(!pick&&document.querySelector("dialog[open]")))return;
   const modal=document.createElement("dialog"),write=!pick&&db.permissions.includes("erp_finance_write");
@@ -1923,6 +1929,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     stock.set(row.code,[sum[0]+BigInt(row.actual),sum[1]+BigInt(row.available)]);
   }
   const sort=privateItemSort(brands.size>0,db.permissions.includes("erp_view"));
+  const taxFree=taxFreeProductIds(db);
   const sortKey=!pick&&db.actor?"erp.privateItem.sort."+db.actor:null;
   modal.innerHTML=`<h2>전용품목대장</h2><form class="privateFilter">
     <label>장부 구분<select name="side"><option value="sale">매출처</option><option value="purchase">매입처</option></select></label>
@@ -2100,6 +2107,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     }
     if(stopped)status.textContent=result.length+"품목 · 개별 상태는 재사용 시에만 적용됩니다.";
     if(pick&&!multi)status.textContent=result.length+"품목 · 선택하면 품목과 수량·단가가 변경됩니다. 세액과 재고 반영을 확인하세요.";
+    if(pick&&result.some(row=>taxFree.has(row.sku_id)))status.textContent+=" 면세 표시는 현재 품목대장 기준입니다.";
     if(pick&&result.length)status.textContent+="　↑↓ 이동 · Enter 선택 · / 검색";
     if(pick&&!chosenOnly&&!result.length&&f.query.value.trim()){
       status.textContent="선택할 수 있는 전용품목 중 검색 결과가 없습니다. ";
@@ -2142,6 +2150,13 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         return td;
       }
       for(const value of [p.code,p.name,row.alias,...(brands.size?[brands.get(p.code)||""]:[]),p.unit])cell(value);
+      const taxHint=taxFree.has(row.sku_id)?"privateTaxHint"+tr.rowIndex:"";
+      if(taxHint){
+        const flag=document.createElement("small");
+        flag.id=taxHint;
+        flag.textContent=" · 면세 품목";
+        tr.cells[1].append(flag);
+      }
       for(const n of [row.quantity,row.price,...(db.permissions.includes("erp_view")?totals||[null,null]:[])]){
         cell(n==null?"—":money(n)).className="num";
       }
@@ -2156,6 +2171,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         button.dataset.choose=row.sku_id;
         button.dataset.privateOption=row.sku_id;
         button.setAttribute("aria-pressed",String(index>=0));
+        if(taxHint)button.setAttribute("aria-describedby",taxHint);
         button.setAttribute("aria-label",p.code+" "+p.name+" 선택");
         button.textContent=index>=0?`${index+1}번 선택`:"선택";
         button.onclick=()=>{
@@ -2176,6 +2192,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         const button=document.createElement("button");
         button.type="button";
         button.dataset.privateOption=row.sku_id;
+        if(taxHint)button.setAttribute("aria-describedby",taxHint);
         button.setAttribute("aria-label",p.code+" "+p.name+" 선택");
         button.textContent="선택";
         button.onclick=tr.ondblclick=()=>{if(modal.open){modal.close();pick(row);}};
@@ -5871,9 +5888,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(e.state==="draft")balance.pending+=e.gross;
     }
     products=new Map(db.finance.products.map(p=>[p.id,p.code+" · "+p.name+" ("+p.unit+")"]));
-    const marked=new Set(db.permissions.includes("erp_view")?
-      (db.itemProfiles||[]).filter(p=>p.tax_free).map(p=>p.code):[]);
-    taxFreeItems=new Set(db.finance.products.filter(p=>marked.has(p.code)).map(p=>p.id));
+    taxFreeItems=taxFreeProductIds(db);
     books=db.finance.books;
   }
 

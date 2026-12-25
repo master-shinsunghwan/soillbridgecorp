@@ -264,6 +264,16 @@ import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmou
   }
   console.log("PASS bulk item selection caps new rows at ten and preserves partial manual input");
 }
+import {taxFreeProductIds} from "../static/erp/ledger.js";
+{
+  const db={permissions:[],itemProfiles:[{code:"A",tax_free:true},{code:"B",tax_free:false}],
+    finance:{products:[{id:"a",code:"A"},{id:"b",code:"B"},{id:"c",code:"C"}]}};
+  assert.equal(taxFreeProductIds(db).size,0);
+  db.permissions.push("erp_view");
+  assert.deepEqual([...taxFreeProductIds(db)],["a"]);
+  db.itemProfiles=[];
+  assert.equal(taxFreeProductIds(db).size,0);
+}
 import {adjustedUnitPrice} from "../static/erp/ledger.js";
 {
   assert.deepEqual(adjustedUnitPrice("100+5","10"),{result:116,base:105});
