@@ -6176,9 +6176,16 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const options=matches.filter(c=>c.available).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(options,id);
       const current=entries.get(f.original.value);
-      info.textContent=current?[current.party_code,voucherNumber(current),products.get(current.sku_id)||current.memo,
-        source(current),room(current),pendingLabel(current),"원전표 합계 "+money(current.gross)+"원"].filter(Boolean).join(" · "):
+      info.textContent=current?[current.party_code,voucherNumber(current),products.get(current.sku_id),current.memo,
+        source(current),"원수량 "+money(current.quantity),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
         "반품 가능 "+options.length+"건 · "+(matches.length>options.length?lack:"완납 전표도 선택할 수 있습니다.");
+      if(current){
+        const amounts=document.createElement("strong");
+        amounts.className="originalAmounts";
+        amounts.textContent=["원단가 "+money(current.price)+"원","공급가액 "+money(current.gross-current.tax)+"원",
+          "세액 "+money(current.tax)+"원","원전표 합계 "+money(current.gross)+"원"].join(" · ");
+        info.append(amounts);
+      }
     },selected?.id);
   }
   function showOriginals(request,title,update,initialId){

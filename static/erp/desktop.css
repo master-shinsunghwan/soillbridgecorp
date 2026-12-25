@@ -1456,6 +1456,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #quickTrade p{overflow-wrap:anywhere;line-height:1.6}
 #quickTrade .buttons small{flex:1;color:var(--muted)}
 #moneyFields #originalInfo{overflow-wrap:anywhere;line-height:1.55}
+#moneyFields .originalAmounts{display:block;margin-top:6px;color:var(--green);font-weight:550;word-break:keep-all}
 #moneyFields .stockPreview{display:block;white-space:pre-line;line-height:1.55;overflow-wrap:anywhere;color:var(--green)}
 #moneyFields .stockPreview[data-shortage]{border-left:3px solid var(--clay);padding:7px 9px;background:var(--rose);color:var(--alert)}
 #quickFavoriteReview .favoriteTable{max-height:54dvh;overflow:auto}
