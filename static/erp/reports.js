@@ -1230,7 +1230,7 @@ function showTradePeriod(db,filters){
     for(const row of rows)if(!row.article.hidden)row.check.checked=all.checked;
     tick();
   };
-  search.oninput=()=>{tick();list.scrollTop=0;};
+  bindSearchInput(search,()=>{tick();list.scrollTop=0;});
   only.onclick=()=>{checkedOnly=!checkedOnly;tick();list.scrollTop=0;};
   form.onsubmit=e=>e.preventDefault();
   form.oninput=draw;
@@ -1381,7 +1381,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       finally{busy=false;excel.disabled=!chosen.size||chosen.size>100;}
     };
   }
-  function render(){
+  function render(keepVisible=false){
     const start=f.from.value,end=f.to.value,query=f.query.value.trim().toLowerCase();
     const invalid=start&&end&&start>end;
     const fields=Object.fromEntries(new FormData(form));
@@ -1404,7 +1404,9 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
         return Number.isFinite(left)&&Number.isFinite(right)?right-left:Number.isFinite(right)-Number.isFinite(left);
       });
     }
-    chosen.clear();
+    // Never include hidden sales in an output. Only a text search can carry
+    // checked rows over, and only when those specific sales are still shown.
+    chosen=keepVisible===true?new Set(shown.filter(r=>chosen.has(r))):new Set();
     focus?.clear();
     body.replaceChildren();
     for(const r of shown){
@@ -1420,6 +1422,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
         if(!sheet.canceled){
           const pick=add(td,"input");
           pick.type="checkbox";pick.setAttribute("aria-label",sale.reference+" 선택");
+          pick.checked=chosen.has(r);
           pick.onchange=()=>{if(pick.checked)chosen.add(r);else chosen.delete(r);tick();};
         }else td.textContent="—";
       }
@@ -1441,8 +1444,8 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     else if(badMoney)summary.textContent="공급가액·세액·미수는 원 단위 정수로 입력하세요.";
     else if(!shown.length)summary.textContent="조건에 맞는 거래명세서가 없습니다.";
   }
-  form.onsubmit=e=>{e.preventDefault();render();};
-  form.oninput=render;
+  form.onsubmit=e=>{e.preventDefault();render(true);};
+  bindSearchInput(form,e=>render(e.target.type==="search"));
   form.onreset=e=>{
     e.preventDefault();
     f.from.value=f.to.value=f.query.value=f.party.value=f.state.value="";
