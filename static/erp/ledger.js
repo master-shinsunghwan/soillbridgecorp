@@ -75,12 +75,16 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked){
   modal.setAttribute("aria-label","최근 거래 단가");
   modal.innerHTML=`<h2>최근 거래 단가</h2><p></p>
     <section><label>최근 자료 수 <input type="number" required min="1" step="1" inputmode="numeric" aria-describedby="recentPriceHelp"></label>
+      <label>적용 범위<select data-price-scope><option value="both">수량·단가</option><option value="price">단가만</option></select></label>
       <span role="status"></span></section>
     <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>세액</th><th>적용</th></tr></thead>
     <tbody></tbody></table></div>
-    <div class="buttons"><span id="recentPriceHelp">↑ ↓로 이동 후 Enter 또는 적용을 누르면 수량과 단가를 가져옵니다. 이전 세액은 따로 선택합니다.</span>
+    <div class="buttons"><span id="recentPriceHelp">↑ ↓로 이동 후 Enter 또는 적용을 누르세요. 단가만 적용하면 입력 수량을 유지하고 세액은 다시 입력합니다.</span>
     <button type="button" data-close>닫기</button></div>`;
   const top=rows[0],body=modal.querySelector("tbody");
+  const scope=modal.querySelector("[data-price-scope]");
+  const priceOnly=()=>scope.value==="price";
+  scope.onchange=()=>{if(body.rows.length)render();};
   modal.querySelector("p").textContent=kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product;
   if(marked){
     const note=document.createElement("p");
@@ -95,8 +99,8 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked){
     }
     const use=document.createElement("button");
     use.type="button";
-    use.textContent="적용";
-    use.setAttribute("aria-label",source.reference+" 수량과 단가 적용");
+    use.textContent=priceOnly()?"단가만":"적용";
+    use.setAttribute("aria-label",source.reference+(priceOnly()?" 단가만 적용":" 수량과 단가 적용"));
     tr.insertCell().append(use);
     const apply=()=>{
       if(!modal.open)return;
@@ -104,13 +108,17 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked){
       if(f.qty.readOnly||f.price.readOnly||!samePriceScope(source,{
           kind:f.kind.value,party_id:f.party.value,sku_id:f.sku.value,trade_date:f.date.value
         }))return;
-      f.qty.value=source.quantity;
+      if(!priceOnly())f.qty.value=source.quantity;
       f.price.value=source.price;
-      rememberTerms(true);
+      rememberTerms(!priceOnly());
       f.tax.value="";
       f.tax.placeholder="이번 세액 입력 · 면세는 0";
       modal.close();
       form.oninput();
+      if(priceOnly()){
+        (f.qty.value?f.tax:f.qty).focus();
+        return;
+      }
       const vat=document.createElement("button");
       vat.type="button";
       vat.textContent=source.reference+" 세액 "+money(source.tax)+"원 적용";
