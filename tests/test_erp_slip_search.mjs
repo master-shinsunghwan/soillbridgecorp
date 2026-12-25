@@ -649,11 +649,23 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingSaleSource} from "../static/erp/ledger.js";
+import {matchingTradeSource} from "../static/erp/ledger.js";
+{
+  const scope={kind:"purchase",party_id:"P1",sku_id:"pan",trade_date:"2026-12-25"};
+  const row={...scope,state:"draft",quantity:2,price:1000,tax:0,balju_line:"A"};
+  const find=(changes={},fromShipment=false)=>matchingTradeSource([{...row,...changes}],scope,"2","1000","0",fromShipment);
+  assert.equal(find().balju_line,"A");
+  assert.equal(find({state:"posted",balju_line:null,balju_link:"B"}).balju_link,"B");
+  assert.equal(find({},true),undefined);
+  for(const change of [{kind:"sale"},{party_id:"P2"},{sku_id:"lid"},{trade_date:"2026-12-24"},
+    {balju_line:null},{reversal_id:"R"},{state:"discarded"},{quantity:1},{price:999},{tax:1}])
+    assert.equal(find(change),undefined);
+  console.log("PASS manual purchase hints match only active linked purchases with identical terms");
+}
 {
   const scope={kind:"sale",party_id:"s",sku_id:"pan",trade_date:"2026-12-25"};
   const manual={...scope,state:"draft",quantity:2,price:1000,tax:0};
-  const find=(entries,fromShip=true,tax="0")=>matchingSaleSource(entries,scope,"2","1000",tax,fromShip);
+  const find=(entries,fromShip=true,tax="0")=>matchingTradeSource(entries,scope,"2","1000",tax,fromShip);
   assert.equal(find([manual]),manual);
   assert.equal(find([manual],false),undefined);
   assert.equal(find([manual],true,""),undefined);

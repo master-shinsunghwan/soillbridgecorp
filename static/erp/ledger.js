@@ -22,13 +22,13 @@ function samePriceScope(e,r){
     e.party_id===r.party_id&&e.trade_date<=r.trade_date;
 }
 
-// Preview the same cross-source collision checked when a sale is saved.
+// Mirror check_manual_source for both sides. Only sales can start from a shipment.
 // Equal amounts on two distinct shipments (or two manual rows) do not link them.
-export function matchingSaleSource(entries,scope,qty,price,tax,shipment){
-  if(scope.kind!=="sale"||!scope.party_id||!scope.sku_id||!scope.trade_date||
+export function matchingTradeSource(entries,scope,qty,price,tax,shipment=false){
+  if(!trades.includes(scope.kind)||(shipment&&scope.kind!=="sale")||!scope.party_id||!scope.sku_id||!scope.trade_date||
       !/^[1-9]\d{0,7}$/.test(qty)||!/^\d{1,12}$/.test(price)||!Number(price)||!/^\d{1,12}$/.test(tax))return;
   for(const e of entries){
-    if(e.kind!=="sale"||e.reversal_id||!["draft","posted"].includes(e.state)||
+    if(e.kind!==scope.kind||e.reversal_id||!["draft","posted"].includes(e.state)||
        e.party_id!==scope.party_id||e.sku_id!==scope.sku_id||e.trade_date!==scope.trade_date)continue;
     const linked=Boolean(e.movement_id||e.balju_line||e.balju_link);
     if(linked!==shipment&&e.quantity===Number(qty)&&e.price===Number(price)&&e.tax===Number(tax))return e;
@@ -7499,15 +7499,21 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         const basis=previousPrice(scope);
         info.className="priceNote";
         info.textContent=values.get("party")?(basis?"이전 확정 거래　":"")+priceInfo(basis,Number(number("price"))):"거래처를 선택하세요.";
-        const conflict=!source&&matchingSaleSource(entries.values(),scope,values.get("qty"),values.get("price"),
+        const conflict=!source&&matchingTradeSource(entries.values(),scope,values.get("qty"),values.get("price"),
           values.get("tax"),Boolean(shipment));
         if(conflict){
           const warning=document.createElement("div"),history=document.createElement("button");
           warning.className="baljuWarning";
-          warning.dataset.saleConflict="";
+          const purchase=scope.kind==="purchase";
+          warning.dataset[purchase?"purchaseConflict":"saleConflict"]="";
           warning.setAttribute("role","status");
           const label=shipment?"수기":conflict.movement_id?"출고 연결":"발주모아";
-          warning.textContent=label+" 매출과 거래처·품목·거래일·수량·단가·세액이 같습니다. 중복 저장을 막기 위해 기존 전표를 확인하세요. ";
+          warning.textContent=label+(purchase?" 매입":" 매출")+"과 거래처·품목·거래일·수량·단가·세액이 같습니다. 중복 저장을 막기 위해 기존 전표를 확인하세요. ";
+          if(purchase&&conflict.balju_line){
+            const order=document.createElement("div");
+            order.textContent="주문 "+(conflict.balju_order||"—")+" · 주문행 "+conflict.balju_line;
+            warning.append(order);
+          }
           history.type="button";
           history.textContent=(conflict.state==="draft"?"초안 ":"확정 ")+conflict.reference+" 이력";
           history.setAttribute("aria-haspopup","dialog");
