@@ -5268,7 +5268,7 @@ function bindTotalCheck(form,batch){
   };
 }
 
-function bindDueDraft(form,payload,batch){
+function bindDueDraft(form,payload,batch,db){
   const f=form.elements,button=$("setDuePlan"),summary=$("dueSummary");
   const label=()=>f.kind.value==="sale"?"수금 예정":"지급 예정";
   let context="",message="";
@@ -5279,7 +5279,7 @@ function bindDueDraft(form,payload,batch){
     if(!total)return;
     const key=JSON.stringify([f.kind.value,f.party.value,f.date.value,f.costType.value,
       rows.map(r=>[r.sku,r.qty,r.price,r.tax])]);
-    return {key,total,multiple:rows.length>1};
+    return {key,total,multiple:rows.length>1,rows};
   }
   function sync(){
     const now=current();
@@ -5299,7 +5299,9 @@ function bindDueDraft(form,payload,batch){
     if(!now||$("moneySubmit").disabled||$("dueDraft")?.open)return;
     $("dueDraft")?.remove();
     $("moneyError").textContent="";
-    const {key,total,multiple}=now,plan=payload.duePlan,today=kstDate();
+    const {key,total,multiple,rows}=now,plan=payload.duePlan,today=kstDate();
+    const name=db.parties.find(p=>p.id===f.party.value)?.name?.trim();
+    const noteText=name?name+" "+(f.kind.value==="sale"?"수금예정":"지급예정"):label();
     const modal=document.createElement("dialog");
     modal.id="dueDraft";
     modal.className="ledgerPicker";
@@ -5307,6 +5309,11 @@ function bindDueDraft(form,payload,batch){
     modal.innerHTML=`<h2 id="dueTitle">${label()}</h2>
       <form><div class="amountBody">
         <p>${esc(f.party.selectedOptions[0].text)}<br>${esc(f.date.value)} · ${esc(kinds[f.kind.value])} 합계 ${money(total)}원</p>
+        ${multiple?`<details data-due-lines><summary>품목별 예정 금액 · ${rows.length}건</summary>
+          <ol>${rows.map(row=>{
+            const item=db.finance.products.find(p=>p.id===row.sku);
+            return `<li>${esc(item?item.code+" "+item.name:"품목")} · <strong>${money(dueTotal([row]))}원</strong></li>`;
+          }).join("")}</ol></details>`:""}
         <label>예정일자<input name="planned" required type="date" min="${today}"></label>
         <label>예정 금액 (원)<input name="amount" type="text" required maxlength="12" inputmode="numeric" ${multiple?"readonly":""}></label>
         <label>예정사항<input name="note" maxlength="160" required autocomplete="off"></label>
@@ -5319,7 +5326,7 @@ function bindDueDraft(form,payload,batch){
     const editor=modal.querySelector("form"),fields=editor.elements,error=modal.querySelector("[role=alert]");
     fields.planned.value=plan?.planned||today;
     fields.amount.value=plan?.amount||total;
-    fields.note.value=plan?.note||label();
+    fields.note.value=plan?.note||(noteText.length<=fields.note.maxLength?noteText:label());
     modal.querySelector("[data-close]").onclick=()=>modal.close();
     if(plan)modal.querySelector("[data-remove]").onclick=()=>{
       delete payload.duePlan;
@@ -7768,7 +7775,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     let displayedSku;
     let balanceId;
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
-    const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch):null;
+    const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
     const updateDescription=$("findDescription")?bindDescription(form,db,api):null;
     const proof=form.elements.noProof;
     let proofState=null;
