@@ -2856,11 +2856,11 @@ function memoAccount(row){
 }
 
 export function matchingSlipMemos(rows,accounts,{from,to,account,query}){
-  const term=query.trim().toLowerCase();
+  const matches=ledgerMatcher(query,"contains");
   return rows.filter(row=>{
     const key=memoAccount(row);
     return accounts.has(key)&&(!account||key===account)&&(!from||row.date>=from)&&(!to||row.date<=to)&&
-      (!term||[accounts.get(key),row.body].some(v=>v.toLowerCase().includes(term)));
+      matches([accounts.get(key),row.body]);
   }).sort((a,b)=>Number(b.fixed)-Number(a.fixed)||b.date.localeCompare(a.date));
 }
 
@@ -2879,7 +2879,7 @@ export function slipMemos(db,api,view,scope=""){
       <div class="memoFilters">
         <input type="date" aria-label="메모 시작일" data-from><input type="date" aria-label="메모 종료일" data-to>
         <select aria-label="조회 장부"><option value="">전체 장부</option>${options}</select>
-        <input type="search" aria-label="메모 검색" placeholder="장부명 · 거래처 코드 · 메모">
+        <input type="search" aria-label="메모 검색" placeholder="장부명 · 코드 · 메모 (공백으로 구분)">
       </div>
       <p role="status"></p><div class="pickerList"></div>
       <div class="buttons"><button type="button" data-close>닫기</button>
@@ -2921,7 +2921,8 @@ export function slipMemos(db,api,view,scope=""){
       list.append(button);
     }
   }
-  for(const input of [from,to,account,search])input.oninput=()=>draw();
+  for(const input of [from,to,account])input.oninput=()=>draw();
+  bindSearchInput(search,()=>draw());
   async function reload(message=""){
     if(busy)return;
     busy=true;
