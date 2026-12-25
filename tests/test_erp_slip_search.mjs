@@ -1386,6 +1386,18 @@ import {ledgerRecordStep,ledgerSearchStep} from "../static/erp/ledger.js";
   assert.equal(ledgerRecordStep({key:"Tab"},0,2),undefined);
   console.log("PASS keyboard ledger navigation stays within filtered records");
 }
+import {ledgerHistorySide} from "../static/erp/ledger.js";
+{
+  const row={party_id:"s",sku_id:"pan",balju_line:"L"};
+  for(const side of ["sale","purchase"]){
+    assert.equal(ledgerHistorySide({...row,kind:side}),side);
+    assert.equal(ledgerHistorySide({...row,kind:side+"_return"}),side);
+    assert.equal(ledgerHistorySide({...row,kind:side,cost_type:"fee"}),undefined);
+  }
+  assert.equal(ledgerHistorySide({...row,kind:"receipt"}),undefined);
+  assert.equal(ledgerHistorySide({kind:"sale"}),undefined);
+  console.log("PASS ledger item history uses the original trade side");
+}
 import {manualReturnTax} from "../static/erp/ledger.js";
 import {excessReturnLimit} from "../static/erp/ledger.js";
 {

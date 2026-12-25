@@ -6374,9 +6374,15 @@ export function recentLineSource(line,entries,kind,party,day){
     (source.trade_date>day?" · 거래일 확인":"");
 }
 
-function showVoucherHistory(db,partyId,side,product){
+export function ledgerHistorySide(row){
+  if(!row?.party_id||!row.sku_id||row.cost_type)return;
+  if(row.kind==="sale"||row.kind==="sale_return")return "sale";
+  if(row.kind==="purchase"||row.kind==="purchase_return")return "purchase";
+}
+
+function showVoucherHistory(db,partyId,side,product,fromLedger=false){
   const voucherParty=db.parties.find(p=>p.id===partyId);
-  slipSearch(db,null,product.code,null,null,{fromVoucher:true,voucherParty,side},product);
+  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,voucherParty,side},product);
 }
 
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
@@ -7384,6 +7390,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(r.memo?.length>=18)actions+=btn("viewMemo","적요 보기");
     actions+=btn("history","전표 이력");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
+    const historySide=!isCash()&&product&&ledgerHistorySide(r);
+    if(historySide&&db.parties.some(p=>p.id===r.party_id))
+      actions+='<button type="button" data-ledger-history aria-haspopup="dialog" aria-keyshortcuts="F8">품목 거래내역 (F8)</button>';
     const catalog=voucher||group.length>1?new Map(db.finance.products.map(p=>[p.id,p])):null;
     out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash()})}</table>
       <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
@@ -7403,6 +7412,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         </button>`).join("")}</div>`:""}
       <div class="buttons">${actions}</div>`;
     if(register)out.querySelector("[data-private-slip]").onclick=register;
+    const historyButton=out.querySelector("[data-ledger-history]");
+    if(historyButton)historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,true);
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     if(target)out.querySelector("[data-trade-target]").onclick=()=>navigate("ledger","entry",target.id,1);
     for(const button of out.querySelectorAll("[data-linked-history]")){
@@ -9904,6 +9915,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const row=e.target;
     const search=row===$("finSearch");
     if(!search&&!row.matches("#finList [data-record]"))return;
+    if(!search&&e.key==="F8"&&plainEntryKey(e)&&!isCash()){
+      e.preventDefault();
+      if(!row.matches(".selected,.active"))choose(Number(row.dataset.record));
+      $("finDetail").querySelector("[data-ledger-history]")?.click();
+      return;
+    }
     if(!search&&e.key==="Escape"&&plainEntryKey(e)){
       e.preventDefault();
       $("finSearch").focus();

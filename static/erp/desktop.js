@@ -1303,9 +1303,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <button type="button" data-find-sku hidden>품목 찾기</button></div>`:""}<div class="slipFields">
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
-        <option value="current">현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
+        <option value="current"${view.fromLedger?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
       ${field("book","장부·거래처")}${field("ref","전표번호")}
-      ${tabbed&&index.some(r=>r.balju_order||r.balju_line)?
+      ${(tabbed||view.fromLedger)&&index.some(r=>r.balju_order||r.balju_line)?
         field("baljuOrder","발주모아 주문번호","search",'placeholder="전체 번호 일치" autocomplete="off"')+
         field("baljuLine","발주모아 주문행","search",'placeholder="고유번호 전체 일치" autocomplete="off"'):""}
       ${field("memo","적요검색어")}${field("account","계정과목")}
@@ -1568,7 +1568,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return `<th data-label="${t}"${noteClass(t)}${aria}>${body}</th>`;
     };
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
-      (pickerItem?` · 조회 전용 · 닫으면 ${view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
+      (pickerItem?` · 조회 전용 · 닫으면 ${view.fromLedger?"거래처원장":view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
     if(aliasScope)summary.textContent+=" · "+aliasScope;
