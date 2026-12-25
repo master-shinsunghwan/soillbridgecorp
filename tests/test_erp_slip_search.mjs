@@ -3628,12 +3628,19 @@ console.log("PASS statement options for outstanding, settled, reversed, archived
   console.log("PASS journal payment slip requires an active receipt and print access");
   const whole={...sale,manual_group:sale.id,voucher_ref:"R",voucher_line:"1"};
   const second={...whole,id:"other",voucher_line:"2"};
-  const first={...paid,id:"r1",serial:1,settlement_group:"r1",receipt_group:null,bank_ref:null};
-  const last={...first,id:"r2",serial:2,target_id:second.id};
+  const first={...paid,id:"r1",serial:1,settlement_group:"r1",settlement_count:2,receipt_group:null,bank_ref:null};
+  const last={...first,id:"r2",serial:2,target_id:second.id,settlement_count:null};
   const receipt=overrides=>journalReceipt(db,{id:last.id,factor:1},
     new Map([whole,second,{...first,...overrides},last].map(r=>[r.id,r])));
   assert.equal(typeof receipt({}),"function");
   for(const bad of [{party_id:"wrong"},{book_id:"other"},{reversal_id:"undo"},{state:"draft"},
-    {target_id:"unknown"},{settlement_group:"different"}])assert.equal(receipt(bad),undefined);
+    {target_id:"unknown"},{settlement_group:"different"},{target_id:second.id},
+    {settlement_count:null},{settlement_count:3},{settlement_count:1}])assert.equal(receipt(bad),undefined);
+  const firstOnly=entries=>journalReceipt(db,{id:first.id,factor:1},new Map(entries.map(r=>[r.id,r])));
+  assert.equal(firstOnly([whole,first]),undefined);
+  const planned={...sale,payment_plan:true},single={...first,settlement_count:1};
+  assert.equal(typeof firstOnly([planned,single]),"function");
+  assert.equal(firstOnly([planned,single,last]),undefined);
+  assert.equal(firstOnly([planned,{...single,settlement_group:"missing"}]),undefined);
   console.log("PASS whole voucher receipt rejects missing, mixed or reversed allocations");
 }

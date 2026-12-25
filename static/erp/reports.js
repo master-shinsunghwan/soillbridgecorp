@@ -312,11 +312,18 @@ export function journalReceipt(db,row,entries){
   if(!sale)return;
   const options=statementOptions(sale,[sale],[payment],false);
   if(!options.payments)return;
-  if(payment.settlement_group&&!(payment.settlement_count===1&&!sale.voucher_ref&&sale.payment_plan)){
+  const single=()=>printStatement([{party:sale.party,rows:[[sale.trade_date,sale.reference]]}],
+    {payments:options.payments,focused:true},db.actor,db.asOf);
+  if(payment.settlement_group){
     // A single payment may have multiple accounting allocations. Print just that payment.
     const parts=[...entries.values()].filter(e=>e.settlement_group===payment.settlement_group)
       .sort((a,b)=>a.serial-b.serial);
-    if(parts[0]?.id!==payment.settlement_group||!sale.voucher_ref||!sale.manual_group)return;
+    // Only the first allocation carries the expected count. A partial group
+    // must never produce a receipt for the entire payment.
+    if(parts[0]?.id!==payment.settlement_group||parts[0].settlement_count!==parts.length||
+        new Set(parts.map(p=>p.target_id)).size!==parts.length)return;
+    if(parts.length===1&&!sale.voucher_ref&&sale.payment_plan)return single;
+    if(!sale.voucher_ref||!sale.manual_group)return;
     const payments=[];
     for(const part of parts){
       const target=entries.get(part.target_id);
@@ -329,8 +336,7 @@ export function journalReceipt(db,row,entries){
     return ()=>printStatement([{party:sale.party,rows:[[sale.trade_date,sale.voucher_ref]]}],
       {payments,focused:true,wholePayment:true},db.actor,db.asOf);
   }
-  return ()=>printStatement([{party:sale.party,rows:[[sale.trade_date,sale.reference]]}],
-    {payments:options.payments,focused:true},db.actor,db.asOf);
+  return single;
 }
 
 function printStatement(documents,options={},actor,asOf){
