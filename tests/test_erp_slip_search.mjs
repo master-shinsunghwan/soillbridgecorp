@@ -1276,6 +1276,16 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
   assert.equal(choose("", "2026-12-25").value,"");
   assert.equal(movementDateChoice({...ship,moved_on:"2026-02-29"},today,original,today),null);
   console.log("PASS movement date choices respect the source sale, movement and today");
+  const closed=[{party:"S",side:"sale",start:original,end:later}];
+  const hint=(move,date,min=original,party="S",kind="sale")=>
+    movementDateChoice(move,date,min,today,closed,party,kind);
+  assert.equal(hint(ship,today).value,"");
+  assert.match(hint(ship,today).text,/정산 마감/);
+  assert.equal(hint(ship,original).value,today);
+  assert.equal(hint(recovery,today,later,"S","sale_return").value,"");
+  assert.equal(hint(ship,today,original,"B").value,original);
+  assert.equal(hint(ship,today,original,"S","purchase").value,original);
+  console.log("PASS shipment and recovery shortcuts exclude closed settlement dates by party and side");
 }
 {
   const rows=[{qty:2,available:4,price:1200},{qty:3,available:-2,price:0}];

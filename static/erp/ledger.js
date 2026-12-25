@@ -402,7 +402,7 @@ export function recoveryIndex(moves,entries){
   };
 }
 
-export function movementDateChoice(move,date,min,today){
+export function movementDateChoice(move,date,min,today,periods,party,kind){
   const day=move?.moved_on;
   if(!tradeWeekday(day)||!tradeWeekday(min)||!tradeWeekday(today))return null;
   const label=move.operation==="ship"?"출고일":"회수일";
@@ -412,8 +412,10 @@ export function movementDateChoice(move,date,min,today){
   const text=label+" "+day+(later?" · 원매출일 "+earliest+"부터 입력 가능":
     date&&date!==day?" · 거래일과 다릅니다.":"");
   if(earliest>today||date===earliest&&earliest===today)return {text,label:"",value:""};
-  if(date===earliest)return {text,label:"오늘 적용",value:today};
-  return {text,label:(later?"원매출일":label)+" 적용",value:earliest};
+  const value=date===earliest?today:earliest;
+  if(closedTradePeriod(periods,party,kind,value))
+    return {text:text+" · "+value+" 정산 마감으로 적용 불가",label:"",value:""};
+  return {text,label:(date===earliest?"오늘":later?"원매출일":label)+" 적용",value};
 }
 export function closedTradePeriod(periods,party,kind,day){
   const side=kind?.replace(/_return$/,"");
@@ -4705,7 +4707,7 @@ function saleOrderLookup(db,api,context,openShipment){
         <option value="">전체 수주</option><option value="ready">출고 선택 가능</option>
         <option value="open">미출고 잔량</option><option value="linked">연결 전표 있음</option>
         <option value="return">회수 포함</option><option value="cancel">취소 포함</option>
-        ${compareDay?'<option value="dateDiff">전표일 다름</option>':""}
+        ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
       <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
       <label class="lookupQuery">주문번호 · 주문행 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" autofocus></label>
@@ -4812,7 +4814,9 @@ function saleOrderLookup(db,api,context,openShipment){
     picked=pick;
     picked.setAttribute("aria-expanded","true");
     choice.hidden=false;
-    add(choice,"strong",move.line_ref+" · "+item.sku.name+" · "+money(move.quantity)+item.sku.unit+" · 출고일 "+move.moved_on);
+    add(choice,"strong",move.line_ref+" · "+item.sku.name+" · "+money(move.quantity)+item.sku.unit);
+    add(choice,"p","수주일 "+orderDay(item.order)+" · 출고일 "+move.moved_on+
+      " · 입력 거래일 "+(day||"미입력"));
     add(choice,"p","출고한 수량 그대로 연결합니다. 재고는 다시 차감하지 않습니다. 단가와 세액은 다음 화면에서 확인하세요.");
     const dates=[...new Set([day,move.moved_on].filter(Boolean))];
     for(const date of dates){
@@ -4833,7 +4837,10 @@ function saleOrderLookup(db,api,context,openShipment){
     if(bounds.bottom>choice.getBoundingClientRect().top||bounds.top<list.getBoundingClientRect().top)
       pick.scrollIntoView({block:"center"});
   }
-  const differentDay=bill=>compareDay&&bill.trade_date!==day&&!!tradeWeekday(bill.trade_date);
+  const differs=date=>compareDay&&date!==day&&!!tradeWeekday(date);
+  const differentDay=bill=>differs(bill.trade_date);
+  const orderDay=order=>historyTime(order.created_at).slice(0,10);
+  const differentShipDay=move=>move.operation==="ship"&&differs(move.moved_on);
   const hasBill=(row,test)=>row.imported.some(test)||row.setSale?.bills.some(test)||
     row.events.some(event=>event.bills.some(test));
   const reviewSale=bill=>saleLineReview(bill,draft);
@@ -4892,6 +4899,8 @@ function saleOrderLookup(db,api,context,openShipment){
         case "ready":return events.some(e=>e.loadable);
         case "linked":return setSale||imported.length||events.some(e=>e.bills.length);
         case "dateDiff":return hasBill(row,differentDay);
+        case "orderDayDiff":return orderDay(order)!==day;
+        case "shipDayDiff":return events.some(e=>differentShipDay(e.move));
         case "saleDiff":return hasBill(row,bill=>reviewSale(bill)?.same===false);
         case "saleSame":return hasBill(row,bill=>reviewSale(bill)?.same===true);
         case "open":return order.remaining>0;
@@ -4928,7 +4937,7 @@ function saleOrderLookup(db,api,context,openShipment){
       add(top,"strong",order.line_ref+" · "+sku.code+" · "+sku.name);
       add(top,"b",orderStatus(order));
       const canceled=order.quantity-order.shipped-order.remaining;
-      add(article,"small",[stock.warehouse,"수주일 "+historyTime(order.created_at).slice(0,10),
+      add(article,"small",[stock.warehouse,"수주일 "+orderDay(order)+(compareDay&&orderDay(order)!==day?" (거래일과 다름)":""),
         order.ship_by&&"요망일 "+order.ship_by,order.balju_order&&"발주모아 "+order.balju_order,
         order.component_line&&"세트 "+order.component_line,parent?.name].filter(Boolean).join(" · "));
       if(item.composition){
@@ -4949,6 +4958,7 @@ function saleOrderLookup(db,api,context,openShipment){
       for(const {move,status:state,bills,loadable} of events){
         const line=add(article,"div","");
         add(line,"span",historyTime(move.created_at).slice(0,16)+" · "+(move.operation==="ship"?"출고 ":"회수 ")+money(move.quantity)+sku.unit);
+        if(differentShipDay(move))add(line,"small","출고일 "+move.moved_on+" · 거래일과 다름").className="componentWarning";
         for(const bill of bills)addHistory(line,bill);
         if(loadable&&editable()){
           const pick=add(line,"button","출고 선택");
@@ -7535,7 +7545,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const kindOptions=quickChoices.length?quickChoices.map(k=>[k,tradeNumber(k)+". "+kinds[k]]):
         choices.map(k=>[k,kinds[k]]);
       const kindField='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select></label>';
-      const dateInput=direct||quickPayment||copyDate?
+      const dateInput=direct||quickPayment||copyDate||shipment||recoveries.length?
         '<div class="slipDateEntry"><button type="button" data-date-digits aria-label="거래일 숫자 입력" aria-haspopup="dialog" title="거래일 숫자 입력">숫자</button>'+date+'</div>':date;
       html=dateInput+(bookFirst?"":kindField);
       if(shipment||recoveries.length||journalDay||lastDay||canResetTradeDate)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
@@ -7935,7 +7945,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(journalDay)return f.date.value===journalDay?
         {text:"일일 거래내역에서 선택한 날짜입니다.",label:"오늘로 변경",value:kstDate()}:null;
       const move=shipment||recoveries.find(m=>m.action_id===f.movement.value);
-      return movementDateChoice(move,f.date.value,f.date.min,f.date.max);
+      return movementDateChoice(move,f.date.value,f.date.min,f.date.max,
+        db.finance.closedPeriods,payload.party??f.party?.value,f.kind.value);
     };
     if(dateHint)dateHint.querySelector("button").onclick=()=>{
       const choice=dateChoice();
