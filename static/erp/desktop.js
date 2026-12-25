@@ -1404,6 +1404,25 @@ export function suggestedGrades(cost,original,settings,previous){
   return gradeChanges(cost,settings.ranks.map(rank=>rank.rate),previous).changes;
 }
 
+function gradeEntryKeys(modal,entries,invalidField,finish){
+  for(const field of entries)field.enterKeyHint="next";
+  modal.addEventListener("keydown",e=>{
+    if(e.key!=="Enter"||e.defaultPrevented||e.isComposing||e.keyCode===229)return;
+    if(e.repeat){e.preventDefault();return;}
+    const index=entries.indexOf(e.target);
+    if(index<0)return;
+    e.preventDefault();
+    if(e.ctrlKey||e.altKey||e.shiftKey||e.metaKey)return;
+    const invalid=entries.slice(0,index+1).find(invalidField);
+    if(invalid){
+      invalid.focus();
+      invalid.select();
+      return;
+    }
+    (entries[index+1]||finish()).focus();
+  });
+}
+
 export function gradeSettingsDialog(db,api,refresh){
   if(document.querySelector("dialog[open]")||!db.finance?.gradeSettings||
     !["erp_view","erp_manage","erp_finance_write"].every(p=>db.permissions.includes(p)))return;
@@ -1426,6 +1445,15 @@ export function gradeSettingsDialog(db,api,refresh){
     </form>`;
   const form=modal.querySelector("form"),error=form.querySelector("[role=alert]");
   form.elements.mode.value=settings.enabled?"on":"off";
+  const rates=[...form.querySelectorAll("[data-rank] input:last-child")];
+  const validateRate=field=>{
+    const rank=rates.indexOf(field);
+    if(rank<0||!rankQuote(1,field.value).error)return false;
+    error.textContent=(rank+1)+"등급 비율을 확인하세요. −100% 이상, 소수점 넷째 자리까지 입력하세요.";
+    return true;
+  };
+  gradeEntryKeys(modal,[...form.querySelectorAll("select,input")],validateRate,()=>form.querySelector("[type=submit]"));
+  form.oninput=()=>{error.textContent="";};
   let busy=false;
   form.onsubmit=async e=>{
     e.preventDefault();
@@ -1434,12 +1462,8 @@ export function gradeSettingsDialog(db,api,refresh){
       const [label,rate]=Array.from(row.querySelectorAll("input"),el=>el.value.trim());
       return {label,rate};
     });
-    const bad=ranks.findIndex(r=>rankQuote(1,r.rate).error);
-    if(bad>=0){
-      error.textContent=(bad+1)+"등급 비율을 확인하세요. −100% 이상, 소수점 넷째 자리까지 입력하세요.";
-      form.querySelectorAll("[data-rank]")[bad].lastElementChild.focus();
-      return;
-    }
+    const bad=rates.find(validateRate);
+    if(bad){bad.focus();return;}
     const request=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
     const payload={op:"grade_settings",actor:db.actor,request,ranks,enabled:form.elements.mode.value==="on",revision:settings.revision};
     busy=true;
@@ -1482,6 +1506,9 @@ export function rankPreview(sku,cost,count=8,editor=null,settings=null){
   document.body.append(modal);
   const base=modal.querySelector(".rankBase input"), rows=[...modal.querySelectorAll("label.rankRow")];
   const apply=modal.querySelector("[data-apply]"),review=modal.querySelector("[data-changes]");
+  const entries=[base,...rows.map(row=>row.querySelector("input"))];
+  gradeEntryKeys(modal,entries,field=>rankQuote(base.value,field===base?"":field.value).error,
+    ()=>apply&&!apply.disabled?apply:modal.querySelector("[data-close]"));
   const collect=()=>gradeChanges(base.value,rows.map(row=>row.querySelector("input").value),editor.values);
   let pending=null;
   const draw=()=>{
