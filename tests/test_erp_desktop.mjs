@@ -84,7 +84,7 @@ import {bindLookupSteps} from "../static/erp/desktop.js";
   assert.equal(press(query,"ArrowDown"),null);
   console.log("PASS order and movement pickers keep editing keys, skip secondary actions and follow filtered results");
 }
-import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep,bindSearchInput,itemPickerStep} from "../static/erp/desktop.js";
+import {favoriteBooks,matchingFavoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep,bindSearchInput,itemPickerStep} from "../static/erp/desktop.js";
 
 {
   const step=(key,index,count=4,grid=false)=>itemPickerStep({key},index,count,grid);
@@ -214,6 +214,11 @@ import {favoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,
   const saved=JSON.stringify(["ledger:p","cash:c","ledger:s","ledger:no-access"]);
   const slots=bookSlots(saved);
   const books=favoriteBooks(db);
+  const find=(kind,q)=>matchingFavoriteBooks(books,kind,q).map(([id])=>id);
+  assert.deepEqual(find("","가상   매출처 s01"),["ledger:s"]);
+  assert.deepEqual(find("매입처","가상 s01"),[]);
+  assert.deepEqual(find("매입처","p01 가상"),["ledger:p"]);
+  assert.deepEqual(find("","13 입출금 현금"),["cash:c"]);
   assert.equal(slots.length,10);
   assert.equal(books.get(slots[0]).type,"매입처");
   assert.match(books.get(slots[0]).label,/P01/);

@@ -223,6 +223,11 @@ export function favoriteBooks(db){
   return targets;
 }
 
+export function matchingFavoriteBooks(targets,kind,query){
+  const match=ledgerMatcher(query,"contains");
+  return Array.from(targets).filter(([,t])=>(!kind||kind===t.type)&&match([t.type,t.label]));
+}
+
 export function bookSlots(raw){
   let ids;
   try{ids=JSON.parse(raw);}catch{}
@@ -285,7 +290,7 @@ export function openBookFavorites(db,navigate){
     <div data-editor hidden>
       <div class="pickerFields">
         <label>장부 구분<select name="kind"><option value="">전체</option><option>매입처</option><option>매출처</option><option>입출금</option><option>기존 거래처</option></select></label>
-        <label>장부명 · 코드 · 번호<input type="search" name="query" autocomplete="off"></label>
+        <label>장부명 · 코드 · 번호<input type="search" name="query" autocomplete="off" placeholder="공백으로 구분" aria-keyshortcuts="ArrowDown Enter"></label>
       </div>
       <p data-preview></p><div class="pickerList"></div>
       <div class="buttons"><button data-empty>지정 해제</button><button data-cancel>취소</button>
@@ -315,10 +320,11 @@ export function openBookFavorites(db,navigate){
     for(const b of list.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.book===chosen));
   }
   function options(){
-    const q=query.value.trim().toLowerCase();
+    const visible=matchingFavoriteBooks(targets,kind.value,query.value);
+    // A filtered-out pending choice must not replace the saved slot.
+    if(!visible.some(([id])=>id===chosen))chosen=slots[index];
     const matches=[];
-    for(const [id,t] of targets){
-      if(kind.value&&kind.value!==t.type||!t.label.toLowerCase().includes(q))continue;
+    for(const [id,t] of visible){
       matches.push(`<button data-book="${esc(id)}"><span>${esc(t.label)}</span><small>${t.type}</small></button>`);
     }
     list.innerHTML=matches.join("")||'<div class="empty">일치하는 장부가 없습니다.</div>';
@@ -359,6 +365,22 @@ export function openBookFavorites(db,navigate){
   kind.onchange=options;
   bindSearchInput(query,options);
   bindLookupSteps(query,list,"button[data-book]",()=>editor.hidden);
+  editor.addEventListener("keydown",e=>{
+    if(editor.hidden||e.isComposing||e.keyCode===229)return;
+    if(e.target===query&&e.key==="Escape"&&plainTradeKey(e)){
+      e.preventDefault();
+      e.stopPropagation();
+      back();
+      return;
+    }
+    if(e.key!=="Enter")return;
+    if(e.target!==query&&!list.contains(e.target))return;
+    if(!plainTradeKey(e)){e.preventDefault();return;}
+    if(e.target===query){
+      e.preventDefault();
+      list.querySelector("button[data-book]")?.focus();
+    }
+  });
   list.onclick=e=>{
     const button=e.target.closest("button[data-book]");
     if(button){chosen=button.dataset.book;selection();}
