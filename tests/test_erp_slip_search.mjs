@@ -1532,6 +1532,16 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS voucher picker by sale grade or purchase, warehouse identity and stock permissions");
 }
 {
+  const db={permissions:["erp_view"],parties:[],finance:{products:["A","B","C","D"].map(code=>({code,id:code,name:code,unit:"개"}))},
+    stock:[{code:"A",warehouse:"본사",actual:5,available:0},{code:"A",warehouse:"지점",actual:0,available:0},
+      {code:"B",warehouse:"본사",actual:0,available:0},{code:"C",warehouse:"지점",actual:3,available:1}]};
+  for(const kind of ["purchase","sale"]){
+    assert.deepEqual(voucherProducts(db,kind,"").map(r=>r[3].hasStock),[true,false,true,false]);
+    assert.ok(voucherProducts({...db,permissions:[]},kind,"").every(r=>!("hasStock" in r[3])));
+  }
+  console.log("PASS item search uses actual stock across warehouses even when fully reserved, without exposing hidden stock");
+}
+{
   assert.deepEqual(productDisplayFields(null),[]);
   const fields=productDisplayFields({gradeSettings:{ranks:[{label:"테스트"}]}});
   assert.equal(fields.filter(f=>!f.second).length,9);

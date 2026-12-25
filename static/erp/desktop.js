@@ -2366,7 +2366,7 @@ export function bulkSlipLines(picks){
     ...(catalogTerms&&Object.keys(catalogTerms).length?{catalogTerms:{...catalogTerms}}:{})}));
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",favoritesOnly=false,batchLimit=0,batchReference}={}){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",favoritesOnly=false,batchLimit=0,batchReference,stockSide}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -2415,7 +2415,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     bookToggle.onclick=()=>{favoritesOnly=!favoritesOnly;show();input.focus();};
     modal.querySelector(".buttons").prepend(bookToggle);
   }
-  let tradedOnly=false;
+  let tradedOnly=false,stockFilter;
   if(item){
     input.placeholder=search?"품목코드 · 품목명":"품목코드 · 품목명 · 별칭 · 브랜드";
     const guide=document.createElement("small");
@@ -2448,6 +2448,24 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         note.before(fillCatalog);
       }
     }
+    if(["sale","purchase"].includes(stockSide)&&db?.permissions?.includes("erp_view")){
+      const label=document.createElement("label");
+      label.className="pickerStock";
+      label.innerHTML='<input type="checkbox" data-stock-only>재고 품목만 <small>전체 창고 실재고 합계가 0보다 큰 품목</small>';
+      stockFilter=label.querySelector("input");
+      const key="erp.picker.stockOnly."+actor+"."+stockSide;
+      try{stockFilter.checked=actor!=null&&localStorage.getItem(key)==="1";}catch{}
+      stockFilter.onchange=()=>{
+        try{
+          if(actor!=null){
+            if(stockFilter.checked)localStorage.setItem(key,"1");
+            else localStorage.removeItem(key);
+          }
+        }catch{}
+        show();
+      };
+      modal.querySelector(".pickerFields").after(label);
+    }
     if(traded?.ids){
       const toggle=document.createElement("button");
       toggle.type="button";
@@ -2478,7 +2496,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(selectedOnly)return [...picks.values()].map(p=>p.option);
     const matches=ledgerMatcher(input.value,mode.value);
     const choices=bookToggle&&favoritesOnly?favorites:options;
-    return choices.filter(([id,label,fields])=>(!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
+    return choices.filter(([id,label,fields,info])=>(!stockFilter?.checked||info?.hasStock)&&
+      (!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
   }
   function showPickCount(){
     modal.querySelector("[role=status]").textContent=picks.size?
@@ -2527,6 +2546,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     register.disabled=!picks.size;
     register.textContent=picks.size?`${picks.size}개 등록`:"등록";
     modal.querySelector(".pickerFields").hidden=selectedOnly;
+    if(stockFilter)stockFilter.parentElement.hidden=selectedOnly;
     const tradeFilter=modal.querySelector(".tradedOnly");
     if(tradeFilter)tradeFilter.hidden=selectedOnly;
     modal.querySelector(".skuNote:not(.bulkNote)").hidden=selectedOnly;
@@ -2542,6 +2562,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     const found=matchingOptions();
     if(bookToggle)bookToggle.setAttribute("aria-pressed",String(favoritesOnly));
     modal.querySelector("[role=status]").textContent=found.length?(tradedOnly?"거래품목 ":favoritesOnly?"즐겨찾기 ":"검색 결과 ")+fmt(found.length)+"건":
+      stockFilter?.checked?"조건에 맞는 재고 품목이 없습니다. ‘재고 품목만’을 해제해 보세요.":
       favoritesOnly?"일치하는 즐겨찾기가 없습니다. ‘즐겨찾기만’을 끄면 전체에서 찾을 수 있습니다.":
       tradedOnly?"일치하는 거래품목이 없습니다. 거래품목 검색을 끄면 전체 품목을 볼 수 있습니다.":
         item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";

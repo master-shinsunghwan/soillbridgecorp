@@ -1287,6 +1287,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #itemPicker.splitPicker .bulkValues label{grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:8px}
 #itemPicker.splitPicker [data-split]{margin-right:auto;background:var(--selected);color:var(--green);border-color:var(--leaf)}
 #itemPicker .tradedOnly{margin:8px 12px 0}
+#itemPicker .pickerStock{display:flex;align-items:center;gap:7px;margin:0;padding:6px 12px 9px;cursor:pointer}
+#itemPicker .pickerStock input{width:16px;height:16px;flex:none;margin:0;accent-color:var(--leaf)}
+#itemPicker .pickerStock small{flex:1;min-width:8em;color:var(--muted);line-height:1.4}
 #itemPicker .tradedOnly[aria-pressed=true],#bookPicker [data-book-filter][aria-pressed=true]{background:var(--leaf);color:white}
 #itemPicker .pickerList button{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;line-height:1.4}
 #itemPicker .pickerList button span{font-size:13px}

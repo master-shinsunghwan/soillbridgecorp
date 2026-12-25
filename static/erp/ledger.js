@@ -1373,7 +1373,9 @@ export function voucherProducts(db,kind,partyId){
     const price=kind==="purchase"?p?.purchase_price:rank?.price;
     if(price!=null)labels.push((kind==="purchase"?"매입단가":gradeLabel(db.finance,grade)+" 매출단가")+" "+money(price)+"원");
     const inventory=locations?.map(s=>s.warehouse+" · 현재고 "+money(s.actual)+" · 판매가능 "+money(s.available)+unit)||[];
-    return [id,code+" · "+name+" ("+unit+")",fields,{labels,inventory}];
+    const info={labels,inventory};
+    if(visible)info.hasStock=(locations||[]).reduce((sum,s)=>sum+BigInt(s.actual),0n)>0n;
+    return [id,code+" · "+name+" ("+unit+")",fields,info];
   });
 }
 
@@ -4803,7 +4805,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       if(!options.length){$("moneyError").textContent="추가할 수 있는 다른 품목이 없습니다.";return;}
       const traded=tradedProductScope(db.finance,kind,party);
       findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{
-        initialQuery,batchLimit:Math.min(room.limit,options.length),
+        initialQuery,stockSide:kind,batchLimit:Math.min(room.limit,options.length),
         batchReference:sku_id=>batchItemReference(db,{party_id:party,kind,sku_id})
       });
     }
@@ -6599,7 +6601,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         // puts the memo before quantity and keeps its own navigation order.
         if(quickDay||f.qty.disabled||f.qty.readOnly)f.sku.focus();
         else focusSlipField(f.qty);
-      },db,null,traded,{initialQuery});
+      },db,null,traded,{initialQuery,stockSide:f.kind.value});
     }
     if(findItem)findItem.onclick=()=>findCatalog();
     const weekday=form.querySelector("[data-trade-weekday]");
