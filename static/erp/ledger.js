@@ -8266,6 +8266,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const f=form.elements;
       f.price.readOnly=true;
       f.date.min=r.trade_date;
+      f.date.insertAdjacentHTML("afterend",'<small class="baljuWarning" role="status" data-return-date hidden></small>');
       const used=returned.get(r.id),left=returnRoom(r);
       f.qty.max=left;
       f.qty.value=Math.min(left,Number(f.qty.value));
@@ -8470,6 +8471,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     if(findItem)findItem.onclick=()=>findCatalog();
     const weekday=form.querySelector("[data-trade-weekday]");
+    const returnDate=form.querySelector("[data-return-date]");
     const dateHint=form.querySelector(".movementDate");
     const dateChoice=()=>{
       const f=form.elements;
@@ -8580,6 +8582,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       const day=tradeWeekday(form.elements.date.value);
       if(weekday.textContent!==day)weekday.textContent=day;
+      if(returnDate){
+        const field=form.elements.date;
+        returnDate.hidden=!field.validity.rangeUnderflow;
+        returnDate.textContent=returnDate.hidden?"":"반품일은 "+
+          (field.min>r.trade_date?"회수일 ":"원전표 거래일 ")+field.min+"부터 입력할 수 있습니다.";
+      }
       refreshDateChoice();
       updateCashDate(cashDateHint,op==="settle"?r.trade_date:undefined);
       updatePeriod?.();
@@ -8916,7 +8924,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     dialog.showModal();
     if(op==="book")form.elements.name.focus();
-    else if(copying||journalDay||lastDay)form.elements.date.focus();
+    else if(copying||journalDay||lastDay||(op==="credit"&&form.elements.date.validity.rangeUnderflow))form.elements.date.focus();
     else if(bookFirst&&quickDay)(form.elements.book||form.elements.party).focus();
     else if(source){
       const f=form.elements;
