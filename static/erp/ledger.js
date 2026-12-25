@@ -35,6 +35,16 @@ export function matchingTradeSource(entries,scope,qty,price,tax,shipment=false){
   }
 }
 
+function linkedEntriesBySku(entries){
+  const bySku=new Map();
+  for(const entry of entries){
+    if(!entry.sku_id||!(entry.movement_id||entry.balju_line||entry.balju_link))continue;
+    if(!bySku.has(entry.sku_id))bySku.set(entry.sku_id,[]);
+    bySku.get(entry.sku_id).push(entry);
+  }
+  return bySku;
+}
+
 export function recentPrices(entries,r){
   if(!r.party_id||!r.sku_id||!r.trade_date||!trades.includes(r.kind))return [];
   return Array.from(entries).filter(e=>samePriceScope(e,r)).sort((a,b)=>b.price_order-a.price_order);
@@ -3816,13 +3826,48 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     submit.disabled=true;
   }
   let busy=false,saved=false;
-  date.oninput=()=>{if(!blocked&&!busy&&!saved)status.textContent="";};
+  const linked=blocked?null:linkedEntriesBySku(db.finance.entries);
+  const selectedBooks=new Set(rows.map(r=>r.book_id).filter(Boolean));
+  const opening=db.finance.books.reduce((latest,b)=>
+    selectedBooks.has(b.id)&&b.opening_date>latest?b.opening_date:latest,"");
+  const items=form.querySelectorAll(".copyItem");
+  function previewDate(){
+    if(blocked||busy||saved)return;
+    let conflicts=0;
+    items.forEach((item,i)=>{
+      item.querySelector("[data-copy-conflict]")?.remove();
+      const row=rows[i];
+      if(!date.validity.valid||!row.sku_id)return;
+      const match=matchingTradeSource(linked.get(row.sku_id)||[],{...row,trade_date:date.value},
+        row.quantity,row.price,row.tax);
+      if(!match)return;
+      conflicts++;
+      const link=document.createElement("button");
+      link.type="button";
+      link.dataset.copyConflict=String(i);
+      link.setAttribute("aria-haspopup","dialog");
+      const source=match.balju_line?"발주모아 "+(match.balju_order||"—")+" · 주문행 "+match.balju_line:
+        match.balju_link?"발주모아":"물류";
+      link.textContent=source+" · "+(match.state==="draft"?"초안 ":"확정 ")+match.reference+" 이력 보기";
+      link.onclick=()=>showEntryHistory(db,api,match.id);
+      item.append(link);
+    });
+    const tooEarly=date.value&&date.value<opening;
+    submit.disabled=conflicts>0||!!tooEarly;
+    status.textContent=[
+      tooEarly?"선택한 입출금 장부의 기초잔액 기준일("+opening+")부터 복사할 수 있습니다.":"",
+      conflicts?"선택한 "+conflicts+"건이 복사 일자의 연결 전표와 거래처·품목·수량·단가·세액이 같습니다. 해당 행의 이력을 확인하세요.":""
+    ].filter(Boolean).join(" ");
+  }
+  date.oninput=previewDate;
+  previewDate();
+  if(!blocked&&submit.disabled){submit.autofocus=false;date.autofocus=true;}
   cancel.onclick=()=>modal.close();
   modal.oncancel=e=>{if(busy)e.preventDefault();};
   modal.onclose=()=>modal.remove();
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(busy||saved||blocked)return;
+    if(busy||saved||blocked||submit.disabled)return;
     busy=submit.disabled=cancel.disabled=date.disabled=true;
     status.textContent="초안을 저장하고 있습니다.";
     try{
@@ -5477,14 +5522,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     let supply=0n,tax=0n,missing=0;
     const complete=[];
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
-    if(!bySku){
-      bySku=new Map();
-      for(const entry of db.finance.entries){
-        if(!entry.sku_id||!(entry.movement_id||entry.balju_line||entry.balju_link))continue;
-        if(!bySku.has(entry.sku_id))bySku.set(entry.sku_id,[]);
-        bySku.get(entry.sku_id).push(entry);
-      }
-    }
+    bySku??=linkedEntriesBySku(db.finance.entries);
     const collisions=[];
     const items=manualOrderRows(lines,catalog,taxFreeItems).map(({line:row,label:taxLabel,tax:lineTax},i)=>{
       const scope={kind:f.kind.value,party_id:f.party.value,trade_date:f.date.value,sku_id:row.sku};
