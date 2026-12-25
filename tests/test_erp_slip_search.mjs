@@ -1613,7 +1613,15 @@ import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
   assert.equal(slipHeaderOrder("적요","first"),null);
   console.log("PASS item history header order pairs and active column");
 }
-import {originalOptions,returnLookup} from "../static/erp/ledger.js";
+import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledger.js";
+{
+  const row={search:["S1 팬 주문행 ABC"],amounts:{합계:12000,미결:9000,초안:1000n,가능:8000n}};
+  assert.ok(settlementLookup("팬 abc 합계:12,000원 미결:9000 초안:01000 가능：8000")(row));
+  for(const q of ["가능:9000","미결:8000","합계:1200","초안:0","가능:8,00","P1 가능:8000"])
+    assert.ok(!settlementLookup(q)(row));
+  assert.ok(settlementLookup("S1 주문행")(row));
+  console.log("PASS settlement lookup matches exact gross, remaining, reserved and available won");
+}
 {
   const row={search:["SB-006 팬", "주문행 123"],quantities:{원수량:1200,잔여:16,가능:6}};
   assert.ok(returnLookup("원수량:1,200 sb-006 잔여:16 가능：6 팬")(row));
