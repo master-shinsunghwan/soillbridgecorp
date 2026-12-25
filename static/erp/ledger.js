@@ -5885,7 +5885,14 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       badge.textContent=supplyCheckText(items[i]);
     });
   }
-  return {update,review,collect,edit,showChecks,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
+  function appendFromAmount(){
+    if(!f.sku.value||bulk.hidden)return false;
+    if(bulk.disabled)$("moneyError").textContent=manualItemLimit;
+    else if(!valid(read()))$("moneyError").textContent="다음 품목을 추가하려면 적요와 수량·단가·세액을 확인하세요.";
+    else bulk.click();
+    return true;
+  }
+  return {update,review,collect,edit,showChecks,appendFromAmount,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
 }
 
 export function nextDraftFocus(data,repeat,shortcut){
@@ -7427,7 +7434,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란이나 목록에서 Insert">다음 품목 추가 (Insert)</button> '+
-          '<button type="button" id="bulkManualItems" aria-haspopup="dialog">품목 일괄등록</button> '+
+          '<button type="button" id="bulkManualItems" aria-haspopup="dialog" title="단가·세액 입력 후 F2로 다른 품목 추가">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
@@ -8282,6 +8289,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(action==="pickItem"){
       const pick=$("findItem"),party=form.elements.party;
       if(!pick||pick.hidden||!party||party.disabled&&!batch)return;
+      // In the amount fields continue the voucher without replacing the current item.
+      if(batch&&(e.key==="F2"||e.key==="F5")&&["price","tax"].includes(e.target.name)&&batch.appendFromAmount())return;
       pick.click();
       return;
     }
