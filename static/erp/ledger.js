@@ -58,7 +58,7 @@ export function recentPriceMove(e,index,length){
   return Math.max(0,Math.min(length-1,index+(e.key==="ArrowUp"?-1:1)));
 }
 
-function chooseRecentPrice(rows,product,form,actor,rememberTerms){
+function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked){
   if(!rows.length||document.getElementById("recentPrice"))return;
   const modal=document.createElement("dialog");
   modal.id="recentPrice";
@@ -72,6 +72,12 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms){
     <button type="button" data-close>닫기</button></div>`;
   const top=rows[0],body=modal.querySelector("tbody");
   modal.querySelector("p").textContent=kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product;
+  if(marked){
+    const note=document.createElement("p");
+    note.className="baljuWarning";
+    note.textContent="현재 품목대장에서는 면세 품목입니다. 목록의 세액은 이전 거래 기준입니다.";
+    modal.querySelector("p").after(note);
+  }
   function addRow(source){
     const tr=body.insertRow();
     for(const value of [source.trade_date,source.reference,money(source.quantity),money(source.price),money(source.tax)]){
@@ -101,6 +107,8 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms){
       vat.onclick=()=>{
         if(!vat.isConnected||f.qty.value!==String(source.quantity)||f.price.value!==String(source.price))return;
         f.tax.value=source.tax;
+        if(terms.taxHint)terms.taxBasis={scope:taxScope(f),qty:f.qty.value,price:f.price.value,
+          tax:f.tax.value,method:"최근 거래 세액"};
         form.oninput();
         f.tax.focus();
       };
@@ -7417,7 +7425,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
             const recent=document.createElement("button");
             recent.type="button";
             recent.textContent="최근 수량·단가";
-            recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope),products.get(scope.sku_id),form,db.actor,rememberTerms);
+            recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope),products.get(scope.sku_id),
+              form,db.actor,rememberTerms,terms,Boolean(hint));
             info.append(recent);
           }
         }
