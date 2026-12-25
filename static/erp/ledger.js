@@ -787,6 +787,26 @@ export function originalSchedule(row,plan,draft=0n){
   return {text,schedule:schedule.join(" · "),terms:[text,...originalAmountTerms(row.remaining||null,draft||null,amount)]};
 }
 
+export function settlementInputPreview(row,plan,value){
+  const {schedule}=originalSchedule(row,plan,row.draft);
+  const available=BigInt(row.free);
+  const suggested=schedule&&!needsReview(plan,row.remaining,row.draft)&&
+    BigInt(plan.amount)<=available?plan.amount:null;
+  const parts=schedule?[schedule]:[];
+  if(!/^[1-9]\d{0,11}$/.test(value)||BigInt(value)>available){
+    parts.push("1원부터 "+money(available)+"원까지 입력하세요.");
+  }else{
+    const amount=BigInt(value);
+    if(suggested){
+      const gap=amount-BigInt(suggested);
+      parts.push(gap===0n?"예정액과 일치":"예정액보다 "+money(gap<0n?-gap:gap)+"원 "+(gap<0n?"적음":"많음"));
+    }
+    parts.push("이번 건 확정 후 예상 "+(row.kind==="sale"?"미수":"미지급")+" "+money(BigInt(row.remaining)-amount)+"원");
+    if(row.draft>0n)parts.push("다른 초안 제외 후 배정 가능 "+money(available-amount)+"원");
+  }
+  return {text:parts.join(" · "),suggested};
+}
+
 export function originalAmountTerms(...amounts){
   return amounts.filter(value=>value!=null).flatMap(value=>[String(value),money(value)+"원"]);
 }
@@ -8112,10 +8132,37 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         form.oninput();
       };
     }
+    let syncSettlement;
     if(op==="settle"){
       const f=form.elements;
       payload.quickAvailable=Number(r.free);
       f.price.value=f.price.max=String(r.free);
+      const plan=db.finance.plans?.find(p=>p.entry_id===r.id);
+      const hint=document.createElement("p");
+      hint.className="priceNote";
+      hint.dataset.settlementInput="";
+      hint.setAttribute("role","status");
+      const apply=document.createElement("button");
+      apply.type="button";
+      apply.textContent="예정액 입력";
+      apply.dataset.applySchedule="";
+      $("gross").after(hint,apply);
+      const preview=()=>settlementInputPreview(r,plan,f.price.value);
+      syncSettlement=()=>{
+        const {text,suggested}=preview();
+        if(hint.textContent!==text)hint.textContent=text;
+        apply.hidden=!suggested;
+        apply.disabled=!suggested||String(suggested)===f.price.value;
+      };
+      apply.onclick=()=>{
+        const {suggested}=preview();
+        if(writing||!suggested||f.price.disabled)return;
+        f.price.value=String(suggested);
+        f.price.dispatchEvent(new Event("input",{bubbles:true}));
+        f.price.focus();
+        f.price.select();
+      };
+      syncSettlement();
     }
     if(op==="credit"){
       const f=form.elements;
@@ -8667,6 +8714,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       const gross=(needsBook?1n:number("qty"))*number("price")+number("tax");
       const warning=validateSlipAmounts(form.elements,gross);
+      syncSettlement?.();
       if(op==="credit"){
         const {returnMode:choice,qty,tax}=form.elements;
         const panel=form.querySelector("[data-return-total]"),adjust=panel.querySelector("[data-return-tax]");

@@ -964,7 +964,19 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   console.log("PASS closed manual trade suggests today only for the same party and side when today is open");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnScheduleText,returnReversalSchedule,originalSchedule} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnScheduleText,returnReversalSchedule,originalSchedule,settlementInputPreview} from "../static/erp/ledger.js";
+{
+  const row={id:"s",kind:"sale",state:"posted",remaining:3300,draft:500n,free:2800n};
+  const plan={entry_id:"s",amount:2200,pending:500,remaining:3300,planned_on:"2026-12-26"};
+  const check=settlementInputPreview(row,plan,"2200");
+  assert.equal(check.suggested,2200);
+  assert.match(check.text,/예정액과 일치.*미수 1,100원.*배정 가능 600원/);
+  for(const value of ["","0","-1","1.5","2801","1e3"])
+    assert.match(settlementInputPreview(row,plan,value).text,/2,800원까지/);
+  for(const other of [null,{...plan,entry_id:"x"},{...plan,pending:0},{...plan,amount:3000}])
+    assert.equal(settlementInputPreview(row,other,"100").suggested,null);
+  console.log("PASS scheduled payment suggestions respect open and draft balances");
+}
 {
   const sale={kind:"sale",state:"posted",remaining:3300,id:"s"};
   const plan={entry_id:"s",planned_on:"2026-12-26",amount:1200,remaining:3300,pending:0,note:"내부"};
