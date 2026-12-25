@@ -589,6 +589,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #statementRegister .issueLines strong{display:block;color:var(--green);overflow-wrap:anywhere;margin-bottom:6px}
 #statementRegister .issueGrid{display:grid;min-width:900px;grid-template-columns:88px 1fr 48px 1fr 1.4fr repeat(5,minmax(70px,1fr));font-variant-numeric:tabular-nums}
 #statementRegister .issueGrid>div{display:contents}
+#statementRegister .issueLineInfo{grid-column:1/-1;overflow-wrap:anywhere;white-space:pre-wrap;padding:4px 6px;background:var(--soft);font-size:12px;text-align:left}
 #statementRegister .issueGrid :is(b,span){background:var(--surface);padding:5px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #statementRegister .issueGrid b{background:var(--soft);font-weight:550}
 #statementRegister .issueGrid :is(b,span):nth-child(n+6){text-align:right}

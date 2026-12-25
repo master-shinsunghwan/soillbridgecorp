@@ -1003,6 +1003,12 @@ export function registerColumnMatch({sale,sheet,last},fields){
 
 // Use the sheet's own item code, including for a canceled, archived sale.
 // Earlier archives may have no code. Never mix in today's product master.
+// Search the selected document's lines, never internal slip notes.
+export function statementLookupFields({search,sale,sheet}){
+  return [search,sale.balju_order,sale.balju_line,sale.trade_date,
+    ...sheet.rows.flatMap((row,i)=>[row[3],sheet.codes.get(row),sheet.lines[i].memo])];
+}
+
 export function statementLookupLines(sheet){
   return sheet.rows.map(row=>[row[0],row[1],row[2],sheet.codes.get(row)||"—",...row.slice(3)]);
 }
@@ -1070,7 +1076,7 @@ function issueListFocus(modal,body,footer,query){
   panel.setAttribute("role","region");
   panel.setAttribute("aria-label","선택 명세서 품목 상세");
   panel.setAttribute("aria-live","polite");
-  const labels=["거래일","전표번호","구분","품목코드","품목명","수량","단가","공급가액","세액","합계"];
+  const labels=["거래일","전표번호","구분","품목코드","품목명 / 적요","수량","단가","공급가액","세액","합계"];
   let current;
   function place(){
     if(!current)return;
@@ -1088,12 +1094,18 @@ function issueListFocus(modal,body,footer,query){
     const grid=add(panel,"div");
     grid.className="issueGrid";
     for(const label of labels)add(grid,"b",label);
-    for(const values of statementLookupLines(sheet)){
+    for(const [index,values] of statementLookupLines(sheet).entries()){
+      const label=sheet.itemLabels.get(sheet.rows[index]);
+      if(label)values[4]=label.name;
       const item=add(grid,"div");
       values.forEach((v,i)=>{
         const value=add(item,"span",v==null?"—":i>=5?fmt(v):v);
         value.dataset.label=labels[i];
       });
+      if(label){
+        const info=add(item,"small","단위 "+(label.unit||"—")+"　·　적요 "+(sheet.lines[index].memo||"—"));
+        info.className="issueLineInfo";
+      }
     }
     place();
     panel.scrollTop=0;
@@ -1261,7 +1273,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       <label>보관 상태<select name="state"><option value="">전체 상태</option>
         <option>미보관</option><option>보관 일치</option><option>보관 후 변경</option><option>취소 · 보관본</option></select></label>
       ${draftDay?'<label>입력 중인 거래일과 비교<select name="dayMatch"><option value="">거래일 전체</option><option value="same">거래일 일치</option><option value="different">거래일 다름</option></select></label>':""}
-      <label>전표번호 · 거래처 · 품목${lookup?" · 주문번호 · 주문행":""}<input name="query" type="search" maxlength="80"></label>
+      <label>전표번호 · 거래처 · 품목${lookup?" · 적요 · 주문번호 · 주문행":""}<input name="query" type="search" maxlength="80"></label>
       <button type="submit">조회</button><button type="reset">초기화</button>
       ${!ledgerRows?'<button type="button" data-compare aria-haspopup="dialog">전표 대조</button>':""}
       ${write&&!ledgerRows?'<button type="button" data-period aria-haspopup="dialog">기간별 거래 집계</button>':""}
@@ -1385,12 +1397,12 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     form.querySelector("summary").textContent="열별 검색 · 정렬"+(count?" ("+count+"개 적용)":"");
     if(order&&fields.registerOrder)form.querySelector("summary").textContent+=" · "+f.registerOrder.selectedOptions[0].text;
     const badMoney=[fields.amount,fields.vat,fields.due].some(q=>q.trim()&&!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(q.trim()));
-    const match=lookup?ledgerMatcher(query):null;
+    const match=lookup&&query?ledgerMatcher(query):null;
     shown=invalid||invalidSaved||badMoney?[]:rows.filter(r=>
       (!start||r.sale.trade_date>=start)&&(!end||r.sale.trade_date<=end)&&(!f.party.value||f.party.value===r.sale.party_id)
       &&(!fields.dayMatch||r.sale.trade_date&&(r.sale.trade_date===draftDay)===(fields.dayMatch==="same"))
       &&(!f.state.value||f.state.value===r.state)
-      &&(match?match([r.search,r.sale.balju_order,r.sale.balju_line,r.sale.trade_date]):r.search.includes(query))&&registerColumnMatch(r,fields));
+      &&(match?match(statementLookupFields(r)):r.search.includes(query))&&registerColumnMatch(r,fields));
     if(order)order.apply(shown);
     else if(fields.registerOrder==="number")shown.sort((a,b)=>a.sale.reference.localeCompare(b.sale.reference,"ko",{numeric:true}));
     else if(fields.registerOrder==="day")shown.sort((a,b)=>a.sale.trade_date.localeCompare(b.sale.trade_date));

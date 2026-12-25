@@ -1513,6 +1513,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
+import {statementLookupFields} from "../static/erp/reports.js";
 import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,selectedBill,tradePeriodStatements} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
@@ -2289,6 +2290,17 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   const zeroVat=statementRegisterRows({entries:[sale,{...returned,tax:0}],products,revisions:[]})[0];
   assert.equal(zeroVat.sheet.rows[1][7],0);
   assert.equal(statementLookupLines(zeroVat.sheet)[1][8],0);
+  const [lookupRow]=statementRegisterRows({entries:[{...sale,memo:"첫 매출",slip_note:"내부 전용"},
+    {...returned,memo:"파손 반입",price:220}],products,revisions:[]});
+  const fields=statementLookupFields(lookupRow);
+  assert.ok(fields.includes("첫 매출")&&fields.includes("파손 반입")&&!fields.includes("내부 전용"));
+  assert.deepEqual(statementLookupLines(lookupRow.sheet)[1].slice(5),[-1,220,-200,-20,-220]);
+  const [oldIssue]=register({sale_id:"two",revision:1,document:{...document,code:"OLD",unit:"박스",
+    lines:[{...sale,memo:"보관 시 적요"}]}});
+  assert.ok(statementLookupFields(oldIssue).includes("보관 시 적요"));
+  assert.ok(statementLookupFields(oldIssue).includes("팬 · 박스"));
+  assert.ok(statementLookupFields(oldIssue).includes("OLD"));
+  console.log("PASS sale lookup searches line memos and archived labels without internal notes");
   console.log("PASS focused statement lines preserve archived codes and negative return quantities and amounts");
   assert.equal(rev.sheet.tax,100n);
   assert.equal(active.state,"보관 후 변경");
