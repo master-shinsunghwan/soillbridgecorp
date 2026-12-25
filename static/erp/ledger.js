@@ -6332,9 +6332,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       </button>`;
       }).join("")}</details>`;
   }
-  function choose(index){
+  function choose(index,explicitId){
     const display=listRows[index],members=rowLines(display);
-    selected=members.find(e=>e.id===(listHits.get(display)||view.id))||members[0];
+    selected=members.find(e=>e.id===(explicitId||listHits.get(display)||view.id))||members[0];
     const out=$("finDetail");
     out.hidden=!selected;
     if(!selected){out.replaceChildren();return;}
@@ -6438,9 +6438,22 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       ${links.length?'<div class="finlines">연결 내역　'+links.map(e=>esc(e.reference)+" · "+kinds[e.kind]+" "+money(e.gross)+"원"+(e.state==="draft"?" (초안)":"")).join("　")+"</div>":""}
       <div class="buttons">${actions}</div>`;
     if(register)out.querySelector("[data-private-slip]").onclick=register;
-    const selectLine=id=>focusEntry(id,r.factor);
+    // A search picks the initial line. Browsing the visible voucher must not
+    // reset the date range, party, search or column filters.
+    const selectLine=id=>{
+      if(members.some(e=>e.id===id))choose(index,id);
+      else focusEntry(id,r.factor);
+    };
     for(const button of out.querySelectorAll("[data-manual-sibling]")){
-      button.onclick=()=>selectLine(button.dataset.manualSibling);
+      button.onclick=()=>{
+        const id=button.dataset.manualSibling;
+        selectLine(id);
+        const current=out.querySelector("[data-manual-sibling]:disabled");
+        if(current?.dataset.manualSibling===id){
+          current.closest("details").open=true;
+          current.scrollIntoView({block:"nearest"});
+        }
+      };
     }
     const allocation=out.querySelector("[data-allocation]");
     if(allocation)allocation.onchange=()=>selectLine(allocation.value);
