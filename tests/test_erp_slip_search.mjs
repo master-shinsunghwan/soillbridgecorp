@@ -1609,6 +1609,17 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     assert.equal(quickSlipStep(key,"kind",form),undefined);
   }
   assert.equal(quickSlipStep(key,"tax",{...ret,returnMode:{}}),"returnMode");
+  {
+    const form={...ret,returnMode:{disabled:true},qty:{value:"2",validity:{valid:false}}};
+    for(const step of [directSlipStep,quickSlipStep])assert.equal(step(key,"tax",form),"qty");
+    assert.equal(slipArrow({key:"ArrowRight",target:form.tax},form,{quick:true}),"qty");
+    form.qty={value:"1"};
+    assert.equal(directSlipStep(key,"tax",form),"memo");
+    assert.equal(directSlipStep(key,"memo",form),"reference");
+    form.returnMode.disabled=false;
+    assert.equal(directSlipStep(key,"memo",form),"returnMode");
+    console.log("PASS returns revisit invalid quantity before tax and respect refund choice");
+  }
   assert.equal(quickSlipStep(key,"memo",{...sale,qty:{readOnly:true}}),"price");
   assert.equal(quickSlipStep(key,"price",{...cash,slipCategory:{}}),"slipCategory");
   const paid={...sale,planBook:{value:"cash1"}};

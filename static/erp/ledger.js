@@ -724,7 +724,7 @@ export function slipButtonStep(e){
 // Quick trades split the original amount column into quantity, price and tax.
 // Return to the missing amount before advancing, without changing the tax.
 function quickAmountStep(fields,name,next){
-  if(name==="tax"&&fields.paymentMethod&&!fields.paymentMethod.disabled){
+  if(name==="tax"&&(fields.returnMode||fields.paymentMethod&&!fields.paymentMethod.disabled)){
     for(const key of ["qty","price"]){
       const field=fields[key];
       if(field&&!field.disabled&&!field.readOnly&&
@@ -803,7 +803,8 @@ export function directSlipStep(e,name,fields){
   if(name==="planBook")return afterPaymentBook(fields);
   if(name==="reference"&&fields.separateReason?.required&&!fields.separateReason.disabled)return "separateReason";
   if(name==="reference"||name==="separateReason")return "review";
-  const order=["qty","price","tax","memo","slipCategory","paymentMethod","reference"];
+  if(name==="tax"&&fields.returnMode&&quickAmountStep(fields,name)==="qty")return "qty";
+  const order=["qty","price","tax","memo","slipCategory","paymentMethod","returnMode","reference"];
   const index=order.indexOf(name);
   if(index<0||index>3)return;
   return order.slice(index+1).find(key=>{
@@ -8503,7 +8504,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
         const zeroTax=$("zeroQuickTax");
-        if(payload.quickEntry&&e.target===f.tax&&(step==="qty"||step==="price")){
+        if(e.target===f.tax&&(step==="qty"||step==="price")){
           focusSlipField(f[step]);
           f[step].reportValidity();
           return;
