@@ -7391,6 +7391,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     actions+=btn("history","전표 이력");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
     const historySide=!isCash()&&product&&ledgerHistorySide(r);
+    if(historySide&&navigate&&db.permissions.includes("erp_view")&&db.stock.some(row=>row.code===product.code))
+      actions+='<button type="button" data-ledger-product>품목대장 열기</button>';
     if(historySide&&db.parties.some(p=>p.id===r.party_id))
       actions+='<button type="button" data-ledger-history aria-haspopup="dialog" aria-keyshortcuts="F8">품목 거래내역 (F8)</button>';
     const catalog=voucher||group.length>1?new Map(db.finance.products.map(p=>[p.id,p])):null;
@@ -7413,6 +7415,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       <div class="buttons">${actions}</div>`;
     if(register)out.querySelector("[data-private-slip]").onclick=register;
     const historyButton=out.querySelector("[data-ledger-history]");
+    const productButton=out.querySelector("[data-ledger-product]");
+    if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id);
     if(historyButton)historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,true);
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     if(target)out.querySelector("[data-trade-target]").onclick=()=>navigate("ledger","entry",target.id,1);

@@ -124,6 +124,13 @@ function command(op, primary=false, label=operations[op]) {
 }
 function navigate(tab,task,value,factor=1){
   if(!Object.hasOwn(labels,tab))return;
+  if(tab==="products"&&task==="ledgerProduct"){
+    const product=db.finance?.products.find(p=>p.id===value);
+    if(!product?.code||!db.stock.some(row=>row.code===product.code))return;
+    go(tab,product.code,"allMoves","exact");
+    if(matchMedia("(min-width:761px)").matches)$("search").focus({preventScroll:true});
+    return;
+  }
   if(task==="discarded"&&tab==="ledger"&&db.finance&&db.permissions.includes("erp_finance_view")){
     return discardedPreview(db,api);
   }
@@ -166,12 +173,12 @@ function showWarehouses(){
     draw();
   });
 }
-function go(key, query, movementScope="allMoves") {
+function go(key, query, movementScope="allMoves",productSearch="both") {
   if (!Object.hasOwn(labels,key)) return;
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
-  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:"both",aliasScope:"",category:"",brandFilter:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
+  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:productSearch,aliasScope:"",category:"",brandFilter:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
   if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",orderSort:"",reviewSelection:null});
   if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false,printSelection:null});
@@ -494,7 +501,7 @@ function draw(){
   $("warehouse").innerHTML='<option value="">전체 창고</option>'+warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("");
   $("warehouse").value=v.warehouse;
   const q=v.query.trim().toLowerCase();
-  $("search").placeholder=active==="products"?({name:"품목명 검색",code:"품목코드 검색",alias:"품목코드 · 전용 별칭 검색",
+  $("search").placeholder=active==="products"?({exact:"품목코드 전체 일치",name:"품목명 검색",code:"품목코드 검색",alias:"품목코드 · 전용 별칭 검색",
     unit:"품목코드 · 단위 검색",
     nickname:"품목코드 · 품목별칭 검색",brand:"품목코드 · 브랜드명 검색",specification:"품목코드 · 품목 규격 검색"}[v.searchBy]||"품목코드 · 품목명 검색"):"품목명 · 코드 · 거래처 검색";
   if(active==="moves"&&v.transfers)$("search").placeholder="품목명 · 코드 · 창고 검색";
@@ -509,6 +516,7 @@ function draw(){
       if(v.category&&String(profileOf(r).category??"none")!==v.category)return false;
       if(!productBrandMatch(profileOf(r).brand,v.brandFilter))return false;
       if(v.itemType&&(profileOf(r).item_type||"none")!==v.itemType)return false;
+      if(v.searchBy==="exact")return !q||r.code===v.query.trim();
       if(v.searchBy==="alias")return db.finance&&productAliases(aliasIndex,r.code,v.aliasScope,q).length>0;
       if(v.searchBy==="unit")return [r.code,r.unit||""].some(x=>x.toLowerCase().includes(q));
       if(["nickname","brand","specification"].includes(v.searchBy)){
@@ -689,6 +697,7 @@ function draw(){
     $("productSearchBy").add(new Option("품목코드+브랜드명","brand"));
     $("productSearchBy").add(new Option("품목코드+품목 규격","specification"));
     $("productSearchBy").add(new Option("품목코드+단위","unit"));
+    $("productSearchBy").add(new Option("품목코드 전체 일치","exact"));
     $("productSearchBy").value=v.searchBy||"both";
     $("productSearchBy").onchange=e=>{v.searchBy=e.target.value;v.aliasScope="";v.scroll=0;draw();$("search").focus();};
     $("productLimit").value=String(v.limit||0);
