@@ -479,7 +479,18 @@ import {adjustedUnitPrice} from "../static/erp/ledger.js";
   assert.equal(categoryPrefix([budget],"택"),budget);
   console.log("PASS voucher category prefix uses one active memo first, then one budget");
 }
-import {paymentBookOptions} from "../static/erp/ledger.js";
+import {paymentBookOptions,paymentBookIssue} from "../static/erp/ledger.js";
+{
+  const books=[{feed:"linked",opening_date:"2026-01-05"},{feed:"linked",opening_date:"2026-01-02"}];
+  assert.equal(paymentBookIssue([],"credit","2026-01-01"),null);
+  assert.match(paymentBookIssue([],"bank","2026-01-01").message,/장부 추가/);
+  assert.equal(paymentBookIssue(books,"cash","2026-01-01").target,"paymentMethod");
+  assert.match(paymentBookIssue(books,"cash","2026-01-01").message,/현금/);
+  assert.equal(paymentBookIssue(books,"bank","2026-01-01").target,"date");
+  assert.match(paymentBookIssue(books,"bank","2026-01-01").message,/2026-01-02/);
+  assert.equal(paymentBookIssue(books,"bank","2026-01-02"),null);
+  console.log("PASS payment recovery distinguishes missing book, incompatible method and opening day");
+}
 {
   const books=[{id:"a",name:"현금"},{id:"b",name:"통장",profile:{book_no:2}}];
   const primary={sale:"b",purchase:"a"};

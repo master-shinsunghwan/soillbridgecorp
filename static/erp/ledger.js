@@ -523,6 +523,16 @@ export function firstPaymentDay(books,method){
   return paymentBooks(books,method,"").reduce((first,b)=>
     b.opening_date&&(!first||b.opening_date<first)?b.opening_date:first,"");
 }
+export function paymentBookIssue(books,method,date){
+  if(method==="credit"||paymentBooks(books,method,date).length)return null;
+  const first=firstPaymentDay(books,method);
+  const name=paymentNames[method];
+  if(first)return {target:"date",message:`${name} 장부의 가장 이른 기초일은 ${first}입니다. 거래일이 맞으면 결제방법을 다시 선택하세요.`};
+  const message=books.length?
+    `사용 가능한 ${name} 장부가 없습니다. 결제방법을 확인하거나 입출금 장부에서 장부를 추가하세요.`:
+    "등록된 입출금 장부가 없습니다. 기초관리 → 장부 추가에서 장부를 등록한 뒤 다시 입력하세요.";
+  return {target:"paymentMethod",message};
+}
 const caption = r => (r.factor === -1 ? "취소 · " : "") + kinds[r.kind]+(r.cost_type?" · "+costs[r.cost_type]:"");
 const sign = r => r.factor===-1 ? -1 : 1;
 // Reuse editable fields only. Posting and inventory choices always start fresh.
@@ -6297,8 +6307,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const options=Array.from(field.options).filter(o=>o.value&&!o.disabled).map(o=>[o.value,o.text]);
       if(cash&&!options.length&&form.elements.paymentMethod){
         const f=form.elements;
-        const target=firstPaymentDay(books,f.paymentMethod.value)?f.date:f.paymentMethod;
-        target.focus();
+        const issue=paymentBookIssue(books,f.paymentMethod.value,f.date.value);
+        f[issue?.target||"paymentMethod"].focus();
         return;
       }
       const current=field.value;
@@ -7375,6 +7385,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(planning)bindBookLookup(book);
     const row=book.closest(".entryBook"),hint=form.querySelector("[data-payment-hint]");
     hint.setAttribute("role","status");
+    hint.id="paymentBookHint";
+    book.setAttribute("aria-describedby",hint.id);
+    const retry=document.createElement("button");
+    retry.type="button";
+    retry.dataset.paymentRetry="";
+    retry.hidden=true;
+    hint.after(retry);
     let previous="",previousParty="";
     return ()=>{
       const focused=row.contains(document.activeElement)||method===document.activeElement;
@@ -7390,6 +7407,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(unpaid&&focused)(split?$("manualVoucher"):method).focus();
       row.hidden=book.disabled=unpaid;
       if(unpaid){
+        retry.hidden=true;
         book.value="";
         previous="";
         hint.textContent=split?"분리 저장 시 결제는 전표별로 등록합니다.":
@@ -7397,6 +7415,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         return;
       }
       if(planning&&!f.party.value){
+        retry.hidden=true;
         if(previous!=="party")book.innerHTML='<option value="">거래처 먼저 선택</option>';
         previous="party";
         hint.textContent="거래처를 먼저 선택한 뒤 결제장부를 찾으세요.";
@@ -7409,10 +7428,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const available=paymentBooks(books,method.value,f.date.value);
       const party=planning?f.party.value:settlementParty;
       book.innerHTML='<option value="">선택</option>'+opts(paymentBookOptions(available,db.finance.partyPrimaryBooks,party),keep);
+      retry.hidden=available.length>0;
       if(!available.length){
-        const first=firstPaymentDay(books,method.value);
-        hint.textContent=first?"선택 가능한 장부의 가장 이른 기초일은 "+first+"입니다. 거래일과 장부를 확인하세요.":
-          "해당 결제방법으로 선택할 수 있는 장부가 없습니다. 결제방법과 입출금 장부를 확인하세요.";
+        const issue=paymentBookIssue(books,method.value,f.date.value);
+        hint.textContent=issue.message;
+        retry.textContent=issue.target==="date"?"거래일 확인":"결제방법 다시 선택";
+        retry.onclick=()=>f[issue.target].focus();
         return;
       }
       hint.textContent=planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · 빈칸에서 Enter로 찾기 · 선택 후 Enter로 전표번호 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
