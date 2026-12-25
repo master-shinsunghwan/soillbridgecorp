@@ -7550,6 +7550,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const balance=slipBookBalance(db.finance,entries,r.party_id,false);
     return balance?"거래처 전체 · "+balance+" · 확정 기준":"";
   }
+  function settlementAccountHint(kind){
+    const effect=kind==="receipt"?"매출 수금 확정 시 미수금이 줄어듭니다.":"매입 지급 확정 시 미지급금이 줄어듭니다.";
+    return `<small class="priceNote" data-settlement-account>계정과목 · ${esc(journalAccount(kind))} (자동) · ${effect}</small>`;
+  }
   function settlementPartyHint(r){
     const text=settlementPartyBalance(r);
     return text?`<small class="priceNote" data-settlement-party>${esc(text)}</small>`:"";
@@ -7943,6 +7947,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       parts:voucher.lines.filter(e=>e.remaining>0).map(e=>({target:e.id,amount:e.remaining}))};
     $("moneyTitle").textContent="전표 전체 "+name;
     $("moneyFields").innerHTML=`<p>${esc(r.party)} · ${esc(r.party_code)}　${esc(ref)}</p>
+      ${settlementAccountHint(payload.kind)}
       ${settlementPartyHint(r)}
       ${field("date",name+"일","date",immediate?r.trade_date:kstDate())}
       <p class="baljuWarning" data-cash-date role="status" hidden></p>
@@ -8268,7 +8273,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(currentSpecs.has(r.sku_id))html+=`<p class="priceNote" data-current-spec>${esc(currentSpecs.get(r.sku_id))}</p>`;
         html+=originalNotes(r);
         if(orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
-        if(op==="settle")html+=`${settlementPartyHint(r)}
+        if(op==="settle")html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}
           <p class="priceNote" data-settlement-basis>${esc(settlementBasis(r,db.finance.entries))}</p>
           <p class="priceNote">${r.draft>0n?"초안 "+money(r.draft)+"원 제외 · ":""}${kinds[initial]} 가능 ${money(r.free)}원 · 실제 이체는 없습니다.</p>`;
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
@@ -8801,7 +8806,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     form.oninput=()=>{
       if(!draft)return updatePeriod?.();
       if(cashAccount){
-        const label="계정과목 · "+journalAccount(form.elements.kind.value)+" (자동)";
+        const kind=form.elements.kind.value;
+        const guide=kind==="income"?"미수금은 그대로입니다. 매출 대금은 입출내역 관리에서 ‘매출 수금’을 선택하세요.":
+          "미지급금은 그대로입니다. 매입 대금은 입출내역 관리에서 ‘매입 지급’을 선택하세요.";
+        const label="계정과목 · "+journalAccount(kind)+" (자동) · "+guide;
         if(cashAccount.textContent!==label)cashAccount.textContent=label;
       }
       if(carried){
