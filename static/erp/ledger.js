@@ -914,7 +914,10 @@ export function moveFavoriteSlot(storage,actor,cash,{slot,id},value){
   if(!from||!id||storage.getItem(from)!==id)return stale;
   if(!to)return {error:"1~999 사이의 번호를 입력하세요."};
   if(from===to)return {error:"현재 번호와 같습니다. 다른 번호를 입력하세요."};
-  if(storage.getItem(to)!==null)return {error:"이미 등록된 번호입니다. 다른 번호를 입력하세요."};
+  if(storage.getItem(to)!==null)return {
+    error:next.padStart(2,"0")+"번은 이미 등록된 번호입니다. 기존 번호를 유지합니다.",
+    restore:slot.padStart(2,"0")
+  };
   // Leave the old shortcut intact if writing fails or another tab changed it.
   storage.setItem(to,id);
   if(storage.getItem(to)!==id)return stale;
@@ -943,9 +946,10 @@ function changeFavoriteNumber(row,change,registration){
   modal.querySelector("form").onsubmit=e=>{
     e.preventDefault();
     try{
-      const error=change(input.value);
-      if(!error){modal.close();return;}
-      status.textContent=error;
+      const result=change(input.value);
+      if(!result?.error){modal.close();return;}
+      if(result.restore)input.value=result.restore;
+      status.textContent=result.error;
     }catch{status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";}
     input.focus();input.select();
   };
@@ -953,12 +957,15 @@ function changeFavoriteNumber(row,change,registration){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
+  const hint=status.textContent;
+  input.oninput=()=>{status.textContent=hint;};
   if(registration){
     input.value=registration.next;
     input.select();
-    const hint=status.textContent;
-    input.oninput=()=>{status.textContent=hint;};
     if(!input.value)status.textContent="마지막 번호가 999입니다. 사용하지 않는 번호를 입력하세요.";
+  }else{
+    input.value=row.slot.padStart(2,"0");
+    input.select();
   }
   return modal;
 }
@@ -1006,8 +1013,9 @@ function reviewFavorites(readFavorites,cash,products,select,move){
     const row=rows.find(r=>r.slot===number);
     if(!row?.usable)return;
     const editor=changeFavoriteNumber(row,value=>{
-      const {next,error}=move(row,value);
-      if(error)return error;
+      const result=move(row,value);
+      if(result.error)return result;
+      const {next}=result;
       saved=readFavorites();
       query.value="";
       render();
@@ -1087,7 +1095,7 @@ function historyFavorites(section,rows,actor,onSaved){
           const existing=assigned(cash,numbers(cash).slots).get(r.id);
           if(existing){mark(existing);return;}
           const result=registerQuickFavorite(localStorage,actor,cash,r,value);
-          if(result.error)return result.error;
+          if(result.error)return result;
           mark(result.slot);
           onSaved(cash);
         },{scope:cash?"입출금":"거래처원장",next});

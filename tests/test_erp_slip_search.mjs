@@ -1219,6 +1219,12 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
   const before=new Map(data);
   for(const n of ["0","07","01","1","000","0.1","1000"," 4","no"])assert.ok(move(n).error);
   assert.ok(move("2","stale").error);
+  assert.equal(move("01").restore,"07");
+  assert.equal(move("1","stale").restore,undefined);
+  assert.equal(move("1000").restore,undefined);
+  data.set(key("123"),"existing");
+  assert.equal(moveFavoriteSlot(storage,3,true,{slot:"123",id:"existing"},"01").restore,"123");
+  data.delete(key("123"));
   const set=storage.setItem;
   storage.setItem=()=>{throw Error("quota");};
   assert.throws(()=>move("2"),/quota/);
