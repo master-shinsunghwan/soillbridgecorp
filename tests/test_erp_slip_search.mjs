@@ -883,7 +883,20 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource,purchaseLineReview,saleLineReview} from "../static/erp/ledger.js";
+import {matchingTradeSource,purchaseLineReview,saleLineReview,purchaseSnapshotMatches} from "../static/erp/ledger.js";
+{
+  const party={id:"P",code:"P1",name:"예시",trade_side:"purchase"};
+  const sku={id:"S",code:"S1",name:"예시",unit:"개"};
+  const db={actor:1,permissions:["erp_finance_view","erp_finance_write"],parties:[party],finance:{products:[sku]}};
+  const matches=fresh=>purchaseSnapshotMatches(db,fresh,"P","S");
+  assert.ok(matches(db));
+  assert.ok(purchaseSnapshotMatches(db,db,"P",""));
+  for(const change of [{actor:2},{permissions:["erp_finance_view"]},{finance:null},
+      {parties:[{...party,trade_side:"sale"}]},{parties:[{...party,code:"P2"}]},
+      {finance:{products:[{...sku,unit:"박스"}]}}])assert.equal(matches({...db,...change}),false);
+  assert.equal(matches(null),false);
+  console.log("PASS refreshed purchase checks respect actor, permissions, party and item units");
+}
 {
   const row={kind:"sale",party_id:"S",sku_id:"KIT",state:"posted",balju_line:"UID",quantity:2,price:1000,tax:2,gross:2002};
   const draft={party:"S",sku:"KIT",qty:"2",price:"1000",tax:"2"};
