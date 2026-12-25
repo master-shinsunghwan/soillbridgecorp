@@ -5851,7 +5851,10 @@ export function compareDraftAmounts(value,rows,taxValue=""){
   const problem=[items[first],total,vat].find(r=>r&&r.state!=="idle"&&r.state!=="match");
   const checked=matched||total.state==="match"||vat.state==="match";
   const target=!problem?"":first>=0?"supply":problem===total?"total":"vat";
-  return {total,vat,items,first,matched,target,state:problem?.state||(checked?"match":"idle")};
+  // A voucher-wide difference cannot identify an individual line.
+  const entryField=problem?.state==="mismatch"&&(first>=0||rows.length===1)?
+    (target==="vat"?"tax":"price"):"";
+  return {total,vat,items,first,matched,target,entryField,state:problem?.state||(checked?"match":"idle")};
 }
 
 function vatCheckText(result){
@@ -5872,7 +5875,7 @@ function supplyCheckText(result){
   return "";
 }
 
-function bindTotalCheck(form,batch){
+function bindTotalCheck(form,batch,focusSlipField){
   const panel=form.querySelector(".totalCheck");
   if(!panel)return null;
   const field=panel.querySelector("[data-slip-review]"),status=panel.querySelector("[role=status]");
@@ -5884,16 +5887,20 @@ function bindTotalCheck(form,batch){
   jump.type="button";
   jump.dataset.reviewAmount="";
   jump.hidden=true;
-  panel.after(jump);
-  jump.onclick=()=>{
+  const entry=document.createElement("button");
+  entry.type="button";
+  entry.dataset.reviewEntry="";
+  entry.hidden=true;
+  panel.after(jump,entry);
+  jump.onclick=entry.onclick=e=>{
     if($("moneySubmit").disabled)return;
     const bad=[f.qty,f.price,f.tax].find(input=>input.validity.badInput);
     if(bad)return bad.reportValidity();
-    check(true);
+    check(true,e.currentTarget===entry);
   };
   let scope="",cleared=false;
   return check;
-  function check(focusIssue=false){
+  function check(focusIssue=false,focusEntry=false){
     const key=[f.kind.value,f.party.value,f.costType.value].join("/");
     if(scope&&scope!==key&&(field.value||vatField.value)){
       field.value=vatField.value="";
@@ -5902,7 +5909,7 @@ function bindTotalCheck(form,batch){
     scope=key;
     field.disabled=vatField.disabled=!f.party.value;
     if(field.value||vatField.value)cleared=false;
-    const {total:result,vat,items,first,matched,state,target}=compareDraftAmounts(field.value,batch.dueRows(),vatField.value);
+    const {total:result,vat,items,first,matched,state,target,entryField}=compareDraftAmounts(field.value,batch.dueRows(),vatField.value);
     const vatText=vatCheckText(vat);
     if(vatHint.textContent!==vatText)vatHint.textContent=vatText;
     vatHint.dataset.review=vat.state;
@@ -5921,9 +5928,16 @@ function bindTotalCheck(form,batch){
     summary.textContent=first>=0?first+1+"번째 확인":state==="match"?
       (result.state==="match"?"일치":vat.state==="match"?"세액 일치":"품목 "+matched+"건 일치"):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택";
     jump.hidden=!target;
+    entry.hidden=!entryField||f[entryField].disabled||f[entryField].readOnly;
+    if(!entry.hidden)entry.textContent=(first>=0?(first+1)+"번째 품목 ":"입력 ")+(entryField==="tax"?"세액":"단가")+" 다시 보기";
     if(!target)return true;
     jump.textContent=(target==="supply"?(first+1)+"번째 품목 공급가":target==="total"?"원본 총액":"원본 세액")+" 확인하기";
     if(!focusIssue)return false;
+    if(focusEntry&&!entry.hidden){
+      if(first>=0&&first!==active)batch.edit(first);
+      focusSlipField(f[entryField]);
+      return false;
+    }
     panel.open=true;
     if(target==="supply"){
       if(first!==active)batch.edit(first);
@@ -8825,7 +8839,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       terms.notice.hidden=true;
     }
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries);
-    if(batch)checkTotal=bindTotalCheck(form,batch);
+    if(batch)checkTotal=bindTotalCheck(form,batch,focusSlipField);
     if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";
     const findItem=$("findItem");
