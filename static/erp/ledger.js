@@ -321,20 +321,31 @@ export function returnScheduleText(original,plan,gross,credit=null){
 }
 
 export function returnReversalSchedule(original,plan,row,entries){
-  if(!original?.id||!plan?.amount||plan.entry_id!==original.id||original.reversal_id||
+  if(!original?.id||original.reversal_id||original.remaining<0||original.gross==null||
       original.remaining==null||!["purchase","sale"].includes(original.kind)||
       row.kind!==original.kind+"_return"||row.target_id!==original.id||
       row.party_id!==original.party_id||row.state!=="posted"||row.reversal_id)return "";
+  const uses=row.id?linkedTradeRows(row,entries):[];
+  if(uses.some(e=>!e.reversal_id))
+    return "연결된 환불·차감 초안이나 확정 전표를 먼저 정리하세요. 반품 취소 후 잔액은 그때 확인할 수 있습니다.";
+  const latest=uses.map(e=>e.reversed_on).filter(Boolean).sort().at(-1);
+  const dateHint=latest?" · 연결된 환불·차감의 마지막 취소일("+latest+")부터 반품을 취소할 수 있습니다.":"";
   const restored=BigInt(row.gross)-BigInt(row.credit_amount||0);
-  if(restored<=0n)return "";
+  if(restored<0n||row.credit_amount<0)return "";
   const after=BigInt(original.remaining)+restored;
   if(after>BigInt(original.gross))return "";
+  if(!plan?.amount){
+    const label=original.kind==="sale"?"미수금":"미지급금";
+    return "원전표 "+label+" "+money(original.remaining)+"원 → 취소 후 예상 "+money(after)+"원"+
+      (row.credit_amount>0?" · 결제분 "+money(row.credit_amount)+"원은 복원액에서 제외됩니다.":"")+dateHint;
+  }
+  if(plan.entry_id!==original.id||restored===0n)return "";
   const pending=linkedTradeRows(original,entries).reduce((sum,e)=>e.state==="draft"?
     sum+BigInt(e.gross)-BigInt(e.credit_amount||0):sum,0n);
   const action=needsReview(plan,Number(after),pending)?"취소 후 일정을 재확인하세요.":
     "취소 후 미결 잔액과 초안 금액이 일정 등록 당시와 일치합니다.";
   return "기존 "+(original.kind==="sale"?"수금":"지급")+" 예정 "+plan.planned_on+" · "+money(plan.amount)+
-    "원 · 미결 "+money(original.remaining)+"원 → 취소 후 예상 "+money(after)+"원 · "+action;
+    "원 · 미결 "+money(original.remaining)+"원 → 취소 후 예상 "+money(after)+"원 · "+action+dateHint;
 }
 
 export function returnImpact(kind,gross,tax,undo=false,quantity,unit=""){

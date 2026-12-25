@@ -1089,6 +1089,18 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   const sale={kind:"sale",remaining:0,gross:3300,id:"s",party_id:"p"};
   const plan={entry_id:"s",amount:1200,planned_on:"2026-12-26",remaining:2200,pending:0};
   const row={kind:"sale_return",target_id:"s",gross:3300,credit_amount:1100,party_id:"p",state:"posted"};
+  const preview=(overrides={},entries=[])=>returnReversalSchedule(sale,null,{...row,id:"r",...overrides},entries);
+  assert.match(preview(),/미수금 0원 → 취소 후 예상 2,200원.*결제분 1,100원/);
+  assert.match(preview({credit_amount:3300}),/취소 후 예상 0원/);
+  assert.equal(preview({credit_amount:3400}),"");
+  for(const kind of ["sale_credit","sale_refund"]){
+    const use={id:"u",credit_source_id:"r",party_id:"p",state:"posted",kind};
+    assert.match(preview({},[use]),/먼저 정리/);
+    assert.match(preview({},[{...use,state:"draft"}]),/먼저 정리/);
+    assert.match(preview({},[{...use,reversal_id:"rev"}]),/예상 2,200원/);
+    assert.match(preview({},[{...use,reversal_id:"rev",reversed_on:"2026-12-24"},
+      {...use,id:"v",reversal_id:"other",reversed_on:"2026-12-21"}]),/마지막 취소일\(2026-12-24\)/);
+  }
   const draft={...row,kind:"receipt",id:"d",state:"draft",gross:400,credit_amount:0};
   assert.match(returnReversalSchedule(sale,plan,row,[]),/미결 0원 → 취소 후 예상 2,200원.*일치/);
   assert.match(returnReversalSchedule(sale,plan,row,[draft]),/재확인/);
