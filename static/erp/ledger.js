@@ -731,6 +731,15 @@ export function originalOptions(options,entries,order){
   }).map(r=>r.option);
 }
 
+export function originalNotes(row){
+  if(!row?.slip_note&&!row?.item_note)return "";
+  return `<details class="priceNote slipNote" data-original-notes>
+    <summary>원전표 참고사항 · 내부용</summary>
+    ${row.slip_note?`<div>전표 참고사항　<strong>${esc(row.slip_note)}</strong></div>`:""}
+    ${row.item_note?`<div>품목 비고　<strong>${esc(row.item_note)}</strong></div>`:""}
+  </details>`;
+}
+
 export function originalAmountTerms(...amounts){
   return amounts.filter(value=>value!=null).flatMap(value=>[String(value),money(value)+"원"]);
 }
@@ -7214,7 +7223,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const candidates=rows.map(r=>{
       const label=r.trade_date+" · "+summary(r);
       const basis=settlementBreakdown(r,allocations.get(r.id)||[]);
-      return {option:[r.id,label],search:[label,r.reference,r.memo,basis.text,...basis.terms]};
+      return {option:[r.id,label],search:[label,r.reference,r.memo,r.slip_note,r.item_note,basis.text,...basis.terms]};
     });
     showOriginals({op:"pickSettlement",kind,quickDay:day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
       const matches=ledgerMatcher(f.lookup.value,"contains");
@@ -7259,7 +7268,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         currentSpecs.get(e.sku_id),
         room(e),pendingLabel(e),source(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ");
       const balance=returnBalance(e,returned.get(e.id));
-      return {option:[e.id,label],search:[label,e.reference,e.memo,...originalAmountTerms(e.price,e.gross,balance?.total)],available:eligible(e)};
+      return {option:[e.id,label],search:[label,e.reference,e.memo,e.slip_note,e.item_note,...originalAmountTerms(e.price,e.gross,balance?.total)],available:eligible(e)};
     });
     showOriginals({op:"pickOriginal",quickDay},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
       const match=ledgerMatcher(f.lookup.value,"contains");
@@ -7291,18 +7300,20 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function showOriginals(request,title,update,initialId){
     payload=request;
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
-    $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
+    $("moneyFields").innerHTML='<label class="slipNote">원전표 검색<input type="search" name="lookup" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>여러 검색어는 공백으로 구분하세요. 한 전표에 모두 포함된 건만 표시합니다. '+
+      '전표 참고사항·품목 비고·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'도 검색할 수 있습니다.</small>'+
       '<label>검색순서<select name="originalOrder">'+opts(originalOrders,"default")+'</select></label>'+
-      select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>'+
+      select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p><div id="originalNotes"></div>'+
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>';
     const f=form.elements,info=$("originalInfo"),history=$("originalHistory");
     form.oninput=null;
     function render(id){
       update(f,info,id);
       const original=entries.get(f.original.value);
+      if(history.dataset.reviewHistory!==original?.id)$("originalNotes").innerHTML=originalNotes(original);
       history.hidden=history.disabled=!original;
       history.dataset.reviewHistory=original?.id||"";
     }
@@ -7830,6 +7841,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 ${money(r.remaining)}원</p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
         if(currentSpecs.has(r.sku_id))html+=`<p class="priceNote" data-current-spec>${esc(currentSpecs.get(r.sku_id))}</p>`;
+        html+=originalNotes(r);
         if(orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
         if(op==="settle")html+=`${settlementPartyHint(r)}
           <p class="priceNote" data-settlement-basis>${esc(settlementBasis(r,db.finance.entries))}</p>

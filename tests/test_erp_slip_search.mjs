@@ -1482,6 +1482,17 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
+import {originalNotes} from "../static/erp/ledger.js";
+{
+  assert.equal(originalNotes(null),"");
+  assert.equal(originalNotes({memo:"상품"}),"");
+  const markup=originalNotes({slip_note:"첫 줄\n<검수>",item_note:"수량 & 단위",memo:"별도 적요"});
+  assert.match(markup,/첫 줄\n&lt;검수&gt;/);
+  assert.match(markup,/수량 &amp; 단위/);
+  assert.doesNotMatch(markup,/별도 적요|<input|<textarea|<검수>/);
+  assert.doesNotMatch(originalNotes({slip_note:"전표만"}),/품목 비고/);
+  console.log("PASS original internal notes are escaped read-only text outside form submission");
+}
 import {originalOptions} from "../static/erp/ledger.js";
 {
   const options=[["x","X"],["y","Y"],["z","Z"]];
