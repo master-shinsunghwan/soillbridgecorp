@@ -1718,7 +1718,7 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
   assert.equal(options[0][1],"X");
   console.log("PASS original filters retain source order, numeric comparisons, missing values last");
 }
-import {currentProductSpecs} from "../static/erp/desktop.js";
+import {currentProductSpecs,slipProductChoices} from "../static/erp/desktop.js";
 import {currentSlipSpecs} from "../static/erp/ledger.js";
 {
   const db={permissions:["erp_view"],finance:{products:[{id:"a",name:"팬",code:"A"},{id:"b",name:"팬",code:"B"}]},
@@ -1731,6 +1731,12 @@ import {currentSlipSpecs} from "../static/erp/ledger.js";
   assert.deepEqual(findSlips(rows,q,currentProductSpecs(db)),[rows[1]]);
   assert.deepEqual(findSlips(rows,q,currentProductSpecs({...db,permissions:[]})),[]);
   assert.deepEqual(findSlips(rows,{currentSpec:"별도"},currentProductSpecs(db)),[]);
+  const products=db.finance.products.map(p=>({...p,unit:"세트",purchase_price:7800}));
+  const options=slipProductChoices(products,currentProductSpecs(db));
+  assert.deepEqual(options[1],["b","B · 팬 (세트)",["B","팬","세트","2개입"],
+    {labels:["현재 품목대장 규격 2개입"],inventory:[]}]);
+  assert.deepEqual(options[0][2],["A","팬","세트"]);
+  assert.ok(!JSON.stringify(slipProductChoices(products,currentProductSpecs({...db,permissions:[]}))).includes("2개입"));
   console.log("PASS original slip search uses current authorized specifications by SKU, never name");
 }
 import {settlementBasis,settlementBreakdown,originalAmountTerms} from "../static/erp/ledger.js";

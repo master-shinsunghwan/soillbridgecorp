@@ -964,6 +964,14 @@ export function currentProductSpecs(db){
   return specs;
 }
 
+export function slipProductChoices(products,specs){
+  return products.map(({id,code,name,unit})=>{
+    const spec=specs.get(id);
+    return [id,code+" · "+name+(unit?" ("+unit+")":""),[code,name,unit,spec].filter(Boolean),
+      {labels:spec?["현재 품목대장 규격 "+spec]:[],inventory:[]}];
+  });
+}
+
 export function findSlips(index,query,specs){
   const order=query.baljuOrder?.trim(),line=query.baljuLine?.trim();
   const limits=slipBounds(query.amount,query.percent);
@@ -1440,7 +1448,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   let shown=[];
   function chooseProduct(){
     const products=db.finance.products;
-    const options=products.map(p=>[p.id,p.code+" · "+p.name,[p.code,p.name]]);
+    const options=slipProductChoices(products,specs);
     findLedgerRow(options,products.find(p=>p.code===fields.code.value)?.id,"sku",db.actor,id=>{
       const product=products.find(p=>p.id===id);
       if(!product||!modal.open)return;
@@ -1448,7 +1456,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       fields.product.value="";
       if(fields.currentSpec)fields.currentSpec.value="";
       draw();
-    },null,fields.code);
+    },null,fields.code,null,{initialQuery:fields.currentSpec?.value.trim()||""});
   }
   function setMode(next){
     if((mode==="item")!==(next==="item")){
@@ -2859,7 +2867,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   let tradedOnly=false,stockFilter,availableFilter,printItems,printSelected;
   if(item){
-    input.placeholder=search?"품목코드 · 품목명":"품목코드 · 품목명 · 별칭 · 브랜드";
+    input.placeholder=search?"품목코드 · 품목명 · 단위"+(search.querySelector("[name=currentSpec]")?" · 현재 규격":""):
+      "품목코드 · 품목명 · 별칭 · 브랜드";
     if(stockSide)input.placeholder="품목코드 · 품목명 · 단위"+(db?.permissions.includes("erp_view")?" · 규격 · 별칭 · 브랜드":"");
     const guide=document.createElement("small");
     guide.className="skuNote";
@@ -3241,7 +3250,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(singleItem&&["ArrowUp","ArrowDown","Enter"].includes(e.key)){
       if(!plainTradeKey(e)||moveItem(e,null))return;
     }
-    if(!item&&e.key==="Escape"&&plainTradeKey(e)){
+    if((!item||search)&&e.key==="Escape"&&plainTradeKey(e)){
       // A search input otherwise consumes the first Escape to clear the query.
       e.preventDefault();
       modal.close();
