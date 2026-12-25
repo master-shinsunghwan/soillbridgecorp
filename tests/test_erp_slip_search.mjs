@@ -1,5 +1,15 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {returnOutstandingPreview} from "../static/erp/ledger.js";
+{
+  const sale={kind:"sale",remaining:3300};
+  assert.equal(returnOutstandingPreview(sale,1100n),"원전표 미수금 3,300원 → 확정 후 예상 2,200원");
+  assert.equal(returnOutstandingPreview({...sale,kind:"purchase"},4400,1100),"원전표 미지급금 3,300원 → 확정 후 예상 0원");
+  assert.match(returnOutstandingPreview({...sale,remaining:0},1100,1100),/미수금 0원 → 확정 후 예상 0원/);
+  assert.match(returnOutstandingPreview(sale,4400,0),/다시 확인/);
+  for(const invalid of [null,{kind:"sale"},{...sale,reversal_id:"x"},{...sale,kind:"payment"}])
+    assert.equal(returnOutstandingPreview(invalid,100),"");
+}
 import {saleLookupOrder} from "../static/erp/ledger.js";
 {
   const row=(line,due,qty,stock,product)=>({

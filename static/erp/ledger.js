@@ -295,6 +295,17 @@ export {returnAllocations};
 // The user enters positive units and tax. Only the displayed effect on the
 // original purchase or sale changes sign. Never negate a stored amount.
 // The paid portion belongs to refund or carry, not the original open balance.
+export function returnOutstandingPreview(original,gross,credit=null){
+  if(!original||original.reversal_id||!["sale","purchase"].includes(original.kind)||
+     original.remaining==null||original.remaining<0||!(gross>0))return "";
+  const balance=BigInt(original.remaining),amount=BigInt(gross);
+  const reduction=amount>balance?balance:amount;
+  if(credit!=null&&amount-BigInt(credit)!==reduction)
+    return "원전표 미결 잔액이 변경되었습니다. 반품 감액과 결제분을 다시 확인하세요.";
+  const label=original.kind==="sale"?"미수금":"미지급금";
+  return "원전표 "+label+" "+money(balance)+"원 → 확정 후 예상 "+money(balance-reduction)+"원";
+}
+
 export function returnScheduleText(original,plan,gross,credit=null){
   if(!original||!plan?.amount||plan.entry_id!==original.id||original.reversal_id||
       !["sale","purchase"].includes(original.kind)||!(original.remaining>0)||!(gross>0))return "";
@@ -8255,7 +8266,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const kindOptions=quickChoices.length?quickChoices.map(k=>[k,tradeNumber(k)+". "+kinds[k]]):
         choices.map(k=>[k,kinds[k]]);
       const accountHint=direct&&needsBook&&op==="add"?
-        '<small data-cash-account aria-live="polite"></small>':"";
+        '<small data-cash-account aria-live="polite"></small>':
+        op==="credit"||direct&&op==="add"?'<small data-trade-account aria-live="polite"></small>':"";
       const kindField='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select>'+accountHint+'</label>';
       const dateInput=direct||quickPayment||copyDate||shipment||recoveries.length?
         '<div class="slipDateEntry"><button type="button" data-date-digits aria-label="거래일 숫자 입력" aria-haspopup="dialog" title="거래일 숫자 입력">숫자</button>'+date+'</div>':date;
@@ -8389,7 +8401,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(impact){
         const original=entries.get(r.target_id),plan=db.finance.plans?.find(p=>p.entry_id===r.target_id);
         const notice=op==="reverse"?returnReversalSchedule(original,plan,r,db.finance.entries):
-          returnScheduleText(original,plan,r.gross,r.credit_amount||0);
+          returnScheduleText(original,plan,r.gross,r.credit_amount||0)||returnOutstandingPreview(original,r.gross,r.credit_amount||0);
         if(notice)html+='<p class="baljuWarning" data-return-schedule>'+esc(notice)+'</p>';
       }
       if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · 입출금 별도 처리</p>";
@@ -8803,8 +8815,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(pad)pad.onclick=()=>openPriceCalculator(form);
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const cashAccount=form.querySelector("[data-cash-account]");
+    const tradeAccount=form.querySelector("[data-trade-account]");
     form.oninput=()=>{
       if(!draft)return updatePeriod?.();
+      if(tradeAccount){
+        const kind=form.elements.kind.value;
+        const label="계정과목 · "+journalAccount(kind)+(kind.endsWith("_return")?" 감액":"")+" (자동)";
+        if(tradeAccount.textContent!==label)tradeAccount.textContent=label;
+      }
       if(cashAccount){
         const kind=form.elements.kind.value;
         const guide=kind==="income"?"미수금은 그대로입니다. 매출 대금은 입출내역 관리에서 ‘매출 수금’을 선택하세요.":
@@ -9114,7 +9132,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         $("gross").textContent=impact?.total||issue?.message||warning;
         panel.querySelector("small").textContent=impact?.detail||"";
         const notice=$("returnSchedule");
-        notice.textContent=valid?returnScheduleText(r,db.finance.plans?.find(p=>p.entry_id===r.id),gross):"";
+        notice.textContent=valid?returnScheduleText(r,db.finance.plans?.find(p=>p.entry_id===r.id),gross)||returnOutstandingPreview(r,gross):"";
         notice.hidden=!notice.textContent;
         const extra=gross-BigInt(r.remaining);
         $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
