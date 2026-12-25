@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import {dueBand,filterSchedule,grouped,schedule,summarize} from "../static/erp/receivables.js";
+import {dueBand,filterSchedule,grouped,schedule,summarize,planAmountReview} from "../static/erp/receivables.js";
+{
+  assert.deepEqual(planAmountReview("1,200",1500n),{amount:1200,left:300});
+  assert.deepEqual(planAmountReview("1500",1500n),{amount:1500,left:0});
+  assert.match(planAmountReview("1501",1500n).error,/배정 가능 금액.*1원/);
+  for(const input of ["1,20","1.0","0","-1","", "1000000000000"])assert.ok(planAmountReview(input,1500n).error);
+  assert.ok(planAmountReview("1",0n).error);
+  console.log("PASS plan changes use allocatable balance net of pending drafts");
+}
 
 for(const [gap,band] of [[null,"unset"],[-91,"late4"],[-90,"late3"],[-61,"late3"],[-60,"late2"],
   [-31,"late2"],[-30,"late1"],[-1,"late1"],[0,"today"],[1,"soon"],[7,"soon"],[8,"month"],

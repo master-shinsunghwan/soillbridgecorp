@@ -8,7 +8,7 @@ import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
 import {bankUI,openTrades} from "./bank.js";
-import {needsReview,outstanding,planEditor} from "./receivables.js";
+import {needsReview,outstanding,planEditor,planAmountReview} from "./receivables.js";
 import {paymentTerms,reminders} from "./collections.js";
 
 const kinds = {
@@ -5315,14 +5315,9 @@ export function dueTotal(rows){
 }
 
 export function dueAmountReview(value,total,multiple=false){
-  const text=String(value).trim();
-  const digits=text.replaceAll(",","");
-  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)||digits.length>12||!Number(digits))
-    return {error:"예정 금액을 1원 이상의 정수로 입력하세요. 쉼표는 세 자리씩 구분하세요."};
-  const amount=Number(digits);
-  if(amount>total)return {error:"전표 합계 이내로 입력하세요. "+money(amount-total)+"원 초과했습니다."};
-  if(multiple&&amount!==total)return {error:"여러 품목은 전표 합계 전액을 지정하세요."};
-  return {amount,left:total-amount};
+  const check=planAmountReview(value,total,"전표 합계");
+  if(multiple&&check.left)return {error:"여러 품목은 전표 합계 전액을 지정하세요."};
+  return check;
 }
 
 export function compareEntryTotal(value,rows,taxOnly=false){

@@ -210,7 +210,9 @@
 <form id="planForm" autocomplete="off">
 <label>처리<select name="mode"><option value="set">일정 등록·변경</option><option value="remove">일정 해제</option></select></label>
 <label>예정일<input type="date" name="planned" required></label>
-<label>예정 금액<input type="text" name="amount" required inputmode="numeric" maxlength="16" placeholder="원 단위"></label>
+<label>예정 금액<input type="text" name="amount" required inputmode="numeric" placeholder="원 단위" aria-describedby="planPreview"></label>
+<div class="priceNote"><small id="planPreview" role="status"></small>
+<button type="button" id="planFull" hidden>배정 가능 전액 적용</button></div>
 <label>확인 내용<input type="text" name="note" required maxlength="160" placeholder="확인 내용 또는 해제 사유"></label>
 <p>전표당 현재 일정은 한 건입니다. 일정을 변경해도 약정 결제일과 장부 금액은 그대로 유지됩니다.</p>
 </form>

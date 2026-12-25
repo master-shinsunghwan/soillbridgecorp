@@ -102,6 +102,15 @@ function grid(parent,headings){
 
 const statusLabel={none:"미등록",check:"잔액 재확인",today:"오늘 예정",next:"예정",missed:"예정일 경과"};
 
+export function planAmountReview(value,limit,label="초안을 제외한 배정 가능 금액"){
+  const text=String(value).trim(),digits=text.replaceAll(",","");
+  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)||digits.length>12||!Number(digits))
+    return {error:"예정 금액을 1원 이상의 정수로 입력하세요. 쉼표는 세 자리씩 구분하세요."};
+  const amount=Number(digits),left=Number(limit)-amount;
+  if(left<0)return {error:label+" 이내로 입력하세요. "+won(-left)+" 초과했습니다."};
+  return {amount,left};
+}
+
 export function planEditor(db,entry,api,after){
   const dialog=$("planDialog"),form=$("planForm"),f=form.elements,save=$("planSave"),close=$("planClose");
   const error=$("planError"),history=$("planHistory"),today=db.asOf.slice(0,10);
@@ -130,10 +139,29 @@ export function planEditor(db,entry,api,after){
   f.planned.min=today;
   f.planned.value=active&&plan.planned_on>=today?plan.planned_on:r?.due>=today?r.due:today;
   f.amount.value=r&&r.free>0n?String(active&&BigInt(plan.amount)<=r.free?plan.amount:r.free):"";
+  const preview=$("planPreview"),full=$("planFull");
+  function review(){
+    const removing=f.mode.value==="remove";
+    const check=removing?{amount:0}:planAmountReview(f.amount.value,r?.free??0n);
+    const current=active?"현재 일정 "+plan.planned_on+" · "+won(plan.amount)+" / ":"";
+    preview.textContent=current+(removing?"저장하면 일정만 해제됩니다.":check.error||
+      (check.left?"일정 미지정 "+won(check.left):"배정 가능 전액 "+won(check.amount)));
+    f.amount.setAttribute("aria-invalid",String(!!check.error));
+    full.hidden=!writable||removing||check.left===0;
+    return check;
+  }
+  f.amount.oninput=review;
+  full.onclick=()=>{
+    if(!writable||busy||f.mode.value!=="set"||r.free<=0n)return;
+    f.amount.value=String(r.free);
+    review();
+    f.amount.focus();
+  };
   function change(){
     const removing=f.mode.value==="remove";
     f.planned.disabled=f.amount.disabled=removing;
     save.textContent=removing?"일정 해제":"일정 저장";
+    review();
   }
   f.mode.onchange=change;change();
   close.onclick=()=>dialog.close();
@@ -142,21 +170,19 @@ export function planEditor(db,entry,api,after){
     dialog.planRequest=null;
     form.reset();history.replaceChildren();
     $("planInfo").textContent=$("planTitle").textContent=error.textContent="";
-    form.onsubmit=f.mode.onchange=null;
+    preview.textContent="";
+    form.onsubmit=f.mode.onchange=f.amount.oninput=full.onclick=null;
   };
   form.onsubmit=async event=>{
     event.preventDefault();
     if(busy||!writable||save.disabled)return;
     const remove=f.mode.value==="remove";
-    const amount=remove?"0":f.amount.value.trim();
-    if(!remove&&(!/^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(amount)||
-       !Number(amount.replaceAll(",",""))||BigInt(amount.replaceAll(",",""))>r.free)){
-      error.textContent="초안을 제외한 배정 가능 금액 이내로 입력하세요.";return;
-    }
+    const {amount,error:invalid}=review();
+    if(invalid){f.amount.focus();return;}
     if(!f.note.value.trim()){error.textContent="확인 내용 또는 해제 사유가 필요합니다.";return;}
     const request=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
     const data={op:"collection_plan",actor:db.actor,request,entry:entry.id,revision:plan?.revision||0,
-      remaining:r.remaining,pending:Number(r.draft),amount:Number(amount.replaceAll(",","")),
+      remaining:r.remaining,pending:Number(r.draft),amount,
       planned:remove?"":f.planned.value,note:f.note.value.trim()};
     busy=save.disabled=close.disabled=form.inert=true;
     try{
