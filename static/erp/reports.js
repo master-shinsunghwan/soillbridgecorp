@@ -554,11 +554,16 @@ function printStatement(documents,options={},actor,asOf){
   if(written)written.oninput=draw;
   if(options.focused)type.onchange();
   modal.querySelector("[data-close]").onclick=()=>modal.close();
-  modal.querySelector("[data-print]").onclick=()=>window.print();
+  print.onclick=()=>window.print();
+  print.onkeydown=e=>{
+    if(e.key==="Enter"&&(e.repeat||e.isComposing||e.keyCode===229))e.preventDefault();
+  };
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   draw();
   modal.showModal();
+  if(!print.disabled)print.focus({preventScroll:true});
+  return modal;
 }
 
 function statementSheet(sale,sku,returns,revision){
@@ -1004,6 +1009,7 @@ function printRegister(selected,bill=null){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
+  return modal;
 }
 
 function archiveStamp(last){
@@ -1353,6 +1359,19 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
   const focus=lookup?issueListFocus(modal,body,footer,f.query):null;
   const order=lookup?bindIssueOrder(db.actor,thead,f.registerOrder,render):null;
   let shown=[],chosen=new Set(),all,print,groupPrint,registerPrint,billPrint,excel,busy=false;
+  // A sort can replace the checkboxes. Track the record, not its row position.
+  const picks=new WeakMap();
+  let activeRow;
+  function restoreAfterPrint(preview){
+    if(!preview)return;
+    const target=chosen.has(activeRow)?activeRow:shown.findLast(r=>chosen.has(r));
+    preview.addEventListener("close",()=>{
+      const pick=picks.get(target);
+      if(!modal.open||!pick?.isConnected||!pick.checked||!chosen.has(target))return;
+      pick.focus({preventScroll:true});
+      pick.scrollIntoView({block:"nearest",inline:"nearest"});
+    },{once:true});
+  }
   let copy;
   function copySource(){
     if(!copy||chosen.size!==1)return;
@@ -1399,7 +1418,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     print.className="primary";
     print.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
-      if(selected.length)printStatement(selected.map(r=>r.sheet),{},db.actor);
+      if(selected.length)restoreAfterPrint(printStatement(selected.map(r=>r.sheet),{},db.actor));
     };
     groupPrint=add(footer,"button","거래처별 집계 인쇄");
     if(ledgerRows){
@@ -1412,7 +1431,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
         summary.textContent="선택한 매출의 거래처 코드와 전표 정보를 확인하세요.";
         return;
       }
-      printStatement(documents,{},db.actor);
+      restoreAfterPrint(printStatement(documents,{},db.actor));
     };
     registerPrint=add(footer,"button","선택 대장 인쇄");
     billPrint=add(footer,"button","선택 청구서");
@@ -1420,9 +1439,9 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       const selected=shown.filter(r=>chosen.has(r));
       const bill=selectedBill(selected,db.finance.entries);
       if(bill.error){summary.textContent=bill.error;return;}
-      printRegister(selected,{...bill,day:db.asOf.slice(0,10)});
+      restoreAfterPrint(printRegister(selected,{...bill,day:db.asOf.slice(0,10)}));
     };
-    registerPrint.onclick=()=>printRegister(shown.filter(r=>chosen.has(r)));
+    registerPrint.onclick=()=>restoreAfterPrint(printRegister(shown.filter(r=>chosen.has(r))));
     excel=add(footer,"button","선택 엑셀");
     excel.onclick=async()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
@@ -1488,7 +1507,9 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
           const pick=add(td,"input");
           pick.type="checkbox";pick.setAttribute("aria-label",sale.reference+" 선택");
           pick.checked=chosen.has(r);
-          pick.onchange=()=>{if(pick.checked)chosen.add(r);else chosen.delete(r);tick();};
+          picks.set(r,pick);
+          row.addEventListener("focusin",()=>{activeRow=r;});
+          pick.onchange=()=>{if(pick.checked){chosen.add(r);activeRow=r;}else chosen.delete(r);tick();};
         }else td.textContent="—";
       }
       const date=cell(sale.trade_date);
