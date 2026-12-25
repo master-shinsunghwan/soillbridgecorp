@@ -2532,7 +2532,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   const list=modal.querySelector("section"),create=modal.querySelector("[data-new]");
   const chosen=new Map();
   let selectionSummary="";
-  let chosenOnly=false,review,apply,retry;
+  let chosenOnly=false,review,apply,retry,all;
   if(multi){
     modal.classList.add("privateBatch");
     modal.setAttribute("aria-label","전용품목 일괄등록");
@@ -2554,7 +2554,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     modal.querySelector("h2").textContent=multi?"전용품목 일괄등록":"전용품목 선택 · 수량과 단가 적용";
     f.side.disabled=f.party.disabled=f.state.disabled=true;
     f.state.parentElement.hidden=true;
-    const all=document.createElement("button");
+    all=document.createElement("button");
     all.type="button";
     all.textContent="전체 품목 (Alt+A)";
     all.setAttribute("aria-keyshortcuts","Alt+A");
@@ -2571,17 +2571,21 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     retry.textContent="전체 품목에서 다시 찾기";
     retry.dataset.retryItems="";
     retry.onclick=()=>showAll(f.query.value.trim());
+  }
+  if(pick||write){
     f.query.setAttribute("aria-keyshortcuts","ArrowDown ArrowUp Enter");
+    f.query.title="↑↓ 또는 Enter 목록 이동 · 목록에서 / 검색 복귀";
     modal.onkeydown=e=>{
-      if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.code==="KeyA"){
+      if(all&&e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.code==="KeyA"){
         e.preventDefault();
         e.stopPropagation();
         if(!e.repeat&&!e.isComposing&&e.keyCode!==229)all.click();
         return;
       }
       const search=e.target===f.query;
-      if(!search&&!e.target.matches("[data-private-option]"))return;
-      if(e.key==="Enter"&&search&&retry.isConnected&&plainEntryKey(e)){
+      const selector=pick?"[data-private-option]":"[data-edit-private]:enabled";
+      if(!search&&!e.target.matches(selector))return;
+      if(e.key==="Enter"&&search&&retry?.isConnected&&plainEntryKey(e)){
         e.preventDefault();
         retry.click();
         return;
@@ -2591,7 +2595,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         return;
       }
       if(!["ArrowDown","ArrowUp","Enter","/"].includes(e.key))return;
-      const buttons=[...list.querySelectorAll("[data-private-option]")];
+      const buttons=[...list.querySelectorAll(selector)];
       const next=privatePickerStep(e,buttons.indexOf(e.target),buttons.length);
       if(next!==undefined){
         e.preventDefault();
@@ -2609,7 +2613,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   const setting=()=>db.finance.privateBooks?.find(b=>b.party_id===f.party.value&&b.side===f.side.value);
   const bar=modal.querySelector(".privateState"),label=bar.querySelector("span");
   const toggle=bar.querySelector("[data-switch]"),back=bar.querySelector("[data-switch-back]");
-  let switching=false;
+  let switching=false,savingItem=false;
   if(toggle){
     back.onclick=()=>draw();
     toggle.onclick=async()=>{
@@ -2637,7 +2641,10 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         status.textContent=err.message;
       }
     };
-    modal.oncancel=e=>{if(switching)e.preventDefault();};
+    modal.oncancel=e=>{
+      if(switching||savingItem||!editor.hidden)e.preventDefault();
+      if(!savingItem&&!editor.hidden)editor.querySelector("[data-back]").click();
+    };
   }
   function draw(){
     list.replaceChildren();
@@ -2789,6 +2796,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       }else if(write){
         const button=document.createElement("button");
         button.textContent=row.active?"수정":"다시 사용";
+        button.dataset.editPrivate=row.sku_id;
         button.disabled=stopped;
         button.onclick=()=>edit(row);
         cell("").append(button);
@@ -2804,11 +2812,13 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       };
     }
   }
-  function closeEditor(){
+  function closeEditor(original){
     editor.hidden=true;
     editor.replaceChildren();
     list.hidden=filter.hidden=false;
     draw();
+    const target=original?list.querySelector(`[data-edit-private="${CSS.escape(original.sku_id)}"]`):create;
+    (target||f.query).focus();
   }
   function edit(original){
     if(!write||!f.party.value||setting()?.enabled===false)return;
@@ -2893,15 +2903,15 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         qty:active?Number(e.qty.value):current.quantity,price:active?Number(e.price.value):current.price};
       const controls=editor.querySelectorAll(":enabled");
       controls.forEach(c=>c.disabled=true);
-      modal.oncancel=event=>event.preventDefault();
+      savingItem=true;
       try{
         await api(data);
         modal.close();
         await refresh(active?"전용품목 저장 완료 · 기존 전표는 유지됩니다.":"전용품목 사용 중지 완료");
       }catch(err){error.textContent=err.message;}
-      finally{controls.forEach(c=>c.disabled=false);modal.oncancel=null;}
+      finally{controls.forEach(c=>c.disabled=false);savingItem=false;}
     }
-    editor.querySelector("[data-back]").onclick=closeEditor;
+    editor.querySelector("[data-back]").onclick=()=>closeEditor(original);
     stop.onclick=()=>submit(false);
     editor.onsubmit=event=>{event.preventDefault();submit(true);};
     e.sku.onchange=()=>{
