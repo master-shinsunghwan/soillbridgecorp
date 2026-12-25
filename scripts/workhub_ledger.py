@@ -136,6 +136,8 @@ def validate(db, entry, *, quick_available=None):
         raise Invalid("출고 및 회수 내역은 매출과 매출 반품에만 연결하세요.")
     if entry["kind"] == "sale":
         validate_movement(db, entry)
+        if entry["movement_id"] and not entry["balju_line"] and not entry.get("balju_link"):
+            check_shipment_source(db, entry)
     if entry["book_id"]:
         book = get(db, "SELECT opening_date FROM erp.cash_book WHERE id=%s", (entry["book_id"],))
         if entry["trade_date"] < book["opening_date"]:
@@ -952,6 +954,11 @@ def draft(db, uid, data, receipt_group=None):
         if kind not in ("receipt", "payment"):
             raise Invalid("빠른전표의 수금·지급 거래 구분을 확인하세요.")
         quick_available = money(data, "quickAvailable", 1)
+    # A manual sale and a shipment draft have different source IDs. Serialize
+    # their duplicate checks through insertion, also across multi-item drafts.
+    # Use one key per party so opposite line orders cannot invert the locks.
+    if kind == "sale" and entry["sku_id"] and not entry["balju_line"]:
+        db.execute("SELECT pg_advisory_xact_lock(17004,hashtext(%s))", (str(entry["party_id"]),))
     validate(db, entry, quick_available=quick_available)
     manual_stock(db, entry)
     db.execute("""
@@ -1434,6 +1441,19 @@ def decide_settlement(db, uid, data, group):
     for index, row in enumerate(rows):
         apply_single(db, child_action(db, uid) if index else uid, dict(data, entry=str(row["id"])))
     return {"saved": True, "count": len(rows)}
+
+
+def check_shipment_source(db, entry):
+    # Mirror the existing manual-after-connected check. A different shipment
+    # can have identical terms and must remain a separate, billable movement.
+    match = db.execute("""SELECT reference FROM erp.ledger_entry
+            WHERE kind='sale' AND party_id=%(party_id)s AND sku_id=%(sku_id)s
+              AND trade_date=%(trade_date)s AND quantity=%(quantity)s AND price=%(price)s AND tax=%(tax)s
+              AND movement_id IS NULL AND balju_line IS NULL AND balju_link IS NULL
+              AND state<>'discarded' AND reversal_id IS NULL
+            ORDER BY serial DESC LIMIT 1""", entry).fetchone()
+    if match:
+        raise Invalid(f"수기 매출 전표 [{match['reference']}]와 거래 조건이 같습니다. 기존 전표를 먼저 확인하세요.")
 
 
 def check_manual_source(db, kind, party, sku, trade_date, qty, price, tax):

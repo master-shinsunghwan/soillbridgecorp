@@ -538,6 +538,25 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
+import {matchingSaleSource} from "../static/erp/ledger.js";
+{
+  const scope={kind:"sale",party_id:"s",sku_id:"pan",trade_date:"2026-12-25"};
+  const manual={...scope,state:"draft",quantity:2,price:1000,tax:0};
+  const find=(entries,fromShip=true,tax="0")=>matchingSaleSource(entries,scope,"2","1000",tax,fromShip);
+  assert.equal(find([manual]),manual);
+  assert.equal(find([manual],false),undefined);
+  assert.equal(find([manual],true,""),undefined);
+  for(const key of ["movement_id","balju_line","balju_link"]){
+    const linked={...manual,state:"posted",[key]:"linked"};
+    assert.equal(find([linked],false),linked);
+    assert.equal(find([linked]),undefined);
+  }
+  for(const change of [{reversal_id:"r"},{state:"discarded"},{kind:"purchase"},{party_id:"other"},
+    {trade_date:"2026-12-24"},{quantity:1},{sku_id:"lid"},{price:2000},{tax:10}])
+    assert.equal(find([{...manual,...change}]),undefined);
+  console.log("PASS sale collision hints compare exact terms across sources and distinguish zero tax from incomplete input");
+}
+
 import {matchingSlipMemos} from "../static/erp/ledger.js";
 {
   const accounts=new Map([["party:p","같은 상호 · S-01 · 매출처"],["party:q","같은 상호 · P-01 · 매입처"],["book:p","입출금 · 현금"]]);

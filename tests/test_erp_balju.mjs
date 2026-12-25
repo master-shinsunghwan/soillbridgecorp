@@ -104,11 +104,16 @@ import {saleOrderRows} from "../static/erp/stock.js";
   for(const conflict of [{party_id:"purchase"},{sku_id:"other"},{line_ref:"other"},{reservation_id:"other"}])
     assert.equal(rows({},[],[{...move,...conflict}]).events.length,0);
   const imported={...entry,movement_id:null,balju_line:"L-1",balju_order:"BM"};
-  assert.deepEqual(rows({balju_order:"BM"},[imported]).events[0].bills,[imported]);
-  assert.equal(rows({balju_order:"BM"},[{...imported,balju_order:"other"}]).events[0].bills.length,0);
-  assert.equal(rows({balju_order:"BM"},[{...imported,party_id:"other"}]).events[0].bills.length,0);
-  assert.equal(rows({balju_order:"BM"},[{...imported,sku_id:"other"}]).events[0].bills.length,0);
-  assert.equal(rows({component_line:"L-1",balju_order:"BM"},[imported]).events[0].bills.length,0);
+  const split=rows({balju_order:"BM"},[imported],[move,{...move,quantity:2,action_id:"next"}]);
+  assert.deepEqual(split.imported,[imported]);
+  assert.equal(split.events.length,2);
+  assert.deepEqual(split.events.flatMap(e=>e.bills),[]);
+  assert.deepEqual(rows({balju_order:"BM"},[imported],[]).imported,[imported]);
+  for(const change of [{balju_order:"other"},{balju_line:"other"},{party_id:"other"},{sku_id:"other"},
+      {reversal_id:"r"},{state:"discarded"},{kind:"purchase"}])
+    assert.deepEqual(rows({balju_order:"BM"},[{...imported,...change}]).imported,[]);
+  assert.deepEqual(rows({component_line:"L-1",balju_order:"BM"},[imported]).imported,[]);
+  assert.equal(rows({balju_order:"BM"},[{...imported,movement_id:move.action_id}]).events[0].bills.length,1);
   assert.ok(rows({},[entry]).search.includes("S-1"));
   console.log("PASS manual sale lookup separates party and product identities, untouched shipments, drafts, recoveries and kit/import references");
 }

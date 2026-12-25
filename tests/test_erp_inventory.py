@@ -4246,6 +4246,66 @@ class Inventory(unittest.TestCase):
         self.assertEqual([[r["gross"] for r in v["document"]["lines"]] for v in versions],
                          [[132000,33000],[132000]])
 
+    def test_same_sale_entered_manually_before_shipment_billing(self):
+        order, _ = self.reserve()
+        ship = str(uuid4())
+        self.write("ship", stock=self.stock, order=order, qty=12, request=ship)
+        with erp.connect() as db:
+            move = db.execute("SELECT * FROM erp.fulfilment WHERE action_id=%s", (ship,)).fetchone()
+        base = dict(sku=str(move["sku_id"]), date=str(move["moved_on"]))
+        manual = self.entry("sale", False, **base)
+        with self.assertRaisesRegex(erp.Invalid, "수기 매출"):
+            self.entry("sale", False, **base, movement=ship)
+        self.write("post", entry=manual)
+        with self.assertRaisesRegex(erp.Invalid, "수기 매출"):
+            self.entry("sale", False, **base, movement=ship)
+        # An unrelated price on the same quantity must not be silently merged.
+        another = self.entry("sale", False, **base, movement=ship, price=10500)
+        self.write("discard", entry=another, reason="검증")
+        self.write("reverse", entry=manual, date=base["date"], reason="출고 연결로 정정")
+        linked = self.entry("sale", False, **base, movement=ship)
+        with self.assertRaisesRegex(erp.Invalid, "물류 연결"):
+            self.entry("sale", False, **base)
+        self.write("post", entry=linked)
+        self.quantity(88, 10, 8, 70)
+
+    def test_simultaneous_shipment_and_manual_sale(self):
+        order, _ = self.reserve()
+        ship = str(uuid4())
+        self.write("ship", stock=self.stock, order=order, qty=12, request=ship)
+        with erp.connect() as db:
+            move = db.execute("SELECT * FROM erp.fulfilment WHERE action_id=%s", (ship,)).fetchone()
+        base = dict(sku=str(move["sku_id"]), date=str(move["moved_on"]))
+        gate = threading.Barrier(2)
+        def draft(connected):
+            gate.wait(timeout=10)
+            try:
+                self.entry("sale", False, **base, **({"movement":ship} if connected else {}))
+                return True
+            except erp.Invalid as exc:
+                self.assertRegex(str(exc), "수기 매출|물류 연결")
+                return False
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(pool.map(draft, [True,False]), [True,False])
+        active = [e for e in self.ledger_state()["entries"] if str(e["party_id"])==self.part]
+        self.assertEqual(len(active), 1)
+        self.quantity(88, 10, 8, 70)
+
+    def test_distinct_shipments_can_bill_the_same_sale_terms(self):
+        order, _ = self.reserve()
+        moves = [str(uuid4()), str(uuid4())]
+        for ship in moves:
+            self.write("ship", stock=self.stock, order=order, qty=4, request=ship)
+        with erp.connect() as db:
+            move = db.execute("SELECT * FROM erp.fulfilment WHERE action_id=%s", (moves[0],)).fetchone()
+        base = dict(sku=str(move["sku_id"]), date=str(move["moved_on"]), qty=4, tax=4000)
+        manual = self.entry("sale", False, **base)
+        self.write("discard", entry=manual, reason="실제 출고로 연결")
+        first, second = [self.entry("sale", False, **base, movement=ship) for ship in moves]
+        self.write("post", entry=first)
+        self.write("post", entry=second, basis=first)
+        self.quantity(92, 10, 12, 70)
+
     def test_fulfilment_links(self):
         order, _ = self.reserve()
         ship, ret = str(uuid4()), str(uuid4())

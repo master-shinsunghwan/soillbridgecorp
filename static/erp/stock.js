@@ -247,26 +247,35 @@ export function saleOrderRows(db,partyId,skuId=""){
   if(!party||party.trade_side==="purchase")return [];
   const skus=new Map(db.finance.products.map(p=>[p.code,p]));
   const stocks=new Map(db.stock.map(s=>[s.id,s]));
-  const items=new Map();
+  // One feed line may have zero, one or several shipments. Its total
+  // belongs to the order line and must not be repeated per shipment.
+  const items=new Map(),imports=new Map();
+  for(const e of db.finance.entries){
+    if(e.kind!=="sale"||e.party_id!==partyId||!e.balju_line||!e.balju_order||e.movement_id||
+       e.reversal_id||!["posted","draft"].includes(e.state))continue;
+    if(!imports.has(e.balju_line))imports.set(e.balju_line,[]);
+    imports.get(e.balju_line).push(e);
+  }
   for(const order of db.orders){
     if(order.party_id!==partyId)continue;
     const stock=stocks.get(order.stock_id),sku=skus.get(stock?.code);
     if(!sku||!stock||skuId&&sku.id!==skuId)continue;
     const parent=stocks.get(order.component_parent);
+    const imported=order.component_line||order.component_id?[]:(imports.get(order.line_ref)||[]).filter(e=>
+      e.balju_order===order.balju_order&&e.sku_id===sku.id);
     const search=[order.line_ref,order.component_line,order.balju_order,stock.warehouse,
-      sku.code,sku.name,parent?.code,parent?.name,order.ship_by];
-    items.set(order.id,{order,stock,sku,parent,events:[],search});
+      sku.code,sku.name,parent?.code,parent?.name,order.ship_by,...imported.map(e=>e.reference)];
+    items.set(order.id,{order,stock,sku,parent,imported,events:[],search});
   }
   const orders=[...items.values()].map(r=>r.order);
   const events=orders.length?voucherReview(db,orders):[];
   for(const event of events){
-    const {order,move,linked,imported,status,free}=event;
+    const {order,move,linked,status,free}=event;
     const item=items.get(order.id);
     if(move.party_id!==partyId||move.sku_id!==item.sku.id||move.line_ref!==order.line_ref||
         !["ship","return"].includes(move.operation))continue;
-    const bills=[...linked,...imported].filter(e=>e.party_id===partyId&&e.sku_id===item.sku.id&&
-      (e.movement_id===move.action_id||!order.component_line&&order.balju_order&&
-       e.balju_order===order.balju_order&&e.balju_line===order.line_ref));
+    const bills=linked.filter(e=>e.party_id===partyId&&e.sku_id===item.sku.id&&
+      e.kind===(move.operation==="ship"?"sale":"sale_return"));
     const loadable=status==="sale"&&move.operation==="ship"&&!!move.action_id&&free===move.quantity&&
       move.quantity>0&&!order.component_id&&!order.component_line&&!order.balju_order&&!order.returned&&
       db.permissions.includes("erp_finance_write");
