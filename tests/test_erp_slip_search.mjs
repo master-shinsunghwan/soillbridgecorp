@@ -964,7 +964,7 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   console.log("PASS closed manual trade suggests today only for the same party and side when today is open");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
 {
   const item={quantity:5,tax:7},used={quantity:2,tax:3,pending:2};
   assert.equal(returnTaxIssue(item,used,"1","2"),null);
@@ -1204,6 +1204,13 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
 {
   const line={qty:"2",price:"1000",tax:"200"};
   assert.equal(dueTotal([line]),2200);
+  const a={...line,sku:"A"};
+  assert.equal(dueDraftIssue([line]),"");
+  assert.match(dueDraftIssue([a,line]),/2번째 줄의 품목/);
+  assert.match(dueDraftIssue([a,a]),/중복/);
+  assert.equal(dueDraftIssue([a,{...a,manualStock:"W1"}]),"");
+  assert.equal(dueDraftIssue([a,{...a,sku:"B"}]),"");
+  console.log("PASS multi-item due drafts reject missing items and duplicate SKU and stock pairs");
   assert.deepEqual(dueAmountReview(" 1,200 ",2200),{amount:1200,left:1000});
   assert.deepEqual(dueAmountReview("2200",2200,true),{amount:2200,left:0});
   assert.deepEqual(dueAmountReview("999,999,999,999",999999999999),{amount:999999999999,left:0});

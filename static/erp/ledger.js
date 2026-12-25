@@ -5448,6 +5448,13 @@ export function dueTotal(rows){
   return total<1000000000000n?Number(total):0;
 }
 
+export function dueDraftIssue(rows){
+  if(rows.length<2)return "";
+  const missing=rows.findIndex(row=>!row.sku);
+  if(missing>=0)return (missing+1)+"번째 줄의 품목을 선택하세요.";
+  return voucherConflict(rows,true)?.message||"";
+}
+
 export function dueAmountReview(value,total,multiple=false){
   const check=planAmountReview(value,total,"전표 합계");
   if(multiple&&check.left)return {error:"여러 품목은 전표 합계 전액을 지정하세요."};
@@ -5581,7 +5588,7 @@ function bindDueDraft(form,payload,batch,db){
     if(f.paymentMethod.disabled||f.paymentMethod.value!=="credit"||!f.party.value||!f.date.value)return;
     const rows=batch.dueRows();
     const total=dueTotal(rows);
-    if(!total)return;
+    if(!total||dueDraftIssue(rows))return;
     const key=JSON.stringify([f.kind.value,f.party.value,f.date.value,f.costType.value,
       rows.map(r=>[r.sku,r.qty,r.price,r.tax])]);
     return {key,total,multiple:rows.length>1,rows};
@@ -5595,6 +5602,10 @@ function bindDueDraft(form,payload,batch,db){
     const plan=payload.duePlan;
     button.hidden=f.paymentMethod.disabled||f.paymentMethod.value!=="credit";
     button.disabled=!now;
+    const issue=!now&&!button.hidden?dueDraftIssue(batch.dueRows()):"";
+    if(button.title&&button.title!==issue&&$("moneyError").textContent===button.title)
+      $("moneyError").textContent="";
+    button.title=issue;
     button.textContent=label()+(plan?" 수정":"")+" (Ctrl+M)";
     const remaining=plan&&now.total-plan.amount;
     summary.textContent=plan?plan.planned+" · "+money(plan.amount)+"원 · "+plan.note+" (미등록)"+
@@ -8818,7 +8829,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const due=$("setDuePlan");
       if(!due||due.hidden)return;
       e.preventDefault();
-      if(due.disabled)$("moneyError").textContent="거래처, 수량, 단가와 세액을 먼저 입력하세요.";
+      if(due.disabled)$("moneyError").textContent=due.title||"거래처, 수량, 단가와 세액을 먼저 입력하세요.";
       else if(!writing&&!e.repeat){$("moneyError").textContent="";due.click();}
       return;
     }
