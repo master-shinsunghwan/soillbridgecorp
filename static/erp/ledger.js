@@ -85,7 +85,9 @@ export function priceReturnNote(source,used){
 }
 
 function chooseRecentPrice(rows,product,form,actor,rememberTerms,marked,returned){
-  if(!rows.length||document.getElementById("recentPrice"))return;
+  const previous=document.getElementById("recentPrice");
+  if(!rows.length||previous?.open)return;
+  previous?.remove(); // The close event can still be queued on a quick reopen.
   const modal=document.createElement("dialog");
   modal.id="recentPrice";
   modal.setAttribute("aria-label","최근 거래 단가");
@@ -6559,7 +6561,44 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const product=catalog?.get(lines[Number(button.dataset.lineHistory)]?.sku);
     if(product)showVoucherHistory(db,f.party.value,f.kind.value,product);
   }
+  let priceKey,priced;
+  function pricedItems(){
+    const scope={kind:f.kind.value,party_id:f.party.value,trade_date:f.date.value};
+    const key=JSON.stringify(scope);
+    if(key!==priceKey){
+      priced=new Set();
+      if(scope.party_id&&scope.trade_date&&trades.includes(scope.kind)){
+        for(const entry of entries.values()){
+          scope.sku_id=entry.sku_id;
+          if(entry.sku_id&&samePriceScope(entry,scope))priced.add(entry.sku_id);
+        }
+      }
+      priceKey=key;
+    }
+    return priced;
+  }
+  function priceLine(button){
+    if(save.disabled||f.price.readOnly||f.qty.readOnly)return;
+    const index=Number(button.dataset.linePrice);
+    if(!pricedItems().has(lines[index]?.sku))return;
+    const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
+    if(invalid){invalid.reportValidity();return;}
+    if(index!==current){
+      lines[current]=read();
+      edit(index);
+    }
+    f.price.focus();
+    form.querySelector("#priceInfo:not([hidden]) #lookupRecentPrice")?.click();
+  }
   list.onkeydown=e=>{
+    if(e.key==="F8"&&e.shiftKey&&!e.defaultPrevented&&!e.isComposing&&e.keyCode!==229&&
+        !e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.getModifierState?.("AltGraph")){
+      const price=e.target.closest(".manualLine")?.querySelector("[data-line-price]");
+      if(!price)return;
+      e.preventDefault();
+      if(!e.repeat)priceLine(price);
+      return;
+    }
     if(e.key==="F8"&&plainEntryKey(e,true)){
       const history=e.target.closest(".manualLine")?.querySelector("[data-line-history]");
       if(!history)return;
@@ -6727,6 +6766,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     });
   };
   list.onclick=e=>{
+    const price=e.target.closest("button[data-line-price]");
+    if(price)return priceLine(price);
     const history=e.target.closest("button[data-line-history]");
     if(history)return inspectLine(history);
     const review=e.target.closest("button[data-review-tax-line],button[data-review-price-line],button[data-review-source],button[data-review-memo]");
@@ -6818,6 +6859,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const complete=[];
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
     const collisions=[],unchecked=[];
+    const priceItems=pricedItems();
     const items=manualOrderRows(lines,catalog,taxFreeItems).map(({line:row,label:taxLabel,tax:lineTax},i)=>{
       const match=linkedMatch(row);
       if(match===null)unchecked.push(`<button type="button" data-review-source="${i}">${i+1}번 · 연결 내역 확인</button>`);
@@ -6845,6 +6887,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           <small>${esc(row.warehouse||"장부만")}</small>${changedTaxBasis(row)?'<small class="lineConflict">세액 재확인</small>':""}<small data-review hidden></small></button>
         <div><b>${total}</b>
           ${product?`<button type="button" data-line-history="${i}" aria-keyshortcuts="F8" aria-label="${i+1}번째 ${label} 거래내역 조회 (F8)">거래내역 (F8)</button>`:""}
+          ${product&&priceItems.has(row.sku)?`<button type="button" data-line-price="${i}" aria-haspopup="dialog" aria-keyshortcuts="Shift+F8" aria-label="${i+1}번째 ${label} 최근단가 (Shift+F8)" title="최근 수량·단가 조회 (Shift+F8)">최근단가</button>`:""}
           <button type="button" data-line="${i}" data-remove aria-label="${i+1}번째 품목 삭제">삭제</button></div>
         <button type="button" data-review-memo="${i}" title="${i+1}번째 품목 적요로 이동" aria-keyshortcuts="ArrowUp ArrowDown">
           ${row.memoLocked?"적요 고정":"적요"} · ${esc(row.memo.trim()||"입력하기")}

@@ -1603,7 +1603,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #manualItemList .manualLine>div{text-align:right;font-variant-numeric:tabular-nums}
 #manualItemList .manualLine>button[data-review-memo]{grid-column:1/-1;color:var(--green);font-size:inherit;line-height:1.5}
 #manualItemList .manualLine>button[data-review-memo]:is(:hover,:focus-visible){text-decoration:underline}
-#manualItemList [data-line-history]{display:block;margin:5px 0 0 auto;color:var(--green)}
+#manualItemList :is([data-line-history],[data-line-price]){display:block;margin:5px 0 0 auto;color:var(--green)}
 #manualItemList [data-remove]{min-width:56px;display:block;margin:5px 0 0 auto;color:var(--clay)}
 #manualItemList .manualSum{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;background:var(--paper);padding:10px;margin-bottom:6px}
 #manualItemList .manualSum strong{color:var(--green);font-size:17px;margin-left:auto}
