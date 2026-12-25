@@ -1272,7 +1272,7 @@ function showTradePeriod(db,filters){
   dialog.showModal();
 }
 
-export function statementRegister(db,view,api,refresh,ledgerRows=null,originHistory=null){
+export function statementRegister(db,view,api,refresh,ledgerRows=null,originHistory=null,copySale=null){
   // An ERP statement already has a source sale. A manual slip can look up
   // its history, but must never import it as a second sale or issue a revision.
   const lookup=typeof originHistory==="function";
@@ -1353,6 +1353,12 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
   const focus=lookup?issueListFocus(modal,body,footer,f.query):null;
   const order=lookup?bindIssueOrder(db.actor,thead,f.registerOrder,render):null;
   let shown=[],chosen=new Set(),all,print,groupPrint,registerPrint,billPrint,excel,busy=false;
+  let copy;
+  function copySource(){
+    if(!copy||chosen.size!==1)return;
+    const row=chosen.values().next().value;
+    if(shown.includes(row)&&!row.sheet.canceled&&row.sheet.lines.length===1&&copySale.allowed(row.sale))return row.sale;
+  }
   function tick(){
     const available=shown.filter(r=>!r.sheet.canceled);
     const selected=available.filter(r=>chosen.has(r));
@@ -1364,7 +1370,9 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     all.indeterminate=!!selected.length&&!all.checked;
     print.disabled=groupPrint.disabled=registerPrint.disabled=billPrint.disabled=!selected.length;
     excel.disabled=busy||!selected.length||selected.length>100;
+    if(copy)copy.disabled=busy||!copySource();
     summary.textContent+=" · 선택 "+selected.length+"건 "+fmt(sum(selected))+"원";
+    if(copy&&selected.length===1&&!busy&&copy.disabled)summary.textContent+=" · 복사 대상은 반품·연동이 없는 단일 품목 수기 매출입니다.";
     if(selected.length>100)summary.textContent+=" · 엑셀은 100건까지 선택하세요.";
   }
   if(write){
@@ -1376,6 +1384,18 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       tick();
     };
     print=add(footer,"button","선택 인쇄 메뉴");
+    if(copySale&&!ledgerRows){
+      copy=add(footer,"button","새 매출로 복사");
+      copy.type="button";
+      copy.title="반품·연동 내역이 없는 단일 수기 매출 한 건을 선택하세요. 새 입력창만 열립니다.";
+      copy.setAttribute("aria-haspopup","dialog");
+      copy.onclick=()=>{
+        const sale=copySource();
+        if(!sale||busy)return;
+        modal.close();
+        copySale.open(sale);
+      };
+    }
     print.className="primary";
     print.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
@@ -1408,13 +1428,17 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
       if(!selected.length||selected.length>100||busy)return;
       busy=true;
-      excel.disabled=true;
+      tick();
       try{
         await downloadSheet({op:"statement_xlsx",actor:db.actor,rows:selected.map(({sale,sheet,last})=>
           [sale.id,Number(sheet.subtotal+sheet.tax),Number(sheet.tax),sale.remaining,last?.revision||0])});
         tick();
       }catch(err){summary.textContent=err.message;}
-      finally{busy=false;excel.disabled=!chosen.size||chosen.size>100;}
+      finally{
+        busy=false;
+        excel.disabled=!chosen.size||chosen.size>100;
+        if(copy)copy.disabled=!copySource();
+      }
     };
   }
   function render(keepVisible=false){

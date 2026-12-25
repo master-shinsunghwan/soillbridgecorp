@@ -7042,7 +7042,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   function open(op,shipment,source,favorite=null,recoveryId=null) {
     return openForm(op,{shipment,source,favorite,recoveryId});
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,recoveryId,fromMoves,quickDay,fastEntry}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,recoveryId,fromMoves,quickDay,fastEntry,statementCopy=false}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -7088,7 +7088,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(op==="outstanding")return outstanding(()=>db,focusEntry,api,refresh);
     if(op==="profit"&&!isCash())return profitReport(db,view,focusEntry);
     if(op==="plan"&&selected)return planEditor(db,selected,api,refresh);
-    if(op==="register"&&!isCash())return statementRegister(db,view,api,refresh);
+    if(op==="register"&&!isCash())return statementRegister(db,view,api,refresh,null,null,{
+      allowed:r=>canWrite()&&!isCash()&&r.kind==="sale"&&copyableSlip(r,false)&&
+        !r.manual_group&&!r.voucher_ref&&!r.balju_order&&!!r.sku_id&&
+        !db.finance.entries.some(e=>e.kind==="sale_return"&&e.target_id===r.id&&e.state==="draft")&&
+        db.finance.products.some(p=>p.id===r.sku_id)&&
+        db.parties.some(p=>p.id===r.party_id&&p.trade_side==="sale"),
+      open:original=>openForm("copySlip",{original,statementCopy:true})
+    });
     if(op==="documents")return documents(db,view,api);
     if(op==="alerts"||op==="payAlerts")return outstanding(()=>db,focusEntry,api,refresh,op==="alerts"?"sale":"purchase");
     if(op==="balju")return balju.open();
@@ -7171,7 +7178,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     }
     // Protect linked drafts too, without enabling manual overrides on imported lines.
     const journalCopy=copying&&view.journalEntry&&!favorite;
-    const protectInput=manual||quickPayment||journalCopy||Boolean(shipment||source);
+    const protectInput=manual||quickPayment||journalCopy||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
     const regular=direct&&!connected&&!view.journalEntry&&!quickDay;
     const lastDay=regular&&view.lastManual?.savedOn===kstDate()&&
@@ -7179,7 +7186,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     let carried=!!lastDay;
     const dateLabel=copying?"복사 일자":"거래일";
     const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",
-      shipmentDay||shipment?.moved_on||fromMoves?.day||quickDay||journalDay||lastDay||kstDate());
+      statementCopy?kstDate():shipmentDay||shipment?.moved_on||fromMoves?.day||quickDay||journalDay||lastDay||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     if(draft&&quickDay)payload.quickEntry=true;
@@ -7235,7 +7242,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const total=op==="credit"?"":editable&&!needsBook?
         '<div class="lineAmounts"><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog"></button></div>':
         '<p id="gross"></p>';
-      const referenceLast=manual||quickDay||shipment||source||journalCopy;
+      const referenceLast=manual||quickDay||shipment||source||journalCopy||statementCopy;
       const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       const memo=direct?'<div class="memoEntry">'+memoField+
@@ -7346,7 +7353,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       $("moneyTitle").textContent=(favorite?"빠른전표입력 · ":journalCopy&&r.voucher_ref?"선택 품목 복사 · ":"전표 복사 · ")+r.reference;
       f.reference.value="CP-"+kstDate().replaceAll("-","")+"-"+code.slice(0,8);
       const cashCopy=needsBook&&favorite?fastEntry:null;
-      f.memo.value=cashCopy?.memo??r.memo??"";
+      f.memo.value=statementCopy?db.finance.products.find(p=>p.id===r.sku_id).name.slice(0,160):cashCopy?.memo??r.memo??"";
       f.price.value=cashCopy?.price??r.price;
       if(needsBook)f.book.value=r.book_id;
       else{
@@ -7357,7 +7364,9 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         f.tax.value=r.tax;
       }
       const note=document.createElement("p");
-      note.textContent="새 번호로 초안을 만듭니다. 결제와 재고 처리는 이어받지 않습니다.";
+      note.textContent=statementCopy?
+        "새 매출 입력입니다. 수량·단가와 새 전표번호를 확인하세요. 기존 결제·재고 처리·명세서 보관 이력은 복사되지 않습니다.":
+        "새 번호로 초안을 만듭니다. 결제와 재고 처리는 이어받지 않습니다.";
       $("moneyFields").prepend(note);
     }
     if(draft&&!connected&&!needsBook&&!source&&!shipment){
