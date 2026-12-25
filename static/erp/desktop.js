@@ -3855,8 +3855,15 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   function startTrade(kind,entryId){
     // Regrouping can change the visible row. Keep the original line for the editor.
     if(v.split){
+      const opener=document.activeElement;
       setSplit(false);
       display();
+      // The editor restores focus to the active element on close. Row menus and
+      // detail actions lose their opener when the trade list is rebuilt.
+      if(!opener?.isConnected){
+        const target=list.querySelector("tr.selected")||$("daySearch");
+        target.focus({preventScroll:true});
+      }
     }
     enterTrade(kind,entryId);
   }
