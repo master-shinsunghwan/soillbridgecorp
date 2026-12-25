@@ -890,7 +890,7 @@ import {returnBalanceText} from "../static/erp/ledger.js";
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
   const row={sku:"A",memo:"팬",qty:"2",price:"1000",tax:"0"};
   assert.equal(manualLineIssue(row),null);
@@ -916,6 +916,14 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   const a={id:"a",reference:"A1",state:"draft",trade_date:"2026-12-23",kind:"sale",party_id:"P",gross:1100};
   assert.match(previousDraftReview([a],a),/A1.*1,100원/);
   assert.equal(previousDraftReview([a],{...a,state:"posted"}),"");
+  const cash={...a,kind:"income",book_id:"B",book:"<장부>",memo:"<배송비>"};
+  const fields={book:{value:"B"},kind:{value:"income"},date:{value:a.trade_date},price:{value:"1100"},memo:{value:" <배송비> "}};
+  assert.match(previousDraftReview([cash],cash),/&lt;장부&gt;.*&lt;배송비&gt;/);
+  assert.equal(repeatedCashDraft(cash,fields),true);
+  for(const change of [{kind:"expense"},{book_id:"C"},{trade_date:"2026-12-22"},{memo:"기타"},{gross:1101},
+      {state:"posted"},{reversal_id:"c"}])assert.equal(repeatedCashDraft({...cash,...change},fields),false);
+  assert.equal(repeatedCashDraft(cash,{...fields,price:{value:"11e2"}}),false);
+  console.log("PASS cash repeat warning requires same active draft, book, direction, day, amount and description");
   const first={...a,manual_group:"a",voucher_ref:"<A>",voucher_line:1,voucher_count:2};
   const last={...first,id:"b",reference:"A2",voucher_line:2,gross:2200};
   assert.equal(previousDraftReview([first],first),"");

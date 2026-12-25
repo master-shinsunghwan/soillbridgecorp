@@ -6489,6 +6489,14 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   return {update,review,collect,edit,showChecks,appendFromAmount,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
 }
 
+export function repeatedCashDraft(entry,fields){
+  if(entry?.state!=="draft"||entry.reversal_id||!entry.book_id||!["income","expense"].includes(entry.kind))return false;
+  const {book,date,kind,price,memo}=fields;
+  return book.value===entry.book_id&&kind.value===entry.kind&&date.value===entry.trade_date&&
+    /^\d+$/.test(price.value)&&Number(price.value)===entry.gross&&!!memo.value.trim()&&
+    memo.value.trim()===entry.memo?.trim();
+}
+
 export function previousDraftReview(entries,entry){
   if(entry?.state!=="draft"||entry.reversal_id)return "";
   const voucher=voucherDetails(entries,entry);
@@ -6496,11 +6504,13 @@ export function previousDraftReview(entries,entry){
   const lines=voucher?.lines||[entry];
   const count=voucher?" · "+lines.length+"개 품목":"";
   const ref=entry.voucher_ref||entry.reference;
+  const cash=entry.book_id&&["income","expense"].includes(entry.kind);
   return `<details class="priceNote" data-previous-draft style="overflow-wrap:anywhere">
     <summary>직전 초안 · ${esc(kinds[entry.kind])} · ${esc(ref)}${count} · ${money(voucher?.gross??entry.gross)}원</summary>
     ${esc(entry.trade_date)} · 저장 시점 기준 · 확정 잔액에 미반영
+    ${cash?`<div>장부 · ${esc(entry.book||"")}　적요 · ${esc(entry.memo||"")}</div>`:""}
     ${lines.map((line,i)=>reviewHistoryLink(line,voucher?(i+1)+"번째 품목 이력":"직전 전표 이력")).join("")}
-  </details>`;
+  </details>${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden>직전 초안과 거래일·장부·구분·금액·적요가 같습니다. 별도 거래인지 확인하세요.</p>':""}`;
 }
 export function nextDraftFocus(data,repeat,shortcut){
   if(data.op!=="draft"||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
@@ -8645,6 +8655,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     };
     const pad=$("pricePad");
     if(pad)pad.onclick=()=>openPriceCalculator(form);
+    const repeatCash=form.querySelector("[data-repeat-cash]");
     form.oninput=()=>{
       if(!draft)return updatePeriod?.();
       if(carried){
@@ -8909,6 +8920,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }
       }
       const gross=(needsBook?1n:number("qty"))*number("price")+number("tax");
+      if(repeatCash)repeatCash.hidden=!repeatedCashDraft(previousDraft,form.elements);
       const warning=validateSlipAmounts(form.elements,gross);
       syncSettlement?.();
       if(op==="credit"){
