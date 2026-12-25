@@ -2926,6 +2926,11 @@ import {copyBlockReason,journalCopyBook,discardedValues,matchDiscarded,discarded
     serial:23,party:"동일상사",party_code:"S-023",kind:"sale",memo:"품목 <표시>",gross:11000,tax:1000,author:7,reviewer:10};
   const values=discardedValues(row);
   assert.equal(values[0],"2026-12-25 03:05:07");
+  assert.equal(values[12],"미확인");
+  assert.ok(matchDiscarded(discardedValues({...row,discard_method:"single",copied:true}),{12:"선택 복사"}));
+  assert.equal(discardedValues({...row,discard_method:"manual"})[12],"품목 일괄");
+  assert.equal(discardedValues({...row,discard_method:"settlement"})[12],"전표 전체 수금·지급");
+  assert.equal(discardedValues({...row,discard_method:"receipt"})[12],"일괄 수금");
   assert.ok(matchDiscarded(values,{0:"12-25",1:"12-23",2:"drop",4:"s-023",6:"매출",7:"<표시>",8:"11,000",9:"1000",10:"7",11:"#10"}));
   for(const [key,query] of Object.entries({1:"12-25",3:"2",4:"P-023",5:"0",7:"수정",8:"1000",9:"0",11:"1"})){
     assert.equal(matchDiscarded(values,{[key]:query}),false);

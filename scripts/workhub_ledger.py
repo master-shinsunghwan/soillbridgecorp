@@ -1118,7 +1118,15 @@ def discarded_list(db, data):
         )
         SELECT e.id,e.serial,e.trade_date,e.reference,e.kind,e.tax,e.gross,e.memo,
             p.name AS party,p.code AS party_code,b.name AS book,c.book_no,a.actor AS author,d.actor AS reviewer,
-            d.created_at AS discarded_at
+            d.created_at AS discarded_at,
+            CASE WHEN d.operation <> 'discard' THEN NULL
+                 WHEN e.receipt_group IS NOT NULL THEN 'receipt'
+                 WHEN a.operation = 'voucher_settlement' THEN 'settlement'
+                 WHEN a.operation = 'draft' AND
+                     (d.payload ? 'manualGroup' OR (NOT (d.payload ? 'op') AND d.payload ? 'groupRequest'))
+                     THEN 'manual'
+                 ELSE 'single' END AS discard_method,
+            a.operation = 'copy_slips' AS copied
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id JOIN erp.action d ON d.id=e.decision_id
         LEFT JOIN erp.party p ON p.id=e.party_id LEFT JOIN erp.cash_book b ON b.id=e.book_id
         LEFT JOIN current_books c ON c.book=e.book_id

@@ -4890,12 +4890,14 @@ export async function showEntryHistory(db,api,entry){
   }catch(err){info.textContent=err.message;}
 }
 
-const discardedHeadings=["폐기일시 (한국)","자료일자","전표번호","일련번호","장부명 · 코드","장부번호","구분","적요","금액","세액","최초작성자","폐기자"];
+const discardedHeadings=["폐기일시 (한국)","자료일자","전표번호","일련번호","장부명 · 코드","장부번호","구분","적요","금액","세액","최초작성자","폐기자","폐기 방법"];
+const discardMethods={receipt:"일괄 수금",settlement:"전표 전체 수금·지급",manual:"품목 일괄",single:"개별"};
 const exactDiscarded=new Set([3,5,8,9,10,11]);
 export function discardedValues(r){
   const label=[r.party,r.party_code,r.book].filter(Boolean).join(" · ");
   return [historyTime(r.discarded_at),r.trade_date,r.reference,r.serial,label,r.book_no??"—",
-    caption(r),r.memo,money(r.gross),money(r.tax),"#"+r.author,"#"+r.reviewer];
+    caption(r),r.memo,money(r.gross),money(r.tax),"#"+r.author,"#"+r.reviewer,
+    (discardMethods[r.discard_method]||"미확인")+(r.copied?" · 선택 복사 초안":"")];
 }
 export function matchDiscarded(values,filters){
   return Object.entries(filters).every(([key,raw])=>{
