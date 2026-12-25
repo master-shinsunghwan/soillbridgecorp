@@ -542,9 +542,10 @@ export function journalCopyBook(row){
   const cash=!!row?.book_id;
   return copyableSlip(row,cash)?(cash?"cash":"ledger"):"";
 }
-function cashBookInfo(db,scope,api,refresh){
-  if(document.querySelector("dialog[open]"))return;
-  const books=db.finance.books,write=db.permissions.includes("erp_finance_write");
+function cashBookInfo(db,scope,api,refresh,fromSlip=false){
+  if(document.querySelector(fromSlip?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
+  const books=db.finance.books,write=!fromSlip&&db.permissions.includes("erp_finance_write");
+  if(fromSlip&&(!$("moneyDialog")?.open||!books.some(b=>b.id===scope)))return;
   const modal=document.createElement("dialog");
   modal.id="cashBookInfo";
   modal.className="ledgerPicker";
@@ -566,7 +567,7 @@ function cashBookInfo(db,scope,api,refresh){
   function show(){
     const book=selected(),p=book?.profile;
     error.textContent="";
-    f.book.disabled=!book;
+    f.book.disabled=fromSlip||!book;
     const multiline=!!book?.feed||!!p?.note?.includes("\n");
     if(multiline!==(f.note.tagName==="TEXTAREA")){
       const note=document.createElement(multiline?"textarea":"input");
@@ -575,7 +576,7 @@ function cashBookInfo(db,scope,api,refresh){
       if(multiline)note.rows=3;
       f.note.replaceWith(note);
     }
-    f.note.placeholder=multiline?"여러 줄 입력 · 최대 1,000자":"한 줄 입력 · 최대 1,000자";
+    f.note.placeholder=!write?"—":multiline?"여러 줄 입력 · 최대 1,000자":"한 줄 입력 · 최대 1,000자";
     for(const el of [f.bookNo,f.manager,f.note])el.readOnly=!write||!book;
     f.bookNo.value=p?.book_no??"";
     f.manager.value=p?.manager||"";
@@ -7093,6 +7094,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     hint.hidden=!balance;
     const text=balance?balance+" · 전체 기간 확정 기준":"";
     if(hint.textContent!==text)hint.textContent=text;
+    if(!cash)return;
+    let details=hint.parentElement.querySelector("[data-slip-book-info]");
+    if(!details&&balance){
+      details=document.createElement("button");
+      details.type="button";
+      details.dataset.slipBookInfo="";
+      details.setAttribute("aria-haspopup","dialog");
+      details.textContent="장부 정보";
+      details.onclick=()=>cashBookInfo(db,form.elements.book.value,null,null,true);
+      hint.after(details);
+    }
+    if(details)details.hidden=!balance;
   }
   function settlementPartyBalance(r){
     const balance=slipBookBalance(db.finance,entries,r.party_id,false);
