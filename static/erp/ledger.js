@@ -2482,7 +2482,7 @@ export function bookReportRows({books,parties,records},{mode,day,scope="",side="
   }
   const columns=cashView?["장부명","개설일","기초잔액","입금 합계","출금 합계","장부 잔액"]:
     ["거래처코드","거래처명","거래 구분",...(directory?[]:["외상미수금","외상미지급금"])];
-  const totals=Array(cashView?4:directory?0:2).fill(0n),rows=[];
+  const totals=Array(cashView?4:directory?0:2).fill(0n),rows=[],rowTargets=[];
   for(const p of targets){
     const [a,b]=sums.get(p.id)||[0n,0n];
     if(cashView){
@@ -2493,10 +2493,11 @@ export function bookReportRows({books,parties,records},{mode,day,scope="",side="
       if(!directory&&nonzero&&a===0n&&b===0n)continue;
       rows.push([p.code,p.name,({purchase:"매입처",sale:"매출처"})[p.trade_side]||"기존·미분류",...(directory?[]:[a,b])]);
     }
+    rowTargets.push({id:p.id,code:p.code});
     const row=rows.at(-1);
     totals.forEach((_,i)=>{totals[i]+=row[row.length-totals.length+i];});
   }
-  return {columns,rows,totals,directoryParties:directory?targets:[]};
+  return {columns,rows,totals,rowTargets,directoryParties:directory?targets:[]};
 }
 
 export function partyLedgerGroups(records,selected){
@@ -3863,6 +3864,8 @@ function balancePreview(db,records,cashView,view,api){
       <label hidden>명단 연락처<select name="directoryTel" disabled><option value="">표시 안 함</option><option value="yes">전화·팩스번호 출력</option></select></label>
       <button hidden type="button" data-print-addresses></button>
       <button hidden type="button" data-directory>명단으로 돌아가기</button>`}
+    <label>잔액표 추가 항목<select name="balanceExtra"><option value="">표시 안 함</option>
+      <option value="yes">${cashView?"장부 담당자":"거래처 전화번호"} 출력</option></select></label>
     <div><button type="button" data-close>닫기</button><button class="primary" type="submit">인쇄</button></div>
   </form><section></section>`;
   document.body.append(modal);
@@ -3872,18 +3875,24 @@ function balancePreview(db,records,cashView,view,api){
   const paperFields=form.querySelector(".paperFields"),paperStyle=document.createElement("style");
   if(!cashView)modal.append(paperStyle);
   let directoryRows=[],batch=null,selection=null,addresses=null;
-  let phoneRequest=null;
-  function resetDirectoryPhones(){
-    phoneRequest=null;
+  let reportTargets=[],extraRequest=null;
+  function resetExtras(){
+    extraRequest=null;
+    f.balanceExtra.value="";
     if(!cashView)f.directoryTel.value="";
   }
-  async function loadDirectoryPhones(){
-    const targets=new Map(directoryRows.map(p=>[p.id,p.code]));
-    const request=phoneRequest={targets};
-    const active=()=>modal.open&&phoneRequest===request;
+  async function loadReportExtras(){
+    const targets=new Map(reportTargets.map(p=>[p.id,p.code]));
+    const request=extraRequest={targets,mode:f.mode.value};
+    const active=()=>modal.open&&extraRequest===request;
+    if(cashView){
+      request.contacts=new Map(list.filter(b=>targets.has(b.id)).map(b=>[b.id,b.profile?.manager]));
+      return draw();
+    }
     draw();
     try{
-      const contacts=await ledgerPrintPhones(targets,db.actor,api,active);
+      const contacts=request.mode==="directory"?await ledgerPrintPhones(targets,db.actor,api,active):
+        await ledgerPrintFields(targets,db.actor,api,active,"ledger_phones",["phone"],entry=>entry.phone);
       if(!active())return;
       request.contacts=contacts;
     }catch{
@@ -3991,7 +4000,8 @@ function balancePreview(db,records,cashView,view,api){
   function draw(){
     const directory=f.mode.value==="directory";
     const labelMode=f.mode.value==="labels",wide=labelMode&&f.labelDirection.value==="landscape";
-    if(!directory)resetDirectoryPhones();
+    if(extraRequest&&extraRequest.mode!==f.mode.value)resetExtras();
+    f.balanceExtra.parentElement.hidden=f.balanceExtra.disabled=directory||labelMode;
     if(!cashView)f.directoryTel.parentElement.hidden=f.directoryTel.disabled=!directory;
     if(picks)picks.menu.hidden=labelMode||!!f.scope.value;
     const envelope=labelMode&&f.labelDirection.value==="envelope";
@@ -4017,9 +4027,12 @@ function balancePreview(db,records,cashView,view,api){
     if(!labelMode||(!batch&&selection?.[0].id!==f.scope.value)){selection=null;addresses=null;}
     if(labelMode)return labels(wide,custom,envelope);
     if(!directory&&!f.day.validity.valid){
+      reportTargets=[];
+      resetExtras();
+      f.balanceExtra.disabled=true;
       body.textContent="오늘까지의 기준일을 선택하세요.";return;
     }
-    const {columns,rows,totals,directoryParties}=bookReportRows({books:db.finance.books,parties:db.parties,records},{
+    const {columns,rows,totals,rowTargets,directoryParties}=bookReportRows({books:db.finance.books,parties:db.parties,records},{
       mode:f.mode.value,scope:f.scope.value,day:f.day.value,side:f.side?.value,nonzero:f.filter.value==="nonzero",
       query:f.query.value,order:f.order.value,selected:picks?.selected
     });
@@ -4028,18 +4041,20 @@ function balancePreview(db,records,cashView,view,api){
       launch.disabled=!directoryRows.length;
       launch.textContent=`명단 ${directoryRows.length}곳 주소 라벨`;
       f.directoryTel.disabled=!directoryRows.length;
-      if(phoneRequest&&(phoneRequest.targets.size!==directoryRows.length||
-          directoryRows.some(p=>phoneRequest.targets.get(p.id)!==p.code)))resetDirectoryPhones();
-      if(phoneRequest){
-        const {contacts,failed}=phoneRequest;
-        if(!contacts){
-          launch.disabled=true;
-          body.textContent=failed?"연락처를 확인하지 못했습니다. 표시 안 함을 선택하거나 다시 조회하세요.":"선택한 거래처 전화·팩스번호 조회 중";
-          return;
-        }
-        columns.push("전화·팩스번호");
-        rows.forEach((row,i)=>row.push(contacts.get(directoryRows[i].id)||"—"));
+    }else f.balanceExtra.disabled=!rows.length;
+    reportTargets=rowTargets;
+    if(extraRequest&&(extraRequest.targets.size!==rowTargets.length||
+        rowTargets.some(p=>extraRequest.targets.get(p.id)!==p.code)))resetExtras();
+    if(extraRequest){
+      const {contacts,failed}=extraRequest;
+      if(!contacts){
+        launch.disabled=true;
+        body.textContent=failed?"연락처를 확인하지 못했습니다. 표시 안 함을 선택하거나 다시 조회하세요.":"선택한 거래처 연락처 조회 중";
+        return;
       }
+      const pos=columns.length-totals.length;
+      columns.splice(pos,0,directory?"전화·팩스번호":cashView?"담당자":"전화번호");
+      rows.forEach((row,i)=>row.splice(pos,0,contacts.get(rowTargets[i].id)||"—"));
     }
     const note=directory?"현재 등록된 거래처":f.day.value+"까지 확정된 전체 거래 기준 · 원 · 전표 검색 조건 제외"+
       (cashView?" · 개설 전 장부 제외":"");
@@ -4056,9 +4071,9 @@ function balancePreview(db,records,cashView,view,api){
   }
   form.oninput=e=>{
     if(e.target.closest(".paperPresets,.ledgerParties"))return;
-    if(e.target===f.directoryTel){
-      if(f.mode.value==="directory"&&directoryRows.length&&e.target.value==="yes")return loadDirectoryPhones();
-      resetDirectoryPhones();
+    if(e.target===f.directoryTel||e.target===f.balanceExtra){
+      if(!e.target.disabled&&reportTargets.length&&e.target.value==="yes")return loadReportExtras();
+      resetExtras();
     }
     draw();
   };

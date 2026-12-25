@@ -2850,6 +2850,8 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   assert.deepEqual(report("cash",{day:"2026-01-03"}).totals,[9007199254741093n,40n,40n,9007199254741093n]);
   assert.deepEqual(report("cash",{scope:"z"}).rows,[]);
   assert.deepEqual(report("party",{nonzero:true}).totals,[60n,80n]);
+  assert.deepEqual(report("party",{nonzero:true}).rowTargets.map(p=>p.id),["a","b"]);
+  assert.deepEqual(report("cash",{day:"2026-01-03",selected:new Set(["z"])}).rowTargets.map(p=>p.id),["z"]);
   assert.equal(report("party",{nonzero:true}).rows.length,2);
   assert.deepEqual(report("party",{scope:"a",day:"2026-01-03"}).totals,[100n,0n]);
   assert.deepEqual(report("directory",{side:"purchase"}).rows,[["P1","동명","매입처"]]);
