@@ -3416,7 +3416,7 @@ export function slipMemos(db,api,view,scope=""){
       <div class="memoFilters">
         <input type="date" aria-label="메모 시작일" data-from><input type="date" aria-label="메모 종료일" data-to>
         <select aria-label="조회 장부"><option value="">전체 장부</option>${options}</select>
-        <input type="search" aria-label="메모 검색" placeholder="장부명 · 코드 · 메모 (공백으로 구분)">
+        <input type="search" aria-label="메모 검색" aria-keyshortcuts="ArrowDown ArrowUp Enter" placeholder="장부명 · 코드 · 메모 (공백으로 구분)">
       </div>
       <p role="status"></p><div class="pickerList"></div>
       <div class="buttons"><button type="button" data-close>닫기</button>
@@ -3460,6 +3460,17 @@ export function slipMemos(db,api,view,scope=""){
   }
   for(const input of [from,to,account])input.oninput=()=>draw();
   bindSearchInput(search,()=>draw());
+  section.onkeydown=e=>{
+    if(busy||section.hidden||!["ArrowDown","ArrowUp","Enter","/"].includes(e.key))return;
+    if(e.target!==search&&!list.contains(e.target))return;
+    if(e.key==="Enter"&&e.repeat){e.preventDefault();return;}
+    const buttons=[...list.children];
+    const next=privatePickerStep(e,buttons.indexOf(e.target),buttons.length);
+    if(next===undefined)return;
+    e.preventDefault();
+    e.stopPropagation();
+    (next===-1?search:buttons[next]).focus();
+  };
   async function reload(message=""){
     if(busy)return;
     busy=true;

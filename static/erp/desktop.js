@@ -3869,7 +3869,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
   $("dayFindBook").onclick=()=>findAcrossBooks(db,navigate);
-  $("dayMemos").onclick=openMemos;
+  $("dayMemos").onclick=()=>{
+    prepareTradeView();
+    openMemos();
+  };
   $("dayCompare").onclick=()=>compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=reviewMoves;
   function prepareTradeView(){
