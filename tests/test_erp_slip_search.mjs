@@ -1353,7 +1353,7 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
-import {settlementBasis,originalAmountTerms} from "../static/erp/ledger.js";
+import {settlementBasis,settlementBreakdown,originalAmountTerms} from "../static/erp/ledger.js";
 import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
@@ -1658,7 +1658,10 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   const paid={target_id:"s1",state:"posted",kind:"receipt",gross:1100};
   const back={...paid,kind:"sale_return",gross:3300,credit_amount:1100};
   const children=[...all,paid,back,{...paid,reversal_id:"void"},{...paid,target_id:"s2"}];
-  assert.equal(settlementBasis(basis,children),"원전표 합계 12,100원 · 확정 수금 1,100원 · 확정 반입 (매출 반품) 2,200원");
+  const result=settlementBreakdown(basis,children);
+  assert.equal(result.text,"원전표 합계 12,100원 · 확정 수금 1,100원 · 확정 반입 (매출 반품) 2,200원 · 초안 제외 내역 수금 2,200원 / 반입 (매출 반품) 2,200원");
+  for(const term of ["1100","2,200원","4400","3,300원"])assert.ok(result.terms.includes(term));
+  assert.ok(!settlementBreakdown({...basis,draft:4500n},children).text.includes("초안 제외 내역"));
   assert.equal(settlementBasis(basis,[paid]),"원전표 합계 12,100원 · 확정 차감 합계 3,300원");
   assert.equal(settlementBasis({...party,gross:16000},[{...paid,target_id:"p1",kind:"payment",gross:2000}]),
     "원전표 합계 16,000원 · 확정 지급 2,000원");

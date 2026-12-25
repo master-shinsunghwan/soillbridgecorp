@@ -631,19 +631,32 @@ export function cashDateLimit(opening="",original="",label="원거래일"){
 
 // remaining already reflects every posted allocation. Explain it without
 // counting a return's unallocated credit or a pending draft twice.
-export function settlementBasis(row,entries){
+function settlementParts(row,entries,state,expected){
   const sale=row.kind==="sale",cash=sale?"receipt":"payment";
   const parts=new Map([[cash,0n],[row.kind+"_return",0n],[row.kind+"_credit",0n]]);
-  const applied=BigInt(row.gross)-BigInt(row.remaining);
   for(const e of entries){
-    if(e.target_id!==row.id||e.state!=="posted"||e.reversal_id||!parts.has(e.kind))continue;
+    if(e.target_id!==row.id||e.state!==state||e.reversal_id||!parts.has(e.kind))continue;
     parts.set(e.kind,parts.get(e.kind)+BigInt(e.gross)-BigInt(e.credit_amount||0));
   }
+  if([...parts.values()].reduce((a,b)=>a+b,0n)!==expected)return [];
+  return [...parts].filter(([,amount])=>amount>0n);
+}
+
+export function settlementBreakdown(row,entries){
+  const applied=BigInt(row.gross)-BigInt(row.remaining);
+  const posted=settlementParts(row,entries,"posted",applied);
+  const pending=row.draft>0n?settlementParts(row,entries,"draft",BigInt(row.draft)):[];
   const text=["원전표 합계 "+money(row.gross)+"원"];
-  if([...parts.values()].reduce((a,b)=>a+b,0n)===applied){
-    for(const [kind,value] of parts)if(value)text.push("확정 "+kinds[kind]+" "+money(value)+"원");
-  }else text.push("확정 차감 합계 "+money(applied)+"원");
-  return text.join(" · ");
+  if(applied&&!posted.length)text.push("확정 차감 합계 "+money(applied)+"원");
+  for(const [kind,value] of posted)text.push("확정 "+kinds[kind]+" "+money(value)+"원");
+  if(pending.length)text.push("초안 제외 내역 "+pending.map(([kind,value])=>kinds[kind]+" "+money(value)+"원").join(" / "));
+  const amounts=[row.gross,row.remaining,row.free,row.draft||null,applied||null,
+    ...posted.map(([,amount])=>amount),...pending.map(([,amount])=>amount)];
+  return {text:text.join(" · "),terms:originalAmountTerms(...amounts)};
+}
+
+export function settlementBasis(row,entries){
+  return settlementBreakdown(row,entries).text;
 }
 
 export function originalAmountTerms(...amounts){
@@ -6819,9 +6832,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const summary=r=>[r.party_code,r.party,voucherNumber(r),products.get(r.sku_id)||r.memo,
       orderReference(r),"미결 "+money(r.remaining)+"원",r.draft>0n&&"초안 "+money(r.draft)+"원 제외",
       kinds[kind]+" 가능 "+money(r.free)+"원"].filter(Boolean).join(" · ");
+    const allocations=new Map();
+    for(const entry of db.finance.entries){
+      if(!entry.target_id)continue;
+      if(!allocations.has(entry.target_id))allocations.set(entry.target_id,[]);
+      allocations.get(entry.target_id).push(entry);
+    }
     const candidates=rows.map(r=>{
       const label=r.trade_date+" · "+summary(r);
-      return {option:[r.id,label],search:[label,r.reference,r.memo,...originalAmountTerms(r.gross,r.remaining,r.free)]};
+      const basis=settlementBreakdown(r,allocations.get(r.id)||[]);
+      return {option:[r.id,label],search:[label,r.reference,r.memo,basis.text,...basis.terms]};
     });
     showOriginals({op:"pickSettlement",kind,quickDay:day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
       const matches=ledgerMatcher(f.lookup.value,"contains");
@@ -6833,7 +6853,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(current){
         const basis=document.createElement("strong");
         basis.className="originalAmounts";
-        basis.textContent=settlementBasis(current,db.finance.entries);
+        basis.textContent=settlementBasis(current,allocations.get(current.id)||[]);
         info.append(basis);
       }
     });
@@ -6891,7 +6911,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>여러 검색어는 공백으로 구분하세요. 한 전표에 모두 포함된 건만 표시합니다. '+
-      (request.op==="pickSettlement"?"원전표 합계·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'도 검색할 수 있습니다.</small>'+
+      (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'도 검색할 수 있습니다.</small>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>'+
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>';
     const f=form.elements,info=$("originalInfo"),history=$("originalHistory");
