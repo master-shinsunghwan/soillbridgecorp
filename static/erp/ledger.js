@@ -1,4 +1,4 @@
-import {returnAllocations,returnProgress,slipSearch} from "./desktop.js";
+import {returnAllocations,returnProgress,slipSearch,currentProductSpecs} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderStatus,saleOrderRows} from "./stock.js";
@@ -1805,15 +1805,8 @@ export function tradedProductScope(finance,side,party){
 
 // Reference information only. Selecting a product never selects a warehouse or a price.
 // Specifications belong to today's catalog. Never treat them as a historical slip value.
-export function currentSlipSpecs(db){
-  const specs=new Map();
-  if(!db.permissions.includes("erp_view"))return specs;
-  const byCode=new Map((db.itemProfiles||[]).filter(p=>p.specification).map(p=>[p.code,p.specification]));
-  for(const p of db.finance.products){
-    const spec=byCode.get(p.code);
-    if(spec)specs.set(p.id,"현재 품목대장 규격 "+spec);
-  }
-  return specs;
+export function currentSlipSpecs(db,raw=currentProductSpecs(db)){
+  return new Map([...raw].map(([id,spec])=>[id,"현재 품목대장 규격 "+spec]));
 }
 
 export function voucherProducts(db,kind,partyId,selectedId=null){
@@ -6774,7 +6767,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
   }
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products, batch;
-  let currentSpecs;
+  let currentSpecs,searchSpecs;
   let taxFreeItems;
   let listRows=[];
   const listHits=new Map();
@@ -6859,7 +6852,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(e.state==="draft")balance.pending+=e.gross;
     }
     products=new Map(db.finance.products.map(p=>[p.id,p.code+" · "+p.name+" ("+p.unit+")"]));
-    currentSpecs=currentSlipSpecs(db);
+    searchSpecs=currentProductSpecs(db);
+    currentSpecs=currentSlipSpecs(db,searchSpecs);
     taxFreeItems=taxFreeProductIds(db);
     books=db.finance.books;
   }
@@ -6907,7 +6901,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     area.innerHTML=`<div class="finbar">
       <select id="finScope" aria-label="조회 대상"><option value="">${isCash()?"전체 장부":"전체 거래처"}</option>${opts(options,view.scope)}</select>
       <select id="finState" aria-label="처리 상태">${opts([["posted","확정 내역"],["draft","미확정 초안"]],status)}</select>
-      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 품목 · 적요 · 참고사항" aria-label="장부 검색" title="공백으로 구분하면 같은 거래 행에 모든 검색어가 포함된 전표를 찾습니다." value="${esc(view.query)}">
+      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 품목${searchSpecs.size?" · 현재 규격":""} · 적요 · 참고사항" aria-label="장부 검색" title="공백으로 구분하면 같은 거래 행에 모든 검색어가 포함된 전표를 찾습니다." value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
       <button type="button" id="findBook">장부 찾기</button>
       <button type="button" id="finLines" aria-controls="finList" hidden></button>
@@ -6989,7 +6983,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
       const found=matchingSlipLine(r,view.id,e=>match([e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
-        e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),products.get(e.sku_id)]));
+        e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),products.get(e.sku_id),searchSpecs.get(e.sku_id)]));
       if(found)listHits.set(r,found.id);
       return !!found;
     });

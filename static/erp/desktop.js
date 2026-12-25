@@ -952,7 +952,19 @@ function internalSlipNotes(row){
   return [row.item_note&&"품목 비고 · "+row.item_note,row.slip_note].filter(Boolean).join("\n");
 }
 
-export function findSlips(index,query){
+// Keep today's catalogue separate from historical rows and print/export data.
+export function currentProductSpecs(db){
+  const specs=new Map();
+  if(!db.permissions?.includes("erp_view"))return specs;
+  const byCode=new Map((db.itemProfiles||[]).filter(p=>p.specification).map(p=>[p.code,p.specification]));
+  for(const p of db.finance.products){
+    const spec=byCode.get(p.code);
+    if(spec)specs.set(p.id,spec);
+  }
+  return specs;
+}
+
+export function findSlips(index,query,specs){
   const order=query.baljuOrder?.trim(),line=query.baljuLine?.trim();
   const limits=slipBounds(query.amount,query.percent);
   if(limits.error)return [];
@@ -966,6 +978,7 @@ export function findSlips(index,query){
     return labels.some(c=>(!categoryKind||categoryKind===c.kind)&&has(c.name,category));
   }
   const rows=index.filter(r=>
+    has(specs?.get(r.sku_id),query.currentSpec)&&
     (!order||r.balju_order===order)&&(!line||r.balju_line===line)&&
     (!query.voucherParty||(r.party_id===query.voucherParty.id&&
       (r.kind===query.voucherParty.side||r.kind===query.voucherParty.side+"_return")))&&
@@ -1258,6 +1271,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   if(!db.finance||document.querySelector(pickerItem?
     "dialog[open]:not(#moneyDialog):not(#itemPicker)":"dialog[open]"))return;
   const tabbed=!code&&!moves&&!alias&&!pickerItem;
+  const specs=tabbed?currentProductSpecs(db):null;
   let mode=tabbed?"trade":"all";
   const all=slipIndex(db.finance),modal=document.createElement("dialog");
   const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):all;
@@ -1284,6 +1298,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <label>적요구분<select name="categoryKind"><option value="">전체</option><option value="memo">적요범주</option>
         <option value="budget">예산범주</option><option value="none">미지정</option></select></label>
       ${field("code","품목코드")}${field("product","품목명")}
+      ${specs?.size?field("currentSpec","현재 품목대장 규격","search",'placeholder="현재 등록 규격 일부"'):""}
       ${field("amount","찾을 금액","text",'inputmode="numeric" placeholder="원 · 세액 포함"')}
       ${field("percent","허용률 ±%","text",'inputmode="decimal" placeholder="0 · 정확히 일치"')}
       <label>입출구분<select name="direction"><option value="">모두</option><option value="in">입고·입금</option>
@@ -1431,6 +1446,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(!product||!modal.open)return;
       fields.code.value=product.code;
       fields.product.value="";
+      if(fields.currentSpec)fields.currentSpec.value="";
       draw();
     },null,fields.code);
   }
@@ -1455,6 +1471,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       button.setAttribute("aria-pressed",String(button.dataset.slipMode===mode));
     }
     form.querySelector("[data-find-sku]").hidden=mode!=="item";
+    if(fields.currentSpec)fields.currentSpec.disabled=fields.currentSpec.parentElement.hidden=mode==="trade";
     for(const key of ["code","product","ref","memo","account","category","categoryKind","amount","percent"]){
       const item=key==="code"||key==="product";
       fields[key].disabled=fields[key].parentElement.hidden=mode===(item?"trade":"item");
@@ -1479,13 +1496,14 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       view.slipCount={mode:q.count,limit:fields.limit.value};
       view.slipDirection=q.remember?q.direction:null;
     }
-    if(mode==="item"&&!q.code.trim()&&!q.product.trim()){
-      summary.textContent="품목코드 또는 품목명을 입력하거나 품목 찾기에서 선택하세요.";
+    if(mode==="item"&&!q.code.trim()&&!q.product.trim()&&!q.currentSpec?.trim()){
+      summary.textContent=fields.currentSpec?"품목코드, 품목명 또는 현재 규격을 입력하거나 품목 찾기에서 선택하세요.":
+        "품목코드 또는 품목명을 입력하거나 품목 찾기에서 선택하세요.";
       if(submit)chooseProduct();
       return;
     }
     if(party&&q.partyScope==="current")q.voucherParty={id:party.id,side:view.side};
-    const matches=findSlips(mode==="item"?index.filter(isItemSlip):index,q);
+    const matches=findSlips(mode==="item"?index.filter(isItemSlip):index,q,specs);
     // Match the normalization used by findSlips before deciding whether to pin the party ID.
     const bookCode=q.book?.trim().toLowerCase();
     const sameCode=code=>!!bookCode&&bookCode===code?.trim().toLowerCase();
@@ -1536,6 +1554,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
       (pickerItem?` · 조회 전용 · 닫으면 ${view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
+    if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
     if(aliasScope)summary.textContent+=" · "+aliasScope;
     const heading=slipPrintTitle(mode,shown,found);
     const caption=heading?`<caption>${esc(heading)}</caption>`:"";
@@ -3983,6 +4002,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
   const products=new Map(db.finance.products.map(r=>[r.id,r]));
+  const currentSpecs=currentProductSpecs(db);
   const source=db.finance.activity.map(a=>({...entries.get(a.id),...a})).reverse();
   const returns=returnAllocations(entries.values());
   const grouped=voucherListRows(source);
@@ -4009,7 +4029,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" aria-haspopup="dialog" aria-keyshortcuts="F11" title="자료일자 찾기 (F11)">${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]} ▾</button></strong>
     <input type="date" aria-label="시작일" id="dayFrom" value="${esc(v.from)}"><input type="date" aria-label="종료일" id="dayTo" value="${esc(v.to)}">
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
-    <input type="search" id="daySearch" placeholder="거래·비고·주문행 검색 (/)" title="발주모아 주문번호와 주문행 고유번호도 검색합니다." aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
+    <input type="search" id="daySearch" placeholder="거래·비고·주문행${currentSpecs.size?"·현재 규격":""} 검색 (/)" title="발주모아 주문번호와 주문행 고유번호도 검색합니다." aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
     <button type="button" id="dayFindBook" aria-haspopup="dialog" aria-keyshortcuts="F12" title="거래처·입출금 장부 통합 찾기 (F12)">장부 찾기</button>
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?`<div id="dayEntry" role="group" aria-label="거래 입력">
@@ -4312,7 +4332,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(!q)return true;
       const includes=s=>String(s||"").toLowerCase().includes(q);
       const hit=matchingSlipLine(r,v.id,e=>[e.reference,e.memo,e.item_note,e.slip_note,priorityText(e),proofText(e),e.target,
-        e.balju_order,e.balju_line,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
+        e.balju_order,e.balju_line,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code,currentSpecs.get(e.sku_id)].some(includes));
       if(hit)hits.set(r,hit.id);
       return !!hit||cells.some(includes);
     }),v.order);

@@ -1718,6 +1718,7 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
   assert.equal(options[0][1],"X");
   console.log("PASS original filters retain source order, numeric comparisons, missing values last");
 }
+import {currentProductSpecs} from "../static/erp/desktop.js";
 import {currentSlipSpecs} from "../static/erp/ledger.js";
 {
   const db={permissions:["erp_view"],finance:{products:[{id:"a",name:"팬",code:"A"},{id:"b",name:"팬",code:"B"}]},
@@ -1725,6 +1726,11 @@ import {currentSlipSpecs} from "../static/erp/ledger.js";
   assert.deepEqual([...currentSlipSpecs(db)],[["b","현재 품목대장 규격 2개입"]]);
   assert.equal(currentSlipSpecs({...db,permissions:[]}).size,0);
   assert.equal(currentSlipSpecs({...db,itemProfiles:null}).size,0);
+  const rows=[{sku_id:"a",product:"팬"},{sku_id:"b",product:"팬",item_note:"특별"}];
+  const q={currentSpec:" 2개입 ",internalNote:"특별"};
+  assert.deepEqual(findSlips(rows,q,currentProductSpecs(db)),[rows[1]]);
+  assert.deepEqual(findSlips(rows,q,currentProductSpecs({...db,permissions:[]})),[]);
+  assert.deepEqual(findSlips(rows,{currentSpec:"별도"},currentProductSpecs(db)),[]);
   console.log("PASS original slip search uses current authorized specifications by SKU, never name");
 }
 import {settlementBasis,settlementBreakdown,originalAmountTerms} from "../static/erp/ledger.js";
