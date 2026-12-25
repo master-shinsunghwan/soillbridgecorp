@@ -5163,17 +5163,19 @@ function purchaseLinks(db,api,fields){
   const day=fields.date.value,skuId=fields.sku.value;
   const draft={party:party.id,sku:skuId,qty:fields.qty.value,price:fields.price.value,tax:fields.tax.value};
   const inputScope={kind:"purchase",party_id:party.id,sku_id:skuId,trade_date:day};
-  const products=new Map(db.finance.products.map(p=>[p.id,p]));
-  const records=db.finance.entries.filter(e=>e.party_id===party.id&&e.kind==="purchase"&&
-    e.balju_line&&["posted","draft"].includes(e.state)).map(entry=>{
-    const sku=products.get(entry.sku_id);
-    const state=entry.reversal_id?"취소":entry.state==="draft"?"초안":"확정";
-    const item=sku?[sku.code,sku.name,sku.unit].filter(Boolean).join(" · "):entry.memo;
-    const text=[entry.trade_date,state,entry.reference,entry.balju_order,entry.balju_line,item,entry.memo];
-    const duplicate=Boolean(matchingTradeSource([entry],inputScope,draft.qty,draft.price,draft.tax));
-    return {entry,state,item,text,duplicate,review:purchaseLineReview(entry,draft)};
-  }).sort((a,b)=>b.entry.trade_date.localeCompare(a.entry.trade_date));
-  const duplicates=records.filter(r=>r.duplicate).length;
+  function links(data){
+    const products=new Map(data.finance.products.map(p=>[p.id,p]));
+    return data.finance.entries.filter(e=>e.party_id===party.id&&e.kind==="purchase"&&
+      e.balju_line&&["posted","draft"].includes(e.state)).map(entry=>{
+      const sku=products.get(entry.sku_id);
+      const state=entry.reversal_id?"취소":entry.state==="draft"?"초안":"확정";
+      const item=sku?[sku.code,sku.name,sku.unit].filter(Boolean).join(" · "):entry.memo;
+      const text=[entry.trade_date,state,entry.reference,entry.balju_order,entry.balju_line,item,entry.memo];
+      const duplicate=Boolean(matchingTradeSource([entry],inputScope,draft.qty,draft.price,draft.tax));
+      return {entry,state,item,text,duplicate,review:purchaseLineReview(entry,draft)};
+    }).sort((a,b)=>b.entry.trade_date.localeCompare(a.entry.trade_date));
+  }
+  let data=db,records=links(db);
   const modal=document.createElement("dialog");
   modal.id="purchaseLinks";
   modal.className="ledgerPicker";
@@ -5183,19 +5185,51 @@ function purchaseLinks(db,api,fields){
     <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 품목 · 단위 · 적요<input type="search" autofocus></label>
       <label>조회 조건<select><option value="">전체</option>
         ${skuId?'<option value="sku">동일 품목</option>':""}
-        ${skuId&&day?`<option value="duplicate">중복 저장 차단 대상 (${duplicates}건)</option>`:""}
-        ${records.some(r=>r.review)?'<option value="compare">동일 품목·수량 대조</option><option value="difference">단가·세액·합계 차이</option>':""}
+        ${skuId&&day?'<option value="duplicate">중복 저장 차단 대상</option>':""}
+        ${skuId?'<option value="compare">동일 품목·수량 대조</option><option value="difference">단가·세액·합계 차이</option>':""}
         ${day?'<option value="day">거래일 다름</option>':""}
         <option>초안</option><option>확정</option><option>취소</option></select></label></div>
     <p role="status"></p><div class="pickerList"></div>
-    <div class="buttons"><button type="button" data-prev>이전</button><button type="button" data-next>다음</button>
+    <div class="buttons"><button type="button" data-refresh>다시 조회</button>
+      <button type="button" data-prev>이전</button><button type="button" data-next>다음</button>
       <button type="button" data-close>닫기</button></div>`;
   const query=modal.querySelector("input"),scope=modal.querySelector("select");
   const list=modal.querySelector(".pickerList"),status=modal.querySelector("[role=status]");
   const prev=modal.querySelector("[data-prev]"),next=modal.querySelector("[data-next]");
   const size=50;
   let start=0;
+  const refresh=modal.querySelector("[data-refresh]");
+  const duplicateOption=scope.querySelector('[value="duplicate"]');
+  refresh.onclick=async()=>{
+    if(refresh.disabled)return;
+    refresh.disabled=query.disabled=scope.disabled=true;
+    list.replaceChildren();
+    prev.hidden=next.hidden=true;
+    if(duplicateOption)duplicateOption.textContent="중복 저장 차단 대상";
+    status.textContent="연결 전표를 다시 조회하고 있습니다.";
+    try{
+      const fresh=await api();
+      if(!modal.open)return;
+      const selected=db.finance.products.find(p=>p.id===skuId);
+      if(fresh.actor!==db.actor||!fresh.finance||
+          !["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p))||
+          !fresh.parties.some(p=>p.id===party.id&&p.code===party.code&&p.name===party.name&&p.trade_side!=="sale")||
+          skuId&&(!selected||!fresh.finance.products.some(p=>p.id===skuId&&p.code===selected.code&&
+            p.name===selected.name&&p.unit===selected.unit)))
+        throw Error("조회 권한 또는 거래처·품목이 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
+      records=links(fresh);
+      data=fresh;
+      query.disabled=scope.disabled=false;
+      render();
+      query.focus();
+    }catch(error){
+      records=[];
+      status.textContent=error.message;
+    }finally{refresh.disabled=false;}
+  };
   function render(offset){
+    if(query.disabled)return;
+    if(duplicateOption)duplicateOption.textContent="중복 저장 차단 대상 ("+records.filter(r=>r.duplicate).length+"건)";
     const matches=ledgerMatcher(query.value);
     const found=records.filter(({entry,state,text,review,duplicate})=>matches(text)&&(!scope.value||
       scope.value==="duplicate"&&duplicate||
@@ -5207,7 +5241,7 @@ function purchaseLinks(db,api,fields){
     prev.disabled=!start;
     next.disabled=start+size>=found.length;
     const range=prev.hidden?"":" 중 "+(start+1)+"~"+Math.min(found.length,start+size)+"건";
-    status.textContent=found.length+"건"+range+" · 현재 장부에 연결된 전표만 표시합니다. 선택하면 이력만 열립니다.";
+    status.textContent=found.length+"건"+range+" · "+historyTime(data.asOf)+" 기준 · 이 목록만 갱신됩니다. 선택하면 이력만 열립니다.";
     list.replaceChildren();
     for(const {entry:e,state,item,review,duplicate} of found.slice(start,start+size)){
       const button=document.createElement("button");
@@ -5223,7 +5257,7 @@ function purchaseLinks(db,api,fields){
         line.textContent=duplicate?"거래일과 품목·수량·단가·세액 일치 · 중복 여부 확인 · 수기 저장 차단":reviewLabel(review);
         info.append(document.createElement("br"),line);
       }
-      button.onclick=()=>showEntryHistory(db,api,e.id);
+      button.onclick=()=>showEntryHistory(data,api,e.id);
       list.append(button);
     }
     list.scrollTop=0;
