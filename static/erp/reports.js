@@ -1242,6 +1242,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
   // An ERP statement already has a source sale. A manual slip can look up
   // its history, but must never import it as a second sale or issue a revision.
   const lookup=typeof originHistory==="function";
+  const draftDay=lookup?document.querySelector("#moneyDialog[open] [name=date]")?.value:"";
   if(lookup){
     const form=document.querySelector("#moneyDialog[open]");
     if(!view.scope||!form||form.querySelector("[name=kind]")?.value!=="sale"||
@@ -1259,7 +1260,8 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       <label>매출처<select name="party"><option value="">전체 매출처</option></select></label>
       <label>보관 상태<select name="state"><option value="">전체 상태</option>
         <option>미보관</option><option>보관 일치</option><option>보관 후 변경</option><option>취소 · 보관본</option></select></label>
-      <label>전표번호 · 거래처 · 품목<input name="query" type="search" maxlength="80"></label>
+      ${draftDay?'<label>입력 중인 거래일과 비교<select name="dayMatch"><option value="">거래일 전체</option><option value="same">거래일 일치</option><option value="different">거래일 다름</option></select></label>':""}
+      <label>전표번호 · 거래처 · 품목${lookup?" · 주문번호 · 주문행":""}<input name="query" type="search" maxlength="80"></label>
       <button type="submit">조회</button><button type="reset">초기화</button>
       ${!ledgerRows?'<button type="button" data-compare aria-haspopup="dialog">전표 대조</button>':""}
       ${write&&!ledgerRows?'<button type="button" data-period aria-haspopup="dialog">기간별 거래 집계</button>':""}
@@ -1300,7 +1302,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     if(f.party.value!==view.scope)return;
     f.party.disabled=true;
     modal.querySelector("h2").textContent="매출처 거래명세서 내역";
-    modal.querySelector("section p").textContent="행을 선택하면 품목 상세가 표시됩니다. 전표번호로 원매출과 보관본을 확인하세요. 이미 장부에 기록된 거래는 다시 추가하지 않습니다.";
+    modal.querySelector("section p").textContent=(draftDay?"작성 중 거래일 "+draftDay+" · ":"")+"행을 선택하면 품목 상세가 표시됩니다. 전표번호로 원매출과 보관본을 확인하세요. 이미 장부에 기록된 거래는 다시 추가하지 않습니다.";
   }else if(ledgerRows){
     modal.querySelector("h2").textContent="거래처원장 · 조회 매출 명세서";
     modal.querySelector("section p").textContent="원장에서 조회한 매출만 표시합니다. 기간 밖의 확정 반입도 포함됩니다. 보관 상태를 확인하고 건별 또는 합산해 미리보세요. 실제 발송은 하지 않습니다.";
@@ -1383,9 +1385,12 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     form.querySelector("summary").textContent="열별 검색 · 정렬"+(count?" ("+count+"개 적용)":"");
     if(order&&fields.registerOrder)form.querySelector("summary").textContent+=" · "+f.registerOrder.selectedOptions[0].text;
     const badMoney=[fields.amount,fields.vat,fields.due].some(q=>q.trim()&&!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(q.trim()));
+    const match=lookup?ledgerMatcher(query):null;
     shown=invalid||invalidSaved||badMoney?[]:rows.filter(r=>
       (!start||r.sale.trade_date>=start)&&(!end||r.sale.trade_date<=end)&&(!f.party.value||f.party.value===r.sale.party_id)
-      &&(!f.state.value||f.state.value===r.state)&&r.search.includes(query)&&registerColumnMatch(r,fields));
+      &&(!fields.dayMatch||r.sale.trade_date&&(r.sale.trade_date===draftDay)===(fields.dayMatch==="same"))
+      &&(!f.state.value||f.state.value===r.state)
+      &&(match?match([r.search,r.sale.balju_order,r.sale.balju_line,r.sale.trade_date]):r.search.includes(query))&&registerColumnMatch(r,fields));
     if(order)order.apply(shown);
     else if(fields.registerOrder==="number")shown.sort((a,b)=>a.sale.reference.localeCompare(b.sale.reference,"ko",{numeric:true}));
     else if(fields.registerOrder==="day")shown.sort((a,b)=>a.sale.trade_date.localeCompare(b.sale.trade_date));
@@ -1418,7 +1423,8 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
           pick.onchange=()=>{if(pick.checked)chosen.add(r);else chosen.delete(r);tick();};
         }else td.textContent="—";
       }
-      cell(sale.trade_date);
+      const date=cell(sale.trade_date);
+      if(draftDay&&sale.trade_date&&draftDay!==sale.trade_date)add(date,"small","거래일과 다름").className="issueDateDiff";
       const detail=add(cell(),"button",sale.reference);
       detail.onclick=()=>statement(db,sale,api,async message=>{modal.close();await refresh(message);},null,originHistory);
       cell(sheet.party+" · "+sale.party_code);
@@ -1441,6 +1447,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
   form.onreset=e=>{
     e.preventDefault();
     f.from.value=f.to.value=f.query.value=f.party.value=f.state.value="";
+    if(f.dayMatch)f.dayMatch.value="";
     for(const field of form.querySelectorAll(".registerFilters input,.registerFilters select"))field.value="";
     order?.reset();
     if(ledgerRows){
