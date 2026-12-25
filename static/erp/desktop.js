@@ -135,7 +135,22 @@ export function menus(labels, navigate, refresh) {
   document.addEventListener("keydown",e=>{
     if(e.key==="Escape"){bar.querySelector("details[open] summary")?.focus();close();}
   });
-  $("treeReload").onclick=()=>{ $("treeSearch").value=""; filterTree(); refresh(); };
+  $("treeReload").onclick=async event=>{
+    const trigger=event.currentTarget,box=$("tree"),search=$("treeSearch");
+    const mode=box.dataset.mode;
+    if(!["journal","cash","ledger"].includes(mode)){
+      search.value="";
+      filterTree();
+      return refresh();
+    }
+    // Only return focus while this refresh still owns the active panel.
+    if(!await refresh()||box.dataset.mode!==mode||document.activeElement!==trigger)return;
+    const active=box.querySelector("button.active:not([hidden])");
+    if(active?.getClientRects().length){
+      active.focus({preventScroll:true});
+      active.scrollIntoView({block:"nearest"});
+    }else search.focus();
+  };
   bindSearchInput($("treeSearch"),filterTree);
   if(labels.ledger&&!$("treeFindBook")){
     const find=document.createElement("button");
