@@ -2546,16 +2546,24 @@ function ledgerPartyPicker(controls,records,redraw){
   menu.className="ledgerParties";
   menu.innerHTML=`<summary></summary><div><input type="search" placeholder="거래처명 · 코드 검색" aria-label="인쇄 거래처 검색">
     <button type="button" data-only>검색분만 선택</button><button type="button" data-add>검색분 추가</button><button type="button" data-clear-picks>전체 해제</button></div>
+    <label><input type="checkbox" data-visible-picks>표시된 거래처 전체 선택 · 해제 <span data-visible-count></span></label>
+    <small>↑↓ 이동 · Space 선택 전환 · / 검색으로 이동</small>
     <div class="partyChoices">${Array.from(choices,([id,name])=>`<label><input type="checkbox" value="${esc(id)}" checked>${esc(name)}</label>`).join("")}</div>
     <label><input type="checkbox" name="separateBooks">거래처별 새 페이지 · 자세히와 간단히에 적용</label>`;
   const boxes=[...menu.querySelectorAll(".partyChoices input")],search=menu.querySelector("[type=search]");
   const separate=menu.querySelector("[name=separateBooks]");
   const only=menu.querySelector("[data-only]"),add=menu.querySelector("[data-add]");
+  const toggle=menu.querySelector("[data-visible-picks]"),count=menu.querySelector("[data-visible-count]");
+  const shown=()=>boxes.filter(box=>!box.parentElement.hidden);
   const summary=menu.querySelector("summary");
   summary.setAttribute("aria-live","polite");
   function update(){
-    const visible=boxes.filter(box=>!box.parentElement.hidden);
-    const outside=selected.size-visible.filter(box=>box.checked).length;
+    const visible=shown(),checked=visible.filter(box=>box.checked).length;
+    const outside=selected.size-checked;
+    toggle.disabled=!visible.length;
+    toggle.checked=!!visible.length&&checked===visible.length;
+    toggle.indeterminate=checked>0&&checked<visible.length;
+    count.textContent="("+checked+" / "+visible.length+")";
     only.disabled=add.disabled=!visible.length;
     const filtered=search.value.trim()?` · 검색 ${visible.length}곳`+(outside?` · 검색 외 ${outside}곳 포함`:""):"";
     summary.textContent=`인쇄 거래처 ${selected.size} / ${choices.size}곳${separate.checked&&!separate.disabled?" · 장부별":""}${filtered}`;
@@ -2570,7 +2578,19 @@ function ledgerPartyPicker(controls,records,redraw){
     for(const box of boxes)if(box.checked)selected.add(box.value);
     redraw();
   }
-  menu.onchange=e=>{if(e.target!==search)applySelection();};
+  menu.onchange=e=>{
+    if(e.target===search)return;
+    if(e.target===toggle)for(const box of shown())box.checked=toggle.checked;
+    applySelection();
+  };
+  menu.onkeydown=e=>{
+    if(e.target!==search&&!boxes.includes(e.target))return;
+    const visible=shown();
+    const next=privatePickerStep(e,visible.indexOf(e.target),visible.length);
+    if(next===undefined)return;
+    e.preventDefault();
+    (next<0?search:visible[next]).focus();
+  };
   function pick(mode){
     for(const box of boxes){
       if(mode==="add"&&box.parentElement.hidden)continue;
