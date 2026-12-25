@@ -4215,6 +4215,79 @@ function reviewHistoryLink(entry,label="전표 이력"){
     aria-label="${esc(entry.reference)} ${esc(label)}">${esc(label)}</button>`;
 }
 
+// Only ledger links already visible to this user. An order can span several
+// lines and charges, so each result opens its own entry, never a new draft.
+function purchaseLinks(db,api,fields){
+  const party=db.parties.find(p=>p.id===fields.party.value);
+  if(!party||party.trade_side==="sale"||fields.kind.value!=="purchase"||
+      document.querySelector("dialog[open]:not(#moneyDialog)"))return;
+  const day=fields.date.value,skuId=fields.sku.value;
+  const products=new Map(db.finance.products.map(p=>[p.id,p]));
+  const records=db.finance.entries.filter(e=>e.party_id===party.id&&e.kind==="purchase"&&
+    e.balju_line&&["posted","draft"].includes(e.state)).map(entry=>{
+    const sku=products.get(entry.sku_id);
+    const state=entry.reversal_id?"취소":entry.state==="draft"?"초안":"확정";
+    const item=sku?sku.code+" · "+sku.name:entry.memo;
+    const text=[entry.trade_date,state,entry.reference,entry.balju_order,entry.balju_line,item,entry.memo];
+    return {entry,state,item,text};
+  }).sort((a,b)=>b.entry.trade_date.localeCompare(a.entry.trade_date));
+  const modal=document.createElement("dialog");
+  modal.id="purchaseLinks";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","발주모아 매입 연결 내역");
+  modal.innerHTML=`<h2>발주모아 매입 연결 내역</h2>
+    <p>${esc(partyLabel(party))} · 입력 중인 거래일 ${esc(day||"미입력")}</p>
+    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 품목<input type="search" autofocus></label>
+      <label>조회 조건<select><option value="">전체</option>
+        ${skuId?'<option value="sku">동일 품목</option>':""}
+        ${day?'<option value="day">거래일 다름</option>':""}
+        <option>초안</option><option>확정</option><option>취소</option></select></label></div>
+    <p role="status"></p><div class="pickerList"></div>
+    <div class="buttons"><button type="button" data-prev>이전</button><button type="button" data-next>다음</button>
+      <button type="button" data-close>닫기</button></div>`;
+  const query=modal.querySelector("input"),scope=modal.querySelector("select");
+  const list=modal.querySelector(".pickerList"),status=modal.querySelector("[role=status]");
+  const prev=modal.querySelector("[data-prev]"),next=modal.querySelector("[data-next]");
+  const size=50;
+  let start=0;
+  function render(offset){
+    const matches=ledgerMatcher(query.value);
+    const found=records.filter(({entry,state,text})=>matches(text)&&(!scope.value||
+      scope.value===state||scope.value==="sku"&&entry.sku_id===skuId||
+      scope.value==="day"&&entry.trade_date!==day));
+    start=Number.isInteger(offset)&&offset>=0&&offset<found.length?offset:0;
+    prev.hidden=next.hidden=found.length<=size;
+    prev.disabled=!start;
+    next.disabled=start+size>=found.length;
+    const range=prev.hidden?"":" 중 "+(start+1)+"~"+Math.min(found.length,start+size)+"건";
+    status.textContent=found.length+"건"+range+" · 현재 장부에 연결된 전표만 표시합니다. 선택하면 이력만 열립니다.";
+    list.replaceChildren();
+    for(const {entry:e,state,item} of found.slice(start,start+size)){
+      const button=document.createElement("button");
+      button.type="button";
+      const diff=day&&day!==e.trade_date?" · 거래일 다름":"";
+      button.innerHTML=`<span><strong>${esc(e.reference)} · ${state} · ${money(e.gross)}원</strong><br>
+        ${esc(e.trade_date)}${diff} · ${esc(item)}<br>주문 ${esc(e.balju_order)} · 주문행 ${esc(e.balju_line)}</span>`;
+      button.onclick=()=>showEntryHistory(db,api,e.id);
+      list.append(button);
+    }
+    list.scrollTop=0;
+  }
+  bindSearchInput(query,render);
+  bindLookupSteps(query,list,"button",()=>false);
+  query.addEventListener("keydown",e=>{
+    if(e.key==="Escape"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();modal.close();}
+  });
+  scope.onchange=render;
+  prev.onclick=()=>{render(start-size);list.firstElementChild?.focus();};
+  next.onclick=()=>{render(start+size);list.firstElementChild?.focus();};
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  render();
+  modal.showModal();
+}
+
 const saleLookupFields=[
   ["day",r=>Date.parse(r.order.created_at),"수주일"],
   ["due",r=>r.order.ship_by||null,"요망일"],
@@ -6938,7 +7011,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<label hidden><span data-supply-label></span><input data-supply-review inputmode="numeric" placeholder="품목 공급가 (원)" autocomplete="off" aria-describedby="totalCheckHelp supplyCheckResult"></label>'+
         '<small id="supplyCheckResult" data-supply-result aria-live="polite"></small></details>';
       if(op==="add"&&!source&&!shipment&&!copying){
-        if(!needsBook&&!fromMoves&&!quickDay)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> ';
+        if(!needsBook&&!fromMoves&&!quickDay)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> '+
+          '<button type="button" id="lookupPurchaseLinks" aria-haspopup="dialog" hidden>발주모아 매입 연결 내역</button> ';
         if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란이나 목록에서 Insert">다음 품목 추가 (Insert)</button> '+
@@ -7202,6 +7276,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     $("moneyError").textContent="";
     const findItem=$("findItem");
     const issued=$("lookupSaleStatements");
+    const purchases=$("lookupPurchaseLinks");
+    if(purchases)purchases.onclick=()=>{
+      if(!writing&&dialog.open)purchaseLinks(db,api,form.elements);
+    };
     const orders=$("lookupSaleOrders");
     if(issued)issued.onclick=()=>{
       const {party,kind}=form.elements;
@@ -7327,6 +7405,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         const f=form.elements,charge=Boolean(f.costType.value);
         const missing=!f.party.value;
         if(issued)issued.hidden=missing||f.kind.value!=="sale";
+        if(purchases)purchases.hidden=missing||charge||f.kind.value!=="purchase";
         if(orders)orders.hidden=missing||charge||f.kind.value!=="sale";
         if(manual&&applyBookCategory)applyBookCategory(f.party.value,db.finance.partyAutoCategories?.[f.party.value]);
         f.sku.disabled=charge||missing;
