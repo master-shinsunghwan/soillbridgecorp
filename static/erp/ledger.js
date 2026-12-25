@@ -8074,7 +8074,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const label=r.trade_date+" · "+summary(r);
       const basis=settlementBreakdown(r,allocations.get(r.id)||[]);
       const amounts={합계:r.gross,미결:r.remaining,초안:r.draft??0n,가능:r.free};
-      return {option:[r.id,label],amounts,search:[label,r.reference,r.memo,r.slip_note,r.item_note,basis.text,...basis.terms,...scheduleFor(r).terms]};
+      return {option:[r.id,label],amounts,search:[label,r.reference,r.memo,r.slip_note,r.item_note,appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
     });
     showOriginals({op:"pickSettlement",kind,quickDay:day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
       const options=candidates.filter(settlementLookup(f.lookup.value)).map(c=>c.option);
@@ -8130,7 +8130,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const balance=returnBalance(e,returned.get(e.id));
       const left=returnRoom(e);
       const quantities={원수량:e.quantity,잔여:left,가능:e.movement_id?Math.min(left,recovery().available(e.movement_id)):left};
-      return {option:[e.id,label],quantities,search:[label,e.reference,e.memo,e.slip_note,e.item_note,...scheduleFor(e).terms,
+      return {option:[e.id,label],quantities,search:[label,e.reference,e.memo,e.slip_note,e.item_note,appliedPrivateName(e,false),...scheduleFor(e).terms,
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
         ...originalAmountTerms(e.price,e.gross,balance?.total)],available:eligible(e)};
     });
@@ -8180,7 +8180,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색<input type="search" name="lookup" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>검색어를 띄어 쓰고 Enter를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다. '+
-      '전표 참고사항·품목 비고·'+
+      '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
       (request.op==="pickOriginal"?" 취소를 포함한 반품 전표번호도 검색됩니다. 수량 검색 예시　원수량:6 잔여:4 가능:2 (회수분 반영)":
@@ -8215,6 +8215,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     function render(id){
       update(f,info,id);
       const original=entries.get(f.original.value);
+      const applied=appliedPrivateName(original);
+      if(applied){
+        const mark=document.createElement("span");
+        mark.className="originalAmounts";
+        mark.dataset.appliedPrivate="";
+        mark.textContent="원전표 적용 별칭 · "+applied;
+        info.append(mark);
+      }
       if(history.dataset.reviewHistory!==original?.id)$("originalNotes").innerHTML=
         originalNotes(original)+originalReturnHistory(returns?.get(original?.id));
       history.hidden=history.disabled=!original;
