@@ -1447,9 +1447,16 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return;
     }
     const matches=findSlips(mode==="item"?index.filter(isItemSlip):index,q);
-    const scoped=alias&&q.book===alias.party.code;
+    // Match the normalization used by findSlips before deciding whether to pin the party ID.
+    const bookCode=q.book?.trim().toLowerCase();
+    const sameCode=code=>!!bookCode&&bookCode===code?.trim().toLowerCase();
+    const scoped=alias&&sameCode(alias.party.code);
+    const scopedMove=moves?.moveParty&&sameCode(moves.partyCode);
+    const aliasScope=alias?(scoped?
+      "전용 별칭 · "+alias.party.code+" · "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시":
+      "전용 별칭의 거래처 제한 해제 · "+(bookCode?"장부 부분 검색":"전체 거래처")):"";
     const found=moves?matches.filter(r=>isItemSlip(r)&&
-      (!moves.moveParty||q.book!==moves.partyCode||r.party_id===moves.moveParty)):
+      (!scopedMove||r.party_id===moves.moveParty)):
       scoped?matches.filter(r=>r.party_id===alias.party.id&&[alias.side,alias.side+"_return"].includes(r.kind)):matches;
     const periodOnly=moves&&q.scope==="period";
     const totals=periodOnly?findSlips(index,{from:q.from,to:q.to}).filter(isItemSlip):found;
@@ -1468,7 +1475,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return;
     }
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
-    if(printScope)printScope.textContent=historyPrintScope(found,shown,q,fields.order.selectedOptions[0].text);
+    if(printScope)printScope.textContent=historyPrintScope(found,shown,q,fields.order.selectedOptions[0].text)+
+      (aliasScope?" · "+aliasScope:"");
     const titles=slipColumns(mode,shown.some(r=>r.item_note||r.slip_note));
     const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
     const header=t=>{
@@ -1479,8 +1487,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     };
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
       (pickerItem?" · 조회 전용 · 닫으면 품목 선택으로 돌아갑니다.":" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
-    if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
-    if(scoped)summary.textContent+=" · 전용 별칭의 "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시합니다.";
+    if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
+    if(aliasScope)summary.textContent+=" · "+aliasScope;
     const heading=slipPrintTitle(mode,shown,found);
     const caption=heading?`<caption>${esc(heading)}</caption>`:"";
     out.innerHTML=`<table data-slip-layout="${mode}">${caption}<thead><tr>`+
