@@ -1503,12 +1503,19 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .lineAmounts button{color:var(--green)}
 #moneyFields .lineAmounts button[hidden]{display:none}
 #moneyFields .totalCheck{padding:8px 12px;margin:8px 0;background:var(--soft);border-radius:5px}
-#moneyFields .totalCheck summary{cursor:pointer;font-weight:500}
-#moneyFields .totalCheck summary span{float:right;color:var(--muted);font-size:13px}
+#moneyFields .totalCheck summary{cursor:pointer;font-weight:500;display:flex;flex-wrap:wrap;gap:4px 8px}
+#moneyFields .totalCheck summary span{margin-left:auto;color:var(--muted);font-size:13px}
+#moneyFields .totalCheck summary::before{content:"▸"}
+#moneyFields .totalCheck[open] summary::before{content:"▾"}
 #moneyFields .totalCheck small{display:block;color:var(--muted);line-height:1.5}
 #moneyFields .totalCheck [role=status]:not(:empty){margin-top:6px;line-height:1.5;font-weight:600}
 #moneyFields .totalCheck:is([data-state=invalid],[data-state=mismatch],[data-state=incomplete]) :is([role=status],summary span){color:var(--clay)}
 #moneyFields .totalCheck[data-state=match] :is([role=status],summary span){color:var(--green)}
+#moneyFields .totalCheck [data-gross=match][role=status],#moneyFields [data-review=match]{color:var(--green)}
+#moneyFields :is([data-review=mismatch],[data-review=invalid],[data-review=incomplete]){color:var(--clay);font-weight:600}
+#moneyFields .totalCheck label[hidden]{display:none}
+#moneyFields .totalCheck label:has([data-supply-review]){margin-top:10px}
+#moneyFields .totalCheck [data-supply-label]{word-break:keep-all;line-height:1.45}
 #moneyFields [data-return-total][data-state=invalid] #gross{color:var(--clay);font-size:15px;line-height:1.5}
 #moneyFields [data-return-tax]{margin-top:8px;color:var(--green);white-space:normal}
 :is(#manualAmounts,#dueDraft,#slipDateDigits){width:min(440px,96vw)}

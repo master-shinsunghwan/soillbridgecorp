@@ -813,6 +813,31 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   assert.equal(dueTotal([big,big]),0);
   console.log("PASS compare all item amounts and taxes in won without matching partially entered lines");
 }
+import {compareDraftAmounts} from "../static/erp/ledger.js";
+{
+  const first={qty:"2",price:"1000",tax:"200",supplyReview:"2,001"};
+  const last={qty:"3",price:"1000",tax:"300",supplyReview:"2999"};
+  const check=compareDraftAmounts("5,500",[first,last]);
+  assert.equal(check.total.state,"match");
+  assert.equal(check.state,"mismatch");
+  assert.equal(check.first,0);
+  assert.deepEqual(check.items.map(r=>r.difference),[-1n,1n]);
+  first.supplyReview="2000";
+  assert.equal(compareDraftAmounts("",[first,last]).first,1);
+  delete last.supplyReview;
+  assert.equal(compareDraftAmounts("",[first,last]).matched,1);
+  assert.equal(compareDraftAmounts("5501",[first,last]).state,"mismatch");
+  assert.equal(compareDraftAmounts("5500",[first,last]).state,"match");
+  assert.equal(compareDraftAmounts("",[last]).state,"idle");
+  first.tax="";
+  assert.equal(compareDraftAmounts("",[first]).state,"match");
+  assert.equal(compareDraftAmounts("2200",[first]).state,"incomplete");
+  first.price="";
+  assert.equal(compareDraftAmounts("",[first]).state,"incomplete");
+  first.supplyReview="2,00";
+  assert.equal(compareDraftAmounts("",[first]).state,"invalid");
+  console.log("PASS optional line supplies exclude tax and catch offsetting errors under a matching gross");
+}
 {
   const lookup=(key,state={},extra={})=>bookLookupKey({key,...extra},{empty:true,prompt:true,...state});
   assert.equal(lookup("Tab"),"search");

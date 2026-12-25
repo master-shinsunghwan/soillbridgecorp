@@ -4666,11 +4666,32 @@ function bindSourceTotal(form,source){
   };
 }
 
-// The comparison amount is local to this draft. It is never a ledger field.
+// A correct gross total can hide offsetting errors in the individual supplies.
+// Both references belong to this editor only. Neither is a ledger field.
+export function compareDraftAmounts(value,rows){
+  const total=compareEntryTotal(value,rows);
+  const items=rows.map(row=>compareEntryTotal(row.supplyReview||"",[{qty:row.qty,price:row.price,tax:"0"}]));
+  const first=items.findIndex(r=>r.state!=="idle"&&r.state!=="match");
+  const matched=items.filter(r=>r.state==="match").length;
+  const state=first>=0?items[first].state:matched&&total.state==="idle"?"match":total.state;
+  return {total,items,first,matched,state};
+}
+
+function supplyCheckText(result){
+  if(result.state==="invalid")return "공급가를 1원 이상의 정수로 입력하세요.";
+  if(result.state==="incomplete")return "수량과 단가를 확인하세요.";
+  if(result.state==="match")return "공급가 일치";
+  if(result.state==="mismatch")return "공급가 "+money(result.difference<0n?-result.difference:result.difference)+
+    "원 "+(result.difference<0n?"부족":"초과");
+  return "";
+}
+
 function bindTotalCheck(form,batch){
   const panel=form.querySelector(".totalCheck");
   if(!panel)return null;
-  const field=panel.querySelector("input"),status=panel.querySelector("[role=status]");
+  const field=panel.querySelector("[data-slip-review]"),status=panel.querySelector("[role=status]");
+  const supply=panel.querySelector("[data-supply-review]"),hint=panel.querySelector("[data-supply-result]");
+  const summary=panel.querySelector("summary span");
   const f=form.elements;
   let scope="",cleared=false;
   return (save=false)=>{
@@ -4682,18 +4703,27 @@ function bindTotalCheck(form,batch){
     scope=key;
     field.disabled=!f.party.value;
     if(field.value)cleared=false;
-    const result=compareEntryTotal(field.value,batch.dueRows());
-    const text=cleared?"거래처 또는 거래 구분이 바뀌어 대조 금액을 비웠습니다.":
+    const {total:result,items,first,matched,state}=compareDraftAmounts(field.value,batch.dueRows());
+    const text=cleared?"거래처 또는 거래 구분이 바뀌어 원본 총액을 비웠습니다.":
       field.disabled?"거래처를 먼저 선택하세요.":totalCheckText(result);
     if(status.textContent!==text)status.textContent=text;
-    const state=cleared?"cleared":result.state;
-    if(panel.dataset.state!==state){
-      panel.dataset.state=state;
-      panel.querySelector("summary span").textContent=state==="idle"?"선택":state==="match"?"일치":cleared?"초기화됨":"확인 필요";
-    }
-    if(!save||result.state==="idle"||result.state==="match")return true;
+    status.dataset.gross=result.state;
+    const active=batch.currentIndex();
+    const line=items[active],label=panel.querySelector("[data-supply-label]");
+    label.textContent=(items.length>1?active+1+"번째 품목":"선택 품목")+" 원본 공급가 (세액 제외)";
+    const note=supplyCheckText(line)+(line.actual?" · 수량 × 단가 "+money(line.actual)+"원":"");
+    if(hint.textContent!==note)hint.textContent=note;
+    hint.dataset.review=line.state;
+    batch.showChecks(items);
+    panel.dataset.state=cleared&&state==="idle"?"cleared":state;
+    summary.textContent=first>=0?first+1+"번째 확인":state==="match"?
+      (result.state==="match"?"일치":"품목 "+matched+"건 일치"):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택";
+    if(!save||state==="idle"||state==="match")return true;
     panel.open=true;
-    field.focus();
+    if(first>=0){
+      if(first!==active)batch.edit(first);
+      supply.focus();
+    }else field.focus();
     return false;
   };
 }
@@ -4986,6 +5016,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   const bulk=$("bulkManualItems");
   const save=$("moneySubmit"),repeat=form.querySelector("[data-continue-entry]");
   const fields=["sku","memo","qty","price","tax"];
+  const supplyField=form.querySelector("[data-supply-review]");
+  const supplyKey=()=>JSON.stringify([f.party.value,f.kind.value,f.costType.value,f.sku.value]);
+  let supplyScope="";
   const lines=[{}];
   let current=0;
   let reviewError="";
@@ -4993,6 +5026,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     const line=Object.fromEntries(fields.map(key=>[key,f[key].value]));
     line.memoLocked=f.memo.readOnly;
     line.autoMemo=f.memo.dataset.autoMemo;
+    if(!supplyField.disabled&&supplyScope===supplyKey()&&supplyField.value)line.supplyReview=supplyField.value;
     if(f.manualStock?.value){
       line.manualStock=f.manualStock.value;
       line.warehouse=f.manualStock.selectedOptions[0].text;
@@ -5008,6 +5042,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     current=index;
     const row=lines[index];
     for(const key of fields)f[key].value=row[key];
+    supplyScope=supplyKey();
+    supplyField.value=row.supplyReview||"";
     f.memo.readOnly=!!row.memoLocked;
     f.memo.dataset.lastSku=row.sku;
     f.memo.dataset.autoMemo=row.autoMemo||"";
@@ -5113,6 +5149,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   };
   function update(){
     const multi=lines.length>1;
+    const key=supplyKey();
+    supplyField.disabled=!f.party.value||!f.sku.value||!!f.costType.value;
+    supplyField.parentElement.hidden=supplyField.disabled;
+    if(supplyScope!==key||supplyField.disabled)supplyField.value="";
+    supplyScope=key;
     if(reviewError&&$("moneyError").textContent===reviewError)$("moneyError").textContent="";
     reviewError="";
     single.parentElement.hidden=!multi;
@@ -5156,7 +5197,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
         <button type="button" data-line="${i}" aria-label="${i+1}번째 품목 수정">
           <strong>${i+1}. ${label}${unit}${i===current?" · 편집 중":""}</strong>
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
-          <small>${esc(row.warehouse||"장부만")}</small></button>
+          <small>${esc(row.warehouse||"장부만")}</small><small data-review hidden></small></button>
         <div><b>${total}</b><button type="button" data-line="${i}" data-remove aria-label="${i+1}번째 품목 삭제">삭제</button></div>
       </div>`;
     }).join("");
@@ -5195,7 +5236,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   function collect(data){
     if(lines.length===1)return true;
     if(!review())return false;
-    const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,appliedTerms,...row})=>({
+    const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,appliedTerms,supplyReview,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
     delete data.manualStock;
@@ -5205,7 +5246,14 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     Object.assign(data,first,{extraItems,kind:f.kind.value,party:f.party.value});
     return true;
   }
-  return {update,review,collect,dueRows:()=>lines.length===1?[read()]:lines};
+  function showChecks(items){
+    list.querySelectorAll("[data-review]").forEach((badge,i)=>{
+      badge.hidden=items[i].state==="idle";
+      badge.dataset.review=items[i].state;
+      badge.textContent=supplyCheckText(items[i]);
+    });
+  }
+  return {update,review,collect,edit,showChecks,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
 }
 
 export function nextDraftFocus(data,repeat,shortcut){
@@ -6598,8 +6646,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(manual&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
         '<summary>원본 합계 대조 <span>선택</span></summary>'+
         '<label>세액 포함 총액<input data-slip-review inputmode="numeric" placeholder="원본 금액 (원)" autocomplete="off" aria-describedby="totalCheckHelp"></label>'+
-        '<small id="totalCheckHelp">이번에 입력한 모든 품목의 합계와 비교합니다. 비워 두면 대조를 생략합니다. 원본 금액은 저장되지 않습니다.</small>'+
-        '<div role="status"></div></details>';
+        '<small id="totalCheckHelp">전체 합계와 개별 품목을 따로 대조합니다. 빈칸은 건너뛰며 원본 금액은 저장하지 않습니다.</small>'+
+        '<div role="status"></div>'+
+        '<label hidden><span data-supply-label></span><input data-supply-review inputmode="numeric" placeholder="품목 공급가 (원)" autocomplete="off" aria-describedby="totalCheckHelp supplyCheckResult"></label>'+
+        '<small id="supplyCheckResult" data-supply-result aria-live="polite"></small></details>';
       if(op==="add"&&!source&&!shipment&&!copying){
         if(!needsBook&&!fromMoves&&!quickDay)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> ';
         if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
@@ -7320,7 +7370,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(dialog.open&&e.key==="Enter"&&payload?.op==="draft"&&(payload.quickEntry||protectEntry)){
       if(e.repeat){e.preventDefault();return;}
       const f=form.elements,advance=payload.quickEntry?quickSlipStep:directSlipStep;
-      const step=e.target.hasAttribute("data-slip-review")&&plainEntryKey(e)?"review":advance(e,e.target.name,f);
+      const step=e.target.matches("[data-slip-review],[data-supply-review]")&&plainEntryKey(e)?"review":advance(e,e.target.name,f);
       if(step){
         e.preventDefault();
         if(writing)return;
