@@ -254,6 +254,19 @@ import {quickHistoryItem} from "../static/erp/ledger.js";
   assert.equal(quickHistoryItem({...entry,sku_id:null},item),"");
   console.log("PASS quick history uses recorded price and signed quantity");
 }
+import {settlementBalancePreview} from "../static/erp/ledger.js";
+{
+  const target={id:"s",kind:"sale",party_id:"p",state:"posted",gross:8000,remaining:3000};
+  const row={target_id:"s",kind:"receipt",party_id:"p",state:"draft",gross:1200};
+  assert.equal(settlementBalancePreview(row,target,"post"),"미수 잔액 3,000원 → 확정 후 예상 1,800원");
+  assert.equal(settlementBalancePreview({...row,kind:"payment",state:"posted"},{...target,kind:"purchase"},"reverse"),
+    "미지급 잔액 3,000원 → 취소 후 예상 4,200원");
+  assert.match(settlementBalancePreview({...row,gross:3001},target,"post"),/재확인/);
+  for(const edit of [{kind:"purchase"},{party_id:"other"},{reversal_id:"r"},{remaining:null}])
+    assert.equal(settlementBalancePreview(row,{...target,...edit},"post"),"");
+  assert.equal(settlementBalancePreview(row,target,"discard"),"");
+  console.log("PASS preview only the selected settlement effect on its original balance");
+}
 import {returnDecisionChanged} from "../static/erp/ledger.js";
 for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,mode),true);

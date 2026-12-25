@@ -667,6 +667,20 @@ export function settlementBreakdown(row,entries){
   return {text:text.join(" · "),terms:originalAmountTerms(...amounts)};
 }
 
+export function settlementBalancePreview(row,target,op){
+  const sale=row.kind==="receipt";
+  if(!["post","reverse"].includes(op)||!["receipt","payment"].includes(row.kind)||
+    !target||target.id!==row.target_id||target.kind!==(sale?"sale":"purchase")||
+    !row.party_id||target.party_id!==row.party_id||target.state!=="posted"||target.reversal_id||
+    row.reversal_id||row.state!==(op==="post"?"draft":"posted")||
+    !Number.isSafeInteger(row.gross)||row.gross<=0||!Number.isSafeInteger(target.remaining)||
+    target.remaining<0||!Number.isSafeInteger(target.gross)||target.remaining>target.gross)return "";
+  const next=target.remaining+(op==="post"?-row.gross:row.gross);
+  if(next<0||next>target.gross)return "원전표 잔액 재확인 필요";
+  return (sale?"미수":"미지급")+" 잔액 "+money(target.remaining)+"원 → "+
+    (op==="post"?"확정":"취소")+" 후 예상 "+money(next)+"원";
+}
+
 export function settlementBasis(row,entries){
   return settlementBreakdown(row,entries).text;
 }
@@ -7471,6 +7485,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       <div class="manualReview">${group.map(e=>`<section>
         <strong>${esc(e.target)} · ${esc(products.get(entries.get(e.target_id)?.sku_id)||entries.get(e.target_id)?.memo)}</strong>
         <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
+        ${op==="discard"?"":`<div class="priceNote" data-allocation-balance>${esc(settlementBalancePreview(e,entries.get(e.target_id),op)||"원전표 잔액 확인 필요")}</div>`}
       </section>`).join("")}</div>
       <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
       ${op==="reverse"?reversalFields(db.finance,group,payload):""}
