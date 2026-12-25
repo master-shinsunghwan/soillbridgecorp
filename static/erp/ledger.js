@@ -2594,7 +2594,11 @@ export function manualAmounts(quantity,price,total,rounding){
   if(!/^\d{1,12}$/.test(amount)||BigInt(amount)===0n)
     return {error:(fromTotal?"세액 포함 합계":"단가")+"를 1원 이상 입력하세요."};
   let supply,tax;
-  if(fromTotal){
+  if(rounding==="zero"){
+    supply=BigInt(amount)*(fromTotal?1n:qty);
+    if(supply%qty)return {error:"합계가 수량으로 나누어지지 않습니다. 단가를 직접 입력하세요."};
+    tax=0n;
+  }else if(fromTotal){
     // Round the supply once per line, then take the difference as tax.
     const gross=BigInt(total);
     supply=(gross*10n+5n)/11n;
@@ -2746,7 +2750,7 @@ function taxScope(f){
   return JSON.stringify([f.party.value,f.kind.value,f.sku.value,f.costType.value]);
 }
 
-function openManualAmounts(form,terms){
+function openManualAmounts(form,terms,marked){
   const f=form.elements;
   const old=$("manualAmounts");
   if(f.price.disabled||f.costType.value||!f.party.value||old?.open)return;
@@ -2767,10 +2771,12 @@ function openManualAmounts(form,terms){
   modal.id="manualAmounts";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-label","단가와 세액 계산");
-  modal.innerHTML=`<h2>${fromTotal?"합계로 입력":"세액 계산"} · 10% 기준</h2>
+  modal.innerHTML=`<h2>${fromTotal?"합계로 입력":"세액 계산"}${marked?"":" · 10% 기준"}</h2>
     <div class="amountBody">
       <p>${esc(f.party.selectedOptions[0].text)}<br>${esc(f.sku.value?f.sku.selectedOptions[0].text:f.memo.value||"수기 품목")}</p>
       <p>수량 ${money(qty)}${fromTotal?"":" × 단가 "+money(price)+"원"}　기존 세액 ${tax===""?"미입력":money(tax)+"원"}</p>
+      ${marked?`<p class="baljuWarning">품목대장 · 면세 품목입니다. 이번 거래의 계산 기준을 확인하세요.</p>
+        <label>계산 기준<select data-tax-mode><option value="">선택</option><option value="zero">세액 0원</option><option value="standard">10% 계산</option></select></label>`:""}
       ${fromTotal?'<label>세액 포함 합계 (원)<input type="text" inputmode="numeric" maxlength="12" placeholder="합계 입력"></label>':
         '<label>세액 원 미만 처리<select><option value="">선택</option><option value="round">반올림</option><option value="truncate">버림</option></select></label>'}
       <section role="status"></section>
@@ -2780,10 +2786,18 @@ function openManualAmounts(form,terms){
     </div>
     <div class="buttons"><button type="button" data-close>취소</button>
     <button type="button" data-apply class="primary">${fromTotal?"단가·세액 적용":"세액 적용"}</button></div>`;
-  const field=modal.querySelector("input,select"),result=modal.querySelector("[role=status]");
+  const field=modal.querySelector("input,select:not([data-tax-mode])"),result=modal.querySelector("[role=status]");
   const use=modal.querySelector("[data-apply]");
+  const mode=modal.querySelector("[data-tax-mode]");
+  if(mode)mode.oninput=calculate;
   function calculate(){
-    const r=manualAmounts(qty,price,fromTotal?field.value.trim():"",fromTotal?"":field.value);
+    const zero=mode?.value==="zero";
+    if(mode){
+      if(!fromTotal)field.closest("label").hidden=mode.value!=="standard";
+      modal.querySelector("small").hidden=mode.value!=="standard";
+    }
+    const r=mode&&!mode.value?{error:"이번 거래에 적용할 계산 기준을 선택하세요."}:
+      manualAmounts(qty,price,fromTotal?field.value.trim():"",zero?"zero":fromTotal?"":field.value);
     use.disabled=!!r.error;
     result.innerHTML=r.error?esc(r.error):
       `단가 ${money(r.price)}원<br>공급가액 ${money(r.supply)}원 · 세액 ${money(r.tax)}원<br><b>합계 ${money(r.gross)}원</b>`;
@@ -2800,7 +2814,7 @@ function openManualAmounts(form,terms){
     if(fromTotal)f.price.value=r.price;
     f.tax.value=r.tax;
     terms.taxBasis={scope,qty,price:f.price.value,tax:f.tax.value,
-      method:fromTotal?"합계 역산":field.value==="truncate"?"버림":"반올림"};
+      method:mode?.value==="zero"?"세액 0원":fromTotal?"합계 역산":field.value==="truncate"?"버림":"반올림"};
     form.oninput();
     f.tax.focus();
   };
@@ -2808,7 +2822,7 @@ function openManualAmounts(form,terms){
   document.body.append(modal);
   calculate();
   modal.showModal();
-  field.focus();
+  (mode||field).focus();
 }
 
 // SlipForm tests for one prefix match within each group, in this order.
@@ -7139,7 +7153,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(proof)proof.oninput=()=>{proofState.checked=proof.checked;};
     const calculate=$("calculateAmounts");
     if(calculate){
-      calculate.onclick=()=>openManualAmounts(form,terms);
+      calculate.onclick=()=>openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value));
       form.elements.tax.addEventListener("input",()=>{terms.taxBasis=null;});
       terms.taxHint=document.createElement("p");
       terms.taxHint.className="baljuWarning";

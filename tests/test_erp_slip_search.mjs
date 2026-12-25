@@ -291,6 +291,13 @@ import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmou
 }
 {
   assert.deepEqual(manualAmounts("3","","3300",""),{price:1000,supply:3000,tax:300,gross:3300});
+  const zeroTax={price:1100,supply:3300,tax:0,gross:3300};
+  assert.deepEqual(manualAmounts("3","","3300","zero"),zeroTax);
+  assert.deepEqual(manualAmounts("3","1100","","zero"),zeroTax);
+  assert.ok(manualAmounts("3","","3301","zero").error);
+  assert.ok(manualAmounts("2","500000000000","","zero").error);
+  assert.ok(manualAmounts("0","500","","zero").error);
+  console.log("PASS explicit zero tax keeps whole-won totals and rejects indivisible prices and overflow");
   const taxBasis={qty:"3",price:"1000",tax:"300"};
   assert.equal(changedTaxBasis({...taxBasis,taxBasis}),false);
   assert.equal(changedTaxBasis({...taxBasis,taxBasis,qty:"4"}),true);

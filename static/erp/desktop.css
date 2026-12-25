@@ -1542,6 +1542,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #setDuePlan{margin-top:5px}
 #dueSummary:not([hidden]){display:block;margin-top:6px;color:var(--green);overflow-wrap:anywhere}
 #moneyFields .planReview p{overflow-wrap:anywhere}
+#manualAmounts .amountBody label[hidden]{display:none}
 #manualAmounts section{margin:12px 0;background:var(--selected);padding:12px;color:var(--green);font-variant-numeric:tabular-nums}
 #manualAmounts b{font-size:17px}
 #manualAmounts small{color:var(--muted)}
