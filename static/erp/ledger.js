@@ -1,7 +1,7 @@
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
-import {downloadStockSheet as downloadSheet,orderStatus,saleOrderRows} from "./stock.js";
+import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive} from "./reports.js";
@@ -5247,6 +5247,7 @@ const saleLookupFields=[
   ["quantity",r=>r.order.quantity,"주문 수량"],
   ["shipped",r=>r.order.shipped,"출고 수량"],
   ["remaining",r=>r.order.remaining,"미출고 잔량"],
+  ["cancelled",r=>r.order.quantity-r.order.shipped-r.order.remaining,"취소 수량"],
   ["returned",r=>r.order.returned,"회수 수량"]
 ];
 export function saleLookupOrder(value){
@@ -5268,7 +5269,15 @@ function saleOrderLookup(db,api,context,openShipment){
       <label>조회 범위<select name="scope">
         <option value="">전체 수주</option><option value="ready">출고 선택 가능</option>
         <option value="open">미출고 잔량</option><option value="linked">연결 전표 있음</option>
-        <option value="return">회수 포함</option><option value="cancel">취소 포함</option>
+        <optgroup label="출고 일정">
+          <option value="late">기한 경과</option><option value="today">오늘 출고</option>
+          <option value="upcoming">출고 예정</option><option value="unset">날짜 미지정</option>
+        </optgroup>
+        <optgroup label="처리 상태">
+          <option value="received">접수 · 출고 전</option><option value="partial">부분 출고</option>
+          <option value="shipped">전량 출고 이력</option>
+          <option value="return">회수 포함</option><option value="cancel">취소 포함</option>
+        </optgroup>
         ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
       <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
@@ -5457,6 +5466,7 @@ function saleOrderLookup(db,api,context,openShipment){
       add(scope,"option","동일 수량 · 금액 차이").value="saleDiff";
       add(scope,"option","동일 수량 · 금액 일치").value="saleSame";
     }
+    const today=historyTime(data.asOf).slice(0,10);
     const shown=rows.filter(row=>{
       const {search,order,events,imported,setSale}=row;
       if(!match(search))return false;
@@ -5468,10 +5478,9 @@ function saleOrderLookup(db,api,context,openShipment){
         case "shipDayDiff":return events.some(e=>differentShipDay(e.move));
         case "saleDiff":return hasBill(row,bill=>reviewSale(bill)?.same===false);
         case "saleSame":return hasBill(row,bill=>reviewSale(bill)?.same===true);
-        case "open":return order.remaining>0;
-        case "return":return order.returned>0;
-        case "cancel":return order.quantity>order.shipped+order.remaining;
-        default:return true;
+        case "return":return orderMatches(order,"returned",today);
+        case "cancel":return orderMatches(order,"cancelled",today);
+        default:return orderMatches(order,scope.value,today);
       }
     });
     const {compare}=saleLookupOrder(sort.value);

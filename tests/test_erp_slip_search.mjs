@@ -75,6 +75,8 @@ import {saleLookupOrder} from "../static/erp/ledger.js";
   }
   assert.deepEqual(sorted("due"),["L-5","L-10","L-2"]);
   assert.deepEqual(sorted("-due"),["L-10","L-5","L-2"]);
+  rows[2].order.remaining-=2;
+  assert.deepEqual(sorted("-cancelled"),["L-5","L-10","L-2"]);
   for(const key of ["day","shipped","returned","-day"])
     assert.deepEqual(sorted(key),["L-10","L-2","L-5"]);
   for(const key of ["","--day","gross",null,"__proto__","-"])
