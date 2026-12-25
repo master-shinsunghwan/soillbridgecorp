@@ -3096,8 +3096,15 @@ export function slipMemos(db,api,view,scope=""){
       if((!write||e.shiftKey)&&!busy&&!e.repeat)back();
       return;
     }
-    if(busy||e.repeat)return;
-    if(e.key==="Enter"&&e.ctrlKey&&!e.shiftKey&&write){e.preventDefault();form.requestSubmit();}
+    if(e.key!=="Enter"||!write)return;
+    if(e.target===f.date||e.target===f.fixed){
+      e.preventDefault();
+      if(!e.ctrlKey&&!e.shiftKey&&!busy&&!e.repeat&&e.target.reportValidity())f.body.focus();
+    }
+    if(e.ctrlKey&&!e.shiftKey){
+      e.preventDefault();
+      if(!busy&&!e.repeat)form.requestSubmit();
+    }
   };
   form.onsubmit=async e=>{
     e.preventDefault();
