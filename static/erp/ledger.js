@@ -6801,8 +6801,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const group=manualRows(r);
     const voucher=voucherDetails(group,r);
     const proposed=r.due_plan||(voucher&&group[0]?.due_plan);
-    if(proposed)lines.push([settlementName(r)+" 예정 · 미등록",proposed.planned+" · "+money(proposed.amount)+"원"+
-      unplannedAmount(r,proposed)]);
+    if(proposed){
+      const allocation=voucher&&voucher.gross===BigInt(proposed.amount)?
+        "전표 전체 "+money(proposed.amount)+"원 · 선택 품목 배정 "+money(r.gross)+"원":
+        money(proposed.amount)+"원"+unplannedAmount(r,proposed);
+      lines.push([settlementName(r)+" 예정 · 미등록",proposed.planned+" · "+allocation]);
+    }
     const settlement=settlementRows(r);
     if(settlement.length){
       lines.unshift(["전표 전체 "+settlementName(r),money(settlementTotal(settlement))+"원 · "+
