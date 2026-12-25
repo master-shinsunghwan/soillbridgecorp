@@ -1366,6 +1366,16 @@ import {recoveryRemainder,recoverySummary} from "../static/erp/ledger.js";
   assert.equal(recoveryRemainder(rows,"missing",6,"1"),"");
   console.log("PASS separate projected recovery and sale quantities");
 }
+import {ledgerRecordStep} from "../static/erp/ledger.js";
+{
+  for(const [key,expected] of [["ArrowUp",2],["ArrowDown",4],["Home",0],["End",9],["PageUp",0],["PageDown",7]])
+    assert.equal(ledgerRecordStep({key},3,10,4.7),expected);
+  for(const guard of ["repeat","ctrlKey","shiftKey","isComposing","defaultPrevented"])
+    assert.equal(ledgerRecordStep({key:"PageDown",[guard]:true},0,4,3),undefined);
+  assert.equal(ledgerRecordStep({key:"PageDown"},0,0),undefined);
+  assert.equal(ledgerRecordStep({key:"Tab"},0,2),undefined);
+  console.log("PASS keyboard ledger navigation stays within filtered records");
+}
 import {manualReturnTax} from "../static/erp/ledger.js";
 import {excessReturnLimit} from "../static/erp/ledger.js";
 {

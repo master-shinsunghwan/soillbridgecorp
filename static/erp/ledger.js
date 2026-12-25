@@ -1006,6 +1006,14 @@ function plainEntryKey(e,allowRepeat=false){
     !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
 }
 
+export function ledgerRecordStep(e,index,count,pageSize=1){
+  if(!plainEntryKey(e)||index<0||index>=count)return;
+  const step=Math.max(1,Math.floor(pageSize)||1);
+  if(e.key==="PageDown")return Math.min(count-1,index+step);
+  if(e.key==="PageUp")return Math.max(0,index-step);
+  return journalRowStep(e,index,count);
+}
+
 export function missingTradeParty(side,scope){
   const role=side==="sale"?"매출처":"매입처";
   if(["sale","purchase"].includes(scope?.trade_side)&&scope.trade_side!==side){
@@ -9886,7 +9894,26 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     open(op);
   };
   area.onkeydown=e=>{
-    if(e.key==="Enter"&&e.target.matches("tr[data-record]"))e.target.click();
+    const row=e.target;
+    if(!row.matches("#finList [data-record]"))return;
+    if(e.key==="Enter"){
+      if(!plainEntryKey(e))return e.preventDefault();
+      if(row.tagName==="TR"){
+        e.preventDefault();
+        row.click();
+      }
+      return;
+    }
+    const list=$("finList");
+    const pageSize=list.clientHeight/Math.max(1,row.offsetHeight);
+    const index=ledgerRecordStep(e,Number(row.dataset.record),listRows.length,pageSize);
+    if(index===undefined)return;
+    e.preventDefault();
+    const next=list.querySelector(row.tagName+'[data-record="'+index+'"]');
+    if(!next)return;
+    if(!next.matches(".selected,.active"))choose(index);
+    next.focus({preventScroll:true});
+    next.scrollIntoView({block:"nearest",inline:"nearest"});
   };
   return {start, open, openJournal, openJournalMovement, focusEntry, openMovement:fromMoves=>openForm("add",{fromMoves})};
 }
