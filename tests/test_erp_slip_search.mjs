@@ -2161,6 +2161,21 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     assert.equal(directSlipStep(key,"reference",form),"review");
   }
   const picked={...sale,sku:{value:"A-028"}};
+  for(const value of ["purchase","sale"]){
+    const goods={...picked,party:{value:"P"},kind:{value},costType:{value:""}};
+    const charge={...goods,costType:{value:"fee"},sku:{disabled:true}};
+    assert.equal(directSlipStep(key,"party",goods),"sku");
+    assert.equal(directSlipStep(key,"party",charge),"price");
+    for(const [form,target] of [[goods,"sku"],[charge,"price"]]){
+      assert.equal(quickSlipStep(key,"party",form),undefined);
+      for(const change of [{party:{value:""}},{party:{value:"P",disabled:true}},{kind:{value:"sale_return"}},
+          {costType:null},{costType:{disabled:true}},{[target]:{hidden:true}},{[target]:{disabled:true}},{[target]:{readOnly:true}}])
+        assert.equal(directSlipStep(key,"party",{...form,...change}),undefined);
+      for(const event of [{key:"Tab"},{key:"F12"},{...key,repeat:true},{...key,isComposing:true},{...key,shiftKey:true}])
+        assert.equal(directSlipStep(event,"party",form),undefined);
+    }
+  }
+  console.log("PASS selected manual party advances to item or charge amount without changing linked forms");
   for(const value of ["income","expense"]){
     const selected={...cash,book:{value:"B"},kind:{value}};
     assert.equal(directSlipStep(key,"book",selected),"price");

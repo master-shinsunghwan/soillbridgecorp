@@ -1170,6 +1170,13 @@ export function quickSlipStep(e,name,fields){
 // these inputs must never trigger the browser's implicit form submission.
 export function directSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  // Only manual purchases and sales offer a goods/charge selector.
+  if(name==="party"&&fields.party?.value&&!fields.party.disabled&&
+      ["purchase","sale"].includes(fields.kind?.value)&&fields.costType&&!fields.costType.disabled){
+    const next=fields.costType.value?"price":"sku";
+    const field=fields[next];
+    if(field&&!field.disabled&&!field.readOnly&&!field.hidden)return next;
+  }
   // Keep the native list available while browsing. Confirm a selected item only.
   if(name==="book"&&fields.book?.value&&!fields.book.disabled&&
       ["income","expense"].includes(fields.kind?.value)&&fields.price&&
@@ -7138,6 +7145,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(protectEntry&&field.name==="book")button.title+=" · 장부 선택 전 F2 또는 F5";
     if(prompt)button.title+=" · 미선택 시 Enter 또는 첫 Tab으로 검색";
     if(typed)field.title=(cash?"장부번호":"거래처 코드")+" 입력으로 찾기 · F12로 전체 검색";
+    if(protectEntry&&field.name==="party"&&!payload?.quickEntry&&form.elements.costType)
+      field.title+=(field.title?" · ":"")+"거래처 선택 후 Enter로 품목 또는 비용 금액 입력";
     if(protectEntry&&field.name==="book"&&!payload?.quickEntry&&["income","expense"].includes(form.elements.kind?.value))
       field.title+=(field.title?" · ":"")+"장부 선택 후 Enter로 금액 입력";
     button.setAttribute("aria-label",button.title);
