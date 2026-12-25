@@ -694,6 +694,15 @@ function afterPaymentBook(fields){
   if(fields.planBook?.value&&!fields.planBook.disabled&&fields.reference&&!fields.reference.disabled)return "reference";
 }
 
+export function voucherSettlementStep(e,name,fields){
+  if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="date")return fields.paymentMethod?"paymentMethod":"book";
+  if(name==="paymentMethod")return "book";
+  if(name==="book")return "reference";
+  if(name==="reference")return "memo";
+  if(name==="memo")return "review";
+}
+
 export function quickSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   if(name==="reference")return "review";
@@ -6507,7 +6516,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       </section>`).join("")}</div>
       <p id="gross">${name} 합계 ${money(voucher.remaining)}원</p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
-    bindDraftControls(true);
+    bindDraftControls(true,false,true);
     const updatePayment=plan?bindPaymentFields(false):null;
     const dateHint=form.querySelector("[data-cash-date]");
     const original=voucher.lines.reduce((day,line)=>line.remaining>0&&line.trade_date>day?line.trade_date:day,"");
@@ -7594,9 +7603,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
     }
     if(selectedNumber||arrowTarget)clearQuickFocus();
-    if(dialog.open&&e.key==="Enter"&&payload?.op==="draft"&&(payload.quickEntry||protectEntry)){
+    const settlement=payload?.op==="voucher_settlement";
+    if(dialog.open&&e.key==="Enter"&&(settlement||payload?.op==="draft"&&(payload.quickEntry||protectEntry))){
       if(e.repeat){e.preventDefault();return;}
-      const f=form.elements,advance=payload.quickEntry?quickSlipStep:directSlipStep;
+      const f=form.elements,advance=settlement?voucherSettlementStep:payload.quickEntry?quickSlipStep:directSlipStep;
       const step=e.target.matches("[data-slip-review],[data-supply-review]")&&plainEntryKey(e)?"review":advance(e,e.target.name,f);
       if(step){
         e.preventDefault();

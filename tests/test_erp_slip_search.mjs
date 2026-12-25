@@ -204,6 +204,20 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
+import {voucherSettlementStep} from "../static/erp/ledger.js";
+{
+  for(const planned of [true,false]){
+    const keys=["date",...(planned?["paymentMethod"]:[]),"book","reference","memo","review"];
+    const fields=planned?{paymentMethod:{}}:{};
+    for(const [i,key] of keys.slice(0,-1).entries()){
+      assert.equal(voucherSettlementStep({key:"Enter"},key,fields),keys[i+1]);
+      for(const mod of ["defaultPrevented","ctrlKey","shiftKey","altKey","repeat","isComposing"]){
+        assert.equal(voucherSettlementStep({key:"Enter",[mod]:true},key,fields),undefined);
+      }
+    }
+  }
+  console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
+}
 import {changedTaxBasis} from "../static/erp/ledger.js";
 import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion} from "../static/erp/ledger.js";
 {
