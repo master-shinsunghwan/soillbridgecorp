@@ -18,6 +18,16 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #dayList{flex:1;min-height:100px}
 #dayItems{height:27%;min-height:88px;position:relative;display:flex;flex-direction:column}
 #dayItems table{margin-bottom:auto}
+#dayJournalDetail{flex:none;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line)}
+#dayJournalDetail summary{cursor:pointer;padding:4px 8px;background:var(--selected);color:var(--green);font-weight:550}
+#dayJournalDetail .checkSides{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:4px 16px;padding:4px 8px}
+#dayJournalDetail section{min-width:0}
+#dayJournalDetail h3{font:inherit;font-weight:550;margin:0;color:var(--green)}
+#dayJournalDetail section div{display:flex;justify-content:space-between;gap:8px}
+#dayJournalDetail b{font-weight:500;white-space:nowrap}
+#dayJournalDetail .sideTotal{border-top:1px solid var(--line);color:var(--green)}
+#dayJournalDetail [role=alert]{color:var(--alert);padding:4px 8px}
+@media print{#dayJournalDetail{display:none}}
 :is(#dayItems,#journalCheck) .bookDescription{display:flex;gap:8px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 :is(#dayItems,#journalCheck) .bookDescription select{width:auto;max-width:100%;font-size:13px}
 :is(#dayItems,#journalCheck) .bookDescription span{font-size:13px;color:var(--green);overflow-wrap:anywhere}

@@ -3516,15 +3516,19 @@ function splitRow(r,sides){
 }
 
 // A partial return or reversal keeps its own amounts. A linked voucher is a reference only.
+function journalDetail(sides){
+  if(!sides)return '<p role="alert">대조 필요 · 금액과 장부 증감이 일치하는지 원전표를 확인하세요.</p>';
+  const side=(key,label)=>`<section data-side="${key}"><h3>${label}계정</h3>
+    ${sides[key].map(line=>`<div><span>${esc(line.label)}</span><b>${fmt(line.amount)}</b></div>`).join("")}
+    <div class="sideTotal"><span>${label} 합계</span><b>${fmt(sides.total)}원</b></div></section>`;
+  return `<div class="checkSides">${side("debit","차변")}${side("credit","대변")}</div>`;
+}
 function showJournalCheck(r,sides,readParty){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog");
   modal.id="journalCheck";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-labelledby","journalCheckTitle");
-  const side=(key,label)=>`<section data-side="${key}"><h3>${label}계정</h3>
-    ${sides[key].map(line=>`<div><span>${esc(line.label)}</span><b>${fmt(line.amount)}</b></div>`).join("")}
-    <div class="sideTotal"><span>${label} 합계</span><b>${fmt(sides.total)}원</b></div></section>`;
   const source=[r.target&&"원전표 "+r.target,r.balju_order&&"발주모아 "+r.balju_order,
     r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
   const hasParty=r.party_id&&readParty;
@@ -3536,8 +3540,7 @@ function showJournalCheck(r,sides,readParty){
       <div>적요　${esc(r.memo)||"—"}</div>
       ${sides?`<div>${itemKinds.includes(r.kind)?`공급가액 ${fmt(sides.total-BigInt(r.tax))}원　세액 ${fmt(r.tax)}원　`:""}합계 ${fmt(sides.total)}원</div>`:""}
     </div>
-    ${sides?`<div class="checkSides">${side("debit","차변")}${side("credit","대변")}</div>`:
-      '<p role="alert">대조 필요 · 금액과 장부 증감이 일치하는지 원전표를 확인하세요.</p>'}
+    ${journalDetail(sides)}
     <div class="buttons"><small>선택한 거래의 장부 증감 기준입니다.</small>
       <button class="primary" type="button" autofocus>확인</button></div>`;
   if(hasParty)modal.querySelector(".checkDetail").before(bookDescription(r,readParty));
@@ -3561,6 +3564,9 @@ export function orderDayRows(rows,order){
 
 export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements}={}){
   const area=$("daybook");
+  const detailKey="erp.journal.detail."+db.actor;
+  let detailOpen=true;
+  try{detailOpen=localStorage.getItem(detailKey)!=="closed";}catch{}
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
   const products=new Map(db.finance.products.map(r=>[r.id,r]));
@@ -3791,6 +3797,19 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${r?'<button id="daySingle">'+(voucher?"선택 품목 출력":currentList.displayLines?"선택 배정 출력":"해당전표 출력")+'</button>':""}
       ${manual.length?'<button id="dayManualItems">'+(voucher?"전표 전체 출력":"함께 입력한 품목 "+manual.length+"건")+'</button>':""}
       ${r?'<button id="sourceEntry">원전표 보기</button>':""}</div>`;
+    if(v.split&&r){
+      const detail=document.createElement("details");
+      detail.id="dayJournalDetail";
+      detail.open=detailOpen;
+      detail.innerHTML=`<summary>분개 상세 · ${esc(r.reference)}</summary>${journalDetail(breakdown(r))}`;
+      detail.ontoggle=()=>{
+        if(!detail.isConnected||detailOpen===detail.open)return;
+        detailOpen=detail.open;
+        try{localStorage.setItem(detailKey,detailOpen?"open":"closed");}catch{}
+      };
+      $("dayItems").prepend(detail);
+      $("dayItems").scrollTop=0;
+    }
     bindSlipDisplay($("dayItems"),db.actor,r,product,voucher,id=>{
       const at=listRows.findIndex(e=>rowContains(e,id,r.factor));
       if(at<0)return navigate("ledger","entry",id,r.factor);
