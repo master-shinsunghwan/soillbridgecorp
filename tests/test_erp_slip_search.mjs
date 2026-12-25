@@ -878,6 +878,18 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
 import {activeClosingPeriods} from "../static/erp/closing.js";
+import {priceReturnNote} from "../static/erp/ledger.js";
+{
+  const sale={kind:"sale",state:"posted",quantity:5};
+  const used={quantity:5,pending:2};
+  assert.equal(priceReturnNote(sale,used),"반입 확정 3 · 반입 초안 2");
+  assert.equal(priceReturnNote(sale,{...used,pending:5}),"반입 초안 5");
+  assert.equal(priceReturnNote({...sale,kind:"purchase"},{...used,pending:0}),"전량 반출 완료");
+  assert.equal(priceReturnNote({...sale,reversal_id:"cancel"},used),"");
+  assert.equal(priceReturnNote(sale,undefined),"");
+  console.log("PASS price references distinguish posted and pending returns without replacing original terms");
+}
+
 import {returnBalanceText,originalReturns,originalReturnHistory} from "../static/erp/ledger.js";
 {
   const a={id:"a",kind:"sale",party_id:"p",sku_id:"S",voucher_ref:"V"};

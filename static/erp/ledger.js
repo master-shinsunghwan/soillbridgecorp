@@ -69,7 +69,16 @@ export function recentPriceMove(e,index,length){
   return Math.max(0,Math.min(length-1,index+(e.key==="ArrowUp"?-1:1)));
 }
 
-function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked){
+export function priceReturnNote(source,used){
+  if(!source||source.state!=="posted"||source.reversal_id||!trades.includes(source.kind)||!used?.quantity)return "";
+  const done=used.quantity-used.pending;
+  const side=source.kind==="sale"?"반입":"반출";
+  if(done<0||used.quantity>source.quantity)return "반품 수량 확인 필요";
+  return [done===source.quantity?"전량 "+side+" 완료":done&&side+" 확정 "+money(done),
+    used.pending&&side+" 초안 "+money(used.pending)].filter(Boolean).join(" · ");
+}
+
+function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked,returned){
   if(!rows.length||document.getElementById("recentPrice"))return;
   const modal=document.createElement("dialog");
   modal.id="recentPrice";
@@ -97,6 +106,13 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked){
     const tr=body.insertRow();
     for(const value of [source.trade_date,source.reference,money(source.quantity),money(source.price),money(source.tax)]){
       tr.insertCell().textContent=value;
+    }
+    const progress=priceReturnNote(source,returned.get(source.id));
+    if(progress){
+      const detail=document.createElement("small");
+      detail.dataset.priceReturn="";
+      detail.textContent=progress;
+      tr.cells[1].append(document.createElement("br"),detail);
     }
     const use=document.createElement("button");
     use.type="button";
@@ -154,6 +170,7 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked){
     body.replaceChildren();
     for(const source of rows.slice(0,limit))addRow(source);
     status.textContent="동일 거래처 "+money(rows.length)+"건 중 "+money(body.rows.length)+"건";
+    if(body.querySelector("[data-price-return]"))status.textContent+=" · 반품은 조회 시점 기준입니다. 수량·단가 적용 시 반품 전 원수량을 사용합니다.";
   }
   count.oninput=()=>{
     if(!count.validity.valid||String(recentPriceCount(count.value))!==count.value){
@@ -8826,6 +8843,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const basis=previousPrice(scope);
         info.className="priceNote";
         info.textContent=values.get("party")?(basis?"이전 확정 거래　":"")+priceInfo(basis,Number(number("price"))):"거래처를 선택하세요.";
+        const progress=priceReturnNote(basis,returned.get(basis?.id));
+        if(progress){
+          const note=document.createElement("div");
+          note.dataset.priceReturn="";
+          note.textContent="이전 거래 · "+progress+" (조회 시점 기준)";
+          info.append(note);
+        }
         const conflict=!source&&matchingTradeSource(entries.values(),scope,values.get("qty"),values.get("price"),
           values.get("tax"),Boolean(shipment));
         if(conflict){
@@ -8942,7 +8966,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             recent.type="button";
             recent.textContent="최근 수량·단가";
             recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope),products.get(scope.sku_id),
-              form,db.actor,rememberTerms,terms,Boolean(hint));
+              form,db.actor,rememberTerms,terms,Boolean(hint),returned);
             info.append(recent);
           }
         }
