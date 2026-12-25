@@ -3857,9 +3857,9 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
 }
 
 // Keep the applied revision in the internal UI, separate from printable item names and memos.
-export function appliedPrivateName(r){
-  if(!r?.private_basis||!r.private_alias||!(r.private_revision>0))return "";
-  return r.private_alias+" · "+r.private_revision+"차";
+export function appliedPrivateName(r,withRevision=true){
+  if(!r?.private_basis||!r.private_alias||!(r.private_revision>0)||r.balju_line||r.balju_link||r.movement_id)return "";
+  return withRevision?r.private_alias+" · "+r.private_revision+"차":r.private_alias;
 }
 
 export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,products=null){
@@ -4079,7 +4079,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" aria-haspopup="dialog" aria-keyshortcuts="F11" title="자료일자 찾기 (F11)">${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]} ▾</button></strong>
     <input type="date" aria-label="시작일" id="dayFrom" value="${esc(v.from)}"><input type="date" aria-label="종료일" id="dayTo" value="${esc(v.to)}">
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
-    <input type="search" id="daySearch" placeholder="거래·비고·주문행${currentSpecs.size?"·현재 규격":""} 검색 (/)" title="발주모아 주문번호와 주문행 고유번호도 검색합니다." aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
+    <input type="search" id="daySearch" placeholder="거래·비고·주문행${currentSpecs.size?"·현재 규격":""} 검색 (/)" title="전표에 적용한 전용 별칭과 발주모아 주문번호·주문행 고유번호도 검색합니다." aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
     <button type="button" id="dayFindBook" aria-haspopup="dialog" aria-keyshortcuts="F12" title="거래처·입출금 장부 통합 찾기 (F12)">장부 찾기</button>
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?`<div id="dayEntry" role="group" aria-label="거래 입력">
@@ -4386,7 +4386,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(!q)return true;
       const includes=s=>String(s||"").toLowerCase().includes(q);
       const hit=matchingSlipLine(r,v.id,e=>[e.reference,e.memo,e.item_note,e.slip_note,priorityText(e),proofText(e),e.target,
-        e.balju_order,e.balju_line,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code,currentSpecs.get(e.sku_id)].some(includes));
+        e.balju_order,e.balju_line,appliedPrivateName(e,false),products.get(e.sku_id)?.name,products.get(e.sku_id)?.code,currentSpecs.get(e.sku_id)].some(includes));
       if(hit)hits.set(r,hit.id);
       return !!hit||cells.some(includes);
     }),v.order);

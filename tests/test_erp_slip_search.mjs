@@ -3257,6 +3257,11 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   const applied={private_basis:"old",private_alias:"기존 매입처 별칭",private_revision:2,
     quantity:3,price:1000,tax:300,gross:3300,memo:"정상 거래"};
   assert.equal(appliedPrivateName(applied),"기존 매입처 별칭 · 2차");
+  for(const key of ["balju_line","balju_link","movement_id"])
+    assert.equal(appliedPrivateName({...applied,[key]:"linked"}),"");
+  const bundle={displayLines:[{...applied,id:"a",private_alias:"다른 별칭"},{...applied,id:"b"}]};
+  assert.equal(matchingSlipLine(bundle,"a",e=>appliedPrivateName(e).includes("기존 매입처")).id,"b");
+  console.log("PASS applied alias search targets the matching manual voucher line only");
   for(const missing of ["private_basis","private_alias","private_revision"])
     assert.equal(appliedPrivateName({...applied,[missing]:null}),"");
   assert.doesNotMatch(slipLineTable(applied,{name:"팬",unit:"개"}),/매입처 별칭/);

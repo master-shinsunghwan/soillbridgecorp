@@ -7351,7 +7351,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     area.innerHTML=`<div class="finbar">
       <select id="finScope" aria-label="조회 대상"><option value="">${isCash()?"전체 장부":"전체 거래처"}</option>${opts(options,view.scope)}</select>
       <select id="finState" aria-label="처리 상태">${opts([["posted","확정 내역"],["draft","미확정 초안"]],status)}</select>
-      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 품목${searchSpecs.size?" · 현재 규격":""} · 적요 · 참고사항" aria-label="장부 검색" aria-controls="finList" aria-keyshortcuts="ArrowDown ArrowUp Enter" title="공백으로 구분하면 같은 거래 행에 모든 검색어가 포함된 전표를 찾습니다. ↓ 첫 행 · ↑ 마지막 행 · Enter 선택 행 · 목록에서 Esc 검색 복귀" value="${esc(view.query)}">
+      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 품목${searchSpecs.size?" · 현재 규격":""} · 적요 · 참고사항" aria-label="장부 검색" aria-controls="finList" aria-keyshortcuts="ArrowDown ArrowUp Enter" title="전표에 적용한 전용 별칭도 검색합니다. 공백으로 구분하면 같은 거래 행에 모든 검색어가 포함된 전표를 찾습니다. ↓ 첫 행 · ↑ 마지막 행 · Enter 선택 행 · 목록에서 Esc 검색 복귀" value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
       <button type="button" id="findBook">장부 찾기</button>
       <button type="button" id="finLines" aria-controls="finList" hidden></button>
@@ -7433,7 +7433,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
       const found=matchingSlipLine(r,view.id,e=>match([e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
-        e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),products.get(e.sku_id),searchSpecs.get(e.sku_id)]));
+        e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),products.get(e.sku_id),searchSpecs.get(e.sku_id)]));
       if(found)listHits.set(r,found.id);
       return !!found;
     });
