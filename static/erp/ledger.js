@@ -429,6 +429,15 @@ export function closedDateChoice(periods,party,kind,day,today){
   return {text:"마감된 거래일입니다. 실제 거래일이 오늘인 경우에만 변경하세요.",label:"오늘로 변경",value:today};
 }
 
+export function copiedTradeDateChoice(periods,original,party,kind,day,today){
+  if(!original||original.party_id!==party||original.kind!==kind||!["purchase","sale"].includes(kind))return;
+  const source=original.trade_date;
+  if(!tradeWeekday(source)||!tradeWeekday(today)||source>=today)return;
+  const target=day===today?source:day===source?today:null;
+  if(!target||closedTradePeriod(periods,party,kind,target))return;
+  return {text:"원전표 거래일 "+source+" · 복사 일자 "+day,
+    label:target===today?"오늘로 변경":"원전표 거래일로 변경",value:target};
+}
 export function tradeDateReview(periods,party,kind,day,min,reversal=false){
   if(min&&tradeWeekday(day)&&day<min){
     const label=reversal?"취소일은 원전표 거래일 ":kind?.endsWith("_return")?
@@ -7500,6 +7509,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     // Protect linked drafts too, without enabling manual overrides on imported lines.
     const journalCopy=copying&&view.journalEntry&&!favorite;
+    const copyDate=copying&&!favorite;
+    const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
     const protectInput=manual||quickPayment||journalCopy||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
     const regular=direct&&!connected&&!view.journalEntry&&!quickDay;
@@ -7524,10 +7535,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const kindOptions=quickChoices.length?quickChoices.map(k=>[k,tradeNumber(k)+". "+kinds[k]]):
         choices.map(k=>[k,kinds[k]]);
       const kindField='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select></label>';
-      const dateInput=direct||quickPayment?
+      const dateInput=direct||quickPayment||copyDate?
         '<div class="slipDateEntry"><button type="button" data-date-digits aria-label="거래일 숫자 입력" aria-haspopup="dialog" title="거래일 숫자 입력">숫자</button>'+date+'</div>':date;
       html=dateInput+(bookFirst?"":kindField);
-      if(shipment||recoveries.length||journalDay||lastDay||direct&&!connected&&!needsBook)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
+      if(shipment||recoveries.length||journalDay||lastDay||canResetTradeDate)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
         periodReviewFields;
       if(connected){
@@ -7914,8 +7925,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const dateHint=form.querySelector(".movementDate");
     const dateChoice=()=>{
       const f=form.elements;
-      if(direct&&!connected&&!needsBook){
+      if(canResetTradeDate){
         const choice=closedDateChoice(db.finance.closedPeriods,f.party.value,f.kind.value,f.date.value,kstDate());
+        if(copyDate&&!choice)return copiedTradeDateChoice(db.finance.closedPeriods,r,f.party.value,f.kind.value,f.date.value,kstDate());
         if(choice!==undefined)return choice;
       }
       if(lastDay)return carried&&f.date.value===lastDay?
@@ -7928,7 +7940,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(dateHint)dateHint.querySelector("button").onclick=()=>{
       const choice=dateChoice();
       if(writing||!choice?.value)return;
-      if(journalDay||lastDay||direct&&!connected)form.elements.date.max=choice.value;
+      if(journalDay||lastDay||canResetTradeDate)form.elements.date.max=kstDate();
       form.elements.date.value=choice.value;
       form.oninput();
       form.elements.date.focus();

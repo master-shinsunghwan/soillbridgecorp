@@ -800,7 +800,7 @@ import {returnBalanceText} from "../static/erp/ledger.js";
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {closedDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus} from "../static/erp/ledger.js";
 {
   const draft={op:"draft"},repeat={checked:false,hasAttribute:()=>false};
   const quick={...repeat,checked:true,hasAttribute:key=>key==="data-quick-repeat"};
@@ -846,6 +846,16 @@ import {closedDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus} f
   assert.equal(closedDateChoice([range],"S","sale_return",range.start,today),undefined);
   assert.equal(closedDateChoice([range],"S","purchase",range.start,today),undefined);
   assert.equal(closedDateChoice([range],"B","sale",range.start,today),undefined);
+  const original={party_id:"S",kind:"sale",trade_date:range.start};
+  const copy=(periods,day=today,party="S",kind="sale")=>copiedTradeDateChoice(periods,original,party,kind,day,today);
+  assert.equal(copy([]).value,range.start);
+  assert.equal(copy([],range.start).value,today);
+  assert.equal(copy([range]),undefined);
+  assert.equal(copy([closedToday],range.start),undefined);
+  assert.equal(copy([],today,"B"),undefined);
+  assert.equal(copy([],today,"S","purchase"),undefined);
+  assert.equal(copy([],range.end),undefined);
+  console.log("PASS copied trade offers only open original and current days for the original party and side");
   console.log("PASS closed manual trade suggests today only for the same party and side when today is open");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
