@@ -964,7 +964,20 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   console.log("PASS closed manual trade suggests today only for the same party and side when today is open");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnScheduleText,returnReversalSchedule} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnScheduleText,returnReversalSchedule,originalSchedule} from "../static/erp/ledger.js";
+{
+  const sale={kind:"sale",state:"posted",remaining:3300,id:"s"};
+  const plan={entry_id:"s",planned_on:"2026-12-26",amount:1200,remaining:3300,pending:0,note:"내부"};
+  const result=originalSchedule(sale,plan,500n);
+  assert.match(result.text,/확정 미결 3,300원 · 미확정 차감 500원 · 수금 예정 2026-12-26 · 1,200원 · 잔액 재확인/);
+  for(const term of ["3300","500","1200","1,200원"])assert.ok(result.terms.includes(term));
+  assert.ok(!result.terms.join("").includes("내부"));
+  assert.equal(originalSchedule({...sale,remaining:0},plan).text,"완납");
+  assert.equal(originalSchedule({...sale,reversal_id:"r"},plan).text,"");
+  assert.equal(originalSchedule(sale,{...plan,entry_id:"x"}).text,"확정 미결 3,300원");
+  assert.equal(originalSchedule(sale,{...plan,amount:0}).text,"확정 미결 3,300원");
+  console.log("PASS original picker separates pending reductions, confirmed balance and matching schedules");
+}
 {
   const sale={kind:"sale",remaining:0,gross:3300,id:"s",party_id:"p"};
   const plan={entry_id:"s",amount:1200,planned_on:"2026-12-26",remaining:2200,pending:0};
