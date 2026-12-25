@@ -8361,7 +8361,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       terms.notice.hidden=true;
       $("priceInfo").after(terms.notice);
     }
-    function rememberTerms(withQuantity){
+    function rememberTerms(withQuantity,privateId=null){
+      // Matching amounts alone do not mean the user chose the party's quote.
+      if(privateId)payload.privateBasis=privateId;
+      else delete payload.privateBasis;
       const f=form.elements;
       if(!f.costType)return;
       terms.current={kind:f.kind.value,party:f.party.value,sku:f.sku.value,
@@ -8661,10 +8664,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           f.sku.value=quote.sku_id;
           f.qty.value=quote.quantity;
           f.price.value=quote.price;
-          rememberTerms(true);
+          rememberTerms(true,quote.id);
           f.tax.value="";
           f.tax.placeholder="이번 세액 입력 · 면세는 0";
-          payload.privateBasis=quote.id;
           form.oninput();
           f.tax.focus();
         };
@@ -8708,7 +8710,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             rememberTerms(withQuantity);
             f.tax.value="";
             f.tax.placeholder="이번 세액 입력 · 면세는 0";
-            delete payload.privateBasis;
             form.oninput();
             f.tax.focus();
           };
