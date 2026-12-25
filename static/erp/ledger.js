@@ -6463,6 +6463,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
     };
   }
+  function updateCashDate(hint,original){
+    if(!hint)return;
+    const f=form.elements,book=books.find(b=>b.id===f.book.value);
+    const {min,reason}=cashDateLimit(book?.opening_date,original);
+    f.date.min=min;
+    const warning=f.date.validity.rangeUnderflow?reason+"("+min+") 당일 또는 이후로 거래일을 선택하세요.":"";
+    hint.hidden=!warning;
+    if(hint.textContent!==warning)hint.textContent=warning;
+  }
   function openVoucherSettlement(r=selected,immediate=false){
     const single=plannedTrade(r);
     const voucher=single?{lines:[r],remaining:BigInt(r.remaining)}:voucherDetails(manualRows(r),r);
@@ -6485,6 +6494,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     $("moneyTitle").textContent="전표 전체 "+name;
     $("moneyFields").innerHTML=`<p>${esc(r.party)} · ${esc(r.party_code)}　${esc(ref)}</p>
       ${field("date",name+"일","date",immediate?r.trade_date:kstDate())}
+      <p class="baljuWarning" data-cash-date role="status" hidden></p>
       ${plan?methodSelect(plan.method):""}
       ${select("book","결제장부",books.map(b=>[b.id,bookLabel(b)]),plan?.book||"")}
       ${plan?'<small data-payment-hint></small>':""}
@@ -6498,8 +6508,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       <p id="gross">${name} 합계 ${money(voucher.remaining)}원</p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true);
-    form.oninput=plan?bindPaymentFields(false):null;
-    if(plan)form.oninput();
+    const updatePayment=plan?bindPaymentFields(false):null;
+    const dateHint=form.querySelector("[data-cash-date]");
+    const original=voucher.lines.reduce((day,line)=>line.remaining>0&&line.trade_date>day?line.trade_date:day,"");
+    form.oninput=()=>{
+      updatePayment?.();
+      updateCashDate(dateHint,original);
+    };
+    form.oninput();
     $("moneyError").textContent="";
     $("moneySubmit").textContent=name+" 초안 저장";
     dialog.showModal();
@@ -7210,15 +7226,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       const day=tradeWeekday(form.elements.date.value);
       if(weekday.textContent!==day)weekday.textContent=day;
       refreshDateChoice();
-      if(cashDateHint){
-        const f=form.elements;
-        const book=books.find(b=>b.id===f.book.value);
-        const {min,reason}=cashDateLimit(book?.opening_date,op==="settle"?r.trade_date:undefined);
-        f.date.min=min;
-        const warning=f.date.validity.rangeUnderflow?reason+"("+min+") 당일 또는 이후로 거래일을 선택하세요.":"";
-        cashDateHint.hidden=!warning;
-        if(cashDateHint.textContent!==warning)cashDateHint.textContent=warning;
-      }
+      updateCashDate(cashDateHint,op==="settle"?r.trade_date:undefined);
       updatePeriod?.();
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
