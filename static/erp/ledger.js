@@ -4352,13 +4352,14 @@ function bindBusinessFormat(input){
   return validate;
 }
 
-export function partyInfo(db,api,initial,refresh){
-  if(!db.finance||document.querySelector("dialog[open]"))return;
+export function partyInfo(db,api,initial,refresh,fromSlip=false){
+  if(!db.finance||document.querySelector(fromSlip?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
+  if(fromSlip&&(!initial||!$("moneyDialog")?.open))return;
   const modal=document.createElement("dialog");
   modal.id="partyInfo";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-label","거래처 정보");
-  const mayEdit=db.permissions.includes("erp_finance_write");
+  const mayEdit=!fromSlip&&db.permissions.includes("erp_finance_write");
   modal.innerHTML=`<h2>거래처 정보</h2><form autocomplete="off">
     <label class="partyPick">장부명<select name="party"><option value="">거래처 선택</option>
       ${opts(db.parties.map(p=>[p.id,partyLabel(p)]),initial)}</select></label>
@@ -4423,7 +4424,7 @@ export function partyInfo(db,api,initial,refresh){
     editing=editingNow;
     status.textContent="";
     resetMatch();
-    pick.disabled=editing;
+    pick.disabled=fromSlip||editing;
     close.textContent=editing?"수정 취소":"닫기";
     balances.hidden=!info;
     body.replaceChildren();
@@ -7726,6 +7727,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           <p class="priceNote">${r.draft>0n?"초안 "+money(r.draft)+"원 제외 · ":""}${kinds[initial]} 가능 ${money(r.free)}원 · 실제 이체는 없습니다.</p>`;
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
+      if(connected||!needsBook)html+='<button type="button" data-slip-party-info aria-haspopup="dialog" hidden>거래처 정보</button>';
       if(needsBook)html+=select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),isCash()?view.scope:"");
       html+='<small data-slip-balance aria-live="polite" title="조회 시점까지 확정과 취소를 반영한 장부 금액입니다. 입력 중인 금액과 초안은 제외합니다." hidden></small>';
       if(bookFirst)html+=kindField;
@@ -8138,6 +8140,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const updatePeriod=bindPeriodCheck(op==="reverse"?r:null,refreshDateChoice);
     const cashDateHint=form.querySelector("[data-cash-date]");
     const partyHint=form.querySelector("[data-entry-party]");
+    const partyDetails=form.querySelector("[data-slip-party-info]");
+    const slipParty=()=>form.elements.party?.value??payload.party;
+    if(partyDetails)partyDetails.onclick=()=>partyInfo(db,api,slipParty(),null,true);
     const balanceHint=form.querySelector("[data-slip-balance]");
     const qtyLabel=form.querySelector("[data-qty-label]");
     let displayedSku;
@@ -8185,7 +8190,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         partyHint.toggleAttribute("data-required",!field.value&&!!form.elements.costType);
         if(partyHint.textContent!==label)partyHint.textContent=label;
       }
-      const selectedId=needsBook?form.elements.book.value:form.elements.party?.value??payload.party;
+      if(partyDetails)partyDetails.hidden=!slipParty();
+      const selectedId=needsBook?form.elements.book.value:slipParty();
       if(balanceId!==selectedId){
         balanceId=selectedId;
         showSlipBalance(balanceHint,selectedId,needsBook);
