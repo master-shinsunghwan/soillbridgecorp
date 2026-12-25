@@ -131,7 +131,22 @@ import {plannedTrade,selectedReturn} from "../static/erp/desktop.js";
   assert.equal(selectedReturn([],sale,{lines:[sale,{...sibling,movement_id:"ship"}]}),undefined);
   console.log("PASS selected return for a posted trade rejects linked, exhausted, incomplete or reversed sources");
 }
-import {manualOrderRows,sortManualOrder,manualQuantityReview} from "../static/erp/ledger.js";
+import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts} from "../static/erp/ledger.js";
+{
+  const catalog=new Map([["p",{unit:" 개 "}],["q",{unit:"묶음"}]]);
+  const lines=[{sku_id:"p",quantity:2,manual_stock_id:"wh"},{sku_id:"q",quantity:4},
+    {sku_id:"p",quantity:3}];
+  const review=(kind,rows=lines)=>manualQuantityParts(rows,catalog,kind);
+  assert.deepEqual(review("sale"),{subtotal:"수량 5개 · 4묶음",movement:"출고 예정 2개"});
+  assert.equal(review("purchase").movement,"입고 예정 2개");
+  assert.equal(review("sale",lines.slice(1)).movement,"장부만");
+  assert.equal(review("sale",[]),null);
+  assert.equal(review("sale_return"),null);
+  for(const change of [{balju_line:"line"},{movement_id:"move"},{balju_link:"group"},{sku_id:"unknown"}]){
+    assert.equal(review("sale",[lines[0],{...lines[1],...change}]),null);
+  }
+  console.log("PASS hides only quantity subtotals while keeping stock impact separate from ledger rows and linked sources");
+}
 {
   const catalog=new Map([["A",{unit:"개"}],["B",{unit:"세트"}],["C",{unit:"개"}]]);
   const a={sku_id:"A",quantity:3,manual_stock_id:"main"};

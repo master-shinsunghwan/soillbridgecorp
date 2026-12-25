@@ -1543,10 +1543,14 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .planReview .priceCheck{display:flex;align-items:center;gap:8px;line-height:1.5}
 #moneyFields [data-payment-hint],#moneyFields .planReview small{display:block;color:var(--muted);line-height:1.5}
 #addManualItem,#bulkManualItems{margin:0 0 10px;color:var(--green);border-color:var(--green)}
+#manualLineDisplay:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:4px 0 8px}
+#manualLineDisplay strong{font-weight:500}
+#manualLineDisplay [aria-pressed=true]{background:var(--selected);color:var(--green);border-color:var(--green)}
+#manualItemList [hidden]{display:none}
 #manualItemList{border-top:1px solid var(--line);margin:0 0 12px}
 #manualItemList .manualLine{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-bottom:1px solid var(--line);gap:8px;padding:6px 8px}
 #manualItemList .manualLine[aria-current]{background:var(--selected);box-shadow:inset 3px 0 var(--green)}
-#manualItemList .manualLine>button{min-width:0;background:transparent;border:none;text-align:left;display:grid;gap:3px;white-space:normal;overflow-wrap:anywhere;padding:5px}
+#manualItemList .manualLine>button{min-width:0;background:transparent;border:none;text-align:left;display:grid;gap:3px;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;padding:5px}
 #manualItemList .manualLine>div{text-align:right;font-variant-numeric:tabular-nums}
 #manualItemList [data-remove]{min-width:56px;display:block;margin:5px 0 0 auto;color:var(--clay)}
 #manualItemList .manualSum{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;background:var(--paper);padding:10px;margin-bottom:6px}

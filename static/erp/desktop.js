@@ -3310,6 +3310,13 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
         `<span data-line-total>소계 ${fmt(r.quantity)} · 금액 ${fmt(BigInt(r.gross)-BigInt(r.tax||0))}원 · 세액 ${fmt(r.tax)}원</span>`);
     controls.before(compact);
   }
+  bindLineVisibility(root,controls,actor,!!unit);
+}
+
+// The draft editor replaces its rows on each edit. Keep its buttons and
+// display state alive even when the browser cannot persist preferences.
+export function bindLineVisibility(root,controls,actor,hasUnit=true){
+  const redraw=[];
   function toggle(key,label,visible){
     const storage="erp.slipDetail."+actor+"."+key;
     try{
@@ -3331,9 +3338,11 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
     };
     controls.append(button);
     draw();
+    redraw.push(draw);
   }
-  if(unit)toggle("unit","단위",false);
+  if(hasUnit)toggle("unit","단위",false);
   toggle("total","소계",true);
+  return ()=>redraw.forEach(draw=>draw());
 }
 
 // Display the two sides of one immutable activity, not a new posting. The SQL
