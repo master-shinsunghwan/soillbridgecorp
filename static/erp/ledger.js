@@ -1,4 +1,4 @@
-import {returnAllocations,returnProgress} from "./desktop.js";
+import {returnAllocations,returnProgress,slipSearch} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderStatus,saleOrderRows} from "./stock.js";
@@ -6199,7 +6199,18 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
   };
   const display=$("manualLineDisplay");
   const find=$("findItem"),findTitle=find?.title;
+  function inspectLine(button){
+    const product=catalog?.get(lines[Number(button.dataset.lineHistory)]?.sku);
+    if(product)slipSearch(db,null,product.code,null,null,{fromVoucher:true},product);
+  }
   list.onkeydown=e=>{
+    if(e.key==="F8"&&plainEntryKey(e,true)){
+      const history=e.target.closest(".manualLine")?.querySelector("[data-line-history]");
+      if(!history)return;
+      e.preventDefault();
+      if(!e.repeat)inspectLine(history);
+      return;
+    }
     if(!plainEntryKey(e,true)||!["ArrowUp","ArrowDown"].includes(e.key))return;
     const memo=e.target.matches("button[data-review-memo]");
     if(!memo&&!e.target.matches("button[data-line]:not([data-remove])"))return;
@@ -6356,6 +6367,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
     });
   };
   list.onclick=e=>{
+    const history=e.target.closest("button[data-line-history]");
+    if(history)return inspectLine(history);
     const review=e.target.closest("button[data-review-tax-line],button[data-review-source],button[data-review-memo]");
     if(review){
       if(save.disabled)return;
@@ -6465,7 +6478,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
           <small>${esc(row.warehouse||"장부만")}</small>${changedTaxBasis(row)?'<small class="lineConflict">세액 재확인</small>':""}<small data-review hidden></small></button>
-        <div><b>${total}</b><button type="button" data-line="${i}" data-remove aria-label="${i+1}번째 품목 삭제">삭제</button></div>
+        <div><b>${total}</b>
+          ${product?`<button type="button" data-line-history="${i}" aria-keyshortcuts="F8" aria-label="${i+1}번째 ${label} 거래내역 조회 (F8)">거래내역 (F8)</button>`:""}
+          <button type="button" data-line="${i}" data-remove aria-label="${i+1}번째 품목 삭제">삭제</button></div>
         <button type="button" data-review-memo="${i}" title="${i+1}번째 품목 적요로 이동" aria-keyshortcuts="ArrowUp ArrowDown">
           ${row.memoLocked?"적요 고정":"적요"} · ${esc(row.memo.trim()||"입력하기")}
         </button>

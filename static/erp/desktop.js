@@ -1523,7 +1523,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return `<th data-label="${t}"${noteClass(t)}${aria}>${body}</th>`;
     };
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
-      (pickerItem?" · 조회 전용 · 닫으면 품목 선택으로 돌아갑니다.":" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
+      (pickerItem?` · 조회 전용 · 닫으면 ${view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(aliasScope)summary.textContent+=" · "+aliasScope;
     const heading=slipPrintTitle(mode,shown,found);
