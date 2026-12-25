@@ -6820,6 +6820,20 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function orderReference(r){
     return [r.balju_order&&"발주모아 "+r.balju_order,r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
   }
+  function showSlipBalance(hint,id,cash){
+    const balance=slipBookBalance(db.finance,entries,id,cash);
+    hint.hidden=!balance;
+    const text=balance?balance+" · 전체 기간 확정 기준":"";
+    if(hint.textContent!==text)hint.textContent=text;
+  }
+  function settlementPartyBalance(r){
+    const balance=slipBookBalance(db.finance,entries,r.party_id,false);
+    return balance?"거래처 전체 · "+balance+" · 확정 기준":"";
+  }
+  function settlementPartyHint(r){
+    const text=settlementPartyBalance(r);
+    return text?`<small class="priceNote" data-settlement-party>${esc(text)}</small>`:"";
+  }
   function chooseQuickSettlement(kind,day){
     const paying=kind==="payment",name=paying?"출금 · 지급":"입금 · 수금";
     const rows=quickSettlementRows(db.finance.entries,kind,day,view.scope);
@@ -6855,6 +6869,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         basis.className="originalAmounts";
         basis.textContent=settlementBasis(current,allocations.get(current.id)||[]);
         info.append(basis);
+        const balance=settlementPartyBalance(current);
+        if(balance){
+          const hint=document.createElement("small");
+          hint.dataset.settlementParty="";
+          hint.textContent=balance;
+          info.append(hint);
+        }
       }
     });
   }
@@ -6950,9 +6971,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     payload={op:"draft",actor:db.actor,request:requestKey(),kind,party:r.party_id,creditSource:r.id};
     $("moneyTitle").textContent=kinds[kind]+" 등록";
     $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
-      "　처리 가능 "+money(free)+"원</p>"+field("date","처리일","date",kstDate())+
+      "　처리 가능 "+money(free)+"원</p>"+settlementPartyHint(r)+field("date","처리일","date",kstDate())+
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
-      (refund?select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),""):
+      (refund?select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),"")+
+        '<small data-slip-balance aria-live="polite" hidden></small>':
         select("target","후속 전표",candidates.map(t=>[t.id,t.trade_date+" · "+t.reference+" · "+money(t.free)+"원"]),""))+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
       field("memo","적요","text",kinds[kind]+" · "+r.reference,160)+slipNoteInput+
@@ -6962,7 +6984,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     f.price.max=free;
     const dateHint=form.querySelector("[data-cash-date]");
     form.oninput=e=>{
-      if(refund)return updateCashDate(dateHint,r.trade_date,"반품일");
+      if(refund){
+        showSlipBalance(form.querySelector("[data-slip-balance]"),f.book.value,true);
+        return updateCashDate(dateHint,r.trade_date,"반품일");
+      }
       const target=candidates.find(t=>t.id===f.target.value);
       if(e?.target===f.target)f.price.value=f.price.max=target?Math.min(free,Number(target.free)):free;
       showDateLimit(dateHint,target?.trade_date||r.trade_date,target?"후속 전표 거래일":"반품일");
@@ -7114,10 +7139,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       parts:voucher.lines.filter(e=>e.remaining>0).map(e=>({target:e.id,amount:e.remaining}))};
     $("moneyTitle").textContent="전표 전체 "+name;
     $("moneyFields").innerHTML=`<p>${esc(r.party)} · ${esc(r.party_code)}　${esc(ref)}</p>
+      ${settlementPartyHint(r)}
       ${field("date",name+"일","date",immediate?r.trade_date:kstDate())}
       <p class="baljuWarning" data-cash-date role="status" hidden></p>
       ${plan?methodSelect(plan.method):""}
       ${select("book","결제장부",books.map(b=>[b.id,bookLabel(b)]),plan?.book||"")}
+      <small data-slip-balance aria-live="polite" hidden></small>
       ${plan?'<small data-payment-hint></small>':""}
       ${field("reference",name+" 전표번호","text",(r.kind==="sale"?"RC-":"PY-")+request.slice(0,8),61)}
       ${field("memo","적요","text",ref+" 전액 "+name,160)}
@@ -7130,10 +7157,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true,false,true);
     const updatePayment=plan?bindPaymentFields(false):null;
+    const balanceHint=form.querySelector("[data-slip-balance]");
     const dateHint=form.querySelector("[data-cash-date]");
     const original=voucher.lines.reduce((day,line)=>line.remaining>0&&line.trade_date>day?line.trade_date:day,"");
     form.oninput=()=>{
       updatePayment?.();
+      showSlipBalance(balanceHint,form.elements.book.value,true);
       updateCashDate(dateHint,original);
     };
     form.oninput();
@@ -7417,7 +7446,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 ${money(r.remaining)}원</p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
         if(orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
-        if(op==="settle")html+=`<p class="priceNote" data-settlement-basis>${esc(settlementBasis(r,db.finance.entries))}</p>
+        if(op==="settle")html+=`${settlementPartyHint(r)}
+          <p class="priceNote" data-settlement-basis>${esc(settlementBasis(r,db.finance.entries))}</p>
           <p class="priceNote">${r.draft>0n?"초안 "+money(r.draft)+"원 제외 · ":""}${kinds[initial]} 가능 ${money(r.free)}원 · 실제 이체는 없습니다.</p>`;
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
@@ -7874,9 +7904,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const selectedId=needsBook?form.elements.book.value:form.elements.party?.value??payload.party;
       if(balanceId!==selectedId){
         balanceId=selectedId;
-        const balance=slipBookBalance(db.finance,entries,selectedId,needsBook);
-        balanceHint.hidden=!balance;
-        balanceHint.textContent=balance?balance+" · 전체 기간 확정 기준":"";
+        showSlipBalance(balanceHint,selectedId,needsBook);
       }
       const day=tradeWeekday(form.elements.date.value);
       if(weekday.textContent!==day)weekday.textContent=day;
