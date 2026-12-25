@@ -6761,12 +6761,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(!data.finance||!data.permissions.includes("erp_finance_write")||writing||document.querySelector("dialog[open]"))return;
     if(kind==="book"&&(id||data.finance.books.length))return;
     const copy=kind==="copySlip",cash=kind==="expense"||kind==="income"||kind==="book";
-    if(!copy&&!cash&&!trades.includes(kind)&&!["sale_return","purchase_return","voucherSettle","quickTrade"].includes(kind))return;
+    const settlement=kind==="receipt"||kind==="payment";
+    if(settlement&&(id||!data.finance.books.length))return;
+    if(!copy&&!cash&&!settlement&&!trades.includes(kind)&&!["sale_return","purchase_return","voucherSettle","quickTrade"].includes(kind))return;
     const book=copy?journalCopyBook(data.finance.entries.find(row=>row.id===id)):cash?"cash":"ledger";
     if(!book)return;
     prepareLedger(data,book,{journalEntry:true,journalDay:journalEntryDay(journal),
       scope:"",query:"",warehouse:"",scroll:0});
     selected=id?entries.get(id):null;
+    if(settlement)return openForm(kind,{quickDay:view.journalDay||kstDate()});
     if(id&&kind.endsWith("_return")){
       if(selectedReturn(data.finance.entries,selected)===kind&&eligible(selected))return open("credit");
       return;

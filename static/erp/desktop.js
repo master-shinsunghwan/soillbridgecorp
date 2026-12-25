@@ -3938,6 +3938,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       <button type="button" data-kind="sale_return" title="매출 반품 · 원전표 선택">반입</button>
       <button type="button" data-kind="purchase_return" title="매입 반품 · 원전표 선택">반출</button>
     </div>${db.finance.books.length===0?'<button type="button" id="dayFirstBook" aria-haspopup="dialog">입출금 장부 등록</button>':""}
+    ${db.finance.books.length?`<button type="button" id="daySaleReceipt" aria-haspopup="dialog" title="미결 매출 전표를 선택해 입금 기록">매출 수금</button>
+    <button type="button" id="dayPayment" aria-haspopup="dialog" title="미결 매입 전표를 선택해 출금 기록">매입 지급</button>`:""}
     <button type="button" id="dayQuickTrade" aria-haspopup="dialog" aria-keyshortcuts="F9">빠른전표입력 (F9)</button>`:""}
     ${reviewMoves?`<button type="button" id="dayLoadMoves" aria-haspopup="dialog" title="조회 기간에 출고·회수한 자료와 기존 전표 확인">${db.permissions.includes("erp_finance_write")?"출고·회수 불러오기":"출고·회수 대조"}</button>`:""}
     <button data-slip-find>전표 검색</button>${route("폐기 초안 조회","ledger","discarded")}
@@ -3980,6 +3982,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   if($("dayEntry")){
     const firstBook=$("dayFirstBook");
     if(firstBook)firstBook.onclick=()=>startTrade("book");
+    if($("daySaleReceipt"))$("daySaleReceipt").onclick=()=>startTrade("receipt");
+    if($("dayPayment"))$("dayPayment").onclick=()=>startTrade("payment");
     $("dayQuickTrade").onclick=()=>startTrade("quickTrade");
     bindTradeNumbers($("dayEntry").querySelectorAll("button[data-kind]"));
     $("dayEntry").onclick=e=>{
