@@ -1502,13 +1502,31 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     draw(true);
     out.querySelector("[data-hit]")?.focus();
   };
-  form.oninput=()=>{clearResults();summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";};
+  function reorder(){
+    const selected=out.querySelector("[data-hit][aria-selected=true]");
+    const entry=selected&&shown[Number(selected.dataset.hit)];
+    const left=out.scrollLeft;
+    saveHistoryOrder();
+    draw();
+    const index=shown.indexOf(entry);
+    if(index>=0)highlight(out.querySelector(`[data-hit="${index}"]`));
+    else if(entry&&shown.length){
+      highlight(null);
+      summary.append(" · 선택한 전표가 표시 범위를 벗어났습니다. 자료 수를 늘리거나 다시 선택하세요.");
+    }
+    out.scrollLeft=left;
+  }
+  form.oninput=e=>{
+    if(e.target===fields.order)return;
+    clearResults();
+    summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";
+  };
   form.onchange=e=>{
     const field=e.target;
     if(field===fields.count)limitMode();
-    if(field===fields.order)saveHistoryOrder();
+    if(field===fields.order)return reorder();
     if((mode==="item"||historyFilters)&&[fields.count,fields.limit,fields.direction,fields.remember].includes(field))saveItemOptions();
-    if([fields.count,fields.limit,fields.direction,fields.remember,fields.order].includes(field))draw();
+    if([fields.count,fields.limit,fields.direction,fields.remember].includes(field))draw();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
   };
   fields.limit.onkeydown=e=>{
@@ -1538,15 +1556,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   out.onclick=e=>{
     const sort=e.target.closest("[data-slip-sort]");
     if(sort){
-      const selected=out.querySelector("[data-hit][aria-selected=true]");
-      const entry=selected&&shown[Number(selected.dataset.hit)];
-      const left=out.scrollLeft;
       fields.order.value=sort.dataset.slipSort;
-      saveHistoryOrder();
-      draw();
-      const index=shown.indexOf(entry);
-      if(index>=0)highlight(out.querySelector(`[data-hit="${index}"]`));
-      out.scrollLeft=left;
+      reorder();
       out.querySelector("th[aria-sort] button")?.focus({preventScroll:true});
       return;
     }
