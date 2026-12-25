@@ -870,6 +870,12 @@ def validate_slip_category(db, uid, data):
 
 def draft(db, uid, data, receipt_group=None):
     kind = text(data, "kind")
+    if "itemNote" in data:
+        note = data["itemNote"]
+        if (kind not in TRADES or not data.get("sku") or not isinstance(note, str)
+                or not note.strip() or len(note) > 160 or any(ord(c) < 32 for c in note)
+                or any(k in data for k in ("movement", "baljuLine", "bankRef", "bookingBatch"))):
+            raise Invalid("수기 매입·매출 품목 비고는 한 줄 160자 이내로 입력하세요.")
     if "slipCategory" in data and data["slipCategory"] != "":
         selected = data["slipCategory"]
         versions = selected if isinstance(selected, list) else [selected]
@@ -1480,7 +1486,7 @@ def draft_items(db, uid, data, stock_allowed):
     items = data["extraItems"]
     shared = {"kind", "date", "party", "slipCategory", "slipNote", "slipPriority", "paymentPlan",
               "noProof", "proofBasis", "quickEntry"}
-    fields = {"sku", "qty", "price", "tax", "memo", "manualStock", "privateBasis"}
+    fields = {"sku", "qty", "price", "tax", "memo", "manualStock", "privateBasis", "itemNote"}
     single = data.get("oneVoucher", False)
     if (type(single) is not bool or not isinstance(items, list) or not 1 <= len(items) <= 9
             or text(data, "kind") not in TRADES
@@ -2045,6 +2051,7 @@ def read(db):
                {PRIVATE_ITEM_SOURCE} AS private_item_source,
                a.operation='draft' AND coalesce(a.payload->'quickEntry'='true'::jsonb,false) AS quick_entry,
                a.payload->>'separateReason' AS separate_reason,
+               CASE WHEN a.operation='draft' THEN a.payload->>'itemNote' END AS item_note,
                CASE WHEN a.operation='draft' THEN a.payload->>'slipNote' END AS slip_note,
                CASE WHEN a.operation='draft' THEN a.payload->>'slipPriority' END AS slip_priority,
                CASE WHEN a.operation='draft' THEN (a.payload->>'noProof')::boolean END AS no_proof,

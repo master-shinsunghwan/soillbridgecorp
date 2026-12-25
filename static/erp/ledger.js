@@ -179,6 +179,7 @@ export function movementTradeDefaults(db,view){
 }
 const slipNoteInput = '<label class="slipNote"><span>참고사항<br><small>내부용</small></span>'+
   '<textarea name="slipNote" rows="2" maxlength="1000" placeholder="거래명세서에 표시되지 않습니다"></textarea></label>';
+const itemNoteSummary=r=>r.item_note?`<div class="priceNote">품목 비고 · 내부용　${esc(r.item_note)}</div>`:"";
 const slipNoteSummary = r => internalMarks(r)+(r.slip_note?
   `<div class="slipNote finlines"><span>전표 참고사항 · 내부용</span><strong>${esc(r.slip_note)}</strong></div>`:"");
 export function proofSelection(previous,kind,account,branches){
@@ -5809,6 +5810,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     return matchingTradeSource(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax);
   }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
+  const note=form.querySelector("[data-item-note]");
+  note.onkeydown=e=>{
+    if(e.key==="Enter"&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.isComposing){
+      e.preventDefault();
+      if(!e.repeat)f.reference.focus();
+    }
+  };
   const display=$("manualLineDisplay");
   const find=$("findItem"),findTitle=find?.title;
   list.onkeydown=e=>{
@@ -5831,6 +5839,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   let reviewError="";
   const read=()=>{
     const line=Object.fromEntries(fields.map(key=>[key,f[key].value]));
+    if(note.value.trim()&&line.sku)line.itemNote=note.value.trim();
     line.memoLocked=f.memo.readOnly;
     line.autoMemo=f.memo.dataset.autoMemo;
     if(!supplyField.disabled&&supplyScope===supplyKey()&&supplyField.value)line.supplyReview=supplyField.value;
@@ -5858,6 +5867,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     current=index;
     const row=lines[index];
     for(const key of fields)f[key].value=row[key];
+    note.value=row.itemNote||"";
+    note.dataset.sku=row.sku;
     supplyScope=supplyKey();
     supplyField.value=row.supplyReview||"";
     f.memo.readOnly=!!row.memoLocked;
@@ -6005,6 +6016,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   };
   function update(){
     const multi=lines.length>1;
+    if(note.dataset.sku!==f.sku.value){
+      note.value="";
+      note.dataset.sku=f.sku.value;
+    }
+    note.parentElement.hidden=note.disabled=!f.sku.value||!!f.costType.value;
     const key=supplyKey();
     supplyField.disabled=!f.party.value||!f.sku.value||!!f.costType.value;
     supplyField.parentElement.hidden=supplyField.disabled;
@@ -6062,6 +6078,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       return `<div class="manualLine" ${total.length>11?"data-long-amount":""} ${i===current?'aria-current="true"':""}>
         <button type="button" data-line="${i}" aria-label="${i+1}번째 품목 수정">
           <strong>${i+1}. ${label}${unit}${i===current?" · 편집 중":""}</strong>
+          ${row.itemNote?`<small>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
           <small>${esc(row.warehouse||"장부만")}</small>${changedTaxBasis(row)?'<small class="lineConflict">세액 재확인</small>':""}<small data-review hidden></small></button>
@@ -6106,7 +6123,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     return false;
   }
   function collect(data){
-    if(lines.length===1)return true;
+    if(lines.length===1){
+      if(!note.disabled&&note.value.trim())data.itemNote=note.value.trim();
+      return true;
+    }
     if(!review())return false;
     const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,appliedTerms,supplyReview,taxBasis,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
@@ -6721,6 +6741,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       ${settlement.length>1?`<label class="allocationPick">품목별 결제
         <select data-allocation>${opts(settlement.map(e=>[e.id,e.target+" · "+money(e.gross)+"원"]),r.id)}</select></label>`:""}
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>
+      ${itemNoteSummary(r)}
       ${slipNoteSummary(r)}
       ${links.length?`<div class="finlines linkedTrades"><strong>연결 내역</strong>
         ${links.map((e,i)=>`<button type="button" data-linked-history="${i}" aria-haspopup="dialog">
@@ -7466,6 +7487,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         <strong>${esc(voucherNumber(e))} · ${esc(products.get(e.sku_id))}</strong> ${reviewHistoryLink(e)}
         <div>${esc(e.memo)} · ${money(e.quantity)} × ${money(e.price)}원 + 세액 ${money(e.tax)}원</div>
         <b>${money(e.gross)}원</b>　${op==="discard"?"재고 미반영":esc(movement(e,op==="reverse",catalog.get(e.sku_id)?.unit))}
+        ${itemNoteSummary(e)}
         ${op==="discard"?"":stockReview(e,op==="reverse")}
         ${op==="post"?priceReview(e,payload.manualLines[i],i):""}
       </section>`).join("")}</div>
@@ -7746,6 +7768,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
+          '<label hidden>품목 비고 · 내부용<input type="text" data-item-note maxlength="160" placeholder="이 품목에만 저장 · 명세서 제외"></label>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F5"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.</small>'+
@@ -7764,6 +7787,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         r.quantity,db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
+        ${itemNoteSummary(r)}
         ${slipNoteSummary(r)}
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
         ${impact?`<div class="totalCheck"><strong>${impact.total}</strong><small>${esc(impact.detail)}</small></div>`:
