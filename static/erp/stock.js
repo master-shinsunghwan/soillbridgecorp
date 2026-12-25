@@ -355,8 +355,12 @@ export function saleOrderRows(db,partyId,skuId=""){
       db.permissions.includes("erp_finance_write");
     // A recovery link describes allocation only. It never authorizes another return.
     const recoveryFree=move.operation==="return"&&linked.length===bills.length&&
+      Number.isSafeInteger(move.quantity)&&move.quantity>0&&
+      bills.every(e=>Number.isSafeInteger(e.quantity)&&e.quantity>0)&&
       Number.isSafeInteger(free)&&free>=0&&free<=move.quantity?free:null;
-    item.events.push({move,status,bills,loadable,recoveryFree});
+    const recoveryDraft=recoveryFree==null?null:bills.reduce((n,e)=>n+(e.state==="draft"?e.quantity:0),0);
+    const recoveryPosted=recoveryFree==null?null:move.quantity-recoveryFree-recoveryDraft;
+    item.events.push({move,status,bills,loadable,recoveryFree,recoveryDraft,recoveryPosted});
     item.search.push(move.moved_on,...bills.flatMap(billFields));
   }
   return [...items.values()];

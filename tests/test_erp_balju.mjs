@@ -105,6 +105,16 @@ import {saleOrderRows} from "../static/erp/stock.js";
   assert.equal(free([{...ret,state:"posted",reversal_id:"reversed"}]),3);
   assert.equal(free([{...ret,party_id:"other"}]),null);
   assert.equal(free([{...ret,quantity:4}]),null);
+  const recoverySplit=entries=>{
+    const event=rows({returned:3},entries,[back]).events[0];
+    return [event.recoveryPosted,event.recoveryDraft,event.recoveryFree];
+  };
+  const confirmed={...ret,id:"confirmed",state:"posted"};
+  assert.deepEqual(recoverySplit([ret,confirmed]),[1,1,1]);
+  assert.deepEqual(recoverySplit([ret,{...confirmed,reversal_id:"rev"}]),[0,1,2]);
+  assert.deepEqual(recoverySplit([{...ret,state:"discarded"},confirmed]),[1,0,2]);
+  assert.deepEqual(recoverySplit([{...ret,quantity:-1},confirmed]),[null,null,null]);
+  console.log("PASS recovery draft and posted quantities follow cancellation without reallocating stock");
   console.log("PASS recovery allocations exclude canceled returns and suppress conflicting quantities");
   assert.equal(ready({},[entry]),false);
   const fields=rows({},[{...entry,memo:"추가 배송"}]).search;

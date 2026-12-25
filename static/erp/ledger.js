@@ -5401,6 +5401,8 @@ function saleOrderLookup(db,api,context,openShipment){
           <option value="return">회수 포함</option><option value="cancel">취소 포함</option>
           <option value="returnOpen">회수 건 · 반입 미배정 잔량</option>
           <option value="returnLinked">회수 건 · 반입 전표 연결</option>
+          <option value="returnDraft">회수 건 · 반입 초안 있음</option>
+          <option value="returnPosted">회수 건 · 반입 확정 있음</option>
         </optgroup>
         ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
@@ -5603,6 +5605,8 @@ function saleOrderLookup(db,api,context,openShipment){
         case "ready":return events.some(e=>e.loadable);
         case "returnOpen":return events.some(e=>e.recoveryFree>0);
         case "returnLinked":return events.some(e=>e.move.operation==="return"&&e.bills.length);
+        case "returnDraft":return events.some(e=>e.recoveryDraft>0);
+        case "returnPosted":return events.some(e=>e.recoveryPosted>0);
         case "linked":return setSale||imported.length||events.some(e=>e.bills.length);
         case "dateDiff":return hasBill(row,differentDay);
         case "orderDayDiff":return orderDay(order)!==day;
@@ -5660,12 +5664,12 @@ function saleOrderLookup(db,api,context,openShipment){
         add(line,"span","발주모아 매출 · 주문행 기준");
         for(const bill of item.imported)addHistory(line,bill);
       }
-      for(const {move,status:state,bills,loadable,recoveryFree} of events){
+      for(const {move,status:state,bills,loadable,recoveryFree,recoveryDraft,recoveryPosted} of events){
         const line=add(article,"div","");
         add(line,"span",historyTime(move.created_at).slice(0,16)+" · "+(move.operation==="ship"?"출고 ":"회수 ")+money(move.quantity)+sku.unit);
         if(recoveryFree!=null){
-          const hint=add(line,"small","회수 건 기준 · 반입 배정 "+money(move.quantity-recoveryFree)+sku.unit+
-            " (초안 포함) · 미배정 "+money(recoveryFree)+sku.unit+
+          const hint=add(line,"small","회수 건 기준 · 반입 확정 "+money(recoveryPosted)+sku.unit+
+            " · 초안 "+money(recoveryDraft)+sku.unit+" · 미배정 "+money(recoveryFree)+sku.unit+
             (recoveryFree?" · 원매출 및 세트 연결 확인":""));
           hint.dataset.recoveryFree=String(recoveryFree);
         }
