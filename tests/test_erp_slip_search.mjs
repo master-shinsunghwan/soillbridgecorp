@@ -22,6 +22,18 @@ import {voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js
   }
   console.log("PASS whole voucher cash preview validates allocations and book");
 }
+import {plannedBookPreview} from "../static/erp/ledger.js";
+{
+  const book={balance:200},row={sku:"A",qty:"2",price:"150",tax:"30"};
+  assert.match(plannedBookPreview(book,"purchase",[row]),/330원 전액 지급 시 예상 -130원 · 결제 미반영/);
+  assert.match(plannedBookPreview(book,"sale",[row,{...row,sku:"B",tax:"0"}]),/630원 전액 수금 시 예상 830원/);
+  for(const tax of ["","-1","1000000000000"])assert.equal(plannedBookPreview(book,"sale",[{...row,tax}]),"");
+  assert.equal(plannedBookPreview(book,"sale",[row,{...row,sku:""}]),"");
+  assert.equal(plannedBookPreview(book,"receipt",[row]),"");
+  assert.equal(plannedBookPreview(null,"purchase",[row]),"");
+  assert.equal(book.balance,200);
+  console.log("PASS hypothetical settlement uses full valid trade only");
+}
 import {cashBookPreview} from "../static/erp/ledger.js";
 {
   for(const kind of ["income","receipt","purchase_refund","expense","payment","sale_refund"]){

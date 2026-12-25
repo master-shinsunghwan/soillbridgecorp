@@ -572,6 +572,16 @@ export function cashBookPreview(book,kind,value,op="post",scope="이 전표만")
     " 후 예상 "+money(BigInt(book.balance)+delta)+"원 · "+scope+" 반영";
 }
 
+export function plannedBookPreview(book,kind,rows){
+  if(book?.balance==null||!["purchase","sale"].includes(kind)||dueDraftIssue(rows))return "";
+  const total=BigInt(dueTotal(rows));
+  if(!total)return "";
+  const incoming=kind==="sale";
+  const after=BigInt(book.balance)+(incoming?total:-total);
+  return "장부 잔액 "+money(book.balance)+"원 · 전체 기간 확정 기준 · 이 전표 "+money(total)+
+    "원 전액 "+(incoming?"수금":"지급")+" 시 예상 "+money(after)+"원 · 결제 미반영";
+}
+
 export function voucherBookPreview(book,kind,parts,total,op="post"){
   if(!book?.id||!["receipt","payment"].includes(kind)||!parts.length)return "";
   const targets=new Set();
@@ -8019,7 +8029,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         retry.onclick=()=>f[issue.target].focus();
         return;
       }
-      hint.textContent=planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · 빈칸에서 Enter로 찾기 · 선택 후 Enter로 전표번호 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
+      hint.textContent=planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · 빈칸에서 Enter로 찾기 · 선택 후 Enter로 "+
+        (payload.quickEntry?"금액 확인 후 ":"")+"전표번호 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
         "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
     };
   }
@@ -9328,8 +9339,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       checkTotal?.();
       updatePayment?.();
       if(planBalance){
-        const book=form.elements.planBook;
-        showSlipBalance(planBalance,book.disabled?"":book.value,true,book);
+        const f=form.elements,book=f.planBook,id=book.disabled?"":book.value;
+        const preview=id&&!warning&&f.party.value?plannedBookPreview(db.finance.books.find(b=>b.id===id),
+          f.kind.value,batch?.dueRows()??[{qty:f.qty.value,price:f.price.value,tax:f.tax.value}]):"";
+        showSlipBalance(planBalance,id,true,book,preview);
       }
       updateDue?.();
       if(pad)pad.disabled=form.elements.price.disabled||form.elements.price.readOnly;
