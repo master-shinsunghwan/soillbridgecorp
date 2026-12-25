@@ -516,7 +516,7 @@ function draw(){
       if(v.category&&String(profileOf(r).category??"none")!==v.category)return false;
       if(!productBrandMatch(profileOf(r).brand,v.brandFilter))return false;
       if(v.itemType&&(profileOf(r).item_type||"none")!==v.itemType)return false;
-      if(v.searchBy==="exact")return !q||r.code===v.query.trim();
+      if(v.searchBy==="exact")return !q||r.code.trim().toLowerCase()===q;
       if(v.searchBy==="alias")return db.finance&&productAliases(aliasIndex,r.code,v.aliasScope,q).length>0;
       if(v.searchBy==="unit")return [r.code,r.unit||""].some(x=>x.toLowerCase().includes(q));
       if(["nickname","brand","specification"].includes(v.searchBy)){

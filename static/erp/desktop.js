@@ -1290,7 +1290,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const specs=tabbed?currentProductSpecs(db):null;
   let mode=tabbed?"trade":"all";
   const all=slipIndex(db.finance),modal=document.createElement("dialog");
-  const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):all;
+  const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):
+    code&&!moves?all.filter(isItemSlip):all;
   const party=pickerItem&&view.fromVoucher&&["sale","purchase"].includes(view.side)&&view.voucherParty;
   modal.id="slipSearch";
   modal.setAttribute("aria-labelledby","slipTitle");
@@ -1366,16 +1367,18 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     print.hidden=selectSlip.hidden=true;
   }
   if(alias)form.elements.book.defaultValue=alias.party.code;
+  if(code||moves){
+    for(const option of [...form.elements.kind.options]){
+      if(option.value&&!itemKinds.includes(option.value))option.remove();
+    }
+    form.elements.direction.querySelector('[value="credit"]').remove();
+  }
   if(moves){
     modal.querySelector("h2").textContent="입출구분별 집계 · 품목 전표";
     form.elements.from.defaultValue=moves.from||"";
     form.elements.to.defaultValue=moves.to||"";
     form.elements.book.defaultValue=moves.partyCode||"";
     stats.open=true;
-    for(const option of [...form.elements.kind.options]){
-      if(option.value&&!itemKinds.includes(option.value))option.remove();
-    }
-    form.elements.direction.querySelector('[value="credit"]').remove();
     form.querySelector(".slipFields").insertAdjacentHTML("beforeend",
       '<label>집계 범위<select name="scope"><option value="period">기간 전체</option><option value="filtered">검색 결과만</option></select></label>');
     const note=document.createElement("small");
@@ -1430,7 +1433,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   if(historyFilters){
     fields.count.value=savedItem.count;
     fields.limit.value=savedItem.limit;
-    fields.direction.value=savedItem.direction??"";
+    fields.direction.value=savedItem.direction==="credit"?"":savedItem.direction??"";
     fields.remember.checked=savedItem.direction!=null;
   }else if(view.slipCount){
     fields.count.value=view.slipCount.mode;
