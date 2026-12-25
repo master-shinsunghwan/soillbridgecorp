@@ -2233,7 +2233,15 @@ document.addEventListener("keydown",e=>{
     if(e.key==="F2"){e.preventDefault();navigate("ledger","add");}
     return;
   }
-  if(active==="products"&&e.key==="F8"){e.preventDefault();document.querySelector("#detail [data-slip-find],#detail [data-jump=moves]")?.click();}
+  if(active==="products"&&e.key==="F8"&&!e.isComposing&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
+    e.preventDefault();
+    if(e.repeat)return;
+    const row=e.target.closest("#list [data-row]");
+    if(row&&row!==e.target)return;
+    if(row&&records[Number(row.dataset.row)]!==selected)row.click();
+    document.querySelector("#detail [data-slip-find],#detail [data-jump=moves]")?.click();
+    return;
+  }
   if(active==="products"&&!e.isComposing&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&
       matchMedia("(min-width:761px)").matches){
     const row=e.target.closest("#list tbody tr[data-row]");
