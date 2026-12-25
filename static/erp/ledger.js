@@ -1109,6 +1109,13 @@ function afterPaymentBook(fields){
   if(fields.planBook?.value&&!fields.planBook.disabled&&fields.reference&&!fields.reference.disabled)return "reference";
 }
 
+export function returnBalanceChange(original,current){
+  if(!original||original.id!==current?.id||original.remaining==null||current.remaining==null||
+      BigInt(original.remaining)===BigInt(current.remaining))return "";
+  const label=original.kind==="sale"?"미수금":"미지급금";
+  return "원전표 "+label+" 변경 · "+money(original.remaining)+"원 → "+money(current.remaining)+"원";
+}
+
 export function returnDecisionChanged(previous,amount,mode,previousRecovery,recovery){
   return Boolean(mode)&&(previous!==amount||previousRecovery!==recovery);
 }
@@ -8950,10 +8957,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const reload=document.createElement("button");
         reload.type="button";
         reload.textContent="반품 잔여 다시 조회";
-        note.after(reload);
+        const change=document.createElement("small");
+        change.className="baljuWarning";
+        change.dataset.returnChange="";
+        change.setAttribute("role","status");
+        change.hidden=true;
+        note.after(change,reload);
         note.setAttribute("role","status");
         reload.onclick=async()=>{
           if(writing||reload.disabled)return;
+          change.hidden=true;
           reload.disabled=true;
           if(f.movement)f.movement.disabled=true;
           returnWarning="반품 잔여를 확인하고 있습니다.";
@@ -8967,6 +8980,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
                 !entry||entry.state!=="posted"||entry.reversal_id||
                 !["kind","party_id","sku_id","trade_date","quantity","price","tax","movement_id"].every(k=>entry[k]===r[k]))
               throw Error("원전표 또는 권한이 변경되었습니다. 원전표를 다시 선택하세요.");
+            change.textContent=returnBalanceChange(r,entry);
+            change.hidden=!change.textContent;
             r=entry;
             form.querySelector("[data-original-balance]").textContent=money(r.remaining)+"원";
             returnPlans=fresh.finance.plans;

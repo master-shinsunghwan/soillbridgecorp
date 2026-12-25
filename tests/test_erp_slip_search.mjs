@@ -357,7 +357,15 @@ import {settlementBalancePreview} from "../static/erp/ledger.js";
   console.log("PASS schedule checks remove only the posted allocation and preserve other pending drafts");
   console.log("PASS preview only the selected settlement effect on its original balance");
 }
-import {returnDecisionChanged} from "../static/erp/ledger.js";
+import {returnDecisionChanged,returnBalanceChange} from "../static/erp/ledger.js";
+{
+  const original={id:"S",kind:"sale",remaining:1500};
+  assert.equal(returnBalanceChange(original,{id:"S",remaining:"1500"}),"");
+  assert.equal(returnBalanceChange(original,{id:"X",remaining:0}),"");
+  assert.equal(returnBalanceChange(original,{id:"S",remaining:0}),"원전표 미수금 변경 · 1,500원 → 0원");
+  assert.equal(returnBalanceChange({...original,kind:"purchase"},{id:"S",remaining:2000}),"원전표 미지급금 변경 · 1,500원 → 2,000원");
+  console.log("PASS return refresh compares only the selected original balance");
+}
 for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,mode),true);
   assert.equal(returnDecisionChanged(undefined,2200,mode),true);
