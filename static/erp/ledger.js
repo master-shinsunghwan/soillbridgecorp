@@ -1633,6 +1633,18 @@ export function tradedProductScope(finance,side,party){
 }
 
 // Reference information only. Selecting a product never selects a warehouse or a price.
+// Specifications belong to today's catalog. Never treat them as a historical slip value.
+export function currentSlipSpecs(db){
+  const specs=new Map();
+  if(!db.permissions.includes("erp_view"))return specs;
+  const byCode=new Map((db.itemProfiles||[]).filter(p=>p.specification).map(p=>[p.code,p.specification]));
+  for(const p of db.finance.products){
+    const spec=byCode.get(p.code);
+    if(spec)specs.set(p.id,"현재 품목대장 규격 "+spec);
+  }
+  return specs;
+}
+
 export function voucherProducts(db,kind,partyId,selectedId=null){
   const visible=db.permissions.includes("erp_view");
   const profiles=new Map(visible?(db.itemProfiles||[]).map(p=>[p.code,p]):[]);
@@ -6394,6 +6406,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
   }
   let db, mode, view, entries, all, rows, selected, writing, books, payload, products, batch;
+  let currentSpecs;
   let taxFreeItems;
   let listRows=[];
   const listHits=new Map();
@@ -6464,6 +6477,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(e.state==="draft")balance.pending+=e.gross;
     }
     products=new Map(db.finance.products.map(p=>[p.id,p.code+" · "+p.name+" ("+p.unit+")"]));
+    currentSpecs=currentSlipSpecs(db);
     taxFreeItems=taxFreeProductIds(db);
     books=db.finance.books;
   }
@@ -7165,6 +7179,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       return;
     }
     const summary=r=>[r.party_code,r.party,voucherNumber(r),products.get(r.sku_id)||r.memo,
+      currentSpecs.get(r.sku_id),
       orderReference(r),"미결 "+money(r.remaining)+"원",r.draft>0n&&"초안 "+money(r.draft)+"원 제외",
       kinds[kind]+" 가능 "+money(r.free)+"원"].filter(Boolean).join(" · ");
     const allocations=new Map();
@@ -7218,6 +7233,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       money(Math.min(returnRoom(e),recovery().available(e.movement_id))):"잔여 "+money(returnRoom(e));
     const candidates=originals.map(e=>{
       const label=[e.trade_date,voucherNumber(e),e.party,e.party_code,products.get(e.sku_id)||e.memo,
+        currentSpecs.get(e.sku_id),
         room(e),pendingLabel(e),source(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ");
       const balance=returnBalance(e,returned.get(e.id));
       return {option:[e.id,label],search:[label,e.reference,e.memo,...originalAmountTerms(e.price,e.gross,balance?.total)],available:eligible(e)};
@@ -7229,6 +7245,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       f.original.innerHTML='<option value="">선택</option>'+opts(options,id);
       const current=entries.get(f.original.value);
       info.textContent=current?[current.party_code,voucherNumber(current),products.get(current.sku_id),current.memo,
+        currentSpecs.get(current.sku_id),
         source(current),"원수량 "+money(current.quantity),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
         "반품 가능 "+options.length+"건 · "+(matches.length>options.length?lack:"완납 전표도 선택할 수 있습니다.");
       if(current){
@@ -7253,6 +7270,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label>원전표 검색<input type="search" name="lookup" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>여러 검색어는 공백으로 구분하세요. 한 전표에 모두 포함된 건만 표시합니다. '+
+      (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'도 검색할 수 있습니다.</small>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p>'+
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>';
@@ -7786,6 +7804,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           [m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free]),recoveries[0].action_id)+'</select></label>';
         html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 ${money(r.remaining)}원</p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
+        if(currentSpecs.has(r.sku_id))html+=`<p class="priceNote" data-current-spec>${esc(currentSpecs.get(r.sku_id))}</p>`;
         if(orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
         if(op==="settle")html+=`${settlementPartyHint(r)}
           <p class="priceNote" data-settlement-basis>${esc(settlementBasis(r,db.finance.entries))}</p>

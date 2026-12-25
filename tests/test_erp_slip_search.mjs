@@ -1482,6 +1482,15 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
     assert.equal(quickCashAmount(amount),null);
   console.log("PASS short favorite aliases keep canonical slots and lightning amounts require whole won");
 }
+import {currentSlipSpecs} from "../static/erp/ledger.js";
+{
+  const db={permissions:["erp_view"],finance:{products:[{id:"a",name:"팬",code:"A"},{id:"b",name:"팬",code:"B"}]},
+    itemProfiles:[{code:"B",specification:"2개입"},{code:"A",specification:""},{code:"C",specification:"별도"}]};
+  assert.deepEqual([...currentSlipSpecs(db)],[["b","현재 품목대장 규격 2개입"]]);
+  assert.equal(currentSlipSpecs({...db,permissions:[]}).size,0);
+  assert.equal(currentSlipSpecs({...db,itemProfiles:null}).size,0);
+  console.log("PASS original slip search uses current authorized specifications by SKU, never name");
+}
 import {settlementBasis,settlementBreakdown,originalAmountTerms} from "../static/erp/ledger.js";
 import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
