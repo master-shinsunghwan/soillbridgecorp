@@ -237,6 +237,45 @@ export function voucherReview(db,orders){
   });
 }
 
+// The manual sale dialog is scoped by party ID. Order numbers and names
+// are search keys only. Only an unallocated, ordinary local shipment can
+// replace an empty input. Imported orders and kit components stay read-only.
+export function saleOrderRows(db,partyId,skuId=""){
+  if(!partyId||!db.permissions.includes("erp_view")||!db.permissions.includes("erp_finance_view")||
+      !db.finance||!Array.isArray(db.orders)||!Array.isArray(db.fulfilment))return [];
+  const party=db.parties.find(p=>p.id===partyId);
+  if(!party||party.trade_side==="purchase")return [];
+  const skus=new Map(db.finance.products.map(p=>[p.code,p]));
+  const stocks=new Map(db.stock.map(s=>[s.id,s]));
+  const items=new Map();
+  for(const order of db.orders){
+    if(order.party_id!==partyId)continue;
+    const stock=stocks.get(order.stock_id),sku=skus.get(stock?.code);
+    if(!sku||!stock||skuId&&sku.id!==skuId)continue;
+    const parent=stocks.get(order.component_parent);
+    const search=[order.line_ref,order.component_line,order.balju_order,stock.warehouse,
+      sku.code,sku.name,parent?.code,parent?.name,order.ship_by];
+    items.set(order.id,{order,stock,sku,parent,events:[],search});
+  }
+  const orders=[...items.values()].map(r=>r.order);
+  const events=orders.length?voucherReview(db,orders):[];
+  for(const event of events){
+    const {order,move,linked,imported,status,free}=event;
+    const item=items.get(order.id);
+    if(move.party_id!==partyId||move.sku_id!==item.sku.id||move.line_ref!==order.line_ref||
+        !["ship","return"].includes(move.operation))continue;
+    const bills=[...linked,...imported].filter(e=>e.party_id===partyId&&e.sku_id===item.sku.id&&
+      (e.movement_id===move.action_id||!order.component_line&&order.balju_order&&
+       e.balju_order===order.balju_order&&e.balju_line===order.line_ref));
+    const loadable=status==="sale"&&move.operation==="ship"&&!!move.action_id&&free===move.quantity&&
+      move.quantity>0&&!order.component_id&&!order.component_line&&!order.balju_order&&!order.returned&&
+      db.permissions.includes("erp_finance_write");
+    item.events.push({move,status,bills,loadable});
+    item.search.push(move.moved_on,...bills.map(e=>e.reference));
+  }
+  return [...items.values()];
+}
+
 export function setEntries(db,plan){
   if(!db.permissions.includes("erp_finance_view")||!db.finance||!db.fulfilment)return [];
   const orders=new Map(plan.parts.map(({row})=>[row.id,row]));

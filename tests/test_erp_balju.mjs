@@ -71,6 +71,48 @@ import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,journal
   console.log("PASS order copies use original lots, compare changed recipes and reject removed or reclassified kits");
 }
 
+import {saleOrderRows} from "../static/erp/stock.js";
+{
+  const party={id:"sale",name:"거래처",code:"S",trade_side:"sale"};
+  const order={id:"order",party_id:"sale",stock_id:"stock",line_ref:"L-1",quantity:5,shipped:3,remaining:2,returned:0};
+  const move={operation:"ship",action_id:"shipped",reservation_id:"order",quantity:3,sku_id:"item",
+    moved_on:"2026-12-01",line_ref:"L-1",party_id:"sale"};
+  const entry={id:"draft",kind:"sale",movement_id:move.action_id,reference:"S-1",
+    state:"draft",quantity:3,sku_id:"item",party_id:"sale",gross:3000};
+  const db={permissions:["erp_view","erp_finance_view","erp_finance_write"],
+    parties:[party,{...party,id:"purchase",code:"P",trade_side:"purchase"},{...party,id:"other",code:"S2"}],
+    stock:[{id:"stock",code:"A",warehouse:"본창고"}],
+    finance:{products:[{id:"item",code:"A",name:"팬",unit:"개"}],entries:[]},
+    orders:[order,{...order,party_id:"other",id:"second"},{...order,party_id:"purchase",id:"buy"}],fulfilment:[move]};
+  const rows=(change={},entryRows=[],moves=[move])=>saleOrderRows({...db,orders:[{...order,...change}],
+    finance:{...db.finance,entries:entryRows},fulfilment:moves},"sale")[0];
+  const ready=(...args)=>rows(...args).events[0]?.loadable;
+  assert.equal(saleOrderRows(db,"sale").length,1);
+  assert.equal(saleOrderRows(db,"purchase").length,0);
+  assert.equal(saleOrderRows(db,"sale","wrong").length,0);
+  assert.equal(saleOrderRows({...db,permissions:["erp_finance_view"]},"sale").length,0);
+  assert.equal(saleOrderRows({...db,permissions:["erp_finance_view","erp_view"]},"sale")[0].events[0].loadable,false);
+  assert.equal(ready(),true);
+  assert.equal(ready({component_id:"kit",component_line:"SET"}),false);
+  assert.equal(ready({balju_order:"BM"}),false);
+  assert.equal(ready({returned:1}),false);
+  assert.equal(ready({},[entry]),false);
+  assert.equal(ready({},[{...entry,state:"posted"}]),false);
+  assert.equal(ready({},[{...entry,state:"discarded"}]),true);
+  assert.equal(ready({},[{...entry,state:"posted",reversal_id:"reverse"}]),true);
+  assert.equal(rows({},[],[]).events.length,0);
+  for(const conflict of [{party_id:"purchase"},{sku_id:"other"},{line_ref:"other"},{reservation_id:"other"}])
+    assert.equal(rows({},[],[{...move,...conflict}]).events.length,0);
+  const imported={...entry,movement_id:null,balju_line:"L-1",balju_order:"BM"};
+  assert.deepEqual(rows({balju_order:"BM"},[imported]).events[0].bills,[imported]);
+  assert.equal(rows({balju_order:"BM"},[{...imported,balju_order:"other"}]).events[0].bills.length,0);
+  assert.equal(rows({balju_order:"BM"},[{...imported,party_id:"other"}]).events[0].bills.length,0);
+  assert.equal(rows({balju_order:"BM"},[{...imported,sku_id:"other"}]).events[0].bills.length,0);
+  assert.equal(rows({component_line:"L-1",balju_order:"BM"},[imported]).events[0].bills.length,0);
+  assert.ok(rows({},[entry]).search.includes("S-1"));
+  console.log("PASS manual sale lookup separates party and product identities, untouched shipments, drafts, recoveries and kit/import references");
+}
+
 {
   const orders=[{id:"one",line_ref:"A"},{id:"two",line_ref:"B",component_line:"set",balju_order:"SO"}];
   const move=(id,op="ship",order="one")=>({action_id:id,reservation_id:order,operation:op,quantity:4,created_at:"2026-12-01"});

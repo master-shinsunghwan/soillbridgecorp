@@ -1,6 +1,6 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,journalRowStep} from "./desktop.js";
-import {downloadStockSheet as downloadSheet} from "./stock.js";
+import {downloadStockSheet as downloadSheet,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive} from "./reports.js";
@@ -4088,6 +4088,185 @@ function reviewHistoryLink(entry){
     aria-label="${esc(entry.reference)} 전표 이력">전표 이력</button>`;
 }
 
+function saleOrderLookup(db,api,context,openShipment){
+  if(document.getElementById("saleOrderLookup")||!context())return;
+  const {partyId,skuId,day}=context();
+  const party=db.parties.find(p=>p.id===partyId);
+  if(!party||party.trade_side==="purchase")return;
+  const modal=document.createElement("dialog");
+  modal.id="saleOrderLookup";
+  modal.setAttribute("aria-label","매출처 수주·출고 내역");
+  modal.innerHTML=`<h2>수주·출고 내역</h2>
+    <p data-caption></p>
+    <div class="pickerFields">
+      <label>조회 범위<select name="scope">
+        <option value="">전체 수주</option><option value="ready">출고 선택 가능</option>
+        <option value="open">미출고 잔량</option><option value="linked">연결 전표 있음</option>
+        <option value="return">회수 포함</option><option value="cancel">취소 포함</option>
+      </select></label>
+      <label>주문번호 · 주문행 · 품목 · 창고 · 전표번호<input type="search" maxlength="100" autofocus></label>
+      <button type="button" data-refresh>다시 조회</button>
+    </div>
+    <p data-tip></p><p role="status"></p>
+    <section aria-label="수주 목록"></section>
+    <div data-choice hidden></div>
+    <div class="buttons"><button data-prev>이전</button><span></span><button data-next>다음</button>
+      <button data-close>닫기</button></div>`;
+  const get=selector=>modal.querySelector(selector),list=get("section"),status=get("[role=status]");
+  const query=get("input"),scope=get("select"),choice=get("[data-choice]"),reload=get("[data-refresh]");
+  const prev=get("[data-prev]"),next=get("[data-next]"),pageLabel=get(".buttons span");
+  const pageSize=25;
+  let data=db,rows=[],page=0,busy=false;
+  const add=(parent,tag,text)=>{
+    const el=document.createElement(tag);
+    el.textContent=text;
+    parent.append(el);
+    return el;
+  };
+  const current=()=>{
+    const now=context();
+    return now&&now.partyId===partyId&&now.skuId===skuId&&now.day===day?now:null;
+  };
+  const editable=()=>current()?.empty;
+  get("[data-caption]").textContent=partyLabel(party)+"　·　거래일 "+(day||"미입력")+
+    (skuId?"　·　선택 품목 "+db.finance.products.find(p=>p.id===skuId)?.name:"");
+  get("[data-tip]").textContent=editable()?
+    "미배정 출고 한 건을 선택해 매출을 작성합니다. 세트·발주모아 연동 주문과 회수된 주문은 조회만 가능합니다.":
+    "작성 중인 내용을 유지합니다. 출고 연결은 새 매출에서 거래처를 선택한 직후, 품목과 금액을 입력하기 전에 가능합니다.";
+  function pending(value){
+    busy=value;
+    for(const el of [query,scope,prev,next,reload,...modal.querySelectorAll("section button,[data-choice] button")])
+      el.disabled=value;
+  }
+  function clearChoice(){
+    choice.hidden=true;
+    choice.replaceChildren();
+  }
+  async function update(target=null,date=""){
+    if(busy)return;
+    pending(true);
+    status.textContent="출고와 전표 연결 상태를 확인하고 있습니다.";
+    try{
+      const fresh=await api();
+      if(!modal.open)return;
+      if(!current()||fresh.actor!==db.actor||!fresh.finance||
+          !["erp_view","erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p))||
+          !fresh.parties.some(p=>p.id===partyId&&p.code===party.code&&p.trade_side!=="purchase"))
+        throw new Error("조회 권한 또는 거래처가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
+      data=fresh;
+      rows=saleOrderRows(data,partyId,skuId);
+      if(target){
+        const item=rows.find(r=>r.order.id===target.reservation_id);
+        const match=item?.events.find(e=>e.move.action_id===target.action_id&&e.loadable);
+        const warning=tradeDateReview(data.finance.closedPeriods,partyId,"sale",date,target.moved_on).warning;
+        if(editable()&&match&&tradeWeekday(date)&&date<=kstDate()&&!warning&&
+            ["party_id","sku_id","quantity","moved_on","line_ref"].every(k=>match.move[k]===target[k])&&
+            db.finance.products.some(p=>p.id===target.sku_id&&p.code===item.sku.code)){
+          modal.close();
+          openShipment(match.move,date);
+          return;
+        }
+        render();
+        status.textContent=warning||"출고 수량 또는 전표 연결 상태가 달라졌습니다. 내역을 다시 확인하세요.";
+        return;
+      }
+      render();
+    }catch(error){
+      if(!modal.open)return;
+      clearChoice();
+      rows=[];
+      list.replaceChildren();
+      status.textContent=error.message;
+    }finally{
+      if(modal.open)pending(false);
+    }
+  }
+  function choose(item,move){
+    if(!editable()||busy)return;
+    clearChoice();
+    choice.hidden=false;
+    add(choice,"strong",move.line_ref+" · "+item.sku.name+" · "+money(move.quantity)+item.sku.unit+" · 출고일 "+move.moved_on);
+    add(choice,"p","출고한 수량 그대로 연결합니다. 재고는 다시 차감하지 않습니다. 단가와 세액은 다음 화면에서 확인하세요.");
+    const dates=[...new Set([day,move.moved_on].filter(Boolean))];
+    for(const date of dates){
+      const warning=tradeDateReview(data.finance.closedPeriods,partyId,"sale",date,move.moved_on).warning;
+      if(warning||!tradeWeekday(date)||date>kstDate()){
+        add(choice,"small",date+" · "+(warning||"거래일을 확인하세요."));
+        continue;
+      }
+      const use=add(choice,"button",(day!==move.moved_on?(date===day?"거래일 유지":"출고일 적용"):"매출 작성")+" · "+date);
+      use.onclick=()=>update(move,date);
+    }
+    add(choice,"button","선택 취소").onclick=clearChoice;
+    // Enter on the picker must not confirm a second action when held.
+    choice.tabIndex=-1;
+    choice.focus();
+  }
+  function render(){
+    clearChoice();
+    const match=ledgerMatcher(query.value);
+    const shown=rows.filter(({search,order,events})=>{
+      if(!match(search))return false;
+      switch(scope.value){
+        case "ready":return events.some(e=>e.loadable);
+        case "linked":return events.some(e=>e.bills.length);
+        case "open":return order.remaining>0;
+        case "return":return order.returned>0;
+        case "cancel":return order.quantity>order.shipped+order.remaining;
+        default:return true;
+      }
+    });
+    const pages=Math.max(1,Math.ceil(shown.length/pageSize));
+    page=Math.min(pages-1,page);
+    prev.hidden=page===0;
+    next.hidden=page===pages-1;
+    pageLabel.textContent=pages===1?"":(page+1)+" / "+pages;
+    status.textContent=shown.length?"주문행 "+money(shown.length)+"건　·　"+historyTime(data.asOf)+" 기준":
+      "이 조건에 해당하는 수주가 없습니다.";
+    list.replaceChildren();
+    list.scrollTop=0;
+    for(const item of shown.slice(page*pageSize,(page+1)*pageSize)){
+      const {order,events,stock,sku,parent}=item,article=document.createElement("article");
+      const top=add(article,"div","");
+      top.className="orderTitle";
+      add(top,"strong",order.line_ref+" · "+sku.code+" · "+sku.name);
+      add(top,"b",orderStatus(order));
+      const canceled=order.quantity-order.shipped-order.remaining;
+      add(article,"small",[stock.warehouse,"수주일 "+historyTime(order.created_at).slice(0,10),
+        order.ship_by&&"요망일 "+order.ship_by,order.balju_order&&"발주모아 "+order.balju_order,
+        order.component_line&&"세트 "+order.component_line,parent?.name].filter(Boolean).join(" · "));
+      add(article,"p",["주문 "+money(order.quantity)+sku.unit,"출고 "+money(order.shipped),
+        "미출고 "+money(order.remaining),"취소 "+money(canceled),"회수 "+money(order.returned)].join("　"));
+      for(const {move,status:state,bills,loadable} of events){
+        const line=add(article,"div","");
+        add(line,"span",historyTime(move.created_at).slice(0,16)+" · "+(move.operation==="ship"?"출고 ":"회수 ")+money(move.quantity)+sku.unit);
+        for(const bill of bills){
+          const history=add(line,"button",(bill.state==="draft"?"초안 ":"확정 ")+bill.reference+" · "+money(bill.gross)+"원");
+          history.setAttribute("aria-haspopup","dialog");
+          history.onclick=()=>showEntryHistory(data,api,bill.id);
+        }
+        if(loadable&&editable()){
+          const pick=add(line,"button","출고 선택");
+          pick.dataset.ship=move.action_id;
+          pick.onclick=()=>choose(item,move);
+        }else if(!bills.length)add(line,"small",state==="imported"?"발주모아 매출 확인":loadable?"미배정":"연결 확인");
+      }
+      list.append(article);
+    }
+  }
+  bindSearchInput(query,()=>{page=0;render();});
+  scope.onchange=()=>{page=0;render();};
+  prev.onclick=()=>{page--;render();};
+  next.onclick=()=>{page++;render();};
+  reload.onclick=()=>update();
+  get("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  rows=saleOrderRows(db,partyId,skuId);
+  render();
+}
+
 export async function showEntryHistory(db,api,entry){
   if(document.querySelector("#entryHistory[open]"))return;
   document.querySelector("#entryHistory:not([open])")?.remove();
@@ -6103,7 +6282,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   function open(op,shipment,source,favorite=null,recoveryId=null) {
     return openForm(op,{shipment,source,favorite,recoveryId});
   }
-  function openForm(op,{shipment,source,favorite,original,recoveryId,fromMoves,quickDay,fastEntry}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,recoveryId,fromMoves,quickDay,fastEntry}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -6229,7 +6408,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     let carried=!!lastDay;
     const dateLabel=copying?"복사 일자":"거래일";
     const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",
-      shipment?.moved_on||fromMoves?.day||quickDay||journalDay||lastDay||kstDate());
+      shipmentDay||shipment?.moved_on||fromMoves?.day||quickDay||journalDay||lastDay||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     if(draft&&quickDay)payload.quickEntry=true;
@@ -6326,6 +6505,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         '<div role="status"></div></details>';
       if(op==="add"&&!source&&!shipment&&!copying){
         if(!needsBook&&!fromMoves&&!quickDay)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> ';
+        if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
+          html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem">다음 품목 추가</button> '+
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
@@ -6579,6 +6760,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     $("moneyError").textContent="";
     const findItem=$("findItem");
     const issued=$("lookupSaleStatements");
+    const orders=$("lookupSaleOrders");
     if(issued)issued.onclick=()=>{
       const {party,kind}=form.elements;
       if(writing||!dialog.open||kind.value!=="sale"||!party.value)return;
@@ -6697,6 +6879,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         const f=form.elements,charge=Boolean(f.costType.value);
         const missing=!f.party.value;
         if(issued)issued.hidden=missing||f.kind.value!=="sale";
+        if(orders)orders.hidden=missing||charge||f.kind.value!=="sale";
         if(manual&&applyBookCategory)applyBookCategory(f.party.value,db.finance.partyAutoCategories?.[f.party.value]);
         f.sku.disabled=charge||missing;
         f.qty.disabled=f.price.disabled=f.tax.disabled=missing;
@@ -6943,6 +7126,28 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(pad)pad.disabled=form.elements.price.disabled||form.elements.price.readOnly;
     };
     form.oninput();
+    if(orders){
+      // A linked shipment uses the protected entry form. Never rebuild a form
+      // that already contains manual lines, settlement choices or user notes.
+      const originalPayload=payload;
+      const signature=()=>JSON.stringify([...form.querySelectorAll("#moneyFields input,#moneyFields select,#moneyFields textarea")]
+        .filter(field=>!["date","kind","party"].includes(field.name))
+        .map(field=>[field.name,field.value,field.checked,field.validity.badInput]));
+      const initialFields=signature();
+      function context(){
+        const f=form.elements;
+        if(writing||!dialog.open||!orders.isConnected||payload!==originalPayload||
+           f.kind.value!=="sale"||!f.party.value)return;
+        const empty=!f.sku.value&&!f.party.disabled&&!f.costType.value&&$("manualItemList").hidden&&
+          $("dueSummary").hidden&&signature()===initialFields;
+        return {partyId:f.party.value,skuId:f.sku.value,day:f.date.value,empty};
+      }
+      orders.onclick=()=>saleOrderLookup(db,api,context,(shipment,day)=>{
+        if(!context()?.empty)return;
+        dialog.close();
+        openForm("add",{shipment,shipmentDay:day});
+      });
+    }
     dialog.showModal();
     if(copying||journalDay||lastDay)form.elements.date.focus();
     else if(bookFirst&&quickDay)(form.elements.book||form.elements.party).focus();
