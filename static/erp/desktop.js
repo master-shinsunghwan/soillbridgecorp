@@ -3524,14 +3524,15 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayMemos").onclick=openMemos;
   $("dayCompare").onclick=()=>compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=reviewMoves;
+  function startTrade(kind,entryId){
+    // Regrouping can change the visible row. Keep the original line for the editor.
+    if(v.split){
+      setSplit(false);
+      display();
+    }
+    enterTrade(kind,entryId);
+  }
   if($("dayEntry")){
-    const startTrade=kind=>{
-      if(v.split){
-        setSplit(false);
-        display();
-      }
-      enterTrade(kind);
-    };
     const firstBook=$("dayFirstBook");
     if(firstBook)firstBook.onclick=()=>enterTrade("book");
     $("dayQuickTrade").onclick=()=>startTrade("quickTrade");
@@ -3719,11 +3720,11 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
     if(manual.length)$("dayManualItems").onclick=()=>journalPrint(db,manual,r,
       {from:r.trade_date,to:r.trade_date,manual:true});
-    if(canSettle)$("daySettle").onclick=()=>enterTrade("voucherSettle",r.id);
-    if(returnKind)$("dayReturn").onclick=()=>enterTrade(returnKind,r.id);
+    if(canSettle)$("daySettle").onclick=()=>startTrade("voucherSettle",r.id);
+    if(returnKind)$("dayReturn").onclick=()=>startTrade(returnKind,r.id);
     if(showReceipt)$("dayReceipt").onclick=showReceipt;
     if(register)$("dayItems").querySelector("[data-private-slip]").onclick=register;
-    if(copyCurrent)$("dayCopyCurrent").onclick=()=>enterTrade("copySlip",r.id);
+    if(copyCurrent)$("dayCopyCurrent").onclick=()=>startTrade("copySlip",r.id);
     if(r)$("sourceEntry").onclick=()=>navigate(r.party_id?"ledger":"cash","entry",r.id,r.factor);
   }
   function display(){
