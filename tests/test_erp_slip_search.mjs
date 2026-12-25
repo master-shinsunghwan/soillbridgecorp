@@ -2111,7 +2111,7 @@ import {statementOptions,statementRegisterRows,statementLookupLines,statementLoo
   }
   console.log("PASS sales statement sort keys, numeric reference and amount sorting with missing values last");
 }
-import {statementPrintOptions,journalArchive} from "../static/erp/reports.js";
+import {statementPrintOptions,journalArchive,journalBalances} from "../static/erp/reports.js";
 {
   assert.deepEqual(statementPrintOptions(null),{copies:"buyer",amounts:true,total:true});
   for(const copies of ["seller","buyer","both"]){
@@ -3024,6 +3024,22 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
     assert.deepEqual(unified.rows.map(r=>unified.codes.get(r)),["SKU1","SKU1","SKU2"]);
     assert.equal(unified.itemLabels.get(unified.rows[2]).unit,"쌍");
     assert.equal(unified.subtotal+unified.tax,1980n);
+    const paid={kind:"receipt",target_id:"b",state:"posted",party_id:"p1",book_id:"bank",gross:600};
+    const receipts=[paid,{...paid,reversal_id:"c"}];
+    const balances=journalBalances(picked,receipts,[unified]);
+    assert.deepEqual(balances.get(unified.rows),{received:600n,remaining:1380n});
+    assert.deepEqual(balances.get(picked[0].sheet.rows),{received:0n,remaining:880});
+    assert.deepEqual(balances.get(picked[1].sheet.rows),{received:600n,remaining:500});
+    assert.equal(journalBalances(picked,[]),null);
+    const another={...head,id:"another",party_id:"p2",party_code:"S02",remaining:1100};
+    const multi=journalStatementRows({...finance,entries:[...finance.entries,another]},
+      [...sales,another].map(e=>({id:e.id,factor:1})));
+    const reversedGroups=groupedStatements(multi).reverse();
+    const perParty=journalBalances(multi,receipts,reversedGroups);
+    for(const doc of reversedGroups)assert.equal(perParty.get(doc.rows).remaining,doc.partyId==="p2"?1100n:1380n);
+    assert.equal(journalBalances(picked,[paid,{...paid,state:"draft"}]),null);
+    assert.equal(journalBalances([...picked,picked[0]],receipts),null);
+    console.log("PASS journal statement balances reconcile per item and voucher after returns and voided payments");
     assert.equal(picked[1].sheet.rows[0][1],"A1-02");
     assert.equal(groupedStatements([picked[1]])[0].period.voucher,undefined);
     const secondOnly=journalStatementScope([picked[1]],[{id:"b"}]);

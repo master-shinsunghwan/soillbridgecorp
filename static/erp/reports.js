@@ -219,6 +219,34 @@ export function journalStatements(db,selection){
   dialog.showModal();
 }
 
+// Key by the original rows so print reordering cannot exchange balances between sheets.
+export function journalBalances(selected,entries,groups=[]){
+  const linked=new Map(),balances=new Map(),parties=new Map();
+  for(const e of entries)if(e.target_id){
+    if(!linked.has(e.target_id))linked.set(e.target_id,[]);
+    linked.get(e.target_id).push(e);
+  }
+  const seen=new Set();
+  for(const {sale,sheet} of selected){
+    if(seen.has(sale.id)||sheet.revision||sheet.canceled)return null;
+    seen.add(sale.id);
+    const {balance}=statementOptions(sale,sheet.lines,linked.get(sale.id)||[],false);
+    if(!balance)return null;
+    balances.set(sheet.rows,balance);
+    const sum=parties.get(sale.party_id)||{received:0n,remaining:0n};
+    sum.received+=balance.received;
+    sum.remaining+=BigInt(balance.remaining);
+    parties.set(sale.party_id,sum);
+  }
+  for(const doc of groups){
+    const party=doc.partyId;
+    if(!parties.has(party))return null;
+    balances.set(doc.rows,parties.get(party));
+    parties.delete(party);
+  }
+  return balances;
+}
+
 function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial}){
   const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
   const options={written:focused?.trade_date};
@@ -264,14 +292,15 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
   add(actions,"button","닫기").onclick=()=>dialog.close();
   if(selected.length){
     const grouped=groupedStatements(selected);
+    options.journalBalances=journalBalances(selected,db.finance.entries,grouped);
     if(grouped.length&&selected.length>1){
       const combined=add(actions,"button",single?"전표 전체 미리보기":"거래처별 집계");
       if(single)combined.className="primary";
-      combined.onclick=()=>printStatement(grouped,options,db.actor);
+      combined.onclick=()=>printStatement(grouped,options,db.actor,db.asOf);
     }
     const separate=add(actions,"button",single?"품목별 미리보기":"매출별 미리보기");
     if(!single)separate.className="primary";
-    separate.onclick=()=>printStatement(selected.map(r=>r.sheet),options,db.actor);
+    separate.onclick=()=>printStatement(selected.map(r=>r.sheet),options,db.actor,db.asOf);
   }
 }
 
@@ -331,7 +360,7 @@ function printStatement(documents,options={},actor,asOf){
       <option value="date">거래일자와 품목명</option><option value="code">품목코드와 품목명</option>
     </select>
     <label><input type="checkbox" name="total" checked>합계금액 포함</label>
-    ${options.balance?'<label><input type="checkbox" name="printBalance">입금·현잔액 인쇄 (해당 매출)</label>':""}
+    ${options.balance||options.journalBalances?'<label><input type="checkbox" name="printBalance">입금·현잔액 인쇄 (해당 매출)</label>':""}
     ${documents.every(d=>!d.revision&&!d.canceled)?'<label class="statementDate">명세표 작성일자<input name="written" type="date" min="0001-01-01" max="9999-12-31"><span>공란은 '+defaultDay+'</span></label>':""}
     <div class="formChoices" hidden></div>
     <button type="button" data-close>닫기</button><button type="button" class="primary" data-print>인쇄</button>
@@ -521,7 +550,8 @@ function printStatement(documents,options={},actor,asOf){
           add(page,"p","해당 매출에 배정한 수금액입니다. 반품·상계와 다른 전표에 배정한 금액은 제외합니다.");
         }else if(total)add(page,"h3",(amounts?"공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　":"")+"합계 "+fmt(subtotal+tax)+"원");
         if(doc==="statement"&&printBalance?.checked&&amounts&&total){
-          add(page,"h3","해당 매출 입금 "+fmt(options.balance.received)+"원　현잔액 "+fmt(options.balance.remaining)+"원");
+          const balance=options.journalBalances?.get(rows)??options.balance;
+          if(balance)add(page,"h3","해당 매출 입금 "+fmt(balance.received)+"원　현잔액 "+fmt(balance.remaining)+"원");
           const stamp=Date.parse(asOf);
           add(page,"p","해당 매출에 배정된 확정 수금과 미수 잔액"+
             (Number.isFinite(stamp)?" · "+new Date(stamp+32400000).toISOString().slice(0,16).replace("T"," ")+" (한국) 기준":""));
@@ -931,10 +961,10 @@ export function groupedStatements(selected){
         codes.set(display,sheet.codes.get(row));
         itemLabels.set(display,sheet.itemLabels.get(row));
       }
-      return {party:group[0].sheet.party,subtotal,tax,rows,codes,itemLabels,
+      return {partyId:group[0].sale.party_id,party:group[0].sheet.party,subtotal,tax,rows,codes,itemLabels,
         period:{code:group[0].sale.party_code,count:group.length,from,to,voucher}};
     }
-    return {party:group[0].sheet.party,subtotal,tax,rows:group.flatMap(r=>r.sheet.rows),
+    return {partyId:group[0].sale.party_id,party:group[0].sheet.party,subtotal,tax,rows:group.flatMap(r=>r.sheet.rows),
       codes:new Map(group.flatMap(r=>[...(r.sheet.codes||[])])),
       itemLabels:new Map(group.flatMap(r=>[...(r.sheet.itemLabels||[])])),
       period:{code:group[0].sale.party_code,count:group.length,from,to}};
