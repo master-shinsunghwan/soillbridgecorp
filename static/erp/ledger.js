@@ -5577,11 +5577,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   const display=$("manualLineDisplay");
   const find=$("findItem"),findTitle=find?.title;
   list.onkeydown=e=>{
-    if(!plainEntryKey(e,true)||!["ArrowUp","ArrowDown"].includes(e.key)||
-       !e.target.matches("button[data-line]:not([data-remove])"))return;
+    if(!plainEntryKey(e,true)||!["ArrowUp","ArrowDown"].includes(e.key))return;
+    const memo=e.target.matches("button[data-review-memo]");
+    if(!memo&&!e.target.matches("button[data-line]:not([data-remove])"))return;
     e.preventDefault();
-    const index=Number(e.target.dataset.line)+(e.key==="ArrowUp"?-1:1);
-    list.querySelector(`button[data-line="${index}"]:not([data-remove])`)?.focus();
+    const index=Number(memo?e.target.dataset.reviewMemo:e.target.dataset.line)+(e.key==="ArrowUp"?-1:1);
+    list.querySelector(memo?`button[data-review-memo="${index}"]`:`button[data-line="${index}"]:not([data-remove])`)?.focus();
   };
   const redraw=bindLineVisibility(list,display.querySelector("[data-slip-display]"),db.actor);
   const bulk=$("bulkManualItems");
@@ -5720,14 +5721,24 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     });
   };
   list.onclick=e=>{
-    const review=e.target.closest("button[data-review-tax-line],button[data-review-source]");
+    const review=e.target.closest("button[data-review-tax-line],button[data-review-source],button[data-review-memo]");
     if(review){
       if(save.disabled)return;
       const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
       if(invalid){invalid.reportValidity();return;}
       const source=review.hasAttribute("data-review-source");
-      const index=Number(source?review.dataset.reviewSource:review.dataset.reviewTaxLine);
+      const index=Number(review.dataset.reviewMemo??review.dataset.reviewSource??review.dataset.reviewTaxLine);
       lines[current]=read();
+      if(review.hasAttribute("data-review-memo")){
+        if(!lines[index])return;
+        if(index!==current)edit(index);
+        if(f.memo.readOnly)$("lockDescription").focus();
+        else{
+          f.memo.focus();
+          f.memo.select();
+        }
+        return;
+      }
       if(source){
         if(!lines[index])return;
         if(index!==current)edit(index);
@@ -5811,6 +5822,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
           <small>${esc(row.warehouse||"장부만")}</small>${changedTaxBasis(row)?'<small class="lineConflict">세액 재확인</small>':""}<small data-review hidden></small></button>
         <div><b>${total}</b><button type="button" data-line="${i}" data-remove aria-label="${i+1}번째 품목 삭제">삭제</button></div>
+        <button type="button" data-review-memo="${i}" title="${i+1}번째 품목 적요로 이동" aria-keyshortcuts="ArrowUp ArrowDown">
+          ${row.memoLocked?"적요 고정":"적요"} · ${esc(row.memo.trim()||"입력하기")}
+        </button>
       </div>`;
     }).join("");
     const quantities=manualQuantityParts(complete,catalog,f.kind.value);
