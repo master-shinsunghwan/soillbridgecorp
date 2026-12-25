@@ -6075,6 +6075,7 @@ function showManualOrder(initial,current,caption,single,valid,apply){
       <span data-value="tax">${displayNumber(r.tax)}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
+        ${r.recent?`<small data-line-recent>${esc(r.recent)}</small>`:""}
         ${r.line.itemNote?`<small>내부 비고 · ${esc(r.line.itemNote)}</small>`:""}</span>
       </button>`).join("");
     picker.value=key;
@@ -6168,7 +6169,17 @@ export function manualLineIssue(row){
   return null;
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
+export function recentLineSource(line,entries,kind,party,day){
+  const id=line.appliedTerms?.recentId;
+  if(!id)return "";
+  const source=entries.get(id);
+  if(source?.state!=="posted"||source.reversal_id||source.kind!==kind||source.party_id!==party||
+      source.sku_id!==line.sku||String(source.price)!==line.price)return "";
+  return "선택 단가 · "+source.trade_date+" · "+source.reference+
+    (source.trade_date>day?" · 거래일 확인":"");
+}
+
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
   let catalog;
   // Index the loaded ledger once, not once per line on every keystroke.
   let bySku;
@@ -6178,6 +6189,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     return matchingTradeSource(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax);
   }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
+  const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,f.date.value);
   const note=form.querySelector("[data-item-note]");
   note.onkeydown=e=>{
     if(e.key==="Enter"&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.isComposing){
@@ -6330,6 +6342,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     const items=manualOrderRows(lines,catalog,taxFreeItems);
     // Keep the warning on the displayed item, outside the saved line and sort keys.
     for(const item of items){
+      item.recent=recentFor(item.line);
       const match=linkedMatch(item.line);
       if(match)item.conflict=(match.movement_id?"물류":"발주모아")+" · "+
         (match.state==="draft"?"초안 ":"확정 ")+match.reference;
@@ -6443,10 +6456,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
         complete.push({sku_id:row.sku,quantity:row.qty,manual_stock_id:row.manualStock});
       }else missing++;
       const total=ready?money(amount+BigInt(row.tax))+"원":"입력 중";
+      const recent=recentFor(row);
       return `<div class="manualLine" ${total.length>11?"data-long-amount":""} ${i===current?'aria-current="true"':""}>
         <button type="button" data-line="${i}" aria-label="${i+1}번째 품목 수정">
           <strong>${i+1}. ${label}${unit}${i===current?" · 편집 중":""}</strong>
           ${row.itemNote?`<small>내부 비고 · ${esc(row.itemNote)}</small>`:""}
+          ${recent?`<small data-line-recent>${esc(recent)}</small>`:""}
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
           <small>${esc(row.warehouse||"장부만")}</small>${changedTaxBasis(row)?'<small class="lineConflict">세액 재확인</small>':""}<small data-review hidden></small></button>
@@ -8570,7 +8585,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(recentId)Object.assign(terms.current,{recentId,recentPair:withQuantity});
       terms.notice.hidden=true;
     }
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems);
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries);
     if(batch)checkTotal=bindTotalCheck(form,batch);
     if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";

@@ -878,7 +878,22 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
 import {activeClosingPeriods} from "../static/erp/closing.js";
-import {priceReturnNote} from "../static/erp/ledger.js";
+import {priceReturnNote,recentLineSource} from "../static/erp/ledger.js";
+{
+  const source={state:"posted",party_id:"A",sku_id:"sku",kind:"sale",price:1000,trade_date:"2026-12-20",reference:"S1"};
+  const a={sku:"sku",price:"1000",appliedTerms:{recentId:"a"}},b={...a,appliedTerms:{recentId:"b"}};
+  const entries=new Map([["a",source],["b",{...source,reference:"S2"}]]);
+  const label=(row,day="2026-12-20")=>recentLineSource(row,entries,"sale","A",day);
+  assert.match(label(a),/S1$/);
+  assert.match(label(b),/S2$/);
+  assert.match(label(b,"2026-12-19"),/거래일 확인/);
+  for(const change of [{sku:"other"},{price:"1001"},{appliedTerms:null}])assert.equal(label({...a,...change}),"");
+  for(const change of [{party_id:"B"},{kind:"purchase"},{state:"draft"},{reversal_id:"cancel"}]){
+    entries.set("a",{...source,...change});
+    assert.equal(label(a),"");
+  }
+  console.log("PASS manual line price labels follow selected source IDs even for identical prices");
+}
 {
   const sale={kind:"sale",state:"posted",quantity:5};
   const used={quantity:5,pending:2};
