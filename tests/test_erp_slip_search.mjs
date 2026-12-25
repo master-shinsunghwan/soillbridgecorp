@@ -265,6 +265,15 @@ import {settlementBalancePreview} from "../static/erp/ledger.js";
   for(const edit of [{kind:"purchase"},{party_id:"other"},{reversal_id:"r"},{remaining:null}])
     assert.equal(settlementBalancePreview(row,{...target,...edit},"post"),"");
   assert.equal(settlementBalancePreview(row,target,"discard"),"");
+  const plan={entry_id:"s",planned_on:"2026-12-26",amount:1200,remaining:3000,pending:0};
+  assert.match(settlementBalancePreview(row,target,"post",plan,1200n),/수금 예정.*일정 재확인 필요/);
+  assert.match(settlementBalancePreview(row,target,"post",plan,1500n),/다른 초안 300원/);
+  assert.match(settlementBalancePreview({...row,gross:3000},target,"post",plan,3000n),/완납/);
+  const paid={...row,state:"posted"},reduced={...target,remaining:1800};
+  assert.match(settlementBalancePreview(paid,reduced,"reverse",plan,0n),/일정 등록 당시 잔액과 일치/);
+  assert.match(settlementBalancePreview(paid,reduced,"reverse",plan,300n),/일정 재확인 필요/);
+  assert.doesNotMatch(settlementBalancePreview(row,target,"post",{...plan,entry_id:"other"},1200n),/예정/);
+  console.log("PASS schedule checks remove only the posted allocation and preserve other pending drafts");
   console.log("PASS preview only the selected settlement effect on its original balance");
 }
 import {returnDecisionChanged} from "../static/erp/ledger.js";

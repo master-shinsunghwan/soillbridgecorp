@@ -716,7 +716,7 @@ export function settlementBreakdown(row,entries){
   return {text:text.join(" · "),terms:originalAmountTerms(...amounts)};
 }
 
-export function settlementBalancePreview(row,target,op){
+export function settlementBalancePreview(row,target,op,plan,pending=0n){
   const sale=row.kind==="receipt";
   if(!["post","reverse"].includes(op)||!["receipt","payment"].includes(row.kind)||
     !target||target.id!==row.target_id||target.kind!==(sale?"sale":"purchase")||
@@ -726,14 +726,16 @@ export function settlementBalancePreview(row,target,op){
     target.remaining<0||!Number.isSafeInteger(target.gross)||target.remaining>target.gross)return "";
   const next=target.remaining+(op==="post"?-row.gross:row.gross);
   if(next<0||next>target.gross)return "원전표 잔액 재확인 필요";
-  return (sale?"미수":"미지급")+" 잔액 "+money(target.remaining)+"원 → "+
+  const text=(sale?"미수":"미지급")+" 잔액 "+money(target.remaining)+"원 → "+
     (op==="post"?"확정":"취소")+" 후 예상 "+money(next)+"원";
-}
-
-function settlementBalanceLine(row,entries,op){
-  if(!["post","reverse"].includes(op)||!["receipt","payment"].includes(row.kind))return "";
-  const text=settlementBalancePreview(row,entries.get(row.target_id),op);
-  return `<div class="priceNote" data-allocation-balance>${esc(text||"원전표 잔액 확인 필요")}</div>`;
+  if(!plan?.amount||plan.entry_id!==target.id)return text;
+  // The current draft leaves the pending pool on posting. A reversal has no draft to remove.
+  const other=pending-(op==="post"?BigInt(row.gross):0n);
+  if(other<0n)return text+" · 초안 잔액 재확인 필요";
+  const status=!next?"완납으로 진행 일정에서 제외":
+    needsReview(plan,next,other)?"일정 재확인 필요":"일정 등록 당시 잔액과 일치";
+  return text+" · 기존 "+(sale?"수금":"지급")+" 예정 "+plan.planned_on+" "+money(plan.amount)+"원"+
+    (other?" · 다른 초안 "+money(other)+"원":"")+" · "+status;
 }
 
 export function settlementBasis(row,entries){
@@ -6571,13 +6573,26 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   const modeName=r=>r.return_mode==="refund"?(r.kind==="sale_return"?"환불 출금":"환불 입금"):"다음 거래 차감";
   const hasRoom=r=>trades.includes(r.kind)&&r.state==="posted"&&!r.reversal_id&&returnRoom(r)>0;
   const eligible=r=>hasRoom(r)&&(!r.movement_id||recovery().available(r.movement_id)>0);
+  let plans,pendingByTarget;
+  function settlementBalanceLine(row,op){
+    if(!["post","reverse"].includes(op)||!["receipt","payment"].includes(row.kind))return "";
+    const id=row.target_id;
+    const text=settlementBalancePreview(row,entries.get(id),op,plans.get(id),pendingByTarget.get(id));
+    return `<div class="priceNote" data-allocation-balance>${esc(text||"원전표 잔액 확인 필요")}</div>`;
+  }
   function prepareLedger(data,key,state){
     db=data;mode=key;view=state;
     entries=new Map(db.finance.entries.map(e=>[e.id,e]));
     creditBalances=new Map();
+    plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
+    pendingByTarget=new Map();
     returned=returnAllocations(entries.values());
     recoveryData=null;
     for(const e of entries.values()){
+      if(e.state==="draft"&&e.target_id&&!e.reversal_id){
+        const net=BigInt(e.gross)-BigInt(e.credit_amount||0);
+        pendingByTarget.set(e.target_id,(pendingByTarget.get(e.target_id)||0n)+net);
+      }
       if(e.reversal_id||e.state!=="posted")continue;
       if(e.credit_amount)creditBalances.set(e.id,{left:e.credit_amount,pending:0});
     }
@@ -7303,7 +7318,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(!allocations.has(entry.target_id))allocations.set(entry.target_id,[]);
       allocations.get(entry.target_id).push(entry);
     }
-    const plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
     const scheduleFor=r=>originalSchedule(r,plans.get(r.id),r.draft);
     const candidates=rows.map(r=>{
       const label=r.trade_date+" · "+summary(r);
@@ -7356,14 +7370,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     };
     const room=e=>e.movement_id?"원전표 잔여 "+money(returnRoom(e))+" · 회수분 중 반입 가능 "+
       money(Math.min(returnRoom(e),recovery().available(e.movement_id))):"잔여 "+money(returnRoom(e));
-    const plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
-    const pending=new Map();
-    for(const e of db.finance.entries){
-      if(e.state!=="draft"||!e.target_id)continue;
-      const net=BigInt(e.gross)-BigInt(e.credit_amount||0);
-      pending.set(e.target_id,(pending.get(e.target_id)||0n)+net);
-    }
-    const scheduleFor=e=>originalSchedule(e,plans.get(e.id),pending.get(e.id));
+    const scheduleFor=e=>originalSchedule(e,plans.get(e.id),pendingByTarget.get(e.id));
     const candidates=originals.map(e=>{
       const label=[e.trade_date,voucherNumber(e),e.party,e.party_code,products.get(e.sku_id)||e.memo,
         currentSpecs.get(e.sku_id),
@@ -7718,7 +7725,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       <div class="manualReview">${group.map(e=>`<section>
         <strong>${esc(e.target)} · ${esc(products.get(entries.get(e.target_id)?.sku_id)||entries.get(e.target_id)?.memo)}</strong>
         <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
-        ${settlementBalanceLine(e,entries,op)}
+        ${settlementBalanceLine(e,op)}
       </section>`).join("")}</div>
       <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
       ${op==="reverse"?reversalFields(db.finance,group,payload):""}
@@ -8076,10 +8083,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const parts=db.finance.entries.filter(e=>e.receipt_group===r.receipt_group);
         html+='<p class="baljuWarning">일괄 수금 '+parts.length+"건, 총 "+money(parts.reduce((n,e)=>n+BigInt(e.gross),0n))+
           "원 전체를 함께 처리합니다.</p>"+parts.map(e=>`<section>${esc(e.target)}　${money(e.gross)}원
-            ${reviewHistoryLink(e)}${settlementBalanceLine(e,entries,op)}</section>`).join("");
+            ${reviewHistoryLink(e)}${settlementBalanceLine(e,op)}</section>`).join("");
       }else if(["post","reverse","discard"].includes(op)){
         if(!r.bank_ref&&r.target&&["receipt","payment"].includes(r.kind))html+="<p>원전표　"+esc(r.target)+"</p>";
-        html+=settlementBalanceLine(r,entries,op)+reviewHistoryLink(r);
+        html+=settlementBalanceLine(r,op)+reviewHistoryLink(r);
       }
       if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+
         "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
