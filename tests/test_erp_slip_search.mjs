@@ -198,7 +198,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion} from "../static/erp/ledger.js";
+import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion} from "../static/erp/ledger.js";
 {
   const memo={id:"revision",category:"M",kind:"memo",name:"일반"};
   const items=[{...memo,id:"other",category:"B",kind:"budget"},memo];
@@ -225,6 +225,15 @@ import {calculatorAmount,categoryPrefix,itemDescription,manualAmounts,manualBatc
 }
 {
   const amount=value=>calculatorAmount(value).result;
+  for(const key of ["Enter","="]){
+    assert.equal(calculatorKey({key},"1000+50*4"),"equals");
+    assert.equal(calculatorKey({key},"1200"),key==="Enter"?"apply":"equals");
+    for(const flag of ["repeat","ctrlKey","altKey","metaKey","shiftKey","defaultPrevented","isComposing"])
+      assert.equal(calculatorKey({key,[flag]:true},"1200"),"ignore");
+    assert.equal(calculatorKey({key,keyCode:229},"1200"),"ignore");
+  }
+  assert.equal(calculatorKey({key:"Escape"},"1200"),undefined);
+  console.log("PASS calculator checks arithmetic before Enter applies and ignores repeated confirmation");
   assert.equal(amount("1200+30×4−160÷2"),1240);
   assert.equal(amount("1000/3*3"),1000);
   assert.equal(amount("1/2+1/2"),1);

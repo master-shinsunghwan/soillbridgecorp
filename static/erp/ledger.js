@@ -2638,6 +2638,13 @@ export function calculatorAmount(value){
   return {result:Number(result)};
 }
 
+export function calculatorKey(e,value){
+  if(e.key!=="Enter"&&e.key!=="=")return;
+  if(!plainEntryKey(e))return "ignore";
+  // Keep direct amount entry fast. Arithmetic needs a result check first.
+  return e.key==="Enter"&&/^\d+$/.test(value)?"apply":"equals";
+}
+
 function openPriceCalculator(form){
   const f=form.elements,price=f.price;
   if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
@@ -2656,7 +2663,7 @@ function openPriceCalculator(form){
         <button type="button" data-key="clear">전체 지움</button><button type="button" data-key="back">한 글자 지움</button>
         <button type="button" data-key="equals" aria-label="계산 결과 확인" title="계산 결과 확인 (=)">=</button>
       </div>
-      <small>곱셈과 나눗셈을 먼저 계산합니다. ${f.qty?"수량과 세액은 그대로입니다. 적용 후 세액을 확인하세요.":"적용한 금액은 전표 입력창에서 확인할 수 있습니다."}</small>
+      <small>계산식은 Enter 또는 = 로 결과를 확인한 뒤 한 번 더 눌러 적용합니다. 곱셈과 나눗셈을 먼저 계산합니다. ${f.qty?"수량과 세액은 그대로입니다. 적용 후 세액을 확인하세요.":"적용한 금액은 전표 입력창에서 확인할 수 있습니다."}</small>
     </div><div class="buttons"><button type="button" data-close>취소</button>
     <button class="primary" type="submit">${title} 적용</button></div></form>`;
   const editor=modal.querySelector("form"),input=editor.elements.expression;
@@ -2681,7 +2688,7 @@ function openPriceCalculator(form){
     input.setSelectionRange(input.value.length,input.value.length);
     display();
     preview=input.value;
-    output.textContent+=" · = 한 번 더 누르면 적용";
+    output.textContent+=" · Enter 또는 = 한 번 더 누르면 적용";
   }
   function append(key){
     if(key==="equals")return equals();
@@ -2697,9 +2704,11 @@ function openPriceCalculator(form){
     input.focus();display();
   }
   input.onkeydown=e=>{
-    if(e.key==="="&&!e.isComposing&&e.keyCode!==229&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){
+    const action=calculatorKey(e,input.value);
+    if(action){
       e.preventDefault();
-      if(!e.repeat)equals();
+      if(action==="equals")equals();
+      if(action==="apply"&&!apply.disabled)editor.requestSubmit(apply);
       return;
     }
     if(!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^[+*/-]$/.test(e.key)){
@@ -2710,14 +2719,19 @@ function openPriceCalculator(form){
     const key=e.target.closest("[data-key]")?.dataset.key;
     if(key)append(key);
   };
-  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  function closeCalculator(){
+    modal.close();
+    if(price.isConnected&&!price.disabled&&form.closest("dialog[open]"))price.focus();
+  }
+  modal.querySelector("[data-close]").onclick=closeCalculator;
+  modal.oncancel=e=>{e.preventDefault();closeCalculator();};
   editor.onsubmit=e=>{
     e.preventDefault();
     const {result}=calculatorAmount(input.value);
     if(!result||!price.isConnected||price.disabled||price.readOnly||price.value!==initial)return;
     price.value=String(result);
     price.dispatchEvent(new Event("input",{bubbles:true}));
-    modal.close();price.focus();
+    closeCalculator();
   };
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
