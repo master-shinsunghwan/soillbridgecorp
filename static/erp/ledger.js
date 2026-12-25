@@ -3815,6 +3815,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
   const library=modal.querySelector("[data-library]"),list=library.querySelector(".pickerList");
   const search=library.querySelector("[type=search]"),all=library.querySelector("[data-all]");
   if(numbered)search.placeholder="번호 · 적요 · 거래내역 검색";
+  if(choose)search.title="↑ 마지막 항목 · ↓ 첫 항목 · 목록에서 Home / End 이동 · Enter 선택";
   const status=library.querySelector("[role=status]"),edit=modal.querySelector("form");
   const f=edit.elements,error=edit.querySelector("[role=alert]");
   let current,request,busy=false;
@@ -3838,6 +3839,8 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     const rows=matchingDescriptions(descriptions,kind,search.value,all.checked,active);
     const numbers=active&&new Map(active.map((row,i)=>[row,i+1]));
     status.textContent=rows.length?"검색 "+rows.length+"건":"일치하는 적요가 없습니다.";
+    if(choose&&all.checked&&rows.some(row=>row.retired))
+      status.textContent+=" · 선택 가능 "+rows.filter(row=>!row.retired).length+"건";
     list.replaceChildren();
     for(const row of rows){
       const line=document.createElement("div"),use=document.createElement("button");
@@ -3905,6 +3908,11 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     if(e.isComposing||e.keyCode===229)return;
     const targets=list.querySelectorAll("div>button:first-child:not(:disabled)");
     if(choose&&e.key==="Escape"&&plainEntryKey(e)){e.preventDefault();modal.close();return;}
+    if(choose&&e.key==="ArrowUp"&&plainEntryKey(e,true)){
+      e.preventDefault();
+      targets[targets.length-1]?.focus();
+      return;
+    }
     if(e.key==="ArrowDown"&&plainEntryKey(e,true)){e.preventDefault();targets[0]?.focus();}
     if(e.key==="Enter"&&choose){
       const activate=plainEntryKey(e);
@@ -3915,13 +3923,15 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     }
   };
   list.onkeydown=e=>{
-    if(choose&&e.key==="Enter"&&e.repeat){e.preventDefault();return;}
-    if(!choose||!plainEntryKey(e,true)||!["ArrowUp","ArrowDown"].includes(e.key))return;
+    if(choose&&e.key==="Enter"&&!plainEntryKey(e)){e.preventDefault();return;}
+    if(!choose||!plainEntryKey(e,true)||!["ArrowUp","ArrowDown","Home","End"].includes(e.key))return;
     const targets=Array.from(list.querySelectorAll("div>button:first-child:not(:disabled)"));
     const index=targets.indexOf(e.target);
     if(index<0)return;
     e.preventDefault();
-    if(index===0&&e.key==="ArrowUp")search.focus();
+    if(e.key==="Home")targets[0].focus();
+    else if(e.key==="End")targets[targets.length-1].focus();
+    else if(index===0&&e.key==="ArrowUp")search.focus();
     else targets[index+(e.key==="ArrowUp"?-1:1)]?.focus();
   };
   if(write)library.querySelector("[data-add]").onclick=()=>openEditor(null);
