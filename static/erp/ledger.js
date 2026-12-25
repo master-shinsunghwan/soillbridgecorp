@@ -5643,6 +5643,8 @@ export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false
   if(directEntry&&e.key==="Escape"&&!e.ctrlKey&&!e.altKey)return e.shiftKey&&!e.repeat?"closeEntry":"keepEntry";
   if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&(e.code==="KeyM"||e.key?.toLowerCase()==="m"))return "due";
   if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return directEntry&&emptyBook?"pickBook":"pickItem";
+  if(e.key==="F8"&&directEntry&&!emptyBook&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&
+      ["sku","qty","price","tax"].includes(e.target?.name))return "itemHistory";
   if(e.key==="F12"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey){
     if(e.target?.type==="date")return "calendar";
     // Dedicated lookup fields handle F12 first. Other inputs need a ledger before item entry.
@@ -8227,7 +8229,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?
-          '<button type="button" id="findItem" aria-keyshortcuts="F2 F5 F12" title="품목 찾기 (F2 · F5 또는 품목·수량 칸에서 F12)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button>':"")+'<div id="priceInfo" hidden></div>';
+          '<button type="button" id="findItem" aria-keyshortcuts="F2 F5 F12" title="품목 찾기 (F2 · F5 또는 품목·수량 칸에서 F12)">품목 찾기</button> <button type="button" id="pickPrivate" hidden>전용품목 선택</button> '+
+          '<button type="button" id="voucherItemHistory" aria-keyshortcuts="F8" title="품목·수량·단가·세액 칸에서 F8로 조회" hidden>품목 거래내역 (F8)</button>':"")+'<div id="priceInfo" hidden></div>';
       if(direct&&!needsBook&&!connected&&db.permissions.includes("erp_view"))
         html+='<details class="priceNote" data-slip-product hidden><summary>품목 정보</summary><div></div></details>';
       const reference=field("reference","전표번호")+(direct?
@@ -8605,6 +8608,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";
     const findItem=$("findItem");
+    const itemHistory=$("voucherItemHistory");
+    if(itemHistory)itemHistory.onclick=()=>{
+      const sku=form.elements.sku;
+      if(writing||!dialog.open||itemHistory.hidden||sku.disabled||!sku.value)return;
+      const product=db.finance.products.find(p=>p.id===sku.value);
+      if(product)slipSearch(db,null,product.code,null,null,{fromVoucher:true},product);
+    };
     const issued=$("lookupSaleStatements");
     const purchases=$("lookupPurchaseLinks");
     if(purchases)purchases.onclick=()=>{
@@ -8770,6 +8780,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         f.qty.disabled=f.price.disabled=f.tax.disabled=missing;
         if(findItem){
           findItem.hidden=charge||!products.size;
+          itemHistory.hidden=findItem.hidden||missing||!f.sku.value;
           findItem.textContent=missing?"거래처 먼저 선택":"품목 찾기";
           f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
         }
@@ -9267,6 +9278,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const canAppend=!!(batch&&form.elements.sku.value&&!$("bulkManualItems").hidden);
     const action=slipShortcut(e,protectEntry||pickerClose,book&&!book.disabled&&!book.value,canAppend);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
+    if(action==="itemHistory"){
+      const history=$("voucherItemHistory");
+      if(!history||history.hidden)return;
+      e.preventDefault();
+      if(!e.repeat)history.click();
+      return;
+    }
     if(e.key==="F12"&&action==="pickItem"&&!form.querySelector("#findItem:not([hidden])"))return;
     if(action==="keepEntry"||action==="closeEntry"){
       e.preventDefault();

@@ -1406,6 +1406,16 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
   for(const ignore of [{metaKey:true},{isComposing:true},{keyCode:229},{defaultPrevented:true},
     {shiftKey:true},{getModifierState:key=>key==="AltGraph"}])
     assert.equal(enter({ctrlKey:true,...ignore}),undefined);
+  for(const name of ["sku","qty","price","tax"]){
+    const key={key:"F8",target:{name}};
+    assert.equal(slipShortcut(key,true),"itemHistory");
+    assert.equal(slipShortcut(key,true,true),undefined);
+    assert.equal(slipShortcut(key,false),undefined);
+    for(const flag of ["ctrlKey","altKey","shiftKey","metaKey","isComposing","defaultPrevented"])
+      assert.equal(slipShortcut({...key,[flag]:true},true),undefined);
+  }
+  assert.equal(slipShortcut({key:"F8",target:{name:"reference"}},true),undefined);
+  console.log("PASS voucher item history F8 stays in product fields and respects modifiers");
   assert.equal(slipShortcut({key:"F12",target:{type:"date"}}),"calendar");
   assert.equal(slipShortcut({key:"F12",target:{type:"text"}}),undefined);
   for(const name of ["sku","qty"]){
