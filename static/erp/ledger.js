@@ -5916,7 +5916,7 @@ function syncRepeatButtons(repeat,save){
   save.title=(repeat.checked?"초안 저장 후 연속 입력 · ":"")+"Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
 }
 
-export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
+export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   function bindBookLookup(field,prompt=false,typed=false){
     if(!field||field.disabled)return;
@@ -6426,6 +6426,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
     const register=!isCash()&&privateSlipAction(db,r,api,refresh);
     if(register)actions+='<button type="button" data-private-slip aria-haspopup="dialog">전용품목 등록</button>';
+    const otherBook=navigate&&r.party_id&&r.book_id&&(isCash()?"ledger":"cash");
+    if(otherBook)actions+='<button type="button" data-other-book>'+(isCash()?"거래처원장":"입출금 장부")+'</button>';
     if(r.memo?.length>=18)actions+=btn("viewMemo","적요 보기");
     actions+=btn("history","전표 이력");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
@@ -6443,6 +6445,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       ${links.length?'<div class="finlines">연결 내역　'+links.map(e=>esc(e.reference)+" · "+kinds[e.kind]+" "+money(e.gross)+"원"+(e.state==="draft"?" (초안)":"")).join("　")+"</div>":""}
       <div class="buttons">${actions}</div>`;
     if(register)out.querySelector("[data-private-slip]").onclick=register;
+    if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     // Keep the current filters for both a grouped voucher and its visible detail rows.
     // Match the activity direction too, since a reversal shares the original entry ID.
     const visibleIndex=id=>visibleLines.get(lineKey(id,r.factor))??-1;

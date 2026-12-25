@@ -22,7 +22,7 @@ const icons = {stock:"warehouse",products:"package",parties:"briefcase-business"
   orders:"truck",moves:"clipboard-list",ledger:"file-spreadsheet",cash:"circle-dollar-sign"};
 const short = {stock:"재고",products:"품목",parties:"거래처",holds:"홀딩",orders:"주문",moves:"수불",ledger:"원장",cash:"입출금"};
 const inFinance = () => Object.hasOwn(financeLabels,active);
-const ledger = ledgerUI({refresh,api,openParty:()=>openEntry("party"),
+const ledger = ledgerUI({refresh,api,navigate,openParty:()=>openEntry("party"),
   showJournalDraft:(tab,state)=>{
     if(active!=="journal")return;
     tabs.set(tab,state);

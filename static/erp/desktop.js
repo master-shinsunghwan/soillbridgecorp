@@ -3754,7 +3754,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     };
     // Reuse only actions enabled for this row. Batch buttons use a separate
     // checked set and must never apply to a right-clicked line by accident.
-    for(const id of ["sourceEntry","dayHistory","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayCheckJournal","dayMode"]){
+    for(const id of ["sourceEntry","dayCashEntry","dayHistory","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayCheckJournal","dayMode"]){
       const target=$(id);
       if(target&&!target.disabled&&!target.hidden)add(target.textContent,()=>{
         target.click();
@@ -3804,6 +3804,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const register=r&&!v.split&&privateItem?.(r);
     const copyCurrent=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&journalCopyBook?.(r);
     const manual=manualPrintRows(source,r);
+    const bothBooks=r?.party_id&&r.book_id;
     const voucher=voucherDetails(db.finance.entries,r);
     const editable=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&
       voucher&&voucher.lines.every(e=>e.state==="posted"&&!e.reversal_id&&!e.movement_id&&!e.balju_line&&!e.balju_link);
@@ -3828,7 +3829,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${r&&history?'<button id="dayHistory">전표 이력</button>':""}
       ${r?'<button id="daySingle">'+(voucher?"선택 품목 출력":currentList.displayLines?"선택 배정 출력":"해당전표 출력")+'</button>':""}
       ${manual.length?'<button id="dayManualItems">'+(voucher?"전표 전체 출력":"함께 입력한 품목 "+manual.length+"건")+'</button>':""}
-      ${r?'<button id="sourceEntry">원전표 보기</button>':""}</div>`;
+      ${r?`<button id="sourceEntry">${bothBooks?"거래처원장":"원전표 보기"}</button>`:""}
+      ${bothBooks?`<button type="button" id="dayCashEntry" title="${esc(r.book||"입출금 장부")}에서 선택 전표 보기">입출금 장부</button>`:""}</div>`;
     if(v.split&&r){
       const detail=document.createElement("details");
       detail.id="dayJournalDetail";
@@ -3868,6 +3870,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(register)$("dayItems").querySelector("[data-private-slip]").onclick=register;
     if(copyCurrent)$("dayCopyCurrent").onclick=()=>startTrade("copySlip",r.id);
     if(r)$("sourceEntry").onclick=()=>navigate(r.party_id?"ledger":"cash","entry",r.id,r.factor);
+    if(bothBooks)$("dayCashEntry").onclick=()=>navigate("cash","entry",r.id,r.factor);
   }
   function display(){
     const q=v.query.trim().toLowerCase();
