@@ -400,6 +400,11 @@ export function returnLineTax(original,used,quantity){
   return Math.min(tax,Number(rounded));
 }
 
+export function excessReturnLimit(quantity,max){
+  if(!/^\d{1,8}$/.test(quantity)||!/^\d{1,8}$/.test(max)||Number(max)<1||Number(quantity)<=Number(max))return "";
+  return String(Number(max));
+}
+
 // The last return closes the original line, not just the selected recovery.
 // Earlier partial returns may have had a manually adjusted tax amount.
 export function returnTaxIssue(original,used,quantity,tax){
@@ -8464,7 +8469,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const amounts=needsBook?amountField:field("qty",'<span data-qty-label>수량</span>',"number",shipment?.quantity||recoveries[0]?.free||1)+
         amountField+field("tax","세액 (원)","number",0)+(op==="credit"?
           '<div class="totalCheck" data-return-total role="status"><strong id="gross"></strong><small></small>'+
-          '<button type="button" data-return-tax hidden></button></div>':"");
+          '<button type="button" data-return-limit hidden></button><button type="button" data-return-tax hidden></button></div>':"");
       const zeroTax=quickDay?'<button type="button" id="zeroQuickTax" hidden>세액 0원 입력 (Enter)</button>':"";
       const total=op==="credit"?"":editable&&!needsBook?
         '<div class="lineAmounts"><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog"></button></div>':
@@ -8675,6 +8680,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       note.textContent=balance||"원전표 잔여 "+money(left)+" · 잔여 세액 "+money(r.tax-(used?.tax||0))+"원";
       f.qty.closest("label").after(note);
       const adjust=form.querySelector("[data-return-tax]");
+      const limit=form.querySelector("[data-return-limit]");
+      limit.onclick=()=>{
+        if(writing)return;
+        const max=excessReturnLimit(f.qty.value,f.qty.max);
+        if(!max)return;
+        f.qty.value=max;
+        f.qty.dispatchEvent(new Event("input",{bubbles:true}));
+        focusSlipField(f.qty);
+      };
       // Keep native validity blocking, but don't cover the inline correction
       // button with the browser's second copy of the same error.
       f.tax.oninvalid=e=>{
@@ -9272,6 +9286,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(op==="credit"){
         const {returnMode:choice,qty,tax}=form.elements;
         const panel=form.querySelector("[data-return-total]"),adjust=panel.querySelector("[data-return-tax]");
+        const max=excessReturnLimit(qty.value,qty.max),limit=panel.querySelector("[data-return-limit]");
+        limit.hidden=!max;
+        if(max)qty.setCustomValidity("반품 가능 수량 초과 · 최대 "+money(max));
+        if(max)limit.textContent="수량 "+money(max)+" 적용 및 세액 재계산";
         const issue=warning?null:returnTaxIssue(r,returned.get(r.id),qty.value,tax.value);
         if(issue){
           tax.setCustomValidity(issue.message);
@@ -9287,7 +9305,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         panel.dataset.state=valid?"ready":"invalid";
         const impact=valid?returnImpact(initial,gross,number("tax"),false,
           number("qty"),db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
-        $("gross").textContent=impact?.total||issue?.message||warning;
+        $("gross").textContent=max?qty.validationMessage:impact?.total||issue?.message||warning;
         panel.querySelector("small").textContent=impact?.detail||"";
         const notice=$("returnSchedule");
         notice.textContent=valid?returnScheduleText(r,db.finance.plans?.find(p=>p.entry_id===r.id),gross)||returnOutstandingPreview(r,gross):"";

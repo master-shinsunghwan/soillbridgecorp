@@ -1345,6 +1345,11 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   assert.equal(dueTotal([big,big]),0);
   console.log("PASS compare all item amounts and taxes in won without matching partially entered lines");
 }
+import {excessReturnLimit} from "../static/erp/ledger.js";
+assert.equal(excessReturnLimit("4","3"),"3");
+for(const [qty,max] of [["3","3"],["2","3"],["4","0"],["4",""],["4.5","3"],["1e2","3"],["100000000","3"]])
+  assert.equal(excessReturnLimit(qty,max),"");
+console.log("PASS return adjustment uses the active positive quantity limit only");
 import {compareDraftAmounts} from "../static/erp/ledger.js";
 {
   const row={qty:"2",price:"10",tax:"2"};
