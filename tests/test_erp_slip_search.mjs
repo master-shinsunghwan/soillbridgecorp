@@ -272,7 +272,16 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
 import {changedTaxBasis} from "../static/erp/ledger.js";
-import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion} from "../static/erp/ledger.js";
+import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
+{
+  assert.equal(descriptionSearchTerm(" ? ",true,true,false),"?");
+  assert.equal(descriptionSearchTerm("? 택배 ",false,false,false),"택배");
+  assert.equal(descriptionSearchTerm("팬",true,false,true),"");
+  assert.equal(descriptionSearchTerm("팬",true,true,true),"팬");
+  assert.equal(descriptionSearchTerm("팬",false,true,true),"");
+  assert.equal(descriptionSearchTerm(" 수기 ",true,false,false),"수기");
+  console.log("PASS locked memo F12 searches the held value while the lookup button opens the full list");
+}
 {
   const memo={id:"revision",category:"M",kind:"memo",name:"일반"};
   const items=[{...memo,id:"other",category:"B",kind:"budget"},memo];

@@ -3370,17 +3370,18 @@ export function slipMemos(db,api,view,scope=""){
 }
 
 // The library is explicitly maintained by finance staff. Selecting a phrase changes only the visible memo.
-function descriptionBook(db,api,kind,choose=null,initial="",numbered=false){
+function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locked=false){
   const old=$("descriptionBook");
   if(old?.open||document.querySelector(choose?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
   old?.remove();
-  const modal=document.createElement("dialog"),write=db.permissions.includes("erp_finance_write");
+  const modal=document.createElement("dialog"),write=!locked&&db.permissions.includes("erp_finance_write");
   modal.id="descriptionBook";
   modal.className="ledgerPicker";
   const title=choose?kinds[kind]+" · 적요 찾기":"적요 관리";
   modal.setAttribute("aria-label",title);
   modal.innerHTML=`<h2>${title}</h2>
     <div data-library>
+      ${locked?'<p class="priceNote">고정한 적요는 바뀌지 않습니다. 항목을 선택하면 입력 화면으로 돌아갑니다.</p>':""}
       <div class="pickerFields">
         ${choose?"":'<select aria-label="거래 구분">'+opts(descriptionKinds.map(k=>[k,kinds[k]]),kind)+'</select>'}
         <input type="search" aria-label="적요·거래내역 검색" placeholder="적요 · 거래내역 검색">
@@ -3436,7 +3437,10 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false){
       use.innerHTML=`<strong>${prefix}${esc(row.name)}</strong><span>${esc(row.body)}</span>`;
       use.onclick=()=>{
         if(!choose)return openEditor(row);
-        if(!row.retired){modal.close();choose(row.body);}
+        if(!row.retired){
+          modal.close();
+          if(!locked)choose(row.body);
+        }
       };
       line.append(use);
       if(choose&&write){
@@ -3531,6 +3535,12 @@ export function itemDescription(value,automatic,locked,name){
   return next.startsWith("?")||next.length>160?"":next;
 }
 
+export function descriptionSearchTerm(value,useValue,locked,suggested){
+  if(value.startsWith("?"))return value.slice(1).trim();
+  if(!useValue||!locked&&suggested)return "";
+  return value.trim();
+}
+
 function bindDescription(form,db,api){
   const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
   const preview=form.querySelector("#memoNumber");
@@ -3588,12 +3598,12 @@ function bindDescription(form,db,api){
     lock.textContent=memo.readOnly?"해제":"고정";
     lock.setAttribute("aria-pressed",String(memo.readOnly));
     lock.disabled=!memo.value.trim()||searching();
-    find.disabled=memo.readOnly;
+    find.title=memo.readOnly?"고정한 적요를 유지하고 조회 (F12)":"적요 찾기 (F12)";
   };
   function lookup(useValue){
-    if(!memo.isConnected||!form.closest("dialog[open]")||memo.readOnly||$("moneySubmit").disabled)return;
+    if(!memo.isConnected||!form.closest("dialog[open]")||$("moneySubmit").disabled)return;
     const kind=form.elements.kind.value;
-    const term=searching()?memo.value.slice(1).trim():useValue&&!choice&&!memo.dataset.autoMemo?memo.value.trim():"";
+    const term=descriptionSearchTerm(memo.value,useValue,memo.readOnly,choice||memo.dataset.autoMemo);
     if(searching())restore();
     memo.focus();
     descriptionBook(db,api,kind,body=>{
@@ -3603,7 +3613,7 @@ function bindDescription(form,db,api){
       remember();
       form.oninput();
       memo.focus();
-    },term,!!preview);
+    },term,!!preview,memo.readOnly);
   }
   memo.setAttribute("aria-keyshortcuts","F12 Alt+L");
   memo.placeholder=preview?"번호 + Enter · ?검색어 · F12":"?검색어 또는 F12";
