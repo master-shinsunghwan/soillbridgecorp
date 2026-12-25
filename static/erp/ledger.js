@@ -1182,9 +1182,11 @@ export function validateSlipAmounts(f,gross){
   }
   if(warning)return warning;
   if(gross>=1000000000000n){
-    const message="합계는 12자리까지 입력하세요.";
-    // A return has a fixed unit price. Keep the error on an editable field.
-    const target=[f.price,f.tax,f.qty].find(input=>input&&!input.disabled&&!input.readOnly);
+    // Match manualLineIssue: don't send the operator back to an already valid unit price.
+    const taxOnly=/^\d{1,12}$/.test(f.tax?.value)&&gross-BigInt(f.tax.value)<1000000000000n;
+    const message=taxOnly?"세액을 포함한 합계는 12자리까지 입력하세요.":"합계는 12자리까지 입력하세요.";
+    const fields=taxOnly?[f.tax,f.price,f.qty]:[f.price,f.qty,f.tax];
+    const target=fields.find(input=>input&&!input.disabled&&!input.readOnly);
     target?.setCustomValidity(message);
     return message;
   }

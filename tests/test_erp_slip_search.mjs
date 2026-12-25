@@ -1240,9 +1240,15 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   f.price.value="999999999499";
   assert.equal(validateSlipAmounts(f,999999999999n),"");
   f.tax.value="501";
-  assert.match(validateSlipAmounts(f,1000000000000n),/12자리/);
-  assert.ok(f.price.error);
+  assert.match(validateSlipAmounts(f,1000000000000n),/세액.*12자리/);
+  assert.ok(!f.price.error&&f.tax.error);
+  f.qty.value="2";
+  assert.match(validateSlipAmounts(f,1999999999499n),/12자리/);
+  assert.ok(f.price.error&&!f.tax.error);
   f.price.readOnly=true;
+  assert.match(validateSlipAmounts(f,1999999999499n),/12자리/);
+  assert.ok(f.qty.error&&!f.price.error&&!f.tax.error);
+  f.qty.value="1";
   assert.match(validateSlipAmounts(f,1000000000000n),/12자리/);
   assert.ok(!f.price.error&&f.tax.error);
   f.tax.value="0";
