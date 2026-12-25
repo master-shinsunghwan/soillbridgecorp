@@ -6092,6 +6092,7 @@ function showManualOrder(initial,current,caption,single,valid,apply){
       <span data-value="amount">${displayNumber(r.amount)}</span>
       <span data-value="tax">${displayNumber(r.tax)}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
+        ${r.reviewPrice?"<b>단가 재확인</b> ":""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
         ${r.recent?`<small data-line-recent>${esc(r.recent)}</small>`:""}
         ${r.line.itemNote?`<small>내부 비고 · ${esc(r.line.itemNote)}</small>`:""}</span>
@@ -6213,6 +6214,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
   }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,f.date.value);
+  const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
   const note=form.querySelector("[data-item-note]");
   note.onkeydown=e=>{
     if(e.key==="Enter"&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.isComposing){
@@ -6379,6 +6381,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
     // Keep the warning on the displayed item, outside the saved line and sort keys.
     for(const item of items){
       item.recent=recentFor(item.line);
+      item.reviewPrice=reviewPrice(item.line);
       const match=linkedMatch(item.line);
       if(match)item.conflict=(match.movement_id?"물류":"발주모아")+" · "+
         (match.state==="draft"?"초안 ":"확정 ")+match.reference;
@@ -6394,13 +6397,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
   list.onclick=e=>{
     const history=e.target.closest("button[data-line-history]");
     if(history)return inspectLine(history);
-    const review=e.target.closest("button[data-review-tax-line],button[data-review-source],button[data-review-memo]");
+    const review=e.target.closest("button[data-review-tax-line],button[data-review-price-line],button[data-review-source],button[data-review-memo]");
     if(review){
       if(save.disabled)return;
       const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
       if(invalid){invalid.reportValidity();return;}
       const source=review.hasAttribute("data-review-source");
-      const index=Number(review.dataset.reviewMemo??review.dataset.reviewSource??review.dataset.reviewTaxLine);
+      const index=Number(review.dataset.reviewMemo??review.dataset.reviewSource??review.dataset.reviewTaxLine??review.dataset.reviewPriceLine);
       lines[current]=read();
       if(review.hasAttribute("data-review-memo")){
         if(!lines[index])return;
@@ -6418,10 +6421,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
         $("priceInfo")?.querySelector(".baljuWarning button")?.focus();
         return;
       }
-      if(!lines[index]||!changedTaxBasis(lines[index]))return;
+      const price=review.hasAttribute("data-review-price-line");
+      const needsReview=price?reviewPrice:changedTaxBasis;
+      if(!lines[index]||!needsReview(lines[index]))return;
       if(index!==current)edit(index);
-      f.tax.focus();
-      f.tax.select();
+      const field=price?f.price:f.tax;
+      field.focus();
+      field.select();
       return;
     }
     const button=e.target.closest("button[data-line]");
@@ -6500,7 +6506,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
           <strong>${i+1}. ${label}${unit}${i===current?" · 편집 중":""}</strong>
           ${row.itemNote?`<small>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${recent?`<small data-line-recent>${esc(recent)}</small>`:""}
-          ${row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku)?'<small class="lineConflict">단가 재확인</small>':""}
+          ${reviewPrice(row)?'<small class="lineConflict">단가 재확인</small>':""}
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
           <small>${esc(row.warehouse||"장부만")}</small>${changedTaxBasis(row)?'<small class="lineConflict">세액 재확인</small>':""}<small data-review hidden></small></button>
@@ -6513,12 +6519,15 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
       </div>`;
     }).join("");
     const quantities=manualQuantityParts(complete,catalog,f.kind.value);
+    const priceReviews=lines.flatMap((row,i)=>reviewPrice(row)?
+      [`<button type="button" data-review-price-line="${i}" aria-label="${i+1}번째 품목 단가 확인">${i+1}번</button>`]:[]);
     const reviews=lines.flatMap((row,i)=>changedTaxBasis(row)?
       [`<button type="button" data-review-tax-line="${i}" aria-label="${i+1}번째 품목 세액 확인">${i+1}번</button>`]:[]);
     const issue=voucherConflict(lines,single.checked&&!missing);
     list.innerHTML=items+`<div class="manualSum" role="status">
       ${collisions.length?`<div class="lineConflict">연결 전표와 조건이 같은 품목 ${collisions.length}건 · 번호를 눌러 기존 전표를 확인하세요.<br>${collisions.join(" ")}</div>`:""}
       ${missing?`<small class="lineConflict">미완성 ${missing}건 · 입력 완료분만 합산합니다.</small>`:""}
+      ${priceReviews.length?`<div class="lineConflict">단가 재확인 ${priceReviews.length}건 · 품목 번호를 누르면 이전 거래 조건에서 입력한 단가로 이동합니다.<br>${priceReviews.join(" ")}</div>`:""}
       ${reviews.length?`<div class="lineConflict">세액 재확인 ${reviews.length}건 · 수량이나 단가 변경 전의 세액입니다. 품목 번호를 누르면 세액 칸으로 이동합니다.<br>${reviews.join(" ")}</div>`:""}
       ${quantities?`<div class="manualQuantities"><span data-line-total>${esc(quantities.subtotal)} / </span>${esc(quantities.movement)}</div>`:""}
       <span data-line-total>공급가 ${money(supply)}원 · 세액 ${money(tax)}원</span>
