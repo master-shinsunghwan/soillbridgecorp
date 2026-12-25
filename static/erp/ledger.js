@@ -5182,6 +5182,14 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   let catalog;
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const display=$("manualLineDisplay");
+  const find=$("findItem"),findTitle=find?.title;
+  list.onkeydown=e=>{
+    if(!plainEntryKey(e,true)||!["ArrowUp","ArrowDown"].includes(e.key)||
+       !e.target.matches("button[data-line]:not([data-remove])"))return;
+    e.preventDefault();
+    const index=Number(e.target.dataset.line)+(e.key==="ArrowUp"?-1:1);
+    list.querySelector(`button[data-line="${index}"]:not([data-remove])`)?.focus();
+  };
   const redraw=bindLineVisibility(list,display.querySelector("[data-slip-display]"),db.actor);
   const bulk=$("bulkManualItems");
   const save=$("moneySubmit"),repeat=form.querySelector("[data-continue-entry]");
@@ -5349,8 +5357,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     }
     syncRepeatButtons(repeat,save);
     display.hidden=list.hidden=!multi;
+    if(find){
+      find.setAttribute("aria-keyshortcuts",multi?"F2 F12":"F2 F5 F12");
+      find.title=multi?"품목 찾기 (F2 또는 품목·수량 칸에서 F12)":findTitle;
+    }
     if(!multi){list.replaceChildren();return;}
-    display.querySelector("strong").textContent="품목 "+lines.length+"건";
+    display.querySelector("strong").textContent="품목 "+lines.length+"건 · 목록 전환 F5";
     lines[current]=read();
     let supply=0n,tax=0n,missing=0;
     const complete=[];
@@ -5384,7 +5396,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       <span data-line-total>공급가 ${money(supply)}원 · 세액 ${money(tax)}원</span>
       <strong>합계 ${money(supply+tax)}원</strong>
       ${issue?`<small class="lineConflict">${esc(issue.message)}</small>`:""}</div>
-      <small>품목을 누르면 수정할 수 있습니다. 참고사항과 거래범주는 공통입니다.
+      <small>품목을 누르면 수정할 수 있습니다. F5로 입력란과 목록을 오가고 ↑↓로 이동한 뒤 Enter로 선택하세요. 참고사항과 거래범주는 공통입니다.
       ${single.checked?"전표번호 하나로 저장하고 모든 품목을 함께 확정·취소합니다. 재고 반영은 품목마다 선택합니다.":
         "첫 전표는 입력한 번호, 다음은 -02, -03 순입니다. 전체 또는 품목별 확정이 가능합니다."}</small>`;
     redraw();
@@ -6903,7 +6915,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
-          '<section id="manualItemList" hidden aria-label="품목별 초안"></section>';
+          '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F5"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.</small>'+
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
@@ -7670,6 +7682,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         }else focusSlipField(f[step]);
         return;
       }
+    }
+    if(batch&&dialog.open&&e.key==="F5"&&plainEntryKey(e,true)&&!$("manualItemList").hidden){
+      e.preventDefault();
+      if(writing||e.repeat)return;
+      const list=$("manualItemList");
+      if(list.contains(e.target))form.elements.sku.focus();
+      else list.querySelector('[aria-current="true"] button[data-line]:not([data-remove])')?.focus();
+      return;
     }
     if(batch&&dialog.open&&e.key==="Insert"&&plainEntryKey(e,true)&&
         e.target.closest("[name=party],[name=sku],[name=memo],[name=qty],[name=price],[name=tax],[name=manualStock],#manualItemList,#addManualItem")){
