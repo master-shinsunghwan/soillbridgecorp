@@ -5230,7 +5230,8 @@ function showManualOrder(initial,current,caption,single,valid,apply){
       <span data-value="price">${displayNumber(r.price)}</span>
       <span data-value="amount">${displayNumber(r.amount)}</span>
       <span data-value="tax">${displayNumber(r.tax)}</span>
-      <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}${esc(r.line.memo)}</span>
+      <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
+        ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}</span>
       </button>`).join("");
     picker.value=key;
     direction.disabled=!key;
@@ -5315,6 +5316,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   let catalog;
   // Index the loaded ledger once, not once per line on every keystroke.
   let bySku;
+  function linkedMatch(row){
+    bySku??=linkedEntriesBySku(db.finance.entries);
+    const scope={kind:f.kind.value,party_id:f.party.value,trade_date:f.date.value,sku_id:row.sku};
+    return matchingTradeSource(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax);
+  }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const display=$("manualLineDisplay");
   const find=$("findItem"),findTitle=find?.title;
@@ -5440,10 +5446,18 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
   const sort=$("sortManualItems");
   const single=$("manualVoucher");
   sort.onclick=()=>{
-    if(save.disabled||lines.length<2||$("manualSort"))return;
+    if(save.disabled||lines.length<2||$("manualSort")?.open)return;
+    // A rapid reopen can precede the previous dialog's queued close event.
+    $("manualSort")?.remove();
     for(const field of [f.qty,f.price,f.tax])if(field.validity.badInput){field.reportValidity();return;}
     lines[current]=read();
     const items=manualOrderRows(lines,catalog,taxFreeItems);
+    // Keep the warning on the displayed item, outside the saved line and sort keys.
+    for(const item of items){
+      const match=linkedMatch(item.line);
+      if(match)item.conflict=(match.movement_id?"물류":"발주모아")+" · "+
+        (match.state==="draft"?"초안 ":"확정 ")+match.reference;
+    }
     showManualOrder(items,current,f.date.value+" · "+f.party.selectedOptions[0].text,single.checked,valid,order=>{
       if(!form.isConnected||!sort.isConnected||save.disabled)return;
       const active=lines[current];
@@ -5522,11 +5536,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
     let supply=0n,tax=0n,missing=0;
     const complete=[];
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
-    bySku??=linkedEntriesBySku(db.finance.entries);
     const collisions=[];
     const items=manualOrderRows(lines,catalog,taxFreeItems).map(({line:row,label:taxLabel,tax:lineTax},i)=>{
-      const scope={kind:f.kind.value,party_id:f.party.value,trade_date:f.date.value,sku_id:row.sku};
-      const match=matchingTradeSource(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax);
+      const match=linkedMatch(row);
       if(match)collisions.push(`<button type="button" data-review-source="${i}">${i+1}번 · ${esc(match.reference)}</button>`);
       const product=catalog.get(row.sku);
       const label=product?esc(product.code+" · "+product.name):"품목 선택";
