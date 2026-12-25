@@ -809,7 +809,7 @@ import {returnBalanceText} from "../static/erp/ledger.js";
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,entryHistoryTable,manualLineIssue} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
   const row={sku:"A",memo:"팬",qty:"2",price:"1000",tax:"0"};
   assert.equal(manualLineIssue(row),null);
@@ -1142,6 +1142,13 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
 {
   const line={qty:"2",price:"1000",tax:"200"};
   assert.equal(dueTotal([line]),2200);
+  assert.deepEqual(dueAmountReview(" 1,200 ",2200),{amount:1200,left:1000});
+  assert.deepEqual(dueAmountReview("2200",2200,true),{amount:2200,left:0});
+  assert.deepEqual(dueAmountReview("999,999,999,999",999999999999),{amount:999999999999,left:0});
+  for(const value of ["","0","22,00","1.5","-1","1e3","1234567890123","2,201"])
+    assert.ok(dueAmountReview(value,2200).error);
+  assert.ok(dueAmountReview("1200",2200,true).error);
+  console.log("PASS planned amount accepts grouped won, checks limits and full multi-line totals");
   assert.equal(dueTotal([line,{qty:"3",price:"500",tax:"150"}]),3850);
   for(const change of [{qty:"0"},{qty:"0.1"},{price:"0"},{price:"999999999999"},{tax:""},{tax:"-1"}]){
     assert.equal(dueTotal([line,{...line,...change}]),0);

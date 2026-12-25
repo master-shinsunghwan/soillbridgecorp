@@ -5314,6 +5314,17 @@ export function dueTotal(rows){
   return total<1000000000000n?Number(total):0;
 }
 
+export function dueAmountReview(value,total,multiple=false){
+  const text=String(value).trim();
+  const digits=text.replaceAll(",","");
+  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)||digits.length>12||!Number(digits))
+    return {error:"예정 금액을 1원 이상의 정수로 입력하세요. 쉼표는 세 자리씩 구분하세요."};
+  const amount=Number(digits);
+  if(amount>total)return {error:"전표 합계 이내로 입력하세요. "+money(amount-total)+"원 초과했습니다."};
+  if(multiple&&amount!==total)return {error:"여러 품목은 전표 합계 전액을 지정하세요."};
+  return {amount,left:total-amount};
+}
+
 export function compareEntryTotal(value,rows,taxOnly=false){
   const text=String(value).trim();
   if(!text)return {state:"idle"};
@@ -5456,7 +5467,9 @@ function bindDueDraft(form,payload,batch,db){
     button.hidden=f.paymentMethod.disabled||f.paymentMethod.value!=="credit";
     button.disabled=!now;
     button.textContent=label()+(plan?" 수정":"")+" (Ctrl+M)";
-    summary.textContent=plan?plan.planned+" · "+money(plan.amount)+"원 · "+plan.note+" (미등록)":message;
+    const remaining=plan&&now.total-plan.amount;
+    summary.textContent=plan?plan.planned+" · "+money(plan.amount)+"원 · "+plan.note+" (미등록)"+
+      (remaining?" · 일정 미지정 "+money(remaining)+"원":""):message;
     summary.hidden=!summary.textContent;
   }
   button.onclick=()=>{
@@ -5480,7 +5493,9 @@ function bindDueDraft(form,payload,batch,db){
             return `<li>${esc(item?item.code+" "+item.name:"품목")} · <strong>${money(dueTotal([row]))}원</strong></li>`;
           }).join("")}</ol></details>`:""}
         <label>예정일자<input name="planned" required type="date" min="${today}"></label>
-        <label>예정 금액 (원)<input name="amount" type="text" required maxlength="12" inputmode="numeric" ${multiple?"readonly":""}></label>
+        <label>예정 금액 (원)<input name="amount" type="text" required inputmode="numeric" aria-describedby="dueAmountHint" ${multiple?"readonly":""}></label>
+        <p><small id="dueAmountHint" role="status"></small>
+          ${multiple?"":'<button type="button" data-full>전액 적용</button>'}</p>
         <label>예정사항<input name="note" maxlength="160" required autocomplete="off"></label>
         <small>${multiple?"한 전표의 전액을 품목별 금액으로 나누어 같은 날에 등록합니다.":"합계 중 일부 금액도 지정할 수 있습니다."}
           거래 확정 시 일정을 등록할지 선택합니다. 입출금이나 이체는 실행하지 않습니다.</small>
@@ -5491,6 +5506,22 @@ function bindDueDraft(form,payload,batch,db){
     const editor=modal.querySelector("form"),fields=editor.elements,error=modal.querySelector("[role=alert]");
     fields.planned.value=plan?.planned||today;
     fields.amount.value=plan?.amount||total;
+    const hint=modal.querySelector("#dueAmountHint"),full=modal.querySelector("[data-full]");
+    function previewAmount(){
+      const check=dueAmountReview(fields.amount.value,total,multiple);
+      fields.amount.setAttribute("aria-invalid",String(!!check.error));
+      error.textContent=check.error||"";
+      hint.textContent=check.error?"":check.left?"일정 미지정 "+money(check.left)+"원":"전액 "+money(total)+"원";
+      if(full)full.hidden=check.left===0;
+      return check;
+    }
+    fields.amount.oninput=previewAmount;
+    if(full)full.onclick=()=>{
+      fields.amount.value=total;
+      previewAmount();
+      fields.amount.focus();
+    };
+    previewAmount();
     fields.note.value=plan?.note||(noteText.length<=fields.note.maxLength?noteText:label());
     modal.querySelector("[data-close]").onclick=()=>modal.close();
     if(plan)modal.querySelector("[data-remove]").onclick=()=>{
@@ -5500,14 +5531,11 @@ function bindDueDraft(form,payload,batch,db){
     };
     editor.onsubmit=e=>{
       e.preventDefault();
-      const value=fields.amount.value.trim(),note=fields.note.value.trim();
-      if(!/^\d{1,12}$/.test(value)||!Number(value)||Number(value)>total||multiple&&Number(value)!==total){
-        error.textContent="전표 합계 이내의 금액을 원 단위로 입력하세요.";
-        fields.amount.focus();return;
-      }
+      const {amount,error:invalid}=previewAmount(),note=fields.note.value.trim();
+      if(invalid){fields.amount.focus();return;}
       if(!note){error.textContent="예정사항을 입력하세요.";fields.note.focus();return;}
       if(!button.isConnected||current()?.key!==key){modal.close();return;}
-      payload.duePlan={planned:fields.planned.value,amount:Number(value),note};
+      payload.duePlan={planned:fields.planned.value,amount,note};
       context=key;
       message="";
       sync();modal.close();
@@ -6601,7 +6629,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const group=manualRows(r);
     const voucher=voucherDetails(group,r);
     const proposed=r.due_plan||(voucher&&group[0]?.due_plan);
-    if(proposed)lines.push([settlementName(r)+" 예정 · 미등록",proposed.planned+" · "+money(proposed.amount)+"원"]);
+    if(proposed)lines.push([settlementName(r)+" 예정 · 미등록",proposed.planned+" · "+money(proposed.amount)+"원"+
+      unplannedAmount(r,proposed)]);
     const settlement=settlementRows(r);
     if(settlement.length){
       lines.unshift(["전표 전체 "+settlementName(r),money(settlementTotal(settlement))+"원 · "+
@@ -7199,10 +7228,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const book=books.find(b=>b.id===plan.book);
     return paymentNames[plan.method]+" · "+(book?bookLabel(book):"장부 재확인");
   }
+  function unplannedAmount(r,plan){
+    // A voucher's plan covers all rows. A single row's gross is never the voucher total.
+    return !r.voucher_ref&&r.gross>plan.amount?" · 일정 미지정 "+money(r.gross-plan.amount)+"원":"";
+  }
   function planReview(r){
     if(r.due_plan){
       const plan=r.due_plan,expired=plan.planned<kstDate();
-      return `<div class="planReview"><strong>${settlementName(r)} 예정　${esc(plan.planned)} · ${money(plan.amount)}원</strong>
+      return `<div class="planReview"><strong>${settlementName(r)} 예정　${esc(plan.planned)} · ${money(plan.amount)}원${unplannedAmount(r,plan)}</strong>
         <p>${esc(plan.note)}</p>
         <label>일정 처리<select name="dueDecision" required><option value="">선택하세요</option>
           <option value="register" ${expired?"disabled":""}>일정도 등록</option><option value="skip">일정 제외</option></select></label>
