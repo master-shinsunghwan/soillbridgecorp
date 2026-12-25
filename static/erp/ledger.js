@@ -970,7 +970,7 @@ export function quickSlipStep(e,name,fields){
   const order=["memo","qty","price","tax","slipCategory","paymentMethod","returnMode","reference"];
   const index=order.indexOf(name);
   if(index<0||index>3)return;
-  const next=order.slice(index+1).find(key=>fields[key]&&!fields[key].disabled&&!fields[key].readOnly);
+  const next=order.slice(index+1).find(key=>fields[key]&&!fields[key].disabled&&!fields[key].readOnly&&!fields[key].hidden);
   return quickAmountStep(fields,name,next);
 }
 
@@ -3382,6 +3382,7 @@ function bindVoucherCategories(pick,items){
   row.className="categoryLookup";
   row.innerHTML='<input type="text" maxlength="40" aria-label="거래범주 앞글자 검색" placeholder="범주명 앞글자 · Enter" enterkeyhint="search" autocomplete="off">';
   const query=row.querySelector("input");
+  query.title="앞글자를 입력하고 Tab으로 선택 후 다음 입력칸 이동 · Enter로 선택 확인";
   hint.setAttribute("role","status");
   more.type="button";
   more.textContent=groups.length===1?"자료선택":"여러 범주 선택";
@@ -3447,9 +3448,17 @@ function bindVoucherCategories(pick,items){
       if(e.repeat)return;
       if(resolve())pick.focus();
       else browse();
-    }else if(e.key==="Tab"&&!e.shiftKey&&query.value.trim()&&!resolve()){
+    }else if(e.key==="Tab"&&plainEntryKey(e,true)&&query.value.trim()){
       e.preventDefault();
-      browse();
+      if(e.repeat)return;
+      if(!resolve())return browse();
+      // A copied slip may put the amounts after the category. Follow the
+      // actual form order, skipping optional search and multi-select tools.
+      const next=Array.from(query.form.elements).find(field=>
+        field.name&&field.matches("input,select,textarea")&&!field.disabled&&!field.readOnly&&
+        field.tabIndex>=0&&field.getClientRects().length&&
+        (query.compareDocumentPosition(field)&Node.DOCUMENT_POSITION_FOLLOWING));
+      (next||pick).focus();
     }
   };
   query.onblur=e=>{

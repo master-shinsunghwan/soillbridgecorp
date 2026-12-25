@@ -1865,6 +1865,11 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   assert.equal(quickSlipStep(key,"memo",{...sale,qty:{readOnly:true}}),"price");
   assert.equal(quickSlipStep(key,"price",{...cash,slipCategory:{}}),"slipCategory");
+  for(const skip of [{hidden:true},{disabled:true},{readOnly:true}]){
+    assert.equal(quickSlipStep(key,"price",{...cash,slipCategory:skip}),"reference");
+    assert.equal(quickSlipStep(key,"tax",{...sale,slipCategory:skip}),"paymentMethod");
+  }
+  console.log("PASS quick amounts skip unavailable category fields before payment or reference");
   const paid={...sale,planBook:{value:"cash1"}};
   const missing={...sale,qty:{value:"2"},price:{value:"0"}};
   assert.equal(quickSlipStep(key,"tax",missing),"price");
