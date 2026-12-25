@@ -2206,6 +2206,15 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   const applied={kind:"sale",party:"S-1",sku:"A",qty:"3",price:"1200"};
   const input={...applied,tax:"360",memo:"납품",manualStock:"WH"};
   assert.deepEqual(checkAppliedTerms(applied,input),{keep:applied});
+  const recent={...applied,recentId:"older",recentPair:true};
+  assert.deepEqual(checkAppliedTerms(recent,input),{keep:recent});
+  const revised=checkAppliedTerms(recent,{...input,qty:"7.5"}).keep;
+  assert.equal(revised.recentId,"older");
+  assert.equal(revised.recentPair,false);
+  assert.equal(checkAppliedTerms(revised,input).keep.recentPair,false);
+  assert.equal(checkAppliedTerms(recent,{...input,price:"999999"}).keep.recentId,undefined);
+  assert.equal(checkAppliedTerms(recent,{...input,sku:"OTHER"}).keep,null);
+  console.log("PASS explicit recent price and paired tax eligibility track independent amount edits");
   for(const change of [{kind:"purchase"},{party:"S-2"},{sku:"C"},{party:""},{sku:""}]){
     assert.deepEqual(checkAppliedTerms(applied,{...input,...change}),{keep:null,resetQty:true,resetPrice:true});
   }

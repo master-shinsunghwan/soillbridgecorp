@@ -78,7 +78,7 @@ export function priceReturnNote(source,used){
     used.pending&&side+" 초안 "+money(used.pending)].filter(Boolean).join(" · ");
 }
 
-function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked,returned){
+function chooseRecentPrice(rows,product,form,actor,rememberTerms,marked,returned){
   if(!rows.length||document.getElementById("recentPrice"))return;
   const modal=document.createElement("dialog");
   modal.id="recentPrice";
@@ -127,7 +127,7 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked,re
         }))return;
       if(!priceOnly())f.qty.value=source.quantity;
       f.price.value=source.price;
-      rememberTerms(!priceOnly());
+      rememberTerms(!priceOnly(),null,source.id);
       f.tax.value="";
       f.tax.placeholder="이번 세액 입력 · 면세는 0";
       modal.close();
@@ -136,18 +136,6 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,terms,marked,re
         (f.qty.value?f.tax:f.qty).focus();
         return;
       }
-      const vat=document.createElement("button");
-      vat.type="button";
-      vat.textContent=source.reference+" 세액 "+money(source.tax)+"원 적용";
-      vat.onclick=()=>{
-        if(!vat.isConnected||f.qty.value!==String(source.quantity)||f.price.value!==String(source.price))return;
-        f.tax.value=source.tax;
-        if(terms.taxHint)terms.taxBasis={scope:taxScope(f),qty:f.qty.value,price:f.price.value,
-          tax:f.tax.value,method:"최근 거래 세액"};
-        form.oninput();
-        f.tax.focus();
-      };
-      $("gross").append(" ",vat);
       f.tax.focus();
     };
     tr.ondblclick=use.onclick=apply;
@@ -1908,7 +1896,12 @@ export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
   const resetPrice=applied.price!=null&&applied.price===price;
   if(!resetQty&&!resetPrice)return {keep:null};
   if(kind!==applied.kind||party!==applied.party||sku!==applied.sku)return {keep:null,resetQty,resetPrice};
-  return {keep:{kind,party,sku,qty:resetQty?qty:null,price:resetPrice?price:null}};
+  const keep={kind,party,sku,qty:resetQty?qty:null,price:resetPrice?price:null};
+  if(resetPrice&&applied.recentId){
+    keep.recentId=applied.recentId;
+    keep.recentPair=resetQty&&applied.recentPair;
+  }
+  return {keep};
 }
 
 export function privateBatchQuotes(finance,party,side,existing=new Set()){
@@ -6479,7 +6472,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems){
       ${single.checked?"전표번호 하나로 저장하고 모든 품목을 함께 확정·취소합니다. 재고 반영은 품목마다 선택합니다.":
         "첫 전표는 입력한 번호, 다음은 -02, -03 순입니다. 전체 또는 품목별 확정이 가능합니다."}</small>`;
     redraw();
-    $("gross").textContent=current+1+"번째 품목 · "+$("gross").textContent;
+    $("gross").prepend(current+1+"번째 품목 · ");
   }
   function review(){
     if(lines.length===1)return true;
@@ -8566,7 +8559,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       terms.notice.hidden=true;
       $("priceInfo").after(terms.notice);
     }
-    function rememberTerms(withQuantity,privateId=null){
+    function rememberTerms(withQuantity,privateId=null,recentId=null){
       // Matching amounts alone do not mean the user chose the party's quote.
       if(privateId)payload.privateBasis=privateId;
       else delete payload.privateBasis;
@@ -8574,6 +8567,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(!f.costType)return;
       terms.current={kind:f.kind.value,party:f.party.value,sku:f.sku.value,
         qty:withQuantity?f.qty.value:terms.current?.qty,price:f.price.value};
+      if(recentId)Object.assign(terms.current,{recentId,recentPair:withQuantity});
       terms.notice.hidden=true;
     }
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems);
@@ -8966,7 +8960,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             recent.type="button";
             recent.textContent="최근 수량·단가";
             recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope),products.get(scope.sku_id),
-              form,db.actor,rememberTerms,terms,Boolean(hint),returned);
+              form,db.actor,rememberTerms,Boolean(hint),returned);
             info.append(recent);
           }
         }
@@ -9020,6 +9014,38 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(zeroTax)zeroTax.hidden=f.tax.disabled||f.tax.value!==""||f.tax.validity.badInput||!f.price.validity.valid;
         $("gross").textContent=f.costType&&!f.party.value?"거래처 선택 후 합계를 확인하세요.":
           warning||"합계 "+money(gross)+"원";
+        const chosen=terms.current?.recentId&&entries.get(terms.current.recentId);
+        if(chosen){
+          const valid=()=>samePriceScope(chosen,{kind:f.kind.value,party_id:f.party.value,
+            sku_id:f.sku.value,trade_date:f.date.value});
+          const note=document.createElement("small");
+          note.style.display="block";
+          note.style.overflowWrap="anywhere";
+          note.dataset.recentSource="";
+          note.textContent="선택 단가 · "+chosen.trade_date+" · "+chosen.reference+" · "+money(chosen.price)+"원";
+          if(!valid()){
+            note.className="baljuWarning";
+            note.textContent+=" · 거래일 기준을 확인하세요.";
+          }
+          $("gross").append(note);
+          const canApply=()=>terms.current?.recentId===chosen.id&&terms.current.recentPair&&valid()&&
+            f.qty.value===String(chosen.quantity)&&f.price.value===String(chosen.price)&&
+            !f.tax.disabled&&!f.tax.readOnly&&!f.tax.validity.badInput&&f.tax.value==="";
+          if(canApply()){
+            const vat=document.createElement("button");
+            vat.type="button";
+            vat.textContent=chosen.reference+" 세액 "+money(chosen.tax)+"원 적용";
+            vat.onclick=()=>{
+              if(!vat.isConnected||!canApply())return;
+              f.tax.value=chosen.tax;
+              if(terms.taxHint)terms.taxBasis={scope:taxScope(f),qty:f.qty.value,price:f.price.value,
+                tax:f.tax.value,method:"최근 거래 세액"};
+              form.oninput();
+              f.tax.focus();
+            };
+            $("gross").append(" ",vat);
+          }
+        }
       }
       if(proof){
         const f=form.elements,account=payload.party||f.party?.value||f.book?.value||"";
