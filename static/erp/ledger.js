@@ -677,6 +677,19 @@ export function slipButtonStep(e){
   }
 }
 
+// Quick trades split the original amount column into quantity, price and tax.
+// Return to the missing amount before advancing, without changing the tax.
+function quickAmountStep(fields,name,next){
+  if(name==="tax"&&fields.paymentMethod&&!fields.paymentMethod.disabled){
+    for(const key of ["qty","price"]){
+      const field=fields[key];
+      if(field&&!field.disabled&&!field.readOnly&&
+        (field.validity?.valid===false||field.value===""||/^0+$/.test(field.value)))return key;
+    }
+  }
+  return next;
+}
+
 // A native number editor has no reliable caret offsets. Navigate across a filled
 // amount only when we selected it on entry. A click or edit restores caret keys.
 export function slipArrow(e,fields,{quick=false,selected=false}={}){
@@ -697,7 +710,9 @@ export function slipArrow(e,fields,{quick=false,selected=false}={}){
   const step=e.key==="ArrowLeft"?-1:1;
   for(let i=order.indexOf(name)+step;i>=0&&i<order.length;i+=step){
     const field=fields[order[i]];
-    if(field&&!field.disabled&&!field.readOnly&&!field.hidden)return order[i];
+    if(field&&!field.disabled&&!field.readOnly&&!field.hidden){
+      return step>0?quickAmountStep(fields,name,order[i]):order[i];
+    }
   }
 }
 
@@ -733,7 +748,8 @@ export function quickSlipStep(e,name,fields){
   const order=["memo","qty","price","tax","slipCategory","paymentMethod","returnMode","reference"];
   const index=order.indexOf(name);
   if(index<0||index>3)return;
-  return order.slice(index+1).find(key=>fields[key]&&!fields[key].disabled&&!fields[key].readOnly);
+  const next=order.slice(index+1).find(key=>fields[key]&&!fields[key].disabled&&!fields[key].readOnly);
+  return quickAmountStep(fields,name,next);
 }
 
 // The full slip puts the amounts before the description. A plain Enter in
@@ -7958,6 +7974,11 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
         const zeroTax=$("zeroQuickTax");
+        if(payload.quickEntry&&e.target===f.tax&&(step==="qty"||step==="price")){
+          focusSlipField(f[step]);
+          f[step].reportValidity();
+          return;
+        }
         // Clearing or leaving tax blank never changes it. Enter first previews zero in place.
         if(e.target===f.tax&&zeroTax&&!zeroTax.hidden)return zeroTax.click();
         if(!e.target.reportValidity())return;
