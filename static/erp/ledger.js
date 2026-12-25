@@ -6145,7 +6145,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     area.innerHTML=`<div class="finbar">
       <select id="finScope" aria-label="조회 대상"><option value="">${isCash()?"전체 장부":"전체 거래처"}</option>${opts(options,view.scope)}</select>
       <select id="finState" aria-label="처리 상태">${opts([["posted","확정 내역"],["draft","미확정 초안"]],status)}</select>
-      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 적요 · 참고사항" aria-label="장부 검색" value="${esc(view.query)}">
+      <input type="search" id="finSearch" placeholder="전표번호 · 거래처 · 품목 · 적요 · 참고사항" aria-label="장부 검색" title="공백으로 구분하면 같은 거래 행에 모든 검색어가 포함된 전표를 찾습니다." value="${esc(view.query)}">
       <button type="button" data-fin="refresh">새로고침</button>
       <button type="button" id="findBook">장부 찾기</button>
       <button type="button" id="finLines" aria-controls="finList" hidden></button>
@@ -6203,6 +6203,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
 
   function listing(){
     const acct=isCash(), q=view.query.trim().toLowerCase();
+    const match=ledgerMatcher(q);
     const cells=r=>[r.effective_on,voucherNumber(r),caption(r),acct?r.book:r.party+" · "+r.party_code,
       r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(r.gross)]:
       acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:
@@ -6224,9 +6225,8 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       }
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
-      const found=matchingSlipLine(r,view.id,e=>[e.reference,voucherNumber(e),e.memo,e.slip_note,priorityText(e),proofText(e),e.party,e.book,
-        e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),products.get(e.sku_id)]
-        .some(v=>v?.toLowerCase().includes(q)));
+      const found=matchingSlipLine(r,view.id,e=>match([e.reference,voucherNumber(e),e.memo,e.slip_note,priorityText(e),proofText(e),e.party,e.book,
+        e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),products.get(e.sku_id)]));
       if(found)listHits.set(r,found.id);
       return !!found;
     });
@@ -6314,17 +6314,23 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
   }
   const settlementName=r=>["sale","receipt"].includes(r.kind)?"수금":"지급";
   const settlementTotal=group=>group.reduce((n,e)=>n+BigInt(e.gross),0n);
-  function manualSiblings(group){
+  function manualSiblings(group,catalog){
     if(group.length<2)return "";
     const sum=state=>money(group.reduce((total,e)=>
       e.state===state&&!e.reversal_id?total+BigInt(e.gross):total,0n));
     const voucher=group[0].voucher_ref;
     return `<details class="manualSiblings" ${voucher?"open":""}><summary>${voucher?"전표 품목":"함께 입력한 품목"} ${group.length}건 · 초안 ${sum("draft")}원 · 확정 ${sum("posted")}원</summary>
       <small>${voucher?"품목을 선택하면 해당 품목의 거래 내역을 확인할 수 있습니다.":"전체 처리는 모든 품목의 상태가 같을 때 가능합니다."} 취소 금액은 합계에서 제외하며 반품은 별도 전표입니다.</small>
-      ${group.map(e=>`<button type="button" data-manual-sibling="${esc(e.id)}" ${e.id===selected.id?"disabled":""}>
-        <span>${esc(voucherNumber(e))} · ${esc(products.get(e.sku_id))}<br>${money(e.quantity)} × ${money(e.price)}원 + 세액 ${money(e.tax)}원</span>
+      ${group.map(e=>{
+        const product=catalog.get(e.sku_id);
+        const unit=product?.unit?`<span data-line-unit> (${esc(product.unit)})</span>`:"";
+        const name=product?product.code+" · "+product.name:products.get(e.sku_id);
+        return `<button type="button" data-manual-sibling="${esc(e.id)}" ${e.id===selected.id?"disabled":""}>
+        <span>${esc(voucherNumber(e))} · ${esc(name)}${unit}<br>${money(e.quantity)} × ${money(e.price)}원 + 세액 ${money(e.tax)}원
+          ${e.memo?`<br><span data-item-memo>품목 적요 · ${esc(e.memo)}</span>`:""}</span>
         <b>${e.reversal_id?"취소":e.state==="draft"?"초안":"확정"} ${money(e.gross)}원</b>
-      </button>`).join("")}</details>`;
+      </button>`;
+      }).join("")}</details>`;
   }
   function choose(index){
     const display=listRows[index],members=rowLines(display);
@@ -6418,13 +6424,13 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(r.memo?.length>=18)actions+=btn("viewMemo","적요 보기");
     actions+=btn("history","전표 이력");
     const product=db.finance.products.find(p=>p.id===r.sku_id);
-    const catalog=voucher?new Map(db.finance.products.map(p=>[p.id,p])):null;
+    const catalog=voucher||group.length>1?new Map(db.finance.products.map(p=>[p.id,p])):null;
     out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash()})}</table>
       <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <span data-slip-display></span>
       <b>${voucher?"전표 합계 "+money(BigInt(sign(r))*voucher.gross):
         settlement.length?"결제 합계 "+money(BigInt(sign(r))*settlementTotal(settlement)):money(sign(r)*r.gross)}원</b></div>
-      ${manualSiblings(group)}
+      ${manualSiblings(group,catalog)}
       ${settlement.length>1?`<label class="allocationPick">품목별 결제
         <select data-allocation>${opts(settlement.map(e=>[e.id,e.target+" · "+money(e.gross)+"원"]),r.id)}</select></label>`:""}
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>

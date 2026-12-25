@@ -3408,7 +3408,7 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
   // The mixed daybook keeps a stable header, even when a payment is selected.
   const codeHeader=cashBook&&!item?"":"<th>품목번호</th>";
   return `<thead><tr>${codeHeader}<th>품목명</th>${unit?"<th data-line-unit>단위</th>":""}
-    <th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>참고사항</th></tr></thead>`+
+    <th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>품목 적요</th></tr></thead>`+
     (item?`<tbody>${lines.map(e=>{
       const p=voucher?products.get(e.sku_id):product;
         return `<tr${voucher?' data-line-id="'+esc(e.id)+'" tabindex="0" aria-selected="'+(e.id===r.id)+'"':""}${voucher&&e.id===r.id?' class="voucherCurrent"':""}><td>${esc(p?.code)}</td><td>${esc(p?.name||"미지정")}</td>
