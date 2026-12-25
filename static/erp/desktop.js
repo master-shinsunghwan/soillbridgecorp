@@ -2651,7 +2651,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       select(lines);
     };
   }
-  input.oninput=show;
+  bindSearchInput(input,show);
   input.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
     if(combined&&e.key==="Escape"&&plainTradeKey(e)){

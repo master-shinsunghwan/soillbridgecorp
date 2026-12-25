@@ -2191,13 +2191,13 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   }
   if(f.sortBy)filter.querySelector("[data-reset-private-sort]").onclick=()=>saveSort("code");
   filter.onsubmit=e=>e.preventDefault();
-  filter.oninput=event=>{
+  bindSearchInput(filter,event=>{
     if(event.target===mode)return;
     if(event.target===f.sortBy)return saveSort(f.sortBy.value);
     if(event.target===f.side)setParties("");
     if(event.target===f.privateOnly)setParties(f.party.value);
     draw();
-  };
+  });
   if(create){
     create.onclick=()=>edit(null);
     filter.querySelector("[data-copy-private]").onclick=()=>copyPrivateBook(db,f.party.value,f.side.value,
