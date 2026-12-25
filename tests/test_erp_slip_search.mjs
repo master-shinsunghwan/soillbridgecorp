@@ -1347,6 +1347,16 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
 }
 import {compareDraftAmounts} from "../static/erp/ledger.js";
 {
+  const row={qty:"2",price:"10",tax:"2"};
+  const rows=[row,{...row,supplyReview:"19"}];
+  assert.equal(compareDraftAmounts("45",rows,"5").target,"supply");
+  rows[1].supplyReview="20";
+  assert.equal(compareDraftAmounts("45",rows,"5").target,"total");
+  assert.equal(compareDraftAmounts("44",rows,"5").target,"vat");
+  assert.equal(compareDraftAmounts("44",rows,"4").target,"");
+  console.log("PASS review shortcut prioritizes the affected item then total and VAT");
+}
+{
   const rows=[{qty:"2",price:"1000",tax:"200"},{qty:"1",price:"3000",tax:"300"}];
   const check=compareDraftAmounts("5,500",rows,"501");
   assert.equal(check.total.state,"match");

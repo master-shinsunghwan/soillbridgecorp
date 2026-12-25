@@ -5850,7 +5850,8 @@ export function compareDraftAmounts(value,rows,taxValue=""){
   const matched=items.filter(r=>r.state==="match").length;
   const problem=[items[first],total,vat].find(r=>r&&r.state!=="idle"&&r.state!=="match");
   const checked=matched||total.state==="match"||vat.state==="match";
-  return {total,vat,items,first,matched,state:problem?.state||(checked?"match":"idle")};
+  const target=!problem?"":first>=0?"supply":problem===total?"total":"vat";
+  return {total,vat,items,first,matched,target,state:problem?.state||(checked?"match":"idle")};
 }
 
 function vatCheckText(result){
@@ -5879,8 +5880,20 @@ function bindTotalCheck(form,batch){
   const supply=panel.querySelector("[data-supply-review]"),hint=panel.querySelector("[data-supply-result]");
   const summary=panel.querySelector("summary span");
   const f=form.elements;
+  const jump=document.createElement("button");
+  jump.type="button";
+  jump.dataset.reviewAmount="";
+  jump.hidden=true;
+  panel.after(jump);
+  jump.onclick=()=>{
+    if($("moneySubmit").disabled)return;
+    const bad=[f.qty,f.price,f.tax].find(input=>input.validity.badInput);
+    if(bad)return bad.reportValidity();
+    check(true);
+  };
   let scope="",cleared=false;
-  return (save=false)=>{
+  return check;
+  function check(focusIssue=false){
     const key=[f.kind.value,f.party.value,f.costType.value].join("/");
     if(scope&&scope!==key&&(field.value||vatField.value)){
       field.value=vatField.value="";
@@ -5889,7 +5902,7 @@ function bindTotalCheck(form,batch){
     scope=key;
     field.disabled=vatField.disabled=!f.party.value;
     if(field.value||vatField.value)cleared=false;
-    const {total:result,vat,items,first,matched,state}=compareDraftAmounts(field.value,batch.dueRows(),vatField.value);
+    const {total:result,vat,items,first,matched,state,target}=compareDraftAmounts(field.value,batch.dueRows(),vatField.value);
     const vatText=vatCheckText(vat);
     if(vatHint.textContent!==vatText)vatHint.textContent=vatText;
     vatHint.dataset.review=vat.state;
@@ -5907,16 +5920,17 @@ function bindTotalCheck(form,batch){
     panel.dataset.state=cleared&&state==="idle"?"cleared":state;
     summary.textContent=first>=0?first+1+"번째 확인":state==="match"?
       (result.state==="match"?"일치":vat.state==="match"?"세액 일치":"품목 "+matched+"건 일치"):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택";
-    if(state==="idle"||state==="match")return true;
-    if(!save)return false;
+    jump.hidden=!target;
+    if(!target)return true;
+    jump.textContent=(target==="supply"?(first+1)+"번째 품목 공급가":target==="total"?"원본 총액":"원본 세액")+" 확인하기";
+    if(!focusIssue)return false;
     panel.open=true;
-    if(first>=0){
+    if(target==="supply"){
       if(first!==active)batch.edit(first);
       supply.focus();
-    }else if(result.state==="match"||result.state==="idle")vatField.focus();
-    else field.focus();
+    }else (target==="vat"?vatField:field).focus();
     return false;
-  };
+  }
 }
 
 function bindDueDraft(form,payload,batch,db){
