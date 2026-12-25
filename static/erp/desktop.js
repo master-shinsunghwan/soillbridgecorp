@@ -1,4 +1,5 @@
 // Desktop navigation and read-only journal over the existing ERP snapshot.
+import {openTrades} from "./bank.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
 import {analyze,margins,rate} from "./profit.js";
 const $ = id => document.getElementById(id);
@@ -3664,8 +3665,16 @@ export function orderDayRows(rows,order){
   });
 }
 
-export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements}={}){
+export function journalPlanLabel(entry,factor,plan,write,free){
+  if(!entry||!["sale","purchase"].includes(entry.kind)||entry.state!=="posted")return "";
+  if(write&&factor===1&&!entry.reversal_id&&entry.remaining>0&&(free>0n||plan?.amount))
+    return entry.kind==="sale"?"수금 약속":"지급 예정";
+  return plan?"일정 이력":"";
+}
+export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements}={}){
   const area=$("daybook");
+  const plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
+  const available=new Map(openTrades(db.finance.entries,db.asOf.slice(0,10)).map(e=>[e.id,e.free]));
   const detailKey="erp.journal.detail."+db.actor;
   let detailOpen=true;
   try{detailOpen=localStorage.getItem(detailKey)!=="closed";}catch{}
@@ -3824,7 +3833,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     };
     // Reuse only actions enabled for this row. Batch buttons use a separate
     // checked set and must never apply to a right-clicked line by accident.
-    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayHistory","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayCheckJournal","dayMode"]){
+    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayCheckJournal","dayMode"]){
       const target=$(id);
       if(target&&!target.disabled&&!target.hidden)add(target.textContent,()=>{
         target.click();
@@ -3871,6 +3880,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     syncArrange();
     list.querySelectorAll("[data-day]").forEach(el=>el.classList.toggle("selected",Number(el.dataset.day)===i));
     const showReceipt=r&&receipt?.(db,r,entries);
+    const entry=entries.get(r?.id);
+    const planLabel=openPlan&&entry&&journalPlanLabel(entry,r.factor,plans.get(entry.id),
+      db.permissions.includes("erp_finance_write"),available.get(entry.id));
     const register=r&&!v.split&&privateItem?.(r);
     const copyCurrent=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&journalCopyBook?.(r);
     const manual=manualPrintRows(source,r);
@@ -3897,6 +3909,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${returnKind?`<button id="dayReturn">선택 ${voucher?"품목":"전표"} ${r.kind==="sale"?"반입":"반출"}</button>`:""}
       ${showReceipt?'<button id="dayReceipt">'+(r.settlement_group?"전표 전체 입금표":"입금표")+'</button>':""}
       ${r?'<button id="dayCheckJournal" aria-haspopup="dialog" aria-keyshortcuts="F6" title="선택 전표 분개 확인 (F6)">분개 확인</button>':""}
+      ${planLabel?`<button id="dayPlan" aria-haspopup="dialog">${voucher?"선택 품목 ":""}${planLabel}</button>`:""}
       ${r&&history?'<button id="dayHistory">전표 이력</button>':""}
       ${r?'<button id="daySingle">'+(voucher?"선택 품목 출력":currentList.displayLines?"선택 배정 출력":"해당전표 출력")+'</button>':""}
       ${manual.length?'<button id="dayManualItems">'+(voucher?"전표 전체 출력":"함께 입력한 품목 "+manual.length+"건")+'</button>':""}
@@ -3932,6 +3945,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }
     if(r)$("dayCheckJournal").onclick=()=>showJournalCheck(r,breakdown(r),readParty);
     if(r)$("dayMenu").onclick=e=>openRowMenu(e.currentTarget);
+    if(planLabel)$("dayPlan").onclick=()=>openPlan(entry);
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);
     if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
     if(manual.length)$("dayManualItems").onclick=()=>journalPrint(db,manual,r,

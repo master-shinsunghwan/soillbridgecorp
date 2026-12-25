@@ -1,3 +1,4 @@
+import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction} from "./ledger.js";
 import {menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
@@ -476,6 +477,7 @@ function draw(){
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
     {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
       enterTrade:(kind,id)=>ledger.openJournal(db,kind,id,v),
+      openPlan:entry=>planEditor(db,entry,api,refresh),
       journalCopyBook,compareStatements,
       privateItem:row=>privateSlipAction(db,row,api,refresh),
       reviewMoves:db.permissions.includes("erp_view")&&db.permissions.includes("erp_finance_view")&&

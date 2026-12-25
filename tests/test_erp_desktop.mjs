@@ -1,3 +1,14 @@
+import {journalPlanLabel} from "../static/erp/desktop.js";
+{
+  const sale={kind:"sale",state:"posted",remaining:3300},plan={amount:1500};
+  assert.equal(journalPlanLabel(sale,1,null,true,2500n),"수금 약속");
+  assert.equal(journalPlanLabel({...sale,kind:"purchase"},1,null,true,2500n),"지급 예정");
+  assert.equal(journalPlanLabel(sale,1,null,true,0n),"");
+  assert.equal(journalPlanLabel(sale,1,plan,false,2500n),"일정 이력");
+  assert.equal(journalPlanLabel({...sale,reversal_id:"R"},-1,plan,true,2500n),"일정 이력");
+  assert.equal(journalPlanLabel({...sale,kind:"receipt"},1,null,true,2500n),"");
+  console.log("PASS journal collection and payment schedule actions");
+}
 import assert from "node:assert/strict";
 import {lookupBalances,orderBookChoices} from "../static/erp/desktop.js";
 {
