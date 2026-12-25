@@ -5254,6 +5254,18 @@ export function saleLookupOrder(value){
   return lookupOrder(saleLookupFields,value);
 }
 
+export function saleLookupDates({order,events}){
+  const fields=[];
+  function include(label,day){
+    if(day)fields.push(label+day,label+day.replaceAll("-",""));
+  }
+  include("수주일",historyTime(order.created_at).slice(0,10));
+  include("요망일",order.ship_by);
+  for(const {move} of events)
+    include(move.operation==="ship"?"출고일":"회수일",move.moved_on);
+  return fields;
+}
+
 function saleOrderLookup(db,api,context,openShipment){
   if(document.getElementById("saleOrderLookup")||!context())return;
   const {partyId,skuId,day,draft}=context();
@@ -5281,7 +5293,7 @@ function saleOrderLookup(db,api,context,openShipment){
         ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
       <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
-      <label class="lookupQuery">주문번호 · 주문행 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" autofocus></label>
+      <label class="lookupQuery">주문번호 · 주문행 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" placeholder="수주일·요망일·출고일·회수일 예) 요망일20261226" autofocus></label>
       <button type="button" data-refresh>다시 조회</button>
     </div>
     <p data-tip></p><p role="status"></p>
@@ -5313,6 +5325,11 @@ function saleOrderLookup(db,api,context,openShipment){
     return now&&now.partyId===partyId&&now.skuId===skuId&&now.day===day?now:null;
   };
   const editable=()=>current()?.empty;
+  function lookupRows(source){
+    const items=saleOrderRows(source,partyId,skuId);
+    for(const item of items)item.search=item.search.concat(saleLookupDates(item));
+    return items;
+  }
   get("[data-caption]").textContent=partyLabel(party)+"　·　거래일 "+(day||"미입력")+
     (skuId?"　·　선택 품목 "+db.finance.products.find(p=>p.id===skuId)?.name:"");
   get("[data-tip]").textContent=editable()?
@@ -5346,7 +5363,7 @@ function saleOrderLookup(db,api,context,openShipment){
           !fresh.parties.some(p=>p.id===partyId&&p.code===party.code&&p.trade_side!=="purchase"))
         throw new Error("조회 권한 또는 거래처가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
       data=fresh;
-      rows=saleOrderRows(data,partyId,skuId);
+      rows=lookupRows(data);
       if(target){
         const item=rows.find(r=>r.order.id===target.reservation_id);
         const match=item?.events.find(e=>e.move.action_id===target.action_id&&e.loadable);
@@ -5587,7 +5604,7 @@ function saleOrderLookup(db,api,context,openShipment){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
-  rows=saleOrderRows(db,partyId,skuId);
+  rows=lookupRows(db);
   render();
 }
 

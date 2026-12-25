@@ -60,7 +60,15 @@ import {returnOutstandingPreview} from "../static/erp/ledger.js";
   for(const invalid of [null,{kind:"sale"},{...sale,reversal_id:"x"},{...sale,kind:"payment"}])
     assert.equal(returnOutstandingPreview(invalid,100),"");
 }
-import {saleLookupOrder} from "../static/erp/ledger.js";
+import {saleLookupOrder,saleLookupDates} from "../static/erp/ledger.js";
+{
+  const order={created_at:"2026-12-24T15:00:00Z",ship_by:"2026-12-26"};
+  const events=[{move:{operation:"ship",moved_on:"2026-12-27"}},{move:{operation:"return",moved_on:"2026-12-28"}}];
+  assert.deepEqual(saleLookupDates({order,events}),["수주일2026-12-25","수주일20261225","요망일2026-12-26","요망일20261226",
+    "출고일2026-12-27","출고일20261227","회수일2026-12-28","회수일20261228"]);
+  assert.equal(saleLookupDates({order:{...order,ship_by:null},events:[]}).length,2);
+  console.log("PASS sale entry separates Korean order day, due, shipment and recovery dates");
+}
 {
   const row=(line,due,qty,stock,product)=>({
     order:{line_ref:line,created_at:"2026-12-20T00:00:00Z",ship_by:due,quantity:qty,
