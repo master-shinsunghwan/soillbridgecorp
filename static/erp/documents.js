@@ -114,8 +114,18 @@ function sheet(parent,doc,version){
     "기한 경과 "+won(doc.late)+"　미수금 합계 "+won(doc.total),"docTotal");
   if(doc.note)add(paper,"p",doc.note);
   add(paper,"small",sale?"확정 매출·반품·취소 기준 · 수금 제외 · 품목 없는 매출은 수기 매출로 표기":"확정 수금·반품 반영 · 결제일 미설정 건도 포함");
-  if(version)add(paper,"small","내부 보관 사유　"+version.reason+" · "+kst(version.created_at)+" · 담당자 #"+version.actor);
   return paper;
+}
+
+export function revisionSummary(previous,doc){
+  if(!previous)return "";
+  const old=previous.document;
+  const note=(old.note||"")!==(doc.note||"");
+  const change=BigInt(doc.total)-BigInt(old.total);
+  const total=change?"합계 "+(change>0n?"+":"")+won(change):"합계 동일";
+  const detail=old.stamp===doc.stamp?(note?"표시 문구만 변경":"동일한 내용"):
+    "내역 변경 · "+total+(note?" · 표시 문구 변경":"");
+  return previous.revision+"차 대비 "+detail;
 }
 
 export function documents(db,view,api){
@@ -202,6 +212,13 @@ export function documents(db,view,api){
     add(actions,"button","PDF 저장","primary").onclick=()=>run(()=>download("document_pdf",doc,revision));
     add(actions,"button","인쇄용 PDF 열기").onclick=()=>run(()=>download("document_pdf",doc,revision,true));
     const edit=add(out,"div","","docEdit");
+    if(revision){
+      add(edit,"h3","내부 보관 이력 · "+revision.revision+"차");
+      add(edit,"small",kst(revision.created_at)+" · 담당자 #"+revision.actor);
+      add(edit,"p","내부 보관 사유　"+revision.reason);
+      const previous=history.find(h=>h.revision===revision.revision-1);
+      if(previous)add(edit,"p",revisionSummary(previous,doc));
+    }
     const base={...query,party:doc.party,version:last?.revision||0,stamp:doc.stamp};
     if(!revision&&write){
       add(edit,"h3",last?"정정본 보관":"최초본 보관");
@@ -216,7 +233,10 @@ export function documents(db,view,api){
       });
     }
     const recent=revision&&revision===last&&current?.stamp===doc.stamp;
-    if(revision&&!recent)add(edit,"p","과거 보관본입니다. 최신 내역을 확인하세요.","baljuWarning");
+    if(revision&&!recent)add(edit,"p",revision!==last?
+      "과거 보관본입니다. 최신 "+last.revision+"차를 확인하세요.":
+      current?"최신 보관본과 현재 내역이 다릅니다. 현재 내역에서 정정본을 보관하세요.":
+      "현재 내역이 없어 발송 미리보기를 기록할 수 없습니다.","baljuWarning");
     add(edit,"h3","발송 미리보기 · 미발송");
     const channel=add(edit,"select");
     channel.setAttribute("aria-label","발송 채널");

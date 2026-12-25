@@ -32,6 +32,10 @@
 #docsBody .docCopy{white-space:pre-wrap;background:var(--surface);padding:10px;border:1px solid var(--line);line-height:1.6}
 #docsBody .docEdit button,#docsBody .docEdit label{margin-top:9px;width:100%}
 #docsBody .docActions{margin-top:14px}
+@media print{
+ #docsBody .docEdit,#docsBody .docActions{display:none!important}
+ #docsBody{grid-template-columns:100%}
+}
 @media(max-width:960px){
  #docsBody{grid-template-columns:100%}
  #docsDialog section{padding:10px}

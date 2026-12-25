@@ -1742,7 +1742,19 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
   assert.throws(()=>componentNeeds([{qty:0}],1),RangeError);
   console.log("PASS component requirements, unknown price/warehouse, shortages and exact products");
 }
-import {statementEmailCheck} from "../static/erp/documents.js";
+import {statementEmailCheck,revisionSummary} from "../static/erp/documents.js";
+{
+  const doc={stamp:"aaa",total:"9007199254740993",note:""};
+  const previous={revision:1,document:doc,reason:"내부 사유"};
+  assert.equal(revisionSummary(null,doc),"");
+  assert.equal(revisionSummary(previous,doc),"1차 대비 동일한 내용");
+  assert.equal(revisionSummary(previous,{...doc,note:"변경"}),"1차 대비 표시 문구만 변경");
+  const updated={...doc,stamp:"bbb"};
+  assert.equal(revisionSummary(previous,updated),"1차 대비 내역 변경 · 합계 동일");
+  assert.equal(revisionSummary(previous,{...updated,total:"9007199254740994"}),"1차 대비 내역 변경 · 합계 +1원");
+  assert.equal(revisionSummary(previous,{...updated,total:"9007199254740992",note:"변경"}),"1차 대비 내역 변경 · 합계 -1원 · 표시 문구 변경");
+  console.log("PASS statement revision summary distinguishes notes and exact amount changes");
+}
 {
   const from="sender@example.test",to="buyer@example.test";
   assert.equal(statementEmailCheck(""," ",to,false).field,0);
