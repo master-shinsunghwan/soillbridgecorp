@@ -603,7 +603,7 @@ function comparisonLine(line,party,sku){
   const sign=line.kind==="sale_return"?-1n:1n;
   const gross=sign*BigInt(line.gross),tax=sign*BigInt(line.tax);
   return {day:line.trade_date,reference:line.reference,kind:line.kind,party,
-    name:sku?.name??"",unit:sku?.unit??"",code:sku?.code,description:sku?.name?"":line.memo||"",
+    name:sku?.name??"",unit:sku?.unit??"",code:sku?.code,memo:line.memo||"",description:sku?.name?"":line.memo||"",
     quantity:sign*BigInt(line.quantity),price:BigInt(line.price),gross,tax,subtotal:gross-tax};
 }
 
@@ -659,12 +659,24 @@ export function statementComparisonRows({entries,products,revisions}){
   return rows;
 }
 
-export function filterStatementComparison(rows,{source,from,to,party,query="",status}){
+const comparisonAmounts=["liveSubtotal","liveTax","savedSubtotal","savedTax","difference"];
+function invalidComparisonAmount(fields){
+  return comparisonAmounts.some(k=>fields[k]?.trim()&&!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(fields[k].trim()));
+}
+export function filterStatementComparison(rows,fields){
+  const {source,from,to,party,query="",status,kind}=fields;
+  if(invalidComparisonAmount(fields))return [];
   const match=ledgerMatcher(query);
+  const memo=ledgerMatcher(fields.memo||""),reason=ledgerMatcher(fields.reason||"");
+  const amounts=comparisonAmounts.map(k=>fields[k]?.trim()?BigInt(fields[k].trim().replaceAll(",","")):null);
   return rows.filter(row=>{
     const line=row[source];
-    return line&&(!from||line.day>=from)&&(!to||line.day<=to)&&(!party||row.partyId===party)&&
-      (!status||Boolean(row.reasons.length)===(status==="different"))&&match(row.search);
+    if(!line||from&&line.day<from||to&&line.day>to||party&&row.partyId!==party||kind&&line.kind!==kind||
+        status&&Boolean(row.reasons.length)!==(status==="different")||!match(row.search)||
+        !memo([line.memo])||!reason(row.reasons.length?row.reasons:["일치"]))return false;
+    // A missing counterpart is not a zero-tax line.
+    const values=[row.live?.subtotal,row.live?.tax,row.saved?.subtotal,row.saved?.tax,row.difference];
+    return amounts.every((amount,i)=>amount===null||amount===values[i]);
   }).sort((a,b)=>b[source].day.localeCompare(a[source].day)||a[source].reference.localeCompare(b[source].reference));
 }
 
@@ -734,6 +746,17 @@ export function compareStatements(db,{from,to,party,source="live"}={}){
         <option value="different">차이만</option><option value="equal">일치만</option></select></label>
       <label>전표 · 주문번호 · 거래처 · 품목<input type="search" name="query" maxlength="100"></label>
       <button type="reset">초기화</button>
+      <details><summary>열별 검색</summary><div>
+        <label>거래 구분<select name="kind"><option value="">매출·반입 전체</option>
+          <option value="sale">매출</option><option value="sale_return">반입</option></select></label>
+        <label>적요<input type="search" name="memo" maxlength="80"></label>
+        <label>대조 결과 문구<input type="search" name="reason" maxlength="80" placeholder="미보관, 세액 등"></label>
+        <label>차액 (전표 − 보관본)<input type="search" name="difference" maxlength="24"></label>
+        <label>전표 공급가액<input type="search" name="liveSubtotal" maxlength="24"></label>
+        <label>전표 세액<input type="search" name="liveTax" maxlength="24"></label>
+        <label>보관본 공급가액<input type="search" name="savedSubtotal" maxlength="24"></label>
+        <label>보관본 세액<input type="search" name="savedTax" maxlength="24"></label>
+      </div><small>구분과 적요는 선택한 대조 방향의 기준 자료에서 찾습니다. 금액은 원 단위로 정확히 입력하세요. 반입은 음수입니다.</small></details>
     </form>
     <p>선택한 기준의 거래일로 조회합니다. 확정 매출·반입과 매출별 최신 보관본을 비교합니다. 반입은 음수로 표시합니다. 합산 명세서·외부 발송 여부는 제외합니다.</p>
     <strong role="status"></strong>
@@ -753,17 +776,24 @@ export function compareStatements(db,{from,to,party,source="live"}={}){
   const print=db.permissions.includes("erp_finance_write")?add(modal.lastElementChild,"button","인쇄 미리보기"):null;
   if(print)print.onclick=()=>comparisonPreview(shown,[f.source.selectedOptions[0].textContent,
     (f.from.value||"처음")+" ~ "+(f.to.value||"끝"),f.party.selectedOptions[0].textContent,
-    f.status.selectedOptions[0].textContent,f.query.value.trim()?"검색 결과":"",summary.textContent].filter(Boolean).join(" · "));
+    f.status.selectedOptions[0].textContent,f.query.value.trim()?"검색 결과":"",
+    form.querySelector("details").dataset.filtered?form.querySelector("summary").textContent:"",
+    summary.textContent].filter(Boolean).join(" · "));
   function draw(){
     const filters=Object.fromEntries(new FormData(form));
     const invalid=!f.from.validity.valid||!f.to.validity.valid||filters.from&&filters.to&&filters.from>filters.to;
-    shown=!rows||invalid?[]:filterStatementComparison(rows,filters);
+    const badAmount=invalidComparisonAmount(filters),details=form.querySelector("details");
+    const count=[...comparisonAmounts,"memo","reason","kind"].filter(k=>filters[k].trim()).length;
+    details.dataset.filtered=count?String(count):"";
+    details.querySelector("summary").textContent="열별 검색"+(count?" ("+count+"개 적용)":"");
+    shown=!rows||invalid||badAmount?[]:filterStatementComparison(rows,filters);
     if(print)print.disabled=!shown.length;
     drawComparisonTable(table,shown);
     modal.querySelector("section").scrollTop=0;
     const total=key=>shown.reduce((sum,r)=>sum+(r[key]?.gross??0n),0n);
     const current=total("live"),saved=total("saved");
     summary.textContent=!rows?"보관본의 거래 행을 확인할 수 없습니다.":invalid?"거래 기간을 확인하세요.":
+      badAmount?"금액은 1,000 또는 -1,000처럼 입력하세요.":
       !shown.length?"해당하는 거래가 없습니다.":shown.length+"건 중 차이 "+shown.filter(r=>r.reasons.length).length+
       "건　·　전표 "+fmt(current)+"원　·　보관본 "+fmt(saved)+"원　·　차액(전표 − 보관본) "+fmt(current-saved)+"원";
   }
@@ -772,11 +802,11 @@ export function compareStatements(db,{from,to,party,source="live"}={}){
   form.onreset=e=>{
     e.preventDefault();
     f.source.value=source;
-    for(const input of [f.from,f.to,f.party,f.status,f.query])input.value="";
+    for(const input of form.querySelectorAll("input,select:not([name=source])"))input.value="";
     draw();
   };
-  for(const input of [f.source,f.from,f.to,f.party,f.status])input.onchange=draw;
-  bindSearchInput(f.query,draw);
+  for(const input of form.querySelectorAll("select,[type=date]"))input.onchange=draw;
+  for(const input of form.querySelectorAll("[type=search]"))bindSearchInput(input,draw);
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
   document.body.append(modal);

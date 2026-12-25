@@ -525,6 +525,17 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   assert.equal(filterStatementComparison(drift,{source:"saved",from:"2026-12-01"}).length,0);
   assert.throws(()=>compare([sale],[revision([sale,sale])]),/거래 행/);
   console.log("PASS statement checks keep latest lines and separate sales, cancellations, returns, tax and party differences");
+  assert.equal(filter("live",{kind:"sale_return",savedSubtotal:"-1,000",liveTax:"-100",difference:"0"}).length,1);
+  assert.equal(filter("saved",{kind:"sale_return",liveSubtotal:"-1,00"}).length,0);
+  assert.equal(filter("live",{reason:"미보관",savedTax:"0"}).length,0);
+  assert.equal(filter("live",{reason:"미보관",difference:"3,300",liveSubtotal:"3,000"}).length,1);
+  assert.equal(filterStatementComparison(drift,{source:"saved",reason:"공급 거래처",liveTax:"300",savedTax:"250",difference:"0"}).length,1);
+  assert.equal(filterStatementComparison(drift,{source:"saved",savedTax:"300"}).length,0);
+  const noTax={...sale,tax:0,memo:"직접 회수"};
+  const zero=compare([noTax],[revision([{...noTax,memo:"도매 출고"}])]);
+  assert.equal(filterStatementComparison(zero,{source:"saved",savedTax:"0",memo:"도매 출고"}).length,1);
+  assert.equal(filterStatementComparison(zero,{source:"live",memo:"도매"}).length,0);
+  console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
 import {matchingSlipMemos} from "../static/erp/ledger.js";
