@@ -120,7 +120,7 @@ function sheet(parent,doc,version){
 export function revisionSummary(previous,doc){
   if(!previous)return "";
   const old=previous.document;
-  const note=(old.note||"")!==(doc.note||"");
+  const note=(old.note||"")!==(doc.note||"").trim();
   const change=BigInt(doc.total)-BigInt(old.total);
   const total=change?"합계 "+(change>0n?"+":"")+won(change):"합계 동일";
   const detail=old.stamp===doc.stamp?(note?"표시 문구만 변경":"동일한 내용"):
@@ -224,6 +224,12 @@ export function documents(db,view,api){
       add(edit,"h3",last?"정정본 보관":"최초본 보관");
       const note=input(edit,"거래처에 표시할 문구 (선택)",120);
       note.value=last?.document.note||"";
+      if(last){
+        const comparison=add(edit,"p");
+        comparison.setAttribute("role","status");
+        note.oninput=()=>{comparison.textContent=revisionSummary(last,{...doc,note:note.value});};
+        note.oninput();
+      }
       const reason=last?input(edit,"내부 정정 사유 (필수)",160):null;
       add(edit,"small","표시 문구는 저장한 보관본의 PDF와 발송 문안에만 들어갑니다.");
       add(edit,"button",last?"정정본 보관":"최초본 보관","primary").onclick=()=>run(async()=>{
@@ -237,6 +243,13 @@ export function documents(db,view,api){
       "과거 보관본입니다. 최신 "+last.revision+"차를 확인하세요.":
       current?"최신 보관본과 현재 내역이 다릅니다. 현재 내역에서 정정본을 보관하세요.":
       "현재 내역이 없어 발송 미리보기를 기록할 수 없습니다.","baljuWarning");
+    if(revision&&!recent&&current){
+      add(edit,"button","현재 내역 확인").onclick=()=>{
+        versions.value="";
+        display(current,history);
+        versions.focus();
+      };
+    }
     add(edit,"h3","발송 미리보기 · 미발송");
     const channel=add(edit,"select");
     channel.setAttribute("aria-label","발송 채널");

@@ -1748,6 +1748,7 @@ import {statementEmailCheck,revisionSummary} from "../static/erp/documents.js";
   const previous={revision:1,document:doc,reason:"내부 사유"};
   assert.equal(revisionSummary(null,doc),"");
   assert.equal(revisionSummary(previous,doc),"1차 대비 동일한 내용");
+  assert.equal(revisionSummary(previous,{...doc,note:"   "}),"1차 대비 동일한 내용");
   assert.equal(revisionSummary(previous,{...doc,note:"변경"}),"1차 대비 표시 문구만 변경");
   const updated={...doc,stamp:"bbb"};
   assert.equal(revisionSummary(previous,updated),"1차 대비 내역 변경 · 합계 동일");
