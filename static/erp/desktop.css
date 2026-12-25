@@ -1158,18 +1158,18 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #dayPick{color:var(--green);font-weight:700}
 #tradePreview.ledgerSummary .buttons [role=status]{grid-column:1/-1;color:var(--muted);line-height:1.4}
 #tradePreview.ledgerSummary .ledgerSums:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 8px;min-width:0;border:1px solid var(--line)}
-#tradePreview.ledgerSummary .ledgerParties{grid-column:1/-1;min-width:0;padding:7px 10px;border:1px solid var(--control)}
-#tradePreview.ledgerSummary .ledgerParties summary{cursor:pointer;color:var(--green);font-weight:600}
-#tradePreview.ledgerSummary .ledgerParties>div{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
-#tradePreview.ledgerSummary .ledgerParties input[type=search]{flex:1;min-width:120px;width:auto}
+#tradePreview:is(.ledgerSummary,.bookSummary) .ledgerParties{grid-column:1/-1;min-width:0;padding:7px 10px;border:1px solid var(--control)}
+#tradePreview:is(.ledgerSummary,.bookSummary) .ledgerParties summary{cursor:pointer;color:var(--green);font-weight:600}
+#tradePreview:is(.ledgerSummary,.bookSummary) .ledgerParties>div{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
+#tradePreview:is(.ledgerSummary,.bookSummary) .ledgerParties input[type=search]{flex:1;min-width:120px;width:auto}
 @media screen and (max-width:760px){
- #tradePreview.ledgerSummary .ledgerParties input[type=search]{flex-basis:100%}
- #tradePreview.ledgerSummary .ledgerParties summary{line-height:1.6}
+ #tradePreview:is(.ledgerSummary,.bookSummary) .ledgerParties input[type=search]{flex-basis:100%}
+ #tradePreview:is(.ledgerSummary,.bookSummary) .ledgerParties summary{line-height:1.6}
 }
-#tradePreview.ledgerSummary .ledgerParties .partyChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));max-height:165px;overflow:auto;background:var(--soft);padding:6px}
-#tradePreview.ledgerSummary .ledgerParties label:not([hidden]){display:flex;gap:5px;align-items:center;overflow-wrap:anywhere;margin:0}
-#tradePreview.ledgerSummary .ledgerParties label[hidden]{display:none}
-#tradePreview.ledgerSummary .ledgerParties input[type=checkbox]{width:17px;height:17px;min-height:0;flex:none;accent-color:var(--green);margin:0}
+#tradePreview:is(.ledgerSummary,.bookSummary) .ledgerParties .partyChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));max-height:165px;overflow:auto;background:var(--soft);padding:6px}
+#tradePreview:is(.ledgerSummary,.bookSummary) .ledgerParties label:not([hidden]){display:flex;gap:5px;align-items:center;overflow-wrap:anywhere;margin:0}
+#tradePreview:is(.ledgerSummary,.bookSummary) .ledgerParties label[hidden]{display:none}
+#tradePreview:is(.ledgerSummary,.bookSummary) .ledgerParties input[type=checkbox]{width:17px;height:17px;min-height:0;flex:none;accent-color:var(--green);margin:0}
 #tradePreview.ledgerSummary .ledgerPage+.ledgerPage{break-before:page}
 #tradePreview.ledgerSummary .ledgerTypes{break-inside:avoid}
 #tradePreview.ledgerSummary .ledgerTypes h3{font-size:14px;margin:12px 0 6px;break-after:avoid}

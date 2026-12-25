@@ -2452,11 +2452,11 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
 }
 
 // records is the same posted activity stream used for the journal, including reversal rows.
-export function bookReportRows({books,parties,records},{mode,day,scope="",side="",nonzero=false,query="",order=""}){
+export function bookReportRows({books,parties,records},{mode,day,scope="",side="",nonzero=false,query="",order="",selected}){
   const cashView=mode==="cash",directory=mode==="directory",sums=new Map();
   const matches=ledgerMatcher(query,"contains");
   const targets=(cashView?books:parties).filter(p=>{
-    if(scope&&scope!==p.id)return false;
+    if(scope?scope!==p.id:selected&&!selected.has(p.id))return false;
     if(cashView)return p.opening_date<=day&&matches([p.name,String(p.profile?.book_no??"")]);
     return (!side||side===(p.trade_side||"legacy"))&&matches([p.name,p.code]);
   });
@@ -2540,18 +2540,24 @@ export function ledgerPrintAddresses(targets,actor,api,active){
 
 function ledgerPartyPicker(controls,records,redraw){
   const choices=new Map(records.map(r=>[r.party_id,r.party+" · "+r.party_code]));
+  return printBookPicker(controls,choices,redraw);
+}
+
+function printBookPicker(controls,choices,redraw,summaryMode=false,cash=false){
   if(choices.size<2)return null;
+  const noun=cash?"장부":"거래처";
   const selected=new Set(choices.keys());
   const menu=document.createElement("details");
   menu.className="ledgerParties";
-  menu.innerHTML=`<summary></summary><div><input type="search" placeholder="거래처명 · 코드 검색" aria-label="인쇄 거래처 검색">
+  menu.innerHTML=`<summary></summary><div><input type="search" placeholder="${cash?"장부명 · 번호":"거래처명 · 코드"} 검색" aria-label="인쇄 ${noun} 검색">
     <button type="button" data-only>검색분만 선택</button><button type="button" data-add>검색분 추가</button><button type="button" data-clear-picks>전체 해제</button></div>
-    <label><input type="checkbox" data-visible-picks>표시된 거래처 전체 선택 · 해제 <span data-visible-count></span></label>
+    <label><input type="checkbox" data-visible-picks>표시된 ${noun} 전체 선택 · 해제 <span data-visible-count></span></label>
     <small>↑↓ 이동 · Space 선택 전환 · / 검색으로 이동</small>
     <div class="partyChoices">${Array.from(choices,([id,name])=>`<label><input type="checkbox" value="${esc(id)}" checked>${esc(name)}</label>`).join("")}</div>
     <label><input type="checkbox" name="separateBooks">거래처별 새 페이지 · 자세히와 간단히에 적용</label>`;
   const boxes=[...menu.querySelectorAll(".partyChoices input")],search=menu.querySelector("[type=search]");
   const separate=menu.querySelector("[name=separateBooks]");
+  if(summaryMode)separate.parentElement.remove();
   const only=menu.querySelector("[data-only]"),add=menu.querySelector("[data-add]");
   const toggle=menu.querySelector("[data-visible-picks]"),count=menu.querySelector("[data-visible-count]");
   const shown=()=>boxes.filter(box=>!box.parentElement.hidden);
@@ -2566,7 +2572,7 @@ function ledgerPartyPicker(controls,records,redraw){
     count.textContent="("+checked+" / "+visible.length+")";
     only.disabled=add.disabled=!visible.length;
     const filtered=search.value.trim()?` · 검색 ${visible.length}곳`+(outside?` · 검색 외 ${outside}곳 포함`:""):"";
-    summary.textContent=`인쇄 거래처 ${selected.size} / ${choices.size}곳${separate.checked&&!separate.disabled?" · 장부별":""}${filtered}`;
+    summary.textContent=`인쇄 ${noun} ${selected.size} / ${choices.size}곳${separate.checked&&!separate.disabled?" · 장부별":""}${filtered}`;
   }
   search.oninput=()=>{
     const matches=ledgerMatcher(search.value,"contains");
@@ -2576,6 +2582,7 @@ function ledgerPartyPicker(controls,records,redraw){
   function applySelection(){
     selected.clear();
     for(const box of boxes)if(box.checked)selected.add(box.value);
+    update();
     redraw();
   }
   menu.onchange=e=>{
@@ -2587,6 +2594,7 @@ function ledgerPartyPicker(controls,records,redraw){
     if(e.target!==search&&!boxes.includes(e.target))return;
     const visible=shown();
     const next=privatePickerStep(e,visible.indexOf(e.target),visible.length);
+    if(e.target===search&&e.key==="Enter")e.preventDefault();
     if(next===undefined)return;
     e.preventDefault();
     (next<0?search:visible[next]).focus();
@@ -2602,7 +2610,8 @@ function ledgerPartyPicker(controls,records,redraw){
   add.onclick=()=>pick("add");
   menu.querySelector("[data-clear-picks]").onclick=()=>pick("clear");
   controls.append(menu);
-  return {selected,split(allowed){
+  update();
+  return {selected,menu,split(allowed){
     separate.disabled=!allowed;
     update();
     return allowed&&separate.checked;
@@ -3862,6 +3871,8 @@ function balancePreview(db,records,cashView,view,api){
   const paperFields=form.querySelector(".paperFields"),paperStyle=document.createElement("style");
   if(!cashView)modal.append(paperStyle);
   let directoryRows=[],batch=null,selection=null,addresses=null;
+  const picks=printBookPicker(form,new Map(choices),draw,true,cashView);
+  if(picks)form.insertBefore(picks.menu,print.parentElement);
   if(!cashView){
     bindLabelPresets(form,paperFields,db,draw);
     launch.onclick=()=>{
@@ -3959,6 +3970,7 @@ function balancePreview(db,records,cashView,view,api){
   function draw(){
     const directory=f.mode.value==="directory";
     const labelMode=f.mode.value==="labels",wide=labelMode&&f.labelDirection.value==="landscape";
+    if(picks)picks.menu.hidden=labelMode||!!f.scope.value;
     const envelope=labelMode&&f.labelDirection.value==="envelope";
     const custom=envelope||labelMode&&f.labelDirection.value==="custom";
     modal.classList.toggle("customPaper",custom);
@@ -3986,7 +3998,7 @@ function balancePreview(db,records,cashView,view,api){
     }
     const {columns,rows,totals,directoryParties}=bookReportRows({books:db.finance.books,parties:db.parties,records},{
       mode:f.mode.value,scope:f.scope.value,day:f.day.value,side:f.side?.value,nonzero:f.filter.value==="nonzero",
-      query:f.query.value,order:f.order.value
+      query:f.query.value,order:f.order.value,selected:picks?.selected
     });
     directoryRows=directoryParties;
     if(directory){
@@ -3996,6 +4008,7 @@ function balancePreview(db,records,cashView,view,api){
     const note=directory?"현재 등록된 거래처":f.day.value+"까지 확정된 전체 거래 기준 · 원 · 전표 검색 조건 제외"+
       (cashView?" · 개설 전 장부 제외":"");
     const conditions=[f.scope.value&&"개별 조회",f.side?.value&&f.side.selectedOptions[0].text,
+      !f.scope.value&&picks&&picks.selected.size<choices.length&&"선택 인쇄",
       !directory&&f.filter.value==="nonzero"&&"잔액 있는 장부만",f.query.value.trim()&&"장부 검색 적용",
       f.order.value&&f.order.selectedOptions[0].text].filter(Boolean);
     body.innerHTML=`<h2>${esc(f.mode.selectedOptions[0].text)}</h2><p>소일브릿지　·　${esc([note,...conditions].join(" · "))}　·　${rows.length}건</p>`;
@@ -4005,7 +4018,7 @@ function balancePreview(db,records,cashView,view,api){
       <tbody>${rows.map(row=>reportRow(row,columns)).join("")}</tbody>${sum}</table></div>`);
     print.disabled=false;
   }
-  form.oninput=e=>{if(!e.target.closest(".paperPresets"))draw();};
+  form.oninput=e=>{if(!e.target.closest(".paperPresets,.ledgerParties"))draw();};
   f.query.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)e.preventDefault();};
   form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
