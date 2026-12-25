@@ -2794,7 +2794,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(singleItem&&["ArrowUp","ArrowDown","Enter"].includes(e.key)){
       if(!plainTradeKey(e)||moveItem(e,null))return;
     }
-    if(combined&&e.key==="Escape"&&plainTradeKey(e)){
+    if(!item&&e.key==="Escape"&&plainTradeKey(e)){
       // A search input otherwise consumes the first Escape to clear the query.
       e.preventDefault();
       modal.close();
