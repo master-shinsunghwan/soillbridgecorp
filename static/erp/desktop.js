@@ -881,6 +881,14 @@ export function reportCategoryFilter(controls,current,draw){
   };
 }
 
+export function journalNoteHit(row,query){
+  const q=query.trim().toLowerCase();
+  if(!q||!row)return "";
+  const match=text=>text?.toLowerCase().includes(q);
+  return [match(row.item_note)&&"품목 비고 · "+row.item_note,match(row.slip_note)&&"전표 참고사항 · "+row.slip_note]
+    .filter(Boolean).join("\n");
+}
+
 function internalSlipNotes(row){
   return [row.item_note&&"품목 비고 · "+row.item_note,row.slip_note].filter(Boolean).join("\n");
 }
@@ -3712,7 +3720,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" aria-haspopup="dialog" aria-keyshortcuts="F11" title="자료일자 찾기 (F11)">${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]} ▾</button></strong>
     <input type="date" aria-label="시작일" id="dayFrom" value="${esc(v.from)}"><input type="date" aria-label="종료일" id="dayTo" value="${esc(v.to)}">
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
-    <input type="search" id="daySearch" placeholder="거래 검색 (/)" aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
+    <input type="search" id="daySearch" placeholder="거래·내부 비고 검색 (/)" aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
     <button type="button" id="dayFindBook" aria-haspopup="dialog" aria-keyshortcuts="F12" title="거래처·입출금 장부 통합 찾기 (F12)">장부 찾기</button>
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?`<div id="dayEntry" role="group" aria-label="거래 입력">
@@ -3902,7 +3910,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const returnKind=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&
       selectedReturn(db.finance.entries,r,voucher);
     const sign=r?.factor===-1?-1n:1n;
+    const noteHit=journalNoteHit(r,v.query);
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products)}</table>
+      ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
       ${voucher?"전표 합계 "+fmt(sign*voucher.gross)+"원":""}<span data-slip-display></span>
       ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${fmt(sign*BigInt(currentList.gross))}원
@@ -3985,7 +3995,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(!matchesColumns(cells,v.filters))return false;
       if(!q)return true;
       const includes=s=>String(s||"").toLowerCase().includes(q);
-      const hit=matchingSlipLine(r,v.id,e=>[e.reference,e.memo,priorityText(e),proofText(e),e.target,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
+      const hit=matchingSlipLine(r,v.id,e=>[e.reference,e.memo,e.item_note,e.slip_note,priorityText(e),proofText(e),e.target,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
       if(hit)hits.set(r,hit.id);
       return !!hit||cells.some(includes);
     }),v.order);

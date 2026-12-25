@@ -17,6 +17,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #dayList,#dayItems{overflow:auto;border:1px solid var(--control);background:var(--surface)}
 #dayList{flex:1;min-height:100px}
 #dayItems{height:27%;min-height:88px;position:relative;display:flex;flex-direction:column}
+#dayItems .dayNoteHit{padding:5px 9px;background:var(--soft);color:var(--green);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+@media print{#dayItems .dayNoteHit{display:none!important}}
 #dayItems table{margin-bottom:auto}
 #dayJournalDetail{flex:none;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line)}
 #dayJournalDetail summary{cursor:pointer;padding:4px 8px;background:var(--selected);color:var(--green);font-weight:550}

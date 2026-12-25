@@ -1,3 +1,12 @@
+import {journalNoteHit} from "../static/erp/desktop.js";
+{
+  const row={item_note:"팬 ABC",slip_note:"전표 DEF"};
+  assert.equal(journalNoteHit(row," abc "),"품목 비고 · 팬 ABC");
+  assert.equal(journalNoteHit(row,"def"),"전표 참고사항 · 전표 DEF");
+  assert.equal(journalNoteHit(row,""),"");
+  assert.equal(journalNoteHit(row,"다른 품목"),"");
+  console.log("PASS journal only displays internal notes matching the current search");
+}
 import {journalPlanLabel} from "../static/erp/desktop.js";
 {
   const sale={kind:"sale",state:"posted",remaining:3300},plan={amount:1500};
