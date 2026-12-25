@@ -4258,14 +4258,36 @@ function saleOrderLookup(db,api,context,openShipment){
     history.setAttribute("aria-haspopup","dialog");
     history.onclick=()=>showEntryHistory(data,api,bill.id);
   }
-  function render(){
+  function showSetSale({order,parent,setSale,composition},firstPage){
+    const panel=add(list,"div","");
+    panel.className="setSale";
+    panel.setAttribute("role","group");
+    panel.setAttribute("aria-label","세트 본품 전표");
+    add(panel,"strong","세트 본품 · "+parent.code+" · "+parent.name);
+    add(panel,"small","발주모아 "+order.balju_order+" · 주문행 "+order.component_line);
+    if(firstPage!==page){
+      const link=add(panel,"button","본품 전표 보기 · "+(firstPage+1)+"쪽");
+      link.onclick=()=>{
+        page=firstPage;
+        render(setSale);
+      };
+      return;
+    }
+    const [bill]=setSale.bills;
+    const note=add(panel,"small","최초 주문 "+money(composition.lots)+"세트 · 전표 "+money(bill.quantity)+"세트"+
+      (composition.lots===bill.quantity?"":" · 수량 확인"));
+    if(composition.lots!==bill.quantity)note.className="componentWarning";
+    addHistory(panel,bill);
+    return panel.querySelector("button");
+  }
+  function render(focusSale=null){
     clearChoice();
     const match=ledgerMatcher(query.value);
-    const shown=rows.filter(({search,order,events,imported})=>{
+    const shown=rows.filter(({search,order,events,imported,setSale})=>{
       if(!match(search))return false;
       switch(scope.value){
         case "ready":return events.some(e=>e.loadable);
-        case "linked":return imported.length||events.some(e=>e.bills.length);
+        case "linked":return setSale||imported.length||events.some(e=>e.bills.length);
         case "open":return order.remaining>0;
         case "return":return order.returned>0;
         case "cancel":return order.quantity>order.shipped+order.remaining;
@@ -4283,7 +4305,17 @@ function saleOrderLookup(db,api,context,openShipment){
       "이 조건에 해당하는 수주가 없습니다.";
     list.replaceChildren();
     list.scrollTop=0;
+    const firstPages=new Map(),displayed=new Set();
+    shown.forEach(({setSale},i)=>{
+      if(setSale&&!firstPages.has(setSale))firstPages.set(setSale,Math.floor(i/pageSize));
+    });
+    let focusButton;
     for(const item of shown.slice(page*pageSize,(page+1)*pageSize)){
+      if(item.setSale&&!displayed.has(item.setSale)){
+        displayed.add(item.setSale);
+        const first=showSetSale(item,firstPages.get(item.setSale));
+        if(item.setSale===focusSale)focusButton=first;
+      }
       const {order,events,stock,sku,parent}=item,article=document.createElement("article");
       const top=add(article,"div","");
       top.className="orderTitle";
@@ -4325,10 +4357,12 @@ function saleOrderLookup(db,api,context,openShipment){
             if(e.button===0&&!e.target.closest("button")&&!matchMedia("(max-width:760px)").matches)
               choose(item,move,pick);
           };
-        }else if(!bills.length)add(line,"small",state==="imported"&&item.imported.length?"주문행 전표 참조":loadable?"미배정":"연결 확인");
+        }else if(!bills.length)add(line,"small",state==="imported"&&item.setSale?"세트 본품 전표 참조":
+          state==="imported"&&item.imported.length?"주문행 전표 참조":loadable?"미배정":"연결 확인");
       }
       list.append(article);
     }
+    focusButton?.focus();
   }
   bindSearchInput(query,()=>{page=0;render();});
   bindLookupSteps(query,list,"button",()=>busy);

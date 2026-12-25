@@ -160,6 +160,21 @@ import {saleOrderRows} from "../static/erp/stock.js";
   assert.equal(select([pan])[0].composition,null);
   assert.equal(select([{...pan,component_lots:1,component_count:1,component_per:9}])[0].composition.per,9);
   console.log("PASS kit composition uses the full verified order before SKU filtering and rejects inconsistent siblings");
+  const bill={id:"invoice",kind:"sale",state:"posted",party_id:"S1",sku_id:"KIT",reference:"BILL-1",
+    balju_line:"UID",balju_order:"SO",quantity:3,gross:24000};
+  const review=entries=>saleOrderRows({...db,finance:{products,entries}},"S1","KIT");
+  const related=review([bill]);
+  assert.equal(related.length,2);
+  assert.ok(related.every(r=>r.search.includes("BILL-1")&&r.imported.length===0));
+  assert.equal(related[0].setSale,related[1].setSale);
+  assert.deepEqual(related[0].setSale.bills,[bill]);
+  assert.ok(related[1].events.every(e=>!e.loadable&&e.bills.length===0));
+  for(const changes of [{party_id:"other"},{sku_id:"PAN"},{balju_order:"SO2"},{balju_line:"UID#2"},
+    {movement_id:"wrong"},{reversal_id:"r"},{state:"discarded"},{kind:"purchase"}]){
+    assert.ok(review([{...bill,...changes}]).every(r=>!r.setSale&&!r.search.includes("BILL-1")));
+  }
+  assert.ok(review([bill,{...bill,id:"ambiguous"}]).every(r=>!r.setSale&&!r.search.includes("BILL-1")));
+  console.log("PASS only a unique matching parent sale can be opened, never a per-component charge");
 }
 
 {

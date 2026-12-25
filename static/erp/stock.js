@@ -295,9 +295,9 @@ export function saleOrderRows(db,partyId,skuId=""){
   const quantities=saleSetQuantities(db.orders,partyId,stocks,skus);
   // One feed line may have zero, one or several shipments. Its total
   // belongs to the order line and must not be repeated per shipment.
-  const items=new Map(),imports=new Map();
+  const items=new Map(),imports=new Map(),setSales=new Map();
   for(const e of db.finance.entries){
-    if(e.kind!=="sale"||e.party_id!==partyId||!e.balju_line||!e.balju_order||e.movement_id||
+    if(e.kind!=="sale"||!e.balju_line||!e.balju_order||
        e.reversal_id||!["posted","draft"].includes(e.state))continue;
     if(!imports.has(e.balju_line))imports.set(e.balju_line,[]);
     imports.get(e.balju_line).push(e);
@@ -310,11 +310,22 @@ export function saleOrderRows(db,partyId,skuId=""){
     const composition=isSet?quantities.get(order)||null:undefined;
     const parent=composition?stocks.get(order.component_parent):undefined;
     if(skuId&&sku.id!==skuId&&skus.get(parent?.code)?.id!==skuId)continue;
-    const imported=isSet?[]:(imports.get(order.line_ref)||[]).filter(e=>
+    const candidates=imports.get(isSet?order.component_line:order.line_ref)||[];
+    const imported=isSet?[]:candidates.filter(e=>!e.movement_id&&e.party_id===partyId&&
       e.balju_order===order.balju_order&&e.sku_id===sku.id);
+    // Keep the parent invoice separate from component charges. Use the same
+    // object across siblings so filtering and sorting cannot multiply the bill.
+    if(parent&&order.balju_order&&!setSales.has(order.component_id)&&candidates.length===1){
+      const [e]=candidates;
+      if(e.id&&!e.movement_id&&!e.balju_link&&e.party_id===partyId&&e.balju_order===order.balju_order&&
+         e.sku_id===skus.get(parent.code).id&&Number.isSafeInteger(e.quantity)&&e.quantity>0&&
+         Number.isSafeInteger(e.gross)&&e.gross>0)setSales.set(order.component_id,{bills:[e]});
+    }
+    const setSale=parent&&setSales.get(order.component_id);
     const search=[order.line_ref,order.component_line,order.balju_order,stock.warehouse,
       sku.code,sku.name,parent?.code,parent?.name,order.ship_by,...imported.map(e=>e.reference)];
-    items.set(order.id,{order,stock,sku,parent,composition,imported,events:[],search});
+    if(setSale)search.push(...setSale.bills.map(e=>e.reference));
+    items.set(order.id,{order,stock,sku,parent,composition,setSale,imported,events:[],search});
   }
   const orders=[...items.values()].map(r=>r.order);
   const events=orders.length?voucherReview(db,orders):[];
