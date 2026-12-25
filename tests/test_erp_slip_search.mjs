@@ -207,6 +207,10 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   const c={...a,qty:"2",price:"500",tax:"",manualStock:"w3",privateBasis:"q2"};
   const blank={sku:"",qty:"",price:"",tax:"",memo:""};
   const lines=[a,blank,b,c].map(Object.freeze);
+  const notes=manualOrderRows([{...a,itemNote:"나",memo:"가"},{...b,itemNote:"가",memo:"나"}],items);
+  assert.deepEqual(sortManualOrder(notes,"note").map(r=>r.line.itemNote),["가","나"]);
+  assert.equal(sortManualOrder(notes,"note")[0].line.sku,"B");
+  console.log("PASS internal item notes follow the line when sorting");
   const rows=manualOrderRows(lines,items,new Set(["B"]));
   assert.equal(rows[0].amount,1800n);
   assert.equal(rows[2].tax,0n);
@@ -2659,9 +2663,10 @@ import {appliedPrivateName,matchingSlipLine} from "../static/erp/desktop.js";
   const zeroVat=statementRegisterRows({entries:[sale,{...returned,tax:0}],products,revisions:[]})[0];
   assert.equal(zeroVat.sheet.rows[1][7],0);
   assert.equal(statementLookupLines(zeroVat.sheet)[1][8],0);
-  const [lookupRow]=statementRegisterRows({entries:[{...sale,memo:"첫 매출",slip_note:"내부 전용"},
+  const [lookupRow]=statementRegisterRows({entries:[{...sale,memo:"첫 매출",slip_note:"내부 전용",item_note:"비공개 품목비고"},
     {...returned,memo:"파손 반입",price:220}],products,revisions:[]});
   const fields=statementLookupFields(lookupRow);
+  assert.ok(!JSON.stringify([fields,statementLookupLines(lookupRow.sheet)],(_,v)=>typeof v==="bigint"?String(v):v).includes("비공개 품목비고"));
   assert.ok(fields.includes("첫 매출")&&fields.includes("파손 반입")&&!fields.includes("내부 전용"));
   assert.deepEqual(statementLookupLines(lookupRow.sheet)[1].slice(5),[-1,220,-200,-20,-220]);
   const [oldIssue]=register({sale_id:"two",revision:1,document:{...document,code:"OLD",unit:"박스",

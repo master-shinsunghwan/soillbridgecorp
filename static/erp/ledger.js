@@ -5656,7 +5656,7 @@ export function manualOrderRows(lines,catalog,taxFreeItems=new Set()){
     const amount=qty===null||price===null?null:qty*price;
     const label=taxFree?(tax>0n?"면세 품목 · 세액 확인":"면세 품목"):"";
     return {line,code:product?.code,name:product?.name,unit:product?.unit,qty,price,amount,tax,taxFree,label,
-      note:[label,line.memo.trim()].filter(Boolean).join(" · ")};
+      note:[line.itemNote?.trim(),label,line.memo.trim()].filter(Boolean).join(" · ")};
   });
 }
 
@@ -5707,7 +5707,8 @@ function showManualOrder(initial,current,caption,single,valid,apply){
       <span data-value="amount">${displayNumber(r.amount)}</span>
       <span data-value="tax">${displayNumber(r.tax)}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
-        ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}</span>
+        ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
+        ${r.line.itemNote?`<small>내부 비고 · ${esc(r.line.itemNote)}</small>`:""}</span>
       </button>`).join("");
     picker.value=key;
     direction.disabled=!key;
