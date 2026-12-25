@@ -1752,6 +1752,23 @@ function openEntry(op,skuMode){
   $("caption").textContent=skuMode==="copy"?"품목 복사":skuMode==="warehouse"?"창고 추가":operations[op];
   $("fields").innerHTML=html;
   $("fields").oninput=op==="sku"||op==="party"?()=>{$("error").textContent="";}:null;
+  if((op==="sku"||op==="party")&&skuMode!=="warehouse"){
+    const code=$("entry").elements.code;
+    const hint=document.createElement("p");
+    hint.id="registrationCodeHint";
+    hint.hidden=true;
+    hint.setAttribute("role","status");
+    code.setAttribute("aria-describedby",hint.id);
+    code.closest("label").after(hint);
+    const updateCode=()=>{
+      const {message,blocked}=registrationCode();
+      hint.hidden=!message;
+      hint.textContent=message;
+      hint.classList.toggle("baljuWarning",blocked);
+    };
+    code.addEventListener("input",e=>{if(!e.isComposing)updateCode();});
+    code.addEventListener("compositionend",updateCode);
+  }
   if(op==="item_profile"){
     const {price,openingPrice}=$("entry").elements;
     const preview=$("fields").querySelector("[data-opening-preview]");
@@ -1920,6 +1937,19 @@ async function refresh(message=""){
 function registrationFields(){
   return [...$("fields").querySelectorAll("input,select")].filter(field=>!field.disabled&&!field.readOnly);
 }
+function registrationCode(){
+  const code=$("entry").elements.code.value.trim().toUpperCase();
+  if(!code)return {message:"",blocked:false};
+  if(request.op==="party"){
+    const party=db.parties.find(p=>p.code===code);
+    if(party)return {message:`이미 등록된 거래처코드입니다. ${tradeLabel(party)} · ${party.name} · 다른 코드를 입력하세요.`,blocked:true};
+  }else{
+    const row=db.stock.find(r=>r.code===code);
+    if(row&&request.skuMode==="copy")return {message:"이미 등록된 품목코드입니다. 새 코드를 입력하거나 창고 추가를 사용하세요.",blocked:true};
+    if(row)return {message:`기존 품목 · ${row.name} · ${row.unit} · 안전재고 ${row.safety}. 같은 품목은 다른 창고에만 추가할 수 있습니다.`,blocked:false};
+  }
+  return {message:"",blocked:false};
+}
 function checkRegistration(){
   const fields=registrationFields(),f=$("entry").elements;
   const fail=(field,message)=>{
@@ -1932,13 +1962,10 @@ function checkRegistration(){
     if(!field.reportValidity())return false;
     if(!field.value.trim())return fail(field,"공백만 입력할 수 없습니다.");
   }
-  const code=f.code.value.trim().toUpperCase();
-  if(request.op==="party"){
-    if(db.parties.some(p=>p.code===code))return fail(f.code,"이미 등록된 거래처코드입니다. 매입처와 매출처는 다른 코드를 사용하세요.");
-  }else{
+  if(registrationCode().blocked)return fail(f.code,"이미 등록된 코드로는 저장할 수 없습니다.");
+  if(request.op==="sku"){
+    const code=f.code.value.trim().toUpperCase();
     const existing=db.stock.filter(r=>r.code===code);
-    if(request.skuMode==="copy"&&existing.length)
-      return fail(f.code,"이미 등록된 품목코드입니다. 새 코드를 입력하거나 창고 추가를 사용하세요.");
     if(!request.skuMode&&existing.some(r=>r.name!==f.name.value.trim()||r.unit!==f.unit.value.trim()||
         Number(r.safety)!==f.safety.valueAsNumber))
       return fail(f.code,"기존 품목코드입니다. 새 품목에는 다른 코드를 사용하세요. 같은 품목은 품목명·단위·안전재고가 일치해야 합니다.");
@@ -1955,6 +1982,10 @@ $("entry").addEventListener("keydown",e=>{
   if(index<0)return;
   e.preventDefault();
   if(e.ctrlKey||e.shiftKey||e.altKey||e.metaKey||$("save").disabled||!e.target.reportValidity())return;
+  if(e.target.name==="code"){
+    if(!e.target.value.trim()){$("error").textContent="공백만 입력할 수 없습니다.";return;}
+    if(registrationCode().blocked){e.target.select();return;}
+  }
   if(fields[index+1])fields[index+1].focus();
   else if(checkRegistration())$("save").focus();
 });
