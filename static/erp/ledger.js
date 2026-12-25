@@ -4970,14 +4970,15 @@ export function dueTotal(rows){
   return total<1000000000000n?Number(total):0;
 }
 
-export function compareEntryTotal(value,rows){
+export function compareEntryTotal(value,rows,taxOnly=false){
   const text=String(value).trim();
   if(!text)return {state:"idle"};
   if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text))return {state:"invalid"};
   const digits=text.replaceAll(",","");
-  if(digits.length>13||!BigInt(digits))return {state:"invalid"};
-  const expected=BigInt(digits),actual=sumEntryRows(rows);
-  if(!actual)return {state:"incomplete",expected};
+  if(digits.length>13||(!taxOnly&&!BigInt(digits)))return {state:"invalid"};
+  const expected=BigInt(digits),gross=sumEntryRows(rows);
+  if(!gross)return {state:"incomplete",expected};
+  const actual=taxOnly?rows.reduce((sum,row)=>sum+BigInt(row.tax),0n):gross;
   const difference=actual-expected;
   return {state:difference?"mismatch":"match",expected,actual,difference};
 }
@@ -5011,14 +5012,25 @@ function bindSourceTotal(form,source){
 }
 
 // A correct gross total can hide offsetting errors in the individual supplies.
-// Both references belong to this editor only. Neither is a ledger field.
-export function compareDraftAmounts(value,rows){
+// All references belong to this editor only and stay out of ledger data.
+export function compareDraftAmounts(value,rows,taxValue=""){
   const total=compareEntryTotal(value,rows);
+  const vat=compareEntryTotal(taxValue,rows,true);
   const items=rows.map(row=>compareEntryTotal(row.supplyReview||"",[{qty:row.qty,price:row.price,tax:"0"}]));
   const first=items.findIndex(r=>r.state!=="idle"&&r.state!=="match");
   const matched=items.filter(r=>r.state==="match").length;
-  const state=first>=0?items[first].state:matched&&total.state==="idle"?"match":total.state;
-  return {total,items,first,matched,state};
+  const problem=[items[first],total,vat].find(r=>r&&r.state!=="idle"&&r.state!=="match");
+  const checked=matched||total.state==="match"||vat.state==="match";
+  return {total,vat,items,first,matched,state:problem?.state||(checked?"match":"idle")};
+}
+
+function vatCheckText(result){
+  if(result.state==="invalid")return "원본 세액은 0원 이상, 13자리 이내로 입력하세요.";
+  if(result.state==="incomplete")return "모든 품목을 입력하면 세액 합계를 대조합니다.";
+  if(result.state==="match")return "세액 일치 · "+money(result.actual)+"원";
+  if(result.state==="mismatch")return "입력 세액 "+money(result.actual)+"원 · 원본보다 "+
+    money(result.difference<0n?-result.difference:result.difference)+"원 "+(result.difference<0n?"부족":"초과");
+  return "";
 }
 
 function supplyCheckText(result){
@@ -5034,21 +5046,25 @@ function bindTotalCheck(form,batch){
   const panel=form.querySelector(".totalCheck");
   if(!panel)return null;
   const field=panel.querySelector("[data-slip-review]"),status=panel.querySelector("[role=status]");
+  const vatField=panel.querySelector("[data-vat-review]"),vatHint=panel.querySelector("[data-vat-result]");
   const supply=panel.querySelector("[data-supply-review]"),hint=panel.querySelector("[data-supply-result]");
   const summary=panel.querySelector("summary span");
   const f=form.elements;
   let scope="",cleared=false;
   return (save=false)=>{
     const key=[f.kind.value,f.party.value,f.costType.value].join("/");
-    if(scope&&scope!==key&&field.value){
-      field.value="";
+    if(scope&&scope!==key&&(field.value||vatField.value)){
+      field.value=vatField.value="";
       cleared=true;
     }
     scope=key;
-    field.disabled=!f.party.value;
-    if(field.value)cleared=false;
-    const {total:result,items,first,matched,state}=compareDraftAmounts(field.value,batch.dueRows());
-    const text=cleared?"거래처 또는 거래 구분이 바뀌어 원본 총액을 비웠습니다.":
+    field.disabled=vatField.disabled=!f.party.value;
+    if(field.value||vatField.value)cleared=false;
+    const {total:result,vat,items,first,matched,state}=compareDraftAmounts(field.value,batch.dueRows(),vatField.value);
+    const vatText=vatCheckText(vat);
+    if(vatHint.textContent!==vatText)vatHint.textContent=vatText;
+    vatHint.dataset.review=vat.state;
+    const text=cleared?"거래처 또는 거래 구분이 바뀌어 원본 총액과 세액을 비웠습니다.":
       field.disabled?"거래처를 먼저 선택하세요.":totalCheckText(result);
     if(status.textContent!==text)status.textContent=text;
     status.dataset.gross=result.state;
@@ -5061,13 +5077,14 @@ function bindTotalCheck(form,batch){
     batch.showChecks(items);
     panel.dataset.state=cleared&&state==="idle"?"cleared":state;
     summary.textContent=first>=0?first+1+"번째 확인":state==="match"?
-      (result.state==="match"?"일치":"품목 "+matched+"건 일치"):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택";
+      (result.state==="match"?"일치":vat.state==="match"?"세액 일치":"품목 "+matched+"건 일치"):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택";
     if(!save||state==="idle"||state==="match")return true;
     panel.open=true;
     if(first>=0){
       if(first!==active)batch.edit(first);
       supply.focus();
-    }else field.focus();
+    }else if(result.state==="match"||result.state==="idle")vatField.focus();
+    else field.focus();
     return false;
   };
 }
@@ -7135,8 +7152,10 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       if(manual&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
         '<summary>원본 합계 대조 <span>선택</span></summary>'+
         '<label>세액 포함 총액<input data-slip-review inputmode="numeric" placeholder="원본 금액 (원)" autocomplete="off" aria-describedby="totalCheckHelp"></label>'+
-        '<small id="totalCheckHelp">전체 합계와 개별 품목을 따로 대조합니다. 빈칸은 건너뛰며 원본 금액은 저장하지 않습니다.</small>'+
+        '<small id="totalCheckHelp">총액, 세액 합계, 품목별 공급가를 따로 대조합니다. 빈칸은 건너뛰며 원본 금액은 저장하지 않습니다.</small>'+
         '<div role="status"></div>'+
+        '<label>원본 세액 합계<input data-vat-review inputmode="numeric" placeholder="세액 합계 (0원 가능)" autocomplete="off" aria-describedby="totalCheckHelp vatCheckResult"></label>'+
+        '<small id="vatCheckResult" data-vat-result aria-live="polite"></small>'+
         '<label hidden><span data-supply-label></span><input data-supply-review inputmode="numeric" placeholder="품목 공급가 (원)" autocomplete="off" aria-describedby="totalCheckHelp supplyCheckResult"></label>'+
         '<small id="supplyCheckResult" data-supply-result aria-live="polite"></small></details>';
       if(op==="add"&&!source&&!shipment&&!copying){
@@ -7920,7 +7939,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(dialog.open&&e.key==="Enter"&&(credit||settlement||payload?.op==="draft"&&(payload.quickEntry||protectEntry))){
       if(e.repeat){e.preventDefault();return;}
       const f=form.elements,advance=credit?returnCreditStep:settlement?voucherSettlementStep:payload.quickEntry?quickSlipStep:directSlipStep;
-      const step=e.target.matches("[data-slip-review],[data-supply-review]")&&plainEntryKey(e)?"review":advance(e,e.target.name,f);
+      const step=e.target.matches("[data-slip-review],[data-vat-review],[data-supply-review]")&&plainEntryKey(e)?"review":advance(e,e.target.name,f);
       if(step){
         e.preventDefault();
         if(writing)return;

@@ -936,6 +936,22 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
 }
 import {compareDraftAmounts} from "../static/erp/ledger.js";
 {
+  const rows=[{qty:"2",price:"1000",tax:"200"},{qty:"1",price:"3000",tax:"300"}];
+  const check=compareDraftAmounts("5,500",rows,"501");
+  assert.equal(check.total.state,"match");
+  assert.equal(check.state,"mismatch");
+  assert.equal(check.vat.difference,-1n);
+  assert.equal(compareDraftAmounts("",rows,"500").state,"match");
+  assert.equal(compareDraftAmounts("5501",rows,"500").state,"mismatch");
+  assert.equal(compareDraftAmounts("",rows,"0.00").state,"invalid");
+  assert.equal(compareDraftAmounts("",rows,"-1").state,"invalid");
+  rows[0].tax=rows[1].tax="0";
+  assert.equal(compareDraftAmounts("5000",rows,"0").state,"match");
+  assert.equal(compareDraftAmounts("0",rows,"0").state,"invalid");
+  rows[1].tax="";
+  assert.equal(compareDraftAmounts("",rows,"0").state,"incomplete");
+}
+{
   const first={qty:"2",price:"1000",tax:"200",supplyReview:"2,001"};
   const last={qty:"3",price:"1000",tax:"300",supplyReview:"2999"};
   const check=compareDraftAmounts("5,500",[first,last]);
