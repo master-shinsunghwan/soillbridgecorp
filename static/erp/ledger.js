@@ -6444,6 +6444,7 @@ function showManualOrder(initial,current,caption,single,valid,apply){
         ${r.unchecked?'<b data-order-conflict>매입 중복 확인 불가</b>':""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
         ${r.recent?`<small data-line-recent>${esc(r.recent)}</small>`:""}
+        ${r.privateLabel?`<small data-line-private>${esc(r.privateLabel)}</small>`:""}
         ${r.line.itemNote?`<small>내부 비고 · ${esc(r.line.itemNote)}</small>`:""}</span>
       </button>`).join("");
     picker.value=key;
@@ -6537,6 +6538,16 @@ export function manualLineIssue(row){
   return null;
 }
 
+export function privateLineSource(line,items,kind,party){
+  const quote=privateQuote(items,{kind,party_id:party,sku_id:line.sku});
+  const comparison=privatePriceComparison(quote,line.price,line.qty);
+  if(!comparison)return "";
+  if(comparison.different)return comparison.text;
+  if(line.privateBasis&&line.privateBasis===quote.id&&Number(line.qty)===quote.quantity)
+    return "전용 적용 중 · "+quote.alias;
+  return comparison.text+" · 전용 조건 미적용";
+}
+
 export function recentLineSource(line,entries,kind,party,day){
   const id=line.appliedTerms?.recentId;
   if(!id)return "";
@@ -6576,6 +6587,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,f.date.value);
+  const privateFor=line=>privateLineSource(line,db.finance.privateItems,f.kind.value,f.party.value);
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
   const note=form.querySelector("[data-item-note]");
   const taxNote=form.querySelector("[data-tax-note]");
@@ -6787,6 +6799,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     // Keep the warning on the displayed item, outside the saved line and sort keys.
     for(const item of items){
       item.recent=recentFor(item.line);
+      item.privateLabel=privateFor(item.line);
       item.reviewPrice=reviewPrice(item.line);
       const match=linkedMatch(item.line);
       item.unchecked=match===null;
@@ -6915,11 +6928,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       }else missing++;
       const total=ready?money(amount+BigInt(row.tax))+"원":"입력 중";
       const recent=recentFor(row);
+      const privateLabel=privateFor(row);
       return `<div class="manualLine" ${total.length>11?"data-long-amount":""} ${i===current?'aria-current="true"':""}>
         <button type="button" data-line="${i}" aria-label="${i+1}번째 품목 수정">
           <strong>${i+1}. ${label}${unit}${i===current?" · 편집 중":""}</strong>
           ${row.itemNote?`<small>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${recent?`<small data-line-recent>${esc(recent)}</small>`:""}
+          ${privateLabel?`<small data-line-private>${esc(privateLabel)}</small>`:""}
           ${reviewPrice(row)?'<small class="lineConflict">단가 재확인</small>':""}
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>

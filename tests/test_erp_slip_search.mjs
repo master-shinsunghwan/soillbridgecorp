@@ -1004,7 +1004,18 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
 import {activeClosingPeriods} from "../static/erp/closing.js";
-import {priceReturnNote,recentLineSource} from "../static/erp/ledger.js";
+import {priceReturnNote,recentLineSource,privateLineSource} from "../static/erp/ledger.js";
+{
+  const q={id:"Q",alias:"팬",side:"sale",active:true,party_id:"S",sku_id:"A",quantity:2,price:1000};
+  const label=(change={},quote=q)=>privateLineSource({privateBasis:"Q",sku:"A",qty:"2",price:"1000",...change},[quote],"sale","S");
+  assert.equal(label(),"전용 적용 중 · 팬");
+  for(const change of [{qty:"3"},{privateBasis:undefined},{privateBasis:"old"}])
+    assert.match(label(change),/전용 조건 미적용/);
+  assert.equal(label({qty:"4",price:"999"}),"전용가격 대비 단가 -1원 · 공급가액 -4원");
+  for(const change of [{active:false},{suspended:true},{side:"purchase"},{party_id:"X"},{sku_id:"B"}])
+    assert.equal(label({},{...q,...change}),"");
+  console.log("PASS per-line private price labels distinguish explicit selection and manual equality");
+}
 {
   const source={state:"posted",party_id:"A",sku_id:"sku",kind:"sale",price:1000,trade_date:"2026-12-20",reference:"S1"};
   const a={sku:"sku",price:"1000",appliedTerms:{recentId:"a"}},b={...a,appliedTerms:{recentId:"b"}};
