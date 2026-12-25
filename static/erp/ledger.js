@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget} from "./desktop.js";
+import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
@@ -6750,7 +6750,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         settlement.length?"결제 합계 "+money(BigInt(sign(r))*settlementTotal(settlement)):money(sign(r)*r.gross)}원</b></div>
       ${manualSiblings(group,catalog)}
       ${settlement.length>1?`<label class="allocationPick">품목별 결제
-        <select data-allocation>${opts(settlement.map(e=>[e.id,e.target+" · "+money(e.gross)+"원"]),r.id)}</select></label>`:""}
+        <select data-allocation>${opts(settlement.map(e=>[e.id,allocationLabel(e,entries,products)]),r.id)}</select></label>`:""}
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>
       ${itemNoteSummary(r)}
       ${slipNoteSummary(r)}
@@ -6793,7 +6793,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       };
     }
     const allocation=out.querySelector("[data-allocation]");
-    if(allocation)allocation.onchange=()=>selectLine(allocation.value);
+    if(allocation)allocation.onchange=()=>{
+      selectLine(allocation.value);
+      $("finDetail").querySelector("[data-allocation]")?.focus({preventScroll:true});
+    };
     bindSlipDisplay(out,db.actor,r,product,voucher,selectLine,catalog);
   }
   function openComparison(){

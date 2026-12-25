@@ -630,6 +630,15 @@ export function selectedReturn(entries,r,voucher=voucherDetails(entries,r)){
 }
 
 // Use the selected allocation's actual target, never a shared voucher number.
+export function allocationLabel(row,entries,products){
+  const target=entries.get(row.target_id);
+  const side=row.kind==="receipt"?"sale":row.kind==="payment"?"purchase":null;
+  const product=side&&row.party_id&&target?.kind===side&&target.party_id===row.party_id&&
+    target.reference===row.target&&products.get(target.sku_id);
+  const label=typeof product==="string"?product:product&&[product.code,product.name].filter(Boolean).join(" · ");
+  return [row.target,fmt(row.gross)+"원",label].filter(Boolean).join(" · ");
+}
+
 export function tradeTarget(row,entries,activity){
   if(!row?.target_id||!row.party_id)return;
   const side=["receipt","sale_return","sale_credit"].includes(row.kind)?"sale":
@@ -3923,7 +3932,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
       ${voucher?"전표 합계 "+fmt(sign*voucher.gross)+"원":""}<span data-slip-display></span>
       ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${fmt(sign*BigInt(currentList.gross))}원
-        <select id="dayAllocation" aria-label="품목별 결제 내역">${lines.map(e=>`<option value="${esc(e.id)}" ${e.id===r.id?"selected":""}>${esc(e.target)} · ${fmt(e.gross)}원</option>`).join("")}</select>`:""}
+        <select id="dayAllocation" aria-label="품목별 결제 내역">${lines.map(e=>`<option value="${esc(e.id)}" ${e.id===r.id?"selected":""}>${esc(allocationLabel(e,entries,products))}</option>`).join("")}</select>`:""}
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
       ${r?'<button type="button" id="dayMenu" aria-haspopup="dialog" title="목록에서 마우스 오른쪽 버튼 또는 Shift+F10">전표 메뉴</button>':""}
       ${register?'<button type="button" data-private-slip aria-haspopup="dialog">전용품목 등록</button>':""}
@@ -3958,7 +3967,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       choose(at,id);
       list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
     });
-    if($("dayAllocation"))$("dayAllocation").onchange=e=>choose(i,e.target.value);
+    if($("dayAllocation"))$("dayAllocation").onchange=e=>{
+      choose(i,e.target.value);
+      $("dayAllocation")?.focus({preventScroll:true});
+    };
     $("dayPick").title="자료일자 찾기 (F11)"+(r?.party_id?" · 오른쪽 클릭으로 선택 전표 거래처 정보":"");
     if(r?.party_id&&readParty){
       $("dayItems").prepend(bookDescription(r,readParty));

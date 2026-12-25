@@ -1,3 +1,13 @@
+import {allocationLabel} from "../static/erp/desktop.js";
+{
+  const row={kind:"receipt",target_id:"s",party_id:"P",target:"S-02",gross:1250};
+  const entries=new Map([["s",{kind:"sale",party_id:"P",reference:"S-02",sku_id:"A"}]]);
+  const products=new Map([["A",{code:"K",name:"팬",purchase_price:9999}]]);
+  assert.equal(allocationLabel(row,entries,products),"S-02 · 1,250원 · K · 팬");
+  for(const edit of [{party_id:"Q"},{kind:"payment"},{target_id:"unknown"}])
+    assert.equal(allocationLabel({...row,...edit},entries,products),"S-02 · 1,250원");
+  console.log("PASS allocation product lookup checks party and side");
+}
 import {journalNoteHit} from "../static/erp/desktop.js";
 {
   const row={item_note:"팬 ABC",slip_note:"전표 DEF"};
