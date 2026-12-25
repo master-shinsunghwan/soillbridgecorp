@@ -782,6 +782,14 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #slipSearch td:is([data-label="수량"],[data-label="단가"],[data-label="금액"],:last-child){text-align:right}
 #slipSearch tr[data-hit] td.slipNote{min-width:13em;max-width:20em;white-space:pre-wrap;overflow-wrap:anywhere}
 @media print{#slipSearch .slipNote{display:none!important}}
+#slipSearch th [data-slip-sort]{display:inline-flex;align-items:center;gap:4px;color:inherit;font:inherit;border:0;background:transparent;min-width:0;min-height:0;padding:0;cursor:pointer}
+#slipSearch th [data-slip-sort]::after{content:"↕";color:var(--muted)}
+#slipSearch th[aria-sort=ascending] [data-slip-sort]::after{content:"↑";color:var(--green)}
+#slipSearch th[aria-sort=descending] [data-slip-sort]::after{content:"↓";color:var(--green)}
+@media print{
+ #slipSearch th [data-slip-sort]{display:inline!important;color:black}
+ #slipSearch th [data-slip-sort]::after{display:none}
+}
 #slipSearch td button{color:var(--green);text-decoration:underline;min-width:0}
 #slipSearch tr[data-hit]:hover td{background:var(--hover)}
 #slipSearch tr[data-hit] td small{display:block;color:var(--green);white-space:normal;overflow-wrap:anywhere}

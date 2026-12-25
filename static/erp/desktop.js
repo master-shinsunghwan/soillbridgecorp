@@ -1158,6 +1158,19 @@ export function slipPrintTitle(mode,rows,total){
   return `${title} · 검색 ${fmt(total)}건 중 ${fmt(rows.length)}건 출력`;
 }
 
+const slipOrders=new Map([
+  ["날짜",["first","last"]],["장부명 · 코드",["party","partyDesc"]],
+  ["구분",["type","typeDesc"]],["수량",["quantityAsc","quantity"]],
+  ["단가",["priceAsc","price"]],["참고사항 · 내부용",["note","noteDesc"]]
+]);
+
+export function slipHeaderOrder(title,order){
+  const choices=slipOrders.get(title);
+  if(!choices)return null;
+  const [asc,desc]=choices;
+  return {next:order===asc?desc:asc,direction:order===asc?"ascending":order===desc?"descending":null};
+}
+
 export function slipColumns(mode,showNotes){
   const head=["날짜","장부명 · 코드","구분"];
   const notes=showNotes||mode==="item"?["참고사항 · 내부용"]:[];
@@ -1378,6 +1391,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
     const titles=slipColumns(mode,shown.some(r=>r.item_note||r.slip_note));
     const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
+    const header=t=>{
+      const sort=slipHeaderOrder(t,q.order);
+      const aria=sort?.direction?` aria-sort="${sort.direction}"`:"";
+      const body=sort?`<button type="button" data-slip-sort="${sort.next}" title="${t} 정렬">${t}</button>`:t;
+      return `<th data-label="${t}"${noteClass(t)}${aria}>${body}</th>`;
+    };
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
       (pickerItem?" · 조회 전용 · 닫으면 품목 선택으로 돌아갑니다.":" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
@@ -1385,7 +1404,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const heading=slipPrintTitle(mode,shown,found.length);
     const caption=heading?`<caption>${esc(heading)}</caption>`:"";
     out.innerHTML=`<table data-slip-layout="${mode}">${caption}<thead><tr>`+
-      titles.map(t=>`<th data-label="${t}"${noteClass(t)}>${t}</th>`).join("")+"<th>전표번호</th></tr></thead><tbody>"+
+      titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+
       shown.map((r,i)=>{
         const goods=!r.book_id&&!r.credit_source_id;
         const cells={"날짜":r.effective_on,"장부명 · 코드":[r.party,r.party_code,r.book].filter(Boolean).join(" · "),
@@ -1438,6 +1457,19 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     pick(r);
   };
   out.onclick=e=>{
+    const sort=e.target.closest("[data-slip-sort]");
+    if(sort){
+      const selected=out.querySelector("[data-hit][aria-selected=true]");
+      const entry=selected&&shown[Number(selected.dataset.hit)];
+      const left=out.scrollLeft;
+      fields.order.value=sort.dataset.slipSort;
+      draw();
+      const index=shown.indexOf(entry);
+      if(index>=0)highlight(out.querySelector(`[data-hit="${index}"]`));
+      out.scrollLeft=left;
+      out.querySelector("th[aria-sort] button")?.focus({preventScroll:true});
+      return;
+    }
     const hit=e.target.closest("[data-hit]");
     if(!hit)return;
     highlight(hit);
