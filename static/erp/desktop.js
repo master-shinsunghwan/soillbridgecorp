@@ -1161,16 +1161,16 @@ export function historyPrintScope(found,shown,query,orderLabel){
   return "["+title+"] 거래내역 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력\n"+scope.join(" · ");
 }
 
-export function slipPrintTitle(mode,rows,total){
+export function slipPrintTitle(mode,rows,found){
   if(mode==="all"||!rows.length)return "";
   let title="거래검색 결과";
   if(mode==="item"){
-    const codes=new Set(rows.map(row=>row.code));
-    const first=rows[0];
+    const codes=new Set(found.map(row=>row.code));
+    const first=found[0];
     const item=codes.size===1?[first.code,first.product].filter(Boolean).join(" "):fmt(codes.size)+"개 품목";
     title=`[${item}] 거래내역리스트`;
   }
-  return `${title} · 검색 ${fmt(total)}건 중 ${fmt(rows.length)}건 출력`;
+  return `${title} · 검색 ${fmt(found.length)}건 중 ${fmt(rows.length)}건 출력`;
 }
 
 const slipOrders=new Map([
@@ -1456,7 +1456,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       (pickerItem?" · 조회 전용 · 닫으면 품목 선택으로 돌아갑니다.":" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(moves?.moveParty&&q.book===moves.partyCode)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(scoped)summary.textContent+=" · 전용 별칭의 "+(alias.side==="sale"?"매출·반입":"매입·반출")+"만 표시합니다.";
-    const heading=slipPrintTitle(mode,shown,found.length);
+    const heading=slipPrintTitle(mode,shown,found);
     const caption=heading?`<caption>${esc(heading)}</caption>`:"";
     out.innerHTML=`<table data-slip-layout="${mode}">${caption}<thead><tr>`+
       titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+

@@ -657,11 +657,14 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOption
 }
 {
   const rows=[{code:"A",product:"팬",slip_note:"내부"},{code:"B",product:"팬"}];
-  assert.equal(slipPrintTitle("trade",rows,3),"거래검색 결과 · 검색 3건 중 2건 출력");
-  assert.equal(slipPrintTitle("item",rows.slice(0,1),2),"[A 팬] 거래내역리스트 · 검색 2건 중 1건 출력");
-  assert.match(slipPrintTitle("item",rows,2),/2개 품목/);
-  assert.equal(slipPrintTitle("item",[],0),"");
-  assert.equal(slipPrintTitle("all",rows,2),"");
+  const one=rows.slice(0,1), repeated=[...one,...one];
+  assert.equal(slipPrintTitle("trade",rows,[...rows,...one]),"거래검색 결과 · 검색 3건 중 2건 출력");
+  assert.equal(slipPrintTitle("item",one,repeated),"[A 팬] 거래내역리스트 · 검색 2건 중 1건 출력");
+  assert.equal(slipPrintTitle("item",one,rows),"[2개 품목] 거래내역리스트 · 검색 2건 중 1건 출력");
+  assert.equal(slipPrintTitle("item",repeated,[...repeated,rows[1]]),"[2개 품목] 거래내역리스트 · 검색 3건 중 2건 출력");
+  assert.match(slipPrintTitle("item",rows,rows),/2개 품목/);
+  assert.equal(slipPrintTitle("item",[],[]),"");
+  assert.equal(slipPrintTitle("all",rows,rows),"");
   console.log("PASS print scopes show limited row counts without mixing item codes or internal notes");
 }
 {
