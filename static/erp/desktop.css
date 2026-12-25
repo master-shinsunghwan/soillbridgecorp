@@ -1621,7 +1621,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #dayAllocation,#finDetail .allocationPick select{max-width:70vw}
 }
 #moneyFields .manualReview .priceCheck{display:flex;align-items:center;gap:8px;margin-bottom:0}
-#manualSort[open]{display:flex;flex-direction:column;width:min(1050px,96vw);--cols:48px minmax(0,1fr) minmax(0,1.65fr) 90px minmax(110px,1fr) minmax(110px,1fr) minmax(110px,1fr) minmax(0,1.35fr)}
+#manualSort[open]{display:flex;flex-direction:column;width:min(1050px,96vw);--cols:48px minmax(0,1fr) minmax(0,1.65fr) 68px 82px minmax(100px,1fr) minmax(110px,1fr) minmax(100px,1fr) minmax(0,1.35fr)}
 #manualSort p{padding:0 16px;margin:8px 0;line-height:1.5;overflow-wrap:anywhere}
 #manualSort p:last-of-type{font-size:13px;color:var(--muted)}
 #manualSort button{min-width:0}
@@ -1640,6 +1640,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #manualSort .manualOrder [aria-pressed=true]{background:var(--selected);box-shadow:inset 3px 0 var(--green)}
 #manualSort .manualOrder :is(.orderNumber,small){color:var(--muted);font-weight:400}
 #manualSort .orderNumber{text-align:center}
+#manualSort .orderUnit{text-align:center}
 #manualSort .orderName{font-weight:500}
 #manualSort .manualOrder :is(small,b){display:block;font-size:12px}
 #manualSort .manualOrder b{color:var(--clay);font-weight:500}
@@ -1657,7 +1658,10 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #manualSort .manualOrder button{grid-template-columns:24px minmax(0,1fr) 24px minmax(0,1fr);padding:8px}
  #manualSort .manualOrder button>*{padding:3px}
  #manualSort .orderCode{grid-column:2/-1;color:var(--muted)}
- #manualSort .manualOrder .orderName,#manualSort .manualOrder .orderNote{grid-column:1/-1}
+ #manualSort .manualOrder .orderNote{grid-column:1/-1}
+ #manualSort .manualOrder .orderName{grid-column:1/4}
+ #manualSort .manualOrder .orderUnit{text-align:right}
+ #manualSort .orderUnit::before{content:"단위 ";color:var(--muted);font-size:12px}
  #manualSort .manualOrder .orderName{font-size:15px}
  #manualSort [data-value]{grid-column:span 2}
  #manualSort [data-value]::before{display:block;color:var(--muted);font-size:12px;font-weight:400}

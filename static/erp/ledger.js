@@ -5644,7 +5644,7 @@ export function manualQuantityReview(lines,catalog,kind,op="post"){
   return parts?parts.subtotal+" / "+parts.movement:"";
 }
 
-const manualOrderColumns={code:"품목번호",name:"품목명",qty:"수량",price:"단가",amount:"금액",tax:"세액",note:"참고사항"};
+const manualOrderColumns={code:"품목번호",name:"품목명",unit:"단위",qty:"수량",price:"단가",amount:"금액",tax:"세액",note:"참고사항"};
 
 // Keep the original line object. Two rows can have the same SKU in different
 // warehouses, or even be unfinished when the operator changes their order.
@@ -5700,8 +5700,9 @@ function showManualOrder(initial,current,caption,single,valid,apply){
     rows.innerHTML=order.map((r,i)=>`<button type="button" data-index="${i}" aria-pressed="${selected===i}">
       <span class="orderNumber">${i+1}</span>
       <span class="orderCode">${esc(r.code||"—")}</span>
-      <strong class="orderName">${esc(r.name||"품목 선택")}${r.unit?" ("+esc(r.unit)+")":""}
+      <strong class="orderName">${esc(r.name||"품목 선택")}
         <small>${esc(r.line.warehouse||"장부만")}</small></strong>
+      <span class="orderUnit">${esc(r.unit||"—")}</span>
       <span data-value="qty">${displayNumber(r.qty)}</span>
       <span data-value="price">${displayNumber(r.price)}</span>
       <span data-value="amount">${displayNumber(r.amount)}</span>

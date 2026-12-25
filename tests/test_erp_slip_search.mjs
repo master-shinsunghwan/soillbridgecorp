@@ -211,6 +211,10 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   assert.deepEqual(sortManualOrder(notes,"note").map(r=>r.line.itemNote),["가","나"]);
   assert.equal(sortManualOrder(notes,"note")[0].line.sku,"B");
   console.log("PASS internal item notes follow the line when sorting");
+  const units=manualOrderRows([a,blank,b,c],new Map([...items,["B",{unit:"묶음"}]]));
+  assert.deepEqual(sortManualOrder(units,"unit").map(r=>r.line),[a,c,b,blank]);
+  assert.deepEqual(sortManualOrder(units,"unit",true).map(r=>r.line),[b,a,c,blank]);
+  console.log("PASS unit ordering preserves ties and puts missing units last");
   const rows=manualOrderRows(lines,items,new Set(["B"]));
   assert.equal(rows[0].amount,1800n);
   assert.equal(rows[2].tax,0n);
