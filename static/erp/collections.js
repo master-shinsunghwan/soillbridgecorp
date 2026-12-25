@@ -31,7 +31,7 @@ export function distribute(trades,amount){
   });
 }
 
-export function splitReceipt(row,trades,submit){
+export function splitReceipt(row,trades,submit,balance){
   const dialog=el("splitDialog"),list=el("splitRows"),save=el("splitSave");
   const amounts=[];
   el("splitTitle").textContent="일괄 수금 · "+row.name+"　"+fmt(row.amount)+"원";
@@ -68,6 +68,8 @@ export function splitReceipt(row,trades,submit){
     const text=el("splitStatus");
     text.className=save.disabled?"baljuWarning":"priceNote";
     text.textContent=invalid?"배정 가능액 이내의 정수로 입력하세요.":parts.length+"건 배정　"+fmt(sum)+"원　차이 "+fmt(diff)+"원";
+    if(!save.disabled&&balance!=null)
+      text.textContent+=" · 장부 잔액 "+fmt(BigInt(balance))+"원 → 확정 후 예상 "+fmt(BigInt(balance)+sum)+"원";
     return parts;
   }
   el("splitAuto").onclick=()=>{

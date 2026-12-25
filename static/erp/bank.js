@@ -242,7 +242,7 @@ export function bankUI(getDb,api,refresh,showDrafts){
       if(split){
         const multi=add(cells[5],"button","일괄 수금");
         multi.className="splitButton";
-        multi.onclick=()=>splitReceipt(row,split,parts=>submit(parts));
+        multi.onclick=()=>splitReceipt(row,split,parts=>submit(parts),b.balance);
       }
       save.onclick=()=>submit(null);
       async function submit(parts){

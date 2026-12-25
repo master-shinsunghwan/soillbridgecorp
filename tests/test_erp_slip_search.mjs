@@ -11,6 +11,11 @@ import {voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js
   assert.match(voucherDecisionPreview([book],rows,"post"),/예상 -1,300원/);
   assert.match(voucherDecisionPreview([book],rows.map(r=>({...r,state:"posted"})),"reverse"),/예상 9,700원/);
   assert.equal(voucherDecisionPreview([book],rows,"discard"),"");
+  const split=rows.map(({settlement_group,...r})=>({...r,kind:"receipt",receipt_group:"d1",bank_ref:"QA"})).reverse();
+  assert.match(voucherDecisionPreview([book],split,"post"),/예상 9,700원/);
+  assert.equal(voucherDecisionPreview([book],split.slice(1),"post"),"");
+  assert.equal(voucherDecisionPreview([book],[{...split[0],bank_ref:"other"},split[1]],"post"),"");
+  assert.equal(voucherDecisionPreview([book],[{...rows[0],settlement_count:3},rows[1]],"post"),"");
   for(const edit of [{id:"d1"},{target_id:"x"},{party_id:"q"},{settlement_group:"other"},
     {kind:"receipt"},{book_id:"c"},{state:"posted"},{reversal_id:"z"},{gross:-5}]){
     assert.equal(voucherDecisionPreview([book],[rows[0],{...rows[1],...edit}],"post"),"");

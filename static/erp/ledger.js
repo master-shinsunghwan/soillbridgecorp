@@ -586,10 +586,15 @@ export function voucherBookPreview(book,kind,parts,total,op="post"){
 }
 
 export function voucherDecisionPreview(books,rows,op){
-  const head=rows[0];
-  if(!head?.id||head.id!==head.settlement_group||!head.party_id||
+  const split=!!rows[0]?.receipt_group;
+  const key=split?"receipt_group":"settlement_group";
+  const head=rows.find(r=>r.id===rows[0][key]);
+  if(!head?.id||!head.party_id||
+    (split&&(rows.length<2||rows.length>50||head.kind!=="receipt"||!head.bank_ref))||
+    (!split&&head.settlement_count!=null&&head.settlement_count!==rows.length)||
     new Set(rows.map(r=>r.id)).size!==rows.length||
-    rows.some(r=>!r.id||r.settlement_group!==head.id||r.party_id!==head.party_id||
+    rows.some(r=>!r.id||r[key]!==head.id||r.party_id!==head.party_id||r.trade_date!==head.trade_date||
+      (split&&(r.settlement_group||r.bank_ref!==head.bank_ref))||
       !Number.isSafeInteger(r.gross)||r.kind!==head.kind||r.book_id!==head.book_id||r.reversal_id||
       r.state!==(op==="post"?"draft":"posted")))return "";
   return voucherBookPreview(books.find(b=>b.id===head.book_id),head.kind,
@@ -8487,7 +8492,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         ${slipNoteSummary(r)}
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
         ${impact?`<div class="totalCheck"><strong>${impact.total}</strong><small>${esc(impact.detail)}</small></div>`:
-          `<p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`}`;
+          `<p>${r.receipt_group?"선택한 전표 배정액":"합계"} ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`}`;
       if(r.book_id&&!r.receipt_group&&!r.settlement_group){
         const preview=cashBookPreview(db.finance.books.find(b=>b.id===r.book_id),r.kind,r.gross,op);
         if(preview)html+='<p class="priceNote" data-cash-preview>'+esc(preview)+'</p>';
@@ -8505,6 +8510,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(r.receipt_group){
         payload.group=r.receipt_group;
         const parts=db.finance.entries.filter(e=>e.receipt_group===r.receipt_group);
+        const preview=voucherDecisionPreview(db.finance.books,parts,op);
+        if(preview)html+='<p class="priceNote" data-cash-preview>'+esc(preview)+'</p>';
         html+='<p class="baljuWarning">일괄 수금 '+parts.length+"건, 총 "+money(parts.reduce((n,e)=>n+BigInt(e.gross),0n))+
           "원 전체를 함께 처리합니다.</p>"+parts.map(e=>`<section>${esc(e.target)}　${money(e.gross)}원
             ${reviewHistoryLink(e)}${settlementBalanceLine(e,op)}</section>`).join("");
