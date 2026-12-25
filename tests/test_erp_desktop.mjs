@@ -1,4 +1,16 @@
-import {allocationLabel} from "../static/erp/desktop.js";
+import {allocationLabel,returnProgress,returnAllocations} from "../static/erp/desktop.js";
+{
+  const row={id:"s",kind:"sale",quantity:4,state:"posted"};
+  const ret={kind:"sale_return",target_id:"s",state:"posted",quantity:2,tax:200};
+  const used=returnAllocations([ret,{...ret,state:"draft"},{...ret,reversal_id:"c"},{...ret,target_id:"b"}]).get("s");
+  assert.match(returnProgress(row,used,"<개>"),/반입 확정 2&lt;개&gt; · 초안 2&lt;개&gt; 제외 · 원전표 잔여 0&lt;개&gt; · 초안 처리 대기/);
+  assert.match(returnProgress({...row,kind:"purchase"},{...used,pending:0}),/전량 반출 완료/);
+  assert.match(returnProgress({...row,movement_id:"m"},{quantity:2,pending:0}),/잔여 2 · 회수 수량 별도 확인/);
+  for(const edit of [{factor:-1},{reversal_id:"void"},{kind:"receipt"},{state:"draft"}])
+    assert.equal(returnProgress({...row,...edit},used),"");
+  assert.equal(returnProgress(row,undefined),"");
+  console.log("PASS full return distinguishes pending quantity from completion and omits voided lines");
+}
 {
   const row={kind:"receipt",target_id:"s",party_id:"P",target:"S-02",gross:1250};
   const entries=new Map([["s",{kind:"sale",party_id:"P",reference:"S-02",sku_id:"A"}]]);

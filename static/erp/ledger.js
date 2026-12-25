@@ -1,3 +1,4 @@
+import {returnAllocations,returnProgress} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderStatus,saleOrderRows} from "./stock.js";
@@ -284,19 +285,7 @@ function editSlipDate(date,review){
   modal.showModal();input.focus();
 }
 // Draft returns consume room on the original trade, never physical stock.
-export function returnAllocations(entries){
-  const byOriginal=new Map();
-  for(const e of entries){
-    if(e.reversal_id||!e.target_id||!["draft","posted"].includes(e.state)||
-        !["sale_return","purchase_return"].includes(e.kind))continue;
-    const totals=byOriginal.get(e.target_id)||{quantity:0,pending:0,tax:0};
-    totals.quantity+=e.quantity;
-    totals.tax+=e.tax;
-    if(e.state==="draft")totals.pending+=e.quantity;
-    byOriginal.set(e.target_id,totals);
-  }
-  return byOriginal;
-}
+export {returnAllocations};
 
 // The user enters positive units and tax. Only the displayed effect on the
 // original purchase or sale changes sign. Never negate a stored amount.
@@ -7150,6 +7139,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       <b>${voucher?"전표 합계 "+money(BigInt(sign(r))*voucher.gross):
         settlement.length?"결제 합계 "+money(BigInt(sign(r))*settlementTotal(settlement)):money(sign(r)*r.gross)}원</b></div>
       ${manualSiblings(group,catalog)}
+      ${returnProgress(r,returned.get(r.id),product?.unit)}
       ${settlement.length>1?`<label class="allocationPick">품목별 결제
         <select data-allocation>${opts(settlement.map(e=>[e.id,allocationLabel(e,entries,products)]),r.id)}</select></label>`:""}
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>

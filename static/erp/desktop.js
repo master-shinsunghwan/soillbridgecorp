@@ -638,8 +638,36 @@ export function partyBalances(finance){
   }
   return balances;
 }
-// Return the selected original only. Orders and warehouse moves have their own
-// lookup/recovery path, and open return drafts already consume part of the limit.
+// Draft returns consume room on the original trade, never physical stock.
+export function returnAllocations(entries){
+  const byOriginal=new Map();
+  for(const e of entries){
+    if(e.reversal_id||!e.target_id||!["draft","posted"].includes(e.state)||
+        !["sale_return","purchase_return"].includes(e.kind))continue;
+    const totals=byOriginal.get(e.target_id)||{quantity:0,pending:0,tax:0};
+    totals.quantity+=e.quantity;
+    totals.tax+=e.tax;
+    if(e.state==="draft")totals.pending+=e.quantity;
+    byOriginal.set(e.target_id,totals);
+  }
+  return byOriginal;
+}
+
+export function returnProgress(row,used,unit=""){
+  if(!row||row.state!=="posted"||row.reversal_id||row.factor===-1||row.cost_type||
+    !["sale","purchase"].includes(row.kind)||!used?.quantity)return "";
+  const left=row.quantity-used.quantity,posted=used.quantity-used.pending;
+  const side=row.kind==="sale"?"반입":"반출";
+  const amount=n=>fmt(n)+esc(unit);
+  if(left<0||posted<0)return '<div data-return-progress class="dayNoteHit priceNote">반품 수량 확인 필요</div>';
+  return `<div data-return-progress class="dayNoteHit priceNote">선택 행 · 원수량 ${amount(row.quantity)} · ${side} 확정 ${amount(posted)}`+
+    (used.pending?` · 초안 ${amount(used.pending)} 제외`:"")+
+    ` · 원전표 잔여 ${amount(left)}`+
+    (left===0?(used.pending?" · 초안 처리 대기":" · 전량 "+side+" 완료"):"")+
+    (row.movement_id?" · 회수 수량 별도 확인":"")+"</div>";
+}
+
+// Orders and warehouse moves have their own lookup/recovery path.
 export function selectedReturn(entries,r,voucher=voucherDetails(entries,r)){
   if(!r?.id||!r.party_id||!["sale","purchase"].includes(r.kind)||r.factor===-1||
       r.voucher_ref&&!voucher||r.cost_type)return;
@@ -3903,6 +3931,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
   const products=new Map(db.finance.products.map(r=>[r.id,r]));
   const source=db.finance.activity.map(a=>({...entries.get(a.id),...a})).reverse();
+  const returns=returnAllocations(entries.values());
   const grouped=voucherListRows(source);
   const tradeHeaders=["일자","장부명","구분","계정과목","적요","비고","입고입금액","출고출금액","전표번호"];
   const splitHeaders=["일자","장부명","구분","적요","차변계정","차변금액","대변계정","대변금액","전표번호"];
@@ -4139,6 +4168,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const sign=r?.factor===-1?-1n:1n;
     const noteHit=journalNoteHit(r,v.query);
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products)}</table>
+      ${returnProgress(r,returns.get(r?.id),product?.unit)}
       ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
       ${voucher?"전표 합계 "+fmt(sign*voucher.gross)+"원":""}<span data-slip-display></span>
