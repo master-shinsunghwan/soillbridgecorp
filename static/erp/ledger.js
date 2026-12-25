@@ -320,15 +320,24 @@ export function returnScheduleText(original,plan,gross,credit=null){
     "원 → 확정 후 예상 "+money(after)+"원 · "+action;
 }
 
+export function returnReversalLimits(row,entries){
+  if(!["sale_return","purchase_return"].includes(row?.kind))return {};
+  const uses=linkedTradeRows(row,entries);
+  const active=uses.filter(e=>!e.reversal_id);
+  const latest=uses.map(e=>e.reversed_on).filter(Boolean).sort().at(-1);
+  const blocked=active.length?"연결된 환불·차감 초안이나 확정 전표를 먼저 정리하세요. "+
+    active.slice(0,3).map(e=>(e.state==="draft"?"초안 ":"확정 ")+e.reference).join(" · ")+
+    (active.length>3?" 외 "+(active.length-3)+"건":""):"";
+  return {latest,blocked};
+}
+
 export function returnReversalSchedule(original,plan,row,entries){
   if(!original?.id||original.reversal_id||original.remaining<0||original.gross==null||
       original.remaining==null||!["purchase","sale"].includes(original.kind)||
       row.kind!==original.kind+"_return"||row.target_id!==original.id||
       row.party_id!==original.party_id||row.state!=="posted"||row.reversal_id)return "";
-  const uses=row.id?linkedTradeRows(row,entries):[];
-  if(uses.some(e=>!e.reversal_id))
-    return "연결된 환불·차감 초안이나 확정 전표를 먼저 정리하세요. 반품 취소 후 잔액은 그때 확인할 수 있습니다.";
-  const latest=uses.map(e=>e.reversed_on).filter(Boolean).sort().at(-1);
+  const {latest,blocked}=returnReversalLimits(row,entries);
+  if(blocked)return blocked;
   const dateHint=latest?" · 연결된 환불·차감의 마지막 취소일("+latest+")부터 반품을 취소할 수 있습니다.":"";
   const restored=BigInt(row.gross)-BigInt(row.credit_amount||0);
   if(restored<0n||row.credit_amount<0)return "";
@@ -8009,13 +8018,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const periodHint=form.querySelector("[data-closed-period]");
     if(!periodHint)return null;
     const f=form.elements;
-    if(reversal)f.date.min=reversal.trade_date;
+    const {latest,blocked}=returnReversalLimits(reversal,db.finance.entries);
+    const linkedDate=latest>reversal?.trade_date;
+    if(reversal)f.date.min=linkedDate?latest:reversal.trade_date;
     const reviewPeriod=periodHint.querySelector("button");
     const updatePeriod=()=>{
-      const {warning,period}=tradeDateReview(db.finance.closedPeriods,
+      const review=tradeDateReview(db.finance.closedPeriods,
         reversal?.party_id??payload.party??f.party?.value,reversal?.kind??f.kind?.value,
         f.date.value,f.date.min,!!reversal);
-      f.date.setCustomValidity(period?warning:"");
+      const {period}=review;
+      const warning=linkedDate&&f.date.validity.rangeUnderflow?
+        "연결된 환불·차감의 마지막 취소일 "+latest+" 당일 또는 이후로 선택하세요.":review.warning;
+      f.date.setCustomValidity(blocked||(period?warning:""));
       periodHint.hidden=!warning;
       reviewPeriod.hidden=!period;
       const message=periodHint.querySelector("span");

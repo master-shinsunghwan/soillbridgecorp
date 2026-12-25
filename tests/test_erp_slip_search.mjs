@@ -1094,9 +1094,11 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   assert.match(preview({credit_amount:3300}),/취소 후 예상 0원/);
   assert.equal(preview({credit_amount:3400}),"");
   for(const kind of ["sale_credit","sale_refund"]){
-    const use={id:"u",credit_source_id:"r",party_id:"p",state:"posted",kind};
-    assert.match(preview({},[use]),/먼저 정리/);
-    assert.match(preview({},[{...use,state:"draft"}]),/먼저 정리/);
+    const use={id:"u",reference:"RF-01",credit_source_id:"r",party_id:"p",state:"posted",kind};
+    assert.match(preview({},[use]),/먼저 정리.*확정 RF-01/);
+    assert.match(preview({},[{...use,state:"draft"}]),/먼저 정리.*초안 RF-01/);
+    assert.match(preview({},[{...use,state:"discarded"}]),/예상 2,200원/);
+    assert.match(preview({},[{...use,credit_source_id:"other"}]),/예상 2,200원/);
     assert.match(preview({},[{...use,reversal_id:"rev"}]),/예상 2,200원/);
     assert.match(preview({},[{...use,reversal_id:"rev",reversed_on:"2026-12-24"},
       {...use,id:"v",reversal_id:"other",reversed_on:"2026-12-21"}]),/마지막 취소일\(2026-12-24\)/);
