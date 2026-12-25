@@ -2138,6 +2138,7 @@ def read(db):
     terms = db.execute("""SELECT DISTINCT ON (party_id,side) * FROM erp.payment_terms
                           ORDER BY party_id,side,revision DESC""").fetchall()
     plans = db.execute("""SELECT DISTINCT ON (entry_id) entry_id,revision,planned_on,amount,remaining,pending
+                          ,CASE WHEN amount>0 THEN note END AS note
                           FROM erp.collection_plan ORDER BY entry_id,revision DESC""").fetchall()
     closed = db.execute('''SELECT party, side, first_day AS "start", last_day AS "end" FROM ('''
                         + ACTIVE_CLOSINGS + ") AS periods").fetchall()

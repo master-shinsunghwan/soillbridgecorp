@@ -1,3 +1,4 @@
+import {comparePlans} from "../static/erp/receivables.js";
 import assert from "node:assert/strict";
 import {dueBand,filterSchedule,grouped,schedule,summarize,planAmountReview} from "../static/erp/receivables.js";
 {
@@ -23,6 +24,17 @@ const plans=[{entry_id:"s",remaining:1000,pending:200,planned_on:"2024-02-29",am
   {entry_id:"p",remaining:700,pending:0,planned_on:"2024-03-01",amount:300}];
 const db={asOf:"2024-03-01",finance:{entries,terms,plans}};
 const trades=schedule(db),total=summarize(trades);
+{
+  const first={...sale,plan:{amount:80,note:"잔금 Abc",planned_on:"2024-03-01"}};
+  const later={...sale,party:"가람",status:"check",plan:{planned_on:"2024-04-01"}};
+  const removed={...sale,plan:{amount:0,note:"잔금 ABC"}};
+  assert.deepEqual(filterSchedule([first,later,removed],{query:"abc"}),[first]);
+  assert.ok(comparePlans(first,later,"")>0);
+  assert.ok(comparePlans(first,later,"date")<0);
+  assert.ok(comparePlans(first,later,"party")>0);
+  assert.ok(comparePlans(first,removed,"date")<0);
+  console.log("PASS active plan notes, date, party and review ordering");
+}
 assert.equal(trades.length,3);
 assert.equal(total.sale.total,1300n);
 assert.equal(total.sale.late,1000n);

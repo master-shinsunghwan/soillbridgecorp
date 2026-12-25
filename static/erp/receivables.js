@@ -39,7 +39,17 @@ export function filterSchedule(trades,{side="",age=0,due="",plan="",query=""}={}
   return trades.filter(r=>(!side||r.kind===side)&&(!Number(age)||r.age>=Number(age))&&
     (!due||(due==="alert"?r.gap!==null&&r.gap<=7:due==="late"?r.state==="late":r.band===due))&&
     (!plan||(plan==="active"?r.promised>0n:r.status===plan))&&
-    (!q||[r.reference,r.party,r.party_code,r.balju_order,r.balju_line].some(v=>v?.toUpperCase().includes(q))));
+    (!q||[r.reference,r.party,r.party_code,r.balju_order,r.balju_line,r.plan?.amount?r.plan.note:null]
+      .some(v=>v?.toUpperCase().includes(q))));
+}
+
+export function comparePlans(a,b,sort){
+  if(sort==="party"){
+    const party=a.party.localeCompare(b.party,"ko")||a.party_code.localeCompare(b.party_code,"ko");
+    if(party)return party;
+  }
+  const key=r=>!sort&&r.status==="check"?"0000":r.plan?.planned_on||"9999";
+  return key(a).localeCompare(key(b));
 }
 
 export function summarize(trades){
@@ -213,9 +223,10 @@ export function outstanding(getDb,focus,api,refresh,alerts=false){
   const dialog=$("openDialog"),q=$("openSearch"),sideFilter=$("openSide"),age=$("openAge"),
     due=$("openDue"),plan=$("openPlan"),rows=$("openRows"),back=$("openBack"),msg=$("openMessage");
   const tabs=[...$("openNav").querySelectorAll("button")];
+  const sort=$("openSort");
   let view="trade",scope=null,trades=schedule(getDb()),busy=false;
   function reset(){
-    q.value=sideFilter.value=due.value=plan.value="";age.value="0";scope=null;
+    q.value=sideFilter.value=due.value=plan.value=sort.value="";age.value="0";scope=null;
   }
   function draw(){
     const db=getDb();
@@ -224,6 +235,7 @@ export function outstanding(getDb,focus,api,refresh,alerts=false){
     const filtered=filterSchedule(base,{due:due.value});
     const totals=summarize(filtered),{sale,purchase}=summarize(base);
     rows.dataset.view=view;
+    sort.hidden=view!=="plan";
     const total=$("openTotal");
     total.replaceChildren();
     node(total,"span",db.asOf.slice(0,10)+" 기준　"+filtered.length+"건");
@@ -278,13 +290,13 @@ export function outstanding(getDb,focus,api,refresh,alerts=false){
     const planning=view==="plan";
     const append=grid(rows,planning?["거래처 · 전표","구분","약정 결제일","미결 잔액","예정일","예정 금액","처리 상태","일정 관리"]:
       ["거래일","약정 결제일","거래처","구분","미결 잔액","초안","배정 가능","원전표"]);
-    const order=r=>planning?(r.status==="check"?"0000":r.plan?.planned_on||"9999"):(r.due||"9999");
-    filtered.sort((a,b)=>order(a).localeCompare(order(b)));
+    filtered.sort((a,b)=>planning?comparePlans(a,b,sort.value):(a.due||"9999").localeCompare(b.due||"9999"));
     for(const r of filtered){
       const balance=fmt(r.remaining);
       if(planning){
         const cells=append([[r.party,r.party_code+" · "+r.reference],side(r),[dateLabel(r.due),r.note],
-          balance,r.plan?.planned_on||"—",r.plan?.amount?fmt(r.plan.amount):"—",statusLabel[r.status],""]);
+          balance,r.plan?.planned_on||"—",r.plan?.amount?fmt(r.plan.amount):"—",
+          [statusLabel[r.status],r.plan?.amount?r.plan.note:""],""]);
         if(["check","missed"].includes(r.status))cells[6].className="low";
         const write=db.permissions.includes("erp_finance_write");
         node(cells[7],"button",write&&(r.free>0n||r.plan?.amount)?"일정 관리":"이력 보기").onclick=()=>planEditor(db,r,api,reload);
@@ -311,7 +323,7 @@ export function outstanding(getDb,focus,api,refresh,alerts=false){
   for(const tab of tabs)tab.onclick=()=>{scope=null;view=tab.dataset.openView;draw();};
   back.onclick=()=>{view=scope.view;scope=null;draw();};
   $("openReset").onclick=()=>{reset();draw();};
-  q.oninput=sideFilter.onchange=age.onchange=due.onchange=plan.onchange=draw;
+  q.oninput=sideFilter.onchange=age.onchange=due.onchange=plan.onchange=sort.onchange=draw;
   $("openRefresh").onclick=()=>reload();
   $("openClose").onclick=()=>dialog.close();
   dialog.oncancel=e=>{if(busy)e.preventDefault();};
@@ -319,7 +331,7 @@ export function outstanding(getDb,focus,api,refresh,alerts=false){
     reset();
     for(const id of ["openSummary","openRows","openTotal","openMessage","openBack","openNote"])$(id).replaceChildren();
     tabs.forEach(t=>t.onclick=null);
-    q.oninput=sideFilter.onchange=age.onchange=due.onchange=plan.onchange=back.onclick=null;
+    q.oninput=sideFilter.onchange=age.onchange=due.onchange=plan.onchange=sort.onchange=back.onclick=null;
     $("openRefresh").onclick=$("openReset").onclick=dialog.onclose=dialog.oncancel=null;
   };
   draw();dialog.showModal();

@@ -188,7 +188,8 @@
 <button data-open-view="date">결제일별</button><button data-open-view="plan">수금·지급 일정</button>
 </div>
 <div class="period">
-<input type="search" id="openSearch" aria-label="미결 전표 검색" placeholder="거래처 · 전표번호 · 주문번호">
+<input type="search" id="openSearch" aria-label="미결 전표 검색" placeholder="거래처 · 전표번호 · 주문번호 · 예정사항">
+<select id="openSort" aria-label="일정 정렬" hidden><option value="">재확인 우선</option><option value="date">예정일자순</option><option value="party">거래처별</option></select>
 <select id="openSide" aria-label="미결 구분"><option value="">전체 구분</option><option value="sale">미수</option><option value="purchase">미지급</option></select>
 <select id="openAge" aria-label="거래일 경과 일수"><option value="0">모든 거래일</option><option value="30">거래 후 30일 이상</option><option value="60">거래 후 60일 이상</option><option value="90">거래 후 90일 이상</option></select>
 <select id="openDue" aria-label="결제 일정"><option value="">모든 결제일</option><option value="alert">기한 경과·오늘·7일 이내</option><option value="late">기한 경과 전체</option><option value="late1">연체 1~30일</option><option value="late2">연체 31~60일</option><option value="late3">연체 61~90일</option><option value="late4">연체 91일 이상</option><option value="today">오늘 결제</option><option value="soon">1~7일 이내</option><option value="month">8~30일 이내</option><option value="later">31일 이후</option><option value="unset">미설정</option></select>
