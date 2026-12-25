@@ -1493,7 +1493,14 @@ import {originalNotes} from "../static/erp/ledger.js";
   assert.doesNotMatch(originalNotes({slip_note:"전표만"}),/품목 비고/);
   console.log("PASS original internal notes are escaped read-only text outside form submission");
 }
-import {slipHeaderOrder} from "../static/erp/desktop.js";
+import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
+{
+  for(const key of ["first","last","party","partyDesc","type","typeDesc","price","priceAsc","quantity","quantityAsc","note","noteDesc"])
+    assert.equal(itemHistoryOrder(key),key);
+  for(const bad of [null,"unknown","__proto__","price ",["price"],{order:"note"}])
+    assert.equal(itemHistoryOrder(bad),"last");
+  console.log("PASS item history remembers only known order keys");
+}
 {
   for(const [title,asc,desc] of [["날짜","first","last"],["장부명 · 코드","party","partyDesc"],
     ["구분","type","typeDesc"],["수량","quantityAsc","quantity"],["단가","priceAsc","price"],["참고사항 · 내부용","note","noteDesc"]]){

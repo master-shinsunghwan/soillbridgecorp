@@ -1164,6 +1164,11 @@ const slipOrders=new Map([
   ["단가",["priceAsc","price"]],["참고사항 · 내부용",["note","noteDesc"]]
 ]);
 
+export function itemHistoryOrder(value){
+  for(const pair of slipOrders.values())if(pair.includes(value))return value;
+  return "last";
+}
+
 export function slipHeaderOrder(title,order){
   const choices=slipOrders.get(title);
   if(!choices)return null;
@@ -1281,6 +1286,22 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     fields.limit.required=manual;
   };
   const itemKey="erp.slipSearch.item."+db.actor;
+  const orderKey="erp.slipSearch.historyOrder."+db.actor;
+  const itemHistory=!!code&&!moves;
+  let itemOrder="last",generalOrder=fields.order.value;
+  if(db.actor&&(tabbed||itemHistory)){
+    try{itemOrder=itemHistoryOrder(localStorage.getItem(orderKey));}catch{}
+  }
+  if(itemHistory)fields.order.value=itemOrder;
+  function saveHistoryOrder(reset=false){
+    if(!itemHistory&&mode!=="item")return;
+    itemOrder=itemHistoryOrder(fields.order.value);
+    if(!db.actor)return;
+    try{
+      if(reset)localStorage.removeItem(orderKey);
+      else localStorage.setItem(orderKey,itemOrder);
+    }catch{}
+  }
   let savedItem=itemSearchOptions(view.itemSearch);
   if(tabbed&&db.actor){
     try{
@@ -1324,7 +1345,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   function setMode(next){
     if((mode==="item")!==(next==="item")){
       if(mode==="item")itemControls=readControls();
-      else generalControls=readControls();
+      else{
+        generalControls=readControls();
+        generalOrder=fields.order.value;
+      }
+      fields.order.value=next==="item"?itemOrder:generalOrder;
       const options=next==="item"?itemControls:generalControls;
       fields.count.value=options.count;
       fields.limit.value=options.limit;
@@ -1429,6 +1454,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   form.onchange=e=>{
     const field=e.target;
     if(field===fields.count)limitMode();
+    if(field===fields.order)saveHistoryOrder();
     if(mode==="item"&&[fields.count,fields.limit,fields.direction,fields.remember].includes(field))saveItemOptions();
     if([fields.count,fields.limit,fields.direction,fields.remember,fields.order].includes(field))draw();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
@@ -1442,6 +1468,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   };
   form.onreset=()=>setTimeout(()=>{
     limitMode();
+    saveHistoryOrder(true);
     if(mode==="item")saveItemOptions();
     draw();
   },0);
@@ -1463,6 +1490,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       const entry=selected&&shown[Number(selected.dataset.hit)];
       const left=out.scrollLeft;
       fields.order.value=sort.dataset.slipSort;
+      saveHistoryOrder();
       draw();
       const index=shown.indexOf(entry);
       if(index>=0)highlight(out.querySelector(`[data-hit="${index}"]`));
