@@ -953,6 +953,7 @@ function internalSlipNotes(row){
 }
 
 export function findSlips(index,query){
+  const order=query.baljuOrder?.trim(),line=query.baljuLine?.trim();
   const limits=slipBounds(query.amount,query.percent);
   if(limits.error)return [];
   const clean=s=>String(s??"").trim().toLowerCase();
@@ -965,6 +966,7 @@ export function findSlips(index,query){
     return labels.some(c=>(!categoryKind||categoryKind===c.kind)&&has(c.name,category));
   }
   const rows=index.filter(r=>
+    (!order||r.balju_order===order)&&(!line||r.balju_line===line)&&
     (!query.voucherParty||(r.party_id===query.voucherParty.id&&
       (r.kind===query.voucherParty.side||r.kind===query.voucherParty.side+"_return")))&&
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
@@ -1273,6 +1275,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
         <option value="current">현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
       ${field("book","장부·거래처")}${field("ref","전표번호")}
+      ${tabbed&&index.some(r=>r.balju_order||r.balju_line)?
+        field("baljuOrder","발주모아 주문번호","search",'placeholder="전체 번호 일치" autocomplete="off"')+
+        field("baljuLine","발주모아 주문행","search",'placeholder="고유번호 전체 일치" autocomplete="off"'):""}
       ${field("memo","적요검색어")}${field("account","계정과목")}
       ${field("internalNote","내부 비고","search",'placeholder="품목 비고 · 전표 참고사항" autocomplete="off"')}
       ${field("category","적요범주명","search",'maxlength="40" placeholder="등록 당시 범주명"')}
@@ -4004,7 +4009,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   area.innerHTML=`<div class="journalBar"><strong><button id="dayPick" aria-haspopup="dialog" aria-keyshortcuts="F11" title="자료일자 찾기 (F11)">${["오늘 거래내역","일일 거래내역","기간 거래내역"][v.period]} ▾</button></strong>
     <input type="date" aria-label="시작일" id="dayFrom" value="${esc(v.from)}"><input type="date" aria-label="종료일" id="dayTo" value="${esc(v.to)}">
     <button id="dayAll">전체 기간</button><button id="dayToday">오늘</button><button id="dayReload">조회</button>
-    <input type="search" id="daySearch" placeholder="거래·내부 비고 검색 (/)" aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
+    <input type="search" id="daySearch" placeholder="거래·비고·주문행 검색 (/)" title="발주모아 주문번호와 주문행 고유번호도 검색합니다." aria-label="거래 검색" aria-keyshortcuts="/" value="${esc(v.query)}">
     <button type="button" id="dayFindBook" aria-haspopup="dialog" aria-keyshortcuts="F12" title="거래처·입출금 장부 통합 찾기 (F12)">장부 찾기</button>
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?`<div id="dayEntry" role="group" aria-label="거래 입력">
@@ -4306,7 +4311,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(!matchesColumns(cells,v.filters))return false;
       if(!q)return true;
       const includes=s=>String(s||"").toLowerCase().includes(q);
-      const hit=matchingSlipLine(r,v.id,e=>[e.reference,e.memo,e.item_note,e.slip_note,priorityText(e),proofText(e),e.target,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
+      const hit=matchingSlipLine(r,v.id,e=>[e.reference,e.memo,e.item_note,e.slip_note,priorityText(e),proofText(e),e.target,
+        e.balju_order,e.balju_line,products.get(e.sku_id)?.name,products.get(e.sku_id)?.code].some(includes));
       if(hit)hits.set(r,hit.id);
       return !!hit||cells.some(includes);
     }),v.order);

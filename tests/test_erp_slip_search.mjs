@@ -2541,6 +2541,17 @@ import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/deskto
   console.log("PASS ledger print category selection, identity across renames, distinct names and no double counts");
 }
 {
+  const entries=[{balju_order:"O1",balju_line:"UID-01",code:"A",item_note:"메모"},
+    {balju_order:"O1",balju_line:"UID-010",code:"B"},{balju_order:"O2",balju_line:"UID-02"},
+    {memo:"O1 UID-01"}];
+  const query={baljuOrder:" O1 ",baljuLine:"UID-01 "};
+  assert.deepEqual(findSlips(entries,{...query,code:"A",internalNote:"메모"}),[entries[0]]);
+  assert.deepEqual(findSlips(entries,{...query,code:"B"}),[]);
+  assert.deepEqual(findSlips(entries,{...query,baljuLine:"UID-02"}),[]);
+  assert.deepEqual(findSlips(entries,{...query,baljuLine:"uid-01"}),[]);
+  console.log("PASS exact Balju order and UID must match the same slip line");
+}
+{
   const shared=["sale","sale_return","purchase","purchase_return"].map(kind=>({kind,party:"동명",party_id:"A"}));
   const rows=[...shared,{...shared[0],party_id:"AB"}];
   for(const side of ["sale","purchase"]){
