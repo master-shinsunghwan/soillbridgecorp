@@ -3860,6 +3860,7 @@ function balancePreview(db,records,cashView,view,api){
           <label>라벨 종류<input name="paperName" maxlength="40" autocomplete="off" placeholder="규격 이름"></label>
           <button type="button" data-save-paper>규격 저장</button><button type="button" data-remove-paper>삭제</button></div>
         <small role="status"></small></details>
+      <label hidden>명단 연락처<select name="directoryTel" disabled><option value="">표시 안 함</option><option value="yes">전화·팩스번호 출력</option></select></label>
       <button hidden type="button" data-print-addresses></button>
       <button hidden type="button" data-directory>명단으로 돌아가기</button>`}
     <div><button type="button" data-close>닫기</button><button class="primary" type="submit">인쇄</button></div>
@@ -3871,6 +3872,26 @@ function balancePreview(db,records,cashView,view,api){
   const paperFields=form.querySelector(".paperFields"),paperStyle=document.createElement("style");
   if(!cashView)modal.append(paperStyle);
   let directoryRows=[],batch=null,selection=null,addresses=null;
+  let phoneRequest=null;
+  function resetDirectoryPhones(){
+    phoneRequest=null;
+    if(!cashView)f.directoryTel.value="";
+  }
+  async function loadDirectoryPhones(){
+    const targets=new Map(directoryRows.map(p=>[p.id,p.code]));
+    const request=phoneRequest={targets};
+    const active=()=>modal.open&&phoneRequest===request;
+    draw();
+    try{
+      const contacts=await ledgerPrintPhones(targets,db.actor,api,active);
+      if(!active())return;
+      request.contacts=contacts;
+    }catch{
+      if(!active())return;
+      request.failed=true;
+    }
+    draw();
+  }
   const picks=printBookPicker(form,new Map(choices),draw,true,cashView);
   if(picks)form.insertBefore(picks.menu,print.parentElement);
   if(!cashView){
@@ -3970,6 +3991,8 @@ function balancePreview(db,records,cashView,view,api){
   function draw(){
     const directory=f.mode.value==="directory";
     const labelMode=f.mode.value==="labels",wide=labelMode&&f.labelDirection.value==="landscape";
+    if(!directory)resetDirectoryPhones();
+    if(!cashView)f.directoryTel.parentElement.hidden=f.directoryTel.disabled=!directory;
     if(picks)picks.menu.hidden=labelMode||!!f.scope.value;
     const envelope=labelMode&&f.labelDirection.value==="envelope";
     const custom=envelope||labelMode&&f.labelDirection.value==="custom";
@@ -4004,6 +4027,19 @@ function balancePreview(db,records,cashView,view,api){
     if(directory){
       launch.disabled=!directoryRows.length;
       launch.textContent=`명단 ${directoryRows.length}곳 주소 라벨`;
+      f.directoryTel.disabled=!directoryRows.length;
+      if(phoneRequest&&(phoneRequest.targets.size!==directoryRows.length||
+          directoryRows.some(p=>phoneRequest.targets.get(p.id)!==p.code)))resetDirectoryPhones();
+      if(phoneRequest){
+        const {contacts,failed}=phoneRequest;
+        if(!contacts){
+          launch.disabled=true;
+          body.textContent=failed?"연락처를 확인하지 못했습니다. 표시 안 함을 선택하거나 다시 조회하세요.":"선택한 거래처 전화·팩스번호 조회 중";
+          return;
+        }
+        columns.push("전화·팩스번호");
+        rows.forEach((row,i)=>row.push(contacts.get(directoryRows[i].id)||"—"));
+      }
     }
     const note=directory?"현재 등록된 거래처":f.day.value+"까지 확정된 전체 거래 기준 · 원 · 전표 검색 조건 제외"+
       (cashView?" · 개설 전 장부 제외":"");
@@ -4018,7 +4054,14 @@ function balancePreview(db,records,cashView,view,api){
       <tbody>${rows.map(row=>reportRow(row,columns)).join("")}</tbody>${sum}</table></div>`);
     print.disabled=false;
   }
-  form.oninput=e=>{if(!e.target.closest(".paperPresets,.ledgerParties"))draw();};
+  form.oninput=e=>{
+    if(e.target.closest(".paperPresets,.ledgerParties"))return;
+    if(e.target===f.directoryTel){
+      if(f.mode.value==="directory"&&directoryRows.length&&e.target.value==="yes")return loadDirectoryPhones();
+      resetDirectoryPhones();
+    }
+    draw();
+  };
   f.query.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)e.preventDefault();};
   form.onsubmit=e=>{e.preventDefault();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
