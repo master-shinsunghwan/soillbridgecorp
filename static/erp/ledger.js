@@ -1,5 +1,5 @@
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility} from "./desktop.js";
+import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
@@ -6427,6 +6427,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const register=!isCash()&&privateSlipAction(db,r,api,refresh);
     if(register)actions+='<button type="button" data-private-slip aria-haspopup="dialog">전용품목 등록</button>';
     const otherBook=navigate&&r.party_id&&r.book_id&&(isCash()?"ledger":"cash");
+    const target=navigate&&tradeTarget(r,entries,all);
+    if(target)actions+='<button type="button" data-trade-target>'+esc(target.label)+'</button>';
     if(otherBook)actions+='<button type="button" data-other-book>'+(isCash()?"거래처원장":"입출금 장부")+'</button>';
     if(r.memo?.length>=18)actions+=btn("viewMemo","적요 보기");
     actions+=btn("history","전표 이력");
@@ -6446,6 +6448,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       <div class="buttons">${actions}</div>`;
     if(register)out.querySelector("[data-private-slip]").onclick=register;
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
+    if(target)out.querySelector("[data-trade-target]").onclick=()=>navigate("ledger","entry",target.id,1);
     // Keep the current filters for both a grouped voucher and its visible detail rows.
     // Match the activity direction too, since a reversal shares the original entry ID.
     const visibleIndex=id=>visibleLines.get(lineKey(id,r.factor))??-1;

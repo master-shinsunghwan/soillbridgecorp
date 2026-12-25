@@ -111,7 +111,25 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
-import {plannedTrade,selectedReturn} from "../static/erp/desktop.js";
+import {plannedTrade,selectedReturn,tradeTarget} from "../static/erp/desktop.js";
+{
+  const parent={id:"s",party_id:"P",kind:"sale",state:"posted",reference:"S-02"};
+  const rows=[{id:"s",factor:1}];
+  const resolve=(kind,changes={},activity=rows)=>tradeTarget({kind,target_id:"s",party_id:"P",factor:-1},
+    new Map([["s",{...parent,...changes}]]),activity);
+  assert.deepEqual(resolve("receipt"),{id:"s",label:"원매출 · S-02"});
+  assert.equal(resolve("sale_return",{reversal_id:"rev"}).label,"원매출 · S-02 (취소)");
+  assert.equal(resolve("sale_credit").label,"차감 대상 · S-02");
+  for(const kind of ["payment","purchase_return","purchase_credit"]){
+    assert.equal(resolve(kind),undefined);
+    assert.equal(resolve(kind,{kind:"purchase"}).id,"s");
+  }
+  for(const change of [{party_id:"P2"},{id:"another"},{state:"draft"}])
+    assert.equal(resolve("receipt",change),undefined);
+  assert.equal(resolve("income"),undefined);
+  assert.equal(resolve("receipt",{},[{id:"s",factor:-1}]),undefined);
+  console.log("PASS trade navigation respects original allocation, direction and party");
+}
 {
   const sale={id:"s",party_id:"p",kind:"sale",quantity:5,state:"posted",factor:1};
   const ret={target_id:"s",kind:"sale_return",state:"draft",quantity:2};

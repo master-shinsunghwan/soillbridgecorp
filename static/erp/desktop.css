@@ -68,6 +68,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #dayRowMenu fieldset{grid-template-columns:repeat(3,minmax(0,1fr));padding-top:5px}
 #dayRowMenu legend{color:var(--green);font-size:13px;font-weight:600;padding:0}
 #dayRowMenu button{min-width:0;white-space:normal;padding:6px 3px;min-height:33px}
+#dayTradeTarget,#finDetail [data-trade-target],#dayRowMenu button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #dayRowMenu fieldset button{background:var(--selected);color:var(--green)}
 #dayRowMenu button:is(:focus-visible,:hover){background:var(--leaf);color:white}
 #dayRowMenu .buttons{padding:6px 12px;justify-content:flex-end;position:sticky;bottom:0}
