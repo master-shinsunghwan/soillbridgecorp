@@ -6888,7 +6888,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       <button type="button" data-slip-find>전표 검색</button>
       ${canWrite()?btn("quickTrade","빠른전표입력"):""}
       <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("register","명세서 대장")+btn("documents","명세서·안내장")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
-        (isCash()?"":btn("terms","결제일 설정"))+btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
+        (isCash()?(books.length?btn("expense","출금")+btn("income","입금"):""):btn("terms","결제일 설정"))+
+        btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
       </div>
       <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
         <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
@@ -8774,6 +8775,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }
       }
       if(view.journalEntry&&!copying&&!quickDay&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
+      else if(regular&&op==="add")$("moneyTitle").textContent="수기 거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
         const label=field.value?field.selectedOptions[0].text:form.elements.costType?"거래처를 선택하면 품목과 금액을 입력할 수 있습니다.":"";
