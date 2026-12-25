@@ -681,6 +681,12 @@ export function settlementBalancePreview(row,target,op){
     (op==="post"?"확정":"취소")+" 후 예상 "+money(next)+"원";
 }
 
+function settlementBalanceLine(row,entries,op){
+  if(!["post","reverse"].includes(op)||!["receipt","payment"].includes(row.kind))return "";
+  const text=settlementBalancePreview(row,entries.get(row.target_id),op);
+  return `<div class="priceNote" data-allocation-balance>${esc(text||"원전표 잔액 확인 필요")}</div>`;
+}
+
 export function settlementBasis(row,entries){
   return settlementBreakdown(row,entries).text;
 }
@@ -7485,7 +7491,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       <div class="manualReview">${group.map(e=>`<section>
         <strong>${esc(e.target)} · ${esc(products.get(entries.get(e.target_id)?.sku_id)||entries.get(e.target_id)?.memo)}</strong>
         <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
-        ${op==="discard"?"":`<div class="priceNote" data-allocation-balance>${esc(settlementBalancePreview(e,entries.get(e.target_id),op)||"원전표 잔액 확인 필요")}</div>`}
+        ${settlementBalanceLine(e,entries,op)}
       </section>`).join("")}</div>
       <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
       ${op==="reverse"?reversalFields(db.finance,group,payload):""}
@@ -7829,8 +7835,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         payload.group=r.receipt_group;
         const parts=db.finance.entries.filter(e=>e.receipt_group===r.receipt_group);
         html+='<p class="baljuWarning">일괄 수금 '+parts.length+"건, 총 "+money(parts.reduce((n,e)=>n+BigInt(e.gross),0n))+
-          "원 전체를 함께 처리합니다.</p><p>"+parts.map(e=>esc(e.target)+"　"+money(e.gross)+"원 "+reviewHistoryLink(e)).join("<br>")+"</p>";
-      }else if(["post","reverse","discard"].includes(op))html+=reviewHistoryLink(r);
+          "원 전체를 함께 처리합니다.</p>"+parts.map(e=>`<section>${esc(e.target)}　${money(e.gross)}원
+            ${reviewHistoryLink(e)}${settlementBalanceLine(e,entries,op)}</section>`).join("");
+      }else if(["post","reverse","discard"].includes(op)){
+        if(!r.bank_ref&&r.target&&["receipt","payment"].includes(r.kind))html+="<p>원전표　"+esc(r.target)+"</p>";
+        html+=settlementBalanceLine(r,entries,op)+reviewHistoryLink(r);
+      }
       if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+
         "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
       if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>";
