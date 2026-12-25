@@ -964,7 +964,22 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   console.log("PASS closed manual trade suggests today only for the same party and side when today is open");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact} from "../static/erp/ledger.js";
+import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnScheduleText} from "../static/erp/ledger.js";
+{
+  const sale={kind:"sale",remaining:3300,id:"s"};
+  const plan={entry_id:"s",amount:2200,planned_on:"2026-12-26"};
+  assert.match(returnScheduleText(sale,plan,2200n),/수금 예정.*확정 후 예상 1,100원.*1,100원 큽니다/);
+  assert.match(returnScheduleText({...sale,kind:"purchase"},plan,1100),/지급 예정.*예상 2,200원 · 확정 후 일정을 재확인/);
+  assert.match(returnScheduleText(sale,plan,4500),/예상 0원.*제외/);
+  assert.match(returnScheduleText(sale,plan,4500,1200),/예상 0원.*제외/);
+  assert.match(returnScheduleText(sale,plan,4500,0),/감액이 맞지 않습니다/);
+  assert.match(returnScheduleText(sale,plan,4500,1300),/감액이 맞지 않습니다/);
+  for(const override of [{id:"other"},{remaining:0},{reversal_id:"x"},{kind:"receipt"}])
+    assert.equal(returnScheduleText({...sale,...override},plan,100),"");
+  assert.equal(returnScheduleText(sale,null,100),"");
+  assert.equal(returnScheduleText(sale,{...plan,amount:0},100),"");
+  console.log("PASS scheduled return preview uses only the original open balance and matching plan");
+}
 {
   const item={quantity:5,tax:7},used={quantity:2,tax:3,pending:2};
   assert.equal(returnTaxIssue(item,used,"1","2"),null);

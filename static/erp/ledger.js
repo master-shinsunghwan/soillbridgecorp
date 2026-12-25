@@ -292,6 +292,21 @@ export function returnAllocations(entries){
 
 // The user enters positive units and tax. Only the displayed effect on the
 // original purchase or sale changes sign. Never negate a stored amount.
+// The paid portion belongs to refund or carry, not the original open balance.
+export function returnScheduleText(original,plan,gross,credit=null){
+  if(!original||!plan?.amount||plan.entry_id!==original.id||original.reversal_id||
+      !["sale","purchase"].includes(original.kind)||!(original.remaining>0)||!(gross>0))return "";
+  const balance=BigInt(original.remaining),after=gross>=balance?0n:balance-BigInt(gross);
+  const label=original.kind==="sale"?"수금":"지급";
+  if(credit!=null&&BigInt(gross)-BigInt(credit)!==balance-after)
+    return "원전표 미결 잔액과 반품 초안의 감액이 맞지 않습니다. "+label+" 예정과 결제분 처리를 다시 확인하세요.";
+  const action=after===0n?"미결이 없어 진행 일정에서 제외됩니다.":
+    (BigInt(plan.amount)>after?"예정액이 예상 잔액보다 "+money(BigInt(plan.amount)-after)+"원 큽니다. ":"")+
+    "확정 후 일정을 재확인하세요.";
+  return "기존 "+label+" 예정 "+plan.planned_on+" · "+money(plan.amount)+"원 · 미결 "+money(balance)+
+    "원 → 확정 후 예상 "+money(after)+"원 · "+action;
+}
+
 export function returnImpact(kind,gross,tax,undo=false,quantity,unit=""){
   if(kind!=="sale_return"&&kind!=="purchase_return")return null;
   const side=kind==="sale_return"?"매출":"매입";
@@ -7921,7 +7936,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         '<div class="proofChoice"><label class="priceCheck"><input type="checkbox" name="noProof" aria-describedby="proofHint">증빙없음</label>'+
         '<small id="proofHint" aria-live="polite"></small></div>';
       if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label></div>';
-      if(op==="credit")html+='<div id="returnChoice" hidden><p id="creditInfo" role="status"></p>'+
+      if(op==="credit")html+='<p id="returnSchedule" class="baljuWarning" role="status" hidden></p><div id="returnChoice" hidden><p id="creditInfo" role="status"></p>'+
         select("returnMode","결제분 처리",[["refund",r.kind==="sale"?"환불 · 출금 예정":"환불 · 입금 예정"],["carry","다음 거래 차감"]],"")+
         '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
       if(allowStock)html+='<label>확정 시 재고<select name="manualStock" aria-describedby="stockHint"></select></label><p id="stockHint" class="stockPreview" role="status"></p>';
@@ -7971,6 +7986,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         ${impact?`<div class="totalCheck"><strong>${impact.total}</strong><small>${esc(impact.detail)}</small></div>`:
           `<p>합계 ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`}`;
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
+      if(impact&&op==="post"){
+        const notice=returnScheduleText(entries.get(r.target_id),db.finance.plans?.find(p=>p.entry_id===r.target_id),r.gross,r.credit_amount||0);
+        if(notice)html+='<p class="baljuWarning" data-return-schedule>'+esc(notice)+'</p>';
+      }
       if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · 입출금 별도 처리</p>";
       if(r.credit_source_id)html+="<p>반품 전표 "+esc(entries.get(r.credit_source_id)?.reference)+
         (r.target?" · 차감 전표 "+esc(r.target):" · 입출금 기록만 처리하며 이체하지 않습니다.")+"</p>";
@@ -8610,6 +8629,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           number("qty"),db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
         $("gross").textContent=impact?.total||issue?.message||warning;
         panel.querySelector("small").textContent=impact?.detail||"";
+        const notice=$("returnSchedule");
+        notice.textContent=valid?returnScheduleText(r,db.finance.plans?.find(p=>p.entry_id===r.id),gross):"";
+        notice.hidden=!notice.textContent;
         const extra=gross-BigInt(r.remaining);
         $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
         if(valid&&extra>0n){
