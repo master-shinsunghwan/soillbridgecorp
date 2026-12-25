@@ -4455,6 +4455,19 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
     body.prepend(branch);
     f.branchTrade.disabled=!editing;
     f.branchTrade.value=info.branch_trade==null?"":info.branch_trade?"yes":"no";
+    const primary=document.createElement("label"),book=document.createElement("select");
+    primary.textContent="주결제 장부";
+    primary.title="수기 매입·매출의 결제장부 목록에 표시합니다. 결제장부는 직접 선택하세요.";
+    book.name="primaryBook";
+    book.add(new Option("미지정",""));
+    for(const b of db.finance.books)book.add(new Option(bookLabel(b),b.id));
+    if(info.primary_book&&!db.finance.books.some(b=>b.id===info.primary_book)){
+      book.add(new Option("목록 새로고침 필요",info.primary_book));
+    }
+    book.value=info.primary_book||"";
+    book.disabled=!editing;
+    primary.append(book);
+    body.prepend(primary);
     const categories=(db.finance.slipCategories||[]).filter(c=>c.kind==="memo"&&!c.retired);
     if(categories.length||info.auto_category){
       const line=document.createElement("label"),choice=document.createElement("select");
@@ -4562,6 +4575,8 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
     const contact=Object.fromEntries(contactFields.map(([key])=>[key,f[key].value.trim()]));
     const confirmBusiness=f.confirm.checked?contact.business.replaceAll("-",""):"";
     const assignment=f.grade?{grade:Number(f.grade.value)}:{};
+    assignment.primaryBook=f.primaryBook.value;
+    f.primaryBook.disabled=true;
     if(f.autoCategory){
       assignment.autoCategory=f.autoCategory.value;
       f.autoCategory.disabled=true;
@@ -4578,6 +4593,12 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
       await api({op:"party_profile",party:pick.value,actor:db.actor,request,revision:info.revision,
         contact,bookMemo:f.bookMemo.value,confirmBusiness,branchTrade,...assignment});
       const branchChanged=branchTrade!==info.branch_trade;
+      const bookChanged=assignment.primaryBook!==(info.primary_book||"");
+      if(bookChanged){
+        const choices=db.finance.partyPrimaryBooks??={};
+        if(assignment.primaryBook)choices[pick.value]=assignment.primaryBook;
+        else delete choices[pick.value];
+      }
       const categoryChanged=(assignment.autoCategory||"")!==(info.auto_category||"");
       if(categoryChanged){
         const choices=db.finance.partyAutoCategories??={};
@@ -4593,10 +4614,11 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
       if(assignment.grade&&assignment.grade!==info.grade){
         (db.finance.partyGrades??={})[pick.value]=assignment.grade;
       }
-      if(branchChanged||categoryChanged||assignment.grade&&assignment.grade!==info.grade)refresh();
+      if(bookChanged||branchChanged||categoryChanged||assignment.grade&&assignment.grade!==info.grade)refresh();
       await load("거래처 정보를 저장했습니다.");
     }catch(err){
       if(f.branchTrade)f.branchTrade.disabled=false;
+      if(f.primaryBook)f.primaryBook.disabled=false;
       if(f.autoCategory)f.autoCategory.disabled=false;
       if(f.grade)f.grade.disabled=false;
       f.bookMemo.readOnly=false;
@@ -7379,7 +7401,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const keep=previous&&previous.split("/")[0]!==method.value?"":book.value;
       previous=key;
       const available=paymentBooks(books,method.value,f.date.value);
-      book.innerHTML='<option value="">선택</option>'+opts(available.map(b=>[b.id,bookLabel(b)]),keep);
+      const primary=planning?db.finance.partyPrimaryBooks?.[f.party.value]:null;
+      book.innerHTML='<option value="">선택</option>'+opts(available.map(b=>[b.id,bookLabel(b)+(b.id===primary?" · 주결제 장부":"")]),keep);
       if(!available.length){
         const first=firstPaymentDay(books,method.value);
         hint.textContent=first?"선택 가능한 장부의 가장 이른 기초일은 "+first+"입니다. 거래일과 장부를 확인하세요.":

@@ -2643,6 +2643,29 @@ class Inventory(unittest.TestCase):
                     self.assertEqual("다온유통" in content,"다온유통" in name)
                     self.assertEqual("132,000" in content,"다온유통" in name)
 
+    def test_party_primary_book(self):
+        from workhub_ledger import party_info
+        def read(party):
+            with erp.connect() as db:
+                return party_info(db, {"party": party})
+        book, request, copied = self.book(), str(uuid4()), str(uuid4())
+        data = dict(party=self.part, revision=0, contact=read(self.part)["contact"])
+        for invalid in (self.part, str(uuid4()), True, None):
+            with self.assertRaises(erp.Invalid):
+                self.write("party_profile", **data, primaryBook=invalid)
+        self.write("party_profile", request=request, **data, primaryBook=book)
+        self.assertTrue(self.write("party_profile", request=request, **data, primaryBook=book)["duplicate"])
+        self.assertEqual(self.ledger_state()["partyPrimaryBooks"][self.part], book)
+        self.assertNotIn("primaryBook", read(self.part)["contact"])
+        self.write("copy_party", request=copied, party=self.part, revision=1, code=self.code+"C",
+                   name="복사 거래처", tradeSide="sale", withContact=True)
+        self.assertIsNone(read(copied)["primary_book"])
+        data["revision"] = 1
+        with self.assertRaisesRegex(erp.Invalid, "주결제"):
+            self.write("party_profile", **data, bookMemo="기존 화면")
+        self.write("party_profile", **data, primaryBook="")
+        self.assertNotIn(self.part, self.ledger_state()["partyPrimaryBooks"])
+
     def test_party_auto_category_by_book(self):
         from workhub_ledger import party_info
         def read(party):
