@@ -2204,7 +2204,7 @@ document.addEventListener("keydown",e=>{
       const toTree=e.key==="F5"&&e.target.closest("#dayList");
       e.preventDefault();
       if(e.repeat)return;
-      if(toTree)focusJournalTree();
+      if(toTree)focusJournalTree(db,navigate);
       else ($("dayList").querySelector("tr.selected")||$("daySearch")).focus();
       return;
     }

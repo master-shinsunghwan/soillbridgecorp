@@ -68,7 +68,7 @@ export function journalPanelStep(e,inSearch,changed){
   if(e.key==="Tab")return inSearch?(changed?"find":"list"):"search";
 }
 
-export function focusJournalTree(){
+export function focusJournalTree(db,navigate){
   const search=$("treeSearch"),initial=search.value;
   function visit(control){
     control.focus();
@@ -79,7 +79,7 @@ export function focusJournalTree(){
       e.preventDefault();
       e.stopPropagation();
       if(step==="search")visit(search);
-      else if(step==="find")$("treeFindBook").click();
+      else if(step==="find")findAcrossBooks(db,navigate,search.value.trim());
       else ($("dayList").querySelector("tr.selected")||$("daySearch")).focus();
     };
     control.addEventListener("keydown",move);
@@ -225,10 +225,10 @@ function visitBook(target,navigate,fromSlot=false){
   $("finScope")?.focus();
 }
 
-function findAcrossBooks(db,navigate,query=""){
+function findAcrossBooks(db,navigate,query="",showChoices=false){
   const targets=favoriteBooks(db);
   const options=Array.from(targets,([key,t])=>[key,t.type+" · "+t.label]);
-  findLedgerRow(options,"","books",db.actor,key=>visitBook(targets.get(key),navigate),db,null,null,{initialQuery:query});
+  findLedgerRow(options,"","books",db.actor,key=>visitBook(targets.get(key),navigate),db,null,null,{initialQuery:query,showChoices});
 }
 
 export function openBookFavorites(db,navigate){
@@ -374,7 +374,8 @@ export function tree(data,mode,v,labels,warehouses,types=[],navigate){
   const find=$("treeFindBook");
   if(find){
     find.hidden=!finance;
-    find.onclick=finance?()=>findAcrossBooks(data,navigate,search.value.trim()):null;
+    // An explicit lookup opens the list even when the filter leaves just one book.
+    find.onclick=finance?()=>findAcrossBooks(data,navigate,search.value.trim(),true):null;
   }
   search.onkeydown=finance&&navigate?e=>{
     if(e.key!=="Enter"||e.repeat||e.isComposing||e.keyCode===229)return;
@@ -2461,7 +2462,7 @@ export function itemPickerStep(e,index,count,fromGrid=false){
   return journalRowStep(e,index,count);
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",favoritesOnly=false,batchLimit=0,batchReference,stockSide}={}){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",showChoices=false,favoritesOnly=false,batchLimit=0,batchReference,stockSide}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -2906,7 +2907,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(field?.isConnected&&field.closest("dialog[open]")&&
         (document.activeElement===opener||document.activeElement===document.body))field.focus();
   };
-  if(combined&&initialQuery){
+  if(combined&&initialQuery&&!showChoices){
     const results=matchingOptions();
     if(results.length===1)return choose(results[0][0]);
   }
