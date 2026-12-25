@@ -204,7 +204,21 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {voucherSettlementStep} from "../static/erp/ledger.js";
+import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
+{
+  for(const key of ["book","target"]){
+    const fields={[key]:{}},order=["date",key,"price","reference","memo","review"];
+    for(const [i,name] of order.slice(0,-1).entries()){
+      assert.equal(returnCreditStep({key:"Enter"},name,fields),order[i+1]);
+      for(const mod of ["repeat","isComposing","ctrlKey","defaultPrevented"])assert.equal(
+        returnCreditStep({key:"Enter",[mod]:true},name,fields),undefined);
+    }
+    assert.equal(returnCreditStep({key:"Enter"},"slipNote",fields),undefined);
+  }
+  assert.equal(cashDateLimit("2026-01-02","2026-01-01","반품일").reason,"장부 기초 기준일");
+  assert.equal(cashDateLimit("2026-01-02","2026-01-02","반품일").reason,"장부 기초 기준일과 반품일");
+  console.log("PASS refund and carry keyboard review, note newline and return date limits");
+}
 {
   for(const planned of [true,false]){
     const keys=["date",...(planned?["paymentMethod"]:[]),"book","reference","memo","review"];

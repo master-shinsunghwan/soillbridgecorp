@@ -591,10 +591,10 @@ export function quickTradeDate(today,year,month,day){
   return {year,month,day,maxMonth,maxDay,date};
 }
 
-export function cashDateLimit(opening="",original=""){
+export function cashDateLimit(opening="",original="",label="원거래일"){
   if(!opening&&!original)return {min:"",reason:""};
-  if(original>opening)return {min:original,reason:"원거래일"};
-  return {min:opening,reason:opening===original?"장부 기초 기준일과 원거래일":"장부 기초 기준일"};
+  if(original>opening)return {min:original,reason:label};
+  return {min:opening,reason:opening===original?"장부 기초 기준일과 "+label:"장부 기초 기준일"};
 }
 
 // remaining already reflects every posted allocation. Explain it without
@@ -692,6 +692,15 @@ export function slipArrow(e,fields,{quick=false,selected=false}={}){
 // Keep native select keys, description lookup and the explicit save shortcuts.
 function afterPaymentBook(fields){
   if(fields.planBook?.value&&!fields.planBook.disabled&&fields.reference&&!fields.reference.disabled)return "reference";
+}
+
+export function returnCreditStep(e,name,fields){
+  if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="date")return fields.book?"book":"target";
+  if(name==="book"||name==="target")return "price";
+  if(name==="price")return "reference";
+  if(name==="reference")return "memo";
+  if(name==="memo")return "review";
 }
 
 export function voucherSettlementStep(e,name,fields){
@@ -6347,6 +6356,7 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=kinds[kind]+" 등록";
     $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
       "　처리 가능 "+money(free)+"원</p>"+field("date","처리일","date",kstDate())+
+      '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
       (refund?select("book","입출금 장부",books.map(b=>[b.id,bookLabel(b)]),""):
         select("target","후속 전표",candidates.map(t=>[t.id,t.trade_date+" · "+t.reference+" · "+money(t.free)+"원"]),""))+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
@@ -6354,18 +6364,20 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
       "<p>"+(refund?"실제 입출금 확인 후 장부를 확정하세요. 은행 이체는 실행되지 않습니다.":
         "선택한 전표의 미결 금액만 줄어듭니다. 통장 잔액과 재고는 유지됩니다.")+"</p>";
     const f=form.elements;
-    f.date.min=r.trade_date;
     f.price.max=free;
-    if(!refund)f.target.onchange=()=>{
+    const dateHint=form.querySelector("[data-cash-date]");
+    form.oninput=e=>{
+      if(refund)return updateCashDate(dateHint,r.trade_date,"반품일");
       const target=candidates.find(t=>t.id===f.target.value);
-      f.price.value=f.price.max=target?Math.min(free,Number(target.free)):free;
-      f.date.min=target?.trade_date||r.trade_date;
+      if(e?.target===f.target)f.price.value=f.price.max=target?Math.min(free,Number(target.free)):free;
+      showDateLimit(dateHint,target?.trade_date||r.trade_date,target?"후속 전표 거래일":"반품일");
     };
-    form.oninput=null;
+    form.oninput();
     $("moneySubmit").textContent="초안 저장";
-    bindDraftControls(true);
+    bindDraftControls(true,false,refund);
     $("moneyError").textContent="";
     dialog.showModal();
+    (refund?f.book:f.target).focus();
   }
 
   // This is a current catalog hint only. Never infer an exemption from zero tax
@@ -6473,10 +6485,14 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
         "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
     };
   }
-  function updateCashDate(hint,original){
+  function updateCashDate(hint,original,label="원거래일"){
     if(!hint)return;
     const f=form.elements,book=books.find(b=>b.id===f.book.value);
-    const {min,reason}=cashDateLimit(book?.opening_date,original);
+    const {min,reason}=cashDateLimit(book?.opening_date,original,label);
+    showDateLimit(hint,min,reason);
+  }
+  function showDateLimit(hint,min,reason){
+    const f=form.elements;
     f.date.min=min;
     const warning=f.date.validity.rangeUnderflow?reason+"("+min+") 당일 또는 이후로 거래일을 선택하세요.":"";
     hint.hidden=!warning;
@@ -7615,14 +7631,15 @@ export function ledgerUI({refresh,api,openParty,showJournalDraft}) {
     if(selectedNumber||arrowTarget)clearQuickFocus();
     const settlement=payload?.op==="voucher_settlement"||
       payload?.op==="draft"&&payload.target&&form.elements.book&&!payload.quickEntry;
-    if(dialog.open&&e.key==="Enter"&&(settlement||payload?.op==="draft"&&(payload.quickEntry||protectEntry))){
+    const credit=payload?.op==="draft"&&payload.creditSource;
+    if(dialog.open&&e.key==="Enter"&&(credit||settlement||payload?.op==="draft"&&(payload.quickEntry||protectEntry))){
       if(e.repeat){e.preventDefault();return;}
-      const f=form.elements,advance=settlement?voucherSettlementStep:payload.quickEntry?quickSlipStep:directSlipStep;
+      const f=form.elements,advance=credit?returnCreditStep:settlement?voucherSettlementStep:payload.quickEntry?quickSlipStep:directSlipStep;
       const step=e.target.matches("[data-slip-review],[data-supply-review]")&&plainEntryKey(e)?"review":advance(e,e.target.name,f);
       if(step){
         e.preventDefault();
         if(writing)return;
-        const book=f.book||f.party;
+        const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
         const zeroTax=$("zeroQuickTax");
         // Clearing or leaving tax blank never changes it. Enter first previews zero in place.
