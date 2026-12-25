@@ -5797,6 +5797,22 @@ function bindDueDraft(form,payload,batch,db){
 // One shared editor keeps item lookup, private terms and stock selection identical on every row.
 // Mirror manual_stock for one warehouse at the last refresh. The server rechecks
 // under lock at posting time, so a shortage must never prevent saving a draft.
+export function manualHoldHint(stock,kind,party,holds){
+  if(!stock?.id||!party||!["sale","sale_return"].includes(kind))return "";
+  let approved=0n,pending=0n;
+  for(const h of holds||[]){
+    if(h.stock_id!==stock.id||h.party_id!==party||!/^\d+$/.test(h.remaining))continue;
+    if(h.status==="approved")approved+=BigInt(h.remaining);
+    if(h.status==="pending")pending+=BigInt(h.remaining);
+  }
+  if(!approved&&!pending)return "";
+  const unit=stock.unit||"";
+  const parts=[];
+  if(approved)parts.push("확정 홀딩 "+money(approved)+unit+" (판매가능에서 제외)");
+  if(pending)parts.push("승인 대기 "+money(pending)+unit+" (미차감)");
+  return "\n선택 매출처 · "+parts.join(" · ")+"\n수기 전표로는 홀딩 잔량이 바뀌지 않습니다.";
+}
+
 export function manualStockPreview(stock,kind,qty,undo=false){
   if(!stock||!["purchase","sale","sale_return","purchase_return"].includes(kind)||
     !/^\d{1,8}$/.test(qty)||!Number(qty))return null;
@@ -6576,7 +6592,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(!r.manual_stock_id||!canMove()||r.balju_line||r.balju_link||r.movement_id)return "";
     const stock=db.stock.find(s=>s.id===r.manual_stock_id);
     const preview=manualStockPreview(stock,r.kind,r.quantity,undo);
-    return preview?'<small class="stockPreview"'+(preview.warning?' data-shortage':'')+'>'+esc(preview.text)+'</small>':"";
+    return preview?'<small class="stockPreview"'+(preview.warning?' data-shortage':'')+'>'+
+      esc(preview.text+manualHoldHint(stock,r.kind,r.party_id,db.holds))+'</small>':"";
   }
   const balju=baljuUI(()=>db,source=>open("add",null,source),api,refresh,batch=>{
     Object.assign(view,{drafts:true,id:null,scope:"",query:batch.slice(0,12),from:"",to:"",scroll:0,filters:{}});
@@ -8607,7 +8624,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           !key.value?"물류에서 이미 처리했다면 장부만 선택하세요. 초안 저장 시 수량은 바뀌지 않습니다.":
           !preview?"수량과 창고를 확인하세요. 초안 저장 시 수량은 바뀌지 않습니다.":
           (preview.warning?"재고 반영 요청 ":"확정 시 ")+
-            movement({manual_stock_id:key.value,kind:f.kind.value,quantity:f.qty.value},false,stock.unit)+"\n"+preview.text;
+            movement({manual_stock_id:key.value,kind:f.kind.value,quantity:f.qty.value},false,stock.unit)+"\n"+preview.text+
+            manualHoldHint(stock,f.kind.value,connected?r.party_id:f.party?.value,db.holds);
         hint.toggleAttribute("data-shortage",Boolean(preview?.warning));
         if(hint.textContent!==text)hint.textContent=text;
       }

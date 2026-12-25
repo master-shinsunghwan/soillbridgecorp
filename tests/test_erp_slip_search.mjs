@@ -2276,7 +2276,21 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
-import {gradeReference,manualItemReference,batchItemReference,manualStockPreview} from "../static/erp/ledger.js";
+import {gradeReference,manualItemReference,batchItemReference,manualStockPreview,manualHoldHint} from "../static/erp/ledger.js";
+{
+  const stock={id:"warehouse-a",unit:"개"};
+  const hold={stock_id:stock.id,party_id:"s1",status:"approved",remaining:4,quantity:20};
+  const holds=[hold,{...hold,remaining:2},{...hold,status:"pending",remaining:3},
+    {...hold,party_id:"s2"},{...hold,stock_id:"warehouse-b"},
+    ...["expired","used","released"].map(status=>({...hold,status}))];
+  for(const kind of ["sale","sale_return"]){
+    assert.match(manualHoldHint(stock,kind,"s1",holds),/확정 홀딩 6개.*승인 대기 3개/);
+    assert.equal(manualHoldHint(stock,kind,"s3",holds),"");
+    assert.equal(manualHoldHint(stock,kind,null,holds),"");
+  }
+  assert.equal(manualHoldHint(stock,"purchase","s1",holds),"");
+  console.log("PASS manual sales show only the current stock and party's active hold balances");
+}
 {
   const stock={actual:25,available:11,held:5,reserved:4,blocked:3,safety:2,unit:"개"};
   const view=(kind,qty,undo=false)=>manualStockPreview(stock,kind,qty,undo);
