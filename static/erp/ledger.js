@@ -6506,12 +6506,17 @@ function showVoucherHistory(db,partyId,side,product,fromLedger=false){
   slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,voucherParty,side},product);
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries){
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData){
   let catalog;
-  // Index the loaded ledger once, not once per line on every keystroke.
-  let bySku;
+  // The purchase lookup can refresh while a different line is being edited.
+  let bySku,indexed;
   function linkedMatch(row){
-    bySku??=linkedEntriesBySku(db.finance.entries);
+    const data=f.kind.value==="purchase"?purchaseData(f.party.value,row.sku):db;
+    if(!data)return;
+    if(indexed!==data){
+      bySku=linkedEntriesBySku(data.finance.entries);
+      indexed=data;
+    }
     const scope={kind:f.kind.value,party_id:f.party.value,trade_date:f.date.value,sku_id:row.sku};
     return matchingTradeSource(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax);
   }
@@ -9109,7 +9114,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(recentId)Object.assign(terms.current,{recentId,recentPair:withQuantity});
       terms.notice.hidden=true;
     }
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries);
+    let purchaseSnapshot=db;
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData);
     if(batch)checkTotal=bindTotalCheck(form,batch,focusSlipField);
     if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";
@@ -9123,7 +9129,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     };
     const issued=$("lookupSaleStatements");
     const purchases=$("lookupPurchaseLinks");
-    let purchaseSnapshot=db;
     function purchaseData(party,sku){
       if(purchaseSnapshot===db)return db;
       return purchaseSnapshotMatches(db,purchaseSnapshot,party,sku)?purchaseSnapshot:null;
