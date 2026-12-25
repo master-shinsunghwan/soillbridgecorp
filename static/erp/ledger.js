@@ -2802,11 +2802,11 @@ function bindVoucherCategories(pick,items){
   }
   pick.onchange=()=>replacePrimary(pick.value);
   more.onclick=browse;
-  query.oninput=()=>{
+  bindSearchInput(query,()=>{
     const term=query.value.trim(),match=categoryPrefix(groups,term);
     hint.textContent=!term?"":match?"선택 예정 · "+categoryLabel(match):"Enter로 거래범주 자료선택을 여세요.";
     query.setCustomValidity(term?"검색한 거래범주를 선택하거나 검색어를 지우세요.":"");
-  };
+  });
   query.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
     if(e.key==="Escape"&&query.value){
@@ -3123,7 +3123,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false){
     }
   };
   search.value=initial;
-  search.oninput=draw;
+  bindSearchInput(search,draw);
   all.onchange=draw;
   if(!choose)library.querySelector("select").onchange=e=>{kind=e.target.value;search.value="";draw();};
   search.onkeydown=e=>{
@@ -3349,7 +3349,7 @@ function categoryRegister(db,api,refresh){
       error.textContent=err.message;
     }finally{saving=false;}
   };
-  query.oninput=draw;
+  bindSearchInput(query,draw);
   type.onchange=draw;
   buttons.querySelector("[data-close]").onclick=()=>modal.close();
   if(write)buttons.querySelector("[data-add]").onclick=()=>edit(null);

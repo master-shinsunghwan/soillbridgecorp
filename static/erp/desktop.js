@@ -711,7 +711,7 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
     };
   }
   input.value=initialQuery;
-  input.oninput=draw;
+  bindSearchInput(input,draw);
   input.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
     if(e.key==="ArrowDown"){
