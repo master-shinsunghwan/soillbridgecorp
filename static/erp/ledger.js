@@ -5060,7 +5060,10 @@ function saleOrderLookup(db,api,context,openShipment){
       list.replaceChildren();
       status.textContent=error.message;
     }finally{
-      if(modal.open)pending(false);
+      if(modal.open){
+        pending(false);
+        if(!modal.contains(document.activeElement))query.focus();
+      }
     }
   }
   function choose(item,move,pick){
@@ -5237,6 +5240,14 @@ function saleOrderLookup(db,api,context,openShipment){
   }
   bindSearchInput(query,()=>{page=0;render();});
   bindLookupSteps(query,list,"button",()=>busy);
+  query.addEventListener("keydown",e=>{
+    if(e.key!=="Escape"||busy||!plainEntryKey(e))return;
+    // Native search clearing would discard both the filter and the selected shipment.
+    e.preventDefault();
+    e.stopPropagation();
+    if(picked)cancelChoice();
+    else modal.close();
+  });
   modal.oncancel=e=>{
     if(picked&&!busy){
       e.preventDefault();
