@@ -3997,9 +3997,14 @@ export function changedTaxBasis({taxBasis,qty,price,tax}){
     taxBasis.qty!==qty||taxBasis.price!==price);
 }
 
+function singleCharge(f){
+  return Object.hasOwn(costs,f.costType.value)&&!f.sku.value&&f.qty.value==="1";
+}
+
 export function manualTaxBasis(f){
   const qty=f.qty.value,price=f.price.value,tax=f.tax.value;
-  if(!f.party.value||!f.sku.value||f.costType.value||!trades.includes(f.kind.value)||
+  const validItem=f.costType.value?singleCharge(f):!!f.sku.value;
+  if(!f.party.value||!validItem||!trades.includes(f.kind.value)||
       !/^\d+$/.test(qty)||!Number(qty)||!/^\d+$/.test(price)||!Number(price)||!/^\d+$/.test(tax))return null;
   return {scope:taxScope(f),qty,price,tax,method:"직접 입력"};
 }
@@ -4026,7 +4031,7 @@ export function enteredTaxBasis(f){
   const basis=manualTaxBasis(f);
   if(basis)return basis;
   const tax=f.tax.value;
-  if(!f.party.value||f.costType.value||!trades.includes(f.kind.value)||!/^\d{1,12}$/.test(tax))return null;
+  if(!f.party.value||(f.costType.value&&!singleCharge(f))||!trades.includes(f.kind.value)||!/^\d{1,12}$/.test(tax))return null;
   return {scope:taxScope(f),qty:f.qty.value,price:f.price.value,tax,early:true};
 }
 
@@ -11448,12 +11453,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         // Editing a retained price must not silently clear the tax reminder.
         if(basis){
           const scopeChanged=basis.scope!==taxScope(f);
-          if(basis.tax!==f.tax.value||f.costType.value)terms.taxBasis=null;
+          if(basis.tax!==f.tax.value)terms.taxBasis=null;
           else if(!!basis.scopeChanged!==scopeChanged)terms.taxBasis={...basis,scopeChanged};
         }
         const changed=changedTaxBasis({taxBasis:terms.taxBasis,qty:f.qty.value,price:f.price.value,tax:f.tax.value});
         terms.taxHint.hidden=!changed;
-        const warning=changed&&basis.later?
+        const warning=changed&&f.costType.value?
+          `${costs[f.costType.value]} 금액에 맞는 세액인지 확인하세요. 현재 세액은 ${money(basis.tax)}원입니다.`:
+          changed&&basis.later?
           `선택한 전표의 거래일(${basis.sourceDay})보다 앞선 날짜입니다. 세액 ${money(basis.tax)}원을 다시 계산하거나 유지할지 확인하세요.`:
           changed&&basis.early?
           `품목·수량·단가를 모두 입력하기 전에 적은 세액 ${money(basis.tax)}원입니다. 다시 계산하거나 유지할지 확인하세요.`:

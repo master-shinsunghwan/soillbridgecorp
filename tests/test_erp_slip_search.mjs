@@ -536,6 +536,19 @@ import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxD
   }
   assert.ok(entered({sku:"",tax:"100"}).early);
   assert.deepEqual(entered(),basis());
+  for(const costType of ["shipping","fee"]){
+    const charge={costType,sku:"",qty:"1"};
+    const vat=basis(charge);
+    assert.equal(vat.scope,JSON.stringify(["P","purchase","",costType]));
+    assert.equal(vat.tax,"0");
+    assert.deepEqual(entered(charge),vat);
+    assert.equal(entered({...charge,price:""}).early,true);
+    assert.equal(changedTaxBasis({...fields,qty:"1",price:"600",taxBasis:vat}),true);
+    for(const invalid of [{qty:"2"},{sku:"X"},{costType:"unknown"}]){
+      assert.equal(entered({...charge,...invalid}),null);
+      assert.equal(basis({...charge,...invalid}),null);
+    }
+  }
   for(const patch of [{party:""},{tax:""},{costType:"fee"},{kind:"sale_return"}])
     assert.equal(entered(patch),null);
   console.log("PASS explicit VAT entered before the trade fields are complete");
