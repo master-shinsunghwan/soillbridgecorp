@@ -4988,14 +4988,59 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       "복사 불가 "+invalid.length+"건의 선택을 해제하세요. 수기 매입·매출과 기타 입출금만 복사할 수 있습니다.";
     submit.disabled=true;
   }
-  let busy=false,saved=false;
-  const linked=blocked?null:linkedEntriesBySku(db.finance.entries);
+  let busy=false,saved=false,checking=false,verified=true;
+  let snapshot=db,linked=blocked?null:linkedEntriesBySku(db.finance.entries);
   const selectedBooks=new Set(rows.map(r=>r.book_id).filter(Boolean));
-  const opening=db.finance.books.reduce((latest,b)=>
+  const openingDay=books=>books.reduce((latest,b)=>
     selectedBooks.has(b.id)&&b.opening_date>latest?b.opening_date:latest,"");
+  let opening=openingDay(db.finance.books);
   const items=form.querySelectorAll(".copyItem");
+  const reload=document.createElement("button");
+  reload.type="button";
+  reload.textContent="복사 조건 다시 확인";
+  if(!blocked)form.querySelector("#copyNotice").append(" ",reload);
+  reload.onclick=async()=>{
+    if(checking||saved||busy||blocked)return;
+    checking=reload.disabled=submit.disabled=true;
+    verified=false;
+    status.textContent="원전표와 정산 마감, 연결 내역을 확인하고 있습니다.";
+    form.querySelectorAll("[data-copy-period],[data-copy-conflict],[data-copy-changed]").forEach(el=>el.remove());
+    try{
+      const fresh=await api();
+      if(!modal.open)return;
+      if(fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p))||
+         !Array.isArray(fresh.finance?.closedPeriods)||!Array.isArray(fresh.finance.entries)||!Array.isArray(fresh.finance.books))
+        throw Error("복사 권한과 장부 자료를 다시 확인하세요.");
+      const entries=new Map(fresh.finance.entries.map(r=>[r.id,r]));
+      const books=new Set(fresh.finance.books.map(b=>b.id));
+      rows.forEach((row,i)=>{
+        const current=entries.get(row.id);
+        const reason=copyBlockReason(current,!!row.book_id);
+        if(!reason&&(!row.book_id||books.has(row.book_id))&&
+          ["kind","party_id","book_id","sku_id","reference","trade_date","quantity","price","tax","cost_type","memo"]
+            .every(key=>current[key]===row[key]))return;
+        const note=document.createElement("b");
+        note.dataset.copyChanged="";
+        note.textContent="복사 불가 · "+(reason||"원전표 또는 장부 변경");
+        items[i].append(note);
+      });
+      if(form.querySelector("[data-copy-changed]"))throw Error("복사할 수 없는 원전표가 있습니다. 선택 내역을 다시 확인하세요.");
+      snapshot=fresh;
+      linked=linkedEntriesBySku(fresh.finance.entries);
+      opening=openingDay(fresh.finance.books);
+      verified=true;
+    }catch(error){
+      if(modal.open)status.textContent=error.message;
+    }finally{
+      checking=reload.disabled=false;
+      if(modal.open&&verified){
+        previewDate();
+        if(!status.textContent)status.textContent="복사 조건을 다시 확인했습니다.";
+      }
+    }
+  };
   function previewDate(){
-    if(blocked||busy||saved)return;
+    if(blocked||busy||saved||!verified)return;
     let conflicts=0,closed=0;
     items.forEach((item,i)=>{
       item.querySelector("[data-copy-conflict]")?.remove();
@@ -5003,7 +5048,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       const row=rows[i];
       if(!date.validity.valid)return;
       // Settlement closure applies to the destination date, including fee lines without a SKU.
-      const review=tradeDateReview(db.finance.closedPeriods,row.party_id,row.kind,date.value);
+      const review=tradeDateReview(snapshot.finance.closedPeriods,row.party_id,row.kind,date.value);
       if(review.period){
         closed++;
         const note=document.createElement("b");
@@ -5023,7 +5068,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       const source=match.balju_line?"발주모아 "+(match.balju_order||"—")+" · 주문행 "+match.balju_line:
         match.balju_link?"발주모아":"물류";
       link.textContent=source+" · "+(match.state==="draft"?"초안 ":"확정 ")+match.reference+" 이력 보기";
-      link.onclick=()=>showEntryHistory(db,api,match.id);
+      link.onclick=()=>showEntryHistory(snapshot,api,match.id);
       item.append(link);
     });
     const tooEarly=date.value&&date.value<opening;
@@ -5042,12 +5087,13 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   modal.onclose=()=>modal.remove();
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(busy||saved||blocked||submit.disabled)return;
-    busy=submit.disabled=cancel.disabled=date.disabled=true;
+    if(busy||saved||blocked||!verified||submit.disabled)return;
+    busy=reload.disabled=submit.disabled=cancel.disabled=date.disabled=true;
     status.textContent="초안을 저장하고 있습니다.";
     try{
       const result=await api({op:"copy_slips",actor:db.actor,request,date:date.value,sources:rows.map(r=>r.id)});
       saved=true;
+      reload.remove();
       submit.remove();
       cancel.textContent="닫기";
       status.classList.add("saved");
@@ -5068,7 +5114,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       }
     }catch(err){
       status.textContent=err.message;
-      if(!saved)submit.disabled=date.disabled=false;
+      if(!saved)reload.disabled=submit.disabled=date.disabled=false;
     }finally{busy=cancel.disabled=false;}
   };
   modal.showModal();
