@@ -184,7 +184,7 @@ export function documents(db,view,api){
       setTimeout(()=>URL.revokeObjectURL(url),120000);
     }catch(error){win?.close();throw error;}
   }
-  async function load(prefer="",saved=""){
+  async function load(prefer="",saved="",pendingReview=null){
     reset();
     const end=f.to.value;
     query={actor:db.actor,kind:f.kind.value,from:f.kind.value==="sales"?f.from.value:end,to:end,party:f.party.value};
@@ -200,9 +200,9 @@ export function documents(db,view,api){
     zip.hidden=!result.documents.length||result.documents.length>30;
     status.textContent="현재 문서 "+result.documents.length+"건 · 보관본 "+result.history.length+
       "건　일괄 ZIP은 현재 내역만 거래처별 PDF로 저장합니다. 최대 30곳 · 외부 미발송";
-    choose(saved);
+    choose(saved,pendingReview);
   }
-  function choose(saved=""){
+  function choose(saved="",pendingReview=null){
     const pid=picker.value;
     const doc=result.documents.find(d=>d.party===pid);
     const history=result.history.filter(h=>h.party_id===pid);
@@ -211,9 +211,9 @@ export function documents(db,view,api){
     for(const v of history)versions.add(new Option(v.revision+"차 · "+kst(v.created_at),v.id));
     if(saved&&history.some(h=>h.id===saved))versions.value=saved;
     versions.onchange=()=>display(doc,history);
-    display(doc,history);
+    display(doc,history,versions.value===saved?pendingReview:null);
   }
-  function display(current,history){
+  function display(current,history,pendingReview=null){
     out.replaceChildren();
     const revision=history.find(h=>h.id===versions.value),last=history[0];
     const doc=revision?.document||current;
@@ -279,6 +279,7 @@ export function documents(db,view,api){
     channel.setAttribute("aria-label","발송 채널");
     channel.add(new Option("이메일","email"));channel.add(new Option("카카오톡","kakao"));
     const copy=add(edit,"div","","docCopy"),events=add(edit,"div");
+    const reviewReasons=new Map(pendingReview);
     channel.onchange=()=>{
       events.replaceChildren();
       copy.textContent=message(doc,channel.value);
@@ -288,12 +289,25 @@ export function documents(db,view,api){
       }
       if(recent&&write){
         const reason=log.length?input(events,"재발송 검토 사유 (필수)",160):null;
-        add(events,"button",log.length?"재발송 미리보기 기록":"발송 미리보기 기록").onclick=()=>run(async()=>{
+        const record=add(events,"button",log.length?"재발송 미리보기 기록":"발송 미리보기 기록");
+        if(reason){
+          const key=channel.value;
+          reason.required=true;
+          reason.value=reviewReasons.get(key)||"";
+          reason.oninput=()=>{
+            reviewReasons.set(key,reason.value);
+            record.disabled=!reason.value.trim();
+          };
+          reason.oninput();
+        }
+        record.onclick=()=>run(async()=>{
           const selected=channel.value;
           await api({...base,op:"save_preview",request:requestId(),revisionId:revision.id,channel:selected,
-            count:log.length,reason:reason?.value||""});
-          await load(doc.party,revision.id);
-          const next=out.querySelector(".docEdit select");
+            count:log.length,reason:reason?.value.trim()||""});
+          reviewReasons.delete(selected);
+          await load(doc.party,revision.id,reviewReasons);
+          const next=out.querySelector('[aria-label="발송 채널"]');
+          if(!next||versions.value!==revision.id)return;
           next.value=selected;next.onchange();
         });
       }
