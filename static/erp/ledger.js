@@ -4769,6 +4769,11 @@ function bindDescription(form,db,api){
   const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
   const preview=form.querySelector("#memoNumber");
   let choice=null;
+  let appliedCashMemo,review;
+  function trackCashMemo(kind,number=""){
+    if(!form.elements.book||!["income","expense"].includes(kind))return;
+    appliedCashMemo={kind,number,body:memo.value};
+  }
   function clearNumber(){
     choice=null;
     if(preview)preview.hidden=true;
@@ -4789,6 +4794,7 @@ function bindDescription(form,db,api){
   function applyNumber(){
     if(!choice||memo.readOnly||memo.disabled||memo.value!==choice.value||form.elements.kind.value!==choice.kind)return;
     memo.value=choice.body;
+    trackCashMemo(choice.kind,Number(choice.value)+"번 ");
     clearNumber();
     remember();
     form.oninput();
@@ -4812,6 +4818,21 @@ function bindDescription(form,db,api){
   }
   const sync=()=>{
     if(choice&&(memo.readOnly||memo.value!==choice.value||form.elements.kind.value!==choice.kind))clearNumber();
+    if(appliedCashMemo&&!searching()&&memo.value!==appliedCashMemo.body)appliedCashMemo=null;
+    if(appliedCashMemo&&!searching()&&appliedCashMemo.kind!==form.elements.kind.value){
+      if(!review){
+        review=document.createElement("small");
+        review.className="baljuWarning";
+        review.dataset.descriptionReview="";
+        review.setAttribute("role","status");
+        memo.closest(".memoEntry").after(review);
+      }
+      const message=kinds[appliedCashMemo.kind]+"에서 선택한 "+appliedCashMemo.number+
+        "적요를 유지했습니다. F12로 현재 구분의 적요를 확인하세요."+
+        (memo.readOnly?" 변경하려면 고정을 해제하세요.":"");
+      if(review.textContent!==message)review.textContent=message;
+      review.hidden=false;
+    }else if(review)review.hidden=true;
     if(costType&&sku&&memo.dataset.lastSku!==sku.value){
       clearNumber();
       memo.dataset.lastSku=sku.value;
@@ -4838,6 +4859,7 @@ function bindDescription(form,db,api){
     descriptionBook(db,api,kind,body=>{
       if(!memo.isConnected||memo.readOnly||form.elements.kind.value!==kind)return;
       memo.value=body;
+      trackCashMemo(kind);
       memo.dataset.autoMemo="";
       remember();
       form.oninput();
