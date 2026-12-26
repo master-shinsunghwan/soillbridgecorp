@@ -3059,6 +3059,8 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   for(const term of ["1100","2,200원","4400","3,300원"])assert.ok(result.terms.includes(term));
   assert.ok(!settlementBreakdown({...basis,draft:4500n},children).text.includes("초안 제외 내역"));
   assert.equal(settlementBasis(basis,[paid]),"원전표 합계 12,100원 · 확정 차감 합계 3,300원");
+  assert.equal(settlementBasis({...basis,voucher_ref:"V1",voucher_line:2,voucher_count:3},[paid]),
+    "원전표 선택 행 합계 12,100원 · 확정 차감 합계 3,300원");
   assert.equal(settlementBasis({...party,gross:16000},[{...paid,target_id:"p1",kind:"payment",gross:2000}]),
     "원전표 합계 16,000원 · 확정 지급 2,000원");
   assert.equal(basis.free,4400n);
@@ -4213,6 +4215,7 @@ import {filterRecentPrices,recentVoucherLabel} from "../static/erp/ledger.js";
 {
   const line={reference:"ROW-002",voucher_ref:"M-01",voucher_line:2,voucher_count:3,trade_date:"2026-12-26"};
   assert.equal(recentVoucherLabel(line),"M-01 · 2/3 (ROW-002)");
+  assert.equal(recentVoucherLabel({...line,reference:"M-01",voucher_line:1}),"M-01 · 1/3");
   for(const compare of [true,false]){
     for(const query of ["ROW-002","M-01","전표번호:M-01 전표행:2"])
       assert.deepEqual(filterRecentPrices([line],query,compare),[line]);

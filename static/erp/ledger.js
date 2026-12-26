@@ -92,7 +92,8 @@ function historicalPrivateLabel(row){
 }
 
 export function recentVoucherLabel(row){
-  return row.voucher_ref?voucherNumber(row)+" ("+row.reference+")":row.reference;
+  const number=voucherNumber(row);
+  return row.voucher_ref&&row.reference&&row.reference!==row.voucher_ref?number+" ("+row.reference+")":number;
 }
 
 function recentPriceDetails(row){
@@ -1103,7 +1104,7 @@ export function settlementBreakdown(row,entries){
   const applied=BigInt(row.gross)-BigInt(row.remaining);
   const posted=settlementParts(row,entries,"posted",applied);
   const pending=row.draft>0n?settlementParts(row,entries,"draft",BigInt(row.draft)):[];
-  const text=["원전표 합계 "+money(row.gross)+"원"];
+  const text=[originalTotalLabel(row)];
   if(applied&&!posted.length)text.push("확정 차감 합계 "+money(applied)+"원");
   for(const [kind,value] of posted)text.push("확정 "+kinds[kind]+" "+money(value)+"원");
   if(pending.length)text.push("초안 제외 내역 "+pending.map(([kind,value])=>kinds[kind]+" "+money(value)+"원").join(" / "));
@@ -1448,9 +1449,13 @@ export function sameVoucherSource(original,current){
     "movement_id","manual_stock_id"].every(key=>current[key]===original[key]);
 }
 
+function originalTotalLabel(row){
+  return (row.voucher_ref?"원전표 선택 행 합계 ":"원전표 합계 ")+money(row.gross)+"원";
+}
+
 function returnOriginalAmounts(row){
   return ["원단가 "+money(row.price)+"원","공급가액 "+money(row.gross-row.tax)+"원",
-    "세액 "+money(row.tax)+"원","원전표 합계 "+money(row.gross)+"원"].join(" · ");
+    "세액 "+money(row.tax)+"원",originalTotalLabel(row)].join(" · ");
 }
 
 export function returnBalanceChange(original,current){
@@ -9546,7 +9551,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           reason||"거래처 코드와 거래일, 확정 내역을 확인하세요."].filter(Boolean).join(" · ");
       return;
     }
-    const summary=r=>[r.party_code,r.party,voucherNumber(r),products.get(r.sku_id)||r.memo,
+    const summary=r=>[r.party_code,r.party,recentVoucherLabel(r),products.get(r.sku_id)||r.memo,
       currentSpecs.get(r.sku_id),
       orderReference(r),"미결 "+money(r.remaining)+"원",r.draft>0n&&"초안 "+money(r.draft)+"원 제외",
       kinds[kind]+" 가능 "+money(r.free)+"원"].filter(Boolean).join(" · ");
@@ -10543,7 +10548,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+
           recoveryOptions(recoveries[0].action_id)+'</select></label>';
         const balanceLabel=op==="credit"?(r.kind==="sale"?"미수금":"미지급금"):"잔여";
-        html+=`<p>원전표 ${esc(op==="credit"?recentVoucherLabel(r):voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · ${balanceLabel} <span data-original-balance>${money(r.remaining)}원</span></p>`;
+        html+=`<p>원전표 ${esc(recentVoucherLabel(r))} · ${esc(r.party)} · ${esc(r.party_code)} · ${balanceLabel} <span data-original-balance>${money(r.remaining)}원</span></p>`;
         if(op==="credit")html+=`<small class="priceNote" data-return-original>원수량 ${money(r.quantity)} · ${esc(returnOriginalAmounts(r))}</small>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
         if(selection)html+='<button type="button" id="reselectOriginal">원전표 다시 선택</button>'+
