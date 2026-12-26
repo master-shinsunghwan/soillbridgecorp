@@ -28,6 +28,7 @@ const ledger = ledgerUI({refresh,api,navigate,openParty:()=>openEntry("party"),
     if(active!=="journal")return;
     tabs.set(tab,state);
     go(tab);
+    offerJournalReturn();
   }});
 const tradeLabel=r=>({purchase:"매입처",sale:"매출처"})[r.trade_side]||"기존·미분류";
 const operations = {item_profile:"품목 기본정보",post:"전표 확정",reverse:"전표 취소",party:"거래처 추가",sku:"품목 추가",stock_policy:"재고 기준 설정",receive:"입고 등록",hold:"홀딩 요청",
@@ -122,6 +123,22 @@ function button(label, attr, cls="") {
 function command(op, primary=false, label=operations[op]) {
   return can(op) ? button(label,`data-op="${op}"`,primary ? "primary" : "") : "";
 }
+function offerJournalReturn(){
+  const search=$("finSearch");
+  if(!search||!tabs.has("journal")||$("journalBack"))return;
+  const back=document.createElement("button");
+  back.id="journalBack";
+  back.type="button";
+  back.textContent="입출내역으로 돌아가기";
+  back.onclick=()=>{
+    if(!tabs.has("journal"))return;
+    go("journal");
+    const target=$("dayList")?.querySelector("tr.selected")||$("daySearch");
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:"nearest",inline:"nearest"});
+  };
+  search.after(back);
+}
 function navigate(tab,task,value,factor=1,ledgerStockId=null){
   if(!Object.hasOwn(labels,tab))return;
   if(tab==="products"&&task==="ledgerProduct"){
@@ -160,8 +177,12 @@ function navigate(tab,task,value,factor=1,ledgerStockId=null){
   if(task==="scope"||task==="drafts"){
     Object.assign(state,{scope:value||"",query:"",drafts:task==="drafts",filters:{},from:"",to:"",scroll:0});
   }
+  const fromJournal=active==="journal";
   go(tab);
-  if(task==="entry")ledger.focusEntry(value,factor);
+  if(task==="entry"){
+    ledger.focusEntry(value,factor);
+    if(fromJournal)offerJournalReturn();
+  }
   else if(task==="report")stockReport(db);
   else if(task==="scheduled")openReports(db,api,escapeHTML);
   else if(task==="warehouses")showWarehouses();
