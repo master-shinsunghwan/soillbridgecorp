@@ -2176,10 +2176,26 @@ export function productPrint(db,records,view={},source=null){
   body.onclick=e=>{
     if(e.target.closest("[data-print-history]"))showPrintHistory(e.target);
   };
+  let lastFilter=f.filterCode;
   body.onkeydown=e=>{
-    if(e.key!=="F8"||!plainTradeKey(e)||!e.target.closest("tr")?.querySelector("[data-print-history]"))return;
+    const row=e.target.closest("tbody tr");
+    if(!row||!plainTradeKey(e))return;
+    if(e.key==="F8"&&row.querySelector("[data-print-history]")){
+      e.preventDefault();
+      showPrintHistory(e.target);
+      return;
+    }
+    if(!picker)return;
+    if(e.key==="Escape"){
+      e.preventDefault();
+      lastFilter.focus();
+      return;
+    }
+    const rows=row.parentElement.rows;
+    const next=journalRowStep(e,row.sectionRowIndex,rows.length);
+    if(next===undefined)return;
     e.preventDefault();
-    showPrintHistory(e.target);
+    rows[next].querySelector("input[data-index]").focus();
   };
   body.ondblclick=e=>{
     if(!picker||e.target.closest("input,button"))return;
@@ -2190,8 +2206,16 @@ export function productPrint(db,records,view={},source=null){
   };
   f.title.oninput=summary;
   for(const field of [f.filterCode,f.filterName]){
+    field.onfocus=()=>{lastFilter=field;};
     field.oninput=draw;
-    field.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)e.preventDefault();};
+    field.onkeydown=e=>{
+      if(e.isComposing||e.keyCode===229)return;
+      const move=picker&&plainTradeKey(e)&&["Enter","ArrowDown","ArrowUp"].includes(e.key);
+      if(move||e.key==="Enter")e.preventDefault();
+      if(!move)return;
+      const rows=body.querySelector("tbody").rows;
+      rows[e.key==="ArrowUp"?rows.length-1:0]?.querySelector("input[data-index]").focus();
+    };
   }
   form.querySelector("[data-clear-search]").onclick=()=>{
     f.filterCode.value=f.filterName.value="";
@@ -2213,6 +2237,10 @@ export function productPrint(db,records,view={},source=null){
   pick.onclick=()=>{
     picker=productPrintSelection(records.filter(visible),selected);
     picker.previous=[f.filterCode.value,f.filterName.value];
+    for(const field of [f.filterCode,f.filterName]){
+      field.setAttribute("aria-keyshortcuts","Enter ArrowUp ArrowDown");
+      field.title="Enter·↓ 첫 행 · ↑ 마지막 행 · Space 선택 · Esc 검색 복귀";
+    }
     f.filterCode.value=f.filterName.value="";
     f.excludeReport.disabled=true;
     modal.classList.add("choosingItems");
@@ -2221,6 +2249,10 @@ export function productPrint(db,records,view={},source=null){
   };
   function finishPick(apply){
     if(apply)picker.apply();
+    for(const field of [f.filterCode,f.filterName]){
+      field.removeAttribute("aria-keyshortcuts");
+      field.removeAttribute("title");
+    }
     [f.filterCode.value,f.filterName.value]=picker.previous;
     picker=null;
     f.excludeReport.disabled=false;
