@@ -1440,7 +1440,7 @@ function afterPaymentBook(fields){
   if(fields.planBook?.value&&!fields.planBook.disabled&&fields.reference&&!fields.reference.disabled)return "reference";
 }
 
-export function sameReturnSource(original,current){
+export function sameVoucherSource(original,current){
   if(!original?.id||current?.state!=="posted"||current.reversal_id)return false;
   // Payments and other returns may change the balance, never the selected line.
   return ["id","kind","party_id","sku_id","trade_date","quantity","price","tax","gross",
@@ -10773,18 +10773,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       if(!confirm("저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?"))return;
       dialog.close();
-      if(op==="credit"){
-        // Rebuild the picker, including draft allocations and recovery limits,
-        // from the last explicit balance refresh only after discarding edits.
-        if(returnSnapshot)prepareLedger(returnSnapshot,mode,view);
-        // A refreshed row may keep its database ID but refer to a different order line.
-        const changed=returnSnapshot&&!sameReturnSource(r,entries.get(selection.id));
-        chooseOriginal(selection.kind,quickDay,changed?{...selection,id:"",sourceChanged:true}:selection);
-      }
-      else{
-        prepareLedger(latest,mode,view);
-        chooseQuickSettlement(selection.kind,quickDay,selection);
-      }
+      // Restore search and sorting after confirmation, but never preselect a
+      // replaced source line just because the refreshed database ID matches.
+      const snapshot=op==="credit"?returnSnapshot:latest;
+      if(snapshot)prepareLedger(snapshot,mode,view);
+      const changed=snapshot&&!sameVoucherSource(r,entries.get(selection.id));
+      const restore=changed?{...selection,id:"",sourceChanged:true}:selection;
+      if(op==="credit")chooseOriginal(selection.kind,quickDay,restore);
+      else chooseQuickSettlement(selection.kind,quickDay,restore);
     };
     if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
     if(regular)form.elements.date.dataset.manualDay="";
@@ -10992,7 +10988,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             }
             const entry=fresh.finance.entries.find(e=>e.id===r.id);
             if(entry?.reversal_id)throw Error("취소된 원전표입니다. 다른 원전표를 선택하세요.");
-            if(!sameReturnSource(r,entry))
+            if(!sameVoucherSource(r,entry))
               throw Error("원전표가 변경되었거나 조회되지 않습니다. 원전표를 다시 선택하세요.");
             if(f.manualStock){
               const product=db.finance.products.find(p=>p.id===r.sku_id);
