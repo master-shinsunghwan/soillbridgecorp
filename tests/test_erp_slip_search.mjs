@@ -2782,7 +2782,10 @@ import {gradeReference,manualItemReference,batchItemReference,manualStockPreview
   const warehouses=new Map([["A",stock],["B",{...stock,available:1}]]);
   const manual=[{manualStock:"A",qty:"2"},{manualStock:"B",qty:"2"},{qty:"100"}];
   assert.deepEqual(manualStockWarnings(manual,"sale",warehouses),[1]);
-  assert.deepEqual(manualStockWarnings(manual.slice().reverse(),"sale",warehouses),[1]);
+  const reordered=[manual[1],manual[0],manual[2]];
+  assert.deepEqual(manualStockWarnings(reordered,"sale",warehouses),[0]);
+  assert.deepEqual(manualStockWarnings(reordered.slice(1),"sale",warehouses),[]);
+  assert.deepEqual(manualStockWarnings(manual,"sale",warehouses),[1]);
   assert.deepEqual(manualStockWarnings(manual.slice(1),"sale",warehouses),[0]);
   assert.deepEqual(manualStockWarnings(manual,"purchase",warehouses),[]);
   console.log("PASS manual lines flag warehouse shortages independently of ledger-only rows");

@@ -6347,13 +6347,14 @@ export function manualHoldHint(stock,kind,party,holds){
   return "\n선택 매출처 · "+holdBalanceText(balance,stock.unit)+"\n수기 전표로는 홀딩 잔량이 바뀌지 않습니다.";
 }
 
+function manualStockWarning(row,kind,stocks){
+  if(!row.manualStock||!["sale","purchase"].includes(kind))return "";
+  const preview=manualStockPreview(stocks.get(row.manualStock),kind,row.qty);
+  return preview?.warning?preview.text:"";
+}
+
 export function manualStockWarnings(lines,kind,stocks){
-  if(!["sale","purchase"].includes(kind))return [];
-  return lines.flatMap((row,i)=>{
-    if(!row.manualStock)return [];
-    const preview=manualStockPreview(stocks.get(row.manualStock),kind,row.qty);
-    return preview?.warning?[i]:[];
-  });
+  return lines.flatMap((row,i)=>manualStockWarning(row,kind,stocks)?[i]:[]);
 }
 
 export function manualStockPreview(stock,kind,qty,undo=false){
@@ -6492,6 +6493,7 @@ function showManualOrder(initial,current,caption,single,valid,apply){
       <span data-value="tax">${displayNumber(r.tax)}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
         ${r.reviewPrice?"<b>단가 재확인</b> ":""}
+        ${r.stockWarning?`<b data-order-stock>${esc(r.stockWarning)}</b>`:""}
         ${r.unchecked?'<b data-order-conflict>매입 중복 확인 불가</b>':""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
         ${r.recent?`<small data-line-recent>${esc(r.recent)}</small>`:""}
@@ -6853,6 +6855,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       item.recent=recentFor(item.line);
       item.privateLabel=privateFor(item.line);
       item.reviewPrice=reviewPrice(item.line);
+      item.stockWarning=manualStockWarning(item.line,f.kind.value,stockById);
       const match=linkedMatch(item.line);
       item.unchecked=match===null;
       if(match)item.conflict=(match.movement_id?"물류":"발주모아")+" · "+
