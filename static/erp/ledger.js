@@ -131,7 +131,7 @@ export function priceReturnNote(source,used){
 function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,returned){
   const rows=allRows.filter(r=>r.party_id===form.elements.party.value);
   const previous=document.getElementById("recentPrice");
-  if(!rows.length||previous?.open)return;
+  if(!allRows.length||previous?.open)return;
   previous?.remove(); // The close event can still be queued on a quick reopen.
   const modal=document.createElement("dialog");
   modal.id="recentPrice";
@@ -154,6 +154,10 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
     book.dataset.priceBook="";
     book.add(new Option("현거래처","current"));
     book.add(new Option("전체 거래처 · 조회 전용","all"));
+    if(!rows.length){
+      book.value="all";
+      book.disabled=scope.disabled=true;
+    }
     label.append(book);
     scope.closest("label").before(label);
     book.onchange=()=>{
@@ -163,7 +167,8 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
   }
   const priceOnly=()=>scope.value==="price";
   scope.onchange=()=>{if(body.rows.length)render();};
-  modal.querySelector("p").textContent=kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product;
+  modal.querySelector("p").textContent=top?kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product:
+    kinds[form.elements.kind.value]+" · "+form.elements.party.selectedOptions[0].text+"　"+product+" · 현거래처 확정 내역 없음";
   if(marked){
     const note=document.createElement("p");
     note.className="baljuWarning";
@@ -7186,7 +7191,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       if(scope.party_id&&scope.trade_date&&trades.includes(scope.kind)){
         for(const entry of entries.values()){
           scope.sku_id=entry.sku_id;
-          if(entry.sku_id&&samePriceScope(entry,scope))priced.add(entry.sku_id);
+          if(entry.sku_id&&samePriceScope(entry,scope,true))priced.add(entry.sku_id);
         }
       }
       priceKey=key;
@@ -7884,6 +7889,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(samePriceScope(e,r)&&(!best||e.price_order>best.price_order))best=e;
     }
     return best;
+  }
+  function hasComparablePrice(r){
+    if(!r.party_id||!r.sku_id||!r.trade_date||!trades.includes(r.kind))return false;
+    for(const entry of entries.values())if(samePriceScope(entry,r,true))return true;
+    return false;
   }
   function priceInfo(basis,price){
     if(!basis)return "이전 확정 거래 없음";
@@ -10731,18 +10741,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             if(reviewTax)f.tax.focus();
           };
           info.append(use);
-          if(!source&&!shipment&&!form.elements.qty.readOnly){
-            const recent=document.createElement("button");
-            recent.type="button";
-            recent.textContent="최근 수량·단가";
-            recent.id="lookupRecentPrice";
-            recent.setAttribute("aria-haspopup","dialog");
-            recent.setAttribute("aria-keyshortcuts","Shift+F8");
-            recent.title="품목·수량·단가·세액 칸에서 Shift+F8로 조회";
-            recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope,true),products.get(scope.sku_id),
-              form,db.actor,rememberTerms,Boolean(hint),returned);
-            info.append(recent);
-          }
+        }
+        if(!source&&!shipment&&!form.elements.qty.readOnly&&(basis||hasComparablePrice(scope))){
+          const recent=document.createElement("button");
+          recent.type="button";
+          recent.textContent=basis?"최근 수량·단가":"다른 거래처 단가 · 조회 전용";
+          recent.id="lookupRecentPrice";
+          recent.setAttribute("aria-haspopup","dialog");
+          recent.setAttribute("aria-keyshortcuts","Shift+F8");
+          recent.title="품목·수량·단가·세액 칸에서 Shift+F8로 조회";
+          recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope,true),products.get(scope.sku_id),
+            form,db.actor,rememberTerms,Boolean(hint),returned);
+          info.append(recent);
         }
       }
       const gross=(needsBook?1n:number("qty"))*number("price")+number("tax");
