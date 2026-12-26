@@ -1272,6 +1272,15 @@ import {historyLineContext} from "../static/erp/ledger.js";
     assert.equal(historyLineContext(finance,"2",{...result,...patch}),"");
   console.log("PASS history order context matches the same entry, date, reference and serial");
 }
+import {ledgerReferenceIndex} from "../static/erp/ledger.js";
+{
+  const rows=[{reference:"USE-A",memo:"RET-A"},{reference:"RET-A"}];
+  assert.equal(ledgerReferenceIndex(rows," RET-A "),1);
+  assert.equal(ledgerReferenceIndex(rows,"ret-a"),-1);
+  assert.equal(ledgerReferenceIndex([...rows,{...rows[1],factor:-1}],"RET-A"),-1);
+  assert.equal(ledgerReferenceIndex([{displayLines:[{voucher_ref:"X"},{voucher_ref:"X"}]}],"X"),0);
+  assert.equal(ledgerReferenceIndex(rows,""),-1);
+}
 import {returnReversalLimits} from "../static/erp/ledger.js";
 import {returnExclusions} from "../static/erp/ledger.js";
 import {quickSettlementReview} from "../static/erp/ledger.js";

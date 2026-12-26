@@ -1229,6 +1229,18 @@ export function originalAmountTerms(...amounts){
   return amounts.filter(value=>value!=null).flatMap(value=>[String(value),money(value)+"원"]);
 }
 
+export function ledgerReferenceIndex(rows,query){
+  const ref=query.trim();
+  if(!ref)return -1;
+  let index=-1;
+  for(let i=0;i<rows.length;i++){
+    if(!rowLines(rows[i]).some(e=>(e.voucher_ref||e.reference)===ref))continue;
+    if(index!==-1)return -1;
+    index=i;
+  }
+  return index;
+}
+
 function originalLookup(query,pattern,values){
   const terms=[],limits=[],identities=[];
   for(const token of query.trim().split(/\s+/)){
@@ -8297,7 +8309,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       listing();
     },db);
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};listing();};
-    bindSearchInput($("finSearch"),e=>{view.query=e.target.value;listing();});
+    $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 거래처코드:S1 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
+    bindSearchInput($("finSearch"),e=>{view.query=e.target.value;listing(true);});
     $("finLines").onclick=()=>{
       view.itemView=!view.itemView;
       listing();
@@ -8310,9 +8323,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     listing();
   }
 
-  function listing(){
-    const acct=isCash(), q=view.query.trim().toLowerCase();
-    const match=ledgerMatcher(q);
+  function listing(searchChanged=false){
+    const acct=isCash(), q=view.query.trim();
+    const match=originalLookup(q);
     const cells=r=>[r.effective_on,voucherNumber(r),caption(r),acct?r.book:r.party+" · "+r.party_code,
       r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(r.gross)]:
       acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:
@@ -8334,8 +8347,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
-      const found=matchingSlipLine(r,view.id,e=>match([e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
-        e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),products.get(e.sku_id),searchSpecs.get(e.sku_id)]));
+      const found=matchingSlipLine(r,view.id,e=>match({entry:e,search:[e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
+        e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),products.get(e.sku_id),searchSpecs.get(e.sku_id)]}));
       if(found)listHits.set(r,found.id);
       return !!found;
     });
@@ -8392,7 +8405,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             (r.credit_amount?-sign(r)*r.credit_amount:r.cash))}원</b></button>`).join("")+"</div>";
     }
     list.scrollTop=view.scroll;
-    choose(Math.max(0,listRows.findIndex(r=>rowContains(r,view.id,view.factor))));
+    // Prefer a unique voucher number over incidental memo hits only while typing.
+    const exact=searchChanged===true?ledgerReferenceIndex(listRows,q):-1;
+    choose(exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,view.id,view.factor))));
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　"+listRows.length+"건";
   }
 
