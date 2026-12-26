@@ -1270,7 +1270,7 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
 {
   const line={quantity:5,price:1100,tax:550,remaining:0};
   const used={quantity:2,tax:219,pending:1};
-  assert.equal(returnRemainderText(line,used,"2","222"),"반품 후 원전표 잔여 수량 1 · 잔여 세액 109원 · 잔여 합계 1,209원");
+  assert.equal(returnRemainderText(line,used,"2","222"),"반품 후 원전표 잔여 수량 1 · 잔여 공급가액 1,100원 · 잔여 세액 109원 · 잔여 합계 1,209원");
   assert.match(returnRemainderText(line,used,"3","331"),/전량 반품/);
   for(const [qty,tax] of [["4","331"],["3","330"],["2","332"],["2",""],["0","0"]])
     assert.equal(returnRemainderText(line,used,qty,tax),"");
@@ -2413,6 +2413,10 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
 {
   const entry={balju_order:"SO-01",balju_line:"ROW-10"};
   const row={entry,search:["팬 SO-01 ROW-10"],amounts:{가능:8000n},quantities:{가능:3}};
+  const credit={...row,quantities:{가능:3,잔여공급가:4000n,잔여세액:399,잔여합계:4399n}};
+  assert.ok(returnLookup("주문행:ROW-10 가능:3 잔여공급가:4,000원 잔여세액：399 잔여합계:4399")(credit));
+  for(const q of ["주문행:ROW-1 잔여합계:4399","잔여합계:439","잔여세액:400","잔여공급가:40,00","잔여합계:"])
+    assert.ok(!returnLookup(q)(credit));
   for(const [lookup,n] of [[returnLookup,3],[settlementLookup,8000]]){
     assert.ok(lookup("팬 주문번호:SO-01 주문행：ROW-10 가능:"+n)(row));
     assert.ok(lookup("so-0 row-1")(row));

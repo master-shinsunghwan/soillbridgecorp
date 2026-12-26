@@ -542,17 +542,17 @@ export function returnImpact(kind,gross,tax,undo=false,quantity,unit=""){
 
 // This is the unallocated portion of the original line, independent of cash settlements.
 function returnBalance(original,used){
-  if(!used?.quantity)return;
-  const left=original.quantity-used.quantity;
-  const tax=original.tax-used.tax;
-  if(left<=0||tax<0)return;
+  const left=original.quantity-(used?.quantity||0);
+  const tax=original.tax-(used?.tax||0);
+  if(!Number.isSafeInteger(left)||left<0||tax<0)return;
   const supply=BigInt(original.price)*BigInt(left);
   return {left,tax,supply,total:supply+BigInt(tax)};
 }
 
 export function returnBalanceText(original,used){
+  if(!used?.quantity)return "";
   const balance=returnBalance(original,used);
-  if(!balance)return "";
+  if(!balance?.left)return "";
   const {left,tax,supply,total}=balance;
   const side=original.kind==="sale"?"반입":"반출";
   return side+" 확정 "+money(used.quantity-used.pending)+(used.pending?" · 반품 초안 "+money(used.pending)+" 제외":"")+
@@ -567,7 +567,7 @@ export function returnRemainderText(original,used,quantity,tax){
   const next=returnBalance(original,{
     quantity:(used?.quantity||0)+Number(quantity),tax:(used?.tax||0)+Number(tax)
   });
-  return next?"반품 후 원전표 잔여 수량 "+money(next.left)+" · 잔여 세액 "+money(next.tax)+
+  return next?.left?"반품 후 원전표 잔여 수량 "+money(next.left)+" · 잔여 공급가액 "+money(next.supply)+"원 · 잔여 세액 "+money(next.tax)+
     "원 · 잔여 합계 "+money(next.total)+"원":"반품 후 원전표 잔여 수량 0 · 전량 반품";
 }
 
@@ -1295,6 +1295,11 @@ export function returnLookup(query){
   const terms=[];
   let warehouse;
   for(const token of query.match(/창고[:：]"[^"]*"(?=\s|$)|\S+/g)||[]){
+    if(/^잔여(공급가|세액|합계)[:：]/.test(token)){
+      if(!/^잔여(공급가|세액|합계)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/.test(token))return ()=>false;
+      terms.push(token.replace(/원$/,""));
+      continue;
+    }
     if(!/^창고[:：]/.test(token)){terms.push(token);continue;}
     const name=/^창고[:：](?:"([^"]+)"|([^\s"]+))$/.exec(token);
     if(!name)return ()=>false;
@@ -1302,7 +1307,7 @@ export function returnLookup(query){
     if(warehouse&&warehouse!==value)return ()=>false;
     warehouse=value;
   }
-  const match=originalLookup(terms.join(" "),/^(원수량|확정|초안|잔여|가능)[:：](\d+|\d{1,3}(?:,\d{3})+)$/,row=>row.quantities);
+  const match=originalLookup(terms.join(" "),/^(원수량|확정|초안|잔여|가능|잔여공급가|잔여세액|잔여합계)[:：](\d+|\d{1,3}(?:,\d{3})+)$/,row=>row.quantities);
   return warehouse?row=>row.warehouse===warehouse&&match(row):match;
 }
 
@@ -9603,11 +9608,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const pending=returned.get(e.id)?.pending||0;
       const quantities={원수량:e.quantity,확정:e.quantity-left-pending,초안:pending,
         잔여:left,가능:e.movement_id?Math.min(left,recovery().available(e.movement_id)):left};
+      // The original line balance excludes pending returns, not payments or recovery limits.
+      if(balance)Object.assign(quantities,{잔여공급가:balance.supply,잔여세액:balance.tax,잔여합계:balance.total});
       const warehouse=hasManualWarehouse(e)?warehouses.get(e.manual_stock_id):null;
       return {entry:e,option:[e.id,label],quantities,warehouse,
         search:[label,e.reference,e.memo,e.slip_note,e.item_note,appliedPrivateName(e,false),...scheduleFor(e).terms,
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
-        ...originalAmountTerms(e.price,e.gross,balance?.total)],blocked:blocked(e)};
+        ...originalAmountTerms(e.price,e.gross,left>0&&left<e.quantity?balance?.total:undefined)],blocked:blocked(e)};
     });
     showOriginals({op:"pickOriginal",kind,quickDay},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
       const matches=candidates.filter(returnLookup(f.lookup.value));
@@ -9672,7 +9679,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
-      (request.op==="pickOriginal"?(canMove()?' 원전표 창고를 정확히 찾으려면 창고:본창고 또는 창고:"제2 창고"를 입력하세요.':"")+" 취소된 반품도 전표번호로 찾을 수 있습니다. 반품 수량 검색 예시　원수량:6 확정:1 초안:1 잔여:4 가능:2 (취소 제외, 가능 수량은 회수분 반영)":
+      (request.op==="pickOriginal"?(canMove()?' 원전표 창고를 정확히 찾으려면 창고:본창고 또는 창고:"제2 창고"를 입력하세요.':"")+" 취소된 반품도 전표번호로 찾을 수 있습니다. 반품 수량 검색 예시　원수량:6 확정:1 초안:1 잔여:4 가능:2 (취소 제외, 가능 수량은 회수분 반영) 원전표 행별 잔여 금액 예시　잔여공급가:4000 잔여세액:400 잔여합계:4400 (결제와 무관)":
         " 금액 검색 예시　합계:12000 미결:9000 초안:1000 가능:8000")+'</small>'+
       '<label>검색순서<select name="originalOrder">'+opts(originalOrders,"default")+'</select></label>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p><div id="originalNotes"></div>'+
