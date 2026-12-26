@@ -10840,7 +10840,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
     if(copying){
       const f=form.elements;
-      $("moneyTitle").textContent=(favorite?"빠른전표입력 · ":journalCopy&&r.voucher_ref?"선택 품목 복사 · ":"전표 복사 · ")+r.reference;
+      const sourceLine=!favorite&&!statementCopy&&r.voucher_ref&&entries.get(r.id);
+      $("moneyTitle").textContent=sourceLine?"선택 품목 복사 · "+recentVoucherLabel(sourceLine):
+        (favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
       f.reference.value="CP-"+kstDate().replaceAll("-","")+"-"+code.slice(0,8);
       const cashCopy=needsBook&&favorite?fastEntry:null;
       f.memo.value=statementCopy?db.finance.products.find(p=>p.id===r.sku_id).name.slice(0,160):cashCopy?.memo??r.memo??"";
@@ -10867,6 +10869,20 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
       }
       $("moneyFields").prepend(note);
+      if(sourceLine){
+        const product=db.finance.products.find(p=>p.id===sourceLine.sku_id);
+        const progress=returnProgress(sourceLine,returned.get(sourceLine.id),product?.unit);
+        const summary=document.createElement("div");
+        summary.className="priceNote";
+        summary.dataset.copySourceLine="";
+        summary.textContent=[product?.code,product?.name,"원수량 "+money(sourceLine.quantity)+(product?.unit||""),
+          returnOriginalAmounts(sourceLine)].filter(Boolean).join(" · ");
+        if(progress){
+          summary.insertAdjacentHTML("beforeend",progress);
+          summary.append("복사 수량은 반품 전 원수량입니다. 새 거래 수량을 확인하세요.");
+        }
+        note.after(summary);
+      }
     }
     if(draft&&!connected&&!needsBook&&!source&&!shipment){
       const f=form.elements;
