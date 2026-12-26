@@ -1241,8 +1241,9 @@ function issueListFocus(modal,body,footer,query){
   };
 }
 
-function showTradePeriod(db,filters){
+export function showTradePeriod(db,filters,seller=null){
   if(!db.permissions.includes("erp_finance_write")||document.getElementById("statementPeriod"))return;
+  if(seller&&(!seller.id||seller.trade_side==="purchase"))return;
   const dialog=document.createElement("dialog");
   dialog.id="statementPeriod";
   dialog.setAttribute("aria-labelledby","statementPeriodTitle");
@@ -1267,10 +1268,19 @@ function showTradePeriod(db,filters){
   const all=dialog.querySelector("[data-all]"),preview=dialog.querySelector("[data-preview]");
   const status=dialog.querySelector("[role=status]");
   const today=db.asOf.slice(0,10);
-  f.to.value=filters.to.value||today;
-  f.from.value=filters.from.value||f.to.value.slice(0,8)+"01";
-  for(const option of filters.party.options)f.party.append(option.cloneNode(true));
-  f.party.value=filters.party.value;
+  if(seller){
+    dialog.querySelector("h2").textContent="기간 내 거래명세표 하나로";
+    dialog.querySelector("p").textContent="이 매출처의 기간 내 확정 매출과 반입을 거래일 기준으로 합산합니다. 원장의 검색어·분류·품목 선택은 적용하지 않습니다.";
+    f.from.value=filters.from;
+    f.to.value=filters.to;
+    f.party.add(new Option(seller.name+" · "+seller.code,seller.id));
+    f.party.disabled=true;
+  }else{
+    f.to.value=filters.to.value||today;
+    f.from.value=filters.from.value||f.to.value.slice(0,8)+"01";
+    for(const option of filters.party.options)f.party.append(option.cloneNode(true));
+    f.party.value=filters.party.value;
+  }
   const search=dialog.querySelector("[name=customerSearch]"),only=dialog.querySelector("[data-only]");
   let rows=[],checkedOnly=false,message="";
   const selected=()=>rows.filter(row=>row.check.checked).map(row=>row.doc);
@@ -1305,7 +1315,7 @@ function showTradePeriod(db,filters){
     search.value="";
     list.replaceChildren();
     list.scrollTop=0;
-    const result=tradePeriodStatements(db.finance,{from:f.from.value,to:f.to.value,party:f.party.value,
+    const result=tradePeriodStatements(db.finance,{from:f.from.value,to:f.to.value,party:seller?.id||f.party.value,
       excludeSaved:f.excludeSaved.checked});
     const {documents,excluded}=result;
     message=result.error||`매출처 ${documents.length}곳`+(excluded?" · 보관 행 "+excluded+"건 제외":"");

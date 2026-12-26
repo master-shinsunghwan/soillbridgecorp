@@ -4,7 +4,7 @@ import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisib
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
-import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive} from "./reports.js";
+import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
@@ -8062,9 +8062,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       };
       controls.append(voucherButton);
     }
+    const combinedPeriod=periodStatements?.cloneNode();
     if(periodStatements){
       periodStatements.type="button";
       periodStatements.dataset.ledgerStatements="";
+      combinedPeriod.type="button";
+      combinedPeriod.textContent="기간 내 거래명세표 하나로";
+      combinedPeriod.setAttribute("aria-haspopup","dialog");
     }
     const progress=document.createElement("small");
     progress.setAttribute("role","status");
@@ -8094,8 +8098,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const scope=title?.id||(parties?.selected.size===1?[...parties.selected][0]:null);
         const seller=scope&&db.parties.find(p=>p.id===scope&&p.trade_side!=="purchase");
         const sales=seller?data.filter(r=>r.kind==="sale"&&r.factor===1&&r.party_id===scope&&!entries.get(r.id)?.reversal_id):[];
-        if(!seller)periodStatements.remove();
-        else if(!periodStatements.parentElement)controls.insertBefore(periodStatements,progress);
+        if(!seller){
+          periodStatements.remove();
+          combinedPeriod.remove();
+        }else if(!periodStatements.parentElement){
+          controls.insertBefore(periodStatements,progress);
+          controls.insertBefore(combinedPeriod,progress);
+        }
+        combinedPeriod.disabled=pending;
+        combinedPeriod.onclick=()=>{
+          if(!canWrite()||!seller||pending)return;
+          preview.close();
+          showTradePeriod(db,{from:view.from||current[0].effective_on,to:view.to||current.at(-1).effective_on},seller);
+        };
         periodStatements.textContent="조회 매출 명세서 "+sales.length+"건";
         periodStatements.disabled=!sales.length||pending;
         periodStatements.onclick=()=>{
