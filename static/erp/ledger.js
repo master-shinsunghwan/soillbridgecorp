@@ -3803,10 +3803,11 @@ function taxScope(f,sku=f.sku.value){
 
 // Price and tax may have been confirmed for different rows. Resolve each
 // original scope independently, without putting internal IDs on the slip.
-function previousScopeLabel(db,scope){
+export function previousScopeLabel(db,scope,compact=false){
   const [party,kind,sku]=JSON.parse(scope);
   const partner=db.parties.find(p=>p.id===party);
   const item=db.finance.products.find(p=>p.id===sku);
+  if(compact)return [kinds[kind],partner?.code,item?.code].filter(Boolean).join(" · ");
   return [kinds[kind],partner?.name,partner?.code,item?.code,item?.name].filter(Boolean).join(" · ");
 }
 
@@ -7485,10 +7486,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           ${row.itemNote?`<small data-internal-note>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${recent?`<small data-line-recent>${esc(recent)}</small>`:""}
           ${privateLabel?`<small data-line-private>${esc(privateLabel)}</small>`:""}
-          ${reviewPrice(row)?'<small class="lineConflict">단가 재확인</small>':""}
+          ${reviewPrice(row)?`<small class="lineConflict">단가 재확인 · 이전 ${esc(previousScopeLabel(db,row.priceBasis.scope,true))}</small>`:""}
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
-          <small>${esc(row.warehouse||"장부만")}</small>${changedTaxBasis(row)?'<small class="lineConflict">세액 재확인</small>':""}<small data-review hidden></small></button>
+          <small>${esc(row.warehouse||"장부만")}</small>
+          ${changedTaxBasis(row)?`<small class="lineConflict">세액 재확인${row.taxBasis.scopeChanged?" · 이전 "+esc(previousScopeLabel(db,row.taxBasis.scope,true)):""}</small>`:""}
+          <small data-review hidden></small></button>
         <div><b>${total}</b>
           ${product?`<button type="button" data-line-history="${i}" aria-keyshortcuts="F8" aria-label="${i+1}번째 ${label} 거래내역 조회 (F8)">거래내역 (F8)</button>`:""}
           ${product&&priceItems.has(row.sku)?`<button type="button" data-line-price="${i}" aria-haspopup="dialog" aria-keyshortcuts="Shift+F8" aria-label="${i+1}번째 ${label} 최근단가 (Shift+F8)" title="최근 수량·단가 조회 (Shift+F8)">최근단가</button>`:""}

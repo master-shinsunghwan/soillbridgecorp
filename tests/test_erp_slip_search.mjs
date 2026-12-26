@@ -4556,3 +4556,15 @@ console.log("PASS statement options for outstanding, settled, reversed, archived
   assert.equal(firstOnly([planned,{...single,settlement_group:"missing"}]),undefined);
   console.log("PASS whole voucher receipt rejects missing, mixed or reversed allocations");
 }
+
+import {previousScopeLabel} from "../static/erp/ledger.js";
+{
+  const db={parties:[{id:"p",name:"동명",code:"P1"},{id:"s",name:"동명",code:"S1"}],
+    finance:{products:[{id:"a",name:"팬",code:"PAN"},{id:"b",name:"뚜껑",code:"LID"}]}};
+  const purchase=JSON.stringify(["p","purchase","a",""]);
+  assert.equal(previousScopeLabel(db,purchase),"매입 · 동명 · P1 · PAN · 팬");
+  assert.equal(previousScopeLabel(db,purchase,true),"매입 · P1 · PAN");
+  assert.equal(previousScopeLabel(db,JSON.stringify(["s","sale","b",""]),true),"매출 · S1 · LID");
+  assert.equal(previousScopeLabel(db,JSON.stringify(["p","purchase","",""]),true),"매입 · P1");
+  console.log("PASS voucher review identifies the previous side and codes without internal IDs");
+}
