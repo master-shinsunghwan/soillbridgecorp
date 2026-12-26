@@ -3379,10 +3379,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   if(!item)input.title="Enter · 한 건이면 선택, 여러 건이면 목록으로 이동 · 목록에서 Home / End · 첫 항목 ↑ 검색 복귀";
   input.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
+    // A voucher shortcut must not toggle the last matching item in the batch.
+    if(item&&e.key==="Enter"&&!plainTradeKey(e)){e.preventDefault();return;}
     if(singleItem&&["ArrowUp","ArrowDown","Enter"].includes(e.key)){
       if(!plainTradeKey(e)||moveItem(e,null))return;
     }
-    if((!item||search)&&e.key==="Escape"&&plainTradeKey(e)){
+    if(e.key==="Escape"&&plainTradeKey(e)){
       // A search input otherwise consumes the first Escape to clear the query.
       e.preventDefault();
       modal.close();
