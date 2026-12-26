@@ -50,7 +50,7 @@ import {cashBookPreview} from "../static/erp/ledger.js";
   assert.equal(cashBookPreview(null,"receipt",100),"");
   assert.equal(cashBookPreview({balance:0},"income",100,"discard"),"");
 }
-import {returnOutstandingPreview,returnSourceLabel} from "../static/erp/ledger.js";
+import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview} from "../static/erp/ledger.js";
 {
   const source={kind:"sale",id:"s",reference:"A-2",voucher_ref:"A",party_id:"S",trade_date:"2026-12-26"};
   const row={kind:"sale_return",target_id:"s",party_id:"S"};
@@ -60,6 +60,21 @@ import {returnOutstandingPreview,returnSourceLabel} from "../static/erp/ledger.j
   for(const change of [{target_id:"other"},{party_id:"P"},{kind:"receipt"},{kind:"purchase_return"}])
     assert.equal(returnSourceLabel(source,{...row,...change}),"");
   assert.equal(returnSourceLabel(null,row),"");
+  const sale={...source,state:"posted",quantity:6,sku_id:"pan"};
+  const draft={...row,id:"d",sku_id:"pan",state:"draft",quantity:3,tax:0};
+  const other={...draft,id:"o",state:"posted",quantity:1};
+  assert.match(returnReleasePreview(sale,draft,"discard",[draft,other]),/원전표 잔여 2 → 5/);
+  assert.match(returnReleasePreview(sale,other,"reverse",[draft,other]),/원전표 잔여 2 → 3/);
+  assert.equal(returnReleasePreview(sale,other,"discard",[draft,other]),"");
+  assert.equal(returnReleasePreview(sale,draft,"discard",[other]),"");
+  assert.equal(returnReleasePreview({...sale,movement_id:"ship"},draft,"discard",[draft]),"");
+  const ship={operation:"ship",action_id:"ship",reservation_id:"r",sku_id:"pan",party_id:"S",created_at:"09"};
+  const back={...ship,operation:"return",action_id:"m",quantity:4,created_at:"10"};
+  const linked={...draft,movement_id:"m"};
+  const preview=m=>returnReleasePreview({...sale,movement_id:"ship"},linked,"discard",[linked],[ship,m]);
+  assert.match(preview(back),/회수분 중 반입 가능 1 → 4/);
+  assert.equal(preview({...back,party_id:"other"}),"");
+  assert.equal(preview({...back,created_at:"08"}),"");
   console.log("PASS return source uses the exact original entry and matching party and direction");
 }
 {

@@ -416,6 +416,28 @@ export function returnSourceLabel(original,row){
     " · "+original.trade_date;
 }
 
+export function returnReleasePreview(original,row,op,entries,moves){
+  if(!returnSourceLabel(original,row)||original.state!=="posted"||original.reversal_id||
+      !row.id||row.reversal_id||row.sku_id!==original.sku_id||!(row.quantity>0)||
+      !(op==="discard"&&row.state==="draft"||op==="reverse"&&row.state==="posted"))return "";
+  const others=entries.filter(e=>e.id!==row.id);
+  if(others.length!==entries.length-1)return "";
+  const after=original.quantity-(returnAllocations(others).get(original.id)?.quantity||0);
+  const before=after-row.quantity;
+  if(!(before>=0))return "";
+  let text=(op==="discard"?"초안 폐기":"전표 취소")+" 후 예상 · 원전표 잔여 "+money(before)+" → "+money(after);
+  if(original.movement_id||row.movement_id){
+    if(!original.movement_id||!row.movement_id||!moves)return "";
+    const index=recoveryIndex(moves,others);
+    const restored=index.choices(original.movement_id,row.movement_id)[0];
+    if(!restored||restored.free<row.quantity)return "";
+    const free=index.available(original.movement_id);
+    text+=" · 회수분 중 반입 가능 "+money(Math.min(before,free-row.quantity))+" → "+
+      money(Math.min(after,free))+" · 물류 재고 변동 없음";
+  }
+  return text;
+}
+
 export function returnOutstandingPreview(original,gross,credit=null){
   if(!original||original.reversal_id||!["sale","purchase"].includes(original.kind)||
      original.remaining==null||original.remaining<0||!(gross>0))return "";
@@ -10015,6 +10037,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           html+=creditHistory(source,original);
         }
         if(label)html+='<p data-return-source>'+esc(label)+" "+reviewHistoryLink(original,"원전표 이력")+"</p>";
+        if(label){
+          const preview=returnReleasePreview(original,r,op,db.finance.entries,db.fulfilment);
+          if(preview)html+='<p class="priceNote" data-return-release>'+esc(preview)+'</p>';
+        }
       }
       if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+
         "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
