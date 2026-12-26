@@ -652,7 +652,7 @@ import {paymentBookOptions,paymentBookIssue} from "../static/erp/ledger.js";
   assert.equal(plannedTrade(null),false);
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
-import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,voucherDetails,voucherNumber,
+import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,
   voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
@@ -713,6 +713,16 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOption
   for(const bad of [{voucher_ref:"V2"},{voucher_line:2},{voucher_count:3},{voucher_ref:null},{balju_order:"BM-1"}])
     assert.deepEqual(manualPrintRows([{...first,...bad},last],last),[]);
   assert.deepEqual(manualPrintRows([first,b],b),[]);
+  const back={kind:"sale_return",id:"ret",target_id:last.id,sku_id:last.sku_id,party_id:"P",
+    trade_date:"2026-12-25",state:"posted",factor:1};
+  const source=[back,last,first];
+  assert.deepEqual(statementVoucherRows(source,back),[first,last]);
+  assert.deepEqual(statementVoucherRows(source,last),[first,last]);
+  for(const bad of [{target_id:"missing"},{sku_id:"pan"},{party_id:"Q"},{state:"draft"},{factor:-1},
+      {reversal_id:"r"},{movement_id:"m"},{balju_order:"BM"},{balju_line:"L"},{balju_link:"x"}])
+    assert.deepEqual(statementVoucherRows(source,{...back,...bad}),[]);
+  assert.deepEqual(statementVoucherRows([last],back),[]);
+  console.log("PASS return statement resolves only the complete matching original manual sales voucher");
   console.log("PASS whole voucher printing rejects mixed references, duplicate positions and linked orders");
   console.log("PASS manual sibling print preserves saved order and excludes partial, reversed and linked groups");
 }

@@ -2451,6 +2451,18 @@ export function manualPrintRows(source,current){
   return rows;
 }
 
+// A return can point to one line of a multi-item sale outside the current dates.
+export function statementVoucherRows(source,row){
+  if(!row||row.factor!==1||row.reversal_id||row.state!=="posted")return [];
+  let sale=row;
+  if(row.kind==="sale_return"){
+    if(!row.target_id||row.balju_link||row.balju_order||row.balju_line||row.movement_id)return [];
+    sale=source.find(e=>e.id===row.target_id&&e.factor===1);
+    if(!sale||!sale.party_id||sale.party_id!==row.party_id||sale.sku_id!==row.sku_id)return [];
+  }
+  return sale.kind==="sale"&&sale.voucher_ref?manualPrintRows(source,sale):[];
+}
+
 function journalItemsSheet(data,title,scope,total,manual=false){
   const headers=["날짜","거래처","구분","전표번호","품목","순수량","단가","공급가액","세액","합계"];
   const body=data.map(({entry:r,sku,line,label,detail:d})=>{
@@ -4258,11 +4270,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }
     if($("dayStatement")&&statements&&row.factor===1&&!row.reversal_id&&["sale","sale_return"].includes(row.kind)){
       add(row.voucher_ref?"선택 품목 명세서":"거래명세서",()=>statements(db,[row]));
-      if(row.kind==="sale"&&row.voucher_ref){
-        // Use the complete posted voucher even when the search shows one line.
-        const voucherRows=manualPrintRows(source,row);
-        if(voucherRows.length)add("전표 전체 명세서",()=>statements(db,voucherRows));
-      }
+      const voucherRows=statementVoucherRows(source,row);
+      if(voucherRows.length)add(row.kind==="sale_return"?"원매출 전표 전체 명세서 (매출일 기준)":"전표 전체 명세서",
+        ()=>statements(db,voucherRows));
     }
     const description=descriptionField();
     if(description)add("장부 설명 표시",()=>chooseBookDescription(description));
