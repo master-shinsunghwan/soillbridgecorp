@@ -1625,6 +1625,11 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
     const triple=[row,{...row,manualStock:"second"},row,{...row,qty:"4"}];
     const repeated=voucherConflict(triple,single,"sale",stock);
     assert.deepEqual(repeated.indices,[0,2,3]);
+    const multiple=voucherConflict([row,b,b,row,row],single,"sale",stock);
+    assert.deepEqual(multiple.groups,[[1,2],[0,3,4]]);
+    assert.deepEqual(multiple.indices,[0,1,2,3,4]);
+    assert.equal(multiple.index,2);
+    assert.match(multiple.message,/2번째와 3번째.*1번째, 4번째, 5번째/);
     assert.match(repeated.message,/3줄 합계 8개 · 판매가능 3개 · 5개 부족/);
     assert.doesNotMatch(voucherConflict([...triple,{...row,qty:""}],single,"sale",stock).message,/합계|부족/);
     const lines=[row,{...b,qty:"1"},{...row,qty:"3"}].map(r=>({...r,memo:""}));

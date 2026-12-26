@@ -7411,16 +7411,19 @@ export function manualBatchRoom(rows,current){
 // Match the server's duplicate scope across both save modes. The overall
 // cap applies only when all lines share one voucher.
 export function voucherConflict(rows,single,kind,stocks){
-  const seen=new Map();
+  const seen=new Map(),groups=[];
   for(const [i,row] of rows.entries()){
     if(!row.sku)continue;
     const key=row.sku+"/"+(row.manualStock||"");
-    if(seen.has(key)){
-      const first=seen.get(key),stock=row.manualStock&&stocks?.get(row.manualStock);
-      const indices=[first,i];
-      for(let j=i+1;j<rows.length;j++){
-        if(rows[j].sku===row.sku&&(rows[j].manualStock||"")===(row.manualStock||""))indices.push(j);
-      }
+    if(!seen.has(key))seen.set(key,[]);
+    const indices=seen.get(key);
+    indices.push(i);
+    // Preserve the first blocking row even when two groups are interleaved.
+    if(indices.length===2)groups.push(indices);
+  }
+  if(groups.length){
+    const messages=groups.map(indices=>{
+      const row=rows[indices[0]],stock=row.manualStock&&stocks?.get(row.manualStock);
       const numbers=indices.map(n=>(n+1)+"번째").join(indices.length===2?"와 ":", ");
       let message=numbers+" 줄의 품목과 재고 처리 방식이 중복됩니다. "+
         (row.manualStock?(stock?.warehouse||"같은 창고"):"장부만 처리");
@@ -7434,9 +7437,11 @@ export function voucherConflict(rows,single,kind,stocks){
           if(sum>left)message+=" · "+money(sum-left)+unit+" 부족";
         }
       }
-      return {first,index:i,indices,message:message+". 중복을 해소한 뒤 저장하세요."};
-    }
-    seen.set(key,i);
+      return message;
+    });
+    const [first,index]=groups[0];
+    return {first,index,groups,indices:groups.flat().sort((a,b)=>a-b),
+      message:messages.join(". ")+". 중복을 해소한 뒤 저장하세요."};
   }
   if(single&&sumEntryRows(rows)>=1000000000000n){
     return {message:"한 전표 합계는 1조원 미만이어야 합니다. 각 품목의 금액과 세액을 확인하세요."};
@@ -7542,6 +7547,10 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stoc
   function display(focus=true){
     // Row numbers refer to this preview, not the underlying draft until applied.
     const issue=voucherConflict(order.map(r=>r.line),false,kind,stocks);
+    const paired=new Map();
+    for(const group of issue?.groups||[]){
+      for(const i of group)paired.set(i,i===group[0]?group[1]:group[0]);
+    }
     const warning=get("[data-order-duplicate]");
     warning.hidden=!issue;
     warning.textContent=issue?" · "+issue.message:"";
@@ -7557,7 +7566,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stoc
       <span data-value="tax">${displayNumber(r.tax)}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
         ${r.reviewPrice?"<b>단가 재확인</b> ":""}
-        ${issue?.indices?.includes(i)?`<b data-order-pair>${(i===issue.first?issue.index:issue.first)+1}번과 중복</b>`:""}
+        ${paired.has(i)?`<b data-order-pair>${paired.get(i)+1}번과 중복</b>`:""}
         ${r.stockWarning?`<b data-order-stock>${esc(r.stockWarning)}</b>`:""}
         ${r.unchecked?'<b data-order-conflict>매입 중복 확인 불가</b>':""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
