@@ -3996,6 +3996,16 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher} from "../static/
 
 import {filterRecentPrices,recentVoucherLabel} from "../static/erp/ledger.js";
 {
+  const line={reference:"A",quantity:12,price:2300,tax:0,trade_date:"2026-12-01",balju_line:"X1"};
+  const rows=[line,{...line,price:23000},{...line,quantity:1},{...line,tax:230}];
+  for(const compare of [true,false]){
+    assert.deepEqual(filterRecentPrices(rows,"수량:12 단가：2,300원 세액:0 주문행:X1",compare),[line]);
+    assert.deepEqual(filterRecentPrices(rows,"단가:2300 세액:230",compare),[rows[3]]);
+    assert.deepEqual(filterRecentPrices(rows,"수량:12원",compare),[]);
+  }
+  console.log("PASS exact recent quantity, unit price and tax on the same order line");
+}
+{
   const line={reference:"ROW-002",voucher_ref:"M-01",voucher_line:2,voucher_count:3,trade_date:"2026-12-26"};
   assert.equal(recentVoucherLabel(line),"M-01 · 2/3 (ROW-002)");
   for(const compare of [true,false]){

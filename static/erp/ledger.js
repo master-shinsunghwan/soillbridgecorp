@@ -105,7 +105,8 @@ function comparisonDetails(row){
 
 export function filterRecentPrices(rows,query,compare=false){
   if(!query.trim())return rows;
-  const match=originalLookup(query);
+  const match=originalLookup(query,/^(?!수량.*원$)(수량|단가|세액)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,
+    ({entry})=>({수량:entry.quantity,단가:entry.price,세액:entry.tax}));
   return rows.filter(entry=>match({entry,search:[
     recentVoucherLabel(entry),entry.trade_date,entry.trade_date.replaceAll("-",""),...(compare?comparisonDetails(entry):recentPriceDetails(entry))
   ]}));
@@ -145,6 +146,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
   modal.innerHTML=`<h2>최근 거래 단가</h2><p></p>
     <section><label>최근 자료 수 <input type="number" required min="1" step="1" inputmode="numeric" aria-describedby="recentPriceHelp"></label>
       <label>적용 범위<select data-price-scope><option value="both">수량·단가</option><option value="price">단가만</option></select></label>
+      <label>표시 순서<select data-price-sort><option value="">최근순</option><option value="asc">단가 낮은 순</option><option value="desc">단가 높은 순</option></select></label>
       <label>검색<input type="search" placeholder="전표 · 일자 · 적요 · 주문" aria-label="전표번호 또는 일자, 적요, 전용 별칭, 주문번호, 주문행" autocomplete="off"></label>
       <span role="status"></span></section>
     <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>세액</th><th>적용</th></tr></thead>
@@ -239,6 +241,8 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
   const count=modal.querySelector("input[type=number]"),status=modal.querySelector("[role=status]");
   const search=modal.querySelector("input[type=search]");
   const help=modal.querySelector("#recentPriceHelp"),applyHelp=help.textContent;
+  const sort=modal.querySelector("[data-price-sort]");
+  sort.onchange=render;
   const normalLabel=search.getAttribute("aria-label"),normalHint=search.placeholder;
   const orderHelp=allRows.some(r=>r.balju_order||r.balju_line)?
     " 발주모아 번호는 주문번호:SO-01 주문행:ROW-1 형식으로 대소문자까지 정확히 찾을 수 있습니다.":"";
@@ -247,6 +251,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
     const compare=book.value==="all";
     caption.textContent=compare?comparisonLabel:currentLabel;
     help.textContent=(compare?"같은 품목과 거래 구분의 확정 내역입니다. 수량과 단가 적용은 현거래처에서만 가능합니다.":applyHelp)+orderHelp;
+    help.textContent+=" 검색 예시 단가:2,300 세액:230 수량:1";
     search.placeholder=compare?"거래처 · 전표 · 일자 · 주문":normalHint;
     search.setAttribute("aria-label",compare?search.placeholder:normalLabel);
     modal.querySelector("thead th:last-child").textContent=compare?"조회":"적용";
@@ -274,8 +279,11 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
     }
     const compare=book.value==="all";
     const matches=filterRecentPrices(compare?allRows:rows,search.value,compare);
-    for(const source of matches.slice(0,limit))addRow(source);
+    const visible=matches.slice(0,limit);
+    if(sort.value)visible.sort((a,b)=>sort.value==="asc"?a.price-b.price:b.price-a.price);
+    for(const source of visible)addRow(source);
     status.textContent=(compare?"전체 거래처 · 조회 전용 ":search.value.trim()?"검색 결과 ":"동일 거래처 ")+money(matches.length)+"건 중 "+money(body.rows.length)+"건";
+    if(sort.value)status.textContent+=" · 최근 "+money(visible.length)+"건 안에서 정렬";
     if(body.querySelector("[data-price-return]"))status.textContent+=" · 반품은 조회 시점 기준입니다."+(compare?"":" 수량·단가 적용 시 반품 전 원수량을 사용합니다.");
     return true;
   }
