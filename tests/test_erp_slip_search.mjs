@@ -1268,6 +1268,15 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   assert.match(html,/&lt;A&gt;.*2개 품목.*3,300원/);
   assert.equal((html.match(/data-review-history=/g)||[]).length,2);
   console.log("PASS previous draft review excludes incomplete groups and shows the whole saved voucher");
+  const trade={...a,sku_id:"X",quantity:2,price:500,tax:100,memo:"<메모>",party_code:"<S1>"};
+  const detail=previousDraftReview([trade],trade,new Map([["X","<제품>"]]));
+  assert.match(detail,/&lt;S1&gt;[\s\S]*&lt;제품&gt; · &lt;메모&gt; · 장부만/);
+  assert.match(detail,/2 × 500원 · 세액 100원 · 합계 1,100원/);
+  assert.match(previousDraftReview([],{...trade,manual_stock_id:"s"}),/확정 시 재고 반영/);
+  const linked=previousDraftReview([],{...trade,balju_order:"PO-1",balju_line:"<10>"});
+  assert.match(linked,/발주모아 PO-1 · 주문행 &lt;10&gt;/);
+  assert.doesNotMatch(linked,/장부만|확정 시 재고 반영/);
+  console.log("PASS previous trade details distinguish linked and manual lines");
 }
 {
   const draft={op:"draft"},repeat={checked:false,hasAttribute:()=>false};
