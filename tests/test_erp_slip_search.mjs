@@ -2890,6 +2890,22 @@ import {sharedAliasSkus} from "../static/erp/ledger.js";
     assert.equal(sharedAliasSkus([item,{...other,...change}]).size,0);
   console.log("PASS private book marks shared aliases only for distinct enabled items");
 }
+import {cashEntryReview} from "../static/erp/ledger.js";
+{
+  const initial=cashEntryReview(null,"income","","1000");
+  const {basis,warning}=cashEntryReview(initial.basis,"income","A","1000");
+  assert.equal(warning,"");
+  assert.equal(initial.basis.book,"");
+  assert.match(cashEntryReview(basis,"expense","B","1000").warning,/입금 → 기타 출금.*장부 변경.*1,000원/);
+  assert.equal(cashEntryReview(basis,"expense","B","2000").warning,"");
+  const blank=cashEntryReview(basis,"income","","1000");
+  assert.equal(blank.warning,"");
+  assert.match(cashEntryReview(blank.basis,"income","B","1000").warning,/장부 변경/);
+  assert.equal(cashEntryReview(blank.basis,"income","A","1000").warning,"");
+  assert.equal(cashEntryReview(basis,"expense","B","").basis,null);
+  assert.equal(cashEntryReview(basis,"payment","B","1000").basis,null);
+  console.log("PASS cash amount reminder tracks changes of direction and book until edited");
+}
 import {retainedPriceBasis} from "../static/erp/ledger.js";
 {
   const start=retainedPriceBasis(null,"sale:S1:A","1250");

@@ -727,6 +727,18 @@ function cashChange(kind,amount){
     ["payment","expense","sale_refund"].includes(kind)?-amount:null;
 }
 
+// A manual cash amount can survive both a direction switch and a book search.
+export function cashEntryReview(previous,kind,book,value){
+  if(!["income","expense"].includes(kind)||!/^\d{1,12}$/.test(value)||!Number(value))
+    return {basis:null,warning:""};
+  const amount=Number(value);
+  const basis=previous?.amount===amount?{...previous,book:previous.book||book}:{amount,kind,book};
+  const changes=[];
+  if(basis.kind!==kind)changes.push(kinds[basis.kind]+" → "+kinds[kind]);
+  if(book&&basis.book!==book)changes.push("입출금 장부 변경");
+  return {basis,warning:changes.length?changes.join(" · ")+" · 이전 금액 "+money(amount)+"원과 적요를 확인하세요.":""};
+}
+
 export function cashBookPreview(book,kind,value,op="post",scope="이 전표만"){
   if(book?.balance==null||!["post","reverse"].includes(op)||!/^\d{1,12}$/.test(String(value)))return "";
   const amount=BigInt(value);
@@ -9740,7 +9752,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const kindOptions=quickChoices.length?quickChoices.map(k=>[k,tradeNumber(k)+". "+kinds[k]]):
         choices.map(k=>[k,kinds[k]]);
       const accountHint=direct&&needsBook&&op==="add"?
-        '<small data-cash-account aria-live="polite"></small>':
+        '<small data-cash-account aria-live="polite"></small><small data-cash-retained role="status" class="baljuWarning" hidden></small>':
         op==="credit"||direct&&op==="add"?'<small data-trade-account aria-live="polite"></small>':"";
       const kindField='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select>'+accountHint+'</label>';
       const dateInput=direct||quickPayment||copyDate||shipment||recoveries.length?
@@ -10570,6 +10582,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const repeatTrade=form.querySelector("[data-repeat-trade]");
     const priorLines=repeatTrade&&(voucherDetails(db.finance.entries,previousDraft)?.lines||[previousDraft]);
     const cashAccount=form.querySelector("[data-cash-account]");
+    const retainedCash=form.querySelector("[data-cash-retained]");
+    let cashBasis;
     const tradeAccount=form.querySelector("[data-trade-account]");
     form.oninput=()=>{
       if(!draft)return updatePeriod?.();
@@ -10584,6 +10598,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           "미지급금은 그대로입니다. 매입 대금은 입출내역 관리에서 ‘매입 지급’을 선택하세요.";
         const label="계정과목 · "+journalAccount(kind)+" (자동) · "+guide;
         if(cashAccount.textContent!==label)cashAccount.textContent=label;
+        const review=cashEntryReview(cashBasis,kind,form.elements.book.value,form.elements.price.value);
+        cashBasis=review.basis;
+        retainedCash.hidden=!review.warning;
+        if(retainedCash.textContent!==review.warning)retainedCash.textContent=review.warning;
       }
       if(carried){
         const f=form.elements;
