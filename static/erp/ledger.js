@@ -11298,6 +11298,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       },db,null,traded,{initialQuery,fromPrivate,stockSide:f.kind.value});
     }
     if(findItem)findItem.onclick=()=>findCatalog();
+    if(manual&&findItem&&form.elements.sku&&form.elements.qty){
+      const {sku,qty}=form.elements;
+      const switchItemQuantity=e=>{
+        if(e.code!=="NumpadDivide"||!plainEntryKey(e,true))return;
+        if(sku.disabled||qty.disabled||qty.readOnly||findItem.hidden||!sku.value)return;
+        e.preventDefault();
+        if(writing||e.repeat)return;
+        focusSlipField(e.target===sku?qty:sku);
+      };
+      sku.addEventListener("keydown",switchItemQuantity);
+      qty.addEventListener("keydown",switchItemQuantity);
+    }
     const weekday=form.querySelector("[data-trade-weekday]");
     const returnDate=form.querySelector("[data-return-date]");
     const dateHint=form.querySelector(".movementDate");
@@ -11511,6 +11523,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           itemHistory.hidden=findItem.hidden||missing||!f.sku.value;
           findItem.textContent=missing?(f.kind.value==="sale"?"매출처 먼저 선택":"매입처 먼저 선택"):"품목 찾기";
           f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
+          if(manual&&f.sku.title&&f.sku.value){
+            f.sku.title+=" · 숫자 키패드 ÷ 수량으로 이동";
+            f.qty.title+=" · 숫자 키패드 ÷ 품목으로 이동";
+          }
           if(quickDay&&f.sku.title&&!f.sku.disabled&&f.sku.value)
             f.sku.title+=f.memo.readOnly?" · Enter로 수량 이동":" · Enter로 적요 이동";
         }
