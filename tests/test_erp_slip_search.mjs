@@ -444,7 +444,15 @@ import {settlementBalancePreview,creditBalancePreview} from "../static/erp/ledge
   console.log("PASS schedule checks remove only the posted allocation and preserve other pending drafts");
   console.log("PASS preview only the selected settlement effect on its original balance");
 }
-import {returnDecisionChanged,returnBalanceChange} from "../static/erp/ledger.js";
+import {returnDecisionChanged,returnBalanceChange,sameReturnSource} from "../static/erp/ledger.js";
+{
+  const line={id:"id",state:"posted",kind:"sale",reference:"R-1",voucher_ref:"R",voucher_line:"1",
+    balju_order:"SO",balju_line:"L",balju_link:"link",remaining:1100,price:1000,tax:100,gross:1100};
+  assert.ok(sameReturnSource(line,{...line,remaining:0}));
+  for(const key of [...Object.keys(line).filter(k=>k!=="remaining"),"reversal_id","manual_stock_id","movement_id","sku_id","party_id"])
+    assert.equal(sameReturnSource(line,{...line,[key]:"changed"}),false,key);
+  assert.equal(sameReturnSource(line,null),false);
+}
 {
   const original={id:"S",kind:"sale",remaining:1500};
   assert.equal(returnBalanceChange(original,{id:"S",remaining:"1500"}),"");

@@ -1440,6 +1440,19 @@ function afterPaymentBook(fields){
   if(fields.planBook?.value&&!fields.planBook.disabled&&fields.reference&&!fields.reference.disabled)return "reference";
 }
 
+export function sameReturnSource(original,current){
+  if(!original?.id||current?.state!=="posted"||current.reversal_id)return false;
+  // Payments and other returns may change the balance, never the selected line.
+  return ["id","kind","party_id","sku_id","trade_date","quantity","price","tax","gross",
+    "reference","voucher_ref","voucher_line","balju_order","balju_line","balju_link",
+    "movement_id","manual_stock_id"].every(key=>current[key]===original[key]);
+}
+
+function returnOriginalAmounts(row){
+  return ["원단가 "+money(row.price)+"원","공급가액 "+money(row.gross-row.tax)+"원",
+    "세액 "+money(row.tax)+"원","원전표 합계 "+money(row.gross)+"원"].join(" · ");
+}
+
 export function returnBalanceChange(original,current){
   if(!original||original.id!==current?.id||original.remaining==null||current.remaining==null||
       BigInt(original.remaining)===BigInt(current.remaining))return "";
@@ -9629,8 +9642,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(current){
         const amounts=document.createElement("strong");
         amounts.className="originalAmounts";
-        amounts.textContent=["원단가 "+money(current.price)+"원","공급가액 "+money(current.gross-current.tax)+"원",
-          "세액 "+money(current.tax)+"원","원전표 합계 "+money(current.gross)+"원"].join(" · ");
+        amounts.textContent=returnOriginalAmounts(current);
         info.append(amounts);
         if(current.movement_id){
           const text=recoverySummary(recovery().choices(current.movement_id),returnRoom(current));
@@ -10527,7 +10539,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         Object.assign(payload,{target:r.id,party:r.party_id});
         if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+
           recoveryOptions(recoveries[0].action_id)+'</select></label>';
-        html+=`<p>원전표 ${esc(op==="credit"?recentVoucherLabel(r):voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 <span data-original-balance>${money(r.remaining)}원</span></p>`;
+        const balanceLabel=op==="credit"?(r.kind==="sale"?"미수금":"미지급금"):"잔여";
+        html+=`<p>원전표 ${esc(op==="credit"?recentVoucherLabel(r):voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · ${balanceLabel} <span data-original-balance>${money(r.remaining)}원</span></p>`;
+        if(op==="credit")html+=`<small class="priceNote" data-return-original>원수량 ${money(r.quantity)} · ${esc(returnOriginalAmounts(r))}</small>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
         if(selection)html+='<button type="button" id="reselectOriginal">원전표 다시 선택</button>'+
           (op==="credit"?'<small data-return-no-source role="status" hidden>현재 선택할 수 있는 원전표가 없습니다. 입력 내용은 유지됩니다. 반품 잔여를 다시 조회하세요.</small>':"");
@@ -10937,6 +10951,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           reload.disabled=true;
           $("moneySubmit").disabled=true;
           const balanceField=form.querySelector("[data-original-balance]");
+          const originalAmounts=form.querySelector("[data-return-original]");
+          originalAmounts.hidden=true;
           balanceField.textContent="확인 중";
           if(f.movement){
             f.movement.disabled=true;
@@ -10971,8 +10987,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             }
             const entry=fresh.finance.entries.find(e=>e.id===r.id);
             if(entry?.reversal_id)throw Error("취소된 원전표입니다. 다른 원전표를 선택하세요.");
-            if(!entry||entry.state!=="posted"||
-                !["kind","party_id","sku_id","trade_date","quantity","price","tax","movement_id","manual_stock_id"].every(k=>entry[k]===r[k]))
+            if(!sameReturnSource(r,entry))
               throw Error("원전표가 변경되었거나 조회되지 않습니다. 원전표를 다시 선택하세요.");
             if(f.manualStock){
               const product=db.finance.products.find(p=>p.id===r.sku_id);
@@ -11022,6 +11037,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             note.textContent=returnWarning||returnBalanceText(r,used)||
               "원전표 잔여 "+money(available)+" · 잔여 세액 "+money(r.tax)+"원";
             showTaxChange();
+            originalAmounts.hidden=false;
           }catch(error){
             if(!dialog.open||!reload.isConnected)return;
             balanceField.textContent="확인 불가";
