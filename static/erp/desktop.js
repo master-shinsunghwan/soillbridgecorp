@@ -1455,6 +1455,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const fields=form.elements;
   const firstField=(code||moves)&&!pickerItem?fields.code:fields.ref;
   firstField.autofocus=true;
+  if(itemHistory&&!pickerItem)fields.code.addEventListener("keydown",e=>{
+    // Escape should return to the product, not erase its prefilled filter.
+    if(e.key!=="Escape"||!plainTradeKey(e)||fields.code.value!==code)return;
+    e.preventDefault();
+    modal.close();
+  });
   const validLimit=()=>fields.limit.validity.valid&&/^\d+$/.test(fields.limit.value);
   const limitMode=()=>{
     const manual=fields.count.value==="custom";
@@ -3513,10 +3519,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       return;
     }
     if(e.key==="F8"){
+      if(!plainTradeKey(e))return;
       e.preventDefault();
-      if(e.repeat)return;
-      const target=row||list.querySelector("[aria-pressed=true]")?.closest(".skuChoice")||
-        (list.childElementCount===1?list.firstElementChild:null);
+      // A focused row is explicit. Outside a row, never guess between picks.
+      const selected=row?null:list.querySelectorAll("[data-id][aria-pressed=true]");
+      const target=row||(selected.length===1?selected[0].closest(".skuChoice"):
+        list.childElementCount===1?list.firstElementChild:null);
       if(target)inspect(target.querySelector("[data-id]").dataset.id);
       else modal.querySelector("[role=status]").textContent="조회할 품목에 초점을 맞추거나 거래내역 버튼을 누르세요.";
     }else if(row&&["ArrowUp","ArrowDown"].includes(e.key)){
