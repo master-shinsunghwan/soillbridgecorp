@@ -1398,7 +1398,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     code&&!moves?all.filter(isItemSlip):all;
   const party=pickerItem&&view.fromVoucher&&["sale","purchase"].includes(view.side)&&view.voucherParty;
   const productHistory=itemHistory&&!pickerItem;
-  const linkedSearch=(tabbed||view.fromLedger||productHistory||printPicker)&&
+  const linkedSearch=(tabbed||view.fromLedger||productHistory||printPicker||(pickerItem&&view.fromVoucher))&&
     index.some(r=>r.balju_order||r.balju_line||r.returnIdentity);
   modal.id="slipSearch";
   modal.setAttribute("aria-labelledby","slipTitle");
