@@ -161,6 +161,13 @@ function partialVouchers(selected){
   return partial;
 }
 
+export function statementLineScope(sale){
+  const line=Number(sale.voucher_line),count=Number(sale.voucher_count);
+  if(!sale.voucher_ref||!Number.isInteger(count)||count<2)return "";
+  return Number.isInteger(line)&&line>=1&&line<=count?
+    `전체 ${count}개 중 ${line}번 품목만`:"선택 품목만";
+}
+
 export function statementSelectionNote(selected){
   const partial=partialVouchers(selected);
   if(!partial.size)return "";
@@ -388,6 +395,11 @@ function printStatement(documents,options={},actor,asOf){
     <button type="button" data-close>닫기</button><button type="button" class="primary" data-print>인쇄</button>
     </div><div class="statementPages"></div>`;
   const pages=modal.querySelector(".statementPages");
+  if(options.lineScope){
+    const scope=document.createElement("strong");
+    scope.textContent=options.lineScope;
+    modal.querySelector(".buttons").prepend(scope);
+  }
   const type=modal.querySelector("[name=document]");
   if(options.focused){
     for(const option of [...type.options])if(option.value!=="paymentProof")option.remove();
@@ -1618,11 +1630,12 @@ export function statement(db,sale,api,refresh,revision=null,originHistory=null){
     e.state==="posted"&&!e.reversal_id);
   const sheet=statementSheet(sale,sku,returns,revision);
   const {rows,lines,subtotal,tax}=sheet;
+  const lineScope=statementLineScope(sale);
   const {dialog,actions,content,add}=preview(saved?"거래명세서 보관본 "+revision.revision+"차":"거래명세서 미리보기",
     "소일브릿지　→　"+(saved?.party||sale.party)+" 귀중",
     ["거래일","전표번호","구분","품목","수량","단가","공급가액","세액","합계"],rows,
     "공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　합계 "+fmt(subtotal+tax)+"원",
-    (sale.reversal_id?"취소된 원전표 ":"원전표 ")+sale.reference+" · 확정 반품 반영 · 수금 제외 · 미발송");
+    (sale.reversal_id?"취소된 원전표 ":"원전표 ")+sale.reference+(lineScope?" · "+lineScope:"")+" · 확정 반품 반영 · 수금 제외 · 미발송");
   if(history.length){
     const picker=add(add(content,"label","보관 이력"),"select");
     if(!sale.reversal_id)add(picker,"option","현재 내역").value="";
@@ -1642,7 +1655,7 @@ export function statement(db,sale,api,refresh,revision=null,originHistory=null){
   }
   if(db.permissions.includes("erp_finance_write")){
     add(actions,"button","인쇄 메뉴").onclick=()=>printStatement([sheet],
-      statementOptions(sale,lines,db.finance.entries,!!saved),db.actor,db.asOf);
+      {...statementOptions(sale,lines,db.finance.entries,!!saved),lineScope},db.actor,db.asOf);
   }
   if(saved){
     add(content,"p","보관 사유　"+revision.reason);

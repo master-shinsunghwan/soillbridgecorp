@@ -2626,6 +2626,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
 import {statementLookupFields} from "../static/erp/reports.js";
+import {statementLineScope} from "../static/erp/reports.js";
 import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
@@ -3691,6 +3692,10 @@ import {filterRecentPrices} from "../static/erp/ledger.js";
     assert.equal(full.focused,undefined);
     assert.equal(full.partial.size,0);
     assert.equal(statementSelectionNote([]),"");
+    assert.equal(statementLineScope({}),"");
+    assert.equal(statementLineScope({voucher_ref:"A1",voucher_count:1,voucher_line:1}),"");
+    assert.equal(statementLineScope({...child,voucher_line:"2"}),"전체 2개 중 2번 품목만");
+    assert.equal(statementLineScope({...child,voucher_line:0}),"선택 품목만");
     assert.equal(statementSelectionNote(picked),"");
     assert.match(statementSelectionNote([picked[1]]),/A1 전체 2개 중 1개/);
     const other={sale:{...picked[1].sale,manual_group:"another",voucher_ref:"A2"}};
