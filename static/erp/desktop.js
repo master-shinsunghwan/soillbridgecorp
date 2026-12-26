@@ -798,6 +798,28 @@ export function journalAccount(kind){
   return accounts[kind];
 }
 
+// Use the filtered activity lines, including reversals on their effective day.
+export function journalReturnSummary(rows,products){
+  const groups=new Map();
+  for(const row of rows){
+    if(row.kind!=="sale_return"&&row.kind!=="purchase_return")continue;
+    if(row.state==="draft"||row.state==="discarded")continue;
+    const bucket=groups.get(row.kind)??{units:new Map(),net:0n,tax:0n,gross:0n};
+    const {quantity,net,tax,gross}=signedItem(row);
+    const unit=products.get(row.sku_id)?.unit||"단위 미지정";
+    bucket.units.set(unit,(bucket.units.get(unit)??0n)+quantity);
+    bucket.net+=net;
+    bucket.tax+=tax;
+    bucket.gross+=gross;
+    groups.set(row.kind,bucket);
+  }
+  return ["sale_return","purchase_return"].filter(k=>groups.has(k)).map(k=>{
+    const b=groups.get(k);
+    const quantities=Array.from(b.units,([unit,n])=>fmt(n)+" "+unit).join(" / ");
+    return kinds[k]+" · "+quantities+" · 공급가액 "+fmt(b.net)+"원 · 세액 "+fmt(b.tax)+"원 · 합계 "+fmt(b.gross)+"원";
+  });
+}
+
 export function journalRow(r){
   const factor=r.factor===-1?-1:1;
   const amount=BigInt(r.gross)*BigInt(factor)*BigInt(r.kind.endsWith("_return")?-1:1);
@@ -4649,6 +4671,14 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       $("daySum").textContent=`분개 미리보기 · ${rows.length}건　차변 ${total}　대변 ${total}　· 취소분 역분개 포함`+
         (pending?`　· 대조 필요 ${pending}건 합계 제외`:"");
     }else $("daySum").textContent=`${listRows.length}건${listRows.length!==rows.length?" · 상세 "+rows.length+"행":""}　 입고입금액　${sum(6)}　 출고출금액　${sum(7)}　 ·　거래·결제 합산, 통장 잔액과 구분`;
+    if(!v.split){
+      for(const text of journalReturnSummary(rows,products)){
+        const line=document.createElement("div");
+        line.dataset.dayReturnTotal="";
+        line.textContent=text;
+        $("daySum").append(line);
+      }
+    }
     if(compact&&exactFilter&&rows.length>listRows.length){
       const matched=rows.filter(matchLine);
       if(matched.length&&matched.length<rows.length){

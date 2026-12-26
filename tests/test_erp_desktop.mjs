@@ -1,4 +1,16 @@
-import {allocationLabel,returnProgress,returnAllocations} from "../static/erp/desktop.js";
+import {allocationLabel,returnProgress,returnAllocations,journalReturnSummary} from "../static/erp/desktop.js";
+{
+  const products=new Map([["a",{unit:"개"}],["b",{unit:"상자"}]]);
+  const ret={kind:"sale_return",sku_id:"a",quantity:2,gross:2200,tax:200};
+  const undo={...ret,factor:-1};
+  const summary=(...rows)=>journalReturnSummary(rows,products);
+  assert.deepEqual(summary(undo),["반입 · 2 개 · 공급가액 2,000원 · 세액 200원 · 합계 2,200원"]);
+  assert.deepEqual(summary(ret,undo,{...ret,kind:"purchase_return",sku_id:null}),[
+    "반입 · 0 개 · 공급가액 0원 · 세액 0원 · 합계 0원",
+    "반출 · -2 단위 미지정 · 공급가액 -2,000원 · 세액 -200원 · 합계 -2,200원"]);
+  assert.match(summary(ret,{...ret,sku_id:"b"})[0],/-2 개 \/ -2 상자/);
+  assert.deepEqual(summary({...ret,state:"draft"},{...ret,state:"discarded"},{...ret,kind:"sale"}),[]);
+}
 {
   const row={id:"s",kind:"sale",quantity:4,state:"posted"};
   const ret={kind:"sale_return",target_id:"s",state:"posted",quantity:2,tax:200};
