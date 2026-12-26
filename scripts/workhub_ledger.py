@@ -2084,7 +2084,8 @@ def read(db):
                CASE WHEN a.operation='draft' AND a.payload->'oneVoucher'='true'::jsonb
                     THEN coalesce(a.payload->>'manualItem','1') END AS voucher_line,
                a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,
-               row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id) AS price_order
+               -- Drafts have no decision timestamp or ID. Break ties without changing posted price precedence.
+               row_number() OVER (ORDER BY e.trade_date,d.created_at,d.id,e.serial) AS price_order
         FROM erp.ledger_entry e LEFT JOIN erp.party p ON p.id=e.party_id
         LEFT JOIN erp.cash_book b ON b.id=e.book_id
         LEFT JOIN erp.ledger_entry t ON t.id=e.target_id

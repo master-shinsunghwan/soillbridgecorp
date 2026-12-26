@@ -4403,6 +4403,22 @@ class Inventory(unittest.TestCase):
         self.assertEqual(outstanding(), 99000)
         self.assertEqual(before, self.state()["stock"])
 
+    def test_draft_price_order_is_stable(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        drafts = [self.entry("sale", False, sku=sku) for _ in range(12)]
+        # Confirm in reverse creation order. The latest decision still determines the price basis.
+        self.write("post", entry=drafts[1])
+        self.write("post", entry=drafts[0], basis=drafts[1])
+        with erp.connect() as db:
+            def ranks():
+                entries = erp.snapshot(db, ["erp_finance_view"])["finance"]["entries"]
+                return {str(e["id"]): e["price_order"] for e in entries if str(e["id"]) in drafts}
+            first = ranks()
+            self.assertEqual(sorted(first, key=first.get), [drafts[1], drafts[0], *drafts[2:]])
+            db.execute("SET LOCAL enable_hashjoin = off")
+            db.execute("SET LOCAL enable_mergejoin = off")
+            self.assertEqual(first, ranks())
+
     def test_price_history(self):
         products = self.ledger_state()["products"]
         sku = str(next(p["id"] for p in products if p["code"] == self.code.upper()))
