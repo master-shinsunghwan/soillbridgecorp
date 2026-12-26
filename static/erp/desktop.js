@@ -906,7 +906,7 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
   modal.id="categoryChoice";
   modal.setAttribute("aria-label","거래범주 자료선택");
   modal.innerHTML=`<h2>거래범주 자료선택</h2><div class="pickerFields">
-    <input type="search" aria-label="범주명 검색" placeholder="범주명 · 비고 검색">
+    <input type="search" aria-label="범주명 검색" placeholder="범주명 · 비고 검색" aria-keyshortcuts="Enter ArrowDown ArrowUp" title="Enter 또는 ↓ 목록 이동 · ↑ 마지막 항목">
     <button type="button" data-clear>전체 해제</button></div>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><button type="button" data-cancel>취소</button>
@@ -954,6 +954,9 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
     if(e.key==="Enter"){
       e.preventDefault();
       include(e.target);
+    }else if(e.key==="Home"||e.key==="End"){
+      e.preventDefault();
+      (e.key==="Home"?list.firstElementChild:list.lastElementChild)?.querySelector("input")?.focus();
     }else if(e.key==="ArrowUp"||e.key==="ArrowDown"){
       e.preventDefault();
       const up=e.key==="ArrowUp",next=up?row.previousElementSibling:row.nextElementSibling;
@@ -961,10 +964,9 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
     }
   };
   input.onkeydown=e=>{
-    if(e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
-    if(e.key==="ArrowDown"){
+    if(plainTradeKey(e)&&["ArrowDown","ArrowUp","Enter"].includes(e.key)){
       e.preventDefault();
-      firstChoice()?.focus();
+      (e.key==="ArrowUp"?list.lastElementChild?.querySelector("input"):firstChoice())?.focus();
     }
   };
   modal.querySelector("[data-clear]").onclick=()=>{ids.clear();draw();};

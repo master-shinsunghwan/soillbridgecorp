@@ -4212,7 +4212,7 @@ export function bookCategoryVersion(items,key){
 
 function bindVoucherCategories(pick,items){
   const groups=items.filter(c=>!c.retired);
-  let edited=false,lastBook;
+  let edited=false,lastBook,bookHint="";
   const extra=document.createElement("div"),more=document.createElement("button");
   const row=document.createElement("div"),hint=document.createElement("small");
   row.className="categoryLookup";
@@ -4231,10 +4231,11 @@ function bindVoucherCategories(pick,items){
   function clearQuery(){
     query.value="";
     query.setCustomValidity("");
-    hint.textContent="";
+    hint.textContent=bookHint;
   }
   function update(ids){
     edited=true;
+    bookHint="";
     clearQuery();
     pick.value=ids[0]||"";
     extra.replaceChildren();
@@ -4266,12 +4267,12 @@ function bindVoucherCategories(pick,items){
   more.onclick=browse;
   bindSearchInput(query,()=>{
     const term=query.value.trim(),match=categoryPrefix(groups,term);
-    hint.textContent=!term?"":match?"선택 예정 · "+categoryLabel(match):"Enter로 거래범주 자료선택을 여세요.";
+    hint.textContent=!term?bookHint:match?"선택 예정 · "+categoryLabel(match):"Enter로 거래범주 자료선택을 여세요.";
     query.setCustomValidity(term?"검색한 거래범주를 선택하거나 검색어를 지우세요.":"");
   });
   query.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
-    if(e.key==="Escape"&&query.value){
+    if(e.key==="Escape"&&query.value&&!e.shiftKey){
       e.preventDefault();
       e.stopPropagation();
       clearQuery();
@@ -4309,8 +4310,9 @@ function bindVoucherCategories(pick,items){
     if(edited||book===lastBook)return;
     lastBook=book;
     pick.value=bookCategoryVersion(groups,key);
-    if(!query.value)hint.textContent=pick.value?label+" 자동범주 · 이 전표에서 변경하거나 해제할 수 있습니다.":
+    bookHint=pick.value?label+" 자동범주 · 이 전표에서 변경하거나 해제할 수 있습니다.":
       key?inactiveCategoryMessage(label):"";
+    if(!query.value.trim())hint.textContent=bookHint;
   };
 }
 
