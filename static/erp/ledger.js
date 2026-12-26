@@ -1487,6 +1487,9 @@ function pendingSlipItem(sku){
 
 export function quickSlipStep(e,name,fields,linked=false){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="sku"&&!linked&&["sale","purchase"].includes(fields.kind?.value)&&
+      fields.party?.value&&!fields.costType?.value&&fields.sku?.value&&!fields.sku.disabled&&
+      !fields.sku.hidden&&fields.memo&&!fields.memo.disabled&&!fields.memo.hidden&&!fields.memo.readOnly)return "memo";
   if(name==="movement")return afterRecoveryChoice(fields,"memo");
   if(linked&&linkedPaymentFields(fields)){
     if(name==="book"&&fields.memo&&!fields.memo.disabled&&!fields.memo.readOnly)return "memo";
@@ -11000,6 +11003,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           itemHistory.hidden=findItem.hidden||missing||!f.sku.value;
           findItem.textContent=missing?(f.kind.value==="sale"?"매출처 먼저 선택":"매입처 먼저 선택"):"품목 찾기";
           f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
+          if(quickDay&&f.sku.title&&!f.sku.disabled&&f.sku.value)f.sku.title+=" · Enter로 적요 이동";
         }
         f.qty.readOnly=charge;
         if(charge)f.sku.value="";

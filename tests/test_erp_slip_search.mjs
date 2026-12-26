@@ -2600,6 +2600,15 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     const goods={...picked,party:{value:"P"},kind:{value},costType:{value:""}};
     const charge={...goods,costType:{value:"fee"},sku:{disabled:true}};
     assert.equal(directSlipStep(key,"party",goods),"sku");
+    assert.equal(quickSlipStep(key,"sku",goods),"memo");
+    assert.equal(quickSlipStep(key,"sku",{...goods,party:{value:"P",disabled:true}}),"memo");
+    assert.equal(quickSlipStep(key,"sku",goods,true),undefined);
+    for(const change of [{party:{value:""}},{sku:{value:""}},{sku:{value:"A",disabled:true}},
+        {sku:{value:"A",hidden:true}},{costType:{value:"fee"}},{memo:{disabled:true}},
+        {memo:{readOnly:true}},{memo:{hidden:true}},{kind:{value:"sale_return"}}])
+      assert.equal(quickSlipStep(key,"sku",{...goods,...change}),undefined);
+    for(const event of [{key:"ArrowDown"},{key:" "},{...key,shiftKey:true},{...key,repeat:true},{...key,isComposing:true},{...key,keyCode:229}])
+      assert.equal(quickSlipStep(event,"sku",goods),undefined);
     assert.equal(directSlipStep(key,"party",charge),"price");
     for(const [form,target] of [[goods,"sku"],[charge,"price"]]){
       assert.equal(quickSlipStep(key,"party",form),undefined);
