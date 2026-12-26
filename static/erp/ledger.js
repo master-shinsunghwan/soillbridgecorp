@@ -4765,14 +4765,14 @@ export function descriptionSearchTerm(value,useValue,locked,suggested){
   return value.trim();
 }
 
-function bindDescription(form,db,api){
+function bindDescription(form,db,api,terms){
   const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
   const preview=form.querySelector("#memoNumber");
   let choice=null;
-  let appliedCashMemo,review;
-  function trackCashMemo(kind,number=""){
-    if(!form.elements.book||!["income","expense"].includes(kind))return;
-    appliedCashMemo={kind,number,body:memo.value};
+  let review;
+  function trackDescription(kind,number=""){
+    if(!["income","expense","sale","purchase"].includes(kind))return;
+    terms.descriptionBasis={kind,number,body:memo.value};
   }
   function clearNumber(){
     choice=null;
@@ -4794,7 +4794,7 @@ function bindDescription(form,db,api){
   function applyNumber(){
     if(!choice||memo.readOnly||memo.disabled||memo.value!==choice.value||form.elements.kind.value!==choice.kind)return;
     memo.value=choice.body;
-    trackCashMemo(choice.kind,Number(choice.value)+"번 ");
+    trackDescription(choice.kind,Number(choice.value)+"번 ");
     clearNumber();
     remember();
     form.oninput();
@@ -4818,8 +4818,9 @@ function bindDescription(form,db,api){
   }
   const sync=()=>{
     if(choice&&(memo.readOnly||memo.value!==choice.value||form.elements.kind.value!==choice.kind))clearNumber();
-    if(appliedCashMemo&&!searching()&&memo.value!==appliedCashMemo.body)appliedCashMemo=null;
-    if(appliedCashMemo&&!searching()&&appliedCashMemo.kind!==form.elements.kind.value){
+    if(terms.descriptionBasis&&!searching()&&memo.value!==terms.descriptionBasis.body)terms.descriptionBasis=null;
+    const applied=terms.descriptionBasis;
+    if(applied&&!searching()&&applied.kind!==form.elements.kind.value){
       if(!review){
         review=document.createElement("small");
         review.className="baljuWarning";
@@ -4827,7 +4828,7 @@ function bindDescription(form,db,api){
         review.setAttribute("role","status");
         memo.closest(".memoEntry").after(review);
       }
-      const message=kinds[appliedCashMemo.kind]+"에서 선택한 "+appliedCashMemo.number+
+      const message=kinds[applied.kind]+"에서 선택한 "+applied.number+
         "적요를 유지했습니다. F12로 현재 구분의 적요를 확인하세요."+
         (memo.readOnly?" 변경하려면 고정을 해제하세요.":"");
       if(review.textContent!==message)review.textContent=message;
@@ -4859,7 +4860,7 @@ function bindDescription(form,db,api){
     descriptionBook(db,api,kind,body=>{
       if(!memo.isConnected||memo.readOnly||form.elements.kind.value!==kind)return;
       memo.value=body;
-      trackCashMemo(kind);
+      trackDescription(kind);
       memo.dataset.autoMemo="";
       remember();
       form.oninput();
@@ -7726,6 +7727,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(note.value.trim()&&line.sku)line.itemNote=note.value.trim();
     line.memoLocked=f.memo.readOnly;
     line.autoMemo=f.memo.dataset.autoMemo;
+    if(terms.descriptionBasis)line.descriptionBasis=terms.descriptionBasis;
     if(!supplyField.disabled&&supplyScope===supplyKey()&&supplyField.value)line.supplyReview=supplyField.value;
     if(f.manualStock?.value){
       line.manualStock=f.manualStock.value;
@@ -7759,6 +7761,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     f.memo.readOnly=!!row.memoLocked;
     f.memo.dataset.lastSku=row.sku;
     f.memo.dataset.autoMemo=row.autoMemo||"";
+    terms.descriptionBasis=row.descriptionBasis;
     f.tax.placeholder="이번 세액 입력 · 면세는 0";
     if(row.privateBasis)payload.privateBasis=row.privateBasis;
     else delete payload.privateBasis;
@@ -8123,7 +8126,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       return true;
     }
     if(!review())return false;
-    const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,appliedTerms,supplyReview,taxBasis,priceBasis,...row})=>({
+    const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,descriptionBasis,appliedTerms,supplyReview,taxBasis,priceBasis,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
     delete data.manualStock;
@@ -11153,7 +11156,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
     const planBalance=form.querySelector("[data-plan-balance]");
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
-    const updateDescription=$("findDescription")?bindDescription(form,db,api):null;
+    const updateDescription=$("findDescription")?bindDescription(form,db,api,terms):null;
     const proof=form.elements.noProof;
     let proofState=null;
     if(proof)proof.oninput=()=>{proofState.checked=proof.checked;};
