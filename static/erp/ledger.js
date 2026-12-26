@@ -8922,6 +8922,30 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("finList").querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")
       ?.scrollIntoView({block:"nearest"});
   }
+  function visitEntry(r,target,selector){
+    if(isCash())return navigate("ledger","entry",target.id,1);
+    const previous={scope:view.scope,query:view.query,from:view.from,to:view.to,
+      drafts:view.drafts,itemView:view.itemView,filters:{...view.filters},
+      scroll:$("finList").scrollTop,id:r.id,factor:r.factor};
+    focusEntry(target.id,1);
+    if(selected?.id!==target.id)return;
+    const back=document.createElement("button");
+    back.type="button";
+    back.dataset.ledgerReturn="";
+    back.textContent="이전 조회로";
+    back.title="검색 조건과 선택 행 복귀 · "+voucherNumber(r);
+    back.onclick=()=>{
+      Object.assign(view,previous);
+      start(db,mode,view);
+      // An explicitly chosen allocation can differ from the first search hit.
+      const pos=visibleLines.get(lineKey(previous.id,previous.factor));
+      if(pos!=null)choose(pos,previous.id);
+      const link=$("finDetail").querySelector(selector);
+      (link||$("finSearch")).focus({preventScroll:true});
+      (link||$("finSearch")).scrollIntoView({block:"nearest"});
+    };
+    $("finSearch").after(back);
+  }
   function linkedStatementSale(row){
     if(!row||row.factor!==1||row.state!=="posted"||row.reversal_id||!["sale","sale_return"].includes(row.kind))return;
     const sale=entries.get(row.kind==="sale"?row.id:row.target_id);
@@ -9110,30 +9134,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id,1,ledgerProductStock(r,db));
     if(historyButton)historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,{fromLedger:true});
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
-    if(target)out.querySelector("[data-trade-target]").onclick=()=>{
-      if(isCash())return navigate("ledger","entry",target.id,1);
-      const previous={scope:view.scope,query:view.query,from:view.from,to:view.to,
-        drafts:view.drafts,itemView:view.itemView,filters:{...view.filters},
-        scroll:$("finList").scrollTop,id:r.id,factor:r.factor};
-      focusEntry(target.id,1);
-      if(selected?.id!==target.id)return;
-      const back=document.createElement("button");
-      back.type="button";
-      back.dataset.ledgerReturn="";
-      back.textContent="이전 조회로";
-      back.title="검색 조건과 선택 행 복귀 · "+voucherNumber(r);
-      back.onclick=()=>{
-        Object.assign(view,previous);
-        start(db,mode,view);
-        // An explicitly chosen allocation can differ from the first search hit.
-        const pos=visibleLines.get(lineKey(previous.id,previous.factor));
-        if(pos!=null)choose(pos,previous.id);
-        const link=$("finDetail").querySelector("[data-trade-target]");
-        (link||$("finSearch")).focus({preventScroll:true});
-        (link||$("finSearch")).scrollIntoView({block:"nearest"});
-      };
-      $("finSearch").after(back);
-    };
+    if(target)out.querySelector("[data-trade-target]").onclick=()=>visitEntry(r,target,"[data-trade-target]");
     for(const button of out.querySelectorAll("[data-linked-history]")){
       const link=links[Number(button.dataset.linkedHistory)];
       button.onclick=()=>showEntryHistory(db,api,link.id);
@@ -10144,10 +10145,29 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       $("notice").textContent="입출금 장부에서 장부를 먼저 등록하세요.";
       return;
     }
-    const pending=db.finance.entries.find(e=>e.state==="draft"&&voucher.lines.some(t=>t.id===e.target_id));
-    if(pending){
+    const sources=new Map(voucher.lines.map(t=>[t.id,t]));
+    const pending=db.finance.entries.filter(e=>e.state==="draft"&&sources.has(e.target_id));
+    if(pending.length){
       $("notice").classList.remove("success");
-      $("notice").textContent="연결된 초안 "+pending.reference+"을 먼저 확정하거나 폐기하세요.";
+      $("notice").textContent="연결된 초안 "+pending.length+"건을 먼저 확인하세요.";
+      const detail=$("finDetail");
+      if(!detail||selected?.id!==r.id||immediate)return;
+      detail.querySelector("[data-settlement-block]")?.remove();
+      const panel=document.createElement("div");
+      panel.className="finlines linkedTrades";
+      panel.dataset.settlementBlock="";
+      panel.innerHTML="<strong>전체 결제 전에 연결된 초안을 확정하거나 폐기하세요.</strong>";
+      for(const draft of pending){
+        const line=sources.get(draft.target_id);
+        const button=document.createElement("button");
+        button.type="button";
+        button.textContent=[line.reference,products.get(line.sku_id)||line.memo,
+          kinds[draft.kind]+" "+money(draft.gross)+"원",draft.reference,"초안 보기"].filter(Boolean).join(" · ");
+        button.onclick=()=>visitEntry(r,draft,"[data-fin=voucherSettle]");
+        panel.append(button);
+      }
+      detail.append(panel);
+      panel.querySelector("button").focus();
       return;
     }
     const name=settlementName(r),request=requestKey(),plan=r.payment_plan,ref=r.voucher_ref||r.reference;
