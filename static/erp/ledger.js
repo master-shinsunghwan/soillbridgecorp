@@ -7261,6 +7261,41 @@ export function returnStockLimit(kind,stock,remaining){
   return Math.max(0,Math.min(room,available));
 }
 
+function showKitRequirements(panel,data,kits,qty){
+  if(!panel)return;
+  panel.hidden=!kits.length;
+  if(panel.hidden){
+    panel.open=false;
+    panel.lastElementChild.textContent="";
+    delete panel.dataset.basis;
+    return;
+  }
+  const basis=JSON.stringify([kits.map(s=>s.id),qty]);
+  if(panel.dataset.basis===basis)return;
+  panel.dataset.basis=basis;
+  const body=panel.lastElementChild;
+  if(!/^\d{1,8}$/.test(qty)||!Number(qty)){
+    body.textContent="세트 수량을 확인하세요.";
+    return;
+  }
+  const stocks=new Map(data.stock.map(s=>[s.id,s]));
+  const lines=["조회 시점 구성 기준 · 재고 예약·차감 없음"];
+  if(kits.length>1)lines.push("세트를 처리할 창고 한 곳의 수량만 확인하세요.");
+  for(const kit of kits){
+    lines.push(kit.warehouse+" · "+money(qty)+"세트");
+    for(const part of data.componentRecipes[kit.id].parts){
+      const stock=stocks.get(part.stock);
+      if(!stock||!Number.isSafeInteger(part.qty)||part.qty<1){
+        lines.push("구성품 창고와 수량을 확인하세요.");
+        continue;
+      }
+      lines.push(stock.code+" · "+stock.name+" · "+stock.warehouse+" · "+
+        money(part.qty)+" × "+money(qty)+" = "+money(BigInt(part.qty)*BigInt(qty))+stock.unit);
+    }
+  }
+  body.textContent=lines.join("\n");
+}
+
 export function manualStockPreview(stock,kind,qty,undo=false){
   if(!stock||!["purchase","sale","sale_return","purchase_return"].includes(kind)||
     !/^\d{1,8}$/.test(qty)||!Number(qty))return null;
@@ -10360,6 +10395,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         select("returnMode","결제분 처리",[["refund",r.kind==="sale"?"환불 · 출금 예정":"환불 · 입금 예정"],["carry","다음 거래 차감"]],"")+
         '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
       if(allowStock)html+='<label>확정 시 재고<select name="manualStock" aria-describedby="stockHint"></select></label><p id="stockHint" class="stockPreview" role="status"></p>';
+      if(allowStock&&manual&&op==="add")html+='<details class="priceNote" data-kit-requirements hidden><summary>세트 구성품별 소요량 · 현재 품목</summary><div class="stockPreview"></div></details>';
       else if(!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
       if(!quickDay)html+=total;
       if(manual&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
@@ -11207,6 +11243,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const repeatTrade=form.querySelector("[data-repeat-trade]");
     const priorLines=repeatTrade&&(voucherDetails(db.finance.entries,previousDraft)?.lines||[previousDraft]);
     const cashAccount=form.querySelector("[data-cash-account]");
+    const kitRequirements=form.querySelector("[data-kit-requirements]");
     const retainedCash=form.querySelector("[data-cash-retained]");
     let cashBasis;
     const tradeAccount=form.querySelector("[data-trade-account]");
@@ -11347,6 +11384,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }
       }
       const chargeType=!connected&&form.elements.costType?.value;
+      if(chargeType||!stockData)showKitRequirements(kitRequirements,null,[]);
       if(allowStock&&chargeType){
         const key=form.elements.manualStock,hint=$("stockHint");
         if(previousStock)key.dataset.chargeReset="1";
@@ -11389,6 +11427,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           key.disabled=!stocks.length;
         }
         const hint=$("stockHint"),stock=key.value&&stocks.find(s=>s.id===key.value);
+        showKitRequirements(kitRequirements,stockData,key.value?[]:kits,f.qty.value);
         const preview=stock&&!f.qty.validity.rangeOverflow&&manualStockPreview(stock,f.kind.value,f.qty.value);
         const text=!warehouses.length?"재고 반영은 창고가 등록된 품목을 선택하세요.":
           !key.value&&kitHint?kitHint:
