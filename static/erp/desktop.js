@@ -4258,6 +4258,11 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }
     if($("dayStatement")&&statements&&row.factor===1&&!row.reversal_id&&["sale","sale_return"].includes(row.kind)){
       add(row.voucher_ref?"선택 품목 명세서":"거래명세서",()=>statements(db,[row]));
+      if(row.kind==="sale"&&row.voucher_ref){
+        // Use the complete posted voucher even when the search shows one line.
+        const voucherRows=manualPrintRows(source,row);
+        if(voucherRows.length)add("전표 전체 명세서",()=>statements(db,voucherRows));
+      }
     }
     const description=descriptionField();
     if(description)add("장부 설명 표시",()=>chooseBookDescription(description));
