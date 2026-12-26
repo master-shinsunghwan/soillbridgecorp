@@ -6723,9 +6723,22 @@ export function compareDraftAmounts(value,rows,taxValue=""){
   const checked=matched||total.state==="match"||vat.state==="match";
   const target=!problem?"":first>=0?"supply":problem===total?"total":"vat";
   // A voucher-wide difference cannot identify an individual line.
+  const supply=total.actual!=null&&vat.actual!=null?{
+    expected:total.expected-vat.expected,actual:total.actual-vat.actual,difference:total.difference-vat.difference
+  }:null;
+  const taxOnly=target==="total"&&supply?.difference===0n;
   const entryField=problem?.state==="mismatch"&&(first>=0||rows.length===1)?
-    (target==="vat"?"tax":"price"):"";
-  return {total,vat,items,first,matched,target,entryField,state:problem?.state||(checked?"match":"idle")};
+    (target==="vat"||taxOnly?"tax":"price"):"";
+  return {total,vat,supply,items,first,matched,target,entryField,state:problem?.state||(checked?"match":"idle")};
+}
+
+function supplyTotalText(check){
+  if(!check)return "";
+  const {expected,actual,difference}=check;
+  if(expected<=0n)return " · 원본 총액이 세액보다 커야 합니다.";
+  return " · 공급가액 합계 "+money(actual)+"원"+(!difference?" 일치":
+    " · 원본 총액에서 세액을 뺀 "+money(expected)+"원보다 "+money(difference<0n?-difference:difference)+
+    "원 "+(difference<0n?"부족":"초과"));
 }
 
 function vatCheckText(result){
@@ -6780,10 +6793,10 @@ function bindTotalCheck(form,batch,focusSlipField){
     scope=key;
     field.disabled=vatField.disabled=!f.party.value;
     if(field.value||vatField.value)cleared=false;
-    const {total:result,vat,items,first,matched,state,target,entryField}=compareDraftAmounts(field.value,batch.dueRows(),vatField.value);
-    const vatText=vatCheckText(vat);
+    const {total:result,vat,supply:net,items,first,matched,state,target,entryField}=compareDraftAmounts(field.value,batch.dueRows(),vatField.value);
+    const vatText=vatCheckText(vat)+supplyTotalText(net);
     if(vatHint.textContent!==vatText)vatHint.textContent=vatText;
-    vatHint.dataset.review=vat.state;
+    vatHint.dataset.review=net?.difference?"mismatch":vat.state;
     const text=cleared?"거래처 또는 거래 구분이 바뀌어 원본 총액과 세액을 비웠습니다.":
       field.disabled?"거래처를 먼저 선택하세요.":totalCheckText(result);
     if(status.textContent!==text)status.textContent=text;
