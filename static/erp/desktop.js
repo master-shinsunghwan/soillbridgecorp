@@ -4646,6 +4646,22 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       $("daySum").textContent=`분개 미리보기 · ${rows.length}건　차변 ${total}　대변 ${total}　· 취소분 역분개 포함`+
         (pending?`　· 대조 필요 ${pending}건 합계 제외`:"");
     }else $("daySum").textContent=`${listRows.length}건${listRows.length!==rows.length?" · 상세 "+rows.length+"행":""}　 입고입금액　${sum(6)}　 출고출금액　${sum(7)}　 ·　거래·결제 합산, 통장 잔액과 구분`;
+    if(compact&&exactFilter&&rows.length>listRows.length){
+      const matched=rows.filter(matchLine);
+      if(matched.length&&matched.length<rows.length){
+        const select=document.createElement("button");
+        select.type="button";
+        select.id="daySelectMatches";
+        select.textContent="검색 일치 "+matched.length+"행만 선택";
+        select.title="기존 체크를 바꾸고 일치한 상세행만 선택합니다. 합계는 전표 전체 기준입니다.";
+        select.onclick=()=>{
+          checked.clear();
+          for(const r of matched)checked.add(slipKey(r));
+          syncChecks();
+        };
+        $("daySum").prepend(select,"　전표 전체 ");
+      }
+    }
     const visible=new Set(rows.map(slipKey));
     for(const key of checked)if(!visible.has(key))checked.delete(key);
     syncChecks();

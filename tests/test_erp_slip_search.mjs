@@ -814,6 +814,9 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOption
   const undone=[a,b].map((r,i)=>({...r,reversal_id:"u"+i,reversed_on:"2026-02-03"}));
   const history=[...undone,...undone.map(r=>({...r,factor:-1,ar:-r.ar,effective_on:r.reversed_on}))];
   assert.deepEqual(voucherListRows(history).map(e=>e.ar),[5610,-5610]);
+  const matchSecond=journalLineMatcher("전표번호:S-10 전표행:2",new Map(),new Map(),()=>[]);
+  assert.deepEqual(voucherListRows(history).flatMap(rowLines).filter(matchSecond).map(e=>[e.id,e.factor]),
+    [["b",1],["b",-1]]);
   const drafts=[a,b].map(e=>({...e,factor:undefined,state:"draft"}));
   assert.ok(rowContains(voucherListRows(drafts)[0],"b",undefined));
   console.log("PASS grouped voucher totals, balances, drafts, reversals, detached and linked trade rows");
