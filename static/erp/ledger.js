@@ -8776,7 +8776,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
       (refund?select("book","입출금 장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),"")+
         '<small data-slip-balance aria-live="polite" hidden></small>':
-        '<label>후속 전표 검색 (F12)<input type="search" data-carry-search placeholder="전표 · 품목 · 주문행:… · 가능:…"></label>'+
+        '<label>후속 전표 검색 (F12)<input type="search" data-carry-search aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 품목 · 주문행:… · 가능:…"></label>'+
         select("target","후속 전표",targets.map(t=>t.option),"")+
         '<small class="priceNote" data-carry-target role="status" hidden></small>')+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
@@ -8799,9 +8799,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       };
       bindSearchInput(search,render);
       search.onkeydown=e=>{
-        if(!["Enter","ArrowDown"].includes(e.key)||!plainEntryKey(e,true))return;
+        // As in the original voucher picker, Enter in search must never save a draft.
+        if(e.key==="ArrowDown"&&!plainEntryKey(e,true))return;
+        if(!["Enter","ArrowDown"].includes(e.key)||e.isComposing||e.keyCode===229)return;
+        const advance=plainEntryKey(e);
         e.preventDefault();
-        if(writing||e.repeat)return;
+        if(!advance||writing)return;
         render();
         if(f.target.length===1)return search.select();
         if(f.target.length===2){
