@@ -9606,6 +9606,24 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       terms.priceHint.dataset.retainedPrice="";
       terms.priceHint.setAttribute("role","status");
       terms.priceHint.hidden=true;
+      terms.priceMessage=document.createElement("span");
+      terms.priceHint.append(terms.priceMessage);
+      if(manual&&op==="add"){
+        const keep=document.createElement("button");
+        keep.type="button";
+        keep.dataset.keepPrice="";
+        keep.textContent="현재 단가 유지";
+        keep.onclick=()=>{
+          const f=form.elements;
+          if(writing||terms.priceHint.hidden||!f.party.value||f.costType.value||
+             f.price.disabled||f.price.readOnly||!f.price.reportValidity())return;
+          // Acknowledging a manual price must not adopt a quote or confirm its tax.
+          terms.priceBasis=retainedPriceBasis(null,taxScope(f),f.price.value);
+          form.oninput();
+          (terms.taxHint&&!terms.taxHint.hidden?f.tax:f.price).focus();
+        };
+        terms.priceHint.append(" ",keep);
+      }
       terms.notice.after(terms.priceHint);
       form.elements.price.addEventListener("input",()=>{terms.priceBasis=null;});
     }
@@ -9871,7 +9889,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const review=scopeKey&&terms.priceBasis&&terms.priceBasis.scope!==scopeKey;
         terms.priceHint.hidden=!review;
         const message=review?"거래처, 거래 구분 또는 품목이 바뀌었습니다. 이전에 입력한 단가와 세액을 확인하세요.":"";
-        if(terms.priceHint.textContent!==message)terms.priceHint.textContent=message;
+        if(terms.priceMessage.textContent!==message)terms.priceMessage.textContent=message;
         if(calculate){
           calculate.hidden=charge;
           calculate.disabled=missing;
