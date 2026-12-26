@@ -9563,7 +9563,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       f.price.readOnly=true;
       f.price.tabIndex=-1;
       f.date.min=r.trade_date;
-      f.date.insertAdjacentHTML("afterend",'<small class="baljuWarning" role="status" data-return-date hidden></small>');
+      f.date.insertAdjacentHTML("afterend",'<small id="returnDateHint" class="baljuWarning" role="status" data-return-date hidden></small>');
+      f.date.setAttribute("aria-describedby",[f.date.getAttribute("aria-describedby"),"returnDateHint"].filter(Boolean).join(" "));
       used=returned.get(r.id);
       const left=returnRoom(r);
       f.qty.max=left;
@@ -9704,9 +9705,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       // Keep native validity blocking, but don't cover the inline correction
       // button with the browser's second copy of the same error.
       f.tax.oninvalid=e=>{
-        if(adjust.hidden)return;
+        // With multiple errors, suppressing just this one would focus a later field.
+        if(adjust.hidden||form.querySelector(":invalid:not([name=tax])"))return;
         e.preventDefault();
-        if(form.querySelector(":invalid")===f.tax)f.tax.focus();
+        f.tax.focus();
       };
       adjust.onclick=()=>{
         if(writing)return;
@@ -10116,9 +10118,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(weekday.textContent!==day)weekday.textContent=day;
       if(returnDate){
         const field=form.elements.date;
-        returnDate.hidden=!field.validity.rangeUnderflow;
-        returnDate.textContent=returnDate.hidden?"":"반품일은 "+
-          (field.min>r.trade_date?"회수일 ":"원전표 거래일 ")+field.min+"부터 입력할 수 있습니다.";
+        const issue=field.validity.badInput?"반품일의 연도와 월, 일을 확인하세요.":
+          field.validity.valueMissing?"반품일을 입력하세요.":
+          field.validity.rangeUnderflow?"반품일은 "+
+            (field.min>r.trade_date?"회수일 ":"원전표 거래일 ")+field.min+"부터 입력할 수 있습니다.":
+          field.validity.rangeOverflow?"반품일은 "+field.max+"까지 입력할 수 있습니다.":"";
+        returnDate.hidden=!issue;
+        if(returnDate.textContent!==issue)returnDate.textContent=issue;
       }
       refreshDateChoice();
       updateCashDate(cashDateHint,op==="settle"?r.trade_date:undefined);
