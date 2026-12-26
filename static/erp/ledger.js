@@ -6411,7 +6411,7 @@ export function voucherConflict(rows,single){
 // lines move stock, and only when the user confirms the operation.
 export function manualQuantityParts(lines,catalog,kind,op="post"){
   if(!["sale","purchase"].includes(kind)||!["post","reverse","discard"].includes(op)||
-    lines.some(e=>e.balju_line||e.balju_link||e.movement_id))return null;
+    lines.some(e=>e.balju_order||e.balju_line||e.balju_link||e.movement_id))return null;
   const qty=slipQuantities(lines,catalog);
   if(!qty)return null;
   const subtotal="수량 "+qty.text;
@@ -6420,7 +6420,9 @@ export function manualQuantityParts(lines,catalog,kind,op="post"){
   if(!moved)return {subtotal,movement:"장부만"};
   const reverse=op==="reverse";
   const direction=(kind==="purchase")!==reverse?"입고":"출고";
-  return {subtotal,movement:(reverse?"취소 시 "+direction:direction+" 예정")+" "+moved.text};
+  const ledgerOnly=slipQuantities(lines.filter(e=>!e.manual_stock_id),catalog);
+  return {subtotal,movement:(reverse?"취소 시 "+direction:direction+" 예정")+" "+moved.text+
+    (ledgerOnly?" / 장부만 "+ledgerOnly.text:"")};
 }
 
 export function manualQuantityReview(lines,catalog,kind,op="post"){
@@ -8700,6 +8702,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       <p>${op==="discard"?"함께 입력한 초안을 모두 폐기합니다.":op==="post"?
         "품목별로 지정한 재고를 반영합니다. 확정 후에는 취소 전표로만 정정할 수 있습니다.":
         "취소일에 모든 전표의 금액과 재고 변동을 되돌립니다."} 한 건이라도 처리할 수 없으면 전체를 중단합니다.</p>`;
+    const review=$("moneyFields").querySelector(".manualReview");
+    const warnings=document.createElement("p");
+    warnings.className="baljuWarning";
+    for(const [i,section] of [...review.querySelectorAll(":scope > section")].entries()){
+      const hint=section.querySelector(".stockPreview[data-shortage]");
+      if(!hint)continue;
+      if(!warnings.childElementCount)warnings.textContent="재고 확인이 필요한 품목 ";
+      const jump=document.createElement("button");
+      jump.type="button";
+      jump.textContent=(i+1)+"번";
+      jump.dataset.stockReviewLine=String(i);
+      hint.tabIndex=-1;
+      jump.onclick=()=>hint.focus();
+      warnings.append(jump," ");
+    }
+    if(warnings.childElementCount)review.before(warnings);
     bindDraftControls(false);
     form.oninput=bindPeriodCheck(head);
     form.oninput?.();

@@ -246,8 +246,9 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   const lines=[{sku_id:"p",quantity:2,manual_stock_id:"wh"},{sku_id:"q",quantity:4},
     {sku_id:"p",quantity:3}];
   const review=(kind,rows=lines)=>manualQuantityParts(rows,catalog,kind);
-  assert.deepEqual(review("sale"),{subtotal:"수량 5개 · 4묶음",movement:"출고 예정 2개"});
-  assert.equal(review("purchase").movement,"입고 예정 2개");
+  assert.deepEqual(review("sale"),{subtotal:"수량 5개 · 4묶음",movement:"출고 예정 2개 / 장부만 4묶음 · 3개"});
+  assert.equal(review("purchase").movement,"입고 예정 2개 / 장부만 4묶음 · 3개");
+  assert.equal(review("sale",[{...lines[0],balju_order:"BM"},lines[1]]),null);
   assert.equal(review("sale",lines.slice(1)).movement,"장부만");
   assert.equal(review("sale",[]),null);
   assert.equal(review("sale_return"),null);
@@ -262,10 +263,10 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   const b={sku_id:"B",quantity:2};
   const c={sku_id:"C",quantity:4,manual_stock_id:"other"};
   const review=(op,kind="sale",rows=[a,b,c])=>manualQuantityReview(rows,catalog,kind,op);
-  assert.equal(review("post"),"수량 7개 · 2세트 / 출고 예정 7개");
-  assert.equal(review("reverse"),"수량 7개 · 2세트 / 취소 시 입고 7개");
-  assert.equal(review("post","purchase"),"수량 7개 · 2세트 / 입고 예정 7개");
-  assert.equal(review("reverse","purchase"),"수량 7개 · 2세트 / 취소 시 출고 7개");
+  assert.equal(review("post"),"수량 7개 · 2세트 / 출고 예정 7개 / 장부만 2세트");
+  assert.equal(review("reverse"),"수량 7개 · 2세트 / 취소 시 입고 7개 / 장부만 2세트");
+  assert.equal(review("post","purchase"),"수량 7개 · 2세트 / 입고 예정 7개 / 장부만 2세트");
+  assert.equal(review("reverse","purchase"),"수량 7개 · 2세트 / 취소 시 출고 7개 / 장부만 2세트");
   assert.equal(review("post","sale",[b]),"수량 2세트 / 장부만");
   assert.equal(review("post","sale",[a,{...b,manual_stock_id:"kit"}]),"수량 3개 · 2세트 / 출고 예정 3개 · 2세트");
   assert.equal(review("discard"),"수량 7개 · 2세트 / 재고 변동 없음");
