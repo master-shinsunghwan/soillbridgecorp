@@ -1154,7 +1154,17 @@ import {priceReturnNote,recentLineSource,privateLineSource} from "../static/erp/
   console.log("PASS price references distinguish posted and pending returns without replacing original terms");
 }
 
-import {returnBalanceText,originalReturns,originalReturnHistory} from "../static/erp/ledger.js";
+import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHistory} from "../static/erp/ledger.js";
+
+{
+  const line={quantity:5,price:1100,tax:550,remaining:0};
+  const used={quantity:2,tax:219,pending:1};
+  assert.equal(returnRemainderText(line,used,"2","222"),"반품 후 원전표 잔여 수량 1 · 잔여 세액 109원 · 잔여 합계 1,209원");
+  assert.match(returnRemainderText(line,used,"3","331"),/전량 반품/);
+  for(const [qty,tax] of [["4","331"],["3","330"],["2","332"],["2",""],["0","0"]])
+    assert.equal(returnRemainderText(line,used,qty,tax),"");
+  console.log("PASS return preview subtracts pending quantities and actual VAT, never cash payments");
+}
 {
   const a={id:"a",kind:"sale",party_id:"p",sku_id:"S",voucher_ref:"V"};
   const b={...a,id:"b"};

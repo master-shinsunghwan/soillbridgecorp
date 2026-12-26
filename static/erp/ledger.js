@@ -430,6 +430,17 @@ export function returnBalanceText(original,used){
     "원 · 잔여 합계 "+money(total)+"원"+(original.movement_id?" (회수 수량 별도 확인)":"");
 }
 
+// Project the unused original line, not the cash balance or a warehouse receipt.
+export function returnRemainderText(original,used,quantity,tax){
+  if(returnLineTax(original,used,quantity)===""||!/^\d{1,12}$/.test(tax)||
+    returnTaxIssue(original,used,quantity,tax))return "";
+  const next=returnBalance(original,{
+    quantity:(used?.quantity||0)+Number(quantity),tax:(used?.tax||0)+Number(tax)
+  });
+  return next?"반품 후 원전표 잔여 수량 "+money(next.left)+" · 잔여 세액 "+money(next.tax)+
+    "원 · 잔여 합계 "+money(next.total)+"원":"반품 후 원전표 잔여 수량 0 · 전량 반품";
+}
+
 export function returnLineTax(original,used,quantity){
   const left=original.quantity-(used?.quantity||0);
   const tax=original.tax-(used?.tax||0);
@@ -9426,6 +9437,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const amounts=needsBook?amountField:field("qty",'<span data-qty-label>수량</span>',"number",shipment?.quantity||recoveries[0]?.free||1)+
         amountField+field("tax","세액 (원)","number",0)+(op==="credit"?
           '<div class="totalCheck" data-return-total role="status"><strong id="gross"></strong><small></small>'+
+          '<span data-return-remainder hidden></span>'+
           '<button type="button" data-return-limit hidden></button><button type="button" data-return-tax hidden></button></div>':"");
       const zeroTax=quickDay?'<button type="button" id="zeroQuickTax" hidden>세액 0원 입력 (Enter)</button>':"";
       const total=op==="credit"?"":editable&&!needsBook?
@@ -10539,6 +10551,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           number("qty"),db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
         $("gross").textContent=max?qty.validationMessage:impact?.total||issue?.message||warning;
         panel.querySelector("small").textContent=impact?.detail||"";
+        const remainder=panel.querySelector("[data-return-remainder]");
+        remainder.textContent=valid?returnRemainderText(r,used,qty.value,tax.value):"";
+        remainder.hidden=!remainder.textContent;
         const notice=$("returnSchedule");
         notice.textContent=valid?returnScheduleText(r,returnPlans?.find(p=>p.entry_id===r.id),gross)||returnOutstandingPreview(r,gross):"";
         notice.hidden=!notice.textContent;
