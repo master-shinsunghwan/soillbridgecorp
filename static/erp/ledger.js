@@ -1494,6 +1494,14 @@ function afterTradeItem(fields,quick){
   if(field&&!field.disabled&&!field.readOnly&&!field.hidden)return next;
 }
 
+function quickMemoStep(fields,amount){
+  const memo=fields.memo;
+  if(!memo||memo.disabled||memo.hidden)return;
+  if(!memo.readOnly)return "memo";
+  const field=fields[amount];
+  if(memo.value?.trim()&&field&&!field.disabled&&!field.readOnly&&!field.hidden)return amount;
+}
+
 export function quickSlipStep(e,name,fields,linked=false){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   if(name==="costType"&&!linked)return afterTradeItem(fields,true);
@@ -1505,15 +1513,15 @@ export function quickSlipStep(e,name,fields,linked=false){
       if(name===book)return "kind";
       if(name==="kind"){
         if(book==="party"&&fields.costType)return afterTradeItem(fields,true);
-        const next=book==="party"?"sku":"memo";
-        const field=fields[next];
-        if(field&&!field.disabled&&!field.hidden&&!field.readOnly)return next;
+        if(book==="book")return quickMemoStep(fields,"price");
+        const field=fields.sku;
+        if(field&&!field.disabled&&!field.hidden&&!field.readOnly)return "sku";
       }
     }
   }
   if(name==="sku"&&!linked&&["sale","purchase"].includes(fields.kind?.value)&&
       fields.party?.value&&!fields.costType?.value&&fields.sku?.value&&!fields.sku.disabled&&
-      !fields.sku.hidden&&fields.memo&&!fields.memo.disabled&&!fields.memo.hidden&&!fields.memo.readOnly)return "memo";
+      !fields.sku.hidden)return quickMemoStep(fields,"qty");
   if(name==="movement")return afterRecoveryChoice(fields,"memo");
   if(linked&&linkedPaymentFields(fields)){
     if(name==="book"&&fields.memo&&!fields.memo.disabled&&!fields.memo.readOnly)return "memo";
@@ -1531,6 +1539,7 @@ export function quickSlipStep(e,name,fields,linked=false){
     const first=["book","party","movement"].find(key=>fields[key]&&!fields[key].disabled);
     if(first)return first;
     if(pendingSlipItem(fields.sku))return "sku";
+    if(!linked&&fields.sku?.value&&trades.includes(kind?.value))return quickMemoStep(fields,"qty");
     if(fields.memo&&!fields.memo.disabled)return "memo";
     return;
   }
@@ -11035,7 +11044,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           itemHistory.hidden=findItem.hidden||missing||!f.sku.value;
           findItem.textContent=missing?(f.kind.value==="sale"?"매출처 먼저 선택":"매입처 먼저 선택"):"품목 찾기";
           f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
-          if(quickDay&&f.sku.title&&!f.sku.disabled&&f.sku.value)f.sku.title+=" · Enter로 적요 이동";
+          if(quickDay&&f.sku.title&&!f.sku.disabled&&f.sku.value)
+            f.sku.title+=f.memo.readOnly?" · Enter로 수량 이동":" · Enter로 적요 이동";
         }
         f.qty.readOnly=charge;
         if(charge)f.sku.value="";

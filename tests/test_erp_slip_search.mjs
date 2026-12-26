@@ -2622,6 +2622,11 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     const charge={...goods,costType:{value:"fee"},sku:{disabled:true}};
     assert.equal(directSlipStep(key,"party",goods),"sku");
     assert.equal(quickSlipStep(key,"sku",goods),"memo");
+    const locked={...goods,memo:{value:"고정 적요",readOnly:true}};
+    assert.equal(quickSlipStep(key,"sku",locked),"qty");
+    assert.equal(quickSlipStep(key,"date",{...locked,party:{value:"P",disabled:true}}),"qty");
+    for(const qty of [{disabled:true},{hidden:true},{readOnly:true}])
+      assert.equal(quickSlipStep(key,"sku",{...locked,qty}),undefined);
     assert.equal(quickSlipStep(key,"sku",{...goods,party:{value:"P",disabled:true}}),"memo");
     assert.equal(quickSlipStep(key,"sku",goods,true),undefined);
     for(const change of [{party:{value:""}},{sku:{value:""}},{sku:{value:"A",disabled:true}},
@@ -2676,6 +2681,11 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     const form={kind:{value,options:[1,2]},[book]:{value:"B"},sku:{},memo:{}};
     assert.equal(quickSlipStep(key,book,form),"kind");
     assert.equal(quickSlipStep(key,"kind",form),book==="party"?"sku":"memo");
+    if(book==="book"){
+      const locked={...form,memo:{value:"고정 적요",readOnly:true},price:{}};
+      assert.equal(quickSlipStep(key,"kind",locked),"price");
+      assert.equal(quickSlipStep(key,"kind",{...locked,price:{disabled:true}}),undefined);
+    }
     assert.equal(quickSlipStep(key,"kind",{...form,costType:{value:"fee"}}),"memo");
     if(book==="party")
       assert.equal(quickSlipStep(key,"kind",{...form,costType:{value:"fee"},memo:{readOnly:true},price:{}}),"price");
