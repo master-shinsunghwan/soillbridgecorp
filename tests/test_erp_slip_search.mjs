@@ -77,6 +77,10 @@ import {saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher
   const part={...linked,component_id:"kit",component_line:"ROW-1",line_ref:"internal"};
   const matches=saleOrderIdentityMatcher({baljuOrder:" B1 ",baljuLine:" ROW-1 "});
   assert.ok(matches(linked)&&matches(part));
+  // The first kit reservation keeps the original line. Later parts use internal suffixes.
+  const kit=[part.component_line,part.component_line+"#2"].map(line_ref=>({...part,line_ref}));
+  assert.ok(kit.every(matches));
+  assert.equal(kit.some(saleOrderIdentityMatcher({baljuOrder:"B1",baljuLine:"ROW-1#2"})),false);
   for(const row of [{line_ref:"ROW-1"},{...linked,balju_order:"B10"},{...linked,line_ref:"ROW-10"},
     {...linked,component_id:"missing"},{...part,component_line:"row-1"}])assert.equal(matches(row),false);
   assert.equal(saleOrderIdentityMatcher({baljuLine:"internal"})(part),false);

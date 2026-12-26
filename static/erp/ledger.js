@@ -5682,7 +5682,7 @@ function saleOrderLookup(db,api,context,openShipment){
   }catch{}
   const prev=get("[data-prev]"),next=get("[data-next]"),pageLabel=get(".buttons span");
   const pageSize=25;
-  let data=db,rows=[],page=0,busy=false,picked=null;
+  let data=db,rows=[],page=0,busy=false,picked=null,lookupFailed=false;
   const add=(parent,tag,text)=>{
     const el=document.createElement(tag);
     el.textContent=text;
@@ -5706,8 +5706,9 @@ function saleOrderLookup(db,api,context,openShipment){
     "작성 중인 내용을 유지합니다. 출고 연결은 새 매출에서 거래처를 선택한 직후, 품목과 금액을 입력하기 전에 가능합니다.";
   function pending(value){
     busy=value;
-    for(const el of [query,exactOrder,exactLine,scope,sort,prev,next,reload,...modal.querySelectorAll("section button,[data-choice] button")])
-      el.disabled=value;
+    reload.disabled=value;
+    for(const el of [query,exactOrder,exactLine,scope,sort,prev,next,...modal.querySelectorAll("section button,[data-choice] button")])
+      el.disabled=value||lookupFailed;
   }
   function clearChoice(){
     choice.hidden=true;
@@ -5733,6 +5734,7 @@ function saleOrderLookup(db,api,context,openShipment){
         throw new Error("조회 권한 또는 거래처가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
       data=fresh;
       rows=lookupRows(data);
+      lookupFailed=false;
       if(target){
         const item=rows.find(r=>r.order.id===target.reservation_id);
         const match=item?.events.find(e=>e.move.action_id===target.action_id&&e.loadable);
@@ -5757,14 +5759,17 @@ function saleOrderLookup(db,api,context,openShipment){
       render();
     }catch(error){
       if(!modal.open)return;
+      lookupFailed=true;
       clearChoice();
       rows=[];
       list.replaceChildren();
-      status.textContent=error.message;
+      prev.hidden=next.hidden=true;
+      pageLabel.textContent="";
+      status.textContent="조회 실패 · "+error.message;
     }finally{
       if(modal.open){
         pending(false);
-        if(!modal.contains(document.activeElement))query.focus();
+        if(!modal.contains(document.activeElement))(lookupFailed?reload:query).focus();
       }
     }
   }
@@ -5845,6 +5850,7 @@ function saleOrderLookup(db,api,context,openShipment){
     return panel.querySelector("button");
   }
   function render(focusSale=null){
+    if(lookupFailed)return;
     clearChoice();
     const match=ledgerMatcher(query.value);
     const identity=saleOrderIdentityMatcher({baljuOrder:exactOrder.value,baljuLine:exactLine.value});
