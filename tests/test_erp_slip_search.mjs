@@ -1776,6 +1776,21 @@ import {ledgerRecordStep,ledgerSearchStep} from "../static/erp/ledger.js";
   assert.equal(ledgerRecordStep({key:"Tab"},0,2),undefined);
   console.log("PASS keyboard ledger navigation stays within filtered records");
 }
+import {ledgerProductStock} from "../static/erp/ledger.js";
+{
+  const row={kind:"sale",movement_id:"a",party_id:"s",sku_id:"pan"};
+  const move={action_id:"a",reservation_id:"part",party_id:"s",sku_id:"pan",operation:"ship"};
+  const order={id:"part",party_id:"s",stock_id:"pan2",component_parent:"kit",component_line:"B"};
+  const db={orders:[{...order,id:"other",stock_id:"pan1"},order],fulfilment:[move]};
+  assert.equal(ledgerProductStock(row,db),"pan2");
+  assert.equal(ledgerProductStock({...row,kind:"sale_return"},{...db,fulfilment:[{...move,operation:"return"}]}),"pan2");
+  for(const edit of [{kind:"sale_return"},{sku_id:"kit"},{party_id:"other"},{movement_id:"other"},{manual_stock_id:"pan1"}])
+    assert.equal(ledgerProductStock({...row,...edit},db),undefined);
+  assert.equal(ledgerProductStock(row,{...db,orders:[{...order,party_id:"other"}]}),undefined);
+  assert.equal(ledgerProductStock({manual_stock_id:"pan1"},db),"pan1");
+  assert.equal(ledgerProductStock({balju_line:"B"},db),undefined);
+  console.log("PASS ledger warehouse follows the component reservation for shipments and recoveries");
+}
 import {ledgerHistorySide} from "../static/erp/ledger.js";
 {
   const row={party_id:"s",sku_id:"pan",balju_line:"L"};

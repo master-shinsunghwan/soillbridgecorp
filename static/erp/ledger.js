@@ -7350,6 +7350,17 @@ export function recentLineSource(line,entries,kind,party,day){
     (source.trade_date>day?" · 거래일 확인":"");
 }
 
+// The reservation identifies the component warehouse even after a kit recipe changes.
+export function ledgerProductStock(row,db){
+  if(!row.movement_id)return row.manual_stock_id;
+  const operation=row.kind==="sale"?"ship":row.kind==="sale_return"?"return":null;
+  if(!operation||!row.party_id||!row.sku_id||row.manual_stock_id)return;
+  const move=db.fulfilment?.find(m=>m.action_id===row.movement_id);
+  if(!move?.reservation_id||move.operation!==operation||move.party_id!==row.party_id||move.sku_id!==row.sku_id)return;
+  const order=db.orders?.find(o=>o.id===move.reservation_id);
+  if(order?.party_id===row.party_id)return order.stock_id;
+}
+
 export function ledgerHistorySide(row){
   if(!row?.party_id||!row.sku_id||row.cost_type)return;
   if(row.kind==="sale"||row.kind==="sale_return")return "sale";
@@ -8679,7 +8690,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(register)out.querySelector("[data-private-slip]").onclick=register;
     const historyButton=out.querySelector("[data-ledger-history]");
     const productButton=out.querySelector("[data-ledger-product]");
-    if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id,1,r.manual_stock_id);
+    if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id,1,ledgerProductStock(r,db));
     if(historyButton)historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,true);
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     if(target)out.querySelector("[data-trade-target]").onclick=()=>{
