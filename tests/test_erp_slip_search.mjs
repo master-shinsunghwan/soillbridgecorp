@@ -2626,7 +2626,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
 import {statementLookupFields} from "../static/erp/reports.js";
-import {statementLineScope} from "../static/erp/reports.js";
+import {statementLineScope,statementReturnNote} from "../static/erp/reports.js";
 import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
@@ -3785,6 +3785,13 @@ import {filterRecentPrices} from "../static/erp/ledger.js";
   const saved=journalArchive(row);
   assert.equal(saved.gross,1100n);
   assert.equal(saved.difference,-220n);
+  assert.equal(statementReturnNote(row.sheet,[returned]),"현재 확정 반입 1건");
+  assert.equal(statementReturnNote(saved.sheet,[returned]),"보관 당시 확정 반입 0건 · 현재 확정 반입 1건 · 반입 내역 변경 (현재 합계 − 보관본 -220원)");
+  assert.equal(statementReturnNote({...saved.sheet,canceled:true},[returned]),"보관 당시 확정 반입 0건");
+  const snapshotWithReturn={...saved.sheet,lines:[sale,returned]};
+  assert.equal(statementReturnNote(snapshotWithReturn,[returned]),"보관 당시 확정 반입 1건");
+  assert.match(statementReturnNote(snapshotWithReturn,[]),/보관본 220원/);
+  assert.match(statementReturnNote(snapshotWithReturn,[{...returned,id:"new"}]),/반입 내역 변경 .*보관본 0원/);
   assert.equal(saved.sheet.revision,1);
   assert.deepEqual(saved.sheet.lines,[sale]);
   assert.equal(journalArchive({...row,last:null}),null);

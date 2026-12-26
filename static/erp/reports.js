@@ -161,6 +161,18 @@ function partialVouchers(selected){
   return partial;
 }
 
+export function statementReturnNote(sheet,returns){
+  const current="현재 확정 반입 "+returns.length+"건";
+  if(!sheet.revision)return current;
+  const saved=sheet.lines.filter(e=>e.kind==="sale_return");
+  const note="보관 당시 확정 반입 "+saved.length+"건";
+  if(sheet.canceled)return note;
+  const ids=new Set(returns.map(e=>e.id));
+  if(saved.length===returns.length&&saved.every(e=>ids.has(e.id)))return note;
+  const difference=saved.reduce((n,e)=>n+BigInt(e.gross),0n)-returns.reduce((n,e)=>n+BigInt(e.gross),0n);
+  return note+" · "+current+" · 반입 내역 변경 (현재 합계 − 보관본 "+fmt(difference)+"원)";
+}
+
 export function statementLineScope(sale){
   const line=Number(sale.voucher_line),count=Number(sale.voucher_count);
   if(!sale.voucher_ref||!Number.isInteger(count)||count<2)return "";
@@ -1635,7 +1647,7 @@ export function statement(db,sale,api,refresh,revision=null,originHistory=null){
     "소일브릿지　→　"+(saved?.party||sale.party)+" 귀중",
     ["거래일","전표번호","구분","품목","수량","단가","공급가액","세액","합계"],rows,
     "공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　합계 "+fmt(subtotal+tax)+"원",
-    (sale.reversal_id?"취소된 원전표 ":"원전표 ")+sale.reference+(lineScope?" · "+lineScope:"")+" · 확정 반품 반영 · 수금 제외 · 미발송");
+    (sale.reversal_id?"취소된 원전표 ":"원전표 ")+sale.reference+(lineScope?" · "+lineScope:"")+" · "+statementReturnNote(sheet,returns)+" · 수금 제외 · 미발송");
   if(history.length){
     const picker=add(add(content,"label","보관 이력"),"select");
     if(!sale.reversal_id)add(picker,"option","현재 내역").value="";
