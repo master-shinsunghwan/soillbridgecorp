@@ -2699,6 +2699,11 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.equal(quickSlipStep(key,"paymentMethod",paid),undefined);
   for(const step of [quickSlipStep,directSlipStep])for(const value of ["sale","purchase"]){
     const form={...paid,kind:{value},slipCategory:{value:"memo"},paymentMethod:{value:"cash"}};
+    const warehouse={...form,manualStock:{value:"w1"}};
+    assert.equal(step(key,"manualStock",warehouse),"reference");
+    assert.equal(step(key,"manualStock",{...form,manualStock:{value:""}}),undefined);
+    assert.equal(step(key,"manualStock",{...form,manualStock:{value:"w1",disabled:true}}),undefined);
+    assert.equal(step({...key,altKey:true},"manualStock",warehouse),undefined);
     assert.equal(step(key,"slipCategory",form),"paymentMethod");
     assert.equal(step(key,"slipCategory",{...form,slipCategory:{value:""}}),undefined);
     assert.equal(step(key,"paymentMethod",form),"planBook");
