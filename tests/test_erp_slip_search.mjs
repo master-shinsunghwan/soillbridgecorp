@@ -1249,6 +1249,7 @@ import {historyLineContext} from "../static/erp/ledger.js";
     assert.equal(historyLineContext(finance,"2",{...result,...patch}),"");
   console.log("PASS history order context matches the same entry, date, reference and serial");
 }
+import {journalReturnDateChoice} from "../static/erp/ledger.js";
 import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
   const line={kind:"purchase",party_id:"P",trade_date:"2026-12-23",state:"draft",sku_id:"X",quantity:2,price:500,tax:0};
@@ -1357,6 +1358,16 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   assert.match(review("sale",range.start,range.end,false).warning,/출고일/);
   assert.equal(review("sale","2026-03-01").warning,"");
   const today="2026-03-01",closedToday={...range,start:today,end:today};
+  const suggest=(periods,kind="sale_return",day=range.start,min=range.end)=>
+    journalReturnDateChoice(periods,"S",kind,day,min,today);
+  assert.equal(suggest([]).value,range.end);
+  assert.equal(suggest([range]),null);
+  assert.equal(suggest([range],"purchase_return").value,range.end);
+  assert.equal(suggest([closedToday],"sale_return",range.end),null);
+  assert.equal(suggest([],"sale_return",range.end).value,today);
+  assert.equal(suggest([],"sale_return",range.start,""),null);
+  assert.equal(suggest([],"sale_return",range.start,"2026-03-02"),null);
+  assert.equal(suggest([],"sale"),null);
   assert.equal(closedDateChoice([range],"S","sale",range.end,today).value,today);
   assert.equal(closedDateChoice([range,closedToday],"S","sale",range.end,today),null);
   assert.equal(closedDateChoice([closedToday],"S","sale",range.start,today),null);
