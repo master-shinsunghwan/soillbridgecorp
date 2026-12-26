@@ -359,7 +359,9 @@ export function journalBalances(selected,entries,groups=[]){
 function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial,linkedReturns,linkedGross}){
   const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
   const grouped=groupedStatements(selected);
-  const options={written:focused?.trade_date,lineScope:statementPrintScope(selected)};
+  // Keep date edits local to this exact selection, including the blank date override.
+  const options={written:focused?.trade_date,journalDate:{initial:focused?.trade_date||""},
+    lineScope:statementPrintScope(selected)};
   if(!selected.length){
     add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 선택한 내역 전체를 확인한 뒤 다시 시도하세요.");
   }else{
@@ -538,6 +540,27 @@ function printStatement(documents,options={},actor,asOf){
   const choices=modal.querySelector(".formChoices"),print=modal.querySelector("[data-print]");
   const written=modal.querySelector("[name=written]");
   if(written&&options.written)written.value=options.written;
+  if(written&&options.journalDate){
+    const label=written.closest("label");
+    label.querySelector("span").textContent+=" · 같은 선택에서 작성일 유지";
+    const today=document.createElement("button"),resetDate=document.createElement("button");
+    today.type=resetDate.type="button";
+    today.dataset.writtenToday="";
+    resetDate.dataset.writtenReset="";
+    today.textContent="오늘";
+    today.title="한국 시간 기준 오늘 날짜로 변경";
+    resetDate.textContent="기본 작성일";
+    const changeDate=value=>{
+      written.value=value;
+      draw();
+    };
+    today.onclick=()=>changeDate(new Date(Date.now()+32400000).toISOString().slice(0,10));
+    resetDate.onclick=()=>changeDate(options.journalDate.initial);
+    label.after(today,resetDate);
+    modal.addEventListener("close",()=>{
+      if(written.validity.valid)options.written=written.value;
+    });
+  }
   const ordered=new Map();
   const sortable=documents.filter(d=>!d.revision&&!d.canceled&&d.rows.length>1);
   const sortBar=add(modal.querySelector(".buttons"),"div");
