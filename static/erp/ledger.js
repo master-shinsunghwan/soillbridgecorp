@@ -25,15 +25,40 @@ function samePriceScope(e,r){
 
 // Mirror check_manual_source for both sides. Only sales can start from a shipment.
 // Equal amounts on two distinct shipments (or two manual rows) do not link them.
-export function matchingTradeSource(entries,scope,qty,price,tax,shipment=false){
+export function* matchingTradeSources(entries,scope,qty,price,tax,shipment=false){
   if(!trades.includes(scope.kind)||(shipment&&scope.kind!=="sale")||!scope.party_id||!scope.sku_id||!scope.trade_date||
       !/^[1-9]\d{0,7}$/.test(qty)||!/^\d{1,12}$/.test(price)||!Number(price)||!/^\d{1,12}$/.test(tax))return;
   for(const e of entries){
     if(e.kind!==scope.kind||e.reversal_id||!["draft","posted"].includes(e.state)||
        e.party_id!==scope.party_id||e.sku_id!==scope.sku_id||e.trade_date!==scope.trade_date)continue;
     const linked=Boolean(e.movement_id||e.balju_line||e.balju_link);
-    if(linked!==shipment&&e.quantity===Number(qty)&&e.price===Number(price)&&e.tax===Number(tax))return e;
+    if(linked!==shipment&&e.quantity===Number(qty)&&e.price===Number(price)&&e.tax===Number(tax))yield e;
   }
+}
+
+export function matchingTradeSource(...args){
+  return matchingTradeSources(...args).next().value;
+}
+
+function moreConflictHistory(parent,matches,data,api){
+  if(matches.length<2)return;
+  const details=document.createElement("details"),summary=document.createElement("summary");
+  details.dataset.moreConflicts="";
+  summary.textContent="추가 일치 전표 "+(matches.length-1)+"건";
+  details.append(summary);
+  details.ontoggle=()=>{
+    if(!details.open||details.childElementCount>1)return;
+    for(const row of matches.slice(1)){
+      const button=document.createElement("button");
+      button.type="button";
+      button.setAttribute("aria-haspopup","dialog");
+      const source=orderReference(row)||(row.balju_link?"발주모아":row.movement_id?"물류":"수기");
+      button.textContent=source+" · "+(row.state==="draft"?"초안 ":"확정 ")+row.reference+" 이력 보기";
+      button.onclick=()=>showEntryHistory(data,api,row.id);
+      details.append(button);
+    }
+  };
+  parent.append(details);
 }
 
 function linkedEntriesBySku(entries){
@@ -5004,7 +5029,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     checking=reload.disabled=submit.disabled=true;
     verified=false;
     status.textContent="원전표와 정산 마감, 연결 내역을 확인하고 있습니다.";
-    form.querySelectorAll("[data-copy-period],[data-copy-conflict],[data-copy-changed]").forEach(el=>el.remove());
+    form.querySelectorAll("[data-copy-period],[data-copy-conflict],[data-copy-changed],[data-more-conflicts]").forEach(el=>el.remove());
     try{
       const fresh=await api();
       if(!modal.open)return;
@@ -5044,6 +5069,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     let conflicts=0,closed=0;
     items.forEach((item,i)=>{
       item.querySelector("[data-copy-conflict]")?.remove();
+      item.querySelector("[data-more-conflicts]")?.remove();
       item.querySelector("[data-copy-period]")?.remove();
       const row=rows[i];
       if(!date.validity.valid)return;
@@ -5057,8 +5083,9 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
         item.append(note);
       }
       if(!row.sku_id)return;
-      const match=matchingTradeSource(linked.get(row.sku_id)||[],{...row,trade_date:date.value},
-        row.quantity,row.price,row.tax);
+      const matches=Array.from(matchingTradeSources(linked.get(row.sku_id)||[],{...row,trade_date:date.value},
+        row.quantity,row.price,row.tax));
+      const match=matches[0];
       if(!match)return;
       conflicts++;
       const link=document.createElement("button");
@@ -5070,6 +5097,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       link.textContent=source+" · "+(match.state==="draft"?"초안 ":"확정 ")+match.reference+" 이력 보기";
       link.onclick=()=>showEntryHistory(snapshot,api,match.id);
       item.append(link);
+      moreConflictHistory(item,matches,snapshot,api);
     });
     const tooEarly=date.value&&date.value<opening;
     submit.disabled=closed>0||conflicts>0||!!tooEarly;

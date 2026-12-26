@@ -1019,7 +1019,7 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource,purchaseLineReview,saleLineReview,purchaseSnapshotMatches} from "../static/erp/ledger.js";
+import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches} from "../static/erp/ledger.js";
 {
   const party={id:"P",code:"P1",name:"예시",trade_side:"purchase"};
   const sku={id:"S",code:"S1",name:"예시",unit:"개"};
@@ -1063,6 +1063,9 @@ import {matchingTradeSource,purchaseLineReview,saleLineReview,purchaseSnapshotMa
   const candidates=[row,{...row,state:"posted",balju_line:"B"},{...row,trade_date:"2026-12-24"},
     {...row,price:999,tax:2},{...row,reversal_id:"R"}];
   assert.deepEqual(candidates.filter(e=>matchingTradeSource([e],scope,"2","1000","0")).map(e=>e.balju_line),["A","B"]);
+  assert.deepEqual(Array.from(matchingTradeSources(candidates.values(),scope,"2","1000","0"),e=>e.balju_line),["A","B"]);
+  assert.equal(matchingTradeSource(candidates,scope,"2","1000","0"),row);
+  assert.deepEqual([...matchingTradeSources(candidates,scope,"2","1000","")],[]);
   assert.equal(find({state:"posted",balju_line:null,balju_link:"B"}).balju_link,"B");
   assert.equal(find({},true),undefined);
   for(const change of [{kind:"sale"},{party_id:"P2"},{sku_id:"lid"},{trade_date:"2026-12-24"},
