@@ -11522,6 +11522,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         delete savedView.journalEntry;
         delete savedView.journalDay;
         showJournalDraft(mode,savedView);
+        if(!nextFocus&&view===savedView&&selected?.id===data.request&&
+            document.activeElement===document.body&&!document.querySelector("dialog[open]")){
+          const savedRow=$("finList")?.querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected");
+          savedRow?.focus({preventScroll:true});
+          savedRow?.scrollIntoView({block:"nearest",inline:"nearest"});
+        }
       }
       balju.redraw();
       if(follow&&refreshed&&view===savedView&&area.getClientRects().length){
