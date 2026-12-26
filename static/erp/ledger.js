@@ -9325,10 +9325,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(!e.repeat)fromLookup=false;
       if(!plainEntryKey(e,true))return;
       if(fromLookup&&e.key==="ArrowDown")e.preventDefault();
-      if(e.key==="F8"&&productHistory&&!productHistory.hidden){
-        e.preventDefault();
-        if(!e.repeat)productHistory.click();
-      }
       // Keep the native dropdown when empty. Preview before advancing to the draft.
       if(e.key==="Enter"&&f.original.value){
         e.preventDefault();
@@ -11535,6 +11531,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
     }
     if(["pickOriginal","pickSettlement"].includes(payload?.op)&&dialog.open){
+      if(payload.op==="pickOriginal"&&e.key==="F8"&&plainEntryKey(e,true)){
+        const history=form.querySelector("#originalProductHistory:not([hidden])");
+        if(!history)return;
+        e.preventDefault();
+        if(!writing&&!e.repeat)history.click();
+        return;
+      }
       if(e.key==="F12"&&plainEntryKey(e,true)){
         e.preventDefault();
         if(!writing&&!e.repeat){
