@@ -4536,9 +4536,9 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     </div>
     <form hidden>
       <small>같은 거래구분을 사용하는 직원과 공유합니다. 거래내역은 전표의 품목·적요에 들어갑니다.</small>
-      <label>적요<input name="titleText" required maxlength="50" placeholder="찾을 이름"></label>
-      <label>거래내역<input name="body" required maxlength="50" placeholder="전표에 입력할 문구"></label>
-      <label data-internal-note>검색어<input name="keywords" maxlength="100" placeholder="선택 · 전표에는 입력되지 않습니다"></label>
+      <label>거래내역<input name="body" required maxlength="50" enterkeyhint="next" placeholder="전표에 입력할 문구"></label>
+      <label>적요<input name="titleText" required maxlength="50" enterkeyhint="next" placeholder="찾을 이름"></label>
+      <label data-internal-note>검색어<input name="keywords" maxlength="100" enterkeyhint="next" placeholder="선택 · 전표에는 입력되지 않습니다"></label>
       <label data-stop><input type="checkbox" name="retired">사용 중지</label>
       <small>기존 전표는 그대로 유지됩니다. 개인정보나 계좌번호는 등록하지 마세요.</small>
       <div role="alert"></div>
@@ -4559,6 +4559,21 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
   const status=library.querySelector("[role=status]"),edit=modal.querySelector("form");
   const f=edit.elements,error=edit.querySelector("[role=alert]");
   let current,request,busy=false;
+  const steps=[f.body,f.titleText,f.keywords,edit.querySelector("[type=submit]")];
+  function validateDescription(){
+    const body=f.body.value.trim();
+    f.body.setCustomValidity(!body?"거래내역을 입력하세요.":body.startsWith("?")?"거래내역 첫 글자 ?는 검색용입니다.":"");
+    f.titleText.setCustomValidity(f.titleText.value.trim()?"":"적요를 입력하세요.");
+  }
+  edit.oninput=()=>{error.textContent="";validateDescription();};
+  edit.onkeydown=e=>{
+    if(e.key!=="Enter"||e.isComposing||e.keyCode===229||e.defaultPrevented)return;
+    const index=steps.indexOf(e.target);
+    if(index<0||index===steps.length-1&&!e.repeat)return;
+    const advance=plainEntryKey(e);
+    e.preventDefault();
+    if(!busy&&advance&&e.target.reportValidity())steps[index+1].focus();
+  };
   function openEditor(row){
     if(!write||busy)return;
     current=row;
@@ -4572,7 +4587,8 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     library.hidden=true;
     edit.hidden=false;
     modal.querySelector("h2").textContent=kinds[kind]+(row?" · 적요 수정":" · 적요 추가");
-    f.titleText.focus();
+    validateDescription();
+    f.body.focus();
   }
   function draw(){
     const descriptions=db.finance.slipDescriptions||[];
@@ -4624,10 +4640,8 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     const data={op:"slip_description",request,actor:db.actor,kind,name:f.titleText.value.trim(),
       body:f.body.value.trim(),keywords:f.keywords.value.trim(),revision:current?.revision||0,retired:f.retired.checked};
     if(current)data.template=current.template;
-    if(!data.name||!data.body||data.body.startsWith("?")){
-      error.textContent="적요와 거래내역을 입력하세요. 거래내역 첫 글자 ?는 검색용입니다.";
-      return;
-    }
+    validateDescription();
+    if(!edit.reportValidity())return;
     busy=true;
     for(const el of f)el.disabled=true;
     try{
