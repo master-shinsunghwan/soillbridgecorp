@@ -1791,6 +1791,8 @@ function openEntry(op,skuMode){
       field.closest("label").after(hint);
       const update=()=>{
         const {message,blocked}=read();
+        if(id==="recipeCopyHint"&&hint.textContent&&$("error").textContent===hint.textContent)
+          $("error").textContent="";
         hint.hidden=!message;
         hint.textContent=message;
         hint.classList.toggle("baljuWarning",blocked);
@@ -1804,6 +1806,12 @@ function openEntry(op,skuMode){
     if(!addingWarehouse)bindHint(code,"registrationCodeHint",registrationCode,[code]);
     if(op==="sku"&&skuMode!=="copy")bindHint(warehouse,"registrationWarehouseHint",
       ()=>warehouseRegistration(code.value,warehouse.value),[code,warehouse]);
+    const recipe=$("entry").elements.copyRecipeVersion;
+    if(recipe){
+      const unit=$("entry").elements.unit;
+      bindHint(recipe,"recipeCopyHint",recipeCopyCheck,[recipe,unit,warehouse]);
+      for(const field of [unit,warehouse])field.setAttribute("aria-describedby","recipeCopyHint");
+    }
   }
   if(op==="item_profile"){
     const {price,openingPrice}=$("entry").elements;
@@ -1993,6 +2001,17 @@ function warehouseRegistration(code,value){
   if(names.includes(value.trim()))return {blocked:true,message:"이 품목이 등록된 창고입니다. 다른 창고를 입력하세요."};
   return {blocked:false,message:"등록된 창고 "+names.length+"곳 · "+names.slice(0,4).join(", ")+(names.length>4?" 외 "+(names.length-4)+"곳":"")};
 }
+function recipeCopyCheck(){
+  const f=$("entry").elements;
+  if(!f.copyRecipeVersion?.checked)return {blocked:false,message:""};
+  const source=stockById.get(request.sourceStock);
+  if(!source)return {blocked:true,field:f.code,message:"기준 품목을 다시 조회하세요."};
+  const mismatch=[f.unit,f.warehouse].filter(field=>field.value.trim()!==source[field.name]);
+  if(!mismatch.length)return {blocked:false,message:""};
+  const fields=mismatch.map(field=>field.name==="unit"?"기본단위 "+source.unit:"창고 "+source.warehouse);
+  return {blocked:true,field:mismatch[0],message:"세트 구성을 복사하려면 "+fields.join(" · ")+
+    " 조건을 맞추거나 구성품 복사를 해제하세요."};
+}
 function checkRegistration(){
   const fields=registrationFields(),f=$("entry").elements;
   const fail=(field,message)=>{
@@ -2014,6 +2033,8 @@ function checkRegistration(){
       return fail(f.code,"기존 품목코드입니다. 새 품목에는 다른 코드를 사용하세요. 같은 품목은 품목명·단위·안전재고가 일치해야 합니다.");
     const warehouse=warehouseRegistration(code,f.warehouse.value);
     if(warehouse.blocked)return fail(f.warehouse,warehouse.message);
+    const recipe=recipeCopyCheck();
+    if(recipe.blocked)return fail(recipe.field,recipe.message);
   }
   $("error").textContent="";
   return true;
@@ -2032,6 +2053,10 @@ $("entry").addEventListener("keydown",e=>{
   }
   if(request.op==="sku"&&request.skuMode!=="copy"&&e.target.name==="warehouse"&&
       warehouseRegistration($("entry").elements.code.value,e.target.value).blocked){
+    e.target.select();
+    return;
+  }
+  if(request.op==="sku"&&request.skuMode==="copy"&&recipeCopyCheck().field===e.target){
     e.target.select();
     return;
   }
