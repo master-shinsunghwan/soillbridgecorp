@@ -1652,7 +1652,7 @@ export function validateSlipAmounts(f,gross){
   return "";
 }
 
-function bindQuickDate(root,initial){
+function bindQuickDate(root,initial,notice){
   const year=root.querySelector("[name=quickYear]"),month=root.querySelector("[name=quickMonth]");
   const day=root.querySelector("[name=quickDay]"),weekday=root.querySelector("small");
   const options=(count,label,start=1)=>Array.from({length:count},(_,i)=>[start+i,(start+i)+label]);
@@ -1670,10 +1670,26 @@ function bindQuickDate(root,initial){
     day.innerHTML=opts(options(choice.maxDay,"일"),choice.day);
     weekday.textContent=tradeWeekday(choice.date);
   }
-  root.onchange=()=>draw(false);
-  root.querySelector("[data-today]").onclick=()=>draw(true);
+  const warning=document.createElement("p");
+  warning.setAttribute("role","alert");
+  function warn(message){
+    if(!message)return warning.remove();
+    warning.textContent=message;
+    root.before(warning);
+  }
+  root.onchange=()=>{
+    const requestedMonth=Number(month.value),requestedDay=Number(day.value);
+    draw(false);
+    warn(choice.month!==requestedMonth||choice.day!==requestedDay?
+      "선택한 월이나 일이 입력 범위를 벗어나 거래일을 "+choice.date+"로 조정했습니다.":"");
+  };
+  root.querySelector("[data-today]").onclick=()=>{draw(true);warn("");};
   draw(true,initial);
-  return ()=>choice.date;
+  warn(initial&&choice.date!==initial?
+    "조회일 "+initial+"은 빠른전표입력 범위 밖입니다. 거래일이 "+choice.date+"로 설정되었습니다. 조회일로 입력하려면 일반 거래 입력을 이용하세요.":notice);
+  const read=()=>choice.date;
+  read.notice=()=>warning.isConnected?warning.textContent:"";
+  return read;
 }
 
 export function quickFavoriteSlot(value){
@@ -2070,7 +2086,7 @@ function quickHistory(db,day,onSaved){
 }
 
 // Store only a source ID. Resolve the voucher against this user's current ledger on every use.
-function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,date,partyId}={}){
+function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,date,dateNotice,partyId}={}){
   if(document.querySelector("dialog[open]"))return;
   const actor=db.actor,descriptions=db.finance.slipDescriptions;
   const modal=document.createElement("dialog");
@@ -2109,20 +2125,13 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
       ${cash&&!source?'<button type="button" data-fast-toggle aria-pressed="false">번개입력</button>':""}
       <button type="button" data-close>닫기</button></div>`;
   const form=modal.querySelector("form"),input=form.elements.slot;
-  const day=source?null:bindQuickDate(modal.querySelector(".quickDate"),date);
-  if(day&&date&&day()!==date){
-    const warning=document.createElement("p");
-    warning.setAttribute("role","alert");
-    warning.textContent="조회일 "+date+"은 빠른전표입력 범위 밖입니다. 거래일이 오늘로 설정되었습니다. 조회일로 입력하려면 일반 거래 입력을 이용하세요.";
-    modal.querySelector(".quickDate").before(warning);
-    modal.querySelector(".quickDate").addEventListener("change",()=>warning.remove(),{once:true});
-  }
+  const day=source?null:bindQuickDate(modal.querySelector(".quickDate"),date,dateNotice);
   const changeBook=modal.querySelector("[data-quick-switch]");
   if(changeBook)changeBook.onclick=()=>{
-    const chosen=day();
+    const chosen=day(),notice=day.notice();
     modal.close();
     modal.remove();
-    switchBook(chosen);
+    switchBook(chosen,notice);
   };
   if(!source)modal.querySelector("[data-quick-report]").onclick=()=>quickHistory(db,day(),book=>{
     if(book!==cash)return;
@@ -10057,7 +10066,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         target.focus({preventScroll:true});
     };
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,selection,recoveryId,fromMoves,quickDay,fastEntry,statementCopy=false,previousDraft,continuedAuto}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,selection,recoveryId,fromMoves,quickDay,dateNotice,fastEntry,statementCopy=false,previousDraft,continuedAuto}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -10132,13 +10141,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(op==="quickTrade"||op==="favorite"){
       if(op==="favorite"&&!copyableSlip(selected,isCash()))return;
       // Only the journal uses a temporary, unfiltered view. Never change a ledger tab's scope.
-      const switchBook=view.journalEntry&&op==="quickTrade"?day=>{
+      const switchBook=view.journalEntry&&op==="quickTrade"?(day,notice)=>{
         mode=isCash()?"ledger":"cash";
-        openForm("quickTrade",{quickDay:day});
+        openForm("quickTrade",{quickDay:day,dateNotice:notice});
       }:null;
       return quickTrade(db,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
         (row,quickDay,fastEntry)=>openForm("copySlip",{favorite:row,quickDay,fastEntry}),
-        (kind,quickDay)=>openForm(kind,{quickDay}),products,{switchBook,date:quickDay||view.journalDay,
+        (kind,quickDay)=>openForm(kind,{quickDay}),products,{switchBook,date:quickDay||view.journalDay,dateNotice,
           partyId:view.journalEntry?null:view.scope});
     }
     if(op==="useCredit")return useCredit(selected);
