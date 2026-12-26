@@ -6347,6 +6347,15 @@ export function manualHoldHint(stock,kind,party,holds){
   return "\n선택 매출처 · "+holdBalanceText(balance,stock.unit)+"\n수기 전표로는 홀딩 잔량이 바뀌지 않습니다.";
 }
 
+export function manualStockWarnings(lines,kind,stocks){
+  if(!["sale","purchase"].includes(kind))return [];
+  return lines.flatMap((row,i)=>{
+    if(!row.manualStock)return [];
+    const preview=manualStockPreview(stocks.get(row.manualStock),kind,row.qty);
+    return preview?.warning?[i]:[];
+  });
+}
+
 export function manualStockPreview(stock,kind,qty,undo=false){
   if(!stock||!["purchase","sale","sale_return","purchase_return"].includes(kind)||
     !/^\d{1,8}$/.test(qty)||!Number(qty))return null;
@@ -6631,6 +6640,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,f.date.value);
   const privateFor=line=>privateLineSource(line,db.finance.privateItems,f.kind.value,f.party.value);
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
+  const stockById=new Map(f.manualStock?db.stock.map(s=>[s.id,s]):[]);
   const note=form.querySelector("[data-item-note]");
   const taxNote=form.querySelector("[data-tax-note]");
   taxNote.onclick=()=>{
@@ -6861,14 +6871,20 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(price)return priceLine(price);
     const history=e.target.closest("button[data-line-history]");
     if(history)return inspectLine(history);
-    const review=e.target.closest("button[data-review-tax-line],button[data-review-price-line],button[data-review-source],button[data-review-memo]");
+    const review=e.target.closest("button[data-review-tax-line],button[data-review-price-line],button[data-review-source],button[data-review-memo],button[data-review-stock-line]");
     if(review){
       if(save.disabled)return;
       const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
       if(invalid){invalid.reportValidity();return;}
       const source=review.hasAttribute("data-review-source");
-      const index=Number(review.dataset.reviewMemo??review.dataset.reviewSource??review.dataset.reviewTaxLine??review.dataset.reviewPriceLine);
+      const index=Number(review.dataset.reviewMemo??review.dataset.reviewSource??review.dataset.reviewTaxLine??review.dataset.reviewPriceLine??review.dataset.reviewStockLine);
       lines[current]=read();
+      if(review.hasAttribute("data-review-stock-line")){
+        if(!manualStockWarnings(lines,f.kind.value,stockById).includes(index))return;
+        if(index!==current)edit(index);
+        f.manualStock.focus();
+        return;
+      }
       if(review.hasAttribute("data-review-memo")){
         if(!lines[index])return;
         if(index!==current)edit(index);
@@ -6995,13 +7011,16 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       [`<button type="button" data-review-price-line="${i}" aria-label="${i+1}번째 품목 단가 확인">${i+1}번</button>`]:[]);
     const reviews=lines.flatMap((row,i)=>changedTaxBasis(row)?
       [`<button type="button" data-review-tax-line="${i}" aria-label="${i+1}번째 품목 세액 확인">${i+1}번</button>`]:[]);
+    const stockReviews=manualStockWarnings(lines,f.kind.value,stockById).map(i=>
+      `<button type="button" data-review-stock-line="${i}" aria-label="${i+1}번째 품목 재고 확인">${i+1}번</button>`);
     const issue=voucherConflict(lines,single.checked&&!missing);
     list.innerHTML=items+`<div class="manualSum" role="status">
       ${unchecked.length?`<div class="lineConflict">매입 중복 확인 불가 ${unchecked.length}건 · 품목 번호를 눌러 다시 조회하세요.<br>${unchecked.join(" ")}</div>`:""}
       ${collisions.length?`<div class="lineConflict">연결 전표와 조건이 같은 품목 ${collisions.length}건 · 번호를 눌러 기존 전표를 확인하세요.<br>${collisions.join(" ")}</div>`:""}
       ${missing?`<small class="lineConflict">미완성 ${missing}건 · 입력 완료분만 합산합니다.</small>`:""}
       ${priceReviews.length?`<div class="lineConflict">단가 재확인 ${priceReviews.length}건 · 품목 번호를 누르면 이전 거래 조건에서 입력한 단가로 이동합니다.<br>${priceReviews.join(" ")}</div>`:""}
-      ${reviews.length?`<div class="lineConflict">세액 재확인 ${reviews.length}건 · 수량이나 단가 변경 전의 세액입니다. 품목 번호를 누르면 세액 칸으로 이동합니다.<br>${reviews.join(" ")}</div>`:""}
+      ${reviews.length?`<div class="lineConflict">세액 재확인 ${reviews.length}건 · 거래 조건 변경 전의 세액입니다. 품목 번호를 누르면 세액 칸으로 이동합니다.<br>${reviews.join(" ")}</div>`:""}
+      ${stockReviews.length?`<div class="lineConflict">재고 확인 ${stockReviews.length}건 · 품목 번호를 눌러 창고별 판매가능 수량을 확인하세요.<br>${stockReviews.join(" ")}</div>`:""}
       ${quantities?`<div class="manualQuantities"><span data-line-total>${esc(quantities.subtotal)} / </span>${esc(quantities.movement)}</div>`:""}
       <span data-line-total>공급가 ${money(supply)}원 · 세액 ${money(tax)}원</span>
       <strong>합계 ${money(supply+tax)}원</strong>

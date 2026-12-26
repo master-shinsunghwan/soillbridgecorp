@@ -2761,7 +2761,7 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
-import {gradeReference,manualItemReference,batchItemReference,manualStockPreview,manualHoldHint} from "../static/erp/ledger.js";
+import {gradeReference,manualItemReference,batchItemReference,manualStockPreview,manualStockWarnings,manualHoldHint} from "../static/erp/ledger.js";
 {
   const stock={id:"warehouse-a",unit:"개"};
   const hold={stock_id:stock.id,party_id:"s1",status:"approved",remaining:4,quantity:20};
@@ -2779,6 +2779,13 @@ import {gradeReference,manualItemReference,batchItemReference,manualStockPreview
 {
   const stock={actual:25,available:11,held:5,reserved:4,blocked:3,safety:2,unit:"개"};
   const view=(kind,qty,undo=false)=>manualStockPreview(stock,kind,qty,undo);
+  const warehouses=new Map([["A",stock],["B",{...stock,available:1}]]);
+  const manual=[{manualStock:"A",qty:"2"},{manualStock:"B",qty:"2"},{qty:"100"}];
+  assert.deepEqual(manualStockWarnings(manual,"sale",warehouses),[1]);
+  assert.deepEqual(manualStockWarnings(manual.slice().reverse(),"sale",warehouses),[1]);
+  assert.deepEqual(manualStockWarnings(manual.slice(1),"sale",warehouses),[0]);
+  assert.deepEqual(manualStockWarnings(manual,"purchase",warehouses),[]);
+  console.log("PASS manual lines flag warehouse shortages independently of ledger-only rows");
   for(const [kind,undo] of [["sale",false],["purchase_return",false],["purchase",true]]){
     const allowed=view(kind,"11",undo),short=view(kind,12,undo);
     assert.match(allowed.text,/실재고 25 → 14개.*판매가능 11 → 0개/);
