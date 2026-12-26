@@ -2243,6 +2243,24 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   assert.equal(quickSlipStep(key,"tax",{...ret,returnMode:{}}),"returnMode");
   {
+    const manual={...ret,manualStock:{name:"manualStock",value:""}};
+    const paid={...manual,returnMode:{value:"carry"}};
+    for(const [step,start] of [[quickSlipStep,"tax"],[directSlipStep,"memo"]]){
+      assert.equal(step(key,start,manual),"manualStock");
+      assert.equal(step(key,start,paid),"returnMode");
+      assert.equal(step(key,"returnMode",paid),"manualStock");
+      assert.equal(step(key,"returnMode",{...paid,returnMode:{value:""}}),undefined);
+      assert.equal(step(key,"manualStock",manual),"reference");
+      assert.equal(step({...key,altKey:true},"manualStock",manual),undefined);
+      assert.equal(step(key,start,{...manual,manualStock:{disabled:true}}),"reference");
+      assert.equal(step(key,"manualStock",{...sale,manualStock:{}}),undefined);
+    }
+    assert.equal(slipArrow({key:"ArrowRight",target:ret.tax},manual,{quick:true}),"manualStock");
+    const reference={name:"reference",selectionStart:0,selectionEnd:0,value:""};
+    assert.equal(slipArrow({key:"ArrowLeft",target:reference},{...manual,reference},{quick:true}),"manualStock");
+    console.log("PASS manual returns review stock before reference, keeping settlement and linked paths separate");
+  }
+  {
     const form={...ret,returnMode:{disabled:true},qty:{value:"2",validity:{valid:false}}};
     for(const step of [directSlipStep,quickSlipStep])assert.equal(step(key,"tax",form),"qty");
     assert.equal(slipArrow({key:"ArrowRight",target:form.tax},form,{quick:true}),"qty");

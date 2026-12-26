@@ -1106,7 +1106,7 @@ export function slipArrow(e,fields,{quick=false,selected=false}={}){
     if(input.selectionStart!==(e.key==="ArrowLeft"?0:input.value.length))return;
   }else return;
   if(e.key!=="ArrowLeft"&&e.key!=="ArrowRight"||e.repeat)return;
-  const order=["kind","sku","memo","qty","price","tax","slipCategory","paymentMethod","planBook","returnMode","reference"];
+  const order=["kind","sku","memo","qty","price","tax","slipCategory","paymentMethod","planBook",...returnReviewFields(fields),"reference"];
   const step=e.key==="ArrowLeft"?-1:1;
   for(let i=order.indexOf(name)+step;i>=0&&i<order.length;i+=step){
     const field=fields[order[i]];
@@ -1151,15 +1151,28 @@ export function voucherSettlementStep(e,name,fields){
   if(name==="price")return "review";
 }
 
+// Only a return with a manual warehouse choice needs a stock review stop.
+function returnReviewFields(fields){
+  return fields.returnMode&&fields.manualStock&&!fields.manualStock.disabled&&!fields.manualStock.hidden?
+    ["returnMode","manualStock"]:["returnMode"];
+}
+
+function returnSelectionStep(name,fields){
+  if(name==="returnMode"&&fields.returnMode?.value&&!fields.returnMode.disabled)
+    return returnReviewFields(fields)[1]||"reference";
+  if(name==="manualStock"&&returnReviewFields(fields).includes(name))return "reference";
+}
+
 export function quickSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="returnMode"||name==="manualStock")return returnSelectionStep(name,fields);
   if(name==="reference")return "review";
   if(name==="planBook"){
     const next=afterPaymentBook(fields);
     return next&&quickAmountStep(fields,name,next);
   }
   if(name==="date")return ["book","party","movement","memo"].find(key=>fields[key]&&!fields[key].disabled);
-  const order=["memo","qty","price","tax","slipCategory","paymentMethod","returnMode","reference"];
+  const order=["memo","qty","price","tax","slipCategory","paymentMethod",...returnReviewFields(fields),"reference"];
   const index=order.indexOf(name);
   if(index<0||index>3)return;
   const next=order.slice(index+1).find(key=>fields[key]&&!fields[key].disabled&&!fields[key].readOnly&&!fields[key].hidden);
@@ -1170,6 +1183,7 @@ export function quickSlipStep(e,name,fields){
 // these inputs must never trigger the browser's implicit form submission.
 export function directSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="returnMode"||name==="manualStock")return returnSelectionStep(name,fields);
   // Only manual purchases and sales offer a goods/charge selector.
   if(name==="party"&&fields.party?.value&&!fields.party.disabled&&
       ["purchase","sale"].includes(fields.kind?.value)&&fields.costType&&!fields.costType.disabled){
@@ -1187,7 +1201,7 @@ export function directSlipStep(e,name,fields){
   if(name==="reference"&&fields.separateReason?.required&&!fields.separateReason.disabled)return "separateReason";
   if(name==="reference"||name==="separateReason")return "review";
   if(name==="tax"&&fields.returnMode&&quickAmountStep(fields,name)==="qty")return "qty";
-  const order=["qty","price","tax","memo","slipCategory","paymentMethod","returnMode","reference"];
+  const order=["qty","price","tax","memo","slipCategory","paymentMethod",...returnReviewFields(fields),"reference"];
   const index=order.indexOf(name);
   if(index<0||index>3)return;
   return order.slice(index+1).find(key=>{
