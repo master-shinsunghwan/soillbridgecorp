@@ -11531,6 +11531,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(nextFocus&&refreshed&&view===savedView&&canWrite()&&area.getClientRects().length&&
           !document.querySelector("dialog[open]")&&entries.get(data.request)?.state==="draft"&&
           view.scope===(isCash()?data.book:data.party)){
+        // Release the saved batch lock before focusing the next voucher in the reused dialog.
+        if(data.extraItems)$("moneyFields").inert=false;
         openForm(data.kind,{quickDay:nextFocus==="date"?data.date:undefined,previousDraft:entries.get(data.request),continuedAuto});
         const again=form.querySelector("[data-continue-entry]");
         if(dialog.open&&again){
