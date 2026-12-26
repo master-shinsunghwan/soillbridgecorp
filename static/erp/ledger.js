@@ -664,6 +664,13 @@ export function copiedTradeDateChoice(periods,original,party,kind,day,today){
   return {text:"원전표 거래일 "+source+" · 복사 일자 "+day,
     label:target===today?"오늘로 변경":"원전표 거래일로 변경",value:target};
 }
+export function entryDateWarning(validity,max,label="거래일"){
+  if(validity.badInput)return label+"의 연도와 월, 일을 확인하세요.";
+  if(validity.valueMissing)return label+"을 입력하세요.";
+  if(validity.rangeOverflow)return label+"은 "+max+"까지 입력할 수 있습니다.";
+  return "";
+}
+
 export function tradeDateReview(periods,party,kind,day,min,reversal=false){
   if(min&&tradeWeekday(day)&&day<min){
     const label=reversal?"취소일은 원전표 거래일 ":kind?.endsWith("_return")?
@@ -9352,10 +9359,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const f=form.elements;
     f.date.min=min;
     const validity=f.date.validity;
-    const warning=validity.badInput?"거래일의 연도와 월, 일을 확인하세요.":
-      validity.valueMissing?"거래일을 입력하세요.":
-      validity.rangeUnderflow?reason+"("+min+") 당일 또는 이후로 거래일을 선택하세요.":
-      validity.rangeOverflow?"거래일은 "+f.date.max+"까지 입력할 수 있습니다.":"";
+    const warning=entryDateWarning(validity,f.date.max)||
+      (validity.rangeUnderflow?reason+"("+min+") 당일 또는 이후로 거래일을 선택하세요.":"");
     if(!hint.id){
       hint.id="cashDateHint";
       f.date.setAttribute("aria-describedby",[f.date.getAttribute("aria-describedby"),hint.id].filter(Boolean).join(" "));
@@ -9431,13 +9436,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const linkedDate=latest>reversal?.trade_date;
     if(reversal)f.date.min=linkedDate?latest:reversal.trade_date;
     const reviewPeriod=periodHint.querySelector("button");
+    const returnHint=form.querySelector("[data-return-date]");
+    periodHint.id="tradePeriodHint";
+    f.date.setAttribute("aria-describedby",[f.date.getAttribute("aria-describedby"),periodHint.id].filter(Boolean).join(" "));
     const updatePeriod=()=>{
       const review=tradeDateReview(db.finance.closedPeriods,
         reversal?.party_id??payload.party??f.party?.value,reversal?.kind??f.kind?.value,
         f.date.value,f.date.min,!!reversal);
       const {period}=review;
-      const warning=linkedDate&&f.date.validity.rangeUnderflow?
-        "연결된 환불·차감의 마지막 취소일 "+latest+" 당일 또는 이후로 선택하세요.":review.warning;
+      const invalid=entryDateWarning(f.date.validity,f.date.max,reversal?"취소일":"거래일");
+      const warning=returnHint&&!returnHint.hidden?"":
+        invalid||(linkedDate&&f.date.validity.rangeUnderflow?
+        "연결된 환불·차감의 마지막 취소일 "+latest+" 당일 또는 이후로 선택하세요.":review.warning);
       f.date.setCustomValidity(blocked||(period?warning:""));
       periodHint.hidden=!warning;
       reviewPeriod.hidden=!period;
@@ -10602,11 +10612,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(weekday.textContent!==day)weekday.textContent=day;
       if(returnDate){
         const field=form.elements.date;
-        const issue=field.validity.badInput?"반품일의 연도와 월, 일을 확인하세요.":
-          field.validity.valueMissing?"반품일을 입력하세요.":
-          field.validity.rangeUnderflow?"반품일은 "+
-            (field.min>r.trade_date?"회수일 ":"원전표 거래일 ")+field.min+"부터 입력할 수 있습니다.":
-          field.validity.rangeOverflow?"반품일은 "+field.max+"까지 입력할 수 있습니다.":"";
+        const issue=entryDateWarning(field.validity,field.max,"반품일")||
+          (field.validity.rangeUnderflow?"반품일은 "+
+            (field.min>r.trade_date?"회수일 ":"원전표 거래일 ")+field.min+"부터 입력할 수 있습니다.":"");
         returnDate.hidden=!issue;
         if(returnDate.textContent!==issue)returnDate.textContent=issue;
       }

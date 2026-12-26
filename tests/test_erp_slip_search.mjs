@@ -3106,6 +3106,16 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
+import {entryDateWarning} from "../static/erp/ledger.js";
+{
+  const max="2026-12-26";
+  assert.equal(entryDateWarning({valueMissing:true},max),"거래일을 입력하세요.");
+  assert.match(entryDateWarning({badInput:true,valueMissing:true},max,"반품일"),/반품일의 연도/);
+  assert.equal(entryDateWarning({rangeOverflow:true},max,"취소일"),"취소일은 2026-12-26까지 입력할 수 있습니다.");
+  assert.equal(entryDateWarning({rangeUnderflow:true},max),"");
+  assert.equal(entryDateWarning({},max),"");
+  console.log("PASS missing and future trade dates retain context-specific lower limits");
+}
 import {manualWarehouseHint,returnWarehouseHint} from "../static/erp/ledger.js";
 {
   const sale={manual_stock_id:"w1"};
