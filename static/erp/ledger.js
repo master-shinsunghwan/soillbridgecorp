@@ -10335,8 +10335,35 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyFields").innerHTML=html;
     let returnSnapshot,returnHistoryData=db;
     const reselect=selection&&connected?$("reselectOriginal"):null;
-    if(reselect)reselect.onclick=()=>{
-      if(writing||reselect.disabled||!dialog.open||!confirm("저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?"))return;
+    if(reselect)reselect.onclick=async()=>{
+      if(writing||reselect.disabled||!dialog.open)return;
+      let latest;
+      if(op==="settle"){
+        const active=()=>dialog.open&&reselect.isConnected&&!writing&&
+          !document.querySelector("dialog[open]:not(#moneyDialog)");
+        reselect.disabled=true;
+        reselect.textContent="미결 잔액 확인 중";
+        try{
+          latest=await api();
+          if(!active())return;
+          if(latest.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>latest.permissions.includes(p))||
+             !Array.isArray(latest.finance?.entries)||!Array.isArray(latest.finance.products)||
+             !Array.isArray(latest.finance.books)||!Array.isArray(latest.parties))
+            throw Error();
+          const {rows,reason}=quickSettlementReview(latest.finance.entries,selection.kind,quickDay,view.scope);
+          if(!latest.finance.books.length||!rows.length){
+            $("moneyError").textContent="다시 선택할 수 있는 장부 또는 미결 전표가 없습니다. 입력 내용은 유지됩니다. "+reason;
+            return;
+          }
+        }catch{
+          if(active())$("moneyError").textContent="미결 잔액을 확인하지 못했습니다. 입력 내용은 유지됩니다. 원전표 다시 선택을 재시도하세요.";
+          return;
+        }finally{
+          reselect.disabled=false;
+          reselect.textContent="원전표 다시 선택";
+        }
+      }
+      if(!confirm("저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?"))return;
       dialog.close();
       if(op==="credit"){
         // Rebuild the picker, including draft allocations and recovery limits,
@@ -10344,7 +10371,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(returnSnapshot)prepareLedger(returnSnapshot,mode,view);
         chooseOriginal(selection.kind,quickDay,selection);
       }
-      else chooseQuickSettlement(selection.kind,quickDay,selection);
+      else{
+        prepareLedger(latest,mode,view);
+        chooseQuickSettlement(selection.kind,quickDay,selection);
+      }
     };
     if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
     if(regular)form.elements.date.dataset.manualDay="";
