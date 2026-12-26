@@ -3324,6 +3324,26 @@ export function ledgerDescription(mode,item,memo,missing=""){
   return [label,memo].filter(Boolean).join(mode==="lines"?"\n":" / ");
 }
 
+// Period item details also include uncoded lines. Sum exactly the rows in the preview.
+function tradeDirection(row){
+  return BigInt(sign(row))*(row.kind.endsWith("_return")?-1n:1n);
+}
+
+export function ledgerItemAmounts(records){
+  const bucket=()=>({count:0,net:0n,tax:0n,gross:0n});
+  const totals={purchase:bucket(),sale:bucket()};
+  for(const row of records){
+    if(!["purchase","sale","purchase_return","sale_return"].includes(row.kind))continue;
+    const side=totals[row.kind.startsWith("sale")?"sale":"purchase"];
+    const direction=tradeDirection(row),gross=direction*BigInt(row.gross),tax=direction*BigInt(row.tax);
+    side.count++;
+    side.net+=gross-tax;
+    side.tax+=tax;
+    side.gross+=gross;
+  }
+  return totals;
+}
+
 export function ledgerRollup(records,mode){
   const groups=new Map();
   for(const r of records){
@@ -8262,7 +8282,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(periodItems){
         columns=["일자","거래처 · 코드","전표번호","구분",memoMode.value==="hide"?"품목":"품목 · 적요","순수량","단가","공급가액","세액","합계"];
         lines=data.map(r=>{
-          const direction=BigInt(sign(r)*(r.kind.endsWith("_return")?-1:1));
+          const direction=tradeDirection(r);
           const product=products.get(r.sku_id);
           return row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),
             ledgerDescription(memoMode.value,product,r.memo,"코드 미지정"),
@@ -8310,17 +8330,20 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           const key=item?products.get(r.sku_id):r.effective_on.slice(0,mode==="month"?7:10);
           if(!groups.has(key))groups.set(key,[0n,0n,0n,0n]);
           const t=groups.get(key);
-          if(item)t[r.kind.startsWith("sale")?1:0]+=BigInt(sign(r)*r.quantity*(r.kind.endsWith("_return")?-1:1));
+          if(item)t[r.kind.startsWith("sale")?1:0]+=tradeDirection(r)*BigInt(r.quantity);
           t[2]+=BigInt(r.ar);t[3]+=BigInt(r.ap);
         }
         lines=Array.from(groups,([key,t])=>row([key,...t.slice(item?0:2).map(money)]));
       }
+      const amounts=itemReport?Object.entries(ledgerItemAmounts(data)).filter(([,t])=>t.count).map(([side,t])=>
+        `<p data-net-trade="${side}">${side==="sale"?"순매출":"순매입"} · 공급가액 ${money(t.net)}원 · 세액 ${money(t.tax)}원 · 합계 ${money(t.gross)}원</p>`
+      ).join(""):"";
       body.innerHTML="<h2>거래처원장 · "+esc(pick.selectedOptions[0].text)+"</h2><p>"+
         esc(title?partyLabel(title):parties?"선택 거래처 "+parties.selected.size+"곳":"전체 거래처")+"　"+esc(view.from||current[0].effective_on)+" ~ "+
         esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+data.length+"건 · 원"+
         (item?" · 품목코드가 있는 전표만 집계":periodItems?" · 매입·매출 및 반품만 포함 · 반품은 차감, 취소는 반대 부호":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
         condition+"</p>"+phoneLine(title?.id)+"<div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
-        "</thead><tbody>"+lines.join("")+"</tbody></table></div><p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>"+typeTable(data);
+        "</thead><tbody>"+lines.join("")+"</tbody></table></div>"+amounts+"<p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>"+typeTable(data);
     }
     pick.onchange=draw;
     memoMode.onchange=draw;
