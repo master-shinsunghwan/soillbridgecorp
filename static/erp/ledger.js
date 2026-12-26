@@ -8764,6 +8764,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     const balance=creditBalances.get(r.id),free=balance.left-balance.pending;
     const kind=side+(refund?"_refund":"_credit");
+    const targets=candidates.map(entry=>{
+      const label=carryTargetLabel(entry);
+      return {entry,option:[entry.id,label+" · 차감 가능 "+money(entry.free)+"원"],
+        search:[label,entry.memo],amounts:{합계:entry.gross,미결:entry.remaining,초안:entry.draft??0n,가능:entry.free}};
+    });
     payload={op:"draft",actor:db.actor,request:requestKey(),kind,party:r.party_id,creditSource:r.id};
     $("moneyTitle").textContent=kinds[kind]+" 등록";
     $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
@@ -8771,7 +8776,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
       (refund?select("book","입출금 장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),"")+
         '<small data-slip-balance aria-live="polite" hidden></small>':
-        select("target","후속 전표",candidates.map(t=>[t.id,carryTargetLabel(t)+" · 차감 가능 "+money(t.free)+"원"]),"")+
+        '<label>후속 전표 검색 (F12)<input type="search" data-carry-search placeholder="전표 · 품목 · 주문행:… · 가능:…"></label>'+
+        select("target","후속 전표",targets.map(t=>t.option),"")+
         '<small class="priceNote" data-carry-target role="status" hidden></small>')+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
       (refund?'<small class="priceNote" data-refund-preview role="status" hidden></small>':
@@ -8781,6 +8787,30 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         "선택한 전표의 미결 금액만 줄어듭니다. 통장 잔액과 재고는 유지됩니다.")+"</p>";
     const f=form.elements;
     f.price.max=free;
+    let amountEdited=false;
+    if(!refund){
+      const search=form.querySelector("[data-carry-search]");
+      const render=()=>{
+        const id=f.target.value;
+        const rows=targets.filter(settlementLookup(search.value));
+        f.target.innerHTML='<option value="">'+(rows.length?"선택":"검색 결과 없음")+'</option>'+
+          opts(rows.map(t=>t.option),id);
+        if(id!==f.target.value)form.oninput({target:f.target});
+      };
+      bindSearchInput(search,render);
+      search.onkeydown=e=>{
+        if(!["Enter","ArrowDown"].includes(e.key)||!plainEntryKey(e,true))return;
+        e.preventDefault();
+        if(writing||e.repeat)return;
+        render();
+        if(f.target.length===1)return search.select();
+        if(f.target.length===2){
+          f.target.selectedIndex=1;
+          form.oninput({target:f.target});
+        }
+        f.target.focus();
+      };
+    }
     const dateHint=form.querySelector("[data-cash-date]");
     form.oninput=e=>{
       if(refund){
@@ -8803,7 +8833,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       history.dataset.reviewHistory=target?.id||"";
       history.setAttribute("aria-label",target?target.reference+" 후속 전표 이력":"후속 전표 이력");
       const max=target?Math.min(free,Number(target.free)):free;
-      if(e?.target===f.target)f.price.value=f.price.max=max;
+      if(e?.target===f.price)amountEdited=true;
+      f.price.max=max;
+      if(e?.target===f.target&&!amountEdited)f.price.value=max;
       showDateLimit(dateHint,target?.trade_date||r.trade_date,target?"후속 전표 거래일":"반품일");
       const warning=checkCreditAmount("차감",max);
       const preview=form.querySelector("[data-carry-preview]");
@@ -10675,6 +10707,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   }
   // Clicking a non-input area can leave focus on the dialog itself.
   dialog.onkeydown=e=>{
+    if(payload?.creditSource&&dialog.open&&e.key==="F12"&&plainEntryKey(e,true)){
+      const search=form.querySelector("[data-carry-search]");
+      if(search){
+        e.preventDefault();
+        if(!writing&&!e.repeat){search.focus();search.select();}
+        return;
+      }
+    }
     if(["pickOriginal","pickSettlement"].includes(payload?.op)&&dialog.open){
       if(e.key==="F12"&&plainEntryKey(e,true)){
         e.preventDefault();
