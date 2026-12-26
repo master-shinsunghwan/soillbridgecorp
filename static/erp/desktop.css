@@ -1350,6 +1350,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #journalStatements>label{display:flex;align-items:center;gap:10px;margin:10px 12px}
 #journalStatements [name=printParty]{min-width:0;flex:1}
 #journalStatements p{line-height:1.55;overflow-wrap:anywhere}
+#journalStatements [data-party-totals] summary{cursor:pointer;padding:10px 12px;line-height:1.5;color:var(--green);background:var(--soft);font-weight:500}
+#journalStatements [data-party-totals] p{border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 #journalStatements .partialStatement{color:var(--clay);background:var(--paper);border-left:3px solid var(--clay)}
 #slipPrivate{width:min(430px,94vw);overflow-wrap:anywhere}
 #slipPrivate section{padding:16px 18px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}

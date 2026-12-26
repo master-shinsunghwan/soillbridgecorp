@@ -219,7 +219,10 @@ export function journalStatementScope(rows,selection,party="",excludeMatched=fal
   for(const {sheet} of selected){
     for(const line of sheet.lines)if(ids.has(line.id))sources.push(line);
   }
-  return {selected,count:sources.length,focused:sources.length===1?sources[0]:undefined,partial,excluded:scoped.length-selected.length};
+  const excludedGross=excludeMatched?scoped.reduce((sum,r)=>r.state==="보관 일치"?
+    sum+r.sheet.subtotal+r.sheet.tax:sum,0n):0n;
+  return {selected,count:sources.length,focused:sources.length===1?sources[0]:undefined,partial,
+    excluded:scoped.length-selected.length,excludedGross};
 }
 
 export function journalStatements(db,selection){
@@ -259,7 +262,7 @@ export function journalStatements(db,selection){
     list.scrollTop=0;
     const scope=journalStatementScope(rows,selection,party?.value,skip?.checked);
     if(scope.excluded){
-      add(list,"p",`보관 일치 ${scope.excluded}건 제외 · 외부 발송 여부는 확인하지 않습니다.`);
+      add(list,"p",`보관 일치 ${scope.excluded}건 제외 · 제외 금액 ${fmt(scope.excludedGross)}원 · 외부 발송 여부는 확인하지 않습니다.`);
       if(!scope.selected.length){
         add(list,"p","미리보기 대상이 없습니다. 보관본을 보려면 제외 선택을 해제하세요.");
         add(actions,"button","닫기").onclick=()=>dialog.close();
@@ -304,6 +307,7 @@ export function journalBalances(selected,entries,groups=[]){
 
 function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial}){
   const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
+  const grouped=groupedStatements(selected);
   const options={written:focused?.trade_date,lineScope:statementArchiveNote(selected)};
   if(!selected.length){
     add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 선택한 내역 전체를 확인한 뒤 다시 시도하세요.");
@@ -315,6 +319,14 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
     const returns=selected.reduce((n,{sheet})=>n+sheet.rows.length-1,0);
     const deduction=returns?`매출 ${fmt(original)}원 − 반입 ${returns}건 ${fmt(original-gross)}원 · `:"";
     add(list,"p",deduction+`공급가액 ${fmt(subtotal)}원 · 세액 ${fmt(tax)}원`).dataset.statementAmounts="";
+    if(grouped.length>1){
+      const details=add(list,"details");
+      details.dataset.partyTotals="";
+      add(details,"summary",`매출처별 합계 · ${grouped.length}곳`);
+      for(const doc of grouped){
+        add(details,"p",`${doc.period.code} · ${doc.party} · 매출 ${doc.period.count}건 · 공급가액 ${fmt(doc.subtotal)}원 · 세액 ${fmt(doc.tax)}원 · 합계 ${fmt(doc.subtotal+doc.tax)}원`);
+      }
+    }
     if(options.lineScope)add(list,"p",options.lineScope);
     if(focused?.kind==="sale_return"){
       const sale=selected[0].sale;
@@ -351,7 +363,6 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
   }
   add(actions,"button","닫기").onclick=()=>dialog.close();
   if(selected.length){
-    const grouped=groupedStatements(selected);
     options.journalBalances=journalBalances(selected,db.finance.entries,grouped);
     if(grouped.length&&selected.length>1){
       const combined=add(actions,"button",single?"전표 전체 미리보기":"거래처별 집계");
