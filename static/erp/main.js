@@ -427,7 +427,7 @@ function detail(r) {
     actions=button("품목 재고",'data-jump="stock"');
     if(r.entry_id&&db.finance)actions+=button("원전표 보기",`data-bill="${r.entry_id}"`);
   }
-  const summary = s ? `<div class="summary"><strong>${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)}</strong>
+  const summary = s ? `<div class="summary"><strong>${active==="products"?escapeHTML(s.code)+" · ":""}${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)}</strong>
     <span>실물 ${fmt(s.actual)} − 홀딩 ${fmt(s.held)} − 예약 ${fmt(s.reserved)} − 검수 ${fmt(s.blocked)} − 안전 ${fmt(s.safety)}</span>
     <b class="${s.available<=0?"shortage":""}">판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</b></div>` : "";
   return summary+desc+(actions?'<div class="buttons">'+actions+"</div>":"");
@@ -1700,7 +1700,7 @@ function openEntry(op,skuMode){
       input("name","품목명",skuMode?s.name:"")+input("unit","기본단위",skuMode?s.unit:"개","text",10)+
       input("warehouse",warehouse?"추가할 창고":"창고",warehouse?"":skuMode?s.warehouse:view().warehouse||"본창고","text",40)+
       input("safety","안전재고",skuMode?s.safety:0,"number");
-    if(skuMode)html+="<p>"+(warehouse?"기존 품목과 안전재고·목표가용 기준을 공유합니다.":"새 코드로 등록하며 목표가용은 초기값을 사용합니다.")+
+    if(skuMode)html+="<p>"+(warehouse?"같은 코드의 규격·거래처 전용단가·안전재고·목표가용 기준을 공유합니다.":"새 코드로 등록합니다. 규격·거래처 전용단가는 복사되지 않으며 목표가용은 초기값을 사용합니다.")+
       " 실재고는 0으로 시작합니다. 기존 입출고·홀딩·예약·거래는 복사되지 않습니다.</p>";
   }
   else if(op==="loss"){
@@ -1766,22 +1766,25 @@ function openEntry(op,skuMode){
   $("caption").textContent=skuMode==="copy"?"품목 복사":skuMode==="warehouse"?"창고 추가":operations[op];
   $("fields").innerHTML=html;
   $("fields").oninput=op==="sku"||op==="party"?()=>{$("error").textContent="";}:null;
-  if((op==="sku"||op==="party")&&skuMode!=="warehouse"){
-    const code=$("entry").elements.code;
+  if(op==="sku"||op==="party"){
+    const addingWarehouse=skuMode==="warehouse";
+    const {code,warehouse}=$("entry").elements;
+    const field=addingWarehouse?warehouse:code;
     const hint=document.createElement("p");
-    hint.id="registrationCodeHint";
+    hint.id=addingWarehouse?"registrationWarehouseHint":"registrationCodeHint";
     hint.hidden=true;
     hint.setAttribute("role","status");
-    code.setAttribute("aria-describedby",hint.id);
-    code.closest("label").after(hint);
-    const updateCode=()=>{
-      const {message,blocked}=registrationCode();
+    field.setAttribute("aria-describedby",hint.id);
+    field.closest("label").after(hint);
+    const updateHint=()=>{
+      const {message,blocked}=addingWarehouse?warehouseRegistration(code.value,warehouse.value):registrationCode();
       hint.hidden=!message;
       hint.textContent=message;
       hint.classList.toggle("baljuWarning",blocked);
     };
-    code.addEventListener("input",e=>{if(!e.isComposing)updateCode();});
-    code.addEventListener("compositionend",updateCode);
+    field.addEventListener("input",e=>{if(!e.isComposing)updateHint();});
+    field.addEventListener("compositionend",updateHint);
+    if(addingWarehouse)updateHint();
   }
   if(op==="item_profile"){
     const {price,openingPrice}=$("entry").elements;
@@ -1964,6 +1967,11 @@ function registrationCode(){
   }
   return {message:"",blocked:false};
 }
+function warehouseRegistration(code,value){
+  const names=db.stock.filter(r=>r.code===code).map(r=>r.warehouse);
+  if(names.includes(value.trim()))return {blocked:true,message:"이 품목이 등록된 창고입니다. 다른 창고를 입력하세요."};
+  return {blocked:false,message:"등록된 창고 "+names.length+"곳 · "+names.slice(0,4).join(", ")+(names.length>4?" 외 "+(names.length-4)+"곳":"")};
+}
 function checkRegistration(){
   const fields=registrationFields(),f=$("entry").elements;
   const fail=(field,message)=>{
@@ -1983,8 +1991,8 @@ function checkRegistration(){
     if(!request.skuMode&&existing.some(r=>r.name!==f.name.value.trim()||r.unit!==f.unit.value.trim()||
         Number(r.safety)!==f.safety.valueAsNumber))
       return fail(f.code,"기존 품목코드입니다. 새 품목에는 다른 코드를 사용하세요. 같은 품목은 품목명·단위·안전재고가 일치해야 합니다.");
-    if(existing.some(r=>r.warehouse===f.warehouse.value.trim()))
-      return fail(f.warehouse,"이 품목이 등록된 창고입니다. 다른 창고를 입력하세요.");
+    const warehouse=warehouseRegistration(code,f.warehouse.value);
+    if(warehouse.blocked)return fail(f.warehouse,warehouse.message);
   }
   $("error").textContent="";
   return true;
