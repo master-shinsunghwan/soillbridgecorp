@@ -4212,7 +4212,7 @@ export function bookCategoryVersion(items,key){
 
 function bindVoucherCategories(pick,items){
   const groups=items.filter(c=>!c.retired);
-  let edited=false,lastBook,bookHint="";
+  let edited=false,lastBook,editedBook,bookHint="";
   const extra=document.createElement("div"),more=document.createElement("button");
   const row=document.createElement("div"),hint=document.createElement("small");
   row.className="categoryLookup";
@@ -4235,6 +4235,7 @@ function bindVoucherCategories(pick,items){
   }
   function update(ids){
     edited=true;
+    editedBook=lastBook;
     bookHint="";
     clearQuery();
     pick.value=ids[0]||"";
@@ -4245,7 +4246,12 @@ function bindVoucherCategories(pick,items){
       remove.dataset.extra=id;
       remove.textContent=labels.get(id)+" ×";
       remove.setAttribute("aria-label",labels.get(id)+" 해제");
-      remove.onclick=()=>remove.remove();
+      remove.onclick=()=>{
+        remove.remove();
+        editedBook=lastBook;
+        bookHint="";
+        if(!query.value.trim())hint.textContent="";
+      };
       extra.append(remove);
     }
   }
@@ -4307,11 +4313,19 @@ function bindVoucherCategories(pick,items){
     if(query.isConnected)browse();
   };
   return (book,key,label="거래처",inactive=false)=>{
-    if(edited||book===lastBook)return;
+    if(book===lastBook)return;
     lastBook=book;
-    pick.value=bookCategoryVersion(groups,key);
-    bookHint=pick.value?label+" 자동범주 · 이 전표에서 변경하거나 해제할 수 있습니다.":
-      key||inactive?inactiveCategoryMessage(label):"";
+    const defaultId=bookCategoryVersion(groups,key);
+    if(edited){
+      if(!editedBook&&book)editedBook=book;
+      const conflict=book&&book!==editedBook&&pick.value&&defaultId&&
+        defaultId!==pick.value&&!remaining().includes(defaultId);
+      bookHint=conflict?label+" 변경 · 수동 선택 범주 유지 · 새 기본범주 "+labels.get(defaultId):"";
+    }else{
+      pick.value=defaultId;
+      bookHint=pick.value?label+" 자동범주 · 이 전표에서 변경하거나 해제할 수 있습니다.":
+        key||inactive?inactiveCategoryMessage(label):"";
+    }
     if(!query.value.trim())hint.textContent=bookHint;
   };
 }
