@@ -130,6 +130,8 @@ export function bindTradeNumbers(buttons){
       if(!target||target.disabled||target.hidden)return;
       e.preventDefault();
       e.stopPropagation();
+      // Native dialogs return focus to the active opener, not the target of a synthetic click.
+      target.focus();
       target.click();
     });
   }

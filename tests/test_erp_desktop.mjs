@@ -236,6 +236,26 @@ import {favoriteBooks,matchingFavoriteBooks,bookSlots,bookSlotOptions,tradeNumbe
   console.log("PASS journal actions isolate date, book and text lookup from quick vouchers, editor keys and IME");
 }
 
+import {bindTradeNumbers} from "../static/erp/desktop.js";
+{
+  const calls=[];
+  const buttons=["expense","income","purchase","sale","sale_return","purchase_return"].map(kind=>({
+    dataset:{kind},setAttribute(){},addEventListener(name,fn){this[name]=fn;},
+    focus(){calls.push("focus "+kind);},click(){calls.push("click "+kind);}
+  }));
+  bindTradeNumbers(buttons);
+  for(const [index,target] of buttons.entries()){
+    const press=()=>buttons[(index+1)%buttons.length].keydown({key:String(index+1),preventDefault(){},stopPropagation(){}});
+    target.disabled=true;
+    press();
+    assert.deepEqual(calls,[]);
+    target.disabled=false;
+    press();
+    assert.deepEqual(calls.splice(0),["focus "+target.dataset.kind,"click "+target.dataset.kind]);
+  }
+  console.log("PASS numbered trade opens from the chosen button for cancellation focus");
+}
+
 {
   const kinds=["expense","income","purchase","sale","sale_return","purchase_return"];
   for(const [i,kind] of kinds.entries()){
