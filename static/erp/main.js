@@ -2001,6 +2001,50 @@ function warehouseRegistration(code,value){
   if(names.includes(value.trim()))return {blocked:true,message:"이 품목이 등록된 창고입니다. 다른 창고를 입력하세요."};
   return {blocked:false,message:"등록된 창고 "+names.length+"곳 · "+names.slice(0,4).join(", ")+(names.length>4?" 외 "+(names.length-4)+"곳":"")};
 }
+async function compareProfileRevision(data){
+  const form=$("fields");
+  form.querySelector("[data-profile-conflict]")?.remove();
+  const sku=db.finance?.products.find(p=>p.id===data.sku);
+  if(!sku||!can("item_profile"))return;
+  const original=profileOf(sku);
+  if((original.revision||0)!==data.revision)return;
+  const fresh=await api();
+  if(!$("dialog").open||request.request!==data.request||fresh.actor!==data.actor||
+      String(fresh.permissions)!==String(db.permissions)||
+      !fresh.finance?.products.some(p=>p.id===data.sku&&p.code===sku.code))return;
+  const latest=fresh.itemProfiles?.find(p=>p.code===sku.code);
+  if(!latest||!(latest.revision>data.revision))return;
+  const panel=document.createElement("section"),list=document.createElement("ul");
+  panel.dataset.profileConflict="";
+  panel.tabIndex=-1;
+  panel.setAttribute("role","status");
+  panel.style.overflowWrap="anywhere";
+  const add=text=>{
+    const li=document.createElement("li");
+    li.textContent=text;
+    list.append(li);
+  };
+  const show=v=>v==null||v===""?"미입력":String(v);
+  for(const [key,label] of Object.entries({alias:"품목별칭",brand:"브랜드명",specification:"품목 규격",
+    item_type:"품목구분",category:"품목분류 코드",quantity:"표준수량"})){
+    if((original[key]??"")!==(latest[key]??""))add(label+" · "+show(original[key])+" → "+show(latest[key]));
+  }
+  for(const [key,label] of [["tax_free","면세 표시"],["exclude_report","보고 제외"]]){
+    if(!!original[key]!==!!latest[key])add(label+" · "+(latest[key]?"설정":"해제"));
+  }
+  for(const [key,label] of [["purchase_price","매입단가"],["opening_price","기초재고가"]]){
+    if((original[key]??null)!==(latest[key]??null))add(label+" 변경");
+  }
+  for(let i=0;i<8;i++){
+    const fields=["price","qty"].filter(k=>(original.grades?.[i]?.[k]??null)!==(latest.grades?.[i]?.[k]??null));
+    if(fields.length)add((i+1)+"등급 "+fields.map(k=>k==="price"?"단가":"수량").join("·")+" 변경");
+  }
+  panel.textContent="저장되지 않았습니다. 창을 열었을 때와 최신 등록값을 비교했습니다.";
+  if(!list.children.length)add("등록 이력이 갱신되었습니다.");
+  panel.append(list,"입력값은 유지됩니다. 필요한 내용을 확인한 뒤 창을 닫고 새로고침해 주세요.");
+  form.prepend(panel);
+  panel.focus();
+}
 async function compareCopyRecipe(data){
   const box=$("entry").elements.copyRecipeVersion;
   const summary=$("fields").querySelector("[data-copy-parts]");
@@ -2157,7 +2201,10 @@ $("entry").onsubmit=async e=>{
     if(data.op==="item_profile")$("dialog").close();
   }catch(err){
     $("error").textContent=err.message;
-    if(data.copyRecipeVersion&&err.message==="세트 구성이 변경되었습니다. 다시 조회하세요."){
+    if(data.op==="item_profile"&&err.message==="다른 사용자가 품목 기본정보를 변경했습니다. 다시 조회하세요."){
+      try{await compareProfileRevision(data);}
+      catch(readError){$("error").textContent=err.message+" "+readError.message;}
+    }else if(data.copyRecipeVersion&&err.message==="세트 구성이 변경되었습니다. 다시 조회하세요."){
       try{await compareCopyRecipe(data);}
       catch(readError){$("error").textContent=err.message+" "+readError.message;}
     }
