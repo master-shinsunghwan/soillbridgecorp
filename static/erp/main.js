@@ -123,9 +123,12 @@ function button(label, attr, cls="") {
 function command(op, primary=false, label=operations[op]) {
   return can(op) ? button(label,`data-op="${op}"`,primary ? "primary" : "") : "";
 }
+// Retain the return path across data refreshes, only for this visit to the ledger.
+let journalDestination=null;
 function offerJournalReturn(){
   const search=$("finSearch");
   if(!search||!tabs.has("journal")||$("journalBack"))return;
+  journalDestination=view();
   const back=document.createElement("button");
   back.id="journalBack";
   back.type="button";
@@ -200,6 +203,8 @@ function showWarehouses(){
 }
 function go(key, query, movementScope="allMoves",productSearch="both",selectedStock=null) {
   if (!Object.hasOwn(labels,key)) return;
+  journalDestination=null;
+  $("journalBack")?.remove();
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
@@ -528,7 +533,9 @@ function draw(){
   if(inFinance()){
     $("list").replaceChildren();
     $("detail").replaceChildren();
-    return ledger.start(db,active,v);
+    ledger.start(db,active,v);
+    if(journalDestination===v)offerJournalReturn();
+    return;
   }
   $("warehouse").hidden=active==="parties";
   $("warehouse").innerHTML='<option value="">전체 창고</option>'+warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("");
