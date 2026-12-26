@@ -6690,14 +6690,18 @@ export function manualLineIssue(row){
   return null;
 }
 
+function privateQuoteName(quote){
+  return quote.alias+(quote.revision>0?" · "+quote.revision+"차":"");
+}
+
 export function privateLineSource(line,items,kind,party){
   const quote=privateQuote(items,{kind,party_id:party,sku_id:line.sku});
   const comparison=privatePriceComparison(quote,line.price,line.qty);
   if(!comparison)return "";
-  if(comparison.different)return comparison.text;
-  if(line.privateBasis&&line.privateBasis===quote.id&&Number(line.qty)===quote.quantity)
-    return "전용 적용 중 · "+quote.alias;
-  return comparison.text+" · 전용 조건 미적용";
+  if(!comparison.different&&line.privateBasis===quote.id&&line.privateBasis&&Number(line.qty)===quote.quantity)
+    return "전용 적용 중 · "+privateQuoteName(quote);
+  const basis=quote.revision>0?"비교 기준 · "+privateQuoteName(quote)+" · ":"";
+  return basis+comparison.text+(comparison.different?"":" · 전용 조건 미적용");
 }
 
 export function recentLineSource(line,entries,kind,party,day){
@@ -9976,7 +9980,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           const use=document.createElement("button");
           use.type="button";
           use.textContent=(payload.privateBasis?"전용 적용 중 · ":"전용 수량·단가 적용 · ")+
-            quote.alias+(quote.revision>0?" · "+quote.revision+"차":"")+" · "+money(quote.quantity)+" × "+money(quote.price)+"원";
+            privateQuoteName(quote)+" · "+money(quote.quantity)+" × "+money(quote.price)+"원";
           use.disabled=!!payload.privateBasis;
           use.onclick=()=>applyQuote(quote);
           info.append(use);

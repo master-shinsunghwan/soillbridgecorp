@@ -1062,6 +1062,10 @@ import {priceReturnNote,recentLineSource,privateLineSource} from "../static/erp/
   const q={id:"Q",alias:"팬",side:"sale",active:true,party_id:"S",sku_id:"A",quantity:2,price:1000};
   const label=(change={},quote=q)=>privateLineSource({privateBasis:"Q",sku:"A",qty:"2",price:"1000",...change},[quote],"sale","S");
   assert.equal(label(),"전용 적용 중 · 팬");
+  const current={...q,revision:2};
+  assert.equal(label({},current),"전용 적용 중 · 팬 · 2차");
+  assert.equal(label({privateBasis:"old"},current),"비교 기준 · 팬 · 2차 · 전용가격과 동일 · 전용 조건 미적용");
+  assert.equal(label({price:"900"},current),"비교 기준 · 팬 · 2차 · 전용가격 대비 단가 -100원 · 공급가액 -200원");
   for(const change of [{qty:"3"},{privateBasis:undefined},{privateBasis:"old"}])
     assert.match(label(change),/전용 조건 미적용/);
   assert.equal(label({qty:"4",price:"999"}),"전용가격 대비 단가 -1원 · 공급가액 -4원");
