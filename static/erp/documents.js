@@ -184,10 +184,12 @@ export function documents(db,view,api){
       setTimeout(()=>URL.revokeObjectURL(url),120000);
     }catch(error){win?.close();throw error;}
   }
-  async function load(prefer="",saved="",pendingReview=null){
+  async function load(prefer="",saved="",pendingReview=null,correction=null){
     const end=f.to.value;
     const filter={actor:db.actor,kind:f.kind.value,from:f.kind.value==="sales"?f.from.value:end,to:end,party:f.party.value};
     const fresh=await api({...filter,op:"document_list"});
+    if(correction&&!fresh.documents.some(d=>d.party===prefer))
+      throw Error("현재 원장에 대상 내역이 없어 보관하지 않았습니다. 입력 내용을 확인한 뒤 다시 조회하세요.");
     reset();
     query=filter;
     result=fresh;
@@ -202,9 +204,9 @@ export function documents(db,view,api){
     zip.hidden=!result.documents.length||result.documents.length>30;
     status.textContent="현재 문서 "+result.documents.length+"건 · 보관본 "+result.history.length+
       "건　일괄 ZIP은 현재 내역만 거래처별 PDF로 저장합니다. 최대 30곳 · 외부 미발송";
-    choose(saved,pendingReview);
+    choose(saved,pendingReview,correction);
   }
-  function choose(saved="",pendingReview=null){
+  function choose(saved="",pendingReview=null,correction=null){
     const pid=picker.value;
     const doc=result.documents.find(d=>d.party===pid);
     const history=result.history.filter(h=>h.party_id===pid);
@@ -213,9 +215,21 @@ export function documents(db,view,api){
     for(const v of history)versions.add(new Option(v.revision+"차 · "+kst(v.created_at),v.id));
     if(saved&&history.some(h=>h.id===saved))versions.value=saved;
     versions.onchange=()=>display(doc,history);
-    display(doc,history,versions.value===saved?pendingReview:null);
+    display(doc,history,versions.value===saved?pendingReview:null,correction);
   }
-  function display(current,history,pendingReview=null){
+  async function reloadSaved(edit,message,read){
+    try{await read();}
+    catch(error){
+      if(!edit.isConnected)throw error;
+      out.querySelector(".docActions")?.remove();
+      edit.replaceChildren();
+      add(edit,"p",message+" 최신 목록을 불러오지 못했습니다. 다시 조회해 주세요.","baljuWarning").setAttribute("role","alert");
+      const retry=add(edit,"button","저장 결과 다시 조회");
+      retry.onclick=()=>run(read);
+      retry.focus();
+    }
+  }
+  function display(current,history,pendingReview=null,correction=null){
     out.replaceChildren();
     const revision=history.find(h=>h.id===versions.value),last=history[0];
     const doc=revision?.document||current;
@@ -258,10 +272,26 @@ export function documents(db,view,api){
           versions.focus();
         };
       }
+      if(correction){
+        const latest=note.value;
+        if(correction.note!==correction.original)note.value=correction.note;
+        if(reason)reason.value=correction.reason;
+        note.oninput?.();
+        const alert=add(edit,"p","원장이나 보관본이 변경되어 이번 요청은 저장하지 않았습니다. 최신 내역과 입력 내용을 확인하세요.","baljuWarning");
+        if(latest!==correction.original)alert.textContent+=" 최근 보관 문구 · "+(latest||"없음");
+        alert.setAttribute("role","alert");
+        alert.tabIndex=-1;
+        alert.focus();
+      }
       save.onclick=()=>run(async()=>{
         const request=requestId();
-        await api({...base,op:"save_document",request,note:note.value,reason:reason?.value||""});
-        await load(doc.party,request);
+        const draft={note:note.value,reason:reason?.value||""};
+        try{await api({...base,op:"save_document",request,...draft});}
+        catch(error){
+          if(error.message!=="원장이나 보관본이 변경되었습니다. 다시 조회하세요.")throw error;
+          return load(doc.party,"",null,{...draft,original:last?.document.note||""});
+        }
+        await reloadSaved(edit,"보관이 완료되었습니다.",()=>load(doc.party,request));
       });
     }
     const recent=revision&&revision===last&&current?.stamp===doc.stamp;
@@ -313,17 +343,20 @@ export function documents(db,view,api){
             stale=true;
           }
           if(!stale)reviewReasons.delete(selected);
-          await load(doc.party,revision.id,reviewReasons);
-          const next=out.querySelector('[aria-label="발송 채널"]');
+          const read=async()=>{
+            await load(doc.party,revision.id,reviewReasons);
+            const next=out.querySelector('[aria-label="발송 채널"]');
+            if(next&&versions.value===revision.id){next.value=selected;next.onchange();}
+            return next;
+          };
+          if(!stale)return reloadSaved(edit,"미리보기가 기록되었습니다. 실제 발송은 없습니다.",read);
+          const next=await read();
           if(!next||versions.value!==revision.id)return;
-          next.value=selected;next.onchange();
-          if(stale){
-            const warning=add(next.parentElement,"p","다른 미리보기 기록이 먼저 추가되어 이번 요청은 기록하지 않았습니다. 최신 이력을 확인하세요.","baljuWarning");
-            warning.setAttribute("role","alert");
-            warning.tabIndex=-1;
-            warning.focus();
-            next.addEventListener("change",()=>warning.remove(),{once:true});
-          }
+          const warning=add(next.parentElement,"p","다른 미리보기 기록이 먼저 추가되어 이번 요청은 기록하지 않았습니다. 최신 이력을 확인하세요.","baljuWarning");
+          warning.setAttribute("role","alert");
+          warning.tabIndex=-1;
+          warning.focus();
+          next.addEventListener("change",()=>warning.remove(),{once:true});
         });
       }
       add(events,"small",revision?"선택 채널 미리보기 "+log.length+"회 · 실제 발송 없음":"보관 후 미리보기 이력을 기록할 수 있습니다.");
