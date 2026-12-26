@@ -4474,12 +4474,27 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(db.permissions.includes("erp_finance_write"))prepareTradeView();
     reviewMoves();
   };
+  function switchJournalView(split){
+    // A split row and its trade row have different heights. Preserve the selected
+    // row's position within the list, not the previous layout's pixel scroll.
+    const offset=row=>row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    const before=list.querySelector("tr.selected");
+    const top=before?offset(before):0;
+    setSplit(split);
+    display();
+    const after=list.querySelector("tr.selected");
+    if(!after)return;
+    const head=list.querySelector("thead");
+    const inset=head&&getComputedStyle(head).position==="sticky"?head.offsetHeight:0;
+    const desired=Math.max(inset,Math.min(top,list.clientHeight-after.offsetHeight));
+    list.scrollTop+=offset(after)-desired;
+    v.scroll=list.scrollTop;
+  }
   function prepareTradeView(){
     // Regrouping can change the visible row. Keep the original line for the editor.
     if(v.split){
       const opener=document.activeElement;
-      setSplit(false);
-      display();
+      switchJournalView(false);
       // The editor restores focus to the active element on close. Row menus and
       // detail actions lose their opener when the trade list is rebuilt.
       if(!opener?.isConnected){
@@ -4838,11 +4853,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     navigate("journal");
   };
   $("dayTo").onchange=e=>{v.to=e.target.value;v.period="2";navigate("journal");};
-  $("dayMode").onclick=()=>{
-    setSplit(!v.split);
-    display();
-    list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
-  };
+  $("dayMode").onclick=()=>switchJournalView(!v.split);
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
   bindSearchInput($("daySearch"),e=>{v.query=e.target.value;display(true);});
   $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
