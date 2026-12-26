@@ -8499,7 +8499,7 @@ export function linkedTradeRows(parent,entries){
     (e.state==="posted"||e.state==="draft"&&!e.reversal_id));
 }
 
-export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
+export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedgerReady}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   function bindBookLookup(field,prompt=false,typed=false){
     if(!field||field.disabled)return;
@@ -8832,6 +8832,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("finList").onscroll=()=>{view.scroll=$("finList").scrollTop;};
     bindColumns($("finList"),view,listing);
     listing();
+    onLedgerReady?.(view);
   }
 
   function listing(searchChanged=false){

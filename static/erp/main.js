@@ -24,6 +24,9 @@ const icons = {stock:"warehouse",products:"package",parties:"briefcase-business"
 const short = {stock:"재고",products:"품목",parties:"거래처",holds:"홀딩",orders:"주문",moves:"수불",ledger:"원장",cash:"입출금"};
 const inFinance = () => Object.hasOwn(financeLabels,active);
 const ledger = ledgerUI({refresh,api,navigate,openParty:()=>openEntry("party"),
+  onLedgerReady:state=>{
+    if(journalDestination===state&&view()===state)offerJournalReturn();
+  },
   showJournalDraft:(tab,state)=>{
     if(active!=="journal")return;
     tabs.set(tab,state);
@@ -180,7 +183,7 @@ function navigate(tab,task,value,factor=1,ledgerStockId=null){
   if(task==="scope"||task==="drafts"){
     Object.assign(state,{scope:value||"",query:"",drafts:task==="drafts",filters:{},from:"",to:"",scroll:0});
   }
-  const fromJournal=active==="journal";
+  const fromJournal=active==="journal"||Boolean(journalDestination&&journalDestination===view());
   go(tab);
   if(task==="entry"){
     ledger.focusEntry(value,factor);
@@ -533,9 +536,7 @@ function draw(){
   if(inFinance()){
     $("list").replaceChildren();
     $("detail").replaceChildren();
-    ledger.start(db,active,v);
-    if(journalDestination===v)offerJournalReturn();
-    return;
+    return ledger.start(db,active,v);
   }
   $("warehouse").hidden=active==="parties";
   $("warehouse").innerHTML='<option value="">전체 창고</option>'+warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("");
