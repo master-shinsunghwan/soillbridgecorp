@@ -299,6 +299,12 @@ def manual_stock(db, entry, action=None, reverse=False):
     key = get(db, "SELECT sku_id FROM erp.stock_key WHERE id=%s FOR UPDATE", (stock,))
     if key["sku_id"] != entry["sku_id"]:
         raise Invalid("품목과 창고가 일치하지 않습니다.")
+    # Check again at posting under the warehouse row lock. An older posting
+    # can still be reversed if a recipe was created after it was posted.
+    if not reverse:
+        from workhub_stock import component_recipes
+        if component_recipes(db, stock).get(str(stock), {}).get("parts"):
+            raise Invalid("세트 본품은 장부만 선택하고 재고는 구성품별로 처리하세요.")
     if not action:
         return
     balance = get(db, "SELECT available,blocked FROM erp.stock WHERE id=%s", (stock,))

@@ -9993,7 +9993,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(allowStock){
         const f=form.elements,sku=connected?r.sku_id:f.sku.value;
         const code=db.finance.products.find(p=>p.id===sku)?.code;
-        const stocks=db.stock.filter(s=>s.code===code);
+        const warehouses=db.stock.filter(s=>s.code===code);
+        const stocks=warehouses.filter(s=>!db.componentRecipes?.[s.id]?.parts.length);
+        const kitHint=stocks.length<warehouses.length?"세트 본품으로 등록된 창고는 장부만 선택하세요. 재고는 구성품별로 처리합니다.":"";
         const key=f.manualStock;
         if(key.dataset.sku!==sku){
           key.dataset.sku=sku;
@@ -10003,7 +10005,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }
         const hint=$("stockHint"),stock=key.value&&stocks.find(s=>s.id===key.value);
         const preview=stock&&!f.qty.validity.rangeOverflow&&manualStockPreview(stock,f.kind.value,f.qty.value);
-        const text=!stocks.length?"재고 반영은 창고가 등록된 품목을 선택하세요.":
+        const text=!warehouses.length?"재고 반영은 창고가 등록된 품목을 선택하세요.":
+          !key.value&&kitHint?kitHint:
           !key.value?"물류에서 이미 처리했다면 장부만 선택하세요. 초안 저장 시 수량은 바뀌지 않습니다.":
           !preview?"수량과 창고를 확인하세요. 초안 저장 시 수량은 바뀌지 않습니다.":
           (preview.warning?"재고 반영 요청 ":"확정 시 ")+

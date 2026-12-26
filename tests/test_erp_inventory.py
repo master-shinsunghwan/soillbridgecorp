@@ -692,6 +692,12 @@ class Inventory(unittest.TestCase):
                 self.write("component_recipe",stock=parent,parts=invalid,version="")
         version = self.write("component_recipe",stock=parent,parts=parts,version="")["version"]
         self.assertEqual(self.state()["componentRecipes"][parent]["parts"],parts)
+        with erp.connect() as db:
+            parent_sku = str(db.execute("SELECT sku_id FROM erp.stock_key WHERE id=%s", (parent,)).fetchone()["sku_id"])
+        with self.assertRaisesRegex(erp.Invalid, "세트 본품"):
+            self.write("draft", kind="sale", party=party, sku=parent_sku, manualStock=parent,
+                       date=datetime.now(erp.KST).date().isoformat(), reference=self.code,
+                       memo="세트 수기 전표", qty=1, price=1000, tax=0)
         with self.assertRaises(erp.Invalid):
             self.write("component_recipe",stock=other,parts=[parts[0]],version="")
         with self.assertRaises(erp.Invalid):
