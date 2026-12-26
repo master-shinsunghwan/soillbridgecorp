@@ -2221,6 +2221,14 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
   for(const q of ["가능:16","잔여:6","원수량:12","가능:6 가능:1","잔여:16 뚜껑","가능:6,0"])
     assert.ok(!returnLookup(q)(row));
   assert.ok(returnLookup("팬 123")(row));
+  const manual={...row,warehouse:"본창고 A1",entry:{reference:"SB-006",party_code:"S1"}};
+  assert.ok(returnLookup('전표번호:SB-006 창고："본창고 A1" 원수량:1200 팬 거래처코드:S1')(manual));
+  assert.ok(returnLookup("창고:본창고")({...manual,warehouse:"본창고"}));
+  for(const q of ['창고:','창고:"본창고 A1','창고:"본창고 A1"0','창고:"본창고 a1"','창고:본창고',
+                  '창고:"본창고 A1" 창고:본창고','창고:"본창고 A1" 잔여:1'])
+    assert.ok(!returnLookup(q)(manual));
+  assert.ok(!returnLookup("창고:본창고")({...row,search:["창고:본창고"]}));
+  console.log("PASS exact return warehouse is independent from memo, quantities and order terms");
   console.log("PASS return search separates exact original, remaining and recoverable quantities");
 }
 {
