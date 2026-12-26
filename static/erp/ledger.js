@@ -1225,11 +1225,25 @@ export function settlementLookup(query){
   return originalLookup(query,/^(합계|미결|초안|가능)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,row=>row.amounts);
 }
 
-export function quickSettlementRows(entries,kind,day,scope){
+export function quickSettlementReview(entries,kind,day,scope){
   const side=kind==="payment"?"purchase":kind==="receipt"?"sale":null;
-  if(!side||!tradeWeekday(day))return [];
-  return openTrades(entries,day).filter(r=>r.kind===side&&r.party_id&&(!scope||r.party_id===scope)&&
-    r.trade_date<=day&&r.free>0n);
+  const rows=[];
+  if(!side||!tradeWeekday(day))return {rows,reason:"거래 구분과 날짜를 확인하세요."};
+  let later=0,reserved=0;
+  for(const r of openTrades(entries,day)){
+    if(r.kind!==side||!r.party_id||scope&&r.party_id!==scope)continue;
+    if(r.trade_date>day)later++;
+    else if(r.trade_date<=day){
+      if(r.free>0n)rows.push(r);
+      else reserved++;
+    }
+  }
+  const reason=[later&&"선택일 이후 거래 "+later+"건 제외",
+    reserved&&"초안에 잔액이 모두 배정된 거래 "+reserved+"건 제외"].filter(Boolean).join(" · ");
+  return {rows,reason};
+}
+export function quickSettlementRows(entries,kind,day,scope){
+  return quickSettlementReview(entries,kind,day,scope).rows;
 }
 
 function plainEntryKey(e,allowRepeat=false){
@@ -8927,11 +8941,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   }
   function chooseQuickSettlement(kind,day,restore){
     const paying=kind==="payment",name=paying?"출금 · 지급":"입금 · 수금";
-    const rows=quickSettlementRows(db.finance.entries,kind,day,view.scope);
+    const {rows,reason}=quickSettlementReview(db.finance.entries,kind,day,view.scope);
     if(!books.length||!rows.length){
       $("notice").classList.remove("success");
       $("notice").textContent=!books.length?"입출금 장부를 먼저 등록하세요.":
-        [originalScope(),name+" 가능한 미결 "+(paying?"매입":"매출")+" 전표가 없습니다. 거래처 코드와 거래일, 미확정 초안을 확인하세요."].filter(Boolean).join(" · ");
+        [originalScope(),day+" 기준 "+name+" 가능한 미결 "+(paying?"매입":"매출")+" 전표가 없습니다.",
+          reason||"거래처 코드와 거래일, 확정 내역을 확인하세요."].filter(Boolean).join(" · ");
       return;
     }
     const summary=r=>[r.party_code,r.party,voucherNumber(r),products.get(r.sku_id)||r.memo,
@@ -8955,7 +8970,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const options=candidates.filter(settlementLookup(f.lookup.value)).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=rows.find(r=>r.id===f.original.value);
-      info.textContent=current?summary(current):
+      info.textContent=current?summary(current):!options.length?
+        "검색 결과가 없습니다. 검색어를 지우면 배정 가능한 "+rows.length+"건을 볼 수 있습니다.":
         "배정 가능 "+options.length+"건 · 미확정 결제와 반품 초안 금액을 제외했습니다. 실제 이체는 없습니다.";
       if(current){
         const basis=document.createElement("strong");

@@ -1249,6 +1249,7 @@ import {historyLineContext} from "../static/erp/ledger.js";
     assert.equal(historyLineContext(finance,"2",{...result,...patch}),"");
   console.log("PASS history order context matches the same entry, date, reference and serial");
 }
+import {quickSettlementReview} from "../static/erp/ledger.js";
 import {journalReturnDateChoice} from "../static/erp/ledger.js";
 import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
@@ -2732,6 +2733,12 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     {kind:"receipt",target_id:"s1",gross:2200,state:"discarded"},
     {kind:"payment",target_id:"p1",gross:500,state:"draft"}];
   const candidates=(kind,scope)=>quickSettlementRows(all,kind,"2026-10-04",scope);
+  const review=(kind,scope,day="2026-10-04")=>quickSettlementReview(all,kind,day,scope);
+  assert.equal(review("receipt","s").reason,"선택일 이후 거래 1건 제외 · 초안에 잔액이 모두 배정된 거래 1건 제외");
+  assert.equal(review("receipt","s","2026-10-01").reason,"선택일 이후 거래 3건 제외");
+  assert.equal(review("receipt","s2").reason,"");
+  assert.equal(review("payment","s").reason,"");
+  assert.equal(review("payment","p","2026-10-01").reason,"선택일 이후 거래 1건 제외");
   assert.deepEqual(candidates("receipt","s").map(e=>[e.id,e.free,e.draft,e.balju_order,e.balju_line]),
     [["s1",4400n,4400n,"QA-282","123456"]]);
   assert.deepEqual(candidates("payment").map(e=>[e.id,e.free]),[["p1",13500n]]);
