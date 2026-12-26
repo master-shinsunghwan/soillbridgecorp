@@ -2084,6 +2084,18 @@ import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
 }
 import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledger.js";
 {
+  const entry={balju_order:"SO-01",balju_line:"ROW-10"};
+  const row={entry,search:["팬 SO-01 ROW-10"],amounts:{가능:8000n},quantities:{가능:3}};
+  for(const [lookup,n] of [[returnLookup,3],[settlementLookup,8000]]){
+    assert.ok(lookup("팬 주문번호:SO-01 주문행：ROW-10 가능:"+n)(row));
+    assert.ok(lookup("so-0 row-1")(row));
+    for(const q of ["주문번호:SO-0","주문행:ROW-1","주문행:row-10","주문행:ROW-10 주문행:X","주문행:"])
+      assert.ok(!lookup(q)(row));
+    assert.ok(!lookup("주문행:ROW-10")({...row,entry:{}}));
+  }
+  console.log("PASS exact Balju identifiers in return and settlement previews");
+}
+{
   const row={search:["S1 팬 주문행 ABC"],amounts:{합계:12000,미결:9000,초안:1000n,가능:8000n}};
   assert.ok(settlementLookup("팬 abc 합계:12,000원 미결:9000 초안:01000 가능：8000")(row));
   for(const q of ["가능:9000","미결:8000","합계:1200","초안:0","가능:8,00","P1 가능:8000"])

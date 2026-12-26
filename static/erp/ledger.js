@@ -1062,14 +1062,21 @@ export function originalAmountTerms(...amounts){
 }
 
 function originalLookup(query,pattern,values){
-  const terms=[],limits=[];
+  const terms=[],limits=[],identities=[];
   for(const token of query.trim().split(/\s+/)){
+    const exact=/^(주문번호|주문행)[:：](.*)$/.exec(token);
+    if(exact){
+      if(!exact[2])return ()=>false;
+      identities.push(baljuIdentityMatcher(exact[1]==="주문번호"?{baljuOrder:exact[2]}:{baljuLine:exact[2]}));
+      continue;
+    }
     const found=pattern.exec(token);
     if(!found)terms.push(token);
     else limits.push([found[1],found[2].replaceAll(",","").replace(/^0+(?=\d)/,"")]);
   }
   const match=ledgerMatcher(terms.join(" "),"contains");
-  return row=>limits.every(([key,n])=>String(values(row)[key])===n)&&match(row.search);
+  return row=>identities.every(matches=>row.entry&&matches(row.entry))&&
+    limits.every(([key,n])=>String(values(row)[key])===n)&&match(row.search);
 }
 
 export function returnLookup(query){
@@ -8514,7 +8521,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const label=r.trade_date+" · "+summary(r);
       const basis=settlementBreakdown(r,allocations.get(r.id)||[]);
       const amounts={합계:r.gross,미결:r.remaining,초안:r.draft??0n,가능:r.free};
-      return {option:[r.id,label],amounts,search:[label,r.reference,r.memo,r.slip_note,r.item_note,appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
+      return {entry:r,option:[r.id,label],amounts,search:[label,r.reference,r.memo,r.slip_note,r.item_note,appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
     });
     showOriginals({op:"pickSettlement",kind,quickDay:day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
       const options=candidates.filter(settlementLookup(f.lookup.value)).map(c=>c.option);
@@ -8565,7 +8572,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const balance=returnBalance(e,returned.get(e.id));
       const left=returnRoom(e);
       const quantities={원수량:e.quantity,잔여:left,가능:e.movement_id?Math.min(left,recovery().available(e.movement_id)):left};
-      return {option:[e.id,label],quantities,search:[label,e.reference,e.memo,e.slip_note,e.item_note,appliedPrivateName(e,false),...scheduleFor(e).terms,
+      return {entry:e,option:[e.id,label],quantities,search:[label,e.reference,e.memo,e.slip_note,e.item_note,appliedPrivateName(e,false),...scheduleFor(e).terms,
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
         ...originalAmountTerms(e.price,e.gross,balance?.total)],available:eligible(e)};
     });
@@ -8623,6 +8630,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다. '+
+      '발주모아 번호를 정확히 찾으려면 대소문자를 구분해 주문번호:SO-01 주문행:ROW-10처럼 입력하세요. '+
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
