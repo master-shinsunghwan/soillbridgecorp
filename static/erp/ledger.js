@@ -911,6 +911,10 @@ export function creditBalancePreview(row,source,balance,op){
     row.gross<=0||left<0||left>source.credit_amount||other<0||pending>left||next>source.credit_amount)
     return "반품 잔액과 미확정 초안을 다시 확인하세요.";
   const action=reverse?"취소":op==="post"?"확정":"폐기";
+  return creditBalanceText(refund,left,next,other,action);
+}
+
+function creditBalanceText(refund,left,next,other,action){
   return (refund?"환불":"차감")+" 미처리 잔액 "+money(left)+"원 → "+action+" 후 예상 "+money(next)+"원"+
     (other?" · 다른 초안 "+money(other)+"원":"")+" · 추가 처리 가능 "+money(next-other)+"원";
 }
@@ -8766,7 +8770,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         '<small data-slip-balance aria-live="polite" hidden></small>':
         select("target","후속 전표",candidates.map(t=>[t.id,t.trade_date+" · "+t.reference+" · "+money(t.free)+"원"]),""))+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
-      (refund?"":'<small class="priceNote" data-carry-preview role="status" hidden></small>')+
+      (refund?'<small class="priceNote" data-refund-preview role="status" hidden></small>':
+        '<small class="priceNote" data-carry-preview role="status" hidden></small>')+
       field("memo","적요","text",kinds[kind]+" · "+r.reference,160)+slipNoteInput+
       "<p>"+(refund?"실제 입출금 확인 후 장부를 확정하세요. 은행 이체는 실행되지 않습니다.":
         "선택한 전표의 미결 금액만 줄어듭니다. 통장 잔액과 재고는 유지됩니다.")+"</p>";
@@ -8777,6 +8782,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(refund){
         const balanceHint=form.querySelector("[data-slip-balance]");
         updateCashDate(dateHint,r.trade_date,"반품일");
+        const preview=form.querySelector("[data-refund-preview]");
+        const valid=/^\d{1,12}$/.test(f.price.value)&&Number(f.price.value)>0&&Number(f.price.value)<=free;
+        const warning=valid?"":"환불 금액은 1원부터 "+money(free)+"원까지 원 단위로 입력하세요.";
+        f.price.setCustomValidity(warning);
+        preview.hidden=valid&&(!f.book.value||!f.date.validity.valid);
+        preview.textContent=preview.hidden?"":warning||
+          creditBalanceText(true,balance.left,balance.left-Number(f.price.value),balance.pending,"확정");
         return previewCashEntry(balanceHint,kind);
       }
       const target=candidates.find(t=>t.id===f.target.value);
