@@ -10552,8 +10552,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           info.append(notice);
         }
         const candidates=conflictData===db?entries.values():conflictData?.finance.entries;
-        const conflict=!source&&candidates&&matchingTradeSource(candidates,scope,values.get("qty"),values.get("price"),
-          values.get("tax"),Boolean(shipment));
+        const conflicts=!source&&candidates?Array.from(matchingTradeSources(candidates,scope,
+          values.get("qty"),values.get("price"),values.get("tax"),Boolean(shipment))):[];
+        const conflict=conflicts[0];
         if(conflict){
           const warning=document.createElement("div"),history=document.createElement("button");
           warning.className="baljuWarning";
@@ -10562,7 +10563,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           warning.setAttribute("role","status");
           const label=shipment?"수기":conflict.movement_id?"출고 연결":"발주모아";
           warning.textContent=label+(purchase?" 매입":" 매출")+"과 거래처·품목·거래일·수량·단가·세액이 같습니다. 중복 저장을 막기 위해 기존 전표를 확인하세요. ";
-          if(purchase&&conflict.balju_line){
+          if(conflict.balju_line){
             const order=document.createElement("div");
             order.textContent="주문 "+(conflict.balju_order||"—")+" · 주문행 "+conflict.balju_line;
             warning.append(order);
@@ -10572,6 +10573,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           history.setAttribute("aria-haspopup","dialog");
           history.onclick=()=>showEntryHistory(conflictData,api,conflict.id);
           warning.append(history);
+          moreConflictHistory(warning,conflicts,conflictData,api);
           info.append(warning);
         }
         const hint=!source&&!shipment&&taxFreeHint(scope,values.get("tax"));
