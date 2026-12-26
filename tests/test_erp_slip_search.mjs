@@ -1381,6 +1381,12 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
     const duplicate=voucherConflict([row,b,row],single,"sale",stock);
     assert.equal(duplicate.first,0);
     assert.match(duplicate.message,/제2창고 · 두 줄 합계 4개 · 판매가능 3개 · 1개 부족/);
+    const lines=[row,{...b,qty:"1"},{...row,qty:"3"}].map(r=>({...r,memo:""}));
+    const preview=manualOrderRows(lines,new Map());
+    const ordered=sortManualOrder(preview,"qty");
+    const checkOrder=list=>voucherConflict(list.map(r=>r.line),false,"sale",stock).message;
+    assert.match(checkOrder(ordered),/2번째와 3번째.*5개.*2개 부족/);
+    assert.match(checkOrder(preview),/1번째와 3번째.*5개.*2개 부족/);
     assert.doesNotMatch(voucherConflict([row,row],single,"purchase",stock).message,/판매가능|부족/);
     assert.match(voucherConflict([a,a],single,"sale",stock).message,/장부만 처리/);
     assert.doesNotMatch(voucherConflict([row,{...row,qty:""}],single,"sale",stock).message,/합계/);

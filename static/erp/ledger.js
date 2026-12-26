@@ -6687,7 +6687,7 @@ export function sortManualOrder(rows,key,desc=false){
   });
 }
 
-function showManualOrder(initial,current,caption,slipNote,single,valid,apply){
+function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stocks,apply){
   const modal=document.createElement("dialog");
   modal.id="manualSort";
   modal.setAttribute("aria-labelledby","manualSortTitle");
@@ -6715,6 +6715,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,apply){
       ${completed.length<initial.length?"입력 완료 "+completed.length+"건만 합산 · ":""}
       공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong>
       ${reviews?" · 세액 재확인 "+reviews+"건":""}
+      <span data-order-duplicate aria-live="polite" hidden></span>
     </p>
     <p>↑↓ 선택 · Ctrl+↑↓ 순서 이동 · 확인한 순서대로 ${single?"품목":"전표"} 번호가 붙습니다.</p>
     <div class="buttons"><button type="button" data-up>위로</button><button type="button" data-down>아래로</button>
@@ -6725,6 +6726,11 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,apply){
   let order=initial.slice(),selected=current,key="",desc=false;
   const displayNumber=n=>n==null?"—":money(n);
   function display(focus=true){
+    // Row numbers refer to this preview, not the underlying draft until applied.
+    const issue=voucherConflict(order.map(r=>r.line),false,kind,stocks);
+    const warning=get("[data-order-duplicate]");
+    warning.hidden=!issue;
+    warning.textContent=issue?" · "+issue.message:"";
     rows.innerHTML=order.map((r,i)=>`<button type="button" data-index="${i}" aria-pressed="${selected===i}">
       <span class="orderNumber">${i+1}</span>
       <span class="orderCode">${esc(r.code||"—")}</span>
@@ -6737,6 +6743,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,apply){
       <span data-value="tax">${displayNumber(r.tax)}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
         ${r.reviewPrice?"<b>단가 재확인</b> ":""}
+        ${issue&&(i===issue.first||i===issue.index)?`<b data-order-pair>${(i===issue.first?issue.index:issue.first)+1}번과 중복</b>`:""}
         ${r.stockWarning?`<b data-order-stock>${esc(r.stockWarning)}</b>`:""}
         ${r.unchecked?'<b data-order-conflict>매입 중복 확인 불가</b>':""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
@@ -7111,7 +7118,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         (match.state==="draft"?"초안 ":"확정 ")+match.reference;
     }
     const caption="일자 "+(f.date.value||"미입력")+" · "+f.party.selectedOptions[0].text;
-    showManualOrder(items,current,caption,f.slipNote?.value.trim(),single.checked,valid,order=>{
+    showManualOrder(items,current,caption,f.slipNote?.value.trim(),single.checked,valid,f.kind.value,stockById,order=>{
       if(!form.isConnected||!sort.isConnected||save.disabled)return;
       const active=lines[current];
       lines.splice(0,lines.length,...order);
