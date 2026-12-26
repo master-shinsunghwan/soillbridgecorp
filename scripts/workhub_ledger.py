@@ -547,7 +547,7 @@ def book_profiles(db, skip=None):
     rows = db.execute("""SELECT DISTINCT ON (book)
         (payload->>'book')::uuid AS book, (payload->>'bookNo')::int AS book_no,
         (payload->>'revision')::int+1 AS revision, payload->>'manager' AS manager,
-        payload->>'note' AS note, created_at AS modified
+        payload->>'note' AS note, NULLIF(payload->>'autoCategory','') AS auto_category, created_at AS modified
         FROM erp.action WHERE operation='book_profile' AND (%s::uuid IS NULL OR id<>%s)
         ORDER BY book, revision DESC""", (skip, skip)).fetchall()
     return {r["book"]: r for r in rows}
@@ -576,7 +576,19 @@ def validate_book_profile(db, uid, data):
         raise Invalid("여러 줄의 참고사항을 확인할 수 있도록 새로고침 후 다시 수정하세요.")
     if any(k != book and p["book_no"] == code for k,p in profiles.items()):
         raise Invalid("이미 등록한 장부 번호입니다. 다른 번호를 입력하세요.")
-    if current and (code, manager, note) == (current["book_no"], current["manager"], current["note"]):
+    category = data.get("autoCategory", "")
+    if not isinstance(category, str):
+        raise Invalid("자동범주를 선택하거나 지워 주세요.")
+    previous = current["auto_category"] if current else None
+    if previous and "autoCategory" not in data:
+        raise Invalid("자동범주를 확인할 수 있도록 새로고침 후 다시 수정하세요.")
+    if category and category != previous:
+        db.execute("SELECT pg_advisory_xact_lock(14001, 7)")
+        categories, _ = slip_categories(db)
+        selected = categories.get(category)
+        if not selected or selected["retired"] or selected["kind"] != "memo":
+            raise Invalid("사용 중인 적요범주를 다시 선택하세요.")
+    if current and (category or None) == previous and (code, manager, note) == (current["book_no"], current["manager"], current["note"]):
         raise Invalid("변경한 내용이 없습니다.")
 
 

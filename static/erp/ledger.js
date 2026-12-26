@@ -970,9 +970,23 @@ function cashBookInfo(db,scope,api,refresh,fromSlip=false){
       ${write&&books.length?'<button class="primary" type="submit">정보 저장</button>':""}</div></form>`;
   const form=modal.querySelector("form"),f=form.elements,error=modal.querySelector("[role=alert]");
   const selected=()=>books.find(b=>b.id===f.book.value);
+  const categories=(db.finance.slipCategories||[]).filter(c=>c.kind==="memo"&&!c.retired);
+  const line=document.createElement("label"),choice=document.createElement("select");
+  choice.name="autoCategory";
+  line.append("자동범주",choice);
   let busy=false;
   function show(){
     const book=selected(),p=book?.profile;
+    if(categories.length||p?.auto_category)f.manager.closest("label").after(line);
+    else line.remove();
+    choice.replaceChildren(new Option("지정 안 함",""),...categories.map(c=>new Option(c.name,c.category)));
+    if(p?.auto_category&&!categories.some(c=>c.category===p.auto_category)){
+      const inactive=new Option("사용 중지 · 적용 안 함",p.auto_category);
+      inactive.disabled=true;
+      choice.add(inactive);
+    }
+    choice.value=p?.auto_category||"";
+    choice.disabled=!write||!book;
     error.textContent="";
     f.book.disabled=fromSlip||!book;
     const multiline=!!book?.feed||!!p?.note?.includes("\n");
@@ -1001,6 +1015,7 @@ function cashBookInfo(db,scope,api,refresh,fromSlip=false){
     const data={op:"book_profile",actor:db.actor,request:requestKey(),book:b.id,revision:b.profile?.revision||0,
       bookNo:f.bookNo.valueAsNumber,manager:f.manager.value.trim(),note:f.note.value.trim()};
     if(f.note.tagName==="TEXTAREA")data.multiline=true;
+    if(choice.value||b.profile?.auto_category)data.autoCategory=choice.value;
     busy=true;
     for(const el of f)el.disabled=true;
     try{
@@ -4197,7 +4212,7 @@ export function bookCategoryVersion(items,key){
 
 function bindVoucherCategories(pick,items){
   const groups=items.filter(c=>!c.retired);
-  let edited=false,lastParty;
+  let edited=false,lastBook;
   const extra=document.createElement("div"),more=document.createElement("button");
   const row=document.createElement("div"),hint=document.createElement("small");
   row.className="categoryLookup";
@@ -4290,11 +4305,11 @@ function bindVoucherCategories(pick,items){
     e.preventDefault();
     if(query.isConnected)browse();
   };
-  return (party,key)=>{
-    if(edited||party===lastParty)return;
-    lastParty=party;
+  return (book,key,label="거래처")=>{
+    if(edited||book===lastBook)return;
+    lastBook=book;
     pick.value=bookCategoryVersion(groups,key);
-    if(!query.value)hint.textContent=pick.value?"거래처 자동범주 · 이 전표에서 변경하거나 해제할 수 있습니다.":"";
+    if(!query.value)hint.textContent=pick.value?label+" 자동범주 · 이 전표에서 변경하거나 해제할 수 있습니다.":"";
   };
 }
 
@@ -11145,6 +11160,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       if(cashAccount){
         const kind=form.elements.kind.value;
+        if(manual&&applyBookCategory){
+          const book=form.elements.book.value;
+          applyBookCategory(book,books.find(b=>b.id===book)?.profile?.auto_category,"입출금 장부");
+        }
         const guide=kind==="income"?"미수금은 그대로입니다. 매출 대금은 입출내역 관리에서 ‘매출 수금’을 선택하세요.":
           "미지급금은 그대로입니다. 매입 대금은 입출내역 관리에서 ‘매입 지급’을 선택하세요.";
         const label="계정과목 · "+journalAccount(kind)+" (자동) · "+guide;

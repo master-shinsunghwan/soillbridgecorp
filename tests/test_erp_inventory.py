@@ -1445,6 +1445,27 @@ class Inventory(unittest.TestCase):
         b = next(b for b in self.ledger_state()["books"] if str(b["id"])==key)
         self.assertEqual(b["profile"]["note"],"가"*1000)
 
+    def test_cash_book_auto_category(self):
+        key = self.book(12345)
+        memo, budget = str(uuid4()), str(uuid4())
+        data = dict(book=key, revision=0, bookNo=721, manager="", note="")
+        for request, kind in ((memo, "memo"), (budget, "budget")):
+            self.write("slip_category", request=request, kind=kind, name=self.code, revision=0, retired=False, note="")
+        for bad in (budget, str(uuid4()), None, []):
+            with self.assertRaises(erp.Invalid):
+                self.write("book_profile", **data, autoCategory=bad)
+        self.write("book_profile", **data, autoCategory=memo)
+        def profile():
+            return next(b for b in self.ledger_state()["books"] if str(b["id"]) == key)["profile"]
+        self.assertEqual(profile()["auto_category"], memo)
+        with self.assertRaises(erp.Invalid):
+            self.write("book_profile", **dict(data, revision=1, note="구버전"))
+        self.write("slip_category", category=memo, kind="memo", name=self.code, revision=1, retired=True, note="")
+        self.write("book_profile", **dict(data, revision=1), autoCategory="")
+        self.assertFalse(profile()["auto_category"])
+        with self.assertRaises(erp.Invalid):
+            self.write("book_profile", **dict(data, revision=2), autoCategory=memo)
+
     def test_bank_book_notes(self):
         from psycopg import connect
         from psycopg.rows import dict_row
