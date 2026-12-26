@@ -9977,7 +9977,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function methodSelect(value){
     const choices=Object.entries(paymentNames);
     if(!value)choices.unshift(["credit","외상"]);
-    return `<label>결제방법<select name="paymentMethod"${value?"":' title="↑ ↓로 결제방법 선택 · Enter로 결제장부 또는 전표번호 이동"'}>${opts(choices,value||"credit")}</select></label>`;
+    return `<label>결제방법<select name="paymentMethod"${value?"":' title="↑ ↓로 결제방법 선택 · Enter로 다음 칸 이동"'}>${opts(choices,value||"credit")}</select></label>`;
   }
   function bindPaymentFields(planning,settlementParty=null){
     const f=form.elements,method=f.paymentMethod,book=planning?f.planBook:f.book;
@@ -10064,7 +10064,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         return;
       }
       hint.textContent=planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · 빈칸에서 Enter로 찾기 · 선택 후 Enter로 "+
-        (payload.quickEntry?"금액 확인 후 ":"")+"전표번호 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
+        (payload.quickEntry?"금액 확인 후 ":"")+"다음 칸 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
         "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
     };
   }
@@ -11722,7 +11722,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const comparison=connected?"":manualWarehouseHint(stocks,key.value,preview?.warning);
         const origin=connected&&returnWarehouseHint(r,warehouses.find(s=>s.id===r.manual_stock_id)?.warehouse,key.value);
         if(key.value)delete key.dataset.resetWarehouse;
-        if(!connected)key.title=key.value?"Enter로 전표번호 이동 · Space로 창고 목록 열기":"Space로 창고 목록 열기";
+        if(!connected)key.title=key.value?"Enter로 다음 칸 이동 · Space로 창고 목록 열기":"Space로 창고 목록 열기";
         const reset=sku&&key.dataset.resetWarehouse===sku?
           "품목이 바뀌어 이전 창고 선택을 해제했습니다. "+(code||"현재")+" 품목은 장부에만 반영합니다.\n":"";
         const message=reset+(origin?origin+"\n":"")+text+ceiling+(kitHint&&key.value?"\n"+kitHint:"")+comparison;
@@ -12259,8 +12259,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(dialog.open&&e.key==="Enter"&&(credit||settlement||payload?.op==="draft"&&(payload.quickEntry||protectEntry))){
       if(e.repeat){e.preventDefault();return;}
       const f=form.elements,advance=credit?returnCreditStep:settlement?voucherSettlementStep:payload.quickEntry?quickSlipStep:directSlipStep;
-      const step=e.target.matches("[data-slip-review],[data-vat-review],[data-supply-review]")&&plainEntryKey(e)?"review":
+      const automatic=f.reference&&!f.reference.value.trim()&&form.querySelector("[data-auto-reference]:checked");
+      const stock=automatic&&f.manualStock&&!f.manualStock.disabled&&!f.manualStock.hidden?f.manualStock:null;
+      let step=e.target.matches("[data-slip-review],[data-vat-review],[data-supply-review]")&&plainEntryKey(e)?"review":
         advance(e,e.target.name,f,Boolean(payload.target));
+      // Confirm the ledger-only choice too before bypassing an empty automatic number.
+      if(e.target===stock&&plainEntryKey(e)&&!step)step="reference";
+      if(step==="reference"&&automatic){
+        if(stock&&stock!==e.target)step="manualStock";
+        else if(f.separateReason?.required&&!f.separateReason.disabled)step="separateReason";
+        else step="review";
+      }
       if(step){
         e.preventDefault();
         if(writing)return;
@@ -12282,10 +12291,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         // Clearing or leaving tax blank never changes it. Enter first previews zero in place.
         if(e.target===f.tax&&zeroTax&&!zeroTax.hidden)return zeroTax.click();
         if(!e.target.reportValidity())return;
-        // A typed number still gets its own review even when automatic numbering is on.
-        const autoCash=step==="reference"&&["income","expense"].includes(f.kind?.value)&&
-          !f.reference.value.trim()&&form.querySelector("[data-auto-reference]:checked");
-        if(step==="review"||autoCash){
+        if(step==="review"){
           if(form.reportValidity()&&(!batch||batch.review())&&(!checkTotal||checkTotal(true)))$("moneySubmit").focus();
         }else focusSlipField(f[step]);
         return;
