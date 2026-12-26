@@ -9787,7 +9787,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     form.oninput=e=>{
       if(refund){
         const balanceHint=form.querySelector("[data-slip-balance]");
-        updateCashDate(dateHint,r.trade_date,"반품일",lastUndo);
+        updateCashDate(dateHint,r.trade_date,r.party_id,"반품일",lastUndo);
         const preview=form.querySelector("[data-refund-preview]");
         const warning=checkCreditAmount("환불",free);
         preview.hidden=!warning&&(!f.book.value||!f.date.validity.valid);
@@ -9987,11 +9987,36 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
     };
   }
-  function updateCashDate(hint,original,label="원거래일",lastUndo){
+  function updateCashDate(hint,original,party,label="원거래일",lastUndo){
     if(!hint)return;
     const f=form.elements,book=books.find(b=>b.id===f.book.value);
     const {min,reason}=cashDateLimit(book?.opening_date,original,label,lastUndo);
     showDateLimit(hint,min,reason);
+    if(!party)return;
+    const id=db.finance.partyPrimaryBooks?.[party];
+    const preferred=id&&books.find(b=>b.id===id);
+    if(!preferred)return;
+    const field=f.book;
+    const eligible=()=>!field.value&&!field.disabled&&f.date.value&&f.date.validity.valid&&
+      preferred.opening_date<=f.date.value&&db.finance.partyPrimaryBooks?.[party]===id&&
+      Array.from(field.options).some(o=>o.value===id&&!o.disabled);
+    let shortcut=form.querySelector("[data-settlement-primary]");
+    if(!shortcut){
+      shortcut=document.createElement("button");
+      shortcut.type="button";
+      shortcut.dataset.settlementPrimary="";
+      shortcut.dataset.pickPrimaryBook="";
+      shortcut.textContent="주결제 장부 선택 · "+bookLabel(preferred);
+      (field.closest(".entryBook")||field.closest("label")).after(shortcut);
+      shortcut.onclick=()=>{
+        if(writing||!dialog.open||!field.isConnected||!eligible())return;
+        field.value=id;
+        field.dispatchEvent(new Event("input",{bubbles:true}));
+        field.dispatchEvent(new Event("change",{bubbles:true}));
+        field.focus();
+      };
+    }
+    shortcut.hidden=!eligible();
   }
   function showDateLimit(hint,min,reason){
     const f=form.elements;
@@ -10079,7 +10104,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     form.oninput=()=>{
       updatePayment?.();
       const book=form.elements.book;
-      updateCashDate(dateHint,original);
+      updateCashDate(dateHint,original,r.party_id);
       const preview=form.elements.date.validity.valid?voucherBookPreview(db.finance.books.find(b=>b.id===book.value),
         payload.kind,payload.parts,payload.amount):"";
       showSlipBalance(balanceHint,book.value,true,book,preview);
@@ -11417,7 +11442,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(weekday.textContent!==day)weekday.textContent=day;
       if(!returnDate){
         refreshDateChoice();
-        updateCashDate(cashDateHint,op==="settle"?r.trade_date:undefined);
+        if(op==="settle")updateCashDate(cashDateHint,r.trade_date,r.party_id);
+        else updateCashDate(cashDateHint);
         updatePeriod?.();
       }
       const previousStock=form.elements.manualStock?.value;
