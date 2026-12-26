@@ -840,16 +840,21 @@ function forecastEdit(lines,initial,filter){
       <label>매출 수량<input name="sales" inputmode="numeric" autocomplete="off"></label>
       <label>예상발주량<output name="expected"></output></label>
       <small role="status"></small>
-    </div><div class="buttons"><button type="button" data-reset>다시 불러오기</button>
+    </div><div class="buttons"><button type="button" data-original hidden>품목대장 기준 복원</button>
+      <button type="button" data-reset>다시 불러오기</button>
       <button type="button" data-close>취소</button><button type="submit" class="primary">예측표에 적용</button>
     </div></form>`;
   const form=dialog.querySelector("form"),f=form.elements,apply=form.querySelector("[type=submit]");
   const inputs=[f.actual,f.minimum,f.sales],status=form.querySelector("[role=status]");
-  const visible=lines.filter(line=>!line.tr.hidden);
+  const restore=form.querySelector("[data-original]");
+  const visible=lines.filter(line=>!line.tr.hidden).sort((a,b)=>a.tr.rowIndex-b.tr.rowIndex);
   for(const {stock} of visible)f.stock.add(new Option([stock.code,stock.name,stock.warehouse].join(" · "),stock.id));
   let line=initial;
   function update(){
-    const result=forecastQuantities(...inputs.map(readForecast));
+    const [actual,minimum,sales]=inputs.map(readForecast);
+    const result=forecastQuantities(actual,minimum,sales);
+    const original=forecastQuantities(line.stock.actual,line.stock.safety,sales);
+    restore.hidden=actual===line.stock.actual&&minimum===line.stock.safety;
     f.stock.disabled=inputs.some((field,i)=>field.value!==line.fields[i].value);
     f.shortage.value=!result?"—":result.shortage<0?"여유 "+fmt(-result.shortage):fmt(result.shortage);
     f.expected.value=result?fmt(result.expected):"—";
@@ -857,7 +862,21 @@ function forecastEdit(lines,initial,filter){
     status.textContent=!result?"수량은 계산 가능한 범위의 0 이상 정수로 입력하세요.":
       "예측표에서만 계산합니다. 품목대장과 실제 재고는 변경하지 않습니다."+
       (f.stock.disabled?" 다른 품목을 보려면 다시 불러오세요.":"");
+    if(!restore.hidden){
+      status.textContent+=" 조회 당시 현재고 "+fmt(line.stock.actual)+" · 최소구비 "+fmt(line.stock.safety)+".";
+      if(original&&result){
+        const diff=result.expected-original.expected;
+        status.textContent+=" 같은 매출수량 기준 예상발주 "+fmt(original.expected)+" → "+fmt(result.expected)+
+          " ("+(diff>0?"+":"")+fmt(diff)+line.stock.unit+").";
+      }
+    }
   }
+  restore.onclick=()=>{
+    f.actual.value=line.stock.actual;
+    f.minimum.value=line.stock.safety;
+    update();
+    f.sales.focus();
+  };
   function load(){
     line=visible[f.stock.selectedIndex];
     f.itemName.value=line.stock.name+" · "+line.stock.unit;
