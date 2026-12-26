@@ -59,8 +59,13 @@ function orderReference(r){
   return [r.balju_order&&"발주모아 "+r.balju_order,r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
 }
 
+function historicalPrivateLabel(row){
+  const alias=!row.balju_order&&appliedPrivateName(row);
+  return alias?"당시 전용 조건 · "+alias:"";
+}
+
 function recentPriceDetails(row){
-  return [row.memo,appliedPrivateName(row),orderReference(row)].filter(Boolean);
+  return [row.memo,historicalPrivateLabel(row),orderReference(row)].filter(Boolean);
 }
 
 export function filterRecentPrices(rows,query){
@@ -6701,7 +6706,7 @@ export function recentLineSource(line,entries,kind,party,day){
   const source=entries.get(id);
   if(source?.state!=="posted"||source.reversal_id||source.kind!==kind||source.party_id!==party||
       source.sku_id!==line.sku||String(source.price)!==line.price)return "";
-  return "선택 단가 · "+source.trade_date+" · "+source.reference+
+  return ["선택 단가",source.trade_date,source.reference,historicalPrivateLabel(source)].filter(Boolean).join(" · ")+
     (source.trade_date>day?" · 거래일 확인":"");
 }
 
@@ -9971,7 +9976,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           const use=document.createElement("button");
           use.type="button";
           use.textContent=(payload.privateBasis?"전용 적용 중 · ":"전용 수량·단가 적용 · ")+
-            quote.alias+" · "+money(quote.quantity)+" × "+money(quote.price)+"원";
+            quote.alias+(quote.revision>0?" · "+quote.revision+"차":"")+" · "+money(quote.quantity)+" × "+money(quote.price)+"원";
           use.disabled=!!payload.privateBasis;
           use.onclick=()=>applyQuote(quote);
           info.append(use);
@@ -10114,7 +10119,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           note.style.display="block";
           note.style.overflowWrap="anywhere";
           note.dataset.recentSource="";
-          note.textContent="선택 단가 · "+chosen.trade_date+" · "+chosen.reference+" · "+money(chosen.price)+"원";
+          note.textContent=["선택 단가",chosen.trade_date,chosen.reference,money(chosen.price)+"원",
+            historicalPrivateLabel(chosen)].filter(Boolean).join(" · ");
           if(!valid()){
             note.className="baljuWarning";
             note.textContent+=" · 거래일 기준을 확인하세요.";

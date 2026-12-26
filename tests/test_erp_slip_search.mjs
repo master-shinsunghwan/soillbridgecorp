@@ -1077,6 +1077,15 @@ import {priceReturnNote,recentLineSource,privateLineSource} from "../static/erp/
   assert.match(label(a),/S1$/);
   assert.match(label(b),/S2$/);
   assert.match(label(b,"2026-12-19"),/거래일 확인/);
+  const previous={...source,private_basis:"v1",private_alias:"이전 팬",private_revision:1};
+  entries.set("a",previous);
+  assert.match(label(a),/S1 · 당시 전용 조건 · 이전 팬 · 1차$/);
+  for(const linked of ["balju_order","balju_line","balju_link","movement_id"]){
+    entries.set("a",{...previous,[linked]:"linked"});
+    assert.doesNotMatch(label(a),/이전 팬/);
+  }
+  entries.set("a",source);
+  console.log("PASS recent manual item distinguishes historical private alias from current terms");
   for(const change of [{sku:"other"},{price:"1001"},{appliedTerms:null}])assert.equal(label({...a,...change}),"");
   for(const change of [{party_id:"B"},{kind:"purchase"},{state:"draft"},{reversal_id:"cancel"}]){
     entries.set("a",{...source,...change});
@@ -3509,6 +3518,7 @@ import {filterRecentPrices} from "../static/erp/ledger.js";
   assert.deepEqual(filterRecentPrices(history,"bm-716 l-522 세트"),[linked]);
   assert.deepEqual(filterRecentPrices(history,"낱개 bm-716"),[]);
   assert.deepEqual(filterRecentPrices(history,"전용팬 L-522"),[]);
+  assert.deepEqual(filterRecentPrices([{...manual,balju_order:"BM-716"}],"전용팬"),[]);
   console.log("PASS recent prices match memo, applied alias and order details on the same entry");
   assert.deepEqual(recentPrices(entries.values(),scope),[sale,older]);
   assert.deepEqual(recentPrices(entries,{...scope,kind:"purchase"}),[entries.at(-1)]);
