@@ -9564,7 +9564,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       };
       syncSettlement();
     }
-    let used,returnWarning="",returnPlans=db.finance.plans,refreshRecovery;
+    let used,returnWarning="",returnPlans=db.finance.plans,refreshRecovery,stockData=db;
     if(op==="credit"){
       const f=form.elements;
       f.price.readOnly=true;
@@ -9648,6 +9648,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             form.querySelector("[data-recovery-status]").hidden=true;
           }
           returnWarning="반품 잔여를 확인하고 있습니다.";
+          // Retain the warehouse ID for retry without showing stale availability.
+          if(f.manualStock){
+            f.manualStock.disabled=true;
+            f.manualStock.replaceChildren(new Option("창고 재고 확인 필요",f.manualStock.value));
+            stockData=null;
+          }
           showTaxChange();
           note.textContent=returnWarning;
           form.oninput();
@@ -9663,6 +9669,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
               throw Error("원전표가 변경되었거나 조회되지 않습니다. 원전표를 다시 선택하세요.");
             if(!Array.isArray(fresh.finance.closedPeriods))
               throw Error("정산 마감 기간을 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
+            if(f.manualStock){
+              const product=db.finance.products.find(p=>p.id===r.sku_id);
+              const selected=f.manualStock.value;
+              if(!["erp_view","erp_manage"].every(p=>fresh.permissions.includes(p))||
+                  !Array.isArray(fresh.stock)||!fresh.componentRecipes||!product||
+                  !fresh.finance.products.some(p=>p.id===product.id&&p.code===product.code&&p.unit===product.unit)||
+                  entry.balju_line||entry.balju_link||entry.movement_id||
+                  selected&&(!fresh.stock.some(s=>s.id===selected&&s.code===product.code)||
+                    fresh.componentRecipes[selected]?.parts.length))
+                throw Error("창고·품목 또는 재고 반영 권한이 변경되었습니다. 원전표를 다시 선택하세요.");
+              stockData=fresh;
+              delete f.manualStock.dataset.sku;
+            }
             db.finance.closedPeriods=fresh.finance.closedPeriods;
             if(periodButton)periodButton.parentElement.querySelector("small").textContent="";
             change.textContent=returnBalanceChange(r,entry);
@@ -10201,13 +10220,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           qtyLabel.textContent=unit?"수량 ("+unit+")":"수량";
         }
       }
-      if(allowStock){
+      if(allowStock&&!stockData){
+        $("stockHint").textContent="재고를 확인할 때까지 창고 선택과 반품 저장이 중단됩니다.";
+        $("stockHint").removeAttribute("data-shortage");
+      }else if(allowStock){
         const f=form.elements,sku=connected?r.sku_id:f.sku.value;
         const code=db.finance.products.find(p=>p.id===sku)?.code;
-        const warehouses=db.stock.filter(s=>s.code===code);
+        const warehouses=stockData.stock.filter(s=>s.code===code);
         const stocks=[],kits=[];
         for(const s of warehouses){
-          if(db.componentRecipes?.[s.id]?.parts.length)kits.push(s);
+          if(stockData.componentRecipes?.[s.id]?.parts.length)kits.push(s);
           else stocks.push(s);
         }
         const kitHint=kits.length?"세트 본품 · "+kits.slice(0,3).map(s=>s.warehouse).join(", ")+
@@ -10215,9 +10237,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           (connected?"반품 재고는 구성품별로 별도 처리하세요.":"재고는 구성품별로 별도 처리하세요."):"";
         const key=f.manualStock;
         if(key.dataset.sku!==sku){
+          const selected=connected?key.value:"";
           key.dataset.sku=sku;
           key.innerHTML='<option value="">장부만 · 재고 미반영</option>'+opts(stocks.map(s=>[s.id,
             s.warehouse+" · 판매가능 "+money(s.available)+s.unit]));
+          if(selected)key.value=selected;
           key.disabled=!stocks.length;
         }
         const hint=$("stockHint"),stock=key.value&&stocks.find(s=>s.id===key.value);
@@ -10228,7 +10252,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           !preview?"수량과 창고를 확인하세요. 초안 저장 시 수량은 바뀌지 않습니다.":
           (preview.warning?"재고 반영 요청 ":"확정 시 ")+
             movement({manual_stock_id:key.value,kind:f.kind.value,quantity:f.qty.value},false,stock.unit)+"\n"+preview.text+
-            manualHoldHint(stock,f.kind.value,connected?r.party_id:f.party?.value,db.holds);
+            manualHoldHint(stock,f.kind.value,connected?r.party_id:f.party?.value,stockData.holds);
         hint.toggleAttribute("data-shortage",Boolean(preview?.warning));
         const cap=returnStockLimit(f.kind.value,stock,f.qty.max);
         const ceiling=cap===null?"":"\n조회 기준 반출 가능 최대 "+money(cap)+stock.unit+
