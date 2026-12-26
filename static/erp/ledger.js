@@ -7417,19 +7417,24 @@ export function voucherConflict(rows,single,kind,stocks){
     const key=row.sku+"/"+(row.manualStock||"");
     if(seen.has(key)){
       const first=seen.get(key),stock=row.manualStock&&stocks?.get(row.manualStock);
-      let message=(first+1)+"번째와 "+(i+1)+"번째 줄의 품목과 재고 처리 방식이 중복됩니다. "+
+      const indices=[first,i];
+      for(let j=i+1;j<rows.length;j++){
+        if(rows[j].sku===row.sku&&(rows[j].manualStock||"")===(row.manualStock||""))indices.push(j);
+      }
+      const numbers=indices.map(n=>(n+1)+"번째").join(indices.length===2?"와 ":", ");
+      let message=numbers+" 줄의 품목과 재고 처리 방식이 중복됩니다. "+
         (row.manualStock?(stock?.warehouse||"같은 창고"):"장부만 처리");
-      const pair=[rows[first].qty,row.qty];
-      if(pair.every(q=>/^\d{1,8}$/.test(q)&&Number(q)>0)){
-        const sum=pair.reduce((total,q)=>total+BigInt(q),0n),unit=stock?.unit||"";
-        message+=" · 두 줄 합계 "+money(sum)+unit;
+      const quantities=indices.map(n=>rows[n].qty);
+      if(quantities.every(q=>/^\d{1,8}$/.test(q)&&Number(q)>0)){
+        const sum=quantities.reduce((total,q)=>total+BigInt(q),0n),unit=stock?.unit||"";
+        message+=" · "+(indices.length===2?"두 줄":indices.length+"줄")+" 합계 "+money(sum)+unit;
         if(kind==="sale"&&stock&&/^-?\d+$/.test(stock.available)){
           const left=BigInt(stock.available);
           message+=" · 판매가능 "+money(left)+unit;
           if(sum>left)message+=" · "+money(sum-left)+unit+" 부족";
         }
       }
-      return {first,index:i,message:message+". 중복을 해소한 뒤 저장하세요."};
+      return {first,index:i,indices,message:message+". 중복을 해소한 뒤 저장하세요."};
     }
     seen.set(key,i);
   }
@@ -7552,7 +7557,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stoc
       <span data-value="tax">${displayNumber(r.tax)}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
         ${r.reviewPrice?"<b>단가 재확인</b> ":""}
-        ${issue&&(i===issue.first||i===issue.index)?`<b data-order-pair>${(i===issue.first?issue.index:issue.first)+1}번과 중복</b>`:""}
+        ${issue?.indices?.includes(i)?`<b data-order-pair>${(i===issue.first?issue.index:issue.first)+1}번과 중복</b>`:""}
         ${r.stockWarning?`<b data-order-stock>${esc(r.stockWarning)}</b>`:""}
         ${r.unchecked?'<b data-order-conflict>매입 중복 확인 불가</b>':""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
@@ -8218,7 +8223,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const comparison=voucherTaxComparison(base,entered);
     const delta=n=>(n>0n?"+":n<0n?"−":"")+money(n<0n?-n:n)+"원";
     const expanded=list.querySelector("[data-voucher-tax]")?.open;
-    const duplicateLinks=issue?.first==null?"":[issue.first,issue.index].map(i=>
+    const duplicateLinks=(issue?.indices||[]).map(i=>
       `<button type="button" data-duplicate-line="${i}">${i+1}번 수정</button>`).join(" ");
     list.innerHTML=items+`<div class="manualSum" role="status">
       ${unchecked.length?`<div class="lineConflict">매입 중복 확인 불가 ${unchecked.length}건 · 품목 번호를 눌러 다시 조회하세요.<br>${unchecked.join(" ")}</div>`:""}
