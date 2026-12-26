@@ -4958,7 +4958,7 @@ assert.deepEqual(voucherRows(["transfer","out"],"selected"),[journal[1],paid]);
 assert.deepEqual(voucherRows(["transfer","out"],"period","in"),[]);
 assert.deepEqual(voucherRows(["transfer","out","in"]),journal.slice(0,4));
 console.log("PASS journal voucher combinations and scopes");
-import {journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTotals} from "../static/erp/desktop.js";
+import {journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTotals,journalCreditTotals} from "../static/erp/desktop.js";
 {
   const row=(kind,gross,factor=1)=>({entry:{kind,gross,factor}});
   const data=[row("income",2000),row("receipt",500),row("purchase_refund",750),
@@ -4973,6 +4973,9 @@ import {journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTot
     "입금 3,250원　매입 3,000원　반입 50원　출금 125원　매출 125원　반출 0원　매출 차감 2,500원　매입 차감 1,700원");
   assert.equal(checkedJournalTotals([row("sale",100,-1).entry]),"매출 -100원");
   assert.equal(checkedJournalTotals([]),"");
+  assert.equal(journalCreditTotals(data.map(r=>r.entry)),"매출 차감 2,500원　매입 차감 1,700원");
+  assert.equal(journalCreditTotals([row("sale_refund",140).entry]),"");
+  assert.equal(journalCreditTotals([row("purchase_credit",350,-1).entry]),"매입 차감 -350원");
   const emptyMovements="입금 0원　매입 0원　반입 0원　출금 0원　매출 0원　반출 0원";
   assert.equal(checkedJournalTotals([],true),emptyMovements);
   assert.equal(checkedJournalTotals([row("purchase_credit",350).entry,row("sale_credit",150).entry,

@@ -2715,10 +2715,14 @@ export function journalKindTotals(data){
   const sums=journalAmounts(data.map(r=>r.entry));
   return Object.fromEntries(journalMovements.map(key=>[key,sums.get(key)??0n]));
 }
+const journalCredits=["sale_credit","purchase_credit"];
+export function journalCreditTotals(rows){
+  return checkedJournalTotals(rows.filter(row=>journalCredits.includes(row.kind)));
+}
 export function checkedJournalTotals(rows,showAllMovements=false){
   const sums=journalAmounts(rows);
   if(showAllMovements)for(const key of journalMovements)if(!sums.has(key))sums.set(key,0n);
-  return [...journalMovements,"sale_credit","purchase_credit"]
+  return [...journalMovements,...journalCredits]
     .filter(key=>sums.has(key)).map(key=>kinds[key]+" "+fmt(sums.get(key))+"원").join("　");
 }
 
@@ -2937,10 +2941,11 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
         return "<tbody><tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${esc(v)}</td>`).join("")+"</tr>"+
           (note?`<tr class="printNote"><td colspan="${headers.length}">${esc(note)}</td></tr>`:"")+"</tbody>";
       }).join("");
+      const credits=q.total&&!cash?journalCreditTotals(part.map(row=>row.entry)):"";
       return `<section><h2>${title} · ${q.layout==="single"?"전표":"거래내역서"}</h2>
         <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${part.length}건 · 원${custom?" · 수동순서":""}${voucherNote}${condition}</p>
         <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
-        ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${fmt(plus)}원　${cash?"출금":"출고출금"} ${fmt(minus)}원${cash?"　증감 "+fmt(plus-minus)+"원":""}</p>`:""}
+        ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${fmt(plus)}원　${cash?"출금":"출고출금"} ${fmt(minus)}원${cash?"　증감 "+fmt(plus-minus)+"원":credits?"　"+credits:""}</p>`:""}
         ${returnTotals(part)}
         <small>${cash?"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
     }
