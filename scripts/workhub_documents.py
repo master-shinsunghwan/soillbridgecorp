@@ -118,7 +118,7 @@ def read(db, data):
         return docs.get(str(party))
     history = db.execute("""
         SELECT d.id,d.party_id,d.revision,d.reason,d.document,a.actor,a.created_at,
-            coalesce((SELECT jsonb_agg(jsonb_build_object('channel',m.channel,'ordinal',m.ordinal,
+            coalesce((SELECT jsonb_agg(jsonb_build_object('id',m.id,'channel',m.channel,'ordinal',m.ordinal,
                 'reason',m.reason,'actor',act.actor,'at',act.created_at) ORDER BY act.created_at DESC)
                 FROM erp.message_preview m JOIN erp.action act ON act.id=m.id
                 WHERE m.document_id=d.id),'[]') AS previews

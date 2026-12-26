@@ -217,6 +217,21 @@ export function documents(db,view,api){
     versions.onchange=()=>display(doc,history);
     display(doc,history,versions.value===saved?pendingReview:null,correction);
   }
+  async function saveWithReceipt(data){
+    try{return await api(data);}
+    catch(error){
+      // A connection can drop after commit. Confirm the exact request, never just a new count.
+      if(!(error instanceof TypeError||error instanceof SyntaxError))throw error;
+      const message="저장 응답을 받지 못했습니다. 보관본과 미리보기 이력을 조회한 뒤 다시 시도하세요.";
+      let fresh;
+      try{fresh=await api({...query,op:"document_list",party:data.party});}
+      catch{throw Error(message);}
+      const found=fresh.history.some(h=>h.party_id===data.party&&(
+        data.op==="save_document"?h.id===data.request:
+        h.id===data.revisionId&&h.previews?.some(p=>p.id===data.request&&p.channel===data.channel)));
+      if(!found)throw Error(message);
+    }
+  }
   async function reloadSaved(edit,message,read){
     try{await read();}
     catch(error){
@@ -286,7 +301,7 @@ export function documents(db,view,api){
       save.onclick=()=>run(async()=>{
         const request=requestId();
         const draft={note:note.value,reason:reason?.value||""};
-        try{await api({...base,op:"save_document",request,...draft});}
+        try{await saveWithReceipt({...base,op:"save_document",request,...draft});}
         catch(error){
           if(error.message!=="원장이나 보관본이 변경되었습니다. 다시 조회하세요.")throw error;
           return load(doc.party,"",null,{...draft,original:last?.document.note||""});
@@ -336,7 +351,7 @@ export function documents(db,view,api){
           const selected=channel.value;
           let stale=false;
           try{
-            await api({...base,op:"save_preview",request:requestId(),revisionId:revision.id,channel:selected,
+            await saveWithReceipt({...base,op:"save_preview",request:requestId(),revisionId:revision.id,channel:selected,
               count:log.length,reason:reason?.value.trim()||""});
           }catch(error){
             if(error.message!=="미리보기 이력이 변경되었습니다. 다시 조회하세요.")throw error;
