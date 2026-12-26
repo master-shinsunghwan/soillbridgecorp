@@ -242,7 +242,10 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         workhub_stock.validate_ship_by(data)
     if op == "order_due":
         db.execute("SELECT pg_advisory_xact_lock(14001,10)")
-    if op == "component_recipe":
+    copy_recipe = "copyRecipeVersion" in data
+    if copy_recipe and (op != "sku" or data.get("skuMode") != "copy"):
+        raise Invalid("세트 구성은 새 품목코드로 복사할 때만 선택하세요.")
+    if op == "component_recipe" or copy_recipe:
         db.execute("SELECT pg_advisory_xact_lock(14001,8)")
     elif op in ("reserve_components", "reserve"):
         db.execute("SELECT pg_advisory_xact_lock_shared(14001,8)")
@@ -322,7 +325,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
             mode = data["skuMode"]
             if mode not in ("copy", "warehouse"):
                 raise Invalid("품목 등록 방식을 확인하세요.")
-            source = get(db, """SELECT s.id,s.code,s.name,s.unit,s.safety FROM erp.sku s
+            source = get(db, """SELECT s.id,s.code,s.name,s.unit,s.safety,k.warehouse FROM erp.sku s
                 JOIN erp.stock_key k ON s.id=k.sku_id WHERE k.id=%s FOR UPDATE OF s""",
                 (ident(data, "sourceStock"),))
             if number(data, "oldSafety", 0) != source["safety"]:
@@ -330,6 +333,15 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
             code, name = text(data, "code", 32).upper(), text(data, "name")
             unit, safety = text(data, "unit", 10), number(data, "safety", 0)
             warehouse = text(data, "warehouse", 40)
+            if copy_recipe:
+                import workhub_stock
+                from uuid import uuid4
+                if warehouse != source["warehouse"] or unit != source["unit"]:
+                    raise Invalid("세트 구성 복사는 기준 품목과 창고·기본단위가 같아야 합니다.")
+                stock = ident(data, "sourceStock")
+                recipe = workhub_stock.component_recipes(db, stock).get(str(stock))
+                if not recipe or not recipe["parts"] or recipe["version"] != data["copyRecipeVersion"]:
+                    raise Invalid("세트 구성이 변경되었습니다. 다시 조회하세요.")
             if mode == "copy":
                 product = db.execute("""INSERT INTO erp.sku(code,name,unit,safety)
                     VALUES (%s,%s,%s,%s) ON CONFLICT(code) DO NOTHING RETURNING id""",
@@ -345,6 +357,9 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
                 (product["id"], warehouse)).fetchone()
             if not created:
                 raise Invalid("이 품목이 등록된 창고입니다. 다른 창고를 입력하세요.")
+            if copy_recipe:
+                mutate(db, actor, {"op": "component_recipe", "request": str(uuid4()),
+                                   "stock": str(created["id"]), "parts": recipe["parts"], "version": ""}, staff)
             return {"saved": True, "stock": str(created["id"])}
         product = get(db, """
             INSERT INTO erp.sku(code,name,unit,safety) VALUES (%s,%s,%s,%s)

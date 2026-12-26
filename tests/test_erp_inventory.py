@@ -117,6 +117,25 @@ class Inventory(unittest.TestCase):
                 WHERE id IN (%s,%s,%s)""", (self.stock, added, copied)).fetchall()
             self.assertEqual(len({r["sku_id"] for r in rows}), 2)
 
+    def test_copy_recipe_requires_current_version_and_preserves_stock(self):
+        params = dict(skuMode="copy", sourceStock=self.stock, oldSafety=0, safety=0,
+                      unit="개", warehouse="본창고", name="세트", code=self.code+"K")
+        kit = self.write("sku", **params)["stock"]
+        parts = [{"stock":self.stock, "qty":3}]
+        version = self.write("component_recipe", stock=kit, version="", parts=parts)["version"]
+        params.update(sourceStock=kit, code=self.code+"N")
+        plain = self.write("sku", **params)["stock"]
+        self.assertNotIn(plain, self.state()["componentRecipes"])
+        params.update(code=self.code+"C", request=str(uuid4()), copyRecipeVersion=version)
+        for change in (dict(copyRecipeVersion=str(uuid4())), dict(unit="박스"), dict(warehouse="제2창고")):
+            with self.assertRaises(erp.Invalid):
+                self.write("sku", **{**params, **change})
+        clone = self.write("sku", **params)["stock"]
+        self.assertTrue(self.write("sku", **params)["duplicate"])
+        self.write("component_recipe", stock=kit, version=version, parts=[], clear=True)
+        self.assertEqual(self.state()["componentRecipes"][clone]["parts"], parts)
+        self.quantity(100, 0, 0, 100)
+
     def test_sku_copy_race_across_warehouses(self):
         gate = threading.Barrier(2)
         code = self.code + "-new"
