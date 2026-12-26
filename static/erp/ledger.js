@@ -475,6 +475,13 @@ export function returnScheduleText(original,plan,gross,credit=null){
     "원 → 확정 후 예상 "+money(after)+"원 · "+action;
 }
 
+export function lastReturnActivity(row,entries){
+  return linkedTradeRows(row,entries).reduce((last,line)=>{
+    const day=line.reversed_on||line.trade_date;
+    return line.state==="posted"&&day>last?day:last;
+  },row.trade_date);
+}
+
 export function returnReversalLimits(row,entries){
   if(!["sale_return","purchase_return"].includes(row?.kind))return {};
   const uses=linkedTradeRows(row,entries);
@@ -10261,7 +10268,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       syncSettlement();
     }
     let used,returnWarning="",returnPlans=db.finance.plans,refreshRecovery,stockData=db;
+    let latestActivity,creditDateLimit=false;
     if(op==="credit"){
+      latestActivity=lastReturnActivity(r,db.finance.entries);
       const f=form.elements;
       f.price.readOnly=true;
       f.price.tabIndex=-1;
@@ -10386,6 +10395,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             change.hidden=!change.textContent;
             r=entry;
             balanceField.textContent=money(r.remaining)+"원";
+            latestActivity=lastReturnActivity(r,fresh.finance.entries);
             returnPlans=fresh.finance.plans;
             used=returnAllocations(fresh.finance.entries).get(r.id);
             // A concurrent draft can make the previous partial quantity the final return.
@@ -10710,6 +10720,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       if(lastDay)return carried&&f.date.value===lastDay?
         {text:"이 장부의 직전 입력일입니다.",label:"오늘로 변경",value:kstDate()}:null;
+      if(creditDateLimit){
+        if(!f.date.validity.rangeUnderflow||latestActivity>kstDate()||
+            closedTradePeriod(db.finance.closedPeriods,r.party_id,f.kind.value,latestActivity))return null;
+        return {text:"실제 반품일이 "+latestActivity+"인 경우에만 변경하세요.",label:"마지막 연결 거래일로 변경",value:latestActivity};
+      }
       if(op==="credit"&&(journalDay||!recoveries.length)){
         const carriedDay=journalDay&&f.date.value===journalDay;
         if(carriedDay||f.date.validity.rangeUnderflow)
@@ -10864,17 +10879,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       const day=tradeWeekday(form.elements.date.value);
       if(weekday.textContent!==day)weekday.textContent=day;
-      if(returnDate){
-        const field=form.elements.date;
-        const issue=entryDateWarning(field.validity,field.max,"반품일")||
-          (field.validity.rangeUnderflow?"반품일은 "+
-            (field.min>r.trade_date?"회수일 ":"원전표 거래일 ")+field.min+"부터 입력할 수 있습니다.":"");
-        returnDate.hidden=!issue;
-        if(returnDate.textContent!==issue)returnDate.textContent=issue;
+      if(!returnDate){
+        refreshDateChoice();
+        updateCashDate(cashDateHint,op==="settle"?r.trade_date:undefined);
+        updatePeriod?.();
       }
-      refreshDateChoice();
-      updateCashDate(cashDateHint,op==="settle"?r.trade_date:undefined);
-      updatePeriod?.();
       const previousStock=form.elements.manualStock?.value;
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
@@ -11211,6 +11220,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         notice.textContent=valid?returnScheduleText(r,returnPlans?.find(p=>p.entry_id===r.id),gross)||returnOutstandingPreview(r,gross):"";
         notice.hidden=!notice.textContent;
         const extra=gross-BigInt(r.remaining);
+        const field=form.elements.date;
+        const recoveryDay=recoveries.find(m=>m.action_id===form.elements.movement?.value)?.moved_on;
+        const earliest=recoveryDay>r.trade_date?recoveryDay:r.trade_date;
+        creditDateLimit=valid&&extra>0n&&latestActivity>earliest;
+        field.min=creditDateLimit?latestActivity:earliest;
+        const reason=creditDateLimit?"마지막 연결 거래·취소일":earliest>r.trade_date?"회수일":"원전표 거래일";
+        const dateIssue=entryDateWarning(field.validity,field.max,"반품일")||
+          (field.validity.rangeUnderflow?"반품일은 "+reason+" "+field.min+"부터 입력할 수 있습니다.":"");
+        returnDate.hidden=!dateIssue;
+        if(returnDate.textContent!==dateIssue)returnDate.textContent=dateIssue;
+        refreshDateChoice();
+        updatePeriod?.();
         $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
         if(valid&&extra>0n){
           const recoveryId=form.elements.movement?.value;

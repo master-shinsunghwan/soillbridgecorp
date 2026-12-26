@@ -1292,7 +1292,14 @@ import {ledgerReferenceIndex,ledgerLineLookup} from "../static/erp/ledger.js";
   assert.equal(ledgerReferenceIndex([entry,{reference:"TX-01"}],"TX-01"),1);
   assert.equal(ledgerReferenceIndex([entry,entry,entry],"TX-01"),-1);
 }
-import {returnReversalLimits} from "../static/erp/ledger.js";
+import {returnReversalLimits,lastReturnActivity} from "../static/erp/ledger.js";
+{
+  const trade={id:"T",kind:"sale",party_id:"P",trade_date:"2026-12-01"};
+  const receipt={id:"R",kind:"receipt",target_id:"T",party_id:"P",state:"posted",trade_date:"2026-12-05"};
+  assert.equal(lastReturnActivity(trade,[receipt]),"2026-12-05");
+  assert.equal(lastReturnActivity(trade,[{...receipt,reversed_on:"2026-12-06"},
+    {...receipt,state:"draft",trade_date:"2026-12-07"},{...receipt,target_id:"Z",trade_date:"2026-12-08"}]),"2026-12-06");
+}
 import {returnExclusions} from "../static/erp/ledger.js";
 import {quickSettlementReview} from "../static/erp/ledger.js";
 import {journalReturnDateChoice} from "../static/erp/ledger.js";
