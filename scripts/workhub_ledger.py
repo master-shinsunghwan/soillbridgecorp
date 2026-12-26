@@ -1933,6 +1933,8 @@ def journal_workbook(db, data):
         if report not in (None, "lines", "summary") or (report and (not detail or any(
                 r["kind"] not in ("sale", "purchase", "sale_return", "purchase_return") for r in rows))):
             raise Invalid("기간별 거래품목에는 매입·매출·반입·반출 전표만 선택하세요.")
+        if report:
+            append_item_amounts(book, rows)
         if report == "summary":
             sheet.title = "품목별 거래집계"
             sheet.append(["품목코드","품목명","단위","순매입 수량","순매출 수량","미수 증감","미지급 증감"])
@@ -2024,12 +2026,29 @@ def journal_workbook(db, data):
     return finish_ledger_sheet(book, widths, "거래내역서" if compact else "입출내역")
 
 
-def finish_ledger_sheet(book, widths, title):
-    from io import BytesIO
+def append_item_amounts(book, rows):
+    sheet = book.create_sheet("순매입·순매출")
+    sheet.append(["구분", "전표 행 수", "공급가액", "세액", "합계", "품목코드 미지정 행 수"])
+    for side, label in (("purchase", "순매입"), ("sale", "순매출")):
+        count = gross = tax = uncoded = 0
+        for row in rows:
+            if not row["kind"].startswith(side):
+                continue
+            sign = -row["factor"] if row["kind"].endswith("_return") else row["factor"]
+            count += 1
+            gross += sign * row["gross"]
+            tax += sign * (row["tax"] or 0)
+            uncoded += int(not row["code"])
+        if count:
+            sheet.append([label, count, gross - tax, tax, gross, uncoded])
+    format_ledger_sheet(sheet, [16, 16, 24, 22, 24, 28])
+    sheet.freeze_panes = "B2"
+
+
+def format_ledger_sheet(sheet, widths):
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
-    sheet = book.active
     sheet.freeze_panes = "D2"
     sheet.sheet_view.showGridLines = False
     sheet.print_title_rows = "1:1"
@@ -2049,6 +2068,11 @@ def finish_ledger_sheet(book, widths, title):
             cell.font = Font(name="맑은 고딕", size=10, bold=i == 1, color="FFFFFF" if i == 1 else "292D33")
             cell.fill = PatternFill("solid", fgColor="414D39" if i == 1 else ("F4F3EE" if i % 2 else "FFFFFF"))
             cell.alignment = Alignment(vertical="center", wrap_text=True)
+
+
+def finish_ledger_sheet(book, widths, title):
+    from io import BytesIO
+    format_ledger_sheet(book.active, widths)
     buf = BytesIO()
     book.save(buf)
     return buf.getvalue(), f"소일브릿지_{title}_{datetime.now(KST):%Y%m%d_%H%M}.xlsx"

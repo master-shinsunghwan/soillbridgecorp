@@ -2197,6 +2197,9 @@ class Inventory(unittest.TestCase):
                     export(**bad)
             sheet = export()
             self.assertEqual((sheet.title,sheet.max_row,sheet.max_column),("기간별 거래품목",6,14))
+            self.assertEqual(list(sheet.parent["순매입·순매출"].values)[1:], [
+                ("순매입", 2, 100000, 10000, 110000, 2),
+                ("순매출", 3, 120000, 12000, 132000, 0)])
             self.assertEqual((sheet["M2"].value,sheet["M2"].data_type),("=1+1","s"))
             self.assertEqual([sheet.cell(i,8).value for i in range(2,7)], [12,-3,3,12,-2])
             self.assertEqual([sheet.cell(3,i).value for i in (10,11,12,14)], [10000,-30000,-3000,-33000])
@@ -2212,6 +2215,8 @@ class Inventory(unittest.TestCase):
             self.assertEqual(summary.max_row,2)
             self.assertEqual(summary["A2"].value,self.code.upper())
             self.assertEqual([summary.cell(2,i).value for i in range(4,8)], [0,9,99000,0])
+            self.assertEqual(list(summary.parent["순매입·순매출"].values)[1:], [
+                ("순매출", 2, 90000, 9000, 99000, 0)])
 
     def test_ledger_workbook(self):
         from io import BytesIO

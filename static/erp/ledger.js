@@ -8272,6 +8272,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             memoMode:memoMode.value==="lines"?"both":memoMode.value,
             rows:data.map(r=>[r.id,r.factor])});
           progress.textContent=item?"엑셀 "+lines.length+"품목 · 전표 "+data.length+"건":"엑셀 "+data.length+"건 · 누계 제외";
+          if(itemReport)progress.textContent+=" · 순매입·순매출 시트 포함";
         }catch(err){progress.textContent=err.message;}
         finally{for(const el of enabled)el.disabled=false;}
       };
