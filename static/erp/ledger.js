@@ -4821,7 +4821,8 @@ function bindDescription(form,db,api){
       if(suggestion!==null)memo.value=suggestion;
       if(!searching())remember();
     }
-    memo.setCustomValidity(searching()?"적요를 선택하거나 검색을 취소하세요.":"");
+    memo.setCustomValidity(searching()?"적요를 선택하거나 검색을 취소하세요.":
+      memo.required&&memo.value&&!memo.value.trim()?"공백을 제외한 적요를 입력하세요.":"");
     lock.textContent=memo.readOnly?"해제":"고정";
     lock.setAttribute("aria-pressed",String(memo.readOnly));
     lock.disabled=!memo.value.trim()||searching();
