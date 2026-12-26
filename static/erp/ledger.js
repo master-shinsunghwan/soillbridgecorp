@@ -4309,8 +4309,13 @@ function bindVoucherCategories(pick,items){
     if(edited||book===lastBook)return;
     lastBook=book;
     pick.value=bookCategoryVersion(groups,key);
-    if(!query.value)hint.textContent=pick.value?label+" 자동범주 · 이 전표에서 변경하거나 해제할 수 있습니다.":"";
+    if(!query.value)hint.textContent=pick.value?label+" 자동범주 · 이 전표에서 변경하거나 해제할 수 있습니다.":
+      key?inactiveCategoryMessage(label):"";
   };
+}
+
+function inactiveCategoryMessage(label){
+  return label+" 자동범주가 사용 중지되었거나 목록에 없어 적용되지 않았습니다. 장부 정보를 확인하세요.";
 }
 
 const descriptionKinds=["expense","income","purchase","sale","sale_return","purchase_return"];
@@ -11160,13 +11165,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       if(cashAccount){
         const kind=form.elements.kind.value;
-        if(manual&&applyBookCategory){
+        let warning="";
+        if(manual){
           const book=form.elements.book.value;
-          applyBookCategory(book,books.find(b=>b.id===book)?.profile?.auto_category,"입출금 장부");
+          const key=books.find(b=>b.id===book)?.profile?.auto_category;
+          applyBookCategory?.(book,key,"입출금 장부");
+          if(key&&!applyBookCategory)warning=inactiveCategoryMessage("입출금 장부");
         }
         const guide=kind==="income"?"미수금은 그대로입니다. 매출 대금은 입출내역 관리에서 ‘매출 수금’을 선택하세요.":
           "미지급금은 그대로입니다. 매입 대금은 입출내역 관리에서 ‘매입 지급’을 선택하세요.";
-        const label="계정과목 · "+journalAccount(kind)+" (자동) · "+guide;
+        const label=["계정과목 · "+journalAccount(kind)+" (자동)",guide,warning].filter(Boolean).join(" · ");
         if(cashAccount.textContent!==label)cashAccount.textContent=label;
         const review=cashEntryReview(cashBasis,kind,form.elements.book.value,form.elements.price.value);
         cashBasis=review.basis;
