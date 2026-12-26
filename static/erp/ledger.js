@@ -1206,6 +1206,11 @@ function originalLookup(query,pattern,values){
     limits.every(([key,n])=>String(values(row)[key])===n)&&match(row.search);
 }
 
+export function returnExclusions(candidates){
+  const counts=new Map();
+  for(const {blocked} of candidates)if(blocked)counts.set(blocked,(counts.get(blocked)||0)+1);
+  return Array.from(counts,([label,count])=>label+" "+count+"건").join(" · ");
+}
 export function returnLookup(query){
   const terms=[];
   let warehouse;
@@ -8990,15 +8995,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     },undefined,undefined,restore);
   }
   function matchesReturnSource(r,kind){
-    return r&&r.kind+"_return"===kind&&hasRoom(r)&&(!r.movement_id||db.fulfilment)&&
+    return r&&r.kind+"_return"===kind&&trades.includes(r.kind)&&r.state==="posted"&&
+      !r.reversal_id&&r.quantity>0&&(!r.movement_id||db.fulfilment)&&
       (!view.scope||view.scope===r.party_id);
   }
   function chooseOriginal(kind,quickDay,restore){
+    // Keep exhausted originals searchable for explanations only, never as selectable rows.
     const originals=db.finance.entries.filter(r=>matchesReturnSource(r,kind));
-    const lack="출고에 연결된 매출은 미배정 회수 잔량이 있어야 반입할 수 있습니다.";
+    const blocked=r=>eligible(r)?"":returnRoom(r)>0?"미배정 회수 잔량 없음":
+      returnRoom(r)<0?"반품 수량 확인 필요":returned.get(r.id)?.pending?"반품 초안 포함 잔여 없음":"전량 반품 완료";
     if(!originals.some(eligible)){
       $("notice").classList.remove("success");
-      $("notice").textContent=[originalScope(),originals.length?lack:kinds[kind]+" 가능한 전표가 없습니다. 거래처와 미확정 반품 초안, 남은 수량을 확인하세요."].filter(Boolean).join(" · ");
+      $("notice").textContent=[originalScope(),kinds[kind]+" 가능한 전표가 없습니다.",
+        returnExclusions(originals.map(r=>({blocked:blocked(r)})))||"거래처와 원전표를 확인하세요."].filter(Boolean).join(" · ");
       return;
     }
     const warehouses=new Map(canMove()?db.stock.map(s=>[s.id,s.warehouse]):[]);
@@ -9022,17 +9031,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       return {entry:e,option:[e.id,label],quantities,warehouse,
         search:[label,e.reference,e.memo,e.slip_note,e.item_note,appliedPrivateName(e,false),...scheduleFor(e).terms,
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
-        ...originalAmountTerms(e.price,e.gross,balance?.total)],available:eligible(e)};
+        ...originalAmountTerms(e.price,e.gross,balance?.total)],blocked:blocked(e)};
     });
     showOriginals({op:"pickOriginal",kind,quickDay},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
       const matches=candidates.filter(returnLookup(f.lookup.value));
-      const options=matches.filter(c=>c.available).map(c=>c.option);
+      const options=matches.filter(c=>!c.blocked).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=entries.get(f.original.value);
       info.textContent=current?[current.party_code,voucherNumber(current),products.get(current.sku_id),current.memo,
         currentSpecs.get(current.sku_id),
         source(current),"원수량 "+money(current.quantity),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
-        "반품 가능 "+options.length+"건 · "+(matches.length>options.length?lack:"완납 전표도 선택할 수 있습니다.");
+        !matches.length?"검색 결과가 없습니다. 검색어를 지우면 반품 가능한 전표를 볼 수 있습니다.":
+        "반품 가능 "+options.length+"건 · "+(returnExclusions(matches)||"완납 전표도 선택할 수 있습니다.");
       if(current){
         const amounts=document.createElement("strong");
         amounts.className="originalAmounts";

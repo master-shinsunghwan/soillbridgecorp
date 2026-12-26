@@ -1249,6 +1249,7 @@ import {historyLineContext} from "../static/erp/ledger.js";
     assert.equal(historyLineContext(finance,"2",{...result,...patch}),"");
   console.log("PASS history order context matches the same entry, date, reference and serial");
 }
+import {returnExclusions} from "../static/erp/ledger.js";
 import {quickSettlementReview} from "../static/erp/ledger.js";
 import {journalReturnDateChoice} from "../static/erp/ledger.js";
 import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
@@ -2245,6 +2246,10 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
 {
   const row={search:["SB-006 팬", "주문행 123"],quantities:{원수량:1200,잔여:16,가능:6}};
   assert.ok(returnLookup("원수량:1,200 sb-006 잔여:16 가능：6 팬")(row));
+  const waiting={blocked:"미배정 회수 잔량 없음"};
+  assert.equal(returnExclusions([waiting,{blocked:""},{blocked:"전량 반품 완료"},waiting]),
+    "미배정 회수 잔량 없음 2건 · 전량 반품 완료 1건");
+  assert.equal(returnExclusions([{blocked:""}]),"");
   for(const q of ["가능:16","잔여:6","원수량:12","가능:6 가능:1","잔여:16 뚜껑","가능:6,0"])
     assert.ok(!returnLookup(q)(row));
   assert.ok(returnLookup("팬 123")(row));
