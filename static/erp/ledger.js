@@ -630,6 +630,19 @@ export function recoveryRemainder(rows,id,remaining,quantity){
   return "초안 저장 후 예상 · "+selected+" 잔여 "+money(free-quantity)+" · 원매출 잔여 "+money(remaining-quantity);
 }
 
+function returnSourceMatches(r,kind,scope,moves){
+  return r&&r.kind+"_return"===kind&&trades.includes(r.kind)&&r.state==="posted"&&
+    !r.reversal_id&&r.quantity>0&&(!r.movement_id||moves)&&(!scope||scope===r.party_id);
+}
+
+export function hasReturnSource(data,kind,scope){
+  const rows=data.finance.entries,used=returnAllocations(rows);
+  let recoveries;
+  return rows.some(r=>returnSourceMatches(r,kind,scope,data.fulfilment)&&
+    r.quantity>(used.get(r.id)?.quantity||0)&&
+    (!r.movement_id||(recoveries??=recoveryIndex(data.fulfilment,rows)).available(r.movement_id)>0));
+}
+
 // A recovery can serve several earlier shipments. Count its free units once
 // per candidate, and leave the actual assignment to the locked server check.
 export function recoveryIndex(moves,entries){
@@ -9248,9 +9261,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     },undefined,undefined,restore);
   }
   function matchesReturnSource(r,kind){
-    return r&&r.kind+"_return"===kind&&trades.includes(r.kind)&&r.state==="posted"&&
-      !r.reversal_id&&r.quantity>0&&(!r.movement_id||db.fulfilment)&&
-      (!view.scope||view.scope===r.party_id);
+    return returnSourceMatches(r,kind,view.scope,db.fulfilment);
   }
   function chooseOriginal(kind,quickDay,restore){
     // Keep exhausted originals searchable for explanations only, never as selectable rows.
@@ -10125,7 +10136,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           recoveryOptions(recoveries[0].action_id)+'</select></label>';
         html+=`<p>원전표 ${esc(op==="credit"?recentVoucherLabel(r):voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 <span data-original-balance>${money(r.remaining)}원</span></p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
-        if(selection)html+='<button type="button" id="reselectOriginal">원전표 다시 선택</button>';
+        if(selection)html+='<button type="button" id="reselectOriginal">원전표 다시 선택</button>'+
+          (op==="credit"?'<small data-return-no-source role="status" hidden>현재 선택할 수 있는 원전표가 없습니다. 입력 내용은 유지됩니다. 반품 잔여를 다시 조회하세요.</small>':"");
         if(currentSpecs.has(r.sku_id))html+=`<p class="priceNote" data-current-spec>${esc(currentSpecs.get(r.sku_id))}</p>`;
         html+=originalNotes(r);
         if(op==="credit"){
@@ -10318,7 +10330,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     let returnSnapshot;
     const reselect=selection&&connected?$("reselectOriginal"):null;
     if(reselect)reselect.onclick=()=>{
-      if(writing||!dialog.open||!confirm("저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?"))return;
+      if(writing||reselect.disabled||!dialog.open||!confirm("저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?"))return;
       dialog.close();
       if(op==="credit"){
         // Rebuild the picker, including draft allocations and recovery limits,
@@ -10485,6 +10497,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         reload.onclick=async()=>{
           const periodButton=form.querySelector("[data-closed-period] button");
           if(writing||reload.disabled||periodButton?.disabled)return;
+          const noSource=form.querySelector("[data-return-no-source]");
+          if(noSource)noSource.hidden=true;
           if(reselect)reselect.disabled=true;
           returnSnapshot=null;
           if(periodButton)periodButton.disabled=true;
@@ -10520,7 +10534,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
                 !Array.isArray(fresh.parties)||
                 (fresh.permissions.includes("erp_manage")&&fresh.permissions.includes("erp_view")&&!Array.isArray(fresh.stock)))
               throw Error("원전표 목록과 마감 정보를 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
-            returnSnapshot=fresh;
+            if(reselect){
+              if(hasReturnSource(fresh,selection.kind,view.scope))returnSnapshot=fresh;
+              else noSource.hidden=false;
+            }
             const entry=fresh.finance.entries.find(e=>e.id===r.id);
             if(entry?.reversal_id)throw Error("취소된 원전표입니다. 다른 원전표를 선택하세요.");
             if(!entry||entry.state!=="posted"||

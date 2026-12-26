@@ -5002,6 +5002,18 @@ console.log("PASS statement options for outstanding, settled, reversed, archived
   console.log("PASS whole voucher receipt rejects missing, mixed or reversed allocations");
 }
 
+import {hasReturnSource} from "../static/erp/ledger.js";
+{
+  const sale={id:"S",kind:"sale",state:"posted",party_id:"P",quantity:3};
+  const held={kind:"sale_return",target_id:"S",state:"draft",quantity:3,tax:0};
+  const can=(entries,fulfilment)=>hasReturnSource({finance:{entries},fulfilment},"sale_return","P");
+  assert.equal(can([sale,held,{...sale,id:"X",party_id:"Q"}]),false);
+  assert.equal(can([sale,{...held,quantity:2}]),true);
+  assert.equal(can([sale,{...held,reversal_id:"U"}]),true);
+  assert.equal(can([{...sale,reversal_id:"U"}]),false);
+  assert.equal(can([{...sale,kind:"purchase"}]),false);
+  assert.equal(can([{...sale,movement_id:"missing"}],[]),false);
+}
 import {previousScopeLabel} from "../static/erp/ledger.js";
 {
   const db={parties:[{id:"p",name:"동명",code:"P1"},{id:"s",name:"동명",code:"S1"}],
