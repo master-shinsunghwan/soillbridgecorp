@@ -978,14 +978,30 @@ export function originalReturns(entries){
   return byLine;
 }
 
-export function originalReturnHistory(records){
+function returnCreditSummary(row,balance){
+  if(!(row.credit_amount>0)||!["carry","refund"].includes(row.return_mode))return "";
+  const credit=BigInt(row.credit_amount);
+  const method=row.return_mode==="carry"?"다음 거래 차감":row.kind==="sale_return"?"환불 출금":"환불 입금";
+  const parts=["미결 감액 "+money(BigInt(row.gross)-credit)+"원",method+" 대상 "+money(credit)+"원"];
+  if(row.reversal_id)parts.push("취소로 반영 제외");
+  else if(row.state==="draft")parts.push("반품 확정 전");
+  else if(balance){
+    const left=BigInt(balance.left),pending=BigInt(balance.pending);
+    if(left>credit||left<pending||pending<0n)parts.push("처리 잔액 재확인");
+    else parts.push("처리 확정 "+money(credit-left)+"원","처리 초안 "+money(pending)+"원",
+      "추가 처리 가능 "+money(left-pending)+"원");
+  }
+  return `<br><span data-return-credit>${esc(parts.join(" · "))}</span>`;
+}
+
+export function originalReturnHistory(records,balances){
   if(!records?.length)return "";
   const title=records[0].row.kind==="sale_return"?"반입":"반출";
   return `<details class="priceNote slipNote" data-original-returns style="overflow-wrap:anywhere">
     <summary>선택 행 ${title} 내역 · ${records.length}건 (취소 포함)</summary>
     <div>확정과 초안만 잔여 수량에서 뺍니다.</div>
     ${records.map(({row,state})=>`<p>${esc(row.trade_date)} · ${esc(row.reference)} · <strong>${esc(state)}${row.reversal_id&&row.reversed_on?" "+esc(row.reversed_on):""}</strong><br>
-      수량 ${money(row.quantity)} · 단가 ${money(row.price)}원 · 세액 ${money(row.tax)}원 · 합계 ${money(row.gross)}원</p>`).join("")}
+      수량 ${money(row.quantity)} · 단가 ${money(row.price)}원 · 세액 ${money(row.tax)}원 · 합계 ${money(row.gross)}원${returnCreditSummary(row,balances?.get(row.id))}</p>`).join("")}
   </details>`;
 }
 
@@ -8484,7 +8500,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         info.append(mark);
       }
       if(history.dataset.reviewHistory!==original?.id)$("originalNotes").innerHTML=
-        originalNotes(original)+originalReturnHistory(returns?.get(original?.id));
+        originalNotes(original)+originalReturnHistory(returns?.get(original?.id),creditBalances);
       history.hidden=history.disabled=!original;
       if(productHistory)productHistory.hidden=!products.has(original?.sku_id);
       history.dataset.reviewHistory=original?.id||"";

@@ -1133,6 +1133,15 @@ import {returnBalanceText,originalReturns,originalReturnHistory} from "../static
   assert.doesNotMatch(html,/NEXT|<RET>/);
   assert.match(originalReturnHistory(history.get("b")),/NEXT/);
   assert.equal(originalReturnHistory(history.get("unknown")),"");
+  const split={...r,credit_amount:1500,return_mode:"refund"};
+  const summary=(attrs={},left=1100,pending=300)=>originalReturnHistory(
+    [{row:{...split,...attrs},state:"확정"}],new Map([["r",{left,pending}]]));
+  assert.match(summary(),/미결 감액 700원 · 환불 출금 대상 1,500원 · 처리 확정 400원 · 처리 초안 300원 · 추가 처리 가능 800원/);
+  assert.match(summary({kind:"purchase_return"}),/환불 입금 대상/);
+  assert.match(summary({return_mode:"carry"}),/다음 거래 차감 대상/);
+  assert.match(summary({},100,300),/처리 잔액 재확인/);
+  assert.doesNotMatch(summary({reversal_id:"void"}),/추가 처리 가능/);
+  assert.doesNotMatch(summary({state:"draft"}),/처리 확정/);
   console.log("PASS original return history isolates same-product voucher lines, void dates and draft status");
 }
 // Returnable amounts exclude posted and pending units regardless of the unpaid balance.
