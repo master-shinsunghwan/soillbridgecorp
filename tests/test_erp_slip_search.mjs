@@ -2392,6 +2392,16 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     for(const [i,name] of names.slice(0,-1).entries())assert.equal(directSlipStep(key,name,form),names[i+1]);
     assert.equal(directSlipStep(key,"reference",form),"review");
   }
+  const recovery={...ret,kind:{value:"sale_return"},movement:{value:"M1"}};
+  for(const [step,next] of [[directSlipStep,"qty"],[quickSlipStep,"memo"]]){
+    assert.equal(step(key,"movement",recovery),next);
+    for(const change of [{movement:{value:""}},{movement:{value:"M1",disabled:true}},
+        {kind:{value:"purchase_return"}},{[next]:{readOnly:true}},{[next]:{disabled:true}},{[next]:{hidden:true}}])
+      assert.equal(step(key,"movement",{...recovery,...change}),undefined);
+    for(const event of [{key:" "},{key:"ArrowDown"},{...key,repeat:true},{...key,isComposing:true},{...key,ctrlKey:true}])
+      assert.equal(step(event,"movement",recovery),undefined);
+  }
+  console.log("PASS selected recovery advances to quantity or quick description without saving");
   const picked={...sale,sku:{value:"A-028"}};
   for(const value of ["purchase","sale"]){
     const goods={...picked,party:{value:"P"},kind:{value},costType:{value:""}};

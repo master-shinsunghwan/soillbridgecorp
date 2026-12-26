@@ -1361,8 +1361,15 @@ function linkedPaymentFields(fields){
     fields.price&&!fields.price.disabled&&!fields.price.readOnly;
 }
 
+function afterRecoveryChoice(fields,next){
+  const movement=fields.movement,field=fields[next];
+  if(fields.kind?.value==="sale_return"&&movement?.value&&!movement.disabled&&!movement.hidden&&
+      field&&!field.disabled&&!field.readOnly&&!field.hidden)return next;
+}
+
 export function quickSlipStep(e,name,fields,linked=false){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="movement")return afterRecoveryChoice(fields,"memo");
   if(linked&&linkedPaymentFields(fields)){
     if(name==="book"&&fields.memo&&!fields.memo.disabled&&!fields.memo.readOnly)return "memo";
     if(name==="slipCategory"&&fields.slipCategory?.value&&!fields.slipCategory.disabled&&
@@ -1387,6 +1394,7 @@ export function quickSlipStep(e,name,fields,linked=false){
 // these inputs must never trigger the browser's implicit form submission.
 export function directSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="movement")return afterRecoveryChoice(fields,"qty");
   if(name==="paymentMethod")return afterTradeMethod(fields);
   if(name==="returnMode"||name==="manualStock")return returnSelectionStep(name,fields);
   // Only manual purchases and sales offer a goods/charge selector.
@@ -10104,6 +10112,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       detail.dataset.recoveryDetail="";
       detail.style.overflowWrap="anywhere";
       f.movement.closest("label").after(detail);
+      f.movement.title="회수 내역 선택 후 Enter로 "+(quickDay?"적요":"수량")+" 이동 · Space로 목록 열기";
+      f.movement.setAttribute("aria-keyshortcuts","Enter Space");
       const status=document.createElement("small");
       status.dataset.recoveryStatus="";
       status.setAttribute("role","status");
