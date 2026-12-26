@@ -9763,8 +9763,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     if(draft&&!connected&&!needsBook&&!source&&!shipment){
       const f=form.elements;
+      // Keep choices local to this manual slip, including an explicit blank.
+      // Only IDs offered for the destination side can be selected.
+      const partyByKind=new Map();
+      let previousKind=f.kind.value;
       f.kind.onchange=()=>{
-        f.party.innerHTML='<option value="">선택</option>'+opts(partners(f.kind.value),scope);
+        if(manual)partyByKind.set(previousKind,f.party.value);
+        previousKind=f.kind.value;
+        const preferred=partyByKind.get(previousKind)??scope;
+        f.party.innerHTML='<option value="">선택</option>'+opts(partners(previousKind),preferred);
         if(f.manualStock)f.manualStock.value="";
         if(f.paymentMethod)f.paymentMethod.value="credit";
         form.oninput();
