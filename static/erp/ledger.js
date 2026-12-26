@@ -9771,6 +9771,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       f.originalOrder.value=restore.order;
     }
     render(restore?.id??initialId);
+    if(restore?.sourceChanged){
+      info.prepend("이전 원전표가 변경되었거나 취소되었습니다. 검색 결과에서 다시 선택하세요. ");
+    }
     $("moneySubmit").textContent="다음";
     bindDraftControls(false);
     $("moneyError").textContent="";
@@ -10774,7 +10777,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         // Rebuild the picker, including draft allocations and recovery limits,
         // from the last explicit balance refresh only after discarding edits.
         if(returnSnapshot)prepareLedger(returnSnapshot,mode,view);
-        chooseOriginal(selection.kind,quickDay,selection);
+        // A refreshed row may keep its database ID but refer to a different order line.
+        const changed=returnSnapshot&&!sameReturnSource(r,entries.get(selection.id));
+        chooseOriginal(selection.kind,quickDay,changed?{...selection,id:"",sourceChanged:true}:selection);
       }
       else{
         prepareLedger(latest,mode,view);
