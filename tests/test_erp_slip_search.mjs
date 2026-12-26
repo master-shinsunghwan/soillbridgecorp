@@ -2062,7 +2062,7 @@ import {currentSlipSpecs} from "../static/erp/ledger.js";
   assert.ok(!JSON.stringify(slipProductChoices(products,currentProductSpecs({...db,permissions:[]}))).includes("2개입"));
   console.log("PASS original slip search uses current authorized specifications by SKU, never name");
 }
-import {settlementBasis,settlementBreakdown,originalAmountTerms} from "../static/erp/ledger.js";
+import {settlementBasis,settlementBreakdown,originalAmountTerms,returnDraftHint} from "../static/erp/ledger.js";
 import {missingTradeParty} from "../static/erp/ledger.js";
 {
   const purchase={code:"P-001",trade_side:"purchase"};
@@ -2508,6 +2508,9 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   const back={...paid,kind:"sale_return",gross:3300,credit_amount:1100};
   const children=[...all,paid,back,{...paid,reversal_id:"void"},{...paid,target_id:"s2"}];
   const result=settlementBreakdown(basis,children);
+  assert.equal(returnDraftHint(basis,children,4400n),"수금 2,200원 / 반입 (매출 반품) 2,200원 · 기존 초안 제외 후 수금 가능 4,400원");
+  assert.equal(returnDraftHint(basis,children,0n),"");
+  assert.match(returnDraftHint(basis,children,9000n),/초안이 미결액을 200원 초과/);
   assert.equal(result.text,"원전표 합계 12,100원 · 확정 수금 1,100원 · 확정 반입 (매출 반품) 2,200원 · 초안 제외 내역 수금 2,200원 / 반입 (매출 반품) 2,200원");
   for(const term of ["1100","2,200원","4400","3,300원"])assert.ok(result.terms.includes(term));
   assert.ok(!settlementBreakdown({...basis,draft:4500n},children).text.includes("초안 제외 내역"));
