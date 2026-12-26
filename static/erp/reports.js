@@ -180,6 +180,26 @@ export function statementLineScope(sale){
     `전체 ${count}개 중 ${line}번 품목만`:"선택 품목만";
 }
 
+// A saved copy does not establish that the customer received a statement.
+export function statementArchiveNote(selected){
+  let archived=0,added=0,removed=0;
+  for(const {sale,sheet,last} of selected){
+    if(!last||sheet.canceled)continue;
+    const saved=last.document?.lines;
+    if(last.sale_id!==sale.id||saved?.[0]?.id!==sale.id||saved[0].kind!=="sale")
+      return "보관본의 원매출을 확인하세요.";
+    archived++;
+    const prior=new Set(saved.slice(1).map(e=>e.id));
+    for(const line of sheet.lines){
+      if(line.kind==="sale_return"&&!prior.delete(line.id))added++;
+    }
+    removed+=prior.size;
+  }
+  if(!archived)return "";
+  return `보관 이력 있는 매출 ${archived}건`+(added?` · 보관 후 추가 반입 ${added}건`:"")+
+    (removed?` · 현재 제외된 반입 ${removed}건`:"")+" · 발행 여부 별도 확인";
+}
+
 export function statementSelectionNote(selected){
   const partial=partialVouchers(selected);
   if(!partial.size)return "";
@@ -284,13 +304,14 @@ export function journalBalances(selected,entries,groups=[]){
 
 function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial}){
   const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
-  const options={written:focused?.trade_date};
+  const options={written:focused?.trade_date,lineScope:statementArchiveNote(selected)};
   if(!selected.length){
     add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 선택한 내역 전체를 확인한 뒤 다시 시도하세요.");
   }else{
     const {gross}=registerTotals(selected);
     add(list,"p",single?`전표 ${single} · ${selected.length}개 품목 · 합계 ${fmt(gross)}원`:
       `대상 전표 ${count}건 · 매출 ${selected.length}건 · 합계 ${fmt(gross)}원`);
+    if(options.lineScope)add(list,"p",options.lineScope);
     if(focused?.kind==="sale_return"){
       const sale=selected[0].sale;
       add(list,"p",`선택 반입 ${focused.reference} · ${focused.trade_date} → 원매출 ${sale.reference} · ${sale.trade_date}`);
@@ -1492,6 +1513,8 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     excel.disabled=busy||!selected.length||selected.length>100;
     if(copy)copy.disabled=busy||!copySource();
     summary.textContent+=" · 선택 "+selected.length+"건 "+fmt(sum(selected))+"원"+statementSelectionNote(selected);
+    const archiveNote=statementArchiveNote(selected);
+    if(archiveNote)summary.textContent+=" · "+archiveNote;
     if(copy&&selected.length===1&&!busy&&copy.disabled)summary.textContent+=" · 복사 대상은 반품·연동이 없는 단일 품목 수기 매출입니다.";
     if(selected.length>100)summary.textContent+=" · 엑셀은 100건까지 선택하세요.";
   }
@@ -1519,7 +1542,8 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     print.className="primary";
     print.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
-      if(selected.length)restoreAfterPrint(printStatement(selected.map(r=>r.sheet),{},db.actor));
+      if(selected.length)restoreAfterPrint(printStatement(selected.map(r=>r.sheet),
+        {lineScope:statementArchiveNote(selected)},db.actor));
     };
     groupPrint=add(footer,"button","거래처별 집계 인쇄");
     if(ledgerRows){
@@ -1527,12 +1551,13 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       groupPrint.textContent="선택자료 하나로";
     }
     groupPrint.onclick=()=>{
-      const documents=groupedStatements(shown.filter(r=>chosen.has(r)));
+      const selected=shown.filter(r=>chosen.has(r));
+      const documents=groupedStatements(selected);
       if(!documents.length){
         summary.textContent="선택한 매출의 거래처 코드와 전표 정보를 확인하세요.";
         return;
       }
-      restoreAfterPrint(printStatement(documents,{},db.actor));
+      restoreAfterPrint(printStatement(documents,{lineScope:statementArchiveNote(selected)},db.actor));
     };
     registerPrint=add(footer,"button","선택 대장 인쇄");
     billPrint=add(footer,"button","선택 청구서");

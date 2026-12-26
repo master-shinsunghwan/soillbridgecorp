@@ -2626,7 +2626,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
 import {statementLookupFields} from "../static/erp/reports.js";
-import {statementLineScope,statementReturnNote} from "../static/erp/reports.js";
+import {statementLineScope,statementReturnNote,statementArchiveNote} from "../static/erp/reports.js";
 import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
@@ -3555,6 +3555,14 @@ import {filterRecentPrices} from "../static/erp/ledger.js";
   assert.deepEqual(lookup.map(r=>r.sale.id),["s"]);
   assert.equal(lookup[0].sheet.subtotal,800n);
   assert.equal(lookup[0].state,"보관 후 변경");
+  assert.equal(statementArchiveNote(statementRegisterRows(sameName)),
+    "보관 이력 있는 매출 1건 · 보관 후 추가 반입 1건 · 발행 여부 별도 확인");
+  assert.equal(statementArchiveNote(statementRegisterRows(sameName,"s2")),"");
+  assert.equal(statementArchiveNote([]),"");
+  const swapped={...first,document:{...document,lines:[sale,{...returned,id:"prior"}]}};
+  assert.match(statementArchiveNote(register(swapped)),/추가 반입 1건 · 현재 제외된 반입 1건/);
+  assert.equal(statementArchiveNote(register({...first,document:{...document,lines:[sale,returned]}})),
+    "보관 이력 있는 매출 1건 · 발행 여부 별도 확인");
   assert.deepEqual(statementRegisterRows(sameName,"s2").map(r=>r.sale.id),["b"]);
   for(const id of [null,"","p1","missing"])assert.deepEqual(statementRegisterRows(sameName,id),[]);
   assert.equal(statementRegisterRows(sameName).length,2);
