@@ -95,8 +95,10 @@ function recentPriceDetails(row){
 
 export function filterRecentPrices(rows,query){
   if(!query.trim())return rows;
-  const match=ledgerMatcher(query,"contains");
-  return rows.filter(r=>match([r.reference,r.trade_date,r.trade_date.replaceAll("-",""),...recentPriceDetails(r)]));
+  const match=originalLookup(query);
+  return rows.filter(entry=>match({entry,search:[
+    entry.reference,entry.trade_date,entry.trade_date.replaceAll("-",""),...recentPriceDetails(entry)
+  ]}));
 }
 
 // Index -1 is a filter field. Only a focused row's own button applies it.
@@ -195,6 +197,10 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,marked,returned
   }
   const count=modal.querySelector("input[type=number]"),status=modal.querySelector("[role=status]");
   const search=modal.querySelector("input[type=search]");
+  if(rows.some(r=>r.balju_order||r.balju_line)){
+    search.setAttribute("aria-describedby","recentPriceHelp");
+    modal.querySelector("#recentPriceHelp").append(" 발주모아 번호는 주문번호:SO-01 주문행:ROW-1 형식으로 대소문자까지 정확히 찾을 수 있습니다.");
+  }
   bindSearchInput(search,render);
   modal.onkeydown=e=>{
     const row=e.target.closest("tbody tr");
@@ -1110,7 +1116,7 @@ function originalLookup(query,pattern,values){
       identities.push(baljuIdentityMatcher(exact[1]==="주문번호"?{baljuOrder:exact[2]}:{baljuLine:exact[2]}));
       continue;
     }
-    const found=pattern.exec(token);
+    const found=pattern?.exec(token);
     if(!found)terms.push(token);
     else limits.push([found[1],found[2].replaceAll(",","").replace(/^0+(?=\d)/,"")]);
   }

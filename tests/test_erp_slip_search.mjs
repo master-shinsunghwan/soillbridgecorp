@@ -3719,6 +3719,13 @@ import {filterRecentPrices} from "../static/erp/ledger.js";
   const history=[manual,linked];
   assert.deepEqual(filterRecentPrices(history,"전용팬 포장 20261223"),[manual]);
   assert.deepEqual(filterRecentPrices(history,"bm-716 l-522 세트"),[linked]);
+  const similar={...linked,balju_line:"L-5220"};
+  const candidates=[manual,linked,similar];
+  assert.deepEqual(filterRecentPrices(candidates,"주문번호:BM-716 주문행：L-522 세트"),[linked]);
+  assert.deepEqual(filterRecentPrices(candidates,"주문행:L-5220"),[similar]);
+  for(const term of ["주문번호:BM-71","주문행:","주문행:l-522","주문행:L-522 주문행:L-5220"])
+    assert.deepEqual(filterRecentPrices(candidates,term),[]);
+  assert.deepEqual(filterRecentPrices(candidates,"l-522"),[linked,similar]);
   assert.deepEqual(filterRecentPrices(history,"낱개 bm-716"),[]);
   assert.deepEqual(filterRecentPrices(history,"전용팬 L-522"),[]);
   assert.deepEqual(filterRecentPrices([{...manual,balju_order:"BM-716"}],"전용팬"),[]);
