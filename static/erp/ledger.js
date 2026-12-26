@@ -8738,6 +8738,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(view.journalEntry||request.op==="pickSettlement")f.lookup.focus();
   }
 
+  function carryTargetLabel(row){
+    return [row.trade_date,row.reference,orderReference(row),products.get(row.sku_id)].filter(Boolean).join(" · ");
+  }
   function creditHistory(source,target,picking=false){
     if(!source||!["sale_return","purchase_return"].includes(source.kind))return "";
     const original=entries.get(source.target_id),label=returnSourceLabel(original,source);
@@ -8745,7 +8748,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       target?.kind+"_return"===source.kind?target:null;
     return '<p data-credit-history>'+reviewHistoryLink(source,"반품 이력")+
       (label?" "+esc(label)+" "+reviewHistoryLink(original,"원전표 이력"):"")+
-      (next?" "+reviewHistoryLink(next,"후속 전표 이력"):picking&&source.return_mode==="carry"?
+      (next?' <span data-carry-target>후속 전표 · '+esc(carryTargetLabel(next))+"</span> "+reviewHistoryLink(next,"후속 전표 이력"):picking&&source.return_mode==="carry"?
         ' <button type="button" data-review-history data-carry-history aria-haspopup="dialog" hidden>후속 전표 이력</button>':"")+"</p>";
   }
   function useCredit(r){
@@ -8768,7 +8771,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
       (refund?select("book","입출금 장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),"")+
         '<small data-slip-balance aria-live="polite" hidden></small>':
-        select("target","후속 전표",candidates.map(t=>[t.id,t.trade_date+" · "+t.reference+" · "+money(t.free)+"원"]),""))+
+        select("target","후속 전표",candidates.map(t=>[t.id,carryTargetLabel(t)+" · 차감 가능 "+money(t.free)+"원"]),"")+
+        '<small class="priceNote" data-carry-target role="status" hidden></small>')+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
       (refund?'<small class="priceNote" data-refund-preview role="status" hidden></small>':
         '<small class="priceNote" data-carry-preview role="status" hidden></small>')+
@@ -8790,6 +8794,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         return previewCashEntry(balanceHint,kind);
       }
       const target=candidates.find(t=>t.id===f.target.value);
+      const selectedTarget=form.querySelector("[data-carry-target]");
+      selectedTarget.hidden=!target;
+      const description=target?"후속 전표 · "+carryTargetLabel(target):"";
+      if(selectedTarget.textContent!==description)selectedTarget.textContent=description;
       const history=form.querySelector("[data-carry-history]");
       history.hidden=!target;
       history.dataset.reviewHistory=target?.id||"";
