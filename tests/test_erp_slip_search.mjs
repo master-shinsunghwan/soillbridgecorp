@@ -3098,7 +3098,18 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
-import {manualWarehouseHint} from "../static/erp/ledger.js";
+import {manualWarehouseHint,returnWarehouseHint} from "../static/erp/ledger.js";
+{
+  const sale={manual_stock_id:"w1"};
+  assert.equal(returnWarehouseHint(sale,"본창고",""),"원전표 창고 본창고");
+  assert.equal(returnWarehouseHint(sale,"본창고","w1"),"원전표 창고 본창고");
+  assert.match(returnWarehouseHint(sale,"본창고","w2"),/원전표와 다른 창고/);
+  assert.equal(returnWarehouseHint(sale,null,"w2"),"");
+  assert.equal(returnWarehouseHint({},"본창고","w2"),"");
+  for(const link of ["balju_line","balju_link","movement_id"])
+    assert.equal(returnWarehouseHint({...sale,[link]:"source"},"본창고","w2"),"");
+  console.log("PASS manual return warehouse comparison skips linked and missing sources");
+}
 {
   const rows=Array.from({length:5},(_,i)=>({id:String(i),warehouse:"창고"+i,actual:1000+i,available:i,unit:"개"}));
   assert.equal(manualWarehouseHint(rows.slice(0,1),""),"");

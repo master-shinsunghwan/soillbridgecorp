@@ -6830,6 +6830,11 @@ export function manualHoldHint(stock,kind,party,holds){
   return "\n선택 매출처 · "+holdBalanceText(balance,stock.unit)+"\n수기 전표로는 홀딩 잔량이 바뀌지 않습니다.";
 }
 
+export function returnWarehouseHint(original,warehouse,selected){
+  if(!original?.manual_stock_id||original.balju_line||original.balju_link||original.movement_id||!warehouse)return "";
+  return "원전표 창고 "+warehouse+(selected&&selected!==original.manual_stock_id?" · 원전표와 다른 창고를 선택했습니다.":"");
+}
+
 export function manualWarehouseHint(stocks,selected,shortage){
   if(stocks.length<2||selected&&!shortage)return "";
   const others=stocks.filter(s=>s.id!==selected);
@@ -7961,8 +7966,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(!r.manual_stock_id||!canMove()||r.balju_line||r.balju_link||r.movement_id)return "";
     const stock=db.stock.find(s=>s.id===r.manual_stock_id);
     const preview=manualStockPreview(stock,r.kind,r.quantity,undo);
+    const original=r.kind.endsWith("_return")&&entries.get(r.target_id);
+    const origin=original?.manual_stock_id&&returnWarehouseHint(original,
+      db.stock.find(s=>s.id===original.manual_stock_id)?.warehouse,r.manual_stock_id);
     return preview?'<small class="stockPreview"'+(preview.warning?' data-shortage':'')+'>'+
-      esc(preview.text+manualHoldHint(stock,r.kind,r.party_id,db.holds))+'</small>':"";
+      esc((origin?origin+"\n":"")+preview.text+manualHoldHint(stock,r.kind,r.party_id,db.holds))+'</small>':"";
   }
   const balju=baljuUI(()=>db,source=>open("add",null,source),api,refresh,batch=>{
     Object.assign(view,{drafts:true,id:null,scope:"",query:batch.slice(0,12),from:"",to:"",scroll:0,filters:{}});
@@ -8892,9 +8900,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       $("notice").textContent=[originalScope(),originals.length?lack:kinds[kind]+" 가능한 전표가 없습니다. 거래처와 미확정 반품 초안, 남은 수량을 확인하세요."].filter(Boolean).join(" · ");
       return;
     }
+    const warehouses=new Map(canMove()?db.stock.map(s=>[s.id,s.warehouse]):[]);
     const source=e=>{
       const line=e.movement_id&&recovery().line(e.movement_id);
-      return [orderReference(e),line&&line!==e.balju_line&&"출고 주문행 "+line].filter(Boolean).join(" · ");
+      return [orderReference(e),line&&line!==e.balju_line&&"출고 주문행 "+line,
+        returnWarehouseHint(e,warehouses.get(e.manual_stock_id))].filter(Boolean).join(" · ");
     };
     const room=e=>e.movement_id?"원전표 잔여 "+money(returnRoom(e))+" · 회수분 중 반입 가능 "+
       money(Math.min(returnRoom(e),recovery().available(e.movement_id))):"잔여 "+money(returnRoom(e));
@@ -8973,7 +8983,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
-      (request.op==="pickOriginal"?" 취소를 포함한 반품 전표번호도 검색됩니다. 수량 검색 예시　원수량:6 잔여:4 가능:2 (회수분 반영)":
+      (request.op==="pickOriginal"?(canMove()?" 원전표 창고명도 검색됩니다.":"")+" 취소를 포함한 반품 전표번호도 검색됩니다. 수량 검색 예시　원수량:6 잔여:4 가능:2 (회수분 반영)":
         " 금액 검색 예시　합계:12000 미결:9000 초안:1000 가능:8000")+'</small>'+
       '<label>검색순서<select name="originalOrder">'+opts(originalOrders,"default")+'</select></label>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p><div id="originalNotes"></div>'+
@@ -10085,7 +10095,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
               throw Error("사용자 또는 반품 입력 권한을 확인할 수 없습니다. 다시 조회하세요.");
             if(entry?.reversal_id)throw Error("취소된 원전표입니다. 다른 원전표를 선택하세요.");
             if(!entry||entry.state!=="posted"||
-                !["kind","party_id","sku_id","trade_date","quantity","price","tax","movement_id"].every(k=>entry[k]===r[k]))
+                !["kind","party_id","sku_id","trade_date","quantity","price","tax","movement_id","manual_stock_id"].every(k=>entry[k]===r[k]))
               throw Error("원전표가 변경되었거나 조회되지 않습니다. 원전표를 다시 선택하세요.");
             if(!Array.isArray(fresh.finance.closedPeriods))
               throw Error("정산 마감 기간을 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
@@ -10689,7 +10699,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const ceiling=cap===null?"":"\n조회 기준 반출 가능 최대 "+money(cap)+stock.unit+
           " · 원전표 잔여와 판매가능 중 작은 수량입니다. 확정 시 재고를 다시 확인합니다.";
         const comparison=connected?"":manualWarehouseHint(stocks,key.value,preview?.warning);
-        const message=text+ceiling+(kitHint&&key.value?"\n"+kitHint:"")+comparison;
+        const origin=connected&&returnWarehouseHint(r,warehouses.find(s=>s.id===r.manual_stock_id)?.warehouse,key.value);
+        const message=(origin?origin+"\n":"")+text+ceiling+(kitHint&&key.value?"\n"+kitHint:"")+comparison;
         if(hint.textContent!==message)hint.textContent=message;
       }
       const values=new FormData(form);
