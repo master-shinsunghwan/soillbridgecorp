@@ -1736,9 +1736,18 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
   modal.showModal();
 }
 
+export function statementChangeNote(row){
+  const prior=journalArchive(row);
+  if(!prior)return "";
+  const {sheet,last}=row;
+  const delta=prior.difference;
+  return "최근 "+last.revision+"차 "+fmt(prior.gross)+"원 → 현재 "+fmt(sheet.subtotal+sheet.tax)+
+    "원 · 차액 "+(delta>0n?"+":"")+fmt(delta)+"원 · "+statementArchiveNote([row]);
+}
+
 export function statement(db,sale,api,refresh,revision=null,originHistory=null){
   if(sale?.kind!=="sale"||sale.state!=="posted")return;
-  const history=db.finance.revisions.filter(v=>v.sale_id===sale.id);
+  const history=db.finance.revisions.filter(v=>v.sale_id===sale.id).sort((a,b)=>b.revision-a.revision);
   if(sale.reversal_id&&!revision)revision=history[0];
   if(sale.reversal_id&&!revision)return;
   const saved=revision?.document;
@@ -1753,7 +1762,10 @@ export function statement(db,sale,api,refresh,revision=null,originHistory=null){
     ["거래일","전표번호","구분","품목","수량","단가","공급가액","세액","합계"],rows,
     "공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　합계 "+fmt(subtotal+tax)+"원",
     (sale.reversal_id?"취소된 원전표 ":"원전표 ")+sale.reference+(lineScope?" · "+lineScope:"")+" · "+statementReturnNote(sheet,returns)+" · 수금 제외 · 미발송");
-  if(history.length){
+  const last=history[0];
+  const unchanged=last&&!saved&&matchesRevision(sheet,sku,last.document);
+  let reason;
+  if(last){
     const picker=add(add(content,"label","보관 이력"),"select");
     if(!sale.reversal_id)add(picker,"option","현재 내역").value="";
     for(const v of history){
@@ -1761,7 +1773,19 @@ export function statement(db,sale,api,refresh,revision=null,originHistory=null){
       add(picker,"option",v.revision+"차 · "+stamp+" · 담당자 #"+v.actor).value=v.id;
     }
     picker.value=revision?.id||"";
-    picker.onchange=()=>statement(db,sale,api,refresh,history.find(v=>v.id===picker.value),originHistory);
+    picker.onchange=()=>{
+      if(reason?.value.trim()&&!confirm("입력한 정정 사유를 지우고 보관본을 확인할까요?")){
+        picker.value="";
+        reason.focus();
+        return;
+      }
+      statement(db,sale,api,refresh,history.find(v=>v.id===picker.value),originHistory);
+    };
+    if(saved&&revision.id!==last.id)add(content,"p","과거 보관본입니다. 최근 보관본은 "+last.revision+"차입니다.");
+    if(!saved&&!unchanged){
+      const change=statementChangeNote({sale,sheet,last});
+      if(change)add(content,"p",change).dataset.revisionChange="";
+    }
   }
   if(typeof originHistory==="function"){
     if(saved)add(content,"p","보관 사유　"+revision.reason);
@@ -1780,16 +1804,21 @@ export function statement(db,sale,api,refresh,revision=null,originHistory=null){
   }
   if(!db.permissions.includes("erp_finance_write"))return;
   const ids=lines.map(e=>e.id);
-  if(history.length&&matchesRevision(sheet,sku,history[0].document)){
+  if(unchanged){
     add(content,"p","최근 보관본과 동일합니다.");
     return;
   }
-  const reason=history.length?add(add(content,"label","정정 사유"),"input"):null;
+  reason=last?add(add(content,"label","정정 사유"),"input"):null;
   if(reason){reason.required=true;reason.maxLength=160;}
   const status=add(content,"p");
   status.setAttribute("role","alert");
   const save=add(actions,"button",reason?"정정본 보관":"최초본 보관");
   save.className="primary";
+  if(reason){
+    reason.placeholder="정정 사유 필수";
+    reason.oninput=()=>{save.disabled=!reason.value.trim();};
+    reason.oninput();
+  }
   const request=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
   save.onclick=async()=>{
     if(save.disabled||reason&&!reason.reportValidity())return;
