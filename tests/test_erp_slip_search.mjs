@@ -2322,6 +2322,22 @@ import {slipButtonStep} from "../static/erp/ledger.js";
       assert.equal(step({...key,[flag]:true},"slipCategory",form),undefined);
   }
   console.log("PASS cash category Enter advances to reference without changing linked settlements");
+  for(const value of ["receipt","payment"]){
+    const form={...cash,kind:{value},book:{value:"cash1"},slipCategory:{value:"memo"}};
+    assert.equal(quickSlipStep(key,"book",form,true),"memo");
+    assert.equal(quickSlipStep(key,"slipCategory",form,true),"reference");
+    assert.equal(quickSlipStep(key,"book",form),undefined);
+    assert.equal(quickSlipStep(key,"book",{...form,book:{value:""}},true),undefined);
+    assert.equal(voucherSettlementStep(key,"memo",form),"slipCategory");
+    assert.equal(voucherSettlementStep(key,"slipCategory",form),"price");
+    assert.equal(voucherSettlementStep(key,"memo",{...form,slipCategory:null}),"price");
+    for(const step of [quickSlipStep,voucherSettlementStep]){
+      assert.equal(step(key,"slipCategory",{...form,slipCategory:{value:""}},true),undefined);
+      for(const flag of ["repeat","altKey","isComposing","ctrlKey","shiftKey"])
+        assert.equal(step({...key,[flag]:true},"slipCategory",form,true),undefined);
+    }
+  }
+  console.log("PASS linked receipts and payments follow quick and full field order without saving");
   for(const skip of [{hidden:true},{disabled:true},{readOnly:true}]){
     assert.equal(quickSlipStep(key,"price",{...cash,slipCategory:skip}),"reference");
     assert.equal(quickSlipStep(key,"tax",{...sale,slipCategory:skip}),"paymentMethod");

@@ -1171,6 +1171,10 @@ export function returnCreditStep(e,name,fields){
 
 export function voucherSettlementStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(linkedPaymentFields(fields)&&fields.slipCategory&&!fields.slipCategory.disabled&&!fields.slipCategory.hidden){
+    if(name==="memo")return "slipCategory";
+    if(name==="slipCategory"&&fields.slipCategory.value)return "price";
+  }
   if(name==="date")return fields.paymentMethod?"paymentMethod":"book";
   if(name==="paymentMethod")return "book";
   if(name==="book")return "reference";
@@ -1211,8 +1215,18 @@ function afterTradeMethod(fields){
   if(fields[next]&&!fields[next].disabled&&!fields[next].hidden)return next;
 }
 
-export function quickSlipStep(e,name,fields){
+function linkedPaymentFields(fields){
+  return ["receipt","payment"].includes(fields.kind?.value)&&fields.book?.value&&!fields.book.disabled&&
+    fields.price&&!fields.price.disabled&&!fields.price.readOnly;
+}
+
+export function quickSlipStep(e,name,fields,linked=false){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(linked&&linkedPaymentFields(fields)){
+    if(name==="book"&&fields.memo&&!fields.memo.disabled&&!fields.memo.readOnly)return "memo";
+    if(name==="slipCategory"&&fields.slipCategory?.value&&!fields.slipCategory.disabled&&
+      !fields.slipCategory.hidden&&fields.reference&&!fields.reference.disabled&&!fields.reference.readOnly)return "reference";
+  }
   if(name==="paymentMethod")return afterTradeMethod(fields);
   if(name==="returnMode"||name==="manualStock")return returnSelectionStep(name,fields);
   if(name==="reference")return "review";
@@ -10274,7 +10288,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(dialog.open&&e.key==="Enter"&&(credit||settlement||payload?.op==="draft"&&(payload.quickEntry||protectEntry))){
       if(e.repeat){e.preventDefault();return;}
       const f=form.elements,advance=credit?returnCreditStep:settlement?voucherSettlementStep:payload.quickEntry?quickSlipStep:directSlipStep;
-      const step=e.target.matches("[data-slip-review],[data-vat-review],[data-supply-review]")&&plainEntryKey(e)?"review":advance(e,e.target.name,f);
+      const step=e.target.matches("[data-slip-review],[data-vat-review],[data-supply-review]")&&plainEntryKey(e)?"review":
+        advance(e,e.target.name,f,Boolean(payload.target));
       if(step){
         e.preventDefault();
         if(writing)return;
