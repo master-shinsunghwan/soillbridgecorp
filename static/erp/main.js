@@ -2204,6 +2204,7 @@ document.addEventListener("keydown",e=>{
     if(action&&$(action)){
       e.preventDefault();
       if(action==="daySearch")$(action).focus();
+      else if(action==="dayList")($(action).querySelector("tr.selected")||$("daySearch")).focus();
       else $(action).click();
       return;
     }
@@ -2232,7 +2233,6 @@ document.addEventListener("keydown",e=>{
         return;
       }
     }
-    if(e.key==="F2"){e.preventDefault();navigate("ledger","add");}
     return;
   }
   if(active==="products"&&e.key==="F8"&&!e.isComposing&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){

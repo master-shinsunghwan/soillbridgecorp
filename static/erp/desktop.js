@@ -27,6 +27,7 @@ export function journalActionKey(e,editing=false){
   if(!editing&&e.code==="KeyZ"&&e.ctrlKey&&e.altKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph")&&
       !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229)return "dayCompare";
   if(!plainTradeKey(e))return;
+  if(e.key==="F2")return "dayList";
   // Retain the existing search shortcut while typing in the journal's filters.
   if(editing)return e.key==="F12"?"daySearch":undefined;
   switch(e.key){
@@ -4135,7 +4136,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     <button id="cashPeriod">기간별 출납보고</button><button id="dayPrint">인쇄</button>
     <button id="dayArrange" aria-keyshortcuts="Control+Backspace" disabled>일자별 출력순서</button>
     ${db.permissions.includes("erp_finance_write")?'<button id="dayStatement" disabled>거래명세서</button><button id="dayCopy" disabled>선택 복사</button>':""}</div>
-    <div id="dayList"></div><div id="daySum"></div><div id="dayItems"></div>`;
+    <div id="dayList" aria-keyshortcuts="F2"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
   $("dayFindBook").onclick=()=>findAcrossBooks(db,navigate);
   $("dayMemos").onclick=()=>{
@@ -4179,7 +4180,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(firstBook&&["income","expense"].includes(button.dataset.kind))firstBook.focus();
     };
   }
-  $("tree").querySelector("button.active")?.setAttribute("title","목록에서 F5 후 Tab으로 장부 검색 · Insert 선택 행으로 이동");
+  $("tree").querySelector("button.active")?.setAttribute("title","목록에서 F5 후 Tab으로 장부 검색 · F2 또는 Insert 선택 행으로 이동");
   $("dayOrder").value=v.order||"";
   $("dayOrder").onchange=e=>{v.order=e.target.value;v.scroll=0;display();};
   const checked=new Set();

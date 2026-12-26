@@ -197,15 +197,15 @@ import {favoriteBooks,matchingFavoriteBooks,bookSlots,bookSlotOptions,tradeNumbe
 }
 
 {
-  for(const [key,button] of [["F9","dayQuickTrade"],["F11","dayPick"],["F12","dayFindBook"],["/","daySearch"]]){
+  for(const [key,button] of [["F2","dayList"],["F9","dayQuickTrade"],["F11","dayPick"],["F12","dayFindBook"],["/","daySearch"]]){
     assert.equal(journalActionKey({key}),button);
-    assert.equal(journalActionKey({key},true),key==="F12"?"daySearch":undefined);
+    assert.equal(journalActionKey({key},true),key==="F12"?"daySearch":key==="F2"?"dayList":undefined);
     for(const guard of ["ctrlKey","altKey","metaKey","shiftKey","repeat","defaultPrevented","isComposing"])
       assert.equal(journalActionKey({key,[guard]:true}),undefined);
     assert.equal(journalActionKey({key,keyCode:229}),undefined);
     assert.equal(journalActionKey({key,getModifierState:k=>k==="AltGraph"}),undefined);
   }
-  for(const key of ["F2","F5","F6","Insert","Enter","1","Escape","toString"])
+  for(const key of ["F5","F6","Insert","Enter","1","Escape","toString"])
     assert.equal(journalActionKey({key}),undefined);
   const compare={code:"KeyZ",ctrlKey:true,altKey:true};
   assert.equal(journalActionKey(compare),"dayCompare");
