@@ -4266,10 +4266,13 @@ function bindDescription(form,db,api){
     clearNumber();
     if(!preview||memo.readOnly||!/^\d+$/.test(memo.value.trim()))return;
     const kind=form.elements.kind.value;
-    const body=numberedDescription(memo.value,matchingDescriptions(db.finance.slipDescriptions||[],kind,""));
-    if(!body)return;
-    choice={kind,value:memo.value,body};
-    preview.textContent=`${Number(memo.value)}번 · ${body} 적용 (Enter) · 숫자 유지 (Tab)`;
+    const rows=matchingDescriptions(db.finance.slipDescriptions||[],kind,"");
+    const hit=descriptionAtNumber(memo.value,rows);
+    if(!hit)return;
+    const alternatives=matchingDescriptions(rows,kind,memo.value.trim(),false,rows).length-1;
+    choice={kind,value:memo.value,body:hit.body,alternatives};
+    preview.textContent=`${Number(memo.value)}번 · ${hit.body} 적용 (Enter) · 숫자 유지 (Tab)`+
+      (alternatives?` · 다른 검색 결과 ${alternatives}건 (F12)`:"");
     preview.hidden=false;
   }
   function applyNumber(){
@@ -4316,7 +4319,8 @@ function bindDescription(form,db,api){
   function lookup(useValue){
     if(!memo.isConnected||!form.closest("dialog[open]")||$("moneySubmit").disabled)return;
     const kind=form.elements.kind.value;
-    const term=descriptionSearchTerm(memo.value,useValue,memo.readOnly,choice||memo.dataset.autoMemo);
+    const term=choice?.alternatives?choice.value.trim():
+      descriptionSearchTerm(memo.value,useValue,memo.readOnly,choice||memo.dataset.autoMemo);
     if(searching())restore();
     memo.focus();
     descriptionBook(db,api,kind,body=>{
@@ -4361,6 +4365,8 @@ function bindDescription(form,db,api){
     e.preventDefault();
     lookup(true);
   };
+  // Keep the numeric preview until a tap on 찾기 has opened the same results as F12.
+  find.onpointerdown=e=>{if(choice?.alternatives)e.preventDefault();};
   find.onclick=()=>lookup(false);
   lock.onclick=()=>{
     if(!memo.value.trim()||searching())return;
