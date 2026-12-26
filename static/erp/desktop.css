@@ -1700,7 +1700,12 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form:not([hidden]))>footer #clock+span{visibility:hidden}
 @media (max-width:760px) and (pointer:coarse){.slipKeys{display:none}}
 .slipNote strong{white-space:pre-wrap;overflow-wrap:anywhere;max-height:7em;overflow:auto}
-@media print{#moneyFields .slipNote,#finDetail .slipNote{display:none!important}}
+#manualSort [data-order-note]{margin:0 16px 8px}
+#manualSort [data-order-note] textarea{display:block;width:100%;box-sizing:border-box;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--control);border-radius:6px;padding:6px 11px;resize:vertical}
+@media print{
+ #moneyFields .slipNote,#finDetail .slipNote,#manualSort [data-order-note],
+ [data-internal-note],[data-tax-note]{display:none!important}
+}
 #partyInfo :is(input,textarea):read-only:not([type=checkbox]),#cashBookInfo textarea:read-only{background:var(--soft)}
 #partyInfo .partyStamp{display:block;color:var(--muted);padding:0 12px 10px;line-height:1.5}
 #partyInfo .businessMatch{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 12px 6px;padding:10px;border:1px solid var(--control);background:var(--soft);border-radius:6px}
