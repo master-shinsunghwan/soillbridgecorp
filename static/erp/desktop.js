@@ -4558,13 +4558,14 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(showReceipt)$("dayReceipt").onclick=showReceipt;
     if(register)$("dayItems").querySelector("[data-private-slip]").onclick=register;
     if(copyCurrent)$("dayCopyCurrent").onclick=()=>startTrade("copySlip",r.id);
-    if(r)$("sourceEntry").onclick=()=>{
-      navigate(r.party_id?"ledger":"cash","entry",r.id,r.factor);
+    const openLedgerRow=(tab,id,factor)=>{
+      navigate(tab,"entry",id,factor);
       const active=$("finList")?.querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected");
       active?.focus({preventScroll:true});
     };
-    if(bothBooks)$("dayCashEntry").onclick=()=>navigate("cash","entry",r.id,r.factor);
-    if(target)$("dayTradeTarget").onclick=()=>navigate("ledger","entry",target.id,1);
+    if(r)$("sourceEntry").onclick=()=>openLedgerRow(r.party_id?"ledger":"cash",r.id,r.factor);
+    if(bothBooks)$("dayCashEntry").onclick=()=>openLedgerRow("cash",r.id,r.factor);
+    if(target)$("dayTradeTarget").onclick=()=>openLedgerRow("ledger",target.id,1);
   }
   function display(){
     const q=v.query.trim().toLowerCase();
