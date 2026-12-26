@@ -1748,7 +1748,8 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
   modal.className="ledgerPicker";
   const heading=source?"즐겨찾기 등록":"빠른전표입력";
   modal.setAttribute("aria-label",heading);
-  const label=r=>[kinds[r.kind],r.trade_date,r.party_code,r.party||r.book,r.reference,r.memo,
+  const ledger=!source&&!cash&&partyId&&db.parties.find(p=>p.id===partyId);
+  const label=r=>[ledger&&r.party_id!==ledger.id?"다른 거래처":"",kinds[r.kind],r.trade_date,r.party_code,r.party||r.book,r.reference,r.memo,
     r.gross==null?"":"합계 "+money(r.gross)+"원"].filter(Boolean).join(" · ");
   const io=cash?[["expense","1. 출금"],["income","2. 입금"]]:
     [["payment","1. 출금 · 지급"],["receipt","2. 입금 · 수금"],["purchase","3. 매입"],
@@ -1807,11 +1808,17 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
   });
   const buttons=modal.querySelectorAll("[data-quick-kind]");
   bindTradeNumbers(buttons);
-  const side=!cash&&partyId&&db.parties.find(p=>p.id===partyId)?.trade_side;
+  const side=ledger?.trade_side;
   const preferred=Array.from(buttons).find(button=>button.dataset.quickKind===side);
   if(preferred){
-    modal.querySelector("p").textContent="일자에서 Enter를 누르면 "+preferred.textContent.trim()+
+    modal.querySelector("h2 + p").textContent="일자에서 Enter를 누르면 "+preferred.textContent.trim()+
       "에 초점이 이동합니다. Enter로 열거나 다른 거래 번호를 누르세요. 장부와 재고는 확정할 때 반영됩니다.";
+  }
+  if(ledger){
+    const scope=document.createElement("strong");
+    scope.dataset.quickParty="";
+    scope.textContent="선택 원장 · "+partyLabel(ledger);
+    modal.querySelector("h2 + p").prepend(scope,document.createElement("br"));
   }
   for(const button of buttons){
     button.onclick=()=>{modal.close();startNew(button.dataset.quickKind,day());};
@@ -9264,6 +9271,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       note.textContent=statementCopy?
         "새 매출 입력입니다. 수량·단가와 새 전표번호를 확인하세요. 기존 결제·재고 처리·명세서 보관 이력은 복사되지 않습니다.":
         "새 번호로 초안을 만듭니다. 결제와 재고 처리는 이어받지 않습니다.";
+      if(favorite&&!needsBook&&scope&&scope!==r.party_id){
+        const ledger=db.parties.find(p=>p.id===scope);
+        if(ledger){
+          note.className="baljuWarning";
+          note.dataset.favoriteParty="";
+          note.textContent="선택 원장("+partyLabel(ledger)+")과 다른 거래처의 즐겨찾기입니다. "+
+            "원전표("+r.party+" · "+r.party_code+")의 거래처와 단가를 불러왔습니다. "+note.textContent;
+        }
+      }
       $("moneyFields").prepend(note);
     }
     if(draft&&!connected&&!needsBook&&!source&&!shipment){
