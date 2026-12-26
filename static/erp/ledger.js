@@ -9994,8 +9994,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const f=form.elements,sku=connected?r.sku_id:f.sku.value;
         const code=db.finance.products.find(p=>p.id===sku)?.code;
         const warehouses=db.stock.filter(s=>s.code===code);
-        const stocks=warehouses.filter(s=>!db.componentRecipes?.[s.id]?.parts.length);
-        const kitHint=stocks.length<warehouses.length?"세트 본품으로 등록된 창고는 장부만 선택하세요. 재고는 구성품별로 처리합니다.":"";
+        const stocks=[],kits=[];
+        for(const s of warehouses){
+          if(db.componentRecipes?.[s.id]?.parts.length)kits.push(s);
+          else stocks.push(s);
+        }
+        const kitHint=kits.length?"세트 본품 · "+kits.slice(0,3).map(s=>s.warehouse).join(", ")+
+          (kits.length>3?" 외 "+(kits.length-3)+"곳":"")+"에서는 장부만 선택하세요. "+
+          (connected?"반품 재고는 구성품별로 별도 처리하세요.":"재고는 구성품별로 별도 처리하세요."):"";
         const key=f.manualStock;
         if(key.dataset.sku!==sku){
           key.dataset.sku=sku;
@@ -10013,7 +10019,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             movement({manual_stock_id:key.value,kind:f.kind.value,quantity:f.qty.value},false,stock.unit)+"\n"+preview.text+
             manualHoldHint(stock,f.kind.value,connected?r.party_id:f.party?.value,db.holds);
         hint.toggleAttribute("data-shortage",Boolean(preview?.warning));
-        if(hint.textContent!==text)hint.textContent=text;
+        const message=kitHint&&key.value?text+"\n"+kitHint:text;
+        if(hint.textContent!==message)hint.textContent=message;
       }
       const values=new FormData(form);
       if(batch){

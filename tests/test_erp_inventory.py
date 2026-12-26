@@ -698,6 +698,13 @@ class Inventory(unittest.TestCase):
             self.write("draft", kind="sale", party=party, sku=parent_sku, manualStock=parent,
                        date=datetime.now(erp.KST).date().isoformat(), reference=self.code,
                        memo="세트 수기 전표", qty=1, price=1000, tax=0)
+        with erp.connect() as db:
+            part_sku = str(db.execute("SELECT sku_id FROM erp.stock_key WHERE id=%s", (other,)).fetchone()["sku_id"])
+        with self.assertRaisesRegex(erp.Invalid, "세트 본품"):
+            self.write("draft", kind="sale", party=party, sku=part_sku, oneVoucher=True,
+                       date=datetime.now(erp.KST).date().isoformat(), reference=self.code,
+                       memo="일반 품목", qty=1, price=500, tax=0,
+                       extraItems=[dict(sku=parent_sku, manualStock=parent, memo="세트", qty=1, price=1000, tax=0)])
         with self.assertRaises(erp.Invalid):
             self.write("component_recipe",stock=other,parts=[parts[0]],version="")
         with self.assertRaises(erp.Invalid):
