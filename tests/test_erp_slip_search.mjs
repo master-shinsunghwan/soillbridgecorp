@@ -2790,6 +2790,10 @@ import {slipButtonStep} from "../static/erp/ledger.js";
 {
   const a="2026-06-01",b="2026-07-15";
   assert.deepEqual(cashDateLimit(),{min:"",reason:""});
+  assert.deepEqual(cashDateLimit(a,a,"반품일",b),{min:b,reason:"이전 환불·차감 취소일"});
+  assert.deepEqual(cashDateLimit("",a,"후속 전표 거래일",b),{min:b,reason:"이전 환불·차감 취소일"});
+  assert.deepEqual(cashDateLimit(b,a,"반품일",a),{min:b,reason:"장부 기초 기준일"});
+  assert.deepEqual(cashDateLimit("",b,"후속 전표 거래일",a),{min:b,reason:"후속 전표 거래일"});
   assert.deepEqual(cashDateLimit(a),{min:a,reason:"장부 기초 기준일"});
   assert.deepEqual(cashDateLimit(a,b),{min:b,reason:"원거래일"});
   assert.deepEqual(cashDateLimit(b,a),{min:b,reason:"장부 기초 기준일"});

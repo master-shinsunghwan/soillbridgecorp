@@ -1015,7 +1015,8 @@ export function quickTradeDate(today,year,month,day){
   return {year,month,day,maxMonth,maxDay,date};
 }
 
-export function cashDateLimit(opening="",original="",label="원거래일"){
+export function cashDateLimit(opening="",original="",label="원거래일",lastUndo=""){
+  if(lastUndo>opening&&lastUndo>original)return {min:lastUndo,reason:"이전 환불·차감 취소일"};
   if(!opening&&!original)return {min:"",reason:""};
   if(original>opening)return {min:original,reason:label};
   return {min:opening,reason:opening===original?"장부 기초 기준일과 "+label:"장부 기초 기준일"};
@@ -9325,6 +9326,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     const balance=creditBalances.get(r.id),free=balance.left-balance.pending;
     const kind=side+(refund?"_refund":"_credit");
+    const lastUndo=returnReversalLimits(r,db.finance.entries).latest;
     const targets=candidates.map(entry=>{
       const label=carryTargetLabel(entry);
       return {entry,option:[entry.id,label+" · 차감 가능 "+money(entry.free)+"원"],
@@ -9379,7 +9381,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     form.oninput=e=>{
       if(refund){
         const balanceHint=form.querySelector("[data-slip-balance]");
-        updateCashDate(dateHint,r.trade_date,"반품일");
+        updateCashDate(dateHint,r.trade_date,"반품일",lastUndo);
         const preview=form.querySelector("[data-refund-preview]");
         const warning=checkCreditAmount("환불",free);
         preview.hidden=!warning&&(!f.book.value||!f.date.validity.valid);
@@ -9400,7 +9402,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(e?.target===f.price)amountEdited=true;
       f.price.max=max;
       if(e?.target===f.target&&!amountEdited)f.price.value=max;
-      showDateLimit(dateHint,target?.trade_date||r.trade_date,target?"후속 전표 거래일":"반품일");
+      const limit=cashDateLimit("",target?.trade_date||r.trade_date,target?"후속 전표 거래일":"반품일",lastUndo);
+      showDateLimit(dateHint,limit.min,limit.reason);
       const warning=checkCreditAmount("차감",max);
       const preview=form.querySelector("[data-carry-preview]");
       preview.hidden=!target||(!warning&&!f.date.validity.valid);
@@ -9550,10 +9553,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
     };
   }
-  function updateCashDate(hint,original,label="원거래일"){
+  function updateCashDate(hint,original,label="원거래일",lastUndo){
     if(!hint)return;
     const f=form.elements,book=books.find(b=>b.id===f.book.value);
-    const {min,reason}=cashDateLimit(book?.opening_date,original,label);
+    const {min,reason}=cashDateLimit(book?.opening_date,original,label,lastUndo);
     showDateLimit(hint,min,reason);
   }
   function showDateLimit(hint,min,reason){
