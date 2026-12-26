@@ -8682,7 +8682,30 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id);
     if(historyButton)historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,true);
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
-    if(target)out.querySelector("[data-trade-target]").onclick=()=>navigate("ledger","entry",target.id,1);
+    if(target)out.querySelector("[data-trade-target]").onclick=()=>{
+      if(isCash())return navigate("ledger","entry",target.id,1);
+      const previous={scope:view.scope,query:view.query,from:view.from,to:view.to,
+        drafts:view.drafts,itemView:view.itemView,filters:{...view.filters},
+        scroll:$("finList").scrollTop,id:r.id,factor:r.factor};
+      focusEntry(target.id,1);
+      if(selected?.id!==target.id)return;
+      const back=document.createElement("button");
+      back.type="button";
+      back.dataset.ledgerReturn="";
+      back.textContent="이전 조회로";
+      back.title="검색 조건과 선택 행 복귀 · "+voucherNumber(r);
+      back.onclick=()=>{
+        Object.assign(view,previous);
+        start(db,mode,view);
+        // An explicitly chosen allocation can differ from the first search hit.
+        const pos=visibleLines.get(lineKey(previous.id,previous.factor));
+        if(pos!=null)choose(pos,previous.id);
+        const link=$("finDetail").querySelector("[data-trade-target]");
+        (link||$("finSearch")).focus({preventScroll:true});
+        (link||$("finSearch")).scrollIntoView({block:"nearest"});
+      };
+      $("finSearch").after(back);
+    };
     for(const button of out.querySelectorAll("[data-linked-history]")){
       const link=links[Number(button.dataset.linkedHistory)];
       button.onclick=()=>showEntryHistory(db,api,link.id);
