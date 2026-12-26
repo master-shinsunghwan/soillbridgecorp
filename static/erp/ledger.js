@@ -866,6 +866,25 @@ function carrySettlement(row){
   return !!row.credit_source_id&&["sale_credit","purchase_credit"].includes(row.kind);
 }
 
+export function creditBalancePreview(row,source,balance,op){
+  const reverse=op==="reverse",refund=source?.return_mode==="refund";
+  if(!["post","reverse","discard"].includes(op)||!balance||!source?.id||
+    !["sale_return","purchase_return"].includes(source.kind)||!["refund","carry"].includes(source.return_mode)||
+    source.id!==row.credit_source_id||!row.party_id||source.party_id!==row.party_id||
+    row.kind!==source.kind.split("_")[0]+(refund?"_refund":"_credit")||
+    source.state!=="posted"||source.reversal_id||row.reversal_id||row.state!==(reverse?"posted":"draft"))return "";
+  const {left,pending}=balance;
+  // Draft amounts are reserved until posting or discard. Reversal only restores the posted amount.
+  const other=pending-(reverse?0:row.gross);
+  const next=left+(reverse?row.gross:op==="post"?-row.gross:0);
+  if(![source.credit_amount,row.gross,left,pending,next].every(Number.isSafeInteger)||
+    row.gross<=0||left<0||left>source.credit_amount||other<0||pending>left||next>source.credit_amount)
+    return "반품 잔액과 미확정 초안을 다시 확인하세요.";
+  const action=reverse?"취소":op==="post"?"확정":"폐기";
+  return (refund?"환불":"차감")+" 미처리 잔액 "+money(left)+"원 → "+action+" 후 예상 "+money(next)+"원"+
+    (other?" · 다른 초안 "+money(other)+"원":"")+" · 추가 처리 가능 "+money(next-other)+"원";
+}
+
 export function settlementBalancePreview(row,target,op,plan,pending=0n){
   const carry=carrySettlement(row),sale=row.kind==="receipt"||row.kind==="sale_credit";
   if(!["post","reverse"].includes(op)||(!carry&&!["receipt","payment"].includes(row.kind))||
@@ -9097,7 +9116,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         html+=settlementBalanceLine(r,op)+reviewHistoryLink(r);
         const original=entries.get(r.target_id),label=returnSourceLabel(original,r);
         const source=entries.get(r.credit_source_id);
-        if(source&&linkedTradeRows(source,[r]).length)html+=creditHistory(source,original);
+        if(source&&linkedTradeRows(source,[r]).length){
+          const preview=creditBalancePreview(r,source,creditBalances.get(source.id),op);
+          if(preview)html+='<p class="priceNote" data-credit-balance>'+esc(preview)+'</p>';
+          html+=creditHistory(source,original);
+        }
         if(label)html+='<p data-return-source>'+esc(label)+" "+reviewHistoryLink(original,"원전표 이력")+"</p>";
       }
       if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+

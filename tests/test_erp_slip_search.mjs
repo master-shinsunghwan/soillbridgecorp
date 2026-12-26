@@ -342,7 +342,25 @@ import {quickHistoryItem} from "../static/erp/ledger.js";
   assert.equal(quickHistoryItem({...entry,sku_id:null},item),"");
   console.log("PASS quick history uses recorded price and signed quantity");
 }
-import {settlementBalancePreview} from "../static/erp/ledger.js";
+import {settlementBalancePreview,creditBalancePreview} from "../static/erp/ledger.js";
+{
+  for(const side of ["sale","purchase"])for(const refund of [true,false]){
+    const source={id:"ret",kind:side+"_return",party_id:"p",state:"posted",
+      return_mode:refund?"refund":"carry",credit_amount:1210};
+    const row={credit_source_id:"ret",kind:side+(refund?"_refund":"_credit"),party_id:"p",state:"draft",gross:800};
+    const balance={left:1210,pending:1000},posted={...row,state:"posted"};
+    const label=refund?"환불":"차감";
+    assert.equal(creditBalancePreview(row,source,balance,"post"),
+      label+" 미처리 잔액 1,210원 → 확정 후 예상 410원 · 다른 초안 200원 · 추가 처리 가능 210원");
+    assert.match(creditBalancePreview(row,source,balance,"discard"),/폐기 후 예상 1,210원.*추가 처리 가능 1,010원/);
+    assert.match(creditBalancePreview(posted,source,{left:410,pending:200},"reverse"),/취소 후 예상 1,210원.*1,010원/);
+    assert.match(creditBalancePreview(row,source,{left:800,pending:800},"post"),/추가 처리 가능 0원/);
+    for(const pending of [700,1211])assert.match(creditBalancePreview(row,source,{left:1210,pending},"post"),/다시 확인/);
+    for(const patch of [{party_id:"other"},{credit_source_id:"other"},{kind:"receipt"},{state:"posted"},{reversal_id:"r"}])
+      assert.equal(creditBalancePreview({...row,...patch},source,balance,"post"),"");
+  }
+  console.log("PASS refund and carry review separates other pending drafts from available return credit");
+}
 {
   const target={id:"s",kind:"sale",party_id:"p",state:"posted",gross:8000,remaining:3000};
   const row={target_id:"s",kind:"receipt",party_id:"p",state:"draft",gross:1200};
