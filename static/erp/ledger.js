@@ -10373,7 +10373,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(!plainEntryKey(e))return;
         e.preventDefault();
         if(writing||!f.date.reportValidity())return;
-        const next=[f.book,f.party,f.movement,f.qty,f.price,f.tax,f.memo].find(field=>
+        // On a new batch line the party is locked, but the item still needs selection.
+        const pendingItem=f.sku?.required&&!f.sku.value&&!f.sku.hidden?f.sku:null;
+        const next=[f.book,f.party,f.movement,pendingItem,f.qty,f.price,f.tax,f.memo].find(field=>
           field&&!field.disabled&&!field.readOnly);
         next?.focus();
       };
