@@ -1109,6 +1109,13 @@ function printRegister(selected,bill=null){
     const date=add(label,"input");
     date.type="date";date.name="billDate";date.required=true;
     date.min="0001-01-01";date.max="9999-12-31";date.value=bill.day;
+    const itemLabel=add(buttons,"label","품목 표시");
+    itemLabel.className="statementDate";
+    const mode=add(itemLabel,"select");
+    mode.name="billItems";
+    for(const [value,text] of [["date","매출일만"],["dateName","거래일자와 품목명"],["codeName","코드와 품목명"]]){
+      add(mode,"option",text).value=value;
+    }
     date.oninput=()=>{
       const valid=date.validity.valid&&!!date.value;
       print.disabled=!valid;
@@ -1124,6 +1131,8 @@ function printRegister(selected,bill=null){
   const stamp=bill?add(page,"p"):null;
   if(bill)buttons.querySelector("[name=billDate]").oninput();
   add(page,"p","소일브릿지　·　선택 매출일 "+from+(from===to?"":" ~ "+to)+"　·　"+valid.length+"건");
+  const selectionNote=bill&&statementSelectionNote(valid);
+  if(selectionNote)add(page,"p","청구 범위"+selectionNote);
   add(page,"p",bill?"조회 시점의 반품과 수금·차감을 반영한 선택 매출 기준입니다. 실제 발행·발송은 하지 않습니다.":
     "조회 시점 확정 반품 반영 · 취소 전표 제외 · 보관 상태와 외부 발송 여부는 별개입니다.");
   const table=add(page,"table"),head=add(add(table,"thead"),"tr"),body=add(table,"tbody");
@@ -1137,6 +1146,22 @@ function printRegister(selected,bill=null){
       fmt(sheet.subtotal),fmt(sheet.tax),fmt(amount),...(bill?[fmt(amount-BigInt(sale.remaining))]:[]),
       sale.remaining==null?"—":fmt(sale.remaining)];
     cells.forEach((v,i)=>{add(tr,"td",v).dataset.label=headers[i];});
+  }
+  if(bill){
+    const mode=buttons.querySelector("[name=billItems]");
+    mode.onchange=()=>{
+      const title=mode.value==="date"?headers[0]:mode.selectedOptions[0].text;
+      head.cells[0].textContent=title;
+      valid.forEach(({sale,sheet},i)=>{
+        const cell=body.rows[i].cells[0],source=sheet.rows[0];
+        cell.dataset.label=title;
+        cell.textContent=mode.value==="codeName"?(sheet.codes.get(source)||"—"):sale.trade_date;
+        if(mode.value!=="date"){
+          add(cell,"br");
+          add(cell,"span",sheet.itemLabels.get(source)?.name||"품목명 미등록");
+        }
+      });
+    };
   }
   add(page,"h3","공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　합계 "+fmt(gross)+"원");
   if(bill)add(page,"h3","수금·차감 "+fmt(gross-bill.due)+"원　청구 잔액 "+fmt(bill.due)+"원");
