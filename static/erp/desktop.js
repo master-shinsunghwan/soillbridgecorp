@@ -4396,8 +4396,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayFindBook").onclick=()=>findAcrossBooks(db,navigate);
   bindDiscardedLookup(area);
   $("dayMemos").onclick=()=>{
+    const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
     prepareTradeView();
-    openMemos();
+    openMemos(current);
   };
   $("dayCompare").onclick=()=>compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=()=>{

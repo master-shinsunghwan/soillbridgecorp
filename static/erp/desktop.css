@@ -1259,6 +1259,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #slipMemos [hidden]{display:none!important}
 #slipMemos .memoFilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:8px}
 #slipMemos .memoFilters :is(input,select){min-width:0}
+#slipMemos [data-memo-account]{min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left}
+#slipMemos [data-memo-account]:only-of-type{grid-column:1/-1}
+#slipMemos [data-memo-account][aria-pressed=true]{background:var(--selected);border-color:var(--green);color:var(--green)}
 #slipMemos .memoEdit{padding:16px;display:grid;gap:12px}
 #slipMemos .memoEdit label{margin:0;min-width:0;grid-template-columns:76px minmax(0,1fr)}
 #slipMemos .memoEdit :is(input,select,textarea){min-width:0}

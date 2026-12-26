@@ -4324,7 +4324,7 @@ export function matchingSlipMemos(rows,accounts,{from,to,account,query}){
 }
 
 // Book notes have no amounts, lines or journal entries. Fetch only for this internal dialog.
-export function slipMemos(db,api,view,scope=""){
+export function slipMemos(db,api,view,scope="",focused=null){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_finance_view"))return;
   const write=db.permissions.includes("erp_finance_write"),accounts=new Map();
   if(scope!=="book")for(const p of db.parties)accounts.set("party:"+p.id,partyLabel(p));
@@ -4365,8 +4365,25 @@ export function slipMemos(db,api,view,scope=""){
   from.value=view.from||"";
   to.value=view.to||"";
   if(scope&&accounts.has(scope+":"+view.scope))account.value=scope+":"+view.scope;
+  const shortcuts=[];
+  for(const [type,id] of [["party",focused?.party_id],["book",focused?.book_id]]){
+    const key=type+":"+id;
+    if(!id||!accounts.has(key))continue;
+    const button=document.createElement("button");
+    button.type="button";
+    button.dataset.memoAccount=key;
+    button.textContent="선택 전표 · "+accounts.get(key);
+    button.onclick=()=>{
+      account.value=account.value===key?"":key;
+      draw();
+    };
+    el(".memoFilters").append(button);
+    shortcuts.push(button);
+  }
   let rows=[],current,request,busy=false;
   function draw(message=""){
+    for(const button of shortcuts)button.setAttribute("aria-pressed",String(account.value===button.dataset.memoAccount));
+    if(!rows)return; // Keep loading and retry messages visible when changing books.
     const matches=matchingSlipMemos(rows,accounts,{from:from.value,to:to.value,account:account.value,query:search.value});
     list.replaceChildren();
     status.textContent=message+(from.value&&to.value&&from.value>to.value?"조회 기간을 확인하세요.":
@@ -4396,9 +4413,10 @@ export function slipMemos(db,api,view,scope=""){
   async function reload(message=""){
     if(busy)return;
     busy=true;
-    rows=[];
+    rows=null;
     list.replaceChildren();
     status.textContent=message+"조회 중…";
+    draw();
     el("[data-reload]").disabled=true;
     if(write)el("[data-add]").disabled=true;
     try{

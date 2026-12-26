@@ -501,7 +501,7 @@ function draw(){
       privateItem:row=>privateSlipAction(db,row,api,refresh),
       reviewMoves:db.permissions.includes("erp_view")&&db.permissions.includes("erp_finance_view")&&
         db.orders&&db.fulfilment?()=>reviewOrderVouchers(v):null,
-      openMemos:()=>slipMemos(db,api,v),
+      openMemos:current=>slipMemos(db,api,v,"",current),
       readParty:party=>api({op:"party_info",actor:db.actor,party})});
   $("search").value=v.query;
   if(inFinance()){
