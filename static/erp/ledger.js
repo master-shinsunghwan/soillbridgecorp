@@ -7031,6 +7031,23 @@ function vatCheckText(result){
   return "";
 }
 
+// The reference is for comparison only. Show each exact alternative independently.
+export function supplyAlternatives({state,expected},{qty,price}){
+  if(!["mismatch","incomplete"].includes(state)||!expected||expected>=1000000000000n)return "";
+  const hints=[];
+  if(/^\d{1,8}$/.test(qty)&&BigInt(qty)>0n){
+    const count=BigInt(qty);
+    hints.push(expected%count?"현재 수량으로는 원 단위 단가 산출 불가":
+      "수량 유지 시 단가 "+money(expected/count)+"원");
+  }
+  if(/^\d{1,12}$/.test(price)&&BigInt(price)>0n){
+    const unit=BigInt(price);
+    if(expected%unit===0n&&expected/unit<=99999999n)
+      hints.push("단가 유지 시 수량 "+money(expected/unit));
+  }
+  return hints.length?" · 원본 기준 참고 (자동 변경 없음) · "+hints.join(" 또는 "):"";
+}
+
 function supplyCheckText(result){
   if(result.state==="invalid")return "공급가를 1원 이상의 정수로 입력하세요.";
   if(result.state==="incomplete")return "수량과 단가를 확인하세요.";
@@ -7085,7 +7102,8 @@ function bindTotalCheck(form,batch,focusSlipField){
     const active=batch.currentIndex();
     const line=items[active],label=panel.querySelector("[data-supply-label]");
     label.textContent=(items.length>1?active+1+"번째 품목":"선택 품목")+" 원본 공급가 (세액 제외)";
-    const note=supplyCheckText(line)+(line.actual?" · 수량 × 단가 "+money(line.actual)+"원":"");
+    const note=supplyCheckText(line)+(line.actual?" · 수량 × 단가 "+money(line.actual)+"원":"")+
+      supplyAlternatives(line,{qty:f.qty.value,price:f.price.value});
     if(hint.textContent!==note)hint.textContent=note;
     hint.dataset.review=line.state;
     batch.showChecks(items);

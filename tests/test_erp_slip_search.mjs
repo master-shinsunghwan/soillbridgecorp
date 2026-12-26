@@ -1877,6 +1877,18 @@ assert.equal(excessReturnLimit("4","3"),"3");
 for(const [qty,max] of [["3","3"],["2","3"],["4","0"],["4",""],["4.5","3"],["1e2","3"],["100000000","3"]])
   assert.equal(excessReturnLimit(qty,max),"");
 console.log("PASS return adjustment uses the active positive quantity limit only");
+import {supplyAlternatives} from "../static/erp/ledger.js";
+{
+  const hint=(expected,qty="2",price="1000",state="mismatch")=>supplyAlternatives({state,expected},{qty,price});
+  assert.match(hint(3000n),/단가 1,500원 또는 단가 유지 시 수량 3$/);
+  assert.match(hint(2101n),/단가 산출 불가/);
+  assert.match(hint(1000n,"","500","incomplete"),/수량 2$/);
+  assert.equal(hint(100000000n,"","1"),"");
+  assert.equal(hint(1000000000000n),"");
+  assert.equal(hint(2000n,"2","1000","match"),"");
+  assert.equal(hint(0n,"0","0","invalid"),"");
+  console.log("PASS exact supply comparison alternatives respect both input limits");
+}
 import {compareDraftAmounts} from "../static/erp/ledger.js";
 {
   const row={qty:"2",price:"10",tax:"2"};
