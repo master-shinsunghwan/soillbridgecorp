@@ -8983,7 +8983,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const draft=["add","settle","credit"].includes(op);
     const manual=draft&&!source&&!shipment&&!fromMoves&&!copying&&op!=="settle";
     const bookFirst=quickPayment||(manual&&op==="add");
-    const quickChoices=quickDay&&bookFirst&&choices.length>1?
+    // Keep the daybook's number keys available after a favorite focuses the trade selector.
+    const quickChoices=(quickDay||view.journalEntry)&&bookFirst&&choices.length>1?
       [...choices].sort((a,b)=>tradeNumber(a)-tradeNumber(b)):[];
     const direct=manual&&(!connected||!r.movement_id&&!r.balju_line&&!r.balju_link);
     const needsBook=op==="settle"||op==="add"&&isCash();
