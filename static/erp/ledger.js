@@ -1191,13 +1191,26 @@ function returnSelectionStep(name,fields){
   if(name==="manualStock"&&returnReviewFields(fields).includes(name))return "reference";
 }
 
-function selectedReturnCategory(name,fields){
-  return name==="slipCategory"&&fields.returnMode&&fields.slipCategory?.value&&
-    !fields.slipCategory.disabled&&!fields.slipCategory.hidden;
+function tradePlan(fields){
+  return fields.paymentMethod&&fields.planBook&&["purchase","sale"].includes(fields.kind?.value);
+}
+
+function selectedTradeCategory(name,fields){
+  return name==="slipCategory"&&(fields.returnMode||tradePlan(fields))&&
+    fields.slipCategory?.value&&!fields.slipCategory.disabled&&!fields.slipCategory.hidden;
+}
+
+function afterTradeMethod(fields){
+  if(!tradePlan(fields))return;
+  const method=fields.paymentMethod;
+  if(!method.value||method.disabled||method.hidden)return;
+  const next=method.value==="credit"?"reference":"planBook";
+  if(fields[next]&&!fields[next].disabled&&!fields[next].hidden)return next;
 }
 
 export function quickSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="paymentMethod")return afterTradeMethod(fields);
   if(name==="returnMode"||name==="manualStock")return returnSelectionStep(name,fields);
   if(name==="reference")return "review";
   if(name==="planBook"){
@@ -1207,7 +1220,7 @@ export function quickSlipStep(e,name,fields){
   if(name==="date")return ["book","party","movement","memo"].find(key=>fields[key]&&!fields[key].disabled);
   const order=["memo","qty","price","tax","slipCategory","paymentMethod",...returnReviewFields(fields),"reference"];
   const index=order.indexOf(name);
-  if(index<0||(index>3&&!selectedReturnCategory(name,fields)))return;
+  if(index<0||(index>3&&!selectedTradeCategory(name,fields)))return;
   const next=order.slice(index+1).find(key=>fields[key]&&!fields[key].disabled&&!fields[key].readOnly&&!fields[key].hidden);
   return quickAmountStep(fields,name,next);
 }
@@ -1216,6 +1229,7 @@ export function quickSlipStep(e,name,fields){
 // these inputs must never trigger the browser's implicit form submission.
 export function directSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="paymentMethod")return afterTradeMethod(fields);
   if(name==="returnMode"||name==="manualStock")return returnSelectionStep(name,fields);
   // Only manual purchases and sales offer a goods/charge selector.
   if(name==="party"&&fields.party?.value&&!fields.party.disabled&&
@@ -1236,7 +1250,7 @@ export function directSlipStep(e,name,fields){
   if(name==="tax"&&fields.returnMode&&quickAmountStep(fields,name)==="qty")return "qty";
   const order=["qty","price","tax","memo","slipCategory","paymentMethod",...returnReviewFields(fields),"reference"];
   const index=order.indexOf(name);
-  if(index<0||(index>3&&!selectedReturnCategory(name,fields)))return;
+  if(index<0||(index>3&&!selectedTradeCategory(name,fields)))return;
   return order.slice(index+1).find(key=>{
     const next=fields[key];
     return next&&!next.disabled&&!next.readOnly&&!next.hidden;
@@ -8516,7 +8530,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function methodSelect(value){
     const choices=Object.entries(paymentNames);
     if(!value)choices.unshift(["credit","외상"]);
-    return `<label>결제방법<select name="paymentMethod">${opts(choices,value||"credit")}</select></label>`;
+    return `<label>결제방법<select name="paymentMethod"${value?"":' title="↑ ↓로 결제방법 선택 · Enter로 결제장부 또는 전표번호 이동"'}>${opts(choices,value||"credit")}</select></label>`;
   }
   function bindPaymentFields(planning,settlementParty=null){
     const f=form.elements,method=f.paymentMethod,book=planning?f.planBook:f.book;

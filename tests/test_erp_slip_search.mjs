@@ -2350,6 +2350,19 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.equal(quickSlipStep({...key,repeat:true},"planBook",paid),undefined);
   assert.equal(quickSlipStep({...key,ctrlKey:true},"planBook",paid),undefined);
   assert.equal(quickSlipStep(key,"paymentMethod",paid),undefined);
+  for(const step of [quickSlipStep,directSlipStep])for(const value of ["sale","purchase"]){
+    const form={...paid,kind:{value},slipCategory:{value:"memo"},paymentMethod:{value:"cash"}};
+    assert.equal(step(key,"slipCategory",form),"paymentMethod");
+    assert.equal(step(key,"slipCategory",{...form,slipCategory:{value:""}}),undefined);
+    assert.equal(step(key,"paymentMethod",form),"planBook");
+    assert.equal(step(key,"paymentMethod",{...form,paymentMethod:{value:"credit"}}),"reference");
+    assert.equal(step(key,"paymentMethod",{...form,planBook:{disabled:true}}),undefined);
+    assert.equal(step(key,"paymentMethod",{...form,paymentMethod:{disabled:true,value:"credit"}}),undefined);
+    assert.equal(step(key,"paymentMethod",{...form,kind:{value:"income"}}),undefined);
+    for(const flag of ["altKey","isComposing","repeat","ctrlKey","shiftKey"])
+      assert.equal(step({...key,[flag]:true},"paymentMethod",form),undefined);
+  }
+  console.log("PASS manual trade category and payment selection Enter keeps credit separate from paid books");
   for(const guard of ["ctrlKey","shiftKey","altKey","metaKey","isComposing","defaultPrevented","repeat"])
     assert.equal(quickSlipStep({...key,[guard]:true},"price",sale),undefined);
   assert.equal(quickSlipStep({key:"Tab"},"memo",sale),undefined);
