@@ -4958,7 +4958,7 @@ assert.deepEqual(voucherRows(["transfer","out"],"selected"),[journal[1],paid]);
 assert.deepEqual(voucherRows(["transfer","out"],"period","in"),[]);
 assert.deepEqual(voucherRows(["transfer","out","in"]),journal.slice(0,4));
 console.log("PASS journal voucher combinations and scopes");
-import {journalPrintFormat,journalItemFormat,journalKindTotals} from "../static/erp/desktop.js";
+import {journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTotals} from "../static/erp/desktop.js";
 {
   const row=(kind,gross,factor=1)=>({entry:{kind,gross,factor}});
   const data=[row("income",2000),row("receipt",500),row("purchase_refund",750),
@@ -4969,6 +4969,10 @@ import {journalPrintFormat,journalItemFormat,journalKindTotals} from "../static/
   assert.deepEqual(journalKindTotals(data),
     {income:3250n,purchase:3000n,sale_return:50n,expense:125n,sale:125n,purchase_return:0n});
   assert.equal(journalKindTotals([row("sale_return",77,-1)]).sale_return,-77n);
+  assert.equal(checkedJournalTotals(data.map(r=>r.entry)),
+    "입금 3,250원　매입 3,000원　반입 50원　출금 125원　매출 125원　반출 0원　매출 차감 2,500원　매입 차감 1,700원");
+  assert.equal(checkedJournalTotals([row("sale",100,-1).entry]),"매출 -100원");
+  assert.equal(checkedJournalTotals([]),"");
   assert.equal(journalPrintFormat({layout:"compact",balanceDate:"end"}).layout,"list");
   console.log("PASS compact journal keeps returns and cash separate, reverses original totals and ignores credit carryovers");
 }

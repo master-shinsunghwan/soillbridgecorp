@@ -2698,14 +2698,27 @@ function journalItemsSheet(data,title,scope,total,manual=false,returns=""){
 
 // The six movement totals are based on the included activities. A cancellation
 // offsets its own kind. Return credits reduce the ledger without moving cash.
+function journalTotalKind(kind){
+  return ["receipt","purchase_refund"].includes(kind)?"income":
+    ["payment","sale_refund"].includes(kind)?"expense":kind;
+}
 export function journalKindTotals(data){
   const sums={income:0n,purchase:0n,sale_return:0n,expense:0n,sale:0n,purchase_return:0n};
   for(const {entry:r} of data){
-    const group=["receipt","purchase_refund"].includes(r.kind)?"income":
-      ["payment","sale_refund"].includes(r.kind)?"expense":r.kind;
+    const group=journalTotalKind(r.kind);
     if(Object.hasOwn(sums,group))sums[group]+=BigInt(r.gross)*BigInt(r.factor);
   }
   return sums;
+}
+
+export function checkedJournalTotals(rows){
+  const sums=new Map();
+  for(const row of rows){
+    const key=journalTotalKind(row.kind);
+    sums.set(key,(sums.get(key)??0n)+BigInt(row.gross)*BigInt(row.factor));
+  }
+  return ["income","purchase","sale_return","expense","sale","purchase_return","sale_credit","purchase_credit"]
+    .filter(key=>sums.has(key)).map(key=>kinds[key]+" "+fmt(sums.get(key))+"원").join("　");
 }
 
 function compactJournalSheet(data,title,scope,total,finance,balanceDay,returns=""){
@@ -4564,6 +4577,15 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     master.disabled=$("dayPrint").disabled=!rows.length;
     const label=(rows.length!==listRows.length?"상세 ":"")+count;
     $("dayPrint").textContent=(v.split?"거래 ":"")+(count?"선택 인쇄 ("+label+")":"인쇄");
+    const summary=$("daySum");
+    summary.querySelector("[data-selected-totals]")?.remove();
+    if(count&&!v.split){
+      const line=document.createElement("div");
+      line.dataset.selectedTotals="";
+      line.setAttribute("role","status");
+      line.textContent="선택 "+count+"행 합계 · "+checkedJournalTotals(rows.filter(r=>checked.has(slipKey(r))));
+      summary.append(line);
+    }
     syncArrange();
     if($("dayCopy")){
       $("dayStatement").disabled=!rows.length;
