@@ -9846,6 +9846,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     reviewPeriod.onclick=async()=>{
       const reload=form.querySelector("[data-return-reload]");
       if(writing||reviewPeriod.disabled||reload?.disabled)return;
+      const restoreFocus=holdLookupFocus(reviewPeriod);
       if(reload)reload.disabled=true;
       const status=periodHint.querySelector("small"),date=form.elements.date;
       reviewPeriod.disabled=true;
@@ -9857,12 +9858,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         updatePeriod();
         refreshDateChoice?.();
         status.textContent=reviewPeriod.hidden?"":"마감 상태가 유지되고 있습니다.";
-        if(document.activeElement===document.body||document.activeElement===reviewPeriod)date.focus();
+        restoreFocus(date);
       }catch(err){
         status.textContent="마감을 확인하지 못했습니다. "+err.message;
       }finally{
         reviewPeriod.disabled=false;
         if(reload)reload.disabled=false;
+        restoreFocus();
       }
     };
     return updatePeriod;
@@ -9961,9 +9963,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function holdLookupFocus(button){
     const held=document.activeElement===button;
     if(held)dialog.focus({preventScroll:true});
-    return ()=>{
+    return (target=button)=>{
       if(held&&dialog.open&&button.isConnected&&document.activeElement===dialog)
-        button.focus({preventScroll:true});
+        target.focus({preventScroll:true});
     };
   }
   function openForm(op,{shipment,shipmentDay,source,favorite,original,selection,recoveryId,fromMoves,quickDay,fastEntry,statementCopy=false,previousDraft,continuedAuto}) {
