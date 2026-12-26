@@ -1335,6 +1335,9 @@ export function historyPrintScope(found,shown,query,orderLabel){
   const filtered=["book","ref","memo","account","internalNote","category","categoryKind","amount","product"]
     .some(key=>query[key]?.trim());
   const scope=[period,direction,kinds[query.kind],orderLabel,filtered?"추가 검색 조건 적용":""].filter(Boolean);
+  if(query.voucherParty?.side==="sale")scope.push("현재 매출처");
+  else if(query.voucherParty?.side==="purchase")scope.push("현재 매입처");
+  else if(query.partyScope==="")scope.push("전체 거래처");
   if(query.historyUnit)scope.push("현재 품목 단위 "+query.historyUnit);
   if(query.currentSpec?.trim())scope.push("현재 규격 조건 적용");
   if(query.baljuOrder?.trim()||query.baljuLine?.trim())scope.push("발주모아 번호 조건 적용");
@@ -1523,7 +1526,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       fields.historyUnit.add(new Option(unit,unit));
     }
   }
-  const printScope=historyFilters||moves?document.createElement("div"):null;
+  const printScope=historyFilters||moves||party?document.createElement("div"):null;
   if(printScope){
     printScope.className="historyPrintScope";
     summary.after(printScope);
