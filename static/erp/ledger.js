@@ -7417,13 +7417,27 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     lines.splice(0,lines.length,{sku:"",memo:"",qty:"1",price:"",tax:""});
     edit(0);
   };
+  const referenceLimit="여러 품목의 전표번호는 61자까지 입력하세요.";
+  f.reference.addEventListener("input",()=>{
+    if(f.reference.value.trim().length<=61&&$("moneyError").textContent===referenceLimit)
+      $("moneyError").textContent="";
+  });
+  function checkMultiReference(){
+    if(f.reference.value.trim().length<=61)return true;
+    f.reference.focus();
+    $("moneyError").textContent=referenceLimit;
+    return false;
+  }
   add.onclick=()=>{
     if(save.disabled||f.costType.value||lines.length>=10)return;
-    if(!form.reportValidity())return;
+    // The reference belongs to the entire slip. Require it on save, not between items.
+    const deferred=form.querySelector("[data-auto-reference]")&&!f.reference.value.trim();
+    if(deferred){
+      const invalid=Array.from(form.elements).find(el=>el!==f.reference&&el.willValidate&&!el.validity.valid);
+      if(invalid){invalid.reportValidity();return;}
+    }else if(!form.reportValidity())return;
     if(!f.sku.value){f.sku.focus();$("moneyError").textContent="등록된 품목을 먼저 선택하세요.";return;}
-    if(f.reference.value.trim().length>61){
-      f.reference.focus();$("moneyError").textContent="여러 품목의 전표번호는 61자까지 입력하세요.";return;
-    }
+    if(!checkMultiReference())return;
     lines[current]=read();
     if(!requireLine(lines[current]))return;
     lines.push({sku:"",memo:"",qty:"1",price:"",tax:""});
@@ -7432,9 +7446,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   bulk.onclick=()=>{
     if(save.disabled||f.costType.value||!f.party.value||f.sku.disabled||f.memo.value.startsWith("?"))return;
     for(const field of [f.qty,f.price,f.tax])if(field.validity.badInput){field.reportValidity();return;}
-    if(f.reference.value.trim().length>61){
-      f.reference.focus();$("moneyError").textContent="여러 품목의 전표번호는 61자까지 입력하세요.";return;
-    }
+    if(!checkMultiReference())return;
     lines[current]=read();
     const room=manualBatchRoom(lines,current);
     if(!room){
@@ -7825,8 +7837,23 @@ function bindAutomaticReference(form,actor,continued){
   const option=form.querySelector("[data-auto-reference]");
   if(!option)return;
   const input=form.elements.reference,key="erp.autoReference."+actor;
+  const hint=document.createElement("small");
+  hint.id="manualReferenceHint";
+  hint.dataset.referenceHint="";
+  hint.className="baljuWarning";
+  hint.setAttribute("role","status");
+  hint.textContent="전표번호를 입력하거나 자동 부여를 선택하세요.";
+  input.closest("label").after(hint);
+  input.setAttribute("aria-describedby",hint.id);
+  input.addEventListener("invalid",()=>{
+    hint.hidden=option.checked||!!input.value.trim();
+  });
+  input.addEventListener("input",()=>{if(input.value.trim())hint.hidden=true;});
   const update=()=>{
+    hint.hidden=true;
     input.required=!option.checked;
+    if(option.checked)input.removeAttribute("pattern");
+    else input.pattern=String.raw`.*\S.*`;
     input.placeholder=option.checked?"저장 시 자동 부여":"직접 입력";
   };
   if(continued!==undefined)option.checked=continued;
