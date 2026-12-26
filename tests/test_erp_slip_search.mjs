@@ -2034,7 +2034,16 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
   assert.throws(()=>componentNeeds([{qty:0}],1),RangeError);
   console.log("PASS component requirements, unknown price/warehouse, shortages and exact products");
 }
-import {statementEmailCheck,revisionSummary} from "../static/erp/documents.js";
+import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/documents.js";
+{
+  const doc={stamp:"first",note:"안내",total:"5000"},previous={document:doc};
+  assert.equal(revisionBlock(null,doc,""),"");
+  assert.match(revisionBlock(previous,{...doc,note:" 안내 "},"정정"),/최근 보관본/);
+  assert.match(revisionBlock(previous,{...doc,note:"새 문구"},"  "),/사유/);
+  assert.equal(revisionBlock(previous,{...doc,note:""},"문구 삭제"),"");
+  assert.equal(revisionBlock(previous,{...doc,stamp:"second"},"합계 동일, 품목 변경"),"");
+  console.log("PASS period revision requires changed content and nonblank reason");
+}
 {
   const doc={stamp:"aaa",total:"9007199254740993",note:""};
   const previous={revision:1,document:doc,reason:"내부 사유"};

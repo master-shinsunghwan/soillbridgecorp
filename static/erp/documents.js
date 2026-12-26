@@ -117,6 +117,16 @@ function sheet(parent,doc,version){
   return paper;
 }
 
+function sameRevision(previous,doc){
+  return previous.stamp===doc.stamp&&(previous.note||"")===(doc.note||"").trim();
+}
+
+export function revisionBlock(previous,doc,reason){
+  if(!previous)return "";
+  if(sameRevision(previous.document,doc))return "최근 보관본과 같아 정정본을 추가할 수 없습니다.";
+  return reason.trim()?"":"내부 정정 사유를 입력하세요.";
+}
+
 export function revisionSummary(previous,doc){
   if(!previous)return "";
   const old=previous.document;
@@ -224,15 +234,29 @@ export function documents(db,view,api){
       add(edit,"h3",last?"정정본 보관":"최초본 보관");
       const note=input(edit,"거래처에 표시할 문구 (선택)",120);
       note.value=last?.document.note||"";
-      if(last){
-        const comparison=add(edit,"p");
-        comparison.setAttribute("role","status");
-        note.oninput=()=>{comparison.textContent=revisionSummary(last,{...doc,note:note.value});};
-        note.oninput();
-      }
+      const comparison=last?add(edit,"p"):null;
       const reason=last?input(edit,"내부 정정 사유 (필수)",160):null;
       add(edit,"small","표시 문구는 저장한 보관본의 PDF와 발송 문안에만 들어갑니다.");
-      add(edit,"button",last?"정정본 보관":"최초본 보관","primary").onclick=()=>run(async()=>{
+      const save=add(edit,"button",last?"정정본 보관":"최초본 보관","primary");
+      if(last){
+        comparison.setAttribute("role","status");
+        reason.required=true;
+        note.oninput=reason.oninput=()=>{
+          const draft={...doc,note:note.value};
+          const block=revisionBlock(last,draft,reason.value);
+          comparison.textContent=[revisionSummary(last,draft),block].filter(Boolean).join(" · ");
+          save.disabled=!!block;
+        };
+        note.oninput();
+        add(edit,"button","최근 보관본 확인").onclick=()=>{
+          if((note.value!==(last.document.note||"")||reason.value)&&
+              !confirm("입력한 문구와 정정 사유를 지우고 최근 보관본을 확인할까요?"))return;
+          versions.value=last.id;
+          display(current,history);
+          versions.focus();
+        };
+      }
+      save.onclick=()=>run(async()=>{
         const request=requestId();
         await api({...base,op:"save_document",request,note:note.value,reason:reason?.value||""});
         await load(doc.party,request);
