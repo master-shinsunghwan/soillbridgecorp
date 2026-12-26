@@ -10168,9 +10168,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       ${field("memo","적요","text",ref+" 전액 "+name,160)}
       <div class="manualReview">${voucher.lines.map(e=>{
         const schedule=voucherScheduleText(e,plans.get(e.id));
+        const applied=BigInt(e.gross)-BigInt(e.remaining);
+        const parts=applied?settlementParts(e,db.finance.entries,"posted",applied):[];
+        const detail=parts.map(([kind,value])=>kinds[kind]+" "+money(value)+"원").join(" / ");
         return `<section>
         <strong>${e.voucher_line||1}. ${esc(products.get(e.sku_id)||e.memo)}</strong>
-        <div>원금 ${money(e.gross)}원 · 반영액 ${money(e.gross-e.remaining)}원</div>
+        ${e.voucher_ref?`<div data-source-line>전표행번호 ${esc(e.reference)}</div>`:""}
+        <div>원금 ${money(e.gross)}원 · 반영액 ${money(applied)}원</div>
+        ${detail?`<div data-applied-parts>확정 내역 · ${esc(detail)}</div>`:""}
         ${schedule?`<div data-voucher-schedule>${esc(schedule)}</div>`:""}
         <b>${e.remaining?name+" "+money(e.remaining)+"원":"미결 없음"}</b>
       </section>`}).join("")}</div>
@@ -10269,11 +10274,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
       <p>결제장부　${head.payment_method?paymentNames[head.payment_method]+" · ":""}${esc(head.book)} · ${esc(head.memo)}</p>
       ${comparison?`<p data-plan-comparison class="${head.payment_method===original.payment_plan.method&&head.book_id===original.payment_plan.book?"priceNote":"baljuWarning"}">원전표 결제 예정 · ${esc(planLabel(original))} / ${esc(comparison)}</p>`:""}
-      <div class="manualReview">${group.map(e=>`<section>
-        <strong>${esc(e.target)} · ${esc(products.get(entries.get(e.target_id)?.sku_id)||entries.get(e.target_id)?.memo)}</strong>
+      <div class="manualReview">${group.map(e=>{
+        const target=entries.get(e.target_id);
+        return `<section>
+        <strong>${esc(target?.voucher_ref?recentVoucherLabel(target):e.target)} · ${esc(products.get(target?.sku_id)||target?.memo)}</strong>
         <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
         ${settlementBalanceLine(e,op)}
-      </section>`).join("")}</div>
+      </section>`}).join("")}</div>
       <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
       ${preview?`<p class="priceNote" data-cash-preview>${esc(preview)}</p>`:""}
       ${op==="reverse"?reversalFields(db.finance,group,payload):""}
