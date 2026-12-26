@@ -3208,6 +3208,16 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       }
     }
   }
+  // Keep typing available while showing the current ledger in a long list.
+  function currentBook(){
+    if(item||field||!scope||input.value.trim())return null;
+    return list.querySelector('[data-id][aria-pressed="true"]');
+  }
+  function revealBook(){
+    const row=currentBook();
+    if(row)list.scrollTop=row.getBoundingClientRect().top-list.getBoundingClientRect().top+
+      list.scrollTop-(list.clientHeight-row.offsetHeight)/2;
+  }
   function show(){
     const found=matchingOptions();
     if(printItems){
@@ -3226,6 +3236,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     list.innerHTML=renderRows(found,selectedOnly);
     if(bulk)syncPicks();
     list.scrollTop=0;
+    if(modal.open)revealBook();
   }
   function renderRows(found,editing){
     return found.map(([id,label,,info])=>{
@@ -3396,7 +3407,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       e.preventDefault();
       const first=list.querySelector("[data-id]");
       if(list.childElementCount===1)first?.click();
-      else first?.focus();
+      else (currentBook()||first)?.focus();
       return;
     }
     if(!item&&["ArrowDown","ArrowUp"].includes(e.key)){
@@ -3573,6 +3584,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const current=singleItem&&scope&&!initialQuery&&list.querySelector('[data-id][aria-pressed="true"]');
   if(current)focusItem(current);
   else input.focus();
+  revealBook();
 }
 
 export function periodCashRows(finance,from,to,bookId=""){
