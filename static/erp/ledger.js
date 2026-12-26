@@ -7154,6 +7154,40 @@ function showVoucherHistory(db,partyId,side,product,fromLedger=false){
   slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,voucherParty,side},product);
 }
 
+function previewManualLines(items,heading,caption,conflict,edit){
+  const modal=document.createElement("dialog");
+  modal.id="manualPreview";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label",heading);
+  modal.style.overflowWrap="anywhere";
+  let supply=0n,tax=0n,complete=0;
+  const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,warning},i)=>{
+    const issue=manualLineIssue(line);
+    if(!issue){supply+=amount;tax+=vat;complete++;}
+    const detail=issue?issue.message:
+      money(qty)+(unit||"")+" × "+money(price)+"원 · 공급가 "+money(amount)+"원 · 세액 "+money(vat)+"원";
+    return `<button type="button" data-edit="${i}"><span><strong>${i+1}. ${esc(name||"품목 미선택")}</strong> ${esc(code)}
+      <br>${esc(detail)}${warning?"<br>"+esc(warning):""}</span>
+      <strong>${issue?"입력 중":money(amount+vat)+"원"}</strong></button>`;
+  }).join("");
+  modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
+    <p>내부 검토용 · 미저장 · 발행 및 전송 없음</p>
+    <div class="pickerList">${rows}</div>
+    <p>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · 공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong></p>
+    ${conflict?"<p>"+esc(conflict.message)+"</p>":""}
+    <div class="buttons"><span>품목을 선택하면 해당 행을 수정합니다.</span><button type="button" data-close>닫기</button></div>`;
+  modal.onclick=e=>{
+    const button=e.target.closest("button");
+    if(!button)return;
+    modal.close();
+    if(button.hasAttribute("data-edit"))edit(Number(button.dataset.edit));
+  };
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  modal.querySelector("[data-close]").focus();
+}
+
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog;
@@ -7383,6 +7417,24 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   };
   const sort=$("sortManualItems");
   const single=$("manualVoucher");
+  const preview=$("previewManualItems");
+  preview.onclick=()=>{
+    if(save.disabled||preview.hidden||lines.length<2||$("manualPreview")?.open)return;
+    $("manualPreview")?.remove();
+    for(const field of [f.qty,f.price,f.tax])if(field.validity.badInput){field.reportValidity();return;}
+    lines[current]=read();
+    const items=manualOrderRows(lines,catalog,taxFreeItems);
+    for(const item of items){
+      const row=item.line,match=linkedMatch(row);
+      item.warning=[match?"발주모아·물류 연결 거래와 일치":match===null?"연결 내역 재조회 필요":"",
+        reviewPrice(row)?"단가 재확인":"",changedTaxBasis(row)||hasExemptTax(row)?"세액 재확인":""].filter(Boolean).join(" · ");
+    }
+    const heading=f.kind.value==="sale"?"매출 거래명세 미리보기":"매입 내역 미리보기";
+    const caption=[f.date.value,f.party.selectedOptions[0]?.text,f.reference.value,single.checked?"한 전표":"품목별 분리"].filter(Boolean).join(" · ");
+    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),index=>{
+      if(preview.isConnected&&!save.disabled)edit(index);
+    });
+  };
   sort.onclick=()=>{
     if(save.disabled||lines.length<2||$("manualSort")?.open)return;
     // A rapid reopen can precede the previous dialog's queued close event.
@@ -7493,7 +7545,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(reviewError&&$("moneyError").textContent===reviewError)$("moneyError").textContent="";
     reviewError="";
     single.parentElement.hidden=!multi;
-    clear.hidden=sort.hidden=!multi;
+    preview.hidden=clear.hidden=sort.hidden=!multi;
     add.hidden=!!f.costType.value||!products.size;
     add.disabled=!f.party.value||lines.length>=10;
     if(!add.disabled&&[missingItemParty,manualItemLimit].includes($("moneyError").textContent))
@@ -9753,6 +9805,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F12" title="단가·세액 입력 후 F2 또는 F12로 다른 품목 추가">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<button type="button" id="clearManualItems" aria-keyshortcuts="Alt+N" title="저장하지 않은 품목 목록 초기화 (Alt+N)" hidden>품목 목록 초기화</button>'+
+          '<button type="button" id="previewManualItems" aria-haspopup="dialog" aria-keyshortcuts="F9" hidden>명세 미리보기 (F9)</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
           '<label hidden data-internal-note>품목 비고 · 내부용<input type="text" data-item-note maxlength="160" placeholder="이 품목에만 저장 · 명세서 제외"></label>'+
@@ -11024,6 +11077,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   }
   // Clicking a non-input area can leave focus on the dialog itself.
   dialog.onkeydown=e=>{
+    if(batch&&dialog.open&&e.key==="F9"&&plainEntryKey(e,true)){
+      const preview=$("previewManualItems");
+      if(!preview||preview.hidden)return;
+      e.preventDefault();
+      if(!writing&&!e.repeat)preview.click();
+      return;
+    }
     if(batch&&dialog.open&&e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.defaultPrevented&&
         !e.isComposing&&e.keyCode!==229&&!e.getModifierState?.("AltGraph")&&(e.code==="KeyN"||e.key?.toLowerCase()==="n")){
       const clear=$("clearManualItems");
