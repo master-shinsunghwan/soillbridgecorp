@@ -3787,6 +3787,13 @@ function openManualAmounts(form,terms,marked){
     use.disabled=!!r.error;
     result.innerHTML=r.error?esc(r.error):
       `단가 ${money(r.price)}원<br>공급가액 ${money(r.supply)}원 · 세액 ${money(r.tax)}원<br><b>합계 ${money(r.gross)}원</b>`;
+    if(!r.error&&/^\d{1,12}$/.test(tax)){
+      const difference=Number(r.tax)-Number(tax);
+      const change=document.createElement("div");
+      change.dataset.taxDifference="";
+      change.textContent=difference?"기존 세액 대비 "+money(Math.abs(difference))+"원 "+(difference>0?"증가":"감소"):"기존 세액과 동일";
+      result.append(change);
+    }
     return r;
   }
   field.oninput=calculate;
@@ -9889,7 +9896,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           f.tax.focus();
         }else if(!next)f.tax.focus();
       };
-      terms.taxHint.append(terms.taxMessage," ",keep);
+      const review=terms.reviewTax=document.createElement("button");
+      review.type="button";
+      review.dataset.recalculateTax="";
+      review.setAttribute("aria-haspopup","dialog");
+      review.onclick=()=>{
+        if(!writing&&!terms.taxHint.hidden&&!calculate.hidden)calculate.click();
+      };
+      terms.taxHint.append(terms.taxMessage," ",review," ",keep);
       calculate.closest(".lineAmounts").after(terms.taxHint);
     }
     const zeroTax=$("zeroQuickTax");
@@ -10344,6 +10358,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           `거래처, 거래 구분 또는 품목이 바뀌었습니다. 세액 ${money(basis.tax)}원을 다시 계산하거나 유지할지 확인하세요.`:
           changed?`세액 ${money(basis.tax)}원은 이전 수량 ${money(basis.qty)} × 단가 ${money(basis.price)}원 기준입니다 (${basis.method}). 세액을 다시 계산하거나 직접 입력하세요.`:"";
         terms.keepTax.hidden=!changed||!manualTaxBasis(f);
+        terms.reviewTax.hidden=!changed||calculate.hidden||calculate.disabled;
+        const reviewLabel=!f.price.value||/^0+$/.test(f.price.value)?"합계로 입력":"세액 다시 계산";
+        if(terms.reviewTax.textContent!==reviewLabel)terms.reviewTax.textContent=reviewLabel;
         if(terms.taxMessage.textContent!==warning)terms.taxMessage.textContent=warning;
       }
       batch?.update();
