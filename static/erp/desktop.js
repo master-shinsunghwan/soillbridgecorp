@@ -1009,6 +1009,19 @@ export function reportCategoryFilter(controls,current,draw){
   };
 }
 
+function listOffset(list,row){
+  return row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+}
+export function alignLedgerSelection(list,top){
+  const row=list.querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")||list.querySelector("tr.selected");
+  if(!row)return;
+  const head=list.querySelector("thead");
+  const inset=head&&getComputedStyle(head).position==="sticky"?head.offsetHeight:0;
+  const current=listOffset(list,row);
+  const desired=Math.max(inset,Math.min(top??current,list.clientHeight-row.offsetHeight));
+  list.scrollTop+=current-desired;
+}
+
 export function ledgerReferenceIndex(rows,query){
   const ref=query.trim();
   if(!ref)return -1;
@@ -4477,17 +4490,11 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   function switchJournalView(split){
     // A split row and its trade row have different heights. Preserve the selected
     // row's position within the list, not the previous layout's pixel scroll.
-    const offset=row=>row.getBoundingClientRect().top-list.getBoundingClientRect().top;
     const before=list.querySelector("tr.selected");
-    const top=before?offset(before):0;
+    const top=before?listOffset(list,before):0;
     setSplit(split);
     display();
-    const after=list.querySelector("tr.selected");
-    if(!after)return;
-    const head=list.querySelector("thead");
-    const inset=head&&getComputedStyle(head).position==="sticky"?head.offsetHeight:0;
-    const desired=Math.max(inset,Math.min(top,list.clientHeight-after.offsetHeight));
-    list.scrollTop+=offset(after)-desired;
+    alignLedgerSelection(list,top);
     v.scroll=list.scrollTop;
   }
   function prepareTradeView(){
@@ -4840,6 +4847,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const exact=searchChanged===true?ledgerReferenceIndex(listRows,q):-1;
     choose(exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,v.id,v.factor))));
     list.scrollTop=v.scroll;
+    if(exact>=0)alignLedgerSelection(list);
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　확정 거래 "+listRows.length+"건";
   }
   $("dayLines").onclick=()=>{

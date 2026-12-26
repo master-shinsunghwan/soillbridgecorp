@@ -1,4 +1,4 @@
-import {ledgerReferenceIndex,ledgerLineLookup,originalLookup} from "./desktop.js";
+import {alignLedgerSelection,ledgerReferenceIndex,ledgerLineLookup,originalLookup} from "./desktop.js";
 export {ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -8858,6 +8858,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     // Prefer a unique voucher, then a unique bank reference, over incidental memo hits.
     const exact=searchChanged===true?ledgerReferenceIndex(listRows,q):-1;
     choose(exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,view.id,view.factor))));
+    if(exact>=0)alignLedgerSelection(list);
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　"+listRows.length+"건";
   }
 
