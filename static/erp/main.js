@@ -2204,10 +2204,12 @@ document.addEventListener("click",e=>{
   if(d.op)openEntry(d.op);
 });
 document.addEventListener("keydown",e=>{
-  if(document.querySelector("dialog[open]"))return;
+  // A child control or the Korean IME owns these keystrokes.
+  if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.getModifierState?.("AltGraph")||
+      document.querySelector("dialog[open]"))return;
   if(active==="journal"){
     const editing=!!e.target.closest("input:not([type=checkbox]),textarea,select,[contenteditable]");
-    const plain=!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&!editing;
+    const plain=!e.shiftKey&&!e.altKey&&!e.metaKey&&!editing;
     const action=journalActionKey(e,editing);
     if(action&&$(action)){
       e.preventDefault();
@@ -2217,15 +2219,14 @@ document.addEventListener("keydown",e=>{
       return;
     }
     // Only an explicit F6 should expose the accounting preview in trade view.
-    if(plain&&!e.ctrlKey&&e.key==="F6"&&!e.defaultPrevented&&e.keyCode!==229&&
-        !e.getModifierState("AltGraph")&&$("dayCheckJournal")){
+    if(plain&&!e.ctrlKey&&e.key==="F6"&&$("dayCheckJournal")){
       e.preventDefault();
       if(e.repeat)return;
       e.target.closest("#dayList tr[data-day]")?.click();
       $("dayCheckJournal")?.click();
       return;
     }
-    if(plain&&!e.ctrlKey&&!e.defaultPrevented&&e.keyCode!==229&&(e.key==="F5"||e.key==="Insert")&&$("dayList")&&matchMedia("(min-width:761px)").matches){
+    if(plain&&!e.ctrlKey&&(e.key==="F5"||e.key==="Insert")&&$("dayList")&&matchMedia("(min-width:761px)").matches){
       const toTree=e.key==="F5"&&e.target.closest("#dayList");
       e.preventDefault();
       if(e.repeat)return;
@@ -2237,13 +2238,13 @@ document.addEventListener("keydown",e=>{
       const action=e.code==="KeyG"?$("dayChart"):e.key==="Backspace"?$("dayArrange"):null;
       if(action){
         e.preventDefault();
-        action.click();
+        if(!e.repeat)action.click();
         return;
       }
     }
     return;
   }
-  if(active==="products"&&e.key==="F8"&&!e.isComposing&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
+  if(active==="products"&&e.key==="F8"&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
     e.preventDefault();
     if(e.repeat)return;
     const row=e.target.closest("#list [data-row]");
