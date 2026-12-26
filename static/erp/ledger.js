@@ -55,10 +55,18 @@ export function recentPriceCount(value){
   return /^[1-9]\d*$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):10;
 }
 
+function orderReference(r){
+  return [r.balju_order&&"발주모아 "+r.balju_order,r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
+}
+
+function recentPriceDetails(row){
+  return [row.memo,appliedPrivateName(row),orderReference(row)].filter(Boolean);
+}
+
 export function filterRecentPrices(rows,query){
   if(!query.trim())return rows;
   const match=ledgerMatcher(query,"contains");
-  return rows.filter(r=>match([r.reference,r.trade_date,r.trade_date.replaceAll("-","")]));
+  return rows.filter(r=>match([r.reference,r.trade_date,r.trade_date.replaceAll("-",""),...recentPriceDetails(r)]));
 }
 
 // Index -1 is a filter field. Only a focused row's own button applies it.
@@ -94,7 +102,7 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,marked,returned
   modal.innerHTML=`<h2>최근 거래 단가</h2><p></p>
     <section><label>최근 자료 수 <input type="number" required min="1" step="1" inputmode="numeric" aria-describedby="recentPriceHelp"></label>
       <label>적용 범위<select data-price-scope><option value="both">수량·단가</option><option value="price">단가만</option></select></label>
-      <label>검색<input type="search" placeholder="전표번호 또는 일자" aria-label="전표번호 또는 일자" autocomplete="off"></label>
+      <label>검색<input type="search" placeholder="전표 · 일자 · 적요 · 주문" aria-label="전표번호 또는 일자, 적요, 전용 별칭, 주문번호, 주문행" autocomplete="off"></label>
       <span role="status"></span></section>
     <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>세액</th><th>적용</th></tr></thead>
     <tbody></tbody></table></div>
@@ -115,6 +123,12 @@ function chooseRecentPrice(rows,product,form,actor,rememberTerms,marked,returned
     const tr=body.insertRow();
     for(const value of [source.trade_date,source.reference,money(source.quantity),money(source.price),money(source.tax)]){
       tr.insertCell().textContent=value;
+    }
+    const details=recentPriceDetails(source);
+    if(details.length){
+      const note=document.createElement("small");
+      note.textContent=details.join(" · ");
+      tr.cells[1].append(document.createElement("br"),note);
     }
     const progress=priceReturnNote(source,returned.get(source.id));
     if(progress){
@@ -8171,9 +8185,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     preview.showModal();
   }
 
-  function orderReference(r){
-    return [r.balju_order&&"발주모아 "+r.balju_order,r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
-  }
   function showSlipBalance(hint,id,cash,bookField=form.elements.book,preview=""){
     const balance=slipBookBalance(db.finance,entries,id,cash);
     hint.hidden=!balance;
