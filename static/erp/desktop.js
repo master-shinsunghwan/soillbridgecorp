@@ -2943,6 +2943,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     ${bulk?'<button type="button" class="primary" data-register disabled>등록</button>':""}</div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
   if(requiredBook)input.setAttribute("aria-describedby","bookRequired");
+  if(!item)input.title="↑ 마지막 · ↓ 첫 결과 · PageUp/PageDown 페이지 이동 · 결과에서 F12 다시 검색";
   const selectedButton=modal.querySelector("[data-selected]"),register=modal.querySelector("[data-register]");
   const splitButton=modal.querySelector("[data-split]");
   let panel,selectedList,selectedTitle;
@@ -3398,7 +3399,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       else first?.focus();
       return;
     }
-    if(!item&&e.key==="ArrowDown"&&!plainTradeKey(e))return;
+    if(!item&&["ArrowDown","ArrowUp"].includes(e.key)){
+      if(!plainTradeKey(e))return;
+      e.preventDefault();
+      (e.key==="ArrowUp"?list.lastElementChild:list.firstElementChild)?.focus();
+      return;
+    }
     if(e.key==="Enter"&&list.childElementCount===1){
       e.preventDefault();
       if(!e.repeat)list.querySelector("[data-id]").click();
@@ -3520,6 +3526,23 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       if(e.isComposing||e.keyCode===229)return;
       if(e.key==="Enter"&&!plainTradeKey(e)){e.preventDefault();return;}
       if(!plainTradeKey(e))return;
+      if(e.key==="F12"){
+        e.preventDefault();
+        input.focus();
+        input.select();
+        return;
+      }
+      if(e.key==="PageUp"||e.key==="PageDown"){
+        e.preventDefault();
+        const step=e.key==="PageUp"?"previousElementSibling":"nextElementSibling";
+        const row=e.target.closest("[data-id]");
+        if(!row)return;
+        const height=Math.min(list.clientHeight,modal.clientHeight);
+        let next=row[step]||row;
+        while(next[step]&&Math.abs(next[step].offsetTop-row.offsetTop)<height)next=next[step];
+        next.focus();
+        return;
+      }
       if(e.key==="Home"||e.key==="End"){
         e.preventDefault();
         (e.key==="Home"?list.firstElementChild:list.lastElementChild)?.focus();
