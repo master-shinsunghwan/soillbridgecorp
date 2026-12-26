@@ -1163,6 +1163,11 @@ function returnSelectionStep(name,fields){
   if(name==="manualStock"&&returnReviewFields(fields).includes(name))return "reference";
 }
 
+function selectedReturnCategory(name,fields){
+  return name==="slipCategory"&&fields.returnMode&&fields.slipCategory?.value&&
+    !fields.slipCategory.disabled&&!fields.slipCategory.hidden;
+}
+
 export function quickSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   if(name==="returnMode"||name==="manualStock")return returnSelectionStep(name,fields);
@@ -1174,7 +1179,7 @@ export function quickSlipStep(e,name,fields){
   if(name==="date")return ["book","party","movement","memo"].find(key=>fields[key]&&!fields[key].disabled);
   const order=["memo","qty","price","tax","slipCategory","paymentMethod",...returnReviewFields(fields),"reference"];
   const index=order.indexOf(name);
-  if(index<0||index>3)return;
+  if(index<0||(index>3&&!selectedReturnCategory(name,fields)))return;
   const next=order.slice(index+1).find(key=>fields[key]&&!fields[key].disabled&&!fields[key].readOnly&&!fields[key].hidden);
   return quickAmountStep(fields,name,next);
 }
@@ -1203,7 +1208,7 @@ export function directSlipStep(e,name,fields){
   if(name==="tax"&&fields.returnMode&&quickAmountStep(fields,name)==="qty")return "qty";
   const order=["qty","price","tax","memo","slipCategory","paymentMethod",...returnReviewFields(fields),"reference"];
   const index=order.indexOf(name);
-  if(index<0||index>3)return;
+  if(index<0||(index>3&&!selectedReturnCategory(name,fields)))return;
   return order.slice(index+1).find(key=>{
     const next=fields[key];
     return next&&!next.disabled&&!next.readOnly&&!next.hidden;

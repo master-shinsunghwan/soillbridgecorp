@@ -2259,6 +2259,16 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     const reference={name:"reference",selectionStart:0,selectionEnd:0,value:""};
     assert.equal(slipArrow({key:"ArrowLeft",target:reference},{...manual,reference},{quick:true}),"manualStock");
     console.log("PASS manual returns review stock before reference, keeping settlement and linked paths separate");
+    const slipCategory={value:"memo"};
+    for(const step of [quickSlipStep,directSlipStep]){
+      assert.equal(step(key,"slipCategory",{...paid,slipCategory}),"returnMode");
+      assert.equal(step(key,"slipCategory",{...manual,slipCategory}),"manualStock");
+      assert.equal(step(key,"slipCategory",{...ret,slipCategory}),"reference");
+      assert.equal(step(key,"slipCategory",{...sale,slipCategory}),undefined);
+      assert.equal(step(key,"slipCategory",{...manual,slipCategory:{value:""}}),undefined);
+      assert.equal(step({...key,isComposing:true},"slipCategory",{...manual,slipCategory}),undefined);
+    }
+    console.log("PASS selected return category Enter respects payment and warehouse choices");
   }
   {
     const form={...ret,returnMode:{disabled:true},qty:{value:"2",validity:{valid:false}}};
