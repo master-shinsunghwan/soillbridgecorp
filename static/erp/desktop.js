@@ -2952,6 +2952,28 @@ export function findJournalDate(v,source,apply,scope=""){
   const status=scope&&v.drafts?"초안":"확정";
   modal.querySelector(".pickerList").innerHTML=[...counts].sort(([a],[b])=>b.localeCompare(a)).map(([date,count])=>
     `<button type="button" data-date="${esc(date)}">${esc(date)}<span>${status} ${fmt(count)}건</span></button>`).join("")||status+" 거래가 없습니다.";
+  const list=modal.querySelector(".pickerList");
+  const days=Array.from(list.querySelectorAll("button[data-date]"));
+  if(days.length){
+    const current=source.find(r=>r.id===v.id&&r.factor===v.factor)?.effective_on;
+    const anchor=current||(v.from===v.to?v.from:null);
+    let active=days.find(button=>button.dataset.date===anchor)||days[0];
+    for(const button of days)button.tabIndex=button===active?0:-1;
+    active.autofocus=true;
+    list.addEventListener("focusin",e=>{
+      if(!days.includes(e.target))return;
+      active.tabIndex=-1;
+      active=e.target;
+      active.tabIndex=0;
+    });
+    list.onkeydown=e=>{
+      const next=journalRowStep(e,days.indexOf(e.target),days.length);
+      if(next==null)return;
+      e.preventDefault();
+      days[next].focus();
+    };
+    modal.querySelector("[role=status]").textContent+=" ↑↓ 이동 · Home 최신 · End 가장 오래된 날 · Enter 선택";
+  }
   function choose(from,to,period){
     if(from&&to&&from>to){modal.querySelector("[role=status]").textContent="종료일이 시작일보다 빠릅니다.";return;}
     modal.close();
