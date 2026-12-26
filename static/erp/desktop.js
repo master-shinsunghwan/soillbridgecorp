@@ -2561,8 +2561,9 @@ function arrangeJournal(data,apply){
     id:"journalOrder",title:"거래내역 출력순서 바꾸기",
     note:"이번 인쇄와 엑셀에만 적용합니다. 조회 조건이나 정렬을 바꾸면 초기화됩니다.",
     reference:row=>row.entry.reference,
-    describe:({entry:r,label,line,incoming,outgoing,detail})=>[
+    describe:({entry:r,label,line,incoming,outgoing,detail,sku})=>[
       [line[0],label,line[2]].join(" · "),[r.reference,line[4]].join("　"),
+      ...(detail?[[sku.code,sku.name,"순수량 "+fmt(detail.quantity)+" "+(sku.unit||"")].join(" · ")]:[]),
       "금액 "+(r.kind.endsWith("_credit")?line[5]:fmt(incoming||outgoing)+"원")+
       " · 세액 "+fmt(detail?.tax??(BigInt(r.tax||0)*(r.factor===-1?-1n:1n)))+"원"]
   });
@@ -2869,7 +2870,8 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       if(items){
         const sides=q.itemSides.map(side=>manual?kinds[side]:side==="purchase"?"매입·반출":"매출·반입").join(" / ");
         const direction=q.kind?" · "+esc(f.kind.selectedOptions[0].text):"";
-        sheets.innerHTML=journalItemsSheet(data,itemTitle,scope+" · "+sides+direction,q.total,manual,returnTotals(data));
+        const sorting=custom?"":" · "+esc(f.order.selectedOptions[0].text);
+        sheets.innerHTML=journalItemsSheet(data,itemTitle,scope+" · "+sides+direction+sorting,q.total,manual,returnTotals(data));
       }else{
         const balance=f.balanceDate.value;
         const note=q.kind?" · "+esc(f.kind.selectedOptions[0].text):"";
