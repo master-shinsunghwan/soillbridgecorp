@@ -71,7 +71,18 @@ import {returnOutstandingPreview,returnSourceLabel} from "../static/erp/ledger.j
   for(const invalid of [null,{kind:"sale"},{...sale,reversal_id:"x"},{...sale,kind:"payment"}])
     assert.equal(returnOutstandingPreview(invalid,100),"");
 }
-import {saleLookupOrder,saleLookupDates,saleMovementDay} from "../static/erp/ledger.js";
+import {saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher} from "../static/erp/ledger.js";
+{
+  const linked={balju_order:"B1",line_ref:"ROW-1"};
+  const part={...linked,component_id:"kit",component_line:"ROW-1",line_ref:"internal"};
+  const matches=saleOrderIdentityMatcher({baljuOrder:" B1 ",baljuLine:" ROW-1 "});
+  assert.ok(matches(linked)&&matches(part));
+  for(const row of [{line_ref:"ROW-1"},{...linked,balju_order:"B10"},{...linked,line_ref:"ROW-10"},
+    {...linked,component_id:"missing"},{...part,component_line:"row-1"}])assert.equal(matches(row),false);
+  assert.equal(saleOrderIdentityMatcher({baljuLine:"internal"})(part),false);
+  assert.equal(saleOrderIdentityMatcher({baljuLine:"ROW-1"})({line_ref:"ROW-1"}),false);
+  assert.equal(saleOrderIdentityMatcher({baljuOrder:" "})({line_ref:"ROW-1"}),true);
+}
 import {baljuIdentityMatcher} from "../static/erp/desktop.js";
 {
   const order={created_at:"2026-12-24T15:00:00Z",ship_by:"2026-12-26"};

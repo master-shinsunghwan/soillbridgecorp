@@ -5595,6 +5595,16 @@ export function saleLookupOrder(value){
   return lookupOrder(saleLookupFields,value);
 }
 
+export function saleOrderIdentityMatcher(filters){
+  if(!filters.baljuOrder?.trim()&&!filters.baljuLine?.trim())return ()=>true;
+  const matches=baljuIdentityMatcher(filters);
+  return order=>{
+    if(!order.balju_order)return false;
+    const component=order.component_id||order.component_line||order.component_parent;
+    return matches({balju_order:order.balju_order,balju_line:component?order.component_line:order.line_ref});
+  };
+}
+
 export function saleMovementDay(move,day){
   const label=move.operation==="ship"?"출고일":"회수일";
   const date=move.moved_on;
@@ -5651,6 +5661,8 @@ function saleOrderLookup(db,api,context,openShipment){
       <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
       <label class="lookupQuery">주문번호 · 주문행 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" placeholder="수주일·요망일·출고일·회수일 예) 요망일20261226" autofocus></label>
       <button type="button" data-refresh>다시 조회</button>
+      <label>발주모아 주문번호<input name="baljuOrder" type="search" placeholder="전체 번호 일치" autocomplete="off"></label>
+      <label>원주문행<input name="baljuLine" type="search" placeholder="세트는 본품 번호" autocomplete="off"></label>
     </div>
     <p data-tip></p><p role="status"></p>
     <section aria-label="수주 목록"></section>
@@ -5660,6 +5672,7 @@ function saleOrderLookup(db,api,context,openShipment){
   const get=selector=>modal.querySelector(selector),list=get("section"),status=get("[role=status]");
   const query=get("input"),scope=get("[name=scope]"),choice=get("[data-choice]"),reload=get("[data-refresh]");
   const sort=get("[name=order]"),sortKey="erp.saleOrder.lookupOrder."+db.actor;
+  const exactOrder=get("[name=baljuOrder]"),exactLine=get("[name=baljuLine]");
   for(const [key,,label] of saleLookupFields){
     sort.add(new Option(label+" ↑",key));
     sort.add(new Option(label+" ↓","-"+key));
@@ -5693,7 +5706,7 @@ function saleOrderLookup(db,api,context,openShipment){
     "작성 중인 내용을 유지합니다. 출고 연결은 새 매출에서 거래처를 선택한 직후, 품목과 금액을 입력하기 전에 가능합니다.";
   function pending(value){
     busy=value;
-    for(const el of [query,scope,sort,prev,next,reload,...modal.querySelectorAll("section button,[data-choice] button")])
+    for(const el of [query,exactOrder,exactLine,scope,sort,prev,next,reload,...modal.querySelectorAll("section button,[data-choice] button")])
       el.disabled=value;
   }
   function clearChoice(){
@@ -5834,6 +5847,7 @@ function saleOrderLookup(db,api,context,openShipment){
   function render(focusSale=null){
     clearChoice();
     const match=ledgerMatcher(query.value);
+    const identity=saleOrderIdentityMatcher({baljuOrder:exactOrder.value,baljuLine:exactLine.value});
     if(skuId&&!scope.querySelector('[value="saleDiff"]')&&rows.some(row=>hasBill(row,reviewSale))){
       add(scope,"option","동일 수량 · 금액 차이").value="saleDiff";
       add(scope,"option","동일 수량 · 금액 일치").value="saleSame";
@@ -5841,7 +5855,7 @@ function saleOrderLookup(db,api,context,openShipment){
     const today=historyTime(data.asOf).slice(0,10);
     const shown=rows.filter(row=>{
       const {search,order,events,imported,setSale}=row;
-      if(!match(search))return false;
+      if(!identity(order)||!match(search))return false;
       switch(scope.value){
         case "ready":return events.some(e=>e.loadable);
         case "returnOpen":return events.some(e=>e.recoveryFree>0);
@@ -5944,16 +5958,18 @@ function saleOrderLookup(db,api,context,openShipment){
     }
     focusButton?.focus();
   }
-  bindSearchInput(query,()=>{page=0;render();});
-  bindLookupSteps(query,list,"button",()=>busy);
-  query.addEventListener("keydown",e=>{
-    if(e.key!=="Escape"||busy||!plainEntryKey(e))return;
-    // Native search clearing would discard both the filter and the selected shipment.
-    e.preventDefault();
-    e.stopPropagation();
-    if(picked)cancelChoice();
-    else modal.close();
-  });
+  for(const field of [query,exactOrder,exactLine]){
+    bindSearchInput(field,()=>{page=0;render();});
+    field.onfocus=()=>bindLookupSteps(field,list,"button",()=>busy);
+    field.addEventListener("keydown",e=>{
+      if(e.key!=="Escape"||busy||!plainEntryKey(e))return;
+      // Native search clearing would discard both the filter and the selected shipment.
+      e.preventDefault();
+      e.stopPropagation();
+      if(picked)cancelChoice();
+      else modal.close();
+    });
+  }
   modal.oncancel=e=>{
     if(picked&&!busy){
       e.preventDefault();
