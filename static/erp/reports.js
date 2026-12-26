@@ -234,14 +234,43 @@ export function journalStatementScope(rows,selection,party="",excludeMatched=fal
     excluded:scoped.length-selected.length,excludedGross};
 }
 
+// Offer an explicit sales-only review only for a clean mix of posted trades.
+export function journalSalesOnly(finance,checked){
+  const entries=new Map(finance.entries.map(e=>[e.id,e]));
+  let purchases=0,returns=0;
+  const selection=[];
+  for(const item of checked){
+    const row=entries.get(item.id);
+    if(item.factor!==1||row?.state!=="posted"||row.reversal_id)return null;
+    if(row.kind==="purchase")purchases++;
+    else if(row.kind==="purchase_return")returns++;
+    else if(row.kind==="sale"||row.kind==="sale_return")selection.push(item);
+    else return null;
+  }
+  return selection.length&&(purchases||returns)?{selection,purchases,returns}:null;
+}
+
 export function journalStatements(db,selection){
   if(!db.permissions.includes("erp_finance_write")||document.querySelector("dialog[open]"))return;
-  const rows=journalStatementRows(db.finance,selection);
+  const mixed=journalSalesOnly(db.finance,selection);
+  const checked=mixed?.selection??selection;
+  const rows=journalStatementRows(db.finance,checked);
   const dialog=document.createElement("dialog");
   dialog.id="journalStatements";
   dialog.className="ledgerPicker";
   dialog.setAttribute("aria-label","입출내역 거래명세서");
   add(dialog,"h2","거래명세서 출력 확인");
+  let salesOnly;
+  if(mixed&&rows.length){
+    const field=add(dialog,"label");
+    salesOnly=add(field,"input");
+    salesOnly.type="checkbox";
+    salesOnly.name="salesOnly";
+    salesOnly.onchange=draw;
+    const excluded=[mixed.purchases&&`매입 ${mixed.purchases}건`,mixed.returns&&`반출 ${mixed.returns}건`].filter(Boolean);
+    add(field,"span",excluded.join(" · ")+" 제외하고 매출·반입만 확인");
+    add(dialog,"small","입출내역의 선택은 그대로 유지됩니다.");
+  }
   const parties=new Map(rows.map(({sale})=>[sale.party_id,sale]));
   let party;
   if(parties.size>1){
@@ -269,7 +298,20 @@ export function journalStatements(db,selection){
     list.replaceChildren();
     actions.replaceChildren();
     list.scrollTop=0;
-    const scope=journalStatementScope(rows,selection,party?.value,skip?.checked);
+    if(salesOnly){
+      for(const control of [party,skip]){
+        if(!control)continue;
+        const field=control.parentElement;
+        if(!salesOnly.checked)field.remove();
+        else if(!field.parentElement)list.before(field);
+      }
+      if(!salesOnly.checked){
+        add(list,"p","매출과 반입만 거래명세서에 반영됩니다. 위 항목을 체크하면 해당 전표로 집계합니다.");
+        add(actions,"button","닫기").onclick=()=>dialog.close();
+        return;
+      }
+    }
+    const scope=journalStatementScope(rows,checked,party?.value,skip?.checked);
     if(scope.excluded){
       add(list,"p",`보관 일치 ${scope.excluded}건 제외 · 제외 금액 ${fmt(scope.excludedGross)}원 · 외부 발송 여부는 확인하지 않습니다.`);
       if(!scope.selected.length){

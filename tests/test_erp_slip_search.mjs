@@ -3122,7 +3122,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
 import {statementLookupFields} from "../static/erp/reports.js";
 import {statementLineScope,statementReturnNote,statementArchiveNote,statementChangeNote} from "../static/erp/reports.js";
 import {statementPrintScope} from "../static/erp/reports.js";
-import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements,journalSalesOnly} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
     sale:{reference,remaining:due},sheet:{subtotal,tax:0n},last:day?{saved_at:"2026-12-0"+day+"T09:00:00Z"}:null
@@ -4377,6 +4377,14 @@ import {filterRecentPrices,recentVoucherLabel} from "../static/erp/ledger.js";
   const finance={products,revisions:[first],entries:entries.map(e=>({...e,party_id:"p1"}))};
   const pick=(...ids)=>journalStatementRows(finance,ids.map(id=>({id,factor:1})));
   assert.equal(pick("s","r").length,1);
+  const mixedFinance={...finance,entries:[...finance.entries,
+    {id:"buy",state:"posted",kind:"purchase"},{id:"back",state:"posted",kind:"purchase_return"},
+    {id:"income1",state:"posted",kind:"income"}]};
+  const pickMixed=(...ids)=>journalSalesOnly(mixedFinance,ids.map(id=>({id,factor:1})));
+  assert.deepEqual(pickMixed("buy","s","back","r"),{selection:[{id:"s",factor:1},{id:"r",factor:1}],purchases:1,returns:1});
+  for(const ids of [["buy","back"],["s","r"],["buy","s","income1"],["s","buy","missing"]])
+    assert.equal(pickMixed(...ids),null);
+  assert.equal(journalSalesOnly(mixedFinance,[{id:"s",factor:1},{id:"buy",factor:-1}]),null);
   assert.equal(pick("r")[0].sheet.subtotal,800n);
   assert.equal(pick("s")[0].state,"보관 후 변경");
   const [row]=pick("r","s");
