@@ -10315,10 +10315,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
-    if(selection&&connected)$("reselectOriginal").onclick=()=>{
+    let returnSnapshot;
+    const reselect=selection&&connected?$("reselectOriginal"):null;
+    if(reselect)reselect.onclick=()=>{
       if(writing||!dialog.open||!confirm("저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?"))return;
       dialog.close();
-      if(op==="credit")chooseOriginal(selection.kind,quickDay,selection);
+      if(op==="credit"){
+        // Rebuild the picker, including draft allocations and recovery limits,
+        // from the last explicit balance refresh only after discarding edits.
+        if(returnSnapshot)prepareLedger(returnSnapshot,mode,view);
+        chooseOriginal(selection.kind,quickDay,selection);
+      }
       else chooseQuickSettlement(selection.kind,quickDay,selection);
     };
     if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
@@ -10478,6 +10485,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         reload.onclick=async()=>{
           const periodButton=form.querySelector("[data-closed-period] button");
           if(writing||reload.disabled||periodButton?.disabled)return;
+          if(reselect)reselect.disabled=true;
+          returnSnapshot=null;
           if(periodButton)periodButton.disabled=true;
           change.hidden=true;
           reload.disabled=true;
@@ -10503,15 +10512,20 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           try{
             const fresh=await api();
             if(!dialog.open||!reload.isConnected)return;
-            const entry=fresh.finance?.entries.find(e=>e.id===r.id);
             if(fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p)))
               throw Error("사용자 또는 반품 입력 권한을 확인할 수 없습니다. 다시 조회하세요.");
+            if(!Array.isArray(fresh.finance?.closedPeriods))
+              throw Error("정산 마감 기간을 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
+            if(!Array.isArray(fresh.finance?.entries)||!Array.isArray(fresh.finance.products)||
+                !Array.isArray(fresh.parties)||
+                (fresh.permissions.includes("erp_manage")&&fresh.permissions.includes("erp_view")&&!Array.isArray(fresh.stock)))
+              throw Error("원전표 목록과 마감 정보를 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
+            returnSnapshot=fresh;
+            const entry=fresh.finance.entries.find(e=>e.id===r.id);
             if(entry?.reversal_id)throw Error("취소된 원전표입니다. 다른 원전표를 선택하세요.");
             if(!entry||entry.state!=="posted"||
                 !["kind","party_id","sku_id","trade_date","quantity","price","tax","movement_id","manual_stock_id"].every(k=>entry[k]===r[k]))
               throw Error("원전표가 변경되었거나 조회되지 않습니다. 원전표를 다시 선택하세요.");
-            if(!Array.isArray(fresh.finance.closedPeriods))
-              throw Error("정산 마감 기간을 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
             if(f.manualStock){
               const product=db.finance.products.find(p=>p.id===r.sku_id);
               const selected=f.manualStock.value;
@@ -10558,6 +10572,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             if(dialog.open&&reload.isConnected){
               if(periodButton)periodButton.disabled=false;
               reload.disabled=false;
+              if(reselect)reselect.disabled=!returnSnapshot;
               $("moneySubmit").disabled=!!returnWarning;
               if(f.movement)f.movement.disabled=!!returnWarning;
               form.oninput();
