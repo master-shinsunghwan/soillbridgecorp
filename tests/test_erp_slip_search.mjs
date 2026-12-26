@@ -3991,13 +3991,20 @@ const finance={
 };
 const data=slipIndex(finance);
 {
-  const linked=party=>slipIndex({...finance,entries:[
-    {...sale,party_id:"A"},{...finance.entries[1],target_id:"s",party_id:party}
+  const linked=(party,source={})=>slipIndex({...finance,entries:[
+    {...sale,party_id:"A",...source},{...finance.entries[1],target_id:"s",party_id:party}
   ]});
   const query={ref:"TEST-01",includeReturns:true};
   assert.equal(findSlips(linked("A"),{ref:query.ref}).length,1);
   assert.equal(findSlips(linked("B"),query).length,1);
   assert.equal(findSlips(linked("A"),query).length,3);
+  const second={voucher_ref:"TEST-01",reference:"TEST-01-02"};
+  const byLine={...query,ref:second.reference};
+  assert.equal(findSlips(linked("A",second),query).length,3);
+  assert.equal(findSlips(linked("A",second),byLine).length,3);
+  assert.equal(findSlips(linked("B",second),byLine).length,1);
+  assert.equal(findSlips(linked("A",{...second,sku_id:"other"}),byLine).length,1);
+  assert.equal(findSlips(linked("A",second),{...byLine,includeReturns:false}).length,1);
   assert.deepEqual(findSlips(linked("A"),{...query,from:"2026-12-23"}).map(r=>r.amount),[2200]);
 }
 assert.equal(data.length,3);

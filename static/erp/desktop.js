@@ -820,9 +820,11 @@ export function slipIndex(finance){
     const returnSource=source&&["sale","purchase"].includes(source.kind)&&r.kind===source.kind+"_return"&&
       r.party_id&&source.party_id===r.party_id&&r.sku_id&&source.sku_id===r.sku_id?
       source.voucher_ref||source.reference:"";
+    const returnLineRef=returnSource&&source.reference!==returnSource?source.reference:"";
     const direction=line[6]?"in":line[7]?"out":"credit";
     return {...r,code:product?.code||"",product:product?.name||"",unit:product?.unit||"",
-      direction,account:line[3],type:line[2],journalNote:line[5],returnSource,amount:(r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1)*r.gross};
+      direction,account:line[3],type:line[2],journalNote:line[5],returnSource,returnLineRef,
+      amount:(r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1)*r.gross};
   });
 }
 
@@ -1042,7 +1044,8 @@ export function findSlips(index,query,specs){
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
     (!query.direction||r.direction===query.direction)&&(!query.kind||r.kind===query.kind)&&
     (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
-    (has(r.reference,query.ref)||(query.includeReturns&&has(r.returnSource,query.ref)))&&
+    (has(r.reference,query.ref)||(query.includeReturns&&
+      (has(r.returnSource,query.ref)||has(r.returnLineRef,query.ref))))&&
     has(r.account,query.account)&&has(r.memo,query.memo)&&
     (has(r.item_note,query.internalNote)||has(r.slip_note,query.internalNote))&&
     categoryMatch(r)&&
@@ -1632,7 +1635,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         const tag=voucherCategories(r).map(category=>
           `<small>${category.kind==="budget"?"예산범주":"적요범주"} · ${esc(category.name)}</small>`).join("");
         const note=(r.journalNote?`<small>비고 · ${esc(r.journalNote)}</small>`:"")+
-          (q.includeReturns&&r.returnSource?`<small data-return-source>원전표 · ${esc(r.returnSource)}</small>`:"");
+          (q.includeReturns&&r.returnSource?`<small data-return-source>원전표 · ${esc(r.returnSource)}`+
+            (r.returnLineRef?" · 품목행 "+esc(r.returnLineRef):"")+"</small>":"");
         return `<tr data-hit="${i}" tabindex="-1">`+titles.map(t=>
           `<td data-label="${t}"${noteClass(t)}>${esc(cells[t])}${t==="적요"?tag+note:""}</td>`).join("")+
           (pickerItem?`<td>${esc(r.reference)}</td></tr>`:`<td><button type="button">${esc(r.reference)}</button></td></tr>`);
