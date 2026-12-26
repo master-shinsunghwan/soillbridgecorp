@@ -3731,6 +3731,8 @@ import {filterRecentPrices} from "../static/erp/ledger.js";
   assert.deepEqual(filterRecentPrices([{...manual,balju_order:"BM-716"}],"전용팬"),[]);
   console.log("PASS recent prices match memo, applied alias and order details on the same entry");
   assert.deepEqual(recentPrices(entries.values(),scope),[sale,older]);
+  assert.deepEqual(recentPrices(entries.values(),scope,true),[entries[4],sale,older]);
+  assert.deepEqual(recentPrices(entries,{...scope,party_id:null},true),[]);
   assert.deepEqual(recentPrices(entries,{...scope,kind:"purchase"}),[entries.at(-1)]);
   assert.deepEqual(recentPrices(entries,{...scope,kind:"sale_return"}),[]);
   assert.deepEqual(recentPrices(entries,{...scope,sku_id:null}),[]);
