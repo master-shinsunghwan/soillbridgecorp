@@ -5176,10 +5176,11 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     <div class="pickerList">${scope.map(text=>"<small><strong>"+esc(text)+"</strong></small>").join("")}
     ${rows.map((r,i)=>`<div class="copyItem">${esc(r.effective_on)}　${esc(voucherNumber(r))}　${esc(caption(r))}
       ${r.voucher_ref?"<span>원본 행 번호 · "+esc(r.reference)+"</span>":""}
-      ${r.sku_id?"<span>"+esc(quickHistoryItem(r,products.get(r.sku_id)))+"</span>":""}
+      ${r.sku_id?"<span>"+esc(quickHistoryItem(r,products.get(r.sku_id)))+" · 세액 "+money(r.tax)+"원</span>":""}
+      ${r.memo?"<span>적요 · "+esc(r.memo)+"</span>":""}
       <span>${esc([r.party||r.book,r.party_code].filter(Boolean).join(" · "))}　${money(r.gross)}원</span>
       ${reasons[i]?"<b>복사 불가 · "+esc(reasons[i])+"</b>":""}</div>`).join("")}</div>
-    <small id="copyNotice">새 전표번호로 수기 초안만 저장합니다. 증빙, 결제·주문 연결, 재고 반영 여부는 복사하지 않습니다.</small>
+    <small id="copyNotice">새 전표번호로 수기 초안만 저장합니다. 적요는 유지하며 품목 비고, 전표 참고사항, 증빙, 결제·주문 연결, 재고 반영 여부는 복사하지 않습니다.</small>
     <div class="copyStatus" role="status"></div>
     <div class="buttons"><button type="button" data-close>취소</button><button class="primary" type="submit">초안 복사</button></div>
   </form>`;
@@ -5309,6 +5310,13 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       submit.remove();
       cancel.textContent="닫기";
       status.classList.add("saved");
+      // copy_slips numbers drafts in submitted source order, including mixed books.
+      items.forEach((item,index)=>{
+        const number=document.createElement("strong");
+        number.dataset.copyReference="";
+        number.textContent="복사 초안 · "+result.prefix+String(index+1).padStart(2,"0");
+        item.append(number);
+      });
       status.textContent=(result.duplicate?"이미 저장한 초안입니다.":"초안 "+rows.length+"건을 저장했습니다.")+"　"+result.prefix;
       const updated=await refresh("선택 전표 복사 · 미확정 초안 "+rows.length+"건");
       if(!updated){
