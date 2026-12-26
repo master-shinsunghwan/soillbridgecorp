@@ -4518,12 +4518,21 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     };
     // Reuse only actions enabled for this row. Batch buttons use a separate
     // checked set and must never apply to a right-clicked line by accident.
-    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayManualItems","dayCheckJournal","dayMode"]){
+    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayManualItems","dayCheckJournal","dayMode"]){
       const target=$(id);
-      if(target&&!target.disabled&&!target.hidden)add(target.textContent,()=>{
+      if(!target||target.disabled||target.hidden)continue;
+      const action=add(target.textContent,()=>{
         target.click();
         if(id==="dayMode")list.querySelector("tr.selected")?.focus({preventScroll:true});
       });
+      if(id==="dayItemHistory"){
+        action.setAttribute("aria-keyshortcuts","F8");
+        menu.onkeydown=e=>{
+          if(e.key!=="F8"||!plainTradeKey(e))return;
+          e.preventDefault();
+          action.click();
+        };
+      }
     }
     if($("dayStatement")&&statements&&row.factor===1&&!row.reversal_id&&["sale","sale_return"].includes(row.kind)){
       add(row.voucher_ref?"선택 품목 명세서":"거래명세서",()=>statements(db,[row]));
@@ -4653,8 +4662,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);
     if($("dayItemHistory"))$("dayItemHistory").onclick=()=>openItemHistory(r);
     $("dayItems").onkeydown=e=>{
-      if(e.key!=="F8"||e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||
-         e.ctrlKey||e.altKey||e.shiftKey||e.metaKey||e.target.closest("input,select,textarea,[contenteditable]"))return;
+      if(e.key!=="F8"||!plainTradeKey(e)||e.target.closest("input,select,textarea,[contenteditable]"))return;
       const id=e.target.closest("tr[data-line-id]")?.dataset.lineId;
       const line=id?voucher?.lines.find(row=>row.id===id):r;
       if(!historyItem(line))return;
@@ -4832,6 +4840,16 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   });
   list.onkeydown=e=>{
     if(!e.target.matches("[data-day]"))return;
+    if(e.key==="F8"&&plainTradeKey(e)){
+      const index=Number(e.target.dataset.day);
+      if(listRows[index]!==currentList)choose(index);
+      const historyButton=$("dayItemHistory");
+      if(historyButton){
+        e.preventDefault();
+        historyButton.click();
+      }
+      return;
+    }
     const next=journalRowStep(e,Number(e.target.dataset.day),listRows.length);
     if(next!==undefined){
       e.preventDefault();
