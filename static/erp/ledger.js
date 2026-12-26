@@ -7907,6 +7907,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(f.manualStock?.value){
       line.manualStock=f.manualStock.value;
       line.warehouse=f.manualStock.selectedOptions[0].text;
+    }else if(line.sku&&f.manualStock?.dataset.resetWarehouse===line.sku){
+      line.warehouseReset=true;
+      line.warehouse="창고 선택 해제 · 장부만";
     }
     if(payload.privateBasis)line.privateBasis=payload.privateBasis;
     if(terms.current)line.appliedTerms=terms.current;
@@ -7951,6 +7954,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       f.manualStock.value="";
       delete f.manualStock.dataset.resetWarehouse;
       form.oninput();
+      if(row.warehouseReset&&row.sku&&!stock)f.manualStock.dataset.resetWarehouse=row.sku;
       f.manualStock.value=stock;
     }
     form.oninput();
@@ -8242,7 +8246,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           ${reviewPrice(row)?`<small class="lineConflict">${esc(priceReminder(row))}</small>`:""}
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
-          <small>${esc(row.warehouse||"장부만")}</small>
+          <small${row.warehouseReset?' class="lineConflict"':""}>${esc(row.warehouse||"장부만")}</small>
           ${changedTaxBasis(row)?`<small class="lineConflict">${esc(taxReminder(row))}</small>`:""}
           <small data-review hidden></small></button>
         <div><b>${total}</b>
@@ -8319,7 +8323,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       return true;
     }
     if(!review())return false;
-    const [first,...extraItems]=lines.map(({warehouse,memoLocked,autoMemo,descriptionBasis,appliedTerms,supplyReview,taxBasis,priceBasis,...row})=>({
+    const [first,...extraItems]=lines.map(({warehouse,warehouseReset,memoLocked,autoMemo,descriptionBasis,appliedTerms,supplyReview,taxBasis,priceBasis,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
     delete data.manualStock;
