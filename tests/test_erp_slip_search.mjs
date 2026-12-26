@@ -4973,6 +4973,10 @@ import {journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTot
     "입금 3,250원　매입 3,000원　반입 50원　출금 125원　매출 125원　반출 0원　매출 차감 2,500원　매입 차감 1,700원");
   assert.equal(checkedJournalTotals([row("sale",100,-1).entry]),"매출 -100원");
   assert.equal(checkedJournalTotals([]),"");
+  const emptyMovements="입금 0원　매입 0원　반입 0원　출금 0원　매출 0원　반출 0원";
+  assert.equal(checkedJournalTotals([],true),emptyMovements);
+  assert.equal(checkedJournalTotals([row("purchase_credit",350).entry,row("sale_credit",150).entry,
+    row("sale_credit",150,-1).entry],true),emptyMovements+"　매출 차감 0원　매입 차감 350원");
   assert.equal(journalPrintFormat({layout:"compact",balanceDate:"end"}).layout,"list");
   console.log("PASS compact journal keeps returns and cash separate, reverses original totals and ignores credit carryovers");
 }

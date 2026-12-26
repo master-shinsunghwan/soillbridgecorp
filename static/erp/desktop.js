@@ -2702,22 +2702,23 @@ function journalTotalKind(kind){
   return ["receipt","purchase_refund"].includes(kind)?"income":
     ["payment","sale_refund"].includes(kind)?"expense":kind;
 }
-export function journalKindTotals(data){
-  const sums={income:0n,purchase:0n,sale_return:0n,expense:0n,sale:0n,purchase_return:0n};
-  for(const {entry:r} of data){
-    const group=journalTotalKind(r.kind);
-    if(Object.hasOwn(sums,group))sums[group]+=BigInt(r.gross)*BigInt(r.factor);
-  }
-  return sums;
-}
-
-export function checkedJournalTotals(rows){
+const journalMovements=["income","purchase","sale_return","expense","sale","purchase_return"];
+function journalAmounts(rows){
   const sums=new Map();
   for(const row of rows){
     const key=journalTotalKind(row.kind);
     sums.set(key,(sums.get(key)??0n)+BigInt(row.gross)*BigInt(row.factor));
   }
-  return ["income","purchase","sale_return","expense","sale","purchase_return","sale_credit","purchase_credit"]
+  return sums;
+}
+export function journalKindTotals(data){
+  const sums=journalAmounts(data.map(r=>r.entry));
+  return Object.fromEntries(journalMovements.map(key=>[key,sums.get(key)??0n]));
+}
+export function checkedJournalTotals(rows,showAllMovements=false){
+  const sums=journalAmounts(rows);
+  if(showAllMovements)for(const key of journalMovements)if(!sums.has(key))sums.set(key,0n);
+  return [...journalMovements,"sale_credit","purchase_credit"]
     .filter(key=>sums.has(key)).map(key=>kinds[key]+" "+fmt(sums.get(key))+"원").join("　");
 }
 
@@ -2731,8 +2732,7 @@ function compactJournalSheet(data,title,scope,total,finance,balanceDay,returns="
   }).join("");
   let totals="",balances="";
   if(total){
-    const sums=journalKindTotals(data);
-    totals=`<p class="printSum">${Object.entries(sums).map(([kind,value])=>kinds[kind]+" "+fmt(value)+"원").join("　")}</p>`;
+    totals=`<p class="printSum">${checkedJournalTotals(data.map(r=>r.entry),true)}</p>`;
   }
   if(balanceDay){
     const report=dayComparison(finance,balanceDay);
