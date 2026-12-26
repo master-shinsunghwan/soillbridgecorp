@@ -1691,6 +1691,12 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
   }
   assert.equal(slipShortcut({ctrlKey:true,key:"m"}),"due");
   assert.equal(slipShortcut({ctrlKey:true,key:"ㅡ",code:"KeyM"}),"due");
+  const reorder={ctrlKey:true,key:"Backspace",target:{closest:s=>s.includes("#manualItemList")}};
+  assert.equal(slipShortcut(reorder),"reorderManualLines");
+  for(const stop of [{keyCode:229},{isComposing:true},{defaultPrevented:true},{target:{closest:()=>null}},
+    {getModifierState:k=>k==="AltGraph"},{metaKey:true},{shiftKey:true},{altKey:true},{ctrlKey:false}]){
+    assert.equal(slipShortcut({...reorder,...stop}),undefined);
+  }
   for(const stop of [{ctrlKey:false},{shiftKey:true},{altKey:true},{isComposing:true},{metaKey:true},{defaultPrevented:true}]){
     assert.equal(slipShortcut({ctrlKey:true,key:"m",...stop}),undefined);
   }

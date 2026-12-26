@@ -6226,6 +6226,8 @@ export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
   if(directEntry&&e.key==="Escape"&&!e.ctrlKey&&!e.altKey)return e.shiftKey&&!e.repeat?"closeEntry":"keepEntry";
   if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&(e.code==="KeyM"||e.key?.toLowerCase()==="m"))return "due";
+  if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.key==="Backspace"&&
+      e.target?.closest?.("[name=sku],#manualItemList,#sortManualItems"))return "reorderManualLines";
   if((e.key==="F2"||e.key==="F5")&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)return directEntry&&emptyBook?"pickBook":"pickItem";
   if(e.key==="F8"&&directEntry&&!emptyBook&&!e.ctrlKey&&!e.altKey&&
       ["sku","qty","price","tax"].includes(e.target?.name)){
@@ -10585,18 +10587,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }else add.click();
       return;
     }
-    if(batch&&e.ctrlKey&&e.key==="Backspace"&&!e.altKey&&!e.metaKey&&!e.shiftKey&&!e.isComposing&&
-        e.target.closest("[name=sku],#manualItemList,#sortManualItems")&&!$("sortManualItems").hidden){
-      e.preventDefault();
-      if(!e.repeat&&!writing)$("sortManualItems").click();
-      return;
-    }
     const book=form.elements.book||form.elements.party;
     const pickerClose=e.key==="Escape"&&e.shiftKey&&["pickOriginal","pickSettlement"].includes(payload?.op);
     const canAppend=!!(batch&&form.elements.sku.value&&!$("bulkManualItems").hidden);
     const recent=e.key==="F8"&&e.shiftKey&&form.querySelector("#priceInfo:not([hidden]) #lookupRecentPrice");
     const action=slipShortcut(e,protectEntry||pickerClose,book&&!book.disabled&&!book.value,canAppend,!!recent);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
+    if(action==="reorderManualLines"){
+      if(!batch||$("sortManualItems").hidden)return;
+      e.preventDefault();
+      if(!e.repeat&&!writing)$("sortManualItems").click();
+      return;
+    }
     if(action==="recentPrice"){
       e.preventDefault();
       if(!writing&&!e.repeat)recent.click();
