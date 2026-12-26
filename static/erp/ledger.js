@@ -1063,6 +1063,16 @@ function settlementParts(row,entries,state,expected){
   return [...parts].filter(([,amount])=>amount>0n);
 }
 
+function draftAllocations(rows){
+  const pending=new Map();
+  for(const row of rows){
+    if(row.state!=="draft"||!row.target_id||row.reversal_id)continue;
+    const net=BigInt(row.gross)-BigInt(row.credit_amount||0);
+    pending.set(row.target_id,(pending.get(row.target_id)||0n)+net);
+  }
+  return pending;
+}
+
 export function returnDraftHint(row,entries,pending){
   if(!(pending>0n)||row.remaining==null)return "";
   const amount=BigInt(pending),free=BigInt(row.remaining)-amount;
@@ -8360,14 +8370,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     entries=new Map(db.finance.entries.map(e=>[e.id,e]));
     creditBalances=new Map();
     plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
-    pendingByTarget=new Map();
+    pendingByTarget=draftAllocations(entries.values());
     returned=returnAllocations(entries.values());
     recoveryData=null;
     for(const e of entries.values()){
-      if(e.state==="draft"&&e.target_id&&!e.reversal_id){
-        const net=BigInt(e.gross)-BigInt(e.credit_amount||0);
-        pendingByTarget.set(e.target_id,(pendingByTarget.get(e.target_id)||0n)+net);
-      }
       if(e.reversal_id||e.state!=="posted")continue;
       if(e.credit_amount)creditBalances.set(e.id,{left:e.credit_amount,pending:0});
     }
@@ -10327,7 +10333,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
-    let returnSnapshot;
+    let returnSnapshot,returnHistoryData=db;
     const reselect=selection&&connected?$("reselectOriginal"):null;
     if(reselect)reselect.onclick=()=>{
       if(writing||reselect.disabled||!dialog.open||!confirm("저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?"))return;
@@ -10501,6 +10507,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           if(noSource)noSource.hidden=true;
           if(reselect)reselect.disabled=true;
           returnSnapshot=null;
+          returnHistoryData=null;
+          if(itemHistory)itemHistory.disabled=true;
+          form.querySelector("[data-pending-allocation]")?.remove();
           if(periodButton)periodButton.disabled=true;
           change.hidden=true;
           reload.disabled=true;
@@ -10565,6 +10574,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             latestActivity=lastReturnActivity(r,fresh.finance.entries);
             returnPlans=fresh.finance.plans;
             used=returnAllocations(fresh.finance.entries).get(r.id);
+            const rows=fresh.finance.entries;
+            const pending=returnDraftHint(r,rows,draftAllocations(rows).get(r.id));
+            if(pending){
+              const hint=document.createElement("small");
+              hint.className="priceNote";
+              hint.dataset.pendingAllocation="";
+              hint.textContent="기존 초안 · "+pending;
+              (itemHistory||balanceField.parentElement).after(hint);
+            }
+            returnHistoryData=fresh;
+            if(itemHistory)itemHistory.disabled=!fresh.parties.some(p=>p.id===r.party_id)||
+              !fresh.finance.products.some(p=>p.id===r.sku_id);
             // A concurrent draft can make the previous partial quantity the final return.
             // Recheck only the restore candidate. Keep the entered tax visible for review.
             if(manualTax)manualTax=manualReturnTax(r,used,String(manualTax.quantity),String(manualTax.tax));
@@ -10833,8 +10854,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(itemHistory)itemHistory.onclick=()=>{
       if(writing||!dialog.open||itemHistory.hidden)return;
       if(op==="credit"){
-        const originalProduct=db.finance.products.find(p=>p.id===r.sku_id);
-        if(originalProduct)showVoucherHistory(db,r.party_id,r.kind,originalProduct,{fromReturn:true});
+        const originalProduct=returnHistoryData?.finance.products.find(p=>p.id===r.sku_id);
+        if(originalProduct)showVoucherHistory(returnHistoryData,r.party_id,r.kind,originalProduct,{fromReturn:true});
         return;
       }
       const sku=form.elements.sku;
