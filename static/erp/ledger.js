@@ -2,7 +2,7 @@ import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalA
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
-import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -7676,7 +7676,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
     }
     if(r.kind==="sale"&&r.state==="posted"&&!r.reversal_id)actions=btn("statement",voucher?"선택 품목 명세서":"거래명세서 보기")+actions;
-    if(r.kind==="sale_return"&&linkedStatementSale(r))actions=btn("originalStatement","원매출 명세서 보기")+actions;
+    if(r.kind==="sale_return"&&linkedStatementSale(r)){
+      if(canWrite()&&statementVoucherRows(all,r).length)
+        actions=btn("manualStatement","원매출 전표 전체 명세서 (매출일 기준)")+actions;
+      actions=btn("originalStatement","원매출 명세서 보기")+actions;
+    }
     if(r.reversal_id&&db.finance.revisions.some(v=>v.sale_id===r.id))actions+=btn("statement","보관 이력 보기");
     const register=!isCash()&&privateSlipAction(db,r,api,refresh);
     if(register)actions+='<button type="button" data-private-slip aria-haspopup="dialog">전용품목 등록</button>';
@@ -7899,6 +7903,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const download=controls.querySelector("[data-xlsx]");
     const periodStatements=singleParty&&title.trade_side!=="purchase"&&canWrite()?document.createElement("button"):null;
     const focused=selected,original=linkedStatementSale(focused);
+    const voucherButton=original&&canWrite()&&statementVoucherRows(all,focused).length?
+      document.createElement("button"):null;
     const currentStatement=original?document.createElement("button"):null;
     if(currentStatement){
       currentStatement.type="button";
@@ -7906,6 +7912,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       currentStatement.title=original.reference;
       currentStatement.onclick=()=>{preview.close();statement(db,original,api,refresh);};
       controls.append(currentStatement);
+    }
+    if(voucherButton){
+      voucherButton.type="button";
+      voucherButton.textContent=focused.kind==="sale_return"?"원매출 전표 전체 명세서 (매출일 기준)":"전표 전체 명세서";
+      voucherButton.onclick=()=>{
+        const lines=statementVoucherRows(all,focused);
+        if(!canWrite()||!lines.length)return;
+        preview.close();
+        journalStatements(db,lines);
+      };
+      controls.append(voucherButton);
     }
     if(periodStatements){
       periodStatements.type="button";
@@ -7934,6 +7951,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const data=itemReport?filtered.filter(r=>["sale","sale_return","purchase","purchase_return"].includes(r.kind)
         &&(!item||products.has(r.sku_id))):filtered;
       if(currentStatement)currentStatement.disabled=!data.includes(focused)||pending;
+      if(voucherButton)voucherButton.disabled=currentStatement.disabled;
       if(periodStatements){
         const sales=data.filter(r=>r.kind==="sale"&&r.factor===1&&!entries.get(r.id)?.reversal_id);
         periodStatements.textContent="조회 매출 명세서 "+sales.length+"건";
@@ -8671,8 +8689,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
     if(op==="manualStatement"){
-      const rows=manualPrintRows(all,selected);
-      if(canWrite()&&selected?.kind==="sale"&&rows.length)journalStatements(db,rows);
+      if(!canWrite()||!selected)return;
+      const rows=selected.kind==="sale"?manualPrintRows(all,selected):statementVoucherRows(all,selected);
+      if(rows.length)journalStatements(db,rows);
       return;
     }
     if(op==="manualPrint"){
