@@ -4011,9 +4011,11 @@ function taxScope(f,sku=f.sku.value){
 // Price and tax may have been confirmed for different rows. Resolve each
 // original scope independently, without putting internal IDs on the slip.
 export function previousScopeLabel(db,scope,compact=false){
-  const [party,kind,sku]=JSON.parse(scope);
+  const [party,kind,sku,cost]=JSON.parse(scope);
   const partner=db.parties.find(p=>p.id===party);
-  const item=db.finance.products.find(p=>p.id===sku);
+  const item=!cost&&db.finance.products.find(p=>p.id===sku);
+  if(cost&&Object.hasOwn(costs,cost))
+    return [kinds[kind],!compact&&partner?.name,partner?.code,costs[cost]].filter(Boolean).join(" · ");
   if(compact)return [kinds[kind],partner?.code,item?.code].filter(Boolean).join(" · ");
   return [kinds[kind],partner?.name,partner?.code,item?.code,item?.name].filter(Boolean).join(" · ");
 }
@@ -10742,7 +10744,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         keep.textContent="현재 단가 유지";
         keep.onclick=()=>{
           const f=form.elements;
-          if(writing||terms.priceHint.hidden||!f.party.value||f.costType.value||
+          if(writing||terms.priceHint.hidden||!f.party.value||
              f.price.disabled||f.price.readOnly||!f.price.reportValidity())return;
           // Acknowledging a manual price must not adopt a quote or confirm its tax.
           terms.priceBasis=retainedPriceBasis(null,taxScope(f),f.price.value);
@@ -11043,11 +11045,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }
         if(charge)f.qty.value="1";
         if(f.tax.value!==""&&f.price.value!=="")terms.notice.hidden=true;
-        const scopeKey=!missing&&!charge?taxScope(f):null;
-        terms.priceBasis=charge?null:retainedPriceBasis(terms.priceBasis,scopeKey,f.price.value);
+        const scopeKey=missing?null:taxScope(f);
+        terms.priceBasis=retainedPriceBasis(terms.priceBasis,scopeKey,f.price.value);
         const review=scopeKey&&terms.priceBasis&&terms.priceBasis.scope!==scopeKey;
         terms.priceHint.hidden=!review;
-        const message=review?`거래처, 거래 구분 또는 품목이 바뀌었습니다. 이전에 입력한 단가와 세액을 확인하세요. 이전 단가 기준 · ${previousScopeLabel(db,terms.priceBasis.scope)}`:"";
+        const message=review?`거래처, 거래 구분, 거래 항목 또는 품목이 바뀌었습니다. 이전에 입력한 단가와 세액을 확인하세요. 이전 단가 기준 · ${previousScopeLabel(db,terms.priceBasis.scope)}`:"";
         if(terms.priceMessage.textContent!==message)terms.priceMessage.textContent=message;
         if(calculate){
           calculate.hidden=charge;

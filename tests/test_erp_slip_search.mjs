@@ -4957,5 +4957,7 @@ import {previousScopeLabel} from "../static/erp/ledger.js";
   assert.equal(previousScopeLabel(db,purchase,true),"매입 · P1 · PAN");
   assert.equal(previousScopeLabel(db,JSON.stringify(["s","sale","b",""]),true),"매출 · S1 · LID");
   assert.equal(previousScopeLabel(db,JSON.stringify(["p","purchase","",""]),true),"매입 · P1");
+  assert.equal(previousScopeLabel(db,JSON.stringify(["p","purchase","","shipping"])),"매입 · 동명 · P1 · 배송비");
+  assert.equal(previousScopeLabel(db,JSON.stringify(["s","sale","b","fee"]),true),"매출 · S1 · 수수료");
   console.log("PASS voucher review identifies the previous side and codes without internal IDs");
 }
