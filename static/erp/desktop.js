@@ -2647,7 +2647,7 @@ export function statementVoucherRows(source,row){
   return sale.kind==="sale"&&sale.voucher_ref?manualPrintRows(source,sale):[];
 }
 
-function journalItemsSheet(data,title,scope,total,manual=false){
+function journalItemsSheet(data,title,scope,total,manual=false,returns=""){
   const headers=["날짜","거래처","구분","전표번호","품목","순수량","단가","공급가액","세액","합계"];
   const body=data.map(({entry:r,sku,line,label,detail:d})=>{
     const cells=[line[0],label,line[2],r.voucher_ref||r.reference,sku.code+" · "+sku.name,
@@ -2659,7 +2659,7 @@ function journalItemsSheet(data,title,scope,total,manual=false){
   const sum=(label,b)=>!total||!b.count?"":`<p class="printSum">${label} ${b.count}건　공급가액 ${fmt(b.net)}원　세액 ${fmt(b.tax)}원　합계 ${fmt(b.gross)}원</p>`;
   return `<section><h2>${title}</h2><p>${scope}　${data.length}건 · 원</p>
     <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
-    ${sum("순매입",purchases)}${sum("순매출",sales)}
+    ${sum("순매입",purchases)}${sum("순매출",sales)}${returns}
     <small>${manual?"함께 입력한 원거래 기준입니다. 반품·결제는 별도 전표입니다.":
       "반입과 반출은 차감하고 취소는 원거래와 반대로 계산합니다. 결제 전표는 제외합니다."}</small></section>`;
 }
@@ -2676,7 +2676,7 @@ export function journalKindTotals(data){
   return sums;
 }
 
-function compactJournalSheet(data,title,scope,total,finance,balanceDay){
+function compactJournalSheet(data,title,scope,total,finance,balanceDay,returns=""){
   const headers=["거래일자","장부명","구분","전표번호","적요/품목명","입금·매입액","출금·매출액","장부 차감액"];
   const rows=data.map(({entry:r,line,sku,label})=>{
     const memo=[...new Set([r.memo,sku?.name].filter(Boolean))].join(" · ");
@@ -2698,7 +2698,7 @@ function compactJournalSheet(data,title,scope,total,finance,balanceDay){
   return `<section class="journalCompact"><h2>${title} · 간단히</h2>
     <p>${scope}　${data.length}건 · 원</p>
     <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${rows}</table></div>
-    ${totals}<small>반입·반출은 각각 매출·매입의 차감액입니다. 취소는 해당 구분에서 빼고, 이월 차감은 입출금에 포함하지 않습니다.</small>
+    ${totals}${returns}<small>반입·반출은 각각 매출·매입의 차감액입니다. 취소는 해당 구분에서 빼고, 이월 차감은 입출금에 포함하지 않습니다.</small>
     ${balances}</section>`;
 }
 
@@ -2857,14 +2857,17 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       sheets.innerHTML='<p role="status">'+(q.scope==="selected"&&!selected?"선택된 전표가 없습니다.":"구분에 맞는 전표가 없습니다.")+"</p>";
       return;
     }
+    const returnTotals=part=>q.total&&!cash&&!manual?
+      journalReturnSummary(part.map(row=>row.entry),products)
+        .map(text=>`<p class="printSum" data-print-return>장부 반영 · ${esc(text)}</p>`).join(""):"";
     if(items||compact){
       const scope=`${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}${custom?" · 수동순서":""}${condition}`;
-      if(items)sheets.innerHTML=journalItemsSheet(data,itemTitle,scope,q.total,manual);
+      if(items)sheets.innerHTML=journalItemsSheet(data,itemTitle,scope,q.total,manual,returnTotals(data));
       else{
         const balance=f.balanceDate.value;
         const note=q.kind?" · "+esc(f.kind.selectedOptions[0].text):"";
         sheets.innerHTML=compactJournalSheet(data,compactTitle,scope+note+voucherNote,q.total,db.finance,
-          balance==="start"?from:balance==="end"?to:null);
+          balance==="start"?from:balance==="end"?to:null,returnTotals(data));
       }
       return;
     }
@@ -2885,6 +2888,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
         <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${part.length}건 · 원${custom?" · 수동순서":""}${voucherNote}${condition}</p>
         <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
         ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${fmt(plus)}원　${cash?"출금":"출고출금"} ${fmt(minus)}원${cash?"　증감 "+fmt(plus-minus)+"원":""}</p>`:""}
+        ${returnTotals(part)}
         <small>${cash?"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
     }
     sheets.innerHTML=q.layout==="single"?data.map(r=>sheet([r])).join(""):sheet(data);
