@@ -9568,6 +9568,30 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     hint.hidden=!warning;
     if(hint.textContent!==warning)hint.textContent=warning;
+    let apply=hint.nextElementSibling;
+    if(!apply?.matches("[data-cash-date-apply]"))apply=null;
+    const canApply=validity.rangeUnderflow&&!f.date.disabled&&!f.date.readOnly&&
+      tradeWeekday(min)&&min<=kstDate()&&(!f.date.max||min<=f.date.max);
+    if(!canApply){
+      apply?.remove();
+      return;
+    }
+    if(!apply){
+      apply=document.createElement("button");
+      apply.type="button";
+      apply.dataset.cashDateApply="";
+      apply.setAttribute("aria-describedby",hint.id);
+      hint.after(apply);
+    }
+    apply.textContent=min+" 적용";
+    apply.setAttribute("aria-label","실제 거래일이 "+min+"인 경우에만 "+min+" 적용");
+    apply.title="실제 거래일이 "+min+"인 경우에만 변경하세요.";
+    apply.onclick=()=>{
+      if(writing||!apply.isConnected||f.date.min!==min||!f.date.validity.rangeUnderflow)return;
+      f.date.value=min;
+      f.date.dispatchEvent(new Event("input",{bubbles:true}));
+      f.date.focus();
+    };
   }
   function openVoucherSettlement(r=selected,immediate=false){
     const single=plannedTrade(r);
