@@ -8761,7 +8761,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const party=view.scope&&db.parties.find(p=>p.id===view.scope);
     return party?"선택 원장 · "+partyLabel(party):"";
   }
-  function chooseQuickSettlement(kind,day){
+  function chooseQuickSettlement(kind,day,restore){
     const paying=kind==="payment",name=paying?"출금 · 지급":"입금 · 수금";
     const rows=quickSettlementRows(db.finance.entries,kind,day,view.scope);
     if(!books.length||!rows.length){
@@ -8807,13 +8807,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           info.append(hint);
         }
       }
-    });
+    },undefined,undefined,restore);
   }
   function matchesReturnSource(r,kind){
     return r&&r.kind+"_return"===kind&&hasRoom(r)&&(!r.movement_id||db.fulfilment)&&
       (!view.scope||view.scope===r.party_id);
   }
-  function chooseOriginal(kind,quickDay){
+  function chooseOriginal(kind,quickDay,restore){
     const originals=db.finance.entries.filter(r=>matchesReturnSource(r,kind));
     const lack="출고에 연결된 매출은 미배정 회수 잔량이 있어야 반입할 수 있습니다.";
     if(!originals.some(eligible)){
@@ -8887,9 +8887,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           info.append(hint);
         }
       }
-    },selected?.id,returns);
+    },selected?.id,returns,restore);
   }
-  function showOriginals(request,title,update,initialId,returns){
+  function originalSelection(){
+    const {lookup,originalOrder,original}=form.elements;
+    return {kind:payload.kind,query:lookup.value,order:originalOrder.value,id:original.value};
+  }
+  function showOriginals(request,title,update,initialId,returns,restore){
     payload=request;
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
@@ -8977,12 +8981,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     };
     f.originalOrder.oninput=refreshOriginal;
     f.original.oninput=refreshOriginal;
-    render(initialId);
+    if(restore){
+      f.lookup.value=restore.query;
+      f.originalOrder.value=restore.order;
+    }
+    render(restore?.id??initialId);
     $("moneySubmit").textContent="다음";
     bindDraftControls(false);
     $("moneyError").textContent="";
     dialog.showModal();
-    if(view.journalEntry||request.op==="pickSettlement")f.lookup.focus();
+    if(restore||view.journalEntry||request.op==="pickSettlement")f.lookup.focus();
   }
 
   function carryTargetLabel(row){
@@ -9455,7 +9463,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function open(op,shipment,source,favorite=null,recoveryId=null) {
     return openForm(op,{shipment,source,favorite,recoveryId});
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,recoveryId,fromMoves,quickDay,fastEntry,statementCopy=false,previousDraft,continuedAuto}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,selection,recoveryId,fromMoves,quickDay,fastEntry,statementCopy=false,previousDraft,continuedAuto}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -9639,6 +9647,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           recoveryOptions(recoveries[0].action_id)+'</select></label>';
         html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 <span data-original-balance>${money(r.remaining)}원</span></p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
+        if(selection)html+='<button type="button" id="reselectOriginal">원전표 다시 선택</button>';
         if(currentSpecs.has(r.sku_id))html+=`<p class="priceNote" data-current-spec>${esc(currentSpecs.get(r.sku_id))}</p>`;
         html+=originalNotes(r);
         if(op==="credit"){
@@ -9812,6 +9821,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
+    if(selection&&connected)$("reselectOriginal").onclick=()=>{
+      if(writing||!dialog.open||!confirm("저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?"))return;
+      dialog.close();
+      if(op==="credit")chooseOriginal(selection.kind,quickDay,selection);
+      else chooseQuickSettlement(selection.kind,quickDay,selection);
+    };
     if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
     if(regular)form.elements.date.dataset.manualDay="";
     if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
@@ -11229,8 +11244,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const original=quickSettlementRows(db.finance.entries,kind,quickDay,view.scope)
         .find(r=>r.id===form.elements.original.value);
       if(!original){$("moneyError").textContent="미결 원전표를 다시 선택하세요.";return;}
+      const selection=originalSelection();
       dialog.close();
-      openForm("settle",{original,quickDay});
+      openForm("settle",{original,quickDay,selection});
       return;
     }
     if(payload.op==="pickOriginal"){
@@ -11240,10 +11256,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         form.elements.original.focus();
         return;
       }
-      const quickDay=payload.quickDay;
+      const quickDay=payload.quickDay,selection=originalSelection();
       dialog.close();
       // Keep the ledger's party and date filters until the draft actually saves.
-      openForm("credit",{original,quickDay});
+      openForm("credit",{original,quickDay,selection});
       return;
     }
     const data={...payload,...Object.fromEntries(new FormData(form))};
