@@ -6946,6 +6946,22 @@ export function returnWarehouseHint(original,warehouse,selected){
   return "원전표 창고 "+warehouse+(selected&&selected!==original.manual_stock_id?" · 원전표와 다른 창고를 선택했습니다.":"");
 }
 
+export function returnStockDecision(original,row,op,stocks){
+  if(!returnSourceLabel(original,row)||original.sku_id!==row.sku_id||
+      [original,row].some(e=>e.balju_line||e.balju_link||e.movement_id))return "";
+  const origin=returnWarehouseHint(original,stocks.find(s=>s.id===original.manual_stock_id)?.warehouse);
+  const selected=stocks.find(s=>s.id===row.manual_stock_id)?.warehouse;
+  if(op==="discard"){
+    const target=row.manual_stock_id?"반품 창고 "+(selected||"지정됨"):"장부만";
+    return [origin,target,"초안 폐기 시 재고 변동 없음"].filter(Boolean).join(" · ");
+  }
+  if(!["post","reverse"].includes(op))return "";
+  if(!row.manual_stock_id&&origin)return origin+" · 이번 반품은 장부만 처리하므로 창고 재고는 바뀌지 않습니다.";
+  if(row.manual_stock_id&&!original.manual_stock_id)
+    return "원전표는 장부만 처리했습니다. 이번 반품의 재고 "+(op==="reverse"?"취소":"반영")+" 수량을 확인하세요.";
+  return "";
+}
+
 export function manualWarehouseHint(stocks,selected,shortage){
   if(stocks.length<2||selected&&!shortage)return "";
   const others=stocks.filter(s=>s.id!==selected);
@@ -10040,6 +10056,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(label){
           const preview=returnReleasePreview(original,r,op,db.finance.entries,db.fulfilment);
           if(preview)html+='<p class="priceNote" data-return-release>'+esc(preview)+'</p>';
+          const stockHint=canMove()&&returnStockDecision(original,r,op,db.stock);
+          if(stockHint)html+='<p class="priceNote" data-return-stock-decision>'+esc(stockHint)+'</p>';
         }
       }
       if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+

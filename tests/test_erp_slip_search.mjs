@@ -3193,7 +3193,17 @@ import {entryDateWarning} from "../static/erp/ledger.js";
   assert.equal(entryDateWarning({},max),"");
   console.log("PASS missing and future trade dates retain context-specific lower limits");
 }
-import {manualWarehouseHint,returnWarehouseHint} from "../static/erp/ledger.js";
+import {manualWarehouseHint,returnWarehouseHint,returnStockDecision} from "../static/erp/ledger.js";
+{
+  const o={id:"o",kind:"sale",reference:"S",party_id:"A",sku_id:"P",manual_stock_id:"w"};
+  const r={target_id:"o",kind:"sale_return",party_id:"A",sku_id:"P"};
+  const stocks=[{id:"w",warehouse:"본창고"}];
+  assert.match(returnStockDecision(o,r,"post",stocks),/본창고.*장부만/);
+  assert.match(returnStockDecision(o,{...r,manual_stock_id:"w"},"discard",stocks),/폐기 시 재고 변동 없음/);
+  assert.match(returnStockDecision({...o,manual_stock_id:null},{...r,manual_stock_id:"w"},"reverse",stocks),/재고 취소/);
+  for(const key of ["balju_line","balju_link","movement_id"])
+    assert.equal(returnStockDecision({...o,[key]:"linked"},r,"discard",stocks),"");
+}
 {
   const sale={manual_stock_id:"w1"};
   assert.equal(returnWarehouseHint(sale,"본창고",""),"원전표 창고 본창고");
