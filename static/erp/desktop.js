@@ -1356,7 +1356,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):
     code&&!moves?all.filter(isItemSlip):all;
   const party=pickerItem&&view.fromVoucher&&["sale","purchase"].includes(view.side)&&view.voucherParty;
-  const linkedSearch=(tabbed||view.fromLedger)&&index.some(r=>r.balju_order||r.balju_line||r.returnIdentity);
+  const productHistory=itemHistory&&!pickerItem;
+  const linkedSearch=(tabbed||view.fromLedger||productHistory)&&
+    index.some(r=>r.balju_order||r.balju_line||r.returnIdentity);
   modal.id="slipSearch";
   modal.setAttribute("aria-labelledby","slipTitle");
   const field=(name,title,type="search",attr="")=>`<label>${title}<input name="${name}" type="${type}" ${attr}></label>`;
@@ -1455,7 +1457,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const fields=form.elements;
   const firstField=(code||moves)&&!pickerItem?fields.code:fields.ref;
   firstField.autofocus=true;
-  if(itemHistory&&!pickerItem)fields.code.addEventListener("keydown",e=>{
+  if(productHistory)fields.code.addEventListener("keydown",e=>{
     // Escape should return to the product, not erase its prefilled filter.
     if(e.key!=="Escape"||!plainTradeKey(e)||fields.code.value!==code)return;
     e.preventDefault();
@@ -1472,7 +1474,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   };
   const orderKey="erp.slipSearch.historyOrder."+db.actor;
   // The nested picker has no direction-save checkbox. Never silently narrow its rows.
-  const historyFilters=itemHistory&&!pickerItem;
+  const historyFilters=productHistory;
   if(historyFilters){
     const units=new Set(index.map(row=>row.unit).filter(Boolean));
     for(const unit of [...units].sort((a,b)=>a.localeCompare(b,"ko"))){
