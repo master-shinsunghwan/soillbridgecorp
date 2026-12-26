@@ -3801,6 +3801,15 @@ function taxScope(f,sku=f.sku.value){
   return JSON.stringify([f.party.value,f.kind.value,sku,f.costType.value]);
 }
 
+// Price and tax may have been confirmed for different rows. Resolve each
+// original scope independently, without putting internal IDs on the slip.
+function previousScopeLabel(db,scope){
+  const [party,kind,sku]=JSON.parse(scope);
+  const partner=db.parties.find(p=>p.id===party);
+  const item=db.finance.products.find(p=>p.id===sku);
+  return [kinds[kind],partner?.name,partner?.code,item?.code,item?.name].filter(Boolean).join(" · ");
+}
+
 // An explicit VAT amount may precede the item or price. Do not infer a
 // confirmed basis from fields completed later, or from untouched defaults.
 export function enteredTaxBasis(f){
@@ -10451,7 +10460,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         terms.priceBasis=charge?null:retainedPriceBasis(terms.priceBasis,scopeKey,f.price.value);
         const review=scopeKey&&terms.priceBasis&&terms.priceBasis.scope!==scopeKey;
         terms.priceHint.hidden=!review;
-        const message=review?"거래처, 거래 구분 또는 품목이 바뀌었습니다. 이전에 입력한 단가와 세액을 확인하세요.":"";
+        const message=review?`거래처, 거래 구분 또는 품목이 바뀌었습니다. 이전에 입력한 단가와 세액을 확인하세요. 이전 단가 기준 · ${previousScopeLabel(db,terms.priceBasis.scope)}`:"";
         if(terms.priceMessage.textContent!==message)terms.priceMessage.textContent=message;
         if(calculate){
           calculate.hidden=charge;
@@ -10822,7 +10831,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         terms.reviewTax.hidden=!changed||calculate.hidden||calculate.disabled;
         const reviewLabel=!f.price.value||/^0+$/.test(f.price.value)?"합계로 입력":"세액 다시 계산";
         if(terms.reviewTax.textContent!==reviewLabel)terms.reviewTax.textContent=reviewLabel;
-        if(terms.taxMessage.textContent!==warning)terms.taxMessage.textContent=warning;
+        const taxMessage=changed&&terms.taxBasis.scopeChanged?
+          warning+" 이전 세액 기준 · "+previousScopeLabel(db,basis.scope):warning;
+        if(terms.taxMessage.textContent!==taxMessage)terms.taxMessage.textContent=taxMessage;
       }
       batch?.update();
       if(repeatTrade&&batch){
