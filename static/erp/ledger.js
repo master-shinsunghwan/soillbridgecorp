@@ -11079,7 +11079,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           qtyLabel.textContent=unit?"수량 ("+unit+")":"수량";
         }
       }
-      if(allowStock&&!stockData){
+      const chargeType=!connected&&form.elements.costType?.value;
+      if(allowStock&&chargeType){
+        const key=form.elements.manualStock,hint=$("stockHint");
+        if(previousStock)key.dataset.chargeReset="1";
+        if(key.dataset.sku!==""||!key.disabled||key.value){
+          key.replaceChildren(new Option("장부만 · 재고 미반영",""));
+          key.dataset.sku="";
+          delete key.dataset.resetWarehouse;
+          key.disabled=true;
+        }
+        key.title="";
+        hint.removeAttribute("data-shortage");
+        const reset=key.dataset.chargeReset?"이전 창고 선택을 해제했습니다. ":"";
+        const text=reset+costs[chargeType]+" 항목은 장부에만 반영하며 확정해도 재고가 바뀌지 않습니다.";
+        if(hint.textContent!==text)hint.textContent=text;
+      }else if(allowStock&&!stockData){
         $("stockHint").textContent="재고를 확인할 때까지 창고 선택과 반품 저장이 중단됩니다.";
         $("stockHint").removeAttribute("data-shortage");
       }else if(allowStock){
@@ -11095,6 +11110,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           (kits.length>3?" 외 "+(kits.length-3)+"곳":"")+"에서는 장부만 선택하세요. "+
           (connected?"반품 재고는 구성품별로 별도 처리하세요.":"재고는 구성품별로 별도 처리하세요."):"";
         const key=f.manualStock;
+        delete key.dataset.chargeReset;
         if(key.dataset.sku!==sku){
           if(!connected&&previousStock&&sku)key.dataset.resetWarehouse=sku;
           else delete key.dataset.resetWarehouse;
