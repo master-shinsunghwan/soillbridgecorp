@@ -10504,10 +10504,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           use.type="button";use.textContent="이전 단가 적용";
           use.onclick=()=>{
             const f=form.elements;
-            if(f.costType&&f.price.value!==String(basis.price))f.tax.value="";
+            const reviewTax=f.costType&&f.price.value!==String(basis.price);
+            if(reviewTax)f.tax.value="";
             f.price.value=basis.price;
-            rememberTerms(false);
+            // Track the chosen receipt without implying its quantity or VAT was applied.
+            rememberTerms(false,null,basis.id);
             form.oninput();
+            if(reviewTax)f.tax.focus();
           };
           info.append(use);
           if(!source&&!shipment&&!form.elements.qty.readOnly){
