@@ -7389,6 +7389,12 @@ const manualOrderColumns={code:"품목번호",name:"품목명",unit:"단위",qty
 
 // Keep the original line object. Two rows can have the same SKU in different
 // warehouses, or even be unfinished when the operator changes their order.
+// Compare once per voucher without changing any line or inferring a tax status.
+export function voucherTaxComparison(supply,tax){
+  const truncate=supply/10n,round=(supply+5n)/10n;
+  return {truncate,round,vsTruncate:tax-truncate,vsRound:tax-round};
+}
+
 export function manualOrderRows(lines,catalog,taxFreeItems=new Set()){
   const number=(raw,zero=false)=>/^\d{1,12}$/.test(raw)&&(zero||Number(raw)>0)?BigInt(raw):null;
   return lines.map(line=>{
@@ -8130,6 +8136,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const stockReviews=manualStockWarnings(lines,f.kind.value,stockById).map(i=>
       `<button type="button" data-review-stock-line="${i}" aria-label="${i+1}번째 품목 재고 확인">${i+1}번</button>`);
     const issue=voucherConflict(lines,single.checked&&!missing,f.kind.value,stockById);
+    const compareTax=single.checked&&!missing&&!issue&&complete.length>exemptCount;
+    const base=supply-exemptSupply,entered=tax-exemptTax;
+    const comparison=voucherTaxComparison(base,entered);
+    const delta=n=>(n>0n?"+":n<0n?"−":"")+money(n<0n?-n:n)+"원";
+    const expanded=list.querySelector("[data-voucher-tax]")?.open;
     const duplicateLinks=issue?.first==null?"":[issue.first,issue.index].map(i=>
       `<button type="button" data-duplicate-line="${i}">${i+1}번 수정</button>`).join(" ");
     list.innerHTML=items+`<div class="manualSum" role="status">
@@ -8144,6 +8155,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         품목대장 면세 표시 ${exemptCount}건 · 공급가 ${money(exemptSupply)}원 · 세액 ${money(exemptTax)}원<br>
         그 외 ${complete.length-exemptCount}건 · 공급가 ${money(supply-exemptSupply)}원 · 세액 ${money(tax-exemptTax)}원
       </div>`:""}
+      ${compareTax?`<details class="manualQuantities" data-voucher-tax ${expanded?"open":""}>
+        <summary>합산 세액 비교 · 10% 가정</summary>
+        품목대장 면세 표시 제외 ${complete.length-exemptCount}건 · 공급가 ${money(base)}원 · 입력 세액 ${money(entered)}원<br>
+        원 미만 버림 ${money(comparison.truncate)}원 · 차이 ${delta(comparison.vsTruncate)}<br>
+        원 단위 반올림 ${money(comparison.round)}원 · 차이 ${delta(comparison.vsRound)}<br>
+        차이 = 입력 세액 − 합산 기준액. 품목별 계산과 다를 수 있으며 입력값은 유지됩니다.
+      </details>`:""}
       <span data-line-total>공급가 ${money(supply)}원 · 세액 ${money(tax)}원</span>
       <strong>합계 ${money(supply+tax)}원</strong>
       ${issue?`<small class="lineConflict">${esc(issue.message)} ${duplicateLinks}</small>`:""}</div>

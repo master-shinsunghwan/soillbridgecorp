@@ -302,6 +302,12 @@ import {plannedTrade,selectedReturn,tradeTarget} from "../static/erp/desktop.js"
   assert.equal(selectedReturn([],sale,{lines:[sale,{...sibling,movement_id:"ship"}]}),undefined);
   console.log("PASS selected return for a posted trade rejects linked, exhausted, incomplete or reversed sources");
 }
+import {voucherTaxComparison} from "../static/erp/ledger.js";
+{
+  assert.deepEqual(voucherTaxComparison(1005n,100n),{truncate:100n,round:101n,vsTruncate:0n,vsRound:-1n});
+  assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
+  assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
+}
 import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts} from "../static/erp/ledger.js";
 {
   const catalog=new Map([["p",{unit:" 개 "}],["q",{unit:"묶음"}]]);
