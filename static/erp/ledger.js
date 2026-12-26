@@ -7744,7 +7744,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(protectEntry&&field.name==="book"&&!payload?.quickEntry&&["income","expense"].includes(form.elements.kind?.value))
       field.title+=(field.title?" · ":"")+"장부 선택 후 Enter로 금액 입력";
     button.setAttribute("aria-label",button.title);
-    field.setAttribute("aria-keyshortcuts","F12 Control+Z");
+    const backToKind=typed&&protectEntry&&!payload?.quickEntry&&
+      (field.name==="party"||field.name==="book")&&form.elements.kind?.options.length>1;
+    if(backToKind)field.title+=" · Esc로 거래 구분 이동";
+    field.setAttribute("aria-keyshortcuts",backToKind?"F12 Control+Z Escape":"F12 Control+Z");
     const label=field.closest("label");
     label.before(wrapper);
     wrapper.append(label,button);
@@ -7781,6 +7784,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     };
     button.onclick=()=>lookup();
     field.onkeydown=e=>{
+      if(backToKind&&e.key==="Escape"&&plainEntryKey(e)&&!writing&&!form.elements.kind.disabled){
+        e.preventDefault();
+        form.elements.kind.focus();
+        return;
+      }
       const action=bookLookupKey(e,{empty:!field.value,prompt,asked,payment:cash&&form.elements.paymentMethod,typed});
       if(!action)return;
       e.preventDefault();
