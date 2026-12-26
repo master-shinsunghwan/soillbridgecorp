@@ -3990,6 +3990,16 @@ const finance={
     {id:"s",factor:1,effective_on:"2026-12-21"}]
 };
 const data=slipIndex(finance);
+{
+  const linked=party=>slipIndex({...finance,entries:[
+    {...sale,party_id:"A"},{...finance.entries[1],target_id:"s",party_id:party}
+  ]});
+  const query={ref:"TEST-01",includeReturns:true};
+  assert.equal(findSlips(linked("A"),{ref:query.ref}).length,1);
+  assert.equal(findSlips(linked("B"),query).length,1);
+  assert.equal(findSlips(linked("A"),query).length,3);
+  assert.deepEqual(findSlips(linked("A"),{...query,from:"2026-12-23"}).map(r=>r.amount),[2200]);
+}
 assert.equal(data.length,3);
 assert.equal(findSlips(data,{ref:"test",amount:"11,000",book:"S-01",memo:"주문",product:"팬",code:"a-01",account:"매출"})[0].id,"s");
 assert.equal(findSlips(data,{code:"A-0"}).length,0);
