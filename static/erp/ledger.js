@@ -10071,6 +10071,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(currentSpecs.has(r.sku_id))html+=`<p class="priceNote" data-current-spec>${esc(currentSpecs.get(r.sku_id))}</p>`;
         html+=originalNotes(r);
         if(op==="credit"){
+          if(products.has(r.sku_id))html+='<button type="button" id="voucherItemHistory" aria-haspopup="dialog" aria-keyshortcuts="F8" title="수량·세액 칸에서 F8로 조회">품목 거래내역 (F8)</button>';
           const pending=returnDraftHint(r,entries.values(),pendingByTarget.get(r.id));
           if(pending)html+=`<small class="priceNote" data-pending-allocation>기존 초안 · ${esc(pending)}</small>`;
         }
@@ -10736,8 +10737,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const findItem=$("findItem");
     const itemHistory=$("voucherItemHistory");
     if(itemHistory)itemHistory.onclick=()=>{
+      if(writing||!dialog.open||itemHistory.hidden)return;
+      if(op==="credit"){
+        const originalProduct=db.finance.products.find(p=>p.id===r.sku_id);
+        if(originalProduct)showVoucherHistory(db,r.party_id,r.kind,originalProduct);
+        return;
+      }
       const sku=form.elements.sku;
-      if(writing||!dialog.open||itemHistory.hidden||sku.disabled||!sku.value)return;
+      if(sku.disabled||!sku.value)return;
       const product=db.finance.products.find(p=>p.id===sku.value);
       if(product)showVoucherHistory(db,form.elements.party.value,form.elements.kind.value,product);
     };
