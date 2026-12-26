@@ -6850,6 +6850,17 @@ export function discardedPreview(db,api){
   form.requestSubmit();
 }
 
+export function settlementPlanReview(row,trade){
+  const expected=row.kind==="receipt"?"sale":row.kind==="payment"?"purchase":null;
+  const plan=trade?.payment_plan;
+  if(!expected||!plan||trade.kind!==expected||!row.party_id||row.party_id!==trade.party_id||
+     !row.target_id||row.target_id!==trade.id)return "";
+  const method=Object.hasOwn(paymentNames,row.payment_method)&&Object.hasOwn(paymentNames,plan.method)?
+    (row.payment_method===plan.method?"방법 일치":"방법 다름"):"방법 비교 불가";
+  const book=plan.book&&row.book_id?(plan.book===row.book_id?"장부 일치":"장부 다름"):"장부 비교 불가";
+  return method+" · "+book;
+}
+
 export function partyLedgerLookup(query,parties){
   const terms=[],checks=[];
   let sides;
@@ -8913,10 +8924,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     area.querySelectorAll("[data-record]").forEach(el=>el.classList.toggle(el.tagName==="TR"?"selected":"active",Number(el.dataset.record)===index));
     const r=selected;
     const product=db.finance.products.find(p=>p.id===r.sku_id);
+    const originalTrade=entries.get(r.target_id);
+    const review=settlementPlanReview(r,originalTrade);
     const lines=[
       ["통장 거래번호",r.bank_ref],
       ["입력 시 결제 예정",planLabel(r)],
-      ["결제방법",paymentNames[r.payment_method]],
+      ["결제방법",paymentNames[r.payment_method]||(["receipt","payment"].includes(r.kind)?"미기록":"")],
+      ["원전표 결제 예정",review&&planLabel(originalTrade)],
+      ["결제 예정 대조",review],
       ["일괄 수금",r.receipt_group&&db.finance.entries.filter(e=>e.receipt_group===r.receipt_group)
         .map(e=>e.target+" "+money(e.gross)+"원").join(" · ")],
       ["주문행",db.fulfilment?.find(m=>m.action_id===r.movement_id)?.line_ref],
