@@ -7901,7 +7901,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     sums.onchange=draw;
     controls.insertBefore(sums,close.parentElement);
     const download=controls.querySelector("[data-xlsx]");
-    const periodStatements=singleParty&&title.trade_side!=="purchase"&&canWrite()?document.createElement("button"):null;
+    const periodStatements=canWrite()&&(!title||singleParty&&title.trade_side!=="purchase")?document.createElement("button"):null;
     const focused=selected,original=linkedStatementSale(focused);
     const voucherButton=original&&canWrite()&&statementVoucherRows(all,focused).length?
       document.createElement("button"):null;
@@ -7927,7 +7927,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(periodStatements){
       periodStatements.type="button";
       periodStatements.dataset.ledgerStatements="";
-      controls.append(periodStatements);
     }
     const progress=document.createElement("small");
     progress.setAttribute("role","status");
@@ -7953,17 +7952,23 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(currentStatement)currentStatement.disabled=!data.includes(focused)||pending;
       if(voucherButton)voucherButton.disabled=currentStatement.disabled;
       if(periodStatements){
-        const sales=data.filter(r=>r.kind==="sale"&&r.factor===1&&!entries.get(r.id)?.reversal_id);
+        // A category may leave just one seller visible even when several remain checked.
+        const scope=title?.id||(parties?.selected.size===1?[...parties.selected][0]:null);
+        const seller=scope&&db.parties.find(p=>p.id===scope&&p.trade_side!=="purchase");
+        const sales=seller?data.filter(r=>r.kind==="sale"&&r.factor===1&&r.party_id===scope&&!entries.get(r.id)?.reversal_id):[];
+        if(!seller)periodStatements.remove();
+        else if(!periodStatements.parentElement)controls.insertBefore(periodStatements,progress);
         periodStatements.textContent="조회 매출 명세서 "+sales.length+"건";
         periodStatements.disabled=!sales.length||pending;
         periodStatements.onclick=()=>{
+          if(!canWrite()||!seller||pending||!sales.length)return;
           const selected=journalStatementRows(db.finance,sales);
-          if(!selected.length||selected.some(r=>r.sale.party_id!==title.id)){
+          if(!selected.length||selected.some(r=>r.sale.party_id!==scope)){
             progress.textContent="조회한 매출과 거래처를 다시 확인하세요.";
             return;
           }
           preview.close();
-          statementRegister(db,view,api,refresh,selected);
+          statementRegister(db,{...view,scope},api,refresh,selected);
         };
       }
       download.disabled=pending||!data.length||data.length>300||!(detail||simple||itemReport);
