@@ -7313,6 +7313,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     form.oninput();
     f.sku.focus();
   }
+  const clear=$("clearManualItems");
+  clear.onclick=()=>{
+    if(save.disabled||lines.length<2||clear.hidden)return;
+    if(!confirm("입력 중인 품목 "+lines.length+"건을 모두 지울까요?\n거래일·거래처·전표번호와 원본 대조 금액은 유지됩니다. 품목별 입력과 결제 예정은 초기화됩니다."))return;
+    lines.splice(0,lines.length,{sku:"",memo:"",qty:"1",price:"",tax:""});
+    edit(0);
+  };
   add.onclick=()=>{
     if(save.disabled||f.costType.value||lines.length>=10)return;
     if(!form.reportValidity())return;
@@ -7486,7 +7493,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(reviewError&&$("moneyError").textContent===reviewError)$("moneyError").textContent="";
     reviewError="";
     single.parentElement.hidden=!multi;
-    sort.hidden=!multi;
+    clear.hidden=sort.hidden=!multi;
     add.hidden=!!f.costType.value||!products.size;
     add.disabled=!f.party.value||lines.length>=10;
     if(!add.disabled&&[missingItemParty,manualItemLimit].includes($("moneyError").textContent))
@@ -9745,6 +9752,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란이나 목록에서 Insert">다음 품목 추가 (Insert)</button> '+
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F12" title="단가·세액 입력 후 F2 또는 F12로 다른 품목 추가">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
+          '<button type="button" id="clearManualItems" aria-keyshortcuts="Alt+N" title="저장하지 않은 품목 목록 초기화 (Alt+N)" hidden>품목 목록 초기화</button>'+
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
           '<label hidden data-internal-note>품목 비고 · 내부용<input type="text" data-item-note maxlength="160" placeholder="이 품목에만 저장 · 명세서 제외"></label>'+
@@ -11016,6 +11024,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   }
   // Clicking a non-input area can leave focus on the dialog itself.
   dialog.onkeydown=e=>{
+    if(batch&&dialog.open&&e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.defaultPrevented&&
+        !e.isComposing&&e.keyCode!==229&&!e.getModifierState?.("AltGraph")&&(e.code==="KeyN"||e.key?.toLowerCase()==="n")){
+      const clear=$("clearManualItems");
+      if(!clear||clear.hidden)return;
+      e.preventDefault();
+      if(!writing&&!e.repeat)clear.click();
+      return;
+    }
     if(payload?.creditSource&&dialog.open&&e.key==="F12"&&plainEntryKey(e,true)){
       const search=form.querySelector("[data-carry-search]");
       if(search){
