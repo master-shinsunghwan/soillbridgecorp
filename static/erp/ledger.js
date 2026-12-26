@@ -481,7 +481,7 @@ export function returnReversalLimits(row,entries){
   const blocked=active.length?"연결된 환불·차감 초안이나 확정 전표를 먼저 정리하세요. "+
     active.slice(0,3).map(e=>(e.state==="draft"?"초안 ":"확정 ")+e.reference).join(" · ")+
     (active.length>3?" 외 "+(active.length-3)+"건":""):"";
-  return {latest,blocked};
+  return {latest,blocked,active};
 }
 
 export function returnReversalSchedule(original,plan,row,entries){
@@ -10020,7 +10020,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
     }else{
       payload.entry=r.id;
-      const impact=["post","reverse"].includes(op)?returnImpact(r.kind,r.gross,r.tax,op==="reverse",
+      const blockers=op==="reverse"?returnReversalLimits(r,db.finance.entries):{};
+      const impact=!blockers.blocked&&["post","reverse"].includes(op)?returnImpact(r.kind,r.gross,r.tax,op==="reverse",
         r.quantity,db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
       html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
@@ -10034,7 +10035,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(preview)html+='<p class="priceNote" data-cash-preview>'+esc(preview)+'</p>';
       }
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
-      if(impact){
+      if(blockers.blocked){
+        html+='<p class="baljuWarning" data-return-schedule>'+esc(blockers.blocked)+'</p>'+
+          '<div data-return-blockers>'+blockers.active.map(e=>reviewHistoryLink(e,
+            (e.state==="draft"?"초안 ":"확정 ")+e.reference+" · "+money(e.gross)+"원 이력")).join(" ")+"</div>";
+      }else if(impact){
         const original=entries.get(r.target_id),plan=db.finance.plans?.find(p=>p.entry_id===r.target_id);
         const notice=op==="reverse"?returnReversalSchedule(original,plan,r,db.finance.entries):
           returnScheduleText(original,plan,r.gross,r.credit_amount||0)||returnOutstandingPreview(original,r.gross,r.credit_amount||0);
@@ -10063,7 +10068,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           html+=creditHistory(source,original);
         }
         if(label)html+='<p data-return-source>'+esc(label)+" "+reviewHistoryLink(original,"원전표 이력")+"</p>";
-        if(label){
+        if(label&&!blockers.blocked){
           const preview=returnReleasePreview(original,r,op,db.finance.entries,db.fulfilment);
           if(preview)html+='<p class="priceNote" data-return-release>'+esc(preview)+'</p>';
           const stockHint=canMove()&&returnStockDecision(original,r,op,db.stock);
@@ -10071,9 +10076,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }
       }
       if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+
-        "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
+        (blockers.blocked?"<p>연결 전표를 정리한 뒤 취소 창을 다시 열어 주세요.</p>":"<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>");
       if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>";
-      if(!r.book_id&&["post","reverse"].includes(op))html+="<p>처리 시 재고　"+esc(movement(r,op==="reverse"))+"</p>"+stockReview(r,op==="reverse");
+      if(!blockers.blocked&&!r.book_id&&["post","reverse"].includes(op))html+="<p>처리 시 재고　"+esc(movement(r,op==="reverse"))+"</p>"+stockReview(r,op==="reverse");
       if(op==="post"&&r.sku_id&&trades.includes(r.kind)){
         html+=priceReview(r,payload);
       }

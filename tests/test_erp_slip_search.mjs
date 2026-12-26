@@ -1272,6 +1272,7 @@ import {historyLineContext} from "../static/erp/ledger.js";
     assert.equal(historyLineContext(finance,"2",{...result,...patch}),"");
   console.log("PASS history order context matches the same entry, date, reference and serial");
 }
+import {returnReversalLimits} from "../static/erp/ledger.js";
 import {returnExclusions} from "../static/erp/ledger.js";
 import {quickSettlementReview} from "../static/erp/ledger.js";
 import {journalReturnDateChoice} from "../static/erp/ledger.js";
@@ -1451,6 +1452,10 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   for(const kind of ["sale_credit","sale_refund"]){
     const use={id:"u",reference:"RF-01",credit_source_id:"r",party_id:"p",state:"posted",kind};
     assert.match(preview({},[use]),/먼저 정리.*확정 RF-01/);
+    const pending={...use,id:"d",state:"draft"};
+    const limits=returnReversalLimits({...row,id:"r"},[use,pending,{...use,id:"x",party_id:"other"},
+      {...use,id:"v",reversal_id:"rev"},{...use,id:"w",state:"discarded"}]);
+    assert.deepEqual(limits.active.map(e=>e.id),["u","d"]);
     assert.match(preview({},[{...use,state:"draft"}]),/먼저 정리.*초안 RF-01/);
     assert.match(preview({},[{...use,state:"discarded"}]),/예상 2,200원/);
     assert.match(preview({},[{...use,credit_source_id:"other"}]),/예상 2,200원/);
