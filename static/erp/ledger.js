@@ -3541,7 +3541,7 @@ function openPriceCalculator(form){
 }
 
 export function changedTaxBasis({taxBasis,qty,price,tax}){
-  return !!taxBasis&&taxBasis.tax===tax&&(taxBasis.qty!==qty||taxBasis.price!==price);
+  return !!taxBasis&&taxBasis.tax===tax&&(taxBasis.scopeChanged===true||taxBasis.qty!==qty||taxBasis.price!==price);
 }
 
 export function manualTaxBasis(f){
@@ -10000,10 +10000,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       updateDescription?.();
       if(calculate){
         const f=form.elements,basis=terms.taxBasis;
-        if(basis&&(basis.scope!==taxScope(f)||basis.tax!==f.tax.value))terms.taxBasis=null;
+        // Keep the original basis until the tax itself is edited or confirmed.
+        // Editing a retained price must not silently clear the tax reminder.
+        if(basis){
+          const scopeChanged=basis.scope!==taxScope(f);
+          if(basis.tax!==f.tax.value||f.costType.value)terms.taxBasis=null;
+          else if(!!basis.scopeChanged!==scopeChanged)terms.taxBasis={...basis,scopeChanged};
+        }
         const changed=changedTaxBasis({taxBasis:terms.taxBasis,qty:f.qty.value,price:f.price.value,tax:f.tax.value});
         terms.taxHint.hidden=!changed;
-        const warning=changed?`세액 ${money(basis.tax)}원은 이전 수량 ${money(basis.qty)} × 단가 ${money(basis.price)}원 기준입니다 (${basis.method}). 세액을 다시 계산하거나 직접 입력하세요.`:"";
+        const warning=changed&&terms.taxBasis.scopeChanged?
+          `거래처, 거래 구분 또는 품목이 바뀌었습니다. 세액 ${money(basis.tax)}원을 다시 계산하거나 유지할지 확인하세요.`:
+          changed?`세액 ${money(basis.tax)}원은 이전 수량 ${money(basis.qty)} × 단가 ${money(basis.price)}원 기준입니다 (${basis.method}). 세액을 다시 계산하거나 직접 입력하세요.`:"";
         terms.keepTax.hidden=!changed||!manualTaxBasis(f);
         if(terms.taxMessage.textContent!==warning)terms.taxMessage.textContent=warning;
       }
