@@ -65,6 +65,14 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview} from ".
   const other={...draft,id:"o",state:"posted",quantity:1};
   assert.match(returnReleasePreview(sale,draft,"discard",[draft,other]),/원전표 잔여 2 → 5/);
   assert.match(returnReleasePreview(sale,other,"reverse",[draft,other]),/원전표 잔여 2 → 3/);
+  const partial={...draft,tax:101};
+  const original={...sale,tax:300,remaining:2200};
+  const rows=[partial,{...other,tax:49},{...other,id:"void",reversal_id:"x",tax:50}];
+  assert.match(returnReleasePreview(original,partial,"discard",rows),/반품 가능 세액 150원 → 251원 · 원전표 미수금 2,200원 변동 없음/);
+  const outbound={...partial,kind:"purchase_return"};
+  assert.match(returnReleasePreview({...original,kind:"purchase",remaining:0},outbound,"discard",[outbound]),/미지급금 0원 변동 없음/);
+  assert.doesNotMatch(returnReleasePreview({...original,tax:10},partial,"discard",rows),/반품 가능 세액/);
+  assert.doesNotMatch(returnReleasePreview(original,rows[1],"reverse",rows),/변동 없음/);
   assert.equal(returnReleasePreview(sale,other,"discard",[draft,other]),"");
   assert.equal(returnReleasePreview(sale,draft,"discard",[other]),"");
   assert.equal(returnReleasePreview({...sale,movement_id:"ship"},draft,"discard",[draft]),"");

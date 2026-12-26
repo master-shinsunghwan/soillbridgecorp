@@ -422,10 +422,20 @@ export function returnReleasePreview(original,row,op,entries,moves){
       !(op==="discard"&&row.state==="draft"||op==="reverse"&&row.state==="posted"))return "";
   const others=entries.filter(e=>e.id!==row.id);
   if(others.length!==entries.length-1)return "";
-  const after=original.quantity-(returnAllocations(others).get(original.id)?.quantity||0);
+  const used=returnAllocations(others).get(original.id);
+  const after=original.quantity-(used?.quantity||0);
   const before=after-row.quantity;
   if(!(before>=0))return "";
   let text=(op==="discard"?"초안 폐기":"전표 취소")+" 후 예상 · 원전표 잔여 "+money(before)+" → "+money(after);
+  const otherTax=used?used.tax:0;
+  if([original.tax,row.tax,otherTax].every(n=>Number.isSafeInteger(n)&&n>=0)){
+    const taxLeft=original.tax-otherTax;
+    if(taxLeft>=row.tax)text+=" · 반품 가능 세액 "+money(taxLeft-row.tax)+"원 → "+money(taxLeft)+"원";
+  }
+  if(op==="discard"&&Number.isSafeInteger(original.remaining)&&original.remaining>=0){
+    const label=original.kind==="sale"?"미수금":"미지급금";
+    text+=" · 원전표 "+label+" "+money(original.remaining)+"원 변동 없음";
+  }
   if(original.movement_id||row.movement_id){
     if(!original.movement_id||!row.movement_id||!moves)return "";
     const index=recoveryIndex(moves,others);
