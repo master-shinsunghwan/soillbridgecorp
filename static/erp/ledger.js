@@ -1487,6 +1487,19 @@ function pendingSlipItem(sku){
 
 export function quickSlipStep(e,name,fields,linked=false){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  const kind=fields.kind;
+  if(!linked&&kind?.options?.length>1&&!kind.disabled&&!kind.hidden){
+    const book=["sale","purchase"].includes(kind.value)?"party":
+      ["income","expense"].includes(kind.value)?"book":null;
+    if(book&&fields[book]?.value&&!fields[book].disabled&&!fields[book].hidden){
+      if(name===book)return "kind";
+      if(name==="kind"){
+        const next=book==="party"&&!fields.costType?.value?"sku":"memo";
+        const field=fields[next];
+        if(field&&!field.disabled&&!field.hidden&&!field.readOnly)return next;
+      }
+    }
+  }
   if(name==="sku"&&!linked&&["sale","purchase"].includes(fields.kind?.value)&&
       fields.party?.value&&!fields.costType?.value&&fields.sku?.value&&!fields.sku.disabled&&
       !fields.sku.hidden&&fields.memo&&!fields.memo.disabled&&!fields.memo.hidden&&!fields.memo.readOnly)return "memo";
@@ -8150,9 +8163,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         field.value=id;
         field.dispatchEvent(new Event("input",{bubbles:true}));
         field.dispatchEvent(new Event("change",{bubbles:true}));
-        // A favorite selects the book only. Keep the chosen trade side for review.
+        // Review the current trade side without changing it after quick book selection.
         const kind=form.elements.kind;
-        if(favorite&&typed&&id&&field.isConnected&&field.value===id&&dialog.open&&
+        if((favorite||payload?.quickEntry)&&typed&&id&&field.isConnected&&field.value===id&&dialog.open&&
             kind?.options.length>1&&!kind.disabled&&!document.querySelector("dialog[open]:not(#moneyDialog)"))
           kind.focus();
       },db,field,null,{favoritesOnly,initialQuery});
@@ -10679,6 +10692,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(quickChoices.length){
         kind.setAttribute("aria-keyshortcuts",quickChoices.map(tradeNumber).join(" "));
         kind.title=quickChoices.map(k=>tradeNumber(k)+"번 "+kinds[k]).join(" · ");
+        if(quickDay&&manual){
+          (form.elements.book||form.elements.party).title+=" · 선택 후 Enter로 거래 구분 이동";
+          kind.title+=" · Enter로 다음 칸 이동 · Space로 목록 열기";
+        }
       }
       kind.onkeydown=e=>{
         // Ignore held text keys before the browser can match a different option.

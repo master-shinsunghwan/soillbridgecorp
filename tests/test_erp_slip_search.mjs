@@ -2637,6 +2637,20 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   for(const event of [{key:"ArrowDown"},{key:"Tab"},{...key,repeat:true},{...key,isComposing:true},{...key,keyCode:229}])
     assert.equal(directSlipStep(event,"sku",picked),undefined);
   assert.equal(quickSlipStep(key,"sku",picked),undefined);
+  for(const value of ["sale","purchase","income","expense"]){
+    const book=["sale","purchase"].includes(value)?"party":"book";
+    const form={kind:{value,options:[1,2]},[book]:{value:"B"},sku:{},memo:{}};
+    assert.equal(quickSlipStep(key,book,form),"kind");
+    assert.equal(quickSlipStep(key,"kind",form),book==="party"?"sku":"memo");
+    assert.equal(quickSlipStep(key,"kind",{...form,costType:{value:"fee"}}),"memo");
+    for(const change of [{[book]:{value:""}},{[book]:{value:"B",disabled:true}},
+        {kind:{value,options:[1]}},{kind:{...form.kind,disabled:true}}]){
+      assert.equal(quickSlipStep(key,book,{...form,...change}),undefined);
+      assert.equal(quickSlipStep(key,"kind",{...form,...change}),undefined);
+    }
+    for(const event of [{key:" "},{key:"ArrowUp"},{...key,repeat:true},{...key,shiftKey:true},{...key,keyCode:229}])
+      assert.equal(quickSlipStep(event,"kind",form),undefined);
+  }
   console.log("PASS selected manual item advances to editable quantity only on explicit Enter");
   assert.equal(directSlipStep(key,"price",{...cash,memo:{readOnly:true}}),"reference");
   assert.equal(directSlipStep(key,"reference",{...sale,separateReason:{disabled:true}}),"review");
