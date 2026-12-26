@@ -1614,6 +1614,14 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   assert.equal(index.available("s"),4);
   assert.equal(index.available("s2"),3);
   assert.equal(index.available("missing"),0);
+  assert.equal(index.unavailableReason("s"),"");
+  assert.equal(index.unavailableReason("missing"),"연결 출고 내역 확인 필요");
+  const full={...used,quantity:3};
+  const allocated=recoveryIndex([ship,move,{...ship,action_id:"later",created_at:"11"}],[full]);
+  assert.equal(allocated.unavailableReason("s"),"회수분 전량 배정");
+  assert.equal(allocated.unavailableReason("later"),"출고 후 회수 내역 없음");
+  assert.equal(recoveryIndex([ship,move],[{...full,reversal_id:"rev"}]).unavailableReason("s"),"");
+  assert.equal(recoveryIndex([ship,{...move,party_id:"other"}],[full]).unavailableReason("s"),"출고 후 회수 내역 없음");
   assert.deepEqual(index.choices("s").map(x=>[x.action_id,x.free]),[["m1",1],["m2",3]]);
   assert.deepEqual(index.choices("s2").map(x=>x.action_id),["m2"]);
   assert.deepEqual(index.choices("s","m2").map(x=>x.free),[3]);
@@ -2246,9 +2254,9 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
 {
   const row={search:["SB-006 팬", "주문행 123"],quantities:{원수량:1200,잔여:16,가능:6}};
   assert.ok(returnLookup("원수량:1,200 sb-006 잔여:16 가능：6 팬")(row));
-  const waiting={blocked:"미배정 회수 잔량 없음"};
+  const waiting={blocked:"출고 후 회수 내역 없음"};
   assert.equal(returnExclusions([waiting,{blocked:""},{blocked:"전량 반품 완료"},waiting]),
-    "미배정 회수 잔량 없음 2건 · 전량 반품 완료 1건");
+    "출고 후 회수 내역 없음 2건 · 전량 반품 완료 1건");
   assert.equal(returnExclusions([{blocked:""}]),"");
   for(const q of ["가능:16","잔여:6","원수량:12","가능:6 가능:1","잔여:16 뚜껑","가능:6,0"])
     assert.ok(!returnLookup(q)(row));

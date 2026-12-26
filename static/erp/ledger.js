@@ -585,6 +585,7 @@ export function recoveryRemainder(rows,id,remaining,quantity){
 // per candidate, and leave the actual assignment to the locked server check.
 export function recoveryIndex(moves,entries){
   const used=new Map(),ships=new Map(),groups=new Map();
+  const lastAllocated=new Map();
   for(const e of entries){
     if(e.movement_id&&!e.reversal_id&&["draft","posted"].includes(e.state))
       used.set(e.movement_id,(used.get(e.movement_id)||0)+e.quantity);
@@ -595,8 +596,12 @@ export function recoveryIndex(moves,entries){
     if(m.operation==="ship")ships.set(m.action_id,m);
     if(m.operation!=="return")continue;
     const free=m.quantity-(used.get(m.action_id)||0);
-    if(free<=0)continue;
     const group=key(m);
+    if(free<=0){
+      if(m.quantity>0&&(!lastAllocated.has(group)||lastAllocated.get(group)<m.created_at))
+        lastAllocated.set(group,m.created_at);
+      continue;
+    }
     if(!groups.has(group))groups.set(group,[]);
     groups.get(group).push({...m,free});
   }
@@ -622,6 +627,14 @@ export function recoveryIndex(moves,entries){
   }
   return {
     line:id=>ships.get(id)?.line_ref,
+    unavailableReason(id){
+      const ship=ships.get(id);
+      if(!ship)return "연결 출고 내역 확인 필요";
+      const {rows,first}=match(id);
+      if(rows[first])return "";
+      const latest=lastAllocated.get(key(ship));
+      return latest&&latest>=ship.created_at?"회수분 전량 배정":"출고 후 회수 내역 없음";
+    },
     available(id){
       const {rows,first}=match(id);
       return rows[first]?.total||0;
@@ -9002,7 +9015,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function chooseOriginal(kind,quickDay,restore){
     // Keep exhausted originals searchable for explanations only, never as selectable rows.
     const originals=db.finance.entries.filter(r=>matchesReturnSource(r,kind));
-    const blocked=r=>eligible(r)?"":returnRoom(r)>0?"미배정 회수 잔량 없음":
+    const blocked=r=>returnRoom(r)>0?(r.movement_id?recovery().unavailableReason(r.movement_id):""):
       returnRoom(r)<0?"반품 수량 확인 필요":returned.get(r.id)?.pending?"반품 초안 포함 잔여 없음":"전량 반품 완료";
     if(!originals.some(eligible)){
       $("notice").classList.remove("success");
