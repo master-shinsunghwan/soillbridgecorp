@@ -734,6 +734,12 @@ export function voucherNumber(r){
   return r.voucher_ref?r.voucher_ref+" · "+r.voucher_line+"/"+r.voucher_count:r.reference;
 }
 
+// Excel uses the posted line reference. Keep it visible alongside the shared voucher.
+export function printedVoucherNumber(r){
+  return r.voucher_ref&&r.reference!==r.voucher_ref?
+    voucherNumber(r)+" · "+r.reference:voucherNumber(r);
+}
+
 // These rows exist only in the list. Decisions, history, print and copying always use original IDs.
 export const rowLines=r=>r?.displayLines||(r?[r]:[]);
 // More than one line may match the same voucher number. Keep the selected line
@@ -2651,7 +2657,7 @@ export function statementVoucherRows(source,row){
 function journalItemsSheet(data,title,scope,total,manual=false,returns=""){
   const headers=["날짜","거래처","구분","전표번호","품목","순수량","단가","공급가액","세액","합계"];
   const body=data.map(({entry:r,sku,line,label,detail:d})=>{
-    const cells=[line[0],label,line[2],r.voucher_ref||r.reference,sku.code+" · "+sku.name,
+    const cells=[line[0],label,line[2],printedVoucherNumber(r),sku.code+" · "+sku.name,
       fmt(d.quantity)+" "+sku.unit,fmt(r.price),fmt(d.net),fmt(d.tax),fmt(d.gross)];
     return "<tbody><tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${esc(v)}</td>`).join("")+"</tr>"+
       (r.memo?`<tr class="printNote"><td colspan="${headers.length}">${esc(r.memo)}</td></tr>`:"")+"</tbody>";
@@ -2886,7 +2892,7 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       let plus=0n,minus=0n;
       const body=part.map(({entry:r,line,label,detail,sku,incoming,outgoing})=>{
         plus+=incoming;minus+=outgoing;
-        const cells=[line[0],label,line[2],voucherNumber(r),...(q.detail?[line[3],line[4],cash?[r.party,r.party_code].filter(Boolean).join(" · "):line[5]]:[]),
+        const cells=[line[0],label,line[2],printedVoucherNumber(r),...(q.detail?[line[3],line[4],cash?[r.party,r.party_code].filter(Boolean).join(" · "):line[5]]:[]),
           incoming?fmt(incoming):"",outgoing?fmt(outgoing):"",...(cash?[fmt(r.book_balance)]:[])];
         const note=q.detail&&detail?`${sku.code} · ${sku.name}　${fmt(detail.quantity)} ${sku.unit} × ${fmt(r.price)}원　공급가액 ${fmt(detail.net)}원 · 세액 ${fmt(detail.tax)}원`:
           !q.detail&&r.kind.endsWith("_credit")?line[5]:"";

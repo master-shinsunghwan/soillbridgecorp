@@ -783,7 +783,7 @@ import {paymentBookOptions,paymentBookIssue} from "../static/erp/ledger.js";
   assert.equal(plannedTrade(null),false);
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
-import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,
+import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
   voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
@@ -4185,6 +4185,8 @@ import {filterRecentPrices,recentVoucherLabel} from "../static/erp/ledger.js";
     assert.equal(voucher.tax,200n);
     assert.equal(voucher.remaining,1380n);
     assert.equal(voucherNumber(child),"A1 · 2/2");
+    assert.equal(printedVoucherNumber(child),"A1 · 2/2 · A1-02");
+    assert.equal(printedVoucherNumber({reference:"S1"}),"S1");
     assert.equal(voucherDetails([child],child),null);
     assert.equal(voucherDetails([head,{...child,party_id:"other"}],head),null);
     assert.equal(voucherDetails([head,{...child,reversal_id:"r"}],head),null);
