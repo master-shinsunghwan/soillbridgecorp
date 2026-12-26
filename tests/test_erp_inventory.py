@@ -2774,6 +2774,7 @@ class Inventory(unittest.TestCase):
         self.assertIsNone(read(purchase)["auto_category"])
         self.assertNotIn("autoCategory", read(sale)["contact"])
         self.assertNotIn("partyAutoCategories", self.state())
+        self.assertNotIn("partyInactiveCategories", self.state())
         self.write("copy_party", request=copied, party=sale, revision=1, code=self.code+"C",
                    name="복사 거래처", tradeSide="sale", withContact=True)
         self.assertIsNone(read(copied)["auto_category"])
@@ -2789,10 +2790,14 @@ class Inventory(unittest.TestCase):
         blank = self.entry("sale", False, party=sale)
         self.write("slip_category", kind="memo", **dict(cat, category=memo, revision=2, retired=True))
         self.assertNotIn(sale,self.ledger_state()["partyAutoCategories"])
+        inactive = self.ledger_state()["partyInactiveCategories"]
+        self.assertIn(sale, inactive)
+        self.assertNotIn(purchase, inactive)
         with self.assertRaisesRegex(erp.Invalid,"범주"):
             self.write("party_profile", party=purchase, revision=0, contact=data["contact"], autoCategory=memo)
         self.write("party_profile", **dict(data, revision=1, grade=2), autoCategory=memo)
         self.write("party_profile", **dict(data, revision=2, grade=2), autoCategory="")
+        self.assertNotIn(sale, self.ledger_state()["partyInactiveCategories"])
         self.assertIsNone(read(sale)["auto_category"])
         self.assertEqual(read(sale)["grade"],2)
         self.assertTrue(read(sale)["branch_trade"])

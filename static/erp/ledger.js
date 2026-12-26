@@ -4306,12 +4306,12 @@ function bindVoucherCategories(pick,items){
     e.preventDefault();
     if(query.isConnected)browse();
   };
-  return (book,key,label="거래처")=>{
+  return (book,key,label="거래처",inactive=false)=>{
     if(edited||book===lastBook)return;
     lastBook=book;
     pick.value=bookCategoryVersion(groups,key);
     bookHint=pick.value?label+" 자동범주 · 이 전표에서 변경하거나 해제할 수 있습니다.":
-      key?inactiveCategoryMessage(label):"";
+      key||inactive?inactiveCategoryMessage(label):"";
     if(!query.value.trim())hint.textContent=bookHint;
   };
 }
@@ -5848,6 +5848,7 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
       const categoryChanged=(assignment.autoCategory||"")!==(info.auto_category||"");
       if(categoryChanged){
         const choices=db.finance.partyAutoCategories??={};
+        db.finance.partyInactiveCategories=db.finance.partyInactiveCategories?.filter(id=>id!==pick.value)??[];
         if(assignment.autoCategory)choices[pick.value]=assignment.autoCategory;
         else delete choices[pick.value];
       }
@@ -11220,7 +11221,20 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(issued)issued.hidden=missing||f.kind.value!=="sale";
         if(purchases)purchases.hidden=missing||charge||f.kind.value!=="purchase";
         if(orders)orders.hidden=missing||charge||f.kind.value!=="sale";
-        if(manual&&applyBookCategory)applyBookCategory(f.party.value,db.finance.partyAutoCategories?.[f.party.value]);
+        if(manual){
+          const inactive=db.finance.partyInactiveCategories?.includes(f.party.value);
+          if(applyBookCategory)applyBookCategory(f.party.value,db.finance.partyAutoCategories?.[f.party.value],"거래처",inactive);
+          else{
+            let warning=form.querySelector("[data-inactive-party-category]");
+            if(inactive&&!warning){
+              warning=document.createElement("small");
+              warning.dataset.inactivePartyCategory="";
+              warning.setAttribute("role","status");
+              f.party.parentElement.after(warning);
+            }
+            if(warning)warning.textContent=inactive?inactiveCategoryMessage("거래처"):"";
+          }
+        }
         f.sku.disabled=charge||missing;
         f.qty.disabled=f.price.disabled=f.tax.disabled=missing;
         if(findItem){

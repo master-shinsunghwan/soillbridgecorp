@@ -2236,6 +2236,8 @@ def read(db):
             "partyGrades": {str(r["party_id"]): r["grade"] for r in profiles if r["grade"]},
             "partyBranches": [str(r["party_id"]) for r in profiles if r["branch"]],
             "partyPrimaryBooks": {str(r["party_id"]): r["primary_book"] for r in profiles if r["primary_book"]},
+            "partyInactiveCategories": [str(r["party_id"]) for r in profiles if r["auto_category"]
+                                        and (not (c := categories.get(r["auto_category"])) or c["retired"] or c["kind"] != "memo")],
             "partyAutoCategories": {str(r["party_id"]): r["auto_category"] for r in profiles
                                     if (c := categories.get(r["auto_category"])) and not c["retired"] and c["kind"] == "memo"},
             "slipCategories": sorted(categories.values(),key=lambda r:(r["kind"],r["name"])),
