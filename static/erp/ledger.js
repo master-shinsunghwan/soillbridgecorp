@@ -8284,13 +8284,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const text=settlementPartyBalance(r);
     return text?`<small class="priceNote" data-settlement-party>${esc(text)}</small>`:"";
   }
+  function originalScope(){
+    const party=view.scope&&db.parties.find(p=>p.id===view.scope);
+    return party?"선택 원장 · "+partyLabel(party):"";
+  }
   function chooseQuickSettlement(kind,day){
     const paying=kind==="payment",name=paying?"출금 · 지급":"입금 · 수금";
     const rows=quickSettlementRows(db.finance.entries,kind,day,view.scope);
     if(!books.length||!rows.length){
       $("notice").classList.remove("success");
       $("notice").textContent=!books.length?"입출금 장부를 먼저 등록하세요.":
-        name+" 가능한 미결 "+(paying?"매입":"매출")+" 전표가 없습니다. 거래처 코드와 거래일, 미확정 초안을 확인하세요.";
+        [originalScope(),name+" 가능한 미결 "+(paying?"매입":"매출")+" 전표가 없습니다. 거래처 코드와 거래일, 미확정 초안을 확인하세요."].filter(Boolean).join(" · ");
       return;
     }
     const summary=r=>[r.party_code,r.party,voucherNumber(r),products.get(r.sku_id)||r.memo,
@@ -8339,14 +8343,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
     });
   }
+  function matchesReturnSource(r,kind){
+    return r&&r.kind+"_return"===kind&&hasRoom(r)&&(!r.movement_id||db.fulfilment)&&
+      (!view.scope||view.scope===r.party_id);
+  }
   function chooseOriginal(kind,quickDay){
-    const side=kind.split("_")[0];
-    const originals=db.finance.entries.filter(r=>r.kind===side&&hasRoom(r)&&(!r.movement_id||db.fulfilment)&&
-      (!view.scope||view.scope===r.party_id));
+    const originals=db.finance.entries.filter(r=>matchesReturnSource(r,kind));
     const lack="출고에 연결된 매출은 미배정 회수 잔량이 있어야 반입할 수 있습니다.";
     if(!originals.some(eligible)){
       $("notice").classList.remove("success");
-      $("notice").textContent=originals.length?lack:kinds[kind]+" 가능한 전표가 없습니다. 거래처와 미확정 반품 초안, 남은 수량을 확인하세요.";
+      $("notice").textContent=[originalScope(),originals.length?lack:kinds[kind]+" 가능한 전표가 없습니다. 거래처와 미확정 반품 초안, 남은 수량을 확인하세요."].filter(Boolean).join(" · ");
       return;
     }
     const source=e=>{
@@ -8368,7 +8374,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
         ...originalAmountTerms(e.price,e.gross,balance?.total)],available:eligible(e)};
     });
-    showOriginals({op:"pickOriginal",quickDay},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
+    showOriginals({op:"pickOriginal",kind,quickDay},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
       const matches=candidates.filter(returnLookup(f.lookup.value));
       const options=matches.filter(c=>c.available).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
@@ -8423,6 +8429,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p><div id="originalNotes"></div>'+
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>'+
       (request.op==="pickOriginal"?' <button type="button" id="originalProductHistory" aria-haspopup="dialog" aria-keyshortcuts="F8" hidden>품목 거래내역 (F8)</button>':"");
+    const scopeLabel=originalScope();
+    if(scopeLabel){
+      const scope=document.createElement("small");
+      scope.dataset.originalScope="";
+      scope.textContent=scopeLabel+" · 이 거래처의 전표만 검색합니다.";
+      $("moneyFields").prepend(scope);
+    }
     const f=form.elements,info=$("originalInfo"),history=$("originalHistory");
     const productHistory=$("originalProductHistory");
     if(productHistory){
@@ -10558,10 +10571,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     if(payload.op==="pickOriginal"){
       const original=entries.get(form.elements.original.value);
+      if(!matchesReturnSource(original,payload.kind)||!eligible(original)){
+        $("moneyError").textContent="선택한 거래처와 반품 구분에 맞는 원전표를 다시 선택하세요.";
+        form.elements.original.focus();
+        return;
+      }
       const quickDay=payload.quickDay;
       dialog.close();
       // Keep the ledger's party and date filters until the draft actually saves.
-      if(original&&eligible(original))openForm("credit",{original,quickDay});
+      openForm("credit",{original,quickDay});
       return;
     }
     const data={...payload,...Object.fromEntries(new FormData(form))};
