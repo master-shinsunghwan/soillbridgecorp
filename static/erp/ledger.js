@@ -11853,6 +11853,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(writing)return;
         const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
+        // Switching cash books can invalidate a date already entered on this voucher.
+        if(e.target===f.book&&f.book.value&&f.date?.validity.rangeUnderflow&&
+           !f.date.disabled&&!f.date.readOnly){
+          f.date.focus();
+          f.date.reportValidity();
+          return;
+        }
         const zeroTax=$("zeroQuickTax");
         if((e.target===f.tax||e.target===f.planBook)&&["qty","price","tax"].includes(step)){
           focusSlipField(f[step]);
