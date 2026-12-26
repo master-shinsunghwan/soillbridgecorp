@@ -1,5 +1,5 @@
-import {alignLedgerSelection,ledgerReferenceIndex,ledgerLineLookup,originalLookup} from "./desktop.js";
-export {ledgerReferenceIndex,ledgerLineLookup};
+import {alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup} from "./desktop.js";
+export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
@@ -1337,13 +1337,6 @@ export function quickSettlementRows(entries,kind,day,scope){
 function plainEntryKey(e,allowRepeat=false){
   return !e.defaultPrevented&&(allowRepeat||!e.repeat)&&!e.isComposing&&e.keyCode!==229&&
     !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
-}
-
-export function ledgerSearchStep(e,count,selected){
-  if(!count||!plainEntryKey(e))return;
-  if(e.key==="ArrowDown")return 0;
-  if(e.key==="ArrowUp")return count-1;
-  if(e.key==="Enter")return Number.isInteger(selected)&&selected>=0&&selected<count?selected:0;
 }
 
 export function ledgerRecordStep(e,index,count,pageSize=1){

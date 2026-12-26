@@ -74,6 +74,13 @@ export function journalDescriptionKey(e){
     !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229;
 }
 
+export function ledgerSearchStep(e,count,selected){
+  if(!count||!plainTradeKey(e))return;
+  if(e.key==="ArrowDown")return 0;
+  if(e.key==="ArrowUp")return count-1;
+  if(e.key==="Enter")return Number.isInteger(selected)&&selected>=0&&selected<count?selected:0;
+}
+
 export function journalRowStep(e,index,count){
   if(!plainTradeKey(e)||!count)return;
   switch(e.key){
@@ -4864,6 +4871,15 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayMode").onclick=()=>switchJournalView(!v.split);
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
   bindSearchInput($("daySearch"),e=>{v.query=e.target.value;display(true);});
+  $("daySearch").setAttribute("aria-controls","dayList");
+  $("daySearch").setAttribute("aria-keyshortcuts","/ F12 ArrowDown ArrowUp Enter");
+  $("daySearch").title+=" · ↓ 첫 행 · ↑ 마지막 행 · Enter 선택 행으로 이동";
+  $("daySearch").onkeydown=e=>{
+    const index=ledgerSearchStep(e,listRows.length,Number(list.querySelector("tr.selected")?.dataset.day));
+    if(index===undefined)return;
+    e.preventDefault();
+    focusDayRow(index);
+  };
   $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
   $("dayPick").oncontextmenu=event=>{
     const party=$("dayItems").querySelector("[data-party-info]");
@@ -4927,6 +4943,13 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const index=Number(e.target.dataset.day);
     if(listRows[index]!==currentList)choose(index);
   });
+  function focusDayRow(index){
+    const target=list.querySelector('[data-day="'+index+'"]');
+    if(!target)return;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"nearest",inline:"nearest"});
+    alignLedgerSelection(list);
+  }
   list.onkeydown=e=>{
     if(!e.target.matches("[data-day]"))return;
     if(e.key==="F8"&&plainTradeKey(e)){
@@ -4942,10 +4965,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const next=journalRowStep(e,Number(e.target.dataset.day),listRows.length);
     if(next!==undefined){
       e.preventDefault();
-      const target=list.querySelector('[data-day="'+next+'"]');
-      target.focus({preventScroll:true});
-      target.scrollIntoView({block:"nearest",inline:"nearest"});
-      alignLedgerSelection(list);
+      focusDayRow(next);
     }else if(journalMenuKey(e)){
       e.preventDefault();
       openRowMenu(e.target);
