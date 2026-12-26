@@ -4839,7 +4839,19 @@ import {copyBlockReason,journalCopyBook,discardedValues,matchDiscarded,discarded
   console.log("PASS discarded draft filters distinguish Korean timestamps, partner roles, literal text, exact numbers and zero tax");
 }
 assert.equal(copyBlockReason(posted,false),"");
-import {copyVoucherScope} from "../static/erp/ledger.js";
+import {copyVoucherScope,copySourceTotals} from "../static/erp/ledger.js";
+{
+  const line={kind:"sale",party_id:"s",state:"posted",gross:1100,tax:100};
+  const cash={kind:"expense",state:"posted",book_id:"cash",gross:300};
+  const rows=[line,{...line,gross:550,tax:50},cash,{...cash,kind:"income",gross:500}];
+  assert.deepEqual(copySourceTotals(rows),[
+    "매출 2건 · 1,650원 (공급가 1,500원 · 세액 150원)","기타 입금 1건 · 500원","기타 출금 1건 · 300원"
+  ]);
+  for(const bad of [{...line,balju_line:"L"},{...line,reversal_id:"R"},{...cash,bank_ref:"T"}])
+    assert.deepEqual(copySourceTotals([...rows,bad]),[]);
+  assert.deepEqual(copySourceTotals(Array(51).fill(line)),[]);
+  console.log("PASS copy totals separate trade taxes and cash directions and omit blocked selections");
+}
 {
   const line={...posted,id:"A",manual_group:"g",voucher_ref:"V1",voucher_count:2};
   assert.match(copyVoucherScope([line,line])[0],/전체 2행 중 1행 선택/);

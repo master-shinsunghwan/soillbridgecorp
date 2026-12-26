@@ -5428,6 +5428,23 @@ export function copyVoucherScope(rows){
     row.voucher_ref+" · 전체 "+row.voucher_count+"행 중 "+ids.size+"행 선택 · 행마다 별도 초안으로 복사");
 }
 
+export function copySourceTotals(rows){
+  if(rows.length>50||rows.some(r=>copyBlockReason(r,!!r.book_id)))return [];
+  const totals=[];
+  for(const kind of ["purchase","sale","income","expense"]){
+    const part=rows.filter(r=>r.kind===kind);
+    if(!part.length)continue;
+    const gross=part.reduce((sum,r)=>sum+BigInt(r.gross),0n);
+    let text=kinds[kind]+" "+part.length+"건 · "+money(gross)+"원";
+    if(trades.includes(kind)){
+      const tax=part.reduce((sum,r)=>sum+BigInt(r.tax??0),0n);
+      text+=" (공급가 "+money(gross-tax)+"원 · 세액 "+money(tax)+"원)";
+    }
+    totals.push(text);
+  }
+  return totals;
+}
+
 export function copySelectedSlips(db,rows,api,refresh,navigate){
   if(!db.permissions.includes("erp_finance_write")||!rows.length||document.querySelector("dialog[open]"))return;
   const request=requestKey();
@@ -5435,6 +5452,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   const invalid=reasons.filter(Boolean);
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
   const scope=invalid.length||rows.length>50?[]:copyVoucherScope(rows);
+  const totals=copySourceTotals(rows);
   const cashCount=rows.filter(r=>r.book_id).length,tradeCount=rows.length-cashCount;
   const modal=document.createElement("dialog");
   modal.id="copySelected";
@@ -5444,7 +5462,9 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     <h2 id="copyTitle">선택 전표 복사 · ${rows.length}건</h2>
     <div class="pickerFields"><label>복사 일자<input type="date" name="date" value="${kstDate()}" max="${kstDate()}" required></label></div>
     <p>거래처원장 ${tradeCount}건　·　입출금 장부 ${cashCount}건</p>
-    <div class="pickerList">${scope.map(text=>"<small><strong>"+esc(text)+"</strong></small>").join("")}
+    <div class="pickerList">
+    ${totals.length?`<small data-copy-totals><strong>선택 원본 합계</strong><br>${totals.map(esc).join("<br>")}</small>`:""}
+    ${scope.map(text=>"<small><strong>"+esc(text)+"</strong></small>").join("")}
     ${rows.map((r,i)=>`<div class="copyItem">${esc(r.effective_on)}　${esc(voucherNumber(r))}　${esc(caption(r))}
       ${r.voucher_ref?"<span>원본 행 번호 · "+esc(r.reference)+"</span>":""}
       ${r.sku_id?"<span>"+esc(quickHistoryItem(r,products.get(r.sku_id)))+" · 세액 "+money(r.tax)+"원</span>":""}
