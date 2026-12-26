@@ -6830,6 +6830,15 @@ export function manualHoldHint(stock,kind,party,holds){
   return "\n선택 매출처 · "+holdBalanceText(balance,stock.unit)+"\n수기 전표로는 홀딩 잔량이 바뀌지 않습니다.";
 }
 
+export function manualWarehouseHint(stocks,selected,shortage){
+  if(stocks.length<2||selected&&!shortage)return "";
+  const others=stocks.filter(s=>s.id!==selected);
+  const rows=others.slice(0,3).map(s=>s.warehouse+" · 실재고 "+money(s.actual)+s.unit+
+    " · 판매가능 "+money(s.available)+s.unit);
+  if(others.length>rows.length)rows.push("외 "+(others.length-rows.length)+"곳 · 창고 목록에서 확인하세요.");
+  return "\n"+(selected?"다른 창고 재고 · 자동 대체 없음":"창고별 재고 · 조회 기준")+"\n"+rows.join("\n");
+}
+
 function manualStockWarning(row,kind,stocks){
   if(!row.manualStock||!["sale","purchase"].includes(kind))return "";
   const preview=manualStockPreview(stocks.get(row.manualStock),kind,row.qty);
@@ -10679,7 +10688,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const cap=returnStockLimit(f.kind.value,stock,f.qty.max);
         const ceiling=cap===null?"":"\n조회 기준 반출 가능 최대 "+money(cap)+stock.unit+
           " · 원전표 잔여와 판매가능 중 작은 수량입니다. 확정 시 재고를 다시 확인합니다.";
-        const message=text+ceiling+(kitHint&&key.value?"\n"+kitHint:"");
+        const comparison=connected?"":manualWarehouseHint(stocks,key.value,preview?.warning);
+        const message=text+ceiling+(kitHint&&key.value?"\n"+kitHint:"")+comparison;
         if(hint.textContent!==message)hint.textContent=message;
       }
       const values=new FormData(form);

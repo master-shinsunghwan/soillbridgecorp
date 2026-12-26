@@ -3098,6 +3098,18 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
+import {manualWarehouseHint} from "../static/erp/ledger.js";
+{
+  const rows=Array.from({length:5},(_,i)=>({id:String(i),warehouse:"창고"+i,actual:1000+i,available:i,unit:"개"}));
+  assert.equal(manualWarehouseHint(rows.slice(0,1),""),"");
+  assert.equal(manualWarehouseHint(rows,"0",false),"");
+  assert.match(manualWarehouseHint(rows,""),/창고0 · 실재고 1,000개 · 판매가능 0개[\s\S]*외 2곳/);
+  const warning=manualWarehouseHint(rows,"0",true);
+  assert.doesNotMatch(warning,/창고0/);
+  assert.match(warning,/창고1 · 실재고 1,001개 · 판매가능 1개[\s\S]*외 1곳/);
+  assert.equal(rows[0].id,"0");
+  console.log("PASS manual warehouse comparison excludes selected shortage and keeps stock order");
+}
 import {gradeReference,manualItemReference,batchItemReference,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit} from "../static/erp/ledger.js";
 {
   assert.equal(returnStockLimit("purchase_return",{available:3},"9"),3);

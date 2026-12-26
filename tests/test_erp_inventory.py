@@ -1037,6 +1037,29 @@ class Inventory(unittest.TestCase):
             report(op="movement_xlsx", revision=priced["revision"])
         self.quantity(101,0,0,101)
 
+    def test_manual_sale_never_borrows_another_warehouse(self):
+        self.write("sku", code=self.code, name="팬 28cm", safety=0, unit="개", warehouse="보조창고")
+        other = str(next(r["id"] for r in self.state()["stock"]
+                         if r["code"] == self.code.upper() and r["warehouse"] == "보조창고"))
+        with erp.connect() as db:
+            sku = str(db.execute("SELECT sku_id FROM erp.stock_key WHERE id=%s", (other,)).fetchone()["sku_id"])
+        today = datetime.now(erp.KST).date().isoformat()
+        sale = str(uuid4())
+        self.write("draft", request=sale, reference=sale, date=today, kind="sale", party=self.part,
+                   sku=sku, manualStock=other, qty=3, price=100, tax=0, memo="지정 창고 출고")
+        self.write("receive", stock=other, qty=2, note="첫 입고")
+        with self.assertRaisesRegex(erp.Invalid, "판매가능"):
+            self.write("post", entry=sale)
+        self.quantity(100, 0, 0, 100)
+        self.write("receive", stock=other, qty=1, note="추가 입고")
+        request = str(uuid4())
+        self.write("post", entry=sale, request=request)
+        self.assertTrue(self.write("post", entry=sale, request=request)["duplicate"])
+        self.assertEqual(next(r["actual"] for r in self.state()["stock"] if str(r["id"]) == other), 0)
+        self.write("reverse", entry=sale, date=today, reason="취소")
+        self.assertEqual(next(r["actual"] for r in self.state()["stock"] if str(r["id"]) == other), 3)
+        self.quantity(100, 0, 0, 100)
+
     def test_party_sides_manual_trade_and_both_returns(self):
         today = datetime.now(erp.KST).date().isoformat()
         for side in ("purchase", "sale"):
