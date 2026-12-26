@@ -364,6 +364,18 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
   add(actions,"button","닫기").onclick=()=>dialog.close();
   if(selected.length){
     options.journalBalances=journalBalances(selected,db.finance.entries,grouped);
+    const bill=reviewBill(selected,db.finance.entries,grouped);
+    const review=add(actions,"button","선택 청구서");
+    review.setAttribute("aria-haspopup","dialog");
+    review.disabled=!!bill.error;
+    const info=add(list,"p",bill.error?"선택 청구서 · "+bill.error:
+      `${partial.size?"선택 품목만 · ":""}${bill.code} · 청구 잔액 ${fmt(bill.due)}원 · 조회 시점 기준`);
+    info.id="journalBillInfo";
+    review.setAttribute("aria-describedby",info.id);
+    review.onclick=()=>{
+      if(bill.error)return;
+      printRegister(selected,{...bill,day:db.asOf.slice(0,10)});
+    };
     if(grouped.length&&selected.length>1){
       const combined=add(actions,"button",single?"전표 전체 미리보기":"거래처별 집계");
       if(single)combined.className="primary";
@@ -1063,7 +1075,10 @@ export function groupedStatements(selected){
 // A request is for one customer. Never silently omit selected vouchers or
 // use the original invoice total when part of the amount has been settled.
 export function selectedBill(selected,entries){
-  const groups=groupedStatements(selected);
+  return reviewBill(selected,entries,groupedStatements(selected));
+}
+
+function reviewBill(selected,entries,groups){
   if(groups.length!==1||groups[0].period.count!==selected.length){
     return {error:"같은 매출처 코드의 확정 매출만 중복 없이 선택하세요."};
   }
