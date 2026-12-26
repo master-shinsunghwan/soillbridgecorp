@@ -1443,7 +1443,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <button type="button" data-find-sku hidden>품목 찾기</button></div>`:""}<div class="slipFields">
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
-        <option value="current"${view.fromLedger||view.fromJournal?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
+        <option value="current"${view.fromLedger||view.fromJournal||view.fromReturn?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
       ${field("book","장부·거래처")}${field("ref","전표번호")}
       ${(code||tabbed)&&!moves?`<label class="saveDirection"><input type="checkbox" name="includeReturns">${linkedSearch?"원전표·주문번호로 반품도 찾기":"원전표 번호로 반품도 찾기"}</label>`:""}
       ${linkedSearch?

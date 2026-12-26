@@ -7433,9 +7433,9 @@ export function ledgerHistorySide(row){
   if(row.kind==="purchase"||row.kind==="purchase_return")return "purchase";
 }
 
-function showVoucherHistory(db,partyId,side,product,fromLedger=false){
+function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromReturn=false}={}){
   const voucherParty=db.parties.find(p=>p.id===partyId);
-  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,voucherParty,side},product);
+  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn,voucherParty,side},product);
 }
 
 function previewManualLines(items,heading,caption,conflict,edit){
@@ -8764,7 +8764,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const historyButton=out.querySelector("[data-ledger-history]");
     const productButton=out.querySelector("[data-ledger-product]");
     if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id,1,ledgerProductStock(r,db));
-    if(historyButton)historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,true);
+    if(historyButton)historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,{fromLedger:true});
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     if(target)out.querySelector("[data-trade-target]").onclick=()=>{
       if(isCash())return navigate("ledger","entry",target.id,1);
@@ -8840,7 +8840,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         row.addEventListener("keydown",e=>{
           if(e.target!==row||e.key!=="F8"||!plainEntryKey(e))return;
           e.preventDefault();
-          showVoucherHistory(db,line.party_id,side,item,true);
+          showVoucherHistory(db,line.party_id,side,item,{fromLedger:true});
         });
       }
     }
@@ -9369,7 +9369,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const original=entries.get(f.original.value);
         if(!original?.sku_id||writing||!dialog.open||productHistory.hidden)return;
         const product=db.finance.products.find(p=>p.id===original.sku_id);
-        if(product)showVoucherHistory(db,original.party_id,original.kind,product);
+        if(product)showVoucherHistory(db,original.party_id,original.kind,product,{fromReturn:true});
       };
     }
     let fromLookup=false;
@@ -10802,7 +10802,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(writing||!dialog.open||itemHistory.hidden)return;
       if(op==="credit"){
         const originalProduct=db.finance.products.find(p=>p.id===r.sku_id);
-        if(originalProduct)showVoucherHistory(db,r.party_id,r.kind,originalProduct);
+        if(originalProduct)showVoucherHistory(db,r.party_id,r.kind,originalProduct,{fromReturn:true});
         return;
       }
       const sku=form.elements.sku;
