@@ -985,6 +985,12 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   assert.equal(filter("saved",{status:"equal"}).length,2);
   assert.equal(filter("live",{status:"different"})[0].difference,3300n);
   assert.equal(filter("live",{query:"매출01 주문01 uid1 팬"}).length,2);
+  for(const source of ["live","saved"]){
+    assert.equal(filter(source,{query:"주문번호:주문01 주문행：uid1 팬"}).length,2);
+    for(const query of ["주문행:uid","주문행:UID1","주문번호:주문0","주문행:","주문행:uid1 주문행:uid2"])
+      assert.equal(filter(source,{query}).length,0);
+  }
+  console.log("PASS statement comparison checks exact original order and line on sales and returns");
   assert.equal(filter("saved",{query:"uid2"}).length,0);
   assert.equal(filter("saved",{party:"B"}).length,0);
   const [credit]=filter("live",{from:"2026-12-23",to:"2026-12-23"});
