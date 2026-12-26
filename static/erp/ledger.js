@@ -1302,7 +1302,7 @@ export function returnLookup(query){
     if(warehouse&&warehouse!==value)return ()=>false;
     warehouse=value;
   }
-  const match=originalLookup(terms.join(" "),/^(원수량|잔여|가능)[:：](\d+|\d{1,3}(?:,\d{3})+)$/,row=>row.quantities);
+  const match=originalLookup(terms.join(" "),/^(원수량|확정|초안|잔여|가능)[:：](\d+|\d{1,3}(?:,\d{3})+)$/,row=>row.quantities);
   return warehouse?row=>row.warehouse===warehouse&&match(row):match;
 }
 
@@ -9388,7 +9388,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         room(e),pendingLabel(e),source(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ");
       const balance=returnBalance(e,returned.get(e.id));
       const left=returnRoom(e);
-      const quantities={원수량:e.quantity,잔여:left,가능:e.movement_id?Math.min(left,recovery().available(e.movement_id)):left};
+      const pending=returned.get(e.id)?.pending||0;
+      const quantities={원수량:e.quantity,확정:e.quantity-left-pending,초안:pending,
+        잔여:left,가능:e.movement_id?Math.min(left,recovery().available(e.movement_id)):left};
       const warehouse=hasManualWarehouse(e)?warehouses.get(e.manual_stock_id):null;
       return {entry:e,option:[e.id,label],quantities,warehouse,
         search:[label,e.reference,e.memo,e.slip_note,e.item_note,appliedPrivateName(e,false),...scheduleFor(e).terms,
@@ -9458,7 +9460,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
-      (request.op==="pickOriginal"?(canMove()?' 원전표 창고를 정확히 찾으려면 창고:본창고 또는 창고:"제2 창고"를 입력하세요.':"")+" 취소를 포함한 반품 전표번호도 검색됩니다. 수량 검색 예시　원수량:6 잔여:4 가능:2 (회수분 반영)":
+      (request.op==="pickOriginal"?(canMove()?' 원전표 창고를 정확히 찾으려면 창고:본창고 또는 창고:"제2 창고"를 입력하세요.':"")+" 취소된 반품도 전표번호로 찾을 수 있습니다. 반품 수량 검색 예시　원수량:6 확정:1 초안:1 잔여:4 가능:2 (취소 제외, 가능 수량은 회수분 반영)":
         " 금액 검색 예시　합계:12000 미결:9000 초안:1000 가능:8000")+'</small>'+
       '<label>검색순서<select name="originalOrder">'+opts(originalOrders,"default")+'</select></label>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p><div id="originalNotes"></div>'+

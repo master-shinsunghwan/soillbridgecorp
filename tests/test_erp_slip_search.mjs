@@ -2398,6 +2398,11 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
 {
   const row={search:["SB-006 팬", "주문행 123"],quantities:{원수량:1200,잔여:16,가능:6}};
   assert.ok(returnLookup("원수량:1,200 sb-006 잔여:16 가능：6 팬")(row));
+  const partial={...row,quantities:{...row.quantities,확정:1180,초안:4}};
+  assert.ok(returnLookup("확정:1,180 초안：4 잔여:16 가능:6")(partial));
+  assert.ok(returnLookup("확정:0 초안:0")({search:[],quantities:{확정:0,초안:0}}));
+  for(const query of ["확정:1184","초안:0","확정:4 초안:1180","초안:4원"])
+    assert.ok(!returnLookup(query)(partial));
   const waiting={blocked:"출고 후 회수 내역 없음"};
   assert.equal(returnExclusions([waiting,{blocked:""},{blocked:"전량 반품 완료"},waiting]),
     "출고 후 회수 내역 없음 2건 · 전량 반품 완료 1건");
