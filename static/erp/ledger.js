@@ -6625,6 +6625,13 @@ export function manualStockWarnings(lines,kind,stocks){
   return lines.flatMap((row,i)=>manualStockWarning(row,kind,stocks)?[i]:[]);
 }
 
+export function returnStockLimit(kind,stock,remaining){
+  if(kind!=="purchase_return"||!stock||!/^\d+$/.test(remaining)||!/^-?\d+$/.test(stock.available))return null;
+  const room=Number(remaining),available=Number(stock.available);
+  if(!Number.isSafeInteger(room)||!Number.isSafeInteger(available))return null;
+  return Math.max(0,Math.min(room,available));
+}
+
 export function manualStockPreview(stock,kind,qty,undo=false){
   if(!stock||!["purchase","sale","sale_return","purchase_return"].includes(kind)||
     !/^\d{1,8}$/.test(qty)||!Number(qty))return null;
@@ -10223,7 +10230,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             movement({manual_stock_id:key.value,kind:f.kind.value,quantity:f.qty.value},false,stock.unit)+"\n"+preview.text+
             manualHoldHint(stock,f.kind.value,connected?r.party_id:f.party?.value,db.holds);
         hint.toggleAttribute("data-shortage",Boolean(preview?.warning));
-        const message=kitHint&&key.value?text+"\n"+kitHint:text;
+        const cap=returnStockLimit(f.kind.value,stock,f.qty.max);
+        const ceiling=cap===null?"":"\n조회 기준 반출 가능 최대 "+money(cap)+stock.unit+
+          " · 원전표 잔여와 판매가능 중 작은 수량입니다. 확정 시 재고를 다시 확인합니다.";
+        const message=text+ceiling+(kitHint&&key.value?"\n"+kitHint:"");
         if(hint.textContent!==message)hint.textContent=message;
       }
       const values=new FormData(form);

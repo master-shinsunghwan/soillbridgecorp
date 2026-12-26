@@ -2975,7 +2975,16 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
-import {gradeReference,manualItemReference,batchItemReference,manualStockPreview,manualStockWarnings,manualHoldHint} from "../static/erp/ledger.js";
+import {gradeReference,manualItemReference,batchItemReference,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit} from "../static/erp/ledger.js";
+{
+  assert.equal(returnStockLimit("purchase_return",{available:3},"9"),3);
+  assert.equal(returnStockLimit("purchase_return",{available:"11"},"9"),9);
+  assert.equal(returnStockLimit("purchase_return",{available:-1},"9"),0);
+  assert.equal(returnStockLimit("sale_return",{available:3},"9"),null);
+  assert.equal(returnStockLimit("purchase_return",null,"9"),null);
+  assert.equal(returnStockLimit("purchase_return",{available:3},""),null);
+  console.log("PASS purchase return ceiling respects available stock and unreturned quantity");
+}
 {
   const stock={id:"warehouse-a",unit:"개"};
   const hold={stock_id:stock.id,party_id:"s1",status:"approved",remaining:4,quantity:20};
