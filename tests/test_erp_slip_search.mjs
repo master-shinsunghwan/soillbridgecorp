@@ -1296,12 +1296,18 @@ import {returnReversalLimits} from "../static/erp/ledger.js";
 import {returnExclusions} from "../static/erp/ledger.js";
 import {quickSettlementReview} from "../static/erp/ledger.js";
 import {journalReturnDateChoice} from "../static/erp/ledger.js";
+import {repeatedTradeReview} from "../static/erp/ledger.js";
 import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
   const line={kind:"purchase",party_id:"P",trade_date:"2026-12-23",state:"draft",sku_id:"X",quantity:2,price:500,tax:0};
   const fields={party:{value:"P"},date:{value:line.trade_date},kind:{value:"purchase"}};
   const row={sku:"X",qty:"2",price:"500",tax:"0"};
   assert.deepEqual(repeatedTradeLines([line,line],fields,[{...row,qty:"1"},row,row]),[2,3]);
+  const stocked={...line,manual_stock_id:"W1"};
+  const current=[row,{...row,manualStock:"W1"},{...row,manualStock:"W2"}];
+  assert.deepEqual(repeatedTradeReview([stocked,{...line,balju_line:"UID"}],fields,current),
+    {matches:[1,2,3],changedStock:[1,3]});
+  assert.deepEqual(repeatedTradeReview([stocked,line],fields,current).changedStock,[3]);
   for(const change of [{kind:"sale"},{party_id:"Q"},{sku_id:"Y"},{trade_date:"2026-12-22"},{tax:1},
       {state:"posted"},{movement_id:"a"},{balju_line:"b"},{balju_link:"c"},{reversal_id:"d"}])
     assert.deepEqual(repeatedTradeLines([{...line,...change}],fields,[row]),[]);

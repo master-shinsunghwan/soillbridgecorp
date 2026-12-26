@@ -7884,16 +7884,25 @@ export function repeatedCashDraft(entry,fields){
 }
 
 export function repeatedTradeLines(previous,fields,rows){
+  return repeatedTradeReview(previous,fields,rows).matches;
+}
+
+export function repeatedTradeReview(previous,fields,rows){
   const {party,kind,date,costType}=fields;
-  if(!party?.value||!trades.includes(kind.value)||costType?.value)return [];
-  return rows.flatMap(({sku,qty,price,tax},i)=>{
+  const matches=[],changedStock=[];
+  if(!party?.value||!trades.includes(kind.value)||costType?.value)return {matches,changedStock};
+  rows.forEach(({sku,qty,price,tax,manualStock},i)=>{
     if(!sku||!/^\d{1,8}$/.test(qty)||!Number(qty)||!/^\d{1,12}$/.test(price)||
-        !Number(price)||!/^\d{1,12}$/.test(tax))return [];
-    return previous.some(line=>line.state==="draft"&&!line.reversal_id&&!line.cost_type&&
+        !Number(price)||!/^\d{1,12}$/.test(tax))return;
+    const candidates=previous.filter(line=>line.state==="draft"&&!line.reversal_id&&!line.cost_type&&
       !line.balju_line&&!line.balju_link&&!line.movement_id&&line.kind===kind.value&&
       line.party_id===party.value&&line.trade_date===date.value&&line.sku_id===sku&&
-      line.quantity===Number(qty)&&line.price===Number(price)&&line.tax===Number(tax))?[i+1]:[];
+      line.quantity===Number(qty)&&line.price===Number(price)&&line.tax===Number(tax));
+    if(!candidates.length)return;
+    matches.push(i+1);
+    if(!candidates.some(line=>(line.manual_stock_id||"")===(manualStock||"")))changedStock.push(i+1);
   });
+  return {matches,changedStock};
 }
 
 export function previousDraftReview(entries,entry,products=new Map(),stockLabel){
@@ -11243,8 +11252,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       batch?.update();
       if(repeatTrade&&batch){
         // Check every row even after moving to a different item.
-        const matches=repeatedTradeLines(priorLines,form.elements,batch.dueRows());
-        const message=matches.length?matches.join(", ")+"번 행의 거래일·거래처·구분·품목·수량·단가·세액이 직전 초안과 같습니다. 별도 거래인지 확인하세요.":"";
+        const {matches,changedStock}=repeatedTradeReview(priorLines,form.elements,batch.dueRows());
+        const stockNote=allowStock&&changedStock.length?" "+changedStock.join(", ")+"번 행은 재고 반영 여부 또는 창고가 다릅니다.":"";
+        const message=matches.length?matches.join(", ")+"번 행의 거래일·거래처·구분·품목·수량·단가·세액이 직전 초안과 같습니다."+stockNote+" 별도 거래인지 확인하세요.":"";
         repeatTrade.hidden=!message;
         if(repeatTrade.textContent!==message)repeatTrade.textContent=message;
       }
