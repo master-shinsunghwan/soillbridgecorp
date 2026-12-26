@@ -3805,7 +3805,17 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher} from "../static/
   console.log("PASS active private item by exact party, trade side and SKU");
 }
 
-import {filterRecentPrices} from "../static/erp/ledger.js";
+import {filterRecentPrices,recentVoucherLabel} from "../static/erp/ledger.js";
+{
+  const line={reference:"ROW-002",voucher_ref:"M-01",voucher_line:2,voucher_count:3,trade_date:"2026-12-26"};
+  assert.equal(recentVoucherLabel(line),"M-01 · 2/3 (ROW-002)");
+  for(const compare of [true,false]){
+    for(const query of ["ROW-002","M-01","전표번호:M-01 전표행:2"])
+      assert.deepEqual(filterRecentPrices([line],query,compare),[line]);
+    assert.deepEqual(filterRecentPrices([line],"전표번호:M-01 전표행:1",compare),[]);
+  }
+  console.log("PASS recent prices show both the shared voucher and its original line");
+}
 {
   const scope={kind:"sale",sku_id:"item",party_id:"S01",trade_date:"2026-12-23"};
   const sale={...scope,state:"posted",price_order:4,quantity:7,price:1500};

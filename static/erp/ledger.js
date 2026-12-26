@@ -89,6 +89,10 @@ function historicalPrivateLabel(row){
   return alias?"당시 전용 조건 · "+alias:"";
 }
 
+export function recentVoucherLabel(row){
+  return row.voucher_ref?voucherNumber(row)+" ("+row.reference+")":row.reference;
+}
+
 function recentPriceDetails(row){
   return [row.memo,historicalPrivateLabel(row),orderReference(row)].filter(Boolean);
 }
@@ -101,7 +105,7 @@ export function filterRecentPrices(rows,query,compare=false){
   if(!query.trim())return rows;
   const match=originalLookup(query);
   return rows.filter(entry=>match({entry,search:[
-    entry.reference,entry.trade_date,entry.trade_date.replaceAll("-",""),...(compare?comparisonDetails(entry):recentPriceDetails(entry))
+    recentVoucherLabel(entry),entry.trade_date,entry.trade_date.replaceAll("-",""),...(compare?comparisonDetails(entry):recentPriceDetails(entry))
   ]}));
 }
 
@@ -167,8 +171,10 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
   }
   const priceOnly=()=>scope.value==="price";
   scope.onchange=()=>{if(body.rows.length)render();};
-  modal.querySelector("p").textContent=top?kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product:
-    kinds[form.elements.kind.value]+" · "+form.elements.party.selectedOptions[0].text+"　"+product+" · 현거래처 확정 내역 없음";
+  const caption=modal.querySelector("p");
+  const currentLabel=top?kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product:"";
+  const comparisonLabel=kinds[form.elements.kind.value]+" · 전체 거래처 · 조회 전용　"+product+
+    (top?"":" · 현거래처 확정 내역 없음");
   if(marked){
     const note=document.createElement("p");
     note.className="baljuWarning";
@@ -177,7 +183,8 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
   }
   function addRow(source){
     const tr=body.insertRow();
-    for(const value of [source.trade_date,source.reference,money(source.quantity),money(source.price),money(source.tax)]){
+    const voucher=recentVoucherLabel(source);
+    for(const value of [source.trade_date,voucher,money(source.quantity),money(source.price),money(source.tax)]){
       tr.insertCell().textContent=value;
     }
     const compare=book.value==="all";
@@ -199,12 +206,12 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
     if(compare){
       use.textContent="조회 전용";
       use.setAttribute("aria-disabled","true");
-      use.setAttribute("aria-label",source.party_code+" "+source.reference+" 조회 전용");
+      use.setAttribute("aria-label",source.party_code+" "+voucher+" 조회 전용");
       tr.insertCell().append(use);
       return;
     }
     use.textContent=priceOnly()?"단가만":"적용";
-    use.setAttribute("aria-label",source.reference+(priceOnly()?" 단가만 적용":" 수량과 단가 적용"));
+    use.setAttribute("aria-label",voucher+(priceOnly()?" 단가만 적용":" 수량과 단가 적용"));
     tr.insertCell().append(use);
     const apply=()=>{
       if(!modal.open||book.value==="all")return;
@@ -236,6 +243,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
   search.setAttribute("aria-describedby","recentPriceHelp");
   const syncMode=()=>{
     const compare=book.value==="all";
+    caption.textContent=compare?comparisonLabel:currentLabel;
     help.textContent=(compare?"같은 품목과 거래 구분의 확정 내역입니다. 수량과 단가 적용은 현거래처에서만 가능합니다.":applyHelp)+orderHelp;
     search.placeholder=compare?"거래처 · 전표 · 일자 · 주문":normalHint;
     search.setAttribute("aria-label",compare?search.placeholder:normalLabel);
@@ -10995,7 +11003,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           note.style.display="block";
           note.style.overflowWrap="anywhere";
           note.dataset.recentSource="";
-          note.textContent=["선택 단가",chosen.trade_date,chosen.reference,money(chosen.price)+"원",
+          note.textContent=["선택 단가",chosen.trade_date,recentVoucherLabel(chosen),money(chosen.price)+"원",
             historicalPrivateLabel(chosen)].filter(Boolean).join(" · ");
           if(!valid()){
             note.className="baljuWarning";
