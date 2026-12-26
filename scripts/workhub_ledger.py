@@ -1936,6 +1936,7 @@ def journal_workbook(db, data):
         if report:
             append_item_amounts(book, rows)
         if report == "summary":
+            append_party_item_amounts(book, rows)
             sheet.title = "품목별 거래집계"
             sheet.append(["품목코드","품목명","단위","순매입 수량","순매출 수량","미수 증감","미지급 증감"])
             groups = {}
@@ -2026,9 +2027,7 @@ def journal_workbook(db, data):
     return finish_ledger_sheet(book, widths, "거래내역서" if compact else "입출내역")
 
 
-def append_item_amounts(book, rows):
-    sheet = book.create_sheet("순매입·순매출")
-    sheet.append(["구분", "전표 행 수", "공급가액", "세액", "합계", "품목코드 미지정 행 수"])
+def item_amount_rows(rows):
     for side, label in (("purchase", "순매입"), ("sale", "순매출")):
         count = gross = tax = uncoded = 0
         for row in rows:
@@ -2040,7 +2039,26 @@ def append_item_amounts(book, rows):
             tax += sign * (row["tax"] or 0)
             uncoded += int(not row["code"])
         if count:
-            sheet.append([label, count, gross - tax, tax, gross, uncoded])
+            yield [label, count, gross - tax, tax, gross, uncoded]
+
+
+def append_party_item_amounts(book, rows):
+    sheet = book.create_sheet("거래처별 검산")
+    sheet.append(["거래처코드", "거래처", "구분", "전표 행 수", "공급가액", "세액", "합계"])
+    groups = {}
+    for row in rows:
+        groups.setdefault(row["party_id"], []).append(row)
+    for group in groups.values():
+        for amounts in item_amount_rows(group):
+            sheet.append([group[0]["party_code"], group[0]["party"], *amounts[:5]])
+    format_ledger_sheet(sheet, [20, 32, 16, 16, 24, 22, 24])
+
+
+def append_item_amounts(book, rows):
+    sheet = book.create_sheet("순매입·순매출")
+    sheet.append(["구분", "전표 행 수", "공급가액", "세액", "합계", "품목코드 미지정 행 수"])
+    for amounts in item_amount_rows(rows):
+        sheet.append(amounts)
     format_ledger_sheet(sheet, [16, 16, 24, 22, 24, 28])
     sheet.freeze_panes = "B2"
 

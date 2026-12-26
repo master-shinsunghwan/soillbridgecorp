@@ -2217,6 +2217,8 @@ class Inventory(unittest.TestCase):
             self.assertEqual([summary.cell(2,i).value for i in range(4,8)], [0,9,99000,0])
             self.assertEqual(list(summary.parent["순매입·순매출"].values)[1:], [
                 ("순매출", 2, 90000, 9000, 99000, 0)])
+            self.assertEqual(list(summary.parent["거래처별 검산"].values)[1:], [
+                (self.code.upper(), "다온유통", "순매출", 2, 90000, 9000, 99000)])
 
     def test_ledger_workbook(self):
         from io import BytesIO

@@ -8275,6 +8275,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             rows:data.map(r=>[r.id,r.factor])});
           progress.textContent=item?"엑셀 "+lines.length+"품목 · 전표 "+data.length+"건":"엑셀 "+data.length+"건 · 누계 제외";
           if(itemReport)progress.textContent+=" · 순매입·순매출 시트 포함";
+          if(item)progress.textContent+=" · 거래처별 검산 포함";
         }catch(err){progress.textContent=err.message;}
         finally{for(const el of enabled)el.disabled=false;}
       };
@@ -8341,12 +8342,20 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const amounts=itemReport?Object.entries(ledgerItemAmounts(data)).filter(([,t])=>t.count).map(([side,t])=>
         `<p data-net-trade="${side}">${side==="sale"?"순매출":"순매입"} · 공급가액 ${money(t.net)}원 · 세액 ${money(t.tax)}원 · 합계 ${money(t.gross)}원</p>`
       ).join(""):"";
+      const partyAmounts=item?partyLedgerGroups(data,new Set(data.map(r=>r.party_id))).map(group=>{
+        const first=group[0];
+        return Object.entries(ledgerItemAmounts(group)).filter(([,t])=>t.count).map(([side,t])=>
+          `<p data-party-amount="${esc(first.party_code)}">${esc(first.party)} · ${esc(first.party_code)} · ${side==="sale"?"순매출":"순매입"} ${t.count}행 · 공급가액 ${money(t.net)}원 · 세액 ${money(t.tax)}원 · 합계 ${money(t.gross)}원</p>`
+        ).join("");
+      }).join(""):"";
       body.innerHTML="<h2>거래처원장 · "+esc(pick.selectedOptions[0].text)+"</h2><p>"+
         esc(title?partyLabel(title):parties?"선택 거래처 "+parties.selected.size+"곳":"전체 거래처")+"　"+esc(view.from||current[0].effective_on)+" ~ "+
         esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+data.length+"건 · 원"+
         (item?" · 품목코드가 있는 전표만 집계":periodItems?" · 매입·매출 및 반품만 포함 · 반품은 차감, 취소는 반대 부호":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
         condition+"</p>"+phoneLine(title?.id)+"<div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
-        "</thead><tbody>"+lines.join("")+"</tbody></table></div>"+amounts+"<p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>"+typeTable(data);
+        "</thead><tbody>"+lines.join("")+"</tbody></table></div>"+amounts+
+        (partyAmounts?"<h3>거래처별 검산</h3>"+partyAmounts:"")+
+        "<p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>"+typeTable(data);
     }
     pick.onchange=draw;
     memoMode.onchange=draw;
