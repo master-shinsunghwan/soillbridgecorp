@@ -1355,6 +1355,10 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   assert.match(detail,/&lt;S1&gt;[\s\S]*&lt;제품&gt; · &lt;메모&gt; · 장부만/);
   assert.match(detail,/2 × 500원 · 세액 100원 · 합계 1,100원/);
   assert.match(previousDraftReview([],{...trade,manual_stock_id:"s"}),/확정 시 재고 반영/);
+  assert.match(previousDraftReview([],{...trade,manual_stock_id:"s"},new Map(),()=>"<본창고> · −2개"),
+    /확정 시 재고 반영 · &lt;본창고&gt; · −2개/);
+  assert.doesNotMatch(previousDraftReview([],{...trade,manual_stock_id:"s",balju_link:"B"},new Map(),()=>"본창고"),
+    /본창고|확정 시 재고 반영/);
   const linked=previousDraftReview([],{...trade,balju_order:"PO-1",balju_line:"<10>"});
   assert.match(linked,/발주모아 PO-1 · 주문행 &lt;10&gt;/);
   assert.doesNotMatch(linked,/장부만|확정 시 재고 반영/);

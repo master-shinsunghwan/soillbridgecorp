@@ -7896,7 +7896,7 @@ export function repeatedTradeLines(previous,fields,rows){
   });
 }
 
-export function previousDraftReview(entries,entry,products=new Map()){
+export function previousDraftReview(entries,entry,products=new Map(),stockLabel){
   if(entry?.state!=="draft"||entry.reversal_id)return "";
   const voucher=voucherDetails(entries,entry);
   if((entry.manual_group||entry.voucher_ref)&&!voucher)return "";
@@ -7910,7 +7910,7 @@ export function previousDraftReview(entries,entry,products=new Map()){
     if(!trade)return link;
     const item=products.get(line.sku_id)||(line.cost_type?"부대비용":"");
     const origin=orderReference(line)||(line.balju_link?"발주모아 연결":line.movement_id?"물류 연결":
-      line.manual_stock_id?"확정 시 재고 반영":"장부만");
+      line.manual_stock_id?"확정 시 재고 반영"+(stockLabel?" · "+stockLabel(line):""):"장부만");
     const amounts=line.quantity!=null&&line.price!=null&&line.tax!=null?
       money(line.quantity)+" × "+money(line.price)+"원 · 세액 "+money(line.tax)+"원 · 합계 "+money(line.gross)+"원":"";
     return `<div data-previous-line>${esc([item,line.memo,origin].filter(Boolean).join(" · "))}<br>${amounts} ${link}</div>`;
@@ -10021,9 +10021,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           '<button type="button" data-tax-note hidden title="세액은 변경하지 않고 내부 비고에만 입력합니다">면세 비고 입력</button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F5"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
-          '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.</small>'+
+          '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.'+
+          (allowStock?' 다음 전표의 품목과 재고 반영 창고는 다시 선택하세요.':'')+'</small>'+
           '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
-        if(previousDraft)html+=previousDraftReview(db.finance.entries,previousDraft,products);
+        if(previousDraft)html+=previousDraftReview(db.finance.entries,previousDraft,products,
+          allowStock?line=>movement(line,false,db.stock.find(s=>s.id===line.manual_stock_id)?.unit||""):undefined);
       }
       if(copying&&entries.has(r.id))html+=reviewHistoryLink(entries.get(r.id),"복사 원본 이력");
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
