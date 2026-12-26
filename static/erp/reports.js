@@ -200,12 +200,17 @@ export function statementArchiveNote(selected){
     (removed?` · 현재 제외된 반입 ${removed}건`:"")+" · 발행 여부 별도 확인";
 }
 
-export function statementSelectionNote(selected){
+export function statementPrintScope(selected){
+  const partial=statementSelectionNote(selected,"");
+  return [partial,statementArchiveNote(selected)].filter(Boolean).join(" · ");
+}
+
+export function statementSelectionNote(selected,prefix=" · "){
   const partial=partialVouchers(selected);
   if(!partial.size)return "";
   const {sale}=selected.find(r=>partial.has(r.sale.manual_group));
   const rest=partial.size>1?" 외 "+(partial.size-1)+"건":"";
-  return " · 일부 품목만 선택 · "+sale.voucher_ref+" 전체 "+sale.voucher_count+"개 중 "+
+  return prefix+"일부 품목만 선택 · "+sale.voucher_ref+" 전체 "+sale.voucher_count+"개 중 "+
     partial.get(sale.manual_group)+"개"+rest;
 }
 
@@ -308,7 +313,7 @@ export function journalBalances(selected,entries,groups=[]){
 function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial}){
   const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
   const grouped=groupedStatements(selected);
-  const options={written:focused?.trade_date,lineScope:statementArchiveNote(selected)};
+  const options={written:focused?.trade_date,lineScope:statementPrintScope(selected)};
   if(!selected.length){
     add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 선택한 내역 전체를 확인한 뒤 다시 시도하세요.");
   }else{
@@ -327,7 +332,8 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
         add(details,"p",`${doc.period.code} · ${doc.party} · 매출 ${doc.period.count}건 · 공급가액 ${fmt(doc.subtotal)}원 · 세액 ${fmt(doc.tax)}원 · 합계 ${fmt(doc.subtotal+doc.tax)}원`);
       }
     }
-    if(options.lineScope)add(list,"p",options.lineScope);
+    const archiveNote=statementArchiveNote(selected);
+    if(archiveNote)add(list,"p",archiveNote);
     if(focused?.kind==="sale_return"){
       const sale=selected[0].sale;
       add(list,"p",`선택 반입 ${focused.reference} · ${focused.trade_date} → 원매출 ${sale.reference} · ${sale.trade_date}`);
@@ -492,7 +498,7 @@ function printStatement(documents,options={},actor,asOf){
     const sheet=sortable[target.selectedIndex];
     if(!sheet)return;
     arrangePrintRows(ordered.get(sheet.rows)??sheet.rows,next=>{ordered.set(sheet.rows,next);draw();},{
-      id:"statementOrder",title:sheet.party+" · 거래명세표 순서 변경",
+      id:"statementOrder",title:target.selectedOptions[0].textContent+" · 거래명세표 순서 변경",
       note:"이번 거래명세서에만 적용합니다. 보관본과 다른 양식의 순서는 유지됩니다.",
       reference:r=>r[1],
       describe:r=>[[r[0],r[1],r[2]].join(" · "),r[3]+"　수량 "+fmt(r[4]),
@@ -1611,7 +1617,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     print.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
       if(selected.length)restoreAfterPrint(printStatement(selected.map(r=>r.sheet),
-        {lineScope:statementArchiveNote(selected)},db.actor));
+        {lineScope:statementPrintScope(selected)},db.actor));
     };
     groupPrint=add(footer,"button","거래처별 집계 인쇄");
     if(ledgerRows){
@@ -1625,7 +1631,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
         summary.textContent="선택한 매출의 거래처 코드와 전표 정보를 확인하세요.";
         return;
       }
-      restoreAfterPrint(printStatement(documents,{lineScope:statementArchiveNote(selected)},db.actor));
+      restoreAfterPrint(printStatement(documents,{lineScope:statementPrintScope(selected)},db.actor));
     };
     registerPrint=add(footer,"button","선택 대장 인쇄");
     billPrint=add(footer,"button","선택 청구서");

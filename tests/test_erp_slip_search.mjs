@@ -2842,6 +2842,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
 }
 import {statementLookupFields} from "../static/erp/reports.js";
 import {statementLineScope,statementReturnNote,statementArchiveNote,statementChangeNote} from "../static/erp/reports.js";
+import {statementPrintScope} from "../static/erp/reports.js";
 import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
@@ -3958,6 +3959,9 @@ import {filterRecentPrices} from "../static/erp/ledger.js";
     assert.equal(statementLineScope({...child,voucher_line:0}),"선택 품목만");
     assert.equal(statementSelectionNote(picked),"");
     assert.match(statementSelectionNote([picked[1]]),/A1 전체 2개 중 1개/);
+    assert.doesNotMatch(statementPrintScope(picked),/일부 품목/);
+    assert.match(statementPrintScope([{...picked[1],last:{}}]),/^일부 품목만 선택 · A1 전체 2개 중 1개 · 보관본/);
+    console.log("PASS print scope preserves partial voucher and archive warnings together");
     const other={sale:{...picked[1].sale,manual_group:"another",voucher_ref:"A2"}};
     assert.match(statementSelectionNote([picked[0],other]),/외 1건/);
     assert.match(statementSelectionNote([...picked,other]),/A2 전체 2개 중 1개/);
