@@ -9687,7 +9687,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         showTaxChange();
       };
       restore.onclick=()=>{
-        if(writing||!manualTax||!f.qty.validity.valid||Number(f.qty.value)!==manualTax.quantity)return;
+        if(writing||returnWarning||restore.hidden||!manualTax||!f.qty.validity.valid||
+            Number(f.qty.value)!==manualTax.quantity)return;
         f.tax.value=manualTax.tax;
         f.tax.dispatchEvent(new Event("input",{bubbles:true}));
         focusSlipField(f.tax);
@@ -9776,6 +9777,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             balanceField.textContent=money(r.remaining)+"원";
             returnPlans=fresh.finance.plans;
             used=returnAllocations(fresh.finance.entries).get(r.id);
+            // A concurrent draft can make the previous partial quantity the final return.
+            // Recheck only the restore candidate. Keep the entered tax visible for review.
+            if(manualTax)manualTax=manualReturnTax(r,used,String(manualTax.quantity),String(manualTax.tax));
             const available=r.quantity-(used?.quantity||0);
             f.qty.max=String(Math.max(0,available));
             returnWarning=available>0?"":"반품 가능한 잔여 수량이 없습니다.";

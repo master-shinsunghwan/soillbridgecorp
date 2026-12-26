@@ -1634,6 +1634,13 @@ import {excessReturnLimit} from "../static/erp/ledger.js";
     assert.equal(manualReturnTax(item,used,qty,tax),null);
   console.log("PASS valid partial return tax overrides only");
 }
+{
+  const item={quantity:3,tax:330},pending={quantity:1,tax:110,pending:1};
+  assert.deepEqual(manualReturnTax(item,null,"2","222"),{quantity:2,tax:222});
+  assert.equal(manualReturnTax(item,pending,"2","222"),null);
+  assert.deepEqual(manualReturnTax(item,pending,"1","112"),{quantity:1,tax:112});
+  console.log("PASS concurrent return invalidates only stale VAT overrides");
+}
 assert.equal(excessReturnLimit("4","3"),"3");
 for(const [qty,max] of [["3","3"],["2","3"],["4","0"],["4",""],["4.5","3"],["1e2","3"],["100000000","3"]])
   assert.equal(excessReturnLimit(qty,max),"");
