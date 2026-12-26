@@ -50,7 +50,18 @@ import {cashBookPreview} from "../static/erp/ledger.js";
   assert.equal(cashBookPreview(null,"receipt",100),"");
   assert.equal(cashBookPreview({balance:0},"income",100,"discard"),"");
 }
-import {returnOutstandingPreview} from "../static/erp/ledger.js";
+import {returnOutstandingPreview,returnSourceLabel} from "../static/erp/ledger.js";
+{
+  const source={kind:"sale",id:"s",reference:"A-2",voucher_ref:"A",party_id:"S",trade_date:"2026-12-26"};
+  const row={kind:"sale_return",target_id:"s",party_id:"S"};
+  assert.equal(returnSourceLabel(source,row),"원전표 A · A-2 · 2026-12-26");
+  assert.equal(returnSourceLabel({...source,kind:"purchase",voucher_ref:"A-2"},{...row,kind:"purchase_return"}),
+    "원전표 A-2 · 2026-12-26");
+  for(const change of [{target_id:"other"},{party_id:"P"},{kind:"receipt"},{kind:"purchase_return"}])
+    assert.equal(returnSourceLabel(source,{...row,...change}),"");
+  assert.equal(returnSourceLabel(null,row),"");
+  console.log("PASS return source uses the exact original entry and matching party and direction");
+}
 {
   const sale={kind:"sale",remaining:3300};
   assert.equal(returnOutstandingPreview(sale,1100n),"원전표 미수금 3,300원 → 확정 후 예상 2,200원");

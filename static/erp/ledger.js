@@ -307,6 +307,15 @@ export {returnAllocations};
 // The user enters positive units and tax. Only the displayed effect on the
 // original purchase or sale changes sign. Never negate a stored amount.
 // The paid portion belongs to refund or carry, not the original open balance.
+export function returnSourceLabel(original,row){
+  if(!original?.id||!original.reference||original.id!==row?.target_id||
+     !["sale","purchase"].includes(original.kind)||row.kind!==original.kind+"_return"||
+     !original.party_id||original.party_id!==row.party_id)return "";
+  const voucher=original.voucher_ref;
+  return "원전표 "+(voucher&&voucher!==original.reference?voucher+" · ":"")+original.reference+
+    " · "+original.trade_date;
+}
+
 export function returnOutstandingPreview(original,gross,credit=null){
   if(!original||original.reversal_id||!["sale","purchase"].includes(original.kind)||
      original.remaining==null||original.remaining<0||!(gross>0))return "";
@@ -9057,7 +9066,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           returnScheduleText(original,plan,r.gross,r.credit_amount||0)||returnOutstandingPreview(original,r.gross,r.credit_amount||0);
         if(notice)html+='<p class="baljuWarning" data-return-schedule>'+esc(notice)+'</p>';
       }
-      if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · 입출금 별도 처리</p>";
+      if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · "+
+        (r.return_mode==="carry"?"차감 전표 별도 처리":"입출금 별도 처리")+"</p>";
       if(r.credit_source_id)html+="<p>반품 전표 "+esc(entries.get(r.credit_source_id)?.reference)+
         (r.target?" · 차감 전표 "+esc(r.target):" · 입출금 기록만 처리하며 이체하지 않습니다.")+"</p>";
       if(r.receipt_group){
@@ -9071,6 +9081,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }else if(["post","reverse","discard"].includes(op)){
         if(!r.bank_ref&&r.target&&["receipt","payment"].includes(r.kind))html+="<p>원전표　"+esc(r.target)+"</p>";
         html+=settlementBalanceLine(r,op)+reviewHistoryLink(r);
+        const original=entries.get(r.target_id),label=returnSourceLabel(original,r);
+        if(label)html+='<p data-return-source>'+esc(label)+" "+reviewHistoryLink(original,"원전표 이력")+"</p>";
       }
       if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+
         "<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>";
