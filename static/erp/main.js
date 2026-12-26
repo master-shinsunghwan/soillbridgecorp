@@ -401,14 +401,19 @@ function detail(r) {
     desc=info([r.party,partyCode&&"거래처코드 "+partyCode,s.name,"품목코드 "+s.code,s.warehouse].filter(Boolean).join(" · "));
     desc+=info([r.balju_order&&"발주모아 주문번호 "+r.balju_order,"주문행 "+(r.component_line||r.line_ref),
       r.component_line&&"예약행 "+r.line_ref].filter(Boolean).join(" · "));
-    desc+=info(`${r.component_note|| (r.hold_id?"홀딩에서 전환":"일반 예약")}　·　미출고 ${r.remaining}　·　반품 가능 ${r.shipped-r.returned}`);
+    const qty=n=>fmt(n)+(s.unit||"");
+    desc+=info([r.component_note|| (r.hold_id?"홀딩에서 전환":"일반 예약"),
+      "최초 예약 "+qty(r.quantity),"미출고 "+qty(r.remaining),"반품 가능 "+qty(r.shipped-r.returned)].join(" · "));
     desc+=info("출고요망일 "+(r.ship_by||"미지정")+" · "+shippingLabel(r)+" · "+orderStatus(r));
     actions+=button("처리 이력","data-order-history")+button("수주서 인쇄","data-order-slip");
     if(can("reserve"))actions+=button("자료복사","data-copy-order");
     if(r.remaining)actions+=command("order_due");
     if(r.component_id){
       const parent=stockById.get(r.component_parent);
-      desc+=info("세트 "+(parent?.name||r.component_line)+(parent?.code?" · 세트코드 "+parent.code:"")+" · 최초 "+r.component_lots+"세트 · 아래 개별 버튼은 선택한 구성품에만 적용됩니다.");
+      const per=Number.isSafeInteger(r.component_per)&&r.component_per>0&&r.component_per*r.component_lots===r.quantity
+        ?"세트당 "+qty(r.component_per):"세트당 수량 미확인";
+      desc+=info(["세트 "+(parent?.name||r.component_line),parent?.code&&"세트코드 "+parent.code,
+        "최초 "+r.component_lots+"세트",per,"아래 개별 버튼은 선택한 구성품에만 적용됩니다."].filter(Boolean).join(" · "));
       actions+=button(can("ship")?"세트 단위 처리":"세트 현황","data-fulfil-components","primary");
     }
     if(r.returned<r.shipped) actions+=command("return");
