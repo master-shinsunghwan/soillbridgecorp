@@ -3905,6 +3905,16 @@ export function adjustedUnitPrice(expression,percent="",direction="add"){
   return {result:Number(result),base:amount.result};
 }
 
+// Whole-won unit prices require a discount divisible by the quantity.
+export function lineDiscountLimits(base,qty){
+  if(!Number.isSafeInteger(base)||base<1||!/^\d{1,8}$/.test(qty)||!Number(qty))return null;
+  const step=BigInt(qty),before=BigInt(base)*step;
+  const cap=999999999999n;
+  const min=before>cap?((before-cap+step-1n)/step)*step:step;
+  const max=before-step<cap?before-step:cap/step*step;
+  return min<=max?{before,step,min,max}:null;
+}
+
 export function discountedLinePrice(expression,qty,discount){
   const amount=calculatorAmount(expression);
   if(amount.error)return amount;
@@ -3947,6 +3957,7 @@ function openPriceCalculator(form,manualSale){
   const editor=modal.querySelector("form"),input=editor.elements.expression;
   const output=modal.querySelector("[role=status]"),apply=modal.querySelector("[type=submit]");
   const initial=price.value;
+  const originalSku=f.sku?.value;
   input.value=initial;
   const {percent,direction}=editor.elements;
   const fixed=()=>direction?.value==="lineDiscount";
@@ -3960,7 +3971,15 @@ function openPriceCalculator(form,manualSale){
     apply.disabled=!result;
     output.textContent=!input.value?"계산할 금액을 입력하세요.":error||(base?money(base)+"원 → ":"")+money(result)+"원";
     output.classList.toggle("calcError",!!input.value&&!!error);
-    if(supply)output.textContent+=" · 공급가액 "+money(supply)+"원";
+    if(fixed()){
+      const unit=calculatorAmount(input.value).result;
+      const limits=lineDiscountLimits(unit,quantity);
+      const guide=editor.querySelector("[data-adjust-note]");
+      guide.textContent=limits?
+        `수량 ${quantity} · 할인액 ${money(limits.step)}원 단위 · ${money(limits.min)}~${money(limits.max)}원. 할인 후 단가만 저장되며 세액은 유지됩니다.`:
+        "수량과 계산식의 단가로 적용 가능한 정액 할인이 없습니다.";
+      if(supply)output.textContent+=` · 공급가액 ${money(limits.before)}원 − 할인 ${money(BigInt(percent.value))}원 = ${money(supply)}원`;
+    }
   }
   input.oninput=display;
   if(adjust){
@@ -3972,8 +3991,7 @@ function openPriceCalculator(form,manualSale){
       percent.inputMode=fixed()?"numeric":"decimal";
       percent.placeholder=fixed()?"할인액 (원)":"0.00";
       percent.setAttribute("aria-label",fixed()?"품목 할인액 (원)":"단가 조정률 (%)");
-      editor.querySelector("[data-adjust-note]").textContent=fixed()?
-        "수량 "+quantity+" 기준 · 이 행의 단가만 변경합니다. 세액은 별도로 확인하세요.":"원 단위 반올림 · 이번 단가만 적용";
+      if(!fixed())editor.querySelector("[data-adjust-note]").textContent="원 단위 반올림 · 이번 단가만 적용";
       display();
     };
     percent.onkeydown=e=>{
@@ -4042,7 +4060,8 @@ function openPriceCalculator(form,manualSale){
     e.preventDefault();
     const {result}=calculate();
     if(!result||!price.isConnected||price.disabled||price.readOnly||price.value!==initial)return;
-    if(fixed()&&(f.qty.value!==quantity||f.kind.value!=="sale"))return;
+    if(fixed()&&(!manualSale||f.qty.value!==quantity||f.kind.value!=="sale"||
+       f.costType?.value||f.sku?.value!==originalSku))return;
     price.value=String(result);
     price.dispatchEvent(new Event("input",{bubbles:true}));
     closeCalculator();
@@ -11271,7 +11290,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       tax.focus();
     };
     const pad=$("pricePad");
-    if(pad)pad.onclick=()=>openPriceCalculator(form,!source&&!shipment&&!connected&&form.elements.kind?.value==="sale");
+    if(pad)pad.onclick=()=>openPriceCalculator(form,!source&&!shipment&&!connected&&!form.elements.costType?.value&&form.elements.kind?.value==="sale");
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const repeatTrade=form.querySelector("[data-repeat-trade]");
     const priorLines=repeatTrade&&(voucherDetails(db.finance.entries,previousDraft)?.lines||[previousDraft]);

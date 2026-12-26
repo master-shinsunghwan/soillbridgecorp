@@ -609,6 +609,15 @@ import {taxFreeProductIds} from "../static/erp/ledger.js";
   db.itemProfiles=[];
   assert.equal(taxFreeProductIds(db).size,0);
 }
+import {lineDiscountLimits} from "../static/erp/ledger.js";
+{
+  assert.deepEqual(lineDiscountLimits(1000,"3"),{before:3000n,step:3n,min:3n,max:2997n});
+  assert.deepEqual(lineDiscountLimits(500000000001,"2"),{before:1000000000002n,step:2n,min:4n,max:999999999998n});
+  assert.equal(lineDiscountLimits(1,"3"),null);
+  assert.equal(lineDiscountLimits(1000,"0"),null);
+  assert.equal(lineDiscountLimits(999999999999,"99999999"),null);
+  console.log("PASS fixed line discount range respects unit divisibility and both amount caps");
+}
 import {adjustedUnitPrice,discountedLinePrice,ledgerItemAmounts} from "../static/erp/ledger.js";
 {
   const line=(kind,gross,tax,factor=1)=>({kind,gross,tax,factor});
