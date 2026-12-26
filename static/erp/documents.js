@@ -185,10 +185,12 @@ export function documents(db,view,api){
     }catch(error){win?.close();throw error;}
   }
   async function load(prefer="",saved="",pendingReview=null){
-    reset();
     const end=f.to.value;
-    query={actor:db.actor,kind:f.kind.value,from:f.kind.value==="sales"?f.from.value:end,to:end,party:f.party.value};
-    result=await api({...query,op:"document_list"});
+    const filter={actor:db.actor,kind:f.kind.value,from:f.kind.value==="sales"?f.from.value:end,to:end,party:f.party.value};
+    const fresh=await api({...filter,op:"document_list"});
+    reset();
+    query=filter;
+    result=fresh;
     const choices=new Map();
     for(const doc of [...result.documents,...result.history.map(v=>v.document)]){
       if(!choices.has(doc.party))choices.set(doc.party,doc);
@@ -302,13 +304,26 @@ export function documents(db,view,api){
         }
         record.onclick=()=>run(async()=>{
           const selected=channel.value;
-          await api({...base,op:"save_preview",request:requestId(),revisionId:revision.id,channel:selected,
-            count:log.length,reason:reason?.value.trim()||""});
-          reviewReasons.delete(selected);
+          let stale=false;
+          try{
+            await api({...base,op:"save_preview",request:requestId(),revisionId:revision.id,channel:selected,
+              count:log.length,reason:reason?.value.trim()||""});
+          }catch(error){
+            if(error.message!=="미리보기 이력이 변경되었습니다. 다시 조회하세요.")throw error;
+            stale=true;
+          }
+          if(!stale)reviewReasons.delete(selected);
           await load(doc.party,revision.id,reviewReasons);
           const next=out.querySelector('[aria-label="발송 채널"]');
           if(!next||versions.value!==revision.id)return;
           next.value=selected;next.onchange();
+          if(stale){
+            const warning=add(next.parentElement,"p","다른 미리보기 기록이 먼저 추가되어 이번 요청은 기록하지 않았습니다. 최신 이력을 확인하세요.","baljuWarning");
+            warning.setAttribute("role","alert");
+            warning.tabIndex=-1;
+            warning.focus();
+            next.addEventListener("change",()=>warning.remove(),{once:true});
+          }
         });
       }
       add(events,"small",revision?"선택 채널 미리보기 "+log.length+"회 · 실제 발송 없음":"보관 후 미리보기 이력을 기록할 수 있습니다.");
