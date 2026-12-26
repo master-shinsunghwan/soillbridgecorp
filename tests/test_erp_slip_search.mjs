@@ -3589,11 +3589,14 @@ import {batchReferenceValues} from "../static/erp/desktop.js";
   assert.equal(ref("B","purchase"),null);
   console.log("PASS manual reference separates purchase and sales grade, missing and zero prices, scope and permission");
 }
-import {settlementPlanReview} from "../static/erp/ledger.js";
+import {settlementPlanReview,paymentSelectionReview} from "../static/erp/ledger.js";
 {
   const trade={kind:"sale",party_id:"s",id:"A",payment_plan:{method:"cash",book:"1"}};
   const receipt={kind:"receipt",target_id:"A",party_id:"s",book_id:"1",payment_method:"cash"};
   assert.equal(settlementPlanReview(receipt,trade),"방법 일치 · 장부 일치");
+  assert.equal(paymentSelectionReview(trade.payment_plan,"cash","",true),"방법 일치 · 장부 미선택");
+  assert.equal(paymentSelectionReview(trade.payment_plan,"cash","2",true),"방법 일치 · 장부 다름");
+  assert.equal(paymentSelectionReview(trade.payment_plan,"bank","1",true),"방법 다름 · 장부 일치");
   assert.equal(settlementPlanReview({...receipt,book_id:"2",payment_method:"bank"},trade),"방법 다름 · 장부 다름");
   assert.equal(settlementPlanReview({...receipt,payment_method:null},trade),"방법 비교 불가 · 장부 일치");
   for(const change of [{party_id:"p"},{kind:"payment"},{target_id:"B"},{kind:"sale_refund"}])

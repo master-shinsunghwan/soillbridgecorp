@@ -6855,9 +6855,14 @@ export function settlementPlanReview(row,trade){
   const plan=trade?.payment_plan;
   if(!expected||!plan||trade.kind!==expected||!row.party_id||row.party_id!==trade.party_id||
      !row.target_id||row.target_id!==trade.id)return "";
-  const method=Object.hasOwn(paymentNames,row.payment_method)&&Object.hasOwn(paymentNames,plan.method)?
-    (row.payment_method===plan.method?"방법 일치":"방법 다름"):"방법 비교 불가";
-  const book=plan.book&&row.book_id?(plan.book===row.book_id?"장부 일치":"장부 다름"):"장부 비교 불가";
+  return paymentSelectionReview(plan,row.payment_method,row.book_id);
+}
+
+export function paymentSelectionReview(plan,methodId,bookId,editing=false){
+  const method=Object.hasOwn(paymentNames,methodId)&&Object.hasOwn(paymentNames,plan.method)?
+    (methodId===plan.method?"방법 일치":"방법 다름"):"방법 비교 불가";
+  const book=plan.book&&bookId?(plan.book===bookId?"장부 일치":"장부 다름"):
+    editing&&!bookId?"장부 미선택":"장부 비교 불가";
   return method+" · "+book;
 }
 
@@ -10111,7 +10116,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       ${plan?methodSelect(plan.method):""}
       ${select("book","결제장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),plan?.book||"")}
       <small data-slip-balance aria-live="polite" hidden></small>
-      ${plan?'<small data-payment-hint></small>':""}
+      ${plan?'<small data-payment-hint></small><p data-plan-comparison role="status"></p>':""}
       ${field("reference",name+" 전표번호","text",(r.kind==="sale"?"RC-":"PY-")+request.slice(0,8),61)}
       ${field("memo","적요","text",ref+" 전액 "+name,160)}
       <div class="manualReview">${voucher.lines.map(e=>{
@@ -10133,6 +10138,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       updatePayment?.();
       const book=form.elements.book;
       updateCashDate(dateHint,original,r.party_id);
+      if(plan){
+        const comparison=form.querySelector("[data-plan-comparison]");
+        const method=form.elements.paymentMethod.value;
+        comparison.textContent="원전표 결제 예정 · "+planLabel(r)+" / "+
+          paymentSelectionReview(plan,method,book.value,true);
+        comparison.className=method!==plan.method||book.value!==plan.book?"baljuWarning":"priceNote";
+      }
       const preview=form.elements.date.validity.valid?voucherBookPreview(db.finance.books.find(b=>b.id===book.value),
         payload.kind,payload.parts,payload.amount):"";
       showSlipBalance(balanceHint,book.value,true,book,preview);
@@ -10203,10 +10215,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(!canWrite()||dialog.open||writing||!head||head.id!==selected.settlement_group)return;
     const name=settlementName(head),action="전체 "+name+" "+({post:"확정",discard:"폐기",reverse:"취소"})[op];
     const preview=voucherDecisionPreview(db.finance.books,group,op);
+    const original=entries.get(head.target_id);
+    const comparison=settlementPlanReview(head,original);
     payload={op,request:requestKey(),actor:db.actor,entry:selected.id,settlementGroup:head.id};
     $("moneyTitle").textContent=action;
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
       <p>결제장부　${head.payment_method?paymentNames[head.payment_method]+" · ":""}${esc(head.book)} · ${esc(head.memo)}</p>
+      ${comparison?`<p data-plan-comparison class="${head.payment_method===original.payment_plan.method&&head.book_id===original.payment_plan.book?"priceNote":"baljuWarning"}">원전표 결제 예정 · ${esc(planLabel(original))} / ${esc(comparison)}</p>`:""}
       <div class="manualReview">${group.map(e=>`<section>
         <strong>${esc(e.target)} · ${esc(products.get(entries.get(e.target_id)?.sku_id)||entries.get(e.target_id)?.memo)}</strong>
         <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
