@@ -1,5 +1,16 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
+import {orderRowSearch} from "../static/erp/stock.js";
+{
+  const order={party_id:"s",component_line:"UID-1",line_ref:"UID-1#2",balju_order:"SO-1"};
+  const item={code:"PAN",warehouse:"본 창고"};
+  const match=q=>orderRowSearch(q,[{id:"s",code:"S1"},{id:"p",code:"P1"}])(order,item,{code:"KIT"},["예시 유통","프라이팬","SO-1"]);
+  assert.ok(match('창고:"본 창고" 거래처코드:S1 주문행:UID-1 주문번호:SO-1 세트코드:KIT 예약행:UID-1#2 품목코드：PAN 유통 팬'));
+  for(const q of ["주문번호:SO","거래처코드:s1","품목코드:KIT","세트코드:PAN","주문행:UID-1#2","예약행:UID-1","주문번호:","창고:본","예시 뚜껑"])
+    assert.ok(!match(q),q);
+  assert.ok(orderRowSearch("주문행:U 예약행:U")({line_ref:"U"},item,null,[]));
+  console.log("PASS order search separates original kit and reservation identities");
+}
 import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
 
 {
