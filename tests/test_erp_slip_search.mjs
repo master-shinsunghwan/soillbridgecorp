@@ -2728,6 +2728,13 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   const paid={...sale,planBook:{value:"cash1"}};
   const missing={...sale,qty:{value:"2"},price:{value:"0"}};
   assert.equal(quickSlipStep(key,"tax",missing),"price");
+  const newLine={party:{disabled:true},sku:{required:true,value:""},memo:{}};
+  assert.equal(quickSlipStep(key,"date",newLine),"sku");
+  assert.equal(quickSlipStep(key,"date",{...newLine,party:{}}),"party");
+  assert.equal(quickSlipStep(key,"date",{...newLine,movement:{}}),"movement");
+  for(const override of [{value:"PAN"},{hidden:true},{disabled:true},{readOnly:true},{required:false}]){
+    assert.equal(quickSlipStep(key,"date",{...newLine,sku:{...newLine.sku,...override}}),"memo");
+  }
   assert.equal(quickSlipStep(key,"tax",{...missing,qty:{value:""}}),"qty");
   assert.equal(quickSlipStep(key,"tax",{...missing,price:{value:"1"}}),"paymentMethod");
   assert.equal(slipArrow({key:"ArrowRight",target:missing.tax},missing,{quick:true}),"price");

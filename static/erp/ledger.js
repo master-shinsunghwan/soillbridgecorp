@@ -1481,6 +1481,10 @@ function afterRecoveryChoice(fields,next){
       field&&!field.disabled&&!field.readOnly&&!field.hidden)return next;
 }
 
+function pendingSlipItem(sku){
+  return sku?.required&&!sku.value&&!sku.hidden&&!sku.disabled&&!sku.readOnly;
+}
+
 export function quickSlipStep(e,name,fields,linked=false){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   if(name==="movement")return afterRecoveryChoice(fields,"memo");
@@ -1496,7 +1500,13 @@ export function quickSlipStep(e,name,fields,linked=false){
     const next=afterPaymentBook(fields);
     return next&&quickAmountStep(fields,name,next);
   }
-  if(name==="date")return ["book","party","movement","memo"].find(key=>fields[key]&&!fields[key].disabled);
+  if(name==="date"){
+    const first=["book","party","movement"].find(key=>fields[key]&&!fields[key].disabled);
+    if(first)return first;
+    if(pendingSlipItem(fields.sku))return "sku";
+    if(fields.memo&&!fields.memo.disabled)return "memo";
+    return;
+  }
   const order=["memo","qty","price","tax","slipCategory","paymentMethod",...returnReviewFields(fields),"reference"];
   const index=order.indexOf(name);
   if(index<0||(index>3&&!selectedTradeCategory(name,fields)))return;
@@ -10655,7 +10665,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         e.preventDefault();
         if(writing||!f.date.reportValidity())return;
         // On a new batch line the party is locked, but the item still needs selection.
-        const pendingItem=f.sku?.required&&!f.sku.value&&!f.sku.hidden?f.sku:null;
+        const pendingItem=pendingSlipItem(f.sku)?f.sku:null;
         const next=[f.book,f.party,f.movement,pendingItem,f.qty,f.price,f.tax,f.memo].find(field=>
           field&&!field.disabled&&!field.readOnly);
         next?.focus();
