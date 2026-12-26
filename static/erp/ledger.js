@@ -6643,11 +6643,13 @@ export function manualStockPreview(stock,kind,qty,undo=false){
   const unit=stock.unit||"";
   const shortage=-delta-(inspection?blocked:available);
   if(delta<0n&&shortage>0n){
-    const reason=inspection?"검수 대기":"판매가능";
-    const detail=inspection?"검수 대기 "+money(blocked)+unit:
-      "홀딩 "+money(held)+" · 예약 "+money(reserved)+" · 검수 대기 "+money(blocked)+" · 안전재고 "+money(safety);
-    return {warning:true,text:"조회 기준 "+reason+" "+money(shortage)+unit+" 부족 · "+(undo?"취소":"확정")+
-      " 전 재고 확인\n실재고 "+money(actual)+unit+" · 판매가능 "+money(available)+unit+" · "+detail};
+    const balance="실재고 "+money(actual)+unit+" · 판매가능 "+money(available)+unit;
+    if(inspection)return {warning:true,text:"조회 기준 검수 대기 "+money(shortage)+unit+" 부족 · 반입 취소 불가\n"+
+      balance+" · 검수 대기 "+money(blocked)+unit+"\n취소에 필요한 검수 대기 "+money(-delta)+unit+
+      "를 판매가능 재고로 대체할 수 없습니다. 검수 내역을 확인하세요."};
+    const detail="홀딩 "+money(held)+" · 예약 "+money(reserved)+" · 검수 대기 "+money(blocked)+" · 안전재고 "+money(safety);
+    return {warning:true,text:"조회 기준 판매가능 "+money(shortage)+unit+" 부족 · "+(undo?"취소":"확정")+
+      " 전 재고 확인\n"+balance+" · "+detail};
   }
   const change=(name,n,by)=>name+" "+money(n)+" → "+money(n+by)+unit;
   const nextAvailable=available+(inspection?0n:delta);
@@ -7629,9 +7631,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   const canWrite = () => db.permissions.includes("erp_finance_write");
   const canMove = () => ["erp_view","erp_manage"].every(key=>db.permissions.includes(key));
   const partners = side => db.parties.filter(p=>!p.trade_side||p.trade_side===side).map(p=>[p.id,partyLabel(p)]);
-  function movement(r,undo=false,unit=""){
+  function movement(r,undo=false,unit="",stocks=db.stock){
     if(!r.manual_stock_id)return r.movement_id||r.balju_line?"물류 연동 · 추가 반영 없음":"장부만";
-    const warehouse=db.stock.find(s=>s.id===r.manual_stock_id)?.warehouse||"지정 창고";
+    const warehouse=stocks.find(s=>s.id===r.manual_stock_id)?.warehouse||"지정 창고";
     const plus=["purchase","sale_return"].includes(r.kind)!==undo;
     return warehouse+" · "+(plus?"+":"−")+money(r.quantity)+unit+(r.kind==="sale_return"?" (검수 대기)":"");
   }
@@ -10251,7 +10253,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           !key.value?"물류에서 이미 처리했다면 장부만 선택하세요. 초안 저장 시 수량은 바뀌지 않습니다.":
           !preview?"수량과 창고를 확인하세요. 초안 저장 시 수량은 바뀌지 않습니다.":
           (preview.warning?"재고 반영 요청 ":"확정 시 ")+
-            movement({manual_stock_id:key.value,kind:f.kind.value,quantity:f.qty.value},false,stock.unit)+"\n"+preview.text+
+            movement({manual_stock_id:key.value,kind:f.kind.value,quantity:f.qty.value},false,stock.unit,warehouses)+"\n"+preview.text+
             manualHoldHint(stock,f.kind.value,connected?r.party_id:f.party?.value,stockData.holds);
         hint.toggleAttribute("data-shortage",Boolean(preview?.warning));
         const cap=returnStockLimit(f.kind.value,stock,f.qty.max);
