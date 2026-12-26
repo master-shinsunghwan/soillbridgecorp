@@ -9957,6 +9957,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function open(op,shipment,source,favorite=null,recoveryId=null) {
     return openForm(op,{shipment,source,favorite,recoveryId});
   }
+  // Disabling the focused lookup button would route Shift+Esc to the page.
+  function holdLookupFocus(button){
+    const held=document.activeElement===button;
+    if(held)dialog.focus({preventScroll:true});
+    return ()=>{
+      if(held&&dialog.open&&button.isConnected&&document.activeElement===dialog)
+        button.focus({preventScroll:true});
+    };
+  }
   function openForm(op,{shipment,shipmentDay,source,favorite,original,selection,recoveryId,fromMoves,quickDay,fastEntry,statementCopy=false,previousDraft,continuedAuto}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
@@ -10346,6 +10355,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(op==="settle"){
         const active=()=>dialog.open&&reselect.isConnected&&!writing&&
           !document.querySelector("dialog[open]:not(#moneyDialog)");
+        const restoreFocus=holdLookupFocus(reselect);
         reselect.disabled=true;
         reselect.textContent="미결 잔액 확인 중";
         try{
@@ -10366,6 +10376,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }finally{
           reselect.disabled=false;
           reselect.textContent="원전표 다시 선택";
+          restoreFocus();
         }
       }
       if(!confirm("저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?"))return;
@@ -10538,6 +10549,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         reload.onclick=async()=>{
           const periodButton=form.querySelector("[data-closed-period] button");
           if(writing||reload.disabled||periodButton?.disabled)return;
+          const restoreFocus=holdLookupFocus(reload);
           const noSource=form.querySelector("[data-return-no-source]");
           if(noSource)noSource.hidden=true;
           if(reselect)reselect.disabled=true;
@@ -10649,6 +10661,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
               $("moneySubmit").disabled=!!returnWarning;
               if(f.movement)f.movement.disabled=!!returnWarning;
               form.oninput();
+              restoreFocus();
             }
           }
         };
