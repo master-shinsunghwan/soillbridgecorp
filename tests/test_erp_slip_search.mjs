@@ -4080,6 +4080,26 @@ const data=slipIndex(finance);
   assert.equal(findSlips(linked("A",{...second,sku_id:"other"}),byLine).length,1);
   assert.equal(findSlips(linked("A",second),{...byLine,includeReturns:false}).length,1);
   assert.deepEqual(findSlips(linked("A"),{...query,from:"2026-12-23"}).map(r=>r.amount),[2200]);
+  const source={balju_order:"SO-1",balju_line:"UID-1"};
+  const filters={baljuOrder:"SO-1",baljuLine:" UID-1 ",includeReturns:true};
+  const indexed=linked("A",source);
+  assert.equal(findSlips(indexed,{...filters,includeReturns:false}).length,1);
+  assert.equal(findSlips(indexed,filters).length,3);
+  assert.equal(findSlips(indexed,{...filters,baljuLine:"UID-10"}).length,0);
+  assert.equal(findSlips(linked("B",source),filters).length,1);
+  assert.equal(findSlips(linked("A",{...source,sku_id:"wrong"}),filters).length,1);
+  const purchaseReturn=extra=>slipIndex({...finance,entries:[
+    {...sale,kind:"purchase",party_id:"P",...source},
+    {...finance.entries[1],kind:"purchase_return",target_id:"s",party_id:"P",...extra}
+  ]});
+  assert.equal(findSlips(purchaseReturn({}),filters).length,3);
+  assert.equal(findSlips(purchaseReturn({balju_line:"other"}),filters).length,1);
+  assert.equal(findSlips(purchaseReturn({balju_order:"other"}),filters).length,1);
+  assert.equal(findSlips(purchaseReturn({kind:"sale_return"}),filters).length,1);
+  assert.deepEqual(findSlips(indexed,{...filters,ref:"TEST-01",from:"2026-12-23"}).map(r=>r.amount),[2200]);
+  const printed=historyPrintScope(indexed,indexed,filters,"");
+  assert.match(printed,/원전표 연결 반품 포함/);
+  assert.doesNotMatch(printed,/UID-1|SO-1/);
 }
 assert.equal(data.length,3);
 assert.equal(findSlips(data,{ref:"test",amount:"11,000",book:"S-01",memo:"주문",product:"팬",code:"a-01",account:"매출"})[0].id,"s");

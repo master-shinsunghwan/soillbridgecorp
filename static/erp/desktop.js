@@ -821,9 +821,12 @@ export function slipIndex(finance){
       r.party_id&&source.party_id===r.party_id&&r.sku_id&&source.sku_id===r.sku_id?
       source.voucher_ref||source.reference:"";
     const returnLineRef=returnSource&&source.reference!==returnSource?source.reference:"";
+    // Preserve direct links. A return may inherit a search match only from its own verified source.
+    const returnIdentity=returnSource&&!r.balju_order&&!r.balju_line&&source.balju_order&&source.balju_line?
+      {balju_order:source.balju_order,balju_line:source.balju_line}:null;
     const direction=line[6]?"in":line[7]?"out":"credit";
     return {...r,code:product?.code||"",product:product?.name||"",unit:product?.unit||"",
-      direction,account:line[3],type:line[2],journalNote:line[5],returnSource,returnLineRef,
+      direction,account:line[3],type:line[2],journalNote:line[5],returnSource,returnLineRef,returnIdentity,
       amount:(r.factor===-1?-1:1)*(r.kind.endsWith("_return")?-1:1)*r.gross};
   });
 }
@@ -1044,7 +1047,7 @@ export function findSlips(index,query,specs){
   const rows=index.filter(r=>
     (!query.historyUnit||r.unit===query.historyUnit)&&
     has(specs?.get(r.sku_id),query.currentSpec)&&
-    identity(r)&&
+    (identity(r)||(query.includeReturns&&r.returnIdentity&&identity(r.returnIdentity)))&&
     (!query.voucherParty||(r.party_id===query.voucherParty.id&&
       (r.kind===query.voucherParty.side||r.kind===query.voucherParty.side+"_return")))&&
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
@@ -1294,8 +1297,13 @@ export function historyPrintScope(found,shown,query,orderLabel){
   const scope=[period,direction,kinds[query.kind],orderLabel,filtered?"추가 검색 조건 적용":""].filter(Boolean);
   if(query.historyUnit)scope.push("현재 품목 단위 "+query.historyUnit);
   if(query.currentSpec?.trim())scope.push("현재 규격 조건 적용");
-  if(query.includeReturns&&query.ref?.trim())scope.push("원전표 연결 반품 포함");
+  if(query.baljuOrder?.trim()||query.baljuLine?.trim())scope.push("발주모아 번호 조건 적용");
+  if(includesLinkedReturns(query))scope.push("원전표 연결 반품 포함");
   return "["+title+"] 거래내역 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력\n"+scope.join(" · ");
+}
+
+function includesLinkedReturns(query){
+  return query.includeReturns&&(query.ref?.trim()||query.baljuOrder?.trim()||query.baljuLine?.trim());
 }
 
 export function slipPrintTitle(mode,rows,found){
@@ -1348,6 +1356,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):
     code&&!moves?all.filter(isItemSlip):all;
   const party=pickerItem&&view.fromVoucher&&["sale","purchase"].includes(view.side)&&view.voucherParty;
+  const linkedSearch=(tabbed||view.fromLedger)&&index.some(r=>r.balju_order||r.balju_line||r.returnIdentity);
   modal.id="slipSearch";
   modal.setAttribute("aria-labelledby","slipTitle");
   const field=(name,title,type="search",attr="")=>`<label>${title}<input name="${name}" type="${type}" ${attr}></label>`;
@@ -1361,8 +1370,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
         <option value="current"${view.fromLedger?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
       ${field("book","장부·거래처")}${field("ref","전표번호")}
-      ${code&&!moves?'<label class="saveDirection"><input type="checkbox" name="includeReturns">원전표 번호로 반품도 찾기</label>':""}
-      ${(tabbed||view.fromLedger)&&index.some(r=>r.balju_order||r.balju_line)?
+      ${(code||tabbed)&&!moves?`<label class="saveDirection"><input type="checkbox" name="includeReturns">${linkedSearch?"원전표·주문번호로 반품도 찾기":"원전표 번호로 반품도 찾기"}</label>`:""}
+      ${linkedSearch?
         field("baljuOrder","발주모아 주문번호","search",'placeholder="전체 번호 일치" autocomplete="off"')+
         field("baljuLine","발주모아 주문행","search",'placeholder="고유번호 전체 일치" autocomplete="off"'):""}
       ${field("memo","적요검색어")}${field("account","계정과목")}
@@ -1635,7 +1644,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
       (pickerItem?` · 조회 전용 · 닫으면 ${view.fromLedger?"거래처원장":view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
-    if(q.includeReturns&&q.ref?.trim())summary.textContent+=" · 연결 반품과 취소는 각 처리일 기준입니다.";
+    if(includesLinkedReturns(q))summary.textContent+=" · 연결 반품과 취소는 각 처리일 기준입니다.";
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
     if(aliasScope)summary.textContent+=" · "+aliasScope;
     const heading=slipPrintTitle(mode,shown,found);
