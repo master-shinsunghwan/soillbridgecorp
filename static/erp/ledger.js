@@ -10282,7 +10282,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     shortcutContinue=again;
     try{form.requestSubmit(save);}finally{shortcutContinue=null;}
   }
-  form.onkeydown=e=>{
+  // Clicking a non-input area can leave focus on the dialog itself.
+  dialog.onkeydown=e=>{
+    if(e.target===dialog&&e.key!=="Escape")return;
     if(e.key==="Enter"&&e.repeat&&e.target===$("moneySubmit")&&
         ["pickOriginal","pickSettlement"].includes(payload?.op)){
       e.preventDefault();
