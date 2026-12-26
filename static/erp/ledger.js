@@ -7879,8 +7879,19 @@ export function repeatedCashDraft(entry,fields){
   if(entry?.state!=="draft"||entry.reversal_id||!entry.book_id||!["income","expense"].includes(entry.kind))return false;
   const {book,date,kind,price,memo}=fields;
   return book.value===entry.book_id&&kind.value===entry.kind&&date.value===entry.trade_date&&
-    /^\d+$/.test(price.value)&&Number(price.value)===entry.gross&&!!memo.value.trim()&&
+    /^\d{1,12}$/.test(price.value)&&entry.gross>0&&Number(price.value)===entry.gross&&!!memo.value.trim()&&
     memo.value.trim()===entry.memo?.trim();
+}
+
+export function repeatedCashWarning(entry,fields,books){
+  if(!repeatedCashDraft(entry,fields)||fields.price.validity?.valid===false||fields.date.validity?.valid===false)return "";
+  const warning="직전 초안과 거래일·장부·구분·금액·적요가 같습니다. 별도 거래인지 확인하세요.";
+  const book=books.find(b=>b.id===entry.book_id);
+  if(book?.balance==null)return warning;
+  const total=BigInt(entry.gross)*2n;
+  const projected=BigInt(book.balance)+cashChange(entry.kind,total);
+  return warning+" 두 건 모두 확정하면 "+(entry.kind==="income"?"입금":"출금")+" 합계 "+money(total)+
+    "원 · 예상 장부 잔액 "+money(projected)+"원 (다른 초안 제외)";
 }
 
 export function repeatedTradeLines(previous,fields,rows){
@@ -7930,7 +7941,7 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel)
     ${cash?`<div>장부 · ${esc(entry.book||"")}　적요 · ${esc(entry.memo||"")}</div>`:""}
     ${trade?esc([entry.party,entry.party_code].filter(Boolean).join(" · ")):""}
     ${review}
-  </details>${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden>직전 초안과 거래일·장부·구분·금액·적요가 같습니다. 별도 거래인지 확인하세요.</p>':
+  </details>${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden></p>':
     trades.includes(entry.kind)?'<p class="baljuWarning" role="status" data-repeat-trade hidden></p>':""}`;
 }
 export function nextDraftFocus(data,repeat,shortcut,automatic=data.autoReference){
@@ -11106,7 +11117,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       const lineSupply=(needsBook?1n:number("qty"))*number("price"),lineTax=number("tax");
       const gross=lineSupply+lineTax;
-      if(repeatCash)repeatCash.hidden=!repeatedCashDraft(previousDraft,form.elements);
+      if(repeatCash){
+        const message=repeatedCashWarning(previousDraft,form.elements,db.finance.books);
+        repeatCash.hidden=!message;
+        if(repeatCash.textContent!==message)repeatCash.textContent=message;
+      }
       const warning=validateSlipAmounts(form.elements,gross)||returnWarning;
       syncSettlement?.();
       if(needsBook)previewCashEntry(balanceHint,form.elements.kind.value);

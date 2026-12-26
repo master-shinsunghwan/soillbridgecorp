@@ -1297,6 +1297,7 @@ import {returnExclusions} from "../static/erp/ledger.js";
 import {quickSettlementReview} from "../static/erp/ledger.js";
 import {journalReturnDateChoice} from "../static/erp/ledger.js";
 import {repeatedTradeReview} from "../static/erp/ledger.js";
+import {repeatedCashWarning} from "../static/erp/ledger.js";
 import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
   const line={kind:"purchase",party_id:"P",trade_date:"2026-12-23",state:"draft",sku_id:"X",quantity:2,price:500,tax:0};
@@ -1344,6 +1345,13 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   const fields={book:{value:"B"},kind:{value:"income"},date:{value:a.trade_date},price:{value:"1100"},memo:{value:" <배송비> "}};
   assert.match(previousDraftReview([cash],cash),/&lt;장부&gt;.*&lt;배송비&gt;/);
   assert.equal(repeatedCashDraft(cash,fields),true);
+  const books=[{id:"C",balance:100},{id:"B",balance:"-500"}];
+  assert.match(repeatedCashWarning(cash,fields,books),/입금 합계 2,200원 · 예상 장부 잔액 1,700원/);
+  assert.match(repeatedCashWarning({...cash,kind:"expense"},{...fields,kind:{value:"expense"}},books),
+    /출금 합계 2,200원 · 예상 장부 잔액 -2,700원/);
+  assert.doesNotMatch(repeatedCashWarning(cash,fields,[]),/예상 장부 잔액/);
+  assert.equal(repeatedCashWarning(cash,{...fields,price:{value:"0000000001100"}},books),"");
+  assert.equal(repeatedCashWarning(cash,{...fields,book:{value:"C"}},books),"");
   for(const change of [{kind:"expense"},{book_id:"C"},{trade_date:"2026-12-22"},{memo:"기타"},{gross:1101},
       {state:"posted"},{reversal_id:"c"}])assert.equal(repeatedCashDraft({...cash,...change},fields),false);
   assert.equal(repeatedCashDraft(cash,{...fields,price:{value:"11e2"}}),false);
