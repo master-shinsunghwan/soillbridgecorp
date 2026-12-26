@@ -4762,6 +4762,8 @@ function bindDescription(form,db,api){
   };
   memo.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
+    // Esc cancels a pending description search. Shift+Esc belongs to the voucher.
+    if(e.key==="Escape"&&e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey)return;
     // Only expand a newly typed number. Tab keeps it as text. Let Enter advance normally.
     if(choice&&e.key==="Enter"&&plainEntryKey(e))applyNumber();
     const toggle=e.altKey&&e.code==="KeyL"&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey;
