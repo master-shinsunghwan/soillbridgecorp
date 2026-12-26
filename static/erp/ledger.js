@@ -8624,6 +8624,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     }
     let actions="";
     if(manualPrintRows(all,r).length){
+      if(voucher)actions+=btn("printVoucherLine","선택 품목 출력");
       actions+=btn("manualPrint",voucher?"전표 전체 출력":"함께 입력한 품목 출력");
       if(canWrite()&&r.kind==="sale")actions+=btn("manualStatement",voucher?"전표 전체 명세서":"함께 입력한 매출 명세서");
     }
@@ -9891,6 +9892,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       if(!canWrite()||!selected)return;
       const rows=selected.kind==="sale"?manualPrintRows(all,selected):statementVoucherRows(all,selected);
       if(rows.length)journalStatements(db,rows);
+      return;
+    }
+    if(op==="printVoucherLine"){
+      if(!selected?.voucher_ref)return;
+      const line=manualPrintRows(all,selected).find(row=>row.id===selected.id);
+      if(line)journalPrint(db,[line],line,{from:line.effective_on,to:line.effective_on,currentOnly:true});
       return;
     }
     if(op==="manualPrint"){
