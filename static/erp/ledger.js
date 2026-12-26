@@ -6733,7 +6733,7 @@ export function bookLookupKey(e,{empty,prompt,asked,payment,typed}){
   // Let the next Tab pass after a cancelled lookup instead of trapping focus.
   if(e.key==="Tab"&&prompt&&!asked)return "search";
 }
-export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false,hasRecentPrice=false){
+export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false,hasRecentPrice=false,blankItem=false){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
   if(directEntry&&e.altKey&&!e.ctrlKey&&!e.shiftKey&&(e.code==="KeyC"||e.key?.toLowerCase()==="c"))
     return e.repeat?"keepEntry":"confirmClose";
@@ -6751,6 +6751,7 @@ export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false
     if(e.target?.type==="date")return "calendar";
     // Dedicated lookup fields handle F12 first. Other inputs need a ledger before item entry.
     if(directEntry&&emptyBook)return "pickBook";
+    if(directEntry&&blankItem&&e.target?.name==="slipNote")return "pickItem";
     if(directEntry&&canAppend&&["price","tax"].includes(e.target?.name))return "pickItem";
     if(directEntry&&["sku","qty"].includes(e.target?.name))return "pickItem";
   }
@@ -10897,6 +10898,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     let purchaseSnapshot=db;
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData);
     if(batch)checkTotal=bindTotalCheck(form,batch,focusSlipField);
+    if(batch&&form.elements.slipNote)form.elements.slipNote.title="품목을 선택하기 전에는 F12로 품목 찾기";
     if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";
     const findItem=$("findItem");
@@ -11843,7 +11845,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const pickerClose=e.key==="Escape"&&e.shiftKey&&["pickOriginal","pickSettlement"].includes(payload?.op);
     const canAppend=!!(batch&&form.elements.sku.value&&!$("bulkManualItems").hidden);
     const recent=e.key==="F8"&&e.shiftKey&&form.querySelector("#priceInfo:not([hidden]) #lookupRecentPrice");
-    const action=slipShortcut(e,protectEntry||pickerClose,book&&!book.disabled&&!book.value,canAppend,!!recent);
+    const blankItem=batch&&!form.elements.sku.disabled&&!form.elements.sku.value;
+    const action=slipShortcut(e,protectEntry||pickerClose,book&&!book.disabled&&!book.value,canAppend,!!recent,!!blankItem);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
     if(action==="reorderManualLines"){
       if(!batch||$("sortManualItems").hidden)return;

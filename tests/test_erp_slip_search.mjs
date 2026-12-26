@@ -2050,6 +2050,13 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
   console.log("PASS voucher item history F8 stays in product fields and respects modifiers");
   assert.equal(slipShortcut({key:"F12",target:{type:"date"}}),"calendar");
   assert.equal(slipShortcut({key:"F12",target:{type:"text"}}),undefined);
+  const noteKey={key:"F12",target:{name:"slipNote"}};
+  assert.equal(slipShortcut(noteKey,true,false,false,false,true),"pickItem");
+  assert.equal(slipShortcut(noteKey,true,true,false,false,true),"pickBook");
+  assert.equal(slipShortcut(noteKey,true,false,true),undefined);
+  assert.equal(slipShortcut(noteKey,false,false,false,false,true),undefined);
+  for(const flag of ["ctrlKey","shiftKey","altKey","metaKey","isComposing","defaultPrevented"])
+    assert.equal(slipShortcut({...noteKey,[flag]:true},true,false,false,false,true),undefined);
   for(const name of ["sku","qty"]){
     const e={key:"F12",target:{name}};
     assert.equal(slipShortcut(e,true),"pickItem");
