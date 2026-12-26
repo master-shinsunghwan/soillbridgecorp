@@ -3776,6 +3776,16 @@ function taxScope(f,sku=f.sku.value){
   return JSON.stringify([f.party.value,f.kind.value,sku,f.costType.value]);
 }
 
+// An explicit VAT amount may precede the item or price. Do not infer a
+// confirmed basis from fields completed later, or from untouched defaults.
+export function enteredTaxBasis(f){
+  const basis=manualTaxBasis(f);
+  if(basis)return basis;
+  const tax=f.tax.value;
+  if(!f.party.value||f.costType.value||!trades.includes(f.kind.value)||!/^\d{1,12}$/.test(tax))return null;
+  return {scope:taxScope(f),qty:f.qty.value,price:f.price.value,tax,early:true};
+}
+
 export function amountShortcut(e){
   return e.key==="F4"&&plainEntryKey(e,true)&&["qty","price","tax"].includes(e.target?.name);
 }
@@ -10155,7 +10165,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const calculate=$("calculateAmounts");
     if(calculate){
       calculate.onclick=()=>openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value));
-      form.elements.tax.addEventListener("input",()=>{terms.taxBasis=manualTaxBasis(form.elements);});
+      form.elements.tax.addEventListener("input",()=>{terms.taxBasis=enteredTaxBasis(form.elements);});
       terms.taxHint=document.createElement("p");
       terms.taxHint.className="baljuWarning";
       terms.taxHint.dataset.taxReview="";
@@ -10189,7 +10199,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const tax=form.elements.tax;
       if(writing||zeroTax.hidden||tax.disabled||tax.value||tax.validity.badInput)return;
       tax.value="0";
-      terms.taxBasis=manualTaxBasis(form.elements);
+      terms.taxBasis=enteredTaxBasis(form.elements);
       form.oninput();
       tax.focus();
     };
@@ -10650,7 +10660,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }
         const changed=changedTaxBasis({taxBasis:terms.taxBasis,qty:f.qty.value,price:f.price.value,tax:f.tax.value});
         terms.taxHint.hidden=!changed;
-        const warning=changed&&terms.taxBasis.scopeChanged?
+        const warning=changed&&basis.early?
+          `품목·수량·단가를 모두 입력하기 전에 적은 세액 ${money(basis.tax)}원입니다. 다시 계산하거나 유지할지 확인하세요.`:
+          changed&&terms.taxBasis.scopeChanged?
           `거래처, 거래 구분 또는 품목이 바뀌었습니다. 세액 ${money(basis.tax)}원을 다시 계산하거나 유지할지 확인하세요.`:
           changed?`세액 ${money(basis.tax)}원은 이전 수량 ${money(basis.qty)} × 단가 ${money(basis.price)}원 기준입니다 (${basis.method}). 세액을 다시 계산하거나 직접 입력하세요.`:"";
         terms.keepTax.hidden=!changed||!manualTaxBasis(f);

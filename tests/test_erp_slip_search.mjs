@@ -472,7 +472,7 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS individual receipts and payments review the amount before saving");
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
-import {amountShortcut,changedTaxBasis,manualTaxBasis} from "../static/erp/ledger.js";
+import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis} from "../static/erp/ledger.js";
 {
   const key={key:"F4",target:{name:"price"}};
   for(const name of ["qty","price","tax"])assert.ok(amountShortcut({...key,target:{name}}));
@@ -490,6 +490,17 @@ import {amountShortcut,changedTaxBasis,manualTaxBasis} from "../static/erp/ledge
   for(const patch of [{tax:""},{price:"0"},{qty:""},{sku:""},{party:""},{costType:"fee"},{kind:"sale_return"}])
     assert.equal(basis(patch),null);
   console.log("PASS explicit manual VAT basis for completed trade quantities and prices only");
+  const entered=patch=>enteredTaxBasis(Object.fromEntries(Object.entries({...fields,...patch}).map(([k,value])=>[k,{value}])));
+  for(const patch of [{qty:""},{price:""},{price:"0"}]){
+    const taxBasis=entered(patch);
+    assert.ok(taxBasis.early);
+    assert.ok(changedTaxBasis({...fields,taxBasis}));
+  }
+  assert.ok(entered({sku:"",tax:"100"}).early);
+  assert.deepEqual(entered(),basis());
+  for(const patch of [{party:""},{tax:""},{costType:"fee"},{kind:"sale_return"}])
+    assert.equal(entered(patch),null);
+  console.log("PASS explicit VAT entered before the trade fields are complete");
 }
 import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
 {
