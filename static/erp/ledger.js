@@ -7751,13 +7751,15 @@ function previewManualLines(items,heading,caption,conflict,edit){
   modal.setAttribute("aria-label",heading);
   modal.style.overflowWrap="anywhere";
   let supply=0n,tax=0n,complete=0;
-  const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,warning},i)=>{
+  const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,warning,stockLabel,stockWarning},i)=>{
     const issue=manualLineIssue(line);
     if(!issue){supply+=amount;tax+=vat;complete++;}
     const detail=issue?issue.message:
       money(qty)+(unit||"")+" × "+money(price)+"원 · 공급가 "+money(amount)+"원 · 세액 "+money(vat)+"원";
     return `<button type="button" data-edit="${i}"><span><strong>${i+1}. ${esc(name||"품목 미선택")}</strong> ${esc(code)}
-      <br>${esc(detail)}${warning?"<br>"+esc(warning):""}</span>
+      <br>${esc(detail)}${stockLabel?"<br>"+esc(stockLabel):""}
+      ${stockWarning?'<br><strong class="lineConflict">'+esc(stockWarning)+'</strong>':""}
+      ${warning?"<br>"+esc(warning):""}</span>
       <strong>${issue?"입력 중":money(amount+vat)+"원"}</strong></button>`;
   }).join("");
   modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
@@ -8055,6 +8057,16 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const items=manualOrderRows(lines,catalog,taxFreeItems);
     for(const item of items){
       const row=item.line,match=linkedMatch(row);
+      if(f.manualStock&&row.sku){
+        const stock=stockById.get(row.manualStock);
+        if(row.manualStock){
+          item.stockLabel=(stock?.warehouse||"창고 확인 필요")+" · 확정 시 "+(f.kind.value==="sale"?"출고":"입고");
+          item.stockWarning=manualStockWarning(row,f.kind.value,stockById);
+        }else{
+          item.stockLabel="장부만 · 재고 미반영";
+          if(row.warehouseReset)item.stockWarning="품목 변경으로 창고 선택 해제";
+        }
+      }
       item.warning=[match?"발주모아·물류 연결 거래와 일치":match===null?"연결 내역 재조회 필요":"",
         reviewPrice(row)?priceReminder(row):"",
         changedTaxBasis(row)?taxReminder(row):hasExemptTax(row)?"세액 재확인":""
@@ -8065,7 +8077,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),index=>{
       if(!preview.isConnected||save.disabled)return;
       const row=lines[index];
-      const field=reviewPrice(row)?f.price:changedTaxBasis(row)||hasExemptTax(row)?f.tax:null;
+      const field=reviewPrice(row)?f.price:changedTaxBasis(row)||hasExemptTax(row)?f.tax:
+        items[index].stockWarning?f.manualStock:null;
       edit(index);
       if(field&&!field.disabled&&!field.readOnly)focusSlipField(field);
     });
