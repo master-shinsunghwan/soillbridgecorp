@@ -220,13 +220,17 @@ export function journalStatementScope(rows,selection,party="",excludeMatched=fal
   const scoped=party?rows.filter(r=>r.sale.party_id===party):rows;
   const selected=excludeMatched?scoped.filter(r=>r.state!=="보관 일치"):scoped;
   const ids=new Set(selection.map(e=>e.id)),partial=partialVouchers(selected);
-  const sources=[];
+  const sources=[],linkedReturns=[];
   for(const {sheet} of selected){
-    for(const line of sheet.lines)if(ids.has(line.id))sources.push(line);
+    for(const line of sheet.lines){
+      if(ids.has(line.id))sources.push(line);
+      else if(line.kind==="sale_return")linkedReturns.push(line);
+    }
   }
+  const linkedGross=linkedReturns.reduce((sum,line)=>sum+BigInt(line.gross),0n);
   const excludedGross=excludeMatched?scoped.reduce((sum,r)=>r.state==="보관 일치"?
     sum+r.sheet.subtotal+r.sheet.tax:sum,0n):0n;
-  return {selected,count:sources.length,focused:sources.length===1?sources[0]:undefined,partial,
+  return {selected,count:sources.length,focused:sources.length===1?sources[0]:undefined,partial,linkedReturns,linkedGross,
     excluded:scoped.length-selected.length,excludedGross};
 }
 
@@ -310,7 +314,7 @@ export function journalBalances(selected,entries,groups=[]){
   return balances;
 }
 
-function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial}){
+function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial,linkedReturns,linkedGross}){
   const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
   const grouped=groupedStatements(selected);
   const options={written:focused?.trade_date,lineScope:statementPrintScope(selected)};
@@ -347,6 +351,14 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
       add(list,"p",`${sale.party_code} · 전표 ${sale.voucher_ref} 전체 ${sale.voucher_count}개 중 ${partial.get(id)}개 품목만 선택했습니다.`).className="partialStatement";
     }
     add(list,"p","같은 매출과 반입은 한 번만 계산합니다. 조회 기간 밖의 반입도 원매출에 연결된 확정분은 모두 반영합니다.");
+    if(linkedReturns.length){
+      const details=add(list,"details");
+      details.dataset.linkedReturns="";
+      add(details,"summary",`직접 선택하지 않은 확정 반입 ${linkedReturns.length}건 · 합계에서 ${fmt(linkedGross)}원 차감됨`);
+      for(const line of linkedReturns){
+        add(details,"p",`${line.trade_date} · ${line.reference} · ${fmt(line.gross)}원`);
+      }
+    }
     if(selected.some(r=>r.last))add(list,"p","이미 보관한 명세서가 있습니다. 아래에서 보관본을 따로 볼 수 있습니다. 하단의 미리보기는 현재 내역입니다.");
     for(const row of selected){
       const {sale,sheet,state}=row;

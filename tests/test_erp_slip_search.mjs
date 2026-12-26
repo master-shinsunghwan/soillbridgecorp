@@ -4390,6 +4390,12 @@ import {filterRecentPrices,recentVoucherLabel} from "../static/erp/ledger.js";
   assert.equal(journalStatementScope(combined,choice,"s2").focused.id,"b");
   assert.equal(journalStatementScope(pick("r"),[{id:"r"}]).focused,pick("r")[0].sheet.lines[1]);
   assert.equal(journalStatementScope(combined,choice,"none").count,0);
+  const linked=journalStatementScope(pick("s"),[{id:"s"}]);
+  assert.deepEqual(linked.linkedReturns.map(e=>e.id),["r"]);
+  assert.equal(linked.linkedGross,BigInt(linked.linkedReturns[0].gross));
+  assert.equal(journalStatementScope(combined,choice,"s1").linkedGross,0n);
+  assert.equal(journalStatementScope(pick("s"),[{id:"s"}],"none").linkedReturns.length,0);
+  assert.equal(journalStatementScope(pick("r"),[{id:"r"}]).linkedReturns.length,0);
   console.log("PASS journal statements keep the selected source date, party scope and partial voucher count");
   {
     const original={...sale,trade_date:"2026-12-01",party_id:"p1",price:200};
