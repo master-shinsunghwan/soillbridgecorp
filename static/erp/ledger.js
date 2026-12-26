@@ -8489,8 +8489,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(details)details.hidden=!balance;
   }
   function previewCashEntry(hint,kind){
-    const {book,price}=form.elements;
-    const text=price.validity.valid?cashBookPreview(db.finance.books.find(b=>b.id===book.value),kind,price.value):"";
+    const {book,price,date}=form.elements;
+    const text=date.validity.valid&&price.validity.valid?
+      cashBookPreview(db.finance.books.find(b=>b.id===book.value),kind,price.value):"";
     showSlipBalance(hint,book.value,true,book,text);
   }
   function settlementPartyBalance(r){
@@ -8775,8 +8776,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     form.oninput=e=>{
       if(refund){
         const balanceHint=form.querySelector("[data-slip-balance]");
-        previewCashEntry(balanceHint,kind);
-        return updateCashDate(dateHint,r.trade_date,"반품일");
+        updateCashDate(dateHint,r.trade_date,"반품일");
+        return previewCashEntry(balanceHint,kind);
       }
       const target=candidates.find(t=>t.id===f.target.value);
       const history=form.querySelector("[data-carry-history]");
@@ -8998,10 +8999,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     form.oninput=()=>{
       updatePayment?.();
       const book=form.elements.book;
-      const preview=voucherBookPreview(db.finance.books.find(b=>b.id===book.value),
-        payload.kind,payload.parts,payload.amount);
-      showSlipBalance(balanceHint,book.value,true,book,preview);
       updateCashDate(dateHint,original);
+      const preview=form.elements.date.validity.valid?voucherBookPreview(db.finance.books.find(b=>b.id===book.value),
+        payload.kind,payload.parts,payload.amount):"";
+      showSlipBalance(balanceHint,book.value,true,book,preview);
     };
     form.oninput();
     $("moneyError").textContent="";
