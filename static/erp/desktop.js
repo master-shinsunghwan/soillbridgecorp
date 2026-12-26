@@ -1016,7 +1016,7 @@ export function alignLedgerSelection(list,top){
   const row=list.querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")||list.querySelector("tr.selected");
   if(!row)return;
   const head=list.querySelector("thead");
-  const inset=head&&getComputedStyle(head).position==="sticky"?head.offsetHeight:0;
+  const inset=list.clientTop+(head&&getComputedStyle(head).position==="sticky"?head.offsetHeight:0);
   const current=listOffset(list,row);
   const desired=Math.max(inset,Math.min(top??current,list.clientHeight-row.offsetHeight));
   list.scrollTop+=current-desired;
@@ -4945,6 +4945,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       const target=list.querySelector('[data-day="'+next+'"]');
       target.focus({preventScroll:true});
       target.scrollIntoView({block:"nearest",inline:"nearest"});
+      alignLedgerSelection(list);
     }else if(journalMenuKey(e)){
       e.preventDefault();
       openRowMenu(e.target);

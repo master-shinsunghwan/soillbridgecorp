@@ -12525,6 +12525,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(!next.matches(".selected,.active"))choose(index);
     next.focus({preventScroll:true});
     next.scrollIntoView({block:"nearest",inline:"nearest"});
+    alignLedgerSelection(list);
   };
   return {start, open, openJournal, openJournalMovement, focusEntry, openMovement:fromMoves=>openForm("add",{fromMoves})};
 }
