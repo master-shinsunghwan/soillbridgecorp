@@ -9932,6 +9932,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         return;
       }
       if(f.sku.disabled)return;
+      // Cancel returns to the item selector for button users. Preserve the
+      // originating input when a shortcut opens the picker from another field.
+      if(document.activeElement===findItem)f.sku.focus();
       const options=voucherProducts(db,f.kind.value,f.party.value);
       const traded=tradedProductScope(db.finance,f.kind.value,f.party.value);
       findLedgerRow(options,f.sku.value,"sku",db.actor,id=>{
