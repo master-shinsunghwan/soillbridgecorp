@@ -2442,7 +2442,12 @@ export function manualPrintRows(source,current){
   if(rows.length<2||rows[0].manual_count!==rows.length||rows[0].id!==current.manual_group||
       !rows.some(e=>e.id===current.id)||new Set(rows.map(e=>e.id)).size!==rows.length||
       rows.some(e=>e.kind!==current.kind||e.party_id!==current.party_id||e.trade_date!==current.trade_date||
-        e.state!=="posted"||e.factor!==1||e.reversal_id||!e.sku_id||e.movement_id||e.balju_link||e.balju_line))return [];
+        e.state!=="posted"||e.factor!==1||e.reversal_id||!e.sku_id||e.movement_id||e.balju_link||e.balju_line||e.balju_order))return [];
+  // A partial voucher must never fall back to a batch of unrelated manual lines.
+  if(rows.some(e=>e.voucher_ref||e.voucher_line||e.voucher_count)||current.voucher_ref){
+    if(rows.some(e=>e.voucher_count!==rows.length))return [];
+    return voucherDetails(rows,current)?.lines||[];
+  }
   return rows;
 }
 
@@ -4244,7 +4249,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     };
     // Reuse only actions enabled for this row. Batch buttons use a separate
     // checked set and must never apply to a right-clicked line by accident.
-    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayCheckJournal","dayMode"]){
+    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayManualItems","dayCheckJournal","dayMode"]){
       const target=$(id);
       if(target&&!target.disabled&&!target.hidden)add(target.textContent,()=>{
         target.click();

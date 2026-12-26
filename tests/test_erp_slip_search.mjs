@@ -707,6 +707,13 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOption
   assert.deepEqual(manualPrintRows([a],a),[]);
   assert.deepEqual(manualPrintRows([a,b],null),[]);
   assert.deepEqual(manualPrintRows([a,b,{...b,factor:-1}],a),[]);
+  const first={...a,voucher_ref:"V1",voucher_count:2,voucher_line:1};
+  const last={...b,voucher_ref:"V1",voucher_count:2,voucher_line:2};
+  assert.deepEqual(manualPrintRows([last,first],last),[first,last]);
+  for(const bad of [{voucher_ref:"V2"},{voucher_line:2},{voucher_count:3},{voucher_ref:null},{balju_order:"BM-1"}])
+    assert.deepEqual(manualPrintRows([{...first,...bad},last],last),[]);
+  assert.deepEqual(manualPrintRows([first,b],b),[]);
+  console.log("PASS whole voucher printing rejects mixed references, duplicate positions and linked orders");
   console.log("PASS manual sibling print preserves saved order and excludes partial, reversed and linked groups");
 }
 {
