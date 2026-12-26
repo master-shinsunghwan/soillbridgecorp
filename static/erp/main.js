@@ -1702,8 +1702,8 @@ function openEntry(op,skuMode){
       input("safety","안전재고",skuMode?s.safety:0,"number");
     if(skuMode)html+="<p>"+(warehouse?"같은 코드의 규격·거래처 전용단가·안전재고·목표가용 기준을 공유합니다.":"새 코드로 등록합니다. 규격·거래처 전용단가는 복사되지 않으며 목표가용은 초기값을 사용합니다.")+
       " 실재고는 0으로 시작합니다. 기존 입출고·홀딩·예약·거래는 복사되지 않습니다.</p>";
-    const recipe=skuMode==="copy"&&db.componentRecipes?.[s.id];
-    if(recipe?.parts.length&&can("component_recipe")){
+    const recipe=skuMode==="copy"?db.componentRecipes?.[s.id]:null;
+    if(recipe?.parts?.length&&can("component_recipe")){
       const summary=recipe.parts.map(part=>{
         const item=stockById.get(part.stock);
         return item?item.code+" "+item.name+" × "+part.qty+item.unit:"";
