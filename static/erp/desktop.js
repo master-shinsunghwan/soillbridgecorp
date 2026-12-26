@@ -1333,7 +1333,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   if(!db.finance||document.querySelector(pickerItem?
     "dialog[open]:not(#moneyDialog):not(#itemPicker)":"dialog[open]"))return;
   const tabbed=!code&&!moves&&!alias&&!pickerItem;
-  const specs=tabbed?currentProductSpecs(db):null;
+  const itemHistory=!!code&&!moves;
+  const specs=tabbed||itemHistory?currentProductSpecs(db):null;
   let mode=tabbed?"trade":"all";
   const all=slipIndex(db.finance),modal=document.createElement("dialog");
   const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):
@@ -1362,7 +1363,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <label>적요구분<select name="categoryKind"><option value="">전체</option><option value="memo">적요범주</option>
         <option value="budget">예산범주</option><option value="none">미지정</option></select></label>
       ${field("code","품목코드")}${field("product","품목명")}
-      ${specs?.size?field("currentSpec","현재 품목대장 규격","search",'placeholder="현재 등록 규격 일부"'):""}
+      ${specs?.size&&!pickerItem?field("currentSpec","현재 품목대장 규격","search",'placeholder="현재 등록 규격 일부"'):""}
       ${field("amount","찾을 금액","text",'inputmode="numeric" placeholder="원 · 세액 포함"')}
       ${field("percent","허용률 ±%","text",'inputmode="decimal" placeholder="0 · 정확히 일치"')}
       <label>입출구분<select name="direction"><option value="">모두</option><option value="in">입고·입금</option>
@@ -1446,7 +1447,6 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     fields.limit.required=manual;
   };
   const orderKey="erp.slipSearch.historyOrder."+db.actor;
-  const itemHistory=!!code&&!moves;
   // The nested picker has no direction-save checkbox. Never silently narrow its rows.
   const historyFilters=itemHistory&&!pickerItem;
   const printScope=historyFilters||moves?document.createElement("div"):null;
@@ -1637,8 +1637,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         const note=(r.journalNote?`<small>비고 · ${esc(r.journalNote)}</small>`:"")+
           (q.includeReturns&&r.returnSource?`<small data-return-source>원전표 · ${esc(r.returnSource)}`+
             (r.returnLineRef?" · 품목행 "+esc(r.returnLineRef):"")+"</small>":"");
+        const spec=itemHistory&&specs.get(r.sku_id);
+        const current=spec?`<small data-internal-note data-history-spec>현재 규격 · ${esc(spec)}</small>`:"";
         return `<tr data-hit="${i}" tabindex="-1">`+titles.map(t=>
-          `<td data-label="${t}"${noteClass(t)}>${esc(cells[t])}${t==="적요"?tag+note:""}</td>`).join("")+
+          `<td data-label="${t}"${noteClass(t)}>${esc(cells[t])}${t==="적요"?tag+note:t==="품목코드 · 품목명"?current:""}</td>`).join("")+
           (pickerItem?`<td>${esc(r.reference)}</td></tr>`:`<td><button type="button">${esc(r.reference)}</button></td></tr>`);
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
