@@ -122,12 +122,16 @@ function button(label, attr, cls="") {
 function command(op, primary=false, label=operations[op]) {
   return can(op) ? button(label,`data-op="${op}"`,primary ? "primary" : "") : "";
 }
-function navigate(tab,task,value,factor=1){
+function navigate(tab,task,value,factor=1,ledgerStockId=null){
   if(!Object.hasOwn(labels,tab))return;
   if(tab==="products"&&task==="ledgerProduct"){
     const product=db.finance?.products.find(p=>p.id===value);
     if(!product?.code||!db.stock.some(row=>row.code===product.code))return;
-    go(tab,product.code,"allMoves","exact");
+    const origin=ledgerStockId&&stockById.get(ledgerStockId);
+    const selectedStock=origin?.code===product.code?origin.id:null;
+    go(tab,product.code,"allMoves","exact",selectedStock);
+    if(selectedStock)$("list").querySelector(matchMedia("(min-width:761px)").matches?
+      "tr.selected":".cards .active")?.scrollIntoView({block:"nearest"});
     if(matchMedia("(min-width:761px)").matches)$("search").focus({preventScroll:true});
     return;
   }
@@ -173,12 +177,12 @@ function showWarehouses(){
     draw();
   });
 }
-function go(key, query, movementScope="allMoves",productSearch="both") {
+function go(key, query, movementScope="allMoves",productSearch="both",selectedStock=null) {
   if (!Object.hasOwn(labels,key)) return;
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
-  if(key==="products"&&query!==undefined)Object.assign(view(),{searchBy:productSearch,aliasScope:"",category:"",brandFilter:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
+  if(key==="products"&&query!==undefined)Object.assign(view(),{id:selectedStock,searchBy:productSearch,aliasScope:"",category:"",brandFilter:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
   if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",orderSort:"",reviewSelection:null});
   if(key==="moves"&&query!==undefined)Object.assign(view(),{transfers:movementScope==="transfers",losses:movementScope==="losses",showHiddenTransfers:false,printSelection:null});

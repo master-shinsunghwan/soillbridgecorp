@@ -8679,7 +8679,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(register)out.querySelector("[data-private-slip]").onclick=register;
     const historyButton=out.querySelector("[data-ledger-history]");
     const productButton=out.querySelector("[data-ledger-product]");
-    if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id);
+    if(productButton)productButton.onclick=()=>navigate("products","ledgerProduct",r.sku_id,1,r.manual_stock_id);
     if(historyButton)historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,true);
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     if(target)out.querySelector("[data-trade-target]").onclick=()=>{
