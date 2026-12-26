@@ -6540,7 +6540,7 @@ export function manualQuantityReview(lines,catalog,kind,op="post"){
   return parts?parts.subtotal+" / "+parts.movement:"";
 }
 
-const manualOrderColumns={code:"품목번호",name:"품목명",unit:"단위",qty:"수량",price:"단가",amount:"금액",tax:"세액",note:"참고사항"};
+const manualOrderColumns={code:"품목번호",name:"품목명",unit:"단위",qty:"수량",price:"단가",amount:"금액",tax:"세액",note:"비고·적요"};
 
 // Keep the original line object. Two rows can have the same SKU in different
 // warehouses, or even be unfinished when the operator changes their order.
@@ -6568,13 +6568,17 @@ export function sortManualOrder(rows,key,desc=false){
   });
 }
 
-function showManualOrder(initial,current,caption,single,valid,apply){
+function showManualOrder(initial,current,caption,slipNote,single,valid,apply){
   const modal=document.createElement("dialog");
   modal.id="manualSort";
   modal.setAttribute("aria-labelledby","manualSortTitle");
   const columns=Object.entries(manualOrderColumns);
   modal.innerHTML=`<h2 id="manualSortTitle">업체 입출내역 순서 변경</h2>
     <p>${esc(caption)}</p>
+    ${slipNote?`<details data-order-note>
+      <summary>전표 참고사항 · 공통 · 내부용</summary>
+      <textarea readonly rows="2" aria-label="전표 참고사항 · 내부용">${esc(slipNote)}</textarea>
+    </details>`:""}
     <div class="orderToolbar">
       <span role="status"></span>
       <select aria-label="정렬 기준"><option value="">직접 배치</option>${opts(columns,"")}</select>
@@ -6977,7 +6981,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       if(match)item.conflict=(match.movement_id?"물류":"발주모아")+" · "+
         (match.state==="draft"?"초안 ":"확정 ")+match.reference;
     }
-    showManualOrder(items,current,f.date.value+" · "+f.party.selectedOptions[0].text,single.checked,valid,order=>{
+    const caption="일자 "+(f.date.value||"미입력")+" · "+f.party.selectedOptions[0].text;
+    showManualOrder(items,current,caption,f.slipNote?.value.trim(),single.checked,valid,order=>{
       if(!form.isConnected||!sort.isConnected||save.disabled)return;
       const active=lines[current];
       lines.splice(0,lines.length,...order);
