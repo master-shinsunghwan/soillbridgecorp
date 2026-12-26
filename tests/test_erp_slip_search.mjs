@@ -1214,7 +1214,19 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
-import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+{
+  const line={kind:"purchase",party_id:"P",trade_date:"2026-12-23",state:"draft",sku_id:"X",quantity:2,price:500,tax:0};
+  const fields={party:{value:"P"},date:{value:line.trade_date},kind:{value:"purchase"}};
+  const row={sku:"X",qty:"2",price:"500",tax:"0"};
+  assert.deepEqual(repeatedTradeLines([line,line],fields,[{...row,qty:"1"},row,row]),[2,3]);
+  for(const change of [{kind:"sale"},{party_id:"Q"},{sku_id:"Y"},{trade_date:"2026-12-22"},{tax:1},
+      {state:"posted"},{movement_id:"a"},{balju_line:"b"},{balju_link:"c"},{reversal_id:"d"}])
+    assert.deepEqual(repeatedTradeLines([{...line,...change}],fields,[row]),[]);
+  for(const change of [{qty:""},{price:"5e2"},{tax:""},{price:"501"}])
+    assert.deepEqual(repeatedTradeLines([line],fields,[{...row,...change}]),[]);
+  console.log("PASS repeat warnings match complete manual trade lines only");
+}
 {
   const row={sku:"A",memo:"팬",qty:"2",price:"1000",tax:"0"};
   assert.equal(manualLineIssue(row),null);

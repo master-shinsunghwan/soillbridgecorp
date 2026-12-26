@@ -7461,6 +7461,19 @@ export function repeatedCashDraft(entry,fields){
     memo.value.trim()===entry.memo?.trim();
 }
 
+export function repeatedTradeLines(previous,fields,rows){
+  const {party,kind,date,costType}=fields;
+  if(!party?.value||!trades.includes(kind.value)||costType?.value)return [];
+  return rows.flatMap(({sku,qty,price,tax},i)=>{
+    if(!sku||!/^\d{1,8}$/.test(qty)||!Number(qty)||!/^\d{1,12}$/.test(price)||
+        !Number(price)||!/^\d{1,12}$/.test(tax))return [];
+    return previous.some(line=>line.state==="draft"&&!line.reversal_id&&!line.cost_type&&
+      !line.balju_line&&!line.balju_link&&!line.movement_id&&line.kind===kind.value&&
+      line.party_id===party.value&&line.trade_date===date.value&&line.sku_id===sku&&
+      line.quantity===Number(qty)&&line.price===Number(price)&&line.tax===Number(tax))?[i+1]:[];
+  });
+}
+
 export function previousDraftReview(entries,entry){
   if(entry?.state!=="draft"||entry.reversal_id)return "";
   const voucher=voucherDetails(entries,entry);
@@ -7474,7 +7487,8 @@ export function previousDraftReview(entries,entry){
     ${esc(entry.trade_date)} · 저장 시점 기준 · 확정 잔액에 미반영
     ${cash?`<div>장부 · ${esc(entry.book||"")}　적요 · ${esc(entry.memo||"")}</div>`:""}
     ${lines.map((line,i)=>reviewHistoryLink(line,voucher?(i+1)+"번째 품목 이력":"직전 전표 이력")).join("")}
-  </details>${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden>직전 초안과 거래일·장부·구분·금액·적요가 같습니다. 별도 거래인지 확인하세요.</p>':""}`;
+  </details>${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden>직전 초안과 거래일·장부·구분·금액·적요가 같습니다. 별도 거래인지 확인하세요.</p>':
+    trades.includes(entry.kind)?'<p class="baljuWarning" role="status" data-repeat-trade hidden></p>':""}`;
 }
 export function nextDraftFocus(data,repeat,shortcut,automatic=data.autoReference){
   if(data.op!=="draft"||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
@@ -10206,6 +10220,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const pad=$("pricePad");
     if(pad)pad.onclick=()=>openPriceCalculator(form,!source&&!shipment&&!connected&&form.elements.kind?.value==="sale");
     const repeatCash=form.querySelector("[data-repeat-cash]");
+    const repeatTrade=form.querySelector("[data-repeat-trade]");
+    const priorLines=repeatTrade&&(voucherDetails(db.finance.entries,previousDraft)?.lines||[previousDraft]);
     const cashAccount=form.querySelector("[data-cash-account]");
     const tradeAccount=form.querySelector("[data-trade-account]");
     form.oninput=()=>{
@@ -10672,6 +10688,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(terms.taxMessage.textContent!==warning)terms.taxMessage.textContent=warning;
       }
       batch?.update();
+      if(repeatTrade&&batch){
+        // Check every row even after moving to a different item.
+        const matches=repeatedTradeLines(priorLines,form.elements,batch.dueRows());
+        const message=matches.length?matches.join(", ")+"번 행의 거래일·거래처·구분·품목·수량·단가·세액이 직전 초안과 같습니다. 별도 거래인지 확인하세요.":"";
+        repeatTrade.hidden=!message;
+        if(repeatTrade.textContent!==message)repeatTrade.textContent=message;
+      }
       const totalsReady=checkTotal?.()!==false;
       updatePayment?.();
       if(planBalance){
