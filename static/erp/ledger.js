@@ -5587,6 +5587,16 @@ export function saleLookupOrder(value){
   return lookupOrder(saleLookupFields,value);
 }
 
+export function saleMovementDay(move,day){
+  const label=move.operation==="ship"?"출고일":"회수일";
+  const date=move.moved_on;
+  const recorded=historyTime(move.created_at).slice(0,16);
+  const valid=!!tradeWeekday(date);
+  const different=valid&&!!tradeWeekday(day)&&date!==day;
+  const text=label+" "+(valid?date:"미확인")+(different?" · 거래일과 다름":"");
+  return {different,text,recorded};
+}
+
 export function saleLookupDates({order,events}){
   const fields=[];
   function include(label,day){
@@ -5628,7 +5638,7 @@ function saleOrderLookup(db,api,context,openShipment){
           <option value="returnPosted">회수 건 · 반입 확정 있음</option>
           <option value="returnReview">회수 건 · 배정 확인 필요</option>
         </optgroup>
-        ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="dateDiff">전표일 다름</option>':""}
+        ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="returnDayDiff">회수일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
       <label>정렬<select name="order"><option value="">기본 정렬</option></select></label>
       <label class="lookupQuery">주문번호 · 주문행 · 품목 · 단위 · 창고 · 전표번호 · 전표일 · 적요<input type="search" maxlength="100" placeholder="수주일·요망일·출고일·회수일 예) 요망일20261226" autofocus></label>
@@ -5769,7 +5779,6 @@ function saleOrderLookup(db,api,context,openShipment){
   const differs=date=>compareDay&&date!==day&&!!tradeWeekday(date);
   const differentDay=bill=>differs(bill.trade_date);
   const orderDay=order=>historyTime(order.created_at).slice(0,10);
-  const differentShipDay=move=>move.operation==="ship"&&differs(move.moved_on);
   const hasBill=(row,test)=>row.imported.some(test)||row.setSale?.bills.some(test)||
     row.events.some(event=>event.bills.some(test));
   const reviewSale=bill=>saleLineReview(bill,draft);
@@ -5835,7 +5844,8 @@ function saleOrderLookup(db,api,context,openShipment){
         case "linked":return setSale||imported.length||events.some(e=>e.bills.length);
         case "dateDiff":return hasBill(row,differentDay);
         case "orderDayDiff":return orderDay(order)!==day;
-        case "shipDayDiff":return events.some(e=>differentShipDay(e.move));
+        case "shipDayDiff":return events.some(e=>e.move.operation==="ship"&&differs(e.move.moved_on));
+        case "returnDayDiff":return events.some(e=>e.move.operation==="return"&&differs(e.move.moved_on));
         case "saleDiff":return hasBill(row,bill=>reviewSale(bill)?.same===false);
         case "saleSame":return hasBill(row,bill=>reviewSale(bill)?.same===true);
         case "return":return orderMatches(order,"returned",today);
@@ -5891,7 +5901,10 @@ function saleOrderLookup(db,api,context,openShipment){
       }
       for(const {move,status:state,bills,loadable,recoveryFree,recoveryDraft,recoveryPosted,recoveryIssue} of events){
         const line=add(article,"div","");
-        add(line,"span",historyTime(move.created_at).slice(0,16)+" · "+(move.operation==="ship"?"출고 ":"회수 ")+money(move.quantity)+sku.unit);
+        const movementDay=saleMovementDay(move,day);
+        add(line,"span","등록 "+movementDay.recorded+" · "+(move.operation==="ship"?"출고 ":"회수 ")+money(move.quantity)+sku.unit);
+        const dateLine=add(line,"small",movementDay.text);
+        if(movementDay.different)dateLine.className="componentWarning";
         if(recoveryIssue){
           const warning=add(line,"small",recoveryIssue);
           warning.className="componentWarning";
@@ -5902,7 +5915,6 @@ function saleOrderLookup(db,api,context,openShipment){
             (recoveryFree?" · 원매출 및 세트 연결 확인":""));
           hint.dataset.recoveryFree=String(recoveryFree);
         }
-        if(differentShipDay(move))add(line,"small","출고일 "+move.moved_on+" · 거래일과 다름").className="componentWarning";
         for(const bill of bills)addHistory(line,bill);
         if(loadable&&editable()){
           const pick=add(line,"button","출고 선택");
