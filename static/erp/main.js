@@ -2207,7 +2207,9 @@ document.addEventListener("keydown",e=>{
       else $(action).click();
       return;
     }
-    if(plain&&!e.ctrlKey&&e.key==="F6"&&$("dayCheckJournal")){
+    // Only an explicit F6 should expose the accounting preview in trade view.
+    if(plain&&!e.ctrlKey&&e.key==="F6"&&!e.defaultPrevented&&e.keyCode!==229&&
+        !e.getModifierState("AltGraph")&&$("dayCheckJournal")){
       e.preventDefault();
       if(e.repeat)return;
       e.target.closest("#dayList tr[data-day]")?.click();
