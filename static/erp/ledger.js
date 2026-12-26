@@ -7677,6 +7677,19 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   const stockById=new Map(f.manualStock?db.stock.map(s=>[s.id,s]):[]);
   const note=form.querySelector("[data-item-note]");
   const taxNote=form.querySelector("[data-tax-note]");
+  const zeroTax=form.querySelector("[data-zero-exempt]");
+  function canEnterZero(){
+    return ["purchase","sale"].includes(f.kind.value)&&!!f.party.value&&!f.costType.value&&
+      taxFreeItems.has(f.sku.value)&&!f.tax.disabled&&!f.tax.readOnly&&!f.tax.value&&!f.tax.validity.badInput&&
+      /^[1-9]\d{0,7}$/.test(f.qty.value)&&/^[1-9]\d{0,11}$/.test(f.price.value);
+  }
+  zeroTax.onclick=()=>{
+    if(save.disabled||!canEnterZero())return;
+    f.tax.value="0";
+    f.tax.dispatchEvent(new Event("input",{bubbles:true}));
+    f.tax.focus();
+    f.tax.select();
+  };
   taxNote.onclick=()=>{
     if(save.disabled||note.disabled||note.value||!taxFreeItems.has(f.sku.value)||Number(f.tax.value)>0)return;
     note.value="면세";
@@ -8021,6 +8034,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     }
     note.parentElement.hidden=note.disabled=!f.sku.value||!!f.costType.value;
     const exempt=!note.disabled&&taxFreeItems.has(f.sku.value);
+    zeroTax.hidden=!canEnterZero();
     taxNote.hidden=!exempt||!!note.value||Number(f.tax.value)>0||f.tax.validity.badInput;
     note.placeholder=taxNote.hidden?"이 품목에만 저장 · 명세서 제외":"면세 품목 · 내부 비고 선택 입력";
     const key=supplyKey();
@@ -10420,6 +10434,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           '<label class="priceCheck" hidden><input type="checkbox" id="manualVoucher" checked>한 전표로 저장 · 해제하면 품목별로 분리</label>'+
           '<div id="manualLineDisplay" role="group" aria-label="품목 목록 표시" hidden><strong></strong><span data-slip-display></span></div>'+
           '<label hidden data-internal-note>품목 비고 · 내부용<input type="text" data-item-note maxlength="160" placeholder="이 품목에만 저장 · 명세서 제외"></label>'+
+          '<button type="button" data-zero-exempt hidden title="선택한 면세 표시 품목의 빈 세액만 입력합니다. 단가와 비고는 유지합니다.">면세 품목 · 세액 0원 입력</button>'+
           '<button type="button" data-tax-note hidden title="세액은 변경하지 않고 내부 비고에만 입력합니다">면세 비고 입력</button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F5"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
