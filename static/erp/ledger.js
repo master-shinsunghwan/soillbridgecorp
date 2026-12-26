@@ -1295,22 +1295,25 @@ export function settlementLookup(query){
   return originalLookup(query,/^(합계|미결|초안|가능)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,row=>row.amounts);
 }
 
-export function quickSettlementReview(entries,kind,day,scope){
+export function quickSettlementReview(entries,kind,day,scope,previousId){
   const side=kind==="payment"?"purchase":kind==="receipt"?"sale":null;
   const rows=[];
   if(!side||!tradeWeekday(day))return {rows,reason:"거래 구분과 날짜를 확인하세요."};
-  let later=0,reserved=0;
+  let later=0,reserved=0,previousReserved=false;
   for(const r of openTrades(entries,day)){
     if(r.kind!==side||!r.party_id||scope&&r.party_id!==scope)continue;
     if(r.trade_date>day)later++;
     else if(r.trade_date<=day){
       if(r.free>0n)rows.push(r);
-      else reserved++;
+      else{
+        reserved++;
+        if(r.id===previousId)previousReserved=true;
+      }
     }
   }
   const reason=[later&&"선택일 이후 거래 "+later+"건 제외",
     reserved&&"초안에 잔액이 모두 배정된 거래 "+reserved+"건 제외"].filter(Boolean).join(" · ");
-  return {rows,reason};
+  return previousReserved?{rows,reason,previousReserved}:{rows,reason};
 }
 export function quickSettlementRows(entries,kind,day,scope){
   return quickSettlementReview(entries,kind,day,scope).rows;
@@ -9218,7 +9221,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   }
   function chooseQuickSettlement(kind,day,restore){
     const paying=kind==="payment",name=paying?"출금 · 지급":"입금 · 수금";
-    const {rows,reason}=quickSettlementReview(db.finance.entries,kind,day,view.scope);
+    const {rows,reason,previousReserved}=quickSettlementReview(db.finance.entries,kind,day,view.scope,restore?.id);
     if(!books.length||!rows.length){
       $("notice").classList.remove("success");
       $("notice").textContent=!books.length?"입출금 장부를 먼저 등록하세요.":
@@ -9250,6 +9253,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       info.textContent=current?summary(current):!options.length?
         "검색 결과가 없습니다. 검색어를 지우면 배정 가능한 "+rows.length+"건을 볼 수 있습니다.":
         "배정 가능 "+options.length+"건 · 미확정 결제와 반품 초안 금액을 제외했습니다. 실제 이체는 없습니다.";
+      if(!current&&previousReserved&&f.lookup.value===restore.query)
+        info.textContent="기존 원전표는 초안에 잔액이 모두 배정되어 제외했습니다. "+info.textContent;
       if(current){
         const basis=document.createElement("strong");
         basis.className="originalAmounts";
