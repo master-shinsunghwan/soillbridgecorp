@@ -6653,6 +6653,10 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,apply){
   modal.id="manualSort";
   modal.setAttribute("aria-labelledby","manualSortTitle");
   const columns=Object.entries(manualOrderColumns);
+  const completed=initial.filter(r=>valid(r.line));
+  const supply=completed.reduce((sum,r)=>sum+r.amount,0n);
+  const tax=completed.reduce((sum,r)=>sum+r.tax,0n);
+  const reviews=initial.filter(r=>changedTaxBasis(r.line)||(r.taxFree&&r.tax>0n)).length;
   modal.innerHTML=`<h2 id="manualSortTitle">업체 입출내역 순서 변경</h2>
     <p>${esc(caption)}</p>
     ${slipNote?`<details data-order-note>
@@ -6668,6 +6672,11 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,apply){
     <div class="orderHeader"><span>순서</span>${columns.map(([key,label])=>
       `<button type="button" data-sort="${key}">${label}</button>`).join("")}</div>
     <div class="manualOrder"></div>
+    <p data-order-totals>
+      ${completed.length<initial.length?"입력 완료 "+completed.length+"건만 합산 · ":""}
+      공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong>
+      ${reviews?" · 세액 재확인 "+reviews+"건":""}
+    </p>
     <p>↑↓ 선택 · Ctrl+↑↓ 순서 이동 · 확인한 순서대로 ${single?"품목":"전표"} 번호가 붙습니다.</p>
     <div class="buttons"><button type="button" data-up>위로</button><button type="button" data-down>아래로</button>
       <button type="button" data-close>취소</button><button type="button" data-apply class="primary">확인</button></div>`;
