@@ -6493,6 +6493,8 @@ export function bookLookupKey(e,{empty,prompt,asked,payment,typed}){
 }
 export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false,hasRecentPrice=false){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if(directEntry&&e.altKey&&!e.ctrlKey&&!e.shiftKey&&(e.code==="KeyC"||e.key?.toLowerCase()==="c"))
+    return e.repeat?"keepEntry":"confirmClose";
   if(directEntry&&e.key==="Escape"&&!e.ctrlKey&&!e.altKey)return e.shiftKey&&!e.repeat?"closeEntry":"keepEntry";
   if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&(e.code==="KeyM"||e.key?.toLowerCase()==="m"))return "due";
   if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.key==="Backspace"&&
@@ -7812,7 +7814,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       setTimeout(()=>{if(!field.value)lookup();},0);
     };
   }
-  let protectEntry=false,checkTotal=null;
+  let protectEntry=false,manualClose=false,checkTotal=null;
   function bindDraftControls(draft,protect=false,prompt=false,typed=false){
     batch=null;
     checkTotal=null;
@@ -7833,10 +7835,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyReload")?.remove();
     $("moneySubmit").hidden=$("moneySubmit").disabled=false;
     protectEntry=protect;
+    manualClose=draft&&protect&&typed&&!payload.quickEntry;
     const close=$("moneyClose");
     if(protect){
-      close.setAttribute("aria-keyshortcuts","Shift+Escape");
-      close.title="저장하지 않고 닫기 (Shift+Esc)";
+      close.setAttribute("aria-keyshortcuts",manualClose?"Shift+Escape Alt+C":"Shift+Escape");
+      close.title="저장하지 않고 닫기 (Shift+Esc)"+(manualClose?" · 확인 후 닫기 (Alt+C)":"");
     }else{
       close.removeAttribute("aria-keyshortcuts");
       close.removeAttribute("title");
@@ -11031,7 +11034,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         return;
       }
     }
-    if(e.target===dialog&&e.key!=="Escape")return;
+    if(e.target===dialog&&e.key!=="Escape"&&!(manualClose&&slipShortcut(e,true)==="confirmClose"))return;
     if(e.key==="Enter"&&e.repeat&&e.target===$("moneySubmit")&&
         ["pickOriginal","pickSettlement"].includes(payload?.op)){
       e.preventDefault();
@@ -11156,6 +11159,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       return;
     }
     if(e.key==="F12"&&action==="pickItem"&&!form.querySelector("#findItem:not([hidden])"))return;
+    if(action==="confirmClose"){
+      if(!manualClose)return;
+      e.preventDefault();
+      if(!writing&&confirm("입력 중인 거래를 저장하지 않고 닫을까요?"))$("moneyClose").click();
+      return;
+    }
     if(action==="keepEntry"||action==="closeEntry"){
       e.preventDefault();
       if(action==="closeEntry"&&!writing)$("moneyClose").click();

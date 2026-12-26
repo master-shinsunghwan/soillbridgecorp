@@ -1800,6 +1800,14 @@ import {compareDraftAmounts} from "../static/erp/ledger.js";
   for(const change of [{qty:"0"},{qty:"0.1"},{price:"0"},{price:"999999999999"},{tax:""},{tax:"-1"}]){
     assert.equal(dueTotal([line,{...line,...change}]),0);
   }
+  const closeKey={key:"ㅊ",code:"KeyC",altKey:true};
+  assert.equal(slipShortcut(closeKey,true),"confirmClose");
+  assert.equal(slipShortcut({...closeKey,repeat:true},true),"keepEntry");
+  assert.equal(slipShortcut(closeKey),undefined);
+  for(const stop of [{ctrlKey:true},{shiftKey:true},{isComposing:true},{keyCode:229},{metaKey:true},
+      {defaultPrevented:true},{getModifierState:key=>key==="AltGraph"}])
+    assert.equal(slipShortcut({...closeKey,...stop},true),undefined);
+  console.log("PASS Alt+C asks before closing a manual entry and ignores IME and modifier chords");
   assert.equal(slipShortcut({ctrlKey:true,key:"m"}),"due");
   assert.equal(slipShortcut({ctrlKey:true,key:"ㅡ",code:"KeyM"}),"due");
   const reorder={ctrlKey:true,key:"Backspace",target:{closest:s=>s.includes("#manualItemList")}};
