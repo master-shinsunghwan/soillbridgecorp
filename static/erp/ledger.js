@@ -701,13 +701,13 @@ export function closedTradePeriod(periods,party,kind,day){
   if(!party||!trades.includes(side)||!tradeWeekday(day))return;
   return periods?.find(p=>p.party===party&&p.side===side&&p.start<=day&&day<=p.end);
 }
-export function journalReturnDateChoice(periods,party,kind,day,min,today){
+export function journalReturnDateChoice(periods,party,kind,day,min,today,original=min){
   if(!["sale_return","purchase_return"].includes(kind)||!party||
       ![day,min,today].every(value=>tradeWeekday(value))||min>today)return null;
   const target=day<min?min:today;
   if(target===day||closedTradePeriod(periods,party,kind,target))return null;
   return {text:"실제 반품일이 "+target+"인 경우에만 변경하세요.",
-    label:target===today?"오늘로 변경":"원전표 거래일로 변경",value:target};
+    label:target===today?"오늘로 변경":min>original?"회수일로 변경":"원전표 거래일로 변경",value:target};
 }
 export function closedDateChoice(periods,party,kind,day,today){
   if(!trades.includes(kind))return;
@@ -9947,7 +9947,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const dateInput=direct||quickPayment||copyDate||shipment||recoveries.length?
         '<div class="slipDateEntry"><button type="button" data-date-digits aria-label="거래일 숫자 입력" aria-haspopup="dialog" title="거래일 숫자 입력">숫자</button>'+date+'</div>':date;
       html=dateInput+(bookFirst?"":kindField);
-      if(shipment||recoveries.length||journalDay||lastDay||canResetTradeDate)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
+      if(shipment||op==="credit"||journalDay||lastDay||canResetTradeDate)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
         periodReviewFields;
       if(connected){
@@ -10683,8 +10683,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       if(lastDay)return carried&&f.date.value===lastDay?
         {text:"이 장부의 직전 입력일입니다.",label:"오늘로 변경",value:kstDate()}:null;
-      if(journalDay&&op==="credit"&&f.date.value===journalDay)
-        return journalReturnDateChoice(db.finance.closedPeriods,payload.party,f.kind.value,journalDay,f.date.min,kstDate());
+      if(op==="credit"&&(journalDay||!recoveries.length)){
+        const carriedDay=journalDay&&f.date.value===journalDay;
+        if(carriedDay||f.date.validity.rangeUnderflow)
+          return journalReturnDateChoice(db.finance.closedPeriods,payload.party,f.kind.value,f.date.value,f.date.min,kstDate(),r.trade_date);
+      }
       if(journalDay)return f.date.value===journalDay?
         {text:"일일 거래내역에서 선택한 날짜입니다.",label:"오늘로 변경",value:kstDate()}:null;
       const move=shipment||recoveries.find(m=>m.action_id===f.movement.value);

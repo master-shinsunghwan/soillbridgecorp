@@ -1425,6 +1425,9 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   const suggest=(periods,kind="sale_return",day=range.start,min=range.end)=>
     journalReturnDateChoice(periods,"S",kind,day,min,today);
   assert.equal(suggest([]).value,range.end);
+  assert.equal(journalReturnDateChoice([],"S","sale_return",range.start,range.end,today,range.start).label,"회수일로 변경");
+  assert.equal(journalReturnDateChoice([range],"S","sale_return",range.start,range.end,today,range.start),null);
+  assert.equal(suggest([],"purchase_return").label,"원전표 거래일로 변경");
   assert.equal(suggest([range]),null);
   assert.equal(suggest([range],"purchase_return").value,range.end);
   assert.equal(suggest([closedToday],"sale_return",range.end),null);
