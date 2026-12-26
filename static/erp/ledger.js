@@ -4996,11 +4996,22 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   const items=form.querySelectorAll(".copyItem");
   function previewDate(){
     if(blocked||busy||saved)return;
-    let conflicts=0;
+    let conflicts=0,closed=0;
     items.forEach((item,i)=>{
       item.querySelector("[data-copy-conflict]")?.remove();
+      item.querySelector("[data-copy-period]")?.remove();
       const row=rows[i];
-      if(!date.validity.valid||!row.sku_id)return;
+      if(!date.validity.valid)return;
+      // Settlement closure applies to the destination date, including fee lines without a SKU.
+      const review=tradeDateReview(db.finance.closedPeriods,row.party_id,row.kind,date.value);
+      if(review.period){
+        closed++;
+        const note=document.createElement("b");
+        note.dataset.copyPeriod="";
+        note.textContent=review.warning;
+        item.append(note);
+      }
+      if(!row.sku_id)return;
       const match=matchingTradeSource(linked.get(row.sku_id)||[],{...row,trade_date:date.value},
         row.quantity,row.price,row.tax);
       if(!match)return;
@@ -5016,8 +5027,9 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       item.append(link);
     });
     const tooEarly=date.value&&date.value<opening;
-    submit.disabled=conflicts>0||!!tooEarly;
+    submit.disabled=closed>0||conflicts>0||!!tooEarly;
     status.textContent=[
+      closed?"복사 일자가 정산 마감 기간에 해당하는 전표가 "+closed+"건 있습니다. 거래일과 선택 내역을 확인하세요.":"",
       tooEarly?"선택한 입출금 장부의 기초잔액 기준일("+opening+")부터 복사할 수 있습니다.":"",
       conflicts?"선택한 "+conflicts+"건이 복사 일자의 연결 전표와 거래처·품목·수량·단가·세액이 같습니다. 해당 행의 이력을 확인하세요.":""
     ].filter(Boolean).join(" ");
