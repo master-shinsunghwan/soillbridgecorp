@@ -150,19 +150,35 @@ export function journalArchive({sale,last,sheet}){
   return {sheet:saved,gross,difference:sheet.subtotal+sheet.tax-gross};
 }
 
+function partialVouchers(selected){
+  const partial=new Map();
+  for(const {sale} of selected){
+    if(sale.voucher_ref)partial.set(sale.manual_group,(partial.get(sale.manual_group)||0)+1);
+  }
+  for(const {sale} of selected){
+    if(partial.get(sale.manual_group)===Number(sale.voucher_count))partial.delete(sale.manual_group);
+  }
+  return partial;
+}
+
+export function statementSelectionNote(selected){
+  const partial=partialVouchers(selected);
+  if(!partial.size)return "";
+  const {sale}=selected.find(r=>partial.has(r.sale.manual_group));
+  const rest=partial.size>1?" 외 "+(partial.size-1)+"건":"";
+  return " · 일부 품목만 선택 · "+sale.voucher_ref+" 전체 "+sale.voucher_count+"개 중 "+
+    partial.get(sale.manual_group)+"개"+rest;
+}
+
 // Resolve the checked rows through their posted sources. A return can have a
 // different transaction date from the sale on the same statement.
 export function journalStatementScope(rows,selection,party="",excludeMatched=false){
   const scoped=party?rows.filter(r=>r.sale.party_id===party):rows;
   const selected=excludeMatched?scoped.filter(r=>r.state!=="보관 일치"):scoped;
-  const ids=new Set(selection.map(e=>e.id)),partial=new Map();
+  const ids=new Set(selection.map(e=>e.id)),partial=partialVouchers(selected);
   const sources=[];
-  for(const {sale,sheet} of selected){
+  for(const {sheet} of selected){
     for(const line of sheet.lines)if(ids.has(line.id))sources.push(line);
-    if(sale.voucher_ref)partial.set(sale.manual_group,(partial.get(sale.manual_group)||0)+1);
-  }
-  for(const {sale} of selected){
-    if(partial.get(sale.manual_group)===Number(sale.voucher_count))partial.delete(sale.manual_group);
   }
   return {selected,count:sources.length,focused:sources.length===1?sources[0]:undefined,partial,excluded:scoped.length-selected.length};
 }
@@ -1426,7 +1442,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     print.disabled=groupPrint.disabled=registerPrint.disabled=billPrint.disabled=!selected.length;
     excel.disabled=busy||!selected.length||selected.length>100;
     if(copy)copy.disabled=busy||!copySource();
-    summary.textContent+=" · 선택 "+selected.length+"건 "+fmt(sum(selected))+"원";
+    summary.textContent+=" · 선택 "+selected.length+"건 "+fmt(sum(selected))+"원"+statementSelectionNote(selected);
     if(copy&&selected.length===1&&!busy&&copy.disabled)summary.textContent+=" · 복사 대상은 반품·연동이 없는 단일 품목 수기 매출입니다.";
     if(selected.length>100)summary.textContent+=" · 엑셀은 100건까지 선택하세요.";
   }

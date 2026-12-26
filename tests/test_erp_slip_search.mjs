@@ -2510,7 +2510,7 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   console.log("PASS label address fields only, stale pages ignored, party order and code validated");
 }
 import {statementLookupFields} from "../static/erp/reports.js";
-import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,selectedBill,tradePeriodStatements} from "../static/erp/reports.js";
+import {statementOptions,statementRegisterRows,statementLookupLines,statementLookupOrder,registerColumnMatch,printForms,registerTotals,groupedStatements,journalReceipt,journalStatementRows,journalStatementScope,statementSelectionNote,selectedBill,tradePeriodStatements} from "../static/erp/reports.js";
 {
   const rows=[["B10",2n,12,2],["B2",100n,5,3],["B1",12n,null,null]].map(([reference,subtotal,due,day])=>({
     sale:{reference,remaining:due},sheet:{subtotal,tax:0n},last:day?{saved_at:"2026-12-0"+day+"T09:00:00Z"}:null
@@ -3551,6 +3551,13 @@ import {filterRecentPrices} from "../static/erp/ledger.js";
     const full=journalStatementScope(picked,sales);
     assert.equal(full.focused,undefined);
     assert.equal(full.partial.size,0);
+    assert.equal(statementSelectionNote([]),"");
+    assert.equal(statementSelectionNote(picked),"");
+    assert.match(statementSelectionNote([picked[1]]),/A1 전체 2개 중 1개/);
+    const other={sale:{...picked[1].sale,manual_group:"another",voucher_ref:"A2"}};
+    assert.match(statementSelectionNote([picked[0],other]),/외 1건/);
+    assert.match(statementSelectionNote([...picked,other]),/A2 전체 2개 중 1개/);
+    console.log("PASS statement selection flags partial vouchers without adding hidden lines");
     console.log("PASS one voucher keeps original item order, partial returns, common reference and independent history");
   }
   const [archived]=statementRegisterRows({entries:[{...sale,reversal_id:"c"}],products,
