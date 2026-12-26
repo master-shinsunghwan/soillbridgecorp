@@ -109,6 +109,14 @@ for(const guard of ["repeat","isComposing","shiftKey","ctrlKey","altKey","metaKe
 assert.equal(journalOpenKey({key:"Enter",keyCode:229}),false);
 assert.equal(journalOpenKey({key:"Tab"}),false);
 console.log("PASS only plain Enter opens the selected journal entry");
+import {discardedLookupKey} from "../static/erp/desktop.js";
+{
+  const lookup={code:"KeyF",ctrlKey:true};
+  assert.equal(discardedLookupKey(lookup),true);
+  for(const patch of [{ctrlKey:false},{code:"KeyG"},{repeat:true},{isComposing:true},{keyCode:229},
+    {altKey:true},{shiftKey:true},{metaKey:true},{defaultPrevented:true},{getModifierState:()=>true}])
+    assert.equal(discardedLookupKey({...lookup,...patch}),false);
+}
 import {favoriteBooks,matchingFavoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep,bindSearchInput,itemPickerStep} from "../static/erp/desktop.js";
 
 {

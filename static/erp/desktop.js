@@ -23,6 +23,24 @@ function plainTradeKey(e){
   return !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229&&
     !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
 }
+export function discardedLookupKey(e){
+  return e.code==="KeyF"&&!!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&
+    !e.repeat&&!e.defaultPrevented&&!e.isComposing&&e.keyCode!==229&&!e.getModifierState?.("AltGraph");
+}
+
+function bindDiscardedLookup(root){
+  const button=root.querySelector('[data-route="ledger"][data-task="discarded"]');
+  if(!button)return;
+  button.title="휴지통 · 이 버튼에서 Ctrl+F로 폐기 초안 조회";
+  button.setAttribute("aria-keyshortcuts","Control+F");
+  button.setAttribute("aria-haspopup","dialog");
+  button.onkeydown=e=>{
+    if(!discardedLookupKey(e))return;
+    e.preventDefault();
+    button.click();
+  };
+}
+
 export function journalActionKey(e,editing=false){
   if(!editing&&e.code==="KeyZ"&&e.ctrlKey&&e.altKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph")&&
       !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229)return "dayCompare";
@@ -465,8 +483,9 @@ export function tree(data,mode,v,labels,warehouses,types=[],navigate){
     box.innerHTML=(labels.journal?dates("journal"):"")+branch("입출금 장부","cash",data.finance.books.map(b=>[b.id,bookLabel(b)]))+
       branch("거래처 원장","ledger",data.parties.map(p=>[p.id,
         (p.trade_side==="sale"?"매출처":p.trade_side==="purchase"?"매입처":"기존")+" · "+p.name+" · "+p.code]))+
-      route("미확정 초안","ledger","drafts")+route("폐기 초안 조회","ledger","discarded")+
+      route("미확정 초안","ledger","drafts")+route("휴지통 · 폐기 초안 조회","ledger","discarded")+
       route("통장 대조","cash","bank")+route("정산 대조","ledger","compare");
+    bindDiscardedLookup(box);
   }else{
     const movementBranch=(title,task,options)=>`<details><summary>${title}</summary>`+
       options.map(([key,label])=>`<button data-route="moves" data-task="${task}" data-value="${esc(key)}">${esc(label)}</button>`).join("")+
@@ -4139,6 +4158,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     <div id="dayList" aria-keyshortcuts="F2"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
   $("dayFindBook").onclick=()=>findAcrossBooks(db,navigate);
+  bindDiscardedLookup(area);
   $("dayMemos").onclick=()=>{
     prepareTradeView();
     openMemos();
