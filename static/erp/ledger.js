@@ -1485,8 +1485,18 @@ function pendingSlipItem(sku){
   return sku?.required&&!sku.value&&!sku.hidden&&!sku.disabled&&!sku.readOnly;
 }
 
+function afterTradeItem(fields,quick){
+  const {party,kind,costType}=fields;
+  if(!party?.value||party.disabled||!trades.includes(kind?.value)||!costType||costType.disabled||costType.hidden)return;
+  if(costType.value&&!Object.hasOwn(costs,costType.value))return;
+  const next=!costType.value?"sku":quick&&!fields.memo?.readOnly?"memo":"price";
+  const field=fields[next];
+  if(field&&!field.disabled&&!field.readOnly&&!field.hidden)return next;
+}
+
 export function quickSlipStep(e,name,fields,linked=false){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="costType"&&!linked)return afterTradeItem(fields,true);
   const kind=fields.kind;
   if(!linked&&kind?.options?.length>1&&!kind.disabled&&!kind.hidden){
     const book=["sale","purchase"].includes(kind.value)?"party":
@@ -1494,7 +1504,8 @@ export function quickSlipStep(e,name,fields,linked=false){
     if(book&&fields[book]?.value&&!fields[book].disabled&&!fields[book].hidden){
       if(name===book)return "kind";
       if(name==="kind"){
-        const next=book==="party"&&!fields.costType?.value?"sku":"memo";
+        if(book==="party"&&fields.costType)return afterTradeItem(fields,true);
+        const next=book==="party"?"sku":"memo";
         const field=fields[next];
         if(field&&!field.disabled&&!field.hidden&&!field.readOnly)return next;
       }
@@ -1538,12 +1549,7 @@ export function directSlipStep(e,name,fields){
   if(name==="paymentMethod")return afterTradeMethod(fields);
   if(name==="returnMode"||name==="manualStock")return returnSelectionStep(name,fields);
   // Only manual purchases and sales offer a goods/charge selector.
-  if(name==="party"&&fields.party?.value&&!fields.party.disabled&&
-      ["purchase","sale"].includes(fields.kind?.value)&&fields.costType&&!fields.costType.disabled){
-    const next=fields.costType.value?"price":"sku";
-    const field=fields[next];
-    if(field&&!field.disabled&&!field.readOnly&&!field.hidden)return next;
-  }
+  if(name==="party"||name==="costType")return afterTradeItem(fields,false);
   // Keep the native list available while browsing. Confirm a selected item only.
   if(name==="book"&&fields.book?.value&&!fields.book.disabled&&
       ["income","expense"].includes(fields.kind?.value)&&fields.price&&
@@ -10128,7 +10134,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         paymentBookOptions(books,db.finance.partyPrimaryBooks,op==="settle"?r.party_id:null),isCash()?view.scope:"");
       html+='<small data-slip-balance aria-live="polite" title="현재 잔액은 조회 시점까지 확정과 취소를 반영합니다. 예상 잔액에는 입력 중인 한 건만 추가로 반영합니다." hidden></small>';
       if(bookFirst)html+=kindField;
-      if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType">'+
+      if(!connected&&!needsBook&&!source&&!shipment)html+='<label>거래 항목<select name="costType" title="Space로 목록 열기 · Enter로 다음 칸 이동">'+
         opts([["","상품"],...Object.entries(costs)],"")+'</select></label>';
       if(!connected&&!needsBook)html+='<label>품목<select name="sku"><option value="">수기 입력 · 단가 비교 제외</option>'+
         opts([...products])+'</select></label>'+(!source&&!shipment?

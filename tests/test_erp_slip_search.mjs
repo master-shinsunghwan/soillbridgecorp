@@ -2631,6 +2631,19 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     for(const event of [{key:"ArrowDown"},{key:" "},{...key,shiftKey:true},{...key,repeat:true},{...key,isComposing:true},{...key,keyCode:229}])
       assert.equal(quickSlipStep(event,"sku",goods),undefined);
     assert.equal(directSlipStep(key,"party",charge),"price");
+    for(const step of [directSlipStep,quickSlipStep]){
+      assert.equal(step(key,"costType",goods),"sku");
+      for(const cost of ["shipping","fee"]){
+        const form={...charge,costType:{value:cost}};
+        assert.equal(step(key,"costType",form),step===quickSlipStep?"memo":"price");
+        assert.equal(step(key,"costType",{...form,memo:{readOnly:true}}),"price");
+        for(const event of [{key:" "},{key:"ArrowDown"},{...key,repeat:true},{...key,isComposing:true},{...key,ctrlKey:true}])
+          assert.equal(step(event,"costType",form),undefined);
+      }
+      for(const change of [{party:{value:""}},{costType:{disabled:true}},{sku:{hidden:true}},{kind:{value:"sale_return"}}])
+        assert.equal(step(key,"costType",{...goods,...change}),undefined);
+    }
+    assert.equal(quickSlipStep(key,"costType",goods,true),undefined);
     for(const [form,target] of [[goods,"sku"],[charge,"price"]]){
       assert.equal(quickSlipStep(key,"party",form),undefined);
       for(const change of [{party:{value:""}},{party:{value:"P",disabled:true}},{kind:{value:"sale_return"}},
@@ -2664,6 +2677,8 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     assert.equal(quickSlipStep(key,book,form),"kind");
     assert.equal(quickSlipStep(key,"kind",form),book==="party"?"sku":"memo");
     assert.equal(quickSlipStep(key,"kind",{...form,costType:{value:"fee"}}),"memo");
+    if(book==="party")
+      assert.equal(quickSlipStep(key,"kind",{...form,costType:{value:"fee"},memo:{readOnly:true},price:{}}),"price");
     for(const change of [{[book]:{value:""}},{[book]:{value:"B",disabled:true}},
         {kind:{value,options:[1]}},{kind:{...form.kind,disabled:true}}]){
       assert.equal(quickSlipStep(key,book,{...form,...change}),undefined);
