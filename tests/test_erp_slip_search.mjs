@@ -3380,6 +3380,10 @@ import {privateSlipAction,privatePriceComparison,privatePickerStep,privateDraftC
   const notice=privateDraftNotice(row,[{...quote,side:"purchase",price:700},quote]);
   assert.match(notice,/수량 3 → 9.*초안 수량 기준.*단가 -100원.*공급가액 -300원/);
   assert.match(privateDraftNotice(row,[{...quote,suspended:true}]),/사용할 수 없게/);
+  assert.match(privateDraftNotice(row,[{...quote,suspended:true}]),/거래처 전용대장 사용 중지/);
+  assert.match(privateDraftNotice(row,[{...quote,active:false}]),/전용품목 사용 중지/);
+  assert.match(privateDraftNotice(row,[{...quote,alias:"변경",revision:3}]),/변경 · 3차/);
+  assert.match(privateDraftNotice(row,[{...quote,party_id:"other",active:false}]),/현재 조건 확인 불가/);
   assert.equal(privateDraftNotice(row,[{...quote,id:"old"}]),"");
   for(const patch of [{state:"posted"},{private_basis:null},{balju_line:"1"},{balju_link:"2"},{movement_id:"3"}])
     assert.equal(privateDraftNotice({...row,...patch},[quote]),"");

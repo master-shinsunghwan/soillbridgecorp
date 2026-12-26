@@ -2165,12 +2165,25 @@ export function privateDraftNotice(row,items){
   if(!change)return "";
   const difference=privatePriceComparison(quote,row.price,row.quantity);
   const gap=difference?.different?" · 초안 수량 기준 "+difference.text:"";
-  return change+gap+" · 확정 시 초안의 수량과 금액을 유지합니다.";
+  const status=quote?privateQuoteName(quote):privateUnavailable(items,row);
+  return (status?status+" · ":"")+change+gap+" · 확정 시 초안의 수량과 금액을 유지합니다.";
+}
+
+function privateRecord(items,scope,activeOnly=false){
+  if(!scope.sku_id||!scope.party_id||!trades.includes(scope.kind))return null;
+  return items?.find(i=>(!activeOnly||i.active&&!i.suspended)&&
+    i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
+}
+
+function privateUnavailable(items,scope){
+  const item=privateRecord(items,scope);
+  if(item?.suspended)return "거래처 전용대장 사용 중지";
+  if(item?.active===false)return "전용품목 사용 중지";
+  return "현재 조건 확인 불가";
 }
 
 export function privateQuote(items,scope){
-  if(!scope.sku_id||!scope.party_id||!trades.includes(scope.kind))return null;
-  return items?.find(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
+  return privateRecord(items,scope,true);
 }
 
 // Compare two tax-exclusive prices at the entered quantity, never at the
@@ -8520,7 +8533,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const quote=privateQuote(db.finance.privateItems,r);
     let html="";
     if(quote||r.private_basis){
-      const current=quote?esc(quote.alias)+" · "+money(quote.quantity)+" × "+money(quote.price)+"원":"사용 중지";
+      const current=quote?esc(privateQuoteName(quote))+" · "+money(quote.quantity)+" × "+money(quote.price)+"원":
+        privateUnavailable(db.finance.privateItems,r);
       const changed=privateDraftChange(r,quote);
       if(changed&&appliedPrivateName(r))html+='<p class="priceNote" data-applied-private>초안에 적용한 전용 별칭　'+
         esc(appliedPrivateName(r))+'</p>';
