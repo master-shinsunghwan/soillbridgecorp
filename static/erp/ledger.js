@@ -1196,8 +1196,11 @@ function tradePlan(fields){
 }
 
 function selectedTradeCategory(name,fields){
-  return name==="slipCategory"&&(fields.returnMode||tradePlan(fields))&&
-    fields.slipCategory?.value&&!fields.slipCategory.disabled&&!fields.slipCategory.hidden;
+  const category=fields.slipCategory;
+  if(name!=="slipCategory"||!category?.value||category.disabled||category.hidden)return false;
+  if(fields.returnMode||tradePlan(fields))return true;
+  return ["income","expense"].includes(fields.kind?.value)&&fields.book?.value&&!fields.book.disabled&&
+    fields.reference&&!fields.reference.disabled&&!fields.reference.hidden&&!fields.reference.readOnly;
 }
 
 function afterTradeMethod(fields){

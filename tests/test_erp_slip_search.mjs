@@ -2312,6 +2312,16 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   assert.equal(quickSlipStep(key,"memo",{...sale,qty:{readOnly:true}}),"price");
   assert.equal(quickSlipStep(key,"price",{...cash,slipCategory:{}}),"slipCategory");
+  for(const step of [quickSlipStep,directSlipStep])for(const value of ["income","expense"]){
+    const form={...cash,kind:{value},book:{value:"cash1"},slipCategory:{value:"memo"}};
+    assert.equal(step(key,"slipCategory",form),"reference");
+    for(const patch of [{kind:{value:"receipt"}},{kind:{value:"payment"}},{book:{value:""}},
+      {slipCategory:{value:""}},{slipCategory:{value:"memo",disabled:true}},{reference:{readOnly:true}}])
+      assert.equal(step(key,"slipCategory",{...form,...patch}),undefined);
+    for(const flag of ["repeat","altKey","isComposing","ctrlKey","shiftKey"])
+      assert.equal(step({...key,[flag]:true},"slipCategory",form),undefined);
+  }
+  console.log("PASS cash category Enter advances to reference without changing linked settlements");
   for(const skip of [{hidden:true},{disabled:true},{readOnly:true}]){
     assert.equal(quickSlipStep(key,"price",{...cash,slipCategory:skip}),"reference");
     assert.equal(quickSlipStep(key,"tax",{...sale,slipCategory:skip}),"paymentMethod");
