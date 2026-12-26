@@ -1336,7 +1336,10 @@ export function validateSlipAmounts(f,gross){
     // A row, cost type or book switch can change which fields are editable.
     const editable=!input.disabled&&!input.readOnly;
     const invalid=editable&&input.value&&(!/^\d+$/.test(input.value)||input.value.length>digits);
-    const message=invalid?label+"에 숫자만 "+digits+"자리까지 입력하세요.":"";
+    const amount=editable&&!f.qty&&input===f.price;
+    const message=amount&&input.validity.rangeUnderflow?"금액은 "+money(input.min)+"원부터 입력하세요.":
+      amount&&input.validity.rangeOverflow?"금액은 "+money(input.max)+"원까지 입력하세요.":
+      invalid?label+"에 숫자만 "+digits+"자리까지 입력하세요.":"";
     input.setCustomValidity(message);
     if(editable&&!input.validity.valid&&!warning){
       warning=message||label+(!input.value&&!input.validity.badInput?
@@ -8934,7 +8937,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function showDateLimit(hint,min,reason){
     const f=form.elements;
     f.date.min=min;
-    const warning=f.date.validity.rangeUnderflow?reason+"("+min+") 당일 또는 이후로 거래일을 선택하세요.":"";
+    const validity=f.date.validity;
+    const warning=validity.badInput?"거래일의 연도와 월, 일을 확인하세요.":
+      validity.valueMissing?"거래일을 입력하세요.":
+      validity.rangeUnderflow?reason+"("+min+") 당일 또는 이후로 거래일을 선택하세요.":
+      validity.rangeOverflow?"거래일은 "+f.date.max+"까지 입력할 수 있습니다.":"";
+    if(!hint.id){
+      hint.id="cashDateHint";
+      f.date.setAttribute("aria-describedby",[f.date.getAttribute("aria-describedby"),hint.id].filter(Boolean).join(" "));
+    }
     hint.hidden=!warning;
     if(hint.textContent!==warning)hint.textContent=warning;
   }
