@@ -8366,6 +8366,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(view.journalEntry||request.op==="pickSettlement")f.lookup.focus();
   }
 
+  function creditHistory(source,target,picking=false){
+    if(!source||!["sale_return","purchase_return"].includes(source.kind))return "";
+    const original=entries.get(source.target_id),label=returnSourceLabel(original,source);
+    const next=source.return_mode==="carry"&&target?.party_id===source.party_id&&
+      target?.kind+"_return"===source.kind?target:null;
+    return '<p data-credit-history>'+reviewHistoryLink(source,"반품 이력")+
+      (label?" "+esc(label)+" "+reviewHistoryLink(original,"원전표 이력"):"")+
+      (next?" "+reviewHistoryLink(next,"후속 전표 이력"):picking&&source.return_mode==="carry"?
+        ' <button type="button" data-review-history data-carry-history aria-haspopup="dialog" hidden>후속 전표 이력</button>':"")+"</p>";
+  }
   function useCredit(r){
     const refund=r.return_mode==="refund",side=r.kind.split("_")[0];
     const candidates=openTrades(db.finance.entries,kstDate()).filter(t=>t.party_id===r.party_id&&
@@ -8382,7 +8392,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     payload={op:"draft",actor:db.actor,request:requestKey(),kind,party:r.party_id,creditSource:r.id};
     $("moneyTitle").textContent=kinds[kind]+" 등록";
     $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
-      "　처리 가능 "+money(free)+"원</p>"+settlementPartyHint(r)+field("date","처리일","date",kstDate())+
+      "　처리 가능 "+money(free)+"원</p>"+creditHistory(r,null,true)+settlementPartyHint(r)+field("date","처리일","date",kstDate())+
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
       (refund?select("book","입출금 장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),"")+
         '<small data-slip-balance aria-live="polite" hidden></small>':
@@ -8402,6 +8412,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         return updateCashDate(dateHint,r.trade_date,"반품일");
       }
       const target=candidates.find(t=>t.id===f.target.value);
+      const history=form.querySelector("[data-carry-history]");
+      history.hidden=!target;
+      history.dataset.reviewHistory=target?.id||"";
+      history.setAttribute("aria-label",target?target.reference+" 후속 전표 이력":"후속 전표 이력");
       if(e?.target===f.target)f.price.value=f.price.max=target?Math.min(free,Number(target.free)):free;
       const preview=form.querySelector("[data-carry-preview]");
       preview.hidden=!target;
@@ -9082,6 +9096,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(!r.bank_ref&&r.target&&["receipt","payment"].includes(r.kind))html+="<p>원전표　"+esc(r.target)+"</p>";
         html+=settlementBalanceLine(r,op)+reviewHistoryLink(r);
         const original=entries.get(r.target_id),label=returnSourceLabel(original,r);
+        const source=entries.get(r.credit_source_id);
+        if(source&&linkedTradeRows(source,[r]).length)html+=creditHistory(source,original);
         if(label)html+='<p data-return-source>'+esc(label)+" "+reviewHistoryLink(original,"원전표 이력")+"</p>";
       }
       if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+
