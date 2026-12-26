@@ -1600,6 +1600,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields :is(.paymentPlan,.planReview) label{margin:4px 0}
 #moneyFields .planReview strong{color:var(--green);overflow-wrap:anywhere}
 #moneyFields .planReview .priceCheck{display:flex;align-items:center;gap:8px;line-height:1.5}
+#moneyFields [data-pick-primary-book]{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--green)}
 #moneyFields [data-payment-hint],#moneyFields .planReview small{display:block;color:var(--muted);line-height:1.5}
 #addManualItem,#bulkManualItems{margin:0 0 10px;color:var(--green);border-color:var(--green)}
 #manualLineDisplay:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:4px 0 8px}

@@ -9910,6 +9910,24 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     retry.dataset.paymentRetry="";
     retry.hidden=true;
     hint.after(retry);
+    // Primary books are suggestions only. Keep the explicit selection and settlement review.
+    const primary=planning?document.createElement("button"):null;
+    if(primary){
+      primary.type="button";
+      primary.dataset.pickPrimaryBook="";
+      primary.hidden=true;
+      hint.before(primary);
+      primary.onclick=()=>{
+        const id=db.finance.partyPrimaryBooks?.[f.party.value];
+        if(writing||!dialog.open||primary.hidden||book.disabled||book.value||!id||
+           id!==primary.value||!paymentBooks(books,method.value,f.date.value).some(b=>b.id===id)||
+           !Array.from(book.options).some(o=>o.value===id&&!o.disabled))return;
+        book.value=id;
+        book.dispatchEvent(new Event("input",{bubbles:true}));
+        book.dispatchEvent(new Event("change",{bubbles:true}));
+        book.focus();
+      };
+    }
     let previous="",previousParty="";
     return ()=>{
       const focused=row.contains(document.activeElement)||method===document.activeElement;
@@ -9924,6 +9942,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const unpaid=method.value==="credit";
       if(unpaid&&focused)(split?$("manualVoucher"):method).focus();
       row.hidden=book.disabled=unpaid;
+      if(primary&&(unpaid||!f.party.value))primary.hidden=true;
       if(unpaid){
         retry.hidden=true;
         book.value="";
@@ -9940,12 +9959,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         return;
       }
       const key=method.value+"/"+f.date.value;
-      if(previous===key)return;
+      if(previous===key){
+        if(primary)primary.hidden=!primary.value||!!book.value;
+        return;
+      }
       const keep=previous&&previous.split("/")[0]!==method.value?"":book.value;
       previous=key;
       const available=paymentBooks(books,method.value,f.date.value);
       const party=planning?f.party.value:settlementParty;
       book.innerHTML='<option value="">선택</option>'+opts(paymentBookOptions(available,db.finance.partyPrimaryBooks,party),keep);
+      if(primary){
+        const preferred=available.find(b=>b.id===db.finance.partyPrimaryBooks?.[party]);
+        primary.value=preferred?.id||"";
+        primary.textContent=preferred?"주결제 장부 선택 · "+bookLabel(preferred):"";
+        primary.hidden=!preferred||!!book.value;
+      }
       retry.hidden=available.length>0;
       if(!available.length){
         const issue=paymentBookIssue(books,method.value,f.date.value);
