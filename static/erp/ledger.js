@@ -7309,13 +7309,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         return;
       }
       const current=field.value;
-      findLedgerRow(options,current,cash?"cash":"party",db.actor,id=>{
+      findLedgerRow(options,current,cash?"cash":"party",db.actor,(id,{favorite=false}={})=>{
         const clear=field.name==="planBook"&&id===""&&current&&field.value===current;
         if(!field.isConnected||field.disabled||!dialog.open||writing||(!id&&!clear)||
             !Array.from(field.options).some(o=>o.value===id&&!o.disabled))return;
         field.value=id;
         field.dispatchEvent(new Event("input",{bubbles:true}));
         field.dispatchEvent(new Event("change",{bubbles:true}));
+        // A favorite selects the book only. Keep the chosen trade side for review.
+        const kind=form.elements.kind;
+        if(favorite&&typed&&id&&field.isConnected&&field.value===id&&dialog.open&&
+            kind?.options.length>1&&!kind.disabled&&!document.querySelector("dialog[open]:not(#moneyDialog)"))
+          kind.focus();
       },db,field,null,{favoritesOnly,initialQuery});
     };
     button.onclick=()=>lookup();

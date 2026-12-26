@@ -3207,7 +3207,11 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       return history?`<div class="skuChoice">${button}<button type="button" data-history="${esc(id)}" aria-label="${esc(label)} 거래내역">거래내역 (F8)</button>${editor}</div>`:button;
     }).join("");
   }
-  function select(id){modal.close();choose(id);}
+  function select(id){
+    modal.close();
+    if(bookToggle&&favoritesOnly)choose(id,{favorite:true});
+    else choose(id);
+  }
   if(cash&&field?.name==="planBook"&&scope){
     const clear=document.createElement("button");
     clear.type="button";
