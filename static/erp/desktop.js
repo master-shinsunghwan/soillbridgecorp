@@ -1019,7 +1019,7 @@ export function ledgerReferenceIndex(rows,query){
   return index>=0?index:Math.max(-1,bank);
 }
 
-const identityToken=/^(주문번호|주문행|거래처코드|전표번호|전표행|통장거래번호)[:：](.*)$/;
+const identityToken=/^(주문번호|주문행|거래처코드|전표번호|전표행|전표행번호|통장거래번호)[:：](.*)$/;
 export function ledgerLineLookup(query){return originalLookup(query,undefined,undefined,true);}
 
 export function originalLookup(query,pattern,values,withBank=false){
@@ -1032,6 +1032,7 @@ export function originalLookup(query,pattern,values,withBank=false){
       if(key==="통장거래번호")identities.push(r=>r.bank_ref===value);
       else if(key==="거래처코드")identities.push(r=>r.party_code===value);
       else if(key==="전표번호")identities.push(r=>(r.voucher_ref||r.reference)===value);
+      else if(key==="전표행번호")identities.push(r=>r.reference===value);
       else if(key==="전표행")identities.push(r=>!!r.voucher_ref&&r.voucher_line>0&&String(r.voucher_line)===value);
       else identities.push(baljuIdentityMatcher(key==="주문번호"?{baljuOrder:value}:{baljuLine:value}));
       continue;
@@ -4738,7 +4739,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     display();
     list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
   };
-  $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
+  $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
   bindSearchInput($("daySearch"),e=>{v.query=e.target.value;display(true);});
   $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
   $("dayPick").oncontextmenu=event=>{

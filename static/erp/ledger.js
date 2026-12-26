@@ -8407,7 +8407,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       listing();
     },db);
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};listing();};
-    $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
+    $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
     if(!isCash()){
       $("finSearch").placeholder+=" · 거래처구분:매출처 · 현재미결:있음";
       $("finSearch").title+=" · 거래처구분:매입처 또는 거래처구분:매출처 · 현재미결:있음 또는 현재미결:10,000원 (확정 매입·매출 행별 현재 잔액, 종료일 잔액과 별도)";
@@ -9222,7 +9222,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const returns=originalReturns(entries);
     const scheduleFor=e=>originalSchedule(e,plans.get(e.id),pendingByTarget.get(e.id));
     const candidates=originals.map(e=>{
-      const label=[e.trade_date,voucherNumber(e),e.party,e.party_code,products.get(e.sku_id)||e.memo,
+      const label=[e.trade_date,recentVoucherLabel(e),e.party,e.party_code,products.get(e.sku_id)||e.memo,
         currentSpecs.get(e.sku_id),
         room(e),pendingLabel(e),source(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ");
       const balance=returnBalance(e,returned.get(e.id));
@@ -9239,7 +9239,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       const options=matches.filter(c=>!c.blocked).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=entries.get(f.original.value);
-      info.textContent=current?[current.party_code,voucherNumber(current),products.get(current.sku_id),current.memo,
+      info.textContent=current?[current.party_code,recentVoucherLabel(current),products.get(current.sku_id),current.memo,
         currentSpecs.get(current.sku_id),
         source(current),"원수량 "+money(current.quantity),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
         !matches.length?"검색 결과가 없습니다. 검색어를 지우면 반품 가능한 전표를 볼 수 있습니다.":
@@ -9293,7 +9293,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다. '+
-      '정확히 찾으려면 대소문자를 구분해 거래처코드:S1 전표번호:SB-01처럼 입력하세요. 다품목 전표는 전표행:2, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. '+
+      '정확히 찾으려면 대소문자를 구분해 거래처코드:S1 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. '+
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
@@ -10065,7 +10065,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         Object.assign(payload,{target:r.id,party:r.party_id});
         if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+
           recoveryOptions(recoveries[0].action_id)+'</select></label>';
-        html+=`<p>원전표 ${esc(voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 <span data-original-balance>${money(r.remaining)}원</span></p>`;
+        html+=`<p>원전표 ${esc(op==="credit"?recentVoucherLabel(r):voucherNumber(r))} · ${esc(r.party)} · ${esc(r.party_code)} · 잔여 <span data-original-balance>${money(r.remaining)}원</span></p>`;
         if(r.voucher_ref)html+=`<p class="priceNote">선택 품목 ${esc(products.get(r.sku_id))}에만 반영합니다.</p>`;
         if(selection)html+='<button type="button" id="reselectOriginal">원전표 다시 선택</button>';
         if(currentSpecs.has(r.sku_id))html+=`<p class="priceNote" data-current-spec>${esc(currentSpecs.get(r.sku_id))}</p>`;

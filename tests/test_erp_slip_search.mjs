@@ -815,6 +815,10 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOption
   const history=[...undone,...undone.map(r=>({...r,factor:-1,ar:-r.ar,effective_on:r.reversed_on}))];
   assert.deepEqual(voucherListRows(history).map(e=>e.ar),[5610,-5610]);
   const matchSecond=journalLineMatcher("전표번호:S-10 전표행:2",new Map(),new Map(),()=>[]);
+  for(const [query,ids] of [["전표행번호:S-10-02",["b"]],["전표행번호:S-10-0",[]],
+    ["전표행번호:s-10-02",[]],["전표행번호:S-10-02 전표행:1",[]],["전표행번호:",[]]]){
+    assert.deepEqual([a,b].filter(journalLineMatcher(query,new Map(),new Map(),()=>[])).map(r=>r.id),ids);
+  }
   assert.deepEqual(voucherListRows(history).flatMap(rowLines).filter(matchSecond).map(e=>[e.id,e.factor]),
     [["b",1],["b",-1]]);
   const drafts=[a,b].map(e=>({...e,factor:undefined,state:"draft"}));
