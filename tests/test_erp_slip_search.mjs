@@ -1233,6 +1233,11 @@ import {priceReturnNote,recentLineSource,privateLineSource} from "../static/erp/
   assert.match(label(a),/S1$/);
   assert.match(label(b),/S2$/);
   assert.match(label(b,"2026-12-19"),/거래일 확인/);
+  entries.set("a",{...source,quantity:4});
+  const pair={...a,qty:"4",appliedTerms:{...a.appliedTerms,qty:"4",recentPair:true}};
+  assert.match(label(pair),/수량·단가/);
+  assert.match(label({...pair,qty:"5"}),/단가만/);
+  assert.match(label({...pair,appliedTerms:{...pair.appliedTerms,recentPair:false}}),/단가만/);
   const previous={...source,private_basis:"v1",private_alias:"이전 팬",private_revision:1};
   entries.set("a",previous);
   assert.match(label(a),/S1 · 당시 전용 조건 · 이전 팬 · 1차$/);

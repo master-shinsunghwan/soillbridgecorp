@@ -7679,6 +7679,11 @@ export function privateLineSource(line,items,kind,party){
   return basis+comparison.text+(comparison.different?"":" · 전용 조건 미적용");
 }
 
+function recentPriceScope(terms,source,qty){
+  if(terms.recentPair==null)return "";
+  return terms.recentPair&&terms.qty===qty&&qty===String(source.quantity)?"수량·단가":"단가만";
+}
+
 export function recentLineSource(line,entries,kind,party,day){
   const chosen=line.appliedTerms;
   if(chosen?.catalogLabel&&chosen.price!=null&&chosen.price===line.price&&chosen.kind===kind&&
@@ -7690,7 +7695,7 @@ export function recentLineSource(line,entries,kind,party,day){
   const source=entries.get(id);
   if(source?.state!=="posted"||source.reversal_id||source.kind!==kind||source.party_id!==party||
       source.sku_id!==line.sku||String(source.price)!==line.price)return "";
-  return ["선택 단가",source.trade_date,recentVoucherLabel(source),historicalPrivateLabel(source)].filter(Boolean).join(" · ")+
+  return ["선택 단가",recentPriceScope(chosen,source,line.qty),source.trade_date,recentVoucherLabel(source),historicalPrivateLabel(source)].filter(Boolean).join(" · ")+
     (source.trade_date>day?" · 거래일 확인":"");
 }
 
@@ -11949,7 +11954,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           note.style.display="block";
           note.style.overflowWrap="anywhere";
           note.dataset.recentSource="";
-          note.textContent=["선택 단가",chosen.trade_date,recentVoucherLabel(chosen),money(chosen.price)+"원",
+          note.textContent=["선택 단가",recentPriceScope(terms.current,chosen,f.qty.value),
+            chosen.trade_date,recentVoucherLabel(chosen),money(chosen.price)+"원",
             historicalPrivateLabel(chosen)].filter(Boolean).join(" · ");
           if(!valid()){
             note.className="baljuWarning";
