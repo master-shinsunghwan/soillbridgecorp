@@ -977,21 +977,61 @@ export function reportCategoryFilter(controls,current,draw){
   };
 }
 
+export function ledgerReferenceIndex(rows,query){
+  const ref=query.trim();
+  if(!ref)return -1;
+  let index=-1,bank=-1;
+  for(let i=0;i<rows.length;i++){
+    const lines=rowLines(rows[i]);
+    if(lines.some(e=>e.bank_ref===ref))bank=bank===-1?i:-2;
+    if(!lines.some(e=>(e.voucher_ref||e.reference)===ref))continue;
+    if(index!==-1)return -1;
+    index=i;
+  }
+  return index>=0?index:Math.max(-1,bank);
+}
+
+const identityToken=/^(주문번호|주문행|거래처코드|전표번호|전표행|통장거래번호)[:：](.*)$/;
+export function ledgerLineLookup(query){return originalLookup(query,undefined,undefined,true);}
+
+export function originalLookup(query,pattern,values,withBank=false){
+  const terms=[],limits=[],identities=[];
+  for(const token of query.trim().split(/\s+/)){
+    const exact=identityToken.exec(token);
+    if(exact&&(withBank||exact[1]!=="통장거래번호")){
+      const [,key,value]=exact;
+      if(!value)return ()=>false;
+      if(key==="통장거래번호")identities.push(r=>r.bank_ref===value);
+      else if(key==="거래처코드")identities.push(r=>r.party_code===value);
+      else if(key==="전표번호")identities.push(r=>(r.voucher_ref||r.reference)===value);
+      else if(key==="전표행")identities.push(r=>!!r.voucher_ref&&r.voucher_line>0&&String(r.voucher_line)===value);
+      else identities.push(baljuIdentityMatcher(key==="주문번호"?{baljuOrder:value}:{baljuLine:value}));
+      continue;
+    }
+    const found=pattern?.exec(token);
+    if(!found)terms.push(token);
+    else limits.push([found[1],found[2].replaceAll(",","").replace(/^0+(?=\d)/,"")]);
+  }
+  const match=ledgerMatcher(terms.join(" "),"contains");
+  return row=>identities.every(matches=>row.entry&&matches(row.entry))&&
+    limits.every(([key,n])=>String(values(row)[key])===n)&&match(row.search);
+}
+
 function journalSearchFields(e,products,specs,columns){
   const product=products.get(e.sku_id);
   return [...columns(e),e.reference,priorityText(e),proofText(e),e.target,e.party_code,e.balju_order,
-    e.balju_line,appliedPrivateName(e,false),product?.name,product?.code,specs.get(e.sku_id)]
+    e.balju_line,e.bank_ref,appliedPrivateName(e,false),product?.name,product?.code,specs.get(e.sku_id)]
     .map(value=>String(value??""));
 }
 
 // Evaluate all terms on the same source line before highlighting a grouped voucher.
 export function journalLineMatcher(query,products,specs,columns){
-  const match=ledgerMatcher(query,"contains");
-  return e=>match([...journalSearchFields(e,products,specs,columns),e.item_note,e.slip_note]);
+  const match=ledgerLineLookup(query);
+  return e=>match({entry:e,search:[...journalSearchFields(e,products,specs,columns),e.item_note,e.slip_note]});
 }
 
 export function journalNoteHit(row,query,fields=[]){
-  const q=query.trim().toLowerCase();
+  const q=query.trim().split(/\s+/).filter(t=>!identityToken.test(t)).join(" ").toLowerCase();
   if(!q||!row||!(row.item_note||row.slip_note))return "";
   const values=fields.map(s=>s.toLowerCase());
   const needed=q.split(/\s+/).filter(term=>!values.some(value=>value.includes(term)));
@@ -4567,8 +4607,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(bothBooks)$("dayCashEntry").onclick=()=>openLedgerRow("cash",r.id,r.factor);
     if(target)$("dayTradeTarget").onclick=()=>openLedgerRow("ledger",target.id,1);
   }
-  function display(){
-    const q=v.query.trim().toLowerCase();
+  function display(searchChanged=false){
+    const q=v.query.trim();
+    const exactFilter=q.split(/\s+/).some(t=>identityToken.test(t));
     const headers=v.split?splitHeaders:tradeHeaders;
     const matchLine=journalLineMatcher(q,products,currentSpecs,columns);
     list.classList.toggle("splitDay",!!v.split);
@@ -4588,7 +4629,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(!q)return true;
       const hit=matchingSlipLine(r,v.id,matchLine);
       if(hit)hits.set(r,hit.id);
-      return !!hit||visible.some(s=>String(s||"").toLowerCase().includes(q));
+      return !!hit||!exactFilter&&visible.some(s=>String(s||"").toLowerCase().includes(q.toLowerCase()));
     }),v.order);
     rows=listRows.flatMap(rowLines);
     const sum=i=>fmt(rows.reduce((n,r)=>n+BigInt(journalRow(r)[i].replaceAll(",","")||0),0n));
@@ -4608,7 +4649,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const visible=new Set(rows.map(slipKey));
     for(const key of checked)if(!visible.has(key))checked.delete(key);
     syncChecks();
-    choose(Math.max(0,listRows.findIndex(r=>rowContains(r,v.id,v.factor))));
+    const exact=searchChanged===true?ledgerReferenceIndex(listRows,q):-1;
+    choose(exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,v.id,v.factor))));
     list.scrollTop=v.scroll;
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　확정 거래 "+listRows.length+"건";
   }
@@ -4628,7 +4670,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     display();
     list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
   };
-  bindSearchInput($("daySearch"),e=>{v.query=e.target.value;display();});
+  $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
+  bindSearchInput($("daySearch"),e=>{v.query=e.target.value;display(true);});
   $("dayPick").onclick=()=>findJournalDate(v,source,()=>navigate("journal"));
   $("dayPick").oncontextmenu=event=>{
     const party=$("dayItems").querySelector("[data-party-info]");

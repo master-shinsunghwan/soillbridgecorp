@@ -1,3 +1,5 @@
+import {ledgerReferenceIndex,ledgerLineLookup,originalLookup} from "./desktop.js";
+export {ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
@@ -1229,54 +1231,6 @@ export function originalAmountTerms(...amounts){
   return amounts.filter(value=>value!=null).flatMap(value=>[String(value),money(value)+"원"]);
 }
 
-export function ledgerReferenceIndex(rows,query){
-  const ref=query.trim();
-  if(!ref)return -1;
-  let index=-1,bank=-1;
-  for(let i=0;i<rows.length;i++){
-    const lines=rowLines(rows[i]);
-    if(lines.some(e=>e.bank_ref===ref))bank=bank===-1?i:-2;
-    if(!lines.some(e=>(e.voucher_ref||e.reference)===ref))continue;
-    if(index!==-1)return -1;
-    index=i;
-  }
-  return index>=0?index:Math.max(-1,bank);
-}
-
-export function ledgerLineLookup(query){
-  const terms=[];
-  let bank;
-  for(const token of query.trim().split(/\s+/)){
-    const exact=/^통장거래번호[:：](.*)$/.exec(token);
-    if(!exact){terms.push(token);continue;}
-    if(!exact[1]||bank&&bank!==exact[1])return ()=>false;
-    bank=exact[1];
-  }
-  const match=originalLookup(terms.join(" "));
-  return row=>(!bank||row.entry?.bank_ref===bank)&&match(row);
-}
-
-function originalLookup(query,pattern,values){
-  const terms=[],limits=[],identities=[];
-  for(const token of query.trim().split(/\s+/)){
-    const exact=/^(주문번호|주문행|거래처코드|전표번호|전표행)[:：](.*)$/.exec(token);
-    if(exact){
-      const [,key,value]=exact;
-      if(!value)return ()=>false;
-      if(key==="거래처코드")identities.push(r=>r.party_code===value);
-      else if(key==="전표번호")identities.push(r=>(r.voucher_ref||r.reference)===value);
-      else if(key==="전표행")identities.push(r=>!!r.voucher_ref&&r.voucher_line>0&&String(r.voucher_line)===value);
-      else identities.push(baljuIdentityMatcher(key==="주문번호"?{baljuOrder:value}:{baljuLine:value}));
-      continue;
-    }
-    const found=pattern?.exec(token);
-    if(!found)terms.push(token);
-    else limits.push([found[1],found[2].replaceAll(",","").replace(/^0+(?=\d)/,"")]);
-  }
-  const match=ledgerMatcher(terms.join(" "),"contains");
-  return row=>identities.every(matches=>row.entry&&matches(row.entry))&&
-    limits.every(([key,n])=>String(values(row)[key])===n)&&match(row.search);
-}
 
 export function returnExclusions(candidates){
   const counts=new Map();

@@ -3826,6 +3826,12 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher} from "../static/
   assert.equal(find("so-2  502 lid 부산"),"B");
   assert.equal(find("SO-1 502"),undefined);
   assert.equal(find("PAN 부산"),undefined);
+  Object.assign(displayLines[1],{voucher_ref:"V2",voucher_line:2,balju_line:"UID2",bank_ref:"TX-2",party_code:"P2"});
+  assert.equal(find("전표번호:V2 전표행:2 통장거래번호:TX-2 거래처코드:P2 부산"),"B");
+  assert.equal(find("주문번호:SO-2 주문행:UID2"),"B");
+  assert.equal(find("주문번호:SO-1 주문행:UID2"),undefined);
+  assert.equal(find("전표번호:v2"),undefined);
+  assert.equal(find("통장거래번호:TX-2 서울"),undefined);
   console.log("PASS compound journal searches match order, line and SKU on one member only");
 }
 {
