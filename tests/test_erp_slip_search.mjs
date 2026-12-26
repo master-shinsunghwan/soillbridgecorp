@@ -72,6 +72,7 @@ import {returnOutstandingPreview,returnSourceLabel} from "../static/erp/ledger.j
     assert.equal(returnOutstandingPreview(invalid,100),"");
 }
 import {saleLookupOrder,saleLookupDates,saleMovementDay} from "../static/erp/ledger.js";
+import {baljuIdentityMatcher} from "../static/erp/desktop.js";
 {
   const order={created_at:"2026-12-24T15:00:00Z",ship_by:"2026-12-26"};
   const events=[{move:{operation:"ship",moved_on:"2026-12-27"}},{move:{operation:"return",moved_on:"2026-12-28"}}];
@@ -3072,6 +3073,10 @@ import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/deskto
     {balju_order:"O1",balju_line:"UID-010",code:"B"},{balju_order:"O2",balju_line:"UID-02"},
     {memo:"O1 UID-01"}];
   const query={baljuOrder:" O1 ",baljuLine:"UID-01 "};
+  assert.deepEqual(entries.filter(baljuIdentityMatcher(query)),[entries[0]]);
+  assert.deepEqual(entries.filter(baljuIdentityMatcher({baljuOrder:"O1"})),entries.slice(0,2));
+  assert.deepEqual(entries.filter(baljuIdentityMatcher({baljuLine:"UID-01"})),[entries[0]]);
+  assert.deepEqual(entries.filter(baljuIdentityMatcher({baljuOrder:"  "})),entries);
   assert.deepEqual(findSlips(entries,{...query,code:"A",internalNote:"메모"}),[entries[0]]);
   assert.deepEqual(findSlips(entries,{...query,code:"B"}),[]);
   assert.deepEqual(findSlips(entries,{...query,baljuLine:"UID-02"}),[]);

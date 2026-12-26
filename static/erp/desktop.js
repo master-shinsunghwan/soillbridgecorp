@@ -1023,8 +1023,13 @@ export function slipProductChoices(products,specs){
   });
 }
 
-export function findSlips(index,query,specs){
+export function baljuIdentityMatcher(query){
   const order=query.baljuOrder?.trim(),line=query.baljuLine?.trim();
+  return r=>(!order||r.balju_order===order)&&(!line||r.balju_line===line);
+}
+
+export function findSlips(index,query,specs){
+  const identity=baljuIdentityMatcher(query);
   const limits=slipBounds(query.amount,query.percent);
   if(limits.error)return [];
   const clean=s=>String(s??"").trim().toLowerCase();
@@ -1039,7 +1044,7 @@ export function findSlips(index,query,specs){
   const rows=index.filter(r=>
     (!query.historyUnit||r.unit===query.historyUnit)&&
     has(specs?.get(r.sku_id),query.currentSpec)&&
-    (!order||r.balju_order===order)&&(!line||r.balju_line===line)&&
+    identity(r)&&
     (!query.voucherParty||(r.party_id===query.voucherParty.id&&
       (r.kind===query.voucherParty.side||r.kind===query.voucherParty.side+"_return")))&&
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
