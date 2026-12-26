@@ -8038,10 +8038,11 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel)
   const ref=entry.voucher_ref||entry.reference;
   const cash=entry.book_id&&["income","expense"].includes(entry.kind);
   const trade=trades.includes(entry.kind);
+  const lastCharge=trade&&!voucher&&Object.hasOwn(costs,entry.cost_type)?costs[entry.cost_type]:"";
   const review=lines.map((line,i)=>{
     const link=reviewHistoryLink(line,voucher?(i+1)+"번째 품목 이력":"직전 전표 이력");
     if(!trade)return link;
-    const item=products.get(line.sku_id)||(line.cost_type?"부대비용":"");
+    const item=products.get(line.sku_id)||lastCharge||(line.cost_type?"부대비용":"");
     const origin=orderReference(line)||(line.balju_link?"발주모아 연결":line.movement_id?"물류 연결":
       line.manual_stock_id?"확정 시 재고 반영"+(stockLabel?" · "+stockLabel(line):""):"장부만");
     const amounts=line.quantity!=null&&line.price!=null&&line.tax!=null?
@@ -8049,18 +8050,19 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel)
     return `<div data-previous-line>${esc([item,line.memo,origin].filter(Boolean).join(" · "))}<br>${amounts} ${link}</div>`;
   }).join("");
   return `<details class="priceNote" data-previous-draft style="overflow-wrap:anywhere">
-    <summary>직전 초안 · ${esc(kinds[entry.kind])} · ${esc(ref)}${count} · ${money(voucher?.gross??entry.gross)}원</summary>
+    <summary>직전 초안 · ${esc(kinds[entry.kind])}${lastCharge?" · "+lastCharge:""} · ${esc(ref)}${count} · ${money(voucher?.gross??entry.gross)}원</summary>
     ${esc(entry.trade_date)} · 저장 시점 기준 · 확정 잔액에 미반영
     ${cash?`<div>장부 · ${esc(entry.book||"")}　적요 · ${esc(entry.memo||"")}</div>`:""}
     ${trade?esc([entry.party,entry.party_code].filter(Boolean).join(" · ")):""}
     ${review}
-  </details>${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden></p>':
+  </details>${lastCharge?'<small>다음 전표도 비용이면 거래 항목에서 배송비 또는 수수료를 선택하세요.</small>':""}${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden></p>':
     trades.includes(entry.kind)?'<p class="baljuWarning" role="status" data-repeat-trade hidden></p>':""}`;
 }
 export function nextDraftFocus(data,repeat,shortcut,automatic=data.autoReference){
   if(data.op!=="draft"||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
   if(data.extraItems&&(!data.oneVoucher||!shortcut||!repeat.hasAttribute("data-repeat-voucher")))return;
   if(repeat.hasAttribute("data-quick-repeat"))return "date";
+  if(automatic&&trades.includes(data.kind)&&Object.hasOwn(costs,data.costType))return "costType";
   if(automatic)return trades.includes(data.kind)?"sku":"price";
   return "reference";
 }

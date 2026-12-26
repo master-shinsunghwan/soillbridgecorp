@@ -1390,6 +1390,14 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   console.log("PASS previous draft review excludes incomplete groups and shows the whole saved voucher");
   const trade={...a,sku_id:"X",quantity:2,price:500,tax:100,memo:"<메모>",party_code:"<S1>"};
   const detail=previousDraftReview([trade],trade,new Map([["X","<제품>"]]));
+  for(const [costType,label] of [["shipping","배송비"],["fee","수수료"]]){
+    const review=previousDraftReview([],{...trade,sku_id:null,cost_type:costType,quantity:1});
+    assert.ok(review.split("</summary>")[0].includes(label));
+    assert.ok(review.includes(label+" · &lt;메모&gt; · 장부만"));
+    const data={op:"draft",kind:"purchase",costType,autoReference:true};
+    assert.equal(nextDraftFocus(data,{hasAttribute:()=>false},true),"costType");
+    assert.equal(nextDraftFocus(data,{hasAttribute:()=>true},true),"date");
+  }
   assert.match(detail,/&lt;S1&gt;[\s\S]*&lt;제품&gt; · &lt;메모&gt; · 장부만/);
   assert.match(detail,/2 × 500원 · 세액 100원 · 합계 1,100원/);
   assert.match(previousDraftReview([],{...trade,manual_stock_id:"s"}),/확정 시 재고 반영/);
