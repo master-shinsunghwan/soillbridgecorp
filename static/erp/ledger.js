@@ -5476,6 +5476,24 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     selectedBooks.has(b.id)&&b.opening_date>latest?b.opening_date:latest,"");
   let opening=openingDay(db.finance.books);
   const items=form.querySelectorAll(".copyItem");
+  const returnNotice=document.createElement("p");
+  returnNotice.className="priceNote";
+  returnNotice.textContent="반품 전 원수량과 원금액으로 복사합니다. 반품 후 남은 수량은 참고용입니다.";
+  form.querySelector("#copyNotice").before(returnNotice);
+  function refreshCopyReturns(entries){
+    const used=returnAllocations(entries);
+    returnNotice.hidden=true;
+    items.forEach((item,i)=>{
+      item.querySelector("[data-return-progress]")?.remove();
+      if(reasons[i])return;
+      const row=rows[i];
+      const progress=returnProgress(row,used.get(row.id),products.get(row.sku_id)?.unit);
+      if(!progress)return;
+      item.insertAdjacentHTML("beforeend",progress);
+      returnNotice.hidden=false;
+    });
+  }
+  refreshCopyReturns(db.finance.entries);
   const reload=document.createElement("button");
   reload.type="button";
   reload.textContent="복사 조건 다시 확인";
@@ -5485,6 +5503,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     checking=reload.disabled=submit.disabled=true;
     verified=false;
     status.textContent="원전표와 정산 마감, 연결 내역을 확인하고 있습니다.";
+    refreshCopyReturns([]);
     form.querySelectorAll("[data-copy-period],[data-copy-conflict],[data-copy-changed],[data-more-conflicts]").forEach(el=>el.remove());
     try{
       const fresh=await api();
@@ -5506,6 +5525,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
         items[i].append(note);
       });
       if(form.querySelector("[data-copy-changed]"))throw Error("복사할 수 없는 원전표가 있습니다. 선택 내역을 다시 확인하세요.");
+      refreshCopyReturns(fresh.finance.entries);
       snapshot=fresh;
       linked=linkedEntriesBySku(fresh.finance.entries);
       opening=openingDay(fresh.finance.books);
