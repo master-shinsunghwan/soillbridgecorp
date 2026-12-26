@@ -6605,6 +6605,28 @@ export function discardedPreview(db,api){
   form.requestSubmit();
 }
 
+export function partyLedgerLookup(query,parties){
+  const terms=[],checks=[];
+  let sides;
+  for(const token of query.trim().split(/\s+/)){
+    const field=/^(거래처구분|현재미결)[:：](.*)$/.exec(token);
+    if(!field){terms.push(token);continue;}
+    const value=field[2];
+    if(field[1]==="거래처구분"){
+      if(!["매입처","매출처"].includes(value))return ()=>false;
+      sides??=new Map(parties.map(p=>[p.id,p.trade_side]));
+      checks.push(e=>sides.get(e.party_id)===(value==="매입처"?"purchase":"sale"));
+    }else{
+      if(value!=="있음"&&!/^(\d+|\d{1,3}(?:,\d{3})+)원?$/.test(value))return ()=>false;
+      const amount=value.replace(/[,원]/g,"").replace(/^0+(?=\d)/,"");
+      checks.push(e=>e.state==="posted"&&!e.reversal_id&&["sale","purchase"].includes(e.kind)&&
+        e.remaining!=null&&(value==="있음"?e.remaining>0:String(e.remaining)===amount));
+    }
+  }
+  const match=ledgerLineLookup(terms.join(" "));
+  return row=>checks.every(check=>check(row.entry))&&match(row);
+}
+
 export function ledgerScopeRows(activity,entries,view,cash){
   const key=cash?"book_id":"party_id";
   const source=view.drafts?entries.filter(e=>e.state==="draft").map(e=>({...e,effective_on:e.trade_date})):activity;
@@ -8354,6 +8376,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     },db);
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};listing();};
     $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
+    if(!isCash()){
+      $("finSearch").placeholder+=" · 거래처구분:매출처 · 현재미결:있음";
+      $("finSearch").title+=" · 거래처구분:매입처 또는 거래처구분:매출처 · 현재미결:있음 또는 현재미결:10,000원 (확정 매입·매출 행별 현재 잔액, 종료일 잔액과 별도)";
+    }
     bindSearchInput($("finSearch"),e=>{view.query=e.target.value;listing(true);});
     $("finLines").onclick=()=>{
       view.itemView=!view.itemView;
@@ -8369,7 +8395,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
 
   function listing(searchChanged=false){
     const acct=isCash(), q=view.query.trim();
-    const match=ledgerLineLookup(q);
+    const match=acct?ledgerLineLookup(q):partyLedgerLookup(q,db.parties);
     const cells=r=>[r.effective_on,voucherNumber(r),caption(r),acct?r.book:r.party+" · "+r.party_code,
       r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(r.gross)]:
       acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:

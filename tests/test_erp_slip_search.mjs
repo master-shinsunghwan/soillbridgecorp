@@ -3422,6 +3422,19 @@ import {batchReferenceValues} from "../static/erp/desktop.js";
   assert.equal(ref("B","purchase"),null);
   console.log("PASS manual reference separates purchase and sales grade, missing and zero prices, scope and permission");
 }
+import {partyLedgerLookup} from "../static/erp/ledger.js";
+{
+  const parties=[{id:"p",trade_side:"purchase"},{id:"s",trade_side:"sale"}];
+  const base={party_id:"p",party_code:"P1",kind:"purchase",remaining:10000,state:"posted",balju_order:"A1"};
+  const hit=(q,edit={})=>partyLedgerLookup(q,parties)({entry:{...base,...edit},search:["동명"]});
+  assert.ok(hit("동명 거래처구분:매입처 현재미결：10,000원 거래처코드:P1 주문번호:A1"));
+  for(const q of ["거래처구분:매출처","현재미결:10,00","현재미결:","현재미결:있음 주문번호:A2","거래처구분:기타"])assert.ok(!hit(q));
+  for(const edit of [{remaining:0},{remaining:null},{kind:"payment"},{reversal_id:"r"},{state:"draft"}])
+    assert.ok(!hit("현재미결:있음",edit));
+  assert.ok(hit("현재미결:0",{remaining:0}));
+  assert.ok(hit("거래처구분:매출처 현재미결:있음",{party_id:"s",kind:"sale"}));
+  assert.ok(hit("거래처구분:매입처",{kind:"payment"}));
+}
 import {ledgerScopeRows} from "../static/erp/ledger.js";
 import {verifyBalances} from "../static/erp/ledger.js";
 import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/desktop.js";
