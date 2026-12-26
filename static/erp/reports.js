@@ -949,7 +949,13 @@ export function tradePeriodStatements(finance,{from,to,party="",excludeSaved=fal
   let excluded=0;
   for(const {sale,sheet,last} of statementRegisterRows({...finance,entries})){
     // An archive is evidence of a saved line, not proof of delivery or issuance.
-    const saved=new Set(last?.document?.lines?.map(e=>e.id));
+    const history=last?.document?.lines;
+    if(last&&(!Array.isArray(history)||history[0]?.id!==sale.id||history[0]?.kind!=="sale"||
+      history.slice(1).some(e=>!e?.id||e.kind!=="sale_return"))){
+      return fail("최근 보관본의 원매출과 반입 행을 확인하세요.");
+    }
+    const saved=new Set(history?.map(e=>e.id));
+    if(last&&saved.size!==history.length)return fail("최근 보관본에 중복된 거래 행이 있습니다.");
     for(const [i,line] of sheet.lines.entries()){
       if(!ids.delete(line.id))continue;
       if(excludeSaved&&saved.has(line.id)){excluded++;continue;}
@@ -973,6 +979,7 @@ export function tradePeriodStatements(finance,{from,to,party="",excludeSaved=fal
       codes:new Map(lines.map(l=>[l.row,l.code])),itemLabels:new Map(lines.map(l=>[l.row,l.label])),
       period:{byTrade:true,from,to,code,sales,returns:rows.length-sales,last:rows.at(-1)[0],
         excludeSaved,archived:lines.filter(l=>l.archived).length,
+        archivedRows:new Set(lines.filter(l=>l.archived).map(l=>l.row)),
         originals:new Map(lines.filter(l=>l.original).map(l=>[l.row,l.original]))}});
   }
   documents.sort((a,b)=>a.period.code.localeCompare(b.period.code,"ko",{numeric:true}));
@@ -1306,6 +1313,8 @@ export function showTradePeriod(db,filters,seller=null){
     preview.disabled=!chosen.length||!!hidden;
     const gross=chosen.reduce((n,d)=>n+d.subtotal+d.tax,0n);
     status.textContent=chosen.length?`선택 ${chosen.length}곳 · 합계 ${fmt(gross)}원`:"미리볼 매출처를 선택하세요.";
+    const savedCount=chosen.reduce((n,d)=>n+d.period.archived,0);
+    if(savedCount)status.textContent+=` · 최근 보관본 포함 ${savedCount}건 · 발행 여부 별도 확인`;
     if(hidden)status.textContent+=` · 숨긴 선택 ${hidden}곳을 ‘선택 보기’에서 확인하세요.`;
     status.classList.toggle("hasHidden",!!hidden);
     if(!rows.length)status.textContent="";
@@ -1319,7 +1328,12 @@ export function showTradePeriod(db,filters,seller=null){
       excludeSaved:f.excludeSaved.checked});
     const {documents,excluded}=result;
     message=result.error||`매출처 ${documents.length}곳`+(excluded?" · 보관 행 "+excluded+"건 제외":"");
-    if(!documents.length&&!result.error)add(list,"p","기간에 해당하는 확정 매출·반입이 없습니다.");
+    if(!documents.length&&!result.error){
+      const partyName=f.party.value?f.party.selectedOptions[0].textContent:"전체 매출처";
+      add(list,"p",`${partyName} · ${f.from.value} ~ ${f.to.value} · `+(excluded?
+        `확정 매출·반입 ${excluded}건이 모두 최근 보관본에 포함되어 제외됐습니다.`:
+        "기간에 해당하는 확정 매출·반입이 없습니다."));
+    }
     for(const doc of documents){
       const {period,subtotal,tax}=doc;
       const article=add(list,"article");
@@ -1336,7 +1350,8 @@ export function showTradePeriod(db,filters,seller=null){
       for(const row of doc.rows){
         const line=add(detail,"div");
         const original=period.originals.get(row);
-        add(line,"span",row[0]+" · "+row[1]+" · "+row[2]+(original?" (원매출 "+original+")":""));
+        add(line,"span",row[0]+" · "+row[1]+" · "+row[2]+(original?" (원매출 "+original+")":"")+
+          (period.archivedRows.has(row)?" · 최근 보관본 포함":""));
         add(line,"b",fmt(row[8])+"원");
       }
       const key=(doc.party+" "+period.code).normalize("NFKC").toLowerCase();

@@ -3765,9 +3765,18 @@ import {filterRecentPrices} from "../static/erp/ledger.js";
     assert.deepEqual(s1.rows.map(row=>row[1]),["A1","RET"]);
     assert.equal(s1.subtotal+s1.tax,880n);
     assert.equal(s1.period.archived,1);
+    assert.deepEqual([...s1.period.archivedRows],[s1.rows[0]]);
+    assert.equal(s1.period.archivedRows.has(s1.rows[1]),false);
+    for(const lines of [[another],[original,back,back],[original,another],[]]){
+      const broken=tradePeriodStatements({...db,revisions:[{...first,document:{lines}}]},
+        {from:original.trade_date,to:back.trade_date,excludeSaved:true});
+      assert.match(broken.error,/보관본/);
+      assert.equal(broken.documents.length,0);
+    }
     assert.equal(s1.period.last,back.trade_date);
     const fresh=range(original.trade_date,back.trade_date,{party:"p1",excludeSaved:true});
     assert.equal(fresh.excluded,1);
+    assert.equal(fresh.documents[0].period.archivedRows.size,0);
     assert.deepEqual(fresh.documents[0].rows,solo[0].rows);
     assert.equal(range(original.trade_date,original.trade_date,{excludeSaved:true}).documents.length,0);
     assert.equal(range(back.trade_date,original.trade_date).documents.length,0);
