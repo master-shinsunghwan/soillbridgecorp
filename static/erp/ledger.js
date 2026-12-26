@@ -2474,6 +2474,10 @@ export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
   if(!resetQty&&!resetPrice)return {keep:null};
   if(kind!==applied.kind||party!==applied.party||sku!==applied.sku)return {keep:null,resetQty,resetPrice};
   const keep={kind,party,sku,qty:resetQty?qty:null,price:resetPrice?price:null};
+  if(resetPrice&&applied.catalogLabel){
+    keep.catalogLabel=applied.catalogLabel;
+    keep.catalogPair=resetQty&&!!applied.catalogPair;
+  }
   if(resetPrice&&applied.recentId){
     keep.recentId=applied.recentId;
     keep.recentPair=resetQty&&applied.recentPair;
@@ -7349,6 +7353,11 @@ export function privateLineSource(line,items,kind,party){
 }
 
 export function recentLineSource(line,entries,kind,party,day){
+  const chosen=line.appliedTerms;
+  if(chosen?.catalogLabel&&chosen.price!=null&&chosen.price===line.price&&chosen.kind===kind&&
+      chosen.party===party&&chosen.sku===line.sku){
+    return "선택 기준 · "+chosen.catalogLabel+(chosen.catalogPair&&chosen.qty===line.qty?" · 수량·단가":" · 단가만");
+  }
   const id=line.appliedTerms?.recentId;
   if(!id)return "";
   const source=entries.get(id);
@@ -7630,6 +7639,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       const added=selected.map(({sku,qty,price,privateBasis,catalogTerms})=>{
         const memo=itemDescription("",null,false,db.finance.products.find(p=>p.id===sku)?.name);
         const applied=privateBasis?{qty,price}:catalogTerms;
+        if(!privateBasis&&catalogTerms?.price!=null){
+          const ref=batchItemReference(db,{party_id:party,kind,sku_id:sku});
+          if(ref&&String(ref.price)===price)Object.assign(applied,{catalogLabel:ref.label,catalogPair:catalogTerms.qty!=null});
+        }
         return {sku,memo,autoMemo:memo,qty,price,tax:"",
           ...(privateBasis?{privateBasis}:{}),...(applied?{appliedTerms:{sku,party,kind,...applied}}:{})};
       });
@@ -11191,6 +11204,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
             if(withQuantity)f.qty.value=reference.qty;
             f.price.value=reference.price;
             rememberTerms(withQuantity);
+            if(terms.current)Object.assign(terms.current,{catalogLabel:reference.label,catalogPair:withQuantity});
             f.tax.value="";
             f.tax.placeholder="이번 세액 입력 · 면세는 0";
             form.oninput();
@@ -11328,6 +11342,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(breakdown){
           breakdown.hidden=!!warning||!f.party?.value||!f.qty.value||!f.price.value||!f.tax.value;
           breakdown.textContent=breakdown.hidden?"":"공급가액 "+money(lineSupply)+"원 · 세액 "+money(lineTax)+"원";
+        }
+        if(terms.current?.catalogLabel){
+          const source=recentLineSource({appliedTerms:terms.current,sku:f.sku.value,qty:f.qty.value,price:f.price.value},
+            entries,f.kind.value,f.party.value,f.date.value);
+          if(source){
+            const note=document.createElement("div");
+            note.dataset.catalogSource="";
+            note.textContent=source;
+            $("gross").append(note);
+          }
         }
         const chosen=terms.current?.recentId&&entries.get(terms.current.recentId);
         if(chosen){

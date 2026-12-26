@@ -3099,6 +3099,14 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   const applied={kind:"sale",party:"S-1",sku:"A",qty:"3",price:"1200"};
   const input={...applied,tax:"360",memo:"납품",manualStock:"WH"};
   assert.deepEqual(checkAppliedTerms(applied,input),{keep:applied});
+  const catalog={...applied,catalogLabel:"매출 1등급",catalogPair:true};
+  const selectedLabel=fields=>recentLineSource({...fields,appliedTerms:checkAppliedTerms(catalog,fields).keep},
+    new Map(),fields.kind,fields.party,"2026-12-01");
+  assert.match(selectedLabel(input),/매출 1등급 · 수량·단가/);
+  assert.match(selectedLabel({...input,qty:"1"}),/매출 1등급 · 단가만/);
+  for(const edit of [{party:"S2"},{kind:"purchase"},{price:"1"},{sku:"B"}])
+    assert.equal(selectedLabel({...input,...edit}),"");
+  assert.equal(recentLineSource(input,new Map(),input.kind,input.party,"2026-12-01"),"");
   const recent={...applied,recentId:"older",recentPair:true};
   assert.deepEqual(checkAppliedTerms(recent,input),{keep:recent});
   const revised=checkAppliedTerms(recent,{...input,qty:"7.5"}).keep;
