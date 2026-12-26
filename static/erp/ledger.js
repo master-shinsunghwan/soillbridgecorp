@@ -9478,8 +9478,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const draft=["add","settle","credit"].includes(op);
     const manual=draft&&!source&&!shipment&&!fromMoves&&!copying&&op!=="settle";
     const bookFirst=quickPayment||(manual&&op==="add");
-    // Keep the daybook's number keys available after a favorite focuses the trade selector.
-    const quickChoices=(quickDay||view.journalEntry)&&bookFirst&&choices.length>1?
+    // Use the same numbers in direct ledger entry and the daybook. Linked
+    // returns and settlements retain the single kind fixed by their source.
+    const quickChoices=bookFirst&&choices.length>1?
       [...choices].sort((a,b)=>tradeNumber(a)-tradeNumber(b)):[];
     const direct=manual&&(!connected||!r.movement_id&&!r.balju_line&&!r.balju_link);
     const needsBook=op==="settle"||op==="add"&&isCash();
