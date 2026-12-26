@@ -2149,8 +2149,11 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
     if(price!=null)labels.push((kind==="purchase"?"매입단가":gradeLabel(db.finance,grade)+" 매출단가")+" "+money(price)+"원");
     const inventory=locations?.map(s=>{
       const balance=holds?.get(s.id);
+      const exclusions=[["창고 전체 홀딩",s.held],["출고예약",s.reserved],["검수 대기",s.blocked],["안전재고",s.safety]]
+        .filter(([,qty])=>qty>0).map(([label,qty])=>label+" "+money(qty)+unit);
       return s.warehouse+" · 현재고 "+money(s.actual)+" · 판매가능 "+money(s.available)+unit+
-        (balance?" · 선택 매출처 "+holdBalanceText(balance,unit):"");
+        (exclusions.length?" · 판매가능 제외 · "+exclusions.join(" / "):"")+
+        (balance?(balance.approved&&s.held>0?" · 홀딩 중 선택 매출처 ":" · 선택 매출처 ")+holdBalanceText(balance,unit):"");
     })||[];
     const info={labels,inventory};
     if(visible)info.hasStock=(locations||[]).reduce((sum,s)=>sum+BigInt(s.actual),0n)>0n;

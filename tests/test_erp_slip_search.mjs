@@ -2872,6 +2872,16 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   assert.deepEqual(picker[2],detail[2]);
   assert.deepEqual(voucherProducts(db,"purchase","S1")[0][3].inventory,sale[3].inventory);
   assert.deepEqual(voucherProducts(db,"sale","")[0][3].inventory,sale[3].inventory);
+  const splitStock={...db,stock:db.stock.map(s=>s.id==="main"?{...s,held:5,reserved:"1"}:
+    {...s,held:0,reserved:"0",blocked:1,safety:1})};
+  const [main,branch]=voucherProducts(splitStock,"sale","S1")[0][3].inventory;
+  assert.match(main,/창고 전체 홀딩 5개 \/ 출고예약 1개 · 홀딩 중 선택 매출처 확정 홀딩 4개/);
+  assert.match(branch,/검수 대기 1개 \/ 안전재고 1개 · 선택 매출처 승인 대기 2개/);
+  assert.doesNotMatch(branch,/창고 전체 홀딩|출고예약/);
+  const purchaseStock=voucherProducts(splitStock,"purchase","P1")[0][3].inventory.join(" ");
+  assert.match(purchaseStock,/창고 전체 홀딩 5개/);
+  assert.doesNotMatch(purchaseStock,/선택 매출처|승인 대기/);
+  assert.deepEqual(voucherProducts({...splitStock,permissions:[]},"sale","S1")[0][3].inventory,[]);
   console.log("PASS item selection isolates holds by customer and warehouse without changing search terms");
   assert.ok(sale[3].labels.includes("2등급 매출단가 800원"));
   assert.ok(voucherProducts(db,"purchase","P1")[0][3].labels.includes("매입단가 0원"));
