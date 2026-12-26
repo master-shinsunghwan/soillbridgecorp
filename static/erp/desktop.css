@@ -1406,6 +1406,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #itemPicker .bulkValues input:focus-visible{background:var(--linen)}
 #itemPicker .bulkEditLinks{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:6px;padding:5px 8px;background:var(--soft)}
 #itemPicker .bulkEditLinks button{display:block;min-width:0;padding:6px 4px;text-align:center;font-size:13px;color:var(--green);font-variant-numeric:tabular-nums}
+#itemPicker .bulkEditLinks [data-edit-bulk="itemNote"]{grid-column:1/-1}
 #itemPicker .bulkEditLinks button:focus-visible{background:var(--selected)}
 @media screen and (max-width:760px){
  #itemPicker .bulkValues label{grid-template-columns:minmax(0,1fr)}

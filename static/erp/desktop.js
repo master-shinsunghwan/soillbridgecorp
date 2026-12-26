@@ -3234,7 +3234,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         printSelected=document.createElement("button");
         printSelected.type="button";
         printSelected.dataset.printSelected="";
-        printSelected.title="검색 결과 밖의 선택 품목도 포함합니다. 입력 중인 수량과 단가는 출력하지 않습니다.";
+        printSelected.title="검색 결과 밖의 선택 품목도 포함합니다. 입력 중인 수량·단가·내부 비고는 출력하지 않습니다.";
         printSelected.onclick=()=>preview([...picks.values()].map(line=>line.option));
         guide.before(printSelected);
       }
@@ -3336,11 +3336,17 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(!bar){
       bar=document.createElement("div");
       bar.className="bulkEditLinks";
-      bar.innerHTML='<button type="button" data-edit-bulk="qty"></button><button type="button" data-edit-bulk="price"></button>';
+      bar.innerHTML='<button type="button" data-edit-bulk="qty"></button><button type="button" data-edit-bulk="price"></button><button type="button" data-edit-bulk="itemNote"></button>';
       row.append(bar);
     }
     const caption=bulkItemCaption(line);
     for(const link of bar.children){
+      if(link.dataset.editBulk==="itemNote"){
+        const action=line.itemNote?.trim()?"내부 비고 있음 · 수정":"내부 비고 추가";
+        link.textContent=action;
+        link.setAttribute("aria-label",line.option[1]+" "+action);
+        continue;
+      }
       const value=caption[link.dataset.editBulk];
       link.textContent=value+" · 수정";
       link.setAttribute("aria-label",line.option[1]+" "+value+" 수정");
@@ -3500,8 +3506,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const id=e.target.closest(".skuChoice").querySelector("[data-id]").dataset.id;
       const line=picks.get(id);
       line[field]=e.target.value;
-      if(field==="itemNote")return;
       syncSearchValues(id);
+      if(field==="itemNote")return;
       if(!line.edited){
         line.edited=true;
         e.target.closest(".bulkValues").querySelector("[data-apply-basis]")?.remove();
