@@ -3965,8 +3965,22 @@ function openPriceCalculator(form,manualSale){
   const calculate=()=>fixed()?discountedLinePrice(input.value,quantity,percent.value):
     adjustedUnitPrice(input.value,percent?.value,direction?.value);
   let preview="";
+  function correctCalculatorEntry(){
+    display();
+    const unit=calculatorAmount(input.value).result;
+    const field=unit&&percent&&(!fixed()||lineDiscountLimits(unit,quantity))?percent:input;
+    output.id="priceCalculatorIssue";
+    field.setAttribute("aria-invalid","true");
+    field.setAttribute("aria-describedby",output.id);
+    field.focus();
+    if(field===percent)field.select();
+  }
   function display(){
     preview="";
+    for(const field of [input,percent]){
+      field?.removeAttribute("aria-invalid");
+      field?.removeAttribute("aria-describedby");
+    }
     const {result,error,base,supply}=calculate();
     apply.disabled=!result;
     output.textContent=!input.value?"계산할 금액을 입력하세요.":error||(base?money(base)+"원 → ":"")+money(result)+"원";
@@ -3995,13 +4009,16 @@ function openPriceCalculator(form,manualSale){
       display();
     };
     percent.onkeydown=e=>{
-      if(e.key==="Enter"&&!e.isComposing){e.preventDefault();equals();}
+      const action=calculatorKey(e,"");
+      if(!action)return;
+      e.preventDefault();
+      if(action==="equals")equals();
     };
   }
   function equals(){
-    if(percent?.value){
+    if(fixed()||percent?.value){
       const {result}=calculate();
-      if(!result)return display();
+      if(!result)return correctCalculatorEntry();
       if(preview===input.value)return editor.requestSubmit(apply);
       display();
       preview=input.value;
@@ -4009,7 +4026,7 @@ function openPriceCalculator(form,manualSale){
       return;
     }
     const {result}=calculatorAmount(input.value);
-    if(!result){display();input.focus();return;}
+    if(!result)return correctCalculatorEntry();
     if(preview===input.value&&preview===String(result))return editor.requestSubmit(apply);
     input.value=String(result);
     input.focus();
@@ -4035,11 +4052,14 @@ function openPriceCalculator(form,manualSale){
     input.focus();display();
   }
   input.onkeydown=e=>{
-    const action=calculatorKey(e,percent?.value?"":input.value);
+    const action=calculatorKey(e,fixed()||percent?.value?"":input.value);
     if(action){
       e.preventDefault();
       if(action==="equals")equals();
-      if(action==="apply"&&!apply.disabled)editor.requestSubmit(apply);
+      if(action==="apply"){
+        if(apply.disabled)correctCalculatorEntry();
+        else editor.requestSubmit(apply);
+      }
       return;
     }
     if(!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^[+*/-]$/.test(e.key)){
