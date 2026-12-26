@@ -2657,7 +2657,7 @@ function journalItemsSheet(data,title,scope,total,manual=false,returns=""){
   }).join("");
   const {purchases,sales}=itemSlipTotals(data.map(row=>row.entry));
   const sum=(label,b)=>!total||!b.count?"":`<p class="printSum">${label} ${b.count}건　공급가액 ${fmt(b.net)}원　세액 ${fmt(b.tax)}원　합계 ${fmt(b.gross)}원</p>`;
-  return `<section><h2>${title}</h2><p>${scope}　${data.length}건 · 원</p>
+  return `<section><h2>${title}</h2><p>${scope}　출력 ${data.length}건 · 원</p>
     <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
     ${sum("순매입",purchases)}${sum("순매출",sales)}${returns}
     <small>${manual?"함께 입력한 원거래 기준입니다. 반품·결제는 별도 전표입니다.":
@@ -2854,7 +2854,11 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
     print.disabled=!data.length;
     sheets.replaceChildren();
     if(!data.length){
-      sheets.innerHTML='<p role="status">'+(q.scope==="selected"&&!selected?"선택된 전표가 없습니다.":"구분에 맞는 전표가 없습니다.")+"</p>";
+      const reason=items&&!q.itemSides.length?"매입·반출 또는 매출·반입을 선택하세요.":
+        q.scope==="selected"&&!selected?"선택된 전표가 없습니다.":
+        items&&q.kind?"품목 거래 구분과 입출 구분에 모두 맞는 전표가 없습니다. 구분을 모든자료로 바꿔 보세요.":
+        "구분에 맞는 전표가 없습니다.";
+      sheets.innerHTML='<p role="status">'+reason+"</p>";
       return;
     }
     const returnTotals=part=>q.total&&!cash&&!manual?
@@ -2862,8 +2866,11 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
         .map(text=>`<p class="printSum" data-print-return>장부 반영 · ${esc(text)}</p>`).join(""):"";
     if(items||compact){
       const scope=`${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}${custom?" · 수동순서":""}${condition}`;
-      if(items)sheets.innerHTML=journalItemsSheet(data,itemTitle,scope,q.total,manual,returnTotals(data));
-      else{
+      if(items){
+        const sides=q.itemSides.map(side=>manual?kinds[side]:side==="purchase"?"매입·반출":"매출·반입").join(" / ");
+        const direction=q.kind?" · "+esc(f.kind.selectedOptions[0].text):"";
+        sheets.innerHTML=journalItemsSheet(data,itemTitle,scope+" · "+sides+direction,q.total,manual,returnTotals(data));
+      }else{
         const balance=f.balanceDate.value;
         const note=q.kind?" · "+esc(f.kind.selectedOptions[0].text):"";
         sheets.innerHTML=compactJournalSheet(data,compactTitle,scope+note+voucherNote,q.total,db.finance,
