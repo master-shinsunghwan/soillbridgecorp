@@ -308,9 +308,13 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
   if(!selected.length){
     add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 선택한 내역 전체를 확인한 뒤 다시 시도하세요.");
   }else{
-    const {gross}=registerTotals(selected);
+    const {subtotal,tax,gross}=registerTotals(selected);
     add(list,"p",single?`전표 ${single} · ${selected.length}개 품목 · 합계 ${fmt(gross)}원`:
       `대상 전표 ${count}건 · 매출 ${selected.length}건 · 합계 ${fmt(gross)}원`);
+    const original=selected.reduce((sum,{sale})=>sum+BigInt(sale.gross),0n);
+    const returns=selected.reduce((n,{sheet})=>n+sheet.rows.length-1,0);
+    const deduction=returns?`매출 ${fmt(original)}원 − 반입 ${returns}건 ${fmt(original-gross)}원 · `:"";
+    add(list,"p",deduction+`공급가액 ${fmt(subtotal)}원 · 세액 ${fmt(tax)}원`).dataset.statementAmounts="";
     if(options.lineScope)add(list,"p",options.lineScope);
     if(focused?.kind==="sale_return"){
       const sale=selected[0].sale;
