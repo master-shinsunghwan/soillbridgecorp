@@ -5146,11 +5146,24 @@ function balancePreview(db,records,cashView,view,api){
   modal.showModal();
 }
 
+export function copyVoucherScope(rows){
+  const groups=new Map();
+  for(const r of rows){
+    if(!r.manual_group||!r.voucher_ref||!(r.voucher_count>1)||copyBlockReason(r,false))continue;
+    if(!groups.has(r.manual_group))groups.set(r.manual_group,{row:r,ids:new Set()});
+    groups.get(r.manual_group).ids.add(r.id);
+  }
+  return Array.from(groups.values(),({row,ids})=>
+    row.voucher_ref+" · 전체 "+row.voucher_count+"행 중 "+ids.size+"행 선택 · 행마다 별도 초안으로 복사");
+}
+
 export function copySelectedSlips(db,rows,api,refresh,navigate){
   if(!db.permissions.includes("erp_finance_write")||!rows.length||document.querySelector("dialog[open]"))return;
   const request=requestKey();
   const reasons=rows.map(r=>copyBlockReason(r,!!r.book_id));
   const invalid=reasons.filter(Boolean);
+  const products=new Map(db.finance.products.map(p=>[p.id,p]));
+  const scope=invalid.length||rows.length>50?[]:copyVoucherScope(rows);
   const cashCount=rows.filter(r=>r.book_id).length,tradeCount=rows.length-cashCount;
   const modal=document.createElement("dialog");
   modal.id="copySelected";
@@ -5160,7 +5173,10 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     <h2 id="copyTitle">선택 전표 복사 · ${rows.length}건</h2>
     <div class="pickerFields"><label>복사 일자<input type="date" name="date" value="${kstDate()}" max="${kstDate()}" required></label></div>
     <p>거래처원장 ${tradeCount}건　·　입출금 장부 ${cashCount}건</p>
-    <div class="pickerList">${rows.map((r,i)=>`<div class="copyItem">${esc(r.effective_on)}　${esc(r.reference)}　${esc(caption(r))}
+    <div class="pickerList">${scope.map(text=>"<small><strong>"+esc(text)+"</strong></small>").join("")}
+    ${rows.map((r,i)=>`<div class="copyItem">${esc(r.effective_on)}　${esc(voucherNumber(r))}　${esc(caption(r))}
+      ${r.voucher_ref?"<span>원본 행 번호 · "+esc(r.reference)+"</span>":""}
+      ${r.sku_id?"<span>"+esc(quickHistoryItem(r,products.get(r.sku_id)))+"</span>":""}
       <span>${esc([r.party||r.book,r.party_code].filter(Boolean).join(" · "))}　${money(r.gross)}원</span>
       ${reasons[i]?"<b>복사 불가 · "+esc(reasons[i])+"</b>":""}</div>`).join("")}</div>
     <small id="copyNotice">새 전표번호로 수기 초안만 저장합니다. 증빙, 결제·주문 연결, 재고 반영 여부는 복사하지 않습니다.</small>

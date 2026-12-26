@@ -4517,6 +4517,14 @@ import {copyBlockReason,journalCopyBook,discardedValues,matchDiscarded,discarded
   console.log("PASS discarded draft filters distinguish Korean timestamps, partner roles, literal text, exact numbers and zero tax");
 }
 assert.equal(copyBlockReason(posted,false),"");
+import {copyVoucherScope} from "../static/erp/ledger.js";
+{
+  const line={...posted,id:"A",manual_group:"g",voucher_ref:"V1",voucher_count:2};
+  assert.match(copyVoucherScope([line,line])[0],/전체 2행 중 1행 선택/);
+  assert.match(copyVoucherScope([line,{...line,id:"B"}])[0],/2행 선택 · 행마다 별도 초안/);
+  assert.deepEqual(copyVoucherScope([{...line,factor:-1},{...line,balju_line:"ROW-1"}]),[]);
+  console.log("PASS copy scope identifies partial vouchers without counting cancellations or linked orders");
+}
 for(const [field,reason] of Object.entries({balju_line:"발주모아",balju_link:"발주모아",movement_id:"물류",
   target_id:"원전표",bank_ref:"통장",receipt_group:"일괄 수금",credit_source_id:"반품",reversal_id:"취소"})){
   assert.ok(copyBlockReason({...posted,[field]:"linked"},false).includes(reason));
