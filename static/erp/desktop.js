@@ -1037,6 +1037,7 @@ export function findSlips(index,query,specs){
     return labels.some(c=>(!categoryKind||categoryKind===c.kind)&&has(c.name,category));
   }
   const rows=index.filter(r=>
+    (!query.historyUnit||r.unit===query.historyUnit)&&
     has(specs?.get(r.sku_id),query.currentSpec)&&
     (!order||r.balju_order===order)&&(!line||r.balju_line===line)&&
     (!query.voucherParty||(r.party_id===query.voucherParty.id&&
@@ -1286,6 +1287,8 @@ export function historyPrintScope(found,shown,query,orderLabel){
   const filtered=["book","ref","memo","account","internalNote","category","categoryKind","amount","product"]
     .some(key=>query[key]?.trim());
   const scope=[period,direction,kinds[query.kind],orderLabel,filtered?"추가 검색 조건 적용":""].filter(Boolean);
+  if(query.historyUnit)scope.push("현재 품목 단위 "+query.historyUnit);
+  if(query.currentSpec?.trim())scope.push("현재 규격 조건 적용");
   if(query.includeReturns&&query.ref?.trim())scope.push("원전표 연결 반품 포함");
   return "["+title+"] 거래내역 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력\n"+scope.join(" · ");
 }
@@ -1363,6 +1366,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <label>적요구분<select name="categoryKind"><option value="">전체</option><option value="memo">적요범주</option>
         <option value="budget">예산범주</option><option value="none">미지정</option></select></label>
       ${field("code","품목코드")}${field("product","품목명")}
+      ${itemHistory&&!pickerItem?'<label>현재 품목 단위<select name="historyUnit"><option value="">전체 단위</option></select></label>':""}
       ${specs?.size&&!pickerItem?field("currentSpec","현재 품목대장 규격","search",'placeholder="현재 등록 규격 일부"'):""}
       ${field("amount","찾을 금액","text",'inputmode="numeric" placeholder="원 · 세액 포함"')}
       ${field("percent","허용률 ±%","text",'inputmode="decimal" placeholder="0 · 정확히 일치"')}
@@ -1449,6 +1453,12 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const orderKey="erp.slipSearch.historyOrder."+db.actor;
   // The nested picker has no direction-save checkbox. Never silently narrow its rows.
   const historyFilters=itemHistory&&!pickerItem;
+  if(historyFilters){
+    const units=new Set(index.map(row=>row.unit).filter(Boolean));
+    for(const unit of [...units].sort((a,b)=>a.localeCompare(b,"ko"))){
+      fields.historyUnit.add(new Option(unit,unit));
+    }
+  }
   const printScope=historyFilters||moves?document.createElement("div"):null;
   if(printScope){
     printScope.className="historyPrintScope";
@@ -1677,7 +1687,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(field===fields.limit&&validLimit())field.value=String(field.valueAsNumber);
     if(field===fields.order)saveHistoryOrder();
     if((mode==="item"||historyFilters)&&[fields.count,fields.limit,fields.direction,fields.remember].includes(field))saveItemOptions();
-    if(field===fields.direction||field===fields.partyScope||field===fields.includeReturns)draw();
+    if(field===fields.direction||field===fields.partyScope||field===fields.includeReturns||field===fields.historyUnit)draw();
     else if([fields.order,fields.count,fields.limit,fields.remember,fields.scope].includes(field))redrawList();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
   };
