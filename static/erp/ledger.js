@@ -8621,8 +8621,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   function showOriginals(request,title,update,initialId,returns){
     payload=request;
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
-    $("moneyFields").innerHTML='<label class="slipNote">원전표 검색<input type="search" name="lookup" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
-      '<small>검색어를 띄어 쓰고 Enter를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다. '+
+    $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
+      '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다. '+
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
@@ -8649,8 +8649,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(product)showVoucherHistory(db,original.party_id,original.kind,product);
       };
     }
+    let fromLookup=false;
     f.original.onkeydown=e=>{
+      if(!e.repeat)fromLookup=false;
       if(!plainEntryKey(e,true))return;
+      if(fromLookup&&e.key==="ArrowDown")e.preventDefault();
       if(e.key==="F8"&&productHistory&&!productHistory.hidden){
         e.preventDefault();
         if(!e.repeat)productHistory.click();
@@ -8684,7 +8687,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     const refreshOriginal=()=>render(f.original.value);
     bindSearchInput(f.lookup,refreshOriginal);
     f.lookup.onkeydown=e=>{
-      if(e.key!=="Enter"||e.isComposing||e.keyCode===229)return;
+      if(e.key==="ArrowDown"&&!plainEntryKey(e,true))return;
+      if(!["Enter","ArrowDown"].includes(e.key)||e.isComposing||e.keyCode===229)return;
       const advance=plainEntryKey(e);
       e.preventDefault();
       if(!advance||writing)return;
@@ -8696,6 +8700,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       // Preview the sole result without submitting or bypassing review.
       if(options.length===2)render(options[1].value);
+      fromLookup=e.key==="ArrowDown";
       f.original.focus();
     };
     f.originalOrder.oninput=refreshOriginal;
@@ -10583,6 +10588,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
   }
   // Clicking a non-input area can leave focus on the dialog itself.
   dialog.onkeydown=e=>{
+    if(["pickOriginal","pickSettlement"].includes(payload?.op)&&dialog.open){
+      if(e.key==="F12"&&plainEntryKey(e,true)){
+        e.preventDefault();
+        if(!writing&&!e.repeat){
+          form.elements.lookup.focus();
+          form.elements.lookup.select();
+        }
+        return;
+      }
+    }
     if(e.target===dialog&&e.key!=="Escape")return;
     if(e.key==="Enter"&&e.repeat&&e.target===$("moneySubmit")&&
         ["pickOriginal","pickSettlement"].includes(payload?.op)){
