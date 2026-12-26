@@ -1779,22 +1779,27 @@ function openEntry(op,skuMode){
   if(op==="sku"||op==="party"){
     const addingWarehouse=skuMode==="warehouse";
     const {code,warehouse}=$("entry").elements;
-    const field=addingWarehouse?warehouse:code;
-    const hint=document.createElement("p");
-    hint.id=addingWarehouse?"registrationWarehouseHint":"registrationCodeHint";
-    hint.hidden=true;
-    hint.setAttribute("role","status");
-    field.setAttribute("aria-describedby",hint.id);
-    field.closest("label").after(hint);
-    const updateHint=()=>{
-      const {message,blocked}=addingWarehouse?warehouseRegistration(code.value,warehouse.value):registrationCode();
-      hint.hidden=!message;
-      hint.textContent=message;
-      hint.classList.toggle("baljuWarning",blocked);
-    };
-    field.addEventListener("input",e=>{if(!e.isComposing)updateHint();});
-    field.addEventListener("compositionend",updateHint);
-    if(addingWarehouse)updateHint();
+    function bindHint(field,id,read,watch){
+      const hint=document.createElement("p");
+      hint.id=id;
+      hint.setAttribute("role","status");
+      field.setAttribute("aria-describedby",id);
+      field.closest("label").after(hint);
+      const update=()=>{
+        const {message,blocked}=read();
+        hint.hidden=!message;
+        hint.textContent=message;
+        hint.classList.toggle("baljuWarning",blocked);
+      };
+      for(const input of watch){
+        input.addEventListener("input",e=>{if(!e.isComposing)update();});
+        input.addEventListener("compositionend",update);
+      }
+      update();
+    }
+    if(!addingWarehouse)bindHint(code,"registrationCodeHint",registrationCode,[code]);
+    if(op==="sku"&&skuMode!=="copy")bindHint(warehouse,"registrationWarehouseHint",
+      ()=>warehouseRegistration(code.value,warehouse.value),[code,warehouse]);
   }
   if(op==="item_profile"){
     const {price,openingPrice}=$("entry").elements;
@@ -1978,7 +1983,9 @@ function registrationCode(){
   return {message:"",blocked:false};
 }
 function warehouseRegistration(code,value){
-  const names=db.stock.filter(r=>r.code===code).map(r=>r.warehouse);
+  const key=code.trim().toUpperCase();
+  const names=db.stock.filter(r=>r.code===key).map(r=>r.warehouse);
+  if(!names.length)return {blocked:false,message:""};
   if(names.includes(value.trim()))return {blocked:true,message:"이 품목이 등록된 창고입니다. 다른 창고를 입력하세요."};
   return {blocked:false,message:"등록된 창고 "+names.length+"곳 · "+names.slice(0,4).join(", ")+(names.length>4?" 외 "+(names.length-4)+"곳":"")};
 }
@@ -2018,6 +2025,11 @@ $("entry").addEventListener("keydown",e=>{
   if(e.target.name==="code"){
     if(!e.target.value.trim()){$("error").textContent="공백만 입력할 수 없습니다.";return;}
     if(registrationCode().blocked){e.target.select();return;}
+  }
+  if(request.op==="sku"&&request.skuMode!=="copy"&&e.target.name==="warehouse"&&
+      warehouseRegistration($("entry").elements.code.value,e.target.value).blocked){
+    e.target.select();
+    return;
   }
   if(fields[index+1])fields[index+1].focus();
   else if(request.op==="item_profile"||checkRegistration())$("save").focus();
