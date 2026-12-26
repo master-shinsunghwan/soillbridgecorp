@@ -2170,6 +2170,19 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
     assert.ok(!lookup("주문행:ROW-10")({...row,entry:{}}));
   }
   console.log("PASS exact Balju identifiers in return and settlement previews");
+  for(const lookup of [returnLookup,settlementLookup]){
+    const slip={...row,entry:{...entry,party_code:"S10",reference:"SB-10"}};
+    const grouped={...row,entry:{...slip.entry,voucher_ref:"SB-1",voucher_line:10}};
+    assert.ok(lookup("거래처코드:S10 전표번호：SB-10 주문행:ROW-10")(slip));
+    assert.ok(lookup("전표번호:SB-1 전표행:10 팬 주문번호:SO-01")(grouped));
+    for(const query of ["거래처코드:S1","거래처코드:s10","전표번호:","전표행:1","전표행:0","전표행:","전표번호:SB-1 전표번호:SB-10"]){
+      assert.ok(!lookup(query)(slip));
+      assert.ok(!lookup(query)(grouped));
+    }
+    assert.ok(!lookup("전표번호:SB-10")(grouped));
+    assert.ok(!lookup("전표행:10")(slip));
+  }
+  console.log("PASS exact party and visible voucher with independent line and Balju filters");
 }
 {
   const row={search:["S1 팬 주문행 ABC"],amounts:{합계:12000,미결:9000,초안:1000n,가능:8000n}};

@@ -1152,10 +1152,14 @@ export function originalAmountTerms(...amounts){
 function originalLookup(query,pattern,values){
   const terms=[],limits=[],identities=[];
   for(const token of query.trim().split(/\s+/)){
-    const exact=/^(주문번호|주문행)[:：](.*)$/.exec(token);
+    const exact=/^(주문번호|주문행|거래처코드|전표번호|전표행)[:：](.*)$/.exec(token);
     if(exact){
-      if(!exact[2])return ()=>false;
-      identities.push(baljuIdentityMatcher(exact[1]==="주문번호"?{baljuOrder:exact[2]}:{baljuLine:exact[2]}));
+      const [,key,value]=exact;
+      if(!value)return ()=>false;
+      if(key==="거래처코드")identities.push(r=>r.party_code===value);
+      else if(key==="전표번호")identities.push(r=>(r.voucher_ref||r.reference)===value);
+      else if(key==="전표행")identities.push(r=>!!r.voucher_ref&&r.voucher_line>0&&String(r.voucher_line)===value);
+      else identities.push(baljuIdentityMatcher(key==="주문번호"?{baljuOrder:value}:{baljuLine:value}));
       continue;
     }
     const found=pattern?.exec(token);
@@ -8890,7 +8894,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다. '+
-      '발주모아 번호를 정확히 찾으려면 대소문자를 구분해 주문번호:SO-01 주문행:ROW-10처럼 입력하세요. '+
+      '정확히 찾으려면 대소문자를 구분해 거래처코드:S1 전표번호:SB-01처럼 입력하세요. 다품목 전표는 전표행:2, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. '+
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
