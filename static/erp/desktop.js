@@ -1346,7 +1346,8 @@ export function slipColumns(mode,showNotes){
 }
 
 export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null){
-  if(!db.finance||document.querySelector(pickerItem?
+  const printPicker=pickerItem&&view.fromPrint&&document.querySelector("#productPreview.choosingItems[open]:modal");
+  if(!db.finance||document.querySelector(printPicker?"dialog[open]:not(#productPreview)":pickerItem?
     "dialog[open]:not(#moneyDialog):not(#itemPicker)":"dialog[open]"))return;
   const tabbed=!code&&!moves&&!alias&&!pickerItem;
   const itemHistory=!!code&&!moves;
@@ -1357,7 +1358,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     code&&!moves?all.filter(isItemSlip):all;
   const party=pickerItem&&view.fromVoucher&&["sale","purchase"].includes(view.side)&&view.voucherParty;
   const productHistory=itemHistory&&!pickerItem;
-  const linkedSearch=(tabbed||view.fromLedger||productHistory)&&
+  const linkedSearch=(tabbed||view.fromLedger||productHistory||printPicker)&&
     index.some(r=>r.balju_order||r.balju_line||r.returnIdentity);
   modal.id="slipSearch";
   modal.setAttribute("aria-labelledby","slipTitle");
@@ -1429,7 +1430,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   }
   form.elements.code.defaultValue=code;
   if(pickerItem){
-    modal.querySelector("h2").textContent=pickerItem.name+" · 품목 거래내역";
+    modal.querySelector("h2").textContent=printPicker?
+      pickerItem.code+" · "+pickerItem.name+" · 전 창고 거래내역":pickerItem.name+" · 품목 거래내역";
     form.elements.code.readOnly=true;
     form.elements.remember.closest("label").hidden=true;
     print.hidden=selectSlip.hidden=true;
@@ -2089,6 +2091,7 @@ export function productPrint(db,records,view={},source=null){
   }
   let customColumn=f.column.value;
   const selected=new Set(records.map(r=>r.id)),prices=new Map();
+  const historyProducts=new Map();
   const types=new Map((db.itemProfiles||[]).map(p=>[p.code,p.item_type]));
   const typeOf=r=>types.get(r.code)||"none";
   if(!view.itemType)f.printItemType.add(new Option("조회한 구분 전체",""));
@@ -2106,6 +2109,7 @@ export function productPrint(db,records,view={},source=null){
   if(db.finance){
     for(const row of db.itemProfiles||[])prices.set("base:"+row.code,{price:row.purchase_price});
     const codes=new Map(db.finance.products.map(p=>[p.id,p.code]));
+    if(!source)for(const p of db.finance.products)historyProducts.set(p.code,p);
     for(const e of db.finance.entries){
       if(!e.sku_id||e.state!=="posted"||e.reversal_id||!["purchase","sale"].includes(e.kind))continue;
       const key=e.kind+":"+codes.get(e.sku_id);
@@ -2151,7 +2155,9 @@ export function productPrint(db,records,view={},source=null){
         const amount=key==="stock"?r.actual:prices.get(key+":"+r.code)?.price;
         const cells=[r.code,r.name,r.unit,r.warehouse,...(detail?[r.safety,r.held,r.reserved,r.blocked,r.available].map(fmt):[]),
           amount==null?"":fmt(amount)];
-        return `<tr><td><input aria-label="${esc(r.name)} ${esc(r.warehouse)} 선택" type="checkbox" data-index="${i}" ${checked().has(r.id)?"checked":""}></td>`+
+        const history=picker&&historyProducts.has(r.code)?
+          `<button type="button" data-print-history aria-keyshortcuts="F8" aria-label="${esc(r.code)} 전 창고 거래내역 조회 (F8)">거래내역 (F8)</button>`:"";
+        return `<tr><td><input aria-label="${esc(r.name)} ${esc(r.warehouse)} 선택" type="checkbox" data-index="${i}" ${checked().has(r.id)?"checked":""}>${history}</td>`+
           cells.map(c=>"<td>"+esc(c)+"</td>").join("")+"</tr>";
       }).join("")+"</tbody></table>";
     summary();
@@ -2161,8 +2167,22 @@ export function productPrint(db,records,view={},source=null){
     if(e.target.checked)checked().add(id);else checked().delete(id);
     summary();
   };
+  function showPrintHistory(target){
+    const box=target.closest("tbody tr")?.querySelector("input[data-index]");
+    if(!picker||!box)return;
+    const product=historyProducts.get(records[Number(box.dataset.index)].code);
+    if(product)slipSearch(db,null,product.code,null,null,{fromPrint:true},product);
+  }
+  body.onclick=e=>{
+    if(e.target.closest("[data-print-history]"))showPrintHistory(e.target);
+  };
+  body.onkeydown=e=>{
+    if(e.key!=="F8"||!plainTradeKey(e)||!e.target.closest("tr")?.querySelector("[data-print-history]"))return;
+    e.preventDefault();
+    showPrintHistory(e.target);
+  };
   body.ondblclick=e=>{
-    if(!picker||e.target.closest("input"))return;
+    if(!picker||e.target.closest("input,button"))return;
     const box=e.target.closest("tbody tr")?.querySelector("input[data-index]");
     if(!box)return;
     box.focus({preventScroll:true});
