@@ -472,7 +472,22 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS individual receipts and payments review the amount before saving");
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
-import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis} from "../static/erp/ledger.js";
+import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate} from "../static/erp/ledger.js";
+{
+  const values={qty:"2",price:"500",tax:"100"};
+  const source={...values,sourceDay:"2026-12-26"};
+  const early=reviewTaxDate(source,"2026-12-25");
+  assert.ok(changedTaxBasis({...values,taxBasis:early}));
+  assert.equal(source.later,undefined);
+  for(const day of ["","2026-12-26","2026-12-27"]){
+    const taxBasis=reviewTaxDate(early,day);
+    assert.ok(!changedTaxBasis({...values,taxBasis}));
+    assert.ok(changedTaxBasis({...values,qty:"3",taxBasis}));
+  }
+  assert.equal(reviewTaxDate(values,"2026-12-25"),values);
+  assert.ok(!changedTaxBasis({...values,tax:"0",taxBasis:early}));
+  console.log("PASS historical VAT review follows date without losing independent quantity checks");
+}
 {
   const key={key:"F4",target:{name:"price"}};
   for(const name of ["qty","price","tax"])assert.ok(amountShortcut({...key,target:{name}}));

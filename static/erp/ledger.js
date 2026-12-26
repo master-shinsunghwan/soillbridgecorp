@@ -3884,8 +3884,15 @@ function openPriceCalculator(form,manualSale){
   display();modal.showModal();input.select();
 }
 
+export function reviewTaxDate(basis,day){
+  if(!basis?.sourceDay)return basis;
+  const later=!!day&&basis.sourceDay>day;
+  return Boolean(basis.later)===later?basis:{...basis,later};
+}
+
 export function changedTaxBasis({taxBasis,qty,price,tax}){
-  return !!taxBasis&&taxBasis.tax===tax&&(taxBasis.scopeChanged===true||taxBasis.qty!==qty||taxBasis.price!==price);
+  return !!taxBasis&&taxBasis.tax===tax&&(taxBasis.later===true||taxBasis.scopeChanged===true||
+    taxBasis.qty!==qty||taxBasis.price!==price);
 }
 
 export function manualTaxBasis(f){
@@ -7195,7 +7202,7 @@ export function recentLineSource(line,entries,kind,party,day){
   const source=entries.get(id);
   if(source?.state!=="posted"||source.reversal_id||source.kind!==kind||source.party_id!==party||
       source.sku_id!==line.sku||String(source.price)!==line.price)return "";
-  return ["선택 단가",source.trade_date,source.reference,historicalPrivateLabel(source)].filter(Boolean).join(" · ")+
+  return ["선택 단가",source.trade_date,recentVoucherLabel(source),historicalPrivateLabel(source)].filter(Boolean).join(" · ")+
     (source.trade_date>day?" · 거래일 확인":"");
 }
 
@@ -7585,6 +7592,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   };
   function update(){
     const multi=lines.length>1;
+    for(const row of lines)if(row.taxBasis)row.taxBasis=reviewTaxDate(row.taxBasis,f.date.value);
     if(note.dataset.sku!==f.sku.value){
       note.value="";
       note.dataset.sku=f.sku.value;
@@ -11021,7 +11029,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
               if(!vat.isConnected||!canApply())return;
               f.tax.value=chosen.tax;
               if(terms.taxHint)terms.taxBasis={scope:taxScope(f),qty:f.qty.value,price:f.price.value,
-                tax:f.tax.value,method:"최근 거래 세액"};
+                tax:f.tax.value,method:"최근 거래 세액",sourceDay:chosen.trade_date};
               form.oninput();
               f.tax.focus();
             };
@@ -11041,7 +11049,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       }
       updateDescription?.();
       if(calculate){
-        const f=form.elements,basis=terms.taxBasis;
+        const f=form.elements;
+        const basis=terms.taxBasis=reviewTaxDate(terms.taxBasis,f.date.value);
         // Keep the original basis until the tax itself is edited or confirmed.
         // Editing a retained price must not silently clear the tax reminder.
         if(basis){
@@ -11051,7 +11060,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }
         const changed=changedTaxBasis({taxBasis:terms.taxBasis,qty:f.qty.value,price:f.price.value,tax:f.tax.value});
         terms.taxHint.hidden=!changed;
-        const warning=changed&&basis.early?
+        const warning=changed&&basis.later?
+          `선택한 전표의 거래일(${basis.sourceDay})보다 앞선 날짜입니다. 세액 ${money(basis.tax)}원을 다시 계산하거나 유지할지 확인하세요.`:
+          changed&&basis.early?
           `품목·수량·단가를 모두 입력하기 전에 적은 세액 ${money(basis.tax)}원입니다. 다시 계산하거나 유지할지 확인하세요.`:
           changed&&terms.taxBasis.scopeChanged?
           `거래처, 거래 구분 또는 품목이 바뀌었습니다. 세액 ${money(basis.tax)}원을 다시 계산하거나 유지할지 확인하세요.`:
