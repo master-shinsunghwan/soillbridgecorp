@@ -5458,6 +5458,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   const day=fields.date.value,skuId=fields.sku.value;
   const draft={party:party.id,sku:skuId,qty:fields.qty.value,price:fields.price.value,tax:fields.tax.value};
   const inputScope={kind:"purchase",party_id:party.id,sku_id:skuId,trade_date:day};
+  const compareDay=!!tradeWeekday(day);
   function links(data){
     const products=new Map(data.finance.products.map(p=>[p.id,p]));
     return data.finance.entries.filter(e=>e.party_id===party.id&&e.kind==="purchase"&&
@@ -5466,8 +5467,11 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       const state=entry.reversal_id?"취소":entry.state==="draft"?"초안":"확정";
       const item=sku?[sku.code,sku.name,sku.unit].filter(Boolean).join(" · "):entry.memo;
       const text=[entry.trade_date,state,entry.reference,entry.balju_order,entry.balju_line,item,entry.memo];
+      const valid=!!tradeWeekday(entry.trade_date);
+      if(valid)text.push("전표일"+entry.trade_date,"전표일"+entry.trade_date.replaceAll("-",""));
+      const timing=!compareDay||!valid?"":entry.trade_date===day?"sameDay":entry.trade_date<day?"beforeDay":"afterDay";
       const duplicate=Boolean(matchingTradeSource([entry],inputScope,draft.qty,draft.price,draft.tax));
-      return {entry,state,item,text,duplicate,review:purchaseLineReview(entry,draft)};
+      return {entry,state,item,text,timing,duplicate,review:purchaseLineReview(entry,draft)};
     }).sort((a,b)=>b.entry.trade_date.localeCompare(a.entry.trade_date));
   }
   let data=snapshot,records=data?links(data):[];
@@ -5477,12 +5481,12 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   modal.setAttribute("aria-label","발주모아 매입 연결 내역");
   modal.innerHTML=`<h2>발주모아 매입 연결 내역</h2>
     <p>${esc(partyLabel(party))} · 입력 중인 거래일 ${esc(day||"미입력")}</p>
-    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 품목 · 단위 · 적요<input type="search" autofocus></label>
+    <div class="pickerFields"><label>주문번호 · 주문행 · 전표 · 전표일 · 품목 · 단위 · 적요<input type="search" autofocus></label>
       <label>조회 조건<select><option value="">전체</option>
         ${skuId?'<option value="sku">동일 품목</option>':""}
         ${skuId&&day?'<option value="duplicate">중복 저장 차단 대상</option>':""}
         ${skuId?'<option value="compare">동일 품목·수량 대조</option><option value="difference">단가·세액·합계 차이</option>':""}
-        ${day?'<option value="day">거래일 다름</option>':""}
+        ${compareDay?'<option value="day">거래일 다름</option><option value="sameDay">거래일 같음</option><option value="beforeDay">입력 거래일 이전</option><option value="afterDay">입력 거래일 이후</option>':""}
         <option>초안</option><option>확정</option><option>취소</option></select></label></div>
     <div class="pickerFields">
       <label>주문번호<input name="baljuOrder" type="search" placeholder="전체 번호 일치" autocomplete="off"></label>
@@ -5530,11 +5534,11 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     if(duplicateOption)duplicateOption.textContent="중복 저장 차단 대상 ("+records.filter(r=>r.duplicate).length+"건)";
     const matches=ledgerMatcher(query.value);
     const identity=baljuIdentityMatcher({baljuOrder:order.value,baljuLine:line.value});
-    const found=records.filter(({entry,state,text,review,duplicate})=>identity(entry)&&matches(text)&&(!scope.value||
+    const found=records.filter(({entry,state,text,review,duplicate,timing})=>identity(entry)&&matches(text)&&(!scope.value||
       scope.value==="duplicate"&&duplicate||
       scope.value==="compare"&&review||scope.value==="difference"&&review&&!review.same||
       scope.value===state||scope.value==="sku"&&entry.sku_id===skuId||
-      scope.value==="day"&&entry.trade_date!==day));
+      scope.value===timing||scope.value==="day"&&timing&&timing!=="sameDay"));
     start=Number.isInteger(offset)&&offset>=0&&offset<found.length?offset:0;
     prev.hidden=next.hidden=found.length<=size;
     prev.disabled=!start;
@@ -5542,10 +5546,10 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     const range=prev.hidden?"":" 중 "+(start+1)+"~"+Math.min(found.length,start+size)+"건";
     status.textContent=found.length+"건"+range+" · "+historyTime(data.asOf)+" 기준 · 연결 내역과 중복 경고만 갱신됩니다. 선택하면 이력만 열립니다.";
     list.replaceChildren();
-    for(const {entry:e,state,item,review,duplicate} of found.slice(start,start+size)){
+    for(const {entry:e,state,item,review,duplicate,timing} of found.slice(start,start+size)){
       const button=document.createElement("button");
       button.type="button";
-      const diff=day&&day!==e.trade_date?" · 거래일 다름":"";
+      const diff=timing==="beforeDay"?" · 거래일 다름 (이전)":timing==="afterDay"?" · 거래일 다름 (이후)":"";
       button.innerHTML=`<span><strong>${esc(e.reference)} · ${state} · ${money(e.gross)}원</strong><br>
         ${esc(e.trade_date)}${diff} · ${esc(item)}<br>주문 ${esc(e.balju_order)} · 주문행 ${esc(e.balju_line)}</span>`;
       const info=button.querySelector("span");
