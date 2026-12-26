@@ -183,6 +183,12 @@ import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,picker
   pan.catalogTerms.price="100";
   assert.equal(lines[1].catalogTerms.price,"90");
   assert.deepEqual(bulkSlipLines(new Map()),[]);
+  pan.itemNote="  내부 <포장>  ";
+  picks.get("LID").itemNote="　 ";
+  const noted=bulkSlipLines(picks);
+  assert.equal(noted[1].itemNote,"내부 <포장>");
+  assert.ok(!("itemNote" in noted[0]));
+  assert.deepEqual(noted[1].catalogTerms,{price:"100"});
   console.log("PASS paired bulk lists register each SKU once in selection order and omit UI data");
 }
 {

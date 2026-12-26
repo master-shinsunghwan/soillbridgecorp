@@ -3063,7 +3063,8 @@ export function batchReferenceValues(line,ref){
 
 // The two panels share one ordered selection. Only slip fields leave the picker.
 export function bulkSlipLines(picks){
-  return [...picks].map(([sku,{qty,price,catalogTerms}])=>({sku,qty,price,
+  return [...picks].map(([sku,{qty,price,catalogTerms,itemNote}])=>({sku,qty,price,
+    ...(itemNote?.trim()?{itemNote:itemNote.trim()}:{}),
     ...(catalogTerms&&Object.keys(catalogTerms).length?{catalogTerms:{...catalogTerms}}:{})}));
 }
 
@@ -3090,7 +3091,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const picks=new Map();
   let searchIds=new Set(),selectionNotice;
   let selectedOnly=false,split=false;
-  const bulkHint=`최대 ${batchLimit}개 선택 · 선택목록에서 수량과 단가를 입력할 수 있습니다. 등록 후 세액과 재고 반영 여부를 확인하세요.`;
+  const bulkHint=`최대 ${batchLimit}개 선택 · 선택목록에서 수량·단가·내부 비고를 입력할 수 있습니다. 등록 후 세액과 재고 반영 여부를 확인하세요.`;
   const blocking=search?"dialog[open]:not(#slipSearch)":
     fileParty?"dialog[open]:not(#moneyDialog):not(#baljuDialog)":
     item||field?"dialog[open]:not(#moneyDialog)":"dialog[open]";
@@ -3422,6 +3423,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const editor=line?`<div class="bulkValues">
         <label>수량<input data-value="qty" aria-label="${esc(label)} 수량" inputmode="numeric" value="${esc(line.qty)}"></label>
         <label>단가 (세별도)<input data-value="price" aria-label="${esc(label)} 단가" inputmode="numeric" placeholder="나중에 입력" value="${esc(line.price)}"></label>
+        <label class="bulkItemNote">내부 비고 (Alt+N)<input data-value="itemNote" maxlength="160" aria-label="${esc(label)} 내부 비고" aria-keyshortcuts="Alt+N" placeholder="선택 입력 · 명세서 제외" autocomplete="off" value="${esc(line.itemNote||"")}"></label>
         ${basis?`<button type="button" data-apply-basis>${esc(line.reference.label)} · 수량 ${fmt(basis.qty)} × ${before}${fmt(basis.price)}원 적용</button>`:""}
       </div>`:"";
       return history?`<div class="skuChoice">${button}<button type="button" data-history="${esc(id)}" aria-label="${esc(label)} 거래내역">거래내역 (F8)</button>${editor}</div>`:button;
@@ -3498,6 +3500,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const id=e.target.closest(".skuChoice").querySelector("[data-id]").dataset.id;
       const line=picks.get(id);
       line[field]=e.target.value;
+      if(field==="itemNote")return;
       syncSearchValues(id);
       if(!line.edited){
         line.edited=true;
@@ -3671,6 +3674,11 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       }
     }
     if((selectedOnly||split)&&e.target.dataset.value&&e.key!=="F8"){
+      if(e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.code==="KeyN"){
+        e.preventDefault();
+        if(!e.repeat)row.querySelector('[data-value="itemNote"]').focus();
+        return;
+      }
       if(e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
       const qty=e.target.dataset.value==="qty";
       if(e.key==="Enter"||(!qty&&e.key==="Tab")){

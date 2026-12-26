@@ -1400,6 +1400,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #itemPicker .bulkValues [data-apply-basis]{grid-column:1/-1;justify-content:center;color:var(--green);background:var(--soft);white-space:normal;overflow-wrap:anywhere}
 #itemPicker .bulkValues input{min-width:0;width:100%;text-align:right;font-variant-numeric:tabular-nums}
 #itemPicker .bulkValues [aria-invalid=true]{outline:2px solid var(--alert)}
+#itemPicker .bulkValues .bulkItemNote{grid-column:1/-1}
+#itemPicker .bulkValues .bulkItemNote input{text-align:left}
 #itemPicker .bulkValues input:focus{scroll-margin-bottom:84px}
 #itemPicker .bulkValues input:focus-visible{background:var(--linen)}
 #itemPicker .bulkEditLinks{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:6px;padding:5px 8px;background:var(--soft)}

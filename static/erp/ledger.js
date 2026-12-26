@@ -7868,14 +7868,14 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       if(!bulk.isConnected||!form.closest("dialog[open]")||save.disabled||f.costType.value||
           party!==f.party.value||kind!==f.kind.value||!ids.length||ids.length>room.limit||
           new Set(ids).size!==ids.length||ids.some(id=>room.existing.has(id)||!products.has(id)))return;
-      const added=selected.map(({sku,qty,price,privateBasis,catalogTerms})=>{
+      const added=selected.map(({sku,qty,price,privateBasis,catalogTerms,itemNote})=>{
         const memo=itemDescription("",null,false,db.finance.products.find(p=>p.id===sku)?.name);
         const applied=privateBasis?{qty,price}:catalogTerms;
         if(!privateBasis&&catalogTerms?.price!=null){
           const ref=batchItemReference(db,{party_id:party,kind,sku_id:sku});
           if(ref&&String(ref.price)===price)Object.assign(applied,{catalogLabel:ref.label,catalogPair:catalogTerms.qty!=null});
         }
-        return {sku,memo,autoMemo:memo,qty,price,tax:"",
+        return {sku,memo,autoMemo:memo,qty,price,tax:"",...(itemNote?{itemNote}:{}),
           ...(privateBasis?{privateBasis}:{}),...(applied?{appliedTerms:{sku,party,kind,...applied}}:{})};
       });
       // Fill an empty slot in place, otherwise leave all earlier lines untouched.
