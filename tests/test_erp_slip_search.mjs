@@ -666,6 +666,13 @@ import {adjustedUnitPrice,discountedLinePrice,ledgerItemAmounts} from "../static
   const rows=[stopped,other,active];
   assert.deepEqual(matchingDescriptions(rows,"purchase","배송a 묶음"),[active]);
   const tagged={...active,keywords:"합포장 당일"};
+  for(const [scope,term] of [["name","배송"],["body","묶음"],["keywords","당일"]]){
+    assert.deepEqual(matchingDescriptions([tagged,other,stopped],"purchase",term,false,null,scope),[tagged]);
+    assert.deepEqual(matchingDescriptions([tagged],"purchase","1",false,[tagged],scope),[]);
+    assert.deepEqual(matchingDescriptions([tagged],"purchase","배송 당일",false,null,scope),[]);
+  }
+  assert.deepEqual(matchingDescriptions(rows,"purchase","과거",true,null,"name"),[stopped]);
+  assert.deepEqual(matchingDescriptions(rows,"purchase","과거",true,null,"body"),[]);
   assert.deepEqual(matchingDescriptions([tagged,other],"purchase","배송a 당일 출고"),[tagged]);
   assert.deepEqual(matchingDescriptions([tagged],"sale","합포장"),[]);
   assert.deepEqual(matchingDescriptions([{...tagged,retired:true}],"purchase","당일"),[]);

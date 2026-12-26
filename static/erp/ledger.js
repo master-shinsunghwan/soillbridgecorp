@@ -4299,12 +4299,14 @@ function bindVoucherCategories(pick,items){
 }
 
 const descriptionKinds=["expense","income","purchase","sale","sale_return","purchase_return"];
-export function matchingDescriptions(rows,kind,query,includeRetired=false,numbers=null){
+export function matchingDescriptions(rows,kind,query,includeRetired=false,numbers=null,scope="all"){
   if(!descriptionKinds.includes(kind))return [];
   const matches=ledgerMatcher(query,"contains");
-  const result=rows.filter(row=>row.kind===kind&&(includeRetired||!row.retired)&&matches([row.name,row.body,row.keywords||""]))
+  const single=["name","body","keywords"].includes(scope);
+  const result=rows.filter(row=>row.kind===kind&&(includeRetired||!row.retired)&&
+    matches(single?[row[scope]]:[row.name,row.body,row.keywords]))
     .sort((a,b)=>Number(a.retired)-Number(b.retired)||a.name.localeCompare(b.name,"ko"));
-  const hit=numbers&&descriptionAtNumber(query,numbers);
+  const hit=!single&&numbers&&descriptionAtNumber(query,numbers);
   return hit&&hit.kind===kind?[hit,...result.filter(row=>row!==hit)]:result;
 }
 
@@ -4502,6 +4504,10 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       ${locked?'<p class="priceNote">고정한 적요는 바뀌지 않습니다. 항목을 선택하면 입력 화면으로 돌아갑니다.</p>':""}
       <div class="pickerFields">
         ${choose?"":'<select aria-label="거래 구분">'+opts(descriptionKinds.map(k=>[k,kinds[k]]),kind)+'</select>'}
+        <select data-description-field aria-label="적요 검색 범위">
+          <option value="all">전체</option><option value="name">적요</option>
+          <option value="body">거래내역</option><option value="keywords">검색어</option>
+        </select>
         <input type="search" aria-label="적요·거래내역·검색어 찾기" placeholder="적요 · 거래내역 · 검색어">
       </div>
       <div class="descriptionCount"><span role="status"></span>
@@ -4524,6 +4530,13 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
   const library=modal.querySelector("[data-library]"),list=library.querySelector(".pickerList");
   const search=library.querySelector("[type=search]"),all=library.querySelector("[data-all]");
   if(numbered)search.placeholder="번호 · 적요 · 거래내역 · 검색어";
+  const scope=library.querySelector("[data-description-field]"),defaultHint=search.placeholder;
+  function updateScope(){
+    search.placeholder=scope.value==="all"?defaultHint:scope.selectedOptions[0].text+" 찾기";
+    draw();
+    search.focus();
+  }
+  scope.onchange=updateScope;
   if(choose)search.title="↑ 마지막 항목 · ↓ 첫 항목 · 목록에서 Home / End 이동 · Enter 선택";
   const status=library.querySelector("[role=status]"),edit=modal.querySelector("form");
   const f=edit.elements,error=edit.querySelector("[role=alert]");
@@ -4546,7 +4559,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
   function draw(){
     const descriptions=db.finance.slipDescriptions||[];
     const active=numbered?matchingDescriptions(descriptions,kind,""):null;
-    const rows=matchingDescriptions(descriptions,kind,search.value,all.checked,active);
+    const rows=matchingDescriptions(descriptions,kind,search.value,all.checked,active,scope.value);
     const numbers=active&&new Map(active.map((row,i)=>[row,i+1]));
     status.textContent=rows.length?"검색 "+rows.length+"건":"일치하는 적요가 없습니다.";
     if(choose&&all.checked&&rows.some(row=>row.retired))
@@ -4602,6 +4615,8 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     try{
       const result=await api(data);
       db.finance.slipDescriptions=result.slipDescriptions;
+      scope.value="all";
+      search.placeholder=defaultHint;
       search.value=data.name;
       all.checked=data.retired;
       back();
@@ -4615,7 +4630,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
   search.value=initial;
   bindSearchInput(search,draw);
   all.onchange=draw;
-  if(!choose)library.querySelector("select").onchange=e=>{kind=e.target.value;search.value="";draw();};
+  if(!choose)library.querySelector("select:not([data-description-field])").onchange=e=>{kind=e.target.value;search.value="";draw();};
   search.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
     const targets=list.querySelectorAll("div>button:first-child:not(:disabled)");

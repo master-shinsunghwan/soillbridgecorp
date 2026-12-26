@@ -1276,7 +1276,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 @media print{#slipMemos{display:none!important}}
 #descriptionBook [hidden]{display:none!important}
-#descriptionBook .pickerFields{gap:6px}
+#descriptionBook .pickerFields{gap:6px;flex-wrap:wrap}
+#descriptionBook .pickerFields input{flex:1 1 190px}
+#descriptionBook .pickerFields>select{flex:1 0 auto}
 #descriptionBook .descriptionCount{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 14px;line-height:1.5;color:var(--green)}
 #descriptionBook .descriptionCount label,#descriptionBook [data-stop]{display:flex;align-items:center;gap:6px;white-space:nowrap;margin:0}
 #descriptionBook input[type=checkbox]{min-width:18px;width:18px;height:18px;min-height:0}
