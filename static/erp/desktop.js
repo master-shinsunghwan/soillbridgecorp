@@ -1443,7 +1443,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <button type="button" data-find-sku hidden>품목 찾기</button></div>`:""}<div class="slipFields">
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
-        <option value="current"${view.fromLedger?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
+        <option value="current"${view.fromLedger||view.fromJournal?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
       ${field("book","장부·거래처")}${field("ref","전표번호")}
       ${(code||tabbed)&&!moves?`<label class="saveDirection"><input type="checkbox" name="includeReturns">${linkedSearch?"원전표·주문번호로 반품도 찾기":"원전표 번호로 반품도 찾기"}</label>`:""}
       ${linkedSearch?
@@ -1724,7 +1724,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return `<th data-label="${t}"${noteClass(t)}${aria}>${body}</th>`;
     };
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
-      (pickerItem?` · 조회 전용 · 닫으면 ${view.fromLedger?"거래처원장":view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
+      (pickerItem?` · 조회 전용 · 닫으면 ${view.fromJournal?"입출내역관리":view.fromLedger?"거래처원장":view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(includesLinkedReturns(q))summary.textContent+=" · 연결 반품과 취소는 각 처리일 기준입니다.";
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
@@ -4577,6 +4577,12 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const bothBooks=r?.party_id&&r.book_id;
     const target=tradeTarget(r,entries,source);
     const voucher=voucherDetails(db.finance.entries,r);
+    const voucherParty=r?.party_id&&db.parties.find(p=>p.id===r.party_id);
+    const historyItem=line=>voucherParty&&line?.party_id===r.party_id&&isItemSlip(line)&&products.get(line.sku_id);
+    const openItemHistory=line=>{
+      const item=historyItem(line);
+      if(item)slipSearch(db,null,item.code,null,null,{fromVoucher:true,fromJournal:true,voucherParty,side:line.kind.split("_")[0]},item);
+    };
     const editable=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&
       voucher&&voucher.lines.every(e=>e.state==="posted"&&!e.reversal_id&&!e.movement_id&&!e.balju_line&&!e.balju_link);
     const singlePlan=enterTrade&&db.permissions.includes("erp_finance_write")&&r?.factor===1&&plannedTrade(r);
@@ -4602,6 +4608,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${r?'<button id="dayCheckJournal" aria-haspopup="dialog" aria-keyshortcuts="F6" title="선택 전표 분개 확인 (F6)">분개 확인</button>':""}
       ${planLabel?`<button id="dayPlan" aria-haspopup="dialog">${voucher?"선택 품목 ":""}${planLabel}</button>`:""}
       ${r&&history?'<button id="dayHistory">전표 이력</button>':""}
+      ${historyItem(r)?'<button id="dayItemHistory" aria-keyshortcuts="F8" aria-haspopup="dialog">품목 거래내역 (F8)</button>':""}
       ${r?'<button id="daySingle">'+(voucher?"선택 품목 출력":currentList.displayLines?"선택 배정 출력":"해당전표 출력")+'</button>':""}
       ${manual.length?'<button id="dayManualItems">'+(voucher?"전표 전체 출력":"함께 입력한 품목 "+manual.length+"건")+'</button>':""}
       ${r?`<button id="sourceEntry">${bothBooks||target?"거래처원장":"원전표 보기"}</button>`:""}
@@ -4644,6 +4651,16 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       openPlan(entry);
     };
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);
+    if($("dayItemHistory"))$("dayItemHistory").onclick=()=>openItemHistory(r);
+    $("dayItems").onkeydown=e=>{
+      if(e.key!=="F8"||e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||
+         e.ctrlKey||e.altKey||e.shiftKey||e.metaKey||e.target.closest("input,select,textarea,[contenteditable]"))return;
+      const id=e.target.closest("tr[data-line-id]")?.dataset.lineId;
+      const line=id?voucher?.lines.find(row=>row.id===id):r;
+      if(!historyItem(line))return;
+      e.preventDefault();
+      openItemHistory(line);
+    };
     if(r)$("daySingle").onclick=()=>journalPrint(db,[r],r,{from:r.effective_on,to:r.effective_on,currentOnly:true});
     if(manual.length)$("dayManualItems").onclick=()=>journalPrint(db,manual,r,
       {from:r.trade_date,to:r.trade_date,manual:true});
