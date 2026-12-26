@@ -4153,7 +4153,16 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
     root.querySelector(".finlines,.lineTotal")?.prepend(mark);
   }
   if(voucher&&onSelect){
+    const hint=document.createElement("small");
+    hint.dataset.lineFocusHint="";
+    hint.setAttribute("role","status");
+    hint.style.display="block";
+    hint.textContent="현재 선택 "+r.voucher_line+"번"+(product?.code?" · "+product.code:"")+" · Enter로 이 행 선택";
     for(const row of root.querySelectorAll("tr[data-line-id]")){
+      if(row.dataset.lineId!==r.id){
+        row.onfocus=()=>row.cells[1].append(hint);
+        row.onblur=()=>hint.remove();
+      }
       row.onclick=()=>onSelect(row.dataset.lineId);
       row.onkeydown=e=>{
         if(e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.shiftKey||e.metaKey)return;
@@ -4580,7 +4589,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${returnProgress(r,returns.get(r?.id),product?.unit)}
       ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
-      ${voucher?"전표 합계 "+fmt(sign*voucher.gross)+"원":""}<span data-slip-display></span>
+      ${voucher?"선택 품목 "+esc(product?.code)+" · 전표 합계 "+fmt(sign*voucher.gross)+"원":""}<span data-slip-display></span>
       ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${fmt(sign*BigInt(currentList.gross))}원
         <select id="dayAllocation" aria-label="품목별 결제 내역">${lines.map(e=>`<option value="${esc(e.id)}" ${e.id===r.id?"selected":""}>${esc(allocationLabel(e,entries,products))}</option>`).join("")}</select>`:""}
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}

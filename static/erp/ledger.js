@@ -8580,6 +8580,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     view.id=selected.id;view.factor=selected.factor;
     area.querySelectorAll("[data-record]").forEach(el=>el.classList.toggle(el.tagName==="TR"?"selected":"active",Number(el.dataset.record)===index));
     const r=selected;
+    const product=db.finance.products.find(p=>p.id===r.sku_id);
     const lines=[
       ["통장 거래번호",r.bank_ref],
       ["입력 시 결제 예정",planLabel(r)],
@@ -8619,7 +8620,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         settlement.map(e=>e.target+" "+money(e.gross)+"원").join(" · ")]);
     }
     if(voucher){
-      lines.unshift(["선택 품목",r.voucher_line+"번 · "+money(r.gross)+"원"]);
+      lines.unshift(["선택 품목",[r.voucher_line+"번",product?.code,money(r.gross)+"원"].filter(Boolean).join(" · ")]);
       if(r.remaining!=null)lines.unshift(["전표 미결 합계",money(voucher.remaining)+"원"]);
     }
     let actions="";
@@ -8676,7 +8677,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(otherBook)actions+='<button type="button" data-other-book>'+(isCash()?"거래처원장":"입출금 장부")+'</button>';
     if(r.memo?.length>=18)actions+=btn("viewMemo","적요 보기");
     actions+=btn("history","전표 이력");
-    const product=db.finance.products.find(p=>p.id===r.sku_id);
     const historySide=!isCash()&&product&&ledgerHistorySide(r);
     if(historySide&&navigate&&db.permissions.includes("erp_view")&&db.stock.some(row=>row.code===product.code))
       actions+='<button type="button" data-ledger-product>품목대장 열기</button>';
