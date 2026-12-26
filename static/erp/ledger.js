@@ -6854,10 +6854,21 @@ export function partyLedgerLookup(query,parties){
   const terms=[],checks=[];
   let sides;
   for(const token of query.trim().split(/\s+/)){
-    const field=/^(거래처구분|현재미결)[:：](.*)$/.exec(token);
+    const field=/^(거래처구분|현재미결|결제구분|결제방법|결제예정)[:：](.*)$/.exec(token);
     if(!field){terms.push(token);continue;}
     const value=field[2];
-    if(field[1]==="거래처구분"){
+    if(field[1]==="결제구분"){
+      if(!["수금","지급"].includes(value))return ()=>false;
+      checks.push(e=>e.kind===(value==="수금"?"receipt":"payment"));
+    }else if(field[1]==="결제방법"||field[1]==="결제예정"){
+      // Never infer how a payment was made from its book or the trade's original plan.
+      const planned=field[1]==="결제예정";
+      const method=Object.keys(paymentNames).find(key=>paymentNames[key]===value);
+      if(!method&&(planned||value!=="미기록"))return ()=>false;
+      checks.push(e=>planned?
+        ["sale","purchase"].includes(e.kind)&&e.payment_plan?.method===method:
+        ["receipt","payment"].includes(e.kind)&&(method?e.payment_method===method:!e.payment_method));
+    }else if(field[1]==="거래처구분"){
       if(!["매입처","매출처"].includes(value))return ()=>false;
       sides??=new Map(parties.map(p=>[p.id,p.trade_side]));
       checks.push(e=>sides.get(e.party_id)===(value==="매입처"?"purchase":"sale"));
@@ -8729,6 +8740,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
     if(!isCash()){
       $("finSearch").placeholder+=" · 거래처구분:매출처 · 현재미결:있음";
+      $("finSearch").title+=" · 결제구분:수금 또는 지급 · 결제방법:현금 또는 은행 또는 미기록 (수금·지급 전표 기준) · 결제예정:현금 또는 은행 (매출·매입 입력 시 계획)";
+      $("finSearch").placeholder+=" · 결제구분:수금 · 결제방법:은행";
       $("finSearch").title+=" · 거래처구분:매입처 또는 거래처구분:매출처 · 현재미결:있음 또는 현재미결:10,000원 (확정 매입·매출 행별 현재 잔액, 종료일 잔액과 별도)";
     }
     bindSearchInput($("finSearch"),e=>{view.query=e.target.value;listing(true);});

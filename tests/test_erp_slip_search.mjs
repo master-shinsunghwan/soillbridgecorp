@@ -3601,6 +3601,17 @@ import {partyLedgerLookup} from "../static/erp/ledger.js";
   assert.ok(hit("현재미결:0",{remaining:0}));
   assert.ok(hit("거래처구분:매출처 현재미결:있음",{party_id:"s",kind:"sale"}));
   assert.ok(hit("거래처구분:매입처",{kind:"payment"}));
+  const paid={kind:"payment",payment_method:"cash",payment_plan:{method:"bank"}};
+  assert.ok(hit("결제구분:지급 결제방법：현금 거래처코드:P1 주문번호:A1",paid));
+  assert.ok(hit("결제구분:수금 결제방법:은행",{kind:"receipt",payment_method:"bank"}));
+  assert.ok(hit("결제방법:미기록",{kind:"receipt",book:"현금"}));
+  assert.ok(hit("결제예정:은행",{payment_plan:{method:"bank"}}));
+  for(const q of ["결제예정:은행","결제방법:은행","결제방법:미기록","결제구분:수금","결제구분:","결제방법:카드"])
+    assert.ok(!hit(q,paid));
+  assert.ok(!hit("결제방법:현금",{kind:"receipt",book:"현금",payment_plan:{method:"cash"}}));
+  assert.ok(!hit("결제방법:미기록",{kind:"sale_refund"}));
+  assert.ok(!hit("결제예정:미기록"));
+  console.log("PASS party ledger separates payment directions, recorded methods and plans");
 }
 import {ledgerScopeRows} from "../static/erp/ledger.js";
 import {verifyBalances} from "../static/erp/ledger.js";
