@@ -513,7 +513,14 @@ import {taxFreeProductIds} from "../static/erp/ledger.js";
   db.itemProfiles=[];
   assert.equal(taxFreeProductIds(db).size,0);
 }
-import {adjustedUnitPrice} from "../static/erp/ledger.js";
+import {adjustedUnitPrice,discountedLinePrice} from "../static/erp/ledger.js";
+{
+  assert.deepEqual(discountedLinePrice("990+10","3","300"),{base:1000,result:900,supply:2700});
+  for(const discount of ["", "0","1","3000","3001","-3","3.0","3e2"])
+    assert.ok(discountedLinePrice("1000","3",discount).error);
+  assert.ok(discountedLinePrice("999999999999","99999999","99999999").error);
+  assert.ok(discountedLinePrice("100","0","1").error);
+}
 {
   assert.deepEqual(adjustedUnitPrice("100+5","10"),{result:116,base:105});
   assert.equal(adjustedUnitPrice("105","10","subtract").result,95);

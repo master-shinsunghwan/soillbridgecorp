@@ -3566,7 +3566,19 @@ export function adjustedUnitPrice(expression,percent="",direction="add"){
   return {result:Number(result),base:amount.result};
 }
 
-function openPriceCalculator(form){
+export function discountedLinePrice(expression,qty,discount){
+  const amount=calculatorAmount(expression);
+  if(amount.error)return amount;
+  if(!/^\d{1,8}$/.test(qty)||!Number(qty))return {error:"수량을 확인하세요."};
+  if(!/^\d{1,12}$/.test(discount)||!Number(discount))return {error:"할인액을 1원 이상 입력하세요."};
+  const count=BigInt(qty),supply=BigInt(amount.result)*count-BigInt(discount);
+  if(supply<=0n)return {error:"할인액은 이 품목의 공급가액보다 작아야 합니다."};
+  if(supply%count)return {error:"원 단위로 나눌 수 없습니다. 할인액 또는 수량을 확인하세요."};
+  if(supply>=1000000000000n)return {error:"할인 후 공급가액은 1조원 미만이어야 합니다."};
+  return {result:Number(supply/count),base:amount.result,supply:Number(supply)};
+}
+
+function openPriceCalculator(form,manualSale){
   const f=form.elements,price=f.price;
   if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
   $("priceCalculator")?.remove();
@@ -3579,10 +3591,11 @@ function openPriceCalculator(form){
   modal.innerHTML=`<h2 id="calculatorTitle">${title} 계산기</h2>
     <form><div class="calcBody">
       <input type="text" name="expression" aria-label="계산식" maxlength="96" inputmode="none" autocomplete="off" spellcheck="false">
-      ${adjust?`<label>단가 조정 (%) · 선택
-        <select name="direction" aria-label="단가 조정 방향"><option value="add">할증 (+)</option><option value="subtract">할인 (−)</option></select>
+      ${adjust?`<label>단가 조정 · 선택
+        <select name="direction" aria-label="단가 조정 방향"><option value="add">할증 (+%)</option><option value="subtract">할인 (−%)</option>
+          ${manualSale?'<option value="lineDiscount">이 품목 공급가액 할인 (원)</option>':""}</select>
         <input type="text" name="percent" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="단가 조정률 (%)">
-      </label><small>원 단위 반올림 · 이번 단가만 적용</small>`:""}
+      </label><small data-adjust-note>원 단위 반올림 · 이번 단가만 적용</small>`:""}
       <p role="status"></p>
       <div class="calcKeys">${["7","8","9","÷","4","5","6","×","1","2","3","−","0","00","000","+"].map(key=>
         '<button type="button" data-key="'+key+'">'+key+'</button>').join("")}
@@ -3597,18 +3610,33 @@ function openPriceCalculator(form){
   const initial=price.value;
   input.value=initial;
   const {percent,direction}=editor.elements;
-  const calculate=()=>adjustedUnitPrice(input.value,percent?.value,direction?.value);
+  const fixed=()=>direction?.value==="lineDiscount";
+  const quantity=f.qty?.value;
+  const calculate=()=>fixed()?discountedLinePrice(input.value,quantity,percent.value):
+    adjustedUnitPrice(input.value,percent?.value,direction?.value);
   let preview="";
   function display(){
     preview="";
-    const {result,error,base}=calculate();
+    const {result,error,base,supply}=calculate();
     apply.disabled=!result;
     output.textContent=!input.value?"계산할 금액을 입력하세요.":error||(base?money(base)+"원 → ":"")+money(result)+"원";
     output.classList.toggle("calcError",!!input.value&&!!error);
+    if(supply)output.textContent+=" · 공급가액 "+money(supply)+"원";
   }
   input.oninput=display;
   if(adjust){
-    percent.oninput=direction.onchange=display;
+    percent.oninput=display;
+    let wasFixed=false;
+    direction.onchange=()=>{
+      if(fixed()!==wasFixed)percent.value="";
+      wasFixed=fixed();
+      percent.inputMode=fixed()?"numeric":"decimal";
+      percent.placeholder=fixed()?"할인액 (원)":"0.00";
+      percent.setAttribute("aria-label",fixed()?"품목 할인액 (원)":"단가 조정률 (%)");
+      editor.querySelector("[data-adjust-note]").textContent=fixed()?
+        "수량 "+quantity+" 기준 · 이 행의 단가만 변경합니다. 세액은 별도로 확인하세요.":"원 단위 반올림 · 이번 단가만 적용";
+      display();
+    };
     percent.onkeydown=e=>{
       if(e.key==="Enter"&&!e.isComposing){e.preventDefault();equals();}
     };
@@ -3638,7 +3666,7 @@ function openPriceCalculator(form){
     let start=input.selectionStart,end=input.selectionEnd;
     if(key==="clear"){
       input.value="";
-      if(adjust){percent.value="";direction.value="add";}
+      if(adjust){percent.value="";direction.value="add";direction.onchange();}
     }
     else if(key==="back"){
       if(start===end)start=Math.max(0,start-1);
@@ -3675,6 +3703,7 @@ function openPriceCalculator(form){
     e.preventDefault();
     const {result}=calculate();
     if(!result||!price.isConnected||price.disabled||price.readOnly||price.value!==initial)return;
+    if(fixed()&&(f.qty.value!==quantity||f.kind.value!=="sale"))return;
     price.value=String(result);
     price.dispatchEvent(new Event("input",{bubbles:true}));
     closeCalculator();
@@ -9873,7 +9902,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       tax.focus();
     };
     const pad=$("pricePad");
-    if(pad)pad.onclick=()=>openPriceCalculator(form);
+    if(pad)pad.onclick=()=>openPriceCalculator(form,!source&&!shipment&&!connected&&form.elements.kind?.value==="sale");
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const cashAccount=form.querySelector("[data-cash-account]");
     const tradeAccount=form.querySelector("[data-trade-account]");
