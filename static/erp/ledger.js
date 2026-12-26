@@ -8783,10 +8783,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         const balanceHint=form.querySelector("[data-slip-balance]");
         updateCashDate(dateHint,r.trade_date,"반품일");
         const preview=form.querySelector("[data-refund-preview]");
-        const valid=/^\d{1,12}$/.test(f.price.value)&&Number(f.price.value)>0&&Number(f.price.value)<=free;
-        const warning=valid?"":"환불 금액은 1원부터 "+money(free)+"원까지 원 단위로 입력하세요.";
-        f.price.setCustomValidity(warning);
-        preview.hidden=valid&&(!f.book.value||!f.date.validity.valid);
+        const warning=checkCreditAmount("환불",free);
+        preview.hidden=!warning&&(!f.book.value||!f.date.validity.valid);
         preview.textContent=preview.hidden?"":warning||
           creditBalanceText(true,balance.left,balance.left-Number(f.price.value),balance.pending,"확정");
         return previewCashEntry(balanceHint,kind);
@@ -8796,20 +8794,27 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
       history.hidden=!target;
       history.dataset.reviewHistory=target?.id||"";
       history.setAttribute("aria-label",target?target.reference+" 후속 전표 이력":"후속 전표 이력");
-      if(e?.target===f.target)f.price.value=f.price.max=target?Math.min(free,Number(target.free)):free;
-      const preview=form.querySelector("[data-carry-preview]");
-      preview.hidden=!target;
-      if(target){
-        const value=f.price.value;
-        const max=Math.min(free,Number(target.free));
-        const label=side==="sale"?"미수":"미지급";
-        preview.textContent=/^[1-9]\d{0,11}$/.test(value)&&Number(value)<=max?
-          "확정 후 예상 · 후속 전표 "+label+" 잔액 "+money(BigInt(target.remaining)-BigInt(value))+
-          "원 · 반품 전표 이월 잔액 "+money(free-Number(value))+"원 (다른 차감 초안 제외)":
-          "차감 금액은 1원부터 "+money(max)+"원까지 입력하세요.";
-      }else preview.textContent="";
+      const max=target?Math.min(free,Number(target.free)):free;
+      if(e?.target===f.target)f.price.value=f.price.max=max;
       showDateLimit(dateHint,target?.trade_date||r.trade_date,target?"후속 전표 거래일":"반품일");
+      const warning=checkCreditAmount("차감",max);
+      const preview=form.querySelector("[data-carry-preview]");
+      preview.hidden=!target||(!warning&&!f.date.validity.valid);
+      const amount=Number(f.price.value);
+      const label=side==="sale"?"미수":"미지급";
+      preview.textContent=preview.hidden?"":warning||
+        creditBalanceText(false,balance.left,balance.left-amount,balance.pending,"확정")+
+        " · 후속 전표 "+label+" 잔액 "+money(BigInt(target.remaining)-BigInt(amount))+"원"+
+        (target.draft?" · 후속 전표의 다른 초안 "+money(target.draft)+"원":"")+
+        " · 이 전표에 추가 차감 가능 "+money(max-amount)+"원";
     };
+    function checkCreditAmount(label,max){
+      const value=f.price.value;
+      const valid=/^\d{1,12}$/.test(value)&&Number(value)>0&&Number(value)<=max;
+      const warning=valid?"":label+" 금액은 1원부터 "+money(max)+"원까지 원 단위로 입력하세요.";
+      f.price.setCustomValidity(warning);
+      return warning;
+    }
     form.oninput();
     $("moneySubmit").textContent="초안 저장";
     bindDraftControls(true,false,refund);
