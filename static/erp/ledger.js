@@ -9953,7 +9953,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           '<button type="button" data-return-limit hidden></button><button type="button" data-return-tax hidden></button></div>':"");
       const zeroTax=quickDay?'<button type="button" id="zeroQuickTax" hidden>세액 0원 입력 (Enter)</button>':"";
       const total=op==="credit"?"":editable&&!needsBook?
-        '<div class="lineAmounts"><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog" aria-keyshortcuts="F4" title="수량·단가·세액 칸에서 F4로 계산"></button></div>':
+        '<div class="lineAmounts"><small data-line-breakdown hidden></small><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog" aria-keyshortcuts="F4" title="수량·단가·세액 칸에서 F4로 계산"></button></div>':
         '<p id="gross"></p>';
       const referenceLast=manual||quickDay||shipment||source||journalCopy||statementCopy;
       const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
@@ -11081,7 +11081,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           info.append(recent);
         }
       }
-      const gross=(needsBook?1n:number("qty"))*number("price")+number("tax");
+      const lineSupply=(needsBook?1n:number("qty"))*number("price"),lineTax=number("tax");
+      const gross=lineSupply+lineTax;
       if(repeatCash)repeatCash.hidden=!repeatedCashDraft(previousDraft,form.elements);
       const warning=validateSlipAmounts(form.elements,gross)||returnWarning;
       syncSettlement?.();
@@ -11148,6 +11149,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         if(zeroTax)zeroTax.hidden=f.tax.disabled||f.tax.value!==""||f.tax.validity.badInput||!f.price.validity.valid;
         $("gross").textContent=f.costType&&!f.party.value?"거래처 선택 후 합계를 확인하세요.":
           warning||"합계 "+money(gross)+"원";
+        const breakdown=form.querySelector("[data-line-breakdown]");
+        if(breakdown){
+          breakdown.hidden=!!warning||!f.party?.value||!f.qty.value||!f.price.value||!f.tax.value;
+          breakdown.textContent=breakdown.hidden?"":"공급가액 "+money(lineSupply)+"원 · 세액 "+money(lineTax)+"원";
+        }
         const chosen=terms.current?.recentId&&entries.get(terms.current.recentId);
         if(chosen){
           const valid=()=>samePriceScope(chosen,{kind:f.kind.value,party_id:f.party.value,
