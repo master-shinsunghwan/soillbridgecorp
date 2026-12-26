@@ -809,19 +809,27 @@ def save_slip_memo(db, uid, data):
 
 def slip_descriptions(db, skip=None):
     """Only explicitly registered phrases. Never derive options from voucher text."""
-    return db.execute("""SELECT DISTINCT ON (template) * FROM (
+    rows = db.execute("""SELECT DISTINCT ON (template) * FROM (
         SELECT coalesce(payload->>'template',id::text) AS template,
                payload->>'kind' AS kind,payload->>'name' AS name,payload->>'body' AS body,
+               payload->>'keywords' AS keywords,
                (payload->>'revision')::int+1 AS revision,(payload->>'retired')::boolean AS retired
         FROM erp.action WHERE operation='slip_description' AND (%s::uuid IS NULL OR id<>%s)
         ) versions ORDER BY template,revision DESC""", (skip,skip)).fetchall()
+    for row in rows:
+        if not row["keywords"]:
+            del row["keywords"]
+    return rows
 
 
 def save_slip_description(db, uid, data):
     revision = number(data, "revision", 0)
     kind, retired = data.get("kind"), data.get("retired")
     name, body = text(data, "name", 50), text(data, "body", 50)
-    if (data.keys() - {"request", "op", "actor", "kind", "name", "body", "revision", "template", "retired"}
+    keywords = data.get("keywords", "")
+    if text(data, "keywords", 100, optional=True) != keywords:
+        raise Invalid("검색어는 앞뒤 공백 없이 100자 이내로 입력하세요.")
+    if (data.keys() - {"request", "op", "actor", "kind", "name", "body", "keywords", "revision", "template", "retired"}
             or kind not in ("sale", "purchase", "sale_return", "purchase_return", "income", "expense")
             or type(retired) is not bool or (name, body) != (data["name"], data["body"])
             or body.startswith("?")):
@@ -834,7 +842,9 @@ def save_slip_description(db, uid, data):
             raise Invalid("다른 사용자가 적요를 변경했습니다. 새로고침 후 다시 확인하세요.")
         if old["kind"] != kind:
             raise Invalid("등록된 적요의 거래구분을 변경할 수 없습니다.")
-        if (old["name"], old["body"], old["retired"]) == (name, body, retired):
+        if old.get("keywords") and "keywords" not in data:
+            raise Invalid("검색어가 등록된 적요입니다. 새로고침 후 다시 확인하세요.")
+        if (old["name"], old["body"], old["retired"], old.get("keywords", "")) == (name, body, retired, keywords):
             raise Invalid("변경한 내용이 없습니다.")
     elif retired or "template" in data:
         raise Invalid("새 적요의 등록 정보를 확인하세요.")

@@ -3883,7 +3883,7 @@ const descriptionKinds=["expense","income","purchase","sale","sale_return","purc
 export function matchingDescriptions(rows,kind,query,includeRetired=false,numbers=null){
   if(!descriptionKinds.includes(kind))return [];
   const matches=ledgerMatcher(query,"contains");
-  const result=rows.filter(row=>row.kind===kind&&(includeRetired||!row.retired)&&matches([row.name,row.body]))
+  const result=rows.filter(row=>row.kind===kind&&(includeRetired||!row.retired)&&matches([row.name,row.body,row.keywords||""]))
     .sort((a,b)=>Number(a.retired)-Number(b.retired)||a.name.localeCompare(b.name,"ko"));
   const hit=numbers&&descriptionAtNumber(query,numbers);
   return hit&&hit.kind===kind?[hit,...result.filter(row=>row!==hit)]:result;
@@ -4083,7 +4083,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       ${locked?'<p class="priceNote">고정한 적요는 바뀌지 않습니다. 항목을 선택하면 입력 화면으로 돌아갑니다.</p>':""}
       <div class="pickerFields">
         ${choose?"":'<select aria-label="거래 구분">'+opts(descriptionKinds.map(k=>[k,kinds[k]]),kind)+'</select>'}
-        <input type="search" aria-label="적요·거래내역 검색" placeholder="적요 · 거래내역 검색">
+        <input type="search" aria-label="적요·거래내역·검색어 찾기" placeholder="적요 · 거래내역 · 검색어">
       </div>
       <div class="descriptionCount"><span role="status"></span>
         <label><input type="checkbox" data-all>사용 중지 포함</label></div>
@@ -4095,6 +4095,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       <small>같은 거래구분을 사용하는 직원과 공유합니다. 거래내역은 전표의 품목·적요에 들어갑니다.</small>
       <label>적요<input name="titleText" required maxlength="50" placeholder="찾을 이름"></label>
       <label>거래내역<input name="body" required maxlength="50" placeholder="전표에 입력할 문구"></label>
+      <label data-internal-note>검색어<input name="keywords" maxlength="100" placeholder="선택 · 전표에는 입력되지 않습니다"></label>
       <label data-stop><input type="checkbox" name="retired">사용 중지</label>
       <small>기존 전표는 그대로 유지됩니다. 개인정보나 계좌번호는 등록하지 마세요.</small>
       <div role="alert"></div>
@@ -4103,7 +4104,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     </form>`;
   const library=modal.querySelector("[data-library]"),list=library.querySelector(".pickerList");
   const search=library.querySelector("[type=search]"),all=library.querySelector("[data-all]");
-  if(numbered)search.placeholder="번호 · 적요 · 거래내역 검색";
+  if(numbered)search.placeholder="번호 · 적요 · 거래내역 · 검색어";
   if(choose)search.title="↑ 마지막 항목 · ↓ 첫 항목 · 목록에서 Home / End 이동 · Enter 선택";
   const status=library.querySelector("[role=status]"),edit=modal.querySelector("form");
   const f=edit.elements,error=edit.querySelector("[role=alert]");
@@ -4114,6 +4115,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     request=requestKey();
     f.titleText.value=row?.name||"";
     f.body.value=row?.body||"";
+    f.keywords.value=row?.keywords||"";
     f.retired.checked=!!row?.retired;
     edit.querySelector("[data-stop]").hidden=!row;
     error.textContent="";
@@ -4137,6 +4139,8 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       use.disabled=choose?row.retired:!write;
       const prefix=row.retired?"[사용 중지] ":numbers?numbers.get(row)+". ":"";
       use.innerHTML=`<strong>${prefix}${esc(row.name)}</strong><span>${esc(row.body)}</span>`;
+      if(row.keywords)use.querySelector("span").insertAdjacentHTML("beforeend",
+        `<small data-internal-note> · 검색어 ${esc(row.keywords)}</small>`);
       use.onclick=()=>{
         if(!choose)return openEditor(row);
         if(!row.retired){
@@ -4168,7 +4172,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     e.preventDefault();
     if(!write||busy||edit.hidden)return;
     const data={op:"slip_description",request,actor:db.actor,kind,name:f.titleText.value.trim(),
-      body:f.body.value.trim(),revision:current?.revision||0,retired:f.retired.checked};
+      body:f.body.value.trim(),keywords:f.keywords.value.trim(),revision:current?.revision||0,retired:f.retired.checked};
     if(current)data.template=current.template;
     if(!data.name||!data.body||data.body.startsWith("?")){
       error.textContent="적요와 거래내역을 입력하세요. 거래내역 첫 글자 ?는 검색용입니다.";
