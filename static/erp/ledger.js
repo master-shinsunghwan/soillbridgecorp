@@ -9732,6 +9732,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
           if(f.movement){
             f.movement.disabled=true;
             f.movement.replaceChildren(new Option("선택 회수 건 · 확인 필요",f.movement.value));
+            form.querySelector("[data-recovery-detail]").hidden=true;
             form.querySelector("[data-recovery-status]").hidden=true;
           }
           returnWarning="반품 잔여를 확인하고 있습니다.";
@@ -9868,25 +9869,29 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
     if(recoveries.length){
       const f=form.elements;
       const detail=document.createElement("p");
+      detail.dataset.recoveryDetail="";
       detail.style.overflowWrap="anywhere";
       f.movement.closest("label").after(detail);
       const status=document.createElement("small");
       status.dataset.recoveryStatus="";
+      status.setAttribute("role","status");
       const projected=document.createElement("small");
       projected.dataset.recoveryRemainder="";
       projected.setAttribute("role","status");
       f.qty.closest("label").after(status,projected);
-      const limitRecovery=(m,retain=false)=>{
+      const limitRecovery=(m,prior=null)=>{
         const remaining=r.quantity-(used?.quantity||0);
         f.qty.max=Math.min(remaining,m.free);
-        if(!retain)f.qty.value=f.qty.max;
+        if(!prior)f.qty.value=f.qty.max;
         f.date.min=r.trade_date>m.moved_on?r.trade_date:m.moved_on;
+        detail.hidden=false;
         const position=recoveries.length>1?"회수 "+(recoveries.indexOf(m)+1)+"/"+recoveries.length+" · ":"";
         detail.textContent=position+"주문행 "+m.line_ref+" · 회수일 "+m.moved_on+
           " · 회수량 "+money(m.quantity)+" · 등록 "+historyTime(m.created_at)+" (한국)";
         status.hidden=false;
-        status.textContent="원매출 잔여 "+remaining+" · 회수 잔여 "+m.free+" · 입력 가능 "+f.qty.max;
-        if(!retain)f.qty.oninput();
+        const previous=prior&&prior.free!==m.free?prior.free+" → ":"";
+        status.textContent="원매출 잔여 "+remaining+" · 회수 잔여 "+previous+m.free+" · 입력 가능 "+f.qty.max;
+        if(!prior)f.qty.oninput();
       };
       refreshRecovery=fresh=>{
         const selected=f.movement.value;
@@ -9901,7 +9906,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         }
         recoveries=choices;
         f.movement.innerHTML=recoveryOptions(selected);
-        limitRecovery(match,true);
+        limitRecovery(match,prior);
         return true;
       };
       limitRecovery(recoveries[0]);
