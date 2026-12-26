@@ -1214,6 +1214,17 @@ import {returnBalanceText,returnRemainderText,originalReturns,originalReturnHist
   assert.equal(returnBalanceText(original,{...used,quantity:5}), "");
 }
 
+import {historyLineContext} from "../static/erp/ledger.js";
+{
+  const result={reference:"A",serial:2,date:"2026-12-22"};
+  const line={id:"2",serial:2,reference:"A",trade_date:result.date,sku_id:"P",gross:9000,balju_order:"SO",balju_line:"10"};
+  const finance={entries:[line],products:[{id:"P",code:"P1",name:"팬"}]};
+  assert.equal(historyLineContext(finance,"2",result),"P1 · 팬 · 9,000원 · 발주모아 SO · 주문행 10");
+  assert.equal(historyLineContext(finance,"1",result),"");
+  for(const patch of [{serial:1},{reference:"B"},{date:"2026-12-23"}])
+    assert.equal(historyLineContext(finance,"2",{...result,...patch}),"");
+  console.log("PASS history order context matches the same entry, date, reference and serial");
+}
 import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
   const line={kind:"purchase",party_id:"P",trade_date:"2026-12-23",state:"draft",sku_id:"X",quantity:2,price:500,tax:0};

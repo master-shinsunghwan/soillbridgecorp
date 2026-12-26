@@ -6056,6 +6056,16 @@ export function entryHistoryTable(db,events){
     <th scope="col">아이디</th><th scope="col">사용자</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
 
+export function historyLineContext(finance,id,result){
+  const line=finance?.entries?.find(e=>e.id===id);
+  if(!line||line.reference!==result.reference||line.serial!==result.serial||line.trade_date!==result.date)return "";
+  const order=orderReference(line);
+  if(!line.voucher_ref&&!order)return "";
+  const product=finance.products?.find(p=>p.id===line.sku_id);
+  return [line.voucher_line&&line.voucher_count?"품목 "+line.voucher_line+"/"+line.voucher_count:"",
+    product?.code,product?.name,line.gross!=null?money(line.gross)+"원":"",order].filter(Boolean).join(" · ");
+}
+
 export async function showEntryHistory(db,api,entry){
   if(document.querySelector("#entryHistory[open]"))return;
   document.querySelector("#entryHistory:not([open])")?.remove();
@@ -6066,16 +6076,35 @@ export async function showEntryHistory(db,api,entry){
   modal.innerHTML=`<h2>전표 이력</h2><p role="status">이력을 조회하고 있습니다.</p>
     <div class="pickerList"></div><div class="buttons"><button>닫기</button></div>`;
   document.body.append(modal);
-  modal.querySelector("button").onclick=()=>modal.close();
+  const close=modal.querySelector("button");
+  close.onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
   modal.showModal();
   const info=modal.querySelector("p"),body=modal.querySelector(".pickerList");
-  try{
-    const result=await api({op:"entry_history",actor:db.actor,entry});
-    if(!modal.open)return;
-    info.textContent=`${result.reference}　·　자료일자 ${result.date}　·　일련번호 ${result.serial}`;
-    body.innerHTML=entryHistoryTable(db,result.events);
-  }catch(err){info.textContent=err.message;}
+  async function loadHistory(){
+    info.textContent="이력을 조회하고 있습니다.";
+    try{
+      const result=await api({op:"entry_history",actor:db.actor,entry});
+      if(!modal.open)return;
+      info.textContent=`${result.reference}　·　자료일자 ${result.date}　·　일련번호 ${result.serial}`;
+      const context=historyLineContext(db.finance,entry,result);
+      if(context)info.append(document.createElement("br"),context);
+      body.innerHTML=entryHistoryTable(db,result.events);
+    }catch(err){
+      if(!modal.open)return;
+      info.textContent=err.message;
+      const retry=document.createElement("button");
+      retry.type="button";
+      retry.textContent="다시 조회";
+      retry.onclick=()=>{
+        retry.remove();
+        close.focus();
+        loadHistory();
+      };
+      close.before(retry);
+    }
+  }
+  await loadHistory();
 }
 
 const discardedHeadings=["폐기일시 (한국)","자료일자","전표번호","일련번호","장부명 · 코드","장부번호","구분","적요","금액","세액","최초작성자","폐기자","폐기 방법"];
