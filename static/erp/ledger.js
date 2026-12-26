@@ -12282,7 +12282,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft}) {
         // Clearing or leaving tax blank never changes it. Enter first previews zero in place.
         if(e.target===f.tax&&zeroTax&&!zeroTax.hidden)return zeroTax.click();
         if(!e.target.reportValidity())return;
-        if(step==="review"){
+        // A typed number still gets its own review even when automatic numbering is on.
+        const autoCash=step==="reference"&&["income","expense"].includes(f.kind?.value)&&
+          !f.reference.value.trim()&&form.querySelector("[data-auto-reference]:checked");
+        if(step==="review"||autoCash){
           if(form.reportValidity()&&(!batch||batch.review())&&(!checkTotal||checkTotal(true)))$("moneySubmit").focus();
         }else focusSlipField(f[step]);
         return;
