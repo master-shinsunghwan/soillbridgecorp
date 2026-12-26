@@ -1377,6 +1377,13 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
     assert.equal(issue.index,2);
     assert.match(issue.message,/1번째.*3번째.*중복/);
     assert.equal(voucherConflict([row,{...row}],single).index,1);
+    const stock=new Map([["first",{warehouse:"제2창고",unit:"개",available:3}]]);
+    const duplicate=voucherConflict([row,b,row],single,"sale",stock);
+    assert.equal(duplicate.first,0);
+    assert.match(duplicate.message,/제2창고 · 두 줄 합계 4개 · 판매가능 3개 · 1개 부족/);
+    assert.doesNotMatch(voucherConflict([row,row],single,"purchase",stock).message,/판매가능|부족/);
+    assert.match(voucherConflict([a,a],single,"sale",stock).message,/장부만 처리/);
+    assert.doesNotMatch(voucherConflict([row,{...row,qty:""}],single,"sale",stock).message,/합계/);
     assert.equal(voucherConflict([{},{}],single),null);
   }
   console.log("PASS voucher sum cap applies only to a single voucher and duplicate checks keep stock locations separate");

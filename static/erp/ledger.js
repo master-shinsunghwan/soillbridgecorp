@@ -6607,13 +6607,27 @@ export function manualBatchRoom(rows,current){
 
 // Match the server's duplicate scope across both save modes. The overall
 // cap applies only when all lines share one voucher.
-export function voucherConflict(rows,single){
+export function voucherConflict(rows,single,kind,stocks){
   const seen=new Map();
   for(const [i,row] of rows.entries()){
     if(!row.sku)continue;
     const key=row.sku+"/"+(row.manualStock||"");
-    if(seen.has(key))return {index:i,message:(seen.get(key)+1)+"번째와 "+(i+1)+
-      "번째 줄의 품목과 재고 처리 방식이 중복됩니다. 수량을 확인하세요."};
+    if(seen.has(key)){
+      const first=seen.get(key),stock=row.manualStock&&stocks?.get(row.manualStock);
+      let message=(first+1)+"번째와 "+(i+1)+"번째 줄의 품목과 재고 처리 방식이 중복됩니다. "+
+        (row.manualStock?(stock?.warehouse||"같은 창고"):"장부만 처리");
+      const pair=[rows[first].qty,row.qty];
+      if(pair.every(q=>/^\d{1,8}$/.test(q)&&Number(q)>0)){
+        const sum=pair.reduce((total,q)=>total+BigInt(q),0n),unit=stock?.unit||"";
+        message+=" · 두 줄 합계 "+money(sum)+unit;
+        if(kind==="sale"&&stock&&/^-?\d+$/.test(stock.available)){
+          const left=BigInt(stock.available);
+          message+=" · 판매가능 "+money(left)+unit;
+          if(sum>left)message+=" · "+money(sum-left)+unit+" 부족";
+        }
+      }
+      return {first,index:i,message:message+". 중복을 해소한 뒤 저장하세요."};
+    }
     seen.set(key,i);
   }
   if(single&&sumEntryRows(rows)>=1000000000000n){
@@ -7149,6 +7163,18 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       field.select();
       return;
     }
+    const duplicate=e.target.closest("button[data-duplicate-line]");
+    if(duplicate){
+      if(save.disabled)return;
+      const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
+      if(invalid){invalid.reportValidity();return;}
+      lines[current]=read();
+      const index=Number(duplicate.dataset.duplicateLine);
+      if(index!==current)edit(index);
+      f.qty.focus();
+      f.qty.select();
+      return;
+    }
     const button=e.target.closest("button[data-line]");
     if(!button||save.disabled)return;
     const index=Number(button.dataset.line);
@@ -7258,7 +7284,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       [`<button type="button" data-review-tax-line="${i}" aria-label="${i+1}번째 품목 세액 확인">${i+1}번</button>`]:[]);
     const stockReviews=manualStockWarnings(lines,f.kind.value,stockById).map(i=>
       `<button type="button" data-review-stock-line="${i}" aria-label="${i+1}번째 품목 재고 확인">${i+1}번</button>`);
-    const issue=voucherConflict(lines,single.checked&&!missing);
+    const issue=voucherConflict(lines,single.checked&&!missing,f.kind.value,stockById);
+    const duplicateLinks=issue?.first==null?"":[issue.first,issue.index].map(i=>
+      `<button type="button" data-duplicate-line="${i}">${i+1}번 수정</button>`).join(" ");
     list.innerHTML=items+`<div class="manualSum" role="status">
       ${unchecked.length?`<div class="lineConflict">매입 중복 확인 불가 ${unchecked.length}건 · 품목 번호를 눌러 다시 조회하세요.<br>${unchecked.join(" ")}</div>`:""}
       ${collisions.length?`<div class="lineConflict">연결 전표와 조건이 같은 품목 ${collisions.length}건 · 번호를 눌러 기존 전표를 확인하세요.<br>${collisions.join(" ")}</div>`:""}
@@ -7273,7 +7301,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       </div>`:""}
       <span data-line-total>공급가 ${money(supply)}원 · 세액 ${money(tax)}원</span>
       <strong>합계 ${money(supply+tax)}원</strong>
-      ${issue?`<small class="lineConflict">${esc(issue.message)}</small>`:""}</div>
+      ${issue?`<small class="lineConflict">${esc(issue.message)} ${duplicateLinks}</small>`:""}</div>
       <small>품목을 누르면 수정할 수 있습니다. F5로 입력란과 목록을 오가고 ↑↓로 이동한 뒤 Enter로 선택하세요. 참고사항과 거래범주는 공통입니다.
       ${single.checked?"전표번호 하나로 저장하고 모든 품목을 함께 확정·취소합니다. 재고 반영은 품목마다 선택합니다.":
         "첫 전표는 입력한 번호, 다음은 -02, -03 순입니다. 전체 또는 품목별 확정이 가능합니다."}</small>`;
