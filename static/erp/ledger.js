@@ -1539,6 +1539,7 @@ export function quickSlipStep(e,name,fields,linked=false){
     const first=["book","party","movement"].find(key=>fields[key]&&!fields[key].disabled);
     if(first)return first;
     if(pendingSlipItem(fields.sku))return "sku";
+    if(["sale_return","purchase_return"].includes(kind?.value))return quickMemoStep(fields,"qty");
     if(!linked&&fields.sku?.value&&trades.includes(kind?.value))return quickMemoStep(fields,"qty");
     if(fields.memo&&!fields.memo.disabled)return "memo";
     return;

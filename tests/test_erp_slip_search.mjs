@@ -2607,6 +2607,14 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     assert.equal(directSlipStep(key,"reference",form),"review");
   }
   const recovery={...ret,kind:{value:"sale_return"},movement:{value:"M1"}};
+  const fixedReturn={...recovery,memo:{value:"고정 반품",readOnly:true}};
+  assert.equal(quickSlipStep(key,"date",fixedReturn,true),"movement");
+  for(const value of ["sale_return","purchase_return"]){
+    const base={...ret,kind:{value}};
+    assert.equal(quickSlipStep(key,"date",base,true),"memo");
+    assert.equal(quickSlipStep(key,"date",{...base,memo:fixedReturn.memo},true),"qty");
+    assert.equal(quickSlipStep(key,"date",{...base,memo:fixedReturn.memo,qty:{disabled:true}},true),undefined);
+  }
   for(const [step,next] of [[directSlipStep,"qty"],[quickSlipStep,"memo"]]){
     assert.equal(step(key,"movement",recovery),next);
     for(const change of [{movement:{value:""}},{movement:{value:"M1",disabled:true}},
