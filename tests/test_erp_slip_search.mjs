@@ -544,10 +544,19 @@ import {allocationDecisionText,allocationScopeText,allocationBreakdown} from "..
   assert.match(allocationScopeText(group),/2건\(5,500원\)/);
   assert.equal(allocationDecisionText(group.slice(1),"b"),"");
 }
-import {decisionSelection} from "../static/erp/ledger.js";
+import {decisionSelection,draftDecisionIncludes} from "../static/erp/ledger.js";
 {
   const data={op:"post",manualGroup:"first",manualLines:[{id:"first"},{id:"second"}]};
   assert.equal(decisionSelection(data,"second"),"second");
+  for(const op of ["post","discard"]){
+    const decision={...data,op};
+    assert.ok(draftDecisionIncludes(decision,"second","first"));
+    assert.ok(!draftDecisionIncludes(decision,"other","first"));
+    assert.ok(!draftDecisionIncludes(decision,"second","other"));
+    assert.ok(!draftDecisionIncludes({op,entry:"second"},"second","first"));
+    assert.ok(draftDecisionIncludes({op,entry:"first"},"first","first"));
+  }
+  assert.ok(!draftDecisionIncludes({...data,op:"reverse"},"second","first"));
   assert.equal(decisionSelection({...data,op:"reverse"},"second"),"second");
   assert.equal(decisionSelection(data,"elsewhere"),"first");
   assert.equal(decisionSelection({op:"draft",request:"new"},"second"),"new");

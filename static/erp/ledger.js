@@ -4157,6 +4157,14 @@ function reportRow(values,columns){
   return "<tr>"+values.map((v,i)=>`<td data-label="${esc(columns[i])}">${esc(typeof v==="bigint"?money(v):v)}</td>`).join("")+"</tr>";
 }
 
+// A grouped decision includes all submitted lines even when focus moved off the draft head.
+export function draftDecisionIncludes(data,current,original){
+  if(!current||!original)return false;
+  if(current===original)return true;
+  return !!data.manualGroup&&["post","discard"].includes(data.op)&&
+    [current,original].every(id=>data.manualLines?.some(line=>line.id===id));
+}
+
 // The API acts on the group head, but the ledger should stay on the selected line.
 export function decisionSelection(data,current){
   if(data.manualGroup&&["post","reverse"].includes(data.op)&&
@@ -10306,7 +10314,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const recheckReturnSources=new WeakSet();
   function beforeDraftDecision(id,data){
     const origin=draftOrigins.get(area.querySelector("[data-ledger-return]"));
-    const prior=origin?.id===id&&origin.scope===view.scope?origin.previous:null;
+    const prior=origin?.scope===view.scope&&draftDecisionIncludes(data,id,origin?.id)?origin.previous:null;
     const filtered=view.query||view.from||view.to||Object.values(view.filters||{}).some(Boolean);
     if(data.op==="post"&&prior&&!filtered)return prior;
     const previous=filteredLedgerSnapshot();
