@@ -1783,6 +1783,8 @@ export function validateSlipAmounts(f,gross){
       quantity&&input.validity.rangeOverflow?"수량은 최대 "+money(input.max)+"까지 입력하세요.":
       amount&&input.validity.rangeUnderflow?"금액은 "+money(input.min)+"원부터 입력하세요.":
       amount&&input.validity.rangeOverflow?"금액은 "+money(input.max)+"원까지 입력하세요.":
+      amount&&(input.validity.badInput||input.value&&!/^\d+$/.test(input.value))?"금액은 원 단위 정수로 입력하세요. 소수점이나 지수 표기는 사용할 수 없습니다.":
+      amount&&input.validity.valueMissing?"금액을 입력하세요.":
       invalid?label+"에 숫자만 "+digits+"자리까지 입력하세요.":"";
     input.setCustomValidity(message);
     if(editable&&!input.validity.valid&&!warning){

@@ -1923,6 +1923,20 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   cash.price.value="1000000000000";
   assert.match(validateSlipAmounts(cash,1000000000000n),/999,999,999,999원까지/);
   cash.price.validity.rangeOverflow=false;
+  cash.price.value="";
+  cash.price.validity.valueMissing=true;
+  assert.match(validateSlipAmounts(cash,0n),/금액을 입력/);
+  cash.price.validity.badInput=true;
+  assert.match(validateSlipAmounts(cash,0n),/정수/);
+  cash.price.validity.badInput=cash.price.validity.valueMissing=false;
+  assert.equal(validateSlipAmounts(cash,0n),"");
+  for(const value of ["1.5","1e3"]){
+    cash.price.value=value;
+    assert.match(validateSlipAmounts(cash,0n),/정수/);
+  }
+  cash.price.disabled=true;
+  assert.equal(validateSlipAmounts(cash,0n),"");
+  cash.price.disabled=false;
   cash.price.value="1";
   assert.equal(validateSlipAmounts(cash,1n),"");
   console.log("PASS direct cash entry explains both amount bounds and clears errors");
