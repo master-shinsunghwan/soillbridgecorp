@@ -10692,6 +10692,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         message.textContent=warning;
         periodHint.querySelector("small").textContent="";
       }
+      return warning;
     };
     reviewPeriod.onclick=async()=>{
       const reload=form.querySelector("[data-return-reload]");
@@ -10705,8 +10706,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const records=await api({op:"closing_history",actor:db.actor});
         if(!dialog.open||!form.contains(periodHint)||writing)return;
         db.finance.closedPeriods=activeClosingPeriods(records);
-        updatePeriod();
-        refreshDateChoice?.();
+        if(returnHint)form.oninput();
+        else{
+          updatePeriod();
+          refreshDateChoice?.();
+        }
         status.textContent=reviewPeriod.hidden?"":"마감 상태가 유지되고 있습니다.";
         restoreFocus(date);
       }catch(err){
@@ -12433,7 +12437,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const reason=creditDateLimit?"마지막 연결 거래·취소일":earliest>r.trade_date?"회수일":"원전표 거래일";
         const dateIssue=entryDateWarning(field.validity,field.max,"반품일")||
           (field.validity.rangeUnderflow?"반품일은 "+reason+" "+field.min+"부터 입력할 수 있습니다.":"");
-        const showImpact=valid&&!dateIssue;
+        returnDate.hidden=!dateIssue;
+        if(returnDate.textContent!==dateIssue)returnDate.textContent=dateIssue;
+        refreshDateChoice();
+        const periodIssue=updatePeriod?.();
+        const showImpact=valid&&!dateIssue&&!periodIssue;
         if(recoveries.length){
           const projected=form.querySelector("[data-recovery-remainder]");
           const text=showImpact?recoveryRemainder(recoveries,form.elements.movement.value,r.quantity-(used?.quantity||0),qty.value):"";
@@ -12443,7 +12451,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         panel.dataset.state=showImpact?"ready":"invalid";
         const impact=showImpact?returnImpact(initial,gross,number("tax"),false,
           number("qty"),db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
-        $("gross").textContent=max?qty.validationMessage:impact?.total||issue?.message||warning||dateIssue;
+        $("gross").textContent=max?qty.validationMessage:impact?.total||issue?.message||warning||dateIssue||periodIssue;
         panel.querySelector("small").textContent=impact?.detail||"";
         const remainder=panel.querySelector("[data-return-remainder]");
         remainder.textContent=showImpact?returnRemainderText(r,used,qty.value,tax.value):"";
@@ -12451,10 +12459,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const notice=$("returnSchedule");
         notice.textContent=showImpact?returnScheduleText(r,returnPlans?.find(p=>p.entry_id===r.id),gross)||returnOutstandingPreview(r,gross):"";
         notice.hidden=!notice.textContent;
-        returnDate.hidden=!dateIssue;
-        if(returnDate.textContent!==dateIssue)returnDate.textContent=dateIssue;
-        refreshDateChoice();
-        updatePeriod?.();
         $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
         if(valid&&extra>0n){
           const recoveryId=form.elements.movement?.value;
