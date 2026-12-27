@@ -8748,7 +8748,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         (match.state==="draft"?"초안 ":"확정 ")+match.reference;
     }
     const caption="일자 "+(f.date.value||"미입력")+" · "+f.party.selectedOptions[0].text;
-    showManualOrder(items,current,caption,f.slipNote?.value.trim(),single.checked,valid,f.kind.value,stockById,order=>{
+    // F5 and arrows move list focus without changing the line being edited.
+    const focusedOrderLine=list.querySelector(".manualLine:focus-within button[data-line]");
+    const selected=focusedOrderLine?Number(focusedOrderLine.dataset.line):current;
+    showManualOrder(items,selected,caption,f.slipNote?.value.trim(),single.checked,valid,f.kind.value,stockById,order=>{
       if(!form.isConnected||!sort.isConnected||save.disabled)return;
       const active=lines[current];
       lines.splice(0,lines.length,...order);
