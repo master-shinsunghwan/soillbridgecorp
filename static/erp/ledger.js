@@ -10306,8 +10306,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const recheckReturnSources=new WeakSet();
   function beforeDraftDecision(id,data){
     const origin=draftOrigins.get(area.querySelector("[data-ledger-return]"));
-    if(data.op==="post"&&origin?.id===id&&origin.scope===view.scope&&!view.query&&!view.from&&!view.to&&
-        !Object.values(view.filters||{}).some(Boolean))return origin.previous;
+    const prior=origin?.id===id&&origin.scope===view.scope&&!view.query&&!view.from&&!view.to&&
+      !Object.values(view.filters||{}).some(Boolean)?origin.previous:null;
+    if(data.op==="post"&&prior)return prior;
     const previous=filteredLedgerSnapshot();
     const index=visibleLines.get(lineKey(id,selected.factor));
     if(!previous||index==null)return previous;
@@ -10318,6 +10319,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(line)return lineKey(line.id,line.factor);
       }
     };
+    // Keep the draft list and its neighbor visible after discard, with a way back to the original search.
+    if(data.op==="discard"&&prior)previous.discardReturn=prior;
     return {...previous,neighbors:[neighbor(1),neighbor(-1)].filter(Boolean)};
   }
   function chooseNeighbor(neighbors){
@@ -14521,6 +14524,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           offerLedgerReturn(previousLedger);
         }else if(data.op==="discard"&&view.drafts){
           chooseNeighbor(previousLedger.neighbors||[]);
+          if(previousLedger.discardReturn)offerLedgerReturn(previousLedger.discardReturn);
           if(!document.querySelector("dialog[open]"))$("finSearch").focus({preventScroll:true});
         }
       }
