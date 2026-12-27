@@ -9798,21 +9798,25 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     offerLedgerReturn(previous,selector,voucherNumber(r));
   }
   const draftOrigins=new WeakMap();
-  function beforePosting(id,data){
+  function beforeDraftDecision(id,data){
     const origin=draftOrigins.get(area.querySelector("[data-ledger-return]"));
-    if(origin?.id===id&&origin.scope===view.scope&&!view.query&&!view.from&&!view.to&&
+    if(data.op==="post"&&origin?.id===id&&origin.scope===view.scope&&!view.query&&!view.from&&!view.to&&
         !Object.values(view.filters||{}).some(Boolean))return origin.previous;
     const previous=filteredLedgerSnapshot();
     const index=visibleLines.get(lineKey(id,selected.factor));
     if(!previous||index==null)return previous;
-    const posting=new Set([id,...(data.manualLines||[]).map(line=>line.id)]);
+    const leaving=new Set([id,...(data.manualLines||[]).map(line=>line.id)]);
     const neighbor=step=>{
       for(let i=index+step;i>=0&&i<listRows.length;i+=step){
-        const line=rowLines(listRows[i]).find(r=>!posting.has(r.id));
+        const line=rowLines(listRows[i]).find(r=>!leaving.has(r.id));
         if(line)return lineKey(line.id,line.factor);
       }
     };
     return {...previous,neighbors:[neighbor(1),neighbor(-1)].filter(Boolean)};
+  }
+  function chooseNeighbor(neighbors){
+    const next=neighbors.find(key=>visibleLines.has(key));
+    if(next)choose(visibleLines.get(next));
   }
   function offerLedgerReturn(previous,selector,reference){
     const back=document.createElement("button");
@@ -9827,10 +9831,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // An explicitly chosen allocation can differ from the first search hit.
       const pos=visibleLines.get(lineKey(previous.id,previous.factor));
       if(pos!=null)choose(pos,previous.id);
-      else{
-        const next=neighbors.find(key=>visibleLines.has(key));
-        if(next)choose(visibleLines.get(next));
-      }
+      else chooseNeighbor(neighbors);
       const link=selector&&$("finDetail").querySelector(selector);
       (link||$("finSearch")).focus({preventScroll:true});
       (link||$("finSearch")).scrollIntoView({block:"nearest"});
@@ -13524,7 +13525,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     let previousLedger=null;
     if(!view.journalEntry&&area.getClientRects().length){
       if(data.op==="draft")previousLedger=filteredLedgerSnapshot();
-      if(data.op==="post"&&view.drafts&&selected?.id===savedSelection)previousLedger=beforePosting(savedSelection,data);
+      if(view.drafts&&selected&&(data.op==="discard"||data.op==="post"&&selected.id===savedSelection))
+        previousLedger=beforeDraftDecision(selected.id,data);
     }
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
@@ -13543,7 +13545,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         data.oneVoucher?"전표 초안 저장 완료 · "+(1+data.extraItems.length)+"개 품목을 확인하고 전표를 확정하세요.":
         data.extraItems?(1+data.extraItems.length)+"건 초안 저장 완료 · 전체 또는 선택한 전표를 확인하고 확정하세요.":
         data.op==="draft"?"초안 저장 완료 · 내용을 확인한 뒤 장부 확정을 눌러 주세요.":$("moneySubmit").textContent+" 완료";
-      Object.assign(view,{drafts:isDraft||data.op==="discard",id:savedSelection,
+      if(previousLedger&&data.op==="discard")view.scroll=previousLedger.scroll;
+      else Object.assign(view,{drafts:isDraft||data.op==="discard",id:savedSelection,
         factor:["post","unlink_balju"].includes(data.op)?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:"",filters:{}});
       if(data.op==="cash_book")view.scope=data.request;
       if(isDraft)view.scope=isCash()?data.book:data.party;
@@ -13555,6 +13558,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           draftOrigins.set(back,{id:selected.id,scope:view.scope,previous:previousLedger});
         }else if(data.op==="post"&&selected?.id===savedSelection&&selected.state==="posted"){
           offerLedgerReturn(previousLedger);
+        }else if(data.op==="discard"&&view.drafts){
+          chooseNeighbor(previousLedger.neighbors||[]);
+          if(!document.querySelector("dialog[open]"))$("finSearch").focus({preventScroll:true});
         }
       }
       if(refreshed&&view===savedView&&savedView.journalEntry&&isDraft){
