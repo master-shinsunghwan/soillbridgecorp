@@ -1326,6 +1326,15 @@ export function settlementAvailabilityChange(previous,current){
   return label?label+" 가능 금액 변경 · "+money(previous.free)+"원 → "+money(current.free)+"원":"";
 }
 
+export function settlementReselectNotice(previous,entries,review){
+  const current=entries.find(row=>row.id===previous.id);
+  if(!sameVoucherSource(previous,current))return "";
+  // Returns and credits can also close a balance, without a cash payment.
+  if(current.remaining===0||current.remaining==="0")return "확정 내역 반영 후 미결 잔액이 0원입니다.";
+  if(review.previousReserved)return "기존 원전표는 초안에 잔액이 모두 배정되어 제외했습니다.";
+  return settlementAvailabilityChange(previous,review.rows.find(row=>row.id===previous.id));
+}
+
 export function quickSettlementReview(entries,kind,day,scope,previousId){
   const side=kind==="payment"?"purchase":kind==="receipt"?"sale":null;
   const rows=[];
@@ -9706,7 +9715,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       info.textContent=current?summary(current):!options.length?
         "검색 결과가 없습니다. 검색어를 지우면 배정 가능한 "+rows.length+"건을 볼 수 있습니다.":
         "배정 가능 "+options.length+"건 · 미확정 결제와 반품 초안 금액을 제외했습니다. 실제 이체는 없습니다.";
-      if(!current&&previousReserved&&f.lookup.value===restore.query)
+      if(!current&&previousReserved&&!restore.availabilityChange&&f.lookup.value===restore.query)
         info.textContent="기존 원전표는 초안에 잔액이 모두 배정되어 제외했습니다. "+info.textContent;
       if(restore?.availabilityChange&&(current?current.id===restore.id:f.lookup.value===restore.query))
         info.prepend(restore.availabilityChange+" · ");
@@ -10931,10 +10940,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
              !Array.isArray(latest.finance?.entries)||!Array.isArray(latest.finance.products)||
              !Array.isArray(latest.finance.books)||!Array.isArray(latest.parties))
             throw Error();
-          const {rows,reason}=quickSettlementReview(latest.finance.entries,selection.kind,quickDay,view.scope);
-          availabilityChange=settlementAvailabilityChange(r,rows.find(row=>row.id===selection.id));
-          if(!latest.finance.books.length||!rows.length){
-            $("moneyError").textContent="다시 선택할 수 있는 장부 또는 미결 전표가 없습니다. 입력 내용은 유지됩니다. "+reason;
+          const review=quickSettlementReview(latest.finance.entries,selection.kind,quickDay,view.scope,selection.id);
+          availabilityChange=settlementReselectNotice(r,latest.finance.entries,review);
+          if(!latest.finance.books.length||!review.rows.length){
+            $("moneyError").textContent=[availabilityChange,"다시 선택할 수 있는 장부 또는 미결 전표가 없습니다. 입력 내용은 유지됩니다.",review.reason].filter(Boolean).join(" ");
             return;
           }
         }catch{

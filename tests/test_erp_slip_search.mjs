@@ -1364,7 +1364,18 @@ import {returnReversalLimits,lastReturnActivity} from "../static/erp/ledger.js";
     {...receipt,state:"draft",trade_date:"2026-12-07"},{...receipt,target_id:"Z",trade_date:"2026-12-08"}]),"2026-12-06");
 }
 import {returnExclusions} from "../static/erp/ledger.js";
-import {quickSettlementReview,settlementAvailabilityChange} from "../static/erp/ledger.js";
+import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNotice} from "../static/erp/ledger.js";
+{
+  const original={kind:"sale",id:"original",party_id:"S",state:"posted",remaining:1100,free:1100n,trade_date:"2026-12-01"};
+  const notice=entries=>settlementReselectNotice(original,entries,
+    quickSettlementReview(entries,"receipt","2026-12-27","S",original.id));
+  for(const remaining of [0,"0"])
+    assert.equal(notice([{...original,remaining}]),"확정 내역 반영 후 미결 잔액이 0원입니다.");
+  for(const patch of [{remaining:null},{remaining:0,reversal_id:"X"},{remaining:0,party_id:"other"}])
+    assert.equal(notice([{...original,...patch}]),"");
+  assert.equal(notice([original,{target_id:"original",state:"draft",gross:1100}]),"기존 원전표는 초안에 잔액이 모두 배정되어 제외했습니다.");
+  console.log("PASS fully applied settlement originals stay distinct from draft allocations and reversals");
+}
 {
   const line={id:"S",state:"posted",kind:"sale",free:1100n};
   const buy={...line,kind:"purchase",free:750n};
