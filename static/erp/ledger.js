@@ -7808,7 +7808,25 @@ export function returnStockLimit(kind,stock,remaining){
   return Math.max(0,Math.min(room,available));
 }
 
-function showKitRequirements(panel,data,kits,qty){
+export function manualKitAvailability(stocks,parts,qty){
+  if(!parts.length||!/^\d{1,8}$/.test(qty)||!Number(qty))return null;
+  const seen=new Set(),shortages=[];
+  let capacity=null;
+  for(const part of parts){
+    const value=stocks.get(part.stock)?.available;
+    if(seen.has(part.stock)||!Number.isSafeInteger(part.qty)||part.qty<1||
+        !(Number.isSafeInteger(value)||typeof value==="string"&&/^-?\d+$/.test(value)))return null;
+    seen.add(part.stock);
+    const available=BigInt(value),perKit=BigInt(part.qty);
+    const possible=available>0n?available/perKit:0n;
+    if(capacity===null||possible<capacity)capacity=possible;
+    const missing=BigInt(qty)*perKit-available;
+    shortages.push(missing>0n?missing:0n);
+  }
+  return {capacity,shortages};
+}
+
+function showKitRequirements(panel,data,kits,qty,kind){
   if(!panel)return;
   panel.hidden=!kits.length;
   if(panel.hidden){
@@ -7817,7 +7835,7 @@ function showKitRequirements(panel,data,kits,qty){
     delete panel.dataset.basis;
     return;
   }
-  const basis=JSON.stringify([kits.map(s=>s.id),qty]);
+  const basis=JSON.stringify([kits.map(s=>s.id),qty,kind]);
   if(panel.dataset.basis===basis)return;
   panel.dataset.basis=basis;
   const body=panel.lastElementChild;
@@ -7830,14 +7848,26 @@ function showKitRequirements(panel,data,kits,qty){
   if(kits.length>1)lines.push("세트를 처리할 창고 한 곳의 수량만 확인하세요.");
   for(const kit of kits){
     lines.push(kit.warehouse+" · "+money(qty)+"세트");
-    for(const part of data.componentRecipes[kit.id].parts){
+    const parts=data.componentRecipes[kit.id].parts;
+    const review=kind==="sale"?manualKitAvailability(stocks,parts,qty):null;
+    if(kind==="sale"){
+      if(!review)lines.push("구성 가능 수량 확인 필요");
+      else{
+        const gap=BigInt(qty)-review.capacity;
+        lines.push("현재 행만 기준 · 구성 가능 "+money(review.capacity)+"세트"+
+          (gap>0n?" · "+money(gap)+"세트 부족":" · 요청 수량 충족"));
+      }
+    }
+    for(const [i,part] of parts.entries()){
       const stock=stocks.get(part.stock);
       if(!stock||!Number.isSafeInteger(part.qty)||part.qty<1){
         lines.push("구성품 창고와 수량을 확인하세요.");
         continue;
       }
       lines.push(stock.code+" · "+stock.name+" · "+stock.warehouse+" · "+
-        money(part.qty)+" × "+money(qty)+" = "+money(BigInt(part.qty)*BigInt(qty))+stock.unit);
+        money(part.qty)+" × "+money(qty)+" = "+money(BigInt(part.qty)*BigInt(qty))+stock.unit+
+        (review?" · 판매가능 "+money(stock.available)+stock.unit+
+          (review.shortages[i]?" · 부족 "+money(review.shortages[i])+stock.unit:""):""));
     }
   }
   body.textContent=lines.join("\n");
@@ -12449,7 +12479,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           key.disabled=!stocks.length;
         }
         const hint=$("stockHint"),stock=key.value&&stocks.find(s=>s.id===key.value);
-        showKitRequirements(kitRequirements,stockData,key.value?[]:kits,f.qty.value);
+        showKitRequirements(kitRequirements,stockData,key.value?[]:kits,f.qty.value,f.kind.value);
         const preview=stock&&!f.qty.validity.rangeOverflow&&manualStockPreview(stock,f.kind.value,f.qty.value);
         const text=!warehouses.length?"재고 반영은 창고가 등록된 품목을 선택하세요.":
           !key.value&&kitHint?kitHint:

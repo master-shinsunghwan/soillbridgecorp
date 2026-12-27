@@ -3856,6 +3856,22 @@ import {manualWarehouseHint,returnWarehouseHint,returnStockDecision} from "../st
   assert.equal(rows[0].id,"0");
   console.log("PASS manual warehouse comparison excludes selected shortage and keeps stock order");
 }
+import {manualKitAvailability} from "../static/erp/ledger.js";
+{
+  const stocks=new Map([["a",{available:"8"}],["b",{available:3}]]);
+  const parts=[{stock:"a",qty:3},{stock:"b",qty:1}];
+  const result=manualKitAvailability(stocks,parts,"4");
+  assert.equal(result.capacity,2n);
+  assert.deepEqual(result.shortages,[4n,1n]);
+  assert.deepEqual(manualKitAvailability(stocks,parts,"2").shortages,[0n,0n]);
+  assert.equal(manualKitAvailability(stocks,[...parts,parts[0]],"4"),null);
+  assert.equal(manualKitAvailability(stocks,parts,"0"),null);
+  stocks.get("a").available=-2;
+  assert.equal(manualKitAvailability(stocks,parts,"1").capacity,0n);
+  stocks.delete("b");
+  assert.equal(manualKitAvailability(stocks,parts,"4"),null);
+  console.log("PASS manual kit capacity uses only available units by component warehouse");
+}
 import {gradeReference,manualItemReference,batchItemReference,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit} from "../static/erp/ledger.js";
 {
   assert.equal(returnStockLimit("purchase_return",{available:3},"9"),3);
