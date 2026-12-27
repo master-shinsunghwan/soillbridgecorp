@@ -7346,7 +7346,7 @@ function supplyCheckText(result){
 }
 
 function bindTotalCheck(form,batch,focusSlipField){
-  const panel=form.querySelector(".totalCheck");
+  const panel=form.querySelector("details.totalCheck");
   if(!panel)return null;
   const field=panel.querySelector("[data-slip-review]"),status=panel.querySelector("[role=status]");
   const vatField=panel.querySelector("[data-vat-review]"),vatHint=panel.querySelector("[data-vat-result]");
@@ -7368,10 +7368,17 @@ function bindTotalCheck(form,batch,focusSlipField){
     if(bad)return bad.reportValidity();
     check(true,e.currentTarget===entry);
   };
-  let scope="",cleared=false;
+  let scope="",cleared=false,copySku="";
   return check;
   function check(focusIssue=false,focusEntry=false){
     const key=[f.kind.value,f.party.value,f.costType.value].join("/");
+    if(!batch){
+      // A copied line starts a new trade. Never use the old voucher as its control amount.
+      supply.disabled=!f.party.value||!f.sku.value||!!f.costType.value;
+      supply.parentElement.hidden=supply.disabled;
+      if(supply.disabled||scope!==key||copySku!==f.sku.value)supply.value="";
+      copySku=f.sku.value;
+    }
     if(scope&&scope!==key&&(field.value||vatField.value)){
       field.value=vatField.value="";
       cleared=true;
@@ -7379,7 +7386,8 @@ function bindTotalCheck(form,batch,focusSlipField){
     scope=key;
     field.disabled=vatField.disabled=!f.party.value;
     if(field.value||vatField.value)cleared=false;
-    const {total:result,vat,supply:net,items,first,matched,state,target,entryField,conflict,referenceGap}=compareDraftAmounts(field.value,batch.dueRows(),vatField.value);
+    const rows=batch?batch.dueRows():[{qty:f.qty.value,price:f.price.value,tax:f.tax.value,supplyReview:supply.value}];
+    const {total:result,vat,supply:net,items,first,matched,state,target,entryField,conflict,referenceGap}=compareDraftAmounts(field.value,rows,vatField.value);
     const vatText=conflict?conflict+" 공급가액이 1원 이상이 되도록 원본 총액과 세액을 확인하세요.":
       (referenceGap?referenceGap+" · ":"")+vatCheckText(vat)+supplyTotalText(net);
     if(vatHint.textContent!==vatText)vatHint.textContent=vatText;
@@ -7388,14 +7396,14 @@ function bindTotalCheck(form,batch,focusSlipField){
       field.disabled?"거래처를 먼저 선택하세요.":totalCheckText(result);
     if(status.textContent!==text)status.textContent=text;
     status.dataset.gross=result.state;
-    const active=batch.currentIndex();
+    const active=batch?.currentIndex()??0;
     const line=items[active],label=panel.querySelector("[data-supply-label]");
     label.textContent=(items.length>1?active+1+"번째 품목":"선택 품목")+" 원본 공급가 (세액 제외)";
     const note=supplyCheckText(line)+(line.actual?" · 수량 × 단가 "+money(line.actual)+"원":"")+
       supplyAlternatives(line,{qty:f.qty.value,price:f.price.value});
     if(hint.textContent!==note)hint.textContent=note;
     hint.dataset.review=line.state;
-    batch.showChecks(items);
+    batch?.showChecks(items);
     panel.dataset.state=cleared&&state==="idle"?"cleared":state;
     summary.textContent=conflict?"원본 금액 확인":first>=0?first+1+"번째 확인":state==="match"?
       (result.state==="match"?"일치":vat.state==="match"?"세액 일치":"품목 "+matched+"건 일치"):
@@ -10925,6 +10933,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Protect linked drafts too, without enabling manual overrides on imported lines.
     const journalCopy=copying&&view.journalEntry&&!favorite;
     const copyDate=copying&&!favorite;
+    const copyReview=copyDate&&!needsBook&&!statementCopy&&!!r.sku_id;
     const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
     const protectInput=manual||quickPayment||journalCopy||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
@@ -11048,8 +11057,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(allowStock&&manual&&op==="add")html+='<details class="priceNote" data-kit-requirements hidden><summary>세트 구성품별 소요량 · 현재 품목</summary><div class="stockPreview"></div></details>';
       else if(!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
       if(!quickDay)html+=total;
-      if(manual&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
-        '<summary>원본 합계 대조 <span>선택</span></summary>'+
+      if((manual||copyReview)&&op==="add"&&!needsBook)html+='<details class="totalCheck">'+
+        '<summary>'+(copyReview?"새 거래 원본 합계 대조":"원본 합계 대조")+' <span>선택</span></summary>'+
         '<label>세액 포함 총액<input data-slip-review inputmode="numeric" placeholder="원본 금액 (원)" autocomplete="off" aria-describedby="totalCheckHelp"></label>'+
         '<small id="totalCheckHelp">총액, 세액 합계, 품목별 공급가를 따로 대조합니다. 빈칸은 건너뛰며 원본 금액은 저장하지 않습니다.</small>'+
         '<div role="status"></div>'+
@@ -11741,7 +11750,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     let purchaseSnapshot=db;
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField);
-    if(batch)checkTotal=bindTotalCheck(form,batch,focusSlipField);
+    if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField);
     if(batch&&form.elements.slipNote)form.elements.slipNote.title="품목을 선택하기 전에는 F12로 품목 찾기";
     if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";
