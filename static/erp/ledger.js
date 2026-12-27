@@ -11636,7 +11636,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyClose").focus();
   }
   function bindManualStockReview(review,group,op){
-    const sections=[...review.querySelectorAll(":scope > section")];
+    const single=group.length===1;
+    const sections=single?[review]:[...review.querySelectorAll(":scope > section")];
     const hints=sections.map(section=>section.querySelector(".stockPreview"));
     if(!hints.some(Boolean)||op==="discard")return;
     const reload=document.createElement("button"),status=document.createElement("small");
@@ -11646,7 +11647,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     reload.textContent="재고 다시 조회";
     status.setAttribute("role","status");
     warnings.className="baljuWarning";
-    review.before(reload,status,warnings);
+    (single?hints[0]:review).before(reload,status,warnings);
     function updateWarnings(){
       warnings.replaceChildren();
       hints.forEach((hint,i)=>{
@@ -11670,11 +11671,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       status.textContent="재고 조회 중…";
       try{
         const fresh=await api();
-        if(!dialog.open||!form.contains(review))return;
+        if(!dialog.open||!form.contains(reload))return;
         if(fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write","erp_view","erp_manage"]
           .every(p=>fresh.permissions.includes(p)))throw new Error();
-        const rows=new Map(fresh.finance.entries.filter(e=>e.manual_group===group[0].manual_group).map(e=>[e.id,e]));
-        const fields=["state","kind","party_id","manual_stock_id","sku_id","quantity","price","tax","gross","balju_line","movement_id"];
+        const rows=new Map(fresh.finance.entries.filter(e=>single?e.id===group[0].id:e.manual_group===group[0].manual_group).map(e=>[e.id,e]));
+        const fields=["state","kind","party_id","target_id","manual_group","manual_stock_id","sku_id","quantity","price","tax","gross","balju_line","movement_id"];
         if(rows.size!==group.length||group.some(row=>{
           const now=rows.get(row.id);
           return !now||now.reversal_id||now.balju_link||fields.some(k=>now[k]!==row[k]);
@@ -11703,7 +11704,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }catch{
         status.textContent="재고 조회 실패 · 이전 조회 수량입니다.";
       }finally{
-        if(dialog.open&&form.contains(review)&&!$("moneyReload")){
+        if(dialog.open&&form.contains(reload)&&!$("moneyReload")){
           reload.disabled=false;
           if(paused)submit.disabled=false;
         }
@@ -12174,6 +12175,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
+    if(r?.manual_stock_id&&["post","reverse"].includes(op))
+      bindManualStockReview($("moneyFields"),[r],op);
     let refreshReturnSource,returnHistoryData=db,recoveryChanged=false;
     let settlementBlock="";
     function blockSettlement(message){
