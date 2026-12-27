@@ -13872,7 +13872,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(data.extraItems)$("moneyFields").inert=true;
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
     try{
-      await api(data);
+      try{
+        await api(data);
+      }catch(responseError){
+        // The server may have committed before the response was lost.
+        if(data.op==="draft"&&(responseError instanceof SyntaxError||responseError instanceof TypeError))
+          throw new Error("초안 저장 결과를 확인하지 못했습니다. 연결이 복구되면 이 창에서 입력을 바꾸지 않고 다시 저장하세요. 새 전표를 만들기 전에 초안 목록을 확인하세요.");
+        throw responseError;
+      }
       dialog.close();
       const isDraft=["draft","voucher_settlement"].includes(data.op);
       const next=data.dueDecision==="register"?"거래 확정 및 일정 등록 완료 · 실제 입출금은 별도로 처리하세요.":
