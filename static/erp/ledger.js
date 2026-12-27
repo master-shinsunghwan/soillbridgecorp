@@ -8938,6 +8938,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     f.kind.disabled=f.party.disabled=f.costType.disabled=multi;
     f.party.closest(".entryBook").querySelectorAll("button").forEach(button=>button.disabled=multi);
     f.sku.required=multi;
+    // Match checkMultiReference before reserving space for the -02 suffix.
+    if(multi&&f.reference.maxLength!==61&&f.reference.value.length>61)
+      f.reference.value=f.reference.value.trim();
     f.reference.maxLength=multi?61:64;
     repeat.disabled=multi&&!single.checked;
     repeat.toggleAttribute("data-repeat-voucher",multi&&single.checked);
