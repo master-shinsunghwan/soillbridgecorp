@@ -2424,6 +2424,18 @@ import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
 }
 import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledger.js";
 {
+  const row={entry:{reference:"A",balju_line:"B"},movementLine:"L-10",warehouse:"두 번째 창고",quantities:{가능:2},search:["물류행:L"]};
+  assert.ok(returnLookup('창고:"두 번째 창고" 물류행：L-10 주문행:B 가능:2 전표번호:A')(row));
+  for(const q of ["물류행:L","물류행:l-10","물류행:","물류행:L-10 가능:1","물류행:L-10 주문행:L-10"])
+    assert.ok(!returnLookup(q)(row));
+  assert.ok(!returnLookup("물류행:L-10")({...row,movementLine:undefined}));
+  const due={...row,amounts:{가능:1200}};
+  assert.ok(settlementLookup("주문행:B 가능:1,200원 물류행:L-10")(due));
+  for(const q of ["물류행:L","물류행:l-10","물류행:L-10 가능:1","물류행:B"])
+    assert.ok(!settlementLookup(q)(due));
+  console.log("PASS return picker matches verified movement lines separately from Balju and warehouse filters");
+}
+{
   const entry={balju_order:"SO-01",balju_line:"ROW-10"};
   const row={entry,search:["팬 SO-01 ROW-10"],amounts:{가능:8000n},quantities:{가능:3}};
   const credit={...row,quantities:{가능:3,잔여공급가:4000n,잔여세액:399,잔여합계:4399n}};
