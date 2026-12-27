@@ -4067,6 +4067,18 @@ import {partyLedgerLookup} from "../static/erp/ledger.js";
   for(const q of ["거래일:20261203","반영일:20261201","품목코드:A-02","품목코드:","품목코드:a-028","거래일:2026-12"])
     assert.equal(hit(q),false);
 }
+{
+  const entry={kind:"purchase",sku_id:"a",quantity:20,price:1000,gross:22000,tax:2000,factor:-1};
+  const hit=(q,edit={})=>ledgerLineLookup(q)({entry:{...entry,...edit},search:["수량:2 단가:1,00원 세액:0"]});
+  assert.ok(hit("수량:020 단가：1,000원 공급가:20000 세액:2,000 합계:22000"));
+  assert.ok(hit("세액:0",{tax:0,state:"draft"}));
+  assert.ok(hit("합계:22000",{kind:"receipt",sku_id:null}));
+  for(const q of ["수량:2","수량:20원","단가:1,00원","세액:0","공급가:22000","합계:20000","합계:"])
+    assert.equal(hit(q),false);
+  assert.equal(hit("수량:20",{kind:"receipt",sku_id:null}),false);
+  assert.equal(hit("공급가:20000",{tax:null}),false);
+}
+console.log("PASS exact ledger line amounts distinguish supply, tax and gross even for reversals");
 console.log("PASS exact item and source or posting date filters ignore incidental memo matches");
 {
   const moves=new Map([["M",{operation:"return",party_id:"S",sku_id:"P",line_ref:"R1"}]]);

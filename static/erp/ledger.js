@@ -9586,6 +9586,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       $("finSearch").title+=" · 거래처구분:매입처 또는 거래처구분:매출처 · 현재미결:있음 또는 현재미결:10,000원 (확정 매입·매출 행별 현재 잔액, 종료일 잔액과 별도)";
     }
     $("finSearch").title+=" · 거래일:20261201 반영일:2026-12-02 품목코드:A-028 (조회 기간 내 같은 행)";
+    $("finSearch").title+=isCash()?" · 합계:2200 (거래 행 기준)":" · 수량:2 단가:1,000 공급가:2000 세액:200 합계:2200 (품목 행 기준, 취소도 원금액)";
     bindSearchInput($("finSearch"),e=>{view.query=e.target.value;refreshSelection(true);});
     $("finLines").onclick=()=>{
       view.itemView=!view.itemView;
