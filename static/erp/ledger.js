@@ -10690,8 +10690,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     preview.showModal();
   }
 
-  function showSlipBalance(hint,id,cash,bookField=form.elements.book,preview=""){
-    const balance=slipBookBalance(db.finance,entries,id,cash);
+  function showSlipBalance(hint,id,cash,bookField=form.elements.book,preview="",balanceDb=db){
+    const balance=slipBookBalance(balanceDb.finance,entries,id,cash);
     hint.hidden=!balance;
     const summary=preview||(balance?balance+" · 전체 기간 확정 기준":"");
     const method=form.elements.paymentMethod;
@@ -10709,16 +10709,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       details.dataset.slipBookInfo="";
       details.setAttribute("aria-haspopup","dialog");
       details.textContent="장부 정보";
-      details.onclick=()=>cashBookInfo(db,bookField.value,null,null,true);
       hint.after(details);
     }
-    if(details)details.hidden=!balance;
+    if(details){
+      details.hidden=!balance;
+      details.onclick=()=>cashBookInfo(balanceDb,bookField.value,null,null,true);
+    }
   }
-  function previewCashEntry(hint,kind){
+  function previewCashEntry(hint,kind,balanceDb=db){
     const {book,price,date}=form.elements;
     const text=date.validity.valid&&price.validity.valid?
-      cashBookPreview(db.finance.books.find(b=>b.id===book.value),kind,price.value):"";
-    showSlipBalance(hint,book.value,true,book,text);
+      cashBookPreview(balanceDb.finance.books.find(b=>b.id===book.value),kind,price.value):"";
+    showSlipBalance(hint,book.value,true,book,text,balanceDb);
   }
   function settlementPartyBalance(r){
     const balance=slipBookBalance(db.finance,entries,r.party_id,false);
@@ -12787,6 +12789,40 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const slipParty=()=>form.elements.party?.value??payload.party;
     if(partyDetails)partyDetails.onclick=()=>partyInfo(db,api,slipParty(),null,true);
     const balanceHint=form.querySelector("[data-slip-balance]");
+    let balanceDb=db;
+    if(quickCash&&balanceHint){
+      const reload=document.createElement("button"),status=document.createElement("small");
+      reload.type="button";
+      reload.dataset.refreshCashBalance="";
+      reload.textContent="장부 잔액 갱신";
+      status.setAttribute("role","status");
+      balanceHint.after(reload,status);
+      reload.onclick=async()=>{
+        if(reload.disabled)return;
+        reload.disabled=true;
+        status.textContent="확정 잔액 조회 중…";
+        try{
+          const fresh=await api();
+          if(!dialog.open||!form.contains(reload))return;
+          if(fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p)))
+            throw new Error();
+          const latest=new Map(fresh.finance.books.map(b=>[b.id,b]));
+          const updated=db.finance.books.map(b=>{
+            const current=latest.get(b.id);
+            if(!current||current.name!==b.name||!(/^-?\d+$/.test(current.balance)))throw new Error();
+            return {...b,balance:current.balance};
+          });
+          // Refresh only this draft's previews. The underlying ledger still has its original activity.
+          balanceDb={...db,finance:{...db.finance,books:updated}};
+          previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
+          status.textContent="장부 잔액 갱신 완료 · 확정 기준";
+        }catch{
+          status.textContent="갱신 실패 · 이전 잔액입니다. 장부를 다시 확인하세요.";
+        }finally{
+          reload.disabled=false;
+        }
+      };
+    }
     const qtyLabel=form.querySelector("[data-qty-label]");
     const productPanel=form.querySelector("[data-slip-product]");
     let productKey;
@@ -13264,7 +13300,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       const warning=validateSlipAmounts(form.elements,gross)||returnWarning;
       syncSettlement?.();
-      if(needsBook)previewCashEntry(balanceHint,form.elements.kind.value);
+      if(needsBook)previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
       if(op==="credit"){
         const {returnMode:choice,qty,tax}=form.elements;
         const panel=form.querySelector("[data-return-total]"),adjust=panel.querySelector("[data-return-tax]");
