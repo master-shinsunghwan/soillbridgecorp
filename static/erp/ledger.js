@@ -12790,15 +12790,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(partyDetails)partyDetails.onclick=()=>partyInfo(db,api,slipParty(),null,true);
     const balanceHint=form.querySelector("[data-slip-balance]");
     let balanceDb=db;
-    if(quickCash&&balanceHint){
+    const decisionHint=["post","reverse"].includes(op)&&["income","expense"].includes(r?.kind)&&
+      !r.receipt_group&&!r.settlement_group&&form.querySelector("[data-cash-preview]");
+    const refreshHint=decisionHint||(quickCash&&balanceHint);
+    if(refreshHint){
       const reload=document.createElement("button"),status=document.createElement("small");
       reload.type="button";
       reload.dataset.refreshCashBalance="";
       reload.textContent="장부 잔액 갱신";
       status.setAttribute("role","status");
-      balanceHint.after(reload,status);
+      refreshHint.after(reload,status);
+      let staleDecision=false;
       reload.onclick=async()=>{
-        if(reload.disabled)return;
+        if(reload.disabled||writing||staleDecision)return;
+        const submit=$("moneySubmit");
+        const pauseSubmit=decisionHint&&!submit.disabled;
+        if(pauseSubmit)submit.disabled=true;
         reload.disabled=true;
         status.textContent="확정 잔액 조회 중…";
         try{
@@ -12812,14 +12819,26 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(!current||current.name!==b.name||!(/^-?\d+$/.test(current.balance)))throw new Error();
             return {...b,balance:current.balance};
           });
-          // Refresh only this draft's previews. The underlying ledger still has its original activity.
+          // Keep the refresh local to this dialog. Ledger rows still reflect the original activity.
           balanceDb={...db,finance:{...db.finance,books:updated}};
-          previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
+          if(decisionHint){
+            const entry=fresh.finance.entries.find(e=>e.id===r.id);
+            if(!entry||entry.reversal_id||entry.state!==r.state||entry.kind!==r.kind||
+                entry.book_id!==r.book_id||entry.gross!==r.gross){
+              staleDecision=true;
+              submit.disabled=true;
+              decisionHint.textContent="전표가 변경되었습니다. 장부에서 다시 조회하세요.";
+              status.textContent="";
+              return;
+            }
+            decisionHint.textContent=cashBookPreview(latest.get(r.book_id),r.kind,r.gross,op);
+          }else previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
           status.textContent="장부 잔액 갱신 완료 · 확정 기준";
         }catch{
           status.textContent="갱신 실패 · 이전 잔액입니다. 장부를 다시 확인하세요.";
         }finally{
-          reload.disabled=false;
+          reload.disabled=staleDecision;
+          if(pauseSubmit&&!staleDecision&&dialog.open&&form.contains(reload))submit.disabled=false;
         }
       };
     }
