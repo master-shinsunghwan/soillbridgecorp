@@ -7476,10 +7476,10 @@ export function compareDraftAmounts(value,rows,taxValue=""){
     (target==="vat"||taxOnly?"tax":"price"):"";
   // Compare the references separately, without guessing any missing line from the draft.
   let referenceGap="";
-  if(total.expected!=null&&vat.expected!=null&&items.length>1&&items.every(item=>item.expected!=null)){
+  if(total.expected!=null&&vat.expected!=null&&items.length&&items.every(item=>item.expected!=null)){
     const sum=items.reduce((n,item)=>n+item.expected,0n);
     const expected=total.expected-vat.expected,diff=sum-expected;
-    if(diff)referenceGap="품목별 원본 공급가 합계 "+money(sum)+"원 · 원본 총액에서 세액을 뺀 "+
+    if(diff)referenceGap=(items.length===1?"원본 공급가 ":"품목별 원본 공급가 합계 ")+money(sum)+"원 · 원본 총액에서 세액을 뺀 "+
       money(expected)+"원보다 "+money(diff<0n?-diff:diff)+"원 "+(diff<0n?"부족":"초과");
   }
   return {total,vat,supply,items,first,matched,target,entryField,referenceGap,state:problem?.state||(checked?"match":"idle")};
@@ -7571,8 +7571,11 @@ function bindTotalCheck(form,batch,focusSlipField){
     if(field.value||vatField.value)cleared=false;
     const rows=batch?batch.dueRows():[{qty:f.qty.value,price:f.price.value,tax:f.tax.value,supplyReview:supply.value}];
     const {total:result,vat,supply:net,items,first,matched,state,target,entryField,conflict,referenceGap}=compareDraftAmounts(field.value,rows,vatField.value);
+    // Only a single item can be compared to the entire voucher's net amount.
+    const netHint=items.length===1&&items[0].state==="idle"&&net?.difference&&!supply.disabled&&f.sku.value?
+      supplyAlternatives({state:"mismatch",expected:net.expected},rows[0]):"";
     const vatText=conflict?conflict+" 공급가액이 1원 이상이 되도록 원본 총액과 세액을 확인하세요.":
-      (referenceGap?referenceGap+" · ":"")+vatCheckText(vat)+supplyTotalText(net);
+      (referenceGap?referenceGap+" · ":"")+vatCheckText(vat)+supplyTotalText(net)+netHint;
     if(vatHint.textContent!==vatText)vatHint.textContent=vatText;
     vatHint.dataset.review=conflict?"invalid":referenceGap||net?.difference?"mismatch":vat.state;
     const text=cleared?"거래처 또는 거래 구분이 바뀌어 원본 총액과 세액을 비웠습니다.":
@@ -7583,7 +7586,7 @@ function bindTotalCheck(form,batch,focusSlipField){
     const line=items[active],label=panel.querySelector("[data-supply-label]");
     label.textContent=(items.length>1?active+1+"번째 품목":"선택 품목")+" 원본 공급가 (세액 제외)";
     const note=supplyCheckText(line)+(line.actual?" · 수량 × 단가 "+money(line.actual)+"원":"")+
-      supplyAlternatives(line,{qty:f.qty.value,price:f.price.value});
+      (referenceGap||conflict?"":supplyAlternatives(line,{qty:f.qty.value,price:f.price.value}));
     if(hint.textContent!==note)hint.textContent=note;
     hint.dataset.review=line.state;
     batch?.showChecks(items);

@@ -2180,6 +2180,16 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   console.log("PASS cross-check complete original line amounts against gross less VAT");
 }
 {
+  const row={qty:"2",price:"1000",tax:"200",supplyReview:"2000"};
+  const check=(total,tax)=>compareDraftAmounts(total,[row],tax);
+  assert.match(check("2201","200").referenceGap,/원본 공급가 2,000원.*2,001원.*1원 부족/);
+  assert.match(check("2199","200").referenceGap,/1원 초과/);
+  assert.equal(check("2200","200").referenceGap,"");
+  assert.equal(check("2201","").referenceGap,"");
+  assert.equal(check("2000","0").referenceGap,"");
+  console.log("PASS single-item source supply is cross-checked independently of entered amounts");
+}
+{
   const rows=[{qty:"2",price:"1000",tax:"200"},{qty:"1",price:"3000",tax:"300"}];
   const check=compareDraftAmounts("5,500",rows,"501");
   assert.equal(check.total.state,"match");
