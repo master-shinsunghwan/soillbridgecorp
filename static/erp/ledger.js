@@ -9848,7 +9848,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   function showSlipBalance(hint,id,cash,bookField=form.elements.book,preview=""){
     const balance=slipBookBalance(db.finance,entries,id,cash);
     hint.hidden=!balance;
-    const text=preview||(balance?balance+" · 전체 기간 확정 기준":"");
+    const summary=preview||(balance?balance+" · 전체 기간 확정 기준":"");
+    const method=form.elements.paymentMethod;
+    const report=cash&&balance&&method&&bookField&&!bookField.disabled?
+      cashReportHint(paymentBooks(books,method.value,form.elements.date.value),id):"";
+    const text=report?summary+" · "+report:summary;
     if(hint.textContent!==text)hint.textContent=text;
     if(!cash)return;
     let details=hint.parentElement.querySelector("[data-slip-book-info]");

@@ -3301,7 +3301,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const bookClasses=new Map(),classLabels={cash:"현금",deposit:"예금",unclassified:"미분류"};
   let classFilter;
   if(bookOrder&&(combined||cash)){
-    for(const b of db.finance.books)bookClasses.set(combined?"cash:"+b.id:b.id,reportBookClass(b));
+    // Payment lookups can exclude books by opening date or payment method.
+    const eligibleBookIds=new Set(options.map(([id])=>id));
+    for(const b of db.finance.books){
+      const id=combined?"cash:"+b.id:b.id;
+      if(eligibleBookIds.has(id))bookClasses.set(id,reportBookClass(b));
+    }
     if([...bookClasses.values()].some(key=>key!=="unclassified")){
       classFilter=document.createElement("select");
       classFilter.setAttribute("aria-label","일일 보고 구분");
