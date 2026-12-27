@@ -1591,9 +1591,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const all=slipIndex(db.finance),modal=document.createElement("dialog");
   const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):
     code&&!moves?all.filter(isItemSlip):all;
-  const party=pickerItem&&view.fromVoucher&&["sale","purchase"].includes(view.side)&&view.voucherParty;
+  const party=pickerItem&&(view.fromVoucher||view.fromItemPicker)&&["sale","purchase"].includes(view.side)&&view.voucherParty;
   const productHistory=itemHistory&&!pickerItem;
-  const linkedSearch=(tabbed||view.fromLedger||productHistory||printPicker||(pickerItem&&view.fromVoucher))&&
+  const linkedSearch=(tabbed||view.fromLedger||productHistory||printPicker||party||(pickerItem&&view.fromVoucher))&&
     index.some(r=>r.balju_order||r.balju_line||r.returnIdentity);
   modal.id="slipSearch";
   modal.setAttribute("aria-labelledby","slipTitle");
@@ -3393,7 +3393,7 @@ export function itemPickerStep(e,index,count,fromGrid=false){
   return journalRowStep(e,index,count);
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,batchLimit=0,batchReference,stockSide,adjustPrice}={}){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,batchLimit=0,batchReference,stockSide,historyPartyId,adjustPrice}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -3995,7 +3995,9 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   };
   function inspect(id){
     const product=db.finance.products.find(p=>p.id===id);
-    if(product)slipSearch(db,null,product.code,null,null,{},product);
+    if(!product)return;
+    const voucherParty=historyPartyId&&db.parties.find(p=>p.id===historyPartyId);
+    slipSearch(db,null,product.code,null,null,{fromItemPicker:true,side:stockSide,voucherParty},product);
   }
   (panel||list).onclick=e=>{
     const priceOnly=e.target.closest("[data-price-only]");

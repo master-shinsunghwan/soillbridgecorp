@@ -8760,7 +8760,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       if(!options.length){$("moneyError").textContent="추가할 수 있는 다른 품목이 없습니다.";return;}
       const traded=tradedProductScope(db.finance,kind,party);
       findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{
-        initialQuery,fromPrivate,stockSide:kind,batchLimit:Math.min(room.limit,options.length),
+        initialQuery,fromPrivate,stockSide:kind,historyPartyId:party,batchLimit:Math.min(room.limit,options.length),
         batchReference:sku_id=>batchItemReference(db,{party_id:party,kind,sku_id}),
         adjustPrice:adjustedUnitPrice
       });
@@ -12374,7 +12374,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         // puts the memo before quantity and keeps its own navigation order.
         if(quickDay||f.qty.disabled||f.qty.readOnly)f.sku.focus();
         else focusSlipField(f.qty);
-      },db,null,traded,{initialQuery,fromPrivate,stockSide:f.kind.value});
+      },db,null,traded,{initialQuery,fromPrivate,stockSide:f.kind.value,historyPartyId:f.party.value});
     }
     if(findItem)findItem.onclick=()=>findCatalog();
     if(manual&&findItem&&form.elements.sku&&form.elements.qty){
