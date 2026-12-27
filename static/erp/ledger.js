@@ -1,6 +1,6 @@
 import {reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
-import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher} from "./desktop.js";
+import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
@@ -8914,7 +8914,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     bulk.hidden=add.hidden;
     bulk.disabled=!f.party.value||lines.length>=10&&!!f.sku.value;
     f.kind.disabled=f.party.disabled=f.costType.disabled=multi;
-    f.party.closest(".entryBook").querySelector("button").disabled=multi;
+    f.party.closest(".entryBook").querySelectorAll("button").forEach(button=>button.disabled=multi);
     f.sku.required=multi;
     f.reference.maxLength=multi?61:64;
     repeat.disabled=multi&&!single.checked;
@@ -9276,6 +9276,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const label=field.closest("label");
     label.before(wrapper);
     wrapper.append(label,button);
+    const availableBooks=()=>Array.from(field.options).filter(o=>o.value&&!o.disabled).map(o=>[o.value,o.text]);
     let asked=false;
     const lookup=(favoritesOnly=false,initialQuery="")=>{
       if(!field.isConnected||!dialog.open||writing||field.disabled)return;
@@ -9285,7 +9286,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(!field.value)asked=true;
       // The current selector already enforces the party side, including imported drafts.
-      const options=Array.from(field.options).filter(o=>o.value&&!o.disabled).map(o=>[o.value,o.text]);
+      const options=availableBooks();
       if(cash&&!options.length&&form.elements.paymentMethod){
         const f=form.elements;
         const issue=paymentBookIssue(books,f.paymentMethod.value,f.date.value);
@@ -9308,6 +9309,25 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       },db,field,null,{favoritesOnly,initialQuery});
     };
     button.onclick=()=>lookup();
+    // Touch equivalent of Ctrl+Z, restricted to the current book side.
+    let saved;
+    try{saved=localStorage.getItem("erp.bookmarks.v1."+db.actor);}catch{}
+    if(saved){
+      const favorite=document.createElement("button");
+      favorite.type="button";
+      favorite.dataset.entryFavorite="";
+      favorite.textContent="★";
+      favorite.title=(cash?"입출금 장부":"거래처")+" 즐겨찾기 열기 (Ctrl+Z)";
+      favorite.setAttribute("aria-label",favorite.title);
+      favorite.onclick=()=>lookup(true);
+      const updateFavorite=()=>{
+        if(!bookSlotOptions(availableBooks(),saved,cash).length){favorite.remove();return;}
+        favorite.disabled=field.disabled;
+        if(!favorite.parentNode)wrapper.append(favorite);
+      };
+      updateFavorite();
+      new MutationObserver(updateFavorite).observe(field,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled"]});
+    }
     field.onkeydown=e=>{
       if(backToKind&&e.key==="Escape"&&plainEntryKey(e)&&!writing&&!form.elements.kind.disabled){
         e.preventDefault();
