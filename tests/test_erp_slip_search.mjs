@@ -323,11 +323,14 @@ import {needsSlipDateReview} from "../static/erp/ledger.js";
   assert.equal(needsSlipDateReview("party",{...fields,kind:{value:"income"}}),false);
   assert.equal(needsSlipDateReview("party",{...fields,date:{validity:{valid:true}}}),false);
 }
-import {allocationDecisionText} from "../static/erp/ledger.js";
+import {allocationDecisionText,allocationScopeText} from "../static/erp/ledger.js";
 {
   const group=[{id:"a",gross:2200},{id:"b",gross:3300}];
   assert.equal(allocationDecisionText(group,"b"),"선택 2번 3,300원 · 나머지 1건 2,200원 · 전체 처리 금액 5,500원");
   assert.equal(allocationDecisionText(group,"c"),"");
+  assert.equal(allocationScopeText([]),"");
+  assert.match(allocationScopeText(group.slice(0,1)),/1건\(2,200원\)/);
+  assert.match(allocationScopeText(group),/2건\(5,500원\)/);
   assert.equal(allocationDecisionText(group.slice(1),"b"),"");
 }
 import {decisionSelection} from "../static/erp/ledger.js";

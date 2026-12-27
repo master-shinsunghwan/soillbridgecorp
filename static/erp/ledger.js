@@ -891,6 +891,12 @@ export function voucherDecisionPreview(books,rows,op){
 }
 
 const settlementTotal=group=>group.reduce((n,e)=>n+BigInt(e.gross),0n);
+export function allocationScopeText(outside){
+  if(!outside.length)return "";
+  return "조회 범위 밖의 배정 "+outside.length+"건("+money(settlementTotal(outside))+
+    "원)도 전체 처리 금액에 포함됩니다.";
+}
+
 export function allocationDecisionText(group,id){
   const index=group.findIndex(e=>e.id===id);
   if(index<0||group.length<2)return "";
@@ -10579,6 +10585,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const name=settlementName(head),action="전체 "+name+" "+({post:"확정",discard:"폐기",reverse:"취소"})[op];
     const preview=voucherDecisionPreview(db.finance.books,group,op);
     const allocationText=allocationDecisionText(group,selected.id);
+    const outside=group.filter(e=>!visibleLines.has(lineKey(e.id,selected.factor)));
+    const scopeText=allocationScopeText(outside);
     const original=entries.get(head.target_id);
     const comparison=settlementPlanReview(head,original);
     payload={op,request:requestKey(),actor:db.actor,entry:selected.id,settlementGroup:head.id};
@@ -10587,10 +10595,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <p>결제장부　${head.payment_method?paymentNames[head.payment_method]+" · ":""}${esc(head.book)} · ${esc(head.memo)}</p>
       ${comparison?`<p data-plan-comparison class="${head.payment_method===original.payment_plan.method&&head.book_id===original.payment_plan.book?"priceNote":"baljuWarning"}">원전표 결제 예정 · ${esc(planLabel(original))} / ${esc(comparison)}</p>`:""}
       ${allocationText?`<p class="priceNote" data-allocation-summary>${esc(allocationText)}</p>`:""}
+      ${scopeText?`<p class="baljuWarning" data-allocation-scope role="status">${esc(scopeText)}</p>`:""}
       <div class="manualReview">${group.map(e=>{
         const target=entries.get(e.target_id);
         return `<section>
         ${allocationText&&e.id===selected.id?'<small data-selected-allocation>선택한 배정</small>':""}
+        ${outside.includes(e)?'<small class="baljuWarning" data-outside-allocation>조회 범위 밖</small>':""}
         <strong>${esc(target?.voucher_ref?recentVoucherLabel(target):e.target)} · ${esc(products.get(target?.sku_id)||target?.memo)}</strong>
         <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
         ${settlementBalanceLine(e,op)}
