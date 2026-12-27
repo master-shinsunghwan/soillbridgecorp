@@ -11091,6 +11091,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return previewCashEntry(balanceHint,kind);
       }
       const target=candidates.find(t=>t.id===f.target.value);
+      // Recheck both displayed balances under lock when saving the draft.
+      payload.carryAvailable=free;
+      payload.carryTargetAvailable=target?Number(target.free):undefined;
       const selectedTarget=form.querySelector("[data-carry-target]");
       selectedTarget.hidden=!target;
       const description=target?"후속 전표 · "+carryTargetLabel(target):"";

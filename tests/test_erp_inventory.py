@@ -2536,7 +2536,12 @@ class Inventory(unittest.TestCase):
                             ("purchase_credit",dict(target=original))]:
             with self.assertRaises(erp.Invalid):
                 self.entry(kind,creditSource=ret,price=100,**params)
-        use = self.entry("purchase_credit",target=first,creditSource=ret,price=11000)
+        for source_free,target_free,reason in [(23000,11000,"반품 잔액"),(22000,11500,"후속 전표")]:
+            with self.assertRaisesRegex(erp.Invalid, reason):
+                self.entry("purchase_credit",False,target=first,creditSource=ret,price=100,
+                           carryAvailable=source_free,carryTargetAvailable=target_free)
+        use = self.entry("purchase_credit",target=first,creditSource=ret,price=11000,
+                         carryAvailable=22000,carryTargetAvailable=11000)
         with self.assertRaises(erp.Invalid):
             self.entry("purchase_credit",target=second,creditSource=ret,price=11001)
         self.entry("purchase_credit",target=second,creditSource=ret,price=11000)

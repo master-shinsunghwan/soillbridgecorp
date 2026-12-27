@@ -105,7 +105,7 @@ def check_side(db, party, side):
         raise Invalid("거래 구분과 거래처 코드가 다릅니다. 매입처·매출처를 확인하세요.")
 
 
-def validate_use(db, entry):
+def validate_use(db, entry, expected_credit=None):
     source = get(db, "SELECT * FROM erp.ledger_entry WHERE id=%s FOR UPDATE", (entry["credit_source_id"],))
     side, action = entry["kind"].split("_")
     if (source["kind"] != side+"_return" or source["state"] != "posted" or source["reversal_id"]
@@ -117,12 +117,14 @@ def validate_use(db, entry):
         WHERE credit_source_id=%s AND state<>'discarded' AND id<>%s""", (source["id"],entry["id"])).fetchone()
     if uses["last_undo"] and uses["last_undo"] > entry["trade_date"]:
         raise Invalid("이전 환불·차감 취소일 이후로 입력하세요.")
+    if expected_credit is not None and source["credit_amount"] - uses["used"] != expected_credit:
+        raise Invalid("반품 잔액이 변경되었습니다. 창을 닫고 새로고침한 뒤 반품과 차감 초안을 확인하세요.")
     if uses["used"] + entry["gross"] > source["credit_amount"]:
         raise Invalid("처리 가능한 반품 잔액을 초과합니다. 미확정 초안도 확인하세요.")
     return source
 
 
-def validate(db, entry, *, quick_available=None):
+def validate(db, entry, *, quick_available=None, expected_credit=None):
     """Lock the original document before counting committed applications."""
     kind = entry["kind"]
     check_side(db, entry["party_id"], TARGET.get(kind,kind.removesuffix("_refund")))
@@ -131,7 +133,7 @@ def validate(db, entry, *, quick_available=None):
         # A connected record may arrive after a single manual draft was saved.
         check_manual_source(db, kind, entry["party_id"], entry["sku_id"], entry["trade_date"],
                             entry["quantity"], entry["price"], entry["tax"])
-    source = validate_use(db, entry) if kind in USES else None
+    source = validate_use(db, entry, expected_credit) if kind in USES else None
     if entry["movement_id"] and entry["kind"] not in ("sale", "sale_return"):
         raise Invalid("출고 및 회수 내역은 매출과 매출 반품에만 연결하세요.")
     if entry["kind"] == "sale":
@@ -193,6 +195,8 @@ def validate(db, entry, *, quick_available=None):
         # Two people may have selected the same open balance before either saved.
         available = parent["gross"] - applied - pending["amount"]
         if available != quick_available or entry["gross"] > available:
+            if expected_credit is not None:
+                raise Invalid("후속 전표의 차감 가능 금액이 변경되었습니다. 창을 닫고 새로고침한 뒤 미결 잔액과 초안을 확인하세요.")
             raise Invalid("배정 가능 금액을 다시 확인하세요. 새로고침 후 미결 원전표와 초안을 확인하세요.")
     if entry["kind"].endswith("_return") and pending["returned"]:
         total_qty = returned + pending["returned"] + entry["quantity"]
@@ -1000,6 +1004,12 @@ def draft(db, uid, data, receipt_group=None):
     if "duePlan" in data:
         validate_due_plan(data["duePlan"], entry["gross"], False)
     quick_available = None
+    expected_credit = None
+    if "carryAvailable" in data or "carryTargetAvailable" in data:
+        if kind not in ("sale_credit", "purchase_credit"):
+            raise Invalid("반품 차감 거래 구분을 확인하세요.")
+        expected_credit = money(data, "carryAvailable", 1)
+        quick_available = money(data, "carryTargetAvailable", 1)
     if "quickAvailable" in data:
         if kind not in ("receipt", "payment"):
             raise Invalid("빠른전표의 수금·지급 거래 구분을 확인하세요.")
@@ -1009,7 +1019,7 @@ def draft(db, uid, data, receipt_group=None):
     # Use one key per party so opposite line orders cannot invert the locks.
     if kind == "sale" and entry["sku_id"] and not entry["balju_line"]:
         db.execute("SELECT pg_advisory_xact_lock(17004,hashtext(%s))", (str(entry["party_id"]),))
-    validate(db, entry, quick_available=quick_available)
+    validate(db, entry, quick_available=quick_available, expected_credit=expected_credit)
     manual_stock(db, entry)
     db.execute("""
         INSERT INTO erp.ledger_entry
