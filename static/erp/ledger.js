@@ -1434,6 +1434,14 @@ export function settlementAvailabilityChange(previous,current){
   return label?label+" 가능 금액 변경 · "+money(previous.free)+"원 → "+money(current.free)+"원":"";
 }
 
+export function returnReselectNotice(original,previousRoom,entries){
+  const current=entries.find(e=>e.id===original.id);
+  if(!sameVoucherSource(original,current))return "이전 원전표가 변경되었거나 취소되었습니다.";
+  const left=current.quantity-(returnAllocations(entries).get(current.id)?.quantity||0);
+  if(left<0)return "원전표 반품 수량을 다시 확인하세요.";
+  return left===previousRoom?"":"원전표 잔여 수량 변경 · "+money(previousRoom)+" → "+money(left);
+}
+
 export function settlementReselectNotice(previous,entries,review){
   const current=entries.find(row=>row.id===previous.id);
   if(!sameVoucherSource(previous,current))return "";
@@ -10688,6 +10696,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           info.append(hint);
         }
       }
+      if(restore?.availabilityChange&&!restore.sourceChanged&&!restore.recoveryChanged&&
+          (current?current.id===restore.id:f.lookup.value===restore.query))
+        info.prepend(restore.availabilityChange+" · ");
     },selected?.id,returns,restore);
   }
   function originalSelection(){
@@ -11826,6 +11837,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         latest=await refreshReturnSource?.();
         if(!latest||!dialog.open||!reselect.isConnected||writing||reselect.disabled||
            document.querySelector("dialog[open]:not(#moneyDialog)"))return;
+        availabilityChange=returnReselectNotice(r,returnRoom(r),latest.finance.entries);
       }else if(op==="settle"){
         const active=()=>dialog.open&&reselect.isConnected&&!writing&&
           !document.querySelector("dialog[open]:not(#moneyDialog)");

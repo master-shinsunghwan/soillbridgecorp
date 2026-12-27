@@ -1593,7 +1593,17 @@ import {returnReversalLimits,lastReturnActivity} from "../static/erp/ledger.js";
     {...receipt,state:"draft",trade_date:"2026-12-07"},{...receipt,target_id:"Z",trade_date:"2026-12-08"}]),"2026-12-06");
 }
 import {returnExclusions} from "../static/erp/ledger.js";
-import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNotice} from "../static/erp/ledger.js";
+import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNotice,returnReselectNotice} from "../static/erp/ledger.js";
+{
+  const base={id:"a",state:"posted",kind:"sale",quantity:2};
+  const line={target_id:"a",kind:"sale_return",quantity:1,tax:0,state:"draft"};
+  assert.match(returnReselectNotice(base,2,[base,line]),/2 → 1/);
+  assert.match(returnReselectNotice(base,1,[base,{...line,state:"discarded"}]),/1 → 2/);
+  assert.match(returnReselectNotice(base,2,[base,{...line,quantity:2}]),/2 → 0/);
+  assert.equal(returnReselectNotice(base,2,[base,{...line,target_id:"b"}]),"");
+  assert.match(returnReselectNotice(base,2,[{...base,reversal_id:"cancel"}]),/취소/);
+  console.log("PASS return reselection compares remaining units on the original row only");
+}
 {
   const original={kind:"sale",id:"original",party_id:"S",state:"posted",remaining:1100,free:1100n,trade_date:"2026-12-01"};
   const notice=entries=>settlementReselectNotice(original,entries,
