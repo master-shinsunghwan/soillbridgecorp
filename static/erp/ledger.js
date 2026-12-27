@@ -9291,8 +9291,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(typed)field.title=(cash?"장부번호":"거래처 코드")+" 입력으로 찾기 · F12로 전체 검색";
     if(protectEntry&&field.name==="party"&&!payload?.quickEntry&&form.elements.costType)
       field.title+=(field.title?" · ":"")+"거래처 선택 후 Enter로 품목 또는 비용 금액 입력";
-    if(protectEntry&&field.name==="book"&&!payload?.quickEntry&&["income","expense"].includes(form.elements.kind?.value))
+    if(protectEntry&&field.name==="book"&&!payload?.quickEntry&&["income","expense"].includes(form.elements.kind?.value)){
       field.title+=(field.title?" · ":"")+"장부 선택 후 Enter로 금액 입력";
+      const amount=form.elements.price;
+      if(typed&&amount&&!amount.readOnly&&!amount.disabled){
+        amount.title+=(amount.title?" · ":"")+"F12로 입출금 장부 다시 찾기";
+        amount.setAttribute("aria-keyshortcuts","F12");
+        amount.addEventListener("keydown",e=>{
+          if(!field.value||field.disabled||e.key!=="F12"||!plainEntryKey(e,true))return;
+          e.preventDefault();
+          if(!writing&&!e.repeat)lookup();
+        });
+      }
+    }
     button.setAttribute("aria-label",button.title);
     const backToKind=typed&&protectEntry&&!payload?.quickEntry&&
       (field.name==="party"||field.name==="book")&&form.elements.kind?.options.length>1;
