@@ -10931,11 +10931,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }
     // Protect linked drafts too, without enabling manual overrides on imported lines.
-    const journalCopy=copying&&view.journalEntry&&!favorite;
+    // Copies opened from a ledger use the same protected entry path as the daybook.
     const copyDate=copying&&!favorite;
     const copyReview=copyDate&&!needsBook&&!statementCopy&&!!r.sku_id;
     const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
-    const protectInput=manual||quickPayment||journalCopy||statementCopy||Boolean(shipment||source);
+    const protectInput=manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
     const regular=direct&&!connected&&!view.journalEntry&&!quickDay;
     const lastDay=regular&&view.lastManual?.savedOn===kstDate()&&
@@ -11020,7 +11020,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const total=op==="credit"?"":editable&&!needsBook?
         '<div class="lineAmounts"><small data-line-breakdown hidden></small><p id="gross"></p>'+zeroTax+'<button type="button" id="calculateAmounts" aria-haspopup="dialog" aria-keyshortcuts="F4" title="수량·단가·세액 칸에서 F4로 계산"></button></div>':
         '<p id="gross"></p>';
-      const referenceLast=manual||quickDay||shipment||source||journalCopy||statementCopy;
+      const referenceLast=manual||quickDay||shipment||source||copyDate||statementCopy;
       const sourceTotal=source?'<div class="totalCheck" data-source-check><strong></strong><small></small><div role="status"></div></div>':"";
       const memoField=field("memo","품목 · 적요","text",shipment?shipment.line_ref:connected?r.memo:"",160);
       const memo=direct?'<div class="memoEntry">'+memoField+
@@ -11283,7 +11283,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const partyByKind=new Map();
       let previousKind=f.kind.value;
       f.kind.onchange=()=>{
-        if(manual)partyByKind.set(previousKind,f.party.value);
+        if(manual||copyReview)partyByKind.set(previousKind,f.party.value);
         previousKind=f.kind.value;
         const preferred=partyByKind.get(previousKind)??scope;
         f.party.innerHTML='<option value="">선택</option>'+opts(partners(previousKind),preferred);
