@@ -1190,7 +1190,7 @@ export function originalLookup(query,pattern,values,ledgerFields=false){
 
 function journalSearchFields(e,products,specs,columns){
   const product=products.get(e.sku_id);
-  return [...columns(e),e.reference,priorityText(e),proofText(e),e.target,e.party_code,e.balju_order,
+  return [...columns(e),e.reversed_on?e.reason:"",e.reference,priorityText(e),proofText(e),e.target,e.party_code,e.balju_order,
     e.balju_line,e.bank_ref,appliedPrivateName(e,false),product?.name,product?.code,specs.get(e.sku_id)]
     .map(value=>String(value??""));
 }
@@ -5292,6 +5292,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const noteHit=journalNoteHit(r,v.query,r&&v.query?journalSearchFields(r,products,currentSpecs,columns):[]);
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db})}</table>
       ${returnProgress(r,returns.get(r?.id),product?.unit)}
+      ${r?.reversed_on&&r.reason?`<div class="dayNoteHit">${esc(r.reversed_on)} · 취소 사유 · ${esc(r.reason)}</div>`:""}
       ${r?.movementLine?`<div class="dayNoteHit">${r.kind==="sale"?"출고":"회수"} · 물류행 ${esc(r.movementLine)}</div>`:""}
       ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
