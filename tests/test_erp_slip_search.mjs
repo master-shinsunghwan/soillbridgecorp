@@ -4477,6 +4477,16 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
   console.log("PASS proof marking filters never infer evidence from memo or another order line");
 }
 {
+  const rows=[{id:1,slip_priority:"important",balju_line:"A"},{id:2,slip_priority:"very_important",no_proof:true},
+    {id:3,slip_priority:"normal"},{id:4,slip_priority:null}];
+  const ids=q=>rows.filter(journalLineMatcher(q,new Map(),new Map(),()=>["중요도:중요"])).map(r=>r.id);
+  assert.deepEqual(ids("중요도:중요"),[1]);
+  assert.deepEqual(ids("중요도：매우중요 증빙:없음"),[2]);
+  assert.deepEqual(ids("중요도:보통"),[3,4]);
+  for(const q of ["중요도:","중요도:상","중요도:중요 중요도:보통","중요도:매우중요 주문행:A"])assert.deepEqual(ids(q),[]);
+  console.log("PASS exact ledger priority distinguishes important from very important on a single line");
+}
+{
   const displayLines=[{id:"A",sku_id:"1",balju_order:"SO-1",balju_line:501,memo:"서울 배송"},
     {id:"B",sku_id:"2",balju_order:"SO-2",balju_line:502,memo:"부산 배송"}];
   const products=new Map([["1",{code:"PAN"}],["2",{code:"LID"}]]);

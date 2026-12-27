@@ -5825,8 +5825,9 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       moreConflictHistory(item,matches,snapshot,api);
     });
     const tooEarly=date.value&&date.value<opening;
-    submit.disabled=closed>0||conflicts>0||!!tooEarly;
+    submit.disabled=!date.validity.valid||closed>0||conflicts>0||!!tooEarly;
     status.textContent=[
+      !date.validity.valid?(date.validity.rangeOverflow?"복사 일자는 오늘까지 선택할 수 있습니다.":"올바른 복사 일자를 입력하세요."):"",
       closed?"복사 일자가 정산 마감 기간에 해당하는 전표가 "+closed+"건 있습니다. 거래일과 선택 내역을 확인하세요.":"",
       tooEarly?"선택한 입출금 장부의 기초잔액 기준일("+opening+")부터 복사할 수 있습니다.":"",
       conflicts?"선택한 "+conflicts+"건이 복사 일자의 연결 전표와 거래처·품목·수량·단가·세액이 같습니다. 해당 행의 이력을 확인하세요.":""
@@ -9354,6 +9355,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};refreshSelection();};
     $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
     $("finSearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
+    $("finSearch").title+=" · 중요도:보통, 중요도:중요, 중요도:매우중요";
     if(!isCash()){
       $("finSearch").placeholder+=" · 거래처구분:매출처 · 현재미결:있음";
       $("finSearch").title+=" · 출고·회수 물류행:SB-TEST-001";
@@ -11262,11 +11264,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(referenceLast)html+=reference;
       html+=slipNoteInput;
-      if(direct)html+='<label>자료중요도<select name="slipPriority">'+
+      // Start individual copies at normal priority and use the destination's proof default.
+      if(direct||(copying&&!favorite&&!statementCopy))html+='<label>자료중요도<select name="slipPriority">'+
         '<option value="normal">보통</option><option value="important">중요</option>'+
-        '<option value="very_important">매우중요</option></select></label>';
-      // A manual copy starts with the destination account's default, never the source flag.
-      if(direct||(copying&&!favorite&&!statementCopy))html+=
+        '<option value="very_important">매우중요</option></select></label>'+
         '<div class="proofChoice"><label class="priceCheck"><input type="checkbox" name="noProof" aria-describedby="proofHint">증빙없음</label>'+
         '<small id="proofHint" aria-live="polite"></small></div>';
       if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label></div>';
