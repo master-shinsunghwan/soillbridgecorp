@@ -1580,7 +1580,7 @@ export function itemHistoryOrder(value){
 }
 
 export function slipHeaderOrder(title,order){
-  const choices=slipOrders.get(title);
+  const choices=slipOrders.get(title==="거래일자"?"날짜":title==="거래처명"?"장부명 · 코드":title);
   if(!choices)return null;
   const [asc,desc]=choices;
   return {next:order===asc?desc:asc,direction:order===asc?"ascending":order===desc?"descending":null};
@@ -1591,6 +1591,7 @@ export function slipColumns(mode,showNotes){
   const notes=showNotes||mode==="item"?["참고사항 · 내부용"]:[];
   const detail=["계정과목","품목코드 · 품목명"];
   const prices=["수량","단가"];
+  if(mode==="productHistory")return ["거래일자","거래처명","구분",...prices,"참고사항 · 내부용",...detail,"적요","금액"];
   return mode==="item"?[...head,...prices,...notes,...detail,"적요"]:
     [...head,...notes,...detail,...(mode==="trade"?[]:prices),"적요","금액"];
 }
@@ -1958,7 +1959,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         (scopedMove?" · 선택한 거래처코드만 표시":"")+" · "+fields.order.selectedOptions[0].text;
     }else if(printScope)printScope.textContent=historyPrintScope(found,shown,q,fields.order.selectedOptions[0].text)+
       (aliasScope?" · "+aliasScope:"");
-    const titles=slipColumns(mode,shown.some(r=>r.item_note||r.slip_note));
+    const titles=slipColumns(productHistory?"productHistory":mode,shown.some(r=>r.item_note||r.slip_note));
     const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
     const header=t=>{
       const sort=slipHeaderOrder(t,q.order);
@@ -1980,7 +1981,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+
       shown.map((r,i)=>{
         const goods=!r.book_id&&!r.credit_source_id;
-        const cells={"날짜":r.effective_on,"장부명 · 코드":[r.party,r.party_code,r.book].filter(Boolean).join(" · "),
+        const cells={[productHistory?"거래일자":"날짜"]:r.effective_on,
+          [productHistory?"거래처명":"장부명 · 코드"]:[r.party,r.party_code,r.book].filter(Boolean).join(" · "),
           "구분":r.type,"계정과목":r.account,"참고사항 · 내부용":internalSlipNotes(r),"품목코드 · 품목명":r.code+" "+r.product,
           "수량":goods?fmt(r.quantity)+r.unit:"","단가":goods?fmt(r.price):"","적요":r.memo,"금액":fmt(r.amount)};
         const tag=voucherCategories(r).map(category=>

@@ -2911,6 +2911,15 @@ import {historyPrintScope,slipPrintConditions} from "../static/erp/desktop.js";
 }
 import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
 {
+  const cols=slipColumns("productHistory",false);
+  assert.deepEqual(cols,["거래일자","거래처명","구분","수량","단가","참고사항 · 내부용","계정과목","품목코드 · 품목명","적요","금액"]);
+  assert.deepEqual(slipColumns("productHistory",true),cols);
+  assert.deepEqual(cols.slice(0,6).map(t=>slipHeaderOrder(t,"").next),["first","party","type","quantityAsc","priceAsc","note"]);
+  assert.deepEqual(cols.slice(0,6).map(t=>slipHeaderOrder(t,slipHeaderOrder(t,"").next).next),
+    ["last","partyDesc","typeDesc","quantity","price","noteDesc"]);
+  console.log("PASS product F8 six leading columns preserve both sort directions without notes");
+}
+{
   for(const key of ["first","last","party","partyDesc","type","typeDesc","price","priceAsc","quantity","quantityAsc","note","noteDesc"])
     assert.equal(itemHistoryOrder(key),key);
   for(const bad of [null,"unknown","__proto__","price ",["price"],{order:"note"}])
