@@ -1436,8 +1436,9 @@ export function returnLookup(query){
       stockSource=value;
       continue;
     }
-    if(/^잔여(공급가|세액|합계)[:：]/.test(token)){
-      if(!/^잔여(공급가|세액|합계)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/.test(token))return ()=>false;
+    const amountKey=/^(?:원단가|(?:원|잔여)(?:공급가|세액|합계))[:：]/.exec(token);
+    if(amountKey){
+      if(!/^(\d+|\d{1,3}(?:,\d{3})+)원?$/.test(token.slice(amountKey[0].length)))return ()=>false;
       terms.push(token.replace(/원$/,""));
       continue;
     }
@@ -1448,7 +1449,7 @@ export function returnLookup(query){
     if(warehouse&&warehouse!==value)return ()=>false;
     warehouse=value;
   }
-  const match=sourceLineLookup(terms.join(" "),/^(원수량|확정|초안|잔여|가능|잔여공급가|잔여세액|잔여합계)[:：](\d+|\d{1,3}(?:,\d{3})+)$/,row=>row.quantities);
+  const match=sourceLineLookup(terms.join(" "),/^(원수량|확정|초안|잔여|가능|원단가|원공급가|원세액|원합계|잔여공급가|잔여세액|잔여합계)[:：](\d+|\d{1,3}(?:,\d{3})+)$/,row=>row.quantities);
   return row=>(!stockSource||row.stockSource===stockSource)&&(!warehouse||row.warehouse===warehouse)&&match(row);
 }
 
@@ -10886,6 +10887,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const left=returnRoom(e);
       const pending=returned.get(e.id)?.pending||0;
       const quantities={원수량:e.quantity,확정:e.quantity-left-pending,초안:pending,
+        원단가:e.price,원공급가:e.gross-e.tax,원세액:e.tax,원합계:e.gross,
         잔여:left,가능:e.movement_id?Math.min(left,recovery().available(e.movement_id)):left};
       // The original line balance excludes pending returns, not payments or recovery limits.
       if(balance)Object.assign(quantities,{잔여공급가:balance.supply,잔여세액:balance.tax,잔여합계:balance.total});
@@ -10962,7 +10964,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       (request.op==="pickOriginal"&&canMove()?"원전표 구분은 재고처리:장부만, 재고처리:창고, 재고처리:연동으로 검색하세요. ":"")+
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
-      (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
+      (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원전표 행별 금액(원단가:1000 원공급가:6000 원세액:600 원합계:6600)·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
       (request.op==="pickOriginal"?(canMove()?' 원전표 창고를 정확히 찾으려면 창고:본창고 또는 창고:"제2 창고"를 입력하세요.':"")+" 취소된 반품도 전표번호로 찾을 수 있습니다. 반품 수량 검색 예시　원수량:6 확정:1 초안:1 잔여:4 가능:2 (취소 제외, 가능 수량은 회수분 반영) 원전표 행별 잔여 금액 예시　잔여공급가:4000 잔여세액:400 잔여합계:4400 (결제와 무관)":
         " 금액 검색 예시　합계:12000 미결:9000 초안:1000 가능:8000")+'</small>'+
       '<label>검색순서<select name="originalOrder">'+opts(originalOrders,"default")+'</select></label>'+

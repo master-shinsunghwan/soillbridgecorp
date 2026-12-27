@@ -3066,6 +3066,11 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
   const entry={balju_order:"SO-01",balju_line:"ROW-10"};
   const row={entry,search:["팬 SO-01 ROW-10"],amounts:{가능:8000n},quantities:{가능:3}};
   const credit={...row,quantities:{가능:3,잔여공급가:4000n,잔여세액:399,잔여합계:4399n}};
+  const partial={...credit,quantities:{...credit.quantities,원단가:1000,원공급가:6000,원세액:599,원합계:6599}};
+  assert.ok(returnLookup("주문행:ROW-10 원단가:1,000원 원공급가:6000 원세액：599 원합계:6599 잔여세액:399")(partial));
+  for(const q of ["원단가:100","원공급가:6,00","원세액:399","원합계:4399","원합계::6599","원단가:","원단가:1000 주문행:ROW-1"])
+    assert.ok(!returnLookup(q)(partial));
+  console.log("PASS return lookup separates original line prices and amounts from return balances");
   assert.ok(returnLookup("주문행:ROW-10 가능:3 잔여공급가:4,000원 잔여세액：399 잔여합계:4399")(credit));
   for(const q of ["주문행:ROW-1 잔여합계:4399","잔여합계:439","잔여세액:400","잔여공급가:40,00","잔여합계:"])
     assert.ok(!returnLookup(q)(credit));
