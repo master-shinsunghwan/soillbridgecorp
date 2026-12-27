@@ -4470,7 +4470,7 @@ export function slipQuantities(lines,products){
     text:Array.from(units,([unit,qty])=>fmt(qty)+unit).join(" · ")};
 }
 
-export function slipLineTable(r,product,voucher=null,products=null,{cashBook=false}={}){
+export function slipLineTable(r,product,voucher=null,products=null,{cashBook=false,detailDb=null}={}){
   const item=r&&!r.book_id&&!r.credit_source_id;
   const lines=voucher?.lines||(item?[r]:[]);
   const tax=voucher?.tax??BigInt(r?.tax||0);
@@ -4486,10 +4486,15 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
     <th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>품목 적요</th></tr></thead>`+
     (item?`<tbody>${lines.map(e=>{
       const p=voucher?products.get(e.sku_id):product;
+      const warehouse=e.manual_stock_id&&detailDb?.permissions?.includes("erp_view")&&
+        detailDb.stock?.find(s=>s.id===e.manual_stock_id)?.warehouse;
+      const extra=detailDb?[
+        warehouse&&"창고 · "+warehouse,e.item_note&&"품목 비고 · 내부용 · "+e.item_note
+      ].filter(Boolean).map(value=>`<small data-slip-row-detail data-internal-note>${esc(value)}</small>`).join(""):"";
         return `<tr${voucher?' data-line-id="'+esc(e.id)+'" tabindex="0" aria-selected="'+(e.id===r.id)+'"':""}${voucher&&e.id===r.id?' class="voucherCurrent"':""}><td>${esc(p?.code)}</td><td>${esc(p?.name||"미지정")}</td>
         ${unit?`<td data-line-unit>${esc(p?.unit)}</td>`:""}
         <td class="num">${fmt(e.quantity)}</td><td class="num">${fmt(e.price)}</td>
-        <td class="num">${fmt(BigInt(e.gross)-BigInt(e.tax||0))}</td><td class="num">${fmt(e.tax)}</td><td>${esc(e.memo)}</td></tr>`;
+        <td class="num">${fmt(BigInt(e.gross)-BigInt(e.tax||0))}</td><td class="num">${fmt(e.tax)}</td><td>${esc(e.memo)}${extra}</td></tr>`;
     }).join("")}</tbody>
       <tfoot data-line-total><tr><td></td><td>소계</td>${unit?"<td data-line-unit></td>":""}
       <td class="num">${mixed||subtotal(quantity)}</td><td></td><td class="num">${subtotal(amount)}</td>
@@ -5010,7 +5015,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       selectedReturn(db.finance.entries,r,voucher);
     const sign=r?.factor===-1?-1n:1n;
     const noteHit=journalNoteHit(r,v.query,r&&v.query?journalSearchFields(r,products,currentSpecs,columns):[]);
-    $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products)}</table>
+    $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db})}</table>
       ${returnProgress(r,returns.get(r?.id),product?.unit)}
       ${r?.movementLine?`<div class="dayNoteHit">${r.kind==="sale"?"출고":"회수"} · 물류행 ${esc(r.movementLine)}</div>`:""}
       ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}

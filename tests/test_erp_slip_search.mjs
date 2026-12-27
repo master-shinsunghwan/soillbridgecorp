@@ -1171,6 +1171,18 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOption
   const line={quantity:3,gross:3300,tax:300,price:1000,memo:"<내부>"};
   const item={name:"팬",code:"P",unit:"개&세트"};
   const table=slipLineTable(line,item);
+  const stored={...line,manual_stock_id:"s",item_note:"<검수>"};
+  const detailDb={permissions:["erp_view"],stock:[{id:"s",warehouse:"본&창고"}]};
+  const details=slipLineTable(stored,item,null,null,{detailDb});
+  assert.match(details,/창고 · 본&amp;창고/);
+  assert.match(details,/품목 비고 · 내부용 · &lt;검수&gt;/);
+  assert.doesNotMatch(slipLineTable(stored,item),/검수|창고/);
+  const first={...stored,id:"first",sku_id:"a"},second={...line,id:"second",sku_id:"b"};
+  const mixed=slipLineTable(second,item,{lines:[first,second],gross:6600n,tax:600n},
+    new Map([["a",item],["b",item]]),{detailDb});
+  assert.match(mixed,/data-line-id="first"[^]*본&amp;창고[^]*검수[^]*data-line-id="second"/);
+  assert.doesNotMatch(mixed.split('data-line-id="second"')[1],/검수|창고/);
+  assert.doesNotMatch(slipLineTable(stored,item,null,null,{detailDb:{...detailDb,permissions:[]}}),/창고/);
   assert.match(table,/품목명<\/th><th data-line-unit>단위/);
   assert.match(table,/개&amp;세트/);
   assert.match(table,/&lt;내부&gt;/);
