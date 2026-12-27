@@ -4065,11 +4065,14 @@ export function dayComparison(finance,day){
   return {prior,trades:[...amounts.values()],balances:[ar,ap],books:[...books.values(),cash],bookGroups};
 }
 
-export function dayMessage(report,day,{trades,books,balances,compact}){
+export function dayMessage(report,day,{trades,books,balances,compact,splitBooks}){
   const rows=[];
   if(trades)for(const [label,a,b] of report.trades)rows.push([label.slice(0,2),a,b]);
   // The ledger does not classify a book as a bank account based on its name.
-  if(books)rows.push(report.books[report.books.length-1]);
+  if(books){
+    if(splitBooks&&report.bookGroups?.length)rows.push(...report.bookGroups);
+    else rows.push(report.books[report.books.length-1]);
+  }
   if(balances)for(const [label,a,b] of report.balances)rows.push([label.replace(/잔액$/,""),a,b]);
   if(!rows.length)return "";
   const amount=n=>{
@@ -4182,6 +4185,7 @@ function dayReport(db,v){
       <summary>결산 문구 미리보기</summary>
       <div><label><input type="checkbox" name="trades" checked>매입매출</label>
         <label><input type="checkbox" name="books" checked>장부 합계</label>
+        <label><input type="checkbox" name="splitBooks">현금·예금·미분류로 나눠 표시</label>
         <label><input type="checkbox" name="balances" checked>미수·미지급</label>
         <label><input type="checkbox" name="compact">만 단위 반올림</label></div>
       <textarea aria-label="결산 문구" readonly rows="8"></textarea>
@@ -4194,6 +4198,7 @@ function dayReport(db,v){
   let current=null;
   function updateMessage(){
     const options=Object.fromEntries([...preview.querySelectorAll("input")].map(el=>[el.name,el.checked]));
+    preview.querySelector("[name=splitBooks]").disabled=!options.books||!current?.bookGroups.length;
     message.value=current?dayMessage(current,day.value,options):"";
     select.disabled=!message.value;
     hint.textContent=!current?"보고 기준일을 확인하세요.":!message.value?"항목을 선택하세요.":

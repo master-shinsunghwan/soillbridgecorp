@@ -4089,6 +4089,14 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   const daily=dayComparison({entries,books:classified,activity},"2024-03-01");
   assert.deepEqual(daily.bookGroups,[["현금합계",5000n,5000n],["예금합계",0n,3500n]]);
   assert.deepEqual(daily.books,r.books);
+  const split={books:true,splitBooks:true};
+  assert.equal(dayMessage(daily,"2024-03-01",split),"03-01결산\n현금합계 5,000\n예금합계 3,500　증감 3,500");
+  assert.equal(dayMessage(r,"2024-03-01",split),"03-01결산\n미분류 8,500　증감 3,500");
+  assert.equal(dayMessage(daily,"2024-03-01",{splitBooks:true}),"");
+  const grouped={bookGroups:[["현금합계",0n,-15000n],["예금합계",10000n,10000n],["미분류",0n,10001n]]};
+  assert.equal(dayMessage(grouped,"2024-03-01",{...split,compact:true}),
+    "03-01결산\n현금합계 -2만　증감 -2만\n예금합계 10,000\n미분류 1만　증감 1만");
+  console.log("PASS optional daily book breakdown keeps unclassified balances without repeating totals");
   assert.equal(r.prior,"2024-02-29");
   assert.deepEqual(r.trades.map(line=>line.slice(1)),[[1005n,-1005n],[0n,0n],[0n,0n],[0n,500n]]);
   assert.deepEqual(r.balances.map(line=>line.slice(1)),[[1005n,0n],[0n,-500n]]);
