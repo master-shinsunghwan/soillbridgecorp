@@ -4468,6 +4468,15 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
   console.log("PASS daybook matches exact logistics lines independently of Balju order lines");
 }
 {
+  const rows=[{id:"A",no_proof:true,balju_line:"L1"},{id:"B",no_proof:false,balju_line:"L2"},{id:"C"}];
+  const ids=q=>rows.filter(journalLineMatcher(q,new Map(),new Map(),()=>["증빙:없음 증빙:미표시"])).map(r=>r.id);
+  assert.deepEqual(ids("증빙:없음"),["A"]);
+  assert.deepEqual(ids("증빙：미표시"),["B","C"]);
+  assert.deepEqual(ids("증빙:미표시 주문행:L2"),["B"]);
+  for(const q of ["증빙:","증빙:있음","증빙:없음 증빙:미표시","증빙:없음 주문행:L2"])assert.deepEqual(ids(q),[]);
+  console.log("PASS proof marking filters never infer evidence from memo or another order line");
+}
+{
   const displayLines=[{id:"A",sku_id:"1",balju_order:"SO-1",balju_line:501,memo:"서울 배송"},
     {id:"B",sku_id:"2",balju_order:"SO-2",balju_line:502,memo:"부산 배송"}];
   const products=new Map([["1",{code:"PAN"}],["2",{code:"LID"}]]);

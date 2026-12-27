@@ -1053,11 +1053,18 @@ export function ledgerReferenceIndex(rows,query){
 }
 
 const identityToken=/^(주문번호|주문행|거래처코드|전표번호|전표행|전표행번호|통장거래번호)[:：](.*)$/;
+const proofToken=/^증빙[:：](.*)$/;
 export function ledgerLineLookup(query){return originalLookup(query,undefined,undefined,true);}
 
 export function originalLookup(query,pattern,values,withBank=false){
   const terms=[],limits=[],identities=[];
   for(const token of query.trim().split(/\s+/)){
+    const proof=withBank&&proofToken.exec(token);
+    if(proof){
+      if(!["없음","미표시"].includes(proof[1]))return ()=>false;
+      identities.push(r=>(r.no_proof===true)===(proof[1]==="없음"));
+      continue;
+    }
     const exact=identityToken.exec(token);
     if(exact&&(withBank||exact[1]!=="통장거래번호")){
       const [,key,value]=exact;
@@ -1094,7 +1101,7 @@ export function journalMovementLine(row,moves){
   return m.line_ref;
 }
 const movementToken=/^물류행[:：](.*)$/;
-const exactDayToken=t=>identityToken.test(t)||movementToken.test(t);
+const exactDayToken=t=>identityToken.test(t)||movementToken.test(t)||proofToken.test(t);
 
 export function movementLineLookup(query){
   const lines=[],terms=[];
@@ -5083,6 +5090,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayTo").onchange=e=>{v.to=e.target.value;v.period="2";navigate("journal");};
   $("dayMode").onclick=()=>switchJournalView(!v.split);
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
+  $("daySearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
   $("daySearch").title+=" · 출고·회수 물류행:SB-TEST-001";
   bindSearchInput($("daySearch"),e=>{v.query=e.target.value;display(true);});
   $("daySearch").setAttribute("aria-controls","dayList");
