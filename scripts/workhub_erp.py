@@ -684,8 +684,12 @@ def handle(handler, user, post=False):
         handler.send_json({"error": str(exc)}, 409)
     except (ValueError, TypeError, RecursionError):
         handler.send_json({"error": "입력값을 확인하세요."}, 400)
-    except psycopg.IntegrityError:
-        handler.send_json({"error": "코드·주문행·장부명·전표번호가 중복되거나 참조가 유효하지 않습니다."}, 409)
+    except psycopg.IntegrityError as exc:
+        if exc.diag.constraint_name == "ledger_document_number":
+            handler.send_json({"error": "이미 사용 중인 전표번호입니다. 품목별 번호도 포함해 기존 거래와 초안을 먼저 확인하세요.",
+                               "referenceConflict": True}, 409)
+        else:
+            handler.send_json({"error": "코드·주문행·장부명·전표번호가 중복되거나 참조가 유효하지 않습니다."}, 409)
     except psycopg.Error as exc:
         handler.log_error("ERP %s", type(exc).__name__)
         handler.send_json({"error": "ERP 연결이 지연됩니다. 처리 내역을 확인하고 다시 시도하세요."}, 503)

@@ -13867,7 +13867,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
-    let followEntry=null,failedLine=null;
+    let followEntry=null,failedLine=null,duplicateReference=false;
     if(repeat)repeat.disabled=true;
     if(data.extraItems)$("moneyFields").inert=true;
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
@@ -13942,12 +13942,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }catch(err){
       $("moneyError").textContent=err.message;
+      duplicateReference=err.referenceConflict===true&&!!data.reference;
       const line=data.extraItems&&/^(\d+)번째 품목 · /.exec(err.message);
       if(line&&Number(line[1])>=1&&Number(line[1])<=data.extraItems.length+1)
         failedLine={index:Number(line[1])-1,message:err.message};
       // Disabling Save can drop keyboard focus outside the open draft.
       // Keep shortcuts available without making Enter retry a failed request.
-      if(data.op==="draft"&&!failedLine&&dialog.open&&document.activeElement===document.body){
+      if(data.op==="draft"&&!failedLine&&!duplicateReference&&dialog.open&&document.activeElement===document.body){
         const draftError=$("moneyError");
         draftError.tabIndex=-1;
         draftError.focus();
@@ -13959,6 +13960,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(repeat)repeat.disabled=!!data.extraItems&&!data.oneVoucher;
       writing=$("moneyClose").disabled=false;
       $("moneySubmit").disabled=$("moneySubmit").hidden;
+    }
+    if(duplicateReference&&dialog.open&&form.elements.reference?.matches(":enabled")){
+      form.elements.reference.focus();
     }
     if(failedLine&&batch&&dialog.open){
       batch.edit(failedLine.index);
