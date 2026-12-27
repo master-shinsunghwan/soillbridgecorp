@@ -4895,7 +4895,8 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
     hint.textContent="현재 선택 "+r.voucher_line+"번"+(product?.code?" · "+product.code:"")+" · Enter로 이 행 선택";
     for(const row of root.querySelectorAll("tr[data-line-id]")){
       if(row.dataset.lineId!==r.id){
-        row.onfocus=()=>row.cells[1].append(hint);
+        // Keep narrow rows still between pointer down and click.
+        row.onfocus=()=>{if(row.matches(":focus-visible"))row.cells[1].append(hint);};
         row.onblur=()=>hint.remove();
       }
       row.onclick=()=>onSelect(row.dataset.lineId);
@@ -5495,9 +5496,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(register)$("dayItems").querySelector("[data-private-slip]").onclick=register;
     if(copyCurrent)$("dayCopyCurrent").onclick=()=>startTrade("copySlip",r.id);
     const openLedgerRow=(tab,id,factor)=>{
-      // A manually selected allocation may differ from the amount search hit.
-      if(r.settlement_group&&currentList?.displayLines)
-        v.returnAllocation={id:r.id,factor:r.factor,query:v.query};
+      // An explicitly selected item or allocation can differ from the search hit.
+      if(currentList?.displayLines)
+        v.returnJournalLine={id:r.id,factor:r.factor,query:v.query};
       navigate(tab,"entry",id,factor);
       const active=$("finList")?.querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected");
       active?.focus({preventScroll:true});
@@ -5575,10 +5576,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     syncChecks();
     const exact=searchChanged===true?ledgerReferenceIndex(listRows,q):-1;
     const index=exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,v.id,v.factor)));
-    const back=v.returnAllocation;
-    delete v.returnAllocation;
+    const back=v.returnJournalLine;
+    delete v.returnJournalLine;
     const restore=back&&!searchChanged&&back.query===v.query&&back.id===v.id&&back.factor===v.factor&&
-      listRows[index]?.settlement_group&&rowContains(listRows[index],back.id,back.factor);
+      listRows[index]?.displayLines&&rowContains(listRows[index],back.id,back.factor);
     choose(index,restore?back.id:null);
     list.scrollTop=v.scroll;
     if(exact>=0)alignLedgerSelection(list);
