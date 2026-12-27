@@ -1364,7 +1364,16 @@ import {returnReversalLimits,lastReturnActivity} from "../static/erp/ledger.js";
     {...receipt,state:"draft",trade_date:"2026-12-07"},{...receipt,target_id:"Z",trade_date:"2026-12-08"}]),"2026-12-06");
 }
 import {returnExclusions} from "../static/erp/ledger.js";
-import {quickSettlementReview} from "../static/erp/ledger.js";
+import {quickSettlementReview,settlementAvailabilityChange} from "../static/erp/ledger.js";
+{
+  const line={id:"S",state:"posted",kind:"sale",free:1100n};
+  const buy={...line,kind:"purchase",free:750n};
+  assert.equal(settlementAvailabilityChange(line,{...line,free:750n}),"수금 가능 금액 변경 · 1,100원 → 750원");
+  assert.equal(settlementAvailabilityChange(buy,{...buy,free:1100n}),"지급 가능 금액 변경 · 750원 → 1,100원");
+  for(const next of [undefined,line,buy,{...line,free:0n},{...line,id:"X",free:200n},{...line,reversal_id:"R",free:200n}])
+    assert.equal(settlementAvailabilityChange(line,next),"");
+  console.log("PASS settlement reselect compares availability only for the same open original");
+}
 import {journalReturnDateChoice} from "../static/erp/ledger.js";
 import {repeatedTradeReview} from "../static/erp/ledger.js";
 import {repeatedCashWarning} from "../static/erp/ledger.js";

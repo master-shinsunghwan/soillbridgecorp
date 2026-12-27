@@ -1319,6 +1319,13 @@ export function settlementLookup(query){
   return row=>movement.match(row.movementLine)&&match(row);
 }
 
+export function settlementAvailabilityChange(previous,current){
+  if(!sameVoucherSource(previous,current)||previous.free==null||current.free==null||
+     previous.free===current.free||current.free<=0n)return "";
+  const label=previous.kind==="sale"?"수금":previous.kind==="purchase"?"지급":"";
+  return label?label+" 가능 금액 변경 · "+money(previous.free)+"원 → "+money(current.free)+"원":"";
+}
+
 export function quickSettlementReview(entries,kind,day,scope,previousId){
   const side=kind==="payment"?"purchase":kind==="receipt"?"sale":null;
   const rows=[];
@@ -9701,6 +9708,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         "배정 가능 "+options.length+"건 · 미확정 결제와 반품 초안 금액을 제외했습니다. 실제 이체는 없습니다.";
       if(!current&&previousReserved&&f.lookup.value===restore.query)
         info.textContent="기존 원전표는 초안에 잔액이 모두 배정되어 제외했습니다. "+info.textContent;
+      if(restore?.availabilityChange&&(current?current.id===restore.id:f.lookup.value===restore.query))
+        info.prepend(restore.availabilityChange+" · ");
       if(current){
         const basis=document.createElement("strong");
         basis.className="originalAmounts";
@@ -10902,7 +10911,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const reselect=selection&&connected?$("reselectOriginal"):null;
     if(reselect)reselect.onclick=async()=>{
       if(writing||reselect.disabled||!dialog.open)return;
-      let latest;
+      let latest,availabilityChange="";
       if(op==="credit"){
         // Recheck even when a previous refresh succeeded. Another operator can
         // reverse the voucher or reserve its remaining units during editing.
@@ -10923,6 +10932,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
              !Array.isArray(latest.finance.books)||!Array.isArray(latest.parties))
             throw Error();
           const {rows,reason}=quickSettlementReview(latest.finance.entries,selection.kind,quickDay,view.scope);
+          availabilityChange=settlementAvailabilityChange(r,rows.find(row=>row.id===selection.id));
           if(!latest.finance.books.length||!rows.length){
             $("moneyError").textContent="다시 선택할 수 있는 장부 또는 미결 전표가 없습니다. 입력 내용은 유지됩니다. "+reason;
             return;
@@ -10936,13 +10946,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           restoreFocus();
         }
       }
-      if(!confirm("저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?"))return;
+      if(!confirm((availabilityChange?availabilityChange+"\n":"")+"저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?")){
+        if(availabilityChange)$("moneyError").textContent=availabilityChange+" · 입력 내용은 유지됩니다. 원전표를 다시 선택하세요.";
+        return;
+      }
       dialog.close();
       // Restore search and sorting after confirmation, but never preselect a
       // replaced source line just because the refreshed database ID matches.
       if(latest)prepareLedger(latest,mode,view);
       const changed=latest&&!sameVoucherSource(r,entries.get(selection.id));
       const restore=changed||recoveryChanged?{...selection,id:"",sourceChanged:changed,recoveryChanged}:{...selection};
+      if(availabilityChange)restore.availabilityChange=availabilityChange;
       // A picker preference must not restrict other valid recoveries like a shipment shortcut does.
       if(op==="credit"&&restore.id&&form.elements.movement?.value)
         restore.preferredRecovery={original:restore.id,action:form.elements.movement.value};
