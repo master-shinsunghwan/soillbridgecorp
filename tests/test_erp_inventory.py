@@ -1445,6 +1445,21 @@ class Inventory(unittest.TestCase):
         b = next(b for b in self.ledger_state()["books"] if str(b["id"])==key)
         self.assertEqual(b["profile"]["note"],"가"*1000)
 
+    def test_daily_report_class(self):
+        key = self.book(12345)
+        data = dict(book=key, revision=0, bookNo=309, manager="", note="")
+        for invalid in ("bank", None, [], True):
+            with self.assertRaises(erp.Invalid):
+                self.write("book_profile", **data, reportClass=invalid)
+        for revision, value in enumerate(("cash", "deposit", "")):
+            data["revision"] = revision
+            if revision:
+                with self.assertRaises(erp.Invalid):
+                    self.write("book_profile", **dict(data, note="구버전"))
+            self.write("book_profile", **data, reportClass=value)
+            b = next(b for b in self.ledger_state()["books"] if str(b["id"]) == key)
+            self.assertEqual((b["profile"]["report_class"], b["balance"]), (value or None, "12345"))
+
     def test_cash_book_auto_category(self):
         key = self.book(12345)
         memo, budget = str(uuid4()), str(uuid4())

@@ -547,7 +547,8 @@ def book_profiles(db, skip=None):
     rows = db.execute("""SELECT DISTINCT ON (book)
         (payload->>'book')::uuid AS book, (payload->>'bookNo')::int AS book_no,
         (payload->>'revision')::int+1 AS revision, payload->>'manager' AS manager,
-        payload->>'note' AS note, NULLIF(payload->>'autoCategory','') AS auto_category, created_at AS modified
+        payload->>'note' AS note, NULLIF(payload->>'autoCategory','') AS auto_category,
+        NULLIF(payload->>'reportClass','') AS report_class, created_at AS modified
         FROM erp.action WHERE operation='book_profile' AND (%s::uuid IS NULL OR id<>%s)
         ORDER BY book, revision DESC""", (skip, skip)).fetchall()
     return {r["book"]: r for r in rows}
@@ -588,7 +589,13 @@ def validate_book_profile(db, uid, data):
         selected = categories.get(category)
         if not selected or selected["retired"] or selected["kind"] != "memo":
             raise Invalid("사용 중인 적요범주를 다시 선택하세요.")
-    if current and (category or None) == previous and (code, manager, note) == (current["book_no"], current["manager"], current["note"]):
+    report_class = data.get("reportClass", "")
+    if report_class not in ("", "cash", "deposit"):
+        raise Invalid("일일 보고 구분을 확인하세요.")
+    if current and current["report_class"] and "reportClass" not in data:
+        raise Invalid("일일 보고 구분을 확인할 수 있도록 새로고침 후 다시 수정하세요.")
+    if (current and (report_class or None) == current["report_class"] and (category or None) == previous
+            and (code, manager, note) == (current["book_no"], current["manager"], current["note"])):
         raise Invalid("변경한 내용이 없습니다.")
 
 

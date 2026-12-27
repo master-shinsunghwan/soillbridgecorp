@@ -4050,11 +4050,19 @@ export function dayComparison(finance,day){
       if(book)book[i]+=BigInt(a.cash);
     }
   }
-  for(const book of books.values()){
+  const groups=new Map([["cash",["현금합계",0n,0n]],["deposit",["예금합계",0n,0n]],["",["미분류",0n,0n]]]);
+  const classes=new Map(finance.books.map(b=>[b.id,b.profile?.report_class]));
+  const used=new Set();
+  for(const [id,book] of books){
+    const subtotal=groups.get(classes.get(id))||groups.get("");
+    used.add(subtotal);
+    subtotal[1]+=book[1];
+    subtotal[2]+=book[2];
     cash[1]+=book[1];
     cash[2]+=book[2];
   }
-  return {prior,trades:[...amounts.values()],balances:[ar,ap],books:[...books.values(),cash]};
+  const bookGroups=[...groups.values()].filter(row=>used.has(row));
+  return {prior,trades:[...amounts.values()],balances:[ar,ap],books:[...books.values(),cash],bookGroups};
 }
 
 export function dayMessage(report,day,{trades,books,balances,compact}){
@@ -4211,6 +4219,8 @@ function dayReport(db,v){
       ${group("매입매출 현황 · 세액 포함",report.trades)}
       <p>반입·반출은 매출·매입과 별도 집계하고 취소 금액은 취소일에 차감합니다.</p>
       ${group("현금 및 예금 잔액 · 입출금 장부별",report.books)}
+      ${group("장부 합계 내역 · 현재 일일 보고 구분",report.bookGroups)}
+      <p>입출금 장부의 장부 정보에서 현금·예금을 지정합니다. 미분류도 장부 합계에 포함됩니다.</p>
       <p>장부 개설일부터 기초잔액과 입출금을 합산합니다. 은행 조회 잔액과 차이가 있을 수 있습니다.</p>
       ${group("거래처 미수금 및 미지급 잔액",report.balances)}
       <p>해당 날짜까지의 미수금과 미지급금을 구분해 합산합니다.</p>`;

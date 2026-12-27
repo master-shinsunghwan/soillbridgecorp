@@ -4084,6 +4084,11 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   const activity=[row("a","2024-02-29",1005),row("a","2024-03-01",-1005,0,0,-1),row("b","2024-03-01",0,0,-1500),
     row("c","2024-02-29",0,3000),row("d","2024-03-01",0,-500),row("a","2024-03-02",1005)];
   const r=dayComparison({entries,books,activity},"2024-03-01");
+  assert.deepEqual(r.bookGroups,[["미분류",5000n,8500n]]);
+  const classified=books.map((b,i)=>({...b,profile:{report_class:i?"deposit":"cash"}}));
+  const daily=dayComparison({entries,books:classified,activity},"2024-03-01");
+  assert.deepEqual(daily.bookGroups,[["현금합계",5000n,5000n],["예금합계",0n,3500n]]);
+  assert.deepEqual(daily.books,r.books);
   assert.equal(r.prior,"2024-02-29");
   assert.deepEqual(r.trades.map(line=>line.slice(1)),[[1005n,-1005n],[0n,0n],[0n,0n],[0n,500n]]);
   assert.deepEqual(r.balances.map(line=>line.slice(1)),[[1005n,0n],[0n,-500n]]);

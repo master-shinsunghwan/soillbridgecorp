@@ -1005,6 +1005,7 @@ function cashBookInfo(db,scope,api,refresh,fromSlip=false){
     <p data-balance></p>
     <label>장부 번호<input name="bookNo" inputmode="numeric" min="1" max="99999999" step="1" type="number" required></label>
     <label>담당자<input name="manager" maxlength="40"></label>
+    <label>일일 보고 구분<select name="reportClass"><option value="">미분류</option><option value="cash">현금</option><option value="deposit">예금</option></select></label>
     <label class="bookMemo">참고사항<input name="note" maxlength="1000"></label>
     <small>장부 번호는 내부 관리용입니다. 계좌번호나 인증정보는 입력하지 마세요.</small>
     <small role="alert"></small></div>
@@ -1019,6 +1020,8 @@ function cashBookInfo(db,scope,api,refresh,fromSlip=false){
   let busy=false;
   function show(){
     const book=selected(),p=book?.profile;
+    f.reportClass.value=p?.report_class||"";
+    f.reportClass.disabled=!write||!book;
     if(categories.length||p?.auto_category)f.manager.closest("label").after(line);
     else line.remove();
     choice.replaceChildren(new Option("지정 안 함",""),...categories.map(c=>new Option(c.name,c.category)));
@@ -1057,6 +1060,7 @@ function cashBookInfo(db,scope,api,refresh,fromSlip=false){
     const data={op:"book_profile",actor:db.actor,request:requestKey(),book:b.id,revision:b.profile?.revision||0,
       bookNo:f.bookNo.valueAsNumber,manager:f.manager.value.trim(),note:f.note.value.trim()};
     if(f.note.tagName==="TEXTAREA")data.multiline=true;
+    if(f.reportClass.value||b.profile?.report_class)data.reportClass=f.reportClass.value;
     if(choice.value||b.profile?.auto_category)data.autoCategory=choice.value;
     busy=true;
     for(const el of f)el.disabled=true;
