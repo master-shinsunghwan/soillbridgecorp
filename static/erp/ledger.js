@@ -9696,13 +9696,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　"+listRows.length+"건";
   }
 
+  function ledgerSnapshot(row){
+    return {scope:view.scope,query:view.query,from:view.from,to:view.to,
+      drafts:view.drafts,itemView:view.itemView,filters:{...view.filters},
+      scroll:$("finList").scrollTop,id:row?.id,factor:row?.factor};
+  }
   function focusEntry(id,factor=1,{fromSearch=false}={}){
     const r=entries.get(id);
     if(!r)return;
+    const previous=fromSearch&&(view.scope||view.query||view.from||view.to||view.drafts||
+      Object.values(view.filters||{}).some(Boolean))?ledgerSnapshot(selected):null;
     const drafts=r.state==="draft";
     Object.assign(view,{id,drafts,factor:drafts?undefined:factor,scope:(isCash()?r.book_id:r.party_id)||"",query:"",from:"",to:"",scroll:0,filters:{}});
     start(db,mode,view);
     if(fromSearch&&selected?.id===id){
+      if(previous)offerLedgerReturn(previous);
       const detail=$("finDetail");
       const target=detail.querySelector("tr.voucherCurrent[data-line-id],select[data-allocation]");
       const focus=target?.getClientRects().length?target:detail;
@@ -9716,23 +9724,24 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   function visitEntry(r,target,selector){
     if(isCash())return navigate("ledger","entry",target.id,1);
-    const previous={scope:view.scope,query:view.query,from:view.from,to:view.to,
-      drafts:view.drafts,itemView:view.itemView,filters:{...view.filters},
-      scroll:$("finList").scrollTop,id:r.id,factor:r.factor};
+    const previous=ledgerSnapshot(r);
     focusEntry(target.id,1);
     if(selected?.id!==target.id)return;
+    offerLedgerReturn(previous,selector,voucherNumber(r));
+  }
+  function offerLedgerReturn(previous,selector,reference){
     const back=document.createElement("button");
     back.type="button";
     back.dataset.ledgerReturn="";
     back.textContent="이전 조회로";
-    back.title="검색 조건과 선택 행 복귀 · "+voucherNumber(r);
+    back.title="검색 조건과 선택 행 복귀"+(reference?" · "+reference:"");
     back.onclick=()=>{
       Object.assign(view,previous);
       start(db,mode,view);
       // An explicitly chosen allocation can differ from the first search hit.
       const pos=visibleLines.get(lineKey(previous.id,previous.factor));
       if(pos!=null)choose(pos,previous.id);
-      const link=$("finDetail").querySelector(selector);
+      const link=selector&&$("finDetail").querySelector(selector);
       (link||$("finSearch")).focus({preventScroll:true});
       (link||$("finSearch")).scrollIntoView({block:"nearest"});
     };
