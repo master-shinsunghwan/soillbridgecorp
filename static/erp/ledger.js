@@ -9730,17 +9730,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       close.removeAttribute("title");
     }
     const save=$("moneySubmit");
+    for(const date of form.querySelectorAll('input[type="date"]')){
+      if(!date.showPicker||date.disabled||date.readOnly)continue;
+      date.setAttribute("aria-keyshortcuts","F12");
+      if(!date.title.includes("F12 달력 열기"))date.title=[date.title,"F12 달력 열기"].filter(Boolean).join(" · ");
+    }
     if(!draft){
       save.removeAttribute("aria-keyshortcuts");
       save.removeAttribute("title");
       return;
     }
-    const date=form.elements.date;
     bindBookLookup(form.elements.book||form.elements.party,prompt,typed);
-    if(date.showPicker){
-      date.setAttribute("aria-keyshortcuts","F12");
-      date.title="F12 달력 열기";
-    }
     save.setAttribute("aria-keyshortcuts","Control+Enter Shift+Enter");
     save.title="Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
     const repeat=form.querySelector("[data-continue-entry]");
@@ -14017,6 +14017,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     e.preventDefault();
     const save=$("moneySubmit");
+    if(action==="calendar"){
+      if(writing||e.repeat||!form.contains(e.target)||e.target.disabled||e.target.readOnly)return;
+      try{e.target.showPicker();}catch{e.target.focus();}
+      return;
+    }
     if(!["draft","voucher_settlement"].includes(payload?.op)||writing||save.disabled||e.repeat)return;
     if(action==="pickBook"){
       book.focus();
@@ -14033,10 +14038,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return;
     }
     if(action==="focus")return save.focus();
-    if(action==="calendar"){
-      try{e.target.showPicker?.();}catch{e.target.focus();}
-      return;
-    }
     if(action==="continue"){
       const repeat=form.querySelector("[data-continue-entry]:enabled");
       if(!repeat||repeat.hasAttribute("data-repeat-voucher")&&!e.ctrlKey)return;
