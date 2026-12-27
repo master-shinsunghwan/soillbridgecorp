@@ -4957,6 +4957,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }
     const description=descriptionField();
     if(description)add("장부 설명 표시",()=>chooseBookDescription(description));
+    for(const source of $("dayItems").querySelectorAll("[data-slip-display] button[data-display]")){
+      add(source.textContent,()=>source.click()).dataset.detailDisplay=source.dataset.display;
+    }
     const buttons=area.querySelectorAll("#dayEntry button[data-kind]");
     if(buttons.length){
       const group=document.createElement("fieldset");
@@ -5077,6 +5080,31 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     };
     if(r&&history)$("dayHistory").onclick=()=>history(r.id);
     if($("dayItemHistory"))$("dayItemHistory").onclick=()=>openItemHistory(r);
+    for(const detail of $("dayItems").querySelectorAll("table tbody tr")){
+      if(!r)continue;
+      const id=detail.dataset.lineId||r.id;
+      const at=id===r.id?i:listRows.findIndex(entry=>rowContains(entry,id,r.factor));
+      // A filtered-out sibling cannot borrow the selected voucher's actions.
+      if(at<0)continue;
+      detail.tabIndex=0;
+      detail.setAttribute("aria-keyshortcuts","Shift+F10");
+      detail.title="전표 메뉴 · 오른쪽 클릭 또는 Shift+F10";
+      function openDetailMenu(point){
+        if(!detail.isConnected||!rowContains(listRows[at],id,r.factor))return;
+        if(id!==r.id)choose(at,id);
+        if(v.id===id&&v.factor===r.factor&&$("dayMenu"))openRowMenu($("dayMenu"),point);
+      }
+      detail.oncontextmenu=e=>{
+        if(e.defaultPrevented||e.shiftKey||e.ctrlKey||e.altKey||e.metaKey||!window.getSelection()?.isCollapsed)return;
+        e.preventDefault();
+        openDetailMenu(e);
+      };
+      detail.addEventListener("keydown",e=>{
+        if(!journalMenuKey(e))return;
+        e.preventDefault();
+        openDetailMenu();
+      });
+    }
     $("dayItems").onkeydown=e=>{
       if(e.key!=="F8"||!plainTradeKey(e)||e.target.closest("input,select,textarea,[contenteditable]"))return;
       const id=e.target.closest("tr[data-line-id]")?.dataset.lineId;
