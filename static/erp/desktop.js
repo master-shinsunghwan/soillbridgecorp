@@ -1586,6 +1586,17 @@ export function slipColumns(mode,showNotes){
     [...head,...notes,...detail,...(mode==="trade"?[]:prices),"적요","금액"];
 }
 
+export function emptyProductHistory(db,index,code){
+  const key=code?.trim().toLowerCase();
+  if(!key)return "";
+  const same=row=>row.code?.trim().toLowerCase()===key;
+  const stock=(db.stock||[]).filter(same);
+  if(!stock.length||index.some(same))return "";
+  const kit=stock.some(row=>db.componentRecipes?.[row.id]?.parts?.length);
+  return "["+stock[0].name+"]의 확정 거래내역이 없습니다."+
+    (kit?" 세트 출고는 구성품별 수불내역에서 확인하세요.":"");
+}
+
 export function printPriceHistory(rows,basis,scope){
   if(!basis||scope==="all")return rows;
   return rows.filter(r=>r.factor===1&&r.state==="posted"&&!r.reversal_id&&r.kind===basis.side&&r.trade_date&&
@@ -1925,7 +1936,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }
     if(!found.length){
       if(moves&&!stats.hidden)printScope.textContent+=" · 검색 전표 0건";
-      summary.textContent="조건에 맞는 확정 전표가 없습니다."+range+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
+      const empty=productHistory&&emptyProductHistory(db,index,q.code);
+      summary.textContent=(empty||"조건에 맞는 확정 전표가 없습니다.")+range+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
       print.disabled=stats.hidden;
       return;
     }

@@ -192,6 +192,17 @@ import {movementPreferences} from "../static/erp/stock.js";
   }
   console.log("PASS movement preferences keep only validated scope and row count");
 }
+import {emptyProductHistory} from "../static/erp/desktop.js";
+{
+  const db={stock:[{id:1,code:"A",name:"모음"},{id:2,code:"A",name:"모음"},{id:3,code:"AB",name:"단품"}],
+    componentRecipes:{2:{parts:[{qty:1}]},3:{parts:[]}}};
+  assert.match(emptyProductHistory(db,[{code:"AB"}]," a "),/모음.*구성품/);
+  assert.equal(emptyProductHistory(db,[],"AB"),"[단품]의 확정 거래내역이 없습니다.");
+  assert.equal(emptyProductHistory(db,[{code:"A"}],"A"),"");
+  assert.equal(emptyProductHistory(db,[],""),"");
+  assert.equal(emptyProductHistory(db,[],"Z"),"");
+  console.log("PASS empty product history distinguishes kits and filtered results");
+}
 import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows,productTypeMatch,productPrintPrices,printPriceHistory} from "../static/erp/desktop.js";
 {
   const row={id:"A",kind:"purchase",party_id:"P",sku_id:"item",factor:1,trade_date:"2026-12-01",state:"posted"};
