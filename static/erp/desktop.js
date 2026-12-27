@@ -2991,6 +2991,17 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   if(arrangeNow)form.querySelector("[data-arrange]")?.click();
 }
 
+export function journalDateCounts(source,ledger){
+  const counts=new Map();
+  for(const row of voucherListRows(source,ledger)){
+    const count=counts.get(row.effective_on)??{vouchers:0,lines:0};
+    count.vouchers++;
+    count.lines+=row.displayLines?.length??1;
+    counts.set(row.effective_on,count);
+  }
+  return counts;
+}
+
 export function adjacentTradeDates(dates,from,to){
   let previous="",next="";
   if(from&&to&&from>to)return {previous,next};
@@ -3019,11 +3030,10 @@ export function findJournalDate(v,source,apply,scope=""){
     </form>`;
   const form=modal.querySelector("form"),f=form.elements;
   f.start.value=v.from||"";f.end.value=v.to||"";
-  const counts=new Map();
-  for(const r of source)counts.set(r.effective_on,(counts.get(r.effective_on)||0)+1);
+  const counts=journalDateCounts(source,Boolean(scope));
   const status=scope&&v.drafts?"초안":"확정";
   modal.querySelector(".pickerList").innerHTML=[...counts].sort(([a],[b])=>b.localeCompare(a)).map(([date,count])=>
-    `<button type="button" data-date="${esc(date)}">${esc(date)}<span>${status} ${fmt(count)}건</span></button>`).join("")||status+" 거래가 없습니다.";
+    `<button type="button" data-date="${esc(date)}">${esc(date)}<span>${status} ${fmt(count.vouchers)}건${count.lines!==count.vouchers?" · 상세 "+fmt(count.lines)+"행":""}</span></button>`).join("")||status+" 거래가 없습니다.";
   const list=modal.querySelector(".pickerList");
   const days=Array.from(list.querySelectorAll("button[data-date]"));
   if(days.length){

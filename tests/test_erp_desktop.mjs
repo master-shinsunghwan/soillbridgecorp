@@ -1,4 +1,14 @@
-import {adjacentTradeDates} from "../static/erp/desktop.js";
+import {adjacentTradeDates,journalDateCounts} from "../static/erp/desktop.js";
+{
+  const day="2026-12-24";
+  const a={id:"A",kind:"purchase",state:"draft",party_id:"P",manual_group:"A",manual_count:2,
+    voucher_ref:"B",voucher_count:2,voucher_line:1,serial:1,sku_id:"X",trade_date:day,effective_on:day,gross:100};
+  const b={...a,id:"B",serial:2,voucher_line:2,sku_id:"Y"};
+  assert.deepEqual(journalDateCounts([b,a],true).get(day),{vouchers:1,lines:2});
+  assert.deepEqual(journalDateCounts([a,{...b,balju_line:"L"}],true).get(day),{vouchers:2,lines:2});
+  assert.deepEqual(journalDateCounts([a,{...b,effective_on:"2026-12-25"}],false).get(day),{vouchers:1,lines:1});
+  console.log("PASS date totals distinguish grouped vouchers from their detail lines");
+}
 {
   const dates=["2026-03-06","2026-02-27","2026-03-04","2026-03-07","2026-02-25"];
   assert.deepEqual(adjacentTradeDates(dates,"2026-03-01","2026-03-04"),{previous:"2026-02-27",next:"2026-03-06"});
