@@ -1409,6 +1409,10 @@ export function historyPrintScope(found,shown,query,orderLabel){
   const single=products.size===1&&found.every(r=>r.code);
   const title=single?[found[0].code,found[0].product].filter(Boolean).join(" "):
     products.size?fmt(products.size)+"개 품목"+(found.some(r=>!r.code)?" 외":""):"전표";
+  return "["+title+"] 거래내역 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력\n"+slipPrintConditions(query,orderLabel);
+}
+
+export function slipPrintConditions(query,orderLabel){
   const period=query.from||query.to?(query.from||"처음")+" ~ "+(query.to||"끝"):"전체 기간";
   const direction={in:"입고·입금",out:"출고·출금",credit:"이월 차감"}[query.direction]||"입출 전체";
   const filtered=["book","ref","memo","account","internalNote","category","categoryKind","amount","product"]
@@ -1421,7 +1425,7 @@ export function historyPrintScope(found,shown,query,orderLabel){
   if(query.currentSpec?.trim())scope.push("현재 규격 조건 적용");
   if(query.baljuOrder?.trim()||query.baljuLine?.trim())scope.push("발주모아 번호 조건 적용");
   if(includesLinkedReturns(query))scope.push("원전표 연결 반품 포함");
-  return "["+title+"] 거래내역 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력\n"+scope.join(" · ");
+  return scope.join(" · ");
 }
 
 function includesLinkedReturns(query){
@@ -1795,7 +1799,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
     if(aliasScope)summary.textContent+=" · "+aliasScope;
     const heading=slipPrintTitle(mode,shown,found);
-    const caption=heading?`<caption>${esc(heading)}</caption>`:"";
+    const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,fields.order.selectedOptions[0].text))}</small></caption>`:"";
     out.innerHTML=`<table data-slip-layout="${mode}">${caption}<thead><tr>`+
       titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+
       shown.map((r,i)=>{

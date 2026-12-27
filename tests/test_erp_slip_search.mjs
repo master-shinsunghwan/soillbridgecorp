@@ -2534,7 +2534,15 @@ import {originalNotes} from "../static/erp/ledger.js";
   assert.doesNotMatch(originalNotes({slip_note:"전표만"}),/품목 비고/);
   console.log("PASS original internal notes are escaped read-only text outside form submission");
 }
-import {historyPrintScope} from "../static/erp/desktop.js";
+import {historyPrintScope,slipPrintConditions} from "../static/erp/desktop.js";
+{
+  const scope=slipPrintConditions({to:"2026-12-24",direction:"in",baljuOrder:"SO-XYZ",baljuLine:"L-22",
+    includeReturns:true,ref:"REF-88",memo:"주소",internalNote:"담당자",amount:"188888"},"최근자료부터");
+  assert.match(scope,/처음 ~ 2026-12-24 · 입고·입금 · 최근자료부터/);
+  assert.match(scope,/발주모아 번호 조건 적용 · 원전표 연결 반품 포함/);
+  assert.doesNotMatch(scope,/SO-XYZ|L-22|REF-88|주소|담당자|188888/);
+  console.log("PASS voucher print conditions omit private search terms and order identifiers");
+}
 {
   const rows=[{code:"A",product:"팬"},{code:"B",product:"냄비"}];
   const query={from:"2026-12-01",direction:"out",internalNote:"사내원가",memo:"주소"};
