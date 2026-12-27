@@ -9642,6 +9642,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
   }
   let protectEntry=false,manualClose=false,checkTotal=null;
+  const dateResume=new WeakMap();
   function bindDraftControls(draft,protect=false,prompt=false,typed=false){
     batch=null;
     checkTotal=null;
@@ -12727,6 +12728,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(!plainEntryKey(e))return;
         e.preventDefault();
         if(writing||!f.date.reportValidity())return;
+        const resume=dateResume.get(f.date);
+        if(resume&&resume.form===form&&resume.getClientRects().length&&
+            !resume.matches(":disabled")&&!resume.readOnly){
+          focusSlipField(resume);
+          return;
+        }
         // On a new batch line the party is locked, but the item still needs selection.
         const pendingItem=pendingSlipItem(f.sku)?f.sku:null;
         const next=[f.book,f.party,f.movement,pendingItem,f.qty,f.price,f.tax,f.memo].find(field=>
@@ -13821,6 +13828,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
         // Recheck the date even when the user skipped straight to amounts.
         if(needsSlipDateReview(e.target.name,f)){
+          // Resume only the interrupted direct entry. Tab, clicks and a new
+          // dialog must keep the usual date-to-book navigation.
+          if(!payload.quickEntry&&payload.op==="draft"&&
+              ["sku","costType","qty","price","tax","movement"].includes(e.target.name)){
+            const date=f.date;
+            dateResume.set(date,e.target);
+            date.addEventListener("blur",()=>dateResume.delete(date),{once:true});
+          }
           f.date.focus();
           f.date.reportValidity();
           return;
