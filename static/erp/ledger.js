@@ -12424,23 +12424,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         adjust.hidden=!issue;
         if(issue)adjust.textContent="수량 기준 세액 "+money(issue.suggested)+"원 적용";
         const valid=!warning&&!issue;
-        if(recoveries.length){
-          const projected=form.querySelector("[data-recovery-remainder]");
-          const text=valid?recoveryRemainder(recoveries,form.elements.movement.value,r.quantity-(used?.quantity||0),qty.value):"";
-          projected.hidden=!text;
-          if(projected.textContent!==text)projected.textContent=text;
-        }
-        panel.dataset.state=valid?"ready":"invalid";
-        const impact=valid?returnImpact(initial,gross,number("tax"),false,
-          number("qty"),db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
-        $("gross").textContent=max?qty.validationMessage:impact?.total||issue?.message||warning;
-        panel.querySelector("small").textContent=impact?.detail||"";
-        const remainder=panel.querySelector("[data-return-remainder]");
-        remainder.textContent=valid?returnRemainderText(r,used,qty.value,tax.value):"";
-        remainder.hidden=!remainder.textContent;
-        const notice=$("returnSchedule");
-        notice.textContent=valid?returnScheduleText(r,returnPlans?.find(p=>p.entry_id===r.id),gross)||returnOutstandingPreview(r,gross):"";
-        notice.hidden=!notice.textContent;
         const extra=gross-BigInt(r.remaining);
         const field=form.elements.date;
         const recoveryDay=recoveries.find(m=>m.action_id===form.elements.movement?.value)?.moved_on;
@@ -12450,6 +12433,24 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const reason=creditDateLimit?"마지막 연결 거래·취소일":earliest>r.trade_date?"회수일":"원전표 거래일";
         const dateIssue=entryDateWarning(field.validity,field.max,"반품일")||
           (field.validity.rangeUnderflow?"반품일은 "+reason+" "+field.min+"부터 입력할 수 있습니다.":"");
+        const showImpact=valid&&!dateIssue;
+        if(recoveries.length){
+          const projected=form.querySelector("[data-recovery-remainder]");
+          const text=showImpact?recoveryRemainder(recoveries,form.elements.movement.value,r.quantity-(used?.quantity||0),qty.value):"";
+          projected.hidden=!text;
+          if(projected.textContent!==text)projected.textContent=text;
+        }
+        panel.dataset.state=showImpact?"ready":"invalid";
+        const impact=showImpact?returnImpact(initial,gross,number("tax"),false,
+          number("qty"),db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
+        $("gross").textContent=max?qty.validationMessage:impact?.total||issue?.message||warning||dateIssue;
+        panel.querySelector("small").textContent=impact?.detail||"";
+        const remainder=panel.querySelector("[data-return-remainder]");
+        remainder.textContent=showImpact?returnRemainderText(r,used,qty.value,tax.value):"";
+        remainder.hidden=!remainder.textContent;
+        const notice=$("returnSchedule");
+        notice.textContent=showImpact?returnScheduleText(r,returnPlans?.find(p=>p.entry_id===r.id),gross)||returnOutstandingPreview(r,gross):"";
+        notice.hidden=!notice.textContent;
         returnDate.hidden=!dateIssue;
         if(returnDate.textContent!==dateIssue)returnDate.textContent=dateIssue;
         refreshDateChoice();
