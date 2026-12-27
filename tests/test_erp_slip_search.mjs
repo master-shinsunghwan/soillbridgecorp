@@ -2466,7 +2466,19 @@ import {ledgerHistorySide} from "../static/erp/ledger.js";
   assert.equal(ledgerHistorySide({kind:"sale"}),undefined);
   console.log("PASS ledger item history uses the original trade side");
 }
-import {manualReturnTax} from "../static/erp/ledger.js";
+import {manualReturnTax,returnTaxHistory} from "../static/erp/ledger.js";
+{
+  const manual={quantity:1,tax:97};
+  const retained=returnTaxHistory(manual,"3","302",299);
+  assert.match(retained,/현재 입력 세액 302원 · 수량 기준 299원.*수기 세액 97원/);
+  assert.doesNotMatch(retained,/재계산/);
+  assert.match(returnTaxHistory(manual,"3","302",302),/302원으로 재계산/);
+  assert.match(returnTaxHistory(manual,"1","97",100),/직접 입력한 세액 적용 중/);
+  assert.match(returnTaxHistory(manual,"2","0",0),/0원으로 재계산/);
+  assert.equal(returnTaxHistory(manual,"3","302",""),"");
+  assert.equal(returnTaxHistory(null,"1","100",100),"");
+  console.log("PASS refreshed return tax distinguishes a retained entry from the new suggestion");
+}
 import {excessReturnLimit} from "../static/erp/ledger.js";
 {
   const item={quantity:5,tax:7},used={quantity:2,tax:3,pending:2};

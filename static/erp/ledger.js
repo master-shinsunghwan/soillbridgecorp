@@ -642,6 +642,16 @@ export function manualReturnTax(original,used,qty,tax){
   return {quantity:Number(qty),tax:Number(tax)};
 }
 
+export function returnTaxHistory(manual,quantity,entered,calculated){
+  if(!manual||calculated===""||!/^\d{1,12}$/.test(entered))return "";
+  if(manual.quantity===Number(quantity)&&manual.tax===Number(entered))
+    return "직접 입력한 세액 적용 중 · 수량 기준 "+money(calculated)+"원";
+  // Refresh preserves the input. A new balance may change only the suggested tax.
+  const status=Number(entered)===calculated?"수량 기준 세액 "+money(calculated)+"원으로 재계산":
+    "현재 입력 세액 "+money(entered)+"원 · 수량 기준 "+money(calculated)+"원";
+  return status+" · 이전 수량 "+money(manual.quantity)+" · 수기 세액 "+money(manual.tax)+"원";
+}
+
 export function excessReturnLimit(quantity,max){
   if(!/^\d{1,8}$/.test(quantity)||!/^\d{1,8}$/.test(max)||Number(max)<1||Number(quantity)<=Number(max))return "";
   return String(Number(max));
@@ -12583,14 +12593,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const valid=calculated!==""&&!excessReturnLimit(f.qty.value,f.qty.max);
         taxBasis.textContent=valid&&!returnWarning?returnTaxBasis(r,used,f.qty.value,f.tax.value):"";
         taxBasis.hidden=!taxBasis.textContent;
-        history.hidden=!!returnWarning||!manualTax||!valid;
+        history.textContent=valid&&!returnWarning?returnTaxHistory(manualTax,f.qty.value,f.tax.value,calculated):"";
+        history.hidden=!history.textContent;
         restore.hidden=true;
         if(history.hidden)return;
         const same=manualTax.quantity===Number(f.qty.value);
         restore.hidden=!same||Number(f.tax.value)===manualTax.tax;
         restore.textContent="직접 입력한 세액 "+money(manualTax.tax)+"원 복원";
-        history.textContent=same&&restore.hidden?"직접 입력한 세액 적용 중 · 수량 기준 "+money(calculated)+"원":
-          "수량 기준 세액 "+money(calculated)+"원으로 재계산 · 이전 수량 "+money(manualTax.quantity)+" · 수기 세액 "+money(manualTax.tax)+"원";
       }
       f.tax.oninput=()=>{
         manualTax=f.qty.validity.valid?manualReturnTax(r,used,f.qty.value,f.tax.value):null;
