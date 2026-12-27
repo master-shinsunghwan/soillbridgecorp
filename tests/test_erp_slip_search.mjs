@@ -69,7 +69,21 @@ import {cashBookPreview,cashReportHint} from "../static/erp/ledger.js";
   assert.equal(cashBookPreview(null,"receipt",100),"");
   assert.equal(cashBookPreview({balance:0},"income",100,"discard"),"");
 }
-import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview} from "../static/erp/ledger.js";
+import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview,returnPendingPreview} from "../static/erp/ledger.js";
+{
+  const row={kind:"sale",remaining:1700};
+  assert.equal(returnPendingPreview(row,1100n,0n),"");
+  assert.match(returnPendingPreview(row,1100n,400n),/추가 수금 가능 200원/);
+  assert.match(returnPendingPreview({...row,kind:"purchase"},1100n,600n),/추가 지급 가능 0원/);
+  assert.match(returnPendingPreview(row,1100n,800n),/200원 초과/);
+  assert.match(returnPendingPreview(row,2200n,800n),/800원 초과/);
+  assert.equal(returnPendingPreview(row,1100,1100n,0),"");
+  assert.equal(returnPendingPreview(row,1100,1500n,0),returnPendingPreview(row,1100,400n));
+  assert.equal(returnPendingPreview(row,2200,2500n,500),returnPendingPreview(row,2200,800n));
+  assert.equal(returnPendingPreview(row,2200,2500n,400),"");
+  assert.equal(returnPendingPreview({...row,reversal_id:"cancel"},1100n,400n),"");
+  console.log("PASS pending allocations affect post-return capacity without adding to paid credit");
+}
 {
   const source={kind:"sale",id:"s",reference:"A-2",voucher_ref:"A",party_id:"S",trade_date:"2026-12-26"};
   const row={kind:"sale_return",target_id:"s",party_id:"S"};

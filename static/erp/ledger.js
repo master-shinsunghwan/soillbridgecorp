@@ -498,6 +498,24 @@ export function returnOutstandingPreview(original,gross,credit=null){
   return "원전표 "+label+" "+money(balance)+"원 → 확정 후 예상 "+money(balance-reduction)+"원";
 }
 
+// Pending allocations reserve capacity but do not create a refundable payment.
+export function returnPendingPreview(original,gross,pending,currentCredit=null){
+  if(!original||original.reversal_id||!trades.includes(original.kind)||original.remaining==null||
+     original.remaining<0||!(gross>0)||!(pending>0))return "";
+  const remaining=BigInt(original.remaining);
+  const after=gross>=remaining?0n:remaining-BigInt(gross);
+  let reserved=BigInt(pending);
+  if(currentCredit!=null){
+    const reduction=BigInt(gross)-BigInt(currentCredit);
+    if(reduction!==remaining-after)return "";
+    reserved-=reduction;
+    if(reserved<=0n)return "";
+  }
+  if(reserved>after)return "기존 초안이 예상 미결액을 "+money(reserved-after)+"원 초과합니다. 확정 순서와 초안 금액을 확인하세요.";
+  return "기존 초안 "+money(reserved)+"원 제외 후 추가 "+(original.kind==="sale"?"수금":"지급")+
+    " 가능 "+money(after-reserved)+"원";
+}
+
 export function returnScheduleText(original,plan,gross,credit=null){
   if(!original||!plan?.amount||plan.entry_id!==original.id||original.reversal_id||
       !["sale","purchase"].includes(original.kind)||!(original.remaining>0)||!(gross>0))return "";
@@ -12296,8 +12314,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             (e.state==="draft"?"초안 ":"확정 ")+e.reference+" · "+money(e.gross)+"원 이력")).join(" ")+"</div>";
       }else if(impact){
         const original=entries.get(r.target_id),plan=db.finance.plans?.find(p=>p.entry_id===r.target_id);
-        const notice=op==="reverse"?returnReversalSchedule(original,plan,r,db.finance.entries):
+        let notice=op==="reverse"?returnReversalSchedule(original,plan,r,db.finance.entries):
           returnScheduleText(original,plan,r.gross,r.credit_amount||0)||returnOutstandingPreview(original,r.gross,r.credit_amount||0);
+        if(op==="post"&&r.state==="draft"&&notice){
+          const pending=returnPendingPreview(original,r.gross,pendingByTarget.get(r.target_id),r.credit_amount||0);
+          if(pending)notice+=" · "+pending;
+        }
         if(notice)html+='<p class="baljuWarning" data-return-schedule>'+esc(notice)+'</p>';
       }
       if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · "+
@@ -12547,6 +12569,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       syncSettlement();
     }
     let used,returnWarning="",returnPlans=db.finance.plans,refreshRecovery,stockData=db;
+    let returnPending=op==="credit"?pendingByTarget.get(r.id):null;
     const useOriginStock=form.querySelector("[data-use-origin-stock]");
     if(useOriginStock)useOriginStock.onclick=()=>{
       const field=form.elements.manualStock;
@@ -12719,7 +12742,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             returnPlans=fresh.finance.plans;
             used=returnAllocations(fresh.finance.entries).get(r.id);
             const rows=fresh.finance.entries;
-            const pending=returnDraftHint(r,rows,draftAllocations(rows).get(r.id));
+            returnPending=draftAllocations(rows).get(r.id);
+            const pending=returnDraftHint(r,rows,returnPending);
             if(pending){
               const hint=document.createElement("small");
               hint.className="priceNote";
@@ -13677,7 +13701,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         remainder.textContent=showImpact?returnRemainderText(r,used,qty.value,tax.value):"";
         remainder.hidden=!remainder.textContent;
         const notice=$("returnSchedule");
-        notice.textContent=showImpact?returnScheduleText(r,returnPlans?.find(p=>p.entry_id===r.id),gross)||returnOutstandingPreview(r,gross):"";
+        notice.textContent=showImpact&&!returnWarning?[
+          returnScheduleText(r,returnPlans?.find(p=>p.entry_id===r.id),gross)||returnOutstandingPreview(r,gross),
+          returnPendingPreview(r,gross,returnPending)
+        ].filter(Boolean).join(" · "):"";
         notice.hidden=!notice.textContent;
         $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
         if(valid&&extra>0n){
