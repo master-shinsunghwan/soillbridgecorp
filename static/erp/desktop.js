@@ -3745,7 +3745,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       selectedList.innerHTML=picks.size?renderRows([...picks.values()].map(p=>p.option),true):
         '<small class="skuNote">왼쪽에서 품목을 선택하세요.</small>';
     }
-    selectedButton.textContent=selectedOnly?"검색 결과":`선택목록 (${picks.size})`;
+    selectedButton.textContent=selectedOnly?"검색 결과 (F12)":`선택목록 (${picks.size})`;
     register.disabled=!picks.size;
     register.textContent=picks.size?`${picks.size}개 등록`:"등록";
     modal.querySelector(".pickerFields").hidden=selectedOnly;
@@ -4094,14 +4094,15 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   if(history)modal.onkeydown=e=>{
     const row=e.target.closest(".skuChoice");
     if(e.isComposing||e.keyCode===229)return;
+    if(bulk&&row&&e.key==="F12"&&plainTradeKey(e)){
+      e.preventDefault();
+      if(selectedOnly)selectedButton.click();
+      input.focus();
+      input.select();
+      return;
+    }
     if(bulk&&row&&e.target.hasAttribute("data-id")){
       if(e.key==="Enter"&&!plainTradeKey(e)){e.preventDefault();return;}
-      if(e.key==="F12"&&plainTradeKey(e)&&!selectedOnly){
-        e.preventDefault();
-        input.focus();
-        input.select();
-        return;
-      }
       if(["Home","End"].includes(e.key)&&plainTradeKey(e)){
         e.preventDefault();
         const batchRows=row.parentElement.querySelectorAll(".skuChoice [data-id]");
