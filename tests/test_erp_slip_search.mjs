@@ -5163,7 +5163,15 @@ console.log("PASS statement options for outstanding, settled, reversed, archived
   console.log("PASS whole voucher receipt rejects missing, mixed or reversed allocations");
 }
 
-import {hasReturnSource} from "../static/erp/ledger.js";
+import {hasReturnSource,sameRecoverySource} from "../static/erp/ledger.js";
+{
+  const prior={action_id:"R1",line_ref:"L1",party_id:"P",sku_id:"I",reservation_id:"O",moved_on:"2026-12-26",quantity:3,free:3};
+  assert.ok(sameRecoverySource(prior,{...prior,free:1}));
+  for(const patch of [{action_id:"R2"},{line_ref:"L2"},{sku_id:"J"},{party_id:"Q"},{reservation_id:"B"},
+    {quantity:4},{moved_on:"2026-12-27"},{free:0}])assert.equal(sameRecoverySource(prior,{...prior,...patch}),false);
+  assert.equal(sameRecoverySource(prior,undefined),false);
+  console.log("PASS another recovery from the same shipment cannot replace the selected return");
+}
 {
   const sale={id:"S",kind:"sale",state:"posted",party_id:"P",quantity:3};
   const held={kind:"sale_return",target_id:"S",state:"draft",quantity:3,tax:0};

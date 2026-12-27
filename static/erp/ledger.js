@@ -1441,6 +1441,11 @@ function afterPaymentBook(fields){
   if(fields.planBook?.value&&!fields.planBook.disabled&&fields.reference&&!fields.reference.disabled)return "reference";
 }
 
+export function sameRecoverySource(prior,current){
+  return Boolean(prior?.action_id&&current?.free>0&&
+    ["action_id","line_ref","party_id","sku_id","reservation_id","moved_on","quantity"].every(k=>prior[k]===current[k]));
+}
+
 export function sameVoucherSource(original,current){
   if(!original?.id||current?.state!=="posted"||current.reversal_id)return false;
   // Payments and other returns may change the balance, never the selected line.
@@ -9741,7 +9746,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
         ...originalAmountTerms(e.price,e.gross,left>0&&left<e.quantity?balance?.total:undefined)],blocked:blocked(e)};
     });
-    showOriginals({op:"pickOriginal",kind,quickDay},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
+    showOriginals({op:"pickOriginal",kind,quickDay,preferredRecovery:restore?.preferredRecovery},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
       const matches=candidates.filter(returnLookup(f.lookup.value));
       const options=matches.filter(c=>!c.blocked).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
@@ -9885,6 +9890,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     render(restore?.id??initialId);
     if(restore?.sourceChanged){
       info.prepend("이전 원전표가 변경되었거나 취소되었습니다. 검색 결과에서 다시 선택하세요. ");
+    }else if(restore?.recoveryChanged){
+      info.prepend("선택한 회수 건을 다시 확인하세요. 원전표를 다시 선택한 뒤 주문행과 회수일을 확인하세요. ");
     }
     $("moneySubmit").textContent="다음";
     bindDraftControls(false);
@@ -10622,7 +10629,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         "입출금 장부에서 장부를 먼저 등록하세요.";
       $("notice").classList.remove("success");return;
     }
-    let recoveries=[],previousRecovery;
+    let recoveries=[],previousRecovery,initialRecovery;
     const recoveryOptions=selected=>opts(recoveries.map((m,i)=>[
       m.action_id,(i+1)+". "+m.moved_on+" · "+m.line_ref+" · 잔여 "+m.free+
         (recoveries.length>1?" · 등록 "+historyTime(m.created_at):"")
@@ -10634,6 +10641,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if(op==="credit"&&r.movement_id){
       recoveries=recovery().choices(r.movement_id,recoveryId);
+      const preferred=selection?.preferredRecovery;
+      initialRecovery=(preferred?.original===r.id&&recoveries.find(m=>m.action_id===preferred.action))||recoveries[0];
       if(!recoveries.length){
         $("notice").classList.remove("success");
         $("notice").textContent="연결할 회수 잔량이 없습니다. 주문 화면과 반품 초안을 확인하세요.";return;
@@ -10679,7 +10688,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(connected){
         Object.assign(payload,{target:r.id,party:r.party_id});
         if(recoveries.length)html+='<label>회수 내역<select required name="movement">'+
-          recoveryOptions(recoveries[0].action_id)+'</select></label>';
+          recoveryOptions(initialRecovery.action_id)+'</select></label>';
         const balanceLabel=op==="credit"?(r.kind==="sale"?"미수금":"미지급금"):"잔여";
         html+=`<p>원전표 ${esc(recentVoucherLabel(r))} · ${esc(r.party)} · ${esc(r.party_code)} · ${balanceLabel} <span data-original-balance>${money(r.remaining)}원</span></p>`;
         if(op==="credit")html+=`<small class="priceNote" data-return-original>원수량 ${money(r.quantity)} · ${esc(returnOriginalAmounts(r))}</small>`;
@@ -10719,7 +10728,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const editable=manual&&op==="add"&&!connected;
       const amountField=editable?'<div class="priceEntry">'+priceField+
         '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
-      const amounts=needsBook?amountField:field("qty",'<span data-qty-label>수량</span>',"number",shipment?.quantity||recoveries[0]?.free||1)+
+      const amounts=needsBook?amountField:field("qty",'<span data-qty-label>수량</span>',"number",shipment?.quantity||initialRecovery?.free||1)+
         amountField+field("tax","세액 (원)","number",0)+(op==="credit"?
           '<div class="totalCheck" data-return-total role="status"><strong id="gross"></strong><small></small>'+
           '<span data-return-remainder hidden></span>'+
@@ -10877,7 +10886,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
-    let refreshReturnSource,returnHistoryData=db;
+    let refreshReturnSource,returnHistoryData=db,recoveryChanged=false;
     const reselect=selection&&connected?$("reselectOriginal"):null;
     if(reselect)reselect.onclick=async()=>{
       if(writing||reselect.disabled||!dialog.open)return;
@@ -10921,7 +10930,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // replaced source line just because the refreshed database ID matches.
       if(latest)prepareLedger(latest,mode,view);
       const changed=latest&&!sameVoucherSource(r,entries.get(selection.id));
-      const restore=changed?{...selection,id:"",sourceChanged:true}:selection;
+      const restore=changed||recoveryChanged?{...selection,id:"",sourceChanged:changed,recoveryChanged}:{...selection};
+      // A picker preference must not restrict other valid recoveries like a shipment shortcut does.
+      if(op==="credit"&&restore.id&&form.elements.movement?.value)
+        restore.preferredRecovery={original:restore.id,action:form.elements.movement.value};
       if(op==="credit")chooseOriginal(selection.kind,quickDay,restore);
       else chooseQuickSettlement(selection.kind,quickDay,restore);
     };
@@ -11310,7 +11322,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const prior=recoveries.find(m=>m.action_id===selected);
         const choices=recoveryIndex(fresh.fulfilment,fresh.finance.entries).choices(r.movement_id,recoveryId);
         const match=choices.find(m=>m.action_id===selected);
-        if(!prior||!match||!["line_ref","party_id","sku_id","reservation_id","moved_on","quantity"].every(k=>prior[k]===match[k])){
+        recoveryChanged=!sameRecoverySource(prior,match);
+        if(recoveryChanged){
           f.qty.max="0";
           status.textContent="선택한 회수 건 재확인 필요";
           f.movement.replaceChildren(new Option("선택 회수 건 · 확인 필요",selected));
@@ -11321,7 +11334,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         limitRecovery(match,prior);
         return true;
       };
-      limitRecovery(recoveries[0]);
+      limitRecovery(initialRecovery);
       form.elements.movement.onchange=()=>{
         const m=recoveries.find(m=>m.action_id===form.elements.movement.value);
         limitRecovery(m);
@@ -12582,6 +12595,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return;
       }
       const quickDay=payload.quickDay,selection=originalSelection();
+      selection.preferredRecovery=payload.preferredRecovery;
       dialog.close();
       // Keep the ledger's party and date filters until the draft actually saves.
       openForm("credit",{original,quickDay,selection});
