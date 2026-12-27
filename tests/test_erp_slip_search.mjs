@@ -3061,6 +3061,15 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
   assert.ok(returnLookup('전표번호:"A  창고:외부" 창고:"제2 창고"')(spaced));
   assert.ok(!returnLookup('전표번호:"A  창고:외부" 창고:외부')(spaced));
   console.log("PASS quoted references keep warehouse-like words inside return and payment lookup values");
+  for(const lookup of [returnLookup,settlementLookup]){
+    const item={...spaced,skuCode:"PAN",entry:{...spaced.entry,party_code:"S1",balju_order:"SO-01",balju_line:"L-2"}};
+    const query='품목코드：PAN 거래처코드:S1 주문번호:SO-01 주문행:L-2 전표행:2';
+    assert.ok(lookup(query)(item));
+    for(const extra of ["품목코드:","품목코드:PA","품목코드:pan","주문행:L-1","거래처코드:S2"])
+      assert.ok(!lookup(query+" "+extra)(item));
+    assert.ok(!lookup("품목코드:PAN")({...item,skuCode:null,search:["품목코드:PAN"]}));
+  }
+  console.log("PASS exact item, partner and Balju line must match the same source");
 }
 {
   const row={search:["S1 팬 주문행 ABC"],amounts:{합계:12000,미결:9000,초안:1000n,가능:8000n}};
