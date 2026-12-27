@@ -746,7 +746,16 @@ import {lineDiscountLimits} from "../static/erp/ledger.js";
   assert.equal(lineDiscountLimits(999999999999,"99999999"),null);
   console.log("PASS fixed line discount range respects unit divisibility and both amount caps");
 }
-import {adjustedUnitPrice,discountedLinePrice,ledgerItemAmounts} from "../static/erp/ledger.js";
+import {adjustedUnitPrice,batchPriceOrigin,discountedLinePrice,ledgerItemAmounts} from "../static/erp/ledger.js";
+{
+  const ref={label:"매입",price:1500},discount={percent:"10",direction:"subtract"};
+  assert.equal(batchPriceOrigin(ref,"1350",discount),"매입 · 1,500원 → 1,350원 (10% 할인)");
+  assert.equal(batchPriceOrigin(ref,"1650",{...discount,direction:"add"}),"매입 · 1,500원 → 1,650원 (10% 할증)");
+  assert.equal(batchPriceOrigin(ref,"1351",discount),"");
+  assert.equal(batchPriceOrigin(ref,"1350"),"");
+  assert.equal(batchPriceOrigin(ref,"1500"),"매입");
+}
+console.log("PASS batch reference provenance requires the original rate and matching rounded price");
 {
   const line=(kind,gross,tax,factor=1)=>({kind,gross,tax,factor});
   const totals=ledgerItemAmounts([line("sale",2200,200),line("sale_return",1100,100),

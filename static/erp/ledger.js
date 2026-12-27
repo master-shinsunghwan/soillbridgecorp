@@ -4126,6 +4126,16 @@ export function adjustedUnitPrice(expression,percent="",direction="add"){
   return {result:Number(result),base:amount.result};
 }
 
+export function batchPriceOrigin(ref,price,adjustment){
+  if(!ref)return "";
+  if(!adjustment)return String(ref.price)===price?ref.label:"";
+  const {percent,direction}=adjustment;
+  const {result}=adjustedUnitPrice(String(ref.price),percent,direction);
+  if(!result||String(result)!==price)return "";
+  if(!Number(percent))return ref.label;
+  return ref.label+" · "+money(ref.price)+"원 → "+money(result)+"원 ("+percent+"% "+(direction==="add"?"할증":"할인")+")";
+}
+
 // Whole-won unit prices require a discount divisible by the quantity.
 export function lineDiscountLimits(base,qty){
   if(!Number.isSafeInteger(base)||base<1||!/^\d{1,8}$/.test(qty)||!Number(qty))return null;
@@ -8618,7 +8628,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         if(catalogTerms?.qty!=null&&!privateBasis)applied.qtyOrigin="품목대장";
         if(!privateBasis&&catalogTerms?.price!=null){
           const ref=batchItemReference(db,{party_id:party,kind,sku_id:sku});
-          if(ref&&String(ref.price)===price)Object.assign(applied,{catalogLabel:ref.label,catalogPair:catalogTerms.qty!=null});
+          const catalogLabel=batchPriceOrigin(ref,price,catalogTerms.adjustment);
+          delete applied.adjustment;
+          if(catalogLabel)Object.assign(applied,{catalogLabel,catalogPair:catalogTerms.qty!=null});
         }
         return {sku,memo,autoMemo:memo,qty,price,tax:"",...(itemNote?{itemNote}:{}),
           ...(privateBasis?{privateBasis}:{}),...(applied?{appliedTerms:{sku,party,kind,...applied}}:{})};

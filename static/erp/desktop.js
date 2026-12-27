@@ -3364,6 +3364,9 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   let panel,selectedList,selectedTitle;
   const editList=()=>split?selectedList:list;
   let fillCatalog,rateBox,rate,direction;
+  function catalogOrigin(values,keep=false){
+    return !keep&&rate?.value?{...values,adjustment:{percent:rate.value,direction:direction.value}}:values;
+  }
   function catalogValues(line){
     const basis=batchReferenceValues(line,line.reference);
     if(!basis||!rate?.value)return basis;
@@ -3466,7 +3469,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
           for(const line of picks.values()){
             const values=catalogValues(line);
             if(!values)continue;
-            Object.assign(line,values,{catalogTerms:values});
+            Object.assign(line,values,{catalogTerms:catalogOrigin(values)});
             filled++;
           }
           show();
@@ -3787,7 +3790,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         e.target.closest(".bulkValues").querySelectorAll("[data-apply-basis],[data-keep-basis]").forEach(b=>b.remove());
       }
       syncCatalog();
-      if(line.catalogTerms)delete line.catalogTerms[field];
+      if(line.catalogTerms){
+        delete line.catalogTerms[field];
+        if(field==="price")delete line.catalogTerms.adjustment;
+      }
       if(e.target.hasAttribute("aria-invalid")&&bulkItemError(line)!==field){
         e.target.removeAttribute("aria-invalid");
         showPickCount();
@@ -3911,7 +3917,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const line=picks.get(id),keep=apply.hasAttribute("data-keep-basis");
       const values=line&&(keep?batchReferenceValues(line,line.reference):catalogValues(line));
       if(!values)return;
-      Object.assign(line,values,{catalogTerms:values});
+      Object.assign(line,values,{catalogTerms:catalogOrigin(values,keep)});
       for(const [key,value] of Object.entries(values))row.querySelector(`[data-value="${key}"]`).value=value;
       row.querySelectorAll("[data-apply-basis],[data-keep-basis]").forEach(b=>b.remove());
       syncSearchValues(id);
