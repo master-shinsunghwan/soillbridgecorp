@@ -1734,6 +1734,18 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     summary.after(printScope);
   }
   const itemKey=(historyFilters?"erp.slipSearch.historyFilters.":"erp.slipSearch.item.")+db.actor;
+  const generalKey=tabbed&&db.actor?"erp.slipSearch.trade."+origin+"."+db.actor:null;
+  const generalHint=generalKey?"이 브라우저에서 내 계정의 같은 장부 화면에 적용합니다.":"현재 탭의 다음 검색에 적용합니다.";
+  if(generalKey){
+    try{
+      const raw=localStorage.getItem(generalKey);
+      if(raw){
+        const saved=itemSearchOptions(JSON.parse(raw));
+        view.slipCount={mode:saved.count,limit:saved.limit};
+        view.slipDirection=saved.direction;
+      }
+    }catch{}
+  }
   let itemOrder="last",generalOrder=fields.order.value;
   if(db.actor&&(tabbed||itemHistory)){
     try{itemOrder=itemHistoryOrder(localStorage.getItem(orderKey));}catch{}
@@ -1770,10 +1782,19 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     fields.direction.value=view.slipDirection;
     fields.remember.checked=true;
   }
-  fields.remember.title=historyFilters?"이 브라우저에서 내 계정의 다음 품목 거래내역 조회에 적용합니다.":"현재 탭의 다음 검색에 적용합니다.";
+  fields.remember.title=historyFilters?"이 브라우저에서 내 계정의 다음 품목 거래내역 조회에 적용합니다.":generalHint;
   const readControls=()=>({count:fields.count.value,limit:fields.limit.value,
     direction:fields.direction.value,remember:fields.remember.checked});
   let generalControls=readControls();
+  function saveGeneralOptions(){
+    if(!generalKey||mode==="item")return;
+    const current=readControls();
+    const counts=validLimit()?current:{count:view.slipCount?.mode,limit:view.slipCount?.limit};
+    const saved=itemSearchOptions({...counts,direction:current.remember?current.direction:null});
+    view.slipCount={mode:saved.count,limit:saved.limit};
+    view.slipDirection=saved.direction;
+    try{localStorage.setItem(generalKey,JSON.stringify(saved));}catch{}
+  }
   let itemControls={...savedItem,direction:savedItem.direction??"",remember:savedItem.direction!=null};
   function saveItemOptions(){
     const current=readControls();
@@ -1808,7 +1829,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       fields.limit.value=options.limit;
       fields.direction.value=options.direction;
       fields.remember.checked=options.remember;
-      fields.remember.title=next==="item"?"이 브라우저에서 내 계정의 다음 내역검색에 적용합니다.":"현재 탭의 다음 검색에 적용합니다.";
+      fields.remember.title=next==="item"?"이 브라우저에서 내 계정의 다음 내역검색에 적용합니다.":generalHint;
     }
     mode=next;
     limitMode();
@@ -1963,7 +1984,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(field===fields.count)limitMode();
     if(field===fields.limit&&validLimit())field.value=String(field.valueAsNumber);
     if(field===fields.order)saveHistoryOrder();
-    if((mode==="item"||historyFilters)&&[fields.count,fields.limit,fields.direction,fields.remember].includes(field))saveItemOptions();
+    if([fields.count,fields.limit,fields.direction,fields.remember].includes(field)){
+      if(mode==="item"||historyFilters)saveItemOptions();
+      else saveGeneralOptions();
+    }
     if(field===fields.direction&&(mode==="item"||historyFilters))redrawList(true);
     else if(field===fields.direction||field===fields.partyScope||field===fields.includeReturns||field===fields.historyUnit)draw();
     else if([fields.order,fields.count,fields.limit,fields.remember,fields.scope].includes(field))redrawList();
@@ -1974,12 +1998,14 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     e.preventDefault();
     fields.limit.value=Math.max(10,Math.min(9999,(Number(fields.limit.value)||0)+(e.key==="ArrowUp"?10:-10)));
     if(mode==="item"||historyFilters)saveItemOptions();
+    else saveGeneralOptions();
     redrawList();
   };
   form.onreset=()=>setTimeout(()=>{
     limitMode();
     saveHistoryOrder(true);
     if(mode==="item"||historyFilters)saveItemOptions();
+    else saveGeneralOptions();
     draw();
   },0);
   modal.querySelector("[data-close]").onclick=()=>modal.close();
