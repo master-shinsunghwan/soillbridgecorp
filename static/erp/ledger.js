@@ -1434,6 +1434,19 @@ export function settlementBooksMatch(previous,current,party,ids){
   });
 }
 
+// Mirror settlement_parts across every source line, including fully paid items.
+export function voucherSettlementDate(lines,entries){
+  const ids=new Set(lines.map(line=>line.id));
+  const original=lines.reduce((last,line)=>line.trade_date>last?line.trade_date:last,"");
+  let min=original;
+  for(const e of entries){
+    if(e.state!=="posted"||!ids.has(e.target_id))continue;
+    const day=e.reversed_on||e.trade_date;
+    if(day>min)min=day;
+  }
+  return {min,label:min>original?"마지막 결제·반품·취소일":"원거래일"};
+}
+
 export function voucherSettlementBlock(lines,entries){
   const byId=new Map(entries.map(e=>[e.id,e]));
   const ids=new Set(lines.map(e=>e.id));
@@ -11656,7 +11669,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const balanceHint=form.querySelector("[data-slip-balance]");
     const dateHint=form.querySelector("[data-cash-date]");
-    const original=voucher.lines.reduce((day,line)=>line.remaining>0&&line.trade_date>day?line.trade_date:day,"");
+    let dateLimit=voucherSettlementDate(voucher.lines,db.finance.entries);
     let balanceDb=db;
     const showBalance=()=>{
       const book=form.elements.book;
@@ -11673,7 +11686,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     form.oninput=()=>{
       updatePayment?.();
       const book=form.elements.book;
-      updateCashDate(dateHint,original,r.party_id);
+      updateCashDate(dateHint,dateLimit.min,r.party_id,dateLimit.label);
       offerPlan?.();
       if(plan){
         const comparison=form.querySelector("[data-plan-comparison]");
@@ -11683,6 +11696,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         comparison.className=method!==plan.method||book.value!==plan.book?"baljuWarning":"priceNote";
       }
       showBalance();
+      $("moneySubmit").disabled=writing||!balanceDb||!form.elements.date.validity.valid;
     };
     form.oninput();
     $("moneyError").textContent="";
@@ -11706,6 +11720,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const blocked=voucherSettlementBlock(voucher.lines,fresh.finance.entries);
           if(blocked)warning=blocked;
           else if(settlementBooksMatch(db.finance,fresh.finance,r.party_id,[form.elements.book.value,plan?.book])){
+            dateLimit=voucherSettlementDate(voucher.lines,fresh.finance.entries);
             balanceDb=fresh;
             warning="";
           }else warning="결제 장부가 변경되었습니다. 장부를 다시 조회하세요.";
@@ -11715,9 +11730,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }finally{
         if(dialog.open&&form.contains(check)){
           result.textContent=warning||"품목별 미결 잔액 일치 · 연결된 초안 없음 · 장부 잔액 갱신";
-          showBalance();
           result.className=warning?"baljuWarning":"priceNote";
-          $("moneySubmit").disabled=!!warning;
+          form.oninput();
           check.disabled=false;
         }
       }

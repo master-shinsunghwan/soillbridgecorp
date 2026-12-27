@@ -805,6 +805,15 @@ for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,""),false);
 }
 console.log("PASS reselect paid return method when credit changes");
+import {voucherSettlementDate} from "../static/erp/ledger.js";
+{
+  const lines=[{id:"x",trade_date:"2026-12-01",remaining:0},{id:"y",trade_date:"2026-12-01",remaining:500}];
+  const row={target_id:"x",trade_date:"2026-12-03",reversed_on:"2026-12-05",state:"posted"};
+  assert.equal(voucherSettlementDate(lines,[row]).min,"2026-12-05");
+  assert.equal(voucherSettlementDate(lines,[{...row,reversed_on:null}]).min,"2026-12-03");
+  assert.equal(voucherSettlementDate(lines,[{...row,state:"discarded"},{...row,target_id:"z"}]).min,"2026-12-01");
+  console.log("PASS full settlement date includes latest linked reversal on fully paid lines");
+}
 import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch} from "../static/erp/ledger.js";
 {
   const b={id:"b",name:"현금",balance:"0",opening_date:"2026-01-01"};
