@@ -4913,9 +4913,9 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     search.focus();
   }
   scope.onchange=updateScope;
-  search.setAttribute("aria-keyshortcuts","F12 / ArrowDown ArrowUp");
+  search.setAttribute("aria-keyshortcuts","F12 / ArrowDown ArrowUp Enter");
   search.title="↑ 마지막 항목 · ↓ 첫 항목 · 목록에서 Home / End, PageUp / PageDown 이동 · F12 또는 / 검색어로 복귀"+
-    (choose?" · Enter 선택":"");
+    (choose?" · Enter 한 건 선택, 여러 건이면 목록 이동":write?" · Enter 목록 이동 후 다시 Enter로 수정":"");
   const status=library.querySelector("[role=status]"),edit=modal.querySelector("form");
   const f=edit.elements,error=edit.querySelector("[role=alert]");
   let current,request,busy=false;
@@ -5033,11 +5033,11 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       return;
     }
     if(e.key==="ArrowDown"&&plainEntryKey(e,true)){e.preventDefault();targets[0]?.focus();}
-    if(e.key==="Enter"&&choose){
+    if(e.key==="Enter"&&(choose||write)){
       const activate=plainEntryKey(e);
       e.preventDefault();
       if(!activate)return;
-      if(targets.length===1)targets[0].click();
+      if(choose&&targets.length===1)targets[0].click();
       else targets[0]?.focus();
     }
   };
@@ -5051,7 +5051,8 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       return;
     }
     if(!["ArrowUp","ArrowDown","Home","End","PageUp","PageDown"].includes(e.key))return;
-    const targets=Array.from(list.querySelectorAll("div>button:first-child:not(:disabled)"));
+    const column=e.target.matches("button:nth-child(2)")?"nth-child(2)":"first-child";
+    const targets=Array.from(list.querySelectorAll("div>button:"+column+":not(:disabled)"));
     const index=targets.indexOf(e.target);
     if(index<0)return;
     e.preventDefault();
