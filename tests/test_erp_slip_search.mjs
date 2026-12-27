@@ -477,6 +477,15 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
   assert.equal(needsSlipDateReview("party",fields),true);
   assert.equal(needsSlipDateReview("kind",fields),true);
   assert.equal(needsSlipDateReview("sku",fields),false);
+  for(const value of ["purchase","sale"]){
+    for(const [name,choice] of [["sku","A"],["costType",""],["costType","shipping"]]){
+      const form={...fields,kind:{value},[name]:{value:choice}};
+      assert.equal(needsSlipDateReview(name,form),true);
+      assert.equal(needsSlipDateReview(name,{...form,party:{value:""}}),false);
+      assert.equal(needsSlipDateReview(name,{...form,[name]:{value:choice,disabled:true}}),false);
+      assert.equal(needsSlipDateReview(name,{...form,date:{validity:{valid:true}}}),false);
+    }
+  }
   assert.equal(needsSlipDateReview("party",{...fields,date:{...fields.date,readOnly:true}}),false);
   assert.equal(needsSlipDateReview("party",{...fields,kind:{value:"income"}}),false);
   assert.equal(needsSlipDateReview("party",{...fields,date:{validity:{valid:true}}}),false);

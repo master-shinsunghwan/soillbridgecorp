@@ -801,6 +801,13 @@ export function needsSlipDateReview(name,fields){
   if(!date||date.disabled||date.readOnly||date.hidden)return false;
   // A mouse or touch can jump straight to amounts, bypassing the book step.
   const amountStep=["qty","price","tax"].includes(name);
+  // Enter can start from a selected item or charge after a pointer jump.
+  if(name==="sku"||name==="costType"){
+    const field=fields[name];
+    return !!field&&!field.disabled&&!field.hidden&&!field.readOnly&&
+      (name==="costType"||!!field.value)&&!!fields.party?.value&&
+      trades.includes(fields.kind?.value)&&!date.validity.valid;
+  }
   if(fields.returnMode&&(amountStep||name==="movement"))return !date.validity.valid;
   if(amountStep){
     const kind=fields.kind?.value;
