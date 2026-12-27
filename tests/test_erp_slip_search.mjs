@@ -2121,6 +2121,22 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   console.log("PASS review shortcut prioritizes the affected item then total and VAT");
 }
 {
+  const rows=[{qty:"2",price:"1000",tax:"200",supplyReview:"2,000"},
+    {qty:"3",price:"1000",tax:"300",supplyReview:"3001"}];
+  const check=()=>compareDraftAmounts("5500",rows,"500");
+  assert.match(check().referenceGap,/5,001원.*5,000원.*1원 초과/);
+  assert.equal(check().target,"supply");
+  rows[1].supplyReview="2999";
+  assert.match(check().referenceGap,/1원 부족/);
+  assert.equal(compareDraftAmounts("5500",rows).referenceGap,"");
+  for(const value of ["","x","3000"]){
+    rows[1].supplyReview=value;
+    assert.equal(check().referenceGap,"");
+  }
+  assert.equal(check().state,"match");
+  console.log("PASS cross-check complete original line amounts against gross less VAT");
+}
+{
   const rows=[{qty:"2",price:"1000",tax:"200"},{qty:"1",price:"3000",tax:"300"}];
   const check=compareDraftAmounts("5,500",rows,"501");
   assert.equal(check.total.state,"match");

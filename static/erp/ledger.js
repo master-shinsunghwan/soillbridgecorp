@@ -7291,13 +7291,21 @@ export function compareDraftAmounts(value,rows,taxValue=""){
   const taxOnly=target==="total"&&supply?.difference===0n;
   const entryField=problem?.state==="mismatch"&&(first>=0||rows.length===1)?
     (target==="vat"||taxOnly?"tax":"price"):"";
-  return {total,vat,supply,items,first,matched,target,entryField,state:problem?.state||(checked?"match":"idle")};
+  // Compare the references separately, without guessing any missing line from the draft.
+  let referenceGap="";
+  if(total.expected!=null&&vat.expected!=null&&items.length>1&&items.every(item=>item.expected!=null)){
+    const sum=items.reduce((n,item)=>n+item.expected,0n);
+    const expected=total.expected-vat.expected,diff=sum-expected;
+    if(diff)referenceGap="품목별 원본 공급가 합계 "+money(sum)+"원 · 원본 총액에서 세액을 뺀 "+
+      money(expected)+"원보다 "+money(diff<0n?-diff:diff)+"원 "+(diff<0n?"부족":"초과");
+  }
+  return {total,vat,supply,items,first,matched,target,entryField,referenceGap,state:problem?.state||(checked?"match":"idle")};
 }
 
 function supplyTotalText(check){
   if(!check)return "";
   const {expected,actual,difference}=check;
-  return " · 공급가액 합계 "+money(actual)+"원"+(!difference?" 일치":
+  return " · 입력 공급가액 합계 "+money(actual)+"원"+(!difference?" 일치":
     " · 원본 총액에서 세액을 뺀 "+money(expected)+"원보다 "+money(difference<0n?-difference:difference)+
     "원 "+(difference<0n?"부족":"초과"));
 }
@@ -7371,10 +7379,11 @@ function bindTotalCheck(form,batch,focusSlipField){
     scope=key;
     field.disabled=vatField.disabled=!f.party.value;
     if(field.value||vatField.value)cleared=false;
-    const {total:result,vat,supply:net,items,first,matched,state,target,entryField,conflict}=compareDraftAmounts(field.value,batch.dueRows(),vatField.value);
-    const vatText=conflict?conflict+" 공급가액이 1원 이상이 되도록 원본 총액과 세액을 확인하세요.":vatCheckText(vat)+supplyTotalText(net);
+    const {total:result,vat,supply:net,items,first,matched,state,target,entryField,conflict,referenceGap}=compareDraftAmounts(field.value,batch.dueRows(),vatField.value);
+    const vatText=conflict?conflict+" 공급가액이 1원 이상이 되도록 원본 총액과 세액을 확인하세요.":
+      (referenceGap?referenceGap+" · ":"")+vatCheckText(vat)+supplyTotalText(net);
     if(vatHint.textContent!==vatText)vatHint.textContent=vatText;
-    vatHint.dataset.review=conflict?"invalid":net?.difference?"mismatch":vat.state;
+    vatHint.dataset.review=conflict?"invalid":referenceGap||net?.difference?"mismatch":vat.state;
     const text=cleared?"거래처 또는 거래 구분이 바뀌어 원본 총액과 세액을 비웠습니다.":
       field.disabled?"거래처를 먼저 선택하세요.":totalCheckText(result);
     if(status.textContent!==text)status.textContent=text;
