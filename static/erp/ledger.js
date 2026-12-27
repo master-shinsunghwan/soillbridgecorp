@@ -9204,7 +9204,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
     $("finScope").onchange=e=>selectScope(e.target.value);
     $("findBook").onclick=()=>findLedgerRow(options,view.scope,isCash()?"cash":"party",db.actor,selectScope,db);
-    $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};listing();};
+    const refreshSelection=(searchChanged=false)=>{
+      listing(searchChanged);
+      const list=$("finList");
+      alignLedgerSelection(list);
+      view.scroll=list.scrollTop;
+    };
+    $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};refreshSelection();};
     $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
     if(!isCash()){
       $("finSearch").placeholder+=" · 거래처구분:매출처 · 현재미결:있음";
@@ -9213,16 +9219,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       $("finSearch").placeholder+=" · 결제구분:수금 · 결제방법:은행";
       $("finSearch").title+=" · 거래처구분:매입처 또는 거래처구분:매출처 · 현재미결:있음 또는 현재미결:10,000원 (확정 매입·매출 행별 현재 잔액, 종료일 잔액과 별도)";
     }
-    bindSearchInput($("finSearch"),e=>{view.query=e.target.value;listing(true);});
+    bindSearchInput($("finSearch"),e=>{view.query=e.target.value;refreshSelection(true);});
     $("finLines").onclick=()=>{
       view.itemView=!view.itemView;
       listing();
       $("finList").querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")
         ?.scrollIntoView({block:"nearest"});
     };
-    for(const id of ["from","to"]) $(id).onchange=e=>{view[id]=e.target.value;listing();};
+    for(const id of ["from","to"]) $(id).onchange=e=>{view[id]=e.target.value;refreshSelection();};
     $("finList").onscroll=()=>{view.scroll=$("finList").scrollTop;};
-    bindColumns($("finList"),view,listing);
+    bindColumns($("finList"),view,refreshSelection);
     listing();
     onLedgerReady?.(view);
   }
@@ -9317,7 +9323,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Prefer a unique voucher, then a unique bank reference, over incidental memo hits.
     const exact=searchChanged===true?ledgerReferenceIndex(listRows,q):-1;
     choose(exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,view.id,view.factor))));
-    if(exact>=0)alignLedgerSelection(list);
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　"+listRows.length+"건";
   }
 
