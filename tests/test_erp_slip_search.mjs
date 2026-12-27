@@ -3383,7 +3383,14 @@ import {statementPrintOptions,journalArchive,journalBalances} from "../static/er
     {copies:"buyer",amounts:true,total:false});
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }
-import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,slipBounds,slipRangeLabel,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,slipBounds,slipRangeLabel,dayComparison,dayMessage,periodCashRows,reportBookClass} from "../static/erp/desktop.js";
+{
+  assert.equal(reportBookClass({name:"현금"}),"unclassified");
+  assert.equal(reportBookClass({name:"현금",profile:{report_class:"deposit"}}),"deposit");
+  assert.equal(reportBookClass({name:"예금",profile:{report_class:"cash"}}),"cash");
+  assert.equal(reportBookClass({profile:{report_class:"other"}}),"unclassified");
+  console.log("PASS book lookup and daily totals use explicit report classification only");
+}
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
 import {sharedAliasSkus} from "../static/erp/ledger.js";
 {

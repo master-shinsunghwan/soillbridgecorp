@@ -242,6 +242,11 @@ export function lookupBalances(finance,type,parties=[]){
 
 // Store references only. Resolve names, codes and availability from the
 // signed-in user's current finance snapshot on each opening.
+export function reportBookClass(book){
+  const key=book?.profile?.report_class;
+  return key==="cash"||key==="deposit"?key:"unclassified";
+}
+
 export function favoriteBooks(db){
   const targets=new Map();
   if(!db.finance)return targets;
@@ -3293,6 +3298,19 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const history=item&&db?.finance;
   const balances=item?null:lookupBalances(db?.finance,type,db?.parties);
   const bookOrder=!item&&db?.finance?document.createElement("select"):null;
+  const bookClasses=new Map(),classLabels={cash:"현금",deposit:"예금",unclassified:"미분류"};
+  let classFilter;
+  if(bookOrder&&(combined||cash)){
+    for(const b of db.finance.books)bookClasses.set(combined?"cash:"+b.id:b.id,reportBookClass(b));
+    if([...bookClasses.values()].some(key=>key!=="unclassified")){
+      classFilter=document.createElement("select");
+      classFilter.setAttribute("aria-label","일일 보고 구분");
+      classFilter.add(new Option(combined?"전체 장부·거래처":"전체 장부",""));
+      for(const [key,label] of Object.entries(classLabels))classFilter.add(new Option("장부 · "+label,key));
+      classFilter.onchange=show;
+      modal.querySelector(".buttons").prepend(classFilter);
+    }
+  }
   const names=new Map();
   if(bookOrder){
     bookOrder.setAttribute("aria-label","장부 정렬");
@@ -3452,6 +3470,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     const matches=ledgerMatcher(input.value,mode.value);
     const choices=bookToggle&&favoritesOnly?favorites:options;
     const found=choices.filter(([id,label,fields,info])=>(!stockFilter?.checked||info?.hasStock)&&
+      (!classFilter?.value||bookClasses.get(id)===classFilter.value)&&
       (!availableFilter?.checked||info?.hasAvailable)&&
       (!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
     return bookOrder?orderBookChoices(found,bookOrder.value,names):found;
@@ -3579,7 +3598,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         ${info.labels.length?"<span>"+esc(info.labels.join(" · "))+"</span>":""}
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
       const balance=balances?.get(combined?id:(cash?"cash:":"ledger:")+id);
-      const content=balance?`<span>${text}<br><small data-lookup-balance>확정 기준 · ${esc(balance)}</small></span>`:text;
+      const group=classFilter&&bookClasses.has(id)?" · 보고 구분 "+classLabels[bookClasses.get(id)]:"";
+      const content=balance?`<span>${text}<br><small data-lookup-balance>확정 기준 · ${esc(balance)}${group}</small></span>`:text+group;
       const outside=bulk&&editing&&!searchIds.has(id)?'<small data-outside-item>현재 검색 결과에 없음</small>':"";
       const button=`<button type="button" data-id="${esc(id)}" aria-pressed="${bulk?picks.has(id):id===scope}">${content}${outside}</button>`;
       const line=editing?picks.get(id):null;
@@ -4051,7 +4071,7 @@ export function dayComparison(finance,day){
     }
   }
   const groups=new Map([["cash",["현금합계",0n,0n]],["deposit",["예금합계",0n,0n]],["",["미분류",0n,0n]]]);
-  const classes=new Map(finance.books.map(b=>[b.id,b.profile?.report_class]));
+  const classes=new Map(finance.books.map(b=>[b.id,reportBookClass(b)]));
   const used=new Set();
   for(const [id,book] of books){
     const subtotal=groups.get(classes.get(id))||groups.get("");
