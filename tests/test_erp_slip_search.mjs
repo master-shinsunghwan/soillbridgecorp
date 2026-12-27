@@ -1832,6 +1832,11 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   for(const kind of ["sale_credit","sale_refund","receipt","payment","purchase_return"])
     assert.equal(closedTradePeriod(periods,"S",kind,sale.start),undefined);
   assert.deepEqual(activeClosingPeriods([{active:false,payload:sale}]),[]);
+  for(const bad of [null,{...sale,party:" "},{...sale,side:"receipt"},{...sale,end:"2026-02-29"},
+    {...sale,end:"2026-01-31"},{...sale,start:undefined}])
+    assert.throws(()=>activeClosingPeriods([{active:true,payload:sale},{active:true,payload:bad}]),/마감 거래처/);
+  assert.throws(()=>activeClosingPeriods([{payload:sale}]),/마감 이력/);
+  assert.deepEqual(activeClosingPeriods([]),[]);
   console.log("PASS draft recheck keeps only active closing periods and excludes payments and credits");
 }
 {

@@ -5,7 +5,7 @@ import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
-import {activeClosingPeriods,openClosing} from "./closing.js";
+import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
@@ -11313,7 +11313,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(!dialog.open||!reload.isConnected)return;
             if(fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p)))
               throw Error("사용자 또는 반품 입력 권한을 확인할 수 없습니다. 다시 조회하세요.");
-            if(!Array.isArray(fresh.finance?.closedPeriods))
+            if(!validClosingPeriods(fresh.finance?.closedPeriods))
               throw Error("정산 마감 기간을 확인하지 못했습니다. 반품 잔여를 다시 조회하세요.");
             if(!Array.isArray(fresh.finance?.entries)||!Array.isArray(fresh.finance.products)||
                 !Array.isArray(fresh.parties)||

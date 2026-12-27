@@ -2,8 +2,21 @@ const el=id=>document.getElementById("closing"+id);
 const won=n=>n==null?"—":BigInt(n).toLocaleString("ko-KR")+"원";
 const side=r=>r.side==="sale"?"매출":"매입";
 const period=r=>r.start+" ~ "+r.end;
+function validClosingDate(value){
+  if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const date=new Date(value+"T00:00:00Z");
+  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;
+}
+export function validClosingPeriods(periods){
+  return Array.isArray(periods)&&periods.every(p=>typeof p?.party==="string"&&p.party.trim()&&
+    ["sale","purchase"].includes(p.side)&&validClosingDate(p.start)&&validClosingDate(p.end)&&p.start<=p.end);
+}
 export function activeClosingPeriods(records){
-  return records.filter(r=>r.active).map(({payload:{party,side,start,end}})=>({party,side,start,end}));
+  if(!Array.isArray(records)||!records.every(r=>typeof r?.active==="boolean"))
+    throw Error("마감 이력이 올바르지 않습니다. 다시 조회하세요.");
+  const periods=records.filter(r=>r.active).map(r=>r.payload);
+  if(!validClosingPeriods(periods))throw Error("마감 거래처와 기간을 확인할 수 없습니다. 다시 조회하세요.");
+  return periods.map(({party,side,start,end})=>({party,side,start,end}));
 }
 function table(container, headers){
   const table=document.createElement("table"), head=table.createTHead().insertRow(), body=table.createTBody();
