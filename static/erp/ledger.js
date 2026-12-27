@@ -3781,6 +3781,13 @@ function reportRow(values,columns){
   return "<tr>"+values.map((v,i)=>`<td data-label="${esc(columns[i])}">${esc(typeof v==="bigint"?money(v):v)}</td>`).join("")+"</tr>";
 }
 
+// The API acts on the group head, but the ledger should stay on the selected line.
+export function decisionSelection(data,current){
+  if(data.manualGroup&&["post","reverse"].includes(data.op)&&
+      data.manualLines?.some(line=>line.id===current))return current;
+  return data.entry||data.manualGroup||data.request;
+}
+
 // Activity already includes signed reversals. Search filters only affect the list.
 export function partyRowEffect(row){
   if(!row.party_id||!row.effective_on||row.state==="draft")return "";
@@ -12804,6 +12811,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const continuedAuto=form.querySelector("[data-auto-reference]")?.checked;
     const nextFocus=nextDraftFocus(data,repeat,shortcutContinue,continuedAuto);
     const savedView=view;
+    const savedSelection=decisionSelection(data,view.id);
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
     let followEntry=null,failedLine=null;
@@ -12821,7 +12829,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         data.oneVoucher?"전표 초안 저장 완료 · "+(1+data.extraItems.length)+"개 품목을 확인하고 전표를 확정하세요.":
         data.extraItems?(1+data.extraItems.length)+"건 초안 저장 완료 · 전체 또는 선택한 전표를 확인하고 확정하세요.":
         data.op==="draft"?"초안 저장 완료 · 내용을 확인한 뒤 장부 확정을 눌러 주세요.":$("moneySubmit").textContent+" 완료";
-      Object.assign(view,{drafts:isDraft||data.op==="discard",id:data.entry||data.manualGroup||data.request,
+      Object.assign(view,{drafts:isDraft||data.op==="discard",id:savedSelection,
         factor:["post","unlink_balju"].includes(data.op)?1:data.op==="reverse"?-1:undefined,query:"",scroll:0,from:"",to:"",filters:{}});
       if(data.op==="cash_book")view.scope=data.request;
       if(isDraft)view.scope=isCash()?data.book:data.party;

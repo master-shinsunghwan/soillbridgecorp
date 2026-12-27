@@ -323,6 +323,15 @@ import {needsSlipDateReview} from "../static/erp/ledger.js";
   assert.equal(needsSlipDateReview("party",{...fields,kind:{value:"income"}}),false);
   assert.equal(needsSlipDateReview("party",{...fields,date:{validity:{valid:true}}}),false);
 }
+import {decisionSelection} from "../static/erp/ledger.js";
+{
+  const data={op:"post",manualGroup:"first",manualLines:[{id:"first"},{id:"second"}]};
+  assert.equal(decisionSelection(data,"second"),"second");
+  assert.equal(decisionSelection({...data,op:"reverse"},"second"),"second");
+  assert.equal(decisionSelection(data,"elsewhere"),"first");
+  assert.equal(decisionSelection({op:"draft",request:"new"},"second"),"new");
+  assert.equal(decisionSelection({op:"post",entry:"single"},"second"),"single");
+}
 import {partyPeriodBalances,partyRowEffect} from "../static/erp/ledger.js";
 {
   const row={party_id:"P",factor:-1,effective_on:"2026-12-02",ap:100,ap_balance:"330"};
