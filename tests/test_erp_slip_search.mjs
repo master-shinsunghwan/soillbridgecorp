@@ -2859,6 +2859,9 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
     assert.ok(!returnLookup(q)(manual));
   assert.ok(!returnLookup("창고:본창고")({...row,search:["창고:본창고"]}));
   console.log("PASS exact return warehouse is independent from memo, quantities and order terms");
+  assert.ok(returnLookup('재고처리：창고 창고:"본창고 A1"')({...manual,stockSource:"창고"}));
+  assert.ok(!returnLookup("재고처리:장부만")({...row,search:["재고처리:장부만"]}));
+  assert.ok(!returnLookup("재고처리:연동 재고처리:창고")({...row,stockSource:"창고"}));
   console.log("PASS return search separates exact original, remaining and recoverable quantities");
 }
 {
@@ -3921,6 +3924,13 @@ import {entryDateWarning} from "../static/erp/ledger.js";
   assert.equal(entryDateWarning({rangeUnderflow:true},max),"");
   assert.equal(entryDateWarning({},max),"");
   console.log("PASS missing and future trade dates retain context-specific lower limits");
+}
+import {returnStockSource} from "../static/erp/ledger.js";
+{
+  assert.equal(returnStockSource({}),"장부만");
+  assert.equal(returnStockSource({manual_stock_id:"w"}),"창고");
+  for(const link of ["movement_id","balju_line","balju_order","balju_link"])
+    assert.equal(returnStockSource({[link]:"x"}),"연동");
 }
 import {manualWarehouseHint,returnWarehouseHint,returnStockDecision} from "../static/erp/ledger.js";
 {

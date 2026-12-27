@@ -1388,10 +1388,21 @@ export function returnExclusions(candidates){
   for(const {blocked} of candidates)if(blocked)counts.set(blocked,(counts.get(blocked)||0)+1);
   return Array.from(counts,([label,count])=>label+" "+count+"건").join(" · ");
 }
+export function returnStockSource(e){
+  if(e.movement_id||e.balju_line||e.balju_link||e.balju_order)return "연동";
+  return e.manual_stock_id?"창고":"장부만";
+}
+
 export function returnLookup(query){
   const terms=[];
-  let warehouse;
+  let warehouse,stockSource;
   for(const token of query.match(/창고[:：]"[^"]*"(?=\s|$)|\S+/g)||[]){
+    if(/^재고처리[:：]/.test(token)){
+      const value=token.slice(5);
+      if(!["창고","장부만","연동"].includes(value)||stockSource&&stockSource!==value)return ()=>false;
+      stockSource=value;
+      continue;
+    }
     if(/^잔여(공급가|세액|합계)[:：]/.test(token)){
       if(!/^잔여(공급가|세액|합계)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/.test(token))return ()=>false;
       terms.push(token.replace(/원$/,""));
@@ -1406,7 +1417,8 @@ export function returnLookup(query){
   }
   const movement=movementLineLookup(terms.join(" "));
   const match=originalLookup(movement.terms.join(" "),/^(원수량|확정|초안|잔여|가능|잔여공급가|잔여세액|잔여합계)[:：](\d+|\d{1,3}(?:,\d{3})+)$/,row=>row.quantities);
-  return row=>(!warehouse||row.warehouse===warehouse)&&movement.match(row.movementLine)&&match(row);
+  return row=>(!stockSource||row.stockSource===stockSource)&&(!warehouse||row.warehouse===warehouse)&&
+    movement.match(row.movementLine)&&match(row);
 }
 
 export function settlementLookup(query){
@@ -10603,9 +10615,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return;
     }
     const warehouses=new Map(canMove()?db.stock.map(s=>[s.id,s.warehouse]):[]);
+    const stockSource=e=>canMove()?returnStockSource(e):"";
     const source=e=>{
       return [orderReference(e),shipmentLabel(e),
-        returnWarehouseHint(e,warehouses.get(e.manual_stock_id))].filter(Boolean).join(" · ");
+        returnWarehouseHint(e,warehouses.get(e.manual_stock_id))||stockSource(e)].filter(Boolean).join(" · ");
     };
     const room=e=>e.movement_id?"원전표 잔여 "+money(returnRoom(e))+" · 회수분 중 반입 가능 "+
       money(Math.min(returnRoom(e),recovery().available(e.movement_id))):"잔여 "+money(returnRoom(e));
@@ -10623,7 +10636,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // The original line balance excludes pending returns, not payments or recovery limits.
       if(balance)Object.assign(quantities,{잔여공급가:balance.supply,잔여세액:balance.tax,잔여합계:balance.total});
       const warehouse=hasManualWarehouse(e)?warehouses.get(e.manual_stock_id):null;
-      return {entry:e,option:[e.id,label],quantities,warehouse,movementLine:journalMovementLine(e,movementById),
+      return {entry:e,option:[e.id,label],quantities,warehouse,stockSource:stockSource(e),movementLine:journalMovementLine(e,movementById),
         search:[label,e.reference,e.memo,e.slip_note,e.item_note,appliedPrivateName(e,false),...scheduleFor(e).terms,
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
         ...originalAmountTerms(e.price,e.gross,left>0&&left<e.quantity?balance?.total:undefined)],blocked:blocked(e)};
@@ -10688,6 +10701,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다. '+
       '정확히 찾으려면 대소문자를 구분해 거래처코드:S1 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. '+
       (["sale_return","receipt"].includes(request.kind)?"출고 물류행은 물류행:SB-TEST-001로 찾을 수 있습니다. ":"")+
+      (request.op==="pickOriginal"&&canMove()?"원전표 구분은 재고처리:장부만, 재고처리:창고, 재고처리:연동으로 검색하세요. ":"")+
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원단가·원전표 합계·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
