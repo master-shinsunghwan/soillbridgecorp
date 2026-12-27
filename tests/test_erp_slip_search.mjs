@@ -746,6 +746,17 @@ import {lineDiscountLimits} from "../static/erp/ledger.js";
   assert.equal(lineDiscountLimits(999999999999,"99999999"),null);
   console.log("PASS fixed line discount range respects unit divisibility and both amount caps");
 }
+import {blankItemTaxes} from "../static/erp/ledger.js";
+{
+  const line={sku:"A",qty:"3",price:"105",tax:""};
+  const rows=[line,{...line,tax:"0"},{...line,tax:"5"},{...line,sku:"B"},{...line,qty:""},{...line,price:"999999999999"}];
+  const exempt=new Set(["B"]);
+  assert.deepEqual(blankItemTaxes(rows,exempt,"round"),[{index:0,tax:"32"}]);
+  assert.deepEqual(blankItemTaxes(rows,exempt,"truncate"),[{index:0,tax:"31"}]);
+  assert.deepEqual(blankItemTaxes(rows,exempt,"round",0),[]);
+  assert.deepEqual(blankItemTaxes(rows,exempt,""),[]);
+}
+console.log("PASS fill only empty eligible line taxes with explicit rounding");
 import {adjustedUnitPrice,batchPriceOrigin,discountedLinePrice,ledgerItemAmounts} from "../static/erp/ledger.js";
 {
   const ref={label:"매입",price:1500},discount={percent:"10",direction:"subtract"};

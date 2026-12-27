@@ -4050,6 +4050,15 @@ function balanceCheck(db,api,cash,scope){
 }
 
 // Positive, whole-won manual item only. No rate is applied while typing a voucher.
+export function blankItemTaxes(lines,exempt,mode,skip=-1){
+  if(!["round","truncate"].includes(mode))return [];
+  return lines.flatMap(({sku,qty,price,tax},index)=>{
+    if(index===skip||!sku||exempt.has(sku)||tax!=="")return [];
+    const result=manualAmounts(qty,price,"",mode);
+    return result.error?[]:[{index,tax:String(result.tax)}];
+  });
+}
+
 export function manualAmounts(quantity,price,total,rounding){
   if(!/^\d{1,8}$/.test(quantity)||BigInt(quantity)===0n)return {error:"수량을 먼저 입력하세요."};
   const qty=BigInt(quantity),fromTotal=!price||/^0+$/.test(price);
@@ -8395,6 +8404,29 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   const note=form.querySelector("[data-item-note]");
   const taxNote=form.querySelector("[data-tax-note]");
   const batchNotes=form.querySelector("[data-exempt-notes]");
+  const taxButtons=form.querySelectorAll("[data-blank-taxes]");
+  function taxTargets(mode){
+    if(lines.length<2||!["purchase","sale"].includes(f.kind.value)||!f.party.value||f.costType.value||
+        f.tax.disabled||f.tax.readOnly)return [];
+    return blankItemTaxes(lines,taxFreeItems,mode,f.tax.validity.badInput?current:-1);
+  }
+  for(const button of taxButtons)button.onclick=()=>{
+    if(save.disabled)return;
+    lines[current]=read();
+    const mode=button.dataset.blankTaxes;
+    for(const {index,tax} of taxTargets(mode)){
+      const row=lines[index];
+      row.tax=tax;
+      row.taxBasis={scope:taxScope(f,row.sku),qty:row.qty,price:row.price,tax,
+        method:mode==="round"?"일괄 반올림":"일괄 버림"};
+      if(index===current){
+        f.tax.value=tax;
+        terms.taxBasis=row.taxBasis;
+      }
+    }
+    form.oninput();
+    f.tax.focus();
+  };
   const noteTargets=()=>emptyExemptNotes(lines,taxFreeItems,f.tax.validity.badInput||note.value?current:-1);
   batchNotes.onclick=()=>{
     if(save.disabled||lines.length<2||!["sale","purchase"].includes(f.kind.value))return;
@@ -8834,9 +8866,17 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       find.title=multi?"품목 찾기 (F2 또는 품목·수량 칸에서 F12)":findTitle;
     }
     batchNotes.hidden=true;
+    for(const button of taxButtons)button.hidden=true;
     if(!multi){list.replaceChildren();return;}
     display.querySelector("strong").textContent="품목 "+lines.length+"건 · 목록 전환 F5";
     lines[current]=read();
+    for(const button of taxButtons){
+      const mode=button.dataset.blankTaxes,targets=taxTargets(mode);
+      if(!targets.length)continue;
+      const amount=targets.reduce((sum,row)=>sum+Number(row.tax),0);
+      button.hidden=false;
+      button.textContent="빈 세액 10% "+(mode==="round"?"반올림":"버림")+" · "+targets.length+"건 "+money(amount)+"원";
+    }
     const noteCount=noteTargets().length;
     if(noteCount&&["sale","purchase"].includes(f.kind.value)){
       batchNotes.hidden=false;
@@ -11417,6 +11457,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<button type="button" data-zero-exempt hidden title="선택한 면세 표시 품목의 빈 세액만 입력합니다. 단가와 비고는 유지합니다.">면세 품목 · 세액 0원 입력</button>'+
           '<button type="button" data-tax-note hidden title="세액은 변경하지 않고 내부 비고에만 입력합니다">면세 비고 입력</button>'+
           '<button type="button" data-exempt-notes hidden title="품목대장 면세 표시 중 세액이 비어 있거나 0원인 행만 적용합니다. 세액과 기존 비고는 유지합니다."></button>'+
+          '<button type="button" data-blank-taxes="round" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
+          '<button type="button" data-blank-taxes="truncate" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F5"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.'+
