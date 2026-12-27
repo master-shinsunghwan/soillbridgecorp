@@ -3034,7 +3034,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     ${cash?"":'<label>인쇄 방향<select name="orientation"><option value="">기본 설정</option><option value="portrait">A4 세로인쇄</option><option value="landscape">A4 가로인쇄</option></select></label>'}
     <label><input name="total" type="checkbox" checked>소계함</label>
     ${cash?"":'<button type="button" data-arrange>출력순서 변경</button><button type="button" data-reset-order disabled>순서 초기화</button>'}
-    ${cash?"":'<button type="button" data-xlsx>엑셀 출력</button><small data-sheet-status role="status"></small>'}
+    <button type="button" data-xlsx>엑셀 출력</button><small data-sheet-status role="status"></small>
     <button type="button" data-close>닫기</button><button type="submit" class="primary">인쇄</button>
     </form><div class="sheets"></div>`;
   const form=modal.querySelector("form"),sheets=modal.querySelector(".sheets"),f=form.elements;
@@ -3102,9 +3102,12 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
       arrange.onclick=()=>arrangeJournal(data,next=>{custom=next;draw();});
       reset.disabled=!custom;
       reset.onclick=resetOrder;
+    }
+    {
       const download=form.querySelector("[data-xlsx]"),status=form.querySelector("[data-sheet-status]");
       const tooMany=data.length>300;
       status.textContent=tooMany?"엑셀은 300건까지 지원합니다. 기간이나 선택 범위를 줄이세요.":
+        cash?"엑셀은 조회 행과 거래 직후 잔액만 저장 · 소계·기간 잔액 제외 · 최대 300건":
         compact?"엑셀은 거래행만 저장 · 소계와 잔액 제외":"엑셀은 소계 제외 · 최대 300건";
       download.disabled=!data.length||tooMany;
       download.onclick=async()=>{
@@ -3112,7 +3115,8 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
         for(const control of inputs)control.disabled=true;
         status.textContent="엑셀 준비 중";
         try{
-          const sheet=items?{op:"ledger_xlsx",detail:true,itemReport:"lines",memoMode:"both"}:
+          const sheet=cash?{op:"journal_xlsx",cashBook:true,detail:!!q.detail}:
+            items?{op:"ledger_xlsx",detail:true,itemReport:"lines",memoMode:"both"}:
             compact?{op:"journal_xlsx",compact:true,detail:false}:
             {op:"journal_xlsx",detail:!!q.detail};
           await downloadSheet({...sheet,actor:db.actor,

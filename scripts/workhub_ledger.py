@@ -1909,6 +1909,9 @@ def journal_workbook(db, data):
 
     picks, detail = data.get("rows"), data.get("detail")
     compact = data.get("compact", False)
+    cash_book = data.get("cashBook", False)
+    if type(cash_book) is not bool or (cash_book and (compact or data.get("op") != "journal_xlsx")):
+        raise Invalid("입출금 장부 출력 조건을 확인하세요.")
     if type(compact) is not bool or (compact and (detail or data.get("op") != "journal_xlsx")):
         raise Invalid("간단히는 입출내역관리 거래내역서에서만 선택하세요.")
     if not isinstance(picks, list) or not 1 <= len(picks) <= 300 or type(detail) is not bool:
@@ -1944,6 +1947,40 @@ def journal_workbook(db, data):
                 "sale_refund": "반품 환불", "purchase_refund": "반품 환불"}
     book = Workbook()
     sheet = book.active
+    if cash_book:
+        if any(not r["book_id"] for r in rows):
+            raise Invalid("입출금 장부 전표만 선택하세요.")
+        # Calculate before filtering by selection, using the same tie order as read().
+        history = db.execute("""
+            SELECT id, factor, cash, balance FROM (
+                SELECT a.id, a.factor, a.cash, b.opening + sum(a.cash) OVER (
+                    PARTITION BY a.book_id ORDER BY a.effective_on, act.created_at, act.id
+                ) AS balance
+                FROM erp.ledger_activity a JOIN erp.cash_book b ON b.id=a.book_id
+                JOIN erp.action act ON act.id=a.action_id
+                WHERE a.book_id=ANY(%s::uuid[])
+            ) AS history WHERE id=ANY(%s::uuid[])""",
+            (list({r["book_id"] for r in rows}), [key[0] for key in keys])).fetchall()
+        balances = {(str(r["id"]), r["factor"]): r for r in history}
+        sheet.title = "입출금 장부"
+        sheet.append(["날짜", "장부명", "구분", "전표번호"] +
+                     (["계정과목", "적요", "거래처"] if detail else []) + ["입금액", "출금액", "거래 직후 잔액"])
+        for (entry, factor), row in zip(keys, rows):
+            activity = balances.get((str(entry), factor))
+            if not activity:
+                raise Invalid("입출금 장부를 다시 조회하세요.")
+            cash = activity["cash"]
+            label = ("취소 " if factor == -1 else "") + kinds[row["kind"]]
+            values = [row["effective_on"], row["book"], label, row["reference"]]
+            if detail:
+                values += [accounts[row["kind"]], row["memo"],
+                           " · ".join(filter(None, (row["party"], row["party_code"])))]
+            balance = int(activity["balance"])
+            values += [cash if cash > 0 else None, -cash if cash < 0 else None,
+                       str(balance) if abs(balance) >= 10**15 else balance]
+            sheet.append(values)
+        widths = [16, 22, 18, 28] + ([17, 36, 28] if detail else []) + [18, 18, 23]
+        return finish_ledger_sheet(book, widths, "입출금 장부")
     if data.get("op") == "ledger_xlsx":
         mode = data.get("memoMode")
         if mode not in ("fallback","both","hide") or any(not r["party_id"] for r in rows):

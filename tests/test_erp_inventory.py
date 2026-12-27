@@ -2420,6 +2420,36 @@ class Inventory(unittest.TestCase):
         self.assertEqual(len(batch), 2)
         self.assertTrue(all(r["quick_entry"] and r["state"] == "draft" for r in batch))
 
+    def test_cash_journal_workbook(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from workhub_ledger import journal_workbook
+
+        book = self.book(250)
+        income = self.entry("income", book=book, price=500, memo="=1+1")
+        expense = self.entry("expense", book=book, price=650)
+        self.write("reverse", entry=expense, date="2026-02-02", reason="입력 취소")
+        sale = self.entry("sale")
+        with erp.connect() as db:
+            def export(rows, **opts):
+                args = dict(op="journal_xlsx", rows=rows, detail=True, cashBook=True)
+                body, _ = journal_workbook(db, {**args, **opts})
+                return load_workbook(BytesIO(body)).active
+
+            sheet = export([[expense,-1],[income,1],[expense,1]])
+            self.assertEqual(sheet.title, "입출금 장부")
+            self.assertEqual(sheet["F3"].data_type, "s")
+            self.assertEqual([row[-3:] for row in list(sheet.values)[1:]],
+                             [(650,None,750),(500,None,750),(None,650,100)])
+            short = export([[expense,1]], detail=False)
+            self.assertEqual(short.max_column, 7)
+            self.assertEqual(short["G2"].value, 100)
+            for opts in [dict(compact=True,detail=False),dict(op="ledger_xlsx"),dict(cashBook=1)]:
+                with self.assertRaises(erp.Invalid):
+                    export([[income,1]], **opts)
+            with self.assertRaises(erp.Invalid):
+                export([[income,1],[sale,1]])
+
     def test_journal_workbook(self):
         from io import BytesIO
         from openpyxl import load_workbook
