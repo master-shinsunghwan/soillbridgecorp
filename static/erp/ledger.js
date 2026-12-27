@@ -849,8 +849,9 @@ export function entryDateWarning(validity,max,label="거래일"){
   return "";
 }
 
-export function needsSlipItemReview(name,{sku,costType}){
-  return ["qty","price","tax"].includes(name)&&!!sku?.required&&!sku.value&&
+export function needsSlipItemReview(name,{sku,costType,kind},direct=false){
+  const tradeMemo=direct&&name==="memo"&&trades.includes(kind?.value);
+  return (["qty","price","tax"].includes(name)||tradeMemo)&&!!sku?.required&&!sku.value&&
     !sku.disabled&&!sku.hidden&&!costType?.value;
 }
 
@@ -858,7 +859,7 @@ export function needsSlipDateReview(name,fields,direct=false){
   const date=fields.date;
   if(!date||date.disabled||date.readOnly||date.hidden)return false;
   // A mouse or touch can jump straight to amounts, bypassing the book step.
-  const amountStep=["qty","price","tax"].includes(name);
+  const amountStep=["qty","price","tax"].includes(name)||(direct&&name==="memo"&&!fields.returnMode);
   // Enter can start from a selected item or charge after a pointer jump.
   if(name==="sku"||name==="costType"){
     const field=fields[name];
@@ -872,7 +873,7 @@ export function needsSlipDateReview(name,fields,direct=false){
     if(trades.includes(kind))return !!fields.party?.value&&!date.validity.valid;
     if(["income","expense"].includes(kind))return !!fields.book?.value&&!date.validity.valid;
   }
-  if(name==="book"||(name==="kind"||direct&&name==="memo")&&["income","expense"].includes(fields.kind?.value))
+  if(name==="book"||name==="kind"&&["income","expense"].includes(fields.kind?.value))
     return !!fields.book?.value&&!date.validity.valid;
   return (name==="party"||name==="kind")&&!!fields.party?.value&&
     trades.includes(fields.kind?.value)&&!date.validity.valid;
@@ -1993,8 +1994,9 @@ export function directSlipStep(e,name,fields){
   if(name==="reference"||name==="separateReason")return "review";
   if(name==="tax"&&fields.returnMode&&quickAmountStep(fields,name)==="qty")return "qty";
   // A touch or mouse can skip required amounts on the full trade slip.
-  if((name==="price"||name==="tax")&&trades.includes(fields.kind?.value)){
-    for(const key of name==="price"?["qty"]:["qty","price"]){
+  const amountIndex=["qty","price","tax","memo"].indexOf(name);
+  if(amountIndex>0&&trades.includes(fields.kind?.value)){
+    for(const key of ["qty","price","tax"].slice(0,amountIndex)){
       const field=fields[key];
       if(field&&!field.disabled&&!field.readOnly&&!field.hidden&&field.validity?.valid===false)return key;
     }
@@ -14243,13 +14245,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           f.date.reportValidity();
           return;
         }
-        if(needsSlipItemReview(e.target.name,f)){
+        if(needsSlipItemReview(e.target.name,f,advance===directSlipStep)){
           f.sku.focus();
           f.sku.reportValidity();
           return;
         }
         const zeroTax=$("zeroQuickTax");
-        if((advance===directSlipStep&&e.target===f.memo&&step==="price")||
+        if((advance===directSlipStep&&e.target===f.memo&&["qty","price","tax"].includes(step))||
             (e.target===f.price&&step==="qty")||
             ((e.target===f.tax||e.target===f.planBook)&&["qty","price","tax"].includes(step))){
           focusSlipField(f[step]);

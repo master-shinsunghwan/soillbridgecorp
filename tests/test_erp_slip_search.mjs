@@ -471,6 +471,15 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
     assert.equal(needsSlipItemReview(name,{}),false);
   }
   assert.equal(needsSlipItemReview("sku",{sku}),false);
+  for(const value of ["sale","purchase"]){
+    const form={sku,kind:{value},party:{value:"P"},date:{validity:{valid:false}}};
+    assert.ok(needsSlipItemReview("memo",form,true));
+    assert.ok(needsSlipDateReview("memo",form,true));
+    assert.ok(!needsSlipItemReview("memo",form,false));
+    assert.ok(!needsSlipDateReview("memo",form,false));
+    assert.ok(!needsSlipItemReview("memo",{...form,sku:{required:false}},true));
+    assert.ok(!needsSlipItemReview("memo",{...form,costType:{value:"fee"}},true));
+  }
   console.log("PASS require registered items only on multi-line amount jumps");
 }
 {
@@ -3782,6 +3791,9 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     const full={...sale,kind:{value},qty:invalid,price:invalid};
     assert.equal(directSlipStep(key,"price",full),"qty");
     assert.equal(directSlipStep(key,"tax",full),"qty");
+    assert.equal(directSlipStep(key,"memo",full),"qty");
+    assert.equal(directSlipStep(key,"memo",{...full,qty:{readOnly:true}}),"price");
+    assert.equal(directSlipStep(key,"memo",{...full,qty:{},price:{},tax:invalid}),"tax");
     for(const attr of ["hidden","disabled","readOnly"]){
       const qty={...invalid,[attr]:true};
       assert.equal(directSlipStep(key,"tax",{...full,qty}),"price");
