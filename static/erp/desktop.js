@@ -1919,6 +1919,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     };
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
       (pickerItem?` · 조회 전용 · 닫으면 ${view.fromJournal?"입출내역관리":view.fromLedger?"거래처원장":view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
+    if(itemHistory||tabbed)summary.textContent+=itemHistory||mode==="item"?" · 결과 행에서 Tab → 자료 수":" · 결과 행에서 Tab → 선택";
     if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(includesLinkedReturns(q))summary.textContent+=" · 연결 반품과 취소는 각 처리일 기준입니다.";
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
@@ -2044,10 +2045,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
     const hit=e.target.closest("[data-hit]");
     if(!hit)return;
-    if(e.key==="Tab"&&e.target===hit&&tabbed&&mode!=="all"){
+    if(e.key==="Tab"&&e.target===hit&&(tabbed||itemHistory)){
       e.preventDefault();
-      const next=mode==="trade"?selectSlip:fields.limit.disabled?fields.count:fields.limit;
-      next.focus();
+      const count=fields.limit.disabled?fields.count:fields.limit;
+      (itemHistory||mode==="item"?count:selectSlip).focus();
       return;
     }
     if(e.key==="Enter"&&!pickerItem){
