@@ -2135,6 +2135,13 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   assert.match(returnReversalSchedule(sale,plan,row,[]),/미결 0원 → 취소 후 예상 2,200원.*일치/);
   assert.match(returnReversalSchedule(sale,plan,row,[draft]),/재확인/);
   assert.match(returnReversalSchedule(sale,{...plan,pending:400},row,[draft]),/일치/);
+  const other={...draft,id:"d2",kind:"sale_return",gross:500,credit_amount:200};
+  const pending=[draft,other,{...draft,id:"d3",target_id:"another"},{...draft,id:"d4",state:"discarded"}];
+  for(const schedule of [null,plan])
+    assert.match(returnReversalSchedule(sale,schedule,row,pending),/결제분 1,100원.*기존 초안 700원.*수금 가능 1,500원/);
+  assert.match(preview({},[{...draft,gross:2300}]),/예상 미결액을 100원 초과/);
+  assert.doesNotMatch(preview({},[{...draft,reversal_id:"rev"}]),/기존 초안/);
+  console.log("PASS return cancellation shows net draft capacity on the same trade with or without a schedule");
   for(const change of [{state:"draft"},{credit_amount:3300},{kind:"purchase_return"},{target_id:"x"},{party_id:"x"},{reversal_id:"x"}])
     assert.equal(returnReversalSchedule(sale,plan,{...row,...change},[]),"");
   console.log("PASS return reversal restores only net credit against the original schedule and checks pending drafts");

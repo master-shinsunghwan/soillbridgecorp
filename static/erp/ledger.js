@@ -509,8 +509,12 @@ export function returnPendingPreview(original,gross,pending,currentCredit=null){
     const reduction=BigInt(gross)-BigInt(currentCredit);
     if(reduction!==remaining-after)return "";
     reserved-=reduction;
-    if(reserved<=0n)return "";
   }
+  return pendingCapacityText(original,after,reserved);
+}
+
+function pendingCapacityText(original,after,reserved){
+  if(reserved<=0n)return "";
   if(reserved>after)return "기존 초안이 예상 미결액을 "+money(reserved-after)+"원 초과합니다. 확정 순서와 초안 금액을 확인하세요.";
   return "기존 초안 "+money(reserved)+"원 제외 후 추가 "+(original.kind==="sale"?"수금":"지급")+
     " 가능 "+money(after-reserved)+"원";
@@ -560,18 +564,20 @@ export function returnReversalSchedule(original,plan,row,entries){
   if(restored<0n||row.credit_amount<0)return "";
   const after=BigInt(original.remaining)+restored;
   if(after>BigInt(original.gross))return "";
-  if(!plan?.amount){
-    const label=original.kind==="sale"?"미수금":"미지급금";
-    return "원전표 "+label+" "+money(original.remaining)+"원 → 취소 후 예상 "+money(after)+"원"+
-      (row.credit_amount>0?" · 결제분 "+money(row.credit_amount)+"원은 복원액에서 제외됩니다.":"")+dateHint;
-  }
-  if(plan.entry_id!==original.id||restored===0n)return "";
   const pending=linkedTradeRows(original,entries).reduce((sum,e)=>e.state==="draft"?
     sum+BigInt(e.gross)-BigInt(e.credit_amount||0):sum,0n);
+  const capacity=pendingCapacityText(original,after,pending);
+  const details=(row.credit_amount>0?" · 결제분 "+money(row.credit_amount)+"원은 복원액에서 제외됩니다.":"")+
+    (capacity?" · "+capacity:"")+dateHint;
+  if(!plan?.amount){
+    const label=original.kind==="sale"?"미수금":"미지급금";
+    return "원전표 "+label+" "+money(original.remaining)+"원 → 취소 후 예상 "+money(after)+"원"+details;
+  }
+  if(plan.entry_id!==original.id||restored===0n)return "";
   const action=needsReview(plan,Number(after),pending)?"취소 후 일정을 재확인하세요.":
     "취소 후 미결 잔액과 초안 금액이 일정 등록 당시와 일치합니다.";
   return "기존 "+(original.kind==="sale"?"수금":"지급")+" 예정 "+plan.planned_on+" · "+money(plan.amount)+
-    "원 · 미결 "+money(original.remaining)+"원 → 취소 후 예상 "+money(after)+"원 · "+action+dateHint;
+    "원 · 미결 "+money(original.remaining)+"원 → 취소 후 예상 "+money(after)+"원 · "+action+details;
 }
 
 export function returnImpact(kind,gross,tax,undo=false,quantity,unit=""){
