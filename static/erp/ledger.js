@@ -9850,8 +9850,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     hint.hidden=!balance;
     const summary=preview||(balance?balance+" · 전체 기간 확정 기준":"");
     const method=form.elements.paymentMethod;
-    const report=cash&&balance&&method&&bookField&&!bookField.disabled?
-      cashReportHint(paymentBooks(books,method.value,form.elements.date.value),id):"";
+    // Standalone settlements have no planned method. Income and expense
+    // already display the report class beside the automatic account.
+    const report=cash&&balance&&bookField&&!bookField.disabled&&!form.querySelector("[data-cash-account]")?
+      cashReportHint(method?paymentBooks(books,method.value,form.elements.date.value):books,id):"";
     const text=report?summary+" · "+report:summary;
     if(hint.textContent!==text)hint.textContent=text;
     if(!cash)return;
