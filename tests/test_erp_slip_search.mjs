@@ -302,7 +302,13 @@ import {plannedTrade,selectedReturn,tradeTarget} from "../static/erp/desktop.js"
   assert.equal(selectedReturn([],sale,{lines:[sale,{...sibling,movement_id:"ship"}]}),undefined);
   console.log("PASS selected return for a posted trade rejects linked, exhausted, incomplete or reversed sources");
 }
-import {voucherTaxComparison} from "../static/erp/ledger.js";
+import {voucherTaxComparison,lineTaxComparison} from "../static/erp/ledger.js";
+{
+  const amounts=[1005n,2005n];
+  assert.deepEqual(lineTaxComparison(amounts,301n),{truncate:300n,round:302n,vsTruncate:1n,vsRound:-1n});
+  assert.equal(voucherTaxComparison(3010n,301n).vsRound,0n);
+  assert.deepEqual(lineTaxComparison([999999999995n],0n),voucherTaxComparison(999999999995n,0n));
+}
 {
   assert.deepEqual(voucherTaxComparison(1005n,100n),{truncate:100n,round:101n,vsTruncate:0n,vsRound:-1n});
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});

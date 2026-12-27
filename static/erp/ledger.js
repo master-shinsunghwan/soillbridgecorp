@@ -7626,6 +7626,16 @@ export function voucherTaxComparison(supply,tax){
   return {truncate,round,vsTruncate:tax-truncate,vsRound:tax-round};
 }
 
+export function lineTaxComparison(supplies,entered){
+  let truncate=0n,round=0n;
+  for(const amount of supplies){
+    const line=voucherTaxComparison(amount,0n);
+    truncate+=line.truncate;
+    round+=line.round;
+  }
+  return {truncate,round,vsTruncate:entered-truncate,vsRound:entered-round};
+}
+
 export function manualOrderRows(lines,catalog,taxFreeItems=new Set()){
   const number=(raw,zero=false)=>/^\d{1,12}$/.test(raw)&&(zero||Number(raw)>0)?BigInt(raw):null;
   return lines.map(line=>{
@@ -8391,7 +8401,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     lines[current]=read();
     let supply=0n,tax=0n,missing=0;
     let exemptSupply=0n,exemptTax=0n,exemptCount=0;
-    const complete=[];
+    const complete=[],comparisonBases=[];
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
     const collisions=[],unchecked=[],memoReviews=[];
     const priceItems=pricedItems();
@@ -8413,7 +8423,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           exemptCount++;
           exemptSupply+=amount;
           exemptTax+=lineTax;
-        }
+        }else comparisonBases.push(amount);
         complete.push({sku_id:row.sku,quantity:row.qty,manual_stock_id:row.manualStock});
       }else missing++;
       const total=ready?money(amount+BigInt(row.tax))+"원":"입력 중";
@@ -8455,6 +8465,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const compareTax=single.checked&&!missing&&!issue&&complete.length>exemptCount;
     const base=supply-exemptSupply,entered=tax-exemptTax;
     const comparison=voucherTaxComparison(base,entered);
+    const perLine=compareTax&&comparisonBases.length>1?lineTaxComparison(comparisonBases,entered):null;
     const delta=n=>(n>0n?"+":n<0n?"−":"")+money(n<0n?-n:n)+"원";
     const expanded=list.querySelector("[data-voucher-tax]")?.open;
     const duplicateLinks=(issue?.indices||[]).map(i=>
@@ -8478,7 +8489,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         품목대장 면세 표시 제외 ${complete.length-exemptCount}건 · 공급가 ${money(base)}원 · 입력 세액 ${money(entered)}원<br>
         원 미만 버림 ${money(comparison.truncate)}원 · 차이 ${delta(comparison.vsTruncate)}<br>
         원 단위 반올림 ${money(comparison.round)}원 · 차이 ${delta(comparison.vsRound)}<br>
-        차이 = 입력 세액 − 합산 기준액. 품목별 계산과 다를 수 있으며 입력값은 유지됩니다.
+        ${perLine?`<div data-line-tax-comparison>품목별 계산 후 합산<br>
+          원 미만 버림 ${money(perLine.truncate)}원 · 차이 ${delta(perLine.vsTruncate)}<br>
+          원 단위 반올림 ${money(perLine.round)}원 · 차이 ${delta(perLine.vsRound)}
+        </div>`:""}
+        차이 = 입력 세액 − 각 계산 기준액. 입력값은 유지됩니다.
       </details>`:""}
       <span data-line-total>공급가 ${money(supply)}원 · 세액 ${money(tax)}원</span>
       <strong>합계 ${money(supply+tax)}원</strong>
