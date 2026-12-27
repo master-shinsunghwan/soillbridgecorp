@@ -3497,7 +3497,21 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const canFilter=field&&(cash||type==="party")&&actor!=null;
   let favorites=[],bookToggle;
   if(canFilter){
-    try{favorites=bookSlotOptions(options,localStorage.getItem("erp.bookmarks.v1."+actor),cash);}catch{}
+    const key="erp.bookmarks.v1."+actor;
+    const readFavorites=()=>{
+      try{return bookSlotOptions(options,localStorage.getItem(key),cash);}catch{return [];}
+    };
+    favorites=readFavorites();
+    const syncFavorites=event=>{
+      if(!modal.open||event.key!==null&&event.key!==key)return;
+      favorites=readFavorites();
+      if(!favoritesOnly)return;
+      const refocus=list.contains(document.activeElement);
+      show();
+      if(refocus)input.focus();
+    };
+    window.addEventListener("storage",syncFavorites);
+    modal.addEventListener("close",()=>window.removeEventListener("storage",syncFavorites),{once:true});
     bookToggle=document.createElement("button");
     bookToggle.type="button";
     bookToggle.dataset.bookFilter="";

@@ -9253,6 +9253,11 @@ export function linkedTradeRows(parent,entries){
 
 export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedgerReady}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
+  window.addEventListener("storage",event=>{
+    if(!dialog.open||!db||event.key!==null&&event.key!=="erp.bookmarks.v1."+db.actor)return;
+    for(const field of form.querySelectorAll(".entryBook select"))
+      field.dispatchEvent(new Event("bookmarkschange"));
+  });
   function bindBookLookup(field,prompt=false,typed=false){
     if(!field||field.disabled)return;
     const cash=field.name==="book"||field.name==="planBook";
@@ -9310,9 +9315,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
     button.onclick=()=>lookup();
     // Touch equivalent of Ctrl+Z, restricted to the current book side.
-    let saved;
-    try{saved=localStorage.getItem("erp.bookmarks.v1."+db.actor);}catch{}
-    if(saved){
+    {
       const favorite=document.createElement("button");
       favorite.type="button";
       favorite.dataset.entryFavorite="";
@@ -9320,12 +9323,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       favorite.title=(cash?"입출금 장부":"거래처")+" 즐겨찾기 열기 (Ctrl+Z)";
       favorite.setAttribute("aria-label",favorite.title);
       favorite.onclick=()=>lookup(true);
+      let saved;
       const updateFavorite=()=>{
-        if(!bookSlotOptions(availableBooks(),saved,cash).length){favorite.remove();return;}
+        if(!saved||!bookSlotOptions(availableBooks(),saved,cash).length){
+          if(document.activeElement===favorite)field.focus();
+          favorite.remove();
+          return;
+        }
         favorite.disabled=field.disabled;
         if(!favorite.parentNode)wrapper.append(favorite);
       };
-      updateFavorite();
+      const refreshFavorite=()=>{
+        try{saved=localStorage.getItem("erp.bookmarks.v1."+db.actor);}catch{saved=null;}
+        updateFavorite();
+      };
+      field.addEventListener("bookmarkschange",refreshFavorite);
+      refreshFavorite();
       new MutationObserver(updateFavorite).observe(field,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled"]});
     }
     field.onkeydown=e=>{
