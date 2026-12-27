@@ -835,7 +835,15 @@ function draw(){
     $("productSearchBy").onchange=e=>{v.searchBy=e.target.value;v.aliasScope="";v.scroll=0;drawFilteredList();$("search").focus();};
     $("productLimit").value=String(v.limit||0);
     $("productLimit").onchange=e=>{v.limit=Number(e.target.value);v.scroll=0;drawFilteredList();};
-    $("productPrint").onclick=()=>productPrint(db,records,v);
+    $("productPrint").onclick=()=>{
+      // Keep the selected rows and component quantities on the same preview snapshot.
+      const capacities=new Map();
+      for(const row of records){
+        const parts=db.componentRecipes?.[row.id]?.parts;
+        if(parts?.length)capacities.set(row.id,warehouseKitCapacity(stockById,row,parts)?.capacity??null);
+      }
+      productPrint(db,records,v,null,capacities);
+    };
     if(can("item_profile")&&db.finance.gradeSettings){
       $("productPrint").insertAdjacentHTML("beforebegin",button("매출등급가 설정",'id="openGradeSettings"'));
       $("openGradeSettings").onclick=()=>gradeSettingsDialog(db,api,refresh);

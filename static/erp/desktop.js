@@ -2359,7 +2359,7 @@ export function pickerPrintRows(stock,options){
   return [...grouped.values()].flat();
 }
 
-export function productPrint(db,records,view={},source=null){
+export function productPrint(db,records,view={},source=null,capacities=new Map()){
   if(!records.length)return;
   if(source){
     if(!source.matches("#itemPicker[open]:modal")||document.querySelector("#productPreview[open]"))return;
@@ -2373,6 +2373,7 @@ export function productPrint(db,records,view={},source=null){
       <label>보고서 유형<select name="format"><option value="simple">간단히</option>
         <option value="inventory">자세히 · 재고 전용</option><option value="detail">자세히 · 항목 선택</option></select></label>
       <label>표시 항목<select name="column"><option value="empty">공란으로</option><option value="stock">재고 수량</option>
+       ${capacities.size?'<option value="kitCapacity">세트 구성 가능 수량</option>':""}
        ${db.finance?'<option value="sale">출고 단가 · 최근 매출</option><option value="purchase">입고 단가 · 최근 매입</option><option value="base">입고 단가 · 품목대장 기준</option>':""}
       </select></label>
       <label>인쇄 방향<select name="orientation"><option value="portrait">세로인쇄</option><option value="landscape">가로인쇄</option></select></label>
@@ -2435,13 +2436,17 @@ export function productPrint(db,records,view={},source=null){
       return;
     }
     body.querySelector("h3").textContent=f.title.value.trim()||"품목 현황";
-    const count=records.filter(r=>visible(r)&&selected.has(r.id)).length;
+    const chosen=records.filter(r=>visible(r)&&selected.has(r.id));
+    const count=chosen.length;
+    const hasKits=chosen.some(r=>capacities.has(r.id));
     const excluded=records.filter(r=>inScope(r)&&hiddenCodes.has(r.code)).length;
     body.querySelector("p").textContent=db.asOf.slice(0,16).replace("T"," ")+" 기준 · "+count+"개 품목·창고"+
       (f.filterCode.value.trim()||f.filterName.value.trim()?" · 검색 결과 중 선택한 행만 출력":"")+
       (category?" · 품목분류 "+category:"")+
       (brand?" · 브랜드 "+brand:"")+
       (f.format.value==="inventory"?" · 재고 전용":"")+
+      (hasKits&&(f.format.value!=="simple"||f.column.value==="stock")?" · 세트의 실재고·판매가능 등은 본품 기준":"")+
+      (f.column.value==="kitCapacity"?" · 창고별 단독 구성 기준 · 공유 구성품이 있으면 합산 불가 · 구성 미등록은 공란":"")+
       (f.printItemType.value?" · 품목구분 "+f.printItemType.selectedOptions[0].text:"")+
       (excluded&&f.excludeReport.checked?" · 미출력 제외 "+excluded+"건":"")+
       (f.column.value==="base"?" · 품목대장 기준 매입단가 (미등록은 공란)":
@@ -2459,13 +2464,13 @@ export function productPrint(db,records,view={},source=null){
     form.querySelector("[data-none]").textContent=scope+" 해제";
     modal.classList.toggle("landscape",f.orientation.value==="landscape");
     const headings=["선택","품목코드","품목명","단위","창고",...(detail?["안전재고","확정 홀딩","출고예약","검수 대기","판매가능"]:[]),
-      {sale:"출고 단가",purchase:"입고 단가",base:"기준 매입단가",stock:"실재고",empty:"기록란"}[key]];
+      {sale:"출고 단가",purchase:"입고 단가",base:"기준 매입단가",stock:"실재고",kitCapacity:"구성 가능(세트)",empty:"기록란"}[key]];
     body.querySelector("div").innerHTML="<table><thead><tr>"+headings.map(h=>"<th>"+h+"</th>").join("")+"</tr></thead><tbody>"+
       records.map((r,i)=>{
         if(!visible(r))return "";
-        const amount=key==="stock"?r.actual:prices.get(key+":"+r.code)?.price;
+        const amount=key==="stock"?r.actual:key==="kitCapacity"?capacities.get(r.id):prices.get(key+":"+r.code)?.price;
         const cells=[r.code,r.name,r.unit,r.warehouse,...(detail?[r.safety,r.held,r.reserved,r.blocked,r.available].map(fmt):[]),
-          amount==null?"":fmt(amount)];
+          key==="kitCapacity"&&amount===null?"확인 필요":amount==null?"":fmt(amount)];
         const history=picker&&historyProducts.has(r.code)?
           `<button type="button" data-print-history aria-keyshortcuts="F8" aria-label="${esc(r.code)} 전 창고 거래내역 조회 (F8)">거래내역 (F8)</button>`:"";
         return `<tr><td><input aria-label="${esc(r.name)} ${esc(r.warehouse)} 선택" type="checkbox" data-index="${i}" ${checked().has(r.id)?"checked":""}>${history}</td>`+
