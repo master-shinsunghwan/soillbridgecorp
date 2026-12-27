@@ -113,6 +113,21 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview} from ".
   for(const invalid of [null,{kind:"sale"},{...sale,reversal_id:"x"},{...sale,kind:"payment"}])
     assert.equal(returnOutstandingPreview(invalid,100),"");
 }
+import {shipmentDateWarning} from "../static/erp/ledger.js";
+{
+  const ship="2026-12-20",sale="2026-12-21";
+  const closed={party:"S",side:"sale",start:sale,end:sale};
+  const check=(periods,date=sale,min=ship)=>shipmentDateWarning(periods,"S",date,min);
+  for(const invalid of [undefined,null,{},[{}],[{...closed,end:ship}]])
+    assert.match(check(invalid),/마감 기간을 확인/);
+  assert.match(check([],sale,""),/출고일을 확인/);
+  assert.match(check([],"2026-12-19"),/출고일/);
+  assert.match(check([closed]),/정산 마감/);
+  assert.equal(check([closed],ship),"");
+  assert.equal(check([{...closed,side:"purchase"}]),"");
+  assert.equal(check([{...closed,party:"T"}]),"");
+  console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
+}
 import {saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals} from "../static/erp/ledger.js";
 {
   const dates=created_at=>saleLookupDates({order:{created_at},events:[]});

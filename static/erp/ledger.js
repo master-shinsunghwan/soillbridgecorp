@@ -6774,6 +6774,12 @@ export function saleLookupDates({order,events}){
   return fields;
 }
 
+export function shipmentDateWarning(periods,party,date,shipped){
+  if(!validClosingPeriods(periods))return "정산 마감 기간을 확인하지 못했습니다. 다시 조회하세요.";
+  if(!tradeWeekday(shipped))return "출고일을 확인하지 못했습니다. 다시 조회하세요.";
+  return tradeDateReview(periods,party,"sale",date,shipped).warning;
+}
+
 function saleOrderLookup(db,api,context,openShipment){
   if(document.getElementById("saleOrderLookup")||!context())return;
   const {partyId,skuId,day,draft}=context();
@@ -6879,6 +6885,8 @@ function saleOrderLookup(db,api,context,openShipment){
           !["erp_view","erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p))||
           !fresh.parties.some(p=>p.id===partyId&&p.code===party.code&&p.trade_side!=="purchase"))
         throw new Error("조회 권한 또는 거래처가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
+      if(!validClosingPeriods(fresh.finance.closedPeriods))
+        throw new Error("정산 마감 기간을 확인하지 못했습니다. 다시 조회하세요.");
       data=fresh;
       rows=lookupRows(data);
       lookupFailed=false;
@@ -6892,11 +6900,11 @@ function saleOrderLookup(db,api,context,openShipment){
           status.textContent="품목 또는 단위가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.";
           return;
         }
-        const warning=tradeDateReview(data.finance.closedPeriods,partyId,"sale",date,target.moved_on).warning;
+        const warning=shipmentDateWarning(data.finance.closedPeriods,partyId,date,target.moved_on);
         if(editable()&&match&&tradeWeekday(date)&&date<=kstDate()&&!warning&&
             ["party_id","sku_id","quantity","moved_on","line_ref"].every(k=>match.move[k]===target[k])){
           modal.close();
-          openShipment(match.move,date);
+          openShipment(match.move,date,data.finance.closedPeriods);
           return;
         }
         render();
@@ -6932,7 +6940,7 @@ function saleOrderLookup(db,api,context,openShipment){
     add(choice,"p","출고한 수량 그대로 연결합니다. 재고는 다시 차감하지 않습니다. 단가와 세액은 다음 화면에서 확인하세요.");
     const dates=[...new Set([day,move.moved_on].filter(Boolean))];
     for(const date of dates){
-      const warning=tradeDateReview(data.finance.closedPeriods,partyId,"sale",date,move.moved_on).warning;
+      const warning=shipmentDateWarning(data.finance.closedPeriods,partyId,date,move.moved_on);
       if(warning||!tradeWeekday(date)||date>kstDate()){
         add(choice,"small",date+" · "+(warning||"거래일을 확인하세요."));
         continue;
@@ -13426,8 +13434,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const draft={party:f.party.value,sku:f.sku.value,qty:f.qty.value,price:f.price.value,tax:f.tax.value};
         return {partyId:f.party.value,skuId:f.sku.value,day:f.date.value,empty,draft};
       }
-      orders.onclick=()=>saleOrderLookup(db,api,context,(shipment,day)=>{
+      orders.onclick=()=>saleOrderLookup(db,api,context,(shipment,day,periods)=>{
         if(!context()?.empty)return;
+        db.finance.closedPeriods=periods;
         dialog.close();
         openForm("add",{shipment,shipmentDay:day});
       });
