@@ -1827,7 +1827,19 @@ import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNot
   console.log("PASS settlement reselect compares availability only for the same open original");
 }
 import {journalReturnDateChoice} from "../static/erp/ledger.js";
-import {repeatedTradeReview} from "../static/erp/ledger.js";
+import {repeatedTradeReview,repeatedChargeWarning} from "../static/erp/ledger.js";
+{
+  const entry={kind:"sale",state:"draft",party_id:"P",trade_date:"2026-12-23",memo:"배송",cost_type:"shipping",price:3000,tax:300,quantity:1};
+  const fields={kind:{value:"sale"},party:{value:"P"},date:{value:entry.trade_date},memo:{value:" 배송 "},
+    costType:{value:"shipping"},price:{value:"3000"},tax:{value:"300"}};
+  assert.match(repeatedChargeWarning(entry,fields),/배송비.*3,300원/);
+  for(const change of [{kind:"purchase"},{party_id:"Q"},{trade_date:"2026-12-24"},{memo:"별도"},
+      {cost_type:"fee"},{price:3010},{tax:0},{balju_link:"A"},{balju_line:"B"},{movement_id:"C"},
+      {state:"posted"},{reversal_id:"D"},{sku_id:"X"},{manual_stock_id:"W"}])
+    assert.equal(repeatedChargeWarning({...entry,...change},fields),"");
+  for(const price of ["","3e3","3000.0"])assert.equal(repeatedChargeWarning(entry,{...fields,price:{value:price}}),"");
+  console.log("PASS repeat shipping or fee warnings stay within the same manual charge");
+}
 import {repeatedCashWarning} from "../static/erp/ledger.js";
 import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {

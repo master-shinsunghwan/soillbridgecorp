@@ -9370,6 +9370,21 @@ export function repeatedCashWarning(entry,fields,books,current=entry){
     "원 · 예상 장부 잔액 "+money(projected)+"원 (다른 초안 제외)";
 }
 
+export function repeatedChargeWarning(entry,fields){
+  const {party,kind,date,costType,price,tax,memo}=fields;
+  const charge=costType?.value;
+  if(!Object.hasOwn(costs,charge)||entry?.cost_type!==charge||entry.state!=="draft"||
+      entry.reversal_id||entry.balju_line||entry.balju_link||entry.movement_id||entry.manual_stock_id||
+      entry.sku_id||entry.quantity!==1||!trades.includes(kind.value)||entry.kind!==kind.value||
+      !party.value||entry.party_id!==party.value||entry.trade_date!==date.value||date.validity?.valid===false||
+      !memo.value.trim()||memo.value.trim()!==entry.memo?.trim()||
+      !/^\d{1,12}$/.test(price.value)||!/^\d{1,12}$/.test(tax.value)||
+      price.validity?.valid===false||tax.validity?.valid===false||
+      entry.price!==Number(price.value)||entry.tax!==Number(tax.value))return "";
+  return "직전 초안과 거래일·거래처·구분·적요가 같고 "+costs[charge]+" 금액과 세액도 같습니다. "+
+    "합계 "+money(entry.price+entry.tax)+"원 · 별도 거래인지 확인하세요.";
+}
+
 export function repeatedTradeLines(previous,fields,rows){
   return repeatedTradeReview(previous,fields,rows).matches;
 }
@@ -13635,11 +13650,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       updateCopyQuantity?.();
       batch?.update();
       reviewReference?.(batch?batch.dueRows().length:1);
-      if(repeatTrade&&batch){
+      if(repeatTrade){
         // Check every row even after moving to a different item.
-        const {matches,changedStock}=repeatedTradeReview(priorLines,form.elements,batch.dueRows());
+        const {matches,changedStock}=repeatedTradeReview(priorLines,form.elements,batch?.dueRows()||[]);
         const stockNote=allowStock&&changedStock.length?" "+changedStock.join(", ")+"번 행은 재고 반영 여부 또는 창고가 다릅니다.":"";
-        const message=matches.length?matches.join(", ")+"번 행의 거래일·거래처·구분·품목·수량·단가·세액이 직전 초안과 같습니다."+stockNote+" 별도 거래인지 확인하세요.":"";
+        const message=matches.length?matches.join(", ")+"번 행의 거래일·거래처·구분·품목·수량·단가·세액이 직전 초안과 같습니다."+stockNote+" 별도 거래인지 확인하세요.":
+          repeatedChargeWarning(previousDraft,form.elements);
         repeatTrade.hidden=!message;
         if(repeatTrade.textContent!==message)repeatTrade.textContent=message;
       }
