@@ -11529,7 +11529,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       refreshHint.after(reload,status);
       let staleDecision=false;
       reload.onclick=async()=>{
-        if(reload.disabled||writing||staleDecision)return;
+        if(reload.disabled||writing||staleDecision||$("moneyReload"))return;
         const submit=$("moneySubmit");
         const pauseSubmit=decisionHint&&!submit.disabled;
         if(pauseSubmit)submit.disabled=true;
@@ -11571,6 +11571,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               for(const hint of allocations)hint.textContent="원전표 미결 잔액 재확인 필요";
               decisionHint.textContent="전표가 변경되었습니다. 장부에서 다시 조회하세요.";
               status.textContent="";
+              const changedEntry=rows.find(e=>e.id===selected?.id)?.id||head.id;
+              $("moneyError").textContent=decisionHint.textContent;
+              showChangedDecision({changedEntry,message:decisionHint.textContent});
               return;
             }
             allocations.forEach((hint,i)=>{hint.textContent=balances[i];});
