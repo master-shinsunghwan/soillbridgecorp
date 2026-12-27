@@ -347,6 +347,19 @@ import {statementPriorBalance} from "../static/erp/reports.js";
 }
 import {needsSlipDateReview} from "../static/erp/ledger.js";
 {
+  for(const value of ["sale","purchase","sale_return","purchase_return","income","expense"]){
+    const returns=value.endsWith("_return"),cash=["income","expense"].includes(value);
+    const selected=returns?{returnMode:{}}:cash?{book:{value:"B"}}:{party:{value:"P"}};
+    const fields={...selected,kind:{value},date:{validity:{valid:false}}};
+    for(const key of cash?["price"]:returns?["qty","tax","movement"]:["qty","price","tax"]){
+      assert.ok(needsSlipDateReview(key,fields));
+      assert.equal(needsSlipDateReview(key,{...fields,date:{validity:{valid:true}}}),false);
+      assert.equal(needsSlipDateReview(key,{...fields,date:{...fields.date,disabled:true}}),false);
+    }
+  }
+  console.log("PASS missing dates after jumping to amounts on six entry types");
+}
+{
   const fields={date:{validity:{valid:false}},party:{value:"P"},kind:{value:"purchase"}};
   assert.equal(needsSlipDateReview("party",fields),true);
   assert.equal(needsSlipDateReview("kind",fields),true);
