@@ -1,6 +1,16 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+import {referenceConflict,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+{
+  const used=new Set(["cash-1","batch-02","long-10"]);
+  assert.equal(referenceConflict(used,"  CASH-1 ",1),"CASH-1");
+  assert.equal(referenceConflict(used," ",10),"");
+  assert.equal(referenceConflict(used,"Batch",1),"");
+  assert.equal(referenceConflict(used,"Batch",2),"Batch-02");
+  assert.equal(referenceConflict(used,"Long",10),"Long-10");
+  assert.equal(referenceConflict(used,"CASH-10",1),"");
+  console.log("PASS manual number preview checks the base and generated voucher rows");
+}
 {
   const book={id:"b",balance:"4200"};
   const parts=[{target:"x",amount:2200},{target:"y",amount:3300}];

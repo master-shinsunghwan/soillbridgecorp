@@ -9209,7 +9209,17 @@ export function nextDraftFocus(data,repeat,shortcut,automatic=data.autoReference
   if(automatic)return trades.includes(data.kind)?"sku":"price";
   return "reference";
 }
-function bindAutomaticReference(form,actor,continued){
+export function referenceConflict(used,value,count){
+  const base=value.trim();
+  if(!base)return "";
+  for(let i=1;i<=count;i++){
+    const number=i===1?base:base+"-"+String(i).padStart(2,"0");
+    if(used.has(number.toLowerCase()))return number;
+  }
+  return "";
+}
+
+function bindAutomaticReference(form,actor,continued,entries){
   const option=form.querySelector("[data-auto-reference]");
   if(!option)return;
   const input=form.elements.reference,key="erp.autoReference."+actor;
@@ -9220,7 +9230,18 @@ function bindAutomaticReference(form,actor,continued){
   hint.setAttribute("role","status");
   hint.textContent="전표번호를 입력하거나 자동 부여를 선택하세요.";
   input.closest("label").after(hint);
-  input.setAttribute("aria-describedby",hint.id);
+  const conflict=document.createElement("small");
+  conflict.id="manualReferenceConflict";
+  conflict.dataset.referenceConflict="";
+  conflict.className="baljuWarning";
+  conflict.setAttribute("role","status");
+  conflict.hidden=true;
+  hint.after(conflict);
+  input.setAttribute("aria-describedby",hint.id+" "+conflict.id);
+  const used=new Set();
+  for(const row of entries){
+    if(row.state!=="discarded"&&row.reference)used.add(row.reference.toLowerCase());
+  }
   input.addEventListener("invalid",()=>{
     hint.hidden=option.checked||!!input.value.trim();
   });
@@ -9238,6 +9259,12 @@ function bindAutomaticReference(form,actor,continued){
   option.onchange=()=>{
     update();
     try{localStorage.setItem(key,option.checked?"1":"0");}catch{}
+  };
+  return count=>{
+    const duplicate=referenceConflict(used,input.value,count);
+    const message=duplicate?"이미 사용 중인 전표번호입니다. "+duplicate+" · 다른 번호를 입력하거나 번호를 비우고 자동 부여를 선택하세요.":"";
+    conflict.hidden=!duplicate;
+    if(conflict.textContent!==message)conflict.textContent=message;
   };
 }
 export function slipSaveKeys(multiple,oneVoucher){
@@ -12204,7 +12231,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"),manual&&op==="add");
-    if(direct)bindAutomaticReference(form,db.actor,continuedAuto);
+    const reviewReference=direct?bindAutomaticReference(form,db.actor,continuedAuto,entries.values()):null;
     const digits=form.querySelector("[data-date-digits]");
     if(digits){
       const f=form.elements;
@@ -13116,6 +13143,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       updateCopyQuantity?.();
       batch?.update();
+      reviewReference?.(batch?batch.dueRows().length:1);
       if(repeatTrade&&batch){
         // Check every row even after moving to a different item.
         const {matches,changedStock}=repeatedTradeReview(priorLines,form.elements,batch.dueRows());
