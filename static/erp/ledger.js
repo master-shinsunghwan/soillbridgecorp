@@ -7085,11 +7085,18 @@ export function compareEntryTotal(value,rows,taxOnly=false){
   return {state:difference?"mismatch":"match",expected,actual,difference};
 }
 
+export function slipDifferenceLabel(total,vat){
+  const result=total.state==="mismatch"?total:vat.state==="mismatch"?vat:null;
+  if(!result)return "";
+  const diff=result.difference;
+  return (result===total?"총액 ":"세액 ")+money(diff<0n?-diff:diff)+"원 "+(diff<0n?"부족":"초과");
+}
+
 function totalCheckText(result){
   if(result.state==="invalid")return "원본 합계는 1원 이상, 13자리 이내로 입력하세요.";
   if(result.state==="incomplete")return "모든 품목의 수량·단가·세액을 확인하세요.";
   if(result.state==="match")return "합계 일치 · "+money(result.actual)+"원";
-  if(result.state==="mismatch")return "입력 합계 "+money(result.actual)+"원 · 원본보다 "+
+  if(result.state==="mismatch")return "원본 총액 "+money(result.expected)+"원 · 입력 합계 "+money(result.actual)+"원 · 원본보다 "+
     money(result.difference<0n?-result.difference:result.difference)+"원 "+(result.difference<0n?"부족":"초과");
   return "";
 }
@@ -7152,7 +7159,7 @@ function vatCheckText(result){
   if(result.state==="invalid")return "원본 세액은 0원 이상, 13자리 이내로 입력하세요.";
   if(result.state==="incomplete")return "모든 품목을 입력하면 세액 합계를 대조합니다.";
   if(result.state==="match")return "세액 일치 · "+money(result.actual)+"원";
-  if(result.state==="mismatch")return "입력 세액 "+money(result.actual)+"원 · 원본보다 "+
+  if(result.state==="mismatch")return "원본 세액 "+money(result.expected)+"원 · 입력 세액 "+money(result.actual)+"원 · 원본보다 "+
     money(result.difference<0n?-result.difference:result.difference)+"원 "+(result.difference<0n?"부족":"초과");
   return "";
 }
@@ -7235,7 +7242,8 @@ function bindTotalCheck(form,batch,focusSlipField){
     batch.showChecks(items);
     panel.dataset.state=cleared&&state==="idle"?"cleared":state;
     summary.textContent=conflict?"원본 금액 확인":first>=0?first+1+"번째 확인":state==="match"?
-      (result.state==="match"?"일치":vat.state==="match"?"세액 일치":"품목 "+matched+"건 일치"):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택";
+      (result.state==="match"?"일치":vat.state==="match"?"세액 일치":"품목 "+matched+"건 일치"):
+      state==="mismatch"?slipDifferenceLabel(result,vat):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택";
     jump.hidden=!target;
     entry.hidden=!entryField||f[entryField].disabled||f[entryField].readOnly;
     if(!entry.hidden)entry.textContent=(first>=0?(first+1)+"번째 품목 ":"입력 ")+(entryField==="tax"?"세액":"단가")+" 다시 보기";
