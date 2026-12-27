@@ -4568,7 +4568,30 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     ${db.permissions.includes("erp_finance_write")?'<button id="dayStatement" disabled>거래명세서</button><button id="dayCopy" disabled>선택 복사</button>':""}</div>
     <div id="dayList" aria-keyshortcuts="F2"></div><div id="daySum"></div><div id="dayItems"></div>`;
   const list=$("dayList");
-  $("dayFindBook").onclick=()=>findAcrossBooks(db,navigate);
+  $("dayFindBook").onclick=()=>{
+    if(document.querySelector("dialog[open]"))return;
+    const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
+    findAcrossBooks(db,navigate);
+    const picker=$("bookPicker");
+    if(!picker?.open||!current)return;
+    const shortcuts=document.createElement("div");
+    shortcuts.className="buttons";
+    for(const [id,label] of [["sourceEntry",current.party_id?"거래처원장":"입출금 장부"],["dayCashEntry","입출금 장부"]]){
+      const source=$(id);
+      if(!source||source.disabled||source.hidden)continue;
+      const button=document.createElement("button");
+      button.type="button";
+      button.dataset.selectedEntry=id;
+      button.textContent=label+" · 선택 전표 "+voucherNumber(current);
+      button.onclick=()=>{
+        if(!source.isConnected||v.id!==current.id||v.factor!==current.factor)return;
+        picker.close();
+        source.click();
+      };
+      shortcuts.append(button);
+    }
+    if(shortcuts.childElementCount)picker.querySelector(".pickerFields").after(shortcuts);
+  };
   bindDiscardedLookup(area);
   $("dayMemos").onclick=()=>{
     const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
