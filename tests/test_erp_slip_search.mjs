@@ -4908,6 +4908,15 @@ import {privateSlipAction,privatePriceComparison,privatePickerStep,privateDraftC
 }
 import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLine} from "../static/erp/desktop.js";
 {
+  const entry={reference:"QA  10-02",voucher_ref:"QA  10",voucher_line:2,party_code:"S1",balju_line:"UID1",balju_order:"SO7"};
+  const match=q=>journalLineMatcher(q,new Map(),new Map(),()=>[])(entry);
+  assert.ok(match('전표번호:"QA  10" 전표행:2 전표행번호："QA  10-02" 주문행:UID1'));
+  for(const q of ['전표번호:"QA 10"','전표번호:"QA  10','전표번호:""','전표번호:"qa  10"',
+    '전표행번호:"QA  10"','전표번호:"QA  10" 주문행:UID2','전표번호:"QA  10" 전표행:1'])
+    assert.equal(match(q),false);
+  console.log("PASS quoted voucher and line references preserve spaces and exact case");
+}
+{
   const entry={movement_id:"M",party_id:"S",sku_id:"P",kind:"sale_return",reference:"RT1"};
   const moves=new Map([["M",{operation:"return",party_id:"S",sku_id:"P",line_ref:"L-12"}]]);
   const movementLine=journalMovementLine(entry,moves);

@@ -1110,9 +1110,13 @@ function ledgerLineValue(entry,key){
   }
   if(entry.sku_id&&!entry.cost_type)return key==="수량"?entry.quantity:entry.price;
 }
+// Keep quoted document numbers intact through the movement and line filters.
+function slipSearchTokens(query){
+  return query.match(/(?:전표번호|전표행번호)[:：]"[^"]*"(?=\s|$)|\S+/g)||[];
+}
 export function ledgerLineLookup(query){
   const terms=[],checks=[];
-  for(const token of query.trim().split(/\s+/)){
+  for(const token of slipSearchTokens(query)){
     const field=lineFieldToken.exec(token);
     if(!field){terms.push(token);continue;}
     const [,key,value]=field;
@@ -1147,7 +1151,7 @@ export function ledgerLineLookup(query){
 
 export function originalLookup(query,pattern,values,ledgerFields=false){
   const terms=[],limits=[],identities=[];
-  for(const token of query.trim().split(/\s+/)){
+  for(const token of slipSearchTokens(query)){
     const priority=ledgerFields&&priorityToken.exec(token);
     if(priority){
       if(!["보통","중요","매우중요"].includes(priority[1]))return ()=>false;
@@ -1162,7 +1166,10 @@ export function originalLookup(query,pattern,values,ledgerFields=false){
     }
     const exact=identityToken.exec(token);
     if(exact&&(ledgerFields||exact[1]!=="통장거래번호")){
-      const [,key,value]=exact;
+      const [,key,raw]=exact;
+      const quoted=(key==="전표번호"||key==="전표행번호")&&raw.startsWith('"');
+      if(quoted&&!/^"[^"]+"$/.test(raw))return ()=>false;
+      const value=quoted?raw.slice(1,-1):raw;
       if(!value)return ()=>false;
       if(key==="통장거래번호")identities.push(r=>r.bank_ref===value);
       else if(key==="거래처코드")identities.push(r=>r.party_code===value);
@@ -1200,7 +1207,7 @@ const exactDayToken=t=>identityToken.test(t)||movementToken.test(t)||proofToken.
 
 export function movementLineLookup(query){
   const lines=[],terms=[];
-  for(const token of query.trim().split(/\s+/)){
+  for(const token of slipSearchTokens(query)){
     const line=movementToken.exec(token);
     if(line)lines.push(line[1]);
     else terms.push(token);
@@ -1217,7 +1224,7 @@ export function journalLineMatcher(query,products,specs,columns){
 }
 
 export function journalNoteHit(row,query,fields=[]){
-  const q=query.trim().split(/\s+/).filter(t=>!exactDayToken(t)).join(" ").toLowerCase();
+  const q=slipSearchTokens(query).filter(t=>!exactDayToken(t)).join(" ").toLowerCase();
   if(!q||!row||!(row.item_note||row.slip_note))return "";
   const values=fields.map(s=>s.toLowerCase());
   const needed=q.split(/\s+/).filter(term=>!values.some(value=>value.includes(term)));
@@ -5397,7 +5404,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   }
   function display(searchChanged=false){
     const q=v.query.trim();
-    const exactFilter=q.split(/\s+/).some(exactDayToken);
+    const exactFilter=slipSearchTokens(q).some(exactDayToken);
     const headers=v.split?splitHeaders:tradeHeaders;
     const matchLine=journalLineMatcher(q,products,currentSpecs,columns);
     list.classList.toggle("splitDay",!!v.split);
@@ -5483,6 +5490,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("daySearch").title+=" · 수량:2 단가:1,000 공급가:2000 세액:200 합계:2200 (품목 행 기준, 취소도 원금액)";
   $("daySearch").title+=" · 금액 허용률 예시 합계:20000±10% 또는 합계:20000+-10%";
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
+  $("daySearch").title+=' · 공백 포함 예시 전표번호:"QA 123" 전표행번호:"QA 123-02"';
   $("daySearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
   $("daySearch").title+=" · 중요도:보통, 중요도:중요, 중요도:매우중요";
   $("daySearch").title+=" · 출고·회수 물류행:SB-TEST-001";
