@@ -1881,6 +1881,11 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   assert.match(repeatedCashWarning({...cash,kind:"expense"},{...fields,kind:{value:"expense"}},books),
     /출금 합계 2,200원 · 예상 장부 잔액 -2,700원/);
   assert.doesNotMatch(repeatedCashWarning(cash,fields,[]),/예상 장부 잔액/);
+  const posted={...cash,state:"posted"};
+  assert.match(repeatedCashWarning(cash,fields,books,posted),/이미 확정/);
+  assert.doesNotMatch(repeatedCashWarning(cash,fields,books,posted),/두 건|예상 장부 잔액/);
+  assert.equal(repeatedCashWarning(cash,fields,books,null),"");
+  assert.equal(repeatedCashWarning(cash,fields,books,{...posted,reversal_id:"R"}),"");
   assert.equal(repeatedCashWarning(cash,{...fields,price:{value:"0000000001100"}},books),"");
   assert.equal(repeatedCashWarning(cash,{...fields,book:{value:"C"}},books),"");
   for(const change of [{kind:"expense"},{book_id:"C"},{trade_date:"2026-12-22"},{memo:"기타"},{gross:1101},

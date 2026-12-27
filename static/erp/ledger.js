@@ -9356,8 +9356,11 @@ export function repeatedCashDraft(entry,fields){
     memo.value.trim()===entry.memo?.trim();
 }
 
-export function repeatedCashWarning(entry,fields,books){
+export function repeatedCashWarning(entry,fields,books,current=entry){
   if(!repeatedCashDraft(entry,fields)||fields.price.validity?.valid===false||fields.date.validity?.valid===false)return "";
+  if(!current||current.reversal_id)return "";
+  if(current.state==="posted")return "직전 초안이 이미 확정되어 잔액에 반영됐습니다. 동일한 입출금을 다시 입력하는지 확인하세요.";
+  if(current.state!=="draft")return "";
   const warning="직전 초안과 거래일·장부·구분·금액·적요가 같습니다. 별도 거래인지 확인하세요.";
   const book=books.find(b=>b.id===entry.book_id);
   if(book?.balance==null)return warning;
@@ -11598,7 +11601,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             }
             allocations.forEach((hint,i)=>{hint.textContent=balances[i];});
             decisionHint.textContent=preview;
-          }else updateDraft({...db,finance:{...db.finance,books:updated}});
+          }else updateDraft({...db,finance:{...db.finance,books:updated}},fresh.finance.entries);
           status.textContent="장부 잔액 갱신 완료 · 확정 기준";
         }catch{
           status.textContent="갱신 실패 · 이전 잔액입니다. 장부를 다시 확인하세요.";
@@ -12958,8 +12961,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const balanceHint=form.querySelector("[data-slip-balance]");
     let balanceDb=db;
     const decisionRows=r?.receipt_group?db.finance.entries.filter(e=>e.receipt_group===r.receipt_group):[r];
-    bindBalanceRefresh(op,decisionRows,quickCash&&balanceHint,updated=>{
+    let currentCashDraft=previousDraft;
+    function updateRepeatCash(){
+      if(!repeatCash)return;
+      const message=repeatedCashWarning(previousDraft,form.elements,balanceDb.finance.books,currentCashDraft);
+      repeatCash.hidden=!message;
+      if(repeatCash.textContent!==message)repeatCash.textContent=message;
+    }
+    bindBalanceRefresh(op,decisionRows,quickCash&&balanceHint,(updated,latest)=>{
       balanceDb=updated;
+      if(repeatCash)currentCashDraft=latest.find(row=>row.id===previousDraft.id)??null;
+      updateRepeatCash();
       previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
     });
     const qtyLabel=form.querySelector("[data-qty-label]");
@@ -13432,12 +13444,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       const lineSupply=(needsBook?1n:number("qty"))*number("price"),lineTax=number("tax");
       const gross=lineSupply+lineTax;
-      if(repeatCash){
-        const message=repeatedCashWarning(previousDraft,form.elements,db.finance.books);
-        repeatCash.hidden=!message;
-        if(repeatCash.textContent!==message)repeatCash.textContent=message;
-      }
       const warning=validateSlipAmounts(form.elements,gross)||returnWarning;
+      updateRepeatCash();
       syncSettlement?.();
       if(needsBook)previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
       if(op==="credit"){
