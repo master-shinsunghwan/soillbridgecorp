@@ -1,7 +1,7 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction} from "./ledger.js";
-import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
+import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
@@ -618,7 +618,7 @@ function draw(){
       if(v.reportFilter&&!!profileOf(r).exclude_report!==(v.reportFilter==="excluded"))return false;
       if(v.category&&String(profileOf(r).category??"none")!==v.category)return false;
       if(!productBrandMatch(profileOf(r).brand,v.brandFilter))return false;
-      if(v.itemType&&(profileOf(r).item_type||"none")!==v.itemType)return false;
+      if(v.itemType&&!productTypeMatch(v.itemType,profileOf(r).item_type,db.componentRecipes,r.id))return false;
       if(v.searchBy==="exact")return !q||r.code.trim().toLowerCase()===q;
       if(v.searchBy==="alias")return db.finance&&productAliases(aliasIndex,r.code,v.aliasScope,q).length>0;
       if(v.searchBy==="unit")return [r.code,r.unit||""].some(x=>x.toLowerCase().includes(q));
@@ -755,7 +755,7 @@ function draw(){
     $("commands").insertAdjacentHTML("afterbegin",`<label><input type="checkbox" id="onlyStock" ${v.hasStock?"checked":""}> 재고 품목만</label>
       <label><input type="checkbox" id="showItemDetail" ${v.showItemDetail?"checked":""}> 품목명칭 상세히</label>
       <select id="productType" aria-label="품목구분 조회"><option value="">전체 구분</option><option value="none">미지정</option>
-        ${itemTypes.map(type=>`<option>${type}</option>`).join("")}</select>
+        ${itemTypes.map(type=>`<option>${type}</option>`).join("")}<option value="kit">세트 · 구성 등록</option></select>
       <select id="reportFilter" aria-label="보고서 출력 설정 조회"><option value="">미출력 포함 전체</option>
         <option value="included">보고서 출력 품목만</option><option value="excluded">미출력 품목만</option></select>
       <select id="productSort" aria-label="품목 정렬"><option value="code">품목코드순</option><option value="name">품목명순</option><option value="brand">브랜드순</option>

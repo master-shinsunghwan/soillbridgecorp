@@ -446,6 +446,12 @@ export function openBookFavorites(db,navigate){
   modal.showModal();
 }
 
+// A kit is defined per warehouse, independently of the item's registered type.
+export function productTypeMatch(type,registered,recipes,stockId){
+  if(type==="kit")return !!recipes?.[stockId]?.parts?.length;
+  return !type||type===(registered||"none");
+}
+
 function productTypeTree(data,v,types){
   const closed=new Set([...$("tree").querySelectorAll("details[data-product-group]:not([open])")].map(d=>d.dataset.productGroup));
   const group=(field,title,options)=>
@@ -453,7 +459,7 @@ function productTypeTree(data,v,types){
       const active=(v[field]||"")===id;
       return `<button data-product-filter="${field}" data-value="${esc(id)}" class="${active?"active":""}" aria-pressed="${active}" title="${esc(name)}">${esc(name)}</button>`;
     }).join("")+"</details>";
-  return group("itemType","품목구분별",[["","전체 구분"],["none","미지정"],...types.map(t=>[t,t])])+
+  return group("itemType","품목구분별",[["","전체 구분"],["none","미지정"],...types.map(t=>[t,t]),["kit","세트 · 구성 등록"]])+
     group("category","품목분류별",[["","전체 분류"],["none","미분류"],
       ...(data.itemCategories?.rows||[]).map(c=>[String(c.code),c.name])]);
 }
@@ -2396,9 +2402,13 @@ export function productPrint(db,records,view={},source=null){
   const types=new Map((db.itemProfiles||[]).map(p=>[p.code,p.item_type]));
   const typeOf=r=>types.get(r.code)||"none";
   if(!view.itemType)f.printItemType.add(new Option("조회한 구분 전체",""));
-  for(const type of new Set(records.map(typeOf)))f.printItemType.add(new Option(type==="none"?"미지정":type,type));
+  if(view.itemType!=="kit"){
+    for(const type of new Set(records.map(typeOf)))f.printItemType.add(new Option(type==="none"?"미지정":type,type));
+  }
+  if(view.itemType==="kit"||!view.itemType&&records.some(r=>productTypeMatch("kit",null,db.componentRecipes,r.id)))
+    f.printItemType.add(new Option("세트 · 구성 등록","kit"));
   f.printItemType.disabled=!!view.itemType;
-  const inScope=r=>(!f.printItemType.value||typeOf(r)===f.printItemType.value)&&
+  const inScope=r=>productTypeMatch(f.printItemType.value,typeOf(r),db.componentRecipes,r.id)&&
     productPrintMatch(r,f.filterCode.value,f.filterName.value);
   const hiddenCodes=new Set((db.itemProfiles||[]).filter(p=>p.exclude_report).map(p=>p.code));
   let picker=null;

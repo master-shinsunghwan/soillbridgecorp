@@ -192,7 +192,17 @@ import {movementPreferences} from "../static/erp/stock.js";
   }
   console.log("PASS movement preferences keep only validated scope and row count");
 }
-import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows} from "../static/erp/desktop.js";
+import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows,productTypeMatch} from "../static/erp/desktop.js";
+{
+  const recipes={first:{parts:[{qty:2}]},empty:{parts:[]}};
+  assert.ok(productTypeMatch("kit","제품",recipes,"first"));
+  assert.ok(productTypeMatch("제품","제품",recipes,"first"));
+  assert.ok(productTypeMatch("none",null,recipes,"first"));
+  assert.ok(!productTypeMatch("kit","제품",recipes,"second"));
+  assert.ok(!productTypeMatch("kit","제품",recipes,"empty"));
+  assert.ok(!productTypeMatch("kit",null,null,"first"));
+  console.log("PASS warehouse kit filters keep independent registered product types");
+}
 {
   assert.deepEqual(bulkItemCaption({qty:"1200",price:""}),{qty:"수량 1,200",price:"단가 미입력"});
   assert.deepEqual(bulkItemCaption({qty:"0",price:"7000"}),{qty:"수량 확인 필요",price:"단가 7,000원"});
