@@ -1769,6 +1769,21 @@ import {returnReversalLimits,lastReturnActivity} from "../static/erp/ledger.js";
     {...receipt,state:"draft",trade_date:"2026-12-07"},{...receipt,target_id:"Z",trade_date:"2026-12-08"}]),"2026-12-06");
 }
 import {returnExclusions} from "../static/erp/ledger.js";
+import {settlementPlanChange} from "../static/erp/ledger.js";
+{
+  const plan={method:"bank",book:"a"};
+  const row={id:"source",state:"posted",kind:"purchase",payment_plan:plan,balju_line:"line1"};
+  const book={id:"a",name:"사업",profile:{book_no:21},balance:500};
+  const check=(patch={},books=[book])=>settlementPlanChange(row,{...row,...patch},[book],books);
+  assert.equal(check({remaining:40},[{...book,balance:600}]),"");
+  assert.equal(check({balju_line:"line2",payment_plan:null}),"");
+  for(const payment_plan of [null,{...plan,book:"b"},{...plan,method:"cash"}])
+    assert.match(check({payment_plan}),/결제 예정/);
+  for(const books of [[],[{...book,name:"개인"}],[{...book,profile:{book_no:22}}]])
+    assert.match(check({},books),/이름 또는 번호/);
+  assert.match(settlementPlanChange({...row,payment_plan:null},row,[book],[book]),/결제 예정/);
+  console.log("PASS settlement reselection detects planned book and method changes independently of cash balance");
+}
 import {voucherCatalogChange} from "../static/erp/ledger.js";
 {
   const row={party_id:"p",sku_id:"s"};

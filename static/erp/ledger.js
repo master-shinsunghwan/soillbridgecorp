@@ -1511,6 +1511,17 @@ export function settlementReviewBlock(previous,review){
   return "";
 }
 
+export function settlementPlanChange(previous,current,beforeBooks,afterBooks){
+  if(!sameVoucherSource(previous,current))return "";
+  const before=previous.payment_plan,after=current.payment_plan;
+  if(!before&&!after)return "";
+  if(!before||!after||before.book!==after.book||before.method!==after.method)
+    return "원전표의 결제 예정 방법 또는 장부가 변경되었습니다.";
+  if(!before.book)return "";
+  const old=beforeBooks.find(b=>b.id===before.book),next=afterBooks.find(b=>b.id===after.book);
+  return !old||!next||bookLabel(old)!==bookLabel(next)?"원전표의 결제 예정 장부 이름 또는 번호를 다시 확인하세요.":"";
+}
+
 export function settlementReselectNotice(previous,entries,review){
   const current=entries.find(row=>row.id===previous.id);
   if(!sameVoucherSource(previous,current))return "";
@@ -12347,7 +12358,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             throw Error();
           const review=quickSettlementReview(latest.finance.entries,selection.kind,quickDay,view.scope,selection.id);
           catalogChange=voucherCatalogChange(r,db,latest);
-          availabilityChange=catalogChange||settlementReselectNotice(r,latest.finance.entries,review);
+          catalogChange=catalogChange||settlementPlanChange(r,latest.finance.entries.find(e=>e.id===r.id),
+            db.finance.books,latest.finance.books);
+          availabilityChange=[catalogChange,settlementReselectNotice(r,latest.finance.entries,review)].filter(Boolean).join(" ");
           reason=availabilityChange||settlementReviewBlock(r,review);
           if(!latest.finance.books.length||!review.rows.length){
             reason=reason||"선택 가능한 결제 장부 또는 미결 전표가 없습니다.";
