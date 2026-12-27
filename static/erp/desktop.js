@@ -1586,8 +1586,16 @@ export function slipColumns(mode,showNotes){
     [...head,...notes,...detail,...(mode==="trade"?[]:prices),"적요","금액"];
 }
 
+export function printPriceHistory(rows,basis,scope){
+  if(!basis||scope==="all")return rows;
+  return rows.filter(r=>r.factor===1&&r.state==="posted"&&!r.reversal_id&&r.kind===basis.side&&r.trade_date&&
+    r.sku_id===basis.sku&&(!basis.party||r.party_id===basis.party)&&r.trade_date<=basis.through&&
+    (scope==="eligible"||!!basis.entry&&r.id===basis.entry));
+}
+
 export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null,origin=""){
   const printPicker=pickerItem&&view.fromPrint&&document.querySelector("#productPreview.choosingItems[open]:modal");
+  const priceBasis=printPicker&&view.priceBasis;
   if(!db.finance||document.querySelector(printPicker?"dialog[open]:not(#productPreview)":pickerItem?
     "dialog[open]:not(#moneyDialog):not(#itemPicker)":"dialog[open]"))return;
   const tabbed=!code&&!moves&&!alias&&!pickerItem;
@@ -1610,6 +1618,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <button type="button" data-slip-mode="item">내역검색</button>
       <button type="button" data-slip-mode="all">통합검색</button>
       <button type="button" data-find-sku hidden>품목 찾기</button></div>`:""}<div class="slipFields">
+      ${priceBasis?`<label>단가 조회 범위<select name="priceScope"><option value="source">인쇄 단가 근거 전표</option>
+        <option value="eligible">같은 기준의 확정 이력</option><option value="all">전체 거래내역</option></select></label>`:""}
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
         <option value="current"${view.fromLedger||view.fromJournal||view.fromReturn?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
@@ -1881,7 +1891,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       return;
     }
     if(party&&q.partyScope==="current")q.voucherParty={id:party.id,side:view.side};
-    const matches=findSlips(mode==="item"?index.filter(isItemSlip):index,q,specs);
+    if(priceBasis){
+      const label=q.priceScope==="all"?"전체 거래내역":priceBasis.label;
+      modal.querySelector("h2").textContent=pickerItem.code+" · "+pickerItem.name+" · 전 창고 · "+label;
+    }
+    const matches=findSlips(mode==="item"?index.filter(isItemSlip):printPriceHistory(index,priceBasis,q.priceScope),q,specs);
     // Match the normalization used by findSlips before deciding whether to pin the party ID.
     const bookCode=q.book?.trim().toLowerCase();
     const sameCode=code=>!!bookCode&&bookCode===code?.trim().toLowerCase();
@@ -2014,7 +2028,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       else saveGeneralOptions();
     }
     if(field===fields.direction&&(mode==="item"||historyFilters))redrawList(true);
-    else if(field===fields.direction||field===fields.partyScope||field===fields.includeReturns||field===fields.historyUnit)draw();
+    else if(field===fields.direction||field===fields.partyScope||field===fields.priceScope||field===fields.includeReturns||field===fields.historyUnit)draw();
     else if([fields.order,fields.count,fields.limit,fields.remember,fields.scope].includes(field))redrawList();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
   };
@@ -2525,7 +2539,15 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
     const box=target.closest("tbody tr")?.querySelector("input[data-index]");
     if(!picker||!box)return;
     const product=historyProducts.get(records[Number(box.dataset.index)].code);
-    if(product)slipSearch(db,null,product.code,null,null,{fromPrint:true},product);
+    if(!product)return;
+    const side=f.column.value;
+    const priceBasis=["purchase","sale"].includes(side)?{
+      side,sku:product.id,party:party.value,through:through.validity.valid?through.value:"",
+      entry:prices.get(side+":"+product.code)?.id,
+      label:(side==="purchase"?"매입":"매출")+" · "+party.selectedOptions[0].text+" · "+
+        (through.validity.valid?through.value+"까지":"단가 기준일 확인 필요")
+    }:null;
+    slipSearch(db,null,product.code,null,null,{fromPrint:true,priceBasis},product);
   }
   body.onclick=e=>{
     if(e.target.closest("[data-print-history]"))showPrintHistory(e.target);

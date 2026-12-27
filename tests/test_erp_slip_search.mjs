@@ -192,7 +192,21 @@ import {movementPreferences} from "../static/erp/stock.js";
   }
   console.log("PASS movement preferences keep only validated scope and row count");
 }
-import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows,productTypeMatch,productPrintPrices} from "../static/erp/desktop.js";
+import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows,productTypeMatch,productPrintPrices,printPriceHistory} from "../static/erp/desktop.js";
+{
+  const row={id:"A",kind:"purchase",party_id:"P",sku_id:"item",factor:1,trade_date:"2026-12-01",state:"posted"};
+  const basis={side:"purchase",party:"P",sku:"item",through:row.trade_date,entry:"A"};
+  const prior={...row,id:"B"},other={...row,id:"C",party_id:"Q"};
+  const rows=[prior,row,other,{...row,factor:-1},{...row,reversal_id:"R"},{...row,kind:"sale"},
+    {...row,sku_id:"other"},{...row,trade_date:"2026-12-02"},{...row,state:"draft"}];
+  assert.deepEqual(printPriceHistory(rows,basis,"source"),[row]);
+  assert.deepEqual(printPriceHistory(rows,{...basis,entry:null},"source"),[]);
+  assert.deepEqual(printPriceHistory(rows,basis,"eligible"),[prior,row]);
+  assert.deepEqual(printPriceHistory(rows,{...basis,party:""},"eligible"),[prior,row,other]);
+  assert.equal(printPriceHistory(rows,basis,"all"),rows);
+  assert.equal(printPriceHistory(rows,null),rows);
+  console.log("PASS product print F8 price source and eligible history");
+}
 {
   const row={kind:"sale",party_id:"S",sku_id:"item",trade_date:"2026-12-01",state:"posted",price_order:1};
   const other={...row,party_id:"T",price_order:3},second={...row,price_order:2};
