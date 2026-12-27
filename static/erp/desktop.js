@@ -4153,10 +4153,11 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     modal.addEventListener("focusin",e=>{if(e.target!==gridFocus)gridFocus=null;});
   }
   bindSearchInput(input,show);
-  if(!item){
-    input.title="Enter · 한 건이면 선택, 여러 건이면 목록으로 이동 · 목록에서 Home / End · F12 검색어로 복귀";
+  if(!item||singleItem){
+    if(!item)input.title="Enter · 한 건이면 선택, 여러 건이면 목록으로 이동 · 목록에서 Home / End";
+    input.title+=" · F12 검색어로 복귀";
     input.setAttribute("aria-keyshortcuts","F12");
-    modal.addEventListener("keydown",function returnToBookSearch(e){
+    modal.addEventListener("keydown",function returnToPickerSearch(e){
       if(e.key!=="F12"||!plainTradeKey(e))return;
       e.preventDefault();
       input.focus();
