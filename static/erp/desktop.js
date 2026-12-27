@@ -1574,9 +1574,9 @@ const slipOrders=new Map([
   ["단가",["priceAsc","price"]],["참고사항 · 내부용",["note","noteDesc"]]
 ]);
 
-export function itemHistoryOrder(value){
+export function itemHistoryOrder(value,productHistory=false){
   for(const pair of slipOrders.values())if(pair.includes(value))return value;
-  return "last";
+  return productHistory?"first":"last";
 }
 
 export function slipHeaderOrder(title,order){
@@ -1790,9 +1790,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       }
     }catch{}
   }
-  let itemOrder="last",generalOrder=fields.order.value;
+  if(productHistory)fields.order.querySelector('[value="first"]').defaultSelected=true;
+  let itemOrder=itemHistoryOrder(null,productHistory),generalOrder=fields.order.value;
   if(db.actor&&(tabbed||itemHistory)){
-    try{itemOrder=itemHistoryOrder(localStorage.getItem(orderKey));}catch{}
+    try{itemOrder=itemHistoryOrder(localStorage.getItem(orderKey),productHistory);}catch{}
   }
   if(itemHistory)fields.order.value=itemOrder;
   function saveHistoryOrder(reset=false){
@@ -1970,6 +1971,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     summary.textContent=`확정 내역 ${found.length}건 중 ${shown.length}건 표시${range} · ${fields.order.selectedOptions[0].text}`+
       (pickerItem?` · 조회 전용 · 닫으면 ${view.fromJournal?"입출내역관리":view.fromLedger?"거래처원장":view.fromVoucher?"전표 입력":"품목 선택"}으로 돌아갑니다.`:" · ↑↓ 이동 · Enter 또는 전표번호로 원장 열기");
     if(itemHistory||tabbed)summary.textContent+=itemHistory||mode==="item"?" · 결과 행에서 Tab → 자료 수":" · 결과 행에서 Tab → 선택";
+    if(productHistory&&q.order==="first"&&shown.length<found.length)
+      summary.textContent+=" · 오래된 거래부터 표시합니다. 최신 거래는 거래일 내림순으로 확인하세요.";
     if(scopedMove)summary.textContent+=" · 선택한 거래처코드만 표시합니다.";
     if(includesLinkedReturns(q))summary.textContent+=" · 연결 반품과 취소는 각 처리일 기준입니다.";
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
@@ -2091,7 +2094,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   selectSlip.onclick=()=>openSelected(false);
   otherBook.onclick=()=>openSelected(true);
   out.onclick=e=>{
-    const sort=e.target.closest("[data-slip-sort]");
+    const sort=e.target.closest("[data-slip-sort]")||
+      (productHistory&&e.target.closest("th")?.querySelector("[data-slip-sort]"));
     if(sort){
       fields.order.value=sort.dataset.slipSort;
       saveHistoryOrder();

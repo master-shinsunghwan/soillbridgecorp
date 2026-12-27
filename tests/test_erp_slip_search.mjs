@@ -2911,6 +2911,15 @@ import {historyPrintScope,slipPrintConditions} from "../static/erp/desktop.js";
 }
 import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
 {
+  for(const key of [null,"","unknown","__proto__"]){
+    assert.equal(itemHistoryOrder(key,true),"first");
+    assert.equal(itemHistoryOrder(key,false),"last");
+  }
+  for(const key of ["last","first","price","quantityAsc","noteDesc"])
+    assert.equal(itemHistoryOrder(key,true),key);
+  console.log("PASS F8 ascending default respects saved order and isolates other searches");
+}
+{
   const cols=slipColumns("productHistory",false);
   assert.deepEqual(cols,["거래일자","거래처명","구분","수량","단가","참고사항 · 내부용","계정과목","품목코드 · 품목명","적요","금액"]);
   assert.deepEqual(slipColumns("productHistory",true),cols);
