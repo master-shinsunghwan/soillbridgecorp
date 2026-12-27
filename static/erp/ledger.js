@@ -891,6 +891,13 @@ export function voucherDecisionPreview(books,rows,op){
 }
 
 const settlementTotal=group=>group.reduce((n,e)=>n+BigInt(e.gross),0n);
+export function allocationDecisionText(group,id){
+  const index=group.findIndex(e=>e.id===id);
+  if(index<0||group.length<2)return "";
+  const selected=BigInt(group[index].gross),total=settlementTotal(group);
+  return "선택 "+(index+1)+"번 "+money(selected)+"원 · 나머지 "+(group.length-1)+"건 "+
+    money(total-selected)+"원 · 전체 처리 금액 "+money(total)+"원";
+}
 
 export function slipBookBalance(finance,entries,id,cash){
   if(!id)return "";
@@ -9434,6 +9441,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       };
     }
     const allocation=out.querySelector("[data-allocation]");
+    if(allocation)for(const option of allocation.options){
+      if(visibleIndex(option.value)<0)option.textContent+=" · 조회 범위 밖 · 선택 시 조회 조건 초기화";
+    }
     if(allocation)allocation.onchange=()=>{
       selectLine(allocation.value);
       $("finDetail").querySelector("[data-allocation]")?.focus({preventScroll:true});
@@ -10568,6 +10578,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(!canWrite()||dialog.open||writing||!head||head.id!==selected.settlement_group)return;
     const name=settlementName(head),action="전체 "+name+" "+({post:"확정",discard:"폐기",reverse:"취소"})[op];
     const preview=voucherDecisionPreview(db.finance.books,group,op);
+    const allocationText=allocationDecisionText(group,selected.id);
     const original=entries.get(head.target_id);
     const comparison=settlementPlanReview(head,original);
     payload={op,request:requestKey(),actor:db.actor,entry:selected.id,settlementGroup:head.id};
@@ -10575,9 +10586,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
       <p>결제장부　${head.payment_method?paymentNames[head.payment_method]+" · ":""}${esc(head.book)} · ${esc(head.memo)}</p>
       ${comparison?`<p data-plan-comparison class="${head.payment_method===original.payment_plan.method&&head.book_id===original.payment_plan.book?"priceNote":"baljuWarning"}">원전표 결제 예정 · ${esc(planLabel(original))} / ${esc(comparison)}</p>`:""}
+      ${allocationText?`<p class="priceNote" data-allocation-summary>${esc(allocationText)}</p>`:""}
       <div class="manualReview">${group.map(e=>{
         const target=entries.get(e.target_id);
         return `<section>
+        ${allocationText&&e.id===selected.id?'<small data-selected-allocation>선택한 배정</small>':""}
         <strong>${esc(target?.voucher_ref?recentVoucherLabel(target):e.target)} · ${esc(products.get(target?.sku_id)||target?.memo)}</strong>
         <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
         ${settlementBalanceLine(e,op)}
