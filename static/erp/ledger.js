@@ -2159,7 +2159,7 @@ function quickHistory(db,day,onSaved){
       detail.textContent=item;
       cell.append(detail);
     }
-    if(rows.length&&db.permissions.includes("erp_finance_write"))refreshFavorites=historyFavorites(section,rows,db.actor,onSaved);
+    if(onSaved&&rows.length&&db.permissions.includes("erp_finance_write"))refreshFavorites=historyFavorites(section,rows,db.actor,onSaved);
     print.disabled=!rows.length;
   }
   const sync=e=>{
@@ -2178,7 +2178,11 @@ function quickHistory(db,day,onSaved){
   };
   form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
-  window.addEventListener("storage",sync);
+  if(onSaved)window.addEventListener("storage",sync);
+  else{
+    print.hidden=true;
+    form.onsubmit=e=>e.preventDefault();
+  }
   modal.onclose=()=>{window.removeEventListener("storage",sync);modal.remove();};
   document.body.append(modal);
   draw();modal.showModal();
@@ -11025,7 +11029,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
       if(direct&&!quickDay)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
       if(!direct&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
-      if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>';
+      if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>'+
+        '<button type="button" data-quick-today aria-haspopup="dialog" title="오늘 내가 저장한 빠른전표 조회">오늘거래 내역 · 내 빠른전표</button>';
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
     }else{
       payload.entry=r.id;
@@ -11158,6 +11163,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       else chooseQuickSettlement(selection.kind,quickDay,restore);
     };
     if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
+    const quickToday=form.querySelector("[data-quick-today]");
+    if(quickToday)quickToday.onclick=()=>quickHistory(db,kstDate());
     if(regular)form.elements.date.dataset.manualDay="";
     if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
     const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
