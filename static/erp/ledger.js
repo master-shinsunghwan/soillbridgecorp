@@ -11008,7 +11008,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<label class="priceCheck autoReference"><input type="checkbox" data-auto-reference>빈칸이면 전표번호 자동 부여</label>':"");
       const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
         field("price","단가 (세별도)","number",connected?r.price:"");
-      const editable=manual&&op==="add"&&!connected;
+      const editable=(manual||copyReview)&&op==="add"&&!connected;
       const amountField=editable?'<div class="priceEntry">'+priceField+
         '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
       const amounts=needsBook?amountField:field("qty",'<span data-qty-label>수량</span>',"number",shipment?.quantity||initialRecovery?.free||1)+
@@ -11716,7 +11716,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       terms.priceHint.hidden=true;
       terms.priceMessage=document.createElement("span");
       terms.priceHint.append(terms.priceMessage);
-      if(manual&&op==="add"){
+      if((manual||copyReview)&&op==="add"){
         const keep=document.createElement("button");
         keep.type="button";
         keep.dataset.keepPrice="";
@@ -11904,6 +11904,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(proof)proof.oninput=()=>{proofState.checked=proof.checked;};
     const calculate=$("calculateAmounts");
     if(calculate){
+      if(copyReview){
+        const basis=manualTaxBasis(form.elements);
+        if(basis)terms.taxBasis={...basis,method:"전표 복사",sourceDay:r.trade_date};
+      }
       calculate.onclick=()=>openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value));
       form.elements.tax.addEventListener("input",()=>{terms.taxBasis=enteredTaxBasis(form.elements);});
       terms.taxHint=document.createElement("p");
