@@ -8146,12 +8146,17 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     }
     return priced;
   }
+  function canLeaveManualLine(){
+    // Number inputs expose unfinished text as an empty value. Do not snapshot it.
+    const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
+    if(invalid)invalid.reportValidity();
+    return !invalid;
+  }
   function priceLine(button){
     if(save.disabled||f.price.readOnly||f.qty.readOnly)return;
     const index=Number(button.dataset.linePrice);
     if(!pricedItems().has(lines[index]?.sku))return;
-    const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
-    if(invalid){invalid.reportValidity();return;}
+    if(!canLeaveManualLine())return;
     if(index!==current){
       lines[current]=read();
       edit(index);
@@ -8415,9 +8420,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(history)return inspectLine(history);
     const review=e.target.closest("button[data-review-qty-line],button[data-review-tax-line],button[data-review-price-line],button[data-review-source],button[data-review-memo],button[data-review-stock-line]");
     if(review){
-      if(save.disabled)return;
-      const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
-      if(invalid){invalid.reportValidity();return;}
+      if(save.disabled||!canLeaveManualLine())return;
       const source=review.hasAttribute("data-review-source");
       const index=Number(review.dataset.reviewQtyLine??review.dataset.reviewMemo??review.dataset.reviewSource??review.dataset.reviewTaxLine??review.dataset.reviewPriceLine??review.dataset.reviewStockLine);
       lines[current]=read();
@@ -8454,9 +8457,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     }
     const duplicate=e.target.closest("button[data-duplicate-line]");
     if(duplicate){
-      if(save.disabled)return;
-      const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
-      if(invalid){invalid.reportValidity();return;}
+      if(save.disabled||!canLeaveManualLine())return;
       lines[current]=read();
       const index=Number(duplicate.dataset.duplicateLine);
       if(index!==current)edit(index);
@@ -8467,8 +8468,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const button=e.target.closest("button[data-line]");
     if(!button||save.disabled)return;
     const index=Number(button.dataset.line);
+    const removing=button.hasAttribute("data-remove");
+    if((!removing||index!==current)&&!canLeaveManualLine())return;
     lines[current]=read();
-    if(button.hasAttribute("data-remove")){
+    if(removing){
       lines.splice(index,1);
       edit(Math.min(lines.length-1,current-(index<current?1:0)));
     }else edit(index);
