@@ -1248,7 +1248,13 @@ export function originalSchedule(row,plan,draft=0n){
   const schedule=[];
   if(amount){
     schedule.push((row.kind==="sale"?"수금":"지급")+" 예정 "+plan.planned_on+" · "+money(amount)+"원");
-    if(needsReview(plan,row.remaining,draft))schedule.push("잔액 재확인");
+    if(needsReview(plan,row.remaining,draft)){
+      schedule.push("잔액 재확인");
+      if(plan.remaining!=null&&plan.remaining!==row.remaining)
+        schedule.push("미결 "+money(plan.remaining)+"원 → "+money(row.remaining)+"원");
+      if(plan.pending!=null&&BigInt(plan.pending)!==draft)
+        schedule.push("초안 "+money(plan.pending)+"원 → "+money(draft)+"원");
+    }
   }
   const text=parts.concat(schedule).join(" · ");
   return {text,schedule:schedule.join(" · "),terms:[text,...originalAmountTerms(row.remaining||null,draft||null,amount)]};
@@ -9212,7 +9218,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       actions=btn("plan",r.remaining>0&&canWrite()?(r.kind==="sale"?"수금 약속":"지급 예정"):"일정 이력")+actions;
       if(plan?.amount&&r.remaining>0){
         const draft=links.reduce((n,e)=>e.state==="draft"?n+BigInt(e.gross-e.credit_amount):n,0n);
-        lines.push(["등록 일정",needsReview(plan,r.remaining,draft)?"잔액 재확인":plan.planned_on+" · "+money(plan.amount)+"원"]);
+        lines.push(["등록 일정",originalSchedule(r,plan,draft).schedule]);
       }
     }
     if(r.kind==="sale"&&r.state==="posted"&&!r.reversal_id)actions=btn("statement",voucher?"선택 품목 명세서":"거래명세서 보기")+actions;
