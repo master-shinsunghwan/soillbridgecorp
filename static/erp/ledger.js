@@ -2097,6 +2097,15 @@ function historyFavorites(section,rows,actor,onSaved){
   return refresh;
 }
 
+export function quickHistoryOrigin(row,entries){
+  const expected={sale_return:"sale",receipt:"sale",purchase_return:"purchase",payment:"purchase"}[row.kind];
+  if(!expected||!row.target_id)return "";
+  const source=entries.get(row.target_id);
+  if(!source)return row.target?"원전표 "+row.target:"원전표 정보 없음";
+  if(source.kind!==expected||!row.party_id||source.party_id!==row.party_id)return "원전표 연결 확인 필요";
+  return ["원전표",source.trade_date,recentVoucherLabel(source),orderReference(source)].filter(Boolean).join(" · ");
+}
+
 export function quickHistoryItem(row,product){
   if(!row.sku_id||!["sale","purchase","sale_return","purchase_return"].includes(row.kind))return "";
   const name=product?[product.code,product.name].filter(Boolean).join(" · "):"품목 정보 없음";
@@ -2122,6 +2131,7 @@ function quickHistory(db,day,onSaved){
   modal.setAttribute("aria-label","빠른전표 발행내역");
   const labels={draft:"초안",posted:"확정",reversed:"취소"};
   const columns=["날짜","장부명","구분","전표번호","적요","금액","세액","합계","결제장부","상태"];
+  const origins=new Map(db.finance.entries.map(entry=>[entry.id,entry]));
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
   modal.innerHTML=`<form class="buttons">
     <label>시작일<input type="date" name="from" value="${day}" max="${today}" required></label>
@@ -2163,10 +2173,11 @@ function quickHistory(db,day,onSaved){
       결제도 별도 행으로 표시하므로 매출이나 잔액은 원장에서 확인하세요.</small>`;
     for(const [i,cell] of section.querySelectorAll("tbody tr td:nth-child(5)").entries()){
       const r=rows[i].entry,item=quickHistoryItem(r,products.get(r.sku_id));
-      if(!item)continue;
+      const origin=quickHistoryOrigin(r,origins);
+      if(!item&&!origin)continue;
       const detail=document.createElement("small");
       detail.dataset.historyItem="";
-      detail.textContent=item;
+      detail.textContent=[item,origin].filter(Boolean).join(" · ");
       cell.append(detail);
     }
     if(onSaved&&rows.length&&db.permissions.includes("erp_finance_write"))refreshFavorites=historyFavorites(section,rows,db.actor,onSaved);

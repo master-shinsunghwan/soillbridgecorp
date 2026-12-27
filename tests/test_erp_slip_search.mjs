@@ -457,7 +457,21 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickHistoryOrigin} from "../static/erp/ledger.js";
+{
+  const entry={party_id:"S",kind:"sale",trade_date:"2026-12-23",reference:"ROW-02",voucher_ref:"A",
+    voucher_line:2,voucher_count:3,balju_order:"SO-01",balju_line:"L-2"};
+  const entries=new Map([["id",entry]]);
+  for(const kind of ["sale_return","receipt"]){
+    const row={kind,target_id:"id",party_id:"S",target:"ROW-02"};
+    assert.equal(quickHistoryOrigin(row,entries),"원전표 · 2026-12-23 · A · 2/3 (ROW-02) · 발주모아 SO-01 · 주문행 L-2");
+    assert.equal(quickHistoryOrigin(row,new Map()),"원전표 ROW-02");
+    assert.equal(quickHistoryOrigin({...row,party_id:"P"},entries),"원전표 연결 확인 필요");
+    assert.equal(quickHistoryOrigin({...row,kind:"payment"},entries),"원전표 연결 확인 필요");
+    assert.equal(quickHistoryOrigin({...row,kind:"income"},entries),"");
+  }
+  console.log("PASS quick entry history traces the source voucher line and order by target ID");
+}
 {
   const entry={kind:"purchase",sku_id:"sku",quantity:3,price:2200},item={code:"A",name:"팬",unit:"개",purchase_price:9999};
   assert.equal(quickHistoryItem(entry,item),"A · 팬 · 수량 3개 · 단가 2,200원");
