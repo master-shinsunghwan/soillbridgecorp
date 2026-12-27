@@ -4503,6 +4503,18 @@ export function changedTaxBasis({taxBasis,qty,price,tax}){
     taxBasis.qty!==qty||taxBasis.price!==price);
 }
 
+export function manualTaxReminder(row,db){
+  if(!changedTaxBasis(row))return "";
+  const b=row.taxBasis;
+  const parts=["세액 재확인"];
+  if(b.scopeChanged)parts.push("이전 "+previousScopeLabel(db,b.scope,true));
+  if(b.later)parts.push("기준 거래일 "+b.sourceDay);
+  if(b.early)parts.push("품목·수량·단가 입력 전 세액");
+  else if((b.qty!==row.qty||b.price!==row.price)&&/^\d+$/.test(b.qty)&&/^\d+$/.test(b.price))
+    parts.push("이전 수량 "+money(b.qty)+" × 단가 "+money(b.price)+"원");
+  return parts.join(" · ");
+}
+
 function singleCharge(f){
   return Object.hasOwn(costs,f.costType.value)&&!f.sku.value&&f.qty.value==="1";
 }
@@ -8359,7 +8371,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stoc
       <span data-value="price">${displayNumber(r.price)}</span>
       <span data-value="amount">${displayNumber(r.amount)}</span>
       <span data-value="tax">${displayNumber(r.tax)}</span>
-      <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
+      <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${r.taxReminder?"<b>"+esc(r.taxReminder)+"</b> ":""}
         ${r.qtyReminder?"<b>"+esc(r.qtyReminder)+"</b> ":""}
         ${r.reviewPrice?"<b>단가 재확인</b> ":""}
         ${paired.has(i)?`<b data-order-pair>${paired.get(i)+1}번과 중복</b>`:""}
@@ -8669,7 +8681,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   const privateFor=line=>privateLineSource(line,db.finance.privateItems,f.kind.value,f.party.value);
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
   const priceReminder=row=>"단가 재확인 · 이전 "+previousScopeLabel(db,row.priceBasis.scope,true);
-  const taxReminder=row=>"세액 재확인"+(row.taxBasis.scopeChanged?" · 이전 "+previousScopeLabel(db,row.taxBasis.scope,true):"");
+  const taxReminder=row=>manualTaxReminder(row,db);
   const stockById=new Map(f.manualStock?db.stock.map(s=>[s.id,s]):[]);
   const note=form.querySelector("[data-item-note]");
   const taxNote=form.querySelector("[data-tax-note]");
@@ -9081,6 +9093,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       item.recent=recentFor(item.line);
       item.privateLabel=privateFor(item.line);
       item.reviewPrice=reviewPrice(item.line);
+      item.taxReminder=taxReminder(item.line);
       item.stockWarning=manualStockWarning(item.line,f.kind.value,stockById);
       const match=linkedMatch(item.line);
       item.unchecked=match===null;

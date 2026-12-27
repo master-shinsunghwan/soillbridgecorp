@@ -828,7 +828,18 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS individual receipts and payments review the amount before saving");
   console.log("PASS voucher settlement walks payment fields to review without intercepting shortcuts");
 }
-import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate} from "../static/erp/ledger.js";
+import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxDate,manualTaxReminder} from "../static/erp/ledger.js";
+{
+  const basis={qty:"4",price:"1800",tax:"720"};
+  const message=(changes,extra={})=>manualTaxReminder({...basis,...changes,taxBasis:{...basis,...extra}});
+  assert.equal(message({}),"");
+  assert.equal(message({qty:"7",tax:"1260"}),"");
+  assert.equal(message({price:"1650"}),"세액 재확인 · 이전 수량 4 × 단가 1,800원");
+  assert.equal(message({qty:"7"},{later:true,sourceDay:"2026-12-26"}),
+    "세액 재확인 · 기준 거래일 2026-12-26 · 이전 수량 4 × 단가 1,800원");
+  assert.equal(message({},{early:true,price:""}),"세액 재확인 · 품목·수량·단가 입력 전 세액");
+  console.log("PASS line VAT review identifies the earlier values without inventing an incomplete basis");
+}
 {
   const values={qty:"2",price:"500",tax:"100"};
   const source={...values,sourceDay:"2026-12-26"};
