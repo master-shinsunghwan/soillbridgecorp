@@ -2423,6 +2423,13 @@ export function rankPreview(sku,cost,count=8,editor=null,settings=null){
   (base.value?rows[0].querySelector("input"):base).focus();
 }
 
+// Only shared product fields belong here. Party-specific aliases use their own scope.
+export function productCatalogMatch(row,profile,categoryName,query){
+  const key=query.trim().normalize("NFC").toLowerCase();
+  return !key||[row.code,row.name,profile?.alias,profile?.brand,categoryName]
+    .some(value=>value?.normalize("NFC").toLowerCase().includes(key));
+}
+
 export function productBrandMatch(brand,filter){
   if(!filter)return true;
   const name=(brand??"").trim();

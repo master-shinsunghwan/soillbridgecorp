@@ -1,7 +1,7 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity} from "./ledger.js";
-import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
+import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
@@ -616,6 +616,7 @@ function draw(){
   $("warehouse").value=v.warehouse;
   const q=v.query.trim().toLowerCase();
   $("search").placeholder=active==="products"?({exact:"품목코드 전체 일치",name:"품목명 검색",code:"품목코드 검색",alias:"품목코드 · 전용 별칭 검색",
+    catalog:"품목코드 · 품목명 · 품목별칭 · 브랜드 · 분류명 검색",
     unit:"품목코드 · 단위 검색",
     nickname:"품목코드 · 품목별칭 검색",brand:"품목코드 · 브랜드명 검색",specification:"품목코드 · 품목 규격 검색"}[v.searchBy]||"품목코드 · 품목명 검색"):"품목명 · 코드 · 거래처 검색";
   if(active==="moves"&&v.transfers)$("search").placeholder="품목명 · 코드 · 창고 검색";
@@ -636,6 +637,10 @@ function draw(){
       if(v.category&&String(profileOf(r).category??"none")!==v.category)return false;
       if(!productBrandMatch(profileOf(r).brand,v.brandFilter))return false;
       if(v.itemType&&!productTypeMatch(v.itemType,profileOf(r).item_type,db.componentRecipes,r.id))return false;
+      if(v.searchBy==="catalog"){
+        const profile=profileOf(r);
+        return productCatalogMatch(r,profile,categories.get(profile.category)?.name,q);
+      }
       if(v.searchBy==="exact")return !q||r.code.trim().toLowerCase()===q;
       if(v.searchBy==="alias")return db.finance&&productAliases(aliasIndex,r.code,v.aliasScope,q).length>0;
       if(v.searchBy==="unit")return [r.code,r.unit||""].some(x=>x.toLowerCase().includes(q));
@@ -829,6 +834,7 @@ function draw(){
         go("products","");view().category=String(code);draw();
       });
     }
+    $("productSearchBy").add(new Option("품목 통합검색","catalog"));
     $("productSearchBy").add(new Option("품목코드+품목별칭","nickname"));
     $("productSearchBy").add(new Option("품목코드+브랜드명","brand"));
     $("productSearchBy").add(new Option("품목코드+품목 규격","specification"));

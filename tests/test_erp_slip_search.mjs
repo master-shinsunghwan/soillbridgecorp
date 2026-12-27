@@ -355,7 +355,17 @@ import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,picker
   assert.deepEqual([...selected].sort((a,b)=>a-b),[8,9,10]);
   console.log("PASS print selection stays scoped by warehouse row and does not affect other groups");
 }
-import {productBrandMatch} from "../static/erp/desktop.js";
+import {productBrandMatch,productCatalogMatch} from "../static/erp/desktop.js";
+{
+  const row={code:"S-009",name:"볼 22cm",barcode:"제외코드"};
+  const profile={alias:"공용대접",brand:"MuI",private_alias:"전용대접"};
+  for(const term of ["s-00","볼 22","공용"," mui ","식기".normalize("NFD"),""])
+    assert.ok(productCatalogMatch(row,profile,"식기",term));
+  for(const term of ["전용대접","제외코드","대접MuI"])
+    assert.ok(!productCatalogMatch(row,profile,"식기",term));
+  assert.ok(!productCatalogMatch(row,undefined,undefined,"undefined"));
+  console.log("PASS product catalog matches shared fields independently");
+}
 {
   assert.ok(productBrandMatch("무이",""));
   assert.ok(productBrandMatch(undefined,"empty"));
