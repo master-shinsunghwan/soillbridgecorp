@@ -24,6 +24,10 @@ function usablePriceDay(date){
   return !!date.value&&!date.validity.badInput&&!date.validity.rangeUnderflow&&!date.validity.rangeOverflow;
 }
 
+function priceCutoff(date){
+  return usablePriceDay(date)?date.value:"";
+}
+
 function samePriceScope(e,r,allBooks=false){
   return e.state==="posted"&&!e.reversal_id&&e.kind===r.kind&&e.sku_id===r.sku_id&&
     (allBooks?!!e.party_id:e.party_id===r.party_id)&&e.trade_date<=r.trade_date;
@@ -8411,7 +8415,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   };
   const quantityReminder=row=>quantityUnitReminder(row.qtyBasis,unitFor(row.sku),row.qty);
   const updateQuantity=bindQuantityReview(form,terms,unitFor,focusSlipField);
-  const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,f.date.value);
+  const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,priceCutoff(f.date));
   const privateFor=line=>privateLineSource(line,db.finance.privateItems,f.kind.value,f.party.value);
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
   const priceReminder=row=>"단가 재확인 · 이전 "+previousScopeLabel(db,row.priceBasis.scope,true);
@@ -8486,7 +8490,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   }
   let priceKey,priced;
   function pricedItems(){
-    const scope={kind:f.kind.value,party_id:f.party.value,trade_date:f.date.value};
+    const scope={kind:f.kind.value,party_id:f.party.value,trade_date:priceCutoff(f.date)};
     const key=JSON.stringify(scope);
     if(key!==priceKey){
       priced=new Set();
@@ -12966,7 +12970,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           $("gross").append(note);
         }
         const qtySource=terms.current?.recentQtyId&&recentQuantitySource(terms.current,entries,
-          f.kind.value,f.party.value,f.sku.value,f.qty.value,f.date.value);
+          f.kind.value,f.party.value,f.sku.value,f.qty.value,priceCutoff(f.date));
         if(qtySource){
           const note=document.createElement("div");
           note.dataset.recentQuantity="";

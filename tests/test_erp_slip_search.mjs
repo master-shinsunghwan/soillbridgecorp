@@ -3685,6 +3685,8 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   const label=recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-1","2026-11-30");
   assert.match(label,/선택 수량 3.*Q-3.*거래일 확인.*선택 단가.*단가만.*R-7/);
   assert.equal(label.split("거래일 확인").length,2);
+  const noCutoff=recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-1","");
+  assert.match(noCutoff,/Q-3.*거래일 확인.*R-7.*거래일 확인/);
   assert.equal(recentLineSource({...editedPrice,appliedTerms:split},sources,"purchase","S-1","2026-11-30"),"");
   console.log("PASS recent quantity retains its own source after a manual price edit");
   assert.equal(checkAppliedTerms(recent,{...input,sku:"OTHER"}).keep,null);
