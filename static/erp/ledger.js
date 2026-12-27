@@ -1462,6 +1462,14 @@ export function returnReselectNotice(original,previousRoom,entries,previousRecov
   return changes.join(" / ");
 }
 
+export function settlementReviewBlock(previous,review){
+  const row=review.rows.find(entry=>entry.id===previous.id);
+  if(!sameVoucherSource(previous,row))return "기존 원전표를 다시 확인해야 합니다.";
+  if(previous.free!==row.free||previous.remaining!==row.remaining)
+    return settlementAvailabilityChange(previous,row)||"미결 잔액 또는 초안 배정액이 변경되었습니다.";
+  return "";
+}
+
 export function settlementReselectNotice(previous,entries,review){
   const current=entries.find(row=>row.id===previous.id);
   if(!sameVoucherSource(previous,current))return "";
@@ -11743,7 +11751,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           <p class="priceNote" data-settlement-basis>${esc(settlementBasis(r,db.finance.entries))}</p>
           ${drafts.length?`<details class="priceNote" data-settlement-drafts><summary>제외된 초안 ${drafts.length}건 확인</summary>
             ${drafts.map(line=>"<div>"+esc(line)+"</div>").join("")}</details>`:""}
-          <p class="priceNote">${r.draft>0n?"초안 "+money(r.draft)+"원 제외 · ":""}${kinds[initial]} 가능 ${money(r.free)}원 · 실제 이체는 없습니다.</p>`;
+          <p class="priceNote" data-settlement-available>${r.draft>0n?"초안 "+money(r.draft)+"원 제외 · ":""}${kinds[initial]} 가능 ${money(r.free)}원 · 실제 이체는 없습니다.</p>`;
         }
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
@@ -11933,6 +11941,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
     let refreshReturnSource,returnHistoryData=db,recoveryChanged=false;
+    let settlementBlock="";
+    function blockSettlement(message){
+      settlementBlock=message;
+      $("moneySubmit").disabled=!!message;
+      for(const line of form.querySelectorAll("[data-settlement-basis],[data-settlement-drafts],[data-settlement-available]"))
+        line.hidden=!!message;
+      syncSettlement();
+    }
     const reselect=selection&&connected?$("reselectOriginal"):null;
     if(reselect)reselect.onclick=async()=>{
       if(writing||reselect.disabled||!dialog.open)return;
@@ -11951,6 +11967,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const restoreFocus=holdLookupFocus(reselect);
         reselect.disabled=true;
         reselect.textContent="미결 잔액 확인 중";
+        $("moneyError").textContent="";
+        blockSettlement("미결 잔액 확인 중");
+        let reason="미결 잔액을 확인하지 못했습니다.";
         try{
           latest=await api();
           if(!active())return;
@@ -11960,7 +11979,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             throw Error();
           const review=quickSettlementReview(latest.finance.entries,selection.kind,quickDay,view.scope,selection.id);
           availabilityChange=settlementReselectNotice(r,latest.finance.entries,review);
+          reason=availabilityChange||settlementReviewBlock(r,review);
           if(!latest.finance.books.length||!review.rows.length){
+            reason=reason||"선택 가능한 결제 장부 또는 미결 전표가 없습니다.";
             $("moneyError").textContent=[availabilityChange,"다시 선택할 수 있는 장부 또는 미결 전표가 없습니다. 입력 내용은 유지됩니다.",review.reason].filter(Boolean).join(" ");
             return;
           }
@@ -11970,6 +11991,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }finally{
           reselect.disabled=false;
           reselect.textContent="원전표 다시 선택";
+          if(dialog.open&&reselect.isConnected)
+            blockSettlement(reason?reason+" 입력 내용은 유지됩니다. 저장하려면 원전표를 다시 선택하세요.":"");
           restoreFocus();
         }
       }
@@ -12074,6 +12097,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       $("gross").after(hint,apply);
       const preview=()=>settlementInputPreview(r,plan,f.price.value);
       syncSettlement=()=>{
+        if(settlementBlock){
+          hint.textContent=settlementBlock;
+          apply.hidden=apply.disabled=true;
+          return;
+        }
         const {text,suggested}=preview();
         if(hint.textContent!==text)hint.textContent=text;
         apply.hidden=!suggested;

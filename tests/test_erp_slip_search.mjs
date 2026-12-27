@@ -1701,6 +1701,18 @@ import {returnReversalLimits,lastReturnActivity} from "../static/erp/ledger.js";
     {...receipt,state:"draft",trade_date:"2026-12-07"},{...receipt,target_id:"Z",trade_date:"2026-12-08"}]),"2026-12-06");
 }
 import {returnExclusions} from "../static/erp/ledger.js";
+import {settlementReviewBlock} from "../static/erp/ledger.js";
+{
+  const base={id:"s",kind:"sale",state:"posted",balju_line:"01",free:500n,remaining:700};
+  const check=(...rows)=>settlementReviewBlock(base,{rows});
+  assert.equal(check({...base}),"");
+  assert.match(check({...base,free:100n}),/500원 → 100원/);
+  assert.match(check({...base,remaining:500}),/잔액/);
+  for(const patch of [{balju_line:"02"},{id:"other"},{reversal_id:"r"},{party_id:"P"}])
+    assert.match(check({...base,...patch}),/원전표/);
+  assert.ok(check());
+  console.log("PASS settlement stale original and balance block on cancelled reselection");
+}
 import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNotice,returnReselectNotice} from "../static/erp/ledger.js";
 {
   const base={id:"a",state:"posted",kind:"sale",quantity:2};
