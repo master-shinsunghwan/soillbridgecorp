@@ -10265,10 +10265,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　"+listRows.length+"건";
   }
 
-  function ledgerSnapshot(row){
-    return {scope:view.scope,query:view.query,from:view.from,to:view.to,
-      drafts:view.drafts,itemView:view.itemView,filters:{...view.filters},
-      scroll:$("finList").scrollTop,id:row?.id,factor:row?.factor};
+  function ledgerSnapshot(row,state=view){
+    return {scope:state.scope,query:state.query,from:state.from,to:state.to,
+      drafts:state.drafts,itemView:state.itemView,filters:{...state.filters},
+      scroll:state===view?$("finList").scrollTop:state.scroll,id:row?.id,factor:row?.factor};
   }
   function filteredLedgerSnapshot(){
     return view.scope||view.query||view.from||view.to||view.drafts||
@@ -14527,7 +14527,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(refreshed&&view===savedView&&savedView.journalEntry&&isDraft){
         delete savedView.journalEntry;
         delete savedView.journalDay;
-        showJournalDraft(mode,savedView);
+        const priorTab=showJournalDraft(mode,savedView);
+        // Keep a filtered ledger visit recoverable when a journal draft replaces its tab.
+        if(priorTab&&view===savedView&&selected?.id===data.request&&
+            (priorTab.query||priorTab.from||priorTab.to||(!priorTab.drafts&&priorTab.scope)||
+             Object.values(priorTab.filters||{}).some(Boolean))){
+          const previous=ledgerSnapshot(priorTab,priorTab);
+          const back=offerLedgerReturn(previous);
+          draftOrigins.set(back,{id:selected.id,scope:view.scope,previous});
+        }
         if(!nextFocus&&view===savedView&&selected?.id===data.request&&
             document.activeElement===document.body&&!document.querySelector("dialog[open]")){
           const savedRow=$("finList")?.querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected");

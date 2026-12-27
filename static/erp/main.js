@@ -30,9 +30,11 @@ const ledger = ledgerUI({refresh,api,navigate,openParty:()=>openEntry("party"),
   },
   showJournalDraft:(tab,state)=>{
     if(active!=="journal")return;
+    const previous=tabs.get(tab);
     tabs.set(tab,state);
     go(tab);
     offerJournalReturn();
+    return previous;
   }});
 const tradeLabel=r=>({purchase:"매입처",sale:"매출처"})[r.trade_side]||"기존·미분류";
 const operations = {item_profile:"품목 기본정보",post:"전표 확정",reverse:"전표 취소",party:"거래처 추가",sku:"품목 추가",stock_policy:"재고 기준 설정",receive:"입고 등록",hold:"홀딩 요청",
