@@ -2615,6 +2615,15 @@ import {historyPrintScope,slipPrintConditions} from "../static/erp/desktop.js";
   assert.match(historyPrintScope(rows.slice(0,1),rows.slice(0,1),{},""),/A 팬/);
   assert.equal(historyPrintScope([],[],{},""),"");
   console.log("PASS item history print uses full match scope without private query text");
+  const past={kind:"sale",private_basis:"p1",private_alias:"내부 팬",private_revision:2};
+  const aliasQuery={historyAlias:"내부 팬 · 2차"};
+  assert.deepEqual(findSlips([past,{...past,private_revision:3},{...past,private_basis:null},
+    {...past,balju_line:"L"},{...past,balju_link:"B"},{...past,movement_id:"M"},
+    {...past,kind:"sale_return"}],aliasQuery),[past]);
+  const filtered=historyPrintScope(rows,rows,aliasQuery,"");
+  assert.match(filtered,/전용 별칭 조건 적용/);
+  assert.doesNotMatch(filtered,/내부 팬/);
+  console.log("PASS item history uses the applied private revision and keeps alias text out of print scope");
 }
 import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
 {

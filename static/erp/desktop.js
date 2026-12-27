@@ -1170,6 +1170,7 @@ export function findSlips(index,query,specs){
   }
   const rows=index.filter(r=>
     (!query.historyUnit||r.unit===query.historyUnit)&&
+    (!query.historyAlias?.trim()||has(historyAlias(r),query.historyAlias))&&
     has(specs?.get(r.sku_id),query.currentSpec)&&
     (identity(r)||(query.includeReturns&&r.returnIdentity&&identity(r.returnIdentity)))&&
     (!query.voucherParty||(r.party_id===query.voucherParty.id&&
@@ -1428,6 +1429,7 @@ export function slipPrintConditions(query,orderLabel){
   else if(query.partyScope==="")scope.push("전체 거래처");
   if(query.historyUnit)scope.push("현재 품목 단위 "+query.historyUnit);
   if(query.currentSpec?.trim())scope.push("현재 규격 조건 적용");
+  if(query.historyAlias?.trim())scope.push("전용 별칭 조건 적용");
   if(query.baljuOrder?.trim()||query.baljuLine?.trim())scope.push("발주모아 번호 조건 적용");
   if(includesLinkedReturns(query))scope.push("원전표 연결 반품 포함");
   return scope.join(" · ");
@@ -1515,6 +1517,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         <option value="budget">예산범주</option><option value="none">미지정</option></select></label>
       ${field("code","품목코드")}${field("product","품목명")}
       ${itemHistory&&!pickerItem?'<label>현재 품목 단위<select name="historyUnit"><option value="">전체 단위</option></select></label>':""}
+      ${itemHistory&&index.some(r=>historyAlias(r))?field("historyAlias","거래 당시 전용 별칭","search",'placeholder="적용 별칭 또는 차수"'):""}
       ${specs?.size&&!pickerItem?field("currentSpec","현재 품목대장 규격","search",'placeholder="현재 등록 규격 일부"'):""}
       ${field("amount","찾을 금액","text",'inputmode="numeric" placeholder="원 · 세액 포함"')}
       ${field("percent","허용률 ±%","text",'inputmode="decimal" placeholder="0 · 정확히 일치"')}
@@ -1818,7 +1821,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
           (q.includeReturns&&r.returnSource?`<small data-return-source>원전표 · ${esc(r.returnSource)}`+
             (r.returnLineRef?" · 품목행 "+esc(r.returnLineRef):"")+"</small>":"");
         const spec=itemHistory&&specs.get(r.sku_id);
-        const current=spec?`<small data-internal-note data-history-spec>현재 규격 · ${esc(spec)}</small>`:"";
+        const applied=itemHistory&&historyAlias(r);
+        const current=(spec?`<small data-internal-note data-history-spec>현재 규격 · ${esc(spec)}</small>`:"")+
+          (applied?`<small data-internal-note data-history-alias>거래 당시 전용 별칭 · ${esc(applied)}</small>`:"");
         return `<tr data-hit="${i}" tabindex="-1">`+titles.map(t=>
           `<td data-label="${t}"${noteClass(t)}>${esc(cells[t])}${t==="적요"?tag+note:t==="품목코드 · 품목명"?current:""}</td>`).join("")+
           (pickerItem?`<td>${esc(printedVoucherNumber(r))}</td></tr>`:`<td><button type="button">${esc(printedVoucherNumber(r))}</button></td></tr>`);
@@ -4383,6 +4388,10 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
 }
 
 // Keep the applied revision in the internal UI, separate from printable item names and memos.
+function historyAlias(row){
+  return (row.kind==="sale"||row.kind==="purchase")?appliedPrivateName(row):"";
+}
+
 export function appliedPrivateName(r,withRevision=true){
   if(!r?.private_basis||!r.private_alias||!(r.private_revision>0)||r.balju_line||r.balju_link||r.movement_id)return "";
   return withRevision?r.private_alias+" · "+r.private_revision+"차":r.private_alias;
