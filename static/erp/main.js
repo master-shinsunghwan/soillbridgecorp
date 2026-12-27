@@ -1354,6 +1354,10 @@ function orderReport(v,warehouses){
       <option value="due">출고요망일 (미지정 제외)</option></select></label>
     <label>창고<select name="warehouse"><option value="">전체 창고</option>${warehouses.map(w=>`<option>${escapeHTML(w)}</option>`).join("")}</select></label>
     <label>거래처코드<input name="party" maxlength="32" placeholder="전체 또는 정확한 코드"></label>
+      <label>품목코드<input name="itemCode" maxlength="32" placeholder="단품 또는 구성품 코드"></label>
+      <label>세트코드<input name="setCode" maxlength="32" placeholder="세트 본품 코드"></label>
+      <label>주문번호<input name="orderNumber" maxlength="100" placeholder="정확한 번호"></label>
+      <label>주문행<input name="orderLine" maxlength="64" placeholder="대소문자 구분"></label>
     <label>수량 표시<select name="display"><option value="qty">수량 출력</option><option value="hidden">수량 출력 안함</option></select></label>
     <div><button type="button" data-close>닫기</button><button class="primary">조회</button>
       <button type="button" data-xlsx disabled>엑셀</button><button type="button" data-print disabled>인쇄</button></div>
@@ -1368,6 +1372,8 @@ function orderReport(v,warehouses){
   bindStockReport(modal,db.actor,"order",(q,range,report)=>{
     modal.querySelector("h2").textContent=report.title;
     return [fields.basis.selectedOptions[0].text,range,q.warehouse||"전체 창고",q.party&&"거래처 "+q.party,
+      q.itemCode.trim()&&"품목 "+q.itemCode.trim(),q.setCode.trim()&&"세트 "+q.setCode.trim(),
+      q.orderNumber.trim()&&"주문번호 "+q.orderNumber.trim(),q.orderLine.trim()&&"주문행 "+q.orderLine.trim(),
       fields.display.selectedOptions[0].text,`거래처 ${fmt(report.parties)}곳 · 주문행 ${fmt(report.lines)}건 · 품목 ${fmt(report.rows.length)}행`];
   });
 }

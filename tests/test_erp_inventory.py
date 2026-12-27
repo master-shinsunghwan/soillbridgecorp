@@ -474,6 +474,12 @@ class Inventory(unittest.TestCase):
         self.write("reserve", stock=self.stock, party=self.part, line=self.code, qty=2)
         original = report()
         self.assertEqual((original["parties"], original["lines"]), (1, 2))
+        self.assertEqual(report(itemCode=self.code.lower(),orderLine=ref)["lines"],1)
+        self.assertEqual(report(orderLine=ref[:-1])["rows"],[])
+        self.assertEqual(report(orderNumber="missing")["rows"],[])
+        self.assertEqual(report(setCode=self.code)["rows"],[])
+        with self.assertRaisesRegex(erp.Invalid,"변경"):
+            report(op="order_xlsx", itemCode=self.code, revision=original["revision"])
         self.assertEqual(report(warehouse="외부")["rows"], [])
         self.assertEqual(report(party=self.code+"S")["rows"], [])
         target = dict(order=str(next(o["id"] for o in self.state()["orders"] if o["line_ref"]==ref)),stock=self.stock)
@@ -656,6 +662,13 @@ class Inventory(unittest.TestCase):
                 "basis":"due","party":self.code+"S","scope":"open","display":"qty"})
         self.assertEqual(view["lines"],1)
         self.assertEqual([(r[5],r[7],r[-1]) for r in view["rows"]],[(self.code,self.code.upper()+"K",q) for q in (8,12)])
+        with erp.connect() as db:
+            filters = dict(op="order_report",basis="due",scope="open",display="qty",party=self.code+"S",
+                           to="2027-01-14",orderLine=self.code,setCode=self.code+"K",**{"from":"2027-01-14"})
+            self.assertEqual(workhub_stock.order_report(db,filters)["rows"],view["rows"])
+            part = workhub_stock.order_report(db,dict(filters,itemCode=self.code))
+            self.assertEqual([r[-1] for r in part["rows"]],[8])
+            self.assertEqual(workhub_stock.order_report(db,dict(filters,itemCode=self.code+"K"))["rows"],[])
         with erp.connect() as db:
             q = dict(op="order_slip_report",order=edit["order"],scope="line",mode="original",display="qty")
             slip = workhub_stock.read(db,q,None)

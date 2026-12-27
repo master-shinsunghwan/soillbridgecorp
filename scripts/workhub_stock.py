@@ -632,6 +632,10 @@ def order_report(db, data):
         raise Invalid("수주내역 종류와 날짜 기준, 수량 표시를 확인하세요.")
     warehouse = text(data, "warehouse", 40, True)
     party = text(data, "party", 32, True).upper()
+    item = text(data, "itemCode", 32, True).upper()
+    parent = text(data, "setCode", 32, True).upper()
+    order = text(data, "orderNumber", 100, True)
+    line = text(data, "orderLine", 64, True)
     # Select physical reservation lines only. Never expand today's recipe or re-open returns.
     date_filter = ("r.created_at >= %s AND r.created_at < %s" if basis == "created"
                    else "r.ship_by >= %s AND r.ship_by < %s")
@@ -639,7 +643,10 @@ def order_report(db, data):
     records = db.execute(ORDER_REPORT_SQL + f"""
         WHERE {date_filter} AND (%s OR r.remaining>0)
           AND (%s='' OR k.warehouse=%s) AND (%s='' OR p.code=%s)
-        LIMIT 2001""", (*period, scope != "open", warehouse, warehouse, party, party)).fetchall()
+          AND (%s='' OR s.code=%s) AND (%s='' OR parent.code=%s)
+          AND (%s='' OR r.balju_order=%s) AND (%s='' OR COALESCE(NULLIF(r.component_line,''),r.line_ref)=%s)
+        LIMIT 2001""", (*period, scope != "open", warehouse, warehouse, party, party,
+                        item, item, parent, parent, order, order, line, line)).fetchall()
     if len(records) > 2000:
         raise Invalid("수주내역이 2,000행을 넘습니다. 기간이나 거래처를 좁혀 주세요.")
     headers = ["예약 등록일", "출고요망일", "거래처코드", "거래처명", "주문번호", "주문행", "창고",
@@ -660,7 +667,8 @@ def order_report(db, data):
     day = 1 if basis == "due" else 0
     rows.sort(key=lambda row: ((row[3], row[2], row[day]) if scope == "party" else (row[day], row[3], row[2]),
                                row[4], row[5], row[6], row[8]))
-    revision = hashlib.sha256(json.dumps([scope, basis, period, warehouse, party, headers, rows], default=str).encode()).hexdigest()
+    criteria = [scope, basis, period, warehouse, party, item, parent, order, line]
+    revision = hashlib.sha256(json.dumps([criteria, headers, rows], default=str).encode()).hexdigest()
     if data["op"] == "order_xlsx":
         if not rows or data.get("revision") != revision:
             raise Invalid("조회 결과가 없거나 변경되었습니다. 다시 조회하세요.")
