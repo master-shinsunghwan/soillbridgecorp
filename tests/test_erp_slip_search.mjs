@@ -805,7 +805,19 @@ for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,""),false);
 }
 console.log("PASS reselect paid return method when credit changes");
-import {voucherScheduleText,voucherDraftSummary} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock} from "../static/erp/ledger.js";
+{
+  const a={id:"a",state:"posted",remaining:500,balju_line:"order1"};
+  const b={id:"b",state:"posted",remaining:200};
+  const review=rows=>voucherSettlementBlock([a,b],rows);
+  assert.equal(review([b,a,{state:"draft",target_id:"other"}]),"");
+  assert.match(review([a,b,{state:"draft",target_id:"b",gross:150}]),/초안 1건/);
+  assert.match(review([{...a,remaining:400},{...b,remaining:300}]),/품목별 미결/);
+  for(const change of [{balju_line:"order2"},{reversal_id:"R"},{payment_plan:{book:"B"}}])
+    assert.match(review([{...a,...change},b]),/원전표가 변경/);
+  assert.match(review([b]),/원전표가 변경/);
+  console.log("PASS recheck voucher allocations before settlement");
+}
 {
   const lines=[{id:"a",remaining:500},{id:"b",remaining:200}];
   const entry={state:"draft",target_id:"a",gross:800,credit_amount:400};

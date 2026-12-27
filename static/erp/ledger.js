@@ -1422,6 +1422,22 @@ export function originalSchedule(row,plan,draft=0n){
   return {text,schedule:schedule.join(" · "),terms:[text,...originalAmountTerms(row.remaining||null,draft||null,amount)]};
 }
 
+export function voucherSettlementBlock(lines,entries){
+  const byId=new Map(entries.map(e=>[e.id,e]));
+  const ids=new Set(lines.map(e=>e.id));
+  for(const line of lines){
+    const now=byId.get(line.id);
+    if(!sameVoucherSource(line,now)||now.manual_group!==line.manual_group||
+        now.payment_plan?.book!==line.payment_plan?.book||now.payment_plan?.method!==line.payment_plan?.method)
+      return "원전표가 변경되었습니다. 장부를 다시 조회하세요.";
+    if(now.remaining==null||BigInt(now.remaining)!==BigInt(line.remaining))
+      return "품목별 미결 잔액이 변경되었습니다. 장부를 다시 조회하세요.";
+  }
+  const pending=entries.filter(e=>e.state==="draft"&&ids.has(e.target_id));
+  return pending.length?"연결된 초안 "+pending.length+"건 · "+voucherDraftSummary(lines,pending)+
+    " · 연결된 초안을 먼저 확정하거나 폐기하세요.":"";
+}
+
 export function voucherDraftSummary(lines,pending){
   const allocations=draftAllocations(pending);
   let balance=0n,used=0n;
@@ -11532,6 +11548,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       f.date.focus();
     };
   }
+  const recheckVouchers=new WeakSet();
   function openVoucherSettlement(r=selected,immediate=false){
     const single=plannedTrade(r);
     const voucher=single?{lines:[r],remaining:BigInt(r.remaining)}:voucherDetails(manualRows(r),r);
@@ -11600,6 +11617,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         <b>${e.remaining?name+" "+money(e.remaining)+"원":"미결 없음"}</b>
       </section>`}).join("")}</div>
       <p id="gross">${name} 합계 ${money(voucher.remaining)}원</p>
+      <button type="button" data-check-voucher>미결 잔액 다시 조회</button>
+      <p data-voucher-result role="status" hidden></p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true,false,true);
     const updatePayment=plan?bindPaymentFields(false,r.party_id):null;
@@ -11645,8 +11664,35 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     form.oninput();
     $("moneyError").textContent="";
     $("moneySubmit").textContent=name+" 초안 저장";
+    const check=form.querySelector("[data-check-voucher]");
+    const result=form.querySelector("[data-voucher-result]");
+    const sourceEntry=entries.get(voucher.lines[0].id);
+    check.onclick=async()=>{
+      if(writing||check.disabled)return;
+      if(sourceEntry)recheckVouchers.add(sourceEntry);
+      check.disabled=$("moneySubmit").disabled=true;
+      result.hidden=false;
+      result.textContent="품목별 미결 잔액과 연결된 초안 확인 중…";
+      let warning="미결 잔액을 확인할 수 없습니다. 다시 조회하세요.";
+      try{
+        const fresh=await api();
+        if(!dialog.open||!form.contains(check))return;
+        if(fresh.actor===db.actor&&["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p)))
+          warning=voucherSettlementBlock(voucher.lines,fresh.finance.entries);
+      }catch{
+        // Keep saving blocked until a successful retry.
+      }finally{
+        if(dialog.open&&form.contains(check)){
+          result.textContent=warning||"품목별 미결 잔액 일치 · 연결된 초안 없음";
+          result.className=warning?"baljuWarning":"priceNote";
+          $("moneySubmit").disabled=!!warning;
+          check.disabled=false;
+        }
+      }
+    };
     dialog.showModal();
     form.elements.book.focus();
+    if(sourceEntry&&recheckVouchers.has(sourceEntry))check.click();
   }
   function bindPeriodCheck(reversal=null,refreshDateChoice=null){
     const periodHint=form.querySelector("[data-closed-period]");
