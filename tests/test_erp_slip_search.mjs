@@ -3939,6 +3939,10 @@ import {manualWarehouseHint,returnWarehouseHint,returnStockDecision} from "../st
   assert.equal(returnWarehouseHint(sale,"본창고","w1"),"원전표 창고 본창고");
   assert.match(returnWarehouseHint(sale,"본창고","w2"),/원전표와 다른 창고/);
   assert.equal(returnWarehouseHint(sale,null,"w2"),"");
+  assert.match(returnWarehouseHint(sale,null,"",false),/원전표 창고를 선택할 수 없습니다.*장부만/);
+  assert.match(returnWarehouseHint(sale,null,"w2",false),/다른 창고/);
+  assert.equal(returnWarehouseHint({...sale,balju_line:"line"},null,"",false),"");
+  assert.equal(returnWarehouseHint({},null,"",false),"");
   assert.equal(returnWarehouseHint({},"본창고","w2"),"");
   for(const link of ["balju_line","balju_link","movement_id"])
     assert.equal(returnWarehouseHint({...sale,[link]:"source"},"본창고","w2"),"");

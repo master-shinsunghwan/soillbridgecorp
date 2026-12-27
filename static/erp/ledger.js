@@ -7802,8 +7802,11 @@ function hasManualWarehouse(original){
   return original?.manual_stock_id&&!original.balju_line&&!original.balju_link&&!original.movement_id;
 }
 
-export function returnWarehouseHint(original,warehouse,selected){
-  if(!hasManualWarehouse(original)||!warehouse)return "";
+export function returnWarehouseHint(original,warehouse,selected,selectable=true){
+  if(!hasManualWarehouse(original))return "";
+  if(!selectable)return "원전표 창고를 선택할 수 없습니다. "+
+    (selected?"다른 창고를 선택했습니다. 재고 반영 위치를 확인하세요.":"현재 장부만 반영합니다. 창고 상태를 확인하고 반품 잔여를 다시 조회하세요.");
+  if(!warehouse)return "";
   return "원전표 창고 "+warehouse+(selected&&selected!==original.manual_stock_id?" · 원전표와 다른 창고를 선택했습니다.":"");
 }
 
@@ -12809,9 +12812,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const ceiling=cap===null?"":"\n조회 기준 반출 가능 최대 "+money(cap)+stock.unit+
           " · 원전표 잔여와 판매가능 중 작은 수량입니다. 확정 시 재고를 다시 확인합니다.";
         const comparison=connected?"":manualWarehouseHint(stocks,key.value,preview?.warning);
-        const origin=connected&&returnWarehouseHint(r,warehouses.find(s=>s.id===r.manual_stock_id)?.warehouse,key.value);
-        if(useOriginStock)useOriginStock.hidden=key.disabled||key.value===r.manual_stock_id||
-          !stocks.some(s=>s.id===r.manual_stock_id);
+        const originalStock=connected&&stocks.find(s=>s.id===r.manual_stock_id);
+        const origin=connected&&returnWarehouseHint(r,originalStock?.warehouse,key.value,!!originalStock);
+        if(useOriginStock)useOriginStock.hidden=key.disabled||key.value===r.manual_stock_id||!originalStock;
         if(key.value)delete key.dataset.resetWarehouse;
         if(!connected)key.title=key.value?"Enter로 다음 칸 이동 · Space로 창고 목록 열기":"Space로 창고 목록 열기";
         const reset=sku&&key.dataset.resetWarehouse===sku?
