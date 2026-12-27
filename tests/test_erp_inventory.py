@@ -4679,8 +4679,9 @@ class Inventory(unittest.TestCase):
                 with ThreadPoolExecutor(2) as pool:
                     saved = [key for key in pool.map(save, range(2)) if key]
                 self.assertEqual(len(saved), 1)
-                with self.assertRaises(erp.Invalid):
+                with self.assertRaises(erp.EntryChanged) as changed:
                     settle(90001, 90000)
+                self.assertEqual(changed.exception.entry, str(trade))
                 second = settle(90000, 90000)
                 self.write("discard", entry=second)
                 self.write("post", entry=saved[0])

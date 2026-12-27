@@ -175,11 +175,11 @@ def validate(db, entry, *, quick_available=None, expected_credit=None):
         if row["effective_on"] > entry["trade_date"]:
             if entry["credit_amount"]:
                 raise Invalid("연결된 마지막 결제·취소일 이후로 반품일을 지정하세요.")
-            check_limits(parent, entry, applied, returned, tax)
+            check_limits(parent, entry, applied, returned, tax, quick_available)
         applied += row["applied"]
         returned += row["returned"] or 0
         tax += row["tax"]
-    check_limits(parent, entry, applied, returned, tax)
+    check_limits(parent, entry, applied, returned, tax, quick_available)
     if entry["credit_amount"] and applied+entry["gross"]-parent["gross"] != entry["credit_amount"]:
         raise Invalid("미결 잔액이 바뀌었습니다. 반품 처리 금액을 다시 확인하세요.")
     # The parent is locked above. Reserve drafts against that line even when two
@@ -199,7 +199,7 @@ def validate(db, entry, *, quick_available=None, expected_credit=None):
         if available != quick_available or entry["gross"] > available:
             if expected_credit is not None:
                 raise Invalid("후속 전표의 차감 가능 금액이 변경되었습니다. 창을 닫고 새로고침한 뒤 미결 잔액과 초안을 확인하세요.")
-            raise Invalid("배정 가능 금액을 다시 확인하세요. 새로고침 후 미결 원전표와 초안을 확인하세요.")
+            raise EntryChanged(parent["id"], "배정 가능 금액을 다시 확인하세요. 미결 원전표와 초안을 확인하세요.")
     if entry["kind"].endswith("_return") and pending["returned"]:
         total_qty = returned + pending["returned"] + entry["quantity"]
         total_tax = tax + pending["return_tax"] + entry["tax"]
@@ -212,9 +212,12 @@ def validate(db, entry, *, quick_available=None, expected_credit=None):
         raise Invalid("미확정 초안을 포함하면 미결 잔액을 초과합니다. 초안을 먼저 확인하세요.")
 
 
-def check_limits(parent, entry, applied, returned, tax):
+def check_limits(parent, entry, applied, returned, tax, quick_available=None):
     if applied + entry["gross"] - entry["credit_amount"] > parent["gross"]:
-        raise Invalid("해당 일자 이후의 미결 잔액을 초과합니다. 전표와 기배정 내역을 확인하세요.")
+        message = "해당 일자 이후의 미결 잔액을 초과합니다. 전표와 기배정 내역을 확인하세요."
+        if quick_available is not None and entry["kind"] in ("receipt", "payment"):
+            raise EntryChanged(parent["id"], message)
+        raise Invalid(message)
     if entry["kind"].endswith("_return"):
         if entry["price"] != parent["price"] or returned + entry["quantity"] > parent["quantity"]:
             raise Invalid("반품 단가 또는 수량이 원거래 범위를 벗어납니다.")

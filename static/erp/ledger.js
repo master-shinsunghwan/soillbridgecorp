@@ -12530,6 +12530,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       syncSettlement();
     }
     const reselect=selection&&connected?$("reselectOriginal"):null;
+    if(reselect&&op==="settle")settlementBlocks.set(reselect,blockSettlement);
     if(reselect)reselect.onclick=async()=>{
       if(writing||reselect.disabled||!dialog.open)return;
       const lookupDay=op==="settle"?form.elements.date.value:quickDay;
@@ -14378,6 +14379,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     reload.focus();
     $("moneyError").scrollIntoView({block:"nearest"});
   }
+  const settlementBlocks=new WeakMap();
   form.onsubmit=async e=>{
     e.preventDefault();
     if(writing||$("moneySubmit").disabled)return;
@@ -14463,7 +14465,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
-    let followEntry=null,failedLine=null,duplicateReference=false;
+    let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null;
     if(repeat)repeat.disabled=true;
     if(data.extraItems)$("moneyFields").inert=true;
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
@@ -14539,6 +14541,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }catch(err){
       $("moneyError").textContent=err.message;
       duplicateReference=err.referenceConflict===true&&!!data.reference;
+      if(data.op==="draft"&&data.quickAvailable!=null&&err.changedEntry===data.target&&
+          ["receipt","payment"].includes(data.kind)&&settlementBlocks.has($("reselectOriginal"))){
+        recheckSource=$("reselectOriginal");
+        $("moneyError").textContent+=" 입력은 유지됩니다. 원전표 다시 선택으로 잔액을 확인하세요.";
+      }
       const line=data.extraItems&&/^(\d+)번째 품목 · /.exec(err.message);
       if(line&&Number(line[1])>=1&&Number(line[1])<=data.extraItems.length+1)
         failedLine={index:Number(line[1])-1,message:err.message};
@@ -14556,6 +14563,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(repeat)repeat.disabled=!!data.extraItems&&!data.oneVoucher;
       writing=$("moneyClose").disabled=false;
       $("moneySubmit").disabled=$("moneySubmit").hidden;
+    }
+    if(recheckSource&&dialog.open&&form.contains(recheckSource)){
+      settlementBlocks.get(recheckSource)("배정 가능 금액을 다시 확인하세요.");
+      recheckSource.focus();
     }
     if(duplicateReference&&dialog.open&&form.elements.reference?.matches(":enabled")){
       form.elements.reference.focus();
