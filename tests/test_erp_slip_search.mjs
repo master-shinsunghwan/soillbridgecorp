@@ -113,7 +113,19 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview} from ".
   for(const invalid of [null,{kind:"sale"},{...sale,reversal_id:"x"},{...sale,kind:"payment"}])
     assert.equal(returnOutstandingPreview(invalid,100),"");
 }
-import {shipmentDateWarning} from "../static/erp/ledger.js";
+import {shipmentDateWarning,shipmentSourceWarning} from "../static/erp/ledger.js";
+{
+  const original={line_ref:"L01",stock_id:"A"};
+  const check=change=>shipmentSourceWarning({...original,...change},original,"A");
+  assert.equal(check({}),"");
+  assert.match(check({line_ref:"L1"}),/주문행/);
+  assert.match(check({stock_id:"B"}),/창고/);
+  assert.match(check({balju_order:"001"}),/발주모아/);
+  for(const field of ["component_parent","component_line","component_id"])
+    assert.match(check({[field]:"K"}),/세트/);
+  assert.match(shipmentSourceWarning(undefined,original,"A"),/수주/);
+  console.log("PASS shipment source changes");
+}
 {
   const ship="2026-12-20",sale="2026-12-21";
   const closed={party:"S",side:"sale",start:sale,end:sale};

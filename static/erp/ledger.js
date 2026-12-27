@@ -6774,6 +6774,16 @@ export function saleLookupDates({order,events}){
   return fields;
 }
 
+export function shipmentSourceWarning(order,target,stockId){
+  if(!order)return "기존 수주를 찾지 못했습니다. 매출처와 품목을 다시 확인하세요.";
+  if(order.balju_order)return "발주모아 연동 주문으로 변경되어 조회만 가능합니다. 연동 전표를 확인하세요.";
+  if(order.component_id||order.component_line||order.component_parent)
+    return "세트 구성품으로 변경되어 조회만 가능합니다. 본품 전표를 확인하세요.";
+  if(order.line_ref!==target.line_ref)return "주문행이 변경되었습니다. 주문행과 출고 내역을 다시 확인하세요.";
+  if(order.stock_id!==stockId)return "출고 재고가 변경되었습니다. 창고와 품목을 다시 확인하세요.";
+  return "";
+}
+
 export function shipmentDateWarning(periods,party,date,shipped){
   if(!validClosingPeriods(periods))return "정산 마감 기간을 확인하지 못했습니다. 다시 조회하세요.";
   if(!tradeWeekday(shipped))return "출고일을 확인하지 못했습니다. 다시 조회하세요.";
@@ -6874,7 +6884,7 @@ function saleOrderLookup(db,api,context,openShipment){
     clearChoice();
     prior?.focus();
   }
-  async function update(target=null,date="",selectedSku=null){
+  async function update(target=null,date="",selected=null){
     if(busy)return;
     pending(true);
     status.textContent="출고와 전표 연결 상태를 확인하고 있습니다.";
@@ -6892,9 +6902,15 @@ function saleOrderLookup(db,api,context,openShipment){
       lookupFailed=false;
       if(target){
         const item=rows.find(r=>r.order.id===target.reservation_id);
+        const sourceWarning=shipmentSourceWarning(item?.order,target,selected.order.stock_id);
+        if(sourceWarning){
+          render();
+          status.textContent=sourceWarning;
+          return;
+        }
         const match=item?.events.find(e=>e.move.action_id===target.action_id&&e.loadable);
         const original=db.finance.products.find(p=>p.id===target.sku_id);
-        if(match&&(!original||[original,selectedSku].some(p=>!p||p.id!==item.sku.id||
+        if(match&&(!original||[original,selected.sku].some(p=>!p||p.id!==item.sku.id||
             p.code!==item.sku.code||p.unit!==item.sku.unit||p.name!==item.sku.name))){
           render();
           status.textContent="품목 또는 단위가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.";
@@ -6946,7 +6962,7 @@ function saleOrderLookup(db,api,context,openShipment){
         continue;
       }
       const use=add(choice,"button",(day!==move.moved_on?(date===day?"거래일 유지":"출고일 적용"):"매출 작성")+" · "+date);
-      use.onclick=()=>update(move,date,item.sku);
+      use.onclick=()=>update(move,date,item);
     }
     add(choice,"button","선택 취소").onclick=cancelChoice;
     // Enter on the picker must not confirm a second action when held.
