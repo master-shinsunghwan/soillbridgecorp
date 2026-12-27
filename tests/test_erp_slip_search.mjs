@@ -1947,7 +1947,10 @@ import {supplyAlternatives} from "../static/erp/ledger.js";
   assert.equal(hint(0n,"0","0","invalid"),"");
   console.log("PASS exact supply comparison alternatives respect both input limits");
 }
-import {compareDraftAmounts,slipDifferenceLabel} from "../static/erp/ledger.js";
+import {compareDraftAmounts,slipDifferenceLabel,slipSaveKeys} from "../static/erp/ledger.js";
+assert.match(slipSaveKeys(false,false),/Shift\+Enter 저장 버튼으로 이동.*Ctrl\+Enter 한 건 저장.*Alt\+Enter 연속 저장/);
+assert.match(slipSaveKeys(true,true),/전체 초안 저장.*Ctrl\+Alt\+Enter 연속 저장/);
+assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
 {
   const label=(amount,tax)=>{
     const {total,vat}=compareDraftAmounts(amount,[{qty:"2",price:"1000",tax:"200"}],tax);

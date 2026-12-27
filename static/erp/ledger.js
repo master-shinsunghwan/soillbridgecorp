@@ -8346,7 +8346,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     form.querySelector("[data-repeat-options]").hidden=multi;
     if(multi){
       save.textContent=single.checked?"한 전표로 저장":lines.length+"건 초안 저장";
-      save.title="Ctrl+Enter 전체 초안 저장";
+      save.title="Ctrl+Enter 전체 초안 저장 · Shift+Enter 저장 버튼으로 이동";
     }
     syncRepeatButtons(repeat,save);
     display.hidden=list.hidden=!multi;
@@ -8610,11 +8610,18 @@ function bindAutomaticReference(form,actor,continued){
     try{localStorage.setItem(key,option.checked?"1":"0");}catch{}
   };
 }
+export function slipSaveKeys(multiple,oneVoucher){
+  const save=multiple?"전체 초안 저장":"한 건 저장";
+  const more=multiple?(oneVoucher?"　·　Ctrl+Alt+Enter 연속 저장":""):"　·　Alt+Enter 연속 저장";
+  return "Shift+Enter 저장 버튼으로 이동　·　Ctrl+Enter "+save+more;
+}
 function syncRepeatButtons(repeat,save){
   const more=$("moneyContinue");
   if(!more)return;
   more.hidden=repeat.disabled||repeat.checked;
   const voucher=repeat.hasAttribute("data-repeat-voucher");
+  const keys=repeat.form?.querySelector("[data-slip-save-keys]");
+  if(keys)keys.textContent=slipSaveKeys(voucher||repeat.disabled,voucher);
   more.title=voucher?"한 전표로 초안 저장 후 다음 전표 입력 (Ctrl+Alt+Enter)":"초안 저장 후 다음 전표 입력 (Alt+Enter)";
   more.setAttribute("aria-keyshortcuts",voucher?"Control+Alt+Enter":"Alt+Enter Control+Alt+Enter");
   if(voucher)return;
@@ -10862,7 +10869,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.'+
           (allowStock?' 다음 전표의 품목과 재고 반영 창고는 다시 선택하세요.':'')+'</small>'+
-          '<small class="slipKeys">Ctrl+Enter 한 건 저장　·　Alt+Enter 연속 저장</small></div>';
+          '</div><small class="slipKeys" data-slip-save-keys>'+slipSaveKeys(false,false)+'</small>';
         if(previousDraft)html+=previousDraftReview(db.finance.entries,previousDraft,products,
           allowStock?line=>movement(line,false,db.stock.find(s=>s.id===line.manual_stock_id)?.unit||""):undefined);
       }
