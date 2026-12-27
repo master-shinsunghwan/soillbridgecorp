@@ -1122,8 +1122,21 @@ class Inventory(unittest.TestCase):
         with self.assertRaisesRegex(erp.Invalid, "판매가능"):
             self.write("post", entry=blocked)
         self.write("discard", entry=blocked)
-        self.write("post", entry=draft("sale", 71, manualStock=""))
+        prior_sale = draft("sale", 71, manualStock="")
+        self.write("post", entry=prior_sale)
         self.quantity(100, 30, 0, 70)
+        sale = draft("sale", 4)
+        self.write("post", entry=sale, basis=prior_sale)
+        first = draft("sale_return", 2, target=sale)
+        self.write("post", entry=first)
+        self.write("inspect", stock=self.stock, qty=2)
+        second = draft("sale_return", 2, target=sale)
+        self.write("post", entry=second)
+        with self.assertRaisesRegex(erp.Invalid, "검수·폐기"):
+            self.write("reverse", entry=first, date=today, reason="검수 후 취소")
+        self.quantity(100, 30, 0, 68)
+        self.write("reverse", entry=second, date=today, reason="대기 중 취소")
+        self.quantity(98, 30, 0, 68)
 
     def test_stock_policy(self):
         self.write("sku", code=self.code, name="팬 28cm", safety=0, unit="개", warehouse="보조창고")

@@ -4321,6 +4321,8 @@ import {gradeReference,manualItemReference,batchItemReference,manualStockPreview
   assert.match(view("sale_return",4,true).text,/검수 대기 1개 부족/);
   assert.match(view("sale_return",4,true).text,/반입 취소 불가[\s\S]*검수 대기 4개를 판매가능 재고로 대체할 수 없습니다/);
   assert.doesNotMatch(view("sale_return",3,true).text,/취소 불가/);
+  assert.match(view("sale_return",3,true).text,/검수·폐기/);
+  assert.doesNotMatch(view("sale_return",3).text,/검수·폐기/);
   for(const qty of ["",0,"1e2","1.5","-10","100000000"])assert.equal(view("sale",qty),null);
   assert.equal(view("income",3),null);
   assert.equal(manualStockPreview(null,"sale",3),null);

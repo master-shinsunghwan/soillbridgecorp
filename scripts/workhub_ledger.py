@@ -321,6 +321,15 @@ def manual_stock(db, entry, action=None, reverse=False):
     blocked = delta if kind == "sale_return" else 0
     if blocked < 0 and balance["blocked"] < qty:
         raise Invalid("검수 대기 수량이 부족합니다. 반입 검수 내역을 확인하세요.")
+    # Inspection and disposal are warehouse totals without a return-line ID.
+    # Never borrow another receipt's quarantine balance when attribution is uncertain.
+    if blocked < 0 and db.execute("""
+            SELECT 1 FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id
+            JOIN erp.action posted ON posted.id=%s
+            WHERE m.stock_id=%s AND m.blocked_delta<0 AND a.operation IN ('inspect','dispose')
+              AND a.created_at>=posted.created_at LIMIT 1""",
+            (entry["decision_id"],stock)).fetchone():
+        raise Invalid("반입 확정 이후 같은 창고·품목에 검수·폐기 내역이 있습니다. 해당 반입의 검수 대기 수량을 구분할 수 없어 취소할 수 없습니다.")
     if not blocked and delta < 0 and balance["available"] < qty:
         raise Invalid("판매가능 재고가 부족합니다. 홀딩·예약·검수 대기·안전재고를 확인하세요.")
     label = {"sale":"매출", "purchase":"매입", "sale_return":"반입", "purchase_return":"반출"}[kind]

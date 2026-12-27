@@ -8107,7 +8107,8 @@ export function manualStockPreview(stock,kind,qty,undo=false){
   const change=(name,n,by)=>name+" "+money(n)+" → "+money(n+by)+unit;
   const nextAvailable=available+(inspection?0n:delta);
   return {warning:actual<0n||nextAvailable<0n,text:"조회 기준 예상 · "+change("실재고",actual,delta)+
-    " · "+change("판매가능",available,inspection?0n:delta)+(inspection?" · "+change("검수 대기",blocked,delta):"")};
+    " · "+change("판매가능",available,inspection?0n:delta)+(inspection?" · "+change("검수 대기",blocked,delta):"")+
+    (inspection&&undo?"\n반입 확정 후 같은 창고·품목의 검수 대기분을 검수·폐기했다면 취소가 제한됩니다.":"")};
 }
 
 // A partially typed manual row has no SKU yet. Never overwrite its values on bulk selection.

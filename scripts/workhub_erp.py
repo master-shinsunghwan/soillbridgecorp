@@ -273,6 +273,10 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
     if op in ("private_book", "private_item", "copy_private","renew_items") or (
             op == "draft" and ("privateBasis" in data or "extraItems" in data)):
         db.execute("SELECT pg_advisory_xact_lock(14001, 5)")
+    if op in ("inspect", "dispose"):
+        # Timestamp a quarantine withdrawal only after any concurrent return
+        # holding this warehouse row finishes. Reversal checks use this boundary.
+        get(db, "SELECT id FROM erp.stock_key WHERE id=%s FOR UPDATE", (ident(data, "stock"),))
     new = db.execute("""
         INSERT INTO erp.action(id,actor,operation,payload) VALUES (%s,%s,%s,%s)
         ON CONFLICT DO NOTHING RETURNING id""", (uid, actor, op, Jsonb(data))).fetchone()
