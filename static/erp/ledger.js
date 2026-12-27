@@ -1819,6 +1819,13 @@ export function directSlipStep(e,name,fields){
   if(name==="reference"&&fields.separateReason?.required&&!fields.separateReason.disabled)return "separateReason";
   if(name==="reference"||name==="separateReason")return "review";
   if(name==="tax"&&fields.returnMode&&quickAmountStep(fields,name)==="qty")return "qty";
+  // A touch or mouse can skip required amounts on the full trade slip.
+  if((name==="price"||name==="tax")&&trades.includes(fields.kind?.value)){
+    for(const key of name==="price"?["qty"]:["qty","price"]){
+      const field=fields[key];
+      if(field&&!field.disabled&&!field.readOnly&&!field.hidden&&field.validity?.valid===false)return key;
+    }
+  }
   const order=["qty","price","tax","memo","slipCategory","paymentMethod",...returnReviewFields(fields),"reference"];
   const index=order.indexOf(name);
   if(index<0||(index>3&&!selectedTradeCategory(name,fields)))return;
@@ -13623,7 +13630,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           return;
         }
         const zeroTax=$("zeroQuickTax");
-        if((e.target===f.tax||e.target===f.planBook)&&["qty","price","tax"].includes(step)){
+        if((e.target===f.price&&step==="qty")||
+            ((e.target===f.tax||e.target===f.planBook)&&["qty","price","tax"].includes(step))){
           focusSlipField(f[step]);
           f[step].reportValidity();
           return;

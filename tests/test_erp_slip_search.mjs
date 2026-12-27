@@ -3518,6 +3518,19 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.equal(quickSlipStep(key,"tax",{...missing,price:{value:"1"}}),"paymentMethod");
   assert.equal(slipArrow({key:"ArrowRight",target:missing.tax},missing,{quick:true}),"price");
   assert.equal(directSlipStep(key,"tax",missing),"memo");
+  for(const value of ["sale","purchase"]){
+    const invalid={value:"-1",validity:{valid:false}};
+    const full={...sale,kind:{value},qty:invalid,price:invalid};
+    assert.equal(directSlipStep(key,"price",full),"qty");
+    assert.equal(directSlipStep(key,"tax",full),"qty");
+    for(const attr of ["hidden","disabled","readOnly"]){
+      const qty={...invalid,[attr]:true};
+      assert.equal(directSlipStep(key,"tax",{...full,qty}),"price");
+      assert.equal(directSlipStep(key,"tax",{...full,qty,price:qty}),"memo");
+    }
+    assert.equal(directSlipStep({...key,isComposing:true},"tax",full),undefined);
+  }
+  console.log("PASS full trade Enter reviews skipped invalid quantities and prices");
   assert.equal(quickSlipStep(key,"planBook",paid),"reference");
   const skipped={...paid,qty:{value:""},price:{value:"0"},tax:{value:""}};
   assert.equal(quickSlipStep(key,"planBook",skipped),"qty");
