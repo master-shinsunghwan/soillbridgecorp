@@ -11033,7 +11033,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
       (refund?select("book","입출금 장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),"")+
         '<small data-slip-balance aria-live="polite" hidden></small>':
-        '<label>후속 전표 검색 (F12)<input type="search" data-carry-search aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 품목 · 주문행:… · 가능:…"></label>'+
+        '<label>후속 전표 검색 (F12)<input type="search" data-carry-search aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 품목코드:… · 주문행:… · 가능:…"></label>'+
         select("target","후속 전표",targets.map(t=>t.option),"")+
         '<small class="priceNote" data-carry-target role="status" hidden></small>')+
       field("price","처리 금액","number",free)+field("reference","전표번호")+
@@ -11055,6 +11055,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(id!==f.target.value)form.oninput({target:f.target});
       };
       bindSearchInput(search,render);
+      // Holding Down to leave search must not assign a credit to the first result.
+      let fromCarrySearch=false;
+      f.target.onkeydown=e=>{
+        if(!e.repeat)fromCarrySearch=false;
+        if(fromCarrySearch&&e.key==="ArrowDown"&&plainEntryKey(e,true))e.preventDefault();
+      };
       search.onkeydown=e=>{
         // As in the original voucher picker, Enter in search must never save a draft.
         if(e.key==="ArrowDown"&&!plainEntryKey(e,true))return;
@@ -11068,6 +11074,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           f.target.selectedIndex=1;
           form.oninput({target:f.target});
         }
+        fromCarrySearch=e.key==="ArrowDown";
         f.target.focus();
       };
     }
