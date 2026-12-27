@@ -5200,15 +5200,15 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       else targets[0]?.focus();
     }
   };
+  library.onkeydown=e=>{
+    if(!plainEntryKey(e,true)||!(e.key==="F12"||e.key==="/"&&e.target!==search))return;
+    e.preventDefault();
+    e.stopPropagation();
+    if(!e.repeat){search.focus();search.select();}
+  };
   list.onkeydown=e=>{
     if(e.key==="Enter"&&!plainEntryKey(e)){e.preventDefault();return;}
     if(!plainEntryKey(e,true))return;
-    if(e.key==="F12"||e.key==="/"){
-      e.preventDefault();
-      e.stopPropagation();
-      if(!e.repeat){search.focus();search.select();}
-      return;
-    }
     if(!["ArrowUp","ArrowDown","Home","End","PageUp","PageDown"].includes(e.key))return;
     const column=e.target.matches("button:nth-child(2)")?"nth-child(2)":"first-child";
     const targets=Array.from(list.querySelectorAll("div>button:"+column+":not(:disabled)"));
