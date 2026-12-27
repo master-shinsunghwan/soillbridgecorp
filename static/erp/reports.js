@@ -1844,6 +1844,18 @@ export function statementChangeNote(row){
     "원 · 차액 "+(delta>0n?"+":"")+fmt(delta)+"원 · "+statementArchiveNote([row]);
 }
 
+// Activity is newest first. Use the prior day's closing balance for the whole
+// party, never a single line's running balance within a multi-line voucher.
+export function statementPriorBalance(sale,finance){
+  if(!sale?.party_id||!sale.trade_date||sale.kind!=="sale"||sale.state!=="posted"||
+      sale.reversal_id||!finance?.activity||!finance.entries)return null;
+  const ids=new Set(finance.entries.filter(e=>e.party_id===sale.party_id).map(e=>e.id));
+  if(!ids.has(sale.id))return null;
+  const prior=finance.activity.find(a=>a.effective_on<sale.trade_date&&ids.has(a.id));
+  if(!prior)return 0n;
+  return /^-?\d+$/.test(prior.ar_balance)?BigInt(prior.ar_balance):null;
+}
+
 export function statement(db,sale,api,refresh,revision=null,originHistory=null){
   if(sale?.kind!=="sale"||sale.state!=="posted")return;
   const history=db.finance.revisions.filter(v=>v.sale_id===sale.id).sort((a,b)=>b.revision-a.revision);
@@ -1894,6 +1906,15 @@ export function statement(db,sale,api,refresh,revision=null,originHistory=null){
     return;
   }
   if(db.permissions.includes("erp_finance_write")){
+    const prior=saved?null:statementPriorBalance(sale,db.finance);
+    if(prior!==null){
+      const internal=document.createElement("details");
+      internal.dataset.statementPrior="";
+      add(internal,"summary","내부 확인 · 매출일 전일 미수 잔액");
+      add(internal,"p",sale.trade_date+" 전일 마감 기준 · 해당 매출처 전체 "+fmt(prior)+"원");
+      add(internal,"small","같은 날 거래와 미확정 초안은 제외합니다. 명세서 인쇄·보관에는 포함되지 않습니다.");
+      dialog.insertBefore(internal,actions);
+    }
     add(actions,"button","인쇄 메뉴").onclick=()=>printStatement([sheet],
       {...statementOptions(sale,lines,db.finance.entries,!!saved),lineScope},db.actor,db.asOf);
   }

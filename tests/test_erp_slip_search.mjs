@@ -302,6 +302,17 @@ import {plannedTrade,selectedReturn,tradeTarget} from "../static/erp/desktop.js"
   assert.equal(selectedReturn([],sale,{lines:[sale,{...sibling,movement_id:"ship"}]}),undefined);
   console.log("PASS selected return for a posted trade rejects linked, exhausted, incomplete or reversed sources");
 }
+import {statementPriorBalance} from "../static/erp/reports.js";
+{
+  const sale={id:"s",party_id:"p",kind:"sale",state:"posted",trade_date:"2026-12-03"};
+  const finance={entries:[sale,{id:"a",party_id:"p"},{id:"b",party_id:"q"}],
+    activity:[{id:"s",effective_on:"2026-12-03",ar_balance:"999"},
+      {id:"b",effective_on:"2026-12-02",ar_balance:"222"},
+      {id:"a",effective_on:"2026-12-02",ar_balance:"9007199254740993"}]};
+  assert.equal(statementPriorBalance(sale,finance),9007199254740993n);
+  assert.equal(statementPriorBalance({...sale,trade_date:"2026-12-02"},finance),0n);
+  assert.equal(statementPriorBalance({...sale,reversal_id:"r"},finance),null);
+}
 import {partyPeriodBalances} from "../static/erp/ledger.js";
 {
   const row={party_id:"S",effective_on:"2026-12-02",ar:300,ap:0};

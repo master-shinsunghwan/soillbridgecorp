@@ -342,6 +342,9 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
 #reportDialog table{border:1px solid var(--line)}
 #reportDialog td{white-space:normal;max-width:200px}
 #reportDialog h3{text-align:right;margin-top:14px;color:var(--green);background:var(--selected)}
+#reportDialog [data-statement-prior]{padding:8px 12px;overflow-wrap:anywhere;color:var(--green)}
+#reportDialog [data-statement-prior] summary{cursor:pointer}
+@media print{#reportDialog [data-statement-prior]{display:none!important}}
 #reportDialog .buttons{position:sticky;bottom:0}
 @media(max-width:1050px){
  #reportDialog thead{display:none}
