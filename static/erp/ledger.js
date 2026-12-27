@@ -8964,6 +8964,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     function all(initialQuery="",fromPrivate=false){
       const options=voucherProducts(db,kind,party).filter(([id])=>!room.existing.has(id));
       if(!options.length){$("moneyError").textContent="추가할 수 있는 다른 품목이 없습니다.";return;}
+      // A full-catalog pick never carries the private quote's ID or price.
+      const privateIds=new Set(quotes.map(row=>row.sku_id));
+      for(const [id,,,info] of options)if(privateIds.has(id))info.privateQuoteAvailable=true;
       const traded=tradedProductScope(db.finance,kind,party);
       findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{
         initialQuery,fromPrivate,stockSide:kind,historyPartyId:party,batchLimit:Math.min(room.limit,options.length),

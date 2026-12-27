@@ -3968,6 +3968,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   function renderRows(found,editing){
     return found.map(([id,label,,info])=>{
       const text=item&&info?`<strong>${esc(label)}</strong>
+        ${bulk&&info.privateQuoteAvailable?'<span data-private-not-applied>전용단가 미적용 · 전용 수량과 단가를 쓰려면 전용품목 일괄등록에서 선택하세요.</span>':""}
         ${info.labels.length?"<span>"+esc(info.labels.join(" · "))+"</span>":""}
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
       const balance=balances?.get(combined?id:(cash?"cash:":"ledger:")+id);
