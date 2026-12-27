@@ -7950,6 +7950,20 @@ export function manualKitAvailability(stocks,parts,qty){
   return {capacity,shortages};
 }
 
+export function warehouseKitCapacity(stocks,parent,parts){
+  if(!parent?.warehouse||!Array.isArray(parts)||parts.some(p=>!p?.stock||
+      p.stock===parent.id||stocks.get(p.stock)?.warehouse!==parent.warehouse))return null;
+  const review=manualKitAvailability(stocks,parts,"1");
+  if(!review)return null;
+  const limiting=[];
+  for(const part of parts){
+    const stock=stocks.get(part.stock);
+    const missing=(review.capacity+1n)*BigInt(part.qty)-BigInt(stock.available);
+    if(missing>0n)limiting.push({code:stock.code,unit:stock.unit,missing});
+  }
+  return {capacity:review.capacity,limiting};
+}
+
 function showKitRequirements(panel,data,kits,qty,kind){
   if(!panel)return;
   panel.hidden=!kits.length;

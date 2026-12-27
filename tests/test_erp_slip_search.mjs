@@ -4066,7 +4066,21 @@ import {manualWarehouseHint,returnWarehouseHint,returnStockDecision} from "../st
   assert.equal(rows[0].id,"0");
   console.log("PASS manual warehouse comparison excludes selected shortage and keeps stock order");
 }
-import {manualKitAvailability} from "../static/erp/ledger.js";
+import {manualKitAvailability,warehouseKitCapacity} from "../static/erp/ledger.js";
+{
+  const parent={id:"kit",warehouse:"본",available:99};
+  const stocks=new Map([["a",{warehouse:"본",code:"A",unit:"개",available:8}],
+                        ["b",{warehouse:"본",code:"B",unit:"개",available:"2"}]]);
+  const parts=[{stock:"a",qty:3},{stock:"b",qty:1}];
+  assert.deepEqual(warehouseKitCapacity(stocks,parent,parts),{capacity:2n,limiting:[
+    {code:"A",unit:"개",missing:1n},{code:"B",unit:"개",missing:1n}]});
+  assert.equal(warehouseKitCapacity(stocks,parent,[...parts,parts[0]]),null);
+  stocks.get("a").available=-2;
+  assert.equal(warehouseKitCapacity(stocks,parent,parts).limiting[0].missing,5n);
+  stocks.get("b").warehouse="보조";
+  assert.equal(warehouseKitCapacity(stocks,parent,parts),null);
+  console.log("PASS warehouse kit capacity and next lot shortages exclude parent stock");
+}
 {
   const stocks=new Map([["a",{available:"8"}],["b",{available:3}]]);
   const parts=[{stock:"a",qty:3},{stock:"b",qty:1}];

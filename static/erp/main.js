@@ -1,6 +1,6 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction} from "./ledger.js";
+import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
@@ -358,12 +358,24 @@ function grid(measure) {
       rows.map(r=>[r.code,r.name,r.warehouse,r.unit,r.actual,r.held,r.reserved,r.blocked,r.safety,r.available,r.recommended,levelLabel[r.level]])];
   }
 }
+function kitCapacityText(stock,detail=false){
+  const parts=db.componentRecipes?.[stock.id]?.parts;
+  if(!parts?.length)return "";
+  const review=warehouseKitCapacity(stockById,stock,parts);
+  if(!review)return "구성 가능 수량 확인 필요";
+  const label="구성 가능 "+fmt(review.capacity)+"세트";
+  if(!detail)return label;
+  return label+" · "+fmt(review.capacity+1n)+"세트 기준 부족 "+review.limiting.map(
+    part=>part.code+" "+fmt(part.missing)+part.unit).join(", ")+" · 구성품 판매가능 기준, 본품과 합산하지 않음";
+}
 function card(r,i,fields,measure) {
   const s = item(r);
   let title = nameOf(r), sub = "", value = "";
   if (stockView()) {
     sub = `${r.code} · ${r.warehouse} · 실물 ${fmt(r.actual)} · 홀딩 ${fmt(r.held)}`;
-    value = "가용 "+fmt(r.available)+r.unit;
+    const kit=kitCapacityText(r);
+    if(kit)sub+=" · "+kit;
+    value = (kit?"본품 가용 ":"가용 ")+fmt(r.available)+r.unit;
     if(r.level!=="ok")sub+=" · "+levelLabel[r.level]+" · 권장발주 "+fmt(r.recommended);
     if(active==="products"){
       const p=profileOf(r);
@@ -516,9 +528,11 @@ function detail(r) {
     if(destination)actions+=button("이동창고 재고",'data-jump="transferTarget"');
     if(r.entry_id&&db.finance)actions+=button("원전표 보기",`data-bill="${r.entry_id}"`);
   }
+  const kit=s&&stockView()?kitCapacityText(s,true):"";
   const summary = s ? `<div class="summary"><strong>${active==="products"?escapeHTML(s.code)+" · ":""}${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)}</strong>
     <span>실물 ${fmt(s.actual)} − 홀딩 ${fmt(s.held)} − 예약 ${fmt(s.reserved)} − 검수 ${fmt(s.blocked)} − 안전 ${fmt(s.safety)}</span>
-    <b class="${s.available<=0?"shortage":""}">판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</b></div>` : "";
+    <b class="${s.available<=0?"shortage":""}">${kit?"본품 ":""}판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</b>
+    ${kit?`<span data-kit-capacity>${escapeHTML(kit)}</span>`:""}</div>` : "";
   return summary+desc+(actions?'<div class="buttons">'+actions+"</div>":"");
 }
 function prepareMovementFields(v){
