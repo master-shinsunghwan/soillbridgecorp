@@ -881,6 +881,10 @@ export function slipBounds(amount,percent){
   return {low:Number(target-margin),high:Number(target+margin)};
 }
 
+export function slipRangeLabel(bounds){
+  return bounds.low==null?"":fmt(bounds.low)+"~"+fmt(bounds.high)+"원 (세액 포함, 절댓값)";
+}
+
 export const voucherCategories=r=>r.slip_categories??(r.slip_category?[r.slip_category]:[]);
 export const categoryKind=kind=>kind==="budget"?"예산범주":"적요범주";
 export const categoryLabel=r=>r?categoryKind(r.kind)+" · "+r.name:"";
@@ -1580,6 +1584,16 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     form.before(note);
   }
   const fields=form.elements;
+  function checkAmount(amount,percent,submit=false){
+    const bounds=slipBounds(amount,percent);
+    for(const input of [fields.amount,fields.percent])input.removeAttribute("aria-invalid");
+    if(bounds.error){
+      const invalid=!amount?.trim()||slipBounds(amount,"").error?fields.amount:fields.percent;
+      invalid.setAttribute("aria-invalid","true");
+      if(submit){invalid.focus();invalid.select();}
+    }
+    return bounds;
+  }
   const firstField=(code||moves)&&!pickerItem?fields.code:fields.ref;
   firstField.autofocus=true;
   if(productHistory)fields.code.addEventListener("keydown",e=>{
@@ -1711,9 +1725,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(!fields.limit.disabled&&!validLimit()){
       summary.textContent="자료 수는 10~9,999 사이의 정수로 입력하세요.";return;
     }
-    const bounds=slipBounds(q.amount,q.percent);
+    const bounds=checkAmount(q.amount,q.percent,submit);
     if(bounds.error){summary.textContent=bounds.error;return;}
-    const range=bounds.low==null?"":` · ${fmt(bounds.low)}~${fmt(bounds.high)}원 (세액 포함, 절댓값)`;
+    const range=bounds.low==null?"":" · "+slipRangeLabel(bounds);
     // Presets disable the custom input and omit it from FormData.
     if(mode!=="item"&&!historyFilters){
       view.slipCount={mode:q.count,limit:fields.limit.value};
@@ -1828,6 +1842,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     clearResults();
     retainedEntry=entry;
     summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";
+    if(e.target===fields.amount||e.target===fields.percent){
+      const bounds=checkAmount(fields.amount.value,fields.percent.value);
+      if(bounds.error)summary.textContent=bounds.error;
+      else if(bounds.low!=null)summary.textContent="검색 예정 범위 "+slipRangeLabel(bounds)+" · 검색을 눌러 주세요.";
+    }
   };
   form.onchange=e=>{
     const field=e.target;

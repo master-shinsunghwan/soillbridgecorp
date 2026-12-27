@@ -3375,7 +3375,7 @@ import {statementPrintOptions,journalArchive,journalBalances} from "../static/er
     {copies:"buyer",amounts:true,total:false});
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }
-import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,slipBounds,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,slipBounds,slipRangeLabel,dayComparison,dayMessage,periodCashRows} from "../static/erp/desktop.js";
 import {openingPreview,warehouseRows,forecastQuantities,productDisplayFields} from "../static/erp/stock.js";
 import {sharedAliasSkus} from "../static/erp/ledger.js";
 {
@@ -4105,6 +4105,9 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   const sample=[899,900,1000,1100,1101].map(gross=>({gross}));
   assert.deepEqual(findSlips(sample,{amount:"1,000",percent:"10"}).map(r=>r.gross),[900,1000,1100]);
   assert.deepEqual(slipBounds("1,005","10"),{low:905,high:1105});
+  assert.equal(slipRangeLabel(slipBounds("1,005","10")),"905~1,105원 (세액 포함, 절댓값)");
+  assert.equal(slipRangeLabel(slipBounds("0","0")),"0~0원 (세액 포함, 절댓값)");
+  assert.equal(slipRangeLabel(slipBounds("","10")),"");
   assert.deepEqual(slipBounds("999999999999","100"),{low:0,high:1999999999998});
   assert.deepEqual(slipBounds("1000000","0.0001"),{low:999999,high:1000001});
   assert.deepEqual(slipBounds("0","30"),{low:0,high:0});
