@@ -1155,6 +1155,8 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOption
   assert.match(slipPrintTitle("item",rows,rows),/2개 품목/);
   assert.equal(slipPrintTitle("item",[],[]),"");
   assert.equal(slipPrintTitle("all",rows,rows),"");
+  assert.equal(slipPrintTitle("all",one,rows,true),"통합검색 결과 · 검색 2건 중 1건 출력");
+  assert.equal(slipPrintTitle("all",[],[],true),"");
   console.log("PASS print scopes show limited row counts without mixing item codes or internal notes");
 }
 {

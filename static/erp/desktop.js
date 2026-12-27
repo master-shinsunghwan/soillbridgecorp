@@ -1535,9 +1535,9 @@ function includesLinkedReturns(query){
   return query.includeReturns&&(query.ref?.trim()||query.baljuOrder?.trim()||query.baljuLine?.trim());
 }
 
-export function slipPrintTitle(mode,rows,found){
-  if(mode==="all"||!rows.length)return "";
-  let title="거래검색 결과";
+export function slipPrintTitle(mode,rows,found,tabbed=false){
+  if((mode==="all"&&!tabbed)||!rows.length)return "";
+  let title=mode==="all"?"통합검색 결과":"거래검색 결과";
   if(mode==="item"){
     const codes=new Set(found.map(row=>row.code));
     const first=found[0];
@@ -1924,7 +1924,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(includesLinkedReturns(q))summary.textContent+=" · 연결 반품과 취소는 각 처리일 기준입니다.";
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
     if(aliasScope)summary.textContent+=" · "+aliasScope;
-    const heading=slipPrintTitle(mode,shown,found);
+    const heading=slipPrintTitle(mode,shown,found,tabbed);
     const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,fields.order.selectedOptions[0].text))}</small></caption>`:"";
     out.innerHTML=`<table data-slip-layout="${mode}">${caption}<thead><tr>`+
       titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+
