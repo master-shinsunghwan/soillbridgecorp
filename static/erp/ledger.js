@@ -11513,6 +11513,26 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true,false,true);
     const updatePayment=plan?bindPaymentFields(false,r.party_id):null;
+    const plannedBook=plan&&books.find(b=>b.id===plan.book);
+    let offerPlan;
+    if(plannedBook&&plannedBook.id!==db.finance.partyPrimaryBooks?.[r.party_id]){
+      const button=document.createElement("button"),f=form.elements;
+      button.type="button";
+      button.dataset.plannedBook="";
+      button.textContent="원전표 예정 장부 선택 · "+bookLabel(plannedBook);
+      form.querySelector("[data-plan-comparison]").after(button);
+      const eligible=()=>!f.book.disabled&&!f.book.value&&f.paymentMethod.value===plan.method&&
+        f.date.value&&f.date.validity.valid&&plannedBook.opening_date<=f.date.value&&
+        Array.from(f.book.options).some(o=>o.value===plannedBook.id&&!o.disabled);
+      offerPlan=()=>{button.hidden=!eligible();};
+      button.onclick=()=>{
+        if(writing||!dialog.open||!button.isConnected||button.hidden||!eligible())return;
+        f.book.value=plannedBook.id;
+        f.book.dispatchEvent(new Event("input",{bubbles:true}));
+        f.book.dispatchEvent(new Event("change",{bubbles:true}));
+        f.book.focus();
+      };
+    }
     const balanceHint=form.querySelector("[data-slip-balance]");
     const dateHint=form.querySelector("[data-cash-date]");
     const original=voucher.lines.reduce((day,line)=>line.remaining>0&&line.trade_date>day?line.trade_date:day,"");
@@ -11520,6 +11540,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       updatePayment?.();
       const book=form.elements.book;
       updateCashDate(dateHint,original,r.party_id);
+      offerPlan?.();
       if(plan){
         const comparison=form.querySelector("[data-plan-comparison]");
         const method=form.elements.paymentMethod.value;
