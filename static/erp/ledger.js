@@ -10183,7 +10183,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ["현재 미결",r.remaining!=null&&money(r.remaining)+"원"],["취소",r.reversed_on&&r.reversed_on+" · "+r.reason]
     ];
     const balance=creditBalances.get(r.id);
-    if(balance)lines.push(["미처리",money(balance.left)+"원 · 초안 "+money(balance.pending)+"원"]);
+    if(balance)lines.push(["미처리",money(balance.left)+"원 · 초안 "+money(balance.pending)+"원 · 추가 처리 가능 "+money(balance.left-balance.pending)+"원"]);
     const group=manualRows(r);
     const voucher=voucherDetails(group,r);
     const proposed=r.due_plan||(voucher&&group[0]?.due_plan);
