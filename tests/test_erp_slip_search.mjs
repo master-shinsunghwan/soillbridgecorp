@@ -415,7 +415,18 @@ import {voucherTaxComparison,lineTaxComparison} from "../static/erp/ledger.js";
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts} from "../static/erp/ledger.js";
+import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits} from "../static/erp/ledger.js";
+{
+  const catalog=new Map([["a",{code:"A",unit:"개"}],["b",{code:"B",unit:"통"}]]);
+  const stocks=new Map([["one",{warehouse:"본창고"}],["two",{warehouse:"제2창고"}]]);
+  const row=(sku_id,manual_stock_id,quantity)=>({sku_id,manual_stock_id,quantity});
+  const split=(...rows)=>manualWarehouseSplits(rows,catalog,stocks);
+  const a=row("a","one","1000");
+  assert.deepEqual(split(a,row("b","one","3")),[]);
+  assert.deepEqual(split(a,a),[]);
+  assert.deepEqual(split(a,row("a","two","2"),row("a","","3")),["A · 합계 1,005개 · 본창고 1,000개 / 제2창고 2개 / 장부만 3개"]);
+  console.log("PASS per-SKU warehouse totals keep ledger-only quantities separate");
+}
 {
   const catalog=new Map([["p",{unit:" 개 "}],["q",{unit:"묶음"}]]);
   const lines=[{sku_id:"p",quantity:2,manual_stock_id:"wh"},{sku_id:"q",quantity:4},

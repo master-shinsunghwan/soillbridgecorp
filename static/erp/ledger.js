@@ -8008,6 +8008,31 @@ export function manualQuantityParts(lines,catalog,kind,op="post"){
     (ledgerOnly?" / 장부만 "+ledgerOnly.text:"")};
 }
 
+export function manualWarehouseSplits(lines,catalog,stocks){
+  const groups=new Map();
+  for(const {sku_id:id,manual_stock_id:stock,quantity} of lines){
+    if(!groups.has(id))groups.set(id,new Map());
+    const group=groups.get(id),key=stock||"";
+    if(group.has(key)||!/^\d{1,8}$/.test(quantity)||!Number(quantity))return [];
+    group.set(key,Number(quantity));
+  }
+  const summaries=[];
+  for(const [id,group] of groups){
+    const product=catalog.get(id);
+    if(group.size<2||!product)continue;
+    const unit=product.unit||"";
+    let total=0;
+    const parts=[];
+    for(const [key,qty] of group){
+      total+=qty;
+      const name=key?stocks.get(key)?.warehouse||"창고 확인 필요":"장부만";
+      parts.push(name+" "+money(qty)+unit);
+    }
+    summaries.push(product.code+" · 합계 "+money(total)+unit+" · "+parts.join(" / "));
+  }
+  return summaries;
+}
+
 export function manualQuantityReview(lines,catalog,kind,op="post"){
   const parts=manualQuantityParts(lines,catalog,kind,op);
   return parts?parts.subtotal+" / "+parts.movement:"";
@@ -9040,6 +9065,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const stockReviews=stockWarnings.flatMap((warning,i)=>warning?
       [`<button type="button" data-review-stock-line="${i}" aria-label="${i+1}번째 품목 재고 확인">${i+1}번</button>`]:[]);
     const issue=voucherConflict(lines,single.checked&&!missing,f.kind.value,stockById);
+    const splits=issue||missing?[]:manualWarehouseSplits(complete,catalog,stockById);
     const compareTax=single.checked&&!missing&&!issue&&complete.length>exemptCount;
     const base=supply-exemptSupply,entered=tax-exemptTax;
     const comparison=voucherTaxComparison(base,entered);
@@ -9058,6 +9084,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       ${reviews.length?`<div class="lineConflict">세액 재확인 ${reviews.length}건 · ${lines.some(hasExemptTax)?"면세 표시 품목에 입력한 세액을 확인하세요. ":""}${lines.some(changedTaxBasis)?"거래 조건 변경 전의 세액입니다. ":""}품목 번호를 누르면 세액 칸으로 이동합니다.<br>${reviews.join(" ")}</div>`:""}
       ${stockReviews.length?`<div class="lineConflict">재고 확인 ${stockReviews.length}건 · 품목 번호를 눌러 창고별 판매가능 수량을 확인하세요.<br>${stockReviews.join(" ")}</div>`:""}
       ${quantities?`<div class="manualQuantities"><span data-line-total>${esc(quantities.subtotal)} / </span>${esc(quantities.movement)}</div>`:""}
+      ${splits.map(text=>`<div class="manualQuantities" data-warehouse-split>${esc(text)}</div>`).join("")}
       ${exemptCount&&exemptCount<complete.length?`<div class="manualQuantities" data-tax-breakdown>
         품목대장 면세 표시 ${exemptCount}건 · 공급가 ${money(exemptSupply)}원 · 세액 ${money(exemptTax)}원<br>
         그 외 ${complete.length-exemptCount}건 · 공급가 ${money(supply-exemptSupply)}원 · 세액 ${money(tax-exemptTax)}원
