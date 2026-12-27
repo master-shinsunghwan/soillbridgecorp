@@ -10236,7 +10236,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     back.type="button";
     back.dataset.ledgerReturn="";
     back.textContent="이전 조회로";
-    back.title="검색 조건과 선택 행 복귀"+(reference?" · "+reference:"");
+    back.title="검색 조건과 선택 행 복귀"+(reference?" · "+reference:"")+" · 빈 검색창에서 Esc";
     back.onclick=()=>{
       const {neighbors=[],...snapshot}=previous;
       Object.assign(view,snapshot);
@@ -14434,6 +14434,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const search=row===$("finSearch");
     if(!search&&!row.matches("#finList [data-record]"))return;
+    if(search&&e.key==="Escape"&&plainEntryKey(e)&&!row.value&&!document.querySelector("dialog[open]")){
+      const returnLink=area.querySelector("[data-ledger-return]")||$("journalBack");
+      if(returnLink){
+        e.preventDefault();
+        e.stopPropagation();
+        returnLink.click();
+        return;
+      }
+    }
     if(!search&&e.key==="F8"&&plainEntryKey(e)&&!isCash()){
       e.preventDefault();
       if(!row.matches(".selected,.active"))choose(Number(row.dataset.record));

@@ -155,6 +155,7 @@ function offerJournalReturn(){
   back.id="journalBack";
   back.type="button";
   back.textContent="입출내역으로 돌아가기";
+  back.title="빈 검색창에서 Esc · 이전 조회가 있으면 먼저 복귀";
   back.onclick=()=>{
     if(!tabs.has("journal"))return;
     go("journal");
