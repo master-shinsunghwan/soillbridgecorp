@@ -9797,6 +9797,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(selected?.id!==target.id)return;
     offerLedgerReturn(previous,selector,voucherNumber(r));
   }
+  const draftOrigins=new WeakMap();
+  function beforePosting(id){
+    const origin=draftOrigins.get(area.querySelector("[data-ledger-return]"));
+    if(origin?.id===id&&origin.scope===view.scope&&!view.query&&!view.from&&!view.to&&
+        !Object.values(view.filters||{}).some(Boolean))return origin.previous;
+    return filteredLedgerSnapshot();
+  }
   function offerLedgerReturn(previous,selector,reference){
     const back=document.createElement("button");
     back.type="button";
@@ -9814,6 +9821,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       (link||$("finSearch")).scrollIntoView({block:"nearest"});
     };
     $("finSearch").after(back);
+    return back;
   }
   function linkedStatementSale(row){
     if(!row||row.factor!==1||row.state!=="posted"||row.reversal_id||!["sale","sale_return"].includes(row.kind))return;
@@ -13498,8 +13506,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const nextFocus=nextDraftFocus(data,repeat,shortcutContinue,continuedAuto);
     const savedView=view;
     const savedSelection=decisionSelection(data,view.id);
-    const previousLedger=data.op==="draft"&&!view.journalEntry&&area.getClientRects().length?
-      filteredLedgerSnapshot():null;
+    let previousLedger=null;
+    if(!view.journalEntry&&area.getClientRects().length){
+      if(data.op==="draft")previousLedger=filteredLedgerSnapshot();
+      if(data.op==="post"&&view.drafts&&selected?.id===savedSelection)previousLedger=beforePosting(savedSelection);
+    }
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
     let followEntry=null,failedLine=null;
@@ -13523,8 +13534,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(isDraft)view.scope=isCash()?data.book:data.party;
       if(isDraft)view.lastManual=rememberDay?{id:data.request,savedOn:kstDate()}:null;
       const refreshed=await refresh(next);
-      if(previousLedger&&refreshed&&view===savedView&&area.getClientRects().length&&
-          selected?.id===data.request&&selected.state==="draft")offerLedgerReturn(previousLedger);
+      if(previousLedger&&refreshed&&view===savedView&&area.getClientRects().length){
+        if(isDraft&&selected?.id===data.request&&selected.state==="draft"){
+          const back=offerLedgerReturn(previousLedger);
+          draftOrigins.set(back,{id:selected.id,scope:view.scope,previous:previousLedger});
+        }else if(data.op==="post"&&selected?.id===savedSelection&&selected.state==="posted"){
+          offerLedgerReturn(previousLedger);
+        }
+      }
       if(refreshed&&view===savedView&&savedView.journalEntry&&isDraft){
         delete savedView.journalEntry;
         delete savedView.journalDay;
