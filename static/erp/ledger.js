@@ -8531,6 +8531,23 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       };
       choices.append(action);
     }
+    // Use the same per-user preferences as the list toolbar.
+    for(const source of display.querySelectorAll("[data-slip-display] button[data-display]")){
+      const toggle=document.createElement("button");
+      toggle.type="button";
+      toggle.dataset.rowDisplay=source.dataset.display;
+      const sync=()=>{
+        toggle.textContent=source.textContent;
+        toggle.setAttribute("aria-pressed",source.getAttribute("aria-pressed"));
+      };
+      toggle.onclick=()=>{
+        if(!list.contains(row)||!source.isConnected)return menu.close();
+        source.click();
+        sync();
+      };
+      sync();
+      choices.append(toggle);
+    }
     menu.onclose=()=>menu.remove();
     $("manualRowActions")?.remove();
     document.body.append(menu);
