@@ -4851,9 +4851,14 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
 
 // Only an empty memo or a suggestion still owned by this row may follow a new SKU.
 export function itemDescription(value,automatic,locked,name){
-  if(locked||value&&value!==automatic)return null;
+  if(locked||value?.trim()&&value!==automatic)return null;
   const next=(name||"").trim();
   return next.startsWith("?")||next.length>160?"":next;
+}
+
+export function previousItemMemo(value,oldName,newName){
+  const old=oldName?.trim(),current=newName?.trim(),text=value.trimStart();
+  return !!(old&&current&&old!==current&&text.startsWith(old)&&!text.startsWith(current));
 }
 
 export function descriptionSearchTerm(value,useValue,locked,suggested){
@@ -4866,7 +4871,7 @@ function bindDescription(form,db,api,terms){
   const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
   const preview=form.querySelector("#memoNumber");
   let choice=null;
-  let review;
+  let review,itemReview;
   function trackDescription(kind,number=""){
     if(!["income","expense","sale","purchase"].includes(kind))return;
     terms.descriptionBasis={kind,number,body:memo.value};
@@ -4933,6 +4938,11 @@ function bindDescription(form,db,api,terms){
     }else if(review)review.hidden=true;
     if(costType&&sku&&memo.dataset.lastSku!==sku.value){
       clearNumber();
+      const last=memo.dataset.lastSku;
+      if(last&&!terms.itemMemoBasis){
+        const old=db.finance.products.find(p=>p.id===last)?.name;
+        if(old&&memo.value.trimStart().startsWith(old))terms.itemMemoBasis={name:old,body:memo.value};
+      }
       memo.dataset.lastSku=sku.value;
       const name=sku.value&&db.finance.products.find(p=>p.id===sku.value)?.name;
       const suggestion=itemDescription(memo.value,memo.dataset.autoMemo,memo.readOnly,name);
@@ -4940,6 +4950,21 @@ function bindDescription(form,db,api,terms){
       if(suggestion!==null)memo.value=suggestion;
       if(!searching())remember();
     }
+    if(terms.itemMemoBasis&&!searching()&&memo.value!==terms.itemMemoBasis.body)terms.itemMemoBasis=null;
+    if(terms.itemMemoBasis&&sku?.value&&!searching()&&
+        previousItemMemo(memo.value,terms.itemMemoBasis.name,db.finance.products.find(p=>p.id===sku.value)?.name)){
+      if(!itemReview){
+        itemReview=document.createElement("small");
+        itemReview.className="baljuWarning";
+        itemReview.dataset.itemMemoReview="";
+        itemReview.setAttribute("role","status");
+        memo.closest(".memoEntry").after(itemReview);
+      }
+      itemReview.hidden=false;
+      const message="적요에 이전 품목명 ‘"+terms.itemMemoBasis.name+"’이 남아 있습니다."+
+        (memo.readOnly?" 변경하려면 고정을 해제하세요.":" 현재 품목과 맞는지 확인하세요.");
+      if(itemReview.textContent!==message)itemReview.textContent=message;
+    }else if(itemReview)itemReview.hidden=true;
     memo.setCustomValidity(searching()?"적요를 선택하거나 검색을 취소하세요.":
       memo.required&&memo.value&&!memo.value.trim()?"공백을 제외한 적요를 입력하세요.":"");
     lock.textContent=memo.readOnly?"해제":"고정";
@@ -8032,6 +8057,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     line.memoLocked=f.memo.readOnly;
     line.autoMemo=f.memo.dataset.autoMemo;
     if(terms.descriptionBasis)line.descriptionBasis=terms.descriptionBasis;
+    if(terms.itemMemoBasis)line.itemMemoBasis=terms.itemMemoBasis;
     if(!supplyField.disabled&&supplyScope===supplyKey()&&supplyField.value)line.supplyReview=supplyField.value;
     if(f.manualStock?.value){
       line.manualStock=f.manualStock.value;
@@ -8070,6 +8096,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     f.memo.dataset.lastSku=row.sku;
     f.memo.dataset.autoMemo=row.autoMemo||"";
     terms.descriptionBasis=row.descriptionBasis;
+    terms.itemMemoBasis=row.itemMemoBasis;
     f.tax.placeholder="이번 세액 입력 · 면세는 0";
     if(row.privateBasis)payload.privateBasis=row.privateBasis;
     else delete payload.privateBasis;
@@ -8475,7 +8502,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       return true;
     }
     if(!review())return false;
-    const [first,...extraItems]=lines.map(({warehouse,warehouseReset,memoLocked,autoMemo,descriptionBasis,appliedTerms,supplyReview,taxBasis,priceBasis,qtyBasis,...row})=>({
+    const [first,...extraItems]=lines.map(({warehouse,warehouseReset,memoLocked,autoMemo,descriptionBasis,itemMemoBasis,appliedTerms,supplyReview,taxBasis,priceBasis,qtyBasis,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
     delete data.manualStock;

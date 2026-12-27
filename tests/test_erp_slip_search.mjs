@@ -687,6 +687,12 @@ import {adjustedUnitPrice,discountedLinePrice,ledgerItemAmounts} from "../static
   }
   console.log("PASS integer-won calculator retains exact fractions and rejects unsafe or incomplete input");
 }
+import {previousItemMemo} from "../static/erp/ledger.js";
+assert.equal(previousItemMemo(" 팬 28cm 별도 포장","팬 28cm","뚜껑"),true);
+assert.equal(previousItemMemo("팬 28cm","팬","팬 28cm"),false);
+assert.equal(previousItemMemo("별도 포장","팬","뚜껑"),false);
+assert.equal(itemDescription("   ","",false,"뚜껑"),"뚜껑");
+assert.equal(itemDescription("   ","",true,"뚜껑"),null);
 {
   assert.equal(itemDescription("",undefined,false," 팬 28cm "),"팬 28cm");
   assert.equal(itemDescription("팬","팬",false,"전용 뚜껑"),"전용 뚜껑");
