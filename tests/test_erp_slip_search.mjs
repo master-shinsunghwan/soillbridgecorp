@@ -2886,6 +2886,12 @@ import {historyPrintScope,slipPrintConditions} from "../static/erp/desktop.js";
   assert.match(text,/2개 품목.*2건 중 1건 출력/);
   assert.match(text,/2026-12-01 ~ 끝 · 출고·출금 · 거래단가 내림순 · 추가 검색 조건 적용/);
   assert.doesNotMatch(text,/사내원가|주소|팬/);
+  for(const [direction,label] of [["out","출고"],["in","입고"]]){
+    const printed=historyPrintScope(rows,rows,{direction,productHistory:true},"최근자료부터");
+    assert.ok(printed.includes(" · "+label+" · 최근자료부터"));
+    assert.doesNotMatch(printed,/입금|출금/);
+  }
+  console.log("PASS F8 product history print uses stock direction labels");
   const scoped=historyPrintScope(rows,rows,{historyUnit:"개",currentSpec:"내부 규격값"},"");
   assert.match(scoped,/현재 품목 단위 개 · 현재 규격 조건 적용/);
   assert.doesNotMatch(scoped,/내부 규격값/);

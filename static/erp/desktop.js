@@ -1522,7 +1522,8 @@ export function historyPrintScope(found,shown,query,orderLabel){
 
 export function slipPrintConditions(query,orderLabel){
   const period=query.from||query.to?(query.from||"처음")+" ~ "+(query.to||"끝"):"전체 기간";
-  const direction={in:"입고·입금",out:"출고·출금",credit:"이월 차감"}[query.direction]||"입출 전체";
+  const labels=query.productHistory?{out:"출고",in:"입고"}:{in:"입고·입금",out:"출고·출금",credit:"이월 차감"};
+  const direction=labels[query.direction]||"입출 전체";
   const filtered=["book","ref","memo","account","internalNote","category","categoryKind","amount","product"]
     .some(key=>query[key]?.trim());
   const scope=[period,direction,kinds[query.kind],orderLabel,filtered?"추가 검색 조건 적용":""].filter(Boolean);
@@ -1756,6 +1757,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   // The nested picker has no direction-save checkbox. Never silently narrow its rows.
   const historyFilters=productHistory;
   if(historyFilters){
+    fields.direction.replaceChildren(new Option("모두","",true,true),new Option("출고","out"),new Option("입고","in"));
     const units=new Set(index.map(row=>row.unit).filter(Boolean));
     for(const unit of [...units].sort((a,b)=>a.localeCompare(b,"ko"))){
       fields.historyUnit.add(new Option(unit,unit));
@@ -1881,6 +1883,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   }
   function draw(submit=false){
     const q=Object.fromEntries(new FormData(form));
+    if(productHistory)q.productHistory=true;
     q.amount=(q.amount||"").trim();
     clearResults();
     if(q.from&&q.to&&q.from>q.to){summary.textContent="시작일과 종료일을 확인하세요.";return;}
@@ -2019,6 +2022,11 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     out.scrollLeft=left;
   }
   form.oninput=e=>{
+    if(productHistory&&e.target===fields.limit&&!e.isComposing){
+      if(validLimit())saveItemOptions();
+      redrawList();
+      return;
+    }
     if([fields.order,fields.count,fields.remember,fields.scope].includes(e.target))return;
     const entry=e.target===fields.limit||e.target===fields.direction&&(mode==="item"||historyFilters)?retainedEntry:null;
     clearResults();
