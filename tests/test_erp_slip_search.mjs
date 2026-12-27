@@ -833,6 +833,9 @@ import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlemen
   const plan={...b,id:"p",name:"예금"};
   const check=books=>settlementBooksMatch({books:[b,plan]},{books},"S",["b","p"]);
   assert.ok(check([plan,{...b,balance:"-500"}]));
+  const finance={books:[b,plan],partyPrimaryBooks:{S:"b"}};
+  assert.ok(!settlementBooksMatch(finance,{...finance,partyPrimaryBooks:{S:"p"}},"S",[]));
+  assert.ok(settlementBooksMatch(finance,{...finance,partyPrimaryBooks:{S:"b",P:"p"}},"S",["b"]));
   const bank={...b,feed:{book_id:"b",bank:"가상",suffix:"0123",mode:"test",balance:"100"}};
   const changedFeed=patch=>settlementBooksMatch({books:[bank]},
     {books:[{...bank,feed:{...bank.feed,...patch}}]},"S",["b"]);

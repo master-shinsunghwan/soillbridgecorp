@@ -12582,7 +12582,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           catalogChange=voucherCatalogChange(r,db,latest);
           catalogChange=catalogChange||settlementPlanChange(r,latest.finance.entries.find(e=>e.id===r.id),
             db.finance.books,latest.finance.books);
-          availabilityChange=[catalogChange,settlementReselectNotice(r,latest.finance.entries,review,lookupDay,db.finance.entries)].filter(Boolean).join(" ");
+          const bookIds=[form.elements.book.value,db.finance.partyPrimaryBooks?.[r.party_id],r.payment_plan?.book];
+          const bookChange=settlementBooksMatch(db.finance,latest.finance,r.party_id,bookIds)
+            ? "":"결제 장부 정보 또는 거래처 주결제 장부가 변경되었습니다. 장부를 다시 확인하세요.";
+          availabilityChange=[catalogChange,bookChange,settlementReselectNotice(r,latest.finance.entries,review,lookupDay,db.finance.entries)].filter(Boolean).join(" ");
           reason=availabilityChange||settlementReviewBlock(r,review);
           if(!latest.finance.books.length||!review.rows.length){
             reason=reason||"선택 가능한 결제 장부 또는 미결 전표가 없습니다.";
