@@ -313,6 +313,16 @@ import {statementPriorBalance} from "../static/erp/reports.js";
   assert.equal(statementPriorBalance({...sale,trade_date:"2026-12-02"},finance),0n);
   assert.equal(statementPriorBalance({...sale,reversal_id:"r"},finance),null);
 }
+import {needsSlipDateReview} from "../static/erp/ledger.js";
+{
+  const fields={date:{validity:{valid:false}},party:{value:"P"},kind:{value:"purchase"}};
+  assert.equal(needsSlipDateReview("party",fields),true);
+  assert.equal(needsSlipDateReview("kind",fields),true);
+  assert.equal(needsSlipDateReview("sku",fields),false);
+  assert.equal(needsSlipDateReview("party",{...fields,date:{...fields.date,readOnly:true}}),false);
+  assert.equal(needsSlipDateReview("party",{...fields,kind:{value:"income"}}),false);
+  assert.equal(needsSlipDateReview("party",{...fields,date:{validity:{valid:true}}}),false);
+}
 import {partyPeriodBalances,partyRowEffect} from "../static/erp/ledger.js";
 {
   const row={party_id:"P",factor:-1,effective_on:"2026-12-02",ap:100,ap_balance:"330"};

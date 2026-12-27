@@ -763,6 +763,14 @@ export function entryDateWarning(validity,max,label="거래일"){
   return "";
 }
 
+export function needsSlipDateReview(name,fields){
+  const date=fields.date;
+  if(!date||date.disabled||date.readOnly||date.hidden)return false;
+  if(name==="book")return !!fields.book?.value&&date.validity.rangeUnderflow;
+  return (name==="party"||name==="kind")&&!!fields.party?.value&&
+    trades.includes(fields.kind?.value)&&!date.validity.valid;
+}
+
 export function tradeDateReview(periods,party,kind,day,min,reversal=false){
   if(min&&tradeWeekday(day)&&day<min){
     const label=reversal?"취소일은 원전표 거래일 ":kind?.endsWith("_return")?
@@ -12576,9 +12584,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(writing)return;
         const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
-        // Switching cash books can invalidate a date already entered on this voucher.
-        if(e.target===f.book&&f.book.value&&f.date?.validity.rangeUnderflow&&
-           !f.date.disabled&&!f.date.readOnly){
+        // A different party or trade side can put the selected date in a closed period.
+        if(needsSlipDateReview(e.target.name,f)){
           f.date.focus();
           f.date.reportValidity();
           return;
