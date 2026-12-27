@@ -2868,6 +2868,7 @@ export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
   const qtySource=applied.recentQtyId||(applied.recentPair&&!resetPrice&&applied.recentId);
   if(resetQty&&qtySource)keep.recentQtyId=qtySource;
   if(resetQty&&applied.qtyOrigin)keep.qtyOrigin=applied.qtyOrigin;
+  if(resetPrice&&applied.privatePriceOrigin)keep.privatePriceOrigin=true;
   if(resetPrice&&applied.catalogLabel){
     keep.catalogLabel=applied.catalogLabel;
     keep.catalogPair=resetQty&&!!applied.catalogPair;
@@ -8506,6 +8507,9 @@ export function recentLineSource(line,entries,kind,party,day){
 
 function selectedPriceSource(line,entries,kind,party,day){
   const chosen=line.appliedTerms;
+  if(chosen?.privatePriceOrigin&&!line.privateBasis&&chosen.kind===kind&&chosen.party===party&&
+      chosen.sku===line.sku&&chosen.price===line.price&&/^\d+$/.test(line.price))
+    return "전용품목 단가 "+money(line.price)+"원 · 단가만 유지";
   if(chosen?.catalogLabel&&chosen.price!=null&&chosen.price===line.price&&chosen.kind===kind&&
       chosen.party===party&&chosen.sku===line.sku){
     return "선택 기준 · "+chosen.catalogLabel+(chosen.catalogPair&&chosen.qty===line.qty?" · 수량·단가":" · 단가만");
@@ -8984,7 +8988,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           new Set(ids).size!==ids.length||ids.some(id=>room.existing.has(id)||!products.has(id)))return;
       const added=selected.map(({sku,qty,price,privateBasis,catalogTerms,itemNote})=>{
         const memo=itemDescription("",null,false,db.finance.products.find(p=>p.id===sku)?.name);
-        const applied=privateBasis?{qty,price,qtyOrigin:"전용품목"}:catalogTerms;
+        const applied=privateBasis?{qty,price,qtyOrigin:"전용품목",privatePriceOrigin:true}:catalogTerms;
         if(catalogTerms?.qty!=null&&!privateBasis)applied.qtyOrigin="품목대장";
         if(!privateBasis&&catalogTerms?.price!=null){
           const ref=batchItemReference(db,{party_id:party,kind,sku_id:sku});
@@ -12968,6 +12972,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       terms.current={kind:f.kind.value,party:f.party.value,sku:f.sku.value,
         qty:withQuantity?f.qty.value:terms.current?.qty,price:f.price.value};
       if(qtyOrigin)terms.current.qtyOrigin=qtyOrigin;
+      if(privateId)terms.current.privatePriceOrigin=true;
       if(!withQuantity&&qtySource)terms.current.recentQtyId=qtySource;
       if(recentId)Object.assign(terms.current,{recentId,recentPair:withQuantity});
       terms.notice.hidden=true;
@@ -13691,12 +13696,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           note.textContent=qtySource;
           $("gross").append(note);
         }
-        if(terms.current?.catalogLabel){
-          const source=selectedPriceSource({appliedTerms:terms.current,sku:f.sku.value,qty:f.qty.value,price:f.price.value},
+        if(terms.current?.catalogLabel||terms.current?.privatePriceOrigin){
+          const source=selectedPriceSource({appliedTerms:terms.current,privateBasis:payload.privateBasis,
+            sku:f.sku.value,qty:f.qty.value,price:f.price.value},
             entries,f.kind.value,f.party.value,f.date.value);
           if(source){
             const note=document.createElement("div");
-            note.dataset.catalogSource="";
+            if(terms.current.privatePriceOrigin)note.dataset.privatePriceSource="";
+            else note.dataset.catalogSource="";
             note.textContent=source;
             $("gross").append(note);
           }

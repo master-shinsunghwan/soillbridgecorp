@@ -4073,6 +4073,20 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
     assert.equal(checkAppliedTerms(selected,{...changes,qty:"4"}).keep,null);
   }
   console.log("PASS retained quantity references are separate from private and catalog pricing");
+  {
+    const quote={...applied,qtyOrigin:"전용품목",privatePriceOrigin:true};
+    const changed={...input,qty:"7"};
+    const terms=checkAppliedTerms(quote,changed).keep;
+    const label=(row,appliedTerms=terms)=>recentLineSource({...row,appliedTerms},new Map(),row.kind,row.party,"2026-12-01");
+    assert.equal(label(input),"전용품목 단가 1,200원 · 단가만 유지");
+    assert.equal(label({...input,privateBasis:"applied"},quote),"");
+    assert.equal(label(changed),"전용품목 단가 1,200원 · 단가만 유지");
+    for(const patch of [{sku:"B"},{party:"S-2"},{kind:"purchase"},{price:"777"}])
+      assert.equal(label({...changed,...patch}),"");
+    assert.equal(checkAppliedTerms(terms,{...changed,price:"777"}).keep,null);
+    assert.equal(label(changed,applied),"");
+    console.log("PASS explicit private price provenance survives quantity edits without reapplying a quote");
+  }
   for(const change of [{kind:"purchase"},{party:"S-2"},{sku:"C"},{party:""},{sku:""}]){
     assert.deepEqual(checkAppliedTerms(applied,{...input,...change}),{keep:null,resetQty:true,resetPrice:true});
   }
