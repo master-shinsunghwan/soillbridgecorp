@@ -8055,6 +8055,37 @@ export function quantityUnitReminder(basis,unit,qty){
   return "수량 재확인 · "+basis.unit+" → "+unit+" · "+money(qty)+" "+unit;
 }
 
+function bindQuantityReview(form,terms,unitFor,focusSlipField,copied=false){
+  const f=form.elements,save=$("moneySubmit");
+  const qtyHint=document.createElement("p"),keepQty=document.createElement("button");
+  qtyHint.className="baljuWarning";
+  qtyHint.dataset.retainedQty="";
+  qtyHint.setAttribute("role","status");
+  qtyHint.hidden=true;
+  keepQty.type="button";
+  keepQty.textContent="현재 수량 유지";
+  qtyHint.append(document.createTextNode(""),keepQty);
+  terms.priceHint.before(qtyHint);
+  function rememberQuantity(){
+    const unit=unitFor(f.sku.value),qty=f.qty.value;
+    terms.qtyBasis=unit&&/^[1-9]\d{0,7}$/.test(qty)?{unit,qty}:null;
+  }
+  f.qty.addEventListener("input",rememberQuantity);
+  keepQty.onclick=()=>{
+    if(save.disabled||qtyHint.hidden||f.qty.disabled||f.qty.readOnly||!f.qty.reportValidity())return;
+    rememberQuantity();
+    form.oninput();
+    focusSlipField(f.qty);
+  };
+  if(copied)rememberQuantity();
+  return ()=>{
+    if(terms.qtyBasis?.qty!==f.qty.value)terms.qtyBasis=null;
+    const reminder=f.qty.disabled||f.costType.value?"":quantityUnitReminder(terms.qtyBasis,unitFor(f.sku.value),f.qty.value);
+    qtyHint.hidden=!reminder;
+    if(qtyHint.firstChild.data!==reminder+" ")qtyHint.firstChild.data=reminder+" ";
+  };
+}
+
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog;
@@ -8079,26 +8110,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     return catalog.get(sku)?.unit;
   };
   const quantityReminder=row=>quantityUnitReminder(row.qtyBasis,unitFor(row.sku),row.qty);
-  const qtyHint=document.createElement("p"),keepQty=document.createElement("button");
-  qtyHint.className="baljuWarning";
-  qtyHint.dataset.retainedQty="";
-  qtyHint.setAttribute("role","status");
-  qtyHint.hidden=true;
-  keepQty.type="button";
-  keepQty.textContent="현재 수량 유지";
-  qtyHint.append(document.createTextNode(""),keepQty);
-  terms.priceHint.before(qtyHint);
-  function rememberQuantity(){
-    const unit=unitFor(f.sku.value),qty=f.qty.value;
-    terms.qtyBasis=unit&&/^[1-9]\d{0,7}$/.test(qty)?{unit,qty}:null;
-  }
-  f.qty.addEventListener("input",rememberQuantity);
-  keepQty.onclick=()=>{
-    if(save.disabled||qtyHint.hidden||f.qty.disabled||f.qty.readOnly||!f.qty.reportValidity())return;
-    rememberQuantity();
-    form.oninput();
-    focusSlipField(f.qty);
-  };
+  const updateQuantity=bindQuantityReview(form,terms,unitFor,focusSlipField);
   const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,f.date.value);
   const privateFor=line=>privateLineSource(line,db.finance.privateItems,f.kind.value,f.party.value);
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
@@ -8486,10 +8498,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   };
   function update(){
     const multi=lines.length>1;
-    if(terms.qtyBasis?.qty!==f.qty.value)terms.qtyBasis=null;
-    const reminder=f.qty.disabled||f.costType.value?"":quantityUnitReminder(terms.qtyBasis,unitFor(f.sku.value),f.qty.value);
-    qtyHint.hidden=!reminder;
-    if(qtyHint.firstChild.data!==reminder+" ")qtyHint.firstChild.data=reminder+" ";
+    updateQuantity();
     for(const row of lines)if(row.taxBasis)row.taxBasis=reviewTaxDate(row.taxBasis,f.date.value);
     if(note.dataset.sku!==f.sku.value){
       note.value="";
@@ -11751,6 +11760,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     let purchaseSnapshot=db;
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField);
     if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField);
+    const updateCopyQuantity=copyReview?bindQuantityReview(form,terms,
+      sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,true):null;
     if(batch&&form.elements.slipNote)form.elements.slipNote.title="품목을 선택하기 전에는 F12로 품목 찾기";
     if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";
@@ -12513,6 +12524,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           warning+" 이전 세액 기준 · "+previousScopeLabel(db,basis.scope):warning;
         if(terms.taxMessage.textContent!==taxMessage)terms.taxMessage.textContent=taxMessage;
       }
+      updateCopyQuantity?.();
       batch?.update();
       if(repeatTrade&&batch){
         // Check every row even after moving to a different item.
