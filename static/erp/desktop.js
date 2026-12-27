@@ -3458,6 +3458,18 @@ export function lookupOrder(fields,value){
   }};
 }
 
+export function bookPickerMatcher(query,mode,partyCodes){
+  if(!partyCodes)return ledgerMatcher(query,mode);
+  const codes=[],words=[];
+  for(const term of query.trim().split(/\s+/)){
+    const exact=/^거래처코드[:：](.*)$/.exec(term);
+    if(exact)codes.push(exact[1]);
+    else words.push(term);
+  }
+  const match=ledgerMatcher(words.join(" "),mode);
+  return (fields,id)=>codes.every(code=>code!==""&&partyCodes.get(id)===code)&&match(fields);
+}
+
 export function ledgerMatcher(query,mode){
   const q=query.trim().toLowerCase(),terms=q.split(/\s+/);
   return fields=>{
@@ -3806,14 +3818,20 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       guide.before(toggle);
     }
   }
+  const partyCodes=type==="party"||combined?
+    new Map((db?.parties||[]).map(p=>[combined?"ledger:"+p.id:p.id,p.code])):null;
+  if(partyCodes){
+    input.title="거래처코드:S1처럼 입력하면 대소문자를 구분해 정확히 찾습니다. 거래처명과 함께 검색할 수 있습니다.";
+    input.placeholder=combined?"장부명 · 거래처코드:S1":"거래처명 · 매입처 · 매출처 · 거래처코드:S1";
+  }
   function matchingOptions(){
     if(selectedOnly)return [...picks.values()].map(p=>p.option);
-    const matches=ledgerMatcher(input.value,mode.value);
+    const matches=bookPickerMatcher(input.value,mode.value,partyCodes);
     const choices=bookToggle&&favoritesOnly?favorites:options;
     const found=choices.filter(([id,label,fields,info])=>(!stockFilter?.checked||info?.hasStock)&&
       (!classFilter?.value||bookClasses.get(id)===classFilter.value)&&
       (!availableFilter?.checked||info?.hasAvailable)&&
-      (!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · ")));
+      (!tradedOnly||traded.ids.has(id))&&matches(fields||label.split(" · "),id));
     return bookOrder?orderBookChoices(found,bookOrder.value,names):found;
   }
   function showPickCount(){

@@ -4626,6 +4626,20 @@ import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/deskto
   assert.equal(gradeReference(db,scope).price,0);
   console.log("PASS sales ledger grade reference, exact SKU and grade, missing rates and permissions");
 }
+import {bookPickerMatcher} from "../static/erp/desktop.js";
+{
+  const codes=new Map([["a","S1"],["b","S10"],["c","P1"]]);
+  const fields=["예시 유통","매출처","S1"];
+  for(const mode of ["prefix","contains"]){
+    const match=bookPickerMatcher("예시 거래처코드：S1 매출처",mode,codes);
+    assert.equal(match(fields,"a"),true);
+    for(const id of ["b","c","cash:a"])assert.equal(match(fields,id),false);
+    for(const q of ["거래처코드:s1","거래처코드:","거래처코드:S1 거래처코드:P1","매입처 거래처코드:S1"])
+      assert.equal(bookPickerMatcher(q,mode,codes)(fields,"a"),false);
+    assert.equal(bookPickerMatcher("S1",mode,codes)(["S10"],"b"),true);
+  }
+  console.log("PASS party codes in book pickers are exact and stay inside the existing choices");
+}
 {
   const fields=["A-028","팬 28cm","특판용 프라이팬"];
   assert.equal(ledgerMatcher(" 028 ","prefix")(fields),false);
