@@ -4081,11 +4081,17 @@ export function decisionSelection(data,current){
 
 // Activity already includes signed reversals. Search filters only affect the list.
 export function partyRowEffect(row){
-  if(!row.party_id||!row.effective_on||row.state==="draft")return "";
+  return row.party_id?rowBalanceEffect(row,[["ar","미수","ar_balance"],["ap","미지급","ap_balance"]]):"";
+}
+export function cashRowEffect(row){
+  return row.book_id?rowBalanceEffect(row,[["cash","장부 잔액","book_balance"]]):"";
+}
+function rowBalanceEffect(row,fields){
+  if(!row.effective_on||row.state==="draft")return "";
   const effects=[];
-  for(const [key,label] of [["ar","미수"],["ap","미지급"]]){
-    if(!row[key]||row[key+"_balance"]==null)continue;
-    const delta=BigInt(row[key]),after=BigInt(row[key+"_balance"]);
+  for(const [key,label,balance] of fields){
+    if(!row[key]||row[balance]==null)continue;
+    const delta=BigInt(row[key]),after=BigInt(row[balance]);
     if(!delta)continue;
     effects.push(label+" "+money(after-delta)+"원 → "+money(after)+"원 ("+
       (delta>0n?"+":"−")+money(delta>0n?delta:-delta)+"원)");
@@ -10322,7 +10328,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ["이전 단가",r.sku_id&&trades.includes(r.kind)&&priceInfo(previousPrice(r),r.price)],
       ["전용품목",r.private_basis&&!appliedPrivateName(r)&&"초안 작성 시 전용 수량·단가 적용"],
       ["거래일",r.trade_date],["적요",r.memo],["거래범주",voucherLabels(r)],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
-      ["선택 행 반영",!isCash()&&!view.drafts&&partyRowEffect(r)],
+      ["선택 행 반영",!view.drafts&&(isCash()?cashRowEffect(r):partyRowEffect(r))],
       ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
       ["공급가 계산",!r.book_id&&!r.credit_source_id&&money(r.quantity)+" × "+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
       ["반품 처리",r.return_mode&&modeName(r)+" "+money(r.credit_amount)+"원"],

@@ -535,7 +535,7 @@ import {decisionSelection} from "../static/erp/ledger.js";
   assert.equal(decisionSelection({op:"draft",request:"new"},"second"),"new");
   assert.equal(decisionSelection({op:"post",entry:"single"},"second"),"single");
 }
-import {partyPeriodBalances,partyRowEffect,cashPeriodBalances,printablePartyPeriod,printableCashPeriod} from "../static/erp/ledger.js";
+import {partyPeriodBalances,partyRowEffect,cashRowEffect,cashPeriodBalances,printablePartyPeriod,printableCashPeriod} from "../static/erp/ledger.js";
 {
   const book={id:"B",opening:30,opening_date:"2026-12-02"};
   const view={scope:"B",from:"2026-12-01",to:"2026-12-03",query:""};
@@ -576,6 +576,15 @@ import {partyPeriodBalances,partyRowEffect,cashPeriodBalances,printablePartyPeri
   assert.match(partyRowEffect({...row,factor:1,ap:-100}),/확정 · 미지급 430원 → 330원 \(−100원\)/);
   assert.equal(partyRowEffect({...row,state:"draft"}),"");
   assert.equal(partyRowEffect({...row,ap:0}),"");
+}
+{
+  const row={book_id:"B",effective_on:"2026-12-02",factor:1,cash:-550,book_balance:"0",reversal_id:"R"};
+  assert.equal(cashRowEffect(row),"2026-12-02 확정 · 장부 잔액 550원 → 0원 (−550원)");
+  assert.equal(cashRowEffect({...row,factor:-1,cash:550,book_balance:"550"}),"2026-12-02 취소 · 장부 잔액 0원 → 550원 (+550원)");
+  assert.match(cashRowEffect({...row,book_balance:"9007199254740993"}),/9,007,199,254,741,543원 → 9,007,199,254,740,993원/);
+  for(const patch of [{state:"draft"},{book_id:null},{cash:0},{book_balance:null},{effective_on:null}])
+    assert.equal(cashRowEffect({...row,...patch}),"");
+  console.log("PASS cash activity selected line and signed reversal balances");
 }
 {
   const row={party_id:"S",effective_on:"2026-12-02",ar:300,ap:0};
