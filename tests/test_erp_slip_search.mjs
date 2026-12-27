@@ -4117,7 +4117,19 @@ import {privateSlipAction,privatePriceComparison,privatePickerStep,privateDraftC
     assert.equal(step("Enter",-1,2,flags),undefined);
   console.log("PASS private picker arrows and search Enter move focus without applying a price");
 }
-import {appliedPrivateName,matchingSlipLine,journalLineMatcher} from "../static/erp/desktop.js";
+import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLine} from "../static/erp/desktop.js";
+{
+  const entry={movement_id:"M",party_id:"S",sku_id:"P",kind:"sale_return",reference:"RT1"};
+  const moves=new Map([["M",{operation:"return",party_id:"S",sku_id:"P",line_ref:"L-12"}]]);
+  const movementLine=journalMovementLine(entry,moves);
+  assert.equal(movementLine,"L-12");
+  for(const patch of [{party_id:"B"},{sku_id:"Q"},{kind:"sale"},{movement_id:null}])
+    assert.equal(journalMovementLine({...entry,...patch},moves),"");
+  const match=q=>journalLineMatcher(q,new Map(),new Map(),()=>[])({...entry,movementLine});
+  assert.ok(match("전표번호:RT1 물류행：L-12"));
+  for(const q of ["물류행:","물류행:L-1","물류행:l-12","주문행:L-12","물류행:L-12 전표번호:RT2"])assert.equal(match(q),false);
+  console.log("PASS daybook matches exact logistics lines independently of Balju order lines");
+}
 {
   const displayLines=[{id:"A",sku_id:"1",balju_order:"SO-1",balju_line:501,memo:"서울 배송"},
     {id:"B",sku_id:"2",balju_order:"SO-2",balju_line:502,memo:"부산 배송"}];

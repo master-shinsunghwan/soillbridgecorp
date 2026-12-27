@@ -1077,14 +1077,31 @@ function journalSearchFields(e,products,specs,columns){
     .map(value=>String(value??""));
 }
 
+export function journalMovementLine(row,moves){
+  const m=row.movement_id&&moves.get(row.movement_id);
+  const operation=row.kind==="sale"?"ship":row.kind==="sale_return"?"return":null;
+  if(!operation||!m?.line_ref||m.operation!==operation||!row.sku_id||!row.party_id||
+     row.sku_id!==m.sku_id||row.party_id!==m.party_id)return "";
+  return m.line_ref;
+}
+const movementToken=/^물류행[:：](.*)$/;
+const exactDayToken=t=>identityToken.test(t)||movementToken.test(t);
+
 // Evaluate all terms on the same source line before highlighting a grouped voucher.
 export function journalLineMatcher(query,products,specs,columns){
-  const match=ledgerLineLookup(query);
-  return e=>match({entry:e,search:[...journalSearchFields(e,products,specs,columns),e.item_note,e.slip_note]});
+  const lines=[],terms=[];
+  for(const token of query.trim().split(/\s+/)){
+    const line=movementToken.exec(token);
+    if(line)lines.push(line[1]);
+    else terms.push(token);
+  }
+  const match=ledgerLineLookup(terms.join(" "));
+  return e=>lines.every(line=>line&&e.movementLine===line)&&
+    match({entry:e,search:[...journalSearchFields(e,products,specs,columns),e.item_note,e.slip_note]});
 }
 
 export function journalNoteHit(row,query,fields=[]){
-  const q=query.trim().split(/\s+/).filter(t=>!identityToken.test(t)).join(" ").toLowerCase();
+  const q=query.trim().split(/\s+/).filter(t=>!exactDayToken(t)).join(" ").toLowerCase();
   if(!q||!row||!(row.item_note||row.slip_note))return "";
   const values=fields.map(s=>s.toLowerCase());
   const needed=q.split(/\s+/).filter(term=>!values.some(value=>value.includes(term)));
@@ -4450,7 +4467,12 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
   const products=new Map(db.finance.products.map(r=>[r.id,r]));
   const currentSpecs=currentProductSpecs(db);
-  const source=db.finance.activity.map(a=>({...entries.get(a.id),...a})).reverse();
+  const moves=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
+  const source=db.finance.activity.map(a=>{
+    const row={...entries.get(a.id),...a};
+    row.movementLine=journalMovementLine(row,moves);
+    return row;
+  }).reverse();
   const returns=returnAllocations(entries.values());
   const grouped=voucherListRows(source);
   const tradeHeaders=["일자","장부명","구분","계정과목","적요","비고","입고입금액","출고출금액","전표번호"];
@@ -4728,6 +4750,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const noteHit=journalNoteHit(r,v.query,r&&v.query?journalSearchFields(r,products,currentSpecs,columns):[]);
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products)}</table>
       ${returnProgress(r,returns.get(r?.id),product?.unit)}
+      ${r?.movementLine?`<div class="dayNoteHit">${r.kind==="sale"?"출고":"회수"} · 물류행 ${esc(r.movementLine)}</div>`:""}
       ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
       ${voucher?"선택 품목 "+esc(product?.code)+" · 전표 합계 "+fmt(sign*voucher.gross)+"원":""}<span data-slip-display></span>
@@ -4814,7 +4837,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   }
   function display(searchChanged=false){
     const q=v.query.trim();
-    const exactFilter=q.split(/\s+/).some(t=>identityToken.test(t));
+    const exactFilter=q.split(/\s+/).some(exactDayToken);
     const headers=v.split?splitHeaders:tradeHeaders;
     const matchLine=journalLineMatcher(q,products,currentSpecs,columns);
     list.classList.toggle("splitDay",!!v.split);
@@ -4897,6 +4920,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayTo").onchange=e=>{v.to=e.target.value;v.period="2";navigate("journal");};
   $("dayMode").onclick=()=>switchJournalView(!v.split);
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
+  $("daySearch").title+=" · 출고·회수 물류행:SB-TEST-001";
   bindSearchInput($("daySearch"),e=>{v.query=e.target.value;display(true);});
   $("daySearch").setAttribute("aria-controls","dayList");
   $("daySearch").setAttribute("aria-keyshortcuts","/ F12 ArrowDown ArrowUp Enter");
