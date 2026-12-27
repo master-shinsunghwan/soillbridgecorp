@@ -345,7 +345,20 @@ import {statementPriorBalance} from "../static/erp/reports.js";
   assert.equal(statementPriorBalance({...sale,trade_date:"2026-12-02"},finance),0n);
   assert.equal(statementPriorBalance({...sale,reversal_id:"r"},finance),null);
 }
-import {needsSlipDateReview} from "../static/erp/ledger.js";
+import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
+{
+  const sku={required:true,value:""};
+  for(const name of ["qty","price","tax"]){
+    assert.ok(needsSlipItemReview(name,{sku}));
+    for(const state of [{required:false},{value:"PAN"},{hidden:true},{disabled:true}]){
+      assert.equal(needsSlipItemReview(name,{sku:{...sku,...state}}),false);
+    }
+    assert.equal(needsSlipItemReview(name,{sku,costType:{value:"shipping"}}),false);
+    assert.equal(needsSlipItemReview(name,{}),false);
+  }
+  assert.equal(needsSlipItemReview("sku",{sku}),false);
+  console.log("PASS require registered items only on multi-line amount jumps");
+}
 {
   for(const value of ["sale","purchase","sale_return","purchase_return","income","expense"]){
     const returns=value.endsWith("_return"),cash=["income","expense"].includes(value);

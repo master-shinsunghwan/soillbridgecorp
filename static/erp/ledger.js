@@ -791,6 +791,11 @@ export function entryDateWarning(validity,max,label="거래일"){
   return "";
 }
 
+export function needsSlipItemReview(name,{sku,costType}){
+  return ["qty","price","tax"].includes(name)&&!!sku?.required&&!sku.value&&
+    !sku.disabled&&!sku.hidden&&!costType?.value;
+}
+
 export function needsSlipDateReview(name,fields){
   const date=fields.date;
   if(!date||date.disabled||date.readOnly||date.hidden)return false;
@@ -9000,7 +9005,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     bulk.disabled=!f.party.value||lines.length>=10&&!!f.sku.value;
     f.kind.disabled=f.party.disabled=f.costType.disabled=multi;
     f.party.closest(".entryBook").querySelectorAll("button").forEach(button=>button.disabled=multi);
-    f.sku.required=multi;
+    if(f.sku.required!==multi){
+      f.sku.required=multi;
+      const empty=f.sku.querySelector('option[value=""]');
+      if(empty)empty.textContent=multi?"등록 품목 선택 필수":"수기 입력 · 단가 비교 제외";
+    }
     // Match checkMultiReference before reserving space for the -02 suffix.
     if(multi&&f.reference.maxLength!==61&&f.reference.value.length>61)
       f.reference.value=f.reference.value.trim();
@@ -13440,6 +13449,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(needsSlipDateReview(e.target.name,f)){
           f.date.focus();
           f.date.reportValidity();
+          return;
+        }
+        if(needsSlipItemReview(e.target.name,f)){
+          f.sku.focus();
+          f.sku.reportValidity();
           return;
         }
         const zeroTax=$("zeroQuickTax");
