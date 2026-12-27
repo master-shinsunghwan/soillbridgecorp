@@ -359,6 +359,10 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   const units=manualOrderRows([a,blank,b,c],new Map([...items,["B",{unit:"묶음"}]]));
   assert.deepEqual(sortManualOrder(units,"unit").map(r=>r.line),[a,c,b,blank]);
   assert.deepEqual(sortManualOrder(units,"unit",true).map(r=>r.line),[b,a,c,blank]);
+  const changed=manualOrderRows([a,{...b,qty:"13",qtyBasis:{qty:"13",unit:"개"}}],
+    new Map([...items,["B",{unit:"묶음"}]]));
+  assert.deepEqual(sortManualOrder(changed,"unit",true).map(r=>r.qtyReminder),["수량 재확인 · 개 → 묶음 · 13 묶음",""]);
+  console.log("PASS quantity unit reminder follows the changed item after reorder");
   console.log("PASS unit ordering preserves ties and puts missing units last");
   const rows=manualOrderRows(lines,items,new Set(["B"]));
   assert.equal(rows[0].amount,1800n);

@@ -7553,6 +7553,7 @@ export function manualOrderRows(lines,catalog,taxFreeItems=new Set()){
     const amount=qty===null||price===null?null:qty*price;
     const label=taxFree?(tax>0n?"면세 품목 · 세액 확인":"면세 품목"):"";
     return {line,code:product?.code,name:product?.name,unit:product?.unit,qty,price,amount,tax,taxFree,label,
+      qtyReminder:quantityUnitReminder(line.qtyBasis,product?.unit,line.qty),
       note:[line.itemNote?.trim(),label,line.memo.trim()].filter(Boolean).join(" · ")};
   });
 }
@@ -7578,6 +7579,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stoc
   const supply=completed.reduce((sum,r)=>sum+r.amount,0n);
   const tax=completed.reduce((sum,r)=>sum+r.tax,0n);
   const reviews=initial.filter(r=>changedTaxBasis(r.line)||(r.taxFree&&r.tax>0n)).length;
+  const qtyReviews=initial.filter(r=>r.qtyReminder).length;
   modal.innerHTML=`<h2 id="manualSortTitle">업체 입출내역 순서 변경</h2>
     <p>${esc(caption)}</p>
     ${slipNote?`<details data-order-note>
@@ -7596,6 +7598,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stoc
     <p data-order-totals>
       ${completed.length<initial.length?"입력 완료 "+completed.length+"건만 합산 · ":""}
       공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong>
+      ${qtyReviews?" · 수량 재확인 "+qtyReviews+"건":""}
       ${reviews?" · 세액 재확인 "+reviews+"건":""}
       <span data-order-duplicate aria-live="polite" hidden></span>
     </p>
@@ -7628,6 +7631,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stoc
       <span data-value="amount">${displayNumber(r.amount)}</span>
       <span data-value="tax">${displayNumber(r.tax)}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${changedTaxBasis(r.line)?"<b>세액 재확인</b> ":""}
+        ${r.qtyReminder?"<b>"+esc(r.qtyReminder)+"</b> ":""}
         ${r.reviewPrice?"<b>단가 재확인</b> ":""}
         ${paired.has(i)?`<b data-order-pair>${paired.get(i)+1}번과 중복</b>`:""}
         ${r.stockWarning?`<b data-order-stock>${esc(r.stockWarning)}</b>`:""}
@@ -8142,7 +8146,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         }
       }
       item.warning=[match?"발주모아·물류 연결 거래와 일치":match===null?"연결 내역 재조회 필요":"",
-        quantityReminder(row),reviewPrice(row)?priceReminder(row):"",
+        item.qtyReminder,reviewPrice(row)?priceReminder(row):"",
         changedTaxBasis(row)?taxReminder(row):hasExemptTax(row)?"세액 재확인":""
       ].filter(Boolean).join(" / ");
     }
@@ -8190,13 +8194,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(price)return priceLine(price);
     const history=e.target.closest("button[data-line-history]");
     if(history)return inspectLine(history);
-    const review=e.target.closest("button[data-review-tax-line],button[data-review-price-line],button[data-review-source],button[data-review-memo],button[data-review-stock-line]");
+    const review=e.target.closest("button[data-review-qty-line],button[data-review-tax-line],button[data-review-price-line],button[data-review-source],button[data-review-memo],button[data-review-stock-line]");
     if(review){
       if(save.disabled)return;
       const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
       if(invalid){invalid.reportValidity();return;}
       const source=review.hasAttribute("data-review-source");
-      const index=Number(review.dataset.reviewMemo??review.dataset.reviewSource??review.dataset.reviewTaxLine??review.dataset.reviewPriceLine??review.dataset.reviewStockLine);
+      const index=Number(review.dataset.reviewQtyLine??review.dataset.reviewMemo??review.dataset.reviewSource??review.dataset.reviewTaxLine??review.dataset.reviewPriceLine??review.dataset.reviewStockLine);
       lines[current]=read();
       if(review.hasAttribute("data-review-stock-line")){
         if(!manualStockWarnings(lines,f.kind.value,stockById).includes(index))return;
@@ -8221,10 +8225,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         return;
       }
       const price=review.hasAttribute("data-review-price-line");
-      const needsReview=price?reviewPrice:row=>changedTaxBasis(row)||hasExemptTax(row);
+      const quantity=review.hasAttribute("data-review-qty-line");
+      const needsReview=quantity?quantityReminder:price?reviewPrice:row=>changedTaxBasis(row)||hasExemptTax(row);
       if(!lines[index]||!needsReview(lines[index]))return;
       if(index!==current)edit(index);
-      const field=price?f.price:f.tax;
+      const field=quantity?f.qty:price?f.price:f.tax;
       focusSlipField(field);
       return;
     }
@@ -8352,6 +8357,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       </div>`;
     }).join("");
     const quantities=manualQuantityParts(complete,catalog,f.kind.value);
+    const qtyReviews=lines.flatMap((row,i)=>quantityReminder(row)?
+      [`<button type="button" data-review-qty-line="${i}" aria-label="${i+1}번째 품목 수량 확인">${i+1}번</button>`]:[]);
     const priceReviews=lines.flatMap((row,i)=>reviewPrice(row)?
       [`<button type="button" data-review-price-line="${i}" aria-label="${i+1}번째 품목 단가 확인">${i+1}번</button>`]:[]);
     const reviews=lines.flatMap((row,i)=>changedTaxBasis(row)||hasExemptTax(row)?
@@ -8367,6 +8374,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const duplicateLinks=(issue?.indices||[]).map(i=>
       `<button type="button" data-duplicate-line="${i}">${i+1}번 수정</button>`).join(" ");
     list.innerHTML=items+`<div class="manualSum" role="status">
+      ${qtyReviews.length?`<div class="lineConflict">수량 재확인 ${qtyReviews.length}건 · 단위가 바뀐 품목 번호를 누르면 수량 칸으로 이동합니다.<br>${qtyReviews.join(" ")}</div>`:""}
       ${unchecked.length?`<div class="lineConflict">매입 중복 확인 불가 ${unchecked.length}건 · 품목 번호를 눌러 다시 조회하세요.<br>${unchecked.join(" ")}</div>`:""}
       ${collisions.length?`<div class="lineConflict">연결 전표와 조건이 같은 품목 ${collisions.length}건 · 번호를 눌러 기존 전표를 확인하세요.<br>${collisions.join(" ")}</div>`:""}
       ${missing?`<small class="lineConflict">미완성 ${missing}건 · 입력 완료분만 합산합니다.</small>`:""}
