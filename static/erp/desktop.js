@@ -2991,6 +2991,16 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   if(arrangeNow)form.querySelector("[data-arrange]")?.click();
 }
 
+export function adjacentTradeDates(dates,from,to){
+  let previous="",next="";
+  if(from&&to&&from>to)return {previous,next};
+  for(const date of dates){
+    if(from&&date<from&&date>previous)previous=date;
+    if(to&&date>to&&(!next||date<next))next=date;
+  }
+  return {previous,next};
+}
+
 export function findJournalDate(v,source,apply,scope=""){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),today=dateKst();
@@ -3016,6 +3026,27 @@ export function findJournalDate(v,source,apply,scope=""){
     `<button type="button" data-date="${esc(date)}">${esc(date)}<span>${status} ${fmt(count)}건</span></button>`).join("")||status+" 거래가 없습니다.";
   const list=modal.querySelector(".pickerList");
   const days=Array.from(list.querySelectorAll("button[data-date]"));
+  if(days.length){
+    const links=document.createElement("div");
+    links.className="buttons";
+    list.before(links);
+    const updateLinks=()=>{
+      links.replaceChildren();
+      const dates=adjacentTradeDates(counts.keys(),f.start.value,f.end.value);
+      for(const [direction,label] of [["previous","이전 거래일"],["next","다음 거래일"]]){
+        if(!dates[direction])continue;
+        const button=document.createElement("button");
+        button.type="button";
+        button.dataset.adjacent=direction;
+        button.onclick=()=>choose(dates[direction],dates[direction],"1");
+        button.textContent=label+" · "+dates[direction];
+        links.append(button);
+      }
+      links.hidden=!links.childElementCount;
+    };
+    form.addEventListener("input",updateLinks);
+    updateLinks();
+  }
   if(days.length){
     const current=source.find(r=>r.id===v.id&&r.factor===v.factor)?.effective_on;
     const anchor=current||(v.from===v.to?v.from:null);

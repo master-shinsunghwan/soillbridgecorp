@@ -1,3 +1,12 @@
+import {adjacentTradeDates} from "../static/erp/desktop.js";
+{
+  const dates=["2026-03-06","2026-02-27","2026-03-04","2026-03-07","2026-02-25"];
+  assert.deepEqual(adjacentTradeDates(dates,"2026-03-01","2026-03-04"),{previous:"2026-02-27",next:"2026-03-06"});
+  assert.deepEqual(adjacentTradeDates(dates,"2026-03-04","2026-03-01"),{previous:"",next:""});
+  assert.deepEqual(adjacentTradeDates(dates,"","2026-03-06"),{previous:"",next:"2026-03-07"});
+  assert.deepEqual(adjacentTradeDates(dates,"2026-03-04",""),{previous:"2026-02-27",next:""});
+  console.log("PASS adjacent trade dates skip gaps and stay outside the selected range");
+}
 import {allocationLabel,returnProgress,returnAllocations,journalReturnSummary} from "../static/erp/desktop.js";
 {
   const products=new Map([["a",{unit:"개"}],["b",{unit:"상자"}]]);
