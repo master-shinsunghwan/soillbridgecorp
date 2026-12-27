@@ -6311,6 +6311,51 @@ export function purchaseLinkTotals(records){
   return Object.entries(totals).map(([state,value])=>state+" "+money(value)+"원").join(" · ");
 }
 
+function previewPurchaseLinks(party,records){
+  const modal=document.createElement("dialog");
+  modal.id="purchasePreview";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","매입 전표 대조 미리보기");
+  modal.style.overflowWrap="anywhere";
+  modal.innerHTML=`<h2>매입 전표 대조 미리보기</h2>
+    <p>${esc(partyLabel(party))} · 내부 검토용 · 반출 차감 전 · 발주서 발행 및 전송 없음</p>
+    <div class="buttons">
+      <label><input type="checkbox" name="hideAmount" checked> 단가·금액·세액 숨김</label>
+      <label><input type="checkbox" name="hideQty"> 수량 숨김</label>
+    </div>
+    <p role="status"></p><div class="pickerList" tabindex="0"></div>
+    <div class="buttons"><button type="button" data-prev>이전</button>
+      <button type="button" data-next>다음</button><button type="button" data-close>닫기</button></div>`;
+  const get=selector=>modal.querySelector(selector);
+  const prev=get("[data-prev]"),next=get("[data-next]"),list=get(".pickerList");
+  const size=50,totals=purchaseLinkTotals(records);
+  let start=0;
+  function draw(){
+    const amounts=!get("[name=hideAmount]").checked,qty=!get("[name=hideQty]").checked;
+    const rows=records.slice(start,start+size);
+    prev.disabled=start===0;
+    next.disabled=start+size>=records.length;
+    prev.hidden=next.hidden=records.length<=size;
+    get("[role=status]").textContent="검색 전체 "+money(records.length)+"건 · "+(start+1)+"~"+(start+rows.length)+
+      "건"+(amounts?" · "+totals:"");
+    list.innerHTML=rows.map(({entry:e,state,productLabel})=>
+      `<p data-line><strong>${esc(e.trade_date)} · ${esc(e.reference)} · ${state}</strong><br>
+        주문 ${esc(e.balju_order||"미확인")} · 주문행 ${esc(e.balju_line)}<br>${esc(productLabel)}
+        ${qty?`<span data-qty> · 수량 ${money(e.quantity)}</span>`:""}
+        ${amounts?`<br>단가 ${money(e.price)}원 · 공급가액 ${money(BigInt(e.gross)-BigInt(e.tax))}원 · 세액 ${money(e.tax)}원 · 합계 ${money(e.gross)}원`:""}</p>`
+    ).join("");
+    list.scrollTop=0;
+  }
+  modal.onchange=draw;
+  prev.onclick=()=>{start-=size;draw();list.focus();};
+  next.onclick=()=>{start+=size;draw();list.focus();};
+  get("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  draw();
+  modal.showModal();
+}
+
 function purchaseLinks(db,api,fields,snapshot,onRefresh){
   const party=db.parties.find(p=>p.id===fields.party.value);
   if(!party||party.trade_side==="sale"||fields.kind.value!=="purchase"||
@@ -6331,7 +6376,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       if(valid)text.push("전표일"+entry.trade_date,"전표일"+entry.trade_date.replaceAll("-",""));
       const timing=!compareDay||!valid?"":entry.trade_date===day?"sameDay":entry.trade_date<day?"beforeDay":"afterDay";
       const duplicate=Boolean(matchingTradeSource([entry],inputScope,draft.qty,draft.price,draft.tax));
-      return {entry,state,item,text,timing,duplicate,review:purchaseLineReview(entry,draft)};
+      return {entry,state,item,productLabel:sku?item:"품목 미확인",text,timing,duplicate,review:purchaseLineReview(entry,draft)};
     }).sort((a,b)=>b.entry.trade_date.localeCompare(a.entry.trade_date));
   }
   let data=snapshot,records=data?links(data):[];
@@ -6355,6 +6400,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     </div>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><button type="button" data-refresh>다시 조회</button>
+      <button type="button" data-purchase-preview aria-haspopup="dialog" disabled>대조 미리보기</button>
       <button type="button" data-prev>이전</button><button type="button" data-next>다음</button>
       <button type="button" data-close>닫기</button></div>`;
   const query=modal.querySelector("input"),scope=modal.querySelector("select");
@@ -6365,10 +6411,13 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   const refresh=modal.querySelector("[data-refresh]");
   const duplicateOption=scope.querySelector('[value="duplicate"]');
   const gross=modal.querySelector('[name="entryGross"]');
+  const preview=modal.querySelector("[data-purchase-preview]");
   const order=modal.querySelector('[name="baljuOrder"]'),line=modal.querySelector('[name="baljuLine"]');
   refresh.onclick=async()=>{
     if(refresh.disabled)return;
     refresh.disabled=query.disabled=scope.disabled=order.disabled=line.disabled=gross.disabled=true;
+    preview.disabled=true;
+    preview.onclick=null;
     list.replaceChildren();
     prev.hidden=next.hidden=true;
     if(duplicateOption)duplicateOption.textContent="중복 저장 차단 대상";
@@ -6397,6 +6446,8 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     const matches=ledgerMatcher(query.value);
     const identity=baljuIdentityMatcher({baljuOrder:order.value,baljuLine:line.value});
     const value=gross.value.trim();
+    preview.disabled=true;
+    preview.onclick=null;
     if(value&&!/^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(value)){
       list.replaceChildren();
       prev.hidden=next.hidden=true;
@@ -6410,6 +6461,10 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       scope.value==="compare"&&review||scope.value==="difference"&&review&&!review.same||
       scope.value===state||scope.value==="sku"&&entry.sku_id===skuId||
       scope.value===timing||scope.value==="day"&&timing&&timing!=="sameDay"));
+    if(found.length){
+      preview.disabled=false;
+      preview.onclick=()=>previewPurchaseLinks(party,found);
+    }
     start=Number.isInteger(offset)&&offset>=0&&offset<found.length?offset:0;
     prev.hidden=next.hidden=found.length<=size;
     prev.disabled=!start;
