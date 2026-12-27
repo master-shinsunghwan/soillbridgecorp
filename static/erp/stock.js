@@ -491,23 +491,39 @@ export function shippingState(row,today){
   return row.ship_by<today?"late":row.ship_by===today?"today":"upcoming";
 }
 
-// A kit's original order line and the individual reservation rows are distinct.
-export function orderRowSearch(query,parties=[]){
-  const partyCodes=new Map(parties.map(p=>[p.id,p.code]));
+function stockRowMatcher(query,pattern){
   const tests=[],terms=[];
   for(const part of query.match(/(?:[^\s"]|"[^"]*"|")+/g)||[]){
-    const token=/^(거래처코드|품목코드|세트코드|주문번호|주문행|예약행|창고)[:：](.*)$/.exec(part);
+    const token=pattern.exec(part);
     if(!token){terms.push(part.replace(/^"(.*)"$/,"$1").toLowerCase());continue;}
     const value=token[2].replace(/^"(.*)"$/,"$1");
     if(!value)return ()=>false;
     tests.push([token[1],value]);
   }
+  return (values,fields)=>{
+    if(!tests.every(([key,value])=>values[key]===value))return false;
+    const text=fields.map(x=>String(x??"").toLowerCase());
+    return terms.every(term=>text.some(value=>value.includes(term)));
+  };
+}
+
+export function transferRowSearch(query){
+  const match=stockRowMatcher(query,/^(기존창고|이동창고|품목코드)[:：](.*)$/);
+  return (row,stock,destination,fields)=>{
+    const from=row.unlinked_transfer_in?"출고 미연결":stock?.warehouse;
+    const to=row.unlinked_transfer_in?stock?.warehouse:destination?.warehouse;
+    return match({기존창고:from,이동창고:to,품목코드:stock?.code},[...fields,from,to]);
+  };
+}
+
+// A kit's original order line and the individual reservation rows are distinct.
+export function orderRowSearch(query,parties=[]){
+  const partyCodes=new Map(parties.map(p=>[p.id,p.code]));
+  const match=stockRowMatcher(query,/^(거래처코드|품목코드|세트코드|주문번호|주문행|예약행|창고)[:：](.*)$/);
   return (row,stock,parent,fields)=>{
     const values={거래처코드:partyCodes.get(row.party_id),품목코드:stock?.code,세트코드:parent?.code,
       주문번호:row.balju_order,주문행:row.component_line||row.line_ref,예약행:row.line_ref,창고:stock?.warehouse};
-    if(!tests.every(([key,value])=>values[key]===value))return false;
-    const text=[...fields,stock?.warehouse,values.거래처코드].map(x=>String(x??"").toLowerCase());
-    return terms.every(term=>text.some(value=>value.includes(term)));
+    return match(values,[...fields,stock?.warehouse,values.거래처코드]);
   };
 }
 

@@ -2,7 +2,7 @@ import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
-import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,orderStatus,sortOrderRows,copyOrder,
+import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,compareStatements} from "./reports.js";
@@ -277,7 +277,7 @@ function grid(measure) {
     return [["이동일자 (한국)","기존창고","이동창고","품목코드","품목명",">수량","단위"],rows.map(r=>{
       const s=item(r);
       if(r.unlinked_transfer_in)return [kst(r.created_at).replace("T"," "),"출고 미연결",s.warehouse,s.code,s.name,r.quantity,s.unit];
-      return [kst(r.created_at).replace("T"," "),s.warehouse,stockById.get(r.transfer_target)?.warehouse,s.code,s.name,r.quantity,s.unit];
+      return [kst(r.created_at).replace("T"," "),s.warehouse,transferDestination(r)?.warehouse,s.code,s.name,r.quantity,s.unit];
     })];
   }
   switch(active) {
@@ -359,7 +359,7 @@ function card(r,i,fields,measure) {
     if(r.remaining)sub+=" · "+(r.ship_by?r.ship_by+" ":"")+shippingLabel(r);
     value=r.remaining?"예약 "+r.remaining+s.unit:orderStatus(r);
   } else {
-    const dest=view().transfers&&stockById.get(r.transfer_target);
+    const dest=view().transfers&&transferDestination(r);
     sub=stamp(r.created_at)+" · "+s.warehouse+(dest?" → "+dest.warehouse:"");
     value=(dest?"창고 이동":operations[r.operation])+" "+r.quantity+s.unit;
     if(view().transfers&&r.unlinked_transfer_in)sub=stamp(r.created_at)+" · 출고 미연결 → "+s.warehouse;
@@ -566,7 +566,9 @@ function draw(){
   if(active==="moves"&&v.losses)$("search").placeholder="품목명 · 코드 · 분실 · 폐기 · 참고사항";
   if(active==="orders")$("search").placeholder="주문번호 · 품목 · 거래처 · 상태 · 날짜";
   const matchOrder=active==="orders"&&q?orderRowSearch(v.query,db.parties):null;
+  const matchTransfer=active==="moves"&&v.transfers&&q?transferRowSearch(v.query):null;
   if(active==="orders")$("search").title="공백으로 조건 조합 · 정확히 찾기 예시 거래처코드:S1 품목코드:P1 창고:본창고 주문번호:SO-1 주문행:UID-1 · 세트코드:SET1 예약행:UID-1#2 (대소문자 구분)";
+  else if(active==="moves"&&v.transfers)$("search").title='조건 조합 예시 기존창고:본창고 이동창고:"제2 창고" 품목코드:PAN';
   else $("search").removeAttribute("title");
   records=(stockView()?db.stock:db[active]).filter(r=>{
     const s=item(r);
@@ -592,7 +594,7 @@ function draw(){
       if(v.losses&&!["loss","dispose"].includes(r.operation))return false;
       if(v.transfers){
         if(r.operation!=="transfer"&&!(v.showHiddenTransfers&&r.operation==="transfer_in"&&r.unlinked_transfer_in))return false;
-        const dest=stockById.get(r.transfer_target);
+        const dest=transferDestination(r);
         if(v.warehouse&&v.warehouse!==s.warehouse&&v.warehouse!==dest?.warehouse)return false;
       }
       if(v.moveParty&&v.moveParty!==r.party_id)return false;
@@ -608,6 +610,7 @@ function draw(){
         active==="orders"?orderStatus(r):"",active==="orders"?kst(r.created_at).slice(0,10):"",
         stockById.get(r.component_parent)?.name,stockById.get(r.component_parent)?.code,
         s?.code,s?.name,operations[r.operation],active==="parties"?tradeLabel(r):""];
+    if(matchTransfer)return matchTransfer(r,s,transferDestination(r),fields);
     return matchOrder?matchOrder(r,s,stockById.get(r.component_parent),fields):fields.some(x=>x?.toLowerCase().includes(q));
   });
   if(active==="products"){

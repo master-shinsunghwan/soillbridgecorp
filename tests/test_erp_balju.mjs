@@ -1,6 +1,16 @@
 import {audit} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
-import {orderRowSearch} from "../static/erp/stock.js";
+import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
+{
+  const match=(q,missing=false)=>transferRowSearch(q)({unlinked_transfer_in:missing},
+    {warehouse:"본 창고",code:"PAN"},{warehouse:"지점"},["팬"]);
+  assert.ok(match('기존창고:"본 창고" 이동창고：지점 품목코드:PAN 팬'));
+  assert.ok(match('지점 "본 창고"'));
+  for(const term of ["기존창고:지점","이동창고:","품목코드:PA","품목코드:pan"])assert.ok(!match(term));
+  assert.ok(match('기존창고:"출고 미연결" 이동창고:"본 창고"',true));
+  assert.ok(!match('기존창고:"본 창고"',true));
+  console.log("PASS transfer lookup distinguishes source, destination and unmatched inbound rows");
+}
 {
   const order={party_id:"s",component_line:"UID-1",line_ref:"UID-1#2",balju_order:"SO-1"};
   const item={code:"PAN",warehouse:"본 창고"};
