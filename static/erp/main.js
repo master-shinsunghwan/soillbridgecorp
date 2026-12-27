@@ -1,7 +1,7 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction} from "./ledger.js";
-import {menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
+import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
@@ -222,7 +222,7 @@ function go(key, query, movementScope="allMoves",productSearch="both",selectedSt
     (tabs.size>1 ? button("×",`data-close="${k}" aria-label="${labels[k]} 닫기"`,"close") : "")+"</div>").join("");
   $("tabs").querySelector(".active")?.scrollIntoView({block:"nearest",inline:"nearest"});
   $("tools").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.tab===active));
-  if (db) draw();
+  if (db) drawFilteredList();
 }
 function table(headers, rows, withSelection=false, order=null) {
   const arrange=cells=>order?order.map(id=>cells[id]):cells;
@@ -509,6 +509,14 @@ function prepareMovementFields(v){
   $("reload").before(select,numbers);
   return {fieldSelect:select,measureSelect:numbers,measure};
 }
+function drawFilteredList(){
+  draw();
+  if(active==="products"){
+    const list=$("list");
+    alignLedgerSelection(list);
+    view().scroll=list.scrollTop;
+  }
+}
 function draw(){
   const v=view(), warehouses=[...new Set(db.stock.map(s=>s.warehouse))];
   const {fieldSelect,measureSelect,measure}=prepareMovementFields(v);
@@ -701,12 +709,12 @@ function draw(){
         }
         if(v.aliasScope&&!aliasIndex.scopes.has(v.aliasScope))party.add(new Option("사용 중인 별칭 없음",v.aliasScope));
         party.value=v.aliasScope||"";
-        party.onchange=()=>{v.aliasScope=party.value;v.scroll=0;draw();};
+        party.onchange=()=>{v.aliasScope=party.value;v.scroll=0;drawFilteredList();};
         $("productSearchBy").after(party);
       }
     }
     $("productType").value=v.itemType||"";
-    $("productType").onchange=e=>{v.itemType=e.target.value;v.scroll=0;draw();};
+    $("productType").onchange=e=>{v.itemType=e.target.value;v.scroll=0;drawFilteredList();};
     const category=document.createElement("select");
     category.id="productCategory";
     category.setAttribute("aria-label","품목분류 조회");
@@ -714,7 +722,7 @@ function draw(){
     category.add(new Option("미분류","none"));
     for(const row of categories.values())category.add(new Option(row.name,String(row.code)));
     category.value=v.category||"";
-    category.onchange=()=>{v.category=category.value;v.scroll=0;draw();};
+    category.onchange=()=>{v.category=category.value;v.scroll=0;drawFilteredList();};
     $("productSort").before(category);
     const brand=document.createElement("select");
     brand.id="productBrand";
@@ -730,7 +738,7 @@ function draw(){
       brand.add(new Option("현재 품목 없음 · "+v.brandFilter.slice(6),v.brandFilter));
     }
     brand.value=v.brandFilter||"";
-    brand.onchange=()=>{v.brandFilter=brand.value;v.scroll=0;draw();};
+    brand.onchange=()=>{v.brandFilter=brand.value;v.scroll=0;drawFilteredList();};
     $("productSort").before(brand);
     if(can("item_category")){
       category.insertAdjacentHTML("afterend",button("품목분류 관리",'id="itemCategories"'));
@@ -744,17 +752,17 @@ function draw(){
     $("productSearchBy").add(new Option("품목코드+단위","unit"));
     $("productSearchBy").add(new Option("품목코드 전체 일치","exact"));
     $("productSearchBy").value=v.searchBy||"both";
-    $("productSearchBy").onchange=e=>{v.searchBy=e.target.value;v.aliasScope="";v.scroll=0;draw();$("search").focus();};
+    $("productSearchBy").onchange=e=>{v.searchBy=e.target.value;v.aliasScope="";v.scroll=0;drawFilteredList();$("search").focus();};
     $("productLimit").value=String(v.limit||0);
-    $("productLimit").onchange=e=>{v.limit=Number(e.target.value);v.scroll=0;draw();};
+    $("productLimit").onchange=e=>{v.limit=Number(e.target.value);v.scroll=0;drawFilteredList();};
     $("productPrint").onclick=()=>productPrint(db,records,v);
     if(can("item_profile")&&db.finance.gradeSettings){
       $("productPrint").insertAdjacentHTML("beforebegin",button("매출등급가 설정",'id="openGradeSettings"'));
       $("openGradeSettings").onclick=()=>gradeSettingsDialog(db,api,refresh);
     }
-    $("onlyStock").onchange=e=>{v.hasStock=e.target.checked;draw();};
+    $("onlyStock").onchange=e=>{v.hasStock=e.target.checked;drawFilteredList();};
     $("reportFilter").value=v.reportFilter||"";
-    $("reportFilter").onchange=e=>{v.reportFilter=e.target.value;v.scroll=0;draw();};
+    $("reportFilter").onchange=e=>{v.reportFilter=e.target.value;v.scroll=0;drawFilteredList();};
     function changeProductColumns(){
       const next=productColumns(v.showItemDetail),filters={};
       for(const [index,value] of Object.entries(v.filters||{})){
@@ -762,7 +770,7 @@ function draw(){
         if(col>=0)filters[col]=value;
       }
       v.filters=filters;
-      draw();
+      drawFilteredList();
       $("list").scrollLeft=0;
     }
     $("showItemDetail").onchange=e=>{
@@ -787,7 +795,7 @@ function draw(){
       }
     }
     $("productSort").value=v.sort||"code";
-    $("productSort").onchange=e=>{v.sort=e.target.value;draw();};
+    $("productSort").onchange=e=>{v.sort=e.target.value;drawFilteredList();};
   }
   if(active==="moves"){
     $("commands").insertAdjacentHTML("afterbegin",`<input type="date" id="moveFrom" aria-label="수불 시작일" value="${v.from||""}"> ~
@@ -868,7 +876,7 @@ function draw(){
   const order=fieldSelect?movementColumnOrder(headers.length,v.columnOrder):null;
   $("list").innerHTML=table(headers,rows,true,order)+(records.length?'<div class="cards">'+records.map((r,i)=>card(r,i,cardFields,measure)).join("")+"</div>":
     '<div class="empty">'+(db.stock.length||!stockView()?"조건에 맞는 자료가 없습니다.":"품목과 창고를 등록한 뒤 입고 수량을 입력하세요.")+"</div>");
-  bindColumns($("list"),v,draw);
+  bindColumns($("list"),v,drawFilteredList);
   if(fieldSelect){
     bindMovementSelection(v);
     const columns=$("list").querySelectorAll("thead tr:first-child th");
@@ -2266,13 +2274,13 @@ bindSearchInput($("search"),e=>{
   if(active!=="moves"||!$("movePartner"))view().moveParty="";
   view().query=e.target.value;
   view().scroll=0;
-  draw();
+  drawFilteredList();
 });
 function filterWarehouse(w){
   if(!view())return;
   if(active==="parties"||inFinance()||active==="journal")go("stock");
   view().exactStock=null;
-  view().warehouse=w;view().scroll=0;if(db)draw();
+  view().warehouse=w;view().scroll=0;if(db)drawFilteredList();
 }
 $("warehouse").onchange=e=>filterWarehouse(e.target.value);
 document.addEventListener("click",e=>{
