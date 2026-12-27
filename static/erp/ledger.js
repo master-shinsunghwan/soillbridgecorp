@@ -11940,7 +11940,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(op==="credit"){
         // Recheck even when a previous refresh succeeded. Another operator can
         // reverse the voucher or reserve its remaining units during editing.
-        latest=await refreshReturnSource?.();
+        latest=await refreshReturnSource?.(reselect);
         if(!latest||!dialog.open||!reselect.isConnected||writing||reselect.disabled||
            document.querySelector("dialog[open]:not(#moneyDialog)"))return;
         availabilityChange=returnReselectNotice(r,returnRoom(r),latest.finance.entries,
@@ -12178,10 +12178,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         note.after(change);
         restore.after(reload);
         note.setAttribute("role","status");
-        refreshReturnSource=async()=>{
+        refreshReturnSource=async opener=>{
           const periodButton=form.querySelector("[data-closed-period] button");
           if(writing||reload.disabled||periodButton?.disabled)return;
-          const restoreFocus=holdLookupFocus(reload);
+          // Both triggers are disabled during the lookup. Keep keyboard input inside the dialog.
+          const restoreFocus=holdLookupFocus(opener);
           const noSource=form.querySelector("[data-return-no-source]");
           if(noSource)noSource.hidden=true;
           if(reselect)reselect.disabled=true;
@@ -12295,12 +12296,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               $("moneySubmit").disabled=!!returnWarning;
               if(f.movement)f.movement.disabled=!!returnWarning;
               form.oninput();
-              restoreFocus();
+              restoreFocus(opener.disabled?reload:opener);
             }
           }
           return returnSnapshot;
         };
-        reload.onclick=refreshReturnSource;
+        reload.onclick=()=>refreshReturnSource(reload);
       }
       const adjust=form.querySelector("[data-return-tax]");
       const limit=form.querySelector("[data-return-limit]");
