@@ -3261,6 +3261,17 @@ export function bulkItemCaption({qty,price}){
   };
 }
 
+export function batchAdjustmentTotals(ready,valuesFor){
+  let before=0n,after=0n;
+  for(const line of ready){
+    const values=valuesFor(line);
+    if(!values)return null;
+    before+=BigInt(values.qty)*BigInt(line.reference.price);
+    after+=BigInt(values.qty)*BigInt(values.price);
+  }
+  return {before,after,difference:after-before};
+}
+
 export function batchPriceOnly(line,rate=""){
   if(!line?.reference||!line.edited||line.price!==""||rate)return null;
   const price=String(line.reference.price);
@@ -3567,7 +3578,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         direction.value="add";
       }
     }
-    const invalid=ready.some(line=>!catalogValues(line));
+    const totals=batchAdjustmentTotals(ready,catalogValues);
+    const invalid=!totals;
     for(const button of editList().querySelectorAll("[data-price-only]")){
       const line=picks.get(button.closest(".skuChoice").querySelector("[data-id]").dataset.id);
       button.hidden=!batchPriceOnly(line,rate?.value);
@@ -3580,7 +3592,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       "단가를 비워 두면 등록 후 입력할 수 있습니다. 세액과 재고 반영 여부도 확인하세요.";
     const note=modal.querySelector(".bulkNote");
     const message=invalid?"조정률과 각 품목의 금액 범위를 확인하세요. 조정률은 0~99.99%입니다.":
-      adjustment?"채우기 또는 품목별 적용을 눌러 반영하세요. 원 단위 반올림 · 입력한 단가와 전용가격 유지":hint;
+      adjustment&&ready.length?`조정 대상 ${ready.length}개 공급가 · ${fmt(totals.before)}원 → ${fmt(totals.after)}원 (차액 ${totals.difference>0n?"+":""}${fmt(totals.difference)}원) · 단가 원 단위 반올림 · 입력한 단가와 전용가격 유지`:hint;
     if(note.textContent!==message)note.textContent=message;
   }
   function syncSearchValues(id){
@@ -3691,6 +3703,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         <label>단가 (세별도)<input data-value="price" aria-label="${esc(label)} 단가" inputmode="numeric" placeholder="나중에 입력" value="${esc(line.price)}"></label>
         <label class="bulkItemNote">내부 비고 (Alt+N)<input data-value="itemNote" maxlength="160" aria-label="${esc(label)} 내부 비고" aria-keyshortcuts="Alt+N" placeholder="선택 입력 · 명세서 제외" autocomplete="off" value="${esc(line.itemNote||"")}"></label>
         ${basis?`<button type="button" data-apply-basis>${esc(line.reference.label)} · 수량 ${fmt(basis.qty)} × ${before}${fmt(basis.price)}원 적용</button>`:""}
+        ${basis&&rate?.value&&String(line.reference.price)!==basis.price?`<button type="button" data-keep-basis>조정 제외 · 기준 수량 ${fmt(basis.qty)} × ${fmt(line.reference.price)}원 적용</button>`:""}
         ${line.reference?`<button type="button" data-price-only ${batchPriceOnly(line,rate?.value)?"":"hidden"}>${esc(line.reference.label)} · 단가만 ${fmt(line.reference.price)}원 적용</button>`:""}
       </div>`:"";
       return history?`<div class="skuChoice">${button}<button type="button" data-history="${esc(id)}" aria-label="${esc(label)} 거래내역">거래내역 (F8)</button>${editor}</div>`:button;
@@ -3771,7 +3784,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       if(field==="itemNote")return;
       if(!line.edited){
         line.edited=true;
-        e.target.closest(".bulkValues").querySelector("[data-apply-basis]")?.remove();
+        e.target.closest(".bulkValues").querySelectorAll("[data-apply-basis],[data-keep-basis]").forEach(b=>b.remove());
       }
       syncCatalog();
       if(line.catalogTerms)delete line.catalogTerms[field];
@@ -3892,17 +3905,18 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       price.select();
       return;
     }
-    const apply=e.target.closest("[data-apply-basis]");
+    const apply=e.target.closest("[data-apply-basis],[data-keep-basis]");
     if(bulk&&apply){
       const row=apply.closest(".skuChoice"),id=row.querySelector("[data-id]").dataset.id;
-      const line=picks.get(id),values=line&&catalogValues(line);
+      const line=picks.get(id),keep=apply.hasAttribute("data-keep-basis");
+      const values=line&&(keep?batchReferenceValues(line,line.reference):catalogValues(line));
       if(!values)return;
       Object.assign(line,values,{catalogTerms:values});
       for(const [key,value] of Object.entries(values))row.querySelector(`[data-value="${key}"]`).value=value;
-      apply.remove();
+      row.querySelectorAll("[data-apply-basis],[data-keep-basis]").forEach(b=>b.remove());
       syncSearchValues(id);
       syncCatalog();
-      modal.querySelector("[role=status]").textContent=line.option[1]+" 기준 수량·단가 적용 · 등록 후 세액을 확인하세요.";
+      modal.querySelector("[role=status]").textContent=line.option[1]+(keep?" 조정 제외 ·":"")+" 기준 수량·단가 적용 · 등록 후 세액을 확인하세요.";
       const qty=row.querySelector('[data-value="qty"]');
       qty.focus();
       qty.select();

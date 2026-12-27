@@ -3933,7 +3933,17 @@ import {gradeReference,manualItemReference,batchItemReference,manualStockPreview
   assert.equal(stock.available,11);
   console.log("PASS manual inventory preview checks available vs inspection stock, exact quantities and reverse effects");
 }
-import {batchReferenceValues,batchPriceOnly} from "../static/erp/desktop.js";
+import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals} from "../static/erp/desktop.js";
+{
+  const rows=[{reference:{qty:3,price:1500}},{reference:{qty:2,price:105}}];
+  const totals=direction=>batchAdjustmentTotals(rows,row=>({
+    qty:String(row.reference.qty),price:String(adjustedUnitPrice(String(row.reference.price),"10",direction).result)
+  }));
+  assert.deepEqual(totals("subtract"),{before:4710n,after:4240n,difference:-470n});
+  assert.deepEqual(totals("add"),{before:4710n,after:5182n,difference:472n});
+  assert.equal(batchAdjustmentTotals(rows,()=>null),null);
+  console.log("PASS selected catalog totals use adjusted integer prices before multiplication");
+}
 {
   const line={qty:"7",price:"",edited:true,reference:{price:1500,qty:3}};
   assert.deepEqual(batchPriceOnly(line),{price:"1500"});
