@@ -2506,7 +2506,12 @@ class Inventory(unittest.TestCase):
             self.assertEqual(next(e["remaining"] for e in state["entries"] if str(e["id"])==sale),0)
             self.assertEqual(sum(r["ar"] for r in state["activity"] if str(r["id"]) in [sale,paid,ret]),0)
         check(132000)
-        refund = self.entry("sale_refund",False,creditSource=ret,book=book,price=22000)
+        with self.assertRaisesRegex(erp.Invalid,"반품 잔액"):
+            self.entry("sale_refund",False,creditSource=ret,book=book,price=100,refundAvailable=21000)
+        for invalid in (0, True, "22000"):
+            with self.assertRaises(erp.Invalid):
+                self.entry("sale_refund",False,creditSource=ret,book=book,price=100,refundAvailable=invalid)
+        refund = self.entry("sale_refund",False,creditSource=ret,book=book,price=22000,refundAvailable=22000)
         check(132000)
         with self.assertRaises(erp.Invalid):
             self.entry("sale_refund",creditSource=ret,book=book,price=1)

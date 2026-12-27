@@ -118,6 +118,8 @@ def validate_use(db, entry, expected_credit=None):
     if uses["last_undo"] and uses["last_undo"] > entry["trade_date"]:
         raise Invalid("이전 환불·차감 취소일 이후로 입력하세요.")
     if expected_credit is not None and source["credit_amount"] - uses["used"] != expected_credit:
+        if action == "refund":
+            raise Invalid("반품 잔액이 변경되었습니다. 창을 닫고 새로고침한 뒤 환불 내역과 미확정 초안을 확인하세요.")
         raise Invalid("반품 잔액이 변경되었습니다. 창을 닫고 새로고침한 뒤 반품과 차감 초안을 확인하세요.")
     if uses["used"] + entry["gross"] > source["credit_amount"]:
         raise Invalid("처리 가능한 반품 잔액을 초과합니다. 미확정 초안도 확인하세요.")
@@ -1005,6 +1007,10 @@ def draft(db, uid, data, receipt_group=None):
         validate_due_plan(data["duePlan"], entry["gross"], False)
     quick_available = None
     expected_credit = None
+    if "refundAvailable" in data:
+        if kind not in REFUNDS:
+            raise Invalid("반품 환불 거래 구분을 확인하세요.")
+        expected_credit = money(data, "refundAvailable", 1)
     if "carryAvailable" in data or "carryTargetAvailable" in data:
         if kind not in ("sale_credit", "purchase_credit"):
             raise Invalid("반품 차감 거래 구분을 확인하세요.")

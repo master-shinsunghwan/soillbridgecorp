@@ -11027,6 +11027,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         search:[label,entry.memo],amounts:{합계:entry.gross,미결:entry.remaining,초안:entry.draft??0n,가능:entry.free}};
     });
     payload={op:"draft",actor:db.actor,request:requestKey(),kind,party:r.party_id,creditSource:r.id};
+    if(refund)payload.refundAvailable=free;
     $("moneyTitle").textContent=kinds[kind]+" 등록";
     $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
       "　처리 가능 "+money(free)+"원</p>"+creditHistory(r,null,true)+settlementPartyHint(r)+field("date","처리일","date",kstDate())+
