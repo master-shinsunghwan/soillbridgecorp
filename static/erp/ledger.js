@@ -1151,6 +1151,24 @@ export function returnDraftHint(row,entries,pending){
     "기존 초안 제외 후 "+action+" 가능 "+money(free)+"원");
 }
 
+export function settlementDraftLines(row,entries,books){
+  if(!row.id||!row.party_id||!(row.draft>0n)||!trades.includes(row.kind))return [];
+  const allowed=[row.kind==="sale"?"receipt":"payment",row.kind+"_return",row.kind+"_credit"];
+  const pending=entries.filter(e=>e.target_id===row.id&&e.party_id===row.party_id&&
+    e.state==="draft"&&!e.reversal_id&&allowed.includes(e.kind));
+  const lines=[];
+  let total=0n;
+  for(const e of pending){
+    const net=BigInt(e.gross)-BigInt(e.credit_amount||0);
+    if(net<0n)return [];
+    if(!net)continue;
+    total+=net;
+    const book=e.book_id&&(books.find(b=>b.id===e.book_id)?.name||"장부 확인 필요");
+    lines.push([e.trade_date,kinds[e.kind],recentVoucherLabel(e),book,"미결 차감 "+money(net)+"원"].filter(Boolean).join(" · "));
+  }
+  return total===BigInt(row.draft)?lines:[];
+}
+
 export function settlementBreakdown(row,entries){
   const applied=BigInt(row.gross)-BigInt(row.remaining);
   const posted=settlementParts(row,entries,"posted",applied);
@@ -11058,9 +11076,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(pending)html+=`<small class="priceNote" data-pending-allocation>기존 초안 · ${esc(pending)}</small>`;
         }
         if(orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
-        if(op==="settle")html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}
+        if(op==="settle"){
+          const drafts=settlementDraftLines(r,db.finance.entries,db.finance.books);
+          html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}
           <p class="priceNote" data-settlement-basis>${esc(settlementBasis(r,db.finance.entries))}</p>
+          ${drafts.length?`<details class="priceNote" data-settlement-drafts><summary>제외된 초안 ${drafts.length}건 확인</summary>
+            ${drafts.map(line=>"<div>"+esc(line)+"</div>").join("")}</details>`:""}
           <p class="priceNote">${r.draft>0n?"초안 "+money(r.draft)+"원 제외 · ":""}${kinds[initial]} 가능 ${money(r.free)}원 · 실제 이체는 없습니다.</p>`;
+        }
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
         '<small data-entry-party aria-live="polite"></small>';
       if(connected||!needsBook)html+='<button type="button" data-slip-party-info aria-haspopup="dialog" hidden>거래처 정보</button>';

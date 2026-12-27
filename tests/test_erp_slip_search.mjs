@@ -2742,7 +2742,7 @@ import {currentSlipSpecs} from "../static/erp/ledger.js";
   assert.ok(!JSON.stringify(slipProductChoices(products,currentProductSpecs({...db,permissions:[]}))).includes("2개입"));
   console.log("PASS original slip search uses current authorized specifications by SKU, never name");
 }
-import {settlementBasis,settlementBreakdown,originalAmountTerms,returnDraftHint} from "../static/erp/ledger.js";
+import {settlementBasis,settlementBreakdown,settlementDraftLines,originalAmountTerms,returnDraftHint} from "../static/erp/ledger.js";
 import {missingTradeParty} from "../static/erp/ledger.js";
 {
   const purchase={code:"P-001",trade_side:"purchase"};
@@ -3294,6 +3294,14 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   const back={...paid,kind:"sale_return",gross:3300,credit_amount:1100};
   const children=[...all,paid,back,{...paid,reversal_id:"void"},{...paid,target_id:"s2"}];
   const result=settlementBreakdown(basis,children);
+  const draft={...paid,state:"draft",party_id:"s",reference:"RC1",book_id:"b",trade_date:"2026-12-26"};
+  const partial={...back,state:"draft",party_id:"s",reference:"RET1"};
+  const details=[draft,partial,paid,{...draft,party_id:"other"},{...draft,reversal_id:"void"},
+    {...draft,target_id:"s2"},{...draft,kind:"payment"},{...partial,credit_amount:3300}];
+  const read=draft=>settlementDraftLines({...basis,party_id:"s",draft},details,[{id:"b",name:"본사"}]);
+  assert.deepEqual(read(3300n),["2026-12-26 · 수금 · RC1 · 본사 · 미결 차감 1,100원","반입 (매출 반품) · RET1 · 미결 차감 2,200원"]);
+  assert.deepEqual(read(3400n),[]);
+  console.log("PASS settlement draft detail reconciles only the target party and net allocation");
   assert.equal(returnDraftHint(basis,children,4400n),"수금 2,200원 / 반입 (매출 반품) 2,200원 · 기존 초안 제외 후 수금 가능 4,400원");
   assert.equal(returnDraftHint(basis,children,0n),"");
   assert.match(returnDraftHint(basis,children,9000n),/초안이 미결액을 200원 초과/);
