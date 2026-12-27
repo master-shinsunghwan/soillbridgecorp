@@ -3745,7 +3745,16 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     modal.addEventListener("focusin",e=>{if(e.target!==gridFocus)gridFocus=null;});
   }
   bindSearchInput(input,show);
-  if(!item)input.title="Enter · 한 건이면 선택, 여러 건이면 목록으로 이동 · 목록에서 Home / End · 첫 항목 ↑ 검색 복귀";
+  if(!item){
+    input.title="Enter · 한 건이면 선택, 여러 건이면 목록으로 이동 · 목록에서 Home / End · F12 검색어로 복귀";
+    input.setAttribute("aria-keyshortcuts","F12");
+    modal.addEventListener("keydown",function returnToBookSearch(e){
+      if(e.key!=="F12"||!plainTradeKey(e))return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+    });
+  }
   input.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
     // A voucher shortcut must not toggle the last matching item in the batch.
@@ -3906,12 +3915,6 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       if(e.isComposing||e.keyCode===229)return;
       if(e.key==="Enter"&&!plainTradeKey(e)){e.preventDefault();return;}
       if(!plainTradeKey(e))return;
-      if(e.key==="F12"){
-        e.preventDefault();
-        input.focus();
-        input.select();
-        return;
-      }
       if(e.key==="PageUp"||e.key==="PageDown"){
         e.preventDefault();
         const step=e.key==="PageUp"?"previousElementSibling":"nextElementSibling";
