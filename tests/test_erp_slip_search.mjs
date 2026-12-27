@@ -1763,6 +1763,17 @@ import {historyLineContext} from "../static/erp/ledger.js";
 }
 import {ledgerReferenceIndex,ledgerLineLookup} from "../static/erp/ledger.js";
 {
+  const entry={target_id:"parent",target:"QA  S-02",reference:"RET-01",balju_line:"L1"};
+  const match=(q,patch={})=>ledgerLineLookup(q)({entry:{...entry,...patch},search:[q]});
+  assert.ok(match('원전표행번호："QA  S-02" 전표행번호:RET-01 주문행:L1'));
+  assert.ok(match("원전표행번호:S-02",{target:"S-02"}));
+  assert.ok(!match('원전표행번호:"QA  S-02"',{target_id:null}));
+  for(const q of ['원전표행번호:"QA S-02"','원전표행번호:"QA  s-02"','원전표행번호:"QA  S-02" 주문행:L2',
+      '원전표행번호:"QA  S-02','원전표행번호:RET-01','원전표행번호:','원전표행번호:""'])
+    assert.ok(!match(q));
+  console.log("PASS exact original line references in linked ledger rows preserve spaces and respect order lines");
+}
+{
   const rows=[{reference:"USE-A",memo:"RET-A"},{reference:"RET-A"}];
   assert.equal(ledgerReferenceIndex(rows," RET-A "),1);
   assert.equal(ledgerReferenceIndex(rows,"ret-a"),-1);

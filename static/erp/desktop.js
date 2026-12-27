@@ -1109,7 +1109,7 @@ export function ledgerReferenceIndex(rows,query){
   return index>=0?index:Math.max(-1,bank);
 }
 
-const identityToken=/^(주문번호|주문행|거래처코드|전표번호|전표행|전표행번호|통장거래번호)[:：](.*)$/;
+const identityToken=/^(주문번호|주문행|거래처코드|전표번호|전표행|전표행번호|원전표행번호|통장거래번호)[:：](.*)$/;
 const proofToken=/^증빙[:：](.*)$/;
 const priorityToken=/^중요도[:：](.*)$/;
 const lineFieldToken=/^(거래일|반영일|품목코드|장부번호|수량|단가|공급가|세액|합계)[:：](.*)$/;
@@ -1126,7 +1126,7 @@ function ledgerLineValue(entry,key){
 }
 // Keep quoted document numbers intact through the movement and line filters.
 function slipSearchTokens(query){
-  return query.match(/(?:전표번호|전표행번호)[:：]"[^"]*"(?=\s|$)|\S+/g)||[];
+  return query.match(/(?:전표번호|원?전표행번호)[:：]"[^"]*"(?=\s|$)|\S+/g)||[];
 }
 export function ledgerLineLookup(query,books=[]){
   const terms=[],checks=[];
@@ -1185,9 +1185,9 @@ export function originalLookup(query,pattern,values,ledgerFields=false){
       continue;
     }
     const exact=identityToken.exec(token);
-    if(exact&&(ledgerFields||exact[1]!=="통장거래번호")){
+    if(exact&&(ledgerFields||!["통장거래번호","원전표행번호"].includes(exact[1]))){
       const [,key,raw]=exact;
-      const quoted=(key==="전표번호"||key==="전표행번호")&&raw.startsWith('"');
+      const quoted=(key==="전표번호"||key==="전표행번호"||key==="원전표행번호")&&raw.startsWith('"');
       if(quoted&&!/^"[^"]+"$/.test(raw))return ()=>false;
       const value=quoted?raw.slice(1,-1):raw;
       if(!value)return ()=>false;
@@ -1195,6 +1195,7 @@ export function originalLookup(query,pattern,values,ledgerFields=false){
       else if(key==="거래처코드")identities.push(r=>r.party_code===value);
       else if(key==="전표번호")identities.push(r=>(r.voucher_ref||r.reference)===value);
       else if(key==="전표행번호")identities.push(r=>r.reference===value);
+      else if(key==="원전표행번호")identities.push(r=>!!r.target_id&&r.target===value);
       else if(key==="전표행")identities.push(r=>!!r.voucher_ref&&r.voucher_line>0&&String(r.voucher_line)===value);
       else identities.push(baljuIdentityMatcher(key==="주문번호"?{baljuOrder:value}:{baljuLine:value}));
       continue;
@@ -5568,6 +5569,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("daySearch").title+=" · 금액 허용률 예시 합계:20000±10% 또는 합계:20000+-10%";
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
   $("daySearch").title+=' · 공백 포함 예시 전표번호:"QA 123" 전표행번호:"QA 123-02"';
+  $("daySearch").title+=' · 원전표행번호:"QA 123-02"로 해당 행에 연결된 수금·지급·반품·차감 검색';
   $("daySearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
   $("daySearch").title+=" · 중요도:보통, 중요도:중요, 중요도:매우중요";
   $("daySearch").title+=" · 출고·회수 물류행:SB-TEST-001";

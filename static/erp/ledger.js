@@ -10040,6 +10040,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};refreshSelection();};
     $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
+    $("finSearch").title+=' · 원전표행번호:"QA 123-02"로 해당 행에 연결된 수금·지급·반품·차감 검색';
     $("finSearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
     $("finSearch").title+=" · 중요도:보통, 중요도:중요, 중요도:매우중요";
     if(!isCash()){
