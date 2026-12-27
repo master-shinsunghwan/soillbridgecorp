@@ -13604,7 +13604,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const f=form.elements,advance=credit?returnCreditStep:settlement?voucherSettlementStep:payload.quickEntry?quickSlipStep:directSlipStep;
       const automatic=f.reference&&!f.reference.value.trim()&&form.querySelector("[data-auto-reference]:checked");
       const stock=automatic&&f.manualStock&&!f.manualStock.disabled&&!f.manualStock.hidden?f.manualStock:null;
-      let step=e.target.matches("[data-slip-review],[data-vat-review],[data-supply-review]")&&plainEntryKey(e)?"review":
+      const amountReview=e.target.matches("[data-slip-review],[data-vat-review],[data-supply-review]")&&plainEntryKey(e);
+      let step=amountReview?"review":
         advance(e,e.target.name,f,Boolean(payload.target));
       // Confirm the ledger-only choice too before bypassing an empty automatic number.
       if(e.target===stock&&plainEntryKey(e)&&!step)step="reference";
@@ -13640,6 +13641,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(e.target===f.tax&&zeroTax&&!zeroTax.hidden)return zeroTax.click();
         if(!e.target.reportValidity())return;
         if(step==="review"){
+          // Resolve a known amount discrepancy before asking for the voucher number.
+          // Incomplete rows still need normal field validation first.
+          const reviewState=amountReview&&e.target.closest("details.totalCheck")?.dataset.state;
+          if((reviewState==="mismatch"||reviewState==="invalid")&&checkTotal&&!checkTotal(true))return;
           if(form.reportValidity()&&(!batch||batch.review())&&(!checkTotal||checkTotal(true)))$("moneySubmit").focus();
         }else focusSlipField(f[step]);
         return;
