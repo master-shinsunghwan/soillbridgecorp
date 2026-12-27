@@ -3494,7 +3494,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     modal.querySelector(".buttons").prepend(bookOrder);
     bookOrder.onchange=show;
   }
-  const canFilter=field&&(cash||type==="party")&&actor!=null;
+  const canFilter=(cash||type==="party")&&actor!=null;
   let favorites=[],bookToggle;
   if(canFilter){
     const key="erp.bookmarks.v1."+actor;

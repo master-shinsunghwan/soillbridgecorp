@@ -9620,7 +9620,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       listing();
     };
     $("finScope").onchange=e=>selectScope(e.target.value);
-    $("findBook").onclick=()=>findLedgerRow(options,view.scope,isCash()?"cash":"party",db.actor,selectScope,db);
+    const openBooks=favoritesOnly=>findLedgerRow(options,view.scope,isCash()?"cash":"party",
+      db.actor,selectScope,db,null,null,{favoritesOnly});
+    $("findBook").onclick=()=>openBooks(false);
+    for(const control of [$("finScope"),$("findBook")]){
+      control.title="장부 찾기 (F12) · 즐겨찾기 (Ctrl+Z)";
+      control.setAttribute("aria-keyshortcuts","F12 Control+Z");
+      control.onkeydown=e=>{
+        const action=bookLookupKey(e,{});
+        if(!action)return;
+        e.preventDefault();
+        if(!e.repeat)openBooks(action==="favorites");
+      };
+    }
     const refreshSelection=(searchChanged=false)=>{
       listing(searchChanged);
       const list=$("finList");
