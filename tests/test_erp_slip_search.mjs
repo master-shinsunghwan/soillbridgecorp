@@ -115,6 +115,19 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview} from ".
 }
 import {saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals} from "../static/erp/ledger.js";
 {
+  const dates=created_at=>saleLookupDates({order:{created_at},events:[]});
+  assert.equal(dates("2026-12-31T14:59:59Z")[0],"수주일2026-12-31");
+  assert.equal(dates("2026-12-31T15:00:00Z")[0],"수주일2027-01-01");
+  for(const stamp of [null,undefined,"","bad","2026-02-29T00:00:00Z"]){
+    assert.deepEqual(dates(stamp),[]);
+    const ship={operation:"ship",created_at:stamp,moved_on:"2026-12-31"};
+    assert.equal(saleMovementDay(ship,"2027-01-01").different,true);
+    assert.equal(saleMovementDay(ship,"2026-12-31").recorded,"기록 시각 미확인");
+    assert.deepEqual(saleLookupDates({order:{created_at:stamp},events:[{move:{...ship,moved_on:stamp}}]}),[]);
+  }
+  console.log("PASS KST order midnight and unknown timestamps stay separate from effective movement dates");
+}
+{
   const sale={id:"parent",kind:"sale",state:"posted",gross:12000};
   const pending={...sale,id:"draft",state:"draft",gross:2500};
   const back={...sale,id:"return",kind:"sale_return",gross:3000};

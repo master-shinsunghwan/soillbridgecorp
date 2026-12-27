@@ -6694,8 +6694,18 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   if(!data)refresh.click();
 }
 
+function saleTimestamp(value){
+  if(typeof value!=="string"||!tradeWeekday(value.slice(0,10)))return null;
+  const time=Date.parse(value);
+  return Number.isFinite(time)?time:null;
+}
+function saleOrderDay(order){
+  const stamp=saleTimestamp(order.created_at);
+  return stamp===null?"":historyTime(stamp).slice(0,10);
+}
+
 const saleLookupFields=[
-  ["day",r=>Date.parse(r.order.created_at),"수주일"],
+  ["day",r=>saleTimestamp(r.order.created_at),"수주일"],
   ["due",r=>r.order.ship_by||null,"요망일"],
   ["line",r=>r.order.line_ref,"주문행"],
   ["name",r=>r.sku.name,"품목명"],
@@ -6744,7 +6754,8 @@ export function saleOrderIdentityMatcher(filters){
 export function saleMovementDay(move,day){
   const label=move.operation==="ship"?"출고일":"회수일";
   const date=move.moved_on;
-  const recorded=historyTime(move.created_at).slice(0,16);
+  const stamp=saleTimestamp(move.created_at);
+  const recorded=stamp===null?"기록 시각 미확인":historyTime(stamp).slice(0,16);
   const valid=!!tradeWeekday(date);
   const different=valid&&!!tradeWeekday(day)&&date!==day;
   const text=label+" "+(valid?date:"미확인")+(different?" · 거래일과 다름":"");
@@ -6754,9 +6765,9 @@ export function saleMovementDay(move,day){
 export function saleLookupDates({order,events}){
   const fields=[];
   function include(label,day){
-    if(day)fields.push(label+day,label+day.replaceAll("-",""));
+    if(typeof day==="string"&&tradeWeekday(day))fields.push(label+day,label+day.replaceAll("-",""));
   }
-  include("수주일",historyTime(order.created_at).slice(0,10));
+  include("수주일",saleOrderDay(order));
   include("요망일",order.ship_by);
   for(const {move} of events)
     include(move.operation==="ship"?"출고일":"회수일",move.moved_on);
@@ -6916,7 +6927,7 @@ function saleOrderLookup(db,api,context,openShipment){
     picked.setAttribute("aria-expanded","true");
     choice.hidden=false;
     add(choice,"strong",move.line_ref+" · "+item.sku.name+" · "+money(move.quantity)+item.sku.unit);
-    add(choice,"p","수주일 "+orderDay(item.order)+" · 출고일 "+move.moved_on+
+    add(choice,"p","수주일 "+(saleOrderDay(item.order)||"미확인")+" · 출고일 "+move.moved_on+
       " · 입력 거래일 "+(day||"미입력"));
     add(choice,"p","출고한 수량 그대로 연결합니다. 재고는 다시 차감하지 않습니다. 단가와 세액은 다음 화면에서 확인하세요.");
     const dates=[...new Set([day,move.moved_on].filter(Boolean))];
@@ -6940,7 +6951,6 @@ function saleOrderLookup(db,api,context,openShipment){
   }
   const differs=date=>compareDay&&date!==day&&!!tradeWeekday(date);
   const differentDay=bill=>differs(bill.trade_date);
-  const orderDay=order=>historyTime(order.created_at).slice(0,10);
   const hasBill=(row,test)=>row.imported.some(test)||row.setSale?.bills.some(test)||
     row.events.some(event=>event.bills.some(test));
   const reviewSale=bill=>saleLineReview(bill,draft);
@@ -7007,7 +7017,7 @@ function saleOrderLookup(db,api,context,openShipment){
         case "returnReview":return events.some(e=>e.recoveryIssue);
         case "linked":return setSale||imported.length||events.some(e=>e.bills.length);
         case "dateDiff":return hasBill(row,differentDay);
-        case "orderDayDiff":return orderDay(order)!==day;
+        case "orderDayDiff":return differs(saleOrderDay(order));
         case "shipDayDiff":return events.some(e=>e.move.operation==="ship"&&differs(e.move.moved_on));
         case "returnDayDiff":return events.some(e=>e.move.operation==="return"&&differs(e.move.moved_on));
         case "saleDiff":return hasBill(row,bill=>reviewSale(bill)?.same===false);
@@ -7047,7 +7057,8 @@ function saleOrderLookup(db,api,context,openShipment){
       add(top,"strong",order.line_ref+" · "+sku.code+" · "+sku.name);
       add(top,"b",orderStatus(order));
       const canceled=order.quantity-order.shipped-order.remaining;
-      add(article,"small",[stock.warehouse,"수주일 "+orderDay(order)+(compareDay&&orderDay(order)!==day?" (거래일과 다름)":""),
+      const ordered=saleOrderDay(order);
+      add(article,"small",[stock.warehouse,"수주일 "+(ordered||"미확인")+(differs(ordered)?" (거래일과 다름)":""),
         order.ship_by&&"요망일 "+order.ship_by,order.balju_order&&"발주모아 "+order.balju_order,
         order.component_line&&"세트 "+order.component_line,parent?.name].filter(Boolean).join(" · "));
       if(item.composition){
