@@ -104,6 +104,12 @@ function comparisonDetails(row){
   return [row.party+" · "+row.party_code,orderReference(row)].filter(Boolean);
 }
 
+export function recentSupplyPreview(quantity,price){
+  if(!/^\d{1,8}$/.test(quantity)||!Number(quantity))return "이번 수량 입력 후 공급가 확인";
+  const supply=BigInt(quantity)*BigInt(price);
+  if(supply>=1000000000000n)return "이번 공급가 한도 초과 · 수량 확인";
+  return "이번 수량 "+money(quantity)+" × "+money(price)+"원 · 공급가 "+money(supply)+"원 (세액 별도)";
+}
 function recentLineAmounts(entry){
   if(entry.quantity==null||entry.price==null||entry.tax==null)return {};
   const supply=BigInt(entry.quantity)*BigInt(entry.price);
@@ -180,7 +186,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
     };
   }
   const priceOnly=()=>scope.value==="price";
-  scope.onchange=()=>{if(body.rows.length)render();};
+  scope.onchange=render;
   const caption=modal.querySelector("p");
   const currentLabel=top?kinds[top.kind]+" · "+top.party+" · "+top.party_code+"　"+product:"";
   const comparisonLabel=kinds[form.elements.kind.value]+" · 전체 거래처 · 조회 전용　"+product+
@@ -222,6 +228,13 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
       tr.insertCell().append(use);
       return;
     }
+    if(priceOnly()){
+      const preview=document.createElement("small");
+      preview.id="recentSupply-"+tr.sectionRowIndex;
+      preview.textContent=recentSupplyPreview(form.elements.qty.value,source.price);
+      tr.cells[1].append(document.createElement("br"),preview);
+      use.setAttribute("aria-describedby",preview.id);
+    }
     use.textContent=priceOnly()?"단가만":"적용";
     use.setAttribute("aria-label",voucher+(priceOnly()?" 단가만 적용":" 수량과 단가 적용"));
     tr.insertCell().append(use);
@@ -239,7 +252,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
       modal.close();
       form.oninput();
       if(priceOnly()){
-        (f.qty.value?f.tax:f.qty).focus();
+        (f.qty.value&&f.qty.validity.valid?f.tax:f.qty).focus();
         return;
       }
       f.tax.focus();

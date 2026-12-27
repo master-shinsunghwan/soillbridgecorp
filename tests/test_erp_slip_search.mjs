@@ -4373,7 +4373,15 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
   console.log("PASS active private item by exact party, trade side and SKU");
 }
 
-import {filterRecentPrices,recentVoucherLabel} from "../static/erp/ledger.js";
+import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview} from "../static/erp/ledger.js";
+{
+  for(const qty of ["","0","-1","1e2","1.2","123456789"])
+    assert.equal(recentSupplyPreview(qty,500),"이번 수량 입력 후 공급가 확인");
+  assert.equal(recentSupplyPreview("3",500),"이번 수량 3 × 500원 · 공급가 1,500원 (세액 별도)");
+  assert.match(recentSupplyPreview("2",500000000000),/한도 초과/);
+  assert.match(recentSupplyPreview("1",999999999999),/999,999,999,999원/);
+  console.log("PASS recent price-only supply preview respects current quantity and ledger limit");
+}
 {
   const line={reference:"A",quantity:12,price:2300,tax:0,trade_date:"2026-12-01",balju_line:"X1"};
   const rows=[line,{...line,price:23000},{...line,quantity:1},{...line,tax:230}];
