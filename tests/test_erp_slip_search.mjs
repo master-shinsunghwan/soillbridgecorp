@@ -3933,7 +3933,15 @@ import {gradeReference,manualItemReference,batchItemReference,manualStockPreview
   assert.equal(stock.available,11);
   console.log("PASS manual inventory preview checks available vs inspection stock, exact quantities and reverse effects");
 }
-import {batchReferenceValues} from "../static/erp/desktop.js";
+import {batchReferenceValues,batchPriceOnly} from "../static/erp/desktop.js";
+{
+  const line={qty:"7",price:"",edited:true,reference:{price:1500,qty:3}};
+  assert.deepEqual(batchPriceOnly(line),{price:"1500"});
+  for(const change of [{qty:"0"},{price:"1900"},{reference:null},{reference:{price:0}},{reference:{price:200000000000}}])
+    assert.equal(batchPriceOnly({...line,...change}),null);
+  assert.equal(batchPriceOnly(line,"5"),null);
+  console.log("PASS price-only catalog choice preserves manual quantity and never overwrites price");
+}
 {
   const profile={code:"K",purchase_price:1500,quantity:3,grades:[{price:1000,qty:1},{price:2300,qty:5}]};
   const db={permissions:["erp_view"],parties:[{id:"P",trade_side:"purchase"},{id:"S",trade_side:"sale"}],
