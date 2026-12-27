@@ -1132,6 +1132,9 @@ class Inventory(unittest.TestCase):
         self.write("inspect", stock=self.stock, qty=2)
         second = draft("sale_return", 2, target=sale)
         self.write("post", entry=second)
+        quarantines = {str(row["id"]): row["quarantine_used"] for row in self.ledger_state()["entries"]}
+        self.assertIs(quarantines[first], True)
+        self.assertIs(quarantines[second], False)
         with self.assertRaisesRegex(erp.Invalid, "검수·폐기"):
             self.write("reverse", entry=first, date=today, reason="검수 후 취소")
         self.quantity(100, 30, 0, 68)

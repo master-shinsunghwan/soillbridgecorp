@@ -294,6 +294,13 @@ def link_existing(db, uid, data):
         WHERE id=ANY(%s)""", (uid,ids[0],line,ids[0],order,ids))
 
 
+RETURN_QUARANTINE_USED = """EXISTS (
+    SELECT 1 FROM erp.stock_move m JOIN erp.action withdrawal ON withdrawal.id=m.action_id
+    WHERE m.stock_id=e.manual_stock_id AND m.blocked_delta<0
+      AND withdrawal.operation IN ('inspect','dispose') AND withdrawal.created_at>=d.created_at
+)"""
+
+
 def manual_stock(db, entry, action=None, reverse=False):
     stock = entry["manual_stock_id"]
     if not stock:
@@ -323,12 +330,9 @@ def manual_stock(db, entry, action=None, reverse=False):
         raise Invalid("검수 대기 수량이 부족합니다. 반입 검수 내역을 확인하세요.")
     # Inspection and disposal are warehouse totals without a return-line ID.
     # Never borrow another receipt's quarantine balance when attribution is uncertain.
-    if blocked < 0 and db.execute("""
-            SELECT 1 FROM erp.stock_move m JOIN erp.action a ON a.id=m.action_id
-            JOIN erp.action posted ON posted.id=%s
-            WHERE m.stock_id=%s AND m.blocked_delta<0 AND a.operation IN ('inspect','dispose')
-              AND a.created_at>=posted.created_at LIMIT 1""",
-            (entry["decision_id"],stock)).fetchone():
+    if blocked < 0 and db.execute(f"""
+            SELECT 1 FROM erp.ledger_entry e JOIN erp.action d ON d.id=e.decision_id
+            WHERE e.id=%s AND {RETURN_QUARANTINE_USED}""", (entry["id"],)).fetchone():
         raise Invalid("반입 확정 이후 같은 창고·품목에 검수·폐기 내역이 있습니다. 해당 반입의 검수 대기 수량을 구분할 수 없어 취소할 수 없습니다.")
     if not blocked and delta < 0 and balance["available"] < qty:
         raise Invalid("판매가능 재고가 부족합니다. 홀딩·예약·검수 대기·안전재고를 확인하세요.")
@@ -2201,6 +2205,9 @@ def read(db):
                CASE WHEN e.kind IN ('sale','purchase') AND e.state='posted' AND e.reversal_id IS NULL
                     THEN (e.gross-coalesce(paid.amount,0))::bigint END AS remaining,
                a.actor AS author, d.actor AS reviewer, r.actor AS reversed_by,
+               CASE WHEN e.kind='sale_return' AND e.manual_stock_id IS NOT NULL
+                         AND e.state='posted' AND e.reversal_id IS NULL
+                    THEN {RETURN_QUARANTINE_USED} END AS quarantine_used,
                {PRIVATE_ITEM_SOURCE} AS private_item_source,
                a.operation='draft' AND coalesce(a.payload->'quickEntry'='true'::jsonb,false) AS quick_entry,
                a.payload->>'separateReason' AS separate_reason,

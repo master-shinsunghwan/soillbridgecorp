@@ -9713,6 +9713,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(!r.manual_stock_id||!canMove()||r.balju_line||r.balju_link||r.movement_id)return "";
     const stock=data.stock.find(s=>s.id===r.manual_stock_id);
     const preview=manualStockPreview(stock,r.kind,r.quantity,undo);
+    if(preview&&undo&&r.kind==="sale_return"&&r.quarantine_used&&Number(stock.blocked)>=r.quantity){
+      preview.warning=true;
+      preview.text="반입 취소 불가 · 확정 이후 같은 창고·품목의 검수·폐기 내역이 있습니다.\n"+
+        "현재 검수 대기 "+money(stock.blocked)+(stock.unit||"")+" 중 이 반입의 수량을 구분할 수 없습니다.";
+    }
     const original=r.kind.endsWith("_return")&&entries.get(r.target_id);
     const origin=original?.manual_stock_id&&returnWarehouseHint(original,
       data.stock.find(s=>s.id===original.manual_stock_id)?.warehouse,r.manual_stock_id);
@@ -11691,7 +11696,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(!hint)return;
           const row=group[i],stock=fresh.stock.find(s=>s.id===row.manual_stock_id);
           const previous=db.stock.find(s=>s.id===row.manual_stock_id);
-          const html=stockReview(row,op==="reverse",fresh);
+          const html=stockReview(rows.get(row.id),op==="reverse",fresh);
           if(!html||stock.warehouse!==previous.warehouse||stock.unit!==previous.unit)throw new Error();
           return html;
         });
