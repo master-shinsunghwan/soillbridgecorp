@@ -2262,6 +2262,16 @@ import {supplyAlternatives} from "../static/erp/ledger.js";
   console.log("PASS exact supply comparison alternatives respect both input limits");
 }
 import {compareDraftAmounts,slipDifferenceLabel,slipSaveKeys} from "../static/erp/ledger.js";
+{
+  const row={qty:"1",price:"100",tax:"10"},rows=[row,row];
+  assert.ok(compareDraftAmounts("221",rows).reviewLines);
+  assert.ok(compareDraftAmounts("220",rows,"19").reviewLines);
+  assert.ok(!compareDraftAmounts("220",rows,"20").reviewLines);
+  assert.ok(!compareDraftAmounts("221",[row]).reviewLines);
+  assert.ok(!compareDraftAmounts("221",[row,{...row,supplyReview:"101"}]).reviewLines);
+  assert.ok(!compareDraftAmounts("221",rows,"222").reviewLines);
+  console.log("PASS review the list for unattributed multi-line total or tax differences");
+}
 assert.match(slipSaveKeys(false,false),/Shift\+Enter 저장 버튼으로 이동.*Ctrl\+Enter 한 건 저장.*Alt\+Enter 연속 저장/);
 assert.match(slipSaveKeys(false,false),/Alt\+Enter 연속 저장.*Ctrl\+Alt\+Enter/);
 assert.match(slipSaveKeys(true,true),/전체 초안 저장.*Ctrl\+Alt\+Enter 연속 저장/);

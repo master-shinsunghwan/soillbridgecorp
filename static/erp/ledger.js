@@ -7569,7 +7569,8 @@ export function compareDraftAmounts(value,rows,taxValue=""){
     if(diff)referenceGap=(items.length===1?"원본 공급가 ":"품목별 원본 공급가 합계 ")+money(sum)+"원 · 원본 총액에서 세액을 뺀 "+
       money(expected)+"원보다 "+money(diff<0n?-diff:diff)+"원 "+(diff<0n?"부족":"초과");
   }
-  return {total,vat,supply,items,first,matched,target,entryField,referenceGap,state:problem?.state||(checked?"match":"idle")};
+  const reviewLines=rows.length>1&&first<0&&problem?.state==="mismatch";
+  return {total,vat,supply,items,first,matched,target,entryField,reviewLines,referenceGap,state:problem?.state||(checked?"match":"idle")};
 }
 
 function supplyTotalText(check){
@@ -7631,7 +7632,16 @@ function bindTotalCheck(form,batch,focusSlipField){
   entry.type="button";
   entry.dataset.reviewEntry="";
   entry.hidden=true;
-  panel.after(jump,entry);
+  const lines=document.createElement("button");
+  lines.type="button";
+  lines.dataset.reviewLines="";
+  lines.hidden=true;
+  lines.setAttribute("aria-controls","manualItemList");
+  lines.onclick=()=>{
+    if($("moneySubmit").disabled||lines.hidden)return;
+    form.querySelector('#manualItemList [aria-current="true"] button[data-line]:not([data-remove])')?.focus();
+  };
+  panel.after(jump,entry,lines);
   jump.onclick=entry.onclick=e=>{
     if($("moneySubmit").disabled)return;
     const bad=[f.qty,f.price,f.tax].find(input=>input.validity.badInput);
@@ -7657,7 +7667,7 @@ function bindTotalCheck(form,batch,focusSlipField){
     field.disabled=vatField.disabled=!f.party.value;
     if(field.value||vatField.value)cleared=false;
     const rows=batch?batch.dueRows():[{qty:f.qty.value,price:f.price.value,tax:f.tax.value,supplyReview:supply.value}];
-    const {total:result,vat,supply:net,items,first,matched,state,target,entryField,conflict,referenceGap}=compareDraftAmounts(field.value,rows,vatField.value);
+    const {total:result,vat,supply:net,items,first,matched,state,target,entryField,reviewLines,conflict,referenceGap}=compareDraftAmounts(field.value,rows,vatField.value);
     // Only a single item can be compared to the entire voucher's net amount.
     const netHint=items.length===1&&items[0].state==="idle"&&net?.difference&&!supply.disabled&&f.sku.value?
       supplyAlternatives({state:"mismatch",expected:net.expected},rows[0]):"";
@@ -7682,6 +7692,8 @@ function bindTotalCheck(form,batch,focusSlipField){
       (result.state==="match"?"일치":vat.state==="match"?"세액 일치":"품목 "+matched+"건 일치"):
       state==="mismatch"?slipDifferenceLabel(result,vat):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택";
     jump.hidden=!target;
+    lines.hidden=!reviewLines;
+    if(reviewLines)lines.textContent="품목 "+items.length+"건 목록에서 "+(target==="vat"?"세액":"합계")+" 다시 보기";
     entry.hidden=!entryField||f[entryField].disabled||f[entryField].readOnly;
     if(!entry.hidden)entry.textContent=(first>=0?(first+1)+"번째 품목 ":"입력 ")+(entryField==="tax"?"세액":"단가")+" 다시 보기";
     if(!target)return true;
