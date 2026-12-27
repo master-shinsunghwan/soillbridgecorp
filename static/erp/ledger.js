@@ -12168,6 +12168,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
         ${impact?`<div class="totalCheck"><strong>${impact.total}</strong><small>${esc(impact.detail)}</small></div>`:
           `<p>${r.receipt_group?"선택한 전표 배정액":"합계"} ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`}`;
+      if((op==="post"||op==="discard")&&r.manual_group&&!r.voucher_ref&&!r.settlement_group&&!r.receipt_group&&
+          !r.balju_line&&!r.balju_link&&!r.movement_id&&manualRows(r).length>1){
+        html+='<p class="priceNote" data-single-manual>선택한 전표만 '+(op==="post"?"확정":"폐기")+
+          '합니다. 함께 입력한 다른 전표는 그대로 유지됩니다.</p>';
+      }
       if(r.book_id&&!r.receipt_group&&!r.settlement_group){
         const preview=cashBookPreview(db.finance.books.find(b=>b.id===r.book_id),r.kind,r.gross,op);
         if(preview)html+='<p class="priceNote" data-cash-preview>'+esc(preview)+'</p>';
