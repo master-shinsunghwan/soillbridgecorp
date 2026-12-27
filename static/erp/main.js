@@ -240,6 +240,11 @@ function table(headers, rows, withSelection=false, order=null) {
 }
 const keyOf = r => r.id || r.action_id;
 const item = r => stockById.get(r.stock_id || r.id);
+function transferDestination(row){
+  if(row?.operation!=="transfer")return;
+  const source=item(row),target=stockById.get(row.transfer_target);
+  if(source&&target&&source.code===target.code&&source.id!==target.id)return target;
+}
 const nameOf = r => item(r)?.name || r.name;
 const stockView = () => ["stock","products"].includes(active);
 function displayFields(){
@@ -467,7 +472,9 @@ function detail(r) {
   } else {
     desc=info(`${operations[r.operation]}　·　담당자 #${r.actor}　·　${r.note||"별도 메모 없음"}`);
     if(["loss","dispose"].includes(r.operation))desc+=info(`${r.blocked_delta?"검수 대기":"판매가능"} 차감　·　실재고 ${fmt(r.delta)}${s.unit}　·　검수 ${fmt(r.blocked_delta)}${s.unit}`);
-    actions=button("품목 재고",'data-jump="stock"');
+    const destination=transferDestination(r);
+    actions=button(destination?"기존창고 재고":"품목 재고",'data-jump="stock"');
+    if(destination)actions+=button("이동창고 재고",'data-jump="transferTarget"');
     if(r.entry_id&&db.finance)actions+=button("원전표 보기",`data-bill="${r.entry_id}"`);
   }
   const summary = s ? `<div class="summary"><strong>${active==="products"?escapeHTML(s.code)+" · ":""}${escapeHTML(s.name)} · ${escapeHTML(s.warehouse)}</strong>
@@ -912,7 +919,7 @@ function draw(){
   $("list").scrollTop=v.scroll;
   $("detail").hidden=!selected;
   $("detail").innerHTML=selected?detail(selected):"";
-  const exactWarehouse=(active==="stock"||active==="holds")&&v.exactStock;
+  const exactWarehouse=["stock","holds","moves"].includes(active)&&v.exactStock;
   $("clock").textContent=`한국 시간 ${kst(db.asOf).replace("T"," ")} 기준　·　${records.length}건`+
     (exactWarehouse?" · 선택 품목·창고만 조회 · 초기화로 전체 보기":"")+
     (active==="moves"?"　·　최근 500건 범위":matchedCount>records.length?" 표시 / 전체 "+matchedCount+"건":"");
@@ -2389,17 +2396,15 @@ document.addEventListener("click",e=>{
     const s=item(selected);
     go("moves",s.code);
     view().exactStock=s.id;view().warehouse=s.warehouse;draw();
-  }else if((d.jump==="holds"&&active==="stock")||(d.jump==="stock"&&active==="holds")){
-    const s=item(selected);
+  }else if((d.jump==="holds"&&active==="stock")||(d.jump==="stock"&&["holds","moves"].includes(active))||
+      (d.jump==="transferTarget"&&active==="moves")){
+    const s=d.jump==="transferTarget"?transferDestination(selected):item(selected);
     if(!s)return;
-    const target=d.jump==="stock"?s.id:db.holds.find(h=>h.stock_id===s.id&&["pending","approved"].includes(h.status))?.id;
-    go(d.jump,s.code);
+    const tab=d.jump==="holds"?"holds":"stock";
+    const target=tab==="stock"?s.id:db.holds.find(h=>h.stock_id===s.id&&["pending","approved"].includes(h.status))?.id;
+    go(tab,s.code);
     Object.assign(view(),{exactStock:s.id,warehouse:s.warehouse,id:target});
     drawFilteredList();
-  }else if(d.jump==="stock"&&active==="moves"){
-    const s=item(selected);
-    go("stock",s.code);
-    view().warehouse=s.warehouse;view().id=s.id;draw();
   }else if(d.jump&&active==="parties"){
     const party=selected;
     go(d.jump,party.name);view().moveParty=party.id;draw();
