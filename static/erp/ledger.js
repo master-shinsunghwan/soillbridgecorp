@@ -4888,7 +4888,9 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     search.focus();
   }
   scope.onchange=updateScope;
-  if(choose)search.title="↑ 마지막 항목 · ↓ 첫 항목 · 목록에서 Home / End 이동 · Enter 선택";
+  search.setAttribute("aria-keyshortcuts","F12 / ArrowDown ArrowUp");
+  search.title="↑ 마지막 항목 · ↓ 첫 항목 · 목록에서 Home / End, PageUp / PageDown 이동 · F12 또는 / 검색어로 복귀"+
+    (choose?" · Enter 선택":"");
   const status=library.querySelector("[role=status]"),edit=modal.querySelector("form");
   const f=edit.elements,error=edit.querySelector("[role=alert]");
   let current,request,busy=false;
@@ -5000,7 +5002,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     if(e.isComposing||e.keyCode===229)return;
     const targets=list.querySelectorAll("div>button:first-child:not(:disabled)");
     if(choose&&e.key==="Escape"&&plainEntryKey(e)){e.preventDefault();modal.close();return;}
-    if(choose&&e.key==="ArrowUp"&&plainEntryKey(e,true)){
+    if(e.key==="ArrowUp"&&plainEntryKey(e,true)){
       e.preventDefault();
       targets[targets.length-1]?.focus();
       return;
@@ -5015,13 +5017,23 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     }
   };
   list.onkeydown=e=>{
-    if(choose&&e.key==="Enter"&&!plainEntryKey(e)){e.preventDefault();return;}
-    if(!choose||!plainEntryKey(e,true)||!["ArrowUp","ArrowDown","Home","End"].includes(e.key))return;
+    if(e.key==="Enter"&&!plainEntryKey(e)){e.preventDefault();return;}
+    if(!plainEntryKey(e,true))return;
+    if(e.key==="F12"||e.key==="/"){
+      e.preventDefault();
+      e.stopPropagation();
+      if(!e.repeat){search.focus();search.select();}
+      return;
+    }
+    if(!["ArrowUp","ArrowDown","Home","End","PageUp","PageDown"].includes(e.key))return;
     const targets=Array.from(list.querySelectorAll("div>button:first-child:not(:disabled)"));
     const index=targets.indexOf(e.target);
     if(index<0)return;
     e.preventDefault();
-    if(e.key==="Home")targets[0].focus();
+    if(e.key==="PageUp"||e.key==="PageDown"){
+      const step=Math.max(1,Math.floor(list.clientHeight/Math.max(1,e.target.parentElement.offsetHeight)));
+      targets[Math.max(0,Math.min(targets.length-1,index+(e.key==="PageUp"?-step:step)))].focus();
+    }else if(e.key==="Home")targets[0].focus();
     else if(e.key==="End")targets[targets.length-1].focus();
     else if(index===0&&e.key==="ArrowUp")search.focus();
     else targets[index+(e.key==="ArrowUp"?-1:1)]?.focus();
