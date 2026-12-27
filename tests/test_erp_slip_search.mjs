@@ -3730,6 +3730,13 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   {
     const form={...ret,returnMode:{disabled:true},qty:{value:"2",validity:{valid:false}}};
+    const dated={...form,date:{validity:{valid:false}}};
+    assert.ok(needsSlipDateReview("memo",dated,true));
+    assert.ok(!needsSlipDateReview("memo",dated,false));
+    assert.equal(directSlipStep(key,"memo",form),"qty");
+    const invalidTax={...form,qty:{value:"1"},price:{readOnly:true,validity:{valid:false}},tax:{validity:{valid:false}}};
+    assert.equal(directSlipStep(key,"memo",invalidTax),"tax");
+    assert.equal(directSlipStep({...key,isComposing:true},"memo",invalidTax),undefined);
     for(const step of [directSlipStep,quickSlipStep])assert.equal(step(key,"tax",form),"qty");
     assert.equal(slipArrow({key:"ArrowRight",target:form.tax},form,{quick:true}),"qty");
     form.qty={value:"1"};

@@ -859,7 +859,7 @@ export function needsSlipDateReview(name,fields,direct=false){
   const date=fields.date;
   if(!date||date.disabled||date.readOnly||date.hidden)return false;
   // A mouse or touch can jump straight to amounts, bypassing the book step.
-  const amountStep=["qty","price","tax"].includes(name)||(direct&&name==="memo"&&!fields.returnMode);
+  const amountStep=["qty","price","tax"].includes(name)||(direct&&name==="memo");
   // Enter can start from a selected item or charge after a pointer jump.
   if(name==="sku"||name==="costType"){
     const field=fields[name];
@@ -1995,7 +1995,8 @@ export function directSlipStep(e,name,fields){
   if(name==="tax"&&fields.returnMode&&quickAmountStep(fields,name)==="qty")return "qty";
   // A touch or mouse can skip required amounts on the full trade slip.
   const amountIndex=["qty","price","tax","memo"].indexOf(name);
-  if(amountIndex>0&&trades.includes(fields.kind?.value)){
+  const returnMemo=name==="memo"&&fields.returnMode;
+  if(amountIndex>0&&(trades.includes(fields.kind?.value)||returnMemo)){
     for(const key of ["qty","price","tax"].slice(0,amountIndex)){
       const field=fields[key];
       if(field&&!field.disabled&&!field.readOnly&&!field.hidden&&field.validity?.valid===false)return key;
