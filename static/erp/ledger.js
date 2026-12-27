@@ -9766,11 +9766,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       drafts:view.drafts,itemView:view.itemView,filters:{...view.filters},
       scroll:$("finList").scrollTop,id:row?.id,factor:row?.factor};
   }
+  function filteredLedgerSnapshot(){
+    return view.scope||view.query||view.from||view.to||view.drafts||
+      Object.values(view.filters||{}).some(Boolean)?ledgerSnapshot(selected):null;
+  }
   function focusEntry(id,factor=1,{fromSearch=false}={}){
     const r=entries.get(id);
     if(!r)return;
-    const previous=fromSearch&&(view.scope||view.query||view.from||view.to||view.drafts||
-      Object.values(view.filters||{}).some(Boolean))?ledgerSnapshot(selected):null;
+    const previous=fromSearch?filteredLedgerSnapshot():null;
     const drafts=r.state==="draft";
     Object.assign(view,{id,drafts,factor:drafts?undefined:factor,scope:(isCash()?r.book_id:r.party_id)||"",query:"",from:"",to:"",scroll:0,filters:{}});
     start(db,mode,view);
@@ -13495,6 +13498,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const nextFocus=nextDraftFocus(data,repeat,shortcutContinue,continuedAuto);
     const savedView=view;
     const savedSelection=decisionSelection(data,view.id);
+    const previousLedger=data.op==="draft"&&!view.journalEntry&&area.getClientRects().length?
+      filteredLedgerSnapshot():null;
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
     let followEntry=null,failedLine=null;
@@ -13518,6 +13523,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(isDraft)view.scope=isCash()?data.book:data.party;
       if(isDraft)view.lastManual=rememberDay?{id:data.request,savedOn:kstDate()}:null;
       const refreshed=await refresh(next);
+      if(previousLedger&&refreshed&&view===savedView&&area.getClientRects().length&&
+          selected?.id===data.request&&selected.state==="draft")offerLedgerReturn(previousLedger);
       if(refreshed&&view===savedView&&savedView.journalEntry&&isDraft){
         delete savedView.journalEntry;
         delete savedView.journalDay;
