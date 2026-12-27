@@ -20,6 +20,10 @@ const kinds = {
   sale_return:"반입 (매출 반품)", purchase_return:"반출 (매입 반품)", income:"기타 입금", expense:"기타 출금"
 };
 const trades = ["sale","purchase"];
+function usablePriceDay(date){
+  return !!date.value&&!date.validity.badInput&&!date.validity.rangeUnderflow&&!date.validity.rangeOverflow;
+}
+
 function samePriceScope(e,r,allBooks=false){
   return e.state==="posted"&&!e.reversal_id&&e.kind===r.kind&&e.sku_id===r.sku_id&&
     (allBooks?!!e.party_id:e.party_id===r.party_id)&&e.trade_date<=r.trade_date;
@@ -12707,9 +12711,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         info.hidden=!values.get("sku");
         const scope={sku_id:values.get("sku"),kind:values.get("kind"),
           party_id:values.get("party"),trade_date:values.get("date")};
-        const basis=previousPrice(scope);
+        const invalidDay=!source&&!shipment&&!usablePriceDay(form.elements.date);
+        const basis=invalidDay?null:previousPrice(scope);
         info.className="priceNote";
-        info.textContent=values.get("party")?(basis?"이전 확정 거래　":"")+priceInfo(basis,Number(number("price"))):"거래처를 선택하세요.";
+        info.textContent=!scope.party_id?"거래처를 선택하세요.":
+          invalidDay?"거래일을 확인한 뒤 이전 단가를 조회하세요.":
+          (source||shipment?"":scope.trade_date+" 기준 · ")+(basis?"이전 확정 거래　":"")+priceInfo(basis,Number(number("price")));
         const progress=priceReturnNote(basis,returned.get(basis?.id));
         if(progress){
           const note=document.createElement("div");
@@ -12844,7 +12851,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           };
           info.append(use);
         }
-        if(!source&&!shipment&&!form.elements.qty.readOnly&&(basis||hasComparablePrice(scope))){
+        if(!source&&!shipment&&!invalidDay&&!form.elements.qty.readOnly&&(basis||hasComparablePrice(scope))){
           const recent=document.createElement("button");
           recent.type="button";
           recent.textContent=basis?"최근 수량·단가":"다른 거래처 단가 · 조회 전용";
@@ -12978,7 +12985,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
         const chosen=terms.current?.recentId&&entries.get(terms.current.recentId);
         if(chosen){
-          const valid=()=>samePriceScope(chosen,{kind:f.kind.value,party_id:f.party.value,
+          const valid=()=>usablePriceDay(f.date)&&samePriceScope(chosen,{kind:f.kind.value,party_id:f.party.value,
             sku_id:f.sku.value,trade_date:f.date.value});
           const note=document.createElement("small");
           note.style.display="block";
