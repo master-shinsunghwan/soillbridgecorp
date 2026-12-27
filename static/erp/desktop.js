@@ -1808,22 +1808,23 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     draw(true);
     out.querySelector("[data-hit]")?.focus();
   };
-  function redrawList(){
+  function redrawList(directionChanged=false){
     const entry=retainedEntry;
     const left=out.scrollLeft;
     draw();
     const index=shown.indexOf(entry);
     if(index>=0)highlight(out.querySelector(`[data-hit="${index}"]`));
-    else if(entry&&shown.length){
+    else if(entry&&(shown.length||directionChanged)){
       highlight(null);
       retainedEntry=entry;
-      summary.append(" · 선택한 전표가 표시 범위를 벗어났습니다. 자료 수를 늘리거나 다시 선택하세요.");
+      summary.append(directionChanged?" · 선택한 전표가 현재 입출구분에 없습니다. 입출구분을 바꾸거나 다른 전표를 선택하세요.":
+        " · 선택한 전표가 표시 범위를 벗어났습니다. 자료 수를 늘리거나 다시 선택하세요.");
     }
     out.scrollLeft=left;
   }
   form.oninput=e=>{
     if([fields.order,fields.count,fields.remember,fields.scope].includes(e.target))return;
-    const entry=e.target===fields.limit?retainedEntry:null;
+    const entry=e.target===fields.limit||e.target===fields.direction&&(mode==="item"||historyFilters)?retainedEntry:null;
     clearResults();
     retainedEntry=entry;
     summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";
@@ -1834,7 +1835,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(field===fields.limit&&validLimit())field.value=String(field.valueAsNumber);
     if(field===fields.order)saveHistoryOrder();
     if((mode==="item"||historyFilters)&&[fields.count,fields.limit,fields.direction,fields.remember].includes(field))saveItemOptions();
-    if(field===fields.direction||field===fields.partyScope||field===fields.includeReturns||field===fields.historyUnit)draw();
+    if(field===fields.direction&&(mode==="item"||historyFilters))redrawList(true);
+    else if(field===fields.direction||field===fields.partyScope||field===fields.includeReturns||field===fields.historyUnit)draw();
     else if([fields.order,fields.count,fields.limit,fields.remember,fields.scope].includes(field))redrawList();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
   };
