@@ -8046,7 +8046,7 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromReturn
   slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn,voucherParty,side},product);
 }
 
-function previewManualLines(items,heading,caption,conflict,edit){
+function previewManualLines(items,heading,caption,conflict,date,edit){
   const modal=document.createElement("dialog");
   modal.id="manualPreview";
   modal.className="ledgerPicker";
@@ -8067,8 +8067,10 @@ function previewManualLines(items,heading,caption,conflict,edit){
       ${warning?"<br>"+esc(warning):""}</span>
       <strong>${issue?"입력 중":money(amount+vat)+"원"}</strong></button>`;
   }).join("");
+  const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
   modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
     <p>내부 검토용 · 미저장 · 발행 및 전송 없음</p>
+    ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
     <div class="pickerList">${rows}</div>
     <p>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · 공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong></p>
     ${conflict?"<p>"+esc(conflict.message)+"</p>":""}
@@ -8077,6 +8079,7 @@ function previewManualLines(items,heading,caption,conflict,edit){
     const button=e.target.closest("button");
     if(!button)return;
     modal.close();
+    if(button.hasAttribute("data-review-date"))date.focus();
     if(button.hasAttribute("data-edit"))edit(Number(button.dataset.edit));
   };
   modal.onclose=()=>modal.remove();
@@ -8434,7 +8437,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     }
     const heading=f.kind.value==="sale"?"매출 거래명세 미리보기":"매입 내역 미리보기";
     const caption=[f.date.value,f.party.selectedOptions[0]?.text,f.reference.value,single.checked?"한 전표":"품목별 분리"].filter(Boolean).join(" · ");
-    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),index=>{
+    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),f.date,index=>{
       if(!preview.isConnected||save.disabled)return;
       const row=lines[index];
       const issue=manualLineIssue(row);
