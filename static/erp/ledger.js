@@ -9708,15 +9708,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const plus=["purchase","sale_return"].includes(r.kind)!==undo;
     return warehouse+" · "+(plus?"+":"−")+money(r.quantity)+unit+(r.kind==="sale_return"?" (검수 대기)":"");
   }
-  function stockReview(r,undo){
+  function stockReview(r,undo,data=db){
     if(!r.manual_stock_id||!canMove()||r.balju_line||r.balju_link||r.movement_id)return "";
-    const stock=db.stock.find(s=>s.id===r.manual_stock_id);
+    const stock=data.stock.find(s=>s.id===r.manual_stock_id);
     const preview=manualStockPreview(stock,r.kind,r.quantity,undo);
     const original=r.kind.endsWith("_return")&&entries.get(r.target_id);
     const origin=original?.manual_stock_id&&returnWarehouseHint(original,
-      db.stock.find(s=>s.id===original.manual_stock_id)?.warehouse,r.manual_stock_id);
+      data.stock.find(s=>s.id===original.manual_stock_id)?.warehouse,r.manual_stock_id);
     return preview?'<small class="stockPreview"'+(preview.warning?' data-shortage':'')+'>'+
-      esc((origin?origin+"\n":"")+preview.text+manualHoldHint(stock,r.kind,r.party_id,db.holds))+'</small>':"";
+      esc((origin?origin+"\n":"")+preview.text+manualHoldHint(stock,r.kind,r.party_id,data.holds))+'</small>':"";
   }
   const balju=baljuUI(()=>db,source=>open("add",null,source),api,refresh,batch=>{
     Object.assign(view,{drafts:true,id:null,scope:"",query:batch.slice(0,12),from:"",to:"",scroll:0,filters:{}});
@@ -11635,6 +11635,81 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     dialog.showModal();
     $("moneyClose").focus();
   }
+  function bindManualStockReview(review,group,op){
+    const sections=[...review.querySelectorAll(":scope > section")];
+    const hints=sections.map(section=>section.querySelector(".stockPreview"));
+    if(!hints.some(Boolean)||op==="discard")return;
+    const reload=document.createElement("button"),status=document.createElement("small");
+    const warnings=document.createElement("p");
+    reload.type="button";
+    reload.dataset.refreshManualStock="";
+    reload.textContent="재고 다시 조회";
+    status.setAttribute("role","status");
+    warnings.className="baljuWarning";
+    review.before(reload,status,warnings);
+    function updateWarnings(){
+      warnings.replaceChildren();
+      hints.forEach((hint,i)=>{
+        if(!hint?.hasAttribute("data-shortage"))return;
+        if(!warnings.childElementCount)warnings.textContent="재고 확인이 필요한 품목 ";
+        const jump=document.createElement("button");
+        jump.type="button";
+        jump.textContent=(i+1)+"번";
+        jump.dataset.stockReviewLine=String(i);
+        hint.tabIndex=-1;
+        jump.onclick=()=>hint.focus();
+        warnings.append(jump," ");
+      });
+      warnings.hidden=!warnings.childElementCount;
+    }
+    updateWarnings();
+    reload.onclick=async()=>{
+      if(writing||reload.disabled||$("moneyReload"))return;
+      const submit=$("moneySubmit"),paused=!submit.disabled;
+      reload.disabled=submit.disabled=true;
+      status.textContent="재고 조회 중…";
+      try{
+        const fresh=await api();
+        if(!dialog.open||!form.contains(review))return;
+        if(fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write","erp_view","erp_manage"]
+          .every(p=>fresh.permissions.includes(p)))throw new Error();
+        const rows=new Map(fresh.finance.entries.filter(e=>e.manual_group===group[0].manual_group).map(e=>[e.id,e]));
+        const fields=["state","kind","party_id","manual_stock_id","sku_id","quantity","price","tax","gross","balju_line","movement_id"];
+        if(rows.size!==group.length||group.some(row=>{
+          const now=rows.get(row.id);
+          return !now||now.reversal_id||now.balju_link||fields.some(k=>now[k]!==row[k]);
+        })){
+          const message="전표가 변경되었습니다. 장부에서 다시 조회하세요.";
+          status.textContent=message;
+          showChangedDecision({changedEntry:selected.id,message});
+          return;
+        }
+        // Validate every preview before replacing any of them. Keep price checks and reversal fields intact.
+        const updates=hints.map((hint,i)=>{
+          if(!hint)return;
+          const row=group[i],stock=fresh.stock.find(s=>s.id===row.manual_stock_id);
+          const previous=db.stock.find(s=>s.id===row.manual_stock_id);
+          const html=stockReview(row,op==="reverse",fresh);
+          if(!html||stock.warehouse!==previous.warehouse||stock.unit!==previous.unit)throw new Error();
+          return html;
+        });
+        updates.forEach((html,i)=>{
+          if(!html)return;
+          hints[i].outerHTML=html;
+          hints[i]=sections[i].querySelector(".stockPreview");
+        });
+        updateWarnings();
+        status.textContent="재고 조회 완료 · 처리 시 다시 확인합니다.";
+      }catch{
+        status.textContent="재고 조회 실패 · 이전 조회 수량입니다.";
+      }finally{
+        if(dialog.open&&form.contains(review)&&!$("moneyReload")){
+          reload.disabled=false;
+          if(paused)submit.disabled=false;
+        }
+      }
+    };
+  }
   function openManualDecision(op){
     const group=manualRows(selected);
     if(!canWrite()||dialog.open||writing||!wholeGroup(group,op==="reverse"?"posted":"draft"))return;
@@ -11675,21 +11750,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         "품목별로 지정한 재고를 반영합니다. 확정 후에는 취소 전표로만 정정할 수 있습니다.":
         "취소일에 모든 전표의 금액과 재고 변동을 되돌립니다."} 한 건이라도 처리할 수 없으면 전체를 중단합니다.</p>`;
     const review=$("moneyFields").querySelector(".manualReview");
-    const warnings=document.createElement("p");
-    warnings.className="baljuWarning";
-    for(const [i,section] of [...review.querySelectorAll(":scope > section")].entries()){
-      const hint=section.querySelector(".stockPreview[data-shortage]");
-      if(!hint)continue;
-      if(!warnings.childElementCount)warnings.textContent="재고 확인이 필요한 품목 ";
-      const jump=document.createElement("button");
-      jump.type="button";
-      jump.textContent=(i+1)+"번";
-      jump.dataset.stockReviewLine=String(i);
-      hint.tabIndex=-1;
-      jump.onclick=()=>hint.focus();
-      warnings.append(jump," ");
-    }
-    if(warnings.childElementCount)review.before(warnings);
+    bindManualStockReview(review,group,op);
     bindDraftControls(false);
     form.oninput=bindPeriodCheck(head);
     form.oninput?.();
