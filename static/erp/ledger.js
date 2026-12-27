@@ -8036,7 +8036,7 @@ function previewManualLines(items,heading,caption,conflict,edit){
   modal.setAttribute("aria-label",heading);
   modal.style.overflowWrap="anywhere";
   let supply=0n,tax=0n,complete=0;
-  const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning},i)=>{
+  const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,recent},i)=>{
     const issue=manualLineIssue(line);
     if(!issue){supply+=amount;tax+=vat;complete++;}
     const detail=issue?issue.message:
@@ -8044,6 +8044,7 @@ function previewManualLines(items,heading,caption,conflict,edit){
     return `<button type="button" data-edit="${i}"><span><strong>${i+1}. ${esc(name||"품목 미선택")}</strong> ${esc(code)}
       ${line.memo.trim()?"<br>적요 · "+esc(line.memo.trim()):""}
       <br>${esc(detail)}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
+      ${recent?`<br><small data-line-recent>${esc(recent)}</small>`:""}
       ${stockWarning?'<br><strong class="lineConflict">'+esc(stockWarning)+'</strong>':""}
       ${warning?"<br>"+esc(warning):""}</span>
       <strong>${issue?"입력 중":money(amount+vat)+"원"}</strong></button>`;
@@ -8395,6 +8396,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const items=manualOrderRows(lines,catalog,taxFreeItems);
     for(const item of items){
       const row=item.line,match=linkedMatch(row);
+      item.recent=recentFor(row);
       if(f.manualStock&&row.sku){
         const stock=stockById.get(row.manualStock);
         if(row.manualStock){

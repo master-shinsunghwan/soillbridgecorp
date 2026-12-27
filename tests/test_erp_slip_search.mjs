@@ -3525,6 +3525,12 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   assert.equal(show(qtyOnly,{...src,sku_id:"B"}),"");
   assert.equal(show(checkAppliedTerms(qtyOnly,{...editedPrice,qty:"5"}).keep),"");
   assert.equal(checkAppliedTerms(qtyOnly,{...editedPrice,sku:"B"}).resetQty,true);
+  const split={...qtyOnly,price:"888",recentId:"quote",recentPair:false};
+  const sources=new Map([["older",src],["quote",{...src,quantity:7,price:888,trade_date:"2026-11-28",reference:"R-7"}]]);
+  const label=recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-1","2026-11-30");
+  assert.match(label,/선택 수량 3.*Q-3.*거래일 확인.*선택 단가.*단가만.*R-7/);
+  assert.equal(label.split("거래일 확인").length,2);
+  assert.equal(recentLineSource({...editedPrice,appliedTerms:split},sources,"purchase","S-1","2026-11-30"),"");
   console.log("PASS recent quantity retains its own source after a manual price edit");
   assert.equal(checkAppliedTerms(recent,{...input,sku:"OTHER"}).keep,null);
   console.log("PASS explicit recent price and paired tax eligibility track independent amount edits");
