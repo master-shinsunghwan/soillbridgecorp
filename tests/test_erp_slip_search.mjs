@@ -516,9 +516,14 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
     }
   }
 }
-import {allocationDecisionText,allocationScopeText} from "../static/erp/ledger.js";
+import {allocationDecisionText,allocationScopeText,allocationBreakdown} from "../static/erp/ledger.js";
 {
   const group=[{id:"a",gross:2200},{id:"b",gross:3300}];
+  const parts=group.map(e=>({...e,target:e.id.toUpperCase()}));
+  assert.equal(allocationBreakdown(parts,{id:"b",factor:-1}),"-5,500원 · A -2,200원 · 선택 B -3,300원");
+  assert.equal(allocationBreakdown(parts,{id:"a",factor:1,reversal_id:"rev"}),"5,500원 · 선택 A 2,200원 · B 3,300원");
+  assert.equal(allocationBreakdown(parts.slice(0,1),{id:"a"}),"2,200원 · A 2,200원");
+  console.log("PASS settlement breakdown retains selected allocation and reversal sign");
   assert.equal(allocationDecisionText(group,"b"),"선택 2번 3,300원 · 나머지 1건 2,200원 · 전체 처리 금액 5,500원");
   assert.equal(allocationDecisionText(group,"c"),"");
   assert.equal(allocationScopeText([]),"");

@@ -1010,6 +1010,12 @@ export function allocationScopeText(outside){
     "원)도 전체 처리 금액에 포함됩니다.";
 }
 
+export function allocationBreakdown(group,row){
+  const amount=value=>money(BigInt(sign(row))*BigInt(value))+"원";
+  return [amount(settlementTotal(group)),...group.map(e=>
+    (group.length>1&&e.id===row.id?"선택 ":"")+e.target+" "+amount(e.gross))].join(" · ");
+}
+
 export function allocationDecisionText(group,id){
   const index=group.findIndex(e=>e.id===id);
   if(index<0||group.length<2)return "";
@@ -10348,8 +10354,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const settlement=settlementRows(r);
     if(settlement.length){
-      lines.unshift(["전표 전체 "+settlementName(r),money(settlementTotal(settlement))+"원 · "+
-        settlement.map(e=>e.target+" "+money(e.gross)+"원").join(" · ")]);
+      lines.unshift(["전표 전체 "+settlementName(r)+(r.factor===-1?" 취소":""),allocationBreakdown(settlement,r)]);
     }
     if(voucher){
       lines.unshift(["선택 품목",[r.voucher_line+"번",product?.code,money(r.gross)+"원"].filter(Boolean).join(" · ")]);
