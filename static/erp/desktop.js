@@ -1958,8 +1958,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   }
   form.onsubmit=e=>{
     e.preventDefault();
+    const selectedHistoryEntry=productHistory&&out.querySelector("[data-hit][aria-selected=true]")?retainedEntry:null;
     draw(true);
-    out.querySelector("[data-hit]")?.focus();
+    const rowIndex=selectedHistoryEntry?shown.indexOf(selectedHistoryEntry):-1;
+    out.querySelector(`[data-hit="${Math.max(0,rowIndex)}"]`)?.focus();
   };
   function redrawList(directionChanged=false){
     const entry=retainedEntry;
