@@ -398,7 +398,7 @@ import {linkedTradeRows} from "../static/erp/ledger.js";
   assert.deepEqual(linkedTradeRows(receipt,rows),[]);
   console.log("PASS linked payments, reversals, return credits and refunds stay on the correct trade");
 }
-import {plannedTrade,selectedReturn,tradeTarget,returnSource} from "../static/erp/desktop.js";
+import {plannedTrade,selectedReturn,tradeTarget,returnSource,returnReferenceLookup} from "../static/erp/desktop.js";
 {
   const parent={id:"r",party_id:"P",kind:"sale_return",return_mode:"carry",state:"posted",reference:"RET"};
   const resolve=(kind,changes={},factor=1)=>returnSource({kind,credit_source_id:"r",target_id:"s",party_id:"P"},
@@ -1762,6 +1762,23 @@ import {historyLineContext} from "../static/erp/ledger.js";
   console.log("PASS history order context matches the same entry, date, reference and serial");
 }
 import {ledgerReferenceIndex,ledgerLineLookup} from "../static/erp/ledger.js";
+{
+  const parent={id:"r",reference:"RT  02",kind:"sale_return",party_id:"P",state:"posted",return_mode:"carry"};
+  const entry={kind:"sale_credit",credit_source_id:"r",party_id:"P",target_id:"t",target:"T",balju_line:"L1"};
+  const query='원반품번호："RT  02" 원전표행번호:T 주문행:L1';
+  const check=(q,changes={},factor=1)=>{
+    const get=returnReferenceLookup(new Map([["r",{...parent,...changes}]]),[{id:"r",factor}]);
+    return ledgerLineLookup(q,[],get)({entry,search:[q]});
+  };
+  assert.ok(check(query));
+  assert.ok(check(query,{reversal_id:"rev"}));
+  for(const changes of [{party_id:"other"},{kind:"purchase_return"},{state:"draft"},{return_mode:"refund"}])
+    assert.ok(!check(query,changes));
+  for(const bad of ['원반품번호:"RT 02"','원반품번호:"rt  02"','원반품번호:T','원반품번호:""',query+" 주문행:L2"])
+    assert.ok(!check(bad));
+  assert.ok(!check(query,{},-1));
+  console.log("PASS refund source references stay distinct from the credit target and order line");
+}
 {
   const entry={target_id:"parent",target:"QA  S-02",reference:"RET-01",balju_line:"L1"};
   const match=(q,patch={})=>ledgerLineLookup(q)({entry:{...entry,...patch},search:[q]});

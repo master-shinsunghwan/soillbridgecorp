@@ -2,7 +2,7 @@ import {reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceInd
 export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,allocationLabel} from "./desktop.js";
+import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
@@ -7578,7 +7578,7 @@ export function paymentSelectionReview(plan,methodId,bookId,editing=false){
   return method+" · "+book;
 }
 
-export function partyLedgerLookup(query,parties,moves=new Map(),books){
+export function partyLedgerLookup(query,parties,moves=new Map(),books,returnReference){
   const terms=[],checks=[];
   let sides;
   const movement=movementLineLookup(query);
@@ -7608,7 +7608,7 @@ export function partyLedgerLookup(query,parties,moves=new Map(),books){
         e.remaining!=null&&(value==="있음"?e.remaining>0:String(e.remaining)===amount));
     }
   }
-  const match=ledgerLineLookup(terms.join(" "),books);
+  const match=ledgerLineLookup(terms.join(" "),books,returnReference);
   return row=>checks.every(check=>check(row.entry))&&movement.match(journalMovementLine(row.entry,moves))&&match(row);
 }
 
@@ -9905,11 +9905,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const text=settlementBalancePreview(row,entries.get(id),op,plans.get(id),pendingByTarget.get(id));
     return `<div class="priceNote" data-allocation-balance>${esc(text||"원전표 잔액 확인 필요")}</div>`;
   }
-  let movementById;
+  let movementById,returnReference;
   function prepareLedger(data,key,state){
     db=data;mode=key;view=state;
     movementById=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
     entries=new Map(db.finance.entries.map(e=>[e.id,e]));
+    returnReference=returnReferenceLookup(entries,db.finance.activity);
     creditBalances=new Map();
     plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
     pendingByTarget=draftAllocations(entries.values());
@@ -10041,6 +10042,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};refreshSelection();};
     $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
     $("finSearch").title+=' · 원전표행번호:"QA 123-02"로 해당 행에 연결된 수금·지급·반품·차감 검색';
+    $("finSearch").title+=' · 원반품번호:RET-01로 환불·차감 검색';
     $("finSearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
     $("finSearch").title+=" · 중요도:보통, 중요도:중요, 중요도:매우중요";
     if(!isCash()){
@@ -10069,7 +10071,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
 
   function listing(searchChanged=false){
     const acct=isCash(), q=view.query.trim();
-    const match=acct?ledgerLineLookup(q,books):partyLedgerLookup(q,db.parties,movementById,books);
+    const match=acct?ledgerLineLookup(q,books,returnReference):partyLedgerLookup(q,db.parties,movementById,books,returnReference);
     const cells=r=>[r.effective_on,voucherNumber(r),caption(r),acct?r.book:r.party+" · "+r.party_code,
       r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(r.gross)]:
       acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:
