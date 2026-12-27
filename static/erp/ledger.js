@@ -8428,6 +8428,10 @@ function privateQuoteName(quote){
   return quote.alias+(quote.revision>0?" · "+quote.revision+"차":"");
 }
 
+function unappliedPrivateComparison(comparison){
+  return comparison.text+(comparison.different?"":" · 전용 조건 미적용");
+}
+
 export function privateLineSource(line,items,kind,party){
   const quote=privateQuote(items,{kind,party_id:party,sku_id:line.sku});
   const comparison=privatePriceComparison(quote,line.price,line.qty);
@@ -8435,7 +8439,7 @@ export function privateLineSource(line,items,kind,party){
   if(!comparison.different&&line.privateBasis===quote.id&&line.privateBasis&&Number(line.qty)===quote.quantity)
     return "전용 적용 중 · "+privateQuoteName(quote);
   const basis=quote.revision>0?"비교 기준 · "+privateQuoteName(quote)+" · ":"";
-  return basis+comparison.text+(comparison.different?"":" · 전용 조건 미적용");
+  return basis+unappliedPrivateComparison(comparison);
 }
 
 function recentPriceScope(terms,source,qty){
@@ -13410,7 +13414,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             const gap=document.createElement("span");
             gap.className="privateGap";
             gap.toggleAttribute("data-different",comparison.different);
-            gap.textContent=comparison.text;
+            gap.textContent=unappliedPrivateComparison(comparison);
             info.append(gap);
           }
         }
