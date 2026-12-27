@@ -4470,16 +4470,25 @@ export function slipQuantities(lines,products){
     text:Array.from(units,([unit,qty])=>fmt(qty)+unit).join(" · ")};
 }
 
+function voucherUnitState(product,voucher,products){
+  const selected=product?.unit?.trim();
+  const units=voucher?.lines.map(line=>products?.get(line.sku_id)?.unit?.trim());
+  const visible=units?units.some(Boolean):!!selected;
+  return {selected,visible,incomplete:visible&&!!units?.some(unit=>!unit)};
+}
+
 export function slipLineTable(r,product,voucher=null,products=null,{cashBook=false,detailDb=null}={}){
   const item=r&&!r.book_id&&!r.credit_source_id;
   const lines=voucher?.lines||(item?[r]:[]);
   const tax=voucher?.tax??BigInt(r?.tax||0);
   const amount=item?(voucher?.gross??BigInt(r.gross))-tax:0n;
   const subtotal=v=>BigInt(v||0)===0n?"":fmt(v);
-  const unit=!!(item&&product?.unit);
+  const units=voucherUnitState(product,voucher,products);
+  const unit=item&&units.visible;
   const grouped=voucher&&slipQuantities(lines,products);
   const quantity=grouped?.single??(lines.every(e=>e.sku_id===r.sku_id)?lines.reduce((n,e)=>n+BigInt(e.quantity),0n):0n);
-  const mixed=grouped&&grouped.single===null?`<span data-line-unit>${esc(grouped.text)}</span>`:"";
+  const mixed=units.incomplete?'<span data-line-unit>단위 미등록</span>':
+    grouped&&grouped.single===null?`<span data-line-unit>${esc(grouped.text)}</span>`:"";
   // The mixed daybook keeps a stable header, even when a payment is selected.
   const codeHeader=cashBook&&!item?"":"<th>품목번호</th>";
   return `<thead><tr>${codeHeader}<th>품목명</th>${unit?"<th data-line-unit>단위</th>":""}
@@ -4492,7 +4501,7 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
         warehouse&&"창고 · "+warehouse,e.item_note&&"품목 비고 · 내부용 · "+e.item_note
       ].filter(Boolean).map(value=>`<small data-slip-row-detail data-internal-note>${esc(value)}</small>`).join(""):"";
         return `<tr${voucher?' data-line-id="'+esc(e.id)+'" tabindex="0" aria-selected="'+(e.id===r.id)+'"':""}${voucher&&e.id===r.id?' class="voucherCurrent"':""}><td>${esc(p?.code)}</td><td>${esc(p?.name||"미지정")}</td>
-        ${unit?`<td data-line-unit>${esc(p?.unit)}</td>`:""}
+        ${unit?`<td data-line-unit>${esc(p?.unit?.trim()||"미등록")}</td>`:""}
         <td class="num">${fmt(e.quantity)}</td><td class="num">${fmt(e.price)}</td>
         <td class="num">${fmt(BigInt(e.gross)-BigInt(e.tax||0))}</td><td class="num">${fmt(e.tax)}</td><td>${esc(e.memo)}${extra}</td></tr>`;
     }).join("")}</tbody>
@@ -4550,13 +4559,15 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
     }
   }
   const controls=root.querySelector("[data-slip-display]");
-  const unit=product?.unit;
+  const units=voucherUnitState(product,voucher,products);
+  const unit=units.visible?(units.selected||"미등록"):"";
   // The mobile ledger uses a compact summary in place of its desktop table.
   if(root.querySelector(".lineItems")){
     const compact=document.createElement("small");
     compact.className="slipCompact";
     const grouped=voucher&&slipQuantities(voucher.lines,products);
-    const quantities=grouped?`<span data-line-unit>수량 ${esc(grouped.text)} · </span>`:"";
+    const quantities=units.incomplete?'<span data-line-unit>단위 미등록 품목 포함 · </span>':
+      grouped?`<span data-line-unit>수량 ${esc(grouped.text)} · </span>`:"";
     compact.innerHTML=(unit?`<span data-line-unit>${voucher?"선택 품목 ":""}단위 ${esc(unit)}</span>`:"")+
       (voucher?`<span data-line-total>${voucher.lines.length}개 품목 · ${quantities}공급가 ${fmt(voucher.gross-voucher.tax)}원 · 세액 ${fmt(voucher.tax)}원</span>`:
         `<span data-line-total>소계 ${fmt(r.quantity)} · 금액 ${fmt(BigInt(r.gross)-BigInt(r.tax||0))}원 · 세액 ${fmt(r.tax)}원</span>`);
@@ -5060,7 +5071,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       if(at<0)return navigate("ledger","entry",id,r.factor);
       choose(at,id);
       list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
-    });
+    },products);
     if($("dayAllocation"))$("dayAllocation").onchange=e=>{
       choose(i,e.target.value);
       $("dayAllocation")?.focus({preventScroll:true});

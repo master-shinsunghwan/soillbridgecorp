@@ -2498,6 +2498,12 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   assert.match(footer(),/4&lt;묶음&gt;/);
   catalog.set("c",{unit:"개"});
   assert.match(footer(),/>1,006<\/td><td><\/td>/);
+  catalog.set("a",{unit:" "});
+  const partial=slipLineTable(lines[0],catalog.get("a"),voucher,catalog);
+  assert.match(partial,/<th data-line-unit>단위/);
+  assert.match(partial,/<td data-line-unit>미등록/);
+  assert.match(footer(),/단위 미등록/);
+  assert.doesNotMatch(footer(),/>1,006<\/td><td><\/td>/);
   console.log("PASS line quantity totals combine like units only and preserve escaped unit labels");
 }
 {
