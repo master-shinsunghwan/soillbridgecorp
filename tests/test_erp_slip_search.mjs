@@ -5174,6 +5174,15 @@ import {hasReturnSource} from "../static/erp/ledger.js";
   assert.equal(can([{...sale,reversal_id:"U"}]),false);
   assert.equal(can([{...sale,kind:"purchase"}]),false);
   assert.equal(can([{...sale,movement_id:"missing"}],[]),false);
+  for(const kind of ["sale","purchase"]){
+    const source={...sale,kind},cancelled={...source,reversal_id:"U"};
+    const available=entries=>hasReturnSource({finance:{entries}},kind+"_return","P");
+    assert.equal(available([source]),true);
+    assert.equal(available([cancelled]),false);
+    assert.equal(available([cancelled,{...source,id:"other"}]),true);
+    assert.equal(sameVoucherSource(source,cancelled),false);
+  }
+  console.log("PASS a reversed original cannot be restored even when another return source remains");
 }
 import {previousScopeLabel} from "../static/erp/ledger.js";
 {

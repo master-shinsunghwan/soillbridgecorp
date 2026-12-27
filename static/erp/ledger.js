@@ -10877,12 +10877,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
-    let returnSnapshot,returnHistoryData=db;
+    let refreshReturnSource,returnHistoryData=db;
     const reselect=selection&&connected?$("reselectOriginal"):null;
     if(reselect)reselect.onclick=async()=>{
       if(writing||reselect.disabled||!dialog.open)return;
       let latest;
-      if(op==="settle"){
+      if(op==="credit"){
+        // Recheck even when a previous refresh succeeded. Another operator can
+        // reverse the voucher or reserve its remaining units during editing.
+        latest=await refreshReturnSource?.();
+        if(!latest||!dialog.open||!reselect.isConnected||writing||reselect.disabled||
+           document.querySelector("dialog[open]:not(#moneyDialog)"))return;
+      }else if(op==="settle"){
         const active=()=>dialog.open&&reselect.isConnected&&!writing&&
           !document.querySelector("dialog[open]:not(#moneyDialog)");
         const restoreFocus=holdLookupFocus(reselect);
@@ -10913,9 +10919,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       dialog.close();
       // Restore search and sorting after confirmation, but never preselect a
       // replaced source line just because the refreshed database ID matches.
-      const snapshot=op==="credit"?returnSnapshot:latest;
-      if(snapshot)prepareLedger(snapshot,mode,view);
-      const changed=snapshot&&!sameVoucherSource(r,entries.get(selection.id));
+      if(latest)prepareLedger(latest,mode,view);
+      const changed=latest&&!sameVoucherSource(r,entries.get(selection.id));
       const restore=changed?{...selection,id:"",sourceChanged:true}:selection;
       if(op==="credit")chooseOriginal(selection.kind,quickDay,restore);
       else chooseQuickSettlement(selection.kind,quickDay,restore);
@@ -11090,14 +11095,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         note.after(change);
         restore.after(reload);
         note.setAttribute("role","status");
-        reload.onclick=async()=>{
+        refreshReturnSource=async()=>{
           const periodButton=form.querySelector("[data-closed-period] button");
           if(writing||reload.disabled||periodButton?.disabled)return;
           const restoreFocus=holdLookupFocus(reload);
           const noSource=form.querySelector("[data-return-no-source]");
           if(noSource)noSource.hidden=true;
           if(reselect)reselect.disabled=true;
-          returnSnapshot=null;
+          let returnSnapshot=null;
           returnHistoryData=null;
           if(itemHistory)itemHistory.disabled=true;
           form.querySelector("[data-pending-allocation]")?.remove();
@@ -11210,7 +11215,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               restoreFocus();
             }
           }
+          return returnSnapshot;
         };
+        reload.onclick=refreshReturnSource;
       }
       const adjust=form.querySelector("[data-return-tax]");
       const limit=form.querySelector("[data-return-limit]");
