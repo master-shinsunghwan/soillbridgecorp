@@ -2332,6 +2332,16 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   assert.equal(returnLineTax({quantity:5,tax:5},{quantity:1,tax:5},"2"),0);
   console.log("PASS draft and posted returns share original quantity and allocate residual tax only once");
 }
+import {returnTaxBasis} from "../static/erp/ledger.js";
+{
+  const row={quantity:3,tax:301},used={quantity:1,pending:1,tax:100};
+  assert.equal(returnTaxBasis(row,used,"1","100"),"원세액 301원 × 1 / 3 · 반올림 100원");
+  assert.match(returnTaxBasis(row,used,"2","201"),/기존 반품 세액 100원 = 201원/);
+  assert.match(returnTaxBasis(row,{quantity:1,tax:300},"1","1"),/잔여 세액 한도 1원/);
+  for(const [q,t] of [["1","99"],["2","200"],["3","301"],["",""]])
+    assert.equal(returnTaxBasis(row,used,q,t),"");
+  console.log("PASS return tax explanation distinguishes rounded, capped, manual and final amounts");
+}
 {
   const row={qty:"2",price:"2500",tax:"500"},extra={qty:"1",price:"100",tax:"10"};
   const compare=(amount,lines=[row,extra])=>compareEntryTotal(amount,lines);

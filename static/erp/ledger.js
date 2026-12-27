@@ -600,14 +600,27 @@ export function returnRemainderText(original,used,quantity,tax){
     "원 · 잔여 합계 "+money(next.total)+"원":"반품 후 원전표 잔여 수량 0 · 전량 반품";
 }
 
-export function returnLineTax(original,used,quantity){
+function returnTaxCalculation(original,used,quantity){
   const left=original.quantity-(used?.quantity||0);
   const tax=original.tax-(used?.tax||0);
-  if(!/^\d{1,8}$/.test(quantity)||!Number(quantity)||Number(quantity)>left||tax<0)return "";
-  if(Number(quantity)===left)return tax;
+  if(!/^\d{1,8}$/.test(quantity)||!Number(quantity)||Number(quantity)>left||tax<0)return null;
+  if(Number(quantity)===left)return {value:tax,final:true};
   const count=BigInt(original.quantity);
-  const rounded=(BigInt(original.tax)*BigInt(quantity)+count/2n)/count;
-  return Math.min(tax,Number(rounded));
+  const rounded=Number((BigInt(original.tax)*BigInt(quantity)+count/2n)/count);
+  return {value:Math.min(tax,rounded),rounded};
+}
+
+export function returnLineTax(original,used,quantity){
+  return returnTaxCalculation(original,used,quantity)?.value??"";
+}
+
+export function returnTaxBasis(original,used,quantity,entered){
+  const calc=returnTaxCalculation(original,used,quantity);
+  if(!calc||entered!==String(calc.value)||!original.tax)return "";
+  const base="원세액 "+money(original.tax)+"원";
+  if(calc.final)return used?.quantity?"마지막 수량 · "+base+" − 기존 반품 세액 "+money(used.tax)+"원 = "+money(calc.value)+"원":"";
+  return base+" × "+money(quantity)+" / "+money(original.quantity)+" · 반올림 "+money(calc.rounded)+"원"+
+    (calc.rounded>calc.value?" · 잔여 세액 한도 "+money(calc.value)+"원":"");
 }
 
 // Keep only the last valid override, scoped to this dialog and recovery.
@@ -12456,11 +12469,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       history.dataset.returnTaxHistory="";
       restore.type="button";
       restore.dataset.restoreReturnTax="";
-      f.tax.closest("label").after(history,restore);
+      const taxBasis=document.createElement("small");
+      taxBasis.className="priceNote";
+      taxBasis.dataset.returnTaxBasis="";
+      f.tax.closest("label").after(taxBasis,history,restore);
       let manualTax=null;
       function showTaxChange(){
         const calculated=returnLineTax(r,used,f.qty.value);
         const valid=calculated!==""&&!excessReturnLimit(f.qty.value,f.qty.max);
+        taxBasis.textContent=valid&&!returnWarning?returnTaxBasis(r,used,f.qty.value,f.tax.value):"";
+        taxBasis.hidden=!taxBasis.textContent;
         history.hidden=!!returnWarning||!manualTax||!valid;
         restore.hidden=true;
         if(history.hidden)return;
