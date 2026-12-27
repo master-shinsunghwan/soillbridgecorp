@@ -10223,6 +10223,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     offerLedgerReturn(previous,selector,voucherNumber(r));
   }
   const draftOrigins=new WeakMap();
+  // A local return lookup does not refresh the underlying ledger snapshot.
+  const recheckReturnSources=new WeakSet();
   function beforeDraftDecision(id,data){
     const origin=draftOrigins.get(area.querySelector("[data-ledger-return]"));
     if(data.op==="post"&&origin?.id===id&&origin.scope===view.scope&&!view.query&&!view.from&&!view.to&&
@@ -12391,7 +12393,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyFields").innerHTML=html;
     if(r?.manual_stock_id&&["post","reverse"].includes(op))
       bindManualStockReview($("moneyFields"),[r],op);
-    let refreshReturnSource,returnHistoryData=db,recoveryChanged=false;
+    let refreshReturnSource,recheckOnOpen,returnHistoryData=db,recoveryChanged=false;
     let settlementBlock="";
     function blockSettlement(message){
       settlementBlock=message;
@@ -12674,6 +12676,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         reload.dataset.returnReload="";
         reload.title="반품 가능 수량, 원전표 잔액과 정산 마감 기간을 함께 확인합니다.";
         reload.textContent="반품 잔여 다시 조회";
+        const sourceEntry=entries.get(r.id);
+        if(sourceEntry&&recheckReturnSources.has(sourceEntry))
+          recheckOnOpen=()=>refreshReturnSource(reload);
         const change=document.createElement("small");
         change.className="baljuWarning";
         change.dataset.returnChange="";
@@ -12685,6 +12690,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         refreshReturnSource=async opener=>{
           const periodButton=form.querySelector("[data-closed-period] button");
           if(writing||reload.disabled||periodButton?.disabled)return;
+          if(sourceEntry)recheckReturnSources.add(sourceEntry);
           // Both triggers are disabled during the lookup. Keep keyboard input inside the dialog.
           const restoreFocus=holdLookupFocus(opener);
           const noSource=form.querySelector("[data-return-no-source]");
@@ -13918,6 +13924,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const f=form.elements;
       (shipment?f.price:connected?f.qty:needsBook?f.book:f.party).focus();
     }
+    recheckOnOpen?.();
   }
 
   let shortcutContinue=null;
