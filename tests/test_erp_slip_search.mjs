@@ -5651,6 +5651,18 @@ const items=[item,returned,purchase,{...returned,kind:"purchase_return",quantity
   {...item,quantity:1,unit:"세트",tax:0,gross:3000,manual_stock_id:null},
   {...item,state:"draft"},{...item,sku_id:null},{...item,kind:"receipt"},{...item,cost_type:"shipping"}];
 const summary=itemSlipTotals(items);
+{
+  const q={productHistory:true,count:"custom",limit:"1234"};
+  const partial=historyPrintScope(items,[item,returned,purchase],q,"");
+  assert.match(partial,/자료 수 1,234건/);
+  assert.match(partial,/출력분 합계\(세액 포함\) · 순매출 8,800원 · 순매입 5,500원/);
+  const reversal=historyPrintScope(items,[item,{...item,factor:-1}],{...q,count:"0"},"");
+  assert.match(reversal,/자료 수 모두/);
+  assert.match(reversal,/순매출 0원/);
+  assert.doesNotMatch(reversal,/순매입/);
+  assert.doesNotMatch(historyPrintScope(items,[item],{count:"1"},""),/출력분 합계/);
+  console.log("PASS F8 printed amount uses only shown rows and separates net sales and purchases");
+}
 assert.equal(summary.count,5);
 assert.deepEqual([...summary.sales.quantities],[["개",8n],["세트",1n]]);
 assert.equal(summary.groups.get("sale_return").net,-2000n);

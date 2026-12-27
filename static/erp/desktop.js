@@ -1517,7 +1517,15 @@ export function historyPrintScope(found,shown,query,orderLabel){
   const single=products.size===1&&found.every(r=>r.code);
   const title=single?[found[0].code,found[0].product].filter(Boolean).join(" "):
     products.size?fmt(products.size)+"개 품목"+(found.some(r=>!r.code)?" 외":""):"전표";
-  return "["+title+"] 거래내역 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력\n"+slipPrintConditions(query,orderLabel);
+  const heading="["+title+"] 거래내역 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력\n"+slipPrintConditions(query,orderLabel);
+  if(!query.productHistory||!query.count)return heading;
+  const limit=query.count==="custom"?query.limit:query.count;
+  const {sales,purchases}=itemSlipTotals(shown);
+  const amounts=[];
+  if(sales.count)amounts.push("순매출 "+fmt(sales.gross)+"원");
+  if(purchases.count)amounts.push("순매입 "+fmt(purchases.gross)+"원");
+  return heading+" · 자료 수 "+(limit==="0"?"모두":fmt(Number(limit))+"건")+
+    (amounts.length?"\n출력분 합계(세액 포함) · "+amounts.join(" · "):"");
 }
 
 export function slipPrintConditions(query,orderLabel){
