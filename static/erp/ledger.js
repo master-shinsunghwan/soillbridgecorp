@@ -9197,12 +9197,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         alert.hidden=false;
       }
     }
-    $("finScope").onchange=e=>{view.scope=e.target.value;listing();};
-    $("findBook").onclick=()=>findLedgerRow(options,view.scope,isCash()?"cash":"party",db.actor,id=>{
+    const selectScope=id=>{
       $("finScope").value=id;
       Object.assign(view,{scope:id,scroll:0,id:null,factor:undefined});
       listing();
-    },db);
+    };
+    $("finScope").onchange=e=>selectScope(e.target.value);
+    $("findBook").onclick=()=>findLedgerRow(options,view.scope,isCash()?"cash":"party",db.actor,selectScope,db);
     $("finState").onchange=e=>{view.drafts=e.target.value==="draft";view.filters={};listing();};
     $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
     if(!isCash()){
