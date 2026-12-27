@@ -8851,7 +8851,7 @@ function bindAutomaticReference(form,actor,continued){
 }
 export function slipSaveKeys(multiple,oneVoucher){
   const save=multiple?"전체 초안 저장":"한 건 저장";
-  const more=multiple?(oneVoucher?"　·　Ctrl+Alt+Enter 연속 저장":""):"　·　Alt+Enter 연속 저장";
+  const more=multiple?(oneVoucher?"　·　Ctrl+Alt+Enter 연속 저장":""):"　·　Alt+Enter 연속 저장 (Ctrl+Alt+Enter도 가능)";
   return "Shift+Enter 저장 버튼으로 이동　·　Ctrl+Enter "+save+more;
 }
 function syncRepeatButtons(repeat,save){
@@ -8861,7 +8861,7 @@ function syncRepeatButtons(repeat,save){
   const voucher=repeat.hasAttribute("data-repeat-voucher");
   const keys=repeat.form?.querySelector("[data-slip-save-keys]");
   if(keys)keys.textContent=slipSaveKeys(voucher||repeat.disabled,voucher);
-  more.title=voucher?"한 전표로 초안 저장 후 다음 전표 입력 (Ctrl+Alt+Enter)":"초안 저장 후 다음 전표 입력 (Alt+Enter)";
+  more.title=voucher?"한 전표로 초안 저장 후 다음 전표 입력 (Ctrl+Alt+Enter)":"초안 저장 후 다음 전표 입력 (Alt+Enter 또는 Ctrl+Alt+Enter)";
   more.setAttribute("aria-keyshortcuts",voucher?"Control+Alt+Enter":"Alt+Enter Control+Alt+Enter");
   if(voucher)return;
   if(repeat.disabled)return;

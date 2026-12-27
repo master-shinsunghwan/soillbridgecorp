@@ -2078,6 +2078,7 @@ import {supplyAlternatives} from "../static/erp/ledger.js";
 }
 import {compareDraftAmounts,slipDifferenceLabel,slipSaveKeys} from "../static/erp/ledger.js";
 assert.match(slipSaveKeys(false,false),/Shift\+Enter 저장 버튼으로 이동.*Ctrl\+Enter 한 건 저장.*Alt\+Enter 연속 저장/);
+assert.match(slipSaveKeys(false,false),/Alt\+Enter 연속 저장.*Ctrl\+Alt\+Enter/);
 assert.match(slipSaveKeys(true,true),/전체 초안 저장.*Ctrl\+Alt\+Enter 연속 저장/);
 assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
 {
