@@ -2,7 +2,7 @@ import {reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceInd
 export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,allocationLabel} from "./desktop.js";
+import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
@@ -10252,6 +10252,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(register)actions+='<button type="button" data-private-slip aria-haspopup="dialog">전용품목 등록</button>';
     const otherBook=navigate&&r.party_id&&r.book_id&&(isCash()?"ledger":"cash");
     const target=navigate&&tradeTarget(r,entries,all);
+    const origin=navigate&&returnSource(r,entries,all);
+    if(origin)actions+='<button type="button" data-return-source>'+esc(origin.label)+'</button>';
     if(target)actions+='<button type="button" data-trade-target>'+esc(target.label)+'</button>';
     if(otherBook)actions+='<button type="button" data-other-book>'+(isCash()?"거래처원장":"입출금 장부")+'</button>';
     if(r.memo?.length>=18)actions+=btn("viewMemo","적요 보기");
@@ -10295,6 +10297,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(historyButton)historyButton.onclick=()=>showVoucherHistory(db,r.party_id,historySide,product,{fromLedger:true});
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     if(target)out.querySelector("[data-trade-target]").onclick=()=>visitEntry(r,target,"[data-trade-target]");
+    if(origin)out.querySelector("[data-return-source]").onclick=()=>visitEntry(r,origin,"[data-return-source]");
     for(const button of out.querySelectorAll("[data-linked-history]")){
       const link=links[Number(button.dataset.linkedHistory)];
       button.onclick=()=>showEntryHistory(db,api,link.id);

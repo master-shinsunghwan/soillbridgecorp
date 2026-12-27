@@ -733,6 +733,17 @@ export function allocationLabel(row,entries,products){
   return [row.target,fmt(row.gross)+"원",label].filter(Boolean).join(" · ");
 }
 
+export function returnSource(row,entries,activity){
+  if(!row?.credit_source_id||!row.party_id)return;
+  const match=/^(sale|purchase)_(credit|refund)$/.exec(row.kind);
+  const parent=entries.get(row.credit_source_id);
+  if(!match||!parent||parent.id!==row.credit_source_id||parent.party_id!==row.party_id||
+      parent.kind!==match[1]+"_return"||parent.return_mode!==(match[2]==="credit"?"carry":"refund")||
+      parent.state!=="posted"||!parent.reference||!activity.some(e=>e.id===parent.id&&e.factor===1))return;
+  const label=match[1]==="sale"?"원반입":"원반출";
+  return {id:parent.id,label:label+" · "+parent.reference+(parent.reversal_id?" (취소)":"")};
+}
+
 export function tradeTarget(row,entries,activity){
   if(!row?.target_id||!row.party_id)return;
   const side=["receipt","sale_return","sale_credit"].includes(row.kind)?"sale":
@@ -5205,7 +5216,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     };
     // Reuse only actions enabled for this row. Batch buttons use a separate
     // checked set and must never apply to a right-clicked line by accident.
-    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayManualItems","dayCheckJournal","dayMode"]){
+    for(const id of ["sourceEntry","dayCashEntry","dayTradeTarget","dayReturnSource","dayHistory","dayItemHistory","dayPlan","dayCopyCurrent","dayReturn","daySettle","dayReceipt","daySingle","dayManualItems","dayCheckJournal","dayMode"]){
       const target=$(id);
       if(!target||target.disabled||target.hidden)continue;
       const action=add(target.textContent,()=>{
@@ -5275,6 +5286,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const manual=manualPrintRows(source,r);
     const bothBooks=r?.party_id&&r.book_id;
     const target=tradeTarget(r,entries,source);
+    const origin=returnSource(r,entries,source);
     const voucher=voucherDetails(db.finance.entries,r);
     const voucherParty=r?.party_id&&db.parties.find(p=>p.id===r.party_id);
     const historyItem=line=>voucherParty&&line?.party_id===r.party_id&&isItemSlip(line)&&products.get(line.sku_id);
@@ -5314,6 +5326,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${manual.length?'<button id="dayManualItems">'+(voucher?"전표 전체 출력":"함께 입력한 품목 "+manual.length+"건")+'</button>':""}
       ${r?`<button id="sourceEntry">${bothBooks||target?"거래처원장":"원전표 보기"}</button>`:""}
       ${bothBooks?`<button type="button" id="dayCashEntry" title="${esc(r.book||"입출금 장부")}에서 선택 전표 보기">입출금 장부</button>`:""}
+      ${origin?`<button type="button" id="dayReturnSource">${esc(origin.label)}</button>`:""}
       ${target?`<button type="button" id="dayTradeTarget">${esc(target.label)}</button>`:""}</div>`;
     if(v.split&&r){
       const detail=document.createElement("details");
@@ -5402,6 +5415,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(r)$("sourceEntry").onclick=()=>openLedgerRow(r.party_id?"ledger":"cash",r.id,r.factor);
     if(bothBooks)$("dayCashEntry").onclick=()=>openLedgerRow("cash",r.id,r.factor);
     if(target)$("dayTradeTarget").onclick=()=>openLedgerRow("ledger",target.id,1);
+    if(origin)$("dayReturnSource").onclick=()=>openLedgerRow("ledger",origin.id,1);
   }
   function display(searchChanged=false){
     const q=v.query.trim();

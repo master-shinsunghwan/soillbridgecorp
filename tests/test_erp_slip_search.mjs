@@ -384,7 +384,19 @@ import {linkedTradeRows} from "../static/erp/ledger.js";
   assert.deepEqual(linkedTradeRows(receipt,rows),[]);
   console.log("PASS linked payments, reversals, return credits and refunds stay on the correct trade");
 }
-import {plannedTrade,selectedReturn,tradeTarget} from "../static/erp/desktop.js";
+import {plannedTrade,selectedReturn,tradeTarget,returnSource} from "../static/erp/desktop.js";
+{
+  const parent={id:"r",party_id:"P",kind:"sale_return",return_mode:"carry",state:"posted",reference:"RET"};
+  const resolve=(kind,changes={},factor=1)=>returnSource({kind,credit_source_id:"r",target_id:"s",party_id:"P"},
+    new Map([["r",{...parent,...changes}]]),[{id:"r",factor}]);
+  assert.deepEqual(resolve("sale_credit"),{id:"r",label:"원반입 · RET"});
+  assert.equal(resolve("purchase_refund",{kind:"purchase_return",return_mode:"refund",reversal_id:"v"}).label,"원반출 · RET (취소)");
+  for(const kind of ["purchase_credit","sale_refund","payment"])assert.equal(resolve(kind),undefined);
+  for(const change of [{party_id:"P2"},{id:"other"},{state:"draft"},{reference:""}])
+    assert.equal(resolve("sale_credit",change),undefined);
+  assert.equal(resolve("sale_credit",{},-1),undefined);
+  console.log("PASS credit origin respects return direction, mode, posted activity and party");
+}
 {
   const parent={id:"s",party_id:"P",kind:"sale",state:"posted",reference:"S-02"};
   const rows=[{id:"s",factor:1}];
