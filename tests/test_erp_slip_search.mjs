@@ -1237,7 +1237,15 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches} from "../static/erp/ledger.js";
+import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,purchaseLinkTotals} from "../static/erp/ledger.js";
+{
+  const line=(state,gross)=>({state,entry:{gross}});
+  const matches=Array.from({length:51},()=>line("확정",1100));
+  matches.push(line("초안",500),line("취소",2000));
+  assert.equal(purchaseLinkTotals(matches),"확정 56,100원 · 초안 500원 · 취소 2,000원");
+  assert.equal(purchaseLinkTotals([]),"확정 0원 · 초안 0원 · 취소 0원");
+  console.log("PASS linked purchase gross totals span all pages and isolate voids and drafts");
+}
 {
   const party={id:"P",code:"P1",name:"예시",trade_side:"purchase"};
   const sku={id:"S",code:"S1",name:"예시",unit:"개"};

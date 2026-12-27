@@ -6305,6 +6305,12 @@ export function purchaseSnapshotMatches(db,fresh,partyId,skuId){
     p.name===selected.name&&p.unit===selected.unit);
 }
 
+export function purchaseLinkTotals(records){
+  const totals={"확정":0n,"초안":0n,"취소":0n};
+  for(const {state,entry} of records)totals[state]+=BigInt(entry.gross);
+  return Object.entries(totals).map(([state,value])=>state+" "+money(value)+"원").join(" · ");
+}
+
 function purchaseLinks(db,api,fields,snapshot,onRefresh){
   const party=db.parties.find(p=>p.id===fields.party.value);
   if(!party||party.trade_side==="sale"||fields.kind.value!=="purchase"||
@@ -6345,6 +6351,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     <div class="pickerFields">
       <label>주문번호<input name="baljuOrder" type="search" placeholder="전체 번호 일치" autocomplete="off"></label>
       <label>주문행<input name="baljuLine" type="search" placeholder="고유번호 전체 일치" autocomplete="off"></label>
+      <label>전표 합계 (세액 포함)<input name="entryGross" type="search" inputmode="numeric" maxlength="15" placeholder="원 단위 정확히 일치" autocomplete="off"></label>
     </div>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><button type="button" data-refresh>다시 조회</button>
@@ -6357,10 +6364,11 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   let start=0;
   const refresh=modal.querySelector("[data-refresh]");
   const duplicateOption=scope.querySelector('[value="duplicate"]');
+  const gross=modal.querySelector('[name="entryGross"]');
   const order=modal.querySelector('[name="baljuOrder"]'),line=modal.querySelector('[name="baljuLine"]');
   refresh.onclick=async()=>{
     if(refresh.disabled)return;
-    refresh.disabled=query.disabled=scope.disabled=order.disabled=line.disabled=true;
+    refresh.disabled=query.disabled=scope.disabled=order.disabled=line.disabled=gross.disabled=true;
     list.replaceChildren();
     prev.hidden=next.hidden=true;
     if(duplicateOption)duplicateOption.textContent="중복 저장 차단 대상";
@@ -6373,7 +6381,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       records=links(fresh);
       data=fresh;
       onRefresh(fresh);
-      query.disabled=scope.disabled=order.disabled=line.disabled=false;
+      query.disabled=scope.disabled=order.disabled=line.disabled=gross.disabled=false;
       render();
       query.focus();
     }catch(error){
@@ -6388,7 +6396,16 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     if(duplicateOption)duplicateOption.textContent="중복 저장 차단 대상 ("+records.filter(r=>r.duplicate).length+"건)";
     const matches=ledgerMatcher(query.value);
     const identity=baljuIdentityMatcher({baljuOrder:order.value,baljuLine:line.value});
-    const found=records.filter(({entry,state,text,review,duplicate,timing})=>identity(entry)&&matches(text)&&(!scope.value||
+    const value=gross.value.trim();
+    if(value&&!/^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(value)){
+      list.replaceChildren();
+      prev.hidden=next.hidden=true;
+      status.textContent="전표 합계는 원 단위 숫자만 입력하세요. 예시 12,500";
+      return;
+    }
+    const amount=value?Number(value.replaceAll(",","")):null;
+    const found=records.filter(({entry,state,text,review,duplicate,timing})=>
+      (amount===null||entry.gross===amount)&&identity(entry)&&matches(text)&&(!scope.value||
       scope.value==="duplicate"&&duplicate||
       scope.value==="compare"&&review||scope.value==="difference"&&review&&!review.same||
       scope.value===state||scope.value==="sku"&&entry.sku_id===skuId||
@@ -6398,7 +6415,8 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     prev.disabled=!start;
     next.disabled=start+size>=found.length;
     const range=prev.hidden?"":" 중 "+(start+1)+"~"+Math.min(found.length,start+size)+"건";
-    status.textContent=found.length+"건"+range+" · "+historyTime(data.asOf)+" 기준 · 연결 내역과 중복 경고만 갱신됩니다. 선택하면 이력만 열립니다.";
+    status.textContent=found.length+"건"+range+" · "+historyTime(data.asOf)+" 기준 · 검색 전체 전표액 · "+
+      purchaseLinkTotals(found)+" · 반출 차감 전 · 선택하면 이력만 열립니다.";
     list.replaceChildren();
     for(const {entry:e,state,item,review,duplicate,timing} of found.slice(start,start+size)){
       const button=document.createElement("button");
@@ -6419,7 +6437,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     }
     list.scrollTop=0;
   }
-  for(const field of [query,order,line]){
+  for(const field of [query,order,line,gross]){
     bindSearchInput(field,render);
     field.onfocus=()=>bindLookupSteps(field,list,"button",()=>false);
     field.addEventListener("keydown",e=>{
