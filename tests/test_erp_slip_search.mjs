@@ -2986,6 +2986,20 @@ import {slipButtonStep} from "../static/erp/ledger.js";
       assert.equal(directSlipStep(event,"book",selected),undefined);
   }
   console.log("PASS direct cash book Enter advances only to an editable income or expense amount");
+  for(const value of ["income","expense","purchase","sale"]){
+    const isCash=["income","expense"].includes(value),book=isCash?"book":"party";
+    const kind={value,options:[1,2]};
+    const form={kind,[book]:{value:"B"},price:{},sku:{},costType:{value:""}};
+    assert.equal(directSlipStep(key,"kind",form),isCash?"price":"sku");
+    if(!isCash)assert.equal(directSlipStep(key,"kind",{...form,costType:{value:"fee"}}),"price");
+    assert.equal(directSlipStep(key,"kind",{...form,[book]:{value:""}}),book);
+    for(const change of [{kind:{...kind,disabled:true}},{kind:{...kind,options:[1]}},
+        {[book]:{disabled:true}},{kind:{...kind,value:"receipt"}}])
+      assert.equal(directSlipStep(key,"kind",{...form,...change}),undefined);
+    for(const event of [{key:" "},{...key,repeat:true},{...key,ctrlKey:true},{...key,isComposing:true}])
+      assert.equal(directSlipStep(event,"kind",form),undefined);
+  }
+  console.log("PASS direct kind confirmation resumes the selected book path");
   assert.equal(directSlipStep(key,"sku",picked),"qty");
   for(const change of [{sku:{value:""}},{sku:{value:"A",disabled:true}},{qty:{readOnly:true}},{qty:{disabled:true}},{qty:{hidden:true}}])
     assert.equal(directSlipStep(key,"sku",{...picked,...change}),undefined);

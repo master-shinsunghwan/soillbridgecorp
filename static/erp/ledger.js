@@ -1705,6 +1705,16 @@ export function quickSlipStep(e,name,fields,linked=false){
 // these inputs must never trigger the browser's implicit form submission.
 export function directSlipStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  // Esc from the book returns to the trade selector. Resume the same
+  // path as Enter on the book, without accepting an empty selection.
+  if(name==="kind"){
+    const kind=fields.kind;
+    if(!kind||kind.disabled||kind.hidden||!(kind.options?.length>1))return;
+    const next=trades.includes(kind.value)?"party":["income","expense"].includes(kind.value)?"book":null;
+    if(!next||!fields[next]||fields[next].disabled||fields[next].hidden)return;
+    if(!fields[next].value)return next;
+    name=next;
+  }
   if(name==="movement")return afterRecoveryChoice(fields,"qty");
   if(name==="paymentMethod")return afterTradeMethod(fields);
   if(name==="returnMode"||name==="manualStock")return returnSelectionStep(name,fields);
@@ -11742,8 +11752,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(quickChoices.length){
         kind.setAttribute("aria-keyshortcuts",quickChoices.map(tradeNumber).join(" "));
         kind.title=quickChoices.map(k=>tradeNumber(k)+"번 "+kinds[k]).join(" · ");
-        if(quickDay&&manual){
-          (form.elements.book||form.elements.party).title+=" · 선택 후 Enter로 거래 구분 이동";
+        if(manual){
+          if(quickDay)(form.elements.book||form.elements.party).title+=" · 선택 후 Enter로 거래 구분 이동";
           kind.title+=" · Enter로 다음 칸 이동 · Space로 목록 열기";
         }
       }
@@ -11763,7 +11773,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           kind.dispatchEvent(new Event("change",{bubbles:true}));
           return;
         }
-        // Space and Enter use the native select even when showPicker is unavailable.
+        // Space opens the native select. The dialog handles Enter navigation.
         if(action==="choose"&&e.key===" ")return;
         e.preventDefault();
         if(action==="choose"&&!writing&&!kind.disabled){
