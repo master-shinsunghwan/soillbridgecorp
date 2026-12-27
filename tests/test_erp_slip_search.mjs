@@ -313,7 +313,14 @@ import {statementPriorBalance} from "../static/erp/reports.js";
   assert.equal(statementPriorBalance({...sale,trade_date:"2026-12-02"},finance),0n);
   assert.equal(statementPriorBalance({...sale,reversal_id:"r"},finance),null);
 }
-import {partyPeriodBalances} from "../static/erp/ledger.js";
+import {partyPeriodBalances,partyRowEffect} from "../static/erp/ledger.js";
+{
+  const row={party_id:"P",factor:-1,effective_on:"2026-12-02",ap:100,ap_balance:"330"};
+  assert.equal(partyRowEffect(row),"2026-12-02 취소 · 미지급 230원 → 330원 (+100원)");
+  assert.match(partyRowEffect({...row,factor:1,ap:-100}),/확정 · 미지급 430원 → 330원 \(−100원\)/);
+  assert.equal(partyRowEffect({...row,state:"draft"}),"");
+  assert.equal(partyRowEffect({...row,ap:0}),"");
+}
 {
   const row={party_id:"S",effective_on:"2026-12-02",ar:300,ap:0};
   const rows=[{...row,effective_on:"2026-12-01"},row,{...row,ar:-100},
