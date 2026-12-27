@@ -4856,6 +4856,11 @@ export function itemDescription(value,automatic,locked,name){
   return next.startsWith("?")||next.length>160?"":next;
 }
 
+export function memoNeedsItemReview(row,product){
+  const basis=row.itemMemoBasis;
+  return !!basis&&basis.body===row.memo&&previousItemMemo(row.memo,basis.name,product?.name);
+}
+
 export function previousItemMemo(value,oldName,newName){
   const old=oldName?.trim(),current=newName?.trim(),text=value.trimStart();
   return !!(old&&current&&old!==current&&text.startsWith(old)&&!text.startsWith(current));
@@ -8388,13 +8393,15 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     let exemptSupply=0n,exemptTax=0n,exemptCount=0;
     const complete=[];
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
-    const collisions=[],unchecked=[];
+    const collisions=[],unchecked=[],memoReviews=[];
     const priceItems=pricedItems();
     const items=manualOrderRows(lines,catalog,taxFreeItems).map(({line:row,label:taxLabel,tax:lineTax,taxFree},i)=>{
       const match=linkedMatch(row);
       if(match===null)unchecked.push(`<button type="button" data-review-source="${i}">${i+1}번 · 연결 내역 확인</button>`);
       if(match)collisions.push(`<button type="button" data-review-source="${i}">${i+1}번 · ${esc(match.reference)}</button>`);
       const product=catalog.get(row.sku);
+      const retainedMemo=memoNeedsItemReview(row,product);
+      if(retainedMemo)memoReviews.push(i+1);
       const label=product?esc(product.code+" · "+product.name):"품목 선택";
       const unit=product?.unit?`<span data-line-unit> (${esc(product.unit)})</span>`:"";
       const ready=valid(row);
@@ -8431,6 +8438,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           <button type="button" data-line="${i}" data-remove aria-label="${i+1}번째 품목 삭제">삭제</button></div>
         <button type="button" data-review-memo="${i}" title="${i+1}번째 품목 적요로 이동" aria-keyshortcuts="ArrowUp ArrowDown">
           ${row.memoLocked?"적요 고정":"적요"} · ${esc(row.memo.trim()||"입력하기")}
+          ${retainedMemo?'<small class="lineConflict" data-old-item-memo>이전 품목명 확인</small>':""}
         </button>
       </div>`;
     }).join("");
@@ -8452,6 +8460,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const duplicateLinks=(issue?.indices||[]).map(i=>
       `<button type="button" data-duplicate-line="${i}">${i+1}번 수정</button>`).join(" ");
     list.innerHTML=items+`<div class="manualSum" role="status">
+      ${memoReviews.length?`<div class="lineConflict" data-old-item-summary>적요 재확인 ${memoReviews.length}건 · ${memoReviews.join(", ")}번 품목의 적요에 이전 품목명이 남아 있습니다.</div>`:""}
       ${qtyReviews.length?`<div class="lineConflict">수량 재확인 ${qtyReviews.length}건 · 단위가 바뀐 품목 번호를 누르면 수량 칸으로 이동합니다.<br>${qtyReviews.join(" ")}</div>`:""}
       ${unchecked.length?`<div class="lineConflict">매입 중복 확인 불가 ${unchecked.length}건 · 품목 번호를 눌러 다시 조회하세요.<br>${unchecked.join(" ")}</div>`:""}
       ${collisions.length?`<div class="lineConflict">연결 전표와 조건이 같은 품목 ${collisions.length}건 · 번호를 눌러 기존 전표를 확인하세요.<br>${collisions.join(" ")}</div>`:""}
