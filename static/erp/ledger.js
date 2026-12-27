@@ -10257,6 +10257,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(target)actions+='<button type="button" data-trade-target>'+esc(target.label)+'</button>';
     if(otherBook)actions+='<button type="button" data-other-book>'+(isCash()?"거래처원장":"입출금 장부")+'</button>';
     if(r.memo?.length>=18)actions+=btn("viewMemo","적요 보기");
+    const combinedMemo=display.displayLines&&!display.settlement_group&&listMemo(display);
+    if(combinedMemo?.memo?.length>=18)
+      actions+='<button type="button" data-voucher-memo aria-haspopup="dialog">전체 품목 적요</button>';
     actions+=btn("history","전표 이력");
     const historySide=!isCash()&&product&&ledgerHistorySide(r);
     if(historySide&&navigate&&db.permissions.includes("erp_view")&&db.stock.some(row=>row.code===product.code))
@@ -10298,6 +10301,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(otherBook)out.querySelector("[data-other-book]").onclick=()=>navigate(otherBook,"entry",r.id,r.factor);
     if(target)out.querySelector("[data-trade-target]").onclick=()=>visitEntry(r,target,"[data-trade-target]");
     if(origin)out.querySelector("[data-return-source]").onclick=()=>visitEntry(r,origin,"[data-return-source]");
+    const memoButton=out.querySelector("[data-voucher-memo]");
+    if(memoButton)memoButton.onclick=()=>showSlipMemo(combinedMemo);
     for(const button of out.querySelectorAll("[data-linked-history]")){
       const link=links[Number(button.dataset.linkedHistory)];
       button.onclick=()=>showEntryHistory(db,api,link.id);
@@ -14103,6 +14108,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   };
   area.onkeydown=e=>{
     const row=e.target;
+    if(e.key==="Escape"&&plainEntryKey(e)&&row.matches("#finList [data-slip-memo]")){
+      e.preventDefault();
+      e.stopPropagation();
+      row.closest("[data-record]")?.focus({preventScroll:true});
+      return;
+    }
     const search=row===$("finSearch");
     if(!search&&!row.matches("#finList [data-record]"))return;
     if(!search&&e.key==="F8"&&plainEntryKey(e)&&!isCash()){
