@@ -1739,7 +1739,12 @@ export function validateSlipAmounts(f,gross){
     const editable=!input.disabled&&!input.readOnly;
     const invalid=editable&&input.value&&(!/^\d+$/.test(input.value)||input.value.length>digits);
     const amount=editable&&!f.qty&&input===f.price;
-    const message=amount&&input.validity.rangeUnderflow?"금액은 "+money(input.min)+"원부터 입력하세요.":
+    const quantity=editable&&input===f.qty;
+    const message=quantity&&input.max==="0"?"입력 가능한 수량이 없습니다. 원전표와 처리 내역을 확인하세요.":
+      quantity&&input.validity.rangeUnderflow?"수량은 "+money(input.min)+" 이상으로 입력하세요.":
+      quantity&&input.value&&!/^\d+$/.test(input.value)?"수량은 정수로 입력하세요. 소수점이나 지수 표기는 사용할 수 없습니다.":
+      quantity&&input.validity.rangeOverflow?"수량은 최대 "+money(input.max)+"까지 입력하세요.":
+      amount&&input.validity.rangeUnderflow?"금액은 "+money(input.min)+"원부터 입력하세요.":
       amount&&input.validity.rangeOverflow?"금액은 "+money(input.max)+"원까지 입력하세요.":
       invalid?label+"에 숫자만 "+digits+"자리까지 입력하세요.":"";
     input.setCustomValidity(message);

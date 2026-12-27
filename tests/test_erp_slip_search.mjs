@@ -1819,6 +1819,23 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   cash.price.value="1";
   assert.equal(validateSlipAmounts(cash,1n),"");
   console.log("PASS direct cash entry explains both amount bounds and clears errors");
+  const qty=Object.assign(field("0"),{min:"1",max:"99999999"});
+  qty.validity.rangeUnderflow=true;
+  assert.match(validateSlipAmounts({qty},0n),/수량은 1 이상/);
+  qty.validity.rangeUnderflow=false;
+  for(const value of ["1.5","1e0"]){
+    qty.value=value;
+    assert.match(validateSlipAmounts({qty},0n),/수량은 정수/);
+  }
+  qty.value="100000000";
+  qty.validity.rangeOverflow=true;
+  assert.match(validateSlipAmounts({qty},0n),/최대 99,999,999/);
+  qty.max="0";
+  assert.match(validateSlipAmounts({qty},0n),/가능한 수량이 없습니다/);
+  qty.max=qty.value="1";
+  qty.validity.rangeOverflow=false;
+  assert.equal(validateSlipAmounts({qty},0n),"");
+  console.log("PASS quantity bounds, numeric notation and recovery after correction");
   assert.match(validateSlipAmounts(f,500n),/단가/);
   assert.ok(f.price.error);
   f.price.value="1000";
