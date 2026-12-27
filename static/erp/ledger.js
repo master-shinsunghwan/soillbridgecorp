@@ -10306,9 +10306,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const recheckReturnSources=new WeakSet();
   function beforeDraftDecision(id,data){
     const origin=draftOrigins.get(area.querySelector("[data-ledger-return]"));
-    const prior=origin?.id===id&&origin.scope===view.scope&&!view.query&&!view.from&&!view.to&&
-      !Object.values(view.filters||{}).some(Boolean)?origin.previous:null;
-    if(data.op==="post"&&prior)return prior;
+    const prior=origin?.id===id&&origin.scope===view.scope?origin.previous:null;
+    const filtered=view.query||view.from||view.to||Object.values(view.filters||{}).some(Boolean);
+    if(data.op==="post"&&prior&&!filtered)return prior;
     const previous=filteredLedgerSnapshot();
     const index=visibleLines.get(lineKey(id,selected.factor));
     if(!previous||index==null)return previous;
@@ -10319,8 +10319,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(line)return lineKey(line.id,line.factor);
       }
     };
-    // Keep the draft list and its neighbor visible after discard, with a way back to the original search.
-    if(data.op==="discard"&&prior)previous.discardReturn=prior;
+    // Discard stays on the filtered drafts. Posting visits the posted row first.
+    // Both paths keep the original search one step behind the draft list.
+    if(prior)previous.earlierSearch=prior;
     return {...previous,neighbors:[neighbor(1),neighbor(-1)].filter(Boolean)};
   }
   function chooseNeighbor(neighbors){
@@ -10334,9 +10335,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     back.textContent="이전 조회로";
     back.title="검색 조건과 선택 행 복귀"+(reference?" · "+reference:"")+" · 빈 검색창에서 Esc";
     back.onclick=()=>{
-      const {neighbors=[],...snapshot}=previous;
+      const {neighbors=[],earlierSearch,...snapshot}=previous;
       Object.assign(view,snapshot);
       start(db,mode,view);
+      if(earlierSearch)offerLedgerReturn(earlierSearch);
       // An explicitly chosen allocation can differ from the first search hit.
       const pos=visibleLines.get(lineKey(previous.id,previous.factor));
       if(pos!=null)choose(pos,previous.id);
@@ -14524,7 +14526,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           offerLedgerReturn(previousLedger);
         }else if(data.op==="discard"&&view.drafts){
           chooseNeighbor(previousLedger.neighbors||[]);
-          if(previousLedger.discardReturn)offerLedgerReturn(previousLedger.discardReturn);
+          if(previousLedger.earlierSearch)offerLedgerReturn(previousLedger.earlierSearch);
           if(!document.querySelector("dialog[open]"))$("finSearch").focus({preventScroll:true});
         }
       }
