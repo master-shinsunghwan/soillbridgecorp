@@ -3773,6 +3773,22 @@ function reportRow(values,columns){
   return "<tr>"+values.map((v,i)=>`<td data-label="${esc(columns[i])}">${esc(typeof v==="bigint"?money(v):v)}</td>`).join("")+"</tr>";
 }
 
+// Activity already includes signed reversals. Search filters only affect the list.
+export function partyPeriodBalances(activity,party,from,to){
+  if(from&&to&&from>to)return null;
+  const result={ar:{opening:0n,change:0n,closing:0n},ap:{opening:0n,change:0n,closing:0n}};
+  for(const row of activity){
+    if(!row.party_id||(party&&row.party_id!==party)||(to&&row.effective_on>to))continue;
+    const part=from&&row.effective_on<from?"opening":"change";
+    for(const key of ["ar","ap"]){
+      const amount=BigInt(row[key]);
+      result[key][part]+=amount;
+      result[key].closing+=amount;
+    }
+  }
+  return result;
+}
+
 // Rebuild from original vouchers, independently of the server's running totals.
 // Activity is newest-first, with the server's exact tie order for same-day edits.
 export function verifyBalances(db,cash,scope=""){
@@ -9070,19 +9086,24 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     rows=source.filter(r=>visibleLines.has(lineKey(r.id,r.factor)));
     const sum=fn=>money(rows.reduce((s,r)=>s+BigInt(fn(r)),0n));
     const sumBy=(a,b)=>sum(r=>sign(r)*r.gross*(r.kind===a?1:r.kind===b?-1:0));
-    const until=all.filter(a=>!view.to||a.effective_on<=view.to);
     const book=books.find(b=>b.id===view.scope);
     let summary;
     if(view.drafts) summary="초안 "+listRows.length+"건　·　확정할 때만 장부에 반영됩니다.";
     else if(acct){
-      const balance=book?until.find(a=>a.book_id===book.id)?.book_balance??book.opening:null;
+      const balance=book?all.find(a=>a.book_id===book.id&&(!view.to||a.effective_on<=view.to))?.book_balance??book.opening:null;
       summary=`조회 입금 <b>${sum(r=>Math.max(0,r.cash))}</b>　출금 <b>${sum(r=>Math.max(0,-r.cash))}</b>`+
         (book?`　기초(${book.opening_date}) ${money(book.opening)}　종료일 잔액 <b>${view.to&&view.to<book.opening_date?"개설 전":money(balance)}</b>`:"　장부를 고르면 잔액을 확인할 수 있습니다.");
     } else {
-      const balances=until.filter(a=>a.party_id&&(!view.scope||a.party_id===view.scope));
-      const outstanding=k=>money(balances.reduce((s,a)=>s+BigInt(a[k]),0n));
-      summary=`조회 순매출 <b>${sumBy("sale","sale_return")}</b>　순매입 <b>${sumBy("purchase","purchase_return")}</b>
-       　종료일 미수 <b>${outstanding("ar")}</b>　미지급 <b>${outstanding("ap")}</b>`;
+      const balances=partyPeriodBalances(all,view.scope,view.from,view.to);
+      const filtered=q||Object.values(view.filters||{}).some(Boolean);
+      summary=`조회 순매출 <b>${sumBy("sale","sale_return")}</b>　순매입 <b>${sumBy("purchase","purchase_return")}</b>　`;
+      if(!balances)summary+="시작일과 종료일을 확인하세요.";
+      else{
+        const {ar,ap}=balances;
+        if(filtered)summary+="잔액은 검색 조건 제외　";
+        if(view.from&&view.scope)summary+=`<span data-party-opening title="기간 증감 · 미수 ${money(ar.change)}원 · 미지급 ${money(ap.change)}원">이월 미수 ${money(ar.opening)}　미지급 ${money(ap.opening)}</span>　`;
+        summary+=`종료일 미수 <b>${money(ar.closing)}</b>　미지급 <b>${money(ap.closing)}</b>`;
+      }
     }
     $("totals").innerHTML=summary+(rows.length!==listRows.length?"　·　상세 "+rows.length+"행":"");
     const queue=$("creditQueue");

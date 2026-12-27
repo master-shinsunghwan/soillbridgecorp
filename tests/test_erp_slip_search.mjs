@@ -302,6 +302,16 @@ import {plannedTrade,selectedReturn,tradeTarget} from "../static/erp/desktop.js"
   assert.equal(selectedReturn([],sale,{lines:[sale,{...sibling,movement_id:"ship"}]}),undefined);
   console.log("PASS selected return for a posted trade rejects linked, exhausted, incomplete or reversed sources");
 }
+import {partyPeriodBalances} from "../static/erp/ledger.js";
+{
+  const row={party_id:"S",effective_on:"2026-12-02",ar:300,ap:0};
+  const rows=[{...row,effective_on:"2026-12-01"},row,{...row,ar:-100},
+    {...row,party_id:"P",ar:0,ap:400},{...row,effective_on:"2026-12-03"}];
+  assert.deepEqual(partyPeriodBalances(rows,"S","2026-12-02","2026-12-02").ar,{opening:300n,change:200n,closing:500n});
+  assert.equal(partyPeriodBalances(rows,"S","","").ap.closing,0n);
+  assert.equal(partyPeriodBalances(rows,"","","").ap.closing,400n);
+  assert.equal(partyPeriodBalances(rows,"S","2026-12-03","2026-12-01"),null);
+}
 import {voucherTaxComparison,lineTaxComparison} from "../static/erp/ledger.js";
 {
   const amounts=[1005n,2005n];
