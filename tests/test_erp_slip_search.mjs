@@ -1962,6 +1962,13 @@ import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNot
     assert.equal(notice([{...original,...patch}]),"");
   assert.equal(notice([original,{target_id:"original",state:"draft",gross:1100}]),"기존 원전표는 초안에 잔액이 모두 배정되어 제외했습니다.");
   console.log("PASS fully applied settlement originals stay distinct from draft allocations and reversals");
+  const payment={state:"posted",target_id:original.id,trade_date:"2026-12-10",reversed_on:"2026-12-20",gross:1100};
+  const review={rows:[original]};
+  const check=(before,after,date)=>settlementReselectNotice(original,after,review,date,before);
+  assert.equal(check([original],[original,payment],"2026-12-02"),"2026-12-02 배정 한도 변경 · 1,100원 → 0원");
+  assert.equal(check([original,payment],[original],"2026-12-19"),"2026-12-19 배정 한도 변경 · 0원 → 1,100원");
+  assert.equal(check([original],[original,payment],"2026-12-20"),"");
+  console.log("PASS settlement reselection detects a changed date limit even at unchanged current balance");
 }
 {
   const line={id:"S",state:"posted",kind:"sale",free:1100n};

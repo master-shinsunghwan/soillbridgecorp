@@ -1632,13 +1632,19 @@ export function settlementPlanChange(previous,current,beforeBooks,afterBooks){
   return !old||!next||bookLabel(old)!==bookLabel(next)?"원전표의 결제 예정 장부 이름 또는 번호를 다시 확인하세요.":"";
 }
 
-export function settlementReselectNotice(previous,entries,review){
+export function settlementReselectNotice(previous,entries,review,day,priorEntries){
   const current=entries.find(row=>row.id===previous.id);
   if(!sameVoucherSource(previous,current))return "";
   // Returns and credits can also close a balance, without a cash payment.
   if(current.remaining===0||current.remaining==="0")return "확정 내역 반영 후 미결 잔액이 0원입니다.";
   if(review.previousReserved)return "기존 원전표는 초안에 잔액이 모두 배정되어 제외했습니다.";
-  return settlementAvailabilityChange(previous,review.rows.find(row=>row.id===previous.id));
+  const candidate=review.rows.find(row=>row.id===previous.id);
+  const change=settlementAvailabilityChange(previous,candidate);
+  if(!day||!priorEntries||!candidate)return change;
+  const before=settlementDateLimit(previous,priorEntries)(day);
+  const after=settlementDateLimit(candidate,entries)(day);
+  if(before===after||before===previous.free&&after===candidate.free)return change;
+  return [change,day+" 배정 한도 변경 · "+money(before)+"원 → "+money(after)+"원"].filter(Boolean).join(" · ");
 }
 
 export function quickSettlementReview(entries,kind,day,scope,previousId){
@@ -12569,7 +12575,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           catalogChange=voucherCatalogChange(r,db,latest);
           catalogChange=catalogChange||settlementPlanChange(r,latest.finance.entries.find(e=>e.id===r.id),
             db.finance.books,latest.finance.books);
-          availabilityChange=[catalogChange,settlementReselectNotice(r,latest.finance.entries,review)].filter(Boolean).join(" ");
+          availabilityChange=[catalogChange,settlementReselectNotice(r,latest.finance.entries,review,lookupDay,db.finance.entries)].filter(Boolean).join(" ");
           reason=availabilityChange||settlementReviewBlock(r,review);
           if(!latest.finance.books.length||!review.rows.length){
             reason=reason||"선택 가능한 결제 장부 또는 미결 전표가 없습니다.";
