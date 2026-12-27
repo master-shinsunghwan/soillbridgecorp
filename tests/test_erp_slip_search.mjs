@@ -1602,6 +1602,13 @@ import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNot
   assert.match(returnReselectNotice(base,2,[base,{...line,quantity:2}]),/2 → 0/);
   assert.equal(returnReselectNotice(base,2,[base,{...line,target_id:"b"}]),"");
   assert.match(returnReselectNotice(base,2,[{...base,reversal_id:"cancel"}]),/취소/);
+  const linked={...base,movement_id:"ship"};
+  const ship={action_id:"ship",operation:"ship",reservation_id:"r",party_id:"p",sku_id:"s",created_at:"2026-01-01"};
+  const back={...ship,operation:"return",action_id:"back",quantity:3,created_at:"2026-01-02"};
+  assert.equal(returnReselectNotice(linked,2,[linked],1,[ship,back]),"회수분 중 반입 가능 변경 · 1 → 2");
+  assert.equal(returnReselectNotice(linked,2,[linked],3,[ship,back]),"");
+  assert.match(returnReselectNotice(linked,2,[linked],1,[ship,{...back,sku_id:"other"}]),/1 → 0/);
+  console.log("PASS linked returns cap refreshed recoveries by original room");
   console.log("PASS return reselection compares remaining units on the original row only");
 }
 {

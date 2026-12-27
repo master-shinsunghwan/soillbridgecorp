@@ -1434,12 +1434,19 @@ export function settlementAvailabilityChange(previous,current){
   return label?label+" 가능 금액 변경 · "+money(previous.free)+"원 → "+money(current.free)+"원":"";
 }
 
-export function returnReselectNotice(original,previousRoom,entries){
+export function returnReselectNotice(original,previousRoom,entries,previousRecovery,moves){
   const current=entries.find(e=>e.id===original.id);
   if(!sameVoucherSource(original,current))return "이전 원전표가 변경되었거나 취소되었습니다.";
   const left=current.quantity-(returnAllocations(entries).get(current.id)?.quantity||0);
   if(left<0)return "원전표 반품 수량을 다시 확인하세요.";
-  return left===previousRoom?"":"원전표 잔여 수량 변경 · "+money(previousRoom)+" → "+money(left);
+  const changes=[];
+  if(left!==previousRoom)changes.push("원전표 잔여 수량 변경 · "+money(previousRoom)+" → "+money(left));
+  if(original.movement_id&&previousRecovery!=null&&Array.isArray(moves)){
+    const before=Math.min(previousRoom,previousRecovery);
+    const after=Math.min(left,recoveryIndex(moves,entries).available(original.movement_id));
+    if(before!==after)changes.push("회수분 중 반입 가능 변경 · "+money(before)+" → "+money(after));
+  }
+  return changes.join(" / ");
 }
 
 export function settlementReselectNotice(previous,entries,review){
@@ -11837,7 +11844,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         latest=await refreshReturnSource?.();
         if(!latest||!dialog.open||!reselect.isConnected||writing||reselect.disabled||
            document.querySelector("dialog[open]:not(#moneyDialog)"))return;
-        availabilityChange=returnReselectNotice(r,returnRoom(r),latest.finance.entries);
+        availabilityChange=returnReselectNotice(r,returnRoom(r),latest.finance.entries,
+          r.movement_id?recovery().available(r.movement_id):null,latest.fulfilment);
       }else if(op==="settle"){
         const active=()=>dialog.open&&reselect.isConnected&&!writing&&
           !document.querySelector("dialog[open]:not(#moneyDialog)");
