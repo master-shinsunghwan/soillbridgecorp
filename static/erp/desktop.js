@@ -3461,7 +3461,14 @@ export function lookupOrder(fields,value){
   }};
 }
 
-export function bookPickerMatcher(query,mode,partyCodeFor){
+export function bookPickerMatcher(query,mode,partyCodeFor,bookNumberFor){
+  if(bookNumberFor&&/(?:^|\s)장부번호[:：]/.test(query)){
+    if(/(?:^|\s)거래처코드[:：]/.test(query))return ()=>false;
+    return pickerCodeMatcher(query,mode,/^장부번호[:：](.*)$/,(_,id)=>{
+      const number=bookNumberFor(id);
+      return number==null?null:String(number);
+    });
+  }
   if(!partyCodeFor)return ledgerMatcher(query,mode);
   return pickerCodeMatcher(query,mode,/^거래처코드[:：](.*)$/,(_,id)=>partyCodeFor(id));
 }
@@ -3645,12 +3652,14 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const balances=item?null:lookupBalances(db?.finance,type,db?.parties);
   const bookOrder=!item&&db?.finance?document.createElement("select"):null;
   const bookClasses=new Map(),classLabels={cash:"현금",deposit:"예금",unclassified:"미분류"};
+  const bookNumbers=new Map();
   let classFilter;
   if(bookOrder&&(combined||cash)){
     // Payment lookups can exclude books by opening date or payment method.
     const eligibleBookIds=new Set(options.map(([id])=>id));
     for(const b of db.finance.books){
       const id=combined?"cash:"+b.id:b.id;
+      if(eligibleBookIds.has(id)&&b.profile?.book_no!=null)bookNumbers.set(id,b.profile.book_no);
       if(eligibleBookIds.has(id))bookClasses.set(id,reportBookClass(b));
     }
     if([...bookClasses.values()].some(key=>key!=="unclassified")){
@@ -3838,7 +3847,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   function matchingOptions(){
     if(selectedOnly)return [...picks.values()].map(p=>p.option);
     const matches=item?itemPickerMatcher(input.value,mode.value):
-      bookPickerMatcher(input.value,mode.value,partyCodes&&(id=>partyCodes.get(id)));
+      bookPickerMatcher(input.value,mode.value,partyCodes&&(id=>partyCodes.get(id)),
+        (cash||combined)&&(id=>bookNumbers.get(id)));
     const choices=bookToggle&&favoritesOnly?favorites:options;
     const found=choices.filter(([id,label,fields,info])=>(!stockFilter?.checked||info?.hasStock)&&
       (!classFilter?.value||bookClasses.get(id)===classFilter.value)&&
@@ -4146,6 +4156,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       input.focus();
       input.select();
     });
+  }
+  if(cash||combined){
+    input.placeholder=combined?"장부번호:101 · 거래처코드:S1":"장부명 · 장부번호:101";
+    input.title+=" · 장부번호:101처럼 입력하면 등록한 장부번호로 정확히 찾습니다.";
   }
   if(item||partyCodes){
     const example=item?"품목코드:A-028":"거래처코드:S1";

@@ -4669,6 +4669,19 @@ import {bookPickerMatcher,itemPickerMatcher} from "../static/erp/desktop.js";
   console.log("PASS party codes in book pickers are exact and stay inside the existing choices");
 }
 {
+  const numbers=id=>({"cash:a":731,"cash:b":7310})[id];
+  for(const mode of ["prefix","contains"]){
+    const match=q=>bookPickerMatcher(q,mode,id=>id==="ledger:a"?"731":null,numbers);
+    assert.ok(match("시험 장부번호：731")(["시험 통장"],"cash:a"));
+    assert.ok(!match("장부번호:731")(["7310"],"cash:b"));
+    assert.ok(!match("장부번호:731")(["731"],"ledger:a"));
+    assert.ok(match("거래처코드:731")(["731"],"ledger:a"));
+    for(const q of ["장부번호:","장부번호:731 장부번호:7310","장부번호:731 거래처코드:731"])
+      assert.ok(!match(q)(["731"],"cash:a"));
+  }
+  console.log("PASS cash book number filters exclude longer numbers and party codes");
+}
+{
   const fields=["A-028","팬 28cm","특판용 프라이팬"];
   assert.equal(ledgerMatcher(" 028 ","prefix")(fields),false);
   assert.equal(ledgerMatcher(" 028 ","contains")(fields),true);
