@@ -3161,6 +3161,12 @@ export function privatePickerStep(e,index,count){
   if(e.key==="/"&&index>=0)return -1;
 }
 
+const emptyOrZeroTax=value=>value===""||/^0{1,12}$/.test(value);
+export function emptyExemptNotes(rows,exempt,invalidIndex=-1){
+  return rows.flatMap((row,i)=>i!==invalidIndex&&exempt.has(row.sku)&&!row.itemNote&&
+    emptyOrZeroTax(row.tax)?[i]:[]);
+}
+
 export function taxFreeProductIds(db){
   if(!db.permissions.includes("erp_view"))return new Set();
   const codes=new Set((db.itemProfiles||[]).filter(p=>p.tax_free).map(p=>p.code));
@@ -8348,6 +8354,17 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   const stockById=new Map(f.manualStock?db.stock.map(s=>[s.id,s]):[]);
   const note=form.querySelector("[data-item-note]");
   const taxNote=form.querySelector("[data-tax-note]");
+  const batchNotes=form.querySelector("[data-exempt-notes]");
+  const noteTargets=()=>emptyExemptNotes(lines,taxFreeItems,f.tax.validity.badInput||note.value?current:-1);
+  batchNotes.onclick=()=>{
+    if(save.disabled||lines.length<2||!["sale","purchase"].includes(f.kind.value))return;
+    lines[current]=read();
+    for(const i of noteTargets()){
+      if(i===current)note.value="면세";
+      else lines[i].itemNote="면세";
+    }
+    form.oninput();
+  };
   const zeroTax=form.querySelector("[data-zero-exempt]");
   function canEnterZero(){
     return ["purchase","sale"].includes(f.kind.value)&&!!f.party.value&&!f.costType.value&&
@@ -8362,7 +8379,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     f.tax.select();
   };
   taxNote.onclick=()=>{
-    if(save.disabled||note.disabled||note.value||!taxFreeItems.has(f.sku.value)||Number(f.tax.value)>0)return;
+    if(save.disabled||note.disabled||note.value||!taxFreeItems.has(f.sku.value)||f.tax.validity.badInput||!emptyOrZeroTax(f.tax.value))return;
     note.value="면세";
     form.oninput();
     note.focus();
@@ -8739,7 +8756,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     note.parentElement.hidden=note.disabled=!f.sku.value||!!f.costType.value;
     const exempt=!note.disabled&&taxFreeItems.has(f.sku.value);
     zeroTax.hidden=!canEnterZero();
-    taxNote.hidden=!exempt||!!note.value||Number(f.tax.value)>0||f.tax.validity.badInput;
+    taxNote.hidden=!exempt||!!note.value||!emptyOrZeroTax(f.tax.value)||f.tax.validity.badInput;
     note.placeholder=taxNote.hidden?"이 품목에만 저장 · 명세서 제외":"면세 품목 · 내부 비고 선택 입력";
     const key=supplyKey();
     supplyField.disabled=!f.party.value||!f.sku.value||!!f.costType.value;
@@ -8774,9 +8791,15 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       find.setAttribute("aria-keyshortcuts",multi?"F2 F12":"F2 F5 F12");
       find.title=multi?"품목 찾기 (F2 또는 품목·수량 칸에서 F12)":findTitle;
     }
+    batchNotes.hidden=true;
     if(!multi){list.replaceChildren();return;}
     display.querySelector("strong").textContent="품목 "+lines.length+"건 · 목록 전환 F5";
     lines[current]=read();
+    const noteCount=noteTargets().length;
+    if(noteCount&&["sale","purchase"].includes(f.kind.value)){
+      batchNotes.hidden=false;
+      batchNotes.textContent="빈 비고에 면세 일괄 입력 ("+noteCount+"건)";
+    }
     let supply=0n,tax=0n,missing=0;
     let exemptSupply=0n,exemptTax=0n,exemptCount=0;
     const complete=[],comparisonBases=[];
@@ -11351,6 +11374,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<label hidden data-internal-note>품목 비고 · 내부용<input type="text" data-item-note maxlength="160" placeholder="이 품목에만 저장 · 명세서 제외"></label>'+
           '<button type="button" data-zero-exempt hidden title="선택한 면세 표시 품목의 빈 세액만 입력합니다. 단가와 비고는 유지합니다.">면세 품목 · 세액 0원 입력</button>'+
           '<button type="button" data-tax-note hidden title="세액은 변경하지 않고 내부 비고에만 입력합니다">면세 비고 입력</button>'+
+          '<button type="button" data-exempt-notes hidden title="품목대장 면세 표시 중 세액이 비어 있거나 0원인 행만 적용합니다. 세액과 기존 비고는 유지합니다."></button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F5"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.'+

@@ -718,7 +718,16 @@ import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmou
   }
   console.log("PASS bulk item selection caps new rows at ten and preserves partial manual input");
 }
-import {taxFreeProductIds} from "../static/erp/ledger.js";
+import {taxFreeProductIds,emptyExemptNotes} from "../static/erp/ledger.js";
+{
+  const rows=[{sku:"a",tax:""},{sku:"a",tax:"0"},{sku:"a",tax:"15"},
+    {sku:"a",tax:"0",itemNote:"직접 입력"},{sku:"b",tax:"0"},{sku:"a",tax:"-1"}];
+  const exempt=new Set(["a"]);
+  assert.deepEqual(emptyExemptNotes(rows,exempt),[0,1]);
+  assert.deepEqual(emptyExemptNotes(rows,new Set()),[]);
+  assert.deepEqual(emptyExemptNotes(rows,exempt,0),[1]);
+  console.log("PASS exempt notes only target blank notes without positive or invalid tax");
+}
 {
   const db={permissions:[],itemProfiles:[{code:"A",tax_free:true},{code:"B",tax_free:false}],
     finance:{products:[{id:"a",code:"A"},{id:"b",code:"B"},{id:"c",code:"C"}]}};
