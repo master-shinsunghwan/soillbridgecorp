@@ -926,12 +926,25 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
   modal.innerHTML=`<h2>거래범주 자료선택</h2><div class="pickerFields">
     <input type="search" aria-label="범주명 검색" placeholder="범주명 · 비고 검색" aria-keyshortcuts="Enter ArrowDown ArrowUp F12" title="Enter 또는 ↓ 목록 이동 · ↑ 마지막 항목 · F12 검색어로 복귀">
     <button type="button" data-clear>전체 해제</button></div>
+    <div class="buttons"><button type="button" data-select-results>검색 결과 선택</button>
+    <button type="button" data-clear-results>검색 결과 해제</button>
+    <button type="button" data-restore>처음 선택 복원</button></div>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><button type="button" data-cancel>취소</button>
     <button class="primary" type="button" data-apply>선택 적용</button></div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
   const status=modal.querySelector("[role=status]");
   const firstChoice=()=>list.querySelector("input:checked")||list.querySelector("input");
+  if(!options.some(option=>option.note))input.placeholder="범주명 검색";
+  const addResults=modal.querySelector("[data-select-results]");
+  const clearResults=modal.querySelector("[data-clear-results]");
+  const restore=modal.querySelector("[data-restore]");
+  restore.onclick=()=>{
+    ids.clear();
+    for(const id of selected)ids.add(id);
+    draw();
+    input.focus();
+  };
   function include(box,previous=[]){
     // A native double click toggles twice. Keep the original primary category first.
     const order=[...previous.filter(id=>ids.has(id)||id===box.value),...ids,box.value];
@@ -944,7 +957,24 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
   function draw(){
     const match=ledgerMatcher(input.value,"contains");
     const found=options.filter(o=>match([o.label,o.note]));
-    const count=()=>status.textContent="검색 "+found.length+"건 · 전체 선택 "+ids.size+"건";
+    const count=()=>{
+      const visible=found.filter(o=>ids.has(o.value)).length;
+      const ordered=[...ids];
+      status.textContent="검색 "+found.length+"건 · 전체 선택 "+ids.size+"건 · 현재 목록 선택 "+visible+"건";
+      addResults.disabled=visible===found.length;
+      clearResults.disabled=!visible;
+      restore.disabled=selected.length===ordered.length&&ordered.every((id,i)=>id===selected[i]);
+    };
+    addResults.onclick=()=>{
+      for(const option of found)ids.add(option.value);
+      draw();
+      input.focus();
+    };
+    clearResults.onclick=()=>{
+      for(const option of found)ids.delete(option.value);
+      draw();
+      input.focus();
+    };
     count();
     list.innerHTML=found.map(o=>`<label><input type="checkbox" value="${esc(o.value)}" ${ids.has(o.value)?"checked":""}>
       <span>${esc(o.label)}<small>${esc(o.note)}</small></span></label>`).join("");
