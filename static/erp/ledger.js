@@ -854,7 +854,7 @@ export function needsSlipItemReview(name,{sku,costType}){
     !sku.disabled&&!sku.hidden&&!costType?.value;
 }
 
-export function needsSlipDateReview(name,fields){
+export function needsSlipDateReview(name,fields,direct=false){
   const date=fields.date;
   if(!date||date.disabled||date.readOnly||date.hidden)return false;
   // A mouse or touch can jump straight to amounts, bypassing the book step.
@@ -872,7 +872,7 @@ export function needsSlipDateReview(name,fields){
     if(trades.includes(kind))return !!fields.party?.value&&!date.validity.valid;
     if(["income","expense"].includes(kind))return !!fields.book?.value&&!date.validity.valid;
   }
-  if(name==="book"||name==="kind"&&["income","expense"].includes(fields.kind?.value))
+  if(name==="book"||(name==="kind"||direct&&name==="memo")&&["income","expense"].includes(fields.kind?.value))
     return !!fields.book?.value&&!date.validity.valid;
   return (name==="party"||name==="kind")&&!!fields.party?.value&&
     trades.includes(fields.kind?.value)&&!date.validity.valid;
@@ -1984,6 +1984,11 @@ export function directSlipStep(e,name,fields){
   if(name==="sku"&&fields.sku?.value&&!fields.sku.disabled&&fields.qty&&
       !fields.qty.disabled&&!fields.qty.readOnly&&!fields.qty.hidden)return "qty";
   if(name==="planBook")return afterPaymentBook(fields);
+  // Direct cash entry puts the amount before the memo. Quick entry reverses that order.
+  if(name==="memo"&&["income","expense"].includes(fields.kind?.value)){
+    const price=fields.price;
+    if(price&&!price.disabled&&!price.readOnly&&!price.hidden&&price.validity?.valid===false)return "price";
+  }
   if(name==="reference"&&fields.separateReason?.required&&!fields.separateReason.disabled)return "separateReason";
   if(name==="reference"||name==="separateReason")return "review";
   if(name==="tax"&&fields.returnMode&&quickAmountStep(fields,name)==="qty")return "qty";
@@ -14225,11 +14230,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
         // Recheck the date even when the user skipped straight to amounts.
-        if(needsSlipDateReview(e.target.name,f)){
+        if(needsSlipDateReview(e.target.name,f,advance===directSlipStep)){
           // Resume only the interrupted direct entry. Tab, clicks and a new
           // dialog must keep the usual date-to-book navigation.
           if(!payload.quickEntry&&payload.op==="draft"&&
-              ["sku","costType","qty","price","tax","movement"].includes(e.target.name)){
+              ["sku","costType","qty","price","tax","movement","memo"].includes(e.target.name)){
             const date=f.date;
             dateResume.set(date,e.target);
             date.addEventListener("blur",()=>dateResume.delete(date),{once:true});
@@ -14244,7 +14249,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           return;
         }
         const zeroTax=$("zeroQuickTax");
-        if((e.target===f.price&&step==="qty")||
+        if((advance===directSlipStep&&e.target===f.memo&&step==="price")||
+            (e.target===f.price&&step==="qty")||
             ((e.target===f.tax||e.target===f.planBook)&&["qty","price","tax"].includes(step))){
           focusSlipField(f[step]);
           f[step].reportValidity();

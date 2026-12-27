@@ -505,6 +505,10 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
   assert.equal(needsSlipDateReview("party",{...fields,date:{validity:{valid:true}}}),false);
   for(const value of ["income","expense"]){
     const cash={book:{value:"B"},kind:{value}};
+    const invalid={...cash,date:{validity:{valid:false}}};
+    assert.equal(needsSlipDateReview("memo",invalid,true),true);
+    assert.equal(needsSlipDateReview("memo",invalid,false),false);
+    assert.equal(needsSlipDateReview("memo",{...invalid,book:{value:""}},true),false);
     for(const name of ["book","kind"]){
       for(const reason of ["valueMissing","badInput","rangeOverflow","rangeUnderflow"]){
         const date={validity:{valid:false,[reason]:true}};
@@ -3656,6 +3660,14 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   console.log("PASS selected manual item advances to editable quantity only on explicit Enter");
   assert.equal(directSlipStep(key,"price",{...cash,memo:{readOnly:true}}),"reference");
+  for(const value of ["income","expense"]){
+    const price={validity:{valid:false}};
+    const form={kind:{value},memo:{},price,reference:{}};
+    assert.equal(directSlipStep(key,"memo",form),"price");
+    for(const flag of ["disabled","readOnly","hidden"])
+      assert.equal(directSlipStep(key,"memo",{...form,price:{...price,[flag]:true}}),"reference");
+    assert.equal(directSlipStep(key,"memo",{...form,price:{validity:{valid:true}}}),"reference");
+  }
   assert.equal(directSlipStep(key,"reference",{...sale,separateReason:{disabled:true}}),"review");
   assert.equal(directSlipStep(key,"reference",{...sale,separateReason:{required:true}}),"separateReason");
   assert.equal(directSlipStep(key,"separateReason",sale),"review");
