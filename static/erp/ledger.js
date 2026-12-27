@@ -8598,7 +8598,7 @@ function bindQuantityReview(form,terms,unitFor,focusSlipField,copied=false){
 
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
-  let catalog;
+  let catalog,lineSpecs;
   // The purchase lookup can refresh while a different line is being edited.
   let bySku,indexed;
   function linkedMatch(row){
@@ -9194,6 +9194,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     let exemptSupply=0n,exemptTax=0n,exemptCount=0;
     const complete=[],comparisonBases=[];
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
+    lineSpecs??=currentProductSpecs(db);
     const collisions=[],unchecked=[],memoReviews=[];
     const priceItems=pricedItems();
     const stockWarnings=lines.map(row=>manualStockWarning(row,f.kind.value,stockById));
@@ -9224,6 +9225,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       return `<div class="manualLine" ${total.length>11?"data-long-amount":""} ${i===current?'aria-current="true"':""}>
         <button type="button" data-line="${i}" aria-label="${i+1}번째 품목 수정">
           <strong>${i+1}. ${label}${unit}${i===current?" · 편집 중":""}</strong>
+          ${lineSpecs.has(row.sku)?`<small data-line-spec>현재 규격 · ${esc(lineSpecs.get(row.sku))}</small>`:""}
           ${row.itemNote?`<small data-internal-note>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${recent?`<small data-line-recent>${esc(recent)}</small>`:""}
           ${privateLabel?`<small data-line-private>${esc(privateLabel)}</small>`:""}
