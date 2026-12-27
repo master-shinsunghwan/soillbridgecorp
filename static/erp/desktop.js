@@ -1116,6 +1116,16 @@ export function ledgerLineLookup(query){
       continue;
     }
     if(key!=="거래일"&&key!=="반영일"){
+      const range=/^([\d,]+)원?(?:±|\+\/?-)([\d.]+)%$/.exec(value);
+      if(range){
+        const bounds=slipBounds(range[1],range[2]);
+        if(key==="수량"||bounds.error)return ()=>false;
+        checks.push(row=>{
+          const actual=ledgerLineValue(row.entry,key);
+          return /^\d+$/.test(actual)&&actual>=bounds.low&&actual<=bounds.high;
+        });
+        continue;
+      }
       if(!/^(\d+|\d{1,3}(?:,\d{3})+)원?$/.test(value)||key==="수량"&&value.endsWith("원"))return ()=>false;
       const amount=value.replace(/[,원]/g,"").replace(/^0+(?=\d)/,"");
       checks.push(row=>String(ledgerLineValue(row.entry,key))===amount);
@@ -5262,6 +5272,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayMode").onclick=()=>switchJournalView(!v.split);
   $("daySearch").title+=" · 거래일:20261201 반영일:2026-12-02 품목코드:A-028 (조회 기간 내 같은 행)";
   $("daySearch").title+=" · 수량:2 단가:1,000 공급가:2000 세액:200 합계:2200 (품목 행 기준, 취소도 원금액)";
+  $("daySearch").title+=" · 금액 허용률 예시 합계:20000±10% 또는 합계:20000+-10%";
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
   $("daySearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
   $("daySearch").title+=" · 중요도:보통, 중요도:중요, 중요도:매우중요";

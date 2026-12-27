@@ -4077,6 +4077,13 @@ import {partyLedgerLookup} from "../static/erp/ledger.js";
     assert.equal(hit(q),false);
   assert.equal(hit("수량:20",{kind:"receipt",sku_id:null}),false);
   assert.equal(hit("공급가:20000",{tax:null}),false);
+  assert.ok(hit("합계:20,000원±10% 공급가:20000+-0% 단가:999+/-1%"));
+  assert.ok(hit("합계:20000±10%",{gross:18000}));
+  for(const q of ["합계:20000±9.9999%","수량:20±10%","합계:20000±%","합계:20,00±10%","합계:20000±101%","합계:20000±10"])
+    assert.equal(hit(q),false);
+  assert.equal(hit("세액:100±100%",{tax:null}),false);
+  assert.ok(hit("세액:100±100%",{tax:0}));
+  assert.equal(hit("단가:500±0.1%",{price:501}),false);
 }
 console.log("PASS exact ledger line amounts distinguish supply, tax and gross even for reversals");
 console.log("PASS exact item and source or posting date filters ignore incidental memo matches");
