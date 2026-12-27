@@ -1968,7 +1968,16 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const left=out.scrollLeft;
     draw();
     const index=shown.indexOf(entry);
-    if(index>=0)highlight(out.querySelector(`[data-hit="${index}"]`));
+    if(index>=0){
+      const hit=out.querySelector(`[data-hit="${index}"]`);
+      highlight(hit);
+      if(productHistory&&hit){
+        const historyRowTop=hit.getBoundingClientRect().top-out.getBoundingClientRect().top-out.clientTop;
+        const headerHeight=hit.closest("table").tHead.offsetHeight;
+        if(historyRowTop+hit.offsetHeight>out.clientHeight)
+          out.scrollTop+=Math.min(historyRowTop-headerHeight,historyRowTop+hit.offsetHeight-out.clientHeight);
+      }
+    }
     else if(entry&&(shown.length||directionChanged)){
       highlight(null);
       retainedEntry=entry;
