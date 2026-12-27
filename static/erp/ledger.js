@@ -11332,6 +11332,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const action=(head.voucher_ref?"전표 ":group.length+"건 전체 ")+({post:"확정",discard:"폐기",reverse:"취소"})[op];
     const catalog=new Map(db.finance.products.map(p=>[p.id,p]));
     const quantities=manualQuantityReview(group,catalog,head.kind,op);
+    const splits=quantities&&op!=="discard"&&group.some(e=>e.manual_stock_id)?
+      manualWarehouseSplits(group,catalog,new Map((db.stock||[]).map(s=>[s.id,s]))):[];
     // Compare the aliases actually applied, even if the book has since changed.
     const shared=sharedAliasSkus(group.filter(e=>e.private_basis).map(e=>({
       sku_id:e.sku_id,alias:e.private_alias,active:true
@@ -11352,6 +11354,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       </section>`).join("")}</div>
       ${slipNoteSummary(head)}
       ${quantities?`<p class="manualQuantities">${esc(quantities)}</p>`:""}
+      ${splits.map(text=>`<p class="manualQuantities" data-warehouse-split>${esc(text)}</p>`).join("")}
       <p>공급가 ${money(total-tax)}원 · 세액 ${money(tax)}원</p>
       <p id="gross">합계 ${money(total)}원</p>
       ${op==="post"?planReview(head):""}
