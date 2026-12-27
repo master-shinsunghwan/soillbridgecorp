@@ -4626,12 +4626,14 @@ function memoAccount(row){
   return row.party?"party:"+row.party:"book:"+row.book;
 }
 
-export function matchingSlipMemos(rows,accounts,{from,to,account,query}){
+export function matchingSlipMemos(rows,accounts,{from,to,account,query,fixedMode="period"}){
+  if(from&&to&&from>to)return [];
   const matches=ledgerMatcher(query,"contains");
   return rows.filter(row=>{
     const key=memoAccount(row);
-    return accounts.has(key)&&(!account||key===account)&&(!from||row.date>=from)&&(!to||row.date<=to)&&
-      matches([accounts.get(key),row.body]);
+    const inPeriod=(!from||row.date>=from)&&(!to||row.date<=to);
+    const visible=fixedMode==="only"?row.fixed:inPeriod||(fixedMode==="include"&&row.fixed);
+    return visible&&accounts.has(key)&&(!account||key===account)&&matches([accounts.get(key),row.body]);
   }).sort((a,b)=>Number(b.fixed)-Number(a.fixed)||b.date.localeCompare(a.date));
 }
 
@@ -4651,6 +4653,11 @@ export function slipMemos(db,api,view,scope="",focused=null){
         <input type="date" aria-label="메모 시작일" data-from><input type="date" aria-label="메모 종료일" data-to>
         <select aria-label="조회 장부"><option value="">전체 장부</option>${options}</select>
         <input type="search" aria-label="메모 검색" aria-keyshortcuts="ArrowDown ArrowUp Enter" placeholder="장부명 · 코드 · 메모 (공백으로 구분)">
+        <select aria-label="고정메모 조회 범위" data-fixed-mode>
+          <option value="period">조회 기간 내 메모</option>
+          <option value="include">기간 밖 고정메모 포함</option>
+          <option value="only">고정메모만 · 전체 기간</option>
+        </select>
       </div>
       <p role="status"></p><div class="pickerList"></div>
       <div class="buttons"><button type="button" data-close>닫기</button>
@@ -4662,7 +4669,7 @@ export function slipMemos(db,api,view,scope="",focused=null){
         <label>거래일자<input type="date" name="date" required max="${kstDate()}"></label>
         <label>장부명<select name="account" required><option value="">선택</option>${options}</select></label>
         <label class="priceCheck"><input type="checkbox" name="fixed">고정메모</label>
-        <small>고정하면 날짜가 잠기고 조회 기간 안에서 위에 표시됩니다.</small>
+        <small>고정하면 날짜가 잠기고 목록 위에 표시됩니다. 조회 범위에서 기간 밖 고정메모도 볼 수 있습니다.</small>
         <label>메모<textarea name="body" rows="6" maxlength="1000" required></textarea></label>
         <small>내부용 메모입니다. 잔액·재고에 반영되지 않으며 거래명세서에도 표시되지 않습니다.</small>
         ${write?'<small class="slipKeys">Ctrl+Enter 저장　·　Shift+Esc 저장하지 않고 목록으로</small>':""}
@@ -4673,7 +4680,8 @@ export function slipMemos(db,api,view,scope="",focused=null){
     </form>`;
   const el=s=>modal.querySelector(s),section=el("section"),form=el("form"),f=form.elements,
     title=el("h2"),status=el("[role=status]"),list=el(".pickerList"),error=el("[role=alert]"),
-    from=el("[data-from]"),to=el("[data-to]"),account=el("select"),search=el("input[type=search]");
+    from=el("[data-from]"),to=el("[data-to]"),account=el("select"),search=el("input[type=search]"),
+    fixedMode=el("[data-fixed-mode]");
   from.value=view.from||"";
   to.value=view.to||"";
   if(scope&&accounts.has(scope+":"+view.scope))account.value=scope+":"+view.scope;
@@ -4696,20 +4704,21 @@ export function slipMemos(db,api,view,scope="",focused=null){
   function draw(message=""){
     for(const button of shortcuts)button.setAttribute("aria-pressed",String(account.value===button.dataset.memoAccount));
     if(!rows)return; // Keep loading and retry messages visible when changing books.
-    const matches=matchingSlipMemos(rows,accounts,{from:from.value,to:to.value,account:account.value,query:search.value});
+    const matches=matchingSlipMemos(rows,accounts,{from:from.value,to:to.value,account:account.value,query:search.value,fixedMode:fixedMode.value});
     list.replaceChildren();
     status.textContent=message+(from.value&&to.value&&from.value>to.value?"조회 기간을 확인하세요.":
-      matches.length?matches.length+"건 · 기간 내 고정메모 우선":"조회된 메모가 없습니다.");
+      matches.length?matches.length+"건 · "+(fixedMode.value==="period"?"기간 내 고정메모 우선":fixedMode.selectedOptions[0].text):"조회된 메모가 없습니다.");
     for(const row of matches){
       const button=document.createElement("button");
       button.type="button";
-      button.innerHTML=`<strong>${row.fixed?"고정 · ":""}${esc(row.date)}　${esc(accounts.get(memoAccount(row)))}</strong>
+      const outside=(from.value&&row.date<from.value)||(to.value&&row.date>to.value);
+      button.innerHTML=`<strong>${outside?"기간 밖 · ":""}${row.fixed?"고정 · ":""}${esc(row.date)}　${esc(accounts.get(memoAccount(row)))}</strong>
         <span>${esc(row.body)}</span>`;
       button.onclick=()=>edit(row);
       list.append(button);
     }
   }
-  for(const input of [from,to,account])input.oninput=()=>draw();
+  for(const input of [from,to,account,fixedMode])input.oninput=()=>draw();
   bindSearchInput(search,()=>draw());
   section.onkeydown=e=>{
     if(busy||section.hidden||!["ArrowDown","ArrowUp","Enter","/"].includes(e.key))return;
@@ -4764,7 +4773,16 @@ export function slipMemos(db,api,view,scope="",focused=null){
     search.focus();
   }
   form.oninput=()=>{error.textContent="";};
-  f.fixed.onchange=()=>{f.date.disabled=f.fixed.checked;};
+  f.fixed.onchange=()=>{
+    if(f.fixed.checked&&(!f.date.validity.valid||current?.fixed&&f.date.value!==current.date)){
+      f.fixed.checked=false;
+      error.textContent=!f.date.validity.valid?"고정하기 전에 오늘까지의 유효한 거래일자를 입력하세요.":
+        "고정을 유지하려면 기존 거래일자("+current.date+")로 되돌리세요.";
+      f.date.focus();
+      return;
+    }
+    f.date.disabled=f.fixed.checked;
+  };
   el("[data-back]").onclick=back;
   el("[data-close]").onclick=()=>modal.close();
   el("[data-reload]").onclick=()=>reload();
@@ -4805,8 +4823,11 @@ export function slipMemos(db,api,view,scope="",focused=null){
       for(const c of controls)c.disabled=false;
       busy=false;
     }
-    if(from.value>data.date)from.value=data.date;
-    if(to.value&&to.value<data.date)to.value=data.date;
+    if(!data.fixed&&fixedMode.value==="only")fixedMode.value="period";
+    if(!data.fixed||fixedMode.value==="period"){
+      if(from.value>data.date)from.value=data.date;
+      if(to.value&&to.value<data.date)to.value=data.date;
+    }
     if(account.value)account.value=f.account.value;
     search.value="";
     back();
