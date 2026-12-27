@@ -152,7 +152,24 @@ function navigate(tab,task,value,factor=1,ledgerStockId=null){
     if(!product?.code||!db.stock.some(row=>row.code===product.code))return;
     const origin=ledgerStockId&&stockById.get(ledgerStockId);
     const selectedStock=origin?.code===product.code?origin.id:null;
+    const ledgerTab=active==="ledger"?view():null;
+    const fromJournal=ledgerTab&&journalDestination===ledgerTab;
     go(tab,product.code,"allMoves","exact",selectedStock);
+    if(ledgerTab){
+      const back=document.createElement("button");
+      back.id="productLedgerBack";
+      back.type="button";
+      back.textContent="거래처원장으로 돌아가기";
+      back.onclick=()=>{
+        if(tabs.get("ledger")!==ledgerTab||!db.permissions.includes("erp_finance_view"))return;
+        go("ledger");
+        if(fromJournal)offerJournalReturn();
+        const target=$("finDetail")?.querySelector("[data-ledger-product]")||$("finSearch");
+        target?.focus({preventScroll:true});
+        target?.scrollIntoView({block:"nearest",inline:"nearest"});
+      };
+      $("bar").append(back);
+    }
     if(selectedStock)$("list").querySelector(matchMedia("(min-width:761px)").matches?
       "tr.selected":".cards .active")?.scrollIntoView({block:"nearest"});
     if(matchMedia("(min-width:761px)").matches)$("search").focus({preventScroll:true});
@@ -208,6 +225,7 @@ function go(key, query, movementScope="allMoves",productSearch="both",selectedSt
   if (!Object.hasOwn(labels,key)) return;
   journalDestination=null;
   $("journalBack")?.remove();
+  $("productLedgerBack")?.remove();
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
