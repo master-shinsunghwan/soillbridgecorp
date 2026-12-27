@@ -727,13 +727,14 @@ export function selectedReturn(entries,r,voucher=voucherDetails(entries,r)){
 }
 
 // Use the selected allocation's actual target, never a shared voucher number.
-export function allocationLabel(row,entries,products){
+export function allocationLabel(row,entries,products,factor=row.factor){
   const target=entries.get(row.target_id);
   const side=row.kind==="receipt"?"sale":row.kind==="payment"?"purchase":null;
   const product=side&&row.party_id&&target?.kind===side&&target.party_id===row.party_id&&
     target.reference===row.target&&products.get(target.sku_id);
   const label=typeof product==="string"?product:product&&[product.code,product.name].filter(Boolean).join(" · ");
-  return [row.target,fmt(row.gross)+"원",label].filter(Boolean).join(" · ");
+  const amount=BigInt(row.gross??0)*(factor===-1?-1n:1n);
+  return [row.target,fmt(amount)+"원",label].filter(Boolean).join(" · ");
 }
 
 function returnParent(row,entries){
@@ -5494,6 +5495,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     if(register)$("dayItems").querySelector("[data-private-slip]").onclick=register;
     if(copyCurrent)$("dayCopyCurrent").onclick=()=>startTrade("copySlip",r.id);
     const openLedgerRow=(tab,id,factor)=>{
+      // A manually selected allocation may differ from the amount search hit.
+      if(r.settlement_group&&currentList?.displayLines)
+        v.returnAllocation={id:r.id,factor:r.factor,query:v.query};
       navigate(tab,"entry",id,factor);
       const active=$("finList")?.querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected");
       active?.focus({preventScroll:true});
@@ -5570,7 +5574,12 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     for(const key of checked)if(!visible.has(key))checked.delete(key);
     syncChecks();
     const exact=searchChanged===true?ledgerReferenceIndex(listRows,q):-1;
-    choose(exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,v.id,v.factor))));
+    const index=exact>=0?exact:Math.max(0,listRows.findIndex(r=>rowContains(r,v.id,v.factor)));
+    const back=v.returnAllocation;
+    delete v.returnAllocation;
+    const restore=back&&!searchChanged&&back.query===v.query&&back.id===v.id&&back.factor===v.factor&&
+      listRows[index]?.settlement_group&&rowContains(listRows[index],back.id,back.factor);
+    choose(index,restore?back.id:null);
     list.scrollTop=v.scroll;
     if(exact>=0)alignLedgerSelection(list);
     $("clock").textContent="한국 시간 "+db.asOf.slice(0,16).replace("T"," ")+" 기준　·　확정 거래 "+listRows.length+"건";

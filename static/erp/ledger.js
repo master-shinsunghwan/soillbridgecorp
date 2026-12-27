@@ -10442,7 +10442,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ${postedNotice?'<p class="priceNote" data-posted-private>'+esc(postedNotice)+'</p>':""}
       ${returnProgress(r,returned.get(r.id),product?.unit)}
       ${settlement.length>1?`<label class="allocationPick">품목별 결제
-        <select data-allocation>${opts(settlement.map(e=>[e.id,allocationLabel(e,entries,products)]),r.id)}</select></label>`:""}
+        <select data-allocation>${opts(settlement.map(e=>[e.id,allocationLabel(e,entries,products,r.factor)]),r.id)}</select></label>`:""}
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${esc(v)}</strong></span>`).join("")}</div>
       ${itemNoteSummary(r)}
       ${slipNoteSummary(r)}
