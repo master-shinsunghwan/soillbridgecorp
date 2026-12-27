@@ -9806,6 +9806,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       '</select></label><label>적요 표시<select name="memoMode"><option value="fallback">품목이 없을 때만</option>'+
       '<option value="both">품목과 적요 한 줄</option><option value="lines">품목과 적요 줄바꿈</option>'+
       '<option value="hide">적요 제외</option></select></label>'+
+      '<label>증빙자료<select name="ledgerProof"><option value="">전체</option>'+
+      '<option value="exclude">증빙없음 표시 제외</option><option value="marked">증빙없음 표시만</option></select></label>'+
       '<label>인쇄 방향<select name="ledgerOrientation"><option value="portrait">세로인쇄</option><option value="landscape">가로인쇄</option></select></label>'+
       '<div><button>닫기</button><button class="primary">인쇄</button></div></div><section></section>';
     document.body.append(preview);
@@ -9814,6 +9816,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const title=db.parties.find(p=>p.id===view.scope);
     const memoMode=preview.querySelector('[name="memoMode"]');
     const orientation=preview.querySelector("[name=ledgerOrientation]");
+    const proofFilter=preview.querySelector("[name=ledgerProof]");
+    proofFilter.onchange=draw;
     orientation.onchange=()=>preview.classList.toggle("landscape",orientation.value==="landscape");
     const singleParty=title&&current.every(r=>r.party_id===title.id);
     const telLabel=document.createElement("label");
@@ -9915,7 +9919,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       sums.hidden=!detail&&!simple;
       memoMode.disabled=!detail&&!periodItems;
       preview.classList.toggle("wrapMemo",!memoMode.disabled&&memoMode.value==="lines");
-      const {filtered:matches,condition}=categories();
+      const {filtered:categorized,condition:categoryNote}=categories();
+      const proof=proofFilter.value;
+      const matches=proof?categorized.filter(r=>(r.no_proof===true)===(proof==="marked")):categorized;
+      const condition=categoryNote+(proof?" · "+esc(proofFilter.selectedOptions[0].text):"");
       const split=parties?.split(detail||simple);
       const groups=split?partyLedgerGroups(matches,parties.selected):null;
       const printable=singleParty?[[title.id,title.code]]:simple&&split?
@@ -9939,9 +9946,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           controls.insertBefore(periodStatements,progress);
           controls.insertBefore(combinedPeriod,progress);
         }
-        combinedPeriod.disabled=pending;
+        // The period wizard re-queries the entire date range without the proof filter.
+        combinedPeriod.disabled=pending||!!proof;
+        combinedPeriod.title=proof?"기간 전체 발행은 증빙자료를 전체로 바꾼 후 이용하세요.":"";
         combinedPeriod.onclick=()=>{
-          if(!canWrite()||!seller||pending)return;
+          if(!canWrite()||!seller||pending||proof)return;
           preview.close();
           showTradePeriod(db,{from:view.from||current[0].effective_on,to:view.to||current.at(-1).effective_on},seller);
         };
