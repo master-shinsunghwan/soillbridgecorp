@@ -4866,7 +4866,7 @@ export function slipMemos(db,api,view,scope="",focused=null){
 }
 
 // The library is explicitly maintained by finance staff. Selecting a phrase changes only the visible memo.
-function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locked=false){
+function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locked=false,currentMemo=""){
   const old=$("descriptionBook");
   if(old?.open||document.querySelector(choose?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
   old?.remove();
@@ -4885,6 +4885,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
           <option value="body">거래내역</option><option value="keywords">검색어</option>
         </select>
         <input type="search" aria-label="적요·거래내역·검색어 찾기" placeholder="적요 · 거래내역 · 검색어">
+        ${choose&&currentMemo?'<button type="button" data-current-description>현재 적요로 찾기</button>':""}
       </div>
       <div class="descriptionCount"><span role="status"></span>
         <label><input type="checkbox" data-all>사용 중지 포함</label></div>
@@ -4913,6 +4914,14 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     search.focus();
   }
   scope.onchange=updateScope;
+  const currentFilter=library.querySelector("[data-current-description]");
+  const usingMemo=()=>scope.value==="all"&&search.value===currentMemo;
+  if(currentFilter)currentFilter.onclick=()=>{
+    search.value=usingMemo()?"":currentMemo;
+    scope.value="all";
+    updateScope();
+    search.select();
+  };
   search.setAttribute("aria-keyshortcuts","F12 / ArrowDown ArrowUp Enter");
   search.title="↑ 마지막 항목 · ↓ 첫 항목 · 목록에서 Home / End, PageUp / PageDown 이동 · F12 또는 / 검색어로 복귀"+
     (choose?" · Enter 한 건 선택, 여러 건이면 목록 이동":write?" · Enter 목록 이동 후 다시 Enter로 수정":"");
@@ -4951,6 +4960,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     f.body.focus();
   }
   function draw(){
+    if(currentFilter)currentFilter.textContent=usingMemo()?"전체 보기":"현재 적요로 찾기";
     const descriptions=db.finance.slipDescriptions||[];
     const active=numbered?matchingDescriptions(descriptions,kind,""):null;
     const rows=matchingDescriptions(descriptions,kind,search.value,all.checked,active,scope.value);
@@ -5221,7 +5231,7 @@ function bindDescription(form,db,api,terms){
       remember();
       form.oninput();
       memo.focus();
-    },term,!!preview,memo.readOnly);
+    },term,!!preview,memo.readOnly,memo.value.trim());
   }
   memo.setAttribute("aria-keyshortcuts","F12 Alt+L");
   memo.placeholder=preview?"번호 + Enter · ?검색어 · F12":"?검색어 또는 F12";
