@@ -9232,8 +9232,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           ${product?`<button type="button" data-line-history="${i}" aria-keyshortcuts="F8" aria-label="${i+1}번째 ${label} 거래내역 조회 (F8)">거래내역 (F8)</button>`:""}
           ${product&&priceItems.has(row.sku)?`<button type="button" data-line-price="${i}" aria-haspopup="dialog" aria-keyshortcuts="Shift+F8" aria-label="${i+1}번째 ${label} 최근단가 (Shift+F8)" title="최근 수량·단가 조회 (Shift+F8)">최근단가</button>`:""}
           <button type="button" data-line="${i}" data-remove aria-label="${i+1}번째 품목 삭제">삭제</button></div>
-        <button type="button" data-review-memo="${i}" title="${i+1}번째 품목 적요로 이동" aria-keyshortcuts="ArrowUp ArrowDown">
-          ${row.memoLocked?"적요 고정":"적요"} · ${esc(row.memo.trim()||"입력하기")}
+        <button type="button" data-review-memo="${i}" title="${i+1}번째 품목 적요${row.memoLocked?" 고정 해제 버튼으로":"로"} 이동" aria-keyshortcuts="ArrowUp ArrowDown">
+          ${i+1}번 ${row.memoLocked?"적요 고정":"적요"} · ${esc(row.memo.trim()||"입력하기")}
           ${retainedMemo?'<small class="lineConflict" data-old-item-memo>이전 품목명 확인</small>':""}
         </button>
       </div>`;
