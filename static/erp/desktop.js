@@ -924,7 +924,7 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
   modal.id="categoryChoice";
   modal.setAttribute("aria-label","거래범주 자료선택");
   modal.innerHTML=`<h2>거래범주 자료선택</h2><div class="pickerFields">
-    <input type="search" aria-label="범주명 검색" placeholder="범주명 · 비고 검색" aria-keyshortcuts="Enter ArrowDown ArrowUp" title="Enter 또는 ↓ 목록 이동 · ↑ 마지막 항목">
+    <input type="search" aria-label="범주명 검색" placeholder="범주명 · 비고 검색" aria-keyshortcuts="Enter ArrowDown ArrowUp F12" title="Enter 또는 ↓ 목록 이동 · ↑ 마지막 항목 · F12 검색어로 복귀">
     <button type="button" data-clear>전체 해제</button></div>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><button type="button" data-cancel>취소</button>
@@ -968,6 +968,13 @@ export function chooseCategories(options,selected,onApply,initialQuery=""){
   bindSearchInput(input,draw);
   list.onkeydown=e=>{
     if(!e.target.matches("input")||!plainTradeKey(e))return;
+    if(e.key==="F12"){
+      e.preventDefault();
+      e.stopPropagation();
+      input.focus();
+      input.select();
+      return;
+    }
     const row=e.target.closest("label");
     if(e.key==="Enter"){
       e.preventDefault();

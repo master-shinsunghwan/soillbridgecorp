@@ -4521,10 +4521,13 @@ function bindVoucherCategories(pick,items){
   function replacePrimary(id){
     update(id?[id,...remaining().filter(other=>other!==id)]:[]);
   }
-  function browse(){
+  function browse(returnToPick=false){
     const term=query.value.trim();
     clearQuery();
-    chooseCategories(options,[pick.value,...remaining()].filter(Boolean),update,term);
+    chooseCategories(options,[pick.value,...remaining()].filter(Boolean),ids=>{
+      update(ids);
+      if(returnToPick)pick.focus();
+    },term);
   }
   function resolve(){
     const match=categoryPrefix(groups,query.value);
@@ -4533,7 +4536,17 @@ function bindVoucherCategories(pick,items){
     return true;
   }
   pick.onchange=()=>replacePrimary(pick.value);
-  more.onclick=browse;
+  more.onclick=()=>browse();
+  for(const field of [pick,query]){
+    field.setAttribute("aria-keyshortcuts","F12");
+    field.title=[field.title,"거래범주 자료선택 (F12)"].filter(Boolean).join(" · ");
+    field.addEventListener("keydown",e=>{
+      if(e.key!=="F12"||!plainEntryKey(e,true))return;
+      e.preventDefault();
+      e.stopPropagation();
+      if(!e.repeat&&!pick.disabled)browse(true);
+    });
+  }
   bindSearchInput(query,()=>{
     const term=query.value.trim(),match=categoryPrefix(groups,term);
     hint.textContent=!term?bookHint:match?"선택 예정 · "+categoryLabel(match):"Enter로 거래범주 자료선택을 여세요.";
