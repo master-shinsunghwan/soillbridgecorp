@@ -13938,6 +13938,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const line=data.extraItems&&/^(\d+)번째 품목 · /.exec(err.message);
       if(line&&Number(line[1])>=1&&Number(line[1])<=data.extraItems.length+1)
         failedLine={index:Number(line[1])-1,message:err.message};
+      // Disabling Save can drop keyboard focus outside the open draft.
+      // Keep shortcuts available without making Enter retry a failed request.
+      if(data.op==="draft"&&!failedLine&&dialog.open&&document.activeElement===document.body){
+        const draftError=$("moneyError");
+        draftError.tabIndex=-1;
+        draftError.focus();
+      }
       if(err.changedEntry&&["post","discard","reverse"].includes(data.op))showChangedDecision(err);
     }
     finally{
