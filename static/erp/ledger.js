@@ -1488,13 +1488,18 @@ export function settlementAvailabilityChange(previous,current){
   return label?label+" 가능 금액 변경 · "+money(previous.free)+"원 → "+money(current.free)+"원":"";
 }
 
-export function returnReselectNotice(original,previousRoom,entries,previousRecovery,moves){
+export function returnReselectNotice(original,previousRoom,entries,previousRecovery,moves,previousTax){
   const current=entries.find(e=>e.id===original.id);
   if(!sameVoucherSource(original,current))return "이전 원전표가 변경되었거나 취소되었습니다.";
-  const left=current.quantity-(returnAllocations(entries).get(current.id)?.quantity||0);
+  const allocated=returnAllocations(entries).get(current.id);
+  const left=current.quantity-(allocated?.quantity||0);
   if(left<0)return "원전표 반품 수량을 다시 확인하세요.";
   const changes=[];
   if(left!==previousRoom)changes.push("원전표 잔여 수량 변경 · "+money(previousRoom)+" → "+money(left));
+  // Replacing an unposted return can change the final tax without changing units.
+  const tax=current.tax-(allocated?.tax??0);
+  if(Number.isSafeInteger(previousTax)&&previousTax>=0&&Number.isSafeInteger(tax)&&tax>=0&&tax!==previousTax)
+    changes.push("잔여 세액 변경 · "+money(previousTax)+"원 → "+money(tax)+"원");
   if(original.movement_id&&previousRecovery!=null&&Array.isArray(moves)){
     const before=Math.min(previousRoom,previousRecovery);
     const after=Math.min(left,recoveryIndex(moves,entries).available(original.movement_id));
@@ -12354,7 +12359,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(!latest||!dialog.open||!reselect.isConnected||writing||reselect.disabled||
            document.querySelector("dialog[open]:not(#moneyDialog)"))return;
         availabilityChange=returnReselectNotice(r,returnRoom(r),latest.finance.entries,
-          r.movement_id?recovery().available(r.movement_id):null,latest.fulfilment);
+          r.movement_id?recovery().available(r.movement_id):null,latest.fulfilment,
+          r.tax-(returned.get(r.id)?.tax??0));
         catalogChange=voucherCatalogChange(r,db,latest);
         availabilityChange=catalogChange||availabilityChange;
       }else if(op==="settle"){

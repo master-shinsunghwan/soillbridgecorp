@@ -1830,6 +1830,14 @@ import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNot
   assert.match(returnReselectNotice(base,2,[base,{...line,quantity:2}]),/2 → 0/);
   assert.equal(returnReselectNotice(base,2,[base,{...line,target_id:"b"}]),"");
   assert.match(returnReselectNotice(base,2,[{...base,reversal_id:"cancel"}]),/취소/);
+  const taxed={...base,tax:200,balju_line:"A"};
+  const notice=rows=>returnReselectNotice(taxed,1,[taxed,...rows],null,[],102);
+  const prior={...line,tax:98},replacement={...line,tax:101};
+  assert.equal(notice([prior,{...replacement,target_id:"b"}]),"");
+  assert.equal(notice([{...prior,state:"discarded"},replacement]),"잔여 세액 변경 · 102원 → 99원");
+  assert.equal(notice([{...replacement,state:"posted"}]),"잔여 세액 변경 · 102원 → 99원");
+  assert.match(notice([]),/1 → 2.*102원 → 200원/);
+  console.log("PASS return reselection detects a replacement tax on the same quantity and original line");
   const linked={...base,movement_id:"ship"};
   const ship={action_id:"ship",operation:"ship",reservation_id:"r",party_id:"p",sku_id:"s",created_at:"2026-01-01"};
   const back={...ship,operation:"return",action_id:"back",quantity:3,created_at:"2026-01-02"};
