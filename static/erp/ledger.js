@@ -3982,6 +3982,15 @@ export function cashPeriodBalances(activity,book,from,to){
   return {opening,change:closing-opening,closing};
 }
 
+export function printablePartyPeriod(activity,view,rows){
+  const {scope,from,to}=view;
+  if(!scope||!from||!to||from>to||!rows.length||view.query.trim()||Object.values(view.filters||{}).some(Boolean))return null;
+  const period=activity.filter(r=>r.party_id===scope&&r.effective_on>=from&&r.effective_on<=to);
+  // The preview is chronological and activity is newest first. Include cancellations separately.
+  if(period.length!==rows.length||period.some((r,i)=>r!==rows[rows.length-1-i]))return null;
+  return partyPeriodBalances(activity,scope,from,to);
+}
+
 export function partyPeriodBalances(activity,party,from,to){
   if(from&&to&&from>to)return null;
   const result={ar:{opening:0n,change:0n,closing:0n},ap:{opening:0n,change:0n,closing:0n}};
@@ -10303,6 +10312,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     proofFilter.onchange=draw;
     orientation.onchange=()=>preview.classList.toggle("landscape",orientation.value==="landscape");
     const singleParty=title&&current.every(r=>r.party_id===title.id);
+    const searched=view.query.trim()||Object.values(view.filters||{}).some(Boolean);
+    const period=singleParty&&printablePartyPeriod(all,view,current);
+    const balanceLabel=document.createElement("label");
+    balanceLabel.innerHTML='기간 잔액<select name="periodBalance"><option value="">표시 안 함</option><option value="show">이월·종료 잔액 표시</option></select>';
+    const balanceChoice=balanceLabel.querySelector("select");
+    balanceChoice.onchange=draw;
     const telLabel=document.createElement("label");
     telLabel.innerHTML='연락처 인쇄<select name="printBookTel"><option value="">표시 안 함</option><option value="yes">전화·팩스번호 출력</option></select>';
     const printBookTel=telLabel.querySelector("select");
@@ -10405,7 +10420,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const {filtered:categorized,condition:categoryNote}=categories();
       const proof=proofFilter.value;
       const matches=proof?categorized.filter(r=>(r.no_proof===true)===(proof==="marked")):categorized;
-      const condition=categoryNote+(proof?" · "+esc(proofFilter.selectedOptions[0].text):"");
+      const condition=(searched?" · 검색 조건 적용 · 조회분만 집계":"")+categoryNote+(proof?" · "+esc(proofFilter.selectedOptions[0].text):"");
+      if(!period||proof||categoryNote||!(detail||simple)){
+        balanceChoice.value="";
+        balanceLabel.remove();
+      }else if(!balanceLabel.isConnected)proofFilter.closest("label").after(balanceLabel);
+      const balanceNote=balanceChoice.value&&period?
+        `<p data-period-balance>이월 미수 ${money(period.ar.opening)}원　미지급 ${money(period.ap.opening)}원　·　종료일 미수 ${money(period.ar.closing)}원　미지급 ${money(period.ap.closing)}원</p>`:"";
       const split=parties?.split(detail||simple);
       const groups=split?partyLedgerGroups(matches,parties.selected):null;
       const printable=singleParty?[[title.id,title.code]]:simple&&split?
@@ -10458,6 +10479,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       else if(failed)progress.textContent="연락처 조회 실패 · 표시 안 함을 선택하거나 다시 조회하세요.";
       else if(printBookTel.value)progress.textContent+=contacts.size?
         ` · 연락처는 인쇄에만 포함됩니다. (${contacts.size}/${targets.size}곳)`:" · 등록된 전화·팩스번호가 없습니다.";
+      if(balanceNote&&!pending&&!failed)progress.textContent+=" · 기간 잔액은 인쇄에만 포함됩니다.";
       download.onclick=async()=>{
         const enabled=[...controls.querySelectorAll("select:enabled,button:enabled,input:enabled")];
         for(const el of enabled)el.disabled=true;
@@ -10549,7 +10571,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         condition+"</p>"+phoneLine(title?.id)+"<div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
         "</thead><tbody>"+lines.join("")+"</tbody></table></div>"+amounts+
         (partyAmounts?"<h3>거래처별 검산</h3>"+partyAmounts:"")+
-        "<p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>"+typeTable(data);
+        "<p>누계　미수 증감 "+money(totals[0])+"원　미지급 증감 "+money(totals[1])+"원</p>"+balanceNote+typeTable(data);
     }
     pick.onchange=draw;
     memoMode.onchange=draw;

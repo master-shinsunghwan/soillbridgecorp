@@ -412,7 +412,19 @@ import {decisionSelection} from "../static/erp/ledger.js";
   assert.equal(decisionSelection({op:"draft",request:"new"},"second"),"new");
   assert.equal(decisionSelection({op:"post",entry:"single"},"second"),"single");
 }
-import {partyPeriodBalances,partyRowEffect,cashPeriodBalances} from "../static/erp/ledger.js";
+import {partyPeriodBalances,partyRowEffect,cashPeriodBalances,printablePartyPeriod} from "../static/erp/ledger.js";
+{
+  const view={scope:"S",from:"2026-12-02",to:"2026-12-02",query:""};
+  const sale={party_id:"S",effective_on:view.from,ar:100,ap:0};
+  const reversal={...sale,ar:-100},prior={...sale,effective_on:"2026-12-01",ar:80};
+  const activity=[reversal,sale,prior],rows=[sale,reversal];
+  assert.equal(printablePartyPeriod(activity,view,rows).ar.closing,80n);
+  for(const filters of [{scope:""},{query:"S"},{filters:{memo:"S"}},{from:""},{to:""}])
+    assert.equal(printablePartyPeriod(activity,{...view,...filters},rows),null);
+  assert.equal(printablePartyPeriod(activity,view,[sale]),null);
+  assert.equal(printablePartyPeriod(activity,view,[sale,sale]),null);
+  console.log("PASS restrict printed balances to a complete single-party ledger period");
+}
 {
   const book={id:"A",opening:50,opening_date:"2026-12-01"};
   const day="2026-12-02",prior=book.opening_date;
