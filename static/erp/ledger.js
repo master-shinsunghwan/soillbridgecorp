@@ -11011,7 +11011,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return {entry:r,skuCode:skuCodes.get(r.sku_id),option:[r.id,label],amounts,movementLine:journalMovementLine(r,movementById),
         search:[label,r.reference,r.memo,r.slip_note,r.item_note,appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
     });
-    showOriginals({op:"pickSettlement",kind,quickDay:day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
+    showOriginals({op:"pickSettlement",kind,quickDay:day,ledgerDay:restore?.ledgerDay&&day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
       const options=candidates.filter(settlementLookup(f.lookup.value)).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=rows.find(r=>r.id===f.original.value);
@@ -12199,6 +12199,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         $("notice").textContent="배정 가능한 잔액이 없습니다. 원전표의 수금·지급 및 반품 초안을 확인하세요.";
         return;
       }
+      // Keep the direct ledger's field order when returning from the source picker.
+      selection??={id:r.id,kind:r.kind==="sale"?"receipt":"payment",order:"default",ledgerDay:kstDate(),
+        query:r.reference&&!r.reference.includes('"')?'전표행번호:"'+r.reference+'"':""};
     }
     const copying=op==="copySlip";
     if(copying){
@@ -12264,7 +12267,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     let carried=!!lastDay;
     const dateLabel=copying?"복사 일자":"거래일";
     const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",
-      statementCopy?kstDate():shipmentDay||shipment?.moved_on||fromMoves?.day||quickDay||journalDay||lastDay||kstDate());
+      statementCopy?kstDate():shipmentDay||shipment?.moved_on||fromMoves?.day||quickDay||selection?.ledgerDay||journalDay||lastDay||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     if(draft&&quickDay)payload.quickEntry=true;
@@ -12594,7 +12597,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           restoreFocus();
         }
       }
-      const dateNotice=lookupDay!==quickDay?"거래일 "+lookupDay+" 기준으로 조회합니다.\n":"";
+      const dateNotice=lookupDay!==(quickDay||selection.ledgerDay)?"거래일 "+lookupDay+" 기준으로 조회합니다.\n":"";
       if(!confirm(dateNotice+(availabilityChange?availabilityChange+"\n":"")+"저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?")){
         if(availabilityChange)$("moneyError").textContent=availabilityChange+" · 입력 내용은 유지됩니다. 원전표를 다시 선택하세요.";
         return;
@@ -14401,7 +14404,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!original){$("moneyError").textContent="미결 원전표를 다시 선택하세요.";return;}
       const selection=originalSelection();
       dialog.close();
-      openForm("settle",{original,quickDay,selection});
+      if(payload.ledgerDay)selection.ledgerDay=payload.ledgerDay;
+      openForm("settle",{original,quickDay:selection.ledgerDay?undefined:quickDay,selection});
       return;
     }
     if(payload.op==="pickOriginal"){
