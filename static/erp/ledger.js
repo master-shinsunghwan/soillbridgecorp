@@ -8792,13 +8792,15 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel)
   const previousSupply=previousTax==null?null:BigInt(voucher?.gross??entry.gross)-previousTax;
   const review=lines.map((line,i)=>{
     const link=reviewHistoryLink(line,voucher?(i+1)+"번째 품목 이력":"직전 전표 이력");
-    if(!trade)return link;
+    const labels=voucherLabels(line);
+    const categories=labels?`<div data-previous-categories>직전 거래범주 · ${esc(labels)}</div>`:"";
+    if(!trade)return categories+link;
     const item=products.get(line.sku_id)||lastCharge||(line.cost_type?"부대비용":"");
     const origin=orderReference(line)||(line.balju_link?"발주모아 연결":line.movement_id?"물류 연결":
       line.manual_stock_id?"확정 시 재고 반영"+(stockLabel?" · "+stockLabel(line):""):"장부만");
     const amounts=line.quantity!=null&&line.price!=null&&line.tax!=null?
       money(line.quantity)+" × "+money(line.price)+"원 · 세액 "+money(line.tax)+"원 · 합계 "+money(line.gross)+"원":"";
-    return `<div data-previous-line>${esc([item,line.memo,origin].filter(Boolean).join(" · "))}<br>${amounts} ${link}</div>`;
+    return `<div data-previous-line>${esc([item,line.memo,origin].filter(Boolean).join(" · "))}<br>${amounts} ${categories}${link}</div>`;
   }).join("");
   return `<details class="priceNote" data-previous-draft style="overflow-wrap:anywhere">
     <summary>직전 초안 · ${esc(kinds[entry.kind])}${lastCharge?" · "+lastCharge:""} · ${esc(ref)}${count} · ${money(voucher?.gross??entry.gross)}원</summary>
