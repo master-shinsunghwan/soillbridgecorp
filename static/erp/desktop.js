@@ -1112,7 +1112,7 @@ export function ledgerReferenceIndex(rows,query){
 const identityToken=/^(주문번호|주문행|거래처코드|전표번호|전표행|전표행번호|통장거래번호)[:：](.*)$/;
 const proofToken=/^증빙[:：](.*)$/;
 const priorityToken=/^중요도[:：](.*)$/;
-const lineFieldToken=/^(거래일|반영일|품목코드|수량|단가|공급가|세액|합계)[:：](.*)$/;
+const lineFieldToken=/^(거래일|반영일|품목코드|장부번호|수량|단가|공급가|세액|합계)[:：](.*)$/;
 function ledgerLineValue(entry,key){
   if(!entry)return;
   if(key==="합계")return entry.gross;
@@ -1128,13 +1128,19 @@ function ledgerLineValue(entry,key){
 function slipSearchTokens(query){
   return query.match(/(?:전표번호|전표행번호)[:：]"[^"]*"(?=\s|$)|\S+/g)||[];
 }
-export function ledgerLineLookup(query){
+export function ledgerLineLookup(query,books=[]){
   const terms=[],checks=[];
   for(const token of slipSearchTokens(query)){
     const field=lineFieldToken.exec(token);
     if(!field){terms.push(token);continue;}
     const [,key,value]=field;
     if(!value)return ()=>false;
+    if(key==="장부번호"){
+      const book=books.find(b=>b.profile?.book_no!=null&&String(b.profile.book_no)===value);
+      if(!book?.id)return ()=>false;
+      checks.push(row=>row.entry?.book_id===book.id);
+      continue;
+    }
     if(key==="품목코드"){
       checks.push(row=>row.skuCode===value);
       continue;
@@ -1230,9 +1236,9 @@ export function movementLineLookup(query){
 }
 
 // Evaluate all terms on the same source line before highlighting a grouped voucher.
-export function journalLineMatcher(query,products,specs,columns){
+export function journalLineMatcher(query,products,specs,columns,books){
   const movement=movementLineLookup(query);
-  const match=ledgerLineLookup(movement.terms.join(" "));
+  const match=ledgerLineLookup(movement.terms.join(" "),books);
   return e=>movement.match(e.movementLine)&&
     match({entry:e,skuCode:products.get(e.sku_id)?.code,search:[...journalSearchFields(e,products,specs,columns),e.item_note,e.slip_note]});
 }
@@ -5476,7 +5482,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const q=v.query.trim();
     const exactFilter=slipSearchTokens(q).some(exactDayToken);
     const headers=v.split?splitHeaders:tradeHeaders;
-    const matchLine=journalLineMatcher(q,products,currentSpecs,columns);
+    const matchLine=journalLineMatcher(q,products,currentSpecs,columns,db.finance.books);
     list.classList.toggle("splitDay",!!v.split);
     $("dayMode").textContent=v.split?"거래보기":"분개보기";
     const compact=!v.split&&!v.itemView;
@@ -5556,7 +5562,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   $("dayTo").onchange=e=>{v.to=e.target.value;v.period="2";navigate("journal");};
   $("dayMode").onclick=()=>switchJournalView(!v.split);
-  $("daySearch").title+=" · 거래일:20261201 반영일:2026-12-02 품목코드:A-028 (조회 기간 내 같은 행)";
+  $("daySearch").title+=" · 거래일:20261201 반영일:2026-12-02 품목코드:A-028 장부번호:101 (조회 기간 내 같은 행)";
   $("daySearch").title+=" · 수량:2 단가:1,000 공급가:2000 세액:200 합계:2200 (품목 행 기준, 취소도 원금액)";
   $("daySearch").title+=" · 금액 허용률 예시 합계:20000±10% 또는 합계:20000+-10%";
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";

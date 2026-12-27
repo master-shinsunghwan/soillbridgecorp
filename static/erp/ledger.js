@@ -7515,7 +7515,7 @@ export function paymentSelectionReview(plan,methodId,bookId,editing=false){
   return method+" · "+book;
 }
 
-export function partyLedgerLookup(query,parties,moves=new Map()){
+export function partyLedgerLookup(query,parties,moves=new Map(),books){
   const terms=[],checks=[];
   let sides;
   const movement=movementLineLookup(query);
@@ -7545,7 +7545,7 @@ export function partyLedgerLookup(query,parties,moves=new Map()){
         e.remaining!=null&&(value==="있음"?e.remaining>0:String(e.remaining)===amount));
     }
   }
-  const match=ledgerLineLookup(terms.join(" "));
+  const match=ledgerLineLookup(terms.join(" "),books);
   return row=>checks.every(check=>check(row.entry))&&movement.match(journalMovementLine(row.entry,moves))&&match(row);
 }
 
@@ -9982,7 +9982,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       $("finSearch").placeholder+=" · 결제구분:수금 · 결제방법:은행";
       $("finSearch").title+=" · 거래처구분:매입처 또는 거래처구분:매출처 · 현재미결:있음 또는 현재미결:10,000원 (확정 매입·매출 행별 현재 잔액, 종료일 잔액과 별도)";
     }
-    $("finSearch").title+=" · 거래일:20261201 반영일:2026-12-02 품목코드:A-028 (조회 기간 내 같은 행)";
+    $("finSearch").title+=" · 거래일:20261201 반영일:2026-12-02 품목코드:A-028 장부번호:101 (조회 기간 내 같은 행)";
     $("finSearch").title+=isCash()?" · 합계:2200 (거래 행 기준)":" · 수량:2 단가:1,000 공급가:2000 세액:200 합계:2200 (품목 행 기준, 취소도 원금액)";
     $("finSearch").title+=" · 금액 허용률 예시 합계:20000±10% 또는 합계:20000+-10%";
     bindSearchInput($("finSearch"),e=>{view.query=e.target.value;refreshSelection(true);});
@@ -10001,7 +10001,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
 
   function listing(searchChanged=false){
     const acct=isCash(), q=view.query.trim();
-    const match=acct?ledgerLineLookup(q):partyLedgerLookup(q,db.parties,movementById);
+    const match=acct?ledgerLineLookup(q,books):partyLedgerLookup(q,db.parties,movementById,books);
     const cells=r=>[r.effective_on,voucherNumber(r),caption(r),acct?r.book:r.party+" · "+r.party_code,
       r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(r.gross)]:
       acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:

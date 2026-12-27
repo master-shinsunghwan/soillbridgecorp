@@ -1745,6 +1745,13 @@ import {ledgerReferenceIndex,ledgerLineLookup} from "../static/erp/ledger.js";
   assert.equal(ledgerReferenceIndex([{displayLines:[{voucher_ref:"X"},{voucher_ref:"X"}]}],"X"),0);
   assert.equal(ledgerReferenceIndex(rows,""),-1);
   const entry={bank_ref:"TX-01",reference:"R1",party_code:"S1"};
+  const books=[{id:"cash",profile:{book_no:731}},{id:"other",profile:{book_no:7310}}];
+  const lookup=ledgerLineLookup("장부번호：731 통장거래번호:TX-01 거래처코드:S1",books);
+  assert.ok(lookup({entry:{...entry,book_id:"cash"},search:[]}));
+  for(const book_id of ["other",null,undefined])
+    assert.ok(!lookup({entry:{...entry,book_id},search:["장부번호:731"]}));
+  for(const q of ["장부번호:","장부번호:73","장부번호:731 장부번호:7310"])
+    assert.ok(!ledgerLineLookup(q,books)({entry:{...entry,book_id:"cash"},search:[q]}));
   const match=q=>ledgerLineLookup(q)({entry,search:["메모 TX-01"]});
   assert.ok(match("통장거래번호：TX-01 거래처코드:S1 전표번호:R1 메모"));
   for(const q of ["통장거래번호:","통장거래번호:tx-01","통장거래번호:TX-0","통장거래번호:TX-01 전표번호:TX-01",
