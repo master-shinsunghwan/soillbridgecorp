@@ -11677,6 +11677,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         select("returnMode","결제분 처리",[["refund",r.kind==="sale"?"환불 · 출금 예정":"환불 · 입금 예정"],["carry","다음 거래 차감"]],"")+
         '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
       if(allowStock)html+='<label>확정 시 재고<select name="manualStock" aria-describedby="stockHint"></select></label><p id="stockHint" class="stockPreview" role="status"></p>';
+      if(allowStock&&op==="credit"&&hasManualWarehouse(r))
+        html+='<button type="button" data-use-origin-stock hidden>원전표 창고 선택</button>';
       if(allowStock&&manual&&op==="add")html+='<details class="priceNote" data-kit-requirements hidden><summary>세트 구성품별 소요량 · 현재 품목</summary><div class="stockPreview"></div></details>';
       if(!allowStock&&!needsBook)html+="<p>장부만 반영합니다. 재고는 물류에서 관리합니다.</p>";
       if(!quickDay)html+=total;
@@ -11952,6 +11954,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       syncSettlement();
     }
     let used,returnWarning="",returnPlans=db.finance.plans,refreshRecovery,stockData=db;
+    const useOriginStock=form.querySelector("[data-use-origin-stock]");
+    if(useOriginStock)useOriginStock.onclick=()=>{
+      const field=form.elements.manualStock;
+      if(writing||!stockData||field.disabled||useOriginStock.hidden||
+          !Array.from(field.options).some(o=>o.value===r.manual_stock_id&&!o.disabled))return;
+      field.value=r.manual_stock_id;
+      field.focus();
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+      field.dispatchEvent(new Event("change",{bubbles:true}));
+    };
     function returnQuantitySuggestion(){
       const {qty,manualStock,kind}=form.elements;
       if(returnWarning)return "";
@@ -12755,6 +12767,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const text=reset+costs[chargeType]+" 항목은 장부에만 반영하며 확정해도 재고가 바뀌지 않습니다.";
         if(hint.textContent!==text)hint.textContent=text;
       }else if(allowStock&&!stockData){
+        if(useOriginStock)useOriginStock.hidden=true;
         $("stockHint").textContent="재고를 확인할 때까지 창고 선택과 반품 저장이 중단됩니다.";
         $("stockHint").removeAttribute("data-shortage");
       }else if(allowStock){
@@ -12797,6 +12810,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           " · 원전표 잔여와 판매가능 중 작은 수량입니다. 확정 시 재고를 다시 확인합니다.";
         const comparison=connected?"":manualWarehouseHint(stocks,key.value,preview?.warning);
         const origin=connected&&returnWarehouseHint(r,warehouses.find(s=>s.id===r.manual_stock_id)?.warehouse,key.value);
+        if(useOriginStock)useOriginStock.hidden=key.disabled||key.value===r.manual_stock_id||
+          !stocks.some(s=>s.id===r.manual_stock_id);
         if(key.value)delete key.dataset.resetWarehouse;
         if(!connected)key.title=key.value?"Enter로 다음 칸 이동 · Space로 창고 목록 열기":"Space로 창고 목록 열기";
         const reset=sku&&key.dataset.resetWarehouse===sku?
