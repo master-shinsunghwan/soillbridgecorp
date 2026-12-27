@@ -653,8 +653,21 @@ function draw(){
     return matchOrder?matchOrder(r,s,stockById.get(r.component_parent),fields):fields.some(x=>x?.toLowerCase().includes(q));
   });
   if(active==="products"){
-    const order=r=>v.sort==="brand"?profileOf(r).brand||"":r[v.sort||"code"];
-    records.sort((a,b)=>order(a).localeCompare(order(b),"ko",{numeric:true})||a.code.localeCompare(b.code,"ko",{numeric:true}));
+    const compare=new Intl.Collator("ko",{numeric:true}).compare;
+    const typeRank=r=>itemTypes.indexOf(profileOf(r).item_type);
+    const categoryName=r=>categories.get(profileOf(r).category)?.name||"";
+    const order=r=>v.sort==="brand"?profileOf(r).brand||"":v.sort==="name"?r.name:r.code;
+    records.sort((a,b)=>{
+      if(v.sort==="category"){
+        const left=categoryName(a),right=categoryName(b);
+        return Number(!left)-Number(!right)||compare(left,right)||compare(a.code,b.code);
+      }
+      if(v.sort==="type"){
+        const left=typeRank(a),right=typeRank(b);
+        return Number(left<0)-Number(right<0)||left-right||compare(a.code,b.code);
+      }
+      return compare(order(a),order(b))||compare(a.code,b.code);
+    });
   }
   if(active==="parties"){
     const sort=v.partySort||"name";
@@ -745,7 +758,8 @@ function draw(){
         ${itemTypes.map(type=>`<option>${type}</option>`).join("")}</select>
       <select id="reportFilter" aria-label="보고서 출력 설정 조회"><option value="">미출력 포함 전체</option>
         <option value="included">보고서 출력 품목만</option><option value="excluded">미출력 품목만</option></select>
-      <select id="productSort" aria-label="품목 정렬"><option value="code">품목코드순</option><option value="name">품목명순</option><option value="brand">브랜드순</option></select>
+      <select id="productSort" aria-label="품목 정렬"><option value="code">품목코드순</option><option value="name">품목명순</option><option value="brand">브랜드순</option>
+        <option value="category">품목분류별</option><option value="type">품목구분별</option></select>
       <select id="productSearchBy" aria-label="품목 검색 범위"><option value="both">품목코드+품목명</option><option value="name">품목명만</option><option value="code">품목코드만</option></select>
       <select id="productLimit" aria-label="품목 최대 건수"><option value="0">전체 건수</option><option value="50">최대 50건</option><option value="100">최대 100건</option><option value="500">최대 500건</option></select>
       <button id="productPrint" ${records.length?"":"disabled"}>품목리스트 인쇄${matchedCount>records.length?" ("+records.length+"건)":""}</button>`);
