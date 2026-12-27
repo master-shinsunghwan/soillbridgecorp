@@ -1,4 +1,4 @@
-import {alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -857,6 +857,12 @@ export function cashEntryReview(previous,kind,book,value){
   if(basis.kind!==kind)changes.push(kinds[basis.kind]+" → "+kinds[kind]);
   if(book&&basis.book!==book)changes.push("입출금 장부 변경");
   return {basis,warning:changes.length?changes.join(" · ")+" · 이전 금액 "+money(amount)+"원과 적요를 확인하세요.":""};
+}
+
+export function cashReportHint(books,id){
+  const book=id&&books.find(b=>b.id===id);
+  if(!book||!books.some(b=>reportBookClass(b)!=="unclassified"))return "";
+  return "일일 보고 구분 · "+({cash:"현금",deposit:"예금",unclassified:"미분류"})[reportBookClass(book)];
 }
 
 export function cashBookPreview(book,kind,value,op="post",scope="이 전표만"){
@@ -11933,7 +11939,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
         const guide=kind==="income"?"미수금은 그대로입니다. 매출 대금은 입출내역 관리에서 ‘매출 수금’을 선택하세요.":
           "미지급금은 그대로입니다. 매입 대금은 입출내역 관리에서 ‘매입 지급’을 선택하세요.";
-        const label=["계정과목 · "+journalAccount(kind)+" (자동)",guide,warning].filter(Boolean).join(" · ");
+        const label=["계정과목 · "+journalAccount(kind)+" (자동)",cashReportHint(books,form.elements.book.value),guide,warning].filter(Boolean).join(" · ");
         if(cashAccount.textContent!==label)cashAccount.textContent=label;
         const review=cashEntryReview(cashBasis,kind,form.elements.book.value,form.elements.price.value);
         cashBasis=review.basis;

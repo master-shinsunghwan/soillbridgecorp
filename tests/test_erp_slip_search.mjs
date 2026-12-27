@@ -37,7 +37,16 @@ import {plannedBookPreview} from "../static/erp/ledger.js";
   assert.equal(book.balance,200);
   console.log("PASS hypothetical settlement uses full valid trade only");
 }
-import {cashBookPreview} from "../static/erp/ledger.js";
+import {cashBookPreview,cashReportHint} from "../static/erp/ledger.js";
+{
+  const books=[{id:"1",name:"예금",feed:true}];
+  assert.equal(cashReportHint(books,"1"),"");
+  books.push({id:"2",name:"현금",profile:{report_class:"deposit"}});
+  assert.equal(cashReportHint(books,"2"),"일일 보고 구분 · 예금");
+  assert.equal(cashReportHint(books,"1"),"일일 보고 구분 · 미분류");
+  assert.equal(cashReportHint(books,"missing"),"");
+  assert.equal(cashReportHint(books,""),"");
+}
 {
   for(const kind of ["income","receipt","purchase_refund","expense","payment","sale_refund"]){
     const incoming=["income","receipt","purchase_refund"].includes(kind);
