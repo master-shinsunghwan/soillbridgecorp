@@ -11703,10 +11703,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const scopeText=allocationScopeText(outside);
     const original=entries.get(head.target_id);
     const comparison=settlementPlanReview(head,original);
+    const selectedBook=books.find(b=>b.id===head.book_id);
     payload={op,request:requestKey(),actor:db.actor,entry:selected.id,settlementGroup:head.id};
     $("moneyTitle").textContent=action;
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
-      <p>결제장부　${head.payment_method?paymentNames[head.payment_method]+" · ":""}${esc(head.book)} · ${esc(head.memo)}</p>
+      <p data-settlement-book>결제장부　${head.payment_method?paymentNames[head.payment_method]+" · ":""}${esc(selectedBook?bookLabel(selectedBook):head.book)} · ${esc(head.memo)}</p>
       ${comparison?`<p data-plan-comparison class="${head.payment_method===original.payment_plan.method&&head.book_id===original.payment_plan.book?"priceNote":"baljuWarning"}">원전표 결제 예정 · ${esc(planLabel(original))} / ${esc(comparison)}</p>`:""}
       ${allocationText?`<p class="priceNote" data-allocation-summary>${esc(allocationText)}</p>`:""}
       ${scopeText?`<p class="baljuWarning" data-allocation-scope role="status">${esc(scopeText)}</p>`:""}
