@@ -805,7 +805,22 @@ for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,""),false);
 }
 console.log("PASS reselect paid return method when credit changes");
-import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch} from "../static/erp/ledger.js";
+{
+  const b={id:"b",name:"현금",balance:"0",opening_date:"2026-01-01"};
+  const plan={...b,id:"p",name:"예금"};
+  const check=books=>settlementBooksMatch({books:[b,plan]},{books},"S",["b","p"]);
+  assert.ok(check([plan,{...b,balance:"-500"}]));
+  const bank={...b,feed:{book_id:"b",bank:"가상",suffix:"0123",mode:"test",balance:"100"}};
+  const changedFeed=patch=>settlementBooksMatch({books:[bank]},
+    {books:[{...bank,feed:{...bank.feed,...patch}}]},"S",["b"]);
+  assert.ok(changedFeed({balance:"200",observed:"2026-12-27"}));
+  assert.ok(!changedFeed({suffix:"4567"}));
+  assert.ok(!check([b]));
+  for(const patch of [{name:"새 장부"},{opening_date:"2026-01-02"},{feed:true},{balance:null},{balance:"1.1"}])
+    assert.ok(!check([b,{...plan,...patch}]));
+  console.log("PASS selected and planned book identity on voucher balance refresh");
+}
 {
   const a={id:"a",state:"posted",remaining:500,balju_line:"order1"};
   const b={id:"b",state:"posted",remaining:200};

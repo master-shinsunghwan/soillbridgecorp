@@ -1422,6 +1422,18 @@ export function originalSchedule(row,plan,draft=0n){
   return {text,schedule:schedule.join(" · "),terms:[text,...originalAmountTerms(row.remaining||null,draft||null,amount)]};
 }
 
+export function settlementBooksMatch(previous,current,party,ids){
+  if(previous.partyPrimaryBooks?.[party]!==current.partyPrimaryBooks?.[party])return false;
+  const latest=new Map(current.books.map(b=>[b.id,b]));
+  return ids.filter(Boolean).every(id=>{
+    const old=previous.books.find(b=>b.id===id),book=latest.get(id);
+    return old&&book&&bookLabel(old)===bookLabel(book)&&old.opening_date===book.opening_date&&
+      !!old.feed===!!book.feed&&["book_id","bank","suffix","mode"].every(k=>old.feed?.[k]===book.feed?.[k])&&
+      reportBookClass(old)===reportBookClass(book)&&
+      (typeof book.balance==="string"||Number.isSafeInteger(book.balance))&&/^-?\d+$/.test(book.balance);
+  });
+}
+
 export function voucherSettlementBlock(lines,entries){
   const byId=new Map(entries.map(e=>[e.id,e]));
   const ids=new Set(lines.map(e=>e.id));
@@ -11617,7 +11629,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         <b>${e.remaining?name+" "+money(e.remaining)+"원":"미결 없음"}</b>
       </section>`}).join("")}</div>
       <p id="gross">${name} 합계 ${money(voucher.remaining)}원</p>
-      <button type="button" data-check-voucher>미결 잔액 다시 조회</button>
+      <button type="button" data-check-voucher>장부·미결 잔액 다시 조회</button>
       <p data-voucher-result role="status" hidden></p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true,false,true);
@@ -11645,6 +11657,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const balanceHint=form.querySelector("[data-slip-balance]");
     const dateHint=form.querySelector("[data-cash-date]");
     const original=voucher.lines.reduce((day,line)=>line.remaining>0&&line.trade_date>day?line.trade_date:day,"");
+    let balanceDb=db;
+    const showBalance=()=>{
+      const book=form.elements.book;
+      if(balanceDb&&balanceDb!==db&&!settlementBooksMatch(db.finance,balanceDb.finance,r.party_id,[book.value,plan?.book])){
+        balanceDb=null;
+        result.textContent="결제 장부가 변경되었습니다. 장부를 다시 조회하세요.";
+        result.className="baljuWarning";
+        $("moneySubmit").disabled=true;
+      }
+      const preview=balanceDb&&form.elements.date.validity.valid?voucherBookPreview(balanceDb.finance.books.find(b=>b.id===book.value),
+        payload.kind,payload.parts,payload.amount):"";
+      showSlipBalance(balanceHint,balanceDb?book.value:"",true,book,preview,balanceDb||db);
+    };
     form.oninput=()=>{
       updatePayment?.();
       const book=form.elements.book;
@@ -11657,9 +11682,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           paymentSelectionReview(plan,method,book.value,true);
         comparison.className=method!==plan.method||book.value!==plan.book?"baljuWarning":"priceNote";
       }
-      const preview=form.elements.date.validity.valid?voucherBookPreview(db.finance.books.find(b=>b.id===book.value),
-        payload.kind,payload.parts,payload.amount):"";
-      showSlipBalance(balanceHint,book.value,true,book,preview);
+      showBalance();
     };
     form.oninput();
     $("moneyError").textContent="";
@@ -11673,17 +11696,26 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       check.disabled=$("moneySubmit").disabled=true;
       result.hidden=false;
       result.textContent="품목별 미결 잔액과 연결된 초안 확인 중…";
+      balanceDb=null;
+      showBalance();
       let warning="미결 잔액을 확인할 수 없습니다. 다시 조회하세요.";
       try{
         const fresh=await api();
         if(!dialog.open||!form.contains(check))return;
-        if(fresh.actor===db.actor&&["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p)))
-          warning=voucherSettlementBlock(voucher.lines,fresh.finance.entries);
+        if(fresh.actor===db.actor&&["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p))){
+          const blocked=voucherSettlementBlock(voucher.lines,fresh.finance.entries);
+          if(blocked)warning=blocked;
+          else if(settlementBooksMatch(db.finance,fresh.finance,r.party_id,[form.elements.book.value,plan?.book])){
+            balanceDb=fresh;
+            warning="";
+          }else warning="결제 장부가 변경되었습니다. 장부를 다시 조회하세요.";
+        }
       }catch{
         // Keep saving blocked until a successful retry.
       }finally{
         if(dialog.open&&form.contains(check)){
-          result.textContent=warning||"품목별 미결 잔액 일치 · 연결된 초안 없음";
+          result.textContent=warning||"품목별 미결 잔액 일치 · 연결된 초안 없음 · 장부 잔액 갱신";
+          showBalance();
           result.className=warning?"baljuWarning":"priceNote";
           $("moneySubmit").disabled=!!warning;
           check.disabled=false;
