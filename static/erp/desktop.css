@@ -1994,6 +1994,7 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #slipSearch caption{display:table-caption;color:black;font-weight:600;font-size:13pt;padding:0 0 10pt;overflow-wrap:anywhere}
  #slipSearch:has(caption) :is(h2,p[role=status],.ioStats,td small),
  #slipSearch :is([data-slip-layout="trade"],[data-slip-layout="item"]) [data-label="계정과목"],
+ #slipSearch [data-single-print-item] [data-label="품목코드 · 품목명"],
  #slipSearch [data-slip-layout="trade"] [data-label="품목코드 · 품목명"],
  #slipSearch [data-slip-layout="item"] :is(th,td):last-child{display:none!important}
  #slipSearch :is(th,td,td button){position:static;white-space:normal;overflow-wrap:anywhere;color:black;background:white;padding:2px;font-size:9pt;min-width:0;text-decoration:none}

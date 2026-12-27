@@ -1535,6 +1535,12 @@ function includesLinkedReturns(query){
   return query.includeReturns&&(query.ref?.trim()||query.baljuOrder?.trim()||query.baljuLine?.trim());
 }
 
+export function singlePrintItem(mode,found){
+  const first=found[0];
+  return mode==="item"&&!!first?.code&&found.every(row=>
+    row.code===first.code&&row.product===first.product&&row.sku_id===first.sku_id);
+}
+
 export function slipPrintTitle(mode,rows,found,tabbed=false){
   if((mode==="all"&&!tabbed)||!rows.length)return "";
   let title=mode==="all"?"통합검색 결과":"거래검색 결과";
@@ -1926,7 +1932,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(aliasScope)summary.textContent+=" · "+aliasScope;
     const heading=slipPrintTitle(mode,shown,found,tabbed);
     const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,fields.order.selectedOptions[0].text))}</small></caption>`:"";
-    out.innerHTML=`<table data-slip-layout="${mode}">${caption}<thead><tr>`+
+    const single=singlePrintItem(mode,found)?" data-single-print-item":"";
+    out.innerHTML=`<table data-slip-layout="${mode}"${single}>${caption}<thead><tr>`+
       titles.map(header).join("")+"<th>전표번호</th></tr></thead><tbody>"+
       shown.map((r,i)=>{
         const goods=!r.book_id&&!r.credit_source_id;

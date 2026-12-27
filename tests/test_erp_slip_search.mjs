@@ -989,7 +989,7 @@ import {paymentBookOptions,paymentBookIssue} from "../static/erp/ledger.js";
   assert.equal(plannedTrade(null),false);
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
-import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOptions,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
+import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,itemSearchOptions,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
   voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
@@ -1154,6 +1154,12 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,itemSearchOption
   assert.equal(slipPrintTitle("item",repeated,[...repeated,rows[1]]),"[2개 품목] 거래내역리스트 · 검색 3건 중 2건 출력");
   assert.match(slipPrintTitle("item",rows,rows),/2개 품목/);
   assert.equal(slipPrintTitle("item",[],[]),"");
+  assert.equal(singlePrintItem("item",repeated),true);
+  assert.equal(singlePrintItem("item",rows),false);
+  assert.equal(singlePrintItem("item",[...one,{code:"A",product:"새 이름"}]),false);
+  assert.equal(singlePrintItem("item",[...one,{...one[0],sku_id:2}]),false);
+  assert.equal(singlePrintItem("all",one),false);
+  assert.equal(singlePrintItem("item",[]),false);
   assert.equal(slipPrintTitle("all",rows,rows),"");
   assert.equal(slipPrintTitle("all",one,rows,true),"통합검색 결과 · 검색 2건 중 1건 출력");
   assert.equal(slipPrintTitle("all",[],[],true),"");
