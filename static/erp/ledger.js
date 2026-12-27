@@ -2705,6 +2705,8 @@ export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
   if(!resetQty&&!resetPrice)return {keep:null};
   if(kind!==applied.kind||party!==applied.party||sku!==applied.sku)return {keep:null,resetQty,resetPrice};
   const keep={kind,party,sku,qty:resetQty?qty:null,price:resetPrice?price:null};
+  const qtySource=applied.recentQtyId||(applied.recentPair&&!resetPrice&&applied.recentId);
+  if(resetQty&&qtySource)keep.recentQtyId=qtySource;
   if(resetPrice&&applied.catalogLabel){
     keep.catalogLabel=applied.catalogLabel;
     keep.catalogPair=resetQty&&!!applied.catalogPair;
@@ -7976,7 +7978,21 @@ function recentPriceScope(terms,source,qty){
   return terms.recentPair&&terms.qty===qty&&qty===String(source.quantity)?"수량·단가":"단가만";
 }
 
+function recentQuantitySource(terms,entries,kind,party,sku,qty,day){
+  if(!terms?.recentQtyId||terms.qty!==qty)return "";
+  const source=entries.get(terms.recentQtyId);
+  if(source?.state!=="posted"||source.reversal_id||source.kind!==kind||source.party_id!==party||
+      source.sku_id!==sku||String(source.quantity)!==qty)return "";
+  return ["선택 수량 "+money(qty),source.trade_date,recentVoucherLabel(source)].join(" · ")+
+    (source.trade_date>day?" · 거래일 확인":"");
+}
+
 export function recentLineSource(line,entries,kind,party,day){
+  return [recentQuantitySource(line.appliedTerms,entries,kind,party,line.sku,line.qty,day),
+    selectedPriceSource(line,entries,kind,party,day)].filter(Boolean).join(" / ");
+}
+
+function selectedPriceSource(line,entries,kind,party,day){
   const chosen=line.appliedTerms;
   if(chosen?.catalogLabel&&chosen.price!=null&&chosen.price===line.price&&chosen.kind===kind&&
       chosen.party===party&&chosen.sku===line.sku){
@@ -11752,8 +11768,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!f.costType)return;
       terms.priceBasis=null;
       if(withQuantity)terms.qtyBasis=null;
+      const qtySource=terms.current?.recentQtyId||(terms.current?.recentPair&&terms.current.recentId);
       terms.current={kind:f.kind.value,party:f.party.value,sku:f.sku.value,
         qty:withQuantity?f.qty.value:terms.current?.qty,price:f.price.value};
+      if(!withQuantity&&qtySource)terms.current.recentQtyId=qtySource;
       if(recentId)Object.assign(terms.current,{recentId,recentPair:withQuantity});
       terms.notice.hidden=true;
     }
@@ -12439,8 +12457,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           breakdown.hidden=!!warning||!f.party?.value||!f.qty.value||!f.price.value||!f.tax.value;
           breakdown.textContent=breakdown.hidden?"":"공급가액 "+money(lineSupply)+"원 · 세액 "+money(lineTax)+"원";
         }
+        const qtySource=terms.current?.recentQtyId&&recentQuantitySource(terms.current,entries,
+          f.kind.value,f.party.value,f.sku.value,f.qty.value,f.date.value);
+        if(qtySource){
+          const note=document.createElement("div");
+          note.dataset.recentQuantity="";
+          note.textContent=qtySource;
+          $("gross").append(note);
+        }
         if(terms.current?.catalogLabel){
-          const source=recentLineSource({appliedTerms:terms.current,sku:f.sku.value,qty:f.qty.value,price:f.price.value},
+          const source=selectedPriceSource({appliedTerms:terms.current,sku:f.sku.value,qty:f.qty.value,price:f.price.value},
             entries,f.kind.value,f.party.value,f.date.value);
           if(source){
             const note=document.createElement("div");

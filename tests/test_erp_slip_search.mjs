@@ -3515,6 +3515,17 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   assert.equal(revised.recentPair,false);
   assert.equal(checkAppliedTerms(revised,input).keep.recentPair,false);
   assert.equal(checkAppliedTerms(recent,{...input,price:"999999"}).keep.recentId,undefined);
+  const editedPrice={...input,price:"888"};
+  const qtyOnly=checkAppliedTerms(recent,editedPrice).keep;
+  const src={kind:"sale",party_id:"S-1",sku_id:"A",quantity:3,price:1200,state:"posted",trade_date:"2026-12-01",reference:"Q-3"};
+  const show=(terms,source=src)=>recentLineSource({...editedPrice,appliedTerms:terms},new Map([["older",source]]),"sale","S-1","2026-11-30");
+  assert.match(show(qtyOnly),/선택 수량 3.*Q-3.*거래일 확인/);
+  assert.doesNotMatch(show(qtyOnly),/단가/);
+  assert.equal(show(qtyOnly,{...src,reversal_id:"void"}),"");
+  assert.equal(show(qtyOnly,{...src,sku_id:"B"}),"");
+  assert.equal(show(checkAppliedTerms(qtyOnly,{...editedPrice,qty:"5"}).keep),"");
+  assert.equal(checkAppliedTerms(qtyOnly,{...editedPrice,sku:"B"}).resetQty,true);
+  console.log("PASS recent quantity retains its own source after a manual price edit");
   assert.equal(checkAppliedTerms(recent,{...input,sku:"OTHER"}).keep,null);
   console.log("PASS explicit recent price and paired tax eligibility track independent amount edits");
   for(const change of [{kind:"purchase"},{party:"S-2"},{sku:"C"},{party:""},{sku:""}]){
