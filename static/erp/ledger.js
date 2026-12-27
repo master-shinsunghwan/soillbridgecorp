@@ -8502,7 +8502,52 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     f.price.focus();
     form.querySelector("#priceInfo:not([hidden]) #lookupRecentPrice")?.click();
   }
+  function manualRowActions(row){
+    if(!row||save.disabled||lines.length<2||$("manualRowActions")?.open)return;
+    const editButton=row.querySelector("button[data-line]:not([data-remove])");
+    const title=editButton.querySelector("strong").textContent;
+    const menu=document.createElement("dialog");
+    menu.id="manualRowActions";
+    menu.setAttribute("aria-labelledby","manualRowTitle");
+    menu.innerHTML='<h2 id="manualRowTitle"></h2><div class="rowChoices"></div><div class="buttons"><button type="button">닫기</button></div>';
+    menu.querySelector("h2").textContent=title;
+    menu.querySelector("button").onclick=()=>menu.close();
+    const choices=menu.querySelector(".rowChoices");
+    for(const [label,target] of [
+      ["품목 수정",editButton],["거래내역",row.querySelector("[data-line-history]")],
+      ["최근단가",row.querySelector("[data-line-price]")],["순서 변경",sort],
+      ["품목 일괄등록",bulk],["입력 행 삭제",row.querySelector("[data-remove]")]
+    ]){
+      if(!target||target.disabled||target.hidden)continue;
+      const action=document.createElement("button");
+      action.type="button";
+      action.textContent=label;
+      action.onclick=()=>{
+        if(save.disabled||!list.contains(row)||target.disabled||target.hidden)return menu.close();
+        if(target.hasAttribute("data-remove")&&!confirm(title+"\n입력 중인 이 품목을 삭제할까요?"))return;
+        menu.close();
+        if(target===sort)editButton.focus({preventScroll:true});
+        target.click();
+      };
+      choices.append(action);
+    }
+    menu.onclose=()=>menu.remove();
+    $("manualRowActions")?.remove();
+    document.body.append(menu);
+    menu.showModal();
+  }
+  list.oncontextmenu=e=>{
+    const row=e.target.closest(".manualLine");
+    if(!row||save.disabled||e.defaultPrevented||e.shiftKey||!window.getSelection()?.isCollapsed)return;
+    e.preventDefault();
+    manualRowActions(row);
+  };
   list.onkeydown=e=>{
+    if(e.key==="F10"&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.isComposing&&!e.defaultPrevented&&e.target.closest(".manualLine")){
+      e.preventDefault();
+      if(!e.repeat)manualRowActions(e.target.closest(".manualLine"));
+      return;
+    }
     if(e.key==="F8"&&e.shiftKey&&!e.defaultPrevented&&!e.isComposing&&e.keyCode!==229&&
         !e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.getModifierState?.("AltGraph")){
       const price=e.target.closest(".manualLine")?.querySelector("[data-line-price]");
@@ -8760,6 +8805,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     });
   };
   list.onclick=e=>{
+    if(e.target.closest("[data-row-actions]"))return manualRowActions(e.target.closest(".manualLine"));
     const price=e.target.closest("button[data-line-price]");
     if(price)return priceLine(price);
     const history=e.target.closest("button[data-line-history]");
@@ -8930,6 +8976,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           ${changedTaxBasis(row)?`<small class="lineConflict">${esc(taxReminder(row))}</small>`:""}
           <small data-review hidden></small></button>
         <div><b>${total}</b>
+          <button type="button" data-row-actions aria-haspopup="dialog" aria-keyshortcuts="Shift+F10" aria-label="${i+1}번째 품목 메뉴" title="품목 메뉴 (Shift+F10)">메뉴</button>
           ${product?`<button type="button" data-line-history="${i}" aria-keyshortcuts="F8" aria-label="${i+1}번째 ${label} 거래내역 조회 (F8)">거래내역 (F8)</button>`:""}
           ${product&&priceItems.has(row.sku)?`<button type="button" data-line-price="${i}" aria-haspopup="dialog" aria-keyshortcuts="Shift+F8" aria-label="${i+1}번째 ${label} 최근단가 (Shift+F8)" title="최근 수량·단가 조회 (Shift+F8)">최근단가</button>`:""}
           <button type="button" data-line="${i}" data-remove aria-label="${i+1}번째 품목 삭제">삭제</button></div>
