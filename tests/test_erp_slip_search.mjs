@@ -412,7 +412,18 @@ import {decisionSelection} from "../static/erp/ledger.js";
   assert.equal(decisionSelection({op:"draft",request:"new"},"second"),"new");
   assert.equal(decisionSelection({op:"post",entry:"single"},"second"),"single");
 }
-import {partyPeriodBalances,partyRowEffect,cashPeriodBalances,printablePartyPeriod} from "../static/erp/ledger.js";
+import {partyPeriodBalances,partyRowEffect,cashPeriodBalances,printablePartyPeriod,printableCashPeriod} from "../static/erp/ledger.js";
+{
+  const book={id:"B",opening:30,opening_date:"2026-12-02"};
+  const view={scope:"B",from:"2026-12-01",to:"2026-12-03",query:""};
+  const row={book_id:"B",book_balance:0,effective_on:view.to};
+  const period=printableCashPeriod([row],view,[row],book);
+  assert.deepEqual(period,{opening:30n,closing:0n,change:-30n,openedDuring:true});
+  assert.equal(printableCashPeriod([row],{...view,filters:{memo:"X"}},[row],book),null);
+  assert.equal(printableCashPeriod([row],view,[row],{...book,id:"C"}),null);
+  assert.equal(printableCashPeriod([row,row],view,[row],book),null);
+  console.log("PASS cash period preview excludes filtered, incomplete and other books");
+}
 {
   const view={scope:"S",from:"2026-12-02",to:"2026-12-02",query:""};
   const sale={party_id:"S",effective_on:view.from,ar:100,ap:0};

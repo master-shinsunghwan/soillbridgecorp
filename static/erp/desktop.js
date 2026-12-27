@@ -2990,7 +2990,7 @@ function bindJournalItemFormat(f,key,daily){
     }
   };
 }
-export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,to,currentOnly=false,arrangeNow=false,manual=false}={}){
+export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSearch=false,checked=new Set(),from,to,currentOnly=false,arrangeNow=false,manual=false}={}){
   if(!db.finance||!rows.length||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
   const products=new Map(db.finance.products.map(p=>{
@@ -3059,6 +3059,8 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
   let custom=null;
   function resetOrder(){custom=null;draw();}
   const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,resetOrder);
+  const periodLabel=cash&&cashPeriod&&!cashSearch?document.createElement("label"):null;
+  if(periodLabel)periodLabel.innerHTML='기간 잔액<select name="cashPeriodBalance"><option value="">표시 안 함</option><option value="show">이월·종료 잔액 표시</option></select>';
   function draw(){
     const options=new FormData(form),q=Object.fromEntries(options);
     const items=!cash&&q.layout==="items";
@@ -3083,6 +3085,16 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       (q.vouchers&&q.excludeNoProof?" · 증빙없음 표시 제외":"");
     const {filtered,condition}=categories();
     const data=custom??journalReportRows(filtered,products,q,current,checked,cash);
+    let periodNote="";
+    if(periodLabel){
+      if(q.scope!=="all"||q.kind||q.layout!=="list"||data.length!==rows.length){
+        periodLabel.querySelector("select").value="";
+        periodLabel.remove();
+      }else{
+        if(!periodLabel.isConnected)f.layout.closest("label").after(periodLabel);
+        if(q.cashPeriodBalance==="show")periodNote=`<p data-cash-period>${cashPeriod.openedDuring?"기간 중 개설잔액":"이월"} ${fmt(cashPeriod.opening)}원　종료일 잔액 ${fmt(cashPeriod.closing)}원</p>`;
+      }
+    }
     if(!cash){
       const arrange=form.querySelector("[data-arrange]"),reset=form.querySelector("[data-reset-order]");
       arrange.disabled=data.length<2;
@@ -3162,7 +3174,8 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
         <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
         ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${fmt(plus)}원　${cash?"출금":"출고출금"} ${fmt(minus)}원${cash?"　증감 "+fmt(plus-minus)+"원":credits?"　"+credits:""}</p>`:""}
         ${returnTotals(part)}
-        <small>${cash?"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
+        ${periodNote}
+        <small>${cash?(cashSearch?"검색 조건 적용 · 조회분만 집계. ":"")+(q.kind==="out"?"출금만 집계. ":q.kind==="in"?"입금만 집계. ":"")+"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
     }
     sheets.innerHTML=q.layout==="single"?data.map(r=>sheet([r])).join(""):sheet(data);
   }

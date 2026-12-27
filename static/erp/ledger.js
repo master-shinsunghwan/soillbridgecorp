@@ -3982,13 +3982,22 @@ export function cashPeriodBalances(activity,book,from,to){
   return {opening,change:closing-opening,closing};
 }
 
-export function printablePartyPeriod(activity,view,rows){
+function completePrintPeriod(activity,view,rows,key){
   const {scope,from,to}=view;
-  if(!scope||!from||!to||from>to||!rows.length||view.query.trim()||Object.values(view.filters||{}).some(Boolean))return null;
-  const period=activity.filter(r=>r.party_id===scope&&r.effective_on>=from&&r.effective_on<=to);
+  if(!scope||!from||!to||from>to||!rows.length||view.query.trim()||Object.values(view.filters||{}).some(Boolean))return false;
+  const period=activity.filter(r=>r[key]===scope&&r.effective_on>=from&&r.effective_on<=to);
   // The preview is chronological and activity is newest first. Include cancellations separately.
-  if(period.length!==rows.length||period.some((r,i)=>r!==rows[rows.length-1-i]))return null;
-  return partyPeriodBalances(activity,scope,from,to);
+  return period.length===rows.length&&period.every((r,i)=>r===rows[rows.length-1-i]);
+}
+
+export function printablePartyPeriod(activity,view,rows){
+  return completePrintPeriod(activity,view,rows,"party_id")?
+    partyPeriodBalances(activity,view.scope,view.from,view.to):null;
+}
+
+export function printableCashPeriod(activity,view,rows,book){
+  if(!book||book.id!==view.scope||!completePrintPeriod(activity,view,rows,"book_id")||view.to<book.opening_date)return null;
+  return {...cashPeriodBalances(activity,book,view.from,view.to),openedDuring:view.from<book.opening_date};
 }
 
 export function partyPeriodBalances(activity,party,from,to){
@@ -11549,7 +11558,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         $("notice").textContent="인쇄할 확정 입출금 내역을 조회하세요.";
         return;
       }
-      return journalPrint(db,[...rows].reverse(),selected,{cash:true,from:view.from,to:view.to});
+      const current=[...rows].reverse();
+      return journalPrint(db,current,selected,{cash:true,from:view.from,to:view.to,
+        cashSearch:!!view.query.trim()||Object.values(view.filters||{}).some(Boolean),
+        cashPeriod:printableCashPeriod(all,view,current,books.find(b=>b.id===view.scope))});
     }
     if(op==="itemReport"&&!isCash())return itemReport(db,{party:view.scope,from:view.from,to:view.to});
     if(op==="bank"){
