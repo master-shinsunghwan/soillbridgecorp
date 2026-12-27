@@ -12526,6 +12526,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const reselect=selection&&connected?$("reselectOriginal"):null;
     if(reselect)reselect.onclick=async()=>{
       if(writing||reselect.disabled||!dialog.open)return;
+      const lookupDay=op==="settle"?form.elements.date.value:quickDay;
+      if(op==="settle"&&(!tradeWeekday(lookupDay)||lookupDay>kstDate())){
+        $("moneyError").textContent="원전표를 다시 선택하려면 거래일을 확인하세요.";
+        form.elements.date.focus();
+        return;
+      }
       let latest,availabilityChange="",catalogChange="";
       if(op==="credit"){
         // Recheck even when a previous refresh succeeded. Another operator can
@@ -12554,7 +12560,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
              !Array.isArray(latest.finance?.entries)||!Array.isArray(latest.finance.products)||
              !Array.isArray(latest.finance.books)||!Array.isArray(latest.parties))
             throw Error();
-          const review=quickSettlementReview(latest.finance.entries,selection.kind,quickDay,view.scope,selection.id);
+          if(form.elements.date.value!==lookupDay){
+            reason="조회 중 거래일이 변경되었습니다.";
+            $("moneyError").textContent=reason+" 원전표 다시 선택을 재시도하세요.";
+            return;
+          }
+          const review=quickSettlementReview(latest.finance.entries,selection.kind,lookupDay,view.scope,selection.id);
           catalogChange=voucherCatalogChange(r,db,latest);
           catalogChange=catalogChange||settlementPlanChange(r,latest.finance.entries.find(e=>e.id===r.id),
             db.finance.books,latest.finance.books);
@@ -12576,7 +12587,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           restoreFocus();
         }
       }
-      if(!confirm((availabilityChange?availabilityChange+"\n":"")+"저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?")){
+      const dateNotice=lookupDay!==quickDay?"거래일 "+lookupDay+" 기준으로 조회합니다.\n":"";
+      if(!confirm(dateNotice+(availabilityChange?availabilityChange+"\n":"")+"저장하지 않은 입력을 지우고 원전표 선택으로 돌아갈까요?")){
         if(availabilityChange)$("moneyError").textContent=availabilityChange+" · 입력 내용은 유지됩니다. 원전표를 다시 선택하세요.";
         return;
       }
@@ -12591,7 +12603,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(op==="credit"&&restore.id&&form.elements.movement?.value)
         restore.preferredRecovery={original:restore.id,action:form.elements.movement.value};
       if(op==="credit")chooseOriginal(selection.kind,quickDay,restore);
-      else chooseQuickSettlement(selection.kind,quickDay,restore);
+      else chooseQuickSettlement(selection.kind,lookupDay,restore);
     };
     if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
     if(quickDay&&draft)$("moneyFields").append(quickTodayButton(db));
