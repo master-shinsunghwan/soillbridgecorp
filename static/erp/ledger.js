@@ -3191,6 +3191,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   const list=modal.querySelector("section"),create=modal.querySelector("[data-new]");
   const chosen=new Map();
   let selectionSummary="";
+  const privateSupply=row=>BigInt(row.quantity)*BigInt(row.price);
   let chosenOnly=false,review,apply,retry,all;
   if(multi){
     modal.classList.add("privateBatch");
@@ -3352,7 +3353,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       let hidden=0,total=0n;
       for(const row of chosen.values()){
         if(!visible.has(row.sku_id))hidden++;
-        total+=BigInt(row.quantity)*BigInt(row.price);
+        total+=privateSupply(row);
       }
       selectionSummary="선택 "+chosen.size+"개 · 기준 공급가액 "+money(total)+"원 (세액 별도)"+
         (hidden?" · 검색 결과 밖 "+hidden+"개 포함":"");
@@ -3422,6 +3423,14 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       }
       if(multi){
         const button=document.createElement("button"),index=[...chosen.keys()].indexOf(row.sku_id);
+        if(index>=0){
+          const amount=document.createElement("small");
+          amount.dataset.privateAmount="";
+          amount.id="privateAmount"+tr.rowIndex;
+          amount.textContent=" · 기준 공급가 "+money(privateSupply(row))+"원";
+          tr.cells[1].append(amount);
+          descriptions.push(amount.id);
+        }
         button.type="button";
         button.dataset.choose=row.sku_id;
         button.dataset.privateOption=row.sku_id;
@@ -8047,7 +8056,7 @@ function previewManualLines(items,heading,caption,conflict,edit){
   const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,recent,privateLabel},i)=>{
     const issue=manualLineIssue(line);
     if(!issue){supply+=amount;tax+=vat;complete++;}
-    const detail=issue?issue.message:
+    const detail=issue?(unit?"단위 "+unit+" · ":"")+issue.message:
       money(qty)+(unit||"")+" × "+money(price)+"원 · 공급가 "+money(amount)+"원 · 세액 "+money(vat)+"원";
     return `<button type="button" data-edit="${i}"><span><strong>${i+1}. ${esc(name||"품목 미선택")}</strong> ${esc(code)}
       ${line.memo.trim()?"<br>적요 · "+esc(line.memo.trim()):""}
