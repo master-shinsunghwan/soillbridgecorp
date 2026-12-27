@@ -8980,6 +8980,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
     const collisions=[],unchecked=[],memoReviews=[];
     const priceItems=pricedItems();
+    const stockWarnings=lines.map(row=>manualStockWarning(row,f.kind.value,stockById));
     const items=manualOrderRows(lines,catalog,taxFreeItems).map(({line:row,label:taxLabel,tax:lineTax,taxFree},i)=>{
       const match=linkedMatch(row);
       if(match===null)unchecked.push(`<button type="button" data-review-source="${i}">${i+1}번 · 연결 내역 확인</button>`);
@@ -9015,6 +9016,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
           <small${row.warehouseReset?' class="lineConflict"':""}>${esc(row.warehouse||"장부만")}</small>
+          ${stockWarnings[i]?`<small class="lineConflict" data-line-stock-warning>${esc(stockWarnings[i].split("\n")[0])}</small>`:""}
           ${changedTaxBasis(row)?`<small class="lineConflict">${esc(taxReminder(row))}</small>`:""}
           <small data-review hidden></small></button>
         <div><b>${total}</b>
@@ -9035,8 +9037,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       [`<button type="button" data-review-price-line="${i}" aria-label="${i+1}번째 품목 단가 확인">${i+1}번</button>`]:[]);
     const reviews=lines.flatMap((row,i)=>changedTaxBasis(row)||hasExemptTax(row)?
       [`<button type="button" data-review-tax-line="${i}" aria-label="${i+1}번째 품목 세액 확인">${i+1}번</button>`]:[]);
-    const stockReviews=manualStockWarnings(lines,f.kind.value,stockById).map(i=>
-      `<button type="button" data-review-stock-line="${i}" aria-label="${i+1}번째 품목 재고 확인">${i+1}번</button>`);
+    const stockReviews=stockWarnings.flatMap((warning,i)=>warning?
+      [`<button type="button" data-review-stock-line="${i}" aria-label="${i+1}번째 품목 재고 확인">${i+1}번</button>`]:[]);
     const issue=voucherConflict(lines,single.checked&&!missing,f.kind.value,stockById);
     const compareTax=single.checked&&!missing&&!issue&&complete.length>exemptCount;
     const base=supply-exemptSupply,entered=tax-exemptTax;
