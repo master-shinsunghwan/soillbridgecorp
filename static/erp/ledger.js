@@ -12790,14 +12790,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(partyDetails)partyDetails.onclick=()=>partyInfo(db,api,slipParty(),null,true);
     const balanceHint=form.querySelector("[data-slip-balance]");
     let balanceDb=db;
-    const decisionHint=["post","reverse"].includes(op)&&["income","expense"].includes(r?.kind)&&
+    const allocationHint=["receipt","payment"].includes(r?.kind)&&form.querySelector("[data-allocation-balance]");
+    const decisionHint=["post","reverse"].includes(op)&&(["income","expense"].includes(r?.kind)||allocationHint)&&
       !r.receipt_group&&!r.settlement_group&&form.querySelector("[data-cash-preview]");
     const refreshHint=decisionHint||(quickCash&&balanceHint);
     if(refreshHint){
       const reload=document.createElement("button"),status=document.createElement("small");
       reload.type="button";
       reload.dataset.refreshCashBalance="";
-      reload.textContent="장부 잔액 갱신";
+      reload.textContent=allocationHint?"장부·미결 잔액 갱신":"장부 잔액 갱신";
       status.setAttribute("role","status");
       refreshHint.after(reload,status);
       let staleDecision=false;
@@ -12823,14 +12824,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           balanceDb={...db,finance:{...db.finance,books:updated}};
           if(decisionHint){
             const entry=fresh.finance.entries.find(e=>e.id===r.id);
+            const target=allocationHint&&fresh.finance.entries.find(e=>e.id===r.target_id);
+            const allocation=allocationHint&&settlementBalancePreview(r,target,op,
+              fresh.finance.plans?.find(p=>p.entry_id===r.target_id),draftAllocations(fresh.finance.entries).get(r.target_id));
             if(!entry||entry.reversal_id||entry.state!==r.state||entry.kind!==r.kind||
+                (allocationHint&&(!allocation||entry.party_id!==r.party_id||entry.target_id!==r.target_id||
+                  entry.receipt_group||entry.settlement_group||target.reference!==r.target||
+                  (op==="post"?target.remaining<r.gross:target.remaining+r.gross>target.gross)))||
                 entry.book_id!==r.book_id||entry.gross!==r.gross){
               staleDecision=true;
               submit.disabled=true;
+              if(allocationHint)allocationHint.textContent="원전표 미결 잔액 재확인 필요";
               decisionHint.textContent="전표가 변경되었습니다. 장부에서 다시 조회하세요.";
               status.textContent="";
               return;
             }
+            if(allocationHint)allocationHint.textContent=allocation;
             decisionHint.textContent=cashBookPreview(latest.get(r.book_id),r.kind,r.gross,op);
           }else previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
           status.textContent="장부 잔액 갱신 완료 · 확정 기준";
