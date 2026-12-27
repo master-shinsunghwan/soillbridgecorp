@@ -7821,6 +7821,11 @@ function previewManualLines(items,heading,caption,conflict,edit){
   modal.querySelector("[data-close]").focus();
 }
 
+export function quantityUnitReminder(basis,unit,qty){
+  if(!basis||!unit||!basis.unit||basis.unit===unit||basis.qty!==qty)return "";
+  return "수량 재확인 · "+basis.unit+" → "+unit+" · "+money(qty)+" "+unit;
+}
+
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog;
@@ -7839,6 +7844,32 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     return matchingTradeSource(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax);
   }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
+  const unitFor=sku=>{
+    if(!sku)return "";
+    catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
+    return catalog.get(sku)?.unit;
+  };
+  const quantityReminder=row=>quantityUnitReminder(row.qtyBasis,unitFor(row.sku),row.qty);
+  const qtyHint=document.createElement("p"),keepQty=document.createElement("button");
+  qtyHint.className="baljuWarning";
+  qtyHint.dataset.retainedQty="";
+  qtyHint.setAttribute("role","status");
+  qtyHint.hidden=true;
+  keepQty.type="button";
+  keepQty.textContent="현재 수량 유지";
+  qtyHint.append(document.createTextNode(""),keepQty);
+  terms.priceHint.before(qtyHint);
+  function rememberQuantity(){
+    const unit=unitFor(f.sku.value),qty=f.qty.value;
+    terms.qtyBasis=unit&&/^[1-9]\d{0,7}$/.test(qty)?{unit,qty}:null;
+  }
+  f.qty.addEventListener("input",rememberQuantity);
+  keepQty.onclick=()=>{
+    if(save.disabled||qtyHint.hidden||f.qty.disabled||f.qty.readOnly||!f.qty.reportValidity())return;
+    rememberQuantity();
+    form.oninput();
+    focusSlipField(f.qty);
+  };
   const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,f.date.value);
   const privateFor=line=>privateLineSource(line,db.finance.privateItems,f.kind.value,f.party.value);
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
@@ -7957,6 +7988,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(payload.privateBasis)line.privateBasis=payload.privateBasis;
     if(terms.current)line.appliedTerms=terms.current;
     if(terms.priceBasis)line.priceBasis=terms.priceBasis;
+    if(terms.qtyBasis)line.qtyBasis=terms.qtyBasis;
     if(terms.taxBasis)line.taxBasis=terms.taxBasis;
     return line;
   };
@@ -7988,6 +8020,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     else delete payload.privateBasis;
     terms.current=row.appliedTerms||null;
     terms.priceBasis=row.priceBasis;
+    terms.qtyBasis=row.qtyBasis;
     terms.taxBasis=row.taxBasis;
     terms.notice.hidden=true;
     $("moneyError").textContent="";
@@ -8109,7 +8142,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         }
       }
       item.warning=[match?"발주모아·물류 연결 거래와 일치":match===null?"연결 내역 재조회 필요":"",
-        reviewPrice(row)?priceReminder(row):"",
+        quantityReminder(row),reviewPrice(row)?priceReminder(row):"",
         changedTaxBasis(row)?taxReminder(row):hasExemptTax(row)?"세액 재확인":""
       ].filter(Boolean).join(" / ");
     }
@@ -8119,7 +8152,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       if(!preview.isConnected||save.disabled)return;
       const row=lines[index];
       const issue=manualLineIssue(row);
-      const field=issue?f[issue.field]:reviewPrice(row)?f.price:changedTaxBasis(row)||hasExemptTax(row)?f.tax:
+      const field=issue?f[issue.field]:quantityReminder(row)?f.qty:reviewPrice(row)?f.price:changedTaxBasis(row)||hasExemptTax(row)?f.tax:
         items[index].stockWarning?f.manualStock:null;
       edit(index);
       if(field&&!field.disabled&&!field.readOnly)focusSlipField(field);
@@ -8218,6 +8251,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   };
   function update(){
     const multi=lines.length>1;
+    if(terms.qtyBasis?.qty!==f.qty.value)terms.qtyBasis=null;
+    const reminder=f.qty.disabled||f.costType.value?"":quantityUnitReminder(terms.qtyBasis,unitFor(f.sku.value),f.qty.value);
+    qtyHint.hidden=!reminder;
+    if(qtyHint.firstChild.data!==reminder+" ")qtyHint.firstChild.data=reminder+" ";
     for(const row of lines)if(row.taxBasis)row.taxBasis=reviewTaxDate(row.taxBasis,f.date.value);
     if(note.dataset.sku!==f.sku.value){
       note.value="";
@@ -8298,6 +8335,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           ${row.itemNote?`<small data-internal-note>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${recent?`<small data-line-recent>${esc(recent)}</small>`:""}
           ${privateLabel?`<small data-line-private>${esc(privateLabel)}</small>`:""}
+          ${quantityReminder(row)?`<small class="lineConflict">${esc(quantityReminder(row))}</small>`:""}
           ${reviewPrice(row)?`<small class="lineConflict">${esc(priceReminder(row))}</small>`:""}
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+money(row.price)+"원 + 세액 "+money(row.tax)+"원":""}</span>
@@ -8378,7 +8416,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       return true;
     }
     if(!review())return false;
-    const [first,...extraItems]=lines.map(({warehouse,warehouseReset,memoLocked,autoMemo,descriptionBasis,appliedTerms,supplyReview,taxBasis,priceBasis,...row})=>({
+    const [first,...extraItems]=lines.map(({warehouse,warehouseReset,memoLocked,autoMemo,descriptionBasis,appliedTerms,supplyReview,taxBasis,priceBasis,qtyBasis,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
     delete data.manualStock;
@@ -11387,6 +11425,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const f=form.elements;
       if(!f.costType)return;
       terms.priceBasis=null;
+      if(withQuantity)terms.qtyBasis=null;
       terms.current={kind:f.kind.value,party:f.party.value,sku:f.sku.value,
         qty:withQuantity?f.qty.value:terms.current?.qty,price:f.price.value};
       if(recentId)Object.assign(terms.current,{recentId,recentPair:withQuantity});

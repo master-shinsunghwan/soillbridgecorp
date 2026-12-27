@@ -3240,7 +3240,15 @@ import {cashEntryReview} from "../static/erp/ledger.js";
   assert.equal(cashEntryReview(basis,"payment","B","1000").basis,null);
   console.log("PASS cash amount reminder tracks changes of direction and book until edited");
 }
-import {retainedPriceBasis} from "../static/erp/ledger.js";
+import {retainedPriceBasis,quantityUnitReminder} from "../static/erp/ledger.js";
+{
+  const basis={qty:"1300",unit:"개"};
+  assert.equal(quantityUnitReminder(basis,"상자","1300"),"수량 재확인 · 개 → 상자 · 1,300 상자");
+  assert.equal(quantityUnitReminder(basis,"개","1300"),"");
+  assert.equal(quantityUnitReminder(basis,"상자","2"),"");
+  assert.equal(quantityUnitReminder(basis,"","1300"),"");
+  assert.equal(quantityUnitReminder(null,"상자","1300"),"");
+}
 {
   const start=retainedPriceBasis(null,"sale:S1:A","1250");
   assert.equal(retainedPriceBasis(start,null,"1250"),start);
