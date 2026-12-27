@@ -688,10 +688,13 @@ export function returnAllocations(entries){
   for(const e of entries){
     if(e.reversal_id||!e.target_id||!["draft","posted"].includes(e.state)||
         !["sale_return","purchase_return"].includes(e.kind))continue;
-    const totals=byOriginal.get(e.target_id)||{quantity:0,pending:0,tax:0};
+    const totals=byOriginal.get(e.target_id)||{quantity:0,pending:0,tax:0,pendingTax:0};
     totals.quantity+=e.quantity;
     totals.tax+=e.tax;
-    if(e.state==="draft")totals.pending+=e.quantity;
+    if(e.state==="draft"){
+      totals.pending+=e.quantity;
+      totals.pendingTax+=e.tax;
+    }
     byOriginal.set(e.target_id,totals);
   }
   return byOriginal;

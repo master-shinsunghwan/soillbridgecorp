@@ -2321,8 +2321,9 @@ import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlip
   const list=returnAllocations([row,{...row,kind:"purchase_return",target_id:"b"},
     {...row,state:"posted",quantity:1,tax:1},{...row,kind:"receipt"},{...row,state:"discarded"},
     {...row,state:"posted",reversal_id:"undo"}]);
-  assert.deepEqual(list.get("a"),{quantity:3,pending:2,tax:4});
-  assert.deepEqual(list.get("b"),{quantity:2,pending:2,tax:3});
+  assert.deepEqual(list.get("a"),{quantity:3,pending:2,tax:4,pendingTax:3});
+  assert.deepEqual(list.get("b"),{quantity:2,pending:2,tax:3,pendingTax:3});
+  assert.match(returnTaxBasis({quantity:5,tax:7},list.get("a"),"2","3"),/확정 세액 1원 − 초안 세액 3원 = 3원/);
   const original={quantity:5,tax:7};
   assert.equal(returnLineTax(original,list.get("a"),"1"),1);
   assert.equal(returnLineTax(original,list.get("a"),"2"),3);

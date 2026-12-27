@@ -578,13 +578,20 @@ function returnBalance(original,used){
   return {left,tax,supply,total:supply+BigInt(tax)};
 }
 
+function returnTaxSplit(used,separator){
+  if(!used?.pending||!Number.isSafeInteger(used.pendingTax))return "";
+  return "확정 세액 "+money(used.tax-used.pendingTax)+"원"+separator+"초안 세액 "+money(used.pendingTax)+"원";
+}
+
 export function returnBalanceText(original,used){
   if(!used?.quantity)return "";
   const balance=returnBalance(original,used);
   if(!balance?.left)return "";
   const {left,tax,supply,total}=balance;
   const side=original.kind==="sale"?"반입":"반출";
+  const split=returnTaxSplit(used," · ");
   return side+" 확정 "+money(used.quantity-used.pending)+(used.pending?" · 반품 초안 "+money(used.pending)+" 제외":"")+
+    (split?" · "+split:"")+
     " · 원전표 잔여 "+money(left)+" · 공급가액 "+money(supply)+"원 · 잔여 세액 "+money(tax)+
     "원 · 잔여 합계 "+money(total)+"원"+(original.movement_id?" (회수 수량 별도 확인)":"");
 }
@@ -618,7 +625,11 @@ export function returnTaxBasis(original,used,quantity,entered){
   const calc=returnTaxCalculation(original,used,quantity);
   if(!calc||entered!==String(calc.value)||!original.tax)return "";
   const base="원세액 "+money(original.tax)+"원";
-  if(calc.final)return used?.quantity?"마지막 수량 · "+base+" − 기존 반품 세액 "+money(used.tax)+"원 = "+money(calc.value)+"원":"";
+  if(calc.final){
+    if(!used?.quantity)return "";
+    const previous=returnTaxSplit(used," − ")||"기존 반품 세액 "+money(used.tax)+"원";
+    return "마지막 수량 · "+base+" − "+previous+" = "+money(calc.value)+"원";
+  }
   return base+" × "+money(quantity)+" / "+money(original.quantity)+" · 반올림 "+money(calc.rounded)+"원"+
     (calc.rounded>calc.value?" · 잔여 세액 한도 "+money(calc.value)+"원":"");
 }
