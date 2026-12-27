@@ -8965,12 +8965,17 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       const options=voucherProducts(db,kind,party).filter(([id])=>!room.existing.has(id));
       if(!options.length){$("moneyError").textContent="추가할 수 있는 다른 품목이 없습니다.";return;}
       // A full-catalog pick never carries the private quote's ID or price.
-      const privateIds=new Set(quotes.map(row=>row.sku_id));
-      for(const [id,,,info] of options)if(privateIds.has(id))info.privateQuoteAvailable=true;
+      const privateBySku=new Map(quotes.map(row=>[row.sku_id,row]));
       const traded=tradedProductScope(db.finance,kind,party);
       findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{
         initialQuery,fromPrivate,stockSide:kind,historyPartyId:party,batchLimit:Math.min(room.limit,options.length),
         batchReference:sku_id=>batchItemReference(db,{party_id:party,kind,sku_id}),
+        privateNotice:(id,line)=>{
+          const quote=privateBySku.get(id);
+          if(!quote)return "";
+          const gap=line&&privatePriceComparison(quote,line.price,line.qty);
+          return "전용단가 미적용 · "+(gap?.text||"전용 수량과 단가를 쓰려면 전용품목 일괄등록에서 선택하세요.");
+        },
         adjustPrice:adjustedUnitPrice
       });
     }

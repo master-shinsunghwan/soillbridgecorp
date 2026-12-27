@@ -3560,7 +3560,7 @@ export function itemPickerStep(e,index,count,fromGrid=false){
   return journalRowStep(e,index,count);
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,batchLimit=0,batchReference,stockSide,historyPartyId,adjustPrice}={}){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,batchLimit=0,batchReference,stockSide,historyPartyId,adjustPrice,privateNotice}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -3876,6 +3876,11 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if(note.textContent!==message)note.textContent=message;
   }
   function syncSearchValues(id){
+    if(privateNotice){
+      const notice=privateNotice(id,picks.get(id));
+      for(const el of modal.querySelectorAll(`[data-id="${CSS.escape(id)}"] [data-private-not-applied]`))
+        el.textContent=notice;
+    }
     if(selectedOnly)return;
     const row=list.querySelector(`[data-id="${CSS.escape(id)}"]`)?.closest(".skuChoice");
     if(!row)return;
@@ -3967,8 +3972,9 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   function renderRows(found,editing){
     return found.map(([id,label,,info])=>{
+      const notice=bulk&&privateNotice?.(id,picks.get(id));
       const text=item&&info?`<strong>${esc(label)}</strong>
-        ${bulk&&info.privateQuoteAvailable?'<span data-private-not-applied>전용단가 미적용 · 전용 수량과 단가를 쓰려면 전용품목 일괄등록에서 선택하세요.</span>':""}
+        ${notice?'<span data-private-not-applied>'+esc(notice)+'</span>':""}
         ${info.labels.length?"<span>"+esc(info.labels.join(" · "))+"</span>":""}
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
       const balance=balances?.get(combined?id:(cash?"cash:":"ledger:")+id);
