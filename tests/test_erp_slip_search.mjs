@@ -192,7 +192,20 @@ import {movementPreferences} from "../static/erp/stock.js";
   }
   console.log("PASS movement preferences keep only validated scope and row count");
 }
-import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows,productTypeMatch} from "../static/erp/desktop.js";
+import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,pickerPrintRows,productTypeMatch,productPrintPrices} from "../static/erp/desktop.js";
+{
+  const row={kind:"sale",party_id:"S",sku_id:"item",trade_date:"2026-12-01",state:"posted",price_order:1};
+  const other={...row,party_id:"T",price_order:3},second={...row,price_order:2};
+  const history=[other,second,row,{...row,reversal_id:"R",price_order:4},{...row,state:"draft",price_order:5},
+    {...row,kind:"purchase",price_order:6},{...row,trade_date:"2026-12-02",price_order:7}];
+  const pick=(party,date=row.trade_date)=>productPrintPrices(history,"sale",party,date).get("item");
+  assert.equal(pick("S"),second);
+  assert.equal(pick(""),other);
+  assert.equal(pick("U"),undefined);
+  assert.equal(pick("S",""),undefined);
+  assert.equal(pick("S","2026-11-30"),undefined);
+  console.log("PASS product list print price scope, same-day order and cutoff");
+}
 {
   const recipes={first:{parts:[{qty:2}]},empty:{parts:[]}};
   assert.ok(productTypeMatch("kit","제품",recipes,"first"));

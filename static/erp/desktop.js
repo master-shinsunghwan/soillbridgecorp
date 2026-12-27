@@ -2359,6 +2359,17 @@ export function pickerPrintRows(stock,options){
   return [...grouped.values()].flat();
 }
 
+export function productPrintPrices(entries,side,party,through){
+  const prices=new Map();
+  if(!through||!["purchase","sale"].includes(side))return prices;
+  for(const e of entries){
+    if(e.kind!==side||!e.sku_id||e.state!=="posted"||e.reversal_id||
+       !e.trade_date||e.trade_date>through||party&&party!==e.party_id)continue;
+    if(!prices.has(e.sku_id)||prices.get(e.sku_id).price_order<e.price_order)prices.set(e.sku_id,e);
+  }
+  return prices;
+}
+
 export function productPrint(db,records,view={},source=null,capacities=new Map()){
   if(!records.length)return;
   if(source){
@@ -2418,15 +2429,39 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
   const checked=()=>picker?.checked??selected;
   const pick=form.querySelector("[data-pick-items]");
   const submit=form.querySelector("button[type=submit]");
+  const partyLabel=document.createElement("label"),dateLabel=document.createElement("label");
+  partyLabel.innerHTML='단가 거래처<select name="priceParty"></select>';
+  dateLabel.innerHTML='거래일 기준<input type="date" name="priceThrough" required>';
+  const party=partyLabel.querySelector("select"),through=dateLabel.querySelector("input");
+  through.max=through.value=dateKst();
+  through.oninput=draw;
+  const selectedParties=new Map();
+  let priceSide="",lastPriceScope="";
+  party.onchange=()=>selectedParties.set(priceSide,party.value);
   if(db.finance){
     for(const row of db.itemProfiles||[])prices.set("base:"+row.code,{price:row.purchase_price});
-    const codes=new Map(db.finance.products.map(p=>[p.id,p.code]));
     if(!source)for(const p of db.finance.products)historyProducts.set(p.code,p);
-    for(const e of db.finance.entries){
-      if(!e.sku_id||e.state!=="posted"||e.reversal_id||!["purchase","sale"].includes(e.kind))continue;
-      const key=e.kind+":"+codes.get(e.sku_id);
-      if(!prices.has(key)||prices.get(key).price_order<e.price_order)prices.set(key,e);
+  }
+  function syncPrices(key){
+    if(!db.finance||!["sale","purchase"].includes(key)){
+      partyLabel.remove();
+      dateLabel.remove();
+      return;
     }
+    if(priceSide!==key){
+      priceSide=key;
+      party.replaceChildren(new Option("전체 거래처",""));
+      for(const p of db.parties||[])if(!p.trade_side||p.trade_side===key)
+        party.add(new Option(p.name+" · "+p.code,p.id));
+      party.value=selectedParties.get(key)||"";
+    }
+    if(!partyLabel.isConnected)f.column.closest("label").after(partyLabel,dateLabel);
+    const cutoff=through.validity.valid?through.value:"";
+    const scope=[key,party.value,cutoff].join("/");
+    if(scope===lastPriceScope)return;
+    lastPriceScope=scope;
+    const recent=productPrintPrices(db.finance.entries,key,party.value,cutoff);
+    for(const p of db.finance.products)prices.set(key+":"+p.code,recent.get(p.id));
   }
   function summary(){
     if(picker){
@@ -2450,8 +2485,10 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
       (f.printItemType.value?" · 품목구분 "+f.printItemType.selectedOptions[0].text:"")+
       (excluded&&f.excludeReport.checked?" · 미출력 제외 "+excluded+"건":"")+
       (f.column.value==="base"?" · 품목대장 기준 매입단가 (미등록은 공란)":
-        ["purchase","sale"].includes(f.column.value)?" · 전 창고 최근 확정 단가 (세액 별도, 이력 없으면 공란)":"");
-    submit.disabled=!count;
+        partyLabel.isConnected?through.validity.valid?
+          " · "+party.selectedOptions[0].text+" · "+through.value+"까지 전 창고 최근 확정 단가 (취소 제외, 세액 별도, 이력 없으면 공란)":
+          " · 단가 기준일을 확인하세요.":"");
+    submit.disabled=!count||partyLabel.isConnected&&!through.validity.valid;
     pick.disabled=!records.some(visible);
   }
   function draw(){
@@ -2459,6 +2496,7 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
     f.column.disabled=inventory;
     f.column.value=inventory?"stock":customColumn;
     const detail=!picker&&(inventory||f.format.value==="detail"),key=picker?"stock":f.column.value;
+    syncPrices(key);
     const scope=f.filterCode.value.trim()||f.filterName.value.trim()?"검색분":picker?"대상":f.printItemType.value?"구분":"전체";
     form.querySelector("[data-all]").textContent=scope+" 선택";
     form.querySelector("[data-none]").textContent=scope+" 해제";
@@ -2544,8 +2582,9 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
   };
   form.onsubmit=e=>{
     e.preventDefault();
-    if(picker||!records.some(r=>visible(r)&&selected.has(r.id)))return;
-    view.productPrintOptions={title:f.title.value.trim()||"품목 현황",column:f.column.value};
+    if(picker||submit.disabled||!records.some(r=>visible(r)&&selected.has(r.id)))return;
+    const scoped=partyLabel.isConnected&&(party.value||through.value!==through.max);
+    view.productPrintOptions={title:f.title.value.trim()||"품목 현황",column:scoped?"empty":f.column.value};
     window.print();
   };
   form.querySelector("[data-all]").onclick=()=>{records.filter(visible).forEach(r=>checked().add(r.id));draw();};
