@@ -3534,6 +3534,18 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS recent quantity retains its own source after a manual price edit");
   assert.equal(checkAppliedTerms(recent,{...input,sku:"OTHER"}).keep,null);
   console.log("PASS explicit recent price and paired tax eligibility track independent amount edits");
+  for(const qtyOrigin of ["전용품목","품목대장"]){
+    const basis={...applied,qtyOrigin};
+    const changes={...input,price:"1800"};
+    const selected=checkAppliedTerms(basis,changes).keep;
+    const source=values=>recentLineSource({...values,appliedTerms:selected},new Map(),input.kind,input.party,"2026-12-01");
+    assert.equal(source(changes),qtyOrigin+" 수량 3 · 수량만 유지");
+    assert.equal(source({...changes,sku:"B"}),"");
+    assert.equal(source({...changes,qty:"4"}),"");
+    assert.equal(source({...changes,privateBasis:"applied"}),"");
+    assert.equal(checkAppliedTerms(selected,{...changes,qty:"4"}).keep,null);
+  }
+  console.log("PASS retained quantity references are separate from private and catalog pricing");
   for(const change of [{kind:"purchase"},{party:"S-2"},{sku:"C"},{party:""},{sku:""}]){
     assert.deepEqual(checkAppliedTerms(applied,{...input,...change}),{keep:null,resetQty:true,resetPrice:true});
   }
