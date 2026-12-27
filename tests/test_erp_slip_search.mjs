@@ -1701,6 +1701,20 @@ import {returnReversalLimits,lastReturnActivity} from "../static/erp/ledger.js";
     {...receipt,state:"draft",trade_date:"2026-12-07"},{...receipt,target_id:"Z",trade_date:"2026-12-08"}]),"2026-12-06");
 }
 import {returnExclusions} from "../static/erp/ledger.js";
+import {voucherCatalogChange} from "../static/erp/ledger.js";
+{
+  const row={party_id:"p",sku_id:"s"};
+  const catalog=(party={},sku={})=>({parties:[{id:"p",code:"P",trade_side:"sale",...party}],
+    finance:{products:[{id:"s",code:"A",unit:"개",...sku}]}});
+  const check=(after,line=row)=>voucherCatalogChange(line,catalog(),after);
+  assert.equal(check(catalog({name:"새 이름"},{name:"새 품명"})),"");
+  for(const party of [{code:"Q"},{trade_side:"purchase"},{id:"other"}])
+    assert.match(check(catalog(party)),/거래처/);
+  for(const sku of [{code:"B"},{unit:"세트"},{id:"other"}])
+    assert.match(check(catalog({},sku)),/품목코드/);
+  assert.equal(check(catalog({},{id:"other"}),{party_id:"p"}),"");
+  console.log("PASS reselect checks party role, partner and item codes and sales unit independently of IDs");
+}
 import {settlementReviewBlock} from "../static/erp/ledger.js";
 {
   const base={id:"s",kind:"sale",state:"posted",balju_line:"01",free:500n,remaining:700};

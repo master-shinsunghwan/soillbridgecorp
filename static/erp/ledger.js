@@ -1609,6 +1609,20 @@ export function sameRecoverySource(prior,current){
     ["action_id","line_ref","party_id","sku_id","reservation_id","moved_on","quantity"].every(k=>prior[k]===current[k]));
 }
 
+// An unchanged voucher ID does not guarantee an unchanged item unit or trading partner code.
+export function voucherCatalogChange(row,before,after){
+  const matches=(id,oldRows,newRows,keys)=>{
+    if(!id)return true;
+    const old=oldRows.find(r=>r.id===id),next=newRows.find(r=>r.id===id);
+    return old&&next&&keys.every(key=>old[key]===next[key]);
+  };
+  if(!matches(row.party_id,before.parties,after.parties,["code","trade_side"]))
+    return "원전표의 거래처 코드 또는 매입·매출 구분이 변경되었습니다.";
+  if(!matches(row.sku_id,before.finance.products,after.finance.products,["code","unit"]))
+    return "원전표의 품목코드 또는 단위가 변경되었습니다.";
+  return "";
+}
+
 export function sameVoucherSource(original,current){
   if(!original?.id||current?.state!=="posted"||current.reversal_id)return false;
   // Payments and other returns may change the balance, never the selected line.
@@ -11952,7 +11966,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const reselect=selection&&connected?$("reselectOriginal"):null;
     if(reselect)reselect.onclick=async()=>{
       if(writing||reselect.disabled||!dialog.open)return;
-      let latest,availabilityChange="";
+      let latest,availabilityChange="",catalogChange="";
       if(op==="credit"){
         // Recheck even when a previous refresh succeeded. Another operator can
         // reverse the voucher or reserve its remaining units during editing.
@@ -11961,6 +11975,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
            document.querySelector("dialog[open]:not(#moneyDialog)"))return;
         availabilityChange=returnReselectNotice(r,returnRoom(r),latest.finance.entries,
           r.movement_id?recovery().available(r.movement_id):null,latest.fulfilment);
+        catalogChange=voucherCatalogChange(r,db,latest);
+        availabilityChange=catalogChange||availabilityChange;
       }else if(op==="settle"){
         const active=()=>dialog.open&&reselect.isConnected&&!writing&&
           !document.querySelector("dialog[open]:not(#moneyDialog)");
@@ -11978,7 +11994,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
              !Array.isArray(latest.finance.books)||!Array.isArray(latest.parties))
             throw Error();
           const review=quickSettlementReview(latest.finance.entries,selection.kind,quickDay,view.scope,selection.id);
-          availabilityChange=settlementReselectNotice(r,latest.finance.entries,review);
+          catalogChange=voucherCatalogChange(r,db,latest);
+          availabilityChange=catalogChange||settlementReselectNotice(r,latest.finance.entries,review);
           reason=availabilityChange||settlementReviewBlock(r,review);
           if(!latest.finance.books.length||!review.rows.length){
             reason=reason||"선택 가능한 결제 장부 또는 미결 전표가 없습니다.";
@@ -12004,7 +12021,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // Restore search and sorting after confirmation, but never preselect a
       // replaced source line just because the refreshed database ID matches.
       if(latest)prepareLedger(latest,mode,view);
-      const changed=latest&&!sameVoucherSource(r,entries.get(selection.id));
+      const changed=!!catalogChange||latest&&!sameVoucherSource(r,entries.get(selection.id));
       const restore=changed||recoveryChanged?{...selection,id:"",sourceChanged:changed,recoveryChanged}:{...selection};
       if(availabilityChange)restore.availabilityChange=availabilityChange;
       // A picker preference must not restrict other valid recoveries like a shipment shortcut does.
@@ -12261,6 +12278,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(entry?.reversal_id)throw Error("취소된 원전표입니다. 다른 원전표를 선택하세요.");
             if(!sameVoucherSource(r,entry))
               throw Error("원전표가 변경되었거나 조회되지 않습니다. 원전표를 다시 선택하세요.");
+            const changeNotice=voucherCatalogChange(r,db,fresh);
+            if(changeNotice)throw Error(changeNotice+" 원전표를 다시 선택하세요.");
             if(f.manualStock){
               const product=db.finance.products.find(p=>p.id===r.sku_id);
               const selected=f.manualStock.value;
