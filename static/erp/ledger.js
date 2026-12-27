@@ -8170,16 +8170,20 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromReturn
   slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn,voucherParty,side},product);
 }
 
-function previewManualLines(items,heading,caption,conflict,date,edit){
+function previewManualLines(items,heading,caption,conflict,date,catalog,kind,edit){
   const modal=document.createElement("dialog");
   modal.id="manualPreview";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-label",heading);
   modal.style.overflowWrap="anywhere";
-  let supply=0n,tax=0n,complete=0;
+  const completed=[];
+  let supply=0n,tax=0n;
   const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,recent,privateLabel},i)=>{
     const issue=manualLineIssue(line);
-    if(!issue){supply+=amount;tax+=vat;complete++;}
+    if(!issue){
+      supply+=amount;tax+=vat;
+      completed.push({sku_id:line.sku,quantity:line.qty,manual_stock_id:line.manualStock});
+    }
     const detail=issue?(unit?"단위 "+unit+" · ":"")+issue.message:
       money(qty)+(unit||"")+" × "+money(price)+"원 · 공급가 "+money(amount)+"원 · 세액 "+money(vat)+"원";
     return `<button type="button" data-edit="${i}"><span><strong>${i+1}. ${esc(name||"품목 미선택")}</strong> ${esc(code)}
@@ -8191,14 +8195,27 @@ function previewManualLines(items,heading,caption,conflict,date,edit){
       ${warning?"<br>"+esc(warning):""}</span>
       <strong>${issue?"입력 중":money(amount+vat)+"원"}</strong></button>`;
   }).join("");
+  const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
   modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
     <p>내부 검토용 · 미저장 · 발행 및 전송 없음</p>
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
     <div class="pickerList">${rows}</div>
     <p>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · 공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong></p>
+    ${quantities?`<p data-preview-quantity>입력 완료 기준 · ${esc(quantities)}</p>`:""}
     ${conflict?"<p>"+esc(conflict.message)+"</p>":""}
-    <div class="buttons"><span>품목을 선택하면 해당 행을 수정합니다.</span><button type="button" data-close>닫기</button></div>`;
+    <div class="buttons"><span>↑ ↓ 품목 이동 · Enter로 선택한 품목 수정</span><button type="button" data-close>닫기</button></div>`;
+  const buttons=Array.from(modal.querySelectorAll("[data-edit]"));
+  modal.onkeydown=e=>{
+    if(!plainEntryKey(e,true)||!["ArrowDown","ArrowUp","Home","End"].includes(e.key))return;
+    const index=buttons.indexOf(e.target);
+    if(index<0&&!e.target.hasAttribute("data-close"))return;
+    e.preventDefault();
+    const last=buttons.length-1;
+    const next=e.key==="Home"?0:e.key==="End"?last:e.key==="ArrowDown"?Math.min(last,index+1):
+      index<0?last:Math.max(0,index-1);
+    buttons[next]?.focus();
+  };
   modal.onclick=e=>{
     const button=e.target.closest("button");
     if(!button)return;
@@ -8561,7 +8578,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     }
     const heading=f.kind.value==="sale"?"매출 거래명세 미리보기":"매입 내역 미리보기";
     const caption=[f.date.value,f.party.selectedOptions[0]?.text,f.reference.value,single.checked?"한 전표":"품목별 분리"].filter(Boolean).join(" · ");
-    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),f.date,index=>{
+    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),f.date,catalog,f.kind.value,index=>{
       if(!preview.isConnected||save.disabled)return;
       const row=lines[index];
       const issue=manualLineIssue(row);
