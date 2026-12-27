@@ -3927,6 +3927,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     };
   }
   const singleItem=(history||search)&&!bulk;
+  if(bulk){
+    input.title="품목 목록에서 Home / End로 처음·끝 이동 · F12 검색어로 복귀";
+    input.setAttribute("aria-keyshortcuts","F12");
+  }
   let gridFocus;
   function focusItem(button){
     gridFocus=button;
@@ -4090,6 +4094,21 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   if(history)modal.onkeydown=e=>{
     const row=e.target.closest(".skuChoice");
     if(e.isComposing||e.keyCode===229)return;
+    if(bulk&&row&&e.target.hasAttribute("data-id")){
+      if(e.key==="Enter"&&!plainTradeKey(e)){e.preventDefault();return;}
+      if(e.key==="F12"&&plainTradeKey(e)&&!selectedOnly){
+        e.preventDefault();
+        input.focus();
+        input.select();
+        return;
+      }
+      if(["Home","End"].includes(e.key)&&plainTradeKey(e)){
+        e.preventDefault();
+        const batchRows=row.parentElement.querySelectorAll(".skuChoice [data-id]");
+        batchRows[e.key==="Home"?0:batchRows.length-1]?.focus();
+        return;
+      }
+    }
     if(singleItem&&row&&e.target.hasAttribute("data-id")){
       if(e.key==="Enter"&&!plainTradeKey(e)){e.preventDefault();return;}
       if(["ArrowUp","ArrowDown","Home","End","Tab"].includes(e.key)){
