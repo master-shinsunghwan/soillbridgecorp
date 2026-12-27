@@ -8680,6 +8680,9 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel)
   const cash=entry.book_id&&["income","expense"].includes(entry.kind);
   const trade=trades.includes(entry.kind);
   const lastCharge=trade&&!voucher&&Object.hasOwn(costs,entry.cost_type)?costs[entry.cost_type]:"";
+  const previousTax=trade&&lines.every(line=>line.tax!=null&&line.gross!=null)
+    ?BigInt(voucher?.tax??entry.tax):null;
+  const previousSupply=previousTax==null?null:BigInt(voucher?.gross??entry.gross)-previousTax;
   const review=lines.map((line,i)=>{
     const link=reviewHistoryLink(line,voucher?(i+1)+"번째 품목 이력":"직전 전표 이력");
     if(!trade)return link;
@@ -8693,6 +8696,7 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel)
   return `<details class="priceNote" data-previous-draft style="overflow-wrap:anywhere">
     <summary>직전 초안 · ${esc(kinds[entry.kind])}${lastCharge?" · "+lastCharge:""} · ${esc(ref)}${count} · ${money(voucher?.gross??entry.gross)}원</summary>
     ${esc(entry.trade_date)} · 저장 시점 기준 · 확정 잔액에 미반영
+    ${previousSupply==null?"":`<div data-previous-amounts>직전 전표 공급가 ${money(previousSupply)}원 · 세액 ${money(previousTax)}원</div>`}
     ${cash?`<div>장부 · ${esc(entry.book||"")}　적요 · ${esc(entry.memo||"")}</div>`:""}
     ${trade?esc([entry.party,entry.party_code].filter(Boolean).join(" · ")):""}
     ${review}

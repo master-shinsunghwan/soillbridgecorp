@@ -1537,11 +1537,16 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   assert.equal(previousDraftReview([first],first),"");
   assert.equal(previousDraftReview([first,{...last,party_id:"Q"}],first),"");
   const html=previousDraftReview([last,first],first);
+  const group=[{...last,tax:200},{...first,tax:100}];
+  assert.match(previousDraftReview(group,group[0]),/직전 전표 공급가 3,000원 · 세액 300원/);
+  assert.doesNotMatch(previousDraftReview([last,{...first,tax:null}],first),/data-previous-amounts/);
+  assert.doesNotMatch(previousDraftReview([cash],cash),/data-previous-amounts/);
   assert.match(html,/&lt;A&gt;.*2개 품목.*3,300원/);
   assert.equal((html.match(/data-review-history=/g)||[]).length,2);
   console.log("PASS previous draft review excludes incomplete groups and shows the whole saved voucher");
   const trade={...a,sku_id:"X",quantity:2,price:500,tax:100,memo:"<메모>",party_code:"<S1>"};
   const detail=previousDraftReview([trade],trade,new Map([["X","<제품>"]]));
+  assert.match(detail,/직전 전표 공급가 1,000원 · 세액 100원/);
   for(const [costType,label] of [["shipping","배송비"],["fee","수수료"]]){
     const review=previousDraftReview([],{...trade,sku_id:null,cost_type:costType,quantity:1});
     assert.ok(review.split("</summary>")[0].includes(label));
