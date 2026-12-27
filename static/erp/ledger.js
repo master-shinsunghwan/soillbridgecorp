@@ -104,10 +104,15 @@ function comparisonDetails(row){
   return [row.party+" · "+row.party_code,orderReference(row)].filter(Boolean);
 }
 
+function recentLineAmounts(entry){
+  if(entry.quantity==null||entry.price==null||entry.tax==null)return {};
+  const supply=BigInt(entry.quantity)*BigInt(entry.price);
+  return {공급가:supply,합계:supply+BigInt(entry.tax)};
+}
 export function filterRecentPrices(rows,query,compare=false){
   if(!query.trim())return rows;
-  const match=originalLookup(query,/^(?!수량.*원$)(수량|단가|세액)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,
-    ({entry})=>({수량:entry.quantity,단가:entry.price,세액:entry.tax}));
+  const match=originalLookup(query,/^(?!수량.*원$)(수량|단가|세액|공급가|합계)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,
+    ({entry})=>({수량:entry.quantity,단가:entry.price,세액:entry.tax,...recentLineAmounts(entry)}));
   return rows.filter(entry=>match({entry,search:[
     recentVoucherLabel(entry),entry.trade_date,entry.trade_date.replaceAll("-",""),...(compare?comparisonDetails(entry):recentPriceDetails(entry))
   ]}));
@@ -194,6 +199,8 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
     }
     const compare=book.value==="all";
     const details=compare?comparisonDetails(source):recentPriceDetails(source);
+    const amounts=recentLineAmounts(source);
+    if(amounts.합계!=null)details.push("원거래 행 공급가 "+money(amounts.공급가)+"원 · 합계 "+money(amounts.합계)+"원");
     if(details.length){
       const note=document.createElement("small");
       note.textContent=details.join(" · ");
@@ -252,7 +259,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
     const compare=book.value==="all";
     caption.textContent=compare?comparisonLabel:currentLabel;
     help.textContent=(compare?"같은 품목과 거래 구분의 확정 내역입니다. 수량과 단가 적용은 현거래처에서만 가능합니다.":applyHelp)+orderHelp;
-    help.textContent+=" 검색 예시 단가:2,300 세액:230 수량:1";
+    help.textContent+=" 검색 예시 단가:2,300 세액:230 수량:1 공급가:2300 합계:2530";
     search.placeholder=compare?"거래처 · 전표 · 일자 · 주문":normalHint;
     search.setAttribute("aria-label",compare?search.placeholder:normalLabel);
     modal.querySelector("thead th:last-child").textContent=compare?"조회":"적용";

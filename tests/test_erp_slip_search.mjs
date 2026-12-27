@@ -4381,6 +4381,11 @@ import {filterRecentPrices,recentVoucherLabel} from "../static/erp/ledger.js";
     assert.deepEqual(filterRecentPrices(rows,"수량:12 단가：2,300원 세액:0 주문행:X1",compare),[line]);
     assert.deepEqual(filterRecentPrices(rows,"단가:2300 세액:230",compare),[rows[3]]);
     assert.deepEqual(filterRecentPrices(rows,"수량:12원",compare),[]);
+    assert.deepEqual(filterRecentPrices(rows,"공급가:27,600원 합계：27830 주문행:X1",compare),[rows[3]]);
+    assert.deepEqual(filterRecentPrices(rows,"합계:27600 세액:230",compare),[]);
+    assert.deepEqual(filterRecentPrices(rows,"합계:27,83",compare),[]);
+    const large={...line,quantity:99999999,price:99999999,tax:2};
+    assert.deepEqual(filterRecentPrices([large],"합계:9999999800000003",compare),[large]);
   }
   console.log("PASS exact recent quantity, unit price and tax on the same order line");
 }
