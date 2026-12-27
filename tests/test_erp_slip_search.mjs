@@ -344,6 +344,18 @@ import {needsSlipDateReview} from "../static/erp/ledger.js";
   assert.equal(needsSlipDateReview("party",{...fields,date:{...fields.date,readOnly:true}}),false);
   assert.equal(needsSlipDateReview("party",{...fields,kind:{value:"income"}}),false);
   assert.equal(needsSlipDateReview("party",{...fields,date:{validity:{valid:true}}}),false);
+  for(const value of ["income","expense"]){
+    const cash={book:{value:"B"},kind:{value}};
+    for(const name of ["book","kind"]){
+      for(const reason of ["valueMissing","badInput","rangeOverflow","rangeUnderflow"]){
+        const date={validity:{valid:false,[reason]:true}};
+        assert.equal(needsSlipDateReview(name,{...cash,date}),true);
+        assert.equal(needsSlipDateReview(name,{...cash,date,book:{value:""}}),false);
+        assert.equal(needsSlipDateReview(name,{...cash,date:{...date,disabled:true}}),false);
+      }
+      assert.equal(needsSlipDateReview(name,{...cash,date:{validity:{valid:true}}}),false);
+    }
+  }
 }
 import {allocationDecisionText,allocationScopeText} from "../static/erp/ledger.js";
 {

@@ -786,7 +786,8 @@ export function entryDateWarning(validity,max,label="거래일"){
 export function needsSlipDateReview(name,fields){
   const date=fields.date;
   if(!date||date.disabled||date.readOnly||date.hidden)return false;
-  if(name==="book")return !!fields.book?.value&&date.validity.rangeUnderflow;
+  if(name==="book"||name==="kind"&&["income","expense"].includes(fields.kind?.value))
+    return !!fields.book?.value&&!date.validity.valid;
   return (name==="party"||name==="kind")&&!!fields.party?.value&&
     trades.includes(fields.kind?.value)&&!date.validity.valid;
 }
@@ -13249,7 +13250,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(writing)return;
         const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
-        // A different party or trade side can put the selected date in a closed period.
+        // Recheck the date before advancing past the selected book or trade side.
         if(needsSlipDateReview(e.target.name,f)){
           f.date.focus();
           f.date.reportValidity();
