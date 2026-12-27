@@ -10970,8 +10970,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const text=settlementPartyBalance(r);
     return text?`<small class="priceNote" data-settlement-party>${esc(text)}</small>`:"";
   }
-  function originalScope(){
-    const party=view.scope&&db.parties.find(p=>p.id===view.scope);
+  function originalScope(scope=view.scope){
+    const party=scope&&db.parties.find(p=>p.id===scope);
     return party?"선택 원장 · "+partyLabel(party):"";
   }
   function shipmentLabel(row){
@@ -10980,11 +10980,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   function chooseQuickSettlement(kind,day,restore){
     const paying=kind==="payment",name=paying?"출금 · 지급":"입금 · 수금";
-    const {rows,reason,previousReserved}=quickSettlementReview(db.finance.entries,kind,day,view.scope,restore?.id);
+    // A direct settlement stays with its source party even in the all-parties ledger.
+    const scope=restore?.ledgerParty??view.scope;
+    const {rows,reason,previousReserved}=quickSettlementReview(db.finance.entries,kind,day,scope,restore?.id);
     if(!books.length||!rows.length){
       $("notice").classList.remove("success");
       $("notice").textContent=!books.length?"입출금 장부를 먼저 등록하세요.":
-        [originalScope(),day+" 기준 "+name+" 가능한 미결 "+(paying?"매입":"매출")+" 전표가 없습니다.",
+        [originalScope(scope),day+" 기준 "+name+" 가능한 미결 "+(paying?"매입":"매출")+" 전표가 없습니다.",
           reason||"거래처 코드와 거래일, 확정 내역을 확인하세요."].filter(Boolean).join(" · ");
       return;
     }
@@ -11011,7 +11013,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return {entry:r,skuCode:skuCodes.get(r.sku_id),option:[r.id,label],amounts,movementLine:journalMovementLine(r,movementById),
         search:[label,r.reference,r.memo,r.slip_note,r.item_note,appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
     });
-    showOriginals({op:"pickSettlement",kind,quickDay:day,ledgerDay:restore?.ledgerDay&&day},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
+    showOriginals({op:"pickSettlement",kind,quickDay:day,ledgerDay:restore?.ledgerDay&&day,ledgerParty:restore?.ledgerParty},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
       const options=candidates.filter(settlementLookup(f.lookup.value)).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=rows.find(r=>r.id===f.original.value);
@@ -11155,7 +11157,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>'+
       (request.op==="pickOriginal"?' <button type="button" id="originalProductHistory" aria-haspopup="dialog" aria-keyshortcuts="F8" hidden>품목 거래내역 (F8)</button>':"");
     if(request.quickDay)$("moneyFields").append(quickTodayButton(db));
-    const scopeLabel=originalScope();
+    const scopeLabel=originalScope(request.ledgerParty);
     if(scopeLabel){
       const scope=document.createElement("small");
       scope.dataset.originalScope="";
@@ -12202,6 +12204,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // Keep the direct ledger's field order when returning from the source picker.
       selection??={id:r.id,kind:r.kind==="sale"?"receipt":"payment",order:"default",ledgerDay:kstDate(),
         query:r.reference&&!r.reference.includes('"')?'전표행번호:"'+r.reference+'"':""};
+      selection.ledgerParty=r.party_id;
     }
     const copying=op==="copySlip";
     if(copying){
@@ -12575,7 +12578,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             $("moneyError").textContent=reason+" 원전표 다시 선택을 재시도하세요.";
             return;
           }
-          const review=quickSettlementReview(latest.finance.entries,selection.kind,lookupDay,view.scope,selection.id);
+          const review=quickSettlementReview(latest.finance.entries,selection.kind,lookupDay,selection.ledgerParty??view.scope,selection.id);
           catalogChange=voucherCatalogChange(r,db,latest);
           catalogChange=catalogChange||settlementPlanChange(r,latest.finance.entries.find(e=>e.id===r.id),
             db.finance.books,latest.finance.books);
@@ -14399,7 +14402,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if(payload.op==="pickSettlement"){
       const {kind,quickDay}=payload;
-      const original=quickSettlementRows(db.finance.entries,kind,quickDay,view.scope)
+      const original=quickSettlementRows(db.finance.entries,kind,quickDay,payload.ledgerParty??view.scope)
         .find(r=>r.id===form.elements.original.value);
       if(!original){$("moneyError").textContent="미결 원전표를 다시 선택하세요.";return;}
       const selection=originalSelection();
