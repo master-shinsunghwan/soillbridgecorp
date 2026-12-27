@@ -1285,7 +1285,10 @@ import {matchingSlipMemos} from "../static/erp/ledger.js";
   assert.equal(rows[0].body,"매출");
   console.log("PASS internal book memos preserve party roles, pinned order, dates and multiline search");
 }
-import {activeClosingPeriods} from "../static/erp/closing.js";
+import {activeClosingPeriods,isClosingDraft} from "../static/erp/closing.js";
+assert.equal(isClosingDraft({label:"초안",issues:["미확정 전표"]}),true);
+assert.equal(isClosingDraft({label:"초안",issues:["연결 누락"]}),false);
+assert.equal(isClosingDraft({label:"상품",issues:["미확정 전표"]}),false);
 import {priceReturnNote,recentLineSource,privateLineSource} from "../static/erp/ledger.js";
 {
   const q={id:"Q",alias:"팬",side:"sale",active:true,party_id:"S",sku_id:"A",quantity:2,price:1000};

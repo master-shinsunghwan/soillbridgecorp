@@ -45,6 +45,10 @@ function table(container, headers){
   };
 }
 
+export function isClosingDraft(row){
+  return row.label==="초안"&&row.issues.includes("미확정 전표");
+}
+
 export function openClosing(db,api,initialFile){
   const dialog=el("Dialog"), file=el("File"), save=el("Save"), reason=el("Reason"), consent=el("Consent");
   const canWrite=db.permissions.includes("erp_finance_write");
@@ -67,7 +71,7 @@ export function openClosing(db,api,initialFile){
   }
   function details(){
     const q=el("Query").value.toLowerCase().trim(), filter=el("Filter").value;
-    const rows=value().rows.filter(r=>(!filter||r[filter].length)&&
+    const rows=value().rows.filter(r=>(filter==="drafts"?isClosingDraft(r):!filter||r[filter].length)&&
       [r.order,r.uid,r.detail,r.label,...r.issues,...r.notes].some(v=>v?.toLowerCase().includes(q)));
     const size=50, max=Math.ceil(rows.length/size);
     el("Prev").hidden=el("Next").hidden=max<=1;
@@ -105,6 +109,17 @@ export function openClosing(db,api,initialFile){
     if(log)info.push(r.reason||"메모 없음");
     else{
       info.push(...r.issues,...r.notes);
+      const count=r.rows.filter(isClosingDraft).length;
+      const filter=el("Filter");
+      let drafts=filter.querySelector('option[value="drafts"]');
+      if(!drafts){
+        drafts=document.createElement("option");
+        drafts.value="drafts";
+        filter.append(drafts);
+      }
+      drafts.hidden=drafts.disabled=!count;
+      drafts.textContent="미확정 전표 "+count+"행";
+      if(count)info.push("미확정 전표 "+count+"행 · 대조 결과에서 미확정 전표를 골라 전표번호를 확인하세요. 거래처원장 초안에서 확정 또는 폐기 후 다시 대조하세요.");
       page=0;details();
     }
     el("Info").textContent=info.join("\n");

@@ -4005,6 +4005,25 @@ class Inventory(unittest.TestCase):
                            "apply" if version else "preview",
                            {"X-Workhub-Index":"0","X-Workhub-Review":version,"X-Workhub-Reason":reason})
 
+    def test_closing_draft_review(self):
+        report, party, _ = self.closing_setup(link=True)
+        original = self.closing_review(report)[0]
+        def shipping():
+            return self.entry("sale", post=False, party=party, costType="shipping", qty=1, price=300, tax=0)
+        draft = shipping()
+        blocked = self.closing_review(report)[0]
+        self.assertTrue(blocked["issues"])
+        self.assertEqual([r["detail"] for r in blocked["rows"] if r["label"] == "초안"
+                          and "미확정 전표" in r["issues"]], [draft])
+        with self.assertRaises(erp.Invalid):
+            self.closing_review(report, original["version"])
+        self.write("discard", entry=draft)
+        self.assertFalse(self.closing_review(report)[0]["issues"])
+        self.write("post", entry=shipping())
+        posted = self.closing_review(report)[0]
+        self.assertFalse(any(r["label"] == "초안" for r in posted["rows"]))
+        self.assertEqual(posted["diff"], -300)
+
     def test_closing_period_and_reopen(self):
         from workhub_closing import history, reopen
         report, party, trade = self.closing_setup(link=True)
