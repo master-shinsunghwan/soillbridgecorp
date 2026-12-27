@@ -1965,6 +1965,8 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 @media print{
  @page itemWide{size:A4 landscape;margin:10mm}
  @page itemTall{size:A4 portrait;margin:10mm}
+ html:has(#tradePreview.journalPrint.portrait[open]),body:has(#tradePreview.journalPrint.portrait[open]),#tradePreview.journalPrint.portrait{page:itemTall}
+ html:has(#tradePreview.journalPrint.landscape[open]),body:has(#tradePreview.journalPrint.landscape[open]),#tradePreview.journalPrint.landscape{page:itemWide}
  html:has(#tradePreview.ledgerSummary[open]),body:has(#tradePreview.ledgerSummary[open]),#tradePreview.ledgerSummary{page:itemTall}
  html:has(#tradePreview.ledgerSummary.landscape[open]),body:has(#tradePreview.ledgerSummary.landscape[open]),#tradePreview.ledgerSummary.landscape{page:itemWide}
  html:has(#productPreview[open]),body:has(#productPreview[open]),#productPreview{page:itemTall}

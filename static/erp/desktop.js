@@ -2889,6 +2889,8 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       ${Object.entries(journalVoucherLabels).map(([key,label])=>`<label><input type="checkbox" name="voucher" value="${key}" checked>${label}</label>`).join("")}
       <label title="수기 입력에서 증빙없음을 선택한 전표만 제외합니다."><input name="excludeNoProof" type="checkbox">증빙없음 표시 제외</label></fieldset>`}
     <label><input name="detail" type="checkbox" checked>세부내역</label>
+    ${cash?"":'<label><input name="inlineDetail" type="checkbox">적요 및 거래내역 한줄 인쇄</label>'}
+    ${cash?"":'<label>인쇄 방향<select name="orientation"><option value="">기본 설정</option><option value="portrait">A4 세로인쇄</option><option value="landscape">A4 가로인쇄</option></select></label>'}
     <label><input name="total" type="checkbox" checked>소계함</label>
     ${cash?"":'<button type="button" data-arrange>출력순서 변경</button><button type="button" data-reset-order disabled>순서 초기화</button>'}
     ${cash?"":'<button type="button" data-xlsx>엑셀 출력</button><small data-sheet-status role="status"></small>'}
@@ -2929,6 +2931,9 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
       form.querySelector(".itemSideFilter").hidden=!items;
       form.querySelector(".voucherFilter").hidden=items;
       f.detail.parentElement.hidden=items||compact;
+      f.inlineDetail.parentElement.hidden=items||compact||!q.detail;
+      modal.classList.toggle("portrait",q.orientation==="portrait");
+      modal.classList.toggle("landscape",q.orientation==="landscape");
       if(items)q.itemSides=options.getAll("itemSide");
       else q.vouchers=options.getAll("voucher");
     }
@@ -3002,8 +3007,13 @@ export function journalPrint(db,rows,current,{cash=false,checked=new Set(),from,
           incoming?fmt(incoming):"",outgoing?fmt(outgoing):"",...(cash?[fmt(r.book_balance)]:[])];
         const note=q.detail&&detail?`${sku.code} · ${sku.name}　${fmt(detail.quantity)} ${sku.unit} × ${fmt(r.price)}원　공급가액 ${fmt(detail.net)}원 · 세액 ${fmt(detail.tax)}원`:
           !q.detail&&r.kind.endsWith("_credit")?line[5]:"";
+        const inline=!cash&&q.detail&&q.inlineDetail&&note;
+        if(inline){
+          const memo=headers.indexOf("적요");
+          cells[memo]=[cells[memo],note].filter(Boolean).join(" · ");
+        }
         return "<tbody><tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${esc(v)}</td>`).join("")+"</tr>"+
-          (note?`<tr class="printNote"><td colspan="${headers.length}">${esc(note)}</td></tr>`:"")+"</tbody>";
+          (note&&!inline?`<tr class="printNote"><td colspan="${headers.length}">${esc(note)}</td></tr>`:"")+"</tbody>";
       }).join("");
       const credits=q.total&&!cash?journalCreditTotals(part.map(row=>row.entry)):"";
       return `<section><h2>${title} · ${q.layout==="single"?"전표":"거래내역서"}</h2>
