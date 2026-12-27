@@ -12222,7 +12222,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '합니다. 함께 입력한 다른 전표는 그대로 유지됩니다.</p>';
       }
       if(r.book_id&&!r.receipt_group&&!r.settlement_group){
-        const preview=cashBookPreview(db.finance.books.find(b=>b.id===r.book_id),r.kind,r.gross,op);
+        const actualBook=db.finance.books.find(b=>b.id===r.book_id);
+        const original=entries.get(r.target_id);
+        const comparison=settlementPlanReview(r,original);
+        if(comparison){
+          const style=r.book_id===original.payment_plan.book?"priceNote":"baljuWarning";
+          html+='<p data-plan-comparison class="'+style+'">원전표 결제 예정 · '+esc(planLabel(original))+
+            ' / 선택 장부 · '+esc(actualBook?bookLabel(actualBook):r.book)+' / '+esc(comparison)+'</p>';
+        }
+        const preview=cashBookPreview(actualBook,r.kind,r.gross,op);
         if(preview)html+='<p class="priceNote" data-cash-preview>'+esc(preview)+'</p>';
       }
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
@@ -12443,8 +12451,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       apply.textContent="예정액 입력";
       apply.dataset.applySchedule="";
       $("gross").after(hint,apply);
+      const comparison=r.payment_plan?document.createElement("small"):null;
+      if(comparison){
+        comparison.dataset.planComparison="";
+        comparison.setAttribute("role","status");
+        (f.book.closest(".entryBook")||f.book.closest("label")).after(comparison);
+      }
       const preview=()=>settlementInputPreview(r,plan,f.price.value);
       syncSettlement=()=>{
+        if(comparison){
+          comparison.hidden=!!settlementBlock;
+          const same=f.book.value===r.payment_plan.book;
+          const status=!f.book.value?"장부 미선택":!r.payment_plan.book?"장부 비교 불가":same?"장부 일치":"장부 다름";
+          comparison.className=f.book.value&&!same?"baljuWarning":"priceNote";
+          const text="원전표 결제 예정 · "+planLabel(r)+" / "+status;
+          if(comparison.textContent!==text)comparison.textContent=text;
+        }
         if(settlementBlock){
           hint.textContent=settlementBlock;
           apply.hidden=apply.disabled=true;
