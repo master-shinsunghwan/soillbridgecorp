@@ -255,14 +255,14 @@ export function favoriteBooks(db){
   }
   for(const p of db.parties){
     const type=p.trade_side==="purchase"?"매입처":p.trade_side==="sale"?"매출처":"기존 거래처";
-    targets.set("ledger:"+p.id,{tab:"ledger",id:p.id,type,label:p.name+" · "+p.code});
+    targets.set("ledger:"+p.id,{tab:"ledger",id:p.id,type,code:p.code,label:p.name+" · "+p.code});
   }
   return targets;
 }
 
 export function matchingFavoriteBooks(targets,kind,query){
-  const match=ledgerMatcher(query,"contains");
-  return Array.from(targets).filter(([,t])=>(!kind||kind===t.type)&&match([t.type,t.label]));
+  const match=bookPickerMatcher(query,"contains",id=>targets.get(id)?.code);
+  return Array.from(targets).filter(([id,t])=>(!kind||kind===t.type)&&match([t.type,t.label],id));
 }
 
 export function bookSlots(raw){
@@ -327,7 +327,7 @@ export function openBookFavorites(db,navigate){
     <div data-editor hidden>
       <div class="pickerFields">
         <label>장부 구분<select name="kind"><option value="">전체</option><option>매입처</option><option>매출처</option><option>입출금</option><option>기존 거래처</option></select></label>
-        <label>장부명 · 코드 · 번호<input type="search" name="query" autocomplete="off" placeholder="공백으로 구분" aria-keyshortcuts="ArrowDown Enter"></label>
+        <label>장부명 · 코드 · 번호<input type="search" name="query" autocomplete="off" placeholder="예시 유통 거래처코드:S1" title="공백으로 구분 · 거래처코드:S1로 대소문자를 구분해 정확히 찾기" aria-keyshortcuts="ArrowDown Enter"></label>
       </div>
       <p data-preview></p><div class="pickerList"></div>
       <div class="buttons"><button data-empty>지정 해제</button><button data-cancel>취소</button>
@@ -3458,8 +3458,8 @@ export function lookupOrder(fields,value){
   }};
 }
 
-export function bookPickerMatcher(query,mode,partyCodes){
-  if(!partyCodes)return ledgerMatcher(query,mode);
+export function bookPickerMatcher(query,mode,partyCodeFor){
+  if(!partyCodeFor)return ledgerMatcher(query,mode);
   const codes=[],words=[];
   for(const term of query.trim().split(/\s+/)){
     const exact=/^거래처코드[:：](.*)$/.exec(term);
@@ -3467,7 +3467,7 @@ export function bookPickerMatcher(query,mode,partyCodes){
     else words.push(term);
   }
   const match=ledgerMatcher(words.join(" "),mode);
-  return (fields,id)=>codes.every(code=>code!==""&&partyCodes.get(id)===code)&&match(fields);
+  return (fields,id)=>codes.every(code=>code!==""&&partyCodeFor(id)===code)&&match(fields);
 }
 
 export function ledgerMatcher(query,mode){
@@ -3826,7 +3826,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   function matchingOptions(){
     if(selectedOnly)return [...picks.values()].map(p=>p.option);
-    const matches=bookPickerMatcher(input.value,mode.value,partyCodes);
+    const matches=bookPickerMatcher(input.value,mode.value,partyCodes&&((id)=>partyCodes.get(id)));
     const choices=bookToggle&&favoritesOnly?favorites:options;
     const found=choices.filter(([id,label,fields,info])=>(!stockFilter?.checked||info?.hasStock)&&
       (!classFilter?.value||bookClasses.get(id)===classFilter.value)&&

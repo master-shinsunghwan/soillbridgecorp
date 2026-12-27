@@ -4628,7 +4628,7 @@ import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/deskto
 }
 import {bookPickerMatcher} from "../static/erp/desktop.js";
 {
-  const codes=new Map([["a","S1"],["b","S10"],["c","P1"]]);
+  const codes=id=>({a:"S1",b:"S10",c:"P1"})[id];
   const fields=["예시 유통","매출처","S1"];
   for(const mode of ["prefix","contains"]){
     const match=bookPickerMatcher("예시 거래처코드：S1 매출처",mode,codes);
