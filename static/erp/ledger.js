@@ -8732,7 +8732,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       action.textContent=label;
       action.onclick=()=>{
         if(save.disabled||!list.contains(row)||target.disabled||target.hidden)return menu.close();
-        if(target.hasAttribute("data-remove")&&!confirm(title+"\n입력 중인 이 품목을 삭제할까요?"))return;
+        if(target.hasAttribute("data-remove"))return removeManualLine(target,menu);
         menu.close();
         if(target===sort)editButton.focus({preventScroll:true});
         target.click();
@@ -9085,14 +9085,22 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const button=e.target.closest("button[data-line]");
     if(!button||save.disabled)return;
     const index=Number(button.dataset.line);
-    const removing=button.hasAttribute("data-remove");
-    if((!removing||index!==current)&&!canLeaveManualLine())return;
+    if(button.hasAttribute("data-remove"))return removeManualLine(button);
+    if(!canLeaveManualLine())return;
     lines[current]=read();
-    if(removing){
-      lines.splice(index,1);
-      edit(Math.min(lines.length-1,current-(index<current?1:0)));
-    }else edit(index);
+    edit(index);
   };
+  function removeManualLine(button,menu){
+    const index=Number(button.dataset.line);
+    if(save.disabled||lines.length<2||!lines[index]||!list.contains(button))return;
+    const title=button.closest(".manualLine").querySelector("strong").textContent;
+    if(!confirm(title+"\n입력 중인 이 품목을 삭제할까요?"))return;
+    menu?.close();
+    if(index!==current&&!canLeaveManualLine())return;
+    lines[current]=read();
+    lines.splice(index,1);
+    edit(Math.min(lines.length-1,current-(index<current?1:0)));
+  }
   function update(){
     const multi=lines.length>1;
     updateQuantity();
