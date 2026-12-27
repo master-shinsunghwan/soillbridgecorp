@@ -4601,6 +4601,12 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview} from "../stat
     assert.equal(voucher.remaining,1380n);
     assert.equal(voucherNumber(child),"A1 · 2/2");
     assert.equal(printedVoucherNumber(child),"A1 · 2/2 · A1-02");
+    const distinct={...child,reference:"ROW-X",voucher_ref:"M-12"};
+    const sibling={...distinct,reference:"ROW-Y",voucher_line:1};
+    const group=[distinct,sibling];
+    assert.equal(findSlips(group,{ref:"M-12"}).length,2);
+    assert.deepEqual(findSlips(group,{ref:"ROW-X"}),[distinct]);
+    assert.deepEqual(findSlips(group,{ref:"M-12",baljuLine:"unrelated"}),[]);
     assert.equal(printedVoucherNumber({reference:"S1"}),"S1");
     assert.equal(voucherDetails([child],child),null);
     assert.equal(voucherDetails([head,{...child,party_id:"other"}],head),null);

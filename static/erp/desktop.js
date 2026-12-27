@@ -1172,7 +1172,7 @@ export function findSlips(index,query,specs){
     (!query.from||r.effective_on>=query.from)&&(!query.to||r.effective_on<=query.to)&&
     (!query.direction||r.direction===query.direction)&&(!query.kind||r.kind===query.kind)&&
     (limits.low==null||r.gross>=limits.low&&r.gross<=limits.high)&&
-    (has(r.reference,query.ref)||(query.includeReturns&&
+    (has(r.reference,query.ref)||has(r.voucher_ref,query.ref)||(query.includeReturns&&
       (has(r.returnSource,query.ref)||has(r.returnLineRef,query.ref))))&&
     has(r.account,query.account)&&has(r.memo,query.memo)&&
     (has(r.item_note,query.internalNote)||has(r.slip_note,query.internalNote))&&
@@ -1498,7 +1498,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
         <option value="current"${view.fromLedger||view.fromJournal||view.fromReturn?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
-      ${field("book","장부·거래처")}${field("ref","전표번호")}
+      ${field("book","장부·거래처")}${field("ref","전표번호","search",'placeholder="전표번호 또는 개별 행 번호"')}
       ${(code||tabbed)&&!moves?`<label class="saveDirection"><input type="checkbox" name="includeReturns">${linkedSearch?"원전표·주문번호로 반품도 찾기":"원전표 번호로 반품도 찾기"}</label>`:""}
       ${linkedSearch?
         field("baljuOrder","발주모아 주문번호","search",'placeholder="전체 번호 일치" autocomplete="off"')+
@@ -1546,7 +1546,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     hit?.setAttribute("aria-selected","true");
     selectSlip.disabled=!hit;
     otherBook.hidden=!(pick&&!pickerItem&&retainedEntry?.party_id&&retainedEntry.book_id);
-    selectSlip.title=hit?shown[Number(hit.dataset.hit)].reference:"";
+    selectSlip.title=retainedEntry?printedVoucherNumber(retainedEntry):"";
   }
   function clearResults(){
     if(printScope)printScope.textContent="";
@@ -1816,7 +1816,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         const current=spec?`<small data-internal-note data-history-spec>현재 규격 · ${esc(spec)}</small>`:"";
         return `<tr data-hit="${i}" tabindex="-1">`+titles.map(t=>
           `<td data-label="${t}"${noteClass(t)}>${esc(cells[t])}${t==="적요"?tag+note:t==="품목코드 · 품목명"?current:""}</td>`).join("")+
-          (pickerItem?`<td>${esc(r.reference)}</td></tr>`:`<td><button type="button">${esc(r.reference)}</button></td></tr>`);
+          (pickerItem?`<td>${esc(printedVoucherNumber(r))}</td></tr>`:`<td><button type="button">${esc(printedVoucherNumber(r))}</button></td></tr>`);
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
     highlight(out.querySelector("[data-hit]"));
