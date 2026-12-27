@@ -412,7 +412,18 @@ import {decisionSelection} from "../static/erp/ledger.js";
   assert.equal(decisionSelection({op:"draft",request:"new"},"second"),"new");
   assert.equal(decisionSelection({op:"post",entry:"single"},"second"),"single");
 }
-import {partyPeriodBalances,partyRowEffect} from "../static/erp/ledger.js";
+import {partyPeriodBalances,partyRowEffect,cashPeriodBalances} from "../static/erp/ledger.js";
+{
+  const book={id:"A",opening:50,opening_date:"2026-12-01"};
+  const day="2026-12-02",prior=book.opening_date;
+  const rows=[["A","2026-12-03",80],["B",day,100],["A",day,0],["A",day,20],["A",prior,70]]
+    .map(([book_id,effective_on,book_balance])=>({book_id,effective_on,book_balance}));
+  assert.deepEqual(cashPeriodBalances(rows,book,day,day),{opening:70n,change:-70n,closing:0n});
+  assert.deepEqual(cashPeriodBalances(rows,book,prior,""),{opening:50n,change:30n,closing:80n});
+  assert.equal(cashPeriodBalances(rows,book,day,prior),null);
+  assert.ok(cashPeriodBalances(rows,book,"","2026-11-30").beforeOpening);
+  console.log("PASS cash opening and net change by book with same-day closing and zero balance");
+}
 {
   const row={party_id:"P",factor:-1,effective_on:"2026-12-02",ap:100,ap_balance:"330"};
   assert.equal(partyRowEffect(row),"2026-12-02 취소 · 미지급 230원 → 330원 (+100원)");
