@@ -1192,10 +1192,17 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   assert.equal(filter("live",{query:"매출01 주문01 uid1 팬"}).length,2);
   for(const source of ["live","saved"]){
     assert.equal(filter(source,{query:"주문번호:주문01 주문행：uid1 팬"}).length,2);
+    assert.equal(filter(source,{query:"전표번호:S1 전표행번호:S1 주문행:uid1"}).length,2);
+    for(const query of ["전표번호:S","전표행번호:R1","전표번호:s1","전표번호:"])
+      assert.equal(filter(source,{query}).length,0);
     for(const query of ["주문행:uid","주문행:UID1","주문번호:주문0","주문행:","주문행:uid1 주문행:uid2"])
       assert.equal(filter(source,{query}).length,0);
   }
   console.log("PASS statement comparison checks exact original order and line on sales and returns");
+  const grouped=compare([{...sale,voucher_ref:"AA 1"},returned],[snapshot]);
+  assert.equal(filterStatementComparison(grouped,{source:"live",query:'전표번호:"AA 1" 전표행번호:S1'}).length,2);
+  assert.equal(filterStatementComparison(grouped,{source:"live",query:"전표번호:S1"}).length,0);
+  console.log("PASS statement original voucher and row reference filters");
   assert.equal(filter("saved",{query:"uid2"}).length,0);
   assert.equal(filter("saved",{party:"B"}).length,0);
   const [credit]=filter("live",{from:"2026-12-23",to:"2026-12-23"});

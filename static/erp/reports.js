@@ -887,7 +887,7 @@ export function statementComparisonRows({entries,products,revisions}){
       const search=[sale?.reference,sale?.party_code,sale?.balju_order,sale?.balju_line,
         ...[live,saved].filter(Boolean).flatMap(l=>[l.reference,l.party,l.code,l.name,l.description])];
       rows.push({live,saved,revision,partyId:sale?.party_id??entry?.party_id,search,reasons,
-        origin:{balju_order:sale?.balju_order,balju_line:sale?.balju_line},
+        origin:{reference:sale?.reference,voucher_ref:sale?.voucher_ref,balju_order:sale?.balju_order,balju_line:sale?.balju_line},
         difference:(live?.gross??0n)-(saved?.gross??0n)});
     }
   }
@@ -901,11 +901,14 @@ function invalidComparisonAmount(fields){
 // Both directions use the original sale's identifiers, including for return rows.
 function statementQuery(raw){
   const terms=[],checks=[];
-  for(const word of raw.trim().split(/\s+/)){
-    const token=/^(주문번호|주문행)[:：](.*)$/.exec(word);
-    if(!token)terms.push(word);
-    else if(!token[2])return {text:"",matches:()=>false};
-    else checks.push(baljuIdentityMatcher(token[1]==="주문번호"?{baljuOrder:token[2]}:{baljuLine:token[2]}));
+  for(const word of raw.match(/(?:[^\s"]|"[^"]*"|")+/g)||[]){
+    const token=/^(전표번호|전표행번호|주문번호|주문행)[:：](.*)$/.exec(word);
+    if(!token){terms.push(word);continue;}
+    const value=token[2].replace(/^"(.*)"$/,"$1");
+    if(!value)return {text:"",matches:()=>false};
+    if(token[1]==="전표번호")checks.push(sale=>(sale.voucher_ref||sale.reference)===value);
+    else if(token[1]==="전표행번호")checks.push(sale=>sale.reference===value);
+    else checks.push(baljuIdentityMatcher(token[1]==="주문번호"?{baljuOrder:value}:{baljuLine:value}));
   }
   return {text:checks.length?terms.join(" "):raw.trim(),matches:sale=>checks.every(test=>sale&&test(sale))};
 }
@@ -991,7 +994,7 @@ export function compareStatements(db,{from,to,party,source="live"}={}){
       <label>매출처<select name="party"><option value="">전체 매출처</option></select></label>
       <label>대조 결과<select name="status"><option value="">전체 결과</option>
         <option value="different">차이만</option><option value="equal">일치만</option></select></label>
-      <label>전표 · 주문번호 · 주문행 · 거래처 · 품목<input type="search" name="query" maxlength="256" placeholder="주문번호:SO-01 주문행:ROW-1" title="원매출의 발주모아 주문번호와 주문행은 대소문자까지 정확히 입력하세요."></label>
+      <label>전표 · 주문번호 · 주문행 · 거래처 · 품목<input type="search" name="query" maxlength="256" placeholder="주문번호:SO-01 주문행:ROW-1" title="원매출 기준 전표번호:SB-01 전표행번호:SB-01-02 · 발주모아 주문번호와 주문행도 대소문자까지 정확히 입력하세요."></label>
       <button type="reset">초기화</button>
       <details><summary>열별 검색</summary><div>
         <label>거래 구분<select name="kind"><option value="">매출·반입 전체</option>
@@ -1577,7 +1580,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
         <option>미보관</option><option>보관 일치</option><option>보관 후 변경</option><option>취소 · 보관본</option></select></label>
       ${draftDay?'<label>입력 중인 거래일과 비교<select name="dayMatch"><option value="">거래일 전체</option><option value="same">거래일 일치</option><option value="different">거래일 다름</option></select></label>':""}
       ${product?'<label>입력 중인 품목과 비교<select name="skuMatch"><option value="">품목 전체</option><option value="same">동일 품목</option><option value="different">다른 품목</option><option value="missing">품목 미지정</option></select></label>':""}
-      <label>전표번호 · 거래처 · 품목${lookup?" · 적요":""} · 주문번호 · 주문행<input name="query" type="search" maxlength="256" placeholder="주문번호:SO-01 주문행:ROW-1" title="원매출의 발주모아 주문번호와 주문행은 대소문자까지 정확히 입력하세요."></label>
+      <label>전표번호 · 거래처 · 품목${lookup?" · 적요":""} · 주문번호 · 주문행<input name="query" type="search" maxlength="256" placeholder="주문번호:SO-01 주문행:ROW-1" title="원매출 기준 전표번호:SB-01 전표행번호:SB-01-02 · 발주모아 주문번호와 주문행도 대소문자까지 정확히 입력하세요."></label>
       <button type="submit">조회</button><button type="reset">초기화</button>
       ${!ledgerRows?'<button type="button" data-compare aria-haspopup="dialog">전표 대조</button>':""}
       ${write&&!ledgerRows?'<button type="button" data-period aria-haspopup="dialog">기간별 거래 집계</button>':""}
