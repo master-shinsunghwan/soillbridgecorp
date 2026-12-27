@@ -10982,10 +10982,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           reason||"거래처 코드와 거래일, 확정 내역을 확인하세요."].filter(Boolean).join(" · ");
       return;
     }
+    const limits=new Map();
     const summary=r=>[r.party_code,r.party,recentVoucherLabel(r),products.get(r.sku_id)||r.memo,
       currentSpecs.get(r.sku_id),
       orderReference(r),shipmentLabel(r),"미결 "+money(r.remaining)+"원",r.draft>0n&&"초안 "+money(r.draft)+"원 제외",
-      kinds[kind]+" 가능 "+money(r.free)+"원"].filter(Boolean).join(" · ");
+      limits.get(r.id)<r.free&&day+" 기준",kinds[kind]+" 가능 "+money(limits.get(r.id))+"원",
+      limits.get(r.id)===0n&&"거래일 확인 필요"].filter(Boolean).join(" · ");
     const allocations=new Map();
     for(const entry of db.finance.entries){
       if(!entry.target_id)continue;
@@ -10994,9 +10996,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const scheduleFor=r=>originalSchedule(r,plans.get(r.id),r.draft);
     const candidates=rows.map(r=>{
+      const linked=allocations.get(r.id)||[];
+      const limit=settlementDateLimit(r,linked)(day);
+      limits.set(r.id,limit);
       const label=r.trade_date+" · "+summary(r);
-      const basis=settlementBreakdown(r,allocations.get(r.id)||[]);
-      const amounts={합계:r.gross,미결:r.remaining,초안:r.draft??0n,가능:r.free};
+      const basis=settlementBreakdown(r,linked);
+      const amounts={합계:r.gross,미결:r.remaining,초안:r.draft??0n,가능:limit};
       return {entry:r,skuCode:skuCodes.get(r.sku_id),option:[r.id,label],amounts,movementLine:journalMovementLine(r,movementById),
         search:[label,r.reference,r.memo,r.slip_note,r.item_note,appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
     });
@@ -12659,7 +12664,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="settle"){
       const f=form.elements;
       payload.quickAvailable=Number(r.free);
-      f.price.value=f.price.max=String(r.free);
+      const limitForDay=settlementDateLimit(r,db.finance.entries);
+      const initialLimit=limitForDay(f.date.value);
+      f.price.value=initialLimit?String(initialLimit):"";
       const plan=db.finance.plans?.find(p=>p.entry_id===r.id);
       const hint=document.createElement("p");
       hint.className="priceNote";
@@ -12676,10 +12683,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         comparison.setAttribute("role","status");
         (f.book.closest(".entryBook")||f.book.closest("label")).after(comparison);
       }
-      const limitForDay=settlementDateLimit(r,db.finance.entries);
+      const available=form.querySelector("[data-settlement-available]");
       const preview=()=>settlementInputPreview(r,plan,f.price.value,limitForDay(f.date.value));
       syncSettlement=()=>{
-        f.price.max=String(limitForDay(f.date.value));
+        const limit=limitForDay(f.date.value);
+        f.price.max=String(limit);
+        if(available)available.textContent=(r.draft>0n?"초안 "+money(r.draft)+"원 제외 · ":"")+
+          kinds[initial]+" 가능 "+money(limit)+"원 · 실제 이체는 없습니다.";
         if(comparison){
           comparison.hidden=!!settlementBlock;
           const same=f.book.value===r.payment_plan.book;
