@@ -349,25 +349,28 @@ export function documents(db,view,api){
         }
         record.onclick=()=>run(async()=>{
           const selected=channel.value;
-          let stale=false;
+          let conflict="";
           try{
             await saveWithReceipt({...base,op:"save_preview",request:requestId(),revisionId:revision.id,channel:selected,
               count:log.length,reason:reason?.value.trim()||""});
           }catch(error){
-            if(error.message!=="미리보기 이력이 변경되었습니다. 다시 조회하세요.")throw error;
-            stale=true;
+            if(error.message==="미리보기 이력이 변경되었습니다. 다시 조회하세요.")
+              conflict="다른 미리보기 기록이 먼저 추가되어";
+            else if(error.message==="원장이나 보관본이 변경되었습니다. 다시 조회하세요.")
+              conflict="원장이나 보관본이 변경되어";
+            else throw error;
           }
-          if(!stale)reviewReasons.delete(selected);
+          if(!conflict)reviewReasons.delete(selected);
           const read=async()=>{
             await load(doc.party,revision.id,reviewReasons);
             const next=out.querySelector('[aria-label="발송 채널"]');
             if(next&&versions.value===revision.id){next.value=selected;next.onchange();}
             return next;
           };
-          if(!stale)return reloadSaved(edit,"미리보기가 기록되었습니다. 실제 발송은 없습니다.",read);
+          if(!conflict)return reloadSaved(edit,"미리보기가 기록되었습니다. 실제 발송은 없습니다.",read);
           const next=await read();
           if(!next||versions.value!==revision.id)return;
-          const warning=add(next.parentElement,"p","다른 미리보기 기록이 먼저 추가되어 이번 요청은 기록하지 않았습니다. 최신 이력을 확인하세요.","baljuWarning");
+          const warning=add(next.parentElement,"p",conflict+" 이번 요청은 기록하지 않았습니다. 최신 이력을 확인하세요.","baljuWarning");
           warning.setAttribute("role","alert");
           warning.tabIndex=-1;
           warning.focus();
