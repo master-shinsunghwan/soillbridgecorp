@@ -3115,7 +3115,8 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
         for(const control of inputs)control.disabled=true;
         status.textContent="엑셀 준비 중";
         try{
-          const sheet=cash?{op:"journal_xlsx",cashBook:true,detail:!!q.detail}:
+          const sheet=cash?{op:"journal_xlsx",cashBook:true,detail:!!q.detail,
+            expectedBalances:data.map(({entry})=>String(entry.book_balance))}:
             items?{op:"ledger_xlsx",detail:true,itemReport:"lines",memoMode:"both"}:
             compact?{op:"journal_xlsx",compact:true,detail:false}:
             {op:"journal_xlsx",detail:!!q.detail};

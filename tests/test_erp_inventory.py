@@ -2436,12 +2436,18 @@ class Inventory(unittest.TestCase):
                 body, _ = journal_workbook(db, {**args, **opts})
                 return load_workbook(BytesIO(body)).active
 
-            sheet = export([[expense,-1],[income,1],[expense,1]])
+            picks = [[expense,-1],[income,1],[expense,1]]
+            sheet = export(picks, expectedBalances=["750","750","100"])
+            for bad in (None, [], "750", ["750"], ["100","750","750"], [750,750,100]):
+                with self.assertRaises(erp.Invalid):
+                    export(picks, expectedBalances=bad)
             self.assertEqual(sheet.title, "입출금 장부")
             self.assertEqual(sheet["F3"].data_type, "s")
             self.assertEqual([row[-3:] for row in list(sheet.values)[1:]],
                              [(650,None,750),(500,None,750),(None,650,100)])
-            short = export([[expense,1]], detail=False)
+            short = export([[expense,1]], detail=False, expectedBalances=["100"])
+            with self.assertRaisesRegex(erp.Invalid, "잔액이 변경"):
+                export([[expense,1]], detail=False, expectedBalances=["101"])
             self.assertEqual(short.max_column, 7)
             self.assertEqual(short["G2"].value, 100)
             for opts in [dict(compact=True,detail=False),dict(op="ledger_xlsx"),dict(cashBook=1)]:

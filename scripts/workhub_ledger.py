@@ -1950,6 +1950,9 @@ def journal_workbook(db, data):
     if cash_book:
         if any(not r["book_id"] for r in rows):
             raise Invalid("입출금 장부 전표만 선택하세요.")
+        expected = data.get("expectedBalances")
+        if not isinstance(expected, list) or len(expected) != len(keys):
+            raise Invalid("장부를 새로고침하고 미리보기를 다시 열어 주세요.")
         # Calculate before filtering by selection, using the same tie order as read().
         history = db.execute("""
             SELECT id, factor, cash, balance FROM (
@@ -1965,10 +1968,12 @@ def journal_workbook(db, data):
         sheet.title = "입출금 장부"
         sheet.append(["날짜", "장부명", "구분", "전표번호"] +
                      (["계정과목", "적요", "거래처"] if detail else []) + ["입금액", "출금액", "거래 직후 잔액"])
-        for (entry, factor), row in zip(keys, rows):
+        for (entry, factor), row, preview_balance in zip(keys, rows, expected):
             activity = balances.get((str(entry), factor))
             if not activity:
                 raise Invalid("입출금 장부를 다시 조회하세요.")
+            if preview_balance != str(activity["balance"]):
+                raise Invalid("미리보기 이후 장부 잔액이 변경되었습니다. 새로고침 후 다시 출력하세요.")
             cash = activity["cash"]
             label = ("취소 " if factor == -1 else "") + kinds[row["kind"]]
             values = [row["effective_on"], row["book"], label, row["reference"]]
