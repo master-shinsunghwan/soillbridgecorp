@@ -5329,6 +5329,7 @@ function bindDescription(form,db,api,terms){
     memo.setCustomValidity(searching()?"적요를 선택하거나 검색을 취소하세요.":
       memo.required&&memo.value&&!memo.value.trim()?"공백을 제외한 적요를 입력하세요.":"");
     lock.textContent=memo.readOnly?"해제":"고정";
+    lock.setAttribute("aria-label",memo.readOnly?"적요 고정 해제":"적요 고정");
     lock.setAttribute("aria-pressed",String(memo.readOnly));
     lock.disabled=!memo.value.trim()||searching();
     find.title=memo.readOnly?"고정한 적요를 유지하고 조회 (F12)":"적요 찾기 (F12)";
@@ -12026,7 +12027,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<button type="button" data-blank-taxes="zero" hidden title="품목대장 면세 표시 중 빈 세액만 0원으로 채웁니다. 기존 세액과 비고는 유지합니다."></button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F5"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
-          '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.'+
+          '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다. 적요와 고정 상태는 다음 전표로 이어지지 않습니다.'+
           (allowStock?' 다음 전표의 품목과 재고 반영 창고는 다시 선택하세요.':'')+'</small>'+
           '</div><small class="slipKeys" data-slip-save-keys>'+slipSaveKeys(false,false)+'</small>';
         if(previousDraft)html+=previousDraftReview(db.finance.entries,previousDraft,products,
