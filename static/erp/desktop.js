@@ -1463,7 +1463,7 @@ export function slipColumns(mode,showNotes){
     [...head,...notes,...detail,...(mode==="trade"?[]:prices),"적요","금액"];
 }
 
-export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null){
+export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerItem=null,origin=""){
   const printPicker=pickerItem&&view.fromPrint&&document.querySelector("#productPreview.choosingItems[open]:modal");
   if(!db.finance||document.querySelector(printPicker?"dialog[open]:not(#productPreview)":pickerItem?
     "dialog[open]:not(#moneyDialog):not(#itemPicker)":"dialog[open]"))return;
@@ -1520,6 +1520,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       <label class="saveDirection"><input type="checkbox" name="remember">입출구분 저장</label>
     </div><div class="buttons"><button type="reset">초기화</button><button type="submit" class="primary">검색</button>
       <button type="button" data-select-slip disabled>선택</button>
+      <button type="button" data-other-book hidden></button>
       <button type="button" data-print>인쇄</button><button type="button" data-close>닫기</button></div></form>
     <p role="status"></p><details class="ioStats" hidden></details><section></section>`;
   document.body.append(modal);
@@ -1527,12 +1528,16 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const print=modal.querySelector("[data-print]");
   const stats=modal.querySelector(".ioStats");
   const selectSlip=form.querySelector("[data-select-slip]");
+  const otherBook=form.querySelector("[data-other-book]");
+  const otherTab=origin==="cash"?"ledger":"cash";
+  otherBook.textContent=otherTab==="cash"?"입출금 장부에서 열기":"거래처원장에서 열기";
   let retainedEntry=null;
   function highlight(hit){
     retainedEntry=hit?shown[Number(hit.dataset.hit)]:null;
     out.querySelector("[aria-selected=true]")?.removeAttribute("aria-selected");
     hit?.setAttribute("aria-selected","true");
     selectSlip.disabled=!hit;
+    otherBook.hidden=!(pick&&!pickerItem&&retainedEntry?.party_id&&retainedEntry.book_id);
     selectSlip.title=hit?shown[Number(hit.dataset.hit)].reference:"";
   }
   function clearResults(){
@@ -1848,15 +1853,17 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   },0);
   modal.querySelector("[data-close]").onclick=()=>modal.close();
   print.onclick=()=>{if(!shown.length&&!stats.hidden)stats.open=true;window.print();};
-  selectSlip.onclick=()=>{
+  function openSelected(alternate){
     if(pickerItem)return;
     const hit=out.querySelector("[data-hit][aria-selected=true]");
     if(!hit)return;
     const r=shown[Number(hit.dataset.hit)];
-    if(!r)return;
+    if(!r||alternate&&(!r.party_id||!r.book_id))return;
     modal.close();
-    pick(r);
-  };
+    pick(r,alternate?otherTab:undefined);
+  }
+  selectSlip.onclick=()=>openSelected(false);
+  otherBook.onclick=()=>openSelected(true);
   out.onclick=e=>{
     const sort=e.target.closest("[data-slip-sort]");
     if(sort){

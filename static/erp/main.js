@@ -2314,12 +2314,12 @@ document.addEventListener("click",e=>{
     const origin=active;
     const [side,partyId]=(origin==="products"&&view().searchBy==="alias"?view().aliasScope||"":"").split("/");
     const party=partyId&&db.parties.find(p=>p.id===partyId);
-    slipSearch(db,r=>{
-      go(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger");
+    slipSearch(db,(r,target)=>{
+      go(target??(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger"));
       ledger.focusEntry(r.id,r.factor,{fromSearch:true});
       },origin==="products"?item(selected).code:origin==="moves"?stockById.get(view().exactStock)?.code||"":"",
         origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty,
-          partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null,view());
+          partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null,view(),null,origin);
     return;
   }
   if(d.creditSale&&d.recovery&&active==="orders"&&selected&&db.permissions.includes("erp_finance_write")){
