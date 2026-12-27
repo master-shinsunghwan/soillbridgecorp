@@ -476,7 +476,14 @@ for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,""),false);
 }
 console.log("PASS reselect paid return method when credit changes");
-import {voucherScheduleText} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherDraftSummary} from "../static/erp/ledger.js";
+{
+  const lines=[{id:"a",remaining:500},{id:"b",remaining:200}];
+  const entry={state:"draft",target_id:"a",gross:800,credit_amount:400};
+  assert.equal(voucherDraftSummary(lines,[entry,{...entry,state:"posted"},{...entry,target_id:"other"}]),
+    "전표 미결 700원 · 초안 차감액 400원 · 모두 확정 시 예상 미결 300원");
+  assert.match(voucherDraftSummary(lines,[{...entry,credit_amount:200}]),/다시 확인/);
+}
 {
   const row={id:"a",kind:"sale",state:"posted",remaining:3300};
   const plan={entry_id:"a",planned_on:"2026-12-28",amount:2200,remaining:3300,pending:0};

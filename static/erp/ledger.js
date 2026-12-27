@@ -1260,6 +1260,18 @@ export function originalSchedule(row,plan,draft=0n){
   return {text,schedule:schedule.join(" · "),terms:[text,...originalAmountTerms(row.remaining||null,draft||null,amount)]};
 }
 
+export function voucherDraftSummary(lines,pending){
+  const allocations=draftAllocations(pending);
+  let balance=0n,used=0n;
+  for(const line of lines){
+    const remaining=BigInt(line.remaining),net=allocations.get(line.id)||0n;
+    if(net<0n||net>remaining)return "초안 배정액과 각 품목의 미결 잔액을 다시 확인하세요.";
+    balance+=remaining;
+    used+=net;
+  }
+  return "전표 미결 "+money(balance)+"원 · 초안 차감액 "+money(used)+"원 · 모두 확정 시 예상 미결 "+money(balance-used)+"원";
+}
+
 export function voucherScheduleText(row,plan){
   const {schedule}=originalSchedule(row,plan);
   if(!schedule)return "";
@@ -10306,11 +10318,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       panel.className="finlines linkedTrades";
       panel.dataset.settlementBlock="";
       panel.innerHTML="<strong>전체 결제 전에 연결된 초안을 확정하거나 폐기하세요.</strong>";
+      const summary=document.createElement("div");
+      summary.textContent=voucherDraftSummary(voucher.lines,pending);
+      panel.append(summary);
       for(const draft of pending){
         const line=sources.get(draft.target_id);
         const button=document.createElement("button");
         button.type="button";
-        button.textContent=[line.reference,products.get(line.sku_id)||line.memo,
+        button.textContent=[(line.voucher_line||1)+"행",line.reference,products.get(line.sku_id)||line.memo,
+          draft.credit_amount>0?"미결 차감 "+money(BigInt(draft.gross)-BigInt(draft.credit_amount))+"원":"",
           kinds[draft.kind]+" "+money(draft.gross)+"원",draft.reference,"초안 보기"].filter(Boolean).join(" · ");
         button.onclick=()=>visitEntry(r,draft,"[data-fin=voucherSettle]");
         panel.append(button);
