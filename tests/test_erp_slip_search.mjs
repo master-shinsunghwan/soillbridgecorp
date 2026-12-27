@@ -755,6 +755,10 @@ import {blankItemTaxes} from "../static/erp/ledger.js";
   assert.deepEqual(blankItemTaxes(rows,exempt,"truncate"),[{index:0,tax:"31"}]);
   assert.deepEqual(blankItemTaxes(rows,exempt,"round",0),[]);
   assert.deepEqual(blankItemTaxes(rows,exempt,""),[]);
+  assert.deepEqual(blankItemTaxes(rows,exempt,"zero"),[{index:3,tax:"0"}]);
+  assert.deepEqual(blankItemTaxes(rows,new Set(["A"]),"zero"),[{index:0,tax:"0"}]);
+  assert.deepEqual(blankItemTaxes(rows,exempt,"zero",3),[]);
+  assert.deepEqual(blankItemTaxes(rows,new Set(),"zero"),[]);
 }
 console.log("PASS fill only empty eligible line taxes with explicit rounding");
 import {adjustedUnitPrice,batchPriceOrigin,discountedLinePrice,ledgerItemAmounts} from "../static/erp/ledger.js";

@@ -4051,9 +4051,9 @@ function balanceCheck(db,api,cash,scope){
 
 // Positive, whole-won manual item only. No rate is applied while typing a voucher.
 export function blankItemTaxes(lines,exempt,mode,skip=-1){
-  if(!["round","truncate"].includes(mode))return [];
+  if(!["round","truncate","zero"].includes(mode))return [];
   return lines.flatMap(({sku,qty,price,tax},index)=>{
-    if(index===skip||!sku||exempt.has(sku)||tax!=="")return [];
+    if(index===skip||!sku||exempt.has(sku)!==(mode==="zero")||tax!=="")return [];
     const result=manualAmounts(qty,price,"",mode);
     return result.error?[]:[{index,tax:String(result.tax)}];
   });
@@ -8418,7 +8418,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       const row=lines[index];
       row.tax=tax;
       row.taxBasis={scope:taxScope(f,row.sku),qty:row.qty,price:row.price,tax,
-        method:mode==="round"?"일괄 반올림":"일괄 버림"};
+        method:mode==="zero"?"면세 일괄 0원":mode==="round"?"일괄 반올림":"일괄 버림"};
       if(index===current){
         f.tax.value=tax;
         terms.taxBasis=row.taxBasis;
@@ -8875,7 +8875,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       if(!targets.length)continue;
       const amount=targets.reduce((sum,row)=>sum+Number(row.tax),0);
       button.hidden=false;
-      button.textContent="빈 세액 10% "+(mode==="round"?"반올림":"버림")+" · "+targets.length+"건 "+money(amount)+"원";
+      const action=mode==="zero"?"면세 빈 세액 일괄 입력":"빈 세액 10% "+(mode==="round"?"반올림":"버림");
+      button.textContent=action+" · "+targets.length+"건 "+money(amount)+"원";
     }
     const noteCount=noteTargets().length;
     if(noteCount&&["sale","purchase"].includes(f.kind.value)){
@@ -11459,6 +11460,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<button type="button" data-exempt-notes hidden title="품목대장 면세 표시 중 세액이 비어 있거나 0원인 행만 적용합니다. 세액과 기존 비고는 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="round" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="truncate" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
+          '<button type="button" data-blank-taxes="zero" hidden title="품목대장 면세 표시 중 빈 세액만 0원으로 채웁니다. 기존 세액과 비고는 유지합니다."></button>'+
           '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F5"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다.'+
