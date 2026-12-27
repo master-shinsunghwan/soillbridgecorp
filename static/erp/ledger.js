@@ -1483,14 +1483,38 @@ export function voucherScheduleText(row,plan){
   return schedule+" · 전액 처리 시 예정액보다 "+money(difference>0n?difference:-difference)+"원 "+(difference>0n?"많음":"적음");
 }
 
-export function settlementInputPreview(row,plan,value){
+// Walk backwards from today's confirmed balance, undoing whole days together.
+// Drafts reduce the current free amount but have no historical posting date.
+export function settlementDateLimit(row,entries){
+  const changes=new Map();
+  const add=(day,value)=>changes.set(day,(changes.get(day)||0n)+value);
+  for(const e of entries){
+    if(e.target_id!==row.id||e.state!=="posted")continue;
+    const net=BigInt(e.gross)-BigInt(e.credit_amount||0);
+    add(e.trade_date,net);
+    if(e.reversed_on)add(e.reversed_on,-net);
+  }
+  const days=[...changes.keys()].sort().reverse();
+  return day=>{
+    let limit=BigInt(row.free),balance=BigInt(row.remaining);
+    if(day&&day>=row.trade_date)for(const date of days){
+      if(date<=day)break;
+      balance+=changes.get(date);
+      if(balance<limit)limit=balance;
+    }
+    return limit<0n?0n:limit;
+  };
+}
+
+export function settlementInputPreview(row,plan,value,limit=BigInt(row.free)){
   const {schedule}=originalSchedule(row,plan,row.draft);
   const available=BigInt(row.free);
   const suggested=schedule&&!needsReview(plan,row.remaining,row.draft)&&
-    BigInt(plan.amount)<=available?plan.amount:null;
+    BigInt(plan.amount)<=limit?plan.amount:null;
   const parts=schedule?[schedule]:[];
-  if(!/^[1-9]\d{0,11}$/.test(value)||BigInt(value)>available){
-    parts.push("1원부터 "+money(available)+"원까지 입력하세요.");
+  if(limit<available)parts.push("선택일 이후 미결 잔액 기준 한도 "+money(limit)+"원");
+  if(!/^[1-9]\d{0,11}$/.test(value)||BigInt(value)>limit){
+    parts.push(limit?"1원부터 "+money(limit)+"원까지 입력하세요.":"다른 결제일을 확인하세요.");
   }else{
     const amount=BigInt(value);
     if(suggested){
@@ -12652,8 +12676,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         comparison.setAttribute("role","status");
         (f.book.closest(".entryBook")||f.book.closest("label")).after(comparison);
       }
-      const preview=()=>settlementInputPreview(r,plan,f.price.value);
+      const limitForDay=settlementDateLimit(r,db.finance.entries);
+      const preview=()=>settlementInputPreview(r,plan,f.price.value,limitForDay(f.date.value));
       syncSettlement=()=>{
+        f.price.max=String(limitForDay(f.date.value));
         if(comparison){
           comparison.hidden=!!settlementBlock;
           const same=f.book.value===r.payment_plan.book;

@@ -805,6 +805,19 @@ for(const mode of ["refund","carry"]){
   assert.equal(returnDecisionChanged(1100,2200,""),false);
 }
 console.log("PASS reselect paid return method when credit changes");
+import {settlementDateLimit} from "../static/erp/ledger.js";
+{
+  const source={id:"A",trade_date:"2026-12-01",remaining:550,free:450};
+  const payment={target_id:"A",trade_date:"2026-12-10",reversed_on:"2026-12-20",gross:900,state:"posted"};
+  const refund={...payment,trade_date:"2026-12-28",reversed_on:null,gross:700,credit_amount:150};
+  const limit=settlementDateLimit(source,[payment,refund,{...payment,state:"draft"},{...payment,target_id:"B"}]);
+  assert.equal(limit("2026-12-01"),200n);
+  assert.equal(limit("2026-12-19"),200n);
+  assert.equal(limit("2026-12-20"),450n);
+  assert.equal(settlementDateLimit(source,[{...payment,trade_date:payment.reversed_on}])("2026-12-01"),450n);
+  assert.equal(settlementDateLimit(source,[payment])("2026-12-01"),0n);
+  console.log("PASS backdated allocations respect intermediate end-of-day balances");
+}
 import {voucherSettlementDate} from "../static/erp/ledger.js";
 {
   const lines=[{id:"x",trade_date:"2026-12-01",remaining:0},{id:"y",trade_date:"2026-12-01",remaining:500}];
