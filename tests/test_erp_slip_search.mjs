@@ -4626,7 +4626,19 @@ import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/deskto
   assert.equal(gradeReference(db,scope).price,0);
   console.log("PASS sales ledger grade reference, exact SKU and grade, missing rates and permissions");
 }
-import {bookPickerMatcher} from "../static/erp/desktop.js";
+import {bookPickerMatcher,itemPickerMatcher} from "../static/erp/desktop.js";
+{
+  for(const mode of ["prefix","contains"]){
+    const match=itemPickerMatcher("품목코드：GL1 유리 28cm",mode);
+    assert.ok(match(["GL1","유리뚜껑","28cm"]));
+    assert.ok(!match(["GL10","유리뚜껑","28cm","GL1"]));
+    assert.ok(!match(["GL1","유리뚜껑","30cm"]));
+    assert.ok(itemPickerMatcher("GL1",mode)(["GL10"]));
+    for(const q of ["품목코드:","품목코드:gl1","품목코드:GL1 품목코드:GL10"])
+      assert.ok(!itemPickerMatcher(q,mode)(["GL1"]));
+  }
+  console.log("PASS exact picker SKU matches code only and combines with specification");
+}
 {
   const codes=id=>({a:"S1",b:"S10",c:"P1"})[id];
   const fields=["예시 유통","매출처","S1"];

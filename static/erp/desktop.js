@@ -3460,14 +3460,23 @@ export function lookupOrder(fields,value){
 
 export function bookPickerMatcher(query,mode,partyCodeFor){
   if(!partyCodeFor)return ledgerMatcher(query,mode);
+  return pickerCodeMatcher(query,mode,/^거래처코드[:：](.*)$/,(_,id)=>partyCodeFor(id));
+}
+
+export function itemPickerMatcher(query,mode){
+  // Both voucherProducts and slipProductChoices put the registered code first.
+  return pickerCodeMatcher(query,mode,/^품목코드[:：](.*)$/,fields=>fields[0]);
+}
+
+function pickerCodeMatcher(query,mode,token,codeFor){
   const codes=[],words=[];
   for(const term of query.trim().split(/\s+/)){
-    const exact=/^거래처코드[:：](.*)$/.exec(term);
+    const exact=token.exec(term);
     if(exact)codes.push(exact[1]);
     else words.push(term);
   }
   const match=ledgerMatcher(words.join(" "),mode);
-  return (fields,id)=>codes.every(code=>code!==""&&partyCodeFor(id)===code)&&match(fields);
+  return (fields,id)=>codes.every(code=>code!==""&&codeFor(fields,id)===code)&&match(fields);
 }
 
 export function ledgerMatcher(query,mode){
@@ -3821,12 +3830,12 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const partyCodes=type==="party"||combined?
     new Map((db?.parties||[]).map(p=>[combined?"ledger:"+p.id:p.id,p.code])):null;
   if(partyCodes){
-    input.title="거래처코드:S1처럼 입력하면 대소문자를 구분해 정확히 찾습니다. 거래처명과 함께 검색할 수 있습니다.";
     input.placeholder=combined?"장부명 · 거래처코드:S1":"거래처명 · 매입처 · 매출처 · 거래처코드:S1";
   }
   function matchingOptions(){
     if(selectedOnly)return [...picks.values()].map(p=>p.option);
-    const matches=bookPickerMatcher(input.value,mode.value,partyCodes&&((id)=>partyCodes.get(id)));
+    const matches=item?itemPickerMatcher(input.value,mode.value):
+      bookPickerMatcher(input.value,mode.value,partyCodes&&(id=>partyCodes.get(id)));
     const choices=bookToggle&&favoritesOnly?favorites:options;
     const found=choices.filter(([id,label,fields,info])=>(!stockFilter?.checked||info?.hasStock)&&
       (!classFilter?.value||bookClasses.get(id)===classFilter.value)&&
@@ -4127,6 +4136,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       input.focus();
       input.select();
     });
+  }
+  if(item||partyCodes){
+    const example=item?"품목코드:A-028":"거래처코드:S1";
+    input.title+=(input.title?" · ":"")+example+"처럼 입력하면 대소문자를 구분해 정확히 찾습니다.";
   }
   input.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229)return;
