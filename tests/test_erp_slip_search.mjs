@@ -103,7 +103,20 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview} from ".
   for(const invalid of [null,{kind:"sale"},{...sale,reversal_id:"x"},{...sale,kind:"payment"}])
     assert.equal(returnOutstandingPreview(invalid,100),"");
 }
-import {saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher} from "../static/erp/ledger.js";
+import {saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals} from "../static/erp/ledger.js";
+{
+  const sale={id:"parent",kind:"sale",state:"posted",gross:12000};
+  const pending={...sale,id:"draft",state:"draft",gross:2500};
+  const back={...sale,id:"return",kind:"sale_return",gross:3000};
+  const row={setSale:{bills:[sale]},imported:[],events:[]};
+  const linked={imported:[pending],events:[{bills:[back,{...sale,id:"void",reversal_id:"x"}]}]};
+  const result=saleLookupTotals([row,row,linked,linked]);
+  assert.equal(result,"연결 전표 3건 · 확정 매출 12,000원 · 반입 3,000원 · 순매출 9,000원 · 초안 매출 2,500원 · 반입 0원");
+  assert.equal(saleLookupTotals([]),"");
+  assert.equal(saleLookupTotals([{...row,imported:[{...sale,id:"other",gross:null}]}]),"연결 전표 금액 확인 필요");
+  assert.match(saleLookupTotals([{...row,imported:[{...back,state:"draft"}]}]),/순매출 12,000원 · 초안 매출 0원 · 반입 3,000원/);
+  console.log("PASS sale lookup counts each linked entry once and excludes draft returns from posted totals");
+}
 {
   const linked={balju_order:"B1",line_ref:"ROW-1"};
   const part={...linked,component_id:"kit",component_line:"ROW-1",line_ref:"internal"};

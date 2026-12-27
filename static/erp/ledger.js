@@ -6471,6 +6471,27 @@ export function saleLookupOrder(value){
   return lookupOrder(saleLookupFields,value);
 }
 
+// A kit invoice can appear under several components and a shipment can
+// be visible through multiple links. Only count each ERP entry once.
+export function saleLookupTotals(rows){
+  const seen=new Set();
+  const totals={posted:{sale:0n,sale_return:0n},draft:{sale:0n,sale_return:0n}};
+  for(const row of rows){
+    const bills=[...row.imported,...(row.setSale?.bills||[]),...row.events.flatMap(event=>event.bills)];
+    for(const bill of bills){
+      if(bill.reversal_id||!["sale","sale_return"].includes(bill.kind)||!["posted","draft"].includes(bill.state))continue;
+      if(!bill.id||!Number.isSafeInteger(bill.gross)||bill.gross<0)return "연결 전표 금액 확인 필요";
+      if(seen.has(bill.id))continue;
+      seen.add(bill.id);
+      totals[bill.state][bill.kind]+=BigInt(bill.gross);
+    }
+  }
+  if(!seen.size)return "";
+  const {posted,draft}=totals;
+  return "연결 전표 "+money(seen.size)+"건 · 확정 매출 "+money(posted.sale)+"원 · 반입 "+money(posted.sale_return)+
+    "원 · 순매출 "+money(posted.sale-posted.sale_return)+"원 · 초안 매출 "+money(draft.sale)+"원 · 반입 "+money(draft.sale_return)+"원";
+}
+
 export function saleOrderIdentityMatcher(filters){
   if(!filters.baljuOrder?.trim()&&!filters.baljuLine?.trim())return ()=>true;
   const matches=baljuIdentityMatcher(filters);
@@ -6766,6 +6787,8 @@ function saleOrderLookup(db,api,context,openShipment){
     pageLabel.textContent=pages===1?"":(page+1)+" / "+pages;
     status.textContent=shown.length?"주문행 "+money(shown.length)+"건　·　"+historyTime(data.asOf)+" 기준":
       "이 조건에 해당하는 수주가 없습니다.";
+    const totals=saleLookupTotals(shown);
+    if(totals)add(status,"small"," · 검색 전체 "+totals+" (세액 포함)");
     list.replaceChildren();
     list.scrollTop=0;
     const firstPages=new Map(),displayed=new Set();
