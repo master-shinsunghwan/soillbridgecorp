@@ -3647,6 +3647,15 @@ import {settlementPlanReview,paymentSelectionReview} from "../static/erp/ledger.
 }
 import {partyLedgerLookup} from "../static/erp/ledger.js";
 {
+  const moves=new Map([["M",{operation:"return",party_id:"S",sku_id:"P",line_ref:"R1"}]]);
+  const entry={party_id:"S",party_code:"S1",sku_id:"P",movement_id:"M",kind:"sale_return",reference:"A1",balju_line:"B1"};
+  const hit=(q,edit={})=>partyLedgerLookup(q,[],moves)({entry:{...entry,...edit},search:["물류행:R1"]});
+  assert.ok(hit("물류행：R1 주문행:B1 전표번호:A1 거래처코드:S1",{factor:-1}));
+  for(const token of ["물류행:","물류행:r1","물류행:R","물류행:R1 물류행:R2","주문행:R1"])assert.ok(!hit(token));
+  for(const edit of [{sku_id:"I"},{party_id:"T"},{movement_id:null},{kind:"sale"}])assert.ok(!hit("물류행:R1",edit));
+  console.log("PASS party ledger distinguishes logistics and Balju lines including reversals");
+}
+{
   const parties=[{id:"p",trade_side:"purchase"},{id:"s",trade_side:"sale"}];
   const base={party_id:"p",party_code:"P1",kind:"purchase",remaining:10000,state:"posted",balju_order:"A1"};
   const hit=(q,edit={})=>partyLedgerLookup(q,parties)({entry:{...base,...edit},search:["동명"]});

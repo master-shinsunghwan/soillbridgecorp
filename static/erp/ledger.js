@@ -1,4 +1,4 @@
-import {alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup} from "./desktop.js";
+import {alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -6927,10 +6927,11 @@ export function paymentSelectionReview(plan,methodId,bookId,editing=false){
   return method+" · "+book;
 }
 
-export function partyLedgerLookup(query,parties){
+export function partyLedgerLookup(query,parties,moves=new Map()){
   const terms=[],checks=[];
   let sides;
-  for(const token of query.trim().split(/\s+/)){
+  const movement=movementLineLookup(query);
+  for(const token of movement.terms){
     const field=/^(거래처구분|현재미결|결제구분|결제방법|결제예정)[:：](.*)$/.exec(token);
     if(!field){terms.push(token);continue;}
     const value=field[2];
@@ -6957,7 +6958,7 @@ export function partyLedgerLookup(query,parties){
     }
   }
   const match=ledgerLineLookup(terms.join(" "));
-  return row=>checks.every(check=>check(row.entry))&&match(row);
+  return row=>checks.every(check=>check(row.entry))&&movement.match(journalMovementLine(row.entry,moves))&&match(row);
 }
 
 export function ledgerScopeRows(activity,entries,view,cash){
@@ -8793,8 +8794,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const text=settlementBalancePreview(row,entries.get(id),op,plans.get(id),pendingByTarget.get(id));
     return `<div class="priceNote" data-allocation-balance>${esc(text||"원전표 잔액 확인 필요")}</div>`;
   }
+  let movementById;
   function prepareLedger(data,key,state){
     db=data;mode=key;view=state;
+    movementById=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
     entries=new Map(db.finance.entries.map(e=>[e.id,e]));
     creditBalances=new Map();
     plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
@@ -8908,6 +8911,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("finSearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
     if(!isCash()){
       $("finSearch").placeholder+=" · 거래처구분:매출처 · 현재미결:있음";
+      $("finSearch").title+=" · 출고·회수 물류행:SB-TEST-001";
       $("finSearch").title+=" · 결제구분:수금 또는 지급 · 결제방법:현금 또는 은행 또는 미기록 (수금·지급 전표 기준) · 결제예정:현금 또는 은행 (매출·매입 입력 시 계획)";
       $("finSearch").placeholder+=" · 결제구분:수금 · 결제방법:은행";
       $("finSearch").title+=" · 거래처구분:매입처 또는 거래처구분:매출처 · 현재미결:있음 또는 현재미결:10,000원 (확정 매입·매출 행별 현재 잔액, 종료일 잔액과 별도)";
@@ -8928,7 +8932,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
 
   function listing(searchChanged=false){
     const acct=isCash(), q=view.query.trim();
-    const match=acct?ledgerLineLookup(q):partyLedgerLookup(q,db.parties);
+    const match=acct?ledgerLineLookup(q):partyLedgerLookup(q,db.parties,movementById);
     const cells=r=>[r.effective_on,voucherNumber(r),caption(r),acct?r.book:r.party+" · "+r.party_code,
       r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(r.gross)]:
       acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:
@@ -9117,7 +9121,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ["결제 예정 대조",review],
       ["일괄 수금",r.receipt_group&&db.finance.entries.filter(e=>e.receipt_group===r.receipt_group)
         .map(e=>e.target+" "+money(e.gross)+"원").join(" · ")],
-      ["주문행",db.fulfilment?.find(m=>m.action_id===r.movement_id)?.line_ref],
+      [r.kind==="sale"?"출고 물류행":"회수 물류행",journalMovementLine(r,movementById)],
       ["발주모아",r.balju_line&&r.balju_order+" · "+r.balju_line],
       ["일괄 기장",r.booking_batch?.slice(0,12)],["원본 출고일",r.source_shipped],
       ["별도 거래 사유",r.separate_reason],

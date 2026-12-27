@@ -1087,16 +1087,21 @@ export function journalMovementLine(row,moves){
 const movementToken=/^물류행[:：](.*)$/;
 const exactDayToken=t=>identityToken.test(t)||movementToken.test(t);
 
-// Evaluate all terms on the same source line before highlighting a grouped voucher.
-export function journalLineMatcher(query,products,specs,columns){
+export function movementLineLookup(query){
   const lines=[],terms=[];
   for(const token of query.trim().split(/\s+/)){
     const line=movementToken.exec(token);
     if(line)lines.push(line[1]);
     else terms.push(token);
   }
-  const match=ledgerLineLookup(terms.join(" "));
-  return e=>lines.every(line=>line&&e.movementLine===line)&&
+  return {terms,match:line=>lines.every(value=>value&&value===line)};
+}
+
+// Evaluate all terms on the same source line before highlighting a grouped voucher.
+export function journalLineMatcher(query,products,specs,columns){
+  const movement=movementLineLookup(query);
+  const match=ledgerLineLookup(movement.terms.join(" "));
+  return e=>movement.match(e.movementLine)&&
     match({entry:e,search:[...journalSearchFields(e,products,specs,columns),e.item_note,e.slip_note]});
 }
 
