@@ -8730,13 +8730,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       badge.textContent=supplyCheckText(items[i]);
     });
   }
-  function appendFromAmount(){
+  function appendFromShortcut(){
     if(!f.sku.value||bulk.hidden)return false;
     if(bulk.disabled)$("moneyError").textContent=manualItemLimit;
     else if(requireLine(read()))bulk.click();
     return true;
   }
-  return {update,review,collect,edit,showChecks,appendFromAmount,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
+  return {update,review,collect,edit,showChecks,appendFromShortcut,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
 }
 
 export function repeatedCashDraft(entry,fields){
@@ -11134,7 +11134,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란이나 목록에서 Insert">다음 품목 추가 (Insert)</button> '+
-          '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F12" title="단가·세액 입력 후 F2 또는 F12로 다른 품목 추가">품목 일괄등록</button> '+
+          '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F5 F12" title="단가·세액에서 F2 또는 F12, 적요·전표번호·참고사항에서 F2로 다른 품목 추가">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<button type="button" id="clearManualItems" aria-keyshortcuts="Alt+N" title="저장하지 않은 품목 목록 초기화 (Alt+N)" hidden>품목 목록 초기화</button>'+
           '<button type="button" id="previewManualItems" aria-haspopup="dialog" aria-keyshortcuts="F9" hidden>명세 미리보기 (F9)</button>'+
@@ -12896,8 +12896,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(action==="pickItem"){
       const pick=$("findItem"),party=form.elements.party;
       if(!pick||pick.hidden||!party||party.disabled&&!batch)return;
-      // In the amount fields continue the voucher without replacing the current item.
-      if(batch&&["price","tax"].includes(e.target.name)&&batch.appendFromAmount())return;
+      // Insert from the voucher header without replacing the selected line.
+      const fromHeader=["F2","F5"].includes(e.key)&&["memo","reference","slipNote"].includes(e.target.name);
+      if(batch&&(fromHeader||["price","tax"].includes(e.target.name))&&batch.appendFromShortcut())return;
       pick.click();
       return;
     }
