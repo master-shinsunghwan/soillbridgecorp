@@ -11255,11 +11255,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     return html;
   }
-  function planLabel(r){
+  function planLabel(r,catalog=books){
     const plan=r.payment_plan;
     if(!plan)return "";
-    const book=books.find(b=>b.id===plan.book);
+    const book=catalog.find(b=>b.id===plan.book);
     return paymentNames[plan.method]+" · "+(book?bookLabel(book):"장부 재확인");
+  }
+  function individualPlanText(row,original,catalog){
+    const comparison=settlementPlanReview(row,original);
+    if(!comparison)return "";
+    const actual=catalog.find(b=>b.id===row.book_id);
+    return "원전표 결제 예정 · "+planLabel(original,catalog)+" / 선택 장부 · "+
+      (actual?bookLabel(actual):row.book)+" / "+comparison;
   }
   function unplannedAmount(r,plan){
     // A voucher's plan covers all rows. A single row's gross is never the voucher total.
@@ -11669,7 +11676,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             });
             const preview=changed||groupChanged?"":groupField?voucherDecisionPreview(updated,current,op):
               cashBookPreview(latest.get(head.book_id),head.kind,head.gross,op);
-            if(!preview||balances.length!==allocations.length||balances.some(value=>!value)){
+            const comparison=!groupField&&form.querySelector("[data-plan-comparison]");
+            const original=byId.get(head.target_id);
+            const previous=entries.get(head.target_id)?.payment_plan;
+            const planChanged=comparison&&(!settlementPlanReview(head,original)||
+              previous?.book!==original.payment_plan.book||previous?.method!==original.payment_plan.method);
+            if(planChanged||!preview||balances.length!==allocations.length||balances.some(value=>!value)){
+              if(comparison)comparison.hidden=true;
               staleDecision=true;
               submit.disabled=true;
               for(const hint of allocations)hint.textContent="원전표 미결 잔액 재확인 필요";
@@ -11681,6 +11694,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               return;
             }
             allocations.forEach((hint,i)=>{hint.textContent=balances[i];});
+            if(comparison)comparison.textContent=individualPlanText(head,original,fresh.finance.books);
             decisionHint.textContent=preview;
           }else updateDraft({...db,finance:{...db.finance,books:updated}},fresh.finance.entries);
           status.textContent="장부 잔액 갱신 완료 · 확정 기준";
@@ -12224,11 +12238,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(r.book_id&&!r.receipt_group&&!r.settlement_group){
         const actualBook=db.finance.books.find(b=>b.id===r.book_id);
         const original=entries.get(r.target_id);
-        const comparison=settlementPlanReview(r,original);
+        const comparison=individualPlanText(r,original,db.finance.books);
         if(comparison){
           const style=r.book_id===original.payment_plan.book?"priceNote":"baljuWarning";
-          html+='<p data-plan-comparison class="'+style+'">원전표 결제 예정 · '+esc(planLabel(original))+
-            ' / 선택 장부 · '+esc(actualBook?bookLabel(actualBook):r.book)+' / '+esc(comparison)+'</p>';
+          html+='<p data-plan-comparison class="'+style+'">'+esc(comparison)+'</p>';
         }
         const preview=cashBookPreview(actualBook,r.kind,r.gross,op);
         if(preview)html+='<p class="priceNote" data-cash-preview>'+esc(preview)+'</p>';
