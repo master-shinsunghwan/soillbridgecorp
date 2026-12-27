@@ -251,7 +251,7 @@ export function favoriteBooks(db){
   const targets=new Map();
   if(!db.finance)return targets;
   for(const b of db.finance.books){
-    targets.set("cash:"+b.id,{tab:"cash",id:b.id,type:"입출금",label:bookLabel(b)});
+    targets.set("cash:"+b.id,{tab:"cash",id:b.id,type:"입출금",label:bookLabel(b),bookNo:b.profile?.book_no});
   }
   for(const p of db.parties){
     const type=p.trade_side==="purchase"?"매입처":p.trade_side==="sale"?"매출처":"기존 거래처";
@@ -261,7 +261,7 @@ export function favoriteBooks(db){
 }
 
 export function matchingFavoriteBooks(targets,kind,query){
-  const match=bookPickerMatcher(query,"contains",id=>targets.get(id)?.code);
+  const match=bookPickerMatcher(query,"contains",id=>targets.get(id)?.code,id=>targets.get(id)?.bookNo);
   return Array.from(targets).filter(([id,t])=>(!kind||kind===t.type)&&match([t.type,t.label],id));
 }
 
@@ -327,7 +327,7 @@ export function openBookFavorites(db,navigate){
     <div data-editor hidden>
       <div class="pickerFields">
         <label>장부 구분<select name="kind"><option value="">전체</option><option>매입처</option><option>매출처</option><option>입출금</option><option>기존 거래처</option></select></label>
-        <label>장부명 · 코드 · 번호<input type="search" name="query" autocomplete="off" placeholder="예시 유통 거래처코드:S1" title="공백으로 구분 · 거래처코드:S1로 대소문자를 구분해 정확히 찾기" aria-keyshortcuts="ArrowDown Enter"></label>
+        <label>장부명 · 코드 · 번호<input type="search" name="query" autocomplete="off" placeholder="장부번호:101 또는 거래처코드:S1" title="공백으로 구분 · 장부번호:101 또는 거래처코드:S1로 정확히 찾기 · 거래처코드는 대소문자 구분" aria-keyshortcuts="ArrowDown Enter"></label>
       </div>
       <p data-preview></p><div class="pickerList"></div>
       <div class="buttons"><button data-empty>지정 해제</button><button data-cancel>취소</button>
