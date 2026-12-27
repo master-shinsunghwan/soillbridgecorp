@@ -1092,7 +1092,25 @@ export function ledgerReferenceIndex(rows,query){
 const identityToken=/^(주문번호|주문행|거래처코드|전표번호|전표행|전표행번호|통장거래번호)[:：](.*)$/;
 const proofToken=/^증빙[:：](.*)$/;
 const priorityToken=/^중요도[:：](.*)$/;
-export function ledgerLineLookup(query){return originalLookup(query,undefined,undefined,true);}
+const lineFieldToken=/^(거래일|반영일|품목코드)[:：](.*)$/;
+export function ledgerLineLookup(query){
+  const terms=[],checks=[];
+  for(const token of query.trim().split(/\s+/)){
+    const field=lineFieldToken.exec(token);
+    if(!field){terms.push(token);continue;}
+    const [,key,value]=field;
+    if(!value)return ()=>false;
+    if(key==="품목코드"){
+      checks.push(row=>row.skuCode===value);
+      continue;
+    }
+    const day=value.replace(/^(\d{4})(\d\d)(\d\d)$/,"$1-$2-$3");
+    if(!/^\d{4}-\d\d-\d\d$/.test(day))return ()=>false;
+    checks.push(row=>row.entry?.[key==="거래일"?"trade_date":"effective_on"]===day);
+  }
+  const match=originalLookup(terms.join(" "),undefined,undefined,true);
+  return row=>checks.every(test=>test(row))&&match(row);
+}
 
 export function originalLookup(query,pattern,values,ledgerFields=false){
   const terms=[],limits=[],identities=[];
@@ -1145,7 +1163,7 @@ export function journalMovementLine(row,moves){
   return m.line_ref;
 }
 const movementToken=/^물류행[:：](.*)$/;
-const exactDayToken=t=>identityToken.test(t)||movementToken.test(t)||proofToken.test(t)||priorityToken.test(t);
+const exactDayToken=t=>identityToken.test(t)||movementToken.test(t)||proofToken.test(t)||priorityToken.test(t)||lineFieldToken.test(t);
 
 export function movementLineLookup(query){
   const lines=[],terms=[];
@@ -1162,7 +1180,7 @@ export function journalLineMatcher(query,products,specs,columns){
   const movement=movementLineLookup(query);
   const match=ledgerLineLookup(movement.terms.join(" "));
   return e=>movement.match(e.movementLine)&&
-    match({entry:e,search:[...journalSearchFields(e,products,specs,columns),e.item_note,e.slip_note]});
+    match({entry:e,skuCode:products.get(e.sku_id)?.code,search:[...journalSearchFields(e,products,specs,columns),e.item_note,e.slip_note]});
 }
 
 export function journalNoteHit(row,query,fields=[]){
@@ -5225,6 +5243,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   $("dayTo").onchange=e=>{v.to=e.target.value;v.period="2";navigate("journal");};
   $("dayMode").onclick=()=>switchJournalView(!v.split);
+  $("daySearch").title+=" · 거래일:20261201 반영일:2026-12-02 품목코드:A-028 (조회 기간 내 같은 행)";
   $("daySearch").title+=" · 정확히 찾기 예시 전표번호:SB-01 전표행:2 전표행번호:SB-01-02 거래처코드:S1 통장거래번호:TX-01 주문번호:SO-01 주문행:ROW-10 (대소문자 구분)";
   $("daySearch").title+=" · 증빙:없음 또는 증빙:미표시 (증빙없음 체크 기준)";
   $("daySearch").title+=" · 중요도:보통, 중요도:중요, 중요도:매우중요";

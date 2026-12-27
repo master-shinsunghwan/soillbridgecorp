@@ -9585,6 +9585,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       $("finSearch").placeholder+=" · 결제구분:수금 · 결제방법:은행";
       $("finSearch").title+=" · 거래처구분:매입처 또는 거래처구분:매출처 · 현재미결:있음 또는 현재미결:10,000원 (확정 매입·매출 행별 현재 잔액, 종료일 잔액과 별도)";
     }
+    $("finSearch").title+=" · 거래일:20261201 반영일:2026-12-02 품목코드:A-028 (조회 기간 내 같은 행)";
     bindSearchInput($("finSearch"),e=>{view.query=e.target.value;refreshSelection(true);});
     $("finLines").onclick=()=>{
       view.itemView=!view.itemView;
@@ -9601,6 +9602,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
 
   function listing(searchChanged=false){
     const acct=isCash(), q=view.query.trim();
+    const skuCodes=/품목코드[:：]/.test(q)?new Map(db.finance.products.map(p=>[p.id,p.code])):null;
     const match=acct?ledgerLineLookup(q):partyLedgerLookup(q,db.parties,movementById);
     const cells=r=>[r.effective_on,voucherNumber(r),caption(r),acct?r.book:r.party+" · "+r.party_code,
       r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(r.gross)]:
@@ -9623,7 +9625,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
-      const found=matchingSlipLine(r,view.id,e=>match({entry:e,search:[e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
+      const found=matchingSlipLine(r,view.id,e=>match({entry:e,skuCode:skuCodes?.get(e.sku_id),search:[e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
         e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),products.get(e.sku_id),searchSpecs.get(e.sku_id)]}));
       if(found)listHits.set(r,found.id);
       return !!found;

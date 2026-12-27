@@ -4060,6 +4060,15 @@ import {settlementPlanReview,paymentSelectionReview} from "../static/erp/ledger.
 }
 import {partyLedgerLookup} from "../static/erp/ledger.js";
 {
+  const row={entry:{trade_date:"2026-12-01",effective_on:"2026-12-03",reference:"QB1"},
+    skuCode:"A-028",search:["거래일:20261203 품목코드:A-02 가상"]};
+  const hit=q=>partyLedgerLookup(q,[])(row);
+  assert.ok(hit("거래일:20261201 반영일：2026-12-03 품목코드:A-028 전표번호:QB1 가상"));
+  for(const q of ["거래일:20261203","반영일:20261201","품목코드:A-02","품목코드:","품목코드:a-028","거래일:2026-12"])
+    assert.equal(hit(q),false);
+}
+console.log("PASS exact item and source or posting date filters ignore incidental memo matches");
+{
   const moves=new Map([["M",{operation:"return",party_id:"S",sku_id:"P",line_ref:"R1"}]]);
   const entry={party_id:"S",party_code:"S1",sku_id:"P",movement_id:"M",kind:"sale_return",reference:"A1",balju_line:"B1"};
   const hit=(q,edit={})=>partyLedgerLookup(q,[],moves)({entry:{...entry,...edit},search:["물류행:R1"]});
