@@ -26,6 +26,7 @@ const inFinance = () => Object.hasOwn(financeLabels,active);
 const ledger = ledgerUI({refresh,api,navigate,openParty:()=>openEntry("party"),
   onLedgerReady:state=>{
     if(journalDestination===state&&view()===state)offerJournalReturn();
+    if(productDestination===state&&view()===state)offerProductReturn();
   },
   showJournalDraft:(tab,state)=>{
     if(active!=="journal")return;
@@ -128,6 +129,24 @@ function command(op, primary=false, label=operations[op]) {
 }
 // Retain the return path across data refreshes, only for this visit to the ledger.
 let journalDestination=null;
+let productDestination=null;
+function offerProductReturn(){
+  const search=$("finSearch");
+  if(!search||!tabs.has("products")||$("ledgerProductBack"))return;
+  productDestination=view();
+  const back=document.createElement("button");
+  back.id="ledgerProductBack";
+  back.type="button";
+  back.textContent="품목대장으로 돌아가기";
+  back.onclick=()=>{
+    if(!tabs.has("products")||!db.permissions.includes("erp_view"))return;
+    go("products");
+    const target=$("detail")?.querySelector("[data-slip-find]")||$("search");
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:"nearest",inline:"nearest"});
+  };
+  search.after(back);
+}
 function offerJournalReturn(){
   const search=$("finSearch");
   if(!search||!tabs.has("journal")||$("journalBack"))return;
@@ -224,6 +243,8 @@ function showWarehouses(){
 function go(key, query, movementScope="allMoves",productSearch="both",selectedStock=null) {
   if (!Object.hasOwn(labels,key)) return;
   journalDestination=null;
+  productDestination=null;
+  $("ledgerProductBack")?.remove();
   $("journalBack")?.remove();
   $("productLedgerBack")?.remove();
   active = key;
@@ -2364,6 +2385,7 @@ document.addEventListener("click",e=>{
     slipSearch(db,(r,target)=>{
       go(target??(r.book_id&&(origin==="cash"||!r.party_id)?"cash":"ledger"));
       ledger.focusEntry(r.id,r.factor,{fromSearch:true});
+      if(origin==="products")offerProductReturn();
       },origin==="products"?item(selected).code:origin==="moves"?stockById.get(view().exactStock)?.code||"":"",
         origin==="moves"?{from:view().from,to:view().to,moveParty:view().moveParty,
           partyCode:db.parties.find(p=>p.id===view().moveParty)?.code}:null,party?{side,party}:null,view(),null,origin);
