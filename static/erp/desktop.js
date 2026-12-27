@@ -5445,7 +5445,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const sum=i=>fmt(rows.reduce((n,r)=>n+BigInt(journalRow(r)[i].replaceAll(",","")||0),0n));
     const cellClass=j=>j===(v.split?5:6)?"num incoming":j===7?"num outgoing":"";
     list.innerHTML=`<table><thead><tr>${headers.map((h,i)=>"<th>"+(i?"":'<input type="checkbox" data-check-page aria-label="조회 전표 전체 선택">')+h+"</th>").join("")}</tr>${columnRow(headers,v.filters)}</thead><tbody>`+
-      listRows.map((r,i)=>`<tr tabindex="0" data-day="${i}" aria-keyshortcuts="Enter Shift+F10 ContextMenu">`+columns(r).map((s,j)=>{
+      listRows.map((r,i)=>`<tr tabindex="0" data-day="${i}" aria-keyshortcuts="Enter Escape Shift+F10 ContextMenu">`+columns(r).map((s,j)=>{
         const check=j?"":`<input type="checkbox" data-print-day="${i}" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 선택"><button type="button" data-row-menu aria-haspopup="dialog" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 메뉴"></button>`;
         return `<td class="${cellClass(j)}">${check}${j===(v.split?3:4)?slipMemoCell(listMemo(r),s):esc(s)}</td>`;
       }).join("")+"</tr>").join("")+
@@ -5512,7 +5512,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   bindSearchInput($("daySearch"),e=>{v.query=e.target.value;display(true);});
   $("daySearch").setAttribute("aria-controls","dayList");
   $("daySearch").setAttribute("aria-keyshortcuts","/ F12 ArrowDown ArrowUp Enter");
-  $("daySearch").title+=" · ↓ 첫 행 · ↑ 마지막 행 · Enter 선택 행으로 이동";
+  $("daySearch").title+=" · ↓ 첫 행 · ↑ 마지막 행 · Enter 선택 행으로 이동 · 행에서 Esc 검색창 복귀";
   $("daySearch").onkeydown=e=>{
     const index=ledgerSearchStep(e,listRows.length,Number(list.querySelector("tr.selected")?.dataset.day));
     if(index===undefined)return;
@@ -5590,6 +5590,13 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     alignLedgerSelection(list);
   }
   list.onkeydown=e=>{
+    if(e.key==="Escape"&&plainTradeKey(e)&&e.target.matches("[data-day],[data-day] [data-slip-memo]")){
+      e.preventDefault();
+      e.stopPropagation();
+      if(e.target.matches("[data-slip-memo]"))focusDayRow(Number(e.target.closest("[data-day]").dataset.day));
+      else $("daySearch").focus();
+      return;
+    }
     if(!e.target.matches("[data-day]"))return;
     if(e.key==="F8"&&plainTradeKey(e)){
       const index=Number(e.target.dataset.day);
