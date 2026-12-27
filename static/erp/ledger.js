@@ -1409,7 +1409,7 @@ export function returnStockSource(e){
 export function returnLookup(query){
   const terms=[];
   let warehouse,stockSource;
-  for(const token of query.match(/창고[:：]"[^"]*"(?=\s|$)|\S+/g)||[]){
+  for(const token of query.match(/(?:창고|전표번호|전표행번호)[:：]"[^"]*"(?=\s|$)|\S+/g)||[]){
     if(/^재고처리[:：]/.test(token)){
       const value=token.slice(5);
       if(!["창고","장부만","연동"].includes(value)||stockSource&&stockSource!==value)return ()=>false;
@@ -10886,6 +10886,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다. '+
       '정확히 찾으려면 대소문자를 구분해 거래처코드:S1 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. '+
+      '공백을 포함한 번호는 전표번호:"QA 123" 또는 전표행번호:"QA 123-02"처럼 입력하세요. '+
       (["sale_return","receipt"].includes(request.kind)?"출고 물류행은 물류행:SB-TEST-001로 찾을 수 있습니다. ":"")+
       (request.op==="pickOriginal"&&canMove()?"원전표 구분은 재고처리:장부만, 재고처리:창고, 재고처리:연동으로 검색하세요. ":"")+
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+

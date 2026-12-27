@@ -3052,6 +3052,15 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
     assert.ok(!lookup("전표행:10")(slip));
   }
   console.log("PASS exact party and visible voucher with independent line and Balju filters");
+  const spaced={...row,warehouse:"제2 창고",entry:{...entry,voucher_ref:"A  창고:외부",reference:"A  창고:외부-02",voucher_line:2}};
+  for(const lookup of [returnLookup,settlementLookup]){
+    assert.ok(lookup('전표번호:"A  창고:외부" 전표행:2')(spaced));
+    assert.ok(lookup('전표행번호："A  창고:외부-02"')(spaced));
+    assert.ok(!lookup('전표번호:"A 창고:외부"')(spaced));
+  }
+  assert.ok(returnLookup('전표번호:"A  창고:외부" 창고:"제2 창고"')(spaced));
+  assert.ok(!returnLookup('전표번호:"A  창고:외부" 창고:외부')(spaced));
+  console.log("PASS quoted references keep warehouse-like words inside return and payment lookup values");
 }
 {
   const row={search:["S1 팬 주문행 ABC"],amounts:{합계:12000,미결:9000,초안:1000n,가능:8000n}};
