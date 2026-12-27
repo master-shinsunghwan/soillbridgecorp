@@ -9737,6 +9737,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const plus=["purchase","sale_return"].includes(r.kind)!==undo;
     return warehouse+" · "+(plus?"+":"−")+money(r.quantity)+unit+(r.kind==="sale_return"?" (검수 대기)":"");
   }
+  function decisionSpec(row,specs=searchSpecs){
+    const value=specs.get(row.sku_id);
+    return '<div class="priceNote" data-decision-spec'+(value?'':' hidden')+'>'+
+      (value?'현재 품목대장 규격 · '+esc(value):'')+'</div>';
+  }
   function stockReview(r,undo,data=db){
     if(!r.manual_stock_id||!canMove()||r.balju_line||r.balju_link||r.movement_id)return "";
     const stock=data.stock.find(s=>s.id===r.manual_stock_id);
@@ -11728,7 +11733,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(!html||stock.warehouse!==previous.warehouse||stock.unit!==previous.unit)throw new Error();
           return html;
         });
+        const specs=currentProductSpecs(fresh);
         updates.forEach((html,i)=>{
+          const spec=sections[i].querySelector("[data-decision-spec]");
+          if(spec)spec.outerHTML=decisionSpec(group[i],specs);
           if(!html)return;
           hints[i].outerHTML=html;
           hints[i]=sections[i].querySelector(".stockPreview");
@@ -11766,6 +11774,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
       <div class="manualReview">${group.map((e,i)=>`<section>
         <strong>${esc(voucherNumber(e))} · ${esc(products.get(e.sku_id))}</strong> ${reviewHistoryLink(e)}
+        ${decisionSpec(e)}
         ${e.private_basis&&shared.has(e.sku_id)?'<p class="baljuWarning" data-shared-basis>동일 별칭 · '+
           esc(appliedPrivateName(e))+' · 품목코드와 수량을 확인하세요.</p>':""}
         <div>${esc(e.memo)} · ${money(e.quantity)} × ${money(e.price)}원 + 세액 ${money(e.tax)}원</div>
@@ -12194,7 +12203,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+
         (blockers.blocked?"<p>연결 전표를 정리한 뒤 취소 창을 다시 열어 주세요.</p>":"<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>");
-      if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>";
+      if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>"+decisionSpec(r);
       if(!blockers.blocked&&!r.book_id&&["post","reverse"].includes(op))html+="<p>처리 시 재고　"+esc(movement(r,op==="reverse"))+"</p>"+stockReview(r,op==="reverse");
       if(op==="post"&&r.sku_id&&trades.includes(r.kind)){
         html+=priceReview(r,payload);
