@@ -981,6 +981,34 @@ import {quickHistoryItem,quickHistoryOrigin,reportRow} from "../static/erp/ledge
   console.log("PASS quick history uses recorded price and signed quantity");
 }
 import {settlementBalancePreview,creditBalancePreview,creditReloadHTML} from "../static/erp/ledger.js";
+import {reviewedCreditPreview} from "../static/erp/ledger.js";
+{
+  const party={id:"p",code:"P",trade_side:"sale"};
+  const db={parties:[party],finance:{products:[{id:"sku",code:"A",unit:"개"}],books:[]}};
+  const order={id:"order",state:"posted",party_id:"p",kind:"sale",sku_id:"sku",balju_order:"SO",balju_line:"L1"};
+  const source={...order,id:"source",target_id:"order",kind:"sale_return",return_mode:"carry",credit_amount:200};
+  const target={...order,id:"next",balju_line:"L2",remaining:860};
+  const draft={id:"draft",state:"draft",credit_source_id:"source",target_id:"next",party_id:"p",kind:"sale_credit",gross:80};
+  const before=new Map([order,source,target,draft].map(r=>[r.id,r]));
+  const review=(changed,after=db,op="post")=>{
+    const latest=new Map(before);
+    for(const row of changed)latest.set(row.id,row);
+    const checked=reviewedCashRows([draft],Array.from(latest.values()),op);
+    return checked?reviewedCreditPreview(checked[0],op,db,after,before,latest):"";
+  };
+  const pending={...draft,id:"pending",gross:50};
+  const posted={...draft,id:"posted",state:"posted",gross:20};
+  const moved=[posted,pending,{...target,remaining:840},{...posted,id:"void",reversal_id:"cancel"}];
+  assert.match(review(moved),/180원 → 확정 후 예상 100원 · 다른 초안 50원 · 추가 처리 가능 50원/);
+  assert.match(review(moved,db,"discard"),/폐기 후 예상 180원.*130원/);
+  for(const row of [{...source,return_mode:"refund"},{...source,credit_amount:150},{...source,target_id:"next"},
+    {...order,balju_line:"L2"},{...target,balju_order:"other"},{...target,reversal_id:"r"},
+    {...draft,credit_source_id:"another"},{...draft,state:"posted"},{...draft,bank_ref:"bank"},
+    {...pending,gross:121}])assert.equal(review([row]),"");
+  assert.equal(review([],{...db,parties:[{...party,trade_side:"purchase"}]}),"");
+  assert.equal(review([],{...db,finance:{...db.finance,products:[{id:"sku",code:"A",unit:"박스"}]}}),"");
+  console.log("PASS credit decision refresh checks original, return, target, net pending, units and order line");
+}
 {
   const prior={free:1500,available:2100n,query:"999원 <b>"};
   const carry=creditReloadHTML(prior,1300,1900n);
