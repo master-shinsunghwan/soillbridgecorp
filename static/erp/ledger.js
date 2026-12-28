@@ -8582,6 +8582,17 @@ export function manualStockPreview(stock,kind,qty,undo=false){
 }
 
 // A partially typed manual row has no SKU yet. Never overwrite its values on bulk selection.
+// The reference and payment book apply to the whole voucher. Only defer their
+// missing values between lines. Normal form validation still runs on submit.
+export function manualAppendInvalid(fields,autoReference){
+  return Array.from(fields).find(field=>{
+    if(!field.willValidate||field.validity.valid)return false;
+    if(field===fields.reference&&autoReference&&!field.value.trim())return false;
+    if(field===fields.planBook&&field.validity.valueMissing&&!field.validity.customError)return false;
+    return true;
+  });
+}
+
 export function manualBatchRoom(rows,current){
   const row=rows[current];
   const blank=!row.sku&&!row.memo&&!row.memoLocked&&!row.manualStock&&row.qty==="1"&&
@@ -9416,12 +9427,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   }
   add.onclick=()=>{
     if(save.disabled||f.costType.value||lines.length>=10)return;
-    // The reference belongs to the entire slip. Require it on save, not between items.
-    const deferred=form.querySelector("[data-auto-reference]")&&!f.reference.value.trim();
-    if(deferred){
-      const invalid=Array.from(form.elements).find(el=>el!==f.reference&&el.willValidate&&!el.validity.valid);
-      if(invalid){invalid.reportValidity();return;}
-    }else if(!form.reportValidity())return;
+    const invalid=manualAppendInvalid(f,!!form.querySelector("[data-auto-reference]"));
+    if(invalid){invalid.reportValidity();return;}
     if(!f.sku.value){f.sku.focus();$("moneyError").textContent="등록된 품목을 먼저 선택하세요.";return;}
     if(!checkMultiReference())return;
     lines[current]=read();
@@ -12896,7 +12903,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<button type="button" id="lookupPurchaseLinks" aria-haspopup="dialog" hidden>발주모아 매입 연결 내역</button> ';
         if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
-        if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란이나 목록에서 Insert">다음 품목 추가 (Insert)</button> '+
+        if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란·목록 또는 결제방법·결제장부에서 Insert">다음 품목 추가 (Insert)</button> '+
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F5 F12" title="단가·세액에서 F2 또는 F12, 적요·전표번호·참고사항에서 F2로 다른 품목 추가">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<button type="button" id="clearManualItems" aria-keyshortcuts="Alt+N" title="저장하지 않은 품목 목록 초기화 (Alt+N)" hidden>품목 목록 초기화</button>'+
@@ -14804,7 +14811,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return;
     }
     if(batch&&dialog.open&&e.key==="Insert"&&plainEntryKey(e,true)&&
-        e.target.closest("[name=party],[name=sku],[name=memo],[name=qty],[name=price],[name=tax],[name=manualStock],#manualItemList,#addManualItem")){
+        e.target.closest("[name=party],[name=sku],[name=memo],[name=qty],[name=price],[name=tax],[name=manualStock],[name=paymentMethod],[name=planBook],#manualItemList,#addManualItem")){
       const add=$("addManualItem");
       if(!add||add.hidden)return;
       e.preventDefault();

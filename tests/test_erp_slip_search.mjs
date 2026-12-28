@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {manualActionDetail,manualPreviewPayment,manualListShortcut} from "../static/erp/ledger.js";
+import {manualActionDetail,manualPreviewPayment,manualListShortcut,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails} from "../static/erp/desktop.js";
 import {dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
@@ -1145,6 +1145,19 @@ import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmou
 {
   const blank={sku:"",qty:"1",price:"",tax:"0",memo:""};
   const full=Array.from({length:10},(_,i)=>({...blank,sku:"sku"+i,price:"700",memo:"팬"}));
+  const missing=()=>({willValidate:true,value:"",validity:{valid:false,valueMissing:true}});
+  const reference=missing(),planBook=missing(),price=missing();
+  const fields=Object.assign([reference,planBook,price],{reference,planBook});
+  assert.equal(manualAppendInvalid(fields,false),reference);
+  assert.equal(manualAppendInvalid(fields,true),price);
+  price.validity.valid=true;
+  assert.equal(manualAppendInvalid(fields,true),undefined);
+  assert.equal(planBook.validity.valueMissing,true);
+  planBook.validity.customError=true;
+  assert.equal(manualAppendInvalid(fields,true),planBook);
+  planBook.willValidate=false;
+  assert.equal(manualAppendInvalid(fields,true),undefined);
+  console.log("PASS adding a line defers a missing payment book without bypassing item validation");
   assert.deepEqual(manualBatchRoom([blank],0),{existing:new Set(),replace:true,limit:10});
   assert.deepEqual(manualBatchRoom([full[0],{...blank,tax:""}],1),
     {existing:new Set(["sku0"]),replace:true,limit:9});
