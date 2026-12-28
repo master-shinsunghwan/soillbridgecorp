@@ -4565,7 +4565,13 @@ export function discountedLinePrice(expression,qty,discount){
   return {result:Number(supply/count),base:amount.result,supply:Number(supply)};
 }
 
-function openPriceCalculator(form,manualSale){
+export function calculatorBookPreview(book,kind,value){
+  if(!book?.name||!["income","expense"].includes(kind))return "";
+  const text=cashBookPreview(book,kind,value);
+  return text?`${book.name} · ${kind==="income"?"입금":"출금"} · ${text}`:"";
+}
+
+function openPriceCalculator(form,manualSale,cashBook){
   const f=form.elements,price=f.price;
   if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
   $("priceCalculator")?.remove();
@@ -4584,6 +4590,7 @@ function openPriceCalculator(form,manualSale){
         <input type="text" name="percent" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="단가 조정률 (%)">
       </label><small data-adjust-note>원 단위 반올림 · 이번 단가만 적용</small>`:""}
       <p role="status"></p>
+      ${cashBook?'<small data-calculator-balance aria-live="polite" hidden></small>':""}
       <div class="calcKeys">${["7","8","9","÷","4","5","6","×","1","2","3","−","0","00","000","+"].map(key=>
         '<button type="button" data-key="'+key+'">'+key+'</button>').join("")}
         <button type="button" data-key="clear">전체 지움</button><button type="button" data-key="back">한 글자 지움</button>
@@ -4594,6 +4601,7 @@ function openPriceCalculator(form,manualSale){
     <button class="primary" type="submit">${title} 적용</button></div></form>`;
   const editor=modal.querySelector("form"),input=editor.elements.expression;
   const output=modal.querySelector("[role=status]"),apply=modal.querySelector("[type=submit]");
+  const balance=modal.querySelector("[data-calculator-balance]");
   const initial=price.value;
   const originalSku=f.sku?.value;
   input.value=initial;
@@ -4623,6 +4631,10 @@ function openPriceCalculator(form,manualSale){
     apply.disabled=!result;
     output.textContent=!input.value?"계산할 금액을 입력하세요.":error||(base?money(base)+"원 → ":"")+money(result)+"원";
     output.classList.toggle("calcError",!!input.value&&!!error);
+    if(balance){
+      balance.textContent=calculatorBookPreview(cashBook,f.kind.value,result);
+      balance.hidden=!balance.textContent;
+    }
     if(fixed()){
       const unit=calculatorAmount(input.value).result;
       const limits=lineDiscountLimits(unit,quantity);
@@ -13965,7 +13977,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       tax.focus();
     };
     const pad=$("pricePad");
-    if(pad)pad.onclick=()=>openPriceCalculator(form,!source&&!shipment&&!connected&&!form.elements.costType?.value&&form.elements.kind?.value==="sale");
+    if(pad)pad.onclick=()=>{
+      const f=form.elements;
+      const cashBook=needsBook&&!connected&&f.date.validity.valid&&!form.querySelector("[data-refresh-cash-balance]:disabled")?
+        balanceDb.finance.books.find(b=>b.id===f.book.value&&b.opening_date<=f.date.value):null;
+      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook);
+    };
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const repeatTrade=form.querySelector("[data-repeat-trade]");
     const priorLines=repeatTrade&&(voucherDetails(db.finance.entries,previousDraft)?.lines||[previousDraft]);

@@ -75,7 +75,17 @@ import {plannedBookPreview} from "../static/erp/ledger.js";
   assert.equal(book.balance,200);
   console.log("PASS hypothetical settlement uses full valid trade only");
 }
-import {cashBookPreview,cashReportHint} from "../static/erp/ledger.js";
+import {calculatorBookPreview,cashBookPreview,cashReportHint} from "../static/erp/ledger.js";
+{
+  const book={name:"본사 현금",balance:"500"};
+  assert.equal(calculatorBookPreview(book,"expense",700),"본사 현금 · 출금 · 장부 잔액 500원 → 확정 후 예상 -200원 · 이 전표만 반영");
+  assert.equal(calculatorBookPreview(book,"income",700),"본사 현금 · 입금 · 장부 잔액 500원 → 확정 후 예상 1,200원 · 이 전표만 반영");
+  for(const kind of ["receipt","payment","sale","purchase"])assert.equal(calculatorBookPreview(book,kind,700),"");
+  assert.equal(calculatorBookPreview(null,"income",500),"");
+  assert.equal(calculatorBookPreview(book,"income",undefined),"");
+  assert.equal(calculatorBookPreview({...book,balance:null},"expense",700),"");
+  console.log("PASS calculator previews a valid direct cash amount against its selected book only");
+}
 {
   const books=[{id:"1",name:"예금",feed:true}];
   assert.equal(cashReportHint(books,"1"),"");
