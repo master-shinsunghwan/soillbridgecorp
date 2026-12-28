@@ -2149,6 +2149,7 @@ export function returnCreditStep(e,name,fields){
 
 export function voucherSettlementStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
+  if(name==="reference"&&fields.memo?.readOnly&&fields.memo.value?.trim())name="memo";
   if(linkedPaymentFields(fields)&&fields.slipCategory&&!fields.slipCategory.disabled&&!fields.slipCategory.hidden){
     if(name==="memo")return "slipCategory";
     if(name==="slipCategory"&&fields.slipCategory.value)return "price";
@@ -2253,7 +2254,7 @@ export function quickSlipStep(e,name,fields,linked=false){
     return next&&afterRecoveryChoice(fields,next);
   }
   if(linked&&linkedPaymentFields(fields)){
-    if(name==="book"&&fields.memo&&!fields.memo.disabled&&!fields.memo.readOnly)return "memo";
+    if(name==="book")return quickMemoStep(fields,"price");
     if(name==="slipCategory"&&fields.slipCategory?.value&&!fields.slipCategory.disabled&&
       !fields.slipCategory.hidden&&fields.reference&&!fields.reference.disabled&&!fields.reference.readOnly)return "reference";
   }

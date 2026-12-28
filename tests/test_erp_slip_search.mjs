@@ -4594,9 +4594,17 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   for(const value of ["receipt","payment"]){
     const form={...cash,kind:{value},book:{value:"cash1"},slipCategory:{value:"memo"}};
     assert.equal(quickSlipStep(key,"book",form,true),"memo");
+    const pinned={...form,memo:{value:"고정 적요",readOnly:true}};
+    assert.equal(quickSlipStep(key,"book",pinned,true),"price");
+    assert.equal(quickSlipStep(key,"book",{...pinned,price:{disabled:true}},true),undefined);
+    assert.equal(quickSlipStep(key,"book",{...pinned,book:{value:""}},true),undefined);
     assert.equal(quickSlipStep(key,"slipCategory",form,true),"reference");
     assert.equal(quickSlipStep(key,"book",form),undefined);
     assert.equal(quickSlipStep(key,"book",{...form,book:{value:""}},true),undefined);
+    assert.equal(voucherSettlementStep(key,"reference",form),"memo");
+    assert.equal(voucherSettlementStep(key,"reference",pinned),"slipCategory");
+    assert.equal(voucherSettlementStep(key,"reference",{...pinned,slipCategory:null}),"price");
+    assert.equal(voucherSettlementStep(key,"reference",{memo:pinned.memo}),"review");
     assert.equal(voucherSettlementStep(key,"memo",form),"slipCategory");
     assert.equal(voucherSettlementStep(key,"slipCategory",form),"price");
     assert.equal(voucherSettlementStep(key,"memo",{...form,slipCategory:null}),"price");
