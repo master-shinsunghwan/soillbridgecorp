@@ -1378,6 +1378,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #slipPrivate .buttons{flex-wrap:wrap}
 [data-applied-private]{color:var(--green);overflow-wrap:anywhere}
 #returnLineBalance,#returnQuantityHint{word-break:keep-all;overflow-wrap:anywhere}
+#moneyFields :is([data-return-original],[data-pending-allocation],[data-return-tax-history],[data-return-tax-basis]):not([hidden]){display:block;margin:6px 0;font-size:13px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#moneyFields :is([data-recalculate-return-tax],[data-restore-return-tax]){margin:0 6px 6px 0;max-width:100%;white-space:normal}
 #finDetail [data-private-flag]{display:inline-block;max-width:100%;word-break:keep-all;color:#A6563C}
 @media print{[data-applied-private],[data-private-flag],[data-private-change],[data-posted-private],[data-line-private]{display:none!important}}
 #bookFavorites{width:min(560px,96vw)}

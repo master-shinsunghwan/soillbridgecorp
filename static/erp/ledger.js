@@ -690,6 +690,14 @@ export function manualReturnTax(original,used,qty,tax){
   return {quantity:Number(qty),tax:Number(tax)};
 }
 
+// A refresh can turn the last return into a partial one. Keep the valid
+// amount in place and offer the new basis only for a retained calculation.
+export function retainedReturnTax(original,used,quantity,entered,manual){
+  if(manual&&manual.quantity===Number(quantity)&&manual.tax===Number(entered))return null;
+  if(!manualReturnTax(original,used,quantity,entered))return null;
+  return returnLineTax(original,used,quantity);
+}
+
 export function returnTaxHistory(manual,quantity,entered,calculated){
   if(!manual||calculated===""||!/^\d{1,12}$/.test(entered))return "";
   if(manual.quantity===Number(quantity)&&manual.tax===Number(entered))
@@ -13729,17 +13737,39 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const taxBasis=document.createElement("small");
       taxBasis.className="priceNote";
       taxBasis.dataset.returnTaxBasis="";
-      f.tax.closest("label").after(taxBasis,history,restore);
+      history.id="returnTaxHistory";
+      const recalculate=document.createElement("button");
+      recalculate.type="button";
+      recalculate.dataset.recalculateReturnTax="";
+      recalculate.textContent="수량 기준 세액 적용";
+      f.tax.closest("label").after(taxBasis,history,recalculate,restore);
       let manualTax=null;
+      function revisedTax(){
+        if(returnWarning||excessReturnLimit(f.qty.value,f.qty.max))return null;
+        return retainedReturnTax(r,used,f.qty.value,f.tax.value,manualTax);
+      }
+      recalculate.onclick=()=>{
+        if(writing||recalculate.hidden)return;
+        const next=revisedTax();
+        if(next===null)return;
+        f.tax.value=next;
+        showTaxChange();
+        form.oninput();
+        focusSlipField(f.tax);
+      };
       function showTaxChange(){
         const calculated=returnLineTax(r,used,f.qty.value);
         const valid=calculated!==""&&!excessReturnLimit(f.qty.value,f.qty.max);
         taxBasis.textContent=valid&&!returnWarning?returnTaxBasis(r,used,f.qty.value,f.tax.value):"";
         taxBasis.hidden=!taxBasis.textContent;
         history.textContent=valid&&!returnWarning?returnTaxHistory(manualTax,f.qty.value,f.tax.value,calculated):"";
+        const next=revisedTax();
+        recalculate.hidden=next===null;
+        if(next!==null&&!history.textContent)
+          history.textContent="현재 입력 세액 "+money(f.tax.value)+"원 · 수량 기준 "+money(next)+"원";
         history.hidden=!history.textContent;
         restore.hidden=true;
-        if(history.hidden)return;
+        if(history.hidden||!manualTax)return;
         const same=manualTax.quantity===Number(f.qty.value);
         restore.hidden=!same||Number(f.tax.value)===manualTax.tax;
         restore.textContent="직접 입력한 세액 "+money(manualTax.tax)+"원 복원";
@@ -14896,7 +14926,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           tax.setAttribute("aria-describedby","gross");
         }else{
           tax.removeAttribute("aria-invalid");
-          tax.removeAttribute("aria-describedby");
+          if(!$("returnTaxHistory").hidden)tax.setAttribute("aria-describedby","returnTaxHistory");
+          else tax.removeAttribute("aria-describedby");
         }
         adjust.hidden=!issue;
         if(issue)adjust.textContent="수량 기준 세액 "+money(issue.suggested)+"원 적용";

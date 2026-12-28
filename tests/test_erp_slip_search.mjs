@@ -2952,6 +2952,18 @@ import {ledgerHistorySide} from "../static/erp/ledger.js";
   assert.equal(ledgerHistorySide({kind:"sale"}),undefined);
   console.log("PASS ledger item history uses the original trade side");
 }
+import {retainedReturnTax} from "../static/erp/ledger.js";
+{
+  const original={quantity:19,tax:2983},used={quantity:2,tax:314};
+  assert.equal(retainedReturnTax(original,used,"8","1255",null),1256);
+  assert.equal(retainedReturnTax(original,used,"8","1257",{quantity:1,tax:140}),1256);
+  assert.equal(retainedReturnTax({quantity:5,tax:1},null,"1","1",null),0);
+  const current={quantity:8,tax:1255};
+  assert.equal(retainedReturnTax(original,used,"8","1255",current),null);
+  for(const [qty,tax] of [["8","1256"],["17","2668"],["18","1"],["8","2670"],["","0"],["8","1e3"],["8",""]])
+    assert.equal(retainedReturnTax(original,used,qty,tax,null),null);
+  console.log("PASS return refresh offers a new partial VAT without replacing deliberate overrides or required corrections");
+}
 import {manualReturnTax,returnTaxHistory} from "../static/erp/ledger.js";
 {
   const manual={quantity:1,tax:97};
