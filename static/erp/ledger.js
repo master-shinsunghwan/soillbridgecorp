@@ -10885,24 +10885,48 @@ export function referenceDirection(previous,kind,value,automatic){
   return {basis,warning};
 }
 
-function bindAutomaticReference(form,actor,continued,entries,reviewSide){
-  const option=form.querySelector("[data-auto-reference]");
-  if(!option)return;
-  const input=form.elements.reference,key="erp.autoReference."+actor;
-  const hint=document.createElement("small");
-  hint.id="manualReferenceHint";
-  hint.dataset.referenceHint="";
-  hint.className="baljuWarning";
-  hint.setAttribute("role","status");
-  hint.textContent="전표번호를 입력하거나 자동 부여를 선택하세요.";
-  input.closest("label").after(hint);
+// The ledger index excludes discarded drafts, but a reversal still owns its number.
+export function usedReferences(entries){
+  const used=new Set();
+  for(const row of entries){
+    if(row.state!=="discarded"&&row.reference)used.add(row.reference.toLowerCase());
+  }
+  return used;
+}
+
+function bindReferenceCheck(input,entries,automatic=false){
   const conflict=document.createElement("small");
   conflict.id="manualReferenceConflict";
   conflict.dataset.referenceConflict="";
   conflict.className="baljuWarning";
   conflict.setAttribute("role","status");
   conflict.hidden=true;
-  hint.after(conflict);
+  input.closest("label").after(conflict);
+  input.setAttribute("aria-describedby",[input.getAttribute("aria-describedby"),conflict.id].filter(Boolean).join(" "));
+  let used=usedReferences(entries);
+  return (count=1,fresh)=>{
+    if(fresh)used=usedReferences(fresh);
+    const duplicate=referenceConflict(used,input.value,count);
+    const guidance=automatic?"다른 번호를 입력하거나 번호를 비우고 자동 부여를 선택하세요.":"다른 전표번호를 입력하세요.";
+    const message=duplicate?"이미 사용 중인 전표번호입니다. "+duplicate+" · "+guidance:"";
+    conflict.hidden=!duplicate;
+    if(conflict.textContent!==message)conflict.textContent=message;
+  };
+}
+
+function bindDraftReference(form,actor,continued,entries,reviewSide){
+  const option=form.querySelector("[data-auto-reference]");
+  const input=form.elements.reference,key="erp.autoReference."+actor;
+  const review=bindReferenceCheck(input,entries,!!option);
+  if(!option)return review;
+  const hint=document.createElement("small");
+  hint.id="manualReferenceHint";
+  hint.dataset.referenceHint="";
+  hint.className="baljuWarning";
+  hint.setAttribute("role","status");
+  hint.textContent="전표번호를 입력하거나 자동 부여를 선택하세요.";
+  const conflict=form.querySelector("[data-reference-conflict]");
+  conflict.before(hint);
   input.setAttribute("aria-describedby",hint.id+" "+conflict.id);
   let direction,basis;
   if(reviewSide){
@@ -10914,10 +10938,6 @@ function bindAutomaticReference(form,actor,continued,entries,reviewSide){
     direction.hidden=true;
     conflict.after(direction);
     input.setAttribute("aria-describedby",hint.id+" "+conflict.id+" "+direction.id);
-  }
-  const used=new Set();
-  for(const row of entries){
-    if(row.state!=="discarded"&&row.reference)used.add(row.reference.toLowerCase());
   }
   input.addEventListener("invalid",()=>{
     hint.hidden=option.checked||!!input.value.trim();
@@ -10937,11 +10957,8 @@ function bindAutomaticReference(form,actor,continued,entries,reviewSide){
     update();
     try{localStorage.setItem(key,option.checked?"1":"0");}catch{}
   };
-  return count=>{
-    const duplicate=referenceConflict(used,input.value,count);
-    const message=duplicate?"이미 사용 중인 전표번호입니다. "+duplicate+" · 다른 번호를 입력하거나 번호를 비우고 자동 부여를 선택하세요.":"";
-    conflict.hidden=!duplicate;
-    if(conflict.textContent!==message)conflict.textContent=message;
+  return (count,fresh)=>{
+    review(count,fresh);
     if(direction){
       const result=referenceDirection(basis,form.elements.kind.value,input.value,option.checked);
       basis=result.basis;
@@ -12819,7 +12836,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       };
     }
     const dateHint=form.querySelector("[data-cash-date]");
+    const reviewReference=bindReferenceCheck(f.reference,db.finance.entries);
     form.oninput=e=>{
+      reviewReference();
       if(check.hasAttribute("data-stale"))return;
       if(e?.target===choice)status.hidden=true;
       if(refund){
@@ -13223,6 +13242,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true,false,true);
     bindLinkedDescription(payload.kind);
+    // The server numbers only the rows with a remaining balance, in allocation order.
+    const reviewReference=bindReferenceCheck(form.elements.reference,db.finance.entries);
     const updatePayment=plan?bindPaymentFields(false,r.party_id):null;
     // Schedules and the mix of posted payments and returns can change without changing totals.
     let schedules=voucherSchedules(voucher.lines,plans).texts;
@@ -13282,6 +13303,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       showSlipBalance(balanceHint,balanceDb?book.value:"",true,book,preview,balanceDb||db);
     };
     form.oninput=()=>{
+      reviewReference(payload.parts.length);
       updatePayment?.();
       const book=form.elements.book;
       updateCashDate(dateHint,dateLimit.min,r.party_id,dateLimit.label);
@@ -13330,6 +13352,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(count)changes+=" · 확정 내역 변경 "+count+"건";
             dateLimit=voucherSettlementDate(voucher.lines,fresh.finance.entries);
             refreshSettlementParty(r.party_id,fresh.finance);
+            reviewReference(payload.parts.length,fresh.finance.entries);
             balanceDb=cashBalanceSnapshot(db,fresh.finance.books);
             cashPickerSources.set(form.elements.book,balanceDb);
             schedules=updated.texts;
@@ -14229,6 +14252,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(!reason){
               refreshSourceNotes(latest.finance.entries.find(entry=>entry.id===r.id),notesOpen);
               refreshSettlementParty(r.party_id,latest.finance);
+              reviewReference(1,latest.finance.entries);
               balanceDb=cashBalanceSnapshot(db,latest.finance.books);
               previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
             }
@@ -14626,6 +14650,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               (itemHistory||balanceField.parentElement).after(hint);
             }
             returnHistoryData=fresh;
+            reviewReference(1,rows);
             if(itemHistory)itemHistory.disabled=!fresh.parties.some(p=>p.id===r.party_id)||
               !fresh.finance.products.some(p=>p.id===r.sku_id);
             // A concurrent draft can make the previous partial quantity the final return.
@@ -14810,7 +14835,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"),manual&&op==="add");
     if(op==="settle"||op==="credit"&&!direct)bindLinkedDescription(initial);
     const reviewSide=direct&&!quickDay&&op==="add"&&choices.length>1;
-    const reviewReference=direct?bindAutomaticReference(form,db.actor,continuedAuto,entries.values(),reviewSide):null;
+    const reviewReference=draft?bindDraftReference(form,db.actor,continuedAuto,entries.values(),reviewSide):null;
     const digits=form.querySelector("[data-date-digits]");
     if(digits){
       const f=form.elements;

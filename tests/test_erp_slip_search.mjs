@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails} from "../static/erp/desktop.js";
 import {dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
-import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+import {partyPrivateSummary,statementCopySource,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
   const row={party_id:"A",side:"sale",active:true};
   const finance={privateBooks:[{party_id:"A",side:"purchase",enabled:false}],
@@ -30,7 +30,16 @@ import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConfl
   console.log("PASS a manually typed voucher number retains its side until changed or cleared");
 }
 {
-  const used=new Set(["cash-1","batch-02","long-10"]);
+  const used=usedReferences([
+    {reference:"Cash-1",state:"posted",reversal_id:"undo"},
+    {reference:"Batch-02",state:"draft"},
+    {reference:"Long-10",state:"posted"},
+    {reference:"Batch",state:"discarded"},
+    {reference:"Cash-10",state:"discarded"}
+  ]);
+  assert.equal(referenceConflict(used," batch ",1),"");
+  assert.equal(referenceConflict(used," bAtCh ",2),"bAtCh-02");
+  assert.equal(referenceConflict(used," cash-1 ",1),"cash-1");
   assert.equal(referenceConflict(used,"  CASH-1 ",1),"CASH-1");
   assert.equal(referenceConflict(used," ",10),"");
   assert.equal(referenceConflict(used,"Batch",1),"");
