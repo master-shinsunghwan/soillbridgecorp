@@ -4999,6 +4999,27 @@ import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/deskto
   assert.equal(gradeReference(db,scope).price,0);
   console.log("PASS sales ledger grade reference, exact SKU and grade, missing rates and permissions");
 }
+{
+  const scope={kind:"sale",party_id:"s",sku_id:"a"};
+  const db={permissions:["erp_view"],parties:[{id:"s",trade_side:"sale"},{id:"b",trade_side:"purchase"}],
+    stock:[],finance:{partyGrades:{s:3},products:[{id:"a",code:"A",name:"품목",unit:"개"}]},
+    itemProfiles:[{code:"A",grades:[{price:9990,qty:2},null,{price:null,qty:null}]}]};
+  const labels=(id="s")=>voucherProducts(db,"sale",id)[0][3].labels;
+  assert.deepEqual(labels(),["3등급 매출단가 미등록"]);
+  assert.deepEqual(manualItemReference(db,scope),{label:"3등급",warning:"단가 미등록"});
+  assert.equal(batchItemReference(db,scope),null);
+  db.itemProfiles[0].grades[2].price=0;
+  assert.deepEqual(labels(),["3등급 매출단가 0원"]);
+  assert.equal(batchItemReference(db,scope),null);
+  assert.deepEqual(labels("b"),[]);
+  db.finance.partyGrades.s=9;
+  assert.deepEqual(labels(),[]);
+  delete db.finance.partyGrades.s;
+  assert.ok(labels().includes("1등급 매출단가 9,990원"));
+  db.permissions=[];
+  assert.deepEqual(labels(),[]);
+  console.log("PASS missing grade rates keep the assigned grade and never borrow a different rate");
+}
 import {bookPickerMatcher,itemPickerMatcher} from "../static/erp/desktop.js";
 {
   for(const mode of ["prefix","contains"]){

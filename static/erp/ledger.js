@@ -2892,6 +2892,14 @@ function gradeLabel(finance,grade){
   return grade+"등급"+(label?" · "+label:"");
 }
 
+// The ledger assigns grade 1 by default. A blank item rate does not
+// authorize looking up the price of a different grade.
+function customerGrade(db,party){
+  if(!party||!db.parties.some(p=>p.id===party&&p.trade_side==="sale"))return null;
+  const grade=db.finance.partyGrades?.[party]??1;
+  return Number.isInteger(grade)&&grade>=1&&grade<=8?grade:null;
+}
+
 // Restrict only the manual picker, never the voucher, price lookup or order mapping.
 export function tradedProductScope(finance,side,party){
   if(!party||!trades.includes(side))return null;
@@ -2920,9 +2928,8 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
     if(!stock.has(s.code))stock.set(s.code,[]);
     stock.get(s.code).push(s);
   }
-  const assigned=db.parties.some(p=>p.id===partyId&&p.trade_side==="sale")?
-    db.finance.partyGrades?.[partyId]:null;
-  const grade=Number.isInteger(assigned)&&assigned>=1&&assigned<=8?assigned:1;
+  const grade=visible&&kind==="sale"&&Array.isArray(db.itemProfiles)?customerGrade(db,partyId):null;
+  const gradeName=grade&&gradeLabel(db.finance,grade);
   const products=selectedId?db.finance.products.filter(p=>p.id===selectedId):db.finance.products;
   return products.map(product=>{
     const {id,code,name,unit}=product;
@@ -2935,10 +2942,10 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
     if(p?.alias)labels.push("별칭 "+p.alias);
     if(p?.brand)labels.push("브랜드 "+p.brand);
     if(p?.quantity!=null)labels.push("표준수량 "+money(p.quantity)+unit);
-    const rank=kind==="sale"?p?.grades?.[grade-1]:null;
-    if(rank?.qty!=null)labels.push(gradeLabel(db.finance,grade)+" 수량 "+money(rank.qty)+unit);
-    const price=kind==="purchase"?p?.purchase_price:rank?.price;
-    if(price!=null)labels.push((kind==="purchase"?"매입단가":gradeLabel(db.finance,grade)+" 매출단가")+" "+money(price)+"원");
+    const rank=grade?p?.grades?.[grade-1]:null;
+    if(rank?.qty!=null)labels.push(gradeName+" 수량 "+money(rank.qty)+unit);
+    if(grade)labels.push(gradeName+" 매출단가 "+(rank?.price==null?"미등록":money(rank.price)+"원"));
+    if(kind==="purchase"&&p?.purchase_price!=null)labels.push("매입단가 "+money(p.purchase_price)+"원");
     const inventory=locations?.map(s=>{
       const balance=holds?.get(s.id);
       const exclusions=[["창고 전체 홀딩",s.held],["출고예약",s.reserved],["검수 대기",s.blocked],["안전재고",s.safety]]
@@ -2955,11 +2962,10 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
 }
 
 export function gradeReference(db,{party_id,sku_id,kind},allowQuantityOnly=false){
-  if(kind!=="sale"||!sku_id||!party_id||!db.itemProfiles||
-      !db.parties.some(p=>p.id===party_id&&p.trade_side==="sale"))return null;
-  const grade=db.finance.partyGrades?.[party_id]??1;
+  if(kind!=="sale"||!sku_id||!db.itemProfiles)return null;
+  const grade=customerGrade(db,party_id);
   const item=db.finance.products.find(p=>p.id===sku_id);
-  if(!item||!Number.isInteger(grade)||grade<1||grade>8)return null;
+  if(!item||!grade)return null;
   const row=db.itemProfiles.find(p=>p.code===item.code)?.grades?.[grade-1];
   if(!row||row.price==null&&(!allowQuantityOnly||row.qty==null))return null;
   return {label:gradeLabel(db.finance,grade),price:row.price,qty:row.qty,unit:item.unit};
@@ -3401,7 +3407,8 @@ export function manualItemReference(db,{party_id,sku_id,kind}){
   const product=db.finance.products.find(p=>p.id===sku_id);
   if(!product)return null;
   const ref=privateItemDefaults(db,party_id,kind,product);
-  const label=ref?.label||(kind==="purchase"?"품목대장 매입":"매출 등급");
+  const grade=!ref&&kind==="sale"?customerGrade(db,party_id):null;
+  const label=ref?.label||(kind==="purchase"?"품목대장 매입":grade?gradeLabel(db.finance,grade):"매출 등급");
   if(ref?.price==null)return {label,warning:"단가 미등록"};
   if(ref.price===0)return {label,warning:"등록 단가 0원"};
   if(!Number.isSafeInteger(ref.price)||ref.price<1||ref.price>999999999999)return {label,warning:"단가 확인 필요"};
@@ -3901,7 +3908,9 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       if(!current&&product){
         const hint=db.permissions.includes("erp_view")?
           (basis?.price===0?"등록 단가 0원":basis?.price==null?"단가 미등록":""):"단가 직접 입력";
-        tip.textContent=(basis?basis.label+" 기준 · ":"")+"단위 "+product.unit+" · "+
+        const grade=!basis&&side==="sale"&&db.permissions.includes("erp_view")?customerGrade(db,party):null;
+        const label=basis?.label||(grade?gradeLabel(db.finance,grade):"");
+        tip.textContent=(label?label+" 기준 · ":"")+"단위 "+product.unit+" · "+
           (hint?hint+" · 세액 별도 단가를 1원 이상 입력하세요.":"수량과 세액 별도 단가를 확인하세요.");
       }
       error.textContent="";
