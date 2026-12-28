@@ -1,6 +1,23 @@
-import {comparePlans,planWriter} from "../static/erp/receivables.js";
+import {comparePlans,planWriter,plannedDateIssue} from "../static/erp/receivables.js";
 import assert from "node:assert/strict";
 import {dueBand,filterSchedule,grouped,schedule,summarize,planAmountReview} from "../static/erp/receivables.js";
+{
+  const data={request:"midnight",planned:"2026-12-28",amount:150,note:"수금"};
+  const field={value:data.planned,validity:{}},tomorrow="2026-12-29";
+  let calls=0;
+  const write=planWriter(async()=>++calls===1?null:{duplicate:true});
+  assert.match(plannedDateIssue(field,write.minimumDate(tomorrow)),/2026-12-29부터/);
+  await assert.rejects(write(data),/저장 결과/);
+  assert.equal(plannedDateIssue(field,write.minimumDate(tomorrow)),"");
+  assert.equal(write.minimumDate("2026-12-27"),"2026-12-27");
+  await assert.rejects(write({...data,planned:tomorrow}),/원래대로/);
+  assert.match(await write({...data}),/이미 처리/);
+  assert.equal(calls,2);
+  const rejected=planWriter(async()=>{throw new Error("저장 거절");});
+  await assert.rejects(rejected(data),/저장 거절/);
+  assert.equal(rejected.minimumDate(tomorrow),tomorrow);
+  console.log("PASS business date rolls over except for exact retries of unacknowledged plans");
+}
 {
   const data={request:"one",amount:1200,note:"약속"};
   for(const result of [null,{},new SyntaxError(),new TypeError()]){

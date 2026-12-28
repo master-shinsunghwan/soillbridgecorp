@@ -9,6 +9,16 @@ const days=(a,b)=>(Date.parse(a)-Date.parse(b))/86400000;
 const side=r=>r.kind==="sale"?"미수":"미지급";
 const dateLabel=d=>d||"미설정";
 
+export const kstDate = () => new Date(Date.now()+32400000).toISOString().slice(0,10);
+
+export function plannedDateIssue(date,today){
+  if(date.validity.badInput)return "예정일자의 연도와 월, 일을 확인하세요.";
+  if(!date.value)return "예정일자를 입력하세요.";
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date.value))return "예정일자의 연도는 네 자리로 입력하세요.";
+  if(date.value<today)return "예정일자는 "+today+"부터 입력할 수 있습니다.";
+  return "";
+}
+
 export function dueBand(gap){
   if(gap===null)return "unset";
   if(gap<0)return gap>=-30?"late1":gap>=-60?"late2":gap>=-90?"late3":"late4";
@@ -179,7 +189,7 @@ export function planEnter(e,fields,apply,review){
 // One request per editor. A lost reply may follow a committed schedule.
 export function planWriter(api){
   let pending;
-  return async data=>{
+  const write=async data=>{
     if(pending&&JSON.stringify(pending)!==JSON.stringify(data))
       throw new Error("저장 결과를 확인하지 못한 일정입니다. 입력을 원래대로 되돌리거나 닫고 새로고침하세요.");
     try{
@@ -192,11 +202,15 @@ export function planWriter(api){
     pending=data;
     throw new Error("일정 저장 결과를 확인하지 못했습니다. 연결이 복구되면 같은 내용으로 다시 시도하거나 닫고 새로고침하세요.");
   };
+  // An unchanged retry can confirm yesterday's successful write after midnight.
+  // The exact payload check above still applies before any network request.
+  write.minimumDate=(today=kstDate())=>pending?.planned&&pending.planned<today?pending.planned:today;
+  return write;
 }
 
 export function planEditor(db,entry,api,after){
   const dialog=$("planDialog"),form=$("planForm"),f=form.elements,save=$("planSave"),close=$("planClose");
-  const error=$("planError"),history=$("planHistory"),today=db.asOf.slice(0,10);
+  const error=$("planError"),history=$("planHistory"),today=kstDate();
   const r=schedule(db).find(t=>t.id===entry.id);
   const plan=db.finance.plans?.find(p=>p.entry_id===entry.id);
   const active=Boolean(plan?.amount);
@@ -229,33 +243,39 @@ export function planEditor(db,entry,api,after){
   f.mode.options[0].disabled=!r||r.free<=0n;
   f.mode.options[1].disabled=!active;
   f.mode.value=r&&r.free>0n?"set":"remove";
-  f.planned.min=today;
+  // Check date, then amount, then note on both Enter and button submission.
+  form.setAttribute("novalidate","");
+  f.planned.max="9999-12-31";
+  f.planned.setAttribute("aria-describedby","planPreview");
   f.planned.value=active&&plan.planned_on>=today?plan.planned_on:r?.due>=today?r.due:today;
   f.amount.value=r&&r.free>0n?String(active&&BigInt(plan.amount)<=r.free?plan.amount:r.free):"";
   bindPlanInput(f.amount);
   const preview=$("planPreview"),full=$("planFull");
   function review(){
     const removing=f.mode.value==="remove";
+    const floor=submit.minimumDate();
+    if(f.planned.min!==floor)f.planned.min=floor;
+    const dateIssue=removing?"":plannedDateIssue(f.planned,floor);
+    f.planned.setAttribute("aria-invalid",String(!!dateIssue));
     const check=removing?{amount:0}:planAmountReview(f.amount.value,r?.free??0n);
     markPlanInput(f.amount);
     preview.replaceChildren();
     if(active)preview.append("현재 일정 "+plan.planned_on+" · ",planMoney(plan.amount)," / ");
     if(removing)preview.append("저장하면 일정만 해제됩니다.");
-    else if(check.error)preview.append(check.error);
+    else if(dateIssue||check.error)preview.append(dateIssue||check.error);
     else appendPlanPreview(preview,check,"배정 가능 전액");
     f.amount.setAttribute("aria-invalid",String(!!check.error));
     full.hidden=!writable||removing||check.left===0;
-    return check;
+    return {...check,dateIssue};
   }
-  f.amount.oninput=review;
+  f.planned.oninput=f.amount.oninput=review;
   const missingNote="확인 내용 또는 해제 사유가 필요합니다.";
   f.note.oninput=()=>{if(error.textContent===missingNote)error.textContent="";};
   dialog.onkeydown=e=>planEnter(e,f,save,()=>{
     const check=review();
-    const dateIssue=!f.planned.disabled&&!f.planned.reportValidity();
-    if(!dateIssue&&!check.error&&e.target===f.note&&!f.note.value.trim()&&!save.disabled)
+    if(!check.dateIssue&&!check.error&&e.target===f.note&&!f.note.value.trim()&&!save.disabled)
       error.textContent=missingNote;
-    return {...check,dateIssue};
+    return check;
   });
   full.onclick=()=>{
     if(!writable||busy||f.mode.value!=="set"||r.free<=0n)return;
@@ -280,16 +300,18 @@ export function planEditor(db,entry,api,after){
     $("planInfo").textContent=$("planTitle").textContent=error.textContent="";
     preview.textContent="";
     f.amount.onfocus=f.amount.onblur=null;
-    dialog.onkeydown=form.onsubmit=f.mode.onchange=f.amount.oninput=f.note.oninput=full.onclick=null;
+    dialog.onkeydown=form.onsubmit=f.mode.onchange=f.planned.oninput=f.amount.oninput=f.note.oninput=full.onclick=null;
     if(refreshOnClose)after("최신 일정과 잔액을 확인하세요.");
   };
   form.onsubmit=async event=>{
     event.preventDefault();
     if(busy||!writable||save.disabled)return;
     const remove=f.mode.value==="remove";
-    const {amount,error:invalid}=review();
+    const {amount,error:invalid,dateIssue}=review();
+    if(dateIssue){f.planned.focus();return;}
     if(invalid){f.amount.focus();return;}
     if(!f.note.value.trim()){error.textContent=missingNote;f.note.focus();return;}
+    if(!f.note.reportValidity())return;
     request??=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
     const data={op:"collection_plan",actor:db.actor,request,entry:entry.id,revision:plan?.revision||0,
       remaining:r.remaining,pending:Number(r.draft),amount,

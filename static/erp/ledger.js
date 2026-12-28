@@ -12,7 +12,7 @@ import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
 import {bankUI,openTrades} from "./bank.js";
-import {needsReview,outstanding,planEditor,planAmountReview,planEnter,bindPlanInput,markPlanInput,planMoney,appendPlanPreview} from "./receivables.js";
+import {kstDate,plannedDateIssue,needsReview,outstanding,planEditor,planAmountReview,planEnter,bindPlanInput,markPlanInput,planMoney,appendPlanPreview} from "./receivables.js";
 import {paymentTerms,reminders} from "./collections.js";
 
 const kinds = {
@@ -349,7 +349,6 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;")
   .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const money = n => BigInt(n ?? 0).toLocaleString("ko-KR");
-const kstDate = () => new Date(Date.now()+32400000).toISOString().slice(0,10);
 
 // A stock report is not a source voucher. Only explicit filters can seed a new manual entry.
 export function movementTradeDefaults(db,view){
@@ -8296,13 +8295,7 @@ export function dueDraftIssue(rows,date){
   return dueEntryIssue(rows,date)?.message||"";
 }
 
-export function plannedDateIssue(date,today){
-  if(date.validity.badInput)return "예정일자의 연도와 월, 일을 확인하세요.";
-  if(!date.value)return "예정일자를 입력하세요.";
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(date.value))return "예정일자의 연도는 네 자리로 입력하세요.";
-  if(date.value<today)return "예정일자는 "+today+"부터 입력할 수 있습니다.";
-  return "";
-}
+export {plannedDateIssue};
 
 export function dueAmountReview(value,total,multiple=false){
   const check=planAmountReview(value,total,"전표 합계");
