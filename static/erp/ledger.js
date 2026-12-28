@@ -10900,6 +10900,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   });
   // F12, typed searches and favorites share the balance snapshot of this field.
   const cashPickerSources=new WeakMap();
+  function isSettlementEntry(){
+    return payload?.op==="voucher_settlement"||
+      payload?.op==="draft"&&payload.target&&form.elements.book&&!payload.quickEntry;
+  }
   function bindBookLookup(field,prompt=false,typed=false){
     if(!field||field.disabled)return;
     const cash=field.name==="book"||field.name==="planBook";
@@ -10908,7 +10912,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     button.type="button";
     button.textContent="찾기";
     button.title=(cash?"입출금 장부":"거래처")+" 찾기 (F12) · 즐겨찾기 (Ctrl+Z)";
-    if(protectEntry&&field.name==="book")button.title+=" · 장부 선택 전 F2 또는 F5";
+    if(field.name==="book"&&(protectEntry||isSettlementEntry()))button.title+=" · 장부 선택 전 F2 또는 F5";
     if(prompt)button.title+=" · 미선택 시 Enter 또는 첫 Tab으로 검색";
     if(typed)field.title=(cash?"장부번호":"거래처 코드")+" 입력으로 찾기 · F12로 전체 검색";
     if(protectEntry&&field.name==="party"&&!payload?.quickEntry&&form.elements.costType)
@@ -15785,8 +15789,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return;
       }
     }
-    const settlement=payload?.op==="voucher_settlement"||
-      payload?.op==="draft"&&payload.target&&form.elements.book&&!payload.quickEntry;
+    const settlement=isSettlementEntry();
     const credit=payload?.op==="draft"&&payload.creditSource;
     if(dialog.open&&e.key==="Enter"&&(credit||settlement||payload?.op==="draft"&&(payload.quickEntry||protectEntry))){
       if(e.repeat){e.preventDefault();return;}
@@ -15880,7 +15883,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const canAppend=!!(batch&&form.elements.sku.value&&!$("bulkManualItems").hidden);
     const recent=e.key==="F8"&&e.shiftKey&&form.querySelector("#priceInfo:not([hidden]) #lookupRecentPrice");
     const blankItem=batch&&!form.elements.sku.disabled&&!form.elements.sku.value;
-    const action=slipShortcut(e,protectEntry||pickerClose,book&&!book.disabled&&!book.value,canAppend,!!recent,!!blankItem);
+    const settlementLookup=settlement&&(e.key==="F2"||e.key==="F5");
+    const action=slipShortcut(e,protectEntry||pickerClose||settlementLookup,book&&!book.disabled&&!book.value,canAppend,!!recent,!!blankItem);
     if(!action||!dialog.open||action==="calendar"&&!e.target.showPicker)return;
     if(action==="reorderManualLines"){
       if(!batch||$("sortManualItems").hidden)return;
