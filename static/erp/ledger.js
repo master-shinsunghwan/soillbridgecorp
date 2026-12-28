@@ -8487,7 +8487,12 @@ export function sortManualOrder(rows,key,desc=false){
   });
 }
 
-function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stocks,apply){
+function manualSplitSummary(rows,catalog,stocks){
+  return manualWarehouseSplits(rows,catalog,stocks)
+    .map(text=>`<p data-warehouse-split>${esc(text)}</p>`).join("");
+}
+
+function showManualOrder(initial,current,caption,slipNote,single,valid,kind,catalog,stocks,apply){
   const modal=document.createElement("dialog");
   modal.id="manualSort";
   modal.setAttribute("aria-labelledby","manualSortTitle");
@@ -8519,6 +8524,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stoc
       ${reviews?" · 세액 재확인 "+reviews+"건":""}
       <span data-order-duplicate aria-live="polite" hidden></span>
     </p>
+    <div data-order-splits></div>
     <p>↑↓ 선택 · Ctrl+↑↓ 순서 이동 · 확인한 순서대로 ${single?"품목":"전표"} 번호가 붙습니다.</p>
     <div class="buttons"><button type="button" data-up>위로</button><button type="button" data-down>아래로</button>
       <button type="button" data-close>취소</button><button type="button" data-apply class="primary">확인</button></div>`;
@@ -8529,7 +8535,12 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,stoc
   const displayNumber=n=>n==null?"—":money(n);
   function display(focus=true){
     // Row numbers refer to this preview, not the underlying draft until applied.
-    const issue=voucherConflict(order.map(r=>r.line),false,kind,stocks);
+    const complete=completed.length===order.length;
+    const issue=voucherConflict(order.map(r=>r.line),single&&complete,kind,stocks);
+    const splits=get("[data-order-splits]");
+    splits.innerHTML=issue||!complete?"":manualSplitSummary(order.map(({line})=>({
+      sku_id:line.sku,quantity:line.qty,manual_stock_id:line.manualStock
+    })),catalog,stocks);
     const paired=new Map();
     for(const group of issue?.groups||[]){
       for(const i of group)paired.set(i,i===group[0]?group[1]:group[0]);
@@ -8733,7 +8744,7 @@ function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromReturn
   slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn,voucherParty,side},product);
 }
 
-function previewManualLines(items,heading,caption,conflict,date,catalog,kind,edit){
+function previewManualLines(items,heading,caption,conflict,date,catalog,kind,stocks,edit){
   const modal=document.createElement("dialog");
   modal.id="manualPreview";
   modal.className="ledgerPicker";
@@ -8766,6 +8777,7 @@ function previewManualLines(items,heading,caption,conflict,date,catalog,kind,edi
     <div class="pickerList">${rows}</div>
     <p>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · 공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong></p>
     ${quantities?`<p data-preview-quantity>입력 완료 기준 · ${esc(quantities)}</p>`:""}
+    ${conflict||complete!==items.length?"":manualSplitSummary(completed,catalog,stocks)}
     ${conflict?"<p>"+esc(conflict.message)+"</p>":""}
     <div class="buttons"><span>↑ ↓ 품목 이동 · Enter로 선택한 품목 수정</span><button type="button" data-close>닫기</button></div>`;
   const buttons=Array.from(modal.querySelectorAll("[data-edit]"));
@@ -9247,7 +9259,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     }
     const heading=f.kind.value==="sale"?"매출 거래명세 미리보기":"매입 내역 미리보기";
     const caption=[f.date.value,f.party.selectedOptions[0]?.text,f.reference.value,single.checked?"한 전표":"품목별 분리"].filter(Boolean).join(" · ");
-    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),f.date,catalog,f.kind.value,index=>{
+    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),f.date,catalog,f.kind.value,stockById,index=>{
       if(!preview.isConnected||save.disabled)return;
       const row=lines[index];
       const issue=manualLineIssue(row);
@@ -9280,7 +9292,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     // F5 and arrows move list focus without changing the line being edited.
     const focusedOrderLine=list.querySelector(".manualLine:focus-within button[data-line]");
     const selected=focusedOrderLine?Number(focusedOrderLine.dataset.line):current;
-    showManualOrder(items,selected,caption,f.slipNote?.value.trim(),single.checked,valid,f.kind.value,stockById,order=>{
+    showManualOrder(items,selected,caption,f.slipNote?.value.trim(),single.checked,valid,f.kind.value,catalog,stockById,order=>{
       if(!form.isConnected||!sort.isConnected||save.disabled)return;
       const active=lines[current];
       lines.splice(0,lines.length,...order);
