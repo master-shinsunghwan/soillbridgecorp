@@ -200,7 +200,31 @@ import {shipmentDateWarning,shipmentSourceWarning} from "../static/erp/ledger.js
   assert.equal(check([{...closed,party:"T"}]),"");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
 }
-import {saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals} from "../static/erp/ledger.js";
+import {saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+{
+  const order={quantity:9,shipped:6,returned:1,remaining:3};
+  const pan={order,sku:{unit:"개"},composition:{lots:3,per:3,open:1,back:1}};
+  assert.equal(saleReturnableUnits(pan),5);
+  assert.equal(saleReturnableText(pan),"품목 반품 가능 5개 · 1세트 반품 시 2개 남음");
+  const lid={order:{quantity:3,shipped:2,returned:0,remaining:1},sku:{unit:"개"},
+    composition:{lots:3,per:1,open:1,back:1}};
+  assert.equal(saleReturnableText(lid),"품목 반품 가능 2개 · 1세트 반품 시 1개 남음");
+  const loose={...pan,order:{...order,returned:4},composition:{...pan.composition,back:0}};
+  assert.equal(saleReturnableText(loose),"품목 반품 가능 2개 · 세트 반품 불가");
+  assert.equal(saleReturnableText({...loose,order:{...order,returned:6}}),"품목 반품 가능 0개");
+  const ordinary={order:{quantity:1010,shipped:1010,returned:10,remaining:0},sku:{unit:"박스"}};
+  assert.equal(saleReturnableText(ordinary),"반품 가능 1,000박스");
+  assert.equal(saleReturnableUnits({...pan,composition:null}),null);
+  for(const change of [{returned:7},{remaining:4},{quantity:0},{returned:-1},{shipped:2.5},{shipped:null}]){
+    assert.equal(saleReturnableUnits({...ordinary,order:{...order,...change}}),null);
+  }
+  const list=[loose,{...pan,composition:null},ordinary,lid,pan];
+  for(const key of ["returnable","-returnable"]){
+    const sorted=[...list].sort(saleLookupOrder(key).compare).map(saleReturnableUnits);
+    assert.deepEqual(sorted,key==="returnable"?[2,2,5,1000,null]:[1000,5,2,2,null]);
+  }
+  console.log("PASS sale lookup separates item and whole kit returns and excludes unverified quantities");
+}
 {
   const dates=created_at=>saleLookupDates({order:{created_at},events:[]});
   assert.equal(dates("2026-12-31T14:59:59Z")[0],"수주일2026-12-31");

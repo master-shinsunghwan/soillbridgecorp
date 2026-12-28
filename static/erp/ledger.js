@@ -4,7 +4,7 @@ export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
-import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
+import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderReturnLimit,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
@@ -7290,6 +7290,27 @@ function saleOrderDay(order){
   return stamp===null?"":historyTime(stamp).slice(0,10);
 }
 
+// The shipment balance is independent of both warehouse availability and
+// the quantity of earlier recoveries still awaiting a ledger entry.
+export function saleReturnableUnits({order,composition}){
+  const {quantity,shipped,returned,remaining}=order;
+  if(composition===null||![quantity,shipped,returned,remaining].every(n=>Number.isSafeInteger(n)&&n>=0)||
+    quantity===0||shipped+remaining>quantity||returned>shipped)return null;
+  return orderReturnLimit(order);
+}
+
+export function saleReturnableText(row){
+  const units=saleReturnableUnits(row);
+  if(units===null)return "반품 가능 수량 확인 필요";
+  const {composition,sku}=row;
+  const text=(composition?"품목 ":"")+"반품 가능 "+money(units)+sku.unit;
+  if(!composition||!units)return text;
+  const {back,per}=composition;
+  if(!back)return text+" · 세트 반품 불가";
+  const loose=units-back*per;
+  return loose?text+" · "+money(back)+"세트 반품 시 "+money(loose)+sku.unit+" 남음":text;
+}
+
 const saleLookupFields=[
   ["day",r=>saleTimestamp(r.order.created_at),"수주일"],
   ["due",r=>r.order.ship_by||null,"요망일"],
@@ -7300,7 +7321,8 @@ const saleLookupFields=[
   ["shipped",r=>r.order.shipped,"출고 수량"],
   ["remaining",r=>r.order.remaining,"미출고 잔량"],
   ["cancelled",r=>r.order.quantity-r.order.shipped-r.order.remaining,"취소 수량"],
-  ["returned",r=>r.order.returned,"회수 수량"]
+  ["returned",r=>r.order.returned,"회수 수량"],
+  ["returnable",saleReturnableUnits,"반품 잔량"]
 ];
 export function saleLookupOrder(value){
   return lookupOrder(saleLookupFields,value);
@@ -7399,6 +7421,8 @@ function saleOrderLookup(db,api,context,openShipment){
           <option value="received">접수 · 출고 전</option><option value="partial">부분 출고</option>
           <option value="shipped">전량 출고 이력</option>
           <option value="return">회수 포함</option><option value="cancel">취소 포함</option>
+          <option value="returnable">품목 반품 가능</option>
+          <option value="kitReturnable">세트 반품 가능</option>
           <option value="returnOpen">회수 건 · 반입 미배정 잔량</option>
           <option value="returnLinked">회수 건 · 반입 전표 연결</option>
           <option value="returnDraft">회수 건 · 반입 초안 있음</option>
@@ -7620,6 +7644,8 @@ function saleOrderLookup(db,api,context,openShipment){
       if(!identity(order)||!match(search))return false;
       switch(scope.value){
         case "ready":return events.some(e=>e.loadable);
+        case "returnable":return saleReturnableUnits(row)>0;
+        case "kitReturnable":return row.composition?.back>0;
         case "returnOpen":return events.some(e=>e.recoveryFree>0);
         case "returnLinked":return events.some(e=>e.move.operation==="return"&&e.bills.length);
         case "returnDraft":return events.some(e=>e.recoveryDraft>0);
@@ -7679,8 +7705,14 @@ function saleOrderLookup(db,api,context,openShipment){
       }else if(item.composition===null){
         add(article,"p","주문 당시 세트 구성을 확인하세요.").className="componentWarning";
       }
-      add(article,"p",["주문 "+money(order.quantity)+sku.unit,"출고 "+money(order.shipped),
+      const quantities=add(article,"p",["주문 "+money(order.quantity)+sku.unit,"출고 "+money(order.shipped),
         "미출고 "+money(order.remaining),"취소 "+money(canceled),"회수 "+money(order.returned)].join("　"));
+      if(item.composition!==null){
+        add(quantities,"br","");
+        const returns=add(quantities,"strong",saleReturnableText(item));
+        returns.dataset.returnable="";
+        if(saleReturnableUnits(item)===null)returns.className="componentWarning";
+      }
       if(item.imported.length){
         const line=add(article,"div","");
         add(line,"span","발주모아 매출 · 주문행 기준");
