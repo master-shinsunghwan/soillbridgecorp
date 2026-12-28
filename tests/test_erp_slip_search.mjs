@@ -3254,7 +3254,19 @@ import {supplyAlternatives} from "../static/erp/ledger.js";
   assert.equal(hint(0n,"0","0","invalid"),"");
   console.log("PASS exact supply comparison alternatives respect both input limits");
 }
-import {calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveKeys} from "../static/erp/ledger.js";
+import {calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveKeys,manualAmountsHTML} from "../static/erp/ledger.js";
+{
+  const zero=manualAmounts("3","","3,300","zero");
+  const text=manualAmountsHTML(zero,"1200");
+  assert.match(text,/세액 <span data-amount="zero">0원<\/span>/);
+  assert.match(text,/<b>합계 <span data-amount="positive">3,300원<\/span><\/b>/);
+  assert.match(text,/data-amount="negative">-1,200원<\/span> 감소/);
+  assert.match(manualAmountsHTML(zero,"0"),/기존 세액과 동일/);
+  assert.doesNotMatch(manualAmountsHTML(zero,""),/data-tax-difference/);
+  assert.match(manualAmountsHTML(manualAmounts("3","335","","round"),"0"),/data-amount="positive">101원<\/span> 증가/);
+  assert.equal(manualAmountsHTML({error:"<금액>"},"0"),"&lt;금액&gt;");
+  console.log("PASS manual VAT preview keeps signed differences distinct from zero and missing tax");
+}
 {
   const rows=[{qty:"1",price:"500",tax:"50",supplyReview:"500"},{qty:"3",price:"",tax:"0",supplyReview:"3000"}];
   const original=structuredClone(rows);

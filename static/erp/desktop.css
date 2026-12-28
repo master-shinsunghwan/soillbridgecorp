@@ -1619,7 +1619,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .planReview p{overflow-wrap:anywhere}
 #manualAmounts .amountBody label[hidden]{display:none}
 #manualAmounts section{margin:12px 0;background:var(--selected);padding:12px;color:var(--green);font-variant-numeric:tabular-nums}
-#manualAmounts b{font-size:17px}
+#manualAmounts b{font-size:17px;font-weight:750}
+#manualAmounts :is([data-calculation-basis],section:has([data-amount]),input){text-align:right;font-variant-numeric:tabular-nums}
+#manualAmounts [data-calculated-review]{word-break:keep-all;margin-top:6px;padding-top:6px;border-top:1px solid var(--outline)}
 #manualAmounts small{color:var(--muted)}
 #moneyFields :is(.entryBook,.slipDateEntry){display:flex;align-items:center;gap:6px;margin:12px 0}
 #moneyFields :is(.entryBook,.slipDateEntry) label{margin:0;flex:1;min-width:0}

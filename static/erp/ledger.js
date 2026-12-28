@@ -5195,6 +5195,17 @@ export function amountShortcut(e){
   return e.key==="F4"&&plainEntryKey(e,true)&&["qty","price","tax"].includes(e.target?.name);
 }
 
+export function manualAmountsHTML(r,tax){
+  if(r.error)return esc(r.error);
+  let html=`단가 ${amountHTML(r.price,true)}<br>공급가액 ${amountHTML(r.supply,true)} · 세액 ${amountHTML(r.tax,true)}<br><b>합계 ${amountHTML(r.gross,true)}</b>`;
+  if(/^\d{1,12}$/.test(tax)){
+    const difference=BigInt(r.tax)-BigInt(tax);
+    const change=difference?"기존 세액 대비 "+amountHTML(difference,true)+(difference>0n?" 증가":" 감소"):"기존 세액과 동일";
+    html+='<div data-tax-difference>'+change+'</div>';
+  }
+  return html;
+}
+
 function openManualAmounts(form,terms,marked,batch){
   const f=form.elements;
   const old=$("manualAmounts");
@@ -5219,7 +5230,7 @@ function openManualAmounts(form,terms,marked,batch){
   modal.innerHTML=`<h2>${fromTotal?"합계로 입력":"세액 계산"}${marked?"":" · 10% 기준"}</h2>
     <div class="amountBody">
       <p>${esc(f.party.selectedOptions[0].text)}<br>${esc(f.sku.value?f.sku.selectedOptions[0].text:f.memo.value||"수기 품목")}</p>
-      <p>수량 ${money(qty)}${fromTotal?"":" × 단가 "+money(price)+"원"}　기존 세액 ${tax===""?"미입력":money(tax)+"원"}</p>
+      <p data-calculation-basis>수량 ${money(qty)}${fromTotal?"":" × 단가 "+amountHTML(price,true)}　기존 세액 ${tax===""?"미입력":amountHTML(tax,true)}</p>
       ${marked?`<p class="baljuWarning">품목대장 · 면세 품목입니다. 이번 거래의 계산 기준을 확인하세요.</p>
         <label>계산 기준<select data-tax-mode><option value="">선택</option><option value="zero">세액 0원</option><option value="standard">10% 계산</option></select></label>`:""}
       ${fromTotal?'<label>세액 포함 합계 (원)<input type="text" inputmode="numeric" enterkeyhint="next" autocomplete="off" placeholder="3,300"></label>':
@@ -5253,21 +5264,13 @@ function openManualAmounts(form,terms,marked,batch){
     const r=mode&&!mode.value?{error:"이번 거래에 적용할 계산 기준을 선택하세요."}:
       manualAmounts(qty,price,fromTotal?field.value.trim():"",zero?"zero":fromTotal?"":field.value);
     use.disabled=!!r.error;
-    result.innerHTML=r.error?esc(r.error):
-      `단가 ${money(r.price)}원<br>공급가액 ${money(r.supply)}원 · 세액 ${money(r.tax)}원<br><b>합계 ${money(r.gross)}원</b>`;
-    if(!r.error&&/^\d{1,12}$/.test(tax)){
-      const difference=Number(r.tax)-Number(tax);
-      const change=document.createElement("div");
-      change.dataset.taxDifference="";
-      change.textContent=difference?"기존 세액 대비 "+money(Math.abs(difference))+"원 "+(difference>0?"증가":"감소"):"기존 세액과 동일";
-      result.append(change);
-    }
+    result.innerHTML=manualAmountsHTML(r,tax);
     if(!r.error&&review){
       const text=calculatedAmountReview(rows,active,r,originalTotal,originalVat);
       if(text){
         const note=document.createElement("div");
         note.dataset.calculatedReview="";
-        note.textContent=text;
+        note.innerHTML=highlightWon(esc(text));
         result.append(note);
       }
     }
