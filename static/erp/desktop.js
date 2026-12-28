@@ -4264,6 +4264,13 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   function focusItem(button){
     gridFocus=button;
     button.focus();
+    // Mobile browsers consider rows behind the sticky action bar visible.
+    // Move just the dialog, without changing the search or the chosen item.
+    const row=button.getBoundingClientRect();
+    const top=modal.getBoundingClientRect().top;
+    const bottom=modal.querySelector(".buttons").getBoundingClientRect().top;
+    if(row.bottom>bottom&&row.top>top)
+      modal.scrollTop+=Math.ceil(Math.min(row.bottom-bottom,row.top-top));
   }
   function moveItem(e,row){
     const index=row?Array.prototype.indexOf.call(list.children,row):-1;
