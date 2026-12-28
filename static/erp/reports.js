@@ -1650,9 +1650,10 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
   }
   let copy;
   function copySource(){
-    if(!copy||chosen.size!==1)return;
-    const row=chosen.values().next().value;
-    if(shown.includes(row)&&!row.sheet.canceled&&row.sheet.lines.length===1&&copySale.allowed(row.sale))return row.sale;
+    if(!copy||!chosen.size||chosen.size>10)return;
+    const rows=[...chosen];
+    if(rows.some(row=>!shown.includes(row)||row.sheet.canceled||row.sheet.lines.length!==1))return;
+    return copySale.prepare(rows.map(row=>row.sale));
   }
   function tick(){
     const available=shown.filter(r=>!r.sheet.canceled);
@@ -1669,7 +1670,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     summary.textContent+=" · 선택 "+selected.length+"건 "+fmt(sum(selected))+"원"+statementSelectionNote(selected);
     const archiveNote=statementArchiveNote(selected);
     if(archiveNote)summary.textContent+=" · "+archiveNote;
-    if(copy&&selected.length===1&&!busy&&copy.disabled)summary.textContent+=" · 복사 대상은 반품·연동이 없는 단일 품목 수기 매출입니다.";
+    if(copy&&selected.length&&!busy&&copy.disabled)summary.textContent+=" · 복사하려면 반품·연동이 없는 수기 매출 전표 한 건의 모든 품목을 선택하세요.";
     if(selected.length>100)summary.textContent+=" · 엑셀은 100건까지 선택하세요.";
   }
   if(write){
@@ -1684,13 +1685,13 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     if(copySale&&!ledgerRows){
       copy=add(footer,"button","새 매출로 복사");
       copy.type="button";
-      copy.title="반품·연동 내역이 없는 단일 수기 매출 한 건을 선택하세요. 새 입력창만 열립니다.";
+      copy.title="반품·연동 내역이 없는 수기 매출 한 전표의 모든 품목을 선택하세요. 새 입력창만 열립니다.";
       copy.setAttribute("aria-haspopup","dialog");
       copy.onclick=()=>{
-        const sale=copySource();
-        if(!sale||busy)return;
+        const lines=copySource();
+        if(!lines||busy)return;
         modal.close();
-        copySale.open(sale);
+        copySale.open(lines);
       };
     }
     print.className="primary";

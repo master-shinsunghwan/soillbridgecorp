@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {partyPrivateSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+import {partyPrivateSummary,statementCopySource,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
   const row={party_id:"A",side:"sale",active:true};
   const finance={privateBooks:[{party_id:"A",side:"purchase",enabled:false}],
@@ -1461,6 +1461,21 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   const a={id:"h",serial:3,manual_count:2,manual_group:"h",kind:"sale",state:"posted",factor:1,
     party_id:"P",trade_date:"2026-12-24",sku_id:"pan",reference:"S-1"};
   const b={...a,id:"b",manual_count:null,serial:7,sku_id:"lid",reference:"S-1-02"};
+  const first={...a,voucher_ref:"V1",voucher_count:2,voucher_line:"1"};
+  const last={...b,voucher_ref:"V1",voucher_count:2,voucher_line:"2"};
+  const copy=(rows,entries=rows)=>statementCopySource({parties:[{id:"P",trade_side:"sale"}],
+    finance:{entries,products:[{id:"pan"},{id:"lid"}]}},rows);
+  assert.deepEqual(copy([last,first]),[first,last]);
+  assert.equal(copy([first],[first,last]),null);
+  assert.equal(copy([first,first]),null);
+  assert.equal(copy([a,b]),null);
+  for(const bad of [{state:"draft"},{reversal_id:"r"},{manual_group:"g"},{voucher_line:"1"},{voucher_ref:"other"},
+      {party_id:"Q"},{sku_id:"missing"},{balju_line:"line"},{balju_link:"linked"},{balju_order:"order"},
+      {movement_id:"m"},{cost_type:"fee"},{bank_ref:"bank"}])
+    assert.equal(copy([first,{...last,...bad}]),null);
+  for(const state of ["draft","posted"])
+    assert.equal(copy([first,last],[first,last,{kind:"sale_return",target_id:"b",state}]),null);
+  console.log("PASS statement copy requires exactly one complete unlinked sale voucher in original line order");
   assert.deepEqual(manualPrintRows([b,{...b,manual_group:null,id:"unrelated"},a],b),[a,b]);
   for(const bad of [{state:"draft"},{factor:-1},{party_id:"Q"},{trade_date:"2026-12-23"},
     {kind:"sale_return"},{balju_link:"x"},{movement_id:"m"},{balju_line:"bm"},{reversal_id:"r"},{id:"h"}])
@@ -1468,8 +1483,6 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   assert.deepEqual(manualPrintRows([a],a),[]);
   assert.deepEqual(manualPrintRows([a,b],null),[]);
   assert.deepEqual(manualPrintRows([a,b,{...b,factor:-1}],a),[]);
-  const first={...a,voucher_ref:"V1",voucher_count:2,voucher_line:1};
-  const last={...b,voucher_ref:"V1",voucher_count:2,voucher_line:2};
   assert.deepEqual(manualPrintRows([last,first],last),[first,last]);
   for(const bad of [{voucher_ref:"V2"},{voucher_line:2},{voucher_count:3},{voucher_ref:null},{balju_order:"BM-1"}])
     assert.deepEqual(manualPrintRows([{...first,...bad},last],last),[]);

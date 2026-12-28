@@ -1098,6 +1098,23 @@ export function copyableSlip(r,cashView){
   return !copyBlockReason(r,cashView);
 }
 
+// A statement register lists individual sale lines. Only one complete voucher
+// may seed a new draft, even when the list is filtered or sorted differently.
+export function statementCopySource(db,sales){
+  if(!sales.length||sales.length>10)return null;
+  const first=sales[0],ids=new Set(sales.map(e=>e.id));
+  if(ids.size!==sales.length||!db.parties.some(p=>p.id===first.party_id&&p.trade_side==="sale"))return null;
+  if(sales.some(e=>!copyableSlip(e,false)||e.kind!=="sale"||e.balju_order||e.cost_type||
+      e.party_id!==first.party_id||e.trade_date!==first.trade_date||!e.sku_id||
+      !db.finance.products.some(p=>p.id===e.sku_id)))return null;
+  if(db.finance.entries.some(e=>e.kind==="sale_return"&&ids.has(e.target_id)&&
+      (e.state==="draft"||e.state==="posted"&&!e.reversal_id&&e.factor!==-1)))return null;
+  if(sales.length===1)return first.manual_group||first.voucher_ref?null:sales;
+  if(!first.manual_group||!first.voucher_ref)return null;
+  const ordered=voucherDetails(db.finance.entries,first)?.lines;
+  return ordered?.length===sales.length&&ordered.every(e=>ids.has(e.id)&&e.voucher_count===sales.length)?ordered:null;
+}
+
 export function journalCopyBook(row){
   const cash=!!row?.book_id;
   return copyableSlip(row,cash)?(cash?"cash":"ledger"):"";
@@ -8936,7 +8953,7 @@ function bindQuantityReview(form,terms,unitFor,focusSlipField,copied=false){
   };
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField){
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField,copyExtras){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
   // The purchase lookup can refresh while a different line is being edited.
@@ -9160,7 +9177,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   const supplyField=form.querySelector("[data-supply-review]");
   const supplyKey=()=>JSON.stringify([f.party.value,f.kind.value,f.costType.value,f.sku.value]);
   let supplyScope="";
-  const lines=[{}];
+  // The first item is read from the active form. Never carry stock, settlement,
+  // private prices, notes or source references into the other editable lines.
+  const lines=[{},...copyExtras.map(row=>{
+    const memo=db.finance.products.find(p=>p.id===row.sku_id).name.slice(0,160);
+    return {sku:row.sku_id,memo,autoMemo:memo,qty:String(row.quantity),price:String(row.price),tax:String(row.tax)};
+  })];
   let current=0;
   let reviewError="";
   const read=()=>{
@@ -12377,7 +12399,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         target.focus({preventScroll:true});
     };
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,selection,recoveryId,fromMoves,quickDay,dateNotice,fastEntry,statementCopy=false,previousDraft,continuedAuto}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,selection,recoveryId,fromMoves,quickDay,dateNotice,fastEntry,statementCopy,previousDraft,continuedAuto}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -12434,12 +12456,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="profit"&&!isCash())return profitReport(db,view,focusEntry);
     if(op==="plan"&&selected)return planEditor(db,selected,api,refresh);
     if(op==="register"&&!isCash())return statementRegister(db,view,api,refresh,null,null,{
-      allowed:r=>canWrite()&&!isCash()&&r.kind==="sale"&&copyableSlip(r,false)&&
-        !r.manual_group&&!r.voucher_ref&&!r.balju_order&&!!r.sku_id&&
-        !db.finance.entries.some(e=>e.kind==="sale_return"&&e.target_id===r.id&&e.state==="draft")&&
-        db.finance.products.some(p=>p.id===r.sku_id)&&
-        db.parties.some(p=>p.id===r.party_id&&p.trade_side==="sale"),
-      open:original=>openForm("copySlip",{original,statementCopy:true})
+      prepare:sales=>canWrite()&&!isCash()&&statementCopySource(db,sales),
+      open:lines=>openForm("copySlip",{original:lines[0],statementCopy:lines})
     });
     if(op==="documents")return documents(db,view,api);
     if(op==="alerts"||op==="payAlerts")return outstanding(()=>db,focusEntry,api,refresh,op==="alerts"?"sale":"purchase");
@@ -12496,7 +12514,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const choices=connected?[op==="credit"?r.kind+"_return":r.kind==="sale"?"receipt":"payment"]:
       isCash()?["income","expense"]:trades;
     const draft=["add","settle","credit"].includes(op);
-    const manual=draft&&!source&&!shipment&&!fromMoves&&!copying&&op!=="settle";
+    const multiCopy=statementCopy?.length>1;
+    const manual=draft&&!source&&!shipment&&!fromMoves&&(!copying||multiCopy)&&op!=="settle";
     const bookFirst=quickPayment||(manual&&op==="add");
     // Use the same numbers in direct ledger entry and the daybook. Linked
     // returns and settlements retain the single kind fixed by their source.
@@ -12540,7 +12559,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
     const protectInput=manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
-    const regular=direct&&!connected&&!view.journalEntry&&!quickDay;
+    const regular=direct&&!connected&&!view.journalEntry&&!quickDay&&!copying;
     const lastDay=regular&&view.lastManual?.savedOn===kstDate()&&
       ledgerEntryDay(entries.get(view.lastManual.id),scope,initial,db.actor,db.finance.closedPeriods);
     let carried=!!lastDay;
@@ -12677,7 +12696,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<small id="vatCheckResult" data-vat-result aria-live="polite"></small>'+
         '<label hidden><span data-supply-label></span><input data-supply-review inputmode="numeric" placeholder="품목 공급가 (원)" autocomplete="off" aria-describedby="totalCheckHelp supplyCheckResult"></label>'+
         '<small id="supplyCheckResult" data-supply-result aria-live="polite"></small></details>';
-      if(op==="add"&&!source&&!shipment&&!copying){
+      if(op==="add"&&!source&&!shipment&&(!copying||multiCopy)){
         if(!needsBook&&!fromMoves&&!quickDay)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> '+
           '<button type="button" id="lookupPurchaseLinks" aria-haspopup="dialog" hidden>발주모아 매입 연결 내역</button> ';
         if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
@@ -12905,7 +12924,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(copying){
       const f=form.elements;
       const sourceLine=!favorite&&!statementCopy&&r.voucher_ref&&entries.get(r.id);
-      $("moneyTitle").textContent=sourceLine?"선택 품목 복사 · "+recentVoucherLabel(sourceLine):
+      $("moneyTitle").textContent=multiCopy?"전표 복사 · "+r.voucher_ref+" · "+statementCopy.length+"개 품목":
+        sourceLine?"선택 품목 복사 · "+recentVoucherLabel(sourceLine):
         (favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
       f.reference.value="CP-"+kstDate().replaceAll("-","")+"-"+code.slice(0,8);
       const cashCopy=needsBook&&favorite?fastEntry:null;
@@ -13502,7 +13522,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       terms.notice.hidden=true;
     }
     let purchaseSnapshot=db;
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField);
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField,
+      multiCopy?statementCopy.slice(1):[]);
     if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField);
     const updateCopyQuantity=copyReview?bindQuantityReview(form,terms,
       sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,true):null;
