@@ -1429,6 +1429,14 @@ export function settlementDraftLines(row,entries,books,html=false){
   return total===BigInt(row.draft)?lines:[];
 }
 
+export function settlementHistoryHTML(row,entries,books,expanded=false){
+  const drafts=settlementDraftLines(row,entries,books,true);
+  const basis=originalMoneyHTML(settlementBasis(row,entries));
+  return `<p class="priceNote" data-settlement-basis>${basis}</p>`+
+    (drafts.length?`<details class="priceNote" data-settlement-drafts${expanded?" open":""}><summary>제외된 초안 ${drafts.length}건 확인</summary>
+      ${drafts.map(line=>"<div>"+line+"</div>").join("")}</details>`:"");
+}
+
 export function settlementBreakdown(row,entries){
   const applied=BigInt(row.gross)-BigInt(row.remaining);
   const posted=settlementParts(row,entries,"posted",applied);
@@ -1746,6 +1754,19 @@ export function voucherScheduleText(row,plan){
   const difference=BigInt(row.remaining)-BigInt(plan.amount);
   if(!difference)return schedule;
   return schedule+" · 전액 처리 시 예정액보다 "+money(difference>0n?difference:-difference)+"원 "+(difference>0n?"많음":"적음");
+}
+
+export function voucherAppliedDetails(lines,entries){
+  const byTarget=new Map(lines.map(line=>[line.id,[]]));
+  for(const entry of entries)byTarget.get(entry.target_id)?.push(entry);
+  const details=new Map();
+  for(const line of lines){
+    const applied=BigInt(line.gross)-BigInt(line.remaining);
+    if(!applied)continue;
+    const parts=settlementParts(line,byTarget.get(line.id),"posted",applied);
+    if(parts.length)details.set(line.id,parts.map(([kind,value])=>kinds[kind]+" "+money(value)+"원").join(" / "));
+  }
+  return details;
 }
 
 export function voucherSchedules(lines,planByEntry,previous){
@@ -12989,14 +13010,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ${field("memo","적요","text",ref+" 전액 "+name,160)}
       <div class="manualReview">${voucher.lines.map(e=>{
         const applied=BigInt(e.gross)-BigInt(e.remaining);
-        const parts=applied?settlementParts(e,db.finance.entries,"posted",applied):[];
-        const detail=parts.map(([kind,value])=>kinds[kind]+" "+money(value)+"원").join(" / ");
         return `<section>
         <strong>${e.voucher_line||1}. ${esc(products.get(e.sku_id)||e.memo)}</strong>
         ${e.voucher_ref?`<div data-source-line>전표행번호 ${esc(e.reference)}</div>`:""}
         ${single?"":sourceStockLine(sourceStock(e))}
         <div data-group-breakdown>원금 ${amountHTML(e.gross,true)} · 반영액 ${amountHTML(applied,true)}</div>
-        ${detail?`<div data-applied-parts>확정 내역 · ${highlightWon(esc(detail))}</div>`:""}
         <b data-group-amount="${esc(e.id)}">${e.remaining?name+" "+amountHTML(e.remaining,true):"미결 없음"}</b>
       </section>`}).join("")}</div>
       ${groupAmountTotal(name+" 합계",voucher.remaining)}
@@ -13005,17 +13023,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true,false,true);
     const updatePayment=plan?bindPaymentFields(false,r.party_id):null;
-    // A plan can change independently of the open amount. Keep only verified schedules visible.
+    // Schedules and the mix of posted payments and returns can change without changing totals.
     let schedules=voucherSchedules(voucher.lines,plans).texts;
-    const renderSchedules=texts=>{
-      for(const hint of form.querySelectorAll("[data-voucher-schedule]"))hint.remove();
-      if(!texts)return;
+    let appliedDetails=voucherAppliedDetails(voucher.lines,db.finance.entries);
+    const clearLineDetails=()=>{
+      for(const hint of form.querySelectorAll("[data-voucher-schedule],[data-applied-parts]"))hint.remove();
+    };
+    const renderLineDetails=()=>{
       for(const amount of form.querySelectorAll("[data-group-amount]")){
-        const text=texts.get(amount.dataset.groupAmount);
+        const id=amount.dataset.groupAmount;
+        const detail=appliedDetails.get(id);
+        if(detail)amount.insertAdjacentHTML("beforebegin",`<div data-applied-parts>확정 내역 · ${highlightWon(esc(detail))}</div>`);
+        const text=schedules.get(id);
         if(text)amount.insertAdjacentHTML("beforebegin",`<div data-voucher-schedule>${highlightWon(esc(text))}</div>`);
       }
     };
-    renderSchedules(schedules);
+    renderLineDetails();
     const plannedBook=plan&&books.find(b=>b.id===plan.book);
     let offerPlan;
     if(plannedBook&&plannedBook.id!==db.finance.partyPrimaryBooks?.[r.party_id]){
@@ -13047,7 +13070,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(balanceDb&&balanceDb!==db&&!settlementBooksMatch(originalFinance,balanceDb.finance,r.party_id,[book.value,plan?.book])){
         balanceDb=null;
         refreshSettlementParty(r.party_id,null);
-        renderSchedules(null);
+        clearLineDetails();
         cashPickerSources.set(book,cashBalanceSnapshot(db,null));
         result.textContent="결제 장부가 변경되었습니다. 장부를 다시 조회하세요.";
         result.className="baljuWarning";
@@ -13084,7 +13107,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       check.disabled=$("moneySubmit").disabled=true;
       result.hidden=false;
       result.textContent="품목별 미결 잔액과 예정 내역, 연결된 초안 확인 중…";
-      renderSchedules(null);
+      clearLineDetails();
       let changes="";
       balanceDb=null;
       refreshSettlementParty(r.party_id,null);
@@ -13101,12 +13124,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           else if(settlementBooksMatch(originalFinance,fresh.finance,r.party_id,[form.elements.book.value,plan?.book])){
             const updated=voucherSchedules(voucher.lines,new Map(fresh.finance.plans.map(p=>[p.entry_id,p])),schedules);
             if(updated.changed)changes=" · "+name+" 예정 변경 "+updated.changed+"건";
+            const applied=voucherAppliedDetails(voucher.lines,fresh.finance.entries);
+            const count=voucher.lines.filter(e=>appliedDetails.get(e.id)!==applied.get(e.id)).length;
+            if(count)changes+=" · 확정 내역 변경 "+count+"건";
             dateLimit=voucherSettlementDate(voucher.lines,fresh.finance.entries);
             refreshSettlementParty(r.party_id,fresh.finance);
             balanceDb=cashBalanceSnapshot(db,fresh.finance.books);
             cashPickerSources.set(form.elements.book,balanceDb);
             schedules=updated.texts;
-            renderSchedules(schedules);
+            appliedDetails=applied;
+            renderLineDetails();
             warning="";
           }else warning="결제 장부가 변경되었습니다. 장부를 다시 조회하세요.";
         }
@@ -13679,11 +13706,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
         if(orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
         if(op==="settle"){
-          const drafts=settlementDraftLines(r,db.finance.entries,db.finance.books,true);
           html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}
-          <p class="priceNote" data-settlement-basis>${originalMoneyHTML(settlementBasis(r,db.finance.entries))}</p>
-          ${drafts.length?`<details class="priceNote" data-settlement-drafts><summary>제외된 초안 ${drafts.length}건 확인</summary>
-            ${drafts.map(line=>"<div>"+line+"</div>").join("")}</details>`:""}
           <p class="priceNote" data-settlement-available>${originalMoneyHTML(availableSettlement(initial,r.free,r.draft))}</p>`;
         }
       }else if(!needsBook) html+=select("party","거래처",partners(initial),scope)+
@@ -13902,25 +13925,34 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       noteSlot.insertAdjacentHTML("afterend",originalNotes(row));
       if(expanded)form.querySelector("[data-original-notes]")?.setAttribute("open","");
     }
-    let settlementBlock="",settlementPlan,settlementHistory,limitForDay;
+    let settlementBlock="",settlementPlan,settlementHistory,limitForDay,draftsExpanded=false;
+    function clearSettlementHistory(){
+      const drafts=form.querySelector("[data-settlement-drafts]");
+      if(drafts)draftsExpanded=drafts.open;
+      drafts?.remove();
+      form.querySelector("[data-settlement-basis]")?.remove();
+    }
     function setSettlementHistory(finance){
       // A payment and its later reversal can leave today's balance unchanged.
       settlementHistory=finance.entries.filter(e=>e.target_id===r.id);
       limitForDay=settlementDateLimit(r,settlementHistory);
       settlementPlan=finance.plans?.find(p=>p.entry_id===r.id);
+      // The same total may now come from different drafts or a payment in place of a return.
+      form.querySelector("[data-settlement-available]").insertAdjacentHTML("beforebegin",
+        settlementHistoryHTML(r,settlementHistory,finance.books,draftsExpanded));
     }
     function blockSettlement(message,checking=false){
       settlementBlock=message;
       const remaining=form.querySelector("[data-original-balance]");
       if(message){
         settlementPlan=undefined;
+        clearSettlementHistory();
         refreshSourceNotes();
         refreshSettlementParty(r.party_id,null);
         remaining.textContent=checking?"확인 중":"재조회 필요";
       }else remaining.innerHTML=amountHTML(r.remaining,true);
       $("moneySubmit").disabled=!!message;
-      for(const line of form.querySelectorAll("[data-settlement-basis],[data-settlement-drafts],[data-settlement-available]"))
-        line.hidden=!!message;
+      form.querySelector("[data-settlement-available]").hidden=!!message;
       syncSettlement();
     }
     const reselect=selection&&connected?$("reselectOriginal"):null;

@@ -1129,7 +1129,7 @@ import {voucherSettlementDate} from "../static/erp/ledger.js";
   assert.equal(voucherSettlementDate(lines,[{...row,state:"discarded"},{...row,target_id:"z"}]).min,"2026-12-01");
   console.log("PASS full settlement date includes latest linked reversal on fully paid lines");
 }
-import {voucherScheduleText,voucherSchedules,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch,cashBalanceSnapshot,reviewedCashRows} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch,cashBalanceSnapshot,reviewedCashRows} from "../static/erp/ledger.js";
 {
   const b={id:"b",name:"현금",balance:"0",opening_date:"2026-01-01"};
   const plan={...b,id:"p",name:"예금"};
@@ -1220,6 +1220,15 @@ import {voucherScheduleText,voucherSchedules,voucherDraftSummary,voucherSettleme
   assert.match(review.texts.get("c"),/2,200원/);
   assert.equal(voucherSchedules([...lines].reverse(),fresh,review.texts).changed,0);
   assert.match(initial.texts.get("a"),/2026-12-28/);
+  const sources=lines.map(e=>({...e,gross:4400}));
+  const receipt={target_id:"a",kind:"receipt",state:"posted",gross:1100};
+  const returned={target_id:"b",kind:"sale_return",state:"posted",gross:1300,credit_amount:200};
+  const prior=voucherAppliedDetails(sources,[returned,receipt]);
+  assert.equal(prior.get("b"),"반입 (매출 반품) 1,100원");
+  const paid=voucherAppliedDetails(sources,[{...returned,reversal_id:"undo"},receipt,
+    {...receipt,target_id:"b"},{...receipt,target_id:"c",state:"draft"},{...receipt,target_id:"other"}]);
+  assert.deepEqual([...paid],[["a","수금 1,100원"],["b","수금 1,100원"]]);
+  console.log("PASS equal voucher totals can change from returned credit to payment without mixing lines");
 }
 import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
 {
@@ -4175,7 +4184,7 @@ import {currentSlipSpecs} from "../static/erp/ledger.js";
   assert.ok(!JSON.stringify(slipProductChoices(products,currentProductSpecs({...db,permissions:[]}))).includes("2개입"));
   console.log("PASS original slip search uses current authorized specifications by SKU, never name");
 }
-import {settlementBasis,settlementBreakdown,settlementDraftLines,originalMoneyHTML,originalAmountTerms,returnDraftHint} from "../static/erp/ledger.js";
+import {settlementBasis,settlementBreakdown,settlementDraftLines,settlementHistoryHTML,originalMoneyHTML,originalAmountTerms,returnDraftHint} from "../static/erp/ledger.js";
 import {missingTradeParty} from "../static/erp/ledger.js";
 {
   const purchase={code:"P-001",trade_side:"purchase"};
@@ -4804,6 +4813,15 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   const html=settlementDraftLines({...basis,party_id:"s",draft:3300n},details,[{id:"b",name:"<b>999원</b>"}],true);
   assert.ok(html.some(line=>line.includes("&lt;b&gt;999원&lt;/b&gt;")));
   assert.ok(html.every(line=>line.match(/data-amount=/g)?.length===1));
+  const original={...basis,party_id:"s",draft:1100n};
+  const before=settlementHistoryHTML(original,[draft,back,paid],[]);
+  const after=settlementHistoryHTML(original,[{...draft,reference:"R2",gross:500},
+    {...draft,reference:"R3",gross:600},{...paid,gross:3300}],[{id:"b",name:"<b>999원</b>"}],true);
+  assert.match(before,/확정 반입 .*제외된 초안 1건 확인/s);
+  assert.match(after,/확정 수금 .*data-settlement-drafts open.*제외된 초안 2건 확인.*R2.*500원.*R3.*600원/s);
+  assert.doesNotMatch(after,/RC1|확정 반입|<b>999원/);
+  assert.doesNotMatch(settlementHistoryHTML(original,[],[],true),/data-settlement-drafts/);
+  console.log("PASS refreshed settlement history keeps equal totals distinct by source and draft");
   console.log("PASS original voucher amounts preserve quantities and keep draft book names as text");
   assert.equal(returnDraftHint(basis,children,4400n),"수금 2,200원 / 반입 (매출 반품) 2,200원 · 기존 초안 제외 후 수금 가능 4,400원");
   assert.equal(returnDraftHint(basis,children,0n),"");
