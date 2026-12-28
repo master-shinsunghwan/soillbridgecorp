@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {partyPrivateSummary,statementCopySource,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
   const row={party_id:"A",side:"sale",active:true};
   const finance={privateBooks:[{party_id:"A",side:"purchase",enabled:false}],
@@ -1786,6 +1786,12 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
     {...row,price:999,tax:2},{...row,reversal_id:"R"}];
   assert.deepEqual(candidates.filter(e=>matchingTradeSource([e],scope,"2","1000","0")).map(e=>e.balju_line),["A","B"]);
   assert.deepEqual(Array.from(matchingTradeSources(candidates.values(),scope,"2","1000","0"),e=>e.balju_line),["A","B"]);
+  const linked=[{...row,reference:"IN-7",balju_order:"ORDER-7"},...candidates.slice(1)];
+  const summary=manualLinkSummary(matchingTradeSources(linked,scope,"2","1000","0"));
+  assert.deepEqual(summary,{reference:"IN-7",label:"발주모아 · 초안 IN-7 · 주문 ORDER-7 · 주문행 A · 외 1건"});
+  assert.equal(manualLinkSummary(matchingTradeSources(linked,scope,"2","1001","0")),undefined);
+  assert.equal(manualLinkSummary([{movement_id:"X",reference:"OUT-1",state:"posted"}]).label,"물류 · 확정 OUT-1");
+  console.log("PASS internal line conflict labels identify the first matching order and count only exact matches");
   assert.equal(matchingTradeSource(candidates,scope,"2","1000","0"),row);
   assert.deepEqual([...matchingTradeSources(candidates,scope,"2","1000","")],[]);
   assert.equal(find({state:"posted",balju_line:null,balju_link:"B"}).balju_link,"B");

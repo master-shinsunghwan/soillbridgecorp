@@ -94,6 +94,22 @@ function orderReference(r){
   return [r.balju_order&&"발주모아 "+r.balju_order,r.balju_line&&"주문행 "+r.balju_line].filter(Boolean).join(" · ");
 }
 
+// Match the first history button and make additional matches visible without
+// adding order identifiers to the draft or its printable description.
+export function manualLinkSummary(matches){
+  let first,count=0;
+  for(const row of matches){
+    first??=row;
+    count++;
+  }
+  if(!first)return;
+  const source=first.movement_id?"물류":"발주모아";
+  const state=first.state==="draft"?"초안":"확정";
+  const order=[first.balju_order&&"주문 "+first.balju_order,first.balju_line&&"주문행 "+first.balju_line];
+  const label=[source,state+" "+first.reference,...order,count>1?"외 "+(count-1)+"건":""].filter(Boolean).join(" · ");
+  return {reference:first.reference,label};
+}
+
 function historicalPrivateLabel(row){
   const alias=!row.balju_order&&appliedPrivateName(row);
   return alias?"당시 전용 조건 · "+alias:"";
@@ -8968,7 +8984,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       indexed=data;
     }
     const scope={kind:f.kind.value,party_id:f.party.value,trade_date:f.date.value,sku_id:row.sku};
-    return matchingTradeSource(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax);
+    return manualLinkSummary(matchingTradeSources(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax));
   }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const unitFor=sku=>{
@@ -9370,7 +9386,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           item.stockWarning=manualWarehouseResetText(row.warehouseReset);
         }
       }
-      item.warning=[match?"발주모아·물류 연결 거래와 일치":match===null?"연결 내역 재조회 필요":"",
+      item.warning=[match?"발주모아·물류 연결 거래와 일치 · "+match.label:match===null?"연결 내역 재조회 필요":"",
         item.qtyReminder,reviewPrice(row)?priceReminder(row):"",
         changedTaxBasis(row)?taxReminder(row):hasExemptTax(row)?"세액 재확인":""
       ].filter(Boolean).join(" / ");
@@ -9403,8 +9419,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       item.stockWarning=manualStockWarning(item.line,f.kind.value,stockById);
       const match=linkedMatch(item.line);
       item.unchecked=match===null;
-      if(match)item.conflict=(match.movement_id?"물류":"발주모아")+" · "+
-        (match.state==="draft"?"초안 ":"확정 ")+match.reference;
+      if(match)item.conflict=match.label;
     }
     const caption="일자 "+(f.date.value||"미입력")+" · "+f.party.selectedOptions[0].text;
     // F5 and arrows move list focus without changing the line being edited.
@@ -9597,6 +9612,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         <button type="button" data-line="${i}" aria-label="${i+1}번째 품목 수정">
           <strong>${i+1}. ${label}${unit}${i===current?" · 편집 중":""}</strong>
           ${lineSpecs.has(row.sku)?`<small data-line-spec>현재 규격 · ${esc(lineSpecs.get(row.sku))}</small>`:""}
+          ${match?`<small class="lineConflict" data-line-source>중복 확인 · ${esc(match.label)}</small>`:""}
           ${row.itemNote?`<small data-internal-note>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${recent?`<small data-line-recent>${esc(recent)}</small>`:""}
           ${privateLabel?`<small data-line-private>${esc(privateLabel)}</small>`:""}
