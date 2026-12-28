@@ -88,6 +88,14 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview,returnPe
   const source={kind:"sale",id:"s",reference:"A-2",voucher_ref:"A",party_id:"S",trade_date:"2026-12-26"};
   const row={kind:"sale_return",target_id:"s",party_id:"S"};
   assert.equal(returnSourceLabel(source,row),"원전표 A · A-2 · 2026-12-26");
+  const grouped={...source,reference:"A",manual_group:"g",voucher_line:2,sku_id:"pan"};
+  const linkedReturn={...row,sku_id:"pan"};
+  assert.equal(returnSourceLabel(grouped,linkedReturn),"원전표 A · 2행 · 2026-12-26");
+  assert.equal(returnSourceLabel({...grouped,voucher_line:"2"},linkedReturn),"원전표 A · 2행 · 2026-12-26");
+  for(const change of [{voucher_line:0},{voucher_line:1.5},{sku_id:"lid"},{manual_group:null},{balju_order:"B"}])
+    assert.equal(returnSourceLabel({...grouped,...change},linkedReturn),"원전표 A · 2026-12-26");
+  assert.equal(returnSourceLabel(grouped,{...linkedReturn,movement_id:"m"}),"원전표 A · 2026-12-26");
+  console.log("PASS manual return source identifies the voucher line for matching products only");
   assert.equal(returnSourceLabel({...source,kind:"purchase",voucher_ref:"A-2"},{...row,kind:"purchase_return"}),
     "원전표 A-2 · 2026-12-26");
   for(const change of [{target_id:"other"},{party_id:"P"},{kind:"receipt"},{kind:"purchase_return"}])
@@ -4497,7 +4505,7 @@ import {manualWarehouseHint,returnWarehouseHint,returnStockDecision,returnSplitR
   assert.equal(data.finance.entries[0],second);
   for(const permission of data.permissions)
     assert.deepEqual(returnSplitRows(first,{...data,permissions:[permission]},used),[]);
-  for(const key of ["balju_order","balju_line","balju_link","movement_id","reversal_id","sku_id","party_id","trade_date","voucher_ref","kind"]){
+  for(const key of ["balju_order","balju_line","balju_link","movement_id","reversal_id","sku_id","party_id","trade_date","voucher_ref","voucher_line","kind"]){
     const finance={...data.finance,entries:[first,{...second,[key]:"other"}]};
     assert.deepEqual(returnSplitRows(first,{...data,finance},used),[]);
   }

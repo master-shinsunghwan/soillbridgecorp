@@ -446,13 +446,20 @@ export {returnAllocations};
 // The user enters positive units and tax. Only the displayed effect on the
 // original purchase or sale changes sign. Never negate a stored amount.
 // The paid portion belongs to refund or carry, not the original open balance.
+function validVoucherLine(line){
+  return /^[1-9]\d*$/.test(String(line))&&Number.isSafeInteger(Number(line));
+}
+
 export function returnSourceLabel(original,row){
   if(!original?.id||!original.reference||original.id!==row?.target_id||
      !["sale","purchase"].includes(original.kind)||row.kind!==original.kind+"_return"||
      !original.party_id||original.party_id!==row.party_id)return "";
   const voucher=original.voucher_ref;
+  const line=voucher&&original.manual_group&&validVoucherLine(original.voucher_line)&&
+    original.sku_id&&original.sku_id===row.sku_id&&![original,row].some(e=>returnStockSource(e)==="연동")
+    ?" · "+original.voucher_line+"행":"";
   return "원전표 "+(voucher&&voucher!==original.reference?voucher+" · ":"")+original.reference+
-    " · "+original.trade_date;
+    line+" · "+original.trade_date;
 }
 
 export function returnReleasePreview(original,row,op,entries,moves){
@@ -8195,7 +8202,7 @@ export function returnSplitRows(original,data,allocations){
   const rows=data.finance.entries.filter(row=>row.manual_group===original.manual_group&&
     row.voucher_ref===original.voucher_ref&&row.sku_id===original.sku_id&&
     row.party_id===original.party_id&&row.kind===original.kind&&row.trade_date===original.trade_date);
-  if(rows.length<2||!rows.some(row=>row.id===original.id)||rows.some(row=>!row.voucher_line||
+  if(rows.length<2||!rows.some(row=>row.id===original.id)||rows.some(row=>!validVoucherLine(row.voucher_line)||
      row.state!=="posted"||row.reversal_id||returnStockSource(row)==="연동"))return [];
   const product=data.finance.products.find(p=>p.id===original.sku_id);
   if(!product)return [];
