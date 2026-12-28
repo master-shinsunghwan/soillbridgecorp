@@ -4457,10 +4457,16 @@ export function blankItemTaxes(lines,exempt,mode,skip=-1){
   });
 }
 
+function wholeWonInput(value){
+  return /^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(value);
+}
+
 export function manualAmounts(quantity,price,total,rounding){
   if(!/^\d{1,8}$/.test(quantity)||BigInt(quantity)===0n)return {error:"수량을 먼저 입력하세요."};
   const qty=BigInt(quantity),fromTotal=!price||/^0+$/.test(price);
-  const amount=fromTotal?total:price;
+  if(fromTotal&&total&&!wholeWonInput(total))
+    return {error:"세액 포함 합계는 12자리 이내 정수로 입력하세요. 쉼표는 천 단위로만 사용할 수 있습니다."};
+  const amount=fromTotal?String(total).replaceAll(",",""):price;
   if(!/^\d{1,12}$/.test(amount)||BigInt(amount)===0n)
     return {error:(fromTotal?"세액 포함 합계":"단가")+"를 1원 이상 입력하세요."};
   let supply,tax;
@@ -4470,7 +4476,7 @@ export function manualAmounts(quantity,price,total,rounding){
     tax=0n;
   }else if(fromTotal){
     // Round the supply once per line, then take the difference as tax.
-    const gross=BigInt(total);
+    const gross=BigInt(amount);
     supply=(gross*10n+5n)/11n;
     if(supply%qty)return {error:"공급가액이 수량으로 나누어지지 않습니다. 단가와 세액을 직접 입력하세요."};
     tax=gross-supply;
@@ -4486,10 +4492,12 @@ export function manualAmounts(quantity,price,total,rounding){
 // Parse only four basic operators. Keep exact fractions until the final won amount.
 export function calculatorAmount(value){
   const expression=value.trim().replaceAll("×","*").replaceAll("÷","/").replaceAll("−","-");
-  if(expression.length>96||!/^\d{1,12}(?:[+*/-]\d{1,12}){0,15}$/.test(expression)){
+  if(expression.length>96)return {error:"계산식은 96자까지 입력하세요."};
+  const tokens=expression.split(/([+*/-])/);
+  if(tokens.length>31||tokens.some((token,i)=>i%2===0&&!wholeWonInput(token))){
     return {error:"숫자와 사칙연산 기호로 식을 완성하세요."};
   }
-  const tokens=expression.match(/\d+|[+*/-]/g);
+  for(let i=0;i<tokens.length;i+=2)tokens[i]=tokens[i].replaceAll(",","");
   let total=0n,base=1n,part=BigInt(tokens[0]),divisor=1n;
   for(let i=1;i<tokens.length;i+=2){
     const op=tokens[i],n=BigInt(tokens[i+1]);
@@ -4583,7 +4591,7 @@ function openPriceCalculator(form,manualSale,cashBook){
   const adjust=f.qty&&["sale","purchase"].includes(f.kind?.value);
   modal.innerHTML=`<h2 id="calculatorTitle">${title} 계산기</h2>
     <form><div class="calcBody">
-      <input type="text" name="expression" aria-label="계산식" maxlength="96" inputmode="none" autocomplete="off" spellcheck="false">
+      <input type="text" name="expression" aria-label="계산식" inputmode="none" autocomplete="off" spellcheck="false">
       ${adjust?`<label>단가 조정 · 선택
         <select name="direction" aria-label="단가 조정 방향"><option value="add">할증 (+%)</option><option value="subtract">할인 (−%)</option>
           ${manualSale?'<option value="lineDiscount">이 품목 공급가액 할인 (원)</option>':""}</select>
@@ -4697,7 +4705,7 @@ function openPriceCalculator(form,manualSale,cashBook){
       input.setRangeText("",start,end,"end");
     }else{
       if(/^[+×÷−*/-]$/.test(key)&&initial&&initial===input.value&&start===0&&end===input.value.length)start=end;
-      if(input.value.length-(end-start)+key.length<=input.maxLength)input.setRangeText(key,start,end,"end");
+      input.setRangeText(key,start,end,"end");
     }
     input.focus();display();
   }
@@ -4806,7 +4814,7 @@ export function amountShortcut(e){
   return e.key==="F4"&&plainEntryKey(e,true)&&["qty","price","tax"].includes(e.target?.name);
 }
 
-function openManualAmounts(form,terms,marked){
+function openManualAmounts(form,terms,marked,batch){
   const f=form.elements;
   const old=$("manualAmounts");
   if(f.price.disabled||f.costType.value||!f.party.value||old?.open)return;
@@ -4833,7 +4841,7 @@ function openManualAmounts(form,terms,marked){
       <p>수량 ${money(qty)}${fromTotal?"":" × 단가 "+money(price)+"원"}　기존 세액 ${tax===""?"미입력":money(tax)+"원"}</p>
       ${marked?`<p class="baljuWarning">품목대장 · 면세 품목입니다. 이번 거래의 계산 기준을 확인하세요.</p>
         <label>계산 기준<select data-tax-mode><option value="">선택</option><option value="zero">세액 0원</option><option value="standard">10% 계산</option></select></label>`:""}
-      ${fromTotal?'<label>세액 포함 합계 (원)<input type="text" inputmode="numeric" enterkeyhint="next" maxlength="12" placeholder="합계 입력"></label>':
+      ${fromTotal?'<label>세액 포함 합계 (원)<input type="text" inputmode="numeric" enterkeyhint="next" autocomplete="off" placeholder="3,300"></label>':
         '<label>세액 원 미만 처리<select><option value="">선택</option><option value="round">반올림</option><option value="truncate">버림</option></select></label>'}
       <section role="status"></section>
       <small>${fromTotal?"합계를 1.1로 나눠 공급가액을 원 단위로 반올림하고 차액을 세액으로 계산합니다.":
@@ -4845,6 +4853,11 @@ function openManualAmounts(form,terms,marked){
   const field=modal.querySelector("input,select:not([data-tax-mode])"),result=modal.querySelector("[role=status]");
   const use=modal.querySelector("[data-apply]");
   const mode=modal.querySelector("[data-tax-mode]");
+  const review=form.querySelector("details.totalCheck");
+  const originalTotal=review?.querySelector("[data-slip-review]").value;
+  const originalVat=review?.querySelector("[data-vat-review]").value;
+  const rows=review?batch?.dueRows()||[{qty,supplyReview:review.querySelector("[data-supply-review]").value}]:[];
+  const active=batch?.currentIndex()??0;
   if(mode)mode.oninput=()=>{
     // A hidden rounding choice must not apply when returning to the standard rate.
     if(!fromTotal&&mode.value!=="standard")field.value="";
@@ -4867,6 +4880,15 @@ function openManualAmounts(form,terms,marked){
       change.dataset.taxDifference="";
       change.textContent=difference?"기존 세액 대비 "+money(Math.abs(difference))+"원 "+(difference>0?"증가":"감소"):"기존 세액과 동일";
       result.append(change);
+    }
+    if(!r.error&&review){
+      const text=calculatedAmountReview(rows,active,r,originalTotal,originalVat);
+      if(text){
+        const note=document.createElement("div");
+        note.dataset.calculatedReview="";
+        note.textContent=text;
+        result.append(note);
+      }
     }
     return r;
   }
@@ -6935,7 +6957,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     <div class="pickerFields">
       <label>주문번호<input name="baljuOrder" type="search" placeholder="전체 번호 일치" autocomplete="off"></label>
       <label>주문행<input name="baljuLine" type="search" placeholder="고유번호 전체 일치" autocomplete="off"></label>
-      <label>전표 합계 (세액 포함)<input name="entryGross" type="search" inputmode="numeric" maxlength="15" placeholder="원 단위 정확히 일치" autocomplete="off"></label>
+      <label>전표 합계 (세액 포함)<input name="entryGross" type="search" inputmode="numeric" placeholder="원 단위 정확히 일치" autocomplete="off"></label>
     </div>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><button type="button" data-refresh>다시 조회</button>
@@ -6987,7 +7009,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     const value=gross.value.trim();
     preview.disabled=true;
     preview.onclick=null;
-    if(value&&!/^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(value)){
+    if(value&&!wholeWonInput(value)){
       list.replaceChildren();
       prev.hidden=next.hidden=true;
       status.textContent="전표 합계는 원 단위 숫자만 입력하세요. 예시 12,500";
@@ -8083,6 +8105,20 @@ function supplyCheckText(result){
   if(result.state==="mismatch")return "공급가 "+money(result.difference<0n?-result.difference:result.difference)+
     "원 "+(result.difference<0n?"부족":"초과");
   return "";
+}
+
+// Review the proposed amounts without changing the active line or the original references.
+export function calculatedAmountReview(rows,active,amounts,total,vat){
+  if(!rows[active]||amounts.error||(!total&&!vat&&!rows.some(r=>r.supplyReview)))return "";
+  const proposed=rows.slice();
+  proposed[active]={...rows[active],price:String(amounts.price),tax:String(amounts.tax)};
+  const check=compareDraftAmounts(total,proposed,vat);
+  const notes=[check.conflict||check.referenceGap,totalCheckText(check.total),vatCheckText(check.vat)];
+  const line=check.first<0?active:check.first;
+  const item=supplyCheckText(check.items[line]);
+  if(item)notes.push((rows.length>1?(line+1)+"번째 품목 ":"")+item);
+  const text=notes.filter(Boolean).join(" · ");
+  return text?"적용 시 원본 대조 · "+text:"";
 }
 
 function bindTotalCheck(form,batch,focusSlipField){
@@ -13937,7 +13973,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const basis=manualTaxBasis(form.elements);
         if(basis)terms.taxBasis={...basis,method:"전표 복사",sourceDay:r.trade_date};
       }
-      calculate.onclick=()=>openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value));
+      calculate.onclick=()=>openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value),batch);
       form.elements.tax.addEventListener("input",()=>{terms.taxBasis=enteredTaxBasis(form.elements);});
       terms.taxHint=document.createElement("p");
       terms.taxHint.className="baljuWarning";

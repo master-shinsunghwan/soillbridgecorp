@@ -1278,6 +1278,15 @@ console.log("PASS batch reference provenance requires the original rate and matc
   assert.equal(calculatorKey({key:"Escape"},"1200"),undefined);
   console.log("PASS calculator checks arithmetic before Enter applies and ignores repeated confirmation");
   assert.equal(amount("1200+30×4−160÷2"),1240);
+  assert.equal(amount("1,200+3,000×4−160÷2"),13120);
+  assert.equal(amount("999,999,999,999"),999999999999);
+  for(const value of ["1,00+10","1,2,300","1,000,000,000,000","1,000/3,00","10,,000","1+".repeat(15)+"3".repeat(67)])
+    assert.ok(calculatorAmount(value).error);
+  const max="10000000000+".repeat(7)+"100000000000";
+  assert.equal(max.length,96);
+  assert.equal(amount(max),170000000000);
+  assert.match(calculatorAmount(max+"+1").error,/96/);
+  console.log("PASS calculator checks every grouped operand and rejects long expressions without applying a prefix");
   assert.equal(amount("1000/3*3"),1000);
   assert.equal(amount("1/2+1/2"),1);
   assert.equal(amount("999999999999*999999999999/999999999999"),999999999999);
@@ -1367,6 +1376,12 @@ assert.equal(itemDescription("   ","",true,"뚜껑"),null);
 }
 {
   assert.deepEqual(manualAmounts("3","","3300",""),{price:1000,supply:3000,tax:300,gross:3300});
+  assert.deepEqual(manualAmounts("3","","3,300",""),manualAmounts("3","","3300",""));
+  assert.deepEqual(manualAmounts("3","","3,300","zero"),manualAmounts("3","","3300","zero"));
+  assert.equal(manualAmounts("1","","999,999,999,999","").gross,999999999999);
+  for(const total of ["3300000000000","3,300,000,000,000","3,30","3,,300",",300","33,00","3,300원"])
+    assert.ok(manualAmounts("1","",total,"").error);
+  console.log("PASS inclusive amount accepts thousands separators and rejects overlong totals without clipping");
   const zeroTax={price:1100,supply:3300,tax:0,gross:3300};
   assert.deepEqual(manualAmounts("3","","3300","zero"),zeroTax);
   assert.deepEqual(manualAmounts("3","1100","","zero"),zeroTax);
@@ -2874,7 +2889,25 @@ import {supplyAlternatives} from "../static/erp/ledger.js";
   assert.equal(hint(0n,"0","0","invalid"),"");
   console.log("PASS exact supply comparison alternatives respect both input limits");
 }
-import {compareDraftAmounts,slipDifferenceLabel,slipSaveKeys} from "../static/erp/ledger.js";
+import {calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveKeys} from "../static/erp/ledger.js";
+{
+  const rows=[{qty:"1",price:"500",tax:"50",supplyReview:"500"},{qty:"3",price:"",tax:"0",supplyReview:"3000"}];
+  const original=structuredClone(rows);
+  const calc=manualAmounts("3","","3,300","");
+  const review=(total,vat)=>calculatedAmountReview(rows,1,calc,total,vat);
+  assert.match(review("3,850","350"),/합계 일치 · 3,850원 · 세액 일치 · 350원 · 2번째 품목 공급가 일치/);
+  assert.match(review("3,850","349"),/1원 초과/);
+  assert.match(review("3,850","3850"),/원본 총액과 세액이 같습니다/);
+  assert.match(review("3,851","350"),/1원 부족/);
+  assert.deepEqual(rows,original);
+  rows[0].supplyReview="501";
+  assert.match(review("3850","350"),/1번째 품목 공급가 1원 부족/);
+  rows[0].price="";
+  assert.match(review("3850","350"),/모든 품목의 수량/);
+  assert.equal(calculatedAmountReview([{qty:"3"}],0,calc,"",""),"");
+  assert.equal(calculatedAmountReview(rows,1,{error:"확인"},"3850","350"),"");
+  console.log("PASS calculated price and tax compare the proposed whole voucher without changing any source line");
+}
 {
   const row={qty:"1",price:"100",tax:"10"},rows=[row,row];
   assert.ok(compareDraftAmounts("221",rows).reviewLines);
