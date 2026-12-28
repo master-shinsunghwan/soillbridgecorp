@@ -1265,6 +1265,22 @@ export function statementCopySource(db,sales){
   return ordered?.length===sales.length&&ordered.every(e=>ids.has(e.id)&&e.voucher_count===sales.length)?ordered:null;
 }
 
+// Every selected line must still belong to the same complete sale. The register
+// may have been open when another operator entered a return or canceled a sale.
+export function statementCopyError(db,fresh,lines){
+  for(const line of lines){
+    const error=copySourceError(fresh,db.actor,line,false);
+    if(error)return error;
+    const item=db.finance.products.find(p=>p.id===line.sku_id);
+    const current=fresh.finance.products.find(p=>p.id===line.sku_id);
+    if(!item||!current||["code","name","unit"].some(key=>item[key]!==current[key]))
+      return "품목 정보가 변경되었습니다. 장부를 다시 조회하세요.";
+  }
+  if(!statementCopySource(fresh,lines))
+    return "반입 내역이나 원전표 구성을 확인하세요. 장부를 다시 조회하세요.";
+  return "";
+}
+
 export function journalCopyBook(row){
   const cash=!!row?.book_id;
   return copyableSlip(row,cash)?(cash?"cash":"ledger"):"";
@@ -2928,7 +2944,7 @@ export function copySourceError(fresh,actor,original,cash){
   const reason=copyBlockReason(row,cash);
   if(reason)return reason+" · 이 원전표는 사용할 수 없습니다.";
   if(["kind","party_id","book_id","sku_id","cost_type","quantity","price","tax","memo","reference",
-      "trade_date","manual_group","voucher_ref","voucher_line"]
+      "trade_date","manual_group","voucher_ref","voucher_line","voucher_count","party_code","party"]
     .some(key=>row[key]!==original[key]))return "원전표 내용이 변경되었습니다. 장부를 다시 조회하세요.";
   return "";
 }
@@ -13989,6 +14005,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="plan"&&selected)return planEditor(db,selected,api,refresh);
     if(op==="register"&&!isCash())return statementRegister(db,view,api,refresh,null,null,{
       prepare:sales=>canWrite()&&!isCash()&&statementCopySource(db,sales),
+      verify:statementCopyError,
       open:lines=>openForm("copySlip",{original:lines[0],statementCopy:lines})
     });
     if(op==="documents")return documents(db,view,api);

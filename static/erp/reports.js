@@ -1648,7 +1648,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       pick.scrollIntoView({block:"nearest",inline:"nearest"});
     },{once:true});
   }
-  let copy;
+  let copy,pendingCopy;
   function copySource(){
     if(!copy||!chosen.size||chosen.size>10)return;
     const rows=[...chosen];
@@ -1656,6 +1656,8 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
     return copySale.prepare(rows.map(row=>row.sale));
   }
   function tick(){
+    // A new selection or search invalidates even a request for the same rows.
+    pendingCopy=null;
     const available=shown.filter(r=>!r.sheet.canceled);
     const selected=available.filter(r=>chosen.has(r));
     const sum=items=>items.reduce((s,r)=>s+r.sheet.subtotal+r.sheet.tax,0n);
@@ -1687,9 +1689,29 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       copy.type="button";
       copy.title="반품·연동 내역이 없는 수기 매출 한 전표의 모든 품목을 선택하세요. 새 입력창만 열립니다.";
       copy.setAttribute("aria-haspopup","dialog");
-      copy.onclick=()=>{
+      copy.onclick=async()=>{
         const lines=copySource();
-        if(!lines||busy)return;
+        if(!lines||busy||pendingCopy)return;
+        const request=pendingCopy=Symbol();
+        copy.disabled=excel.disabled=true;
+        summary.textContent="원전표와 반입 내역을 확인하고 있습니다.";
+        let error;
+        try{
+          const fresh=await api();
+          if(!modal.open||pendingCopy!==request)return;
+          error=copySale.verify(db,fresh,lines);
+        }catch{
+          error="원전표를 확인하지 못했습니다. 다시 시도하세요.";
+        }
+        if(!modal.open||pendingCopy!==request)return;
+        tick();
+        if(document.querySelector("dialog[open]:not(#statementRegister)"))return;
+        if(error){
+          summary.textContent=error;
+          copy.focus({preventScroll:true});
+          summary.scrollIntoView({block:"nearest"});
+          return;
+        }
         modal.close();
         copySale.open(lines);
       };

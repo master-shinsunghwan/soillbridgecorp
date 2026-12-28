@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails} from "../static/erp/desktop.js";
 import {dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
-import {partyPrivateSummary,statementCopySource,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
   const row={party_id:"A",side:"sale",active:true};
   const finance={privateBooks:[{party_id:"A",side:"purchase",enabled:false}],
@@ -1893,6 +1893,20 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   for(const state of ["draft","posted"])
     assert.equal(copy([first,last],[first,last,{kind:"sale_return",target_id:"b",state}]),null);
   console.log("PASS statement copy requires exactly one complete unlinked sale voucher in original line order");
+  const snapshot={actor:7,permissions:["erp_finance_view","erp_finance_write"],parties:[{id:"P",trade_side:"sale"}],
+    finance:{entries:[first,last],products:[{id:"pan"},{id:"lid",code:"L",unit:"개"}]}};
+  const verify=(entries,fields={})=>statementCopyError(snapshot,{...snapshot,finance:{...snapshot.finance,entries},...fields},[first,last]);
+  assert.equal(verify([last,first]),"");
+  const returned={kind:"sale_return",target_id:last.id,state:"posted"};
+  for(const state of ["draft","posted"])assert.match(verify([first,last,{...returned,state}]),/반입/);
+  assert.equal(verify([first,last,{...returned,reversal_id:"void"}]),"");
+  assert.match(verify([first]),/찾지 못/);
+  assert.match(verify([first,{...last,balju_order:"order"}]),/발주모아/);
+  assert.match(verify([first,{...last,voucher_count:3}]),/변경/);
+  assert.match(verify([first,{...last,party_code:"P2"}]),/변경/);
+  assert.match(verify([first,last],{actor:8}),/사용자/);
+  assert.match(verify([first,last],{finance:{entries:[first,last],products:[{id:"pan"},{id:"lid",code:"L",unit:"박스"}]}}),/품목 정보/);
+  console.log("PASS statement copy rechecks all source lines, sales identity, current products and return status");
   assert.deepEqual(manualPrintRows([b,{...b,manual_group:null,id:"unrelated"},a],b),[a,b]);
   for(const bad of [{state:"draft"},{factor:-1},{party_id:"Q"},{trade_date:"2026-12-23"},
     {kind:"sale_return"},{balju_link:"x"},{movement_id:"m"},{balju_line:"bm"},{reversal_id:"r"},{id:"h"}])
