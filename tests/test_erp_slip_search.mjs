@@ -2518,7 +2518,7 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   console.log("PASS closed manual trade suggests today only for the same party and side when today is open");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnScheduleText,returnReversalSchedule,originalSchedule,settlementInputPreview} from "../static/erp/ledger.js";
+import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnScheduleText,returnReversalSchedule,originalSchedule,settlementInputPreview} from "../static/erp/ledger.js";
 {
   const row={id:"s",kind:"sale",state:"posted",remaining:3300,draft:500n,free:2800n};
   const plan={entry_id:"s",amount:2200,pending:500,remaining:3300,planned_on:"2026-12-26"};
@@ -3342,6 +3342,16 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
     }
   }
   console.log("PASS manual item shortcuts preserve modifiers and IME composition");
+  for(const name of ["date","party","kind","slipCategory","memo","reference","slipNote","paymentMethod","planBook"]){
+    for(const key of ["F2","F5"])assert.equal(appendItemShortcut(key,name),true);
+    assert.equal(appendItemShortcut("F12",name),false);
+  }
+  for(const key of ["F2","F5","F12"]){
+    assert.equal(appendItemShortcut(key,"",true),key!=="F12");
+    for(const name of ["sku","qty","manualStock"])assert.equal(appendItemShortcut(key,name),false);
+    for(const name of ["price","tax"])assert.equal(appendItemShortcut(key,name),true);
+  }
+  console.log("PASS voucher header shortcuts add an item without replacing the current SKU or taking over F12");
   console.log("PASS voucher keyboard commands and IME exclusions");
 }
 {

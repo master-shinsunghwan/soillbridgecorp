@@ -4958,6 +4958,14 @@ export function bookCategoryVersion(items,key){
   return items.find(c=>c.category===key&&c.kind==="memo"&&!c.retired)?.id||"";
 }
 
+// A picker can briefly restore focus to the search box before advancing to a line.
+function withPendingCategory(action){
+  const target=document.activeElement;
+  if(!target?.matches(".categoryLookup input"))return action();
+  target.dataset.itemShortcut="";
+  try{return action();}finally{delete target.dataset.itemShortcut;}
+}
+
 function bindVoucherCategories(pick,items,onSelection){
   const groups=items.filter(c=>!c.retired);
   let edited=false,lastBook,editedBook,bookHint="";
@@ -5071,8 +5079,10 @@ function bindVoucherCategories(pick,items,onSelection){
     }
   };
   query.onblur=e=>{
-    // Keep a pending prefix through preview entry and its focus handoff to a line.
-    if(e.relatedTarget!==more&&e.relatedTarget?.id!=="previewManualItems"&&!$("manualPreview"))resolve();
+    // Preview and item shortcuts may focus a dialog, a line or an invalid field.
+    if(e.relatedTarget===more||e.relatedTarget?.id==="previewManualItems"||
+        $("manualPreview")||query.hasAttribute("data-item-shortcut"))return;
+    resolve();
   };
   query.oninvalid=e=>{
     if(query.form.querySelector(":invalid")!==query)return;
@@ -7947,6 +7957,14 @@ export function manualListShortcut(e){
   if(e.code==="KeyN"||e.key?.toLowerCase()==="n")return "clear";
   if(e.code==="KeyX"||e.key?.toLowerCase()==="x")return "confirmClose";
 }
+// The item and quantity fields edit the current line. Voucher-wide controls
+// add a line instead. Dedicated F12 lookups take precedence in slipShortcut.
+export function appendItemShortcut(key,name,categoryLookup=false){
+  if(["price","tax"].includes(name))return ["F2","F5","F12"].includes(key);
+  return ["F2","F5"].includes(key)&&(categoryLookup||
+    ["date","party","kind","memo","reference","slipNote","slipCategory","paymentMethod","planBook"].includes(name));
+}
+
 export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false,hasRecentPrice=false,blankItem=false){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
   if(directEntry&&e.altKey&&!e.ctrlKey&&!e.shiftKey&&(e.code==="KeyC"||e.key?.toLowerCase()==="c"))
@@ -9637,8 +9655,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       // Fill an empty slot in place, otherwise leave all earlier lines untouched.
       const index=room.replace?current:lines.length;
       lines.splice(index,Number(room.replace),...added);
-      edit(index);
-      (added[0].price?f.tax:f.qty).focus();
+      withPendingCategory(()=>{
+        edit(index);
+        (added[0].price?f.tax:f.qty).focus();
+      });
     }
     function all(initialQuery="",fromPrivate=false){
       const options=voucherProducts(db,kind,party).filter(([id])=>!room.existing.has(id));
@@ -13126,7 +13146,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란·목록 또는 결제방법·결제장부에서 Insert">다음 품목 추가 (Insert)</button> '+
-          '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F5 F12" title="단가·세액에서 F2 또는 F12, 적요·전표번호·참고사항·결제방법·결제장부에서 F2로 다른 품목 추가">품목 일괄등록</button> '+
+          '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F5 F12" title="거래일·거래처·거래 구분·적요·전표번호·참고사항·거래범주·결제방법·결제장부에서 F2로 다른 품목 추가. 단가·세액은 F2 또는 F12">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<button type="button" id="clearManualItems" aria-keyshortcuts="Alt+N" title="저장하지 않은 품목 목록 초기화 (Alt+N)" hidden>품목 목록 초기화</button>'+
           '<button type="button" id="previewManualItems" aria-haspopup="dialog" aria-keyshortcuts="F9" hidden>명세 미리보기 (F9)</button>'+
@@ -14023,8 +14043,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         form.oninput();
         // Only an explicit catalog choice advances a full slip. Quick entry
         // puts the memo before quantity and keeps its own navigation order.
-        if(quickDay||f.qty.disabled||f.qty.readOnly)f.sku.focus();
-        else focusSlipField(f.qty);
+        withPendingCategory(()=>{
+          if(quickDay||f.qty.disabled||f.qty.readOnly)f.sku.focus();
+          else focusSlipField(f.qty);
+        });
       },db,null,traded,{initialQuery,fromPrivate,stockSide:f.kind.value,historyPartyId:f.party.value});
     }
     if(findItem)findItem.onclick=()=>findCatalog();
@@ -15065,7 +15087,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(writing||e.repeat)return;
       const list=$("manualItemList");
       if(list.contains(e.target))form.elements.sku.focus();
-      else list.querySelector('[aria-current="true"] button[data-line]:not([data-remove])')?.focus();
+      else withPendingCategory(()=>
+        list.querySelector('[aria-current="true"] button[data-line]:not([data-remove])')?.focus());
       return;
     }
     if(batch&&dialog.open&&e.key==="Insert"&&plainEntryKey(e,true)&&
@@ -15145,19 +15168,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if(!["draft","voucher_settlement"].includes(payload?.op)||writing||save.disabled||e.repeat)return;
     if(action==="pickBook"){
-      book.focus();
-      book.closest(".entryBook")?.querySelector("button")?.click();
-      return;
+      return withPendingCategory(()=>{
+        book.focus();
+        book.closest(".entryBook")?.querySelector("button")?.click();
+      });
     }
     if(action==="pickItem"){
       const pick=$("findItem"),party=form.elements.party;
       if(!pick||pick.hidden||!party||party.disabled&&!batch)return;
-      // Insert from the voucher header without replacing the selected line.
-      const fromHeader=["F2","F5"].includes(e.key)&&
-        ["memo","reference","slipNote","paymentMethod","planBook"].includes(e.target.name);
-      if(batch&&(fromHeader||["price","tax"].includes(e.target.name))&&batch.appendFromShortcut())return;
-      pick.click();
-      return;
+      return withPendingCategory(()=>{
+        if(batch&&appendItemShortcut(e.key,e.target.name,!!e.target.closest(".categoryLookup"))&&
+            batch.appendFromShortcut())return;
+        pick.click();
+      });
     }
     if(action==="focus")return save.focus();
     if(action==="continue"){
