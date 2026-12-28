@@ -705,6 +705,18 @@ export function excessReturnLimit(quantity,max){
   return String(Number(max));
 }
 
+// A zero maximum alone can also mean a failed recovery lookup. Only show a
+// zero balance after reconciling the original line with every active return.
+export function exhaustedReturnBalance(original,used,unit=""){
+  if(!["sale","purchase"].includes(original?.kind)||!Number.isSafeInteger(original.quantity)||
+      original.quantity<1||used?.quantity!==original.quantity||!Number.isSafeInteger(used.pending)||
+      used.pending<0||used.pending>used.quantity)return null;
+  const side=original.kind==="sale"?"반입":"반출";
+  const parts=["원전표 "+money(original.quantity)+unit,side+" 확정 "+money(used.quantity-used.pending)+unit];
+  if(used.pending)parts.push("반품 초안 "+money(used.pending)+unit+" 제외");
+  return {label:"반품 가능 수량 0"+unit,detail:parts.join(" · ")};
+}
+
 // Label the input with its effective cap, which can be smaller than the
 // original line balance. A pending or failed refresh invalidates the old cap.
 export function returnQuantityLabel(max,unit=""){
@@ -13671,7 +13683,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       };
       syncSettlement();
     }
-    let used,returnWarning="",returnPlans=db.finance.plans,refreshRecovery,stockData=db;
+    let used,returnWarning="",exhausted=null,returnPlans=db.finance.plans,refreshRecovery,stockData=db;
     let returnPending=op==="credit"?pendingByTarget.get(r.id):null;
     const useOriginStock=form.querySelector("[data-use-origin-stock]");
     if(useOriginStock)useOriginStock.onclick=()=>{
@@ -13814,6 +13826,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             form.querySelector("[data-recovery-detail]").hidden=true;
             form.querySelector("[data-recovery-status]").hidden=true;
           }
+          exhausted=null;
+          note.classList.remove("baljuWarning");
+          note.removeAttribute("data-return-balance");
+          note.removeAttribute("data-return-pending");
           returnWarning="반품 잔여를 확인하고 있습니다.";
           // Retain the warehouse ID for retry without showing stale availability.
           if(f.manualStock){
@@ -13825,7 +13841,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           note.textContent=returnWarning;
           form.oninput();
           try{
-            const fresh=await api();
+            const fresh=await api().catch(error=>{
+              if(error instanceof TypeError||error instanceof SyntaxError)
+                throw Error("반품 잔여를 불러오지 못했습니다. 연결을 확인하고 다시 조회하세요.");
+              throw error;
+            });
             if(!dialog.open||!reload.isConnected)return;
             if(fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p)))
               throw Error("사용자 또는 반품 입력 권한을 확인할 수 없습니다. 다시 조회하세요.");
@@ -13889,10 +13909,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             returnWarning=available>0?"":"반품 가능한 잔여 수량이 없습니다.";
             if(refreshRecovery&&!refreshRecovery(fresh)){
               returnWarning="선택한 회수 건의 잔여를 확인할 수 없습니다. 다시 조회하거나 원전표를 다시 선택하세요.";
+            }else if(available===0){
+              const unit=fresh.finance.products.find(p=>p.id===r.sku_id)?.unit||"";
+              exhausted=exhaustedReturnBalance(r,used,unit);
             }
             note.toggleAttribute("data-return-pending",!!used?.pending);
             note.toggleAttribute("data-return-balance",!!used?.quantity);
-            note.textContent=returnWarning||returnBalanceText(r,used)||
+            note.textContent=exhausted?.detail||returnWarning||returnBalanceText(r,used)||
               "원전표 잔여 "+money(available)+" · 잔여 세액 "+money(r.tax)+"원";
             showTaxChange();
             showSplit(fresh,allocations);
@@ -13902,6 +13925,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(!dialog.open||!reload.isConnected)return;
             balanceField.textContent="확인 불가";
             change.hidden=true;
+            exhausted=null;
             returnWarning=error.message||"반품 잔여를 다시 조회하세요.";
             note.textContent=returnWarning;
           }finally{
@@ -13909,6 +13933,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               if(periodButton)periodButton.disabled=false;
               reload.disabled=false;
               if(reselect)reselect.disabled=!returnSnapshot;
+              note.classList.toggle("baljuWarning",!!returnWarning);
               $("moneySubmit").disabled=!!returnWarning;
               if(f.movement)f.movement.disabled=!!returnWarning;
               form.oninput();
@@ -14823,7 +14848,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       const lineSupply=(needsBook?1n:number("qty"))*number("price"),lineTax=number("tax");
       const gross=lineSupply+lineTax;
-      const warning=validateSlipAmounts(form.elements,gross)||returnWarning;
+      const amountWarning=validateSlipAmounts(form.elements,gross);
+      const warning=returnWarning||amountWarning;
       updateRepeatCash();
       syncSettlement?.();
       if(needsBook)previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
@@ -14839,7 +14865,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(max)qty.setCustomValidity("반품 가능 수량 초과 · 최대 "+money(max));
         const hint=$("returnQuantityHint");
         const unit=db.finance.products.find(p=>p.id===r.sku_id)?.unit||"";
-        const label=returnQuantityLabel(returnWarning?"":qty.max,unit);
+        const label=exhausted?.label||returnQuantityLabel(returnWarning?"":qty.max,unit);
         if(qtyLabel.textContent!==label)qtyLabel.textContent=label;
         const excess=max?returnQuantityExcessText(qty.value,max,r.quantity-(used?.quantity||0),unit):"";
         if(hint.textContent!==excess)hint.textContent=excess;

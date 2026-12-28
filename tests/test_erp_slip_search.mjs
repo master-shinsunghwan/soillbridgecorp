@@ -2965,7 +2965,7 @@ import {manualReturnTax,returnTaxHistory} from "../static/erp/ledger.js";
   assert.equal(returnTaxHistory(null,"1","100",100),"");
   console.log("PASS refreshed return tax distinguishes a retained entry from the new suggestion");
 }
-import {excessReturnLimit,returnQuantityExcessText,returnQuantityLabel} from "../static/erp/ledger.js";
+import {excessReturnLimit,returnQuantityExcessText,returnQuantityLabel,exhaustedReturnBalance} from "../static/erp/ledger.js";
 {
   const item={quantity:5,tax:7},used={quantity:2,tax:3,pending:2};
   assert.deepEqual(manualReturnTax(item,used,"1","2"),{quantity:1,tax:2});
@@ -2980,6 +2980,18 @@ import {excessReturnLimit,returnQuantityExcessText,returnQuantityLabel} from "..
   assert.equal(manualReturnTax(item,pending,"2","222"),null);
   assert.deepEqual(manualReturnTax(item,pending,"1","112"),{quantity:1,tax:112});
   console.log("PASS concurrent return invalidates only stale VAT overrides");
+}
+{
+  const sale={kind:"sale",quantity:19};
+  assert.deepEqual(exhaustedReturnBalance(sale,{quantity:19,pending:17},"개"),
+    {label:"반품 가능 수량 0개",detail:"원전표 19개 · 반입 확정 2개 · 반품 초안 17개 제외"});
+  assert.equal(exhaustedReturnBalance({kind:"purchase",quantity:1250},{quantity:1250,pending:0},"세트").detail,
+    "원전표 1,250세트 · 반출 확정 1,250세트");
+  assert.equal(exhaustedReturnBalance(sale,{quantity:19,pending:19}).detail,"원전표 19 · 반입 확정 0 · 반품 초안 19 제외");
+  for(const used of [null,{quantity:18,pending:0},{quantity:20,pending:0},{quantity:19},
+      {quantity:19,pending:-1},{quantity:19,pending:20},{quantity:19,pending:0.5}])
+    assert.equal(exhaustedReturnBalance(sale,used),null);
+  console.log("PASS verified zero return balances distinguish drafts and posted returns from unknown limits");
 }
 assert.equal(returnQuantityLabel("8","개"),"반품 수량 · 최대 8개");
 assert.equal(returnQuantityLabel("1","세트"),"반품 수량 · 최대 1세트");

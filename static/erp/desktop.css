@@ -1376,6 +1376,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #slipPrivate [role=alert]{color:var(--alert)}
 #slipPrivate .buttons{flex-wrap:wrap}
 [data-applied-private]{color:var(--green);overflow-wrap:anywhere}
+#returnLineBalance,#returnQuantityHint{word-break:keep-all;overflow-wrap:anywhere}
 #finDetail [data-private-flag]{display:inline-block;max-width:100%;word-break:keep-all;color:#A6563C}
 @media print{[data-applied-private],[data-private-flag],[data-private-change],[data-posted-private],[data-line-private]{display:none!important}}
 #bookFavorites{width:min(560px,96vw)}
