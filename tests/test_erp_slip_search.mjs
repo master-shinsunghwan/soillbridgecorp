@@ -3911,7 +3911,16 @@ import {slipHeaderOrder,itemHistoryOrder} from "../static/erp/desktop.js";
   assert.equal(slipHeaderOrder("적요","first"),null);
   console.log("PASS item history header order pairs and active column");
 }
-import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledger.js";
+import {originalOptions,returnLookup,settlementLookup,originalPartyOptions} from "../static/erp/ledger.js";
+{
+  const parties=["S1","P1","S2"].map(code=>({id:code,code,name:"동일상호",trade_side:code[0]==="S"?"sale":"purchase"}));
+  const line=(party_id,blocked="")=>({entry:{party_id},blocked});
+  const eligible=originalPartyOptions(parties,[line("S2","소진"),line("S1"),line("S1"),line("missing")]);
+  assert.deepEqual(eligible,[["S1","동일상호 · S1 · 매출처"]]);
+  assert.deepEqual(originalPartyOptions(parties,[line("S2","소진"),line("S2")]),[["S2","동일상호 · S2 · 매출처"]]);
+  assert.deepEqual(originalPartyOptions(parties,[line("P1","회수 대기")]),[]);
+  console.log("PASS original book choices stay in scope and exclude exhausted or missing parties");
+}
 {
   const row={entry:{reference:"A",balju_line:"B"},movementLine:"L-10",warehouse:"두 번째 창고",quantities:{가능:2},search:["물류행:L"]};
   assert.ok(returnLookup('창고:"두 번째 창고" 물류행：L-10 주문행:B 가능:2 전표번호:A')(row));

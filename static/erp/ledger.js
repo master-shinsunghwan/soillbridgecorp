@@ -1478,6 +1478,13 @@ const originalOrders=[["default","기본 순서"],["latest","거래일 내림순
   ["party","거래처명순"],["quantity","원수량 내림순"],["quantityAsc","원수량 오름순"],
   ["price","원단가 내림순"],["priceAsc","원단가 오름순"]];
 
+// Restrict the book picker to parties with selectable originals. An exhausted
+// return still participates in the explanation, never in the choice list.
+export function originalPartyOptions(parties,candidates){
+  const ids=new Set(candidates.filter(c=>!c.blocked).map(c=>c.entry.party_id));
+  return parties.filter(p=>ids.has(p.id)).map(p=>[p.id,partyLabel(p)]);
+}
+
 export function originalOptions(options,entries,order){
   if(order==="default"||!originalOrders.some(([key])=>key===order))return options;
   const field=order.startsWith("price")?"price":order.startsWith("quantity")?"quantity":null;
@@ -10742,7 +10749,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
   window.addEventListener("storage",event=>{
     if(!dialog.open||!db||event.key!==null&&event.key!=="erp.bookmarks.v1."+db.actor)return;
-    for(const field of form.querySelectorAll(".entryBook select"))
+    for(const field of form.querySelectorAll(".entryBook select,[data-original-party]"))
       field.dispatchEvent(new Event("bookmarkschange"));
   });
   // F12, typed searches and favorites share the balance snapshot of this field.
@@ -12052,12 +12059,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return {entry:r,skuCode:skuCodes.get(r.sku_id),option:[r.id,label],amounts,movementLine:journalMovementLine(r,movementById),
         search:[label,r.reference,r.memo,r.slip_note,r.item_note,appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
     });
-    showOriginals({op:"pickSettlement",kind,quickDay:day,ledgerDay:restore?.ledgerDay&&day,ledgerParty:restore?.ledgerParty},name+" · 미결 "+(paying?"매입":"매출")+" 선택",(f,info,id)=>{
-      const options=candidates.filter(settlementLookup(f.lookup.value)).map(c=>c.option);
+    showOriginals({op:"pickSettlement",kind,quickDay:day,ledgerDay:restore?.ledgerDay&&day,ledgerParty:restore?.ledgerParty},name+" · 미결 "+(paying?"매입":"매출")+" 선택",candidates,(f,info,id,scoped)=>{
+      const options=scoped.filter(settlementLookup(f.lookup.value)).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=rows.find(r=>r.id===f.original.value);
-      info.textContent=current?summary(current):!options.length?
-        "검색 결과가 없습니다. 검색어를 지우면 배정 가능한 "+rows.length+"건을 볼 수 있습니다.":
+      info.textContent=current?summary(current):!scoped.length?
+        "선택한 거래처의 미결 전표가 없습니다. 거래처 조건을 확인하세요.":
+        !options.length?"검색 결과가 없습니다. 검색어를 지우면 배정 가능한 "+scoped.length+"건을 볼 수 있습니다.":
         "배정 가능 "+options.length+"건 · 미확정 결제와 반품 초안 금액을 제외했습니다. 실제 이체는 없습니다.";
       if(!current&&previousReserved&&!restore.availabilityChange&&f.lookup.value===restore.query)
         info.textContent="기존 원전표는 초안에 잔액이 모두 배정되어 제외했습니다. "+info.textContent;
@@ -12121,14 +12129,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
         ...originalAmountTerms(e.price,e.gross,left>0&&left<e.quantity?balance?.total:undefined)],blocked:blocked(e)};
     });
-    showOriginals({op:"pickOriginal",kind,quickDay,preferredRecovery:restore?.preferredRecovery},kinds[kind]+" · 원전표 선택",(f,info,id)=>{
-      const matches=candidates.filter(returnLookup(f.lookup.value));
+    showOriginals({op:"pickOriginal",kind,quickDay,preferredRecovery:restore?.preferredRecovery},kinds[kind]+" · 원전표 선택",candidates,(f,info,id,scoped)=>{
+      const matches=scoped.filter(returnLookup(f.lookup.value));
       const options=matches.filter(c=>!c.blocked).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=entries.get(f.original.value);
       info.textContent=current?[current.party_code,recentVoucherLabel(current),products.get(current.sku_id),current.memo,
         currentSpecs.get(current.sku_id),
         source(current),"원수량 "+money(current.quantity),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
+        !scoped.length?"선택한 거래처의 원전표가 없습니다. 거래처 조건을 확인하세요.":
         !matches.length?"검색 결과가 없습니다. 검색어를 지우면 반품 가능한 전표를 볼 수 있습니다.":
         "반품 가능 "+options.length+"건 · "+(returnExclusions(matches)||"완납 전표도 선택할 수 있습니다.");
       if(current){
@@ -12179,14 +12188,63 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   function originalSelection(){
     const {lookup,originalOrder,original}=form.elements;
-    return {kind:payload.kind,query:lookup.value,order:originalOrder.value,id:original.value};
+    return {kind:payload.kind,query:lookup.value,order:originalOrder.value,id:original.value,filterParty:original.dataset.filterParty};
   }
-  function showOriginals(request,title,update,initialId,returns,restore){
+  function bindOriginalParty(candidates,f,restore,render){
+    const options=originalPartyOptions(db.parties,candidates);
+    const bar=document.createElement("div");
+    bar.className="originalParty";
+    bar.innerHTML='<button type="button" data-original-party aria-haspopup="dialog">거래처 찾기</button>'+
+      '<button type="button" data-entry-favorite aria-haspopup="dialog" aria-label="거래처 즐겨찾기 (Ctrl+Z)" title="거래처 즐겨찾기 (Ctrl+Z)">★</button>'+
+      '<button type="button" data-clear-party>조건 해제</button><small role="status"></small>';
+    const find=bar.querySelector("[data-original-party]"),star=bar.querySelector("[data-entry-favorite]");
+    const clear=bar.querySelector("[data-clear-party]"),summary=bar.querySelector("small");
+    const field=f.original;
+    const change=id=>{
+      field.dataset.filterParty=id;
+      clear.hidden=!id;
+      summary.hidden=!id;
+      summary.textContent=id?"선택 거래처 · "+(options.find(row=>row[0]===id)?.[1]||"현재 선택 가능한 전표 없음"):"";
+    };
+    function apply(id){
+      if(!dialog.open||writing||!bar.isConnected||id&&!options.some(row=>row[0]===id))return;
+      change(id);
+      $("moneyError").textContent="";
+      render(field.value);
+      f.lookup.focus();
+    }
+    function openBooks(favoritesOnly){
+      if(writing||!dialog.open||!bar.isConnected)return;
+      findLedgerRow(options,field.dataset.filterParty,"party",db.actor,apply,db,field,null,{favoritesOnly,reviewCurrent:true});
+    }
+    find.onclick=()=>openBooks(false);
+    star.onclick=()=>openBooks(true);
+    clear.onclick=()=>apply("");
+    function sync(){
+      let saved;
+      try{saved=localStorage.getItem("erp.bookmarks.v1."+db.actor);}catch{saved=null;}
+      const visible=bookSlotOptions(options,saved,false).length>0;
+      if(!visible&&document.activeElement===star)find.focus();
+      star.hidden=!visible;
+    }
+    find.addEventListener("bookmarkschange",sync);
+    field.setAttribute("aria-keyshortcuts","Control+Z");
+    field.title="거래처 즐겨찾기 (Ctrl+Z)";
+    field.addEventListener("keydown",e=>{
+      if(bookLookupKey(e,{})!=="favorites")return;
+      e.preventDefault();
+      if(!e.repeat)openBooks(true);
+    });
+    change(restore?.filterParty||"");
+    sync();
+    f.lookup.closest("label").before(bar);
+  }
+  function showOriginals(request,title,candidates,update,initialId,returns,restore){
     payload=request;
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
-      '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다. '+
-      '정확히 찾으려면 대소문자를 구분해 거래처코드:S1 품목코드:PAN 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. '+
+      '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다.</small>'+
+      '<details class="originalHelp"><summary>검색 조건과 예시</summary><small>정확히 찾으려면 대소문자를 구분해 거래처코드:S1 품목코드:PAN 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. '+
       '공백을 포함한 번호는 전표번호:"QA 123" 또는 전표행번호:"QA 123-02"처럼 입력하세요. '+
       (["sale_return","receipt"].includes(request.kind)?"출고 물류행은 물류행:SB-TEST-001로 찾을 수 있습니다. ":"")+
       (request.op==="pickOriginal"&&canMove()?"원전표 구분은 재고처리:장부만, 재고처리:창고, 재고처리:연동으로 검색하세요. ":"")+
@@ -12195,7 +12253,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원전표 행별 금액(원단가:1000 원공급가:6000 원세액:600 원합계:6600)·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
       (request.op==="pickOriginal"?(canMove()?' 원전표 창고를 정확히 찾으려면 창고:본창고 또는 창고:"제2 창고"를 입력하세요.':"")+" 취소된 반품도 전표번호로 찾을 수 있습니다. 반품 수량 검색 예시　원수량:6 확정:1 초안:1 잔여:4 가능:2 (취소 제외, 가능 수량은 회수분 반영) 원전표 행별 잔여 금액 예시　잔여공급가:4000 잔여세액:400 잔여합계:4400 (결제와 무관)":
-        " 금액 검색 예시　합계:12000 미결:9000 초안:1000 가능:8000")+'</small>'+
+        " 금액 검색 예시　합계:12000 미결:9000 초안:1000 가능:8000")+'</small></details>'+
       '<label>검색순서<select name="originalOrder">'+opts(originalOrders,"default")+'</select></label>'+
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p><div id="originalNotes"></div>'+
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>'+
@@ -12230,8 +12288,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     };
     form.oninput=null;
+    if(!scopeLabel)bindOriginalParty(candidates,f,restore,render);
     function render(id){
-      update(f,info,id);
+      const filter=f.original.dataset.filterParty;
+      update(f,info,id,filter?candidates.filter(c=>c.entry.party_id===filter):candidates);
       const original=entries.get(f.original.value);
       if(original)info.insertAdjacentHTML("beforeend",settlementPartyHint(original));
       const applied=appliedPrivateName(original);
@@ -12284,7 +12344,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     bindDraftControls(false);
     $("moneyError").textContent="";
     dialog.showModal();
-    if(restore||view.journalEntry||request.op==="pickSettlement")f.lookup.focus();
+    f.lookup.focus();
   }
 
   function carryTargetLabel(row){
@@ -15754,6 +15814,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         field.oninput=()=>{if($("moneyError").textContent===message)$("moneyError").textContent="";};
         field.focus();
         field.select();
+        return;
+      }
+    }
+    if(["pickOriginal","pickSettlement"].includes(payload.op)){
+      const field=form.elements.original,party=field.dataset.filterParty;
+      if(party&&entries.get(field.value)?.party_id!==party){
+        $("moneyError").textContent="선택한 거래처의 원전표를 다시 확인하세요.";
+        field.focus();
         return;
       }
     }
