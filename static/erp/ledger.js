@@ -954,7 +954,7 @@ export function needsSlipItemReview(name,{sku,costType,kind},direct=false){
     !sku.disabled&&!sku.hidden&&!costType?.value;
 }
 
-export function needsSlipDateReview(name,fields,reviewMemo=false){
+export function needsSlipDateReview(name,fields,reviewMemo=false,wholeSettlement=false){
   const date=fields.date;
   if(!date||date.disabled||date.readOnly||date.hidden)return false;
   // A mouse or touch can jump straight to amounts, bypassing the book step.
@@ -967,6 +967,9 @@ export function needsSlipDateReview(name,fields,reviewMemo=false){
       trades.includes(fields.kind?.value)&&!date.validity.valid;
   }
   if(fields.returnMode&&(amountStep||name==="movement"))return !date.validity.valid;
+  // Whole vouchers display the allocated total without an editable price or kind.
+  if(wholeSettlement&&fields.book?.value&&!fields.book.disabled&&["reference","memo"].includes(name))
+    return !date.validity.valid;
   // Linked receipts and payments have different full and quick field orders.
   // Neither path may skip the original trade or book opening date limit.
   if(linkedPaymentFields(fields)&&["reference","memo","slipCategory","price"].includes(name))
@@ -13343,6 +13346,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         result.className="baljuWarning";
         $("moneySubmit").disabled=true;
       }
+      // Keep empty-book lookup available when only the settlement date blocks saving.
+      book.toggleAttribute("data-review-settlement-date",!!balanceDb&&!form.elements.date.validity.valid);
       const preview=balanceDb&&form.elements.date.validity.valid?voucherBookPreview(balanceDb.finance.books.find(b=>b.id===book.value),
         payload.kind,payload.parts,payload.amount):"";
       showSlipBalance(balanceHint,balanceDb?book.value:"",true,book,preview,balanceDb||db);
@@ -16085,10 +16090,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         // F9 puts the memo before amounts. A jump there still needs a valid
         // date, but must not require amounts before the memo is entered.
         const reviewMemo=advance===directSlipStep||advance===quickSlipStep;
-        if((credit&&step==="date")||needsSlipDateReview(e.target.name,f,reviewMemo)){
+        if((credit&&step==="date")||needsSlipDateReview(e.target.name,f,reviewMemo,payload.op==="voucher_settlement")){
           // Resume only the interrupted entry. Tab, clicks and a new
           // dialog must keep the usual date-to-book navigation.
-          if(!payload.quickEntry&&payload.op==="draft"&&
+          const paymentField=(settlement||linkedPaymentFields(f))&&
+            ["reference","memo","slipCategory","price"].includes(e.target.name);
+          if(paymentField||!payload.quickEntry&&payload.op==="draft"&&
               (["sku","costType","qty","price","tax","movement","memo"].includes(e.target.name)||
                credit&&e.target===f.reference)){
             rememberDateField(f.date,e.target);
@@ -16114,7 +16121,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         // Clearing or leaving tax blank never changes it. Enter first previews zero in place.
         if(e.target===f.tax&&zeroTax&&!zeroTax.hidden)return zeroTax.click();
         if(!e.target.reportValidity())return;
-        if((credit||payload.quickEntry)&&e.target===f.date&&resumeAfterDate(f.date))return;
+        if(e.target===f.date&&resumeAfterDate(f.date))return;
         if(step==="review"){
           // Resolve a known amount discrepancy before asking for the voucher number.
           // Incomplete rows still need normal field validation first.
@@ -16210,7 +16217,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       try{e.target.showPicker();}catch{e.target.focus();}
       return;
     }
-    if(!["draft","voucher_settlement"].includes(payload?.op)||writing||save.disabled||e.repeat)return;
+    if(!["draft","voucher_settlement"].includes(payload?.op)||writing||e.repeat)return;
+    if(save.disabled&&!(action==="pickBook"&&book?.hasAttribute("data-review-settlement-date")))return;
     if(action==="pickBook"){
       return withPendingCategory(()=>{
         book.focus();

@@ -627,6 +627,21 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
   console.log("PASS linked receipt and payment field jumps recheck the selected date");
 }
 {
+  const fields={date:{validity:{valid:false}},book:{value:"B"}};
+  for(const name of ["reference","memo"]){
+    assert.ok(needsSlipDateReview(name,fields,false,true));
+    assert.ok(!needsSlipDateReview(name,fields));
+    for(const book of [{value:""},{value:"B",disabled:true}]){
+      assert.ok(!needsSlipDateReview(name,{...fields,book},false,true));
+    }
+    for(const date of [{validity:{valid:true}},{disabled:true},{readOnly:true},{hidden:true}]){
+      assert.ok(!needsSlipDateReview(name,{...fields,date},false,true));
+    }
+  }
+  assert.ok(!needsSlipDateReview("date",fields,false,true));
+  console.log("PASS whole-voucher settlements recheck dates without a separate amount or kind input");
+}
+{
   const fields={date:{validity:{valid:false}},party:{value:"P"},kind:{value:"purchase"}};
   assert.equal(needsSlipDateReview("party",fields),true);
   assert.equal(needsSlipDateReview("kind",fields),true);
