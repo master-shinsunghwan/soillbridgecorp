@@ -5132,7 +5132,16 @@ console.log("PASS exact item and source or posting date filters ignore incidenta
 }
 import {ledgerScopeRows} from "../static/erp/ledger.js";
 import {verifyBalances} from "../static/erp/ledger.js";
-import {ledgerCategoryOptions,filterLedgerCategories} from "../static/erp/desktop.js";
+import {ledgerCategoryOptions,filterLedgerCategories,primaryCategoryOrder} from "../static/erp/desktop.js";
+{
+  const selected=new Set(["a","b","c","d"]);
+  assert.deepEqual(primaryCategoryOrder(selected,"c"),["c","a","b","d"]);
+  assert.deepEqual(primaryCategoryOrder(selected,"a"),["a","b","c","d"]);
+  assert.deepEqual(primaryCategoryOrder(selected,"unknown"),["a","b","c","d"]);
+  assert.deepEqual([...selected],["a","b","c","d"]);
+  assert.deepEqual(primaryCategoryOrder([],"a"),[]);
+  console.log("PASS primary voucher category moves first without losing filtered selections or editing the original set");
+}
 {
   const a={category:"1",kind:"memo",name:"가을"},b={category:"2",kind:"budget",name:"가을"};
   const other={category:"3",kind:"memo",name:"행사"};

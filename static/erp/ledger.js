@@ -4990,13 +4990,22 @@ function bindVoucherCategories(pick,items){
   function replacePrimary(id){
     update(id?[id,...remaining().filter(other=>other!==id)]:[]);
   }
-  function browse(returnToPick=false){
+  function focusNext(){
+    // A copied slip may put the amounts after the category. Follow the
+    // actual form order, skipping optional search and multi-select tools.
+    const next=Array.from(query.form.elements).find(field=>
+      field.name&&field.matches("input,select,textarea")&&!field.disabled&&!field.readOnly&&
+      field.tabIndex>=0&&field.getClientRects().length&&
+      (query.compareDocumentPosition(field)&Node.DOCUMENT_POSITION_FOLLOWING));
+    (next||pick).focus();
+  }
+  function browse(onConfirm){
     const term=query.value.trim();
     clearQuery();
     chooseCategories(options,[pick.value,...remaining()].filter(Boolean),ids=>{
       update(ids);
-      if(returnToPick)pick.focus();
-    },term);
+      onConfirm?.();
+    },term,{allowPrimary:true});
   }
   function resolve(){
     const match=categoryPrefix(groups,query.value);
@@ -5013,7 +5022,7 @@ function bindVoucherCategories(pick,items){
       if(e.key!=="F12"||!plainEntryKey(e,true))return;
       e.preventDefault();
       e.stopPropagation();
-      if(!e.repeat&&!pick.disabled)browse(true);
+      if(!e.repeat&&!pick.disabled)browse(()=>pick.focus());
     });
   }
   bindSearchInput(query,()=>{
@@ -5035,18 +5044,12 @@ function bindVoucherCategories(pick,items){
       e.preventDefault();
       if(e.repeat)return;
       if(resolve())pick.focus();
-      else browse();
+      else browse(()=>pick.focus());
     }else if(e.key==="Tab"&&plainEntryKey(e,true)&&query.value.trim()){
       e.preventDefault();
       if(e.repeat)return;
-      if(!resolve())return browse();
-      // A copied slip may put the amounts after the category. Follow the
-      // actual form order, skipping optional search and multi-select tools.
-      const next=Array.from(query.form.elements).find(field=>
-        field.name&&field.matches("input,select,textarea")&&!field.disabled&&!field.readOnly&&
-        field.tabIndex>=0&&field.getClientRects().length&&
-        (query.compareDocumentPosition(field)&Node.DOCUMENT_POSITION_FOLLOWING));
-      (next||pick).focus();
+      if(!resolve())return browse(focusNext);
+      focusNext();
     }
   };
   query.onblur=e=>{
