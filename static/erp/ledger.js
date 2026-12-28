@@ -2268,7 +2268,7 @@ export function quickFavoriteRows(saved,query,cash,products){
     const kind=caption(r),date=r.trade_date,ref=r.reference;
     const amounts=cash?[total]:[amount,tax,total];
     if(matches([slot,book,kind,date,ref,memo,...amounts,...amounts.map(n=>n.replaceAll(",",""))]))
-      results.push({slot,id,usable:true,book,kind,date,ref,memo,amount,tax,total});
+      results.push({slot,id,usable:true,book,kind,kindCode:r.kind,date,ref,memo,amount,tax,total});
   }
   return results;
 }
@@ -2363,7 +2363,13 @@ function reviewFavorites(readFavorites,cash,products,select,move){
     body.innerHTML=rows.map(r=>r.usable?
       `<tr><td><button type="button" data-slot="${r.slot}">${r.slot}번</button>
         <button type="button" data-change="${r.slot}" aria-label="${r.slot}번 즐겨찾기 번호 변경">변경</button></td>
-        ${columns.map(([field,title])=>`<td data-label="${title}" class="${numeric(field)?"num":""} ${field}">${esc(r[field]||"—")}</td>`).join("")}</tr>`:
+        ${columns.map(([field,title])=>{
+          const value=r[field]||"—";
+          const tone=numeric(field)&&amountTone(value);
+          const attr=tone?' data-amount="'+tone+'"':"";
+          const content=field==="kind"?tradeLabel(r.kindCode,value):esc(value);
+          return `<td data-label="${title}" class="${numeric(field)?"num":""} ${field}"${attr}>${content}</td>`;
+        }).join("")}</tr>`:
       `<tr><td>${r.slot}번</td><td colspan="${columns.length}">사용 불가 · 원전표 확인</td></tr>`).join("");
     table.scrollTop=0;
   }
@@ -2556,9 +2562,12 @@ function quickHistory(db,day,onSaved){
       const label=[r.party||r.book,r.party_code].filter(Boolean).join(" · ");
       const values=[r.trade_date,label,caption(r),voucherNumber(r),r.memo,gross-tax,tax,gross,
         r.party?r.book:"",labels[status]];
-      return "<tbody>"+reportRow(values,columns)+"</tbody>";
+      return "<tbody>"+reportRow(values,columns,r.kind)+"</tbody>";
     }).join("");
-    const sums=Array.from(totals,([key,t])=>`<p class="printSum">${labels[key]} ${t.count}건　금액 ${money(t.gross-t.tax)}원　세액 ${money(t.tax)}원　합계 ${money(t.gross)}원</p>`).join("");
+    const sums=Array.from(totals,([key,t])=>`<p class="printSum"><span>${labels[key]} ${t.count}건</span>
+      <span>금액 ${amountHTML(t.gross-t.tax,true)}</span>
+      <span>세액 ${amountHTML(t.tax,true)}</span>
+      <span>합계 ${amountHTML(t.gross,true)}</span></p>`).join("");
     section.innerHTML=`<h2>빠른전표 발행내역</h2>
       <p>${esc(from)} ~ ${esc(to)}　내 입력 · ${esc(labels[f.state.value]||"전체")}　${rows.length}건</p>
       ${body?`<div><table><thead><tr>${columns.map(c=>"<th>"+c+"</th>").join("")}</tr></thead>${body}</table></div>${sums}`:
@@ -4292,11 +4301,14 @@ export function ledgerSubtotals(rows,{daily,monthly,running}){
   return after;
 }
 
-function reportRow(values,columns){
+export function reportRow(values,columns,tradeKind){
   return "<tr>"+values.map((v,i)=>{
-    const title=columns[i],currency=/증감$|^전표액|^(단가|공급가액|세액|합계)$/.test(title);
-    const attr=currency&&amountTone(v)?' data-amount="'+amountTone(v)+'"':"";
-    return `<td data-label="${esc(title)}"${attr}>${esc(typeof v==="bigint"?money(v):v)}</td>`;
+    const title=columns[i],currency=/증감$|^전표액|^(단가|공급가액|금액|세액|합계)$/.test(title);
+    const tone=currency&&amountTone(v);
+    const attr=tone?' data-amount="'+tone+'"':"";
+    const text=typeof v==="bigint"?money(v):v;
+    const content=tradeKind&&title==="구분"?tradeLabel(tradeKind,text):esc(text);
+    return `<td data-label="${esc(title)}"${attr}>${content}</td>`;
   }).join("")+"</tr>";
 }
 

@@ -874,7 +874,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickHistoryOrigin} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickHistoryOrigin,reportRow} from "../static/erp/ledger.js";
 {
   const entry={party_id:"S",kind:"sale",trade_date:"2026-12-23",reference:"ROW-02",voucher_ref:"A",
     voucher_line:2,voucher_count:3,balju_order:"SO-01",balju_line:"L-2"};
@@ -3591,6 +3591,8 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
   assert.equal(rows.length,1);
   assert.equal(rows[0].slot,"1");
   assert.deepEqual([rows[0].amount,rows[0].tax,rows[0].total],["20,000","2,000","22,000"]);
+  assert.equal(rows[0].kindCode,"purchase");
+  assert.equal(search("7번",true)[0].kindCode,"expense");
   assert.deepEqual(search("9번"),[{slot:"9",usable:false}]);
   assert.deepEqual(search("8번"),[{slot:"8",usable:false}]);
   assert.deepEqual(search("현금검증"),[]);
@@ -4364,6 +4366,21 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   for(const kind of ["sale","purchase","income","expense","receipt","payment"])
     assert.deepEqual(quickHistoryAmounts({kind,gross:500,tax:50}),{gross:500n,tax:50n});
   console.log("PASS quick voucher history signs returns once and preserves original signs in canceled history");
+}
+{
+  const columns=["구분","전표번호","적요","금액","세액","합계"];
+  const row=reportRow(["반입","00042","<반품> 500원",-1000n,-100n,-1100n],columns,"sale_return");
+  assert.match(row,/data-trade-tone="return">반입</);
+  assert.match(row,/data-label="전표번호">00042</);
+  assert.match(row,/data-label="적요">&lt;반품&gt; 500원</);
+  assert.equal(row.match(/data-amount="negative"/g).length,3);
+  assert.match(row,/data-label="금액" data-amount="negative">-1,000</);
+  const incoming=reportRow(["입금","1","1000",1000n,0n,1000n],columns,"income");
+  assert.match(incoming,/data-trade-tone="income">입금</);
+  assert.match(incoming,/data-label="세액" data-amount="zero">0</);
+  assert.equal(incoming.match(/data-amount="positive"/g).length,2);
+  assert.doesNotMatch(reportRow(["매출",""],["구분","금액"]),/data-trade-tone|data-amount/);
+  console.log("PASS quick history keeps the trade kind independent of three signed amount columns and plain references");
 }
 {
   const a="2026-06-01",b="2026-07-15";

@@ -1513,7 +1513,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #quickFavoriteChange{width:min(440px,95vw)}
 }
 #quickFavoriteReview td:is(.book,.memo,.ref){white-space:normal;overflow-wrap:anywhere}
-#quickFavoriteReview td.total{color:var(--green);font-weight:600}
+#quickFavoriteReview td.num{text-align:right}
+#quickFavoriteReview td.total{font-weight:700}
 @media screen and (min-width:761px){
  #quickFavoriteReview{width:min(1140px,96vw)}
  #quickFavoriteReview td:is(.book,.memo,.ref){min-width:110px}
@@ -1934,6 +1935,11 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #tradePreview.quickHistory input[type=date]{width:auto}
 #tradePreview.quickHistory [data-history-item]{display:block;color:var(--muted);margin-top:4px}
 #tradePreview.quickHistory .printSum{break-inside:avoid;word-break:keep-all}
+#tradePreview.quickHistory tr td[data-amount]{text-align:right}
+#tradePreview.quickHistory .printSum [data-amount]{font-weight:700;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media screen {
+ #tradePreview.quickHistory .printSum{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 12px}
+}
 #tradePreview.quickHistory [data-history-favorite]{display:block;min-height:32px;margin:4px auto 0;color:var(--green);background:var(--selected);border-color:var(--outline)}
 #tradePreview.journalPrint .journalCompact .journalBalances{border-top:1px solid var(--control);padding-top:10px;margin-top:12px;line-height:1.7}
 #tradePreview.journalPrint .journalCompact :is(.journalBalances,.printSum){break-inside:avoid;word-break:keep-all}
@@ -1944,6 +1950,9 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.journalPrint label{display:block;min-width:0;font-size:13px}
  #tradePreview.quickHistory input[type=date]{display:block;width:100%}
  #tradePreview.quickHistory .quickRows td:nth-child(5){grid-column:1/-1;background:var(--soft)}
+ #tradePreview.quickHistory .printSum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 6px}
+ #tradePreview.quickHistory .printSum>span:first-child{grid-column:1/-1;text-align:left}
+ #tradePreview.quickHistory .printSum [data-amount]{display:block}
  #tradePreview.journalPrint select{display:block;width:100%;max-width:none;min-width:0}
  #tradePreview.journalPrint section{padding:8px}
  #tradePreview.journalPrint :is(table,tbody){display:block;min-width:0}
