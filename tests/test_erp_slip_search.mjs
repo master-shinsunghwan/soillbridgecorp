@@ -1529,7 +1529,29 @@ import {lineDiscountLimits} from "../static/erp/ledger.js";
   assert.equal(lineDiscountLimits(999999999999,"99999999"),null);
   console.log("PASS fixed line discount range respects unit divisibility and both amount caps");
 }
-import {blankItemTaxes} from "../static/erp/ledger.js";
+import {blankItemTaxes,manualTaxSourceError} from "../static/erp/ledger.js";
+{
+  const products=[{id:"a",code:"PAN",name:"팬",unit:"개"},{id:"b",code:"LID",name:"뚜껑",unit:"개"}];
+  const db={actor:3,permissions:["erp_finance_view","erp_finance_write","erp_view"],
+    parties:[{id:"S",trade_side:"sale"},{id:"B",trade_side:"purchase"}],
+    finance:{products},itemProfiles:[{code:"PAN",tax_free:true},{code:"LID",tax_free:false}]};
+  const first={index:0,sku:"a"},second={index:2,sku:"b"};
+  const check=(fresh,rows=[first,second])=>manualTaxSourceError(db,fresh,"S","sale",rows);
+  assert.equal(check(db),"");
+  assert.equal(manualTaxSourceError(db,db,"B","purchase",[first]),"");
+  assert.match(manualTaxSourceError(db,db,"B","sale",[first]),/거래처/);
+  assert.match(check({...db,actor:4}),/사용자/);
+  assert.match(check({...db,permissions:["erp_finance_view","erp_finance_write"]}),/권한/);
+  assert.match(check({...db,permissions:["erp_finance_view","erp_view"]}),/권한/);
+  const changed={...db,itemProfiles:[...db.itemProfiles,{code:"LID",tax_free:true}]};
+  assert.match(check(changed),/3번째 품목 · LID .*과세/);
+  assert.equal(check(changed,[first]),"");
+  assert.match(check({...db,itemProfiles:[]}),/PAN .*과세/);
+  assert.match(check({...db,finance:{products:[products[0]]}}),/LID .*품목/);
+  assert.match(check({...db,finance:{products:[{...products[0],unit:"상자"},products[1]]}}),/PAN .*단위/);
+  assert.equal(check({...db,itemProfiles:db.itemProfiles.map(p=>({...p,purchase_price:4000}))}),"");
+  console.log("PASS tax and exempt notes recheck only selected items, tax flags, units, access and party side");
+}
 {
   const line={sku:"A",qty:"3",price:"105",tax:""};
   const rows=[line,{...line,tax:"0"},{...line,tax:"5"},{...line,sku:"B"},{...line,qty:""},{...line,price:"999999999999"}];

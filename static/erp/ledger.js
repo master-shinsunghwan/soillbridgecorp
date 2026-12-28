@@ -5110,6 +5110,25 @@ function balanceCheck(db,api,cash,scope){
 }
 
 // Positive, whole-won manual item only. No rate is applied while typing a voucher.
+// Validate only the rows the operator chose to fill. A different item with
+// an existing tax amount or note never becomes a new target after the lookup.
+export function manualTaxSourceError(db,fresh,party,kind,targets){
+  const access=priceAccessError(db,fresh);
+  if(access)return access;
+  if(!fresh.finance||db.permissions.includes("erp_view")!==fresh.permissions.includes("erp_view"))
+    return "품목 조회 권한이 변경되었습니다. 장부를 다시 조회하세요.";
+  if(!trades.includes(kind)||party&&!fresh.parties?.some(p=>p.id===party&&p.trade_side===kind))
+    return "거래처와 거래 구분을 다시 확인하세요.";
+  for(const {index,sku} of targets){
+    const error=priceProductError(db,fresh,sku);
+    if(error){
+      const code=db.finance.products.find(p=>p.id===sku)?.code;
+      return (index+1)+"번째 품목 · "+(code||"미확인")+" · "+error;
+    }
+  }
+  return "";
+}
+
 export function blankItemTaxes(lines,exempt,mode,skip=-1){
   if(!["round","truncate","zero"].includes(mode))return [];
   return lines.flatMap(({sku,qty,price,tax},index)=>{
@@ -5492,7 +5511,7 @@ export function manualAmountsHTML(r,tax){
   return html;
 }
 
-function openManualAmounts(form,terms,marked,batch){
+function openManualAmounts(form,terms,marked,batch,verifyTax){
   const f=form.elements;
   const old=$("manualAmounts");
   if(f.price.disabled||f.costType.value||!f.party.value||old?.open)return;
@@ -5536,6 +5555,7 @@ function openManualAmounts(form,terms,marked,batch){
   const originalVat=review?.querySelector("[data-vat-review]").value;
   const rows=review?batch?.dueRows()||[{qty,supplyReview:review.querySelector("[data-supply-review]").value}]:[];
   const active=batch?.currentIndex()??0;
+  const sku=f.sku.value;
   if(mode)mode.oninput=()=>{
     // A hidden rounding choice must not apply when returning to the standard rate.
     if(!fromTotal&&mode.value!=="standard")field.value="";
@@ -5575,12 +5595,14 @@ function openManualAmounts(form,terms,marked,batch){
     else if(!r.error)use.focus();
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
-  use.onclick=()=>{
+  use.onclick=async()=>{
+    if(!modal.open||use.hasAttribute("data-price-checking"))return;
     const r=calculate();
     if(r.error)return;
+    if(sku&&!await verifyTax(use,[{index:active,sku}],result))return;
     modal.close();
     if(!form.isConnected||!form.closest("dialog[open]")||taxScope(f)!==scope||
-        f.qty.value!==qty||f.price.value!==price||f.tax.value!==tax)return;
+        (batch?.currentIndex()??0)!==active||f.qty.value!==qty||f.price.value!==price||f.tax.value!==tax)return;
     if(fromTotal)f.price.value=r.price;
     f.tax.value=r.tax;
     terms.taxBasis={scope,qty,price:f.price.value,tax:f.tax.value,
@@ -10186,7 +10208,7 @@ export function copiedStatementItem(row,product,scope){
     taxBasis:{scope,qty,price,tax,method:"전표 복사",sourceDay:row.trade_date}};
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField,copyExtras,refreshInput,verifyPrice){
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
   // The purchase lookup can refresh while a different line is being edited.
@@ -10226,11 +10248,17 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         f.tax.disabled||f.tax.readOnly)return [];
     return blankItemTaxes(lines,taxFreeItems,mode,f.tax.validity.badInput?current:-1);
   }
-  for(const button of taxButtons)button.onclick=()=>{
+  function checkTaxItems(button,indices){
+    if(!indices.length||save.disabled)return false;
+    const targets=indices.map(index=>({index,sku:index===current?f.sku.value:lines[index].sku}));
+    return verifyTax(button,targets);
+  }
+  for(const button of taxButtons)button.onclick=async()=>{
     if(save.disabled)return;
     lines[current]=read();
-    const mode=button.dataset.blankTaxes;
-    for(const {index,tax} of taxTargets(mode)){
+    const mode=button.dataset.blankTaxes,targets=taxTargets(mode);
+    if(!await checkTaxItems(button,targets.map(row=>row.index)))return;
+    for(const {index,tax} of targets){
       const row=lines[index];
       row.tax=tax;
       row.taxBasis={scope:taxScope(f,row.sku),qty:row.qty,price:row.price,tax,
@@ -10244,10 +10272,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     f.tax.focus();
   };
   const noteTargets=()=>emptyExemptNotes(lines,taxFreeItems,f.tax.validity.badInput||note.value?current:-1);
-  batchNotes.onclick=()=>{
+  batchNotes.onclick=async()=>{
     if(save.disabled||lines.length<2||!["sale","purchase"].includes(f.kind.value))return;
     lines[current]=read();
-    for(const i of noteTargets()){
+    const targets=noteTargets();
+    if(!await checkTaxItems(batchNotes,targets))return;
+    for(const i of targets){
       if(i===current)note.value="면세";
       else lines[i].itemNote="면세";
     }
@@ -10259,15 +10289,16 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       taxFreeItems.has(f.sku.value)&&!f.tax.disabled&&!f.tax.readOnly&&!f.tax.value&&!f.tax.validity.badInput&&
       /^[1-9]\d{0,7}$/.test(f.qty.value)&&/^[1-9]\d{0,11}$/.test(f.price.value);
   }
-  zeroTax.onclick=()=>{
-    if(save.disabled||!canEnterZero())return;
+  zeroTax.onclick=async()=>{
+    if(!canEnterZero()||!await checkTaxItems(zeroTax,[current]))return;
     f.tax.value="0";
     f.tax.dispatchEvent(new Event("input",{bubbles:true}));
     f.tax.focus();
     f.tax.select();
   };
-  taxNote.onclick=()=>{
-    if(save.disabled||note.disabled||note.value||!taxFreeItems.has(f.sku.value)||f.tax.validity.badInput||!emptyOrZeroTax(f.tax.value))return;
+  taxNote.onclick=async()=>{
+    if(note.disabled||note.value||!taxFreeItems.has(f.sku.value)||f.tax.validity.badInput||!emptyOrZeroTax(f.tax.value))return;
+    if(!await checkTaxItems(taxNote,[current]))return;
     note.value="면세";
     form.oninput();
     note.focus();
@@ -15283,7 +15314,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // replace the button or its status text. Batch selection also redraws
     // the status on each change even though the apply button stays put.
     let clearPriceCheck;
-    async function verifyPrice(button,validate,status=null){
+    function verifyTax(button,targets,status=null){
+      const party=form.elements.party.value,kind=form.elements.kind.value;
+      return verifyPrice(button,fresh=>manualTaxSourceError(db,fresh,party,kind,targets),status,true);
+    }
+    async function verifyPrice(button,validate,status=null,taxCheck=false){
       if(writing||!dialog.open||!button.isConnected||button.hasAttribute("data-price-checking"))return false;
       const owner=button.closest("dialog");
       clearPriceCheck?.();
@@ -15293,6 +15328,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       container.querySelector("[data-price-check]")?.remove();
       const message=document.createElement("small");
       message.dataset.priceCheck="";
+      if(taxCheck)message.dataset.taxCheck="";
       message.style.display="block";
       if(status)status.append(message);
       else{
@@ -15307,13 +15343,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       };
       button.dataset.priceChecking="";
       button.setAttribute("aria-busy","true");
-      message.textContent="단가 정보 확인 중…";
+      const subject=taxCheck?"품목 과세 구분":"단가 정보";
+      message.textContent=subject+" 확인 중…";
       let error;
       try{
         const fresh=await api();
         if(current())error=validate(fresh);
       }catch{
-        error="단가 정보를 확인하지 못했습니다. 다시 시도하세요.";
+        error=subject+(taxCheck?"을":"를")+" 확인하지 못했습니다. 다시 시도하세요.";
       }
       if(clearPriceCheck!==clear)return false;
       const valid=current();
@@ -15353,7 +15390,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     let purchaseSnapshot=db;
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField,
-      multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice);
+      multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax);
     if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField);
     const updateCopyQuantity=copyReview?bindQuantityReview(form,terms,
       sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,true):null;
@@ -15529,7 +15566,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const basis=manualTaxBasis(form.elements);
         if(basis)terms.taxBasis={...basis,method:"전표 복사",sourceDay:r.trade_date};
       }
-      calculate.onclick=()=>openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value),batch);
+      calculate.onclick=()=>openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value),batch,verifyTax);
       form.elements.tax.addEventListener("input",()=>{terms.taxBasis=enteredTaxBasis(form.elements);});
       terms.taxHint=document.createElement("p");
       terms.taxHint.className="baljuWarning";
@@ -15598,6 +15635,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     form.oninput=()=>refreshInput();
     function refreshInput(restoredLine){
       if(!draft)return updatePeriod?.();
+      // Tax buttons survive line switches. Invalidate pending actions on edits
+      // and restores before a late result can write to a different line.
+      if(form.querySelector("[data-price-checking]"))clearPriceCheck?.();
+      form.querySelector("[data-tax-check]")?.remove();
       const kindField=form.elements.kind;
       if(kindField){
         const tone=tradeTone(kindField.value);
