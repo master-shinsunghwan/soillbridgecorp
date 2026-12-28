@@ -2582,8 +2582,39 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     scope.textContent="선택 원장 · "+partyLabel(ledger);
     modal.querySelector("h2 + p").prepend(scope,document.createElement("br"));
   }
+  // Keep the chosen date and the other trade buttons available when setup is incomplete.
+  function missingSetup(button,message,register){
+    modal.querySelector("[data-quick-missing]")?.remove();
+    const hint=document.createElement("p");
+    hint.dataset.quickMissing="";
+    hint.setAttribute("role","alert");
+    hint.textContent=message;
+    if(register){
+      const add=document.createElement("button");
+      add.type="button";
+      add.dataset.quickRegister="";
+      add.textContent="입출금 장부 등록";
+      add.onclick=()=>{
+        modal.close();
+        register.focus();
+        register.click();
+      };
+      hint.append(" ",add);
+    }
+    button.parentElement.after(hint);
+    hint.scrollIntoView({block:"nearest"});
+  }
   for(const button of buttons){
-    button.onclick=()=>{modal.close();startNew(button.dataset.quickKind,day());};
+    button.onclick=()=>{
+      const kind=button.dataset.quickKind;
+      if((cash||kind==="payment"||kind==="receipt")&&!db.finance.books.length){
+        const register=switchBook&&$("dayFirstBook");
+        return missingSetup(button,register?"입출금 장부를 먼저 등록하세요.":"기초관리 → 장부 추가에서 입출금 장부를 등록하세요.",register);
+      }
+      if(!cash&&!db.parties.length)return missingSetup(button,"기초관리 → 거래처에서 거래처를 먼저 등록하세요.");
+      modal.close();
+      startNew(kind,day());
+    };
   }
   const list=modal.querySelector("[data-saved]"),status=modal.querySelector("[role=status]");
   const menu=modal.querySelector("[data-fast-descriptions]");
