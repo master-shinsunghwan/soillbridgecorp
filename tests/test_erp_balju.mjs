@@ -42,7 +42,7 @@ import {orderReturnLimit,reviewedOrderReturn} from "../static/erp/stock.js";
   assert.equal(orderReturnLimit({...row,shipped:0,returned:0}),0);
   console.log("PASS returns use the order line shipment less prior returns, independent of stock and open reservations");
 }
-import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
+import {candidateStock,setBalance,reviewedSetBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
 
 {
   const order={id:"o",party_id:"S",line_ref:"L",balju_order:"SO"};
@@ -222,6 +222,32 @@ import {saleOrderRows} from "../static/erp/stock.js";
     fulfilment:[{operation:"ship",action_id:"act",reservation_id:"o1",quantity:6,sku_id:"PAN",
       moved_on:"2026-12-01",line_ref:"UID",party_id:"S1"}]};
   const select=(orders,sku="")=>saleOrderRows({...db,orders},"S1",sku);
+  {
+    const orders=[{...pan,remaining:3,returned:0,component_version:"A"},{...lid,returned:0,component_version:"A"}];
+    const before={...db,actor:7,permissions:["erp_view","erp_manage"],orders};
+    const next=orders.map(r=>({...r,component_version:"B",returned:r===orders[0]?1:0})).reverse();
+    const check=(rows,patch={})=>reviewedSetBalance(before,orders[0],{...before,orders:rows,...patch});
+    assert.equal(setBalance(orders,orders[0]).back,2);
+    const updated=check(next);
+    assert.equal(updated.selected,next[1]);
+    assert.equal(updated.plan.back,1);
+    assert.equal(updated.plan.open,1);
+    assert.equal(check([next[0],{...next[1],returned:4}]).plan.back,0);
+    assert.equal(check([next[0],{...next[1],remaining:2}]).plan.open,0);
+    for(const change of [{id:"other"},{id:"o1"},{component_version:"A"},{component_parent:"other"},
+        {line_ref:"UID"},{stock_id:"pan"},{component_id:"other"},{party_id:"other"},{component_count:1},
+        {component_per:3},{component_lots:1},{quantity:9},{remaining:2},{returned:-1},{returned:3},
+        {component_line:"changed"},{balju_order:"changed"},{shipped:0.5}]){
+      assert.equal(check([{...next[0],...change},next[1]]),null,JSON.stringify(change));
+    }
+    for(const rows of [[next[1]],[...next,next[0]],orders,[]])assert.equal(check(rows),null);
+    for(const patch of [{actor:8},{permissions:["erp_view"]},{permissions:["erp_manage"]},
+        {stock:stock.slice(1)},{stock:stock.map(s=>s.id==="lid"?{...s,warehouse:"other"}:s)}]){
+      assert.equal(check(next,patch),null);
+    }
+    assert.equal(reviewedSetBalance(before,orders[0],null),null);
+    console.log("PASS conflict review uses every original kit reservation and rejects changed identity or incomplete balances");
+  }
   assert.deepEqual(select([lid,pan],"KIT").map(r=>r.sku.code),["LID","PAN"]);
   const [row]=select([lid,pan],"PAN");
   assert.deepEqual(row.composition,{per:3,lots:3,open:0,back:1});

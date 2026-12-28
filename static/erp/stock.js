@@ -255,6 +255,42 @@ export function voucherReview(db,orders){
   });
 }
 
+function verifiedSetPlan(rows,stocks){
+  const first=rows[0],parent=stocks.get(first.component_parent);
+  if(!parent||!first.component_line||new Set(rows.map(r=>r.stock_id)).size!==rows.length||
+    rows.some(r=>r.component_count!==rows.length||r.component_parent!==parent.id||r.stock_id===parent.id||
+      r.component_line!==first.component_line||r.balju_order!==first.balju_order||r.party_id!==first.party_id||
+      !stocks.has(r.stock_id)||stocks.get(r.stock_id).warehouse!==parent.warehouse||
+      ![r.quantity,r.shipped,r.remaining,r.returned].every(n=>Number.isSafeInteger(n)&&n>=0)||
+      r.returned>r.shipped||r.shipped+r.remaining>r.quantity))return null;
+  const plan=setBalance(rows,first);
+  return plan&&plan.parts.every(p=>p.row.component_per===p.per)?plan:null;
+}
+
+// A rejected write can only be reviewed against the same complete reservation.
+// Never infer the original parts from today's recipe or the warehouse balance.
+export function reviewedSetBalance(previous,selected,fresh){
+  if(!fresh||!previous.actor||fresh.actor!==previous.actor||!selected.component_version||
+    !["erp_view","erp_manage"].every(p=>fresh.permissions?.includes(p)&&previous.permissions.includes(p))||
+    !Array.isArray(fresh.orders)||!Array.isArray(fresh.stock))return null;
+  const inGroup=r=>r.component_id===selected.component_id;
+  const old=previous.orders.filter(inGroup),rows=fresh.orders.filter(inGroup);
+  const current=rows.find(r=>r.id===selected.id);
+  if(!current?.component_version||current.component_version===selected.component_version||
+    rows.length!==old.length||new Set(rows.map(r=>r.id)).size!==rows.length)return null;
+  const original=new Map(old.map(r=>[r.id,r]));
+  const keys=["stock_id","party_id","line_ref","balju_order","component_parent","component_line",
+    "component_lots","quantity","component_per","component_count"];
+  if(rows.some(r=>{
+    const prior=original.get(r.id);
+    return !prior||prior.component_version!==selected.component_version||
+      r.component_version!==current.component_version||keys.some(k=>r[k]!==prior[k]);
+  }))return null;
+  const items=new Map(fresh.stock.map(s=>[s.id,s]));
+  const plan=verifiedSetPlan(rows,items);
+  return plan?{plan,selected:current,items}:null;
+}
+
 // Validate all siblings before applying a SKU or text filter. A partial
 // shipment can leave loose pieces, so only full sets can ship or return.
 function saleSetQuantities(orders,partyId,stocks,skus){
@@ -265,18 +301,11 @@ function saleSetQuantities(orders,partyId,stocks,skus){
     groups.get(row.component_id).push(row);
   }
   for(const rows of groups.values()){
-    const first=rows[0],parent=stocks.get(first.component_parent);
-    if(!parent||!skus.has(parent.code)||!first.component_line||
-      new Set(rows.map(r=>r.stock_id)).size!==rows.length||
-      rows.some(r=>r.component_count!==rows.length||r.component_parent!==parent.id||r.stock_id===parent.id||
-        r.component_line!==first.component_line||r.balju_order!==first.balju_order||
-        stocks.get(r.stock_id)?.warehouse!==parent.warehouse||!skus.has(stocks.get(r.stock_id)?.code)||
-        ![r.quantity,r.shipped,r.remaining,r.returned].every(n=>Number.isSafeInteger(n)&&n>=0)||
-        r.returned>r.shipped||r.shipped+r.remaining>r.quantity))continue;
-    const plan=setBalance(rows,first);
-    if(!plan||plan.parts.some(p=>p.row.component_per!==p.per))continue;
+    const plan=verifiedSetPlan(rows,stocks);
+    if(!plan||!skus.has(stocks.get(rows[0].component_parent).code)||
+      rows.some(r=>!skus.has(stocks.get(r.stock_id).code)))continue;
     for(const {row,per} of plan.parts){
-      quantities.set(row,{per,lots:first.component_lots,open:plan.open,back:plan.back});
+      quantities.set(row,{per,lots:row.component_lots,open:plan.open,back:plan.back});
     }
   }
   return quantities;
@@ -385,10 +414,9 @@ export function setEntries(db,plan){
 
 export function componentFulfilment(db,selected,api,refresh,openEntry){
   if(!db.permissions.includes("erp_view")||document.querySelector("dialog[open]"))return;
-  const plan=setBalance(db.orders,selected);
+  let plan=setBalance(db.orders,selected);
   if(!plan)return;
-  const items=new Map(db.stock.map(s=>[s.id,s]));
-  const parent=items.get(selected.component_parent);
+  let items=new Map(db.stock.map(s=>[s.id,s]));
   const write=db.permissions.includes("erp_manage");
   const modal=document.createElement("dialog");
   modal.id="setFulfilment";
@@ -397,11 +425,12 @@ export function componentFulfilment(db,selected,api,refresh,openEntry){
     '<p data-parent></p><small data-summary></small><form>'+
     '<div class="setFields"><label>구분<select name="kind"><option value="ship">출고</option>'+
     '<option value="cancel">예약 취소</option><option value="return">반품 입고</option></select></label>'+
-    '<label>처리 수량 (세트)<input name="lots" required type="number" min="1" step="1" value="1"></label></div>'+
-    '<section></section><div data-linked></div><p role="status"></p><small data-help></small>'+
+    '<label>처리 수량 (세트)<input name="lots" aria-describedby="setLimit" required type="number" min="1" step="1" value="1"></label></div>'+
+    '<p role="alert"></p><p id="setLimit" role="status"></p>'+
+    '<section></section><div data-linked></div><small data-help></small>'+
     '<label data-reason><span>메모</span><input name="reason" maxlength="180"></label>'+
     '<label class="setConfirm"><input type="checkbox" required name="review">구성품별 처리 수량을 확인했습니다.</label>'+
-    '<p role="alert"></p><div class="buttons"><button type="button" data-close>닫기</button>'+
+    '<div class="buttons"><button type="button" data-close>닫기</button>'+
     '<button type="submit" class="primary">확정</button></div></form>';
   const find=q=>modal.querySelector(q),form=find("form"),f=form.elements;
   const submit=find('[type="submit"]'),close=find("[data-close]"),error=find('[role="alert"]');
@@ -409,29 +438,34 @@ export function componentFulfilment(db,selected,api,refresh,openEntry){
   const help={ship:"실제 출고한 세트만 확정하세요. 매출 전표는 별도로 등록합니다.",
     cancel:"승인된 원홀딩이 유효하면 취소 수량을 해당 홀딩으로 돌려놓습니다.",
     return:"회수한 구성품은 검수 대기 재고로 입고됩니다. 매출 감액은 별도 처리합니다."};
-  find("[data-parent]").textContent=[parent?.warehouse,parent?.code,parent?.name,selected.party,
-    selected.component_line,selected.balju_order].filter(Boolean).join(" · ");
-  find("[data-summary]").textContent="최초 "+selected.component_lots+"세트　출고·취소 가능 "+plan.open+"세트　반품 가능 "+plan.back+"세트";
   let busy=false;
-  const links=setEntries(db,plan);
-  if(links.length){
-    const box=find("[data-linked]");
-    box.append("수불 연결 전표");
-    for(const {entry,row} of links){
-      const link=document.createElement("button");
-      link.type="button";
-      link.textContent=items.get(row.stock_id).code+" · "+(entry.kind==="sale"?"매출":"반품 감액")+
-        (entry.state==="draft"?" 초안 ":" 확정 ")+entry.reference;
-      link.onclick=()=>{if(!busy){modal.close();openEntry(entry.id);}};
-      box.append(link);
+  function showSet(){
+    const parent=items.get(selected.component_parent),box=find("[data-linked]");
+    box.replaceChildren();
+    find("[data-parent]").textContent=[parent?.warehouse,parent?.code,parent?.name,selected.party,
+      selected.component_line,selected.balju_order].filter(Boolean).join(" · ");
+    find("[data-summary]").textContent="최초 "+selected.component_lots+"세트　출고·취소 가능 "+plan.open+"세트　반품 가능 "+plan.back+"세트";
+    const links=setEntries(db,plan);
+    if(links.length){
+      box.append("수불 연결 전표");
+      for(const {entry,row} of links){
+        const link=document.createElement("button");
+        link.type="button";
+        link.textContent=items.get(row.stock_id).code+" · "+(entry.kind==="sale"?"매출":"반품 감액")+
+          (entry.state==="draft"?" 초안 ":" 확정 ")+entry.reference;
+        link.onclick=()=>{if(!busy){modal.close();openEntry(entry.id);}};
+        box.append(link);
+      }
     }
   }
+  showSet();
   if(!plan.open&&plan.back)f.kind.value="return";
   if(!write)for(const node of [submit,find("[data-reason]"),find(".setConfirm"),find(".setFields")])node.hidden=true;
   function draw(){
     const action=f.kind.value,returns=action==="return",limit=returns?plan.back:plan.open;
     const lots=f.lots.valueAsNumber,valid=Number.isSafeInteger(lots)&&lots>0&&lots<=limit;
     f.lots.max=String(limit);
+    f.lots.setAttribute("aria-invalid",String(!valid));
     f.reason.required=returns;
     find("[data-reason] span").textContent=returns?"반품 사유 (필수)":"메모";
     const section=find("section");
@@ -444,12 +478,17 @@ export function componentFulfilment(db,selected,api,refresh,openEntry){
       count.textContent=write&&valid?names[action]+" "+(per*lots)+item.unit:"";
       detail.textContent="예약 "+open+"　출고 "+row.shipped+"　취소 "+(row.quantity-row.shipped-open)+
         "　반품 "+row.returned+"　반품 가능 "+back+(row.hold_id?"　· 홀딩 전환":"");
+      const available=returns?back:open;
+      if(write&&available%per)detail.textContent+=" · "+(returns?"반품":"예약")+" 환산 "+
+        Math.floor(available/per)+"세트 + "+available%per+item.unit;
       line.append(title,count,detail);
       section.append(line);
     }
     find('[role="status"]').textContent=!write?"조회 전용":valid?names[action]+" "+lots+"세트":
+      limit===1?names[action]+" 가능한 수량은 1세트입니다.":
       limit?"1~"+limit+"세트까지 입력하세요.":"처리 가능한 완전한 세트가 없습니다. 구성품별 수량을 확인하세요.";
     find("[data-help]").textContent=write?help[action]:"최초 예약 수량을 기준으로 계산합니다.";
+    f.review.disabled=busy||!write||!valid;
     submit.textContent=names[action]+" 확정";
     submit.disabled=busy||!write||!valid||!f.review.checked||(returns&&!f.reason.value.trim());
   }
@@ -471,10 +510,31 @@ export function componentFulfilment(db,selected,api,refresh,openEntry){
       modal.close();
       await refresh("세트 "+names[payload.action]+" "+payload.qty+"세트 처리 완료");
     }catch(err){
-      error.textContent=err.message+" 창을 닫고 최신 주문 내역을 다시 확인하세요.";
+      f.review.checked=false;
+      f.lots.removeAttribute("max");
+      find("section").replaceChildren();
+      find("[data-linked]").replaceChildren();
+      find('[role="status"]').textContent="";
+      const summary=find("[data-summary]");
+      summary.textContent="최신 구성품 내역 확인 중…";
       close.disabled=false;
       busy=false;
-      await refresh();
+      const fresh=await refresh();
+      if(!modal.open)return;
+      const result=err.componentRejected&&reviewedSetBalance(db,selected,fresh);
+      if(!result){
+        summary.textContent="처리 가능 수량 확인 필요";
+        error.textContent=(err.componentRejected?err.message:"처리 결과를 확인할 수 없습니다.")+
+          " 창을 닫고 최신 주문 내역을 다시 확인하세요.";
+        return;
+      }
+      db=fresh;
+      ({selected,plan,items}=result);
+      for(const el of f)el.disabled=false;
+      showSet();
+      draw();
+      error.textContent="예약 내역이 바뀌어 처리하지 않았습니다. 최신 구성품 수량을 다시 확인하세요.";
+      f.lots.focus();
     }
   };
   close.onclick=()=>modal.close();
