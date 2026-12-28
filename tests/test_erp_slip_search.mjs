@@ -196,7 +196,40 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview,returnPe
   for(const invalid of [null,{kind:"sale"},{...sale,reversal_id:"x"},{...sale,kind:"payment"}])
     assert.equal(returnOutstandingPreview(invalid,100),"");
 }
-import {shipmentDateWarning,shipmentSourceWarning} from "../static/erp/ledger.js";
+import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
+{
+  const row={uid:"L",order:"A",qty:2,sale:{amount:2400}};
+  const file={row,side:"sale",sku:{id:"S"}};
+  const entry={kind:"sale",party_id:"P",sku_id:"S",state:"posted",quantity:2,gross:2400,trade_date:"2026-12-16",reference:"V"};
+  const matches=patch=>fileDraftCandidates([{...entry,...patch}],file,"P","2026-12-23").length;
+  assert.equal(matches({}),1);
+  assert.equal(matches({trade_date:"2026-12-30",state:"draft",movement_id:"M"}),1);
+  for(const patch of [{balju_link:"K"},{balju_line:"Q"},{reversal_id:"R"},{state:"discarded"},
+      {quantity:3},{gross:2401},{trade_date:"2026-12-31"},{kind:"purchase"},{sku_id:"T"},{party_id:"X"}])
+    assert.equal(matches(patch),0);
+  console.log("PASS file draft candidates respect the seven-day window, amount and linkage");
+  const move={operation:"ship",action_id:"M",reservation_id:"O",party_id:"P",sku_id:"S",quantity:2,line_ref:"child",moved_on:"2026-12-15"};
+  const order={id:"O",line_ref:"child",party_id:"P",stock_id:"W",component_line:"L",balju_order:"A"};
+  const db={permissions:["erp_view"],orders:[order],fulfilment:[move]};
+  const warn=patch=>shipmentRefreshError(db,{...db,...patch},move);
+  assert.equal(warn({}),"");
+  for(const patch of [{permissions:[]},{fulfilment:[]},{orders:[]},{orders:[{...order,stock_id:"Z"}]},
+      {fulfilment:[{...move,quantity:1}]},{fulfilment:[{...move,action_id:"M2"}]}])assert.ok(warn(patch));
+  const check=(patch,viaFile=true)=>originConflictText({...db,finance:{entries:[{...entry,...patch}]}},
+    viaFile?file:null,viaFile?null:move,"P");
+  const linked={balju_line:"L",balju_order:"A"};
+  assert.match(check(linked),/확정 V/);
+  assert.match(check({movement_id:"M",state:"draft"},false),/초안 V/);
+  assert.match(check({movement_id:"M"}),/확정 V/);
+  assert.equal(check({movement_id:"M2"},false),"");
+  assert.equal(check({...linked,reversal_id:"R"}),"");
+  assert.equal(check({...linked,kind:"purchase"}),"");
+  for(const patch of [{...linked,party_id:"Q"},{...linked,balju_order:"B"},{movement_id:"M",sku_id:"part"}]){
+    assert.match(check(patch),/확인/);
+    assert.doesNotMatch(check(patch),/V/);
+  }
+  console.log("PASS refresh verifies the exact shipment and detects kit parent billing without revealing mismatched vouchers");
+}
 {
   const original={line_ref:"L01",stock_id:"A"};
   const check=change=>shipmentSourceWarning({...original,...change},original,"A");
