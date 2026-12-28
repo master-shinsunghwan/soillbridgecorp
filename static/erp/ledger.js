@@ -4524,7 +4524,21 @@ export function decisionSelection(data,current){
   return data.entry||data.manualGroup||data.request;
 }
 
-const decisionLabels={post:"확정",reverse:"취소",discard:"초안 폐기"};
+const decisionLabels={post:"확정",reverse:"취소",discard:"초안 폐기",voucher_settlement:"결제 초안 저장"};
+
+// entry_history also includes discarded drafts. Other 409s (e.g. a changed
+// login) must not unlock a retry. Fail closed if the response format changes.
+export async function settlementHistory(api,actor,entry){
+  let history;
+  try{
+    history=await api({op:"entry_history",actor,entry});
+  }catch(error){
+    if(error.status===409&&error.message==="대상 자료를 찾을 수 없습니다. 새로고침 후 다시 선택하세요.")return null;
+    throw error;
+  }
+  if(!Array.isArray(history?.events)||!history.events.length)throw new Error("전표 이력을 확인할 수 없습니다.");
+  return history;
+}
 
 // A dropped response cannot tell us whether the server committed the decision.
 // Read back the selected entry without issuing another write.
@@ -7927,7 +7941,7 @@ export function historyLineContext(finance,id,result){
     product?.code,product?.name,line.gross!=null?money(line.gross)+"원":"",order].filter(Boolean).join(" · ");
 }
 
-export async function showEntryHistory(db,api,entry){
+export async function showEntryHistory(db,api,entry,initial){
   if(document.querySelector("#entryHistory[open]"))return;
   document.querySelector("#entryHistory:not([open])")?.remove();
   const modal=document.createElement("dialog");
@@ -7942,10 +7956,10 @@ export async function showEntryHistory(db,api,entry){
   modal.onclose=()=>modal.remove();
   modal.showModal();
   const info=modal.querySelector("p"),body=modal.querySelector(".pickerList");
-  async function loadHistory(){
+  async function loadHistory(prefetched){
     info.textContent="이력을 조회하고 있습니다.";
     try{
-      const result=await api({op:"entry_history",actor:db.actor,entry});
+      const result=prefetched??await api({op:"entry_history",actor:db.actor,entry});
       if(!modal.open)return;
       info.textContent=`${result.reference}　·　자료일자 ${result.date}　·　일련번호 ${result.serial}`;
       const context=historyLineContext(db.finance,entry,result);
@@ -7965,7 +7979,7 @@ export async function showEntryHistory(db,api,entry){
       close.before(retry);
     }
   }
-  await loadHistory();
+  await loadHistory(initial);
 }
 
 const discardedHeadings=["폐기일시 (한국)","자료일자","전표번호","일련번호","장부명 · 코드","장부번호","구분","적요","금액","세액","최초작성자","폐기자","폐기 방법"];
@@ -12815,11 +12829,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const balanceHint=form.querySelector("[data-slip-balance]");
     const dateHint=form.querySelector("[data-cash-date]");
+    // A lost-response readback may replace db while the original form stays open.
+    const originalFinance=db.finance;
     let dateLimit=voucherSettlementDate(voucher.lines,db.finance.entries);
     let balanceDb=db;
     const showBalance=()=>{
       const book=form.elements.book;
-      if(balanceDb&&balanceDb!==db&&!settlementBooksMatch(db.finance,balanceDb.finance,r.party_id,[book.value,plan?.book])){
+      if(balanceDb&&balanceDb!==db&&!settlementBooksMatch(originalFinance,balanceDb.finance,r.party_id,[book.value,plan?.book])){
         balanceDb=null;
         cashPickerSources.set(book,cashBalanceSnapshot(db,null));
         result.textContent="결제 장부가 변경되었습니다. 장부를 다시 조회하세요.";
@@ -12867,7 +12883,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(fresh.actor===db.actor&&["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p))){
           const blocked=voucherSettlementBlock(voucher.lines,fresh.finance.entries);
           if(blocked)warning=blocked;
-          else if(settlementBooksMatch(db.finance,fresh.finance,r.party_id,[form.elements.book.value,plan?.book])){
+          else if(settlementBooksMatch(originalFinance,fresh.finance,r.party_id,[form.elements.book.value,plan?.book])){
             dateLimit=voucherSettlementDate(voucher.lines,fresh.finance.entries);
             balanceDb=cashBalanceSnapshot(db,fresh.finance.books);
             cashPickerSources.set(form.elements.book,balanceDb);
@@ -15669,10 +15685,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     reload.type="button";
     reload.className="primary";
     reload.textContent="장부 다시 조회";
+    const checkVoucher=error.uncertainDecision==="voucher_settlement"&&!error.duplicate&&form.querySelector("[data-check-voucher]");
+    const controls=$("moneyFields").querySelectorAll(
+      "input:enabled,select:enabled,textarea:enabled,button:enabled:not([data-review-history],[data-review-archive])");
     if(error.uncertainDecision){
       // Keep the original request visible until the full ledger is read back.
-      for(const control of $("moneyFields").querySelectorAll("input,select,textarea,button:not([data-review-history],[data-review-archive])"))
-        control.disabled=true;
+      for(const control of controls)control.disabled=true;
+      if(checkVoucher)form.querySelector("[data-voucher-result]").hidden=true;
     }
     save.hidden=save.disabled=true;
     save.before(reload);
@@ -15684,14 +15703,33 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           $("moneyError").textContent=error.message+" 조회가 지연됩니다. 다시 조회해 주세요.";
           return;
         }
+        let history;
+        if(checkVoucher&&!entries.has(id)){
+          // Discarded drafts are excluded from the snapshot. Check this exact
+          // request before allowing another save with the same key.
+          try{
+            history=await settlementHistory(api,db.actor,id);
+          }catch{
+            $("moneyError").textContent="결제 초안 이력을 확인하지 못했습니다. 장부를 다시 조회하세요.";
+            return;
+          }
+          if(!history){
+            for(const control of controls)control.disabled=false;
+            reload.remove();
+            save.hidden=false;
+            $("moneyError").textContent="저장 요청과 일치하는 전표가 보이지 않습니다. 미결 잔액이 일치하면 이 창에서 다시 저장할 수 있습니다.";
+            return;
+          }
+        }
         dialog.close();
         balju.redraw();
         // Discarded drafts have no ledger row. Show their history, never an unrelated draft.
         if(entries.has(id))focusEntry(id,error.uncertainDecision==="reverse"&&entries.get(id).reversal_id?-1:1);
-        else showEntryHistory(db,api,id);
+        else showEntryHistory(db,api,id,history);
       }finally{
         writing=reload.disabled=close.disabled=false;
         if(dialog.open&&reload.isConnected)reload.focus();
+        else if(dialog.open&&checkVoucher&&form.contains(checkVoucher))checkVoucher.click();
       }
     };
     reload.focus();
@@ -15791,7 +15829,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const unlock=isDraft||decisionLabels[data.op]?lockDraftEditor($("moneyFields"),$("moneySubmit"),$("moneyContinue")):null;
     try{
       try{
-        await submitLedgerAction(api,data,savedSelection);
+        const result=await submitLedgerAction(api,data,savedSelection);
+        if(data.op==="voucher_settlement"&&result.duplicate){
+          $("moneyError").textContent="이미 처리한 결제 요청입니다. 장부에서 현재 전표 상태를 확인하세요.";
+          showChangedDecision({changedEntry:data.request,uncertainDecision:data.op,duplicate:true,message:$("moneyError").textContent});
+          return;
+        }
       }finally{
         unlock?.();
       }
@@ -15884,7 +15927,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         draftError.tabIndex=-1;
         draftError.focus();
       }
-      if(err.changedEntry&&["post","discard","reverse"].includes(data.op))showChangedDecision(err);
+      if(err.changedEntry&&decisionLabels[data.op])showChangedDecision(err);
       if(data.op==="draft"&&data.creditSource&&err.changedEntry&&
           [data.creditSource,data.target].includes(err.changedEntry)){
         const check=form.querySelector("[data-credit-reload]");

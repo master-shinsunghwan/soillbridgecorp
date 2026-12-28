@@ -652,10 +652,26 @@ import {allocationDecisionText,allocationScopeText,allocationBreakdown} from "..
   assert.match(allocationScopeText(group),/2건\(5,500원\)/);
   assert.equal(allocationDecisionText(group.slice(1),"b"),"");
 }
-import {decisionSelection,draftDecisionIncludes,submitLedgerAction} from "../static/erp/ledger.js";
+import {decisionSelection,draftDecisionIncludes,submitLedgerAction,settlementHistory} from "../static/erp/ledger.js";
 {
-  for(const op of ["post","reverse","discard"]){
-    const data={op,entry:"selected",request:"original"};
+  const read=api=>settlementHistory(api,7,"request");
+  const discarded={events:[{label:"전표 등록"},{label:"초안 폐기"}]};
+  assert.equal(await read(async query=>{
+    assert.deepEqual(query,{op:"entry_history",actor:7,entry:"request"});
+    return discarded;
+  }),discarded);
+  const missing="대상 자료를 찾을 수 없습니다. 새로고침 후 다시 선택하세요.";
+  const rejected=(status,message)=>async()=>{throw Object.assign(new Error(message),{status});};
+  assert.equal(await read(rejected(409,missing)),null);
+  await assert.rejects(read(rejected(409,"로그인 계정이 변경되었습니다.")));
+  await assert.rejects(read(rejected(503,missing)));
+  await assert.rejects(read(async()=>({events:[]})));
+  console.log("PASS a missing settlement draft can be rechecked only after ruling out discarded history");
+}
+{
+  for(const op of ["post","reverse","discard","voucher_settlement"]){
+    const data=op==="voucher_settlement"?{op,voucher:"source",request:"selected"}:{op,entry:"selected",request:"original"};
+    assert.equal(decisionSelection(data,"source"),"selected");
     for(const error of [new TypeError(),new SyntaxError(),Object.assign(new Error(),{status:502}),null]){
       let calls=0;
       await assert.rejects(submitLedgerAction(async sent=>{
