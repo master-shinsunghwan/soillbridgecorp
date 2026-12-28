@@ -2276,6 +2276,21 @@ class Inventory(unittest.TestCase):
         self.assertIsNone(copies[0]["manual_stock_id"])
         self.quantity(88, 0, 0, 88)
 
+    def test_copy_rejects_order_only_reference(self):
+        # Simulate an older entry where the order number survived without a line ID.
+        import psycopg
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        sale = self.entry("sale", sku=sku)
+        expense = self.entry("expense", book=self.book(), price=300)
+        with psycopg.connect(self.fixture_db) as db:
+            db.execute("UPDATE erp.ledger_entry SET balju_order = %s WHERE id = %s", ("QA-ORDER", sale))
+        token = str(uuid4())
+        with self.assertRaises(erp.Invalid):
+            self.write("copy_slips", request=token, sources=[expense, sale], date="2026-02-02")
+        with erp.connect() as db:
+            self.assertFalse(db.execute("SELECT id FROM erp.action WHERE id=%s OR payload->>'groupRequest'=%s",
+                                        (token, token)).fetchall())
+
     def test_copy_selection_locked_or_linked(self):
         report, party, linked = self.closing_setup()
         with self.assertRaises(erp.Invalid):

@@ -1269,12 +1269,8 @@ export function statementCopySource(db,sales){
 // may have been open when another operator entered a return or canceled a sale.
 export function statementCopyError(db,fresh,lines){
   for(const line of lines){
-    const error=copySourceError(fresh,db.actor,line,false);
+    const error=copySourceError(fresh,db,line,false);
     if(error)return error;
-    const item=db.finance.products.find(p=>p.id===line.sku_id);
-    const current=fresh.finance.products.find(p=>p.id===line.sku_id);
-    if(!item||!current||["code","name","unit"].some(key=>item[key]!==current[key]))
-      return "품목 정보가 변경되었습니다. 장부를 다시 조회하세요.";
   }
   if(!statementCopySource(fresh,lines))
     return "반입 내역이나 원전표 구성을 확인하세요. 장부를 다시 조회하세요.";
@@ -2936,16 +2932,22 @@ function quickHistory(db,day,onSaved){
 }
 
 // Both direct and favorite copies resolve the posted source by ID, even in a different ledger.
-export function copySourceError(fresh,actor,original,cash){
-  if(!fresh||fresh.actor!==actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p)))
+export function copySourceError(fresh,db,original,cash,byId=null){
+  if(!fresh||fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p)))
     return "사용자 또는 권한이 변경되었습니다. 다시 로그인해 주세요.";
-  const row=fresh.finance?.entries?.find(r=>r.id===original.id);
+  const row=byId?byId.get(original.id):fresh.finance?.entries?.find(r=>r.id===original.id);
   if(!row)return "원전표를 찾지 못했습니다. 장부를 다시 조회하세요.";
   const reason=copyBlockReason(row,cash);
   if(reason)return reason+" · 이 원전표는 사용할 수 없습니다.";
   if(["kind","party_id","book_id","sku_id","cost_type","quantity","price","tax","memo","reference",
       "trade_date","manual_group","voucher_ref","voucher_line","voucher_count","party_code","party"]
     .some(key=>row[key]!==original[key]))return "원전표 내용이 변경되었습니다. 장부를 다시 조회하세요.";
+  if(row.sku_id){
+    const item=db.finance.products.find(p=>p.id===row.sku_id);
+    const current=fresh.finance.products?.find(p=>p.id===row.sku_id);
+    if(!item||!current||["code","name","unit"].some(key=>item[key]!==current[key]))
+      return "품목 정보가 변경되었습니다. 장부를 다시 조회하세요.";
+  }
   return "";
 }
 
@@ -3234,7 +3236,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
       return false;
     };
     if(!current())return;
-    let restore=document.activeElement;
+    let restore=document.activeElement,copyReturns;
     const controls=modal.querySelectorAll(":scope > :not(.buttons):not([role=status]), :scope > .buttons button:not([data-close])");
     checking=true;
     status.textContent="원전표를 확인하고 있습니다.";
@@ -3244,7 +3246,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     try{
       const fresh=await api();
       if(!modal.open||!current())return;
-      const error=copySourceError(fresh,actor,r,cash);
+      const error=copySourceError(fresh,db,r,cash);
       if(error){
         if(fresh?.actor===actor&&fresh.finance?.entries?.some(row=>row.id===id&&!copyableSlip(row,cash))){
           unavailable.add(id);
@@ -3253,6 +3255,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
         status.textContent=error;
         return;
       }
+      if(!cash&&r.sku_id)copyReturns=returnAllocations(fresh.finance.entries);
       if(fastEntry){
         descriptions=fresh.finance.slipDescriptions||[];
         if(quickDescriptionChanged(amount.value,preview.descriptions,matchingDescriptions(descriptions,r.kind,""))){
@@ -3274,7 +3277,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
         (restore?.isConnected&&modal.contains(restore)&&!restore.disabled?restore:input).focus();
     }
     modal.close();
-    choose(r,day(),fastEntry);
+    choose(r,day(),fastEntry,copyReturns);
   }
   function readFavorites(){
     return quickFavoriteNumbers(localStorage,actor,cash).slots.map(slot=>{
@@ -6996,6 +6999,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   if(!blocked)form.querySelector("#copyNotice").append(" ",reload);
   reload.onclick=async()=>{
     if(checking||saved||busy||blocked)return;
+    const restore=document.activeElement;
     checking=reload.disabled=submit.disabled=true;
     verified=false;
     status.textContent="원전표와 정산 마감, 연결 내역을 확인하고 있습니다.";
@@ -7010,11 +7014,8 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       const entries=new Map(fresh.finance.entries.map(r=>[r.id,r]));
       const books=new Set(fresh.finance.books.map(b=>b.id));
       rows.forEach((row,i)=>{
-        const current=entries.get(row.id);
-        const reason=copyBlockReason(current,!!row.book_id);
-        if(!reason&&(!row.book_id||books.has(row.book_id))&&
-          ["kind","party_id","book_id","sku_id","reference","trade_date","quantity","price","tax","cost_type","memo"]
-            .every(key=>current[key]===row[key]))return;
+        const reason=copySourceError(fresh,db,row,!!row.book_id,entries);
+        if(!reason&&(!row.book_id||books.has(row.book_id)))return;
         const note=document.createElement("b");
         note.dataset.copyChanged="";
         note.textContent="복사 불가 · "+(reason||"원전표 또는 장부 변경");
@@ -7033,6 +7034,10 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       if(modal.open&&verified){
         previewDate();
         if(!status.textContent)status.textContent="복사 조건을 다시 확인했습니다.";
+      }
+      if(modal.open&&(restore===submit||restore===reload)&&
+         [document.body,modal].includes(document.activeElement)){
+        (verified&&!submit.disabled?restore:verified?date:reload).focus({preventScroll:true});
       }
     }
   };
@@ -7135,6 +7140,9 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     }
   };
   modal.showModal();
+  // Treat opening the dialog like an explicit recheck. A changed item unit
+  // or a newly linked order must be visible before the first copy.
+  if(!blocked)reload.click();
 }
 
 function historyTime(value){
@@ -13913,7 +13921,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyClose").focus();
   }
   async function openCurrentCopy(){
-    const original=entries.get(selected?.id),cash=isCash(),actor=db.actor;
+    const original=entries.get(selected?.id),cash=isCash(),snapshot=db;
     const button=view.journalEntry?$("dayCopyCurrent"):$("finDetail")?.querySelector('[data-fin="copySlip"]');
     if(!original||!button||button.disabled||!copyableSlip(original,cash))return;
     const label=button.textContent,held=document.activeElement===button;
@@ -13929,10 +13937,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       button.disabled=false;
     }
     // The tab may have been hidden without detaching its controls.
-    if(!button.getClientRects().length||db.actor!==actor||selected?.id!==original.id||
+    if(!button.getClientRects().length||db!==snapshot||selected?.id!==original.id||
       writing||document.querySelector("dialog[open]"))return;
     if(held&&document.activeElement===document.body)button.focus({preventScroll:true});
-    const error=fresh?copySourceError(fresh,actor,original,cash):"원전표를 확인하지 못했습니다. 다시 시도하세요.";
+    const error=fresh?copySourceError(fresh,snapshot,original,cash):"원전표를 확인하지 못했습니다. 다시 시도하세요.";
     if(error){
       missingSource(error);
       $("notice").scrollIntoView({block:"nearest"});
@@ -14033,7 +14041,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         openForm("quickTrade",{quickDay:day,dateNotice:notice});
       }:null;
       return quickTrade(db,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
-        (row,quickDay,fastEntry)=>openForm("copySlip",{favorite:row,quickDay,fastEntry}),
+        (row,quickDay,fastEntry,copyReturns)=>openForm("copySlip",{favorite:row,quickDay,fastEntry,copyReturns}),
         (kind,quickDay,quickPicker)=>openForm(kind,{quickDay,quickPicker}),products,{api,switchBook,date:quickDay||view.journalDay,dateNotice,
           partyId:view.journalEntry?null:view.scope});
     }
@@ -14110,9 +14118,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Protect linked drafts too, without enabling manual overrides on imported lines.
     // Copies opened from a ledger use the same protected entry path as the daybook.
     const copyDate=copying&&!favorite;
-    // Single statement copies need the same tax and unit checks as ledger
-    // copies. Multi-line statements already use the manual item editor.
-    const copyReview=copyDate&&!needsBook&&!multiCopy&&!!r.sku_id;
+    // F9 keeps its own date and entry order but shares the single-item checks.
+    // Multi-line statements already use the manual item editor.
+    const copyReview=copying&&!needsBook&&!multiCopy&&!!r.sku_id;
     const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
     const protectInput=manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
@@ -14529,7 +14537,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const product=sourceLine&&db.finance.products.find(p=>p.id===sourceLine.sku_id);
       const progress=sourceLine&&returnProgress(sourceLine,copyReturns.get(sourceLine.id),product?.unit);
       $("moneyTitle").textContent=multiCopy?"전표 복사 · "+r.voucher_ref+" · "+statementCopy.length+"개 품목":
-        sourceLine?.voucher_ref?"선택 품목 복사 · "+recentVoucherLabel(sourceLine):
+        !favorite&&sourceLine?.voucher_ref?"선택 품목 복사 · "+recentVoucherLabel(sourceLine):
         (favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
       f.reference.value="CP-"+kstDate().replaceAll("-","")+"-"+code.slice(0,8);
       const cashCopy=needsBook&&favorite?fastEntry:null;

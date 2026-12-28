@@ -7485,9 +7485,14 @@ import {copyBlockReason,copySourceError,journalCopyBook,discardedValues,matchDis
 assert.equal(copyBlockReason(posted,false),"");
 {
   const original={...posted,id:"favorite-source"};
-  const check=(changes={},overrides={})=>copySourceError({actor:3,permissions:["erp_finance_view","erp_finance_write"],
-    finance:{entries:[{...original,...changes}]},...overrides},3,original,false);
+  const item={id:original.sku_id,name:"팬",code:"PAN",unit:"개"};
+  const db={actor:3,finance:{products:[item]}};
+  const check=(changes={},overrides={},products=[item])=>copySourceError({actor:3,permissions:["erp_finance_view","erp_finance_write"],
+    finance:{entries:[{...original,...changes}],products},...overrides},db,original,false);
   assert.equal(check(),"");
+  assert.match(check({},{},[]),/품목 정보/);
+  for(const field of ["name","code","unit"])assert.match(check({},{},[{...item,[field]:"changed"}]),/품목 정보/);
+  console.log("PASS ledger and F9 copies require unchanged product identity and selling unit");
   assert.match(check({state:"draft"}),/확정/);
   assert.match(check({movement_id:"new"}),/물류/);
   assert.match(check({bank_ref:"new"}),/통장/);
