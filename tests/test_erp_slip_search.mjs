@@ -5817,7 +5817,7 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements} from "
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+import {gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,draftStockError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
 {
   const stock={warehouse:"본창고",unit:"개",available:3};
   const check=(qty,max="8",s=stock,kind="purchase_return")=>returnQuantityOptions(kind,s,qty,max);
@@ -5875,6 +5875,28 @@ import {gradeReference,manualItemReference,manualPriceError,batchItemReference,b
   assert.equal(review([{...a,sku:"missing"},book]).size,0);
   assert.deepEqual([...review([a,b,{...a},{...a}]).keys()],[b]);
   console.log("PASS internal sale reviews keep hold balances tied to unique warehouse lines after sorting");
+}
+{
+  const item={id:"p",code:"PAN",name:"팬",unit:"개"},lid={...item,id:"l",code:"LID"};
+  const a={id:"a",code:"PAN",warehouse:"본창고",actual:12,available:12,held:0,reserved:0,blocked:0,safety:0,unit:"개"};
+  const b={...a,id:"b",code:"LID"};
+  const db={actor:4,permissions:["erp_view","erp_manage","erp_finance_view","erp_finance_write"],
+    parties:[{id:"S",trade_side:"sale"}],finance:{products:[item,lid]},stock:[a,b],holds:[],componentRecipes:{}};
+  const rows=[{sku:"p",manualStock:"a"},{sku:"l",manualStock:"b"}];
+  const check=(patch,lines=rows)=>draftStockError(db,{...db,...patch},"S","sale",lines);
+  assert.equal(check({stock:[{...a,held:6,available:6},b]}),"");
+  assert.match(check({stock:[a]}),/2번째 품목 · LID/);
+  for(const change of [{warehouse:"외부"},{unit:"박스"},{code:"PAN"},{available:null}])
+    assert.match(check({stock:[a,{...b,...change}]}),/2번째 품목/);
+  const kit={componentRecipes:{b:{parts:[{stock:"a",qty:2}]}}};
+  assert.match(check(kit),/세트 본품/);
+  assert.equal(check(kit,[rows[0],{sku:"l"}]),"");
+  assert.match(check({finance:{products:[item]}}),/품목 정보/);
+  assert.match(check({holds:null}),/홀딩/);
+  assert.match(check({actor:7}),/사용자/);
+  assert.match(check({permissions:db.permissions.filter(p=>p!=="erp_manage")}),/권한/);
+  assert.match(check({parties:[]}),/거래처/);
+  console.log("PASS draft stock refresh validates all selected warehouses and preserves ledger-only kits");
 }
 {
   const stock={actual:25,available:11,held:5,reserved:4,blocked:3,safety:2,unit:"개"};
