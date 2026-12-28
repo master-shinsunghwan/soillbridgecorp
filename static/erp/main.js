@@ -2579,14 +2579,17 @@ document.addEventListener("keydown",e=>{
     }
     return;
   }
-  if(active==="products"&&e.key==="F8"&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
+  if((active==="products"&&e.key==="F8")||(stockView()&&e.key==="F2")){
+    if(e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return;
     e.preventDefault();
     if(e.repeat)return;
     const row=e.target.closest("#list [data-row]");
     if(row&&row!==e.target)return;
     if(row&&records[Number(row.dataset.row)]!==selected)row.click();
-    document.querySelector("#detail [data-slip-find],#detail [data-jump=moves]")?.click();
-    return;
+    if(e.key==="F8"){
+      document.querySelector("#detail [data-slip-find],#detail [data-jump=moves]")?.click();
+      return;
+    }
   }
   if(active==="products"&&!e.isComposing&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&
       matchMedia("(min-width:761px)").matches){
