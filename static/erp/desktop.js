@@ -3698,6 +3698,26 @@ export function itemPickerStep(e,index,count,fromGrid=false){
   return journalRowStep(e,index,count);
 }
 
+// Keep selection errors beside the fixed actions even when the search
+// summary has scrolled out of view. Do not overwrite the current totals.
+export function batchLimitAlert(footer,limit){
+  const warning=document.createElement("strong");
+  warning.hidden=true;
+  warning.dataset.batchLimit="";
+  warning.setAttribute("role","alert");
+  warning.textContent=`최대 ${limit}개 선택 · 추가하려면 먼저 1개를 해제하세요.`;
+  footer.prepend(warning);
+  return {
+    clear(){warning.hidden=true;},
+    show(button){
+      warning.hidden=false;
+      // The extra footer line shrinks the scrollable results. Focusing an
+      // already active button won't reveal it again on desktop.
+      button.scrollIntoView({block:"nearest",inline:"nearest"});
+    }
+  };
+}
+
 export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,reviewCurrent=false,batchLimit=0,batchReference,stockSide,historyPartyId,adjustPrice,privateNotice}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
@@ -3734,6 +3754,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   if(requiredBook)input.setAttribute("aria-describedby","bookRequired");
   if(!item)input.title="↑ 마지막 · ↓ 첫 결과 · PageUp/PageDown 페이지 이동 · 결과에서 F12 다시 검색";
   const selectedButton=modal.querySelector("[data-selected]"),register=modal.querySelector("[data-register]");
+  const limitAlert=bulk?batchLimitAlert(register.parentElement,batchLimit):null;
   const restorePick=bulk?document.createElement("button"):null;
   if(restorePick){
     restorePick.type="button";
@@ -4051,6 +4072,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     }
   }
   function syncPicks(){
+    limitAlert.clear();
     restorePick.hidden=!removedPick;
     restorePick.title=removedPick?`${removedPick.index+1}번째 품목 복원 · ${removedPick.line.option[1]}`:"";
     syncCatalog();
@@ -4411,7 +4433,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       if(!option)return;
       if(!picks.has(id)){
         if(picks.size>=batchLimit){
-          modal.querySelector("[role=status]").textContent=`최대 ${batchLimit}개까지 선택할 수 있습니다. 기존 선택을 해제하세요.`;
+          limitAlert.show(b);
+          focusItem(b);
           return;
         }
         removedPick=null;

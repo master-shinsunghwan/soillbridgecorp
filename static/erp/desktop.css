@@ -363,6 +363,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #privateItemBook .num{text-align:right}
 #privateItemBook.privateBatch .buttons{position:sticky;bottom:0;z-index:1;background:var(--soft);flex-shrink:0}
 #privateItemBook.privateBatch .buttons [data-review]{margin-right:auto}
+:is(#privateItemBook,#itemPicker) .buttons [data-batch-limit]{flex:1 0 100%;min-width:0;color:var(--alert);font-size:13px;font-weight:600;line-height:1.4;word-break:keep-all}
 #privateItemBook.privateBatch tr:has([aria-pressed=true]) td{background:var(--selected)}
 #privateItemBook.privateBatch [data-choose]{min-width:78px}
 #privateItemBook.privateBatch [data-choose][aria-pressed=true]{background:var(--leaf);color:white}

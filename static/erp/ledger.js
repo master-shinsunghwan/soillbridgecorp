@@ -3,7 +3,7 @@ import {tradeTone,tradeAttribute,tradeLabel,cashOpeningHint,reportBookClass,alig
 export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
+import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
 import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
@@ -3712,7 +3712,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   const chosen=new Map();
   let selectionSummary="";
   const privateSupply=row=>BigInt(row.quantity)*BigInt(row.price);
-  let chosenOnly=false,review,apply,retry,all;
+  let chosenOnly=false,review,apply,retry,all,limitAlert;
   function focusChoice(target){
     target.focus();
     if(!multi||!target.hasAttribute("data-choose")||!matchMedia("(max-width:760px)").matches)return;
@@ -3726,6 +3726,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     footer.className="buttons";
     footer.innerHTML='<button type="button" data-review></button><button type="button" data-apply class="primary"></button>';
     modal.append(footer);
+    limitAlert=batchLimitAlert(footer,multi.limit);
     review=footer.querySelector("[data-review]");
     apply=footer.querySelector("[data-apply]");
     review.onclick=()=>{
@@ -3869,6 +3870,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     }).sort(privateItemOrder(products,brands,stock,f.sortBy?.value));
     status.textContent=result.length+"품목 · 기준단가는 세액 별도 · 수량과 단가는 수기 전표에서 선택 적용합니다.";
     if(multi){
+      limitAlert.clear();
       f.query.disabled=mode.disabled=chosenOnly;
       review.disabled=!chosen.size&&!chosenOnly;
       review.textContent=chosenOnly?"검색 결과":`선택목록 (${chosen.size})`;
@@ -3979,7 +3981,8 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         button.onclick=()=>{
           if(!chosen.delete(row.sku_id)){
             if(chosen.size>=multi.limit){
-              status.textContent=`최대 ${multi.limit}개까지 선택할 수 있습니다. 먼저 선택을 해제하세요.`;
+              limitAlert.show(button);
+              focusChoice(button);
               return;
             }
             chosen.set(row.sku_id,row);
