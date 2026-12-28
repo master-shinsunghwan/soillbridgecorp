@@ -4536,7 +4536,15 @@ import {returnStockSource} from "../static/erp/ledger.js";
   for(const link of ["movement_id","balju_line","balju_order","balju_link"])
     assert.equal(returnStockSource({[link]:"x"}),"연동");
 }
-import {manualWarehouseHint,manualWarehouseReset,returnWarehouseHint,returnStockDecision,returnSplitRows} from "../static/erp/ledger.js";
+import {manualWarehouseHint,manualWarehouseReset,manualWarehouseResetText,returnWarehouseHint,returnStockDecision,returnSplitRows} from "../static/erp/ledger.js";
+{
+  const lines=[{qty:"3",memo:"",warehouseReset:"party"},{qty:"2",memo:"",warehouseReset:"sku"},{qty:"1",memo:""}];
+  const rows=sortManualOrder(manualOrderRows(lines,new Map()),"qty");
+  assert.deepEqual(rows.map(row=>manualWarehouseResetText(row.line.warehouseReset)),
+    ["","품목 변경으로 창고 선택 해제","거래처 변경으로 창고 선택 해제"]);
+  assert.deepEqual(rows.map(row=>row.note),["","",""]);
+  console.log("PASS sorted manual items retain separate reset reasons outside voucher memos");
+}
 {
   assert.equal(manualWarehouseReset("w","a","a","p1","p1"),"");
   assert.equal(manualWarehouseReset("w","a","a","p1","p2"),"party");

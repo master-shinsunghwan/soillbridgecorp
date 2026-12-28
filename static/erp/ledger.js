@@ -8258,6 +8258,12 @@ export function manualWarehouseReset(stock,previousSku,sku,previousParty,party){
   return previousParty&&previousParty!==party?"party":"";
 }
 
+export function manualWarehouseResetText(reason){
+  if(reason==="party")return "거래처 변경으로 창고 선택 해제";
+  if(reason==="sku")return "품목 변경으로 창고 선택 해제";
+  return "";
+}
+
 export function manualWarehouseHint(stocks,selected,shortage){
   if(stocks.length<2||selected&&!shortage)return "";
   const others=stocks.filter(s=>s.id!==selected);
@@ -9126,7 +9132,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       line.warehouse=f.manualStock.selectedOptions[0].text;
     }else if(line.sku&&f.manualStock?.dataset.resetWarehouse){
       line.warehouseReset=f.manualStock.dataset.resetWarehouse;
-      line.warehouse="창고 선택 해제 · 장부만";
+      line.warehouse=manualWarehouseResetText(line.warehouseReset)+" · 장부만";
     }
     if(payload.privateBasis)line.privateBasis=payload.privateBasis;
     if(terms.current)line.appliedTerms=terms.current;
@@ -9295,7 +9301,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           item.stockWarning=manualStockWarning(row,f.kind.value,stockById);
         }else{
           item.stockLabel="장부만 · 재고 미반영";
-          if(row.warehouseReset)item.stockWarning=(row.warehouseReset==="party"?"거래처":"품목")+" 변경으로 창고 선택 해제";
+          item.stockWarning=manualWarehouseResetText(row.warehouseReset);
         }
       }
       item.warning=[match?"발주모아·물류 연결 거래와 일치":match===null?"연결 내역 재조회 필요":"",
