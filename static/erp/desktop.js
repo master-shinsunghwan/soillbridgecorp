@@ -1655,6 +1655,15 @@ function renderItemSlipTotals(rows,periodOnly=false){
     <small>매출 부가세 ${fmt(sales.tax)}원　매입 부가세 ${fmt(purchases.tax)}원 · 거래 수량은 실재고 증감과 다를 수 있습니다.</small></div>`;
 }
 
+// Enter applies the display limit, not the form's default search or row selection.
+export function slipLimitKey(e){
+  if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||
+    e.shiftKey||e.metaKey||e.getModifierState?.("AltGraph"))return;
+  if(e.key==="Enter")return e.repeat?"keep":"apply";
+  if(e.key==="ArrowUp")return "more";
+  if(e.key==="ArrowDown")return "less";
+}
+
 // Keep only the display options. Search terms and the selected product stay in the dialog.
 export function itemSearchOptions(value){
   const count=["1","10","50","100","500","0","custom"].includes(value?.count)?value.count:"10";
@@ -2176,24 +2185,28 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   }
   form.onsubmit=e=>{
     e.preventDefault();
-    const selectedHistoryEntry=productHistory&&out.querySelector("[data-hit][aria-selected=true]")?retainedEntry:null;
-    draw(true);
-    const rowIndex=selectedHistoryEntry?shown.indexOf(selectedHistoryEntry):-1;
-    out.querySelector(`[data-hit="${Math.max(0,rowIndex)}"]`)?.focus();
+    redrawList(false,true);
+    out.querySelector("[data-hit][aria-selected=true]")?.focus();
   };
-  function redrawList(directionChanged=false){
+  function redrawList(directionChanged=false,submit=false){
     const entry=retainedEntry;
     const left=out.scrollLeft;
-    draw();
+    draw(submit);
+    // Clearing the field or typing the first digit must not forget the selected voucher.
+    if(!fields.limit.disabled&&!validLimit()){
+      retainedEntry=entry;
+      return;
+    }
     const index=shown.indexOf(entry);
     if(index>=0){
       const hit=out.querySelector(`[data-hit="${index}"]`);
       highlight(hit);
-      if(productHistory&&hit){
-        const historyRowTop=hit.getBoundingClientRect().top-out.getBoundingClientRect().top-out.clientTop;
+      // Scroll only the result pane. Mobile cards scroll with the dialog containing the filters.
+      if(hit&&out.scrollHeight>out.clientHeight){
+        const rowTop=hit.getBoundingClientRect().top-out.getBoundingClientRect().top-out.clientTop;
         const headerHeight=hit.closest("table").tHead.offsetHeight;
-        if(historyRowTop+hit.offsetHeight>out.clientHeight)
-          out.scrollTop+=Math.min(historyRowTop-headerHeight,historyRowTop+hit.offsetHeight-out.clientHeight);
+        if(rowTop+hit.offsetHeight>out.clientHeight)
+          out.scrollTop+=Math.min(rowTop-headerHeight,rowTop+hit.offsetHeight-out.clientHeight);
       }
     }
     else if(entry&&(shown.length||directionChanged)){
@@ -2221,27 +2234,38 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       else if(bounds.low!=null)summary.textContent="검색 예정 범위 "+slipRangeLabel(bounds)+" · 검색을 눌러 주세요.";
     }
   };
+  function refreshLimit(){
+    if(validLimit()){
+      fields.limit.value=String(fields.limit.valueAsNumber);
+      if(mode==="item"||historyFilters)saveItemOptions();
+      else saveGeneralOptions();
+    }
+    redrawList();
+  }
   form.onchange=e=>{
     const field=e.target;
+    if(field===fields.limit)return refreshLimit();
     if(field===fields.count)limitMode();
-    if(field===fields.limit&&validLimit())field.value=String(field.valueAsNumber);
     if(field===fields.order)saveHistoryOrder();
-    if([fields.count,fields.limit,fields.direction,fields.remember].includes(field)){
+    if([fields.count,fields.direction,fields.remember].includes(field)){
       if(mode==="item"||historyFilters)saveItemOptions();
       else saveGeneralOptions();
     }
     if(field===fields.direction&&(mode==="item"||historyFilters))redrawList(true);
     else if(field===fields.direction||field===fields.partyScope||field===fields.priceScope||field===fields.includeReturns||field===fields.historyUnit)draw();
-    else if([fields.order,fields.count,fields.limit,fields.remember,fields.scope].includes(field))redrawList();
+    else if([fields.order,fields.count,fields.remember,fields.scope].includes(field))redrawList();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
   };
   fields.limit.onkeydown=e=>{
-    if(!["ArrowUp","ArrowDown"].includes(e.key))return;
+    const action=slipLimitKey(e);
+    if(!action)return;
     e.preventDefault();
-    fields.limit.value=Math.max(10,Math.min(9999,(Number(fields.limit.value)||0)+(e.key==="ArrowUp"?10:-10)));
-    if(mode==="item"||historyFilters)saveItemOptions();
-    else saveGeneralOptions();
-    redrawList();
+    if(action==="keep")return;
+    if(action!=="apply"){
+      const step=action==="more"?10:-10;
+      fields.limit.value=Math.max(10,Math.min(9999,(Number(fields.limit.value)||0)+step));
+    }
+    refreshLimit();
   };
   form.onreset=()=>setTimeout(()=>{
     limitMode();

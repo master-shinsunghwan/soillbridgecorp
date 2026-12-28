@@ -1807,7 +1807,7 @@ import {paymentBookOptions,paymentBookIssue,paymentBookReset} from "../static/er
   assert.equal(plannedTrade(null),false);
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
-import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,itemSearchOptions,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
+import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,itemSearchOptions,slipLimitKey,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
   voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
@@ -1975,6 +1975,20 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   assert.deepEqual(itemSearchOptions({...valid,code:"P-1",memo:"내역",ref:"B"}),valid);
   assert.deepEqual(itemSearchOptions({count:"0",direction:""}),{...defaults,count:"0",direction:""});
   console.log("PASS item search preferences allow only valid count and opt-in directions");
+}
+{
+  assert.equal(slipLimitKey({key:"Enter"}),"apply");
+  assert.equal(slipLimitKey({key:"Enter",repeat:true}),"keep");
+  assert.equal(slipLimitKey({key:"ArrowUp",repeat:true}),"more");
+  assert.equal(slipLimitKey({key:"ArrowDown"}),"less");
+  for(const key of ["Enter","ArrowUp","ArrowDown"]){
+    for(const flag of ["isComposing","defaultPrevented","altKey","ctrlKey","shiftKey","metaKey"])
+      assert.equal(slipLimitKey({key,[flag]:true}),undefined);
+    assert.equal(slipLimitKey({key,keyCode:229}),undefined);
+    assert.equal(slipLimitKey({key,getModifierState:k=>k==="AltGraph"}),undefined);
+  }
+  for(const key of ["Tab","Escape","1"])assert.equal(slipLimitKey({key}),undefined);
+  console.log("PASS slip result limit handles Enter and stepping without taking over modified or composing keys");
 }
 {
   const rows=[{code:"A",product:"팬",slip_note:"내부"},{code:"B",product:"팬"}];
