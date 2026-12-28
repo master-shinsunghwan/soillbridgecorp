@@ -2268,7 +2268,7 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,purchaseLinkTotals} from "../static/erp/ledger.js";
+import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,purchaseLinkTotals} from "../static/erp/ledger.js";
 {
   const line=(state,gross)=>({state,entry:{gross}});
   const matches=Array.from({length:51},()=>line("확정",1100));
@@ -2289,6 +2289,16 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
       {finance:{products:[{...sku,unit:"박스"}]}}])assert.equal(matches({...db,...change}),false);
   assert.equal(matches(null),false);
   console.log("PASS refreshed purchase checks respect actor, permissions, party and item units");
+  const sale={...party,trade_side:"sale"};
+  const sales={...db,parties:[sale]};
+  const linked=(patch,kind="sale")=>tradeLinkSnapshotMatches(sales,{...sales,...patch},"P","S",kind);
+  assert.ok(linked({}));
+  assert.equal(linked({},"purchase"),false);
+  assert.equal(linked({},"sale_return"),false);
+  for(const patch of [{actor:2},{permissions:null},{permissions:["erp_finance_write"]},
+      {parties:[party]},{parties:[{...sale,name:"다른 업체"}]},{parties:[{...sale,trade_side:null}]},
+      {finance:{products:[]}},{finance:{products:[{...sku,code:"S2"}]}}])assert.equal(linked(patch),false);
+  console.log("PASS manual sales duplicate refresh requires unchanged party side, item and finance access");
 }
 {
   const row={kind:"sale",party_id:"S",sku_id:"KIT",state:"posted",balju_line:"UID",quantity:2,price:1000,tax:2,gross:2002};
