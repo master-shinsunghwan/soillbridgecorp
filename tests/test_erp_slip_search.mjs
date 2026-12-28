@@ -3870,7 +3870,7 @@ import {missingTradeParty} from "../static/erp/ledger.js";
   assert.doesNotMatch(missingTradeParty("sale",null,true),/등록/);
   console.log("PASS ledger party prompt separates codes without assuming legacy roles");
 }
-import {quickCashEntry,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
+import {quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
   assert.equal(recentPriceMove(up,-1,3),2);
@@ -4491,6 +4491,21 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     ["12100","12,100원","8800","8,800원","4400","4,400원"]);
   console.log("PASS settlement basis separates posted allocations, reversals and unassigned return credits from drafts");
   console.log("PASS quick settlement separates supplier and customer, pending bank drafts, returns, cancellations and trade date");
+}
+{
+  const list={scrollTop:0,clientTop:1,clientHeight:100,getBoundingClientRect:()=>({top:45}),
+    querySelector(){return this.children.find(row=>row.current)||null;}};
+  list.children=[0,40,80,120,160].map((offset,i)=>({
+    getBoundingClientRect:()=>({top:46+offset-list.scrollTop,height:i===4?135:40}),
+    removeAttribute(key){assert.equal(key,"aria-current");this.current=false;},
+    setAttribute(key,v){assert.equal(key,"aria-current");this.current=v==="true";}
+  }));
+  for(const [number,scroll] of [[1,0],[4,60],[3,60],[2,40],[5,160],[1,0],[3,20],[0,0]]){
+    revealQuickDescription(list,number);
+    assert.equal(list.scrollTop,scroll);
+    assert.deepEqual(list.children.filter(row=>row.current),number?[list.children[number-1]]:[]);
+  }
+  console.log("PASS numbered cash descriptions keep the selected row visible, align tall rows and reset on free text");
 }
 {
   assert.equal(quickFavoriteEnter({key:"Enter"},true),"amount");

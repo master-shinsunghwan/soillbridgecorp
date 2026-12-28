@@ -2248,6 +2248,25 @@ export function numberedDescription(value,rows){
   return descriptionAtNumber(value,rows)?.body;
 }
 
+// Reveal the row inside its own list without scrolling the page or changing focus.
+export function revealQuickDescription(list,number){
+  const previous=list.querySelector('[aria-current="true"]');
+  const selected=number?list.children[number-1]:null;
+  if(previous!==selected){
+    previous?.removeAttribute("aria-current");
+    selected?.setAttribute("aria-current","true");
+  }
+  if(!selected){
+    if(number===0)list.scrollTop=0;
+    return;
+  }
+  const rect=selected.getBoundingClientRect();
+  const top=rect.top-list.getBoundingClientRect().top-list.clientTop;
+  const overflow=top+rect.height-list.clientHeight;
+  if(top<0||rect.height>list.clientHeight)list.scrollTop+=top;
+  else if(overflow>0)list.scrollTop+=overflow;
+}
+
 // Numbers address the visible, one-based list for this cash direction only.
 // Tax shortcuts are kept separate from the saved text of a description.
 export function quickCashEntry(value,descriptions=[]){
@@ -2821,11 +2840,6 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     const next=quickCashEntry(amount.value,preview.descriptions);
     const [raw,memo,extra]=amount.value.split("/"),withMemo=memo!==undefined;
     menu.hidden=!withMemo||extra!==undefined||!preview.descriptions.length||!quickCashAmount(raw);
-    if(!menu.hidden){
-      const active=next.price&&/^\d+$/.test(memo.trim())?Number(memo):0;
-      for(const button of menu.querySelectorAll("[data-fast-description]"))
-        button.setAttribute("aria-current",String(Number(button.dataset.fastDescription)===active));
-    }
     memoButton.disabled=withMemo||!next.price;
     amount.inputMode=withMemo?"text":"numeric";
     const message=!amount.value?"새 금액을 입력하세요.":
@@ -2833,6 +2847,17 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
       "적요 내용을 입력하거나 아래에서 선택하세요.":next.error||
       "새 금액 "+money(next.price)+"원"+(next.memo?" · 새 적요 "+next.memo:"");
     status.textContent=preview.label+" · "+message;
+    if(menu.hidden)return;
+    const active=next.price&&/^\d+$/.test(memo.trim())?Number(memo):0;
+    revealQuickDescription(menu.querySelector(".pickerList"),active);
+    // On short screens the sticky footer can cover the selected row. Make room
+    // inside the dialog after the status wraps, keeping the amount label visible.
+    if((active||!memo.trim())&&modal.scrollHeight>modal.clientHeight){
+      const top=Math.max(modal.getBoundingClientRect().top,modal.querySelector("h2").getBoundingClientRect().bottom);
+      const room=amount.closest("label").getBoundingClientRect().top-top-4;
+      const overlap=menu.getBoundingClientRect().bottom-modal.querySelector(".buttons").getBoundingClientRect().top;
+      modal.scrollTop+=Math.min(room,Math.max(0,overlap));
+    }
   }
   function previewSlot(advance){
     const slot=quickFavoriteSlot(input.value);
