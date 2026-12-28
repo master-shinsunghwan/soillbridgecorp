@@ -2023,7 +2023,25 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   console.log("PASS sale collision hints compare exact terms across sources and distinguish zero tax from incomplete input");
 }
 
-import {matchingSlipMemos} from "../static/erp/ledger.js";
+import {matchingSlipMemos,saveSlipMemo} from "../static/erp/ledger.js";
+{
+  const data={op:"slip_memo",request:"same-id",body:"고정",fixed:true,revision:1};
+  let calls=0;
+  for(const problem of [new TypeError("offline"),new SyntaxError("gateway"),null,{}, {saved:false}]){
+    await assert.rejects(saveSlipMemo(async sent=>{
+      assert.equal(sent,data);
+      calls++;
+      if(problem instanceof Error)throw problem;
+      return problem;
+    },data),/메모 저장 결과.*Ctrl\+Enter.*목록/);
+  }
+  assert.equal(calls,5);
+  const conflict=new Error("메모가 변경되었습니다.");
+  await assert.rejects(saveSlipMemo(async()=>{throw conflict;},data),err=>err===conflict);
+  assert.match(await saveSlipMemo(async()=>({duplicate:true}),data),/이미 처리/);
+  assert.match(await saveSlipMemo(async()=>({saved:true}),data),/저장했습니다/);
+  console.log("PASS memo saves require acknowledgement, preserve conflicts and never retry a lost reply implicitly");
+}
 {
   const accounts=new Map([["party:p","같은 상호 · S-01 · 매출처"],["party:q","같은 상호 · P-01 · 매입처"],["book:p","입출금 · 현금"]]);
   const rows=[

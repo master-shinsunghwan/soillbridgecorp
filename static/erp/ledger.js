@@ -5350,6 +5350,19 @@ export function matchingSlipMemos(rows,accounts,{from,to,account,query,fixedMode
   }).sort((a,b)=>Number(b.fixed)-Number(a.fixed)||b.date.localeCompare(a.date));
 }
 
+// A lost response may follow a commit. Never retry a memo automatically or
+// treat an unrelated JSON response as a successful save.
+export async function saveSlipMemo(api,data){
+  try{
+    const result=await api(data);
+    if(result?.duplicate===true)return "이미 처리된 요청입니다. 최신 목록을 확인하세요. ";
+    if(result?.saved===true)return "저장했습니다. ";
+  }catch(err){
+    if(!(err instanceof SyntaxError||err instanceof TypeError))throw err;
+  }
+  throw new Error("메모 저장 결과를 확인하지 못했습니다. 연결이 복구되면 내용을 그대로 두고 저장 버튼을 다시 누르거나(Ctrl+Enter) 목록에서 확인하세요.");
+}
+
 // Book notes have no amounts, lines or journal entries. Fetch only for this internal dialog.
 export function slipMemos(db,api,view,scope="",focused=null){
   if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_finance_view"))return;
@@ -5386,7 +5399,7 @@ export function slipMemos(db,api,view,scope="",focused=null){
         <label>메모<textarea name="body" rows="6" maxlength="1000" required></textarea></label>
         <small>내부용 메모입니다. 잔액·재고에 반영되지 않으며 거래명세서에도 표시되지 않습니다.</small>
         ${write?'<small class="slipKeys">Ctrl+Enter 저장　·　Shift+Esc 저장하지 않고 목록으로</small>':""}
-        <strong role="alert"></strong>
+        <strong role="alert" tabindex="-1"></strong>
       </div>
       <div class="buttons"><button type="button" data-back>목록으로</button>
         ${write?'<button type="submit" aria-keyshortcuts="Control+Enter" class="primary">저장</button>':""}</div>
@@ -5413,7 +5426,7 @@ export function slipMemos(db,api,view,scope="",focused=null){
     el(".memoFilters").append(button);
     shortcuts.push(button);
   }
-  let rows=[],current,request,busy=false;
+  let rows=[],current,request,busy=false,needsReload=false;
   function draw(message=""){
     for(const button of shortcuts)button.setAttribute("aria-pressed",String(account.value===button.dataset.memoAccount));
     if(!rows)return; // Keep loading and retry messages visible when changing books.
@@ -5454,12 +5467,18 @@ export function slipMemos(db,api,view,scope="",focused=null){
     el("[data-reload]").disabled=true;
     if(write)el("[data-add]").disabled=true;
     try{
-      rows=await api({op:"slip_memos",actor:db.actor});
+      const result=await api({op:"slip_memos",actor:db.actor});
+      if(!Array.isArray(result))throw new TypeError();
+      rows=result;
       draw(message);
-    }catch(e){status.textContent=message+e.message;}
-    finally{
+      needsReload=false;
+    }catch(e){
+      rows=null;
+      status.textContent=message+(e instanceof SyntaxError||e instanceof TypeError?
+        "메모 목록을 불러오지 못했습니다. 다시 조회하세요.":e.message);
+    }finally{
       el("[data-reload]").disabled=busy=false;
-      if(write)el("[data-add]").disabled=!accounts.size;
+      if(write)el("[data-add]").disabled=!accounts.size||needsReload;
     }
   }
   function edit(row){
@@ -5479,11 +5498,12 @@ export function slipMemos(db,api,view,scope="",focused=null){
     f.fixed.disabled=f.body.readOnly=!write;
     (f.account.value?f.body:f.account).focus();
   }
-  function back(){
+  function back(message=""){
     title.textContent="거래 메모";
     form.hidden=true;
     section.hidden=false;
     search.focus();
+    if(needsReload)reload(message);
   }
   form.oninput=()=>{error.textContent="";};
   f.fixed.onchange=()=>{
@@ -5496,7 +5516,7 @@ export function slipMemos(db,api,view,scope="",focused=null){
     }
     f.date.disabled=f.fixed.checked;
   };
-  el("[data-back]").onclick=back;
+  el("[data-back]").onclick=()=>back();
   el("[data-close]").onclick=()=>modal.close();
   el("[data-reload]").onclick=()=>reload();
   if(write)el("[data-add]").onclick=()=>edit(null);
@@ -5526,13 +5546,17 @@ export function slipMemos(db,api,view,scope="",focused=null){
     const data={op:"slip_memo",actor:db.actor,request,[type]:id,date:f.date.value,
       fixed:f.fixed.checked,body:f.body.value,revision:current?.revision||0};
     if(current)data.memoId=current.id;
-    busy=true;
+    busy=needsReload=true;
     error.textContent="";
     const controls=Array.from(f).filter(c=>!c.disabled);
     for(const c of controls)c.disabled=true;
-    try{await api(data);}
-    catch(err){error.textContent=err.message;return;}
-    finally{
+    let message;
+    try{message=await saveSlipMemo(api,data);}
+    catch(err){
+      error.textContent=err.message;
+      error.focus();
+      return;
+    }finally{
       for(const c of controls)c.disabled=false;
       busy=false;
     }
@@ -5543,8 +5567,7 @@ export function slipMemos(db,api,view,scope="",focused=null){
     }
     if(account.value)account.value=f.account.value;
     search.value="";
-    back();
-    await reload("저장했습니다. ");
+    back(message);
   };
   modal.oncancel=e=>{if(!form.hidden&&write)e.preventDefault();};
   modal.onclose=()=>modal.remove();
