@@ -22,7 +22,11 @@ import {adjacentTradeDates,journalDateCounts,tradeTone,tradeLabel,tradeAttribute
   for(const [from,to] of [[day,today],[day,""],["",""],["0001-01-01","0001-01-01"]])
     assert.equal(dailyReportDate({period:"2",from,to},today),today);
   assert.equal(dailyReportDate({period:"0",from:day,to:day},today),today);
-  console.log("PASS daily report honors identical start and end dates from period history");
+  for(const from of ["","2026-12-21"])
+    assert.equal(dailyReportDate({period:"2",from,to:day},today),day);
+  assert.equal(dailyReportDate({period:"2",from:today,to:day},today),today);
+  assert.equal(dailyReportDate({period:"2",from:day,to:"2026-12-29"},today),today);
+  console.log("PASS daily report uses the selected end date of a single or multi-day period");
 }
 {
   assert.equal(tradeTone("sale"),"sale");

@@ -1655,6 +1655,16 @@ function renderItemSlipTotals(rows,periodOnly=false){
     <small>매출 부가세 ${fmt(sales.tax)}원　매입 부가세 ${fmt(purchases.tax)}원 · 거래 수량은 실재고 증감과 다를 수 있습니다.</small></div>`;
 }
 
+// An unfinished native date can have an empty value without being an open-ended filter.
+export function slipPeriodError(from,to){
+  for(const [field,input,label] of [["from",from,"시작일"],["to",to,"종료일"]]){
+    if(input.validity.badInput||input.value&&input.value.length!==10)
+      return {field,message:label+"의 연도와 월, 일을 확인하세요."};
+  }
+  if(from.value&&to.value&&from.value>to.value)
+    return {field:"to",message:"시작일과 종료일을 확인하세요. 종료일이 시작일보다 빠릅니다."};
+}
+
 // A direction can hide the current voucher across several redraws, even with no rows.
 export function slipSelection(entry,direction,shown){
   const index=shown.indexOf(entry);
@@ -1908,6 +1918,27 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     form.before(note);
   }
   const fields=form.elements;
+  function checkPeriod(submit=false){
+    const error=slipPeriodError(fields.from,fields.to);
+    for(const input of [fields.from,fields.to])input.removeAttribute("aria-invalid");
+    if(!error)return true;
+    clearResults();
+    summary.textContent=error.message;
+    const input=fields[error.field];
+    input.setAttribute("aria-invalid","true");
+    if(submit)input.focus();
+    return false;
+  }
+  // Partial date edits may not fire input when the serialized value stays empty.
+  for(const input of [fields.from,fields.to]){
+    const review=()=>{
+      const invalid=input.hasAttribute("aria-invalid");
+      if(checkPeriod()&&invalid)summary.textContent="조건을 변경했습니다. 검색을 눌러 주세요.";
+    };
+    input.addEventListener("keyup",review);
+    input.addEventListener("blur",review);
+    input.addEventListener("invalid",review);
+  }
   function checkAmount(amount,percent,submit=false){
     const bounds=slipBounds(amount,percent);
     for(const input of [fields.amount,fields.percent])input.removeAttribute("aria-invalid");
@@ -2068,8 +2099,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     const q=Object.fromEntries(new FormData(form));
     if(productHistory)q.productHistory=true;
     q.amount=(q.amount||"").trim();
+    if(!checkPeriod(submit))return;
     clearResults();
-    if(q.from&&q.to&&q.from>q.to){summary.textContent="시작일과 종료일을 확인하세요.";return;}
     if(!fields.limit.disabled&&!validLimit()){
       summary.textContent="자료 수는 10~9,999 사이의 정수로 입력하세요.";return;
     }
@@ -2225,6 +2256,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     out.scrollLeft=left;
   }
   form.oninput=e=>{
+    if(!checkPeriod())return;
     if(productHistory&&e.target===fields.limit&&!e.isComposing){
       if(validLimit())saveItemOptions();
       redrawList();
@@ -4901,8 +4933,8 @@ function tradeChart(db,v){
 }
 
 export function dailyReportDate({period,from,to},today){
-  const singleDay=period==="1"||(period==="2"&&from===to);
-  return singleDay&&from>="0001-01-02"&&from<=today?from:today;
+  const selected=period==="1"?from:period==="2"&&(!from||from<=to)?to:null;
+  return selected&&selected>="0001-01-02"&&selected<=today?selected:today;
 }
 
 const dailyColumns=["구분","전일","당일","증감"];
@@ -5449,7 +5481,17 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     prepareTradeView();
     openMemos(current);
   };
-  $("dayCompare").onclick=()=>compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
+  function validJournalPeriod(){
+    const from=$("dayFrom"),to=$("dayTo");
+    const error=slipPeriodError(from,to);
+    if(!error)return true;
+    const input=error.field==="from"?from:to;
+    input.setCustomValidity(error.message);
+    input.reportValidity();
+    input.setCustomValidity("");
+    return false;
+  }
+  $("dayCompare").onclick=()=>validJournalPeriod()&&compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=()=>{
     if(db.permissions.includes("erp_finance_write"))prepareTradeView();
     reviewMoves();
@@ -5878,11 +5920,15 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     list.querySelector("tr.selected")?.scrollIntoView({block:"nearest"});
   };
   $("dayFrom").onchange=e=>{
+    if(e.target.validity.badInput)return;
     v.from=e.target.value;
     if(v.period!=="2"){v.period="1";v.to=v.from;}
     navigate("journal");
   };
-  $("dayTo").onchange=e=>{v.to=e.target.value;v.period="2";navigate("journal");};
+  $("dayTo").onchange=e=>{
+    if(e.target.validity.badInput)return;
+    v.to=e.target.value;v.period="2";navigate("journal");
+  };
   $("dayMode").onclick=()=>switchJournalView(!v.split);
   $("daySearch").title+=" · 거래일:20261201 반영일:2026-12-02 품목코드:A-028 장부번호:101 (조회 기간 내 같은 행)";
   $("daySearch").title+=" · 수량:2 단가:1,000 공급가:2000 세액:200 합계:2200 (품목 행 기준, 취소도 원금액)";
@@ -5913,10 +5959,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   $("dayAll").onclick=()=>navigate("journal","date","2");
   $("dayToday").onclick=()=>navigate("journal","date","0");
-  $("dayStatus").onclick=()=>inOutStatus(db,v,"journal",rows.find(r=>r.id===v.id&&r.factor===v.factor));
-  $("dayReport").onclick=()=>dayReport(db,v);
-  $("dayChart").onclick=()=>tradeChart(db,v);
-  $("cashPeriod").onclick=()=>periodCashReport(db,v);
+  $("dayStatus").onclick=()=>validJournalPeriod()&&inOutStatus(db,v,"journal",rows.find(r=>r.id===v.id&&r.factor===v.factor));
+  $("dayReport").onclick=()=>validJournalPeriod()&&dayReport(db,v);
+  $("dayChart").onclick=()=>validJournalPeriod()&&tradeChart(db,v);
+  $("cashPeriod").onclick=()=>validJournalPeriod()&&periodCashReport(db,v);
   if($("dayCopy"))$("dayCopy").onclick=()=>{
     // Capture individual lines before trade view regroups the voucher.
     const selected=rows.filter(r=>checked.has(slipKey(r)));
@@ -5925,7 +5971,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   if($("dayStatement"))$("dayStatement").onclick=()=>statements(db,
     checked.size?rows.filter(r=>checked.has(slipKey(r))):rowLines(currentList));
-  $("dayPrint").onclick=()=>journalPrint(db,rows,rows.find(r=>r.id===v.id&&r.factor===v.factor),
+  $("dayPrint").onclick=()=>validJournalPeriod()&&journalPrint(db,rows,rows.find(r=>r.id===v.id&&r.factor===v.factor),
     {checked,from:v.from,to:v.to});
   $("dayArrange").onclick=()=>{
     const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
@@ -5933,7 +5979,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const day=current.effective_on;
     journalPrint(db,rows.filter(r=>r.effective_on===day),current,{checked,from:day,to:day,arrangeNow:true});
   };
-  $("dayReload").onclick=()=>refresh();
+  $("dayReload").onclick=()=>validJournalPeriod()&&refresh();
   list.onscroll=()=>{v.scroll=list.scrollTop;};
   list.oncontextmenu=e=>{
     const tr=e.target.closest("[data-day]");

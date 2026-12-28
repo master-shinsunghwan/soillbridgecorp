@@ -1807,7 +1807,7 @@ import {paymentBookOptions,paymentBookIssue,paymentBookReset} from "../static/er
   assert.equal(plannedTrade(null),false);
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
-import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,itemSearchOptions,slipLimitKey,slipSelection,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
+import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,itemSearchOptions,slipLimitKey,slipSelection,slipPeriodError,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
   voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
@@ -1989,6 +1989,17 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   }
   for(const key of ["Tab","Escape","1"])assert.equal(slipLimitKey({key}),undefined);
   console.log("PASS slip result limit handles Enter and stepping without taking over modified or composing keys");
+}
+{
+  const date=(value="",badInput=false)=>({value,validity:{badInput}});
+  const day=date("2026-12-23"),next=date("2026-12-24");
+  for(const [from,to] of [[date(),date()],[day,date()],[date(),day],[day,day],[day,next]])
+    assert.equal(slipPeriodError(from,to),undefined);
+  assert.equal(slipPeriodError(next,day).field,"to");
+  assert.equal(slipPeriodError(date("",true),day).field,"from");
+  assert.equal(slipPeriodError(day,date("",true)).field,"to");
+  assert.equal(slipPeriodError(date("10000-01-01"),date()).field,"from");
+  console.log("PASS voucher search distinguishes open-ended, unfinished and reversed dates");
 }
 {
   const sale={direction:"out"},purchase={direction:"in"};
