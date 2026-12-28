@@ -8141,6 +8141,31 @@ function bindTotalCheck(form,batch,focusSlipField){
   }
 }
 
+function voucherSourceLine(e){
+  return {sku:e.sku_id,qty:e.quantity,manualStock:e.manual_stock_id,gross:e.gross};
+}
+
+function voucherLineLabels(db){
+  const catalog=new Map(db.finance.products.map(p=>[p.id,p]));
+  const stocks=new Map((db.stock||[]).map(s=>[s.id,s]));
+  return row=>{
+    const item=catalog.get(row.sku);
+    const stock=manualLineStock(row,catalog,stocks,db.componentRecipes);
+    const warehouse=row.manualStock?stock?.warehouse||"창고 확인 필요":"장부만";
+    return {product:item?item.code+" "+item.name:"품목",location:warehouse+" · "+money(row.qty)+(item?.unit||"")};
+  };
+}
+
+export function dueLineDetails(db,rows){
+  if(rows.length<2)return "";
+  const describe=voucherLineLabels(db);
+  return `<details data-due-lines><summary>품목별 예정 금액 · ${rows.length}건</summary>
+    <ol>${rows.map(row=>{
+      const {product,location}=describe(row);
+      return `<li>${esc(product)} · ${esc(location)} · <strong>${money(row.gross??dueTotal([row]))}원</strong></li>`;
+    }).join("")}</ol></details>`;
+}
+
 function bindDueDraft(form,payload,batch,db){
   const f=form.elements,button=$("setDuePlan"),summary=$("dueSummary");
   const label=()=>f.kind.value==="sale"?"수금 예정":"지급 예정";
@@ -8188,11 +8213,7 @@ function bindDueDraft(form,payload,batch,db){
     modal.innerHTML=`<h2 id="dueTitle">${label()}</h2>
       <form><div class="amountBody">
         <p>${esc(f.party.selectedOptions[0].text)}<br>${esc(f.date.value)} · ${esc(kinds[f.kind.value])} 합계 ${money(total)}원</p>
-        ${multiple?`<details data-due-lines><summary>품목별 예정 금액 · ${rows.length}건</summary>
-          <ol>${rows.map(row=>{
-            const item=db.finance.products.find(p=>p.id===row.sku);
-            return `<li>${esc(item?item.code+" "+item.name:"품목")} · <strong>${money(dueTotal([row]))}원</strong></li>`;
-          }).join("")}</ol></details>`:""}
+        ${dueLineDetails(db,rows)}
         <label>예정일자<input name="planned" required type="date" min="${today}"></label>
         <label>예정 금액 (원)<input name="amount" type="text" required inputmode="numeric" aria-describedby="dueAmountHint" ${multiple?"readonly":""}></label>
         <p><small id="dueAmountHint" role="status"></small>
@@ -11801,11 +11822,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // A voucher's plan covers all rows. A single row's gross is never the voucher total.
     return !r.voucher_ref&&r.gross>plan.amount?" · 일정 미지정 "+money(r.gross-plan.amount)+"원":"";
   }
-  function planReview(r){
+  function planReview(r,group=[],total){
     if(r.due_plan){
       const plan=r.due_plan,expired=plan.planned<kstDate();
+      const lines=r.voucher_ref&&total===BigInt(plan.amount)?group.map(voucherSourceLine):[];
       return `<div class="planReview"><strong>${settlementName(r)} 예정　${esc(plan.planned)} · ${money(plan.amount)}원${unplannedAmount(r,plan)}</strong>
         <p>${esc(plan.note)}</p>
+        ${dueLineDetails(db,lines)}
         <label>일정 처리<select name="dueDecision" required><option value="">선택하세요</option>
           <option value="register" ${expired?"disabled":""}>일정도 등록</option><option value="skip">일정 제외</option></select></label>
         <small>${expired?"예정일이 지났습니다. 제외하고 확정한 뒤 새로 등록하세요.":
@@ -12022,6 +12045,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       party:r.party_id,voucher:r.manual_group||r.id,amount:Number(voucher.remaining),
       parts:voucher.lines.filter(e=>e.remaining>0).map(e=>({target:e.id,amount:e.remaining}))};
     $("moneyTitle").textContent="전표 전체 "+name;
+    const describe=single?null:voucherLineLabels(db);
     $("moneyFields").innerHTML=`<p>${esc(r.party)} · ${esc(r.party_code)}　${esc(ref)}</p>
       ${settlementAccountHint(payload.kind)}
       ${settlementPartyHint(r)}
@@ -12041,6 +12065,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return `<section>
         <strong>${e.voucher_line||1}. ${esc(products.get(e.sku_id)||e.memo)}</strong>
         ${e.voucher_ref?`<div data-source-line>전표행번호 ${esc(e.reference)}</div>`:""}
+        ${describe&&e.voucher_ref?`<div data-source-stock>원전표 · ${esc(describe(voucherSourceLine(e)).location)}</div>`:""}
         <div>원금 ${money(e.gross)}원 · 반영액 ${money(applied)}원</div>
         ${detail?`<div data-applied-parts>확정 내역 · ${esc(detail)}</div>`:""}
         ${schedule?`<div data-voucher-schedule>${esc(schedule)}</div>`:""}
@@ -12442,7 +12467,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ${splits.map(text=>`<p class="manualQuantities" data-warehouse-split>${esc(text)}</p>`).join("")}
       <p>공급가 ${money(total-tax)}원 · 세액 ${money(tax)}원</p>
       <p id="gross">합계 ${money(total)}원</p>
-      ${op==="post"?planReview(head):""}
+      ${op==="post"?planReview(head,group,total):""}
       ${op==="reverse"?reversalFields(db.finance,group,payload):""}
       <p>${op==="discard"?"함께 입력한 초안을 모두 폐기합니다.":op==="post"?
         "품목별로 지정한 재고를 반영합니다. 확정 후에는 취소 전표로만 정정할 수 있습니다.":

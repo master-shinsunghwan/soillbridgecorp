@@ -1,5 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {dueLineDetails} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
   const row={party_id:"A",side:"sale",active:true};
@@ -2938,6 +2939,18 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   assert.equal(dueDraftIssue([a,{...a,manualStock:"W1"}]),"");
   assert.equal(dueDraftIssue([a,{...a,sku:"B"}]),"");
   console.log("PASS multi-item due drafts reject missing items and duplicate SKU and stock pairs");
+  const db={finance:{products:[{id:"A",code:"PAN",name:"<팬>",unit:"개"}]},
+    stock:[{id:"W1",code:"PAN",warehouse:"본&점"},{id:"W2",code:"PAN",warehouse:"제2창고"},
+      {id:"W3",code:"B",warehouse:"다른 품목"}]};
+  const split=[{...a,manualStock:"W1"},a,{sku:"A",qty:2,manualStock:"W2",gross:2200}];
+  assert.equal(dueLineDetails(db,[a]),"");
+  const details=dueLineDetails(db,split);
+  assert.match(details,/PAN &lt;팬&gt; · 본&amp;점 · 2개.*장부만 · 2개.*제2창고 · 2개/);
+  assert.equal(details.match(/2,200원/g).length,3);
+  assert.doesNotMatch(details,/판매가능|<팬>/);
+  assert.match(dueLineDetails(db,[a,{...a,manualStock:"W3"}]),/창고 확인 필요/);
+  assert.equal(dueLineDetails({finance:db.finance},split).match(/창고 확인 필요/g).length,2);
+  console.log("PASS due proposal and confirmation distinguish equal splits without exposing balances");
   assert.deepEqual(dueAmountReview(" 1,200 ",2200),{amount:1200,left:1000});
   assert.deepEqual(dueAmountReview("2200",2200,true),{amount:2200,left:0});
   assert.deepEqual(dueAmountReview("999,999,999,999",999999999999),{amount:999999999999,left:0});
