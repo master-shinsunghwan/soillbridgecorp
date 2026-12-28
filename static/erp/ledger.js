@@ -604,9 +604,18 @@ export function returnReversalSchedule(original,plan,row,entries){
 }
 
 export function returnImpact(kind,gross,tax,undo=false,quantity,unit=""){
+  return formatReturnImpact(kind,gross,tax,undo,quantity,unit,text=>text);
+}
+
+// Keep units (including text such as "100원권") outside monetary markup.
+export function returnImpactHTML(kind,gross,tax,undo=false,quantity,unit=""){
+  return formatReturnImpact(kind,gross,tax,undo,quantity,esc(unit),text=>amountHTML(text,true));
+}
+
+function formatReturnImpact(kind,gross,tax,undo,quantity,unit,format){
   if(kind!=="sale_return"&&kind!=="purchase_return")return null;
   const side=kind==="sale_return"?"매출":"매입";
-  const amount=value=>(value===0n?"":undo?"+":"-")+money(value)+"원";
+  const amount=value=>format((value===0n?"":undo?"+":"-")+money(value)+"원");
   const sum=BigInt(gross),vat=BigInt(tax);
   const change=/^[1-9]\d*$/.test(String(quantity))?
     side+"수량 "+(undo?"+":"-")+money(quantity)+unit+" · ":"";
@@ -12994,7 +13003,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               if(!groupField)comparison.textContent=individualPlanText(head,original,fresh.finance.books);
               comparison.hidden=false;
             }
-            decisionHint.textContent=preview;
+            decisionHint.innerHTML=highlightWon(esc(preview));
             if(resumeDecision&&!$("moneyReload"))submit.disabled=false;
             resumeDecision=false;
           }else{
@@ -13044,7 +13053,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         ${settlementBalanceLine(e,op)}
       </section>`}).join("")}</div>
       <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
-      ${preview?`<p class="priceNote" data-cash-preview>${esc(preview)}</p>`:""}
+      ${preview?`<p class="priceNote" data-cash-preview>${highlightWon(esc(preview))}</p>`:""}
       ${op==="reverse"?reversalFields(db.finance,group,payload):""}
       <p>${op==="discard"?"결제 초안만 폐기합니다.":op==="post"?"장부와 미결 잔액에 반영합니다.":"취소일에 결제 금액을 되돌립니다."}
       모든 품목을 함께 처리하며 재고 변동과 실제 이체는 없습니다.</p>`;
@@ -13531,15 +13540,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }else{
       payload.entry=r.id;
       const blockers=op==="reverse"?returnReversalLimits(r,db.finance.entries):{};
-      const impact=!blockers.blocked&&["post","reverse"].includes(op)?returnImpact(r.kind,r.gross,r.tax,op==="reverse",
+      const impact=!blockers.blocked&&["post","reverse"].includes(op)?returnImpactHTML(r.kind,r.gross,r.tax,op==="reverse",
         r.quantity,db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
       html=`<p>${esc(r.reference)}　${tradeLabel(r.kind,caption(r))}　${esc(r.trade_date)}</p>
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
         ${itemNoteSummary(r)}
         ${slipNoteSummary(r)}
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
-        ${impact?`<div class="totalCheck"><strong>${impact.total}</strong><small>${esc(impact.detail)}</small></div>`:
-          `<p>${r.receipt_group?"선택한 전표 배정액":"합계"} ${money(r.gross)}원${r.book_id?"":"　(세액 "+money(r.tax)+"원 포함)"}</p>`}`;
+        ${impact?`<div class="totalCheck" data-decision-total><strong>${impact.total}</strong><small>${impact.detail}</small></div>`:
+          `<p data-decision-total><strong>${r.receipt_group?"선택한 전표 배정액":"합계"} ${amountHTML(r.gross,true)}</strong>${r.book_id?"":"<small>세액 "+amountHTML(r.tax,true)+" 포함</small>"}</p>`}`;
       if((op==="post"||op==="discard")&&r.manual_group&&!r.voucher_ref&&!r.settlement_group&&!r.receipt_group&&
           !r.balju_line&&!r.balju_link&&!r.movement_id&&manualRows(r).length>1){
         html+='<p class="priceNote" data-single-manual>선택한 전표만 '+(op==="post"?"확정":"폐기")+
@@ -13554,7 +13563,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           html+='<p data-plan-comparison class="'+style+'">'+esc(comparison)+'</p>';
         }
         const preview=cashBookPreview(actualBook,r.kind,r.gross,op);
-        if(preview)html+='<p class="priceNote" data-cash-preview>'+esc(preview)+'</p>';
+        if(preview)html+='<p class="priceNote" data-cash-preview>'+highlightWon(esc(preview))+'</p>';
       }
       if(r.bank_ref)html+="<p>통장 거래번호 "+esc(r.bank_ref)+"　원전표 "+esc(r.target)+"</p>";
       if(blockers.blocked){
@@ -13569,9 +13578,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const pending=returnPendingPreview(original,r.gross,pendingByTarget.get(r.target_id),r.credit_amount||0);
           if(pending)notice+=" · "+pending;
         }
-        if(notice)html+='<p class="baljuWarning" data-return-schedule>'+esc(notice)+'</p>';
+        if(notice)html+='<p class="baljuWarning" data-return-schedule>'+highlightWon(esc(notice))+'</p>';
       }
-      if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+money(r.credit_amount)+"원 · "+
+      if(r.return_mode)html+="<p>반품 처리　"+modeName(r)+" "+amountHTML(r.credit_amount,true)+" · "+
         (r.return_mode==="carry"?"차감 전표 별도 처리":"입출금 별도 처리")+"</p>";
       if(r.credit_source_id)html+="<p>반품 전표 "+esc(entries.get(r.credit_source_id)?.reference)+
         (r.target?" · 차감 전표 "+esc(r.target):" · 입출금 기록만 처리하며 이체하지 않습니다.")+"</p>";
@@ -13579,7 +13588,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         payload.group=r.receipt_group;
         const parts=db.finance.entries.filter(e=>e.receipt_group===r.receipt_group);
         const preview=voucherDecisionPreview(db.finance.books,parts,op);
-        if(preview)html+='<p class="priceNote" data-cash-preview>'+esc(preview)+'</p>';
+        if(preview)html+='<p class="priceNote" data-cash-preview>'+highlightWon(esc(preview))+'</p>';
         html+='<p class="baljuWarning">일괄 수금 '+parts.length+"건, 총 "+money(parts.reduce((n,e)=>n+BigInt(e.gross),0n))+
           "원 전체를 함께 처리합니다.</p>"+parts.map(e=>`<section>${esc(e.target)}　${money(e.gross)}원
             ${reviewHistoryLink(e)}${settlementBalanceLine(e,op)}</section>`).join("");
@@ -13596,14 +13605,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(label)html+='<p data-return-source>'+esc(label)+" "+reviewHistoryLink(original,"원전표 이력")+"</p>";
         if(label&&!blockers.blocked){
           const preview=returnReleasePreview(original,r,op,db.finance.entries,db.fulfilment);
-          if(preview)html+='<p class="priceNote" data-return-release>'+esc(preview)+'</p>';
+          if(preview)html+='<p class="priceNote" data-return-release>'+highlightWon(esc(preview))+'</p>';
           const stockHint=canMove()&&returnStockDecision(original,r,op,db.stock);
           if(stockHint)html+='<p class="priceNote" data-return-stock-decision>'+esc(stockHint)+'</p>';
         }
       }
       if(op==="reverse")html+=reversalFields(db.finance,[r],payload)+
         (blockers.blocked?"<p>연결 전표를 정리한 뒤 취소 창을 다시 열어 주세요.</p>":"<p>원전표는 유지하고 취소일에 반대 금액을 반영합니다.</p>");
-      if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+money(r.price)+"원</p>"+decisionSpec(r);
+      if(r.sku_id)html+="<p>"+esc(products.get(r.sku_id))+"　"+money(r.quantity)+" × "+amountHTML(r.price,true)+"</p>"+decisionSpec(r);
       if(!blockers.blocked&&!r.book_id&&["post","reverse"].includes(op))html+="<p>처리 시 재고　"+esc(movement(r,op==="reverse"))+"</p>"+stockReview(r,op==="reverse");
       if(op==="post"&&r.sku_id&&trades.includes(r.kind)){
         html+=priceReview(r,payload);
@@ -15135,19 +15144,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(projected.textContent!==text)projected.textContent=text;
         }
         panel.dataset.state=showImpact?"ready":"invalid";
-        const impact=showImpact?returnImpact(initial,gross,number("tax"),false,
+        const impact=showImpact?returnImpactHTML(initial,gross,number("tax"),false,
           number("qty"),unit):null;
-        if(impact&&!max)$("gross").innerHTML=highlightWon(esc(impact.total));
+        if(impact&&!max)$("gross").innerHTML=impact.total;
         else $("gross").textContent=max?qty.validationMessage:issue?.message||warning||dateIssue||periodIssue;
-        panel.querySelector("small").textContent=impact?.detail||"";
+        panel.querySelector("small").innerHTML=impact?.detail||"";
         const remainder=panel.querySelector("[data-return-remainder]");
-        remainder.textContent=showImpact?returnRemainderText(r,used,qty.value,tax.value):"";
+        remainder.innerHTML=showImpact?highlightWon(esc(returnRemainderText(r,used,qty.value,tax.value))):"";
         remainder.hidden=!remainder.textContent;
         const notice=$("returnSchedule");
-        notice.textContent=showImpact&&!returnWarning?[
+        notice.innerHTML=showImpact&&!returnWarning?highlightWon(esc([
           returnScheduleText(r,returnPlans?.find(p=>p.entry_id===r.id),gross)||returnOutstandingPreview(r,gross),
           returnPendingPreview(r,gross,returnPending)
-        ].filter(Boolean).join(" · "):"";
+        ].filter(Boolean).join(" · "))):"";
         notice.hidden=!notice.textContent;
         $("returnChoice").hidden=choice.disabled=!valid||extra<=0n;
         if(valid&&extra>0n){

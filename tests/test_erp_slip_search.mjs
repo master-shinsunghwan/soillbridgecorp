@@ -2608,7 +2608,7 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   console.log("PASS closed manual trade suggests today only for the same party and side when today is open");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnScheduleText,returnReversalSchedule,originalSchedule,settlementInputPreview} from "../static/erp/ledger.js";
+import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnImpactHTML,returnScheduleText,returnReversalSchedule,originalSchedule,settlementInputPreview} from "../static/erp/ledger.js";
 {
   const row={id:"s",kind:"sale",state:"posted",remaining:3300,draft:500n,free:2800n};
   const plan={entry_id:"s",amount:2200,pending:500,remaining:3300,planned_on:"2026-12-26"};
@@ -2872,6 +2872,14 @@ import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookB
   assert.deepEqual(returnImpact("purchase_return",700,0),{total:"매입 감액 합계 -700원",detail:"공급가액 -700원 · 세액 0원"});
   assert.deepEqual(returnImpact("sale_return",101,1,true),{total:"매출 감액 취소 합계 +101원",detail:"공급가액 +100원 · 세액 +1원"});
   assert.equal(returnImpact("purchase",110,10),null);
+  const impact=returnImpactHTML("sale_return",3300,300,false,3,"<b>100원권</b>");
+  assert.equal(impact.total,'매출 감액 합계 <span data-amount="negative">-3,300원</span>');
+  assert.equal(impact.detail,'매출수량 -3&lt;b&gt;100원권&lt;/b&gt; · 공급가액 <span data-amount="negative">-3,000원</span> · 세액 <span data-amount="negative">-300원</span>');
+  const undo=returnImpactHTML("purchase_return",1300,0,true,2,"개");
+  assert.equal(undo.total,'매입 감액 취소 합계 <span data-amount="positive">+1,300원</span>');
+  assert.match(undo.detail,/공급가액 <span data-amount="positive">\+1,300원<\/span> · 세액 <span data-amount="zero">0원/);
+  assert.equal(returnImpactHTML("purchase",110,10),null);
+  console.log("PASS return decisions only style actual amounts, escape unit text and preserve unsigned zero");
   assert.equal(returnImpact("sale_refund",110,10),null);
   assert.equal(returnImpact("sale_return",3300,300,false,3,"개").detail,"매출수량 -3개 · 공급가액 -3,000원 · 세액 -300원");
   assert.equal(returnImpact("purchase_return",1000,0,true,2,"묶음").detail,"매입수량 +2묶음 · 공급가액 +1,000원 · 세액 0원");

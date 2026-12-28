@@ -1568,6 +1568,12 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .lineAmounts button{color:var(--green)}
 #moneyFields .lineAmounts button[hidden]{display:none}
 #moneyFields .totalCheck{padding:8px 12px;margin:8px 0;background:var(--soft);border-radius:5px}
+#moneyFields :is([data-return-total][data-state=ready],[data-decision-total])>strong{display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap;word-break:keep-all}
+#moneyFields :is([data-return-total],[data-decision-total])>strong [data-amount]{margin-left:auto;font-weight:750}
+#moneyFields [data-decision-total] small{display:block;text-align:right;word-break:keep-all;line-height:1.5}
+#moneyFields :is([data-return-total],[data-decision-total]) small{font-size:12px;word-break:keep-all}
+#moneyFields :is([data-return-remainder],[data-return-schedule],[data-return-release],[data-cash-preview]){word-break:keep-all}
+#moneyFields [data-return-total][data-state=ready] small{text-align:right}
 #moneyFields .totalCheck summary{cursor:pointer;font-weight:500;display:flex;flex-wrap:wrap;gap:4px 8px}
 #moneyFields .totalCheck summary span{margin-left:auto;color:var(--muted);font-size:13px}
 #moneyFields .totalCheck summary::before{content:"▸"}
