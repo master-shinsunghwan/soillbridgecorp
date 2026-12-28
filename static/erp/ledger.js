@@ -13082,6 +13082,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ${plan?'<small data-payment-hint></small><p data-plan-comparison role="status"></p>':""}
       ${field("reference",name+" 전표번호","text",(r.kind==="sale"?"RC-":"PY-")+request.slice(0,8),61)}
       ${field("memo","적요","text",ref+" 전액 "+name,160)}
+      ${slipNoteInput}
       <div class="manualReview">${voucher.lines.map(e=>{
         const applied=BigInt(e.gross)-BigInt(e.remaining);
         return `<section>
@@ -13402,6 +13403,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyTitle").textContent=action;
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
       <p data-settlement-book>결제장부　${head.payment_method?paymentNames[head.payment_method]+" · ":""}${esc(selectedBook?bookLabel(selectedBook):head.book)} · ${esc(head.memo)}</p>
+      ${slipNoteSummary(head)}
       ${comparison?`<p data-plan-comparison class="${head.payment_method===original.payment_plan.method&&head.book_id===original.payment_plan.book?"priceNote":"baljuWarning"}">원전표 결제 예정 · ${esc(planLabel(original))} / ${esc(comparison)}</p>`:""}
       ${allocationText?`<p class="priceNote" data-allocation-summary>${highlightWon(esc(allocationText))}</p>`:""}
       ${scopeText?`<p class="baljuWarning" data-allocation-scope role="status">${highlightWon(esc(scopeText))}</p>`:""}

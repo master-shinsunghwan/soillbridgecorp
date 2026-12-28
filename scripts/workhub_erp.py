@@ -224,7 +224,7 @@ def mutate(db, actor, data, staff=None, *, source_order=None, stock_allowed=True
         raise Invalid("자료중요도는 수기 거래 입력 시 보통·중요·매우중요 중에서 선택하세요.")
     if "slipNote" in data:
         note = data["slipNote"]
-        if (op != "draft" or not isinstance(note, str) or len(note) > 1000
+        if (op not in ("draft", "voucher_settlement") or not isinstance(note, str) or len(note) > 1000
                 or any(ord(c) < 32 and c != "\n" for c in note)):
             raise Invalid("전표 참고사항은 줄바꿈을 포함해 1,000자 이내로 입력하세요.")
     if op == "reserve" and "componentOrder" in data and (

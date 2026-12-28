@@ -1463,7 +1463,7 @@ def settlement_parts(db, data, exclude=()):
     kind, when, amount = text(data, "kind"), day(data), money(data, "amount", 1)
     if (kind not in ("receipt", "payment") or data.keys() - {
             "op", "request", "actor", "kind", "party", "book", "date", "voucher",
-            "amount", "parts", "reference", "memo", "paymentMethod"}):
+            "amount", "parts", "reference", "memo", "paymentMethod", "slipNote"}):
         raise Invalid("수기 전표의 전체 수금·지급만 선택하세요.")
     rows = db.execute("""SELECT e.*, a.payload FROM erp.ledger_entry e
         JOIN erp.action a ON a.id=e.id AND a.operation='draft'
@@ -2237,7 +2237,7 @@ def read(db):
                a.operation='draft' AND coalesce(a.payload->'quickEntry'='true'::jsonb,false) AS quick_entry,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'itemNote' END AS item_note,
-               CASE WHEN a.operation='draft' THEN a.payload->>'slipNote' END AS slip_note,
+               CASE WHEN a.operation IN ('draft','voucher_settlement') THEN a.payload->>'slipNote' END AS slip_note,
                CASE WHEN a.operation='draft' THEN a.payload->>'slipPriority' END AS slip_priority,
                CASE WHEN a.operation='draft' THEN (a.payload->>'noProof')::boolean END AS no_proof,
                CASE WHEN a.operation='draft' THEN a.payload->>'privateBasis' END AS private_basis,
@@ -2276,14 +2276,17 @@ def read(db):
     # Keep immutable accounting keys for individual returns and price history. The first
     # action owns the displayed voucher reference, independently of any reference suffix.
     vouchers = {str(e["id"]): e for e in entries if e["manual_count"] and e["voucher_line"]}
-    methods = {str(e["id"]): e["payment_method"] for e in entries if e["payment_method"]}
+    # Keep a single internal note on the settlement action, never on the original sale or purchase.
+    settlements = {str(e["id"]): e for e in entries if e["settlement_group"] == str(e["id"])}
     anchors = {e["balju_link"]: e for e in entries if e["balju_link"] and e["balju_line"]}
     groups = {e["receipt_group"]: e["bank_ref"] for e in entries if e["receipt_group"] and e["bank_ref"]}
     categories, versions = slip_categories(db)
     for entry in entries:
         voucher = vouchers.get(entry["manual_group"])
         if entry["settlement_group"]:
-            entry["payment_method"] = methods.get(entry["settlement_group"])
+            head = settlements.get(entry["settlement_group"])
+            entry["payment_method"] = head["payment_method"] if head else None
+            entry["slip_note"] = head["slip_note"] if head else None
         if voucher and entry["voucher_line"]:
             entry["voucher_ref"] = voucher["reference"]
             entry["voucher_count"] = voucher["manual_count"]

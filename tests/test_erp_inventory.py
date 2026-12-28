@@ -2076,6 +2076,12 @@ class Inventory(unittest.TestCase):
             key = str(uuid4())
             params = dict(request=key, kind=kind, party=self.part, date="2026-02-02", reference=key,
                           book=book, voucher=header, memo="전액", amount=130550, parts=parts)
+            note = "내부 확인\n<결제>" + "가"*990
+            self.assertEqual(len(note), 1000)
+            for invalid in (None, 123, ["문구"], "탭\t문자", note+"초"):
+                with self.assertRaisesRegex(erp.Invalid, "참고사항"):
+                    self.write("voucher_settlement", **dict(params, slipNote=invalid))
+            params["slipNote"] = note
             for bad in (dict(kind="payment" if sign==1 else "receipt"), dict(date="2026-02-01"),
                         dict(parts=parts[::-1]), dict(parts=parts[:1],amount=130000), dict(amount=1),
                         dict(voucher=ids[1]), dict(bankRef="fake"), dict(manualStock=self.stock)):
@@ -2089,6 +2095,11 @@ class Inventory(unittest.TestCase):
             self.assertTrue(self.write("voucher_settlement", **params)["duplicate"])
             rows = lines("settlement_group",key)
             self.assertEqual([e["settlement_count"] for e in rows], [2,None])
+            self.assertEqual([e["slip_note"] for e in rows], [note, note])
+            self.assertEqual([e["memo"] for e in rows], ["전액", "전액"])
+            self.assertTrue(all(e["slip_note"] is None for e in lines("manual_group", header)))
+            with self.assertRaisesRegex(erp.Invalid, "참고사항"):
+                self.write("post", entry=key, settlementGroup=key, slipNote="변경")
             self.assertEqual([(e["gross"],e["bank_ref"],e["state"]) for e in rows],
                              [(130000,None,"draft"),(550,None,"draft")])
             decision = dict(entry=str(rows[1]["id"]),settlementGroup=key)
@@ -2111,12 +2122,28 @@ class Inventory(unittest.TestCase):
             def total():
                 return sum(r["cash"] for r in self.ledger_state()["activity"] if r["id"] in row_ids)
             self.assertEqual(total(), sign*130550)
+            self.assertEqual([e["slip_note"] for e in lines("settlement_group", key)], [note, note])
+            if side == "sale":
+                from io import BytesIO
+                from openpyxl import load_workbook
+                from workhub_ledger import statement_workbook
+
+                self.write("archive_statement", entry=header, lines=[header], version=0)
+                archived = next(r for r in self.ledger_state()["revisions"] if str(r["sale_id"]) == header)
+                self.assertNotIn("내부 확인", str(archived["document"]))
+                with erp.connect() as db:
+                    raw, _ = statement_workbook(db, {"rows": [[header, 132000, 12000, 0, 1],
+                                                            [ids[1], 550, 50, 0, 0]]})
+                for sheet in load_workbook(BytesIO(raw)):
+                    self.assertNotIn("내부 확인", str(list(sheet.values)))
             undo = dict(reason="취소",date="2026-02-02")
             with self.assertRaisesRegex(erp.Invalid,"함께"):
                 self.write("reverse",entry=key,**undo)
             self.write("reverse",**decision,**undo)
             self.assertEqual(total(),0)
             self.assertEqual([e["remaining"] for e in lines("manual_group",header)], [130000,550])
+            self.assertEqual([e["slip_note"] for e in lines("settlement_group", key)], [note, note])
+            del params["slipNote"]
             bank_id = self.entry(kind,False,**bank)
             new = str(uuid4())
             params.update(request=new,reference=new)
@@ -2124,6 +2151,7 @@ class Inventory(unittest.TestCase):
                 self.write("voucher_settlement", **params)
             self.write("discard",entry=bank_id)
             self.write("voucher_settlement", **params)
+            self.assertEqual([e["slip_note"] for e in lines("settlement_group", new)], [None, None])
             self.write("reverse",entry=prior,**undo)
             with self.assertRaisesRegex(erp.Invalid,"미결 잔액"):
                 self.write("post",entry=new,settlementGroup=new)
