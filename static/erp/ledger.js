@@ -862,11 +862,11 @@ export function needsSlipItemReview(name,{sku,costType,kind},direct=false){
     !sku.disabled&&!sku.hidden&&!costType?.value;
 }
 
-export function needsSlipDateReview(name,fields,direct=false){
+export function needsSlipDateReview(name,fields,reviewMemo=false){
   const date=fields.date;
   if(!date||date.disabled||date.readOnly||date.hidden)return false;
   // A mouse or touch can jump straight to amounts, bypassing the book step.
-  const amountStep=["qty","price","tax"].includes(name)||(direct&&name==="memo");
+  const amountStep=["qty","price","tax"].includes(name)||(reviewMemo&&name==="memo");
   // Enter can start from a selected item or charge after a pointer jump.
   if(name==="sku"||name==="costType"){
     const field=fields[name];
@@ -14488,7 +14488,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
         // Recheck the date even when the user skipped straight to amounts.
-        if((credit&&step==="date")||needsSlipDateReview(e.target.name,f,advance===directSlipStep)){
+        // F9 puts the memo before amounts. A jump there still needs a valid
+        // date, but must not require amounts before the memo is entered.
+        const reviewMemo=advance===directSlipStep||advance===quickSlipStep;
+        if((credit&&step==="date")||needsSlipDateReview(e.target.name,f,reviewMemo)){
           // Resume only the interrupted entry. Tab, clicks and a new
           // dialog must keep the usual date-to-book navigation.
           if(!payload.quickEntry&&payload.op==="draft"&&

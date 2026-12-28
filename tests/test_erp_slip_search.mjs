@@ -527,6 +527,19 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
   console.log("PASS missing dates after jumping to amounts on six entry types");
 }
 {
+  for(const value of ["sale","purchase","sale_return","purchase_return","income","expense"]){
+    const linked=value.endsWith("_return"),cash=["income","expense"].includes(value);
+    const selected=linked?{returnMode:{}}:cash?{book:{value:"B"}}:{party:{value:"P"}};
+    const form={...selected,kind:{value},memo:{value:"직접 입력"},price:{value:""},date:{validity:{valid:false}}};
+    if(!cash)form.qty={value:""};
+    assert.ok(needsSlipDateReview("memo",form,true));
+    form.date.validity.valid=true;
+    assert.equal(needsSlipDateReview("memo",form,true),false);
+    assert.equal(quickSlipStep({key:"Enter"},"memo",form,linked),cash?"price":"qty");
+  }
+  console.log("PASS F9 memo date review preserves the next empty amount across six entry types");
+}
+{
   const fields={date:{validity:{valid:false}},party:{value:"P"},kind:{value:"purchase"}};
   assert.equal(needsSlipDateReview("party",fields),true);
   assert.equal(needsSlipDateReview("kind",fields),true);
