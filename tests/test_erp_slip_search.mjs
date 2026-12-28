@@ -1759,7 +1759,7 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   assert.match(table,/<tfoot[^]*소계[^]*>3<[^]*>3,000<[^]*>300</);
   const noTax=slipLineTable({...line,tax:0},null);
   assert.doesNotMatch(noTax,/data-line-unit/);
-  assert.doesNotMatch(noTax.split("<tfoot")[1],/>0</);
+  assert.match(noTax.split("<tfoot")[1],/data-amount="zero">0<\/td>/);
   for(const r of [null,{book_id:"C"},{credit_source_id:"R"}])
     assert.doesNotMatch(slipLineTable(r,item),/data-line-unit|소계/);
   const cash={book_id:"C",kind:"expense"};

@@ -1,3 +1,4 @@
+import {markAmount} from "./amounts.js";
 const $=id=>document.getElementById(id);
 const won=n=>n==null?"—":n.toLocaleString("ko-KR")+"원";
 const sides={purchase:"매입",sale:"매출"};
@@ -68,9 +69,10 @@ export function bookingReview(db,files,refresh,showDrafts){
       add(sides[r.kind],r.name||"거래처 확인");
       add(r.code+" · "+r.qty+"개",r.product);
       add(r.date||"—",r.shipped!==r.date?"원본 "+r.shipped:"");
-      add(won(r.unit));
-      add(r.priorQty?won(r.priorAmount/r.priorQty):"—",r.priorDate);
-      add(won(r.amount),r.tax!=null?"세액 "+won(r.tax):"");
+      markAmount(add(won(r.unit)),r.unit);
+      const prior=r.priorQty?r.priorAmount/r.priorQty:null;
+      markAmount(add(won(prior),r.priorDate),prior);
+      markAmount(add(won(r.amount),r.tax!=null?"세액 "+won(r.tax):""),r.amount);
       const result=add(r.reasons.join(" · ")||"작성 가능",r.state==="existing"?r.reference:
         r.movement?"ERP 출고 연결":r.price!=null?"공급단가 "+won(r.price):"");
       result.className=r.state;

@@ -1,4 +1,5 @@
 // Desktop navigation and read-only journal over the existing ERP snapshot.
+import {amountHTML,amountTone,highlightWon} from "./amounts.js";
 import {openTrades} from "./bank.js";
 import {downloadStockSheet as downloadSheet} from "./stock.js";
 import {analyze,margins,rate} from "./profit.js";
@@ -4959,12 +4960,12 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
       ].filter(Boolean).map(value=>`<small data-slip-row-detail data-internal-note>${esc(value)}</small>`).join(""):"";
         return `<tr${voucher?' data-line-id="'+esc(e.id)+'" tabindex="0" aria-selected="'+(e.id===r.id)+'"':""}${voucher&&e.id===r.id?' class="voucherCurrent"':""}><td>${esc(p?.code)}</td><td>${esc(p?.name||"미지정")}</td>
         ${unit?`<td data-line-unit>${esc(p?.unit?.trim()||"미등록")}</td>`:""}
-        <td class="num">${fmt(e.quantity)}</td><td class="num">${fmt(e.price)}</td>
-        <td class="num">${fmt(BigInt(e.gross)-BigInt(e.tax||0))}</td><td class="num">${fmt(e.tax)}</td><td>${esc(e.memo)}${extra}</td></tr>`;
+        <td class="num">${fmt(e.quantity)}</td><td class="num" data-amount="${amountTone(e.price)}">${fmt(e.price)}</td>
+        <td class="num" data-amount="${amountTone(BigInt(e.gross)-BigInt(e.tax||0))}">${fmt(BigInt(e.gross)-BigInt(e.tax||0))}</td><td class="num" data-amount="${amountTone(e.tax??0)}">${fmt(e.tax)}</td><td>${esc(e.memo)}${extra}</td></tr>`;
     }).join("")}</tbody>
       <tfoot data-line-total><tr><td></td><td>소계</td>${unit?"<td data-line-unit></td>":""}
-      <td class="num">${mixed||subtotal(quantity)}</td><td></td><td class="num">${subtotal(amount)}</td>
-      <td class="num">${subtotal(tax)}</td><td></td></tr></tfoot>`:"<tbody></tbody>");
+      <td class="num">${mixed||subtotal(quantity)}</td><td></td><td class="num" data-amount="${amountTone(amount)}">${fmt(amount)}</td>
+      <td class="num" data-amount="${amountTone(tax)}">${fmt(tax)}</td><td></td></tr></tfoot>`:"<tbody></tbody>");
 }
 
 // Keep the applied revision in the internal UI, separate from printable item names and memos.
@@ -5027,8 +5028,8 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
     const quantities=units.incomplete?'<span data-line-unit>단위 미등록 품목 포함 · </span>':
       grouped?`<span data-line-unit>수량 ${esc(grouped.text)} · </span>`:"";
     compact.innerHTML=(unit?`<span data-line-unit>${voucher?"선택 품목 ":""}단위 ${esc(unit)}</span>`:"")+
-      (voucher?`<span data-line-total>${voucher.lines.length}개 품목 · ${quantities}공급가 ${fmt(voucher.gross-voucher.tax)}원 · 세액 ${fmt(voucher.tax)}원</span>`:
-        `<span data-line-total>소계 ${fmt(r.quantity)} · 금액 ${fmt(BigInt(r.gross)-BigInt(r.tax||0))}원 · 세액 ${fmt(r.tax)}원</span>`);
+      (voucher?`<span data-line-total>${voucher.lines.length}개 품목 · ${quantities}공급가 ${amountHTML(voucher.gross-voucher.tax,true)} · 세액 ${amountHTML(voucher.tax,true)}</span>`:
+        `<span data-line-total>소계 ${fmt(r.quantity)} · 금액 ${amountHTML(BigInt(r.gross)-BigInt(r.tax||0),true)} · 세액 ${amountHTML(r.tax??0,true)}</span>`);
     controls.before(compact);
   }
   bindLineVisibility(root,controls,actor,!!unit);
@@ -5120,8 +5121,8 @@ function splitRow(r,sides){
 function journalDetail(sides){
   if(!sides)return '<p role="alert">대조 필요 · 금액과 장부 증감이 일치하는지 원전표를 확인하세요.</p>';
   const side=(key,label)=>`<section data-side="${key}"><h3>${label}계정</h3>
-    ${sides[key].map(line=>`<div><span>${esc(line.label)}</span><b>${fmt(line.amount)}</b></div>`).join("")}
-    <div class="sideTotal"><span>${label} 합계</span><b>${fmt(sides.total)}원</b></div></section>`;
+    ${sides[key].map(line=>`<div><span>${esc(line.label)}</span><b>${amountHTML(line.amount)}</b></div>`).join("")}
+    <div class="sideTotal"><span>${label} 합계</span><b>${amountHTML(sides.total,true)}</b></div></section>`;
   return `<div class="checkSides">${side("debit","차변")}${side("credit","대변")}</div>`;
 }
 function showJournalCheck(r,sides,readParty){
@@ -5497,8 +5498,8 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${r?.movementLine?`<div class="dayNoteHit">${r.kind==="sale"?"출고":"회수"} · 물류행 ${esc(r.movementLine)}</div>`:""}
       ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}
       <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
-      ${voucher?"선택 품목 "+esc(product?.code)+" · 전표 합계 "+fmt(sign*voucher.gross)+"원":""}<span data-slip-display></span>
-      ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${fmt(sign*BigInt(currentList.gross))}원
+      ${voucher?"선택 품목 "+esc(product?.code)+" · 전표 합계 "+amountHTML(sign*voucher.gross,true):""}<span data-slip-display></span>
+      ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${amountHTML(sign*BigInt(currentList.gross),true)}
         <select id="dayAllocation" aria-label="품목별 결제 내역">${lines.map(e=>`<option value="${esc(e.id)}" ${e.id===r.id?"selected":""}>${esc(allocationLabel(e,entries,products))}</option>`).join("")}</select>`:""}
       ${r?.party_id?`<button data-party-info="${esc(r.party_id)}">거래처 정보</button>`:""}
       ${r?'<button type="button" id="dayMenu" aria-haspopup="dialog" title="목록에서 마우스 오른쪽 버튼 또는 Shift+F10">전표 메뉴</button>':""}
@@ -5639,20 +5640,23 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     list.innerHTML=`<table><thead><tr>${headers.map((h,i)=>"<th>"+(i?"":'<input type="checkbox" data-check-page aria-label="조회 전표 전체 선택">')+h+"</th>").join("")}</tr>${columnRow(headers,v.filters)}</thead><tbody>`+
       listRows.map((r,i)=>`<tr tabindex="0" data-day="${i}" aria-keyshortcuts="Enter Escape Shift+F10 ContextMenu">`+columns(r).map((s,j)=>{
         const check=j?"":`<input type="checkbox" data-print-day="${i}" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 선택"><button type="button" data-row-menu aria-haspopup="dialog" aria-label="${esc(r.reference)} ${r.factor===-1?"취소 ":""}전표 메뉴"></button>`;
-        return `<td class="${cellClass(j)}">${check}${j===(v.split?3:4)?slipMemoCell(listMemo(r),s):esc(s)}</td>`;
+        const numeric=cellClass(j);
+        const content=numeric?String(s).split("\n").map(value=>amountHTML(value)||esc(value)).join("\n"):
+          j===(v.split?3:4)?slipMemoCell(listMemo(r),s):esc(s);
+        return `<td class="${numeric}">${check}${content}</td>`;
       }).join("")+"</tr>").join("")+
       "</tbody></table>"+(rows.length?"":'<div class="empty">'+(v.from>v.to&&v.to?"조회 기간을 확인하세요.":"해당 조건의 확정 거래가 없습니다. 전체 기간을 선택해 보세요.")+"</div>");
     if(v.split){
       const pending=rows.filter(r=>!breakdown(r)).length;
       const total=fmt(rows.reduce((n,r)=>n+(breakdown(r)?.total??0n),0n));
-      $("daySum").textContent=`분개 미리보기 · ${rows.length}건　차변 ${total}　대변 ${total}　· 취소분 역분개 포함`+
+      $("daySum").innerHTML=`분개 미리보기 · ${rows.length}건　차변 ${amountHTML(total)}　대변 ${amountHTML(total)}　· 취소분 역분개 포함`+
         (pending?`　· 대조 필요 ${pending}건 합계 제외`:"");
-    }else $("daySum").textContent=`${listRows.length}건${listRows.length!==rows.length?" · 상세 "+rows.length+"행":""}　 입고입금액　${sum(6)}　 출고출금액　${sum(7)}　 ·　거래·결제 합산, 통장 잔액과 구분`;
+    }else $("daySum").innerHTML=`${listRows.length}건${listRows.length!==rows.length?" · 상세 "+rows.length+"행":""}　 입고입금액　${amountHTML(sum(6))}　 출고출금액　${amountHTML(sum(7))}　 ·　거래·결제 합산, 통장 잔액과 구분`;
     if(!v.split){
       for(const text of journalReturnSummary(rows,products)){
         const line=document.createElement("div");
         line.dataset.dayReturnTotal="";
-        line.textContent=text;
+        line.innerHTML=highlightWon(esc(text));
         $("daySum").append(line);
       }
     }

@@ -1,3 +1,4 @@
+import {markAmount} from "./amounts.js";
 import {splitReceipt} from "./collections.js";
 
 const label = value=>value.trim().toUpperCase();
@@ -129,7 +130,7 @@ export function bankUI(getDb,api,refresh,showDrafts){
   const book=()=>getDb().finance.books.find(b=>b.id===selector.value);
   function balances(reset=false){
     const b=book(),feed=b?.feed;
-    el("bankBalance").textContent=b?"확정 잔액 "+fmt(BigInt(b.balance))+"원":"";
+    markAmount(el("bankBalance"),b?.balance).textContent=b?"확정 잔액 "+fmt(BigInt(b.balance))+"원":"";
     el("feedPeriod").hidden=!feed;
     el("feedSummary").textContent=!b?"":!feed?"은행 미연결 · 엑셀 거래내역으로 대조할 수 있습니다.":
       feed.bank+" · 끝 "+feed.suffix+(feed.mode==="test"?" · 테스트":"")+"　은행 잔액 "+fmt(BigInt(feed.balance))+
@@ -188,6 +189,7 @@ export function bankUI(getDb,api,refresh,showDrafts){
       const incoming=row.kind==="receipt";
       const shortRef=imported?row.ref.slice(0,9)+"…"+row.ref.slice(-5):row.ref;
       const cells=append([row.date,shortRef,row.name||"표시명 없음",(incoming?"입금 ":"출금 ")+fmt(row.amount)+"원"]);
+      markAmount(cells[3],row.amount);
       if(imported)cells[1].title=row.ref;
       if(row.time)add(cells[0],"small",row.time);
       add(cells[4],"strong",result).className=saved||recommended?"saved":"check";

@@ -1,3 +1,4 @@
+import {markAmount} from "./amounts.js";
 const el=id=>document.getElementById("closing"+id);
 const won=n=>n==null?"—":BigInt(n).toLocaleString("ko-KR")+"원";
 const side=r=>r.side==="sale"?"매출":"매입";
@@ -33,6 +34,7 @@ function table(container, headers){
       const cell=row.insertCell();
       cell.dataset.label=headers[i];
       const [main,sub]=Array.isArray(v)?v:[v];
+      if(["마감 금액","발주모아","ERP","차액"].includes(headers[i]))markAmount(cell,main);
       if(main instanceof HTMLElement)cell.append(main);
       else cell.textContent=main??"—";
       if(sub){

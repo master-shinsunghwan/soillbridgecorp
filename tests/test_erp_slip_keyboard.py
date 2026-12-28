@@ -16,7 +16,7 @@ class SlipKeyboardTests(unittest.TestCase):
             url = route.request.url
             if url == "https://erp.test/":
                 return route.fulfill(content_type="text/html", body="<title>ERP</title>")
-            for name in ("desktop.js", "stock.js", "profit.js"):
+            for name in ("desktop.js", "stock.js", "profit.js", "amounts.js", "bank.js", "collections.js"):
                 if url == "https://erp.test/" + name:
                     return route.fulfill(path=ERP / name, content_type="text/javascript")
             route.abort()

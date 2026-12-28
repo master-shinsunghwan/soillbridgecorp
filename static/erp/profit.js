@@ -1,3 +1,4 @@
+import {markAmount} from "./amounts.js";
 // Ledger totals follow effective dates. Margins require a complete pair of order lines.
 const kinds={sale:"매출",purchase:"매입",sale_return:"매출 반품",purchase_return:"매입 반품"};
 const charges={fee:"수수료",shipping:"배송비"};
@@ -187,7 +188,7 @@ export function profitReport(db,view,focus){
     const el=add(totals,"div");
     if(low)el.className="negative";
     add(el,"small",title);
-    add(el,"strong",value);
+    markAmount(add(el,"strong",value),value);
     add(el,"small",detail);
   }
   function table(headings,list,paint){
@@ -202,6 +203,7 @@ export function profitReport(db,view,focus){
         if(action)button(td,text,action);
         else if(typeof text==="bigint"){
           td.textContent=fmt(text);
+          if(td.dataset.label!=="수량")markAmount(td,text);
           if(text<0n)td.className="low";
         }else td.textContent=text??"—";
         if(detail)add(td,"small",detail);

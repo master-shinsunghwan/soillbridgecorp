@@ -1,3 +1,4 @@
+import {markAmount} from "./amounts.js";
 import {openTrades} from "./bank.js";
 import {reminders} from "./collections.js";
 
@@ -101,6 +102,8 @@ function grid(parent,headings){
     return fields.map((v,i)=>{
       const td=tr.insertCell();
       td.dataset.label=headings[i];
+      if(["미수","연체 미수","7일 내 수금","미지급","연체 미지급","7일 내 지급","수금 대상","지급 대상",
+        "미결 잔액","예정 금액","초안","배정 가능"].includes(headings[i]))markAmount(td,v);
       if(Array.isArray(v)){
         td.textContent=v[0];
         if(v[1])node(td,"small",v[1]);
@@ -239,8 +242,8 @@ export function outstanding(getDb,focus,api,refresh,alerts=false){
     const total=$("openTotal");
     total.replaceChildren();
     node(total,"span",db.asOf.slice(0,10)+" 기준　"+filtered.length+"건");
-    node(total,"span","미수 "+won(totals.sale.total));
-    node(total,"span","미지급 "+won(totals.purchase.total));
+    markAmount(node(total,"span","미수 "+won(totals.sale.total)),totals.sale.total);
+    markAmount(node(total,"span","미지급 "+won(totals.purchase.total)),totals.purchase.total);
     const summary=$("openSummary");
     summary.replaceChildren();
     for(const [name,key] of [["연체","late"],["오늘","today"],["1~7일","soon"],["8~30일","month"],["31일 이후","later"],["미설정","unset"]]){
@@ -248,8 +251,8 @@ export function outstanding(getDb,focus,api,refresh,alerts=false){
       button.className=key==="late"?"overdue":"";
       button.setAttribute("aria-pressed",String(key===due.value));
       node(button,"strong",name);
-      node(button,"span","미수 "+fmt(sale[key]));
-      node(button,"span","미지급 "+fmt(purchase[key]));
+      markAmount(node(button,"span","미수 "+fmt(sale[key])),sale[key]);
+      markAmount(node(button,"span","미지급 "+fmt(purchase[key])),purchase[key]);
       button.onclick=()=>{due.value=due.value===key?"":key;draw();};
     }
     for(const tab of tabs){

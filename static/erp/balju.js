@@ -1,3 +1,4 @@
+import {markAmount} from "./amounts.js";
 import {bookingReview} from "./booking.js";
 import {openClosing} from "./closing.js";
 const fmt=n=>n.toLocaleString("ko-KR");
@@ -113,6 +114,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
       for(const [i,value] of row.entries()){
         const td=add(tr,"td",typeof value==="object"?"":value);
         td.dataset.label=headers[i];
+        if(["상품","배송비","합계","매입단가","매출단가"].includes(headers[i]))markAmount(td,value);
         if(typeof value==="object")td.append(value);
       }
       }

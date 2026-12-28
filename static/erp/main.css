@@ -389,3 +389,29 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
  #totals{font-size:13px;border-radius:7px}
  #totals b{font-size:14px}
 }
+/* Currency is signed by value, independently of the receipt/payment column. */
+@media screen {
+ :root{--amount-positive:#18263b;--amount-negative:#a3212b;--amount-zero:#656970}
+ [data-amount]{font-variant-numeric:tabular-nums lining-nums;text-align:right}
+ span[data-amount]{display:inline-block;white-space:nowrap}
+ [data-amount="positive"]{color:var(--amount-positive)!important}
+ [data-amount="negative"]{color:var(--amount-negative)!important}
+ [data-amount="zero"]{color:var(--amount-zero)!important}
+ :is(#dayList,#finList) td.num,table td[data-amount],td:has(> [data-amount]){text-align:right}
+ :is(#dayList,#finList) tr.selected td.num{
+   background:var(--selected);color:var(--ink);box-shadow:inset 0 1px var(--leaf),inset 0 -1px var(--leaf)
+ }
+ #finDetail .summary b[data-amount]{background:var(--selected);border:1px solid var(--outline);text-align:right}
+ #finDetail .summary b[data-amount="negative"]{background:var(--rose);border-color:var(--clay)}
+ :is(#totals,#daySum,.lineTotal,.ledgerSubtotal,.sideTotal,#openTotal,#profitTotals,[data-line-total]) [data-amount],
+ #finDetail .summary b[data-amount],#finDetail .lineItems tfoot td,#dayItems tfoot td,td[data-label="합계"][data-amount]{font-weight:750}
+ #finDetail .slipCompact [data-line-total]:not([hidden]),#openSummary [data-amount]{display:block;text-align:right}
+ #finDetail .slipCompact [data-line-total]{flex:1 1 auto}
+ #gross [data-amount],.manualSum strong [data-amount],.manualSiblings summary [data-amount],
+ :is([data-party-amount],[data-net-trade]) [data-amount]:last-child{font-weight:750}
+ #moneyFields :is([name="price"],[name="tax"]){text-align:right;font-variant-numeric:tabular-nums}
+ #finList .cards button>b{min-width:0;text-align:right}
+ #finList .cards button>span{min-width:0;overflow-wrap:anywhere}
+ #finList .cards button>b [data-amount]{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ #finList .cards button>b:has([data-amount]){max-width:55%}
+}
