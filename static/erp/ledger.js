@@ -9094,6 +9094,15 @@ export function manualPreviewCategories(categories,primary,extras,single){
     (rest.length?" · 추가 "+rest.length+"건　"+rest.join(" / "):"");
 }
 
+export function manualPreviewMarks(priority,checked,basis,single){
+  const level=priorityText({slip_priority:priority});
+  const proof=basis?(checked?"증빙없음 (본지사 기본값)":"증빙없음 해제 (이번 전표)"):(checked?"증빙없음":"");
+  if(!level&&!proof)return "";
+  return `<p data-preview-marks data-internal-note>${single?"한 전표":"분리 전표 공통"} · 내부용
+    ${level?`<button type="button" data-review-priority>자료중요도 · ${level}</button>`:""}
+    ${proof?`<button type="button" data-review-proof>${proof}</button>`:""}</p>`;
+}
+
 export function manualPreviewNote(value,single){
   const note=value?.trim();
   if(!note)return "";
@@ -9105,8 +9114,9 @@ export function manualPreviewNote(value,single){
 }
 
 function previewManualLines(items,heading,caption,conflict,form,categories,catalog,kind,stocks,edit){
-  const {date,slipCategory,slipNote}=form.elements;
+  const {date,slipCategory,slipNote,slipPriority,noProof}=form.elements;
   const single=form.querySelector("#manualVoucher").checked;
+  const proof=noProof?.disabled?null:noProof;
   const lookup=form.querySelector(".categoryLookup input");
   const pending=!!lookup?.value.trim();
   const categoryText=slipCategory?manualPreviewCategories(categories,slipCategory.value,extraCategoryIds(form),single):
@@ -9148,6 +9158,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     ${categoryText?`<p data-preview-category>${esc(categoryText)}
       ${pending?" · 검색 중인 거래범주는 선택되지 않았습니다.":""}
       ${slipCategory&&!slipCategory.disabled?'<button type="button" data-review-category>거래범주 확인</button>':""}</p>`:""}
+    ${manualPreviewMarks(slipPriority?.value,proof?.checked,proof?.dataset.basis==="true",single)}
     ${manualPreviewNote(slipNote?.value,single)}
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
     <div class="pickerList">${rows}</div>
@@ -9174,6 +9185,8 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     if(button.hasAttribute("data-review-date"))date.focus();
     if(button.hasAttribute("data-review-category"))(pending?lookup:slipCategory).focus();
     if(button.hasAttribute("data-review-note"))slipNote.focus();
+    if(button.hasAttribute("data-review-priority"))slipPriority.focus();
+    if(button.hasAttribute("data-review-proof"))noProof.focus();
     if(button.hasAttribute("data-edit"))edit(Number(button.dataset.edit));
   };
   modal.onclose=()=>modal.remove();
@@ -10099,6 +10112,11 @@ function previousPlanReview(lines,total,paymentLabel){
   return `<div data-previous-due>${esc(text)}</div>`;
 }
 
+function previousDraftNote(label,text){
+  if(!text?.trim())return "";
+  return `<div class="slipNote" data-internal-note>${label} · 내부용　<strong>${esc(text)}</strong></div>`;
+}
+
 export function previousDraftReview(entries,entry,products=new Map(),stockLabel,paymentLabel){
   if(entry?.state!=="draft"||entry.reversal_id)return "";
   const voucher=voucherDetails(entries,entry);
@@ -10112,6 +10130,10 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel,
   const previousTax=trade&&lines.every(line=>line.tax!=null&&line.gross!=null)
     ?BigInt(voucher?.tax??entry.tax):null;
   const previousSupply=previousTax==null?null:BigInt(voucher?.gross??entry.gross)-previousTax;
+  // Saved vouchers usually share one note, but never attribute a line-specific note to the whole voucher.
+  const common=lines.every(line=>line.slip_note===lines[0].slip_note)?lines[0].slip_note:null;
+  const marks=lines.map(internalMarks);
+  const sharedMarks=marks.every(mark=>mark===marks[0])?marks[0]:"";
   const review=lines.map((line,i)=>{
     const link=reviewHistoryLink(line,voucher?(i+1)+"번째 품목 이력":"직전 전표 이력");
     const labels=voucherLabels(line);
@@ -10122,15 +10144,18 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel,
       line.manual_stock_id?"확정 시 재고 반영"+(stockLabel?" · "+stockLabel(line):""):"장부만");
     const amounts=line.quantity!=null&&line.price!=null&&line.tax!=null?
       money(line.quantity)+" × "+money(line.price)+"원 · 세액 "+money(line.tax)+"원 · 합계 "+money(line.gross)+"원":"";
-    return `<div data-previous-line>${esc([item,line.memo,origin].filter(Boolean).join(" · "))}<br>${amounts} ${categories}${link}</div>`;
+    const notes=(common?"":previousDraftNote("직전 "+(i+1)+"행 참고사항",line.slip_note))+
+      previousDraftNote(voucher?"직전 "+(i+1)+"행 품목 비고":"직전 품목 비고",line.item_note);
+    return `<div data-previous-line>${sharedMarks?"":marks[i]}${esc([item,line.memo,origin].filter(Boolean).join(" · "))}<br>${amounts} ${categories}${notes}${link}</div>`;
   }).join("");
   return `<details class="priceNote" data-previous-draft style="overflow-wrap:anywhere">
     <summary>직전 초안 · ${esc(kinds[entry.kind])}${lastCharge?" · "+lastCharge:""} · ${esc(ref)}${count} · ${money(voucher?.gross??entry.gross)}원</summary>
-    ${esc(entry.trade_date)} · 저장 시점 기준 · 확정 잔액에 미반영
+    ${sharedMarks}${esc(entry.trade_date)} · 저장 시점 기준 · 확정 잔액에 미반영
     ${previousSupply==null?"":`<div data-previous-amounts>직전 전표 공급가 ${money(previousSupply)}원 · 세액 ${money(previousTax)}원</div>`}
     ${previousPlanReview(lines,voucher?.gross??entry.gross,paymentLabel)}
     ${cash?`<div>장부 · ${esc(entry.book||"")}　적요 · ${esc(entry.memo||"")}</div>`:""}
     ${trade?esc([entry.party,entry.party_code].filter(Boolean).join(" · ")):""}
+    ${previousDraftNote("직전 전표 참고사항",common)}
     ${review}
   </details>${lastCharge?'<small>다음 전표도 비용이면 거래 항목에서 배송비 또는 수수료를 선택하세요.</small>':""}${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden></p>':
     trades.includes(entry.kind)?'<p class="baljuWarning" role="status" data-repeat-trade hidden></p>':""}`;
