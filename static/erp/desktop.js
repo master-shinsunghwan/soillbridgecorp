@@ -4261,12 +4261,13 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     input.setAttribute("aria-keyshortcuts","F12");
   }
   let gridFocus;
-  function focusItem(button){
-    gridFocus=button;
-    button.focus();
+  function focusItem(control){
+    if(!control)return;
+    if(singleItem)gridFocus=control;
+    control.focus();
     // Mobile browsers consider rows behind the sticky action bar visible.
     // Move just the dialog, without changing the search or the chosen item.
-    const row=button.getBoundingClientRect();
+    const row=control.getBoundingClientRect();
     const top=modal.getBoundingClientRect().top;
     const bottom=modal.querySelector(".buttons").getBoundingClientRect().top;
     if(row.bottom>bottom&&row.top>top)
@@ -4341,7 +4342,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       e.preventDefault();
       if(!e.repeat)list.querySelector("[data-id]").click();
     }
-    if(e.key==="ArrowDown"){e.preventDefault();list.querySelector("[data-id]")?.focus();}
+    if(e.key==="ArrowDown"){e.preventDefault();focusItem(list.querySelector("[data-id]"));}
   };
   function inspect(id){
     const product=db.finance.products.find(p=>p.id===id);
@@ -4452,7 +4453,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       if(["Home","End"].includes(e.key)&&plainTradeKey(e)){
         e.preventDefault();
         const batchRows=row.parentElement.querySelectorAll(".skuChoice [data-id]");
-        batchRows[e.key==="Home"?0:batchRows.length-1]?.focus();
+        focusItem(batchRows[e.key==="Home"?0:batchRows.length-1]);
         return;
       }
     }
@@ -4466,7 +4467,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     if((selectedOnly||split)&&e.target.dataset.value&&e.key!=="F8"){
       if(e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.code==="KeyN"){
         e.preventDefault();
-        if(!e.repeat)row.querySelector('[data-value="itemNote"]').focus();
+        if(!e.repeat)focusItem(row.querySelector('[data-value="itemNote"]'));
         return;
       }
       if(e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
@@ -4475,7 +4476,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         e.preventDefault();
         if(e.repeat)return;
         const next=qty?row.querySelector('[data-value="price"]'):row.nextElementSibling?.querySelector('[data-value="qty"]');
-        if(next){next.focus();next.select();}else register.focus();
+        if(next){focusItem(next);next.select();}else register.focus();
       }
       return;
     }
@@ -4490,7 +4491,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       else modal.querySelector("[role=status]").textContent="조회할 품목에 초점을 맞추거나 거래내역 버튼을 누르세요.";
     }else if(row&&["ArrowUp","ArrowDown"].includes(e.key)){
       e.preventDefault();
-      (e.key==="ArrowUp"?row.previousElementSibling:row.nextElementSibling)?.querySelector("[data-id]")?.focus();
+      focusItem((e.key==="ArrowUp"?row.previousElementSibling:row.nextElementSibling)?.querySelector("[data-id]"));
     }
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
