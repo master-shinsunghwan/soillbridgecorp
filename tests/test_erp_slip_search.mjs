@@ -3550,7 +3550,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -3977,6 +3977,16 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.equal(step("moneySubmit","ArrowRight",{keyCode:229}),undefined);
   assert.equal(step("moneySubmit","ArrowLeft",{target:{id:"moneySubmit",disabled:true}}),undefined);
   console.log("PASS full slip save and close button navigation ignores repeats, modifiers and unrelated controls");
+}
+{
+  const changed=key=>quickFavoriteChanged(3,true,key);
+  assert.equal(changed(null),true);
+  assert.equal(changed(favoriteKey(3,true,"31")),true);
+  assert.equal(changed(favoriteKey(3,false,"31")),false);
+  assert.equal(changed(favoriteKey(30,true,"31")),false);
+  assert.equal(quickFavoriteChanged(null,true,null),false);
+  for(const suffix of ["","0","01","1000","1:extra"])assert.equal(changed("erp:quickTrade:3:cash:"+suffix),false);
+  console.log("PASS quick picker storage refresh is limited to valid keys for the current user and book or a storage clear");
 }
 {
   const storage={getItem(k){return this[k]??null;},setItem(k,v){this[k]=v;}};

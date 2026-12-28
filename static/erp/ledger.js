@@ -2191,6 +2191,15 @@ export function quickFavoriteSlot(value){
   return /^[1-9]\d{0,2}$/.test(value)?value:"";
 }
 
+// A storage event with a null key means that the entire origin was cleared.
+export function quickFavoriteChanged(actor,cash,key){
+  const first=favoriteKey(actor,cash,"1");
+  if(!first)return false;
+  if(key===null)return true;
+  const prefix=first.slice(0,-1);
+  return key.startsWith(prefix)&&favoriteKey(actor,cash,key.slice(prefix.length))===key;
+}
+
 // Display 01…09 but keep the original unpadded storage keys. Never recycle a
 // shortcut behind the user's back, even when the original is unavailable.
 export function quickFavoriteNumbers(storage,actor,cash){
@@ -2337,7 +2346,15 @@ function changeFavoriteNumber(row,change,registration){
   return modal;
 }
 
-function reviewFavorites(readFavorites,cash,products,select,move){
+function watchFavoriteChanges(modal,actor,cash,refresh){
+  function changed(e){
+    if(modal.open&&e.storageArea===localStorage&&quickFavoriteChanged(actor,cash,e.key))refresh();
+  }
+  window.addEventListener("storage",changed);
+  modal.addEventListener("close",()=>window.removeEventListener("storage",changed),{once:true});
+}
+
+function reviewFavorites(readFavorites,actor,cash,products,select,move){
   const modal=document.createElement("dialog");
   modal.id="quickFavoriteReview";
   modal.className="ledgerPicker";
@@ -2401,6 +2418,20 @@ function reviewFavorites(readFavorites,cash,products,select,move){
       editor.addEventListener("close",()=>body.querySelector(`[data-slot="${next}"]`)?.focus());
     });
   };
+  watchFavoriteChanges(modal,actor,cash,()=>{
+    // Keep the filter and any open number editor. Its submit rechecks the original ID.
+    const inList=body.contains(document.activeElement);
+    try{
+      saved=readFavorites();
+      render();
+      status.textContent="다른 창에서 목록이 변경되었습니다. "+status.textContent;
+    }catch{
+      saved=[];
+      render();
+      status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";
+    }
+    if(inList)query.focus();
+  });
   query.oninput=render;
   query.onkeydown=e=>{
     if(e.key==="Enter"&&!e.isComposing&&!e.repeat&&rows.length===1){
@@ -2589,12 +2620,8 @@ function quickHistory(db,day,onSaved){
   }
   const sync=e=>{
     if(!modal.open||e.storageArea!==localStorage)return;
-    for(const cash of [true,false]){
-      const first=favoriteKey(db.actor,cash,"1");
-      if(!first||e.key!==null&&!e.key.startsWith(first.slice(0,-1)))continue;
-      refreshFavorites?.();
-      onSaved(cash);
-    }
+    // The parent picker handles its own storage events. onSaved covers local writes.
+    if(quickFavoriteChanged(db.actor,true,e.key)||quickFavoriteChanged(db.actor,false,e.key))refreshFavorites?.();
   };
   form.oninput=draw;
   form.querySelector("[data-history-today]").onclick=()=>{
@@ -2661,7 +2688,8 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     modal.remove();
     switchBook(chosen,notice);
   };
-  if(!source)modal.querySelector("[data-quick-report]").onclick=()=>quickHistory(db,day(),book=>{
+  if(!source)modal.querySelector("[data-quick-report]").onclick=()=>quickHistory(db,day(),syncFavorites);
+  function syncFavorites(book){
     if(book!==cash)return;
     render();
     if(!preview)return;
@@ -2672,7 +2700,7 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
       }else if(fast)previewAmount();
       else status.textContent=preview.label;
     }catch{clearPreview();fail();}
-  });
+  }
   const buttons=modal.querySelectorAll("[data-quick-kind]");
   bindTradeNumbers(buttons);
   const side=ledger?.trade_side;
@@ -2795,8 +2823,10 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     status.textContent=preview.label+" · "+message;
   }
   function previewSlot(advance){
-    clearPreview();
     const slot=quickFavoriteSlot(input.value);
+    // Replacing the number with the same shortcut (e.g. 1 → 01) is not a new draft.
+    const previous=fast&&preview?.slot===slot?{id:preview.id,value:amount.value}:null;
+    clearPreview();
     const k=key(slot);
     try{
       if(!k){status.textContent="1~999 사이의 번호를 입력하세요.";return;}
@@ -2811,6 +2841,7 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
       preview={slot,id,label:slot+"번 · 원전표 "+label(row)};
       if(!fast){status.textContent=preview.label;return;}
       amount.disabled=false;
+      if(previous?.id===id)amount.value=previous.value;
       prepareDescriptions(row.kind);
       previewAmount();
       // Keep 12 editable when e.g. 123 is also a registered favorite.
@@ -2891,7 +2922,7 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     return result;
   }
   if(!source)modal.querySelector("[data-favorite-review]").onclick=()=>{
-    try{reviewFavorites(readFavorites,cash,products,selectFavorite,moveFavorite);}catch{fail();}
+    try{reviewFavorites(readFavorites,actor,cash,products,selectFavorite,moveFavorite);}catch{fail();}
   };
   function render(){
     list.replaceChildren();
@@ -2903,12 +2934,8 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
         use.textContent=slot+"번　"+(copyableSlip(r,cash)?label(r):"사용 불가 · 원전표 확인");
         use.disabled=!!source||!copyableSlip(r,cash);
         use.onclick=()=>{
-          try{
-            if(!fast||localStorage.getItem(key(slot))!==id)return pick(slot,id);
-            input.value=slot;
-            previewSlot(false);
-            if(preview)amount.focus();
-          }catch{fail();}
+          if(fast)return selectFavorite({slot,id});
+          try{pick(slot,id);}catch{fail();}
         };
         remove.textContent="해제";
         remove.setAttribute("aria-label",slot+"번 즐겨찾기 해제");
@@ -2954,6 +2981,7 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     }catch{fail();}
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
+  if(!source)watchFavoriteChanges(modal,actor,cash,()=>syncFavorites(cash));
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   render();modal.showModal();
