@@ -28,7 +28,7 @@ export function statementEmailCheck(sender,first,second,resend){
     "최초 발송 주소 확인 완료 · 수신 주소 "+[to,other].filter(Boolean).length+"개"};
 }
 
-function emailReview(parent,doc,api,actor){
+export function emailReview(parent,doc,api,actor){
   const panel=add(parent,"details","","docEmailReview");
   add(panel,"summary","이메일 주소 확인");
   add(panel,"small","입력한 주소는 이 화면에서만 확인합니다. 저장하거나 발송하지 않습니다.");
@@ -46,27 +46,34 @@ function emailReview(parent,doc,api,actor){
     result.className=error?"baljuWarning":"";
     result.textContent=message;
   };
-  panel.oninput=()=>show("");
+  // An intentionally cleared address is not permission to restore a pending lookup.
+  let lookupVersion=0;
+  panel.oninput=e=>{
+    if(e.target===fields[1])lookupVersion++;
+    show("");
+  };
   load.onclick=async()=>{
     if(fields[1].value.trim()){
       show("기존 수신 이메일 1을 지운 뒤 불러오세요.",true);
       return;
     }
+    const version=++lookupVersion;
+    const current=()=>panel.isConnected&&version===lookupVersion&&!fields[1].value.trim();
     load.disabled=true;
     show("거래처 이메일 조회 중");
     try{
       const info=await api({op:"party_info",actor,party:doc.party});
-      if(!panel.isConnected)return;
+      if(!current())return;
       if(info.code!==doc.code)throw Error();
-      if(fields[1].value.trim())return;
       if(!info.contact.email)return show("거래처에 등록된 이메일이 없습니다.",true);
       fields[1].value=info.contact.email;
       show("수신 이메일 1에 거래처 주소를 불러왔습니다.");
-    }catch{show("거래처 이메일을 확인할 수 없습니다.",true);}
+    }catch{if(current())show("거래처 이메일을 확인할 수 없습니다.",true);}
     finally{load.disabled=false;}
   };
   for(const resend of [false,true]){
     add(actions,"button",resend?"재발송 확인":"최초 발송 확인").onclick=()=>{
+      lookupVersion++;
       const check=statementEmailCheck(...fields.map(field=>field.value),resend);
       show(check.error||check.message,!!check.error);
       if(check.error)fields[check.field].focus();
