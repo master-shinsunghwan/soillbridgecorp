@@ -4013,7 +4013,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -5114,6 +5114,12 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     {kind:"income",name:"A",body:"정기 입금",retired:false}
   ];
   const expenses=matchingDescriptions(library,"expense","");
+  assert.equal(quickDescriptionChanged("7,100/01",expenses,[...expenses]),false);
+  assert.equal(quickDescriptionChanged("7,100/1",expenses,[...expenses].reverse()),true);
+  assert.equal(quickDescriptionChanged("7,100/2",expenses,expenses.slice(0,1)),true);
+  for(const change of [{template:"new"},{name:"새 제목"},{body:"수정"}])
+    assert.equal(quickDescriptionChanged("7100/1",expenses,[{...expenses[0],...change}]),true);
+  for(const value of ["7100","7100/직접 입력"])assert.equal(quickDescriptionChanged(value,expenses,[]),false);
   assert.deepEqual(quickCashEntry("7,100/01",expenses),{price:7100,memo:"출장 교통비"});
   assert.deepEqual(quickCashEntry("7100/2",expenses),{price:7100,memo:"포장/택배 + 부자재"});
   assert.deepEqual(quickCashEntry("7100/1",matchingDescriptions(library,"income","")),{price:7100,memo:"정기 입금"});
@@ -7418,7 +7424,7 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
-import {copyBlockReason,journalCopyBook,discardedValues,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
+import {copyBlockReason,favoriteSourceError,journalCopyBook,discardedValues,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
 {
   const dates=["2026-12-22","2026-12-20","2026-12-23","2026-12-22"];
   assert.equal(discardedDateIndex(dates,"2026-12-21"),0);
@@ -7452,7 +7458,30 @@ import {copyBlockReason,journalCopyBook,discardedValues,matchDiscarded,discarded
   console.log("PASS discarded draft filters distinguish Korean timestamps, partner roles, literal text, exact numbers and zero tax");
 }
 assert.equal(copyBlockReason(posted,false),"");
-import {copyVoucherScope,copySourceTotals} from "../static/erp/ledger.js";
+{
+  const original={...posted,id:"favorite-source"};
+  const check=(changes={},overrides={})=>favoriteSourceError({actor:3,permissions:["erp_finance_view","erp_finance_write"],
+    finance:{entries:[{...original,...changes}]},...overrides},3,original,false);
+  assert.equal(check(),"");
+  assert.match(check({reversal_id:"cancel"}),/취소/);
+  for(const field of ["balju_order","balju_line","balju_link"])assert.match(check({[field]:"new"}),/발주모아/);
+  for(const field of ["party_id","sku_id","price","memo"])assert.match(check({[field]:"changed"}),/내용이 변경/);
+  assert.match(check({id:"other"}),/찾지 못/);
+  assert.match(check({},{actor:4}),/사용자/);
+  assert.match(check({},{permissions:["erp_finance_view"]}),/권한/);
+  console.log("PASS quick favorites validate the current actor, source, linked order and exact party before copying");
+}
+import {copyVoucherScope,copySourceTotals,copyResultMatches} from "../static/erp/ledger.js";
+{
+  const id="a0123456-bcde-4567-89ab-0123456789ab",day="2026-12-23",prefix="CP-20261223-a0123456bc-";
+  for(const result of [{saved:true,prefix},{duplicate:true,prefix}])
+    assert.equal(copyResultMatches(result,id,day),true);
+  for(const result of [undefined,null,{}, {prefix},{saved:true},{saved:"true",prefix},{duplicate:1,prefix},
+    {duplicate:true,prefix:prefix+"01"},{saved:true,prefix:prefix.replace("23-","24-")},
+    {saved:true,prefix:prefix.replace("bc-","bd-")}])
+    assert.equal(copyResultMatches(result,id,day),false);
+  console.log("PASS copied draft numbers require an acknowledgement for the same date and request");
+}
 {
   const line={kind:"sale",party_id:"s",state:"posted",gross:1100,tax:100};
   const cash={kind:"expense",state:"posted",book_id:"cash",gross:300};
