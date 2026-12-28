@@ -2363,7 +2363,7 @@ import {repeatedCashWarning,repeatedCategoryChange} from "../static/erp/ledger.j
   assert.equal(repeatedCategoryChange({slip_category:memo},active,[]),"대표 거래범주 변경 · 직전 적요범주 · 배송 → 현재 미지정");
   console.log("PASS repeated voucher compares category identities across versions and keeps secondary order irrelevant");
 }
-import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
+import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,lockDraftEditor,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
   const line={kind:"purchase",party_id:"P",trade_date:"2026-12-23",state:"draft",sku_id:"X",quantity:2,price:500,tax:0};
   const fields={party:{value:"P"},date:{value:line.trade_date},kind:{value:"purchase"}};
@@ -3120,6 +3120,20 @@ import {calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveK
   assert.ok(!compareDraftAmounts("221",[row,{...row,supplyReview:"101"}]).reviewLines);
   assert.ok(!compareDraftAmounts("221",rows,"222").reviewLines);
   console.log("PASS review the list for unattributed multi-line total or tax differences");
+}
+{
+  for(const [label,more] of [["초안 저장",{disabled:false}],["전체 초안 저장",{disabled:true}],["반입 초안 저장",null]]){
+    const fields={inert:false},save={textContent:label},previous=more?.disabled;
+    const unlock=lockDraftEditor(fields,save,more);
+    assert.equal(fields.inert,true);
+    assert.equal(save.textContent,"저장 중…");
+    if(more)assert.equal(more.disabled,true);
+    unlock();
+    assert.equal(fields.inert,false);
+    assert.equal(save.textContent,label);
+    assert.equal(more?.disabled,previous);
+  }
+  console.log("PASS draft fields and continuous save stay locked only while the submitted values are pending");
 }
 assert.match(slipSaveKeys(false,false),/Shift\+Enter 저장 버튼으로 이동.*Ctrl\+Enter 한 건 저장.*Alt\+Enter 연속 저장/);
 assert.match(slipSaveKeys(false,false),/Alt\+Enter 연속 저장.*Ctrl\+Alt\+Enter/);

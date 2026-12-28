@@ -10491,6 +10491,20 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel,
   </details>${lastCharge?'<small>다음 전표도 비용이면 거래 항목에서 배송비 또는 수수료를 선택하세요.</small>':""}${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden></p>':
     trades.includes(entry.kind)?'<p class="baljuWarning" role="status" data-repeat-trade hidden></p>':""}`;
 }
+// FormData has already been captured. Keep the visible draft in sync with
+// that request until we can either close the dialog or offer a retry.
+export function lockDraftEditor(fields,save,more){
+  const label=save.textContent,wasInert=fields.inert,wasDisabled=more?.disabled;
+  fields.inert=true;
+  if(more)more.disabled=true;
+  save.textContent="저장 중…";
+  return ()=>{
+    fields.inert=wasInert;
+    if(more)more.disabled=wasDisabled;
+    save.textContent=label;
+  };
+}
+
 export function nextDraftFocus(data,repeat,shortcut,automatic=data.autoReference){
   if(data.op!=="draft"||!repeat||repeat.disabled||!(shortcut??repeat.checked))return;
   if(data.extraItems&&(!data.oneVoucher||!shortcut||!repeat.hasAttribute("data-repeat-voucher")))return;
@@ -15692,8 +15706,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
     let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null,recheckReturn=null;
     if(repeat)repeat.disabled=true;
-    if(data.extraItems)$("moneyFields").inert=true;
+    const isDraft=["draft","voucher_settlement"].includes(data.op);
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
+    const unlock=isDraft?lockDraftEditor($("moneyFields"),$("moneySubmit"),$("moneyContinue")):null;
     try{
       try{
         await api(data);
@@ -15702,9 +15717,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(data.op==="draft"&&(responseError instanceof SyntaxError||responseError instanceof TypeError))
           throw new Error("초안 저장 결과를 확인하지 못했습니다. 연결이 복구되면 이 창에서 입력을 바꾸지 않고 다시 저장하세요. 새 전표를 만들기 전에 초안 목록을 확인하세요.");
         throw responseError;
+      }finally{
+        unlock?.();
       }
       dialog.close();
-      const isDraft=["draft","voucher_settlement"].includes(data.op);
       const next=data.dueDecision==="register"?"거래 확정 및 일정 등록 완료 · 실제 입출금은 별도로 처리하세요.":
         data.dueDecision==="skip"?"거래 확정 완료 · 일정 제외":
         data.duePlan?"초안 저장 완료 · 거래 확정 시 수금·지급 예정 등록 여부를 선택하세요.":
@@ -15758,8 +15774,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(nextFocus&&refreshed&&view===savedView&&canWrite()&&area.getClientRects().length&&
           !document.querySelector("dialog[open]")&&entries.get(data.request)?.state==="draft"&&
           view.scope===(isCash()?data.book:data.party)){
-        // Release the saved batch lock before focusing the next voucher in the reused dialog.
-        if(data.extraItems)$("moneyFields").inert=false;
         openForm(data.kind,{quickDay:nextFocus==="date"?data.date:undefined,previousDraft:entries.get(data.request),continuedAuto});
         const again=form.querySelector("[data-continue-entry]");
         if(dialog.open&&again){
@@ -15806,7 +15820,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }
     finally{
-      if(data.extraItems)$("moneyFields").inert=false;
       if(repeat)repeat.disabled=!!data.extraItems&&!data.oneVoucher;
       writing=$("moneyClose").disabled=false;
       $("moneySubmit").disabled=$("moneySubmit").hidden||!!form.querySelector("[data-credit-reload][data-stale]");
