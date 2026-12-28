@@ -1133,8 +1133,10 @@ def check_reversal_archive(db, entry, data):
 
 def save_plan(db, uid, data):
     entry = ident(data, "entry")
-    trade = get(db, """SELECT gross FROM erp.ledger_entry WHERE id=%s AND kind IN ('sale','purchase')
-                        AND state='posted' AND reversal_id IS NULL FOR UPDATE""", (entry,))
+    trade = db.execute("""SELECT gross FROM erp.ledger_entry WHERE id=%s AND kind IN ('sale','purchase')
+                           AND state='posted' AND reversal_id IS NULL FOR UPDATE""", (entry,)).fetchone()
+    if not trade:
+        raise EntryChanged(entry, "확정된 원전표를 찾을 수 없습니다. 새로고침 후 다시 확인하세요.")
     applied = db.execute("""SELECT coalesce(sum(gross-credit_amount) FILTER(WHERE state='posted'),0) AS paid,
                                    coalesce(sum(gross-credit_amount) FILTER(WHERE state='draft'),0) AS pending
                             FROM erp.ledger_entry WHERE target_id=%s AND reversal_id IS NULL""",
@@ -1146,7 +1148,7 @@ def save_plan(db, uid, data):
     revision = number(data, "revision", 0)
     if (revision != (latest["revision"] if latest else 0) or remaining<=0 or
             remaining!=money(data,"remaining",1) or pending!=money(data,"pending")):
-        raise Invalid("잔액·초안 또는 일정이 바뀌었습니다. 새로고침 후 다시 확인하세요.")
+        raise EntryChanged(entry, "잔액·초안 또는 일정이 바뀌었습니다. 새로고침 후 다시 확인하세요.")
     amount = money(data, "amount")
     planned = None
     if amount:

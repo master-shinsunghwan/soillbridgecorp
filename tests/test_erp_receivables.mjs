@@ -1,6 +1,29 @@
-import {comparePlans} from "../static/erp/receivables.js";
+import {comparePlans,planWriter} from "../static/erp/receivables.js";
 import assert from "node:assert/strict";
 import {dueBand,filterSchedule,grouped,schedule,summarize,planAmountReview} from "../static/erp/receivables.js";
+{
+  const data={request:"one",amount:1200,note:"약속"};
+  for(const result of [null,{},new SyntaxError(),new TypeError()]){
+    let calls=0;
+    const send=planWriter(async payload=>{
+      assert.deepEqual(payload,data);
+      if(++calls>1)return {duplicate:true};
+      if(result instanceof Error)throw result;
+      return result;
+    });
+    await assert.rejects(send(data),/저장 결과/);
+    await assert.rejects(send({...data,amount:0}),/원래대로/);
+    assert.equal(calls,1);
+    assert.match(await send({...data}),/이미 처리/);
+    assert.equal(calls,2);
+  }
+  const conflict=Object.assign(new Error("변경"),{changedEntry:"old"});
+  await assert.rejects(planWriter(async()=>{throw conflict;})(data),e=>e===conflict);
+  const send=planWriter(async()=>({saved:true}));
+  assert.match(await send(data),/저장 완료/);
+  assert.match(await send({...data,amount:0}),/해제 완료/);
+  console.log("PASS schedule retries preserve the original request and never resend changed data after a lost reply");
+}
 {
   assert.deepEqual(planAmountReview("1,200",1500n),{amount:1200,left:300});
   assert.deepEqual(planAmountReview("1500",1500n),{amount:1500,left:0});

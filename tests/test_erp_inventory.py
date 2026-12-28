@@ -3909,12 +3909,14 @@ class Inventory(unittest.TestCase):
         self.write("collection_plan",request=request,**first)
         self.assertTrue(self.write("collection_plan",request=request,**first)["duplicate"])
         self.assertEqual(self.ledger_state()["activity"],before["activity"])
-        with self.assertRaises(erp.Invalid):
+        with self.assertRaises(erp.EntryChanged) as conflict:
             self.write("collection_plan",**first)
+        self.assertEqual(conflict.exception.entry, str(trade))
         payment = self.entry("receipt",False,target=trade,book=book,price=50000)
         follow = dict(first,revision=1,amount=82000)
-        with self.assertRaises(erp.Invalid):
+        with self.assertRaises(erp.EntryChanged) as conflict:
             self.write("collection_plan",**follow)
+        self.assertEqual(conflict.exception.entry, str(trade))
         with self.assertRaises(erp.Invalid):
             self.write("collection_plan",**dict(follow,pending=50000,amount=82001))
         self.write("collection_plan",actor=2,**dict(follow,pending=50000))
@@ -3931,6 +3933,17 @@ class Inventory(unittest.TestCase):
         self.assertEqual([r["actor"] for r in history],[1,2,1])
         self.assertEqual(history[0]["note"],"일정 해제")
         self.quantity(100,0,0,100)
+
+    def test_collection_plan_reversed_before_save(self):
+        trade = self.entry("sale")
+        today = datetime.now(erp.KST).date().isoformat()
+        self.write("reverse", entry=trade, date=today, reason="원전표 취소")
+        with self.assertRaises(erp.EntryChanged) as conflict:
+            self.write("collection_plan", entry=trade, planned=today, amount=100000,
+                       note="담당자 확인", remaining=132000, pending=0, revision=0)
+        self.assertEqual(conflict.exception.entry, str(trade))
+        with erp.connect() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM erp.collection_plan WHERE entry_id=%s", (trade,)).fetchone())
 
     def test_collection_plan_race(self):
         trade = self.entry("purchase")

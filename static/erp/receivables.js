@@ -176,6 +176,24 @@ export function planEnter(e,fields,apply,review){
   if(!apply.disabled)apply.focus();
 }
 
+// One request per editor. A lost reply may follow a committed schedule.
+export function planWriter(api){
+  let pending;
+  return async data=>{
+    if(pending&&JSON.stringify(pending)!==JSON.stringify(data))
+      throw new Error("저장 결과를 확인하지 못한 일정입니다. 입력을 원래대로 되돌리거나 닫고 새로고침하세요.");
+    try{
+      const result=await api(data);
+      if(result?.duplicate===true)return "이미 처리된 일정입니다. 최신 내역을 확인하세요.";
+      if(result?.saved===true)return data.amount?"일정 저장 완료":"일정 해제 완료";
+    }catch(err){
+      if(!(err instanceof TypeError||err instanceof SyntaxError))throw err;
+    }
+    pending=data;
+    throw new Error("일정 저장 결과를 확인하지 못했습니다. 연결이 복구되면 같은 내용으로 다시 시도하거나 닫고 새로고침하세요.");
+  };
+}
+
 export function planEditor(db,entry,api,after){
   const dialog=$("planDialog"),form=$("planForm"),f=form.elements,save=$("planSave"),close=$("planClose");
   const error=$("planError"),history=$("planHistory"),today=db.asOf.slice(0,10);
@@ -194,7 +212,14 @@ export function planEditor(db,entry,api,after){
   }else info.append("　종료된 전표 · 이력 조회");
   const token=Symbol();
   dialog.planRequest=token;
-  let busy=false;
+  const submit=planWriter(api);
+  let busy=false,request,refreshOnClose=false;
+  error.tabIndex=-1;
+  function requireRefresh(message){
+    refreshOnClose=true;
+    close.textContent="닫고 새로고침";
+    error.textContent=message;
+  }
   form.reset();
   form.hidden=save.hidden=!writable;
   close.disabled=false;
@@ -248,12 +273,15 @@ export function planEditor(db,entry,api,after){
   close.onclick=()=>dialog.close();
   dialog.oncancel=e=>{if(busy)e.preventDefault();};
   dialog.onclose=()=>{
+    if(dialog.planRequest!==token)return;
     dialog.planRequest=null;
+    close.textContent="닫기";
     form.reset();history.replaceChildren();
     $("planInfo").textContent=$("planTitle").textContent=error.textContent="";
     preview.textContent="";
     f.amount.onfocus=f.amount.onblur=null;
     dialog.onkeydown=form.onsubmit=f.mode.onchange=f.amount.oninput=f.note.oninput=full.onclick=null;
+    if(refreshOnClose)after("최신 일정과 잔액을 확인하세요.");
   };
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -262,21 +290,31 @@ export function planEditor(db,entry,api,after){
     const {amount,error:invalid}=review();
     if(invalid){f.amount.focus();return;}
     if(!f.note.value.trim()){error.textContent=missingNote;f.note.focus();return;}
-    const request=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+    request??=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
     const data={op:"collection_plan",actor:db.actor,request,entry:entry.id,revision:plan?.revision||0,
       remaining:r.remaining,pending:Number(r.draft),amount,
       planned:remove?"":f.planned.value,note:f.note.value.trim()};
     busy=save.disabled=close.disabled=form.inert=true;
+    let message,stale=false;
     try{
-      await api(data);
+      message=await submit(data);
+      refreshOnClose=false;
       dialog.close();
-    }catch(e){error.textContent=e.message;return;}
-    finally{busy=save.disabled=close.disabled=form.inert=false;}
-    await after(remove?"일정 해제 완료":"일정 저장 완료");
+    }catch(e){
+      stale=e.changedEntry===entry.id;
+      requireRefresh(e.message);
+      error.focus();
+      return;
+    }finally{
+      busy=close.disabled=form.inert=false;
+      save.disabled=stale;
+    }
+    await after(message);
   };
   dialog.showModal();
   api({op:"plan_history",actor:db.actor,entry:entry.id}).then(rows=>{
     if(dialog.planRequest!==token||!dialog.open)return;
+    if(!Array.isArray(rows))throw new TypeError();
     history.replaceChildren();
     if(!rows.length)history.textContent="등록 이력이 없습니다.";
     for(const item of rows){
@@ -287,9 +325,14 @@ export function planEditor(db,entry,api,after){
       node(line,"div",item.note);
     }
     if((rows[0]?.revision||0)!==(plan?.revision||0)){
-      error.textContent="다른 담당자가 일정을 수정했습니다. 새로고침 후 다시 확인하세요.";
+      requireRefresh("다른 담당자가 일정을 수정했습니다. 새로고침 후 다시 확인하세요.");
     }else save.disabled=!writable;
-  }).catch(e=>{if(dialog.planRequest===token)error.textContent=e.message;});
+  }).catch(e=>{
+    if(dialog.planRequest!==token||!dialog.open)return;
+    history.replaceChildren();
+    requireRefresh(e instanceof TypeError||e instanceof SyntaxError?
+      "일정 이력을 불러오지 못했습니다. 닫고 새로고침한 뒤 다시 확인하세요.":e.message);
+  });
 }
 
 export function outstanding(getDb,focus,api,refresh,alerts=false){
