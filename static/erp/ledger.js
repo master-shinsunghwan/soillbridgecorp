@@ -9854,7 +9854,7 @@ export function repeatedChargeWarning(entry,fields){
   const {party,kind,date,costType,price,tax,memo}=fields;
   const charge=costType?.value;
   if(!Object.hasOwn(costs,charge)||entry?.cost_type!==charge||entry.state!=="draft"||
-      entry.reversal_id||entry.balju_line||entry.balju_link||entry.movement_id||entry.manual_stock_id||
+      entry.reversal_id||returnStockSource(entry)!=="장부만"||
       entry.sku_id||entry.quantity!==1||!trades.includes(kind.value)||entry.kind!==kind.value||
       !party.value||entry.party_id!==party.value||entry.trade_date!==date.value||date.validity?.valid===false||
       !memo.value.trim()||memo.value.trim()!==entry.memo?.trim()||
@@ -9871,23 +9871,42 @@ export function repeatedTradeLines(previous,fields,rows){
 
 export function repeatedTradeReview(previous,fields,rows){
   const {party,kind,date,costType}=fields;
-  const matches=[],changedStock=[];
-  if(!party?.value||!trades.includes(kind.value)||costType?.value)return {matches,changedStock};
+  const matches=[],changedStock=[],sameStockRows=[];
+  const result={matches,changedStock,sameStockRows};
+  if(!party?.value||!trades.includes(kind.value)||costType?.value)return result;
   rows.forEach(({sku,qty,price,tax,manualStock},i)=>{
     if(!sku||!/^\d{1,8}$/.test(qty)||!Number(qty)||!/^\d{1,12}$/.test(price)||
         !Number(price)||!/^\d{1,12}$/.test(tax))return;
     const candidates=previous.filter(line=>line.state==="draft"&&!line.reversal_id&&!line.cost_type&&
-      !line.balju_line&&!line.balju_link&&!line.movement_id&&line.kind===kind.value&&
+      returnStockSource(line)!=="연동"&&line.kind===kind.value&&
       line.party_id===party.value&&line.trade_date===date.value&&line.sku_id===sku&&
       line.quantity===Number(qty)&&line.price===Number(price)&&line.tax===Number(tax));
     if(!candidates.length)return;
     matches.push(i+1);
-    if(!candidates.some(line=>(line.manual_stock_id||"")===(manualStock||"")))changedStock.push(i+1);
+    const same=candidates.filter(line=>(line.manual_stock_id||"")===(manualStock||""));
+    if(!same.length)changedStock.push(i+1);
+    else if(candidates.length>1&&same.length===1&&validVoucherLine(same[0].voucher_line)){
+      sameStockRows.push([i+1,Number(same[0].voucher_line)]);
+    }
   });
-  return {matches,changedStock};
+  return result;
 }
 
-export function previousDraftReview(entries,entry,products=new Map(),stockLabel){
+function previousPlanReview(lines,total,paymentLabel){
+  const head=lines[0],plan=head.due_plan;
+  if(!trades.includes(head.kind)||lines.some(e=>returnStockSource(e)==="연동"))return "";
+  if(!plan&&head.payment_plan&&paymentLabel){
+    return `<div data-previous-payment>결제 예정 · ${esc(paymentLabel(head))} · 장부 미반영 · 다음 전표로 이월하지 않습니다.</div>`;
+  }
+  if(!plan||!Number.isSafeInteger(plan.amount)||plan.amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(plan.planned))return "";
+  const left=BigInt(total)-BigInt(plan.amount);
+  if(left<0n||(lines.length>1&&left!==0n))return "";
+  const text=(head.kind==="sale"?"수금":"지급")+" 예정 · "+plan.planned+" · "+money(plan.amount)+"원"+
+    (left?" · 일정 미지정 "+money(left)+"원":"")+" · 미등록 · 다음 전표로 이월하지 않습니다.";
+  return `<div data-previous-due>${esc(text)}</div>`;
+}
+
+export function previousDraftReview(entries,entry,products=new Map(),stockLabel,paymentLabel){
   if(entry?.state!=="draft"||entry.reversal_id)return "";
   const voucher=voucherDetails(entries,entry);
   if((entry.manual_group||entry.voucher_ref)&&!voucher)return "";
@@ -9916,6 +9935,7 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel)
     <summary>직전 초안 · ${esc(kinds[entry.kind])}${lastCharge?" · "+lastCharge:""} · ${esc(ref)}${count} · ${money(voucher?.gross??entry.gross)}원</summary>
     ${esc(entry.trade_date)} · 저장 시점 기준 · 확정 잔액에 미반영
     ${previousSupply==null?"":`<div data-previous-amounts>직전 전표 공급가 ${money(previousSupply)}원 · 세액 ${money(previousTax)}원</div>`}
+    ${previousPlanReview(lines,voucher?.gross??entry.gross,paymentLabel)}
     ${cash?`<div>장부 · ${esc(entry.book||"")}　적요 · ${esc(entry.memo||"")}</div>`:""}
     ${trade?esc([entry.party,entry.party_code].filter(Boolean).join(" · ")):""}
     ${review}
@@ -12836,7 +12856,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           (allowStock?' 다음 전표의 품목과 재고 반영 창고는 다시 선택하세요.':'')+'</small>'+
           '</div><small class="slipKeys" data-slip-save-keys>'+slipSaveKeys(false,false)+'</small>';
         if(previousDraft)html+=previousDraftReview(db.finance.entries,previousDraft,products,
-          allowStock?line=>movement(line,false,db.stock.find(s=>s.id===line.manual_stock_id)?.unit||""):undefined);
+          allowStock?line=>movement(line,false,db.stock.find(s=>s.id===line.manual_stock_id)?.unit||""):undefined,planLabel);
       }
       if(copying&&entries.has(r.id))html+=reviewHistoryLink(entries.get(r.id),"복사 원본 이력");
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
@@ -14468,9 +14488,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       reviewReference?.(batch?batch.dueRows().length:1);
       if(repeatTrade){
         // Check every row even after moving to a different item.
-        const {matches,changedStock}=repeatedTradeReview(priorLines,form.elements,batch?.dueRows()||[]);
+        const {matches,changedStock,sameStockRows}=repeatedTradeReview(priorLines,form.elements,batch?.dueRows()||[]);
         const stockNote=allowStock&&changedStock.length?" "+changedStock.join(", ")+"번 행은 재고 반영 여부 또는 창고가 다릅니다.":"";
-        const message=matches.length?matches.join(", ")+"번 행의 거래일·거래처·구분·품목·수량·단가·세액이 직전 초안과 같습니다."+stockNote+" 별도 거래인지 확인하세요.":
+        const mapping=allowStock&&sameStockRows.length?" 재고 처리도 일치 · "+
+          sameStockRows.map(([now,old])=>"현재 "+now+"행 = 직전 "+old+"행").join(", ")+".":"";
+        const message=matches.length?matches.join(", ")+"번 행의 거래일·거래처·구분·품목·수량·단가·세액이 직전 초안과 같습니다."+stockNote+mapping+" 별도 거래인지 확인하세요.":
           repeatedChargeWarning(previousDraft,form.elements);
         repeatTrade.hidden=!message;
         if(repeatTrade.textContent!==message)repeatTrade.textContent=message;

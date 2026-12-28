@@ -2162,7 +2162,7 @@ import {repeatedTradeReview,repeatedChargeWarning} from "../static/erp/ledger.js
     costType:{value:"shipping"},price:{value:"3000"},tax:{value:"300"}};
   assert.match(repeatedChargeWarning(entry,fields),/배송비.*3,300원/);
   for(const change of [{kind:"purchase"},{party_id:"Q"},{trade_date:"2026-12-24"},{memo:"별도"},
-      {cost_type:"fee"},{price:3010},{tax:0},{balju_link:"A"},{balju_line:"B"},{movement_id:"C"},
+      {cost_type:"fee"},{price:3010},{tax:0},{balju_link:"A"},{balju_line:"B"},{balju_order:"SO"},{movement_id:"C"},
       {state:"posted"},{reversal_id:"D"},{sku_id:"X"},{manual_stock_id:"W"}])
     assert.equal(repeatedChargeWarning({...entry,...change},fields),"");
   for(const price of ["","3e3","3000.0"])assert.equal(repeatedChargeWarning(entry,{...fields,price:{value:price}}),"");
@@ -2178,7 +2178,12 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   const stocked={...line,manual_stock_id:"W1"};
   const current=[row,{...row,manualStock:"W1"},{...row,manualStock:"W2"}];
   assert.deepEqual(repeatedTradeReview([stocked,{...line,balju_line:"UID"}],fields,current),
-    {matches:[1,2,3],changedStock:[1,3]});
+    {matches:[1,2,3],changedStock:[1,3],sameStockRows:[]});
+  const split=[{...stocked,voucher_line:1},{...line,voucher_line:2},{...stocked,voucher_line:3,manual_stock_id:"W2"}];
+  assert.deepEqual(repeatedTradeReview(split,fields,current).sameStockRows,[[1,2],[2,1],[3,3]]);
+  assert.deepEqual(repeatedTradeReview([split[0],split[0]],fields,current).sameStockRows,[]);
+  assert.deepEqual(repeatedTradeLines([{...line,balju_order:"SO"}],fields,[row]),[]);
+  console.log("PASS repeat checks map equal split amounts to distinct original lines and exclude order-only links");
   assert.deepEqual(repeatedTradeReview([stocked,line],fields,current).changedStock,[3]);
   for(const change of [{kind:"sale"},{party_id:"Q"},{sku_id:"Y"},{trade_date:"2026-12-22"},{tax:1},
       {state:"posted"},{movement_id:"a"},{balju_line:"b"},{balju_link:"c"},{reversal_id:"d"}])
@@ -2238,6 +2243,20 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   assert.equal(previousDraftReview([first,{...last,party_id:"Q"}],first),"");
   const html=previousDraftReview([last,first],first);
   const group=[{...last,tax:200},{...first,tax:100}];
+  const due_plan={planned:"2026-12-31",amount:3300,note:"private-note"};
+  const planned=[group[0],{...group[1],due_plan}];
+  assert.match(previousDraftReview(planned,planned[0]),/수금 예정 · 2026-12-31 · 3,300원 · 미등록/);
+  assert.doesNotMatch(previousDraftReview(planned,planned[1]),/private-note/);
+  assert.doesNotMatch(previousDraftReview([{...planned[0],balju_line:"UID"},planned[1]],planned[1]),/data-previous-due/);
+  const part={...a,kind:"purchase",due_plan:{...due_plan,amount:700}};
+  assert.match(previousDraftReview([part],part),/지급 예정 · 2026-12-31 · 700원 · 일정 미지정 400원/);
+  assert.doesNotMatch(previousDraftReview([],{...a,due_plan}),/data-previous-due/);
+  const bank={...a,payment_plan:{method:"bank",book:"b"}};
+  const bankReview=row=>previousDraftReview([row],row,new Map(),null,()=>"은행 · <테스트>");
+  assert.match(bankReview(bank),/결제 예정 · 은행 · &lt;테스트&gt; · 장부 미반영/);
+  assert.doesNotMatch(bankReview({...bank,balju_order:"B"}),/data-previous-payment/);
+  assert.doesNotMatch(bankReview({...bank,due_plan:part.due_plan}),/data-previous-payment/);
+  console.log("PASS continued drafts show only previous due date, amount and unscheduled balance");
   const byLine=group.map(row=>({...row,slip_category:{kind:"memo",name:"구분"+row.voucher_line}}));
   const priorReview=previousDraftReview(byLine,byLine[0]);
   assert.deepEqual([...priorReview.matchAll(/data-previous-categories>직전 거래범주 · 적요범주 · (구분\d)/g)].map(m=>m[1]),["구분1","구분2"]);
