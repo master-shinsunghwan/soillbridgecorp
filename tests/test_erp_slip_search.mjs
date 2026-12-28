@@ -4484,7 +4484,25 @@ import {returnStockSource} from "../static/erp/ledger.js";
   for(const link of ["movement_id","balju_line","balju_order","balju_link"])
     assert.equal(returnStockSource({[link]:"x"}),"연동");
 }
-import {manualWarehouseHint,returnWarehouseHint,returnStockDecision} from "../static/erp/ledger.js";
+import {manualWarehouseHint,returnWarehouseHint,returnStockDecision,returnSplitRows} from "../static/erp/ledger.js";
+{
+  const first={id:"a",manual_group:"group",voucher_ref:"V",voucher_line:1,kind:"sale",party_id:"p",
+    trade_date:"2026-12-01",state:"posted",sku_id:"s",quantity:3,manual_stock_id:"w"};
+  const second={...first,id:"b",voucher_line:2,quantity:2,manual_stock_id:null};
+  const data={permissions:["erp_view","erp_manage"],stock:[{id:"w",code:"A",warehouse:"본창고"}],
+    finance:{products:[{id:"s",code:"A",unit:"개"}],entries:[second,first,{...first,id:"c",manual_group:"other"}]}};
+  const used=new Map([["a",{quantity:2,pending:1}],["b",{quantity:2,pending:0}]]);
+  assert.deepEqual(returnSplitRows(first,data,used),[
+    "선택 1행 · 본창고 · 잔여 1개 / 원수량 3개 · 초안 1개 제외","2행 · 장부만 · 잔여 0개 / 원수량 2개"]);
+  assert.equal(data.finance.entries[0],second);
+  for(const permission of data.permissions)
+    assert.deepEqual(returnSplitRows(first,{...data,permissions:[permission]},used),[]);
+  for(const key of ["balju_order","balju_line","balju_link","movement_id","reversal_id","sku_id","party_id","trade_date","voucher_ref","kind"]){
+    const finance={...data.finance,entries:[first,{...second,[key]:"other"}]};
+    assert.deepEqual(returnSplitRows(first,{...data,finance},used),[]);
+  }
+  console.log("PASS return warehouse balances stay scoped to the selected manual voucher and exclude pending returns");
+}
 {
   const o={id:"o",kind:"sale",reference:"S",party_id:"A",sku_id:"P",manual_stock_id:"w"};
   const r={target_id:"o",kind:"sale_return",party_id:"A",sku_id:"P"};

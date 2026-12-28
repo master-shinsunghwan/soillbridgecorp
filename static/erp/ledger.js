@@ -8188,6 +8188,29 @@ function hasManualWarehouse(original){
   return original?.manual_stock_id&&!original.balju_line&&!original.balju_link&&!original.movement_id;
 }
 
+// The return limit belongs to one source line, even when several warehouses share the SKU.
+export function returnSplitRows(original,data,allocations){
+  if(!original.manual_group||!original.voucher_ref||!original.sku_id||
+     !["erp_view","erp_manage"].every(p=>data.permissions.includes(p)))return [];
+  const rows=data.finance.entries.filter(row=>row.manual_group===original.manual_group&&
+    row.voucher_ref===original.voucher_ref&&row.sku_id===original.sku_id&&
+    row.party_id===original.party_id&&row.kind===original.kind&&row.trade_date===original.trade_date);
+  if(rows.length<2||!rows.some(row=>row.id===original.id)||rows.some(row=>!row.voucher_line||
+     row.state!=="posted"||row.reversal_id||returnStockSource(row)==="연동"))return [];
+  const product=data.finance.products.find(p=>p.id===original.sku_id);
+  if(!product)return [];
+  const unit=product.unit||"";
+  return rows.sort((a,b)=>a.voucher_line-b.voucher_line).map(row=>{
+    const stock=row.manual_stock_id&&data.stock.find(s=>s.id===row.manual_stock_id&&s.code===product.code);
+    const warehouse=row.manual_stock_id?stock?.warehouse||"창고 확인 필요":"장부만";
+    const used=allocations.get(row.id),left=row.quantity-(used?.quantity||0);
+    const remaining=Number.isSafeInteger(left)&&left>=0?money(left)+unit:"확인 필요";
+    return (row.id===original.id?"선택 ":"")+row.voucher_line+"행 · "+warehouse+
+      " · 잔여 "+remaining+" / 원수량 "+money(row.quantity)+unit+
+      (used?.pending?" · 초안 "+money(used.pending)+unit+" 제외":"");
+  });
+}
+
 export function returnWarehouseHint(original,warehouse,selected,selectable=true){
   if(!hasManualWarehouse(original))return "";
   if(!selectable)return "원전표 창고를 선택할 수 없습니다. "+
@@ -12897,6 +12920,20 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(balance)note.dataset.returnBalance="";
       note.textContent=balance||"원전표 잔여 "+money(left)+" · 잔여 세액 "+money(r.tax-(used?.tax||0))+"원";
       f.qty.closest("label").after(note);
+      const split=document.createElement("small");
+      split.className="priceNote";
+      split.dataset.returnSplit="";
+      split.hidden=true;
+      note.after(split);
+      function showSplit(data,allocations){
+        const labels=returnSplitRows(r,data,allocations);
+        split.hidden=!labels.length;
+        split.replaceChildren();
+        if(!labels.length)return;
+        split.append("같은 품목의 원전표 내역 · 선택한 행만 반품합니다.");
+        for(const label of labels)split.append(document.createElement("br"),label);
+      }
+      showSplit(db,returned);
       {
         const reload=document.createElement("button");
         reload.type="button";
@@ -12934,6 +12971,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const balanceField=form.querySelector("[data-original-balance]");
           const originalAmounts=form.querySelector("[data-return-original]");
           originalAmounts.hidden=true;
+          split.hidden=true;
+          split.replaceChildren();
           balanceField.textContent="확인 중";
           if(f.movement){
             f.movement.disabled=true;
@@ -12993,7 +13032,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             balanceField.textContent=money(r.remaining)+"원";
             latestActivity=lastReturnActivity(r,fresh.finance.entries);
             returnPlans=fresh.finance.plans;
-            used=returnAllocations(fresh.finance.entries).get(r.id);
+            const allocations=returnAllocations(fresh.finance.entries);
+            used=allocations.get(r.id);
             const rows=fresh.finance.entries;
             returnPending=draftAllocations(rows).get(r.id);
             const pending=returnDraftHint(r,rows,returnPending);
@@ -13021,6 +13061,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             note.textContent=returnWarning||returnBalanceText(r,used)||
               "원전표 잔여 "+money(available)+" · 잔여 세액 "+money(r.tax)+"원";
             showTaxChange();
+            showSplit(fresh,allocations);
             originalAmounts.hidden=false;
           }catch(error){
             if(!dialog.open||!reload.isConnected)return;
