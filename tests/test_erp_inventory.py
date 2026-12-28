@@ -2128,6 +2128,29 @@ class Inventory(unittest.TestCase):
             self.write("voucher_settlement", **dict(params,request=str(uuid4()),parts=parts[1:],amount=550))
             self.quantity(88 if sign==1 else 100,0,0,88 if sign==1 else 100)
 
+    def test_internal_slip_and_item_notes_on_trade(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from workhub_ledger import statement_workbook
+
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        common, item = "공통내부검토\n둘째 줄", "품목내부검토 <첫째>"
+        sale = self.entry("sale", sku=sku, slipNote=common, itemNote=item)
+        row = next(e for e in self.ledger_state()["entries"] if str(e["id"]) == sale)
+        self.assertEqual((row["slip_note"], row["item_note"]), (common, item))
+        self.write("archive_statement", entry=sale, lines=[sale], version=0)
+        archived = next(r for r in self.ledger_state()["revisions"] if str(r["sale_id"]) == sale)
+        with erp.connect() as db:
+            raw, _ = statement_workbook(db, {"rows": [[sale, 132000, 12000, 132000, 1]]})
+        for exported in [archived["document"], *(list(sheet.values) for sheet in load_workbook(BytesIO(raw)))]:
+            self.assertNotIn("공통내부검토", str(exported))
+            self.assertNotIn("품목내부검토", str(exported))
+        copy = self.write("copy_slips", sources=[sale], date="2026-02-02")
+        duplicate = next(e for e in self.ledger_state()["entries"] if e["reference"].startswith(copy["prefix"]))
+        self.assertIsNone(duplicate["slip_note"])
+        self.assertIsNone(duplicate["item_note"])
+        self.quantity(100, 0, 0, 100)
+
     def test_internal_slip_note(self):
         from io import BytesIO
         from openpyxl import load_workbook

@@ -9094,11 +9094,22 @@ export function manualPreviewCategories(categories,primary,extras,single){
     (rest.length?" · 추가 "+rest.length+"건　"+rest.join(" / "):"");
 }
 
+export function manualPreviewNote(value,single){
+  const note=value?.trim();
+  if(!note)return "";
+  return `<details class="priceNote" data-internal-note data-preview-note>
+    <summary>${single?"한 전표":"분리 전표 공통"} · 참고사항 · 내부용</summary>
+    <p style="white-space:pre-wrap">${esc(note)}</p>
+    <button type="button" data-review-note>참고사항 수정</button>
+  </details>`;
+}
+
 function previewManualLines(items,heading,caption,conflict,form,categories,catalog,kind,stocks,edit){
-  const {date,slipCategory}=form.elements;
+  const {date,slipCategory,slipNote}=form.elements;
+  const single=form.querySelector("#manualVoucher").checked;
   const lookup=form.querySelector(".categoryLookup input");
   const pending=!!lookup?.value.trim();
-  const categoryText=slipCategory?manualPreviewCategories(categories,slipCategory.value,extraCategoryIds(form),form.querySelector("#manualVoucher").checked):
+  const categoryText=slipCategory?manualPreviewCategories(categories,slipCategory.value,extraCategoryIds(form),single):
     form.querySelector("[data-inactive-party-category]")?.textContent;
   const modal=document.createElement("dialog");
   modal.id="manualPreview";
@@ -9118,6 +9129,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     return `<button type="button" data-edit="${i}"><span><strong>${i+1}. ${esc(name||"품목 미선택")}</strong> ${esc(code)}
       ${spec?"<br>"+manualSpecLabel(spec):""}
       ${line.memo.trim()?"<br>적요 · "+esc(line.memo.trim()):""}
+      ${line.itemNote?`<small data-internal-note data-preview-item-note><br>품목 비고 · 내부용 · ${esc(line.itemNote)}</small>`:""}
       <br>${esc(detail)}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
       ${holdHint?`<br><small data-line-hold>${esc(holdHint)}</small>`:""}
@@ -9136,6 +9148,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     ${categoryText?`<p data-preview-category>${esc(categoryText)}
       ${pending?" · 검색 중인 거래범주는 선택되지 않았습니다.":""}
       ${slipCategory&&!slipCategory.disabled?'<button type="button" data-review-category>거래범주 확인</button>':""}</p>`:""}
+    ${manualPreviewNote(slipNote?.value,single)}
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
     <div class="pickerList">${rows}</div>
     <p>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · 공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong></p>
@@ -9160,6 +9173,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     modal.close();
     if(button.hasAttribute("data-review-date"))date.focus();
     if(button.hasAttribute("data-review-category"))(pending?lookup:slipCategory).focus();
+    if(button.hasAttribute("data-review-note"))slipNote.focus();
     if(button.hasAttribute("data-edit"))edit(Number(button.dataset.edit));
   };
   modal.onclose=()=>modal.remove();

@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {manualActionDetail,manualPreviewCategories,manualPreviewPayment,manualListShortcut,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualActionDetail,manualPreviewCategories,manualPreviewNote,manualPreviewPayment,manualListShortcut,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails} from "../static/erp/desktop.js";
 import {dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
@@ -803,6 +803,14 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   for(const key of ["c","e","missing"])
     assert.equal(manualPreviewCategories(categories,"a",[key],true),"거래범주를 다시 확인하세요.");
   console.log("PASS internal voucher review follows selected category revisions and scope without disclosing notes");
+  assert.equal(manualPreviewNote(undefined,true),"");
+  assert.equal(manualPreviewNote("  \n ",false),"");
+  const internal=manualPreviewNote("  내부\n작업 <b>&</b>  ",true);
+  assert.match(internal,/한 전표 · 참고사항 · 내부용/);
+  assert.match(internal,/data-internal-note/);
+  assert.match(internal,/내부\n작업 &lt;b&gt;&amp;&lt;\/b&gt;<\/p>/);
+  assert.match(manualPreviewNote("공통",false),/분리 전표 공통 · 참고사항/);
+  console.log("PASS review keeps optional internal notes separate, multiline and escaped for both save modes");
   const stockMap=new Map([["w1",{code:"T10",warehouse:"본창고",available:77}],["w2",{code:"T10",warehouse:"다른 창고"}]]);
   const detail=(line,gross,recipes)=>manualActionDetail(manualOrderRows([line],items)[0],gross,items,stockMap,recipes);
   assert.equal(detail({...a,warehouse:"본창고 · 판매가능 77개"},1980n),"본창고 · 2개 · 합계 1,980원");
