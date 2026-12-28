@@ -81,7 +81,19 @@ import {journalPlanLabel} from "../static/erp/desktop.js";
   console.log("PASS journal collection and payment schedule actions");
 }
 import assert from "node:assert/strict";
-import {cashOpeningHint,lookupBalances,orderBookChoices} from "../static/erp/desktop.js";
+import {cashOpeningHint,cashPickerDate,lookupBalances,orderBookChoices} from "../static/erp/desktop.js";
+{
+  const field=(kind,name="book",day="2026-12-01")=>({name,form:{elements:{kind:{value:kind},date:{value:day}}}});
+  for(const kind of ["income","expense"]){
+    assert.match(cashOpeningHint(cashPickerDate(field(kind)),"2026-12-02"),/기초일/);
+    assert.equal(cashPickerDate(field(kind,"book","")),"");
+    assert.equal(cashPickerDate(field(kind,"planBook")),"");
+  }
+  for(const kind of ["payment","receipt","sale","purchase"])
+    assert.equal(cashPickerDate(field(kind)),"");
+  assert.equal(cashPickerDate(null),"");
+  console.log("PASS opening-date review follows cash slip type independently of picker focus");
+}
 {
   assert.equal(cashOpeningHint("2026-12-01","2026-12-02"),"거래일이 장부 기초일 2026-12-02보다 이릅니다.");
   for(const day of ["2026-12-02","2026-12-03","",undefined,"2026-1-2"])

@@ -216,6 +216,14 @@ export function orderBookChoices(rows,order,names){
   });
 }
 
+// F9 and regular cash slips use the same date limit, even when their
+// Enter keys have different rules for reviewing the current selection.
+export function cashPickerDate(field){
+  const fields=field?.form?.elements;
+  if(field?.name!=="book"||!["income","expense"].includes(fields?.kind?.value))return "";
+  return fields.date?.value||"";
+}
+
 export function cashOpeningHint(tradeDate,openingDate){
   const iso=/^\d{4}-\d{2}-\d{2}$/;
   return iso.test(tradeDate)&&iso.test(openingDate)&&tradeDate<openingDate?
@@ -3697,7 +3705,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const bookClasses=new Map(),classLabels={cash:"현금",deposit:"예금",unclassified:"미분류"};
   const bookNumbers=new Map();
   const openingHints=new Map();
-  const tradeDate=cash&&reviewCurrent&&field?.name==="book"?field.form?.elements.date?.value:"";
+  const tradeDate=cash?cashPickerDate(field):"";
   let classFilter;
   if(bookOrder&&(combined||cash)){
     // Payment lookups can exclude books by opening date or payment method.
