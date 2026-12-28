@@ -3775,6 +3775,14 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       const search=e.target===f.query;
       const selector=pick?"[data-private-option]":"[data-edit-private]:enabled";
       if(!search&&!e.target.matches(selector))return;
+      // The browser otherwise clears a populated search on the first Escape.
+      // Leave pending batch choices and the management editor untouched.
+      if(pick&&!chosen.size&&e.key==="Escape"&&plainEntryKey(e)){
+        e.preventDefault();
+        e.stopPropagation();
+        filter.querySelector("[data-close]").click();
+        return;
+      }
       if(e.key==="Enter"&&search&&retry?.isConnected&&plainEntryKey(e)){
         e.preventDefault();
         retry.click();
