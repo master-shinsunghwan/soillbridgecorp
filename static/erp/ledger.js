@@ -2087,7 +2087,11 @@ export function slipArrow(e,fields,{quick=false,selected=false}={}){
     if(input.selectionStart!==(e.key==="ArrowLeft"?0:input.value.length))return;
   }else return;
   if(e.key!=="ArrowLeft"&&e.key!=="ArrowRight"||e.repeat)return;
-  const order=["kind","sku","memo","qty","price","tax","slipCategory","paymentMethod","planBook",...returnReviewFields(fields),"reference"];
+  // Back up to the same detail that leads into the memo or amount with Enter.
+  const kind=fields.kind?.value;
+  const detail=kind==="receipt"||kind==="payment"?"book":
+    kind==="sale_return"&&fields.movement?"movement":fields.costType?.value?"costType":"sku";
+  const order=["kind",detail,"memo","qty","price","tax","slipCategory","paymentMethod","planBook",...returnReviewFields(fields),"reference"];
   const step=e.key==="ArrowLeft"?-1:1;
   for(let i=order.indexOf(name)+step;i>=0&&i<order.length;i+=step){
     const field=fields[order[i]];
@@ -14091,7 +14095,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(copying&&entries.has(r.id))html+=reviewHistoryLink(entries.get(r.id),"복사 원본 이력");
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
-      if(direct&&!quickDay)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
+      if(direct)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
       if(!direct&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
       if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>';
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
@@ -14882,7 +14886,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"),manual&&op==="add");
     if(op==="settle"||op==="credit"&&!direct)bindLinkedDescription(initial);
-    const reviewSide=direct&&!quickDay&&op==="add"&&choices.length>1;
+    const reviewSide=direct&&op==="add"&&choices.length>1;
     const reviewReference=draft?bindDraftReference(form,db.actor,continuedAuto,entries.values(),reviewSide):null;
     if(draft&&form.querySelector("[data-date-digits]"))form.elements.date.autofocus=true;
     if(draft&&(protectInput||quickDay||op==="settle")){

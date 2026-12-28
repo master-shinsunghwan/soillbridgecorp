@@ -4302,6 +4302,27 @@ import {quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,q
   console.log("PASS quick voucher arrow keys keep prices stable and honor caret boundaries, readonly fields, select controls and IME");
 }
 {
+  for(const [kind,detail,amount] of [["receipt","book","price"],["payment","book","price"],
+      ["sale_return","movement","qty"],["sale","costType","price"],["purchase","costType","price"],
+      ["income","kind","price"],["expense","kind","price"],["sale","sku","qty"]]){
+    const fields={kind:{value:kind},book:{value:"B"},memo:{name:"memo",value:"기존",selectionStart:0,selectionEnd:0},
+      [amount]:{name:amount,value:"1200"}};
+    if(detail!=="kind")fields[detail]={value:detail==="costType"?"shipping":"A"};
+    const back=(name,selected=false)=>slipArrow({key:"ArrowLeft",target:fields[name]},fields,{quick:true,selected});
+    assert.equal(back("memo"),detail);
+    fields.memo.selectionStart=fields.memo.selectionEnd=1;
+    assert.equal(back("memo"),undefined);
+    assert.equal(back(amount,true),"memo");
+    fields.memo.readOnly=true;
+    assert.equal(back(amount),undefined);
+    assert.equal(back(amount,true),detail);
+    assert.equal(slipArrow({key:"ArrowLeft",target:fields[amount]},fields,{selected:true}),undefined);
+    fields[detail].disabled=true;
+    assert.equal(back(amount,true),detail==="kind"?undefined:"kind");
+  }
+  console.log("PASS F9 left arrow returns to the payment book, recovery, charge or item without changing editable amounts");
+}
+{
   const fields=Object.fromEntries(["qty","price","tax","day","book","memo","sku","reference"]
     .map(name=>[name,{name,value:""}]));
   for(const target of Object.values(fields)){
