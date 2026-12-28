@@ -1839,6 +1839,10 @@ export function returnCreditStep(e,name,fields){
       (fields.book||fields.target)?.value&&date&&!date.disabled&&!date.readOnly&&!date.hidden&&
       date.validity.valid===false)return "date";
   if(name==="book"||name==="target")return "price";
+  // A different carry target can lower the limit after the amount was typed.
+  const price=fields.price;
+  if((name==="reference"||name==="memo")&&price&&!price.hidden&&!price.disabled&&
+      !price.readOnly&&price.validity?.valid===false)return "price";
   if(name==="price")return "reference";
   if(name==="reference")return "memo";
   if(name==="memo")return "review";
@@ -14381,7 +14385,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           return;
         }
         const zeroTax=$("zeroQuickTax");
-        if((advance===directSlipStep&&e.target===f.memo&&["qty","price","tax"].includes(step))||
+        if((credit&&step==="price"&&(e.target===f.reference||e.target===f.memo))||
+            (advance===directSlipStep&&e.target===f.memo&&["qty","price","tax"].includes(step))||
             (e.target===f.price&&step==="qty")||
             ((e.target===f.tax||e.target===f.planBook)&&["qty","price","tax"].includes(step))){
           focusSlipField(f[step]);

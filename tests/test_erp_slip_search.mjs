@@ -946,6 +946,21 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS refund and carry recheck the processing date after a manual field jump");
 }
 {
+  for(const key of ["book","target"]){
+    const fields={[key]:{value:"chosen"},price:{validity:{valid:false}},date:{validity:{valid:true}}};
+    const enter=name=>returnCreditStep({key:"Enter"},name,fields);
+    assert.equal(enter("reference"),"price");
+    assert.equal(enter("memo"),"price");
+    fields.date.validity.valid=false;
+    assert.equal(enter("reference"),"date");
+    fields.date.validity.valid=true;
+    fields.price.validity.valid=true;
+    assert.equal(enter("reference"),"memo");
+    assert.equal(enter("memo"),"review");
+  }
+  console.log("PASS refund and carry review revisits an invalid amount before the reference or memo");
+}
+{
   for(const planned of [true,false]){
     const keys=["date",...(planned?["paymentMethod"]:[]),"book","reference","memo","review"];
     const fields=planned?{paymentMethod:{}}:{};
