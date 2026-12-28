@@ -4027,7 +4027,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -6843,6 +6843,32 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview} from "../stat
   assert.deepEqual(filterRecentPrices([{...manual,balju_order:"BM-716"}],"전용팬"),[]);
   console.log("PASS recent prices match memo, applied alias and order details on the same entry");
   assert.deepEqual(recentPrices(entries.values(),scope),[sale,older]);
+  const original={...sale,id:"line",tax:1050,reference:"A",balju_order:"SO-1",balju_line:"UID-1",movement_id:"M"};
+  const product={id:"item",code:"PAN",unit:"개",name:"팬"};
+  const db={actor:7,permissions:["erp_view","erp_finance_view","erp_finance_write"],
+    finance:{products:[product],entries:[original]}};
+  const fresh=(changes={})=>({...db,finance:{...db.finance,...changes}});
+  const check=(data,latest=false)=>priceSourceError(db,data,original,scope,latest);
+  assert.equal(check(db,true),"");
+  assert.match(check({...db,actor:8}),/사용자/);
+  assert.match(check({...db,permissions:["erp_finance_view"]}),/권한/);
+  assert.match(check(fresh({entries:[]})),/취소/);
+  for(const change of [{state:"draft"},{reversal_id:"void"},{factor:-1}])
+    assert.match(check(fresh({entries:[{...original,...change}]})),/취소/);
+  for(const change of [{kind:"purchase"},{sku_id:"p"},{party_id:"S02"},{trade_date:"2026-12-22"},
+      {quantity:6},{price:1200},{tax:0},{balju_order:"SO-2"},{balju_line:"UID-2"},{movement_id:"X"}])
+    assert.match(check(fresh({entries:[{...original,...change}]})),/원전표 내용/);
+  for(const change of [{unit:"박스"},{name:"다른 팬"},{code:"P2"}])
+    assert.match(check(fresh({products:[{...product,...change}]})),/품목 정보/);
+  assert.match(check({...db,itemProfiles:[{code:"PAN",tax_free:true}]}),/과세/);
+  console.log("PASS recent price reuse verifies the posted source, order line, item unit, tax and access");
+  const newRow={...sale,id:"new",price_order:5};
+  const withNew=(change={})=>fresh({entries:[original,{...newRow,...change}]});
+  assert.equal(check(withNew()),"");
+  assert.match(check(withNew(),true),/최근/);
+  for(const change of [{trade_date:"2026-12-24"},{party_id:"S02"},{kind:"purchase"},{sku_id:"p"},{reversal_id:"rev"}])
+    assert.equal(check(withNew(change),true),"");
+  console.log("PASS latest button rechecks the newest eligible line while explicit historical prices remain selectable");
   assert.deepEqual(recentPrices(entries.values(),scope,true),[entries[4],sale,older]);
   assert.deepEqual(recentPrices(entries,{...scope,party_id:null},true),[]);
   assert.deepEqual(recentPrices(entries,{...scope,kind:"purchase"}),[entries.at(-1)]);

@@ -87,6 +87,39 @@ export function recentPrices(entries,r,allBooks=false){
   return Array.from(entries).filter(e=>samePriceScope(e,r,allBooks)).sort((a,b)=>b.price_order-a.price_order);
 }
 
+function latestPrice(entries,scope){
+  let best;
+  for(const e of entries){
+    if(samePriceScope(e,scope)&&(!best||e.price_order>best.price_order))best=e;
+  }
+  return best;
+}
+
+function productChanged(db,fresh,id){
+  const item=db.finance.products.find(p=>p.id===id);
+  const current=fresh.finance.products?.find(p=>p.id===id);
+  return !item||!current||["code","name","unit"].some(key=>item[key]!==current[key]);
+}
+
+// A linked sale can supply a historical price, never a copied order identity.
+// An explicitly selected older line may still be used after a newer posting.
+export function priceSourceError(db,fresh,source,scope,latest=false){
+  if(!fresh||fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p)))
+    return "사용자 또는 권한이 변경되었습니다. 다시 로그인해 주세요.";
+  const row=fresh.finance?.entries?.find(e=>e.id===source.id);
+  if(!row||row.state!=="posted"||row.reversal_id||row.factor===-1)
+    return "원전표가 취소되었거나 확정 내역에서 제외되었습니다. 장부를 다시 조회하세요.";
+  if(!trades.includes(scope.kind)||!scope.sku_id||!scope.party_id||!samePriceScope(row,scope)||
+     ["kind","party_id","party_code","sku_id","trade_date","reference","quantity","price","tax",
+      "balju_order","balju_line","balju_link","movement_id"].some(key=>source[key]!==row[key]))
+    return "거래처·품목·거래일 또는 원전표 내용이 달라졌습니다. 장부를 다시 조회하세요.";
+  if(productChanged(db,fresh,row.sku_id)||taxFreeProductIds(db).has(row.sku_id)!==taxFreeProductIds(fresh).has(row.sku_id))
+    return "품목 정보가 변경되었습니다. 단위와 과세 구분을 다시 확인하세요.";
+  if(latest&&latestPrice(fresh.finance.entries,scope)?.id!==source.id)
+    return "더 최근에 확정된 거래가 있습니다. 이전 단가를 다시 조회하세요.";
+  return "";
+}
+
 export function recentPriceCount(value){
   return /^[1-9]\d*$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):10;
 }
@@ -172,7 +205,7 @@ export function priceReturnNote(source,used){
     used.pending&&side+" 초안 "+money(used.pending)].filter(Boolean).join(" · ");
 }
 
-function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,returned){
+function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,returned,checkPrice){
   const rows=allRows.filter(r=>r.party_id===form.elements.party.value);
   const previous=document.getElementById("recentPrice");
   if(!allRows.length||previous?.open)return;
@@ -263,8 +296,8 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
     use.textContent=priceOnly()?"단가만":"적용";
     use.setAttribute("aria-label",voucher+(priceOnly()?" 단가만 적용":" 수량과 단가 적용"));
     tr.insertCell().append(use);
-    const apply=()=>{
-      if(!modal.open||book.value==="all")return;
+    const apply=async()=>{
+      if(!modal.open||book.value==="all"||!await checkPrice(use,source,false,status))return;
       const f=form.elements;
       if(f.qty.readOnly||f.price.readOnly||!samePriceScope(source,{
           kind:f.kind.value,party_id:f.party.value,sku_id:f.sku.value,trade_date:f.date.value
@@ -2942,12 +2975,8 @@ export function copySourceError(fresh,db,original,cash,byId=null){
   if(["kind","party_id","book_id","sku_id","cost_type","quantity","price","tax","memo","reference",
       "trade_date","manual_group","voucher_ref","voucher_line","voucher_count","party_code","party"]
     .some(key=>row[key]!==original[key]))return "원전표 내용이 변경되었습니다. 장부를 다시 조회하세요.";
-  if(row.sku_id){
-    const item=db.finance.products.find(p=>p.id===row.sku_id);
-    const current=fresh.finance.products?.find(p=>p.id===row.sku_id);
-    if(!item||!current||["code","name","unit"].some(key=>item[key]!==current[key]))
-      return "품목 정보가 변경되었습니다. 장부를 다시 조회하세요.";
-  }
+  if(row.sku_id&&productChanged(db,fresh,row.sku_id))
+    return "품목 정보가 변경되었습니다. 장부를 다시 조회하세요.";
   return "";
 }
 
@@ -11540,11 +11569,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   function previousPrice(r){
     if(!r.sku_id || !trades.includes(r.kind))return;
     if(r.state==="posted")return entries.get(r.price_basis_id);
-    let best;
-    for(const e of entries.values()){
-      if(samePriceScope(e,r)&&(!best||e.price_order>best.price_order))best=e;
-    }
-    return best;
+    return latestPrice(entries.values(),r);
   }
   function hasComparablePrice(r){
     if(!r.party_id||!r.sku_id||!r.trade_date||!trades.includes(r.kind))return false;
@@ -15173,6 +15198,54 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       terms.notice.after(terms.priceHint);
       form.elements.price.addEventListener("input",()=>{terms.priceBasis=null;});
     }
+    // Only apply to the same form and line. Input, filtering and sorting
+    // replace these buttons, so late replies cannot overwrite a new edit.
+    let clearPriceCheck;
+    async function checkPrice(button,row,latest=false,status=null){
+      if(writing||!dialog.open||!button.isConnected||button.hasAttribute("data-price-checking"))return false;
+      const owner=button.closest("dialog"),f=form.elements;
+      const scope={party_id:f.party.value,sku_id:f.sku.value,kind:f.kind.value,trade_date:priceCutoff(f.date)};
+      clearPriceCheck?.();
+      const current=()=>clearPriceCheck===clear&&button.isConnected&&owner.open&&dialog.open&&!writing&&
+        (owner!==dialog||!document.querySelector("dialog[open]:not(#moneyDialog)"));
+      const container=status||button.parentElement;
+      container.querySelector("[data-price-check]")?.remove();
+      const message=document.createElement("small");
+      message.dataset.priceCheck="";
+      message.style.display="block";
+      if(status)status.append(message);
+      else{
+        message.setAttribute("role","status");
+        button.after(message);
+      }
+      const clear=clearPriceCheck=(keepMessage=false)=>{
+        delete button.dataset.priceChecking;
+        button.removeAttribute("aria-busy");
+        if(!keepMessage)message.remove();
+        clearPriceCheck=null;
+      };
+      button.dataset.priceChecking="";
+      button.setAttribute("aria-busy","true");
+      message.textContent="원전표 확인 중…";
+      let error;
+      try{
+        const fresh=await api();
+        if(current())error=priceSourceError(db,fresh,row,scope,latest);
+      }catch{
+        error="원전표를 확인하지 못했습니다. 다시 시도하세요.";
+      }
+      if(clearPriceCheck!==clear)return false;
+      const valid=current();
+      clear(valid&&error);
+      if(!valid)return false;
+      if(error){
+        message.style.color="var(--alert)";
+        message.textContent=error;
+        message.scrollIntoView({block:"nearest"});
+        return false;
+      }
+      return true;
+    }
     function rememberTerms(withQuantity,privateId=null,recentId=null){
       // Matching amounts alone do not mean the user chose the party's quote.
       if(privateId)payload.privateBasis=privateId;
@@ -15823,7 +15896,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(basis){
           const use=document.createElement("button");
           use.type="button";use.textContent="이전 단가 적용";
-          use.onclick=()=>{
+          use.onclick=async()=>{
+            if(!await checkPrice(use,basis,true))return;
             const f=form.elements;
             const reviewTax=f.costType&&f.price.value!==String(basis.price);
             if(reviewTax)f.tax.value="";
@@ -15844,7 +15918,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           recent.setAttribute("aria-keyshortcuts","Shift+F8");
           recent.title="품목·수량·단가·세액 칸에서 Shift+F8로 조회";
           recent.onclick=()=>chooseRecentPrice(recentPrices(entries.values(),scope,true),products.get(scope.sku_id),
-            form,db.actor,rememberTerms,Boolean(hint),returned);
+            form,db.actor,rememberTerms,Boolean(hint),returned,checkPrice);
           info.append(recent);
         }
       }
@@ -16015,8 +16089,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             const vat=document.createElement("button");
             vat.type="button";
             vat.textContent=chosen.reference+" 세액 "+money(chosen.tax)+"원 적용";
-            vat.onclick=()=>{
-              if(!vat.isConnected||!canApply())return;
+            vat.onclick=async()=>{
+              if(!canApply()||!await checkPrice(vat,chosen)||!canApply())return;
               f.tax.value=chosen.tax;
               if(terms.taxHint)terms.taxBasis={scope:taxScope(f),qty:f.qty.value,price:f.price.value,
                 tax:f.tax.value,method:"최근 거래 세액",sourceDay:chosen.trade_date};
@@ -16487,7 +16561,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const settlementBlocks=new WeakMap(),returnRechecks=new WeakMap();
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(writing||$("moneySubmit").disabled||$("moneyReload"))return;
+    if(writing||$("moneySubmit").disabled||$("moneyReload")||form.querySelector("[data-price-checking]"))return;
     if(payload.op==="cash_book"){
       const field=form.elements.name,alias=field.value.trim();
       if(!alias||books.some(book=>book.name===alias)){
