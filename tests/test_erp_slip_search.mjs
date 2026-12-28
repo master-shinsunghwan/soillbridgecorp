@@ -3551,6 +3551,19 @@ import {originalNotes} from "../static/erp/ledger.js";
   assert.doesNotMatch(markup,/별도 적요|<input|<textarea|<검수>/);
   assert.doesNotMatch(originalNotes({slip_note:"전표만"}),/품목 비고/);
   console.log("PASS original internal notes are escaped read-only text outside form submission");
+  const source={voucher_ref:"V1",manual_group:"group",sku_id:"s1",voucher_line:"2",
+    slip_priority:"very_important",no_proof:true};
+  const flagged=originalNotes(source);
+  assert.match(flagged,/data-internal-note/);
+  assert.match(flagged,/원전표 참고사항 · 2행 · 내부용/);
+  assert.match(flagged,/원전표 표시.*매우중요.*증빙없음/);
+  assert.doesNotMatch(flagged,/<input|<select|<textarea/);
+  for(const changed of [{movement_id:"m"},{balju_line:"uid"},{balju_link:"link"},{balju_order:"order"},
+      {voucher_line:"0"},{voucher_line:"<b>"},{manual_group:null},{sku_id:null}]){
+    assert.doesNotMatch(originalNotes({...source,...changed}),/\d행|<b>/);
+  }
+  assert.equal(originalNotes({no_proof:false,slip_priority:"normal"}),"");
+  console.log("PASS source notes show saved flags without exposing linked records as manual voucher lines");
 }
 import {historyPrintScope,slipPrintConditions} from "../static/erp/desktop.js";
 {
@@ -3636,6 +3649,17 @@ import {originalOptions,returnLookup,settlementLookup} from "../static/erp/ledge
   assert.ok(!returnLookup("물류행:L-10")({...row,movementLine:undefined}));
   const due={...row,amounts:{가능:1200}};
   assert.ok(settlementLookup("주문행:B 가능:1,200원 물류행:L-10")(due));
+  for(const lookup of [returnLookup,settlementLookup]){
+    const source={...due,entry:{...row.entry,slip_priority:"very_important",no_proof:true,bank_ref:"BANK1",
+      target_id:"t",target:"T1"},search:["중요도:중요 증빙:미표시"]};
+    assert.ok(lookup("주문행:B 중요도：매우중요 증빙:없음")(source));
+    assert.ok(lookup("중요도:보통 증빙：미표시")(due));
+    assert.ok(lookup("중요도:중요")({...source,entry:{slip_priority:"important"}}));
+    for(const query of ["중요도:중요","증빙:미표시","중요도:","증빙:있음","중요도:매우중요 주문행:C",
+        "통장거래번호:BANK1","원전표행번호:T1","증빙:없음 증빙:미표시"])
+      assert.ok(!lookup(query)(source),query);
+  }
+  console.log("PASS return and settlement pickers match original flags on the same order line without bank fields");
   for(const q of ["물류행:L","물류행:l-10","물류행:L-10 가능:1","물류행:B"])
     assert.ok(!settlementLookup(q)(due));
   console.log("PASS return picker matches verified movement lines separately from Balju and warehouse filters");

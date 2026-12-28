@@ -1438,9 +1438,14 @@ export function originalReturnHistory(records,balances){
 }
 
 export function originalNotes(row){
-  if(!row?.slip_note&&!row?.item_note)return "";
-  return `<details class="priceNote slipNote" data-original-notes>
-    <summary>원전표 참고사항 · 내부용</summary>
+  if(!row)return "";
+  const marks=internalMarks(row);
+  if(!row.slip_note&&!row.item_note&&!marks)return "";
+  const line=row.voucher_ref&&row.manual_group&&row.sku_id&&validVoucherLine(row.voucher_line)&&returnStockSource(row)!=="연동"
+    ?" · "+row.voucher_line+"행":"";
+  return `<details class="priceNote slipNote" data-original-notes data-internal-note>
+    <summary>원전표 참고사항${line} · 내부용</summary>
+    ${marks?`<div>원전표 표시　${marks}</div>`:""}
     ${row.slip_note?`<div>전표 참고사항　<strong>${esc(row.slip_note)}</strong></div>`:""}
     ${row.item_note?`<div>품목 비고　<strong>${esc(row.item_note)}</strong></div>`:""}
   </details>`;
@@ -1596,7 +1601,8 @@ function sourceLineLookup(query,pattern,values){
     if(!value||code&&code!==value)return ()=>false;
     code=value;
   }
-  const match=originalLookup(terms.join(" "),pattern,values);
+  // Pickers can filter the source's internal marks, but not journal-only bank or target fields.
+  const match=originalLookup(terms.join(" "),pattern,values,false,true);
   return row=>(!code||row.skuCode===code)&&movement.match(row.movementLine)&&match(row);
 }
 
@@ -11720,6 +11726,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       '공백을 포함한 번호는 전표번호:"QA 123" 또는 전표행번호:"QA 123-02"처럼 입력하세요. '+
       (["sale_return","receipt"].includes(request.kind)?"출고 물류행은 물류행:SB-TEST-001로 찾을 수 있습니다. ":"")+
       (request.op==="pickOriginal"&&canMove()?"원전표 구분은 재고처리:장부만, 재고처리:창고, 재고처리:연동으로 검색하세요. ":"")+
+      '원전표 표시로 찾기　중요도:보통, 중요도:중요, 중요도:매우중요, 증빙:없음, 증빙:미표시 (증빙없음 체크 기준). '+
       '전표 참고사항·품목 비고·원전표에 적용한 전용 별칭·'+
       (currentSpecs.size?"현재 품목대장 규격·":"")+
       (request.op==="pickSettlement"?"원전표 합계·확정 차감·초안 제외액·미결·배정 가능 금액":"원전표 행별 금액(원단가:1000 원공급가:6000 원세액:600 원합계:6600)·잔여 합계")+'·예정일과 예정액도 검색할 수 있습니다.'+
@@ -12958,7 +12965,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(selection)html+='<button type="button" id="reselectOriginal">원전표 다시 선택</button>'+
           (op==="credit"?'<small data-return-no-source role="status" hidden>현재 선택할 수 있는 원전표가 없습니다. 입력 내용은 유지됩니다. 반품 잔여를 다시 조회하세요.</small>':"");
         if(currentSpecs.has(r.sku_id))html+=`<p class="priceNote" data-current-spec>${esc(currentSpecs.get(r.sku_id))}</p>`;
-        html+=originalNotes(r);
+        html+='<template data-source-note-slot></template>'+originalNotes(r);
         if(op==="credit"){
           if(products.has(r.sku_id))html+='<button type="button" id="voucherItemHistory" aria-haspopup="dialog" aria-keyshortcuts="F8" title="수량·세액 칸에서 F8로 조회">품목 거래내역 (F8)</button>';
           const pending=returnDraftHint(r,entries.values(),pendingByTarget.get(r.id));
@@ -13179,9 +13186,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(r?.manual_stock_id&&["post","reverse"].includes(op))
       bindManualStockReview($("moneyFields"),[r],op);
     let refreshReturnSource,recheckOnOpen,returnHistoryData=db,recoveryChanged=false;
+    // Remove the source text during a recheck. Restore only the verified row, never a cached note.
+    const noteSlot=form.querySelector("[data-source-note-slot]");
+    function refreshSourceNotes(row,expanded=false){
+      if(!noteSlot?.isConnected)return;
+      form.querySelector("[data-original-notes]")?.remove();
+      if(!row)return;
+      noteSlot.insertAdjacentHTML("afterend",originalNotes(row));
+      if(expanded)form.querySelector("[data-original-notes]")?.setAttribute("open","");
+    }
     let settlementBlock="";
     function blockSettlement(message){
       settlementBlock=message;
+      if(message)refreshSourceNotes();
       $("moneySubmit").disabled=!!message;
       for(const line of form.querySelectorAll("[data-settlement-basis],[data-settlement-drafts],[data-settlement-available]"))
         line.hidden=!!message;
@@ -13216,6 +13233,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         reselect.disabled=true;
         reselect.textContent="미결 잔액 확인 중";
         $("moneyError").textContent="";
+        const notesOpen=form.querySelector("[data-original-notes]")?.open;
         blockSettlement("미결 잔액 확인 중");
         let reason="미결 잔액을 확인하지 못했습니다.";
         try{
@@ -13250,8 +13268,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }finally{
           reselect.disabled=false;
           reselect.textContent="원전표 다시 선택";
-          if(dialog.open&&reselect.isConnected)
+          if(dialog.open&&reselect.isConnected){
             blockSettlement(reason?reason+" 입력 내용은 유지됩니다. 저장하려면 원전표를 다시 선택하세요.":"");
+            if(!reason)refreshSourceNotes(latest.finance.entries.find(entry=>entry.id===r.id),notesOpen);
+          }
           restoreFocus();
         }
       }
@@ -13529,6 +13549,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           $("moneySubmit").disabled=true;
           const balanceField=form.querySelector("[data-original-balance]");
           const originalAmounts=form.querySelector("[data-return-original]");
+          const notesOpen=form.querySelector("[data-original-notes]")?.open;
+          refreshSourceNotes();
           originalAmounts.hidden=true;
           split.hidden=true;
           split.replaceChildren();
@@ -13621,6 +13643,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               "원전표 잔여 "+money(available)+" · 잔여 세액 "+money(r.tax)+"원";
             showTaxChange();
             showSplit(fresh,allocations);
+            refreshSourceNotes(r,notesOpen);
             originalAmounts.hidden=false;
           }catch(error){
             if(!dialog.open||!reload.isConnected)return;

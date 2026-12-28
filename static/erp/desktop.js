@@ -1235,16 +1235,16 @@ export function ledgerLineLookup(query,books=[],returnReference){
   return row=>checks.every(test=>test(row))&&match(row);
 }
 
-export function originalLookup(query,pattern,values,ledgerFields=false){
+export function originalLookup(query,pattern,values,ledgerFields=false,includeMarks=ledgerFields){
   const terms=[],limits=[],identities=[];
   for(const token of slipSearchTokens(query)){
-    const priority=ledgerFields&&priorityToken.exec(token);
+    const priority=includeMarks&&priorityToken.exec(token);
     if(priority){
       if(!["보통","중요","매우중요"].includes(priority[1]))return ()=>false;
       identities.push(r=>(priorityText(r)||"보통")===priority[1]);
       continue;
     }
-    const proof=ledgerFields&&proofToken.exec(token);
+    const proof=includeMarks&&proofToken.exec(token);
     if(proof){
       if(!["없음","미표시"].includes(proof[1]))return ()=>false;
       identities.push(r=>(r.no_proof===true)===(proof[1]==="없음"));
