@@ -6433,6 +6433,15 @@ function bindBusinessFormat(input){
   return validate;
 }
 
+export function partyPrivateSummary(finance,party,side){
+  if(!party||!trades.includes(side)||!Array.isArray(finance.privateBooks)||!Array.isArray(finance.privateItems))return "";
+  const matches=row=>row.party_id===party&&row.side===side;
+  const stopped=finance.privateBooks.some(row=>matches(row)&&!row.enabled);
+  const total=finance.privateItems.filter(matches).length;
+  const available=privateBatchQuotes(finance,party,side).length;
+  return "전용품목장 "+(stopped?"사용 해제":"사용 중")+" · 등록 "+total+"개 · 선택 가능 "+available+"개 (장부 조회 기준)";
+}
+
 export function partyInfo(db,api,initial,refresh,fromSlip=false){
   if(!db.finance||document.querySelector(fromSlip?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
   if(fromSlip&&(!initial||!$("moneyDialog")?.open))return;
@@ -6533,6 +6542,28 @@ export function partyInfo(db,api,initial,refresh,fromSlip=false){
       '<option value="yes">예</option><option value="no">아니요</option></select>';
     branch.title="예로 설정하면 새 수기 거래의 증빙없음이 기본 선택됩니다.";
     body.prepend(branch);
+    const party=pick.value,side=info.trade_side;
+    const summary=partyPrivateSummary(db.finance,party,side);
+    if(summary&&db.parties.some(p=>p.id===party&&p.trade_side===side)){
+      const line=document.createElement("small");
+      line.className="wide";
+      line.dataset.partyPrivate="";
+      line.textContent=summary;
+      if(!fromSlip&&!editing){
+        const open=document.createElement("button");
+        open.type="button";
+        open.dataset.openPrivateBook="";
+        open.setAttribute("aria-haspopup","dialog");
+        open.textContent="전용품목대장 열기";
+        open.onclick=()=>{
+          if(!modal.open||!open.isConnected||editing||writing||pick.value!==party)return;
+          modal.close();
+          privateItemBook(db,{scope:party,side},api,refresh);
+        };
+        line.append(" ",open);
+      }
+      branch.after(line);
+    }
     f.branchTrade.disabled=!editing;
     f.branchTrade.value=info.branch_trade==null?"":info.branch_trade?"yes":"no";
     const primary=document.createElement("label"),book=document.createElement("select");

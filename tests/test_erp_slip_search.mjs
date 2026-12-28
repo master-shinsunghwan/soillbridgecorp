@@ -1,6 +1,18 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+import {partyPrivateSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+{
+  const row={party_id:"A",side:"sale",active:true};
+  const finance={privateBooks:[{party_id:"A",side:"purchase",enabled:false}],
+    privateItems:[row,{...row,active:false},{...row,suspended:true},{...row,side:"purchase"},{...row,party_id:"B"}]};
+  assert.match(partyPrivateSummary(finance,"A","sale"),/사용 중 · 등록 3개 · 선택 가능 1개/);
+  assert.match(partyPrivateSummary(finance,"A","purchase"),/사용 해제 · 등록 1개 · 선택 가능 0개/);
+  assert.match(partyPrivateSummary(finance,"B","sale"),/사용 중 · 등록 1개 · 선택 가능 1개/);
+  assert.match(partyPrivateSummary(finance,"C","sale"),/등록 0개 · 선택 가능 0개/);
+  assert.equal(partyPrivateSummary(finance,"A",""),"");
+  assert.equal(partyPrivateSummary({},"A","sale"),"");
+  console.log("PASS party profiles count selectable private items by book and trade side");
+}
 {
   for(const [from,to] of [["income","expense"],["expense","income"],["sale","purchase"],["purchase","sale"]]){
     const {basis,warning}=referenceDirection(null,from,"  NEW-3  ",true);
