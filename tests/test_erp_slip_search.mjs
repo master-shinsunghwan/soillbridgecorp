@@ -2923,6 +2923,11 @@ import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookB
   assert.equal(slipBookBalance(finance,entries,"unknown",true),"");
   assert.equal(slipBookBalance(finance,entries,"",false),"");
   assert.equal(slipBookBalance(finance,new Map(),"sale",false),"");
+  const latest={entries:[{id:"receipt",party_id:"sale"}],activity:[{id:"receipt",ar_balance:8820,ap_balance:0}]};
+  assert.equal(slipBookBalance(latest,null,"sale",false),"미수 8,820원 · 미지급 0원");
+  assert.equal(slipBookBalance({...latest,activity:null},null,"sale",false),"");
+  assert.equal(slipBookBalance({...latest,entries:[]},null,"sale",false),"");
+  console.log("PASS return balance refresh uses the new payment activity and matching snapshot");
   finance.activity[1].ar_balance=null;
   assert.equal(slipBookBalance(finance,entries,"sale",false),"");
   console.log("PASS draft balance hint follows selected book and latest posted balances without netting or rounding");
@@ -4065,7 +4070,7 @@ import {currentSlipSpecs} from "../static/erp/ledger.js";
   assert.ok(!JSON.stringify(slipProductChoices(products,currentProductSpecs({...db,permissions:[]}))).includes("2개입"));
   console.log("PASS original slip search uses current authorized specifications by SKU, never name");
 }
-import {settlementBasis,settlementBreakdown,settlementDraftLines,originalAmountTerms,returnDraftHint} from "../static/erp/ledger.js";
+import {settlementBasis,settlementBreakdown,settlementDraftLines,originalMoneyHTML,originalAmountTerms,returnDraftHint} from "../static/erp/ledger.js";
 import {missingTradeParty} from "../static/erp/ledger.js";
 {
   const purchase={code:"P-001",trade_side:"purchase"};
@@ -4684,6 +4689,17 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.deepEqual(read(3300n),["2026-12-26 · 수금 · RC1 · 본사 · 미결 차감 1,100원","반입 (매출 반품) · RET1 · 미결 차감 2,200원"]);
   assert.deepEqual(read(3400n),[]);
   console.log("PASS settlement draft detail reconciles only the target party and net allocation");
+  const plain="반입 확정 2 · 공급가액 1,000원 · 잔여 세액 0원 · 잔여 합계 1,000원";
+  const display=originalMoneyHTML(plain);
+  assert.equal(display.replace(/<[^>]+>/g,""),plain);
+  assert.equal(display.match(/data-amount=/g).length,3);
+  assert.match(display,/data-amount="zero">0원/);
+  assert.match(display,/<strong data-original-total>잔여 합계 <span data-amount="positive">1,000원/);
+  assert.match(originalMoneyHTML("차이 -2,000원"),/data-amount="negative">-2,000원/);
+  const html=settlementDraftLines({...basis,party_id:"s",draft:3300n},details,[{id:"b",name:"<b>999원</b>"}],true);
+  assert.ok(html.some(line=>line.includes("&lt;b&gt;999원&lt;/b&gt;")));
+  assert.ok(html.every(line=>line.match(/data-amount=/g)?.length===1));
+  console.log("PASS original voucher amounts preserve quantities and keep draft book names as text");
   assert.equal(returnDraftHint(basis,children,4400n),"수금 2,200원 / 반입 (매출 반품) 2,200원 · 기존 초안 제외 후 수금 가능 4,400원");
   assert.equal(returnDraftHint(basis,children,0n),"");
   assert.match(returnDraftHint(basis,children,9000n),/초안이 미결액을 200원 초과/);
