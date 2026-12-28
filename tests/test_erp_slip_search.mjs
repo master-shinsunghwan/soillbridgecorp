@@ -4536,7 +4536,16 @@ import {returnStockSource} from "../static/erp/ledger.js";
   for(const link of ["movement_id","balju_line","balju_order","balju_link"])
     assert.equal(returnStockSource({[link]:"x"}),"연동");
 }
-import {manualWarehouseHint,returnWarehouseHint,returnStockDecision,returnSplitRows} from "../static/erp/ledger.js";
+import {manualWarehouseHint,manualWarehouseReset,returnWarehouseHint,returnStockDecision,returnSplitRows} from "../static/erp/ledger.js";
+{
+  assert.equal(manualWarehouseReset("w","a","a","p1","p1"),"");
+  assert.equal(manualWarehouseReset("w","a","a","p1","p2"),"party");
+  assert.equal(manualWarehouseReset("w","a","a","p1",""),"party");
+  assert.equal(manualWarehouseReset("w","a","b","p1","p2"),"sku");
+  assert.equal(manualWarehouseReset("","a","a","p1","p2"),"");
+  assert.equal(manualWarehouseReset("w","a","","p1","p2"),"");
+  console.log("PASS manual warehouse choice belongs to its item and counterparty");
+}
 {
   const first={id:"a",manual_group:"group",voucher_ref:"V",voucher_line:1,kind:"sale",party_id:"p",
     trade_date:"2026-12-01",state:"posted",sku_id:"s",quantity:3,manual_stock_id:"w"};

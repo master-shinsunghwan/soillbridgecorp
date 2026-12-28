@@ -8252,6 +8252,12 @@ export function returnStockDecision(original,row,op,stocks){
   return "";
 }
 
+export function manualWarehouseReset(stock,previousSku,sku,previousParty,party){
+  if(!stock||!sku)return "";
+  if(previousSku!==sku)return "sku";
+  return previousParty&&previousParty!==party?"party":"";
+}
+
 export function manualWarehouseHint(stocks,selected,shortage){
   if(stocks.length<2||selected&&!shortage)return "";
   const others=stocks.filter(s=>s.id!==selected);
@@ -9118,8 +9124,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(f.manualStock?.value){
       line.manualStock=f.manualStock.value;
       line.warehouse=f.manualStock.selectedOptions[0].text;
-    }else if(line.sku&&f.manualStock?.dataset.resetWarehouse===line.sku){
-      line.warehouseReset=true;
+    }else if(line.sku&&f.manualStock?.dataset.resetWarehouse){
+      line.warehouseReset=f.manualStock.dataset.resetWarehouse;
       line.warehouse="창고 선택 해제 · 장부만";
     }
     if(payload.privateBasis)line.privateBasis=payload.privateBasis;
@@ -9168,7 +9174,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       f.manualStock.value="";
       delete f.manualStock.dataset.resetWarehouse;
       form.oninput();
-      if(row.warehouseReset&&row.sku&&!stock)f.manualStock.dataset.resetWarehouse=row.sku;
+      if(row.warehouseReset&&row.sku&&!stock)f.manualStock.dataset.resetWarehouse=row.warehouseReset;
       f.manualStock.value=stock;
     }
     form.oninput();
@@ -9289,7 +9295,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
           item.stockWarning=manualStockWarning(row,f.kind.value,stockById);
         }else{
           item.stockLabel="장부만 · 재고 미반영";
-          if(row.warehouseReset)item.stockWarning="품목 변경으로 창고 선택 해제";
+          if(row.warehouseReset)item.stockWarning=(row.warehouseReset==="party"?"거래처":"품목")+" 변경으로 창고 선택 해제";
         }
       }
       item.warning=[match?"발주모아·물류 연결 거래와 일치":match===null?"연결 내역 재조회 필요":"",
@@ -13715,6 +13721,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(partyDetails)partyDetails.hidden=!slipParty();
       const selectedId=needsBook?form.elements.book.value:slipParty();
+      const previousParty=balanceId;
       if(!needsBook&&balanceId!==selectedId){
         balanceId=selectedId;
         showSlipBalance(balanceHint,selectedId,needsBook);
@@ -13756,7 +13763,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           }
         }
         // A kind change can disable the active field before the new party is picked.
-        if(missing&&dialog.open&&!f.party.disabled&&[f.sku,f.qty,f.price,f.tax].includes(document.activeElement)){
+        if(missing&&dialog.open&&!f.party.disabled&&[f.sku,f.qty,f.price,f.tax,f.manualStock].includes(document.activeElement)){
           f.party.focus();
         }
         f.sku.disabled=charge||missing;
@@ -13857,16 +13864,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           (connected?"반품 재고는 구성품별로 별도 처리하세요.":"재고는 구성품별로 별도 처리하세요."):"";
         const key=f.manualStock;
         delete key.dataset.chargeReset;
+        // A warehouse was explicitly chosen for one counterparty, even if
+        // quantity and price were both typed and no lookup terms remain.
+        const reason=!connected&&manualWarehouseReset(previousStock,key.dataset.sku,sku,previousParty,selectedId);
+        if(reason){
+          key.dataset.resetWarehouse=reason;
+          key.value="";
+        }else if(key.dataset.sku!==sku)delete key.dataset.resetWarehouse;
         if(key.dataset.sku!==sku){
-          if(!connected&&previousStock&&sku)key.dataset.resetWarehouse=sku;
-          else delete key.dataset.resetWarehouse;
           const selected=connected?key.value:"";
           key.dataset.sku=sku;
           key.innerHTML='<option value="">장부만 · 재고 미반영</option>'+opts(stocks.map(s=>[s.id,
             s.warehouse+" · 판매가능 "+money(s.available)+s.unit]));
           if(selected)key.value=selected;
-          key.disabled=!stocks.length;
         }
+        key.disabled=!stocks.length||(!connected&&!selectedId);
         const hint=$("stockHint"),stock=key.value&&stocks.find(s=>s.id===key.value);
         showKitRequirements(kitRequirements,stockData,key.value?[]:kits,f.qty.value,f.kind.value);
         const preview=stock&&!f.qty.validity.rangeOverflow&&manualStockPreview(stock,f.kind.value,f.qty.value);
@@ -13887,8 +13899,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(useOriginStock)useOriginStock.hidden=key.disabled||key.value===r.manual_stock_id||!originalStock;
         if(key.value)delete key.dataset.resetWarehouse;
         if(!connected)key.title=key.value?"Enter로 다음 칸 이동 · Space로 창고 목록 열기":"Space로 창고 목록 열기";
-        const reset=sku&&key.dataset.resetWarehouse===sku?
-          "품목이 바뀌어 이전 창고 선택을 해제했습니다. "+(code||"현재")+" 품목은 장부에만 반영합니다.\n":"";
+        const reset=sku&&key.dataset.resetWarehouse?
+          (key.dataset.resetWarehouse==="party"?"거래처가":"품목이")+" 바뀌어 이전 창고 선택을 해제했습니다. "+(code||"현재")+" 품목은 장부에만 반영합니다.\n":"";
         const message=reset+(origin?origin+"\n":"")+text+ceiling+(kitHint&&key.value?"\n"+kitHint:"")+comparison;
         if(hint.textContent!==message)hint.textContent=message;
       }
