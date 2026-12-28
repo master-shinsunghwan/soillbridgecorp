@@ -1251,6 +1251,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #priceCalculator .calcKeys [data-key=clear]{padding-inline:2px;font-size:13px}
 #priceCalculator .calcKeys [data-key=equals]{background:var(--green);color:white}
 #priceCalculator small{display:block;color:var(--muted);line-height:1.5}
+#priceCalculator :is([data-adjust-note],[data-calculator-balance]):has([data-amount]){text-align:right;overflow-wrap:anywhere}
+#priceCalculator :is(p,[data-calculator-balance]) [data-amount]:last-of-type{font-weight:750}
 #moneyFields .memoEntry input:read-only{background:var(--selected);color:var(--green)}
 #moneyFields [data-memo-number]:not([hidden]){display:block;width:100%;margin:-5px 0 10px;padding:7px 10px;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.55;background:var(--selected);color:var(--green)}
 #moneyFields [data-memo-number][hidden]{display:none}

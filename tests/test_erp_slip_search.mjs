@@ -87,6 +87,20 @@ import {calculatorBookPreview,cashBookPreview,cashReportHint} from "../static/er
   console.log("PASS calculator previews a valid direct cash amount against its selected book only");
 }
 {
+  const book={name:"<b>9,876원 & 현금</b>",balance:"1500"};
+  const preview=(kind,value)=>calculatorBookPreview(book,kind,value,true);
+  const income=preview("income",1200);
+  assert.ok(income.startsWith("&lt;b&gt;9,876원 &amp; 현금&lt;/b&gt; · "));
+  assert.match(income,/<span data-trade-tone="income">입금<\/span>/);
+  assert.equal(income.match(/data-amount=/g).length,2);
+  assert.match(income,/<span data-amount="positive">2,700원<\/span>/);
+  assert.match(preview("expense",1500),/<span data-amount="zero">0원<\/span>/);
+  assert.match(preview("expense",2500),/<span data-amount="negative">-1,000원<\/span>/);
+  assert.equal(preview("sale",2500),"");
+  assert.equal(preview("income","2+2"),"");
+  console.log("PASS calculator separates the book name and direction from signed won amounts");
+}
+{
   const books=[{id:"1",name:"예금",feed:true}];
   assert.equal(cashReportHint(books,"1"),"");
   books.push({id:"2",name:"현금",profile:{report_class:"deposit"}});

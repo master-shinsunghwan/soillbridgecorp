@@ -4949,10 +4949,13 @@ export function discountedLinePrice(expression,qty,discount){
   return {result:Number(supply/count),base:amount.result,supply:Number(supply)};
 }
 
-export function calculatorBookPreview(book,kind,value){
+export function calculatorBookPreview(book,kind,value,html=false){
   if(!book?.name||!["income","expense"].includes(kind))return "";
   const text=cashBookPreview(book,kind,value);
-  return text?`${book.name} · ${kind==="income"?"입금":"출금"} · ${text}`:"";
+  if(!text)return "";
+  const label=kind==="income"?"입금":"출금";
+  if(html)return esc(book.name)+" · "+tradeLabel(kind,label)+" · "+highlightWon(esc(text));
+  return `${book.name} · ${label} · ${text}`;
 }
 
 function openPriceCalculator(form,manualSale,cashBook){
@@ -5013,20 +5016,22 @@ function openPriceCalculator(form,manualSale,cashBook){
     }
     const {result,error,base,supply}=calculate();
     apply.disabled=!result;
-    output.textContent=!input.value?"계산할 금액을 입력하세요.":error||(base?money(base)+"원 → ":"")+money(result)+"원";
+    if(!input.value||error)output.textContent=input.value?error:"계산할 금액을 입력하세요.";
+    else output.innerHTML=(base?amountHTML(base,true)+" → ":"")+amountHTML(result,true);
     output.classList.toggle("calcError",!!input.value&&!!error);
     if(balance){
-      balance.textContent=calculatorBookPreview(cashBook,f.kind.value,result);
+      balance.innerHTML=calculatorBookPreview(cashBook,f.kind.value,result,true);
       balance.hidden=!balance.textContent;
     }
     if(fixed()){
       const unit=calculatorAmount(input.value).result;
       const limits=lineDiscountLimits(unit,quantity);
       const guide=editor.querySelector("[data-adjust-note]");
-      guide.textContent=limits?
-        `수량 ${quantity} · 할인액 ${money(limits.step)}원 단위 · ${money(limits.min)}~${money(limits.max)}원. 할인 후 단가만 저장되며 세액은 유지됩니다.`:
+      guide.innerHTML=limits?
+        `수량 ${esc(quantity)} · 할인액 ${amountHTML(limits.step,true)} 단위 · ${amountHTML(limits.min)}~${amountHTML(limits.max,true)}. 할인 후 단가만 저장되며 세액은 유지됩니다.`:
         "수량과 계산식의 단가로 적용 가능한 정액 할인이 없습니다.";
-      if(supply)output.textContent+=` · 공급가액 ${money(limits.before)}원 − 할인 ${money(BigInt(percent.value))}원 = ${money(supply)}원`;
+      if(supply)output.insertAdjacentHTML("beforeend",
+        ` · 공급가액 ${amountHTML(limits.before,true)} − 할인 ${amountHTML(percent.value,true)} = ${amountHTML(supply,true)}`);
     }
   }
   input.oninput=display;
@@ -5056,7 +5061,7 @@ function openPriceCalculator(form,manualSale,cashBook){
       if(preview===input.value)return editor.requestSubmit(apply);
       display();
       preview=input.value;
-      output.textContent+=" · 한 번 더 누르면 적용";
+      output.append(" · 한 번 더 누르면 적용");
       return;
     }
     const {result}=calculatorAmount(input.value);
@@ -5067,7 +5072,7 @@ function openPriceCalculator(form,manualSale,cashBook){
     input.setSelectionRange(input.value.length,input.value.length);
     display();
     preview=input.value;
-    output.textContent+=" · Enter 또는 = 한 번 더 누르면 적용";
+    output.append(" · Enter 또는 = 한 번 더 누르면 적용");
   }
   function append(key){
     if(key==="equals")return equals();
