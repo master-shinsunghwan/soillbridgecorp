@@ -5773,18 +5773,23 @@ export function slipMemos(db,api,view,scope="",focused=null){
   reload();
 }
 
-// The library is explicitly maintained by finance staff. Selecting a phrase changes only the visible memo.
-function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locked=false,currentMemo=""){
+// Linked settlements reuse finance-maintained cash descriptions as text, never as a new transaction.
+export function settlementDescriptionKind(kind){
+  return kind==="receipt"?"income":kind==="payment"?"expense":null;
+}
+
+function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locked=false,currentMemo="",referenceFor=""){
   const old=$("descriptionBook");
   if(old?.open||document.querySelector(choose?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
   old?.remove();
-  const modal=document.createElement("dialog"),write=!locked&&db.permissions.includes("erp_finance_write");
+  const modal=document.createElement("dialog"),write=!locked&&!referenceFor&&db.permissions.includes("erp_finance_write");
   modal.id="descriptionBook";
   modal.className="ledgerPicker";
-  const title=choose?kinds[kind]+" · 적요 찾기":"적요 관리";
+  const title=referenceFor?kinds[referenceFor]+" · 적요 찾기":choose?kinds[kind]+" · 적요 찾기":"적요 관리";
   modal.setAttribute("aria-label",title);
   modal.innerHTML=`<h2>${title}</h2>
     <div data-library>
+      ${referenceFor?`<p class="priceNote" data-settlement-reference>${kinds[kind]} 적요에서 문구만 복사합니다.</p>`:""}
       ${locked?'<p class="priceNote">고정한 적요는 바뀌지 않습니다. 항목을 선택하면 입력 화면으로 돌아갑니다.</p>':""}
       <div class="pickerFields">
         ${choose?"":'<select aria-label="거래 구분">'+opts(descriptionKinds.map(k=>[k,kinds[k]]),kind)+'</select>'}
@@ -10900,6 +10905,71 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   });
   // F12, typed searches and favorites share the balance snapshot of this field.
   const cashPickerSources=new WeakMap();
+  function bindSettlementDescription(kind){
+    const source=settlementDescriptionKind(kind),memo=form.elements.memo;
+    if(!source||!memo)return;
+    const wrapper=document.createElement("div"),button=document.createElement("button");
+    const label=memo.closest("label");
+    wrapper.className="memoEntry";
+    button.type="button";
+    button.tabIndex=-1;
+    button.dataset.settlementDescription="";
+    button.title=kinds[kind]+" 적요 찾기 (F12)";
+    button.setAttribute("aria-label",button.title);
+    button.setAttribute("aria-haspopup","dialog");
+    button.textContent="찾기";
+    label.before(wrapper);
+    wrapper.append(label,button);
+    memo.setAttribute("aria-keyshortcuts","F12");
+    const ready=()=>dialog.open&&form.contains(memo)&&!memo.disabled&&!memo.readOnly&&!writing&&!$("moneySubmit").disabled;
+    // Only a newly edited question prefix is a query. Leave imported memo text intact.
+    let previous=memo.value,searching=false;
+    memo.placeholder="?검색어 또는 F12";
+    memo.addEventListener("input",()=>{
+      searching=memo.value.startsWith("?");
+      if(!searching)previous=memo.value;
+      memo.setCustomValidity(searching?"적요를 선택하거나 검색을 취소하세요.":"");
+    });
+    const restore=()=>{
+      memo.value=previous;
+      searching=false;
+      memo.setCustomValidity("");
+    };
+    const lookup=useValue=>{
+      if(!ready()||document.querySelector("dialog[open]:not(#moneyDialog)"))return;
+      const term=descriptionSearchTerm(memo.value,useValue,false,false);
+      if(searching)restore();
+      memo.focus();
+      const value=memo.value;
+      descriptionBook(db,api,source,body=>{
+        if(!ready()||memo.value!==value)return;
+        memo.value=body;
+        memo.dispatchEvent(new Event("input",{bubbles:true}));
+        memo.focus();
+      },term,false,false,value.trim(),kind);
+    };
+    button.onclick=()=>lookup(false);
+    memo.addEventListener("keydown",e=>{
+      if(e.defaultPrevented||e.isComposing||e.keyCode===229)return;
+      // A pending recheck or invalid date must not trap Tab inside the memo.
+      const queryKey=searching&&(e.key==="Enter"||e.key==="Tab"&&ready()||e.key==="Escape"&&!e.shiftKey);
+      if(!queryKey&&!(e.key==="F12"&&plainEntryKey(e,true)))return;
+      e.preventDefault();
+      e.stopPropagation();
+      if(e.repeat)return;
+      if(e.key==="Escape")restore();
+      else lookup(true);
+    });
+    memo.addEventListener("blur",e=>{
+      if(!searching||[button,$("moneyClose"),$("moneySubmit")].includes(e.relatedTarget))return;
+      setTimeout(()=>{if(searching)lookup(true);},0);
+    });
+    memo.addEventListener("invalid",e=>{
+      if(!searching)return;
+      e.preventDefault();
+      lookup(true);
+    });
+  }
   function isSettlementEntry(){
     return payload?.op==="voucher_settlement"||
       payload?.op==="draft"&&payload.target&&form.elements.book&&!payload.quickEntry;
@@ -13026,6 +13096,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <p data-voucher-result role="status" hidden></p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true,false,true);
+    bindSettlementDescription(payload.kind);
     const updatePayment=plan?bindPaymentFields(false,r.party_id):null;
     // Schedules and the mix of posted payments and returns can change without changing totals.
     let schedules=voucherSchedules(voucher.lines,plans).texts;
@@ -14605,6 +14676,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"),manual&&op==="add");
+    if(op==="settle")bindSettlementDescription(initial);
     const reviewSide=direct&&!quickDay&&op==="add"&&choices.length>1;
     const reviewReference=direct?bindAutomaticReference(form,db.actor,continuedAuto,entries.values(),reviewSide):null;
     const digits=form.querySelector("[data-date-digits]");

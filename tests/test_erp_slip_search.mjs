@@ -1364,7 +1364,7 @@ import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxD
     assert.equal(entered(patch),null);
   console.log("PASS explicit VAT entered before the trade fields are complete");
 }
-import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
+import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,settlementDescriptionKind,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
 {
   assert.equal(descriptionSearchTerm(" ? ",true,true,false),"?");
   assert.equal(descriptionSearchTerm("? 택배 ",false,false,false),"택배");
@@ -1583,6 +1583,13 @@ assert.equal(itemDescription("   ","",true,"뚜껑"),null);
   assert.deepEqual(matchingDescriptions(rows,"purchase","",true),[active,stopped]);
   assert.deepEqual(matchingDescriptions(rows,"purchase_return",""),[]);
   assert.deepEqual(matchingDescriptions(rows,"unknown",""),[]);
+  const cash=[{kind:"income",name:"입금",body:"수령"},{kind:"expense",name:"출금",body:"송금"}];
+  const shared=[...cash,{...cash[0],retired:true},...rows];
+  assert.deepEqual(matchingDescriptions(shared,settlementDescriptionKind("receipt"),""),[cash[0]]);
+  assert.deepEqual(matchingDescriptions(shared,settlementDescriptionKind("payment"),""),[cash[1]]);
+  for(const kind of ["income","expense","sale","purchase","sale_return","purchase_return","sale_credit",null])
+    assert.equal(settlementDescriptionKind(kind),null);
+  console.log("PASS linked receipt and payment descriptions reference only the corresponding active cash texts");
   assert.equal(rows[0],stopped);
   console.log("PASS explicit description library filters by transaction kind and active state");
 }
