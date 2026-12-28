@@ -4613,6 +4613,8 @@ export function periodCashReport(db,view,scope=""){
   draw();modal.showModal();
 }
 
+const dailyTradeKinds=["sale","purchase","sale_return","purchase_return"];
+
 export function dayComparison(finance,day){
   const date=new Date(day+"T00:00:00Z");
   date.setUTCDate(date.getUTCDate()-1);
@@ -4620,7 +4622,7 @@ export function dayComparison(finance,day){
   const entries=new Map(finance.entries.map(r=>[r.id,r]));
   const books=new Map(finance.books.filter(b=>b.opening_date<=day).map(b=>[b.id,
     [b.name,b.opening_date<=prior?BigInt(b.opening):0n,BigInt(b.opening)]]));
-  const amounts=new Map(["sale","purchase","sale_return","purchase_return"].map(kind=>[kind,[kinds[kind]+"합계",0n,0n]]));
+  const amounts=new Map(dailyTradeKinds.map(kind=>[kind,[kinds[kind]+"합계",0n,0n]]));
   const ar=["미수잔액",0n,0n],ap=["미지급잔액",0n,0n],cash=["장부 합계",0n,0n];
   for(const a of finance.activity){
     const r=entries.get(a.id);
@@ -4758,6 +4760,20 @@ export function dailyReportDate({period,from,to},today){
   return singleDay&&from>="0001-01-02"&&from<=today?from:today;
 }
 
+const dailyColumns=["구분","전일","당일","증감"];
+export function dailyReportRows(rows,section){
+  return rows.map(([name,a,b],index)=>{
+    // A user-defined book name may coincide with a trade caption or a total.
+    const kind=section==="trades"?dailyTradeKinds[index]:null;
+    const total=section!=="books"||index===rows.length-1;
+    const cells=[a,b,b-a].map((value,i)=>{
+      const text=fmt(value);
+      return `<td data-label="${dailyColumns[i+1]}" data-amount="${amountTone(value)}">${total?"<strong>"+text+"</strong>":text}</td>`;
+    }).join("");
+    return `<tr><td data-label="구분">${tradeLabel(kind,name)}</td>${cells}</tr>`;
+  }).join("");
+}
+
 function dayReport(db,v){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const today=db.asOf.slice(0,10),modal=document.createElement("dialog");
@@ -4795,12 +4811,8 @@ function dayReport(db,v){
   preview.onchange=updateMessage;
   select.onclick=()=>{message.focus();message.select();hint.textContent="선택한 문구를 복사하세요. 발송되지 않습니다.";};
   const print=form.querySelector("[type=submit]"),back=form.querySelector("[data-yesterday]");
-  const group=(title,rows)=>{
-    const headers=["구분","전일","당일","증감"];
-    return `<h3>${title}</h3><div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
-      <tbody>${rows.map(([name,a,b])=>`<tr><td data-label="구분">${esc(name)}</td>${[a,b,b-a].map((amount,i)=>
-        `<td data-label="${headers[i+1]}">${fmt(amount)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-  };
+  const group=(title,section)=>`<h3>${title}</h3><div><table><thead><tr>${dailyColumns.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
+      <tbody>${dailyReportRows(current[section],section)}</tbody></table></div>`;
   function draw(){
     print.disabled=back.disabled=true;
     current=day.validity.valid?dayComparison(db.finance,day.value):null;
@@ -4809,13 +4821,13 @@ function dayReport(db,v){
     const report=current;
     body.innerHTML=`<h2>일일 거래 보고　${esc(day.value)}</h2>
       <p>전일 ${esc(report.prior)}　·　당일 ${esc(day.value)}　·　전체 확정 전표 기준　·　원</p>
-      ${group("매입매출 현황 · 세액 포함",report.trades)}
+      ${group("매입매출 현황 · 세액 포함","trades")}
       <p>반입·반출은 매출·매입과 별도 집계하고 취소 금액은 취소일에 차감합니다.</p>
-      ${group("현금 및 예금 잔액 · 입출금 장부별",report.books)}
-      ${group("장부 합계 내역 · 현재 일일 보고 구분",report.bookGroups)}
+      ${group("현금 및 예금 잔액 · 입출금 장부별","books")}
+      ${group("장부 합계 내역 · 현재 일일 보고 구분","bookGroups")}
       <p>입출금 장부의 장부 정보에서 현금·예금을 지정합니다. 미분류도 장부 합계에 포함됩니다.</p>
       <p>장부 개설일부터 기초잔액과 입출금을 합산합니다. 은행 조회 잔액과 차이가 있을 수 있습니다.</p>
-      ${group("거래처 미수금 및 미지급 잔액",report.balances)}
+      ${group("거래처 미수금 및 미지급 잔액","balances")}
       <p>해당 날짜까지의 미수금과 미지급금을 구분해 합산합니다.</p>`;
     back.disabled=report.prior<day.min;
     back.onclick=()=>{day.value=report.prior;draw();};

@@ -1,5 +1,18 @@
-import {adjacentTradeDates,journalDateCounts,tradeTone,tradeLabel,tradeAttribute,dailyReportDate} from "../static/erp/desktop.js";
+import {adjacentTradeDates,journalDateCounts,tradeTone,tradeLabel,tradeAttribute,dailyReportDate,dailyReportRows} from "../static/erp/desktop.js";
 
+{
+  const html=dailyReportRows([["매출합계",11000n,0n],["매입합계",0n,0n],["반입합계",0n,2200n]],"trades");
+  assert.match(html,/data-trade-tone="sale">매출합계/);
+  assert.match(html,/data-trade-tone="return">반입합계/);
+  assert.match(html,/data-label="증감" data-amount="negative"><strong>-11,000</);
+  assert.match(html,/data-label="당일" data-amount="zero"><strong>0</);
+  assert.match(html,/data-label="증감" data-amount="positive"><strong>2,200</);
+  const books=dailyReportRows([["매출합계",0n,1n],["<장부>",1n,2n],["장부 합계",1n,3n]],"books");
+  assert.doesNotMatch(books,/data-trade-tone|<장부>/);
+  assert.match(books,/&lt;장부&gt;/);
+  assert.equal(books.match(/<strong>/g).length,3);
+  console.log("PASS daily report separates trade labels, signed amounts and actual book totals");
+}
 {
   const today="2026-12-28",day="2026-12-23";
   for(const period of ["1","2"]){
