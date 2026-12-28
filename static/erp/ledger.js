@@ -9303,9 +9303,9 @@ export function ledgerHistorySide(row){
   if(row.kind==="purchase"||row.kind==="purchase_return")return "purchase";
 }
 
-function showVoucherHistory(db,partyId,side,product,{fromLedger=false,fromReturn=false}={}){
+function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntry}={}){
   const voucherParty=db.parties.find(p=>p.id===partyId);
-  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn,voucherParty,side},product);
+  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn:!!returnEntry,returnEntry,voucherParty,side},product);
 }
 
 export function manualPreviewPayment(kind,single,method,plan,book){
@@ -12013,7 +12013,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const original=entries.get(f.original.value);
         if(!original?.sku_id||writing||!dialog.open||productHistory.hidden)return;
         const product=db.finance.products.find(p=>p.id===original.sku_id);
-        if(product)showVoucherHistory(db,original.party_id,original.kind,product,{fromReturn:true});
+        if(product)showVoucherHistory(db,original.party_id,original.kind,product,{returnEntry:original.id});
       };
     }
     let fromLookup=false;
@@ -14216,7 +14216,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(writing||!dialog.open||itemHistory.hidden)return;
       if(op==="credit"){
         const originalProduct=returnHistoryData?.finance.products.find(p=>p.id===r.sku_id);
-        if(originalProduct)showVoucherHistory(returnHistoryData,r.party_id,r.kind,originalProduct,{fromReturn:true});
+        if(originalProduct)showVoucherHistory(returnHistoryData,r.party_id,r.kind,originalProduct,{returnEntry:r.id});
         return;
       }
       const sku=form.elements.sku;

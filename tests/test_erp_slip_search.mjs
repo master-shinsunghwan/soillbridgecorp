@@ -6644,6 +6644,35 @@ const finance={
     {id:"s",factor:1,effective_on:"2026-12-21"}]
 };
 const data=slipIndex(finance);
+import {returnHistoryScope} from "../static/erp/desktop.js";
+{
+  for(const side of ["sale","purchase"]){
+    const source={...sale,kind:side,state:"posted",party_id:"A",reference:"V-02",voucher_ref:"V",quantity:19,tax:2983};
+    const sibling={...source,id:"other",reference:"V-03",balju_order:"SO",balju_line:"3"};
+    const ret={...source,kind:side+"_return",id:"rt",reference:"RT",target_id:"s",quantity:2,tax:314};
+    const pending={...ret,id:"pending",state:"draft",quantity:9,tax:1414};
+    const entries=[source,sibling,ret,pending,{...pending,id:"discard",state:"discarded"},
+      {...ret,id:"cancel",reversal_id:"rv"},{...ret,id:"else",target_id:"other"}];
+    const scope=returnHistoryScope(entries,"s","A",side,finance.products[0]);
+    assert.equal(scope.reference,"V-02");
+    assert.match(scope.summary,/확정 2개.*초안 9개.*잔여 8개.*잔여 세액 1,255원/);
+    const query={voucherParty:{id:"A",side},returnOrigin:scope};
+    const activity=entries.filter(e=>e.state==="posted").map(e=>({id:e.id,factor:1,effective_on:"2026-12-20"}));
+    activity.push({id:"cancel",factor:-1,effective_on:"2026-12-23"});
+    const rows=slipIndex({...finance,entries,activity});
+    assert.deepEqual(findSlips(rows,query).map(r=>r.id).sort(),["cancel","cancel","rt","s"]);
+    assert.deepEqual(findSlips(rows,{...query,from:"2026-12-21"}).map(r=>r.factor),[-1]);
+    assert.equal(findSlips(rows,{...query,baljuLine:"3",includeReturns:true}).length,0);
+    assert.equal(findSlips(rows,{...query,voucherParty:{id:"B",side}}).length,0);
+    assert.equal(findSlips(rows,{...query,ref:"V-03",includeReturns:true}).length,0);
+    assert.equal(findSlips(rows,{voucherParty:query.voucherParty}).length,6);
+    for(const change of [{state:"draft"},{reversal_id:"rv"},{party_id:"B"},{sku_id:"q"},{kind:side+"_return"}])
+      assert.ok(!returnHistoryScope([{...source,...change}],"s","A",side,finance.products[0]));
+    assert.ok(!returnHistoryScope([...entries,{...ret,sku_id:"q"}],"s","A",side,finance.products[0]));
+    assert.match(returnHistoryScope([...entries,{...pending,id:"last",quantity:8,tax:1255}],"s","A",side,finance.products[0]).summary,/잔여 0개.*잔여 세액 0원/);
+  }
+  console.log("PASS return F8 scopes one source line, its posted returns and cancellations while accounting for pending drafts separately");
+}
 {
   const linked=(party,source={})=>slipIndex({...finance,entries:[
     {...sale,party_id:"A",...source},{...finance.entries[1],target_id:"s",party_id:party}

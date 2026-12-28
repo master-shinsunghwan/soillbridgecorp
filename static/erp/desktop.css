@@ -749,6 +749,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #slipSearch .slipFields input[name=limit]{min-width:0}
 #slipSearch .buttons{padding:7px 12px;display:flex;justify-content:flex-end}
 #slipSearch p{padding:8px 12px;margin:0;color:var(--green);background:var(--selected)}
+#slipSearch [data-return-scope]{display:block;margin-bottom:4px;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #slipSearch .ioScope{display:block;padding:8px 12px 0;word-break:keep-all}
 #slipSearch .ioStats :is(summary,small){word-break:keep-all}
 #slipSearch .ioStats{font-variant-numeric:tabular-nums;border-bottom:1px solid var(--control)}

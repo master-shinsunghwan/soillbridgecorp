@@ -1372,7 +1372,28 @@ export function baljuIdentityMatcher(query){
   return r=>(!order||r.balju_order===order)&&(!line||r.balju_line===line);
 }
 
+// The return dialog is tied to one original item row. Other rows can share
+// its printed voucher number, party, SKU and even the same order number.
+export function returnHistoryScope(entries,id,party,side,product){
+  if(!id||!party||!product?.id||!["sale","purchase"].includes(side))return;
+  const source=entries.find(r=>r.id===id);
+  if(!source||source.state!=="posted"||source.reversal_id||source.cost_type||source.kind!==side||
+      source.party_id!==party||source.sku_id!==product.id||!source.reference)return;
+  const returns=entries.filter(r=>r.target_id===id&&r.kind===side+"_return"&&!r.reversal_id&&
+    ["posted","draft"].includes(r.state));
+  if(returns.some(r=>r.party_id!==party||r.sku_id!==product.id))return;
+  const {quantity,pending,tax}=returnAllocations(returns).get(id)||{quantity:0,pending:0,tax:0};
+  const left=source.quantity-quantity,vat=source.tax-tax;
+  if(![left,vat,quantity-pending,pending].every(n=>Number.isSafeInteger(n)&&n>=0))return;
+  const count=n=>fmt(n)+(product.unit||"");
+  const summary="원전표 전체 기준 · "+kinds[side+"_return"]+" 확정 "+count(quantity-pending)+
+    (pending?" · 초안 "+count(pending)+" 제외":"")+" · 원전표 잔여 "+count(left)+
+    " · 잔여 세액 "+fmt(vat)+"원"+(source.movement_id?" · 회수 수량 별도 확인":"");
+  return {id,side,party,sku:product.id,reference:source.reference,summary};
+}
+
 export function findSlips(index,query,specs){
+  const origin=query.returnOrigin;
   const identity=baljuIdentityMatcher(query);
   const limits=slipBounds(query.amount,query.percent);
   if(limits.error)return [];
@@ -1386,6 +1407,8 @@ export function findSlips(index,query,specs){
     return labels.some(c=>(!categoryKind||categoryKind===c.kind)&&has(c.name,category));
   }
   const rows=index.filter(r=>
+    (!origin||r.party_id===origin.party&&r.sku_id===origin.sku&&
+      (r.kind===origin.side&&r.id===origin.id||r.kind===origin.side+"_return"&&r.target_id===origin.id&&r.returnSource))&&
     (!query.historyUnit||r.unit===query.historyUnit)&&
     (!query.historyAlias?.trim()||has(historyAlias(r),query.historyAlias))&&
     has(specs?.get(r.sku_id),query.currentSpec)&&
@@ -1743,6 +1766,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):
     code&&!moves?all.filter(isItemSlip):all;
   const party=pickerItem&&(view.fromVoucher||view.fromItemPicker)&&["sale","purchase"].includes(view.side)&&view.voucherParty;
+  const returnOrigin=party&&view.fromReturn&&returnHistoryScope(db.finance.entries,view.returnEntry,party.id,view.side,pickerItem);
   const productHistory=itemHistory&&!pickerItem;
   const linkedSearch=(tabbed||view.fromLedger||productHistory||printPicker||party||(pickerItem&&view.fromVoucher))&&
     index.some(r=>r.balju_order||r.balju_line||r.returnIdentity);
@@ -1759,7 +1783,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         <option value="eligible">같은 기준의 확정 이력</option><option value="all">전체 거래내역</option></select></label>`:""}
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
-        <option value="current"${view.fromLedger||view.fromJournal||view.fromReturn?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option></select></label>`:""}
+        <option value="current"${view.fromLedger||view.fromJournal||view.fromReturn?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option>
+        ${returnOrigin?`<option value="original">이 원전표와 반품 · ${esc(returnOrigin.reference)}</option>`:""}</select></label>`:""}
       ${field("book","장부·거래처")}${field("ref","전표번호","search",'placeholder="전표번호 또는 개별 행 번호"')}
       ${(code||tabbed)&&!moves?`<label class="saveDirection"><input type="checkbox" name="includeReturns">${linkedSearch?"원전표·주문번호로 반품도 찾기":"원전표 번호로 반품도 찾기"}</label>`:""}
       ${linkedSearch?
@@ -2030,7 +2055,15 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(submit)chooseProduct();
       return;
     }
-    if(party&&q.partyScope==="current")q.voucherParty={id:party.id,side:view.side};
+    if(returnOrigin&&q.partyScope==="original")q.returnOrigin=returnOrigin;
+    function showReturnScope(){
+      if(!q.returnOrigin)return;
+      const balance=document.createElement("strong");
+      balance.dataset.returnScope="";
+      balance.textContent=returnOrigin.reference+" · "+returnOrigin.summary;
+      summary.prepend(balance);
+    }
+    if(party&&(q.partyScope==="current"||q.returnOrigin))q.voucherParty={id:party.id,side:view.side};
     if(priceBasis){
       const label=q.priceScope==="all"?"전체 거래내역":priceBasis.label;
       modal.querySelector("h2").textContent=pickerItem.code+" · "+pickerItem.name+" · 전 창고 · "+label;
@@ -2067,6 +2100,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(moves&&!stats.hidden)printScope.textContent+=" · 검색 전표 0건";
       const empty=productHistory&&emptyProductHistory(db,index,q.code);
       summary.textContent=(empty||"조건에 맞는 확정 전표가 없습니다.")+range+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
+      showReturnScope();
       print.disabled=stats.hidden;
       return;
     }
@@ -2095,6 +2129,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(includesLinkedReturns(q))summary.textContent+=" · 연결 반품과 취소는 각 처리일 기준입니다.";
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
     if(aliasScope)summary.textContent+=" · "+aliasScope;
+    showReturnScope();
     const heading=slipPrintTitle(mode,shown,found,tabbed);
     const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,fields.order.selectedOptions[0].text))}</small></caption>`:"";
     const single=singlePrintItem(mode,found)?" data-single-print-item":"";
