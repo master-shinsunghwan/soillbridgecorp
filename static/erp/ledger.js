@@ -705,6 +705,12 @@ export function excessReturnLimit(quantity,max){
   return String(Number(max));
 }
 
+// Label the input with its effective cap, which can be smaller than the
+// original line balance. A pending or failed refresh invalidates the old cap.
+export function returnQuantityLabel(max,unit=""){
+  return "반품 수량 · "+(/^[1-9]\d{0,7}$/.test(max)?"최대 "+money(max)+unit:"한도 확인 필요");
+}
+
 // Only a selected recovery can further restrict the original line's draft limit.
 // Warehouse availability affects the suggested adjustment, never this warning.
 export function returnQuantityExcessText(quantity,max,remaining,unit=""){
@@ -14170,6 +14176,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
     });
     const qtyLabel=form.querySelector("[data-qty-label]");
+    if(op==="credit")qtyLabel.style.textWrap="balance";
     const productPanel=form.querySelector("[data-slip-product]");
     let productKey;
     if(productPanel)productPanel.ontoggle=()=>{
@@ -14418,7 +14425,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           productPanel.hidden=!f.sku.value||f.sku.disabled;
         }
       }
-      if(qtyLabel){
+      if(qtyLabel&&op!=="credit"){
         const sku=connected?r.sku_id:form.elements.sku.value;
         if(displayedSku!==sku){
           displayedSku=sku;
@@ -14698,6 +14705,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(max)qty.setCustomValidity("반품 가능 수량 초과 · 최대 "+money(max));
         const hint=$("returnQuantityHint");
         const unit=db.finance.products.find(p=>p.id===r.sku_id)?.unit||"";
+        const label=returnQuantityLabel(returnWarning?"":qty.max,unit);
+        if(qtyLabel.textContent!==label)qtyLabel.textContent=label;
         const excess=max?returnQuantityExcessText(qty.value,max,r.quantity-(used?.quantity||0),unit):"";
         if(hint.textContent!==excess)hint.textContent=excess;
         hint.hidden=!excess;

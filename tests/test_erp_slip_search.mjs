@@ -2965,7 +2965,7 @@ import {manualReturnTax,returnTaxHistory} from "../static/erp/ledger.js";
   assert.equal(returnTaxHistory(null,"1","100",100),"");
   console.log("PASS refreshed return tax distinguishes a retained entry from the new suggestion");
 }
-import {excessReturnLimit,returnQuantityExcessText} from "../static/erp/ledger.js";
+import {excessReturnLimit,returnQuantityExcessText,returnQuantityLabel} from "../static/erp/ledger.js";
 {
   const item={quantity:5,tax:7},used={quantity:2,tax:3,pending:2};
   assert.deepEqual(manualReturnTax(item,used,"1","2"),{quantity:1,tax:2});
@@ -2981,6 +2981,12 @@ import {excessReturnLimit,returnQuantityExcessText} from "../static/erp/ledger.j
   assert.deepEqual(manualReturnTax(item,pending,"1","112"),{quantity:1,tax:112});
   console.log("PASS concurrent return invalidates only stale VAT overrides");
 }
+assert.equal(returnQuantityLabel("8","개"),"반품 수량 · 최대 8개");
+assert.equal(returnQuantityLabel("1","세트"),"반품 수량 · 최대 1세트");
+assert.equal(returnQuantityLabel("4200"),"반품 수량 · 최대 4,200");
+for(const cap of ["","0","-1","1.5","100000000",undefined])
+  assert.equal(returnQuantityLabel(cap,"개"),"반품 수량 · 한도 확인 필요");
+console.log("PASS return quantity label shows the current input limit and omits unverified limits");
 assert.equal(excessReturnLimit("4","3"),"3");
 for(const [qty,max] of [["3","3"],["2","3"],["4","0"],["4",""],["4.5","3"],["1e2","3"],["100000000","3"]])
   assert.equal(excessReturnLimit(qty,max),"");
