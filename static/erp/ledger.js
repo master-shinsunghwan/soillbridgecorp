@@ -8203,11 +8203,12 @@ function sourceStockLine(location){
 
 export function dueLineDetails(db,rows){
   if(rows.length<2)return "";
-  const describe=voucherLineLabels(db);
+  const describe=voucherLineLabels(db),specs=currentProductSpecs(db);
   return `<details data-due-lines><summary>품목별 예정 금액 · ${rows.length}건</summary>
     <ol>${rows.map(row=>{
       const {product,location}=describe(row);
-      return `<li>${esc(product)} · ${esc(location)} · <strong>${money(row.gross??dueTotal([row]))}원</strong></li>`;
+      const spec=manualSpecLabel(specs.get(row.sku));
+      return `<li>${esc(product)}${spec?" · "+spec:""} · ${esc(location)} · <strong>${money(row.gross??dueTotal([row]))}원</strong></li>`;
     }).join("")}</ol></details>`;
 }
 
@@ -8715,17 +8716,23 @@ export function lineTaxComparison(supplies,entered){
   return {truncate,round,vsTruncate:entered-truncate,vsRound:entered-round};
 }
 
-export function manualOrderRows(lines,catalog,taxFreeItems=new Set()){
+export function manualOrderRows(lines,catalog,taxFreeItems=new Set(),specs){
   const number=(raw,zero=false)=>/^\d{1,12}$/.test(raw)&&(zero||Number(raw)>0)?BigInt(raw):null;
   return lines.map(line=>{
     const product=catalog.get(line.sku),taxFree=taxFreeItems.has(line.sku);
     const qty=line.qty?.length>8?null:number(line.qty),price=number(line.price),tax=number(line.tax,true);
     const amount=qty===null||price===null?null:qty*price;
     const label=taxFree?(tax>0n?"면세 품목 · 세액 확인":"면세 품목"):"";
-    return {line,code:product?.code,name:product?.name,unit:product?.unit,qty,price,amount,tax,taxFree,label,
+    return {line,code:product?.code,name:product?.name,unit:product?.unit,spec:product&&specs?.get(line.sku),qty,price,amount,tax,taxFree,label,
       qtyReminder:quantityUnitReminder(line.qtyBasis,product?.unit,line.qty),
       note:[line.itemNote?.trim(),label,line.memo.trim()].filter(Boolean).join(" · ")};
   });
+}
+
+function manualSpecLabel(spec,index){
+  if(!spec)return "";
+  const id=index==null?"":` id="manualSpec${index}"`;
+  return `<small data-line-spec${id}>현재 규격 · ${esc(spec)}</small>`;
 }
 
 export function manualActionDetail({line,qty,unit},gross,catalog,stocks,recipes){
@@ -8813,6 +8820,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
       <span class="orderNumber">${i+1}</span>
       <span class="orderCode">${esc(r.code||"—")}</span>
       <strong class="orderName">${esc(r.name||"품목 선택")}
+        ${manualSpecLabel(r.spec)}
         <small>${esc(r.line.warehouse||"장부만")}</small>
         ${r.projection?`<small data-line-projection>${esc(r.projection)}</small>`:""}</strong>
       <span class="orderUnit">${esc(r.unit||"—")}</span>
@@ -9026,7 +9034,7 @@ function previewManualLines(items,heading,caption,conflict,date,catalog,kind,sto
   modal.style.overflowWrap="anywhere";
   const completed=[];
   let supply=0n,tax=0n;
-  const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel,kitLines},i)=>{
+  const rows=items.map(({line,code,name,unit,spec,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel,kitLines},i)=>{
     const issue=manualLineIssue(line);
     if(!issue){
       supply+=amount;tax+=vat;
@@ -9035,6 +9043,7 @@ function previewManualLines(items,heading,caption,conflict,date,catalog,kind,sto
     const detail=issue?(unit?"단위 "+unit+" · ":"")+issue.message:
       money(qty)+(unit||"")+" × "+money(price)+"원 · 공급가 "+money(amount)+"원 · 세액 "+money(vat)+"원";
     return `<button type="button" data-edit="${i}"><span><strong>${i+1}. ${esc(name||"품목 미선택")}</strong> ${esc(code)}
+      ${spec?"<br>"+manualSpecLabel(spec):""}
       ${line.memo.trim()?"<br>적요 · "+esc(line.memo.trim()):""}
       <br>${esc(detail)}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
@@ -9251,7 +9260,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     form.querySelector("#priceInfo:not([hidden]) #lookupRecentPrice")?.click();
   }
   function manualActionTitle(row){
-    return row.querySelector("strong").textContent+" · "+row.querySelector("[data-action-detail]").textContent;
+    return [row.querySelector("strong").textContent,row.querySelector("[data-line-spec]")?.textContent,
+      row.querySelector("[data-action-detail]").textContent].filter(Boolean).join(" · ");
   }
   function manualRowActions(row){
     if(!row||save.disabled||lines.length<2||$("manualRowActions")?.open)return;
@@ -9513,7 +9523,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   function reviewItems(){
     const projections=manualStockProjections(lines,f.kind.value,single.checked,catalog,stockById,db.componentRecipes);
     const holds=manualLineHoldHints(lines,f.kind.value,f.party.value,catalog,stockById,db.componentRecipes,db.holds);
-    const items=manualOrderRows(lines,catalog,taxFreeItems);
+    const items=manualOrderRows(lines,catalog,taxFreeItems,lineSpecs);
     for(const item of items){
       item.recent=recentFor(item.line);
       item.privateLabel=privateFor(item.line);
@@ -9747,7 +9757,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const collisions=[],unchecked=[],memoReviews=[];
     const priceItems=pricedItems();
     const stockWarnings=lines.map(row=>manualStockWarning(row,f.kind.value,stockById));
-    const items=manualOrderRows(lines,catalog,taxFreeItems).map((item,i)=>{
+    const items=manualOrderRows(lines,catalog,taxFreeItems,lineSpecs).map((item,i)=>{
       const {line:row,label:taxLabel,tax:lineTax,taxFree}=item;
       const match=linkedMatch(row);
       if(match===null)unchecked.push(`<button type="button" data-review-source="${i}">${i+1}번 · 연결 내역 확인</button>`);
@@ -9772,14 +9782,14 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       const gross=ready?amount+lineTax:null;
       const total=ready?money(gross)+"원":"입력 중";
       const detail=manualActionDetail(item,gross,catalog,stockById,db.componentRecipes);
-      const description=`aria-describedby="manualName${i} manualDetail${i}"`;
+      const description=`aria-describedby="manualName${i}${item.spec?" manualSpec"+i:""} manualDetail${i}"`;
       const recent=recentFor(row);
       const privateLabel=privateFor(row);
       return `<div class="manualLine" ${total.length>11?"data-long-amount":""} ${i===current?'aria-current="true"':""}>
         <span id="manualDetail${i}" data-action-detail hidden>${esc(detail)}</span>
         <button type="button" data-line="${i}" aria-label="${i+1}번째 품목 수정" ${description}>
           <strong id="manualName${i}">${i+1}. ${label}${unit}${i===current?" · 편집 중":""}</strong>
-          ${lineSpecs.has(row.sku)?`<small data-line-spec>현재 규격 · ${esc(lineSpecs.get(row.sku))}</small>`:""}
+          ${manualSpecLabel(item.spec,i)}
           ${match?`<small class="lineConflict" data-line-source>중복 확인 · ${esc(match.label)}</small>`:""}
           ${row.itemNote?`<small data-internal-note>내부 비고 · ${esc(row.itemNote)}</small>`:""}
           ${recent?`<small data-line-recent>${esc(recent)}</small>`:""}

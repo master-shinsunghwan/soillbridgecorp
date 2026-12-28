@@ -763,6 +763,14 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   const c={...a,qty:"2",price:"500",tax:"",manualStock:"w3",privateBasis:"q2"};
   const blank={sku:"",qty:"",price:"",tax:"",memo:""};
   const lines=[a,blank,b,c].map(Object.freeze);
+  const specDb={permissions:["erp_view"],finance:{products:[...items].map(([id,p])=>({id,...p,name:"팬"}))},
+    itemProfiles:[{code:"T10",specification:"28cm"},{code:"T2",specification:"30cm"}]};
+  const specRows=db=>manualOrderRows(lines,items,undefined,currentProductSpecs(db));
+  assert.deepEqual(specRows(specDb).map(r=>r.spec),["28cm",undefined,"30cm","28cm"]);
+  assert.deepEqual(specRows({...specDb,permissions:[]}).map(r=>r.spec),Array(4).fill(undefined));
+  assert.deepEqual(sortManualOrder(specRows(specDb),"code").map(r=>r.spec),["30cm","28cm","28cm",undefined]);
+  assert.ok(lines.every(line=>!("spec" in line)));
+  console.log("PASS manual review specs follow item IDs through sorting and never enter saved lines");
   const plan={planned:"2026-12-31",amount:6600,note:"비공개"},book={name:"본점",balance:50000};
   assert.equal(manualPreviewPayment("sale",true,"credit",plan,book),"외상 · 수금 예정 2026-12-31 · 6,600원 · 일정 미등록");
   assert.equal(manualPreviewPayment("purchase",true,"credit"),"외상 · 지급 일정 미지정");
@@ -3029,6 +3037,12 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   assert.doesNotMatch(details,/판매가능|<팬>/);
   assert.match(dueLineDetails(db,[a,{...a,manualStock:"W3"}]),/창고 확인 필요/);
   assert.equal(dueLineDetails({finance:db.finance},split).match(/창고 확인 필요/g).length,2);
+  const specDb={...db,itemProfiles:[{code:"PAN",specification:"<28cm>"}]};
+  assert.equal(dueLineDetails(specDb,split),details);
+  const authorized=dueLineDetails({...specDb,permissions:["erp_view"]},split);
+  assert.equal(authorized.match(/현재 규격 · &lt;28cm&gt;/g).length,3);
+  assert.doesNotMatch(authorized,/<28cm>|manualSpec/);
+  console.log("PASS due row specs require inventory access and are escaped without shared element IDs");
   console.log("PASS due proposal and confirmation distinguish equal splits without exposing balances");
   const describe=voucherStockLabels(db);
   const source={id:"L2",party_id:"S1",kind:"sale",sku_id:"A",voucher_ref:"V",reference:"V-02",quantity:2,manual_stock_id:"W1"};
