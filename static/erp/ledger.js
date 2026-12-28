@@ -6022,8 +6022,8 @@ export function previousItemMemo(value,oldName,newName){
   return !!(old&&current&&old!==current&&text.startsWith(old)&&!text.startsWith(current));
 }
 
-export function descriptionSearchTerm(value,useValue,locked,suggested){
-  if(value.startsWith("?"))return value.slice(1).trim();
+export function descriptionSearchTerm(value,useValue,locked,suggested,query=value.startsWith("?")){
+  if(query)return value.slice(1).trim();
   if(!useValue||!locked&&suggested)return "";
   return value.trim();
 }
@@ -6076,13 +6076,18 @@ function bindDescription(form,db,api,terms,reviewSide){
     preview.onblur=clearNumber;
   }
   let previous=memo.value,previousAuto="";
-  const searching=()=>memo.value.startsWith("?");
+  // A return can inherit a literal question mark from the original voucher.
+  // Only a user edit turns that text into a query. Escape restores the literal.
+  const inherited=["sale_return","purchase_return"].includes(form.elements.kind.value)?memo.value:null;
+  let edited=false;
+  const searching=()=>memo.value.startsWith("?")&&(edited||memo.value!==inherited);
   function remember(){
     previous=memo.value;
     previousAuto=memo.dataset.autoMemo||"";
   }
   function restore(){
     memo.value=previous;
+    edited=false;
     memo.dataset.autoMemo=previousAuto;
     form.oninput();
   }
@@ -6145,7 +6150,7 @@ function bindDescription(form,db,api,terms,reviewSide){
         document.querySelector("dialog[open]:not(#moneyDialog)"))return;
     const kind=form.elements.kind.value;
     const term=choice?.alternatives?choice.value.trim():
-      descriptionSearchTerm(memo.value,useValue,memo.readOnly,choice||memo.dataset.autoMemo);
+      descriptionSearchTerm(memo.value,useValue,memo.readOnly,choice||memo.dataset.autoMemo,searching());
     if(searching())restore();
     memo.focus();
     descriptionBook(db,api,kind,body=>{
@@ -6162,6 +6167,7 @@ function bindDescription(form,db,api,terms,reviewSide){
   memo.placeholder=preview?"번호 + Enter · ?검색어 · F12":"?검색어 또는 F12";
   memo.onfocus=()=>{if(!searching())remember();};
   memo.oninput=()=>{
+    edited=true;
     memo.dataset.autoMemo="";
     // A replacement search may start without the memo ever losing focus.
     if(!searching())remember();
@@ -10961,7 +10967,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
     const lookup=useValue=>{
       if(!ready()||document.querySelector("dialog[open]:not(#moneyDialog)"))return;
-      const term=descriptionSearchTerm(memo.value,useValue,memo.readOnly,false);
+      const term=descriptionSearchTerm(memo.value,useValue,memo.readOnly,false,searching);
       if(searching)restore();
       memo.focus();
       const value=memo.value;

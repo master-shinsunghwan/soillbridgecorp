@@ -1368,6 +1368,9 @@ import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmou
 {
   assert.equal(descriptionSearchTerm(" ? ",true,true,false),"?");
   assert.equal(descriptionSearchTerm("? 택배 ",false,false,false),"택배");
+  assert.equal(descriptionSearchTerm("?기존 메모",true,false,false,false),"?기존 메모");
+  assert.equal(descriptionSearchTerm("?기존 메모",false,false,false,false),"");
+  assert.equal(descriptionSearchTerm("?기존 메모",true,false,false,true),"기존 메모");
   assert.equal(descriptionSearchTerm("팬",true,false,true),"");
   assert.equal(descriptionSearchTerm("팬",true,true,true),"팬");
   assert.equal(descriptionSearchTerm("팬",false,true,true),"");
