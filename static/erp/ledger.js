@@ -13573,6 +13573,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(warning)warning.textContent=inactive?inactiveCategoryMessage("거래처"):"";
           }
         }
+        // A kind change can disable the active field before the new party is picked.
+        if(missing&&dialog.open&&!f.party.disabled&&[f.sku,f.qty,f.price,f.tax].includes(document.activeElement)){
+          f.party.focus();
+        }
         f.sku.disabled=charge||missing;
         f.qty.disabled=f.price.disabled=f.tax.disabled=missing;
         if(findItem){
