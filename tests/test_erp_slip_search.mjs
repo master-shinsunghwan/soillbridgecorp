@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {manualActionDetail,manualPreviewPayment,manualListShortcut,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualActionDetail,manualPreviewCategories,manualPreviewPayment,manualListShortcut,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails} from "../static/erp/desktop.js";
 import {dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
@@ -789,6 +789,20 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   assert.equal(manualPreviewPayment("sale",false,"cash",plan,book),"결제는 전표별로 등록합니다.");
   assert.equal(manualPreviewPayment("sale",true,undefined,plan,book),"");
   console.log("PASS manual preview limits draft payment to current method without notes or book balances");
+  const categories=[
+    {id:"a",category:"c",kind:"memo",name:"배송",note:"메모 비공개"},
+    {id:"b",category:"d",kind:"budget",name:"배송"},
+    {id:"e",category:"f",kind:"memo",name:"사용중지",retired:true}
+  ];
+  assert.equal(manualPreviewCategories(categories,"a",["b"],true),
+    "한 전표 · 대표 거래범주 적요범주 · 배송 · 추가 1건　예산범주 · 배송");
+  assert.equal(manualPreviewCategories(categories,"b",["a"],false),
+    "분리 전표 공통 · 대표 거래범주 예산범주 · 배송 · 추가 1건　적요범주 · 배송");
+  assert.equal(manualPreviewCategories(categories,"a",[],true),"한 전표 · 대표 거래범주 적요범주 · 배송");
+  assert.equal(manualPreviewCategories(categories,"",[],true),"거래범주 미지정");
+  for(const key of ["c","e","missing"])
+    assert.equal(manualPreviewCategories(categories,"a",[key],true),"거래범주를 다시 확인하세요.");
+  console.log("PASS internal voucher review follows selected category revisions and scope without disclosing notes");
   const stockMap=new Map([["w1",{code:"T10",warehouse:"본창고",available:77}],["w2",{code:"T10",warehouse:"다른 창고"}]]);
   const detail=(line,gross,recipes)=>manualActionDetail(manualOrderRows([line],items)[0],gross,items,stockMap,recipes);
   assert.equal(detail({...a,warehouse:"본창고 · 판매가능 77개"},1980n),"본창고 · 2개 · 합계 1,980원");

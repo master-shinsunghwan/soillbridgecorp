@@ -1740,6 +1740,19 @@ class Inventory(unittest.TestCase):
         self.assertEqual(sale["slip_categories"],[dict(category=k,name=name,kind=kind)
                          for k,kind in zip(keys,("memo","budget"))])
         self.assertEqual(sale["slip_category"],sale["slip_categories"][0])
+        # Internal voucher review can display categories. Customer documents must omit them.
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from workhub_ledger import statement_workbook
+        query = {"from":"2026-02-01", "to":"2026-02-28", "kind":"sales","party":self.part}
+        docs = self.document_list(query)["documents"]
+        self.assertTrue(docs)
+        with erp.connect() as db:
+            content, _ = statement_workbook(db, {"rows":[[ref,132000,12000,132000,0]]})
+        cells = list(load_workbook(BytesIO(content)).active.values)
+        for internal in (name, *keys):
+            self.assertNotIn(internal, str(docs))
+            self.assertNotIn(internal, str(cells))
         self.quantity(100,0,0,100)
 
     def test_slip_categories(self):

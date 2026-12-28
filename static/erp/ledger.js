@@ -5053,7 +5053,8 @@ function bindVoucherCategories(pick,items){
     }
   };
   query.onblur=e=>{
-    if(e.relatedTarget!==more)resolve();
+    // Keep a pending prefix through preview entry and its focus handoff to a line.
+    if(e.relatedTarget!==more&&e.relatedTarget?.id!=="previewManualItems"&&!$("manualPreview"))resolve();
   };
   query.oninvalid=e=>{
     if(query.form.querySelector(":invalid")!==query)return;
@@ -9077,7 +9078,26 @@ export function manualPreviewPayment(kind,single,method,plan,book){
     (book?book.name+" · 장부 미반영":"장부 선택 필요"):"";
 }
 
-function previewManualLines(items,heading,caption,conflict,date,catalog,kind,stocks,edit){
+function extraCategoryIds(form){
+  return Array.from(form.querySelectorAll(".extraCategories [data-extra]"),b=>b.dataset.extra);
+}
+
+export function manualPreviewCategories(categories,primary,extras,single){
+  if(!primary)return "거래범주 미지정";
+  const active=new Map(categories.filter(c=>!c.retired).map(c=>[c.id,categoryLabel(c)]));
+  const ordered=[primary,...extras].map(id=>active.get(id));
+  if(ordered.some(label=>!label))return "거래범주를 다시 확인하세요.";
+  const [first,...rest]=ordered;
+  return (single?"한 전표":"분리 전표 공통")+" · 대표 거래범주 "+first+
+    (rest.length?" · 추가 "+rest.length+"건　"+rest.join(" / "):"");
+}
+
+function previewManualLines(items,heading,caption,conflict,form,categories,catalog,kind,stocks,edit){
+  const {date,slipCategory}=form.elements;
+  const lookup=form.querySelector(".categoryLookup input");
+  const pending=!!lookup?.value.trim();
+  const categoryText=slipCategory?manualPreviewCategories(categories,slipCategory.value,extraCategoryIds(form),form.querySelector("#manualVoucher").checked):
+    form.querySelector("[data-inactive-party-category]")?.textContent;
   const modal=document.createElement("dialog");
   modal.id="manualPreview";
   modal.className="ledgerPicker";
@@ -9111,6 +9131,9 @@ function previewManualLines(items,heading,caption,conflict,date,catalog,kind,sto
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
   modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
     <p>내부 검토용 · 미저장 · 발행 및 전송 없음</p>
+    ${categoryText?`<p data-preview-category>${esc(categoryText)}
+      ${pending?" · 검색 중인 거래범주는 선택되지 않았습니다.":""}
+      ${slipCategory&&!slipCategory.disabled?'<button type="button" data-review-category>거래범주 확인</button>':""}</p>`:""}
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
     <div class="pickerList">${rows}</div>
     <p>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · 공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong></p>
@@ -9134,6 +9157,7 @@ function previewManualLines(items,heading,caption,conflict,date,catalog,kind,sto
     if(!button)return;
     modal.close();
     if(button.hasAttribute("data-review-date"))date.focus();
+    if(button.hasAttribute("data-review-category"))(pending?lookup:slipCategory).focus();
     if(button.hasAttribute("data-edit"))edit(Number(button.dataset.edit));
   };
   modal.onclose=()=>modal.remove();
@@ -9619,7 +9643,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     const payment=manualPreviewPayment(f.kind.value,single.checked,f.paymentMethod?.value,payload.duePlan,book);
     const caption=[f.date.value,f.party.selectedOptions[0]?.text,f.reference.value,
       single.checked?"한 전표":"품목별 분리",payment].filter(Boolean).join(" · ");
-    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),f.date,catalog,f.kind.value,stockById,index=>{
+    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),form,db.finance.slipCategories,catalog,f.kind.value,stockById,index=>{
       if(!preview.isConnected||save.disabled)return;
       const row=lines[index];
       const issue=manualLineIssue(row);
@@ -15071,7 +15095,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       data.noProof=form.elements.noProof.checked;
       if(data.party)data.proofBasis=form.elements.noProof.dataset.basis==="true";
     }
-    const extras=Array.from(form.querySelectorAll(".extraCategories [data-extra]"),b=>b.dataset.extra);
+    const extras=extraCategoryIds(form);
     if(data.slipCategory&&extras.length)data.slipCategory=[data.slipCategory,...extras];
     for(const k of ["qty","price","tax","opening"]) if(k in data){
       if(!/^-?\d{1,12}$/.test(data[k])){
