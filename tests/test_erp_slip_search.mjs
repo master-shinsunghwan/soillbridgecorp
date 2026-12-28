@@ -5893,7 +5893,7 @@ import {postedPrivateNotice} from "../static/erp/ledger.js";
     assert.equal(postedPrivateNotice({...row,...patch},[quote]),"");
   console.log("PASS posted private comparisons preserve the booked quantity across revisions");
 }
-import {privateSlipAction,privatePriceComparison,privatePickerStep,privateDraftChange,privateDraftNotice} from "../static/erp/ledger.js";
+import {privateSlipAction,privatePriceComparison,privatePickerStep,privateChoiceScroll,privateDraftChange,privateDraftNotice} from "../static/erp/ledger.js";
 {
   const row={state:"draft",kind:"sale",sku_id:"A",party_id:"P",private_basis:"old",price:1200,quantity:3};
   const quote={id:"new",active:true,side:"sale",sku_id:"A",party_id:"P",quantity:9,price:1300};
@@ -5919,6 +5919,16 @@ import {privateSlipAction,privatePriceComparison,privatePickerStep,privateDraftC
   assert.match(privateDraftChange(row,{...updated,quantity:4}),/수량 3 → 4 · 단가 동일/);
   assert.match(privateDraftChange(row,{...updated,price:900}),/수량 동일 · 단가 1,000원 → 900원/);
   console.log("PASS private item draft review separates revised quantities, prices, equal terms and inactive items");
+}
+{
+  const scroll=(top,bottom)=>privateChoiceScroll({top,bottom},10,510);
+  assert.equal(scroll(12,509),0);
+  assert.equal(scroll(212,560.5),51);
+  assert.equal(scroll(-30.5,280),-41);
+  assert.equal(scroll(-240,480),-30);
+  assert.equal(scroll(-210,510),0);
+  assert.equal(privateChoiceScroll({top:30,bottom:600},100,100),0);
+  console.log("PASS private bulk picker keeps the active choice clear of the sticky footer even on tall cards");
 }
 {
   const step=(key,i=-1,n=3,event={})=>privatePickerStep({key,...event},i,n);

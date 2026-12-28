@@ -3630,6 +3630,15 @@ export function privateItemOrder(products,brands,stock,field="code"){
 }
 
 // -1 denotes the search box. Enter on a result is handled by its own button.
+// Keep the entire mobile product card visible when it fits. On a short screen
+// give priority to the choice button at its bottom, above the fixed actions.
+export function privateChoiceScroll(row,top,bottom){
+  if(bottom<=top)return 0;
+  if(row.bottom>bottom)return Math.ceil(row.bottom-bottom);
+  if(row.top<top)return Math.floor(Math.max(row.top-top,row.bottom-bottom));
+  return 0;
+}
+
 export function privatePickerStep(e,index,count){
   if(!count||!plainEntryKey(e))return;
   if(e.key==="ArrowDown")return Math.min(index+1,count-1);
@@ -3704,6 +3713,12 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   let selectionSummary="";
   const privateSupply=row=>BigInt(row.quantity)*BigInt(row.price);
   let chosenOnly=false,review,apply,retry,all;
+  function focusChoice(target){
+    target.focus();
+    if(!multi||!target.hasAttribute("data-choose")||!matchMedia("(max-width:760px)").matches)return;
+    const row=target.closest("tr").getBoundingClientRect();
+    modal.scrollTop+=privateChoiceScroll(row,modal.getBoundingClientRect().top,review.parentElement.getBoundingClientRect().top);
+  }
   if(multi){
     modal.classList.add("privateBatch");
     modal.setAttribute("aria-label","전용품목 일괄등록");
@@ -3713,7 +3728,11 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     modal.append(footer);
     review=footer.querySelector("[data-review]");
     apply=footer.querySelector("[data-apply]");
-    review.onclick=()=>{chosenOnly=!chosenOnly;draw();};
+    review.onclick=()=>{
+      chosenOnly=!chosenOnly;
+      draw();
+      focusChoice(chosenOnly?list.querySelector("[data-choose]")||review:f.query);
+    };
     apply.onclick=()=>{
       if(!modal.open||!chosen.size||chosen.size>multi.limit)return;
       modal.close();
@@ -3771,7 +3790,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       if(next!==undefined){
         e.preventDefault();
         e.stopPropagation();
-        (next===-1?(f.query.disabled?review:f.query):buttons[next]).focus();
+        focusChoice(next===-1?(f.query.disabled?review:f.query):buttons[next]);
       }
     };
   }
@@ -3960,7 +3979,11 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
           const top=list.scrollTop;
           draw();
           list.scrollTop=top;
-          (list.querySelector(`[data-choose="${CSS.escape(row.sku_id)}"]`)||list.querySelector("[data-choose]")||review).focus({preventScroll:true});
+          // A removed row disappears only in the selected list. Follow the
+          // next choice in order, or the preceding choice at the end.
+          const target=chosenOnly?list.querySelectorAll("[data-choose]")[Math.min(index,chosen.size-1)]:
+            list.querySelector(`[data-choose="${CSS.escape(row.sku_id)}"]`);
+          focusChoice(target||review);
         };
         cell("").append(button);
       }else if(pick){
