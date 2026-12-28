@@ -705,7 +705,7 @@ import {voucherTaxComparison,lineTaxComparison} from "../static/erp/ledger.js";
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits} from "../static/erp/ledger.js";
+import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections} from "../static/erp/ledger.js";
 {
   const catalog=new Map([["a",{code:"A",unit:"개"}],["b",{code:"B",unit:"통"}]]);
   const stocks=new Map([["one",{warehouse:"본창고"}],["two",{warehouse:"제2창고"}]]);
@@ -4734,6 +4734,24 @@ import {gradeReference,manualItemReference,batchItemReference,manualStockPreview
   assert.deepEqual(manualStockWarnings(manual.slice(1),"sale",warehouses),[0]);
   assert.deepEqual(manualStockWarnings(manual,"purchase",warehouses),[]);
   console.log("PASS manual lines flag warehouse shortages independently of ledger-only rows");
+  const catalog=new Map([["pan",{code:"PAN"}]]);
+  const stocks=new Map([["A",{...stock,code:"PAN"}],["B",{...stock,code:"PAN",available:1,actual:15}]]);
+  const line={sku:"pan",memo:"팬",qty:"2",price:"1000",tax:"200",manualStock:"A"};
+  const other={...line,manualStock:"B"},book={...line,manualStock:""};
+  const project=(lines,kind="sale",recipes)=>manualStockProjections(lines,kind,true,catalog,stocks,recipes);
+  const sale=project([line,other,book]);
+  assert.equal(sale.size,1);
+  assert.match(sale.get(line),/실재고 25 → 23개.*판매가능 11 → 9개/);
+  const buy=project([book,other,line],"purchase");
+  assert.equal(buy.size,2);
+  assert.match(buy.get(other),/실재고 15 → 17개.*판매가능 1 → 3개/);
+  assert.equal(project([line,book],"sale",{A:{parts:[{}]}}).size,0);
+  assert.equal(project([line,{...line}]).size,0);
+  assert.equal(project([line,{...book,tax:""}]).size,0);
+  assert.equal(project([{...line,sku:"unknown"},book]).size,0);
+  assert.equal(project([line,book],"sale_return").size,0);
+  assert.equal(project([line,{...book,qty:"1",price:"999999999000",tax:"0"}]).size,0);
+  console.log("PASS warehouse projections follow the editable line and exclude kits, ledger-only, blocked and incomplete rows");
   for(const [kind,undo] of [["sale",false],["purchase_return",false],["purchase",true]]){
     const allowed=view(kind,"11",undo),short=view(kind,12,undo);
     assert.match(allowed.text,/실재고 25 → 14개.*판매가능 11 → 0개/);
