@@ -1122,6 +1122,24 @@ export function allocationBreakdown(group,row){
     (group.length>1&&e.id===row.id?"선택 ":"")+e.target+" "+amount(e.gross))].join(" · ");
 }
 
+// Review values are the face amounts of the selected documents. The balance
+// preview below them carries the direction of a posting or reversal.
+export function groupAmountTotal(label,total){
+  return `<p id="gross" data-decision-total><strong>${esc(label)} ${amountHTML(total,true)}</strong></p>`;
+}
+
+export function previousPriceHTML(basis,price){
+  if(!basis)return "이전 확정 거래 없음";
+  const gap=price-basis.price;
+  return esc(basis.trade_date+" "+basis.reference)+" · "+amountHTML(basis.price,true)+
+    (!price?"":gap?" · 차이 "+amountHTML((gap>0?"+":"")+gap,true):" · 동일 단가")+
+    (basis.reversal_id?" (이후 취소)":"");
+}
+
+export function manualLineAmounts(row){
+  return `<div data-group-breakdown>${money(row.quantity)} × ${amountHTML(row.price,true)} + 세액 ${amountHTML(row.tax,true)}</div>`;
+}
+
 export function allocationDecisionText(group,id){
   const index=group.findIndex(e=>e.id===id);
   if(index<0||group.length<2)return "";
@@ -10970,13 +10988,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     for(const entry of entries.values())if(samePriceScope(entry,r,true))return true;
     return false;
   }
-  function priceInfo(basis,price){
-    if(!basis)return "이전 확정 거래 없음";
-    const gap=price-basis.price;
-    return basis.trade_date+" "+basis.reference+" · "+money(basis.price)+"원"+
-      (!price?"":gap?" · 차이 "+(gap>0?"+":"")+money(gap)+"원":" · 동일 단가")+
-      (basis.reversal_id?" (이후 취소)":"");
-  }
 
   let creditBalances,returned,recoveryData;
   const recovery=()=>recoveryData??=recoveryIndex(db.fulfilment,entries.values());
@@ -10990,7 +11001,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(!["post","reverse"].includes(op)||(!carrySettlement(row)&&!["receipt","payment"].includes(row.kind)))return "";
     const id=row.target_id;
     const text=settlementBalancePreview(row,entries.get(id),op,plans.get(id),pendingByTarget.get(id));
-    return `<div class="priceNote" data-allocation-balance>${esc(text||"원전표 잔액 확인 필요")}</div>`;
+    return `<div class="priceNote" data-allocation-balance>${highlightWon(esc(text||"원전표 잔액 확인 필요"))}</div>`;
   }
   let movementById,returnReference,sourceStock;
   function prepareLedger(data,key,state){
@@ -11419,7 +11430,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ["연결 전표",r.balju_link&&db.finance.entries.filter(e=>e.balju_link===r.balju_link).map(e=>e.reference).join(", ")],
       ["품목",products.get(r.sku_id)],
       [view.drafts?"확정 시 재고":"재고",!r.book_id&&movement(r,r.factor===-1)],
-      ["이전 단가",r.sku_id&&trades.includes(r.kind)&&priceInfo(priorPrice,r.price)],
+      ["이전 단가",r.sku_id&&trades.includes(r.kind)],
       ["전용품목",r.private_basis&&!appliedPrivateName(r)&&"초안 작성 시 전용 수량·단가 적용"],
       ["거래일",r.trade_date],["적요",r.memo],["거래범주",voucherLabels(r)],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
       ["선택 행 반영",!view.drafts&&(isCash()?cashRowEffect(r):partyRowEffect(r))],
@@ -11529,13 +11540,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const postedNotice=group.length>1?posted.get(r.id)?.notice:postedPrivateNotice(r,db.finance.privateItems);
     const total=tradeDirection(r)*(voucher?voucher.gross:settlement.length?BigInt(settlementTotal(settlement)):BigInt(r.gross));
     function lineValue(title,value){
-      if(title==="이전 단가"){
-        // The prior reference is user text. Only format amounts after that prefix.
-        const basis=priorPrice;
-        if(!basis)return esc(value);
-        const prefix=basis.trade_date+" "+basis.reference+" · ";
-        return esc(prefix)+highlightWon(esc(value.slice(prefix.length)));
-      }
+      if(title==="이전 단가")return previousPriceHTML(priorPrice,r.price);
       return ["선택 행 반영","공급가 계산","원금액 계산","반품 처리","현재 미결","미처리"].includes(title)?
         highlightWon(esc(value)):esc(value);
     }
@@ -12522,7 +12527,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const hint=taxFreeHint(r,r.tax);
     if(hint)html+='<p data-tax-free class="'+(r.tax>0?"baljuWarning":"priceNote")+'">'+esc(hint)+'</p>';
-    html+='<p class="priceNote">'+(basis?"이전 단가　":"")+esc(priceInfo(basis,r.price))+'</p>';
+    html+='<p class="priceNote">'+(basis?"이전 단가　":"")+previousPriceHTML(basis,r.price)+'</p>';
     if(basis&&basis.price!==r.price){
       const key=index===null?'name="priceChecked"':'data-price-row="'+index+'"';
       html+='<label class="priceCheck"><input type="checkbox" required '+key+' value="yes">이전 확정 거래와의 단가 차이를 확인했습니다.</label>';
@@ -12550,7 +12555,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(r.due_plan){
       const plan=r.due_plan,expired=plan.planned<kstDate();
       const lines=r.voucher_ref&&total===BigInt(plan.amount)?group.map(voucherSourceLine):[];
-      return `<div class="planReview"><strong>${settlementName(r)} 예정　${esc(plan.planned)} · ${money(plan.amount)}원${unplannedAmount(r,plan)}</strong>
+      return `<div class="planReview"><strong>${settlementName(r)} 예정　${esc(plan.planned)} · ${amountHTML(plan.amount,true)}${highlightWon(esc(unplannedAmount(r,plan)))}</strong>
         <p>${esc(plan.note)}</p>
         ${dueLineDetails(db,lines)}
         <label>일정 처리<select name="dueDecision" required><option value="">선택하세요</option>
@@ -12796,12 +12801,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         <strong>${e.voucher_line||1}. ${esc(products.get(e.sku_id)||e.memo)}</strong>
         ${e.voucher_ref?`<div data-source-line>전표행번호 ${esc(e.reference)}</div>`:""}
         ${single?"":sourceStockLine(sourceStock(e))}
-        <div>원금 ${money(e.gross)}원 · 반영액 ${money(applied)}원</div>
-        ${detail?`<div data-applied-parts>확정 내역 · ${esc(detail)}</div>`:""}
-        ${schedule?`<div data-voucher-schedule>${esc(schedule)}</div>`:""}
-        <b>${e.remaining?name+" "+money(e.remaining)+"원":"미결 없음"}</b>
+        <div data-group-breakdown>원금 ${amountHTML(e.gross,true)} · 반영액 ${amountHTML(applied,true)}</div>
+        ${detail?`<div data-applied-parts>확정 내역 · ${highlightWon(esc(detail))}</div>`:""}
+        ${schedule?`<div data-voucher-schedule>${highlightWon(esc(schedule))}</div>`:""}
+        <b data-group-amount>${e.remaining?name+" "+amountHTML(e.remaining,true):"미결 없음"}</b>
       </section>`}).join("")}</div>
-      <p id="gross">${name} 합계 ${money(voucher.remaining)}원</p>
+      ${groupAmountTotal(name+" 합계",voucher.remaining)}
       <button type="button" data-check-voucher>장부·미결 잔액 다시 조회</button>
       <p data-voucher-result role="status" hidden></p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
@@ -13032,7 +13037,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               showChangedDecision({changedEntry,message:decisionHint.textContent});
               return;
             }
-            allocations.forEach((hint,i)=>{hint.textContent=balances[i];});
+            allocations.forEach((hint,i)=>{hint.innerHTML=highlightWon(esc(balances[i]));});
             if(comparison){
               if(!groupField)comparison.textContent=individualPlanText(head,original,fresh.finance.books);
               comparison.hidden=false;
@@ -13074,8 +13079,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyFields").innerHTML=`<p>${esc(head.trade_date)} · ${esc(head.party)} · ${esc(head.party_code)}</p>
       <p data-settlement-book>결제장부　${head.payment_method?paymentNames[head.payment_method]+" · ":""}${esc(selectedBook?bookLabel(selectedBook):head.book)} · ${esc(head.memo)}</p>
       ${comparison?`<p data-plan-comparison class="${head.payment_method===original.payment_plan.method&&head.book_id===original.payment_plan.book?"priceNote":"baljuWarning"}">원전표 결제 예정 · ${esc(planLabel(original))} / ${esc(comparison)}</p>`:""}
-      ${allocationText?`<p class="priceNote" data-allocation-summary>${esc(allocationText)}</p>`:""}
-      ${scopeText?`<p class="baljuWarning" data-allocation-scope role="status">${esc(scopeText)}</p>`:""}
+      ${allocationText?`<p class="priceNote" data-allocation-summary>${highlightWon(esc(allocationText))}</p>`:""}
+      ${scopeText?`<p class="baljuWarning" data-allocation-scope role="status">${highlightWon(esc(scopeText))}</p>`:""}
       <div class="manualReview">${group.map(e=>{
         const target=entries.get(e.target_id);
         return `<section>
@@ -13083,10 +13088,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         ${outside.includes(e)?'<small class="baljuWarning" data-outside-allocation>조회 범위 밖</small>':""}
         <strong>${esc(target?.voucher_ref?recentVoucherLabel(target):e.target)} · ${esc(products.get(target?.sku_id)||target?.memo)}</strong>
         ${sourceStockLine(sourceStock(target,e))}
-        <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
+        <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b data-group-amount>${amountHTML(e.gross,true)}</b>
         ${settlementBalanceLine(e,op)}
       </section>`}).join("")}</div>
-      <p id="gross">${name} 합계 ${money(settlementTotal(group))}원</p>
+      ${groupAmountTotal(name+" 합계",settlementTotal(group))}
       ${preview?`<p class="priceNote" data-cash-preview>${highlightWon(esc(preview))}</p>`:""}
       ${op==="reverse"?reversalFields(db.finance,group,payload):""}
       <p>${op==="discard"?"결제 초안만 폐기합니다.":op==="post"?"장부와 미결 잔액에 반영합니다.":"취소일에 결제 금액을 되돌립니다."}
@@ -13203,8 +13208,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         ${decisionSpec(e)}
         ${e.private_basis&&shared.has(e.sku_id)?'<p class="baljuWarning" data-shared-basis>동일 별칭 · '+
           esc(appliedPrivateName(e))+' · 품목코드와 수량을 확인하세요.</p>':""}
-        <div>${esc(e.memo)} · ${money(e.quantity)} × ${money(e.price)}원 + 세액 ${money(e.tax)}원</div>
-        <b>${money(e.gross)}원</b>　${op==="discard"?"재고 미반영":esc(movement(e,op==="reverse",catalog.get(e.sku_id)?.unit))}
+        <div>${esc(e.memo)}</div>
+        ${manualLineAmounts(e)}
+        <b data-group-amount>${amountHTML(e.gross,true)}</b>
+        ${op==="discard"?"재고 미반영":esc(movement(e,op==="reverse",catalog.get(e.sku_id)?.unit))}
         ${itemNoteSummary(e)}
         ${op==="discard"?"":stockReview(e,op==="reverse")}
         ${op==="post"?priceReview(e,payload.manualLines[i],i):""}
@@ -13212,8 +13219,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ${slipNoteSummary(head)}
       ${quantities?`<p class="manualQuantities">${esc(quantities)}</p>`:""}
       ${splits.map(text=>`<p class="manualQuantities" data-warehouse-split>${esc(text)}</p>`).join("")}
-      <p>공급가 ${money(total-tax)}원 · 세액 ${money(tax)}원</p>
-      <p id="gross">합계 ${money(total)}원</p>
+      <p data-group-breakdown>공급가 ${amountHTML(total-tax,true)} · 세액 ${amountHTML(tax,true)}</p>
+      ${groupAmountTotal("합계",total)}
       ${op==="post"?planReview(head,group,total):""}
       ${op==="reverse"?reversalFields(db.finance,group,payload):""}
       <p>${op==="discard"?"함께 입력한 초안을 모두 폐기합니다.":op==="post"?
@@ -14956,9 +14963,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const invalidDay=!source&&!shipment&&!usablePriceDay(form.elements.date);
         const basis=invalidDay?null:previousPrice(scope);
         info.className="priceNote";
-        info.textContent=!scope.party_id?"거래처를 선택하세요.":
+        info.innerHTML=!scope.party_id?"거래처를 선택하세요.":
           invalidDay?"거래일을 확인한 뒤 이전 단가를 조회하세요.":
-          (source||shipment?"":scope.trade_date+" 기준 · ")+(basis?"이전 확정 거래　":"")+priceInfo(basis,Number(number("price")));
+          (source||shipment?"":esc(scope.trade_date)+" 기준 · ")+(basis?"이전 확정 거래　":"")+previousPriceHTML(basis,Number(number("price")));
         const progress=priceReturnNote(basis,returned.get(basis?.id));
         if(progress){
           const note=document.createElement("div");

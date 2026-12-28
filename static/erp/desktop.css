@@ -1664,6 +1664,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields .manualReview section:last-child{border-bottom:1px solid var(--line)}
 #moneyFields .manualReview b{color:var(--green);font-size:16px;font-variant-numeric:tabular-nums}
 #moneyFields .manualReview p{margin:6px 0 0}
+#moneyFields [data-group-breakdown],#moneyFields .manualReview [data-applied-parts]{text-align:right;word-break:keep-all}
+#moneyFields .manualReview [data-group-amount]{display:block;text-align:right;font-weight:750}
+#moneyFields #gross[data-decision-total]{color:var(--ink)}
+#moneyFields :is(.manualReview,[data-group-breakdown],[data-decision-total],[data-allocation-summary],[data-allocation-scope]) [data-amount]{max-width:100%;overflow-wrap:anywhere;white-space:normal}
+#moneyFields [data-allocation-summary] [data-amount]:last-child{font-weight:750}
 #moneyFields .priceCheck[hidden]{display:none}
 #moneyFields .priceCheck:not([hidden]):has(#manualVoucher){display:flex;align-items:center;line-height:1.45;color:var(--green)}
 #moneyFields #manualVoucher{flex:0 0 20px}

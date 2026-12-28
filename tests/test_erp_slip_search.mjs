@@ -637,7 +637,29 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
     }
   }
 }
-import {allocationDecisionText,allocationScopeText,allocationBreakdown} from "../static/erp/ledger.js";
+import {allocationDecisionText,allocationScopeText,allocationBreakdown,groupAmountTotal,manualLineAmounts,previousPriceHTML} from "../static/erp/ledger.js";
+{
+  const basis={trade_date:"2026-12-23",reference:"<b>1,000원</b>",price:1100};
+  const lower=previousPriceHTML(basis,1000);
+  assert.ok(lower.includes("&lt;b&gt;1,000원&lt;/b&gt;"));
+  assert.equal(lower.match(/data-amount=/g).length,2);
+  assert.ok(lower.includes('data-amount="negative">-100원'));
+  assert.match(previousPriceHTML(basis,2100),/positive">\+1,000원/);
+  assert.match(previousPriceHTML({...basis,reversal_id:"r"},1100),/동일 단가.*이후 취소/);
+  assert.equal(previousPriceHTML(null,1100),"이전 확정 거래 없음");
+  console.log("PASS prior price and signed difference ignore currency-like references");
+}
+{
+  const total=groupAmountTotal("수금 합계",9007199254740993n);
+  assert.match(total,/data-decision-total><strong>수금 합계 <span data-amount="positive">9,007,199,254,740,993원/);
+  assert.match(groupAmountTotal("합계",-1200n),/data-amount="negative">-1,200원/);
+  assert.match(groupAmountTotal("지급 합계",0),/data-amount="zero">0원/);
+  const line=manualLineAmounts({quantity:1200,price:2500,tax:0,memo:"적요 123원"});
+  assert.match(line,/1,200 × <span data-amount="positive">2,500원<\/span> \+ 세액 <span data-amount="zero">0원/);
+  assert.equal(line.match(/data-amount=/g).length,2);
+  assert.ok(!line.includes("123원"));
+  console.log("PASS grouped voucher amounts keep full precision and never tag quantities or notes as money");
+}
 {
   const group=[{id:"a",gross:2200},{id:"b",gross:3300}];
   const parts=group.map(e=>({...e,target:e.id.toUpperCase()}));
