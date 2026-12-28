@@ -705,6 +705,15 @@ export function excessReturnLimit(quantity,max){
   return String(Number(max));
 }
 
+// Only a selected recovery can further restrict the original line's draft limit.
+// Warehouse availability affects the suggested adjustment, never this warning.
+export function returnQuantityExcessText(quantity,max,remaining,unit=""){
+  const limit=excessReturnLimit(quantity,max);
+  if(!limit)return "";
+  const source=Number(limit)<remaining?"선택한 회수분":"원전표";
+  return source+" 잔여 "+money(limit)+unit+" · "+money(Number(quantity)-Number(limit))+unit+" 초과";
+}
+
 // The last return closes the original line, not just the selected recovery.
 // Earlier partial returns may have had a manually adjusted tax amount.
 export function returnTaxIssue(original,used,quantity,tax){
@@ -13579,8 +13588,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         showTaxChange();
       };
       f.qty.oninput();
-      const note=document.createElement("small");
+      const note=document.createElement("div");
       note.className="priceNote";
+      note.id="returnLineBalance";
       if(used?.pending)note.dataset.returnPending="";
       const balance=returnBalanceText(r,used);
       if(balance)note.dataset.returnBalance="";
@@ -13862,6 +13872,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         limitRecovery(m);
         form.oninput();
       };
+    }
+    if(op==="credit"){
+      const qty=form.elements.qty;
+      const hint=document.createElement("div");
+      hint.id="returnQuantityHint";
+      hint.className="priceNote baljuWarning";
+      hint.hidden=true;
+      qty.closest("label").after(hint);
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"),manual&&op==="add");
@@ -14662,6 +14680,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const suggested=returnQuantitySuggestion();
         limit.hidden=!suggested;
         if(max)qty.setCustomValidity("반품 가능 수량 초과 · 최대 "+money(max));
+        const hint=$("returnQuantityHint");
+        const unit=db.finance.products.find(p=>p.id===r.sku_id)?.unit||"";
+        const excess=max?returnQuantityExcessText(qty.value,max,r.quantity-(used?.quantity||0),unit):"";
+        if(hint.textContent!==excess)hint.textContent=excess;
+        hint.hidden=!excess;
+        if(qty.validity.valid)qty.removeAttribute("aria-invalid");
+        else qty.setAttribute("aria-invalid","true");
+        qty.setAttribute("aria-describedby",excess?"returnQuantityHint returnLineBalance":
+          qty.validity.valid||returnWarning?"returnLineBalance":"gross returnLineBalance");
         if(suggested)limit.textContent=(suggested===max?"":"판매가능 기준 ")+"수량 "+money(suggested)+" 적용 및 세액 재계산";
         const issue=warning?null:returnTaxIssue(r,used,qty.value,tax.value);
         if(issue){
@@ -14697,7 +14724,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
         panel.dataset.state=showImpact?"ready":"invalid";
         const impact=showImpact?returnImpact(initial,gross,number("tax"),false,
-          number("qty"),db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
+          number("qty"),unit):null;
         if(impact&&!max)$("gross").innerHTML=highlightWon(esc(impact.total));
         else $("gross").textContent=max?qty.validationMessage:issue?.message||warning||dateIssue||periodIssue;
         panel.querySelector("small").textContent=impact?.detail||"";

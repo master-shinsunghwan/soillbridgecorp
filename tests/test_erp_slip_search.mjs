@@ -2952,7 +2952,7 @@ import {manualReturnTax,returnTaxHistory} from "../static/erp/ledger.js";
   assert.equal(returnTaxHistory(null,"1","100",100),"");
   console.log("PASS refreshed return tax distinguishes a retained entry from the new suggestion");
 }
-import {excessReturnLimit} from "../static/erp/ledger.js";
+import {excessReturnLimit,returnQuantityExcessText} from "../static/erp/ledger.js";
 {
   const item={quantity:5,tax:7},used={quantity:2,tax:3,pending:2};
   assert.deepEqual(manualReturnTax(item,used,"1","2"),{quantity:1,tax:2});
@@ -2972,6 +2972,13 @@ assert.equal(excessReturnLimit("4","3"),"3");
 for(const [qty,max] of [["3","3"],["2","3"],["4","0"],["4",""],["4.5","3"],["1e2","3"],["100000000","3"]])
   assert.equal(excessReturnLimit(qty,max),"");
 console.log("PASS return adjustment uses the active positive quantity limit only");
+assert.equal(returnQuantityExcessText("9","8",8,"개"),"원전표 잔여 8개 · 1개 초과");
+assert.equal(returnQuantityExcessText("3","1",8,"세트"),"선택한 회수분 잔여 1세트 · 2세트 초과");
+assert.equal(returnQuantityExcessText("2500","1000",1000),"원전표 잔여 1,000 · 1,500 초과");
+for(const value of ["8","7","0","", "1e2","9.5"])
+  assert.equal(returnQuantityExcessText(value,"8",8,"개"),"");
+assert.equal(returnQuantityExcessText("9","0",0,"개"),"");
+console.log("PASS quantity warning distinguishes the original line from a smaller selected recovery and ignores warehouse availability");
 import {supplyAlternatives} from "../static/erp/ledger.js";
 {
   const hint=(expected,qty="2",price="1000",state="mismatch")=>supplyAlternatives({state,expected},{qty,price});
