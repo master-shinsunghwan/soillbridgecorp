@@ -642,6 +642,23 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
   console.log("PASS whole-voucher settlements recheck dates without a separate amount or kind input");
 }
 {
+  const date={validity:{valid:false}};
+  for(const value of ["purchase","sale","purchase_return","sale_return","income","expense"]){
+    const cash=["income","expense"].includes(value),returns=value.endsWith("_return");
+    const context=returns?{returnMode:{}}:cash?{book:{value:"B"}}:{party:{value:"P"}};
+    const names=returns?["returnMode","manualStock"]:cash?[]:["paymentMethod","planBook","manualStock"];
+    for(const name of ["slipCategory",...names]){
+      const fields={date,kind:{value},...context,[name]:{value:name==="planBook"?"":"chosen"}};
+      assert.ok(needsSlipDateReview(name,fields));
+      assert.ok(!needsSlipDateReview(name,{...fields,date:{validity:{valid:true}}}));
+      for(const flag of ["disabled","hidden","readOnly"])
+        assert.ok(!needsSlipDateReview(name,{...fields,[name]:{[flag]:true}}));
+      if(!returns)assert.ok(!needsSlipDateReview(name,{...fields,[cash?"book":"party"]:{value:""}}));
+    }
+  }
+  console.log("PASS trade category, settlement plan and return choices respect the slip date");
+}
+{
   const fields={date:{validity:{valid:false}},party:{value:"P"},kind:{value:"purchase"}};
   assert.equal(needsSlipDateReview("party",fields),true);
   assert.equal(needsSlipDateReview("kind",fields),true);

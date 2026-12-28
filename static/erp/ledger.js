@@ -954,11 +954,15 @@ export function needsSlipItemReview(name,{sku,costType,kind},direct=false){
     !sku.disabled&&!sku.hidden&&!costType?.value;
 }
 
+const slipDateChoices=["slipCategory","paymentMethod","planBook","returnMode","manualStock"];
+
 export function needsSlipDateReview(name,fields,reviewMemo=false,wholeSettlement=false){
   const date=fields.date;
   if(!date||date.disabled||date.readOnly||date.hidden)return false;
-  // A mouse or touch can jump straight to amounts, bypassing the book step.
-  const amountStep=["qty","price","tax"].includes(name)||(reviewMemo&&name==="memo");
+  // A pointer or F11 can skip the date and jump straight to a payment or stock choice.
+  const choice=slipDateChoices.includes(name)&&fields[name];
+  const detailStep=["qty","price","tax"].includes(name)||(reviewMemo&&name==="memo")||
+    (choice&&!choice.disabled&&!choice.hidden&&!choice.readOnly);
   // Enter can start from a selected item or charge after a pointer jump.
   if(name==="sku"||name==="costType"){
     const field=fields[name];
@@ -966,7 +970,7 @@ export function needsSlipDateReview(name,fields,reviewMemo=false,wholeSettlement
       (name==="costType"||!!field.value)&&!!fields.party?.value&&
       trades.includes(fields.kind?.value)&&!date.validity.valid;
   }
-  if(fields.returnMode&&(amountStep||name==="movement"))return !date.validity.valid;
+  if(fields.returnMode&&(detailStep||name==="movement"))return !date.validity.valid;
   // Whole vouchers display the allocated total without an editable price or kind.
   if(wholeSettlement&&fields.book?.value&&!fields.book.disabled&&["reference","memo"].includes(name))
     return !date.validity.valid;
@@ -974,7 +978,7 @@ export function needsSlipDateReview(name,fields,reviewMemo=false,wholeSettlement
   // Neither path may skip the original trade or book opening date limit.
   if(linkedPaymentFields(fields)&&["reference","memo","slipCategory","price"].includes(name))
     return !date.validity.valid;
-  if(amountStep){
+  if(detailStep){
     const kind=fields.kind?.value;
     if(trades.includes(kind))return !!fields.party?.value&&!date.validity.valid;
     if(["income","expense"].includes(kind))return !!fields.book?.value&&!date.validity.valid;
@@ -11251,7 +11255,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const action=bookLookupKey(e,{empty:!field.value,prompt,asked,payment:cash&&form.elements.paymentMethod,typed});
       if(!action)return;
       e.preventDefault();
-      if(!e.repeat)lookup(action==="favorites",action==="typeSearch"?e.key:"");
+      if(e.repeat||writing)return;
+      // Enter on a blank planned book opens the picker before the dialog's Enter handler.
+      if(e.key==="Enter"&&field.name==="planBook"&&needsSlipDateReview(field.name,form.elements)){
+        const date=form.elements.date;
+        rememberDateField(date,field);
+        date.focus();
+        date.reportValidity();
+        return;
+      }
+      lookup(action==="favorites",action==="typeSearch"?e.key:"");
     };
     field.oninvalid=e=>{
       if(!field.validity.valueMissing||form.querySelector(":invalid")!==field)return;
@@ -16095,7 +16108,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           // dialog must keep the usual date-to-book navigation.
           const paymentField=(settlement||linkedPaymentFields(f))&&
             ["reference","memo","slipCategory","price"].includes(e.target.name);
-          if(paymentField||!payload.quickEntry&&payload.op==="draft"&&
+          if(paymentField||slipDateChoices.includes(e.target.name)||!payload.quickEntry&&payload.op==="draft"&&
               (["sku","costType","qty","price","tax","movement","memo"].includes(e.target.name)||
                credit&&e.target===f.reference)){
             rememberDateField(f.date,e.target);
