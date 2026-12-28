@@ -2874,7 +2874,20 @@ import {returnTaxBasis} from "../static/erp/ledger.js";
   assert.equal(dueTotal([big,big]),0);
   console.log("PASS compare all item amounts and taxes in won without matching partially entered lines");
 }
-import {recoveryRemainder,recoverySummary} from "../static/erp/ledger.js";
+import {recoveryRemainder,recoverySummary,initialRecoveryFor} from "../static/erp/ledger.js";
+{
+  const rows=[{action_id:"A",free:3},{action_id:"B",free:1}];
+  const preference={original:"sale",action:"B"};
+  assert.equal(initialRecoveryFor(rows,"sale",preference),rows[1]);
+  assert.equal(initialRecoveryFor(rows,"other",preference),rows[0]);
+  assert.equal(initialRecoveryFor(rows,"sale"),rows[0]);
+  assert.equal(initialRecoveryFor(rows.slice(0,1),"sale",preference),rows[0]);
+  assert.equal(initialRecoveryFor([],"sale",preference),undefined);
+  assert.match(recoverySummary(rows,4,rows[1],"개"),/반입 가능 합계 4 · 한 번에 최대 3\n다음 화면 · 회수 2\/2 · 입력 한도 1개/);
+  assert.match(recoverySummary(rows,2,rows[0],"세트"),/회수 1\/2 · 입력 한도 2세트/);
+  assert.doesNotMatch(recoverySummary([rows[0]],3,rows[0],"개"),/입력 한도/);
+  console.log("PASS return preview distinguishes the selected recovery from both aggregate and largest allowance");
+}
 {
   const rows=[{free:2},{free:5}];
   assert.match(recoverySummary(rows,10),/회수 2건 · 반입 가능 합계 7 · 한 번에 최대 5/);

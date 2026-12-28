@@ -729,7 +729,16 @@ export function returnTaxIssue(original,used,quantity,tax){
   return null;
 }
 
-export function recoverySummary(rows,remaining){
+// Picking the same original again should keep the selected recovery, not the largest one.
+export function initialRecoveryFor(rows,original,preferred){
+  if(preferred?.original===original){
+    const match=rows.find(row=>row.action_id===preferred.action);
+    if(match)return match;
+  }
+  return rows[0];
+}
+
+export function recoverySummary(rows,remaining,selected=rows[0],unit=""){
   if(!rows.length||!Number.isSafeInteger(remaining)||remaining<=0)return "";
   let total=0,largest=0;
   for(const {free} of rows){
@@ -737,8 +746,12 @@ export function recoverySummary(rows,remaining){
     total+=free;
     largest=Math.max(largest,free);
   }
-  return "회수 "+money(rows.length)+"건 · 반입 가능 합계 "+money(Math.min(remaining,total))+
-    " · 한 번에 최대 "+money(Math.min(remaining,largest))+(rows.length>1?" · 회수 건별로 입력하세요.":"");
+  const summary="회수 "+money(rows.length)+"건 · 반입 가능 합계 "+money(Math.min(remaining,total))+
+    " · 한 번에 최대 "+money(Math.min(remaining,largest));
+  const index=rows.indexOf(selected);
+  if(rows.length===1||index<0)return summary;
+  return summary+"\n다음 화면 · 회수 "+(index+1)+"/"+rows.length+
+    " · 입력 한도 "+money(Math.min(remaining,selected.free))+unit;
 }
 
 export function recoveryRemainder(rows,id,remaining,quantity){
@@ -11770,11 +11783,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         amounts.textContent=returnOriginalAmounts(current);
         info.append(amounts);
         if(current.movement_id){
-          const text=recoverySummary(recovery().choices(current.movement_id),returnRoom(current));
+          const choices=recovery().choices(current.movement_id);
+          const selected=initialRecoveryFor(choices,current.id,restore?.preferredRecovery);
+          const unit=db.finance.products.find(p=>p.id===current.sku_id)?.unit||"";
+          const text=recoverySummary(choices,returnRoom(current),selected,unit);
           if(text){
             const summary=document.createElement("span");
             summary.className="originalAmounts";
             summary.dataset.recoverySummary="";
+            summary.style.whiteSpace="pre-line";
             summary.textContent=text;
             info.append(summary);
           }
@@ -13005,8 +13022,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if(op==="credit"&&r.movement_id){
       recoveries=recovery().choices(r.movement_id,recoveryId);
-      const preferred=selection?.preferredRecovery;
-      initialRecovery=(preferred?.original===r.id&&recoveries.find(m=>m.action_id===preferred.action))||recoveries[0];
+      initialRecovery=initialRecoveryFor(recoveries,r.id,selection?.preferredRecovery);
       if(!recoveries.length){
         $("notice").classList.remove("success");
         $("notice").textContent="연결할 회수 잔량이 없습니다. 주문 화면과 반품 초안을 확인하세요.";return;
