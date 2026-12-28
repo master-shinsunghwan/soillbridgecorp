@@ -5088,7 +5088,36 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
+import {planEnter} from "../static/erp/receivables.js";
 import {entryDateWarning,plannedDateIssue,dueEntryIssue} from "../static/erp/ledger.js";
+{
+  const step=(name,options={},check={})=>{
+    let result="native";
+    const field=key=>({focus:()=>{result=key;}});
+    const planned=field("planned"),amount=field("amount"),note=field("note"),apply=field("apply");
+    const fields={planned,amount,note,apply};
+    amount.readOnly=options.multiple;
+    planned.disabled=amount.disabled=options.remove;
+    note.value=options.note??"수금 예정";
+    apply.disabled=options.busy;
+    planEnter({key:"Enter",target:fields[name],preventDefault(){result="stay";},...options.event},
+      fields,apply,()=>check);
+    return result;
+  };
+  assert.equal(step("planned"),"amount");
+  assert.equal(step("planned",{multiple:true}),"note");
+  assert.equal(step("amount"),"note");
+  assert.equal(step("note",{note:" "}),"note");
+  assert.equal(step("note",{},{error:"금액"}),"amount");
+  assert.equal(step("note",{},{dateIssue:true,error:"금액"}),"planned");
+  assert.equal(step("note"),"apply");
+  assert.equal(step("note",{busy:true}),"stay");
+  assert.equal(step("note",{remove:true},{dateIssue:true,error:"금액"}),"apply");
+  assert.equal(step("note",{event:{isComposing:true}}),"native");
+  assert.equal(step("apply",{event:{repeat:true}}),"stay");
+  assert.equal(step("apply"),"native");
+  console.log("PASS due plan Enter skips locked inputs and requires explicit confirmation for draft, update and removal");
+}
 {
   const row={qty:"1",price:"1200",tax:"0"},a={...row,sku:"A"},b={...row,sku:"B"};
   assert.equal(dueEntryIssue([row]),null);

@@ -124,6 +124,24 @@ export function planAmountReview(value,limit,label="초안을 제외한 배정 �
   return {amount,left};
 }
 
+// Enter moves through the displayed fields. Only an explicit button action
+// applies the proposal or writes a schedule to a posted entry.
+export function planEnter(e,fields,apply,review){
+  if(e.key!=="Enter"||e.isComposing||e.keyCode===229||e.defaultPrevented)return;
+  if(e.repeat||e.ctrlKey||e.altKey||e.shiftKey||e.metaKey||e.getModifierState?.("AltGraph")){
+    e.preventDefault();
+    return;
+  }
+  const {planned,amount,note}=fields;
+  if(![planned,amount,note].includes(e.target))return;
+  e.preventDefault();
+  const {dateIssue,error}=review();
+  if(!planned.disabled&&dateIssue)return planned.focus();
+  if(!amount.disabled&&(error||e.target===planned&&!amount.readOnly))return amount.focus();
+  if(e.target!==note||!note.value.trim())return note.focus();
+  if(!apply.disabled)apply.focus();
+}
+
 export function planEditor(db,entry,api,after){
   const dialog=$("planDialog"),form=$("planForm"),f=form.elements,save=$("planSave"),close=$("planClose");
   const error=$("planError"),history=$("planHistory"),today=db.asOf.slice(0,10);
@@ -164,6 +182,15 @@ export function planEditor(db,entry,api,after){
     return check;
   }
   f.amount.oninput=review;
+  const missingNote="확인 내용 또는 해제 사유가 필요합니다.";
+  f.note.oninput=()=>{if(error.textContent===missingNote)error.textContent="";};
+  dialog.onkeydown=e=>planEnter(e,f,save,()=>{
+    const check=review();
+    const dateIssue=!f.planned.disabled&&!f.planned.reportValidity();
+    if(!dateIssue&&!check.error&&e.target===f.note&&!f.note.value.trim()&&!save.disabled)
+      error.textContent=missingNote;
+    return {...check,dateIssue};
+  });
   full.onclick=()=>{
     if(!writable||busy||f.mode.value!=="set"||r.free<=0n)return;
     f.amount.value=String(r.free);
@@ -184,7 +211,7 @@ export function planEditor(db,entry,api,after){
     form.reset();history.replaceChildren();
     $("planInfo").textContent=$("planTitle").textContent=error.textContent="";
     preview.textContent="";
-    form.onsubmit=f.mode.onchange=f.amount.oninput=full.onclick=null;
+    dialog.onkeydown=form.onsubmit=f.mode.onchange=f.amount.oninput=f.note.oninput=full.onclick=null;
   };
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -192,7 +219,7 @@ export function planEditor(db,entry,api,after){
     const remove=f.mode.value==="remove";
     const {amount,error:invalid}=review();
     if(invalid){f.amount.focus();return;}
-    if(!f.note.value.trim()){error.textContent="확인 내용 또는 해제 사유가 필요합니다.";return;}
+    if(!f.note.value.trim()){error.textContent=missingNote;f.note.focus();return;}
     const request=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
     const data={op:"collection_plan",actor:db.actor,request,entry:entry.id,revision:plan?.revision||0,
       remaining:r.remaining,pending:Number(r.draft),amount,

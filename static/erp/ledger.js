@@ -12,7 +12,7 @@ import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
 import {bankUI,openTrades} from "./bank.js";
-import {needsReview,outstanding,planEditor,planAmountReview} from "./receivables.js";
+import {needsReview,outstanding,planEditor,planAmountReview,planEnter} from "./receivables.js";
 import {paymentTerms,reminders} from "./collections.js";
 
 const kinds = {
@@ -8639,10 +8639,10 @@ function bindDueDraft(form,payload,batch,db){
         <p>${esc(f.party.selectedOptions[0].text)}<br>${esc(f.date.value)} · ${esc(kinds[f.kind.value])} 합계 <b>${amountHTML(total,true)}</b></p>
         ${dueLineDetails(db,rows)}
         <label>예정일자<input name="planned" required type="date" min="${today}" max="9999-12-31" aria-describedby="dueDraftError"></label>
-        <label>예정 금액 (원)<input name="amount" type="text" required inputmode="numeric" aria-describedby="dueAmountHint" ${multiple?"readonly":""}></label>
+        <label>예정 금액 (원)<input name="amount" type="text" required inputmode="numeric" aria-describedby="dueAmountHint dueDraftError" ${multiple?"readonly":""}></label>
         <p><small id="dueAmountHint" role="status"></small>
           ${multiple?"":'<button type="button" data-full>전액 적용</button>'}</p>
-        <label>예정사항<input name="note" maxlength="160" required autocomplete="off"></label>
+        <label>예정사항<input name="note" maxlength="160" required autocomplete="off" aria-describedby="dueDraftError"></label>
         <small>${multiple?"한 전표의 전액을 품목별 금액으로 나누어 같은 날에 등록합니다.":"합계 중 일부 금액도 지정할 수 있습니다."}
           거래 확정 시 일정을 등록할지 선택합니다. 입출금이나 이체는 실행하지 않습니다.</small>
         <div id="dueDraftError" role="alert"></div></div>
@@ -8652,6 +8652,7 @@ function bindDueDraft(form,payload,batch,db){
     const editor=modal.querySelector("form"),fields=editor.elements,error=modal.querySelector("[role=alert]");
     fields.planned.value=plan?.planned||today;
     fields.amount.value=plan?.amount||total;
+    fields.note.value=plan?.note||(noteText.length<=fields.note.maxLength?noteText:label());
     const hint=modal.querySelector("#dueAmountHint"),full=modal.querySelector("[data-full]");
     function previewAmount(){
       const check=dueAmountReview(fields.amount.value,total,multiple);
@@ -8659,7 +8660,9 @@ function bindDueDraft(form,payload,batch,db){
       const dateIssue=plannedDateIssue(fields.planned,kstDate());
       fields.planned.setAttribute("aria-invalid",String(!!dateIssue));
       fields.amount.setAttribute("aria-invalid",String(!!check.error));
-      error.textContent=dateIssue||check.error||"";
+      const missingNote=!fields.note.value.trim();
+      fields.note.setAttribute("aria-invalid",String(missingNote));
+      error.textContent=dateIssue||check.error||(missingNote?"예정사항을 입력하세요.":"");
       hint.innerHTML=check.error?"":check.left?"일정 미지정 "+amountHTML(check.left,true):"전액 "+amountHTML(total,true);
       if(full)full.hidden=check.left===0;
       return {...check,dateIssue};
@@ -8671,8 +8674,10 @@ function bindDueDraft(form,payload,batch,db){
       previewAmount();
       fields.amount.focus();
     };
+    fields.note.oninput=previewAmount;
     previewAmount();
-    fields.note.value=plan?.note||(noteText.length<=fields.note.maxLength?noteText:label());
+    const apply=editor.querySelector('[type="submit"]');
+    editor.onkeydown=e=>planEnter(e,fields,apply,previewAmount);
     modal.querySelector("[data-close]").onclick=()=>modal.close();
     if(plan)modal.querySelector("[data-remove]").onclick=()=>{
       delete payload.duePlan;
@@ -8684,7 +8689,7 @@ function bindDueDraft(form,payload,batch,db){
       const {amount,error:invalid,dateIssue}=previewAmount(),note=fields.note.value.trim();
       if(dateIssue){fields.planned.focus();return;}
       if(invalid){fields.amount.focus();return;}
-      if(!note){error.textContent="예정사항을 입력하세요.";fields.note.focus();return;}
+      if(!note){fields.note.focus();return;}
       if(!button.isConnected||current()?.key!==key){modal.close();return;}
       payload.duePlan={planned:fields.planned.value,amount,note};
       context=key;
