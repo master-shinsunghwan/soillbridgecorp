@@ -5789,7 +5789,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
   modal.setAttribute("aria-label",title);
   modal.innerHTML=`<h2>${title}</h2>
     <div data-library>
-      ${referenceFor?`<p class="priceNote" data-settlement-reference>${kinds[kind]} 적요에서 문구만 복사합니다.</p>`:""}
+      ${referenceFor?`<p class="priceNote" data-settlement-reference>${kinds[kind]} ${locked?"적요를 조회합니다.":"적요에서 문구만 복사합니다."}</p>`:""}
       ${locked?'<p class="priceNote">고정한 적요는 바뀌지 않습니다. 항목을 선택하면 입력 화면으로 돌아갑니다.</p>':""}
       <div class="pickerFields">
         ${choose?"":'<select aria-label="거래 구분">'+opts(descriptionKinds.map(k=>[k,kinds[k]]),kind)+'</select>'}
@@ -6024,6 +6024,13 @@ export function descriptionSearchTerm(value,useValue,locked,suggested){
   return value.trim();
 }
 
+function syncDescriptionLock(lock,memo,searching){
+  lock.textContent=memo.readOnly?"해제":"고정";
+  lock.setAttribute("aria-label",memo.readOnly?"적요 고정 해제":"적요 고정");
+  lock.setAttribute("aria-pressed",String(memo.readOnly));
+  lock.disabled=!memo.value.trim()||searching;
+}
+
 function bindDescription(form,db,api,terms,reviewSide){
   const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
   const preview=form.querySelector("#memoNumber");
@@ -6124,10 +6131,7 @@ function bindDescription(form,db,api,terms,reviewSide){
     }else if(itemReview)itemReview.hidden=true;
     memo.setCustomValidity(searching()?"적요를 선택하거나 검색을 취소하세요.":
       memo.required&&memo.value&&!memo.value.trim()?"공백을 제외한 적요를 입력하세요.":"");
-    lock.textContent=memo.readOnly?"해제":"고정";
-    lock.setAttribute("aria-label",memo.readOnly?"적요 고정 해제":"적요 고정");
-    lock.setAttribute("aria-pressed",String(memo.readOnly));
-    lock.disabled=!memo.value.trim()||searching();
+    syncDescriptionLock(lock,memo,searching());
     find.title=memo.readOnly?"고정한 적요를 유지하고 조회 (F12)":"적요 찾기 (F12)";
   };
   function lookup(useValue){
@@ -10919,45 +10923,62 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     button.setAttribute("aria-haspopup","dialog");
     button.textContent="찾기";
     label.before(wrapper);
-    wrapper.append(label,button);
-    memo.setAttribute("aria-keyshortcuts","F12");
-    const ready=()=>dialog.open&&form.contains(memo)&&!memo.disabled&&!memo.readOnly&&!writing&&!$("moneySubmit").disabled;
+    const lock=document.createElement("button");
+    lock.type="button";
+    lock.tabIndex=-1;
+    lock.id="lockDescription";
+    lock.title="적요 고정·해제 (Alt+L)";
+    wrapper.append(label,button,lock);
+    memo.setAttribute("aria-keyshortcuts","F12 Alt+L");
+    const ready=()=>dialog.open&&form.contains(memo)&&!memo.disabled&&!writing&&!$("moneySubmit").disabled;
     // Only a newly edited question prefix is a query. Leave imported memo text intact.
     let previous=memo.value,searching=false;
+    const sync=()=>syncDescriptionLock(lock,memo,searching);
+    sync();
+    lock.onclick=()=>{
+      if(!ready()||searching||!memo.value.trim())return;
+      memo.readOnly=!memo.readOnly;
+      sync();
+      memo.focus();
+    };
     memo.placeholder="?검색어 또는 F12";
     memo.addEventListener("input",()=>{
       searching=memo.value.startsWith("?");
       if(!searching)previous=memo.value;
+      sync();
       memo.setCustomValidity(searching?"적요를 선택하거나 검색을 취소하세요.":"");
     });
     const restore=()=>{
       memo.value=previous;
       searching=false;
+      sync();
       memo.setCustomValidity("");
     };
     const lookup=useValue=>{
       if(!ready()||document.querySelector("dialog[open]:not(#moneyDialog)"))return;
-      const term=descriptionSearchTerm(memo.value,useValue,false,false);
+      const term=descriptionSearchTerm(memo.value,useValue,memo.readOnly,false);
       if(searching)restore();
       memo.focus();
       const value=memo.value;
       descriptionBook(db,api,source,body=>{
-        if(!ready()||memo.value!==value)return;
+        if(!ready()||memo.readOnly||memo.value!==value)return;
         memo.value=body;
         memo.dispatchEvent(new Event("input",{bubbles:true}));
         memo.focus();
-      },term,false,false,value.trim(),kind);
+      },term,false,memo.readOnly,value.trim(),kind);
     };
     button.onclick=()=>lookup(false);
     memo.addEventListener("keydown",e=>{
       if(e.defaultPrevented||e.isComposing||e.keyCode===229)return;
       // A pending recheck or invalid date must not trap Tab inside the memo.
       const queryKey=searching&&(e.key==="Enter"||e.key==="Tab"&&ready()||e.key==="Escape"&&!e.shiftKey);
-      if(!queryKey&&!(e.key==="F12"&&plainEntryKey(e,true)))return;
+      const toggle=e.altKey&&e.code==="KeyL"&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey;
+      if(!toggle&&!queryKey&&!(e.key==="F12"&&plainEntryKey(e,true)))return;
       e.preventDefault();
       e.stopPropagation();
       if(e.repeat)return;
-      if(e.key==="Escape")restore();
+      if(toggle)lock.click();
+      else if(e.key==="Escape")restore();
       else lookup(true);
     });
     memo.addEventListener("blur",e=>{
