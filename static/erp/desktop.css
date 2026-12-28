@@ -1378,6 +1378,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #slipPrivate .buttons{flex-wrap:wrap}
 [data-applied-private]{color:var(--green);overflow-wrap:anywhere}
 #returnLineBalance,#returnQuantityHint,#returnWarehouseLimit{word-break:keep-all;overflow-wrap:anywhere}
+#moneyFields [data-refresh-cash-balance]+small:not(:empty){display:block;margin:6px 0;word-break:keep-all;overflow-wrap:anywhere;line-height:1.5}
 #moneyFields [data-return-total] button{display:block;max-width:100%;margin-top:6px;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;height:auto;line-height:1.5}
 #moneyFields [data-return-total] button[hidden]{display:none}
 #moneyFields :is([data-return-original],[data-pending-allocation],[data-return-tax-history],[data-return-tax-basis]):not([hidden]){display:block;margin:6px 0;font-size:13px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}

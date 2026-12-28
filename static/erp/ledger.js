@@ -1550,6 +1550,26 @@ export function cashBalanceSnapshot(db,rows){
   return {...db,finance:{...db.finance,books}};
 }
 
+// Preserve the order of the displayed allocations even if another user
+// inserted a transaction while the confirmation dialog was open.
+export function reviewedCashRows(rows,latest,op){
+  const expected=op==="post"?"draft":op==="reverse"?"posted":null;
+  if(!expected||!rows.length)return null;
+  const head=rows[0],group=head.receipt_group?"receipt_group":head.settlement_group?"settlement_group":null;
+  const matches=latest.filter(e=>group?e[group]===head[group]:e.id===head.id);
+  if(matches.length!==rows.length||new Set(rows.map(e=>e.id)).size!==rows.length)return null;
+  const byId=new Map(matches.map(e=>[e.id,e]));
+  const current=rows.map(row=>byId.get(row.id));
+  const keys=["kind","party_id","target_id","book_id","gross","reference","trade_date","payment_method",
+    "receipt_group","settlement_group","bank_ref"];
+  if(rows.some((row,i)=>{
+    const entry=current[i];
+    return !row.id||!entry||row.state!==expected||entry.state!==expected||entry.reversal_id||
+      keys.some(key=>entry[key]!==row[key]);
+  }))return null;
+  return current;
+}
+
 export function settlementBooksMatch(previous,current,party,ids){
   if(previous.partyPrimaryBooks?.[party]!==current.partyPrimaryBooks?.[party])return false;
   const latest=uniqueCashBooks(current.books);
@@ -12854,13 +12874,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       reload.textContent=allocations.length?"장부·미결 잔액 갱신":"장부 잔액 갱신";
       status.setAttribute("role","status");
       refreshHint.after(reload,status);
-      let staleDecision=false;
+      let staleDecision=false,resumeDecision=false;
+      const comparison=decisionHint&&form.querySelector("[data-plan-comparison]");
       reload.onclick=async()=>{
         if(reload.disabled||writing||staleDecision||$("moneyReload"))return;
         const submit=$("moneySubmit");
-        const pauseSubmit=decisionHint&&!submit.disabled;
-        if(pauseSubmit)submit.disabled=true;
+        if(decisionHint){
+          // A failed check must not restore an old forecast or enable a write.
+          // Remember whether this check owns the lock across retries.
+          if(!submit.disabled)resumeDecision=true;
+          submit.disabled=true;
+          decisionHint.textContent="장부 잔액 확인 중…";
+          for(const hint of allocations)hint.textContent="원전표 미결 잔액 확인 중…";
+          if(comparison)comparison.hidden=true;
+        }
         reload.disabled=true;
+        status.classList.remove("baljuWarning");
         status.textContent="확정 잔액 조회 중…";
         if(!decisionHint)updateDraft(cashBalanceSnapshot(db,null));
         try{
@@ -12870,32 +12899,24 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             throw new Error();
           const snapshot=cashBalanceSnapshot(db,fresh.finance.books);
           const updated=snapshot.finance.books;
-          if(updated.some(b=>b.balance==null))throw new Error();
           if(decisionHint){
+            if(updated.find(b=>b.id===head.book_id)?.balance==null)throw new Error();
             const byId=new Map(fresh.finance.entries.map(e=>[e.id,e]));
+            if(byId.size!==fresh.finance.entries.length)throw new Error();
             const pending=draftAllocations(byId.values());
-            const current=rows.map(e=>byId.get(e.id));
+            const current=reviewedCashRows(rows,fresh.finance.entries,op);
             const balances=allocations.length?rows.map(row=>{
-              const target=byId.get(row.target_id);
-              if(!target||target.reference!==row.target||
+              const target=byId.get(row.target_id),prior=entries.get(row.target_id);
+              if(!sameVoucherSource(prior,target)||target.reference!==row.target||
+                  settlementPlanChange(prior,target,db.finance.books,fresh.finance.books)||
                   (op==="post"?target.remaining<row.gross:target.remaining+row.gross>target.gross))return "";
               return settlementBalancePreview(row,target,op,
                 fresh.finance.plans?.find(p=>p.entry_id===row.target_id),pending.get(row.target_id));
             }):[];
-            const groupChanged=groupField&&fresh.finance.entries.filter(e=>e[groupField]===head[groupField]).length!==rows.length;
-            const changed=rows.some((row,i)=>{
-              const entry=current[i];
-              return !entry||entry.reversal_id||["state","kind","party_id","target_id","book_id","gross",
-                "receipt_group","settlement_group","bank_ref"].some(key=>entry[key]!==row[key]);
-            });
-            const preview=changed||groupChanged?"":groupField?voucherDecisionPreview(updated,current,op):
+            const preview=!current?"":groupField?voucherDecisionPreview(updated,current,op):
               cashBookPreview(updated.find(b=>b.id===head.book_id),head.kind,head.gross,op);
-            const comparison=!groupField&&form.querySelector("[data-plan-comparison]");
             const original=byId.get(head.target_id);
-            const previous=entries.get(head.target_id)?.payment_plan;
-            const planChanged=comparison&&(!settlementPlanReview(head,original)||
-              previous?.book!==original.payment_plan.book||previous?.method!==original.payment_plan.method);
-            if(planChanged||!preview||balances.length!==allocations.length||balances.some(value=>!value)){
+            if(!preview||balances.length!==allocations.length||balances.some(value=>!value)){
               if(comparison)comparison.hidden=true;
               staleDecision=true;
               submit.disabled=true;
@@ -12908,16 +12929,27 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
               return;
             }
             allocations.forEach((hint,i)=>{hint.textContent=balances[i];});
-            if(comparison)comparison.textContent=individualPlanText(head,original,fresh.finance.books);
+            if(comparison){
+              if(!groupField)comparison.textContent=individualPlanText(head,original,fresh.finance.books);
+              comparison.hidden=false;
+            }
             decisionHint.textContent=preview;
-          }else updateDraft(snapshot,fresh.finance.entries);
+            if(resumeDecision&&!$("moneyReload"))submit.disabled=false;
+            resumeDecision=false;
+          }else{
+            if(updated.some(b=>b.balance==null))throw new Error();
+            updateDraft(snapshot,fresh.finance.entries);
+          }
           status.textContent="장부 잔액 갱신 완료 · 확정 기준";
         }catch{
-          status.textContent=decisionHint?"갱신 실패 · 이전 잔액입니다. 장부를 다시 확인하세요.":
-            "잔액을 확인하지 못했습니다. 장부 잔액을 다시 갱신하세요.";
+          status.classList.add("baljuWarning");
+          if(decisionHint){
+            decisionHint.textContent="장부 잔액 확인 불가";
+            for(const hint of allocations)hint.textContent="원전표 미결 잔액 확인 불가";
+            status.textContent="잔액을 다시 갱신한 뒤 "+(op==="post"?"확정":"취소")+"하세요. 입력 내용은 유지됩니다.";
+          }else status.textContent="잔액을 확인하지 못했습니다. 장부 잔액을 다시 갱신하세요.";
         }finally{
           reload.disabled=staleDecision;
-          if(pauseSubmit&&!staleDecision&&dialog.open&&form.contains(reload))submit.disabled=false;
         }
       };
     }

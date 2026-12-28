@@ -1016,7 +1016,7 @@ import {voucherSettlementDate} from "../static/erp/ledger.js";
   assert.equal(voucherSettlementDate(lines,[{...row,state:"discarded"},{...row,target_id:"z"}]).min,"2026-12-01");
   console.log("PASS full settlement date includes latest linked reversal on fully paid lines");
 }
-import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch,cashBalanceSnapshot} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch,cashBalanceSnapshot,reviewedCashRows} from "../static/erp/ledger.js";
 {
   const b={id:"b",name:"현금",balance:"0",opening_date:"2026-01-01"};
   const plan={...b,id:"p",name:"예금"};
@@ -1047,6 +1047,27 @@ import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlemen
   }
   console.log("PASS cash picker and preview use matching book balances only, without overwriting the source or bank feed");
   console.log("PASS selected and planned book identity on voucher balance refresh");
+}
+{
+  const base={id:"d1",book_id:"book",kind:"income",state:"draft",gross:700,reference:"A",trade_date:"2026-12-22"};
+  const match=latest=>reviewedCashRows([base],latest,"post");
+  assert.deepEqual(match([{...base,id:"other"},base]),[base]);
+  for(const edit of [{id:"other"},{state:"posted"},{gross:600},{book_id:"other"},{kind:"expense"},
+      {reference:"B"},{reversal_id:"rv"},{trade_date:"2026-12-23"},{bank_ref:"new"}])
+    assert.equal(match([{...base,...edit}]),null);
+  assert.equal(match([base,base]),null);
+  assert.equal(reviewedCashRows([base],[base],"reverse"),null);
+  for(const key of ["receipt_group","settlement_group"]){
+    const first={...base,kind:"receipt",state:"posted",party_id:"S1",target_id:"S-1",[key]:base.id};
+    const last={...first,id:"d2",target_id:"S-2",reference:"B"};
+    const check=latest=>reviewedCashRows([first,last],latest,"reverse");
+    assert.deepEqual(check([last,first]),[first,last]);
+    for(const edit of [{target_id:"S-1"},{party_id:"S2"},{[key]:"other"},{payment_method:"bank"}])
+      assert.equal(check([first,{...last,...edit}]),null);
+    assert.equal(check([first,last,{...last,id:"d3"}]),null);
+    assert.equal(check([first,first]),null);
+  }
+  console.log("PASS posting and reversal refresh verifies exact cash rows and group membership before resuming");
 }
 {
   const a={id:"a",state:"posted",remaining:500,balju_line:"order1"};
