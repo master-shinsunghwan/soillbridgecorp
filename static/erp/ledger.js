@@ -1798,7 +1798,8 @@ export function settlementInputPreview(row,plan,value,limit=BigInt(row.free)){
       parts.push(gap===0n?"예정액과 일치":"예정액보다 "+money(gap<0n?-gap:gap)+"원 "+(gap<0n?"적음":"많음"));
     }
     parts.push("이번 건 확정 후 예상 "+(row.kind==="sale"?"미수":"미지급")+" "+money(BigInt(row.remaining)-amount)+"원");
-    if(row.draft>0n)parts.push("다른 초안 제외 후 배정 가능 "+money(available-amount)+"원");
+    if(limit<available)parts.push("확정 후 선택일 추가 배정 가능 "+money(limit-amount)+"원");
+    else if(row.draft>0n)parts.push("다른 초안 제외 후 배정 가능 "+money(available-amount)+"원");
   }
   return {text:parts.join(" · "),suggested};
 }
@@ -13901,7 +13902,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       noteSlot.insertAdjacentHTML("afterend",originalNotes(row));
       if(expanded)form.querySelector("[data-original-notes]")?.setAttribute("open","");
     }
-    let settlementBlock="",settlementPlan;
+    let settlementBlock="",settlementPlan,settlementHistory,limitForDay;
+    function setSettlementHistory(finance){
+      // A payment and its later reversal can leave today's balance unchanged.
+      settlementHistory=finance.entries.filter(e=>e.target_id===r.id);
+      limitForDay=settlementDateLimit(r,settlementHistory);
+      settlementPlan=finance.plans?.find(p=>p.entry_id===r.id);
+    }
     function blockSettlement(message,checking=false){
       settlementBlock=message;
       const remaining=form.querySelector("[data-original-balance]");
@@ -13969,7 +13976,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const bookIds=[form.elements.book.value,db.finance.partyPrimaryBooks?.[r.party_id],r.payment_plan?.book];
           const bookChange=settlementBooksMatch(db.finance,latest.finance,r.party_id,bookIds)
             ? "":"결제 장부 정보 또는 거래처 주결제 장부가 변경되었습니다. 장부를 다시 확인하세요.";
-          availabilityChange=[catalogChange,bookChange,settlementReselectNotice(r,latest.finance.entries,review,lookupDay,db.finance.entries)].filter(Boolean).join(" ");
+          availabilityChange=[catalogChange,bookChange,settlementReselectNotice(r,latest.finance.entries,review,lookupDay,settlementHistory)].filter(Boolean).join(" ");
           reason=availabilityChange||settlementReviewBlock(r,review);
           if(!latest.finance.books.length||!review.rows.length){
             reason=reason||"선택 가능한 결제 장부 또는 미결 전표가 없습니다.";
@@ -13983,7 +13990,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           reselect.disabled=false;
           reselect.textContent="원전표 다시 선택";
           if(dialog.open&&reselect.isConnected){
-            if(!reason)settlementPlan=latest.finance.plans.find(p=>p.entry_id===r.id);
+            if(!reason)setSettlementHistory(latest.finance);
             blockSettlement(reason?reason+" 입력 내용은 유지됩니다. 저장하려면 원전표를 다시 선택하세요.":"");
             if(!reason){
               refreshSourceNotes(latest.finance.entries.find(entry=>entry.id===r.id),notesOpen);
@@ -14085,10 +14092,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="settle"){
       const f=form.elements;
       payload.quickAvailable=Number(r.free);
-      const limitForDay=settlementDateLimit(r,db.finance.entries);
+      setSettlementHistory(db.finance);
       const initialLimit=limitForDay(f.date.value);
       f.price.value=initialLimit?String(initialLimit):"";
-      settlementPlan=db.finance.plans?.find(p=>p.entry_id===r.id);
       const hint=document.createElement("p");
       hint.className="priceNote";
       hint.dataset.settlementInput="";

@@ -2478,6 +2478,13 @@ import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNot
   assert.equal(check([original],[original,payment],"2026-12-02"),"2026-12-02 배정 한도 변경 · 1,100원 → 0원");
   assert.equal(check([original,payment],[original],"2026-12-19"),"2026-12-19 배정 한도 변경 · 0원 → 1,100원");
   assert.equal(check([original],[original,payment],"2026-12-20"),"");
+  const partial={...payment,gross:2000};
+  const trade={...original,free:3800n,remaining:5000};
+  const history=[partial];
+  const limit=settlementDateLimit(trade,history);
+  assert.equal(limit("2026-12-20"),3800n);
+  assert.equal(limit("2026-12-10"),3000n);
+  assert.equal(settlementReselectNotice(trade,[trade,partial],{rows:[trade]},"2026-12-10",history),"");
   console.log("PASS settlement reselection detects a changed date limit even at unchanged current balance");
 }
 {
@@ -2757,6 +2764,8 @@ import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookB
   const check=settlementInputPreview(row,plan,"2200");
   assert.equal(check.suggested,2200);
   assert.match(check.text,/예정액과 일치.*미수 1,100원.*배정 가능 600원/);
+  assert.match(settlementInputPreview(row,plan,"2200",2300n).text,/선택일 추가 배정 가능 100원/);
+  assert.match(settlementInputPreview(row,plan,"2300",2300n).text,/선택일 추가 배정 가능 0원/);
   for(const value of ["","0","-1","1.5","2801","1e3"])
     assert.match(settlementInputPreview(row,plan,value).text,/2,800원까지/);
   for(const other of [null,{...plan,entry_id:"x"},{...plan,pending:0},{...plan,amount:3000}])
