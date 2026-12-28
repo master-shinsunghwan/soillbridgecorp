@@ -13556,6 +13556,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(form.elements.costType){
         const f=form.elements,charge=Boolean(f.costType.value);
         const missing=!f.party.value;
+        // A charge replaces item-specific controls and fixes the quantity at one.
+        const focused=document.activeElement;
+        if(charge&&dialog.open&&!f.costType.disabled&&
+           ([f.sku,f.manualStock,findItem,itemHistory,calculate,purchases,orders].includes(focused)||
+            (focused===f.qty&&!f.qty.readOnly))){
+          f.costType.focus();
+        }
         if(issued)issued.hidden=missing||f.kind.value!=="sale";
         if(purchases)purchases.hidden=missing||charge||f.kind.value!=="purchase";
         if(orders)orders.hidden=missing||charge||f.kind.value!=="sale";
