@@ -2143,7 +2143,7 @@ export function returnCreditStep(e,name,fields){
   if((name==="reference"||name==="memo")&&price&&!price.hidden&&!price.disabled&&
       !price.readOnly&&price.validity?.valid===false)return "price";
   if(name==="price")return "reference";
-  if(name==="reference")return "memo";
+  if(name==="reference")return fields.memo?.readOnly&&fields.memo.value?.trim()?"review":"memo";
   if(name==="memo")return "review";
 }
 
@@ -5872,7 +5872,9 @@ export function slipMemos(db,api,view,scope="",focused=null){
 // Linked entries copy text only. Returns must never offer the original sale or purchase descriptions.
 export function linkedDescriptionKind(kind){
   if(kind==="sale_return"||kind==="purchase_return")return kind;
-  return kind==="receipt"?"income":kind==="payment"?"expense":null;
+  if(kind==="purchase_refund"||kind==="receipt")return "income";
+  if(kind==="sale_refund"||kind==="payment")return "expense";
+  return null;
 }
 
 function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locked=false,currentMemo="",referenceFor=""){
@@ -11029,7 +11031,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   });
   // F12, typed searches and favorites share the balance snapshot of this field.
   const cashPickerSources=new WeakMap();
-  function bindLinkedDescription(kind){
+  function bindLinkedDescription(kind,saved){
     const source=linkedDescriptionKind(kind),memo=form.elements.memo;
     if(!source||!memo)return;
     const wrapper=document.createElement("div"),button=document.createElement("button");
@@ -11053,8 +11055,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     memo.setAttribute("aria-keyshortcuts","F12 Alt+L");
     const ready=()=>dialog.open&&form.contains(memo)&&!memo.disabled&&!writing&&!$("moneySubmit").disabled;
     // Only a newly edited question prefix is a query. Leave imported memo text intact.
-    let previous=memo.value,searching=false;
-    const sync=()=>syncDescriptionLock(lock,memo,searching);
+    // A balance reload recreates the form. Never turn an unfinished query into voucher text.
+    let previous=saved?.previous??memo.value,searching=saved?.searching??false;
+    if(saved)memo.readOnly=saved.locked;
+    const sync=()=>{
+      syncDescriptionLock(lock,memo,searching);
+      memo.setCustomValidity(searching?"적요를 선택하거나 검색을 취소하세요.":"");
+    };
     sync();
     lock.onclick=()=>{
       if(!ready()||searching||!memo.value.trim())return;
@@ -11067,13 +11074,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       searching=memo.value.startsWith("?");
       if(!searching)previous=memo.value;
       sync();
-      memo.setCustomValidity(searching?"적요를 선택하거나 검색을 취소하세요.":"");
     });
     const restore=()=>{
       memo.value=previous;
       searching=false;
       sync();
-      memo.setCustomValidity("");
     };
     const lookup=useValue=>{
       if(!ready()||document.querySelector("dialog[open]:not(#moneyDialog)"))return;
@@ -11111,6 +11116,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       e.preventDefault();
       lookup(true);
     });
+    return ()=>({previous,searching,locked:memo.readOnly});
   }
   function isSettlementEntry(){
     return payload?.op==="voucher_settlement"||
@@ -12837,6 +12843,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const dateHint=form.querySelector("[data-cash-date]");
     const reviewReference=bindReferenceCheck(f.reference,db.finance.entries);
+    const readDescription=refund?bindLinkedDescription(kind,restore?.description):null;
     form.oninput=e=>{
       reviewReference();
       if(check.hasAttribute("data-stale"))return;
@@ -12895,6 +12902,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(writing||check.disabled||!dialog.open)return;
       const prior=refund?initial.finance.books.find(b=>b.id===choice.value):candidates.find(t=>t.id===choice.value);
       const saved={choice:choice.value,free,available:prior?.free,request:payload.request,
+        description:readDescription?.(),
         query:form.querySelector("[data-carry-search]")?.value,
         fields:Object.fromEntries(["date","price","reference","memo","slipNote"].map(k=>[k,f[k].value]))};
       const fields=$("moneyFields");

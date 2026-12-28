@@ -1249,6 +1249,10 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
         returnCreditStep({key:"Enter",[mod]:true},name,fields),undefined);
     }
     assert.equal(returnCreditStep({key:"Enter"},"slipNote",fields),undefined);
+    fields.memo={readOnly:true,value:"환불"};
+    assert.equal(returnCreditStep({key:"Enter"},"reference",fields),"review");
+    fields.price={validity:{valid:false}};
+    assert.equal(returnCreditStep({key:"Enter"},"reference",fields),"price");
   }
   assert.equal(cashDateLimit("2026-01-02","2026-01-01","반품일").reason,"장부 기초 기준일");
   assert.equal(cashDateLimit("2026-01-02","2026-01-02","반품일").reason,"장부 기초 기준일과 반품일");
@@ -1599,6 +1603,10 @@ assert.equal(itemDescription("   ","",true,"뚜껑"),null);
   const shared=[...cash,{...cash[0],retired:true},...rows];
   assert.deepEqual(matchingDescriptions(shared,linkedDescriptionKind("receipt"),""),[cash[0]]);
   assert.deepEqual(matchingDescriptions(shared,linkedDescriptionKind("payment"),""),[cash[1]]);
+  assert.deepEqual(matchingDescriptions(shared,linkedDescriptionKind("purchase_refund"),""),[cash[0]]);
+  assert.deepEqual(matchingDescriptions(shared,linkedDescriptionKind("sale_refund"),""),[cash[1]]);
+  assert.equal(linkedDescriptionKind("purchase_credit"),null);
+  console.log("PASS refund descriptions follow cash direction without treating carry credits as cash");
   const returns=["sale_return","purchase_return"].map(kind=>({kind,name:"회수",body:"반품"}));
   const mixed=[...shared,...returns,{...returns[0],retired:true}];
   for(const row of returns)
