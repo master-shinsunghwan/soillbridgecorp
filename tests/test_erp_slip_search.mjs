@@ -3342,16 +3342,20 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
     }
   }
   console.log("PASS manual item shortcuts preserve modifiers and IME composition");
-  for(const name of ["date","party","kind","slipCategory","memo","reference","slipNote","paymentMethod","planBook"]){
+  for(const name of ["date","party","kind","slipCategory","memo","reference","slipNote","paymentMethod","planBook","slipPriority","noProof"]){
     for(const key of ["F2","F5"])assert.equal(appendItemShortcut(key,name),true);
     assert.equal(appendItemShortcut("F12",name),false);
   }
   for(const key of ["F2","F5","F12"]){
-    assert.equal(appendItemShortcut(key,"",true),key!=="F12");
+    // Unnamed controls include the line list, automatic numbering and repeat-entry options.
+    assert.equal(appendItemShortcut(key,""),key!=="F12");
+    assert.equal(appendItemShortcut(key,"",true),false);
     for(const name of ["sku","qty","manualStock"])assert.equal(appendItemShortcut(key,name),false);
     for(const name of ["price","tax"])assert.equal(appendItemShortcut(key,name),true);
   }
   console.log("PASS voucher header shortcuts add an item without replacing the current SKU or taking over F12");
+  assert.equal(appendItemShortcut("F8",""),false);
+  console.log("PASS voucher options and list shortcuts keep the active line while the item picker can replace it");
   console.log("PASS voucher keyboard commands and IME exclusions");
 }
 {

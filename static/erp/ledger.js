@@ -7957,12 +7957,11 @@ export function manualListShortcut(e){
   if(e.code==="KeyN"||e.key?.toLowerCase()==="n")return "clear";
   if(e.code==="KeyX"||e.key?.toLowerCase()==="x")return "confirmClose";
 }
-// The item and quantity fields edit the current line. Voucher-wide controls
-// add a line instead. Dedicated F12 lookups take precedence in slipShortcut.
-export function appendItemShortcut(key,name,categoryLookup=false){
-  if(["price","tax"].includes(name))return ["F2","F5","F12"].includes(key);
-  return ["F2","F5"].includes(key)&&(categoryLookup||
-    ["date","party","kind","memo","reference","slipNote","slipCategory","paymentMethod","planBook"].includes(name));
+// A focused list row need not be the line being edited. Only controls for
+// selecting the current item should ever open a replacement from F2/F5.
+export function appendItemShortcut(key,name,itemPicker=false){
+  if(key==="F12")return name==="price"||name==="tax";
+  return (key==="F2"||key==="F5")&&!itemPicker&&!["sku","qty","manualStock"].includes(name);
 }
 
 export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false,hasRecentPrice=false,blankItem=false){
@@ -13146,7 +13145,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란·목록 또는 결제방법·결제장부에서 Insert">다음 품목 추가 (Insert)</button> '+
-          '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F5 F12" title="거래일·거래처·거래 구분·적요·전표번호·참고사항·거래범주·결제방법·결제장부에서 F2로 다른 품목 추가. 단가·세액은 F2 또는 F12">품목 일괄등록</button> '+
+          '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F5 F12" title="전표 공통 입력란 또는 품목 목록에서 F2로 품목 추가 · 단가·세액에서는 F12도 가능 · 여러 품목일 때 F5로 목록 이동">품목 일괄등록</button> '+
           '<button type="button" id="sortManualItems" aria-haspopup="dialog" aria-keyshortcuts="Control+Backspace" title="품목 선택·목록에서 Ctrl+Backspace" hidden>순서 변경</button>'+
           '<button type="button" id="clearManualItems" aria-keyshortcuts="Alt+N" title="저장하지 않은 품목 목록 초기화 (Alt+N)" hidden>품목 목록 초기화</button>'+
           '<button type="button" id="previewManualItems" aria-haspopup="dialog" aria-keyshortcuts="F9" hidden>명세 미리보기 (F9)</button>'+
@@ -13159,7 +13158,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           '<button type="button" data-blank-taxes="round" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="truncate" hidden title="품목별 계산 · 면세 표시와 입력된 세액은 유지합니다."></button>'+
           '<button type="button" data-blank-taxes="zero" hidden title="품목대장 면세 표시 중 빈 세액만 0원으로 채웁니다. 기존 세액과 비고는 유지합니다."></button>'+
-          '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F5"></section>';
+          '<section id="manualItemList" hidden aria-label="품목별 초안" aria-keyshortcuts="F2 F5"></section>';
         html+='<div data-repeat-options><label class="priceCheck"><input type="checkbox" data-continue-entry'+(quickDay?' data-quick-repeat':'')+'>초안 저장 후 연속 입력</label>'+
           '<small>거래일·구분·'+(isCash()?"장부":"거래처")+'를 이어 받습니다. 전표번호는 매번 새로 지정합니다. 적요와 고정 상태는 다음 전표로 이어지지 않습니다.'+
           (allowStock?' 다음 전표의 품목과 재고 반영 창고는 다시 선택하세요.':'')+'</small>'+
@@ -15177,7 +15176,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const pick=$("findItem"),party=form.elements.party;
       if(!pick||pick.hidden||!party||party.disabled&&!batch)return;
       return withPendingCategory(()=>{
-        if(batch&&appendItemShortcut(e.key,e.target.name,!!e.target.closest(".categoryLookup"))&&
+        if(batch&&appendItemShortcut(e.key,e.target.name,e.target===pick)&&
             batch.appendFromShortcut())return;
         pick.click();
       });
