@@ -5,7 +5,7 @@ import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalA
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderReturnLimit,saleOrderRows} from "./stock.js";
-import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -4435,10 +4435,6 @@ export function ledgerDescription(mode,item,memo,missing=""){
 }
 
 // Period item details also include uncoded lines. Sum exactly the rows in the preview.
-function tradeDirection(row){
-  return BigInt(sign(row))*(row.kind.endsWith("_return")?-1n:1n);
-}
-
 export function ledgerItemAmounts(records){
   const bucket=()=>({count:0,net:0n,tax:0n,gross:0n});
   const totals={purchase:bucket(),sale:bucket()};
@@ -11129,7 +11125,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const acct=isCash(), q=view.query.trim();
     const match=acct?ledgerLineLookup(q,books,returnReference):partyLedgerLookup(q,db.parties,movementById,books,returnReference);
     const cells=r=>[r.effective_on,voucherNumber(r),caption(r),acct?r.book:r.party+" · "+r.party_code,
-      r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(r.gross)]:
+      r.memo+(r.credit_amount?" · "+modeName(r)+" "+money(r.credit_amount)+"원":""),...(view.drafts?[money(tradeDirection(r)*BigInt(r.gross))]:
       acct?[r.cash>0?money(r.cash):"",r.cash<0?money(-r.cash):"",money(r.book_balance)]:
       [r.ar?money(r.ar):"",r.ap?money(r.ap):"",money(r.ar_balance),money(r.ap_balance)])];
     $("tree").querySelectorAll('[data-task="scope"]').forEach(b=>{
@@ -11220,7 +11216,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           cells(r).map((v,j)=>`<td class="${j>=5?"num":""}"${j===2?tradeAttribute(r.kind):""}>${j>=5?amountHTML(v)||esc(v):j===4?slipMemoCell(listMemo(r),v):esc(v)}</td>`).join("")+
           "</tr>").join("")+"</tbody></table><div class='cards'>"+
         listRows.map((r,i)=>`<button data-record="${i}"><span>${internalMarks(r)}${tradeLabel(r.kind,caption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
-          <small>${esc(r.effective_on)} · ${esc(voucherNumber(r))}${r.displayLines?" · "+r.displayLines.length+"행":""}${r.return_mode?" · "+modeName(r):""}</small></span><b>${amountHTML(view.drafts?r.gross:acct?r.cash:r.ar||r.ap||
+          <small>${esc(r.effective_on)} · ${esc(voucherNumber(r))}${r.displayLines?" · "+r.displayLines.length+"행":""}${r.return_mode?" · "+modeName(r):""}</small></span><b>${amountHTML(view.drafts?tradeDirection(r)*BigInt(r.gross):acct?r.cash:r.ar||r.ap||
             (r.credit_amount?-sign(r)*r.credit_amount:r.cash??0),true)}</b></button>`).join("")+"</div>";
     }
     list.scrollTop=view.scroll;
@@ -11392,7 +11388,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ["거래일",r.trade_date],["적요",r.memo],["거래범주",voucherLabels(r)],["거래처",r.party&&r.party+" · "+r.party_code],["장부",r.book],
       ["선택 행 반영",!view.drafts&&(isCash()?cashRowEffect(r):partyRowEffect(r))],
       ["원전표",r.target],["입력자","#"+r.author],["확정자",r.reviewer&&"#"+r.reviewer],
-      ["공급가 계산",!r.book_id&&!r.credit_source_id&&money(r.quantity)+" × "+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
+      [r.kind.endsWith("_return")||r.factor===-1?"원금액 계산":"공급가 계산",!r.book_id&&!r.credit_source_id&&money(r.quantity)+" × "+money(r.price)+"원 + 세액 "+money(r.tax)+"원"],
       ["반품 처리",r.return_mode&&modeName(r)+" "+money(r.credit_amount)+"원"],
       ["반품 전표",entries.get(r.credit_source_id)?.reference],
       ["현재 미결",r.remaining!=null&&money(r.remaining)+"원"],["취소",r.reversed_on&&r.reversed_on+" · "+r.reason]
@@ -11495,7 +11491,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const privateNotice=changes.get(r.id);
     const postedNotice=group.length>1?posted.get(r.id)?.notice:postedPrivateNotice(r,db.finance.privateItems);
-    const total=BigInt(sign(r))*(voucher?voucher.gross:settlement.length?BigInt(settlementTotal(settlement)):BigInt(r.gross));
+    const total=tradeDirection(r)*(voucher?voucher.gross:settlement.length?BigInt(settlementTotal(settlement)):BigInt(r.gross));
     function lineValue(title,value){
       if(title==="이전 단가"){
         // The prior reference is user text. Only format amounts after that prefix.
@@ -11504,7 +11500,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const prefix=basis.trade_date+" "+basis.reference+" · ";
         return esc(prefix)+highlightWon(esc(value.slice(prefix.length)));
       }
-      return ["선택 행 반영","공급가 계산","반품 처리","현재 미결","미처리"].includes(title)?
+      return ["선택 행 반영","공급가 계산","원금액 계산","반품 처리","현재 미결","미처리"].includes(title)?
         highlightWon(esc(value)):esc(value);
     }
     out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null})}</table>

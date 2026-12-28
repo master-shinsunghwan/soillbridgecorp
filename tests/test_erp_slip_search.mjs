@@ -1786,6 +1786,19 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   const line={quantity:3,gross:3300,tax:300,price:1000,memo:"<내부>"};
   const item={name:"팬",code:"P",unit:"개&세트"};
   const table=slipLineTable(line,item);
+  for(const kind of ["sale_return","purchase_return","sale","purchase"]){
+    for(const factor of [1,-1]){
+      const row={...line,kind,factor};
+      const negative=kind.endsWith("_return")!==(factor===-1);
+      const sign=negative?"-":"",tone=negative?"negative":"positive";
+      const amounts=text=>Array.from(text.matchAll(/data-amount="(\w+)">([^<]+)/g),m=>m.slice(1));
+      const net=[tone,sign+"3,000"],vat=[tone,sign+"300"];
+      assert.deepEqual(amounts(slipLineTable(row,item)),[["positive","1,000"],net,vat,net,vat]);
+      assert.deepEqual(amounts(slipLineTable({...row,tax:0,gross:3000},item)).at(-1),["zero","0"]);
+      assert.equal(row.gross,3300);
+    }
+  }
+  console.log("PASS return and reversal details sign net and tax once while preserving unit price");
   const stored={...line,manual_stock_id:"s",item_note:"<검수>"};
   const detailDb={permissions:["erp_view"],stock:[{id:"s",code:"P",warehouse:"본&창고"}]};
   const details=slipLineTable(stored,item,null,null,{detailDb});
@@ -1793,6 +1806,11 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   assert.match(details,/품목 비고 · 내부용 · &lt;검수&gt;/);
   assert.doesNotMatch(slipLineTable(stored,item),/검수|창고/);
   const first={...stored,id:"first",sku_id:"a"},second={...line,id:"second",sku_id:"b"};
+  const reversal=slipLineTable({...second,kind:"sale",factor:-1},item,{lines:[first,second],gross:6600n,tax:600n},
+    new Map([["a",item],["b",item]]));
+  assert.equal(reversal.match(/data-amount="negative">-3,000/g).length,2);
+  assert.match(reversal,/<tfoot[^]*data-amount="negative">-6,000[^]*data-amount="negative">-600/);
+  assert.equal(reversal.match(/data-amount="positive">1,000/g).length,2);
   const mixed=slipLineTable(second,item,{lines:[first,second],gross:6600n,tax:600n},
     new Map([["a",item],["b",item]]),{detailDb});
   assert.match(mixed,/data-line-id="first"[^]*본&amp;창고[^]*검수[^]*data-line-id="second"/);
