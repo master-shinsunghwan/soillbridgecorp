@@ -118,9 +118,7 @@ def validate_use(db, entry, expected_credit=None):
     if uses["last_undo"] and uses["last_undo"] > entry["trade_date"]:
         raise Invalid("이전 환불·차감 취소일 이후로 입력하세요.")
     if expected_credit is not None and source["credit_amount"] - uses["used"] != expected_credit:
-        if action == "refund":
-            raise Invalid("반품 잔액이 변경되었습니다. 창을 닫고 새로고침한 뒤 환불 내역과 미확정 초안을 확인하세요.")
-        raise Invalid("반품 잔액이 변경되었습니다. 창을 닫고 새로고침한 뒤 반품과 차감 초안을 확인하세요.")
+        raise EntryChanged(source["id"], "반품 잔액이 변경되었습니다. 잔액을 다시 조회하고 처리 금액을 확인하세요.")
     if uses["used"] + entry["gross"] > source["credit_amount"]:
         raise Invalid("처리 가능한 반품 잔액을 초과합니다. 미확정 초안도 확인하세요.")
     return source
@@ -198,7 +196,7 @@ def validate(db, entry, *, quick_available=None, expected_credit=None):
         available = parent["gross"] - applied - pending["amount"]
         if available != quick_available or entry["gross"] > available:
             if expected_credit is not None:
-                raise Invalid("후속 전표의 차감 가능 금액이 변경되었습니다. 창을 닫고 새로고침한 뒤 미결 잔액과 초안을 확인하세요.")
+                raise EntryChanged(parent["id"], "후속 전표의 차감 가능 금액이 변경되었습니다. 잔액을 다시 조회하고 처리 금액을 확인하세요.")
             raise EntryChanged(parent["id"], "배정 가능 금액을 다시 확인하세요. 미결 원전표와 초안을 확인하세요.")
     if entry["kind"].endswith("_return") and pending["returned"]:
         total_qty = returned + pending["returned"] + entry["quantity"]

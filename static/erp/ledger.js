@@ -11372,11 +11372,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       (next?' <span data-carry-target>후속 전표 · '+esc(carryTargetLabel(next))+"</span> "+reviewHistoryLink(next,"후속 전표 이력"):picking&&source.return_mode==="carry"?
         ' <button type="button" data-review-history data-carry-history aria-haspopup="dialog" hidden>후속 전표 이력</button>':"")+"</p>";
   }
-  function useCredit(r){
+  function markCreditStale(check){
+    check.dataset.stale="";
+    $("moneySubmit").disabled=true;
+    form.querySelector("[data-credit-free]").textContent="잔액 확인 필요";
+    for(const hint of form.querySelectorAll("[data-refund-preview],[data-carry-preview],[data-slip-balance],[data-slip-book-info],[data-credit-status]"))
+      hint.hidden=true;
+  }
+  function useCredit(r,restore=null){
+    const initial=db,source=entries.get(r.id);
     const refund=r.return_mode==="refund",side=r.kind.split("_")[0];
     const candidates=openTrades(db.finance.entries,kstDate()).filter(t=>t.party_id===r.party_id&&
       t.kind===side&&t.trade_date>=r.trade_date&&t.serial>r.serial&&t.free>0n);
+    if(restore&&!refund&&restore.choice&&!candidates.some(t=>t.id===restore.choice))
+      throw Error("후속 전표에 차감 가능한 잔액이 없습니다. 다른 전표를 선택해 다시 조회하세요.");
     if(refund?!books.length:!candidates.length){
+      if(restore)throw Error("처리할 장부 또는 후속 전표가 없습니다. 원장을 확인하세요.");
       $("notice").classList.remove("success");
       $("notice").textContent=refund?"입출금 장부를 먼저 추가하세요.":
         "같은 거래처 코드로 반품 이후에 확정한 "+kinds[side]+" 미결 전표가 있어야 차감할 수 있습니다.";
@@ -11391,11 +11402,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return {entry,skuCode:skuCodes.get(entry.sku_id),option:[entry.id,label+" · 차감 가능 "+money(entry.free)+"원"],movementLine:journalMovementLine(entry,movementById),
         search:[label,entry.memo],amounts:{합계:entry.gross,미결:entry.remaining,초안:entry.draft??0n,가능:entry.free}};
     });
-    payload={op:"draft",actor:db.actor,request:requestKey(),kind,party:r.party_id,creditSource:r.id};
+    payload={op:"draft",actor:db.actor,request:restore?.request||requestKey(),kind,party:r.party_id,creditSource:r.id};
     if(refund)payload.refundAvailable=free;
     $("moneyTitle").textContent=kinds[kind]+" 등록";
     $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
-      "　처리 가능 "+money(free)+"원</p>"+creditHistory(r,null,true)+settlementPartyHint(r)+field("date","처리일","date",kstDate())+
+      '　<span data-credit-free>처리 가능 '+money(free)+"원</span></p>"+creditHistory(r,null,true)+settlementPartyHint(r)+
+      '<button type="button" data-credit-reload>잔액 다시 조회</button>'+
+      '<small class="priceNote" data-credit-status role="status" hidden></small>'+field("date","처리일","date",kstDate())+
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
       (refund?select("book","입출금 장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),"")+
         '<small data-slip-balance aria-live="polite" hidden></small>':
@@ -11410,7 +11423,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         "선택한 전표의 미결 금액만 줄어듭니다. 통장 잔액과 재고는 유지됩니다.")+"</p>";
     const f=form.elements;
     f.price.max=free;
-    let amountEdited=false;
+    let amountEdited=!!restore;
+    const check=form.querySelector("[data-credit-reload]"),status=form.querySelector("[data-credit-status]");
+    const choice=refund?f.book:f.target;
+    if(restore){
+      choice.value=restore.choice;
+      for(const [key,value] of Object.entries(restore.fields))f[key].value=value;
+      const target=candidates.find(t=>t.id===choice.value);
+      status.hidden=false;
+      status.textContent="조회 완료 · 반품 처리 가능 "+money(restore.free)+"원 → "+money(free)+"원"+
+        (!refund&&target?" · 후속 전표 차감 가능 "+money(restore.available)+"원 → "+money(target.free)+"원":"")+
+        " · 입력 금액을 확인한 뒤 직접 저장하세요.";
+    }
     if(!refund){
       const search=form.querySelector("[data-carry-search]");
       const render=()=>{
@@ -11421,6 +11445,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(id!==f.target.value)form.oninput({target:f.target});
       };
       bindSearchInput(search,render);
+      if(restore?.query){
+        const matches=settlementLookup(restore.query);
+        if(!choice.value||targets.some(t=>t.entry.id===choice.value&&matches(t))){
+          search.value=restore.query;
+          render();
+        }else status.textContent+=" 선택한 전표를 유지하려고 이전 검색 조건을 해제했습니다. 이전 검색어 · "+restore.query;
+      }
       // Holding Down to leave search must not assign a credit to the first result.
       let fromCarrySearch=false;
       f.target.onkeydown=e=>{
@@ -11446,6 +11477,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const dateHint=form.querySelector("[data-cash-date]");
     form.oninput=e=>{
+      if(check.hasAttribute("data-stale"))return;
+      if(e?.target===choice)status.hidden=true;
       if(refund){
         const balanceHint=form.querySelector("[data-slip-balance]");
         updateCashDate(dateHint,r.trade_date,r.party_id,"반품일",lastUndo);
@@ -11496,8 +11529,49 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneySubmit").textContent="초안 저장";
     bindDraftControls(true,false,refund);
     $("moneyError").textContent="";
-    dialog.showModal();
-    (refund?f.book:f.target).focus();
+    check.onclick=async()=>{
+      if(writing||check.disabled||!dialog.open)return;
+      const prior=refund?initial.finance.books.find(b=>b.id===choice.value):candidates.find(t=>t.id===choice.value);
+      const saved={choice:choice.value,free,available:prior?.free,request:payload.request,
+        query:form.querySelector("[data-carry-search]")?.value,
+        fields:Object.fromEntries(["date","price","reference","memo","slipNote"].map(k=>[k,f[k].value]))};
+      const fields=$("moneyFields");
+      markCreditStale(check);
+      writing=fields.inert=check.disabled=$("moneyClose").disabled=true;
+      status.hidden=false;
+      status.textContent="반품 잔액과 연결 전표 확인 중…";
+      try{
+        if(!await refresh())throw Error("잔액을 확인하지 못했습니다. 다시 조회하세요.");
+        if(!dialog.open||!check.isConnected)return;
+        const next=entries.get(source.id),balance=creditBalances.get(source.id);
+        if(db.actor!==initial.actor||!canWrite()||!db.permissions.includes("erp_finance_view")||
+            !sameVoucherSource(source,next)||next.return_mode!==source.return_mode||
+            next.target_id!==source.target_id||next.credit_amount!==source.credit_amount||
+            voucherCatalogChange(source,initial,db))
+          throw Error("반품 전표 또는 접근 권한이 변경되었습니다. 원장에서 다시 확인하세요.");
+        if(!balance||balance.left<=balance.pending)throw Error("추가 처리할 반품 잔액이 없습니다. 초안과 확정 내역을 확인하세요.");
+        if(saved.choice){
+          const current=refund?books.find(b=>b.id===saved.choice):entries.get(saved.choice);
+          const changed=refund?
+            !prior||!current||bookLabel(current)!==bookLabel(prior)||current.opening_date!==prior.opening_date:
+            !sameVoucherSource(prior,current)||voucherCatalogChange(prior,initial,db);
+          if(changed)
+            throw Error("선택한 장부 또는 후속 전표가 변경되었습니다. 대상을 다시 확인하세요.");
+        }
+        useCredit(next,saved);
+      }catch(error){
+        if(dialog.open&&check.isConnected){
+          status.textContent="조회 미완료";
+          $("moneyError").textContent=error.message;
+          check.disabled=false;
+        }
+      }finally{
+        writing=fields.inert=$("moneyClose").disabled=false;
+        if(dialog.open)(check.isConnected?check:form.elements.price).focus();
+      }
+    };
+    if(!dialog.open)dialog.showModal();
+    if(!restore)choice.focus();
   }
 
   // This is a current catalog hint only. Never infer an exemption from zero tax
@@ -14720,12 +14794,20 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         draftError.focus();
       }
       if(err.changedEntry&&["post","discard","reverse"].includes(data.op))showChangedDecision(err);
+      if(data.op==="draft"&&data.creditSource&&err.changedEntry&&
+          [data.creditSource,data.target].includes(err.changedEntry)){
+        const check=form.querySelector("[data-credit-reload]");
+        if(check){
+          markCreditStale(check);
+          check.focus();
+        }
+      }
     }
     finally{
       if(data.extraItems)$("moneyFields").inert=false;
       if(repeat)repeat.disabled=!!data.extraItems&&!data.oneVoucher;
       writing=$("moneyClose").disabled=false;
-      $("moneySubmit").disabled=$("moneySubmit").hidden;
+      $("moneySubmit").disabled=$("moneySubmit").hidden||!!form.querySelector("[data-credit-reload][data-stale]");
     }
     if(recheckSource&&dialog.open&&form.contains(recheckSource)){
       settlementBlocks.get(recheckSource)("배정 가능 금액을 다시 확인하세요.");

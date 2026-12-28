@@ -2522,8 +2522,9 @@ class Inventory(unittest.TestCase):
             self.assertEqual(next(e["remaining"] for e in state["entries"] if str(e["id"])==sale),0)
             self.assertEqual(sum(r["ar"] for r in state["activity"] if str(r["id"]) in [sale,paid,ret]),0)
         check(132000)
-        with self.assertRaisesRegex(erp.Invalid,"반품 잔액"):
+        with self.assertRaisesRegex(erp.EntryChanged,"반품 잔액") as conflict:
             self.entry("sale_refund",False,creditSource=ret,book=book,price=100,refundAvailable=21000)
+        self.assertEqual(conflict.exception.entry,ret)
         for invalid in (0, True, "22000"):
             with self.assertRaises(erp.Invalid):
                 self.entry("sale_refund",False,creditSource=ret,book=book,price=100,refundAvailable=invalid)
@@ -2558,9 +2559,10 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 self.entry(kind,creditSource=ret,price=100,**params)
         for source_free,target_free,reason in [(23000,11000,"반품 잔액"),(22000,11500,"후속 전표")]:
-            with self.assertRaisesRegex(erp.Invalid, reason):
+            with self.assertRaisesRegex(erp.EntryChanged, reason) as conflict:
                 self.entry("purchase_credit",False,target=first,creditSource=ret,price=100,
                            carryAvailable=source_free,carryTargetAvailable=target_free)
+            self.assertEqual(conflict.exception.entry,ret if source_free!=22000 else first)
         use = self.entry("purchase_credit",target=first,creditSource=ret,price=11000,
                          carryAvailable=22000,carryTargetAvailable=11000)
         with self.assertRaises(erp.Invalid):
