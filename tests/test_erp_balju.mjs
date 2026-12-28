@@ -21,6 +21,16 @@ import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
   assert.ok(orderRowSearch("주문행:U 예약행:U")({line_ref:"U"},item,null,[]));
   console.log("PASS order search separates original kit and reservation identities");
 }
+import {orderReturnLimit} from "../static/erp/stock.js";
+{
+  const row={quantity:14,remaining:4,shipped:10,returned:2,available:87};
+  assert.equal(orderReturnLimit(row),8);
+  assert.equal(orderReturnLimit({...row,available:0}),8);
+  assert.equal(orderReturnLimit({...row,shipped:2}),0);
+  assert.equal(orderReturnLimit({...row,shipped:1}),0);
+  assert.equal(orderReturnLimit({...row,shipped:0,returned:0}),0);
+  console.log("PASS returns use the order line shipment less prior returns, independent of stock and open reservations");
+}
 import {candidateStock,setBalance,setEntries,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderStatus,sortOrderRows,copyOrderPlan} from "../static/erp/stock.js";
 
 {

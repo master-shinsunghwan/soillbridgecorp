@@ -540,6 +540,9 @@ export function orderMatches(row,filter,today){
   }
 }
 
+export function orderReturnLimit(row){
+  return Math.max(0,row.shipped-row.returned);
+}
 export function orderStatus(row){
   const state=row.remaining?(row.shipped?"부분 출고":"접수"):(row.shipped?"출고 종료":"취소");
   const cancelled=orderMatches(row,"cancelled")&&state!=="취소";

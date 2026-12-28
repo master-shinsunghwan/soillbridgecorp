@@ -1,4 +1,16 @@
-import {adjacentTradeDates,journalDateCounts,tradeTone,tradeLabel,tradeAttribute} from "../static/erp/desktop.js";
+import {adjacentTradeDates,journalDateCounts,tradeTone,tradeLabel,tradeAttribute,dailyReportDate} from "../static/erp/desktop.js";
+
+{
+  const today="2026-12-28",day="2026-12-23";
+  for(const period of ["1","2"]){
+    assert.equal(dailyReportDate({period,from:day,to:day},today),day);
+    assert.equal(dailyReportDate({period,from:"2026-12-29",to:"2026-12-29"},today),today);
+  }
+  for(const [from,to] of [[day,today],[day,""],["",""],["0001-01-01","0001-01-01"]])
+    assert.equal(dailyReportDate({period:"2",from,to},today),today);
+  assert.equal(dailyReportDate({period:"0",from:day,to:day},today),today);
+  console.log("PASS daily report honors identical start and end dates from period history");
+}
 {
   assert.equal(tradeTone("sale"),"sale");
   assert.equal(tradeTone("income"),"income");

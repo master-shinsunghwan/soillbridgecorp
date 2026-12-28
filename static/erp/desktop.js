@@ -4753,10 +4753,15 @@ function tradeChart(db,v){
   draw();modal.showModal();
 }
 
+export function dailyReportDate({period,from,to},today){
+  const singleDay=period==="1"||(period==="2"&&from===to);
+  return singleDay&&from>="0001-01-02"&&from<=today?from:today;
+}
+
 function dayReport(db,v){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const today=db.asOf.slice(0,10),modal=document.createElement("dialog");
-  const initial=v.period==="1"&&v.from&&v.from<=today?v.from:today;
+  const initial=dailyReportDate(v,today);
   modal.id="tradePreview";
   modal.className="ioReport dailyReport";
   modal.setAttribute("aria-label","일일 거래 보고");
