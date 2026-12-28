@@ -875,6 +875,10 @@ export function needsSlipDateReview(name,fields,reviewMemo=false){
       trades.includes(fields.kind?.value)&&!date.validity.valid;
   }
   if(fields.returnMode&&(amountStep||name==="movement"))return !date.validity.valid;
+  // Linked receipts and payments have different full and quick field orders.
+  // Neither path may skip the original trade or book opening date limit.
+  if(linkedPaymentFields(fields)&&["reference","memo","slipCategory","price"].includes(name))
+    return !date.validity.valid;
   if(amountStep){
     const kind=fields.kind?.value;
     if(trades.includes(kind))return !!fields.party?.value&&!date.validity.valid;

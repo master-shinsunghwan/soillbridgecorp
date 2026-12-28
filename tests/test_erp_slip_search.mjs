@@ -540,6 +540,21 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
   console.log("PASS F9 memo date review preserves the next empty amount across six entry types");
 }
 {
+  for(const value of ["receipt","payment"]){
+    const fields={kind:{value},book:{value:"b"},price:{value:"150"},date:{validity:{valid:false}}};
+    for(const quick of [true,false]){
+      for(const key of ["reference","memo","slipCategory","price"]){
+        assert.ok(needsSlipDateReview(key,fields,quick));
+        assert.equal(needsSlipDateReview(key,{...fields,book:{value:""}},quick),false);
+        assert.equal(needsSlipDateReview(key,{...fields,price:{readOnly:true}},quick),false);
+        assert.equal(needsSlipDateReview(key,{...fields,date:{validity:{valid:true}}},quick),false);
+      }
+      assert.equal(needsSlipDateReview("date",fields,quick),false);
+    }
+  }
+  console.log("PASS linked receipt and payment field jumps recheck the selected date");
+}
+{
   const fields={date:{validity:{valid:false}},party:{value:"P"},kind:{value:"purchase"}};
   assert.equal(needsSlipDateReview("party",fields),true);
   assert.equal(needsSlipDateReview("kind",fields),true);
