@@ -1686,6 +1686,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     "dialog[open]:not(#moneyDialog):not(#itemPicker)":"dialog[open]"))return;
   const tabbed=!code&&!moves&&!alias&&!pickerItem;
   const itemHistory=!!code&&!moves;
+  let stockDetails;
   const specs=tabbed||itemHistory?currentProductSpecs(db):null;
   let mode=tabbed?"trade":"all";
   const all=slipIndex(db.finance),modal=document.createElement("dialog");
@@ -2026,6 +2027,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }else if(printScope)printScope.textContent=historyPrintScope(found,shown,q,fields.order.selectedOptions[0].text)+
       (aliasScope?" · "+aliasScope:"");
     const titles=slipColumns(productHistory?"productHistory":mode,shown.some(r=>r.item_note||r.slip_note));
+    const showStocks=itemHistory||(tabbed&&mode!=="trade");
+    if(showStocks)stockDetails??=historyStockDetails(db);
     const noteClass=t=>t==="참고사항 · 내부용"?' class="slipNote"':"";
     const header=t=>{
       const sort=slipHeaderOrder(t,q.order);
@@ -2060,7 +2063,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
             (r.returnLineRef?" · 품목행 "+esc(r.returnLineRef):"")+"</small>":"");
         const spec=itemHistory&&specs.get(r.sku_id);
         const applied=itemHistory&&historyAlias(r);
-        const current=(spec?`<small data-internal-note data-history-spec>현재 규격 · ${esc(spec)}</small>`:"")+
+        const stock=showStocks&&stockDetails.get(r.id);
+        const current=(stock?`<small data-internal-note data-history-stock>${esc(stock)}</small>`:"")+
+          (spec?`<small data-internal-note data-history-spec>현재 규격 · ${esc(spec)}</small>`:"")+
           (applied?`<small data-internal-note data-history-alias>거래 당시 전용 별칭 · ${esc(applied)}</small>`:"");
         return `<tr data-hit="${i}" tabindex="-1">`+titles.map(t=>
           `<td data-label="${t}"${noteClass(t)}>${esc(cells[t])}${t==="적요"?tag+note:t==="품목코드 · 품목명"?current:""}</td>`).join("")+
@@ -4863,10 +4868,36 @@ function voucherUnitState(product,voucher,products){
   return {selected,visible,incomplete:visible&&!!units?.some(unit=>!unit)};
 }
 
-export function slipStockDetail(row,product,lines,db){
+// Index original lines before filtering. A reversal reuses its source ID and
+// must not turn one line into two warehouse allocations.
+export function historyStockDetails(db){
+  const labels=new Map();
+  if(!db.permissions?.includes("erp_view"))return labels;
+  const groups=new Map();
+  for(const row of db.finance.entries){
+    if(!row.manual_group||!row.voucher_ref||row.state!=="posted"||!["sale","purchase"].includes(row.kind))continue;
+    if(!groups.has(row.manual_group))groups.set(row.manual_group,[]);
+    groups.get(row.manual_group).push(row);
+  }
+  if(!groups.size)return labels;
+  const products=new Map(db.finance.products.map(p=>[p.id,p]));
+  const stocks=new Map((db.stock||[]).map(s=>[s.id,s]));
+  for(const lines of groups.values()){
+    if(!lines.some(e=>e.manual_stock_id)||lines.some(e=>e.balju_order||e.balju_line||e.balju_link||e.movement_id))continue;
+    if(!voucherDetails(lines,lines[0]))continue;
+    for(const row of lines){
+      if(!row.sku_id||!lines.some(e=>e.id!==row.id&&e.sku_id===row.sku_id))continue;
+      const label=slipStockDetail(row,products.get(row.sku_id),lines,db,stocks);
+      if(label)labels.set(row.id,label);
+    }
+  }
+  return labels;
+}
+
+export function slipStockDetail(row,product,lines,db,stocks){
   if(!db?.permissions?.includes("erp_view"))return "";
   if(row.manual_stock_id){
-    const stock=db.stock?.find(s=>s.id===row.manual_stock_id);
+    const stock=stocks?stocks.get(row.manual_stock_id):db.stock?.find(s=>s.id===row.manual_stock_id);
     return product?.code&&stock?.code===product.code&&stock.warehouse?
       "창고 · "+stock.warehouse:"창고 확인 필요";
   }

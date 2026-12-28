@@ -1,5 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
+import {historyStockDetails} from "../static/erp/desktop.js";
 import {dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
@@ -1633,6 +1634,21 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   assert.match(mismatch,/창고 확인 필요/);
   assert.doesNotMatch(mismatch,/본&amp;창고/);
   console.log("PASS internal split lines separate ledger-only items from warehouses with stock permission and matching codes");
+  const originals=[first,second,{...first,id:"third",manual_stock_id:"s2"}].map((e,i)=>({
+    ...e,sku_id:"a",kind:"purchase",party_id:"P1",state:"posted",trade_date:"2026-01-01",
+    voucher_count:3,voucher_line:i+1,voucher_ref:"V",manual_group:first.id
+  }));
+  const history=(patch={},permissions=["erp_view"])=>historyStockDetails({
+    permissions,stock:[...detailDb.stock,{id:"s2",code:"P",warehouse:"외부<2>"}],
+    finance:{products:[{...item,id:"a"}],entries:originals.map((e,i)=>i===1?{...e,...patch}:e)}
+  });
+  assert.deepEqual([...history()],[["first","창고 · 본&창고"],["second","재고 · 장부만"],["third","창고 · 외부<2>"]]);
+  assert.equal(history({sku_id:"b"}).has("second"),false);
+  assert.equal(history({},["erp_finance_view"]).size,0);
+  for(const edit of [{party_id:"P2"},{state:"draft"},{kind:"sale"},{voucher_line:3},{movement_id:"M"},{balju_order:"SO"},{balju_line:"B"},{balju_link:"ID"}]){
+    assert.equal(history(edit).size,0);
+  }
+  console.log("PASS F8 stock details use complete manual vouchers and exclude linked or unrelated lines");
   assert.doesNotMatch(slipLineTable(stored,item,null,null,{detailDb:{...detailDb,permissions:[]}}),/창고/);
   assert.match(table,/품목명<\/th><th data-line-unit>단위/);
   assert.match(table,/개&amp;세트/);
