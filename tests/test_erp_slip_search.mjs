@@ -3322,6 +3322,7 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   const details=dueLineDetails(db,split);
   assert.match(details,/PAN &lt;팬&gt; · 본&amp;점 · 2개.*장부만 · 2개.*제2창고 · 2개/);
   assert.equal(details.match(/2,200원/g).length,3);
+  assert.equal(details.match(/data-amount="positive"/g).length,3);
   assert.doesNotMatch(details,/판매가능|<팬>/);
   assert.match(dueLineDetails(db,[a,{...a,manualStock:"W3"}]),/창고 확인 필요/);
   assert.equal(dueLineDetails({finance:db.finance},split).match(/창고 확인 필요/g).length,2);
@@ -5088,7 +5089,40 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
-import {planEnter} from "../static/erp/receivables.js";
+import {planEnter,markPlanInput,bindPlanInput} from "../static/erp/receivables.js";
+{
+  for(const [raw,shown] of [["15000","15,000"],["-1200","-1,200"],["999999999999","999,999,999,999"],
+    ["001234","001,234"],["1,23","1,23"],["12.50","12.50"],["",""],["1000000000000","1000000000000"]]){
+    const field={value:raw,select(){this.selected=this.value;}};
+    bindPlanInput(field);
+    assert.equal(field.value,shown);
+    field.onfocus();
+    assert.equal(field.value,raw);
+    assert.equal(field.selected,raw===shown?undefined:raw);
+    field.onblur();
+    assert.equal(field.value,shown);
+    field.readOnly=true;
+    field.onfocus();
+    assert.equal(field.value,shown);
+  }
+  console.log("PASS plan fields group display digits, preserve malformed input and keep locked sums formatted");
+}
+{
+  const input={dataset:{}};
+  for(const [value,tone] of [[" 1,230 ","positive"],["0","zero"],["-1,000","negative"],["0012","positive"],
+    ["1,23",undefined],["100원",undefined],["",undefined],["9".repeat(999),undefined]]){
+    input.value=value;
+    markPlanInput(input);
+    assert.equal(input.dataset.amount,tone);
+    assert.equal(input.value,value);
+  }
+  input.value="1300";
+  markPlanInput(input);
+  input.disabled=true;
+  markPlanInput(input);
+  assert.equal(input.dataset.amount,undefined);
+  console.log("PASS scheduled amounts use signed tones without editing entered digits or accepting malformed grouping");
+}
 import {entryDateWarning,plannedDateIssue,dueEntryIssue} from "../static/erp/ledger.js";
 {
   const step=(name,options={},check={})=>{

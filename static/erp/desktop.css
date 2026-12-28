@@ -1593,6 +1593,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #slipDateDigits #dateResult:empty{display:none}
 #dueDraft [role=alert]{color:var(--clay);font-weight:500}
 #dueDraft form{overflow:auto}
+:is(#planDialog,#dueDraft) input[name="amount"]{text-align:right;font-variant-numeric:tabular-nums lining-nums}
+:is(#planDialog,#dueDraft,#dueSummary) span[data-amount]{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #setDuePlan{margin-top:5px}
 #dueSummary:not([hidden]){display:block;margin-top:6px;color:var(--green);overflow-wrap:anywhere}
 #moneyFields .planReview p{overflow-wrap:anywhere}

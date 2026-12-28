@@ -115,6 +115,40 @@ function grid(parent,headings){
 
 const statusLabel={none:"미등록",check:"잔액 재확인",today:"오늘 예정",next:"예정",missed:"예정일 경과"};
 
+// Mark only the amount input and known currency fields. Book names, codes and
+// notes can themselves contain numbers or currency-like text.
+export function bindPlanInput(input){
+  const display=()=>{
+    if(/^-?\d{4,12}$/.test(input.value))input.value=input.value.replace(/\B(?=(\d{3})+(?!\d))/g,",");
+  };
+  input.onblur=display;
+  input.onfocus=()=>{
+    if(!input.readOnly&&/^-?\d{1,3}(?:,\d{3}){1,3}$/.test(input.value)){
+      input.value=input.value.replaceAll(",","");
+      // Replacing the formatted string collapses the selection at its end.
+      input.select();
+    }
+  };
+  display();
+}
+
+export function markPlanInput(input){
+  const raw=input.value.trim();
+  const signed=raw.length<=16&&/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(raw);
+  markAmount(input,signed&&!input.disabled?raw:null);
+}
+
+export function planMoney(value){
+  const n=BigInt(value),span=markAmount(document.createElement("span"),n);
+  span.textContent=won(n);
+  return span;
+}
+
+export function appendPlanPreview(target,check,fullLabel){
+  if(check.left)target.append("예정 ",planMoney(check.amount)," · 일정 미지정 ",planMoney(check.left));
+  else node(target,"strong",fullLabel+" ").append(planMoney(check.amount));
+}
+
 export function planAmountReview(value,limit,label="초안을 제외한 배정 가능 금액"){
   const text=String(value).trim(),digits=text.replaceAll(",","");
   if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)||digits.length>12||!Number(digits))
@@ -151,10 +185,13 @@ export function planEditor(db,entry,api,after){
   const writable=Boolean(r&&db.permissions.includes("erp_finance_write")&&(r.free>0n||active));
   const title=entry.kind==="sale"?"수금 약속":"지급 예정";
   $("planTitle").textContent=title+" · "+entry.reference;
-  $("planInfo").textContent=entry.party+" · "+entry.party_code+(r?
-    "　약정 결제일 "+dateLabel(r.due)+"　미결 "+won(r.remaining)+"　초안 "+won(r.draft)+
-    "　배정 가능 "+won(r.free>0n?r.free:0n)+(r.status==="check"?"　잔액 변경 · 일정 재확인 필요":""):
-    "　종료된 전표 · 이력 조회");
+  const info=$("planInfo");
+  info.textContent=entry.party+" · "+entry.party_code;
+  if(r){
+    info.append("　약정 결제일 "+dateLabel(r.due)+"　미결 ",planMoney(r.remaining),"　초안 ",planMoney(r.draft),
+      "　배정 가능 ",planMoney(r.free>0n?r.free:0n));
+    if(r.status==="check")info.append("　잔액 변경 · 일정 재확인 필요");
+  }else info.append("　종료된 전표 · 이력 조회");
   const token=Symbol();
   dialog.planRequest=token;
   let busy=false;
@@ -170,13 +207,17 @@ export function planEditor(db,entry,api,after){
   f.planned.min=today;
   f.planned.value=active&&plan.planned_on>=today?plan.planned_on:r?.due>=today?r.due:today;
   f.amount.value=r&&r.free>0n?String(active&&BigInt(plan.amount)<=r.free?plan.amount:r.free):"";
+  bindPlanInput(f.amount);
   const preview=$("planPreview"),full=$("planFull");
   function review(){
     const removing=f.mode.value==="remove";
     const check=removing?{amount:0}:planAmountReview(f.amount.value,r?.free??0n);
-    const current=active?"현재 일정 "+plan.planned_on+" · "+won(plan.amount)+" / ":"";
-    preview.textContent=current+(removing?"저장하면 일정만 해제됩니다.":check.error||
-      (check.left?"일정 미지정 "+won(check.left):"배정 가능 전액 "+won(check.amount)));
+    markPlanInput(f.amount);
+    preview.replaceChildren();
+    if(active)preview.append("현재 일정 "+plan.planned_on+" · ",planMoney(plan.amount)," / ");
+    if(removing)preview.append("저장하면 일정만 해제됩니다.");
+    else if(check.error)preview.append(check.error);
+    else appendPlanPreview(preview,check,"배정 가능 전액");
     f.amount.setAttribute("aria-invalid",String(!!check.error));
     full.hidden=!writable||removing||check.left===0;
     return check;
@@ -211,6 +252,7 @@ export function planEditor(db,entry,api,after){
     form.reset();history.replaceChildren();
     $("planInfo").textContent=$("planTitle").textContent=error.textContent="";
     preview.textContent="";
+    f.amount.onfocus=f.amount.onblur=null;
     dialog.onkeydown=form.onsubmit=f.mode.onchange=f.amount.oninput=f.note.oninput=full.onclick=null;
   };
   form.onsubmit=async event=>{
@@ -239,7 +281,8 @@ export function planEditor(db,entry,api,after){
     if(!rows.length)history.textContent="등록 이력이 없습니다.";
     for(const item of rows){
       const line=node(history,"div");
-      node(line,"strong",item.amount?item.planned_on+" · "+won(item.amount):"일정 해제");
+      const title=node(line,"strong",item.amount?item.planned_on+" · ":"일정 해제");
+      if(item.amount)title.append(planMoney(item.amount));
       node(line,"small",item.recorded+" · 담당자 #"+item.actor);
       node(line,"div",item.note);
     }

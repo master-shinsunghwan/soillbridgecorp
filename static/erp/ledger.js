@@ -12,7 +12,7 @@ import {profitReport} from "./profit.js";
 import {documents} from "./documents.js";
 import {baljuUI} from "./balju.js";
 import {bankUI,openTrades} from "./bank.js";
-import {needsReview,outstanding,planEditor,planAmountReview,planEnter} from "./receivables.js";
+import {needsReview,outstanding,planEditor,planAmountReview,planEnter,bindPlanInput,markPlanInput,planMoney,appendPlanPreview} from "./receivables.js";
 import {paymentTerms,reminders} from "./collections.js";
 
 const kinds = {
@@ -8586,7 +8586,7 @@ export function dueLineDetails(db,rows){
     <ol>${rows.map(row=>{
       const {product,location}=describe(row);
       const spec=manualSpecLabel(specs.get(row.sku));
-      return `<li>${esc(product)}${spec?" · "+spec:""} · ${esc(location)} · <strong>${money(row.gross??dueTotal([row]))}원</strong></li>`;
+      return `<li>${esc(product)}${spec?" · "+spec:""} · ${esc(location)} · <strong>${amountHTML(row.gross??dueTotal([row]),true)}</strong></li>`;
     }).join("")}</ol></details>`;
 }
 
@@ -8618,8 +8618,10 @@ function bindDueDraft(form,payload,batch,db){
     button.title=issue;
     button.textContent=label()+(plan?" 수정":"")+" (Ctrl+M)";
     const remaining=plan&&now.total-plan.amount;
-    summary.textContent=plan?plan.planned+" · "+money(plan.amount)+"원 · "+plan.note+" (미등록)"+
-      (remaining?" · 일정 미지정 "+money(remaining)+"원":""):message;
+    if(plan){
+      summary.replaceChildren(plan.planned+" · ",planMoney(plan.amount)," · "+plan.note+" (미등록)");
+      if(remaining)summary.append(" · 일정 미지정 ",planMoney(remaining));
+    }else summary.textContent=message;
     summary.hidden=!summary.textContent;
   }
   button.onclick=()=>{
@@ -8652,6 +8654,7 @@ function bindDueDraft(form,payload,batch,db){
     const editor=modal.querySelector("form"),fields=editor.elements,error=modal.querySelector("[role=alert]");
     fields.planned.value=plan?.planned||today;
     fields.amount.value=plan?.amount||total;
+    bindPlanInput(fields.amount);
     fields.note.value=plan?.note||(noteText.length<=fields.note.maxLength?noteText:label());
     const hint=modal.querySelector("#dueAmountHint"),full=modal.querySelector("[data-full]");
     function previewAmount(){
@@ -8663,7 +8666,9 @@ function bindDueDraft(form,payload,batch,db){
       const missingNote=!fields.note.value.trim();
       fields.note.setAttribute("aria-invalid",String(missingNote));
       error.textContent=dateIssue||check.error||(missingNote?"예정사항을 입력하세요.":"");
-      hint.innerHTML=check.error?"":check.left?"일정 미지정 "+amountHTML(check.left,true):"전액 "+amountHTML(total,true);
+      markPlanInput(fields.amount);
+      hint.replaceChildren();
+      if(!check.error)appendPlanPreview(hint,check,"전액");
       if(full)full.hidden=check.left===0;
       return {...check,dateIssue};
     }
