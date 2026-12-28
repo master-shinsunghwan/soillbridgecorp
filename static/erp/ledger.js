@@ -5475,14 +5475,14 @@ export function descriptionSearchTerm(value,useValue,locked,suggested){
   return value.trim();
 }
 
-function bindDescription(form,db,api,terms){
+function bindDescription(form,db,api,terms,reviewSide){
   const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
   const preview=form.querySelector("#memoNumber");
   let choice=null;
   let review,itemReview;
-  function trackDescription(kind,number=""){
+  function trackDescription(kind,number="",fromLock=false){
     if(!["income","expense","sale","purchase"].includes(kind))return;
-    terms.descriptionBasis={kind,number,body:memo.value};
+    terms.descriptionBasis={kind,number,body:memo.value,fromLock};
   }
   function clearNumber(){
     choice=null;
@@ -5538,7 +5538,7 @@ function bindDescription(form,db,api,terms){
         review.setAttribute("role","status");
         memo.closest(".memoEntry").after(review);
       }
-      const message=kinds[applied.kind]+"에서 선택한 "+applied.number+
+      const message=kinds[applied.kind]+(applied.fromLock?"에서 고정한 ":"에서 선택한 "+applied.number)+
         "적요를 유지했습니다. F12로 현재 구분의 적요를 확인하세요."+
         (memo.readOnly?" 변경하려면 고정을 해제하세요.":"");
       if(review.textContent!==message)review.textContent=message;
@@ -5639,6 +5639,8 @@ function bindDescription(form,db,api,terms){
   lock.onclick=()=>{
     if(!memo.value.trim()||searching())return;
     memo.readOnly=!memo.readOnly;
+    if(reviewSide&&memo.readOnly&&!terms.descriptionBasis&&!memo.dataset.autoMemo)
+      trackDescription(form.elements.kind.value,"",true);
     form.oninput();
     memo.focus();
   };
@@ -9753,7 +9755,18 @@ export function referenceConflict(used,value,count){
   return "";
 }
 
-function bindAutomaticReference(form,actor,continued,entries){
+export function referenceDirection(previous,kind,value,automatic){
+  const number=value.trim();
+  const names={income:"입금",expense:"출금",sale:"매출",purchase:"매입"};
+  if(!number||!Object.hasOwn(names,kind))return {basis:null,warning:""};
+  const basis=previous?.number===number?previous:{kind,number};
+  const warning=basis.kind===kind?"":names[basis.kind]+" → "+names[kind]+
+    " · 이전에 직접 입력한 전표번호를 확인하세요."+
+    (automatic?" 자동 부여는 번호가 비어 있을 때만 적용됩니다.":"");
+  return {basis,warning};
+}
+
+function bindAutomaticReference(form,actor,continued,entries,reviewSide){
   const option=form.querySelector("[data-auto-reference]");
   if(!option)return;
   const input=form.elements.reference,key="erp.autoReference."+actor;
@@ -9772,6 +9785,17 @@ function bindAutomaticReference(form,actor,continued,entries){
   conflict.hidden=true;
   hint.after(conflict);
   input.setAttribute("aria-describedby",hint.id+" "+conflict.id);
+  let direction,basis;
+  if(reviewSide){
+    direction=document.createElement("small");
+    direction.id="manualReferenceDirection";
+    direction.dataset.referenceDirection="";
+    direction.className="baljuWarning";
+    direction.setAttribute("role","status");
+    direction.hidden=true;
+    conflict.after(direction);
+    input.setAttribute("aria-describedby",hint.id+" "+conflict.id+" "+direction.id);
+  }
   const used=new Set();
   for(const row of entries){
     if(row.state!=="discarded"&&row.reference)used.add(row.reference.toLowerCase());
@@ -9799,6 +9823,12 @@ function bindAutomaticReference(form,actor,continued,entries){
     const message=duplicate?"이미 사용 중인 전표번호입니다. "+duplicate+" · 다른 번호를 입력하거나 번호를 비우고 자동 부여를 선택하세요.":"";
     conflict.hidden=!duplicate;
     if(conflict.textContent!==message)conflict.textContent=message;
+    if(direction){
+      const result=referenceDirection(basis,form.elements.kind.value,input.value,option.checked);
+      basis=result.basis;
+      direction.hidden=!result.warning;
+      if(direction.textContent!==result.warning)direction.textContent=result.warning;
+    }
   };
 }
 export function slipSaveKeys(multiple,oneVoucher){
@@ -13292,7 +13322,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"),manual&&op==="add");
-    const reviewReference=direct?bindAutomaticReference(form,db.actor,continuedAuto,entries.values()):null;
+    const reviewSide=direct&&!quickDay&&op==="add"&&choices.length>1;
+    const reviewReference=direct?bindAutomaticReference(form,db.actor,continuedAuto,entries.values(),reviewSide):null;
     const digits=form.querySelector("[data-date-digits]");
     if(digits){
       const f=form.elements;
@@ -13581,7 +13612,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
     const planBalance=form.querySelector("[data-plan-balance]");
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
-    const updateDescription=$("findDescription")?bindDescription(form,db,api,terms):null;
+    const updateDescription=$("findDescription")?bindDescription(form,db,api,terms,reviewSide):null;
     const proof=form.elements.noProof;
     let proofState=null;
     if(proof)proof.oninput=()=>{proofState.checked=proof.checked;};

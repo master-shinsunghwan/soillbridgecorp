@@ -1,6 +1,19 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {referenceConflict,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+import {referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
+{
+  for(const [from,to] of [["income","expense"],["expense","income"],["sale","purchase"],["purchase","sale"]]){
+    const {basis,warning}=referenceDirection(null,from,"  NEW-3  ",true);
+    assert.equal(warning,"");
+    assert.match(referenceDirection(basis,to,"NEW-3",true).warning,/자동 부여/);
+    assert.doesNotMatch(referenceDirection(basis,to,"NEW-3",false).warning,/자동 부여/);
+    assert.equal(referenceDirection(basis,from,"NEW-3",true).warning,"");
+    assert.equal(referenceDirection(basis,to,"NEW-4",true).warning,"");
+    assert.equal(referenceDirection(basis,to," ",true).basis,null);
+    assert.equal(referenceDirection(basis,"sale_return","NEW-3",true).basis,null);
+  }
+  console.log("PASS a manually typed voucher number retains its side until changed or cleared");
+}
 {
   const used=new Set(["cash-1","batch-02","long-10"]);
   assert.equal(referenceConflict(used,"  CASH-1 ",1),"CASH-1");
