@@ -5189,7 +5189,27 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements} from "
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {gradeReference,manualItemReference,batchItemReference,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit} from "../static/erp/ledger.js";
+import {gradeReference,manualItemReference,batchItemReference,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+{
+  const stock={warehouse:"본창고",unit:"개",available:3};
+  const check=(qty,max="8",s=stock,kind="purchase_return")=>returnQuantityOptions(kind,s,qty,max);
+  assert.deepEqual(check("9"),{suggested:"3",draft:"8",notice:"본창고 · 재고 반영 시 최대 3개까지 반출할 수 있습니다."});
+  assert.deepEqual(check("8"),{suggested:"3",draft:"",notice:"본창고 · 재고 반영 시 최대 3개까지 반출할 수 있습니다."});
+  assert.deepEqual(check("9","8",{...stock,available:0}),
+    {suggested:"",draft:"8",notice:"본창고 · 현재 반출할 수 있는 재고가 없습니다."});
+  assert.deepEqual(check("2","8",{...stock,available:-2}),
+    {suggested:"",draft:"",notice:"본창고 · 현재 반출할 수 있는 재고가 없습니다."});
+  for(const q of ["","0","-1","1.2","3","100000000"])assert.deepEqual(check(q),{suggested:"",draft:"",notice:""});
+  for(const max of ["","0","bad"])assert.deepEqual(check("9",max),{suggested:"",draft:"",notice:""});
+  const source={suggested:"8",draft:"",notice:""};
+  assert.deepEqual(check("9","8",null),source);
+  assert.deepEqual(check("9","8",stock,"sale_return"),source);
+  assert.deepEqual(check("9","8",{...stock,available:12}),source);
+  assert.deepEqual(check("9","8",{...stock,available:8}),source);
+  assert.equal(check("2000","1500",{...stock,available:1000,unit:"박스"}).notice,
+    "본창고 · 재고 반영 시 최대 1,000박스까지 반출할 수 있습니다.");
+  console.log("PASS purchase return separates draft correction and stock adjustment, including zero and stale limits");
+}
 {
   assert.equal(returnStockLimit("purchase_return",{available:3},"9"),3);
   assert.equal(returnStockLimit("purchase_return",{available:"11"},"9"),9);
