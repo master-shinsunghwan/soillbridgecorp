@@ -2308,6 +2308,7 @@ $("entry").onsubmit=async e=>{
   if($("save").disabled)return;
   if(["party","sku"].includes(request.op)&&!checkRegistration())return;
   const data={...request,...Object.fromEntries(new FormData(e.target))};
+  const profileRow=data.op==="item_profile"&&active==="products"?selected:null;
   if(data.op==="order_due"&&!data.shipBy){
     if(!confirm("출고요망일을 해제할까요?"))return;
     data.clear=true;
@@ -2352,8 +2353,18 @@ $("entry").onsubmit=async e=>{
       view().warehouse=data.warehouse;
     }
     const action=data.skuMode==="copy"?"품목 복사":data.skuMode==="warehouse"?"창고 추가":data.op==="transfer"?"창고 이동":operations[data.op];
-    await refresh(result.duplicate?"이미 처리한 요청입니다.":action+" 완료");
-    if(data.op==="item_profile")$("dialog").close();
+    const refreshed=await refresh(result.duplicate?"이미 처리한 요청입니다.":action+" 완료");
+    if(data.op==="item_profile"){
+      $("dialog").close();
+      if(refreshed&&profileRow&&active==="products"&&!document.querySelector("dialog[open]")){
+        // A shared alias or category edit can remove every warehouse of this SKU from the results.
+        const retained=selected?.id===profileRow.id;
+        if(!retained)$("notice").textContent+=" · 현재 조회 목록에서 제외됨 · "+profileRow.code+" / "+profileRow.warehouse;
+        const target=retained?$("list").querySelector(mobile.matches?".cards .active":"tr.selected"):$("search");
+        target?.focus({preventScroll:true});
+        target?.scrollIntoView({block:"nearest",inline:"nearest"});
+      }
+    }
   }catch(err){
     $("error").textContent=err.message;
     if(data.op==="item_profile"&&err.message==="다른 사용자가 품목 기본정보를 변경했습니다. 다시 조회하세요."){
