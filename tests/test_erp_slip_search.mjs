@@ -1016,7 +1016,7 @@ import {voucherSettlementDate} from "../static/erp/ledger.js";
   assert.equal(voucherSettlementDate(lines,[{...row,state:"discarded"},{...row,target_id:"z"}]).min,"2026-12-01");
   console.log("PASS full settlement date includes latest linked reversal on fully paid lines");
 }
-import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch,cashBalanceSnapshot} from "../static/erp/ledger.js";
 {
   const b={id:"b",name:"현금",balance:"0",opening_date:"2026-01-01"};
   const plan={...b,id:"p",name:"예금"};
@@ -1033,6 +1033,19 @@ import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlemen
   assert.ok(!check([b]));
   for(const patch of [{name:"새 장부"},{opening_date:"2026-01-02"},{feed:true},{balance:null},{balance:"1.1"}])
     assert.ok(!check([b,{...plan,...patch}]));
+  const original={finance:{books:[bank,plan]}};
+  const refreshed=cashBalanceSnapshot(original,[{...plan,balance:120},{...bank,balance:"-50",feed:{...bank.feed,balance:"450"}},
+    {...plan,id:"extra",balance:550}]);
+  assert.deepEqual(refreshed.finance.books,[{...bank,balance:"-50"},{...plan,balance:120}]);
+  assert.equal(original.finance.books[0].balance,"0");
+  for(const patch of [{name:"다른 장부"},{opening_date:"2026-02-01"},{feed:null},{balance:"1.2"},{balance:1e20}]){
+    const snapshot=cashBalanceSnapshot(original,[{...bank,...patch},plan]);
+    assert.deepEqual(snapshot.finance.books.map(b=>b.balance),[null,"0"]);
+  }
+  for(const current of [null,[],[bank,bank],[{...bank,id:"other"}]]){
+    assert.deepEqual(cashBalanceSnapshot(original,current).finance.books.map(b=>b.balance),[null,null]);
+  }
+  console.log("PASS cash picker and preview use matching book balances only, without overwriting the source or bank feed");
   console.log("PASS selected and planned book identity on voucher balance refresh");
 }
 {
