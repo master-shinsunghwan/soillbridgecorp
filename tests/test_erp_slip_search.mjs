@@ -1807,7 +1807,7 @@ import {paymentBookOptions,paymentBookIssue,paymentBookReset} from "../static/er
   assert.equal(plannedTrade(null),false);
   console.log("PASS settlement book availability and single planned trade eligibility");
 }
-import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,itemSearchOptions,slipLimitKey,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
+import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,itemSearchOptions,slipLimitKey,slipSelection,manualPrintRows,statementVoucherRows,voucherDetails,voucherNumber,printedVoucherNumber,
   voucherListRows,rowLines,rowContains,listMemo} from "../static/erp/desktop.js";
 {
   const a={id:"a",manual_group:"a",manual_count:2,voucher_ref:"S-10",reference:"S-10",party_id:"s",
@@ -1989,6 +1989,18 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   }
   for(const key of ["Tab","Escape","1"])assert.equal(slipLimitKey({key}),undefined);
   console.log("PASS slip result limit handles Enter and stepping without taking over modified or composing keys");
+}
+{
+  const sale={direction:"out"},purchase={direction:"in"};
+  for(const rows of [[],[purchase]]){
+    assert.equal(slipSelection(sale,"in",rows).reason,"direction");
+    assert.equal(slipSelection(null,"in",rows).reason,undefined);
+  }
+  assert.equal(slipSelection(sale,"",[purchase]).reason,"limit");
+  assert.equal(slipSelection(sale,"out",[{direction:"out"}]).reason,"limit");
+  assert.deepEqual(slipSelection(sale,"out",[{direction:"out"},sale]),{index:1});
+  assert.equal(slipSelection(sale,"",[]).reason,undefined);
+  console.log("PASS hidden voucher reason reflects active direction after count or sort changes");
 }
 {
   const rows=[{code:"A",product:"팬",slip_note:"내부"},{code:"B",product:"팬"}];

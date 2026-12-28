@@ -1655,6 +1655,14 @@ function renderItemSlipTotals(rows,periodOnly=false){
     <small>매출 부가세 ${fmt(sales.tax)}원　매입 부가세 ${fmt(purchases.tax)}원 · 거래 수량은 실재고 증감과 다를 수 있습니다.</small></div>`;
 }
 
+// A direction can hide the current voucher across several redraws, even with no rows.
+export function slipSelection(entry,direction,shown){
+  const index=shown.indexOf(entry);
+  if(!entry||index>=0)return {index};
+  if(direction&&entry.direction!==direction)return {index,reason:"direction"};
+  return shown.length?{index,reason:"limit"}:{index};
+}
+
 // Enter applies the display limit, not the form's default search or row selection.
 export function slipLimitKey(e){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||
@@ -2185,10 +2193,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   }
   form.onsubmit=e=>{
     e.preventDefault();
-    redrawList(false,true);
+    redrawList(true);
     out.querySelector("[data-hit][aria-selected=true]")?.focus();
   };
-  function redrawList(directionChanged=false,submit=false){
+  function redrawList(submit=false){
     const entry=retainedEntry;
     const left=out.scrollLeft;
     draw(submit);
@@ -2197,7 +2205,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       retainedEntry=entry;
       return;
     }
-    const index=shown.indexOf(entry);
+    const {index,reason}=slipSelection(entry,fields.direction.value,shown);
     if(index>=0){
       const hit=out.querySelector(`[data-hit="${index}"]`);
       highlight(hit);
@@ -2208,11 +2216,10 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         if(rowTop+hit.offsetHeight>out.clientHeight)
           out.scrollTop+=Math.min(rowTop-headerHeight,rowTop+hit.offsetHeight-out.clientHeight);
       }
-    }
-    else if(entry&&(shown.length||directionChanged)){
+    }else if(reason){
       highlight(null);
       retainedEntry=entry;
-      summary.append(directionChanged?" · 선택한 전표가 현재 입출구분에 없습니다. 입출구분을 바꾸거나 다른 전표를 선택하세요.":
+      summary.append(reason==="direction"?" · 선택한 전표가 현재 입출구분에 없습니다. 입출구분을 바꾸거나 다른 전표를 선택하세요.":
         " · 선택한 전표가 표시 범위를 벗어났습니다. 자료 수를 늘리거나 다시 선택하세요.");
     }
     out.scrollLeft=left;
@@ -2251,7 +2258,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       if(mode==="item"||historyFilters)saveItemOptions();
       else saveGeneralOptions();
     }
-    if(field===fields.direction&&(mode==="item"||historyFilters))redrawList(true);
+    if(field===fields.direction&&(mode==="item"||historyFilters))redrawList();
     else if(field===fields.direction||field===fields.partyScope||field===fields.priceScope||field===fields.includeReturns||field===fields.historyUnit)draw();
     else if([fields.order,fields.count,fields.remember,fields.scope].includes(field))redrawList();
     if(field===fields.count&&!fields.limit.disabled)fields.limit.focus();
