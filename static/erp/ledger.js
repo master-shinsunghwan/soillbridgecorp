@@ -949,9 +949,9 @@ export function entryDateWarning(validity,max,label="거래일"){
 }
 
 export function needsSlipItemReview(name,{sku,costType,kind},direct=false){
-  const tradeMemo=direct&&name==="memo"&&trades.includes(kind?.value);
-  return (["qty","price","tax"].includes(name)||tradeMemo)&&!!sku?.required&&!sku.value&&
-    !sku.disabled&&!sku.hidden&&!costType?.value;
+  const tradeStep=trades.includes(kind?.value)&&(direct&&name==="memo"||
+    ["slipCategory","paymentMethod","planBook","manualStock"].includes(name));
+  return (["qty","price","tax"].includes(name)||tradeStep)&&!!pendingSlipItem(sku)&&!costType?.value;
 }
 
 const slipDateChoices=["slipCategory","paymentMethod","planBook","returnMode","manualStock"];
@@ -2068,10 +2068,11 @@ export function slipButtonStep(e){
 // Quick trades split the original amount column into quantity, price and tax.
 // Return to the missing amount before advancing, without changing the tax.
 function quickAmountStep(fields,name,next){
-  if((name==="tax"||name==="planBook")&&(fields.returnMode||fields.paymentMethod&&!fields.paymentMethod.disabled)){
-    for(const key of name==="planBook"?["qty","price","tax"]:["qty","price"]){
+  const paymentBookStep=name==="planBook"||name==="paymentMethod"&&next==="planBook";
+  if((name==="tax"||paymentBookStep)&&(fields.returnMode||fields.paymentMethod&&!fields.paymentMethod.disabled)){
+    for(const key of paymentBookStep?["qty","price","tax"]:["qty","price"]){
       const field=fields[key];
-      if(field&&!field.disabled&&!field.readOnly&&
+      if(field&&!field.disabled&&!field.hidden&&!field.readOnly&&
         (field.validity?.valid===false||field.value===""||key!=="tax"&&/^0+$/.test(field.value)))return key;
     }
   }
@@ -2288,11 +2289,10 @@ export function quickSlipStep(e,name,fields,linked=false){
     if(name==="slipCategory"&&fields.slipCategory?.value&&!fields.slipCategory.disabled&&
       !fields.slipCategory.hidden&&fields.reference&&!fields.reference.disabled&&!fields.reference.readOnly)return "reference";
   }
-  if(name==="paymentMethod")return afterTradeMethod(fields);
   if(name==="returnMode"||name==="manualStock")return returnSelectionStep(name,fields);
   if(name==="reference")return "review";
-  if(name==="planBook"){
-    const next=afterPaymentBook(fields);
+  if(name==="paymentMethod"||name==="planBook"){
+    const next=name==="paymentMethod"?afterTradeMethod(fields):afterPaymentBook(fields);
     return next&&quickAmountStep(fields,name,next);
   }
   if(name==="date"){
@@ -11257,12 +11257,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       e.preventDefault();
       if(e.repeat||writing)return;
       // Enter on a blank planned book opens the picker before the dialog's Enter handler.
-      if(e.key==="Enter"&&field.name==="planBook"&&needsSlipDateReview(field.name,form.elements)){
-        const date=form.elements.date;
-        rememberDateField(date,field);
-        date.focus();
-        date.reportValidity();
-        return;
+      if(e.key==="Enter"&&field.name==="planBook"&&form.elements.party?.value){
+        const fields=form.elements;
+        if(needsSlipDateReview(field.name,fields)){
+          rememberDateField(fields.date,field);
+          fields.date.focus();
+          fields.date.reportValidity();
+          return;
+        }
+        if(needsSlipItemReview(field.name,fields)){
+          fields.sku.focus();
+          fields.sku.reportValidity();
+          return;
+        }
       }
       lookup(action==="favorites",action==="typeSearch"?e.key:"");
     };
@@ -16126,7 +16133,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if((credit&&step==="price"&&(e.target===f.reference||e.target===f.memo))||
             (advance===directSlipStep&&e.target===f.memo&&["qty","price","tax"].includes(step))||
             (e.target===f.price&&step==="qty")||
-            ((e.target===f.tax||e.target===f.planBook)&&["qty","price","tax"].includes(step))){
+            ((e.target===f.tax||e.target===f.paymentMethod||e.target===f.planBook)&&["qty","price","tax"].includes(step))){
           focusSlipField(f[step]);
           f[step].reportValidity();
           return;

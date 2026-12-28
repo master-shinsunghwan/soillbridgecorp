@@ -583,6 +583,18 @@ import {needsSlipDateReview,needsSlipItemReview} from "../static/erp/ledger.js";
     assert.ok(!needsSlipItemReview("memo",{...form,sku:{required:false}},true));
     assert.ok(!needsSlipItemReview("memo",{...form,costType:{value:"fee"}},true));
   }
+  for(const value of ["sale","purchase"])for(const name of ["slipCategory","paymentMethod","planBook","manualStock"]){
+    const form={sku,kind:{value}};
+    for(const direct of [false,true]){
+      assert.ok(needsSlipItemReview(name,form,direct));
+      for(const state of [{required:false},{value:"PAN"},{hidden:true},{disabled:true},{readOnly:true}]){
+        assert.equal(needsSlipItemReview(name,{...form,sku:{...sku,...state}},direct),false);
+      }
+      assert.equal(needsSlipItemReview(name,{...form,costType:{value:"shipping"}},direct),false);
+      assert.equal(needsSlipItemReview(name,{...form,kind:{value:value+"_return"}},direct),false);
+    }
+  }
+  console.log("PASS multi-line payment and category jumps check the required item");
   console.log("PASS require registered items only on multi-line amount jumps");
 }
 {
@@ -4764,6 +4776,28 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.equal(directSlipStep(key,"planBook",skipped),"reference");
   assert.equal(quickSlipStep(key,"planBook",{...skipped,planBook:{value:""}}),undefined);
   console.log("PASS quick payment book checks skipped amounts in order without changing ordinary slips");
+  for(const value of ["sale","purchase"])for(const method of ["cash","bank"]){
+    const trade={...paid,kind:{value},paymentMethod:{value:method},qty:{value:"2"},price:{value:"1100"},tax:{value:"0"}};
+    const advance=(fields)=>quickSlipStep(key,"paymentMethod",fields);
+    for(const planBook of [{value:""},{value:"B"}]){
+      const row={...trade,planBook};
+      assert.equal(advance(row),"planBook");
+      for(const name of ["qty","price","tax"]){
+        const empty={...row,[name]:{value:""}};
+        assert.equal(advance(empty),name);
+        assert.equal(advance({...row,[name]:{value:"1.5",validity:{valid:false}}}),name);
+        assert.equal(directSlipStep(key,"paymentMethod",empty),"planBook");
+        assert.equal(advance({...empty,paymentMethod:{value:"credit"}}),"reference");
+        for(const flag of ["disabled","readOnly","hidden"])
+          assert.equal(advance({...row,[name]:{value:"",[flag]:true}}),"planBook");
+      }
+      const missing={...row,qty:{value:"000"},price:{value:"0"},tax:{value:""}};
+      assert.equal(advance(missing),"qty");
+      assert.equal(advance({...missing,qty:row.qty}),"price");
+      assert.equal(advance({...missing,planBook:{disabled:true}}),undefined);
+    }
+  }
+  console.log("PASS quick cash and bank plans check amounts before entering the payment book");
   assert.equal(quickSlipStep(key,"planBook",{...sale,planBook:{value:""}}),undefined);
   assert.equal(quickSlipStep(key,"planBook",{...sale,planBook:{value:"cash1",disabled:true}}),undefined);
   assert.equal(directSlipStep(key,"planBook",paid),"reference");
