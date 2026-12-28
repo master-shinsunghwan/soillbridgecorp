@@ -7862,6 +7862,35 @@ export function bookLookupKey(e,{empty,prompt,asked,payment,typed}){
   // Let the next Tab pass after a cancelled lookup instead of trapping focus.
   if(e.key==="Tab"&&prompt&&!asked)return "search";
 }
+function optionalShortcut(field,key,hint){
+  const keys=field.getAttribute("aria-keyshortcuts"),title=field.title;
+  let active=false;
+  return enabled=>{
+    if(active===enabled)return;
+    active=enabled;
+    const shortcuts=enabled?[keys,key].filter(Boolean).join(" "):keys;
+    if(shortcuts)field.setAttribute("aria-keyshortcuts",shortcuts);
+    else field.removeAttribute("aria-keyshortcuts");
+    field.title=enabled?[title,hint+" ("+key+")"].filter(Boolean).join(" · "):title;
+  };
+}
+
+function manualPaymentTarget(fields,single){
+  if(!single||single.parentElement.hidden)return null;
+  if(!single.checked)return single;
+  return fields.paymentMethod?.value==="credit"?fields.paymentMethod:fields.planBook;
+}
+
+export function manualListShortcut(e){
+  if(plainEntryKey(e,true)){
+    if(e.key==="F9")return "preview";
+    if(e.key==="F11")return "payment";
+  }
+  if(!e.altKey||e.ctrlKey||e.shiftKey||e.metaKey||e.defaultPrevented||
+      e.isComposing||e.keyCode===229||e.getModifierState?.("AltGraph"))return;
+  if(e.code==="KeyN"||e.key?.toLowerCase()==="n")return "clear";
+  if(e.code==="KeyX"||e.key?.toLowerCase()==="x")return "confirmClose";
+}
 export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false,hasRecentPrice=false,blankItem=false){
   if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.getModifierState?.("AltGraph"))return;
   if(directEntry&&e.altKey&&!e.ctrlKey&&!e.shiftKey&&(e.code==="KeyC"||e.key?.toLowerCase()==="c"))
@@ -9465,6 +9494,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   const sort=$("sortManualItems");
   const single=$("manualVoucher");
   const preview=$("previewManualItems");
+  const close=$("moneyClose");
+  const closeShortcut=close.getAttribute("aria-keyshortcuts")?.includes("Alt+C")?
+    optionalShortcut(close,"Alt+X","확인 후 닫기"):null;
   function reviewItems(){
     const projections=manualStockProjections(lines,f.kind.value,single.checked,catalog,stockById,db.componentRecipes);
     const holds=manualLineHoldHints(lines,f.kind.value,f.party.value,catalog,stockById,db.componentRecipes,db.holds);
@@ -9635,6 +9667,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(reviewError&&$("moneyError").textContent===reviewError)$("moneyError").textContent="";
     reviewError="";
     single.parentElement.hidden=!multi;
+    closeShortcut?.(multi);
     preview.hidden=clear.hidden=sort.hidden=!multi;
     add.hidden=!!f.costType.value||!products.size;
     add.disabled=!f.party.value||lines.length>=10;
@@ -11937,10 +11970,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         book.focus();
       };
     }
+    const single=planning&&$("manualVoucher");
+    const shortcuts=single?[single,method,book].map(field=>[field,optionalShortcut(field,"F11","결제 설정으로 이동")]):[];
     let previous="",previousParty="";
     return ()=>{
       const focused=row.contains(document.activeElement)||method===document.activeElement;
-      const split=planning&&$("manualVoucher")&&!$("manualVoucher").parentElement.hidden&&!$("manualVoucher").checked;
+      const target=manualPaymentTarget(f,single);
+      for(const [field,show] of shortcuts)show(field===target);
+      const split=single&&target===single;
       if(planning&&previousParty!==f.party.value){
         previousParty=f.party.value;
         previous="";
@@ -14602,19 +14639,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   // Clicking a non-input area can leave focus on the dialog itself.
   dialog.onkeydown=e=>{
-    if(batch&&dialog.open&&e.key==="F9"&&plainEntryKey(e,true)){
-      const preview=$("previewManualItems");
-      if(!preview||preview.hidden)return;
+    const listAction=batch&&dialog.open&&!$("manualItemList").hidden&&manualListShortcut(e);
+    if(listAction){
+      if(listAction==="confirmClose"&&!manualClose)return;
+      const target=listAction==="payment"?manualPaymentTarget(form.elements,$("manualVoucher")):
+        $(listAction==="preview"?"previewManualItems":listAction==="clear"?"clearManualItems":"moneyClose");
+      if(!target||target.hidden)return;
       e.preventDefault();
-      if(!writing&&!e.repeat)preview.click();
-      return;
-    }
-    if(batch&&dialog.open&&e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.defaultPrevented&&
-        !e.isComposing&&e.keyCode!==229&&!e.getModifierState?.("AltGraph")&&(e.code==="KeyN"||e.key?.toLowerCase()==="n")){
-      const clear=$("clearManualItems");
-      if(!clear||clear.hidden)return;
-      e.preventDefault();
-      if(!writing&&!e.repeat)clear.click();
+      if(writing||e.repeat||target.disabled)return;
+      if(listAction==="payment")target.focus();
+      else if(listAction!=="confirmClose"||confirm("입력 중인 거래를 저장하지 않고 닫을까요?"))target.click();
       return;
     }
     if(payload?.creditSource&&dialog.open&&e.key==="F12"&&plainEntryKey(e,true)){

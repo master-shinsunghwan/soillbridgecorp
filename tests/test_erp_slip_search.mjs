@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {manualActionDetail,manualPreviewPayment} from "../static/erp/ledger.js";
+import {manualActionDetail,manualPreviewPayment,manualListShortcut} from "../static/erp/ledger.js";
 import {historyStockDetails} from "../static/erp/desktop.js";
 import {dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
@@ -3038,6 +3038,20 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   for(const change of [{qty:"0"},{qty:"0.1"},{price:"0"},{price:"999999999999"},{tax:""},{tax:"-1"}]){
     assert.equal(dueTotal([line,{...line,...change}]),0);
   }
+  for(const [event,action] of [
+    [{key:"F11"},"payment"],[{key:"F9"},"preview"],
+    [{key:"ㅌ",code:"KeyX",altKey:true},"confirmClose"],[{key:"x",altKey:true},"confirmClose"],
+    [{key:"ㅜ",code:"KeyN",altKey:true},"clear"],[{key:"N",altKey:true},"clear"]
+  ]){
+    assert.equal(manualListShortcut(event),action);
+    assert.equal(manualListShortcut({...event,repeat:true}),action); // consumed without repeating the action
+    for(const stop of [{altKey:!event.altKey},{ctrlKey:true},{shiftKey:true},{metaKey:true},
+      {isComposing:true},{keyCode:229},{defaultPrevented:true},{getModifierState:k=>k==="AltGraph"}])
+      assert.equal(manualListShortcut({...event,...stop}),undefined);
+  }
+  assert.equal(manualListShortcut({key:"F5"}),undefined);
+  assert.equal(manualListShortcut({key:"c",altKey:true}),undefined);
+  console.log("PASS multi-line F11 payment focus and Alt+X close honor IME and shortcut boundaries");
   const closeKey={key:"ㅊ",code:"KeyC",altKey:true};
   assert.equal(slipShortcut(closeKey,true),"confirmClose");
   assert.equal(slipShortcut({...closeKey,repeat:true},true),"keepEntry");
