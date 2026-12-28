@@ -4245,7 +4245,7 @@ import {missingTradeParty} from "../static/erp/ledger.js";
   assert.doesNotMatch(missingTradeParty("sale",null,true),/등록/);
   console.log("PASS ledger party prompt separates codes without assuming legacy roles");
 }
-import {quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
+import {quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
   assert.equal(recentPriceMove(up,-1,3),2);
@@ -4403,6 +4403,21 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.equal(slipDateDigits("2023","2024-02-29"),"");
   assert.equal(slipDateDigits("0229",""),"");
   assert.equal(slipDateDigits("20240229",""),"2024-02-29");
+  const field={min:"2024-11-02",max:base};
+  const periods=[{side:"sale",party:"S",start:"2024-11-05",end:"2024-11-08"}];
+  const check=(value,kind="sale_return")=>slipDatePreview(value,base,field,
+    day=>tradeDateReview(periods,"S",kind,day,field.min,true).warning);
+  assert.equal(check("2").day,field.min);
+  assert.equal(check("30").day,field.max);
+  assert.equal(check("31").day,"");
+  assert.match(check("1201").warning,/오늘 이후/);
+  assert.match(check("5").warning,/매출 정산 마감.*취소/);
+  assert.equal(check("5","receipt").day,"2024-11-05");
+  assert.equal(check("8","purchase_return").day,"2024-11-08");
+  field.min="2024-11-10";
+  assert.equal(check("9","receipt").day,"");
+  assert.equal(check("10","receipt").day,field.min);
+  console.log("PASS numeric entry uses current payment limits and the original side for reversals");
   console.log("PASS slip date shorthand uses the selected year and month and never rolls a missing date forward");
 }
 {

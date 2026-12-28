@@ -413,31 +413,50 @@ export function slipDateDigits(value,base){
   return tradeWeekday(date)?date:"";
 }
 
-function editSlipDate(date,review){
+function slipDateField(label,value){
+  return field("date",`<span>${esc(label)} <span data-trade-weekday aria-live="polite"></span></span>`,"date",value);
+}
+
+function syncSlipWeekday(date){
+  const weekday=date.closest("label").querySelector("[data-trade-weekday]");
+  const day=tradeWeekday(date.value);
+  if(weekday.textContent!==day)weekday.textContent=day;
+}
+
+function slipDateEntry(date,label="거래일"){
+  return `<div class="slipDateEntry"><button type="button" data-date-digits aria-label="${label} 숫자 입력" aria-haspopup="dialog" title="${label} 숫자 입력">숫자</button>${date}</div>`;
+}
+
+export function slipDatePreview(value,base,{min,max},review){
+  const day=slipDateDigits(value,base);
+  const first=min>"1900-01-02"?min:"1900-01-02";
+  const warning=!day?"올바른 날짜를 입력하세요.":day<first?first+" 당일 또는 이후로 선택하세요.":
+    day>max?"오늘 이후 날짜는 사용할 수 없습니다.":review(day);
+  return {day:warning?"":day,warning};
+}
+
+function editSlipDate(date,review,label){
   if($("slipDateDigits")||date.disabled||date.readOnly)return;
   const base=date.value,modal=document.createElement("dialog");
   modal.id="slipDateDigits";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-labelledby","slipDateTitle");
-  modal.innerHTML=`<h2 id="slipDateTitle">거래일 숫자 입력</h2>
+  modal.innerHTML=`<h2 id="slipDateTitle">${label} 숫자 입력</h2>
     <form><div class="amountBody">
       <p>기준일　${esc(base||"전체 날짜를 입력하세요")}</p>
       <label>날짜<input inputmode="numeric" autocomplete="off" required placeholder="일 또는 월일" aria-describedby="dateExamples dateResult"></label>
       <small id="dateExamples">7은 기준월 7일, 1202는 12월 2일입니다.<br>연도까지 입력하려면 241202 또는 20241202처럼 적으세요.</small>
       <p role="status" id="dateResult"></p></div>
-      <div class="buttons"><button type="button" data-close>취소</button><button class="primary" type="submit" disabled>거래일 적용</button></div>
+      <div class="buttons"><button type="button" data-close>취소</button><button class="primary" type="submit" disabled>${label} 적용</button></div>
     </form>`;
   const editor=modal.querySelector("form"),input=editor.querySelector("input");
   const apply=editor.querySelector("[type=submit]"),status=editor.querySelector("[role=status]");
   function preview(){
-    const candidate=slipDateDigits(input.value,base);
-    const min=date.min>"1900-01-02"?date.min:"1900-01-02";
-    const message=!candidate?"올바른 날짜를 입력하세요.":candidate<min?min+" 이후 날짜를 선택하세요.":
-      candidate>date.max?"오늘 이후 날짜는 사용할 수 없습니다.":review(candidate);
-    apply.disabled=!!message;
-    status.textContent=!input.value?"":message||candidate+" "+tradeWeekday(candidate);
-    status.classList.toggle("invalid",!!message);
-    return message?"":candidate;
+    const {day,warning}=slipDatePreview(input.value,base,date,review);
+    apply.disabled=!!warning;
+    status.textContent=!input.value?"":warning||day+" "+tradeWeekday(day);
+    status.classList.toggle("invalid",!!warning);
+    return day;
   }
   input.oninput=preview;
   editor.onsubmit=e=>{
@@ -1022,7 +1041,7 @@ function reversalFields(finance,group,decision){
   const {notice,versions,returnIds}=reversalArchiveReview(finance,group);
   if(notice)decision.statementVersions=versions;
   if(returnIds)decision.statementReturns=returnIds;
-  return notice+field("date","취소일","date",kstDate())+periodReviewFields+field("reason","취소 사유","text","",160);
+  return notice+slipDateEntry(slipDateField("취소일",kstDate()),"취소일")+periodReviewFields+field("reason","취소 사유","text","",160);
 }
 const opts = (items,id) => items.map(([k,v]) =>
   `<option value="${esc(k)}" ${id===k?"selected":""}>${esc(v)}</option>`).join("");
@@ -11118,9 +11137,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     });
     return ()=>({previous,searching,locked:memo.readOnly});
   }
-  function isSettlementEntry(){
+  function isLinkedCashEntry(){
     return payload?.op==="voucher_settlement"||
-      payload?.op==="draft"&&payload.target&&form.elements.book&&!payload.quickEntry;
+      payload?.op==="draft"&&(payload.target||payload.creditSource)&&form.elements.book&&!payload.quickEntry;
   }
   function bindBookLookup(field,prompt=false,typed=false){
     if(!field||field.disabled)return;
@@ -11130,7 +11149,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     button.type="button";
     button.textContent="찾기";
     button.title=(cash?"입출금 장부":"거래처")+" 찾기 (F12) · 즐겨찾기 (Ctrl+Z)";
-    if(field.name==="book"&&(protectEntry||isSettlementEntry()))button.title+=" · 장부 선택 전 F2 또는 F5";
+    if(field.name==="book"&&(protectEntry||isLinkedCashEntry()))button.title+=" · 장부 선택 전 F2 또는 F5";
     if(prompt)button.title+=" · 미선택 시 Enter 또는 첫 Tab으로 검색";
     if(typed)field.title=(cash?"장부번호":"거래처 코드")+" 입력으로 찾기 · F12로 전체 검색";
     if(protectEntry&&field.name==="party"&&!payload?.quickEntry&&form.elements.costType)
@@ -11247,6 +11266,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     focusSlipField(resume);
     return true;
   }
+  function bindSlipDateDigits(reversal=null,blocked=""){
+    const digits=form.querySelector("[data-date-digits]"),f=form.elements;
+    if(!digits)return;
+    digits.onclick=()=>{
+      if(writing||!dialog.open||!form.contains(digits))return;
+      // Read the live minimum after a book, carry target or settlement changes.
+      editSlipDate(f.date,day=>blocked||tradeDateReview(db.finance.closedPeriods,
+        reversal?.party_id??payload.party??f.party?.value,reversal?.kind??f.kind?.value??payload.kind,
+        day,f.date.min,!!reversal).warning,reversal?"취소일":"거래일");
+    };
+  }
   function bindDraftControls(draft,protect=false,prompt=false,typed=false){
     batch=null;
     checkTotal=null;
@@ -11287,6 +11317,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       save.removeAttribute("title");
       return;
     }
+    bindSlipDateDigits();
     bindBookLookup(form.elements.book||form.elements.party,prompt,typed);
     save.setAttribute("aria-keyshortcuts","Control+Enter Shift+Enter");
     save.title="Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
@@ -12726,6 +12757,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     check.dataset.stale="";
     $("moneySubmit").disabled=true;
     form.querySelector("[data-credit-free]").textContent="잔액 확인 필요";
+    form.querySelector("[data-date-digits]").disabled=true;
     const {price,book}=form.elements;
     // F12 and bookmarked books must not reintroduce the pre-conflict balance.
     if(book)cashPickerSources.set(book,cashBalanceSnapshot(cashPickerSources.get(book)||db,null));
@@ -12767,7 +12799,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
       '　<span data-credit-free>처리 가능 '+amountHTML(free,true)+"</span></p>"+creditHistory(r,null,true)+settlementPartyHint(r)+
       '<button type="button" data-credit-reload>잔액 다시 조회</button>'+
-      '<small class="priceNote" data-credit-status role="status" hidden></small>'+field("date","처리일","date",kstDate())+
+      '<small class="priceNote" data-credit-status role="status" hidden></small>'+slipDateEntry(slipDateField("처리일",kstDate()))+
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
       (refund?select("book","입출금 장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),"")+
         '<small data-slip-balance aria-live="polite" hidden></small>':
@@ -12846,6 +12878,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const readDescription=refund?bindLinkedDescription(kind,restore?.description):null;
     form.oninput=e=>{
       reviewReference();
+      syncSlipWeekday(f.date);
       if(check.hasAttribute("data-stale"))return;
       if(e?.target===choice)status.hidden=true;
       if(refund){
@@ -13226,7 +13259,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyFields").innerHTML=`<p>${esc(r.party)} · ${esc(r.party_code)}　${esc(ref)}</p>
       ${settlementAccountHint(payload.kind)}
       ${settlementPartyHint(r)}
-      ${field("date",name+"일","date",immediate?r.trade_date:kstDate())}
+      ${slipDateEntry(slipDateField(name+"일",immediate?r.trade_date:kstDate()))}
       <p class="baljuWarning" data-cash-date role="status" hidden></p>
       ${plan?methodSelect(plan.method):""}
       ${select("book","결제장부",paymentBookOptions(books,db.finance.partyPrimaryBooks,r.party_id),plan?.book||"")}
@@ -13312,6 +13345,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
     form.oninput=()=>{
       reviewReference(payload.parts.length);
+      syncSlipWeekday(form.elements.date);
       updatePayment?.();
       const book=form.elements.book;
       updateCashDate(dateHint,dateLimit.min,r.party_id,dateLimit.label);
@@ -13330,12 +13364,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyError").textContent="";
     $("moneySubmit").textContent=name+" 초안 저장";
     const check=form.querySelector("[data-check-voucher]");
+    const digits=form.querySelector("[data-date-digits]");
     const result=form.querySelector("[data-voucher-result]");
     const sourceEntry=entries.get(voucher.lines[0].id);
     check.onclick=async()=>{
       if(writing||check.disabled)return;
       if(sourceEntry)recheckVouchers.add(sourceEntry);
-      check.disabled=$("moneySubmit").disabled=true;
+      digits.disabled=check.disabled=$("moneySubmit").disabled=true;
       result.hidden=false;
       result.textContent="품목별 미결 잔액과 예정 내역, 연결된 초안 확인 중…";
       clearLineDetails();
@@ -13376,6 +13411,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           result.textContent=warning||"품목별 미결 잔액 일치 · 연결된 초안 없음 · 장부 잔액 갱신"+changes;
           result.className=warning?"baljuWarning":"priceNote";
           form.oninput();
+          digits.disabled=!!warning;
           check.disabled=false;
         }
       }
@@ -13390,12 +13426,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const f=form.elements;
     const {latest,blocked}=returnReversalLimits(reversal,db.finance.entries);
     const linkedDate=latest>reversal?.trade_date;
-    if(reversal)f.date.min=linkedDate?latest:reversal.trade_date;
+    if(reversal){
+      f.date.min=linkedDate?latest:reversal.trade_date;
+      bindSlipDateDigits(reversal,blocked);
+    }
     const reviewPeriod=periodHint.querySelector("button");
     const returnHint=form.querySelector("[data-return-date]");
     periodHint.id="tradePeriodHint";
     f.date.setAttribute("aria-describedby",[f.date.getAttribute("aria-describedby"),periodHint.id].filter(Boolean).join(" "));
     const updatePeriod=()=>{
+      if(reversal)syncSlipWeekday(f.date);
       const review=tradeDateReview(db.finance.closedPeriods,
         reversal?.party_id??payload.party??f.party?.value,reversal?.kind??f.kind?.value,
         f.date.value,f.date.min,!!reversal);
@@ -13894,7 +13934,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ledgerEntryDay(entries.get(view.lastManual.id),scope,initial,db.actor,db.finance.closedPeriods);
     let carried=!!lastDay;
     const dateLabel=copying?"복사 일자":"거래일";
-    const date=field("date",'<span>'+dateLabel+' <span data-trade-weekday aria-live="polite"></span></span>',"date",
+    const date=slipDateField(dateLabel,
       statementCopy?kstDate():shipmentDay||shipment?.moved_on||fromMoves?.day||quickDay||selection?.ledgerDay||journalDay||lastDay||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
@@ -13914,8 +13954,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<small data-cash-account aria-live="polite"></small><small data-cash-retained role="status" class="baljuWarning" hidden></small>':
         op==="credit"||direct&&op==="add"?'<small data-trade-account aria-live="polite"></small>':"";
       const kindField='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select>'+accountHint+'</label>';
-      const dateInput=direct||quickPayment||copyDate||shipment||recoveries.length?
-        '<div class="slipDateEntry"><button type="button" data-date-digits aria-label="거래일 숫자 입력" aria-haspopup="dialog" title="거래일 숫자 입력">숫자</button>'+date+'</div>':date;
+      const dateInput=direct||op==="settle"||copyDate||shipment||recoveries.length?slipDateEntry(date):date;
       html=dateInput+(bookFirst?"":kindField);
       if(shipment||op==="credit"||journalDay||lastDay||canResetTradeDate)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
       html+=needsBook?'<p class="baljuWarning" data-cash-date role="status" hidden></p>':
@@ -14176,6 +14215,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     function blockSettlement(message,checking=false){
       settlementBlock=message;
+      form.querySelector("[data-date-digits]").disabled=checking;
       const remaining=form.querySelector("[data-original-balance]");
       if(message){
         settlementPlan=undefined;
@@ -14844,16 +14884,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="settle"||op==="credit"&&!direct)bindLinkedDescription(initial);
     const reviewSide=direct&&!quickDay&&op==="add"&&choices.length>1;
     const reviewReference=draft?bindDraftReference(form,db.actor,continuedAuto,entries.values(),reviewSide):null;
-    const digits=form.querySelector("[data-date-digits]");
-    if(digits){
-      const f=form.elements;
-      f.date.autofocus=true;
-      digits.onclick=()=>{
-        if(writing)return;
-        editSlipDate(f.date,day=>tradeDateReview(db.finance.closedPeriods,
-          payload.party??f.party?.value,f.kind.value,day,f.date.min).warning);
-      };
-    }
+    if(draft&&form.querySelector("[data-date-digits]"))form.elements.date.autofocus=true;
     if(draft&&(protectInput||quickDay||op==="settle")){
       const f=form.elements;
       f.date.title+=" · Enter로 다음 칸 이동";
@@ -15046,7 +15077,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       sku.addEventListener("keydown",switchItemQuantity);
       qty.addEventListener("keydown",switchItemQuantity);
     }
-    const weekday=form.querySelector("[data-trade-weekday]");
     const returnDate=form.querySelector("[data-return-date]");
     const dateHint=form.querySelector(".movementDate");
     const dateChoice=()=>{
@@ -15266,8 +15296,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         balanceId=selectedId;
         showSlipBalance(balanceHint,selectedId,needsBook);
       }
-      const day=tradeWeekday(form.elements.date.value);
-      if(weekday.textContent!==day)weekday.textContent=day;
+      syncSlipWeekday(form.elements.date);
       if(!returnDate){
         refreshDateChoice();
         if(op==="settle")updateCashDate(cashDateHint,r.trade_date,r.party_id);
@@ -16026,7 +16055,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return;
       }
     }
-    const settlement=isSettlementEntry();
+    const settlement=isLinkedCashEntry();
     const credit=payload?.op==="draft"&&payload.creditSource;
     if(dialog.open&&e.key==="Enter"&&(credit||settlement||payload?.op==="draft"&&(payload.quickEntry||protectEntry))){
       if(e.repeat){e.preventDefault();return;}
