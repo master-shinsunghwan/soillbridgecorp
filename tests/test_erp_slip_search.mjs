@@ -776,7 +776,23 @@ import {decisionSelection,draftDecisionIncludes,submitLedgerAction,settlementHis
     for(const result of [{saved:true},{duplicate:true}])
       assert.equal(await submitLedgerAction(async()=>result,data,"selected"),result);
   }
-  await assert.rejects(submitLedgerAction(async()=>{throw new TypeError();},{op:"draft"}),/초안 저장 결과/);
+  const draft={op:"draft",request:"same-request",quickEntry:true};
+  for(const result of [null,undefined,{},false,{saved:false},{duplicate:false},{saved:"true"},{duplicate:1},{count:1}]){
+    let calls=0;
+    await assert.rejects(submitLedgerAction(async sent=>{
+      calls++;
+      assert.equal(sent,draft);
+      return result;
+    },draft),/초안 저장 결과/);
+    assert.equal(calls,1);
+  }
+  for(const result of [{saved:true},{saved:true,count:2},{duplicate:true}])
+    assert.equal(await submitLedgerAction(async()=>result,draft),result);
+  for(const error of [new TypeError(),new SyntaxError(),{status:502},{status:408},{name:"AbortError"}])
+    await assert.rejects(submitLedgerAction(async()=>{throw error;},draft),/초안 저장 결과/);
+  const conflict=Object.assign(new Error("번호 중복"),{status:409,referenceConflict:true});
+  await assert.rejects(submitLedgerAction(async()=>{throw conflict;},draft),error=>error===conflict);
+  console.log("PASS an unacknowledged draft cannot advance continuous entry or resend itself");
   console.log("PASS ledger decisions require readback after an uncertain response");
 }
 {

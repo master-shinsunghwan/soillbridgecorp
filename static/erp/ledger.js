@@ -3027,8 +3027,11 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
       if((kind==="sale"||kind==="purchase")&&!db.parties.some(p=>acceptsTradeParty(p,kind))){
         return missingSetup(button,missingTradeParty(kind,null,false));
       }
-      modal.close();
-      startNew(kind,day());
+      // The source selector can decline to open. Keep the date and shortcuts until it accepts.
+      startNew(kind,day(),{
+        close:()=>modal.close(),
+        missing:message=>missingSetup(button,message)
+      });
     };
   }
   const list=modal.querySelector("[data-saved]"),status=modal.querySelector("[role=status]");
@@ -3043,6 +3046,9 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
   if(insert){
     const dateField=modal.querySelector("[name=quickDay]");
     insert.onclick=()=>dateField.focus();
+    const clearMissing=()=>modal.querySelector("[data-quick-missing]")?.remove();
+    modal.querySelector(".quickDate").addEventListener("change",clearMissing);
+    modal.querySelector("[data-today]").addEventListener("click",clearMissing);
     modal.onkeydown=e=>{
       if(fast)return;
       // Holding Enter while moving to the first choice must not start a trade.
@@ -4705,17 +4711,18 @@ export async function settlementHistory(api,actor,entry){
 // Read back the selected entry without issuing another write.
 export async function submitLedgerAction(api,data,selection){
   const action=decisionLabels[data.op];
+  if(!action&&data.op!=="draft")return api(data);
   try{
     const result=await api(data);
-    if(!action||result?.saved===true||result?.duplicate===true)return result;
+    if(result?.saved===true||result?.duplicate===true)return result;
   }catch(error){
     const lost=error instanceof SyntaxError||error instanceof TypeError||error?.name==="AbortError"||
       error?.status>=500||error?.status===408;
     if(!lost)throw error;
-    if(data.op==="draft")
-      throw new Error("초안 저장 결과를 확인하지 못했습니다. 연결이 복구되면 이 창에서 입력을 바꾸지 않고 다시 저장하세요. 새 전표를 만들기 전에 초안 목록을 확인하세요.");
-    if(!action)throw error;
   }
+  // An HTTP success with no acknowledgement is just as uncertain as a lost response.
+  if(data.op==="draft")
+    throw new Error("초안 저장 결과를 확인하지 못했습니다. 연결이 복구되면 이 창에서 입력을 바꾸지 않고 다시 저장하세요. 새 전표를 만들기 전에 초안 목록을 확인하세요.");
   const review=new Error(action+" 결과를 확인하지 못했습니다. 장부를 다시 조회해 전표 상태를 확인하세요.");
   review.changedEntry=selection;
   review.uncertainDecision=data.op;
@@ -12443,18 +12450,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const line=journalMovementLine(row,movementById);
     return line&&"출고 물류행 "+line;
   }
-  function chooseQuickSettlement(kind,day,restore){
+  function missingSource(message,quickPicker){
+    if(quickPicker)return quickPicker.missing(message);
+    $("notice").classList.remove("success");
+    $("notice").textContent=message;
+  }
+  function chooseQuickSettlement(kind,day,restore,quickPicker){
     const paying=kind==="payment",name=paying?"출금 · 지급":"입금 · 수금";
     // A direct settlement stays with its source party even in the all-parties ledger.
     const scope=restore?.ledgerParty??view.scope;
     const {rows,reason,previousReserved}=quickSettlementReview(db.finance.entries,kind,day,scope,restore?.id);
     if(!books.length||!rows.length){
-      $("notice").classList.remove("success");
-      $("notice").textContent=!books.length?"입출금 장부를 먼저 등록하세요.":
+      return missingSource(!books.length?"입출금 장부를 먼저 등록하세요.":
         [originalScope(scope),day+" 기준 "+name+" 가능한 미결 "+(paying?"매입":"매출")+" 전표가 없습니다.",
-          reason||"거래처 코드와 거래일, 확정 내역을 확인하세요."].filter(Boolean).join(" · ");
-      return;
+          reason||"거래처 코드와 거래일, 확정 내역을 확인하세요."].filter(Boolean).join(" · "),quickPicker);
     }
+    quickPicker?.close();
     const limits=new Map();
     const identity=r=>[r.party_code,r.party,recentVoucherLabel(r),products.get(r.sku_id)||r.memo,
       currentSpecs.get(r.sku_id),orderReference(r),shipmentLabel(r)].filter(Boolean).join(" · ");
@@ -12510,17 +12521,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   function matchesReturnSource(r,kind){
     return returnSourceMatches(r,kind,view.scope,db.fulfilment);
   }
-  function chooseOriginal(kind,quickDay,restore){
+  function chooseOriginal(kind,quickDay,restore,quickPicker){
     // Keep exhausted originals searchable for explanations only, never as selectable rows.
     const originals=db.finance.entries.filter(r=>matchesReturnSource(r,kind));
     const blocked=r=>returnRoom(r)>0?(r.movement_id?recovery().unavailableReason(r.movement_id):""):
       returnRoom(r)<0?"반품 수량 확인 필요":returned.get(r.id)?.pending?"반품 초안 포함 잔여 없음":"전량 반품 완료";
     if(!originals.some(eligible)){
-      $("notice").classList.remove("success");
-      $("notice").textContent=[originalScope(),kinds[kind]+" 가능한 전표가 없습니다.",
-        returnExclusions(originals.map(r=>({blocked:blocked(r)})))||"거래처와 원전표를 확인하세요."].filter(Boolean).join(" · ");
-      return;
+      return missingSource([originalScope(),kinds[kind]+" 가능한 전표가 없습니다.",
+        returnExclusions(originals.map(r=>({blocked:blocked(r)})))||"거래처와 원전표를 확인하세요."].filter(Boolean).join(" · "),quickPicker);
     }
+    quickPicker?.close();
     const warehouses=new Map(canMove()?db.stock.map(s=>[s.id,s.warehouse]):[]);
     const stockSource=e=>canMove()?returnStockSource(e):"";
     const source=e=>{
@@ -13799,7 +13809,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         target.focus({preventScroll:true});
     };
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,selection,recoveryId,fromMoves,quickDay,dateNotice,fastEntry,statementCopy,previousDraft,continuedAuto}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,fastEntry,statementCopy,previousDraft,continuedAuto}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -13879,14 +13889,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }:null;
       return quickTrade(db,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
         (row,quickDay,fastEntry)=>openForm("copySlip",{favorite:row,quickDay,fastEntry}),
-        (kind,quickDay)=>openForm(kind,{quickDay}),products,{switchBook,date:quickDay||view.journalDay,dateNotice,
+        (kind,quickDay,quickPicker)=>openForm(kind,{quickDay,quickPicker}),products,{switchBook,date:quickDay||view.journalDay,dateNotice,
           partyId:view.journalEntry?null:view.scope});
     }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
     if(op==="party")return openParty();
-    if(!isCash()&&quickDay&&(op==="payment"||op==="receipt"))return chooseQuickSettlement(op,quickDay);
-    if(op==="sale_return"||op==="purchase_return")return chooseOriginal(op,quickDay);
+    if(!isCash()&&quickDay&&(op==="payment"||op==="receipt"))return chooseQuickSettlement(op,quickDay,null,quickPicker);
+    if(op==="sale_return"||op==="purchase_return")return chooseOriginal(op,quickDay,null,quickPicker);
+    quickPicker?.close();
     let r=original||favorite||selected;
     if(op==="settle"&&!quickDay){
       r=openTrades(db.finance.entries,kstDate()).find(row=>row.id===r?.id);
