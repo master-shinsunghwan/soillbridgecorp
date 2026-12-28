@@ -1,6 +1,6 @@
 import {reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
-import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions} from "./desktop.js";
+import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
@@ -10701,8 +10701,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const product=catalog.get(e.sku_id);
         const unit=product?.unit?`<span data-line-unit> (${esc(product.unit)})</span>`:"";
         const name=product?product.code+" · "+product.name:products.get(e.sku_id);
+        const stock=slipStockDetail(e,product,group,db);
         return `<button type="button" data-manual-sibling="${esc(e.id)}" ${e.id===selected.id?"disabled":""}>
         <span>${esc(voucherNumber(e))} · ${esc(name)}${unit}<br>${money(e.quantity)} × ${money(e.price)}원 + 세액 ${money(e.tax)}원
+          ${stock?`<small data-slip-row-detail data-internal-note>${esc(stock)}</small>`:""}
           ${changes.has(e.id)?'<strong data-private-flag> · 전용조건 변경</strong>':""}
           ${e.memo?`<br><span data-item-memo>품목 적요 · ${esc(e.memo)}</span>`:""}</span>
         <b>${e.reversal_id?"취소":e.state==="draft"?"초안":"확정"} ${money(e.gross)}원</b>

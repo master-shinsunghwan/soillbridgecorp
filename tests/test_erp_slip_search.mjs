@@ -1611,7 +1611,7 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   const item={name:"팬",code:"P",unit:"개&세트"};
   const table=slipLineTable(line,item);
   const stored={...line,manual_stock_id:"s",item_note:"<검수>"};
-  const detailDb={permissions:["erp_view"],stock:[{id:"s",warehouse:"본&창고"}]};
+  const detailDb={permissions:["erp_view"],stock:[{id:"s",code:"P",warehouse:"본&창고"}]};
   const details=slipLineTable(stored,item,null,null,{detailDb});
   assert.match(details,/창고 · 본&amp;창고/);
   assert.match(details,/품목 비고 · 내부용 · &lt;검수&gt;/);
@@ -1621,6 +1621,18 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
     new Map([["a",item],["b",item]]),{detailDb});
   assert.match(mixed,/data-line-id="first"[^]*본&amp;창고[^]*검수[^]*data-line-id="second"/);
   assert.doesNotMatch(mixed.split('data-line-id="second"')[1],/검수|창고/);
+  const split=(edit={},db=detailDb,p=item)=>slipLineTable(first,p,
+    {lines:[first,{...second,sku_id:"a",...edit}],gross:6600n,tax:600n},new Map([["a",p]]),{detailDb:db});
+  assert.match(split(),/본&amp;창고[^]*data-line-id="second"[^]*data-internal-note>재고 · 장부만/);
+  for(const edit of [{movement_id:"M"},{balju_line:"B"},{balju_order:"SO"},{balju_link:"ID"},{manual_stock_id:"T"}]){
+    assert.doesNotMatch(split(edit),/장부만/);
+  }
+  assert.doesNotMatch(split({},{...detailDb,permissions:["erp_finance_view"]}),/창고|장부만/);
+  assert.doesNotMatch(split({},null),/창고|장부만|검수/);
+  const mismatch=split({},detailDb,{...item,code:"Q"});
+  assert.match(mismatch,/창고 확인 필요/);
+  assert.doesNotMatch(mismatch,/본&amp;창고/);
+  console.log("PASS internal split lines separate ledger-only items from warehouses with stock permission and matching codes");
   assert.doesNotMatch(slipLineTable(stored,item,null,null,{detailDb:{...detailDb,permissions:[]}}),/창고/);
   assert.match(table,/품목명<\/th><th data-line-unit>단위/);
   assert.match(table,/개&amp;세트/);

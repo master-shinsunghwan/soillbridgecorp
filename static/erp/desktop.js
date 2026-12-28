@@ -4863,6 +4863,17 @@ function voucherUnitState(product,voucher,products){
   return {selected,visible,incomplete:visible&&!!units?.some(unit=>!unit)};
 }
 
+export function slipStockDetail(row,product,lines,db){
+  if(!db?.permissions?.includes("erp_view"))return "";
+  if(row.manual_stock_id){
+    const stock=db.stock?.find(s=>s.id===row.manual_stock_id);
+    return product?.code&&stock?.code===product.code&&stock.warehouse?
+      "창고 · "+stock.warehouse:"창고 확인 필요";
+  }
+  if(!row.sku_id||row.movement_id||row.balju_line||row.balju_link||row.balju_order)return "";
+  return lines.some(e=>e.sku_id===row.sku_id&&e.manual_stock_id)?"재고 · 장부만":"";
+}
+
 export function slipLineTable(r,product,voucher=null,products=null,{cashBook=false,detailDb=null}={}){
   const item=r&&!r.book_id&&!r.credit_source_id;
   const lines=voucher?.lines||(item?[r]:[]);
@@ -4881,10 +4892,8 @@ export function slipLineTable(r,product,voucher=null,products=null,{cashBook=fal
     <th>수량</th><th>단가</th><th>금액</th><th>세액</th><th>품목 적요</th></tr></thead>`+
     (item?`<tbody>${lines.map(e=>{
       const p=voucher?products.get(e.sku_id):product;
-      const warehouse=e.manual_stock_id&&detailDb?.permissions?.includes("erp_view")&&
-        detailDb.stock?.find(s=>s.id===e.manual_stock_id)?.warehouse;
       const extra=detailDb?[
-        warehouse&&"창고 · "+warehouse,e.item_note&&"품목 비고 · 내부용 · "+e.item_note
+        slipStockDetail(e,p,lines,detailDb),e.item_note&&"품목 비고 · 내부용 · "+e.item_note
       ].filter(Boolean).map(value=>`<small data-slip-row-detail data-internal-note>${esc(value)}</small>`).join(""):"";
         return `<tr${voucher?' data-line-id="'+esc(e.id)+'" tabindex="0" aria-selected="'+(e.id===r.id)+'"':""}${voucher&&e.id===r.id?' class="voucherCurrent"':""}><td>${esc(p?.code)}</td><td>${esc(p?.name||"미지정")}</td>
         ${unit?`<td data-line-unit>${esc(p?.unit?.trim()||"미등록")}</td>`:""}
