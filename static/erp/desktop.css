@@ -1509,9 +1509,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #quickTrade p{overflow-wrap:anywhere;line-height:1.6}
 #quickTrade .buttons small{flex:1;color:var(--muted)}
 #moneyFields #originalInfo{overflow-wrap:anywhere;word-break:keep-all;line-height:1.55}
-#moneyFields [data-settlement-party]{display:block;margin-top:6px;word-break:keep-all;overflow-wrap:anywhere}
+#moneyFields [data-settlement-party]:not([hidden]){display:block;margin-top:6px;word-break:keep-all;overflow-wrap:anywhere}
 #moneyFields :is(#originalInfo,.priceNote,[data-slip-balance],[data-original-balance]) [data-amount]{width:max-content;max-width:100%;white-space:normal;overflow-wrap:anywhere}
-#moneyFields :is([data-original-total],[data-original-balance]) [data-amount]{font-weight:750}
+#moneyFields :is([data-original-total],[data-original-balance],[data-credit-free]) [data-amount]{font-weight:750}
+#moneyFields :is([data-credit-history],[data-credit-free],[data-carry-target],[data-credit-status],[data-refund-preview],[data-carry-preview],[data-credit-balance]){word-break:keep-all;overflow-wrap:anywhere}
+#moneyFields :is([data-credit-status],[data-carry-target].priceNote,[data-refund-preview],[data-carry-preview]):not([hidden]){display:block;margin-block:6px}
 #moneyFields .originalParty{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 #moneyFields .originalParty button{padding-inline:8px}
 #moneyFields .originalParty [data-entry-favorite]{min-width:44px;width:44px}

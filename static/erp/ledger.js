@@ -1464,6 +1464,13 @@ export function creditBalancePreview(row,source,balance,op){
   return creditBalanceText(refund,left,next,other,action);
 }
 
+export function creditReloadHTML(prior,current,targetFree){
+  const text="조회 완료 · 반품 처리 가능 "+money(prior.free)+"원 → "+money(current)+"원"+
+    (targetFree!=null?" · 후속 전표 차감 가능 "+money(prior.available)+"원 → "+money(targetFree)+"원":"")+
+    " · 입력 금액을 확인한 뒤 직접 저장하세요.";
+  return originalMoneyHTML(text);
+}
+
 function creditBalanceText(refund,left,next,other,action){
   return (refund?"환불":"차감")+" 미처리 잔액 "+money(left)+"원 → "+action+" 후 예상 "+money(next)+"원"+
     (other?" · 다른 초안 "+money(other)+"원":"")+" · 추가 처리 가능 "+money(next-other)+"원";
@@ -12386,8 +12393,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     check.dataset.stale="";
     $("moneySubmit").disabled=true;
     form.querySelector("[data-credit-free]").textContent="잔액 확인 필요";
-    for(const hint of form.querySelectorAll("[data-refund-preview],[data-carry-preview],[data-slip-balance],[data-slip-book-info],[data-credit-status]"))
+    const {price,book}=form.elements;
+    // F12 and bookmarked books must not reintroduce the pre-conflict balance.
+    if(book)cashPickerSources.set(book,cashBalanceSnapshot(cashPickerSources.get(book)||db,null));
+    price.removeAttribute("max");
+    price.setCustomValidity("");
+    for(const hint of form.querySelectorAll("[data-refund-preview],[data-carry-preview],[data-slip-balance],[data-credit-status],[data-settlement-party],[data-carry-target],[data-cash-date]")){
       hint.hidden=true;
+      hint.textContent="";
+    }
+    for(const button of form.querySelectorAll("[data-slip-book-info],[data-carry-history]"))button.hidden=true;
+    check.dispatchEvent(new Event("creditstale"));
   }
   function useCredit(r,restore=null){
     const initial=db,source=entries.get(r.id);
@@ -12409,14 +12425,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const lastUndo=returnReversalLimits(r,db.finance.entries).latest;
     const targets=candidates.map(entry=>{
       const label=carryTargetLabel(entry);
-      return {entry,skuCode:skuCodes.get(entry.sku_id),option:[entry.id,label+" · 차감 가능 "+money(entry.free)+"원"],movementLine:journalMovementLine(entry,movementById),
+      return {entry,label,skuCode:skuCodes.get(entry.sku_id),option:[entry.id,label+" · 차감 가능 "+money(entry.free)+"원"],movementLine:journalMovementLine(entry,movementById),
         search:[label,entry.memo],amounts:{합계:entry.gross,미결:entry.remaining,초안:entry.draft??0n,가능:entry.free}};
     });
     payload={op:"draft",actor:db.actor,request:restore?.request||requestKey(),kind,party:r.party_id,creditSource:r.id};
     if(refund)payload.refundAvailable=free;
     $("moneyTitle").textContent=kinds[kind]+" 등록";
     $("moneyFields").innerHTML="<p>"+esc(r.party)+" · "+esc(r.party_code)+" · 반품 "+esc(r.reference)+
-      '　<span data-credit-free>처리 가능 '+money(free)+"원</span></p>"+creditHistory(r,null,true)+settlementPartyHint(r)+
+      '　<span data-credit-free>처리 가능 '+amountHTML(free,true)+"</span></p>"+creditHistory(r,null,true)+settlementPartyHint(r)+
       '<button type="button" data-credit-reload>잔액 다시 조회</button>'+
       '<small class="priceNote" data-credit-status role="status" hidden></small>'+field("date","처리일","date",kstDate())+
       '<p class="baljuWarning" data-cash-date role="status" hidden></p>'+
@@ -12441,26 +12457,33 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       for(const [key,value] of Object.entries(restore.fields))f[key].value=value;
       const target=candidates.find(t=>t.id===choice.value);
       status.hidden=false;
-      status.textContent="조회 완료 · 반품 처리 가능 "+money(restore.free)+"원 → "+money(free)+"원"+
-        (!refund&&target?" · 후속 전표 차감 가능 "+money(restore.available)+"원 → "+money(target.free)+"원":"")+
-        " · 입력 금액을 확인한 뒤 직접 저장하세요.";
+      status.innerHTML=creditReloadHTML(restore,free,refund?null:target?.free);
     }
     if(!refund){
       const search=form.querySelector("[data-carry-search]");
       const render=()=>{
         const id=f.target.value;
+        if(check.hasAttribute("data-stale")){
+          // Keep the choice editable if the selected voucher has been exhausted.
+          // An old amount filter must not imply that another voucher is eligible.
+          search.disabled=true;
+          f.target.innerHTML='<option value="">선택 후 다시 조회</option>'+
+            opts(targets.map(t=>[t.entry.id,t.label]),id);
+          return;
+        }
         const rows=targets.filter(settlementLookup(search.value));
         f.target.innerHTML='<option value="">'+(rows.length?"선택":"검색 결과 없음")+'</option>'+
           opts(rows.map(t=>t.option),id);
         if(id!==f.target.value)form.oninput({target:f.target});
       };
+      check.addEventListener("creditstale",render);
       bindSearchInput(search,render);
       if(restore?.query){
         const matches=settlementLookup(restore.query);
         if(!choice.value||targets.some(t=>t.entry.id===choice.value&&matches(t))){
           search.value=restore.query;
           render();
-        }else status.textContent+=" 선택한 전표를 유지하려고 이전 검색 조건을 해제했습니다. 이전 검색어 · "+restore.query;
+        }else status.append(" 선택한 전표를 유지하려고 이전 검색 조건을 해제했습니다. 이전 검색어 · "+restore.query);
       }
       // Holding Down to leave search must not assign a credit to the first result.
       let fromCarrySearch=false;
@@ -12495,8 +12518,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const preview=form.querySelector("[data-refund-preview]");
         const warning=checkCreditAmount("환불",free);
         preview.hidden=!warning&&(!f.book.value||!f.date.validity.valid);
-        preview.textContent=preview.hidden?"":warning||
-          creditBalanceText(true,balance.left,balance.left-Number(f.price.value),balance.pending,"확정");
+        preview.innerHTML=preview.hidden?"":originalMoneyHTML(warning||
+          creditBalanceText(true,balance.left,balance.left-Number(f.price.value),balance.pending,"확정"));
         return previewCashEntry(balanceHint,kind);
       }
       const target=candidates.find(t=>t.id===f.target.value);
@@ -12522,11 +12545,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       preview.hidden=!target||(!warning&&!f.date.validity.valid);
       const amount=Number(f.price.value);
       const label=side==="sale"?"미수":"미지급";
-      preview.textContent=preview.hidden?"":warning||
+      preview.innerHTML=preview.hidden?"":originalMoneyHTML(warning||
         creditBalanceText(false,balance.left,balance.left-amount,balance.pending,"확정")+
         " · 후속 전표 "+label+" 잔액 "+money(BigInt(target.remaining)-BigInt(amount))+"원"+
         (target.draft?" · 후속 전표의 다른 초안 "+money(target.draft)+"원":"")+
-        " · 이 전표에 추가 차감 가능 "+money(max-amount)+"원";
+        " · 이 전표에 추가 차감 가능 "+money(max-amount)+"원");
     };
     function checkCreditAmount(label,max){
       const value=f.price.value;
@@ -13722,7 +13745,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const source=entries.get(r.credit_source_id);
         if(source&&linkedTradeRows(source,[r]).length){
           const preview=creditBalancePreview(r,source,creditBalances.get(source.id),op);
-          if(preview)html+='<p class="priceNote" data-credit-balance>'+esc(preview)+'</p>';
+          if(preview)html+='<p class="priceNote" data-credit-balance>'+originalMoneyHTML(preview)+'</p>';
           html+=creditHistory(source,original);
         }
         if(label)html+='<p data-return-source>'+esc(label)+" "+reviewHistoryLink(original,"원전표 이력")+"</p>";
@@ -15525,7 +15548,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const search=form.querySelector("[data-carry-search]");
       if(search){
         e.preventDefault();
-        if(!writing&&!e.repeat){search.focus();search.select();}
+        if(!writing&&!e.repeat){
+          if(search.disabled)form.querySelector("[data-credit-reload]")?.focus();
+          else{search.focus();search.select();}
+        }
         return;
       }
     }

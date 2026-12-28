@@ -980,7 +980,19 @@ import {quickHistoryItem,quickHistoryOrigin,reportRow} from "../static/erp/ledge
   assert.equal(quickHistoryItem({...entry,sku_id:null},item),"");
   console.log("PASS quick history uses recorded price and signed quantity");
 }
-import {settlementBalancePreview,creditBalancePreview} from "../static/erp/ledger.js";
+import {settlementBalancePreview,creditBalancePreview,creditReloadHTML} from "../static/erp/ledger.js";
+{
+  const prior={free:1500,available:2100n,query:"999원 <b>"};
+  const carry=creditReloadHTML(prior,1300,1900n);
+  assert.equal(carry.match(/data-amount=/g).length,4);
+  assert.match(carry.replace(/<[^>]*>/g,""),/반품 처리 가능 1,500원 → 1,300원 · 후속 전표 차감 가능 2,100원 → 1,900원/);
+  assert.doesNotMatch(carry,/999원|<b>/);
+  const refund=creditReloadHTML(prior,0);
+  assert.equal(refund.match(/data-amount=/g).length,2);
+  assert.match(refund,/data-amount="zero">0원/);
+  assert.doesNotMatch(refund,/후속 전표/);
+  console.log("PASS credit refresh isolates amounts from query text and distinguishes refunds from offsets");
+}
 {
   for(const side of ["sale","purchase"])for(const refund of [true,false]){
     const source={id:"ret",kind:side+"_return",party_id:"p",state:"posted",
