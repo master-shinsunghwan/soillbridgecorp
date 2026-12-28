@@ -2247,7 +2247,26 @@ import {repeatedTradeReview,repeatedChargeWarning} from "../static/erp/ledger.js
   for(const price of ["","3e3","3000.0"])assert.equal(repeatedChargeWarning(entry,{...fields,price:{value:price}}),"");
   console.log("PASS repeat shipping or fee warnings stay within the same manual charge");
 }
-import {repeatedCashWarning} from "../static/erp/ledger.js";
+import {repeatedCashWarning,repeatedCategoryChange} from "../static/erp/ledger.js";
+{
+  const memo={category:"old",name:"배송",kind:"memo"},budget={category:"budget",name:"배송",kind:"budget"};
+  const seasonal={category:"season",name:"기획",kind:"memo"};
+  const active=[{...memo,name:"운송",id:"a"},{...budget,id:"b"},{...seasonal,id:"c"},{...memo,id:"d",retired:true}];
+  const previous={slip_category:memo,slip_categories:[memo,budget,seasonal]};
+  assert.equal(repeatedCategoryChange(previous,active,["a","c","b"]),"");
+  assert.equal(repeatedCategoryChange({slip_category:memo},active,["a"]),"");
+  assert.equal(repeatedCategoryChange({},active,[]),"");
+  assert.equal(repeatedCategoryChange(previous,active,["d"]),"");
+  assert.equal(repeatedCategoryChange(previous,active,["missing"]),"");
+  assert.equal(repeatedCategoryChange(previous,active,["b","a","c"]),
+    "대표 거래범주 변경 · 직전 적요범주 · 배송 외 2건 → 현재 예산범주 · 배송 외 2건");
+  assert.equal(repeatedCategoryChange(previous,active,["a","c"]),"거래범주 해제 · 예산범주 · 배송");
+  assert.equal(repeatedCategoryChange({slip_categories:[memo,budget]},active,["a","c"]),
+    "거래범주 추가 · 적요범주 · 기획 / 거래범주 해제 · 예산범주 · 배송");
+  assert.equal(repeatedCategoryChange({},active,["a"]),"대표 거래범주 변경 · 직전 미지정 → 현재 적요범주 · 운송");
+  assert.equal(repeatedCategoryChange({slip_category:memo},active,[]),"대표 거래범주 변경 · 직전 적요범주 · 배송 → 현재 미지정");
+  console.log("PASS repeated voucher compares category identities across versions and keeps secondary order irrelevant");
+}
 import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveReview,nextDraftFocus,previousDraftReview,repeatedCashDraft,repeatedTradeLines,entryHistoryTable,manualLineIssue,dueAmountReview} from "../static/erp/ledger.js";
 {
   const line={kind:"purchase",party_id:"P",trade_date:"2026-12-23",state:"draft",sku_id:"X",quantity:2,price:500,tax:0};

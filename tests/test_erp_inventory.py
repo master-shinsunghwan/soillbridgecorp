@@ -2612,7 +2612,23 @@ class Inventory(unittest.TestCase):
         self.assertEqual(b["feed"]["balance"],"592000")
         self.assertNotIn(account["number"],str(b))
         self.assertNotIn("account_key",b["feed"])
-        self.assertNotIn("feed",str(self.state()))
+        # UUIDs in the inventory snapshot can contain the hex sequence "feed".
+        # Check the actual fields and the imported values independently.
+        def check_inventory(value):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    self.assertNotIn("feed", key)
+                    self.assertNotIn(key, ("account_key", "bank_ref"))
+                    check_inventory(item)
+            elif isinstance(value, (list, tuple)):
+                for item in value:
+                    check_inventory(item)
+
+        inventory = self.state()
+        check_inventory(inventory)
+        serialized = str(inventory)
+        for private_value in (account["number"], *rows):
+            self.assertNotIn(private_value, serialized)
         sale = self.entry("sale")
         purchase = self.entry("purchase",qty=4,tax=0)
         with erp.connect() as db:

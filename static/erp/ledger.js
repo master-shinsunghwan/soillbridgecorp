@@ -4,7 +4,7 @@ import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalA
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,saleOrderRows} from "./stock.js";
-import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -4942,7 +4942,7 @@ export function bookCategoryVersion(items,key){
   return items.find(c=>c.category===key&&c.kind==="memo"&&!c.retired)?.id||"";
 }
 
-function bindVoucherCategories(pick,items){
+function bindVoucherCategories(pick,items,onSelection){
   const groups=items.filter(c=>!c.retired);
   let edited=false,lastBook,editedBook,bookHint="";
   const extra=document.createElement("div"),more=document.createElement("button");
@@ -4983,9 +4983,11 @@ function bindVoucherCategories(pick,items){
         editedBook=lastBook;
         bookHint="";
         if(!query.value.trim())hint.textContent="";
+        onSelection();
       };
       extra.append(remove);
     }
+    onSelection();
   }
   function replacePrimary(id){
     update(id?[id,...remaining().filter(other=>other!==id)]:[]);
@@ -9990,6 +9992,21 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   return {update,review,collect,edit,showChecks,appendFromShortcut,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
 }
 
+// A different category can explain a repeat but never suppresses the duplicate check.
+export function repeatedCategoryChange(entry,categories,selected){
+  const before=voucherCategories(entry);
+  const versions=new Map(categories.filter(c=>!c.retired).map(c=>[c.id,c]));
+  const after=selected.map(id=>versions.get(id));
+  if([...before,...after].some(c=>!c?.category))return "";
+  const describe=rows=>rows.length?categoryLabel(rows[0])+(rows.length>1?" 외 "+(rows.length-1)+"건":""):"미지정";
+  if(before[0]?.category!==after[0]?.category)
+    return "대표 거래범주 변경 · 직전 "+describe(before)+" → 현재 "+describe(after);
+  const previous=new Set(before.map(c=>c.category)),current=new Set(after.map(c=>c.category));
+  const added=after.filter(c=>!previous.has(c.category)),removed=before.filter(c=>!current.has(c.category));
+  return [added.length?"거래범주 추가 · "+describe(added):"",removed.length?"거래범주 해제 · "+describe(removed):""]
+    .filter(Boolean).join(" / ");
+}
+
 export function repeatedCashDraft(entry,fields){
   if(entry?.state!=="draft"||entry.reversal_id||!entry.book_id||!["income","expense"].includes(entry.kind))return false;
   const {book,date,kind,price,memo}=fields;
@@ -13221,7 +13238,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(quickDay&&draft)$("moneyFields").append(quickTodayButton(db));
     if(regular)form.elements.date.dataset.manualDay="";
     if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
-    const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories);
+    const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories,()=>showRepeatWarning());
     if(copying){
       const f=form.elements;
       const sourceLine=!favorite&&!statementCopy&&r.voucher_ref&&entries.get(r.id);
@@ -13959,9 +13976,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     let currentCashDraft=previousDraft;
     function updateRepeatCash(){
       if(!repeatCash)return;
-      const message=repeatedCashWarning(previousDraft,form.elements,balanceDb.finance.books,currentCashDraft);
-      repeatCash.hidden=!message;
-      if(repeatCash.textContent!==message)repeatCash.textContent=message;
+      showRepeatWarning(repeatedCashWarning(previousDraft,form.elements,balanceDb.finance.books,currentCashDraft));
     }
     bindBalanceRefresh(op,decisionRows,quickCash&&balanceHint,(updated,latest)=>{
       balanceDb=updated;
@@ -14048,6 +14063,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const repeatTrade=form.querySelector("[data-repeat-trade]");
+    let repeatMessage="";
+    function showRepeatWarning(message=repeatMessage){
+      const panel=repeatCash||repeatTrade;
+      if(!panel)return;
+      repeatMessage=message;
+      const primary=form.elements.slipCategory?.value;
+      const change=message&&repeatedCategoryChange(previousDraft,db.finance.slipCategories||[],
+        primary?[primary,...extraCategoryIds(form)]:[]);
+      const text=change?message+" "+change:message;
+      panel.hidden=!message;
+      if(panel.textContent!==text)panel.textContent=text;
+    }
     const priorLines=repeatTrade&&(voucherDetails(db.finance.entries,previousDraft)?.lines||[previousDraft]);
     const cashAccount=form.querySelector("[data-cash-account]");
     const kitRequirements=form.querySelector("[data-kit-requirements]");
@@ -14668,8 +14695,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           sameStockRows.map(([now,old])=>"현재 "+now+"행 = 직전 "+old+"행").join(", ")+".":"";
         const message=matches.length?matches.join(", ")+"번 행의 거래일·거래처·구분·품목·수량·단가·세액이 직전 초안과 같습니다."+stockNote+mapping+" 별도 거래인지 확인하세요.":
           repeatedChargeWarning(previousDraft,form.elements);
-        repeatTrade.hidden=!message;
-        if(repeatTrade.textContent!==message)repeatTrade.textContent=message;
+        showRepeatWarning(message);
       }
       const totalsReady=checkTotal?.()!==false;
       updatePayment?.();
