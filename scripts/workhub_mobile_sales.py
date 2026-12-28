@@ -21,6 +21,15 @@ def init(db):
         id INTEGER PRIMARY KEY, code TEXT NOT NULL, qty INTEGER NOT NULL,
         note TEXT NOT NULL, author TEXT NOT NULL, user_id INTEGER NOT NULL, checked INTEGER NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS mobile_stock_latest ON mobile_stock_log(code,id DESC)")
+    # Imported confirmations can be date-only or a status with no physical count.
+    # They never borrow a user identity or change the staff write contract.
+    db.execute("""CREATE TABLE IF NOT EXISTS supplier_stock_log (
+        id INTEGER PRIMARY KEY, event_key TEXT NOT NULL UNIQUE, code TEXT NOT NULL,
+        qty INTEGER CHECK(qty IS NULL OR qty>=0), label TEXT NOT NULL, note TEXT NOT NULL,
+        author TEXT NOT NULL, checked INTEGER NOT NULL, date_only INTEGER NOT NULL,
+        supplier TEXT NOT NULL, product TEXT NOT NULL, model TEXT NOT NULL,
+        CHECK(qty IS NOT NULL OR length(label)>0))""")
+    db.execute("CREATE INDEX IF NOT EXISTS supplier_stock_latest ON supplier_stock_log(code,checked DESC,id DESC)")
     db.execute("""CREATE TABLE IF NOT EXISTS mobile_offers (
         id INTEGER PRIMARY KEY AUTOINCREMENT, digest TEXT NOT NULL UNIQUE, user_id INTEGER NOT NULL,
         title TEXT NOT NULL, payload TEXT NOT NULL, expires INTEGER NOT NULL)""")
@@ -70,18 +79,24 @@ def library(app, db, uid, data):
 
 def stock(app, db, user, data, query):
     params = parse_qs(query, keep_blank_values=True)
-    fields = "id,code,qty,note,author,checked"
+    # Negative IDs keep supplier and employee events distinct. Prefer the staff
+    # record at equal timestamps, then the newest row within each source.
+    feed = """SELECT id,code,qty,note,author,checked,'' label,0 dateOnly,
+                     '' supplier,'' product,'' model FROM mobile_stock_log
+              UNION ALL SELECT -id,code,qty,note,author,checked,label,date_only,
+                     supplier,product,model FROM supplier_stock_log"""
+    order = "checked DESC,(id>0) DESC,abs(id) DESC"
     if data is None and "latest" in params:
-        # One indexed lookup per visible product, independent of the 50-row activity feed.
+        # Limit both sides of the union to visible products.
         codes = list(dict.fromkeys(params.get("code", [])))
         if not 1 <= len(codes) <= 25 or any(not 1 <= len(c) <= 40 for c in codes):
             raise ValueError("상품 코드를 확인해 주세요.")
-        values = ",".join("(?)" for _ in codes)
-        rows = db.execute(f"""WITH wanted(sku) AS (VALUES {values})
-            SELECT {fields} FROM wanted JOIN mobile_stock_log AS s
-            ON s.id=(SELECT id FROM mobile_stock_log WHERE code=wanted.sku
-                     ORDER BY id DESC LIMIT 1)""", codes)
-        return {"records": [dict(row) for row in rows]}
+        marks = ",".join("?" for _ in codes)
+        rows = db.execute(f"SELECT * FROM ({feed}) WHERE code IN ({marks}) ORDER BY {order}", codes)
+        latest = {}
+        for row in rows:
+            latest.setdefault(row["code"], dict(row))
+        return {"records": list(latest.values())}
     code = params.get("code", [""])[0]
     if data is not None:
         code, qty, note = data.get("code"), data.get("qty"), data.get("note","")
@@ -91,8 +106,12 @@ def stock(app, db, user, data, query):
             raise ValueError("메모는 300자 이내로 적어 주세요.")
         db.execute("INSERT INTO mobile_stock_log(code,qty,note,author,user_id,checked) VALUES (?,?,?,?,?,?)",
                    (code, qty, note.strip(), user.get("display_name") or user["username"], user["id"], int(time.time())))
-    sql = f"SELECT {fields} FROM mobile_stock_log"
-    rows = db.execute(sql + (" WHERE code=?" if code else "") + " ORDER BY id DESC LIMIT 50", (code,) if code else ())
+    sql = f"SELECT * FROM ({feed})" + (" WHERE code=?" if code else "")
+    if data is None and "history" in params:
+        sql += f" ORDER BY {order}"
+    else:
+        sql += f" ORDER BY {order} LIMIT 50"
+    rows = db.execute(sql, (code,) if code else ())
     return {"records":[dict(row) for row in rows]}
 
 

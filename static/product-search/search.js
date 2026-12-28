@@ -1033,8 +1033,8 @@ function paintStock(rows,failed=false){
     const r=latest.get(products[el.dataset.stockIndex].code);
     el.hidden=!r;
     if(!r)continue;
-    el.className=r.qty?'':'st-zero';
-    el.textContent='확인 재고 '+sharedStock.amount(r)+sharedStock.age(r);
+    el.className=sharedStock.warning(r)?'st-zero':'';
+    el.textContent=(r.qty==null?'재고 안내 ':'확인 재고 ')+sharedStock.amount(r)+sharedStock.age(r);
     el.title=sharedStock.stamp(r);
   }
   const el=$('stock-summary');
@@ -1044,11 +1044,11 @@ function paintStock(rows,failed=false){
     el.textContent=failed?'재고 갱신 실패 · 이력에서 다시 확인하세요.':'아직 확인한 재고가 없습니다.';
     return;
   }
-  const text='확인 재고 '+sharedStock.amount(row),when=sharedStock.stamp(row);
+  const text=(row.qty==null?'재고 안내 ':'확인 재고 ')+sharedStock.amount(row),when=sharedStock.stamp(row);
   if(el.dataset.record===String(row.id)&&el.dataset.when===when&&el.firstElementChild)return;
   const count=document.createElement('strong'),info=document.createElement('small');
   count.textContent=text;
-  if(!row.qty)count.className='st-zero';
+  if(sharedStock.warning(row))count.className='st-zero';
   info.textContent=when;
   el.replaceChildren(count,info);
   if(row.note){

@@ -63,6 +63,7 @@ class MobileTests(unittest.TestCase):
             db.execute("DELETE FROM mobile_library")
             db.execute("DELETE FROM mobile_offers")
             db.execute("DELETE FROM mobile_stock_log")
+            db.execute("DELETE FROM supplier_stock_log")
         self.token = self.app.create_login_session("seller")
         self.cookie = self.app.SESSION_COOKIE_NAME + "=" + self.token
 
@@ -301,6 +302,31 @@ class MobileTests(unittest.TestCase):
             self.assertEqual((status,headers.get_content_type()),(200,"image/png"))
             self.assertEqual(image[16:24],size.to_bytes(4,"big")*2)
 
+    def seed_supplier_history(self):
+        with closing(self.app.connect_db()) as db, db:
+            db.executemany("""INSERT INTO supplier_stock_log
+                (event_key,code,qty,label,note,author,checked,date_only,supplier,product,model)
+                VALUES (?,?,NULL,'품절','2월 초 입고 예정','공급사 안내',?,1,?,'이전 상품명','OLD')""",
+                [(str(i), 'ARCH-'+str(i), 100+i, '자료사') for i in range(52)] +
+                [('last','OLD',99,'보관사')])
+
+    def test_stock_supplier_status_and_chronology(self):
+        self.seed_supplier_history()
+        path = "/api/mobile/stock"
+        self.assertEqual(self.request(path+"?history=1",cookie="")[0],401)
+        rows = json.loads(self.request(path+"?history=1")[1])["records"]
+        self.assertEqual((len(rows),rows[-1]['code']), (53,'OLD'))
+        self.assertEqual(rows[0]['dateOnly'],1)
+        self.assertIsNone(rows[0]['qty'])
+        self.assertEqual(rows[0]['label'],'품절')
+        self.assertNotIn("event_key",rows[0])
+        with closing(self.app.connect_db()) as db, db:
+            db.executemany("""INSERT INTO mobile_stock_log(code,qty,note,author,user_id,checked)
+                VALUES ('OLD',?,'','직원',1,?)""", [(0,100),(30,97)])
+        latest=json.loads(self.request(path+'?latest=1&code=OLD')[1])["records"][0]
+        self.assertEqual((latest['qty'], latest['author']), (0,'직원'))
+        self.assertEqual([r['qty'] for r in json.loads(self.request(path+'?code=OLD')[1])['records']], [0,None,30])
+
     def test_stock_latest_per_code_not_limited_to_recent_feed(self):
         path = "/api/mobile/stock"
         query = path + "?latest=1&code=T-1&code=T-1&code=OTHER&code=UNSEEN"
@@ -325,6 +351,7 @@ class MobileTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("playwright"), "Playwright is optional")
     def test_stock_two_staff_auto_refresh_without_losing_draft(self):
         from playwright.sync_api import sync_playwright, Error, expect
+        self.seed_supplier_history()
         with sync_playwright() as pw:
             try:
                 browser = pw.chromium.launch(executable_path=os.getenv("WORKHUB_TEST_BROWSER"))
@@ -349,6 +376,15 @@ class MobileTests(unittest.TestCase):
             pc.fill("#stock-qty", "17")
             pc.fill("#stock-note", "추가 입고")
             phone.locator("[data-tool=stock]").first.click()
+            expect(phone.locator(".st-history .st-row")).to_have_count(50)
+            phone.click(".st-more")
+            expect(phone.locator(".st-history .st-row")).to_have_count(53)
+            phone.select_option(".st-vendor", "보관사")
+            expect(phone.locator(".st-history .st-row")).to_have_count(1)
+            expect(phone.locator(".st-history")).to_contain_text("2월 초 입고 예정")
+            expect(phone.locator(".st-reading b")).to_have_text("품절")
+            expect(phone.locator(".st-history")).not_to_contain_text("0개")
+            phone.select_option(".st-vendor","")
             phone.fill("#stock-find", "CZ24")
             phone.locator(".st-matches button").filter(has_text="T-1").first.click()
             phone.fill("#stock-qty", "0")

@@ -3,8 +3,10 @@
 const sharedStock=(()=>{
   const date=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const age=r=>Date.now()/1000-r.checked>=7*86400?' · 7일 경과':'';
-  const stamp=r=>r.author+' · '+date.format(r.checked*1000)+age(r);
-  const amount=r=>r.qty.toLocaleString('ko-KR')+'개';
+  const day=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
+  const stamp=r=>r.author+' · '+(r.dateOnly?day:date).format(r.checked*1000)+age(r);
+  const amount=r=>r.qty==null?(r.label||'수량 미확인'):r.qty.toLocaleString('ko-KR')+'개';
+  const warning=r=>r.qty===0||['품절','단종','납품 불가'].includes(r.label);
   function part(tag,cls,text){
     const e=document.createElement(tag);
     e.className=cls;
@@ -67,14 +69,21 @@ const sharedStock=(()=>{
           '</form></div>'+
         '<div class="st-message" role="status"></div>'+
         '<div class="st-line"><strong></strong><button type="button" class="st-sync">새로고침</button></div>'+
+        '<select class="st-vendor" aria-label="매입처별 재고 이력" hidden></select>'+
         '<div class="st-state" role="status"></div><div class="st-history"></div>'+
+        '<button type="button" class="st-more" hidden>더 보기</button>'+
       '</div>';
     document.body.append(dialog);
     const at=s=>dialog.querySelector(s);
     const search=at('#stock-find'),matches=at('.st-matches'),list=at('.st-history');
     const form=at('form'),qty=at('#stock-qty'),note=at('#stock-note');
     const state=at('.st-state'),msg=at('.st-message');
-    let selected,version=0,lastId=null,writing=false;
+    const vendor=at('.st-vendor'),more=at('.st-more');
+    let selected,version=0,lastId=null,writing=false,history=[],limit=50;
+    function supplier(r){
+      const i=lookup(r.code);
+      return r.supplier||(i===undefined?'':get(i).supplier)||'매입처 미확인';
+    }
     function rowButton(i){
       const p=get(i),button=part('button','st-row');
       button.type='button';
@@ -85,20 +94,39 @@ const sharedStock=(()=>{
       return button;
     }
     function paint(rows){
-      const latest=rows[0]?.id||0;
-      state.textContent='10초마다 자동 갱신 · 최근 50건 · 직원이 확인한 시점의 수량입니다.';
+      const latest=rows.map(r=>r.id+age(r)).join(',');
+      const retry=state.classList.contains('st-error');
       state.classList.remove('st-error');
-      if(latest===lastId)return;
-      if(lastId!==null&&selected!==undefined&&(qty.value||note.value)){
+      if(latest===lastId&&!retry)return;
+      if(latest!==lastId&&lastId!==null&&selected!==undefined&&(qty.value||note.value)){
         msg.textContent='새 확인 기록이 있습니다. 입력한 내용은 그대로 두었습니다.';
       }
       lastId=latest;
-      const entries=rows.map((r,n)=>{
+      history=rows;
+      if(selected===undefined){
+        const prev=vendor.value;
+        const names=[...new Set(rows.map(supplier))].sort((a,b)=>a.localeCompare(b,'ko'));
+        vendor.replaceChildren(new Option('전체 매입처',''),...names.map(s=>new Option(s,s)));
+        if(names.includes(prev))vendor.value=prev;
+        vendor.hidden=!names.length;
+      }
+      render();
+    }
+    vendor.onchange=()=>{limit=50;render()};
+    more.onclick=()=>{limit+=50;render()};
+    function render(){
+      const rows=selected!==undefined||!vendor.value?history:history.filter(r=>supplier(r)===vendor.value);
+      state.textContent=rows.length+'건 · 10초마다 자동 갱신 · 기록 당시 수량과 안내입니다.';
+      more.hidden=rows.length<=limit;
+      more.textContent=Math.min(50,rows.length-limit)+'건 더 보기';
+      const entries=rows.slice(0,limit).map((r,n)=>{
         const i=lookup(r.code);
         const item=selected===undefined&&i!==undefined?rowButton(i):part('div','st-row');
-        if(selected===undefined&&i===undefined)item.append(part('strong','',r.code));
+        if(selected===undefined&&i===undefined){
+          item.append(part('strong','',r.product||r.code),part('small','',[r.supplier,r.model,r.code,'이전 상품'].filter(Boolean).join(' · ')));
+        }
         const line=part('span','st-reading');
-        const count=part('b',r.qty?'':'st-zero',amount(r));
+        const count=part('b',warning(r)?'st-zero':'',amount(r));
         if(!n&&selected!==undefined)count.prepend(part('span','st-new','최근 확인'));
         line.append(count,part('small','',stamp(r)));
         item.append(line);
@@ -109,7 +137,7 @@ const sharedStock=(()=>{
       list.replaceChildren(...entries);
     }
     const refresh=watch(()=>!dialog.open||writing?null:
-      selected===undefined?'':'?code='+encodeURIComponent(get(selected).code),paint,err=>{
+      selected===undefined?'?history=1':'?history=1&code='+encodeURIComponent(get(selected).code),paint,err=>{
       state.textContent=err.message+' · 갱신 실패, 다시 시도해 주세요.';
       state.classList.add('st-error');
     });
@@ -118,6 +146,10 @@ const sharedStock=(()=>{
       version++;
       selected=i;
       lastId=null;
+      limit=50;
+      history=[];
+      if(!dialog.open)vendor.value='';
+      vendor.hidden=more.hidden=true;
       form.reset();
       search.value='';
       matches.replaceChildren();
@@ -178,5 +210,5 @@ const sharedStock=(()=>{
     };
     return {open};
   }
-  return {panel,watch,stamp,age,amount};
+  return {panel,watch,stamp,age,amount,warning};
 })();
