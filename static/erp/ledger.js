@@ -8698,6 +8698,8 @@ function bindTotalCheck(form,batch,focusSlipField){
     if(!target)return true;
     jump.textContent=(target==="supply"?(first+1)+"번째 품목 공급가":target==="total"?"원본 총액":"원본 세액")+" 확인하기";
     if(!focusIssue)return false;
+    // A review jump can switch items before the pending memo blur opens its lookup.
+    if(batch&&!batch.canLeaveManualLine())return false;
     if(focusEntry&&!entry.hidden){
       if(first>=0&&first!==active)batch.edit(first);
       focusSlipField(f[entryField]);
@@ -10544,7 +10546,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     else if(canLeaveManualLine()&&requireLine(read()))bulk.click();
     return true;
   }
-  return {update,review,collect,edit,showChecks,appendFromShortcut,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
+  return {update,review,collect,edit,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
 }
 
 // A different category can explain a repeat but never suppresses the duplicate check.
@@ -15806,7 +15808,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const due=$("setDuePlan");
       if(!due||due.hidden)return;
       e.preventDefault();
-      if(writing||e.repeat)return;
+      if(writing||e.repeat||batch&&!batch.canLeaveManualLine())return;
       const f=form.elements;
       const issue=dueEntryIssue(batch?.dueRows()||[],f.date,f.party);
       if(issue){
