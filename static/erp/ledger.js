@@ -2919,16 +2919,16 @@ function quickHistory(db,day,onSaved){
   draw();modal.showModal();
 }
 
-// Store only a source ID. Resolve the voucher against this user's current ledger on every use.
-// Revalidate the posted source, not the currently selected ledger or its display name.
-export function favoriteSourceError(fresh,actor,original,cash){
+// Both direct and favorite copies resolve the posted source by ID, even in a different ledger.
+export function copySourceError(fresh,actor,original,cash){
   if(!fresh||fresh.actor!==actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p)))
     return "사용자 또는 권한이 변경되었습니다. 다시 로그인해 주세요.";
   const row=fresh.finance?.entries?.find(r=>r.id===original.id);
   if(!row)return "원전표를 찾지 못했습니다. 장부를 다시 조회하세요.";
   const reason=copyBlockReason(row,cash);
   if(reason)return reason+" · 이 원전표는 사용할 수 없습니다.";
-  if(["kind","party_id","book_id","sku_id","cost_type","quantity","price","tax","memo","reference"]
+  if(["kind","party_id","book_id","sku_id","cost_type","quantity","price","tax","memo","reference",
+      "trade_date","manual_group","voucher_ref","voucher_line"]
     .some(key=>row[key]!==original[key]))return "원전표 내용이 변경되었습니다. 장부를 다시 조회하세요.";
   return "";
 }
@@ -3228,7 +3228,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     try{
       const fresh=await api();
       if(!modal.open||!current())return;
-      const error=favoriteSourceError(fresh,actor,r,cash);
+      const error=copySourceError(fresh,actor,r,cash);
       if(error){
         if(fresh?.actor===actor&&fresh.finance?.entries?.some(row=>row.id===id&&!copyableSlip(row,cash))){
           unavailable.add(id);
@@ -13890,7 +13890,36 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     dialog.showModal();
     $("moneyClose").focus();
   }
+  async function openCurrentCopy(){
+    const original=entries.get(selected?.id),cash=isCash(),actor=db.actor;
+    const button=view.journalEntry?$("dayCopyCurrent"):$("finDetail")?.querySelector('[data-fin="copySlip"]');
+    if(!original||!button||button.disabled||!copyableSlip(original,cash))return;
+    const label=button.textContent,held=document.activeElement===button;
+    button.disabled=true;
+    button.textContent="확인 중…";
+    let fresh;
+    try{
+      fresh=await api();
+    }catch{
+      // Never seed a new draft from a cached row when verification failed.
+    }finally{
+      button.textContent=label;
+      button.disabled=false;
+    }
+    // The tab may have been hidden without detaching its controls.
+    if(!button.getClientRects().length||db.actor!==actor||selected?.id!==original.id||
+      writing||document.querySelector("dialog[open]"))return;
+    if(held&&document.activeElement===document.body)button.focus({preventScroll:true});
+    const error=fresh?copySourceError(fresh,actor,original,cash):"원전표를 확인하지 못했습니다. 다시 시도하세요.";
+    if(error){
+      missingSource(error);
+      $("notice").scrollIntoView({block:"nearest"});
+      return;
+    }
+    openForm("copySlip",{original,copyReturns:cash?null:returnAllocations(fresh.finance.entries)});
+  }
   function open(op,shipment,source,favorite=null,recoveryId=null) {
+    if(op==="copySlip")return openCurrentCopy();
     return openForm(op,{shipment,source,favorite,recoveryId});
   }
   // Disabling the focused lookup button would route Shift+Esc to the page.
@@ -13902,7 +13931,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         target.focus({preventScroll:true});
     };
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,fastEntry,statementCopy,previousDraft,continuedAuto}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,copyReturns,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,fastEntry,statementCopy,previousDraft,continuedAuto}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -14471,9 +14500,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     });
     if(copying){
       const f=form.elements;
-      const sourceLine=!favorite&&!statementCopy&&r.voucher_ref&&entries.get(r.id);
+      const sourceLine=copyReturns&&entries.get(r.id);
+      const product=sourceLine&&db.finance.products.find(p=>p.id===sourceLine.sku_id);
+      const progress=sourceLine&&returnProgress(sourceLine,copyReturns.get(sourceLine.id),product?.unit);
       $("moneyTitle").textContent=multiCopy?"전표 복사 · "+r.voucher_ref+" · "+statementCopy.length+"개 품목":
-        sourceLine?"선택 품목 복사 · "+recentVoucherLabel(sourceLine):
+        sourceLine?.voucher_ref?"선택 품목 복사 · "+recentVoucherLabel(sourceLine):
         (favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
       f.reference.value="CP-"+kstDate().replaceAll("-","")+"-"+code.slice(0,8);
       const cashCopy=needsBook&&favorite?fastEntry:null;
@@ -14501,9 +14532,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
       }
       $("moneyFields").prepend(note);
-      if(sourceLine){
-        const product=db.finance.products.find(p=>p.id===sourceLine.sku_id);
-        const progress=returnProgress(sourceLine,returned.get(sourceLine.id),product?.unit);
+      if(sourceLine?.voucher_ref||progress){
         const summary=document.createElement("div");
         summary.className="priceNote";
         summary.dataset.copySourceLine="";

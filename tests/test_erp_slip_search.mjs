@@ -7424,7 +7424,7 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
-import {copyBlockReason,favoriteSourceError,journalCopyBook,discardedValues,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
+import {copyBlockReason,copySourceError,journalCopyBook,discardedValues,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
 {
   const dates=["2026-12-22","2026-12-20","2026-12-23","2026-12-22"];
   assert.equal(discardedDateIndex(dates,"2026-12-21"),0);
@@ -7460,16 +7460,19 @@ import {copyBlockReason,favoriteSourceError,journalCopyBook,discardedValues,matc
 assert.equal(copyBlockReason(posted,false),"");
 {
   const original={...posted,id:"favorite-source"};
-  const check=(changes={},overrides={})=>favoriteSourceError({actor:3,permissions:["erp_finance_view","erp_finance_write"],
+  const check=(changes={},overrides={})=>copySourceError({actor:3,permissions:["erp_finance_view","erp_finance_write"],
     finance:{entries:[{...original,...changes}]},...overrides},3,original,false);
   assert.equal(check(),"");
+  assert.match(check({state:"draft"}),/확정/);
+  assert.match(check({movement_id:"new"}),/물류/);
+  assert.match(check({bank_ref:"new"}),/통장/);
   assert.match(check({reversal_id:"cancel"}),/취소/);
   for(const field of ["balju_order","balju_line","balju_link"])assert.match(check({[field]:"new"}),/발주모아/);
-  for(const field of ["party_id","sku_id","price","memo"])assert.match(check({[field]:"changed"}),/내용이 변경/);
+  for(const field of ["party_id","sku_id","price","memo","trade_date","manual_group","voucher_ref","voucher_line"])assert.match(check({[field]:"changed"}),/내용이 변경/);
   assert.match(check({id:"other"}),/찾지 못/);
   assert.match(check({},{actor:4}),/사용자/);
   assert.match(check({},{permissions:["erp_finance_view"]}),/권한/);
-  console.log("PASS quick favorites validate the current actor, source, linked order and exact party before copying");
+  console.log("PASS direct and favorite copies validate the current actor, source, linked order and exact party before copying");
 }
 import {copyVoucherScope,copySourceTotals,copyResultMatches} from "../static/erp/ledger.js";
 {
