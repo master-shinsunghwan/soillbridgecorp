@@ -4173,8 +4173,11 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     selectedTitle=panel.lastElementChild.querySelector("h3");
     function layout(){
       const editing=panel.querySelector(".skuChoice:focus-within");
-      const field=editing&&document.activeElement.dataset.value;
+      const active=document.activeElement;
+      const field=editing&&active.dataset.value;
       const id=field&&editing.querySelector("[data-id]").dataset.id;
+      // Both layouts rebuild the editor. Preserve the caret and selection direction.
+      const range=field&&[active.selectionStart,active.selectionEnd,active.selectionDirection];
       splitButton.hidden=!wide.matches;
       split=preferSplit&&wide.matches;
       if(split)selectedOnly=false;
@@ -4188,7 +4191,9 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       show();
       if(id){
         const row=editList().querySelector(`[data-id="${CSS.escape(id)}"]`)?.closest(".skuChoice");
-        row?.querySelector(`[data-value="${field}"]`)?.focus();
+        const control=row?.querySelector(`[data-value="${field}"]`);
+        focusItem(control);
+        control?.setSelectionRange(...range);
       }
     }
     splitButton.onclick=()=>{
