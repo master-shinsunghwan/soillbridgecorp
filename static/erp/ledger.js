@@ -7977,10 +7977,8 @@ export function slipShortcut(e,directEntry=false,emptyBook=false,canAppend=false
 function sumEntryRows(rows){
   let total=0n;
   for(const {qty,price,tax} of rows){
-    if(!/^\d{1,8}$/.test(qty)||!Number(qty)||!/^\d{1,12}$/.test(price)||!Number(price)||!/^\d{1,12}$/.test(tax))return 0n;
-    const line=BigInt(qty)*BigInt(price)+BigInt(tax);
-    if(line>=1000000000000n)return 0n;
-    total+=line;
+    if(entryAmountIssue({qty,price,tax}))return 0n;
+    total+=BigInt(qty)*BigInt(price)+BigInt(tax);
   }
   return total;
 }
@@ -7993,13 +7991,22 @@ function dueTradeDateIssue(date){
   return entryDateWarning(date.validity,date.max)||date.validationMessage;
 }
 
+// Ctrl+M only needs an amount for a single line, including freight and fees.
+// Do not require a memo or SKU until the corresponding entry step.
+export function dueEntryIssue(rows,date,party){
+  const dateIssue=date&&dueTradeDateIssue(date);
+  if(dateIssue)return {field:"date",message:dateIssue};
+  if(party&&!party.value)return {field:"party",message:missingItemParty};
+  for(const [index,row] of rows.entries()){
+    if(rows.length>1&&!row.sku)return {index,field:"sku",message:(index+1)+"번째 줄의 품목을 선택하세요."};
+    const issue=entryAmountIssue(row);
+    if(issue)return {index,field:issue.field,message:(rows.length>1?(index+1)+"번째 줄 · ":"")+issue.message};
+  }
+  return rows.length>1?voucherConflict(rows,true):null;
+}
+
 export function dueDraftIssue(rows,date){
-  const issue=date&&dueTradeDateIssue(date);
-  if(issue)return issue;
-  if(rows.length<2)return "";
-  const missing=rows.findIndex(row=>!row.sku);
-  if(missing>=0)return (missing+1)+"번째 줄의 품목을 선택하세요.";
-  return voucherConflict(rows,true)?.message||"";
+  return dueEntryIssue(rows,date)?.message||"";
 }
 
 export function plannedDateIssue(date,today){
@@ -8318,7 +8325,7 @@ function bindDueDraft(form,payload,batch,db){
     const plan=payload.duePlan;
     button.hidden=f.paymentMethod.disabled||f.paymentMethod.value!=="credit";
     button.disabled=!now;
-    const issue=!now&&!button.hidden?dueDraftIssue(batch.dueRows(),f.date):"";
+    const issue=!now&&!button.hidden?dueEntryIssue(batch.dueRows(),f.date,f.party)?.message||"":"";
     if(button.title&&button.title!==issue&&$("moneyError").textContent===button.title)
       $("moneyError").textContent="";
     button.title=issue;
@@ -9011,6 +9018,10 @@ const manualItemLimit="한 번에 품목 10개까지 입력할 수 있습니다.
 export function manualLineIssue(row){
   if(!row.sku)return {field:"sku",message:"등록된 품목을 선택하세요."};
   if(!row.memo.trim()||row.memo.startsWith("?"))return {field:"memo",message:"적요를 입력하거나 검색을 완료하세요."};
+  return entryAmountIssue(row);
+}
+
+function entryAmountIssue(row){
   if(!/^\d{1,8}$/.test(row.qty)||Number(row.qty)<=0)return {field:"qty",message:"수량을 1~99,999,999 사이의 정수로 입력하세요."};
   if(!/^\d{1,12}$/.test(row.price)||Number(row.price)<=0)return {field:"price",message:"단가를 1원 이상의 12자리 이내 정수로 입력하세요."};
   const supply=BigInt(row.qty)*BigInt(row.price);
@@ -15107,15 +15118,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!due||due.hidden)return;
       e.preventDefault();
       if(writing||e.repeat)return;
-      const date=form.elements.date;
-      const dateIssue=dueTradeDateIssue(date);
-      if(dateIssue){
-        $("moneyError").textContent=dateIssue;
-        rememberDateField(date,e.target);
-        date.focus();
-        date.reportValidity();
-      }else if(due.disabled)$("moneyError").textContent=due.title||"거래처, 수량, 단가와 세액을 먼저 입력하세요.";
-      else{$("moneyError").textContent="";due.click();}
+      const f=form.elements;
+      const issue=dueEntryIssue(batch?.dueRows()||[],f.date,f.party);
+      if(issue){
+        if(issue.field==="date")rememberDateField(f.date,e.target);
+        if(issue.field&&issue.index!=null&&batch.currentIndex()!==issue.index)batch.edit(issue.index);
+        const field=issue.field&&f[issue.field];
+        if(field&&!field.disabled&&!field.readOnly)focusSlipField(field);
+        $("moneyError").textContent=issue.message;
+        if(field===f.date)field.reportValidity();
+      }else if(!due.disabled){$("moneyError").textContent="";due.click();}
       return;
     }
     e.preventDefault();

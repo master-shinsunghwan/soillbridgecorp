@@ -4866,7 +4866,25 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
-import {entryDateWarning,plannedDateIssue} from "../static/erp/ledger.js";
+import {entryDateWarning,plannedDateIssue,dueEntryIssue} from "../static/erp/ledger.js";
+{
+  const row={qty:"1",price:"1200",tax:"0"},a={...row,sku:"A"},b={...row,sku:"B"};
+  assert.equal(dueEntryIssue([row]),null);
+  assert.equal(dueEntryIssue([row],null,{value:""}).field,"party");
+  assert.equal(dueEntryIssue([row],{validity:{valueMissing:true}},{value:""}).field,"date");
+  for(const [field,value] of [["qty","0"],["qty","1.5"],["price","0"],["tax",""],["tax","-1"]]){
+    const issue=dueEntryIssue([a,{...b,[field]:value}]);
+    assert.equal(issue.field,field);
+    assert.equal(issue.index,1);
+    assert.match(issue.message,/2번째 줄/);
+  }
+  assert.equal(dueEntryIssue([a,row]).field,"sku");
+  assert.equal(dueEntryIssue([{...row,price:"500000000000",qty:"2"}]).field,"price");
+  assert.equal(dueEntryIssue([{...row,price:"999999999999",tax:"1"}]).field,"tax");
+  assert.match(dueDraftIssue([a,{...b,price:"999999999999"}]),/1조원/);
+  assert.equal(dueTotal([{...row,price:"999999999999"}]),999999999999);
+  console.log("PASS Ctrl+M targets missing book, item or amount without requiring a single item or memo");
+}
 {
   const check=(value,validity={})=>plannedDateIssue({value,validity},"2026-12-28");
   assert.match(check(""),/예정일자를 입력/);
