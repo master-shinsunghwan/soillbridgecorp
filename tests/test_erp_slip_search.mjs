@@ -3410,6 +3410,9 @@ import {missingTradeParty} from "../static/erp/ledger.js";
   assert.match(missingTradeParty("sale",purchase),/매입처 코드\(P-001\).*매출처 코드/);
   assert.equal(missingTradeParty("sale",sale),missingTradeParty("sale",null));
   assert.equal(missingTradeParty("purchase",{code:"OLD"}),missingTradeParty("purchase",purchase));
+  assert.match(missingTradeParty("purchase",sale,false),/매입처 코드가 없습니다.*매입처 코드를 따로 등록/);
+  assert.match(missingTradeParty("sale",null,false),/매출처 코드가 없습니다.*매출처 코드를 따로 등록/);
+  assert.doesNotMatch(missingTradeParty("sale",null,true),/등록/);
   console.log("PASS ledger party prompt separates codes without assuming legacy roles");
 }
 import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";

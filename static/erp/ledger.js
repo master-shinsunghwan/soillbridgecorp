@@ -1685,8 +1685,12 @@ export function ledgerRecordStep(e,index,count,pageSize=1){
   return journalRowStep(e,index,count);
 }
 
-export function missingTradeParty(side,scope){
+function acceptsTradeParty(party,side){
+  return !party.trade_side||party.trade_side===side;
+}
+export function missingTradeParty(side,scope,available=true){
   const role=side==="sale"?"매출처":"매입처";
+  if(!available)return `선택할 ${role} 코드가 없습니다. 기초관리 → 거래처에서 ${role} 코드를 따로 등록하세요.`;
   if(["sale","purchase"].includes(scope?.trade_side)&&scope.trade_side!==side){
     const previous=scope.trade_side==="sale"?"매출처":"매입처";
     return `현재 원장의 ${previous} 코드(${scope.code})는 사용할 수 없습니다. 같은 업체라도 ${role} 코드를 따로 선택하세요.`;
@@ -2612,6 +2616,9 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
         return missingSetup(button,register?"입출금 장부를 먼저 등록하세요.":"기초관리 → 장부 추가에서 입출금 장부를 등록하세요.",register);
       }
       if(!cash&&!db.parties.length)return missingSetup(button,"기초관리 → 거래처에서 거래처를 먼저 등록하세요.");
+      if((kind==="sale"||kind==="purchase")&&!db.parties.some(p=>acceptsTradeParty(p,kind))){
+        return missingSetup(button,missingTradeParty(kind,null,false));
+      }
       modal.close();
       startNew(kind,day());
     };
@@ -9964,7 +9971,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const isCash = () => mode==="cash";
   const canWrite = () => db.permissions.includes("erp_finance_write");
   const canMove = () => ["erp_view","erp_manage"].every(key=>db.permissions.includes(key));
-  const partners = side => db.parties.filter(p=>!p.trade_side||p.trade_side===side).map(p=>[p.id,partyLabel(p)]);
+  const partners = side => db.parties.filter(p=>acceptsTradeParty(p,side)).map(p=>[p.id,partyLabel(p)]);
   function movement(r,undo=false,unit="",stocks=db.stock){
     if(!r.manual_stock_id)return r.movement_id||r.balju_line?"물류 연동 · 추가 반영 없음":"장부만";
     const warehouse=stocks.find(s=>s.id===r.manual_stock_id)?.warehouse||"지정 창고";
@@ -13527,7 +13534,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(partyHint){
         const field=form.elements.party;
         const label=field.value?field.selectedOptions[0].text:form.elements.costType?
-          missingTradeParty(form.elements.kind.value,scopedParty):"";
+          missingTradeParty(form.elements.kind.value,scopedParty,field.options.length>1):"";
         partyHint.toggleAttribute("data-required",!field.value&&!!form.elements.costType);
         if(partyHint.textContent!==label)partyHint.textContent=label;
       }
