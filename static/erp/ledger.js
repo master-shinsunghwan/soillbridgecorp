@@ -8520,17 +8520,25 @@ function showKitRequirements(panel,data,kits,qty,kind){
   const basis=JSON.stringify([kits.map(s=>s.id),qty,kind]);
   if(panel.dataset.basis===basis)return;
   panel.dataset.basis=basis;
-  const body=panel.lastElementChild;
-  if(!/^\d{1,8}$/.test(qty)||!Number(qty)){
-    body.textContent="세트 수량을 확인하세요.";
-    return;
-  }
   const stocks=new Map(data.stock.map(s=>[s.id,s]));
+  panel.lastElementChild.textContent=manualKitRequirements(stocks,data.componentRecipes,kits,qty,kind).join("\n");
+}
+
+export function manualKitRequirements(stocks,recipes,parents,qty,kind){
+  const kits=parents.filter(kit=>recipes?.[kit.id]?.parts?.length);
+  if(!kits.length)return [];
+  if(!/^\d{1,8}$/.test(qty)||!Number(qty))return ["세트 수량을 확인하세요."];
   const lines=["조회 시점 구성 기준 · 재고 예약·차감 없음"];
   if(kits.length>1)lines.push("세트를 처리할 창고 한 곳의 수량만 확인하세요.");
   for(const kit of kits){
     lines.push(kit.warehouse+" · "+money(qty)+"세트");
-    const parts=data.componentRecipes[kit.id].parts;
+    const parts=recipes[kit.id].parts;
+    if(!kit.warehouse||new Set(parts.map(p=>p?.stock)).size!==parts.length||
+        parts.some(p=>!p?.stock||p.stock===kit.id||stocks.get(p.stock)?.warehouse!==kit.warehouse||
+          recipes[p.stock]?.parts?.length||!Number.isSafeInteger(p.qty)||p.qty<1)){
+      lines.push("구성품 창고와 수량을 확인하세요.");
+      continue;
+    }
     const review=kind==="sale"?manualKitAvailability(stocks,parts,qty):null;
     if(kind==="sale"){
       if(!review)lines.push("구성 가능 수량 확인 필요");
@@ -8542,17 +8550,13 @@ function showKitRequirements(panel,data,kits,qty,kind){
     }
     for(const [i,part] of parts.entries()){
       const stock=stocks.get(part.stock);
-      if(!stock||!Number.isSafeInteger(part.qty)||part.qty<1){
-        lines.push("구성품 창고와 수량을 확인하세요.");
-        continue;
-      }
       lines.push(stock.code+" · "+stock.name+" · "+stock.warehouse+" · "+
         money(part.qty)+" × "+money(qty)+" = "+money(BigInt(part.qty)*BigInt(qty))+stock.unit+
         (review?" · 판매가능 "+money(stock.available)+stock.unit+
           (review.shortages[i]?" · 부족 "+money(review.shortages[i])+stock.unit:""):""));
     }
   }
-  body.textContent=lines.join("\n");
+  return lines;
 }
 
 export function manualStockPreview(stock,kind,qty,undo=false){
@@ -9022,7 +9026,7 @@ function previewManualLines(items,heading,caption,conflict,date,catalog,kind,sto
   modal.style.overflowWrap="anywhere";
   const completed=[];
   let supply=0n,tax=0n;
-  const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel},i)=>{
+  const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel,kitLines},i)=>{
     const issue=manualLineIssue(line);
     if(!issue){
       supply+=amount;tax+=vat;
@@ -9039,7 +9043,9 @@ function previewManualLines(items,heading,caption,conflict,date,catalog,kind,sto
       ${privateLabel?`<br><small data-line-private>${esc(privateLabel)}</small>`:""}
       ${stockWarning?'<br><strong class="lineConflict">'+esc(stockWarning)+'</strong>':""}
       ${warning?"<br>"+esc(warning):""}</span>
-      <strong>${issue?"입력 중":money(amount+vat)+"원"}</strong></button>`;
+      <strong>${issue?"입력 중":money(amount+vat)+"원"}</strong></button>
+      ${kitLines?.length?`<details class="priceNote" data-line-kit="${i}"><summary>${i+1}. ${esc(code)} · 세트 구성품별 소요량</summary>
+        <small>${kitLines.map(text=>esc(text)).join("<br>")}</small></details>`:""}`;
   }).join("");
   const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
@@ -9523,6 +9529,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     for(const field of [f.qty,f.price,f.tax])if(field.validity.badInput){field.reportValidity();return;}
     lines[current]=read();
     const items=reviewItems();
+    const kitsByCode=new Map();
+    for(const stock of stockById.values()){
+      if(!stock.code||!db.componentRecipes?.[stock.id]?.parts?.length)continue;
+      if(!kitsByCode.has(stock.code))kitsByCode.set(stock.code,[]);
+      kitsByCode.get(stock.code).push(stock);
+    }
     for(const item of items){
       const row=item.line,match=linkedMatch(row);
       if(f.manualStock&&row.sku){
@@ -9532,6 +9544,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
         }else{
           item.stockLabel="장부만 · 재고 미반영";
           item.stockWarning=manualWarehouseResetText(row.warehouseReset);
+          const kits=kitsByCode.get(item.code);
+          if(kits)item.kitLines=manualKitRequirements(stockById,db.componentRecipes,kits,row.qty,f.kind.value);
         }
       }
       item.warning=[match?"발주모아·물류 연결 거래와 일치 · "+match.label:match===null?"연결 내역 재조회 필요":"",

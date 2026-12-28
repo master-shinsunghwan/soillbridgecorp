@@ -4783,7 +4783,27 @@ import {manualWarehouseHint,manualWarehouseReset,manualWarehouseResetText,return
   assert.equal(rows[0].id,"0");
   console.log("PASS manual warehouse comparison excludes selected shortage and keeps stock order");
 }
-import {manualKitAvailability,warehouseKitCapacity} from "../static/erp/ledger.js";
+import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements} from "../static/erp/ledger.js";
+{
+  const parents=[{id:"p",warehouse:"본창고"},{id:"q",warehouse:"보조"}];
+  const stocks=new Map([["a",{warehouse:"본창고",code:"PAN",name:"팬",unit:"개",available:8}],
+    ["b",{warehouse:"보조",code:"PAN",name:"팬",unit:"개",available:5}]]);
+  const parts=[{stock:"a",qty:3}];
+  const recipes={p:{parts},q:{parts:[{stock:"b",qty:1}]}};
+  const review=(rules=recipes,qty="4",kind="sale")=>manualKitRequirements(stocks,rules,parents,qty,kind).join("\n");
+  assert.match(review(),/한 곳.*\n본창고 · 4세트\n.*구성 가능 2세트.*2세트 부족\n.*3 × 4 = 12개.*부족 4개/);
+  assert.match(review(),/보조 · 4세트\n.*구성 가능 5세트.*요청 수량 충족\n.*1 × 4 = 4개/);
+  assert.doesNotMatch(review(recipes,"4","purchase"),/판매가능|구성 가능/);
+  assert.equal(review({p:{parts:[]}}),"");
+  assert.equal(review(recipes,"0"),"세트 수량을 확인하세요.");
+  for(const invalid of [[...parts,...parts],[{stock:"a",qty:0}],[{stock:"b",qty:1}],[{stock:"missing",qty:2}]]){
+    const text=review({p:{parts:invalid}});
+    assert.match(text,/구성품 창고와 수량을 확인/);
+    assert.doesNotMatch(text,/×|구성 가능|판매가능/);
+  }
+  assert.doesNotMatch(review({p:{parts},a:{parts:[{stock:"b",qty:1}]}}),/×/);
+  console.log("PASS manual kit preview separates warehouses and excludes cleared, nested and mismatched components");
+}
 {
   const parent={id:"kit",warehouse:"본",available:99};
   const stocks=new Map([["a",{warehouse:"본",code:"A",unit:"개",available:8}],
