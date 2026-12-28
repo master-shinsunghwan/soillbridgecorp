@@ -2154,12 +2154,13 @@ async function api(data){
   }
   const result=await res.json();
   if(!res.ok){
-    const error=new Error(result.error||"처리 결과를 확인하세요.");
+    const error=new Error(result?.error||"처리 결과를 확인하세요.");
+    error.status=res.status;
     if(res.status===409&&data?.op==="return")error.returnRejected=true;
     if(res.status===409&&data?.op==="fulfil_components")error.componentRejected=true;
-    if(res.status===409&&typeof result.changedEntry==="string")error.changedEntry=result.changedEntry;
-    if(res.status===409&&data?.op==="draft"&&result.referenceConflict===true)error.referenceConflict=true;
-    if(data?.op==="party_profile"&&Array.isArray(result.matchingParties))error.matchingParties=result.matchingParties;
+    if(res.status===409&&typeof result?.changedEntry==="string")error.changedEntry=result.changedEntry;
+    if(res.status===409&&data?.op==="draft"&&result?.referenceConflict===true)error.referenceConflict=true;
+    if(data?.op==="party_profile"&&Array.isArray(result?.matchingParties))error.matchingParties=result.matchingParties;
     throw error;
   }
   return result;

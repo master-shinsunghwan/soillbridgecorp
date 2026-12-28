@@ -652,7 +652,28 @@ import {allocationDecisionText,allocationScopeText,allocationBreakdown} from "..
   assert.match(allocationScopeText(group),/2건\(5,500원\)/);
   assert.equal(allocationDecisionText(group.slice(1),"b"),"");
 }
-import {decisionSelection,draftDecisionIncludes} from "../static/erp/ledger.js";
+import {decisionSelection,draftDecisionIncludes,submitLedgerAction} from "../static/erp/ledger.js";
+{
+  for(const op of ["post","reverse","discard"]){
+    const data={op,entry:"selected",request:"original"};
+    for(const error of [new TypeError(),new SyntaxError(),Object.assign(new Error(),{status:502}),null]){
+      let calls=0;
+      await assert.rejects(submitLedgerAction(async sent=>{
+        assert.equal(sent,data);
+        calls++;
+        if(error)throw error;
+        return {};
+      },data,"selected"),e=>e.changedEntry==="selected"&&e.uncertainDecision===op&&/다시 조회/.test(e.message));
+      assert.equal(calls,1);
+    }
+    const conflict=Object.assign(new Error("상태 변경"),{status:409,changedEntry:"other"});
+    await assert.rejects(submitLedgerAction(async()=>{throw conflict;},data,"selected"),e=>e===conflict);
+    for(const result of [{saved:true},{duplicate:true}])
+      assert.equal(await submitLedgerAction(async()=>result,data,"selected"),result);
+  }
+  await assert.rejects(submitLedgerAction(async()=>{throw new TypeError();},{op:"draft"}),/초안 저장 결과/);
+  console.log("PASS ledger decisions require readback after an uncertain response");
+}
 {
   const data={op:"post",manualGroup:"first",manualLines:[{id:"first"},{id:"second"}]};
   assert.equal(decisionSelection(data,"second"),"second");

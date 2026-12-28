@@ -4524,6 +4524,29 @@ export function decisionSelection(data,current){
   return data.entry||data.manualGroup||data.request;
 }
 
+const decisionLabels={post:"확정",reverse:"취소",discard:"초안 폐기"};
+
+// A dropped response cannot tell us whether the server committed the decision.
+// Read back the selected entry without issuing another write.
+export async function submitLedgerAction(api,data,selection){
+  const action=decisionLabels[data.op];
+  try{
+    const result=await api(data);
+    if(!action||result?.saved===true||result?.duplicate===true)return result;
+  }catch(error){
+    const lost=error instanceof SyntaxError||error instanceof TypeError||error?.name==="AbortError"||
+      error?.status>=500||error?.status===408;
+    if(!lost)throw error;
+    if(data.op==="draft")
+      throw new Error("초안 저장 결과를 확인하지 못했습니다. 연결이 복구되면 이 창에서 입력을 바꾸지 않고 다시 저장하세요. 새 전표를 만들기 전에 초안 목록을 확인하세요.");
+    if(!action)throw error;
+  }
+  const review=new Error(action+" 결과를 확인하지 못했습니다. 장부를 다시 조회해 전표 상태를 확인하세요.");
+  review.changedEntry=selection;
+  review.uncertainDecision=data.op;
+  throw review;
+}
+
 // Activity already includes signed reversals. Search filters only affect the list.
 export function partyRowEffect(row){
   return row.party_id?rowBalanceEffect(row,[["ar","미수","ar_balance"],["ap","미지급","ap_balance"]]):"";
@@ -10543,8 +10566,7 @@ export function previousDraftReview(entries,entry,products=new Map(),stockLabel,
   </details>${lastCharge?'<small>다음 전표도 비용이면 거래 항목에서 배송비 또는 수수료를 선택하세요.</small>':""}${cash?'<p class="baljuWarning" role="status" data-repeat-cash hidden></p>':
     trades.includes(entry.kind)?'<p class="baljuWarning" role="status" data-repeat-trade hidden></p>':""}`;
 }
-// FormData has already been captured. Keep the visible draft in sync with
-// that request until we can either close the dialog or offer a retry.
+// FormData has already been captured. Keep the visible fields in sync with the pending write.
 export function lockDraftEditor(fields,save,more){
   const label=save.textContent,wasInert=fields.inert,wasDisabled=more?.disabled;
   fields.inert=true;
@@ -15647,6 +15669,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     reload.type="button";
     reload.className="primary";
     reload.textContent="장부 다시 조회";
+    if(error.uncertainDecision){
+      // Keep the original request visible until the full ledger is read back.
+      for(const control of $("moneyFields").querySelectorAll("input,select,textarea,button:not([data-review-history],[data-review-archive])"))
+        control.disabled=true;
+    }
     save.hidden=save.disabled=true;
     save.before(reload);
     reload.onclick=async()=>{
@@ -15660,10 +15687,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         dialog.close();
         balju.redraw();
         // Discarded drafts have no ledger row. Show their history, never an unrelated draft.
-        if(entries.has(id))focusEntry(id);
+        if(entries.has(id))focusEntry(id,error.uncertainDecision==="reverse"&&entries.get(id).reversal_id?-1:1);
         else showEntryHistory(db,api,id);
       }finally{
         writing=reload.disabled=close.disabled=false;
+        if(dialog.open&&reload.isConnected)reload.focus();
       }
     };
     reload.focus();
@@ -15672,7 +15700,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const settlementBlocks=new WeakMap(),returnRechecks=new WeakMap();
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(writing||$("moneySubmit").disabled)return;
+    if(writing||$("moneySubmit").disabled||$("moneyReload"))return;
     if(payload.op==="cash_book"){
       const field=form.elements.name,alias=field.value.trim();
       if(!alias||books.some(book=>book.name===alias)){
@@ -15760,15 +15788,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(repeat)repeat.disabled=true;
     const isDraft=["draft","voucher_settlement"].includes(data.op);
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
-    const unlock=isDraft?lockDraftEditor($("moneyFields"),$("moneySubmit"),$("moneyContinue")):null;
+    const unlock=isDraft||decisionLabels[data.op]?lockDraftEditor($("moneyFields"),$("moneySubmit"),$("moneyContinue")):null;
     try{
       try{
-        await api(data);
-      }catch(responseError){
-        // The server may have committed before the response was lost.
-        if(data.op==="draft"&&(responseError instanceof SyntaxError||responseError instanceof TypeError))
-          throw new Error("초안 저장 결과를 확인하지 못했습니다. 연결이 복구되면 이 창에서 입력을 바꾸지 않고 다시 저장하세요. 새 전표를 만들기 전에 초안 목록을 확인하세요.");
-        throw responseError;
+        await submitLedgerAction(api,data,savedSelection);
       }finally{
         unlock?.();
       }
