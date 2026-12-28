@@ -13684,6 +13684,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       syncSettlement();
     }
     let used,returnWarning="",exhausted=null,returnPlans=db.finance.plans,refreshRecovery,stockData=db;
+    let rejectedReturn;
+    function clearReturnRejection(){
+      if(rejectedReturn&&$("moneyError").textContent===rejectedReturn.message)$("moneyError").textContent="";
+      rejectedReturn=null;
+    }
     let returnPending=op==="credit"?pendingByTarget.get(r.id):null;
     const useOriginStock=form.querySelector("[data-use-origin-stock]");
     if(useOriginStock)useOriginStock.onclick=()=>{
@@ -13795,7 +13800,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         note.after(change);
         restore.after(reload);
         note.setAttribute("role","status");
-        refreshReturnSource=async opener=>{
+        refreshReturnSource=async (opener,afterRejection=false)=>{
           const periodButton=form.querySelector("[data-closed-period] button");
           if(writing||reload.disabled||periodButton?.disabled)return;
           if(sourceEntry)recheckReturnSources.add(sourceEntry);
@@ -13921,6 +13926,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             showSplit(fresh,allocations);
             refreshSourceNotes(r,notesOpen);
             originalAmounts.hidden=false;
+            if(!afterRejection)clearReturnRejection();
           }catch(error){
             if(!dialog.open||!reload.isConnected)return;
             balanceField.textContent="확인 불가";
@@ -13943,6 +13949,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           return returnSnapshot;
         };
         reload.onclick=()=>refreshReturnSource(reload);
+        returnRechecks.set(reload,message=>{
+          // A 409 is a definite rejection. Refresh the balance once, never
+          // retry the write or replace the operator's quantity and tax.
+          rejectedReturn={message:"직전 저장 거절 · "+message,qty:f.qty.value,tax:f.tax.value};
+          $("moneyError").textContent=rejectedReturn.message;
+          reload.focus();
+          return refreshReturnSource(reload,true);
+        });
       }
       const adjust=form.querySelector("[data-return-tax]");
       const limit=form.querySelector("[data-return-limit]");
@@ -14901,6 +14915,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         refreshDateChoice();
         const periodIssue=updatePeriod?.();
         const showImpact=valid&&!dateIssue&&!periodIssue;
+        if(rejectedReturn&&showImpact&&qty.validity.valid&&tax.validity.valid&&
+            (qty.value!==rejectedReturn.qty||tax.value!==rejectedReturn.tax))clearReturnRejection();
         if(recoveries.length){
           const projected=form.querySelector("[data-recovery-remainder]");
           const text=showImpact?recoveryRemainder(recoveries,form.elements.movement.value,r.quantity-(used?.quantity||0),qty.value):"";
@@ -15437,7 +15453,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     reload.focus();
     $("moneyError").scrollIntoView({block:"nearest"});
   }
-  const settlementBlocks=new WeakMap();
+  const settlementBlocks=new WeakMap(),returnRechecks=new WeakMap();
   form.onsubmit=async e=>{
     e.preventDefault();
     if(writing||$("moneySubmit").disabled)return;
@@ -15524,7 +15540,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
-    let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null;
+    let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null,recheckReturn=null;
     if(repeat)repeat.disabled=true;
     if(data.extraItems)$("moneyFields").inert=true;
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
@@ -15614,6 +15630,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         recheckSource=$("reselectOriginal");
         $("moneyError").textContent+=" 입력은 유지됩니다. 원전표 다시 선택으로 잔액을 확인하세요.";
       }
+      if(data.op==="draft"&&data.target&&err.changedEntry===data.target&&
+          ["sale_return","purchase_return"].includes(data.kind)){
+        const reload=form.querySelector("[data-return-reload]");
+        if(returnRechecks.has(reload))recheckReturn={reload,message:err.message};
+      }
       const line=data.extraItems&&/^(\d+)번째 품목 · /.exec(err.message);
       if(line&&Number(line[1])>=1&&Number(line[1])<=data.extraItems.length+1)
         failedLine={index:Number(line[1])-1,message:err.message};
@@ -15639,6 +15660,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(repeat)repeat.disabled=!!data.extraItems&&!data.oneVoucher;
       writing=$("moneyClose").disabled=false;
       $("moneySubmit").disabled=$("moneySubmit").hidden||!!form.querySelector("[data-credit-reload][data-stale]");
+    }
+    if(recheckReturn&&dialog.open&&form.contains(recheckReturn.reload)){
+      await returnRechecks.get(recheckReturn.reload)(recheckReturn.message);
+      return;
     }
     if(recheckSource&&dialog.open&&form.contains(recheckSource)){
       settlementBlocks.get(recheckSource)("배정 가능 금액을 다시 확인하세요.");

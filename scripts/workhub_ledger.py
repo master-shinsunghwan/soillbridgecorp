@@ -124,6 +124,10 @@ def validate_use(db, entry, expected_credit=None):
     return source
 
 
+class ReturnLimitError(Invalid):
+    """A return exceeds the locked original line's balance or tax."""
+
+
 def validate(db, entry, *, quick_available=None, expected_credit=None):
     """Lock the original document before counting committed applications."""
     kind = entry["kind"]
@@ -179,7 +183,7 @@ def validate(db, entry, *, quick_available=None, expected_credit=None):
         tax += row["tax"]
     check_limits(parent, entry, applied, returned, tax, quick_available)
     if entry["credit_amount"] and applied+entry["gross"]-parent["gross"] != entry["credit_amount"]:
-        raise Invalid("미결 잔액이 바뀌었습니다. 반품 처리 금액을 다시 확인하세요.")
+        raise ReturnLimitError("미결 잔액이 바뀌었습니다. 반품 처리 금액을 다시 확인하세요.")
     # The parent is locked above. Reserve drafts against that line even when two
     # different recovery movements, or two manual users, share the original.
     pending = db.execute("""SELECT coalesce(sum(gross-credit_amount),0) AS amount,
@@ -202,9 +206,9 @@ def validate(db, entry, *, quick_available=None, expected_credit=None):
         total_qty = returned + pending["returned"] + entry["quantity"]
         total_tax = tax + pending["return_tax"] + entry["tax"]
         if total_qty > parent["quantity"]:
-            raise Invalid("반품 초안을 포함하면 원거래 수량을 초과합니다. 미확정 초안을 확인하세요.")
+            raise ReturnLimitError("반품 초안을 포함하면 원거래 수량을 초과합니다. 미확정 초안을 확인하세요.")
         if total_tax > parent["tax"] or (total_qty == parent["quantity"] and total_tax != parent["tax"]):
-            raise Invalid("반품 초안을 포함한 세액과 원거래 세액을 확인하세요.")
+            raise ReturnLimitError("반품 초안을 포함한 세액과 원거래 세액을 확인하세요.")
     if (entry["bank_ref"] or entry["receipt_group"] or source or pending["bank"]) and (
             applied + pending["amount"] + entry["gross"] - entry["credit_amount"] > parent["gross"]):
         raise Invalid("미확정 초안을 포함하면 미결 잔액을 초과합니다. 초안을 먼저 확인하세요.")
@@ -215,14 +219,16 @@ def check_limits(parent, entry, applied, returned, tax, quick_available=None):
         message = "해당 일자 이후의 미결 잔액을 초과합니다. 전표와 기배정 내역을 확인하세요."
         if quick_available is not None and entry["kind"] in ("receipt", "payment"):
             raise EntryChanged(parent["id"], message)
+        if entry["kind"].endswith("_return"):
+            raise ReturnLimitError(message)
         raise Invalid(message)
     if entry["kind"].endswith("_return"):
         if entry["price"] != parent["price"] or returned + entry["quantity"] > parent["quantity"]:
-            raise Invalid("반품 단가 또는 수량이 원거래 범위를 벗어납니다.")
+            raise ReturnLimitError("반품 단가 또는 수량이 원거래 범위를 벗어납니다.")
         if tax + entry["tax"] > parent["tax"]:
-            raise Invalid("반품 세액이 원거래 세액을 초과합니다.")
+            raise ReturnLimitError("반품 세액이 원거래 세액을 초과합니다.")
         if returned + entry["quantity"] == parent["quantity"] and tax + entry["tax"] != parent["tax"]:
-            raise Invalid("전량 반품 시 원거래의 세액을 모두 반영하세요.")
+            raise ReturnLimitError("전량 반품 시 원거래의 세액을 모두 반영하세요.")
 
 
 def check_order_sale(db, rows, line=None, order=None):
@@ -1039,7 +1045,14 @@ def draft(db, uid, data, receipt_group=None):
     # Use one key per party so opposite line orders cannot invert the locks.
     if kind == "sale" and entry["sku_id"] and not entry["balju_line"]:
         db.execute("SELECT pg_advisory_xact_lock(17004,hashtext(%s))", (str(entry["party_id"]),))
-    validate(db, entry, quick_available=quick_available, expected_credit=expected_credit)
+    try:
+        validate(db, entry, quick_available=quick_available, expected_credit=expected_credit)
+    except ReturnLimitError as exc:
+        # Only a new return draft should refresh its source. Decisions on
+        # existing drafts keep their own error handling and entry identity.
+        if not kind.endswith("_return"):
+            raise
+        raise EntryChanged(entry["target_id"], str(exc)) from exc
     manual_stock(db, entry)
     db.execute("""
         INSERT INTO erp.ledger_entry

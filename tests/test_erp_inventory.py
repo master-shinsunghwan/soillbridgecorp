@@ -1587,10 +1587,12 @@ class Inventory(unittest.TestCase):
                     return self.entry(side+"_return", False, target=trade, qty=qty, price=100, tax=tax)
 
                 first = draft(2, 3)
-                with self.assertRaisesRegex(erp.Invalid, "초안"):
+                with self.assertRaisesRegex(erp.EntryChanged, "초안") as conflict:
                     draft(4, 0)
-                with self.assertRaisesRegex(erp.Invalid, "세액"):
+                self.assertEqual(conflict.exception.entry, trade)
+                with self.assertRaisesRegex(erp.EntryChanged, "세액") as conflict:
                     draft(2, 5)
+                self.assertEqual(conflict.exception.entry, trade)
                 with self.assertRaisesRegex(erp.Invalid, "세액"):
                     draft(3, 3)
                 second = draft(3, 4)
@@ -1599,6 +1601,9 @@ class Inventory(unittest.TestCase):
                 replacement = draft(2, 3)
                 self.write("post", entry=second)
                 self.write("post", entry=replacement)
+                with self.assertRaises(erp.EntryChanged) as conflict:
+                    draft(1, 1)
+                self.assertEqual(conflict.exception.entry, trade)
                 self.write("reverse", entry=replacement, date="2026-02-02", reason="수량 정정")
                 self.entry(side+"_return", target=trade, qty=2, price=100, tax=3, date="2026-02-02")
                 self.quantity(100, 0, 0, 100)
@@ -1611,7 +1616,8 @@ class Inventory(unittest.TestCase):
             gate.wait(timeout=10)
             try:
                 return self.entry("sale_return", False, target=trade, qty=2, price=500, tax=0)
-            except erp.Invalid as exc:
+            except erp.EntryChanged as exc:
+                self.assertEqual(exc.entry, trade)
                 self.assertIn("초안", str(exc))
                 return None
 
