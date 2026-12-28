@@ -3831,7 +3831,7 @@ export function batchLimitAlert(footer,limit){
   };
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,reviewCurrent=false,batchLimit=0,batchReference,stockSide,historyPartyId,adjustPrice,privateNotice}={}){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,reviewCurrent=false,batchLimit=0,batchReference,verifyCatalog,stockSide,historyPartyId,adjustPrice,privateNotice}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -4354,6 +4354,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const field=e.target.dataset.value;
       if(!field)return;
       const id=e.target.closest(".skuChoice").querySelector("[data-id]").dataset.id;
+      // An in-flight check belongs to the old values, including the internal note.
+      modal.querySelector("[data-price-check]")?.remove();
       const line=picks.get(id);
       line[field]=e.target.value;
       syncSearchValues(id);
@@ -4372,7 +4374,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         showPickCount();
       }
     };
-    register.onclick=()=>{
+    register.onclick=async()=>{
       if(!picks.size||!modal.open)return;
       if(rate?.value){
         if(!selectedOnly&&!split)selectedButton.click();
@@ -4392,6 +4394,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         control.focus();
         return;
       }
+      if(verifyCatalog&&lines.some(line=>line.catalogTerms)&&
+          !await verifyCatalog(register,lines,modal.querySelector("[role=status]")))return;
       select(lines);
     };
   }
@@ -4487,6 +4491,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   function inspect(id){
     const product=db.finance.products.find(p=>p.id===id);
     if(!product)return;
+    // F8 opens history over this picker. Never apply a pending selection underneath it.
+    if(register?.hasAttribute("data-price-checking"))modal.querySelector("[data-price-check]")?.remove();
     const voucherParty=historyPartyId&&db.parties.find(p=>p.id===historyPartyId);
     slipSearch(db,null,product.code,null,null,{fromItemPicker:true,side:stockSide,voucherParty},product);
   }

@@ -5795,7 +5795,7 @@ import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements} from "
   assert.equal(manualKitAvailability(stocks,parts,"4"),null);
   console.log("PASS manual kit capacity uses only available units by component warehouse");
 }
-import {gradeReference,manualItemReference,manualPriceError,batchItemReference,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
+import {gradeReference,manualItemReference,manualPriceError,batchItemReference,batchCatalogError,manualStockPreview,manualStockWarnings,manualHoldHint,returnStockLimit,returnQuantityOptions} from "../static/erp/ledger.js";
 {
   const stock={warehouse:"본창고",unit:"개",available:3};
   const check=(qty,max="8",s=stock,kind="purchase_return")=>returnQuantityOptions(kind,s,qty,max);
@@ -5979,6 +5979,46 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals} from "../stat
   assert.equal(ref("S","sale"),null);
   assert.equal(ref("B","purchase"),null);
   console.log("PASS manual reference separates purchase and sales grade, missing and zero prices, scope and permission");
+}
+{
+  const item={id:"p",code:"PAN",name:"팬",unit:"개"};
+  const profile={code:"PAN",purchase_price:1500,quantity:3,grades:[{price:1800,qty:5},{price:1800,qty:5}]};
+  const db={actor:1,permissions:["erp_view","erp_finance_view","erp_finance_write"],
+    parties:[{id:"S",trade_side:"sale"},{id:"B",trade_side:"purchase"}],itemProfiles:[profile],
+    finance:{products:[item],partyGrades:{S:1},privateItems:[]}};
+  const fresh=fields=>({...db,itemProfiles:[{...profile,...fields}]});
+  const finance=fields=>({...db,finance:{...db.finance,...fields}});
+  const pair={sku:"p",qty:"3",price:"1500",catalogTerms:{qty:"3",price:"1500"}};
+  const manual={sku:"other",qty:"1",price:"1500"};
+  const check=(data,line=pair)=>batchCatalogError(db,data,"B","purchase",[manual,line]);
+  assert.equal(check(db),"");
+  assert.match(check(fresh({quantity:5})),/2번째 품목 · PAN · 기준 수량/);
+  assert.match(check(fresh({purchase_price:1600})),/기준 단가/);
+  const qtyOnly={...pair,price:"890",catalogTerms:{qty:"3"}};
+  const priceOnly={...pair,qty:"8",catalogTerms:{price:"1500"}};
+  assert.equal(check(fresh({purchase_price:null}),qtyOnly),"");
+  assert.equal(check(fresh({quantity:null}),priceOnly),"");
+  assert.match(check(fresh({quantity:6}),qtyOnly),/기준 수량/);
+  assert.match(check(fresh({purchase_price:0}),priceOnly),/기준 단가/);
+  assert.equal(check(fresh({purchase_price:1400,quantity:5}),{...pair,catalogTerms:undefined}),"");
+  const adjusted={...pair,price:"1350",catalogTerms:{qty:"3",price:"1350",adjustment:{percent:"10",direction:"subtract"}}};
+  assert.equal(check(db,adjusted),"");
+  assert.match(check(fresh({purchase_price:1499}),adjusted),/기준 단가/);
+  assert.match(check(db,{...adjusted,price:"1500"}),/기준 단가/);
+  console.log("PASS batch registration checks only retained quantity, original price and its chosen adjustment");
+  const sale={sku:"p",qty:"5",price:"1800",catalogTerms:{qty:"5",price:"1800"}};
+  assert.equal(batchCatalogError(db,db,"S","sale",[sale]),"");
+  assert.match(batchCatalogError(db,finance({partyGrades:{S:2}}),"S","sale",[sale]),/등급/);
+  const quote={sku_id:"p",party_id:"B",side:"purchase",active:true};
+  assert.match(check(finance({privateItems:[quote]})),/전용품목/);
+  assert.equal(check(finance({privateItems:[{...quote,suspended:true}]})),"");
+  assert.equal(check(finance({privateItems:[{...quote,party_id:"S",side:"sale"}]})),"");
+  assert.match(check(finance({products:[{...item,unit:"세트"}]})),/단위/);
+  assert.match(check(fresh({tax_free:true})),/과세/);
+  assert.match(check({...db,actor:2}),/사용자/);
+  assert.match(check({...db,permissions:[]}),/권한/);
+  assert.match(check({...db,parties:[]}),/거래처/);
+  console.log("PASS batch registration rechecks item identity, grade, private eligibility and user scope");
 }
 {
   const item={id:"p",code:"P",unit:"개",name:"팬"};

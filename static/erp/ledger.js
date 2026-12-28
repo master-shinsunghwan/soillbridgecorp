@@ -3995,6 +3995,35 @@ export function batchItemReference(db,scope){
   return ref?.qty&&ref.price?ref:null;
 }
 
+// The picker drops each catalogue field as soon as the operator edits it.
+// Recheck only the remaining source values, before inserting any of the lines.
+export function batchCatalogError(db,fresh,party,kind,lines){
+  const access=priceAccessError(db,fresh);
+  if(access)return access;
+  for(const [index,line] of lines.entries()){
+    const {sku,qty,price,catalogTerms:terms}=line;
+    if(!terms)continue;
+    const scope={party_id:party,kind,sku_id:sku};
+    const product=db.finance.products.find(item=>item.id===sku);
+    const label=(index+1)+"번째 품목 · "+(product?.code||"미확인")+" · ";
+    if(!fresh.finance||!fresh.parties?.some(p=>p.id===party&&p.trade_side===kind))
+      return label+"거래처와 품목을 다시 확인하세요.";
+    const error=priceProductError(db,fresh,sku);
+    if(error)return label+error;
+    if(privateQuote(fresh.finance.privateItems,scope))
+      return label+"전용품목으로 변경되었습니다. 전용품목장을 다시 조회하세요.";
+    const basis=batchItemReference(db,scope);
+    const current=privateItemDefaults(fresh,party,kind,product);
+    if(!basis||!current||current.label!==basis.label)
+      return label+"품목대장 또는 거래처 등급이 변경되었습니다. 장부를 다시 조회하세요.";
+    if(terms.qty!=null&&(current.qty!==basis.qty||terms.qty!==qty||qty!==String(current.qty)))
+      return label+"기준 수량이 변경되었습니다. 수량을 직접 입력하거나 장부를 다시 조회하세요.";
+    if(terms.price!=null&&(current.price!==basis.price||terms.price!==price||!batchPriceOrigin(current,price,terms.adjustment)))
+      return label+"기준 단가가 변경되었습니다. 단가를 직접 입력하거나 장부를 다시 조회하세요.";
+  }
+  return "";
+}
+
 export function privateItemSort(brand,inventory){
   const columns=[["code","품목코드"],["name","품목명"],["alias","전용 별칭"],
     ...(brand?[["brand","브랜드명"]]:[]),["unit","단위"],["quantity","기준수량",true],["price","기준단가",true],
@@ -10527,6 +10556,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{
         initialQuery,fromPrivate,stockSide:kind,historyPartyId:party,batchLimit:Math.min(room.limit,options.length),
         batchReference:sku_id=>batchItemReference(db,{party_id:party,kind,sku_id}),
+        verifyCatalog:(button,lines,status)=>verifyPrice(button,
+          fresh=>batchCatalogError(db,fresh,party,kind,lines),status),
         privateNotice:(id,line)=>{
           const quote=privateBySku.get(id);
           if(!quote)return "";
@@ -15301,7 +15332,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const f=form.elements;
       const scope={party_id:f.party.value,sku_id:f.sku.value,kind:f.kind.value,trade_date:priceCutoff(f.date)};
       return verifyPrice(button,fresh=>priceSourceError(db,fresh,row,scope,latest),status);
-    }    function rememberTerms(withQuantity,privateId=null,recentId=null){
+    }
+    function rememberTerms(withQuantity,privateId=null,recentId=null){
       // Matching amounts alone do not mean the user chose the party's quote.
       if(privateId)payload.privateBasis=privateId;
       else delete payload.privateBasis;
