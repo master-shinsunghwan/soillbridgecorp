@@ -10830,8 +10830,28 @@ export function linkedTradeRows(parent,entries){
     (e.state==="posted"||e.state==="draft"&&!e.reversal_id));
 }
 
+// Use the visible space between the title and the action buttons. On a narrow
+// screen the buttons can wrap, and a focused item can be taller than the space.
+export function slipFocusScroll(field,top,bottom){
+  if(bottom<=top||field.bottom<=field.top)return 0;
+  if(field.top<top||field.bottom-field.top>bottom-top)return Math.round(field.top-top);
+  return Math.ceil(Math.max(0,field.bottom-bottom));
+}
+
 export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedgerReady}) {
   const area=$("finance"), dialog=$("moneyDialog"), form=$("moneyForm");
+  function revealSlipField(){
+    const field=document.activeElement;
+    if(!dialog.open||!$("moneyFields").contains(field)||dialog.scrollHeight<=dialog.clientHeight)return;
+    const title=$("moneyTitle"),actions=$("moneySubmit").closest(".buttons");
+    const bounds=dialog.getBoundingClientRect();
+    const top=getComputedStyle(title).position==="sticky"?title.getBoundingClientRect().bottom:bounds.top;
+    const bottom=getComputedStyle(actions).position==="sticky"?actions.getBoundingClientRect().top:bounds.bottom;
+    const delta=slipFocusScroll(field.getBoundingClientRect(),top+4,bottom-4);
+    if(delta)dialog.scrollTop+=delta;
+  }
+  form.addEventListener("focusin",revealSlipField);
+  window.addEventListener("resize",revealSlipField);
   window.addEventListener("storage",event=>{
     if(!dialog.open||!db||event.key!==null&&event.key!=="erp.bookmarks.v1."+db.actor)return;
     for(const field of form.querySelectorAll(".entryBook select,[data-original-party]"))

@@ -6290,7 +6290,19 @@ import {postedPrivateComparison,postedPrivateNotice} from "../static/erp/ledger.
   assert.equal(postedPrivateComparison({...row,balju_line:"line"},[quote]),null);
   console.log("PASS posted voucher flags distinguish quantity, price, revision and inactive terms");
 }
-import {privateSlipAction,privatePriceComparison,privatePickerStep,privateChoiceScroll,privateDraftChange,privateDraftNotice} from "../static/erp/ledger.js";
+import {privateSlipAction,privatePriceComparison,privatePickerStep,privateChoiceScroll,privateDraftChange,privateDraftNotice,slipFocusScroll} from "../static/erp/ledger.js";
+{
+  const scroll=(top,bottom)=>slipFocusScroll({top,bottom},77,602);
+  assert.equal(scroll(584,628),26);
+  assert.equal(scroll(584,628.5),27);
+  assert.equal(scroll(59,104),-18);
+  assert.equal(scroll(78,600),0);
+  assert.equal(scroll(124,824),47);
+  assert.equal(scroll(77,777),0);
+  assert.equal(scroll(0,0),0);
+  assert.equal(slipFocusScroll({top:10,bottom:50},110,110),0);
+  console.log("PASS voucher keyboard focus clears wrapped buttons and keeps tall items at the top");
+}
 {
   const row={state:"draft",kind:"sale",sku_id:"A",party_id:"P",private_basis:"old",price:1200,quantity:3};
   const quote={id:"new",active:true,side:"sale",sku_id:"A",party_id:"P",quantity:9,price:1300};
