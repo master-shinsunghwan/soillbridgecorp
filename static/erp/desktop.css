@@ -1917,6 +1917,12 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  .ledgerPicker .buttons button{padding:6px;min-width:0;flex:auto}
  .ledgerPicker .pickerList{max-height:unset}
  .ledgerPicker .buttons:last-child{position:sticky;bottom:0}
+ /* F12 scrolls the list to the current book. Reserve space for the controls
+    so they cannot cover that row or the keyboard focus on small screens. */
+ #bookPicker[open]{display:flex;flex-direction:column}
+ #bookPicker> :not(.pickerList){flex:none}
+ #bookPicker>.pickerList{flex:1 1 auto;min-height:min(110px,30dvh)}
+ #bookPicker>.buttons:last-child{position:static}
 }
 #dayList input[type=checkbox],#tradePreview.journalPrint input[type=checkbox]{width:16px;min-width:16px;height:16px;min-height:0;vertical-align:middle;margin:0 6px 0 0}
 #tradePreview.journalPrint .buttons{display:flex;flex-wrap:wrap;align-items:end;padding:10px;gap:9px}

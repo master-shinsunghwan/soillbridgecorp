@@ -4090,9 +4090,11 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     return list.querySelector('[data-id][aria-pressed="true"]');
   }
   function revealBook(){
-    const row=currentBook();
+    if(!modal.open||item)return;
+    // On rotation keep the keyboard cursor visible without choosing a different book.
+    const row=list.contains(document.activeElement)?document.activeElement.closest("[data-id]"):currentBook();
     if(row)list.scrollTop=row.getBoundingClientRect().top-list.getBoundingClientRect().top+
-      list.scrollTop-(list.clientHeight-row.offsetHeight)/2;
+      list.scrollTop-Math.max(0,(list.clientHeight-row.offsetHeight)/2);
   }
   function show(){
     const found=matchingOptions();
@@ -4539,6 +4541,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   if(current)focusItem(current);
   else input.focus();
   revealBook();
+  if(!item){
+    window.addEventListener("resize",revealBook);
+    modal.addEventListener("close",()=>window.removeEventListener("resize",revealBook),{once:true});
+  }
 }
 
 export function periodCashRows(finance,from,to,bookId=""){
