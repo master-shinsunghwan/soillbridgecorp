@@ -3145,6 +3145,16 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   assert.equal(dueTotal([line]),2200);
   const a={...line,sku:"A"};
   assert.equal(dueDraftIssue([line]),"");
+  const date={validity:{valueMissing:true},max:"2026-12-28"};
+  assert.equal(dueDraftIssue([line],date),"거래일을 입력하세요.");
+  date.validity={rangeOverflow:true};
+  assert.equal(dueDraftIssue([a,line],date),"거래일은 2026-12-28까지 입력할 수 있습니다.");
+  date.validity={badInput:true,valueMissing:true};
+  assert.match(dueDraftIssue([a],date),/연도와 월/);
+  date.validity={};
+  assert.match(dueDraftIssue([a,line],date),/2번째 줄의 품목/);
+  assert.equal(dueDraftIssue([a],date),"");
+  console.log("PASS Ctrl+M checks the trade date before reviewing due amounts or multiple items");
   assert.match(dueDraftIssue([a,line]),/2번째 줄의 품목/);
   assert.match(dueDraftIssue([a,a]),/중복/);
   assert.equal(dueDraftIssue([a,{...a,manualStock:"W1"}]),"");
@@ -4856,7 +4866,17 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS worksheet reorder estimates with shortage, excess, zero and invalid input");
 }
 import {ledgerMatcher} from "../static/erp/desktop.js";
-import {entryDateWarning} from "../static/erp/ledger.js";
+import {entryDateWarning,plannedDateIssue} from "../static/erp/ledger.js";
+{
+  const check=(value,validity={})=>plannedDateIssue({value,validity},"2026-12-28");
+  assert.match(check(""),/예정일자를 입력/);
+  assert.match(check("",{badInput:true}),/연도와 월/);
+  assert.match(check("2026-12-27"),/2026-12-28부터/);
+  assert.match(check("10000-01-01"),/네 자리/);
+  assert.equal(check("2026-12-28"),"");
+  assert.equal(check("2027-01-02"),"");
+  console.log("PASS proposed due dates cannot precede the current Korean business date");
+}
 {
   const max="2026-12-26";
   assert.equal(entryDateWarning({valueMissing:true},max),"거래일을 입력하세요.");
