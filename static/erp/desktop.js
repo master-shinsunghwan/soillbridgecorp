@@ -994,7 +994,7 @@ export function primaryCategoryOrder(selected,value){
   return ids;
 }
 
-export function chooseCategories(options,selected,onApply,initialQuery="",{allowPrimary=false}={}){
+export function chooseCategories(options,selected,onApply,initialQuery="",{allowPrimary=false,notice=""}={}){
   const old=$("categoryChoice");
   if(old?.open)return;
   old?.remove();
@@ -1014,6 +1014,12 @@ export function chooseCategories(options,selected,onApply,initialQuery="",{allow
     <div class="buttons"><button type="button" data-cancel>취소</button>
     <button class="primary" type="button" data-apply>선택 적용</button></div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
+  if(notice){
+    const message=document.createElement("p");
+    message.className="baljuWarning";
+    message.textContent=notice;
+    modal.querySelector("h2").after(message);
+  }
   const primary=modal.querySelector("[data-primary-category]");
   const labels=new Map(options.map(o=>[o.value,o.label]));
   const status=modal.querySelector("[role=status]");

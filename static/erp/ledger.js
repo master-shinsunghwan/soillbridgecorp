@@ -5379,8 +5379,51 @@ function withPendingCategory(action){
   try{return action();}finally{delete target.dataset.itemShortcut;}
 }
 
-function bindVoucherCategories(pick,items,onSelection){
-  const groups=items.filter(c=>!c.retired);
+// A draft stores revision IDs. Match a renamed category by its stable key, never by its label.
+export function categoryRevisionPlan(items,selected,latest){
+  if(!Array.isArray(latest)||!latest.every(c=>typeof c?.id==="string"&&c.id&&typeof c.category==="string"&&
+      c.category&&typeof c.name==="string"&&c.name.trim()&&["memo","budget"].includes(c.kind)&&
+      typeof c.retired==="boolean"&&Number.isSafeInteger(c.revision)&&c.revision>0))return null;
+  const byKey=new Map(latest.map(c=>[c.category,c]));
+  if(byKey.size!==latest.length||new Set(latest.map(c=>c.id)).size!==latest.length)return null;
+  // The API keeps retired categories. A missing or older row means this is not a complete refresh.
+  for(const old of items){
+    const next=byKey.get(old.category);
+    if(!next||old.kind!==next.kind||next.revision<old.revision||
+        (next.revision===old.revision)!==(next.id===old.id))return null;
+  }
+  const ids=[],changes=[];
+  for(const id of selected){
+    const old=items.find(c=>c.id===id);
+    if(!old)return null;
+    const next=byKey.get(old.category);
+    if(next.id!==id){
+      const label=categoryLabel(old),change=next.retired?"사용 중지 (선택 제외)":
+        old.name===next.name?"등록 정보 변경":next.name;
+      changes.push(label+" → "+change);
+    }
+    if(!next.retired)ids.push(next.id);
+  }
+  return {ids,changes};
+}
+
+// The server attaches a row number to the same shared category conflict for multi-line drafts.
+function staleCategoryMessage(message){
+  return message.replace(/^\d+번째 품목 · /,"")==="거래범주가 변경되었습니다. 다시 조회하세요.";
+}
+
+function categoryOptions(items){
+  return items.filter(c=>!c.retired).map(c=>({value:c.id,label:categoryLabel(c),note:c.note}));
+}
+
+function bindVoucherCategories(pick,finance,onSelection,loadCategories){
+  let groups,options,labels;
+  function setList(items){
+    groups=items.filter(c=>!c.retired);
+    options=categoryOptions(items);
+    labels=new Map(options.map(o=>[o.value,o.label]));
+    more.textContent=groups.length<=1?"자료선택":"여러 범주 선택";
+  }
   let edited=false,lastBook,editedBook,bookHint="";
   const extra=document.createElement("div"),more=document.createElement("button");
   const row=document.createElement("div"),hint=document.createElement("small");
@@ -5390,12 +5433,61 @@ function bindVoucherCategories(pick,items,onSelection){
   query.title="앞글자를 입력하고 Tab으로 선택 후 다음 입력칸 이동 · Enter로 선택 확인";
   hint.setAttribute("role","status");
   more.type="button";
-  more.textContent=groups.length===1?"자료선택":"여러 범주 선택";
+  setList(finance.slipCategories);
   extra.className="extraCategories";
   row.append(more);
   pick.parentElement.after(extra,row,hint);
-  const options=groups.map(c=>({value:c.id,label:categoryLabel(c),note:c.note}));
-  const labels=new Map(options.map(o=>[o.value,o.label]));
+  const reload=document.createElement("button");
+  reload.type="button";
+  reload.hidden=true;
+  reload.dataset.refreshCategory="";
+  reload.textContent="거래범주 다시 조회";
+  hint.after(reload);
+  reload.onclick=async()=>{
+    if(reload.disabled||!pick.closest("dialog[open]"))return;
+    if(query.value.trim()){
+      query.focus();
+      hint.textContent="검색어를 지운 후 거래범주를 다시 조회하세요.";
+      return;
+    }
+    const restoreFocus=()=>{
+      reload.disabled=false;
+      if(reload.isConnected&&pick.closest("dialog[open]")&&document.activeElement===document.body)reload.focus();
+    };
+    reload.focus();
+    reload.disabled=true;
+    hint.textContent="거래범주 확인 중…";
+    try{
+      const latest=await loadCategories();
+      if(!reload.isConnected||!pick.closest("dialog[open]"))return;
+      restoreFocus();
+      if(query.value.trim()||document.activeElement!==reload||document.querySelector("dialog[open]:not(#moneyDialog)")){
+        hint.textContent="현재 선택을 마친 후 거래범주를 다시 조회하세요.";
+        return;
+      }
+      const selected=[pick.value,...remaining()].filter(Boolean);
+      const plan=categoryRevisionPlan(finance.slipCategories,selected,latest);
+      if(!plan)throw Error();
+      const rows=categoryOptions(latest);
+      const notice=[...plan.changes,"대표 범주와 선택 내역을 확인하세요. 적용 후 초안을 다시 저장하세요."].join(" · ");
+      hint.textContent="선택 적용 전까지 기존 범주가 유지됩니다.";
+      chooseCategories(rows,plan.ids,ids=>{
+        if(!reload.isConnected||!pick.closest("dialog[open]"))return;
+        finance.slipCategories=latest;
+        setList(latest);
+        pick.replaceChildren(new Option("지정 안 함",""),...rows.map(o=>new Option(o.label,o.value)));
+        update(ids);
+        reload.hidden=true;
+        if(staleCategoryMessage($("moneyError").textContent))$("moneyError").textContent="";
+        hint.textContent="거래범주를 갱신했습니다. 전표를 확인하고 다시 저장하세요.";
+        pick.focus();
+      },"",{allowPrimary:true,notice});
+    }catch{
+      hint.textContent="거래범주를 확인할 수 없습니다. 연결과 권한을 확인하고 다시 조회하세요.";
+    }finally{
+      if(reload.disabled)restoreFocus();
+    }
+  };
   const remaining=()=>Array.from(extra.children,b=>b.dataset.extra);
   function clearQuery(){
     query.value="";
@@ -5493,7 +5585,7 @@ function bindVoucherCategories(pick,items,onSelection){
   };
   query.onblur=e=>{
     // Preview and item shortcuts may focus a dialog, a line or an invalid field.
-    if(e.relatedTarget===more||e.relatedTarget?.id==="previewManualItems"||
+    if(e.relatedTarget===more||e.relatedTarget===reload||e.relatedTarget?.id==="previewManualItems"||
         $("manualPreview")||query.hasAttribute("data-item-shortcut"))return;
     resolve();
   };
@@ -14166,7 +14258,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(quickDay&&draft)$("moneyFields").append(quickTodayButton(db));
     if(regular)form.elements.date.dataset.manualDay="";
     if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
-    const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance.slipCategories,()=>showRepeatWarning());
+    const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance,()=>showRepeatWarning(),async()=>{
+      if(writing)return null;
+      const fresh=await api();
+      if(writing||fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p)))return null;
+      return fresh.finance?.slipCategories;
+    });
     if(copying){
       const f=form.elements;
       const sourceLine=!favorite&&!statementCopy&&r.voucher_ref&&entries.get(r.id);
@@ -16306,6 +16403,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }catch(err){
       $("moneyError").textContent=err.message;
+      const categoryConflict=data.op==="draft"&&data.slipCategory&&err.status===409&&staleCategoryMessage(err.message);
+      if(categoryConflict){
+        const reload=form.querySelector("[data-refresh-category]");
+        if(reload){
+          reload.hidden=false;
+          reload.focus();
+        }
+      }
       duplicateReference=err.referenceConflict===true&&!!data.reference;
       if(data.op==="draft"&&data.quickAvailable!=null&&err.changedEntry===data.target&&
           ["receipt","payment"].includes(data.kind)&&settlementBlocks.has($("reselectOriginal"))){
@@ -16317,7 +16422,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const reload=form.querySelector("[data-return-reload]");
         if(returnRechecks.has(reload))recheckReturn={reload,message:err.message};
       }
-      const line=data.extraItems&&/^(\d+)번째 품목 · /.exec(err.message);
+      const line=!categoryConflict&&data.extraItems&&/^(\d+)번째 품목 · /.exec(err.message);
       if(line&&Number(line[1])>=1&&Number(line[1])<=data.extraItems.length+1)
         failedLine={index:Number(line[1])-1,message:err.message};
       // Disabling Save can drop keyboard focus outside the open draft.

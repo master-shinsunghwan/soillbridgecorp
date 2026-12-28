@@ -1364,7 +1364,7 @@ import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxD
     assert.equal(entered(patch),null);
   console.log("PASS explicit VAT entered before the trade fields are complete");
 }
-import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
+import {calculatorAmount,calculatorKey,categoryPrefix,categoryRevisionPlan,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
 {
   assert.equal(descriptionSearchTerm(" ? ",true,true,false),"?");
   assert.equal(descriptionSearchTerm("? 택배 ",false,false,false),"택배");
@@ -1600,6 +1600,21 @@ assert.equal(itemDescription("   ","",true,"뚜껑"),null);
   console.log("PASS linked receipt and payment descriptions reference only the corresponding active cash texts");
   assert.equal(rows[0],stopped);
   console.log("PASS explicit description library filters by transaction kind and active state");
+}
+{
+  const entry=(id,category,name,revision=1,retired=false)=>({id,category,name,revision,retired,kind:"memo"});
+  const old=[entry("a","1","배송"),entry("b","2","포장"),entry("c","3","기타")];
+  const latest=[entry("x","1","운송",2),entry("y","2","포장",2,true),old[2],entry("z","4","배송")];
+  const plan=categoryRevisionPlan(old,["b","c","a"],latest);
+  assert.deepEqual(plan.ids,["c","x"]);
+  assert.match(plan.changes[0],/포장.*사용 중지/);
+  assert.match(plan.changes[1],/배송.*운송/);
+  assert.deepEqual(categoryRevisionPlan(old,["b"],latest).ids,[]);
+  for(const invalid of [null,[],latest.slice(1),latest.slice(0,2),[...latest,old[0]],
+      ...[{kind:"budget"},{revision:0},{retired:null},{revision:1},{id:"a"},{id:2}].map(change=>
+        [{...latest[0],...change},...latest.slice(1)])])
+    assert.equal(categoryRevisionPlan(old,["a"],invalid),null);
+  console.log("PASS stale category review preserves order and stable identities without replacing a retired selection by name");
 }
 {
   const rows=[
