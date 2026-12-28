@@ -2248,7 +2248,10 @@ export function quickSlipStep(e,name,fields,linked=false){
   if(name==="sku"&&!linked&&["sale","purchase"].includes(fields.kind?.value)&&
       fields.party?.value&&!fields.costType?.value&&fields.sku?.value&&!fields.sku.disabled&&
       !fields.sku.hidden)return quickMemoStep(fields,"qty");
-  if(name==="movement")return afterRecoveryChoice(fields,"memo");
+  if(name==="movement"){
+    const next=quickMemoStep(fields,"qty");
+    return next&&afterRecoveryChoice(fields,next);
+  }
   if(linked&&linkedPaymentFields(fields)){
     if(name==="book"&&fields.memo&&!fields.memo.disabled&&!fields.memo.readOnly)return "memo";
     if(name==="slipCategory"&&fields.slipCategory?.value&&!fields.slipCategory.disabled&&
@@ -5773,8 +5776,9 @@ export function slipMemos(db,api,view,scope="",focused=null){
   reload();
 }
 
-// Linked settlements reuse finance-maintained cash descriptions as text, never as a new transaction.
-export function settlementDescriptionKind(kind){
+// Linked entries copy text only. Returns must never offer the original sale or purchase descriptions.
+export function linkedDescriptionKind(kind){
+  if(kind==="sale_return"||kind==="purchase_return")return kind;
   return kind==="receipt"?"income":kind==="payment"?"expense":null;
 }
 
@@ -10909,15 +10913,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   });
   // F12, typed searches and favorites share the balance snapshot of this field.
   const cashPickerSources=new WeakMap();
-  function bindSettlementDescription(kind){
-    const source=settlementDescriptionKind(kind),memo=form.elements.memo;
+  function bindLinkedDescription(kind){
+    const source=linkedDescriptionKind(kind),memo=form.elements.memo;
     if(!source||!memo)return;
     const wrapper=document.createElement("div"),button=document.createElement("button");
     const label=memo.closest("label");
     wrapper.className="memoEntry";
     button.type="button";
     button.tabIndex=-1;
-    button.dataset.settlementDescription="";
+    if(source===kind)button.dataset.returnDescription="";
+    else button.dataset.settlementDescription="";
     button.title=kinds[kind]+" 적요 찾기 (F12)";
     button.setAttribute("aria-label",button.title);
     button.setAttribute("aria-haspopup","dialog");
@@ -13118,7 +13123,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <p data-voucher-result role="status" hidden></p>
       <p>확정한 반품과 결제를 뺀 잔액입니다. 초안은 장부 확정 후에 반영하며 재고 변동과 실제 이체는 없습니다.</p>`;
     bindDraftControls(true,false,true);
-    bindSettlementDescription(payload.kind);
+    bindLinkedDescription(payload.kind);
     const updatePayment=plan?bindPaymentFields(false,r.party_id):null;
     // Schedules and the mix of posted payments and returns can change without changing totals.
     let schedules=voucherSchedules(voucher.lines,plans).texts;
@@ -14699,7 +14704,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"),manual&&op==="add");
-    if(op==="settle")bindSettlementDescription(initial);
+    if(op==="settle"||op==="credit"&&!direct)bindLinkedDescription(initial);
     const reviewSide=direct&&!quickDay&&op==="add"&&choices.length>1;
     const reviewReference=direct?bindAutomaticReference(form,db.actor,continuedAuto,entries.values(),reviewSide):null;
     const digits=form.querySelector("[data-date-digits]");
