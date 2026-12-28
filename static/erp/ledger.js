@@ -9537,7 +9537,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
       <span data-line-total>공급가 ${money(supply)}원 · 세액 ${money(tax)}원</span>
       <strong>합계 ${money(supply+tax)}원</strong>
       ${issue?`<small class="lineConflict">${esc(issue.message)} ${duplicateLinks}</small>`:""}</div>
-      <small>품목을 누르면 수정할 수 있습니다. F5로 입력란과 목록을 오가고 ↑↓로 이동한 뒤 Enter로 선택하세요. 참고사항과 거래범주는 공통입니다.
+      <small>여러 품목을 입력할 때 배송비와 수수료는 별도 전표로 입력하세요. F5로 입력란과 목록을 오가고 ↑↓로 이동한 뒤 Enter로 선택하세요. 참고사항과 거래범주는 공통입니다.
       ${single.checked?"전표번호 하나로 저장하고 모든 품목을 함께 확정·취소합니다. 재고 반영은 품목마다 선택합니다.":
         "첫 전표는 입력한 번호, 다음은 -02, -03 순입니다. 전체 또는 품목별 확정이 가능합니다."}</small>`;
     redraw();
@@ -13560,7 +13560,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const focused=document.activeElement;
         if(charge&&dialog.open&&!f.costType.disabled&&
            ([f.sku,f.manualStock,findItem,itemHistory,calculate,purchases,orders].includes(focused)||
-            (focused===f.qty&&!f.qty.readOnly))){
+            focused?.matches("[data-item-note],[data-supply-review]")||(focused===f.qty&&!f.qty.readOnly))){
           f.costType.focus();
         }
         if(issued)issued.hidden=missing||f.kind.value!=="sale";
