@@ -1129,7 +1129,7 @@ import {voucherSettlementDate} from "../static/erp/ledger.js";
   assert.equal(voucherSettlementDate(lines,[{...row,state:"discarded"},{...row,target_id:"z"}]).min,"2026-12-01");
   console.log("PASS full settlement date includes latest linked reversal on fully paid lines");
 }
-import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch,cashBalanceSnapshot,reviewedCashRows} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherSchedules,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch,cashBalanceSnapshot,reviewedCashRows} from "../static/erp/ledger.js";
 {
   const b={id:"b",name:"현금",balance:"0",opening_date:"2026-01-01"};
   const plan={...b,id:"p",name:"예금"};
@@ -1209,6 +1209,17 @@ import {voucherScheduleText,voucherDraftSummary,voucherSettlementBlock,settlemen
   assert.equal(voucherScheduleText({...row,remaining:0},plan),"");
   assert.equal(voucherScheduleText({...row,id:"b"},plan),"");
   assert.equal(voucherScheduleText(row,undefined),"");
+  const lines=[row,{...row,id:"b"},{...row,id:"c"}];
+  const initial=voucherSchedules(lines,new Map([["a",plan],["b",{...plan,entry_id:"b"}]]));
+  const fresh=new Map([["c",{...plan,entry_id:"c"}],["b",{...plan,entry_id:"b",amount:0}],
+    ["a",{...plan,planned_on:"2027-01-04",amount:1300}]]);
+  const review=voucherSchedules(lines,fresh,initial.texts);
+  assert.equal(review.changed,3);
+  assert.match(review.texts.get("a"),/2027-01-04.*1,300원.*2,000원 많음/);
+  assert.equal(review.texts.get("b"),"");
+  assert.match(review.texts.get("c"),/2,200원/);
+  assert.equal(voucherSchedules([...lines].reverse(),fresh,review.texts).changed,0);
+  assert.match(initial.texts.get("a"),/2026-12-28/);
 }
 import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
 {
