@@ -930,6 +930,22 @@ import {voucherSettlementStep,returnCreditStep} from "../static/erp/ledger.js";
   console.log("PASS refund and carry keyboard review, note newline and return date limits");
 }
 {
+  for(const name of ["target","book"]){
+    const date={validity:{valid:false}},fields={date,[name]:{value:"chosen"}};
+    const enter=field=>returnCreditStep({key:"Enter"},field,fields);
+    for(const field of [name,"price","reference","memo"])assert.equal(enter(field),"date");
+    assert.equal(enter("slipNote"),undefined);
+    assert.equal(enter("date"),name);
+    date.readOnly=true;
+    assert.equal(enter("price"),"reference");
+    date.readOnly=false;
+    date.validity.valid=true;
+    assert.equal(enter(name),"price");
+    assert.equal(enter("memo"),"review");
+  }
+  console.log("PASS refund and carry recheck the processing date after a manual field jump");
+}
+{
   for(const planned of [true,false]){
     const keys=["date",...(planned?["paymentMethod"]:[]),"book","reference","memo","review"];
     const fields=planned?{paymentMethod:{}}:{};

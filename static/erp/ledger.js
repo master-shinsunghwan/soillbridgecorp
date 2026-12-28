@@ -1834,6 +1834,10 @@ export function returnDecisionChanged(previous,amount,mode,previousRecovery,reco
 export function returnCreditStep(e,name,fields){
   if(e.key!=="Enter"||!plainEntryKey(e))return;
   if(name==="date")return fields.book?"book":"target";
+  const date=fields.date;
+  if(["book","target","price","reference","memo"].includes(name)&&
+      (fields.book||fields.target)?.value&&date&&!date.disabled&&!date.readOnly&&!date.hidden&&
+      date.validity.valid===false)return "date";
   if(name==="book"||name==="target")return "price";
   if(name==="price")return "reference";
   if(name==="reference")return "memo";
@@ -9946,6 +9950,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   let protectEntry=false,manualClose=false,checkTotal=null;
   const dateResume=new WeakMap();
+  function resumeAfterDate(date){
+    const resume=dateResume.get(date);
+    if(!resume||resume.form!==form||!resume.getClientRects().length||
+        resume.matches(":disabled")||resume.readOnly)return false;
+    focusSlipField(resume);
+    return true;
+  }
   function bindDraftControls(draft,protect=false,prompt=false,typed=false){
     batch=null;
     checkTotal=null;
@@ -13232,12 +13243,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(!plainEntryKey(e))return;
         e.preventDefault();
         if(writing||!f.date.reportValidity())return;
-        const resume=dateResume.get(f.date);
-        if(resume&&resume.form===form&&resume.getClientRects().length&&
-            !resume.matches(":disabled")&&!resume.readOnly){
-          focusSlipField(resume);
-          return;
-        }
+        if(resumeAfterDate(f.date))return;
         // On a new batch line the party is locked, but the item still needs selection.
         const pendingItem=pendingSlipItem(f.sku)?f.sku:null;
         const next=[f.book,f.party,f.movement,pendingItem,f.qty,f.price,f.tax,f.memo].find(field=>
@@ -14355,11 +14361,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
         // Recheck the date even when the user skipped straight to amounts.
-        if(needsSlipDateReview(e.target.name,f,advance===directSlipStep)){
-          // Resume only the interrupted direct entry. Tab, clicks and a new
+        if((credit&&step==="date")||needsSlipDateReview(e.target.name,f,advance===directSlipStep)){
+          // Resume only the interrupted entry. Tab, clicks and a new
           // dialog must keep the usual date-to-book navigation.
           if(!payload.quickEntry&&payload.op==="draft"&&
-              ["sku","costType","qty","price","tax","movement","memo"].includes(e.target.name)){
+              (["sku","costType","qty","price","tax","movement","memo"].includes(e.target.name)||
+               credit&&e.target===f.reference)){
             const date=f.date;
             dateResume.set(date,e.target);
             date.addEventListener("blur",()=>dateResume.delete(date),{once:true});
@@ -14384,6 +14391,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         // Clearing or leaving tax blank never changes it. Enter first previews zero in place.
         if(e.target===f.tax&&zeroTax&&!zeroTax.hidden)return zeroTax.click();
         if(!e.target.reportValidity())return;
+        if(credit&&e.target===f.date&&resumeAfterDate(f.date))return;
         if(step==="review"){
           // Resolve a known amount discrepancy before asking for the voucher number.
           // Incomplete rows still need normal field validation first.
