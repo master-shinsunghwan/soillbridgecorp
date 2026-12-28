@@ -2159,7 +2159,8 @@ async function api(data){
     if(res.status===409&&data?.op==="return")error.returnRejected=true;
     if(res.status===409&&data?.op==="fulfil_components")error.componentRejected=true;
     if(res.status===409&&typeof result?.changedEntry==="string")error.changedEntry=result.changedEntry;
-    if(res.status===409&&data?.op==="draft"&&result?.referenceConflict===true)error.referenceConflict=true;
+    if(res.status===409&&["draft","voucher_settlement"].includes(data?.op)&&result?.referenceConflict===true)
+      error.referenceConflict=true;
     if(data?.op==="party_profile"&&Array.isArray(result?.matchingParties))error.matchingParties=result.matchingParties;
     throw error;
   }
