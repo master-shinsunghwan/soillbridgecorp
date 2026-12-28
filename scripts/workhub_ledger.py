@@ -1012,12 +1012,20 @@ def draft(db, uid, data, receipt_group=None):
         if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND balju_line=%s
                       AND state<>'discarded' AND reversal_id IS NULL""", (kind,entry["balju_line"])).fetchone():
             raise Invalid("이미 등록된 발주모아 주문상품고유번호입니다. 초안과 확정 내역을 확인하세요.")
-        if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND party_id=%s AND sku_id=%s
+        # File drafts carry the candidates the operator reviewed. A reason for
+        # a different draft must not silently cover a replacement or a new posting.
+        candidates = db.execute("""SELECT id,state FROM erp.ledger_entry
+                WHERE kind=%s AND party_id=%s AND sku_id=%s
                 AND trade_date BETWEEN %s::date-7 AND %s::date+7
                 AND balju_link IS NULL AND balju_line IS NULL AND reversal_id IS NULL
-                AND state<>'discarded' AND quantity<=%s AND gross<=%s LIMIT 1""",
+                AND state<>'discarded' AND quantity<=%s AND gross<=%s LIMIT %s""",
                 (kind,entry["party_id"],entry["sku_id"],entry["trade_date"],entry["trade_date"],
-                 entry["quantity"],entry["gross"])).fetchone() and not text(data,"separateReason",160,True):
+                 entry["quantity"],entry["gross"],None if "reviewedCandidates" in data else 1)).fetchall()
+        if "reviewedCandidates" in data:
+            current = sorted(f"{row['id']}:{row['state']}" for row in candidates)
+            if data["reviewedCandidates"] != current:
+                raise Invalid("기존 전표 후보가 변경되었습니다. ‘기존 전표 다시 조회’ 후 별도 거래 여부를 확인하세요.")
+        if candidates and not text(data,"separateReason",160,True):
             raise Invalid("기존 전표 후보가 있습니다. 기존 전표를 연결하거나 별도 거래 사유를 입력하세요.")
     if kind=="sale":
         check_order_sale(db,[entry],entry["balju_line"],entry["balju_order"])

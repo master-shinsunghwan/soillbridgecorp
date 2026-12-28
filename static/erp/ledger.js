@@ -8047,6 +8047,61 @@ export function fileDraftCandidates(entries,source,party,date){
     e.quantity<=row.qty&&e.gross<=row[side].amount&&Math.abs(Date.parse(e.trade_date)-day)<=7*86400000);
 }
 
+export function fileReviewTokens(matches){
+  return matches.map(e=>e.id+":"+e.state).sort();
+}
+
+function bindFileCandidates(form,source,payload){
+  const note=form.querySelector("#candidateNote"),reason=form.elements.separateReason;
+  const prompt=note.querySelector("[data-reason-prompt]"),confirm=note.querySelector("[data-review-reason]");
+  const more=note.querySelector("details"),extra=more.querySelector("div");
+  const label=e=>(e.state==="posted"?"확정 ":"초안 ")+e.reference+" · "+e.trade_date+" · "+money(e.gross)+"원";
+  let previous,context,accepted,lastValue="";
+  function validate(){
+    const value=reason.value.trim();
+    const stale=!reason.disabled&&!!value&&accepted!==context;
+    prompt.hidden=!stale;
+    if(stale)reason.setAttribute("aria-describedby","reasonPrompt");
+    else reason.removeAttribute("aria-describedby");
+    reason.setCustomValidity(stale?"변경된 후보를 확인하고 사유를 수정하거나 ‘현재 사유 사용’을 누르세요.":
+      !reason.disabled&&!value?"별도 거래 사유를 입력하세요.":"");
+  }
+  reason.addEventListener("input",()=>{
+    const value=reason.value.trim();
+    if(!reason.disabled&&value!==lastValue)accepted=context;
+    lastValue=value;
+    validate();
+  });
+  confirm.onclick=()=>{
+    if(prompt.hidden||reason.disabled)return;
+    accepted=context;
+    validate();
+    reason.focus();
+  };
+  return (data,party,date)=>{
+    if(previous?.data===data&&previous?.party===party&&previous?.date===date)return;
+    previous={data,party,date};
+    const matches=fileDraftCandidates(data?.finance.entries||[],source,party,date);
+    payload.reviewedCandidates=fileReviewTokens(matches);
+    context=JSON.stringify([party,date,payload.reviewedCandidates]);
+    note.hidden=reason.disabled=!matches.length;
+    reason.required=!!matches.length;
+    validate();
+    more.open=false;
+    more.hidden=matches.length<=5;
+    extra.textContent="";
+    if(!matches.length)return;
+    note.querySelector("p").textContent="거래일 전후 7일 이내 기존 전표 후보 "+matches.length+"건 · "+
+      matches.slice(0,5).map(label).join(", ")+". 같은 거래면 기존 전표를 먼저 확인하세요.";
+    if(!more.hidden){
+      more.querySelector("summary").textContent="나머지 후보 "+(matches.length-5)+"건 보기";
+      more.ontoggle=()=>{
+        if(more.open&&!extra.textContent)extra.textContent=matches.slice(5).map(label).join(" / ");
+      };
+    }else more.ontoggle=null;
+  };
+}
+
 export function shipmentRefreshError(db,fresh,target){
   if(!fresh.permissions.includes("erp_view"))return "출고 조회 권한을 확인하세요.";
   const move=fresh.fulfilment?.find(m=>m.action_id===target.action_id);
@@ -14469,7 +14524,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<option value="very_important">매우중요</option></select></label>'+
         '<div class="proofChoice"><label class="priceCheck"><input type="checkbox" name="noProof" aria-describedby="proofHint">증빙없음</label>'+
         '<small id="proofHint" aria-live="polite"></small></div>';
-      if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label></div>';
+      if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><details hidden><summary></summary><div></div></details>'+
+        '<label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label>'+
+        '<div class="baljuWarning" data-reason-prompt hidden><span id="reasonPrompt" role="status">거래처·거래일 또는 전표 후보가 바뀌었습니다. 사유를 다시 확인하세요.</span> '+
+        '<button type="button" data-review-reason>현재 사유 사용</button></div></div>';
       if(op==="credit")html+='<p id="returnSchedule" class="baljuWarning" role="status" hidden></p><div id="returnChoice" hidden><p id="creditInfo" role="status"></p>'+
         select("returnMode","결제분 처리",[["refund",r.kind==="sale"?"환불 · 출금 예정":"환불 · 입금 예정"],["carry","다음 거래 차감"]],"")+
         '<p>확정 후 거래처원장의 환불·차감 대기에서 처리합니다. 자동 이체는 없습니다.</p></div>';
@@ -15493,6 +15551,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const updateCopyQuantity=copyReview?bindQuantityReview(form,terms,
       sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,true):null;
     if(batch&&form.elements.slipNote)form.elements.slipNote.title="품목을 선택하기 전에는 F12로 품목 찾기";
+    const reviewCandidates=source&&bindFileCandidates(form,source,payload);
     if(source)checkTotal=bindSourceTotal(form,source);
     $("moneyError").textContent="";
     const findItem=$("findItem");
@@ -15789,6 +15848,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       // Only duplicate checks use the new entries. Keep the selected order and price basis.
       replaceLinkSnapshot(fresh);
+      const error=$("moneyError");
+      if(source&&error.textContent.startsWith("기존 전표 후보가 변경되었습니다."))error.textContent="";
     });
     if(reloadDraft)reloadDraft.onclick=()=>refreshDraft(reloadDraft,stockStatus,"재고",(fresh,rows,party,kind)=>{
       const error=draftStockError(stockData,fresh,party,kind,rows);
@@ -16055,15 +16116,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(source){
         const party=values.get("party");
-        const data=linkData(party,source.sku.id);
-        const matches=fileDraftCandidates(data?.finance.entries||[],source,party,values.get("date"));
-        const note=$("candidateNote");
-        note.hidden=!matches.length;
-        form.elements.separateReason.required=!!matches.length;
-        form.elements.separateReason.disabled=!matches.length;
-        note.querySelector("p").textContent="거래일 전후 7일 이내 기존 전표 후보 "+matches.length+"건 · "+
-          matches.slice(0,5).map(e=>e.reference+" "+money(e.gross)+"원").join(", ")+
-          ". 같은 거래면 창을 닫고 기존 전표를 연결하세요.";
+        reviewCandidates(linkData(party,source.sku.id),party,values.get("date"));
       }
       if(shipment)for(const key of ["party","sku","kind"])values.set(key,payload[key]);
       if(source)for(const key of ["sku","kind"])values.set(key,payload[key]);
@@ -16968,7 +17021,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const rememberDay=data.op==="draft"&&form.elements.date?.hasAttribute("data-manual-day");
     const follow=data.op==="post"&&form.querySelector("[data-follow-payment]")?.checked;
-    let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null,recheckReturn=null;
+    let followEntry=null,failedLine=null,duplicateReference=false,recheckSource=null,recheckReturn=null,recheckFile=false;
     if(repeat)repeat.disabled=true;
     const isDraft=["draft","voucher_settlement"].includes(data.op);
     writing=$("moneySubmit").disabled=$("moneyClose").disabled=true;
@@ -17061,6 +17114,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
       }
       duplicateReference=err.referenceConflict===true&&!!data.reference;
+      recheckFile=!!data.baljuLine&&err.message?.startsWith("기존 전표 후보가 변경되었습니다.");
       if(data.op==="draft"&&data.quickAvailable!=null&&err.changedEntry===data.target&&
           ["receipt","payment"].includes(data.kind)&&settlementBlocks.has($("reselectOriginal"))){
         recheckSource=$("reselectOriginal");
@@ -17104,6 +17158,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       settlementBlocks.get(recheckSource)("배정 가능 금액을 다시 확인하세요.");
       recheckSource.focus();
     }
+    if(recheckFile&&dialog.open)form.querySelector("[data-draft-links]")?.focus();
     if(duplicateReference&&dialog.open&&form.elements.reference?.matches(":enabled")){
       form.elements.reference.focus();
     }

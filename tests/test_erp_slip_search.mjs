@@ -196,7 +196,7 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview,returnPe
   for(const invalid of [null,{kind:"sale"},{...sale,reversal_id:"x"},{...sale,kind:"payment"}])
     assert.equal(returnOutstandingPreview(invalid,100),"");
 }
-import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
+import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
 {
   const row={uid:"L",order:"A",qty:2,sale:{amount:2400}};
   const file={row,side:"sale",sku:{id:"S"}};
@@ -208,6 +208,12 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,shipmentRe
       {quantity:3},{gross:2401},{trade_date:"2026-12-31"},{kind:"purchase"},{sku_id:"T"},{party_id:"X"}])
     assert.equal(matches(patch),0);
   console.log("PASS file draft candidates respect the seven-day window, amount and linkage");
+  const prior=[{id:"b",state:"draft"},{id:"a",state:"posted"}];
+  assert.deepEqual(fileReviewTokens(prior),["a:posted","b:draft"]);
+  assert.deepEqual(fileReviewTokens(prior),fileReviewTokens([...prior].reverse()));
+  assert.notDeepEqual(fileReviewTokens(prior),fileReviewTokens([prior[1],{id:"b",state:"posted"}]));
+  assert.notDeepEqual(fileReviewTokens(prior),fileReviewTokens([prior[1],{id:"c",state:"draft"}]));
+  console.log("PASS file draft reason follows candidate identity and state regardless of display order");
   const move={operation:"ship",action_id:"M",reservation_id:"O",party_id:"P",sku_id:"S",quantity:2,line_ref:"child",moved_on:"2026-12-15"};
   const order={id:"O",line_ref:"child",party_id:"P",stock_id:"W",component_line:"L",balju_order:"A"};
   const db={permissions:["erp_view"],orders:[order],fulfilment:[move]};

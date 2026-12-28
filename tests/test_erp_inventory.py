@@ -4506,6 +4506,27 @@ class Inventory(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             self.assertEqual(sum(pool.map(once,[1,2])),1)
 
+    def test_balju_candidate_review(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        for kind in ("sale", "purchase"):
+            data = dict(baljuLine=self.code, baljuOrder="ORD-01", baljuAmount=132000, sku=sku,
+                        separateReason="다른 주문")
+            first = self.entry(kind, False, sku=sku)
+            data["reviewedCandidates"] = [first + ":draft"]
+            self.write("discard", entry=first)
+            other = self.entry(kind, False, sku=sku)
+            with self.assertRaisesRegex(erp.Invalid, "기존 전표 후보가 변경"):
+                self.entry(kind, False, **data)
+            data["reviewedCandidates"] = [other + ":draft"]
+            self.write("post", entry=other)
+            with self.assertRaisesRegex(erp.Invalid, "기존 전표 후보가 변경"):
+                self.entry(kind, False, **data)
+            data["reviewedCandidates"] = [other + ":posted"]
+            with self.assertRaisesRegex(erp.Invalid, "별도 거래 사유"):
+                self.entry(kind, False, **dict(data, separateReason=" "))
+            self.entry(kind, False, **data)
+        self.quantity(100,0,0,100)
+
     def test_balju_source(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         data = dict(baljuLine=self.code, baljuOrder="ORD-001", baljuAmount=132000, sku=sku)
