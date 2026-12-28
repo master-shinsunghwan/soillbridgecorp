@@ -11,6 +11,24 @@ const dateKst = () => new Date(Date.now()+32400000).toISOString().slice(0,10);
 const kinds = {sale:"매출",purchase:"매입",sale_return:"반입",purchase_return:"반출",
   sale_refund:"환불 출금",purchase_refund:"환불 입금",sale_credit:"매출 차감",purchase_credit:"매입 차감",
   receipt:"입금",payment:"출금",income:"입금",expense:"출금"};
+// Keep the transaction type independent of money signs, status and translated labels.
+export function tradeTone(kind){
+  if(kind==="sale")return "sale";
+  if(kind==="income"||kind==="receipt")return "income";
+  if(kind==="sale_return")return "return";
+  return "";
+}
+
+export function tradeAttribute(kind){
+  const tone=tradeTone(kind);
+  return tone?' data-trade-tone="'+tone+'"':"";
+}
+
+export function tradeLabel(kind,text){
+  const attr=tradeAttribute(kind);
+  return attr?"<span"+attr+">"+esc(text)+"</span>":esc(text);
+}
+
 const accounts = {sale:"매출",purchase:"매입",sale_return:"매출",purchase_return:"매입",
   sale_refund:"반품 환불",purchase_refund:"반품 환불",sale_credit:"반품 이월",purchase_credit:"반품 이월",
   receipt:"외상매출",payment:"외상매입",income:"기타 입금",expense:"기타 출금"};
@@ -2100,7 +2118,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
           (spec?`<small data-internal-note data-history-spec>현재 규격 · ${esc(spec)}</small>`:"")+
           (applied?`<small data-internal-note data-history-alias>거래 당시 전용 별칭 · ${esc(applied)}</small>`:"");
         return `<tr data-hit="${i}" tabindex="-1">`+titles.map(t=>
-          `<td data-label="${t}"${noteClass(t)}>${esc(cells[t])}${t==="적요"?tag+note:t==="품목코드 · 품목명"?current:""}</td>`).join("")+
+          `<td data-label="${t}"${noteClass(t)}>${t==="구분"?tradeLabel(r.kind,cells[t]):esc(cells[t])}${t==="적요"?tag+note:t==="품목코드 · 품목명"?current:""}</td>`).join("")+
           (pickerItem?`<td>${esc(printedVoucherNumber(r))}</td></tr>`:`<td><button type="button">${esc(printedVoucherNumber(r))}</button></td></tr>`);
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
@@ -5218,10 +5236,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     <select id="dayOrder" aria-label="입출내역 정렬" title="일자 정렬 시 같은 날은 전표 등록순"><option value="">기본 정렬</option><option value="asc">일자 ↑</option><option value="desc">일자 ↓</option></select>
     ${db.permissions.includes("erp_finance_write")?`<div id="dayEntry" role="group" aria-label="거래 입력">
       <button type="button" data-kind="expense" title="입출금 장부 · 기타 출금">출금</button>
-      <button type="button" data-kind="income" title="입출금 장부 · 기타 입금">입금</button>
+      <button type="button" data-kind="income"${tradeAttribute("income")} title="입출금 장부 · 기타 입금">입금</button>
       <button type="button" data-kind="purchase" title="매입처 거래 입력">매입</button>
-      <button type="button" data-kind="sale" title="매출처 거래 입력">매출</button>
-      <button type="button" data-kind="sale_return" title="매출 반품 · 원전표 선택">반입</button>
+      <button type="button" data-kind="sale"${tradeAttribute("sale")} title="매출처 거래 입력">매출</button>
+      <button type="button" data-kind="sale_return"${tradeAttribute("sale_return")} title="매출 반품 · 원전표 선택">반입</button>
       <button type="button" data-kind="purchase_return" title="매입 반품 · 원전표 선택">반출</button>
     </div>${db.finance.books.length===0?'<button type="button" id="dayFirstBook" aria-haspopup="dialog">입출금 장부 등록</button>':""}
     ${db.finance.books.length?`<button type="button" id="daySaleReceipt" aria-haspopup="dialog" title="미결 매출 전표를 선택해 입금 기록">매출 수금</button>
@@ -5497,7 +5515,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       ${r?.reversed_on&&r.reason?`<div class="dayNoteHit">${esc(r.reversed_on)} · 취소 사유 · ${esc(r.reason)}</div>`:""}
       ${r?.movementLine?`<div class="dayNoteHit">${r.kind==="sale"?"출고":"회수"} · 물류행 ${esc(r.movementLine)}</div>`:""}
       ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}
-      <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+esc(kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
+      <div class="lineTotal">${r?esc(voucherNumber(r))+"　"+tradeLabel(r.kind,kinds[r.kind])+(r.factor<0?" 취소":"")+"　":" "}
       ${voucher?"선택 품목 "+esc(product?.code)+" · 전표 합계 "+amountHTML(sign*voucher.gross,true):""}<span data-slip-display></span>
       ${currentList?.displayLines&&r.settlement_group?`결제 합계 ${amountHTML(sign*BigInt(currentList.gross),true)}
         <select id="dayAllocation" aria-label="품목별 결제 내역">${lines.map(e=>`<option value="${esc(e.id)}" ${e.id===r.id?"selected":""}>${esc(allocationLabel(e,entries,products))}</option>`).join("")}</select>`:""}
@@ -5643,7 +5661,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
         const numeric=cellClass(j);
         const content=numeric?String(s).split("\n").map(value=>amountHTML(value)||esc(value)).join("\n"):
           j===(v.split?3:4)?slipMemoCell(listMemo(r),s):esc(s);
-        return `<td class="${numeric}">${check}${content}</td>`;
+        return `<td class="${numeric}"${j===2?tradeAttribute(r.kind):""}>${check}${content}</td>`;
       }).join("")+"</tr>").join("")+
       "</tbody></table>"+(rows.length?"":'<div class="empty">'+(v.from>v.to&&v.to?"조회 기간을 확인하세요.":"해당 조건의 확정 거래가 없습니다. 전체 기간을 선택해 보세요.")+"</div>");
     if(v.split){

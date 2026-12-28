@@ -1,4 +1,17 @@
-import {adjacentTradeDates,journalDateCounts} from "../static/erp/desktop.js";
+import {adjacentTradeDates,journalDateCounts,tradeTone,tradeLabel,tradeAttribute} from "../static/erp/desktop.js";
+{
+  assert.equal(tradeTone("sale"),"sale");
+  assert.equal(tradeTone("income"),"income");
+  assert.equal(tradeTone("receipt"),"income");
+  assert.equal(tradeTone("sale_return"),"return");
+  for(const kind of ["purchase","expense","payment","purchase_return","sale_credit","purchase_refund","__proto__",null]){
+    assert.equal(tradeAttribute(kind),"");
+    assert.equal(tradeLabel(kind,"매출 <참고>"),"매출 &lt;참고&gt;");
+  }
+  assert.equal(tradeLabel("sale","취소 · 매출"),'<span data-trade-tone="sale">취소 · 매출</span>');
+  assert.match(tradeLabel("receipt","입금 & 수금"),/입금 &amp; 수금/);
+  console.log("PASS transaction colors use the kind and preserve reversal text and neutral types");
+}
 {
   const day="2026-12-24";
   const a={id:"A",kind:"purchase",state:"draft",party_id:"P",manual_group:"A",manual_count:2,

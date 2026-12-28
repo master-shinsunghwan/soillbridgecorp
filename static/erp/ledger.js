@@ -1,5 +1,5 @@
 import {amountHTML,amountTone,highlightWon} from "./amounts.js";
-import {cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {tradeTone,tradeAttribute,tradeLabel,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -952,7 +952,7 @@ const opts = (items,id) => items.map(([k,v]) =>
 const select = (key,label,items,id) => `<label>${label}<select required name="${key}">
   <option value="">선택</option>${opts(items,id)}</select></label>`;
 const btn = (key,label,primary=false) =>
-  `<button type="button" data-fin="${key}" class="${primary?"primary":""}">${label}</button>`;
+  `<button type="button" data-fin="${key}"${tradeAttribute(key)} class="${primary?"primary":""}">${label}</button>`;
 const partyLabel = p => p.name+" · "+p.code+" · "+({sale:"매출처",purchase:"매입처"}[p.trade_side]||"기존·미분류");
 const costs = {shipping:"배송비",fee:"수수료"};
 const paymentNames={cash:"현금",bank:"은행"};
@@ -2603,7 +2603,7 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
       <button type="button" data-today>오늘</button>
     </div>
     <div class="quickKinds${cash?"":" partyKinds"}" role="group" aria-label="새 전표 구분">${io.map(([kind,title])=>
-      `<button type="button" data-quick-kind="${kind}">${title}</button>`).join("")}</div>`}
+      `<button type="button" data-quick-kind="${kind}"${tradeAttribute(kind)}>${title}</button>`).join("")}</div>`}
     <form class="pickerFields" autocomplete="off"><label>즐겨찾기 번호<input name="slot" type="text" inputmode="numeric" maxlength="3" pattern="0[1-9]|[1-9][0-9]{0,2}" placeholder="1~999" required></label>
       ${cash&&!source?`<label hidden>새 금액 (원)<input name="fastAmount" inputmode="numeric" placeholder="금액 입력" disabled></label>
         <button type="button" data-fast-memo hidden disabled>적요 입력</button>`:""}
@@ -10860,9 +10860,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         view.drafts?"확인할 초안이 없습니다.":acct&&!books.length?"장부 별칭과 기초잔액을 먼저 등록하세요.":"조회 기간과 조건에 해당하는 거래가 없습니다.")+"</div>";
     }else{
       list.innerHTML=top+listRows.map((r,i)=>`<tr data-record="${i}" tabindex="0">`+
-          cells(r).map((v,j)=>`<td class="${j>=5?"num":""}">${j>=5?amountHTML(v)||esc(v):j===4?slipMemoCell(listMemo(r),v):esc(v)}</td>`).join("")+
+          cells(r).map((v,j)=>`<td class="${j>=5?"num":""}"${j===2?tradeAttribute(r.kind):""}>${j>=5?amountHTML(v)||esc(v):j===4?slipMemoCell(listMemo(r),v):esc(v)}</td>`).join("")+
           "</tr>").join("")+"</tbody></table><div class='cards'>"+
-        listRows.map((r,i)=>`<button data-record="${i}"><span>${internalMarks(r)}${esc(caption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
+        listRows.map((r,i)=>`<button data-record="${i}"><span>${internalMarks(r)}${tradeLabel(r.kind,caption(r))} · ${esc(r.party?r.party+" · "+r.party_code:r.book)}
           <small>${esc(r.effective_on)} · ${esc(voucherNumber(r))}${r.displayLines?" · "+r.displayLines.length+"행":""}${r.return_mode?" · "+modeName(r):""}</small></span><b>${amountHTML(view.drafts?r.gross:acct?r.cash:r.ar||r.ap||
             (r.credit_amount?-sign(r)*r.credit_amount:r.cash??0),true)}</b></button>`).join("")+"</div>";
     }
@@ -11143,7 +11143,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         highlightWon(esc(value)):esc(value);
     }
     out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null})}</table>
-      <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${caption(r)}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
+      <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${tradeLabel(r.kind,caption(r))}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <span data-slip-display></span>
       <b data-amount="${amountTone(total)}">${voucher?"전표 합계 ":settlement.length?"결제 합계 ":""}${money(total)}원</b></div>
       ${manualSiblings(group,catalog,changes)}
@@ -11157,7 +11157,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ${slipNoteSummary(r)}
       ${links.length?`<div class="finlines linkedTrades"><strong>연결 내역</strong>
         ${links.map((e,i)=>`<button type="button" data-linked-history="${i}" aria-haspopup="dialog">
-          ${e.reversal_id?"취소":e.state==="draft"?"초안":"확정"} · ${esc(e.trade_date)} · ${esc(e.reference)} · ${kinds[e.kind]} ${amountHTML(e.gross,true)} · 이력
+          ${e.reversal_id?"취소":e.state==="draft"?"초안":"확정"} · ${esc(e.trade_date)} · ${esc(e.reference)} · ${tradeLabel(e.kind,kinds[e.kind])} ${amountHTML(e.gross,true)} · 이력
         </button>`).join("")}</div>`:""}
       <div class="buttons">${actions}</div>`;
     if(register)out.querySelector("[data-private-slip]").onclick=register;
@@ -13158,7 +13158,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const blockers=op==="reverse"?returnReversalLimits(r,db.finance.entries):{};
       const impact=!blockers.blocked&&["post","reverse"].includes(op)?returnImpact(r.kind,r.gross,r.tax,op==="reverse",
         r.quantity,db.finance.products.find(p=>p.id===r.sku_id)?.unit):null;
-      html=`<p>${esc(r.reference)}　${esc(caption(r))}　${esc(r.trade_date)}</p>
+      html=`<p>${esc(r.reference)}　${tradeLabel(r.kind,caption(r))}　${esc(r.trade_date)}</p>
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
         ${itemNoteSummary(r)}
         ${slipNoteSummary(r)}
@@ -14206,6 +14206,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     form.oninput=()=>refreshInput();
     function refreshInput(restoredLine){
       if(!draft)return updatePeriod?.();
+      const kindField=form.elements.kind;
+      if(kindField){
+        const tone=tradeTone(kindField.value);
+        if(tone)kindField.dataset.tradeTone=tone;
+        else delete kindField.dataset.tradeTone;
+      }
       if(tradeAccount){
         const kind=form.elements.kind.value;
         const label="계정과목 · "+journalAccount(kind)+(kind.endsWith("_return")?" 감액":"")+" (자동)";
