@@ -8271,11 +8271,14 @@ function holdBalanceText({approved,pending},unit=""){
   return parts.join(" · ");
 }
 
+function manualHoldMessage(balance,unit){
+  return "선택 매출처 · "+holdBalanceText(balance,unit)+"\n수기 전표로는 홀딩 잔량이 바뀌지 않습니다.";
+}
+
 export function manualHoldHint(stock,kind,party,holds){
   if(!stock?.id||!party||!["sale","sale_return"].includes(kind))return "";
   const balance=partyHoldBalances(holds,party,stock.id).get(stock.id);
-  if(!balance)return "";
-  return "\n선택 매출처 · "+holdBalanceText(balance,stock.unit)+"\n수기 전표로는 홀딩 잔량이 바뀌지 않습니다.";
+  return balance?"\n"+manualHoldMessage(balance,stock.unit):"";
 }
 
 function hasManualWarehouse(original){
@@ -8360,14 +8363,40 @@ export function manualStockWarnings(lines,kind,stocks){
   return lines.flatMap((row,i)=>manualStockWarning(row,kind,stocks)?[i]:[]);
 }
 
+function manualLineStock(line,catalog,stocks,recipes){
+  const id=line.manualStock,stock=stocks.get(id);
+  if(id&&stock?.code&&stock.code===catalog.get(line.sku)?.code&&!recipes?.[id]?.parts?.length)return stock;
+}
+
+// Holds are already reflected in available stock. Show them once per selected
+// warehouse item, separately from the quantity being sold.
+export function manualLineHoldHints(lines,kind,party,catalog,stocks,recipes,holds){
+  const hints=new Map();
+  if(kind!=="sale"||!party||!stocks.size||!holds?.length)return hints;
+  const balances=partyHoldBalances(holds,party);
+  const seen=new Map();
+  for(const line of lines){
+    const stock=manualLineStock(line,catalog,stocks,recipes);
+    const balance=stock&&balances.get(line.manualStock);
+    if(!balance)continue;
+    if(seen.has(line.manualStock)){
+      hints.delete(seen.get(line.manualStock));
+      continue;
+    }
+    seen.set(line.manualStock,line);
+    hints.set(line,manualHoldMessage(balance,stock.unit));
+  }
+  return hints;
+}
+
 // Only show estimates for a complete, non-duplicated input. Key by the line
 // itself so that moving two identical SKUs across warehouses cannot swap values.
 export function manualStockProjections(lines,kind,single,catalog,stocks,recipes){
   const projections=new Map();
   if(!stocks.size||!trades.includes(kind)||lines.some(manualLineIssue)||voucherConflict(lines,single))return projections;
   for(const line of lines){
-    const id=line.manualStock,stock=stocks.get(id);
-    if(!id||!stock?.code||stock.code!==catalog.get(line.sku)?.code||recipes?.[id]?.parts?.length)continue;
+    const stock=manualLineStock(line,catalog,stocks,recipes);
+    if(!stock)continue;
     const preview=manualStockPreview(stock,kind,line.qty);
     if(preview&&!preview.warning)projections.set(line,"확정 시 "+preview.text);
   }
@@ -8707,6 +8736,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
         ${r.reviewPrice?"<b>단가 재확인</b> ":""}
         ${paired.has(i)?`<b data-order-pair>${paired.get(i)+1}번과 중복</b>`:""}
         ${r.stockWarning?`<b data-order-stock>${esc(r.stockWarning)}</b>`:""}
+        ${r.holdHint?`<small data-line-hold>${esc(r.holdHint)}</small>`:""}
         ${r.unchecked?'<b data-order-conflict>매입 중복 확인 불가</b>':""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
         ${r.recent?`<small data-line-recent>${esc(r.recent)}</small>`:""}
@@ -8896,7 +8926,7 @@ function previewManualLines(items,heading,caption,conflict,date,catalog,kind,sto
   modal.style.overflowWrap="anywhere";
   const completed=[];
   let supply=0n,tax=0n;
-  const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,recent,privateLabel},i)=>{
+  const rows=items.map(({line,code,name,unit,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel},i)=>{
     const issue=manualLineIssue(line);
     if(!issue){
       supply+=amount;tax+=vat;
@@ -8908,6 +8938,7 @@ function previewManualLines(items,heading,caption,conflict,date,catalog,kind,sto
       ${line.memo.trim()?"<br>적요 · "+esc(line.memo.trim()):""}
       <br>${esc(detail)}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
+      ${holdHint?`<br><small data-line-hold>${esc(holdHint)}</small>`:""}
       ${recent?`<br><small data-line-recent>${esc(recent)}</small>`:""}
       ${privateLabel?`<br><small data-line-private>${esc(privateLabel)}</small>`:""}
       ${stockWarning?'<br><strong class="lineConflict">'+esc(stockWarning)+'</strong>':""}
@@ -9384,11 +9415,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   const preview=$("previewManualItems");
   function reviewItems(){
     const projections=manualStockProjections(lines,f.kind.value,single.checked,catalog,stockById,db.componentRecipes);
+    const holds=manualLineHoldHints(lines,f.kind.value,f.party.value,catalog,stockById,db.componentRecipes,db.holds);
     const items=manualOrderRows(lines,catalog,taxFreeItems);
     for(const item of items){
       item.recent=recentFor(item.line);
       item.privateLabel=privateFor(item.line);
       item.projection=projections.get(item.line);
+      item.holdHint=holds.get(item.line);
       item.stockWarning=manualStockWarning(item.line,f.kind.value,stockById);
     }
     return items;

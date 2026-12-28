@@ -705,7 +705,7 @@ import {voucherTaxComparison,lineTaxComparison} from "../static/erp/ledger.js";
   assert.deepEqual(voucherTaxComparison(1004n,101n),{truncate:100n,round:100n,vsTruncate:1n,vsRound:1n});
   assert.equal(voucherTaxComparison(999999999995n,0n).vsRound,-100000000000n);
 }
-import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections} from "../static/erp/ledger.js";
+import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts,manualWarehouseSplits,manualStockProjections,manualLineHoldHints} from "../static/erp/ledger.js";
 {
   const catalog=new Map([["a",{code:"A",unit:"개"}],["b",{code:"B",unit:"통"}]]);
   const stocks=new Map([["one",{warehouse:"본창고"}],["two",{warehouse:"제2창고"}]]);
@@ -4720,6 +4720,21 @@ import {gradeReference,manualItemReference,batchItemReference,manualStockPreview
   }
   assert.equal(manualHoldHint(stock,"purchase","s1",holds),"");
   console.log("PASS manual sales show only the current stock and party's active hold balances");
+  const catalog=new Map([["pan",{code:"PAN"}]]);
+  const stocks=new Map([[stock.id,{...stock,code:"PAN"}],["warehouse-b",{code:"PAN",unit:"개"}]]);
+  const a={sku:"pan",manualStock:stock.id},b={sku:"pan",manualStock:"warehouse-b"},book={sku:"pan"};
+  const review=(rows,kind="sale",party="s1",kits)=>manualLineHoldHints(rows,kind,party,catalog,stocks,kits,holds);
+  const hints=review([b,book,a]);
+  assert.equal(hints.size,2);
+  assert.match(hints.get(a),/확정 홀딩 6개.*승인 대기 3개/);
+  assert.match(hints.get(b),/확정 홀딩 4개/);
+  assert.doesNotMatch(hints.get(b),/승인 대기/);
+  assert.equal(review([a,b],"purchase").size,0);
+  assert.equal(review([a,b],"sale","s3").size,0);
+  assert.equal(review([a],"sale","s1",{[stock.id]:{parts:[{}]}}).size,0);
+  assert.equal(review([{...a,sku:"missing"},book]).size,0);
+  assert.deepEqual([...review([a,b,{...a},{...a}]).keys()],[b]);
+  console.log("PASS internal sale reviews keep hold balances tied to unique warehouse lines after sorting");
 }
 {
   const stock={actual:25,available:11,held:5,reserved:4,blocked:3,safety:2,unit:"개"};
