@@ -3254,7 +3254,20 @@ import {supplyAlternatives} from "../static/erp/ledger.js";
   assert.equal(hint(0n,"0","0","invalid"),"");
   console.log("PASS exact supply comparison alternatives respect both input limits");
 }
-import {calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveKeys,manualAmountsHTML} from "../static/erp/ledger.js";
+import {calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveKeys,manualAmountsHTML,reviewMoneyHTML} from "../static/erp/ledger.js";
+{
+  const review=reviewMoneyHTML("원본 총액 9,000원 · 입력 합계 8,000원 · 원본보다 1,000원 부족");
+  assert.equal(review.match(/<strong>/g).length,2);
+  assert.equal(review.match(/data-amount=/g).length,3);
+  assert.match(review,/1,000원<\/span> 부족/);
+  assert.match(reviewMoneyHTML("세액 일치 · 0원"),/data-amount="zero">0원/);
+  assert.match(reviewMoneyHTML("합계 일치 · 2,400원"),/strong><span data-amount="positive">2,400원/);
+  assert.equal(reviewMoneyHTML("원본 세액은 0원 이상, 13자리 이내로 입력하세요."),"원본 세액은 0원 이상, 13자리 이내로 입력하세요.");
+  const hint=reviewMoneyHTML("2번째 품목 <확인> · 수량 유지 시 단가 1,200원 또는 단가 유지 시 수량 1,200");
+  assert.equal(hint.match(/data-amount=/g).length,1);
+  assert.ok(hint.includes("&lt;확인&gt;"));
+  console.log("PASS voucher review keeps comparison amounts distinct from quantities and thresholds");
+}
 {
   const zero=manualAmounts("3","","3,300","zero");
   const text=manualAmountsHTML(zero,"1200");

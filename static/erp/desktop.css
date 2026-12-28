@@ -1588,7 +1588,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #moneyFields :is([data-return-remainder],[data-return-schedule],[data-return-release],[data-cash-preview]){word-break:keep-all}
 #moneyFields [data-return-total][data-state=ready] small{text-align:right}
 #moneyFields .totalCheck summary{cursor:pointer;font-weight:500;display:flex;flex-wrap:wrap;gap:4px 8px}
-#moneyFields .totalCheck summary span{margin-left:auto;color:var(--muted);font-size:13px}
+#moneyFields .totalCheck summary>span{margin-left:auto;color:var(--muted);font-size:13px}
+#moneyFields .totalCheck input{font-variant-numeric:tabular-nums;text-align:right}
+#moneyFields .totalCheck :is([role=status],small):has([data-amount]),
+#moneyFields .totalCheck[data-source-check]>strong{display:block;text-align:right;word-break:keep-all;overflow-wrap:anywhere}
+:is(#moneyFields .totalCheck,#manualAmounts [data-calculated-review]) strong [data-amount]{font-weight:750}
 #moneyFields .totalCheck summary::before{content:"▸"}
 #moneyFields .totalCheck[open] summary::before{content:"▾"}
 #moneyFields .totalCheck small{display:block;color:var(--muted);line-height:1.5}

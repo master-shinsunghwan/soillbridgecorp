@@ -5270,7 +5270,7 @@ function openManualAmounts(form,terms,marked,batch){
       if(text){
         const note=document.createElement("div");
         note.dataset.calculatedReview="";
-        note.innerHTML=highlightWon(esc(text));
+        note.innerHTML=reviewMoneyHTML(text);
         result.append(note);
       }
     }
@@ -8489,18 +8489,32 @@ function totalCheckText(result){
   return "";
 }
 
+// Only for generated comparison messages, never for order IDs, item names or input values.
+export function reviewMoneyHTML(text){
+  return esc(text).replace(/(합계 일치 · |입력 합계 |공급가액 합계 |원본 공급가 합계 |원본 총액 )?([+-]?[\d,]+원)(?! 이상| 이하)/g,
+    (match,label,won)=>{
+      const amount=amountHTML(won);
+      if(!amount)return match;
+      return label?label+"<strong>"+amount+"</strong>":amount;
+    });
+}
+
+function setReviewText(element,text){
+  if(element.textContent!==text)element.innerHTML=reviewMoneyHTML(text);
+}
+
 // Imported totals are fixed to the file's order line. The server repeats this check.
 function bindSourceTotal(form,source){
   const panel=form.querySelector("[data-source-check]"),f=form.elements;
   const {row,side}=source;
   const expected=row[side].amount;
-  panel.querySelector("strong").textContent="원본 상품금액 "+money(expected)+"원";
+  panel.querySelector("strong").innerHTML="원본 상품금액 "+amountHTML(expected,true);
   panel.querySelector("small").textContent="주문 "+row.order+" · 주문행 "+row.uid;
   const status=panel.querySelector("[role=status]");
   return (save=false)=>{
     const result=compareEntryTotal(expected,[{qty:f.qty.value,price:f.price.value,tax:f.tax.value}]);
     const text=result.state==="incomplete"?"단가와 세액을 입력하면 원본과 대조합니다.":totalCheckText(result);
-    if(status.textContent!==text)status.textContent=text;
+    setReviewText(status,text);
     panel.dataset.state=result.state;
     if(!save||result.state==="match")return true;
     f.price.focus();
@@ -8658,24 +8672,24 @@ function bindTotalCheck(form,batch,focusSlipField){
       supplyAlternatives({state:"mismatch",expected:net.expected},rows[0]):"";
     const vatText=conflict?conflict+" 공급가액이 1원 이상이 되도록 원본 총액과 세액을 확인하세요.":
       (referenceGap?referenceGap+" · ":"")+vatCheckText(vat)+supplyTotalText(net)+netHint;
-    if(vatHint.textContent!==vatText)vatHint.textContent=vatText;
+    setReviewText(vatHint,vatText);
     vatHint.dataset.review=conflict?"invalid":referenceGap||net?.difference?"mismatch":vat.state;
     const text=cleared?"거래처 또는 거래 구분이 바뀌어 원본 총액과 세액을 비웠습니다.":
       field.disabled?"거래처를 먼저 선택하세요.":totalCheckText(result);
-    if(status.textContent!==text)status.textContent=text;
+    setReviewText(status,text);
     status.dataset.gross=result.state;
     const active=batch?.currentIndex()??0;
     const line=items[active],label=panel.querySelector("[data-supply-label]");
     label.textContent=(items.length>1?active+1+"번째 품목":"선택 품목")+" 원본 공급가 (세액 제외)";
     const note=supplyCheckText(line)+(line.actual?" · 수량 × 단가 "+money(line.actual)+"원":"")+
       (referenceGap||conflict?"":supplyAlternatives(line,{qty:f.qty.value,price:f.price.value}));
-    if(hint.textContent!==note)hint.textContent=note;
+    setReviewText(hint,note);
     hint.dataset.review=line.state;
     batch?.showChecks(items);
     panel.dataset.state=cleared&&state==="idle"?"cleared":state;
-    summary.textContent=conflict?"원본 금액 확인":first>=0?first+1+"번째 확인":state==="match"?
+    setReviewText(summary,conflict?"원본 금액 확인":first>=0?first+1+"번째 확인":state==="match"?
       (result.state==="match"?"일치":vat.state==="match"?"세액 일치":"품목 "+matched+"건 일치"):
-      state==="mismatch"?slipDifferenceLabel(result,vat):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택";
+      state==="mismatch"?slipDifferenceLabel(result,vat):state!=="idle"?"확인 필요":cleared?"초기화됨":"선택");
     jump.hidden=!target;
     lines.hidden=!reviewLines;
     if(reviewLines)lines.textContent="품목 "+items.length+"건 목록에서 "+(target==="vat"?"세액":"합계")+" 다시 보기";
@@ -10521,7 +10535,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     list.querySelectorAll("[data-review]").forEach((badge,i)=>{
       badge.hidden=items[i].state==="idle";
       badge.dataset.review=items[i].state;
-      badge.textContent=supplyCheckText(items[i]);
+      setReviewText(badge,supplyCheckText(items[i]));
     });
   }
   function appendFromShortcut(){
