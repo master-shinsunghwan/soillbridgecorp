@@ -2889,7 +2889,8 @@ export function inOutRows(records,{cash,book,from="",to="",carry=true}){
       continue;
     }
     const account=accounts[r.kind]||"기타";
-    const group=groups.get(account)||{account,debit:0n,credit:0n,count:0};
+    const group=groups.get(account)||{account,kinds:new Set(),debit:0n,credit:0n,count:0};
+    group.kinds.add(r.kind);
     const dr=change>0n?change:0n,cr=change<0n?-change:0n;
     group.count++;
     group.debit+=dr;
@@ -2925,6 +2926,24 @@ export function inOutColumns(cash,accounting=false){
     note:"입금액만큼 잔액이 늘고 출금액만큼 줄어듭니다."}:
     {group:"거래 구분",increase:"증가액",decrease:"감소액",
       note:"잔액은 받을 돈에서 줄 돈을 뺀 금액입니다. 외상 매출과 대금 지급은 증가, 외상 매입과 수금은 감소로 표시합니다."};
+}
+
+const statusKinds={...kinds,receipt:"거래처 입금",payment:"거래처 출금"};
+
+// Preserve the account filter across views, but name the transactions actually
+// present in this period. A return can be the only entry in the sales account.
+export function inOutGroupName(group,accounting){
+  if(!group)return "전체";
+  if(accounting)return group.account;
+  return Object.keys(statusKinds).filter(key=>group.kinds.has(key)).map(key=>statusKinds[key]).join(" · ")||group.account;
+}
+
+export function inOutCell(title,value,trade=false){
+  // Monetary columns are BigInt. Counts, references and dates must remain plain.
+  const money=typeof value==="bigint";
+  const attr=money?' data-amount="'+amountTone(value)+'"':"";
+  const text=money?fmt(value):trade&&Object.hasOwn(statusKinds,value)?tradeLabel(value,statusKinds[value]):esc(value);
+  return `<td data-label="${esc(title)}"${attr}>${text}</td>`;
 }
 
 export function inOutStatus(db,view,source,focused){
@@ -2963,8 +2982,9 @@ export function inOutStatus(db,view,source,focused){
     }
     if(items.some(p=>p.id===id))f.scope.value=id;
   }
-  const table=(titles,rows,cls)=>`<div><table class="${cls}"><thead><tr>${titles.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
-    <tbody>${rows.map(row=>"<tr>"+row.map((v,i)=>`<td data-label="${titles[i]}">${typeof v==="bigint"?fmt(v):esc(v)}</td>`).join("")+"</tr>").join("")}</tbody></table></div>`;
+  const table=(titles,rows,cls,tradeColumn=-1)=>`<div><table class="${cls}"><thead><tr>${titles.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>
+    <tbody>${rows.map(row=>"<tr>"+row.map((v,i)=>inOutCell(titles[i],v,i===tradeColumn)).join("")+"</tr>").join("")}</tbody></table></div>`;
+  const amount=value=>`<strong data-amount="${amountTone(value)}">${fmt(value)}</strong>`;
   function draw(){
     print.disabled=true;
     const cash=f.mode.value==="cash",book=(cash?books:parties).find(p=>p.id===f.scope.value);
@@ -2975,28 +2995,30 @@ export function inOutStatus(db,view,source,focused){
     const s=inOutRows(records,{cash,book,from,to,carry});
     const detail=group?s.lines.filter(x=>x.account===group):s.lines;
     const summary=[["전체",s.lines.length,s.debit,s.credit,s.debit-s.credit],
-      ...s.groups.map(g=>[g.account,g.count,g.debit,g.credit,g.debit-g.credit])];
+      ...s.groups.map(g=>[inOutGroupName(g,accounting),g.count,g.debit,g.credit,g.debit-g.credit])];
+    const groupName=inOutGroupName(s.groups.find(g=>g.account===group),accounting);
     const columns=inOutColumns(cash,accounting);
     const title=f.scope.selectedOptions[0].text;
     body.innerHTML=`<h2>${esc(title)} 입출현황</h2>
       <p>${esc(from||"처음")} ~ ${esc(to||today)}　·　확정 전체 기준 (검색어·열 필터 제외)　·　원</p>
-      <div class="ioBalance"><span>${carry?"이월·기초":"이월 제외"}　${fmt(s.opening)}</span>
-        <span>입금합계　${fmt(s.income)}</span><span>출금합계　${fmt(s.expense)}</span>
-        <b>${carry?(cash?"장부 잔액":"미수 − 미지급"):"기간 증감"}　${fmt(s.balance)}</b></div>
+      <div class="ioBalance"><span>${carry?"이월·기초":"이월 제외"}　${amount(s.opening)}</span>
+        <span>입금합계　${amount(s.income)}</span><span>출금합계　${amount(s.expense)}</span>
+        <b>${carry?(cash?"장부 잔액":"미수 − 미지급"):"기간 증감"}　${amount(s.balance)}</b></div>
       ${cash?"":`<h3>입출구분 집계 · 장부 금액</h3>
         ${table(["구분","공급가액","세액","부가세 포함금액"],[
-          ...Array.from(s.trades,([kind,t])=>[kinds[kind],t]),["순매출",s.sales],["순매입",s.purchases]
-        ].map(([label,t])=>[label,t.net,t.tax,t.net+t.tax]),"ioTrades")}
+          ...s.trades,["순매출",s.sales],["순매입",s.purchases]
+        ].map(([label,t])=>[label,t.net,t.tax,t.net+t.tax]),"ioTrades",0)}
         <p>순매출은 매출에서 반입을, 순매입은 매입에서 반출을 뺀 금액입니다. 환불·이월 정산은 중복 차감하지 않습니다.</p>`}
       <p>${columns.note} 취소는 반대 방향으로 반영합니다.</p>
       ${table([columns.group,"건수",columns.increase,columns.decrease,"증감"],summary,"ioAccounts")}
-      <h3>${esc(group||"전체")} 거래내역 · ${detail.length}건</h3>
+      <h3>${esc(groupName)} 거래내역 · ${detail.length}건</h3>
       ${detail.length?table(["거래일",columns.group,"적요","전표번호",columns.increase,columns.decrease,carry?"장부 잔액":"누적 증감"],
-        detail.map(({r,account,dr,cr,balance})=>[r.effective_on,account,(r.factor<0?"취소 ":"")+kinds[r.kind]+" · "+(r.memo||""),
-          r.reference,dr,cr,balance]),"ioDetails"):"<p>해당 기간의 확정 거래가 없습니다.</p>"}
+        detail.map(({r,account,dr,cr,balance})=>[r.effective_on,accounting?account:r.kind,
+          (r.factor<0?"취소 ":"")+(accounting?kinds[r.kind]+" · ":"")+(r.memo||""),
+          r.reference,dr,cr,balance]),"ioDetails",accounting?-1:1):"<p>해당 기간의 확정 거래가 없습니다.</p>"}
       <p>${columns.group}을 선택하면 해당 내역만 표시합니다. 잔액과 합계는 선택한 장부 전체 기준입니다.</p>`;
     body.querySelectorAll(".ioAccounts tbody tr").forEach((tr,i)=>{
-      const key=i?summary[i][0]:"";
+      const key=i?s.groups[i-1].account:"";
       const button=document.createElement("button");
       button.type="button";
       button.textContent=summary[i][0];
@@ -4588,7 +4610,7 @@ export function periodCashReport(db,view,scope=""){
   function table(label,rows){
     const columns=[label,"이월","기간 중 개설잔액","입금","출금","마감잔액"];
     return `<div><table><thead><tr>${columns.map(c=>"<th>"+c+"</th>").join("")}</tr></thead>
-      <tbody>${rows.map(row=>"<tr>"+row.map((v,i)=>`<td data-label="${columns[i]}">${i?fmt(v):esc(v)}</td>`).join("")+"</tr>").join("")}</tbody></table></div>`;
+      <tbody>${rows.map(row=>"<tr>"+row.map((v,i)=>inOutCell(columns[i],v)).join("")+"</tr>").join("")}</tbody></table></div>`;
   }
   function draw(){
     print.disabled=true;

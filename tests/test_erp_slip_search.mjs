@@ -4609,7 +4609,7 @@ import {statementPrintOptions,journalArchive,journalBalances} from "../static/er
     {copies:"buyer",amounts:true,total:false});
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }
-import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,slipBounds,slipRangeLabel,dayComparison,dayMessage,periodCashRows,reportBookClass} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,dayComparison,dayMessage,periodCashRows,reportBookClass} from "../static/erp/desktop.js";
 {
   assert.equal(reportBookClass({name:"현금"}),"unclassified");
   assert.equal(reportBookClass({name:"현금",profile:{report_class:"deposit"}}),"deposit");
@@ -5671,6 +5671,10 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   assert.deepEqual(period.dates,[["2024-02-29",5250n,0n,0n,250n,5000n],["2024-03-01",5000n,5000n,0n,1500n,8500n]]);
   assert.equal(periodCashRows(finance,"2024-02-27","2024-03-01","0").summary[3],250n);
   assert.equal(periodCashRows(finance,"2024-02-29","2024-03-01","2").books.length,0);
+  const overdrawn=periodCashRows({...finance,activity:[row("e","2024-02-29",0,0,-6800)]},"2024-02-29","2024-02-29","0");
+  assert.equal(overdrawn.summary[5],-1800n);
+  assert.equal(inOutCell("마감잔액",overdrawn.dates[0][5]),'<td data-label="마감잔액" data-amount="negative">-1,800</td>');
+  assert.equal(inOutCell("일자",overdrawn.dates[0][0]),'<td data-label="일자">2024-02-29</td>');
   console.log("PASS period cash carry, opening, reversal, selected book and daily closing");
 }
 
@@ -5704,7 +5708,25 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   const report=inOutRows(rows,options);
   assert.deepEqual([report.opening,report.debit,report.credit,report.balance],[1100n,1100n,920n,1280n]);
   assert.deepEqual(report.lines.map(l=>l.balance),[2200n,2090n,1980n,1280n]);
-  assert.equal(report.groups.find(g=>g.account==="매출").count,2);
+  const sales=report.groups.find(g=>g.account==="매출");
+  assert.equal(sales.count,2);
+  assert.equal(inOutGroupName(sales,false),"매출 · 반입");
+  assert.equal(inOutGroupName(sales,true),"매출");
+  const returnsOnly=inOutRows(rows.filter(r=>r.kind==="sale_return"),options).groups[0];
+  assert.equal(inOutGroupName(returnsOnly,false),"반입");
+  assert.equal(inOutGroupName(returnsOnly,true),"매출");
+  assert.equal(inOutGroupName(undefined,false),"전체");
+  assert.equal(inOutGroupName(report.groups.find(g=>g.account==="외상매출"),false),"거래처 입금");
+  assert.equal(inOutGroupName({kinds:new Set(["income"])},false),"입금");
+  assert.match(inOutCell("거래 구분","sale_return",true),/data-trade-tone="return">반입</);
+  assert.match(inOutCell("거래 구분","receipt",true),/data-trade-tone="income">거래처 입금</);
+  assert.match(inOutCell("증감",-2200n),/data-amount="negative">-2,200</);
+  assert.match(inOutCell("공급가액",9007199254740993n),/data-amount="positive">9,007,199,254,740,993</);
+  assert.match(inOutCell("세액",0n),/data-amount="zero">0</);
+  assert.equal(inOutCell("전표번호","000100"),'<td data-label="전표번호">000100</td>');
+  assert.equal(inOutCell("건수",2),'<td data-label="건수">2</td>');
+  assert.equal(inOutCell("적요","<sale>"),'<td data-label="적요">&lt;sale&gt;</td>');
+  console.log("PASS transaction status distinguishes returns from posting accounts and tones monetary cells only");
   assert.deepEqual(report.trades.get("sale_return"),{net:200n,tax:20n});
   assert.deepEqual(report.trades.get("sale"),{net:1000n,tax:100n});
   assert.deepEqual(report.sales,{net:800n,tax:80n});

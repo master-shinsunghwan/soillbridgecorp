@@ -1111,6 +1111,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #tradePreview.addressPrint.customPaper .labelSheet .addressLabel{font:var(--label-font)/1.2 sans-serif;gap:1mm;padding:2mm;word-break:normal}
 }
 #tradePreview.periodCash .buttons>div{grid-column:1/-1}
+#tradePreview.periodCash tr :is(th,td):nth-child(n+2){text-align:right}
+#tradePreview.periodCash tr td:last-child{font-weight:700}
 #tradePreview.periodCash section>div:first-of-type tbody tr:last-child{font-weight:bold;color:var(--green);background:var(--selected)}
 #tradePreview.periodCash h3{padding:8px 0;margin:8px 0;break-after:avoid;font-size:15px}
 @media screen and (max-width:760px){
@@ -1119,7 +1121,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #tradePreview.inOutStatus .carry{display:flex;gap:8px;align-items:center;align-self:center}
 #tradePreview.inOutStatus .carry input{width:17px;height:17px;min-height:0}
 #tradePreview.inOutStatus .ioBalance{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 12px;padding:10px 12px;background:var(--selected);color:var(--green);margin-bottom:8px;overflow-wrap:anywhere}
+#tradePreview.inOutStatus .ioBalance strong[data-amount]{display:block;text-align:right}
+#tradePreview.inOutStatus tr td[data-amount],
 #tradePreview.inOutStatus .ioTrades :is(td,th):nth-child(n+2){text-align:right}
+#tradePreview.inOutStatus .ioAccounts tbody tr:first-child td[data-amount],
+#tradePreview.inOutStatus .ioTrades td:last-child{font-weight:700}
 #tradePreview.inOutStatus .ioTrades tbody tr:nth-last-child(-n+2) td{font-weight:700;background:var(--selected);color:var(--green)}
 #tradePreview.inOutStatus .ioAccounts tbody tr{cursor:pointer}
 #tradePreview.inOutStatus .ioAccounts button{width:100%;text-align:left;padding:3px 6px}
