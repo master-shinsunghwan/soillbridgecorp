@@ -220,7 +220,9 @@ export function orderBookChoices(rows,order,names){
 // Enter keys have different rules for reviewing the current selection.
 export function cashPickerDate(field){
   const fields=field?.form?.elements;
-  if(field?.name!=="book"||!["income","expense"].includes(fields?.kind?.value))return "";
+  if(field?.name!=="book")return "";
+  // Linked payments and refunds share the cash date check, sometimes without a kind selector.
+  if(!["income","expense"].includes(fields?.kind?.value)&&!field.form?.querySelector?.("[data-cash-date]"))return "";
   return fields.date?.value||"";
 }
 

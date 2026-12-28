@@ -93,6 +93,17 @@ import {cashOpeningHint,cashPickerDate,lookupBalances,orderBookChoices} from "..
     assert.equal(cashPickerDate(field(kind)),"");
   assert.equal(cashPickerDate(null),"");
   console.log("PASS opening-date review follows cash slip type independently of picker focus");
+  for(const kind of ["payment","receipt",undefined]){
+    const linked=field(kind);
+    linked.form.querySelector=selector=>selector==="[data-cash-date]"?{}:null;
+    if(!kind)delete linked.form.elements.kind;
+    assert.equal(cashPickerDate(linked),"2026-12-01");
+    assert.equal(cashPickerDate({...linked,name:"planBook"}),"");
+    assert.equal(cashPickerDate({...linked,name:"party"}),"");
+    linked.form.elements.date.value="";
+    assert.equal(cashPickerDate(linked),"");
+  }
+  console.log("PASS linked book lookups review opening dates only on forms enforcing the cash date limit");
 }
 {
   assert.equal(cashOpeningHint("2026-12-01","2026-12-02"),"거래일이 장부 기초일 2026-12-02보다 이릅니다.");

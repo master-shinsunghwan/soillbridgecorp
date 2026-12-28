@@ -1,4 +1,4 @@
-import {reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -1079,6 +1079,11 @@ export function paymentBooks(books,method,date){
 }
 
 // A book's opening date is a limit, never a replacement for the entered date.
+export function paymentBookReset(book,day){
+  const reason=cashOpeningHint(day,book?.opening_date);
+  return reason?bookLabel(book)+" · "+reason+" 결제장부 선택을 해제했습니다.":"";
+}
+
 export function firstPaymentDay(books,method){
   return paymentBooks(books,method,"").reduce((first,b)=>
     b.opening_date&&(!first||b.opening_date<first)?b.opening_date:first,"");
@@ -10364,7 +10369,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if((favorite||payload?.quickEntry)&&typed&&id&&field.isConnected&&field.value===id&&dialog.open&&
             kind?.options.length>1&&!kind.disabled&&!document.querySelector("dialog[open]:not(#moneyDialog)"))
           kind.focus();
-      },db,field,null,{favoritesOnly,initialQuery,reviewCurrent:typed&&protectEntry&&!payload?.quickEntry});
+      },db,field,null,{favoritesOnly,initialQuery,reviewCurrent:cash||(typed&&protectEntry)});
     };
     button.onclick=()=>lookup();
     // Touch equivalent of Ctrl+Z, restricted to the current book side.
@@ -12141,6 +12146,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const single=planning&&$("manualVoucher");
     const shortcuts=single?[single,method,book].map(field=>[field,optionalShortcut(field,"F11","결제 설정으로 이동")]):[];
+    const readyHint=planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · 빈칸에서 Enter로 찾기 · 선택 후 Enter로 "+
+      (payload.quickEntry?"금액 확인 후 ":"")+"다음 칸 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
+      "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
     let previous="",previousParty="";
     return ()=>{
       const focused=row.contains(document.activeElement)||method===document.activeElement;
@@ -12176,6 +12184,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const key=method.value+"/"+f.date.value;
       if(previous===key){
         if(primary)primary.hidden=!primary.value||!!book.value;
+        if(book.value&&hint.textContent!==readyHint)hint.textContent=readyHint;
         return;
       }
       const keep=previous&&previous.split("/")[0]!==method.value?"":book.value;
@@ -12183,6 +12192,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const available=paymentBooks(books,method.value,f.date.value);
       const party=planning?f.party.value:settlementParty;
       book.innerHTML='<option value="">선택</option>'+opts(paymentBookOptions(available,db.finance.partyPrimaryBooks,party),keep);
+      const reset=keep&&!book.value?paymentBookReset(books.find(b=>b.id===keep),f.date.value):"";
       if(primary){
         const preferred=available.find(b=>b.id===db.finance.partyPrimaryBooks?.[party]);
         primary.value=preferred?.id||"";
@@ -12192,14 +12202,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       retry.hidden=available.length>0;
       if(!available.length){
         const issue=paymentBookIssue(books,method.value,f.date.value);
-        hint.textContent=issue.message;
+        hint.textContent=reset?reset+" "+issue.message:issue.message;
         retry.textContent=issue.target==="date"?"거래일 확인":"결제방법 다시 선택";
         retry.onclick=()=>f[issue.target].focus();
         return;
       }
-      hint.textContent=planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · 빈칸에서 Enter로 찾기 · 선택 후 Enter로 "+
-        (payload.quickEntry?"금액 확인 후 ":"")+"다음 칸 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
-        "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
+      hint.textContent=reset?reset+" 거래일을 확인하거나 다른 장부를 선택하세요.":readyHint;
     };
   }
   function updateCashDate(hint,original,party,label="원거래일",lastUndo){
