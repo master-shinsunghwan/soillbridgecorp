@@ -3137,16 +3137,22 @@ export function privateDraftChange(row,quote){
     (price?"단가 "+money(row.price)+"원 → "+money(quote.price)+"원":"단가 동일");
 }
 
-export function postedPrivateNotice(row,items){
+export function postedPrivateComparison(row,items){
   if(row.state!=="posted"||!row.private_basis||row.reversal_id||row.movement_id||row.balju_line||
-      row.balju_link||!trades.includes(row.kind)||!Array.isArray(items))return "";
+      row.balju_link||!trades.includes(row.kind)||!Array.isArray(items))return null;
   const quote=privateQuote(items,row);
-  if(quote?.id===row.private_basis)return "";
+  if(quote?.id===row.private_basis)return null;
   const applied="확정 전표 "+money(row.quantity)+" × "+money(row.price)+"원";
-  if(!quote)return applied+" · 현재 사용 가능한 전용 조건 없음";
+  if(!quote)return {label:privateUnavailable(items,row),notice:applied+" · 현재 사용 가능한 전용 조건 없음"};
+  const qty=row.quantity!==quote.quantity,price=row.price!==quote.price;
+  const label=qty&&price?"전용단가·수량 차이":price?"전용단가 차이":qty?"전용수량 차이":"전용조건 갱신";
   const current="현재 전용 조건 "+quote.alias+" · "+quote.revision+"차 · "+money(quote.quantity)+" × "+money(quote.price)+"원";
   const gap=privatePriceComparison(quote,row.price,row.quantity);
-  return applied+" / "+current+(gap?" · "+gap.text:"")+" (전표 수량 기준 비교)";
+  return {label,notice:applied+" / "+current+(gap?" · "+gap.text:"")+" (전표 수량 기준 비교)"};
+}
+
+export function postedPrivateNotice(row,items){
+  return postedPrivateComparison(row,items)?.notice||"";
 }
 
 export function privateDraftNotice(row,items){
@@ -11153,12 +11159,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       .sort((a,b)=>a.serial-b.serial):[];
   }
   const settlementName=r=>["sale","receipt"].includes(r.kind)?"수금":"지급";
-  function manualSiblings(group,catalog,changes){
+  function manualSiblings(group,catalog,changes,posted){
     if(group.length<2)return "";
     const sum=state=>money(group.reduce((total,e)=>
       e.state===state&&!e.reversal_id?total+BigInt(e.gross):total,0n));
     const voucher=group[0].voucher_ref;
-    const count=changes.size?`<span data-private-flag> · 전용조건 변경 ${changes.size}건</span>`:"";
+    const count=(changes.size?`<span data-private-flag> · 전용조건 변경 ${changes.size}건</span>`:"")+
+      (posted.size?`<span data-private-flag data-posted-flag> · 확정분 전용조건 비교 ${posted.size}건</span>`:"");
     return `<details class="manualSiblings" ${voucher?"open":""}><summary>${voucher?"전표 품목":"함께 입력한 품목"} ${group.length}건 · 초안 ${amountHTML(sum("draft"),true)} · 확정 ${amountHTML(sum("posted"),true)}${count}</summary>
       <small>${voucher?"품목을 선택하면 해당 품목의 거래 내역을 확인할 수 있습니다.":"전체 처리는 모든 품목의 상태가 같을 때 가능합니다."} 취소 금액은 합계에서 제외하며 반품은 별도 전표입니다.</small>
       ${group.map(e=>{
@@ -11170,6 +11177,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         <span>${esc(voucherNumber(e))} · ${esc(name)}${unit}<br>${money(e.quantity)} × ${amountHTML(e.price,true)} + 세액 ${amountHTML(e.tax,true)}
           ${stock?`<small data-slip-row-detail data-internal-note>${esc(stock)}</small>`:""}
           ${changes.has(e.id)?'<strong data-private-flag> · 전용조건 변경</strong>':""}
+          ${posted.has(e.id)?'<strong data-private-flag data-posted-flag> · '+esc(posted.get(e.id).label)+'</strong>':""}
           ${e.memo?`<br><span data-item-memo>품목 적요 · ${esc(e.memo)}</span>`:""}</span>
         <b>${e.reversal_id?"취소":e.state==="draft"?"초안":"확정"} ${amountHTML(e.gross,true)}</b>
       </button>`;
@@ -11298,13 +11306,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(historySide&&db.parties.some(p=>p.id===r.party_id))
       actions+='<button type="button" data-ledger-history aria-haspopup="dialog" aria-keyshortcuts="F8">품목 거래내역 (F8)</button>';
     const catalog=voucher||group.length>1?new Map(db.finance.products.map(p=>[p.id,p])):null;
-    const changes=new Map();
+    // A split batch can contain both drafts and posted entries. Only drafts
+    // need a pre-posting warning. Posted comparisons are informational.
+    const changes=new Map(),posted=new Map();
     for(const line of group.length?group:[r]){
       const notice=privateDraftNotice(line,db.finance.privateItems);
       if(notice)changes.set(line.id,notice);
+      if(group.length>1){
+        const comparison=postedPrivateComparison(line,db.finance.privateItems);
+        if(comparison)posted.set(line.id,comparison);
+      }
     }
     const privateNotice=changes.get(r.id);
-    const postedNotice=postedPrivateNotice(r,db.finance.privateItems);
+    const postedNotice=group.length>1?posted.get(r.id)?.notice:postedPrivateNotice(r,db.finance.privateItems);
     const total=BigInt(sign(r))*(voucher?voucher.gross:settlement.length?BigInt(settlementTotal(settlement)):BigInt(r.gross));
     function lineValue(title,value){
       if(title==="이전 단가"){
@@ -11321,7 +11335,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${tradeLabel(r.kind,caption(r))}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <span data-slip-display></span>
       <b data-amount="${amountTone(total)}">${voucher?"전표 합계 ":settlement.length?"결제 합계 ":""}${money(total)}원</b></div>
-      ${manualSiblings(group,catalog,changes)}
+      ${manualSiblings(group,catalog,changes,posted)}
       ${privateNotice?'<p class="baljuWarning" data-private-change>'+esc(privateNotice)+'</p>':""}
       ${postedNotice?'<p class="priceNote" data-posted-private>'+esc(postedNotice)+'</p>':""}
       ${returnProgress(r,returned.get(r.id),product?.unit)}

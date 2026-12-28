@@ -1376,7 +1376,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #slipPrivate [role=alert]{color:var(--alert)}
 #slipPrivate .buttons{flex-wrap:wrap}
 [data-applied-private]{color:var(--green);overflow-wrap:anywhere}
-#finDetail [data-private-flag]{color:#A6563C}
+#finDetail [data-private-flag]{display:inline-block;max-width:100%;word-break:keep-all;color:#A6563C}
 @media print{[data-applied-private],[data-private-flag],[data-private-change],[data-posted-private],[data-line-private]{display:none!important}}
 #bookFavorites{width:min(560px,96vw)}
 #bookFavorites .bookSlots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:12px}
@@ -1661,6 +1661,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 @media screen and (max-width:760px){
  :is(#dayItems,#finDetail) tr[data-line-id] td{height:38px}
  #dayAllocation,#finDetail .allocationPick select{max-width:70vw}
+ #finDetail>.buttons button{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.35}
 }
 #moneyFields .manualReview .priceCheck{display:flex;align-items:center;gap:8px;margin-bottom:0}
 #manualSort[open]{display:flex;flex-direction:column;width:min(1050px,96vw);--cols:48px minmax(0,1fr) minmax(0,1.65fr) 68px 82px minmax(100px,1fr) minmax(110px,1fr) minmax(100px,1fr) minmax(0,1.35fr)}

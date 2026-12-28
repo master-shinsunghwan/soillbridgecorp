@@ -5881,7 +5881,7 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
-import {postedPrivateNotice} from "../static/erp/ledger.js";
+import {postedPrivateComparison,postedPrivateNotice} from "../static/erp/ledger.js";
 {
   const row={state:"posted",kind:"sale",sku_id:"A",party_id:"S",quantity:3,price:1000,private_basis:"old"};
   const quote={active:true,id:"new",sku_id:"A",party_id:"S",side:"sale",quantity:7,price:1100,alias:"팬",revision:2};
@@ -5892,6 +5892,17 @@ import {postedPrivateNotice} from "../static/erp/ledger.js";
   for(const patch of [{state:"draft"},{reversal_id:"x"},{movement_id:"x"},{balju_link:true},{balju_line:"x"},{private_basis:null}])
     assert.equal(postedPrivateNotice({...row,...patch},[quote]),"");
   console.log("PASS posted private comparisons preserve the booked quantity across revisions");
+  for(const [patch,label] of [
+    [{},"전용단가·수량 차이"],[{quantity:3},"전용단가 차이"],[{price:1000},"전용수량 차이"],
+    [{price:1000,quantity:3},"전용조건 갱신"],[{active:false},"전용품목 사용 중지"],
+    [{suspended:true},"거래처 전용대장 사용 중지"],[{side:"purchase"},"현재 조건 확인 불가"]
+  ]){
+    const items=[{...quote,...patch}];
+    assert.deepEqual(postedPrivateComparison(row,items),{label,notice:postedPrivateNotice(row,items)});
+  }
+  assert.equal(postedPrivateComparison(row,undefined),null);
+  assert.equal(postedPrivateComparison({...row,balju_line:"line"},[quote]),null);
+  console.log("PASS posted voucher flags distinguish quantity, price, revision and inactive terms");
 }
 import {privateSlipAction,privatePriceComparison,privatePickerStep,privateChoiceScroll,privateDraftChange,privateDraftNotice} from "../static/erp/ledger.js";
 {
