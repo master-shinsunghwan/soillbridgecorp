@@ -10062,6 +10062,14 @@ function bindQuantityReview(form,terms,unitFor,focusSlipField,copied=false){
   };
 }
 
+export function copiedStatementItem(row,product,scope){
+  const memo=product.name.slice(0,160),qty=String(row.quantity),price=String(row.price),tax=String(row.tax);
+  return {sku:row.sku_id,memo,autoMemo:memo,qty,price,tax,
+    qtyBasis:product.unit?{unit:product.unit,qty}:null,
+    priceBasis:retainedPriceBasis(null,scope,price),
+    taxBasis:{scope,qty,price,tax,method:"전표 복사",sourceDay:row.trade_date}};
+}
+
 function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,purchaseData,focusSlipField,copyExtras,refreshInput){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
@@ -10086,7 +10094,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     return catalog.get(sku)?.unit;
   };
   const quantityReminder=row=>quantityUnitReminder(row.qtyBasis,unitFor(row.sku),row.qty);
-  const updateQuantity=bindQuantityReview(form,terms,unitFor,focusSlipField);
+  const updateQuantity=bindQuantityReview(form,terms,unitFor,focusSlipField,copyExtras.length>0);
   const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,priceCutoff(f.date));
   const privateFor=line=>privateLineSource(line,db.finance.privateItems,f.kind.value,f.party.value);
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
@@ -10291,10 +10299,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   let supplyScope="";
   // The first item is read from the active form. Never carry stock, settlement,
   // private prices, notes or source references into the other editable lines.
-  const lines=[{},...copyExtras.map(row=>{
-    const memo=db.finance.products.find(p=>p.id===row.sku_id).name.slice(0,160);
-    return {sku:row.sku_id,memo,autoMemo:memo,qty:String(row.quantity),price:String(row.price),tax:String(row.tax)};
-  })];
+  const lines=[{},...copyExtras.map(row=>copiedStatementItem(row,
+    db.finance.products.find(p=>p.id===row.sku_id),taxScope(f,row.sku_id)))];
   let current=0;
   let reviewError="";
   const read=()=>{
@@ -14104,7 +14110,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Protect linked drafts too, without enabling manual overrides on imported lines.
     // Copies opened from a ledger use the same protected entry path as the daybook.
     const copyDate=copying&&!favorite;
-    const copyReview=copyDate&&!needsBook&&!statementCopy&&!!r.sku_id;
+    // Single statement copies need the same tax and unit checks as ledger
+    // copies. Multi-line statements already use the manual item editor.
+    const copyReview=copyDate&&!needsBook&&!multiCopy&&!!r.sku_id;
     const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
     const protectInput=manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
@@ -15349,7 +15357,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(proof)proof.oninput=()=>{proofState.checked=proof.checked;};
     const calculate=$("calculateAmounts");
     if(calculate){
-      if(copyReview){
+      if(copyReview||multiCopy){
         const basis=manualTaxBasis(form.elements);
         if(basis)terms.taxBasis={...basis,method:"전표 복사",sourceDay:r.trade_date};
       }

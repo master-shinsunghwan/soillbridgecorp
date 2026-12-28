@@ -5278,7 +5278,7 @@ import {cashEntryReview} from "../static/erp/ledger.js";
   assert.equal(cashEntryReview(basis,"payment","B","1000").basis,null);
   console.log("PASS cash amount reminder tracks changes of direction and book until edited");
 }
-import {retainedPriceBasis,quantityUnitReminder} from "../static/erp/ledger.js";
+import {copiedStatementItem,retainedPriceBasis,quantityUnitReminder} from "../static/erp/ledger.js";
 {
   const basis={qty:"1300",unit:"개"};
   assert.equal(quantityUnitReminder(basis,"상자","1300"),"수량 재확인 · 개 → 상자 · 1,300 상자");
@@ -5286,6 +5286,17 @@ import {retainedPriceBasis,quantityUnitReminder} from "../static/erp/ledger.js";
   assert.equal(quantityUnitReminder(basis,"상자","2"),"");
   assert.equal(quantityUnitReminder(basis,"","1300"),"");
   assert.equal(quantityUnitReminder(null,"상자","1300"),"");
+  const source={sku_id:"A",quantity:2,price:500,tax:100,trade_date:"2026-12-24",
+    memo:"이전 적요",manual_stock_id:"warehouse",private_basis:"old",item_note:"내부",balju_order:"order"};
+  const item=copiedStatementItem(source,{name:"팬",unit:"개"},"scope");
+  assert.equal(item.memo,"팬");
+  assert.equal(item.priceBasis.scope,"scope");
+  assert.equal(manualTaxReminder(item),"");
+  assert.match(manualTaxReminder({...item,qty:"4"}),/이전 수량 2 × 단가 500원/);
+  assert.match(quantityUnitReminder(item.qtyBasis,"상자",item.qty),/개 → 상자/);
+  for(const key of ["manual_stock_id","manualStock","privateBasis","private_basis","item_note","itemNote","balju_order"])
+    assert.equal(Object.hasOwn(item,key),false);
+  console.log("PASS copied statement lines retain quantity, price and tax checks without posting metadata");
 }
 {
   const start=retainedPriceBasis(null,"sale:S1:A","1250");
