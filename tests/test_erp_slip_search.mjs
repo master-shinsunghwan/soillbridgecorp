@@ -2739,7 +2739,7 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
   console.log("PASS closed manual trade suggests today only for the same party and side when today is open");
   console.log("PASS cancellation dates honor the original date and active settlement side independently of cash");
 }
-import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnImpactHTML,returnScheduleText,returnReversalSchedule,originalSchedule,settlementInputPreview} from "../static/erp/ledger.js";
+import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookBalance,settlementPartyBalance,validateSlipAmounts,voucherConflict,closedTradePeriod,dueTotal,dueDraftIssue,slipShortcut,movementTradeDefaults,recentPriceCount,movementDateChoice,bookLookupKey,compareEntryTotal,returnAllocations,returnLineTax,returnTaxIssue,recoveryIndex,returnImpact,returnImpactHTML,returnScheduleText,returnReversalSchedule,originalSchedule,settlementInputPreview} from "../static/erp/ledger.js";
 {
   const row={id:"s",kind:"sale",state:"posted",remaining:3300,draft:500n,free:2800n};
   const plan={entry_id:"s",amount:2200,pending:500,remaining:3300,planned_on:"2026-12-26"};
@@ -2982,6 +2982,12 @@ import {appendItemShortcut,tradeWeekday,journalEntryDay,ledgerEntryDay,slipBookB
   assert.equal(slipBookBalance({...latest,activity:null},null,"sale",false),"");
   assert.equal(slipBookBalance({...latest,entries:[]},null,"sale",false),"");
   console.log("PASS return balance refresh uses the new payment activity and matching snapshot");
+  assert.equal(settlementPartyBalance(finance,"sale",entries),"거래처 전체 · 미수 12,000원 · 미지급 500원 · 확정 기준");
+  assert.equal(settlementPartyBalance(latest,"sale"),"거래처 전체 · 미수 8,820원 · 미지급 0원 · 확정 기준");
+  assert.equal(settlementPartyBalance(null,"sale"),"");
+  assert.equal(settlementPartyBalance({...latest,entries:[]},"sale"),"");
+  assert.equal(settlementPartyBalance({...latest,activity:null},"sale"),"");
+  console.log("PASS settlement party balance follows unrelated postings and clears on unavailable snapshots");
   finance.activity[1].ar_balance=null;
   assert.equal(slipBookBalance(finance,entries,"sale",false),"");
   console.log("PASS draft balance hint follows selected book and latest posted balances without netting or rounding");
