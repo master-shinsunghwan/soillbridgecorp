@@ -253,6 +253,7 @@ function go(key, query, movementScope="allMoves",productSearch="both",selectedSt
   active = key;
   if (!tabs.has(key)) tabs.set(key,{query:"",warehouse:"",id:null,scroll:0});
   if (query !== undefined) Object.assign(view(),{query,warehouse:"",id:null,scroll:0,signal:"",filters:{},from:"",to:"",period:"2",exactStock:null,moveParty:""});
+  if(key==="products"&&query!==undefined)view().registrationOrigin=null;
   if(key==="products"&&query!==undefined)Object.assign(view(),{id:selectedStock,searchBy:productSearch,aliasScope:"",category:"",brandFilter:"",itemType:"",hasStock:false,limit:0,reportFilter:"",showItemDetail:false,itemFirst:"1",itemSecond:"purchase"});
   if(key==="parties"&&query!==undefined)Object.assign(view(),{partySide:"",partySort:"name"});
   if(key==="orders"&&query!==undefined)Object.assign(view(),{shipping:"",orderSort:"",reviewSelection:null});
@@ -574,6 +575,11 @@ function prepareMovementFields(v){
   $("reload").before(select,numbers);
   return {fieldSelect:select,measureSelect:numbers,measure};
 }
+function focusProductRow(retained=true){
+  const target=retained?$("list").querySelector(mobile.matches?".cards .active":"tr.selected"):$("search");
+  target?.focus({preventScroll:true});
+  target?.scrollIntoView({block:"nearest",inline:"nearest"});
+}
 function drawFilteredList(){
   draw();
   if(stockView()||(active==="holds"&&view().exactStock)){
@@ -853,6 +859,15 @@ function draw(){
       }
       productPrint(db,records,v,null,capacities);
     };
+    if(v.registrationOrigin){
+      $("productPrint").insertAdjacentHTML("beforebegin",button("이전 조회로",'id="productRegistrationBack"'));
+      $("productRegistrationBack").onclick=()=>{
+        tabs.set("products",v.registrationOrigin);
+        $("search").value=view().query;
+        drawFilteredList();
+        focusProductRow(!!selected);
+      };
+    }
     if(can("item_profile")&&db.finance.gradeSettings){
       $("productPrint").insertAdjacentHTML("beforebegin",button("매출등급가 설정",'id="openGradeSettings"'));
       $("openGradeSettings").onclick=()=>gradeSettingsDialog(db,api,refresh);
@@ -2345,24 +2360,27 @@ $("entry").onsubmit=async e=>{
     const result=await api(data);
     if(data.op!=="item_profile")$("dialog").close();
     const next={party:"parties",sku:"products",hold:"holds",reserve:"orders",return:"stock"}[data.op];
-    if(next && !inFinance()) go(next,data.code||data.line||"");
+    let registration=null;
+    if(next==="products"&&!inFinance()){
+      const prior=tabs.get("products");
+      const origin=prior?{...prior,registrationOrigin:null,filters:{...prior.filters}}:null;
+      go("products",data.code.trim().toUpperCase(),"allMoves","exact");
+      registration=view();
+      Object.assign(registration,{warehouse:data.warehouse.trim(),id:result.stock||null,registrationOrigin:origin});
+    }else if(next && !inFinance()) go(next,data.code||data.line||"");
     if(data.op==="hold") view().id=null;
     if(data.op==="return") view().id=data.stock;
-    if(data.skuMode){
-      if(result.stock)view().id=result.stock;
-      view().warehouse=data.warehouse;
-    }
     const action=data.skuMode==="copy"?"품목 복사":data.skuMode==="warehouse"?"창고 추가":data.op==="transfer"?"창고 이동":operations[data.op];
     const refreshed=await refresh(result.duplicate?"이미 처리한 요청입니다.":action+" 완료");
+    if(refreshed&&registration&&view()===registration&&!document.querySelector("dialog[open]")&&
+       selected?.code===data.code.trim().toUpperCase()&&selected.warehouse===data.warehouse.trim())focusProductRow();
     if(data.op==="item_profile"){
       $("dialog").close();
       if(refreshed&&profileRow&&active==="products"&&!document.querySelector("dialog[open]")){
         // A shared alias or category edit can remove every warehouse of this SKU from the results.
         const retained=selected?.id===profileRow.id;
         if(!retained)$("notice").textContent+=" · 현재 조회 목록에서 제외됨 · "+profileRow.code+" / "+profileRow.warehouse;
-        const target=retained?$("list").querySelector(mobile.matches?".cards .active":"tr.selected"):$("search");
-        target?.focus({preventScroll:true});
-        target?.scrollIntoView({block:"nearest",inline:"nearest"});
+        focusProductRow(retained);
       }
     }
   }catch(err){
