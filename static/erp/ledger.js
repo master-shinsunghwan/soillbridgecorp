@@ -9897,7 +9897,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if((favorite||payload?.quickEntry)&&typed&&id&&field.isConnected&&field.value===id&&dialog.open&&
             kind?.options.length>1&&!kind.disabled&&!document.querySelector("dialog[open]:not(#moneyDialog)"))
           kind.focus();
-      },db,field,null,{favoritesOnly,initialQuery});
+      },db,field,null,{favoritesOnly,initialQuery,reviewCurrent:typed&&protectEntry&&!payload?.quickEntry});
     };
     button.onclick=()=>lookup();
     // Touch equivalent of Ctrl+Z, restricted to the current book side.

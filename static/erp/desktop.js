@@ -3607,7 +3607,7 @@ export function itemPickerStep(e,index,count,fromGrid=false){
   return journalRowStep(e,index,count);
 }
 
-export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,batchLimit=0,batchReference,stockSide,historyPartyId,adjustPrice,privateNotice}={}){
+export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null,traded=null,{initialQuery="",fromPrivate=false,showChoices=false,favoritesOnly=false,reviewCurrent=false,batchLimit=0,batchReference,stockSide,historyPartyId,adjustPrice,privateNotice}={}){
   const item=type==="sku",cash=type==="cash",combined=type==="books";
   const search=item&&field?.closest("#slipSearch[open]");
   // A file preview stays open under its draft. Allow only its party field to
@@ -3992,7 +3992,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   // Keep typing available while showing the current ledger in a long list.
   function currentBook(){
-    if(item||field||!scope||input.value.trim())return null;
+    if(item||(field&&!reviewCurrent)||!scope||input.value.trim())return null;
     return list.querySelector('[data-id][aria-pressed="true"]');
   }
   function revealBook(){
@@ -4185,7 +4185,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   }
   bindSearchInput(input,show);
   if(!item||singleItem){
-    if(!item)input.title="Enter · 한 건이면 선택, 여러 건이면 목록으로 이동 · 목록에서 Home / End";
+    if(!item)input.title="Enter · 한 건이면 선택, 여러 건이면 목록으로 이동 · 목록에서 Home / End"+
+      (reviewCurrent&&scope?" · 검색어가 없으면 현재 선택한 장부로 이동":"");
     input.title+=" · F12 검색어로 복귀";
     input.setAttribute("aria-keyshortcuts","F12");
     modal.addEventListener("keydown",function returnToPickerSearch(e){
