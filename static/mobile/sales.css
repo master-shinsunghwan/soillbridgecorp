@@ -38,14 +38,14 @@
 #sales-status{margin:0;padding:8px 16px;color:#1a509b;background:#f0f6ff;font-size:13px}
 #sales-body h3{font-size:16px;margin:14px 0 8px}
 #sales-body .wide{margin:10px 0}
-.product-line,.library-line,.stock-entry,.link-line,.share-head,.offer-line,.stock-fields{display:flex;align-items:center;gap:12px;width:100%;text-align:left;justify-content:space-between}
+.product-line,.library-line,.link-line,.share-head,.offer-line{display:flex;align-items:center;gap:12px;width:100%;text-align:left;justify-content:space-between}
 .product-line{padding:11px 0;min-width:0}
-.product-line+.product-line,.library-line+.library-line,.stock-record+.stock-record,.link-line+.link-line{border-top:1px solid var(--line)}
+.product-line+.product-line,.library-line+.library-line,.link-line+.link-line{border-top:1px solid var(--line)}
 .product-line img,.no-picture,.offer-line img{width:54px;height:54px;background:white;object-fit:contain;border:1px solid var(--line);border-radius:10px;flex:none}
 .no-picture{display:grid;place-items:center;color:var(--muted);font-size:12px;text-align:center}
 .line-text{flex:1;min-width:0;overflow-wrap:anywhere}
 .line-text strong{font-size:15px;letter-spacing:-.3px;line-height:1.4;display:block}
-.product-line b,.stock-entry b,.offer-line b{font-size:15px;color:var(--blue);flex:none}
+.product-line b,.offer-line b{font-size:15px;color:var(--blue);flex:none}
 .unstar{color:#b67210;font-size:22px;width:44px}
 .stop{color:#ae352a;flex:none;font-size:14px}
 .link-line{padding:12px 0}
@@ -58,14 +58,6 @@
 .compare-rail .compare-photo{display:flex;flex-direction:column;color:var(--ink);text-align:left;font-size:14px;align-items:flex-start}
 .compare-rail img{width:100%;height:87px;object-fit:contain}
 .quote-cell b{font-size:17px;color:var(--blue)}
-#stock-form{margin:7px 0 16px;background:#f1f6fd;border-radius:13px;padding:14px}
-#stock-form input{margin:0}
-#stock-form .stock-fields{margin:10px 0 8px;gap:8px}
-#stock-form button{flex:0 0 73px}
-#stock-form small{margin-top:10px}
-.stock-entry{padding:13px 0}
-.stock-record p{margin:0 0 12px;font-size:14px;white-space:pre-line}
-.stock-list>small{padding-bottom:8px}
 .share-head button,.file-card button,#sales-body a{font-size:14px;color:#1c55a3}
 #share-copy{display:block;width:100%;padding:12px;border:1px solid #b4c7e0;background:#f9fbff;border-radius:10px;font:inherit;font-size:16px;line-height:1.5;color:var(--ink);resize:vertical}
 #share-copy+small{margin:8px 0}

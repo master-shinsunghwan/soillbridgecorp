@@ -301,6 +301,89 @@ class MobileTests(unittest.TestCase):
             self.assertEqual((status,headers.get_content_type()),(200,"image/png"))
             self.assertEqual(image[16:24],size.to_bytes(4,"big")*2)
 
+    def test_stock_latest_per_code_not_limited_to_recent_feed(self):
+        path = "/api/mobile/stock"
+        query = path + "?latest=1&code=T-1&code=T-1&code=OTHER&code=UNSEEN"
+        self.assertEqual(self.request(query, cookie="")[0], 401)
+        for suffix in ("", "&code=", "&code=" + "a"*41, "".join("&code="+str(i) for i in range(26))):
+            self.assertEqual(self.request(path + "?latest=1" + suffix)[0], 400)
+        self.assertEqual(json.loads(self.request(query)[1])["records"], [])
+        self.assertEqual(self.request(path, dict(code="T-1", qty=1), marker=False)[0], 403)
+        for n in (11, 0):
+            self.assertEqual(self.request(path, dict(code="T-1", qty=n, note="  검수  ", author="fake"))[0], 200)
+        with closing(self.app.connect_db()) as db, db:
+            db.executemany("""INSERT INTO mobile_stock_log(code,qty,note,author,user_id,checked)
+                              VALUES ('OTHER',?,'','이름',1,100)""", [(n,) for n in range(55)])
+        self.assertEqual(len(json.loads(self.request(path)[1])["records"]), 50)
+        rows = json.loads(self.request(query)[1])["records"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({r["code"]: r["qty"] for r in rows}, {"OTHER":54, "T-1":0})
+        row = next(r for r in rows if r["code"] == "T-1")
+        self.assertEqual((row["author"],row["note"]), ("영업팀","검수"))
+        self.assertNotIn("user_id", row)
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "Playwright is optional")
+    def test_stock_two_staff_auto_refresh_without_losing_draft(self):
+        from playwright.sync_api import sync_playwright, Error, expect
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch(executable_path=os.getenv("WORKHUB_TEST_BROWSER"))
+            except Error:
+                if os.getenv("WORKHUB_TEST_BROWSER"):
+                    raise
+                self.skipTest("Install Chromium or set WORKHUB_TEST_BROWSER")
+            pc = browser.new_page(user_agent=DESKTOP, viewport={"width":1340,"height":860})
+            phone = browser.new_page(user_agent=PHONE, viewport={"width":360,"height":780},
+                                     is_mobile=True, has_touch=True)
+            errors = []
+            for page, token, url in ((pc,self.token,"/product-search"),
+                                     (phone,self.app.create_login_session("limited"),"/")):
+                page.set_default_timeout(6500)
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.context.add_cookies([dict(name=self.app.SESSION_COOKIE_NAME,value=token,url=self.base)])
+                page.goto(self.base + url)
+            pc.locator(".listitem").filter(has_text="코지 프라이팬").first.click()
+            expect(pc.locator("#stock-summary")).to_contain_text("아직")
+            pc.click(".st-summary button")
+            expect(pc.locator(".st-empty")).to_be_visible()
+            pc.fill("#stock-qty", "17")
+            pc.fill("#stock-note", "추가 입고")
+            phone.locator("[data-tool=stock]").first.click()
+            phone.fill("#stock-find", "CZ24")
+            phone.locator(".st-matches button").filter(has_text="T-1").first.click()
+            phone.fill("#stock-qty", "0")
+            phone.fill("#stock-note", "<b>재확인</b>")
+            phone.click(".st-save")
+            expect(phone.locator(".st-message")).to_contain_text("공유했습니다")
+            expect(pc.locator(".st-history")).to_contain_text("0개", timeout=16000)
+            expect(pc.locator(".st-memo")).to_have_text("<b>재확인</b>")
+            expect(pc.locator(".st-memo b")).to_have_count(0)
+            expect(pc.locator("#stock-qty")).to_have_value("17")
+            expect(pc.locator("#stock-note")).to_have_value("추가 입고")
+            expect(pc.locator(".st-message")).to_contain_text("새 확인 기록")
+            pc.click(".st-save")
+            expect(pc.locator(".st-message")).to_contain_text("공유했습니다")
+            pc.click(".st-close")
+            expect(pc.locator("#stock-summary")).to_contain_text("17개")
+            expect(pc.locator("#stock-summary")).to_contain_text("영업팀")
+            expect(pc.locator("[data-stock-index]").filter(has_text="17개")).to_have_count(1)
+            expect(phone.locator(".st-history .st-row").first).to_contain_text("추가 입고",timeout=16000)
+            expect(phone.locator(".st-history .st-row")).to_have_count(2)
+            for page in (phone,pc):
+                self.assertTrue(page.locator("#stock-dialog .st-content").evaluate(
+                    "e => e.scrollWidth <= e.clientWidth + 1"))
+            phone.click(".st-close")
+            expect(phone.locator("#checks")).to_contain_text("17개",timeout=15000)
+            phone.fill("#home-query","CZ24")
+            phone.press("#home-query","Enter")
+            frame = phone.frame_locator("#products")
+            frame.locator(".listitem").first.click()
+            expect(frame.locator("#stock-summary")).to_contain_text("17개")
+            frame.locator("#stock-item").click()
+            expect(phone.locator(".st-selected h3")).to_contain_text("코지")
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_sales_library_and_stock(self):
         other=self.app.SESSION_COOKIE_NAME+"="+self.app.create_login_session("limited")
         lib="/api/mobile/library"

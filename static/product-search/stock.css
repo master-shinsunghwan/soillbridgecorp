@@ -1,0 +1,52 @@
+/* Shared staff inventory snapshots in product search and the mobile shell. */
+#stock-dialog,#stock-dialog *{box-sizing:border-box}
+#stock-dialog{width:min(584px,calc(100vw - 24px));max-width:100%;max-height:92vh;max-height:92dvh;margin:auto;padding:0;overflow:hidden;border:none;border-radius:16px;background:#fff;color:#173150;font:15px/1.5 "Pretendard","Malgun Gothic",sans-serif;box-shadow:0 14px 56px #10274538}
+#stock-dialog[open]{display:flex;flex-direction:column}
+#stock-dialog::backdrop{background:#10274566}
+#stock-dialog [hidden],.C .listname [data-stock-index][hidden]{display:none!important}
+#stock-dialog header,#stock-dialog .st-line,#stock-dialog .st-reading,#stock-dialog .st-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#stock-dialog header{position:static;flex:none;padding:13px 20px;border-bottom:1px solid #dfe6ee;background:white}
+#stock-dialog h2,#stock-dialog h3{margin:0;font-size:20px;line-height:1.4;letter-spacing:-.025em;color:#142f4e;overflow-wrap:anywhere}
+#stock-dialog h3{font-size:18px;margin-top:4px}
+#stock-dialog .st-content{padding:10px 20px 20px;overflow:auto;overscroll-behavior:contain;min-height:0}
+#stock-dialog button,.st-summary button,#stock-open{width:auto;margin:0;border:1px solid #c9d8ea;border-radius:8px;color:#2056aa;background:white;cursor:pointer;font:inherit;font-size:14px;font-weight:650;padding:8px 12px;line-height:1.4}
+#stock-dialog button:hover,.st-summary button:hover,#stock-open:hover{background:#edf5ff}
+#stock-dialog :focus-visible{outline:2px solid #2674d2;outline-offset:1px}
+#stock-dialog button:disabled{cursor:wait;opacity:.6}
+#stock-dialog .st-back,#stock-dialog .st-sync{border:0;padding:8px 0;background:transparent}
+#stock-dialog .st-meta,#stock-dialog small,#stock-dialog .st-state,#stock-dialog p{display:block;font-size:13px;font-weight:400;color:#53667d;line-height:1.5;overflow-wrap:anywhere}
+#stock-dialog .st-picker{padding:8px 0}
+#stock-dialog label{display:block;color:#173151;font-size:14px;font-weight:650}
+#stock-dialog label small{display:inline}
+#stock-dialog input{display:block;width:100%;min-width:0;height:44px;margin:6px 0 0;border:1px solid #b5c7de;border-radius:8px;padding:8px 10px;background:#fff;color:#172f51;font:inherit;font-weight:400;font-size:16px}
+#stock-dialog .st-fields{display:grid;gap:12px;grid-template-columns:minmax(106px,1fr) minmax(0,2fr)}
+#stock-dialog form{margin:14px 0 6px;padding:16px;background:#f1f6fc;border-radius:12px}
+#stock-dialog form p{margin:10px 0 14px}
+#stock-dialog .st-actions button{flex:1;min-height:44px;word-break:keep-all}
+#stock-dialog .st-save{background:#2056aa;border-color:#2056aa;color:#fff}
+#stock-dialog .st-save:hover{background:#143e80}
+#stock-dialog .st-message:not(:empty){font-size:14px;margin:10px 0;color:#155f66}
+#stock-dialog .st-line{margin-top:10px;font-size:16px}
+#stock-dialog .st-state{padding-bottom:10px}
+#stock-dialog .st-row{display:flex;flex-direction:column;align-items:stretch;width:100%;border:0;border-top:1px solid #dde6ef;border-radius:0;text-align:left;padding:12px 2px;gap:5px;font-size:15px;font-weight:400;color:#173150;overflow-wrap:anywhere}
+#stock-dialog .st-matches:not(:empty){margin-top:12px}
+#stock-dialog .st-reading{flex-wrap:wrap;gap:2px 10px}
+#stock-dialog .st-reading b{color:#086b62;font-size:17px}
+#stock-dialog .st-new{display:inline-block;vertical-align:2px;margin-right:8px;padding:2px 6px;font-size:12px;border-radius:5px;color:#2056aa;background:#eaf3ff}
+#stock-dialog .st-memo,#stock-summary span{white-space:pre-line;overflow-wrap:anywhere}
+#stock-dialog .st-empty{padding:18px 6px;border-radius:8px;background:#f5f8fc;text-align:center}
+.C .listname small[data-stock-index]{color:#086b62;font-weight:650}
+.st-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin:10px 0;background:#f2f7fd;border:1px solid #d5e3f4;border-radius:9px}
+.st-summary button{flex:none}
+#stock-summary{color:#4d637d;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#stock-summary strong{color:#086b62;font-size:16px}
+#stock-summary small{font-size:13px;display:block}
+#stock-summary span{display:block;color:#182f4d;margin-top:3px}
+#stock-dialog .st-error,#stock-dialog .st-reading .st-zero,#stock-summary .st-zero,.C .listname small.st-zero[data-stock-index]{color:#ad3930}
+@media(max-width:520px){
+  #stock-dialog header{padding:9px 14px}
+  #stock-dialog .st-content{padding:6px 14px 14px}
+  #stock-dialog form{padding:12px}
+  #stock-dialog .st-fields{grid-template-columns:minmax(0,1fr);gap:8px}
+  #stock-dialog .st-actions button{padding:8px 4px;font-size:13px}
+}

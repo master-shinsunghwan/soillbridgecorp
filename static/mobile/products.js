@@ -92,7 +92,7 @@ onCatalogReady(()=>{
 
   const extra=document.createElement('div');
   extra.id='mobile-detail-actions';
-  extra.innerHTML='<button id="mark">☆ 즐겨찾기</button><button id="compare-item">비교 담기</button><button id="stock-item">재고 이력</button>'+
+  extra.innerHTML='<button id="mark">☆ 즐겨찾기</button><button id="compare-item">비교 담기</button><button id="stock-item">재고 공유</button>'+
     '<button id="share-item">카톡 공유</button><button id="save-image">사진 저장</button><button id="show-item">거래처 보기</button>'+
     '<button id="check-stock">재고 문의</button><button id="check-price">단가 문의</button><button id="compare-open">비교 보기</button>';
   $('detail-content').before(extra);
@@ -165,7 +165,7 @@ onCatalogReady(()=>{
       '/api/product-search/original-image?kind=cover&index=0&code='+encodeURIComponent(p.code);
   }
   host.ready({
-    count,items,quote,favorite,toggleCompare,ask,
+    count,items,quote,favorite,toggleCompare,ask,findStock,refreshStock,
     results:()=>visibleResults.slice(0,16),
     compared:()=>[...compare],basket:()=>[...proposalSelection.values()],
     add(i){if(!proposalSelection.has(products[i].code))toggleResultSelection(i,true)},
@@ -198,6 +198,7 @@ onCatalogReady(()=>{
         items:list.map(i=>({index:i,name:displayName(products[i]),photo:cover(products[i])}))};
     },
     open(view,options){
+      refreshStock();
       if(view==='draft'){
         document.querySelectorAll('dialog[open]:not(#mobile-draft)').forEach(d=>d.close());
         if(options.draft) restoreMobileDraft(options.draft);

@@ -3,6 +3,8 @@ html,body.C{background:#fff;min-width:0;-webkit-text-size-adjust:100%}
 body.C #main{padding:8px 14px 18px;min-height:0}
 body.C .builder-heading h1{font-size:18px;letter-spacing:-.6px}
 .C .builder-heading{gap:4px}
+/* The mobile home and fixed product toolbar already provide these shortcuts. */
+#stock-open,.st-summary button{display:none}
 .C input:not([type=checkbox],[type=radio]),.C select{font-size:16px}
 .C .search-tools,.C .keyword,.C .builder,.C .catalog,.C .listname{min-width:0}
 .C .search-tools :is(select,button),.C .keyword,#product-detail .detail-actions button,.C #open-draft{min-height:43px}

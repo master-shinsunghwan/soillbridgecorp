@@ -228,7 +228,10 @@ def mobile_api(h, app, user, post=False):
             if path.path.endswith("/library"):
                 reply = sales.library(app, db, user["id"], data if post else None)
             else:
-                reply = sales.stock(app, db, user, data if post else None, path.query)
+                try:
+                    reply = sales.stock(app, db, user, data if post else None, path.query)
+                except ValueError as error:
+                    return h.send_json({"error": str(error)}, 400)
         return h.send_json(reply)
     if h.path == "/api/mobile/offers":
         return sales.offers(h, app, user, data if post else None, build_showcase)

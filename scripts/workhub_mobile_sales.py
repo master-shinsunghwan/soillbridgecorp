@@ -69,7 +69,20 @@ def library(app, db, uid, data):
 
 
 def stock(app, db, user, data, query):
-    code = parse_qs(query).get("code", [""])[0]
+    params = parse_qs(query, keep_blank_values=True)
+    fields = "id,code,qty,note,author,checked"
+    if data is None and "latest" in params:
+        # One indexed lookup per visible product, independent of the 50-row activity feed.
+        codes = list(dict.fromkeys(params.get("code", [])))
+        if not 1 <= len(codes) <= 25 or any(not 1 <= len(c) <= 40 for c in codes):
+            raise ValueError("상품 코드를 확인해 주세요.")
+        values = ",".join("(?)" for _ in codes)
+        rows = db.execute(f"""WITH wanted(sku) AS (VALUES {values})
+            SELECT {fields} FROM wanted JOIN mobile_stock_log AS s
+            ON s.id=(SELECT id FROM mobile_stock_log WHERE code=wanted.sku
+                     ORDER BY id DESC LIMIT 1)""", codes)
+        return {"records": [dict(row) for row in rows]}
+    code = params.get("code", [""])[0]
     if data is not None:
         code, qty, note = data.get("code"), data.get("qty"), data.get("note","")
         if not known(app, [code]) or type(qty) is not int or not 0 <= qty <= 99999999:
@@ -78,7 +91,7 @@ def stock(app, db, user, data, query):
             raise ValueError("메모는 300자 이내로 적어 주세요.")
         db.execute("INSERT INTO mobile_stock_log(code,qty,note,author,user_id,checked) VALUES (?,?,?,?,?,?)",
                    (code, qty, note.strip(), user.get("display_name") or user["username"], user["id"], int(time.time())))
-    sql = "SELECT code,qty,note,author,checked FROM mobile_stock_log"
+    sql = f"SELECT {fields} FROM mobile_stock_log"
     rows = db.execute(sql + (" WHERE code=?" if code else "") + " ORDER BY id DESC LIMIT 50", (code,) if code else ())
     return {"records":[dict(row) for row in rows]}
 

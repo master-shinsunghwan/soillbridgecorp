@@ -421,6 +421,7 @@ function topbar(){
   const options=categoryOptions(supplierNames(),supplier);
   return '<header class="builder-heading"><h1>상품 검색 및 영업지원</h1>'+
     '<button type="button" class="ec-trigger" data-open-catalog="all" aria-haspopup="dialog">전자카탈로그</button>'+
+    '<button type="button" id="stock-open" aria-haspopup="dialog">재고 공유</button>'+
     '<a id="mail-request" href="/?view=proposalRequest" target="_blank" rel="noopener"><i class="ico envelope"></i>요청 메일 불러오기</a></header>'+
     '<div class="builder"><section class="catalog" aria-label="상품 검색">'+
     '<div class="search-tools"><form class="keyword" id="keyword-search" role="search">'+
@@ -539,6 +540,7 @@ function chooseResult(i){
     else detail.showModal();
   }
   $('detail-content').scrollTop=0;
+  refreshStock();
 }
 
 function updateDetailSelection(){
@@ -575,6 +577,8 @@ function listDetail(i){
   return '<div class="detail"><div class="product-gallery">'+gallery(i)+'</div><div class="detail-body">'+
     '<div class="product-controls"><div class="product-meta">'+esc(p.brand)+' '+tagged(p)+'</div>'+editButton(i)+'</div><h2>'+stateBadge(p,'name-state')+esc(displayName(p))+'</h2><p class="detailsub">'+esc([p.purchaseSupplier,p.model,p.code,statusLine(p)].filter(Boolean).join(' · '))+'</p>'+
     categoryLine(i)+'<div class="price-summary">'+purchaseFacts(p)+displayedSupplyPrice(p)+'</div>'+
+    '<section class="st-summary" aria-label="최근 확인 재고"><div id="stock-summary">재고 확인 중…</div>'+
+    '<button type="button" aria-haspopup="dialog" onclick="openStock('+i+')">재고 기록 · 이력</button></section>'+
     '<section class="freight-info"><h3>배송비 · 카톤 입수량</h3>'+shippingFacts(p)+'</section>'+
     negotiation.channelTable(p,i)+'</div></div>';
 }
@@ -919,7 +923,7 @@ function splitResults(list,pageCount){
   const buttons=list.map(([p,i])=>{
     const title=esc(displayName(p));
     return '<div class="result-product"><button type="button" class="listitem" aria-haspopup="dialog" title="상품 상세 보기" onclick="chooseResult('+i+')">'+photo(p,i)+
-      '<span class="listname"><b>'+stateBadge(p,'name-state')+title+'</b><small>'+esc(supplierLabel(p))+'</small></span></button>'+
+      '<span class="listname"><b>'+stateBadge(p,'name-state')+title+'</b><small>'+esc(supplierLabel(p))+'</small><small hidden data-stock-index="'+i+'"></small></span></button>'+
       '<button type="button" class="singleprice" data-preview="'+i+'" title="'+title+' 단가 미리보기" aria-controls="price-preview" onclick="previewResult('+i+')">'+
       '<small>A · 배송비 제외 <span aria-hidden="true">›</span></small><b>'+resultAmount(p)+'</b></button>'+
       '<label class="result-selection" title="제안 상품 선택 또는 해제"><input type="checkbox" data-select-result="'+i+'" aria-label="'+title+' 제안 상품 선택" onchange="toggleResultSelection('+i+',this.checked)"><i class="ico"></i></label></div>';
@@ -947,6 +951,7 @@ function renderResults(refreshDraft=false,keepPreview=false){
   $('results').innerHTML=page.length?splitResults(page,pageCount):
     '<p class="empty">검색 결과가 없습니다. 검색어나 적용한 조건을 변경해 보세요.</p>';
   if($('product-detail').open)$('detail-content').innerHTML=listDetail(chosen);
+  refreshStock();
   // Typing a search or changing pages should not reload the draft's images or disturb its scroll position.
   if(refreshDraft)renderDraft();
   else updateSelectionControls();
@@ -954,6 +959,7 @@ function renderResults(refreshDraft=false,keepPreview=false){
 
 function search(){
   $('main').innerHTML=topbar();
+  $('stock-open').onclick=()=>openStock();
   bindSearchFilters();
   bindDraft();
   if(window!==window.parent)$('mail-request').onclick=event=>{
@@ -987,5 +993,75 @@ async function loadCatalog(){
     retry.onclick=loadCatalog;
     main.replaceChildren(message,retry);
   }
+}
+function findStock(text){
+  const indices=new Set(searchRows(text,products).map(([,i])=>i));
+  const term=normalizeSearch(text);
+  if(term)products.forEach((p,i)=>{if(normalizeSearch(supplierLabel(p)).includes(term))indices.add(i)});
+  return [...indices];
+}
+let stockPanel,stockTimer;
+function openStock(i){
+  if(window.parent!==window&&parent.salesMobile)return parent.salesMobile.openTool('stock',i===undefined?[]:[i]);
+  if(!stockPanel){
+    const byCode=new Map(products.map((p,n)=>[p.code,n]));
+    stockPanel=sharedStock.panel({
+      get:n=>({...products[n],supplier:supplierLabel(products[n])}),find:findStock,
+      lookup:code=>byCode.get(code),saved:()=>refreshStock(true),
+      ask:n=>{
+        inquiry.open([n]);
+        const boxes=document.querySelectorAll('#ask-dialog .ask-options input');
+        for(const box of boxes)box.checked=box.value==='재고';
+        boxes[0].dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    });
+  }
+  stockPanel.open(i);
+}
+function stockQuery(){
+  if(!products.length||window.frameElement?.getClientRects().length===0)return null;
+  const codes=new Set(visibleResults.map(i=>products[i].code));
+  if($('product-detail').open)codes.add(products[chosen].code);
+  if(!codes.size)return null;
+  const params=new URLSearchParams({latest:'1'});
+  for(const code of codes)params.append('code',code);
+  return '?'+params;
+}
+function paintStock(rows,failed=false){
+  const latest=new Map(rows.map(r=>[r.code,r]));
+  for(const el of document.querySelectorAll('[data-stock-index]')){
+    const r=latest.get(products[el.dataset.stockIndex].code);
+    el.hidden=!r;
+    if(!r)continue;
+    el.className=r.qty?'':'st-zero';
+    el.textContent='확인 재고 '+sharedStock.amount(r)+sharedStock.age(r);
+    el.title=sharedStock.stamp(r);
+  }
+  const el=$('stock-summary');
+  if(!el||!$('product-detail').open)return;
+  const row=latest.get(products[chosen].code);
+  if(!row){
+    el.textContent=failed?'재고 갱신 실패 · 이력에서 다시 확인하세요.':'아직 확인한 재고가 없습니다.';
+    return;
+  }
+  const text='확인 재고 '+sharedStock.amount(row),when=sharedStock.stamp(row);
+  if(el.dataset.record===String(row.id)&&el.dataset.when===when&&el.firstElementChild)return;
+  const count=document.createElement('strong'),info=document.createElement('small');
+  count.textContent=text;
+  if(!row.qty)count.className='st-zero';
+  info.textContent=when;
+  el.replaceChildren(count,info);
+  if(row.note){
+    const memo=document.createElement('span');
+    memo.textContent=row.note;
+    el.append(memo);
+  }
+  el.dataset.record=row.id;el.dataset.when=when;
+}
+const updateStock=sharedStock.watch(stockQuery,paintStock,()=>paintStock([],true));
+function refreshStock(immediate=false){
+  clearTimeout(stockTimer);
+  if(immediate)updateStock(true);
+  else stockTimer=setTimeout(()=>updateStock(true),180);
 }
 loadCatalog();

@@ -52,25 +52,31 @@ const mobileSales=(()=>{
     panel=el('sales-panel');body=el('sales-body');actions=el('sales-actions');status=el('sales-status');
     el('exit-panel').onclick=close;
     panel.oncancel=()=>version++;
+    stockPanel=sharedStock.panel({
+      get:catalog.product,find:catalog.findStock,lookup:catalog.index,
+      saved:()=>{refresh();catalog.refreshStock(true)},
+      ask:i=>{go('products',{index:i});catalog.ask([i],'재고')}
+    });
     refresh();
   }
-  async function refresh(){
-    try{
-      const {records}=await api('stock');
-      const seen=new Set(),list=el('checks');
-      list.replaceChildren();
-      for(const row of records){
-        const i=catalog.index(row.code);
-        if(i===undefined||seen.has(i))continue;
-        seen.add(i);
-        const b=card(i,when(row.checked)+' · '+row.author,()=>open('stock',[i]));
-        b.append(node('b',row.qty.toLocaleString()+'개'));
-        list.append(b);
-        if(seen.size===2)break;
-      }
-      el('activity').hidden=!seen.size;
-    }catch{el('activity').hidden=true}
-  }
+  let stockPanel;
+  const syncRecent=sharedStock.watch(()=>!catalog||el('mobile-home').hidden?null:'',records=>{
+    const seen=new Set(),list=el('checks');
+    if(list.dataset.latest===String(records[0]?.id||0))return;
+    list.dataset.latest=records[0]?.id||0;
+    list.replaceChildren();
+    for(const row of records){
+      const i=catalog.index(row.code);
+      if(i===undefined||seen.has(i))continue;
+      seen.add(i);
+      const b=card(i,sharedStock.stamp(row),()=>open('stock',[i]));
+      b.append(node('b',sharedStock.amount(row)));
+      list.append(b);
+      if(seen.size===2)break;
+    }
+    el('activity').hidden=!seen.size;
+  },()=>{el('activity').hidden=true;delete el('checks').dataset.latest});
+  function refresh(){syncRecent(true)}
   function library(stars){
     const data=catalog.cards(stars);
     const list=!stars&&data.title!=='최근 본 상품'?[]:data.items;
@@ -134,50 +140,6 @@ const mobileSales=(()=>{
         const choose=card(i,money(catalog.quote(i).amount)+' · 배송비 제외',()=>{catalog.toggleCompare(i);compare()});
         choose.append(node('b','＋ 담기'));body.append(choose);
       }
-    }
-  }
-  async function stock(i){
-    const selected=i!==undefined;
-    const v=show(selected?'재고 확인 이력':'전체 재고 확인 이력');
-    if(selected){
-      const p=catalog.product(i);
-      body.append(card(i,p.supplier+' · '+(p.model||p.code)));
-      const form=node('form'),qty=node('input'),note=node('input'),save=node('button','기록');
-      qty.type='number';qty.inputMode='numeric';qty.min='0';qty.max='99999999';qty.required=true;
-      qty.placeholder='확인 수량 (개)';qty.setAttribute('aria-label','확인 수량');
-      note.placeholder='색상, 입고 예정일 등 메모 (선택)';note.maxLength=300;note.setAttribute('aria-label','재고 메모');
-      save.className='primary';
-      form.id='stock-form';
-      form.append(node('strong','새 재고 확인'),box('stock-fields',qty,save),note,
-        node('small','현재 시각과 내 이름으로 직원들에게 공유됩니다. 상품 판매 상태는 유지됩니다.'));
-      form.onsubmit=async e=>{
-        e.preventDefault();
-        if(save.disabled)return;
-        save.disabled=true;
-        try{
-          await api('stock',{code:p.code,qty:qty.valueAsNumber,note:note.value});
-          refresh();
-          if(v===version){await stock(i);report('확인 수량을 기록했습니다.')}
-        }catch(err){if(v===version)report(err.message)}
-        finally{save.disabled=false}
-      };
-      body.append(form);
-      actions.append(button('매입처에 재고 문의',()=>{close();go('products',{index:i});catalog.ask([i],'재고')},'primary'));
-    }else actions.append(button('상품 검색 후 기록',()=>jump(),'primary'));
-    const history=box('stock-list','불러오는 중…');
-    body.append(history);
-    const {records}=await api('stock'+(selected?'?code='+encodeURIComponent(catalog.product(i).code):''));
-    if(v!==version)return;
-    history.replaceChildren(node('small','최근 확인 순 · 최대 50건 · 실시간 재고와 다를 수 있습니다.'));
-    if(!records.length)history.append(node('p','아직 기록된 재고가 없습니다.'));
-    for(const r of records){
-      const idx=catalog.index(r.code);
-      const summary=when(r.checked)+' · '+r.author;
-      const item=selected||idx===undefined?box('stock-entry',node('small',idx===undefined?r.code+' · '+summary:summary)):card(idx,summary,()=>open('stock',[idx]));
-      const count=node('b',r.qty.toLocaleString()+'개');
-      if(Date.now()/1000-r.checked>=7*86400)count.append(node('small','7일 경과'));
-      item.append(count);
-      history.append(box('stock-record',item,...(r.note?[node('p',r.note)]:[])));
     }
   }
   async function copy(text){
@@ -384,7 +346,10 @@ const mobileSales=(()=>{
     try{
       if(key==='stars'||key==='recent')library(key==='stars');
       else if(key==='compare')compare();
-      else if(key==='stock')await stock(ids?.[0]);
+      else if(key==='stock'){
+        if(panel.open)close();
+        stockPanel.open(ids?.[0]);
+      }
       else if(key==='links')await links();
       else if(key==='photos')photos(ids);
       else if(key==='share')await share(ids||catalog.basket(),ids===undefined);
