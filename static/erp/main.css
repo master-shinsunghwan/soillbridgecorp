@@ -327,6 +327,13 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
 .baljuScroll th{z-index:1}
 .baljuScroll button{min-width:0}
 .baljuWarning{padding:10px;color:var(--alert);background:var(--rose)}
+[data-archived-sales]{word-break:keep-all}
+[data-archive-review]{margin:8px 0;padding:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line)}
+[data-archive-review]>div{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 8px}
+[data-archive-review]>div:first-child{padding-bottom:4px;border-bottom:1px solid var(--line)}
+[data-archive-review]>div+div{padding-top:3px}
+[data-archive-review] b{margin-left:auto;text-align:right}
+[data-archive-review]>div:nth-child(4){border-top:1px solid var(--line);margin-top:3px}
 @media(max-width:760px){
  #baljuDialog section{padding:0 10px 10px}
  .baljuScroll thead{display:none}

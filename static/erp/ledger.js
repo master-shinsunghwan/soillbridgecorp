@@ -972,26 +972,47 @@ const field = (key,label,type="text",value="",max=64) =>
     'step="1" min="'+(key==="opening"?-999999999999:key==="tax"?0:1)+'" max="'+(key==="qty"?99999999:999999999999)+'"':""}></label>`;
 export function reversalArchiveReview(finance,group){
   const versions={},details=[];
+  let returnIds;
   if(!finance.revisions.length||!group.some(e=>e.kind==="sale"||e.kind==="sale_return"))return {versions,notice:""};
   const rows=journalStatementRows(finance,group.map(e=>({id:e.id,factor:1})));
   for(const row of rows){
     const saved=journalArchive(row);
     if(!saved)continue;
     versions[row.sale.id]=saved.sheet.revision;
+    const live=row.sheet.lines.slice(1);
+    const current=saved.gross+saved.difference;
     const returned=group.find(e=>e.kind==="sale_return"&&e.target_id===row.sale.id);
     const included=returned?(saved.sheet.lines.some(e=>e.id===returned.id)?" · 이번 반입 포함":" · 이번 반입 미포함"):"";
-    details.push(esc(row.sale.reference)+" · "+saved.sheet.revision+"차 · "+money(saved.gross)+"원"+included+
-      ` <button type="button" data-review-archive="${esc(row.sale.id)}" aria-haspopup="dialog"
-        aria-label="${esc(row.sale.reference)} 명세서 최근 보관본 보기">보관본 보기</button>`);
+    // Statement totals include tax. Cash settlements and remaining credit do not change them.
+    let projected=null;
+    if(returned&&group.length===1&&!returnReversalLimits(returned,finance.entries).blocked){
+      const target=live.find(e=>e.id===returned.id);
+      if(target){
+        projected=current+BigInt(target.gross);
+        returnIds=live.map(e=>e.id).sort();
+      }
+    }else if(!returned&&!live.length&&group.some(e=>e.id===row.sale.id)&&
+        !linkedTradeRows(row.sale,finance.entries).some(e=>!e.reversal_id)){
+      projected=0n;
+    }
+    const total=(label,value)=>`<div><span>${label}</span><b>${amountHTML(value,true)}</b></div>`;
+    details.push(`<section data-archive-review>
+      <div><strong>${esc(row.sale.reference)} · ${saved.sheet.revision}차</strong>${included}
+        <button type="button" data-review-archive="${esc(row.sale.id)}" aria-haspopup="dialog"
+          aria-label="${esc(row.sale.reference)} 명세서 최근 보관본 보기">보관본 보기</button></div>
+      ${total("보관 합계",saved.gross)}${total("현재 전표 합계",current)}
+      ${projected===null?"":total("취소 후 예상",projected)+total("예상 − 보관",projected-saved.gross)}
+    </section>`);
   }
-  const notice=details.length?`<p class="baljuWarning" data-archived-sales>
-    <strong>거래명세서 보관본은 취소 후에도 남습니다.</strong><br>${details.join("<br>")}<br>
-    재발행하기 전에 거래명세서 대장에서 보관 이력을 확인하세요.</p>`:"";
-  return {versions,notice};
+  const notice=details.length?`<div class="baljuWarning" data-archived-sales>
+    <strong>취소해도 거래명세서 보관본은 남습니다.</strong>${details.join("")}
+    재발행 전 거래명세서 대장에서 보관 이력을 확인하세요.</div>`:"";
+  return {versions,notice,returnIds};
 }
 function reversalFields(finance,group,decision){
-  const {notice,versions}=reversalArchiveReview(finance,group);
+  const {notice,versions,returnIds}=reversalArchiveReview(finance,group);
   if(notice)decision.statementVersions=versions;
+  if(returnIds)decision.statementReturns=returnIds;
   return notice+field("date","취소일","date",kstDate())+periodReviewFields+field("reason","취소 사유","text","",160);
 }
 const opts = (items,id) => items.map(([k,v]) =>

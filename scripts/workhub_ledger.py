@@ -1129,6 +1129,15 @@ def check_reversal_archive(db, entry, data):
     if type(seen) is not int or seen != (latest["revision"] if latest else 0):
         raise EntryChanged(entry["id"], "거래명세서 보관 이력이 바뀌었습니다. 취소하지 않았습니다. "
                            "다시 조회한 뒤 최근 보관본을 확인하세요.")
+    # Another return may have posted or been reversed without a new archive.
+    # Older clients did not display a projected total or send the reviewed IDs.
+    if entry["kind"] == "sale_return" and "statementReturns" in data:
+        active = db.execute("""SELECT id::text AS id FROM erp.ledger_entry
+            WHERE target_id=%s AND kind='sale_return' AND state='posted'
+              AND reversal_id IS NULL ORDER BY id""", (sale,)).fetchall()
+        if data["statementReturns"] != [row["id"] for row in active]:
+            raise EntryChanged(entry["id"], "확정 반입 내역이 바뀌어 취소하지 않았습니다. "
+                               "다시 조회한 뒤 거래명세서 금액을 확인하세요.")
 
 
 def save_plan(db, uid, data):

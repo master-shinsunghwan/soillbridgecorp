@@ -4524,6 +4524,24 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(erp.Invalid):
             self.write("archive_statement", entry=sale, version=1, lines=[sale], reason="중복")
 
+    def test_statement_return_review(self):
+        sale = self.entry("sale")
+        self.write("archive_statement", entry=sale, version=0, lines=[sale])
+        first = self.entry("sale_return", target=sale, qty=3, tax=3000)
+        second = self.entry("sale_return", target=sale, qty=1, tax=1000)
+        undo = dict(entry=first, date="2026-02-02", reason="수정", statementVersions={sale: 1})
+        for seen in (None, {}, [first], [first, first], [first, sale]):
+            with self.assertRaisesRegex(erp.EntryChanged, "확정 반입") as stale:
+                self.write("reverse", statementReturns=seen, **undo)
+            self.assertEqual(stale.exception.entry, first)
+        both = sorted([first, second])
+        self.write("reverse", **dict(undo, entry=second, statementReturns=both))
+        # A replacement of the same amount must also invalidate the projection.
+        replacement = self.entry("sale_return", target=sale, qty=1, tax=1000, date="2026-02-02")
+        with self.assertRaisesRegex(erp.EntryChanged, "확정 반입"):
+            self.write("reverse", statementReturns=both, **undo)
+        self.write("reverse", statementReturns=sorted([first, replacement]), **undo)
+
     def test_statement_history(self):
         sale = self.entry("sale", False)
         original = dict(entry=sale, lines=[sale], version=0)
