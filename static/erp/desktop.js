@@ -216,6 +216,12 @@ export function orderBookChoices(rows,order,names){
   });
 }
 
+export function cashOpeningHint(tradeDate,openingDate){
+  const iso=/^\d{4}-\d{2}-\d{2}$/;
+  return iso.test(tradeDate)&&iso.test(openingDate)&&tradeDate<openingDate?
+    "거래일이 장부 기초일 "+openingDate+"보다 이릅니다.":"";
+}
+
 // Activity is newest first. Keep the latest posted balance per code, even on reversal rows.
 export function lookupBalances(finance,type,parties=[]){
   const balances=new Map();
@@ -3690,6 +3696,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   const bookOrder=!item&&db?.finance?document.createElement("select"):null;
   const bookClasses=new Map(),classLabels={cash:"현금",deposit:"예금",unclassified:"미분류"};
   const bookNumbers=new Map();
+  const openingHints=new Map();
+  const tradeDate=cash&&reviewCurrent&&field?.name==="book"?field.form?.elements.date?.value:"";
   let classFilter;
   if(bookOrder&&(combined||cash)){
     // Payment lookups can exclude books by opening date or payment method.
@@ -3698,6 +3706,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       const id=combined?"cash:"+b.id:b.id;
       if(eligibleBookIds.has(id)&&b.profile?.book_no!=null)bookNumbers.set(id,b.profile.book_no);
       if(eligibleBookIds.has(id))bookClasses.set(id,reportBookClass(b));
+      if(tradeDate&&eligibleBookIds.has(id))openingHints.set(id,cashOpeningHint(tradeDate,b.opening_date));
     }
     if([...bookClasses.values()].some(key=>key!=="unclassified")){
       classFilter=document.createElement("select");
@@ -4029,7 +4038,10 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
       const balance=balances?.get(combined?id:(cash?"cash:":"ledger:")+id);
       const group=classFilter&&bookClasses.has(id)?" · 보고 구분 "+classLabels[bookClasses.get(id)]:"";
-      const content=balance?`<span>${text}<br><small data-lookup-balance>확정 기준 · ${esc(balance)}${group}</small></span>`:text+group;
+      const hint=openingHints.get(id);
+      const opening=hint?`<br><small data-opening-hint>${esc(hint)}</small>`:"";
+      const summary=balance?`<br><small data-lookup-balance>확정 기준 · ${esc(balance)}${group}</small>`:group;
+      const content=balance||hint?`<span>${text}${summary}${opening}</span>`:text+group;
       const outside=bulk&&editing&&!searchIds.has(id)?'<small data-outside-item>현재 검색 결과에 없음</small>':"";
       const button=`<button type="button" data-id="${esc(id)}" aria-pressed="${bulk?picks.has(id):id===scope}">${content}${outside}</button>`;
       const line=editing?picks.get(id):null;

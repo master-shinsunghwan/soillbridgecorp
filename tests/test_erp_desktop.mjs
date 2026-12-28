@@ -81,7 +81,14 @@ import {journalPlanLabel} from "../static/erp/desktop.js";
   console.log("PASS journal collection and payment schedule actions");
 }
 import assert from "node:assert/strict";
-import {lookupBalances,orderBookChoices} from "../static/erp/desktop.js";
+import {cashOpeningHint,lookupBalances,orderBookChoices} from "../static/erp/desktop.js";
+{
+  assert.equal(cashOpeningHint("2026-12-01","2026-12-02"),"거래일이 장부 기초일 2026-12-02보다 이릅니다.");
+  for(const day of ["2026-12-02","2026-12-03","",undefined,"2026-1-2"])
+    assert.equal(cashOpeningHint(day,"2026-12-02"),"");
+  assert.equal(cashOpeningHint("2026-12-01",null),"");
+  console.log("PASS cash book lookup only warns for an earlier transaction date");
+}
 {
   const rows=[["x","01 · 나"],["y","02 · 가"],["z","03 · 가"]];
   const names=new Map([["x","나"],["y","가"],["z","가"]]);
