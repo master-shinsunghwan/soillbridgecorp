@@ -5694,7 +5694,10 @@ function bindDescription(form,db,api,terms,reviewSide){
     find.title=memo.readOnly?"고정한 적요를 유지하고 조회 (F12)":"적요 찾기 (F12)";
   };
   function lookup(useValue){
-    if(!memo.isConnected||!form.closest("dialog[open]")||$("moneySubmit").disabled)return;
+    // A book or item picker can win the focus change before the deferred blur.
+    // Leave the query intact until the description dialog can actually open.
+    if(!memo.isConnected||!form.closest("dialog[open]")||$("moneySubmit").disabled||
+        document.querySelector("dialog[open]:not(#moneyDialog)"))return;
     const kind=form.elements.kind.value;
     const term=choice?.alternatives?choice.value.trim():
       descriptionSearchTerm(memo.value,useValue,memo.readOnly,choice||memo.dataset.autoMemo);
@@ -8711,6 +8714,13 @@ export function manualAppendInvalid(fields,autoReference){
   });
 }
 
+// Neither a transient search term nor an unfinished number can be restored
+// safely from a line snapshot after the active editor has changed.
+export function manualLineBlocker({memo,qty,price,tax}){
+  if(memo.value.startsWith("?"))return memo;
+  return [qty,price,tax].find(field=>field.validity.badInput);
+}
+
 export function manualBatchRoom(rows,current){
   const row=rows[current];
   const blank=!row.sku&&!row.memo&&!row.memoLocked&&!row.manualStock&&row.qty==="1"&&
@@ -9409,8 +9419,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     return priced;
   }
   function canLeaveManualLine(){
-    // Number inputs expose unfinished text as an empty value. Do not snapshot it.
-    const invalid=[f.qty,f.price,f.tax].find(field=>field.validity.badInput);
+    const invalid=manualLineBlocker(f);
     if(invalid)invalid.reportValidity();
     return !invalid;
   }
@@ -9620,8 +9629,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     edit(lines.length-1);
   };
   bulk.onclick=()=>{
-    if(save.disabled||f.costType.value||!f.party.value||f.sku.disabled||f.memo.value.startsWith("?"))return;
-    for(const field of [f.qty,f.price,f.tax])if(field.validity.badInput){field.reportValidity();return;}
+    if(save.disabled||f.costType.value||!f.party.value||f.sku.disabled||!canLeaveManualLine())return;
     if(!checkMultiReference())return;
     lines[current]=read();
     const room=manualBatchRoom(lines,current);
@@ -9705,7 +9713,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   preview.onclick=()=>{
     if(save.disabled||preview.hidden||lines.length<2||$("manualPreview")?.open)return;
     $("manualPreview")?.remove();
-    for(const field of [f.qty,f.price,f.tax])if(field.validity.badInput){field.reportValidity();return;}
+    if(!canLeaveManualLine())return;
     lines[current]=read();
     const items=reviewItems();
     const kitsByCode=new Map();
@@ -9751,7 +9759,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
     if(save.disabled||lines.length<2||$("manualSort")?.open)return;
     // A rapid reopen can precede the previous dialog's queued close event.
     $("manualSort")?.remove();
-    for(const field of [f.qty,f.price,f.tax])if(field.validity.badInput){field.reportValidity();return;}
+    if(!canLeaveManualLine())return;
     lines[current]=read();
     const items=reviewItems();
     // Keep the warning on the displayed item, outside the saved line and sort keys.
@@ -10078,7 +10086,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,pu
   function appendFromShortcut(){
     if(!f.sku.value||bulk.hidden)return false;
     if(bulk.disabled)$("moneyError").textContent=manualItemLimit;
-    else if(requireLine(read()))bulk.click();
+    else if(canLeaveManualLine()&&requireLine(read()))bulk.click();
     return true;
   }
   return {update,review,collect,edit,showChecks,appendFromShortcut,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};

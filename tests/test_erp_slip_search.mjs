@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails} from "../static/erp/desktop.js";
 import {dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
@@ -1209,6 +1209,20 @@ import {calculatorAmount,calculatorKey,categoryPrefix,itemDescription,manualAmou
   planBook.willValidate=false;
   assert.equal(manualAppendInvalid(fields,true),undefined);
   console.log("PASS adding a line defers a missing payment book without bypassing item validation");
+  const line={memo:{value:"?검토"},qty:missing(),price:missing(),tax:missing()};
+  assert.equal(manualLineBlocker(line),line.memo);
+  line.memo.value="?";
+  assert.equal(manualLineBlocker(line),line.memo);
+  for(const value of ["","반품?","정상"]){
+    line.memo.value=value;
+    assert.equal(manualLineBlocker(line),undefined);
+  }
+  for(const name of ["qty","price","tax"]){
+    line[name].validity.badInput=true;
+    assert.equal(manualLineBlocker(line),line[name]);
+    line[name].validity.badInput=false;
+  }
+  console.log("PASS a pending description search stays on its line, while incomplete numbers remain protected");
   assert.deepEqual(manualBatchRoom([blank],0),{existing:new Set(),replace:true,limit:10});
   assert.deepEqual(manualBatchRoom([full[0],{...blank,tax:""}],1),
     {existing:new Set(["sku0"]),replace:true,limit:9});
