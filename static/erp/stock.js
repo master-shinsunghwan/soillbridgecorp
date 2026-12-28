@@ -540,6 +540,13 @@ export function orderMatches(row,filter,today){
   }
 }
 
+export function reviewedOrderReturn(rows,{order,stock}){
+  if(!order||!stock||!Array.isArray(rows))return null;
+  const matches=rows.filter(r=>r?.id===order);
+  const row=matches[0];
+  return matches.length===1&&row.stock_id===stock&&Number.isSafeInteger(row.shipped)&&
+    Number.isSafeInteger(row.returned)&&row.returned>=0&&row.shipped>=row.returned?row:null;
+}
 export function orderReturnLimit(row){
   return Math.max(0,row.shipped-row.returned);
 }

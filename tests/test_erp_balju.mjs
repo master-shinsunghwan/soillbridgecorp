@@ -21,7 +21,18 @@ import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
   assert.ok(orderRowSearch("주문행:U 예약행:U")({line_ref:"U"},item,null,[]));
   console.log("PASS order search separates original kit and reservation identities");
 }
-import {orderReturnLimit} from "../static/erp/stock.js";
+import {orderReturnLimit,reviewedOrderReturn} from "../static/erp/stock.js";
+{
+  const request={order:"o",stock:"s"};
+  const row={id:"o",stock_id:"s",shipped:10,returned:7,available:87};
+  assert.equal(reviewedOrderReturn([{...row,id:"other",returned:1},row],request),row);
+  assert.equal(orderReturnLimit(reviewedOrderReturn([row],request)),3);
+  assert.equal(orderReturnLimit(reviewedOrderReturn([{...row,returned:10}],request)),0);
+  for(const rows of [null,[],[row,row],[{...row,id:"other"}],[{...row,stock_id:"wrong"}],
+      [{...row,returned:11}],[{...row,returned:-1}],[{...row,shipped:"10"}],[{...row,returned:1.5}]])
+    assert.equal(reviewedOrderReturn(rows,request),null);
+  console.log("PASS rejected stock returns require exactly the same order row and stock with valid quantities");
+}
 {
   const row={quantity:14,remaining:4,shipped:10,returned:2,available:87};
   assert.equal(orderReturnLimit(row),8);

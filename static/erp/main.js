@@ -2,7 +2,7 @@ import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
-import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderReturnLimit,sortOrderRows,copyOrder,
+import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,compareStatements} from "./reports.js";
@@ -1812,6 +1812,59 @@ function selectMovementPrintRows(modal,headers,focused,selection){
   modal.querySelector("tbody").onchange=update;
   update();
 }
+function showOrderReturnBalance(row,unit){
+  const qty=$("entry").elements.qty,warning=$("returnWarning"),limit=orderReturnLimit(row);
+  const count=n=>fmt(n)+escapeHTML(unit);
+  $("returnBalance").innerHTML=`출고 ${count(row.shipped)} · 기존 반품 ${count(row.returned)}<br>
+    <strong>반품 가능 ${count(limit)}</strong>`;
+  qty.max=String(Math.min(99999999,limit));
+  qty.setAttribute("aria-describedby","returnBalance returnWarning");
+  const check=()=>{
+    const message=!limit?"이 주문행은 출고분이 모두 반품되었습니다.":qty.valueAsNumber>limit?
+      "반품 가능 수량 초과 · 최대 "+fmt(limit)+unit:"";
+    qty.setCustomValidity(message);
+    qty.setAttribute("aria-invalid",String(!!message));
+    warning.hidden=!message;
+    if(warning.textContent!==message)warning.textContent=message;
+  };
+  qty.onblur=check;
+  qty.oninput=()=>{
+    check();
+    if(qty.validity.valid)$("error").textContent="";
+  };
+  check();
+}
+
+// A rejected stock return can follow another operator's receipt. Review only
+// the submitted reservation, even if the refreshed order list selects another.
+async function recheckOrderReturn(data){
+  const retry=$("retryReturn"),qty=$("entry").elements.qty;
+  if(!retry||!$("dialog").open||request.request!==data.request||retry.disabled)return;
+  retry.disabled=$("save").disabled=true;
+  qty.oninput=qty.onblur=null;
+  qty.removeAttribute("max");
+  qty.setCustomValidity("반품 가능 수량을 다시 확인하세요.");
+  qty.setAttribute("aria-invalid","true");
+  $("returnBalance").textContent="반품 가능 수량 확인 중…";
+  $("returnWarning").hidden=true;
+  const fresh=await refresh();
+  if(!retry.isConnected||!$("dialog").open||request.request!==data.request)return;
+  const row=fresh&&reviewedOrderReturn(db.orders,data);
+  const stock=row&&stockById.get(data.stock);
+  retry.disabled=false;
+  if(!stock){
+    $("returnBalance").textContent="해당 주문행의 반품 가능 수량을 확인하지 못했습니다.";
+    retry.hidden=false;
+    retry.focus();
+    return;
+  }
+  showOrderReturnBalance(row,stock.unit);
+  const exhausted=orderReturnLimit(row)===0;
+  retry.hidden=!exhausted;
+  $("save").disabled=exhausted;
+  if(exhausted)retry.focus();
+  else qty.focus();
+}
 function openEntry(op,skuMode){
   if(!db||!can(op)||$("dialog").open) return;
   const r=selected, s=r&&item(r);
@@ -1925,9 +1978,8 @@ function openEntry(op,skuMode){
     request.stock=s.id;
     const itemLabel=escapeHTML(s.name+" · "+s.warehouse);
     if(op==="return"){
-      const count=n=>fmt(n)+escapeHTML(s.unit);
-      html=`<p>${itemLabel}</p><p id="returnBalance">출고 ${count(r.shipped)} · 기존 반품 ${count(r.returned)}<br>
-        <strong>반품 가능 ${count(orderReturnLimit(r))}</strong></p>`;
+      html=`<p>${itemLabel}</p><p id="returnBalance" role="status"></p>
+        <button type="button" id="retryReturn" hidden>반품 가능 수량 다시 조회</button>`;
     }else html=`<p>${itemLabel} · 판매가능 ${fmt(s.available)}${escapeHTML(s.unit)}</p>`;
     if(active==="holds") request.hold=r.id;
     if(active==="orders") request.order=r.id;
@@ -2073,18 +2125,9 @@ function openEntry(op,skuMode){
     };
   }
   if(op==="return"){
-    const qty=$("entry").elements.qty,limit=orderReturnLimit(r),warning=$("returnWarning");
-    qty.max=String(Math.min(Number(qty.max),limit));
-    qty.setAttribute("aria-describedby","returnBalance returnWarning");
-    const check=()=>{
-      const excess=qty.valueAsNumber>limit;
-      const message=excess?"반품 가능 수량 초과 · 이 주문행은 최대 "+fmt(limit)+s.unit+"까지 반품할 수 있습니다.":"";
-      qty.setCustomValidity(message);
-      qty.setAttribute("aria-invalid",String(excess));
-      warning.hidden=!excess;
-      if(warning.textContent!==message)warning.textContent=message;
-    };
-    qty.oninput=qty.onblur=check;
+    showOrderReturnBalance(r,s.unit);
+    const original=request;
+    $("retryReturn").onclick=()=>recheckOrderReturn(original);
   }
   if(skuMode==="warehouse"){
     for(const el of $("fields").querySelectorAll("input"))el.readOnly=el.name!=="warehouse";
@@ -2095,6 +2138,7 @@ function openEntry(op,skuMode){
   if(op==="loss")$("save").textContent="차감 확정";
   if(op==="item_profile")$("save").textContent="기본정보 저장";
   $("error").textContent="";
+  $("save").disabled=false;
   $("dialog").showModal();
   if(op==="sku"||op==="party"||op==="item_profile"){
     const fields=registrationFields();
@@ -2111,6 +2155,7 @@ async function api(data){
   const result=await res.json();
   if(!res.ok){
     const error=new Error(result.error||"처리 결과를 확인하세요.");
+    if(res.status===409&&data?.op==="return")error.returnRejected=true;
     if(res.status===409&&typeof result.changedEntry==="string")error.changedEntry=result.changedEntry;
     if(res.status===409&&data?.op==="draft"&&result.referenceConflict===true)error.referenceConflict=true;
     if(data?.op==="party_profile"&&Array.isArray(result.matchingParties))error.matchingParties=result.matchingParties;
@@ -2405,7 +2450,10 @@ $("entry").onsubmit=async e=>{
     }
   }catch(err){
     $("error").textContent=err.message;
-    if(data.op==="item_profile"&&err.message==="다른 사용자가 품목 기본정보를 변경했습니다. 다시 조회하세요."){
+    if(data.op==="return"&&err.returnRejected){
+      $("error").textContent="반품 입고가 저장되지 않았습니다. "+err.message;
+      await recheckOrderReturn(data);
+    }else if(data.op==="item_profile"&&err.message==="다른 사용자가 품목 기본정보를 변경했습니다. 다시 조회하세요."){
       try{await compareProfileRevision(data);}
       catch(readError){$("error").textContent=err.message+" "+readError.message;}
     }else if(data.copyRecipeVersion&&err.message==="세트 구성이 변경되었습니다. 다시 조회하세요."){
@@ -2413,9 +2461,12 @@ $("entry").onsubmit=async e=>{
       catch(readError){$("error").textContent=err.message+" "+readError.message;}
     }
   }
-  finally{$("save").disabled=$("dismiss").disabled=false;}
+  finally{
+    $("dismiss").disabled=false;
+    $("save").disabled=data.op==="return"&&$("retryReturn")?.hidden===false;
+  }
 };
-$("dialog").oncancel=e=>{if($("save").disabled)e.preventDefault();};
+$("dialog").oncancel=e=>{if($("dismiss").disabled)e.preventDefault();};
 $("dismiss").onclick=()=>$("dialog").close();
 $("home").onclick=()=>{
   if(window.opener&&!window.opener.closed){window.opener.focus();window.close();}
