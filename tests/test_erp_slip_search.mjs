@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {dueLineDetails} from "../static/erp/ledger.js";
+import {dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,manualLinkSummary,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
   const row={party_id:"A",side:"sale",active:true};
@@ -2951,6 +2951,16 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   assert.match(dueLineDetails(db,[a,{...a,manualStock:"W3"}]),/창고 확인 필요/);
   assert.equal(dueLineDetails({finance:db.finance},split).match(/창고 확인 필요/g).length,2);
   console.log("PASS due proposal and confirmation distinguish equal splits without exposing balances");
+  const describe=voucherStockLabels(db);
+  const source={id:"L2",party_id:"S1",kind:"sale",sku_id:"A",voucher_ref:"V",reference:"V-02",quantity:2,manual_stock_id:"W1"};
+  const allocation={target_id:"L2",target:"V-02",party_id:"S1",kind:"receipt",gross:1100,quantity:1};
+  assert.equal(describe(source,allocation),"본&점 · 2개");
+  assert.match(describe({...source,kind:"purchase",manual_stock_id:null},{...allocation,kind:"payment"}),/장부만 · 2개/);
+  assert.equal(describe(null,allocation),"");
+  for(const patch of [{voucher_ref:""},{quantity:0},{id:"L1"},{party_id:"S2"},{kind:"purchase"},{reference:"V"}]){
+    assert.equal(describe({...source,...patch},allocation),"");
+  }
+  console.log("PASS settlement allocations use matching source lines and original quantities after partial payments");
   assert.deepEqual(dueAmountReview(" 1,200 ",2200),{amount:1200,left:1000});
   assert.deepEqual(dueAmountReview("2200",2200,true),{amount:2200,left:0});
   assert.deepEqual(dueAmountReview("999,999,999,999",999999999999),{amount:999999999999,left:0});

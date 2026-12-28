@@ -1,6 +1,6 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity} from "./ledger.js";
+import {ledgerUI,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
@@ -605,7 +605,7 @@ function draw(){
     {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
       enterTrade:(kind,id)=>ledger.openJournal(db,kind,id,v),
       openPlan:entry=>planEditor(db,entry,api,refresh),
-      journalCopyBook,compareStatements,
+      journalCopyBook,compareStatements,sourceStock:voucherStockLabels(db),
       privateItem:row=>privateSlipAction(db,row,api,refresh),
       reviewMoves:db.permissions.includes("erp_view")&&db.permissions.includes("erp_finance_view")&&
         db.orders&&db.fulfilment?()=>reviewOrderVouchers(v):null,

@@ -5098,7 +5098,7 @@ export function journalPlanLabel(entry,factor,plan,write,free){
     return entry.kind==="sale"?"수금 약속":"지급 예정";
   return plan?"일정 이력":"";
 }
-export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements}={}){
+export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements,sourceStock}={}){
   const area=$("daybook");
   const plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
   const available=new Map(openTrades(db.finance.entries,db.asOf.slice(0,10)).map(e=>[e.id,e.free]));
@@ -5418,8 +5418,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       selectedReturn(db.finance.entries,r,voucher);
     const sign=r?.factor===-1?-1n:1n;
     const noteHit=journalNoteHit(r,v.query,r&&v.query?journalSearchFields(r,products,currentSpecs,columns):[]);
+    const allocationStock=r?.settlement_group&&sourceStock?.(entries.get(r.target_id),r);
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db})}</table>
       ${returnProgress(r,returns.get(r?.id),product?.unit)}
+      ${allocationStock?`<div class="dayNoteHit" data-allocation-stock>배정 원전표 창고·수량 · ${esc(allocationStock)}</div>`:""}
       ${r?.reversed_on&&r.reason?`<div class="dayNoteHit">${esc(r.reversed_on)} · 취소 사유 · ${esc(r.reason)}</div>`:""}
       ${r?.movementLine?`<div class="dayNoteHit">${r.kind==="sale"?"출고":"회수"} · 물류행 ${esc(r.movementLine)}</div>`:""}
       ${noteHit?`<div class="dayNoteHit">내부용 · ${esc(noteHit)}</div>`:""}

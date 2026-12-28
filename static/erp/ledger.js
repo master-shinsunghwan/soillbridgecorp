@@ -8156,6 +8156,22 @@ function voucherLineLabels(db){
   };
 }
 
+export function voucherStockLabels(db){
+  let describe;
+  return (source,allocation)=>{
+    if(!source?.voucher_ref||!source.sku_id||!Number.isSafeInteger(source.quantity)||source.quantity<=0)return "";
+    if(allocation&&(!source.id||source.id!==allocation.target_id||!source.party_id||source.party_id!==allocation.party_id||
+        !source.reference||source.reference!==allocation.target||
+        !((source.kind==="sale"&&allocation.kind==="receipt")||(source.kind==="purchase"&&allocation.kind==="payment"))))return "";
+    describe??=voucherLineLabels(db);
+    return describe(voucherSourceLine(source)).location;
+  };
+}
+
+function sourceStockLine(location){
+  return location?`<div data-source-stock>원전표 · ${esc(location)}</div>`:"";
+}
+
 export function dueLineDetails(db,rows){
   if(rows.length<2)return "";
   const describe=voucherLineLabels(db);
@@ -10298,9 +10314,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const text=settlementBalancePreview(row,entries.get(id),op,plans.get(id),pendingByTarget.get(id));
     return `<div class="priceNote" data-allocation-balance>${esc(text||"원전표 잔액 확인 필요")}</div>`;
   }
-  let movementById,returnReference;
+  let movementById,returnReference,sourceStock;
   function prepareLedger(data,key,state){
     db=data;mode=key;view=state;
+    sourceStock=voucherStockLabels(db);
     movementById=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
     entries=new Map(db.finance.entries.map(e=>[e.id,e]));
     returnReference=returnReferenceLookup(entries,db.finance.activity);
@@ -10742,6 +10759,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const settlement=settlementRows(r);
     if(settlement.length){
+      lines.unshift(["배정 원전표 창고·수량",sourceStock(originalTrade,r)]);
       lines.unshift(["전표 전체 "+settlementName(r)+(r.factor===-1?" 취소":""),allocationBreakdown(settlement,r)]);
     }
     if(voucher){
@@ -12045,7 +12063,6 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       party:r.party_id,voucher:r.manual_group||r.id,amount:Number(voucher.remaining),
       parts:voucher.lines.filter(e=>e.remaining>0).map(e=>({target:e.id,amount:e.remaining}))};
     $("moneyTitle").textContent="전표 전체 "+name;
-    const describe=single?null:voucherLineLabels(db);
     $("moneyFields").innerHTML=`<p>${esc(r.party)} · ${esc(r.party_code)}　${esc(ref)}</p>
       ${settlementAccountHint(payload.kind)}
       ${settlementPartyHint(r)}
@@ -12065,7 +12082,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         return `<section>
         <strong>${e.voucher_line||1}. ${esc(products.get(e.sku_id)||e.memo)}</strong>
         ${e.voucher_ref?`<div data-source-line>전표행번호 ${esc(e.reference)}</div>`:""}
-        ${describe&&e.voucher_ref?`<div data-source-stock>원전표 · ${esc(describe(voucherSourceLine(e)).location)}</div>`:""}
+        ${single?"":sourceStockLine(sourceStock(e))}
         <div>원금 ${money(e.gross)}원 · 반영액 ${money(applied)}원</div>
         ${detail?`<div data-applied-parts>확정 내역 · ${esc(detail)}</div>`:""}
         ${schedule?`<div data-voucher-schedule>${esc(schedule)}</div>`:""}
@@ -12336,6 +12353,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         ${allocationText&&e.id===selected.id?'<small data-selected-allocation>선택한 배정</small>':""}
         ${outside.includes(e)?'<small class="baljuWarning" data-outside-allocation>조회 범위 밖</small>':""}
         <strong>${esc(target?.voucher_ref?recentVoucherLabel(target):e.target)} · ${esc(products.get(target?.sku_id)||target?.memo)}</strong>
+        ${sourceStockLine(sourceStock(target,e))}
         <div>${name} 전표 ${esc(e.reference)} ${reviewHistoryLink(e)}</div><b>${money(e.gross)}원</b>
         ${settlementBalanceLine(e,op)}
       </section>`}).join("")}</div>
