@@ -3870,7 +3870,7 @@ import {missingTradeParty} from "../static/erp/ledger.js";
   assert.doesNotMatch(missingTradeParty("sale",null,true),/등록/);
   console.log("PASS ledger party prompt separates codes without assuming legacy roles");
 }
-import {quickCashEntry,quickEntryKey,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
+import {quickCashEntry,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
   assert.equal(recentPriceMove(up,-1,3),2);
@@ -4491,6 +4491,18 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     ["12100","12,100원","8800","8,800원","4400","4,400원"]);
   console.log("PASS settlement basis separates posted allocations, reversals and unassigned return credits from drafts");
   console.log("PASS quick settlement separates supplier and customer, pending bank drafts, returns, cancellations and trade date");
+}
+{
+  assert.equal(quickFavoriteEnter({key:"Enter"},true),"amount");
+  assert.equal(quickFavoriteEnter({key:"Enter"},false),undefined);
+  for(const key of ["Insert","Tab","Escape","Process"])assert.equal(quickFavoriteEnter({key},true),undefined);
+  for(const fastNumber of [true,false]){
+    for(const guard of ["defaultPrevented","repeat","isComposing","altKey","shiftKey","metaKey","ctrlKey"])
+      assert.equal(quickFavoriteEnter({key:"Enter",[guard]:true},fastNumber),"block");
+    assert.equal(quickFavoriteEnter({key:"Enter",keyCode:229},fastNumber),"block");
+    assert.equal(quickFavoriteEnter({key:"Enter",getModifierState:mod=>mod==="AltGraph"},fastNumber),"block");
+  }
+  console.log("PASS favorite number Enter advances to amount without submitting and blocks repeats, composition and modifiers");
 }
 {
   assert.equal(quickEntryKey({key:"Insert"},false),"day");

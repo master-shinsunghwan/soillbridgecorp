@@ -1796,6 +1796,14 @@ export function quickEntryKey(e,onDay){
   if(onDay&&e.key==="Enter")return "kinds";
 }
 
+// A shortcut number and its amount share one form. Native Enter would submit
+// both when returning to the number with a previously entered amount.
+export function quickFavoriteEnter(e,fastNumber){
+  if(e.key!=="Enter")return;
+  if(!plainEntryKey(e))return "block";
+  if(fastNumber)return "amount";
+}
+
 // Match the detail editor's zero-only selection without rewriting the input.
 export function selectSlipZero(e){
   const field=e.currentTarget;
@@ -2319,7 +2327,11 @@ function changeFavoriteNumber(row,change,registration){
       <div class="buttons"><button type="button" data-close>취소</button><button type="submit" class="primary">${registration?"등록":"번호 변경"}</button></div>
     </form>`;
   const input=modal.querySelector("input"),status=modal.querySelector("[role=status]");
-  modal.querySelector("form").onsubmit=e=>{
+  const form=modal.querySelector("form");
+  form.onkeydown=e=>{
+    if(quickFavoriteEnter(e,false)==="block")e.preventDefault();
+  };
+  form.onsubmit=e=>{
     e.preventDefault();
     try{
       const result=change(input.value);
@@ -2434,7 +2446,7 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move){
   });
   query.oninput=render;
   query.onkeydown=e=>{
-    if(e.key==="Enter"&&!e.isComposing&&!e.repeat&&rows.length===1){
+    if(e.key==="Enter"&&plainEntryKey(e)&&rows.length===1){
       e.preventDefault();
       choose(rows[0]);
     }
@@ -2851,6 +2863,15 @@ function quickTrade(db,cash,source,lookup,choose,startNew,products,{switchBook,d
     }catch{fail();}
   }
   input.oninput=e=>previewSlot(!e.isComposing);
+  form.onkeydown=e=>{
+    const action=quickFavoriteEnter(e,fast&&e.target===input);
+    if(!action)return;
+    e.preventDefault();
+    if(action==="amount"){
+      previewSlot(false);
+      if(preview)amount.focus();
+    }
+  };
   if(toggle){
     amount.oninput=previewAmount;
     memoButton.onclick=()=>{
