@@ -8216,6 +8216,66 @@ export function purchaseLinkTotals(records){
   return Object.entries(totals).map(([state,value])=>state+" "+money(value)+"원").join(" · ");
 }
 
+// Feed-backed returns without a movement belong to the original ledger line.
+// Never assign them to a warehouse recovery or infer one from the order number.
+export function linkedLedgerReturns(entries){
+  const records=originalReturns(new Map(entries.map(e=>[e.id,e])));
+  return source=>{
+    if(!source?.id||source.state!=="posted"||source.reversal_id||source.movement_id||
+       !source.balju_order||!source.balju_line||!source.sku_id)return [];
+    return (records.get(source.id)||[]).flatMap(({row})=>
+      !row.reversal_id&&!row.movement_id?[row]:[]);
+  };
+}
+
+export function linkedReturnRoom(source,returns){
+  if(!returns.length)return "";
+  let posted=0,draft=0;
+  const invalid="반품 수량 확인 필요";
+  if(!Number.isSafeInteger(source.quantity)||source.quantity<=0)return invalid;
+  for(const row of returns){
+    if(!Number.isSafeInteger(row.quantity)||row.quantity<=0)return invalid;
+    if(row.state==="posted")posted+=row.quantity;
+    else draft+=row.quantity;
+  }
+  const left=source.quantity-posted-draft;
+  if(left<0)return invalid;
+  const kind=source.kind==="sale"?"반입":"반출";
+  return "원전표 "+money(source.quantity)+" − "+kind+" 확정 "+money(posted)+
+    (draft?" − 초안 "+money(draft):"")+" = 장부상 "+kind+" 가능 "+money(left);
+}
+
+function linkedReturnDetails(source,returns,unit,openHistory){
+  const block=document.createElement("div");
+  block.className="linkedReturns";
+  const label=linkedReturnRoom(source,returns);
+  block.textContent=label+(label.endsWith("필요")?"":unit||"")+" · 재고 수불과 별도";
+  for(const row of returns){
+    const button=document.createElement("button");
+    button.type="button";
+    button.setAttribute("aria-haspopup","dialog");
+    const kind=row.kind==="sale_return"?"반입":"반출";
+    button.innerHTML=`<span><span${kind==="반입"?' data-trade-tone="return"':""}>${kind}</span> ${row.state==="posted"?"확정":"초안"} · ${esc(row.reference)} · ${esc(row.trade_date)} · ${money(row.quantity)}${esc(unit||"")}</span>`+
+      amountHTML(-BigInt(row.gross),true);
+    button.onclick=()=>openHistory(row.id);
+    block.append(button);
+  }
+  return block;
+}
+
+export function purchaseNet(records){
+  let posted=0n,draft=0n,gross=0n;
+  for(const {entry,state,returns} of records){
+    if(state!=="확정")continue;
+    gross+=BigInt(entry.gross);
+    for(const row of returns){
+      if(row.state==="posted")posted+=BigInt(row.gross);
+      else draft+=BigInt(row.gross);
+    }
+  }
+  return "확정 반출 "+money(posted)+"원 · 순매입 "+money(gross-posted)+"원 · 반출 초안 "+money(draft)+"원";
+}
+
 function previewPurchaseLinks(party,records){
   const modal=document.createElement("dialog");
   modal.id="purchasePreview";
@@ -8241,13 +8301,13 @@ function previewPurchaseLinks(party,records){
     prev.disabled=start===0;
     next.disabled=start+size>=records.length;
     prev.hidden=next.hidden=records.length<=size;
-    get("[role=status]").textContent="검색 전체 "+money(records.length)+"건 · "+(start+1)+"~"+(start+rows.length)+
-      "건"+(amounts?" · "+totals:"");
+    get("[role=status]").innerHTML="검색 전체 "+money(records.length)+"건 · "+(start+1)+"~"+(start+rows.length)+
+      "건"+(amounts?" · "+highlightWon(totals):"");
     list.innerHTML=rows.map(({entry:e,state,productLabel})=>
       `<p data-line><strong>${esc(e.trade_date)} · ${esc(e.reference)} · ${state}</strong><br>
         주문 ${esc(e.balju_order||"미확인")} · 주문행 ${esc(e.balju_line)}<br>${esc(productLabel)}
         ${qty?`<span data-qty> · 수량 ${money(e.quantity)}</span>`:""}
-        ${amounts?`<br>단가 ${money(e.price)}원 · 공급가액 ${money(BigInt(e.gross)-BigInt(e.tax))}원 · 세액 ${money(e.tax)}원 · 합계 ${money(e.gross)}원`:""}</p>`
+        ${amounts?`<br>단가 ${amountHTML(e.price,true)} · 공급가액 ${amountHTML(BigInt(e.gross)-BigInt(e.tax),true)} · 세액 ${amountHTML(e.tax,true)} · 합계 <strong>${amountHTML(e.gross,true)}</strong>`:""}</p>`
     ).join("");
     list.scrollTop=0;
   }
@@ -8271,6 +8331,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
   const compareDay=!!tradeWeekday(day);
   function links(data){
     const products=new Map(data.finance.products.map(p=>[p.id,p]));
+    const returnsFor=linkedLedgerReturns(data.finance.entries);
     return data.finance.entries.filter(e=>e.party_id===party.id&&e.kind==="purchase"&&
       e.balju_line&&["posted","draft"].includes(e.state)).map(entry=>{
       const sku=products.get(entry.sku_id);
@@ -8281,7 +8342,9 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       if(valid)text.push("전표일"+entry.trade_date,"전표일"+entry.trade_date.replaceAll("-",""));
       const timing=!compareDay||!valid?"":entry.trade_date===day?"sameDay":entry.trade_date<day?"beforeDay":"afterDay";
       const duplicate=Boolean(matchingTradeSource([entry],inputScope,draft.qty,draft.price,draft.tax));
-      return {entry,state,item,productLabel:sku?item:"품목 미확인",text,timing,duplicate,review:purchaseLineReview(entry,draft)};
+      const returns=returnsFor(entry);
+      for(const r of returns)text.push(r.reference,r.trade_date);
+      return {entry,state,item,unit:sku?.unit,returns,productLabel:sku?item:"품목 미확인",text,timing,duplicate,review:purchaseLineReview(entry,draft)};
     }).sort((a,b)=>b.entry.trade_date.localeCompare(a.entry.trade_date));
   }
   let data=snapshot,records=data?links(data):[];
@@ -8297,6 +8360,7 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
         ${skuId&&day?'<option value="duplicate">중복 저장 차단 대상</option>':""}
         ${skuId?'<option value="compare">동일 품목·수량 대조</option><option value="difference">단가·세액·합계 차이</option>':""}
         ${compareDay?'<option value="day">거래일 다름</option><option value="sameDay">거래일 같음</option><option value="beforeDay">입력 거래일 이전</option><option value="afterDay">입력 거래일 이후</option>':""}
+        <option value="returned">반출 연결</option>
         <option>초안</option><option>확정</option><option>취소</option></select></label></div>
     <div class="pickerFields">
       <label>주문번호<input name="baljuOrder" type="search" placeholder="전체 번호 일치" autocomplete="off"></label>
@@ -8360,9 +8424,9 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       return;
     }
     const amount=value?Number(value.replaceAll(",","")):null;
-    const found=records.filter(({entry,state,text,review,duplicate,timing})=>
+    const found=records.filter(({entry,state,text,review,duplicate,timing,returns})=>
       (amount===null||entry.gross===amount)&&identity(entry)&&matches(text)&&(!scope.value||
-      scope.value==="duplicate"&&duplicate||
+      scope.value==="duplicate"&&duplicate||scope.value==="returned"&&returns.length||
       scope.value==="compare"&&review||scope.value==="difference"&&review&&!review.same||
       scope.value===state||scope.value==="sku"&&entry.sku_id===skuId||
       scope.value===timing||scope.value==="day"&&timing&&timing!=="sameDay"));
@@ -8375,25 +8439,29 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
     prev.disabled=!start;
     next.disabled=start+size>=found.length;
     const range=prev.hidden?"":" 중 "+(start+1)+"~"+Math.min(found.length,start+size)+"건";
-    status.textContent=found.length+"건"+range+" · "+historyTime(data.asOf)+" 기준 · 검색 전체 전표액 · "+
-      purchaseLinkTotals(found)+" · 반출 차감 전 · 선택하면 이력만 열립니다.";
+    status.textContent=found.length+"건"+range+" · "+historyTime(data.asOf)+" 기준 · 검색 전체 전표액 · ";
+    status.insertAdjacentHTML("beforeend",highlightWon(purchaseLinkTotals(found)+" · 반출 차감 전"+
+      (found.some(r=>r.returns.length)?" · "+purchaseNet(found):""))+" · 선택하면 이력만 열립니다.");
     list.replaceChildren();
-    for(const {entry:e,state,item,review,duplicate,timing} of found.slice(start,start+size)){
+    for(const {entry:e,state,item,review,duplicate,timing,unit,returns} of found.slice(start,start+size)){
       const button=document.createElement("button");
       button.type="button";
       const diff=timing==="beforeDay"?" · 거래일 다름 (이전)":timing==="afterDay"?" · 거래일 다름 (이후)":"";
-      button.innerHTML=`<span><strong>${esc(e.reference)} · ${state} · ${money(e.gross)}원</strong><br>
+      button.innerHTML=`<span><strong>${esc(e.reference)} · ${state} · ${amountHTML(e.gross,true)}</strong><br>
         ${esc(e.trade_date)}${diff} · ${esc(item)}<br>주문 ${esc(e.balju_order)} · 주문행 ${esc(e.balju_line)}</span>`;
       const info=button.querySelector("span");
       if(e.memo?.trim()&&item!==e.memo)info.append(document.createElement("br"),"전표 적요 · "+e.memo.trim());
-      info.append(document.createElement("br"),"수량 "+money(e.quantity)+" · 단가 "+money(e.price)+"원 · 세액 "+money(e.tax)+"원");
+      info.insertAdjacentHTML("beforeend","<br>수량 "+money(e.quantity)+" · 단가 "+amountHTML(e.price,true)+
+        " · 세액 "+amountHTML(e.tax,true));
       if(duplicate||review){
         const line=document.createElement("small");
         line.textContent=duplicate?"거래일과 품목·수량·단가·세액 일치 · 중복 여부 확인 · 수기 저장 차단":reviewLabel(review);
+        line.innerHTML=highlightWon(line.innerHTML);
         info.append(document.createElement("br"),line);
       }
       button.onclick=()=>showEntryHistory(data,api,e.id);
       list.append(button);
+      if(returns.length)list.append(linkedReturnDetails(e,returns,unit,id=>showEntryHistory(data,api,id)));
     }
     list.scrollTop=0;
   }
@@ -8469,7 +8537,7 @@ export function saleLookupTotals(rows){
   const seen=new Set();
   const totals={posted:{sale:0n,sale_return:0n},draft:{sale:0n,sale_return:0n}};
   for(const row of rows){
-    const bills=[...row.imported,...(row.setSale?.bills||[]),...row.events.flatMap(event=>event.bills)];
+    const bills=[...row.imported,...(row.setSale?.bills||[]),...(row.ledgerReturns||[]),...row.events.flatMap(event=>event.bills)];
     for(const bill of bills){
       if(bill.reversal_id||!["sale","sale_return"].includes(bill.kind)||!["posted","draft"].includes(bill.state))continue;
       if(!bill.id||!Number.isSafeInteger(bill.gross)||bill.gross<0)return "연결 전표 금액 확인 필요";
@@ -8670,6 +8738,7 @@ function saleOrderLookup(db,api,context,openShipment){
           <option value="returnDraft">회수 건 · 반입 초안 있음</option>
           <option value="returnPosted">회수 건 · 반입 확정 있음</option>
           <option value="returnReview">회수 건 · 배정 확인 필요</option>
+          <option value="ledgerReturn">발주모아 원매출 · 장부 반입</option>
         </optgroup>
         ${compareDay?'<option value="orderDayDiff">수주일 다름</option><option value="shipDayDiff">출고일 다름</option><option value="returnDayDiff">회수일 다름</option><option value="dateDiff">전표일 다름</option>':""}
       </select></label>
@@ -8711,7 +8780,12 @@ function saleOrderLookup(db,api,context,openShipment){
   const editable=()=>current()?.empty;
   function lookupRows(source){
     const items=saleOrderRows(source,partyId,skuId);
-    for(const item of items)item.search=item.search.concat(saleLookupDates(item));
+    const returnsFor=linkedLedgerReturns(source.finance.entries);
+    for(const item of items){
+      item.ledgerReturns=(item.setSale?.bills||item.imported).flatMap(returnsFor);
+      item.search=item.search.concat(saleLookupDates(item),
+        item.ledgerReturns.flatMap(r=>[r.reference,r.memo,r.trade_date,"전표일"+r.trade_date]));
+    }
     return items;
   }
   get("[data-caption]").textContent=partyLabel(party)+"　·　거래일 "+(day||"미입력")+
@@ -8743,10 +8817,9 @@ function saleOrderLookup(db,api,context,openShipment){
     try{
       const fresh=await api();
       if(!modal.open)return;
-      if(!current()||fresh.actor!==db.actor||!fresh.finance||
-          !["erp_view","erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p))||
-          !fresh.parties.some(p=>p.id===partyId&&p.code===party.code&&p.trade_side!=="purchase"))
-        throw new Error("조회 권한 또는 거래처가 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
+      if(!current()||!fresh?.permissions?.includes("erp_view")||
+          !tradeLinkSnapshotMatches(db,fresh,partyId,skuId,"sale"))
+        throw new Error("조회 권한 또는 거래처·품목이 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
       if(!validClosingPeriods(fresh.finance.closedPeriods))
         throw new Error("정산 마감 기간을 확인하지 못했습니다. 다시 조회하세요.");
       data=fresh;
@@ -8827,12 +8900,14 @@ function saleOrderLookup(db,api,context,openShipment){
   }
   const differs=date=>compareDay&&date!==day&&!!tradeWeekday(date);
   const differentDay=bill=>differs(bill.trade_date);
-  const hasBill=(row,test)=>row.imported.some(test)||row.setSale?.bills.some(test)||
+  const hasBill=(row,test)=>row.imported.some(test)||row.ledgerReturns.some(test)||row.setSale?.bills.some(test)||
     row.events.some(event=>event.bills.some(test));
   const reviewSale=bill=>saleLineReview(bill,draft);
-  function addHistory(line,bill){
+  function addHistory(line,bill,returns=[]){
     const amount=bill.kind==="sale_return"?-bill.gross:bill.gross;
-    const history=add(line,"button",(bill.state==="draft"?"초안 ":"확정 ")+bill.reference+" · "+money(amount)+"원");
+    const history=add(line,"button",(bill.state==="draft"?"초안 ":"확정 ")+bill.reference+" · ");
+    history.insertAdjacentHTML("beforeend","<strong>"+amountHTML(amount,true)+"</strong>");
+    const unit=data.finance.products.find(p=>p.id===bill.sku_id)?.unit||"";
     if(tradeWeekday(bill.trade_date)){
       const changed=differentDay(bill);
       const date=add(history,"small","전표일 "+bill.trade_date+(changed?" · 거래일과 다름":""));
@@ -8840,14 +8915,17 @@ function saleOrderLookup(db,api,context,openShipment){
     }
     if(bill.memo?.trim())add(history,"small","전표 적요 · "+bill.memo.trim());
     if(bill.kind==="sale"&&[bill.quantity,bill.price,bill.tax].every(Number.isSafeInteger)){
-      add(history,"small","수량 "+money(bill.quantity)+" · 단가 "+money(bill.price)+"원 · 세액 "+money(bill.tax)+"원");
+      add(history,"small","").innerHTML=(unit?"단위 "+esc(unit)+" · ":"")+"수량 "+money(bill.quantity)+
+        " · 단가 "+amountHTML(bill.price,true)+" · 세액 "+amountHTML(bill.tax,true);
       const review=reviewSale(bill);
-      if(review)add(history,"small",reviewLabel(review));
+      if(review)add(history,"small","").innerHTML=highlightWon(esc(reviewLabel(review)));
     }
     history.setAttribute("aria-haspopup","dialog");
     history.onclick=()=>showEntryHistory(data,api,bill.id);
+    const linked=returns.filter(r=>r.target_id===bill.id);
+    if(linked.length)line.append(linkedReturnDetails(bill,linked,unit,id=>showEntryHistory(data,api,id)));
   }
-  function showSetSale({order,parent,setSale,composition},firstPage){
+  function showSetSale({order,parent,setSale,composition,ledgerReturns},firstPage){
     const panel=add(list,"div","");
     panel.className="setSale";
     panel.setAttribute("role","group");
@@ -8866,9 +8944,9 @@ function saleOrderLookup(db,api,context,openShipment){
     const note=add(panel,"small","최초 주문 "+money(composition.lots)+"세트 · 전표 "+money(quantity)+"세트"+
       (composition.lots===quantity?"":" · 수량 확인"));
     if(composition.lots!==quantity)note.className="componentWarning";
-    if(bills.length>1)add(panel,"strong","확정 "+bills.length+"건 합계 "+money(gross)+"원");
+    if(bills.length>1)add(panel,"strong","").innerHTML="확정 "+bills.length+"건 합계 "+amountHTML(gross,true);
     const links=add(panel,"div","");
-    for(const bill of bills)addHistory(links,bill);
+    for(const bill of bills)addHistory(links,bill,ledgerReturns);
     return panel.querySelector("button");
   }
   function render(focusSale=null){
@@ -8893,6 +8971,7 @@ function saleOrderLookup(db,api,context,openShipment){
         case "returnDraft":return events.some(e=>e.recoveryDraft>0);
         case "returnPosted":return events.some(e=>e.recoveryPosted>0);
         case "returnReview":return events.some(e=>e.recoveryIssue);
+        case "ledgerReturn":return row.ledgerReturns.length>0;
         case "linked":return setSale||imported.length||events.some(e=>e.bills.length);
         case "dateDiff":return hasBill(row,differentDay);
         case "orderDayDiff":return differs(saleOrderDay(order));
@@ -8915,7 +8994,7 @@ function saleOrderLookup(db,api,context,openShipment){
     status.textContent=shown.length?"주문행 "+money(shown.length)+"건　·　"+historyTime(data.asOf)+" 기준":
       "이 조건에 해당하는 수주가 없습니다.";
     const totals=saleLookupTotals(shown);
-    if(totals)add(status,"small"," · 검색 전체 "+totals+" (세액 포함)");
+    if(totals)add(status,"small","").innerHTML=highlightWon(" · 검색 전체 "+esc(totals)+" (세액 포함)");
     list.replaceChildren();
     list.scrollTop=0;
     const firstPages=new Map(),displayed=new Set();
@@ -8951,14 +9030,14 @@ function saleOrderLookup(db,api,context,openShipment){
         "미출고 "+money(order.remaining),"취소 "+money(canceled),"회수 "+money(order.returned)].join("　"));
       if(item.composition!==null){
         add(quantities,"br","");
-        const returns=add(quantities,"strong",saleReturnableText(item));
+        const returns=add(quantities,"strong",(item.ledgerReturns.length?"물류 ":"")+saleReturnableText(item));
         returns.dataset.returnable="";
         if(saleReturnableUnits(item)===null)returns.className="componentWarning";
       }
       if(item.imported.length){
         const line=add(article,"div","");
         add(line,"span","발주모아 매출 · 주문행 기준");
-        for(const bill of item.imported)addHistory(line,bill);
+        for(const bill of item.imported)addHistory(line,bill,item.ledgerReturns);
       }
       for(const {move,status:state,bills,loadable,recoveryFree,recoveryDraft,recoveryPosted,recoveryIssue} of events){
         const line=add(article,"div","");
@@ -9050,14 +9129,27 @@ export function entryHistoryTable(db,events){
     <th scope="col">아이디</th><th scope="col">사용자</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
 
-export function historyLineContext(finance,id,result){
+export function historyLineContext(finance,id,result,html=false){
   const line=finance?.entries?.find(e=>e.id===id);
   if(!line||line.reference!==result.reference||line.serial!==result.serial||line.trade_date!==result.date)return "";
-  const order=orderReference(line);
+  const isReturn=line.kind==="sale_return"||line.kind==="purchase_return";
+  const source=isReturn&&line.target_id&&finance.entries.find(e=>e.id===line.target_id);
+  const linked=source&&source.kind+"_return"===line.kind&&source.party_id&&line.party_id===source.party_id&&
+    source.sku_id&&line.sku_id===source.sku_id&&source.balju_order&&source.balju_line&&
+    (!line.balju_order||line.balju_order===source.balju_order)&&(!line.balju_line||line.balju_line===source.balju_line);
+  const order=orderReference(linked?source:line);
   if(!line.voucher_ref&&!order)return "";
   const product=finance.products?.find(p=>p.id===line.sku_id);
-  return [line.voucher_line&&line.voucher_count?"품목 "+line.voucher_line+"/"+line.voucher_count:"",
-    product?.code,product?.name,line.gross!=null?money(line.gross)+"원":"",order].filter(Boolean).join(" · ");
+  const fields=[line.voucher_line&&line.voucher_count?"품목 "+line.voucher_line+"/"+line.voucher_count:"",
+    linked&&(line.kind==="sale_return"?"원매출 ":"원매입 ")+source.reference,product?.code,product?.name,
+    linked&&product?.unit&&Number.isSafeInteger(line.quantity)&&"수량 "+money(line.quantity)+product.unit];
+  const parts=fields.filter(Boolean).map(value=>html?esc(value):value);
+  if(line.gross!=null){
+    const amount=isReturn?-BigInt(line.gross):BigInt(line.gross);
+    parts.push(html?amountHTML(amount,true):money(amount)+"원");
+  }
+  if(order)parts.push(html?esc(order):order);
+  return parts.join(" · ");
 }
 
 export async function showEntryHistory(db,api,entry,initial){
@@ -9081,8 +9173,8 @@ export async function showEntryHistory(db,api,entry,initial){
       const result=prefetched??await api({op:"entry_history",actor:db.actor,entry});
       if(!modal.open)return;
       info.textContent=`${result.reference}　·　자료일자 ${result.date}　·　일련번호 ${result.serial}`;
-      const context=historyLineContext(db.finance,entry,result);
-      if(context)info.append(document.createElement("br"),context);
+      const context=historyLineContext(db.finance,entry,result,true);
+      if(context)info.insertAdjacentHTML("beforeend","<br>"+context);
       body.innerHTML=entryHistoryTable(db,result.events);
     }catch(err){
       if(!modal.open)return;

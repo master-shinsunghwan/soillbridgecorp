@@ -290,7 +290,28 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileReview
   assert.equal(check([{...closed,party:"T"}]),"");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
 }
-import {saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+import {linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+{
+  const sale={id:"s",kind:"sale",state:"posted",party_id:"A",sku_id:"SKU",quantity:10,gross:11000,balju_order:"O",balju_line:"L"};
+  const ret={id:"r",target_id:"s",kind:"sale_return",state:"posted",party_id:"A",sku_id:"SKU",quantity:2,gross:2200};
+  const pending={...ret,id:"r2",state:"draft",quantity:1,gross:1100};
+  const entries=[sale,ret,pending,...[{movement_id:"move"},{reversal_id:"void"},{state:"discarded"},
+    {party_id:"B"},{sku_id:"P"},{target_id:"other"},{kind:"purchase_return"}].map((edit,i)=>({...ret,id:"e"+i,...edit}))];
+  const lookup=linkedLedgerReturns(entries);
+  const linked=lookup(sale);
+  assert.deepEqual(linked,[ret,pending]);
+  for(const edit of [{movement_id:"move"},{reversal_id:"x"},{state:"draft"},{balju_line:null}])
+    assert.deepEqual(lookup({...sale,...edit}),[]);
+  assert.match(linkedReturnRoom(sale,linked),/반입 확정 2 − 초안 1 = 장부상 반입 가능 7/);
+  assert.match(linkedReturnRoom(sale,[{...ret,quantity:11}]),/확인 필요/);
+  const component={setSale:{bills:[sale]},imported:[],events:[],ledgerReturns:linked};
+  assert.equal(saleLookupTotals([component,component]),"연결 전표 3건 · 확정 매출 11,000원 · 반입 2,200원 · 순매출 8,800원 · 초안 매출 0원 · 반입 1,100원");
+  const buy={...sale,kind:"purchase"};
+  const returns=linkedLedgerReturns([buy,...linked.map(r=>({...r,kind:"purchase_return"}))])(buy);
+  assert.equal(purchaseNet([{entry:buy,state:"확정",returns},{entry:buy,state:"취소",returns:[]}]),
+    "확정 반출 2,200원 · 순매입 8,800원 · 반출 초안 1,100원");
+  console.log("PASS linked ledger returns use only their original line, exclude movement allocations and count a kit once");
+}
 {
   const order={quantity:9,shipped:6,returned:1,remaining:3};
   const pan={order,sku:{unit:"개"},composition:{lots:3,per:3,open:1,back:1}};
@@ -2747,6 +2768,15 @@ import {historyLineContext} from "../static/erp/ledger.js";
   assert.equal(historyLineContext(finance,"1",result),"");
   for(const patch of [{serial:1},{reference:"B"},{date:"2026-12-23"}])
     assert.equal(historyLineContext(finance,"2",{...result,...patch}),"");
+  const parent={...line,id:"orig",reference:"<원매출>",kind:"sale",party_id:"S"};
+  const back={...line,kind:"sale_return",target_id:parent.id,party_id:"S",balju_line:null,balju_order:null,quantity:2};
+  const history=(change={},html=false)=>historyLineContext({entries:[parent,{...back,...change}],
+    products:[{...finance.products[0],unit:"개"}]},"2",result,html);
+  assert.equal(history(),"원매출 <원매출> · P1 · 팬 · 수량 2개 · -9,000원 · 발주모아 SO · 주문행 10");
+  assert.match(history({},true),/&lt;원매출&gt;.*data-amount="negative">-9,000원/);
+  for(const change of [{party_id:"other"},{sku_id:"other"},{kind:"purchase_return"},{target_id:"other"}])
+    assert.equal(history(change),"");
+  assert.doesNotMatch(history({balju_line:"11"}),/원매출|주문행 10/);
   console.log("PASS history order context matches the same entry, date, reference and serial");
 }
 import {ledgerReferenceIndex,ledgerLineLookup} from "../static/erp/ledger.js";
