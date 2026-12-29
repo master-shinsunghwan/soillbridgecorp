@@ -3608,6 +3608,7 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
   }
   const grade=visible&&kind==="sale"&&Array.isArray(db.itemProfiles)?customerGrade(db,partyId):null;
   const gradeName=grade&&gradeLabel(db.finance,grade);
+  let byStockId;
   const products=selectedId?db.finance.products.filter(p=>p.id===selectedId):db.finance.products;
   return products.map(product=>{
     const {id,code,name,unit}=product;
@@ -3624,17 +3625,31 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
     if(rank?.qty!=null)labels.push(gradeName+" 수량 "+money(rank.qty)+unit);
     if(grade)labels.push(gradeName+" 매출단가 "+(rank?.price==null?"미등록":money(rank.price)+"원"));
     if(kind==="purchase"&&p?.purchase_price!=null)labels.push("매입단가 "+money(p.purchase_price)+"원");
+    let hasAvailable=false;
     const inventory=locations?.map(s=>{
+      // A kit is reserved by its components, even if the parent has an old balance.
+      const recipe=kind==="sale"&&db.componentRecipes?.[s.id];
+      let availability;
+      if(recipe&&(!Array.isArray(recipe.parts)||recipe.parts.length)){
+        byStockId??=new Map(db.stock.map(row=>[row.id,row]));
+        const review=validManualParts(byStockId,db.componentRecipes,s,recipe.parts)
+          ?manualKitAvailability(byStockId,recipe.parts,"1"):null;
+        if(review?.capacity>0n)hasAvailable=true;
+        availability="세트 본품 · "+(review?"구성 가능 "+money(review.capacity)+"세트":"구성 가능 수량 확인 필요");
+      }else{
+        if(s.available>0)hasAvailable=true;
+        availability="판매가능 "+money(s.available)+unit;
+      }
       const balance=holds?.get(s.id);
       const exclusions=[["창고 전체 홀딩",s.held],["출고예약",s.reserved],["검수 대기",s.blocked],["안전재고",s.safety]]
         .filter(([,qty])=>qty>0).map(([label,qty])=>label+" "+money(qty)+unit);
-      return s.warehouse+" · 현재고 "+money(s.actual)+" · 판매가능 "+money(s.available)+unit+
+      return s.warehouse+" · 현재고 "+money(s.actual)+" · "+availability+
         (exclusions.length?" · 판매가능 제외 · "+exclusions.join(" / "):"")+
         (balance?(balance.approved&&s.held>0?" · 홀딩 중 선택 매출처 ":" · 선택 매출처 ")+holdBalanceText(balance,unit):"");
     })||[];
     const info={labels,inventory};
     if(visible)info.hasStock=(locations||[]).reduce((sum,s)=>sum+BigInt(s.actual),0n)>0n;
-    if(visible&&kind==="sale")info.hasAvailable=!!locations?.some(s=>s.available>0);
+    if(visible&&kind==="sale")info.hasAvailable=hasAvailable;
     return [id,code+" · "+name+" ("+unit+")",fields,info];
   });
 }
@@ -10587,6 +10602,21 @@ export function manualWarehouseResetText(reason){
   return "";
 }
 
+// Before a warehouse is chosen, show a reference only. Orders may already be reserved or shipped.
+export function unselectedStockHint(stocks,kind,qty){
+  if(stocks.length!==1||!trades.includes(kind))return null;
+  const [stock]=stocks;
+  if(!manualStockPreview(stock,kind,"1"))return null;
+  const {warehouse,unit=""}=stock;
+  const actual=BigInt(stock.actual),available=BigInt(stock.available);
+  const selling=kind==="sale"&&/^\d{1,8}$/.test(qty)&&Number(qty)>0;
+  const short=selling&&BigInt(qty)>available;
+  const balance=warehouse+" · 실재고 "+money(actual)+unit+" · 판매가능 "+money(available)+unit;
+  const issue=available<0n||actual<0n?" · 재고 확인 필요":
+    short?" · 별도 출고 시 "+money(BigInt(qty)-available)+unit+" 부족":"";
+  return {text:"\n조회 기준 · "+balance+issue,warning:!!issue};
+}
+
 export function manualWarehouseHint(stocks,selected,shortage){
   if(stocks.length<2||selected&&!shortage)return "";
   const others=stocks.filter(s=>s.id!==selected);
@@ -17144,7 +17174,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // Cancel returns to the item selector for button users. Preserve the
       // originating input when a shortcut opens the picker from another field.
       if(document.activeElement===findItem)f.sku.focus();
-      const options=voucherProducts(db,f.kind.value,f.party.value);
+      const options=voucherProducts(stockData||db,f.kind.value,f.party.value);
       const traded=tradedProductScope(db.finance,f.kind.value,f.party.value);
       findLedgerRow(options,f.sku.value,"sku",db.actor,id=>{
         if(!dialog.open||f.sku.disabled||!products.has(id))return;
@@ -17249,11 +17279,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="credit")qtyLabel.style.textWrap="balance";
     const productPanel=form.querySelector("[data-slip-product]");
     let productKey;
-    if(productPanel)productPanel.ontoggle=()=>{
-      if(!productPanel.open)return;
+    function renderProductInfo(){
+      if(!productPanel?.open)return;
       const f=form.elements;
       if(!f.sku.value||f.sku.disabled)return;
-      const [row]=voucherProducts(db,f.kind.value,f.party.value,f.sku.value);
+      const [row]=voucherProducts(stockData||db,f.kind.value,f.party.value,f.sku.value);
       if(!row)return;
       const [,label,,info]=row;
       productPanel.querySelector("div").replaceChildren(...[label,...info.labels,...info.inventory].map(text=>{
@@ -17261,7 +17291,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         line.textContent=text;
         return line;
       }));
-    };
+    }
+    if(productPanel)productPanel.ontoggle=renderProductInfo;
     let displayedSku;
     let balanceId;
     const updatePayment=form.elements.planBook?bindPaymentFields(true):null;
@@ -17413,6 +17444,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const {stock,holds,componentRecipes}=fresh;
       stockData={...stockData,stock,holds,componentRecipes};
       batch?.replaceStock(stockData);
+      renderProductInfo();
       stockOptionsChanged=true;
     });
     const kitRequirements=form.querySelector("[data-kit-requirements]");
@@ -17715,11 +17747,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           (preview.warning?"재고 반영 요청 ":"확정 시 ")+
             movement({manual_stock_id:key.value,kind:f.kind.value,quantity:f.qty.value},false,stock.unit,warehouses)+"\n"+preview.text+
             manualHoldHint(stock,f.kind.value,connected?r.party_id:f.party?.value,stockData.holds);
-        hint.toggleAttribute("data-shortage",Boolean(preview?.warning));
+        const advisory=!connected&&!key.value&&!kits.length&&unselectedStockHint(stocks,f.kind.value,f.qty.value);
+        hint.toggleAttribute("data-shortage",Boolean(preview?.warning||advisory?.warning));
         const cap=returnStockLimit(f.kind.value,stock,f.qty.max);
         const ceiling=cap===null?"":"\n조회 기준 반출 가능 최대 "+money(cap)+stock.unit+
           " · 원전표 잔여와 판매가능 중 작은 수량입니다. 확정 시 재고를 다시 확인합니다.";
-        const comparison=connected?"":manualWarehouseHint(stocks,key.value,preview?.warning);
+        const comparison=connected?"":advisory?advisory.text+
+          manualHoldHint(stocks[0],f.kind.value,f.party.value,stockData.holds):manualWarehouseHint(stocks,key.value,preview?.warning);
         const originalStock=connected&&stocks.find(s=>s.id===r.manual_stock_id);
         const origin=connected&&returnWarehouseHint(r,originalStock?.warehouse,key.value,!!originalStock);
         if(useOriginStock)useOriginStock.hidden=key.disabled||key.value===r.manual_stock_id||!originalStock;

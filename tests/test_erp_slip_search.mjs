@@ -6178,6 +6178,46 @@ import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,pri
   console.log("PASS sales availability uses individual warehouses and respects inventory access");
 }
 {
+  const parent={id:"kit",warehouse:"본창고",code:"K",actual:0,available:0};
+  const pan={id:"pan",warehouse:"본창고",code:"P",available:14};
+  const lid={id:"lid",warehouse:"본창고",code:"L",available:3};
+  const parts=[{stock:"pan",qty:3},{stock:"lid",qty:1}];
+  const db={permissions:["erp_view"],parties:[],finance:{products:[{code:"K",id:"k",name:"선물",unit:"개"}]},
+    stock:[parent,pan,lid],componentRecipes:{kit:{parts}}};
+  const info=(kind="sale")=>voucherProducts(db,kind,"","k")[0][3];
+  assert.equal(info().hasStock,false);
+  assert.equal(info().hasAvailable,true);
+  assert.match(info().inventory[0],/세트 본품.*구성 가능 3세트/);
+  assert.doesNotMatch(info().inventory[0],/판매가능 0개/);
+  assert.doesNotMatch(info("purchase").inventory[0],/구성 가능/);
+  pan.available=5;
+  assert.match(info().inventory[0],/구성 가능 1세트/);
+  parent.actual=parent.available=8;
+  lid.available=0;
+  assert.equal(info().hasStock,true);
+  assert.equal(info().hasAvailable,false);
+  assert.match(info().inventory[0],/구성 가능 0세트/);
+  lid.available=3;
+  for(const invalid of [[parts[0],parts[0]],null,[{stock:"kit",qty:1}],[{stock:"absent",qty:1}]]){
+    db.componentRecipes.kit.parts=invalid;
+    assert.equal(info().hasAvailable,false);
+    assert.match(info().inventory[0],/구성 가능 수량 확인 필요/);
+  }
+  db.componentRecipes.kit.parts=parts;
+  pan.warehouse="다른 창고";
+  assert.equal(info().hasAvailable,false);
+  pan.warehouse="본창고";
+  db.componentRecipes.pan={parts:[parts[1]]};
+  assert.equal(info().hasAvailable,false);
+  db.stock.push({...parent,id:"other",warehouse:"보조",actual:1,available:1});
+  assert.equal(info().hasAvailable,true);
+  db.componentRecipes.kit.parts=[];
+  assert.match(info().inventory[0],/판매가능 8개/);
+  db.permissions=[];
+  assert.deepEqual(info(),{labels:[],inventory:[]});
+  console.log("PASS sales picker uses same-warehouse component capacity for kits without adding parent stock");
+}
+{
   assert.deepEqual(productDisplayFields(null),[]);
   const fields=productDisplayFields({gradeSettings:{ranks:[{label:"테스트"}]}});
   assert.equal(fields.filter(f=>!f.second).length,9);
@@ -6314,7 +6354,22 @@ import {returnStockSource} from "../static/erp/ledger.js";
   for(const link of ["movement_id","balju_line","balju_order","balju_link"])
     assert.equal(returnStockSource({[link]:"x"}),"연동");
 }
-import {manualWarehouseHint,manualWarehouseReset,manualWarehouseResetText,returnWarehouseHint,returnStockDecision,returnSplitRows} from "../static/erp/ledger.js";
+import {manualWarehouseHint,unselectedStockHint,manualWarehouseReset,manualWarehouseResetText,returnWarehouseHint,returnStockDecision,returnSplitRows} from "../static/erp/ledger.js";
+{
+  const s={id:"A",warehouse:"본창고",unit:"개",actual:14,available:5,reserved:9,held:0,blocked:0,safety:0};
+  const view=(qty,kind="sale",stock=s)=>unselectedStockHint([stock],kind,qty);
+  assert.match(view("8").text,/본창고.*실재고 14개.*판매가능 5개.*별도 출고 시 3개 부족/);
+  assert.equal(view("8").warning,true);
+  assert.equal(view("5").warning,false);
+  for(const qty of ["","0","-1","2.5","100000000"])assert.doesNotMatch(view(qty).text,/출고 시/);
+  assert.equal(view("8","purchase").warning,false);
+  assert.match(view("8","purchase",{...s,available:-1}).text,/판매가능 -1개/);
+  assert.equal(view("8","sale",{...s,actual:-1}).warning,true);
+  assert.equal(view("8","sale",{...s,available:null}),null);
+  for(const side of ["sale_return","purchase_return","receipt"])assert.equal(view("8",side),null);
+  for(const stocks of [[],[s,s]])assert.equal(unselectedStockHint(stocks,"sale","8"),null);
+  console.log("PASS single warehouse stock is advisory before selection and excludes returns and invalid quantities");
+}
 {
   const lines=[{qty:"3",memo:"",warehouseReset:"party"},{qty:"2",memo:"",warehouseReset:"sku"},{qty:"1",memo:""}];
   const rows=sortManualOrder(manualOrderRows(lines,new Map()),"qty");
