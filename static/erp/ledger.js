@@ -10526,14 +10526,27 @@ function sourceStockLine(location){
   return location?`<div data-source-stock>원전표 · ${esc(location)}</div>`:"";
 }
 
-export function dueLineDetails(db,rows){
-  if(rows.length<2)return "";
+// The schedule follows the voucher, not the position of a line in the editor.
+// Keep each item's effective amount and warehouse together when comparing drafts.
+export function dueDraftKey(kind,party,date,cost,rows){
+  const lines=rows.map(r=>JSON.stringify([r.sku,r.manualStock||"",r.qty,r.price,r.tax])).sort();
+  return JSON.stringify([kind,party,date,cost,lines]);
+}
+
+export function dueLineDetails(db,rows,scope){
+  function adjustment(row){
+    if(!scope||!row?.sku||row.gross!=null)return "";
+    const change=lineRoundingBasis({...row,party:scope.party,kind:scope.kind},row.roundingBasis)?.change;
+    return change?`<small data-due-adjustment data-internal-note>${highlightWon(esc(itemRoundingText(change)))}</small>`:"";
+  }
+  if(rows.length<2)return adjustment(rows[0]);
   const describe=voucherLineLabels(db),specs=currentProductSpecs(db);
   return `<details data-due-lines><summary>품목별 예정 금액 · ${rows.length}건</summary>
     <ol>${rows.map(row=>{
       const {product,location}=describe(row);
       const spec=manualSpecLabel(specs.get(row.sku));
-      return `<li>${esc(product)}${spec?" · "+spec:""} · ${esc(location)} · <strong>${amountHTML(row.gross??dueTotal([row]),true)}</strong></li>`;
+      const note=adjustment(row);
+      return `<li>${esc(product)}${spec?" · "+spec:""} · ${esc(location)} · <strong>${amountHTML(row.gross??dueTotal([row]),true)}</strong>${note?"<br>"+note:""}</li>`;
     }).join("")}</ol></details>`;
 }
 
@@ -10563,8 +10576,7 @@ function bindDueDraft(form,payload,batch,db){
     const rows=batch.dueRows();
     const total=dueTotal(rows);
     if(!total||batch.dueIssue(rows))return;
-    const key=JSON.stringify([f.kind.value,f.party.value,f.date.value,f.costType.value,
-      rows.map(r=>[r.sku,r.qty,r.price,r.tax])]);
+    const key=dueDraftKey(f.kind.value,f.party.value,f.date.value,f.costType.value,rows);
     return {key,total,multiple:rows.length>1,rows};
   }
   function sync(){
@@ -10604,7 +10616,7 @@ function bindDueDraft(form,payload,batch,db){
     modal.innerHTML=`<h2 id="dueTitle">${label()}</h2>
       <form><div class="amountBody">
         <p>${esc(f.party.selectedOptions[0].text)}<br>${esc(f.date.value)} · ${esc(kinds[f.kind.value])} 합계 <b>${amountHTML(total,true)}</b></p>
-        ${dueLineDetails(db,rows)}
+        ${dueLineDetails(db,rows,{party:f.party.value,kind:f.kind.value})}
         <label>예정일자<input name="planned" required type="date" min="${today}" max="9999-12-31" aria-describedby="dueDraftError"></label>
         <label>예정 금액 (원)<input name="amount" type="text" required inputmode="numeric" aria-describedby="dueAmountHint dueDraftError" ${multiple?"readonly":""}></label>
         <p><small id="dueAmountHint" role="status"></small>

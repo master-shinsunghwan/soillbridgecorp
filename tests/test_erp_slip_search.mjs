@@ -2,7 +2,7 @@ import {componentNeeds,movementScope,movementPrintRows,movementFields,movementFi
 import assert from "node:assert/strict";
 import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails} from "../static/erp/desktop.js";
-import {dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
+import {dueDraftKey,dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
   const row={party_id:"A",side:"sale",active:true};
@@ -4365,6 +4365,28 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
       {id:"W3",code:"B",warehouse:"다른 품목"}]};
   const split=[{...a,manualStock:"W1"},a,{sku:"A",qty:2,manualStock:"W2",gross:2200}];
   assert.equal(dueLineDetails(db,[a]),"");
+  const key=(rows,party="S1",day="2026-12-29",kind="sale",cost="")=>dueDraftKey(kind,party,day,cost,rows);
+  const pan={...a,qty:"1",price:"2961",tax:"299",manualStock:"W1"};
+  const lid={...a,qty:"1",price:"1001",tax:"99",manualStock:"W2"};
+  const pair=[pan,lid];
+  assert.equal(key(pair),key([lid,pan]));
+  assert.equal(pair[0],pan);
+  for(const changed of [[pan],[lid],[pan,lid,lid],[{...pan,price:"2960",tax:"300"},lid],
+      [{...pan,manualStock:"W2"},{...lid,manualStock:"W1"}],[{...pan,sku:"B"},lid],
+      [{...pan,tax:"309"},{...lid,tax:"89"}]])assert.notEqual(key(pair),key(changed));
+  assert.notEqual(key(pair),key(pair,"S2"));
+  assert.notEqual(key(pair),key(pair,"S1","2026-12-28"));
+  assert.notEqual(key(pair),key(pair,"S1","2026-12-29","purchase"));
+  assert.notEqual(key(pair),key(pair,"S1","2026-12-29","sale","freight"));
+  const scope={party:"S1",kind:"sale"};
+  const adjusted={...pan,roundingBasis:lineRoundingBasis({...scope,...pan},null,roundItemGross(1,2961,296))};
+  assert.match(dueLineDetails(db,[adjusted],scope),/data-due-adjustment data-internal-note.*3,257원.*3,260원.*\+3원/);
+  assert.match(dueLineDetails(db,[lid,adjusted],scope),/제2창고.*1,100원.*본&amp;점.*3,260원.*data-due-adjustment/);
+  assert.equal(dueLineDetails(db,[adjusted],{...scope,party:"S2"}),"");
+  assert.equal(dueLineDetails(db,[{...adjusted,tax:"309"}],scope),"");
+  assert.equal(dueLineDetails(db,[{...adjusted,gross:3260}],scope),"");
+  assert.equal(dueLineDetails(db,[adjusted]),"");
+  console.log("PASS due drafts survive pure reordering and report only current row adjustments");
   const details=dueLineDetails(db,split);
   assert.match(details,/PAN &lt;팬&gt; · 본&amp;점 · 2개.*장부만 · 2개.*제2창고 · 2개/);
   assert.equal(details.match(/2,200원/g).length,3);
