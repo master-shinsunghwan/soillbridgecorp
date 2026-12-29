@@ -3110,6 +3110,17 @@ export function quickHistoryItem(row,product){
   return name+" · 수량 "+sign+money(row.quantity)+(product?.unit||"")+" · 단가 "+money(row.price)+"원";
 }
 
+// The trade records the intended book. Only a separate receipt or payment
+// entry records a settlement, even when the trade is already posted.
+export function quickHistoryPayment(row,books){
+  if(!trades.includes(row.kind))return row.party_id&&row.book_id?row.book||"장부 재확인":"";
+  const plan=row.payment_plan;
+  if(!plan)return "";
+  const method=Object.hasOwn(paymentNames,plan.method)?paymentNames[plan.method]:"방법 재확인";
+  const book=books.get(plan.book);
+  return "입력 시 예정 · "+method+" · "+(book?.name?bookLabel(book):"장부 재확인");
+}
+
 function quickTodayButton(db){
   const button=document.createElement("button");
   button.type="button";
@@ -3130,6 +3141,7 @@ function quickHistory(db,day,onSaved){
   const columns=["날짜","장부명","구분","전표번호","적요","금액","세액","합계","결제장부","상태"];
   const origins=new Map(db.finance.entries.map(entry=>[entry.id,entry]));
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
+  const books=new Map(db.finance.books.map(book=>[book.id,book]));
   modal.innerHTML=`<form class="buttons">
     <label>시작일<input type="date" name="from" value="${day}" max="${today}" required></label>
     <label>종료일<input type="date" name="to" value="${day}" max="${today}" required></label>
@@ -3157,7 +3169,7 @@ function quickHistory(db,day,onSaved){
       totals.set(status,sum);
       const label=[r.party||r.book,r.party_code].filter(Boolean).join(" · ");
       const values=[r.trade_date,label,caption(r),voucherNumber(r),r.memo,gross-tax,tax,gross,
-        r.party?r.book:"",labels[status]];
+        quickHistoryPayment(r,books),labels[status]];
       return "<tbody>"+reportRow(values,columns,r.kind)+"</tbody>";
     }).join("");
     const sums=Array.from(totals,([key,t])=>`<p class="printSum"><span>${labels[key]} ${t.count}건</span>
@@ -3170,14 +3182,16 @@ function quickHistory(db,day,onSaved){
         '<p role="status">조건에 맞는 빠른전표가 없습니다.</p>'}
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
       반입·반출은 감액으로 표시합니다. 취소 건은 원래 금액으로 따로 합산합니다.<br>
-      결제도 별도 행으로 표시하므로 매출이나 잔액은 원장에서 확인하세요.</small>`;
+      ‘입력 시 예정’은 매입·매출 입력 당시 지정한 결제방법과 장부입니다. 실제 수금·지급은 별도 행이며 잔액은 원장에서 확인하세요.</small>`;
     for(const [i,cell] of section.querySelectorAll("tbody tr td:nth-child(5)").entries()){
       const r=rows[i].entry,item=quickHistoryItem(r,products.get(r.sku_id));
       const origin=quickHistoryOrigin(r,origins);
-      if(!item&&!origin)continue;
+      const account=journalAccount(r.kind);
+      const accountNote=account&&account!==kinds[r.kind]?"계정과목 · "+account:"";
+      if(!item&&!origin&&!accountNote)continue;
       const detail=document.createElement("small");
       detail.dataset.historyItem="";
-      detail.textContent=[item,origin].filter(Boolean).join(" · ");
+      detail.textContent=[accountNote,item,origin].filter(Boolean).join(" · ");
       cell.append(detail);
     }
     if(onSaved&&rows.length&&db.permissions.includes("erp_finance_write"))refreshFavorites=historyFavorites(section,rows,db.actor,onSaved);
@@ -10690,7 +10704,8 @@ function manualPaymentTarget(fields,single){
   return fields.paymentMethod?.value==="credit"?fields.paymentMethod:fields.planBook;
 }
 
-export function manualListShortcut(e){
+export function manualListShortcut(e,multi=true){
+  if(!multi&&e.key!=="F9")return;
   if(plainEntryKey(e,true)){
     if(e.key==="F9")return "preview";
     if(e.key==="F11")return "payment";
@@ -12141,7 +12156,7 @@ export function manualPreviewPayment(kind,single,method,plan,book){
     return "외상 · "+action+(plan?" 예정 "+plan.planned+" · "+money(plan.amount)+"원 · 일정 미등록":" 일정 미지정");
   }
   return paymentNames[method]?"결제 예정 · "+paymentNames[method]+" · "+
-    (book?book.name+" · 장부 미반영":"장부 선택 필요"):"";
+    (book?bookLabel(book)+" · 장부 미반영":"장부 선택 필요"):"";
 }
 
 function extraCategoryIds(form){
@@ -12195,9 +12210,10 @@ export function previewReferenceCheck(lines,total,vat){
   return {text:summary.filter(Boolean).join(" · "),notes,target:result.target};
 }
 
-function previewManualLines(items,heading,caption,conflict,form,categories,catalog,kind,stocks,recipes,edit){
-  const {date,slipCategory,slipNote,slipPriority,noProof}=form.elements;
-  const single=form.querySelector("#manualVoucher").checked;
+function previewManualLines(items,heading,caption,conflict,form,categories,catalog,kind,stocks,recipes,single,edit){
+  const {date,slipCategory,slipNote,slipPriority,noProof,paymentMethod,planBook}=form.elements;
+  const payment=single&&paymentMethod&&!paymentMethod.disabled?
+    (paymentMethod.value!=="credit"&&planBook&&!planBook.disabled?planBook:paymentMethod):null;
   const proof=noProof?.disabled?null:noProof;
   const check=previewReferenceCheck(items.map(item=>item.roundingIssue?{...item.line,tax:""}:item.line),
     form.querySelector("[data-slip-review]")?.value||"",form.querySelector("[data-vat-review]")?.value||"");
@@ -12241,6 +12257,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
   modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
     <p>내부 검토용 · 미저장 · 발행 및 전송 없음</p>
+    ${payment?`<button type="button" data-review-payment>${payment===planBook?"결제장부 확인":"결제방법 확인"}</button>`:""}
     ${categoryText?`<p data-preview-category>${esc(categoryText)}
       ${pending?" · 검색 중인 거래범주는 선택되지 않았습니다.":""}
       ${slipCategory&&!slipCategory.disabled?'<button type="button" data-review-category>거래범주 확인</button>':""}</p>`:""}
@@ -12272,6 +12289,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     const button=e.target.closest("button");
     if(!button)return;
     modal.close();
+    if(button.hasAttribute("data-review-payment"))payment?.focus();
     if(button.hasAttribute("data-review-reference"))form.querySelector("[data-review-amount]")?.click();
     if(button.hasAttribute("data-review-date"))date.focus();
     if(button.hasAttribute("data-review-category"))(pending?lookup:slipCategory).focus();
@@ -12799,8 +12817,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
   const close=$("moneyClose");
   const closeShortcut=close.getAttribute("aria-keyshortcuts")?.includes("Alt+C")?
     optionalShortcut(close,"Alt+X","확인 후 닫기"):null;
+  // The split option is hidden for one item and can retain an earlier unchecked state.
+  const oneVoucher=()=>lines.length===1||single.checked;
   function reviewItems(){
-    const projections=manualStockProjections(lines,f.kind.value,single.checked,catalog,stockById,db.componentRecipes);
+    catalog??=new Map(db.finance.products.map(p=>[p.id,p]));
+    lineSpecs??=currentProductSpecs(db);
+    const projections=manualStockProjections(lines,f.kind.value,oneVoucher(),catalog,stockById,db.componentRecipes);
     const holds=manualLineHoldHints(lines,f.kind.value,f.party.value,catalog,stockById,db.componentRecipes,db.holds);
     const items=manualOrderRows(lines,catalog,taxFreeItems,lineSpecs);
     for(const item of items){
@@ -12816,7 +12838,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
     return items;
   }
   preview.onclick=()=>{
-    if(save.disabled||preview.hidden||lines.length<2||$("manualPreview")?.open||deferTaxReview(preview))return;
+    if(save.disabled||preview.hidden||$("manualPreview")?.open||deferTaxReview(preview))return;
     $("manualPreview")?.remove();
     if(!canLeaveManualLine())return;
     lines[current]=read();
@@ -12847,16 +12869,18 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
     }
     const heading=f.kind.value==="sale"?"매출 거래명세 미리보기":"매입 내역 미리보기";
     const book=f.planBook?.value&&db.finance.books.find(b=>b.id===f.planBook.value);
-    const payment=manualPreviewPayment(f.kind.value,single.checked,f.paymentMethod?.value,payload.duePlan,book);
+    const combined=oneVoucher();
+    const payment=manualPreviewPayment(f.kind.value,combined,f.paymentMethod?.value,payload.duePlan,book);
     const caption=[f.date.value,f.party.selectedOptions[0]?.text,f.reference.value,
-      single.checked?"한 전표":"품목별 분리",payment].filter(Boolean).join(" · ");
-    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),form,db.finance.slipCategories,catalog,f.kind.value,stockById,db.componentRecipes,index=>{
+      combined?"한 전표":"품목별 분리",payment].filter(Boolean).join(" · ");
+    previewManualLines(items,heading,caption,voucherConflict(lines,combined,f.kind.value,stockById),form,db.finance.slipCategories,catalog,f.kind.value,stockById,db.componentRecipes,combined,index=>{
       if(!preview.isConnected||save.disabled)return;
       const row=lines[index];
       const issue=lineIssue(row);
       const field=issue?f[issue.field]:quantityReminder(row)?f.qty:reviewPrice(row)?f.price:changedTaxBasis(row)||hasExemptTax(row)?f.tax:
         items[index].stockWarning?f.manualStock:null;
-      edit(index);
+      if(lines.length>1)edit(index);
+      else f.sku.focus();
       if(field&&!field.disabled&&!field.readOnly)focusSlipField(field);
     });
   };
@@ -12984,7 +13008,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
     reviewError="";
     single.parentElement.hidden=!multi;
     closeShortcut?.(multi);
-    preview.hidden=clear.hidden=sort.hidden=!multi;
+    clear.hidden=sort.hidden=!multi;
+    preview.hidden=!multi&&(!f.party.value||!f.sku.value||!!f.costType.value);
     add.hidden=!!f.costType.value||!products.size;
     add.disabled=!f.party.value||lines.length>=10;
     if(!add.disabled&&[missingItemParty,manualItemLimit].includes($("moneyError").textContent))
@@ -19239,7 +19264,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   // Clicking a non-input area can leave focus on the dialog itself.
   dialog.onkeydown=async e=>{
-    const listAction=batch&&dialog.open&&!$("manualItemList").hidden&&manualListShortcut(e);
+    const listAction=batch&&dialog.open&&manualListShortcut(e,!$("manualItemList").hidden);
     if(listAction){
       if(listAction==="confirmClose"&&!manualClose)return;
       const target=listAction==="payment"?manualPaymentTarget(form.elements,$("manualVoucher")):

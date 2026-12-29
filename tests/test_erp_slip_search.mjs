@@ -1464,7 +1464,22 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickHistoryOrigin,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,reportRow} from "../static/erp/ledger.js";
+{
+  const books=new Map([["b1",{name:"본점",profile:{book_no:"102"},balance:987654}]]);
+  const trade={kind:"sale",party_id:"a",payment_plan:{method:"bank",book:"b1"}};
+  for(const kind of ["sale","purchase"]){
+    for(const state of ["posted","draft"])
+      assert.equal(quickHistoryPayment({...trade,kind,state},books),"입력 시 예정 · 은행 · 본점 · 102");
+    assert.equal(quickHistoryPayment({kind},books),"");
+    assert.equal(manualPreviewPayment(kind,true,"bank",null,books.get("b1")),"결제 예정 · 은행 · 본점 · 102 · 장부 미반영");
+  }
+  assert.equal(quickHistoryPayment(trade,new Map()),"입력 시 예정 · 은행 · 장부 재확인");
+  assert.equal(quickHistoryPayment({...trade,kind:"receipt",book_id:"b2",book:"금고"},books),"금고");
+  assert.equal(quickHistoryPayment({...trade,kind:"sale_return"},books),"");
+  assert.equal(quickHistoryPayment({kind:"income",book_id:"b2",book:"금고"},books),"");
+  console.log("PASS quick history labels planned books separately from actual settlement entries");
+}
 {
   const entry={party_id:"S",kind:"sale",trade_date:"2026-12-23",reference:"ROW-02",voucher_ref:"A",
     voucher_line:2,voucher_count:3,balju_order:"SO-01",balju_line:"L-2"};
@@ -4489,11 +4504,15 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
     [{key:"ㅜ",code:"KeyN",altKey:true},"clear"],[{key:"N",altKey:true},"clear"]
   ]){
     assert.equal(manualListShortcut(event),action);
+    assert.equal(manualListShortcut(event,false),action==="preview"?action:undefined);
     assert.equal(manualListShortcut({...event,repeat:true}),action); // consumed without repeating the action
     for(const stop of [{altKey:!event.altKey},{ctrlKey:true},{shiftKey:true},{metaKey:true},
       {isComposing:true},{keyCode:229},{defaultPrevented:true},{getModifierState:k=>k==="AltGraph"}])
       assert.equal(manualListShortcut({...event,...stop}),undefined);
   }
+  for(const stop of [{ctrlKey:true},{isComposing:true},{keyCode:229},{defaultPrevented:true}])
+    assert.equal(manualListShortcut({key:"F9",...stop},false),undefined);
+  console.log("PASS one-item F9 review preserves regular payment and close shortcuts");
   assert.equal(manualListShortcut({key:"F5"}),undefined);
   assert.equal(manualListShortcut({key:"c",altKey:true}),undefined);
   console.log("PASS multi-line F11 payment focus and Alt+X close honor IME and shortcut boundaries");
