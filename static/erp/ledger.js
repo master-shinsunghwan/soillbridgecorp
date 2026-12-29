@@ -5,7 +5,7 @@ import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalA
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderReturnLimit,saleOrderRows} from "./stock.js";
-import {tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -4836,21 +4836,44 @@ export function ledgerItemAmounts(records){
   return totals;
 }
 
-export function ledgerRollup(records,mode){
+// Count only explicit shared vouchers, even when a filter hides their first line.
+// A reversal is a separate event. Never merge rows by a displayed reference alone.
+export function ledgerVoucherCount(rows){
+  const seen=new Set();
+  let singles=0;
+  for(const r of rows){
+    const group=r.settlement_group||(r.voucher_ref&&r.manual_group);
+    if(!group){singles++;continue;}
+    seen.add(JSON.stringify([r.settlement_group?"settlement":"manual",group,r.party_id,r.kind,r.effective_on,sign(r)]));
+  }
+  return singles+seen.size;
+}
+
+function ledgerTypeTotals(records){
   const groups=new Map();
   for(const r of records){
-    const type=mode==="type";
-    const key=type?kinds[r.kind]+(r.cost_type?" · "+costs[r.cost_type]:""):r.effective_on;
-    const values=groups.get(key)||(type?[0,0n,0n,0n]:[0n,0n]);
-    if(type){
-      values[0]++;
-      values[1]+=BigInt(sign(r))*BigInt(r.gross);
-    }
-    values[values.length-2]+=BigInt(r.ar);
-    values[values.length-1]+=BigInt(r.ap);
-    groups.set(key,values);
+    const label=kinds[r.kind]+(r.cost_type?" · "+costs[r.cost_type]:"");
+    if(!groups.has(label))groups.set(label,{kind:r.kind,rows:[],gross:0n,ar:0n,ap:0n});
+    const g=groups.get(label);
+    g.rows.push(r);
+    g.gross+=BigInt(sign(r))*BigInt(r.gross);
+    g.ar+=BigInt(r.ar);
+    g.ap+=BigInt(r.ap);
   }
-  if(mode==="type")return Array.from(groups,([label,values])=>[label,...values]);
+  return Array.from(groups,([label,g])=>({
+    kind:g.kind,values:[label,ledgerVoucherCount(g.rows),g.gross,g.ar,g.ap]
+  }));
+}
+
+export function ledgerRollup(records,mode){
+  if(mode==="type")return ledgerTypeTotals(records).map(group=>group.values);
+  const groups=new Map();
+  for(const r of records){
+    const values=groups.get(r.effective_on)||[0n,0n];
+    values[0]+=BigInt(r.ar);
+    values[1]+=BigInt(r.ap);
+    groups.set(r.effective_on,values);
+  }
   let ar=0n,ap=0n;
   return [...groups.keys()].sort().map(day=>{
     const changes=groups.get(day);
@@ -4890,7 +4913,7 @@ export function reportRow(values,columns,tradeKind){
     const tone=currency&&amountTone(v);
     const attr=tone?' data-amount="'+tone+'"':"";
     const text=typeof v==="bigint"?money(v):v;
-    const content=tradeKind&&title==="구분"?tradeLabel(tradeKind,text):esc(text);
+    const content=tradeKind&&(title==="구분"||title==="거래구분")?tradeLabel(tradeKind,text):esc(text);
     return `<td data-label="${esc(title)}"${attr}>${content}</td>`;
   }).join("")+"</tr>";
 }
@@ -13083,12 +13106,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       '<label><input type="checkbox" name="monthly">월계</label>'+
       '<label><input type="checkbox" name="running">누계</label>'+
       '<label><input type="checkbox" name="typeTotals">거래 구분 합계</label>';
-    const typeHeaders=["거래구분","전표 수","전표액 (취소 차감)","미수 증감","미지급 증감"];
+    const typeHeaders=["거래구분","전표 수 (취소 별도)","전표액 (취소 차감)","미수 증감","미지급 증감"];
+    const typeLines=part=>ledgerTypeTotals(part).map(({kind,values})=>reportRow(values,typeHeaders,kind));
+    const countText=part=>"전표 "+money(ledgerVoucherCount(part))+"건 · 상세 "+money(part.length)+"행";
     function typeTable(part){
       if(sums.hidden||!sums.querySelector("[name=typeTotals]").checked||!part.length)return "";
       return `<div class="ledgerTypes"><h3>거래 구분 합계</h3><table>
         <thead><tr>${typeHeaders.map(t=>"<th>"+esc(t)+"</th>").join("")}</tr></thead>
-        <tbody>${ledgerRollup(part,"type").map(values=>reportRow(values,typeHeaders)).join("")}</tbody>
+        <tbody>${typeLines(part).join("")}</tbody>
         </table></div>`;
     }
     sums.onchange=draw;
@@ -13134,6 +13159,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const mode=pick.value,item=mode==="item",detail=mode==="detail",simple=mode==="simple";
       const periodItems=mode==="periodItems";
       sums.hidden=!detail&&!simple;
+      preview.classList.toggle("ledgerAggregate",sums.hidden&&!periodItems);
       memoMode.disabled=!detail&&!periodItems;
       preview.classList.toggle("wrapMemo",!memoMode.disabled&&memoMode.value==="lines");
       const {filtered:categorized,condition:categoryNote}=categories();
@@ -13145,7 +13171,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         balanceLabel.remove();
       }else if(!balanceLabel.isConnected)proofFilter.closest("label").after(balanceLabel);
       const balanceNote=balanceChoice.value&&period?
-        `<p data-period-balance>이월 미수 ${money(period.ar.opening)}원　미지급 ${money(period.ap.opening)}원　·　종료일 미수 ${money(period.ar.closing)}원　미지급 ${money(period.ap.closing)}원</p>`:"";
+        `<p data-period-balance>이월 미수 ${amountHTML(period.ar.opening,true)}　미지급 ${amountHTML(period.ap.opening,true)}　·　종료일 미수 ${amountHTML(period.ar.closing,true)}　미지급 ${amountHTML(period.ap.closing,true)}</p>`:"";
       const split=parties?.split(detail||simple);
       const groups=split?partyLedgerGroups(matches,parties.selected):null;
       const printable=singleParty?[[title.id,title.code]]:simple&&split?
@@ -13192,8 +13218,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       download.disabled=pending||!data.length||data.length>300||!(detail||simple||itemReport);
       progress.textContent=!(detail||simple||itemReport)?"엑셀은 자세히·간단히·품목별 거래집계·기간별 거래품목에서 저장할 수 있습니다.":
-        data.length>300?"엑셀은 300건까지 지원합니다. 조회 기간이나 범주를 좁혀 주세요.":
-        "엑셀은 소계와 거래 구분 합계를 제외하고 전표 300건까지 저장합니다.";
+        data.length>300?"엑셀은 상세 300행까지 지원합니다. 조회 기간이나 범주를 좁혀 주세요.":
+        "엑셀은 소계와 거래 구분 합계를 제외하고 상세 300행까지 저장합니다.";
       if(pending)progress.textContent="거래처 연락처 조회 중…";
       else if(failed)progress.textContent="연락처 조회 실패 · 표시 안 함을 선택하거나 다시 조회하세요.";
       else if(printBookTel.value)progress.textContent+=contacts.size?
@@ -13208,7 +13234,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           await downloadSheet({op:"ledger_xlsx",actor:db.actor,detail:detail||!!itemReport,itemReport,
             memoMode:memoMode.value==="lines"?"both":memoMode.value,
             rows:data.map(r=>[r.id,r.factor])});
-          progress.textContent=item?"엑셀 "+lines.length+"품목 · 전표 "+data.length+"건":"엑셀 "+data.length+"건 · 누계 제외";
+          progress.textContent=item?"엑셀 "+lines.length+"품목 · "+countText(data):"엑셀 "+countText(data)+" · 누계 제외";
           if(itemReport)progress.textContent+=" · 순매입·순매출 시트 포함";
           if(item)progress.textContent+=" · 거래처별 검산 포함";
         }catch(err){progress.textContent=err.message;}
@@ -13217,25 +13243,25 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       preview.querySelector(".primary").disabled=!data.length||pending||failed;
       const totals=data.reduce((t,r)=>[t[0]+BigInt(r.ar),t[1]+BigInt(r.ap)],[0n,0n]);
       let columns,lines=[];
-      const row=values=>reportRow(values,columns);
+      const row=(values,kind)=>reportRow(values,columns,kind);
       if(periodItems){
         columns=["일자","거래처 · 코드","전표번호","구분",memoMode.value==="hide"?"품목":"품목 · 적요","순수량","단가","공급가액","세액","합계"];
         lines=data.map(r=>{
           const direction=tradeDirection(r);
           const product=products.get(r.sku_id);
-          return row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),
+          return row([r.effective_on,r.party+" · "+r.party_code,printedVoucherNumber(r),caption(r),
             ledgerDescription(memoMode.value,product,r.memo,"코드 미지정"),
             money(direction*BigInt(r.quantity)),money(r.price),money(direction*BigInt(r.gross-r.tax)),
-            money(direction*BigInt(r.tax)),money(direction*BigInt(r.gross))]);
+            money(direction*BigInt(r.tax)),money(direction*BigInt(r.gross))],r.kind);
         });
       }else if(detail||simple){
         const description=r=>ledgerDescription(memoMode.value,products.get(r.sku_id),r.memo);
         columns=["일자","거래처 · 코드","전표번호","구분",...(detail?[memoMode.value==="hide"?"품목":"품목 · 적요","수량","단가","세액"]:[]),"전표액","미수 증감","미지급 증감"];
         function detailLines(part){
-          const result=part.map(r=>row([r.effective_on,r.party+" · "+r.party_code,r.reference,caption(r),
+          const result=part.map(r=>row([r.effective_on,r.party+" · "+r.party_code,printedVoucherNumber(r),caption(r),
             ...(detail?[description(r),r.book_id||r.credit_source_id?"":money(r.quantity*sign(r)),
               r.book_id||r.credit_source_id?"":money(r.price),r.book_id||r.credit_source_id?"":money(r.tax*sign(r))]:[]),
-            money(sign(r)*r.gross),money(r.ar),money(r.ap)]));
+            money(sign(r)*r.gross),money(r.ar),money(r.ap)],r.kind));
           const subtotals=ledgerSubtotals(part,Object.fromEntries([...sums.querySelectorAll("input")].map(c=>[c.name,c.checked])));
           for(const [i,parts] of subtotals){
             result[i]+=parts.map(([label,ar,ap])=>
@@ -13250,10 +13276,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             const [ar,ap]=part.reduce(([a,b],r)=>[a+BigInt(r.ar),b+BigInt(r.ap)],[0n,0n]);
             return `<div class="ledgerPage"><h2>거래처원장 · ${esc(first.party)} · ${esc(first.party_code)}</h2>
               ${phoneLine(first.party_id)}
-              <p>${esc(view.from||current[0].effective_on)} ~ ${esc(view.to||current.at(-1).effective_on)}　조회 결과 ${part.length}건 · 원${condition}</p>
+              <p>${esc(view.from||current[0].effective_on)} ~ ${esc(view.to||current.at(-1).effective_on)}　조회 결과 ${countText(part)} · 원${condition}</p>
               <div><table><thead><tr>${columns.map(c=>"<th>"+esc(c)+"</th>").join("")}</tr></thead>
               <tbody>${detailLines(part).join("")}</tbody></table></div>
-              <p>누계　미수 증감 ${money(ar)}원　미지급 증감 ${money(ap)}원</p>${typeTable(part)}</div>`;
+              <p><b>누계　미수 증감 ${amountHTML(ar,true)}　미지급 증감 ${amountHTML(ap,true)}</b></p>${typeTable(part)}</div>`;
           }).join("")||"<p>선택한 거래처에 해당하는 내역이 없습니다.</p>";
           return;
         }
@@ -13261,7 +13287,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }else if(mode==="type"||mode==="running"){
         columns=mode==="type"?typeHeaders:
           ["일자","누적 미수 증감","누적 미지급 증감"];
-        lines=ledgerRollup(data,mode).map(row);
+        lines=mode==="type"?typeLines(data):ledgerRollup(data,mode).map(values=>row(values));
       }else{
         columns=[item?"품목":mode==="day"?"일자":"월",...(item?["순매입 수량","순매출 수량"]:[]),"미수 증감","미지급 증감"];
         const groups=new Map();
@@ -13285,7 +13311,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }).join(""):"";
       body.innerHTML="<h2>거래처원장 · "+esc(pick.selectedOptions[0].text)+"</h2><p>"+
         esc(title?partyLabel(title):parties?"선택 거래처 "+parties.selected.size+"곳":"전체 거래처")+"　"+esc(view.from||current[0].effective_on)+" ~ "+
-        esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+data.length+"건 · 원"+
+        esc(view.to||current.at(-1).effective_on)+"　조회 결과 "+countText(data)+" · 원"+
         (item?" · 품목코드가 있는 전표만 집계":periodItems?" · 매입·매출 및 반품만 포함 · 반품은 차감, 취소는 반대 부호":mode==="running"?" · 조회 내역만 누적하며 이월 잔액은 제외합니다.":"")+
         condition+"</p>"+phoneLine(title?.id)+"<div><table><thead><tr>"+columns.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+
         "</thead><tbody>"+lines.join("")+"</tbody></table></div>"+amounts+

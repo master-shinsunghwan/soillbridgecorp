@@ -4214,7 +4214,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -7630,6 +7630,26 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview} from "../stat
   assert.deepEqual(ledgerRollup(records,"running").at(-1),["2026-01-03",100n,80n]);
   assert.deepEqual(ledgerRollup(records,"type").at(-1),["수금",2,0n,0n,0n]);
   console.log("PASS as-of book balances, separated party lists, sign, category and cumulative movement");
+}
+
+{
+  const head={id:"a",manual_group:"a",voucher_ref:"M-1",kind:"sale",party_id:"s",factor:1,
+    effective_on:"2026-01-31",gross:3630,ar:3630,ap:0};
+  const child={...head,id:"b",gross:1100,ar:1100};
+  const extra={...head,id:"c",manual_group:null,gross:2750,ar:2750};
+  const records=[head,child,extra];
+  assert.deepEqual(ledgerRollup(records,"type"),[["매출",2,7480n,7480n,0n]]);
+  assert.deepEqual(ledgerRollup([child],"type"),[["매출",1,1100n,1100n,0n]]);
+  const reversed=[head,child].map(r=>({...r,factor:-1,ar:-r.ar}));
+  assert.deepEqual(ledgerRollup([...records,...reversed],"type"),[["매출",3,2750n,2750n,0n]]);
+  assert.equal(ledgerVoucherCount([head,{...child,party_id:"t"}]),2);
+  assert.equal(ledgerVoucherCount([head,{...child,manual_group:"b"}]),2);
+  assert.equal(ledgerVoucherCount([head,child].map(r=>({...r,voucher_ref:null}))),2);
+  assert.equal(ledgerVoucherCount([head,child].map(r=>({...r,kind:"receipt",settlement_group:"a",voucher_ref:null}))),1);
+  assert.equal(ledgerVoucherCount([{balju_order:"A",balju_line:1},{balju_order:"A",balju_line:2}]),2);
+  assert.match(reportRow(["수금",1],["거래구분","전표 수"],"receipt"),/data-trade-tone="income"/);
+  assert.match(reportRow(["반입",1],["거래구분","전표 수"],"sale_return"),/data-trade-tone="return"/);
+  console.log("PASS ledger print counts shared vouchers once and keeps every filtered posting and reversal");
 }
 
 {

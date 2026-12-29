@@ -1218,6 +1218,12 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #tradePreview.ledgerSummary .ledgerSubtotal td:first-child{grid-column:1/-1}
 }
 #tradePreview.ledgerSummary section p{overflow-wrap:anywhere}
+#tradePreview.ioReport.ledgerSummary tr td[data-amount],
+#tradePreview.ioReport.ledgerAggregate tr :is(th,td):nth-child(n+2),
+#tradePreview.ioReport.ledgerSummary .ledgerTypes tr td:nth-child(n+2){text-align:right}
+#tradePreview.ledgerSummary.ledgerAggregate td[data-amount],
+#tradePreview.ledgerSummary .ledgerTypes td[data-amount],
+#tradePreview.ledgerSummary [data-period-balance] [data-amount]{font-weight:750}
 #tradePreview.ledgerSummary.wrapMemo tr td[data-label="품목 · 적요"]{white-space:pre-line;text-align:left;overflow-wrap:anywhere}
 @media screen and (max-width:760px){
  #tradePreview.ledgerSummary .buttons:has([data-categories]) label:first-child{grid-column:auto}
