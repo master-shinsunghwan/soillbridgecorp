@@ -7719,6 +7719,61 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
+import {privateCopyError,privateEditError} from "../static/erp/ledger.js";
+{
+  const options={party:"dest",sourceParty:"src",side:"purchase",sources:["orig"]};
+  const source={id:"orig",party_id:"src",sku_id:"kit",side:"purchase",price:1760,quantity:3,active:true,alias:"전용 세트",revision:1};
+  const db={actor:"1",permissions:["erp_finance_view","erp_finance_write"],
+    parties:["src","dest"].map((id,i)=>({id,code:"P"+i,name:"동명상사",trade_side:"purchase"})),
+    finance:{products:[{id:"kit",code:"KIT",name:"세트",unit:"개"}],privateBooks:[],privateItems:[source]}};
+  const check=(change,expected,opts={})=>{
+    const fresh=structuredClone(db);
+    change(fresh);
+    assert.match(privateCopyError(db,fresh,{...options,...opts}),expected);
+  };
+  check(d=>d.finance.privateItems.push({...source,id:"other",party_id:"dest",side:"sale"}),/^$/);
+  check(d=>d.actor="2",/권한/);
+  check(d=>d.permissions.pop(),/권한/);
+  check(()=>{},/중복/,{sources:["orig","orig"]});
+  check(()=>{},/거래처/,{sourceParty:"dest"});
+  check(()=>{},/거래처/,{side:"sale"});
+  check(d=>d.parties[0].code="P1",/거래처/);
+  check(d=>d.parties[1].trade_side="sale",/거래처/);
+  check(d=>d.finance.products[0].unit="박스",/품목 정보/);
+  check(d=>d.finance.products.push({...d.finance.products[0],id:"second"}),/품목 정보/);
+  check(d=>delete d.finance.privateBooks,/전용품목장/);
+  for(const party_id of ["src","dest"])
+    check(d=>d.finance.privateBooks.push({party_id,side:"purchase",enabled:false}),/중지/);
+  for(const active of [true,false])
+    check(d=>d.finance.privateItems.push({...source,id:"new",party_id:"dest",active}),/받는 장부/);
+  for(const change of [{active:false},{suspended:true},{quantity:2},{price:1},{alias:"새 이름"},{revision:2},{id:"next"},{party_id:"other"}])
+    check(d=>Object.assign(d.finance.privateItems[0],change),/원본/);
+  check(d=>d.finance.privateItems.push({...source,id:"other"}),/원본/);
+  check(d=>d.finance.privateItems.push({...source,party_id:"else"}),/원본/);
+  assert.equal(activePrivateParties({privateItems:[{...source,suspended:true}]},"purchase").size,0);
+  console.log("PASS private copy rechecks both ledgers, source revisions, units and stopped destinations");
+  const edit={party:"src",side:"purchase",sku:"kit"};
+  const verify=(change,expected)=>{
+    const fresh=structuredClone(db);
+    change(fresh);
+    assert.match(privateEditError(db,fresh,edit),expected);
+  };
+  verify(()=>{},/^$/);
+  verify(d=>d.finance.privateItems[0].revision++,/기존 전용품목/);
+  verify(d=>d.finance.privateItems[0].active=false,/기존 전용품목/);
+  verify(d=>d.finance.products[0].unit="박스",/품목 정보/);
+  verify(d=>d.finance.privateBooks.push({party_id:"src",side:"purchase",enabled:false}),/중지/);
+  db.permissions.push("erp_view");
+  db.itemProfiles=[{code:"KIT",quantity:3,purchase_price:1700}];
+  verify(d=>d.itemProfiles[0].purchase_price++,/^$/);
+  db.finance.privateItems=[];
+  verify(d=>d.itemProfiles[0].purchase_price++,/기준 수량·단가/);
+  verify(d=>d.itemProfiles[0].quantity++,/기준 수량·단가/);
+  verify(d=>d.finance.privateItems.push(source),/기존 전용품목/);
+  verify(d=>d.finance.privateItems.push({...source,party_id:"dest"}),/^$/);
+  console.log("PASS private edits compare the original terms and only new items recheck catalogue defaults");
+}
+
 import {renewalPreview,renewalChange,renewalSourceError,filterRenewals} from "../static/erp/ledger.js";
 {
   assert.deepEqual(renewalChange({price:1810},2961),{label:"인상",detail:"+1,151원 · +63.59%"});
