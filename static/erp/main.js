@@ -602,7 +602,8 @@ function draw(){
   if(!journal)$("daybook").replaceChildren();
   tree(db,active,v,labels,warehouses,itemTypes,navigate);
   if(journal)return daybook(db,v,navigate,refresh,rows=>copySelectedSlips(db,rows,api,refresh,navigate),
-    {receipt:journalReceipt,statements:journalStatements,history:entry=>showEntryHistory(db,api,entry),
+    {receipt:(data,row,entries)=>journalReceipt(data,row,entries,api),
+      statements:(data,rows)=>journalStatements(data,rows,api),history:entry=>showEntryHistory(db,api,entry),
       enterTrade:(kind,id)=>ledger.openJournal(db,kind,id,v),
       openPlan:entry=>planEditor(db,entry,api,refresh),
       journalCopyBook,compareStatements,sourceStock:voucherStockLabels(db),

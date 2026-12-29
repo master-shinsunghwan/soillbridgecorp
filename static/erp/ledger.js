@@ -13130,7 +13130,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const lines=statementVoucherRows(all,focused);
         if(!canWrite()||!lines.length)return;
         preview.close();
-        journalStatements(db,lines);
+        journalStatements(db,lines,api);
       };
       controls.append(voucherButton);
     }
@@ -13193,7 +13193,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         combinedPeriod.onclick=()=>{
           if(!canWrite()||!seller||pending||proof)return;
           preview.close();
-          showTradePeriod(db,{from:view.from||current[0].effective_on,to:view.to||current.at(-1).effective_on},seller);
+          showTradePeriod(db,{from:view.from||current[0].effective_on,to:view.to||current.at(-1).effective_on},seller,api);
         };
         periodStatements.textContent="조회 매출 명세서 "+sales.length+"건";
         periodStatements.disabled=!sales.length||pending;
@@ -14792,7 +14792,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(op==="manualStatement"){
       if(!canWrite()||!selected)return;
       const rows=selected.kind==="sale"?manualPrintRows(all,selected):statementVoucherRows(all,selected);
-      if(rows.length)journalStatements(db,rows);
+      if(rows.length)journalStatements(db,rows,api);
       return;
     }
     if(op==="printVoucherLine"){

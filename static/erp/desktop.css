@@ -670,6 +670,15 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #statementPrint .signLines span{padding-bottom:26px;border-bottom:1px solid currentColor}
 #statementPrint table{display:table;width:100%;table-layout:fixed;min-width:0}
 #statementPrint thead{display:table-header-group}
+#statementPrint tbody tr td[data-amount],#statementRegister tbody tr td[data-amount],#reportDialog tbody tr td[data-amount]{text-align:right;font-variant-numeric:tabular-nums}
+#statementPrint h3 [data-amount],#reportDialog h3 [data-amount]{font-weight:750;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#statementPrint .buttons [role=alert]{flex-basis:100%;overflow-wrap:anywhere;color:var(--clay)}
+@media print{
+ body:has(#reportDialog[data-statement-review][open]):not(:has(#statementPrint[open]))>:not(#reportDialog),
+ #reportDialog[data-statement-review][open]>*,#statementPrint[data-print-hold] section{display:none!important}
+ #reportDialog[data-statement-review][open]::before{content:"거래명세서 인쇄 메뉴에서 출력하세요."}
+ #statementPrint[data-print-hold]::before{content:"원전표를 다시 확인하세요."}
+}
 #statementPrint :is(th,td){position:static;padding:6px;white-space:normal;overflow-wrap:anywhere;text-align:left}
 #statementPrint :is(th,td):nth-child(n+5),#statementPrint h3{text-align:right}
 #statementPrint .statementItemLines th:nth-child(4){width:24%}

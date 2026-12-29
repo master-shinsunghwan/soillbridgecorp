@@ -1,10 +1,31 @@
 import {downloadStockSheet as downloadSheet} from "./stock.js";
 import {arrangePrintRows,baljuIdentityMatcher,bindSearchInput,ledgerMatcher,lookupOrder} from "./desktop.js";
 
+import {highlightWon,markAmount} from "./amounts.js";
+
+const statementAmounts=new Set(["단가","공급가액","세액","합계","수금액","현재 미수","수금·차감","청구 잔액"]);
+function statementCell(td,label,value){
+  td.dataset.label=label;
+  if(statementAmounts.has(label))markAmount(td,value);
+  if(label==="구분"){
+    const tone=value==="매출"?"sale":value==="반품"||value==="반입"?"return":value==="수금"||value==="입금"?"income":"";
+    if(tone){
+      td.replaceChildren();
+      add(td,"span",value).dataset.tradeTone=tone;
+    }
+  }
+}
+
+function colorTotals(node){
+  node.innerHTML=highlightWon(node.innerHTML);
+  return node;
+}
+
 const fmt=n=>n.toLocaleString("ko-KR");
 function preview(title,caption,headers,rows,total,note){
   const dialog=document.getElementById("reportDialog");
   dialog.replaceChildren();
+  dialog.toggleAttribute("data-statement-review",headers.includes("전표번호")&&headers.includes("공급가액"));
   const heading=add(dialog,"h2",title);
   heading.id="reportTitle";
   const content=add(dialog,"section");
@@ -19,12 +40,12 @@ function preview(title,caption,headers,rows,total,note){
     row.forEach((value,i)=>{
       const numeric=typeof value==="number"||typeof value==="bigint";
       const td=add(tr,"td",numeric?fmt(value):value);
-      td.dataset.label=headers[i];
+      statementCell(td,headers[i],value);
       if(numeric)td.className="num";
     });
   }
   if(!rows.length)add(content,"p","등록된 품목이 없습니다.");
-  add(content,"h3",total);
+  colorTotals(add(content,"h3",total));
   const actions=add(dialog,"div");
   actions.className="buttons";
   add(actions,"button","닫기").onclick=()=>dialog.close();
@@ -250,7 +271,7 @@ export function journalSalesOnly(finance,checked){
   return selection.length&&(purchases||returns)?{selection,purchases,returns}:null;
 }
 
-export function journalStatements(db,selection){
+export function journalStatements(db,selection,api){
   if(!db.permissions.includes("erp_finance_write")||document.querySelector("dialog[open]"))return;
   const mixed=journalSalesOnly(db.finance,selection);
   const checked=mixed?.selection??selection;
@@ -320,7 +341,7 @@ export function journalStatements(db,selection){
         return;
       }
     }
-    drawJournalStatements(db,dialog,list,actions,scope);
+    drawJournalStatements(db,dialog,list,actions,scope,api);
   }
   draw();
   dialog.onclose=()=>dialog.remove();
@@ -356,11 +377,11 @@ export function journalBalances(selected,entries,groups=[]){
   return balances;
 }
 
-function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial,linkedReturns,linkedGross}){
+function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,partial,linkedReturns,linkedGross},api){
   const single=originalManualOrder(selected)?.[0].sale.voucher_ref;
   const grouped=groupedStatements(selected);
   // Keep date edits local to this exact selection, including the blank date override.
-  const options={written:focused?.trade_date,journalDate:{initial:focused?.trade_date||""},
+  const options={review:printReview(db,api,selected.map(r=>r.sale.id)),written:focused?.trade_date,journalDate:{initial:focused?.trade_date||""},
     lineScope:statementPrintScope(selected)};
   if(!selected.length){
     add(list,"p","취소되지 않은 매출·반입 전표만 선택하세요. 선택한 내역 전체를 확인한 뒤 다시 시도하세요.");
@@ -417,7 +438,7 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
         const button=add(line,"button",`보관본 ${archive.sheet.revision}차 보기 · ${fmt(gross)}원`);
         button.type="button";
         button.setAttribute("aria-label",sale.reference+" "+button.textContent);
-        button.onclick=()=>printStatement([archive.sheet],{},db.actor);
+        button.onclick=()=>printStatement([archive.sheet],{review:printReview(db,api,[sale.id])},db.actor);
         if(difference)add(line,"span",` 현재 금액 ${fmt(difference<0n?-difference:difference)}원 ${difference<0n?"감소":"증가"}`);
       }
     }
@@ -436,7 +457,7 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
     review.setAttribute("aria-describedby",info.id);
     review.onclick=()=>{
       if(bill.error)return;
-      printRegister(selected,{...bill,day:db.asOf.slice(0,10)});
+      printRegister(selected,{...bill,day:db.asOf.slice(0,10)},options.review);
     };
     if(grouped.length&&selected.length>1){
       const combined=add(actions,"button",single?"전표 전체 미리보기":"거래처별 집계");
@@ -449,7 +470,7 @@ function drawJournalStatements(db,dialog,list,actions,{selected,count,focused,pa
   }
 }
 
-export function journalReceipt(db,row,entries){
+export function journalReceipt(db,row,entries,api){
   if(!db.permissions.includes("erp_finance_write")||row.factor!==1)return;
   const payment=entries.get(row.id);
   if(payment?.kind!=="receipt"||payment.state!=="posted"||payment.reversal_id)return;
@@ -458,7 +479,7 @@ export function journalReceipt(db,row,entries){
   const options=statementOptions(sale,[sale],[payment],false);
   if(!options.payments)return;
   const single=()=>printStatement([{party:sale.party,rows:[[sale.trade_date,sale.reference]]}],
-    {payments:options.payments,focused:true},db.actor,db.asOf);
+    {payments:options.payments,focused:true,review:printReview(db,api,[sale.id])},db.actor,db.asOf);
   if(payment.settlement_group){
     // A single payment may have multiple accounting allocations. Print just that payment.
     const parts=[...entries.values()].filter(e=>e.settlement_group===payment.settlement_group)
@@ -479,9 +500,100 @@ export function journalReceipt(db,row,entries){
       payments.push([line[0],line[1],"품목 "+target.voucher_line+" 배정",line[3]]);
     }
     return ()=>printStatement([{party:sale.party,rows:[[sale.trade_date,sale.voucher_ref]]}],
-      {payments,focused:true,wholePayment:true},db.actor,db.asOf);
+      {payments,focused:true,wholePayment:true,review:printReview(db,api,parts.map(p=>p.target_id))},db.actor,db.asOf);
   }
   return single;
+}
+
+// Re-read just before printing. Ignore order ranks and changes on unrelated vouchers.
+function statementPrintFacts(finance,selection){
+  const {entries,products,revisions}=finance;
+  const ids=new Set(selection.ids);
+  const period=selection.period;
+  if(period){
+    const codes=new Set(period.codes);
+    const bySale=new Map(entries.filter(e=>e.kind==="sale").map(e=>[e.id,e.party_code]));
+    for(const e of entries){
+      if(e.state!=="posted"||e.reversal_id||e.trade_date<period.from||e.trade_date>period.to)continue;
+      if(e.kind==="sale"&&codes.has(e.party_code))ids.add(e.id);
+      if(e.kind==="sale_return"&&codes.has(bySale.get(e.target_id)))ids.add(e.target_id);
+    }
+  }
+  if(!ids.size||ids.has(undefined)||ids.has(null))return;
+  const sku=new Set(),seen=new Set(),rows=[];
+  for(const e of entries){
+    if(ids.has(e.id)){
+      if(e.kind!=="sale"||seen.has(e.id))return;
+      seen.add(e.id);
+      if(e.sku_id)sku.add(e.sku_id);
+    }else if(!ids.has(e.target_id)||e.state==="discarded")continue;
+    rows.push([e.id,e.target_id,e.kind,e.state,e.reversal_id,e.trade_date,e.reference,e.voucher_ref,
+      e.voucher_line,e.voucher_count,e.party_id,e.party_code,e.party,e.sku_id,e.cost_type,e.quantity,
+      e.price,e.tax,e.gross,e.remaining,e.book_id,e.settlement_group,e.settlement_count,e.receipt_group,e.memo]);
+  }
+  if(seen.size!==ids.size)return;
+  const labels=products.filter(p=>sku.has(p.id)).map(p=>[p.id,p.code,p.name,p.unit]);
+  if(labels.length!==sku.size)return;
+  const saved=revisions.filter(v=>ids.has(v.sale_id)).map(v=>[v.id,v.sale_id,v.revision]);
+  const sort=(a,b)=>String(a[0]).localeCompare(String(b[0]));
+  return JSON.stringify([rows.sort(sort),labels.sort(sort),saved.sort(sort)]);
+}
+
+export function statementPrintError(db,fresh,selection){
+  if(!db.actor||fresh?.actor!==db.actor||!fresh.finance||!fresh.permissions?.includes("erp_finance_write"))
+    return "사용자 또는 회계 권한이 변경되었습니다. 다시 로그인한 뒤 확인하세요.";
+  const original=statementPrintFacts(db.finance,selection);
+  if(!original||original!==statementPrintFacts(fresh.finance,selection))
+    return "매출·반품·수금 또는 보관 내역이 변경되었습니다. 인쇄를 중단했습니다. 창을 닫고 장부를 다시 조회하세요.";
+  return "";
+}
+
+function printReview(db,api,ids,period){
+  const selection={ids,period};
+  return async()=>statementPrintError(db,await api(),selection);
+}
+
+function confirmPrint(modal,button,review){
+  const controls=button.closest(".buttons");
+  const status=add(controls,"span");
+  status.setAttribute("role","alert");
+  status.hidden=true;
+  let busy=false;
+  button.onclick=async()=>{
+    if(busy||button.disabled||!modal.open)return;
+    busy=true;
+    button.focus({preventScroll:true});
+    button.setAttribute("aria-busy","true");
+    const fields=controls.querySelectorAll("input,select");
+    for(const field of fields)field.inert=true;
+    status.hidden=false;
+    status.textContent="원전표와 반품 내역을 확인하고 있습니다.";
+    modal.dataset.printHold="";
+    try{
+      const error=await review();
+      if(!modal.open||!modal.matches(":modal"))return;
+      if(error){
+        status.textContent=error;
+        status.scrollIntoView({block:"nearest"});
+        return;
+      }
+      delete modal.dataset.printHold;
+      status.hidden=true;
+      window.print();
+    }catch{
+      status.textContent="원전표 확인에 실패했습니다. 연결을 확인하고 다시 인쇄하세요.";
+      if(modal.open)status.scrollIntoView({block:"nearest"});
+    }finally{
+      for(const field of fields)field.inert=false;
+      button.removeAttribute("aria-busy");
+      busy=false;
+    }
+  };
+  modal.addEventListener("keydown",e=>{
+    if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.code!=="KeyP")return;
+    e.preventDefault();
+    if(!e.repeat)button.click();
+  });
 }
 
 function printStatement(documents,options={},actor,asOf){
@@ -719,7 +831,7 @@ function printStatement(documents,options={},actor,asOf){
             const item=expand&&i===3&&itemLabels?.get(values);
             const td=add(tr,"td",item?item.name:typeof value==="number"?fmt(value):value);
             if(item?.unit)add(td,"small","단위 "+item.unit);
-            td.dataset.label=name;
+            statementCell(td,name,value);
           });
         }
         if(proof){
@@ -746,6 +858,7 @@ function printStatement(documents,options={},actor,asOf){
         }
       }
     }
+    pages.querySelectorAll("h3").forEach(colorTotals);
   }
   modal.onchange=e=>{
     if(type.value==="multi"&&[showAmounts,showTotal].includes(e.target)){
@@ -761,7 +874,7 @@ function printStatement(documents,options={},actor,asOf){
   if(written)written.oninput=draw;
   if(options.focused)type.onchange();
   modal.querySelector("[data-close]").onclick=()=>modal.close();
-  print.onclick=()=>window.print();
+  confirmPrint(modal,print,options.review);
   print.onkeydown=e=>{
     if(e.key==="Enter"&&(e.repeat||e.isComposing||e.keyCode===229))e.preventDefault();
   };
@@ -1193,7 +1306,7 @@ function reviewBill(selected,entries,groups){
   return {due,party:groups[0].party,code:groups[0].period.code};
 }
 
-function printRegister(selected,bill=null){
+function printRegister(selected,bill,review){
   if(document.getElementById("statementPrint"))return;
   const {valid,from,to,subtotal,tax,gross}=registerTotals(selected);
   if(!valid.length)return;
@@ -1224,7 +1337,8 @@ function printRegister(selected,bill=null){
   }
   add(buttons,"button","닫기").onclick=()=>modal.close();
   const print=add(buttons,"button","인쇄");
-  print.onclick=()=>window.print();
+  print.dataset.print="";
+  confirmPrint(modal,print,review);
   const page=add(modal,"section");
   add(page,"h2",bill?"청구서 · 검토용":"거래명세서 대장");
   const stamp=bill?add(page,"p"):null;
@@ -1244,7 +1358,7 @@ function printRegister(selected,bill=null){
     const cells=[sale.trade_date,sale.reference,...(bill?[]:[sheet.party+" · "+sale.party_code,state]),
       fmt(sheet.subtotal),fmt(sheet.tax),fmt(amount),...(bill?[fmt(amount-BigInt(sale.remaining))]:[]),
       sale.remaining==null?"—":fmt(sale.remaining)];
-    cells.forEach((v,i)=>{add(tr,"td",v).dataset.label=headers[i];});
+    cells.forEach((v,i)=>statementCell(add(tr,"td",v),headers[i],v));
   }
   if(bill){
     const mode=buttons.querySelector("[name=billItems]");
@@ -1264,6 +1378,7 @@ function printRegister(selected,bill=null){
   }
   add(page,"h3","공급가액 "+fmt(subtotal)+"원　세액 "+fmt(tax)+"원　합계 "+fmt(gross)+"원");
   if(bill)add(page,"h3","수금·차감 "+fmt(gross-bill.due)+"원　청구 잔액 "+fmt(bill.due)+"원");
+  page.querySelectorAll("h3").forEach(colorTotals);
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
@@ -1423,7 +1538,7 @@ function issueListFocus(modal,body,footer,query){
   };
 }
 
-export function showTradePeriod(db,filters,seller=null){
+export function showTradePeriod(db,filters,seller=null,api){
   if(!db.permissions.includes("erp_finance_write")||document.getElementById("statementPeriod"))return;
   if(seller&&(!seller.id||seller.trade_side==="purchase"))return;
   const dialog=document.createElement("dialog");
@@ -1545,7 +1660,8 @@ export function showTradePeriod(db,filters,seller=null){
   preview.onclick=()=>{
     if(rows.some(row=>row.check.checked&&row.article.hidden))return;
     const docs=selected();
-    if(docs.length&&form.reportValidity())printStatement(docs,{written:f.to.value},db.actor);
+    if(docs.length&&form.reportValidity())printStatement(docs,{written:f.to.value,
+      review:printReview(db,api,[],{from:f.from.value,to:f.to.value,codes:docs.map(d=>d.period.code)})},db.actor);
   };
   dialog.querySelector("[data-close]").onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
@@ -1604,7 +1720,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
   const form=modal.querySelector("form"),f=form.elements,footer=modal.lastElementChild;
   if(!ledgerRows)form.querySelector("[data-compare]").onclick=()=>compareStatements(db,
     {source:"saved",from:f.from.value,to:f.to.value,party:f.party.value});
-  if(write&&!ledgerRows)form.querySelector("[data-period]").onclick=()=>showTradePeriod(db,f);
+  if(write&&!ledgerRows)form.querySelector("[data-period]").onclick=()=>showTradePeriod(db,f,null,api);
   const summary=footer.firstElementChild,body=modal.querySelector("tbody"),thead=modal.querySelector("thead tr");
   const headers=[...(write?["선택"]:[]),"매출일","전표번호","매출처 · 코드","거래내역","공급가액","세액","합계","현재 미수","보관 상태","최근 보관 (한국)"];
   headers.forEach(label=>add(thead,"th",label));
@@ -1716,11 +1832,12 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
         copySale.open(lines);
       };
     }
+    const reviewFor=rows=>printReview(db,api,rows.map(r=>r.sale.id));
     print.className="primary";
     print.onclick=()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
       if(selected.length)restoreAfterPrint(printStatement(selected.map(r=>r.sheet),
-        {lineScope:statementPrintScope(selected)},db.actor));
+        {lineScope:statementPrintScope(selected),review:reviewFor(selected)},db.actor));
     };
     groupPrint=add(footer,"button","거래처별 집계 인쇄");
     if(ledgerRows){
@@ -1734,7 +1851,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
         summary.textContent="선택한 매출의 거래처 코드와 전표 정보를 확인하세요.";
         return;
       }
-      restoreAfterPrint(printStatement(documents,{lineScope:statementPrintScope(selected)},db.actor));
+      restoreAfterPrint(printStatement(documents,{lineScope:statementPrintScope(selected),review:reviewFor(selected)},db.actor));
     };
     registerPrint=add(footer,"button","선택 대장 인쇄");
     billPrint=add(footer,"button","선택 청구서");
@@ -1742,9 +1859,12 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       const selected=shown.filter(r=>chosen.has(r));
       const bill=selectedBill(selected,db.finance.entries);
       if(bill.error){summary.textContent=bill.error;return;}
-      restoreAfterPrint(printRegister(selected,{...bill,day:db.asOf.slice(0,10)}));
+      restoreAfterPrint(printRegister(selected,{...bill,day:db.asOf.slice(0,10)},reviewFor(selected)));
     };
-    registerPrint.onclick=()=>restoreAfterPrint(printRegister(shown.filter(r=>chosen.has(r))));
+    registerPrint.onclick=()=>{
+      const selected=shown.filter(r=>chosen.has(r));
+      restoreAfterPrint(printRegister(selected,null,reviewFor(selected)));
+    };
     excel=add(footer,"button","선택 엑셀");
     excel.onclick=async()=>{
       const selected=shown.filter(r=>chosen.has(r)&&!r.sheet.canceled);
@@ -1825,7 +1945,7 @@ export function statementRegister(db,view,api,refresh,ledgerRows=null,originHist
       cell(sheet.party+" · "+sale.party_code);
       cell(sheet.rows[0][3]);
       for(const n of [sheet.subtotal,sheet.tax,sheet.subtotal+sheet.tax,sale.remaining]){
-        cell(n==null?"—":fmt(n)).className="num";
+        markAmount(cell(n==null?"—":fmt(n)),n).className="num";
       }
       cell(state);
       cell(last?last.revision+"차 · "+(archiveStamp(last)||"보관일 미상"):"—");
@@ -1921,7 +2041,7 @@ export function statement(db,sale,api,refresh,revision=null,originHistory=null){
     if(saved&&revision.id!==last.id)add(content,"p","과거 보관본입니다. 최근 보관본은 "+last.revision+"차입니다.");
     if(!saved&&!unchanged){
       const change=statementChangeNote({sale,sheet,last});
-      if(change)add(content,"p",change).dataset.revisionChange="";
+      if(change)colorTotals(add(content,"p",change)).dataset.revisionChange="";
     }
   }
   if(typeof originHistory==="function"){
@@ -1942,7 +2062,7 @@ export function statement(db,sale,api,refresh,revision=null,originHistory=null){
       dialog.insertBefore(internal,actions);
     }
     add(actions,"button","인쇄 메뉴").onclick=()=>printStatement([sheet],
-      {...statementOptions(sale,lines,db.finance.entries,!!saved),lineScope},db.actor,db.asOf);
+      {...statementOptions(sale,lines,db.finance.entries,!!saved),lineScope,review:printReview(db,api,[sale.id])},db.actor,db.asOf);
   }
   if(saved){
     add(content,"p","보관 사유　"+revision.reason);

@@ -634,7 +634,24 @@ import {plannedTrade,selectedReturn,tradeTarget,returnSource,returnReferenceLook
   assert.equal(selectedReturn([],sale,{lines:[sale,{...sibling,movement_id:"ship"}]}),undefined);
   console.log("PASS selected return for a posted trade rejects linked, exhausted, incomplete or reversed sources");
 }
-import {statementPriorBalance} from "../static/erp/reports.js";
+import {statementPriorBalance,statementPrintError} from "../static/erp/reports.js";
+{
+  const sale={id:1,kind:"sale",state:"posted",trade_date:"2026-12-23",sku_id:3,party_code:"S",remaining:8800};
+  const ret={...sale,id:2,target_id:1,kind:"sale_return",quantity:2};
+  const db={actor:1,permissions:["erp_finance_write"],finance:{entries:[sale,ret],products:[{id:3,unit:"개"}],revisions:[]}};
+  const check=(edits,scope={ids:[1]})=>statementPrintError(db,{...db,finance:{...db.finance,...edits}},scope);
+  assert.equal(check({entries:[ret,{...sale,price_order:23},{...sale,id:4}]}),"");
+  assert.match(check({entries:[sale,{...ret,reversal_id:4}]}),/중단/);
+  assert.match(check({entries:[sale,ret,{...ret,id:4}]}),/중단/);
+  assert.match(check({entries:[{...sale,remaining:0},ret]}),/중단/);
+  assert.match(check({products:[{id:3,unit:"박스"}]}),/중단/);
+  assert.match(check({revisions:[{id:1,sale_id:1,revision:1}]}),/중단/);
+  assert.match(statementPrintError(db,{...db,permissions:[]},{ids:[1]}),/권한/);
+  const period={period:{from:sale.trade_date,to:sale.trade_date,codes:["S"]}};
+  assert.equal(check({entries:[sale,ret,{...sale,id:4,party_code:"P"}]},period),"");
+  assert.match(check({entries:[sale,ret,{...sale,id:4}]},period),/중단/);
+  console.log("PASS statement print rechecks selected sales, returns, units, balance, revisions and period membership");
+}
 {
   const sale={id:"s",party_id:"p",kind:"sale",state:"posted",trade_date:"2026-12-03"};
   const finance={entries:[sale,{id:"a",party_id:"p"},{id:"b",party_id:"q"}],
