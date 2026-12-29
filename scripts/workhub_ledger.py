@@ -1032,6 +1032,11 @@ def draft(db, uid, data, receipt_group=None):
                 raise Invalid("기존 전표 후보가 변경되었습니다. ‘기존 전표 다시 조회’ 후 별도 거래 여부를 확인하세요.")
         if candidates and not text(data,"separateReason",160,True):
             raise Invalid("기존 전표 후보가 있습니다. 기존 전표를 연결하거나 별도 거래 사유를 입력하세요.")
+    elif entry["sku_id"] and entry["gross"] % 10:
+        # Also enforce the UI policy for unadjusted manual and movement drafts.
+        # Keep action payloads intact for retries. Returns and charges have no SKU here.
+        entry["tax"] = rounded_product_tax(db, entry)
+        entry["gross"] = entry["quantity"] * entry["price"] + entry["tax"]
     if kind=="sale":
         check_order_sale(db,[entry],entry["balju_line"],entry["balju_order"])
     if entry["gross"] > MAX_AMOUNT:
@@ -1076,13 +1081,20 @@ def draft(db, uid, data, receipt_group=None):
                 %(reference)s, %(memo)s, %(quantity)s, %(price)s, %(tax)s, %(gross)s, %(sku_id)s,
                 %(movement_id)s, %(balju_line)s, %(balju_order)s, %(cost_type)s, %(bank_ref)s, %(receipt_group)s,
                 %(manual_stock_id)s, %(return_mode)s, %(credit_amount)s, %(credit_source_id)s)""", entry)
+    return entry["gross"]
 
 
 def last_trade(db, party_id, sku_id, kind, trade_date):
     return db.execute("""
         SELECT e.id,e.price,e.gross,e.quantity,e.reference,e.trade_date,
                CASE WHEN e.balju_line IS NOT NULL AND origin.payload ? 'baljuLine'
-                    THEN (origin.payload->>'baljuAmount')::bigint END AS reviewed_amount
+                    THEN (origin.payload->>'baljuAmount')::bigint
+                    -- Use only the recorded input, never infer a price from a rounded total.
+                    WHEN origin.operation='draft' AND e.balju_line IS NULL AND e.sku_id IS NOT NULL
+                         AND origin.payload->'qty'=to_jsonb(e.quantity)
+                         AND origin.payload->'price'=to_jsonb(e.price)
+                         AND jsonb_typeof(origin.payload->'tax')='number'
+                    THEN e.gross-e.tax+(origin.payload->>'tax')::bigint END AS reviewed_amount
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.decision_id
         JOIN erp.action origin ON origin.id=e.id
         WHERE e.party_id=%s AND e.sku_id=%s AND e.kind=%s AND e.trade_date<=%s
@@ -1647,9 +1659,6 @@ def draft_items(db, uid, data, stock_allowed):
             seen.add((sku, warehouse))
             ref = base if index == 1 else f"{base}-{index:02}"
             line = dict(common, **item, reference=ref)
-            total += number(line) * money(line, "price", 1) + money(line, "tax")
-            if single and total > MAX_AMOUNT:
-                raise Invalid("한 전표 합계는 1조원 미만으로 입력하세요.")
             # Keep the original request as the first draft for retry and selection.
             # Child actions retain their own private price basis and the shared internal notes.
             child = uid
@@ -1657,7 +1666,9 @@ def draft_items(db, uid, data, stock_allowed):
                 child = db.execute("""INSERT INTO erp.action(id,actor,operation,payload)
                     SELECT gen_random_uuid(),actor,operation,%s FROM erp.action WHERE id=%s RETURNING id""",
                     (Jsonb(dict(line, groupRequest=str(uid), manualItem=index, oneVoucher=single)), uid)).fetchone()["id"]
-            draft(db, child, line)
+            total += draft(db, child, line)
+            if single and total > MAX_AMOUNT:
+                raise Invalid("한 전표 합계는 1조원 미만으로 입력하세요.")
         except Invalid as exc:
             raise Invalid(f"{index}번째 품목 · {exc}") from exc
     if "duePlan" in data:

@@ -2263,6 +2263,34 @@ class Inventory(unittest.TestCase):
                        baljuLine=self.code,baljuOrder="TEST",baljuAmount=3257)
         self.quantity(100,0,0,100)
 
+    def test_manual_product_batch_rounds_each_sku_before_due_plan(self):
+        self.write("sku", code=self.code+"X", name="덮개", safety=0, unit="개", warehouse="본창고")
+        skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
+        sku, lid = skus[self.code.upper()], skus[self.code.upper()+"X"]
+        plan = dict(planned=datetime.now(erp.KST).date().isoformat(), amount=6520, note="예정")
+        second = dict(sku=lid, qty=1, price=2961, tax=296, memo="덮개")
+        args = dict(sku=sku, qty=1, price=2961, tax=296, oneVoucher=True, extraItems=[second])
+        with self.assertRaisesRegex(erp.Invalid, "전액"):
+            self.entry("purchase", False, duePlan=dict(plan, amount=6514), **args)
+        with self.assertRaisesRegex(erp.Invalid, "2번째 품목 · 품목별 10원"):
+            self.entry("purchase", False, **dict(args, extraItems=[dict(second, tax=0)]))
+        self.assertFalse(any(
+            str(r["sku_id"]) == sku for r in self.ledger_state()["entries"]))
+        head = self.entry("purchase", False, duePlan=plan, **args)
+        rows = [r for r in self.ledger_state()["entries"] if r["manual_group"] == head]
+        self.assertEqual([(r["quantity"], r["price"], r["tax"], r["gross"]) for r in rows],
+                         [(1, 2961, 299, 3260)] * 2)
+        import workhub_ledger
+        posted = self.entry("purchase", sku=sku, qty=1, price=2961, tax=296)
+        with erp.connect() as db:
+            prior = workhub_ledger.last_trade(db, self.part, sku, "purchase", "2026-02-01")
+        self.assertEqual((str(prior["id"]), prior["gross"], prior["reviewed_amount"]), (posted, 3260, 3257))
+        for qty, price, tax, expected in [(3, 1001, 300, 297), (1, 2961, 294, 299), (1, 2961, 299, 299)]:
+            key = self.entry("sale", False, sku=sku, qty=qty, price=price, tax=tax)
+            row = next(r for r in self.ledger_state()["entries"] if str(r["id"]) == key)
+            self.assertEqual((row["tax"], row["gross"]), (expected, qty * price + expected))
+        self.quantity(100,0,0,100)
+
     def test_copy_ten_won_tax_and_linked_duplicate(self):
         sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
         sale = self.entry("sale", qty=1, price=2961, tax=296)
@@ -5100,7 +5128,9 @@ class Inventory(unittest.TestCase):
         with erp.connect() as db:
             move = db.execute("SELECT * FROM erp.fulfilment WHERE action_id=%s", (ship,)).fetchone()
         base = dict(sku=str(move["sku_id"]), date=str(move["moved_on"]), price=1001, qty=3)
-        manual = self.entry("sale",False,**base,tax=300)
+        # Reproduce a legacy draft predating server-side rounding.
+        with patch("workhub_ledger.rounded_product_tax", return_value=300):
+            manual = self.entry("sale",False,**base,tax=300)
         with self.assertRaisesRegex(erp.Invalid, "수기 매출"):
             self.entry("sale",False,**base,movement=ship,tax=297)
         self.write("discard",entry=manual,reason="검증")

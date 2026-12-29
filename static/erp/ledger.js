@@ -4424,18 +4424,42 @@ function copyPrivateBook(db,party,side,destination,api,refresh){
 }
 
 // Offer a separate registration after posting. Never write terms on a trade save.
-export function privateSlipAction(db,row,api,refresh){
-  if(!row?.private_item_source||row.displayLines||!db.permissions.includes("erp_finance_write")||
-    !copyableSlip(row,false)||!row.sku_id||!(row.quantity>0&&row.price>0))return null;
-  const party=db.parties.find(p=>p.id===row.party_id&&p.trade_side===row.kind);
-  const product=db.finance.products.find(p=>p.id===row.sku_id);
-  const matches=i=>i.party_id===row.party_id&&i.side===row.kind;
-  if(!party||!product||db.finance.privateBooks?.some(b=>matches(b)&&!b.enabled)||
-    db.finance.privateItems.some(i=>matches(i)&&i.sku_id===row.sku_id))return null;
-  return ()=>registerSlipItem(db.actor,row,party,product,api,refresh);
+function privateSlipEligible(row){
+  return row?.private_item_source===true&&!row.displayLines&&!row.quick_entry&&!row.private_basis&&
+    copyableSlip(row,false)&&row.sku_id&&row.quantity>0&&row.price>0;
 }
 
-function registerSlipItem(actor,row,party,product,api,refresh){
+// The selected line supplies the terms, even if the catalogue price has since changed.
+export function privateSlipError(db,fresh,row){
+  const access=priceAccessError(db,fresh);
+  if(access)return access;
+  const {party_id:party,kind:side,sku_id:sku}=row;
+  if(!tradePartyMatches(db,fresh,party,side,true))
+    return "거래처 코드·상호·거래 구분이 변경되었습니다. 전표를 다시 조회하세요.";
+  const issue=privateBooksError(db,fresh,[party],side)||priceProductError(db,fresh,sku);
+  if(issue)return issue;
+  for(const {finance} of [db,fresh]){
+    const source=uniqueRecord(finance.entries,row.id);
+    if(!privateSlipEligible(source)||["kind","party_id","sku_id","trade_date","reference","voucher_ref",
+        "voucher_line","voucher_count","quantity","price","gross","tax"].some(key=>source[key]!==row[key]))
+      return "확정 전표의 선택 품목이나 연결 상태가 변경되었습니다. 전표를 다시 조회하세요.";
+    if(finance.privateItems.some(i=>i.party_id===party&&i.side===side&&i.sku_id===sku))
+      return "이미 등록된 전용품목입니다. 전용품목대장에서 사용 상태와 단가를 확인하세요.";
+  }
+  return "";
+}
+
+export function privateSlipAction(db,row,api,refresh){
+  if(!privateSlipEligible(row)||!db.permissions.includes("erp_finance_write"))return null;
+  const party=uniqueRecord(db.parties,row.party_id);
+  const product=uniqueRecord(db.finance.products,row.sku_id);
+  const matches=i=>i.party_id===row.party_id&&i.side===row.kind;
+  if(party?.trade_side!==row.kind||!product||db.finance.privateBooks?.some(b=>matches(b)&&!b.enabled)||
+    !db.finance.privateItems||db.finance.privateItems.some(i=>matches(i)&&i.sku_id===row.sku_id))return null;
+  return ()=>registerSlipItem(db,row,party,product,api,refresh);
+}
+
+function registerSlipItem(db,row,party,product,api,refresh){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),request=requestKey();
   modal.id="slipPrivate";
@@ -4472,7 +4496,10 @@ function registerSlipItem(actor,row,party,product,api,refresh){
     save.disabled=cancel.disabled=alias.disabled=true;
     modal.oncancel=event=>event.preventDefault();
     try{
-      await api({op:"private_item",request,actor,fromSlip:row.id,party:party.id,side:row.kind,sku:product.id,
+      const issue=privateSlipError(db,await api(),row);
+      if(!modal.open||!modal.isConnected)return;
+      if(issue)throw new Error(issue);
+      await api({op:"private_item",request,actor:db.actor,fromSlip:row.id,party:party.id,side:row.kind,sku:product.id,
         revision:0,active:true,alias:alias.value.trim(),qty:row.quantity,price:row.price});
     }catch(err){
       error.textContent=err.message;

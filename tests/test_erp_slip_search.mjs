@@ -7973,7 +7973,7 @@ import {postedPrivateComparison,postedPrivateNotice} from "../static/erp/ledger.
   assert.equal(postedPrivateComparison({...row,balju_line:"line"},[quote]),null);
   console.log("PASS posted voucher flags distinguish quantity, price, revision and inactive terms");
 }
-import {privateSlipAction,privatePriceComparison,privatePickerStep,privateChoiceScroll,privateDraftChange,privateDraftNotice,slipFocusScroll} from "../static/erp/ledger.js";
+import {privateSlipAction,privateSlipError,privatePriceComparison,privatePickerStep,privateChoiceScroll,privateDraftChange,privateDraftNotice,slipFocusScroll} from "../static/erp/ledger.js";
 {
   const scroll=(top,bottom)=>slipFocusScroll({top,bottom},77,602);
   assert.equal(scroll(584,628),26);
@@ -8145,6 +8145,35 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
     assert.equal(typeof action({party_id:"pp",kind:"purchase"}),"function");
   }
   console.log("PASS private registration is explicit, new only and scoped to the posted manual trade");
+}
+{
+  const row={id:"e2",state:"posted",kind:"purchase",party_id:"p",sku_id:"a",quantity:1,
+    price:2961,gross:3260,tax:299,private_item_source:true,voucher_ref:"V",voucher_line:2,voucher_count:2};
+  const db={actor:1,permissions:["erp_finance_view","erp_finance_write","erp_view"],
+    parties:[{id:"p",name:"공통",code:"P",trade_side:"purchase"},{id:"s",name:"공통",code:"S",trade_side:"sale"}],
+    finance:{entries:[{...row,id:"e1",voucher_line:1},row],products:[{id:"a",code:"A",name:"팬",unit:"개"}],
+      privateBooks:[],privateItems:[{party_id:"s",side:"sale",sku_id:"a"}]}};
+  const check=change=>{
+    const fresh=structuredClone(db);
+    change(fresh,fresh.finance,fresh.finance.entries[1]);
+    return privateSlipError(db,fresh,{...row});
+  };
+  assert.equal(check((_,f,r)=>{f.entries.reverse();r.remaining=0;f.products[0].price=3000;}),"");
+  for(const diff of [{private_item_source:false},{reversal_id:"r"},{state:"draft"},{balju_order:"S-101"},
+    {balju_line:"A-1"},{movement_id:"m"},{quick_entry:true},{private_basis:"q"},{voucher_line:1},
+    {quantity:2},{price:2962},{gross:3257},{tax:296},{party_id:"s"},{sku_id:"b"},{reference:"V2"}])
+    assert.match(check((_,f,r)=>Object.assign(r,diff)),/확정 전표/);
+  assert.match(check((_,f,r)=>f.entries.push(r)),/확정 전표/);
+  assert.match(check((_,f)=>f.entries.pop()),/확정 전표/);
+  assert.match(check(d=>d.actor++),/권한/);
+  assert.match(check(d=>d.parties[0].code="P2"),/거래처/);
+  assert.match(check(d=>d.itemProfiles=[{code:"A",tax_free:true}]),/품목 정보/);
+  assert.match(check((_,f)=>f.privateBooks=null),/전용품목장/);
+  const scope={party_id:"p",side:"purchase",sku_id:"a"};
+  assert.match(check((_,f)=>f.privateBooks.push({...scope,enabled:false})),/중지/);
+  for(const active of [true,false])
+    assert.match(check((_,f)=>f.privateItems.push({...scope,active})),/이미 등록/);
+  console.log("PASS private registration rechecks the exact posted voucher line and new-only scope");
 }
 {
   const quote={quantity:4,price:1450};
