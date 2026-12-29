@@ -3480,7 +3480,7 @@ export function quickHistoryMonth(start,today){
   return {from,to:end<today?end:today};
 }
 
-export function quickHistoryError(db,fresh){
+function quickSnapshotError(db,fresh){
   if(!Number.isSafeInteger(db.actor)||db.actor<=0||fresh?.actor!==db.actor||
       !Array.isArray(fresh.permissions)||!fresh.permissions.includes("erp_finance_view")||
       fresh.permissions.includes("erp_finance_write")!==db.permissions.includes("erp_finance_write"))
@@ -3488,6 +3488,10 @@ export function quickHistoryError(db,fresh){
   if(!fresh.asOf||!["entries","products","books"].every(key=>Array.isArray(fresh.finance?.[key])))
     return "거래 자료를 확인할 수 없습니다. 다시 조회하세요.";
   return "";
+}
+
+export function quickHistoryError(db,fresh){
+  return quickSnapshotError(db,fresh)||(uniqueEntryIds(fresh.finance.entries)?"":invalidEntryIds);
 }
 
 export function quickRevisionData(row,values,actor,request,exempt=false){
@@ -3549,7 +3553,7 @@ function quickLinkedSide(row){
 }
 
 function quickDraftError(db,fresh,row,linked=""){
-  const issue=quickHistoryError(db,fresh);
+  const issue=quickSnapshotError(db,fresh);
   if(issue||!fresh.permissions.includes("erp_finance_write"))return issue||"수정 권한을 확인하세요.";
   const matches=fresh.finance.entries.filter(r=>r.id===row.id);
   const next=matches[0];
@@ -3863,6 +3867,7 @@ function quickHistoryLauncher(db,api,day,{onSaved,refresh,navigate,inputDay}={})
   // Capture the parent date once per opening, independently of later report filters.
   return ()=>{
     const initial=day();
+    report.error??=quickHistoryError(db,db);
     quickHistory(db,initial,onSaved,api,report,inputDay?inputDay():initial);
   };
 }
@@ -3960,15 +3965,29 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       link.title="전표 이력 보기";
       link.setAttribute("aria-haspopup","dialog");
       link.setAttribute("aria-label",voucherNumber(r)+" 전표 이력");
+      // Keyboard navigation and returning from another line in the item dialog
+      // can move the selection without clicking the voucher number.
+      link.onfocus=()=>{selected={id:r.id};};
       link.onclick=()=>{
-        selected=r.id;
+        link.focus({preventScroll:true});
         showEntryHistory({...db,finance:report.finance},api,r.id);
       };
+      cell.parentElement.ondblclick=e=>{
+        if(e.target.closest("button,a,input,select,textarea,label"))return;
+        (cell.querySelector("[data-history-detail]")||link).click();
+      };
+      // Keep arrows on read-only controls, even beside edit and approval buttons.
       link.onkeydown=e=>{
-        const next=journalRowStep(e,i,links.length);
+        if(!plainEntryKey(e))return;
+        const detail=e.currentTarget!==link;
+        const across=detail?e.key==="ArrowLeft":e.key==="ArrowRight";
+        const next=across?i:journalRowStep(e,i,links.length);
         if(next===undefined)return;
+        const toItem=across?!detail:detail;
+        const item=toItem&&links[next].closest("tr").querySelector("[data-history-detail]");
+        if(across&&!detail&&!item)return;
         e.preventDefault();
-        links[next].focus();
+        (item||links[next]).focus();
       };
       links.push(link);
       number.replaceChildren(printed,link);
@@ -3979,7 +3998,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
         edit.setAttribute("aria-haspopup","dialog");
         edit.textContent="초안 수정";
         edit.onclick=()=>editQuickDraft({...db,finance:report.finance,itemProfiles:report.itemProfiles,asOf:report.asOf},api,r,id=>{
-          selected=id;
+          selected={id};
           loadReport(true);
         });
         cell.parentElement.lastElementChild.append(edit);
@@ -4009,11 +4028,12 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
         button.textContent="품목 상세";
         button.setAttribute("aria-haspopup","dialog");
         button.setAttribute("aria-label",voucherNumber(r)+" 품목 상세");
+        link.title+=" · → 품목 상세";
+        button.title="← 전표 이력 · ↑↓ 다른 거래로 이동";
+        button.onkeydown=link.onkeydown;
+        button.onfocus=()=>{selected={id:r.id,detail:true};};
         button.onclick=()=>showQuickItemDetail(details,index,report);
         cell.append(button);
-        cell.parentElement.ondblclick=e=>{
-          if(!e.target.closest("button,a,input,select"))button.click();
-        };
       }
     }
     if(onSaved&&rows.length&&db.permissions.includes("erp_finance_write")){
@@ -4021,9 +4041,12 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       refreshFavorites=historyFavorites(section,rows,db.actor,onSaved,originals);
     }
     print.disabled=!rows.length;
-    const current=selected&&links.find(link=>link.dataset.historyEntry===selected);
+    const current=selected&&links.find(link=>link.dataset.historyEntry===selected.id);
     if(!current)selected=null;
-    if(restore)(current||reload).focus();
+    if(restore){
+      const detail=selected?.detail&&current.closest("tr").querySelector("[data-history-detail]");
+      (detail||current||reload).focus();
+    }
   }
   async function openReview(row,button){
     const parent=$("quickTrade");

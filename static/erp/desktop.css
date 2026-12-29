@@ -2118,6 +2118,8 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #tradePreview.quickHistory [data-history-entry]{min-width:0;max-width:100%;padding:3px 0;border:0;background:transparent;color:var(--green);white-space:normal;overflow-wrap:anywhere;text-decoration:underline;text-align:left}
 @media screen{
  #tradePreview.quickHistory td[data-label="전표번호"]>span{display:none}
+ #tradePreview.quickHistory .quickRows tr:focus-within td{background:var(--selected)}
+ #tradePreview.quickHistory :is([data-history-entry],[data-history-detail]):focus-visible{outline:2px solid var(--green);outline-offset:1px}
 }
 #tradePreview.quickHistory .printSum{break-inside:avoid;word-break:keep-all}
 #tradePreview.quickHistory tr td[data-amount]{text-align:right}

@@ -1767,6 +1767,12 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
   for(const key of ["entries","products","books"])
     assert.match(quickHistoryError(db,{...db,finance:{...db.finance,[key]:null}}),/자료/);
   console.log("PASS quick history refresh requires matching user, finance access and report collections");
+  const check=entries=>quickHistoryError(db,{...db,finance:{...db.finance,entries}});
+  const pair=[{id:"a",reference:"S-101",sku_id:"p"},{id:"b",reference:"S-101",sku_id:"p"}];
+  assert.equal(check(pair),"");
+  for(const extra of [{},{id:""},{id:"b",reference:"other"},null])
+    assert.match(check([...pair,extra]),/누락되거나 중복/);
+  console.log("PASS quick history rejects missing or duplicate row identities before totals and focus restoration");
 }
 {
   const books=new Map([["b1",{name:"본점",profile:{book_no:"102"},balance:987654}]]);
