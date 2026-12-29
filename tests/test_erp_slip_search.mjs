@@ -3234,7 +3234,30 @@ import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNot
   console.log("PASS settlement reselect compares availability only for the same open original");
 }
 import {journalReturnDateChoice} from "../static/erp/ledger.js";
-import {repeatedTradeReview,repeatedChargeWarning} from "../static/erp/ledger.js";
+import {repeatedTradeReview,repeatedChargeWarning,previousTradeState} from "../static/erp/ledger.js";
+{
+  const a={id:"a",reference:"CONT",state:"draft",kind:"sale",party_id:"P",sku_id:"S",
+    trade_date:"2026-12-23",quantity:1,price:2961,tax:299,gross:3260};
+  const post={...a,state:"posted",remaining:0};
+  assert.equal(previousTradeState([a],[a]),"draft");
+  assert.equal(previousTradeState([a],[post]),"posted");
+  assert.equal(previousTradeState([a],[{...post,reversal_id:"R"}]),"reversed");
+  assert.equal(previousTradeState([a],[{...post,id:"other"}]),"missing");
+  for(const changed of [{tax:296},{manual_stock_id:"W"},{memo:"변경"},{party_id:"Q"},
+    {balju_line:"1"},{manual_group:"a"},{state:"draft",reversal_id:"R"}]){
+    assert.equal(previousTradeState([a],[{...post,...changed}]),"unknown");
+  }
+  const first={...a,manual_group:"a",voucher_ref:"CONT",voucher_count:2,voucher_line:1};
+  const second={...first,id:"b",voucher_line:2,sku_id:"S2"};
+  const group=[first,second],one={...first,state:"posted"},two={...second,state:"posted"};
+  assert.equal(previousTradeState(group,[two,one]),"posted");
+  for(const rows of [[one],[two,first],[one,one],[one,{...two,voucher_count:1}],
+    [one,{...two,reversal_id:"R"}],[one,{...two,price:2960}]])
+    assert.equal(previousTradeState(group,rows),"unknown");
+  assert.equal(previousTradeState(group,[]),"missing");
+  assert.equal(previousTradeState([{...a,balju_order:"A"}],[]),"unknown");
+  console.log("PASS continued trades refresh the status of the exact saved manual voucher only");
+}
 {
   const entry={kind:"sale",state:"draft",party_id:"P",trade_date:"2026-12-23",memo:"배송",cost_type:"shipping",price:3000,tax:300,quantity:1};
   const fields={kind:{value:"sale"},party:{value:"P"},date:{value:entry.trade_date},memo:{value:" 배송 "},
