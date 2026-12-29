@@ -1637,6 +1637,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #quickFavoriteReview [data-slot]{min-width:60px;color:var(--green);font-weight:600}
 #quickFavoriteChange p{overflow-wrap:anywhere}
 #quickFavoriteReview [data-change]{color:var(--muted)}
+#quickFavoriteReview [data-release]{color:var(--clay)}
 @media screen and (min-width:761px){
  #quickFavoriteChange{width:min(440px,95vw)}
 }
@@ -1655,7 +1656,9 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #quickFavoriteReview thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
  #quickFavoriteReview tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 12px;gap:6px;align-items:center;border-bottom:1px solid var(--line)}
  #quickFavoriteReview td{padding:0;border:0;white-space:normal;overflow-wrap:anywhere}
- #quickFavoriteReview td.date{text-align:right}
+ #quickFavoriteReview td:first-child{grid-column:1/-1;display:flex;align-items:center;gap:6px}
+ #quickFavoriteReview [data-release]{margin-left:auto}
+ #quickFavoriteReview td.date{text-align:left}
  #quickFavoriteReview td.kind{grid-column:2;grid-row:2;text-align:right}
  #quickFavoriteReview td:is(.memo,.ref,.total){grid-column:1/-1}
  #quickFavoriteReview td.ref,#quickFavoriteReview td.date{font-size:13px;color:var(--muted)}

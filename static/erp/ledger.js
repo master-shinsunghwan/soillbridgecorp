@@ -3024,7 +3024,18 @@ function watchFavoriteChanges(modal,actor,cash,refresh){
   modal.addEventListener("close",()=>window.removeEventListener("storage",changed),{once:true});
 }
 
-function reviewFavorites(readFavorites,actor,cash,products,select,move){
+// Only remove the browser shortcut that was shown. Another window can
+// reassign a number while the user is deciding whether to release it.
+export function releaseQuickFavorite(storage,actor,cash,{slot,id},confirmRelease){
+  const key=favoriteKey(actor,cash,slot);
+  if(!key||typeof id!=="string"||storage.getItem(key)!==id)return "stale";
+  if(!confirmRelease(slot+"번 즐겨찾기를 해제할까요? 원전표는 그대로 유지됩니다."))return "cancelled";
+  if(storage.getItem(key)!==id)return "stale";
+  storage.removeItem(key);
+  return "removed";
+}
+
+function reviewFavorites(readFavorites,actor,cash,products,select,move,onRelease){
   const modal=document.createElement("dialog");
   modal.id="quickFavoriteReview";
   modal.className="ledgerPicker";
@@ -3043,13 +3054,14 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move){
   const query=modal.querySelector("input"),body=modal.querySelector("tbody"),status=modal.querySelector("[role=status]");
   const table=modal.querySelector(".favoriteTable");
   let rows=[],saved=readFavorites();
+  const releaseButton=slot=>`<button type="button" data-release="${slot}" aria-label="${slot}번 즐겨찾기 해제" aria-keyshortcuts="Delete" title="즐겨찾기 해제 (Delete)">해제</button>`;
   function render(){
     rows=quickFavoriteRows(saved,query.value,cash,products);
     status.textContent=rows.length?`원전표 ${rows.length}건 · 금액 단위 원`:
       saved.length?"검색 결과가 없습니다.":"등록된 즐겨찾기가 없습니다.";
     body.innerHTML=rows.map(r=>r.usable?
       `<tr><td><button type="button" data-slot="${r.slot}">${r.slot}번</button>
-        <button type="button" data-change="${r.slot}" aria-label="${r.slot}번 즐겨찾기 번호 변경">변경</button></td>
+        <button type="button" data-change="${r.slot}" aria-label="${r.slot}번 즐겨찾기 번호 변경">변경</button> ${releaseButton(r.slot)}</td>
         ${columns.map(([field,title])=>{
           const value=r[field]||"—";
           const tone=numeric(field)&&amountTone(value);
@@ -3057,7 +3069,7 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move){
           const content=field==="kind"?tradeLabel(r.kindCode,value):esc(value);
           return `<td data-label="${title}" class="${numeric(field)?"num":""} ${field}"${attr}>${content}</td>`;
         }).join("")}</tr>`:
-      `<tr><td>${r.slot}번</td><td colspan="${columns.length}">사용 불가 · 원전표 확인</td></tr>`).join("");
+      `<tr><td>${r.slot}번 ${releaseButton(r.slot)}</td><td colspan="${columns.length}">사용 불가 · 원전표 확인</td></tr>`).join("");
     table.scrollTop=0;
   }
   function choose(row){
@@ -3070,7 +3082,30 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move){
     const slot=e.target.closest("tr")?.querySelector("[data-slot]")?.dataset.slot;
     if(slot)choose(rows.find(r=>r.slot===slot));
   };
+  function release(slot){
+    if(!modal.open||!rows.some(r=>r.slot===slot))return;
+    const source=saved.find(r=>r.slot===slot);
+    if(!source)return;
+    try{
+      const result=releaseQuickFavorite(localStorage,actor,cash,source,message=>window.confirm(message));
+      if(result==="cancelled")return;
+      onRelease();
+      saved=readFavorites();
+      render();
+      status.textContent=result==="removed"?slot+"번 즐겨찾기를 해제했습니다. 원전표는 유지됩니다.":
+        "목록이 변경되었습니다. 다시 선택하세요.";
+      query.focus();
+    }catch{status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";}
+  }
+  body.onkeydown=e=>{
+    if(e.key!=="Delete"||!plainEntryKey(e,true)||!e.target.matches("button"))return;
+    e.preventDefault();
+    e.stopPropagation();
+    if(!e.repeat)release(e.target.closest("tr").querySelector("[data-release]").dataset.release);
+  };
   body.onclick=e=>{
+    const target=e.target.closest("[data-release]");
+    if(target)return release(target.dataset.release);
     const slot=e.target.closest("[data-slot]")?.dataset.slot;
     if(slot)choose(rows.find(r=>r.slot===slot));
     const number=e.target.closest("[data-change]")?.dataset.change;
@@ -4623,7 +4658,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     return result;
   }
   if(!source)modal.querySelector("[data-favorite-review]").onclick=()=>{
-    try{reviewFavorites(readFavorites,actor,cash,products,selectFavorite,moveFavorite);}catch{fail();}
+    try{reviewFavorites(readFavorites,actor,cash,products,selectFavorite,moveFavorite,()=>syncFavorites(cash));}catch{fail();}
   };
   function render(){
     list.replaceChildren();

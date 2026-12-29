@@ -5220,7 +5220,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteIssue,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteIssue,releaseQuickFavorite,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -5240,6 +5240,18 @@ import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,led
   data.delete(key("2"));
   assert.equal(preview("02"),null);
   console.log("PASS shortcut previews validate both ends without writes and ignore other accounts and books");
+  const release=(confirm,row=source)=>releaseQuickFavorite(storage,3,true,row,confirm);
+  assert.equal(release(()=>false),"cancelled");
+  assert.equal(release(()=>assert.fail(),{...source,id:"other"}),"stale");
+  assert.equal(release(()=>assert.fail(),{...source,slot:"07"}),"stale");
+  assert.equal(data.get(key("7")),"original");
+  assert.equal(release(()=>{data.set(key("7"),"replaced");return true;}),"stale");
+  assert.equal(data.get(key("7")),"replaced");
+  assert.equal(release(()=>true,{...source,id:"replaced"}),"removed");
+  assert.equal(data.has(key("7")),false);
+  data.set(key("7"),"original");
+  assert.deepEqual(data,initial);
+  console.log("PASS shortcut release rechecks the original after confirmation and leaves other shortcuts unchanged");
   const move=(value,id="original")=>moveFavoriteSlot(storage,3,true,{slot:"7",id},value);
   const before=new Map(data);
   for(const n of ["0","07","01","1","000","0.1","1000"," 4","no"])assert.ok(move(n).error);
