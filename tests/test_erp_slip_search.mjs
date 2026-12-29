@@ -7719,6 +7719,57 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
+import {renewalPreview,renewalChange,renewalSourceError,filterRenewals} from "../static/erp/ledger.js";
+{
+  assert.deepEqual(renewalChange({price:1810},2961),{label:"인상",detail:"+1,151원 · +63.59%"});
+  assert.deepEqual(renewalChange({price:3000},2961),{label:"인하",detail:"-39원 · -1.30%"});
+  assert.equal(renewalChange({price:20000},20001).detail,"+1원 · +0.01%");
+  assert.equal(renewalChange({price:90000},89999).detail,"-1원 · 0.01% 미만");
+  assert.equal(renewalChange({price:1000},1000).label,"동결");
+  assert.deepEqual(renewalChange(undefined,1000),{label:"신규"});
+  assert.deepEqual(renewalChange({price:0},1000),{label:"비교 불가"});
+  assert.equal(renewalChange({price:1000},0).label,"단가 미확인");
+  const opts={party:"s",side:"sale",priceOnly:true,includeNew:true};
+  const item={id:"i",sku_id:"p",party_id:"s",side:"sale",price:1810,quantity:4,active:true,alias:"전용팬",revision:1};
+  const entry={id:"e",sku_id:"p",party_id:"s",party_code:"S1",kind:"sale",state:"posted",quantity:10,serial:44,
+    price:2961,gross:32570,tax:2960,reviewed_amount:32571,reference:"V-1",balju_order:"S-101",balju_line:"A-1"};
+  const extra={...entry,id:"e2",sku_id:"k",serial:42,reference:"V-2",balju_order:"S-1010",balju_line:"A-10"};
+  const ret={...entry,id:"r",target_id:"e",kind:"sale_return",quantity:2};
+  const pending={...ret,id:"d",state:"draft",quantity:1};
+  const finance={privateItems:[item],privateBooks:[],products:[{id:"p",code:"PAN",name:"팬",unit:"개"},{id:"k",code:"KIT",unit:"개"}],
+    entries:[entry,extra,ret,pending,{...entry,id:"rev",serial:45,reversal_id:"void"}]};
+  const db={actor:1,permissions:["erp_finance_view","erp_finance_write"],parties:[{id:"s",trade_side:"sale",name:"A",code:"S1"}],finance};
+  const {rows}=renewalPreview(finance,opts);
+  const pane=filterRenewals(rows,"주문번호:S-101 주문행:A-1 팬 인상");
+  assert.equal(pane.length,1);
+  assert.equal(pane[0].source,entry);
+  assert.equal(pane[0].qty,4);
+  assert.match(pane[0].room,/가능 7개/);
+  assert.equal(filterRenewals(rows,"전표번호:V-1 전용팬")[0].source,entry);
+  assert.equal(filterRenewals(rows,"주문번호:S-101 주문행:A-10").length,0);
+  const verify=(patch,chosen=pane)=>renewalSourceError(db,{...db,finance:{...finance,...patch}},opts,chosen);
+  assert.equal(verify({}),"");
+  assert.match(verify({entries:[entry,extra,ret]}),/반품/);
+  assert.match(verify({entries:[entry,extra,ret,pending,{...entry,id:"e3",serial:46}]}),/최근 전표/);
+  assert.match(verify({entries:[entry,{...entry,id:"twin"}]}),/순번/);
+  assert.match(verify({entries:[entry,entry]}),/식별자/);
+  assert.match(verify({entries:[{...entry,serial:"?"}]}),/순번/);
+  assert.match(verify({entries:[{...entry,price:undefined}]}),/수량과 단가/);
+  assert.match(verify({entries:[{...entry,balju_line:"A-10"},extra,ret,pending]}),/최근 전표/);
+  assert.match(verify({privateItems:[item,{...item,id:"second"}]}),/중복/);
+  assert.match(verify({privateItems:[{...item,revision:2}]}),/전용 조건/);
+  assert.match(verify({privateBooks:[{party_id:"s",side:"sale",enabled:false}]}),/중지/);
+  assert.match(renewalSourceError(db,{...db,actor:2},opts,pane),/사용자/);
+  assert.match(renewalSourceError(db,{...db,parties:[{...db.parties[0],code:"S2"}]},opts,pane),/거래처/);
+  for(const problem of [[{...entry,reviewed_amount:99},extra],[entry,extra,{...ret,quantity:11}]]){
+    const result=renewalPreview({...finance,entries:problem},opts);
+    assert.deepEqual(result.excluded,["PAN"]);
+    assert.deepEqual(result.rows.map(row=>row.product.code),["KIT"]);
+    assert.equal(verify({entries:problem},filterRenewals(rows,"KIT")),"");
+  }
+  console.log("PASS private renewals explain per-unit deltas and recheck the selected original, party, returns and prior terms");
+}
+
 import {postedPrivateComparison,postedPrivateNotice} from "../static/erp/ledger.js";
 {
   const row={state:"posted",kind:"sale",sku_id:"A",party_id:"S",quantity:3,price:1000,private_basis:"old"};

@@ -3902,17 +3902,25 @@ export function privateBatchQuotes(finance,party,side,existing=new Set()){
     row.active&&!row.suspended&&!existing.has(row.sku_id));
 }
 
-// The original list uses the largest detail ID. A manual ledger entry has one line.
+// The latest registered detail can predate another line's trade date.
 export function renewalCandidates(finance,{party,side,includeNew,priceOnly}){
-  if(finance.privateBooks?.some(b=>b.party_id===party&&b.side===side&&!b.enabled))return [];
+  const empty={rows:[],inactive:0,unchanged:0,skipped:0,exceeded:0};
+  if(finance.privateBooks?.some(b=>b.party_id===party&&b.side===side&&!b.enabled))
+    return {...empty,error:"사용 중지된 전용품목장입니다."};
   const current=new Map(finance.privateItems.filter(v=>v.party_id===party&&v.side===side).map(v=>[v.sku_id,v]));
   const products=new Map(finance.products.map(p=>[p.id,p]));
   const latest=new Map(),rows=[];
   let inactive=0,unchanged=0,skipped=0,exceeded=0;
   for(const e of finance.entries){
-    if(e.kind!==side||e.party_id!==party||e.state!=="posted"||e.reversal_id||
+    if(e.kind!==side||e.party_id!==party||e.state!=="posted"||e.reversal_id||e.factor===-1||e.cost_type||
       !e.sku_id||e.quantity<=0||e.price<=0||!products.has(e.sku_id))continue;
+    if(!Number.isSafeInteger(e.price)||!Number.isSafeInteger(e.quantity))
+      return {...empty,error:"원전표의 수량과 단가를 확인할 수 없습니다. 장부를 다시 조회하세요."};
+    if(!/^[1-9]\d*$/.test(e.serial)||typeof e.serial==="number"&&!Number.isSafeInteger(e.serial))
+      return {...empty,error:"원전표 등록 순번을 확인할 수 없습니다. 장부를 다시 조회하세요."};
     const earlier=latest.get(e.sku_id);
+    if(earlier&&BigInt(e.serial)===BigInt(earlier.serial))
+      return {...empty,error:"같은 품목의 전표 등록 순번이 중복됩니다. 장부를 다시 조회하세요."};
     if(!earlier||BigInt(e.serial)>BigInt(earlier.serial))latest.set(e.sku_id,e);
   }
   for(const [sku,source] of latest){
@@ -3928,6 +3936,80 @@ export function renewalCandidates(finance,{party,side,includeNew,priceOnly}){
   return {rows,inactive,unchanged,skipped,exceeded};
 }
 
+// Internal, tax-exclusive unit prices only. Quantity and freight are separate.
+export function renewalChange(item,price){
+  if(!Number.isSafeInteger(price)||price<1)return {label:"단가 미확인"};
+  if(!item)return {label:"신규"};
+  if(!Number.isSafeInteger(item.price)||item.price<1)return {label:"비교 불가"};
+  const delta=BigInt(price)-BigInt(item.price);
+  if(!delta)return {label:"동결",detail:"0원 · 0.00%"};
+  const prior=BigInt(item.price),positive=delta>0n,sign=positive?"+":"-";
+  const rate=((positive?delta:-delta)*10000n+prior/2n)/prior;
+  const percent=rate?sign+money(rate/100n)+"."+String(rate%100n).padStart(2,"0")+"%":"0.01% 미만";
+  return {label:positive?"인상":"인하",detail:(positive?"+":"")+money(delta)+"원 · "+percent};
+}
+
+export function renewalPreview(finance,options){
+  const invalid=error=>({rows:[],error});
+  if(!uniqueEntryIds(finance?.entries))return invalid(invalidEntryIds);
+  if(!uniqueEntryIds(finance.products)||!uniqueEntryIds(finance.privateItems)||!Array.isArray(finance.privateBooks))
+    return invalid("품목대장과 전용품목장 정보를 확인할 수 없습니다. 다시 조회하세요.");
+  const existing=new Set();
+  for(const item of finance.privateItems){
+    if(item.party_id!==options.party||item.side!==options.side)continue;
+    if(existing.has(item.sku_id)||item.suspended)
+      return invalid("전용품목이 중복되거나 사용 중지되었습니다. 장부를 다시 조회하세요.");
+    if(item.active&&(!Number.isSafeInteger(item.quantity)||item.quantity<=0||!Number.isSafeInteger(item.revision)))
+      return invalid("기존 전용품목의 수량과 변경 차수를 확인하세요.");
+    existing.add(item.sku_id);
+  }
+  const result=renewalCandidates(finance,options);
+  if(!result.rows.length)return result;
+  const review=draftReturnReview(finance);
+  // Do not fall back to an older price if the most recent line is incomplete.
+  result.excluded=[];
+  result.rows=result.rows.filter(row=>{
+    const {source,item,product}=row;
+    row.room=review.priceRoom(source);
+    if(bookingReviewAmount(source)===null||row.room==="반품 수량 확인 필요"){
+      result.excluded.push(product.code);
+      return false;
+    }
+    row.change=renewalChange(item,source.price);
+    return true;
+  });
+  return result;
+}
+
+export function filterRenewals(rows,query){
+  if(!query.trim())return rows;
+  const match=originalLookup(query);
+  return rows.filter(({item,product,source,change})=>match({entry:source,search:[
+    product.code,product.name,item?.alias,source.trade_date,recentVoucherLabel(source),
+    source.balju_order,source.balju_line,change.label
+  ]}));
+}
+
+export function renewalSourceError(db,fresh,options,selected){
+  const access=priceAccessError(db,fresh);
+  if(access)return access;
+  const {party,side}=options;
+  if(!tradePartyMatches(db,fresh,party,side))return "거래처 정보가 변경되었습니다. 장부를 다시 조회하세요.";
+  const review=renewalPreview(fresh.finance,options);
+  if(review.error)return review.error;
+  const current=new Map(review.rows.map(row=>[row.product.id,row]));
+  for(const row of selected){
+    const {product,source,item}=row,next=current.get(product.id);
+    const issue=priceProductError(db,fresh,product.id);
+    if(issue)return product.code+" · "+issue;
+    if(!next||priceLineIssue(source,next.source)||source.serial!==next.source.serial||
+        row.room!==next.room||row.qty!==next.qty||
+        ["id","revision","quantity","price","alias"].some(key=>item?.[key]!==next.item?.[key]))
+      return product.code+" · 최근 전표·반품 또는 전용 조건이 변경되었습니다. 장부를 다시 조회하세요.";
+  }
+  return "";
+}
+
 function renewPrivateItems(db,party,side,partyLabel,api,refresh){
   const modal=document.createElement("dialog");
   modal.id="privateRenew";
@@ -3940,12 +4022,12 @@ function renewPrivateItems(db,party,side,partyLabel,api,refresh){
         <option value="addPrice">새 품목 + 단가만 갱신</option>
         <option value="addBoth">새 품목 + 수량·단가 갱신</option>
       </select></label>
-      <label>품목코드 · 품목명 · 별칭<input name="query" type="search" maxlength="80"></label>
+      <label>품목 · 별칭 · 전표 · 주문<input name="query" type="search" maxlength="120" placeholder="주문번호:S-101 주문행:A-1"></label>
       <button type="button" data-all>조회분 전체 선택</button>
     </div>
     <p data-rule></p><p data-count></p>
     <section><table><thead><tr><th>선택</th><th>구분</th><th>품목코드</th><th>품목명 · 단위</th>
-      <th>거래일 · 전표번호</th><th>기존 수량</th><th>적용 수량</th><th>기존 단가</th><th>적용 단가</th>
+      <th>근거 전표 · 단가 비교</th><th>기존 수량</th><th>적용 수량</th><th>기존 단가</th><th>적용 단가</th>
     </tr></thead><tbody></tbody></table></section>
     <div class="buttons"><span role="alert"></span><button type="button" data-close>닫기</button>
       <button type="button" class="primary" data-apply>선택 갱신</button></div>`;
@@ -3953,7 +4035,15 @@ function renewPrivateItems(db,party,side,partyLabel,api,refresh){
   const body=$r("tbody"),all=$r("[data-all]"),apply=$r("[data-apply]"),message=$r("[role=alert]");
   const headers=Array.from(modal.querySelectorAll("th"),th=>th.textContent);
   $r("strong").textContent=partyLabel+" · "+kinds[side]+" · 세액 별도";
-  let options,visible=[],busy=false,request;
+  let options,visible=[],busy=false,request,preview;
+  function summary(rows){
+    let up=0,down=0;
+    for(const row of rows){
+      if(row.change.label==="인상")up++;
+      if(row.change.label==="인하")down++;
+    }
+    return "인상 "+up+"건 · 인하 "+down+"건";
+  }
   const chosen=new Set();
   function counts(){
     request=requestKey();
@@ -3967,14 +4057,15 @@ function renewPrivateItems(db,party,side,partyLabel,api,refresh){
   }
   function render(){
     options={party,side,includeNew:mode.value.startsWith("add"),priceOnly:["price","addPrice"].includes(mode.value)};
-    const {rows,inactive,unchanged,skipped,exceeded}=renewalCandidates(db.finance,options);
-    const q=search.value.trim().toLowerCase();
-    visible=rows.filter(({item,product})=>[product.code,product.name,item?.alias].some(v=>v?.toLowerCase().includes(q)));
+    preview??=renewalPreview(db.finance,options);
+    const {rows,inactive,unchanged,skipped,exceeded,excluded=[]}=preview;
+    visible=filterRenewals(rows,search.value);
     $r("[data-rule]").textContent="거래일과 관계없이 품목별로 등록 순번이 가장 큰 미취소 확정 전표를 사용합니다. "+
       (options.priceOnly?"기존 수량은 유지합니다."+(options.includeNew?" 신규 수량은 1입니다.":""):"전표 수량과 단가를 함께 적용합니다.")+
       " 단위는 품목대장 기준입니다.";
-    $r("[data-count]").textContent="표시 "+visible.length+" / 변경 후보 "+rows.length+"건 · 동일 "+unchanged+
-      " · 신규 제외 "+skipped+" · 중지 "+inactive+" · 한도 초과 "+exceeded;
+    $r("[data-count]").textContent=preview.error||"표시 "+visible.length+" / 변경 후보 "+rows.length+"건 · "+summary(visible)+" · 동일 "+unchanged+
+      " · 신규 제외 "+skipped+" · 중지 "+inactive+" · 한도 초과 "+exceeded+
+      (excluded.length?" · 검토액·반품 확인 필요로 제외 "+excluded.length+"건 ("+excluded.slice(0,5).join(", ")+(excluded.length>5?" 외":"")+")":"");
     chosen.clear();
     body.replaceChildren();
     for(const row of visible){
@@ -3993,7 +4084,16 @@ function renewPrivateItems(db,party,side,partyLabel,api,refresh){
       cell(item?"수정":"신규");
       cell(product.code);
       cell((item?.alias||product.name)+" · "+product.unit);
-      cell(source.trade_date+" · "+source.reference);
+      const basis=cell(source.trade_date+" · "+recentVoucherLabel(source));
+      const details=document.createElement("small");
+      details.style.display="block";
+      details.textContent=[orderReference(source),row.room||"전표 수량 "+money(source.quantity)+product.unit].filter(Boolean).join(" · ");
+      const diff=document.createElement("b");
+      diff.dataset.priceChange=row.change.label;
+      diff.textContent=[row.change.label,row.change.detail].filter(Boolean).join(" · ");
+      if(row.change.label==="인상")diff.style.color="#a32a2a";
+      if(row.change.label==="인하")diff.style.color="#184b92";
+      basis.append(details,diff);
       for(const value of [item?.quantity,qty])cell(value==null?"—":money(value)).className="num";
       for(const price of [item?.price,source.price])
         markAmount(cell(price==null?"—":money(price)),price).className="num";
@@ -4001,7 +4101,7 @@ function renewPrivateItems(db,party,side,partyLabel,api,refresh){
     if(!visible.length){
       const td=body.insertRow().insertCell();
       td.colSpan=headers.length;
-      td.textContent="조건에 맞는 갱신 후보가 없습니다.";
+      td.textContent=preview.error?"장부를 다시 조회한 뒤 갱신하세요.":"조건에 맞는 갱신 후보가 없습니다.";
     }
     counts();
   }
@@ -4012,22 +4112,28 @@ function renewPrivateItems(db,party,side,partyLabel,api,refresh){
     body.querySelectorAll("input").forEach(c=>c.checked=select);
     counts();
   };
-  mode.onchange=search.oninput=render;
+  mode.onchange=()=>{preview=null;render();};
+  search.oninput=render;
   $r("[data-close]").onclick=()=>modal.close();
   modal.onclose=()=>modal.remove();
   apply.onclick=async()=>{
     if(busy||apply.disabled||!chosen.size)return;
-    if(!confirm(partyLabel+" 전용품목 "+chosen.size+"건을 갱신할까요? 기존 전표와 재고 수량은 유지됩니다."))return;
+    if(!confirm(partyLabel+" · "+kinds[side]+" · "+mode.selectedOptions[0].text+"\n선택 "+chosen.size+"건 · "+summary(chosen)+
+        "\n전용품목을 갱신할까요? 기존 전표와 재고 수량은 유지됩니다."))return;
     const sources=Array.from(chosen,r=>({entry:r.source.id,revision:r.item?.revision||0}));
     busy=true;
     const controls=modal.querySelectorAll(":enabled");
     controls.forEach(c=>c.disabled=true);
     modal.oncancel=e=>e.preventDefault();
     try{
+      message.textContent="선택한 거래처와 전표를 확인하고 있습니다.";
+      const issue=renewalSourceError(db,await api(),options,chosen);
+      if(!modal.open)return;
+      if(issue){message.textContent=issue;return;}
       await api({op:"renew_items",actor:db.actor,request,...options,sources});
       modal.close();
       $("privateItemBook")?.close();
-      await refresh("전용품목 "+sources.length+"건 갱신 완료 · 전표와 재고는 유지됩니다.");
+      await refresh("전용품목 "+sources.length+"건 갱신 완료 · "+summary(chosen)+" · 전표와 재고는 유지됩니다.");
     }catch(err){message.textContent=err.message;}
     finally{busy=false;controls.forEach(c=>c.disabled=false);modal.oncancel=null;}
   };
