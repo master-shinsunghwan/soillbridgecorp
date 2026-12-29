@@ -2080,6 +2080,21 @@ function plainEntryKey(e,allowRepeat=false){
     !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
 }
 
+export function ledgerEntryShortcut(e,editing=false){
+  if(!plainEntryKey(e))return;
+  if(e.key==="F2")return "add";
+  if(e.key==="F9"&&!editing)return "quickTrade";
+}
+
+// Preserve the date picker and reset controls so an invalid period is always repairable.
+const ledgerPeriodActions=new Set([
+  "refresh","memos","add","purchase","sale","purchase_return","sale_return","income","expense","quickTrade",
+  "printCash","cashPeriod","printLedger","itemReport","inOutStatus","bookSummary","profit","register","documents","compare"
+]);
+export function ledgerPeriodError(op,from,to){
+  if(ledgerPeriodActions.has(op))return slipPeriodError(from,to);
+}
+
 export function ledgerRecordStep(e,index,count,pageSize=1){
   if(!plainEntryKey(e)||index<0||index>=count)return;
   const step=Math.max(1,Math.floor(pageSize)||1);
@@ -12394,13 +12409,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <button type="button" data-book-favorites>장부 즐겨찾기</button>
       ${isCash()?btn("cashInfo","장부 정보"):btn("partyInfo","거래처 정보")}
       <button type="button" data-slip-find>전표 검색</button>
-      ${canWrite()?btn("quickTrade","빠른전표입력"):""}
+      ${canWrite()?btn("quickTrade","빠른전표입력 (F9)"):""}
       <div class="buttons">${isCash()?btn("bank","통장 대조"):btn("outstanding","미수·미지급")+btn("register","명세서 대장")+btn("documents","명세서·안내장")+btn("balju","발주모아")+btn("compare","정산 대조")}${canWrite()?(isCash()?btn("book","장부 추가"):btn("party","거래처 추가"))+
         (isCash()?(books.length?btn("expense","출금")+btn("income","입금"):""):btn("terms","결제일 설정"))+
         btn("add",isCash()?"입출금 추가 (F2)":"거래 추가 (F2)",true):""}</div>
       </div>
-      <div class="period"><input type="date" id="from" aria-label="조회 시작일" value="${view.from}"> ~
-        <input type="date" id="to" aria-label="조회 종료일" value="${view.to}">
+      <div id="ledgerPeriodWarning" role="alert" class="baljuWarning" hidden></div>
+      <div class="period"><input type="date" id="from" aria-label="조회 시작일" aria-describedby="ledgerPeriodWarning" value="${view.from}"> ~
+        <input type="date" id="to" aria-label="조회 종료일" aria-describedby="ledgerPeriodWarning" value="${view.to}">
         ${btn("findDate","자료일자 찾기")}
         ${btn("balanceCheck","잔액 계산")}${btn("categories","거래범주")}${btn("descriptions","적요 관리")}${btn("memos","거래 메모")}
         ${btn("reset","초기화")}${isCash()?btn("printCash","장부 인쇄")+btn("cashPeriod","기간별 출납보고"):btn("profit","매입·매출 분석")+btn("printLedger","원장 인쇄")+btn("itemReport","입출품목 집계표")}
@@ -12472,7 +12488,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       $("finList").querySelector(matchMedia("(max-width:760px)").matches?".cards .active":"tr.selected")
         ?.scrollIntoView({block:"nearest"});
     };
-    for(const id of ["from","to"]) $(id).onchange=e=>{view[id]=e.target.value;refreshSelection();};
+    area.querySelector('[data-fin="quickTrade"]')?.setAttribute("aria-keyshortcuts","F9");
+    area.querySelector('[data-fin="add"]')?.setAttribute("aria-keyshortcuts","F2");
+    for(const id of ["from","to"]){
+      $(id).oninput=()=>checkPeriod();
+      $(id).onchange=e=>{
+        checkPeriod();
+        if(e.target.validity.badInput)return;
+        view[id]=e.target.value;
+        refreshSelection();
+      };
+    }
+    checkPeriod();
     $("finList").onscroll=()=>{view.scroll=$("finList").scrollTop;};
     bindColumns($("finList"),view,refreshSelection);
     listing();
@@ -12947,8 +12974,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const dialog=$("compareDialog"),form=$("compareForm"),out=$("comparison");
     const controls=form.elements, today=kstDate();
     const snapshot=all, parties=db.parties, codes=new Map(db.finance.products.map(p=>[p.id,p.code]));
-    controls.from.value=view.from||today.slice(0,8)+"01";
     controls.to.value=view.to||today;
+    controls.from.value=view.from||controls.to.value.slice(0,8)+"01";
     controls.to.max=controls.from.max=today;
     controls.side.value=parties.find(p=>p.id===view.scope)?.trade_side||
       (selected?.kind.startsWith("purchase")||selected?.kind==="payment"?"purchase":"sale");
@@ -14706,7 +14733,28 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     openForm("copySlip",{original,copyReturns:cash?null:returnAllocations(fresh.finance.entries)});
   }
+  function checkPeriod(op="refresh",report=false){
+    const warning=area.querySelector("#ledgerPeriodWarning");
+    if(!warning||view.journalEntry||!ledgerPeriodActions.has(op))return true;
+    const from=area.querySelector("#from"),to=area.querySelector("#to");
+    const issue=ledgerPeriodError(op,from,to);
+    warning.hidden=!issue;
+    warning.textContent=issue?.message||"";
+    from.setAttribute("aria-invalid",String(issue?.field==="from"));
+    to.setAttribute("aria-invalid",String(issue?.field==="to"));
+    if(!issue)return true;
+    if(report){
+      const field=issue.field==="from"?from:to;
+      field.setCustomValidity(issue.message);
+      field.reportValidity();
+      field.setCustomValidity("");
+    }
+    return false;
+  }
+
   function open(op,shipment,source,favorite=null,recoveryId=null) {
+    // Linked imports and movements supply their own source date.
+    if(!shipment&&!source&&!checkPeriod(op,true))return;
     if(op==="copySlip")return openCurrentCopy();
     return openForm(op,{shipment,source,favorite,recoveryId});
   }
@@ -17670,7 +17718,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const op=node.dataset.fin;
     if(op==="viewMemo")return showSlipMemo(selected);
-    if(op==="refresh")return refresh();
+    if(op==="refresh")return checkPeriod(op,true)&&refresh();
     if(op==="findDate")return findJournalDate(view,ledgerScopeRows(all,db.finance.entries,view,isCash()),
       ()=>start(db,mode,view),$("finScope").selectedOptions[0].text);
     if(op==="reset"){

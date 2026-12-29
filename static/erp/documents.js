@@ -393,13 +393,19 @@ export function documents(db,view,api){
   for(const p of db.parties)f.party.add(new Option(p.name+" · "+p.code,p.id));
   f.party.value=view.scope||"";
   f.from.max=f.to.max=today;
-  f.from.value=view.from||today.slice(0,8)+"01";f.to.value=view.to||today;
-  f.kind.value="sales";
+  f.to.value=view.to||today;
+  f.from.value=view.from||f.to.value.slice(0,8)+"01";
+  let activeKind=f.kind.value="sales";
+  const ends={sales:f.to.value,notice:today};
   function mode(){
-    const notice=f.kind.value==="notice";
+    if(activeKind!==f.kind.value){
+      ends[activeKind]=f.to.value;
+      activeKind=f.kind.value;
+      f.to.value=ends[activeKind];
+    }
+    const notice=activeKind==="notice";
     el("docsFrom").hidden=f.from.disabled=notice;
     el("docsEnd").textContent=notice?"기준일":"종료일";
-    if(notice)f.to.value=today;
     reset();
   }
   f.kind.onchange=mode;

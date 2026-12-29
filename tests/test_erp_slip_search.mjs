@@ -2475,7 +2475,32 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   console.log("PASS sale collision hints compare exact terms across sources and distinguish zero tax from incomplete input");
 }
 
-import {matchingSlipMemos,saveSlipMemo,savedSlipMemo} from "../static/erp/ledger.js";
+import {matchingSlipMemos,saveSlipMemo,savedSlipMemo,ledgerEntryShortcut,ledgerPeriodError} from "../static/erp/ledger.js";
+{
+  const date=(value,badInput=false)=>({value,validity:{badInput}});
+  const a=date("2026-12-23"),b=date("2026-12-24"),empty=date("");
+  for(const op of ["refresh","memos","add","purchase","sale","purchase_return","sale_return","expense","income","quickTrade",
+      "printLedger","printCash","cashPeriod","inOutStatus","bookSummary","itemReport","profit","register","documents","compare"]){
+    assert.equal(ledgerPeriodError(op,b,a).field,"to");
+    assert.equal(ledgerPeriodError(op,date("",true),b).field,"from");
+    assert.equal(ledgerPeriodError(op,a,date("10000-12-24")).field,"to");
+    for(const [from,to] of [[a,a],[a,b],[empty,b],[a,empty],[empty,empty]])
+      assert.equal(ledgerPeriodError(op,from,to),undefined);
+  }
+  for(const op of ["reset","findDate","book","categories","descriptions","partyInfo","history","balju","bank","manualPrint"])
+    assert.equal(ledgerPeriodError(op,b,a),undefined);
+  console.log("PASS ledger period checks protect entry and reports while allowing date repair and independent lookups");
+  assert.equal(ledgerEntryShortcut({key:"F2"},true),"add");
+  assert.equal(ledgerEntryShortcut({key:"F9"}),"quickTrade");
+  assert.equal(ledgerEntryShortcut({key:"F9"},true),undefined);
+  for(const key of ["F2","F9"]){
+    for(const flag of ["repeat","defaultPrevented","isComposing","altKey","ctrlKey","metaKey","shiftKey"])
+      assert.equal(ledgerEntryShortcut({key,[flag]:true}),undefined);
+    assert.equal(ledgerEntryShortcut({key,keyCode:229}),undefined);
+    assert.equal(ledgerEntryShortcut({key,getModifierState:()=>true}),undefined);
+  }
+  console.log("PASS ledger F2 and F9 avoid modified keys, held keys and composition");
+}
 {
   const first={id:"m",party:"P",book:null,date:"2026-12-23",body:"첫 줄",fixed:true,revision:1};
   const next={...first,revision:2,body:"두 번째\n<b>"};
