@@ -1763,11 +1763,14 @@ export function renderItemSlipTotals(rows,periodOnly=false,returnHistory=false){
 }
 
 // An unfinished native date can have an empty value without being an open-ended filter.
-export function slipPeriodError(from,to){
+export function slipPeriodError(from,to,priceThrough=""){
   for(const [field,input,label] of [["from",from,"시작일"],["to",to,"종료일"]]){
     if(input.validity.badInput||input.value&&input.value.length!==10)
       return {field,message:label+"의 연도와 월, 일을 확인하세요."};
   }
+  if(priceThrough&&(from.value>priceThrough||to.value>priceThrough))
+    return {field:from.value>priceThrough?"from":"to",
+      message:"인쇄 단가 기준일 "+priceThrough+"까지 조회할 수 있습니다. 이후 거래는 전체 거래내역을 선택하세요."};
   if(from.value&&to.value&&from.value>to.value)
     return {field:"to",message:"시작일과 종료일을 확인하세요. 종료일이 시작일보다 빠릅니다."};
 }
@@ -1894,10 +1897,14 @@ export function emptyProductHistory(db,index,code){
     (kit?" 세트 출고는 구성품별 수불내역에서 확인하세요.":"");
 }
 
+// The print preview and its F8 source must agree on the party, item and cutoff.
+function eligiblePrintPrice(r,side,party,through){
+  return r.kind===side&&r.sku_id&&r.party_id&&!r.cost_type&&r.state==="posted"&&!r.reversal_id&&
+    r.factor!==-1&&r.trade_date&&r.trade_date<=through&&(!party||r.party_id===party);
+}
 export function printPriceHistory(rows,basis,scope){
   if(!basis||scope==="all")return rows;
-  return rows.filter(r=>r.factor===1&&r.state==="posted"&&!r.reversal_id&&r.kind===basis.side&&r.trade_date&&
-    r.sku_id===basis.sku&&(!basis.party||r.party_id===basis.party)&&r.trade_date<=basis.through&&
+  return rows.filter(r=>r.factor===1&&r.sku_id===basis.sku&&eligiblePrintPrice(r,basis.side,basis.party,basis.through)&&
     (scope==="eligible"||!!basis.entry&&r.id===basis.entry));
 }
 
@@ -1915,6 +1922,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):
     code&&!moves?all.filter(isItemSlip):all;
   const party=pickerItem&&(view.fromVoucher||view.fromItemPicker)&&["sale","purchase"].includes(view.side)&&view.voucherParty;
+  const tradeBasis=party&&view.fromVoucher&&view.tradeBasis;
   const returnOrigin=party&&view.fromReturn&&returnHistoryScope(db.finance.entries,view.returnEntry,party.id,view.side,pickerItem);
   const productHistory=itemHistory&&!pickerItem;
   const linkedSearch=(tabbed||view.fromLedger||productHistory||printPicker||party||(pickerItem&&view.fromVoucher))&&
@@ -1933,6 +1941,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       ${field("from","시작일","date")}${field("to","종료일","date")}
       ${party?`<label>조회 거래처<select name="partyScope"><option value="">전체 거래처</option>
         <option value="current"${view.fromLedger||view.fromJournal||view.fromReturn?" selected":""}>현재 ${view.side==="sale"?"매출처":"매입처"} · ${esc(party.code)} · ${esc(party.name)}</option>
+        ${tradeBasis?`<option value="previous">이전 단가 근거 · ${esc(party.code)} · ${esc(tradeBasis.through)} 기준</option>`:""}
         ${returnOrigin?`<option value="original">이 원전표와 반품 · ${esc(returnOrigin.reference)}</option>`:""}</select></label>`:""}
       ${field("book","장부·거래처")}${field("ref","전표번호","search",'placeholder="전표번호 또는 개별 행 번호"')}
       ${(code||tabbed)&&!moves?`<label class="saveDirection"><input type="checkbox" name="includeReturns">${linkedSearch?"원전표·주문번호로 반품도 찾기":"원전표 번호로 반품도 찾기"}</label>`:""}
@@ -2025,8 +2034,17 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     form.before(note);
   }
   const fields=form.elements;
+  // Keep an explicitly typed end date when changing scope. Only the suggested cutoff follows the selector.
+  let followCutoff=true;
+  if(priceBasis||tradeBasis){
+    fields.to.defaultValue=priceBasis?.through||"";
+    fields.to.addEventListener("input",()=>{followCutoff=false;});
+  }
+  function priceCutoff(){
+    return priceBasis&&fields.priceScope.value!=="all"?priceBasis.through:"";
+  }
   function checkPeriod(submit=false){
-    const error=slipPeriodError(fields.from,fields.to);
+    const error=slipPeriodError(fields.from,fields.to,priceCutoff());
     for(const input of [fields.from,fields.to])input.removeAttribute("aria-invalid");
     if(!error)return true;
     clearResults();
@@ -2203,6 +2221,13 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     focus.focus();focus.select();
   }
   function draw(submit=false){
+    if(priceBasis){
+      const label=fields.priceScope.value==="all"?"전체 거래내역":priceBasis.label;
+      modal.querySelector("h2").textContent=pickerItem.code+" · "+pickerItem.name+" · 전 창고 · "+label;
+      if(followCutoff)fields.to.value=priceCutoff();
+    }
+    const previous=tradeBasis&&fields.partyScope.value==="previous"?tradeBasis:null;
+    if(tradeBasis&&followCutoff)fields.to.value=previous?.through||"";
     const q=Object.fromEntries(new FormData(form));
     if(productHistory)q.productHistory=true;
     q.amount=(q.amount||"").trim();
@@ -2234,11 +2259,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       summary.prepend(balance);
     }
     if(party&&(q.partyScope==="current"||q.returnOrigin))q.voucherParty={id:party.id,side:view.side};
-    if(priceBasis){
-      const label=q.priceScope==="all"?"전체 거래내역":priceBasis.label;
-      modal.querySelector("h2").textContent=pickerItem.code+" · "+pickerItem.name+" · 전 창고 · "+label;
-    }
-    const matches=findSlips(mode==="item"?index.filter(isItemSlip):printPriceHistory(index,priceBasis,q.priceScope),q,specs);
+    const candidates=mode==="item"?index.filter(isItemSlip):
+      printPriceHistory(index,previous||priceBasis,previous?"source":q.priceScope);
+    const matches=findSlips(candidates,q,specs);
     // Match the normalization used by findSlips before deciding whether to pin the party ID.
     const bookCode=q.book?.trim().toLowerCase();
     const sameCode=code=>!!bookCode&&bookCode===code?.trim().toLowerCase();
@@ -2269,7 +2292,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }
     if(!found.length){
       if(moves&&!stats.hidden)printScope.textContent+=" · 검색 전표 0건";
-      const empty=productHistory&&emptyProductHistory(db,index,q.code);
+      const empty=previous&&!previous.entry?"거래일 기준으로 이 거래처와 품목의 이전 확정 단가가 없습니다.":
+        productHistory&&emptyProductHistory(db,index,q.code);
       summary.textContent=(empty||"조건에 맞는 확정 전표가 없습니다.")+range+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
       showReturnScope();
       print.disabled=stats.hidden;
@@ -2415,6 +2439,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     refreshLimit();
   };
   form.onreset=()=>setTimeout(()=>{
+    followCutoff=true;
     limitMode();
     saveHistoryOrder(true);
     if(mode==="item"||historyFilters)saveItemOptions();
@@ -2759,8 +2784,7 @@ export function productPrintPrices(entries,side,party,through){
   const prices=new Map();
   if(!through||!["purchase","sale"].includes(side))return prices;
   for(const e of entries){
-    if(e.kind!==side||!e.sku_id||e.state!=="posted"||e.reversal_id||
-       !e.trade_date||e.trade_date>through||party&&party!==e.party_id)continue;
+    if(!eligiblePrintPrice(e,side,party,through))continue;
     if(!prices.has(e.sku_id)||prices.get(e.sku_id).price_order<e.price_order)prices.set(e.sku_id,e);
   }
   return prices;
@@ -2829,7 +2853,8 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
   partyLabel.innerHTML='단가 거래처<select name="priceParty"></select>';
   dateLabel.innerHTML='거래일 기준<input type="date" name="priceThrough" required>';
   const party=partyLabel.querySelector("select"),through=dateLabel.querySelector("input");
-  through.max=through.value=dateKst();
+  // Use the same KST snapshot as the rows even if the browser crosses midnight.
+  through.max=through.value=db.asOf.slice(0,10);
   through.oninput=draw;
   const selectedParties=new Map();
   let priceSide="",lastPriceScope="";
@@ -2871,7 +2896,7 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
     const count=chosen.length;
     const hasKits=chosen.some(r=>capacities.has(r.id));
     const excluded=records.filter(r=>inScope(r)&&hiddenCodes.has(r.code)).length;
-    body.querySelector("p").textContent=db.asOf.slice(0,16).replace("T"," ")+" 기준 · "+count+"개 품목·창고"+
+    body.querySelector("p").textContent="조회 시각 "+db.asOf.slice(0,16).replace("T"," ")+" · "+count+"개 품목·창고"+
       (f.filterCode.value.trim()||f.filterName.value.trim()?" · 검색 결과 중 선택한 행만 출력":"")+
       (category?" · 품목분류 "+category:"")+
       (brand?" · 브랜드 "+brand:"")+
@@ -2882,10 +2907,11 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
       (excluded&&f.excludeReport.checked?" · 미출력 제외 "+excluded+"건":"")+
       (f.column.value==="base"?" · 품목대장 기준 매입단가 (미등록은 공란)":
         partyLabel.isConnected?through.validity.valid?
-          " · "+party.selectedOptions[0].text+" · "+through.value+"까지 전 창고 최근 확정 단가 (취소 제외, 세액 별도, 이력 없으면 공란)":
-          " · 단가 기준일을 확인하세요.":"");
-    submit.disabled=!count||partyLabel.isConnected&&!through.validity.valid;
-    pick.disabled=!records.some(visible);
+          " · "+party.selectedOptions[0].text+" · 단가 기준일 "+through.value+"까지 전 창고 최근 확정 단가 (취소 제외, 세액 별도, 이력 없으면 공란)":
+          " · 단가 기준일을 확인하세요. "+through.max+"까지 조회할 수 있습니다.":"");
+    const invalid=partyLabel.isConnected&&!through.validity.valid;
+    submit.disabled=!count||invalid;
+    pick.disabled=invalid||!records.some(visible);
   }
   function draw(){
     const inventory=f.format.value==="inventory";
@@ -2897,6 +2923,7 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
     form.querySelector("[data-all]").textContent=scope+" 선택";
     form.querySelector("[data-none]").textContent=scope+" 해제";
     modal.classList.toggle("landscape",f.orientation.value==="landscape");
+    const showPrice=["purchase","sale","base"].includes(key);
     const headings=["선택","품목코드","품목명","단위","창고",...(detail?["안전재고","확정 홀딩","출고예약","검수 대기","판매가능"]:[]),
       {sale:"출고 단가",purchase:"입고 단가",base:"기준 매입단가",stock:"실재고",kitCapacity:"구성 가능(세트)",empty:"기록란"}[key]];
     body.querySelector("div").innerHTML="<table><thead><tr>"+headings.map(h=>"<th>"+h+"</th>").join("")+"</tr></thead><tbody>"+
@@ -2908,7 +2935,8 @@ export function productPrint(db,records,view={},source=null,capacities=new Map()
         const history=picker&&historyProducts.has(r.code)?
           `<button type="button" data-print-history aria-keyshortcuts="F8" aria-label="${esc(r.code)} 전 창고 거래내역 조회 (F8)">거래내역 (F8)</button>`:"";
         return `<tr><td><input aria-label="${esc(r.name)} ${esc(r.warehouse)} 선택" type="checkbox" data-index="${i}" ${checked().has(r.id)?"checked":""}>${history}</td>`+
-          cells.map(c=>"<td>"+esc(c)+"</td>").join("")+"</tr>";
+          cells.map((c,index)=>showPrice&&index===cells.length-1&&amount!=null?
+            `<td data-amount="${amountTone(amount)}">${esc(c)}</td>`:"<td>"+esc(c)+"</td>").join("")+"</tr>";
       }).join("")+"</tbody></table>";
     summary();
   }

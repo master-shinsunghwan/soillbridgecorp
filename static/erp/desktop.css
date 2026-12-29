@@ -2067,7 +2067,9 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  html:has(#tradePreview.ledgerSummary[open]),body:has(#tradePreview.ledgerSummary[open]),#tradePreview.ledgerSummary{page:itemTall}
  html:has(#tradePreview.ledgerSummary.landscape[open]),body:has(#tradePreview.ledgerSummary.landscape[open]),#tradePreview.ledgerSummary.landscape{page:itemWide}
  html:has(#productPreview[open]),body:has(#productPreview[open]),#productPreview{page:itemTall}
- #productPreview.choosingItems section{display:none!important}
+ #productPreview.choosingItems section,
+ #productPreview:has([name=priceThrough]:invalid) section{display:none!important}
+ #productPreview:has([name=priceThrough]:invalid)::before{content:"단가 기준일을 확인한 후 인쇄하세요."}
  #productPreview.choosingItems::before{content:"품목 선택을 적용한 후 인쇄하세요."}
  html:has(#productPreview.landscape[open]),body:has(#productPreview.landscape[open]),#productPreview.landscape{page:itemWide}
  body:has(#productPreview[open]){height:auto;overflow:visible;display:block}

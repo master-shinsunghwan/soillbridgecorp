@@ -10671,9 +10671,14 @@ export function ledgerHistorySide(row){
   if(row.kind==="purchase"||row.kind==="purchase_return")return "purchase";
 }
 
-function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntry}={}){
+function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntry,through}={}){
   const voucherParty=db.parties.find(p=>p.id===partyId);
-  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn:!!returnEntry,returnEntry,voucherParty,side},product);
+  // The prior price on an unsaved trade is selected by transaction day and ledger, not row order.
+  const tradeBasis=through&&voucherParty&&trades.includes(side)?{
+    side,sku:product.id,party:partyId,through,
+    entry:latestPrice(db.finance.entries,{sku_id:product.id,kind:side,party_id:partyId,trade_date:through})?.id
+  }:null;
+  slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn:!!returnEntry,returnEntry,voucherParty,side,tradeBasis},product);
 }
 
 export function manualPreviewPayment(kind,single,method,plan,book){
@@ -10956,7 +10961,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
   const find=$("findItem"),findTitle=find?.title;
   function inspectLine(button){
     const product=catalog?.get(lines[Number(button.dataset.lineHistory)]?.sku);
-    if(product)showVoucherHistory(db,f.party.value,f.kind.value,product);
+    if(product)showVoucherHistory(db,f.party.value,f.kind.value,product,{through:priceCutoff(f.date)});
   }
   let priceKey,priced;
   function pricedItems(){
@@ -16099,7 +16104,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const sku=form.elements.sku;
       if(sku.disabled||!sku.value)return;
       const product=db.finance.products.find(p=>p.id===sku.value);
-      if(product)showVoucherHistory(db,form.elements.party.value,form.elements.kind.value,product);
+      if(product)showVoucherHistory(db,form.elements.party.value,form.elements.kind.value,product,
+        {through:!source&&!shipment&&priceCutoff(form.elements.date)});
     };
     const issued=$("lookupSaleStatements");
     const purchases=$("lookupPurchaseLinks");

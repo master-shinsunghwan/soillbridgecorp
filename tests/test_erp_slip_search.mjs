@@ -430,6 +430,11 @@ import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,picker
   assert.deepEqual(printPriceHistory(rows,{...basis,party:""},"eligible"),[prior,row,other]);
   assert.equal(printPriceHistory(rows,basis,"all"),rows);
   assert.equal(printPriceHistory(rows,null),rows);
+  const invalid=[{...row,party_id:null},{...row,cost_type:"shipping"},{...row,factor:-1}];
+  const anyParty={...basis,party:""};
+  assert.deepEqual(printPriceHistory(invalid,anyParty,"eligible"),[]);
+  assert.equal(productPrintPrices(invalid,row.kind,"",basis.through).size,0);
+  assert.equal(printPriceHistory(invalid,anyParty,"all"),invalid);
   console.log("PASS product print F8 price source and eligible history");
 }
 {
@@ -443,7 +448,18 @@ import {bulkItemError,bulkItemCaption,bulkSlipLines,productPrintSelection,picker
   assert.equal(pick("U"),undefined);
   assert.equal(pick("S",""),undefined);
   assert.equal(pick("S","2026-11-30"),undefined);
+  const newer={...second,id:"next",trade_date:"2026-12-02",price_order:6,price:1090};
+  const entries=[newer,{...second,id:"base",price:0},{...other,id:"different"}];
+  for(const [through,id] of [["2026-12-01","base"],["2026-12-02","next"]]){
+    const current=productPrintPrices(entries,"sale","S",through).get("item");
+    assert.equal(current.id,id);
+    const basis={side:"sale",sku:"item",party:"S",through,entry:current.id};
+    const hits=printPriceHistory(entries.map(e=>({...e,factor:1})),basis,"source");
+    assert.deepEqual(hits.map(e=>e.id),[id]);
+    assert.equal(hits[0].price,id==="base"?0:1090);
+  }
   console.log("PASS product list print price scope, same-day order and cutoff");
+  console.log("PASS F8 and printed prices share the same eligible lines including a confirmed zero");
 }
 {
   const recipes={first:{parts:[{qty:2}]},empty:{parts:[]}};
@@ -2162,6 +2178,13 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   assert.equal(slipPeriodError(date("",true),day).field,"from");
   assert.equal(slipPeriodError(day,date("",true)).field,"to");
   assert.equal(slipPeriodError(date("10000-01-01"),date()).field,"from");
+  assert.equal(slipPeriodError(date(),day,day.value),undefined);
+  assert.equal(slipPeriodError(day,date(),day.value),undefined);
+  assert.equal(slipPeriodError(next,day,day.value).field,"from");
+  assert.equal(slipPeriodError(day,next,day.value).field,"to");
+  assert.match(slipPeriodError(date(),next,day.value).message,/인쇄 단가 기준일 2026-12-23/);
+  assert.equal(slipPeriodError(day,next,""),undefined);
+  console.log("PASS F8 price date bounds apply only to a scoped history");
   console.log("PASS voucher search distinguishes open-ended, unfinished and reversed dates");
 }
 {
