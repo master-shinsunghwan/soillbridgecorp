@@ -10519,13 +10519,13 @@ function sharedPartPreview(shared){
   if(!shared.length)return "";
   const short=shared.filter(row=>row.missing>0n).length;
   return `<details class="priceNote" data-shared-parts data-internal-note ${short?"open":""}>
-    <summary>세트와 함께 출고할 때 · 공통 구성품 ${shared.length}건${short?` · <strong class="lineConflict">부족 ${short}건</strong>`:""}</summary>
+    <summary>세트와 함께 출고할 때 · 공통 구성품 ${shared.length}건${short?` · <strong style="color:var(--alert)">부족 ${short}건</strong>`:""}</summary>
     <small>조회 시점 기준 · 세트는 장부만 반영하며 이 계산으로 재고를 예약하거나 차감하지 않습니다.</small>
     ${shared.map(({stock,uses,need,available,missing})=>{
       const qty=n=>money(n)+esc(stock.unit);
       return `<p>${esc(stock.warehouse)} · ${esc(stock.code)} · ${esc(stock.name)}<br>
         ${uses.map(use=>(use.index+1)+"번 "+(use.kit?"세트":"단품")+" "+qty(use.qty)).join(" + ")} = ${qty(need)}<br>
-        판매가능 ${qty(available)} · ${missing?`<strong class="lineConflict">${qty(missing)} 부족</strong>`:"잔여 "+qty(available-need)}</p>`;
+        판매가능 ${qty(available)} · ${missing?`<strong style="color:var(--alert)">${qty(missing)} 부족</strong>`:"잔여 "+qty(available-need)}</p>`;
     }).join("")}
   </details>`;
 }
@@ -11114,10 +11114,30 @@ export function manualPreviewNote(value,single){
   </details>`;
 }
 
+// Reuse the save-time checks, including offsetting differences between items.
+// The references are optional and belong only to the current editor.
+export function previewReferenceCheck(lines,total,vat){
+  const result=compareDraftAmounts(total,lines,vat);
+  if(result.state==="idle")return null;
+  const summary=[result.conflict||result.referenceGap,totalCheckText(result.total),vatCheckText(result.vat)];
+  const problems=[];
+  const notes=result.items.map((item,i)=>{
+    if(item.state==="idle"||item.state==="match")return "";
+    problems.push(i+1);
+    return (item.expected==null?"":"원본 "+money(item.expected)+"원 · ")+supplyCheckText(item);
+  });
+  const checked=result.matched+problems.length;
+  if(checked)summary.push("품목별 공급가 "+lines.length+"건 중 "+checked+"건 대조 · "+result.matched+"건 일치");
+  if(problems.length)summary.push("공급가 확인 · "+problems.join(", ")+"번 품목");
+  return {text:summary.filter(Boolean).join(" · "),notes,target:result.target};
+}
+
 function previewManualLines(items,heading,caption,conflict,form,categories,catalog,kind,stocks,recipes,edit){
   const {date,slipCategory,slipNote,slipPriority,noProof}=form.elements;
   const single=form.querySelector("#manualVoucher").checked;
   const proof=noProof?.disabled?null:noProof;
+  const check=previewReferenceCheck(items.map(item=>item.line),
+    form.querySelector("[data-slip-review]")?.value||"",form.querySelector("[data-vat-review]")?.value||"");
   const lookup=form.querySelector(".categoryLookup input");
   const pending=!!lookup?.value.trim();
   const categoryText=slipCategory?manualPreviewCategories(categories,slipCategory.value,extraCategoryIds(form),single):
@@ -11142,6 +11162,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${line.memo.trim()?"<br>적요 · "+esc(line.memo.trim()):""}
       ${line.itemNote?`<small data-internal-note data-preview-item-note><br>품목 비고 · 내부용 · ${esc(line.itemNote)}</small>`:""}
       <br>${esc(detail)}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
+      ${check?.notes[i]?`<br><strong data-internal-note data-preview-supply style="color:var(--alert)">${esc(check.notes[i])}</strong>`:""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
       ${holdHint?`<br><small data-line-hold>${esc(holdHint)}</small>`:""}
       ${recent?`<br><small data-line-recent>${esc(recent)}</small>`:""}
@@ -11161,6 +11182,9 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${slipCategory&&!slipCategory.disabled?'<button type="button" data-review-category>거래범주 확인</button>':""}</p>`:""}
     ${manualPreviewMarks(slipPriority?.value,proof?.checked,proof?.dataset.basis==="true",single)}
     ${manualPreviewNote(slipNote?.value,single)}
+    ${check?`<p data-internal-note data-preview-reference class="${check.target?"baljuWarning":"priceNote"}">
+      원본 대조 · ${esc(check.text)}
+      ${check.target?'<button type="button" data-review-reference>원본 금액 확인</button>':""}</p>`:""}
     ${kind==="sale"&&!conflict&&complete===items.length?sharedPartPreview(manualSharedParts(items,stocks,recipes)):""}
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
     <div class="pickerList">${rows}</div>
@@ -11184,6 +11208,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     const button=e.target.closest("button");
     if(!button)return;
     modal.close();
+    if(button.hasAttribute("data-review-reference"))form.querySelector("[data-review-amount]")?.click();
     if(button.hasAttribute("data-review-date"))date.focus();
     if(button.hasAttribute("data-review-category"))(pending?lookup:slipCategory).focus();
     if(button.hasAttribute("data-review-note"))slipNote.focus();

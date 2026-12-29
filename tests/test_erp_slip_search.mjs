@@ -3854,7 +3854,24 @@ import {supplyAlternatives} from "../static/erp/ledger.js";
   assert.equal(hint(0n,"0","0","invalid"),"");
   console.log("PASS exact supply comparison alternatives respect both input limits");
 }
-import {calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveKeys,manualAmountsHTML,reviewMoneyHTML} from "../static/erp/ledger.js";
+import {calculatedAmountReview,compareDraftAmounts,slipDifferenceLabel,slipSaveKeys,manualAmountsHTML,reviewMoneyHTML,previewReferenceCheck} from "../static/erp/ledger.js";
+{
+  const a={qty:"1",price:"2961",tax:"299"},b={qty:"3",price:"1001",tax:"297"};
+  assert.equal(previewReferenceCheck([a,b],"",""),null);
+  const comparison=previewReferenceCheck([{...a,supplyReview:"2,960"},{...b,supplyReview:"3004"}],"6560","596");
+  assert.equal(comparison.target,"supply");
+  assert.match(comparison.text,/합계 일치.*세액 일치.*공급가 확인 · 1, 2번 품목/);
+  assert.deepEqual(comparison.notes,["원본 2,960원 · 공급가 1원 초과","원본 3,004원 · 공급가 1원 부족"]);
+  const partial=previewReferenceCheck([a,{...b,supplyReview:"3003"}],"","");
+  assert.match(partial.text,/2건 중 1건 대조 · 1건 일치/);
+  assert.equal(partial.target,"");
+  assert.deepEqual(partial.notes,["",""]);
+  assert.equal(previewReferenceCheck([a,b],"6561","596").target,"total");
+  assert.equal(previewReferenceCheck([a,b],"6560","597").target,"vat");
+  assert.match(previewReferenceCheck([a,b],"100","101").text,/원본 세액이 총액보다/);
+  assert.match(previewReferenceCheck([{...a,supplyReview:"?"},b],"","").notes[0],/정수/);
+  console.log("PASS internal item preview keeps offsetting supply differences visible and optional references separate");
+}
 {
   const review=reviewMoneyHTML("원본 총액 9,000원 · 입력 합계 8,000원 · 원본보다 1,000원 부족");
   assert.equal(review.match(/<strong>/g).length,2);
