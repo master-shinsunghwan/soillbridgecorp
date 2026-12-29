@@ -1314,6 +1314,8 @@ import {returnDecisionChanged,returnBalanceChange,sameVoucherSource} from "../st
   for(const key of [...Object.keys(line).filter(k=>k!=="remaining"),"reversal_id","manual_stock_id","movement_id","sku_id","party_id"])
     assert.equal(sameVoucherSource(line,{...line,[key]:"changed"}),false,key);
   assert.equal(sameVoucherSource(line,null),false);
+  for(const key of ["booking_batch","freight_key","reviewed_freight","combined_approved","exclusive_delivery","source_shipped","cost_type"])
+    assert.equal(sameVoucherSource(line,{...line,[key]:"changed"}),false,key);
 }
 {
   const original={id:"S",kind:"sale",remaining:1500};
@@ -7886,6 +7888,16 @@ import {dispatchFreightIndex} from "../static/erp/desktop.js";
       assert.equal(info.order,row.balju_order);
     }
   }
+  const sourceCatalog=entries=>({parties:[{id:"A",code:"A1",trade_side:"sale"}],
+    finance:{products:[{id:item.sku_id,code:"P",unit:"개"}],entries}});
+  const recheck=next=>voucherCatalogChange(fee,sourceCatalog(rows),sourceCatalog(next));
+  assert.equal(recheck([fee,other,{...item,remaining:3},refund]),"");
+  assert.equal(recheck([item,other,fee,{...other,booking_batch:"new",id:"s3"}]),"");
+  for(const next of [[fee,item],[fee],[fee,item,{...other,balju_line:"changed"}],
+      [fee,item,{...other,sku_id:"new"}],[fee,item,{...other,reversal_id:"void"}],
+      [fee,...[item,other].map(e=>({...e,balju_order:"SO-9"}))]])
+    assert.match(recheck(next),/택배비 연결/);
+  console.log("PASS reselect verifies the order and package lines behind freight without invalidating balance changes");
   const cancelled={...fee,reversal_id:"undo"};
   const evidence=dispatchEvidence(item,[item,cancelled,refund]);
   assert.deepEqual(evidence.links,[cancelled]);

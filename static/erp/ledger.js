@@ -2224,6 +2224,20 @@ export function voucherCatalogChange(row,before,after){
     return "원전표의 거래처 코드 또는 매입·매출 구분이 변경되었습니다.";
   if(!matches(row.sku_id,before.finance.products,after.finance.products,["code","unit"]))
     return "원전표의 품목코드 또는 단위가 변경되었습니다.";
+  // The freight voucher itself has no order/line fields. Compare its reviewed
+  // parcel before restoring a selection, even if the fee ID and amount match.
+  if(row.booking_batch&&row.cost_type==="shipping"){
+    const previous=dispatchEvidence(row,before.finance.entries);
+    const next=after.finance.entries.find(e=>e.id===row.id);
+    const current=next&&dispatchEvidence(next,after.finance.entries);
+    const lines=new Map(previous?.links.map(e=>[e.id,e]));
+    if(!previous?.order||previous.order!==current?.order||lines.size!==current.links.length||
+        current.links.some(e=>{
+          const old=lines.get(e.id);
+          return !old||old.balju_line!==e.balju_line||old.sku_id!==e.sku_id||
+            old.reversal_id!==e.reversal_id||!matches(e.sku_id,before.finance.products,after.finance.products,["code","unit"]);
+        }))return "원전표의 주문 또는 택배비 연결 내역이 변경되었거나 확인되지 않습니다.";
+  }
   return "";
 }
 
@@ -2232,7 +2246,8 @@ export function sameVoucherSource(original,current){
   // Payments and other returns may change the balance, never the selected line.
   return ["id","kind","party_id","sku_id","trade_date","quantity","price","tax","gross",
     "reference","voucher_ref","voucher_line","balju_order","balju_line","balju_link",
-    "movement_id","manual_stock_id"].every(key=>current[key]===original[key]);
+    "movement_id","manual_stock_id","cost_type","booking_batch","source_shipped","freight_key",
+    "reviewed_freight","combined_approved","exclusive_delivery"].every(key=>current[key]===original[key]);
 }
 
 function originalTotalLabel(row){
@@ -15247,7 +15262,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const pending=returnDraftHint(r,entries.values(),pendingByTarget.get(r.id));
           if(pending)html+=`<small class="priceNote" data-pending-allocation>기존 초안 · ${originalMoneyHTML(pending)}</small>`;
         }
-        if(lookupOrder(r))html+=`<p>${esc(lookupOrder(r))}</p>`;
+        if(lookupOrder(r))html+=`<p data-source-order>${esc(lookupOrder(r))}</p>`;
         if(op==="credit")html+=dispatchReturnHTML(r,db.finance.entries,false);
         if(op==="settle"){
           html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}
@@ -15494,7 +15509,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       form.querySelector("[data-settlement-available]").insertAdjacentHTML("beforebegin",
         settlementHistoryHTML(r,settlementHistory,finance.books,draftsExpanded));
     }
+    const sourceOrder=form.querySelector("[data-source-order]");
     function blockSettlement(message,checking=false){
+      if(sourceOrder)sourceOrder.hidden=!!message;
       settlementBlock=message;
       form.querySelector("[data-date-digits]").disabled=checking;
       const remaining=form.querySelector("[data-original-balance]");
@@ -15895,6 +15912,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const notesOpen=form.querySelector("[data-original-notes]")?.open;
           refreshSourceNotes();
           form.querySelector("[data-return-dispatch]")?.remove();
+          if(sourceOrder)sourceOrder.hidden=true;
           originalAmounts.hidden=true;
           split.hidden=true;
           split.replaceChildren();
@@ -16005,6 +16023,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             refreshSourceNotes(r,notesOpen);
             originalAmounts.insertAdjacentHTML("afterend",dispatchReturnHTML(r,rows,false));
             originalAmounts.hidden=false;
+            if(sourceOrder)sourceOrder.hidden=false;
             showSlipBalance(balanceHint,r.party_id,false,null,"",fresh);
             if(!afterRejection)clearReturnRejection();
           }catch(error){
