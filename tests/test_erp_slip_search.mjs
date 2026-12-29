@@ -5939,7 +5939,40 @@ import {copiedStatementItem,retainedPriceBasis,quantityUnitReminder,statementRou
   assert.equal(retainedPriceBasis(null,null,"1250"),null);
   console.log("PASS retained manual price keeps its scope across party reselection until edited");
 }
-import {voucherProducts,privateItemOrder,privateItemSort,privateItemDefaults,privateBatchQuotes,tradedProductScope,checkAppliedTerms} from "../static/erp/ledger.js";
+import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,privateItemDefaults,privateBatchQuotes,tradedProductScope,checkAppliedTerms} from "../static/erp/ledger.js";
+{
+  const parent={id:"K",code:"KIT",warehouse:"본창고",actual:12,available:11};
+  const pan={id:"P",code:"PAN",warehouse:"본창고",actual:14,available:8};
+  const lid={id:"L",code:"LID",warehouse:"본창고",actual:3,available:1};
+  const parts=[{stock:"P",qty:3},{stock:"L",qty:1}];
+  const db={permissions:["erp_view"],stock:[parent,pan,lid],componentRecipes:{K:{parts}}};
+  const sale=()=>privateStockTotals(db,"sale");
+  assert.equal(privateStockTotals({...db,permissions:[],stock:null},"sale").size,0);
+  assert.deepEqual(privateStockTotals(db,"purchase").get("KIT"),[12n,11n]);
+  assert.deepEqual(sale().get("PAN"),[14n,8n]);
+  assert.deepEqual(sale().get("KIT"),[12n,1n,"본창고 · 구성 가능 1세트"]);
+  lid.available=0;
+  assert.deepEqual(sale().get("KIT"),[12n,0n,"본창고 · 구성 가능 0세트"]);
+  db.stock.push({...parent,id:"K2",warehouse:"보조",actual:2,available:2});
+  db.stock.push({...pan,id:"P2",warehouse:"보조",actual:9,available:7});
+  assert.deepEqual(sale().get("PAN"),[23n,15n]);
+  assert.deepEqual(sale().get("KIT"),[14n,2n,"본창고 · 구성 가능 0세트 / 보조 · 판매가능 2"]);
+  db.componentRecipes.K2={parts:[{stock:"P2",qty:2}]};
+  lid.available=2;
+  assert.deepEqual(sale().get("KIT"),[14n,3n,"본창고 · 구성 가능 2세트 / 보조 · 구성 가능 3세트"]);
+  const products=new Map([["KIT",{code:"KIT"}],["LID",{code:"LID"}]]);
+  const order=field=>[{sku_id:"KIT"},{sku_id:"LID"}].sort(privateItemOrder(products,new Map(),sale(),field))[0].sku_id;
+  assert.equal(order("-available"),"KIT");
+  pan.warehouse="외부";
+  assert.equal(sale().get("KIT")[1],null);
+  assert.match(sale().get("KIT")[2],/본창고 · 구성 가능 수량 확인 필요/);
+  assert.equal(order("-available"),"LID");
+  assert.equal(order("available"),"LID");
+  db.componentRecipes.K.parts=[];
+  db.componentRecipes.K2.parts=[];
+  assert.deepEqual(sale().get("KIT"),[14n,13n]);
+  console.log("PASS private sales stock separates kit capacities by warehouse and excludes parent balances from availability");
+}
 {
   const basic=privateItemSort(false,false),full=privateItemSort(true,true);
   assert.equal(basic.columns.length,6);

@@ -3597,6 +3597,20 @@ export function currentSlipSpecs(db,raw=currentProductSpecs(db)){
   return new Map([...raw].map(([id,spec])=>[id,"현재 품목대장 규격 "+spec]));
 }
 
+// Use the same per-warehouse recipe and snapshot in the general and private pickers.
+function saleKitLookup(db){
+  let byStockId;
+  return stock=>{
+    const recipe=db.componentRecipes?.[stock.id];
+    if(!recipe||Array.isArray(recipe.parts)&&!recipe.parts.length)return null;
+    byStockId??=new Map(db.stock.map(row=>[row.id,row]));
+    const review=validManualParts(byStockId,db.componentRecipes,stock,recipe.parts)
+      ?manualKitAvailability(byStockId,recipe.parts,"1"):null;
+    return {capacity:review?.capacity??null,
+      text:review?"구성 가능 "+money(review.capacity)+"세트":"구성 가능 수량 확인 필요"};
+  };
+}
+
 export function voucherProducts(db,kind,partyId,selectedId=null){
   const visible=db.permissions.includes("erp_view");
   const holds=visible&&kind==="sale"&&partyId?partyHoldBalances(db.holds,partyId):null;
@@ -3608,7 +3622,7 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
   }
   const grade=visible&&kind==="sale"&&Array.isArray(db.itemProfiles)?customerGrade(db,partyId):null;
   const gradeName=grade&&gradeLabel(db.finance,grade);
-  let byStockId;
+  const kitFor=saleKitLookup(db);
   const products=selectedId?db.finance.products.filter(p=>p.id===selectedId):db.finance.products;
   return products.map(product=>{
     const {id,code,name,unit}=product;
@@ -3628,14 +3642,11 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
     let hasAvailable=false;
     const inventory=locations?.map(s=>{
       // A kit is reserved by its components, even if the parent has an old balance.
-      const recipe=kind==="sale"&&db.componentRecipes?.[s.id];
+      const kit=kind==="sale"&&kitFor(s);
       let availability;
-      if(recipe&&(!Array.isArray(recipe.parts)||recipe.parts.length)){
-        byStockId??=new Map(db.stock.map(row=>[row.id,row]));
-        const review=validManualParts(byStockId,db.componentRecipes,s,recipe.parts)
-          ?manualKitAvailability(byStockId,recipe.parts,"1"):null;
-        if(review?.capacity>0n)hasAvailable=true;
-        availability="세트 본품 · "+(review?"구성 가능 "+money(review.capacity)+"세트":"구성 가능 수량 확인 필요");
+      if(kit){
+        if(kit.capacity>0n)hasAvailable=true;
+        availability="세트 본품 · "+kit.text;
       }else{
         if(s.available>0)hasAvailable=true;
         availability="판매가능 "+money(s.available)+unit;
@@ -4178,6 +4189,32 @@ export function sharedAliasSkus(book){
   return shared;
 }
 
+export function privateStockTotals(db,side){
+  const totals=new Map();
+  if(!db.permissions.includes("erp_view"))return totals;
+  const locations=new Map(),kitFor=saleKitLookup(db);
+  for(const row of db.stock){
+    if(!locations.has(row.code))locations.set(row.code,[]);
+    locations.get(row.code).push(row);
+  }
+  for(const [code,rows] of locations){
+    const actual=rows.reduce((sum,row)=>sum+BigInt(row.actual),0n);
+    const kits=side==="sale"?rows.map(kitFor):[];
+    if(!kits.some(Boolean)){
+      totals.set(code,[actual,rows.reduce((sum,row)=>sum+BigInt(row.available),0n)]);
+      continue;
+    }
+    // Sort kits by what a single warehouse can supply. Never pool components
+    // across warehouses or count a kit parent's own balance as components.
+    const quantities=rows.map((row,i)=>kits[i]?kits[i].capacity:BigInt(row.available));
+    const best=quantities.includes(null)?null:quantities.reduce((a,b)=>a>b?a:b);
+    const detail=rows.map((row,i)=>row.warehouse+" · "+
+      (kits[i]?.text??"판매가능 "+money(quantities[i]))).join(" / ");
+    totals.set(code,[actual,best,detail]);
+  }
+  return totals;
+}
+
 export function privateItemOrder(products,brands,stock,field="code"){
   const desc=field.startsWith("-"),key=desc?field.slice(1):field;
   function value(row,sku){
@@ -4240,11 +4277,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   modal.setAttribute("aria-label","전용품목대장");
   const brands=new Map((db.itemProfiles||[]).map(p=>[p.code,p.brand]));
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
-  const stock=new Map();
-  if(db.permissions.includes("erp_view"))for(const row of db.stock){
-    const sum=stock.get(row.code)||[0n,0n];
-    stock.set(row.code,[sum[0]+BigInt(row.actual),sum[1]+BigInt(row.available)]);
-  }
+  const stockBySide=new Map();
   const sort=privateItemSort(brands.size>0,db.permissions.includes("erp_view"));
   const taxFree=taxFreeProductIds(db);
   const sortKey=!pick&&db.actor?"erp.privateItem.sort."+db.actor:null;
@@ -4449,6 +4482,9 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     const matches=ledgerMatcher(f.query.value,mode.value);
     const book=items();
     const shared=stopped?new Set():sharedAliasSkus(book);
+    const side=f.side.value;
+    if(!stockBySide.has(side))stockBySide.set(side,privateStockTotals(db,side));
+    const stock=stockBySide.get(side);
     const result=chosenOnly?[...chosen.values()]:(multi?multi.quotes:book).filter(row=>{
       const p=products.get(row.sku_id);
       return p&&(f.state.value==="all"||(f.state.value==="active")===row.active)&&
@@ -4468,6 +4504,8 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     if(stopped)status.textContent=result.length+"품목 · 개별 상태는 재사용 시에만 적용됩니다.";
     if(pick&&!multi)status.textContent=result.length+"품목 · 선택하면 품목과 수량·단가가 변경됩니다. 세액과 재고 반영을 확인하세요.";
     if(pick&&result.some(row=>taxFree.has(row.sku_id)))status.textContent+=" 면세 표시는 현재 품목대장 기준입니다.";
+    if(result.some(row=>stock.get(products.get(row.sku_id).code)?.[2]))
+      status.textContent+=" 세트는 창고별 구성 가능 수량입니다."+(pick?"":" 판매가능 정렬은 세트의 경우 창고 한 곳의 최대 수량 기준입니다.");
     if(pick&&result.length)status.textContent+="　↑↓ 이동 · Enter 선택 · / 검색";
     if(result.some(row=>shared.has(row.sku_id)))status.textContent+=" 같은 별칭을 쓰는 품목이 있습니다. 품목코드를 확인하세요.";
     if(pick&&!chosenOnly&&!result.length&&f.query.value.trim()){
@@ -4539,8 +4577,15 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         tr.cells[1].append(flag);
         descriptions.push(taxHint);
       }
-      for(const n of [row.quantity,row.price,...(db.permissions.includes("erp_view")?totals||[null,null]:[])]){
-        cell(n==null?"—":money(n)).className="num";
+      for(const n of [row.quantity,row.price])cell(n==null?"—":money(n)).className="num";
+      if(db.permissions.includes("erp_view")){
+        const [actual,available,detail]=totals||[];
+        cell(actual==null?"—":money(actual)).className="num";
+        const td=cell(detail??(available==null?"—":money(available)));
+        if(detail){
+          td.id="privateCapacity"+tr.rowIndex;
+          descriptions.push(td.id);
+        }else td.className="num";
       }
       if(!multi){
         cell(!row.active?"사용 중지":stopped?"전용품목장 해제":"사용 중");
@@ -17861,7 +17906,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(picker){
           picker.hidden=!scope.party_id||form.elements.sku.disabled||
             !db.finance.privateItems?.some(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id);
-          picker.onclick=()=>privateItemBook(db,{scope:scope.party_id,side:scope.kind,sku:scope.sku_id,showAll:findCatalog,verifyPrice},api,refresh,applyQuote);
+          picker.onclick=()=>privateItemBook(stockData||db,{scope:scope.party_id,side:scope.kind,sku:scope.sku_id,showAll:findCatalog,verifyPrice},api,refresh,applyQuote);
         }
         const quote=!source&&!shipment&&privateQuote(db.finance.privateItems,scope);
         if(!quote||quote.id!==payload.privateBasis||quote.quantity!==Number(number("qty"))||
