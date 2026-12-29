@@ -1464,7 +1464,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickItemBreakdown,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1622,6 +1622,37 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryOrigin,quickHistoryPayme
       {balju_order:"S-101"},{balju_line:"A-1"},{balju_link:"A"},{movement_id:"M"}])
     assert.doesNotMatch(savedAlias(missing),/적용 별칭|전용 &lt;별칭&gt;|현재 별칭/);
   console.log("PASS quick detail shows only the saved manual alias revision, never a current or external match");
+}
+{
+  const product={id:"sku",code:"PAN",unit:"개"};
+  const stock={id:"w",code:"PAN",warehouse:"본창고"};
+  const context={permissions:["erp_finance_view","erp_view"],stock:[stock],componentRecipes:{}};
+  const row={kind:"sale",state:"draft",quantity:2,sku_id:"sku",manual_stock_id:"w"};
+  const inspect=(change={},overrides={})=>quickHistoryStock({...context,...overrides})?.({...row,...change},product);
+  assert.equal(inspect({},{permissions:["erp_finance_view"]}),undefined);
+  const parent={...row,id:"original",manual_stock_id:null,balju_line:"A-1",balju_order:"S-101"};
+  const returned={...row,kind:"sale_return",target_id:parent.id};
+  assert.match(quickHistoryStock(context)(returned,product,parent),/확인 필요/);
+  assert.match(quickHistoryStock(context)({...returned,manual_stock_id:null},product,parent),/연동 재고는 물류에서 확인/);
+  assert.match(quickHistoryStock(context)({...returned,manual_stock_id:null,movement_id:"m"},product,parent),/물류 연동/);
+  assert.match(quickHistoryStock(context)({...returned,manual_stock_id:null},product,{...parent,movement_id:"m"}),/확인 필요/);
+  assert.match(inspect(),/본창고.*출고 예정 2개.*재고 미반영/);
+  assert.match(inspect({kind:"purchase"}),/입고 예정 2개/);
+  assert.match(inspect({manual_stock_id:null}),/장부만/);
+  assert.match(inspect({manual_stock_id:null,movement_id:"m"}),/물류 연동/);
+  assert.match(inspect({manual_stock_id:null,balju_order:"S-101",balju_line:"A-1"}),/발주모아/);
+  assert.match(inspect({state:"posted",decision_id:"a",kind:"sale_return"}),/입고 확정 2개.*검수 대기/);
+  assert.match(inspect({state:"posted",decision_id:"a",kind:"purchase_return"}),/출고 확정 2개/);
+  assert.match(inspect({state:"posted",decision_id:"a",reversal_id:"r"}),/출고 취소/);
+  for(const options of [{stock:[]},{stock:[stock,stock]},{stock:[{...stock,code:"LID"}]},
+      {componentRecipes:{w:{parts:[{}]}}},{componentRecipes:null}]){
+    assert.match(inspect({},options),/확인 필요/);
+    assert.doesNotMatch(inspect({},options),/본창고|출고 예정/);
+  }
+  for(const change of [{balju_order:"S-101"},{balju_link:"x"},{movement_id:"m"},
+      {state:"posted"},{sku_id:"other"},{reversal_id:"r"}])
+    assert.match(inspect(change),/확인 필요/);
+  console.log("PASS quick item warehouse labels respect permission, stock identity, direction, links and reversals");
 }
 {
   const db={actor:5,permissions:["erp_finance_view","erp_finance_write"],finance:{}};

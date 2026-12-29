@@ -3150,9 +3150,42 @@ function validQuickLine(e){
   return !entryAmountIssue({qty:e.quantity,price:e.price,tax:e.tax})&&e.quantity*e.price+e.tax===e.gross;
 }
 
+// Read the warehouse from the same authorized snapshot as the ledger.
+// The stock move list is truncated, so absence from it cannot undo a posting.
+export function quickHistoryStock({permissions,stock,componentRecipes}){
+  if(!Array.isArray(permissions)||!permissions.includes("erp_view"))return null;
+  return (row,product,original=null)=>{
+    const check="재고 처리 확인 필요";
+    const linked=returnStockSource(row)==="연동";
+    const linkedReturn=original&&returnStockSource(original)==="연동";
+    if(original&&(original.id!==row.target_id||original.movement_id&&!row.movement_id))return check;
+    if(!row.manual_stock_id){
+      if(row.movement_id)return "물류 연동 · 이 전표로 추가 반영 없음";
+      if(linkedReturn)return "장부만 · 연동 재고는 물류에서 확인";
+      return linked?"발주모아 연결 · 이 전표로 추가 반영 없음":"장부만 · 재고 미반영";
+    }
+    const location=uniqueRecord(stock,row.manual_stock_id);
+    const recipe=componentRecipes?.[row.manual_stock_id];
+    if(linked||linkedReturn||!product?.code||product.id!==row.sku_id||location?.code!==product.code||
+        typeof location.warehouse!=="string"||!location.warehouse.trim()||
+        !componentRecipes||Array.isArray(componentRecipes)||typeof componentRecipes!=="object"||
+        recipe&&(!Array.isArray(recipe.parts)||recipe.parts.length))return check;
+    const direction=row.kind==="sale"||row.kind==="purchase_return"?"출고":
+      row.kind==="purchase"||row.kind==="sale_return"?"입고":"";
+    if(!direction||!Number.isSafeInteger(row.quantity)||row.quantity<1)return check;
+    const label=location.warehouse+" · "+direction;
+    const qty=money(row.quantity)+(product.unit||"");
+    if(row.state==="draft"&&!row.decision_id&&!row.reversal_id)
+      return label+" 예정 "+qty+" · 재고 미반영"+(row.kind==="sale_return"?" · 확정 시 검수 대기":"");
+    if(row.state!=="posted"||!row.decision_id)return check;
+    if(row.reversal_id)return label+" 취소 "+qty;
+    return label+" 확정 "+qty+(row.kind==="sale_return"?" · 입고 당시 검수 대기":"");
+  };
+}
+
 // A payment refers to an item through its exact ledger line, never through
 // the displayed voucher number. Keep the two amounts separate.
-export function quickItemBreakdown(row,finance,positions=null){
+export function quickItemBreakdown(row,finance,positions=null,stockLabel=null){
   const unavailable='<p role="alert">선택한 품목과 원전표를 확인할 수 없습니다. 다시 조회하세요.</p>';
   const {entries,products,books}=finance;
   const payment=["receipt","payment"].includes(row.kind),linked=payment||row.kind.endsWith("_return");
@@ -3180,11 +3213,13 @@ export function quickItemBreakdown(row,finance,positions=null){
   if(linked&&!payment&&Number.isSafeInteger(row.credit_amount)&&row.credit_amount>0&&row.credit_amount<=row.gross&&
       ["carry","refund"].includes(row.return_mode))
     body+=amount(row.return_mode==="carry"?"차감 대상":"환불 대상",row.credit_amount);
+  if(linked&&!payment)body+=field("반품 재고",stockLabel?.(row,product,source));
   if(linked){
     body+=`</dl><h3>원전표 · ${esc(caption(source))}${source.reversal_id?" · 취소":""}</h3><dl>`+
       field("전표",recentVoucherLabel(source))+field("거래일",source.trade_date)+
       field("품목",quickHistoryItem(source,product))+amounts(source);
   }
+  body+=field("재고 처리",stockLabel?.(source,product));
   // Preserve the transaction-time name even after a party updates its private catalog.
   if(!source.balju_order)body+=field("적용 별칭",appliedPrivateName(source));
   body+=field("주문",orderReference(source));
@@ -3240,7 +3275,7 @@ function showQuickItemDetail(list,index,report){
     const {row}=list[i];
     status.textContent=caption(row)+" · "+(i+1)+" / "+list.length+" · "+
       String(report.asOf).slice(0,19).replace("T"," ")+" 조회 기준";
-    body.innerHTML=quickItemBreakdown(row,report.finance,positions);
+    body.innerHTML=quickItemBreakdown(row,report.finance,positions,report.stockLabel);
     prev.disabled=i===0;
     next.disabled=i===list.length-1;
     if(modal.open&&(!modal.contains(document.activeElement)||document.activeElement.disabled))close.focus();
@@ -3659,7 +3694,8 @@ function editQuickDraft(db,api,row,done){
 
 // Keep the refreshed report across openings without replacing in-progress form data.
 function quickHistoryLauncher(db,api,day,onSaved,refresh,navigate){
-  const report={finance:db.finance,parties:db.parties,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh,navigate};
+  const report={finance:db.finance,parties:db.parties,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh,navigate,
+    stockLabel:quickHistoryStock(db)};
   return ()=>quickHistory(db,day(),onSaved,api,report);
 }
 function quickTodayButton(db,api){
@@ -3866,6 +3902,7 @@ function quickHistory(db,day,onSaved,api,report){
       report.error=saved&&!fresh?"수정 초안 저장 완료 · 다시 조회하세요.":quickHistoryError(db,fresh);
       if(!report.error){
         report.finance=fresh.finance;
+        report.stockLabel=quickHistoryStock(fresh);
         report.parties=fresh.parties;
         report.itemProfiles=fresh.itemProfiles;
         report.asOf=fresh.asOf;
