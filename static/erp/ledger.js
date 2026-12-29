@@ -1,6 +1,6 @@
 import {amountHTML,amountTone,highlightWon,entryAmountIssue,roundItemGross} from "./amounts.js";
 export {roundItemGross};
-import {bookingAdjustment,dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -153,8 +153,9 @@ export function priceSourceError(db,fresh,source,scope,latest=false){
     return "원전표가 취소되었거나 확정 내역에서 제외되었습니다. 장부를 다시 조회하세요.";
   if(!trades.includes(scope.kind)||!scope.sku_id||!scope.party_id||!samePriceScope(row,scope)||
      ["kind","party_id","party_code","sku_id","trade_date","reference","quantity","price","tax",
-      "balju_order","balju_line","balju_link","movement_id"].some(key=>source[key]!==row[key]))
+      "gross","reviewed_amount","balju_order","balju_line","balju_link","movement_id"].some(key=>source[key]!==row[key]))
     return "거래처·품목·거래일 또는 원전표 내용이 달라졌습니다. 장부를 다시 조회하세요.";
+  if(bookingReviewAmount(row)===null)return "원전표의 기장 전 검토액과 공급가·세액을 확인하세요.";
   const product=priceProductError(db,fresh,row.sku_id);
   if(product)return product;
   if(latest&&latestPrice(fresh.finance.entries,scope)?.id!==source.id)
@@ -217,8 +218,9 @@ function recentLineAmounts(entry){
 }
 export function filterRecentPrices(rows,query,compare=false){
   if(!query.trim())return rows;
-  const match=originalLookup(query,/^(?!수량.*원$)(수량|단가|세액|공급가|합계)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,
-    ({entry})=>({수량:entry.quantity,단가:entry.price,세액:entry.tax,...recentLineAmounts(entry)}));
+  const match=originalLookup(query,/^(?!수량.*원$)(수량|단가|세액|공급가|합계|검토액)[:：](\d+|\d{1,3}(?:,\d{3})+)원?$/,
+    ({entry})=>({수량:entry.quantity,단가:entry.price,세액:entry.tax,...recentLineAmounts(entry),
+      검토액:compare?undefined:bookingReviewAmount(entry)}));
   return rows.filter(entry=>match({entry,search:[
     recentVoucherLabel(entry),entry.trade_date,entry.trade_date.replaceAll("-",""),...(compare?comparisonDetails(entry):recentPriceDetails(entry))
   ]}));
@@ -263,7 +265,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
       <span role="status"></span></section>
     <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>세액</th><th>적용</th></tr></thead>
     <tbody></tbody></table></div>
-    <div class="buttons"><span id="recentPriceHelp">↑ ↓로 이동 후 Enter 또는 적용을 누르세요. 단가만 적용하면 입력 수량을 유지하고 세액은 다시 입력합니다.</span>
+    <div class="buttons"><span id="recentPriceHelp">↑ ↓로 이동 후 Enter 또는 적용을 누르세요. 단가만 적용하면 입력 수량을 유지합니다. 두 방식 모두 세액은 비워 둡니다. 수량·단가를 함께 가져오면 이전 세액도 따로 적용할 수 있습니다.</span>
     <button type="button" data-close>닫기</button></div>`;
   const top=rows[0],body=modal.querySelector("tbody");
   const scope=modal.querySelector("[data-price-scope]");
@@ -311,6 +313,10 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
       const note=document.createElement("small");
       note.textContent=details.join(" · ");
       tr.cells[1].append(document.createElement("br"),note);
+    }
+    if(!compare){
+      const adjustment=bookingAdjustment(source,true);
+      if(adjustment)tr.cells[1].insertAdjacentHTML("beforeend","<br>"+adjustment);
     }
     const progress=priceReturnNote(source,returned.get(source.id));
     if(progress){
@@ -373,6 +379,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
     caption.textContent=compare?comparisonLabel:currentLabel;
     help.textContent=(compare?"같은 품목과 거래 구분의 확정 내역입니다. 수량과 단가 적용은 현거래처에서만 가능합니다.":applyHelp)+orderHelp;
     help.textContent+=" 검색 예시 단가:2,300 세액:230 수량:1 공급가:2300 합계:2530";
+    if(!compare&&rows.some(r=>r.reviewed_amount!=null))help.textContent+=" · 기장 전후 비교 예시 검토액:3257 합계:3260";
     search.placeholder=compare?"거래처 · 전표 · 일자 · 주문":normalHint;
     search.setAttribute("aria-label",compare?search.placeholder:normalLabel);
     modal.querySelector("thead th:last-child").textContent=compare?"조회":"적용";
@@ -18041,6 +18048,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             note.textContent+=" · 거래일 기준을 확인하세요.";
           }
           $("gross").append(note);
+          const adjustment=bookingAdjustment(chosen,true);
+          if(adjustment)$("gross").insertAdjacentHTML("beforeend",'<span data-internal-note style="display:block;overflow-wrap:anywhere">원거래 · '+adjustment+'</span>');
           const canApply=()=>terms.current?.recentId===chosen.id&&terms.current.recentPair&&valid()&&
             f.qty.value===String(chosen.quantity)&&f.price.value===String(chosen.price)&&
             !f.tax.disabled&&!f.tax.readOnly&&!f.tax.validity.badInput&&f.tax.value==="";

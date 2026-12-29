@@ -1017,16 +1017,28 @@ export function slipOrigin(row,entries,freight){
 }
 
 // A reversal negates the original line. A return has its own amount and never inherits this comparison.
+export function bookingReviewAmount(row){
+  // Undefined means no reviewed amount. Null means the recorded comparison is inconsistent.
+  if(!row?.balju_line||row.cost_type||row.kind&&!["sale","purchase"].includes(row.kind))return;
+  const {reviewed_amount:before,gross,tax,quantity,price}=row;
+  if(before==null)return;
+  if(!Number.isSafeInteger(before)||before<=0||!Number.isSafeInteger(gross)||gross<=0||
+      (before!==gross&&Math.round(before/10)*10!==gross))return null;
+  if(tax!=null){
+    if(!Number.isSafeInteger(tax)||tax<0||tax>=gross||before<gross-tax)return null;
+    if(quantity!=null&&price!=null&&(!Number.isSafeInteger(quantity)||quantity<=0||
+        !Number.isSafeInteger(price)||price<=0||quantity*price!==gross-tax))return null;
+  }
+  return before;
+}
+
 export function bookingAdjustment(row,compact=false){
-  if(!row?.balju_line||row.cost_type||row.kind&&!["sale","purchase"].includes(row.kind))return "";
-  const {reviewed_amount:before,gross,tax}=row;
-  if(before==null||before===gross)return "";
-  const valid=Number.isSafeInteger(before)&&before>0&&Number.isSafeInteger(gross)&&
-    Math.round(before/10)*10===gross&&gross>0&&
-    (tax==null||Number.isSafeInteger(tax)&&tax>=0&&tax<gross&&before>=gross-tax);
+  const before=bookingReviewAmount(row);
+  if(before===undefined||before!==null&&before===row.gross)return "";
+  const {gross}=row;
   const sign=row.factor===-1?-1:1;
   let detail="기장 전 검토액 확인 필요";
-  if(valid){
+  if(before!==null){
     const delta=sign*(gross-before);
     detail="품목별 10원 반올림 · 검토 "+amountHTML(sign*before,true)+" → ERP "+amountHTML(sign*gross,true)+
       " · 세액 "+amountHTML((delta>0?"+":"")+delta,true);

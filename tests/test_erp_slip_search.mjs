@@ -7618,6 +7618,18 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview} from "../stat
 {
   const line={reference:"A",quantity:12,price:2300,tax:0,trade_date:"2026-12-01",balju_line:"X1"};
   const rows=[line,{...line,price:23000},{...line,quantity:1},{...line,tax:230}];
+  const reviewed={...line,kind:"sale",price:2961,quantity:1,balju_order:"S-101",tax:299,gross:3260,reviewed_amount:3257};
+  const exact={...reviewed,reviewed_amount:3260};
+  const wrong=[{tax:2},{gross:3261},{kind:"sale_return"},{cost_type:"shipping"},{balju_line:null},
+    {reviewed_amount:null},{reviewed_amount:"3257"},{price:2960},{quantity:2}].map(p=>({...reviewed,...p}));
+  const history=[reviewed,exact,...wrong];
+  assert.deepEqual(filterRecentPrices(history,"검토액：3,257원 합계:3260 세액:299 주문번호:S-101 주문행:X1"),[reviewed]);
+  assert.deepEqual(filterRecentPrices(history,"검토액:3260"),[exact]);
+  assert.deepEqual(filterRecentPrices(history,"검토액:3257",true),[]);
+  assert.deepEqual(filterRecentPrices(history,"검토액:3257 합계:3257"),[]);
+  assert.deepEqual(filterRecentPrices(history,"검토액:32,57"),[]);
+  assert.equal(filterRecentPrices([{...reviewed,reviewed_amount:3264}],"검토액:3264 합계:3260").length,1);
+  console.log("PASS recent price lookup keeps the reviewed amount separate from posted gross and private to the current book");
   for(const compare of [true,false]){
     assert.deepEqual(filterRecentPrices(rows,"수량:12 단가：2,300원 세액:0 주문행:X1",compare),[line]);
     assert.deepEqual(filterRecentPrices(rows,"단가:2300 세액:230",compare),[rows[3]]);
@@ -7676,6 +7688,8 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview} from "../stat
     finance:{products:[product],entries:[original]}};
   const fresh=(changes={})=>({...db,finance:{...db.finance,...changes}});
   const check=(data,latest=false)=>priceSourceError(db,data,original,scope,latest);
+  const inconsistent={...original,quantity:1,price:3260,tax:0,gross:3260,reviewed_amount:3257};
+  assert.match(priceSourceError(db,fresh({entries:[inconsistent]}),inconsistent,scope),/기장 전 검토액/);
   assert.equal(check(db,true),"");
   assert.match(check({...db,actor:8}),/사용자/);
   assert.match(check({...db,permissions:["erp_finance_view"]}),/권한/);
@@ -7683,7 +7697,7 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview} from "../stat
   for(const change of [{state:"draft"},{reversal_id:"void"},{factor:-1}])
     assert.match(check(fresh({entries:[{...original,...change}]})),/취소/);
   for(const change of [{kind:"purchase"},{sku_id:"p"},{party_id:"S02"},{trade_date:"2026-12-22"},
-      {quantity:6},{price:1200},{tax:0},{balju_order:"SO-2"},{balju_line:"UID-2"},{movement_id:"X"}])
+      {quantity:6},{price:1200},{tax:0},{gross:4000},{reviewed_amount:3997},{balju_order:"SO-2"},{balju_line:"UID-2"},{movement_id:"X"}])
     assert.match(check(fresh({entries:[{...original,...change}]})),/원전표 내용/);
   for(const change of [{unit:"박스"},{name:"다른 팬"},{code:"P2"}])
     assert.match(check(fresh({products:[{...product,...change}]})),/품목 정보/);
