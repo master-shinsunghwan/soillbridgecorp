@@ -3152,7 +3152,7 @@ function validQuickLine(e){
 
 // A payment refers to an item through its exact ledger line, never through
 // the displayed voucher number. Keep the two amounts separate.
-export function quickItemBreakdown(row,finance){
+export function quickItemBreakdown(row,finance,positions=null){
   const unavailable='<p role="alert">선택한 품목과 원전표를 확인할 수 없습니다. 다시 조회하세요.</p>';
   const {entries,products,books}=finance;
   const payment=["receipt","payment"].includes(row.kind),linked=payment||row.kind.endsWith("_return");
@@ -3185,6 +3185,8 @@ export function quickItemBreakdown(row,finance){
       field("전표",recentVoucherLabel(source))+field("거래일",source.trade_date)+
       field("품목",quickHistoryItem(source,product))+amounts(source);
   }
+  // Preserve the transaction-time name even after a party updates its private catalog.
+  if(!source.balju_order)body+=field("적용 별칭",appliedPrivateName(source));
   body+=field("주문",orderReference(source));
   const adjustment=bookingAdjustment(source,true);
   if(adjustment)body+="<dt>기장 대조</dt><dd>"+adjustment+"</dd>";
@@ -3210,9 +3212,15 @@ export function quickItemBreakdown(row,finance){
       e.voucher_count!==row.voucher_count||!validQuickLine(e)||e.remaining!=null&&!Number.isSafeInteger(e.remaining)))return unavailable;
   const voucher=voucherDetails(group,row),catalog=new Map(products.map(e=>[e.id,e]));
   if(!voucher||voucher.lines.some(e=>!catalog.has(e.sku_id)))return unavailable;
-  const lines=voucher.lines.map(e=>`<li aria-current="${e.id===row.id}"><span>${esc(quickHistoryItem(e,catalog.get(e.sku_id)))}</span>
-    ${amountHTML(e.gross,true)}</li>`).join("");
+  // Resolve against this report's objects, never a shared SKU, reference or display order.
+  const selectable=voucher.lines.length>1&&voucher.lines.every(e=>Number.isSafeInteger(positions?.get(e)));
+  const lines=voucher.lines.map(e=>{
+    const content=`<span>${esc(quickHistoryItem(e,catalog.get(e.sku_id)))}</span>${amountHTML(e.gross,true)}`;
+    const item=selectable?`<button type="button" data-voucher-item="${positions.get(e)}"${e===row?" disabled":""}>${content}</button>`:content;
+    return `<li aria-current="${e===row}">${item}</li>`;
+  }).join("");
   return detail+`<div data-quick-voucher><h3>전표 전체 · ${voucher.lines.length}행</h3>
+    ${selectable?"<small>품목을 선택하면 위에서 상세 내역을 확인할 수 있습니다.</small>":""}
     <ol>${lines}</ol><dl>${amounts(voucher)}</dl></div>`;
 }
 
@@ -3221,21 +3229,31 @@ function showQuickItemDetail(list,index,report){
   modal.id="quickItemDetail";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-label","빠른전표 품목 상세");
-  modal.innerHTML=`<h2>품목 상세</h2><p role="status"></p><div class="itemBody"></div>
+  const positions=new Map(list.map(({row},i)=>[row,i]));
+  modal.innerHTML=`<h2>품목 상세</h2><p role="status" tabindex="-1"></p><div class="itemBody"></div>
     <div class="buttons"><button type="button" data-previous>이전</button>
     <button type="button" data-next>다음</button><button type="button" data-close autofocus>닫기</button></div>`;
   const prev=modal.querySelector("[data-previous]"),next=modal.querySelector("[data-next]"),close=modal.querySelector("[data-close]");
+  const status=modal.querySelector("[role=status]"),body=modal.querySelector(".itemBody");
   function show(i){
     index=i;
     const {row}=list[i];
-    modal.querySelector("p").textContent=caption(row)+" · "+(i+1)+" / "+list.length+" · "+
+    status.textContent=caption(row)+" · "+(i+1)+" / "+list.length+" · "+
       String(report.asOf).slice(0,19).replace("T"," ")+" 조회 기준";
-    modal.querySelector(".itemBody").innerHTML=quickItemBreakdown(row,report.finance);
+    body.innerHTML=quickItemBreakdown(row,report.finance,positions);
     prev.disabled=i===0;
     next.disabled=i===list.length-1;
     if(modal.open&&(!modal.contains(document.activeElement)||document.activeElement.disabled))close.focus();
     modal.scrollTop=0;
   }
+  body.onclick=e=>{
+    const button=e.target.closest("button[data-voucher-item]:enabled");
+    if(!button)return;
+    const target=Number(button.dataset.voucherItem);
+    if(!list[target]||list[target].row.manual_group!==list[index].row.manual_group)return;
+    status.focus({preventScroll:true});
+    show(target);
+  };
   prev.onclick=()=>show(index-1);
   next.onclick=()=>show(index+1);
   close.onclick=()=>modal.close();

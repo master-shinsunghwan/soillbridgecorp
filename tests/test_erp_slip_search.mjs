@@ -1594,6 +1594,34 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryOrigin,quickHistoryPayme
   const single={...head,voucher_ref:null,voucher_line:null,voucher_count:null};
   assert.doesNotMatch(quickItemBreakdown(single,{products,entries:[single,line],books:[]}),/전표 전체|9,850원|뚜껑/);
   console.log("PASS quick item detail totals only complete single vouchers after per-line tax adjustment");
+  const jump=(rows,entries=[head,line])=>quickItemBreakdown(head,{products,entries,books:[]},
+    new Map(rows.map((r,i)=>[r,i])));
+  assert.doesNotMatch(html,/data-voucher-item/);
+  const other={...line,id:"outside",manual_group:"outside"};
+  const choices=jump([line,other,head],[head,other,line]);
+  assert.match(choices,/data-voucher-item="2" disabled[^>]*>.*X · 팬.*data-voucher-item="0"[^>]*>.*Y · 뚜껑/s);
+  assert.doesNotMatch(choices,/data-voucher-item="1"/);
+  for(const rows of [[head],[head,other],[head,{...line}]])
+    assert.doesNotMatch(jump(rows),/data-voucher-item/);
+  const same={...line,sku_id:head.sku_id};
+  assert.match(jump([same,head],[head,same]),/data-voucher-item="1" disabled.*X · 팬.*data-voucher-item="0".*X · 팬/s);
+  for(const change of [{voucher_line:1},{manual_group:"other"},{state:"posted"},{voucher_ref:"wrong"},
+      {quick_entry:false},{gross:6591},{author:7},{party_id:"other"},{id:"a"}]){
+    const broken={...line,...change};
+    assert.doesNotMatch(jump([head,broken],[head,broken]),/data-voucher-item/);
+  }
+  console.log("PASS quick voucher selection is scoped to verified report lines, even with repeated SKUs or reordered results");
+  const quoted={...single,private_basis:"basis-1",private_alias:"전용 <별칭>",private_revision:1};
+  const savedAlias=change=>{
+    const r={...quoted,...change};
+    return quickItemBreakdown(r,{entries:[r],products,books:[],privateItems:[{alias:"현재 별칭"}]});
+  };
+  assert.match(savedAlias({}),/적용 별칭.*전용 &lt;별칭&gt; · 1차/);
+  assert.doesNotMatch(savedAlias({}),/현재 별칭|<별칭>/);
+  for(const missing of [{private_basis:null},{private_alias:null},{private_revision:null},{private_revision:0},
+      {balju_order:"S-101"},{balju_line:"A-1"},{balju_link:"A"},{movement_id:"M"}])
+    assert.doesNotMatch(savedAlias(missing),/적용 별칭|전용 &lt;별칭&gt;|현재 별칭/);
+  console.log("PASS quick detail shows only the saved manual alias revision, never a current or external match");
 }
 {
   const db={actor:5,permissions:["erp_finance_view","erp_finance_write"],finance:{}};
