@@ -11156,6 +11156,20 @@ function bindQuantityReview(form,terms,unitFor,focusSlipField,copied=false){
   };
 }
 
+// Keep the original line numbers and deltas even if the net difference is zero.
+// This describes the initial copy, never the operator's subsequent edits.
+export function statementRoundingReview(rows,exempt){
+  const lines=[];
+  let adjusted=0,blocked=0;
+  rows.forEach((row,index)=>{
+    const result=roundItemGross(row.quantity,row.price,row.tax,exempt.has(row.sku_id));
+    if(!result)return;
+    if(result.error)blocked++;else adjusted++;
+    lines.push({index,sku:row.sku_id,text:itemRoundingText(result)});
+  });
+  return {lines,adjusted,blocked};
+}
+
 export function copiedStatementItem(row,product,scope){
   const memo=product.name.slice(0,160),qty=String(row.quantity),price=String(row.price),tax=String(row.tax);
   return {sku:row.sku_id,memo,autoMemo:memo,qty,price,tax,
@@ -15844,6 +15858,26 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
       }
       $("moneyFields").prepend(note);
+      if(multiCopy){
+        const review=statementRoundingReview(statementCopy,taxFreeItems);
+        if(review.lines.length){
+          const panel=document.createElement("details"),title=document.createElement("summary");
+          panel.dataset.statementRounding="";
+          panel.className=review.blocked?"baljuWarning":"priceNote";
+          panel.style.overflowWrap="anywhere";
+          panel.open=review.blocked>0;
+          title.textContent="복사 시점 · 세액 조정 "+review.adjusted+"건"+
+            (review.blocked?" · 확인 필요 "+review.blocked+"건":"")+" · 품목별 내역";
+          panel.append(title);
+          for(const line of review.lines){
+            const item=document.createElement("div");
+            const product=db.finance.products.find(p=>p.id===line.sku);
+            item.textContent=(line.index+1)+"번 "+product.code+" · "+product.name+" · "+line.text;
+            panel.append(item);
+          }
+          note.after(panel);
+        }
+      }
       if(copyCharge){
         const summary=document.createElement("div");
         summary.className="priceNote";

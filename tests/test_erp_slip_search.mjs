@@ -5693,7 +5693,23 @@ import {cashEntryReview} from "../static/erp/ledger.js";
   assert.equal(cashEntryReview(basis,"payment","B","1000").basis,null);
   console.log("PASS cash amount reminder tracks changes of direction and book until edited");
 }
-import {copiedStatementItem,retainedPriceBasis,quantityUnitReminder} from "../static/erp/ledger.js";
+import {copiedStatementItem,retainedPriceBasis,quantityUnitReminder,statementRoundingReview} from "../static/erp/ledger.js";
+{
+  const rows=[{sku_id:"a",quantity:1,price:2961,tax:296},{sku_id:"b",quantity:2,price:500,tax:100},
+    {sku_id:"c",quantity:3,price:1001,tax:300}];
+  const review=statementRoundingReview(rows,new Set());
+  assert.equal(review.adjusted,2);
+  assert.equal(review.blocked,0);
+  assert.deepEqual(review.lines.map(l=>l.index),[0,2]);
+  assert.match(review.lines[0].text,/세액 \+3원/);
+  assert.match(review.lines[1].text,/세액 -3원/);
+  assert.deepEqual(rows.map(r=>r.tax),[296,100,300]);
+  const blocked=statementRoundingReview([{sku_id:"d",quantity:1,price:3257,tax:0}],new Set(["d"]));
+  assert.equal(blocked.blocked,1);
+  assert.equal(blocked.adjusted,0);
+  assert.match(blocked.lines[0].text,/면세/);
+  console.log("PASS copied statement shows offsetting rounding changes and preserves original line numbers");
+}
 {
   const basis={qty:"1300",unit:"개"};
   assert.equal(quantityUnitReminder(basis,"상자","1300"),"수량 재확인 · 개 → 상자 · 1,300 상자");
