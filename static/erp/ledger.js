@@ -1916,18 +1916,45 @@ export function voucherSettlementDate(lines,entries){
   return {min,label:min>original?"마지막 결제·반품·취소일":"원거래일"};
 }
 
+function voucherPlanBlock(plans){
+  return uniqueEntryIds(plans,"entry_id")?"":"예정 내역을 확인할 수 없습니다. 다시 조회하세요.";
+}
+
 export function voucherSettlementBlock(lines,entries){
+  if(!uniqueEntryIds(lines)||!lines.length||!uniqueEntryIds(entries))return invalidEntryIds;
   const byId=new Map(entries.map(e=>[e.id,e]));
-  const ids=new Set(lines.map(e=>e.id));
+  const sources=new Map(lines.map(e=>[e.id,e]));
+  const head=lines[0];
+  if(head.manual_group&&entries.some(e=>e.manual_group===head.manual_group&&!sources.has(e.id)))
+    return "원전표의 품목 구성이 변경되었습니다. 장부를 다시 조회하세요.";
   for(const line of lines){
     const now=byId.get(line.id);
     if(!sameVoucherSource(line,now)||now.manual_group!==line.manual_group||
+        now.manual_count!==line.manual_count||now.voucher_count!==line.voucher_count||
         now.payment_plan?.book!==line.payment_plan?.book||now.payment_plan?.method!==line.payment_plan?.method)
       return "원전표가 변경되었습니다. 장부를 다시 조회하세요.";
-    if(now.remaining==null||BigInt(now.remaining)!==BigInt(line.remaining))
+    if(!Number.isSafeInteger(now.remaining)||now.remaining<0||now.remaining!==line.remaining)
       return "품목별 미결 잔액이 변경되었습니다. 장부를 다시 조회하세요.";
   }
-  const pending=entries.filter(e=>e.state==="draft"&&ids.has(e.target_id));
+  // A matching balance cannot establish that all linked entries were returned.
+  // Count each posted net allocation once, excluding canceled rows and unused credit.
+  const pending=[],applied=new Map();
+  const mismatch="품목별 결제·반품 내역과 미결 잔액을 확인하지 못했습니다. 다시 조회하세요.";
+  for(const e of entries){
+    const source=sources.get(e.target_id);
+    if(!source||e.reversal_id||e.state==="discarded")continue;
+    const cash=source.kind==="sale"?"receipt":"payment";
+    const credit=e.credit_amount??0;
+    if(e.party_id!==source.party_id||![cash,source.kind+"_return",source.kind+"_credit"].includes(e.kind)||
+       !Number.isSafeInteger(e.gross)||e.gross<=0||!Number.isSafeInteger(credit)||credit<0||credit>e.gross||
+       (credit&&e.kind!==source.kind+"_return"))return mismatch;
+    if(e.state==="draft")pending.push(e);
+    else if(e.state==="posted")applied.set(source.id,(applied.get(source.id)||0n)+BigInt(e.gross-credit));
+    else return mismatch;
+  }
+  for(const line of lines){
+    if(!Number.isSafeInteger(line.gross)||BigInt(line.gross-line.remaining)!==(applied.get(line.id)||0n))return mismatch;
+  }
   return pending.length?"연결된 초안 "+pending.length+"건 · "+voucherDraftSummary(lines,pending)+
     " · 연결된 초안을 먼저 확정하거나 폐기하세요.":"";
 }
@@ -8694,12 +8721,13 @@ export function tradeLinkSnapshotMatches(db,fresh,partyId,skuId,kind){
   return tradePartyMatches(db,fresh,partyId,kind)&&(!skuId||!productChanged(db,fresh,skuId));
 }
 
-function uniqueEntryIds(entries){
+function uniqueEntryIds(entries,field="id"){
   if(!Array.isArray(entries))return false;
   const ids=new Set();
   for(const row of entries){
-    if(!row?.id||ids.has(row.id))return false;
-    ids.add(row.id);
+    const id=row?.[field];
+    if(!id||ids.has(id))return false;
+    ids.add(id);
   }
   return true;
 }
@@ -15392,6 +15420,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       panel.querySelector("button").focus();
       return;
     }
+    const invalid=voucherSettlementBlock(voucher.lines,db.finance.entries)||voucherPlanBlock(db.finance.plans);
+    if(invalid){
+      $("notice").classList.remove("success");
+      $("notice").textContent=invalid;
+      return;
+    }
     const name=settlementName(r),request=requestKey(),plan=r.payment_plan,ref=r.voucher_ref||r.reference;
     payload={op:"voucher_settlement",request,actor:db.actor,kind:r.kind==="sale"?"receipt":"payment",
       party:r.party_id,voucher:r.manual_group||r.id,amount:Number(voucher.remaining),
@@ -15430,10 +15464,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // Schedules and the mix of posted payments and returns can change without changing totals.
     let schedules=voucherSchedules(voucher.lines,plans).texts;
     let appliedDetails=voucherAppliedDetails(voucher.lines,db.finance.entries);
+    const reviewedAmounts=form.querySelectorAll("[data-group-amount],[data-group-breakdown],[data-decision-total]");
     const clearLineDetails=()=>{
+      for(const field of reviewedAmounts)field.style.display="none";
       for(const hint of form.querySelectorAll("[data-voucher-schedule],[data-applied-parts]"))hint.remove();
     };
     const renderLineDetails=()=>{
+      for(const field of reviewedAmounts)field.style.display="";
       for(const amount of form.querySelectorAll("[data-group-amount]")){
         const id=amount.dataset.groupAmount;
         const detail=appliedDetails.get(id);
@@ -15527,9 +15564,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const fresh=await api();
         if(!dialog.open||!form.contains(check))return;
         if(fresh.actor===db.actor&&["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions.includes(p))){
-          const blocked=voucherSettlementBlock(voucher.lines,fresh.finance.entries);
+          const blocked=voucherSettlementBlock(voucher.lines,fresh.finance.entries)||voucherPlanBlock(fresh.finance.plans);
           if(blocked)warning=blocked;
-          else if(!Array.isArray(fresh.finance.plans))warning="예정 내역을 확인할 수 없습니다. 다시 조회하세요.";
           else if(settlementBooksMatch(originalFinance,fresh.finance,r.party_id,[form.elements.book.value,plan?.book])){
             const updated=voucherSchedules(voucher.lines,new Map(fresh.finance.plans.map(p=>[p.entry_id,p])),schedules);
             if(updated.changed)changes=" · "+name+" 예정 변경 "+updated.changed+"건";

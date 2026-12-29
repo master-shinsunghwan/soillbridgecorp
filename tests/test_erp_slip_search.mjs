@@ -1657,11 +1657,26 @@ import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftS
   console.log("PASS posting and reversal refresh verifies exact cash rows and group membership before resuming");
 }
 {
-  const a={id:"a",state:"posted",remaining:500,balju_line:"order1"};
-  const b={id:"b",state:"posted",remaining:200};
+  const a={id:"a",kind:"sale",party_id:"p",state:"posted",gross:500,remaining:500,balju_line:"order1"};
+  const b={...a,id:"b",gross:200,remaining:200,balju_line:null};
   const review=rows=>voucherSettlementBlock([a,b],rows);
-  assert.equal(review([b,a,{state:"draft",target_id:"other"}]),"");
-  assert.match(review([a,b,{state:"draft",target_id:"b",gross:150}]),/초안 1건/);
+  const draft={id:"r",state:"draft",kind:"sale_return",party_id:"p",target_id:"b",gross:150};
+  assert.equal(review([b,a,{...draft,target_id:"other"}]),"");
+  assert.match(review([a,b,draft]),/초안 1건/);
+  assert.match(review([{...b,remaining:50},a,b]),/전표 식별자/);
+  assert.match(review([a,b,{...draft,id:null}]),/전표 식별자/);
+  const returned={...draft,state:"posted",credit_amount:50};
+  const partial={...b,remaining:100};
+  assert.equal(voucherSettlementBlock([a,partial],[partial,a,returned]),"");
+  assert.equal(review([a,b,{...returned,reversal_id:"cancel"}]),"");
+  assert.equal(review([a,b,{...returned,credit_amount:150}]),"");
+  assert.match(voucherSettlementBlock([a,partial],[a,partial]),/결제·반품 내역/);
+  for(const patch of [{party_id:"other"},{kind:"purchase_return"},{kind:"receipt"},{gross:100},{credit_amount:151},{state:"unknown"}])
+    assert.match(voucherSettlementBlock([a,partial],[a,partial,{...returned,...patch}]),/결제·반품 내역/);
+  const pair=[a,b].map(row=>({...row,voucher_ref:"ref",manual_group:"a",voucher_count:2}));
+  assert.equal(voucherSettlementBlock(pair,[...pair].reverse()),"");
+  assert.match(voucherSettlementBlock(pair,[...pair,{...pair[1],id:"extra"}]),/품목 구성/);
+  assert.match(voucherSettlementBlock(pair,[pair[0],{...pair[1],voucher_count:1}]),/원전표가 변경/);
   assert.match(review([{...a,remaining:400},{...b,remaining:300}]),/품목별 미결/);
   for(const change of [{balju_line:"order2"},{reversal_id:"R"},{payment_plan:{book:"B"}}])
     assert.match(review([{...a,...change},b]),/원전표가 변경/);
