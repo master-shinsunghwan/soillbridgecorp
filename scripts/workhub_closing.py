@@ -134,7 +134,9 @@ def compare(report, events, party):
                 amount=0, refs=[], issues=[], notes=[]))
             if not e["cost_type"] and type(e["reviewed_freight"]) is int:
                 quantities[order] += sign*e["quantity"]
-                reviewed[order] = e["reviewed_freight"]
+                # Undoing a previous period's return is not a new shipment.
+                if not credit and e["factor"] == 1:
+                    reviewed[order] = e["reviewed_freight"]
         if e["cost_type"]:
             costs[e["cost_type"]] += sign*e["gross"]
             if e["cost_type"] == "shipping" and order:

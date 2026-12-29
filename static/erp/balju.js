@@ -49,7 +49,8 @@ export function audit(report,db,partyId){
       if(parent.cost_type==="shipping")charged.add(order);
       else if(parent.original_booking&&Number.isSafeInteger(parent.reviewed_freight)&&
               !(side==="purchase"&&parent.exclusive_delivery)){
-        reviewed.set(order,parent.reviewed_freight);
+        // A reversal of an earlier return restores goods without new shipping.
+        if(e.kind===side&&a.factor===1)reviewed.set(order,parent.reviewed_freight);
         quantities.set(order,(quantities.get(order)||0n)+BigInt(sign)*BigInt(e.quantity));
       }
     }

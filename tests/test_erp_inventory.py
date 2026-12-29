@@ -4534,6 +4534,59 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 self.closing_review(report,wrong["version"])
 
+    def test_dispatch_item_and_freight_returns(self):
+        import workhub_booking as book
+        files = self.booking_files(shipment=False)
+        order = files["orders"][0]
+        today = order["shipped"]
+        day = (datetime.fromisoformat(today)-timedelta(days=1)).date().isoformat()
+        order.update(ordered=day,shipped=day)
+        headers = {"X-Workhub-Source":"direct","X-Workhub-Dispatch":"[]","X-Workhub-Rows":"[0,1]"}
+        with patch.object(book,"product_freight",return_value={order["sku"]:(False,3100,False)}):
+            with erp.connect() as db:
+                preview = book.process(db,1,files,"preview",headers)
+            headers["X-Workhub-Review"] = preview["version"]
+            headers["X-Workhub-Dispatch"] = "[[0,3100,false,[[2,7700,11000]],false]]"
+            with erp.connect() as db:
+                batch = book.process(db,1,files,"apply",headers)["batch"]
+        rows = [e for e in self.ledger_state()["entries"] if e["booking_batch"]==batch]
+        basis = {r["kind"]:r["basis"] for r in preview["rows"]}
+        for e in rows:
+            self.write("post",entry=str(e["id"]),**({} if e["cost_type"] else {"basis":basis[e["kind"]]}))
+        for side, name, label, price in (("sale",order["saleName"],"매출",10000),
+                                          ("purchase",order["purchaseName"],"매입",7000)):
+            goods = next(e for e in rows if e["kind"]==side and e["sku_id"])
+            fee = next(e for e in rows if e["kind"]==side and e["cost_type"]=="shipping")
+            def take(row, tax):
+                return self.entry(side+"_return",party=str(row["party_id"]),target=str(row["id"]),
+                                  qty=1,price=row["price"],tax=tax,date=day)
+            partial = take(goods,price//10)
+            gross = price+price//10
+            line = dict(order=order["order"],uid=order["uid"],qty=2,goods=2*gross,shipping=3100,event=label,issues=[])
+            def check(shipping):
+                refund = dict(line,event="반품/취소",qty=-1,goods=-gross,shipping=shipping-3100)
+                report = dict(party=name,side=side,items=[line,refund],start=day,end=day,goods=gross,
+                              shipping=shipping,total=gross+shipping,issues=[],type="settlement")
+                review = self.closing_review(report)[0]
+                self.assertEqual(review["ledgerShipping"],shipping)
+                self.assertEqual(review["issues"],[])
+            check(3100)
+            returned = take(fee,0)
+            check(0)
+            with self.assertRaises(erp.Invalid):
+                take(fee,0)
+            self.write("reverse",entry=returned,date=day,reason="운임 감액 취소")
+            check(3100)
+            # Restoring yesterday's item return today does not ship another parcel.
+            self.write("reverse",entry=partial,date=today,reason="상품 반품 취소")
+            restored = dict(line,qty=1,goods=gross,shipping=0)
+            report = dict(party=name,side=side,items=[restored],start=today,end=today,goods=gross,
+                          shipping=0,total=gross,issues=[],type="settlement")
+            review = self.closing_review(report)[0]
+            self.assertEqual(review["ledgerShipping"],0)
+            self.assertEqual(review["issues"],[])
+        self.quantity(100,0,0,100)
+
     def test_dispatch_missing_fee_with_zero_statement(self):
         import workhub_booking as book
         files = self.booking_files(shipment=False)

@@ -473,6 +473,12 @@ const report={side:"sale",start:"2026-02-01",end:"2026-02-28",items:[item,refund
   activity.push({id:"s0",effective_on:"2026-02-04",factor:-1});
   assert.deepEqual(check().missingFreight,[]);
   console.log("PASS missing approved freight when both totals are zero excludes free or reversed goods");
+  data.push({...credit,id:"restore",target_id:"s0"});
+  activity.push({id:"restore",effective_on:"2026-02-04",factor:1},
+    {id:"restore",effective_on:"2026-02-05",factor:-1});
+  source.start="2026-02-05";
+  assert.deepEqual(check().missingFreight,[]);
+  console.log("PASS a prior-period item return reversal cannot generate a new freight obligation");
 }
 const result=audit(report,db,"p");
 if(result.diff!==0n||result.review||result.rows.length!==2)throw Error("sale + return");

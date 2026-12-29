@@ -614,6 +614,17 @@ import {linkedTradeRows,dispatchEvidence} from "../static/erp/ledger.js";
   assert.equal(dispatchEvidence({...item,reviewed_freight:0},[]).missing,false);
   assert.equal(dispatchEvidence({...item,booking_batch:null},[fee]),null);
   console.log("PASS dispatch links isolate company, side, batch, freight and exclusive purchase");
+  const product={...item,id:"item",state:"posted"},charge={...fee,id:"fee",state:"posted",gross:3200};
+  const ret={id:"ret",target_id:"fee",kind:"sale_return",state:"draft",gross:3200,party_id:"A"};
+  const rows=[product,charge,ret,{...ret,id:"cancel",reversal_id:"undo",state:"posted"},
+    {...ret,id:"itemret",target_id:"item"},{...ret,id:"buy",kind:"purchase_return"},
+    {...ret,id:"credit",kind:"sale_credit"},{...ret,id:"else",party_id:"B"}];
+  assert.deepEqual(dispatchEvidence(product,rows).adjustment,{posted:0,draft:3200,net:3200});
+  ret.state="posted";
+  assert.deepEqual(dispatchEvidence(charge,rows).adjustment,{posted:3200,draft:0,net:0});
+  ret.reversal_id="undo-2";
+  assert.equal(dispatchEvidence(product,rows).adjustment,null);
+  console.log("PASS dispatch freight shows active fee returns only, separate from item returns and payments");
 }
 {
   const sale={id:"S",party_id:"A",kind:"sale"};

@@ -12093,8 +12093,49 @@ export function dispatchEvidence(row,entries){
   const goods=related.filter(product),fees=related.filter(charge);
   const own=product(row)?row.exclusive_delivery:goods.some(e=>e.exclusive_delivery);
   const fee=own&&row.kind==="purchase"?null:row.reviewed_freight;
-  return {row,own,fee,order:row.balju_order||goods[0]?.balju_order,
+  // Only a return against the fee voucher changes invoiced freight. Payments,
+  // item returns, and refunds of money stay out of the calculation.
+  const billed=fees.length===1&&fees[0].state==="posted"&&!fees[0].reversal_id?fees[0]:null;
+  let posted=0,draft=0;
+  if(billed){
+    for(const e of linkedTradeRows(billed,entries)){
+      if(e.reversal_id||e.kind!==billed.kind+"_return")continue;
+      if(e.state==="posted")posted+=e.gross;
+      else draft+=e.gross;
+    }
+  }
+  const adjustment=posted||draft?{posted,draft,net:billed.gross-posted}:null;
+  return {row,own,fee,adjustment,order:row.balju_order||goods[0]?.balju_order,
     missing:fee>0&&!fees.length,links:charge(row)?goods:fees};
+}
+
+function freightAdjustment({adjustment}){
+  if(!adjustment)return "";
+  const {posted,draft,net}=adjustment;
+  return [posted?"택배비 감액 확정 "+amountHTML(posted,true):"",
+    draft?"택배비 감액 초안 "+amountHTML(draft,true):"",
+    "확정 택배비 순액 "+amountHTML(net,true)].filter(Boolean).join(" · ");
+}
+
+function dispatchReturnHTML(original,entries,showOrder=true){
+  const info=dispatchEvidence(original,entries);
+  if(!info)return "";
+  const {order,fee,links,missing}=info;
+  const parts=showOrder&&original.balju_line?[esc(orderReference(original))]:[];
+  if(original.cost_type==="shipping"){
+    parts.push(esc(order),"택배비만 감액 · 상품 수량 변경 없음");
+    if(links.length)parts.push("주문행 "+links.map(e=>esc(e.balju_line)).join(", "));
+  }else if(fee===null)parts.push("단독상품 · 매입 택배비 없음");
+  else if(fee===0)parts.push("검토 택배비 "+amountHTML(0,true));
+  else{
+    parts.push("상품만 감액 · 택배비는 별도 처리",original.combined_approved?"합포 확인":"",
+      "주문당 검토 택배비 "+amountHTML(fee,true));
+    if(missing)parts.push("택배비 전표 없음");
+    for(const e of links)parts.push("택배비 전표 "+(e.reversal_id?"취소":e.state==="draft"?"초안":"확정"));
+  }
+  parts.push(freightAdjustment(info));
+  return '<small class="'+(missing?"baljuWarning":"priceNote")+'" data-return-dispatch>'+
+    parts.filter(Boolean).join(" · ")+"</small>";
 }
 
 function dispatchHTML(info,navigate=false){
@@ -12116,7 +12157,7 @@ function dispatchHTML(info,navigate=false){
     if(own)parts.push("소일브릿지 단독상품");
     if(Number.isSafeInteger(original?.fee)&&original.fee!==fee)
       parts.push("제품별 택배비 "+amountHTML(original.fee,true));
-    parts.push("주문당 검토 택배비 "+amountHTML(fee,true));
+    parts.push("주문당 검토 택배비 "+amountHTML(fee,true),freightAdjustment(info));
     if(missing)parts.push('<strong class="baljuWarning">택배비 전표 없음</strong>');
   }
   const related=links.map((e,i)=>{
@@ -13100,6 +13141,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       ${itemNoteSummary(r)}
       ${slipNoteSummary(r)}
       ${dispatchHTML(dispatch,true)}
+      ${returnSourceLabel(originalTrade,r)?dispatchReturnHTML(originalTrade,db.finance.entries):""}
       ${links.length?`<div class="finlines linkedTrades"><strong>연결 내역</strong>
         ${links.map((e,i)=>`<button type="button" data-linked-history="${i}" aria-haspopup="dialog">
           ${e.reversal_id?"취소":e.state==="draft"?"초안":"확정"} · ${esc(e.trade_date)} · ${esc(e.reference)} · ${tradeLabel(e.kind,kinds[e.kind])} ${amountHTML(e.gross,true)} · 이력
@@ -15190,6 +15232,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(pending)html+=`<small class="priceNote" data-pending-allocation>기존 초안 · ${originalMoneyHTML(pending)}</small>`;
         }
         if(orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
+        if(op==="credit")html+=dispatchReturnHTML(r,db.finance.entries,false);
         if(op==="settle"){
           html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}
           <p class="priceNote" data-settlement-available>${originalMoneyHTML(availableSettlement(initial,r.free,r.draft))}</p>`;
@@ -15382,6 +15425,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           html+=creditHistory(source,original);
         }
         if(label)html+='<p data-return-source>'+esc(label)+" "+reviewHistoryLink(original,"원전표 이력")+"</p>";
+        if(label)html+=dispatchReturnHTML(original,db.finance.entries);
         if(label&&!blockers.blocked){
           const preview=returnReleasePreview(original,r,op,db.finance.entries,db.fulfilment);
           if(preview)html+='<p class="priceNote" data-return-release>'+highlightWon(esc(preview))+'</p>';
@@ -15834,6 +15878,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const originalAmounts=form.querySelector("[data-return-original]");
           const notesOpen=form.querySelector("[data-original-notes]")?.open;
           refreshSourceNotes();
+          form.querySelector("[data-return-dispatch]")?.remove();
           originalAmounts.hidden=true;
           split.hidden=true;
           split.replaceChildren();
@@ -15942,6 +15987,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             showTaxChange();
             showSplit(fresh,allocations);
             refreshSourceNotes(r,notesOpen);
+            originalAmounts.insertAdjacentHTML("afterend",dispatchReturnHTML(r,rows,false));
             originalAmounts.hidden=false;
             showSlipBalance(balanceHint,r.party_id,false,null,"",fresh);
             if(!afterRejection)clearReturnRejection();
