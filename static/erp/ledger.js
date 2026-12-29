@@ -11106,7 +11106,9 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
   get("[data-close]").onclick=()=>modal.close();
   get("[data-apply]").onclick=()=>{
     modal.close();
-    apply(order.map(r=>r.line));
+    // Showing the dialog can blur a tax field and refresh its line object.
+    // Return the permutation of the original rows, not stale draft values.
+    apply(order.map(item=>initial.indexOf(item)));
   };
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
@@ -11467,10 +11469,29 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
         f.tax.disabled||f.tax.readOnly)return [];
     return blankTradeTaxes(lines,taxFreeItems,mode,f.tax.validity.badInput?current:-1);
   }
-  function checkTaxItems(button,indices){
-    if(!indices.length||save.disabled)return false;
+  // Opening a second dialog invalidates an in-flight tax check. Defer only
+  // the last requested preview or sort until the verified edit has landed.
+  let pendingTax=null;
+  async function checkTaxItems(button,indices){
+    if(!indices.length||save.disabled||button.hasAttribute("data-price-checking"))return false;
     const targets=indices.map(index=>({index,sku:index===current?f.sku.value:lines[index].sku}));
-    return verifyTax(button,targets);
+    const check=pendingTax={button};
+    const ok=await verifyTax(button,targets);
+    if(check!==pendingTax)return false;
+    if(!ok)pendingTax=null;
+    return ok;
+  }
+  function deferTaxReview(target){
+    if(!pendingTax?.button.hasAttribute("data-price-checking"))return false;
+    pendingTax.review=target;
+    const status=form.querySelector("[data-tax-check]");
+    if(status)status.textContent="과세 구분을 확인한 뒤 "+(target===preview?"명세 미리보기를":"순서 변경을")+" 엽니다.";
+    return true;
+  }
+  function finishTaxReview(){
+    const review=pendingTax?.review;
+    pendingTax=null;
+    if(review?.isConnected&&!review.hidden&&!review.disabled)review.click();
   }
   for(const button of taxButtons)button.onclick=async()=>{
     if(save.disabled)return;
@@ -11502,6 +11523,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     }
     form.oninput();
     f.tax.focus();
+    finishTaxReview();
   };
   const noteTargets=()=>emptyExemptNotes(lines,taxFreeItems,f.tax.validity.badInput||note.value?current:-1);
   batchNotes.onclick=async()=>{
@@ -11514,6 +11536,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
       else lines[i].itemNote="면세";
     }
     form.oninput();
+    finishTaxReview();
   };
   const zeroTax=form.querySelector("[data-zero-exempt]");
   function canEnterZero(){
@@ -11527,6 +11550,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     f.tax.dispatchEvent(new Event("input",{bubbles:true}));
     f.tax.focus();
     f.tax.select();
+    finishTaxReview();
   };
   taxNote.onclick=async()=>{
     if(note.disabled||note.value||!taxFreeItems.has(f.sku.value)||f.tax.validity.badInput||!emptyOrZeroTax(f.tax.value))return;
@@ -11534,6 +11558,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     note.value="면세";
     form.oninput();
     note.focus();
+    finishTaxReview();
   };
   note.onkeydown=e=>{
     if(e.key==="Enter"&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.isComposing){
@@ -11868,7 +11893,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     return items;
   }
   preview.onclick=()=>{
-    if(save.disabled||preview.hidden||lines.length<2||$("manualPreview")?.open)return;
+    if(save.disabled||preview.hidden||lines.length<2||$("manualPreview")?.open||deferTaxReview(preview))return;
     $("manualPreview")?.remove();
     if(!canLeaveManualLine())return;
     lines[current]=read();
@@ -11913,7 +11938,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     });
   };
   sort.onclick=()=>{
-    if(save.disabled||lines.length<2||$("manualSort")?.open)return;
+    if(save.disabled||lines.length<2||$("manualSort")?.open||deferTaxReview(sort))return;
     // A rapid reopen can precede the previous dialog's queued close event.
     $("manualSort")?.remove();
     if(!canLeaveManualLine())return;
@@ -11933,9 +11958,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     const selected=focusedOrderLine?Number(focusedOrderLine.dataset.line):current;
     showManualOrder(items,selected,caption,f.slipNote?.value.trim(),single.checked,valid,f.kind.value,catalog,stockById,order=>{
       if(!form.isConnected||!sort.isConnected||save.disabled)return;
-      const active=lines[current];
-      lines.splice(0,lines.length,...order);
-      edit(lines.indexOf(active));
+      const active=order.indexOf(current);
+      if(active<0||order.length!==lines.length)return;
+      lines.splice(0,lines.length,...order.map(index=>lines[index]));
+      edit(active);
       list.scrollIntoView({block:"nearest"});
     });
   };
