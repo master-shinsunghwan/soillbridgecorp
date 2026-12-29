@@ -5316,6 +5316,18 @@ export function calculatorBookPreview(book,kind,value,html=false){
   return `${book.name} · ${label} · ${text}`;
 }
 
+// This is a preview of one manual line. The calculator only writes price,
+// so show the entered tax explicitly instead of deriving or replacing it.
+export function calculatorTradePreview(kind,charge,qty,tax,price){
+  if(!trades.includes(kind)||!Number.isSafeInteger(price)||price<=0)return "";
+  if(charge&&(!Object.hasOwn(costs,charge)||qty!=="1"))return "비용 항목과 수량을 확인하세요.";
+  const issue=entryAmountIssue({qty,price,tax});
+  if(issue)return issue.message;
+  const supply=BigInt(qty)*BigInt(price);
+  const basis=charge?costs[charge]:"수량 "+money(qty);
+  return basis+" · 공급가액 "+money(supply)+"원 · 기존 세액 "+money(tax)+"원 · 예상 합계 "+money(supply+BigInt(tax))+"원";
+}
+
 function openPriceCalculator(form,manualSale,cashBook){
   const f=form.elements,price=f.price;
   if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
@@ -5324,8 +5336,9 @@ function openPriceCalculator(form,manualSale,cashBook){
   modal.id="priceCalculator";
   modal.className="ledgerPicker";
   modal.setAttribute("aria-labelledby","calculatorTitle");
-  const title=f.qty?"단가":"금액";
-  const adjust=f.qty&&["sale","purchase"].includes(f.kind?.value);
+  const kind=f.kind?.value,charge=f.costType?.value;
+  const adjust=f.qty&&trades.includes(kind);
+  const title=adjust&&Object.hasOwn(costs,charge)?costs[charge]+" 공급가액":f.qty?"단가":"금액";
   modal.innerHTML=`<h2 id="calculatorTitle">${title} 계산기</h2>
     <form><div class="calcBody">
       <input type="text" name="expression" aria-label="계산식" inputmode="none" autocomplete="off" spellcheck="false">
@@ -5335,6 +5348,7 @@ function openPriceCalculator(form,manualSale,cashBook){
         <input type="text" name="percent" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="단가 조정률 (%)">
       </label><small data-adjust-note>원 단위 반올림 · 이번 단가만 적용</small>`:""}
       <p role="status"></p>
+      ${adjust?'<small data-calculator-trade aria-live="polite" hidden></small>':""}
       ${cashBook?'<small data-calculator-balance aria-live="polite" hidden></small>':""}
       <div class="calcKeys">${["7","8","9","÷","4","5","6","×","1","2","3","−","0","00","000","+"].map(key=>
         '<button type="button" data-key="'+key+'">'+key+'</button>').join("")}
@@ -5347,8 +5361,9 @@ function openPriceCalculator(form,manualSale,cashBook){
   const editor=modal.querySelector("form"),input=editor.elements.expression;
   const output=modal.querySelector("[role=status]"),apply=modal.querySelector("[type=submit]");
   const balance=modal.querySelector("[data-calculator-balance]");
+  const trade=modal.querySelector("[data-calculator-trade]"),tax=f.tax?.value;
   const initial=price.value;
-  const originalSku=f.sku?.value;
+  const original=["kind","date","party","book","costType","sku","qty","price","tax"].map(name=>[name,f[name]?.value]);
   input.value=initial;
   const {percent,direction}=editor.elements;
   const fixed=()=>direction?.value==="lineDiscount";
@@ -5377,6 +5392,11 @@ function openPriceCalculator(form,manualSale,cashBook){
     if(!input.value||error)output.textContent=input.value?error:"계산할 금액을 입력하세요.";
     else output.innerHTML=(base?amountHTML(base,true)+" → ":"")+amountHTML(result,true);
     output.classList.toggle("calcError",!!input.value&&!!error);
+    if(trade){
+      const text=calculatorTradePreview(kind,charge,quantity,tax,result);
+      trade.hidden=!text;
+      trade.innerHTML=highlightWon(esc(text));
+    }
     if(balance){
       balance.innerHTML=calculatorBookPreview(cashBook,f.kind.value,result,true);
       balance.hidden=!balance.textContent;
@@ -5476,9 +5496,17 @@ function openPriceCalculator(form,manualSale,cashBook){
   editor.onsubmit=e=>{
     e.preventDefault();
     const {result}=calculate();
-    if(!result||!price.isConnected||price.disabled||price.readOnly||price.value!==initial)return;
-    if(fixed()&&(!manualSale||f.qty.value!==quantity||f.kind.value!=="sale"||
-       f.costType?.value||f.sku?.value!==originalSku))return;
+    if(!result||!price.isConnected)return;
+    if(price.disabled||price.readOnly||original.some(([name,value])=>f[name]?.value!==value)){
+      output.textContent="전표 입력 내용이 변경되었습니다. 계산기를 닫고 다시 확인하세요.";
+      output.classList.add("calcError");
+      if(trade)trade.hidden=true;
+      if(balance)balance.hidden=true;
+      for(const element of editor.elements)if(!element.hasAttribute("data-close"))element.disabled=true;
+      modal.querySelector("[data-close]").focus();
+      return;
+    }
+    if(fixed()&&(!manualSale||kind!=="sale"||charge))return;
     price.value=String(result);
     price.dispatchEvent(new Event("input",{bubbles:true}));
     closeCalculator();
@@ -15375,7 +15403,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<label class="priceCheck autoReference"><input type="checkbox" data-auto-reference>빈칸이면 전표번호 자동 부여</label>':"");
       const priceField=needsBook?field("price","금액 (원)","number",connected?r.remaining:""):
         field("price","단가 (세별도)","number",connected?r.price:"");
-      const editable=(manual||copyReview)&&op==="add"&&!connected;
+      const editable=(manual||copyReview||(copying&&needsBook))&&op==="add"&&!connected;
       const amountField=editable?'<div class="priceEntry">'+priceField+
         '<button type="button" id="pricePad" aria-haspopup="dialog" tabindex="-1">계산기</button></div>':priceField;
       const amounts=needsBook?amountField:field("qty",'<span data-qty-label>수량</span>',"number",shipment?.quantity||initialRecovery?.free||1)+

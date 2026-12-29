@@ -84,7 +84,21 @@ import {plannedBookPreview} from "../static/erp/ledger.js";
   assert.equal(book.balance,200);
   console.log("PASS hypothetical settlement uses full valid trade only");
 }
-import {calculatorBookPreview,cashBookPreview,cashReportHint} from "../static/erp/ledger.js";
+import {calculatorBookPreview,calculatorTradePreview,cashBookPreview,cashReportHint} from "../static/erp/ledger.js";
+{
+  const review=calculatorTradePreview;
+  assert.equal(review("sale","shipping","1","290",3500),"배송비 · 공급가액 3,500원 · 기존 세액 290원 · 예상 합계 3,790원");
+  assert.equal(review("purchase","fee","1","0",3500),"수수료 · 공급가액 3,500원 · 기존 세액 0원 · 예상 합계 3,500원");
+  assert.equal(review("sale","","12","3000",2500),"수량 12 · 공급가액 30,000원 · 기존 세액 3,000원 · 예상 합계 33,000원");
+  assert.match(review("sale","shipping","2","0",300),/수량을 확인/);
+  assert.match(review("sale","other","1","0",300),/비용 항목/);
+  assert.match(review("sale","","1","",300),/세액을 입력/);
+  assert.match(review("purchase","","2","1",500000000000),/1조/);
+  assert.match(review("purchase","","1","1",999999999999),/1조/);
+  for(const kind of ["expense","receipt","sale_return"])assert.equal(review(kind,"","1","1",20),"");
+  for(const price of [undefined,0,-1,0.5])assert.equal(review("sale","","1","1",price),"");
+  console.log("PASS manual calculator separates charge or quantity, retained tax and projected total for the current line");
+}
 {
   const book={name:"본사 현금",balance:"500"};
   assert.equal(calculatorBookPreview(book,"expense",700),"본사 현금 · 출금 · 장부 잔액 500원 → 확정 후 예상 -200원 · 이 전표만 반영");
