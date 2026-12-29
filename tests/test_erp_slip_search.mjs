@@ -8065,7 +8065,22 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
-import {copyBlockReason,copiedChargeSummary,copySourceError,journalCopyBook,discardedValues,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
+import {copyBlockReason,copiedChargeSummary,copySourceError,copiedCashLabel,journalCopyBook,discardedValues,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
+{
+  const a={id:"a",name:"본사",opening_date:"2026-01-01",balance:0},b={...a,id:"b",name:"지점",profile:{book_no:"02"}};
+  const books=[a,b],row={id:"entry",kind:"income",state:"posted",book_id:"a",gross:2700,price:2700};
+  const db={actor:1,finance:{books}};
+  const review=latest=>copySourceError({actor:1,permissions:["erp_finance_view","erp_finance_write"],
+    finance:{entries:[row],books:latest}},db,row,true);
+  assert.equal(review([b,{...a,balance:5000}]),"");
+  for(const latest of [[b],undefined,[a,a],[{...a,name:"폐쇄"}],[{...a,opening_date:"2026-01-03"}],[{...a,balance:null}]])
+    assert.match(review(latest),/입출금 장부 정보가 변경/);
+  assert.equal(copiedCashLabel(books,"","a","a"),"초안 장부 · 본사");
+  assert.equal(copiedCashLabel(books,"b","a","a"),"조회 장부 · 지점 · 02 / 원전표 장부 · 본사 / 초안 장부 · 본사");
+  assert.equal(copiedCashLabel(books,"a","a","b"),"원전표 장부 · 본사 / 초안 장부 · 지점 · 02");
+  assert.match(copiedCashLabel(books,"a","a",""),/선택 필요/);
+  console.log("PASS copied cash distinguishes selected, original and draft books and checks identity separately from balances");
+}
 {
   for(const [kind,cost_type,label] of [["purchase","fee","수수료"],["sale","shipping","배송비"]]){
     const source={id:"C",party_id:"P",kind,cost_type,state:"posted",quantity:1,price:2900,tax:290,gross:3190};

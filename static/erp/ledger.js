@@ -3046,6 +3046,11 @@ export function copySourceError(fresh,db,original,cash,byId=null){
   if(["kind","party_id","book_id","sku_id","cost_type","quantity","price","tax","memo","reference",
       "trade_date","manual_group","voucher_ref","voucher_line","voucher_count","party_code","party","gross"]
     .some(key=>row[key]!==original[key]))return "원전표 내용이 변경되었습니다. 장부를 다시 조회하세요.";
+  if(cash){
+    const previous=uniqueCashBooks(db.finance.books).get(row.book_id);
+    const current=uniqueCashBooks(fresh.finance.books).get(row.book_id);
+    if(!sameCashBook(previous,current))return "입출금 장부 정보가 변경되었습니다. 장부를 다시 조회하세요.";
+  }
   if(row.sku_id&&productChanged(db,fresh,row.sku_id))
     return "품목 정보가 변경되었습니다. 장부를 다시 조회하세요.";
   return "";
@@ -3063,7 +3068,18 @@ export function descriptionChanged(previous,current){
     previous.name!==current.name||previous.body!==current.body;
 }
 
-function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook,date,dateNotice,partyId,api}={}){
+export function copiedCashLabel(books,scope,source,target){
+  const selected=books.find(b=>b.id===scope),original=books.find(b=>b.id===source);
+  const draft=books.find(b=>b.id===target);
+  if(!original)return "";
+  const parts=[];
+  if(selected&&scope!==source)parts.push("조회 장부 · "+bookLabel(selected));
+  if(source!==target||parts.length)parts.push("원전표 장부 · "+bookLabel(original));
+  parts.push("초안 장부 · "+(draft?bookLabel(draft):"선택 필요"));
+  return parts.join(" / ");
+}
+
+function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook,date,dateNotice,scopeId,api}={}){
   if(document.querySelector("dialog[open]"))return;
   const actor=db.actor,unavailable=new Set();
   const lookup=id=>unavailable.has(id)?null:getEntry(id);
@@ -3073,8 +3089,9 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
   modal.className="ledgerPicker";
   const heading=source?"즐겨찾기 등록":"빠른전표입력";
   modal.setAttribute("aria-label",heading);
-  const ledger=!source&&!cash&&partyId&&db.parties.find(p=>p.id===partyId);
-  const label=r=>[ledger&&r.party_id!==ledger.id?"다른 거래처":"",caption(r),r.trade_date,r.party_code,r.party||r.book,r.reference,r.memo,
+  const ledger=!source&&!cash&&scopeId&&db.parties.find(p=>p.id===scopeId);
+  const book=!source&&cash&&scopeId&&db.finance.books.find(b=>b.id===scopeId);
+  const label=r=>[ledger&&r.party_id!==ledger.id?"다른 거래처":book&&r.book_id!==book.id?"다른 장부":"",caption(r),r.trade_date,r.party_code,r.party||r.book,r.reference,r.memo,
     r.gross==null?"":"합계 "+money(r.gross)+"원"].filter(Boolean).join(" · ");
   const io=cash?[["expense","1. 출금"],["income","2. 입금"]]:
     [["payment","1. 출금 · 지급"],["receipt","2. 입금 · 수금"],["purchase","3. 매입"],
@@ -3133,10 +3150,10 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     modal.querySelector("h2 + p").textContent="일자에서 Enter를 누르면 "+preferred.textContent.trim()+
       "에 초점이 이동합니다. Enter로 열거나 다른 거래 번호를 누르세요. 장부와 재고는 확정할 때 반영됩니다.";
   }
-  if(ledger){
+  if(ledger||book){
     const scope=document.createElement("strong");
-    scope.dataset.quickParty="";
-    scope.textContent="선택 원장 · "+partyLabel(ledger);
+    scope.dataset[book?"quickBook":"quickParty"]="";
+    scope.textContent=book?"조회 장부 · "+bookLabel(book):"선택 원장 · "+partyLabel(ledger);
     modal.querySelector("h2 + p").prepend(scope,document.createElement("br"));
   }
   // Keep the chosen date and the other trade buttons available when setup is incomplete.
@@ -3339,7 +3356,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
       return false;
     };
     if(!current())return;
-    let restore=document.activeElement,copyReturns;
+    let restore=document.activeElement,copyReturns,copyBooks;
     const controls=modal.querySelectorAll(":scope > :not(.buttons):not([role=status]), :scope > .buttons button:not([data-close])");
     checking=true;
     status.textContent="원전표를 확인하고 있습니다.";
@@ -3358,7 +3375,8 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
         status.textContent=error;
         return;
       }
-      if(!cash&&r.sku_id)copyReturns=returnAllocations(fresh.finance.entries);
+      if(cash)copyBooks=fresh.finance.books;
+      else if(r.sku_id)copyReturns=returnAllocations(fresh.finance.entries);
       if(fastEntry){
         descriptions=fresh.finance.slipDescriptions||[];
         if(quickDescriptionChanged(amount.value,preview.descriptions,matchingDescriptions(descriptions,r.kind,""))){
@@ -3380,7 +3398,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
         (restore?.isConnected&&modal.contains(restore)&&!restore.disabled?restore:input).focus();
     }
     modal.close();
-    choose(r,day(),fastEntry,copyReturns);
+    choose(r,day(),fastEntry,{copyReturns,copyBooks});
   }
   function readFavorites(){
     return quickFavoriteNumbers(localStorage,actor,cash).slots.map(slot=>{
@@ -15131,7 +15149,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       $("notice").scrollIntoView({block:"nearest"});
       return;
     }
-    openForm("copySlip",{original,copyReturns:cash?null:returnAllocations(fresh.finance.entries)});
+    openForm("copySlip",{original,copyReturns:cash?null:returnAllocations(fresh.finance.entries),
+      copyBooks:cash?fresh.finance.books:null});
   }
   function checkPeriod(op="refresh",report=false){
     const warning=area.querySelector("#ledgerPeriodWarning");
@@ -15167,7 +15186,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         target.focus({preventScroll:true});
     };
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,copyReturns,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,fastEntry,statementCopy,previousDraft,continuedAuto}) {
+  function openForm(op,{shipment,shipmentDay,source,favorite,original,copyReturns,copyBooks,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,fastEntry,statementCopy,previousDraft,continuedAuto}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected?.settlement_group&&["post","reverse","discard"].includes(op))return openSettlementDecision(op);
     if(selected?.voucher_ref&&["post","reverse","discard"].includes(op))return openManualDecision(op);
@@ -15247,9 +15266,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         openForm("quickTrade",{quickDay:day,dateNotice:notice});
       }:null;
       return quickTrade(db,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
-        (row,quickDay,fastEntry,copyReturns)=>openForm("copySlip",{favorite:row,quickDay,fastEntry,copyReturns}),
+        (row,quickDay,fastEntry,review)=>openForm("copySlip",{favorite:row,quickDay,fastEntry,...review}),
         (kind,quickDay,quickPicker)=>openForm(kind,{quickDay,quickPicker}),products,{api,switchBook,date:quickDay||view.journalDay,dateNotice,
-          partyId:view.journalEntry?null:view.scope});
+          scopeId:view.journalEntry?null:view.scope});
     }
     if(op==="useCredit")return useCredit(selected);
     if(op==="terms")return paymentTerms(db,view.scope,api,refresh);
@@ -16621,14 +16640,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const slipParty=()=>form.elements.party?.value??payload.party;
     if(partyDetails)partyDetails.onclick=()=>partyInfo(db,api,slipParty(),null,true);
     const balanceHint=form.querySelector("[data-slip-balance]");
-    let balanceDb=db;
+    // Copy and F9 already checked the source against a newer snapshot.
+    // Keep the ledger choices stable, but never reuse the pre-check balances.
+    let balanceDb=copyBooks?cashBalanceSnapshot(db,copyBooks):db;
+    const copyBook=copying&&needsBook?document.createElement("small"):null;
+    if(copyBook){
+      copyBook.dataset.copyBook="";
+      copyBook.setAttribute("aria-live","polite");
+      balanceHint.before(copyBook);
+    }
     const decisionRows=r?.receipt_group?db.finance.entries.filter(e=>e.receipt_group===r.receipt_group):[r];
     let currentCashDraft=previousDraft;
     function updateRepeatCash(){
       if(!repeatCash)return;
       showRepeatWarning(repeatedCashWarning(previousDraft,form.elements,balanceDb.finance.books,currentCashDraft));
     }
-    bindBalanceRefresh(op,decisionRows,quickCash&&balanceHint,(updated,latest)=>{
+    bindBalanceRefresh(op,decisionRows,needsBook&&op==="add"&&balanceHint,(updated,latest)=>{
       balanceDb=updated;
       if(latest)reviewReference?.(1,latest);
       if(repeatCash&&latest)currentCashDraft=latest.find(row=>row.id===previousDraft.id)??null;
@@ -17234,6 +17261,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const warning=returnWarning||amountWarning;
       updateRepeatCash();
       syncSettlement?.();
+      if(copyBook){
+        const id=form.elements.book.value;
+        const from=view.journalEntry?null:scope;
+        const text=copiedCashLabel(db.finance.books,from,r.book_id,id);
+        if(copyBook.textContent!==text)copyBook.textContent=text;
+        copyBook.className=id!==r.book_id||(from&&from!==id)?"baljuWarning":"priceNote";
+      }
       if(needsBook)previewCashEntry(balanceHint,form.elements.kind.value,balanceDb);
       if(op==="credit"){
         const {returnMode:choice,qty,tax}=form.elements;
