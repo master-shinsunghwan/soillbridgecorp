@@ -38,8 +38,8 @@ const numberedTrades=["expense","income","purchase","sale","sale_return","purcha
 export function tradeNumber(kind){
   return numberedTrades.indexOf(kind)+1;
 }
-function plainTradeKey(e){
-  return !e.defaultPrevented&&!e.repeat&&!e.isComposing&&e.keyCode!==229&&
+function plainTradeKey(e,allowRepeat=false){
+  return !e.defaultPrevented&&(allowRepeat||!e.repeat)&&!e.isComposing&&e.keyCode!==229&&
     !e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.getModifierState?.("AltGraph");
 }
 export function discardedLookupKey(e){
@@ -1002,7 +1002,7 @@ export function primaryCategoryOrder(selected,value){
   return ids;
 }
 
-export function chooseCategories(options,selected,onApply,initialQuery="",{allowPrimary=false,notice=""}={}){
+export function chooseCategories(options,selected,onApply,initialQuery="",{allowPrimary=false,notice="",refresh}={}){
   const old=$("categoryChoice");
   if(old?.open)return;
   old?.remove();
@@ -1022,17 +1022,61 @@ export function chooseCategories(options,selected,onApply,initialQuery="",{allow
     <div class="buttons"><button type="button" data-cancel>취소</button>
     <button class="primary" type="button" data-apply>선택 적용</button></div>`;
   const input=modal.querySelector("input"),list=modal.querySelector(".pickerList");
-  if(notice){
-    const message=document.createElement("p");
-    message.className="baljuWarning";
-    message.textContent=notice;
+  const apply=modal.querySelector("[data-apply]");
+  const message=document.createElement("p");
+  message.className="baljuWarning";
+  message.textContent=notice;
+  message.setAttribute("aria-live","polite");
+  if(notice||refresh){
+    message.hidden=!notice;
     modal.querySelector("h2").after(message);
   }
   const primary=modal.querySelector("[data-primary-category]");
   const labels=new Map(options.map(o=>[o.value,o.label]));
   const status=modal.querySelector("[role=status]");
   const firstChoice=()=>list.querySelector("input:checked")||list.querySelector("input");
-  if(!options.some(option=>option.note))input.placeholder="범주명 검색";
+  if(refresh){
+    const reload=document.createElement("button");
+    reload.type="button";
+    reload.textContent="다시 조회 (F5)";
+    reload.setAttribute("aria-keyshortcuts","F5");
+    modal.querySelector("[data-restore]").after(reload);
+    reload.onclick=async()=>{
+      if(reload.disabled||!modal.open)return;
+      reload.disabled=apply.disabled=true;
+      message.hidden=false;
+      message.textContent="거래범주 확인 중…";
+      try{
+        // Read the choices at response time. Search and selection remain editable during the request.
+        const result=await refresh(()=>[...ids]);
+        if(!modal.open||!modal.isConnected)return;
+        if(!result)throw Error();
+        const focused=list.contains(document.activeElement)||document.activeElement===primary||
+          document.activeElement===document.body;
+        ({options,selected,notice}=result);
+        labels.clear();
+        for(const o of options)labels.set(o.value,o.label);
+        ids.clear();
+        for(const id of result.ids)ids.add(id);
+        message.textContent=notice;
+        draw();
+        if(focused)input.focus();
+      }catch{
+        if(modal.open){
+          message.textContent=[notice,"목록을 갱신하지 못했습니다. 연결과 권한을 확인하고 다시 조회하세요."].filter(Boolean).join(" · ");
+          if(document.activeElement===document.body)input.focus();
+        }
+      }finally{
+        reload.disabled=apply.disabled=false;
+      }
+    };
+    modal.addEventListener("keydown",e=>{
+      if(e.key!=="F5"||!plainTradeKey(e,true))return;
+      e.preventDefault();
+      e.stopPropagation();
+      if(!e.repeat)reload.click();
+    });
+  }
   const addResults=modal.querySelector("[data-select-results]");
   const clearResults=modal.querySelector("[data-clear-results]");
   const restore=modal.querySelector("[data-restore]");
@@ -1055,6 +1099,7 @@ export function chooseCategories(options,selected,onApply,initialQuery="",{allow
     box.focus();
   }
   function draw(){
+    input.placeholder=options.some(option=>option.note)?"범주명 · 비고 검색":"범주명 검색";
     const match=ledgerMatcher(input.value,"contains");
     const found=options.filter(o=>match([o.label,o.note]));
     const shown=new Set(found.map(o=>o.value));
@@ -1141,7 +1186,7 @@ export function chooseCategories(options,selected,onApply,initialQuery="",{allow
   };
   modal.querySelector("[data-clear]").onclick=()=>{ids.clear();draw();};
   modal.querySelector("[data-cancel]").onclick=()=>modal.close();
-  modal.querySelector("[data-apply]").onclick=()=>{modal.close();onApply([...ids]);};
+  apply.onclick=()=>{modal.close();onApply([...ids]);};
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   draw();

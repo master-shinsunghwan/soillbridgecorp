@@ -5676,6 +5676,14 @@ export function categoryRevisionPlan(items,selected,latest){
   return {ids,changes};
 }
 
+// Map the in-progress choices and the restore button independently, including after repeated refreshes.
+export function categoryPickerRevision(current,checked,original,initial,latest){
+  const next=categoryRevisionPlan(current,checked,latest);
+  const reset=next&&categoryRevisionPlan(original,initial,latest);
+  if(!reset)return null;
+  return {ids:next.ids,selected:reset.ids,changes:[...new Set([...next.changes,...reset.changes])]};
+}
+
 // The server attaches a row number to the same shared category conflict for multi-line drafts.
 function staleCategoryMessage(message){
   return message.replace(/^\d+번째 품목 · /,"")==="거래범주가 변경되었습니다. 다시 조회하세요.";
@@ -5702,18 +5710,26 @@ function bindVoucherCategories(pick,finance,onSelection,loadCategories){
   query.title="앞글자를 입력하고 Tab으로 선택 후 다음 입력칸 이동 · Enter로 선택 확인";
   hint.setAttribute("role","status");
   more.type="button";
-  setList(finance.slipCategories);
+  setList(finance.slipCategories||[]);
   extra.className="extraCategories";
   row.append(more);
   pick.parentElement.after(extra,row,hint);
   const reload=document.createElement("button");
   reload.type="button";
-  reload.hidden=true;
+  const categoryField=pick.parentElement;
+  reload.hidden=!!groups.length;
   reload.dataset.refreshCategory="";
-  reload.textContent="거래범주 다시 조회";
+  reload.textContent=groups.length?"거래범주 다시 조회":"거래범주 조회";
   hint.after(reload);
+  // Until the first category exists, keep the original entry order and omit the field from submission.
+  if(!groups.length){
+    categoryField.remove();
+    extra.remove();
+    row.remove();
+  }
+  const active=()=>reload.isConnected&&reload.closest("dialog[open]");
   reload.onclick=async()=>{
-    if(reload.disabled||!pick.closest("dialog[open]"))return;
+    if(reload.disabled||!active())return;
     if(query.value.trim()){
       query.focus();
       hint.textContent="검색어를 지운 후 거래범주를 다시 조회하세요.";
@@ -5721,36 +5737,28 @@ function bindVoucherCategories(pick,finance,onSelection,loadCategories){
     }
     const restoreFocus=()=>{
       reload.disabled=false;
-      if(reload.isConnected&&pick.closest("dialog[open]")&&document.activeElement===document.body)reload.focus();
+      if(active()&&document.activeElement===document.body)reload.focus();
     };
     reload.focus();
     reload.disabled=true;
     hint.textContent="거래범주 확인 중…";
     try{
       const latest=await loadCategories();
-      if(!reload.isConnected||!pick.closest("dialog[open]"))return;
+      if(!active())return;
       restoreFocus();
       if(query.value.trim()||document.activeElement!==reload||document.querySelector("dialog[open]:not(#moneyDialog)")){
         hint.textContent="현재 선택을 마친 후 거래범주를 다시 조회하세요.";
         return;
       }
       const selected=[pick.value,...remaining()].filter(Boolean);
-      const plan=categoryRevisionPlan(finance.slipCategories,selected,latest);
+      const plan=categoryRevisionPlan(finance.slipCategories||[],selected,latest);
       if(!plan)throw Error();
-      const rows=categoryOptions(latest);
-      const notice=[...plan.changes,"대표 범주와 선택 내역을 확인하세요. 적용 후 초안을 다시 저장하세요."].join(" · ");
+      if(!categoryField.isConnected&&!latest.some(c=>!c.retired)){
+        hint.textContent="사용할 수 있는 거래범주가 없습니다. 등록 후 다시 조회하세요.";
+        return;
+      }
       hint.textContent="선택 적용 전까지 기존 범주가 유지됩니다.";
-      chooseCategories(rows,plan.ids,ids=>{
-        if(!reload.isConnected||!pick.closest("dialog[open]"))return;
-        finance.slipCategories=latest;
-        setList(latest);
-        pick.replaceChildren(new Option("지정 안 함",""),...rows.map(o=>new Option(o.label,o.value)));
-        update(ids);
-        reload.hidden=true;
-        if(staleCategoryMessage($("moneyError").textContent))$("moneyError").textContent="";
-        hint.textContent="거래범주를 갱신했습니다. 전표를 확인하고 다시 저장하세요.";
-        pick.focus();
-      },"",{allowPrimary:true,notice});
+      choose(latest,plan.ids,"",plan.changes);
     }catch{
       hint.textContent="거래범주를 확인할 수 없습니다. 연결과 권한을 확인하고 다시 조회하세요.";
     }finally{
@@ -5799,13 +5807,43 @@ function bindVoucherCategories(pick,finance,onSelection,loadCategories){
       (query.compareDocumentPosition(field)&Node.DOCUMENT_POSITION_FOLLOWING));
     (next||pick).focus();
   }
+  function choose(items,initial,term,changes,onConfirm){
+    // Keep refreshed revisions local to the picker until the user explicitly applies them.
+    const original=finance.slipCategories||[],saved=[pick.value,...remaining()].filter(Boolean);
+    let current=items,refreshed=!!changes;
+    const notice=changes=>[...changes,"대표 범주와 선택 내역을 확인한 뒤 적용하세요."].join(" · ");
+    async function refresh(selection){
+      const latest=await loadCategories();
+      if(!active())return;
+      const plan=categoryPickerRevision(current,selection(),original,saved,latest);
+      if(!plan)return;
+      current=latest;
+      refreshed=true;
+      return {...plan,options:categoryOptions(latest),notice:notice(plan.changes)};
+    }
+    chooseCategories(categoryOptions(items),initial,ids=>{
+      if(!active())return;
+      if(refreshed){
+        finance.slipCategories=current;
+        setList(current);
+        pick.replaceChildren(new Option("지정 안 함",""),...options.map(o=>new Option(o.label,o.value)));
+        if(!categoryField.isConnected)hint.before(categoryField,extra,row);
+        reload.hidden=true;
+        reload.textContent="거래범주 다시 조회";
+        if(staleCategoryMessage($("moneyError").textContent))$("moneyError").textContent="";
+      }
+      update(ids);
+      if(refreshed){
+        hint.textContent="거래범주를 갱신했습니다. 전표를 확인하고 저장하세요.";
+        pick.focus();
+      }
+      onConfirm?.();
+    },term,{allowPrimary:true,notice:changes?notice(changes):"",refresh});
+  }
   function browse(onConfirm){
     const term=query.value.trim();
     clearQuery();
-    chooseCategories(options,[pick.value,...remaining()].filter(Boolean),ids=>{
-      update(ids);
-      onConfirm?.();
-    },term,{allowPrimary:true});
+    choose(finance.slipCategories||[],[pick.value,...remaining()].filter(Boolean),term,null,onConfirm);
   }
   function resolve(){
     const match=categoryPrefix(groups,query.value);
@@ -14711,7 +14749,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       html+=quickDay?memo+memoNumber+amounts+total:(referenceLast?amounts+sourceTotal:reference)+memo;
       if(!source&&!shipment){
         const groups=(db.finance.slipCategories||[]).filter(c=>!c.retired);
-        if(groups.length)html+='<label>거래범주<select name="slipCategory"><option value="">지정 안 함</option>'+
+        html+='<label>거래범주<select name="slipCategory"><option value="">지정 안 함</option>'+
           opts(groups.map(c=>[c.id,categoryLabel(c)]))+'</select></label>';
       }
       if(!referenceLast)html+=amounts;

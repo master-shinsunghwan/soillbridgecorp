@@ -1505,7 +1505,7 @@ import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxD
     assert.equal(entered(patch),null);
   console.log("PASS explicit VAT entered before the trade fields are complete");
 }
-import {calculatorAmount,calculatorKey,categoryPrefix,categoryRevisionPlan,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
+import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
 {
   assert.equal(descriptionSearchTerm(" ? ",true,true,false),"?");
   assert.equal(descriptionSearchTerm("? 택배 ",false,false,false),"택배");
@@ -1782,6 +1782,18 @@ assert.equal(itemDescription("   ","",true,"뚜껑"),null);
         [{...latest[0],...change},...latest.slice(1)])])
     assert.equal(categoryRevisionPlan(old,["a"],invalid),null);
   console.log("PASS stale category review preserves order and stable identities without replacing a retired selection by name");
+  const fresh=categoryPickerRevision(old,["c","b","a"],old,["a","b"],latest);
+  assert.deepEqual(fresh.ids,["c","x"]);
+  assert.deepEqual(fresh.selected,["x"]);
+  assert.equal(fresh.changes.length,2);
+  const again=[entry("new","1","운임",3),...latest.slice(1)];
+  const revised=categoryPickerRevision(latest,["z","x"],old,["a","b"],again);
+  assert.deepEqual(revised.ids,["z","new"]);
+  assert.deepEqual(revised.selected,["new"]);
+  assert.equal(categoryPickerRevision(again,[],old,[],latest),null);
+  assert.equal(categoryPickerRevision(old,["missing"],old,[],latest),null);
+  assert.deepEqual(categoryPickerRevision([],[],[],[],old),{ids:[],selected:[],changes:[]});
+  console.log("PASS category refresh keeps checked and restore lists distinct through renames and retirements");
 }
 {
   const rows=[
