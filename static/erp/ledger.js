@@ -6114,11 +6114,18 @@ export async function saveSlipMemo(api,data){
 }
 
 // Book notes have no amounts, lines or journal entries. Fetch only for this internal dialog.
-export function slipMemos(db,api,view,scope="",focused=null){
-  if(document.querySelector("dialog[open]")||!db.permissions.includes("erp_finance_view"))return;
+export function slipMemos(db,api,view,scope="",focused=null,entry=null){
+  if(!db.permissions.includes("erp_finance_view"))return;
   const write=db.permissions.includes("erp_finance_write"),accounts=new Map();
+  // Only a new manual slip can open the editor directly. Its date and book
+  // stay fixed, and the memo is never a line of the underlying voucher.
+  const dialogs=document.querySelectorAll("dialog[open]");
+  if(entry){
+    if(!write||dialogs.length!==1||dialogs[0].id!=="moneyDialog"||!entry.active())return;
+  }else if(dialogs.length)return;
   if(scope!=="book")for(const p of db.parties)accounts.set("party:"+p.id,partyLabel(p));
   if(scope!=="party")for(const b of db.finance.books)accounts.set("book:"+b.id,"입출금 · "+bookLabel(b));
+  if(entry&&!accounts.has(scope+":"+view.scope))return;
   const options=opts([...accounts]),modal=document.createElement("dialog");
   modal.className="ledgerPicker";
   modal.id="slipMemos";
@@ -6274,12 +6281,17 @@ export function slipMemos(db,api,view,scope="",focused=null){
     f.date.value=row?.date||(to.value&&to.value<kstDate()?to.value:kstDate());
     f.fixed.checked=!!row?.fixed;
     f.body.value=row?.body||"";
-    f.account.disabled=!write||!!row;
-    f.date.disabled=!write||f.fixed.checked;
+    f.account.disabled=!write||!!row||!!entry;
+    f.date.disabled=!write||f.fixed.checked||!!entry;
     f.fixed.disabled=f.body.readOnly=!write;
     (f.account.value?f.body:f.account).focus();
   }
   function back(message=""){
+    if(entry){
+      modal.close();
+      if(entry.active())entry.resume(message,accounts.get(account.value));
+      return;
+    }
     title.textContent="거래 메모";
     form.hidden=true;
     section.hidden=false;
@@ -6347,7 +6359,7 @@ export function slipMemos(db,api,view,scope="",focused=null){
       f.date.focus();
       return;
     }
-    f.date.disabled=f.fixed.checked;
+    f.date.disabled=!!entry||f.fixed.checked;
   };
   el("[data-back]").onclick=()=>back();
   el("[data-close]").onclick=()=>modal.close();
@@ -6376,6 +6388,10 @@ export function slipMemos(db,api,view,scope="",focused=null){
     if(!f.body.value.trim()){error.textContent="메모를 입력하세요.";f.body.focus();return;}
     const [type,id]=f.account.value.split(":");
     if(!accounts.has(f.account.value)){error.textContent="장부를 선택하세요.";return;}
+    if(entry&&(!entry.active()||f.account.value!==scope+":"+view.scope||f.date.value!==view.to)){
+      error.textContent="전표의 장부와 거래일을 다시 확인하세요.";
+      return;
+    }
     const data={op:"slip_memo",actor:db.actor,request,[type]:id,date:f.date.value,
       fixed:f.fixed.checked,body:f.body.value,revision:current?.revision||0};
     if(current)data.memoId=current.id;
@@ -6412,7 +6428,12 @@ export function slipMemos(db,api,view,scope="",focused=null){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
-  reload();
+  if(entry){
+    el("[data-back]").textContent="전표로 돌아가기";
+    el(".slipKeys").textContent="Ctrl+Enter 메모만 저장　·　Shift+Esc 저장하지 않고 전표로";
+    save.textContent="메모만 저장";
+    edit(null);
+  }else reload();
 }
 
 // Linked entries copy text only. Returns must never offer the original sale or purchase descriptions.
@@ -12580,7 +12601,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   window.addEventListener("resize",revealSlipField);
   window.addEventListener("storage",event=>{
     if(!dialog.open||!db||event.key!==null&&event.key!=="erp.bookmarks.v1."+db.actor)return;
-    for(const field of form.querySelectorAll(".entryBook select,[data-original-party]"))
+    for(const field of form.querySelectorAll(".entryBook select:not([name=kind]),[data-original-party]"))
       field.dispatchEvent(new Event("bookmarkschange"));
   });
   // F12, typed searches and favorites share the balance snapshot of this field.
@@ -15591,7 +15612,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const accountHint=direct&&needsBook&&op==="add"?
         '<small data-cash-account aria-live="polite"></small><small data-cash-retained role="status" class="baljuWarning" hidden></small>':
         op==="credit"||direct&&op==="add"?'<small data-trade-account aria-live="polite"></small>':"";
-      const kindField='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select>'+accountHint+'</label>';
+      const kindSelect='<label>거래 구분<select name="kind">'+opts(kindOptions,initial)+'</select>'+accountHint+'</label>';
+      const kindField=direct&&op==="add"&&!copying&&db.permissions.includes("erp_finance_view")?
+        '<div class="entryBook">'+kindSelect+'<button type="button" data-entry-memo aria-haspopup="dialog">거래 메모</button></div>'+
+        '<small data-entry-memo-status role="status" hidden></small>':kindSelect;
       const dateInput=direct||op==="settle"||copyDate||shipment||recoveries.length?slipDateEntry(date):date;
       html=dateInput+(bookFirst?"":kindField);
       if(shipment||op==="credit"||journalDay||lastDay||canResetTradeDate)html+='<div class="movementDate" hidden><small role="status"></small><button type="button"></button></div>';
@@ -15833,6 +15857,23 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
+    const memoButton=form.querySelector("[data-entry-memo]");
+    if(memoButton)memoButton.onclick=()=>{
+      const key=needsBook?"book":"party",book=form.elements[key],day=form.elements.date;
+      const status=form.querySelector("[data-entry-memo-status]");
+      if(writing||!canWrite()||!day.reportValidity())return;
+      if(!book.reportValidity()||!book.value)return;
+      const id=book.value,date=day.value,actor=db.actor;
+      slipMemos(db,api,{from:date,to:date,scope:id},key,null,{
+        active:()=>dialog.open&&dialog.contains(memoButton)&&!writing&&canWrite()&&
+          db.actor===actor&&book.value===id&&day.value===date,
+        resume:(message,label)=>{
+          status.hidden=!message;
+          status.textContent=message?date+" · "+label+" · 메모 "+message+"전표는 저장하지 않았습니다.":"";
+          memoButton.focus();
+        }
+      });
+    };
     if(r?.manual_stock_id&&["post","reverse"].includes(op))
       bindManualStockReview($("moneyFields"),[r],op);
     let refreshReturnSource,recheckOnOpen,returnHistoryData=db,recoveryChanged=false;
