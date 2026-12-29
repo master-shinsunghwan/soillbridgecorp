@@ -2175,7 +2175,7 @@ async function api(data){
   return result;
 }
 let refreshing=false, polling=false, lastStockCheck;
-async function refresh(message=""){
+async function refresh(message="",resultMode){
   const current=++version;
   refreshing=true;
   try{
@@ -2191,7 +2191,7 @@ async function refresh(message=""){
       db=result;
       updateTime(result.asOf);
       $("clock").textContent=$("clock").textContent.replace(/^한국 시간 .* 기준/,"한국 시간 "+kst(db.asOf).replace("T"," ")+" 기준");
-      return true;
+      return resultMode==="snapshot"?db:true;
     }
     const initial=!db;
     db=result;
@@ -2213,7 +2213,7 @@ async function refresh(message=""){
       return go(labels.journal&&!mobile.matches?"journal":Object.keys(labels)[0]);
     }
     draw();
-    return true;
+    return resultMode==="snapshot"?db:true;
   }catch(err){
     if(version===current){
       $("notice").classList.remove("success");

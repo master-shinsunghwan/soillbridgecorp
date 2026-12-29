@@ -7737,6 +7737,37 @@ import {privateReportRow} from "../static/erp/ledger.js";
   console.log("PASS internal private book reports keep item fields intact across dynamic columns and kit stock");
 }
 
+import {savedPrivateItem} from "../static/erp/ledger.js";
+{
+  const data={party:"s",side:"sale",sku:"p",request:"00000000-1111-2222-3333-444444444444",revision:1,
+    alias:"  전용 팬 ",active:true,price:2961,qty:10};
+  const row={id:data.request,party_id:"s",side:"sale",sku_id:"p",revision:2,alias:"전용 팬",
+    quantity:10,price:2961,active:true,suspended:false};
+  const db={actor:1,permissions:["erp_finance_view","erp_finance_write"],
+    parties:[{id:"s",code:"S1",name:"동명",trade_side:"sale"}],
+    finance:{privateItems:[{...row,id:"prior",price:1810,revision:1}],privateBooks:[],
+      products:[{id:"p",code:"PAN",name:"팬",unit:"개"}]}};
+  const fresh=structuredClone(db);
+  fresh.finance.privateItems=[row];
+  assert.equal(savedPrivateItem(db,fresh,data),row);
+  assert.equal(savedPrivateItem(db,fresh,{...data,request:data.request.replaceAll("-","")}),row);
+  assert.equal(savedPrivateItem(db,undefined,data),null);
+  for(const change of [{revision:3},{alias:"다른 팬"},{id:"another"},{quantity:1},{price:1800},
+      {suspended:true},{active:false},{party_id:"other"},{side:"purchase"},{sku_id:"other"}]){
+    const altered=structuredClone(fresh);
+    Object.assign(altered.finance.privateItems[0],change);
+    assert.equal(savedPrivateItem(db,altered,data),null);
+  }
+  for(const mutation of [d=>d.actor++,d=>d.permissions.pop(),d=>d.finance.products[0].unit="박스",
+    d=>d.parties[0].code="S2",d=>d.finance.privateItems.push(row),
+    d=>d.finance.privateBooks.push({party_id:"s",side:"sale",enabled:false})]){
+    const altered=structuredClone(fresh);
+    mutation(altered);
+    assert.equal(savedPrivateItem(db,altered,data),null);
+  }
+  console.log("PASS private book return verifies the submitted action and exact saved revision before focusing");
+}
+
 import {privateSwitchError} from "../static/erp/ledger.js";
 {
   const options={party:"s",side:"sale",enabled:false,revision:0};
