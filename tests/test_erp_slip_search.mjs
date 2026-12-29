@@ -5532,6 +5532,17 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.match(incoming,/data-label="세액" data-amount="zero">0</);
   assert.equal(incoming.match(/data-amount="positive"/g).length,2);
   assert.doesNotMatch(reportRow(["매출",""],["구분","금액"]),/data-trade-tone|data-amount/);
+}
+{
+  const titles=["품목코드","전용 별칭","기준수량","기준단가","실재고","판매가능"];
+  const row=reportRow(["001","-1,000","12","987,654,321,090","-12,450",-5n],titles);
+  assert.match(row,/data-label="기준단가" data-amount="positive">987,654,321,090</);
+  assert.equal(row.match(/data-amount=/g).length,1);
+  assert.equal(row.match(/data-negative-stock/g).length,2);
+  assert.match(row,/data-label="실재고" data-negative-stock>-12,450</);
+  assert.match(reportRow(["0"],["기준단가"]),/data-amount="zero">0</);
+  assert.doesNotMatch(reportRow(["—","0","본창고 · 구성 가능 1세트"],titles.slice(3)),/data-negative-stock|data-amount/);
+  console.log("PASS private item preview distinguishes monetary prices from negative stock and numeric aliases");
   console.log("PASS quick history keeps the trade kind independent of three signed amount columns and plain references");
 }
 {

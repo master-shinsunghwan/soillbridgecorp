@@ -361,6 +361,15 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #privateItemBook :is(td,th){text-align:left;white-space:normal;overflow-wrap:anywhere;padding:7px}
 #privateItemBook :is(th,.num){white-space:nowrap}
 #privateItemBook .num{text-align:right}
+@media screen{
+ :is(#privateItemBook,#tradePreview.privatePriceReport) td[data-negative-stock]{color:var(--amount-negative)}
+ #privateItemBook [role=status] [data-amount]{font-weight:750}
+ #privateItemBook :is([role=status],[data-private-amount]) [data-amount]{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ #tradePreview.ioReport.privatePriceReport tr td:is([data-amount],[data-label="기준수량"],[data-label="실재고"],[data-label="판매가능"]){text-align:right;font-variant-numeric:tabular-nums}
+}
+@media screen and (max-width:480px){
+ #tradePreview.privatePriceReport tr td[data-label="기준단가"]{grid-column:span 2}
+}
 #privateItemBook.privateBatch .buttons{position:sticky;bottom:0;z-index:1;background:var(--soft);flex-shrink:0}
 #privateItemBook.privateBatch .buttons [data-review]{margin-right:auto}
 :is(#privateItemBook,#itemPicker) .buttons [data-batch-limit]{flex:1 0 100%;min-width:0;color:var(--alert);font-size:13px;font-weight:600;line-height:1.4;word-break:keep-all}

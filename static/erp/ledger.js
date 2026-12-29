@@ -1,4 +1,4 @@
-import {amountHTML,amountTone,highlightWon,entryAmountIssue,roundItemGross} from "./amounts.js";
+import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItemGross} from "./amounts.js";
 export {roundItemGross};
 import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
@@ -3876,7 +3876,9 @@ function renewPrivateItems(db,party,side,partyLabel,api,refresh){
       cell(product.code);
       cell((item?.alias||product.name)+" · "+product.unit);
       cell(source.trade_date+" · "+source.reference);
-      for(const value of [item?.quantity,qty,item?.price,source.price])cell(value==null?"—":money(value)).className="num";
+      for(const value of [item?.quantity,qty])cell(value==null?"—":money(value)).className="num";
+      for(const price of [item?.price,source.price])
+        markAmount(cell(price==null?"—":money(price)),price).className="num";
     }
     if(!visible.length){
       const td=body.insertRow().insertCell();
@@ -3996,6 +3998,7 @@ function copyPrivateBook(db,party,side,destination,api,refresh){
         td.dataset.label=headers[i];
         td.textContent=value;
         if(i>=5)td.className="num";
+        if(i===6)markAmount(td,r.price);
       });
       const check=document.createElement("input");
       check.type="checkbox";check.value=r.id;check.disabled=blocked;
@@ -4061,9 +4064,9 @@ function registerSlipItem(actor,row,party,product,api,refresh){
         <b>${esc(product.name)} · ${esc(product.code)}</b>
         <dl>
           <dt>기준수량</dt><dd>${money(row.quantity)} ${esc(product.unit)}</dd>
-          <dt>기준단가 (세액 별도)</dt><dd>${money(row.price)}원</dd>
+          <dt>기준단가 (세액 별도)</dt><dd>${amountHTML(row.price,true)}</dd>
         </dl>
-        <small>${row.voucher_ref?"선택 품목":"전표"} 공급가 ${money(row.gross-row.tax)}원 · 세액 ${money(row.tax)}원</small>
+        <small>${row.voucher_ref?"선택 품목":"전표"} 공급가 ${amountHTML(row.gross-row.tax,true)} · 세액 ${amountHTML(row.tax,true)}</small>
         ${field("alias","전용 별칭","text",product.name,80)}
         <small>이 거래처의 전용품목대장에만 추가합니다. 기존 전표와 재고는 그대로 유지됩니다.</small>
         <div role="alert"></div>
@@ -4506,7 +4509,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     if(pick&&result.some(row=>taxFree.has(row.sku_id)))status.textContent+=" 면세 표시는 현재 품목대장 기준입니다.";
     if(result.some(row=>stock.get(products.get(row.sku_id).code)?.[2]))
       status.textContent+=" 세트는 창고별 구성 가능 수량입니다."+(pick?"":" 판매가능 정렬은 세트의 경우 창고 한 곳의 최대 수량 기준입니다.");
-    if(pick&&result.length)status.textContent+="　↑↓ 이동 · Enter 선택 · / 검색";
+    if(pick&&result.length)status.textContent+=multi?"　↑↓ 이동 · Space 선택/해제 · / 검색":"　↑↓ 이동 · Enter 선택 · / 검색";
     if(result.some(row=>shared.has(row.sku_id)))status.textContent+=" 같은 별칭을 쓰는 품목이 있습니다. 품목코드를 확인하세요.";
     if(pick&&!chosenOnly&&!result.length&&f.query.value.trim()){
       status.textContent="선택할 수 있는 전용품목 중 검색 결과가 없습니다. ";
@@ -4521,7 +4524,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       }
       selectionSummary="선택 "+chosen.size+"개 · 기준 공급가액 "+money(total)+"원 (세액 별도)"+
         (hidden?" · 검색 결과 밖 "+hidden+"개 포함":"");
-      status.append("　"+selectionSummary);
+      status.insertAdjacentHTML("beforeend","　"+highlightWon(esc(selectionSummary)));
     }
     if(!result.length)return;
     const table=document.createElement("table");
@@ -4577,15 +4580,25 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         tr.cells[1].append(flag);
         descriptions.push(taxHint);
       }
-      for(const n of [row.quantity,row.price])cell(n==null?"—":money(n)).className="num";
+      function numberCell(n){
+        const td=cell(n==null?"—":money(n));
+        td.className="num";
+        return td;
+      }
+      numberCell(row.quantity);
+      markAmount(numberCell(row.price),row.price);
       if(db.permissions.includes("erp_view")){
         const [actual,available,detail]=totals||[];
-        cell(actual==null?"—":money(actual)).className="num";
-        const td=cell(detail??(available==null?"—":money(available)));
+        function stockCell(n){
+          const td=numberCell(n);
+          if(n<0n)td.dataset.negativeStock="";
+        }
+        stockCell(actual);
         if(detail){
+          const td=cell(detail);
           td.id="privateCapacity"+tr.rowIndex;
           descriptions.push(td.id);
-        }else td.className="num";
+        }else stockCell(available);
       }
       if(!multi){
         cell(!row.active?"사용 중지":stopped?"전용품목장 해제":"사용 중");
@@ -4598,7 +4611,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
           const amount=document.createElement("small");
           amount.dataset.privateAmount="";
           amount.id="privateAmount"+tr.rowIndex;
-          amount.textContent=" · 기준 공급가 "+money(privateSupply(row))+"원";
+          amount.innerHTML=" · 기준 공급가 "+amountHTML(privateSupply(row),true);
           tr.cells[1].append(amount);
           descriptions.push(amount.id);
         }
@@ -5052,9 +5065,10 @@ export function ledgerSubtotals(rows,{daily,monthly,running}){
 
 export function reportRow(values,columns,tradeKind){
   return "<tr>"+values.map((v,i)=>{
-    const title=columns[i],currency=/증감$|^전표액|^(단가|공급가액|금액|세액|합계)$/.test(title);
+    const title=columns[i],currency=/증감$|^전표액|^(단가|기준단가|공급가액|금액|세액|합계)$/.test(title);
     const tone=currency&&amountTone(v);
-    const attr=tone?' data-amount="'+tone+'"':"";
+    const negativeStock=(title==="실재고"||title==="판매가능")&&amountTone(v)==="negative";
+    const attr=tone?' data-amount="'+tone+'"':negativeStock?" data-negative-stock":"";
     const text=typeof v==="bigint"?money(v):v;
     const content=tradeKind&&(title==="구분"||title==="거래구분")?tradeLabel(tradeKind,text):esc(text);
     return `<td data-label="${esc(title)}"${attr}>${content}</td>`;
