@@ -7,7 +7,8 @@ import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSum
 {
   const row={party_id:"A",side:"sale",active:true};
   const finance={privateBooks:[{party_id:"A",side:"purchase",enabled:false}],
-    privateItems:[row,{...row,active:false},{...row,suspended:true},{...row,side:"purchase"},{...row,party_id:"B"}]};
+    privateItems:[row,{...row,active:false},{...row,suspended:true},{...row,side:"purchase"},{...row,party_id:"B"}]
+      .map((r,i)=>({...r,id:"q"+i,sku_id:"sku"+i}))};
   assert.match(partyPrivateSummary(finance,"A","sale"),/사용 중 · 등록 3개 · 선택 가능 1개/);
   assert.match(partyPrivateSummary(finance,"A","purchase"),/사용 해제 · 등록 1개 · 선택 가능 0개/);
   assert.match(partyPrivateSummary(finance,"B","sale"),/사용 중 · 등록 1개 · 선택 가능 1개/);
@@ -6691,8 +6692,8 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
 {
   const item={id:"active",party_id:"s",side:"sale",sku_id:"a",active:true,quantity:2,price:1000};
   const second={...item,id:"other",sku_id:"b",quantity:3,price:600};
-  const finance={privateItems:[item,second,{...item,sku_id:"c",active:false},{...item,sku_id:"d",suspended:true},
-    {...item,party_id:"t",sku_id:"e"},{...item,side:"purchase",sku_id:"f"}]};
+  const finance={privateItems:[item,second,{...item,id:"qc",sku_id:"c",active:false},{...item,id:"qd",sku_id:"d",suspended:true},
+    {...item,id:"qe",party_id:"t",sku_id:"e"},{...item,id:"qf",side:"purchase",sku_id:"f"}]};
   assert.deepEqual(privateBatchQuotes(finance,"s","sale",new Set(["a"])),[second]);
   assert.deepEqual(privateBatchQuotes(finance,"s","sale"),[item,second]);
   assert.deepEqual(privateBatchQuotes(finance,"s","sale_return"),[]);
@@ -7445,7 +7446,7 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   const sale={sku:"p",qty:"5",price:"1800",catalogTerms:{qty:"5",price:"1800"}};
   assert.equal(batchCatalogError(db,db,"S","sale",[sale]),"");
   assert.match(batchCatalogError(db,finance({partyGrades:{S:2}}),"S","sale",[sale]),/등급/);
-  const quote={sku_id:"p",party_id:"B",side:"purchase",active:true};
+  const quote={id:"buy-q",sku_id:"p",party_id:"B",side:"purchase",active:true};
   assert.match(check(finance({privateItems:[quote]})),/전용품목/);
   assert.equal(check(finance({privateItems:[{...quote,suspended:true}]})),"");
   assert.equal(check(finance({privateItems:[{...quote,party_id:"S",side:"sale"}]})),"");
@@ -7508,6 +7509,9 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePrice
   assert.match(selected(withFinance({privateItems:[quote,{...quote,id:"second"}]})),/전용품목/);
   assert.match(selected(withFinance({privateItems:[quote,{...offer,id:quote.id}]})),/전용품목/);
   assert.match(selected(withFinance({privateBooks:[{party_id:"S",side:"sale",enabled:false}]})),/전용품목/);
+  const enabled={party_id:"S",side:"sale",enabled:true};
+  for(const privateBooks of [[enabled,enabled],[{...enabled,enabled:null}],[null],null])
+    assert.match(selected(withFinance({privateBooks})),/전용품목/);
   assert.equal(selected(withFinance({privateItems:[offer,quote]})),"");
   assert.match(catalog(sale,withFinance({products:[item,{...item,id:"different"}]})),/품목 정보/);
   assert.match(catalog(buy,withFinance({privateItems:null})),/전용품목/);
@@ -8141,12 +8145,13 @@ import {tradePrivateAliases} from "../static/erp/ledger.js";
   const row={party_id:"s",side:"sale",sku_id:"p",alias:"전용 팬",active:true};
   const db={parties:[{id:"s",trade_side:"sale"},{id:"b",trade_side:"purchase"}],permissions:["erp_finance_view"],
     finance:{privateBooks:[],privateItems:[row,{...row,party_id:"b",side:"purchase",alias:"매입용"},
-      {...row,sku_id:"k"},{...row,sku_id:"hidden",active:false},{...row,sku_id:"suspended",suspended:true}]}};
+      {...row,sku_id:"k"},{...row,sku_id:"hidden",active:false},{...row,sku_id:"suspended",suspended:true}]
+        .map((entry,i)=>({...entry,id:"alias-"+i}))}};
   assert.deepEqual([...tradePrivateAliases(db,"sale","s")],[["p","전용 팬"],["k","전용 팬"]]);
   assert.deepEqual([...tradePrivateAliases(db,"purchase","b")],[["p","매입용"]]);
   assert.equal(tradePrivateAliases(db,"sale","b").size,0);
   assert.equal(tradePrivateAliases({...db,permissions:[]},"sale","s").size,0);
-  db.finance.privateItems.push({...row,alias:"충돌"});
+  db.finance.privateItems.push({...row,id:"dup",alias:"충돌"});
   assert.deepEqual([...tradePrivateAliases(db,"sale","s")],[["k","전용 팬"]]);
   db.finance.privateBooks.push({party_id:"s",side:"sale",enabled:false});
   assert.equal(tradePrivateAliases(db,"sale","s").size,0);
@@ -8388,7 +8393,7 @@ import {privateSlipAction,privateSlipError,privatePriceComparison,privatePickerS
 {
   const row={state:"draft",kind:"sale",sku_id:"A",party_id:"P",private_basis:"old",price:1200,quantity:3};
   const quote={id:"new",active:true,side:"sale",sku_id:"A",party_id:"P",quantity:9,price:1300};
-  const notice=privateDraftNotice(row,[{...quote,side:"purchase",price:700},quote]);
+  const notice=privateDraftNotice(row,[{...quote,id:"purchase-q",side:"purchase",price:700},quote]);
   assert.match(notice,/수량 3 → 9.*초안 수량 기준.*단가 -100원.*공급가액 -300원/);
   assert.match(privateDraftNotice(row,[{...quote,suspended:true}]),/사용할 수 없게/);
   assert.match(privateDraftNotice(row,[{...quote,suspended:true}]),/거래처 전용대장 사용 중지/);
@@ -8600,6 +8605,39 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
   assert.equal(privateQuote([{...item,active:false}],scope),null);
   assert.equal(privateQuote([{...item,suspended:true}],scope),null);
   console.log("PASS active private item by exact party, trade side and SKU");
+}
+
+import {privateEntryOffers} from "../static/erp/ledger.js";
+{
+  const q={id:"q",party_id:"s",side:"sale",sku_id:"x",active:true,suspended:false,alias:"팬",quantity:3,price:1100,revision:1};
+  const lid={...q,id:"lid",sku_id:"z",alias:"뚜껑"};
+  const party={id:"s",trade_side:"sale",code:"S"};
+  const products=[{id:"x",code:"PAN"},{id:"z",code:"LID"}];
+  const scope={kind:"sale",party_id:"s",sku_id:"x"};
+  const check=(items,patch={},parties=[party])=>privateEntryOffers({
+    parties,finance:{privateBooks:[],products,privateItems:[...items,lid],...patch}},"s","sale");
+  const dup={...q,id:"q2",price:1400};
+  for(const items of [[dup,q],[q,dup],[q,{...dup,active:false}],[q,{...q,party_id:"other"}]]){
+    assert.equal(privateQuote(items,scope),null);
+    const selection=check(items);
+    assert.ok(selection.issue("x"));
+    assert.deepEqual([...selection.offers.values()],[lid]);
+    assert.deepEqual(privateBatchQuotes({privateItems:[...items,lid]},"s","sale"),[lid]);
+  }
+  const book={party_id:"s",side:"sale",enabled:true};
+  for(const privateBooks of [[book,book],[{...book,enabled:null}],null,[null]]){
+    const result=check([q],{privateBooks});
+    assert.ok(result.issue("x")&&!result.offers.size);
+  }
+  for(const selection of [check([q],{products:[...products,{id:"y",code:"PAN"}]}),
+      check([q],{},[party,party]),check([q],{},[party,{...party,id:"s2"}]),check([null]),
+      ...[{alias:""},{price:0},{quantity:1.5},{suspended:null},{active:null},{revision:-1}].map(change=>check([{...q,...change}]))])
+    assert.ok(selection.issue("x")&&!selection.offers.has("x"));
+  assert.equal(check([q,{...dup,party_id:"b",side:"purchase"}]).offers.get("x"),q);
+  const stopped=check([],{privateItems:[{...q,suspended:true}],
+    privateBooks:[{...book,enabled:false}]});
+  assert.ok(!stopped.issue("x")&&!stopped.offers.size);
+  console.log("PASS single, bulk and preview reject ambiguous private terms without dropping unrelated products");
 }
 
 import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,recentBookScope,recentPriceColumns} from "../static/erp/ledger.js";

@@ -139,16 +139,69 @@ function priceProductError(db,fresh,id){
   return "";
 }
 
-// The API returns one current record per party, side and SKU. A missing book
-// cannot be interpreted as permission to use the regular catalogue price.
+// A snapshot contains one current row per party/side/SKU. Isolate a bad
+// SKU without letting the picker fall back to the first or last quoted price.
+const privateEntryWarning="전용품목 조건을 확인할 수 없습니다. 장부를 다시 조회하세요.";
+function privateOffers(finance,party,side){
+  const offers=new Map(),blocked=new Set(),seen=new Set();
+  const result={offers,issue:sku=>blocked.has(sku)};
+  if(!party||!trades.includes(side))return result;
+  const {privateItems,privateBooks=[]}=finance;
+  const invalid={offers,issue:()=>true};
+  if(!Array.isArray(privateItems)||!Array.isArray(privateBooks)||privateBooks.some(b=>!b))return invalid;
+  const books=privateBooks.filter(b=>b.party_id===party&&b.side===side);
+  if(books.length>1||books.length&&typeof books[0].enabled!=="boolean")return invalid;
+  const ids=new Set(),reused=new Set();
+  for(const row of privateItems){
+    if(!row)return invalid;
+    if(ids.has(row.id))reused.add(row.id);
+    ids.add(row.id);
+  }
+  for(const row of privateItems){
+    if(row.party_id!==party||row.side!==side)continue;
+    const sku=row.sku_id;
+    if(seen.has(sku)||!row.id||reused.has(row.id)||typeof row.active!=="boolean"||
+        row.suspended!==undefined&&typeof row.suspended!=="boolean"||
+        row.active&&!row.suspended&&books[0]?.enabled===false){
+      blocked.add(sku);
+      offers.delete(sku);
+    }else if(row.active&&!row.suspended)offers.set(sku,row);
+    seen.add(sku);
+  }
+  return result;
+}
+
 function privateScopeIssue(finance,party,kind,sku){
-  if(!Array.isArray(finance.privateItems))return true;
-  const matches=finance.privateItems.filter(row=>row.party_id===party&&row.side===kind&&row.sku_id===sku);
-  if(matches.length>1)return true;
-  const row=matches[0];
-  if(row?.id&&!uniqueRecord(finance.privateItems,row.id))return true;
-  return row?.active&&!row.suspended&&finance.privateBooks?.some(book=>
-    book.party_id===party&&book.side===kind&&book.enabled===false);
+  return privateOffers(finance,party,kind).issue(sku);
+}
+
+// Use the same verified subset for the entry hint, picker and multi-line review.
+export function privateEntryOffers(db,party,kind){
+  if(!party||!trades.includes(kind))return {offers:new Map(),issue:()=>false};
+  const owner=uniqueRecord(db.parties,party);
+  if(!owner?.code||owner.trade_side!==kind||!Array.isArray(db.finance.privateBooks)||
+      db.parties.some(p=>p?.code===owner.code&&p.id!==party&&p.trade_side===kind))
+    return {offers:new Map(),issue:()=>true};
+  const {offers,issue}=privateOffers(db.finance,party,kind);
+  const codes=new Map(),ids=new Set(),ambiguous=new Set();
+  for(const p of db.finance.products){
+    if(!p?.id)continue;
+    if(ids.has(p.id))ambiguous.add(p.id);
+    if(!p.code||codes.has(p.code)){
+      ambiguous.add(p.id);
+      ambiguous.add(codes.get(p.code));
+    }
+    codes.set(p.code,p.id);
+    ids.add(p.id);
+  }
+  for(const [sku,q] of offers){
+    if(typeof q.alias!=="string"||!q.alias.trim()||!Number.isSafeInteger(q.revision)||q.revision<1||
+        !Number.isSafeInteger(q.quantity)||q.quantity<1||q.quantity>99999999||
+        !Number.isSafeInteger(q.price)||q.price<1||q.price>999999999999||q.suspended!==false)ambiguous.add(sku);
+  }
+  const invalid=sku=>issue(sku)||ambiguous.has(sku)||!ids.has(sku);
+  for(const sku of offers.keys())if(invalid(sku))offers.delete(sku);
+  return {offers,issue:invalid};
 }
 
 // Explicit catalogue prices and private quotes have different sources.
@@ -160,7 +213,7 @@ export function manualPriceError(db,fresh,scope,{reference,quote}){
   if(!fresh.finance||!sku_id||!tradePartyMatches(db,fresh,scope.party_id,scope.kind,true))
     return "거래처 코드·상호·거래 구분과 품목을 다시 확인하세요.";
   if([db,fresh].some(data=>privateScopeIssue(data.finance,scope.party_id,scope.kind,sku_id)))
-    return "전용품목 조건을 확인할 수 없습니다. 장부를 다시 조회하세요.";
+    return privateEntryWarning;
   const product=priceProductError(db,fresh,sku_id);
   if(product)return product;
   // The operator may choose the catalog alongside a private quote, but
@@ -4528,15 +4581,9 @@ export function tradePrivateAliases(db,kind,partyId){
   const aliases=new Map();
   if(!partyId||!trades.includes(kind)||!db.permissions.includes("erp_finance_view")||
       uniqueRecord(db.parties,partyId)?.trade_side!==kind||!Array.isArray(db.finance.privateItems)||
-      !Array.isArray(db.finance.privateBooks)||db.finance.privateBooks.some(b=>
-        b.party_id===partyId&&b.side===kind&&!b.enabled))return aliases;
-  const seen=new Set();
-  for(const row of db.finance.privateItems){
-    if(row.party_id!==partyId||row.side!==kind)continue;
-    if(seen.has(row.sku_id)){aliases.delete(row.sku_id);continue;}
-    seen.add(row.sku_id);
-    if(row.active&&!row.suspended&&row.alias?.trim())aliases.set(row.sku_id,row.alias.trim());
-  }
+      !Array.isArray(db.finance.privateBooks))return aliases;
+  for(const [sku,row] of privateOffers(db.finance,partyId,kind).offers)
+    if(typeof row.alias==="string"&&row.alias.trim())aliases.set(sku,row.alias.trim());
   return aliases;
 }
 
@@ -4671,8 +4718,15 @@ export function privateDraftNotice(row,items){
 
 function privateRecord(items,scope,activeOnly=false){
   if(!scope.sku_id||!scope.party_id||!trades.includes(scope.kind))return null;
-  return items?.find(i=>(!activeOnly||i.active&&!i.suspended)&&
-    i.side===scope.kind&&i.party_id===scope.party_id&&i.sku_id===scope.sku_id)||null;
+  if(!Array.isArray(items))return null;
+  let found=null;
+  for(const item of items){
+    if(item?.side!==scope.kind||item.party_id!==scope.party_id||item.sku_id!==scope.sku_id)continue;
+    if(found)return null;
+    found=item;
+  }
+  if(found?.id&&!uniqueRecord(items,found.id))return null;
+  return activeOnly&&(!found?.active||found.suspended)?null:found;
 }
 
 function privateUnavailable(items,scope){
@@ -4737,10 +4791,7 @@ export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
 }
 
 export function privateBatchQuotes(finance,party,side,existing=new Set()){
-  if(!party||!trades.includes(side)||finance.privateBooks?.some(b=>
-    b.party_id===party&&b.side===side&&!b.enabled))return [];
-  return (finance.privateItems||[]).filter(row=>row.party_id===party&&row.side===side&&
-    row.active&&!row.suspended&&!existing.has(row.sku_id));
+  return [...privateOffers(finance,party,side).offers.values()].filter(row=>!existing.has(row.sku_id));
 }
 
 // The latest registered detail can predate another line's trade date.
@@ -5134,7 +5185,7 @@ export function privateCopyError(db,fresh,{party,sourceParty,side,sources}){
       if(privateScopeIssue(finance,sourceParty,side,sku)||!current||
           ["id","revision","quantity","price","alias"].some(key=>item[key]!==current[key]))
         return "원본 전용품목이 변경되거나 중지되었습니다. 장부를 다시 조회하세요.";
-      if(privateRecord(finance.privateItems,{...scope,party_id:party}))
+      if(finance.privateItems.some(row=>row.party_id===party&&row.side===side&&row.sku_id===sku))
         return "받는 장부에 이미 등록된 품목입니다. 중지된 품목도 복사할 수 없습니다.";
     }
   }
@@ -5660,7 +5711,8 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     const choices=db.parties.filter(p=>(!p.trade_side||p.trade_side===f.side.value)&&(!active||active.has(p.id)));
     f.party.innerHTML='<option value="">거래처 선택</option>'+opts(choices.map(p=>[p.id,partyLabel(p)]),value);
   }
-  const items=()=>db.finance.privateItems.filter(i=>i.party_id===f.party.value&&i.side===f.side.value);
+  const items=()=>pick?[...privateEntryOffers(db,f.party.value,f.side.value).offers.values()]:
+    db.finance.privateItems.filter(i=>i.party_id===f.party.value&&i.side===f.side.value);
   const setting=()=>db.finance.privateBooks?.find(b=>b.party_id===f.party.value&&b.side===f.side.value);
   const bar=modal.querySelector(".privateState"),label=bar.querySelector("span");
   const toggle=bar.querySelector("[data-switch]"),back=bar.querySelector("[data-switch-back]");
@@ -10079,6 +10131,8 @@ function reviewLabel(review){
 
 function tradePartyMatches(db,fresh,partyId,kind,requireSide=false){
   const party=uniqueRecord(db.parties,partyId),now=uniqueRecord(fresh.parties,partyId);
+  if(requireSide&&party?.code&&[db,fresh].some(data=>data.parties?.some(p=>
+      p?.code===party.code&&p.trade_side===kind&&p.id!==partyId)))return false;
   return !!party&&!!now&&(party.trade_side===kind||(!requireSide&&!party.trade_side))&&
     now.code===party.code&&now.name===party.name&&now.trade_side===party.trade_side;
 }
@@ -13273,7 +13327,7 @@ export function copiedStatementItem(row,product,scope){
     taxBasis:{scope,qty,price,tax,method:"전표 복사",sourceDay:row.trade_date}};
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{linkData,linkedReturnNote,priceContext},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
   // The link lookup can refresh while a different line is being edited.
@@ -13301,7 +13355,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
   const quantityReminder=row=>quantityUnitReminder(row.qtyBasis,unitFor(row.sku),row.qty);
   const updateQuantity=bindQuantityReview(form,terms,unitFor,focusSlipField,copyExtras.length>0);
   const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,priceCutoff(f.date),priceContext);
-  const privateFor=line=>privateLineSource(line,db.finance.privateItems,f.kind.value,f.party.value);
+  const privateFor=line=>{
+    const {offers,issue}=entryOffers(f.party.value,f.kind.value);
+    return line.sku&&issue(line.sku)?privateEntryWarning:
+      privateLineSource(line,[offers.get(line.sku)],f.kind.value,f.party.value);
+  };
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
   const priceReminder=row=>"단가 재확인 · 이전 "+previousScopeLabel(db,row.priceBasis.scope,true);
   const taxReminder=row=>manualTaxReminder(row,db);
@@ -13714,10 +13772,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
       const traded=tradedProductScope(db.finance,kind,party);
       findLedgerRow(options,"","sku",db.actor,append,db,null,traded,{
         initialQuery,fromPrivate,stockSide:kind,historyPartyId:party,batchLimit:Math.min(room.limit,options.length),
-        batchReference:sku_id=>batchItemReference(db,{party_id:party,kind,sku_id}),
+        batchReference:sku_id=>issue(sku_id)?null:batchItemReference(db,{party_id:party,kind,sku_id}),
         verifyCatalog:(button,lines,status)=>verifyPrice(button,
           fresh=>batchCatalogError(db,fresh,party,kind,lines),status),
         privateNotice:(id,line)=>{
+          if(issue(id))return privateEntryWarning;
           const quote=privateBySku.get(id);
           if(!quote)return "";
           const gap=line&&privatePriceComparison(quote,line.price,line.qty);
@@ -13726,7 +13785,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
         adjustPrice:adjustedUnitPrice
       });
     }
-    const quotes=privateBatchQuotes(db.finance,party,kind,room.existing).filter(row=>products.has(row.sku_id));
+    const {offers,issue}=entryOffers(party,kind);
+    const quotes=[...offers.values()].filter(row=>!room.existing.has(row.sku_id)&&products.has(row.sku_id));
     if(!quotes.length)return all();
     privateItemBook(db,{scope:party,side:kind,showAll:all,verifyPrice},null,null,selected=>append(selected.map(row=>({
       sku:row.sku_id,qty:String(row.quantity),price:String(row.price),privateBasis:row.id
@@ -18939,7 +18999,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     function priceContext(row){
       return priceIssue(row)||(row&&latestReturns().priceRoom(row));
     }
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{linkData,linkedReturnNote,priceContext},focusSlipField,
+    // Reuse only the open form's snapshot. Applying prices still verifies a fresh response.
+    let privateSelection;
+    function entryOffers(party,kind){
+      if(!privateSelection||privateSelection.party!==party||privateSelection.kind!==kind)
+        privateSelection={party,kind,...privateEntryOffers(db,party,kind)};
+      return privateSelection;
+    }
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{linkData,linkedReturnNote,priceContext,entryOffers},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
     if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems);
     const updateCopyQuantity=copyReview?bindQuantityReview(form,terms,
@@ -19769,13 +19836,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           form.oninput();
           f.tax.focus();
         };
+        const choices=!source&&!shipment&&entryOffers(scope.party_id,scope.kind);
+        const blocked=choices&&scope.sku_id&&choices.issue(scope.sku_id);
+        if(blocked){
+          const warning=document.createElement("div");
+          warning.className="baljuWarning";
+          warning.dataset.privateIssue="";
+          warning.textContent=privateEntryWarning;
+          info.append(warning);
+        }
         const picker=$("pickPrivate");
         if(picker){
-          picker.hidden=!scope.party_id||form.elements.sku.disabled||
-            !db.finance.privateItems?.some(i=>i.active&&!i.suspended&&i.side===scope.kind&&i.party_id===scope.party_id);
+          picker.hidden=!choices||!choices.offers.size||form.elements.sku.disabled;
           picker.onclick=()=>privateItemBook(stockData||db,{scope:scope.party_id,side:scope.kind,sku:scope.sku_id,showAll:findCatalog,verifyPrice},api,refresh,applyQuote);
         }
-        const quote=!source&&!shipment&&privateQuote(db.finance.privateItems,scope);
+        const quote=choices&&choices.offers.get(scope.sku_id);
         if(!quote||quote.id!==payload.privateBasis||quote.quantity!==Number(number("qty"))||
             quote.price!==Number(number("price")))delete payload.privateBasis;
         if(quote){
@@ -19797,7 +19872,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             info.append(gap);
           }
         }
-        const reference=!source&&!shipment&&!form.elements.sku.disabled&&manualItemReference(db,scope);
+        const reference=!blocked&&!source&&!shipment&&!form.elements.sku.disabled&&manualItemReference(db,scope);
         if(reference?.warning&&!quote){
           const note=document.createElement("div");
           note.dataset.catalogWarning="";
