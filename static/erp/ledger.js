@@ -10575,20 +10575,24 @@ export function warehouseKitCapacity(stocks,parent,parts){
   return {capacity:review.capacity,limiting};
 }
 
+// A stock refresh can replace both availability and the recipe without
+// changing the parent ids or typed quantity. Cache only within one snapshot.
+const kitPreviewCache=new WeakMap();
 function showKitRequirements(panel,data,kits,qty,kind){
   if(!panel)return;
   panel.hidden=!kits.length;
   if(panel.hidden){
     panel.open=false;
     panel.lastElementChild.textContent="";
-    delete panel.dataset.basis;
+    kitPreviewCache.delete(panel);
     return;
   }
   const basis=JSON.stringify([kits.map(s=>s.id),qty,kind]);
-  if(panel.dataset.basis===basis)return;
-  panel.dataset.basis=basis;
+  const cached=kitPreviewCache.get(panel);
+  if(cached?.basis===basis&&cached.stock===data.stock&&cached.recipes===data.componentRecipes)return;
   const stocks=new Map(data.stock.map(s=>[s.id,s]));
   panel.lastElementChild.textContent=manualKitRequirements(stocks,data.componentRecipes,kits,qty,kind).join("\n");
+  kitPreviewCache.set(panel,{basis,stock:data.stock,recipes:data.componentRecipes});
 }
 
 function validManualParts(stocks,recipes,kit,parts){
@@ -10700,9 +10704,28 @@ export function draftStockError(previous,fresh,party,kind,rows){
     const prefix=(index+1)+"번째 품목 · ";
     if(productChanged(previous,fresh,row.sku))return prefix+"품목 정보가 변경되었습니다. 장부를 다시 조회하세요.";
     const code=previous.finance.products.find(p=>p.id===row.sku).code;
-    if(fresh.stock.some(stock=>stock.code===code&&(!manualStockPreview(stock,kind,"1")||
-        fresh.componentRecipes[stock.id]&&!Array.isArray(fresh.componentRecipes[stock.id].parts))))
-      return prefix+code+" 창고 재고와 구성품을 확인하세요.";
+    const invalid=prefix+code+" 창고 재고와 구성품을 확인하세요.";
+    // Clearing a kit leaves an explicit empty list. Don't treat a partial
+    // refresh as permission to pick the parent as ordinary stock.
+    for(const prior of previous.stock){
+      if(prior.code!==code||!previous.componentRecipes?.[prior.id]?.parts?.length)continue;
+      const parent=stocks.get(prior.id);
+      if(parent?.code!==code||parent.warehouse!==prior.warehouse||parent.unit!==prior.unit||
+          !fresh.componentRecipes[prior.id])return invalid;
+    }
+    for(const stock of fresh.stock){
+      if(stock.code!==code)continue;
+      if(!manualStockPreview(stock,kind,"1"))return invalid;
+      const recipe=fresh.componentRecipes[stock.id];
+      if(recipe===undefined)continue;
+      if(!Array.isArray(recipe?.parts))return invalid;
+      if(!recipe.parts.length)continue;
+      if(!validManualParts(stocks,fresh.componentRecipes,stock,recipe.parts))return invalid;
+      for(const {stock:id} of recipe.parts){
+        const part=stocks.get(id);
+        if(!part.code||!part.unit||!manualStockPreview(part,kind,"1"))return invalid;
+      }
+    }
     if(!row.manualStock)continue;
     const before=previous.stock.find(s=>s.id===row.manualStock),now=stocks.get(row.manualStock);
     if(!before||!now||now.code!==code||before.code!==code||before.warehouse!==now.warehouse||

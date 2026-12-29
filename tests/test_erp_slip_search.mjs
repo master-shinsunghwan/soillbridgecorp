@@ -6433,6 +6433,15 @@ import {gradeReference,manualItemReference,manualPriceError,batchItemReference,b
   const kit={componentRecipes:{b:{parts:[{stock:"a",qty:2}]}}};
   assert.match(check(kit),/세트 본품/);
   assert.equal(check(kit,[rows[0],{sku:"l"}]),"");
+  const refreshKit=patch=>draftStockError({...db,...kit},{...db,...kit,...patch},"S","sale",[{sku:"l"}]);
+  assert.equal(refreshKit({stock:[{...a,held:4,available:8},b]}),"");
+  assert.equal(refreshKit({componentRecipes:{b:{parts:[]}}}),"");
+  assert.equal(refreshKit({componentRecipes:{b:{parts:[{stock:"a",qty:4}]}}}),"");
+  for(const patch of [{stock:[a]},{stock:[b]},{stock:[{...a,available:null},b]},{stock:[{...a,warehouse:"외부"},b]},
+      {stock:[{...a,unit:""},b]},{componentRecipes:{}},{componentRecipes:{b:{}}},
+      {componentRecipes:{b:{parts:[{stock:"a",qty:0}]}}},{componentRecipes:{b:{parts:[null]}}},
+      {componentRecipes:{b:{parts:[{stock:"a",qty:1},{stock:"a",qty:2}]}}}])
+    assert.match(refreshKit(patch),/1번째 품목 · LID 창고 재고와 구성품/);
   assert.match(check({finance:{products:[item]}}),/품목 정보/);
   assert.match(check({holds:null}),/홀딩/);
   assert.match(check({actor:7}),/사용자/);
