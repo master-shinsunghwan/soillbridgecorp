@@ -407,7 +407,7 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandid
   assert.equal(check([{...closed,party:"T"}]),"");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
 }
-import {saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
 {
   const sale={id:"s",kind:"sale",state:"posted",party_id:"A",sku_id:"SKU",quantity:10,gross:11000,balju_order:"O",balju_line:"L"};
   const ret={id:"r",target_id:"s",kind:"sale_return",state:"posted",party_id:"A",sku_id:"SKU",quantity:2,gross:2200};
@@ -415,6 +415,25 @@ import {saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRo
   const entries=[sale,ret,pending,...[{movement_id:"move"},{reversal_id:"void"},{state:"discarded"},
     {party_id:"B"},{sku_id:"P"},{target_id:"other"},{kind:"purchase_return"}].map((edit,i)=>({...ret,id:"e"+i,...edit}))];
   const lookup=linkedLedgerReturns(entries);
+  const review=rows=>draftReturnReview({entries:rows,products:[{id:sale.sku_id,unit:"개"}]});
+  const current=review(entries);
+  assert.match(current.linked(sale),/반입 확정 2 − 초안 1 = 장부상 반입 가능 7개 · 재고 수불과 별도/);
+  assert.equal(current.linked({...sale,id:"other"}),"");
+  assert.equal(current.linked({...sale,balju_line:"other"}),"");
+  assert.equal(current.linked({...sale,movement_id:"ship"}),"");
+  assert.equal(current.price({...sale,quantity:9}),"");
+  const partial=review([sale,ret,pending]);
+  assert.equal(partial.price(sale),"반입 확정 2 · 반입 초안 1");
+  const canceled=review([sale,{...ret,reversal_id:"x"},pending]);
+  assert.equal(canceled.price(sale),"반입 초안 1");
+  assert.match(canceled.linked(sale),/장부상 반입 가능 9개/);
+  assert.equal(review([sale]).linked(sale),"");
+  assert.equal(review([sale,ret,{...ret,quantity:1}]).linked(sale),"반품 수량 확인 필요");
+  assert.match(review([sale,{...ret,quantity:11}]).linked(sale),/확인 필요 · 재고/);
+  const next={...sale,id:"two",reference:"동일품목"};
+  const first=manualLinkSummary([sale,next],null,partial.linked);
+  assert.match(first.label,/반입 가능 7개.*외 1건/);
+  assert.doesNotMatch(manualLinkSummary([next,sale],null,partial.linked).label,/반입 가능/);
   const linked=lookup(sale);
   assert.deepEqual(linked,[ret,pending]);
   for(const edit of [{movement_id:"move"},{reversal_id:"x"},{state:"draft"},{balju_line:null}])
@@ -433,6 +452,7 @@ import {saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRo
   assert.equal(saleLookupTotals([component,component]),"연결 전표 3건 · 확정 매출 11,000원 · 반입 2,200원 · 순매출 8,800원 · 초안 매출 0원 · 반입 1,100원");
   const buy={...sale,kind:"purchase"};
   const returns=linkedLedgerReturns([buy,...linked.map(r=>({...r,kind:"purchase_return"}))])(buy);
+  assert.match(review([buy,...returns]).linked(buy),/반출 확정 2 − 초안 1 = 장부상 반출 가능 7개/);
   assert.equal(purchaseNet([{entry:buy,state:"확정",returns},{entry:buy,state:"취소",returns:[]}]),
     "확정 반출 2,200원 · 순매입 8,800원 · 반출 초안 1,100원");
   console.log("PASS linked ledger returns use only their original line, exclude movement allocations and count a kit once");
@@ -2748,6 +2768,10 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   const refresh=(closedPeriods,rows=[{sku:"S"}])=>tradeRefreshError(sales,
     {...sales,finance:{products:[sku],entries:[],closedPeriods}},"P","sale",rows);
   assert.equal(refresh([period]),"");
+  for(const entries of [undefined,[{}],[{id:"one"},{id:"one"}]]){
+    const changed={...snapshot,finance:{...snapshot.finance,closedPeriods:[period],entries}};
+    assert.match(tradeRefreshError(sales,changed,"P","sale",[{sku:"S"}]),/전표 식별자/);
+  }
   assert.equal(refresh([],[{sku:""}]),"");
   for(const periods of [undefined,null,[{...period,side:"income"}],[{...period,start:"2026-02-01"}]])
     assert.match(refresh(periods),/정산 마감/);
