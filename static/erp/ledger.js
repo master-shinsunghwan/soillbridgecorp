@@ -6,7 +6,7 @@ import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalA
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderReturnLimit,saleOrderRows} from "./stock.js";
-import {tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
+import {journalEntryIndex,showJournalRetry,tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
 import {statement,statementRegister,journalStatementRows,journalStatements,journalArchive,showTradePeriod} from "./reports.js";
 import {profitReport} from "./profit.js";
@@ -13565,11 +13565,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const order=freight.get(row.id)?.freightOrder;
     return order?"발주모아 "+order+" · 주문 택배비"+(row.combined_approved?" · 합포":""):orderReference(row);
   };
-  function prepareLedger(data,key,state){
+  function prepareLedger(data,key,state,index){
     db=data;mode=key;view=state;
     sourceStock=voucherStockLabels(db);
     movementById=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
-    entries=new Map(db.finance.entries.map(e=>[e.id,e]));
+    entries=index||new Map(db.finance.entries.map(e=>[e.id,e]));
     freight=dispatchFreightIndex(db.finance.entries);
     returnReference=returnReferenceLookup(entries,db.finance.activity);
     creditBalances=returnCreditBalances(entries);
@@ -13618,7 +13618,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
 
   function start(data,key,state){
-    prepareLedger(data,key,state);
+    const index=journalEntryIndex(data.finance);
+    if(!index){
+      selected=null;
+      return showJournalRetry(area,"finRetry",refresh);
+    }
+    prepareLedger(data,key,state,index);
     all=db.finance.activity.map(a=>({...entries.get(a.id),...a}));
     const options=isCash()?books.map(b=>[b.id,bookLabel(b)]):db.parties.map(p=>[p.id,partyLabel(p)]);
     view.scope ??= "";
@@ -13847,6 +13852,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       Object.values(view.filters||{}).some(Boolean)?ledgerSnapshot(selected):null;
   }
   function focusEntry(id,factor=1,{fromSearch=false}={}){
+    if($("finRetry"))return;
     const r=entries.get(id);
     if(!r)return;
     const previous=fromSearch?filteredLedgerSnapshot():null;
@@ -16014,6 +16020,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
 
   function open(op,shipment,source,favorite=null,recoveryId=null) {
+    if(!area.hidden&&$("finRetry"))return;
     // Linked imports and movements supply their own source date.
     if(!shipment&&!source&&!checkPeriod(op,true))return;
     if(op==="copySlip")return openCurrentCopy();
@@ -19343,5 +19350,5 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     next.scrollIntoView({block:"nearest",inline:"nearest"});
     alignLedgerSelection(list);
   };
-  return {start, open, openJournal, openJournalMovement, focusEntry, openMovement:fromMoves=>openForm("add",{fromMoves})};
+  return {start, open, openJournal, openJournalMovement, focusEntry, openMovement:fromMoves=>{if(!$("finRetry"))openForm("add",{fromMoves});}};
 }

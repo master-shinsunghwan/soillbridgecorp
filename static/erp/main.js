@@ -1,7 +1,7 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
 import {ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
-import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
+import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
@@ -52,6 +52,7 @@ let aliasIndex;
 let profiles=new Map();
 let categories=new Map();
 const profileOf=r=>profiles.get(r.code)||{};
+const partyOrder=order=>!balances&&["ar","ap"].includes(order)?"name":order||"name";
 const partyAmounts=r=>[balances.get(r.id)?.ar??0n,balances.get(r.id)?.ap??0n];
 const tabs = new Map();
 const view = () => tabs.get(active);
@@ -325,7 +326,7 @@ function grid(measure) {
   }
   switch(active) {
     case "parties": return [["거래처코드","거래처명","거래 구분",...(db.finance?[">외상미수금",">외상미지급금"]:[]),">홀딩 건수",">미출고 주문행"],rows.map(r=>[
-      r.code,r.name,tradeLabel(r),...(db.finance?partyAmounts(r).map(fmt):[]),db.holds.filter(h=>h.party_id===r.id&&h.status==="approved").length,
+      r.code,r.name,tradeLabel(r),...(db.finance?(balances?partyAmounts(r).map(fmt):["확인 필요","확인 필요"]):[]),db.holds.filter(h=>h.party_id===r.id&&h.status==="approved").length,
       db.orders.filter(o=>o.party_id===r.id&&o.remaining).length])];
     case "holds": return [["거래처","품목명","창고",">요청",">확정 잔량",">자동 해제","만료 (한국)","상태"],rows.map(r=>[
       r.party,nameOf(r),item(r).warehouse,r.quantity,r.status==="approved"?r.remaining:0,r.autoReleased?r.remaining:0,stamp(r.expires_at),holdLabel(r,states)])];
@@ -399,7 +400,8 @@ function card(r,i,fields,measure) {
     }
   } else if (active==="parties") {
     sub=tradeLabel(r)+" · "+r.code;
-    if(db.finance){
+    if(!balances)value="잔액 확인 필요";
+    else if(db.finance){
       const [ar,ap]=partyAmounts(r).map(fmt);
       const purchase=r.trade_side==="purchase";
       value=(purchase?"미지급 "+ap:"미수 "+ar)+"원";
@@ -467,7 +469,8 @@ function detail(r) {
     if(active==="stock"&&holds.length)actions+=button("업체별 홀딩",'data-jump="holds"');
   } else if(active==="parties"){
     desc=info(tradeLabel(r)+"　"+r.code+"　"+r.name);
-    if(db.finance){
+    if(!balances)desc+=info("전표와 확정·취소 내역이 일치하지 않습니다. 잔액을 다시 조회하세요.");
+    else if(db.finance){
       const [ar,ap]=partyAmounts(r).map(fmt);
       desc+=info("확정 원장 기준　외상미수금 "+ar+"원　·　외상미지급금 "+ap+"원");
     }
@@ -475,7 +478,7 @@ function detail(r) {
     desc+=related.length?table(["품목","창고",">요청","상태"],related.map(h=>[nameOf(h),item(h).warehouse,h.quantity,states[h.status]])):info("홀딩 내역 없음");
     actions=(db.finance?button("거래처 정보",`data-party-info="${r.id}"`)+button("거래처 원장",`data-route="ledger" data-task="scope" data-value="${r.id}"`):"")+
       (db.finance&&r.trade_side?button("전용품목장",`data-party-book="private" data-id="${r.id}"`):"")+
-      (db.finance?button("거래내역 인쇄",`data-party-book="print" data-id="${r.id}"`):"")+
+      (db.finance&&balances?button("거래내역 인쇄",`data-party-book="print" data-id="${r.id}"`):"")+
       (r.trade_side==="purchase"?"":button("홀딩 조회",'data-jump="holds"')+button("주문 조회",'data-jump="orders"'));
   } else if(active==="holds"){
     desc=info(`${r.party}　·　${holdLabel(r,states)}　·　요청량 ${r.quantity}${s.unit}　·　${kst(r.expires_at).replace("T"," ")} 만료　·　${r.reason}`);
@@ -699,7 +702,7 @@ function draw(){
     });
   }
   if(active==="parties"){
-    const sort=v.partySort||"name";
+    const sort=partyOrder(v.partySort);
     const cmp=(a,b)=>a.localeCompare(b,"ko",{numeric:true});
     records.sort((a,b)=>{
       if(sort==="ar"||sort==="ap"){
@@ -731,9 +734,13 @@ function draw(){
         <option value="">전체 거래처</option><option value="purchase">매입처</option><option value="sale">매출처</option>
         <option value="legacy">기존·미분류</option></select>
       <select id="partySort" aria-label="거래처 정렬"><option value="name">장부명순</option><option value="code">번호순</option>
-        ${db.finance?'<option value="ar">외상미수금 큰 순</option><option value="ap">외상미지급금 큰 순</option>':""}</select>`);
+        ${db.finance&&balances?'<option value="ar">외상미수금 큰 순</option><option value="ap">외상미지급금 큰 순</option>':""}</select>`);
+    if(!balances){
+      $("commands").insertAdjacentHTML("beforeend",'<button type="button" id="partyRetry">잔액 다시 조회</button>');
+      $("partyRetry").onclick=()=>refresh();
+    }
     for(const key of ["partySide","partySort"]){
-      $(key).value=v[key]||(key==="partySide"?"":"name");
+      $(key).value=key==="partySort"?partyOrder(v[key]):v[key]||"";
       $(key).onchange=e=>{v[key]=e.target.value;v.scroll=0;v.id=null;draw();};
     }
   }
@@ -2188,7 +2195,7 @@ async function refresh(message=""){
     }
     const initial=!db;
     db=result;
-    balances=partyBalances(db.finance);
+    balances=checkedPartyBalances(db.finance);
     aliasIndex=productAliasIndex(db);
     profiles=new Map((db.itemProfiles||[]).map(p=>[p.code,p]));
     categories=new Map((db.itemCategories?.rows||[]).map(r=>[r.code,r]));
@@ -2685,7 +2692,7 @@ document.addEventListener("keydown",e=>{
       const button=$("finance").querySelector('[data-fin="'+action+'"]');
       if(button){e.preventDefault();button.click();}
     }
-    if(e.key==="F12"){e.preventDefault();$("finSearch").focus();}
+    if(e.key==="F12"){e.preventDefault();($("finSearch")||$("finRetry"))?.focus();}
     return;
   }
   if(e.key==="Enter"&&e.target.matches("tr[data-row]"))e.target.click();

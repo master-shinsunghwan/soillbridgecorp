@@ -32,17 +32,27 @@ class SlipKeyboardTests(unittest.TestCase):
             page.evaluate("""async () => {
               const {slipSearch} = await import("/desktop.js");
               const product = {id:"p", code:"PAN", name:"팬", unit:"개"};
-              const activity = Array.from({length:12}, (_,i) => ({
+              const entries = Array.from({length:12}, (_,i) => ({
                 id:i+1, kind:"sale", sku_id:"p", reference:"ORDER-"+i, party:"예시",
-                effective_on:"2026-12-"+(22-i), factor:1, quantity:1, price:1000, gross:1000, tax:0
+                state:"posted", quantity:1, price:1000, gross:1000, tax:0
               }));
-              const db = {finance:{entries:[], products:[product], activity}};
+              const activity = entries.map(({id}, i) => ({id, effective_on:"2026-12-"+(22-i), factor:1}));
+              const db = {finance:{entries:entries.slice(1), products:[product], activity}};
+              window.restoreEntries = () => {db.finance.entries = entries;};
               window.picked = [];
               const view = {};
               window.search = (picker, code="") => slipSearch(db, r => picked.push(r.id), code, null, null, view,
                 picker ? product : null);
               search(false);
             }""")
+            warning = page.get_by_role("dialog", name="거래내역 확인 필요")
+            expect(warning.get_by_role("alert")).to_contain_text("확정·취소 내역")
+            expect(warning.get_by_role("button")).to_be_focused()
+            expect(page.locator("#slipSearch")).to_have_count(0)
+            page.keyboard.press("Escape")
+            expect(warning).to_have_count(0)
+            self.assertEqual(page.evaluate("picked"), [])
+            page.evaluate("restoreEntries(); search(false)")
             rows = page.locator("#slipSearch [data-hit]")
             count = page.locator("#slipSearch [name=count]")
             query = page.locator("#slipSearch [name=ref]")

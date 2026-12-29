@@ -252,14 +252,14 @@ export function cashOpeningHint(tradeDate,openingDate){
 }
 
 // Activity is newest first. Keep the latest posted balance per code, even on reversal rows.
-export function lookupBalances(finance,type,parties=[]){
+export function lookupBalances(finance,type,parties=[],index){
   const balances=new Map();
   if(!finance)return balances;
   if(type!=="party")for(const book of finance.books){
     if(book.balance!=null)balances.set("cash:"+book.id,"장부 잔액 "+fmt(book.balance)+"원");
   }
-  if(type==="cash")return balances;
-  const entries=new Map(finance.entries.map(e=>[e.id,e]));
+  if(type==="cash"||index===null)return balances;
+  const entries=index||new Map(finance.entries.map(e=>[e.id,e]));
   for(const row of finance.activity){
     const entry=entries.get(row.id);
     if(!entry)return balances;
@@ -710,12 +710,19 @@ export function setPeriod(state,period){
   const today=dateKst();
   Object.assign(state,{period,from:period==="2"?"":today,to:period==="2"?"":today,scroll:0,query:"",filters:{}});
 }
-export function partyBalances(finance){
+// null means the party list must withhold balances, including apparent zeroes.
+export function checkedPartyBalances(finance){
+  if(!finance)return new Map();
+  const index=journalEntryIndex(finance);
+  return index?partyBalances(finance,index):null;
+}
+
+export function partyBalances(finance,index){
   const balances=new Map();
   if(!finance)return balances;
-  const parties=new Map(finance.entries.map(e=>[e.id,e.party_id]));
+  const entries=index||new Map(finance.entries.map(e=>[e.id,e]));
   for(const a of finance.activity){
-    const id=parties.get(a.id);
+    const id=entries.get(a.id)?.party_id;
     if(!id)continue;
     const sum=balances.get(id)||{ar:0n,ap:0n};
     // Activity already includes the sign of returns, receipts and reversals.
@@ -1052,9 +1059,8 @@ function orderDetail(info){
 }
 
 // The search index only contains posted activities exposed to this finance user.
-export function slipIndex(finance){
+export function slipIndex(finance,entries=new Map(finance.entries.map(r=>[r.id,r]))){
   const freight=dispatchFreightIndex(finance.entries);
-  const entries=new Map(finance.entries.map(r=>[r.id,r]));
   const sku=new Map(finance.products.map(p=>[p.id,p]));
   return finance.activity.map(a=>{
     const r={...(freight.get(a.id)||entries.get(a.id)),...a};
@@ -1707,9 +1713,23 @@ export function itemReportGroups(index,{from,to,party,sku,mode,average}){
   return {lines,...totals};
 }
 
+function checkedSlipIndex(finance){
+  const entries=journalEntryIndex(finance);
+  if(entries)return slipIndex(finance,entries);
+  // A lookup can also open over an unsaved entry. Keep the editor and its focus.
+  const warning=document.createElement("dialog");
+  warning.setAttribute("aria-label","거래내역 확인 필요");
+  warning.innerHTML='<p role="alert">'+journalMismatch+'</p><p>입력 중인 내용을 확인한 뒤 장부를 다시 조회하세요.</p><form method="dialog"><button autofocus>닫기</button></form>';
+  warning.onclose=()=>warning.remove();
+  document.body.append(warning);
+  warning.showModal();
+  return null;
+}
+
 export function itemReport(db,initial={}){
   if(!db.finance||document.querySelector("dialog[open]"))return;
-  const today=dateKst(),index=slipIndex(db.finance);
+  const today=dateKst(),index=checkedSlipIndex(db.finance);
+  if(!index)return;
   const modal=document.createElement("dialog");
   modal.id="tradePreview";
   modal.className="ioReport itemReport";
@@ -2019,7 +2039,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   let stockDetails;
   const specs=tabbed||itemHistory?currentProductSpecs(db):null;
   let mode=tabbed?"trade":"all";
-  const all=slipIndex(db.finance),modal=document.createElement("dialog");
+  const all=checkedSlipIndex(db.finance);
+  if(!all)return;
+  const modal=document.createElement("dialog");
   const index=pickerItem?all.filter(r=>r.sku_id===pickerItem.id&&isItemSlip(r)):
     code&&!moves?all.filter(isItemSlip):all;
   const party=pickerItem&&(view.fromVoucher||view.fromItemPicker)&&["sale","purchase"].includes(view.side)&&view.voucherParty;
@@ -4180,7 +4202,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
   if(fromPrivate&&initialQuery)mode.value="contains";
   input.after(mode);
   const history=item&&db?.finance;
-  const balances=item?null:lookupBalances(db?.finance,type,db?.parties);
+  const balances=item?null:lookupBalances(db?.finance,type,db?.parties,
+    !cash&&db?.finance?journalEntryIndex(db.finance):undefined);
   const bookOrder=!item&&db?.finance?document.createElement("select"):null;
   const bookClasses=new Map(),classLabels={cash:"현금",deposit:"예금",unclassified:"미분류"};
   const bookNumbers=new Map();
@@ -5705,6 +5728,15 @@ export function journalPlanLabel(entry,factor,plan,write,free){
     return entry.kind==="sale"?"수금 약속":"지급 예정";
   return plan?"일정 이력":"";
 }
+const journalMismatch="전표와 확정·취소 내역이 일치하지 않아 거래내역을 표시할 수 없습니다.";
+
+export function showJournalRetry(area,id,refresh){
+  area.innerHTML='<div class="journalBar"><span role="alert">'+journalMismatch+'</span><button type="button">다시 조회</button></div>';
+  const retry=area.querySelector("button");
+  retry.id=id;
+  retry.onclick=()=>refresh();
+}
+
 // Each posted entry contributes one activity and, if reversed, one cancellation.
 // Never print or sum a partial journal when the two lists disagree.
 export function journalEntryIndex({entries,activity}){
@@ -5730,9 +5762,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   const entries=journalEntryIndex(db.finance);
   if(!entries){
     area.onkeydown=null;
-    area.innerHTML='<div class="journalBar"><span role="alert">전표와 확정·취소 내역이 일치하지 않아 거래내역을 표시할 수 없습니다.</span><button type="button" id="dayReload">다시 조회</button></div>';
-    $("dayReload").onclick=()=>refresh();
-    return;
+    return showJournalRetry(area,"dayReload",refresh);
   }
   const plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
   const available=new Map(openTrades(db.finance.entries,db.asOf.slice(0,10)).map(e=>[e.id,e.free]));

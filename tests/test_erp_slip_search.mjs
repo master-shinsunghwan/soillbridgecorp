@@ -1,7 +1,7 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
 import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
-import {historyStockDetails,journalEntryIndex} from "../static/erp/desktop.js";
+import {historyStockDetails,journalEntryIndex,checkedPartyBalances} from "../static/erp/desktop.js";
 import {dueDraftKey,dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
@@ -8517,6 +8517,25 @@ const finance={
     {id:"s",factor:1,effective_on:"2026-12-21"}]
 };
 const data=slipIndex(finance);
+{
+  const entries=finance.entries.map(r=>r.state?r:{...r,state:"posted",reversal_id:r.id==="r"?"void":null});
+  const complete={...finance,entries};
+  const party={...complete,entries:entries.map(r=>({...r,party_id:"party"})),
+    activity:complete.activity.map(a=>({...a,ar:(a.id==="s"?11000:-2200)*a.factor,ap:0}))};
+  assert.deepEqual(checkedPartyBalances(party).get("party"),{ar:11000n,ap:0n});
+  assert.equal(checkedPartyBalances({...party,activity:party.activity.slice(1)}),null);
+  assert.equal(checkedPartyBalances({...party,activity:[...party.activity,party.activity[0]]}),null);
+  assert.equal(checkedPartyBalances({...party,entries:party.entries.slice(1)}),null);
+  assert.equal(checkedPartyBalances(null).size,0);
+  const valid=journalEntryIndex(complete);
+  assert.ok(valid);
+  assert.deepEqual(slipIndex(complete,valid),slipIndex(complete));
+  assert.equal(journalEntryIndex({...complete,activity:finance.activity.slice(1)}),null);
+  assert.equal(journalEntryIndex({...complete,activity:[...finance.activity,finance.activity[0]]}),null);
+  assert.equal(journalEntryIndex({...complete,entries:entries.slice(1)}),null);
+  assert.deepEqual(slipIndex({...finance,entries:[],activity:[]},new Map()),[]);
+  console.log("PASS indexed slip search accepts a reversed return and detects incomplete ledger inputs");
+}
 import {dispatchFreightIndex,slipOrigin} from "../static/erp/desktop.js";
 {
   const item={...sale,party_id:"A",state:"posted",booking_batch:"B",balju_order:"SO-2",balju_line:"U2",
