@@ -5220,11 +5220,26 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteIssue,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
   const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+  const preview=(value,original=null)=>quickFavoriteIssue(storage,3,true,value,original);
+  const source={slot:"7",id:"original"};
+  const initial=new Map(data);
+  assert.equal(preview("02"),null);
+  assert.equal(preview("02",source),null);
+  assert.match(preview("01").error,/이미 등록/);
+  assert.equal(preview("01",source).restore,"07");
+  assert.match(preview("07",source).error,/현재 번호/);
+  assert.match(preview("01",{...source,id:"replaced"}).error,/다시 선택/);
+  assert.deepEqual(data,initial);
+  data.set(key("2"),"");
+  assert.match(preview("02").error,/이미 등록/);
+  data.delete(key("2"));
+  assert.equal(preview("02"),null);
+  console.log("PASS shortcut previews validate both ends without writes and ignore other accounts and books");
   const move=(value,id="original")=>moveFavoriteSlot(storage,3,true,{slot:"7",id},value);
   const before=new Map(data);
   for(const n of ["0","07","01","1","000","0.1","1000"," 4","no"])assert.ok(move(n).error);

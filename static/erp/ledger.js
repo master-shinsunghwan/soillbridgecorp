@@ -2838,11 +2838,30 @@ export function quickFavoriteNumbers(storage,actor,cash){
   return {slots,next:max<999?String(max+1).padStart(2,"0"):""};
 }
 
+// Recheck the original shortcut before the destination, even when both
+// changed in another window. A preview never reserves or rewrites a slot.
+export function quickFavoriteIssue(storage,actor,cash,value,original=null){
+  const slot=quickFavoriteSlot(value),key=favoriteKey(actor,cash,slot);
+  if(original){
+    const from=favoriteKey(actor,cash,original.slot);
+    if(!from||!original.id||storage.getItem(from)!==original.id)
+      return {error:"목록이 변경되었습니다. 다시 선택하세요."};
+    if(from===key)return {error:"현재 번호와 같습니다. 다른 번호를 입력하세요."};
+  }
+  if(!key)return {error:"1~999 사이의 번호를 입력하세요."};
+  if(storage.getItem(key)===null)return null;
+  return original?{
+    error:slot.padStart(2,"0")+"번은 이미 등록된 번호입니다. 기존 번호를 유지합니다.",
+    restore:original.slot.padStart(2,"0")
+  }:{error:"이미 등록된 번호입니다. 다른 번호를 입력하세요."};
+}
+
 export function registerQuickFavorite(storage,actor,cash,row,value){
   const slot=quickFavoriteSlot(value),key=favoriteKey(actor,cash,slot);
   if(!key)return {error:"1~999 사이의 번호를 입력하세요."};
   if(!row?.id||!copyableSlip(row,cash))return {error:"원전표를 다시 확인하세요."};
-  if(storage.getItem(key)!==null)return {error:"이미 등록된 번호입니다. 다른 번호를 입력하세요."};
+  const issue=quickFavoriteIssue(storage,actor,cash,value);
+  if(issue)return issue;
   storage.setItem(key,row.id);
   if(storage.getItem(key)!==row.id)return {error:"목록이 변경되었습니다. 다시 확인하세요."};
   return {slot};
@@ -2932,13 +2951,8 @@ export function moveFavoriteSlot(storage,actor,cash,{slot,id},value){
   const next=quickFavoriteSlot(value);
   const from=favoriteKey(actor,cash,slot),to=favoriteKey(actor,cash,next);
   const stale={error:"목록이 변경되었습니다. 다시 선택하세요."};
-  if(!from||!id||storage.getItem(from)!==id)return stale;
-  if(!to)return {error:"1~999 사이의 번호를 입력하세요."};
-  if(from===to)return {error:"현재 번호와 같습니다. 다른 번호를 입력하세요."};
-  if(storage.getItem(to)!==null)return {
-    error:next.padStart(2,"0")+"번은 이미 등록된 번호입니다. 기존 번호를 유지합니다.",
-    restore:slot.padStart(2,"0")
-  };
+  const issue=quickFavoriteIssue(storage,actor,cash,value,{slot,id});
+  if(issue)return issue;
   // Leave the old shortcut intact if writing fails or another tab changed it.
   storage.setItem(to,id);
   if(storage.getItem(to)!==id)return stale;
@@ -2950,7 +2964,7 @@ export function moveFavoriteSlot(storage,actor,cash,{slot,id},value){
   return {next};
 }
 
-function changeFavoriteNumber(row,change,registration){
+function changeFavoriteNumber(row,change,actor,cash,registration){
   const modal=document.createElement("dialog");
   modal.id="quickFavoriteChange";
   modal.className="ledgerPicker";
@@ -2983,7 +2997,14 @@ function changeFavoriteNumber(row,change,registration){
   document.body.append(modal);
   modal.showModal();
   const hint=status.textContent;
-  input.oninput=()=>{status.textContent=hint;};
+  const review=()=>{
+    try{
+      const issue=quickFavoriteIssue(localStorage,actor,cash,input.value,registration?null:row);
+      status.textContent=issue?.error||hint;
+    }catch{status.textContent="즐겨찾기 목록을 다시 열어 번호를 확인하세요.";}
+  };
+  input.oninput=review;
+  watchFavoriteChanges(modal,actor,cash,review);
   if(registration){
     input.value=registration.next;
     input.select();
@@ -3056,6 +3077,7 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move){
     if(!number)return;
     const row=rows.find(r=>r.slot===number);
     if(!row?.usable)return;
+    let movedTo;
     const editor=changeFavoriteNumber(row,value=>{
       const result=move(row,value);
       if(result.error)return result;
@@ -3064,7 +3086,16 @@ function reviewFavorites(readFavorites,actor,cash,products,select,move){
       query.value="";
       render();
       status.textContent=number+"번을 "+next+"번으로 변경했습니다.";
-      editor.addEventListener("close",()=>body.querySelector(`[data-slot="${next}"]`)?.focus());
+      movedTo=next;
+    },actor,cash);
+    // A storage event may have rebuilt the table while the editor was open.
+    // Never return keyboard focus to a different voucher reusing its number.
+    editor.addEventListener("close",()=>{
+      if(!modal.open)return;
+      const slot=movedTo||number;
+      const match=rows.some(r=>r.slot===slot&&r.id===row.id&&r.usable);
+      const button=match&&body.querySelector(`[data-${movedTo?"slot":"change"}="${slot}"]`);
+      (button||query).focus();
     });
   };
   watchFavoriteChanges(modal,actor,cash,()=>{
@@ -3193,7 +3224,7 @@ function historyFavorites(section,rows,actor,onSaved,originals){
           if(result.error)return result;
           mark(result.slot);
           onSaved(cash);
-        },{scope:cash?"입출금":"거래처원장",next});
+        },actor,cash,{scope:cash?"입출금":"거래처원장",next});
       }catch{fail();}
     };
   }
@@ -4250,7 +4281,13 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
   if(!source)modal.querySelector("[data-quick-report]").onclick=quickHistoryLauncher(db,api,day,{onSaved:syncFavorites,refresh,navigate});
   function syncFavorites(book){
     if(book!==cash)return;
+    const inList=list.contains(document.activeElement);
     render();
+    if(inList)input.focus();
+    if(source){
+      if(input.value)previewSlot(false);
+      return;
+    }
     if(!preview)return;
     try{
       if(localStorage.getItem(key(preview.slot))!==preview.id){
@@ -4402,11 +4439,11 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     const k=key(slot);
     try{
       if(!k){status.textContent="1~999 사이의 번호를 입력하세요.";return;}
-      const id=localStorage.getItem(k);
       if(source){
-        status.textContent=id?"이미 등록된 번호입니다. 다른 번호를 입력하세요.":"등록할 수 있는 번호입니다.";
+        status.textContent=quickFavoriteIssue(localStorage,actor,cash,input.value)?.error||"등록할 수 있는 번호입니다.";
         return;
       }
+      const id=localStorage.getItem(k);
       if(!id){status.textContent="등록되지 않은 번호입니다.";return;}
       const row=lookup(id);
       if(!copyableSlip(row,cash)){status.textContent="사용 불가 · 원전표를 확인하세요.";return;}
@@ -4645,7 +4682,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     }catch{fail();}
   };
   modal.querySelector("[data-close]").onclick=()=>modal.close();
-  if(!source)watchFavoriteChanges(modal,actor,cash,()=>syncFavorites(cash));
+  watchFavoriteChanges(modal,actor,cash,()=>syncFavorites(cash));
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   render();modal.showModal();
