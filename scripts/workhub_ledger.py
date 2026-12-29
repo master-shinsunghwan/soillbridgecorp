@@ -1364,11 +1364,14 @@ def copy_slips(db, uid, data):
     if len(set(ids)) != len(ids):
         raise Invalid("중복된 전표는 복사할 수 없습니다.")
     when = day(data).isoformat()
-    sources = {r["id"]: r for r in db.execute("""SELECT * FROM erp.ledger_entry
-        WHERE id=ANY(%s) AND state='posted' AND reversal_id IS NULL AND target_id IS NULL
-        AND kind IN ('sale','purchase','income','expense') AND receipt_group IS NULL
-        AND credit_source_id IS NULL AND bank_ref IS NULL AND movement_id IS NULL
-        AND balju_link IS NULL AND balju_line IS NULL AND balju_order IS NULL ORDER BY id FOR UPDATE""", (ids,)).fetchall()}
+    # Dispatch freight belongs to the booking even when it has no item-level order fields.
+    sources = {r["id"]: r for r in db.execute("""SELECT e.* FROM erp.ledger_entry e
+        JOIN erp.action a ON a.id=e.id
+        WHERE e.id=ANY(%s) AND e.state='posted' AND e.reversal_id IS NULL AND e.target_id IS NULL
+        AND e.kind IN ('sale','purchase','income','expense') AND e.receipt_group IS NULL
+        AND e.credit_source_id IS NULL AND e.bank_ref IS NULL AND e.movement_id IS NULL
+        AND e.balju_link IS NULL AND e.balju_line IS NULL AND e.balju_order IS NULL
+        AND NOT (a.payload ? 'bookingBatch') ORDER BY e.id FOR UPDATE OF e""", (ids,)).fetchall()}
     if len(sources) != len(ids):
         raise Invalid("복사할 수 없는 전표가 있습니다. 연결·취소 여부를 다시 확인하세요.")
     prefix = copy_prefix(uid, data)

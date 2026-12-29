@@ -8051,7 +8051,26 @@ assert.equal(findSlips(amounts,{order:"price"})[0].price,3400);
 }
 console.log("PASS slip filters, exact item code, amount, date, direction and reversal order");
 const posted={...sale,party_id:"S1",factor:1,state:"posted",manual_stock_id:"warehouse-one"};
-import {copyBlockReason,copySourceError,journalCopyBook,discardedValues,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
+import {copyBlockReason,copiedChargeSummary,copySourceError,journalCopyBook,discardedValues,matchDiscarded,discardedDateIndex} from "../static/erp/ledger.js";
+{
+  for(const [kind,cost_type,label] of [["purchase","fee","수수료"],["sale","shipping","배송비"]]){
+    const source={id:"C",party_id:"P",kind,cost_type,state:"posted",quantity:1,price:2900,tax:290,gross:3190};
+    assert.equal(copiedChargeSummary(source),label+" · 공급가액 2,900원 · 세액 290원 · 합계 3,190원");
+    assert.match(copiedChargeSummary({...source,tax:0,gross:2900}),/세액 0원/);
+    for(const patch of [{sku_id:"S"},{quantity:2},{cost_type:"other"},{manual_stock_id:"W"},
+        {booking_batch:"B"},{balju_order:"SO"},{target_id:"ORIGINAL"},{state:"draft"},{reversal_id:"void"}]){
+      assert.equal(copiedChargeSummary({...source,...patch}),"");
+      assert.equal(copyableSlip({...source,...patch},false),false);
+    }
+    assert.equal(copiedChargeSummary({...source,cost_type:null}),"");
+    const favorites=[{row:source,slot:"1",id:"C"}];
+    assert.equal(quickFavoriteRows(favorites,label,false,new Map())[0].usable,true);
+    assert.equal(recentPrices([source],source).length,0);
+    const sku={...source,trade_date:"2026-12-29",sku_id:"S",cost_type:null};
+    assert.deepEqual(recentPrices([sku,{...sku,cost_type}],sku),[sku]);
+  }
+  console.log("PASS copied charges preserve cost labels, exclude stock and dispatch records and never set item prices");
+}
 {
   const dates=["2026-12-22","2026-12-20","2026-12-23","2026-12-22"];
   assert.equal(discardedDateIndex(dates,"2026-12-21"),0);

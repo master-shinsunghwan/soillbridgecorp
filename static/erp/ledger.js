@@ -30,7 +30,7 @@ function priceCutoff(date){
 }
 
 function samePriceScope(e,r,allBooks=false){
-  return e.state==="posted"&&!e.reversal_id&&e.kind===r.kind&&e.sku_id===r.sku_id&&
+  return e.state==="posted"&&!e.reversal_id&&!e.cost_type&&!r.cost_type&&e.kind===r.kind&&e.sku_id===r.sku_id&&
     (allBooks?!!e.party_id:e.party_id===r.party_id)&&e.trade_date<=r.trade_date;
 }
 
@@ -1306,6 +1306,8 @@ export function copyBlockReason(r,cashView){
   if(r.receipt_group)return "일괄 수금 연결";
   if(r.credit_source_id)return "반품 잔액 연결";
   if(r.target_id)return "원전표 연결";
+  if(r.cost_type&&(!Object.hasOwn(costs,r.cost_type)||r.sku_id||r.manual_stock_id||
+      r.quantity!==1||!trades.includes(r.kind)))return "비용 항목과 수량 확인 필요";
   const manual=cashView?["income","expense"].includes(r.kind)&&!!r.book_id:
     trades.includes(r.kind)&&!!r.party_id&&!r.book_id;
   return manual?"":"수기 매입·매출 또는 기타 입출금만 가능";
@@ -1313,6 +1315,11 @@ export function copyBlockReason(r,cashView){
 
 export function copyableSlip(r,cashView){
   return !copyBlockReason(r,cashView);
+}
+
+export function copiedChargeSummary(row){
+  if(!row?.cost_type||!copyableSlip(row,false))return "";
+  return costs[row.cost_type]+" · 공급가액 "+money(row.price)+"원 · 세액 "+money(row.tax)+"원 · 합계 "+money(row.gross)+"원";
 }
 
 // A statement register lists individual sale lines. Only one complete voucher
@@ -3067,7 +3074,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
   const heading=source?"즐겨찾기 등록":"빠른전표입력";
   modal.setAttribute("aria-label",heading);
   const ledger=!source&&!cash&&partyId&&db.parties.find(p=>p.id===partyId);
-  const label=r=>[ledger&&r.party_id!==ledger.id?"다른 거래처":"",kinds[r.kind],r.trade_date,r.party_code,r.party||r.book,r.reference,r.memo,
+  const label=r=>[ledger&&r.party_id!==ledger.id?"다른 거래처":"",caption(r),r.trade_date,r.party_code,r.party||r.book,r.reference,r.memo,
     r.gross==null?"":"합계 "+money(r.gross)+"원"].filter(Boolean).join(" · ");
   const io=cash?[["expense","1. 출금"],["income","2. 입금"]]:
     [["payment","1. 출금 · 지급"],["receipt","2. 입금 · 수금"],["purchase","3. 매입"],
@@ -15212,7 +15219,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const copyDate=copying&&!favorite;
     // F9 keeps its own date and entry order but shares the single-item checks.
     // Multi-line statements already use the manual item editor.
-    const copyReview=copying&&!needsBook&&!multiCopy&&!!r.sku_id;
+    const copyCharge=copying&&!needsBook&&!multiCopy?copiedChargeSummary(r):"";
+    const copyReview=copying&&!needsBook&&!multiCopy&&(!!r.sku_id||!!copyCharge);
     const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
     const protectInput=manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
@@ -15669,6 +15677,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
       }
       $("moneyFields").prepend(note);
+      if(copyCharge){
+        const summary=document.createElement("div");
+        summary.className="priceNote";
+        summary.dataset.copyCharge="";
+        summary.textContent="복사 원본 · "+copyCharge;
+        note.after(summary);
+      }
       if(sourceLine?.voucher_ref||progress){
         const summary=document.createElement("div");
         summary.className="priceNote";
@@ -17308,7 +17323,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
         const changed=changedTaxBasis({taxBasis:terms.taxBasis,qty:f.qty.value,price:f.price.value,tax:f.tax.value});
         terms.taxHint.hidden=!changed;
-        const warning=changed&&f.costType.value?
+        terms.taxHint.toggleAttribute("data-confirm-copy-tax",!!copyCharge&&changed);
+        const warning=changed&&copyCharge?
+          "복사한 거래 조건이 바뀌었습니다. 세액 "+money(basis.tax)+"원을 유지하려면 ‘현재 세액 유지’를 누르거나 세액을 다시 입력하세요.":
+          changed&&f.costType.value?
           `${costs[f.costType.value]} 금액에 맞는 세액인지 확인하세요. 현재 세액은 ${money(basis.tax)}원입니다.`:
           changed&&basis.later?
           `선택한 전표의 거래일(${basis.sourceDay})보다 앞선 날짜입니다. 세액 ${money(basis.tax)}원을 다시 계산하거나 유지할지 확인하세요.`:
@@ -17748,6 +17766,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   form.onsubmit=async e=>{
     e.preventDefault();
     if(writing||$("moneySubmit").disabled||$("moneyReload")||form.querySelector("[data-price-checking],[data-memo-number][aria-busy]"))return;
+    if(form.querySelector("[data-confirm-copy-tax]")){
+      const field=form.elements.tax;
+      field.setCustomValidity("복사한 세액을 다시 입력하거나 ‘현재 세액 유지’를 선택하세요.");
+      field.reportValidity();
+      field.setCustomValidity("");
+      return;
+    }
     if(payload.op==="cash_book"){
       const field=form.elements.name,alias=field.value.trim();
       if(!alias||books.some(book=>book.name===alias)){

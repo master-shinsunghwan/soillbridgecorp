@@ -2255,6 +2255,22 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(erp.Invalid):
             self.write("copy_slips", **args)
 
+    def test_copy_manual_charges_keep_type_and_tax_once(self):
+        sale = self.entry("sale", costType="shipping", qty=1, price=2900, tax=290)
+        buy = self.entry("purchase", costType="fee", qty=1, price=500, tax=0)
+        args = dict(request=str(uuid4()), sources=[sale,buy], date="2026-02-02")
+        result = self.write("copy_slips", **args)
+        self.assertTrue(self.write("copy_slips", **args)["duplicate"])
+        rows = sorted((e for e in self.ledger_state()["entries"] if e["reference"].startswith(result["prefix"])),
+                      key=lambda e:e["reference"])
+        self.assertEqual([(e["kind"],e["cost_type"],e["quantity"],e["tax"],e["gross"]) for e in rows],
+                         [("sale","shipping",1,290,3190), ("purchase","fee",1,0,500)])
+        for e in rows:
+            self.assertEqual(e["state"],"draft")
+            self.assertFalse(any(e[k] for k in ("sku_id","manual_stock_id","movement_id","booking_batch","balju_order")))
+            self.write("post",entry=str(e["id"]))
+        self.quantity(100,0,0,100)
+
     def test_copy_retry_leaves_original_stock_untouched(self):
         with erp.connect() as db:
             sku = str(db.execute("SELECT sku_id FROM erp.stock_key WHERE id=%s", (self.stock,)).fetchone()["sku_id"])
@@ -4557,6 +4573,15 @@ class Inventory(unittest.TestCase):
                                           ("purchase",order["purchaseName"],"매입",7000)):
             goods = next(e for e in rows if e["kind"]==side and e["sku_id"])
             fee = next(e for e in rows if e["kind"]==side and e["cost_type"]=="shipping")
+            # Freight is order-level. No item/order column is required on the fee voucher itself.
+            manual = self.entry(side, costType="shipping", qty=1, price=3100, tax=0, date=day)
+            for sources in ([str(fee["id"])], [manual,str(fee["id"])]):
+                token = str(uuid4())
+                with self.assertRaisesRegex(erp.Invalid, "복사할 수 없는 전표"):
+                    self.write("copy_slips", request=token, sources=sources, date=day)
+                with erp.connect() as db:
+                    self.assertFalse(db.execute("SELECT id FROM erp.action WHERE id=%s OR payload->>'groupRequest'=%s",
+                                                (token,token)).fetchall())
             def take(row, tax):
                 return self.entry(side+"_return",party=str(row["party_id"]),target=str(row["id"]),
                                   qty=1,price=row["price"],tax=tax,date=day)
