@@ -1592,17 +1592,18 @@ export function itemReportGroups(index,{from,to,party,sku,mode,average}){
     line.count++;line.quantity+=quantity;line.net+=net;line.tax+=tax;line.gross+=gross;
   }
   if(average)for(const group of groups.values())group.average=averageUnitPrice(group.net,group.quantity);
+  const totals={...itemSlipTotals(rows),vouchers:ledgerVoucherCount(rows),reversals:rows.filter(r=>r.factor===-1).length};
   if(transactions){
     const lines=rows.reverse().map(r=>({id:r.id,factor:r.factor,day:r.effective_on,party:r.party,partyCode:r.party_code,
-      code:r.code,product:r.product,unit:r.unit,kind:r.kind,reference:r.reference,price:r.price,
+      code:r.code,product:r.product,unit:r.unit,kind:r.kind,reference:r.reference,printedReference:printedVoucherNumber(r),price:r.price,
       ...(average?{average:groups.get(groupKey(r)).average}:{}),
       canceled:r.factor===-1,...signedItem(r)})).sort((a,b)=>a.day.localeCompare(b.day));
-    return {lines,...itemSlipTotals(rows)};
+    return {lines,...totals};
   }
   const compare=(a,b)=>String(a??"").localeCompare(String(b??""),"ko",{numeric:true});
   const lines=[...groups.values()].sort((a,b)=>compare(a.day,b.day)||compare(a.partyCode,b.partyCode)||
     compare(a.code,b.code)||itemKinds.indexOf(a.kind)-itemKinds.indexOf(b.kind));
-  return {lines,...itemSlipTotals(rows)};
+  return {lines,...totals};
 }
 
 export function itemReport(db,initial={}){
@@ -1610,7 +1611,7 @@ export function itemReport(db,initial={}){
   const today=dateKst(),index=slipIndex(db.finance);
   const modal=document.createElement("dialog");
   modal.id="tradePreview";
-  modal.className="ioReport";
+  modal.className="ioReport itemReport";
   modal.setAttribute("aria-label","입출품목 집계표");
   const options=(rows,label)=>rows.map(r=>`<option value="${esc(r.id)}">${esc(label(r))}</option>`).join("");
   modal.innerHTML=`<form class="buttons">
@@ -1621,6 +1622,7 @@ export function itemReport(db,initial={}){
       p.name+" · "+p.code+" · "+({sale:"매출처",purchase:"매입처"}[p.trade_side]||"미분류"))}</select></label>
     <label>품목<select name="sku"><option value="">전체 품목</option>${options(db.finance.products,p=>p.code+" · "+p.name)}</select></label>
     <label>평균단가보고<select name="average"><option value="">표시 안 함</option><option value="yes">평균단가 표시</option></select></label>
+    ${db.permissions.includes("erp_finance_view")?'<label>매출이익보고<select name="profit"><option value="">표시 안 함</option><option value="yes">발주모아 대조분 · 화면 전용</option></select></label>':""}
     <div><button type="button" data-today>오늘</button><button type="button" data-month>이번 달</button>
       <button type="button" data-item-xlsx title="거래내역 엑셀" hidden disabled>엑셀</button>
       <button type="submit" class="primary">인쇄</button><button type="button" data-close>닫기</button></div>
@@ -1637,6 +1639,12 @@ export function itemReport(db,initial={}){
   f.party.value=initial.party||"";
   f.sku.value=initial.sku||"";
   f.mode.value=initial.daily?"daily":"period";
+  // Only the display option follows the signed-in user on this browser.
+  const optionKey=name=>"erp.itemReport."+name+".v1."+db.actor;
+  const preferences=[f.average,f.profit].filter(Boolean);
+  if(db.actor)for(const field of preferences)try{
+    field.value=localStorage.getItem(optionKey(field.name))==="yes"?"yes":"";
+  }catch{}
   function draw(){
     const q=Object.fromEntries(new FormData(form));
     print.disabled=true;
@@ -1647,16 +1655,17 @@ export function itemReport(db,initial={}){
       body.textContent="장부를 구분할 수 있도록 거래처와 품목 코드를 선택하세요.";
       return;
     }
-    if(!q.from||!q.to||q.from>q.to||q.party===undefined||q.sku===undefined){
-      body.textContent="조회할 날짜와 거래처·품목을 확인하세요.";
+    const error=slipPeriodError(f.from,f.to);
+    if(error||!q.from||!q.to||q.party===undefined||q.sku===undefined){
+      body.textContent=error?.message||"조회할 날짜와 거래처·품목을 확인하세요.";
       return;
     }
-    const {lines,count,sales,purchases}=itemReportGroups(index,q);
+    const {lines,count,sales,purchases,vouchers,reversals}=itemReportGroups(index,q);
     const transactions=q.mode==="transactions"||q.mode==="dayTransactions",dated=transactions||q.mode==="daily";
     if(transactions&&count&&db.permissions.includes("erp_finance_write")){
       excel.hidden=note.hidden=false;
       excel.disabled=count>300;
-      note.textContent=count>300?"엑셀은 최대 300건입니다. 조회 범위를 줄이세요.":"엑셀은 거래별 원본 단가와 수량·금액만 출력합니다. 평균단가·소계 제외";
+      note.textContent=count>300?"엑셀은 최대 300행입니다. 조회 범위를 줄이세요.":"엑셀은 거래별 원본 단가와 수량·금액만 출력합니다. 평균단가·소계 제외";
       excel.onclick=async()=>{
         const inputs=[...form.querySelectorAll(":enabled:not(option)")];
         for(const el of inputs)el.disabled=true;
@@ -1664,18 +1673,18 @@ export function itemReport(db,initial={}){
         try{
           await downloadSheet({op:"ledger_xlsx",itemReport:"lines",memoMode:"hide",detail:true,
             actor:db.actor,rows:lines.map(r=>[r.id,r.factor])});
-          note.textContent="거래내역 "+count+"건 · 평균단가·소계 제외";
+          note.textContent="거래내역 "+fmt(count)+"행 · 평균단가·소계 제외";
         }catch(err){note.textContent=err.message;}
         finally{for(const el of inputs)el.disabled=false;}
       };
     }
-    const columns=[...(dated?["일자"]:[]),"거래처 · 코드","품목코드 · 품목명","구분",...(transactions?["전표번호","단가"]:["건수"]),...(q.average?["평균단가"]:[]),"수량","공급가액","세액","합계"];
-    const tr=(cells,tag)=>"<tr>"+cells.map((v,i)=>"<"+tag+' data-label="'+columns[i]+'">'+esc(v)+"</"+tag+">").join("")+"</tr>";
-    const closing=(name,t)=>tr([...(dated?[""]:[]),name,"","",...(transactions?[fmt(t.count)+"건",""]:[fmt(t.count)]),
+    const columns=[...(dated?["일자"]:[]),"거래처 · 코드","품목코드 · 품목명","구분",...(transactions?["전표번호","단가"]:["상세행 수"]),...(q.average?["평균단가"]:[]),"수량","공급가액","세액","합계"];
+    const tr=(cells,kind)=>"<tr>"+journalPrintCells(columns,cells,kind)+"</tr>";
+    const closing=(name,t)=>tr([...(dated?[""]:[]),transactions?name+" · "+fmt(t.count)+"행":name,"","",...(transactions?["",""]:[fmt(t.count)]),
       ...(q.average?[""]:[]),
-      Array.from(t.quantities,([unit,qty])=>fmt(qty)+" "+unit).join(" / ")||"—",fmt(t.net),fmt(t.tax),fmt(t.gross)],"td");
+      Array.from(t.quantities,([unit,qty])=>fmt(qty)+" "+unit).join(" / ")||"—",fmt(t.net),fmt(t.tax),fmt(t.gross)]);
     body.innerHTML=`<h2>${transactions?f.mode.selectedOptions[0].text:"입출품목 집계표 · "+(dated?"일일":"기간")}</h2>
-      <p>${esc(q.from)} ~ ${esc(q.to)}　${esc(f.party.selectedOptions[0].text)}　${esc(f.sku.selectedOptions[0].text)}　확정 ${fmt(count)}건</p>
+      <p>${esc(q.from)} ~ ${esc(q.to)}　${esc(f.party.selectedOptions[0].text)}　${esc(f.sku.selectedOptions[0].text)}　전표 ${fmt(vouchers)}건 · 상세 ${fmt(count)}행${reversals?" · 취소 "+fmt(reversals)+"행 포함":""}</p>
       <p>전 창고 장부 기준 · 장부에만 반영한 품목 포함 · 취소와 반품은 차감 · 금액 단위 원</p>`;
     if(q.average)body.insertAdjacentHTML("beforeend","<p>평균단가 · "+(q.mode==="daily"||q.mode==="dayTransactions"?"일별":"기간 전체")+
       " 거래처·품목·단위·거래구분별 공급가액 합계 ÷ 수량 합계 · 소수 둘째 자리까지 반올림 · 수량 0은 —</p>");
@@ -1683,17 +1692,30 @@ export function itemReport(db,initial={}){
       body.insertAdjacentHTML("beforeend",'<p role="status">선택한 기간에 해당하는 확정 품목 전표가 없습니다.</p>');
       return;
     }
-    body.insertAdjacentHTML("beforeend","<div><table><thead>"+tr(columns,"th")+"</thead><tbody>"+
+    if(q.profit==="yes"&&db.permissions.includes("erp_finance_view")){
+      body.insertAdjacentHTML("beforeend",`<aside data-item-profit>
+        <strong>매출이익보고 · 조회 기간 합계</strong>
+        <p>내부 조회용 · 인쇄 및 엑셀 제외 · 선택한 거래처와 품목에 연결된 발주모아 매입·매출을 대조합니다.</p>
+        ${matchedCostSummary(db.finance,q.from,q.to,q)}</aside>`);
+    }
+    body.insertAdjacentHTML("beforeend","<div><table><thead><tr>"+columns.map(h=>"<th>"+esc(h)+"</th>").join("")+"</tr></thead><tbody>"+
       lines.map((r,i)=>(q.mode==="dayTransactions"&&lines[i-1]?.day!==r.day?
         '<tr class="ioDay"><th colspan="'+columns.length+'">'+esc(r.day)+' 거래내역</th></tr>':"")+
         tr([...(dated?[r.day]:[]),[r.party,r.partyCode].filter(Boolean).join(" · "),r.code+" · "+r.product,
-        (r.canceled?"취소 · ":"")+kinds[r.kind],...(transactions?[r.reference,fmt(r.price)]:[fmt(r.count)]),
+        (r.canceled?"취소 · ":"")+kinds[r.kind],...(transactions?[r.printedReference,fmt(r.price)]:[fmt(r.count)]),
         ...(q.average?[r.average]:[]),
-        fmt(r.quantity)+" "+(r.unit||"단위 미지정"),fmt(r.net),fmt(r.tax),fmt(r.gross)],"td")).join("")+
+        fmt(r.quantity)+" "+(r.unit||"단위 미지정"),fmt(r.net),fmt(r.tax),fmt(r.gross)],r.kind)).join("")+
       '</tbody><tbody class="ioFoot">'+closing("순매출",sales)+closing("순매입",purchases)+"</tbody></table></div>");
     print.disabled=false;
   }
-  form.onchange=draw;
+  form.onchange=e=>{
+    if(db.actor&&preferences.includes(e.target))try{
+      const key=optionKey(e.target.name);
+      if(e.target.value==="yes")localStorage.setItem(key,"yes");
+      else localStorage.removeItem(key);
+    }catch{}
+    draw();
+  };
   form.oninput=e=>{if(e.target.type==="date")draw();};
   form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
   modal.querySelector("[data-close]").onclick=()=>modal.close();
@@ -1705,14 +1727,16 @@ export function itemReport(db,initial={}){
   modal.showModal();
 }
 
-export function matchedCostSummary(finance,from,to){
+export function matchedCostSummary(finance,from,to,{party,sku}={}){
+  // Match full order lines first. Filtering raw postings by one party would hide the other side.
   const {lines}=analyze(finance,from||"0001-01-01",to||"9999-12-31");
-  const t=margins(lines.filter(line=>line.base.sku_id));
+  const t=margins(lines.filter(line=>line.base.sku_id&&(!sku||line.base.sku_id===sku)&&
+    (!party||line.seller?.party_id===party||line.supplier?.party_id===party)));
   if(!t.count)return "매입과 매출이 일치하는 품목 주문이 없어 원가를 계산할 수 없습니다. 확인 필요 "+fmt(t.check)+"건";
   return `대조 완료 ${fmt(t.count)}건 · 확인 필요 ${fmt(t.check)}건 제외 · 공급가 기준 (배송비·수수료 제외)
-    <div class="ioLine costRow"><span>매출총액</span><span data-label="금액">${fmt(t.matched)}원</span><span data-label="비율">100.00%</span></div>
-    <div class="ioLine costRow"><span>매출원가</span><span data-label="금액">${fmt(t.cost)}원</span><span data-label="비율">${rate(t.cost,t.matched)}</span></div>
-    <div class="ioLine costRow"><span>매출차익</span><span data-label="금액">${fmt(t.profit)}원</span><span data-label="비율">${t.rate}</span></div>`;
+    <div class="ioLine costRow"><span>매출총액</span><span data-label="금액" data-amount="${amountTone(t.matched)}">${fmt(t.matched)}원</span><span data-label="비율">100.00%</span></div>
+    <div class="ioLine costRow"><span>매출원가</span><span data-label="금액" data-amount="${amountTone(t.cost)}">${fmt(t.cost)}원</span><span data-label="비율">${rate(t.cost,t.matched)}</span></div>
+    <div class="ioLine costRow"><span>매출차익</span><span data-label="금액" data-amount="${amountTone(t.profit)}">${fmt(t.profit)}원</span><span data-label="비율">${t.rate}</span></div>`;
 }
 
 function renderItemSlipTotals(rows,periodOnly=false){
@@ -3334,10 +3358,14 @@ export function statementVoucherRows(source,row){
 }
 
 // Classify by the column, never by matching digits in a reference, unit or memo.
-const printAmounts=new Set(["입금액","출금액","잔액","입고입금액","출고출금액","입금·매입액","출금·매출액","장부 차감액","단가","공급가액","세액","합계"]);
+const printAmounts=new Set(["입금액","출금액","잔액","입고입금액","출고출금액","입금·매입액","출금·매출액","장부 차감액","단가","평균단가","공급가액","세액","합계"]);
 export function journalPrintCells(headers,cells,kind,inline=null){
   return cells.map((value,i)=>{
-    const label=headers[i],tone=printAmounts.has(label)&&amountTone(value);
+    const label=headers[i];
+    // Weighted averages are already rounded to hundredths. Preserve the displayed sign without parsing a float.
+    const amount=label==="평균단가"&&typeof value==="string"&&/^-?[\d,]+\.\d{1,2}$/.test(value)?
+      value.replace(/[,.]/g,""):value;
+    const tone=printAmounts.has(label)&&amountTone(amount);
     const attr=tone?' data-amount="'+tone+'"':"";
     let text=label==="구분"?tradeLabel(kind,value):esc(value);
     if(label==="적요"&&inline)text=[text,journalItemNote(inline)].filter(Boolean).join(" · ");

@@ -1008,6 +1008,17 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 #tradePreview.ioReport :is(h2,p){margin:0 0 8px;word-break:keep-all}
 #tradePreview.ioReport .ioFoot td{color:var(--green);background:var(--selected);font-weight:600}
+#tradePreview.ioReport.itemReport tr td:is([data-amount],[data-label="수량"],[data-label="상세행 수"]){text-align:right}
+#tradePreview.ioReport.itemReport .ioFoot td{font-weight:750}
+#tradePreview.ioReport.itemReport section p{overflow-wrap:anywhere}
+#tradePreview.itemReport [data-item-profit]{display:none}
+@media screen{
+ #tradePreview.itemReport [data-item-profit]{display:block;margin:0 0 10px;padding:10px;background:var(--soft);border:1px solid var(--line);word-break:keep-all}
+ #tradePreview.itemReport [data-item-profit] p{margin:4px 0;font-size:12px;color:var(--muted)}
+ #tradePreview.itemReport .costRow{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:4px;padding:5px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+ #tradePreview.itemReport .costRow span:last-child{text-align:right}
+ #tradePreview.itemReport .costRow:last-child{font-weight:750}
+}
 #tradePreview.ioReport :is(td,th):nth-child(-n+3){text-align:left}
 #tradePreview.ioReport .ioDay th{position:static;background:var(--soft);color:var(--green)}
 #tradePreview.ioReport .ioDay{break-after:avoid}

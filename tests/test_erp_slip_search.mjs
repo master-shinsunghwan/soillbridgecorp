@@ -6615,6 +6615,32 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
 }
 
 {
+  const base={state:"posted",trade_date:"2026-01-31",balju_order:"SO",balju_line:"1",sku_id:"pan",quantity:2,tax:100};
+  const sale={...base,id:"s",kind:"sale",party_id:"S1",gross:2100};
+  const buy={...base,id:"p",kind:"purchase",party_id:"P1",gross:1600};
+  const extra=[{...sale,id:"otherS",party_id:"S2",balju_line:"2",sku_id:"lid",gross:4100},
+    {...buy,id:"otherP",party_id:"P2",balju_line:"2",sku_id:"lid",gross:4600}];
+  const rows=[sale,buy,...extra];
+  const summary=(filter,entries=rows)=>matchedCostSummary({entries,products:[],
+    activity:entries.map(e=>({id:e.id,effective_on:e.trade_date,factor:1}))},"","",filter);
+  for(const party of ["S1","P1"]){
+    assert.match(summary({party}),/대조 완료 1건/);
+    assert.match(summary({party}),/25.00%/);
+    assert.doesNotMatch(summary({party}),/4,500원/);
+  }
+  assert.match(summary({sku:"lid"}),/data-amount="negative">-500원/);
+  assert.match(summary({party:"S1",sku:"lid"}),/계산할 수 없습니다/);
+  assert.match(summary({party:"S1"},[sale,{...buy,quantity:1}]),/계산할 수 없습니다/);
+  assert.match(summary({party:"S1"},[sale,{...buy,balju_order:"other"}]),/계산할 수 없습니다/);
+  assert.match(summary({party:"P1"},[sale,{...buy,balju_line:"B"}]),/계산할 수 없습니다/);
+  const returned=(e,id,amount)=>({...e,id,target_id:e.id,kind:e.kind+"_return",quantity:1,gross:amount,tax:50,
+    balju_line:null,balju_order:null});
+  assert.match(summary({party:"S1"},[sale,buy,returned(sale,"r",1050),returned(buy,"b",800)]),/250원/);
+  assert.match(summary({party:"S1"},[sale,buy,returned(sale,"r",1050)]),/계산할 수 없습니다/);
+  console.log("PASS item profit matches both sides before applying supplier, buyer and SKU filters");
+}
+
+{
   const base={balju_line:"L",balju_order:"O",state:"posted",trade_date:"2026-12-01",sku_id:1,quantity:2,tax:100};
   const entries=[{...base,id:1,kind:"sale",gross:2100},{...base,id:2,kind:"purchase",gross:1600},
     {...base,id:3,kind:"sale",balju_line:null,gross:99000}];
@@ -8126,6 +8152,32 @@ const due={...item,remaining:6200};
   assert.deepEqual(summary("dayTransactions"),["1,000","2,000"]);
   assert.equal(itemReportGroups([a,{...a,factor:-1}],{average:true}).lines[0].average,"—");
   console.log("PASS weighted unit prices by day and period, two decimals and zero quantity");
+}
+{
+  for(const [value,tone] of [["1,666.67","positive"],["0.01","positive"],["-0.01","negative"],["0","zero"]]){
+    const html=journalPrintCells(["평균단가","전표번호"],[value,value],"sale");
+    assert.ok(html.includes('data-amount="'+tone+'">'+value+'</td>'));
+    assert.equal(html.match(/data-amount=/g).length,1);
+  }
+  assert.doesNotMatch(journalPrintCells(["평균단가"],["—"],"sale"),/data-amount/);
+  const common={...line,manual_group:"head",voucher_ref:"M1",voucher_count:2};
+  const first={...common,id:"head",voucher_line:1,reference:"M1"};
+  const second={...common,id:"row2",voucher_line:2,reference:"M1-02",sku_id:"b"};
+  const rows=[first,second,...[first,second].map(r=>({...r,factor:-1,effective_on:month.to}))];
+  for(const mode of ["daily","period","transactions","dayTransactions"]){
+    const report=itemReportGroups(rows,{...month,mode,average:true});
+    assert.equal(report.count,4);
+    assert.equal(report.vouchers,2);
+    assert.equal(report.reversals,2);
+    assert.equal(report.sales.gross,0n);
+    if(mode==="transactions"){
+      const row=report.lines.find(r=>r.id==="row2");
+      assert.equal(row.reference,"M1-02");
+      assert.equal(row.printedReference,"M1 · 2/2 · M1-02");
+      assert.equal(row.average,"—");
+    }
+  }
+  console.log("PASS item previews keep fractional prices, neutral empty averages and explicit posting identities");
 }
 const lines=[due,returned];
 {
