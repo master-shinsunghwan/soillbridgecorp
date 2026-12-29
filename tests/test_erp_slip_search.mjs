@@ -1464,7 +1464,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1653,6 +1653,41 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickHistoryOrigin
       {state:"posted"},{sku_id:"other"},{reversal_id:"r"}])
     assert.match(inspect(change),/확인 필요/);
   console.log("PASS quick item warehouse labels respect permission, stock identity, direction, links and reversals");
+}
+{
+  const row={kind:"purchase",state:"draft",id:"r",party_id:"p",party_code:"P1",author:5,quick_entry:true,sku_id:"x",
+    price:2993,quantity:2,tax:604,gross:6590,private_basis:"q1",private_alias:"구형",private_revision:1};
+  const quote={id:"q2",party_id:"p",side:"purchase",sku_id:"x",alias:"신형",revision:2,quantity:8,price:7711,active:true,suspended:false};
+  const party={id:"p",trade_side:"purchase",code:"P1"},product={id:"x",code:"LID",unit:"개"};
+  const compare=(changes={},items=[quote],finance={},report={})=>{
+    const r={...row,...changes};
+    return quickPrivateReview(r,{actor:5,parties:[party],finance:{privateItems:items,privateBooks:[],
+      entries:[r],products:[product],...finance},...report});
+  };
+  const info=compare();
+  assert.equal(info.change.label,"인상");
+  assert.equal(info.delta,9436n);
+  assert.equal(compare({state:"posted"},[{...quote,price:1910}]).delta,-2166n);
+  assert.equal(compare({},[{...quote,price:2993}]).change.label,"동결");
+  assert.equal(compare({},[{...quote,revision:1,id:"q1",quantity:2,price:2993,alias:"구형"}]).unchanged,true);
+  for(const changes of [{private_basis:null},{balju_order:"B"},{balju_line:"L"},{movement_id:"m"},{balju_link:"x"},
+      {kind:"purchase_return"},{kind:"payment"},{reversal_id:"c"},{quick_entry:false},{author:9}])
+    assert.equal(compare(changes),null);
+  for(const changes of [{party_id:"q"},{side:"sale"},{sku_id:"z"},{quantity:0},{price:0},{revision:1},
+      {id:"q1"},{suspended:true},{active:false},{price:1.2},{quantity:100000000}]){
+    const invalid=compare({},[{...quote,...changes}]);
+    assert.ok(invalid.issue);
+    assert.equal(invalid.quote,undefined);
+  }
+  for(const invalid of [compare({},[quote,quote]),compare({},[quote,{...quote,id:"q3"}]),
+      compare({},[quote,{...quote,party_id:"q"}]),compare({},[quote],{products:[product,product]}),
+      compare({},[quote],{privateBooks:[{party_id:"p",side:"purchase",enabled:false}]}),
+      compare({},[quote],{privateBooks:null}),compare({party_code:"P2"}),compare({private_revision:3}),
+      compare({},[quote],{privateBooks:[{party_id:"p",side:"purchase",enabled:null}]}),
+      compare({},[quote,{...quote,party_id:"other",id:"q1"}]),compare({},[quote,null]),
+      compare({},[quote],{},{parties:[{...party,trade_side:"sale"}]})])
+    assert.ok(invalid.issue&&!invalid.quote);
+  console.log("PASS quick private comparison preserves original quantity and rejects cross-book or ambiguous terms");
 }
 {
   const db={actor:5,permissions:["erp_finance_view","erp_finance_write"],finance:{}};

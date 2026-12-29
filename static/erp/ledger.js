@@ -3259,6 +3259,80 @@ export function quickItemBreakdown(row,finance,positions=null,stockLabel=null){
     <ol>${lines}</ol><dl>${amounts(voucher)}</dl></div>`;
 }
 
+// A private price belongs to one party, side and SKU. Compare the saved
+// terms with this report's snapshot, without changing the draft or re-pricing tax.
+export function quickPrivateReview(row,{actor,parties,finance}){
+  if(!row.private_basis||row.quick_entry!==true||!Number.isSafeInteger(actor)||actor<1||
+      row.author!==actor||!trades.includes(row.kind)||
+      !["draft","posted"].includes(row.state)||row.reversal_id||row.target_id||row.cost_type||
+      row.balju_order||row.balju_line||row.balju_link||row.movement_id||row.booking_batch)return null;
+  const unknown={issue:"전용 조건 확인 필요 · 발행내역을 다시 조회하세요."};
+  const party=uniqueRecord(parties,row.party_id),product=uniqueRecord(finance.products,row.sku_id);
+  const {privateItems,privateBooks}=finance;
+  if(!party?.code||party.code!==row.party_code||party.trade_side!==row.kind||!product?.unit||
+      !product.code||finance.products.some(p=>p?.code===product.code&&p.id!==product.id)||
+      !validQuickLine(row)||!row.private_alias||!Number.isSafeInteger(row.private_revision)||row.private_revision<1||
+      !Array.isArray(privateBooks)||!privateBooks.every(Boolean)||!uniqueEntryIds(privateItems)||
+      privateScopeIssue(finance,row.party_id,row.kind,row.sku_id))return unknown;
+  const books=privateBooks.filter(b=>b.party_id===row.party_id&&b.side===row.kind);
+  if(books.length>1||books.length&&typeof books[0].enabled!=="boolean")return unknown;
+  const quote=privateRecord(privateItems,row);
+  if(quote?.id!==row.private_basis&&privateItems.some(i=>i.id===row.private_basis))return unknown;
+  if(books[0]?.enabled===false||quote?.suspended)return {issue:"거래처 전용대장 사용 중지"};
+  if(quote?.active===false)return {issue:"전용품목 사용 중지"};
+  if(!quote?.id||quote.active!==true||quote.suspended!==false||!quote.alias||
+      !Number.isSafeInteger(quote.revision)||!Number.isSafeInteger(quote.quantity)||
+      quote.quantity<1||quote.quantity>99999999||!Number.isSafeInteger(quote.price)||
+      quote.price<1||quote.price>999999999999)return unknown;
+  if(quote.id===row.private_basis){
+    return quote.revision===row.private_revision&&quote.alias===row.private_alias&&
+      quote.quantity===row.quantity&&quote.price===row.price?{unchanged:true}:unknown;
+  }
+  if(quote.revision<=row.private_revision)return unknown;
+  return {quote,unit:product.unit,change:renewalChange(row,quote.price),
+    delta:(BigInt(quote.price)-BigInt(row.price))*BigInt(row.quantity)};
+}
+
+function showQuickTerms(body,row,report){
+  const anchor=body.querySelector("dl");
+  if(!anchor)return;
+  const review=quickPrivateReview(row,report);
+  if(!review)return;
+  if(review.issue||review.unchanged){
+    const note=document.createElement("small");
+    note.dataset.quickTerms="";
+    note.textContent=review.issue||"조회 시점 전용 조건과 동일";
+    anchor.after(note);
+    return;
+  }
+  const {quote,unit,change,delta}=review;
+  const details=document.createElement("details"),summary=document.createElement("summary");
+  details.dataset.quickTerms="";
+  summary.textContent="전용 조건 변경 · 비교하기";
+  const panel=document.createElement("div");
+  details.append(summary,panel);
+  details.ontoggle=()=>{
+    panel.replaceChildren();
+    if(!details.open)return;
+    const info=document.createElement("dl");
+    const add=(label,value)=>{
+      const term=document.createElement("dt"),amount=document.createElement("dd");
+      term.textContent=label;
+      amount.append(value);
+      info.append(term,amount);
+    };
+    const amount=item=>money(item.quantity)+unit+" × "+money(item.price)+"원";
+    add("저장 당시",amount(row));
+    add("조회 시점",privateQuoteName(quote)+" · "+amount(quote));
+    add("단가 변동",priceChangeLabel(change));
+    add("공급가 차이",(delta>0n?"+":"")+money(delta)+"원");
+    const note=document.createElement("small");
+    note.textContent="조회 단가에서 저장 단가를 뺀 차이에 전표 수량 "+money(row.quantity)+unit+"를 곱했습니다. 세액과 배송비는 제외하며 전표는 그대로 유지됩니다.";
+    panel.append(info,note);
+  };
+  anchor.after(details);
+}
+
 function showQuickItemDetail(list,index,report){
   const modal=document.createElement("dialog");
   modal.id="quickItemDetail";
@@ -3276,6 +3350,7 @@ function showQuickItemDetail(list,index,report){
     status.textContent=caption(row)+" · "+(i+1)+" / "+list.length+" · "+
       String(report.asOf).slice(0,19).replace("T"," ")+" 조회 기준";
     body.innerHTML=quickItemBreakdown(row,report.finance,positions,report.stockLabel);
+    showQuickTerms(body,row,report);
     prev.disabled=i===0;
     next.disabled=i===list.length-1;
     if(modal.open&&(!modal.contains(document.activeElement)||document.activeElement.disabled))close.focus();
@@ -3694,7 +3769,7 @@ function editQuickDraft(db,api,row,done){
 
 // Keep the refreshed report across openings without replacing in-progress form data.
 function quickHistoryLauncher(db,api,day,onSaved,refresh,navigate){
-  const report={finance:db.finance,parties:db.parties,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh,navigate,
+  const report={actor:db.actor,finance:db.finance,parties:db.parties,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh,navigate,
     stockLabel:quickHistoryStock(db)};
   return ()=>quickHistory(db,day(),onSaved,api,report);
 }

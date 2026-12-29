@@ -2145,6 +2145,9 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #quickItemDetail [data-voucher-item] [data-amount]{font-weight:700}
 #quickItemDetail [data-voucher-item]:disabled{opacity:1;color:inherit;font-weight:inherit;background:transparent;border-color:transparent;cursor:default}
 #quickItemDetail [data-voucher-item]:focus-visible{outline:2px solid var(--green)}
+#quickItemDetail [data-quick-terms]{display:block;padding:8px 10px;margin:8px 0;background:var(--soft);line-height:1.5}
+#quickItemDetail [data-quick-terms] summary{cursor:pointer;color:var(--green);font-weight:600}
+#quickItemDetail [data-quick-terms] dd{text-align:right;font-variant-numeric:tabular-nums}
 #quickItemDetail .buttons{position:sticky;bottom:0;background:var(--soft)}
 @media print{#quickItemDetail,#tradePreview.quickHistory [data-history-detail]{display:none!important}}
 #quickRevision{width:min(560px,96vw);max-height:92dvh;overflow:auto}
