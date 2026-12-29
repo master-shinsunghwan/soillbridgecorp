@@ -1464,7 +1464,37 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,reportRow} from "../static/erp/ledger.js";
+{
+  const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
+  const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
+    quantity:1,price:2961,tax:299,gross:3260,memo:"원거래",sku_id:"pan",payment_plan:{method:"cash",book:"b"}};
+  const result=quickRevisionData(source,{qty:"2",price:"2993",tax:"599",memo:"검토"},5,"next");
+  const pay=(row=source,books=[book],input=result)=>quickRevisionPayment(row,books,input);
+  assert.match(pay().label,/현금 · 본사 금고/);
+  assert.match(pay().preview,/전액 수금 시 예상 16,590원 · 결제 미반영/);
+  assert.match(pay({...source,kind:"purchase"}).preview,/전액 지급 시 예상 3,410원/);
+  assert.match(pay(source,[book],{unchanged:true}).preview,/예상 13,260원/);
+  assert.equal(pay(source,[book],{error:"금액 확인"}).preview,"");
+  assert.match(pay({...source,payment_plan:null}).label,/외상 · 수금 일정 미지정/);
+  for(const books of [[],[book,book],[{...book,opening_date:"2026-12-31"}],[{...book,feed:{bank:"A"}}]])
+    assert.ok(pay(source,books).error);
+  assert.match(pay(source,[{...book,balance:"n/a"}]).preview,/잔액 확인/);
+  const cash={kind:"expense",book_id:"b",trade_date:source.trade_date};
+  assert.match(pay(cash,[book],{data:{price:3257},gross:3257}).preview,/확정 후 예상 6,743원/);
+  const db={actor:5,permissions:["erp_finance_view","erp_finance_write"],asOf:source.trade_date,
+    finance:{entries:[source],books:[book],products:[{id:"pan",code:"P",unit:"개",name:"팬"}]}};
+  const check=(entries,books=[book])=>quickRevisionBalanceError(db,{...db,finance:{...db.finance,entries,books}},source);
+  assert.equal(check([source],[{...book,balance:"9007199254740993"}]),"");
+  assert.match(check([{...source,party_code:"another"}]),/초안/);
+  assert.match(quickRevisionBalanceError(db,{...db,finance:{...db.finance,products:[]}},source),/품목/);
+  for(const entries of [[],[source,source],[{...source,author:6}],[{...source,state:"posted"}],
+                         [{...source,payment_plan:{method:"bank",book:"b"}}],[{...source,quick_editable:false}]])
+    assert.match(check(entries),/초안/);
+  for(const books of [[book,book],[{...book,profile:{book_no:"801"}}],[{...book,balance:null}],
+                       [{...book,feed:{mode:"query"}}],[]])assert.match(check([source],books),/장부/);
+  console.log("PASS quick draft balance uses the entire adjusted line once, preserving author, draft and book identity");
+}
 {
   const row={id:"first",author:3,quick_editable:true,quick_entry:true,state:"draft",kind:"purchase",
     sku_id:"pan",party_id:"P1",quantity:1,price:2961,tax:299,memo:"기존",trade_date:"2026-12-29",
