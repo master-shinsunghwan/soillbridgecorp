@@ -1094,7 +1094,28 @@ import {partyPeriodBalances,partyRowEffect,cashRowEffect,cashPeriodBalances,prin
   assert.equal(partyPeriodBalances(rows,"","","").ap.closing,400n);
   assert.equal(partyPeriodBalances(rows,"S","2026-12-03","2026-12-01"),null);
 }
-import {voucherTaxComparison,lineTaxComparison} from "../static/erp/ledger.js";
+import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,adjustedLineTaxes} from "../static/erp/ledger.js";
+{
+  const row=(sku,price,tax="")=>({sku,qty:"1",price,tax});
+  const exempt=new Set(["B"]);
+  const lines=[row("A","2961"),row("B","3007"),row("C","3"),row("D","909090909090"),row("E","4000","0")];
+  const targets=blankTradeTaxes(lines,exempt,"round");
+  assert.deepEqual(targets[0],{index:0,tax:"299"});
+  assert.equal(targets.length,3);
+  assert.match(targets[1].error,/음수/);
+  assert.match(targets[2].error,/12자리/);
+  assert.ok(targets.slice(1).every(t=>!("tax" in t)));
+  assert.match(blankTradeTaxes(lines,exempt,"zero")[0].error,/면세/);
+  assert.deepEqual(blankTradeTaxes([row("B","3000")],exempt,"zero"),[{index:0,tax:"0"}]);
+  assert.ok(lines.slice(0,4).every(t=>t.tax===""));
+  assert.deepEqual(adjustedLineTaxes([2961n,2961n],598n,"round"),{tax:598n,difference:0n});
+  assert.deepEqual(adjustedLineTaxes([2961n,3003n],596n,"truncate"),{tax:596n,difference:0n});
+  assert.deepEqual(adjustedLineTaxes([95n],10n,"round"),{tax:15n,difference:-5n});
+  assert.deepEqual(adjustedLineTaxes([95n],10n,"truncate"),{tax:5n,difference:5n});
+  assert.match(adjustedLineTaxes([2961n,3n],299n,"truncate").error,/음수/);
+  assert.match(adjustedLineTaxes([999999999999n],0n,"round").error,/12자리/);
+  console.log("PASS blank tax batches flag impossible adjustments and voucher comparisons use each adjusted item gross");
+}
 {
   const amounts=[1005n,2005n];
   assert.deepEqual(lineTaxComparison(amounts,301n),{truncate:300n,round:302n,vsTruncate:1n,vsRound:-1n});

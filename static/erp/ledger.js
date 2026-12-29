@@ -5215,6 +5215,15 @@ export function blankItemTaxes(lines,exempt,mode,skip=-1){
   });
 }
 
+// A failed ten-won adjustment must never fall back to the pre-adjustment tax.
+export function blankTradeTaxes(lines,exempt,mode,skip=-1){
+  return blankItemTaxes(lines,exempt,mode,skip).map(({index,tax})=>{
+    const row=lines[index];
+    const change=roundItemGross(row.qty,row.price,tax,exempt.has(row.sku));
+    return change?.error?{index,error:change.error}:{index,tax:String(change?.tax??tax)};
+  });
+}
+
 function wholeWonInput(value){
   return /^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(value);
 }
@@ -10696,6 +10705,17 @@ export function lineTaxComparison(supplies,entered){
   return {truncate,round,vsTruncate:entered-truncate,vsRound:entered-round};
 }
 
+// Match the two empty-tax actions, including the line-level gross adjustment.
+export function adjustedLineTaxes(supplies,entered,mode){
+  let tax=0n;
+  for(const supply of supplies){
+    const result=roundedManualAmounts(manualAmounts("1",String(supply),"",mode));
+    if(result.error)return {error:result.error};
+    tax+=BigInt(result.tax);
+  }
+  return {tax,difference:entered-tax};
+}
+
 export function manualOrderRows(lines,catalog,taxFreeItems=new Set(),specs){
   const number=(raw,zero=false)=>/^\d{1,12}$/.test(raw)&&(zero||Number(raw)>0)?BigInt(raw):null;
   return lines.map(line=>{
@@ -11221,11 +11241,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
   function taxTargets(mode){
     if(lines.length<2||!["purchase","sale"].includes(f.kind.value)||!f.party.value||f.costType.value||
         f.tax.disabled||f.tax.readOnly)return [];
-    return blankItemTaxes(lines,taxFreeItems,mode,f.tax.validity.badInput?current:-1).map(({index,tax})=>{
-      const row=lines[index];
-      const change=roundItemGross(row.qty,row.price,tax,taxFreeItems.has(row.sku));
-      return {index,tax:String(change?.tax??tax)};
-    });
+    return blankTradeTaxes(lines,taxFreeItems,mode,f.tax.validity.badInput?current:-1);
   }
   function checkTaxItems(button,indices){
     if(!indices.length||save.disabled)return false;
@@ -11236,6 +11252,17 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     if(save.disabled)return;
     lines[current]=read();
     const mode=button.dataset.blankTaxes,targets=taxTargets(mode);
+    const blocked=targets.find(row=>row.error);
+    if(blocked){
+      if(blocked.index!==current){
+        if(!canLeaveManualLine())return;
+        edit(blocked.index);
+      }
+      focusSlipField(f.price);
+      reviewError="세액 일괄 입력 보류 · "+(blocked.index+1)+"번째 품목 · "+blocked.error;
+      $("moneyError").textContent=reviewError;
+      return;
+    }
     if(!await checkTaxItems(button,targets.map(row=>row.index)))return;
     for(const {index,tax} of targets){
       const row=lines[index];
@@ -11814,9 +11841,14 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     for(const button of taxButtons){
       const mode=button.dataset.blankTaxes,targets=taxTargets(mode);
       if(!targets.length)continue;
-      const amount=targets.reduce((sum,row)=>sum+Number(row.tax),0);
       button.hidden=false;
       const action=mode==="zero"?"면세 빈 세액 일괄 입력":"빈 세액 10% "+(mode==="round"?"반올림":"버림");
+      const blocked=targets.find(row=>row.error);
+      if(blocked){
+        button.textContent=action+" 보류 · "+(blocked.index+1)+"번 품목 확인";
+        continue;
+      }
+      const amount=targets.reduce((sum,row)=>sum+Number(row.tax),0);
       button.textContent=action+" · "+targets.length+"건 "+money(amount)+"원";
     }
     const noteCount=noteTargets().length;
@@ -11904,6 +11936,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     const comparison=voucherTaxComparison(base,entered);
     const perLine=compareTax&&comparisonBases.length>1?lineTaxComparison(comparisonBases,entered):null;
     const delta=n=>(n>0n?"+":n<0n?"−":"")+money(n<0n?-n:n)+"원";
+    const adjustedTax=mode=>{
+      const result=adjustedLineTaxes(comparisonBases,entered,mode);
+      return result.error?"계산 불가 · "+esc(result.error):money(result.tax)+"원 · 차이 "+delta(result.difference);
+    };
     const expanded=list.querySelector("[data-voucher-tax]")?.open;
     const duplicateLinks=(issue?.indices||[]).map(i=>
       `<button type="button" data-duplicate-line="${i}">${i+1}번 수정</button>`).join(" ");
@@ -11931,6 +11967,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
           원 미만 버림 ${money(perLine.truncate)}원 · 차이 ${delta(perLine.vsTruncate)}<br>
           원 단위 반올림 ${money(perLine.round)}원 · 차이 ${delta(perLine.vsRound)}
         </div>`:""}
+        <div data-adjusted-line-tax><strong>품목별 합계 10원 반올림 후 세액</strong><br>
+          세액 원 미만 버림 적용 시 ${adjustedTax("truncate")}<br>
+          세액 원 단위 반올림 적용 시 ${adjustedTax("round")}
+        </div>
         차이 = 입력 세액 − 각 계산 기준액. 입력값은 유지됩니다.
       </details>`:""}
       <span data-line-total>공급가 ${amountHTML(supply,true)} · 세액 ${amountHTML(tax,true)}</span>
