@@ -1464,7 +1464,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1494,6 +1494,23 @@ import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryErro
   for(const books of [[book,book],[{...book,profile:{book_no:"801"}}],[{...book,balance:null}],
                        [{...book,feed:{mode:"query"}}],[]])assert.match(check([source],books),/장부/);
   console.log("PASS quick draft balance uses the entire adjusted line once, preserving author, draft and book identity");
+}
+{
+  const db={actor:5,permissions:["erp_finance_view","erp_finance_write"],finance:{}};
+  const source={template:"T",kind:"sale",name:"판매",body:"출고 완료",retired:false};
+  const check=(rows,actor=5)=>revisionDescriptionError(db,async()=>({...db,actor,finance:{slipDescriptions:rows}}),source);
+  assert.equal(await check([{...source,keywords:"신규"}]),"");
+  for(const change of [{kind:"purchase"},{retired:true},{template:"U"},{body:"대기"},{name:"변경"}])
+    assert.match(await check([{...source,...change}]),/다시 선택/);
+  for(const rows of [[],[source,source]])assert.match(await check(rows),/다시 선택/);
+  assert.match(await check([source],6),/권한/);
+  assert.match(await check(null),/다시 시도/);
+  const retry=entries=>revisionDescriptionError(db,async()=>({...db,finance:{entries,slipDescriptions:[]}}),source,"ab-cd");
+  const saved={author:5,id:"abcd",quick_entry:true};
+  assert.equal(await retry([saved]),"");
+  for(const rows of [[],[{...saved,id:"other"}],[{...saved,author:2}],[{...saved,quick_entry:false}]])
+    assert.match(await retry(rows),/다시 선택/);
+  console.log("PASS quick revision checks the selected memo identity and content independently of its search keywords");
 }
 {
   const row={id:"first",author:3,quick_editable:true,quick_entry:true,state:"draft",kind:"purchase",

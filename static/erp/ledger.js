@@ -1464,11 +1464,15 @@ export function journalCopyBook(row){
   const cash=!!row?.book_id;
   return copyableSlip(row,cash)?(cash?"cash":"ledger"):"";
 }
-function cashBookInfo(db,scope,api,refresh,owner=null){
+function pickerBlocked(owner){
   const allowed=owner?.id==="quickRevision"?"#quickTrade,#tradePreview,#quickRevision":"#moneyDialog";
-  if(document.querySelector(owner?"dialog[open]:not("+allowed+")":"dialog[open]"))return;
+  return owner&&!owner.open||!!document.querySelector(owner?"dialog[open]:not("+allowed+")":"dialog[open]");
+}
+
+function cashBookInfo(db,scope,api,refresh,owner=null){
+  if(pickerBlocked(owner))return;
   const books=db.finance.books,write=!owner&&!!api&&!!refresh&&db.permissions.includes("erp_finance_write");
-  if(owner&&(!owner.open||!books.some(b=>b.id===scope)))return;
+  if(owner&&!books.some(b=>b.id===scope))return;
   const modal=document.createElement("dialog");
   modal.id="cashBookInfo";
   modal.className="ledgerPicker";
@@ -3233,7 +3237,9 @@ function editQuickDraft(db,api,row,done){
         <label>${trade?"단가":"금액"}<input name="price" inputmode="numeric" maxlength="12" required></label>
         ${trade?'<label>세액<input name="tax" inputmode="numeric" maxlength="12" required></label>':""}
       </div>
-      <div class="pickerFields"><label>적요<input name="memo" maxlength="160" required></label></div>
+      <div class="pickerFields revisionMemo"><label>적요<input name="memo" maxlength="160" required aria-keyshortcuts="F12"></label>
+        <button type="button" data-revision-description aria-haspopup="dialog">적요 찾기 (F12)</button></div>
+      <button type="button" id="revisionNumber" data-revision-number aria-live="polite" tabindex="-1" hidden></button>
       <p data-change></p>
       <p><span data-quick-payment></span>
         <button type="button" data-slip-book-info aria-haspopup="dialog">장부 정보</button>
@@ -3248,6 +3254,31 @@ function editQuickDraft(db,api,row,done){
   const payment=form.querySelector("[data-quick-payment]"),reload=form.querySelector("[data-quick-balance]");
   const request=requestKey();
   let busy=false,checking=false,checkError="",books=db.finance.books,asOf=db.asOf;
+  let selectedMemo=null,uncertain=null;
+  const find=form.querySelector("[data-revision-description]");
+  const preview=form.querySelector("[data-revision-number]");
+  const ready=()=>!busy&&!checking&&!pickerBlocked(modal);
+  const numbers=bindMemoNumber(f.memo,preview,db,api,{
+    getKind:()=>row.kind,ready,
+    apply:source=>{selectedMemo=source;review();},
+    lookup:()=>find.click()
+  });
+  f.memo.onblur=e=>{if(e.relatedTarget!==preview)numbers.clearNumber();};
+  find.onpointerdown=e=>{if(numbers.choice?.alternatives)e.preventDefault();};
+  find.onclick=()=>{
+    if(!ready())return;
+    const previous=f.memo.value;
+    const term=numbers.choice?.alternatives?previous.trim():"";
+    numbers.clearNumber();
+    f.memo.focus();
+    descriptionBook(db,api,row.kind,(body,source)=>{
+      if(!modal.open||busy||f.memo.value!==previous)return;
+      selectedMemo=source;
+      f.memo.value=body;
+      review();
+      f.memo.focus();
+    },term,true,false,previous.trim(),row.kind,modal);
+  };
   const details=form.querySelector("[data-slip-book-info]");
   const bookId=row.payment_plan?.book||row.book_id;
   details.hidden=reload.hidden=!bookId;
@@ -3262,6 +3293,7 @@ function editQuickDraft(db,api,row,done){
     const info=quickRevisionPayment(row,books,result);
     const error=checkError||info.error;
     const basis=asOf&&info.preview?String(asOf).slice(0,19).replace("T"," ")+" 기준":"";
+    find.disabled=checking;
     details.disabled=checking||!!error;
     payment.innerHTML=checking?"장부 잔액 조회 중…":error?"잔액 미확인":
       [esc(info.label),originalMoneyHTML(info.preview),esc(basis)].filter(Boolean).join(" · ");
@@ -3295,12 +3327,21 @@ function editQuickDraft(db,api,row,done){
   };
   form.oninput=e=>{
     if(trade&&(e.target===f.qty||e.target===f.price)&&!exempt)f.tax.value="";
+    if(e.target===f.memo){selectedMemo=null;numbers.previewNumber();}
     review();
   };
   form.onkeydown=e=>{
+    if(e.key==="F12"&&plainEntryKey(e,true)){
+      e.preventDefault();
+      e.stopPropagation();
+      if(!e.repeat)find.click();
+      return;
+    }
     if(e.key==="Enter"&&e.target.tagName==="INPUT"){
       e.preventDefault();
-      if(e.isComposing||e.repeat)return;
+      if(e.isComposing||e.repeat||e.keyCode===229)return;
+      const expand=memoExpansions.get(e.target);
+      if(expand){if(!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey)expand();return;}
       (f[({qty:"price",price:trade?"tax":"memo",tax:"memo"})[e.target.name]]||save).focus();
     }
   };
@@ -3312,9 +3353,16 @@ function editQuickDraft(db,api,row,done){
         "\n이전 초안을 보관하고 수정한 초안으로 교체할까요?"))return;
     busy=true;
     form.inert=true;
+    // A lost acknowledgement must still allow the identical request to be retried.
+    const payload=JSON.stringify(data);
     try{
+      if(selectedMemo){
+        const issue=await revisionDescriptionError(db,api,selectedMemo,payload===uncertain?request:null);
+        if(issue)throw new Error(issue);
+      }
       await submitLedgerAction(api,data);
     }catch(err){
+      if(err.uncertainDraft)uncertain=payload;
       busy=false;
       form.inert=false;
       alert.hidden=false;
@@ -7555,9 +7603,27 @@ export async function checkDescriptions(db,api,viewOnly=false){
   return {error:"적요를 확인하지 못했습니다. 다시 시도하세요."};
 }
 
-function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locked=false,currentMemo="",referenceFor=""){
+export async function revisionDescriptionError(db,api,source,retry=null){
+  let entries;
+  const {rows,error}=await checkDescriptions(db,async()=>{
+    const fresh=await api();
+    entries=fresh?.finance?.entries;
+    return fresh;
+  });
+  if(error)return error;
+  db.finance.slipDescriptions=rows;
+  // No acknowledgement can mean the request never reached the server. Only an
+  // existing replacement from this author can bypass a later template change.
+  if(retry&&Array.isArray(entries)&&entries.some(entry=>entry?.author===db.actor&&entry.quick_entry&&
+      typeof entry.id==="string"&&entry.id.replaceAll("-","")===retry.replaceAll("-","")))return "";
+  const matches=rows.filter(r=>r.template===source.template);
+  return matches.length===1&&!descriptionChanged(source,matches[0])?"":
+    "공유 적요가 변경되었습니다. 적요 찾기(F12)에서 다시 선택하거나 직접 입력하세요.";
+}
+
+function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locked=false,currentMemo="",referenceFor="",owner=null){
   const old=$("descriptionBook");
-  if(old?.open||document.querySelector(choose?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
+  if(old?.open||pickerBlocked(owner||(choose?$("moneyDialog"):null)))return;
   old?.remove();
   const modal=document.createElement("dialog"),write=!locked&&!referenceFor&&db.permissions.includes("erp_finance_write");
   modal.id="descriptionBook";
@@ -7756,7 +7822,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       return;
     }
     modal.close();
-    choose(row.body);
+    choose(row.body,latest);
   }
   function draw(){
     checking=null;
@@ -7936,15 +8002,8 @@ function syncDescriptionLock(lock,memo,searching){
 // Only a newly typed F9 number can expand. Once the field loses focus, a
 // late response must not reapply the choice, even if the same digits return.
 const memoExpansions=new WeakMap();
-function bindDescription(form,db,api,terms,reviewSide){
-  const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
-  const preview=form.querySelector("#memoNumber");
+function bindMemoNumber(memo,preview,db,api,{getKind,ready,apply,lookup}){
   let choice=null,pending=null;
-  let review,itemReview;
-  function trackDescription(kind,number="",fromLock=false){
-    if(!["income","expense","sale","purchase"].includes(kind))return;
-    terms.descriptionBasis={kind,number,body:memo.value,fromLock};
-  }
   function clearNumber(){
     choice=null;
     memoExpansions.delete(memo);
@@ -7956,7 +8015,7 @@ function bindDescription(form,db,api,terms,reviewSide){
     pending=null;
     preview?.removeAttribute("aria-busy");
     if(!preview||memo.readOnly||!/^\d+$/.test(memo.value.trim()))return;
-    const kind=form.elements.kind.value;
+    const kind=getKind();
     const rows=matchingDescriptions(db.finance.slipDescriptions||[],kind,"");
     const hit=descriptionAtNumber(memo.value,rows);
     if(!hit)return;
@@ -7970,9 +8029,8 @@ function bindDescription(form,db,api,terms,reviewSide){
   }
   async function applyNumber(){
     const picked=choice;
-    const current=()=>picked&&choice===picked&&memo.isConnected&&form.closest("dialog[open]")&&
-      !memo.readOnly&&!memo.disabled&&memo.value===picked.value&&form.elements.kind.value===picked.kind&&
-      !$("moneySubmit").disabled&&!document.querySelector("dialog[open]:not(#moneyDialog)");
+    const current=()=>picked&&choice===picked&&memo.isConnected&&memo.closest("dialog[open]")&&
+      !memo.readOnly&&!memo.disabled&&memo.value===picked.value&&getKind()===picked.kind&&ready();
     if(!current()||pending)return false;
     pending=picked;
     preview.setAttribute("aria-busy","true");
@@ -8000,10 +8058,8 @@ function bindDescription(form,db,api,terms,reviewSide){
       return false;
     }
     memo.value=picked.hit.body;
-    trackDescription(picked.kind,Number(picked.value)+"번 ");
     clearNumber();
-    remember();
-    form.oninput();
+    apply(latest,picked.value);
     return true;
   }
   if(preview){
@@ -8012,6 +8068,27 @@ function bindDescription(form,db,api,terms,reviewSide){
     preview.onclick=()=>{memo.focus();memoExpansions.get(memo)?.();};
     preview.onblur=e=>{if(e.relatedTarget!==memo)clearNumber();};
   }
+  return {clearNumber,previewNumber,get choice(){return choice;}};
+}
+
+function bindDescription(form,db,api,terms,reviewSide){
+  const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
+  const preview=form.querySelector("#memoNumber");
+  let review,itemReview;
+  function trackDescription(kind,number="",fromLock=false){
+    if(!["income","expense","sale","purchase"].includes(kind))return;
+    terms.descriptionBasis={kind,number,body:memo.value,fromLock};
+  }
+  const numbers=bindMemoNumber(memo,preview,db,api,{
+    getKind:()=>form.elements.kind.value,
+    ready:()=>!$("moneySubmit").disabled&&!pickerBlocked($("moneyDialog")),
+    apply:(source,value)=>{
+      trackDescription(source.kind,Number(value)+"번 ");
+      remember();
+      form.oninput();
+    },lookup
+  });
+  const {clearNumber,previewNumber}=numbers;
   let previous=memo.value,previousAuto="";
   // A return can inherit a literal question mark from the original voucher.
   // Only a user edit turns that text into a query. Escape restores the literal.
@@ -8029,6 +8106,7 @@ function bindDescription(form,db,api,terms,reviewSide){
     form.oninput();
   }
   const sync=()=>{
+    const {choice}=numbers;
     if(choice&&(memo.readOnly||memo.value!==choice.value||form.elements.kind.value!==choice.kind))clearNumber();
     if(terms.descriptionBasis&&!searching()&&memo.value!==terms.descriptionBasis.body)terms.descriptionBasis=null;
     const applied=terms.descriptionBasis;
@@ -8086,6 +8164,7 @@ function bindDescription(form,db,api,terms,reviewSide){
     if(!memo.isConnected||!form.closest("dialog[open]")||$("moneySubmit").disabled||
         document.querySelector("dialog[open]:not(#moneyDialog)"))return;
     const kind=form.elements.kind.value;
+    const {choice}=numbers;
     const term=choice?.alternatives?choice.value.trim():
       descriptionSearchTerm(memo.value,useValue,memo.readOnly,choice||memo.dataset.autoMemo,searching());
     if(searching())restore();
@@ -8135,7 +8214,7 @@ function bindDescription(form,db,api,terms,reviewSide){
     lookup(true);
   };
   // Keep the numeric preview until a tap on 찾기 has opened the same results as F12.
-  find.onpointerdown=e=>{if(choice?.alternatives)e.preventDefault();};
+  find.onpointerdown=e=>{if(numbers.choice?.alternatives)e.preventDefault();};
   find.onclick=()=>lookup(false);
   lock.onclick=()=>{
     if(!memo.value.trim()||searching())return;
