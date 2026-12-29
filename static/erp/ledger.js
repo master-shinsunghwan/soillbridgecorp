@@ -9792,13 +9792,20 @@ function dueTradeDateIssue(date){
 
 // Ctrl+M only needs an amount for a single line, including freight and fees.
 // Do not require a memo or SKU until the corresponding entry step.
-export function dueEntryIssue(rows,date,party){
+function tradeRoundingIssue(row,exempt){
+  if(!exempt)return null;
+  const taxFree=exempt.has(row.sku);
+  const problem=roundItemGross(row.qty,row.price,row.tax,taxFree)?.error;
+  return problem?{field:taxFree?"price":"tax",message:problem}:null;
+}
+
+export function dueEntryIssue(rows,date,party,tradeExempt=null){
   const dateIssue=date&&dueTradeDateIssue(date);
   if(dateIssue)return {field:"date",message:dateIssue};
   if(party&&!party.value)return {field:"party",message:missingItemParty};
   for(const [index,row] of rows.entries()){
     if(rows.length>1&&!row.sku)return {index,field:"sku",message:(index+1)+"번째 줄의 품목을 선택하세요."};
-    const issue=entryAmountIssue(row);
+    const issue=entryAmountIssue(row)||tradeRoundingIssue(row,tradeExempt);
     if(issue)return {index,field:issue.field,message:(rows.length>1?(index+1)+"번째 줄 · ":"")+issue.message};
   }
   return rows.length>1?voucherConflict(rows,true):null;
@@ -10138,7 +10145,7 @@ function bindDueDraft(form,payload,batch,db){
     if(f.paymentMethod.disabled||f.paymentMethod.value!=="credit"||!f.party.value||!f.date.value)return;
     const rows=batch.dueRows();
     const total=dueTotal(rows);
-    if(!total||dueDraftIssue(rows,f.date))return;
+    if(!total||batch.dueIssue(rows))return;
     const key=JSON.stringify([f.kind.value,f.party.value,f.date.value,f.costType.value,
       rows.map(r=>[r.sku,r.qty,r.price,r.tax])]);
     return {key,total,multiple:rows.length>1,rows};
@@ -10152,7 +10159,7 @@ function bindDueDraft(form,payload,batch,db){
     const plan=payload.duePlan;
     button.hidden=f.paymentMethod.disabled||f.paymentMethod.value!=="credit";
     button.disabled=!now;
-    const issue=!now&&!button.hidden?dueEntryIssue(batch.dueRows(),f.date,f.party)?.message||"":"";
+    const issue=!now&&!button.hidden?batch.dueIssue()?.message||"":"";
     if(button.title&&button.title!==issue&&$("moneyError").textContent===button.title)
       $("moneyError").textContent="";
     button.title=issue;
@@ -10165,8 +10172,9 @@ function bindDueDraft(form,payload,batch,db){
     summary.hidden=!summary.textContent;
   }
   button.onclick=()=>{
+    if($("moneySubmit").disabled||$("dueDraft")?.open||!batch.canLeaveManualLine())return;
     const now=current();
-    if(!now||$("moneySubmit").disabled||$("dueDraft")?.open)return;
+    if(!now)return;
     $("dueDraft")?.remove();
     $("moneyError").textContent="";
     const {key,total,multiple,rows}=now,plan=payload.duePlan,today=kstDate();
@@ -11150,7 +11158,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   const completed=[];
   let supply=0n,tax=0n;
   const rows=items.map(({line,code,name,unit,spec,qty,price,amount,tax:vat,taxFree,warning,stockLabel,stockWarning,projection,holdHint,recent,privateLabel,kitLines},i)=>{
-    const issue=manualLineIssue(line);
+    const issue=manualLineIssue(line)||items[i].roundingIssue;
     if(!issue){
       supply+=amount;tax+=vat;
       completed.push({sku_id:line.sku,quantity:line.qty,manual_stock_id:line.manualStock});
@@ -11280,7 +11288,7 @@ export function copiedStatementItem(row,product,scope){
     taxBasis:{scope,qty,price,tax,method:"전표 복사",sourceDay:row.trade_date}};
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,linkData,focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax){
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,linkData,focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
   // The link lookup can refresh while a different line is being edited.
@@ -11422,6 +11430,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
   function canLeaveManualLine(){
     const invalid=manualLineBlocker(f);
     if(invalid)invalid.reportValidity();
+    else finishAmount();
     return !invalid;
   }
   function priceLine(button){
@@ -11564,9 +11573,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     if(terms.taxBasis)line.taxBasis=terms.taxBasis;
     return line;
   };
-  const valid=row=>!manualLineIssue(row);
+  const tradeExempt=()=>f.tax.hasAttribute("data-round-trade")&&!f.costType.value?taxFreeItems:null;
+  const lineIssue=row=>manualLineIssue(row)||tradeRoundingIssue(row,tradeExempt());
+  const valid=row=>!lineIssue(row);
   function requireLine(row,prefix="다음 품목 추가"){
-    const issue=manualLineIssue(row);
+    const issue=lineIssue(row);
     if(!issue)return true;
     const field=f[issue.field];
     field.focus();
@@ -11622,6 +11633,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
   }
   add.onclick=()=>{
     if(save.disabled||f.costType.value||lines.length>=10)return;
+    finishAmount();
     const invalid=manualAppendInvalid(f,!!form.querySelector("[data-auto-reference]"));
     if(invalid){invalid.reportValidity();return;}
     if(!f.sku.value){f.sku.focus();$("moneyError").textContent="등록된 품목을 먼저 선택하세요.";return;}
@@ -11707,6 +11719,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     const holds=manualLineHoldHints(lines,f.kind.value,f.party.value,catalog,stockById,db.componentRecipes,db.holds);
     const items=manualOrderRows(lines,catalog,taxFreeItems,lineSpecs);
     for(const item of items){
+      item.roundingIssue=tradeRoundingIssue(item.line,tradeExempt());
       item.recent=recentFor(item.line);
       item.privateLabel=privateFor(item.line);
       item.projection=projections.get(item.line);
@@ -11753,7 +11766,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),form,db.finance.slipCategories,catalog,f.kind.value,stockById,db.componentRecipes,index=>{
       if(!preview.isConnected||save.disabled)return;
       const row=lines[index];
-      const issue=manualLineIssue(row);
+      const issue=lineIssue(row);
       const field=issue?f[issue.field]:quantityReminder(row)?f.qty:reviewPrice(row)?f.price:changedTaxBasis(row)||hasExemptTax(row)?f.tax:
         items[index].stockWarning?f.manualStock:null;
       edit(index);
@@ -11770,7 +11783,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     // Keep the warning on the displayed item, outside the saved line and sort keys.
     for(const item of items){
       item.reviewPrice=reviewPrice(item.line);
-      item.taxReminder=taxReminder(item.line);
+      item.taxReminder=item.roundingIssue?.message||taxReminder(item.line);
       const match=linkedMatch(item.line);
       item.unchecked=match===null;
       if(match)item.conflict=match.label;
@@ -11956,7 +11969,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
       if(retainedMemo)memoReviews.push(i+1);
       const label=product?esc(product.code+" · "+product.name):"품목 선택";
       const unit=product?.unit?`<span data-line-unit> (${esc(product.unit)})</span>`:"";
-      const ready=valid(row);
+      const roundingIssue=tradeRoundingIssue(row,tradeExempt());
+      const ready=!roundingIssue&&!manualLineIssue(row);
       const amount=ready?BigInt(row.qty)*BigInt(row.price):0n;
       if(ready){
         supply+=amount;
@@ -11989,6 +12003,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
           <span>${ready?money(row.qty)+" × "+amountHTML(row.price,true)+" + 세액 "+amountHTML(row.tax,true):""}</span>
           <small${row.warehouseReset?' class="lineConflict"':""}>${esc(row.warehouse||"장부만")}</small>
           ${stockWarnings[i]?`<small class="lineConflict" data-line-stock-warning>${esc(stockWarnings[i].split("\n")[0])}</small>`:""}
+          ${roundingIssue?`<small class="lineConflict" data-line-rounding>${esc(roundingIssue.message)}</small>`:""}
           ${changedTaxBasis(row)?`<small class="lineConflict">${esc(taxReminder(row))}</small>`:""}
           <small data-review hidden></small></button>
         <div><b data-amount="${amountTone(gross)}">${total}</b>
@@ -12109,7 +12124,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     else if(canLeaveManualLine()&&requireLine(read()))bulk.click();
     return true;
   }
-  return {update,review,collect,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows:()=>lines.length===1?[read()]:lines};
+  const dueRows=()=>lines.length===1?[read()]:lines;
+  const dueIssue=(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,tradeExempt());
+  return {update,review,collect,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,dueIssue};
 }
 
 // A different category can explain a repeat but never suppresses the duplicate check.
@@ -16710,7 +16727,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     let linkSnapshot=db;
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,linkData,focusSlipField,
-      multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax);
+      multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
     if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField);
     const updateCopyQuantity=copyReview?bindQuantityReview(form,terms,
       sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,true):null;
@@ -17052,6 +17069,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(terms.taxBasis?.tax===old)terms.taxBasis={...terms.taxBasis,tax:f.tax.value};
       lastRound={key:key(),result};
       return result;
+    }
+    // Keyboard actions can snapshot a line before the number input blurs.
+    // Finish the same adjustment as a click, then update the active batch row.
+    function finishAmount(){
+      const field=form.elements.tax,before=field?.value;
+      alignTradeTax(false);
+      if(field?.value!==before)refreshInput();
     }
     if(roundTrade){
       for(const field of [form.elements.qty,form.elements.price,form.elements.tax]){
@@ -18048,7 +18072,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       e.preventDefault();
       if(writing||e.repeat||batch&&!batch.canLeaveManualLine())return;
       const f=form.elements;
-      const issue=dueEntryIssue(batch?.dueRows()||[],f.date,f.party);
+      const issue=batch?.dueIssue();
       if(issue){
         if(issue.field==="date")rememberDateField(f.date,e.target);
         if(issue.field&&issue.index!=null&&batch.currentIndex()!==issue.index)batch.edit(issue.index);

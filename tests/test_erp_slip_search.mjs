@@ -6101,6 +6101,15 @@ import {entryDateWarning,plannedDateIssue,dueEntryIssue} from "../static/erp/led
 {
   const row={qty:"1",price:"1200",tax:"0"},a={...row,sku:"A"},b={...row,sku:"B"};
   assert.equal(dueEntryIssue([row]),null);
+  const tradeIssue=rows=>dueEntryIssue(rows,null,null,new Set(["B"]));
+  assert.equal(tradeIssue([{...a,price:"2961",tax:"296"}]),null);
+  assert.equal(tradeIssue([{...a,price:"2961",tax:"299"}]),null);
+  assert.match(tradeIssue([a,{...b,price:"3007"}]).message,/2번째 줄.*면세/);
+  assert.equal(tradeIssue([a,{...b,price:"3007"}]).field,"price");
+  assert.match(tradeIssue([{...a,price:"3"}]).message,/음수/);
+  assert.match(tradeIssue([{...a,price:"999999999999"}]).message,/12자리/);
+  assert.equal(dueEntryIssue([{...a,price:"3003"}]),null);
+  console.log("PASS planned payments reject impossible tax adjustments only on new product lines");
   assert.equal(dueEntryIssue([row],null,{value:""}).field,"party");
   assert.equal(dueEntryIssue([row],{validity:{valueMissing:true}},{value:""}).field,"date");
   for(const [field,value] of [["qty","0"],["qty","1.5"],["price","0"],["tax",""],["tax","-1"]]){
