@@ -7719,6 +7719,62 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
+import {privateReportRow} from "../static/erp/ledger.js";
+{
+  const row={sku_id:"k",alias:"판매용 팬",quantity:3,price:3150,active:true};
+  const product={code:"KIT",name:"세트",unit:"개"};
+  const opts={brands:new Map([["KIT","가상"]]),shared:new Set(["k"]),taxFree:new Set(["k"]),
+    stock:new Map([["KIT",[0n,3n,"본창고 · 구성 가능 3개"]]])};
+  const project=(brand,inventory,extra={})=>privateReportRow(row,product,
+    {...opts,columns:privateItemSort(brand,inventory).columns,...extra});
+  assert.deepEqual(project(false,false),["KIT","세트","판매용 팬","개","3","3,150","사용 중 · 동일 별칭 · 면세 품목"]);
+  assert.deepEqual(project(true,true,{stopped:true}),["KIT","세트","판매용 팬","가상","개","3","3,150","0",
+    "본창고 · 구성 가능 3개","전용품목장 해제 · 동일 별칭 · 면세 품목"]);
+  assert.deepEqual(project(false,true,{stock:new Map()}).slice(-3,-1),["—","—"]);
+  row.active=false;
+  assert.deepEqual(project(false,true,{stock:new Map([["KIT",[1100n,-2n]]]),shared:new Set(),taxFree:new Set()}).slice(-3),
+    ["1,100","-2","사용 중지"]);
+  console.log("PASS internal private book reports keep item fields intact across dynamic columns and kit stock");
+}
+
+import {privateSwitchError} from "../static/erp/ledger.js";
+{
+  const options={party:"s",side:"sale",enabled:false,revision:0};
+  const row={id:"i",party_id:"s",side:"sale",sku_id:"k",price:3000,quantity:1,alias:"세트",revision:1,active:true,suspended:false};
+  const setting={party_id:"s",side:"sale",revision:1,enabled:false};
+  const db={actor:1,permissions:["erp_finance_view","erp_finance_write"],
+    parties:[{id:"s",code:"S1",name:"동명",trade_side:"sale"}],
+    finance:{privateItems:[row,{...row,id:"j",sku_id:"p",active:false}],privateBooks:[]}};
+  const check=(change,expected,opts={})=>{
+    const fresh=structuredClone(db);
+    change(fresh.finance,fresh);
+    assert.match(privateSwitchError(db,fresh,{...options,...opts}),expected);
+  };
+  check(f=>f.privateItems.reverse(),/^$/);
+  check(f=>f.privateItems.push({...row,party_id:"other",id:"x"}),/^$/);
+  check(f=>f.privateBooks.push({...setting,side:"purchase"}),/^$/);
+  check((f,d)=>d.actor++,/권한/);
+  check((f,d)=>d.permissions.pop(),/권한/);
+  check((f,d)=>d.parties[0].code="S2",/거래처/);
+  check(f=>delete f.privateBooks,/설정/);
+  check(f=>f.privateBooks.push(setting),/설정/);
+  check(f=>f.privateItems.pop(),/사용 상태/);
+  check(f=>f.privateItems[1].active=true,/사용 상태/);
+  check(f=>f.privateItems[0].price++,/사용 상태/);
+  check(f=>f.privateItems[0].suspended=true,/사용 상태/);
+  check(f=>f.privateItems.push({...row,id:"another"}),/사용 상태/);
+  check(f=>f.privateItems[0].id="j",/사용 상태/);
+  db.finance.privateBooks=[setting];
+  db.finance.privateItems.forEach(item=>item.suspended=true);
+  const resume={enabled:true,revision:1};
+  check(()=>{},/^$/,resume);
+  check(()=>{},/설정/);
+  check(f=>f.privateBooks.push(setting),/설정/,resume);
+  check(f=>f.privateBooks[0].revision++,/설정/,resume);
+  check(f=>f.privateItems[0].suspended=false,/사용 상태/,resume);
+  console.log("PASS private book switches verify the full selected book including hidden and stopped items");
+}
+
 import {privateCopyError,privateEditError} from "../static/erp/ledger.js";
 {
   const options={party:"dest",sourceParty:"src",side:"purchase",sources:["orig"]};

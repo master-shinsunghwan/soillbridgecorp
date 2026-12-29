@@ -4152,7 +4152,28 @@ export function activePrivateParties(finance,side){
   return ids;
 }
 
-function printPrivateBook(party,columns,rows,stopped){
+function privateItemState(row,stopped){
+  return !row.active?"사용 중지":stopped?"전용품목장 해제":"사용 중";
+}
+
+// Use the selected rows in their on-screen order. Hints and edit controls are
+// not part of a product's registered name or party-specific alias.
+export function privateReportRow(row,product,{columns,brands,stock,shared,taxFree,stopped}){
+  const [actual,available,detail]=stock.get(product.code)||[];
+  const values={code:product.code,name:product.name,alias:row.alias,brand:brands.get(product.code)||"",
+    unit:product.unit,quantity:row.quantity,price:row.price,actual,available:detail||available};
+  const cells=columns.map(([key,,numeric])=>{
+    const value=values[key];
+    if(value==null)return "—";
+    return numeric&&!(key==="available"&&detail)?money(value):value;
+  });
+  const flags=[privateItemState(row,stopped)];
+  if(shared.has(row.sku_id))flags.push("동일 별칭");
+  if(taxFree.has(row.sku_id))flags.push("면세 품목");
+  return [...cells,flags.join(" · ")];
+}
+
+function printPrivateBook(party,columns,rows,stopped,scope){
   if(!rows.length||document.getElementById("tradePreview"))return;
   const dialog=document.createElement("dialog");
   dialog.id="tradePreview";
@@ -4161,7 +4182,8 @@ function printPrivateBook(party,columns,rows,stopped){
   dialog.innerHTML=`<div class="buttons"><div><button type="button" data-close>닫기</button>
     <button type="button" class="primary">인쇄</button></div></div>
     <section><h2>전용품목대장 · ${esc(party)}</h2>
-      <p>${stopped?"사용 해제 장부 · ":""}조회 결과 ${rows.length}품목 · 기준단가 원, 세액 별도</p>
+      <p>내부용 · ${stopped?"사용 해제 장부 · ":""}조회 결과 ${rows.length}품목 · 기준단가 원, 세액 별도</p>
+      <p>${esc(scope)}</p>
       <div><table><thead><tr>${columns.map(h=>"<th>"+esc(h)+"</th>").join("")}</tr></thead>
       <tbody>${rows.map(row=>reportRow(row,columns)).join("")}</tbody></table></div></section>`;
   dialog.querySelector("[data-close]").onclick=()=>dialog.close();
@@ -4179,6 +4201,35 @@ function privateBooksError(db,fresh,parties,side){
       const books=finance.privateBooks.filter(b=>b.party_id===id&&b.side===side);
       if(books.length>1||books.some(b=>!b.enabled))return "전용품목장이 중복되거나 사용 중지되었습니다.";
     }
+  }
+  return "";
+}
+
+// A book switch affects the entire party/side, including rows outside the current search.
+export function privateSwitchError(db,fresh,{party,side,enabled,revision}){
+  const access=priceAccessError(db,fresh);
+  if(access)return access;
+  if(!trades.includes(side)||!tradePartyMatches(db,fresh,party,side))
+    return "거래처 코드·거래 구분이 변경되었습니다. 장부를 다시 조회하세요.";
+  const belongs=row=>row.party_id===party&&row.side===side;
+  const changed="전용품목장 설정이 변경되었습니다. 장부를 다시 조회하세요.";
+  const itemIssue="전용품목 또는 사용 상태가 변경되었습니다. 전체 장부를 다시 조회하세요.";
+  let previous;
+  for(const {finance} of [db,fresh]){
+    if(!Array.isArray(finance?.privateBooks)||!Array.isArray(finance.privateItems))return changed;
+    const books=finance.privateBooks.filter(belongs);
+    const current=books[0]||{enabled:true,revision:0};
+    if(books.length>1||typeof current.enabled!=="boolean"||enabled!==(!current.enabled)||
+        !Number.isSafeInteger(revision)||revision<(books.length?1:0)||revision!==current.revision)return changed;
+    const items=finance.privateItems.filter(belongs);
+    if(!uniqueEntryIds(items)||!uniqueEntryIds(items,"sku_id")||previous&&items.length!==previous.size)return itemIssue;
+    for(const item of items){
+      if(typeof item.active!=="boolean"||item.suspended!==(!current.enabled))return itemIssue;
+      const prior=previous?.get(item.sku_id);
+      if(previous&&(!prior||["id","revision","active","alias","quantity","price"].some(key=>item[key]!==prior[key])))
+        return itemIssue;
+    }
+    if(!previous)previous=new Map(items.map(item=>[item.sku_id,item]));
   }
   return "";
 }
@@ -4731,37 +4782,70 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   const setting=()=>db.finance.privateBooks?.find(b=>b.party_id===f.party.value&&b.side===f.side.value);
   const bar=modal.querySelector(".privateState"),label=bar.querySelector("span");
   const toggle=bar.querySelector("[data-switch]"),back=bar.querySelector("[data-switch-back]");
-  let switching=false,savingItem=false;
+  let switching=false,savingItem=false,pendingSwitch;
+  function selectedBookLabel(){
+    const party=db.parties.find(p=>p.id===f.party.value);
+    return f.party.selectedOptions[0].text+(party?.trade_side?"":" · "+kinds[f.side.value]+" 장부");
+  }
+  function resetSwitch(){
+    const stopped=setting()?.enabled===false;
+    pendingSwitch=null;
+    if(toggle){
+      back.hidden=true;
+      toggle.textContent=stopped?"전용품목장 사용":"전용품목장 해제";
+    }
+    label.textContent=stopped?"전용품목장 사용 해제 · 보관 내역만 조회합니다.":"전용품목장 사용 중";
+  }
   if(toggle){
-    back.onclick=()=>draw();
-    toggle.onclick=async()=>{
-      if(switching||!f.party.value)return;
-      const previous=setting(),enabled=previous?.enabled===false;
+    filter.addEventListener("click",event=>{
+      if(pendingSwitch&&event.target.closest("button"))resetSwitch();
+    },true);
+    function cancelSwitch(){
+      resetSwitch();
+      toggle.focus();
+    }
+    back.onclick=cancelSwitch;
+    toggle.onkeydown=e=>{
+      if(e.repeat&&(e.key==="Enter"||e.key===" "))e.preventDefault();
+    };
+    toggle.onclick=async event=>{
+      if(switching||!f.party.value||event.detail>1)return;
       const party=f.party.value,side=f.side.value;
-      if(back.hidden){
-        label.textContent=f.party.selectedOptions[0].text+" · "+(enabled?
-          "사용 중인 품목의 별칭·단가 선택을 다시 허용합니다.":
-          "이 장부의 전용품목 선택과 갱신을 중지합니다. 품목과 기존 전표는 유지됩니다.");
+      if(!pendingSwitch){
+        const previous=setting(),enabled=previous?.enabled===false;
+        pendingSwitch={party,side,enabled,revision:previous?.revision||0};
+        const rows=items(),active=rows.filter(row=>row.active).length;
+        label.textContent=selectedBookLabel()+" · 장부 전체 "+rows.length+"건 중 "+active+"건 "+
+          (enabled?"다시 사용":"해제")+" · 개별 중지 "+(rows.length-active)+"건 유지. "+
+          "검색 조건과 관계없이 적용합니다. 품목과 기존 전표는 유지됩니다.";
         back.hidden=false;
         toggle.textContent=enabled?"사용 확인":"해제 확인";
         return;
       }
+      const selected=pendingSwitch;
+      if(selected.party!==party||selected.side!==side)return cancelSwitch();
       switching=true;
       filter.inert=list.inert=toggle.disabled=back.disabled=true;
       try{
-        await api({op:"private_book",actor:db.actor,request:requestKey(),party,side,
-          revision:previous?.revision||0,enabled});
-        await refresh(enabled?"전용품목장 사용 설정 완료":"전용품목장 사용 해제 완료");
+        status.textContent="거래처와 전용품목장 전체를 확인하고 있습니다.";
+        const issue=privateSwitchError(db,await api(),selected);
+        if(!modal.open||pendingSwitch!==selected||party!==f.party.value||side!==f.side.value)return;
+        if(issue)throw new Error(issue);
+        await api({op:"private_book",actor:db.actor,request:requestKey(),...selected});
+        await refresh(selected.enabled?"전용품목장 사용 설정 완료":"전용품목장 사용 해제 완료");
         modal.close();
       }catch(err){
-        filter.inert=list.inert=toggle.disabled=back.disabled=switching=false;
         draw();
         status.textContent=err.message;
+      }finally{
+        filter.inert=list.inert=toggle.disabled=back.disabled=switching=false;
       }
     };
     modal.oncancel=e=>{
-      if(switching||savingItem||!editor.hidden)e.preventDefault();
-      if(!savingItem&&!editor.hidden)editor.querySelector("[data-back]").click();
+      if(switching||savingItem||!editor.hidden||pendingSwitch)e.preventDefault();
+      if(switching||savingItem)return;
+      if(!editor.hidden)editor.querySelector("[data-back]").click();
+      else if(pendingSwitch)cancelSwitch();
     };
   }
   function draw(){
@@ -4770,11 +4854,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     const stopped=setting()?.enabled===false;
     if(write)filter.querySelector("[data-copy-private]").disabled=stopped||!f.party.value;
     bar.hidden=!f.party.value||!!pick;
-    label.textContent=stopped?"전용품목장 사용 해제 · 보관 내역만 조회합니다.":"전용품목장 사용 중";
-    if(toggle){
-      back.hidden=true;
-      toggle.textContent=stopped?"전용품목장 사용":"전용품목장 해제";
-    }
+    resetSwitch();
     if(create)create.disabled=filter.querySelector("[data-renew]").disabled=stopped||!f.party.value||!products.size;
     if(!f.party.value){status.textContent="조회할 거래처를 선택하세요. 매입처와 매출처는 따로 관리합니다.";return;}
     if(stopped&&pick){status.textContent="이 거래처는 일반 품목을 선택하세요.";return;}
@@ -4898,7 +4978,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         }else stockCell(available);
       }
       if(!multi){
-        cell(!row.active?"사용 중지":stopped?"전용품목장 해제":"사용 중");
+        cell(privateItemState(row,stopped));
         cell(new Date(Date.parse(row.created_at)+32400000).toISOString().slice(0,16).replace("T"," ")+
           " · "+row.revision+"차 · #"+row.actor);
       }
@@ -4965,8 +5045,12 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       printBook.disabled=false;
       printBook.onclick=()=>{
         const columns=headers.slice(0,headers.indexOf("상태")+1);
-        const rows=Array.from(body.rows,tr=>Array.from(tr.cells).slice(0,columns.length).map(td=>td.textContent));
-        printPrivateBook(f.party.selectedOptions[0].text,columns,rows,stopped);
+        const context={columns:sort.columns,brands,stock,shared,taxFree,stopped};
+        const rows=result.map(row=>privateReportRow(row,products.get(row.sku_id),context));
+        const asOf=Number.isFinite(Date.parse(db.asOf))?historyTime(db.asOf)+" (한국) 조회 기준":"조회 시각 미확인";
+        const scope=[asOf,"개별 상태 "+f.state.selectedOptions[0].text,f.sortBy.selectedOptions[0].text];
+        if(f.query.value.trim())scope.push(mode.selectedOptions[0].text+" "+f.query.value.trim());
+        printPrivateBook(selectedBookLabel(),columns,rows,stopped,scope.join(" · "));
       };
     }
   }
