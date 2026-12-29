@@ -8,18 +8,18 @@ modal.setAttribute("aria-labelledby", "feedTitle");
 modal.innerHTML = `
   <div class="feedHeading"><h2 id="feedTitle">발주모아 주문 후보</h2>
   <button id="feedClose">닫기</button></div>
-  <p>실제 주문 · 조회 전용 &nbsp; / &nbsp; 재고·장부 자동 반영 없음</p>
+  <p>업로드일 기준 · 실제 주문 조회 전용 · 출고 초안은 주문·단가 파일에서 작성</p>
   <div class="feedFilters">
     <select id="feedDay" aria-label="업로드일"><option value="0">오늘</option><option value="1">어제</option><option value="">이틀 전체</option></select>
-    <select id="feedState" aria-label="조회 구분"><option value="candidate">주문 후보</option><option value="check">금액·매칭 확인</option><option value="excluded">제외 내역</option><option value="all">전체 상태</option></select>
-    <input type="search" id="feedQuery" aria-label="발주모아 검색" placeholder="주문번호 · 고유번호 · 품목 · 코드">
+    <select id="feedState" aria-label="조회 구분"><option value="candidate">주문 후보</option><option value="check">금액·매칭 확인</option><option value="special">개별단가 적용</option><option value="invoice">송장번호 미확인</option><option value="split">정산 상태 다름</option><option value="excluded">제외 내역</option><option value="all">전체 상태</option></select>
+    <input type="search" id="feedQuery" aria-label="발주모아 검색" placeholder="주문 · 품목 · 판매사:코드 · 공급사:코드">
     <button id="feedRefresh">다시 보기</button>
   </div>
   <div class="feedStock"><select id="feedWarehouse" aria-label="재고 대조 창고"></select>
     <small id="feedStockInfo"></small></div>
   <p id="feedStatus" role="status"></p><b id="feedCount"></b>
   <div id="feedRows"></div>
-  <small>한국 시간 업로드일 기준 · 약 5분마다 자동 조회 · 금액은 API 응답값이며 0 또는 빈 값은 확인이 필요합니다.</small>`;
+  <small>한국 시간 · 약 5분마다 조회 · 송장 변경일은 출고일과 다를 수 있습니다. 금액은 API 원값이며 재고와 장부에는 반영하지 않습니다.</small>`;
 document.body.append(modal);
 let data = null;
 let inventory=null;
@@ -36,15 +36,36 @@ function setInventory(snapshot){
 const day = offset => new Date(Date.now() + (9 - 24 * offset)*3600000).toISOString().slice(0,10);
 const money = n => n == null ? "확인 필요" : n.toLocaleString("ko-KR")+"원";
 const stamp = s => s ? s.slice(0,16).replace("T"," ") : "없음";
-const check = r => !r.matched || r.saleAmt == null || r.supplyAmt == null;
+const check = r => !r.matched || r.saleSupplyAmt == null || r.supplyAmt == null || r.saleAmt == null;
+const split = r => typeof r.sellerSettled==="boolean" && typeof r.supplierSettled==="boolean" &&
+  r.sellerSettled!==r.supplierSettled;
+const flag = (v,yes,no) => v===true ? yes : v===false ? no : "미확인";
+const account = (v,date) => flag(v,"정산","미정산")+(date?" ("+date+")":"");
+function accepts(r,filter){
+  if(filter==="all")return true;
+  if(filter==="excluded")return !r.eligible;
+  if(!r.eligible)return false;
+  if(filter==="special")return r.special===true;
+  if(filter==="invoice")return r.hasInvoice!==true;
+  if(filter==="split")return split(r);
+  return filter==="candidate"||filter==="check"&&check(r);
+}
+function matchesOrder(query){
+  const code=/^(판매사|공급사)[:：](.*)$/.exec(query);
+  if(code){
+    const id=code[2].trim(),key=code[1]==="판매사"?"seller_idx":"supply_idx";
+    return r=>!!id&&r[key]===id;
+  }
+  return r=>[r.order_num,r.order_num_id,r.mg_code,r.mg_name,r.opt_name,r.opt_code]
+    .some(x=>x.toLowerCase().includes(query));
+}
 function render() {
   if (!data) return;
   const d = byId("feedDay").value, filter = byId("feedState").value;
   const query = byId("feedQuery").value.trim().toLowerCase();
   const period=data.rows.filter(r=>d===""||r.day===day(Number(d)));
-  const rows = period.filter(r =>
-    (filter === "all" || (filter === "excluded" ? !r.eligible : r.eligible && (filter !== "check" || check(r)))) &&
-    [r.order_num,r.order_num_id,r.mg_code,r.mg_name,r.opt_name,r.opt_code].some(x=>x.toLowerCase().includes(query)));
+  const matches=matchesOrder(query);
+  const rows=period.filter(r=>accepts(r,filter)&&matches(r));
   const stale = data.error || !Number.isFinite(Date.parse(data.success)) || Date.now()-Date.parse(data.success)>720000;
   const warehouse=byId("feedWarehouse").value;
   const plans=!stale&&warehouse&&inventory?candidateStock(period,inventory,warehouse):null;
@@ -67,10 +88,14 @@ function render() {
     };
     cell("strong", (r.mg_name || "상품명 없음") + (r.opt_name ? " / "+r.opt_name : ""));
     cell("b", r.qty+"개 · "+r.state+(r.eligible ? "" : " · 제외"), !r.eligible);
-    cell("span", r.day+" · 주문 "+r.order_num+" · 고유번호 "+r.order_num_id);
+    cell("span", "주문 "+r.order_num+" · 고유번호 "+r.order_num_id);
     cell("span", "상품 "+(r.mg_code||"미확인")+" · 옵션 "+(r.opt_code||"없음")+(r.matched?"":" · 매칭 확인"), !r.matched);
-    cell("small", "판매사 "+r.seller_idx+" · 공급사 "+r.supply_idx);
-    cell("small", "매입 "+money(r.supplyAmt)+" · 매출 "+money(r.saleAmt), check(r));
+    cell("small", "업로드 "+r.day+" · 주문일 "+(r.ordered||"미확인"));
+    cell("small", "송장번호 "+flag(r.hasInvoice,"있음","없음")+(r.invoiceChanged?" · 등록/수정 "+r.invoiceChanged:""));
+    cell("small", "판매사 "+(r.seller_idx||"미확인")+" · "+account(r.sellerSettled,r.sellerDate),split(r));
+    cell("small", "공급사 "+(r.supply_idx||"미확인")+" · "+account(r.supplierSettled,r.supplierDate),split(r));
+    cell("small", "소비자금액 "+money(r.saleAmt)+" · 개별단가 "+flag(r.special,"적용","미적용"),r.saleAmt==null);
+    cell("small", "판매공급가 "+money(r.saleSupplyAmt)+" · 공급가 "+money(r.supplyAmt),check(r));
     const plan=plans?.get(r);
     if(plan){
       const block=document.createElement("div");

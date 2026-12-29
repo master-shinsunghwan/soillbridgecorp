@@ -29,19 +29,51 @@ def request_page(creds, date, token):
         conn.close()
 
 
+def calendar_day(value):
+    if not isinstance(value, str):
+        return None
+    for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(value.strip(), fmt).date().isoformat()
+        except ValueError:
+            continue
+    return None
+
+
+def invoice_present(row):
+    # Retain only presence, never carrier, tracking number or recipient details.
+    keys = ("delivery_num", "delivery_num_add")
+    if any(isinstance(row.get(k), str) and row[k].strip() not in ("", "0") for k in keys):
+        return True
+    if "delivery_num" in row and all(row.get(k) is None or isinstance(row.get(k), str) for k in keys):
+        return False
+    return None
+
+
 def candidate(row, date):
     if row["upload_date"] != date or not row.get("order_num_id") or not row.get("order_num"):
         raise ValueError("Unexpected order identity or day")
     state = str(row["order_state"])
     qty = int(row["qty"])
-    # Strict allowlist. No customer, phone, shipping, payment or free-text memo fields.
+    # Strict allowlist. No recipient, phone, address, payment or free-text memo fields.
     result = {k: str(row.get(k) if row.get(k) is not None else "")[:180] for k in (
         "order_num_id", "order_num", "mg_code", "mg_name", "opt_code", "opt_name",
         "seller_idx", "supply_idx")}
     result.update(day=date, qty=qty, state=STATES.get(state, "상태 확인"),
                   eligible=state in ("00", "01", "02", "05") and qty > 0,
                   matched=row.get("matchingYN") == "Y" and bool(result["mg_code"]))
-    for key in ("saleAmt", "supplyAmt"):
+    def flag(key):
+        raw = row.get(key)
+        return True if raw == "Y" else False if raw == "N" else None
+
+    # These are different events. None of them establishes the physical shipping date.
+    result.update(ordered=calendar_day(row.get("order_date")), hasInvoice=invoice_present(row),
+                  invoiceChanged=calendar_day(row.get("delivery_num_updatedate")),
+                  special=flag("specialPriceAppliedYN"),
+                  sellerSettled=flag("account_yn_seller"), supplierSettled=flag("account_yn_supply"),
+                  sellerDate=calendar_day(row.get("account_date_seller")),
+                  supplierDate=calendar_day(row.get("account_date_supply")))
+    for key in ("saleAmt", "saleSupplyAmt", "supplyAmt"):
         # Missing/zero amounts must not appear as confirmed free sales.
         value = str(row.get(key, ""))
         result[key] = int(value) if value.isdecimal() and 0 < int(value) <= 10**15 else None

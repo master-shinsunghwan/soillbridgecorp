@@ -45,6 +45,35 @@ class Mirror(unittest.TestCase):
         row.update(matchingYN="N")
         self.assertFalse(poll.candidate(row, "day")["matched"])
 
+    def test_candidate_separates_prices_and_account_flags(self):
+        row = dict(sample("day"), saleAmt=16000, saleSupplyAmt="12000", supplyAmt=8000,
+                   specialPriceAppliedYN="Y", account_yn_seller="N", account_yn_supply="Y",
+                   account_date_seller="2026-12-31", account_date_supply="2026-12-29",
+                   delivery_num="PRIVATE", delivery_num_add="PRIVATE", delivery_name="PRIVATE",
+                   delivery_num_updatedate="2026-12-28 12:34:56", order_date="2026-12-27")
+        r = poll.candidate(row, "day")
+        self.assertEqual([r[k] for k in ("saleAmt","saleSupplyAmt","supplyAmt")], [16000,12000,8000])
+        self.assertIs(r["special"], True)
+        self.assertIs(r["sellerSettled"], False)
+        self.assertIs(r["supplierSettled"], True)
+        self.assertEqual((r["sellerDate"],r["supplierDate"]), ("2026-12-31","2026-12-29"))
+        self.assertTrue(r["hasInvoice"])
+        self.assertEqual((r["ordered"],r["invoiceChanged"]), ("2026-12-27","2026-12-28"))
+        self.assertNotIn("PRIVATE",json.dumps(r))
+        self.assertNotIn("shipped",r)
+
+    def test_unknowns_do_not_imply_free_price_or_completed_shipment(self):
+        row = dict(sample("day"),saleAmt=15000,specialPriceAppliedYN="?",
+                   account_date_seller="2026-02-30", account_date_supply="PRIVATE")
+        for value in (None,"",0,-1,True,"PRIVATE",10**16):
+            r = poll.candidate(dict(row,saleSupplyAmt=value), "day")
+            for key in ("saleSupplyAmt","special","sellerSettled","supplierSettled",
+                        "hasInvoice","sellerDate","supplierDate","invoiceChanged"):
+                self.assertIsNone(r[key])
+        self.assertIs(poll.candidate(dict(row,delivery_num=None), "day")["hasInvoice"],False)
+        self.assertIs(poll.candidate(dict(row,delivery_num="",delivery_num_add="PRIVATE"), "day")["hasInvoice"],True)
+        self.assertIs(poll.candidate(dict(row,delivery_num="0"), "day")["hasInvoice"],False)
+
     def test_broken_pages_do_not_replace_valid_data(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "orders.json"
