@@ -3018,8 +3018,11 @@ export function copySourceError(fresh,db,original,cash,byId=null){
 export function quickDescriptionChanged(value,shown,latest){
   const number=value.split("/")[1]?.trim();
   if(!number||!/^\d+$/.test(number))return false;
-  const previous=descriptionAtNumber(number,shown),current=descriptionAtNumber(number,latest);
-  return !previous||!current||previous.template!==current.template||
+  return descriptionChanged(descriptionAtNumber(number,shown),descriptionAtNumber(number,latest));
+}
+
+export function descriptionChanged(previous,current){
+  return !previous||!current||previous.retired||current.retired||previous.kind!==current.kind||previous.template!==current.template||
     previous.name!==current.name||previous.body!==current.body;
 }
 
@@ -6143,6 +6146,18 @@ export function linkedDescriptionKind(kind){
   return null;
 }
 
+async function checkDescriptions(db,api){
+  try{
+    const fresh=await api();
+    const error=priceAccessError(db,fresh);
+    if(error)return {error};
+    const rows=fresh.finance?.slipDescriptions;
+    if(Array.isArray(rows)&&rows.every(r=>r?.template&&r.kind&&typeof r.name==="string"&&typeof r.body==="string"))
+      return {rows};
+  }catch{}
+  return {error:"적요를 확인하지 못했습니다. 다시 시도하세요."};
+}
+
 function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locked=false,currentMemo="",referenceFor=""){
   const old=$("descriptionBook");
   if(old?.open||document.querySelector(choose?"dialog[open]:not(#moneyDialog)":"dialog[open]"))return;
@@ -6237,7 +6252,38 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     validateDescription();
     f.body.focus();
   }
+  let checking=null;
+  async function chooseDescription(row,number,use){
+    if(locked)return modal.close();
+    if(checking===use)return;
+    checking=use;
+    const focused=document.activeElement;
+    use.setAttribute("aria-busy","true");
+    status.textContent="적요 확인 중…";
+    const result=await checkDescriptions(db,api);
+    use.removeAttribute("aria-busy");
+    if(checking!==use||!modal.open||library.hidden||!use.isConnected)return;
+    checking=null;
+    if(document.activeElement!==focused){
+      status.textContent="적용할 적요를 다시 선택하세요.";
+      return;
+    }
+    if(result.error){status.textContent=result.error;return;}
+    const {rows}=result;
+    db.finance.slipDescriptions=rows;
+    const latest=number?descriptionAtNumber(String(number),matchingDescriptions(rows,kind,"")):
+      rows.find(r=>r.template===row.template);
+    if(descriptionChanged(row,latest)){
+      draw();
+      status.textContent="적요 목록이 변경되었습니다. "+status.textContent+" · 문구를 확인하고 다시 선택하세요.";
+      search.focus();
+      return;
+    }
+    modal.close();
+    choose(row.body);
+  }
   function draw(){
+    checking=null;
     if(currentFilter)currentFilter.textContent=usingMemo()?"전체 보기":"현재 적요로 찾기";
     const descriptions=db.finance.slipDescriptions||[];
     const active=numbered?matchingDescriptions(descriptions,kind,""):null;
@@ -6257,10 +6303,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
         `<small data-internal-note> · 검색어 ${esc(row.keywords)}</small>`);
       use.onclick=()=>{
         if(!choose)return openEditor(row);
-        if(!row.retired){
-          modal.close();
-          if(!locked)choose(row.body);
-        }
+        if(!row.retired)chooseDescription(row,numbers?.get(row),use);
       };
       line.append(use);
       if(choose&&write){
@@ -6396,10 +6439,13 @@ function syncDescriptionLock(lock,memo,searching){
   lock.disabled=!memo.value.trim()||searching;
 }
 
+// Only a newly typed F9 number can expand. Once the field loses focus, a
+// late response must not reapply the choice, even if the same digits return.
+const memoExpansions=new WeakMap();
 function bindDescription(form,db,api,terms,reviewSide){
   const {memo,sku,costType}=form.elements,lock=$("lockDescription"),find=$("findDescription");
   const preview=form.querySelector("#memoNumber");
-  let choice=null;
+  let choice=null,pending=null;
   let review,itemReview;
   function trackDescription(kind,number="",fromLock=false){
     if(!["income","expense","sale","purchase"].includes(kind))return;
@@ -6407,34 +6453,70 @@ function bindDescription(form,db,api,terms,reviewSide){
   }
   function clearNumber(){
     choice=null;
+    memoExpansions.delete(memo);
     if(preview)preview.hidden=true;
   }
   function previewNumber(){
     clearNumber();
+    // A new edit can be checked without waiting for a superseded request.
+    pending=null;
+    preview?.removeAttribute("aria-busy");
     if(!preview||memo.readOnly||!/^\d+$/.test(memo.value.trim()))return;
     const kind=form.elements.kind.value;
     const rows=matchingDescriptions(db.finance.slipDescriptions||[],kind,"");
     const hit=descriptionAtNumber(memo.value,rows);
     if(!hit)return;
     const alternatives=matchingDescriptions(rows,kind,memo.value.trim(),false,rows).length-1;
-    choice={kind,value:memo.value,body:hit.body,alternatives};
-    preview.textContent=`${Number(memo.value)}번 · ${hit.body} 적용 (Enter) · 숫자 유지 (Tab)`+
+    const label=`${Number(memo.value)}번 · ${hit.body} 적용 (Enter) · 숫자 유지 (Tab)`+
       (alternatives?` · 다른 검색 결과 ${alternatives}건 (F12)`:"");
+    choice={kind,value:memo.value,hit,alternatives,label};
+    memoExpansions.set(memo,applyNumber);
+    preview.textContent=label;
     preview.hidden=false;
   }
-  function applyNumber(){
-    if(!choice||memo.readOnly||memo.disabled||memo.value!==choice.value||form.elements.kind.value!==choice.kind)return;
-    memo.value=choice.body;
-    trackDescription(choice.kind,Number(choice.value)+"번 ");
+  async function applyNumber(){
+    const picked=choice;
+    const current=()=>picked&&choice===picked&&memo.isConnected&&form.closest("dialog[open]")&&
+      !memo.readOnly&&!memo.disabled&&memo.value===picked.value&&form.elements.kind.value===picked.kind&&
+      !$("moneySubmit").disabled&&!document.querySelector("dialog[open]:not(#moneyDialog)");
+    if(!current()||pending)return false;
+    pending=picked;
+    preview.setAttribute("aria-busy","true");
+    preview.textContent="적요 확인 중…";
+    const {rows,error}=await checkDescriptions(db,api);
+    if(pending!==picked)return false;
+    pending=null;
+    preview.removeAttribute("aria-busy");
+    if(!current()){
+      if(choice===picked)preview.textContent=picked.label;
+      return false;
+    }
+    if(error){preview.textContent=error+" "+picked.label;return false;}
+    const latest=descriptionAtNumber(picked.value,matchingDescriptions(rows,picked.kind,""));
+    db.finance.slipDescriptions=rows;
+    if(descriptionChanged(picked.hit,latest)){
+      previewNumber();
+      if(latest)preview.textContent="적요가 변경되었습니다. ‘"+latest.name+"’ 확인 후 다시 선택하세요. "+preview.textContent;
+      else{
+        choice={kind:picked.kind,value:picked.value};
+        preview.hidden=false;
+        preview.textContent="해당 번호의 적요가 없습니다. 적요 찾기 (F12) · 숫자 유지 (Tab)";
+        memoExpansions.set(memo,()=>{lookup(false);return false;});
+      }
+      return false;
+    }
+    memo.value=picked.hit.body;
+    trackDescription(picked.kind,Number(picked.value)+"번 ");
     clearNumber();
     remember();
     form.oninput();
+    return true;
   }
   if(preview){
     memo.setAttribute("aria-describedby",preview.id);
     preview.onpointerdown=e=>e.preventDefault();
-    preview.onclick=()=>{applyNumber();memo.focus();};
-    preview.onblur=clearNumber;
+    preview.onclick=()=>{memo.focus();memoExpansions.get(memo)?.();};
+    preview.onblur=e=>{if(e.relatedTarget!==memo)clearNumber();};
   }
   let previous=memo.value,previousAuto="";
   // A return can inherit a literal question mark from the original voucher.
@@ -6538,8 +6620,6 @@ function bindDescription(form,db,api,terms,reviewSide){
     if(e.isComposing||e.keyCode===229)return;
     // Esc cancels a pending description search. Shift+Esc belongs to the voucher.
     if(e.key==="Escape"&&e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey)return;
-    // Only expand a newly typed number. Tab keeps it as text. Let Enter advance normally.
-    if(choice&&e.key==="Enter"&&plainEntryKey(e))applyNumber();
     const toggle=e.altKey&&e.code==="KeyL"&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey;
     if(!toggle&&!(e.key==="F12"&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey)&&
        !(searching()&&["Enter","Tab","Escape"].includes(e.key)))return;
@@ -16621,7 +16701,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     try{form.requestSubmit(save);}finally{shortcutContinue=null;}
   }
   // Clicking a non-input area can leave focus on the dialog itself.
-  dialog.onkeydown=e=>{
+  dialog.onkeydown=async e=>{
     const listAction=batch&&dialog.open&&!$("manualItemList").hidden&&manualListShortcut(e);
     if(listAction){
       if(listAction==="confirmClose"&&!manualClose)return;
@@ -16733,6 +16813,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(step){
         e.preventDefault();
         if(writing)return;
+        const expand=memoExpansions.get(e.target);
+        if(expand&&!await expand())return;
         const book=f.book||f.party||(credit&&f.target);
         if(e.target!==f.date&&book&&!book.disabled&&!book.value)return book.focus();
         // Recheck the date even when the user skipped straight to amounts.
@@ -16950,7 +17032,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   const settlementBlocks=new WeakMap(),returnRechecks=new WeakMap();
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(writing||$("moneySubmit").disabled||$("moneyReload")||form.querySelector("[data-price-checking]"))return;
+    if(writing||$("moneySubmit").disabled||$("moneyReload")||form.querySelector("[data-price-checking],[data-memo-number][aria-busy]"))return;
     if(payload.op==="cash_book"){
       const field=form.elements.name,alias=field.value.trim();
       if(!alias||books.some(book=>book.name===alias)){

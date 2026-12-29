@@ -4127,7 +4127,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -5228,6 +5228,12 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     {kind:"income",name:"A",body:"정기 입금",retired:false}
   ];
   const expenses=matchingDescriptions(library,"expense","");
+  const shown={...expenses[0],template:"id1"};
+  assert.equal(descriptionChanged(shown,{...shown,keywords:"다른 검색어"}),false);
+  for(const change of [{kind:"income"},{template:"id2"},{name:"변경"},{body:"새 문구"},{retired:true}])
+    assert.equal(descriptionChanged(shown,{...shown,...change}),true);
+  assert.equal(descriptionChanged(shown,undefined),true);
+  console.log("PASS numbered memos recheck the active template, side and text before expansion");
   assert.equal(quickDescriptionChanged("7,100/01",expenses,[...expenses]),false);
   assert.equal(quickDescriptionChanged("7,100/1",expenses,[...expenses].reverse()),true);
   assert.equal(quickDescriptionChanged("7,100/2",expenses,expenses.slice(0,1)),true);
