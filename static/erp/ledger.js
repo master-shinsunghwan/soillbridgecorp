@@ -2,7 +2,7 @@ import {amountHTML,amountTone,highlightWon,markAmount,entryAmountIssue,roundItem
 export {roundItemGross};
 import {bookingAdjustment,bookingReviewAmount,dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
-import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
+import {normalizePriceRate,returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderReturnLimit,saleOrderRows} from "./stock.js";
@@ -3873,10 +3873,14 @@ export function checkAppliedTerms(applied,{kind,party,sku,qty,price}){
   if(!applied)return {keep:null};
   const resetQty=applied.qty!=null&&applied.qty===qty;
   const resetPrice=applied.price!=null&&applied.price===price;
-  if(!resetQty&&!resetPrice)return {keep:null};
+  // A calculator result is a manual price. Losing the calculation note must
+  // never turn that value into a quoted price that resets on a party change.
+  const calculation=applied.calculation?.price===price?applied.calculation:null;
+  if(!resetQty&&!resetPrice&&!calculation)return {keep:null};
   if(kind!==applied.kind||party!==applied.party||sku!==applied.sku)return {keep:null,resetQty,resetPrice};
   const keep={kind,party,sku,qty:resetQty?qty:null,price:resetPrice?price:null};
   const qtySource=applied.recentQtyId||(applied.recentPair&&!resetPrice&&applied.recentId);
+  if(calculation)keep.calculation=calculation;
   if(resetQty&&qtySource)keep.recentQtyId=qtySource;
   if(resetQty&&applied.qtyOrigin)keep.qtyOrigin=applied.qtyOrigin;
   if(resetPrice&&applied.privatePriceOrigin)keep.privatePriceOrigin=true;
@@ -5644,7 +5648,21 @@ export function calculatorTradePreview(kind,charge,qty,tax,price,exempt=false){
   return basis+" · 공급가액 "+money(supply)+"원 · 기존 세액 "+money(tax)+"원 · 예상 합계 "+money(supply+BigInt(tax))+"원";
 }
 
-function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis){
+function calculatorPriceNote(terms,kind,party,sku,qty,price){
+  const calc=terms?.calculation;
+  if(!calc||terms.kind!==kind||terms.party!==party||terms.sku!==sku||calc.price!==price)return "";
+  const {base,direction,value}=calc;
+  if(direction!=="lineDiscount")
+    return batchPriceOrigin({label:"단가 계산기",price:base},price,{direction,percent:value});
+  const label="단가 계산기 · "+money(base)+"원 → "+money(price)+"원 · 수량 "+money(calc.qty)+
+    " 기준 공급가액 "+money(value)+"원 할인";
+  if(!/^\d{1,8}$/.test(qty)||!Number(qty))return label+" · 변경 수량 확인 필요";
+  if(Number(qty)===Number(calc.qty))return label;
+  const now=(BigInt(base)-BigInt(price))*BigInt(qty);
+  return label+" · 수량 변경 후 할인액 "+money(now)+"원 · 할인액 재확인";
+}
+
+function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis,manualTerms){
   const f=form.elements,price=f.price;
   if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
   $("priceCalculator")?.remove();
@@ -5732,12 +5750,14 @@ function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis){
   }
   input.oninput=display;
   if(adjust){
-    percent.oninput=display;
+    percent.title="−10은 10% 할인, +10은 10% 할증";
+    percent.oninput=()=>{normalizePriceRate(percent,direction);display();};
     let wasFixed=false;
     direction.onchange=()=>{
       if(fixed()!==wasFixed)percent.value="";
       wasFixed=fixed();
       percent.inputMode=fixed()?"numeric":"decimal";
+      percent.title=fixed()?"공급가액에서 차감할 금액":"−10은 10% 할인, +10은 10% 할증";
       percent.placeholder=fixed()?"할인액 (원)":"0.00";
       percent.setAttribute("aria-label",fixed()?"품목 할인액 (원)":"단가 조정률 (%)");
       if(!fixed())editor.querySelector("[data-adjust-note]").textContent="원 단위 반올림 · 이번 단가만 적용";
@@ -5813,7 +5833,7 @@ function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis){
   modal.oncancel=e=>{e.preventDefault();closeCalculator();};
   editor.onsubmit=e=>{
     e.preventDefault();
-    const {result}=calculate();
+    const {result,base}=calculate();
     if(!result||!price.isConnected)return;
     if(price.disabled||price.readOnly||original.some(([name,value])=>f[name]?.value!==value)){
       output.textContent="전표 입력 내용이 변경되었습니다. 계산기를 닫고 다시 확인하세요.";
@@ -5825,6 +5845,11 @@ function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis){
       return;
     }
     if(fixed()&&(!manualSale||kind!=="sale"||charge))return;
+    if(manualTerms&&adjust&&!charge&&f.party.value&&f.sku.value&&base&&base!==result&&initial!==String(result)){
+      const scope={kind,party:f.party.value,sku:f.sku.value};
+      manualTerms.current={...manualTerms.current,...scope,
+        calculation:{base,price:String(result),qty:quantity,direction:direction.value,value:percent.value}};
+    }
     price.value=String(result);
     price.dispatchEvent(new Event("input",{bubbles:true}));
     closeCalculator();
@@ -11613,6 +11638,8 @@ export function recentLineSource(line,entries,kind,party,day,priceContext){
 
 function selectedPriceSource(line,entries,kind,party,day){
   const chosen=line.appliedTerms;
+  const note=calculatorPriceNote(chosen,kind,party,line.sku,line.qty,line.price);
+  if(note)return note;
   if(chosen?.privatePriceOrigin&&!line.privateBasis&&chosen.kind===kind&&chosen.party===party&&
       chosen.sku===line.sku&&chosen.price===line.price&&/^\d+$/.test(line.price))
     return "전용품목 단가 "+money(line.price)+"원 · 단가만 유지";
@@ -17779,7 +17806,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const f=form.elements;
       const cashBook=needsBook&&!connected&&f.date.validity.valid&&!form.querySelector("[data-refresh-cash-balance]:disabled")?
         balanceDb.finance.books.find(b=>b.id===f.book.value&&b.opening_date<=f.date.value):null;
-      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value),terms.roundingBasis);
+      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value),terms.roundingBasis,manual?terms:null);
     };
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const repeatTrade=form.querySelector("[data-repeat-trade]");
@@ -18551,13 +18578,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           note.textContent=context?qtySource+" · "+context:qtySource;
           $("gross").append(note);
         }
-        if(terms.current?.catalogLabel||terms.current?.privatePriceOrigin){
+        if(terms.current?.catalogLabel||terms.current?.privatePriceOrigin||terms.current?.calculation){
           const source=selectedPriceSource({appliedTerms:terms.current,privateBasis:payload.privateBasis,
             sku:f.sku.value,qty:f.qty.value,price:f.price.value},
             entries,f.kind.value,f.party.value,f.date.value);
           if(source){
             const note=document.createElement("div");
-            if(terms.current.privatePriceOrigin)note.dataset.privatePriceSource="";
+            if(terms.current.calculation){
+              note.dataset.calculatorSource="";
+              note.dataset.internalNote="";
+              note.className=terms.current.calculation.direction==="lineDiscount"&&Number(terms.current.calculation.qty)!==Number(f.qty.value)?
+                "baljuWarning":"priceNote";
+            }else if(terms.current.privatePriceOrigin)note.dataset.privatePriceSource="";
             else note.dataset.catalogSource="";
             note.textContent=source;
             $("gross").append(note);

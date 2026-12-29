@@ -6172,6 +6172,33 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   console.log("PASS private book sort uses only visible fields and reverses both numeric and text columns");
 }
 {
+  const line={kind:"sale",party:"S1",sku:"PAN",qty:"4",price:"1710"};
+  const calculation={base:1810,price:"1710",qty:"4",direction:"lineDiscount",value:"400"};
+  const before={...line,qtyOrigin:"전용품목",privatePriceOrigin:true,price:"1810",calculation};
+  const {keep}=checkAppliedTerms(before,line);
+  const show=(row,terms)=>recentLineSource({...row,appliedTerms:terms},new Map(),row.kind,row.party,"2026-12-30");
+  assert.match(show(line,keep),/전용품목 수량 4.*단가 계산기.*1,810원 → 1,710원.*400원 할인$/);
+  assert.equal(keep.privatePriceOrigin,undefined);
+  const changed={...line,qty:"6"},rechecked=checkAppliedTerms(keep,changed).keep;
+  assert.match(show(changed,rechecked),/400원 할인.*변경 후 할인액 600원 · 할인액 재확인/);
+  assert.doesNotMatch(show(changed,rechecked),/전용품목/);
+  assert.doesNotMatch(show(line,rechecked),/재확인/);
+  assert.match(show({...changed,qty:""},rechecked),/변경 수량 확인 필요/);
+  assert.equal(checkAppliedTerms(rechecked,{...changed,price:"1711"}).keep,null);
+  for(const change of [{party:"S2"},{kind:"purchase"},{sku:"LID"}]){
+    assert.equal(show({...changed,...change},rechecked),"");
+    const reset=checkAppliedTerms(rechecked,{...changed,...change});
+    assert.equal(reset.keep,null);
+    assert.equal(reset.resetPrice,false);
+  }
+  for(const [direction,price,caption] of [["add","1991","10% 할증"],["subtract","1629","10% 할인"]]){
+    const item={...line,price,kind:"purchase"};
+    const terms={...item,price:null,calculation:{base:1810,price,direction,value:"10"}};
+    assert.ok(show(item,checkAppliedTerms(terms,item).keep).includes(caption));
+  }
+  console.log("PASS manual calculator adjustments retain quantity provenance and recheck a fixed discount after quantity edits");
+}
+{
   const applied={kind:"sale",party:"S-1",sku:"A",qty:"3",price:"1200"};
   const input={...applied,tax:"360",memo:"납품",manualStock:"WH"};
   assert.deepEqual(checkAppliedTerms(applied,input),{keep:applied});
@@ -6892,7 +6919,21 @@ import {gradeReference,manualItemReference,manualPriceError,batchItemReference,b
   assert.equal(stock.available,11);
   console.log("PASS manual inventory preview checks available vs inspection stock, exact quantities and reverse effects");
 }
-import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals} from "../static/erp/desktop.js";
+import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals,normalizePriceRate} from "../static/erp/desktop.js";
+{
+  const apply=(value,mode)=>{
+    const rate={value},direction={value:mode};
+    normalizePriceRate(rate,direction);
+    return [rate.value,direction.value];
+  };
+  assert.deepEqual(apply("-10","add"),["10","subtract"]);
+  assert.deepEqual(apply("−0.25","subtract"),["0.25","subtract"]);
+  assert.deepEqual(apply("+99.99","subtract"),["99.99","add"]);
+  assert.deepEqual(apply("-10","lineDiscount"),["-10","lineDiscount"]);
+  for(const invalid of ["10","-","--2","1-2","-100","-1e2","-1.234"])
+    assert.deepEqual(apply(invalid,"add"),[invalid,"add"]);
+  console.log("PASS signed rates select a single markup or discount without changing fixed amounts");
+}
 {
   const rows=[{reference:{qty:3,price:1500}},{reference:{qty:2,price:105}}];
   const totals=direction=>batchAdjustmentTotals(rows,row=>({

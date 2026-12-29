@@ -4060,6 +4060,16 @@ export function bulkItemCaption({qty,price}){
   };
 }
 
+// A sign explicitly selects a direction, never a second multiplier. Leave
+// unsigned input, incomplete values and the fixed-amount discount alone.
+export function normalizePriceRate(input,direction){
+  if(!["add","subtract"].includes(direction.value)||!/^[-−+]\d{1,2}(?:\.\d{1,2})?$/.test(input.value))return;
+  const caret=input.selectionStart;
+  direction.value=input.value[0]==="+"?"add":"subtract";
+  input.value=input.value.slice(1);
+  if(caret!=null)input.setSelectionRange(Math.max(0,caret-1),Math.max(0,caret-1));
+}
+
 export function batchAdjustmentTotals(ready,valuesFor){
   let before=0n,after=0n;
   for(const line of ready){
@@ -4302,7 +4312,9 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
             '<input aria-label="기준 단가 조정률 (%)" placeholder="선택 · 0~99.99" inputmode="decimal" autocomplete="off">';
           direction=rateBox.firstElementChild;
           rate=rateBox.lastElementChild;
-          rate.oninput=direction.onchange=show;
+          rate.title="−10은 10% 할인, +10은 10% 할증";
+          rate.oninput=()=>{normalizePriceRate(rate,direction);show();};
+          direction.onchange=show;
           note.before(rateBox);
         }
         fillCatalog=document.createElement("button");
