@@ -3137,6 +3137,114 @@ export function quickHistoryPayment(row,books){
   return "입력 시 예정 · "+method+" · "+(book?.name?bookLabel(book):"장부 재확인");
 }
 
+function validQuickLine(e){
+  return !entryAmountIssue({qty:e.quantity,price:e.price,tax:e.tax})&&e.quantity*e.price+e.tax===e.gross;
+}
+
+// A payment refers to an item through its exact ledger line, never through
+// the displayed voucher number. Keep the two amounts separate.
+export function quickItemBreakdown(row,finance){
+  const unavailable='<p role="alert">선택한 품목과 원전표를 확인할 수 없습니다. 다시 조회하세요.</p>';
+  const {entries,products,books}=finance;
+  const payment=["receipt","payment"].includes(row.kind),linked=payment||row.kind.endsWith("_return");
+  const source=linked?uniqueRecord(entries,row.target_id):row;
+  if(!uniqueEntryIds(entries)||uniqueRecord(entries,row.id)!==row||!source||!row.party_id||
+     source.party_id!==row.party_id||!trades.includes(source.kind)||source.cost_type||
+     linked&&(source.state!=="posted"||source.kind!==(payment?(row.kind==="receipt"?"sale":"purchase"):row.kind.split("_")[0])||
+       !payment&&(source.sku_id!==row.sku_id||source.price!==row.price)||
+       row.balju_order&&row.balju_order!==source.balju_order||row.balju_line&&row.balju_line!==source.balju_line))return unavailable;
+  const product=uniqueRecord(products,source.sku_id);
+  if(!product||!validQuickLine(source)||!validQuickLine(row))return unavailable;
+  const account=quickHistoryPayment(row,uniqueCashBooks(books));
+  const field=(key,value)=>value?`<dt>${key}</dt><dd>${esc(value)}</dd>`:"";
+  const amount=(key,value,total=false)=>
+    `<dt>${key}</dt><dd data-value="${total?"total":"part"}">${amountHTML(value,true)}</dd>`;
+  function amounts(line){
+    const {gross,tax}=quickHistoryAmounts(line);
+    return amount("금액",gross-tax)+amount("세액",tax)+amount("합계",gross,true);
+  }
+  const state=row.reversal_id?"취소 · 원래 금액":row.state==="draft"?"초안":"확정";
+  let body=field("전표",recentVoucherLabel(row)+" · "+state)+field("거래일",row.trade_date)+
+    field("거래처",[row.party,row.party_code].filter(Boolean).join(" · "))+field("적요",row.memo)+field("결제장부",account);
+  if(payment)body+=amount(row.kind==="receipt"?"수금액":"지급액",row.gross,true);
+  else body+=field("품목",quickHistoryItem(row,product))+amounts(row);
+  if(linked&&!payment&&Number.isSafeInteger(row.credit_amount)&&row.credit_amount>0&&row.credit_amount<=row.gross&&
+      ["carry","refund"].includes(row.return_mode))
+    body+=amount(row.return_mode==="carry"?"차감 대상":"환불 대상",row.credit_amount);
+  if(linked){
+    body+=`</dl><h3>원전표 · ${esc(caption(source))}${source.reversal_id?" · 취소":""}</h3><dl>`+
+      field("전표",recentVoucherLabel(source))+field("거래일",source.trade_date)+
+      field("품목",quickHistoryItem(source,product))+amounts(source);
+  }
+  body+=field("주문",orderReference(source));
+  const adjustment=bookingAdjustment(source,true);
+  if(adjustment)body+="<dt>기장 대조</dt><dd>"+adjustment+"</dd>";
+  if(source.state==="posted"&&!source.reversal_id){
+    const room=draftReturnReview(finance).priceRoom(source);
+    body+=field("반품 수량",room);
+    const pending=[];
+    const issue=!Number.isSafeInteger(source.remaining)||source.remaining<0||
+      settlementLinkBlock(new Map([[source.id,source]]),entries,pending);
+    const reserved=issue?0n:draftAllocations(pending).get(source.id)||0n;
+    if(issue||reserved>source.remaining)body+=field("미결","원장 확인 필요");
+    else{
+      body+=amount(source.kind==="sale"?"미수금":"미지급금",source.remaining);
+      if(reserved)body+=amount("초안 배정",reserved);
+    }
+  }
+  const detail="<dl>"+body+"</dl>";
+  // Only the original one-voucher input has a combined total. Separate
+  // entries saved at the same time, receipts and returns stay on their line.
+  if(linked||!row.voucher_ref)return detail;
+  const group=entries.filter(e=>e.manual_group===row.manual_group);
+  if(!row.manual_group||!uniqueEntryIds(products)||group.some(e=>!e.quick_entry||e.author!==row.author||
+      e.voucher_count!==row.voucher_count||!validQuickLine(e)||e.remaining!=null&&!Number.isSafeInteger(e.remaining)))return unavailable;
+  const voucher=voucherDetails(group,row),catalog=new Map(products.map(e=>[e.id,e]));
+  if(!voucher||voucher.lines.some(e=>!catalog.has(e.sku_id)))return unavailable;
+  const lines=voucher.lines.map(e=>`<li aria-current="${e.id===row.id}"><span>${esc(quickHistoryItem(e,catalog.get(e.sku_id)))}</span>
+    ${amountHTML(e.gross,true)}</li>`).join("");
+  return detail+`<div data-quick-voucher><h3>전표 전체 · ${voucher.lines.length}행</h3>
+    <ol>${lines}</ol><dl>${amounts(voucher)}</dl></div>`;
+}
+
+function showQuickItemDetail(list,index,report){
+  const modal=document.createElement("dialog");
+  modal.id="quickItemDetail";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","빠른전표 품목 상세");
+  modal.innerHTML=`<h2>품목 상세</h2><p role="status"></p><div class="itemBody"></div>
+    <div class="buttons"><button type="button" data-previous>이전</button>
+    <button type="button" data-next>다음</button><button type="button" data-close autofocus>닫기</button></div>`;
+  const prev=modal.querySelector("[data-previous]"),next=modal.querySelector("[data-next]"),close=modal.querySelector("[data-close]");
+  function show(i){
+    index=i;
+    const {row}=list[i];
+    modal.querySelector("p").textContent=caption(row)+" · "+(i+1)+" / "+list.length+" · "+
+      String(report.asOf).slice(0,19).replace("T"," ")+" 조회 기준";
+    modal.querySelector(".itemBody").innerHTML=quickItemBreakdown(row,report.finance);
+    prev.disabled=i===0;
+    next.disabled=i===list.length-1;
+    if(modal.open&&(!modal.contains(document.activeElement)||document.activeElement.disabled))close.focus();
+    modal.scrollTop=0;
+  }
+  prev.onclick=()=>show(index-1);
+  next.onclick=()=>show(index+1);
+  close.onclick=()=>modal.close();
+  modal.onkeydown=e=>{
+    const position=journalRowStep(e,index,list.length);
+    if(position===undefined)return;
+    e.preventDefault();
+    show(position);
+  };
+  modal.onclose=()=>{
+    modal.remove();
+    list[index].button.focus();
+  };
+  show(index);
+  document.body.append(modal);
+  modal.showModal();
+}
+
 export function quickHistoryMonth(start,today){
   if(!tradeWeekday(start)||!tradeWeekday(today)||start>today)return null;
   const from=start.slice(0,8)+"01";
@@ -3289,7 +3397,7 @@ function quickLinkedReviewError(db,fresh,row,side){
      source.party_id!==row.party_id||!tradeWeekday(source.trade_date)||source.trade_date>row.trade_date||
      !Number.isSafeInteger(source.remaining)||source.remaining<0||source.remaining!==old.remaining||
      entryAmountIssue({qty:source.quantity,price:source.price,tax:source.tax})||
-     source.quantity*source.price+source.tax!==source.gross)return mismatch;
+     source.quantity*source.price+source.tax!==source.gross||bookingReviewAmount(source)===null)return mismatch;
   const party=uniqueRecord(fresh.parties,row.party_id);
   if(!party||!acceptsTradeParty(party,side)||party.code!==row.party_code||source.party_code!==party.code||
      voucherCatalogChange(old,db,fresh)||settlementPlanChange(old,source,before.books,finance.books)||
@@ -3603,7 +3711,7 @@ function quickHistory(db,day,onSaved,api,report){
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
       반입·반출은 감액으로 표시합니다. 취소 건은 원래 금액으로 따로 합산합니다.<br>
       ‘입력 시 예정’은 매입·매출 입력 당시 지정한 결제방법과 장부입니다. 실제 수금·지급은 별도 행이며 잔액은 원장에서 확인하세요.</small>`;
-    const links=[];
+    const links=[],details=[];
     for(const [i,cell] of section.querySelectorAll("tbody tr td:nth-child(5)").entries()){
       const r=rows[i].entry,item=quickHistoryItem(r,products.get(r.sku_id));
       const number=cell.previousElementSibling,link=document.createElement("button");
@@ -3655,6 +3763,20 @@ function quickHistory(db,day,onSaved,api,report){
       detail.dataset.historyItem="";
       detail.textContent=[accountNote,item,origin].filter(Boolean).join(" · ");
       cell.append(detail);
+      if(item||["receipt","payment"].includes(r.kind)&&origins.get(r.target_id)?.sku_id){
+        const button=document.createElement("button"),index=details.length;
+        details.push({row:r,button});
+        button.type="button";
+        button.dataset.historyDetail="";
+        button.textContent="품목 상세";
+        button.setAttribute("aria-haspopup","dialog");
+        button.setAttribute("aria-label",voucherNumber(r)+" 품목 상세");
+        button.onclick=()=>showQuickItemDetail(details,index,report);
+        cell.append(button);
+        cell.parentElement.ondblclick=e=>{
+          if(!e.target.closest("button,a,input,select"))button.click();
+        };
+      }
     }
     if(onSaved&&rows.length&&db.permissions.includes("erp_finance_write")){
       const originals=entries===db.finance.entries?null:new Map(db.finance.entries.map(entry=>[entry.id,entry]));

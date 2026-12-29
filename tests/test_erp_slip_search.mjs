@@ -1464,7 +1464,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickItemBreakdown,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1553,6 +1553,47 @@ import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryErro
   const later={...ret,trade_date:"2026-12-20"};
   assert.equal(check(later,[sale,prior,voided,later]),"");
   console.log("PASS quick linked draft review checks order identity, pending payments, closing and dated return limits");
+  const inspect=(entry,entries=[sale,prior,entry],extra={})=>quickItemBreakdown(entry,snapshot(entries,extra).finance);
+  const linked=inspect(ret);
+  for(const text of ["S-101","A-1","-26,056원","32,571원","품목별 10원 반올림","-1원","가능 0개","초안 배정"])
+    assert.ok(linked.includes(text),text);
+  assert.match(inspect(receipt),/수금액.*26,056원/s);
+  assert.match(inspect(refund,[{...sale,remaining:0},prior,paid,refund]),/환불 대상.*26,056원/s);
+  const invalid=[{...sale,reviewed_amount:1234},prior,ret];
+  assert.match(inspect(ret,invalid),/검토액 확인 필요/);
+  assert.ok(check(ret,invalid));
+  assert.doesNotMatch(inspect(receipt),/data-quick-voucher/);
+  for(const change of [{party_id:"other"},{sku_id:"bad"},{target_id:"bad"},{price:2960},{balju_line:"other"},
+                       {gross:26055},{kind:"purchase_return"}])assert.match(inspect({...ret,...change}),/다시 조회/);
+  assert.match(inspect(ret,[sale,sale,prior,ret]),/다시 조회/);
+  assert.match(inspect(ret,undefined,{products:[]}),/다시 조회/);
+  assert.match(inspect(ret,[{...sale,remaining:null},prior,ret]),/원장 확인 필요/);
+  assert.match(inspect(ret,[{...sale,remaining:25000},prior,ret]),/원장 확인 필요/);
+  const reversed={...prior,reversal_id:"v",reversed_on:"2026-12-20"};
+  const canceled=inspect(reversed,[{...sale,remaining:32570},reversed]);
+  assert.match(canceled,/취소 · 원래 금액/);
+  assert.doesNotMatch(canceled,/가능 8/);
+  console.log("PASS quick item drilldown distinguishes return, settlement, reviewed amount, canceled row and exact order line");
+}
+{
+  const head={kind:"sale",trade_date:"2026-12-12",state:"draft",id:"a",party_id:"p",party:"<본사>",author:5,
+    quick_entry:true,manual_group:"a",voucher_ref:"V",voucher_count:2,voucher_line:1,sku_id:"x",quantity:1,
+    price:2961,tax:299,gross:3260,memo:"<i>팬</i>"};
+  const line={...head,id:"b",sku_id:"y",voucher_line:2,quantity:2,price:2993,tax:604,gross:6590};
+  const products=[{id:"x",code:"X",name:"팬",unit:"개"},{id:"y",code:"Y",name:"뚜껑",unit:"개"}];
+  const inspect=(entries=[line,head],catalog=products)=>quickItemBreakdown(head,{products:catalog,entries,books:[]});
+  const html=inspect();
+  assert.ok(html.includes("전표 전체 · 2행"));
+  for(const text of ["8,947원","903원","9,850원","&lt;본사&gt;","&lt;i&gt;팬&lt;/i&gt;"])assert.ok(html.includes(text));
+  assert.match(html,/aria-current="true"><span>X · 팬.*aria-current="false"><span>Y · 뚜껑/s);
+  for(const change of [{voucher_line:1},{manual_group:"other"},{party_id:"q"},{voucher_count:3},
+      {author:6},{state:"posted"},{gross:6589},{quick_entry:false},{voucher_ref:"other"},{sku_id:"missing"}])
+    assert.match(inspect([head,{...line,...change}]),/다시 조회/);
+  assert.match(inspect([head]),/다시 조회/);
+  assert.match(inspect(undefined,[...products,products[1]]),/다시 조회/);
+  const single={...head,voucher_ref:null,voucher_line:null,voucher_count:null};
+  assert.doesNotMatch(quickItemBreakdown(single,{products,entries:[single,line],books:[]}),/전표 전체|9,850원|뚜껑/);
+  console.log("PASS quick item detail totals only complete single vouchers after per-line tax adjustment");
 }
 {
   const db={actor:5,permissions:["erp_finance_view","erp_finance_write"],finance:{}};
