@@ -2190,6 +2190,8 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.journalPrint .buttons{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:7px;padding:8px;position:static}
  #tradePreview.journalPrint label{display:block;min-width:0;font-size:13px}
  #tradePreview.quickHistory input[type=date]{display:block;width:100%}
+ #tradePreview.quickHistory [data-history-input-day]{white-space:normal;line-height:1.35}
+ #tradePreview.quickHistory [data-history-input-day] time{display:block;font-size:13px;font-variant-numeric:tabular-nums}
  #tradePreview.quickHistory .quickRows td:nth-child(5){grid-column:1/-1;background:var(--soft)}
  #tradePreview.quickHistory .printSum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 6px}
  #tradePreview.quickHistory .printSum>span:first-child{grid-column:1/-1;text-align:left}

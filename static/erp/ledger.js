@@ -3118,11 +3118,11 @@ export function recentQuickParty(db){
 }
 
 export function quickHistoryRows(entries,actor,from,to,state){
-  if(!Number.isSafeInteger(actor)||actor<=0||!from||!to||from>to)return [];
+  if(!Number.isSafeInteger(actor)||actor<=0||!tradeWeekday(from)||!tradeWeekday(to)||from>to)return [];
   const rows=[];
   for(const entry of entries){
     if(entry.quick_entry!==true||entry.author!==actor||!["draft","posted"].includes(entry.state)||
-        entry.trade_date<from||entry.trade_date>to)continue;
+        entry.trade_date<from||entry.trade_date>to||!tradeWeekday(entry.trade_date))continue;
     const status=entry.reversal_id?"reversed":entry.state;
     if(state&&state!==status)continue;
     rows.push({entry,status});
@@ -3857,22 +3857,26 @@ function editQuickDraft(db,api,row,done){
 }
 
 // Keep the refreshed report across openings without replacing in-progress form data.
-function quickHistoryLauncher(db,api,day,onSaved,refresh,navigate){
+function quickHistoryLauncher(db,api,day,{onSaved,refresh,navigate,inputDay}={}){
   const report={actor:db.actor,finance:db.finance,parties:db.parties,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh,navigate,
     stockLabel:quickHistoryStock(db)};
-  return ()=>quickHistory(db,day(),onSaved,api,report);
+  // Capture the parent date once per opening, independently of later report filters.
+  return ()=>{
+    const initial=day();
+    quickHistory(db,initial,onSaved,api,report,inputDay?inputDay():initial);
+  };
 }
-function quickTodayButton(db,api){
+function quickTodayButton(db,api,inputDay){
   const button=document.createElement("button");
   button.type="button";
   button.dataset.quickToday="";
   button.setAttribute("aria-haspopup","dialog");
   button.title="오늘 내가 저장한 빠른전표 조회";
   button.textContent="오늘거래 내역 · 내 빠른전표";
-  button.onclick=quickHistoryLauncher(db,api,kstDate);
+  button.onclick=quickHistoryLauncher(db,api,kstDate,{inputDay});
   return button;
 }
-function quickHistory(db,day,onSaved,api,report){
+function quickHistory(db,day,onSaved,api,report,inputDay){
   if($("tradePreview"))return;
   const modal=document.createElement("dialog"),today=kstDate();
   modal.id="tradePreview";
@@ -3885,6 +3889,7 @@ function quickHistory(db,day,onSaved,api,report){
     <label>시작일<input type="date" name="from" value="${day}" max="${today}" required></label>
     <label>종료일<input type="date" name="to" value="${day}" max="${today}" required></label>
     <label>상태<select name="state"><option value="">전체</option>${opts(Object.entries(labels))}</select></label>
+    <button type="button" data-history-input-day hidden title="상태를 유지하고 입력 중인 거래일 하루만 조회">입력 거래일 <time></time></button>
     <button type="button" data-history-today title="상태를 유지하고 거래일을 오늘로 설정">오늘 거래</button>
     <button type="button" data-history-month title="시작일이 속한 달의 첫날부터 말일까지 선택합니다. 이번 달은 오늘까지입니다.">시작일 기준 월 선택</button>
     <button type="button" data-history-refresh>다시 조회</button>
@@ -3895,9 +3900,15 @@ function quickHistory(db,day,onSaved,api,report){
   const print=form.querySelector("[type=submit]");
   const reload=form.querySelector("[data-history-refresh]"),status=form.querySelector("[data-history-status]");
   const month=form.querySelector("[data-history-month]");
+  const originalDay=form.querySelector("[data-history-input-day]");
+  const validInput=!!tradeWeekday(inputDay)&&inputDay<=today;
+  if(validInput)originalDay.querySelector("time").textContent=inputDay;
   let refreshFavorites;
   function draw(restore=false){
     refreshFavorites=null;
+    const limit=kstDate();
+    f.from.max=f.to.max=limit;
+    originalDay.hidden=!validInput||inputDay>=limit;
     const from=f.from.value,to=f.to.value;
     print.disabled=true;
     month.disabled=!f.from.validity.valid;
@@ -4087,18 +4098,17 @@ function quickHistory(db,day,onSaved,api,report){
     if(quickFavoriteChanged(db.actor,true,e.key)||quickFavoriteChanged(db.actor,false,e.key))refreshFavorites?.();
   };
   form.oninput=()=>draw();
+  function setPeriod(from,to=from){
+    f.from.value=from;
+    f.to.value=to;
+    draw();
+  }
   month.onclick=()=>{
-    const limit=kstDate(),range=quickHistoryMonth(f.from.value,limit);
-    if(!range)return;
-    f.from.max=f.to.max=limit;
-    f.from.value=range.from;
-    f.to.value=range.to;
-    draw();
+    const range=quickHistoryMonth(f.from.value,kstDate());
+    if(range)setPeriod(range.from,range.to);
   };
-  form.querySelector("[data-history-today]").onclick=()=>{
-    f.from.value=f.to.value=f.from.max=f.to.max=kstDate();
-    draw();
-  };
+  originalDay.onclick=()=>{if(validInput)setPeriod(inputDay);};
+  form.querySelector("[data-history-today]").onclick=()=>setPeriod(kstDate());
   form.onsubmit=e=>{e.preventDefault();draw();if(!print.disabled)window.print();};
   form.querySelector("[data-close]").onclick=()=>modal.close();
   if(onSaved)window.addEventListener("storage",sync);
@@ -4203,7 +4213,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     modal.remove();
     switchBook(chosen,notice);
   };
-  if(!source)modal.querySelector("[data-quick-report]").onclick=quickHistoryLauncher(db,api,day,syncFavorites,refresh,navigate);
+  if(!source)modal.querySelector("[data-quick-report]").onclick=quickHistoryLauncher(db,api,day,{onSaved:syncFavorites,refresh,navigate});
   function syncFavorites(book){
     if(book!==cash)return;
     render();
@@ -16539,7 +16549,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       select("original","확정 전표",[],"")+'<p id="originalInfo" role="status"></p><div id="originalNotes"></div>'+
       '<button type="button" id="originalHistory" data-review-history aria-haspopup="dialog" hidden>원전표 이력</button>'+
       (request.op==="pickOriginal"?' <button type="button" id="originalProductHistory" aria-haspopup="dialog" aria-keyshortcuts="F8" hidden>품목 거래내역 (F8)</button>':"");
-    if(request.quickDay)$("moneyFields").append(quickTodayButton(db,api));
+    if(request.quickDay)$("moneyFields").append(quickTodayButton(db,api,()=>request.quickDay));
     const scopeLabel=originalScope(request.ledgerParty);
     if(scopeLabel){
       const scope=document.createElement("small");
@@ -18342,7 +18352,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       else chooseQuickSettlement(selection.kind,lookupDay,restore);
     };
     if(quickDay&&draft&&!recoveries.length)$("moneyTitle").textContent="빠른전표입력";
-    if(quickDay&&draft)$("moneyFields").append(quickTodayButton(db,api));
+    if(quickDay&&draft)$("moneyFields").append(quickTodayButton(db,api,()=>form.elements.date.value));
     if(regular)form.elements.date.dataset.manualDay="";
     if(fromMoves)$("moneyTitle").textContent="재고 수불부 · 수기 거래 입력";
     const applyBookCategory=form.elements.slipCategory&&bindVoucherCategories(form.elements.slipCategory,db.finance,()=>showRepeatWarning(),async()=>{

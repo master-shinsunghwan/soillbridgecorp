@@ -6105,6 +6105,13 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.deepEqual(results("draft"),[sample]);
   assert.deepEqual(quickHistoryRows(entries,3,to,from,""),[]);
   assert.deepEqual(quickHistoryRows(entries,null,from,to,""),[]);
+  for(const trade_date of [undefined,null,"","2026-01-10 00:00","2026-01-00","2026-02-29"]){
+    const invalid=[{...sample,trade_date}];
+    assert.deepEqual(quickHistoryRows(invalid,3,from,"2026-03-01",""),[]);
+    assert.deepEqual(quickHistoryRows(entries,3,from,trade_date,""),[]);
+  }
+  assert.deepEqual(quickHistoryRows(entries,3,from,from,"draft").map(r=>r.entry),[sample]);
+  console.log("PASS quick history excludes invalid trade dates and can restore the exact entry day");
   console.log("PASS quick voucher history requires recorded origin and author, separates statuses and checks both dates");
 }
 {
