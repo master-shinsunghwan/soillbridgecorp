@@ -2475,7 +2475,26 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   console.log("PASS sale collision hints compare exact terms across sources and distinguish zero tax from incomplete input");
 }
 
-import {matchingSlipMemos,saveSlipMemo} from "../static/erp/ledger.js";
+import {matchingSlipMemos,saveSlipMemo,savedSlipMemo} from "../static/erp/ledger.js";
+{
+  const first={id:"m",party:"P",book:null,date:"2026-12-23",body:"첫 줄",fixed:true,revision:1};
+  const next={...first,revision:2,body:"두 번째\n<b>"};
+  assert.equal(savedSlipMemo(first,[first]),first);
+  assert.equal(savedSlipMemo(first,[{...next,id:"other"},next]),next);
+  for(const rows of [null,{},[],[null],[next,next],...[
+    {id:"other"},{party:"X"},{book:"P"},{party:null,book:"P"},{fixed:1},{body:" "},{body:1},
+    {body:"장".repeat(1001)},{date:"2026-02-29"},{date:"2026-12-22"},{revision:1},{revision:0},{revision:1.5}
+  ].map(patch=>[{...next,...patch}])])assert.equal(savedSlipMemo(first,rows),null);
+  assert.equal(savedSlipMemo(next,[first]),null);
+  const released={...next,fixed:false,date:"2026-12-22"};
+  assert.equal(savedSlipMemo(first,[released]),released);
+  const repinned={...released,revision:3,fixed:true};
+  assert.equal(savedSlipMemo(first,[repinned]),repinned);
+  const cash={...first,book:"P",party:null};
+  assert.equal(savedSlipMemo(cash,[{...cash,revision:2,body:"입금"}]).body,"입금");
+  assert.equal(savedSlipMemo(cash,[next]),null);
+  console.log("PASS memo comparison follows only a unique revision in the same book and respects pinning");
+}
 {
   const data={op:"slip_memo",request:"same-id",body:"고정",fixed:true,revision:1};
   let calls=0;

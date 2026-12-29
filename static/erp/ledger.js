@@ -1,5 +1,5 @@
 import {amountHTML,amountTone,highlightWon} from "./amounts.js";
-import {tradeTone,tradeAttribute,tradeLabel,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -5951,6 +5951,23 @@ export function matchingSlipMemos(rows,accounts,{from,to,account,query,fixedMode
   }).sort((a,b)=>Number(b.fixed)-Number(a.fixed)||b.date.localeCompare(a.date));
 }
 
+// Memo IDs are stable across edits. A comparison must never change the selected book.
+export function savedSlipMemo(previous,rows){
+  if(!previous?.id||!Array.isArray(rows))return null;
+  const matches=rows.filter(r=>r?.id===previous.id);
+  if(matches.length!==1)return null;
+  const row=matches[0];
+  if(!!row.party===!!row.book||row.party!==previous.party||row.book!==previous.book||
+      !Number.isSafeInteger(row.revision)||row.revision<previous.revision||
+      typeof row.fixed!=="boolean"||typeof row.date!=="string"||!tradeWeekday(row.date)||
+      typeof row.body!=="string"||!row.body.trim()||[...row.body].length>1000)return null;
+  if(row.revision===previous.revision&&
+      (row.date!==previous.date||row.fixed!==previous.fixed||row.body!==previous.body))return null;
+  // A fixed memo must be unpinned first before its date can change.
+  if(row.revision===previous.revision+1&&row.fixed&&previous.fixed&&row.date!==previous.date)return null;
+  return row;
+}
+
 // A lost response may follow a commit. Never retry a memo automatically or
 // treat an unrelated JSON response as a successful save.
 export async function saveSlipMemo(api,data){
@@ -5988,7 +6005,7 @@ export function slipMemos(db,api,view,scope="",focused=null){
       </div>
       <p role="status"></p><div class="pickerList"></div>
       <div class="buttons"><button type="button" data-close>닫기</button>
-        <button type="button" data-reload>다시 조회</button>
+        <button type="button" data-reload aria-keyshortcuts="F5">다시 조회 (F5)</button>
         ${write?'<button type="button" class="primary" data-add>메모 추가</button>':""}</div>
     </section>
     <form hidden>
@@ -6001,9 +6018,12 @@ export function slipMemos(db,api,view,scope="",focused=null){
         <small>내부용 메모입니다. 잔액·재고에 반영되지 않으며 거래명세서에도 표시되지 않습니다.</small>
         ${write?'<small class="slipKeys">Ctrl+Enter 저장　·　Shift+Esc 저장하지 않고 목록으로</small>':""}
         <strong role="alert" tabindex="-1"></strong>
+        ${write?'<small data-saved-memo data-internal-note aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;overflow:auto" tabindex="0" hidden></small>':""}
       </div>
       <div class="buttons"><button type="button" data-back>목록으로</button>
-        ${write?'<button type="submit" aria-keyshortcuts="Control+Enter" class="primary">저장</button>':""}</div>
+        ${write?`<button type="button" data-compare-memo aria-keyshortcuts="F5" hidden>저장본 확인 (F5)</button>
+        <button type="button" data-use-saved hidden>저장본 불러오기</button>
+        <button type="submit" aria-keyshortcuts="Control+Enter" class="primary">저장</button>`:""}</div>
     </form>`;
   const el=s=>modal.querySelector(s),section=el("section"),form=el("form"),f=form.elements,
     title=el("h2"),status=el("[role=status]"),list=el(".pickerList"),error=el("[role=alert]"),
@@ -6027,14 +6047,25 @@ export function slipMemos(db,api,view,scope="",focused=null){
     el(".memoFilters").append(button);
     shortcuts.push(button);
   }
-  let rows=[],current,request,busy=false,needsReload=false;
+  const compare=el("[data-compare-memo]"),saved=el("[data-saved-memo]"),restore=el("[data-use-saved]");
+  const save=el("button[type=submit]");
+  let rows=[],current,request,busy=false,needsReload=false,latest,stale=false;
+  const addMemo=el("[data-add]");
+  function updateAdd(){
+    if(addMemo)addMemo.disabled=busy||!accounts.size||needsReload||!!slipPeriodError(from,to);
+  }
   function draw(message=""){
     for(const button of shortcuts)button.setAttribute("aria-pressed",String(account.value===button.dataset.memoAccount));
+    updateAdd();
     if(!rows)return; // Keep loading and retry messages visible when changing books.
-    const matches=matchingSlipMemos(rows,accounts,{from:from.value,to:to.value,account:account.value,query:search.value,fixedMode:fixedMode.value});
+    const invalid=slipPeriodError(from,to);
     list.replaceChildren();
-    status.textContent=message+(from.value&&to.value&&from.value>to.value?"조회 기간을 확인하세요.":
-      matches.length?matches.length+"건 · "+(fixedMode.value==="period"?"기간 내 고정메모 우선":fixedMode.selectedOptions[0].text):"조회된 메모가 없습니다.");
+    if(invalid){
+      status.textContent=message+invalid.message;
+      return;
+    }
+    const matches=matchingSlipMemos(rows,accounts,{from:from.value,to:to.value,account:account.value,query:search.value,fixedMode:fixedMode.value});
+    status.textContent=message+(matches.length?matches.length+"건 · "+(fixedMode.value==="period"?"기간 내 고정메모 우선":fixedMode.selectedOptions[0].text):"조회된 메모가 없습니다.");
     for(const row of matches){
       const button=document.createElement("button");
       button.type="button";
@@ -6047,6 +6078,16 @@ export function slipMemos(db,api,view,scope="",focused=null){
   }
   for(const input of [from,to,account,fixedMode])input.oninput=()=>draw();
   bindSearchInput(search,()=>draw());
+  modal.onkeydown=e=>{
+    if(e.key!=="F5"||!plainEntryKey(e,true))return;
+    e.preventDefault();
+    e.stopPropagation();
+    if(busy||e.repeat)return;
+    if(form.hidden){
+      if(list.contains(document.activeElement))search.focus();
+      reload();
+    }else if(write&&current)compare.click();
+  };
   section.onkeydown=e=>{
     if(busy||section.hidden||!["ArrowDown","ArrowUp","Enter","/"].includes(e.key))return;
     if(e.target!==search&&!list.contains(e.target))return;
@@ -6066,7 +6107,6 @@ export function slipMemos(db,api,view,scope="",focused=null){
     status.textContent=message+"조회 중…";
     draw();
     el("[data-reload]").disabled=true;
-    if(write)el("[data-add]").disabled=true;
     try{
       const result=await api({op:"slip_memos",actor:db.actor});
       if(!Array.isArray(result))throw new TypeError();
@@ -6079,13 +6119,21 @@ export function slipMemos(db,api,view,scope="",focused=null){
         "메모 목록을 불러오지 못했습니다. 다시 조회하세요.":e.message);
     }finally{
       el("[data-reload]").disabled=busy=false;
-      if(write)el("[data-add]").disabled=!accounts.size||needsReload;
+      updateAdd();
     }
   }
   function edit(row){
     if(busy)return;
-    current=row;
+    current=latest=row;
     request=requestKey();
+    stale=false;
+    if(write){
+      compare.hidden=!row;
+      compare.removeAttribute("aria-disabled");
+      saved.hidden=restore.hidden=true;
+      saved.textContent="";
+      save.disabled=false;
+    }
     title.textContent=write?(row?"거래 메모 수정":"거래 메모 추가"):"거래 메모 조회";
     error.textContent="";
     section.hidden=true;
@@ -6106,7 +6154,42 @@ export function slipMemos(db,api,view,scope="",focused=null){
     search.focus();
     if(needsReload)reload(message);
   }
-  form.oninput=()=>{error.textContent="";};
+  form.oninput=()=>{if(!stale)error.textContent="";};
+  if(write){
+    compare.onclick=async()=>{
+      if(!current||busy||form.hidden||compare.hasAttribute("aria-disabled"))return;
+      const editing=request;
+      compare.setAttribute("aria-disabled","true");
+      save.disabled=true;
+      restore.hidden=true;
+      saved.hidden=false;
+      saved.textContent="저장된 메모 확인 중…";
+      let result;
+      try{
+        result=await api({op:"slip_memos",actor:db.actor});
+      }catch{
+        // Retain the draft, including its original request ID, after a failed check.
+      }
+      if(!modal.open||form.hidden||editing!==request)return;
+      compare.removeAttribute("aria-disabled");
+      const row=savedSlipMemo(latest,result);
+      if(!row||row.revision===current.revision){
+        save.disabled=stale;
+        saved.textContent=!row||stale?"최신 메모를 확인하지 못했습니다. 다시 조회하세요.":
+          "편집을 시작한 뒤 저장본이 바뀌지 않았습니다.";
+        return;
+      }
+      latest=row;
+      stale=needsReload=true;
+      error.textContent="저장된 메모가 변경되었습니다. 현재 입력을 유지했습니다. 저장본을 불러온 뒤 수정하세요.";
+      saved.textContent="저장본 · "+row.date+" · "+(row.fixed?"고정메모":"일반메모")+"\n"+row.body;
+      restore.hidden=false;
+    };
+    restore.onclick=()=>{
+      if(!stale||form.hidden||busy||restore.hidden||!latest)return;
+      if(confirm("작성 중인 내용을 확인한 저장본으로 바꿀까요? 변경하려면 불러온 뒤 별도로 저장하세요."))edit(latest);
+    };
+  }
   f.fixed.onchange=()=>{
     if(f.fixed.checked&&(!f.date.validity.valid||current?.fixed&&f.date.value!==current.date)){
       f.fixed.checked=false;
@@ -6120,7 +6203,7 @@ export function slipMemos(db,api,view,scope="",focused=null){
   el("[data-back]").onclick=()=>back();
   el("[data-close]").onclick=()=>modal.close();
   el("[data-reload]").onclick=()=>reload();
-  if(write)el("[data-add]").onclick=()=>edit(null);
+  if(addMemo)addMemo.onclick=()=>edit(null);
   form.onkeydown=e=>{
     if(e.isComposing||e.keyCode===229||e.altKey||e.metaKey)return;
     if(e.key==="Escape"&&!e.ctrlKey){
@@ -6135,12 +6218,12 @@ export function slipMemos(db,api,view,scope="",focused=null){
     }
     if(e.ctrlKey&&!e.shiftKey){
       e.preventDefault();
-      if(!busy&&!e.repeat)form.requestSubmit();
+      if(!busy&&!e.repeat&&!save.disabled)form.requestSubmit();
     }
   };
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(!write||busy||form.hidden)return;
+    if(!write||busy||form.hidden||save.disabled)return;
     if(!f.body.value.trim()){error.textContent="메모를 입력하세요.";f.body.focus();return;}
     const [type,id]=f.account.value.split(":");
     if(!accounts.has(f.account.value)){error.textContent="장부를 선택하세요.";return;}
@@ -6155,10 +6238,16 @@ export function slipMemos(db,api,view,scope="",focused=null){
     try{message=await saveSlipMemo(api,data);}
     catch(err){
       error.textContent=err.message;
+      if(current&&err.message?.includes("메모가 변경되었습니다")){
+        stale=true;
+        saved.hidden=restore.hidden=true;
+        error.textContent="메모가 변경되었습니다. 입력은 유지됩니다. 저장본 확인(F5)을 눌러 주세요.";
+      }
       error.focus();
       return;
     }finally{
       for(const c of controls)c.disabled=false;
+      save.disabled=stale;
       busy=false;
     }
     if(!data.fixed&&fixedMode.value==="only")fixedMode.value="period";

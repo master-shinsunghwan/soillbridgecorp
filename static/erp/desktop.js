@@ -5542,6 +5542,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   };
   bindDiscardedLookup(area);
   $("dayMemos").onclick=()=>{
+    if(!validJournalPeriod())return;
     const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
     prepareTradeView();
     openMemos(current);
@@ -5558,6 +5559,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   }
   $("dayCompare").onclick=()=>validJournalPeriod()&&compareStatements(db,{from:$("dayFrom").value,to:$("dayTo").value});
   if($("dayLoadMoves"))$("dayLoadMoves").onclick=()=>{
+    if(!validJournalPeriod())return;
     if(db.permissions.includes("erp_finance_write"))prepareTradeView();
     reviewMoves();
   };
@@ -5585,8 +5587,11 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     }
   }
   function startTrade(kind,entryId){
+    // An invalid filter must not silently fall back to today's entry date.
+    if(kind!=="book"&&!validJournalPeriod())return false;
     prepareTradeView();
     enterTrade(kind,entryId);
+    return true;
   }
   if($("dayEntry")){
     const firstBook=$("dayFirstBook");
@@ -5598,7 +5603,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     $("dayEntry").onclick=e=>{
       const button=e.target.closest("button[data-kind]");
       if(!button)return;
-      startTrade(button.dataset.kind);
+      if(!startTrade(button.dataset.kind))return;
       if(firstBook&&["income","expense"].includes(button.dataset.kind))firstBook.focus();
     };
   }
