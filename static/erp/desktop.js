@@ -5500,6 +5500,22 @@ export function bindSlipDisplay(root,actor,r,product,voucher=null,onSelect=null,
   bindLineVisibility(root,controls,actor,!!unit);
 }
 
+// A slip can cover an already rendered ledger. Refresh only its display
+// controls so changing preferences never re-creates an in-progress draft.
+const lineVisibilityUpdates=new WeakMap();
+function syncLineVisibility(storage,visible){
+  for(const button of document.querySelectorAll("[data-slip-display] button[data-display]")){
+    lineVisibilityUpdates.get(button)?.(storage,visible);
+  }
+}
+if(typeof window!=="undefined")window.addEventListener("storage",event=>{
+  if(!event.key?.startsWith("erp.slipDetail.")||!["0","1"].includes(event.newValue))return;
+  try{
+    if(event.storageArea!==localStorage||localStorage.getItem(event.key)!==event.newValue)return;
+  }catch{return;}
+  syncLineVisibility(event.key,event.newValue==="1");
+});
+
 // The draft editor replaces its rows on each edit. Keep its buttons and
 // display state alive even when the browser cannot persist preferences.
 export function bindLineVisibility(root,controls,actor,hasUnit=true){
@@ -5518,10 +5534,17 @@ export function bindLineVisibility(root,controls,actor,hasUnit=true){
       button.setAttribute("aria-pressed",String(visible));
       root.querySelectorAll("[data-line-"+key+"]").forEach(el=>el.hidden=!visible);
     };
+    if(actor)lineVisibilityUpdates.set(button,(name,next)=>{
+      if(name!==storage||visible===next)return;
+      visible=next;
+      draw();
+    });
     button.onclick=()=>{
       visible=!visible;
       draw();
-      try{if(actor)localStorage.setItem(storage,visible?"1":"0");}catch{}
+      if(!actor)return;
+      try{localStorage.setItem(storage,visible?"1":"0");}catch{}
+      syncLineVisibility(storage,visible);
     };
     controls.append(button);
     draw();
