@@ -9910,7 +9910,9 @@ export function previewTradeRow(row,exempt,review=false){
   // A blocked tax can still match a typed reference arithmetically. Keep the
   // supply comparable but do not mark the gross or tax as reconciled.
   if(change.error)return review?{...row,tax:""}:row;
-  return {...row,tax:String(change.tax)};
+  const preview={...row,tax:String(change.tax)};
+  if(row.taxBasis?.tax===row.tax)preview.taxBasis={...row.taxBasis,tax:preview.tax};
+  return preview;
 }
 
 function tradeRoundingIssue(row,exempt){
@@ -11708,6 +11710,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     list.querySelector(memo?`button[data-review-memo="${index}"]`:`button[data-line="${index}"]:not([data-remove])`)?.focus();
   };
   const redraw=bindLineVisibility(list,display.querySelector("[data-slip-display]"),db.actor);
+  let renderedList="";
   const bulk=$("bulkManualItems");
   const save=$("moneySubmit"),repeat=form.querySelector("[data-continue-entry]");
   const fields=["sku","memo","qty","price","tax"];
@@ -12112,7 +12115,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     }
     batchNotes.hidden=true;
     for(const button of taxButtons)button.hidden=true;
-    if(!multi){list.replaceChildren();return;}
+    if(!multi){renderedList="";list.replaceChildren();return;}
     display.querySelector("strong").textContent="품목 "+lines.length+"건 · 목록 전환 F5";
     lines[current]=read();
     for(const button of taxButtons){
@@ -12223,7 +12226,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     const expanded=list.querySelector("[data-voucher-tax]")?.open;
     const duplicateLinks=(issue?.indices||[]).map(i=>
       `<button type="button" data-duplicate-line="${i}">${i+1}번 수정</button>`).join(" ");
-    list.innerHTML=items+`<div class="manualSum" role="status">
+    const markup=items+`<div class="manualSum" role="status">
       ${memoReviews.length?`<div class="lineConflict" data-old-item-summary>적요 재확인 ${memoReviews.length}건 · ${memoReviews.join(", ")}번 품목의 적요에 이전 품목명이 남아 있습니다.</div>`:""}
       ${qtyReviews.length?`<div class="lineConflict">수량 재확인 ${qtyReviews.length}건 · 단위가 바뀐 품목 번호를 누르면 수량 칸으로 이동합니다.<br>${qtyReviews.join(" ")}</div>`:""}
       ${unchecked.length?`<div class="lineConflict">${f.kind.value==="sale"?"매출":"매입"} 중복 확인 불가 ${unchecked.length}건 · 품목 번호를 눌러 다시 조회하세요.<br>${unchecked.join(" ")}</div>`:""}
@@ -12259,6 +12262,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
       <small>여러 품목을 입력할 때 배송비와 수수료는 별도 전표로 입력하세요. F5로 입력란과 목록을 오가고 ↑↓로 이동한 뒤 Enter로 선택하세요. 참고사항과 거래범주는 공통입니다.
       ${single.checked?"전표번호 하나로 저장하고 모든 품목을 함께 확정·취소합니다. 재고 반영은 품목마다 선택합니다.":
         "첫 전표는 입력한 번호, 다음은 -02, -03 순입니다. 전체 또는 품목별 확정이 가능합니다."}</small>`;
+    // Blur commits the amount already shown in the preview. Replacing an
+    // identical list between pointer down and click would lose the row action.
+    if(markup!==renderedList){
+      list.innerHTML=markup;
+      renderedList=markup;
+    }
     redraw();
     $("gross").prepend(current+1+"번째 품목 · ");
   }
@@ -16386,6 +16395,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       recalculate.textContent="수량 기준 세액 적용";
       f.tax.closest("label").after(taxBasis,history,recalculate,restore);
       let manualTax=null;
+      // A balance lookup disables saving, but the operator may still edit.
+      // Replay only the latest field edit against the verified source line.
+      let pendingReturnEdit=null;
       function revisedTax(){
         if(returnWarning||excessReturnLimit(f.qty.value,f.qty.max))return null;
         return retainedReturnTax(r,used,f.qty.value,f.tax.value,manualTax);
@@ -16417,7 +16429,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         restore.textContent="직접 입력한 세액 "+money(manualTax.tax)+"원 복원";
       }
       f.tax.oninput=()=>{
-        manualTax=f.qty.validity.valid?manualReturnTax(r,used,f.qty.value,f.tax.value):null;
+        pendingReturnEdit=returnWarning?"tax":null;
+        manualTax=!returnWarning&&f.qty.validity.valid?manualReturnTax(r,used,f.qty.value,f.tax.value):null;
         showTaxChange();
       };
       restore.onclick=()=>{
@@ -16429,7 +16442,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       };
       f.movement?.addEventListener("change",()=>{manualTax=null;showTaxChange();});
       f.qty.oninput=()=>{
-        if(!returnWarning)f.tax.value=returnLineTax(r,used,f.qty.value);
+        pendingReturnEdit=returnWarning?"qty":null;
+        f.tax.value=returnWarning?"":returnLineTax(r,used,f.qty.value);
         showTaxChange();
       };
       f.qty.oninput();
@@ -16600,6 +16614,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             if(exhausted||returnWarning)note.textContent=exhausted?.detail||returnWarning;
             else note.innerHTML=originalMoneyHTML(returnBalanceText(r,used)||
               "원전표 잔여 "+money(available)+" · 잔여 세액 "+money(r.tax)+"원");
+            if(!returnWarning&&pendingReturnEdit){
+              if(pendingReturnEdit==="qty")f.tax.value=returnLineTax(r,used,f.qty.value);
+              else if(!excessReturnLimit(f.qty.value,f.qty.max))
+                manualTax=manualReturnTax(r,used,f.qty.value,f.tax.value);
+              pendingReturnEdit=null;
+            }
             showTaxChange();
             showSplit(fresh,allocations);
             refreshSourceNotes(r,notesOpen);
