@@ -3580,6 +3580,13 @@ export function quickHistoryError(db,fresh){
   return quickSnapshotError(db,fresh)||(uniqueEntryIds(fresh.finance.entries)?"":invalidEntryIds);
 }
 
+// Reject malformed groups before removing separators. Never let maxlength
+// turn an oversized paste into a smaller, valid transaction.
+function revisionDigits(value){
+  const text=String(value??"");
+  return wholeWonInput(text)?text.replaceAll(",",""):"";
+}
+
 export function quickRevisionData(row,values,actor,request,exempt=false){
   const trade=trades.includes(row.kind);
   if(!row.quick_editable||!row.quick_entry||row.author!==actor||row.state!=="draft"||
@@ -3587,17 +3594,24 @@ export function quickRevisionData(row,values,actor,request,exempt=false){
       row.manual_group||row.manual_stock_id||row.movement_id||row.balju_order||row.balju_link||
       row.balju_line||row.booking_batch||row.bank_ref||row.target_id||row.private_basis||row.due_plan)
     return {error:"본인이 입력한 미확정 단일 빠른전표만 수정할 수 있습니다."};
-  const qty=trade?values.qty:"1",price=values.price,tax=trade?values.tax:"0";
+  const qty=trade?values.qty:"1",price=revisionDigits(values.price),tax=trade?revisionDigits(values.tax):"0";
   const issue=entryAmountIssue({qty,price,tax});
-  if(issue)return {error:issue.message};
+  if(issue){
+    const {field}=issue;
+    if(field!=="qty"&&values[field]&&!revisionDigits(values[field])){
+      const label=field==="tax"?"세액은":trade?"단가는":"금액은";
+      return {field,error:label+" 12자리 이내 정수로 입력하세요. 쉼표는 천 단위로만 사용하세요."};
+    }
+    return {field,error:field==="price"&&!trade?"금액을 1원 이상의 12자리 이내 정수로 입력하세요.":issue.message};
+  }
   const memo=values.memo.trim();
   if(!memo||memo.length>160)return {error:"적요를 1~160자로 입력하세요."};
-  if(trade&&exempt&&Number(tax))return {error:"면세 품목의 세액을 확인하세요."};
-  const rounding=trade&&roundItemGross(qty,price,tax,exempt);
-  if(rounding?.error)return rounding;
+  if(trade&&exempt&&Number(tax))return {field:"tax",error:"면세 품목의 세액을 확인하세요."};
+  const rounding=trade?roundItemGross(qty,price,tax,exempt):null;
+  if(rounding?.error)return {field:"tax",error:rounding.error};
   const adjusted=rounding?.tax??Number(tax),supply=Number(qty)*Number(price);
   if(Number(qty)===row.quantity&&Number(price)===row.price&&adjusted===row.tax&&memo===row.memo)
-    return {error:"변경한 내용이 없습니다.",unchanged:true};
+    return {error:"변경한 내용이 없습니다.",unchanged:true,rounding};
   const data={op:"draft",request,actor,quickEntry:true,replacesQuick:row.id,kind:row.kind,date:row.trade_date,
     reference:row.reference,memo,price:Number(price)};
   if(trade)Object.assign(data,{sku:row.sku_id,party:row.party_id,qty:Number(qty),tax:Number(tax)});
@@ -3605,7 +3619,7 @@ export function quickRevisionData(row,values,actor,request,exempt=false){
   for(const [key,value] of Object.entries({slipNote:row.slip_note,slipPriority:row.slip_priority,
     itemNote:row.item_note,noProof:row.no_proof,proofBasis:row.proof_basis,paymentPlan:row.payment_plan}))
     if(value!=null)data[key]=value;
-  return {data,gross:supply+adjusted,supply,adjusted};
+  return {data,gross:supply+adjusted,supply,adjusted,rounding};
 }
 
 // A draft is absent from posted balances. Apply the proposed total once,
@@ -3798,9 +3812,9 @@ function editQuickDraft(db,api,row,done){
     <p>${[row.trade_date,row.reference,row.party_code,row.party||row.book,product?.code,product?.name].filter(Boolean).map(esc).join(" · ")}</p>
     <form autocomplete="off">
       <div class="pickerFields">
-        ${trade?'<label>수량<input name="qty" inputmode="numeric" maxlength="8" required></label>':""}
-        <label>${trade?"단가":"금액"}<input name="price" inputmode="numeric" maxlength="12" required></label>
-        ${trade?'<label>세액<input name="tax" inputmode="numeric" maxlength="12" required></label>':""}
+        ${trade?'<label>수량<input name="qty" inputmode="numeric" required></label>':""}
+        <label>${trade?"단가":"금액"}<input name="price" inputmode="numeric" required></label>
+        ${trade?'<label>세액<input name="tax" inputmode="numeric" required></label>':""}
       </div>
       <div class="pickerFields revisionMemo"><label>적요<input name="memo" maxlength="160" required aria-keyshortcuts="F12"></label>
         <button type="button" data-revision-description aria-haspopup="dialog">적요 찾기 (F12)</button></div>
@@ -3850,9 +3864,34 @@ function editQuickDraft(db,api,row,done){
   details.onclick=()=>{
     if(!busy&&!details.disabled&&bookId)cashBookInfo({...db,finance:{...db.finance,books}},bookId,null,null,modal);
   };
-  f.price.value=row.price;
   f.memo.value=row.memo;
-  if(trade){f.qty.value=row.quantity;f.tax.value=row.tax;}
+  if(trade)f.qty.value=row.quantity;
+  const amounts=trade?[f.price,f.tax]:[f.price];
+  for(const field of amounts){
+    const initial=revisionDigits(row[field.name]);
+    field.value=initial?money(initial):"";
+    // Keep the caret stable during typing and leave invalid text intact.
+    field.onfocus=()=>{
+      const digits=revisionDigits(field.value);
+      if(!digits||digits===field.value)return;
+      field.value=digits;
+      field.select();
+    };
+    field.onblur=()=>{
+      const digits=revisionDigits(field.value);
+      if(digits)field.value=money(digits);
+    };
+  }
+  // A single-line input would otherwise concatenate separate spreadsheet rows.
+  form.onpaste=e=>{
+    if(e.target.inputMode!=="numeric")return;
+    const cell=(e.clipboardData?.getData("text/plain")||"").replace(/(?:\r\n?|\n)$/,"");
+    if(!/[\r\n\t]/.test(cell))return;
+    e.preventDefault();
+    alert.textContent="숫자는 한 칸씩 붙여넣으세요. 기존 입력값을 유지했습니다.";
+    alert.hidden=false;
+  };
+  let previousPrice=row.price;
   function review(){
     const result=quickRevisionData(row,Object.fromEntries(new FormData(form)),db.actor,request,exempt);
     const info=quickRevisionPayment(row,books,result);
@@ -3862,12 +3901,18 @@ function editQuickDraft(db,api,row,done){
     details.disabled=checking||!!error;
     payment.innerHTML=checking?"장부 잔액 조회 중…":error?"잔액 미확인":
       [esc(info.label),originalMoneyHTML(info.preview),esc(basis)].filter(Boolean).join(" · ");
+    for(const field of amounts)markAmount(field,revisionDigits(field.value));
+    for(const field of [f.qty,...amounts]){
+      if(field)field.setAttribute("aria-invalid",String(result.field===field.name));
+    }
     alert.textContent=error||(result.unchanged?"":result.error||"");
     alert.hidden=!alert.textContent;
     save.disabled=busy||checking||!!error||!!result.error;
     diff.innerHTML="기존 합계 "+amountHTML(row.gross,true)+(result.error?"":(trade?
       " → 공급가 "+amountHTML(result.supply,true)+" + 세액 "+amountHTML(result.adjusted,true)+" = ":" → ")+
       "<strong>"+amountHTML(result.gross,true)+"</strong>");
+    if(result.rounding)diff.innerHTML+="<br><small> "+reviewMoneyHTML(itemRoundingText(result.rounding))+
+      (result.unchanged?" · "+esc(result.error):"")+"</small>";
     return result;
   }
   reload.onclick=async()=>{
@@ -3891,7 +3936,11 @@ function editQuickDraft(db,api,row,done){
     review();
   };
   form.oninput=e=>{
-    if(trade&&(e.target===f.qty||e.target===f.price)&&!exempt)f.tax.value="";
+    if(trade&&!exempt&&(e.target===f.qty||e.target===f.price)){
+      const price=Number(revisionDigits(f.price.value));
+      if(e.target===f.qty||price!==previousPrice)f.tax.value="";
+      previousPrice=price;
+    }
     if(e.target===f.memo){selectedMemo=null;numbers.previewNumber();}
     review();
   };
@@ -3907,6 +3956,7 @@ function editQuickDraft(db,api,row,done){
       if(e.isComposing||e.repeat||e.keyCode===229)return;
       const expand=memoExpansions.get(e.target);
       if(expand){if(!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey)expand();return;}
+      if(review().field===e.target.name)return;
       (f[({qty:"price",price:trade?"tax":"memo",tax:"memo"})[e.target.name]]||save).focus();
     }
   };

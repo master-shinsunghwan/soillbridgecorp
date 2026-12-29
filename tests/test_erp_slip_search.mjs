@@ -1745,6 +1745,22 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
     sku:"pan",party:"P1",reference:"AP-1",date:"2026-12-29",qty:2,price:2993,tax:599,memo:"수정",
     noProof:false,proofBasis:false,slipNote:"메모",paymentPlan:row.payment_plan});
   assert.match(change(row,{qty:"1",price:"2961",tax:"296",memo:"기존"}).error,/변경한/);
+  const same=change(row,{qty:"1",price:"2,961",tax:"296",memo:"기존"});
+  assert.ok(same.unchanged&&!same.data);
+  assert.deepEqual(same.rounding,{before:3257,gross:3260,tax:299,delta:3});
+  const grouped=change(row,{...values,price:"12,345",tax:"1,234"});
+  assert.deepEqual(grouped,change(row,{...values,price:"12345",tax:"1234"}));
+  assert.deepEqual([grouped.data.price,grouped.data.tax,grouped.adjusted,grouped.gross],[12345,1234,1230,25920]);
+  assert.equal(grouped.rounding.delta,-4);
+  for(const field of ["price","tax"]){
+    for(const raw of ["","1,2","1,,200","1,000.0","12,345,678,901,234","1234567890123","-100","+100","1e3","2,993원"]){
+      const check=change(row,{...values,[field]:raw});
+      assert.ok(check.error&&!check.data);
+      assert.equal(check.field,field);
+    }
+  }
+  assert.equal(change(row,{...values,qty:"123456789"}).field,"qty");
+  console.log("PASS quick revisions validate grouped won and preview the actual adjustment before saving");
   assert.match(change(row,{...values,tax:"0",price:"101"}).error,/음수/);
   assert.match(quickRevisionData(row,values,3,"new",true).error,/면세/);
   for(const invalid of [{quick_editable:false},{author:1},{quick_entry:false},{state:"posted"},{sku_id:null},
@@ -1752,8 +1768,20 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
                          {booking_batch:"BB"},{movement_id:"M"},{private_basis:"P"},{manual_group:"G"},
                          {manual_stock_id:"S"},{due_plan:{}},{target_id:"T"},{bank_ref:"ABC"}])
     assert.ok(change({...row,...invalid}).error);
-  const cash=change({id:"cash",author:3,quick_editable:true,quick_entry:true,state:"draft",kind:"expense",
-    quantity:1,book_id:"safe",price:500,tax:0,memo:"택시비",trade_date:"2026-12-29",reference:"E-1"});
+  const expense={id:"cash",author:3,quick_editable:true,quick_entry:true,state:"draft",kind:"expense",
+    quantity:1,book_id:"safe",price:500,tax:0,memo:"택시비",trade_date:"2026-12-29",reference:"E-1"};
+  const cash=change(expense);
+  for(const kind of ["income","expense"]){
+    const revise=price=>change({...expense,kind},{price,memo:"수정"});
+    const result=revise("3,257");
+    assert.equal(result.gross,3257);
+    assert.equal(result.data.price,3257);
+    assert.equal(result.rounding,null);
+    assert.equal(revise("999,999,999,999").gross,999999999999);
+    assert.match(revise("1,000,000,000,000").error,/금액/);
+    assert.match(revise("3,25").error,/쉼표/);
+  }
+  console.log("PASS quick receipt and expense corrections preserve exact won without merchandise rounding");
   assert.equal(cash.gross,2993);
   assert.equal(cash.data.book,"safe");
   assert.equal("tax" in cash.data,false);
