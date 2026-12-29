@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickItemQuery,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances} from "../static/erp/desktop.js";
 import {dueDraftKey,dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
@@ -4719,6 +4719,25 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   }
   for(const key of ["F5","F8","F9","F12","Enter","Escape"])assert.equal(quickItemShortcut({key},true),undefined);
   console.log("PASS F9 product editor owns plain F6 and F7 only while active");
+  {
+    const query=(key,value="",event={})=>quickItemQuery({key,target:{name:"sku",value},...event});
+    assert.equal(query("Enter"),"");
+    assert.equal(query("Enter","LID"),undefined);
+    for(const key of ["1","0","p","P","판"]){
+      assert.equal(query(key),key);
+      assert.equal(query(key,"LID"),key);
+    }
+    assert.equal(query("P","LID",{shiftKey:true}),"P");
+    for(const key of [" ","Enter","0","!","/","F12","F8","Tab","ArrowDown","Escape","Process","ㄱ"])
+      assert.equal(query(key,"",{shiftKey:true}),undefined);
+    for(const key of [" ","/","F12","F8","Tab","ArrowDown","Escape","Process","ㄱ"])
+      assert.equal(query(key),undefined);
+    for(const key of ["Enter","a","3"])for(const guard of [{isComposing:true},{keyCode:229},{ctrlKey:true},
+        {metaKey:true},{altKey:true},{getModifierState:n=>n==="AltGraph"},{defaultPrevented:true},
+        {target:{name:"memo"}},{target:{name:"qty"}}])
+      assert.equal(query(key,"",guard),undefined);
+    console.log("PASS quick item lookup keeps first code key and leaves selected Enter and IME alone");
+  }
   const add={code:"NumpadAdd",key:"+",target:{name:"qty"}};
   for(const name of ["sku","price","qty","tax"])
     assert.equal(quickItemShortcut({...add,target:{name}},true),"preview");
