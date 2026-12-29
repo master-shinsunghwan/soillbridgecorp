@@ -324,7 +324,7 @@ import {expiredDraftPlan,reviewDueDecision} from "../static/erp/ledger.js";
   assert.equal(expiredDraftPlan({...draft,memo:"변경"},next,sent),true);
   console.log("PASS midnight rechecks the applied plan but preserves an exact unacknowledged retry");
 }
-import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
+import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandidateComparison,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
 {
   const row={uid:"L",order:"A",qty:2,sale:{amount:2400}};
   const file={row,side:"sale",sku:{id:"S"}};
@@ -339,6 +339,20 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileReview
   assert.equal(fileDraftCandidates([{...entry,gross:2400}],odd,"P","2026-12-23").length,1);
   assert.equal(fileDraftCandidates([{...entry,gross:2401}],odd,"P","2026-12-23").length,0);
   console.log("PASS file draft candidates respect the seven-day window, amount and linkage");
+  for(const side of ["purchase","sale"]){
+    const source={side,row:{qty:3,[side]:{ok:true,price:3257,amount:9771}}};
+    const describe=(quantity,gross)=>fileCandidateComparison(source,{quantity,gross});
+    assert.equal(describe(3,9770),"전체 수량 · 같은 수량 원본 9,771원 대비 -1원 · 10원 반올림 계산과 일치");
+    assert.equal(describe(1,3260),"일부 수량 · 같은 수량 원본 3,257원 대비 +3원 · 10원 반올림 계산과 일치");
+    assert.equal(describe(2,6510),"일부 수량 · 같은 수량 원본 6,514원 대비 -4원 · 10원 반올림 계산과 일치");
+    assert.equal(describe(2,6599),"일부 수량 · 같은 수량 원본 6,514원 대비 +85원");
+    assert.equal(describe(3,9771),"전체 수량 · 같은 수량의 원본 금액과 일치");
+    assert.equal(describe(1,3257),"일부 수량 · 같은 수량의 원본 금액과 일치");
+    for(const qty of [0,4,null,1.5])assert.match(describe(qty,3260),/확인 필요/);
+    source.row[side].amount=9772;
+    assert.match(describe(1,3260),/확인 필요/);
+  }
+  console.log("PASS file candidate review compares partial and full quantities separately before attributing differences");
   const prior=[{id:"b",state:"draft"},{id:"a",state:"posted"}];
   assert.deepEqual(fileReviewTokens(prior),["a:posted","b:draft"]);
   assert.deepEqual(fileReviewTokens(prior),fileReviewTokens([...prior].reverse()));

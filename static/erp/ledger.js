@@ -8972,11 +8972,38 @@ export function fileReviewTokens(matches){
   return matches.map(e=>e.id+":"+e.state).sort();
 }
 
+// Compare one candidate at its own quantity. Candidates are alternatives, not
+// allocations, and a rounded match does not prove they came from this order.
+export function fileCandidateComparison({row,side},entry){
+  const file=row[side],qty=entry.quantity;
+  if(!file?.ok||![file.price,file.amount,row.qty,qty,entry.gross].every(n=>Number.isSafeInteger(n)&&n>0)||
+     qty>row.qty||BigInt(file.price)*BigInt(row.qty)!==BigInt(file.amount))return "원본 단가와 수량 확인 필요";
+  const expected=BigInt(file.price)*BigInt(qty),gross=BigInt(entry.gross);
+  const scope=qty===row.qty?"전체 수량":"일부 수량";
+  if(expected===gross)return scope+" · 같은 수량의 원본 금액과 일치";
+  const delta=gross-expected;
+  const rounded=gross===(expected+5n)/10n*10n;
+  return scope+" · 같은 수량 원본 "+money(expected)+"원 대비 "+(delta>0n?"+":"")+money(delta)+"원"+
+    (rounded?" · 10원 반올림 계산과 일치":"");
+}
+
 function bindFileCandidates(form,source,payload){
   const note=form.querySelector("#candidateNote"),reason=form.elements.separateReason;
   const prompt=note.querySelector("[data-reason-prompt]"),confirm=note.querySelector("[data-review-reason]");
   const more=note.querySelector("details"),extra=more.querySelector("div");
-  const label=e=>(e.state==="posted"?"확정 ":"초안 ")+e.reference+" · "+e.trade_date+" · "+money(e.gross)+"원";
+  const unit=source.sku.unit||"";
+  function renderCandidates(target,rows){
+    target.replaceChildren(...rows.map(entry=>{
+      const line=document.createElement("div");
+      line.dataset.fileCandidate="";
+      const label=(entry.state==="posted"?"확정 ":"초안 ")+entry.reference+" · "+entry.trade_date;
+      line.innerHTML="<strong>"+esc(label)+"</strong> · "+money(entry.quantity)+esc(unit)+
+        " × "+amountHTML(entry.price,true)+" + 세액 "+amountHTML(entry.tax,true)+
+        " = <strong>"+amountHTML(entry.gross,true)+"</strong><br><small>"+
+        reviewMoneyHTML(fileCandidateComparison(source,entry))+"</small>";
+      return line;
+    }));
+  }
   let previous,context,accepted,lastValue="";
   function validate(){
     const value=reason.value.trim();
@@ -9011,13 +9038,17 @@ function bindFileCandidates(form,source,payload){
     more.open=false;
     more.hidden=matches.length<=5;
     extra.textContent="";
+    const summary=note.querySelector("p"),list=note.querySelector("[data-file-candidates]");
+    summary.textContent="";
+    list.replaceChildren();
     if(!matches.length)return;
-    note.querySelector("p").textContent="거래일 전후 7일 이내 기존 전표 후보 "+matches.length+"건 · "+
-      matches.slice(0,5).map(label).join(", ")+". 같은 거래면 기존 전표를 먼저 확인하세요.";
+    summary.textContent="거래일 전후 7일 이내 기존 전표 후보 "+matches.length+"건 · 주문 수량 "+
+      money(source.row.qty)+unit+". 같은 거래면 기존 전표를 먼저 확인하세요.";
+    renderCandidates(list,matches.slice(0,5));
     if(!more.hidden){
       more.querySelector("summary").textContent="나머지 후보 "+(matches.length-5)+"건 보기";
       more.ontoggle=()=>{
-        if(more.open&&!extra.textContent)extra.textContent=matches.slice(5).map(label).join(" / ");
+        if(more.open&&!extra.childElementCount)renderCandidates(extra,matches.slice(5));
       };
     }else more.ontoggle=null;
   };
@@ -15907,7 +15938,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<option value="very_important">매우중요</option></select></label>'+
         '<div class="proofChoice"><label class="priceCheck"><input type="checkbox" name="noProof" aria-describedby="proofHint">증빙없음</label>'+
         '<small id="proofHint" aria-live="polite"></small></div>';
-      if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><details hidden><summary></summary><div></div></details>'+
+      if(source)html+='<div id="candidateNote" hidden><p class="baljuWarning"></p><div data-file-candidates></div><details hidden><summary></summary><div></div></details>'+
         '<label>별도 거래 사유<input name="separateReason" maxlength="160" placeholder="다른 거래인 경우만 입력"></label>'+
         '<div class="baljuWarning" data-reason-prompt hidden><span id="reasonPrompt" role="status">거래처·거래일 또는 전표 후보가 바뀌었습니다. 사유를 다시 확인하세요.</span> '+
         '<button type="button" data-review-reason>현재 사유 사용</button></div></div>';
