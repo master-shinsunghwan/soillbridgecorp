@@ -1464,7 +1464,28 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,reportRow} from "../static/erp/ledger.js";
+{
+  const today="2026-12-30";
+  assert.deepEqual(quickHistoryMonth("2024-02-13",today),{from:"2024-02-01",to:"2024-02-29"});
+  assert.deepEqual(quickHistoryMonth("2025-12-06",today),{from:"2025-12-01",to:"2025-12-31"});
+  assert.deepEqual(quickHistoryMonth("2026-12-03",today),{from:"2026-12-01",to:today});
+  for(const bad of ["",null,"2026-02-29","2026-12-31","2027-01-01"])
+    assert.equal(quickHistoryMonth(bad,today),null);
+  console.log("PASS quick history month uses its start date and stops at today");
+}
+{
+  const permissions=["erp_finance_view","erp_finance_write"];
+  const db={actor:1,permissions,asOf:"2026-12-30T08:52:11+09:00",finance:{entries:[],products:[],books:[]}};
+  assert.equal(quickHistoryError(db,{...db}),"");
+  const view={...db,permissions:permissions.slice(0,1)};
+  assert.equal(quickHistoryError(view,view),"");
+  for(const fresh of [null,view,{...db,actor:2},{...db,permissions:permissions.slice(1)},{...db,permissions:null}])
+    assert.match(quickHistoryError(db,fresh),/권한/);
+  for(const key of ["entries","products","books"])
+    assert.match(quickHistoryError(db,{...db,finance:{...db.finance,[key]:null}}),/자료/);
+  console.log("PASS quick history refresh requires matching user, finance access and report collections");
+}
 {
   const books=new Map([["b1",{name:"본점",profile:{book_no:"102"},balance:987654}]]);
   const trade={kind:"sale",party_id:"a",payment_plan:{method:"bank",book:"b1"}};
