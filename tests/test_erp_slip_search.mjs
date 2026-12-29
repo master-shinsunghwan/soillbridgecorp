@@ -7606,7 +7606,22 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
   console.log("PASS active private item by exact party, trade side and SKU");
 }
 
-import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview} from "../static/erp/ledger.js";
+import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,recentBookScope} from "../static/erp/ledger.js";
+{
+  assert.equal(recentBookKey(7,"purchase"),"erp.recentPriceBook.7.purchase");
+  assert.notEqual(recentBookKey(7,"sale"),recentBookKey(7,"purchase"));
+  assert.notEqual(recentBookKey(7,"sale"),recentBookKey(8,"sale"));
+  for(const actor of [0,-1,"1",undefined,Number.MAX_SAFE_INTEGER+1])
+    assert.equal(recentBookKey(actor,"sale"),null);
+  for(const side of ["sale_return","receipt","",null])assert.equal(recentBookKey(7,side),null);
+  for(const saved of [null,"","current","ALL","unknown",undefined]){
+    assert.equal(recentBookScope(saved,true,true),"current");
+    assert.equal(recentBookScope(saved,false,true),"all");
+  }
+  assert.equal(recentBookScope("all",true,false),"current");
+  assert.equal(recentBookScope("all",true,true),"all");
+  console.log("PASS recent book preference separates user and trade side and only restores available scopes");
+}
 {
   for(const qty of ["","0","-1","1e2","1.2","123456789"])
     assert.equal(recentSupplyPreview(qty,500),"이번 수량 입력 후 공급가 확인");

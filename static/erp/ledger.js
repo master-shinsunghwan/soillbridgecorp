@@ -163,6 +163,14 @@ export function priceSourceError(db,fresh,source,scope,latest=false){
   return "";
 }
 
+export function recentBookKey(actor,kind){
+  return Number.isSafeInteger(actor)&&actor>0&&trades.includes(kind)?"erp.recentPriceBook."+actor+"."+kind:null;
+}
+
+export function recentBookScope(saved,hasCurrent,hasOther){
+  return hasOther&&(!hasCurrent||saved==="all")?"all":"current";
+}
+
 export function recentPriceCount(value){
   return /^[1-9]\d*$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):10;
 }
@@ -270,21 +278,31 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
   const top=rows[0],body=modal.querySelector("tbody");
   const scope=modal.querySelector("[data-price-scope]");
   const book=document.createElement("select");
-  if(allRows.length!==rows.length){
+  const bookKey=recentBookKey(actor,form.elements.kind.value);
+  const hasOther=allRows.length!==rows.length;
+  let savedBook;
+  if(bookKey&&rows.length&&hasOther){
+    try{savedBook=localStorage.getItem(bookKey);}catch{}
+  }
+  const initialBook=recentBookScope(savedBook,rows.length>0,hasOther);
+  if(hasOther){
     const label=document.createElement("label");
     label.textContent="조회 장부";
     book.dataset.priceBook="";
     book.add(new Option("현거래처","current"));
     book.add(new Option("전체 거래처 · 조회 전용","all"));
-    if(!rows.length){
-      book.value="all";
-      book.disabled=scope.disabled=true;
-    }
+    book.value=initialBook;
+    book.disabled=!rows.length;
+    scope.disabled=initialBook==="all";
     label.append(book);
     scope.closest("label").before(label);
     book.onchange=()=>{
+      if(book.disabled)return;
       scope.disabled=book.value==="all";
       render();
+      // A forced comparison for a new party must not replace the user's choice.
+      if(bookKey)try{localStorage.setItem(bookKey,book.value);}
+      catch{status.textContent+=" · 조회 장부는 이번 창만 적용";}
     };
   }
   const priceOnly=()=>scope.value==="price";
@@ -17407,24 +17425,26 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     // Keyboard actions can snapshot a line before the number input blurs.
     // Finish the same adjustment as a click, then update the active batch row.
-    function finishAmount(){
+    function finishAmount(onBlur=false){
       const field=form.elements.tax,before=field?.value;
       alignTradeTax(false);
-      if(field?.value!==before)refreshInput();
+      // Input already rendered the projected tax in priceInfo. Keep its buttons
+      // mounted across blur so the pending pointer click reaches the same node.
+      if(field?.value!==before)refreshInput(null,false,onBlur);
     }
     if(roundTrade){
       for(const field of [form.elements.qty,form.elements.price,form.elements.tax]){
         field.addEventListener("blur",event=>{
           // A move from price to tax must not replace text the operator is about to edit.
           if(["qty","price","tax"].includes(event.relatedTarget?.name))return;
-          if(!writing&&form.contains(field)&&dialog.open&&alignTradeTax(true))refreshInput();
+          if(!writing&&form.contains(field)&&dialog.open)finishAmount(true);
         });
       }
       form.elements.tax.addEventListener("input",()=>{terms.roundingBasis=null;});
       form.elements.tax.dataset.roundTrade="";
     }
     form.oninput=e=>refreshInput(null,!!e&&["qty","price","tax"].includes(e.target?.name));
-    function refreshInput(restoredLine,editingAmount=false){
+    function refreshInput(restoredLine,editingAmount=false,keepPriceInfo=false){
       if(!draft)return updatePeriod?.();
       draftRevision++;
       // Tax buttons survive line switches. Invalidate pending actions on edits
@@ -17702,7 +17722,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(shipment)for(const key of ["party","sku","kind"])values.set(key,payload[key]);
       if(source)for(const key of ["sku","kind"])values.set(key,payload[key]);
       const number=k=>BigInt(/^\d{1,12}$/.test(values.get(k))?values.get(k):0);
-      if($("priceInfo")){
+      if(!keepPriceInfo&&$("priceInfo")){
         const info=$("priceInfo");
         info.hidden=!values.get("sku");
         const scope={sku_id:values.get("sku"),kind:values.get("kind"),
