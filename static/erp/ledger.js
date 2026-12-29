@@ -5652,7 +5652,7 @@ function withPendingCategory(action){
 export function categoryRevisionPlan(items,selected,latest){
   if(!Array.isArray(latest)||!latest.every(c=>typeof c?.id==="string"&&c.id&&typeof c.category==="string"&&
       c.category&&typeof c.name==="string"&&c.name.trim()&&["memo","budget"].includes(c.kind)&&
-      typeof c.retired==="boolean"&&Number.isSafeInteger(c.revision)&&c.revision>0))return null;
+      (c.note==null||typeof c.note==="string")&&typeof c.retired==="boolean"&&Number.isSafeInteger(c.revision)&&c.revision>0))return null;
   const byKey=new Map(latest.map(c=>[c.category,c]));
   if(byKey.size!==latest.length||new Set(latest.map(c=>c.id)).size!==latest.length)return null;
   // The API keeps retired categories. A missing or older row means this is not a complete refresh.
@@ -5660,6 +5660,7 @@ export function categoryRevisionPlan(items,selected,latest){
     const next=byKey.get(old.category);
     if(!next||old.kind!==next.kind||next.revision<old.revision||
         (next.revision===old.revision)!==(next.id===old.id))return null;
+    if(next.id===old.id&&(next.name!==old.name||next.retired!==old.retired||(next.note??"")!==(old.note??"")))return null;
   }
   const ids=[],changes=[];
   for(const id of selected){
@@ -6184,18 +6185,19 @@ export function linkedDescriptionKind(kind){
   return null;
 }
 
+// Only a management list opened read-only may refresh without write access.
+function sharedListAccessError(db,fresh,viewOnly){
+  const reader=viewOnly&&db.permissions.includes("erp_finance_view")&&!db.permissions.includes("erp_finance_write");
+  if(!reader)return priceAccessError(db,fresh);
+  return fresh?.actor===db.actor&&fresh?.permissions?.includes("erp_finance_view")?
+    "":"사용자 또는 권한이 변경되었습니다. 다시 로그인해 주세요.";
+}
+
 export async function checkDescriptions(db,api,viewOnly=false){
   try{
     const fresh=await api();
-    // Only the read-only management list can refresh without write access.
-    const reader=viewOnly&&db.permissions.includes("erp_finance_view")&&!db.permissions.includes("erp_finance_write");
-    if(reader){
-      if(fresh?.actor!==db.actor||!fresh.permissions?.includes("erp_finance_view"))
-        return {error:"사용자 또는 권한이 변경되었습니다. 다시 로그인해 주세요."};
-    }else{
-      const error=priceAccessError(db,fresh);
-      if(error)return {error};
-    }
+    const error=sharedListAccessError(db,fresh,viewOnly);
+    if(error)return {error};
     const rows=fresh.finance?.slipDescriptions;
     if(Array.isArray(rows)&&rows.every(r=>r?.template&&descriptionKinds.includes(r.kind)&&
         typeof r.name==="string"&&typeof r.body==="string"&&typeof r.retired==="boolean"&&
@@ -6797,6 +6799,29 @@ function bindDescription(form,db,api,terms,reviewSide){
   return sync;
 }
 
+export async function checkCategories(db,api,viewOnly=false){
+  try{
+    const fresh=await api();
+    const error=sharedListAccessError(db,fresh,viewOnly);
+    if(error)return {error};
+    const rows=fresh.finance?.slipCategories;
+    if(categoryRevisionPlan(db.finance.slipCategories||[],[],rows))return {rows};
+  }catch{}
+  return {error:"거래범주를 확인하지 못했습니다. 다시 시도하세요."};
+}
+
+// Retain the same request ID after an uncertain response. Only the user may retry.
+export async function saveCategory(api,data){
+  try{
+    const result=await api(data);
+    if(result?.duplicate===true)return "이미 저장된 거래범주입니다. 최신 목록을 확인하세요.";
+    if(result?.saved===true)return "거래범주 저장 완료";
+  }catch(error){
+    if(!(error instanceof SyntaxError||error instanceof TypeError))throw error;
+  }
+  throw new Error("거래범주 저장 결과를 확인하지 못했습니다. 입력을 유지했습니다. 내용을 바꾸지 않고 저장을 다시 누르거나 목록에서 다시 조회하세요.");
+}
+
 function categoryRegister(db,api,refresh){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),write=db.permissions.includes("erp_finance_write");
@@ -6805,9 +6830,10 @@ function categoryRegister(db,api,refresh){
   modal.setAttribute("aria-label","거래범주");
   modal.innerHTML=`<h2>거래범주</h2>
     <div class="pickerFields"><select aria-label="적요구분"><option value="memo">적요범주</option>
-    <option value="budget">예산범주</option></select><input type="search" aria-label="범주 검색" placeholder="범주명 · 비고 검색"></div>
+    <option value="budget">예산범주</option></select><input type="search" aria-label="범주 검색" aria-keyshortcuts="F12 Enter ArrowDown ArrowUp" placeholder="범주명 · 비고 검색" title="Enter 또는 ↓ 목록 이동 · ↑ 마지막 항목 · F12 검색어로 복귀"></div>
     <p role="status"></p><div class="pickerList"></div>
     <div class="buttons"><button type="button" data-close>닫기</button>
+    <button type="button" data-reload-categories aria-keyshortcuts="F5">다시 조회 (F5)</button>
     ${write?'<button type="button" data-add class="primary">범주 추가</button>':""}</div>
     <form hidden><label>적요구분<select name="kind"><option value="memo">적요범주</option>
       <option value="budget">예산범주</option></select></label>
@@ -6815,13 +6841,21 @@ function categoryRegister(db,api,refresh){
     <label>범주비고<input name="note" maxlength="160"></label>
     <label data-retire><input type="checkbox" name="retired">사용 중지</label>
     <small>변경 전 전표에는 등록 당시 범주명이 유지됩니다.</small>
-    <div role="alert"></div><div class="buttons"><button type="button" data-back>취소</button>
+    <div role="alert" tabindex="-1"></div>
+    <small data-saved-category data-internal-note aria-live="polite" style="overflow-wrap:anywhere" hidden></small>
+    <div class="buttons">
+    <button type="button" data-compare-category aria-keyshortcuts="F5">저장본 확인 (F5)</button>
+    <button type="button" data-use-saved hidden>저장본 불러오기</button>
+    <button type="button" data-back>취소</button>
     <button type="submit" class="primary">저장</button></div></form>`;
   const filter=modal.querySelector(".pickerFields"),type=filter.querySelector("select"),query=filter.querySelector("input");
   const list=modal.querySelector(".pickerList"),status=modal.querySelector("[role=status]");
   const buttons=modal.querySelector(".buttons"),form=modal.querySelector("form"),f=form.elements;
   const error=form.querySelector("[role=alert]"),back=form.querySelector("[data-back]");
-  let selected,request,saving=false;
+  const reload=buttons.querySelector("[data-reload-categories]"),add=buttons.querySelector("[data-add]");
+  const save=form.querySelector("[type=submit]"),compare=form.querySelector("[data-compare-category]");
+  const saved=form.querySelector("[data-saved-category]"),restore=form.querySelector("[data-use-saved]");
+  let selected,request,saving=false,reloading=false,suggested=false;
   function draw(){
     const matches=ledgerMatcher(query.value,"contains");
     const rows=(db.finance.slipCategories||[]).filter(r=>r.kind===type.value&&matches([r.name,r.note]));
@@ -6837,11 +6871,35 @@ function categoryRegister(db,api,refresh){
       list.append(line);
     }
   }
+  reload.onclick=async()=>{
+    if(!modal.open||!form.hidden||reloading)return;
+    reloading=true;
+    reload.setAttribute("aria-disabled","true");
+    if(list.contains(document.activeElement))query.focus();
+    if(add)add.disabled=true;
+    list.inert=true;
+    status.textContent="거래범주 조회 중…";
+    const result=await checkCategories(db,api,true);
+    if(!modal.open||!modal.isConnected)return;
+    reloading=false;
+    reload.removeAttribute("aria-disabled");
+    if(add)add.disabled=false;
+    list.inert=false;
+    if(result.rows)db.finance.slipCategories=result.rows;
+    draw();
+    status.textContent=result.error?result.error+" 기존 목록을 유지했습니다.":"다시 조회 완료 · "+status.textContent;
+    if(document.activeElement===reload)query.focus();
+  };
   function edit(row){
-    if(!write)return;
+    if(!write||reloading||saving)return;
     selected=row;
     request=requestKey();
     error.textContent="";
+    save.disabled=false;
+    compare.hidden=!row;
+    compare.removeAttribute("aria-disabled");
+    saved.hidden=restore.hidden=true;
+    suggested=false;
     filter.hidden=list.hidden=status.hidden=buttons.hidden=true;
     form.hidden=false;
     f.kind.value=type.value;
@@ -6853,43 +6911,124 @@ function categoryRegister(db,api,refresh){
     modal.querySelector("h2").textContent=categoryKind(type.value)+(row?" 수정":" 추가");
     f.name.focus();
   }
+  compare.onclick=async()=>{
+    if(!selected||saving||form.hidden||compare.hasAttribute("aria-disabled"))return;
+    const editing=request,blocked=save.disabled;
+    compare.setAttribute("aria-disabled","true");
+    save.disabled=true;
+    restore.hidden=true;
+    saved.hidden=false;
+    saved.textContent="저장된 거래범주 확인 중…";
+    const result=await checkCategories(db,api);
+    if(!modal.open||!modal.isConnected||form.hidden||request!==editing)return;
+    compare.removeAttribute("aria-disabled");
+    const row=result.rows?.find(c=>c.category===selected.category&&c.kind===selected.kind);
+    if(!row){
+      save.disabled=blocked;
+      saved.textContent=result.error||"저장본을 찾을 수 없습니다. 다시 조회하세요.";
+      return;
+    }
+    db.finance.slipCategories=result.rows;
+    if(row.id===selected.id){
+      save.disabled=blocked;
+      saved.textContent=blocked?"최신 저장본이 아직 확인되지 않았습니다. 다시 조회하세요.":"편집을 시작한 뒤 저장본이 바뀌지 않았습니다.";
+      return;
+    }
+    error.textContent="저장본이 변경되어 입력을 유지했습니다. 저장본을 불러온 뒤 수정하세요.";
+    saved.innerHTML=`<b>저장본 · ${row.retired?"사용 중지":"사용 중"}</b><br>범주명　${esc(row.name)}<br>범주비고　${esc(row.note||"없음")}`;
+    restore.hidden=false;
+    restore.onclick=()=>{
+      if(request!==editing||form.hidden||saving||restore.hidden)return;
+      if(confirm("편집 중인 내용을 저장본으로 바꿀까요? 기존 전표는 그대로 유지됩니다."))edit(row);
+    };
+  };
+  modal.onkeydown=e=>{
+    if(e.key==="F5"&&plainEntryKey(e,true)){
+      e.preventDefault();
+      e.stopPropagation();
+      if(!e.repeat){
+        if(form.hidden)reload.click();
+        else if(selected)compare.click();
+      }
+      return;
+    }
+    if(!form.hidden)return;
+    if(e.key==="F12"&&plainEntryKey(e,true)){
+      e.preventDefault();
+      e.stopPropagation();
+      if(!e.repeat){query.focus();query.select();}
+      return;
+    }
+    if(!write||reloading||e.target!==query&&!list.contains(e.target))return;
+    if(e.key==="Enter"&&e.repeat){e.preventDefault();return;}
+    const rows=[...list.children];
+    const next=privatePickerStep(e,rows.indexOf(e.target),rows.length);
+    if(next===undefined)return;
+    e.preventDefault();
+    e.stopPropagation();
+    (next===-1?query:rows[next]).focus();
+  };
   f.kind.onchange=()=>modal.querySelector("h2").textContent=categoryKind(f.kind.value)+" 추가";
-  f.name.onchange=()=>{if(!f.note.value.trim())f.note.value=f.name.value.trim();};
+  f.name.onchange=()=>{
+    if(f.note.value.trim())return;
+    f.note.value=f.name.value.trim();
+    suggested=!!f.note.value;
+  };
+  f.note.onfocus=()=>{
+    if(suggested)f.note.select();
+    suggested=false;
+  };
+  form.oninput=()=>{if(!save.disabled)error.textContent="";};
   back.onclick=()=>{
     if(saving)return;
     form.hidden=true;
     filter.hidden=list.hidden=status.hidden=buttons.hidden=false;
     modal.querySelector("h2").textContent="거래범주";
+    draw();
     query.focus();
   };
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(saving||!write||form.hidden)return;
+    if(saving||!write||form.hidden||save.disabled)return;
     const data={op:"slip_category",actor:db.actor,request,kind:f.kind.value,name:f.name.value.trim(),
       note:f.note.value.trim(),retired:f.retired.checked,revision:selected?.revision||0};
     if(selected)data.category=selected.category;
-    if(!data.name){error.textContent="범주명을 입력하세요.";return;}
+    if(!data.name){
+      error.textContent="범주명을 입력하세요.";
+      f.name.focus();
+      return;
+    }
     saving=true;
     for(const el of f)el.disabled=true;
     try{
-      await api(data);
+      const message=await saveCategory(api,data);
       modal.close();
-      await refresh("거래범주 저장 완료");
+      await refresh(message);
     }catch(err){
       for(const el of f)el.disabled=false;
       f.kind.disabled=!!selected;
       error.textContent=err.message;
+      if(selected&&err.message?.includes("다른 사용자가 범주를 수정")){
+        save.disabled=true;
+        saved.hidden=restore.hidden=true;
+        error.textContent="다른 사용자가 범주를 수정했습니다. 입력은 유지됩니다. 저장본 확인(F5)을 눌러 주세요.";
+        compare.focus();
+      }else if(err.message?.includes("동일한 범주명")){
+        f.name.focus();
+        f.name.select();
+      }else error.focus();
     }finally{saving=false;}
   };
   bindSearchInput(query,draw);
   type.onchange=draw;
   buttons.querySelector("[data-close]").onclick=()=>modal.close();
-  if(write)buttons.querySelector("[data-add]").onclick=()=>edit(null);
+  if(add)add.onclick=()=>edit(null);
   modal.oncancel=e=>{if(!form.hidden){e.preventDefault();back.click();}};
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   draw();
   modal.showModal();
+  query.focus();
 }
 
 export function labelLayout({paperW,paperH,cellW,cellH,left,top,font},envelope){

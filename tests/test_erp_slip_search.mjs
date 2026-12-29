@@ -1505,7 +1505,7 @@ import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxD
     assert.equal(entered(patch),null);
   console.log("PASS explicit VAT entered before the trade fields are complete");
 }
-import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
+import {calculatorAmount,calculatorKey,categoryPrefix,categoryPickerRevision,categoryRevisionPlan,checkCategories,saveCategory,itemDescription,manualAmounts,manualBatchRoom,matchingDescriptions,linkedDescriptionKind,numberedDescription,paymentBooks,firstPaymentDay,bookCategoryVersion,descriptionSearchTerm} from "../static/erp/ledger.js";
 {
   assert.equal(descriptionSearchTerm(" ? ",true,true,false),"?");
   assert.equal(descriptionSearchTerm("? 택배 ",false,false,false),"택배");
@@ -1794,6 +1794,37 @@ assert.equal(itemDescription("   ","",true,"뚜껑"),null);
   assert.equal(categoryPickerRevision(old,["missing"],old,[],latest),null);
   assert.deepEqual(categoryPickerRevision([],[],[],[],old),{ids:[],selected:[],changes:[]});
   console.log("PASS category refresh keeps checked and restore lists distinct through renames and retirements");
+  const reader={actor:1,permissions:["erp_finance_view"],finance:{slipCategories:old}};
+  const writer={...reader,permissions:[...reader.permissions,"erp_finance_write"]};
+  const load=(user,rows=latest)=>async()=>({...user,finance:{slipCategories:rows}});
+  assert.deepEqual(await checkCategories(reader,load(reader),true),{rows:latest});
+  assert.deepEqual(await checkCategories(writer,load(writer)),{rows:latest});
+  assert.match((await checkCategories(reader,load(reader))).error,/권한/);
+  for(const user of [reader,{...writer,actor:2},{...writer,permissions:["erp_finance_write"]}])
+    assert.match((await checkCategories(writer,load(user),true)).error,/권한/);
+  for(const patch of [{name:"교체"},{note:"변조"},{note:123},{retired:true}]){
+    const rows=old.map((row,i)=>i===0?{...row,...patch}:row);
+    assert.match((await checkCategories(writer,load(writer,rows))).error,/다시 시도/);
+  }
+  assert.match((await checkCategories(writer,async()=>{throw Error();})).error,/다시 시도/);
+  assert.match((await checkCategories({...writer,finance:{slipCategories:again}},load(writer))).error,/다시 시도/);
+  console.log("PASS category management checks permissions, complete revisions and immutable details before replacing rows");
+  const data={op:"slip_category",request:"unchanged",kind:"memo",name:"운임",revision:0};
+  let calls=0;
+  for(const response of [new SyntaxError(),new TypeError(),null,{}, {saved:1},{duplicate:false}]){
+    await assert.rejects(saveCategory(async sent=>{
+      assert.equal(sent,data);
+      calls++;
+      if(response instanceof Error)throw response;
+      return response;
+    },data),/거래범주 저장 결과.*다시 조회/);
+  }
+  assert.equal(calls,6);
+  const conflict=Error("다른 사용자가 범주를 수정했습니다.");
+  await assert.rejects(saveCategory(async()=>{throw conflict;},data),e=>e===conflict);
+  assert.match(await saveCategory(async()=>({duplicate:true}),data),/이미 저장/);
+  assert.match(await saveCategory(async()=>({saved:true}),data),/저장 완료/);
+  console.log("PASS category editor requires a positive save acknowledgement without retrying unknown outcomes");
 }
 {
   const rows=[
