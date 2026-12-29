@@ -6202,6 +6202,15 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   const noCutoff=recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-1","");
   assert.match(noCutoff,/Q-3.*거래일 확인.*R-7.*거래일 확인/);
   assert.equal(recentLineSource({...editedPrice,appliedTerms:split},sources,"purchase","S-1","2026-11-30"),"");
+  sources.set("older",{...src,balju_order:"ORDER-A",balju_line:"ROW1"});
+  sources.set("quote",{...sources.get("quote"),balju_order:"ORDER-B",balju_line:"ROW2"});
+  const linked=recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-1","2026-12-03");
+  const [qtyNote,priceNote]=linked.split(" / ");
+  assert.match(qtyNote,/Q-3 · 참고 원거래 · 발주모아 ORDER-A · 주문행 ROW1$/);
+  assert.match(priceNote,/R-7 · 참고 원거래 · 발주모아 ORDER-B · 주문행 ROW2$/);
+  assert.doesNotMatch(qtyNote,/ORDER-B|ROW2/);
+  assert.doesNotMatch(priceNote,/ORDER-A|ROW1/);
+  assert.equal(recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-2","2026-12-03"),"");
   console.log("PASS recent quantity retains its own source after a manual price edit");
   assert.equal(checkAppliedTerms(recent,{...input,sku:"OTHER"}).keep,null);
   console.log("PASS explicit recent price and paired tax eligibility track independent amount edits");
@@ -6995,6 +7004,14 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals} from "../stat
   assert.match(check({...db,actor:2}),/사용자/);
   assert.match(check({...db,permissions:[]}),/권한/);
   assert.match(check({...db,parties:[]}),/거래처/);
+  for(const change of [{code:"renamed"},{name:"변경"}]){
+    const parties=db.parties.map(p=>p.id==="B"?{...p,...change}:p);
+    assert.match(check({...db,parties}),/2번째 품목 · PAN · 거래처/);
+    assert.equal(check({...db,parties},manual),"");
+  }
+  assert.match(check(finance({privateItems:undefined})),/전용품목/);
+  assert.match(check(finance({products:[item,{...item,unit:"다른 단위"}]})),/품목 정보/);
+  assert.match(check({...db,itemProfiles:[profile,{...profile,price:1}]}),/품목 정보/);
   console.log("PASS batch registration rechecks item identity, grade, private eligibility and user scope");
 }
 {
@@ -7037,6 +7054,13 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals} from "../stat
     assert.match(selected(withFinance({privateItems:[{...quote,...patch}]})),/전용품목/);
   assert.match(selected(withFinance({privateItems:[]})),/전용품목/);
   assert.match(selected(withFinance({products:[]})),/품목 정보/);
+  assert.match(selected({...db,parties:[...db.parties,{...db.parties[1],code:"other"}]}),/거래처/);
+  assert.match(selected(withFinance({privateItems:[quote,{...quote,id:"second"}]})),/전용품목/);
+  assert.match(selected(withFinance({privateItems:[quote,{...offer,id:quote.id}]})),/전용품목/);
+  assert.match(selected(withFinance({privateBooks:[{party_id:"S",side:"sale",enabled:false}]})),/전용품목/);
+  assert.equal(selected(withFinance({privateItems:[offer,quote]})),"");
+  assert.match(catalog(sale,withFinance({products:[item,{...item,id:"different"}]})),/품목 정보/);
+  assert.match(catalog(buy,withFinance({privateItems:null})),/전용품목/);
   console.log("PASS private item picker verifies the chosen SKU, party, side, revision and availability");
 }
 import {settlementPlanReview,paymentSelectionReview} from "../static/erp/ledger.js";

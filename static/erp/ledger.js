@@ -106,9 +106,20 @@ function latestPrice(entries,scope){
   return best;
 }
 
+function uniqueRecord(rows,id){
+  if(!id||!Array.isArray(rows))return null;
+  let match=null;
+  for(const row of rows){
+    if(row?.id!==id)continue;
+    if(match)return null;
+    match=row;
+  }
+  return match;
+}
+
 function productChanged(db,fresh,id){
-  const item=db.finance.products.find(p=>p.id===id);
-  const current=fresh.finance.products?.find(p=>p.id===id);
+  const item=uniqueRecord(db.finance.products,id);
+  const current=uniqueRecord(fresh.finance.products,id);
   return !item||!current||["code","name","unit"].some(key=>item[key]!==current[key]);
 }
 
@@ -119,9 +130,25 @@ function priceAccessError(db,fresh){
 }
 
 function priceProductError(db,fresh,id){
-  if(productChanged(db,fresh,id)||taxFreeProductIds(db).has(id)!==taxFreeProductIds(fresh).has(id))
+  const code=db.finance.products.find(row=>row.id===id)?.code;
+  if(productChanged(db,fresh,id)||[db,fresh].some(data=>
+      data.finance.products.some(item=>item.code===code&&item.id!==id)||
+      data.itemProfiles?.filter(profile=>profile.code===code).length>1)||
+      taxFreeProductIds(db).has(id)!==taxFreeProductIds(fresh).has(id))
     return "품목 정보가 변경되었습니다. 단위와 과세 구분을 다시 확인하세요.";
   return "";
+}
+
+// The API returns one current record per party, side and SKU. A missing book
+// cannot be interpreted as permission to use the regular catalogue price.
+function privateScopeIssue(finance,party,kind,sku){
+  if(!Array.isArray(finance.privateItems))return true;
+  const matches=finance.privateItems.filter(row=>row.party_id===party&&row.side===kind&&row.sku_id===sku);
+  if(matches.length>1)return true;
+  const row=matches[0];
+  if(row?.id&&!uniqueRecord(finance.privateItems,row.id))return true;
+  return row?.active&&!row.suspended&&finance.privateBooks?.some(book=>
+    book.party_id===party&&book.side===kind&&book.enabled===false);
 }
 
 // Explicit catalogue prices and private quotes have different sources.
@@ -130,8 +157,10 @@ export function manualPriceError(db,fresh,scope,{reference,quote}){
   const access=priceAccessError(db,fresh);
   if(access)return access;
   const sku_id=quote?quote.sku_id:scope.sku_id;
-  const party=fresh.parties?.find(p=>p.id===scope.party_id&&p.trade_side===scope.kind);
-  if(!party||!fresh.finance||!sku_id)return "거래처와 품목을 다시 확인하세요.";
+  if(!fresh.finance||!sku_id||!tradePartyMatches(db,fresh,scope.party_id,scope.kind,true))
+    return "거래처 코드·상호·거래 구분과 품목을 다시 확인하세요.";
+  if([db,fresh].some(data=>privateScopeIssue(data.finance,scope.party_id,scope.kind,sku_id)))
+    return "전용품목 조건을 확인할 수 없습니다. 장부를 다시 조회하세요.";
   const product=priceProductError(db,fresh,sku_id);
   if(product)return product;
   // The operator may choose the catalog alongside a private quote, but
@@ -4231,8 +4260,10 @@ export function batchCatalogError(db,fresh,party,kind,lines){
     const scope={party_id:party,kind,sku_id:sku};
     const product=db.finance.products.find(item=>item.id===sku);
     const label=(index+1)+"번째 품목 · "+(product?.code||"미확인")+" · ";
-    if(!fresh.finance||!fresh.parties?.some(p=>p.id===party&&p.trade_side===kind))
-      return label+"거래처와 품목을 다시 확인하세요.";
+    if(!fresh.finance||!tradePartyMatches(db,fresh,party,kind,true))
+      return label+"거래처 코드·상호·거래 구분과 품목을 다시 확인하세요.";
+    if([db,fresh].some(data=>privateScopeIssue(data.finance,party,kind,sku)))
+      return label+"전용품목 조건을 확인할 수 없습니다. 장부를 다시 조회하세요.";
     const error=priceProductError(db,fresh,sku);
     if(error)return label+error;
     if(privateQuote(fresh.finance.privateItems,scope))
@@ -5400,7 +5431,7 @@ export function manualTaxSourceError(db,fresh,party,kind,targets){
   if(access)return access;
   if(!fresh.finance||db.permissions.includes("erp_view")!==fresh.permissions.includes("erp_view"))
     return "품목 조회 권한이 변경되었습니다. 장부를 다시 조회하세요.";
-  if(!trades.includes(kind)||party&&!fresh.parties?.some(p=>p.id===party&&p.trade_side===kind))
+  if(!trades.includes(kind)||party&&!tradePartyMatches(db,fresh,party,kind,true))
     return "거래처와 거래 구분을 다시 확인하세요.";
   for(const {index,sku} of targets){
     const error=priceProductError(db,fresh,sku);
@@ -8732,10 +8763,10 @@ function reviewLabel(review){
     "입력값 − 연결 전표 · 단가 "+delta(review.price)+" · 세액 "+delta(review.tax)+" · 합계 "+delta(review.gross);
 }
 
-function tradePartyMatches(db,fresh,partyId,kind){
-  const party=db.parties.find(p=>p.id===partyId);
-  return !!party&&(!party.trade_side||party.trade_side===kind)&&!!fresh.parties?.some(p=>p.id===partyId&&
-    p.code===party.code&&p.name===party.name&&p.trade_side===party.trade_side);
+function tradePartyMatches(db,fresh,partyId,kind,requireSide=false){
+  const party=uniqueRecord(db.parties,partyId),now=uniqueRecord(fresh.parties,partyId);
+  return !!party&&!!now&&(party.trade_side===kind||(!requireSide&&!party.trade_side))&&
+    now.code===party.code&&now.name===party.name&&now.trade_side===party.trade_side;
 }
 
 export function tradeLinkSnapshotMatches(db,fresh,partyId,skuId,kind){
@@ -11532,12 +11563,19 @@ function recentPriceScope(terms,source,qty){
   return terms.recentPair&&terms.qty===qty&&qty===String(source.quantity)?"수량·단가":"단가만";
 }
 
+// Only identify the historical order inside the editor. A price lookup
+// does not link the new manual line to that order.
+function recentSourceReference(source){
+  const order=orderReference(source);
+  return [recentVoucherLabel(source),order&&"참고 원거래 · "+order].filter(Boolean).join(" · ");
+}
+
 function recentQuantitySource(terms,entries,kind,party,sku,qty,day){
   if(!terms?.recentQtyId||terms.qty!==qty)return "";
   const source=entries.get(terms.recentQtyId);
   if(source?.state!=="posted"||source.reversal_id||source.kind!==kind||source.party_id!==party||
       source.sku_id!==sku||String(source.quantity)!==qty)return "";
-  return ["선택 수량 "+money(qty),source.trade_date,recentVoucherLabel(source)].join(" · ")+
+  return ["선택 수량 "+money(qty),source.trade_date,recentSourceReference(source)].join(" · ")+
     (source.trade_date>day?" · 거래일 확인":"");
 }
 
@@ -11572,7 +11610,7 @@ function selectedPriceSource(line,entries,kind,party,day){
   const source=entries.get(id);
   if(source?.state!=="posted"||source.reversal_id||source.kind!==kind||source.party_id!==party||
       source.sku_id!==line.sku||String(source.price)!==line.price)return "";
-  return ["선택 단가",recentPriceScope(chosen,source,line.qty),source.trade_date,recentVoucherLabel(source),historicalPrivateLabel(source)].filter(Boolean).join(" · ")+
+  return ["선택 단가",recentPriceScope(chosen,source,line.qty),source.trade_date,recentSourceReference(source),historicalPrivateLabel(source)].filter(Boolean).join(" · ")+
     (source.trade_date>day?" · 거래일 확인":"");
 }
 
@@ -18501,7 +18539,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           note.dataset.recentSource="";
           note.dataset.internalNote="";
           note.textContent=["선택 단가",recentPriceScope(terms.current,chosen,f.qty.value),
-            chosen.trade_date,recentVoucherLabel(chosen),money(chosen.price)+"원",
+            chosen.trade_date,recentSourceReference(chosen),money(chosen.price)+"원",
             historicalPrivateLabel(chosen)].filter(Boolean).join(" · ");
           const issue=priceIssue(chosen);
           if(issue||!valid()){
