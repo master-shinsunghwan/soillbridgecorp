@@ -3044,7 +3044,7 @@ export function copySourceError(fresh,db,original,cash,byId=null){
   const reason=copyBlockReason(row,cash);
   if(reason)return reason+" · 이 원전표는 사용할 수 없습니다.";
   if(["kind","party_id","book_id","sku_id","cost_type","quantity","price","tax","memo","reference",
-      "trade_date","manual_group","voucher_ref","voucher_line","voucher_count","party_code","party"]
+      "trade_date","manual_group","voucher_ref","voucher_line","voucher_count","party_code","party","gross"]
     .some(key=>row[key]!==original[key]))return "원전표 내용이 변경되었습니다. 장부를 다시 조회하세요.";
   if(row.sku_id&&productChanged(db,fresh,row.sku_id))
     return "품목 정보가 변경되었습니다. 장부를 다시 조회하세요.";
@@ -7548,6 +7548,56 @@ export function copySourceTotals(rows){
   return totals;
 }
 
+// Settlement figures entered here are local checks of the selected originals only.
+// Keep both sides and party IDs separate even when their display names coincide.
+export function copyChargeGroups(rows){
+  if(rows.length>50||!rows.some(r=>r.cost_type)||rows.some(r=>copyBlockReason(r,!!r.book_id)))return [];
+  const groups=new Map();
+  for(const row of rows){
+    if(!trades.includes(row.kind))continue;
+    const key=JSON.stringify([row.kind,row.party_id]);
+    if(!groups.has(key))groups.set(key,{kind:row.kind,partyId:row.party_id,party:row.party,code:row.party_code,
+      parts:new Map(),gross:0n,tax:0n});
+    const group=groups.get(key);
+    const label=row.cost_type?costs[row.cost_type]:row.sku_id?"상품":"품목 미지정";
+    const part=group.parts.get(label)||{gross:0n,tax:0n};
+    const gross=BigInt(row.gross),tax=BigInt(row.tax);
+    part.gross+=gross;
+    part.tax+=tax;
+    group.parts.set(label,part);
+    group.gross+=gross;
+    group.tax+=tax;
+  }
+  return [...groups.values()];
+}
+
+export function compareCopySettlement(value,gross){
+  const text=value.trim();
+  if(!text)return {error:false,message:""};
+  const digits=text.replaceAll(",","");
+  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)||digits.length>14)
+    return {error:true,message:"정산서 금액은 14자리 이내의 정수로 입력하세요."};
+  const diff=gross-BigInt(digits);
+  if(!diff)return {error:false,message:"합계 일치 · "+money(gross)+"원"};
+  return {error:true,message:"정산서보다 선택 금액이 "+money(diff<0n?-diff:diff)+"원 "+(diff<0n?"부족":"초과")};
+}
+
+function copyChargePanel(group,index){
+  const title=[kinds[group.kind],group.party,group.code||group.partyId].filter(Boolean).join(" · ");
+  const line=(label,{gross,tax})=>`<div><span>${esc(label)}</span>${amountHTML(gross-tax,true)}${amountHTML(tax,true)}${amountHTML(gross,true)}</div>`;
+  return `<section class="copyCharge" aria-label="${esc(title)}">
+    <strong>${esc(title)}</strong>
+    <div><span>구분</span><span>공급가액</span><span>세액</span><span>합계</span></div>
+    ${["상품","품목 미지정",...Object.values(costs)].filter(name=>group.parts.has(name)).map(name=>line(name,group.parts.get(name))).join("")}
+    ${line("선택 합계",group)}
+    <label>정산서 금액 대조 (세액 포함)
+      <input data-copy-settlement inputmode="numeric" autocomplete="off" placeholder="선택 입력 · 저장 안 함"
+        aria-label="${esc(title)} 정산서 금액" aria-describedby="copyCheck${index}">
+    </label>
+    <div id="copyCheck${index}" aria-live="polite"></div>
+  </section>`;
+}
+
 // Match workhub_ledger.copy_prefix before displaying numbers or linking to the copied drafts.
 export function copyResultMatches(result,request,date){
   if(result?.saved!==true&&result?.duplicate!==true)return false;
@@ -7562,7 +7612,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   const invalid=reasons.filter(Boolean);
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
   const scope=invalid.length||rows.length>50?[]:copyVoucherScope(rows);
-  const totals=copySourceTotals(rows);
+  const totals=copySourceTotals(rows),groups=copyChargeGroups(rows);
   const cashCount=rows.filter(r=>r.book_id).length,tradeCount=rows.length-cashCount;
   const modal=document.createElement("dialog");
   modal.id="copySelected";
@@ -7574,6 +7624,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     <p>거래처원장 ${tradeCount}건　·　입출금 장부 ${cashCount}건</p>
     <div class="pickerList">
     ${totals.length?`<small data-copy-totals><strong>선택 원본 합계</strong><br>${totals.map(esc).join("<br>")}</small>`:""}
+    ${groups.map(copyChargePanel).join("")}
     ${scope.map(text=>"<small><strong>"+esc(text)+"</strong></small>").join("")}
     ${rows.map((r,i)=>`<div class="copyItem">${esc(r.effective_on)}　${esc(voucherNumber(r))}　${esc(caption(r))}
       ${r.voucher_ref?"<span>원본 행 번호 · "+esc(r.reference)+"</span>":""}
@@ -7606,6 +7657,24 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     selectedBooks.has(b.id)&&b.opening_date>latest?b.opening_date:latest,"");
   let opening=openingDay(db.finance.books);
   const items=form.querySelectorAll(".copyItem");
+  const checks=[...form.querySelectorAll("[data-copy-settlement]")];
+  let dateWarning="";
+  function checkSettlements(){
+    if(blocked||busy||saved||!verified)return;
+    let errors=0;
+    checks.forEach((input,i)=>{
+      const result=compareCopySettlement(input.value,groups[i].gross);
+      input.setAttribute("aria-invalid",String(result.error));
+      setReviewText(form.querySelector("#copyCheck"+i),result.message);
+      if(result.error)errors++;
+    });
+    submit.disabled=!!dateWarning||errors>0;
+    status.textContent=[dateWarning,errors?"정산서 금액 "+errors+"건을 확인하세요. 대조하지 않으려면 입력값을 지우세요.":""].filter(Boolean).join(" ");
+  }
+  for(const input of checks){
+    input.oninput=checkSettlements;
+    input.onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};
+  }
   const returnNotice=document.createElement("p");
   returnNotice.className="priceNote";
   returnNotice.textContent="반품 전 원수량과 원금액으로 복사합니다. 반품 후 남은 수량은 참고용입니다.";
@@ -7633,6 +7702,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     const restore=document.activeElement;
     checking=reload.disabled=submit.disabled=true;
     verified=false;
+    for(const input of checks)input.disabled=true;
     status.textContent="원전표와 정산 마감, 연결 내역을 확인하고 있습니다.";
     refreshCopyReturns([]);
     form.querySelectorAll("[data-copy-period],[data-copy-conflict],[data-copy-changed],[data-more-conflicts]").forEach(el=>el.remove());
@@ -7662,7 +7732,9 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       if(modal.open)status.textContent=error.message;
     }finally{
       checking=reload.disabled=false;
+      for(const panel of form.querySelectorAll(".copyCharge,[data-copy-totals]"))panel.hidden=!verified;
       if(modal.open&&verified){
+        for(const input of checks)input.disabled=false;
         previewDate();
         if(!status.textContent)status.textContent="복사 조건을 다시 확인했습니다.";
       }
@@ -7708,13 +7780,13 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       moreConflictHistory(item,matches,snapshot,api);
     });
     const tooEarly=date.value&&date.value<opening;
-    submit.disabled=!date.validity.valid||closed>0||conflicts>0||!!tooEarly;
-    status.textContent=[
+    dateWarning=[
       !date.validity.valid?(date.validity.rangeOverflow?"복사 일자는 오늘까지 선택할 수 있습니다.":"올바른 복사 일자를 입력하세요."):"",
       closed?"복사 일자가 정산 마감 기간에 해당하는 전표가 "+closed+"건 있습니다. 거래일과 선택 내역을 확인하세요.":"",
       tooEarly?"선택한 입출금 장부의 기초잔액 기준일("+opening+")부터 복사할 수 있습니다.":"",
       conflicts?"선택한 "+conflicts+"건이 복사 일자의 연결 전표와 거래처·품목·수량·단가·세액이 같습니다. 해당 행의 이력을 확인하세요.":""
     ].filter(Boolean).join(" ");
+    checkSettlements();
   }
   date.oninput=previewDate;
   previewDate();
@@ -7725,6 +7797,9 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   form.onsubmit=async e=>{
     e.preventDefault();
     if(busy||saved||blocked||!verified||submit.disabled)return;
+    previewDate();
+    if(submit.disabled)return;
+    for(const input of checks)input.disabled=true;
     const unknownCopy="복사 결과를 확인하지 못했습니다. 같은 날짜로 다시 시도하거나 초안 목록을 확인하세요.";
     busy=reload.disabled=submit.disabled=cancel.disabled=date.disabled=true;
     status.textContent="초안을 저장하고 있습니다.";
@@ -7767,7 +7842,11 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       }
     }finally{
       busy=cancel.disabled=false;
-      if(!saved)reload.disabled=submit.disabled=date.disabled=false;
+      if(!saved){
+        for(const input of checks)input.disabled=false;
+        reload.disabled=date.disabled=false;
+        submit.disabled=false;
+      }
     }
   };
   modal.showModal();

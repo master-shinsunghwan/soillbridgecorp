@@ -2024,11 +2024,21 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 @media screen and (max-width:760px){#rankPreview[open]{width:100vw}}
 #copySelected{width:min(540px,96vw)}
 #copySelected .copyItem{padding:9px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-#copySelected .copyItem span,#copySelected small{display:block;color:var(--muted)}
+#copySelected .copyItem span,#copySelected small:not([hidden]){display:block;color:var(--muted)}
 #copySelected small,#copySelected .copyStatus{padding:9px 12px;line-height:1.55;overflow-wrap:anywhere}
 #copySelected .copyStatus:empty{display:none}
 #copySelected .copyStatus,#copySelected .copyItem b{color:var(--red,#a93624)}
 #copySelected .saved{color:var(--green)}
+#copySelected .copyCharge{padding:10px 12px;border-block-start:1px solid var(--line);overflow-wrap:anywhere;font-size:13px}
+#copySelected .copyCharge>div:not([aria-live]){display:grid;grid-template-columns:1fr 1.25fr 1fr 1.25fr;gap:5px;text-align:right;padding:4px 0}
+#copySelected .copyCharge>div>span{min-width:0;white-space:normal;font-variant-numeric:tabular-nums}
+#copySelected .copyCharge>div>span:first-child{text-align:left}
+#copySelected .copyCharge>div:first-of-type{color:var(--muted)}
+#copySelected .copyCharge>div:has(+label){border-top:1px solid var(--line);font-weight:750}
+#copySelected .copyCharge label{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;margin-top:6px}
+#copySelected .copyCharge input{min-width:0;width:13em;max-width:100%;text-align:right}
+#copySelected .copyCharge [aria-live]{text-align:right;color:var(--green);line-height:1.65}
+#copySelected .copyCharge:has([aria-invalid=true]) [aria-live]{color:var(--red,#a93624)}
 @media screen and (max-width:760px){
  #copySelected[open]{width:100vw}
  #copySelected .pickerList{max-height:42dvh}

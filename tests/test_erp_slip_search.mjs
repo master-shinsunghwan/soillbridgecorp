@@ -8125,7 +8125,32 @@ assert.equal(copyBlockReason(posted,false),"");
   assert.match(check({},{permissions:["erp_finance_view"]}),/권한/);
   console.log("PASS direct and favorite copies validate the current actor, source, linked order and exact party before copying");
 }
-import {copyVoucherScope,copySourceTotals,copyResultMatches} from "../static/erp/ledger.js";
+import {copyVoucherScope,copySourceTotals,copyResultMatches,copyChargeGroups,compareCopySettlement} from "../static/erp/ledger.js";
+{
+  const item={kind:"sale",party_id:"s",party:"같은 상호",sku_id:"sku",state:"posted",gross:11000,tax:1000};
+  const freight={...item,sku_id:null,quantity:1,cost_type:"shipping",gross:3190,tax:290};
+  const fee={...freight,cost_type:"fee",gross:500,tax:0};
+  const rows=[item,freight,fee,{...fee,party_id:"s2"},{...freight,kind:"purchase"},
+    {kind:"income",book_id:"cash",state:"posted",gross:300}];
+  const groups=copyChargeGroups(rows);
+  assert.deepEqual(groups.map(g=>[g.kind,g.partyId,g.gross,g.tax]),
+    [["sale","s",14690n,1290n],["sale","s2",500n,0n],["purchase","s",3190n,290n]]);
+  assert.deepEqual([...groups[0].parts],[["상품",{gross:11000n,tax:1000n}],
+    ["배송비",{gross:3190n,tax:290n}],["수수료",{gross:500n,tax:0n}]]);
+  assert.equal(copyChargeGroups([fee,{...item,sku_id:null}])[0].parts.has("품목 미지정"),true);
+  for(const bad of [{booking_batch:"dispatch"},{balju_order:"O"},{movement_id:"M"},{cost_type:"unknown"},
+    {state:"draft"},{quantity:2},{reversal_id:"R"}])
+    assert.deepEqual(copyChargeGroups([...rows,{...freight,...bad}]),[]);
+  assert.deepEqual(copyChargeGroups([item]),[]);
+  assert.deepEqual(copyChargeGroups(Array(51).fill(freight)),[]);
+  assert.deepEqual(compareCopySettlement(" ",14690n),{error:false,message:""});
+  assert.deepEqual(compareCopySettlement("14,690",14690n),{error:false,message:"합계 일치 · 14,690원"});
+  assert.match(compareCopySettlement("0",14690n).message,/14,690원 초과/);
+  assert.match(compareCopySettlement("15000",14690n).message,/310원 부족/);
+  for(const bad of ["1.0","-1","1e3","14,69","100000000000000"])assert.equal(compareCopySettlement(bad,1n).error,true);
+  assert.equal(compareCopySettlement("49,999,999,999,950",49999999999950n).error,false);
+  console.log("PASS manual copy splits goods, shipping, fee and tax by party and trade direction before optional settlement checks");
+}
 {
   const id="a0123456-bcde-4567-89ab-0123456789ab",day="2026-12-23",prefix="CP-20261223-a0123456bc-";
   for(const result of [{saved:true,prefix},{duplicate:true,prefix}])
