@@ -2349,8 +2349,11 @@ export function missingTradeParty(side,scope,available=true){
   return `${role}를 선택하면 품목과 금액을 입력할 수 있습니다.`;
 }
 
-export function manualKindKey(e,quickChoices=[],book){
+export function manualKindKey(e,quickChoices=[],book,quickProduct=false){
   if(!plainEntryKey(e))return;
+  // Only the direction selector switches sides. F8 on an item still opens its history.
+  if(quickProduct&&e.key==="F8"&&e.target?.name==="kind"&&trades.includes(e.target.value)&&
+      trades.every(k=>quickChoices.includes(k)))return e.target.value==="sale"?"purchase":"sale";
   if(e.key==="Enter"&&book&&!book.value&&!book.disabled&&!book.hidden)return "lookup";
   if(e.key==="Delete")return "keep";
   const kind=tradeNumberKey(e);
@@ -3088,16 +3091,21 @@ export function quickHistoryAmounts({kind,gross,tax}){
   return {gross:signed(BigInt(gross)),tax:signed(BigInt(tax??0))};
 }
 
+// Manual warehouse choices are valid on a product voucher, imported movements are not.
+function isManualQuickTrade(row){
+  return row.quick_entry===true&&trades.includes(row.kind)&&!row.target_id&&!row.target&&!row.book_id&&
+    !row.balju_line&&!row.balju_link&&!row.balju_order&&!row.booking_batch&&!row.movement_id&&!row.bank_ref&&
+    !row.credit_source_id&&!row.receipt_group&&!row.cost_type;
+}
+
 // A backdated slip can be the last one entered. Use the ledger identity, not the trade date.
 export function recentQuickParty(db){
   const actor=db?.actor,entries=db?.finance?.entries;
   if(!Number.isSafeInteger(actor)||actor<=0||!Array.isArray(entries))return null;
   let last=null;
   for(const row of entries){
-    if(row?.author!==actor||row.quick_entry!==true||!trades.includes(row.kind)||
-        !["draft","posted"].includes(row.state)||row.factor===-1||row.reversal_id||row.target_id||row.target||row.book_id||
-        row.balju_line||row.balju_link||row.balju_order||row.booking_batch||row.movement_id||row.bank_ref||
-        row.credit_source_id||row.receipt_group||row.cost_type)continue;
+    if(row?.author!==actor||!isManualQuickTrade(row)||!["draft","posted"].includes(row.state)||
+        row.factor===-1||row.reversal_id)continue;
     if(!Number.isSafeInteger(row.serial)||row.serial<=0)return null;
     if(!last||row.serial>last.serial)last=row;
   }
@@ -3317,14 +3325,21 @@ export function quickItemBreakdown(row,finance,positions=null,stockLabel=null){
   // entries saved at the same time, receipts and returns stay on their line.
   if(linked||!row.voucher_ref)return detail;
   const group=entries.filter(e=>e.manual_group===row.manual_group);
-  if(!row.manual_group||!uniqueEntryIds(products)||group.some(e=>!e.quick_entry||e.author!==row.author||
+  if(!row.manual_group||!uniqueEntryIds(products)||group.some(e=>!isManualQuickTrade(e)||e.author!==row.author||
       e.voucher_count!==row.voucher_count||!validQuickLine(e)||e.remaining!=null&&!Number.isSafeInteger(e.remaining)))return unavailable;
   const voucher=voucherDetails(group,row),catalog=new Map(products.map(e=>[e.id,e]));
   if(!voucher||voucher.lines.some(e=>!catalog.has(e.sku_id)))return unavailable;
   // Resolve against this report's objects, never a shared SKU, reference or display order.
   const selectable=voucher.lines.length>1&&voucher.lines.every(e=>Number.isSafeInteger(positions?.get(e)));
   const lines=voucher.lines.map(e=>{
-    const content=`<span>${esc(quickHistoryItem(e,catalog.get(e.sku_id)))}</span>${amountHTML(e.gross,true)}`;
+    // Compare the stored figures, including historical taxes, without rounding again.
+    const {gross,tax}=quickHistoryAmounts(e);
+    const content=`<span>${esc(quickHistoryItem(e,catalog.get(e.sku_id)))}</span>
+      <span data-voucher-amounts>
+        <span><small>공급가액</small>${amountHTML(gross-tax,true)}</span>
+        <span><small>세액</small>${amountHTML(tax,true)}</span>
+        <span><small>합계</small>${amountHTML(gross,true)}</span>
+      </span>`;
     const item=selectable?`<button type="button" data-voucher-item="${positions.get(e)}"${e===row?" disabled":""}>${content}</button>`:content;
     return `<li aria-current="${e===row}">${item}</li>`;
   }).join("");
@@ -18062,7 +18077,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(direct)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
       if(!direct&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
       if(quickDay&&direct&&op==="add"&&!needsBook)
-        html+='<small class="slipKeys">F6 거래일 입력　·　<span data-quick-item-keys>F7 거래처 찾기</span>　·　숫자 키패드 + 명세 미리보기</small>';
+        html+='<small class="slipKeys">F6 거래일 입력　·　<span data-quick-item-keys>F7 거래처 찾기</span>　·　거래 구분 칸에서 F8 매입·매출 전환　·　숫자 키패드 + 명세 미리보기</small>';
       if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>';
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
     }else{
@@ -18961,9 +18976,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     if(bookFirst&&choices.length>1){
       const kind=form.elements.kind;
+      const quickProduct=!!form.querySelector("[data-quick-item-keys]");
       if(quickChoices.length){
-        kind.setAttribute("aria-keyshortcuts",quickChoices.map(tradeNumber).join(" "));
+        kind.setAttribute("aria-keyshortcuts",quickChoices.map(tradeNumber).join(" ")+(quickProduct?" F8":""));
         kind.title=quickChoices.map(k=>tradeNumber(k)+"번 "+kinds[k]).join(" · ");
+        if(quickProduct)kind.title+=" · F8 매입·매출 전환";
         if(manual){
           if(quickDay)(form.elements.book||form.elements.party).title+=" · 선택 후 Enter로 거래 구분 이동";
           kind.title+=" · Enter로 다음 칸 이동 (장부 미선택 시 찾기) · Space로 목록 열기";
@@ -18978,7 +18995,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         // Confirm the direction before opening a missing book. Esc and Tab
         // must still let the operator change sides after cancelling a search.
         const book=form.elements.book||form.elements.party;
-        const action=manualKindKey(e,quickChoices,book);
+        const action=manualKindKey(e,quickChoices,book,quickProduct);
         if(!action)return;
         if(action==="lookup"){
           e.preventDefault();

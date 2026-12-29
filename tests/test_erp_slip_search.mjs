@@ -1602,6 +1602,19 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
   const choices=jump([line,other,head],[head,other,line]);
   assert.match(choices,/data-voucher-item="2" disabled[^>]*>.*X · 팬.*data-voucher-item="0"[^>]*>.*Y · 뚜껑/s);
   assert.doesNotMatch(choices,/data-voucher-item="1"/);
+  const figures=markup=>[...markup.matchAll(/<span data-voucher-amounts>([\s\S]*?)<\/span>\s*<\/button>/g)]
+    .map(([,cells])=>cells.replace(/<[^>]+>|\s/g,""));
+  assert.deepEqual(figures(choices),["공급가액2,961원세액299원합계3,260원","공급가액5,986원세액604원합계6,590원"]);
+  const historical={...line,manual_stock_id:"wh",tax:0,gross:5986};
+  const original=jump([head,historical],[historical,head]);
+  assert.equal(figures(original)[1],"공급가액5,986원세액0원합계5,986원");
+  assert.match(original,/세액<\/small><span data-amount="zero">0원/);
+  for(const link of [{balju_line:"A-1"},{balju_order:"S-101"},{movement_id:"m"},{booking_batch:"b"},
+    {bank_ref:"x"},{cost_type:"freight"},{target_id:"sale"},{book_id:"cash"},{quick_entry:"true"}]){
+    const mixed={...line,...link};
+    assert.match(jump([head,mixed],[head,mixed]),/다시 조회/);
+  }
+  console.log("PASS quick voucher rows compare stored supply, tax and total without repricing or mixing linked entries");
   for(const rows of [[head],[head,other],[head,{...line}]])
     assert.doesNotMatch(jump(rows),/data-voucher-item/);
   const same={...line,sku_id:head.sku_id};
@@ -6180,6 +6193,18 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   }
   for(const key of ["5","6","7","0","ㄱ"])assert.equal(manualKindKey({key},trade),"choose");
   console.log("PASS quick voucher editor digits only select available directions, never switch into a linked return");
+  for(const value of trade){
+    const event={key:"F8",target:{name:"kind",value}};
+    assert.equal(manualKindKey(event,trade,null,true),value==="sale"?"purchase":"sale");
+    assert.equal(manualKindKey(event,trade),undefined);
+    for(const choices of [[value],cash,["sale_return","purchase_return"]])
+      assert.equal(manualKindKey(event,choices,null,true),undefined);
+    for(const name of ["sku","qty","price","tax","party","memo"])
+      assert.equal(manualKindKey({...event,target:{name,value}},trade,null,true),undefined);
+    for(const flag of ["defaultPrevented","isComposing","ctrlKey","altKey","metaKey","shiftKey","repeat"])
+      assert.equal(manualKindKey({...event,[flag]:true},trade,null,true),undefined);
+  }
+  console.log("PASS only F9 product direction accepts F8 toggling between available sale and purchase");
 }
 {
   const sale={id:"s1",party_id:"s",kind:"sale",trade_date:"2026-10-03",reference:"S1",state:"posted",
