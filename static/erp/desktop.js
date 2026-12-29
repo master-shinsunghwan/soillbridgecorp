@@ -5516,6 +5516,19 @@ if(typeof window!=="undefined")window.addEventListener("storage",event=>{
   syncLineVisibility(event.key,event.newValue==="1");
 });
 
+// A second window may change a preference while a row menu is open.
+// Follow the actual toolbar button without retaining the closed dialog.
+export function mirrorSlipDisplay(menu,source,toggle){
+  const sync=()=>{
+    toggle.textContent=source.textContent;
+    toggle.setAttribute("aria-pressed",source.getAttribute("aria-pressed"));
+  };
+  const observer=new MutationObserver(sync);
+  observer.observe(source,{attributeFilter:["aria-pressed"]});
+  menu.addEventListener("close",()=>observer.disconnect(),{once:true});
+  sync();
+}
+
 // The draft editor replaces its rows on each edit. Keep its buttons and
 // display state alive even when the browser cannot persist preferences.
 export function bindLineVisibility(root,controls,actor,hasUnit=true){
@@ -5933,7 +5946,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const description=descriptionField();
     if(description)add("장부 설명 표시",()=>chooseBookDescription(description));
     for(const source of $("dayItems").querySelectorAll("[data-slip-display] button[data-display]")){
-      add(source.textContent,()=>source.click()).dataset.detailDisplay=source.dataset.display;
+      const toggle=add(source.textContent,()=>{if(source.isConnected)source.click();});
+      toggle.dataset.detailDisplay=source.dataset.display;
+      mirrorSlipDisplay(menu,source,toggle);
     }
     const buttons=area.querySelectorAll("#dayEntry button[data-kind]");
     if(buttons.length){

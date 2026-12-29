@@ -4,7 +4,7 @@ import {dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttrib
 export {ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
-import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
+import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
 import {downloadStockSheet as downloadSheet,orderMatches,orderStatus,orderReturnLimit,saleOrderRows} from "./stock.js";
 import {tradeDirection,bindTradeNumbers,tradeNumber,tradeNumberKey,bindColumns,columnRow,matchesColumns,itemReport,journalPrint,manualPrintRows,statementVoucherRows,periodCashReport,findJournalDate,findLedgerRow,ledgerMatcher,searchMode,inOutStatus,bookLabel,categoryKind,categoryLabel,voucherCategories,voucherLabels,chooseCategories,reportCategoryFilter,slipLineTable,slipQuantities,bindSlipDisplay,appliedPrivateName,priorityText,proofText,internalMarks,slipMemoCell,showSlipMemo,voucherDetails,selectedReturn,voucherNumber,printedVoucherNumber,plannedTrade,voucherListRows,rowLines,matchingSlipLine,rowContains,listMemo} from "./desktop.js";
 import {activeClosingPeriods,validClosingPeriods,openClosing} from "./closing.js";
@@ -11614,16 +11614,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
       const toggle=document.createElement("button");
       toggle.type="button";
       toggle.dataset.rowDisplay=source.dataset.display;
-      const sync=()=>{
-        toggle.textContent=source.textContent;
-        toggle.setAttribute("aria-pressed",source.getAttribute("aria-pressed"));
-      };
+      mirrorSlipDisplay(menu,source,toggle);
       toggle.onclick=()=>{
         if(!list.contains(row)||!source.isConnected)return menu.close();
         source.click();
-        sync();
       };
-      sync();
       choices.append(toggle);
     }
     menu.onclose=()=>menu.remove();
