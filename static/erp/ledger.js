@@ -1777,12 +1777,15 @@ export function originalOptions(options,entries,order){
 }
 
 // Keep canceled documents searchable without counting them against remaining units.
-export function originalReturns(entries){
+export function originalReturns(entries,inconsistent=null){
   const byLine=new Map();
   for(const row of entries.values()){
     if(!["sale_return","purchase_return"].includes(row.kind)||!["draft","posted"].includes(row.state))continue;
     const sale=entries.get(row.target_id);
-    if(!sale?.party_id||row.kind!==sale.kind+"_return"||row.party_id!==sale.party_id||row.sku_id!==sale.sku_id)continue;
+    const matches=sale?.party_id&&row.kind===sale.kind+"_return"&&row.party_id===sale.party_id&&row.sku_id===sale.sku_id;
+    if(inconsistent&&sale&&!row.reversal_id&&(!matches||!Number.isSafeInteger(row.quantity)||row.quantity<1))
+      inconsistent.add(sale.id);
+    if(!matches)continue;
     const state=row.reversal_id?"취소":row.state==="draft"?"초안":"확정";
     if(!byLine.has(row.target_id))byLine.set(row.target_id,[]);
     byLine.get(row.target_id).push({row,state});
@@ -8851,21 +8854,33 @@ export function draftReturnReview({entries,products}){
   const byId=new Map(entries.map(row=>[row.id,row]));
   if(byId.size!==entries.length||byId.has(null)||byId.has(undefined)||byId.has("")){
     const unknown=()=>"반품 수량 확인 필요";
-    return {linked:unknown,price:unknown,priceIssue:()=>invalidEntryIds};
+    return {linked:unknown,price:unknown,priceRoom:unknown,priceIssue:()=>invalidEntryIds};
   }
-  const records=originalReturns(byId);
+  const inconsistent=new Set();
+  const records=originalReturns(byId,inconsistent);
   const units=new Map(products.map(item=>[item.id,item.unit]));
+  // A historical quantity and price can come from different lines. Include
+  // credits with stock movements here, unlike the separate ledger-only check.
+  function priceRoom(source){
+    if(!source||priceLineIssue(source,byId.get(source.id)))return "";
+    if(inconsistent.has(source.id))return "반품 수량 확인 필요";
+    const active=records.get(source.id)?.filter(item=>!item.row.reversal_id).map(item=>item.row);
+    if(!active?.length)return "";
+    const room=linkedReturnRoom(source,active);
+    return room.endsWith("필요")?room:room+(units.get(source.sku_id)||"")+" (조회 기준)";
+  }
   function linked(source){
     if(!sameVoucherSource(source,byId.get(source?.id)))return "";
     return linkedReturnCaption(source,linkedReturnRows(records,source),units.get(source.sku_id));
   }
   function price(source){
     if(!sameVoucherSource(source,byId.get(source?.id)))return "";
+    if(inconsistent.has(source.id))return "반품 수량 확인 필요";
     const rows=records.get(source.id);
     if(!rows)return "";
     return priceReturnNote(source,returnAllocations(rows.map(item=>item.row)).get(source.id));
   }
-  return {linked,price,priceIssue:source=>priceLineIssue(source,byId.get(source.id))};
+  return {linked,price,priceRoom,priceIssue:source=>priceLineIssue(source,byId.get(source.id))};
 }
 
 function linkedReturnDetails(source,returns,unit,openHistory,dialog=true){
@@ -11585,11 +11600,11 @@ function retainedQuantityLabel(terms,kind,party,sku,qty,privateBasis){
   return terms.qtyOrigin+" 수량 "+money(qty)+" · 수량만 유지";
 }
 
-export function recentLineSource(line,entries,kind,party,day,priceIssue){
+export function recentLineSource(line,entries,kind,party,day,priceContext){
   const terms=line.appliedTerms;
   const checked=(label,id)=>{
-    const issue=label&&id&&priceIssue?.(entries.get(id));
-    return issue?label+" · "+issue:label;
+    const note=label&&id&&priceContext?.(entries.get(id));
+    return note?label+" · "+note:label;
   };
   return [retainedQuantityLabel(terms,kind,party,line.sku,line.qty,line.privateBasis),
     checked(recentQuantitySource(terms,entries,kind,party,line.sku,line.qty,day),terms?.recentQtyId),
@@ -11864,7 +11879,7 @@ export function copiedStatementItem(row,product,scope){
     taxBasis:{scope,qty,price,tax,method:"전표 복사",sourceDay:row.trade_date}};
 }
 
-function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{linkData,linkedReturnNote,priceIssue},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
+function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{linkData,linkedReturnNote,priceContext},focusSlipField,copyExtras,refreshInput,verifyPrice,verifyTax,finishAmount){
   const hasExemptTax=row=>taxFreeItems.has(row.sku)&&/^\d{1,12}$/.test(row.tax)&&Number(row.tax)>0;
   let catalog,lineSpecs;
   // The link lookup can refresh while a different line is being edited.
@@ -11889,7 +11904,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
   };
   const quantityReminder=row=>quantityUnitReminder(row.qtyBasis,unitFor(row.sku),row.qty);
   const updateQuantity=bindQuantityReview(form,terms,unitFor,focusSlipField,copyExtras.length>0);
-  const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,priceCutoff(f.date),priceIssue);
+  const recentFor=line=>recentLineSource(line,entries,f.kind.value,f.party.value,priceCutoff(f.date),priceContext);
   const privateFor=line=>privateLineSource(line,db.finance.privateItems,f.kind.value,f.party.value);
   const reviewPrice=row=>row.priceBasis&&row.priceBasis.scope!==taxScope(f,row.sku);
   const priceReminder=row=>"단가 재확인 · 이전 "+previousScopeLabel(db,row.priceBasis.scope,true);
@@ -17441,7 +17456,21 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     function checkPrice(button,row,latest=false,status=null){
       const f=form.elements;
       const scope={party_id:f.party.value,sku_id:f.sku.value,kind:f.kind.value,trade_date:priceCutoff(f.date)};
-      return verifyPrice(button,fresh=>priceSourceError(db,fresh,row,scope,latest),status);
+      const periods=db.finance.closedPeriods;
+      return verifyPrice(button,fresh=>{
+        const error=priceSourceError(db,fresh,row,scope,latest);
+        if(error||!manual||!reloadLinks)return error;
+        if(periods!==db.finance.closedPeriods||form.querySelector("[data-closed-period] button:disabled"))
+          return "마감 확인이나 연결 거래 조회가 끝난 뒤 단가를 다시 적용하세요.";
+        // Reuse the validated read for returns and duplicate checks. The
+        // historical price list itself still belongs to the opening register.
+        const rows=batch?.dueRows()||[{sku:scope.sku_id}];
+        const issue=tradeRefreshError(db,fresh,scope.party_id,scope.kind,rows);
+        if(issue)return issue;
+        replaceLinkSnapshot(fresh);
+        linkStatus.textContent="";
+        return "";
+      },status);
     }
     function rememberTerms(withQuantity,privateId=null,recentId=null){
       // Matching amounts alone do not mean the user chose the party's quote.
@@ -17469,7 +17498,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!linkData(row.party_id,row.sku_id))return "연결 거래와 대조 불가 · 장부를 다시 조회하세요.";
       return latestReturns().priceIssue(row);
     }
-    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{linkData,linkedReturnNote,priceIssue},focusSlipField,
+    function priceContext(row){
+      return priceIssue(row)||(row&&latestReturns().priceRoom(row));
+    }
+    if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{linkData,linkedReturnNote,priceContext},focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
     if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems);
     const updateCopyQuantity=copyReview?bindQuantityReview(form,terms,
@@ -18512,9 +18544,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const note=document.createElement("div");
           note.dataset.recentQuantity="";
           note.dataset.internalNote="";
-          const issue=priceIssue(entries.get(terms.current.recentQtyId));
+          const origin=entries.get(terms.current.recentQtyId);
+          const issue=priceIssue(origin);
+          const context=issue||latestReturns().priceRoom(origin);
           if(issue)note.className="baljuWarning";
-          note.textContent=issue?qtySource+" · "+issue:qtySource;
+          note.textContent=context?qtySource+" · "+context:qtySource;
           $("gross").append(note);
         }
         if(terms.current?.catalogLabel||terms.current?.privatePriceOrigin){
@@ -18542,6 +18576,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             chosen.trade_date,recentSourceReference(chosen),money(chosen.price)+"원",
             historicalPrivateLabel(chosen)].filter(Boolean).join(" · ");
           const issue=priceIssue(chosen);
+          const room=!issue&&latestReturns().priceRoom(chosen);
+          if(room)note.textContent+=" · "+room;
           if(issue||!valid()){
             note.className="baljuWarning";
             note.textContent+=" · "+(issue||"거래일 기준을 확인하세요.");

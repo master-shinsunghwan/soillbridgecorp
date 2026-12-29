@@ -441,6 +441,16 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
   assert.equal(current.price({...sale,quantity:9}),"");
   const partial=review([sale,ret,pending]);
   assert.equal(partial.price(sale),"반입 확정 2 · 반입 초안 1");
+  assert.equal(partial.priceRoom(sale),"원전표 10 − 반입 확정 2 − 초안 1 = 장부상 반입 가능 7개 (조회 기준)");
+  assert.equal(partial.priceRoom({...sale,balju_line:"changed"}),"");
+  assert.equal(review([sale]).priceRoom(sale),"");
+  assert.equal(review([sale,{...ret,reversal_id:"cancel"}]).priceRoom(sale),"");
+  assert.match(review([sale,{...ret,movement_id:"physical"},pending]).priceRoom(sale),/가능 7개/);
+  for(const change of [{quantity:0},{quantity:11},{quantity:-2},{party_id:"other"},{sku_id:"other"},{kind:"purchase_return"}])
+    assert.equal(review([sale,{...ret,...change}]).priceRoom(sale),"반품 수량 확인 필요");
+  const purchaseSource={...sale,kind:"purchase"};
+  assert.match(review([purchaseSource,{...pending,kind:"purchase_return"}]).priceRoom(purchaseSource),/반출 확정 0 − 초안 1 = 장부상 반출 가능 9개/);
+  assert.match(review([sale,ret,ret]).priceRoom(sale),/확인 필요/);
   const canceled=review([sale,{...ret,reversal_id:"x"},pending]);
   assert.equal(canceled.price(sale),"반입 초안 1");
   assert.match(canceled.linked(sale),/장부상 반입 가능 9개/);
