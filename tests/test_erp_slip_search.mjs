@@ -420,6 +420,10 @@ import {draftReturnReview,saleLookupAvailable,parentSaleBalance,linkedLedgerRetu
   assert.match(current.linked(sale),/반입 확정 2 − 초안 1 = 장부상 반입 가능 7개 · 재고 수불과 별도/);
   assert.equal(current.linked({...sale,id:"other"}),"");
   assert.equal(current.linked({...sale,balju_line:"other"}),"");
+  assert.equal(current.priceIssue(sale),"");
+  assert.match(current.priceIssue({...sale,balju_line:"other"}),/원전표 내용/);
+  assert.match(review([{...sale,reversal_id:"rev"}]).priceIssue(sale),/취소/);
+  assert.match(review([sale,sale]).priceIssue(sale),/전표 식별자/);
   assert.equal(current.linked({...sale,movement_id:"ship"}),"");
   assert.equal(current.price({...sale,quantity:9}),"");
   const partial=review([sale,ret,pending]);
@@ -748,6 +752,10 @@ import {tradeBasisNotice} from "../static/erp/ledger.js";
   assert.match(tradeBasisNotice(entries,[old,next],scope),/근거 전표가 바뀌었습니다/);
   assert.match(tradeBasisNotice(entries,[{...old,reversal_id:"C"}],scope),/근거 전표가 바뀌었습니다/);
   assert.match(tradeBasisNotice([],entries,scope),/근거 전표가 바뀌었습니다/);
+  for(const change of [{reviewed_amount:3258},{price:2962},{voucher_line:2},{balju_line:"other"},{factor:-1}]){
+    assert.match(tradeBasisNotice(entries,[{...old,...change}],scope),/근거 전표가 바뀌었습니다/);
+  }
+  assert.doesNotMatch(tradeBasisNotice(entries,[{...old,balance:0}],scope),/바뀌었습니다/);
 }
 import {linkedTradeRows,dispatchEvidence,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
 import {dispatchProduct} from "../static/erp/booking.js";
@@ -6112,6 +6120,10 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   const label=recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-1","2026-11-30");
   assert.match(label,/선택 수량 3.*Q-3.*거래일 확인.*선택 단가.*단가만.*R-7/);
   assert.equal(label.split("거래일 확인").length,2);
+  const flagged=ref=>recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-1","2026-12-03",
+    row=>row.reference===ref?"원전표 취소":"");
+  assert.match(flagged("Q-3"),/Q-3 · 원전표 취소 \/ 선택 단가.*R-7$/);
+  assert.match(flagged("R-7"),/Q-3 \/ 선택 단가.*R-7 · 원전표 취소$/);
   const noCutoff=recentLineSource({...editedPrice,appliedTerms:split},sources,"sale","S-1","");
   assert.match(noCutoff,/Q-3.*거래일 확인.*R-7.*거래일 확인/);
   assert.equal(recentLineSource({...editedPrice,appliedTerms:split},sources,"purchase","S-1","2026-11-30"),"");
@@ -7886,12 +7898,21 @@ import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,
     finance:{products:[product],entries:[original]}};
   const fresh=(changes={})=>({...db,finance:{...db.finance,...changes}});
   const check=(data,latest=false)=>priceSourceError(db,data,original,scope,latest);
+  const party={id:scope.party_id,name:"거래처",code:"S-01",trade_side:scope.kind};
+  const scoped={...db,parties:[party]};
+  assert.equal(priceSourceError(scoped,scoped,original,scope),"");
+  for(const changed of [[],[{...party,code:"S-02"}],[{...party,trade_side:"purchase"}]]){
+    assert.match(priceSourceError(scoped,{...db,parties:changed},original,scope),/거래처 정보/);
+  }
   const inconsistent={...original,quantity:1,price:3260,tax:0,gross:3260,reviewed_amount:3257};
   assert.match(priceSourceError(db,fresh({entries:[inconsistent]}),inconsistent,scope),/기장 전 검토액/);
   assert.equal(check(db,true),"");
   assert.match(check({...db,actor:8}),/사용자/);
   assert.match(check({...db,permissions:["erp_finance_view"]}),/권한/);
   assert.match(check(fresh({entries:[]})),/취소/);
+  for(const entries of [null,[original,{}],[original,{...original,tax:0}]]){
+    assert.match(check(fresh({entries})),/전표 식별자/);
+  }
   for(const change of [{state:"draft"},{reversal_id:"void"},{factor:-1}])
     assert.match(check(fresh({entries:[{...original,...change}]})),/취소/);
   for(const change of [{kind:"purchase"},{sku_id:"p"},{party_id:"S02"},{trade_date:"2026-12-22"},
