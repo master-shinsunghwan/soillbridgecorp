@@ -1464,7 +1464,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1494,6 +1494,23 @@ import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryErro
   for(const books of [[book,book],[{...book,profile:{book_no:"801"}}],[{...book,balance:null}],
                        [{...book,feed:{mode:"query"}}],[]])assert.match(check([source],books),/장부/);
   console.log("PASS quick draft balance uses the entire adjusted line once, preserving author, draft and book identity");
+  const credit={...source,party_id:"p",party_code:"C",payment_plan:null};
+  const party={id:"p",code:"C",trade_side:"sale"};
+  const inspect=(current=credit,closedPeriods=[],parties=[party])=>quickDraftReviewError(db,
+    {...db,parties,finance:{...db.finance,entries:[current],activity:[],closedPeriods}},credit);
+  assert.equal(inspect(),"");
+  for(const gross of [3257,0,null]){
+    const entry={...credit,gross};
+    const fresh={...db,parties:[party],finance:{...db.finance,entries:[entry],activity:[],closedPeriods:[]}};
+    assert.match(quickDraftReviewError(db,fresh,entry),/합계/);
+  }
+  assert.match(inspect(credit,[{party:"p",side:"sale",start:"2026-12-30",end:"2026-12-31"}]),/마감/);
+  assert.equal(inspect(credit,[{party:"p",side:"purchase",start:"2026-12-30",end:"2026-12-31"}]),"");
+  assert.match(inspect(credit,null),/마감/);
+  assert.match(inspect(credit,[],[{...party,trade_side:"purchase"}]),/거래처/);
+  for(const change of [{state:"posted"},{state:"discarded"},{id:"s2"},{balju_line:"A-1"},{manual_stock_id:"w"},{author:8}])
+    assert.ok(inspect({...credit,...change}));
+  console.log("PASS quick draft review validates current author, exact row, party side, unlinked source and closing");
 }
 {
   const db={actor:5,permissions:["erp_finance_view","erp_finance_write"],finance:{}};

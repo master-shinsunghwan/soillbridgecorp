@@ -3203,7 +3203,7 @@ export function quickRevisionPayment(row,books,result){
   return {label,preview};
 }
 
-export function quickRevisionBalanceError(db,fresh,row){
+function quickDraftError(db,fresh,row){
   const issue=quickHistoryError(db,fresh);
   if(issue||!fresh.permissions.includes("erp_finance_write"))return issue||"수정 권한을 확인하세요.";
   const matches=fresh.finance.entries.filter(r=>r.id===row.id);
@@ -3215,10 +3215,39 @@ export function quickRevisionBalanceError(db,fresh,row){
     return "초안이 변경되었습니다. 발행내역에서 다시 조회하세요.";
   const productIssue=row.sku_id&&priceProductError(db,fresh,row.sku_id);
   if(productIssue)return productIssue+" 발행내역에서 다시 조회하세요.";
+  if(trades.includes(row.kind)&&!row.payment_plan)return "";
   const id=row.payment_plan?.book||row.book_id;
   if(!id||!sameCashBook(uniqueCashBooks(db.finance.books).get(id),uniqueCashBooks(fresh.finance.books).get(id)))
     return "장부 정보가 변경되었습니다. 발행내역에서 다시 조회하세요.";
   return "";
+}
+
+export function quickRevisionBalanceError(db,fresh,row){
+  return quickDraftError(db,fresh,row)||(!row.payment_plan?.book&&!row.book_id?"결제 장부를 확인하세요.":"");
+}
+
+// Only direct, unlinked drafts can be opened from the quick input list.
+// The destination ledger still owns confirmation and all posting checks.
+export function quickDraftReviewError(db,fresh,row){
+  const issue=quickDraftError(db,fresh,row);
+  if(issue)return issue;
+  const current=journalEntryIndex(fresh.finance)?.get(row.id);
+  if(!current||!tradeWeekday(current.trade_date)||current.reversal_id||
+     current.manual_group||current.manual_stock_id||current.movement_id||current.target_id||
+     current.balju_order||current.balju_line||current.balju_link||current.booking_batch||current.bank_ref)
+    return "단일 수기 초안을 확인할 수 없습니다. 장부에서 다시 조회하세요.";
+  const {quantity:qty,price,tax,gross}=current;
+  if(entryAmountIssue({qty,price,tax})||!Number.isSafeInteger(gross)||qty*price+tax!==gross)
+    return "수량·단가·세액과 합계를 확인하세요.";
+  const payment=quickRevisionPayment(current,fresh.finance.books,{unchanged:true});
+  if(payment.error)return payment.error;
+  if(!trades.includes(current.kind))
+    return ["income","expense"].includes(current.kind)&&current.book_id&&!current.party_id?"":"입출금 장부를 확인하세요.";
+  const party=uniqueRecord(fresh.parties,current.party_id);
+  if(!party||!acceptsTradeParty(party,current.kind)||party.code!==current.party_code||!current.sku_id)
+    return "거래처와 품목 정보를 확인하세요.";
+  if(!validClosingPeriods(fresh.finance.closedPeriods))return "정산 마감 기간을 확인하지 못했습니다. 다시 조회하세요.";
+  return tradeDateReview(fresh.finance.closedPeriods,current.party_id,current.kind,current.trade_date).warning;
 }
 
 function editQuickDraft(db,api,row,done){
@@ -3382,8 +3411,8 @@ function editQuickDraft(db,api,row,done){
 }
 
 // Keep the refreshed report across openings without replacing in-progress form data.
-function quickHistoryLauncher(db,api,day,onSaved,refresh){
-  const report={finance:db.finance,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh};
+function quickHistoryLauncher(db,api,day,onSaved,refresh,navigate){
+  const report={finance:db.finance,itemProfiles:db.itemProfiles,asOf:db.asOf,refresh,navigate};
   return ()=>quickHistory(db,day(),onSaved,api,report);
 }
 function quickTodayButton(db,api){
@@ -3496,6 +3525,15 @@ function quickHistory(db,day,onSaved,api,report){
           loadReport(true);
         });
         cell.parentElement.lastElementChild.append(edit);
+        if(report.navigate){
+          const review=document.createElement("button");
+          review.type="button";
+          review.dataset.quickReview=r.id;
+          review.textContent="확정 검토";
+          review.title="장부에서 초안 열기 · 자동 확정되지 않습니다";
+          review.onclick=()=>openReview(r,review);
+          edit.after(review);
+        }
       }
       const origin=quickHistoryOrigin(r,origins);
       const account=journalAccount(r.kind);
@@ -3514,6 +3552,47 @@ function quickHistory(db,day,onSaved,api,report){
     const current=selected&&links.find(link=>link.dataset.historyEntry===selected);
     if(!current)selected=null;
     if(restore)(current||reload).focus();
+  }
+  async function openReview(row,button){
+    const parent=$("quickTrade");
+    if(!parent?.open||loading||section.inert)return;
+    if(parent.querySelector("[name=slot]").value||parent.querySelector("[name=fastAmount]")?.value){
+      if(!window.confirm("입력 중인 즐겨찾기 번호와 금액을 닫고 장부에서 초안을 검토할까요?"))return;
+    }
+    const previous={...db,finance:report.finance,itemProfiles:report.itemProfiles};
+    const controls=Array.from(form.elements).filter(el=>!el.disabled&&!el.hasAttribute("data-close"));
+    for(const el of controls)el.disabled=true;
+    section.inert=true;
+    status.textContent="초안 상태 확인 중…";
+    let issue;
+    try{
+      const fresh=await report.refresh("","snapshot",snapshot=>{
+        if(!modal.open||!parent.open||!button.isConnected)return false;
+        issue=quickDraftReviewError(previous,snapshot,row);
+        return !issue;
+      });
+      if(!fresh&&!issue)issue="초안을 확인하지 못했습니다. 다시 조회하세요.";
+    }catch{
+      issue="초안을 확인하지 못했습니다. 다시 조회하세요.";
+    }finally{
+      for(const el of controls)el.disabled=false;
+      section.inert=false;
+    }
+    if(!modal.open||!parent.open||!button.isConnected)return;
+    if(issue){
+      status.textContent=issue;
+      reload.focus();
+      return;
+    }
+    modal.close();
+    parent.close();
+    report.navigate(trades.includes(row.kind)?"ledger":"cash","entry",row.id);
+    const detail=$("finDetail");
+    if(detail){
+      detail.tabIndex=-1;
+      detail.focus({preventScroll:true});
+      detail.scrollIntoView({block:"nearest"});
+    }
   }
   reload.onclick=()=>loadReport(false);
   async function loadReport(saved){
@@ -3611,7 +3690,7 @@ export function copiedCashLabel(books,scope,source,target){
   return parts.join(" / ");
 }
 
-function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook,date,dateNotice,scopeId,api,refresh}={}){
+function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook,date,dateNotice,scopeId,api,refresh,navigate}={}){
   if(document.querySelector("dialog[open]"))return;
   const actor=db.actor,unavailable=new Set();
   const lookup=id=>unavailable.has(id)?null:getEntry(id);
@@ -3661,7 +3740,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     modal.remove();
     switchBook(chosen,notice);
   };
-  if(!source)modal.querySelector("[data-quick-report]").onclick=quickHistoryLauncher(db,api,day,syncFavorites,refresh);
+  if(!source)modal.querySelector("[data-quick-report]").onclick=quickHistoryLauncher(db,api,day,syncFavorites,refresh,navigate);
   function syncFavorites(book){
     if(book!==cash)return;
     render();
@@ -17040,7 +17119,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }:null;
       return quickTrade(db,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
         (row,quickDay,fastEntry,review)=>openForm("copySlip",{favorite:row,quickDay,fastEntry,...review}),
-        (kind,quickDay,quickPicker)=>openForm(kind,{quickDay,quickPicker}),products,{api,refresh,switchBook,date:quickDay||view.journalDay,dateNotice,
+        (kind,quickDay,quickPicker)=>openForm(kind,{quickDay,quickPicker}),products,{api,refresh,navigate,switchBook,date:quickDay||view.journalDay,dateNotice,
           scopeId:view.journalEntry?null:view.scope});
     }
     if(op==="useCredit")return useCredit(selected);

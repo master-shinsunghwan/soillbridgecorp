@@ -2175,13 +2175,15 @@ async function api(data){
   return result;
 }
 let refreshing=false, polling=false, lastStockCheck;
-async function refresh(message="",resultMode){
+async function refresh(message="",resultMode,acceptSnapshot){
   const current=++version;
   refreshing=true;
   try{
     const result=await api();
     if(version!==current)return;
     if(db && (db.actor!==result.actor||String(db.permissions)!==String(result.permissions))){location.reload();return;}
+    // A cancelled or invalid draft review must leave the underlying journal intact.
+    if(resultMode==="snapshot"&&acceptSnapshot&&!acceptSnapshot(result))return;
     $("user").textContent=result.name;
     lastStockCheck=result.asOf;
     $("notice").classList.toggle("success",Boolean(message));
