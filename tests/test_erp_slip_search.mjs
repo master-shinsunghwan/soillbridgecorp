@@ -196,6 +196,34 @@ import {returnOutstandingPreview,returnSourceLabel,returnReleasePreview,returnPe
   for(const invalid of [null,{kind:"sale"},{...sale,reversal_id:"x"},{...sale,kind:"payment"}])
     assert.equal(returnOutstandingPreview(invalid,100),"");
 }
+import {expiredDraftPlan,reviewDueDecision} from "../static/erp/ledger.js";
+{
+  const option={disabled:false},note={};
+  const select={value:"register",dataset:{planned:"2026-12-31"},focus(){this.focused=true;},
+    querySelector:()=>option,closest:()=>({querySelector:()=>note})};
+  assert.equal(reviewDueDecision(select,"2026-12-31"),true);
+  assert.equal(select.value,"register");
+  assert.equal(reviewDueDecision(select,"2027-01-01"),false);
+  assert.equal(select.value,"");
+  assert.equal(option.disabled,true);
+  assert.equal(select.focused,true);
+  assert.match(note.textContent,/예정일이 지났습니다/);
+  select.value="skip";
+  assert.equal(reviewDueDecision(select,"2027-01-01"),true);
+  console.log("PASS an expired payment plan never silently switches to skipping it at posting");
+}
+{
+  const draft={op:"draft",request:"first",duePlan:{planned:"2026-12-31",amount:1200,note:"검토"}};
+  const sent=JSON.stringify(draft),next="2027-01-01";
+  assert.equal(expiredDraftPlan(draft,"2026-12-31"),false);
+  assert.equal(expiredDraftPlan(draft,next),true);
+  assert.equal(expiredDraftPlan({...draft,duePlan:null},next),false);
+  assert.equal(expiredDraftPlan({...draft,op:"post"},next),false);
+  assert.equal(expiredDraftPlan(draft,next,sent),false);
+  assert.equal(expiredDraftPlan({...draft,request:"other"},next,sent),true);
+  assert.equal(expiredDraftPlan({...draft,memo:"변경"},next,sent),true);
+  console.log("PASS midnight rechecks the applied plan but preserves an exact unacknowledged retry");
+}
 import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileReviewTokens,shipmentRefreshError,originConflictText} from "../static/erp/ledger.js";
 {
   const row={uid:"L",order:"A",qty:2,sale:{amount:2400}};
@@ -828,7 +856,8 @@ import {decisionSelection,draftDecisionIncludes,submitLedgerAction,settlementHis
   for(const result of [{saved:true},{saved:true,count:2},{duplicate:true}])
     assert.equal(await submitLedgerAction(async()=>result,draft),result);
   for(const error of [new TypeError(),new SyntaxError(),{status:502},{status:408},{name:"AbortError"}])
-    await assert.rejects(submitLedgerAction(async()=>{throw error;},draft),/초안 저장 결과/);
+    await assert.rejects(submitLedgerAction(async()=>{throw error;},draft),
+      err=>err.uncertainDraft===true&&/초안 저장 결과/.test(err.message));
   const conflict=Object.assign(new Error("번호 중복"),{status:409,referenceConflict:true});
   await assert.rejects(submitLedgerAction(async()=>{throw conflict;},draft),error=>error===conflict);
   console.log("PASS an unacknowledged draft cannot advance continuous entry or resend itself");

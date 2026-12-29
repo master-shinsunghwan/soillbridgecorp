@@ -4925,8 +4925,11 @@ export async function submitLedgerAction(api,data,selection){
     if(!uncertainResponse(error))throw error;
   }
   // An HTTP success with no acknowledgement is just as uncertain as a lost response.
-  if(data.op==="draft")
-    throw new Error("초안 저장 결과를 확인하지 못했습니다. 연결이 복구되면 이 창에서 입력을 바꾸지 않고 다시 저장하세요. 새 전표를 만들기 전에 초안 목록을 확인하세요.");
+  if(data.op==="draft"){
+    const error=new Error("초안 저장 결과를 확인하지 못했습니다. 연결이 복구되면 이 창에서 입력을 바꾸지 않고 다시 저장하세요. 새 전표를 만들기 전에 초안 목록을 확인하세요.");
+    error.uncertainDraft=true;
+    throw error;
+  }
   const review=new Error(action+" 결과를 확인하지 못했습니다. 장부를 다시 조회해 전표 상태를 확인하세요.");
   review.changedEntry=selection;
   review.uncertainDecision=data.op;
@@ -9302,6 +9305,23 @@ export function dueLineDetails(db,rows){
     }).join("")}</ol></details>`;
 }
 
+// A draft accepted just before midnight can lose its response. Retrying
+// exactly that request lets the server acknowledge it without creating another.
+export function expiredDraftPlan(data,today,unacknowledged){
+  return data.op==="draft"&&!!data.duePlan&&data.duePlan.planned<today&&
+    (!unacknowledged||unacknowledged!==JSON.stringify(data));
+}
+
+const expiredPlanNotice="예정일이 지났습니다. 제외하고 확정한 뒤 새로 등록하세요.";
+export function reviewDueDecision(select,today){
+  if(select?.value!=="register"||!select.dataset.planned||select.dataset.planned>=today)return true;
+  select.value="";
+  select.querySelector('[value="register"]').disabled=true;
+  select.closest(".planReview").querySelector("small").textContent=expiredPlanNotice;
+  select.focus();
+  return false;
+}
+
 function bindDueDraft(form,payload,batch,db){
   const f=form.elements,button=$("setDuePlan"),summary=$("dueSummary");
   const label=()=>f.kind.value==="sale"?"수금 예정":"지급 예정";
@@ -11701,6 +11721,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   let protectEntry=false,manualClose=false,checkTotal=null;
   const dateResume=new WeakMap();
+  const uncertainPlans=new WeakMap();
   function rememberDateField(date,target){
     if(target===date||target.form!==form||!target.matches("input,select,textarea"))return;
     dateResume.set(date,target);
@@ -13479,9 +13500,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return `<div class="planReview"><strong>${settlementName(r)} 예정　${esc(plan.planned)} · ${amountHTML(plan.amount,true)}${highlightWon(esc(unplannedAmount(r,plan)))}</strong>
         <p>${esc(plan.note)}</p>
         ${dueLineDetails(db,lines)}
-        <label>일정 처리<select name="dueDecision" required><option value="">선택하세요</option>
+        <label>일정 처리<select name="dueDecision" data-planned="${esc(plan.planned)}" required><option value="">선택하세요</option>
           <option value="register" ${expired?"disabled":""}>일정도 등록</option><option value="skip">일정 제외</option></select></label>
-        <small>${expired?"예정일이 지났습니다. 제외하고 확정한 뒤 새로 등록하세요.":
+        <small>${expired?expiredPlanNotice:
           (r.voucher_ref?"각 품목 금액으로 나누어 등록합니다. ":"")+"실제 수금·지급은 별도로 처리하세요."}</small></div>`;
     }
     if(!r.payment_plan)return "";
@@ -17007,6 +17028,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       data[k]=Number(data[k]);
     }
+    if(data.op==="post"&&data.dueDecision==="register"&&!reviewDueDecision(form.elements.dueDecision,kstDate())){
+      $("moneyError").textContent=expiredPlanNotice;
+      return;
+    }
+    if(data.duePlan&&expiredDraftPlan(data,kstDate(),uncertainPlans.get(payload))){
+      $("setDuePlan").click();
+      return;
+    }
     const repeat=form.querySelector("[data-continue-entry]");
     // A typed reference overrides automatic numbering for this slip only.
     const continuedAuto=form.querySelector("[data-auto-reference]")?.checked;
@@ -17105,6 +17134,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
     }catch(err){
       $("moneyError").textContent=err.message;
+      if(data.duePlan){
+        if(err.uncertainDraft)uncertainPlans.set(payload,JSON.stringify(data));
+        else if(err.message?.includes("오늘 이후의 예정일")){
+          uncertainPlans.delete(payload);
+          $("setDuePlan")?.focus();
+        }
+      }
       const categoryConflict=data.op==="draft"&&data.slipCategory&&err.status===409&&staleCategoryMessage(err.message);
       if(categoryConflict){
         const reload=form.querySelector("[data-refresh-category]");
