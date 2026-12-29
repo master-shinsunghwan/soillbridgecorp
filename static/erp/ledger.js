@@ -1432,8 +1432,17 @@ export function paymentBookOptions(books,primaryBooks,party){
   return books.map(b=>[b.id,bookLabel(b)+(primary&&b.id===primary?" · 주결제 장부":"")]);
 }
 
+// Resolve identity before filtering. A later opening day or a linked account
+// must never mask a second row for the same payment book.
+function verifiedPaymentBooks(books){
+  return [...uniqueCashBooks(books).values()].filter(b=>
+    typeof b?.id==="string"&&b.id&&b.id===b.id.trim()&&
+    typeof b.opening_date==="string"&&tradeWeekday(b.opening_date));
+}
+
 export function paymentBooks(books,method,date){
-  return books.filter(b=>(!date||b.opening_date<=date)&&(method==="bank"||method==="cash"&&!b.feed));
+  return verifiedPaymentBooks(books).filter(b=>
+    (!date||b.opening_date<=date)&&(method==="bank"||method==="cash"&&!b.feed));
 }
 
 // A book's opening date is a limit, never a replacement for the entered date.
@@ -1451,6 +1460,8 @@ export function paymentBookIssue(books,method,date){
   const first=firstPaymentDay(books,method);
   const name=paymentNames[method];
   if(first)return {target:"date",message:`${name} 장부의 가장 이른 기초일은 ${first}입니다. 거래일이 맞으면 결제방법을 다시 선택하세요.`};
+  if(verifiedPaymentBooks(books).length!==books.length)
+    return {target:"paymentMethod",message:`사용 가능한 ${name} 장부가 없습니다. 장부 중복이나 기초일 오류를 확인한 뒤 다시 조회하세요.`};
   const message=books.length?
     `사용 가능한 ${name} 장부가 없습니다. 결제방법을 확인하거나 입출금 장부에서 장부를 추가하세요.`:
     "등록된 입출금 장부가 없습니다. 기초관리 → 장부 추가에서 장부를 등록한 뒤 다시 입력하세요.";
@@ -17001,9 +17012,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     const single=planning&&$("manualVoucher");
     const shortcuts=single?[single,method,book].map(field=>[field,optionalShortcut(field,"F11","결제 설정으로 이동")]):[];
-    const readyHint=planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · 빈칸에서 Enter로 찾기 · 선택 후 Enter로 "+
+    const warning=verifiedPaymentBooks(books).length===books.length?"":"중복되거나 정보가 불완전한 장부는 제외했습니다. ";
+    const readyHint=warning+(planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · 빈칸에서 Enter로 찾기 · 선택 후 Enter로 "+
       (payload.quickEntry?"금액 확인 후 ":"")+"다음 칸 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
-      "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.";
+      "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.");
     let previous="",previousParty="";
     return ()=>{
       const focused=row.contains(document.activeElement)||method===document.activeElement;

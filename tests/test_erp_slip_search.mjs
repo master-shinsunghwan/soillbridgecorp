@@ -2641,7 +2641,7 @@ assert.equal(itemDescription("   ","",true,"뚜껑"),null);
 }
 import {paymentBookOptions,paymentBookIssue,paymentBookReset} from "../static/erp/ledger.js";
 {
-  const books=[{feed:"linked",opening_date:"2026-01-05"},{feed:"linked",opening_date:"2026-01-02"}];
+  const books=[{id:"a",feed:"linked",opening_date:"2026-01-05"},{id:"b",feed:"linked",opening_date:"2026-01-02"}];
   assert.equal(paymentBookIssue([],"credit","2026-01-01"),null);
   assert.match(paymentBookIssue([],"bank","2026-01-01").message,/장부 추가/);
   assert.equal(paymentBookIssue(books,"cash","2026-01-01").target,"paymentMethod");
@@ -2666,13 +2666,31 @@ import {paymentBookOptions,paymentBookIssue,paymentBookReset} from "../static/er
   console.log("PASS primary payment marker follows party and eligible books without changing order");
 }
 {
+  const valid={id:"v",opening_date:"2026-02-28"};
+  const duplicate={id:"d",opening_date:"2026-01-01"};
+  const invalid=[duplicate,{...duplicate,feed:"linked",opening_date:"2027-01-01"},
+    {id:"empty",opening_date:""},{id:"bad",opening_date:"2026-02-29"},{opening_date:"2026-02-01"},
+    {...valid,id:" v "},{...valid,id:""},{id:"unknown"}];
+  for(const method of ["bank","cash"]){
+    for(const rows of [invalid,[...invalid].reverse()]){
+      assert.deepEqual(paymentBooks(rows,method,""),[]);
+      assert.deepEqual(paymentBooks([...rows,valid],method,"2026-03-01"),[valid]);
+      assert.equal(firstPaymentDay([valid,...rows],method),"2026-02-28");
+      assert.match(paymentBookIssue(rows,method,"2026-03-01").message,/다시 조회/);
+      assert.equal(paymentBookIssue([valid,...rows],method,"2026-02-27").target,"date");
+      assert.equal(paymentBookIssue([valid,...rows],method,"2026-02-28"),null);
+    }
+  }
+  console.log("PASS payment choices reject duplicate IDs before method and date filters and skip invalid opening days");
+}
+{
   const plain={id:"a",opening_date:"2026-01-01"},bank={...plain,id:"b",feed:"linked"};
   const books=[plain,bank,{...plain,id:"c",opening_date:"2026-01-02"}];
   assert.deepEqual(paymentBooks(books,"credit","2026-01-01"),[]);
   assert.deepEqual(paymentBooks(books,"cash","2026-01-01"),[plain]);
   assert.deepEqual(paymentBooks(books,"bank","2026-01-01"),[plain,bank]);
   assert.deepEqual(paymentBooks(books,"bank","2025-12-31"),[]);
-  const earlier={...bank,opening_date:"2025-12-01"};
+  const earlier={...bank,id:"earlier",opening_date:"2025-12-01"};
   assert.equal(firstPaymentDay([...books,earlier],"bank"),"2025-12-01");
   assert.equal(firstPaymentDay([earlier,...books],"cash"),"2026-01-01");
   assert.equal(firstPaymentDay([bank],"cash"),"");
