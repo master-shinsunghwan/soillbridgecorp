@@ -1513,6 +1513,48 @@ import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryErro
   console.log("PASS quick draft review validates current author, exact row, party side, unlinked source and closing");
 }
 {
+  const sale={id:"s",party_id:"p",party_code:"C",kind:"sale",trade_date:"2026-12-18",reference:"S",
+    sku_id:"pan",quantity:10,price:2961,tax:2960,gross:32570,remaining:26056,state:"posted",
+    balju_order:"S-101",balju_line:"A-1",reviewed_amount:32571};
+  const prior={id:"r",party_id:"p",party_code:"C",state:"posted",trade_date:"2026-12-19",
+    kind:"sale_return",sku_id:"pan",target_id:"s",quantity:2,price:2961,tax:592,gross:6514};
+  const ret={...prior,id:"d",author:5,quick_entry:true,quick_editable:false,state:"draft",quantity:8,tax:2368,gross:26056};
+  const receipt={...ret,kind:"receipt",book_id:"b",sku_id:null,quantity:1,price:26056,tax:0};
+  const snapshot=(entries,extra={})=>({actor:5,permissions:["erp_finance_view","erp_finance_write"],
+    parties:[{id:"p",code:"C",trade_side:"sale"}],asOf:"2026-12-20",
+    finance:{books:[{id:"b",name:"금고",opening_date:"2026-01-01",balance:0}],
+      products:[{id:"pan",code:"P",name:"팬",unit:"개"}],plans:[],closedPeriods:[],entries,
+      activity:entries.filter(e=>e.state==="posted").flatMap(e=>[
+        {id:e.id,factor:1},...e.reversal_id?[{id:e.id,factor:-1}]:[]]),...extra}});
+  const check=(draft=ret,entries=[sale,prior,draft],before=entries)=>
+    quickDraftReviewError(snapshot(before),snapshot(entries),draft);
+  assert.equal(check(),"");
+  assert.equal(check(receipt),"");
+  for(const change of [{balju_line:"A-2"},{reviewed_amount:32570},{remaining:0},{party_code:"X"},
+                       {reversal_id:"cancel",reversed_on:"2026-12-20"}])
+    assert.ok(check(ret,[{...sale,...change},prior,ret],[sale,prior,ret]));
+  for(const change of [{target_id:"other"},{receipt_group:"group"},{movement_id:"move"},{bank_ref:"auto"},
+                       {author:6},{gross:26055},{return_mode:"refund"}])assert.ok(check({...ret,...change}));
+  const rows=[sale,prior,ret];
+  for(const change of [{plans:[{entry_id:"s",amount:10,planned_on:"2026-12-20",revision:1}]},
+      {closedPeriods:[{party:"p",side:"sale",start:"2026-12-19",end:"2026-12-19"}]}])
+    assert.ok(quickDraftReviewError(snapshot(rows),snapshot(rows,change),ret));
+  const waiting={...receipt,id:"w",price:1000,gross:1000};
+  const partial={...receipt,price:25056,gross:25056};
+  assert.equal(check(partial,[sale,prior,waiting,partial]),"");
+  assert.match(check(receipt,[sale,prior,waiting,receipt]),/미결/);
+  assert.match(check({...ret,quantity:9,gross:29017,credit_amount:2961,return_mode:"refund"}),/수량/);
+  assert.match(check({...ret,tax:2367,gross:26055}),/세액/);
+  const paid={...receipt,id:"paid",state:"posted"};
+  const refund={...ret,credit_amount:26056,return_mode:"refund"};
+  assert.equal(check(refund,[{...sale,remaining:0},prior,paid,refund]),"");
+  const voided={...prior,id:"void",reversal_id:"v",reversed_on:"2026-12-20",credit_amount:6514,return_mode:"carry"};
+  assert.match(check(ret,[sale,prior,voided,ret]),/수량/);
+  const later={...ret,trade_date:"2026-12-20"};
+  assert.equal(check(later,[sale,prior,voided,later]),"");
+  console.log("PASS quick linked draft review checks order identity, pending payments, closing and dated return limits");
+}
+{
   const db={actor:5,permissions:["erp_finance_view","erp_finance_write"],finance:{}};
   const source={template:"T",kind:"sale",name:"판매",body:"출고 완료",retired:false};
   const check=(rows,actor=5)=>revisionDescriptionError(db,async()=>({...db,actor,finance:{slipDescriptions:rows}}),source);
