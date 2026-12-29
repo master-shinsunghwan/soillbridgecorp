@@ -5576,7 +5576,7 @@ import {missingTradeParty} from "../static/erp/ledger.js";
   assert.doesNotMatch(missingTradeParty("sale",null,true),/등록/);
   console.log("PASS ledger party prompt separates codes without assuming legacy roles");
 }
-import {recentQuickParty,quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
+import {recentQuickParty,quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickBookAmountReview,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
   assert.equal(recentPriceMove(up,-1,3),2);
@@ -6085,6 +6085,25 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     }
   }
   console.log("PASS quick cash and bank plans check amounts before entering the payment book");
+  for(const value of ["sale","purchase"])for(const method of ["cash","bank"]){
+    const form={kind:{value},paymentMethod:{value:method},planBook:{value:""},
+      qty:{value:"1"},price:{value:"2961"},tax:{value:"0"}};
+    assert.equal(quickBookAmountReview(form),undefined);
+    for(const name of ["qty","price","tax"]){
+      for(const bad of [{value:""},{value:"1.5",validity:{valid:false}}]){
+        assert.equal(quickBookAmountReview({...form,[name]:bad}),name);
+        for(const ignored of ["hidden","readOnly","disabled"])
+          assert.equal(quickBookAmountReview({...form,[name]:{...bad,[ignored]:true}}),undefined);
+      }
+    }
+    const missing={...form,qty:{value:"0"},price:{value:"000"},tax:{value:""}};
+    assert.equal(quickBookAmountReview(missing),"qty");
+    assert.equal(quickBookAmountReview({...missing,qty:form.qty}),"price");
+    for(const patch of [{planBook:{value:"a"}},{planBook:{disabled:true}},{planBook:{hidden:true}},
+      {paymentMethod:{value:"credit"}},{paymentMethod:{value:method,disabled:true}},{kind:{value:"receipt"}}])
+      assert.equal(quickBookAmountReview({...missing,...patch}),undefined);
+  }
+  console.log("PASS blank quick payment book Enter reviews skipped amounts before opening the selector");
   assert.equal(quickSlipStep(key,"planBook",{...sale,planBook:{value:""}}),undefined);
   assert.equal(quickSlipStep(key,"planBook",{...sale,planBook:{value:"cash1",disabled:true}}),undefined);
   assert.equal(directSlipStep(key,"planBook",paid),"reference");

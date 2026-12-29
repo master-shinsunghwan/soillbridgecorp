@@ -2430,6 +2430,15 @@ function quickAmountStep(fields,name,next){
   return next;
 }
 
+// Blank Enter is handled by the book lookup before the dialog's normal
+// navigation. Apply the same amount checks as Enter on a selected book.
+export function quickBookAmountReview(fields){
+  const book=fields.planBook;
+  if(tradePlan(fields)&&book&&!book.value&&!book.disabled&&!book.hidden&&
+     ["cash","bank"].includes(fields.paymentMethod.value))
+    return quickAmountStep(fields,"planBook");
+}
+
 // A native number editor has no reliable caret offsets. Navigate across a filled
 // amount only when we selected it on entry. A click or edit restores caret keys.
 export function slipArrow(e,fields,{quick=false,selected=false}={}){
@@ -15197,6 +15206,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           fields.sku.reportValidity();
           return;
         }
+        const missing=payload?.quickEntry&&quickBookAmountReview(fields);
+        if(missing){
+          focusSlipField(fields[missing]);
+          fields[missing].reportValidity();
+          return;
+        }
       }
       lookup(action==="favorites",action==="typeSearch"?e.key:"");
     };
@@ -17085,8 +17100,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const single=planning&&$("manualVoucher");
     const shortcuts=single?[single,method,book].map(field=>[field,optionalShortcut(field,"F11","결제 설정으로 이동")]):[];
     const warning=verifiedPaymentBooks(books).length===books.length?"":"중복되거나 정보가 불완전한 장부는 제외했습니다. ";
-    const readyHint=warning+(planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · 빈칸에서 Enter로 찾기 · 선택 후 Enter로 "+
-      (payload.quickEntry?"금액 확인 후 ":"")+"다음 칸 이동. 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
+    const readyHint=warning+(planning?"결제장부에서 번호·영문 입력 또는 F12로 찾기 · "+
+      (payload.quickEntry?"Enter로 수량·단가·세액 확인 후 빈칸이면 찾기, 선택했으면 다음 칸 이동.":
+        "빈칸에서 Enter로 찾기 · 선택 후 Enter로 다음 칸 이동.")+" 거래 확정 후 결제 내역을 검토합니다. 실제 이체는 없습니다.":
       "실제 입출금과 장부를 확인하세요. 이체는 실행되지 않습니다.");
     let previous="",previousParty="";
     return ()=>{
@@ -18120,12 +18136,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           opts(groups.map(c=>[c.id,categoryLabel(c)]))+'</select></label>';
       }
       if(!referenceLast)html+=amounts;
-      if(manual&&op==="add"&&!needsBook){
+      // A favorite seeds a new manual trade. Never carry over the old book
+      // or payment instruction. A new plan requires an explicit choice.
+      if((manual||favorite)&&op==="add"&&!needsBook){
         html+='<section class="paymentPlan">'+methodSelect()+
           select("planBook","결제장부",[],"")+'<small data-payment-hint aria-live="polite"></small>'+
           '<small class="priceNote" data-plan-balance aria-live="polite" hidden></small>'+
-          '<button type="button" id="setDuePlan" tabindex="-1" aria-haspopup="dialog" aria-keyshortcuts="Control+M"></button>'+
-          '<small id="dueSummary" aria-live="polite" hidden></small></section>';
+          (manual?'<button type="button" id="setDuePlan" tabindex="-1" aria-haspopup="dialog" aria-keyshortcuts="Control+M"></button>'+
+            '<small id="dueSummary" aria-live="polite" hidden></small>':"")+'</section>';
       }
       if(referenceLast)html+=reference;
       html+=slipNoteInput;
