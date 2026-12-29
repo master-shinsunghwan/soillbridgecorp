@@ -4127,7 +4127,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
 import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
-import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
+import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
   const data=new Map([[key("7"),"original"],[key("1"),"occupied"],[favoriteKey(3,false,"2"),"trade"],[favoriteKey(4,true,"2"),"other"]]);
@@ -5234,6 +5234,20 @@ import {slipButtonStep} from "../static/erp/ledger.js";
     assert.equal(descriptionChanged(shown,{...shown,...change}),true);
   assert.equal(descriptionChanged(shown,undefined),true);
   console.log("PASS numbered memos recheck the active template, side and text before expansion");
+  const reader={actor:1,permissions:["erp_finance_view"]};
+  const author={...reader,permissions:[...reader.permissions,"erp_finance_write"]};
+  const lookup=(actor,rows=[shown])=>async()=>({...actor,finance:{slipDescriptions:rows}});
+  assert.deepEqual(await checkDescriptions(reader,lookup(reader),true),{rows:[shown]});
+  assert.deepEqual(await checkDescriptions(author,lookup(author,[])),{rows:[]});
+  assert.match((await checkDescriptions(reader,lookup(reader))).error,/권한/);
+  assert.match((await checkDescriptions(author,lookup(reader),true)).error,/권한/);
+  for(const changed of [{...reader,actor:2},{...reader,permissions:[]}]){
+    assert.match((await checkDescriptions(reader,lookup(changed),true)).error,/권한/);
+  }
+  for(const bad of [null,{...shown,keywords:42},{...shown,retired:null},{...shown,kind:"unknown"}]){
+    assert.match((await checkDescriptions(author,lookup(author,[bad]))).error,/다시 시도/);
+  }
+  console.log("PASS description refresh checks the current reader, permissions and response before replacing rows");
   assert.equal(quickDescriptionChanged("7,100/01",expenses,[...expenses]),false);
   assert.equal(quickDescriptionChanged("7,100/1",expenses,[...expenses].reverse()),true);
   assert.equal(quickDescriptionChanged("7,100/2",expenses,expenses.slice(0,1)),true);

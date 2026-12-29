@@ -6146,14 +6146,22 @@ export function linkedDescriptionKind(kind){
   return null;
 }
 
-async function checkDescriptions(db,api){
+export async function checkDescriptions(db,api,viewOnly=false){
   try{
     const fresh=await api();
-    const error=priceAccessError(db,fresh);
-    if(error)return {error};
+    // Only the read-only management list can refresh without write access.
+    const reader=viewOnly&&db.permissions.includes("erp_finance_view")&&!db.permissions.includes("erp_finance_write");
+    if(reader){
+      if(fresh?.actor!==db.actor||!fresh.permissions?.includes("erp_finance_view"))
+        return {error:"사용자 또는 권한이 변경되었습니다. 다시 로그인해 주세요."};
+    }else{
+      const error=priceAccessError(db,fresh);
+      if(error)return {error};
+    }
     const rows=fresh.finance?.slipDescriptions;
-    if(Array.isArray(rows)&&rows.every(r=>r?.template&&r.kind&&typeof r.name==="string"&&typeof r.body==="string"))
-      return {rows};
+    if(Array.isArray(rows)&&rows.every(r=>r?.template&&descriptionKinds.includes(r.kind)&&
+        typeof r.name==="string"&&typeof r.body==="string"&&typeof r.retired==="boolean"&&
+        (r.keywords==null||typeof r.keywords==="string")))return {rows};
   }catch{}
   return {error:"적요를 확인하지 못했습니다. 다시 시도하세요."};
 }
@@ -6183,7 +6191,8 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       <div class="descriptionCount"><span role="status"></span>
         <label><input type="checkbox" data-all>사용 중지 포함</label></div>
       <div class="pickerList"></div>
-      <div class="buttons"><button type="button" data-close>닫기</button>
+      <div class="buttons"><button type="button" data-reload-descriptions aria-keyshortcuts="F5">다시 조회 (F5)</button>
+      <button type="button" data-close>닫기</button>
       ${write?'<button type="button" class="primary" data-add>적요 추가</button>':""}</div>
     </div>
     <form hidden>
@@ -6194,7 +6203,10 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       <label data-stop><input type="checkbox" name="retired">사용 중지</label>
       <small>기존 전표는 그대로 유지됩니다. 개인정보나 계좌번호는 등록하지 마세요.</small>
       <div role="alert"></div>
-      <div class="buttons"><button type="button" data-back>취소</button>
+      <small data-saved-description data-internal-note aria-live="polite" style="overflow-wrap:anywhere" hidden></small>
+      <div class="buttons"><button type="button" data-compare-description aria-keyshortcuts="F5">저장본 확인 (F5)</button>
+        <button type="button" data-use-saved hidden>저장본 불러오기</button>
+        <button type="button" data-back>취소</button>
         <button type="submit" class="primary">적요 저장</button></div>
     </form>`;
   const library=modal.querySelector("[data-library]"),list=library.querySelector(".pickerList");
@@ -6220,15 +6232,24 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     (choose?" · Enter 한 건 선택, 여러 건이면 목록 이동":write?" · Enter 목록 이동 후 다시 Enter로 수정":"");
   const status=library.querySelector("[role=status]"),edit=modal.querySelector("form");
   const f=edit.elements,error=edit.querySelector("[role=alert]");
-  let current,request,busy=false;
+  const reload=library.querySelector("[data-reload-descriptions]"),add=library.querySelector("[data-add]");
+  const compare=edit.querySelector("[data-compare-description]"),useSaved=edit.querySelector("[data-use-saved]");
+  const saved=edit.querySelector("[data-saved-description]"),save=edit.querySelector("[type=submit]");
+  let current,request,busy=false,checking=null,reloading=false;
   const steps=[f.body,f.titleText,f.keywords,edit.querySelector("[type=submit]")];
   function validateDescription(){
     const body=f.body.value.trim();
     f.body.setCustomValidity(!body?"거래내역을 입력하세요.":body.startsWith("?")?"거래내역 첫 글자 ?는 검색용입니다.":"");
     f.titleText.setCustomValidity(f.titleText.value.trim()?"":"적요를 입력하세요.");
   }
-  edit.oninput=()=>{error.textContent="";validateDescription();};
+  edit.oninput=()=>{if(!save.disabled)error.textContent="";validateDescription();};
   edit.onkeydown=e=>{
+    if(e.key==="F5"&&plainEntryKey(e,true)){
+      e.preventDefault();
+      e.stopPropagation();
+      if(!e.repeat&&current)compare.click();
+      return;
+    }
     if(e.key!=="Enter"||e.isComposing||e.keyCode===229||e.defaultPrevented)return;
     const index=steps.indexOf(e.target);
     if(index<0||index===steps.length-1&&!e.repeat)return;
@@ -6237,9 +6258,13 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     if(!busy&&advance&&e.target.reportValidity())steps[index+1].focus();
   };
   function openEditor(row){
-    if(!write||busy)return;
+    if(!write||busy||reloading)return;
     current=row;
     request=requestKey();
+    compare.hidden=!row;
+    compare.removeAttribute("aria-disabled");
+    save.disabled=false;
+    saved.hidden=useSaved.hidden=true;
     f.titleText.value=row?.name||"";
     f.body.value=row?.body||"";
     f.keywords.value=row?.keywords||"";
@@ -6252,8 +6277,70 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     validateDescription();
     f.body.focus();
   }
-  let checking=null;
+  compare.onclick=async()=>{
+    if(!current||busy||edit.hidden||compare.hasAttribute("aria-disabled"))return;
+    const editing=request;
+    const blocked=save.disabled;
+    compare.setAttribute("aria-disabled","true");
+    save.disabled=true;
+    useSaved.hidden=true;
+    saved.hidden=false;
+    saved.textContent="저장된 적요 확인 중…";
+    const result=await checkDescriptions(db,api);
+    if(!modal.open||edit.hidden||editing!==request)return;
+    compare.removeAttribute("aria-disabled");
+    const row=result.rows?.find(r=>r.template===current.template&&r.kind===kind);
+    if(!row){
+      save.disabled=blocked;
+      saved.textContent=result.error||"저장된 적요를 찾을 수 없습니다. 목록에서 다시 조회하세요.";
+      return;
+    }
+    db.finance.slipDescriptions=result.rows;
+    if(row.revision===current.revision){
+      save.disabled=false;
+      saved.textContent="편집을 시작한 뒤 저장본이 바뀌지 않았습니다.";
+      return;
+    }
+    // Never attach an updated revision to the user's old edits.
+    error.textContent="저장본이 변경되어 현재 입력을 유지했습니다. 저장본을 불러온 뒤 수정하세요.";
+    saved.innerHTML=`<b>저장본 · ${row.retired?"사용 중지":"사용 중"}</b><br>거래내역　${esc(row.body)}<br>적요　${esc(row.name)}<br>검색어　${esc(row.keywords||"없음")}`;
+    useSaved.hidden=false;
+    useSaved.onclick=()=>{
+      if(editing!==request||edit.hidden||busy||compare.hasAttribute("aria-disabled"))return;
+      if(confirm("편집 중인 내용을 저장본으로 바꿀까요? 기존 전표는 그대로 유지됩니다."))openEditor(row);
+    };
+  };
+  async function reloadDescriptions(){
+    if(reloading||busy||library.hidden||!modal.open)return;
+    checking=null;
+    reloading=true;
+    if(list.contains(document.activeElement))search.focus();
+    reload.setAttribute("aria-disabled","true");
+    if(add)add.disabled=true;
+    list.inert=true;
+    list.setAttribute("aria-busy","true");
+    status.textContent="적요 목록 조회 중…";
+    const result=await checkDescriptions(db,api,!choose);
+    reloading=false;
+    reload.removeAttribute("aria-disabled");
+    if(add)add.disabled=false;
+    list.inert=false;
+    list.removeAttribute("aria-busy");
+    if(!modal.open||!modal.isConnected||library.hidden)return;
+    if(result.error){
+      draw();
+      status.textContent=result.error+" 기존 목록을 유지했습니다.";
+      return;
+    }
+    db.finance.slipDescriptions=result.rows;
+    // Use the live query and filters, including edits made during the request.
+    draw();
+    status.textContent="다시 조회 완료 · "+status.textContent;
+    if(document.activeElement===reload)search.focus();
+  }
+  reload.onclick=reloadDescriptions;
   async function chooseDescription(row,number,use){
+    if(reloading)return;
     if(locked)return modal.close();
     if(checking===use)return;
     checking=use;
@@ -6284,6 +6371,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
   }
   function draw(){
     checking=null;
+    if(reloading)return;
     if(currentFilter)currentFilter.textContent=usingMemo()?"전체 보기":"현재 적요로 찾기";
     const descriptions=db.finance.slipDescriptions||[];
     const active=numbered?matchingDescriptions(descriptions,kind,""):null;
@@ -6327,7 +6415,8 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
   }
   edit.onsubmit=async e=>{
     e.preventDefault();
-    if(!write||busy||edit.hidden)return;
+    if(!write||busy||edit.hidden||save.disabled)return;
+    let conflict=false;
     const data={op:"slip_description",request,actor:db.actor,kind,name:f.titleText.value.trim(),
       body:f.body.value.trim(),keywords:f.keywords.value.trim(),revision:current?.revision||0,retired:f.retired.checked};
     if(current)data.template=current.template;
@@ -6344,10 +6433,20 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
       all.checked=data.retired;
       back();
       status.textContent=data.retired?"사용 중지 완료":choose?"저장 완료 · 적용할 적요를 선택하세요.":"적요 저장 완료";
-    }catch(err){error.textContent=err.message;}
-    finally{
+    }catch(err){
+      error.textContent=err.message;
+      if(current&&err.message?.includes("다른 사용자가 적요를 변경")){
+        error.textContent="다른 사용자가 적요를 변경했습니다. 입력은 유지됩니다. 저장본 확인(F5)을 눌러 주세요.";
+        saved.hidden=useSaved.hidden=true;
+        conflict=true;
+      }
+    }finally{
       for(const el of f)el.disabled=false;
       busy=false;
+      if(conflict){
+        save.disabled=true;
+        compare.focus();
+      }
     }
   };
   search.value=initial;
@@ -6373,6 +6472,12 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     }
   };
   library.onkeydown=e=>{
+    if(e.key==="F5"&&plainEntryKey(e,true)){
+      e.preventDefault();
+      e.stopPropagation();
+      if(!e.repeat)reloadDescriptions();
+      return;
+    }
     if(!plainEntryKey(e,true)||!(e.key==="F12"||e.key==="/"&&e.target!==search))return;
     e.preventDefault();
     e.stopPropagation();
@@ -6395,7 +6500,7 @@ function descriptionBook(db,api,kind,choose=null,initial="",numbered=false,locke
     else if(index===0&&e.key==="ArrowUp")search.focus();
     else targets[index+(e.key==="ArrowUp"?-1:1)]?.focus();
   };
-  if(write)library.querySelector("[data-add]").onclick=()=>openEditor(null);
+  if(add)add.onclick=()=>openEditor(null);
   library.querySelector("[data-close]").onclick=()=>modal.close();
   edit.querySelector("[data-back]").onclick=back;
   modal.oncancel=e=>{
