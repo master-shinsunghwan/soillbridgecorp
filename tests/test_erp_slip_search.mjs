@@ -2686,7 +2686,7 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   console.log("PASS sale collision hints compare exact terms across sources and distinguish zero tax from incomplete input");
 }
 
-import {matchingSlipMemos,saveSlipMemo,savedSlipMemo,ledgerEntryShortcut,ledgerPeriodError} from "../static/erp/ledger.js";
+import {matchingSlipMemos,saveSlipMemo,savedSlipMemo,slipMemoChanges,ledgerEntryShortcut,ledgerPeriodError} from "../static/erp/ledger.js";
 {
   const date=(value,badInput=false)=>({value,validity:{badInput}});
   const a=date("2026-12-23"),b=date("2026-12-24"),empty=date("");
@@ -2716,6 +2716,10 @@ import {matchingSlipMemos,saveSlipMemo,savedSlipMemo,ledgerEntryShortcut,ledgerP
   const first={id:"m",party:"P",book:null,date:"2026-12-23",body:"첫 줄",fixed:true,revision:1};
   const next={...first,revision:2,body:"두 번째\n<b>"};
   assert.equal(savedSlipMemo(first,[first]),first);
+  assert.deepEqual(slipMemoChanges(first,{...first,revision:3}),[]);
+  assert.deepEqual(slipMemoChanges(first,next),["메모 내용"]);
+  assert.deepEqual(slipMemoChanges(first,{...next,date:"2026-12-22",fixed:false}),["거래일자","고정 여부","메모 내용"]);
+  assert.deepEqual(slipMemoChanges(next,{...next,body:next.body+" "}),["메모 내용"]);
   assert.equal(savedSlipMemo(first,[{...next,id:"other"},next]),next);
   for(const rows of [null,{},[],[null],[next,next],...[
     {id:"other"},{party:"X"},{book:"P"},{party:null,book:"P"},{fixed:1},{body:" "},{body:1},

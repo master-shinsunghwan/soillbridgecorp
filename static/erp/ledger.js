@@ -6094,6 +6094,12 @@ export function savedSlipMemo(previous,rows){
   return row;
 }
 
+// Compare values only after the response passes savedSlipMemo's identity checks.
+export function slipMemoChanges(before,after){
+  return [["date","거래일자"],["fixed","고정 여부"],["body","메모 내용"]]
+    .filter(([key])=>before[key]!==after[key]).map(([,label])=>label);
+}
+
 // A lost response may follow a commit. Never retry a memo automatically or
 // treat an unrelated JSON response as a successful save.
 export async function saveSlipMemo(api,data){
@@ -6282,9 +6288,11 @@ export function slipMemos(db,api,view,scope="",focused=null){
   }
   form.oninput=()=>{if(!stale)error.textContent="";};
   if(write){
-    compare.onclick=async()=>{
+    const draft=()=>({date:f.date.value,fixed:f.fixed.checked,body:f.body.value});
+    async function checkSaved(replace){
       if(!current||busy||form.hidden||compare.hasAttribute("aria-disabled"))return;
-      const editing=request;
+      if(replace&&(!stale||restore.hidden||!latest))return;
+      const editing=request,shown=latest,typed=draft();
       compare.setAttribute("aria-disabled","true");
       save.disabled=true;
       restore.hidden=true;
@@ -6298,7 +6306,7 @@ export function slipMemos(db,api,view,scope="",focused=null){
       }
       if(!modal.open||form.hidden||editing!==request)return;
       compare.removeAttribute("aria-disabled");
-      const row=savedSlipMemo(latest,result);
+      const row=savedSlipMemo(shown,result);
       if(!row||row.revision===current.revision){
         save.disabled=stale;
         saved.textContent=!row||stale?"최신 메모를 확인하지 못했습니다. 다시 조회하세요.":
@@ -6307,14 +6315,29 @@ export function slipMemos(db,api,view,scope="",focused=null){
       }
       latest=row;
       stale=needsReload=true;
-      error.textContent="저장된 메모가 변경되었습니다. 현재 입력을 유지했습니다. 저장본을 불러온 뒤 수정하세요.";
-      saved.textContent="저장본 · "+row.date+" · "+(row.fixed?"고정메모":"일반메모")+"\n"+row.body;
+      const changed=slipMemoChanges(current,row);
+      saved.textContent="저장본 · "+row.date+" · "+(row.fixed?"고정메모":"일반메모")+"\n"+
+        (changed.length?"편집 시작 후 변경 · "+changed.join(", "):"다시 저장됨 · 편집 시작 시점과 내용 동일")+"\n"+row.body;
       restore.hidden=false;
-    };
-    restore.onclick=()=>{
-      if(!stale||form.hidden||busy||restore.hidden||!latest)return;
-      if(confirm("작성 중인 내용을 확인한 저장본으로 바꿀까요? 변경하려면 불러온 뒤 별도로 저장하세요."))edit(latest);
-    };
+      error.textContent="저장된 메모가 변경되었습니다. 현재 입력을 유지했습니다. 저장본을 불러온 뒤 수정하세요.";
+      if(!replace)return;
+      // Never discard a draft for a version the operator hasn't seen, or after
+      // more typing while the server was checking the displayed revision.
+      const changedDuringCheck=slipMemoChanges(typed,draft()).length>0;
+      if(row.revision!==shown.revision){
+        error.textContent="저장본이 다시 변경되었습니다. 현재 입력을 유지했습니다. 새 저장본을 확인하세요.";
+        if(!changedDuringCheck)saved.focus();
+        return;
+      }
+      if(changedDuringCheck){
+        error.textContent="조회 중 입력한 내용을 유지했습니다. 바꾸려면 저장본 불러오기를 다시 누르세요.";
+        return;
+      }
+      if(confirm("작성 중인 내용을 확인한 저장본으로 바꿀까요? 변경하려면 불러온 뒤 별도로 저장하세요."))edit(row);
+      else restore.focus();
+    }
+    compare.onclick=()=>checkSaved(false);
+    restore.onclick=()=>checkSaved(true);
   }
   f.fixed.onchange=()=>{
     if(f.fixed.checked&&(!f.date.validity.valid||current?.fixed&&f.date.value!==current.date)){
