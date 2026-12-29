@@ -5243,6 +5243,14 @@ export function lineRoundingBasis(row,previous,change){
     previous.qty===qty&&previous.price===price&&previous.tax===tax?previous:null;
 }
 
+// The displayed tax already includes the last ten-won adjustment. Repricing
+// the same item must start from the entered tax, even after several edits.
+export function taxForRepricedLine(row,basis){
+  if(!basis||basis.party!==row.party||basis.kind!==row.kind||basis.sku!==row.sku||
+      basis.tax!==row.tax||(basis.qty===row.qty&&basis.price===row.price))return row.tax;
+  return String(basis.change.tax-basis.change.delta);
+}
+
 function itemRoundingText(result){
   if(result.error)return result.error;
   return "품목별 10원 반올림 · 합계 "+money(result.before)+"원 → "+money(result.gross)+
@@ -5393,7 +5401,7 @@ export function calculatorTradePreview(kind,charge,qty,tax,price,exempt=false){
   return basis+" · 공급가액 "+money(supply)+"원 · 기존 세액 "+money(tax)+"원 · 예상 합계 "+money(supply+BigInt(tax))+"원";
 }
 
-function openPriceCalculator(form,manualSale,cashBook,exempt){
+function openPriceCalculator(form,manualSale,cashBook,exempt,roundingBasis){
   const f=form.elements,price=f.price;
   if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
   $("priceCalculator")?.remove();
@@ -5458,7 +5466,9 @@ function openPriceCalculator(form,manualSale,cashBook,exempt){
     else output.innerHTML=(base?amountHTML(base,true)+" → ":"")+amountHTML(result,true);
     output.classList.toggle("calcError",!!input.value&&!!error);
     if(trade){
-      const text=calculatorTradePreview(kind,charge,quantity,tax,result,exempt);
+      const baseTax=charge?tax:taxForRepricedLine({party:f.party.value,kind,sku:f.sku.value,
+        qty:quantity,price:String(result),tax},roundingBasis);
+      const text=calculatorTradePreview(kind,charge,quantity,baseTax,result,exempt);
       trade.hidden=!text;
       trade.innerHTML=highlightWon(esc(text));
     }
@@ -17156,6 +17166,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const f=form.elements,next=manualTaxBasis(f);
         if(next&&[f.qty,f.price,f.tax].every(field=>field.reportValidity())){
           terms.taxBasis={...next,method:"세액 유지 확인"};
+          terms.roundingBasis=null;
           form.oninput();
           f.tax.focus();
         }else if(!next)f.tax.focus();
@@ -17185,7 +17196,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const f=form.elements;
       const cashBook=needsBook&&!connected&&f.date.validity.valid&&!form.querySelector("[data-refresh-cash-balance]:disabled")?
         balanceDb.finance.books.find(b=>b.id===f.book.value&&b.opening_date<=f.date.value):null;
-      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value));
+      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value),terms.roundingBasis);
     };
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const repeatTrade=form.querySelector("[data-repeat-trade]");
@@ -17286,6 +17297,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       const row={party:f.party?.value,kind:f.kind.value,sku:f.sku?.value,
         qty:f.qty.value,price:f.price.value,tax:f.tax.value};
+      const baseTax=taxForRepricedLine(row,terms.roundingBasis);
+      if(baseTax!==row.tax){
+        if(terms.taxBasis?.tax===row.tax)terms.taxBasis={...terms.taxBasis,tax:baseTax};
+        row.tax=f.tax.value=baseTax;
+      }
       const result=roundItemGross(row.qty,row.price,row.tax,taxFreeItems.has(row.sku));
       terms.roundingBasis=lineRoundingBasis(row,terms.roundingBasis);
       if(!result)return terms.roundingBasis?.change||null;

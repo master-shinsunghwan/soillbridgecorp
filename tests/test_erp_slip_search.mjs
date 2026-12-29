@@ -108,7 +108,7 @@ import {plannedBookPreview,previewTradeRow} from "../static/erp/ledger.js";
   assert.equal(book.balance,200);
   console.log("PASS hypothetical settlement uses full valid trade only");
 }
-import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis} from "../static/erp/ledger.js";
+import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis,taxForRepricedLine} from "../static/erp/ledger.js";
 {
   const shared={id:"hidden",name:"같은 상호",code:"S1"};
   assert.equal(manualBookCaption(shared,false),"S1 · 같은 상호");
@@ -126,6 +126,23 @@ import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis}
   assert.equal(lineRoundingBasis(row,up,{error:"invalid"}),null);
   for(const key of Object.keys(row))assert.equal(lineRoundingBasis({...row,[key]:""},up),null);
   console.log("PASS manual tax adjustment text belongs to one line and its original trade context");
+  // Same displayed tax, two different inputs. Never round a previous adjustment again.
+  const edited={...row,price:"2966"};
+  assert.equal(taxForRepricedLine(row,up),"299");
+  assert.equal(taxForRepricedLine(edited,up),"296");
+  assert.equal(taxForRepricedLine(edited,down),"301");
+  assert.equal(taxForRepricedLine({...row,qty:"6"},up),"296");
+  assert.equal(taxForRepricedLine({...edited,tax:"310"},up),"310");
+  assert.equal(taxForRepricedLine(edited,null),"299");
+  for(const key of ["party","kind","sku"])assert.equal(taxForRepricedLine({...edited,[key]:"other"},up),"299");
+  for(const [basis,expected] of [[up,3260],[down,3270]]){
+    const adjusted=roundItemGross(edited.qty,edited.price,taxForRepricedLine(edited,basis));
+    assert.equal(adjusted.gross,expected);
+    const next=lineRoundingBasis({...edited,tax:String(adjusted.tax)},null,adjusted);
+    const restored=taxForRepricedLine({...row,tax:next.tax},next);
+    assert.deepEqual(roundItemGross(row.qty,row.price,restored),basis.change);
+  }
+  console.log("PASS quantity and price edits reapply rounding to the original line tax without drift");
 }
 {
   assert.deepEqual(roundItemGross("1","2961","296"),{before:3257,gross:3260,tax:299,delta:3});
