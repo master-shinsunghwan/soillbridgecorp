@@ -3060,9 +3060,7 @@ export function copySourceError(fresh,db,original,cash,byId=null){
     const current=uniqueCashBooks(fresh.finance.books).get(row.book_id);
     if(!sameCashBook(previous,current))return "입출금 장부 정보가 변경되었습니다. 장부를 다시 조회하세요.";
   }
-  if(row.sku_id&&productChanged(db,fresh,row.sku_id))
-    return "품목 정보가 변경되었습니다. 장부를 다시 조회하세요.";
-  return "";
+  return row.sku_id?priceProductError(db,fresh,row.sku_id):"";
 }
 
 // A number refers to the displayed description, not a new row that took its place.
@@ -7740,10 +7738,12 @@ export function copySourceTotals(rows){
 
 // Settlement figures entered here are local checks of the selected originals only.
 // Keep both sides and party IDs separate even when their display names coincide.
-export function copyChargeGroups(rows){
-  if(rows.length>50||!rows.some(r=>r.cost_type)||rows.some(r=>copyBlockReason(r,!!r.book_id)))return [];
+export function copyChargeGroups(rows,adjustments=[]){
+  if(rows.length>50||rows.some(r=>copyBlockReason(r,!!r.book_id)))return [];
+  const preview=adjustments.some(a=>a)&&!adjustments.some(a=>a?.error);
+  if(!preview&&!rows.some(r=>r.cost_type))return [];
   const groups=new Map();
-  for(const row of rows){
+  for(const [i,row] of rows.entries()){
     if(!trades.includes(row.kind))continue;
     const key=JSON.stringify([row.kind,row.party_id]);
     if(!groups.has(key))groups.set(key,{kind:row.kind,partyId:row.party_id,party:row.party,code:row.party_code,
@@ -7757,19 +7757,25 @@ export function copyChargeGroups(rows){
     group.parts.set(label,part);
     group.gross+=gross;
     group.tax+=tax;
+    if(preview&&!row.cost_type&&adjustments[i]){
+      group.changed=(group.changed||0)+1;
+      group.delta=(group.delta??0n)+BigInt(adjustments[i].delta);
+    }
   }
   return [...groups.values()];
 }
 
-export function compareCopySettlement(value,gross){
+export function compareCopySettlement(value,gross,delta=0n){
   const text=value.trim();
   if(!text)return {error:false,message:""};
   const digits=text.replaceAll(",","");
   if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)||digits.length>14)
     return {error:true,message:"정산서 금액은 14자리 이내의 정수로 입력하세요."};
   const diff=gross-BigInt(digits);
-  if(!diff)return {error:false,message:"합계 일치 · "+money(gross)+"원"};
-  return {error:true,message:"정산서보다 선택 금액이 "+money(diff<0n?-diff:diff)+"원 "+(diff<0n?"부족":"초과")};
+  if(!diff)return {error:false,message:(delta?"원본 합계 일치 · ":"합계 일치 · ")+money(gross)+"원"};
+  const draftMatch=diff+delta===0n?"복사 초안과 일치 · ":"";
+  return {error:true,message:draftMatch+"정산서보다 "+(delta?"선택 원본이 ":"선택 금액이 ")+
+    money(diff<0n?-diff:diff)+"원 "+(diff<0n?"부족":"초과")};
 }
 
 function copyChargePanel(group,index){
@@ -7779,10 +7785,12 @@ function copyChargePanel(group,index){
     <strong>${esc(title)}</strong>
     <div><span>구분</span><span>공급가액</span><span>세액</span><span>합계</span></div>
     ${["상품","품목 미지정",...Object.values(costs)].filter(name=>group.parts.has(name)).map(name=>line(name,group.parts.get(name))).join("")}
-    ${line("선택 합계",group)}
-    <label>정산서 금액 대조 (세액 포함)
+    ${line(group.changed?"선택 원본":"선택 합계",group)}
+    ${group.changed?`<small>품목 ${group.changed}건 반올림 · 세액 ${group.delta>0n?"+":""}${money(group.delta)}원</small>
+      ${line("복사 초안",{tax:group.tax+group.delta,gross:group.gross+group.delta})}`:""}
+    <label>${group.changed?"원본 ":""}정산서 금액 대조 (세액 포함)
       <input data-copy-settlement inputmode="numeric" autocomplete="off" placeholder="선택 입력 · 저장 안 함"
-        aria-label="${esc(title)} 정산서 금액" aria-describedby="copyCheck${index}">
+        aria-label="${esc(title)} ${group.changed?"원본 ":""}정산서 금액" aria-describedby="copyCheck${index}">
     </label>
     <div id="copyCheck${index}" aria-live="polite"></div>
   </section>`;
@@ -7802,11 +7810,12 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   const invalid=reasons.filter(Boolean);
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
   const scope=invalid.length||rows.length>50?[]:copyVoucherScope(rows);
-  const totals=copySourceTotals(rows),groups=copyChargeGroups(rows);
+  const totals=copySourceTotals(rows);
   const exempt=taxFreeProductIds(db);
   const adjustments=rows.map(r=>totals.length&&trades.includes(r.kind)&&!r.cost_type?
     roundItemGross(r.quantity,r.price,r.tax,exempt.has(r.sku_id)):null);
   const impossible=adjustments.find(a=>a?.error);
+  const groups=copyChargeGroups(rows,adjustments);
   const adjusted=adjustments.some(a=>a)&&!impossible?copySourceTotals(rows.map((row,i)=>
     adjustments[i]?{...row,gross:adjustments[i].gross,tax:adjustments[i].tax}:row)):[];
   const cashCount=rows.filter(r=>r.book_id).length,tradeCount=rows.length-cashCount;
@@ -7861,7 +7870,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     if(blocked||busy||saved||!verified)return;
     let errors=0;
     checks.forEach((input,i)=>{
-      const result=compareCopySettlement(input.value,groups[i].gross);
+      const result=compareCopySettlement(input.value,groups[i].gross,groups[i].delta);
       input.setAttribute("aria-invalid",String(result.error));
       setReviewText(form.querySelector("#copyCheck"+i),result.message);
       if(result.error)errors++;

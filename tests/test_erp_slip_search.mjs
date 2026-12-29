@@ -8437,11 +8437,15 @@ assert.equal(copyBlockReason(posted,false),"");
 {
   const original={...posted,id:"favorite-source"};
   const item={id:original.sku_id,name:"팬",code:"PAN",unit:"개"};
-  const db={actor:3,finance:{products:[item]}};
+  const db={actor:3,permissions:["erp_view"],finance:{products:[item]}};
   const check=(changes={},overrides={},products=[item])=>copySourceError({actor:3,permissions:["erp_finance_view","erp_finance_write"],
     finance:{entries:[{...original,...changes}],products},...overrides},db,original,false);
   assert.equal(check(),"");
   assert.match(check({},{},[]),/품목 정보/);
+  const exempt={permissions:["erp_finance_view","erp_finance_write","erp_view"],itemProfiles:[{code:"PAN",tax_free:true}]};
+  assert.match(check({},exempt),/과세 구분/);
+  assert.equal(check({},{...exempt,itemProfiles:[{code:"LID",tax_free:true}]}),"");
+  console.log("PASS copy rechecks the selected product tax classification without blocking unrelated changes");
   for(const field of ["name","code","unit"])assert.match(check({},{},[{...item,[field]:"changed"}]),/품목 정보/);
   console.log("PASS ledger and F9 copies require unchanged product identity and selling unit");
   assert.match(check({state:"draft"}),/확정/);
@@ -8472,6 +8476,25 @@ import {copyVoucherScope,copySourceTotals,copyResultMatches,copyChargeGroups,com
     {state:"draft"},{quantity:2},{reversal_id:"R"}])
     assert.deepEqual(copyChargeGroups([...rows,{...freight,...bad}]),[]);
   assert.deepEqual(copyChargeGroups([item]),[]);
+  const up={...item,gross:3257,tax:296},down={...item,gross:3303,tax:300};
+  const changes=[roundItemGross(1,2961,296),roundItemGross(3,1001,300)];
+  const postage={...freight,gross:3191};
+  const split=copyChargeGroups([up,postage,{...down,party_id:"s2"},{...up,kind:"purchase"}],
+    [changes[0],null,changes[1],changes[0]]);
+  assert.deepEqual(split.map(g=>[g.kind,g.partyId,g.gross,g.tax,g.delta,g.changed]),
+    [["sale","s",6448n,586n,3n,1],["sale","s2",3303n,300n,-3n,1],["purchase","s",3257n,296n,3n,1]]);
+  const [offset]=copyChargeGroups([up,down],changes);
+  assert.equal(offset.changed,2);
+  assert.equal(offset.delta,0n);
+  assert.equal(copyChargeGroups([up,postage,down],[changes[0],null,{error:"면세"}])[0].changed,undefined);
+  assert.deepEqual(copyChargeGroups([up,{...down,balju_line:"L"}],changes),[]);
+  assert.deepEqual(compareCopySettlement("6,448",6448n,3n),{error:false,message:"원본 합계 일치 · 6,448원"});
+  for(const [value,source,delta,diff] of [["6451",6448n,3n,"3원 부족"],["3300",3303n,-3n,"3원 초과"]]){
+    const result=compareCopySettlement(value,source,delta);
+    assert.equal(result.error,true);
+    assert.equal(result.message,"복사 초안과 일치 · 정산서보다 선택 원본이 "+diff);
+  }
+  console.log("PASS selected settlement checks keep source amounts distinct from rounded drafts by party and side");
   assert.deepEqual(copyChargeGroups(Array(51).fill(freight)),[]);
   assert.deepEqual(compareCopySettlement(" ",14690n),{error:false,message:""});
   assert.deepEqual(compareCopySettlement("14,690",14690n),{error:false,message:"합계 일치 · 14,690원"});
