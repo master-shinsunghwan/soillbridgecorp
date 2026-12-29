@@ -4422,6 +4422,46 @@ class Inventory(unittest.TestCase):
             self.assertEqual(sum(pool.map(attempt,[True,False])),1)
         self.quantity(98,0,0,98)
 
+    def test_dispatch_freight_projection(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from package_product_search import export_freight
+        import workhub_booking as book
+        files = self.booking_files(shipment=False)
+        code = files["prices"][0]["sku"]
+        headers = {"X-Workhub-Source":"direct","X-Workhub-Dispatch":"[]"}
+        def preview():
+            with erp.connect() as db:
+                return book.process(db,1,files,"preview",headers)
+        with TemporaryDirectory() as folder, patch("workhub_delivery_app.CONFIG_DIR",Path(folder)):
+            path = Path(folder)/"dispatch_freight.json"
+            source = dict(code=code, ex=False, individual=3500, carton=9100, purchaseCost=1234,
+                          name="not exported", purchaseSupplier="private")
+            with self.assertRaises(ValueError):
+                export_freight([source,source],path)
+            self.assertFalse(path.exists())
+            export_freight([source,dict(source,code="BLOCKED",individualBlocked=True),
+                            dict(source,code="ZERO",individual=0,ex=True),
+                            dict(source,code="UNKNOWN",individual=False)],path)
+            with self.assertRaises(FileExistsError):
+                export_freight([source],path)
+            document = json.loads(path.read_text(encoding="utf8"))
+            self.assertEqual(document["items"][0],dict(code=code,ex=False,individual=3500,individualBlocked=False))
+            self.assertEqual(book.product_freight(["BLOCKED","ZERO","UNKNOWN"]),
+                {"BLOCKED":(False,None,True),"ZERO":(True,0,False),"UNKNOWN":(False,None,False)})
+            self.assertEqual(preview()["dispatch"][0]["fee"],3500)
+            item = document["items"][0]
+            item.update(individual=None,individualBlocked=True)
+            path.write_text(json.dumps(document),encoding="utf8")
+            self.assertIn("개별배송 불가",str(preview()["dispatch"]))
+            files["orders"][0]["combined"] = True
+            self.assertEqual(preview()["dispatch"][0]["issues"],[])
+            for bad in ([item,item], [dict(item,private="forbidden")], [dict(item,ex=1)],
+                        [dict(item,individual=123)], [dict(item,individual=False)]):
+                path.write_text(json.dumps(dict(document,items=bad)),encoding="utf8")
+                with self.assertRaisesRegex(erp.Invalid,"운임표"):
+                    preview()
+
     def test_dispatch_product_fee_and_edits(self):
         import workhub_booking as book
         files = self.booking_files(shipment=False)
@@ -4432,7 +4472,7 @@ class Inventory(unittest.TestCase):
             with erp.connect() as db:
                 return book.process(db,1,files,"preview" if edits is None else "apply",
                                     headers if edits is None else {**headers,"X-Workhub-Dispatch":edits})
-        with patch.object(book,"product_freight",return_value={code:(False,3200)}):
+        with patch.object(book,"product_freight",return_value={code:(False,3200,False)}):
             preview = run()
             self.assertEqual(preview["dispatch"][0]["fee"], 3200)
             headers.update({"X-Workhub-Review":preview["version"],"X-Workhub-Rows":"[0,1]"})
@@ -4454,6 +4494,46 @@ class Inventory(unittest.TestCase):
                 source[0]["uid"] += "-second"
             self.assertIn("처리 이력",str(run()["dispatch"]))
 
+    def test_dispatch_freight_differences_do_not_cancel(self):
+        import workhub_booking as book
+        files = self.booking_files(shipment=False)
+        order = files["orders"][0]
+        for source in files.values():
+            source.append(dict(source[0], uid=order["uid"]+"-2", order=order["order"]+"-2"))
+        headers = {"X-Workhub-Source":"direct","X-Workhub-Dispatch":"[]","X-Workhub-Rows":"[0,1,2,3]"}
+        with patch.object(book,"product_freight",return_value={order["sku"]:(False,3100,False)}):
+            with erp.connect() as db:
+                preview = book.process(db,1,files,"preview",headers)
+            headers["X-Workhub-Review"] = preview["version"]
+            headers["X-Workhub-Dispatch"] = "[[0,3100,false,[[2,7700,11000]],false],[2,3900,false,[[2,7700,11000]],false]]"
+            with erp.connect() as db:
+                result = book.process(db,1,files,"apply",headers)
+        rows = [e for e in self.ledger_state()["entries"] if e["booking_batch"]==result["batch"]]
+        self.assertEqual(len(rows),8)
+        basis = {r["kind"]:r["basis"] for r in preview["rows"]}
+        for e in rows:
+            self.write("post",entry=str(e["id"]),**({} if e["cost_type"] else {"basis":basis[e["kind"]]}))
+            if not e["cost_type"]:
+                basis[e["kind"]] = str(e["id"])
+        for side, name, label, gross in (("sale",order["saleName"],"매출",22000),
+                                          ("purchase",order["purchaseName"],"매입",15400)):
+            items = [dict(order=o["order"],uid=o["uid"],qty=2,goods=gross,shipping=fee,
+                          event=label,issues=[]) for o,fee in zip(files["orders"],[3100,3900])]
+            report = dict(party=name,side=side,items=items,start=order["shipped"],end=order["shipped"],
+                          goods=2*gross,shipping=7000,total=2*gross+7000,issues=[],type="settlement")
+            ok = self.closing_review(report)[0]
+            self.assertEqual(ok["issues"],[])
+            items[0]["shipping"],items[1]["shipping"] = 3900,3100
+            wrong = self.closing_review(report)[0]
+            self.assertEqual(wrong["diff"],0)
+            self.assertEqual(wrong["ledgerShipping"],7000)
+            self.assertIn("상세 오류 2건",wrong["issues"])
+            mismatches = {r["order"]:r["source"]-r["amount"] for r in wrong["rows"]
+                          if "주문별 배송비 차이" in r["issues"]}
+            self.assertEqual(mismatches,{order["order"]:800,order["order"]+"-2":-800})
+            with self.assertRaises(erp.Invalid):
+                self.closing_review(report,wrong["version"])
+
     def test_dispatch_warehouse_and_identity(self):
         import workhub_booking as book
         files = self.booking_files()
@@ -4462,7 +4542,7 @@ class Inventory(unittest.TestCase):
         headers = {"X-Workhub-Source":"warehouse", "X-Workhub-Dispatch":"[]",
                    "X-Workhub-Rows":"[0,1]"}
         def run(mode, rate, actor=1):
-            with patch.object(book,"product_freight",return_value={code:(False,rate)}), erp.connect() as db:
+            with patch.object(book,"product_freight",return_value={code:(False,rate,False)}), erp.connect() as db:
                 return book.process(db,actor,files,mode,headers)
         headers["X-Workhub-Review"] = run("preview",3200)["version"]
         headers["X-Workhub-Dispatch"] = "[[0,3200,false,[[3,7700,11000]],false]]"
@@ -4486,7 +4566,7 @@ class Inventory(unittest.TestCase):
         for source in files.values():
             source.append(dict(source[0], uid=source[0]["uid"]+"-2"))
         headers = {"X-Workhub-Source":"direct","X-Workhub-Dispatch":"[]","X-Workhub-Rows":"[1,3]"}
-        with patch.object(book,"product_freight",return_value={files["prices"][0]["sku"]:(True,3000)}):
+        with patch.object(book,"product_freight",return_value={files["prices"][0]["sku"]:(True,3000,False)}):
             with erp.connect() as db:
                 preview = book.process(db,1,files,"preview",headers)
             self.assertTrue(preview["dispatch"][0]["combined"])

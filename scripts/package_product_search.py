@@ -2,6 +2,10 @@
 
 Run on the workstation that has the source preview and its supplier files.
 Install the resulting SQLite file as config/product_search.sqlite in Workhub.
+
+For a separate, rate-only artifact, pass --freight-only and a new JSON path.
+The ERP reads config/dispatch_freight.json. Replace the file atomically only
+after verification. The source directory must be a trusted preview checkout.
 """
 import argparse
 import hashlib
@@ -20,10 +24,42 @@ MEDIA_PATH = re.compile(r"/(media|asset|edited-image)/([^/]+)(/thumb)?$")
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
-def package(source_dir, destination):
+def export_freight(items, destination):
+    """Build an isolated ERP rate list from the same prepared source, without a catalog DB."""
+    rates = []
+    seen = set()
+    for item in items:
+        code, flag = item.get("code"), item.get("ex")
+        if (not isinstance(code, str) or not code or code.strip() != code or code in seen
+                or any(ord(ch) < 32 for ch in code)):
+            raise ValueError("상품코드 누락 또는 중복을 확인하세요.")
+        seen.add(code)
+        fee = item.get("individual")
+        blocked = item.get("individualBlocked", False)
+        if type(flag) is not bool or type(blocked) is not bool:
+            continue
+        if blocked or type(fee) is not int or not 0 <= fee < 10**12:
+            fee = None
+        rates.append(dict(code=code, ex=flag, individual=fee, individualBlocked=blocked))
+    if not rates:
+        raise ValueError("내보낼 상품별 배송 기준이 없습니다.")
+    raw = json.dumps({"format":"workhub-freight-v1", "items":rates},
+                     ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(raw) > 8*1024*1024:
+        raise ValueError("ERP 배송 기준 파일이 8MB를 초과합니다.")
+    with destination.open("xb") as output:
+        output.write(raw)
+    print(f"ERP 배송 기준 {len(rates)}개 · 미확인 제외 {len(seen)-len(rates)}개")
+
+
+def package(source_dir, destination, *, freight_only=False):
     sys.path.insert(0, str(source_dir.resolve()))
-    from serve_catalog_preview import export_image, originals, extra, catalog_store, persisted
+    from serve_catalog_preview import originals, persisted
     from catalog_edits import effective, identity
+    if freight_only:
+        return export_freight((effective(item, *persisted.get(identity(item), (0, {})))
+                               for item in originals), destination)
+    from serve_catalog_preview import export_image, extra, catalog_store
     from live_catalog_data import remote
 
     cost_lines = json.loads((source_dir / "ui-live-costs.json").read_text(encoding="utf8"))
@@ -113,5 +149,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source_dir", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--freight-only", action="store_true",
+                        help="Export only ERP dispatch rates to a new dispatch_freight.json file.")
     args = parser.parse_args()
-    package(args.source_dir, args.destination)
+    package(args.source_dir, args.destination, freight_only=args.freight_only)

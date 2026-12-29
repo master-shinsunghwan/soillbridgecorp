@@ -169,12 +169,63 @@ def review(db, data, source, use_movement_day, lock):
     return result
 
 
+def _freight_fields(item):
+    if type(item.get("ex")) is not bool or type(item.get("individualBlocked", False)) is not bool:
+        return None
+    fee = item.get("individual")
+    blocked = item.get("individualBlocked", False)
+    if blocked or type(fee) is not int or not 0 <= fee <= MAX_AMOUNT:
+        fee = None
+    return item["ex"], fee, blocked
+
+
+def _unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("운임표 중복 필드")
+    return result
+
+
+def _read_freight(path, codes):
+    # Administrator-provided, rate-only projection. Never combine two revisions.
+    with path.open("rb") as handle:
+        raw = handle.read(8*1024*1024+1)
+    if len(raw) > 8*1024*1024:
+        raise ValueError("운임표 용량")
+    doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
+    if (not isinstance(doc, dict) or set(doc) != {"format", "items"}
+            or doc["format"] != "workhub-freight-v1" or not isinstance(doc["items"], list)
+            or not doc["items"]):
+        raise ValueError("운임표 형식")
+    rates, seen = {}, set()
+    for item in doc["items"]:
+        if not isinstance(item, dict) or set(item) != {"code","ex","individual","individualBlocked"}:
+            raise ValueError("운임표 열")
+        code = item["code"]
+        values = _freight_fields(item)
+        if (not isinstance(code, str) or not code or code.strip() != code or code in seen
+                or any(ord(ch) < 32 for ch in code) or not values
+                or item["individual"] is not None and values[1] is None):
+            raise ValueError("상품코드 또는 운임 확인")
+        seen.add(code)
+        if code in codes:
+            rates[code] = values
+    return rates
+
+
 def product_freight(codes):
     """Read only the same product-code fields as Workhub's shipping facts.
     Never open the operational ledger or substitute carton/import costs."""
     import sqlite3
     from workhub_delivery_app import CONFIG_DIR
     from workhub_product_search import DATABASE_NAME, open_readonly
+    projection = CONFIG_DIR / "dispatch_freight.json"
+    if projection.is_file():
+        try:
+            return _read_freight(projection, set(codes))
+        except (OSError, ValueError, RecursionError):
+            # A malformed projection must never silently revert to older prices.
+            raise Invalid("제품별 운임표 형식 또는 상품코드 중복을 확인하세요.") from None
     path = CONFIG_DIR / DATABASE_NAME
     if not path.is_file():
         return {}
@@ -186,12 +237,10 @@ def product_freight(codes):
                 if len(matches) != 1:
                     continue
                 item = json.loads(matches[0][0])
-                if not isinstance(item, dict) or item.get("code") != code or type(item.get("ex")) is not bool:
-                    continue
-                fee = item.get("individual")
-                if item.get("individualBlocked") or type(fee) is not int or not 0 <= fee <= MAX_AMOUNT:
-                    fee = None
-                rates[code] = (item["ex"], fee)
+                if isinstance(item, dict) and item.get("code") == code:
+                    values = _freight_fields(item)
+                    if values:
+                        rates[code] = values
     except (sqlite3.Error, ValueError, OSError):
         return {}
     return rates
@@ -219,8 +268,8 @@ def dispatch_groups(db, rows):
     for (order, buyer, seller), lines in orders.items():
         purchases = [rows[i] for i in lines]
         sales = [rows[i+1] for i in lines]
-        rules = [rates.get(r["code"], (None, None)) for r in sales]
-        exclusive = {flag for flag, _ in rules}
+        rules = [rates.get(r["code"], (None, None, False)) for r in sales]
+        exclusive = {rule[0] for rule in rules}
         own = exclusive == {True}
         # A shipping policy must never suppress a real, priced purchase.
         sale_only = own and not any(r["name"] for r in purchases)
@@ -228,14 +277,18 @@ def dispatch_groups(db, rows):
         issues = []
         if any(r["state"] != "ready" for r in required):
             issues.append("기존 전표 또는 원본 대조 필요")
+        if len(lines)==1 and rules[0][2] and not sales[0].get("combined"):
+            issues.append("개별배송 불가 · 포장 방식 확인")
         if (len(suppliers[order, seller]) != 1 or (not sale_only and len(sellers[order, buyer]) != 1) or
                 len({r.get("party") for r in sales}) != 1 or
                 (not sale_only and len({r.get("party") for r in purchases}) != 1) or
                 len({r["shipped"] for r in sales}) != 1 or len(exclusive) > 1):
             issues.append("업체·출고일·배송 기준 혼합")
-        fees = {fee for _, fee in rules}
+        fees = {rule[1] for rule in rules}
+        blocked = [rule[2] for rule in rules]
         g = dict(lines=lines, saleOnly=sale_only, own=own if None not in exclusive else None,
                  fee=rules[0][1] if len(fees)==1 else None,
+                 lineFees=[rule[1] for rule in rules], blocked=blocked,
                  combined=len(lines)>1 or any(r.get("combined") for r in sales), issues=issues)
         groups.append(g)
         if not issues:
@@ -274,7 +327,7 @@ def dispatch_apply(db, actor, rows, groups, selected, edits, batch, source):
                 type(approved) is not bool or (g["combined"] and not approved) or
                 not isinstance(details,list) or len(details)!=len(g["lines"])):
             raise Invalid("출고·합포 확인과 택배비를 다시 확인하세요.")
-        for i, values in zip(g["lines"], details):
+        for i, values, original_fee in zip(g["lines"], details, g["lineFees"]):
             if not isinstance(values,list) or len(values)!=3 or any(type(n) is not int for n in values):
                 raise Invalid("수량·단가를 확인하세요.")
             qty, buy, sell = values
@@ -290,7 +343,7 @@ def dispatch_apply(db, actor, rows, groups, selected, edits, batch, source):
                 if not 0 < price <= unit:
                     raise Invalid("공급단가와 세액을 확인하세요.")
                 amount = unit*qty
-                original = dict(qty=r["qty"], unit=r["unit"], amount=r["amount"], fee=g["fee"])
+                original = dict(qty=r["qty"], unit=r["unit"], amount=r["amount"], fee=original_fee)
                 memo = "발주모아 "+r["order"]
                 if (qty, unit)!=(r["qty"], r["unit"]):
                     memo += f' · 수정 전 {r["qty"]}×{r["unit"]}원'

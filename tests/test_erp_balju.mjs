@@ -438,6 +438,30 @@ const db={finance:{entries:[entry,credit],activity:["e","c"].map(id=>({id,effect
 const item={row:3,event:"매출",uid:"1",order:"o",qty:2,goods:20000,total:23500,shipping:3500,issues:[]};
 const refund={...item,row:4,event:"반품/취소",qty:-1,goods:-10000,total:-10000,shipping:0};
 const report={side:"sale",start:"2026-02-01",end:"2026-02-28",items:[item,refund],goods:10000,issues:[]};
+{
+  const data=[],activity=[];
+  for(const [i,fee] of [3100,3900].entries()){
+    const key="parcel-"+i;
+    data.push({...entry,id:"s"+i,balju_order:"order-"+i,balju_line:"uid-"+i,booking_batch:"b",freight_key:key},
+      {...entry,id:"f"+i,balju_order:null,balju_line:null,cost_type:"shipping",reference:key,gross:fee,
+        booking_batch:"b",freight_key:key});
+  }
+  for(const {id} of data)activity.push({id,effective_on:"2026-02-02",factor:1});
+  const source={...report,shipping:7000,goods:40000,
+    items:[3900,3100].map((shipping,i)=>({...item,uid:"uid-"+i,order:"order-"+i,shipping,total:20000+shipping}))};
+  const check=()=>audit(source,{finance:{entries:data,activity}},"p");
+  assert.equal(check().shippingDiff,0n);
+  assert.deepEqual(check().freightDifferences.map(r=>r.diff),[800n,-800n]);
+  source.items[0].shipping=3100;
+  source.items[1].shipping=3900;
+  assert.deepEqual(check().freightDifferences,[]);
+  data.push({...credit,id:"back",target_id:"f1",gross:900});
+  activity.push({id:"back",effective_on:"2026-02-03",factor:1});
+  assert.deepEqual(check().freightDifferences.map(r=>r.diff),[900n]);
+  activity.push({id:"back",effective_on:"2026-02-04",factor:-1});
+  assert.deepEqual(check().freightDifferences,[]);
+  console.log("PASS shipment audit detects offsetting fees and uses original charges for returns and reversals");
+}
 const result=audit(report,db,"p");
 if(result.diff!==0n||result.review||result.rows.length!==2)throw Error("sale + return");
 if(!audit(report,db,"other").review)throw Error("wrong partner");

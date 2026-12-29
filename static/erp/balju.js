@@ -26,6 +26,14 @@ export function audit(report,db,partyId){
   const side=report.side;
   const entries=new Map(db.finance.entries.map(e=>[e.id,e]));
   const costs={shipping:0n,fee:0n};
+  const parcels=new Map(),sourceFreight=new Map(),ledgerFreight=new Map();
+  for(const r of report.items){
+    if(r.order)sourceFreight.set(r.order,(sourceFreight.get(r.order)||0n)+BigInt(r.shipping||0));
+  }
+  for(const e of entries.values()){
+    if(e.party_id===partyId&&e.kind===side&&e.booking_batch&&e.freight_key&&e.balju_order&&e.balju_line)
+      parcels.set(e.freight_key,e.balju_order);
+  }
   const events=[];
   for(const a of db.finance.activity){
     if(a.effective_on<report.start||a.effective_on>report.end)continue;
@@ -33,6 +41,11 @@ export function audit(report,db,partyId){
     if(e.party_id!==partyId||![side,side+"_return"].includes(e.kind))continue;
     const parent=e.target_id?entries.get(e.target_id):e;
     const sign=(e.kind===side?1:-1)*a.factor;
+    const order=parent?.booking_batch&&parcels.get(parent.freight_key);
+    if(order&&(parent.cost_type==="shipping"||parent.balju_order===order)){
+      const amount=parent.cost_type==="shipping"?BigInt(sign)*BigInt(e.gross):0n;
+      ledgerFreight.set(order,(ledgerFreight.get(order)||0n)+amount);
+    }
     if(parent?.cost_type){
       costs[parent.cost_type]+=BigInt(sign)*BigInt(e.gross);
       continue;
@@ -68,7 +81,12 @@ export function audit(report,db,partyId){
       e.uid?"미대조 원장":"외부 번호 없는 전표"]);
   }
   const ledger=events.reduce((sum,e)=>sum+BigInt(e.goods),0n);
-  return {rows,issues,ledger,costs,shippingDiff:BigInt(report.shipping||0)-costs.shipping,
+  const freightDifferences=[];
+  for(const [order,amount] of ledgerFreight){
+    const expected=sourceFreight.get(order)||0n;
+    if(expected!==amount)freightDifferences.push({order,expected,amount,diff:expected-amount});
+  }
+  return {rows,issues,ledger,costs,freightDifferences,shippingDiff:BigInt(report.shipping||0)-costs.shipping,
     diff:BigInt(report.goods)-ledger,review:rows.filter(r=>r.at(-1)!=="상품 일치").length};
 }
 
@@ -121,7 +139,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
       for(const [i,value] of row.entries()){
         const td=add(tr,"td",typeof value==="object"?"":value);
         td.dataset.label=headers[i];
-        if(["상품","배송비","합계","매입단가","매출단가"].includes(headers[i]))markAmount(td,value);
+        if(["상품","배송비","합계","매입단가","매출단가","정산 배송비","ERP 배송비","배송비 차액"].includes(headers[i]))markAmount(td,value);
         if(typeof value==="object")td.append(value);
       }
       }
@@ -151,7 +169,12 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
       status.className=result.issues.length||result.review||result.diff?"baljuWarning":"priceNote";
       const charges=add(out,"p","ERP 배송비 "+fmt(result.costs.shipping)+"원　배송비 차액 "+
         fmt(result.shippingDiff)+"원　별도 수수료 "+fmt(result.costs.fee)+"원");
-      charges.className=result.shippingDiff?"baljuWarning":"priceNote";
+      charges.className=result.shippingDiff||result.freightDifferences.length?"baljuWarning":"priceNote";
+      if(result.freightDifferences.length){
+        add(out,"strong","주문별 배송비 차이 "+result.freightDifferences.length+"건").className="baljuWarning";
+        table(["주문번호","정산 배송비","ERP 배송비","배송비 차액"],
+          result.freightDifferences.map(r=>[r.order,fmt(r.expected),fmt(r.amount),fmt(r.diff)]));
+      }
       add(out,"small","정산기간 내 확정 전표 기준 · 차액은 원본에서 ERP를 뺀 값입니다. 수수료는 확인용이며 자동 차감하지 않습니다.");
       table(["행","구분","고유번호","주문번호","수량","상품","배송비","합계","확인"],result.rows);
       return;

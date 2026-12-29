@@ -75,11 +75,14 @@ def activity(db, party, side, start, end):
     return db.execute("""
         SELECT a.action_id,a.effective_on,a.factor,e.kind,e.reference,e.price,e.quantity,e.gross,
                p.cost_type,p.balju_link,coalesce(h.balju_line,p.balju_line) AS uid,
+               CASE WHEN origin.payload ? 'bookingBatch' AND origin.payload ? 'reviewedFreight'
+                    THEN coalesce(origin.payload->>'freightKey',p.reference) END AS freight_key,
                coalesce(h.balju_order,p.balju_order) AS ordering,
                s.code,s.name,prev.price AS prior,prev.reference AS prior_ref,
                m.quantity AS recovered
         FROM erp.ledger_activity a JOIN erp.ledger_entry e ON e.id=a.id
         JOIN erp.ledger_entry p ON p.id=coalesce(e.target_id,e.id)
+        LEFT JOIN erp.action origin ON origin.id=p.id
         LEFT JOIN erp.ledger_entry h ON h.balju_link=p.balju_link AND h.balju_line IS NOT NULL
         LEFT JOIN erp.sku s ON s.id=p.sku_id
         LEFT JOIN erp.ledger_entry prev ON prev.id=e.price_basis_id
@@ -101,7 +104,19 @@ def check_recoveries(db, party, start, end):
         ORDER BY f.action_id""", (end,end,party,start,end)).fetchall()
 
 
-def compare(report, events):
+def compare(report, events, party):
+    from workhub_booking import freight_ref
+    # Reconcile only verified dispatch charges. A manual fee with the same
+    # amount or a similar memo has no order identity. Credits inherit the
+    # original fee reference. Multiple product lines share one charge.
+    shipping = defaultdict(int)
+    for item in report["items"]:
+        if item["order"]:
+            shipping[item["order"]] += item["shipping"]
+    orders = set(shipping) | {e["ordering"] for e in events if e["ordering"]}
+    references = {freight_ref(dict(kind=report["side"], party=str(party), order=order)): order
+                  for order in orders}
+    freight = {}
     index = defaultdict(list)
     costs = {"shipping": 0, "fee": 0}
     rows = []
@@ -109,8 +124,16 @@ def compare(report, events):
     for e in events:
         credit = e["kind"].endswith("_return")
         sign = (-1 if credit else 1)*e["factor"]
+        order = references.get(e["freight_key"])
+        if order and (e["cost_type"] == "shipping" or order == e["ordering"]):
+            freight.setdefault(order, dict(label="배송비", order=order, source=shipping[order],
+                amount=0, refs=[], issues=[], notes=[]))
         if e["cost_type"]:
             costs[e["cost_type"]] += sign*e["gross"]
+            if e["cost_type"] == "shipping" and order:
+                freight[order]["amount"] += sign*e["gross"]
+                freight[order]["refs"].append(e["reference"])
+                continue
             rows.append(dict(label="배송비" if e["cost_type"]=="shipping" else "수수료",
                              detail=e["reference"], amount=sign*e["gross"], issues=[], notes=[]))
             continue
@@ -156,6 +179,12 @@ def compare(report, events):
                          amount=amount if matches else None, qty=qty if matches else None,
                          issues=problems, notes=notes))
 
+    for charge in freight.values():
+        if charge["source"] != charge["amount"]:
+            charge["issues"].append("주문별 배송비 차이")
+        if charge["refs"] or charge["source"]:
+            charge["detail"] = " / ".join(charge.pop("refs")) or "연결 배송비 전표 없음"
+            rows.append(charge)
     for item in report["items"]:
         key = item["uid"],item["order"],item["event"]=="반품/취소"
         line(item, index.pop(key, []))
@@ -191,7 +220,7 @@ def review(db, report):
                          AND payload->>'party'=%s AND payload->>'side'=%s
                          ORDER BY created_at DESC,id DESC LIMIT 1""", (str(party),side)).fetchone()
     result["basis"] = fingerprint([latest, events])
-    rows, goods, costs = compare(report, events)
+    rows, goods, costs = compare(report, events, party)
     for draft in drafts:
         rows.append(dict(label="초안",detail=draft["reference"],issues=["미확정 전표"],notes=[]))
     if side=="sale":

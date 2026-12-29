@@ -129,11 +129,15 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update){
     if(g.own!=null||!canWrite)choice.parentElement.hidden=true;
     const fee=card.fee=field(freight,"택배비",g.fee);
     if(g.own==null)fee.placeholder="운임 확인";
-    cell(freight,"small",g.fee==null?"제품 운임 미확인":"제품별 기준 "+won(g.fee));
-    for(const i of g.lines){
+    const mixed=g.lineFees.some(n=>n!==g.lineFees[0]);
+    cell(freight,"small",mixed?"품목별 운임이 다릅니다. 합포 운임을 확인하세요.":
+      g.fee==null?"제품 운임 미확인":"제품별 기준 "+won(g.fee));
+    for(const [position,i] of g.lines.entries()){
       const b=rows[i],r=rows[i+1];
       const item=cell(box,"div","");
       cell(item,"b",r.code+" · "+r.product+" · "+r.uid);
+      if(g.combined)cell(item,"small",g.blocked[position]?"개별배송 불가":
+        "개별 운임 "+(g.lineFees[position]==null?"미확인":won(g.lineFees[position])));
       const fields=cell(item,"div","");
       fields.className="dispatchInputs";
       const qty=field(fields,"수량",r.qty),buy=field(fields,"매입단가",b.unit),sell=field(fields,"매출단가",r.unit);
