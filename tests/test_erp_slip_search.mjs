@@ -1742,6 +1742,16 @@ import {amountShortcut,changedTaxBasis,manualTaxBasis,enteredTaxBasis,reviewTaxD
     assert.ok(changedTaxBasis({...fields,taxBasis}));
   }
   assert.ok(entered({sku:"",tax:"100"}).early);
+  const copied=patch=>Object.fromEntries(Object.entries({...fields,sku:"",tax:"296",...patch}).map(([k,value])=>[k,{value}]));
+  const unassigned=manualTaxBasis(copied(),true);
+  assert.deepEqual(unassigned,enteredTaxBasis(copied(),true));
+  assert.equal(unassigned.scope,JSON.stringify(["P","purchase","",""]));
+  assert.equal(changedTaxBasis({...unassigned,taxBasis:unassigned}),false);
+  assert.equal(changedTaxBasis({...unassigned,qty:"3",taxBasis:unassigned}),true);
+  assert.notEqual(manualTaxBasis(copied({sku:"A"}),true).scope,unassigned.scope);
+  for(const patch of [{price:"0"},{qty:""},{party:""},{kind:"income"},{costType:"shipping"},{costType:"unknown",qty:"1"}])
+    assert.equal(manualTaxBasis(copied(patch),true),null);
+  console.log("PASS copies without item codes retain a VAT basis while manual entry still waits for the item");
   assert.deepEqual(entered(),basis());
   for(const costType of ["shipping","fee"]){
     const charge={costType,sku:"",qty:"1"};

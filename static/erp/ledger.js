@@ -5616,9 +5616,10 @@ function singleCharge(f){
   return Object.hasOwn(costs,f.costType.value)&&!f.sku.value&&f.qty.value==="1";
 }
 
-export function manualTaxBasis(f){
+// A copied single trade can start with a posted amount and no item code.
+export function manualTaxBasis(f,allowUnassigned=false){
   const qty=f.qty.value,price=f.price.value,tax=f.tax.value;
-  const validItem=f.costType.value?singleCharge(f):!!f.sku.value;
+  const validItem=f.costType.value?singleCharge(f):!!f.sku.value||allowUnassigned;
   if(!f.party.value||!validItem||!trades.includes(f.kind.value)||
       !/^\d+$/.test(qty)||!Number(qty)||!/^\d+$/.test(price)||!Number(price)||!/^\d+$/.test(tax))return null;
   return {scope:taxScope(f),qty,price,tax,method:"직접 입력"};
@@ -5642,8 +5643,8 @@ export function previousScopeLabel(db,scope,compact=false){
 
 // An explicit VAT amount may precede the item or price. Do not infer a
 // confirmed basis from fields completed later, or from untouched defaults.
-export function enteredTaxBasis(f){
-  const basis=manualTaxBasis(f);
+export function enteredTaxBasis(f,allowUnassigned=false){
+  const basis=manualTaxBasis(f,allowUnassigned);
   if(basis)return basis;
   const tax=f.tax.value;
   if(!f.party.value||(f.costType.value&&!singleCharge(f))||!trades.includes(f.kind.value)||!/^\d{1,12}$/.test(tax))return null;
@@ -15784,7 +15785,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // F9 keeps its own date and entry order but shares the single-item checks.
     // Multi-line statements already use the manual item editor.
     const copyCharge=copying&&!needsBook&&!multiCopy?copiedChargeSummary(r):"";
-    const copyReview=copying&&!needsBook&&!multiCopy&&(!!r.sku_id||!!copyCharge);
+    const copyReview=copying&&!needsBook&&!multiCopy;
     const canResetTradeDate=(direct||copyDate)&&!connected&&!needsBook;
     const protectInput=manual||quickPayment||copyDate||statementCopy||Boolean(shipment||source);
     const journalDay=direct&&view.journalEntry&&!quickDay&&view.journalDay;
@@ -16231,9 +16232,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     });
     if(copying){
       const f=form.elements;
-      const sourceLine=copyReturns&&entries.get(r.id);
+      const sourceLine=copyReview&&!copyCharge?r:null;
       const product=sourceLine&&db.finance.products.find(p=>p.id===sourceLine.sku_id);
-      const progress=sourceLine&&returnProgress(sourceLine,copyReturns.get(sourceLine.id),product?.unit);
+      const progress=sourceLine&&copyReturns&&returnProgress(sourceLine,copyReturns.get(sourceLine.id),product?.unit);
       $("moneyTitle").textContent=multiCopy?"전표 복사 · "+r.voucher_ref+" · "+statementCopy.length+"개 품목":
         !favorite&&sourceLine?.voucher_ref?"선택 품목 복사 · "+recentVoucherLabel(sourceLine):
         (favorite?"빠른전표입력 · ":"전표 복사 · ")+r.reference;
@@ -16290,11 +16291,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         summary.textContent="복사 원본 · "+copyCharge;
         note.after(summary);
       }
-      if(sourceLine?.voucher_ref||progress){
+      if(sourceLine){
         const summary=document.createElement("div");
         summary.className="priceNote";
         summary.dataset.copySourceLine="";
-        summary.textContent=[product?.code,product?.name,"원수량 "+money(sourceLine.quantity)+(product?.unit||""),
+        summary.textContent=["복사 원본",sourceLine.sku_id?product?.code:"품목 미지정",product?.name,"원수량 "+money(sourceLine.quantity)+(product?.unit||""),
           returnOriginalAmounts(sourceLine)].filter(Boolean).join(" · ");
         if(progress){
           summary.insertAdjacentHTML("beforeend",progress);
@@ -17193,7 +17194,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const calculate=$("calculateAmounts");
     if(calculate){
       if(copyReview||multiCopy){
-        const basis=manualTaxBasis(form.elements);
+        const basis=manualTaxBasis(form.elements,copyReview);
         if(basis)terms.taxBasis={...basis,method:"전표 복사",sourceDay:r.trade_date};
       }
       calculate.onclick=()=>{
@@ -17202,7 +17203,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         finishAmount();
         openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value),batch,verifyTax);
       };
-      form.elements.tax.addEventListener("input",()=>{terms.taxBasis=enteredTaxBasis(form.elements);});
+      form.elements.tax.addEventListener("input",()=>{terms.taxBasis=enteredTaxBasis(form.elements,copyReview);});
       terms.taxHint=document.createElement("p");
       terms.taxHint.className="baljuWarning";
       terms.taxHint.dataset.taxReview="";
@@ -17214,7 +17215,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       keep.textContent="현재 세액 유지";
       keep.onclick=()=>{
         if(writing||terms.taxHint.hidden)return;
-        const f=form.elements,next=manualTaxBasis(f);
+        const f=form.elements,next=manualTaxBasis(f,copyReview);
         if(next&&[f.qty,f.price,f.tax].every(field=>field.reportValidity())){
           terms.taxBasis={...next,method:"세액 유지 확인"};
           terms.roundingBasis=null;
@@ -17237,7 +17238,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const tax=form.elements.tax;
       if(writing||zeroTax.hidden||tax.disabled||tax.value||tax.validity.badInput)return;
       tax.value="0";
-      terms.taxBasis=enteredTaxBasis(form.elements);
+      terms.taxBasis=enteredTaxBasis(form.elements,copyReview);
       form.oninput();
       tax.focus();
     };
@@ -18049,8 +18050,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
         const changed=changedTaxBasis({taxBasis:terms.taxBasis,qty:f.qty.value,price:f.price.value,tax:f.tax.value});
         terms.taxHint.hidden=!changed;
-        terms.taxHint.toggleAttribute("data-confirm-copy-tax",!!copyCharge&&changed);
-        const warning=changed&&copyCharge?
+        const confirmCharge=copyReview&&changed&&!!(copyCharge||f.costType.value);
+        terms.taxHint.toggleAttribute("data-confirm-copy-tax",confirmCharge);
+        const warning=confirmCharge?
           "복사한 거래 조건이 바뀌었습니다. 세액 "+money(basis.tax)+"원을 유지하려면 ‘현재 세액 유지’를 누르거나 세액을 다시 입력하세요.":
           changed&&f.costType.value?
           `${costs[f.costType.value]} 금액에 맞는 세액인지 확인하세요. 현재 세액은 ${money(basis.tax)}원입니다.`:
@@ -18061,7 +18063,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           changed&&terms.taxBasis.scopeChanged?
           `거래처, 거래 구분 또는 품목이 바뀌었습니다. 세액 ${money(basis.tax)}원을 다시 계산하거나 유지할지 확인하세요.`:
           changed?`세액 ${money(basis.tax)}원은 이전 수량 ${money(basis.qty)} × 단가 ${money(basis.price)}원 기준입니다 (${basis.method}). 세액을 다시 계산하거나 직접 입력하세요.`:"";
-        terms.keepTax.hidden=!changed||!manualTaxBasis(f);
+        terms.keepTax.hidden=!changed||!manualTaxBasis(f,copyReview);
         terms.reviewTax.hidden=!changed||calculate.hidden||calculate.disabled;
         const reviewLabel=!f.price.value||/^0+$/.test(f.price.value)?"합계로 입력":"세액 다시 계산";
         if(terms.reviewTax.textContent!==reviewLabel)terms.reviewTax.textContent=reviewLabel;
