@@ -6535,6 +6535,11 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals} from "../stat
   for(const change of [{qty:"0"},{price:"1900"},{reference:null},{reference:{price:0}},{reference:{price:200000000000}}])
     assert.equal(batchPriceOnly({...line,...change}),null);
   assert.equal(batchPriceOnly(line,"5"),null);
+  const untouched={qty:"1",price:"",reference:{price:1500,qty:null}};
+  assert.deepEqual(batchPriceOnly(untouched),{price:"1500"});
+  assert.equal(batchPriceOnly({...untouched,reference:line.reference}),null);
+  assert.equal(batchReferenceValues(untouched,untouched.reference),null);
+  assert.equal(batchPriceOnly(untouched,"5"),null);
   console.log("PASS price-only catalog choice preserves manual quantity and never overwrites price");
 }
 {
@@ -6555,6 +6560,16 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals} from "../stat
   assert.equal(ref("P","purchase").price,1500);
   db.finance.privateItems[0].suspended=true;
   assert.equal(ref().qty,5);
+  profile.grades[1]={qty:null,price:2300};
+  profile.quantity=null;
+  for(const [reference,price] of [[ref(),"2300"],[ref("P","purchase"),"1500"]]){
+    assert.equal(reference.qty,null);
+    assert.equal(batchReferenceValues(row,reference),null);
+    assert.deepEqual(batchPriceOnly({...row,qty:"4",edited:true,reference}),{price});
+  }
+  db.finance.privateItems[0].suspended=false;
+  assert.equal(ref(),null);
+  db.finance.privateItems[0].suspended=true;
   for(const entry of [{price:0,qty:2},{price:450,qty:null},{qty:2,price:null},{qty:2,price:5e11}]){
     profile.grades[1]=entry;
     assert.equal(batchReferenceValues(row,ref()),null);
@@ -6639,6 +6654,14 @@ import {batchReferenceValues,batchPriceOnly,batchAdjustmentTotals} from "../stat
   const catalog=(scope,fresh)=>manualPriceError(db,fresh,scope,{reference:manualItemReference(db,scope)});
   assert.equal(catalog(sale,db),"");
   assert.equal(catalog(buy,db),"");
+  const offer={...quote,party_id:"B",side:"purchase",id:"buy-offer"};
+  assert.match(catalog(buy,withFinance({privateItems:[offer]})),/전용품목/);
+  assert.equal(catalog(buy,withFinance({privateItems:[{...offer,suspended:true}]})),"");
+  assert.equal(catalog(sale,withFinance({privateItems:[quote,offer]})),"");
+  assert.match(catalog(sale,withFinance({privateItems:[]})),/전용품목/);
+  for(const patch of [{revision:3},{price:1801},{quantity:5},{alias:"변경"},{suspended:true}])
+    assert.match(catalog(sale,withFinance({privateItems:[{...quote,...patch}]})),/전용품목/);
+  console.log("PASS manual catalog rechecks private terms for the same party, side and item only");
   assert.match(catalog(sale,withFinance({partyGrades:{S:2}})),/품목대장/);
   for(const change of [{quantity:1},{purchase_price:1530},{purchase_price:0}]){
     const fresh={...db,itemProfiles:[{...profile,...change}]};

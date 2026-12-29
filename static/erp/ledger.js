@@ -128,11 +128,14 @@ export function manualPriceError(db,fresh,scope,{reference,quote}){
   if(!party||!fresh.finance||!sku_id)return "거래처와 품목을 다시 확인하세요.";
   const product=priceProductError(db,fresh,sku_id);
   if(product)return product;
-  if(quote){
-    const current=privateQuote(fresh.finance.privateItems,{...scope,sku_id});
-    if(!current||["id","revision","alias","party_id","side","sku_id","price","quantity"].some(k=>current[k]!==quote[k]))
-      return "전용품목 조건이 변경되었습니다. 장부를 다시 조회하세요.";
-  }else{
+  // The operator may choose the catalog alongside a private quote, but
+  // only while the competing terms still match what was shown.
+  const prior=quote||privateQuote(db.finance.privateItems,scope);
+  const active=privateQuote(fresh.finance.privateItems,{...scope,sku_id});
+  if((prior||active)&&(!prior||!active||
+      ["id","revision","alias","party_id","side","sku_id","price","quantity"].some(k=>active[k]!==prior[k])))
+    return "전용품목 조건이 변경되었습니다. 장부를 다시 조회하세요.";
+  if(!quote){
     const current=manualItemReference(fresh,scope);
     if(!current||current.warning||["label","qty","price","unit"].some(k=>current[k]!==reference[k]))
       return "품목대장 단가 또는 기준 수량이 변경되었습니다. 장부를 다시 조회하세요.";
@@ -4056,7 +4059,9 @@ export function manualItemReference(db,{party_id,sku_id,kind}){
 export function batchItemReference(db,scope){
   if(privateQuote(db.finance.privateItems,scope))return null;
   const ref=manualItemReference(db,scope);
-  return ref?.qty&&ref.price?ref:null;
+  // A price without a standard quantity can still be chosen explicitly.
+  // Only a complete pair participates in bulk quantity/price fills.
+  return ref?.price?ref:null;
 }
 
 // The picker drops each catalogue field as soon as the operator edits it.

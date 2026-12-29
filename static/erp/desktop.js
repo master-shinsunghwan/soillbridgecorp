@@ -4015,13 +4015,13 @@ export function batchAdjustmentTotals(ready,valuesFor){
 }
 
 export function batchPriceOnly(line,rate=""){
-  if(!line?.reference||!line.edited||line.price!==""||rate)return null;
+  if(!line?.reference||(!line.edited&&line.reference.qty!=null)||line.price!==""||rate)return null;
   const price=String(line.reference.price);
   return bulkItemError({qty:line.qty,price})||!price?null:{price};
 }
 
 export function batchReferenceValues(line,ref){
-  if(!ref||line.edited||line.qty!=="1"||line.price!=="")return null;
+  if(ref?.qty==null||line.edited||line.qty!=="1"||line.price!=="")return null;
   const values={qty:String(ref.qty),price:String(ref.price)};
   return !values.price||bulkItemError(values)?null:values;
 }
