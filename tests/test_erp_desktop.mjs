@@ -223,7 +223,7 @@ import {discardedLookupKey} from "../static/erp/desktop.js";
     {altKey:true},{shiftKey:true},{metaKey:true},{defaultPrevented:true},{getModifierState:()=>true}])
     assert.equal(discardedLookupKey({...lookup,...patch}),false);
 }
-import {favoriteBooks,matchingFavoriteBooks,bookSlots,bookSlotOptions,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep,bindSearchInput,itemPickerStep} from "../static/erp/desktop.js";
+import {favoriteBooks,matchingFavoriteBooks,bookSlots,bookSlotOptions,favoriteRowChange,tradeNumberKey,journalActionKey,journalPanelStep,journalMenuKey,journalDescriptionKey,journalRowStep,bindSearchInput,itemPickerStep} from "../static/erp/desktop.js";
 
 {
   const step=(key,index,count=4,grid=false)=>itemPickerStep({key},index,count,grid);
@@ -407,6 +407,14 @@ import {bindTradeNumbers} from "../static/erp/desktop.js";
   assert.deepEqual(bookSlotOptions(choices,JSON.stringify(["ledger:s","ledger:s"]),false),[["s","01 · 가상 · S01"]]);
   assert.deepEqual(bookSlotOptions(choices,"broken",false),[]);
   assert.equal(choices[0][1],"가상 · S01");
+  const a=["a","01 · 동일 상호"],b=["b","01 · 동일 상호"];
+  assert.equal(favoriteRowChange([a],[a],"a"),null);
+  assert.deepEqual(favoriteRowChange([a],[b],"a"),{changed:true,focusIndex:-1});
+  assert.deepEqual(favoriteRowChange([a,b],[b],"b"),{changed:true,focusIndex:0});
+  assert.deepEqual(favoriteRowChange([a],[["a","02 · 동일 상호"]],"a"),{changed:false,focusIndex:0});
+  assert.deepEqual(favoriteRowChange([a],[],null),{changed:true,focusIndex:-1});
+  assert.deepEqual(favoriteRowChange([],[b],null),{changed:true,focusIndex:-1});
+  console.log("PASS live favorites keep the focused book by ID and flag replacement even for identical labels");
   console.log("PASS entry favorites preserve slot order and reject duplicate, missing and wrong-side IDs");
 }
 import {slipMemoCell} from "../static/erp/desktop.js";

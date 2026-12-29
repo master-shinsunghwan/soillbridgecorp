@@ -323,6 +323,14 @@ export function bookSlotOptions(options,raw,cash){
   return found;
 }
 
+// A shortcut can be edited from another ERP window while this picker is open.
+// Keep keyboard focus on the same book, never on its replacement in the slot.
+export function favoriteRowChange(before,after,focusedId){
+  const changed=before.length!==after.length||after.some(([id],i)=>before[i][0]!==id);
+  if(!changed&&after.every(([,label],i)=>before[i][1]===label))return null;
+  return {changed,focusIndex:after.findIndex(([id])=>id===focusedId)};
+}
+
 function visitBook(target,navigate,fromSlot=false){
   if(!target)return;
   $("treeSearch").value="";
@@ -3950,7 +3958,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     bookOrder.onchange=show;
   }
   const canFilter=(cash||type==="party")&&actor!=null;
-  let favorites=[],bookToggle;
+  let favorites=[],bookToggle,reviewFavorites=false;
   if(canFilter){
     const key="erp.bookmarks.v1."+actor;
     const readFavorites=()=>{
@@ -3959,11 +3967,15 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     favorites=readFavorites();
     const syncFavorites=event=>{
       if(!modal.open||event.key!==null&&event.key!==key)return;
+      const before=favoritesOnly?matchingOptions():null;
       favorites=readFavorites();
-      if(!favoritesOnly)return;
-      const refocus=list.contains(document.activeElement);
+      if(!before)return;
+      const active=list.contains(document.activeElement)?document.activeElement.dataset.id:null;
+      const change=favoriteRowChange(before,matchingOptions(),active);
+      if(!change)return;
+      if(change.changed)reviewFavorites=true;
       show();
-      if(refocus)input.focus();
+      if(active)(list.children[change.focusIndex]||input).focus();
     };
     window.addEventListener("storage",syncFavorites);
     modal.addEventListener("close",()=>window.removeEventListener("storage",syncFavorites),{once:true});
@@ -3971,7 +3983,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     bookToggle.type="button";
     bookToggle.dataset.bookFilter="";
     bookToggle.textContent="즐겨찾기만";
-    bookToggle.onclick=()=>{favoritesOnly=!favoritesOnly;show();input.focus();};
+    bookToggle.onclick=()=>{favoritesOnly=!favoritesOnly;reviewFavorites=false;show();input.focus();};
     modal.querySelector(".buttons").prepend(bookToggle);
   }
   let tradedOnly=false,stockFilter,availableFilter,printItems,printSelected;
@@ -4245,6 +4257,8 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       favoritesOnly?"일치하는 즐겨찾기가 없습니다. ‘즐겨찾기만’을 끄면 전체에서 찾을 수 있습니다.":
       tradedOnly?"일치하는 거래품목이 없습니다. 거래품목 검색을 끄면 전체 품목을 볼 수 있습니다.":
         item?"일치하는 품목이 없습니다.":"일치하는 장부가 없습니다.";
+    if(reviewFavorites&&found.length)
+      modal.querySelector("[role=status]").textContent+=" · 즐겨찾기가 변경되었습니다. 목록에서 장부를 확인한 뒤 선택하세요.";
     if(selectedOnly)showPickCount();
     list.innerHTML=renderRows(found,selectedOnly);
     if(bulk)syncPicks();
@@ -4434,7 +4448,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     modal.addEventListener("pointerdown",()=>{gridFocus=null;});
     modal.addEventListener("focusin",e=>{if(e.target!==gridFocus)gridFocus=null;});
   }
-  bindSearchInput(input,show);
+  bindSearchInput(input,()=>{reviewFavorites=false;show();});
   if(!item||singleItem){
     if(!item)input.title="Enter · 한 건이면 선택, 여러 건이면 목록으로 이동 · 목록에서 Home / End"+
       (reviewCurrent&&scope?" · 검색어가 없으면 현재 선택한 장부로 이동":"");
@@ -4472,7 +4486,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
       if(!plainTradeKey(e)){e.preventDefault();return;}
       e.preventDefault();
       const first=list.querySelector("[data-id]");
-      if(list.childElementCount===1)first?.click();
+      if(list.childElementCount===1&&!reviewFavorites)first?.click();
       else (currentBook()||first)?.focus();
       return;
     }
