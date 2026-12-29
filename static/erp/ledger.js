@@ -43,7 +43,11 @@ export function* matchingTradeSources(entries,scope,qty,price,tax,shipment=false
     if(e.kind!==scope.kind||e.reversal_id||!["draft","posted"].includes(e.state)||
        e.party_id!==scope.party_id||e.sku_id!==scope.sku_id||e.trade_date!==scope.trade_date)continue;
     const linked=Boolean(e.movement_id||e.balju_line||e.balju_link);
-    if(linked!==shipment&&e.quantity===Number(qty)&&e.price===Number(price)&&e.tax===Number(tax))yield e;
+    if(linked===shipment||e.quantity!==Number(qty)||e.price!==Number(price))continue;
+    // A connected source keeps its actual tax. Compare its rounded equivalent
+    // as well, so a manual ten-won adjustment cannot bypass the duplicate check.
+    const sourceTax=shipment?Number(tax):e.tax,manualTax=shipment?e.tax:Number(tax);
+    if(sourceTax===manualTax||roundItemGross(qty,price,sourceTax)?.tax===manualTax)yield e;
   }
 }
 
@@ -5213,6 +5217,32 @@ function wholeWonInput(value){
   return /^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(value);
 }
 
+// Round once after quantity × unit price. Neither the supply nor unit price changes.
+export function roundItemGross(qty,price,tax,exempt=false){
+  if(entryAmountIssue({qty,price,tax}))return null;
+  const supply=BigInt(qty)*BigInt(price),before=supply+BigInt(tax);
+  const gross=(before+5n)/10n*10n;
+  if(before===gross)return null;
+  if(exempt&&BigInt(tax)===0n)return {error:"면세 품목은 세액을 늘릴 수 없습니다. 공급가액이 10원 단위가 되도록 단가·수량을 확인하세요."};
+  if(gross<supply)return {error:"10원 단위 반올림 시 세액이 음수가 됩니다. 단가·수량과 세액을 확인하세요."};
+  if(gross>=1000000000000n)return {error:"10원 단위 반올림 후 합계가 12자리를 초과합니다."};
+  return {before:Number(before),gross:Number(gross),tax:Number(gross-supply),delta:Number(gross-before)};
+}
+
+function itemRoundingText(result){
+  if(result.error)return result.error;
+  return "품목별 10원 반올림 · 합계 "+money(result.before)+"원 → "+money(result.gross)+
+    "원 · 세액 "+(result.delta>0?"+":"")+money(result.delta)+"원";
+}
+
+export function roundedManualAmounts(result,exempt=false){
+  if(result.error)return result;
+  const change=roundItemGross(1,result.supply,result.tax,exempt);
+  if(!change)return result;
+  if(change.error)return change;
+  return {...result,tax:change.tax,gross:change.gross,adjustment:change};
+}
+
 export function manualAmounts(quantity,price,total,rounding){
   if(!/^\d{1,8}$/.test(quantity)||BigInt(quantity)===0n)return {error:"수량을 먼저 입력하세요."};
   const qty=BigInt(quantity),fromTotal=!price||/^0+$/.test(price);
@@ -5336,17 +5366,20 @@ export function calculatorBookPreview(book,kind,value,html=false){
 
 // This is a preview of one manual line. The calculator only writes price,
 // so show the entered tax explicitly instead of deriving or replacing it.
-export function calculatorTradePreview(kind,charge,qty,tax,price){
+export function calculatorTradePreview(kind,charge,qty,tax,price,exempt=false){
   if(!trades.includes(kind)||!Number.isSafeInteger(price)||price<=0)return "";
   if(charge&&(!Object.hasOwn(costs,charge)||qty!=="1"))return "비용 항목과 수량을 확인하세요.";
   const issue=entryAmountIssue({qty,price,tax});
   if(issue)return issue.message;
   const supply=BigInt(qty)*BigInt(price);
   const basis=charge?costs[charge]:"수량 "+money(qty);
+  const rounded=!charge&&roundItemGross(qty,price,tax,exempt);
+  if(rounded?.error)return rounded.error;
+  if(rounded)return basis+" · 공급가액 "+money(supply)+"원 · 조정 세액 "+money(rounded.tax)+"원 · "+itemRoundingText(rounded);
   return basis+" · 공급가액 "+money(supply)+"원 · 기존 세액 "+money(tax)+"원 · 예상 합계 "+money(supply+BigInt(tax))+"원";
 }
 
-function openPriceCalculator(form,manualSale,cashBook){
+function openPriceCalculator(form,manualSale,cashBook,exempt){
   const f=form.elements,price=f.price;
   if(!form.closest("dialog[open]")||!price||price.disabled||price.readOnly||$("moneySubmit").disabled||$("priceCalculator")?.open)return;
   $("priceCalculator")?.remove();
@@ -5373,7 +5406,7 @@ function openPriceCalculator(form,manualSale,cashBook){
         <button type="button" data-key="clear">전체 지움</button><button type="button" data-key="back">한 글자 지움</button>
         <button type="button" data-key="equals" aria-label="계산 결과 확인" title="계산 결과 확인 (=)">=</button>
       </div>
-      <small>계산식은 Enter 또는 = 로 결과를 확인한 뒤 한 번 더 눌러 적용합니다. 곱셈과 나눗셈을 먼저 계산합니다. ${f.qty?"수량과 세액은 그대로입니다. 적용 후 세액을 확인하세요.":"적용한 금액은 전표 입력창에서 확인할 수 있습니다."}</small>
+      <small>계산식은 Enter 또는 = 로 결과를 확인한 뒤 한 번 더 눌러 적용합니다. 곱셈과 나눗셈을 먼저 계산합니다. ${f.qty?charge?"수량과 세액은 그대로입니다. 적용 후 세액을 확인하세요.":"공급가액과 세액의 합계를 품목별로 10원 단위로 반올림하고 세액을 조정합니다.":"적용한 금액은 전표 입력창에서 확인할 수 있습니다."}</small>
     </div><div class="buttons"><button type="button" data-close>취소</button>
     <button class="primary" type="submit">${title} 적용</button></div></form>`;
   const editor=modal.querySelector("form"),input=editor.elements.expression;
@@ -5411,7 +5444,7 @@ function openPriceCalculator(form,manualSale,cashBook){
     else output.innerHTML=(base?amountHTML(base,true)+" → ":"")+amountHTML(result,true);
     output.classList.toggle("calcError",!!input.value&&!!error);
     if(trade){
-      const text=calculatorTradePreview(kind,charge,quantity,tax,result);
+      const text=calculatorTradePreview(kind,charge,quantity,tax,result,exempt);
       trade.hidden=!text;
       trade.innerHTML=highlightWon(esc(text));
     }
@@ -5424,7 +5457,7 @@ function openPriceCalculator(form,manualSale,cashBook){
       const limits=lineDiscountLimits(unit,quantity);
       const guide=editor.querySelector("[data-adjust-note]");
       guide.innerHTML=limits?
-        `수량 ${esc(quantity)} · 할인액 ${amountHTML(limits.step,true)} 단위 · ${amountHTML(limits.min)}~${amountHTML(limits.max,true)}. 할인 후 단가만 저장되며 세액은 유지됩니다.`:
+        `수량 ${esc(quantity)} · 할인액 ${amountHTML(limits.step,true)} 단위 · ${amountHTML(limits.min)}~${amountHTML(limits.max,true)}. 할인 후 단가로 품목 합계와 세액을 다시 확인하세요.`:
         "수량과 계산식의 단가로 적용 가능한 정액 할인이 없습니다.";
       if(supply)output.insertAdjacentHTML("beforeend",
         ` · 공급가액 ${amountHTML(limits.before,true)} − 할인 ${amountHTML(percent.value,true)} = ${amountHTML(supply,true)}`);
@@ -5602,6 +5635,7 @@ export function amountShortcut(e){
 export function manualAmountsHTML(r,tax){
   if(r.error)return esc(r.error);
   let html=`단가 ${amountHTML(r.price,true)}<br>공급가액 ${amountHTML(r.supply,true)} · 세액 ${amountHTML(r.tax,true)}<br><b>합계 ${amountHTML(r.gross,true)}</b>`;
+  if(r.adjustment)html+="<div>"+highlightWon(esc(itemRoundingText(r.adjustment)))+"</div>";
   if(/^\d{1,12}$/.test(tax)){
     const difference=BigInt(r.tax)-BigInt(tax);
     const change=difference?"기존 세액 대비 "+amountHTML(difference,true)+(difference>0n?" 증가":" 감소"):"기존 세액과 동일";
@@ -5642,7 +5676,7 @@ function openManualAmounts(form,terms,marked,batch,verifyTax){
       <section role="status"></section>
       <small>${fromTotal?"합계를 1.1로 나눠 공급가액을 원 단위로 반올림하고 차액을 세액으로 계산합니다.":
         "수량과 단가를 곱한 공급가액의 10%를 계산합니다. 합계에서 계산하려면 기존 단가를 비우세요."}
-        현재 품목에만 적용됩니다. 면세 등 다른 조건은 직접 입력하세요.</small>
+        품목별 합계를 10원 단위로 반올림하고 차액은 세액에 반영합니다.</small>
     </div>
     <div class="buttons"><button type="button" data-close>취소</button>
     <button type="button" data-apply class="primary">${fromTotal?"단가·세액 적용":"세액 적용"}</button></div>`;
@@ -5667,7 +5701,7 @@ function openManualAmounts(form,terms,marked,batch,verifyTax){
       modal.querySelector("small").hidden=mode.value!=="standard";
     }
     const r=mode&&!mode.value?{error:"이번 거래에 적용할 계산 기준을 선택하세요."}:
-      manualAmounts(qty,price,fromTotal?field.value.trim():"",zero?"zero":fromTotal?"":field.value);
+      roundedManualAmounts(manualAmounts(qty,price,fromTotal?field.value.trim():"",zero?"zero":fromTotal?"":field.value),zero);
     use.disabled=!!r.error;
     result.innerHTML=manualAmountsHTML(r,tax);
     if(!r.error&&review){
@@ -7659,6 +7693,12 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   const products=new Map(db.finance.products.map(p=>[p.id,p]));
   const scope=invalid.length||rows.length>50?[]:copyVoucherScope(rows);
   const totals=copySourceTotals(rows),groups=copyChargeGroups(rows);
+  const exempt=taxFreeProductIds(db);
+  const adjustments=rows.map(r=>totals.length&&trades.includes(r.kind)&&!r.cost_type?
+    roundItemGross(r.quantity,r.price,r.tax,exempt.has(r.sku_id)):null);
+  const impossible=adjustments.find(a=>a?.error);
+  const adjusted=adjustments.some(a=>a)&&!impossible?copySourceTotals(rows.map((row,i)=>
+    adjustments[i]?{...row,gross:adjustments[i].gross,tax:adjustments[i].tax}:row)):[];
   const cashCount=rows.filter(r=>r.book_id).length,tradeCount=rows.length-cashCount;
   const modal=document.createElement("dialog");
   modal.id="copySelected";
@@ -7670,6 +7710,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
     <p>거래처원장 ${tradeCount}건　·　입출금 장부 ${cashCount}건</p>
     <div class="pickerList">
     ${totals.length?`<small data-copy-totals><strong>선택 원본 합계</strong><br>${totals.map(esc).join("<br>")}</small>`:""}
+    ${adjusted.length?`<small data-copy-totals><strong>복사 초안 합계 · 품목별 10원 반올림</strong><br>${adjusted.map(esc).join("<br>")}</small>`:""}
     ${groups.map(copyChargePanel).join("")}
     ${scope.map(text=>"<small><strong>"+esc(text)+"</strong></small>").join("")}
     ${rows.map((r,i)=>`<div class="copyItem">${esc(r.effective_on)}　${esc(voucherNumber(r))}　${esc(caption(r))}
@@ -7677,6 +7718,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       ${r.sku_id?"<span>"+esc(quickHistoryItem(r,products.get(r.sku_id)))+" · 세액 "+money(r.tax)+"원</span>":""}
       ${r.memo?"<span>적요 · "+esc(r.memo)+"</span>":""}
       <span>${esc([r.party||r.book,r.party_code].filter(Boolean).join(" · "))}　${money(r.gross)}원</span>
+      ${adjustments[i]?"<span>"+esc(itemRoundingText(adjustments[i]))+"</span>":""}
       ${reasons[i]?"<b>복사 불가 · "+esc(reasons[i])+"</b>":""}</div>`).join("")}</div>
     <small id="copyNotice">새 전표번호로 수기 초안만 저장합니다. 적요는 유지하며 품목 비고, 전표 참고사항, 증빙, 결제·주문 연결, 재고 반영 여부는 복사하지 않습니다.</small>
     <div class="copyStatus" role="status"></div>
@@ -7685,14 +7727,14 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
   document.body.append(modal);
   const form=modal.querySelector("form"),date=form.elements.date,buttons=form.querySelector(".buttons");
   const submit=form.querySelector("[type=submit]"),cancel=form.querySelector("[data-close]"),status=form.querySelector("[role=status]");
-  const blocked=rows.length>50||invalid.length>0;
+  const blocked=rows.length>50||invalid.length>0||!!impossible;
   submit.setAttribute("aria-describedby","copyNotice");
   (blocked?cancel:submit).autofocus=true;
   form.onkeydown=e=>{
     if(e.key==="Enter"&&e.repeat)e.preventDefault();
   };
   if(blocked){
-    status.textContent=rows.length>50?"한 번에 50건까지 선택하세요.":
+    status.textContent=impossible?impossible.error:rows.length>50?"한 번에 50건까지 선택하세요.":
       "복사 불가 "+invalid.length+"건의 선택을 해제하세요. 수기 매입·매출과 기타 입출금만 복사할 수 있습니다.";
     submit.disabled=true;
   }
@@ -8784,9 +8826,11 @@ export function saleLookupDates({order,events}){
 export function fileDraftCandidates(entries,source,party,date){
   const {side,row,sku}=source,day=Date.parse(date);
   if(!party||!Number.isFinite(day))return [];
+  // An ERP draft may round up while the file keeps its exact total.
+  const limit=Math.max(row[side].amount,Math.round(row[side].amount/10)*10);
   return entries.filter(e=>e.kind===side&&["draft","posted"].includes(e.state)&&
     !e.balju_line&&!e.balju_link&&!e.reversal_id&&e.sku_id===sku.id&&e.party_id===party&&
-    e.quantity<=row.qty&&e.gross<=row[side].amount&&Math.abs(Date.parse(e.trade_date)-day)<=7*86400000);
+    e.quantity<=row.qty&&e.gross<=limit&&Math.abs(Date.parse(e.trade_date)-day)<=7*86400000);
 }
 
 export function fileReviewTokens(matches){
@@ -11182,7 +11226,11 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
   function taxTargets(mode){
     if(lines.length<2||!["purchase","sale"].includes(f.kind.value)||!f.party.value||f.costType.value||
         f.tax.disabled||f.tax.readOnly)return [];
-    return blankItemTaxes(lines,taxFreeItems,mode,f.tax.validity.badInput?current:-1);
+    return blankItemTaxes(lines,taxFreeItems,mode,f.tax.validity.badInput?current:-1).map(({index,tax})=>{
+      const row=lines[index];
+      const change=roundItemGross(row.qty,row.price,tax,taxFreeItems.has(row.sku));
+      return {index,tax:String(change?.tax??tax)};
+    });
   }
   function checkTaxItems(button,indices){
     if(!indices.length||save.disabled)return false;
@@ -11382,8 +11430,12 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
   let supplyScope="";
   // The first item is read from the active form. Never carry stock, settlement,
   // private prices, notes or source references into the other editable lines.
-  const lines=[{},...copyExtras.map(row=>copiedStatementItem(row,
-    db.finance.products.find(p=>p.id===row.sku_id),taxScope(f,row.sku_id)))];
+  const lines=[{},...copyExtras.map(row=>{
+    const copy=copiedStatementItem(row,db.finance.products.find(p=>p.id===row.sku_id),taxScope(f,row.sku_id));
+    const change=roundItemGross(copy.qty,copy.price,copy.tax,taxFreeItems.has(copy.sku));
+    if(change&&!change.error)copy.tax=copy.taxBasis.tax=String(change.tax);
+    return copy;
+  })];
   let current=0;
   let reviewError="";
   const read=()=>{
@@ -16738,7 +16790,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const f=form.elements;
       const cashBook=needsBook&&!connected&&f.date.validity.valid&&!form.querySelector("[data-refresh-cash-balance]:disabled")?
         balanceDb.finance.books.find(b=>b.id===f.book.value&&b.opening_date<=f.date.value):null;
-      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook);
+      openPriceCalculator(form,!source&&!shipment&&!connected&&!f.costType?.value&&f.kind?.value==="sale",cashBook,taxFreeItems.has(f.sku?.value));
     };
     const repeatCash=form.querySelector("[data-repeat-cash]");
     const repeatTrade=form.querySelector("[data-repeat-trade]");
@@ -16828,8 +16880,33 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const retainedCash=form.querySelector("[data-cash-retained]");
     let cashBasis;
     const tradeAccount=form.querySelector("[data-trade-account]");
-    form.oninput=()=>refreshInput();
-    function refreshInput(restoredLine){
+    const roundTrade=op==="add"&&!needsBook&&!source&&!shipment&&!fromMoves;
+    let lastRound;
+    function alignTradeTax(editing){
+      const f=form.elements;
+      if(!roundTrade||!f.tax||f.tax.readOnly||f.tax.disabled||f.costType?.value||!trades.includes(f.kind.value))return null;
+      const key=()=>[f.kind.value,f.sku?.value,f.qty.value,f.price.value,f.tax.value].join("|");
+      const result=roundItemGross(f.qty.value,f.price.value,f.tax.value,taxFreeItems.has(f.sku?.value));
+      if(!result)return lastRound?.key===key()?lastRound.result:null;
+      if(result.error||editing)return result;
+      const old=f.tax.value;
+      f.tax.value=String(result.tax);
+      if(terms.taxBasis?.tax===old)terms.taxBasis={...terms.taxBasis,tax:f.tax.value};
+      lastRound={key:key(),result};
+      return result;
+    }
+    if(roundTrade){
+      for(const field of [form.elements.qty,form.elements.price,form.elements.tax]){
+        field.addEventListener("blur",event=>{
+          // A move from price to tax must not replace text the operator is about to edit.
+          if(["qty","price","tax"].includes(event.relatedTarget?.name))return;
+          if(!writing&&form.contains(field)&&dialog.open&&alignTradeTax(true))refreshInput();
+        });
+      }
+      form.elements.tax.dataset.roundTrade="";
+    }
+    form.oninput=e=>refreshInput(null,!!e&&["qty","price","tax"].includes(e.target?.name));
+    function refreshInput(restoredLine,editingAmount=false){
       if(!draft)return updatePeriod?.();
       draftRevision++;
       // Tax buttons survive line switches. Invalidate pending actions on edits
@@ -17074,6 +17151,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const message=reset+(origin?origin+"\n":"")+text+ceiling+(kitHint&&key.value?"\n"+kitHint:"")+comparison;
         if(hint.textContent!==message)hint.textContent=message;
       }
+      const rounding=alignTradeTax(editingAmount);
       const values=new FormData(form);
       if(batch){
         values.set("party",form.elements.party.value);
@@ -17373,6 +17451,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(f.costType&&!f.party.value)$("gross").textContent="거래처 선택 후 합계를 확인하세요.";
         else if(warning)$("gross").textContent=warning;
         else $("gross").innerHTML="합계 "+amountHTML(gross,true);
+        if(rounding){
+          const info=document.createElement("small");
+          info.dataset.itemRounding="";
+          info.className=rounding.error?"baljuWarning":"priceNote";
+          info.textContent=itemRoundingText(rounding);
+          $("gross").append(info);
+          if(rounding.error)f.tax.setCustomValidity(rounding.error);
+        }
         const breakdown=form.querySelector("[data-line-breakdown]");
         if(breakdown){
           breakdown.hidden=!!warning||!f.party?.value||!f.qty.value||!f.price.value||!f.tax.value;
@@ -17958,6 +18044,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       openForm("credit",{original,quickDay,selection});
       return;
     }
+    if(form.elements.tax?.hasAttribute("data-round-trade")){
+      form.oninput();
+      if(!form.elements.tax.reportValidity())return;
+    }
     const data={...payload,...Object.fromEntries(new FormData(form))};
     if(data.op==="draft"&&form.querySelector("[data-auto-reference]:checked")&&!data.reference.trim()){
       data.reference="";
@@ -17969,6 +18059,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         data.manualLines[Number(box.dataset.priceRow)].priceChecked="yes";
     }
     if(batch&&!batch.collect(data))return;
+    if(form.elements.tax?.hasAttribute("data-round-trade")&&!data.costType){
+      for(const [index,row] of [data,...(data.extraItems||[])].entries()){
+        const change=roundItemGross(row.qty,row.price,row.tax,taxFreeItems.has(row.sku));
+        if(change){
+          $("moneyError").textContent=(index+1)+"번째 품목 · "+itemRoundingText(change)+" 입력 금액을 확인하세요.";
+          return;
+        }
+      }
+    }
     if(checkTotal&&!checkTotal(true))return;
     if(data.op==="draft"&&form.elements.planBook){
       if(data.paymentMethod&&data.paymentMethod!=="credit")

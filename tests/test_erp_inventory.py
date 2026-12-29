@@ -2255,6 +2255,33 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(erp.Invalid):
             self.write("copy_slips", **args)
 
+    def test_booking_ten_won_manual_candidate(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        self.entry("purchase",False,sku=sku,qty=1,price=2961,tax=299)
+        with self.assertRaisesRegex(erp.Invalid,"기존 전표 후보"):
+            self.entry("purchase",False,sku=sku,qty=1,price=2961,tax=296,reviewedCandidates=[],
+                       baljuLine=self.code,baljuOrder="TEST",baljuAmount=3257)
+        self.quantity(100,0,0,100)
+
+    def test_copy_ten_won_tax_and_linked_duplicate(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        sale = self.entry("sale", qty=1, price=2961, tax=296)
+        buy = self.entry("purchase", qty=3, price=1001, tax=300)
+        freight = self.entry("purchase", qty=1, price=3257, tax=0, costType="shipping")
+        before = {r["id"]:r["gross"] for r in self.ledger_state()["entries"]}
+        result = self.write("copy_slips", sources=[sale,buy,freight], date="2026-02-02")
+        rows = self.ledger_state()["entries"]
+        copies = sorted((r for r in rows if r["reference"].startswith(result["prefix"])),key=lambda r:r["reference"])
+        self.assertEqual([(r["price"],r["tax"],r["gross"]) for r in copies],
+                         [(2961,299,3260),(1001,297,3300),(3257,0,3257)])
+        self.assertTrue(all(r["state"]=="draft" for r in copies))
+        self.assertEqual(before,{r["id"]:r["gross"] for r in rows if r["id"] in before})
+        self.entry("purchase",False,sku=sku,qty=1,price=2961,tax=296,
+                   baljuLine=self.code,baljuOrder="TEST",baljuAmount=3257)
+        with self.assertRaisesRegex(erp.Invalid,"발주모아"):
+            self.entry("purchase",False,sku=sku,qty=1,price=2961,tax=299)
+        self.quantity(100,0,0,100)
+
     def test_copy_manual_charges_keep_type_and_tax_once(self):
         sale = self.entry("sale", costType="shipping", qty=1, price=2900, tax=290)
         buy = self.entry("purchase", costType="fee", qty=1, price=500, tax=0)

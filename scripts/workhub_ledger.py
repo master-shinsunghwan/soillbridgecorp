@@ -1020,7 +1020,8 @@ def draft(db, uid, data, receipt_group=None):
                 AND balju_link IS NULL AND balju_line IS NULL AND reversal_id IS NULL
                 AND state<>'discarded' AND quantity<=%s AND gross<=%s LIMIT %s""",
                 (kind,entry["party_id"],entry["sku_id"],entry["trade_date"],entry["trade_date"],
-                 entry["quantity"],entry["gross"],None if "reviewedCandidates" in data else 1)).fetchall()
+                 entry["quantity"],max(entry["gross"], (entry["gross"] + 5) // 10 * 10),
+                 None if "reviewedCandidates" in data else 1)).fetchall()
         if "reviewedCandidates" in data:
             current = sorted(f"{row['id']}:{row['state']}" for row in candidates)
             if data["reviewedCandidates"] != current:
@@ -1356,6 +1357,23 @@ def copy_prefix(uid, data):
     return f"CP-{day(data):%Y%m%d}-{uid.hex[:10]}-"
 
 
+def rounded_copy_tax(db, row):
+    """Copy the supply unchanged. Apply the policy to each new product line only."""
+    if row["cost_type"]:
+        return row["tax"]
+    supply = row["quantity"] * row["price"]
+    gross = (supply + row["tax"] + 5) // 10 * 10
+    if gross < supply or gross >= 10**12:
+        raise Invalid("품목별 10원 반올림 후 세액 또는 합계를 확인하세요.")
+    if gross != supply and not row["tax"] and row["sku_id"]:
+        profile = db.execute("""SELECT a.payload->'taxFree'='true'::jsonb AS exempt
+            FROM erp.item_profile i JOIN erp.action a ON a.id=i.id WHERE i.sku_id=%s
+            ORDER BY i.revision DESC LIMIT 1""", (row["sku_id"],)).fetchone()
+        if profile and profile["exempt"]:
+            raise Invalid("면세 품목의 공급가액이 10원 단위인지 확인하세요.")
+    return gross - supply
+
+
 def copy_slips(db, uid, data):
     source_ids = data.get("sources")
     if not isinstance(source_ids, list) or not 1 <= len(source_ids) <= 50:
@@ -1381,7 +1399,7 @@ def copy_slips(db, uid, data):
                       reference=f"{prefix}{index:02}")
         if r["kind"] in TRADES:
             values.update(party=str(r["party_id"]), sku=str(r["sku_id"]) if r["sku_id"] else "",
-                          qty=r["quantity"], tax=r["tax"], costType=r["cost_type"])
+                          qty=r["quantity"], tax=rounded_copy_tax(db, r), costType=r["cost_type"])
         else:
             values["book"] = str(r["book_id"])
         draft(db, child_action(db, uid), values)
@@ -1571,7 +1589,8 @@ def check_shipment_source(db, entry):
     # can have identical terms and must remain a separate, billable movement.
     match = db.execute("""SELECT reference FROM erp.ledger_entry
             WHERE kind='sale' AND party_id=%(party_id)s AND sku_id=%(sku_id)s
-              AND trade_date=%(trade_date)s AND quantity=%(quantity)s AND price=%(price)s AND tax=%(tax)s
+              AND trade_date=%(trade_date)s AND quantity=%(quantity)s AND price=%(price)s
+              AND (tax=%(tax)s OR gross=((%(gross)s::bigint+5)/10)*10)
               AND movement_id IS NULL AND balju_line IS NULL AND balju_link IS NULL
               AND state<>'discarded' AND reversal_id IS NULL
             ORDER BY serial DESC LIMIT 1""", entry).fetchone()
@@ -1581,10 +1600,11 @@ def check_shipment_source(db, entry):
 
 def check_manual_source(db, kind, party, sku, trade_date, qty, price, tax):
     if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND party_id=%s AND sku_id=%s
-            AND trade_date=%s AND quantity=%s AND price=%s AND tax=%s
+            AND trade_date=%s AND quantity=%s AND price=%s
+            AND (tax=%s OR ((gross+5)/10)*10=%s)
             AND (balju_line IS NOT NULL OR balju_link IS NOT NULL OR movement_id IS NOT NULL)
             AND state<>'discarded' AND reversal_id IS NULL LIMIT 1""",
-            (kind, party, sku, trade_date, qty, price, tax)).fetchone():
+            (kind, party, sku, trade_date, qty, price, tax, qty * price + tax)).fetchone():
         raise Invalid("발주모아·물류 연결 거래와 일치합니다. 기존 전표를 먼저 확인하세요.")
 
 

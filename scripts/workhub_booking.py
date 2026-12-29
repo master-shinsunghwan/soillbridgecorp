@@ -162,7 +162,8 @@ def review(db, data, source, use_movement_day, lock):
             if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE party_id=%s AND sku_id=%s AND kind=%s
                     AND trade_date BETWEEN %s::date-7 AND %s::date+7 AND state<>'discarded'
                     AND reversal_id IS NULL AND balju_link IS NULL AND balju_line IS NULL
-                    AND quantity<=%s AND gross<=%s LIMIT 1""", (*key,row["date"],row["qty"],row["amount"])).fetchone():
+                    AND quantity<=%s AND gross<=%s LIMIT 1""", (
+                        *key,row["date"],row["qty"],max(row["amount"], (row["amount"] + 5) // 10 * 10))).fetchone():
                 reasons.append("수기 전표 후보 · 기존 연결 확인")
             if not reasons:
                 row["state"] = "ready"

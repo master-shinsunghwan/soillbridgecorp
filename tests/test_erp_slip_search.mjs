@@ -84,6 +84,28 @@ import {plannedBookPreview} from "../static/erp/ledger.js";
   assert.equal(book.balance,200);
   console.log("PASS hypothetical settlement uses full valid trade only");
 }
+import {roundItemGross,roundedManualAmounts} from "../static/erp/ledger.js";
+{
+  assert.deepEqual(roundItemGross("1","2961","296"),{before:3257,gross:3260,tax:299,delta:3});
+  assert.deepEqual(roundItemGross("3","1001","300"),{before:3303,gross:3300,tax:297,delta:-3});
+  assert.equal(roundItemGross(1,3000,255).gross,3260);
+  assert.equal(roundItemGross(1,3000,254).gross,3250);
+  assert.equal(roundItemGross(1,3000,250),null);
+  assert.equal(roundItemGross(1,3000,""),null);
+  assert.match(roundItemGross(1,3003,0).error,/음수/);
+  assert.match(roundItemGross(1,3007,0,true).error,/면세/);
+  assert.match(roundItemGross(1,999999999999,0).error,/12자리/);
+  for(let i=0;i<10;i++){
+    const change=roundItemGross(1,3000,250+i);
+    const amount=change?.gross??3250;
+    assert.equal(amount,i<5?3250:3260);
+    assert.equal(amount,3000+(change?.tax??250));
+    assert.equal(roundItemGross(1,3000,amount-3000),null);
+  }
+  const entry=roundedManualAmounts(manualAmounts("3","335","","round"));
+  assert.deepEqual([entry.price,entry.supply,entry.tax,entry.gross],[335,1005,105,1110]);
+  console.log("PASS item gross rounds half up to ten won once per row and only changes tax");
+}
 import {calculatorBookPreview,calculatorTradePreview,cashBookPreview,cashReportHint} from "../static/erp/ledger.js";
 {
   const review=calculatorTradePreview;
@@ -249,6 +271,9 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileReview
   for(const patch of [{balju_link:"K"},{balju_line:"Q"},{reversal_id:"R"},{state:"discarded"},
       {quantity:3},{gross:2401},{trade_date:"2026-12-31"},{kind:"purchase"},{sku_id:"T"},{party_id:"X"}])
     assert.equal(matches(patch),0);
+  const odd={...file,row:{...file.row,sale:{...file.row.sale,amount:2397}}};
+  assert.equal(fileDraftCandidates([{...entry,gross:2400}],odd,"P","2026-12-23").length,1);
+  assert.equal(fileDraftCandidates([{...entry,gross:2401}],odd,"P","2026-12-23").length,0);
   console.log("PASS file draft candidates respect the seven-day window, amount and linkage");
   const prior=[{id:"b",state:"draft"},{id:"a",state:"posted"}];
   assert.deepEqual(fileReviewTokens(prior),["a:posted","b:draft"]);
@@ -2586,9 +2611,11 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   assert.equal(find({state:"posted",balju_line:null,balju_link:"B"}).balju_link,"B");
   assert.equal(find({},true),undefined);
   for(const change of [{kind:"sale"},{party_id:"P2"},{sku_id:"lid"},{trade_date:"2026-12-24"},
-    {balju_line:null},{reversal_id:"R"},{state:"discarded"},{quantity:1},{price:999},{tax:1}])
+    {balju_line:null},{reversal_id:"R"},{state:"discarded"},{quantity:1},{price:999},{tax:5}])
     assert.equal(find(change),undefined);
-  console.log("PASS manual purchase hints match only active linked purchases with identical terms");
+  assert.equal(find({tax:1}).balju_line,"A");
+  assert.equal(matchingTradeSource([{...row,quantity:1,price:2961,tax:296}],scope,"1","2961","299").balju_line,"A");
+  console.log("PASS manual purchase hints catch exact and ten-won rounded linked purchases");
 }
 {
   const scope={kind:"sale",party_id:"s",sku_id:"pan",trade_date:"2026-12-25"};
