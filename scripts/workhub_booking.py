@@ -108,6 +108,8 @@ def review(db, data, source, use_movement_day, lock):
             row = dict(uid=uid, order=item["order"], code=item["sku"], qty=item["qty"],
                        kind=kind, name=name, amount=value.get("amount"), unit=value.get("price"),
                        shipped=shipped, date=shipped, state="check", reasons=list(errors))
+            if order.get("combined"):
+                row["combined"] = True
             result.append(row)
             reasons = row["reasons"]
             if reasons:
@@ -167,6 +169,151 @@ def review(db, data, source, use_movement_day, lock):
     return result
 
 
+def product_freight(codes):
+    """Read only the same product-code fields as Workhub's shipping facts.
+    Never open the operational ledger or substitute carton/import costs."""
+    import sqlite3
+    from workhub_delivery_app import CONFIG_DIR
+    from workhub_product_search import DATABASE_NAME, open_readonly
+    path = CONFIG_DIR / DATABASE_NAME
+    if not path.is_file():
+        return {}
+    rates = {}
+    try:
+        with open_readonly(path) as catalog:
+            for code in set(codes):
+                matches = catalog.execute("SELECT data FROM products WHERE code=? LIMIT 2", (code,)).fetchall()
+                if len(matches) != 1:
+                    continue
+                item = json.loads(matches[0][0])
+                if not isinstance(item, dict) or item.get("code") != code or type(item.get("ex")) is not bool:
+                    continue
+                fee = item.get("individual")
+                if item.get("individualBlocked") or type(fee) is not int or not 0 <= fee <= MAX_AMOUNT:
+                    fee = None
+                rates[code] = (item["ex"], fee)
+    except (sqlite3.Error, ValueError, OSError):
+        return {}
+    return rates
+
+
+def freight_ref(row):
+    key = json.dumps([row["kind"], row["party"], row["order"]], ensure_ascii=False)
+    return "BM-F-" + sha256(key.encode()).hexdigest()[:40]
+
+
+def dispatch_groups(db, rows):
+    # review() emits purchase then sale, even when one of them is blocked.
+    rates = product_freight([r["code"] for r in rows if r["state"] == "ready"])
+    orders = defaultdict(list)
+    suppliers, sellers = defaultdict(set), defaultdict(set)
+    for i in range(0, len(rows), 2):
+        purchase, sale = rows[i:i+2]
+        order = sale["order"]
+        buyer, seller = purchase["name"], sale["name"]
+        orders[order, buyer, seller].append(i)
+        suppliers[order, seller].add(buyer)
+        sellers[order, buyer].add(seller)
+    groups = []
+    references = []
+    for (order, buyer, seller), lines in orders.items():
+        purchases = [rows[i] for i in lines]
+        sales = [rows[i+1] for i in lines]
+        rules = [rates.get(r["code"], (None, None)) for r in sales]
+        exclusive = {flag for flag, _ in rules}
+        own = exclusive == {True}
+        # A shipping policy must never suppress a real, priced purchase.
+        sale_only = own and not any(r["name"] for r in purchases)
+        required = sales if sale_only else sales + purchases
+        issues = []
+        if any(r["state"] != "ready" for r in required):
+            issues.append("기존 전표 또는 원본 대조 필요")
+        if (len(suppliers[order, seller]) != 1 or (not sale_only and len(sellers[order, buyer]) != 1) or
+                len({r.get("party") for r in sales}) != 1 or
+                (not sale_only and len({r.get("party") for r in purchases}) != 1) or
+                len({r["shipped"] for r in sales}) != 1 or len(exclusive) > 1):
+            issues.append("업체·출고일·배송 기준 혼합")
+        fees = {fee for _, fee in rules}
+        g = dict(lines=lines, saleOnly=sale_only, own=own if None not in exclusive else None,
+                 fee=rules[0][1] if len(fees)==1 else None,
+                 combined=len(lines)>1 or any(r.get("combined") for r in sales), issues=issues)
+        groups.append(g)
+        if not issues:
+            refs = [freight_ref(r) for r in ([sales[0]] if own else [purchases[0], sales[0]])]
+            references.extend(refs)
+            g["_refs"] = refs
+    # A second export may contain other lines of the same parcel, including
+    # a previous explicit zero charge. Do not bill it again.
+    if references:
+        taken = {r["ref"] for r in db.execute("""
+            SELECT e.reference AS ref FROM erp.ledger_entry e
+              WHERE e.state<>'discarded' AND e.reversal_id IS NULL AND e.reference=ANY(%s)
+            UNION SELECT a.payload->>'freightKey' FROM erp.action a JOIN erp.ledger_entry e ON e.id=a.id
+              WHERE e.state<>'discarded' AND e.reversal_id IS NULL AND a.payload->>'freightKey'=ANY(%s)
+            """, (references, references))}
+        for g in groups:
+            if taken.intersection(g.pop("_refs", [])):
+                g["issues"].append("동일 업체·주문번호 배송비 처리 이력")
+    return groups
+
+
+def dispatch_apply(db, actor, rows, groups, selected, edits, batch, source):
+    # Each group is indivisible. Prices are tax-inclusive source units. Preserve
+    # the prior supply/gross ratio and keep the exact difference as tax.
+    if not isinstance(edits, list) or not edits or len(edits)>100:
+        raise Invalid("출고 검토 항목을 확인하세요.")
+    indexed = {g["lines"][0]: g for g in groups}
+    products, costs = {}, []
+    for edit in edits:
+        if not isinstance(edit,list) or len(edit)!=5:
+            raise Invalid("배송비 검토 형식을 확인하세요.")
+        key, fee, approved, details, own = edit
+        g = indexed.get(key) if type(key) is int else None
+        if (not g or g["issues"] or type(own) is not bool or (g["own"] is not None and g["own"]!=own)
+                or type(fee) is not int or not 0 <= fee <= MAX_AMOUNT or
+                type(approved) is not bool or (g["combined"] and not approved) or
+                not isinstance(details,list) or len(details)!=len(g["lines"])):
+            raise Invalid("출고·합포 확인과 택배비를 다시 확인하세요.")
+        for i, values in zip(g["lines"], details):
+            if not isinstance(values,list) or len(values)!=3 or any(type(n) is not int for n in values):
+                raise Invalid("수량·단가를 확인하세요.")
+            qty, buy, sell = values
+            if not 0 < qty < 10**8 or (rows[i+1].get("movement") and qty!=rows[i+1]["qty"]):
+                raise Invalid("자사 출고 수량은 수불 내역과 일치해야 합니다.")
+            for index, unit in ((i,buy),(i+1,sell)):
+                if index==i and g["saleOnly"]:
+                    continue
+                r = rows[index]
+                if index in products or not 0 < unit*qty <= MAX_AMOUNT:
+                    raise Invalid("품목 중복 또는 금액 범위를 확인하세요.")
+                price = (unit*r["price"] + r["unit"]//2)//r["unit"]
+                if not 0 < price <= unit:
+                    raise Invalid("공급단가와 세액을 확인하세요.")
+                amount = unit*qty
+                original = dict(qty=r["qty"], unit=r["unit"], amount=r["amount"], fee=g["fee"])
+                memo = "발주모아 "+r["order"]
+                if (qty, unit)!=(r["qty"], r["unit"]):
+                    memo += f' · 수정 전 {r["qty"]}×{r["unit"]}원'
+                products[index] = dict(kind=r["kind"], party=r["party"], sku=r["sku"], qty=qty,
+                    price=price, tax=amount-price*qty, date=r["date"], reference=r["reference"],
+                    baljuLine=r["uid"], baljuOrder=r["order"], baljuAmount=amount, memo=memo,
+                    bookingBasis=r["basis"], shipped=r["shipped"], originalBooking=original,
+                    freightKey=freight_ref(r), reviewedFreight=fee, combinedApproved=approved, exclusiveDelivery=own,
+                    **({"movement":r["movement"]} if r.get("movement") else {}))
+        if fee:
+            for i in ([key+1] if own else [key,key+1]):
+                r = rows[i]
+                costs.append(dict(kind=r["kind"],party=r["party"],date=r["date"],qty=1,
+                    price=fee,tax=0,costType="shipping",reference=freight_ref(r),shipped=r["shipped"],
+                    memo="발주모아 택배비 "+r["order"]+(" · 합포 확인" if g["combined"] else ""),
+                    reviewedFreight=fee, combinedApproved=approved))
+    if set(products)!=set(selected) or len(products)+len(costs)>100:
+        raise Invalid("업체별 주문 전체와 배송비를 포함해 100건 이내로 선택하세요.")
+    for data in [*products.values(), *costs]:
+        mutate(db, actor, dict(data, op="draft", request=str(uuid4()), bookingBatch=batch, source=source))
+    return {"count":len(products)+len(costs), "batch":batch}
+
+
 def process(db, actor, data, mode, headers):
     source = headers.get("X-Workhub-Source")
     if source not in ("warehouse","direct") or mode not in ("preview","apply"):
@@ -175,9 +322,13 @@ def process(db, actor, data, mode, headers):
     if mode == "preview":
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     rows = review(db, data, source, use_day, mode=="apply")
-    version = sha256(json.dumps([actor,source,use_day,rows], sort_keys=True).encode()).hexdigest()
+    daily = headers.get("X-Workhub-Dispatch")
+    if daily is not None and mode == "apply":
+        db.execute("SELECT pg_advisory_xact_lock(14001,21)")
+    groups = dispatch_groups(db, rows) if daily is not None else []
+    version = sha256(json.dumps([actor,source,use_day,rows,groups], sort_keys=True).encode()).hexdigest()
     if mode == "preview":
-        return {"rows": rows, "version": version}
+        return {"rows": rows, "version": version, "dispatch":groups}
     if version != headers.get("X-Workhub-Review"):
         raise Invalid("출고·단가·전표가 달라졌습니다. 다시 대조하세요.")
     selected = json.loads(headers.get("X-Workhub-Rows","[]"))
@@ -186,6 +337,8 @@ def process(db, actor, data, mode, headers):
             or len(set(selected))!=len(selected)):
         raise Invalid("작성 가능한 전표를 1~100건 선택하세요.")
     batch = str(uuid4())
+    if daily is not None:
+        return dispatch_apply(db, actor, rows, groups, selected, json.loads(daily), batch, source)
     for i in sorted(selected):
         row = rows[i]
         data = {k: row[k] for k in ("kind","party","sku","qty","price","tax","date","reference")}

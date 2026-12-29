@@ -286,7 +286,23 @@ dialog button{min-width:90px}#error{padding:0 18px 14px}
 #batchDialog input[type=checkbox]{width:18px;height:18px;min-height:0;flex:none}
 #batchSummary:not(:empty){padding:10px;background:var(--soft);margin:12px 0;font-weight:600}
 #batchAmounts{margin-right:auto;color:var(--green)}
-#batchRows:empty{display:none}
+#batchRows:empty,#batchDialog [hidden]{display:none}
+#dispatchReview select{max-width:100%;min-width:0}
+#dispatchReview .period{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-block:12px}
+.dispatchOrder{display:grid;gap:9px;border-top:1px solid var(--line);padding:14px 0}
+.dispatchOrder .dispatchHead,.dispatchInputs{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+.dispatchHead small,.dispatchInputs strong{margin-left:auto}
+.dispatchOrder small{display:block;color:var(--muted)}
+.dispatchOrder .check{color:var(--alert);font-weight:600}
+.dispatchOrder .ready{color:var(--green);font-weight:650;text-align:right}
+.dispatchInputs input{width:125px;max-width:100%;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+ #dispatchReview label{min-width:0;justify-content:space-between}
+ #dispatchReview select{flex:1;width:0}
+ .dispatchHead small{width:100%}
+ .dispatchInputs input{width:60%;font-size:16px}
+ .dispatchInputs strong{width:100%;text-align:right}
+}
 #batchRows td{white-space:normal;overflow-wrap:anywhere}
 #batchRows :is(td,th){padding:9px 7px;font-size:13px}
 #batchRows small{display:block;color:var(--muted)}

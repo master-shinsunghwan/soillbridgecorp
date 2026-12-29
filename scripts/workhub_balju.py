@@ -62,6 +62,7 @@ def records(rows, start, required):
 def orders(rows, prices):
     items = []
     order_keys = ORDER | ({"장부입력확인"} if "장부입력확인" in rows[0] else set())
+    order_keys.update({"합포", "합포여부"}.intersection(rows[0]))
     for i, r in records(rows, 0, PRICE if prices else order_keys):
         item = dict(row=i, uid=string(r["주문상품고유번호"]), order=string(r["주문번호"]),
                     sku=string(r["상품코드"]), qty=integer(r["주문수량" if prices else "수량"], i), issues=[])
@@ -75,6 +76,9 @@ def orders(rows, prices):
         else:
             item.update(saleName=string(r["매출거래처"]), purchaseName=string(r["매입거래처"]),
                         trade=string(r["거래구분"]), ordered=iso(r["주문일"]), shipped=iso(r["출고일"]))
+            if any(string(r.get(k)).upper() not in ("", "N", "NO", "0", "개별", "미합포")
+                   for k in ("합포", "합포여부")):
+                item["combined"] = True
             if string(r["출고일"]) and not item["shipped"]:
                 item["invalidShipDate"] = True
             if string(r.get("장부입력확인")).upper() not in ("", "N", "NO", "0", "미입력", "미등록"):

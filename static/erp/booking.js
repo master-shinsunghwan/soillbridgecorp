@@ -10,12 +10,177 @@ const cell=(parent,tag,value)=>{
   return el;
 };
 
-export function bookingReview(db,files,refresh,showDrafts){
+const draftCount=(chosen,edits)=>chosen.size+edits.reduce((n,[,fee,,,own])=>n+(fee?(own?1:2):0),0);
+
+// Keep all edits local to this reviewed file pair. A fresh preview invalidates
+// both the selected lines and prior confirmations of combined parcels.
+function dailyReview(db,rows,groups,host,chosen,canWrite,update){
+  const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+  const filters=cell(host,"div","");
+  filters.className="period";
+  const date=cell(cell(filters,"label","출고일"),"select","");
+  const party=cell(cell(filters,"label","업체"),"select","");
+  date.add(new Option("전체 출고일",""));
+  const dates=[...new Set(rows.map(r=>r.shipped).filter(Boolean))].sort().reverse();
+  for(const d of dates)date.add(new Option(d,d));
+  date.value=dates.includes(today)?today:"";
+  party.add(new Option("전체 업체",""));
+  const parties=new Map();
+  for(const r of rows)if(r.party)parties.set(r.kind+":"+r.party,sides[r.kind]+" · "+r.name);
+  for(const [id,name] of [...parties].sort((a,b)=>a[1].localeCompare(b[1],"ko")))party.add(new Option(name,id));
+  cell(filters,"strong","담당자 "+(db.name||"#"+db.actor));
+  const list=cell(host,"div","");
+  if(canWrite){
+    for(const [label,checked] of [["표시 건 선택",true],["선택 해제",false]]){
+      const button=cell(filters,"button",label);
+      button.type="button";
+      button.onclick=()=>{
+        for(const card of cards)if(!card.box.hidden&&!card.g.issues.length)card.include.checked=checked;
+        recalc();
+      };
+    }
+  }
+  const cards=[];
+  const read=input=>/^\d+$/.test(input.value)&&Number.isSafeInteger(Number(input.value))?Number(input.value):null;
+  const field=(parent,label,value)=>{
+    const wrap=cell(parent,"label",label),input=cell(wrap,"input","");
+    input.type="number";input.inputMode="numeric";input.min="0";input.step="1";input.value=value??"";
+    input.setAttribute("aria-label",label);
+    if(!canWrite)input.readOnly=true;
+    return input;
+  };
+  const edits=[];
+  function recalc(){
+    chosen.clear();
+    edits.length=0;
+    let purchase=0n,sale=0n,count=0,waiting=0;
+    for(const card of cards){
+      const {g,box,include,choice,fee,approve,lines,result}=card;
+      if(box.hidden)continue;
+      count++;
+      if(g.issues.length){waiting++;continue;}
+      const own=choice.value==="own",charge=read(fee);
+      let issue=choice.value===""?"배송 기준 확인":charge==null||charge>999999999999?"택배비 확인":"";
+      const details=[],indices=[];
+      let goods=0n,cost=0n;
+      for(const {i,qty,buy,sell,info} of lines){
+        buy.parentElement.hidden=g.saleOnly;
+        const q=read(qty),b=g.saleOnly?0:read(buy),s=read(sell);
+        details.push([q,b,s]);
+        if(!q||q>=1e8||!s||(!g.saleOnly&&!b)||q*s>999999999999||q*b>999999999999){
+          info.textContent="수량·단가 확인";
+          issue=info.textContent;
+          continue;
+        }
+        if(rows[i+1].movement&&q!==rows[i+1].qty)issue="자사 출고 수량과 불일치";
+        goods+=BigInt(s*q);
+        cost+=BigInt(b*q);
+        if(!g.saleOnly)indices.push(i);
+        indices.push(i+1);
+        info.textContent=(g.saleOnly?"":"매입 "+won(b*q)+" · ")+"매출 "+won(s*q);
+      }
+      if(approve&&!approve.checked)issue=["합포 확인 대기",issue].filter(Boolean).join(" · ");
+      const freight=BigInt(charge??0);
+      const summary=(own?"소일브릿지 택배비":"매입·매출 동일 택배비")+" "+won(charge)+
+        (issue?"":" · "+(g.saleOnly?"":"매입 합계 "+won(cost+(own?0n:freight))+" · ")+"매출 합계 "+won(goods+freight));
+      result.textContent=issue?issue+" · "+summary:summary;
+      result.className=issue?"check":"ready";
+      if(issue){waiting++;continue;}
+      if(!include.checked||!canWrite)continue;
+      for(const index of indices)chosen.add(index);
+      purchase+=cost+(own?0n:freight);
+      sale+=goods+freight;
+      edits.push([g.lines[0],charge,!!approve?.checked,details,own]);
+    }
+    const total=draftCount(chosen,edits);
+    $("batchSummary").textContent="주문 "+count+"건 · 확인 필요 "+waiting+"건 · 선택 "+edits.length+"건"+
+      (total>100?" · 배송비 포함 100건 이내로 줄이세요.":"");
+    update();
+    $("batchAmounts").textContent="초안 "+total+"건 · 매입 "+won(purchase)+" · 매출 "+won(sale);
+    if(total>100)$("batchSave").disabled=true;
+  }
+  const orderName=g=>rows[g.lines[0]+1].name||"";
+  for(const g of [...groups].sort((a,b)=>orderName(a).localeCompare(orderName(b),"ko"))){
+    const key=g.lines[0],p=rows[key],s=rows[key+1];
+    const box=cell(list,"article","");
+    box.className="dispatchOrder";
+    const card={g,box,lines:[]};
+    cards.push(card);
+    const head=cell(box,"div","");
+    head.className="dispatchHead";
+    const include=card.include=cell(head,"input","");
+    include.type="checkbox";include.checked=canWrite&&!g.issues.length;
+    include.hidden=!canWrite||!!g.issues.length;
+    include.setAttribute("aria-label",s.order+" 검토 대상");
+    cell(head,"b","매출 "+(s.name||"미확인")+" · "+s.order);
+    cell(head,"small",(g.own?"소일브릿지 단독 · ":"")+(g.saleOnly?"매출 전용":"매입 "+(p.name||"미확인"))+" · "+(s.shipped||"미출고"));
+    if(g.issues.length){
+      const reasons=new Set(g.lines.flatMap(i=>[...rows[i].reasons,...rows[i+1].reasons]));
+      cell(box,"div",[...g.issues,...reasons].join(" · ")).className="check";
+      continue;
+    }
+    const freight=cell(box,"div","");
+    freight.className="dispatchInputs";
+    const choice=card.choice=cell(cell(freight,"label","배송 기준"),"select","");
+    choice.add(new Option("상품 기준 미확인",""));
+    choice.add(new Option("매입처 청구","vendor"));
+    choice.add(new Option("소일브릿지 단독","own"));
+    choice.value=g.own==null?"":g.own?"own":"vendor";
+    if(g.own!=null||!canWrite)choice.parentElement.hidden=true;
+    const fee=card.fee=field(freight,"택배비",g.fee);
+    if(g.own==null)fee.placeholder="운임 확인";
+    cell(freight,"small",g.fee==null?"제품 운임 미확인":"제품별 기준 "+won(g.fee));
+    for(const i of g.lines){
+      const b=rows[i],r=rows[i+1];
+      const item=cell(box,"div","");
+      cell(item,"b",r.code+" · "+r.product+" · "+r.uid);
+      const fields=cell(item,"div","");
+      fields.className="dispatchInputs";
+      const qty=field(fields,"수량",r.qty),buy=field(fields,"매입단가",b.unit),sell=field(fields,"매출단가",r.unit);
+      const info=cell(fields,"strong","");
+      cell(item,"small","원본 "+r.qty+"개"+(g.saleOnly?"":" · 매입 "+won(b.unit))+" · 매출 "+won(r.unit));
+      card.lines.push({i,qty,buy,sell,info});
+    }
+    if(g.combined){
+      const label=cell(box,"label","합포 · 주문 전체 택배비 확인");
+      const approve=card.approve=cell(label,"input","");
+      approve.type="checkbox";
+      approve.hidden=!canWrite;
+    }
+    card.result=cell(box,"div","");
+    box.oninput=e=>{
+      if(card.approve&&e.target!==card.approve)card.approve.checked=false;
+      recalc();
+    };
+  }
+  function filter(){
+    for(const {box,g} of cards){
+      const matches=g.lines.some(i=>[rows[i],rows[i+1]].some(r=>
+        (!date.value||date.value===r.shipped)&&(!party.value||party.value===r.kind+":"+r.party)));
+      box.hidden=!matches;
+    }
+    recalc();
+  }
+  date.onchange=party.onchange=filter;
+  filter();
+  return edits;
+}
+
+export function bookingReview(db,files,refresh,showDrafts,daily=false){
   const dialog=$("batchDialog"),out=$("batchRows"),status=$("batchStatus"),save=$("batchSave");
   const source=$("batchSource"),day=$("batchDate"),filter=$("batchFilter"),kind=$("batchKind"),query=$("batchQuery");
   const canWrite=db.permissions.includes("erp_finance_write");
   let rows=[],visible=[],version="",busy=false,saved="";
   const chosen=new Set();
+  const intro=dialog.querySelector("section>p");
+  const original=intro.textContent;
+  const toolbar=filter.parentElement;
+  const dispatch=cell(out.parentElement,"div","");
+  dispatch.id="dispatchReview";
+  out.before(dispatch);
+  toolbar.hidden=out.hidden=daily;
+  let edits=[];
+  if(daily)intro.textContent="로그인한 담당자 기준 · 원본 출고일로 조회합니다. 단가는 세액 포함, 상품 공급단가는 직전 거래 비율로 계산합니다. 택배비는 주문별 한 번, 세액 0원으로 별도 초안을 만듭니다. 단독상품의 택배비는 매출에만 반영합니다. 확인 필요 건은 저장에서 제외합니다.";
   function message(value,error=false){
     status.setAttribute("role",error?"alert":"status");
     status.textContent=value;
@@ -79,7 +244,7 @@ export function bookingReview(db,files,refresh,showDrafts){
     }
   }
   function reset(){
-    rows=[];saved=version="";
+    rows=[];saved=version="";edits=[];dispatch.replaceChildren();
     filter.value=kind.value=query.value="";
     message("");paint();
   }
@@ -93,6 +258,7 @@ export function bookingReview(db,files,refresh,showDrafts){
       const headers={"Content-Type":"application/octet-stream","X-Workhub-ERP":"1","X-Workhub-Actor":String(db.actor),
         "X-Workhub-Books":apply?"apply":"preview","X-Workhub-Source":source.value,
         "X-Workhub-Movement-Day":day.checked?"1":"0","X-Workhub-Split":String(files[0].size)};
+      if(daily)headers["X-Workhub-Dispatch"]=JSON.stringify(apply?edits:[]);
       if(apply){
         headers["X-Workhub-Review"]=version;
         headers["X-Workhub-Rows"]=JSON.stringify([...chosen]);
@@ -103,8 +269,13 @@ export function bookingReview(db,files,refresh,showDrafts){
       if(!apply){
         version=result.version;
         rows=result.rows;
-        paint();
-        message(canWrite?"최근 단가는 같은 거래처·품목·방향의 확정 금액을 수량으로 나눈 값입니다. 필터 변경 시 선택이 해제됩니다.":"조회 전용입니다.");
+        if(daily){
+          edits=dailyReview(db,rows,result.dispatch,dispatch,chosen,canWrite,totals);
+          message(canWrite?"저장 전 수정할 수 있습니다. 다시 대조하거나 출고 기준을 변경하면 수정값이 초기화됩니다.":"조회 전용입니다.");
+        }else{
+          paint();
+          message(canWrite?"최근 단가는 같은 거래처·품목·방향의 확정 금액을 수량으로 나눈 값입니다. 필터 변경 시 선택이 해제됩니다.":"조회 전용입니다.");
+        }
       }else{
         const count=result.count;
         reset();
@@ -118,7 +289,8 @@ export function bookingReview(db,files,refresh,showDrafts){
     }finally{
       busy=false;
       dialog.querySelectorAll("button,input,select").forEach(el=>el.disabled=false);
-      totals();
+      if(!daily||!dispatch.childElementCount)totals();
+      else save.disabled=!edits.length||draftCount(chosen,edits)>100;
     }
   }
   $("batchSelect").onclick=()=>{
@@ -147,7 +319,11 @@ export function bookingReview(db,files,refresh,showDrafts){
   };
   $("batchClose").onclick=()=>dialog.close();
   dialog.oncancel=e=>{if(busy)e.preventDefault();};
-  dialog.onclose=()=>{files=[];reset();};
+  dialog.onclose=()=>{
+    files=[];reset();dispatch.remove();
+    toolbar.hidden=out.hidden=false;
+    intro.textContent=original;
+  };
   dialog.showModal();
   review();
 }

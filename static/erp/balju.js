@@ -77,16 +77,23 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
   const out=el("baljuResult"), note=el("baljuStatus"), party=el("baljuParty");
   let reports=[],generation=0;
   const batchButton=el("batchOpen");
+  const dispatch=document.createElement("button");
+  dispatch.id="dispatchOpen";
+  dispatch.textContent="출고일·업체별 자동 입력";
+  dispatch.hidden=true;
+  batchButton.before(dispatch);
   const closing=el("closingFromFile");
   closing.onclick=()=>openClosing(getDb(),api,files.files[0]);
-  batchButton.onclick=()=>bookingReview(getDb(),Array.from(files.files),async()=>{
+  dispatch.onclick=()=>openBatch(true);
+  batchButton.onclick=()=>openBatch(false);
+  const openBatch=daily=>bookingReview(getDb(),Array.from(files.files),async()=>{
     if(!await refresh())return false;
     render();
     return true;
-  },batch=>{dialog.close();showDrafts(batch);});
+  },batch=>{dialog.close();showDrafts(batch);},daily);
   function clear(){
     generation++;
-    batchButton.hidden=true;
+    dispatch.hidden=batchButton.hidden=true;
     closing.hidden=true;
     reports=[];out.replaceChildren();note.textContent="";
     picker.replaceChildren();party.replaceChildren();
@@ -311,7 +318,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
       if(token!==generation)return;
       reports=batch;
       closing.hidden=!(selected.length===1&&reports.every(r=>r.type==="settlement")&&db.permissions.includes("erp_view"));
-      batchButton.hidden=!(selected.length===2&&reports.length===2&&
+      dispatch.hidden=batchButton.hidden=!(selected.length===2&&reports.length===2&&
         reports.some(r=>r.type==="prices")&&reports.some(r=>r.type==="orders")&&db.permissions.includes("erp_view"));
       reports.forEach((r,i)=>add(picker,"option",(i+1)+". "+title[r.type]+" · "+(r.party||"")+
         " "+r.items.length+"행 · "+r.file).value=i);

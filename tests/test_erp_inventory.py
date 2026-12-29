@@ -4422,6 +4422,86 @@ class Inventory(unittest.TestCase):
             self.assertEqual(sum(pool.map(attempt,[True,False])),1)
         self.quantity(98,0,0,98)
 
+    def test_dispatch_product_fee_and_edits(self):
+        import workhub_booking as book
+        files = self.booking_files(shipment=False)
+        code = files["prices"][0]["sku"]
+        stock = self.state()["stock"]
+        headers = {"X-Workhub-Source":"direct", "X-Workhub-Dispatch":"[]"}
+        def run(edits=None):
+            with erp.connect() as db:
+                return book.process(db,1,files,"preview" if edits is None else "apply",
+                                    headers if edits is None else {**headers,"X-Workhub-Dispatch":edits})
+        with patch.object(book,"product_freight",return_value={code:(False,3200)}):
+            preview = run()
+            self.assertEqual(preview["dispatch"][0]["fee"], 3200)
+            headers.update({"X-Workhub-Review":preview["version"],"X-Workhub-Rows":"[0,1]"})
+            for bad in ("[[0,-1,false,[[2,7700,11000]],false]]","[[0,0,false,[[0,7700,11000]],false]]",
+                        "[[0,3200,false,[[2,7700,11000]],true]]"):
+                with self.assertRaises(erp.Invalid):
+                    run(bad)
+            edit = "[[0,3500,false,[[3,8800,12100]],false]]"
+            result = run(edit)
+            self.assertEqual(result["count"],4)
+            rows = [e for e in self.ledger_state()["entries"] if e["booking_batch"]==result["batch"]]
+            self.assertTrue(all(r["state"]=="draft" for r in rows))
+            self.assertEqual(sorted(r["gross"] for r in rows),[3500,3500,26400,36300])
+            self.assertEqual({r["kind"] for r in rows if r["cost_type"]=="shipping"},{"purchase","sale"})
+            self.assertEqual(self.state()["stock"],stock)
+            with self.assertRaises(erp.Invalid):
+                run(edit)
+            for source in files.values():
+                source[0]["uid"] += "-second"
+            self.assertIn("처리 이력",str(run()["dispatch"]))
+
+    def test_dispatch_warehouse_and_identity(self):
+        import workhub_booking as book
+        files = self.booking_files()
+        code = files["prices"][0]["sku"]
+        before = self.state()["stock"]
+        headers = {"X-Workhub-Source":"warehouse", "X-Workhub-Dispatch":"[]",
+                   "X-Workhub-Rows":"[0,1]"}
+        def run(mode, rate, actor=1):
+            with patch.object(book,"product_freight",return_value={code:(False,rate)}), erp.connect() as db:
+                return book.process(db,actor,files,mode,headers)
+        headers["X-Workhub-Review"] = run("preview",3200)["version"]
+        headers["X-Workhub-Dispatch"] = "[[0,3200,false,[[3,7700,11000]],false]]"
+        with self.assertRaisesRegex(erp.Invalid,"자사 출고"):
+            run("apply",3200)
+        headers["X-Workhub-Dispatch"] = "[[0,3200,false,[[2,7700,11000]],false]]"
+        with self.assertRaisesRegex(erp.Invalid,"다시 대조"):
+            run("apply",3100)
+        with self.assertRaisesRegex(erp.Invalid,"다시 대조"):
+            run("apply",3200,2)
+        result = run("apply",3200)
+        rows = [e for e in self.ledger_state()["entries"] if e["booking_batch"]==result["batch"]]
+        self.assertEqual(len(rows),4)
+        self.assertEqual(sum(bool(e["movement_id"]) for e in rows),1)
+        self.assertEqual(self.state()["stock"],before)
+
+    def test_dispatch_combined_and_exclusive(self):
+        import workhub_booking as book
+        files = self.booking_files(shipment=False)
+        files["orders"][0]["purchaseName"] = ""
+        for source in files.values():
+            source.append(dict(source[0], uid=source[0]["uid"]+"-2"))
+        headers = {"X-Workhub-Source":"direct","X-Workhub-Dispatch":"[]","X-Workhub-Rows":"[1,3]"}
+        with patch.object(book,"product_freight",return_value={files["prices"][0]["sku"]:(True,3000)}):
+            with erp.connect() as db:
+                preview = book.process(db,1,files,"preview",headers)
+            self.assertTrue(preview["dispatch"][0]["combined"])
+            headers["X-Workhub-Review"] = preview["version"]
+            headers["X-Workhub-Dispatch"] = "[[0,4000,false,[[2,0,11000],[2,0,11000]],true]]"
+            with self.assertRaises(erp.Invalid), erp.connect() as db:
+                book.process(db,1,files,"apply",headers)
+            headers["X-Workhub-Dispatch"] = headers["X-Workhub-Dispatch"].replace("false","true")
+            with erp.connect() as db:
+                result = book.process(db,1,files,"apply",headers)
+            rows = [e for e in self.ledger_state()["entries"] if e["booking_batch"]==result["batch"]]
+            self.assertEqual(len(rows),3)
+            self.assertTrue(all(r["kind"]=="sale" for r in rows))
+            self.assertEqual([r["gross"] for r in rows if r["cost_type"]=="shipping"],[4000])
+
     def test_booking_paired_drafts(self):
         files = self.booking_files()
         self.write("party", code="P-"+self.code, name="발주-"+self.code, tradeSide="purchase")
