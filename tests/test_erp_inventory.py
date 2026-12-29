@@ -5042,6 +5042,22 @@ class Inventory(unittest.TestCase):
         self.write("post", entry=linked)
         self.quantity(88, 10, 8, 70)
 
+    def test_same_sale_entered_before_ten_won_rounding(self):
+        order, _ = self.reserve()
+        ship = str(uuid4())
+        self.write("ship", stock=self.stock, order=order, qty=3, request=ship)
+        with erp.connect() as db:
+            move = db.execute("SELECT * FROM erp.fulfilment WHERE action_id=%s", (ship,)).fetchone()
+        base = dict(sku=str(move["sku_id"]), date=str(move["moved_on"]), price=1001, qty=3)
+        manual = self.entry("sale",False,**base,tax=300)
+        with self.assertRaisesRegex(erp.Invalid, "수기 매출"):
+            self.entry("sale",False,**base,movement=ship,tax=297)
+        self.write("discard",entry=manual,reason="검증")
+        self.entry("sale",False,**base,movement=ship,tax=297)
+        with self.assertRaisesRegex(erp.Invalid, "물류 연결"):
+            self.entry("sale",False,**base,tax=300)
+        self.quantity(97,10,17,70)
+
     def test_simultaneous_shipment_and_manual_sale(self):
         order, _ = self.reserve()
         ship = str(uuid4())

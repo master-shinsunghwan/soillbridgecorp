@@ -45,10 +45,10 @@ export function* matchingTradeSources(entries,scope,qty,price,tax,shipment=false
        e.party_id!==scope.party_id||e.sku_id!==scope.sku_id||e.trade_date!==scope.trade_date)continue;
     const linked=Boolean(e.movement_id||e.balju_line||e.balju_link);
     if(linked===shipment||e.quantity!==Number(qty)||e.price!==Number(price))continue;
-    // A connected source keeps its actual tax. Compare its rounded equivalent
-    // as well, so a manual ten-won adjustment cannot bypass the duplicate check.
+    // Either side may predate the rounding rule. Keep separate deliveries distinct.
     const sourceTax=shipment?Number(tax):e.tax,manualTax=shipment?e.tax:Number(tax);
-    if(sourceTax===manualTax||roundItemGross(qty,price,sourceTax)?.tax===manualTax)yield e;
+    if(sourceTax===manualTax||roundItemGross(qty,price,sourceTax)?.tax===manualTax||
+       roundItemGross(qty,price,manualTax)?.tax===sourceTax)yield e;
   }
 }
 
@@ -16868,7 +16868,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const retainedCash=form.querySelector("[data-cash-retained]");
     let cashBasis;
     const tradeAccount=form.querySelector("[data-trade-account]");
-    const roundTrade=op==="add"&&!needsBook&&!source&&!shipment&&!fromMoves;
+    // File-backed drafts compare exact source amounts first on the server.
+    // ERP shipments lock the quantity, while their price and tax are entered here.
+    const roundTrade=op==="add"&&!needsBook&&!source;
     let lastRound;
     function alignTradeTax(editing){
       const f=form.elements;

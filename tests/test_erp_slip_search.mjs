@@ -2650,6 +2650,10 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   assert.equal(find([manual]),manual);
   assert.equal(find([manual],false),undefined);
   assert.equal(find([manual],true,""),undefined);
+  const prior={...manual,price:1001,quantity:3,tax:300};
+  assert.equal(matchingTradeSource([prior],scope,"3","1001","297",true),prior);
+  const billed={...prior,tax:297,movement_id:"shipment"};
+  assert.equal(matchingTradeSource([billed],scope,"3","1001","300",false),billed);
   for(const key of ["movement_id","balju_line","balju_link"]){
     const linked={...manual,state:"posted",[key]:"linked"};
     assert.equal(find([linked],false),linked);

@@ -1597,7 +1597,7 @@ def check_shipment_source(db, entry):
     match = db.execute("""SELECT reference FROM erp.ledger_entry
             WHERE kind='sale' AND party_id=%(party_id)s AND sku_id=%(sku_id)s
               AND trade_date=%(trade_date)s AND quantity=%(quantity)s AND price=%(price)s
-              AND (tax=%(tax)s OR gross=((%(gross)s::bigint+5)/10)*10)
+              AND (tax=%(tax)s OR gross=((%(gross)s::bigint+5)/10)*10 OR ((gross+5)/10)*10=%(gross)s)
               AND movement_id IS NULL AND balju_line IS NULL AND balju_link IS NULL
               AND state<>'discarded' AND reversal_id IS NULL
             ORDER BY serial DESC LIMIT 1""", entry).fetchone()
@@ -1608,10 +1608,10 @@ def check_shipment_source(db, entry):
 def check_manual_source(db, kind, party, sku, trade_date, qty, price, tax):
     if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND party_id=%s AND sku_id=%s
             AND trade_date=%s AND quantity=%s AND price=%s
-            AND (tax=%s OR ((gross+5)/10)*10=%s)
+            AND (tax=%s OR ((gross+5)/10)*10=%s OR gross=%s)
             AND (balju_line IS NOT NULL OR balju_link IS NOT NULL OR movement_id IS NOT NULL)
             AND state<>'discarded' AND reversal_id IS NULL LIMIT 1""",
-            (kind, party, sku, trade_date, qty, price, tax, qty * price + tax)).fetchone():
+            (kind, party, sku, trade_date, qty, price, tax, qty * price + tax, (qty * price + tax + 5) // 10 * 10)).fetchone():
         raise Invalid("발주모아·물류 연결 거래와 일치합니다. 기존 전표를 먼저 확인하세요.")
 
 
