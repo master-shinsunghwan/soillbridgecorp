@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickCashChange,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances} from "../static/erp/desktop.js";
 import {dueDraftKey,dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
@@ -4708,6 +4708,32 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   for(const stop of [{ctrlKey:true},{isComposing:true},{keyCode:229},{defaultPrevented:true}])
     assert.equal(manualListShortcut({key:"F9",...stop},false),undefined);
   console.log("PASS one-item F9 review preserves regular payment and close shortcuts");
+  for(const [key,action] of [["F6","date"],["F7","party"]]){
+    assert.equal(quickItemShortcut({key},true),action);
+    assert.equal(quickItemShortcut({key,repeat:true},true),action);
+    assert.equal(quickItemShortcut({key},false),undefined);
+    for(const guard of ["isComposing","defaultPrevented","altKey","ctrlKey","metaKey","shiftKey"])
+      assert.equal(quickItemShortcut({key,[guard]:true},true),undefined);
+    assert.equal(quickItemShortcut({key,keyCode:229},true),undefined);
+    assert.equal(quickItemShortcut({key,getModifierState:k=>k==="AltGraph"},true),undefined);
+  }
+  for(const key of ["F5","F8","F9","F12","Enter","Escape"])assert.equal(quickItemShortcut({key},true),undefined);
+  console.log("PASS F9 product editor owns plain F6 and F7 only while active");
+  const add={code:"NumpadAdd",key:"+",target:{name:"qty"}};
+  for(const name of ["sku","price","qty","tax"])
+    assert.equal(quickItemShortcut({...add,target:{name}},true),"preview");
+  for(const name of ["memo","reference","slipNote","date","party"])
+    assert.equal(quickItemShortcut({...add,target:{name}},true),undefined);
+  for(const change of [{code:"Equal"},{shiftKey:true},{altKey:true},{ctrlKey:true},{isComposing:true}])
+    assert.equal(quickItemShortcut({...add,...change},true),undefined);
+  assert.equal(quickItemShortcut(add,false),undefined);
+  assert.match(quickCashChange(3260n,""),/계산/);
+  for(const value of ["1.60","-20","10,20","1e5","<img>","1000000000000"])assert.match(quickCashChange(3260n,value),/정수/);
+  assert.match(quickCashChange(3260n,"3,257"),/부족액 .*3원/);
+  assert.match(quickCashChange(3260n,"3260"),/거스름돈 .*zero.*0원/);
+  assert.match(quickCashChange(3260n,"5000"),/거스름돈 .*1,740원/);
+  assert.match(quickCashChange(9850n,"10,000"),/거스름돈 .*150원/);
+  console.log("PASS quick cash preview keeps keypad addition out of free text and compares exact tender to rounded total");
   assert.equal(manualListShortcut({key:"F5"}),undefined);
   assert.equal(manualListShortcut({key:"c",altKey:true}),undefined);
   console.log("PASS multi-line F11 payment focus and Alt+X close honor IME and shortcut boundaries");

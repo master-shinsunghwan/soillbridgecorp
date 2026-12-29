@@ -2112,6 +2112,18 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
  #tradePreview.quickHistory .printSum{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 12px}
 }
 #tradePreview.quickHistory [data-history-detail]{min-height:32px;margin-top:4px;color:var(--green);background:var(--surface);border-color:var(--outline)}
+#manualPreview [data-edit]>span{min-width:0;word-break:keep-all}
+#manualPreview [data-edit]>strong{flex:none;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+@media screen and (max-width:480px){
+ #manualPreview .pickerList [data-edit]{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+ #manualPreview p,#manualPreview .buttons{word-break:keep-all}
+}
+#manualPreview [data-cash-change]{display:grid;gap:6px;padding:10px 12px}
+#manualPreview [data-cash-change] label{display:grid;grid-template-columns:90px minmax(0,1fr);align-items:center;margin:0}
+#manualPreview [data-tender],#manualPreview [data-change-result]{width:100%;min-width:0;text-align:right;font-variant-numeric:tabular-nums}
+#manualPreview [data-change-result] [data-amount]{font-weight:700}
+#manualPreview [data-cash-change] small{color:var(--muted)}
+@media print{#manualPreview [data-cash-change]{display:none!important}}
 #quickItemDetail{width:min(520px,96vw);max-height:92dvh;overflow:auto;overflow-wrap:anywhere}
 #quickItemDetail .itemBody{padding:0 14px}
 #quickItemDetail h3{margin:0;padding:7px 0;border-top:1px solid var(--line);color:var(--green);font-size:14px}

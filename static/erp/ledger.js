@@ -2305,6 +2305,15 @@ export function manualKindKey(e,quickChoices=[],book){
   if(e.key?.length===1)return "choose";
 }
 
+// Only the F9 product editor owns these shortcuts. Outside this dialog
+// F6 belongs to the daybook and F8 still opens product history.
+export function quickItemShortcut(e,active){
+  if(!active||!plainEntryKey(e,true))return;
+  if(e.key==="F6")return "date";
+  if(e.key==="F7")return "party";
+  if(e.code==="NumpadAdd"&&["sku","qty","price","tax"].includes(e.target?.name))return "preview";
+}
+
 export function quickEntryKey(e,onDay){
   if(!plainEntryKey(e))return;
   if(e.key==="Insert")return "day";
@@ -12905,6 +12914,15 @@ export function previewReferenceCheck(lines,total,vat){
   return {text:summary.filter(Boolean).join(" · "),notes,target:result.target};
 }
 
+// Local calculation only. A short payment cannot create a credit or a receipt.
+export function quickCashChange(total,input){
+  const value=input.trim();
+  if(!value)return "현금을 입력하면 거스름돈을 계산합니다.";
+  if(!wholeWonInput(value))return "현금은 12자리 이내의 원 단위 정수로 입력하세요.";
+  const diff=BigInt(value.replaceAll(",",""))-total;
+  return diff<0n?"부족액 "+amountHTML(-diff,true):"거스름돈 "+amountHTML(diff,true);
+}
+
 function previewManualLines(items,heading,caption,conflict,form,categories,catalog,kind,stocks,recipes,single,edit){
   const {date,slipCategory,slipNote,slipPriority,noProof,paymentMethod,planBook}=form.elements;
   const payment=single&&paymentMethod&&!paymentMethod.disabled?
@@ -12950,6 +12968,8 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   }).join("");
   const complete=completed.length,quantities=manualQuantityReview(completed,catalog,kind);
   const dateIssue=entryDateWarning(date.validity,date.max)||date.validationMessage;
+  const cash=payment&&payment===planBook&&paymentMethod.value==="cash"&&planBook.value&&
+    !dateIssue&&!conflict&&complete===items.length&&form.querySelector("[data-quick-item-keys]");
   modal.innerHTML=`<h2>${heading}</h2><p>${esc(caption)}</p>
     <p>내부 검토용 · 미저장 · 발행 및 전송 없음</p>
     ${payment?`<button type="button" data-review-payment>${payment===planBook?"결제장부 확인":"결제방법 확인"}</button>`:""}
@@ -12965,10 +12985,20 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
     <div class="pickerList">${rows}</div>
     <p>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · 공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong></p>
+    ${cash?`<div data-cash-change><label>${kind==="sale"?"받은 현금":"건넨 현금"}
+      <input data-tender type="text" inputmode="numeric" autocomplete="off" placeholder="원" aria-describedby="quickChangeResult"></label>
+      <output id="quickChangeResult" data-change-result aria-live="polite"></output>
+      <small>계산용 · 장부에 저장되지 않습니다.</small></div>`:""}
     ${quantities?`<p data-preview-quantity>입력 완료 기준 · ${esc(quantities)}</p>`:""}
     ${conflict||complete!==items.length?"":manualSplitSummary(completed,catalog,stocks)}
     ${conflict?"<p>"+esc(conflict.message)+"</p>":""}
     <div class="buttons"><span>↑ ↓ 품목 이동 · Enter로 선택한 품목 수정</span><button type="button" data-close>닫기</button></div>`;
+  if(cash){
+    const input=modal.querySelector("[data-tender]"),result=modal.querySelector("[data-change-result]");
+    const update=()=>{result.innerHTML=quickCashChange(supply+tax,input.value);};
+    input.oninput=update;
+    update();
+  }
   const buttons=Array.from(modal.querySelectorAll("[data-edit]"));
   modal.onkeydown=e=>{
     if(!plainEntryKey(e,true)||!["ArrowDown","ArrowUp","Home","End"].includes(e.key))return;
@@ -13508,6 +13538,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
   };
   const sort=$("sortManualItems");
   const single=$("manualVoucher");
+  const quickPartyKey=form.querySelector("[data-quick-item-keys]");
   const preview=$("previewManualItems");
   const close=$("moneyClose");
   const closeShortcut=close.getAttribute("aria-keyshortcuts")?.includes("Alt+C")?
@@ -13712,6 +13743,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
     bulk.hidden=add.hidden;
     bulk.disabled=!f.party.value||lines.length>=10&&!!f.sku.value;
     f.kind.disabled=f.party.disabled=f.costType.disabled=multi;
+    if(quickPartyKey){
+      const hint=multi?"여러 품목 입력 중 거래처 고정":"F7 거래처 찾기";
+      if(quickPartyKey.textContent!==hint)quickPartyKey.textContent=hint;
+    }
     f.party.closest(".entryBook").querySelectorAll("button").forEach(button=>button.disabled=multi);
     if(f.sku.required!==multi){
       f.sku.required=multi;
@@ -17628,6 +17663,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(protectInput&&!quickDay)html+='<small class="slipKeys">금액·적요에서 Enter로 다음 칸 이동　·　전표번호에서 Enter로 입력 내용 확인</small>';
       if(direct)html+='<small class="slipKeys" data-slip-buttons>저장 버튼에서 <span>← 연속 저장 · </span>→ 닫기로 이동</small>';
       if(!direct&&protectInput)html+='<small class="slipKeys">Ctrl+Enter 초안 저장　·　Shift+Enter 저장 버튼으로 이동</small>';
+      if(quickDay&&direct&&op==="add"&&!needsBook)
+        html+='<small class="slipKeys">F6 거래일 입력　·　<span data-quick-item-keys>F7 거래처 찾기</span>　·　숫자 키패드 + 명세 미리보기</small>';
       if(quickDay)html+='<small class="slipKeys">숫자 칸 전체 선택 시 ← → 칸 이동　·　↑ ↓ 값 유지</small>';
       if(protectInput)html+='<small class="slipKeys">Esc 입력 유지　·　Shift+Esc 저장하지 않고 닫기</small>';
     }else{
@@ -18488,6 +18525,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     $("moneySubmit").textContent=action;
     bindDraftControls(draft,protectInput,bookFirst||op==="settle"||(Boolean(source)&&op==="add"),manual&&op==="add");
+    if(form.querySelector("[data-quick-item-keys]")){
+      const dateButton=form.querySelector("[data-date-digits]");
+      const partyButton=form.elements.party.closest(".entryBook").querySelector("button");
+      optionalShortcut(dateButton,"F6","거래일 입력")(true);
+      optionalShortcut(partyButton,"F7","거래처 찾기")(true);
+    }
     if(op==="settle"||op==="credit"&&!direct)bindLinkedDescription(initial);
     const reviewSide=direct&&op==="add"&&choices.length>1;
     const reviewReference=draft?bindDraftReference(form,db.actor,continuedAuto,entries.values(),reviewSide):null;
@@ -19972,6 +20015,23 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
   }
   // Clicking a non-input area can leave focus on the dialog itself.
   dialog.onkeydown=async e=>{
+    if(dialog.open&&payload?.quickEntry&&(e.key==="F6"||e.key==="F7"||e.code==="NumpadAdd")){
+      const action=quickItemShortcut(e,form.querySelector("[data-quick-item-keys]"));
+      if(action){
+        e.preventDefault();
+        if(e.repeat||writing||form.inert||document.querySelector("dialog[open]:not(#moneyDialog)"))return;
+        if(action==="preview"){
+          const preview=$("previewManualItems");
+          if(preview&&!preview.hidden&&!preview.disabled)preview.click();
+          return;
+        }
+        const field=form.elements[action];
+        if(field.disabled||field.readOnly)return;
+        const button=action==="date"?form.querySelector("[data-date-digits]"):field.closest(".entryBook")?.querySelector("button");
+        if(button&&!button.disabled)withPendingCategory(()=>button.click());
+        return;
+      }
+    }
     const listAction=batch&&dialog.open&&manualListShortcut(e,!$("manualItemList").hidden);
     if(listAction){
       if(listAction==="confirmClose"&&!manualClose)return;
