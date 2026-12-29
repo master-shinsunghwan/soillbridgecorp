@@ -2704,7 +2704,19 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   console.log("PASS sale collision hints compare exact terms across sources and distinguish zero tax from incomplete input");
 }
 
-import {matchingSlipMemos,saveSlipMemo,savedSlipMemo,slipMemoChanges,ledgerEntryShortcut,ledgerPeriodError} from "../static/erp/ledger.js";
+import {matchingSlipMemos,saveSlipMemo,savedSlipMemo,slipMemoChanges,ledgerEntryShortcut,ledgerPeriodError,memoDateReview} from "../static/erp/ledger.js";
+{
+  const day="2026-01-01",before="2025-12-31",after="2026-01-02";
+  const finance={books:[{id:"1",opening_date:day}],closedPeriods:[{party:"1",side:"purchase",start:before,end:day}]};
+  assert.match(memoDateReview(finance,"book:1",before).warning,/기초 기준일 2026-01-01/);
+  assert.deepEqual(memoDateReview(finance,"book:1",day),{min:day,warning:""});
+  assert.match(memoDateReview(finance,"party:1",day).warning,/매입 정산 마감/);
+  assert.match(memoDateReview(finance,"party:1",after,before).warning,/기존 거래일/);
+  assert.equal(memoDateReview(finance,"party:2",before).warning,"");
+  assert.equal(memoDateReview(finance,"party:1",after).warning,"");
+  assert.equal(memoDateReview(finance,"",before).min,"");
+  console.log("PASS memo dates distinguish book opening from party closure on both new and previous dates");
+}
 {
   const date=(value,badInput=false)=>({value,validity:{badInput}});
   const a=date("2026-12-23"),b=date("2026-12-24"),empty=date("");

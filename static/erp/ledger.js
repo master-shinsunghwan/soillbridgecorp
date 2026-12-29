@@ -6077,6 +6077,27 @@ function memoAccount(row){
   return row.party?"party:"+row.party:"book:"+row.book;
 }
 
+// The server checks both trade sides and the previous date on a memo edit.
+// Closing periods can reopen, so a snapshot is advisory only.
+export function memoDateReview(finance,account,day,original){
+  const [type,id]=account.split(":");
+  if(type==="book"){
+    const min=finance.books.find(b=>b.id===id)?.opening_date||"";
+    return {min,warning:min&&day&&day<min?"장부 기초 기준일 "+min+"부터 메모를 등록할 수 있습니다.":""};
+  }
+  if(type==="party"&&id){
+    for(const date of new Set([original,day])){
+      if(!date)continue;
+      for(const side of trades){
+        const closed=closedTradePeriod(finance.closedPeriods,id,side,date);
+        if(closed)return {min:"",warning:(date===original&&day!==original?"기존 거래일 ":"거래일 ")+date+
+          " · 조회 당시 "+kinds[side]+" 정산 마감 기간("+closed.start+" ~ "+closed.end+")입니다. 저장할 때 마감 여부를 다시 확인합니다."};
+      }
+    }
+  }
+  return {min:"",warning:""};
+}
+
 export function matchingSlipMemos(rows,accounts,{from,to,account,query,fixedMode="period"}){
   if(from&&to&&from>to)return [];
   const matches=ledgerMatcher(query,"contains");
@@ -6162,6 +6183,7 @@ export function slipMemos(db,api,view,scope="",focused=null,entry=null){
       <div class="memoEdit">
         <label>거래일자<input type="date" name="date" required max="${kstDate()}"></label>
         <label>장부명<select name="account" required><option value="">선택</option>${options}</select></label>
+        <div data-memo-date-warning class="baljuWarning" aria-live="polite" hidden></div>
         <label class="priceCheck"><input type="checkbox" name="fixed">고정메모</label>
         <small>고정하면 날짜가 잠기고 목록 위에 표시됩니다. 조회 범위에서 기간 밖 고정메모도 볼 수 있습니다.</small>
         <label>메모<textarea name="body" rows="6" maxlength="1000" required></textarea></label>
@@ -6272,6 +6294,15 @@ export function slipMemos(db,api,view,scope="",focused=null,entry=null){
       updateAdd();
     }
   }
+  const dateWarning=el("[data-memo-date-warning]");
+  function reviewDate(){
+    if(!write)return;
+    const {min,warning}=memoDateReview(db.finance,f.account.value,f.date.value,current?.date);
+    f.date.min=min;
+    dateWarning.hidden=!warning;
+    dateWarning.textContent=warning;
+    return min&&f.date.value&&f.date.value<min;
+  }
   function edit(row){
     if(busy)return;
     current=latest=row;
@@ -6295,6 +6326,7 @@ export function slipMemos(db,api,view,scope="",focused=null,entry=null){
     f.account.disabled=!write||!!row||!!entry;
     f.date.disabled=!write||f.fixed.checked||!!entry;
     f.fixed.disabled=f.body.readOnly=!write;
+    reviewDate();
     (f.account.value?f.body:f.account).focus();
   }
   function back(message=""){
@@ -6309,7 +6341,10 @@ export function slipMemos(db,api,view,scope="",focused=null,entry=null){
     search.focus();
     if(needsReload)reload(message);
   }
-  form.oninput=()=>{if(!stale)error.textContent="";};
+  form.oninput=e=>{
+    if(!stale)error.textContent="";
+    if(e.target===f.date||e.target===f.account)reviewDate();
+  };
   if(write){
     const draft=()=>({date:f.date.value,fixed:f.fixed.checked,body:f.body.value});
     async function checkSaved(replace){
@@ -6396,6 +6431,11 @@ export function slipMemos(db,api,view,scope="",focused=null,entry=null){
   form.onsubmit=async e=>{
     e.preventDefault();
     if(!write||busy||form.hidden||save.disabled)return;
+    if(reviewDate()){
+      error.textContent=entry?"전표로 돌아가 거래일을 확인하세요.":f.date.disabled?"고정메모를 해제하고 거래일을 확인하세요.":"거래일을 확인하세요.";
+      error.focus();
+      return;
+    }
     if(!f.body.value.trim()){error.textContent="메모를 입력하세요.";f.body.focus();return;}
     const [type,id]=f.account.value.split(":");
     if(!accounts.has(f.account.value)){error.textContent="장부를 선택하세요.";return;}
