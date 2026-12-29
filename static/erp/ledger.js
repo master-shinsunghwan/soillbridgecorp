@@ -12087,10 +12087,16 @@ export function dispatchEvidence(row,entries){
       !Number.isSafeInteger(row.reviewed_freight))return null;
   const product=e=>!e.cost_type&&e.original_booking&&e.balju_line&&e.balju_order;
   const charge=e=>e.cost_type==="shipping"&&e.reference===row.freight_key;
-  if(!product(row)&&!charge(row))return null;
+  if(!product(row)&&row.cost_type!=="shipping")return null;
   const related=entries.filter(e=>e.booking_batch===row.booking_batch&&e.freight_key===row.freight_key&&
     e.kind===row.kind&&e.party_id===row.party_id&&["draft","posted"].includes(e.state));
+  // A detail view can supply its current voucher separately from the other rows.
+  if(["draft","posted"].includes(row.state)&&!related.some(e=>e.id===row.id))related.push(row);
   const goods=related.filter(product),fees=related.filter(charge);
+  if(related.some(e=>e.cost_type==="shipping")&&
+      (fees.length!==1||!dispatchFreightIndex(related).has(fees[0].id))){
+    return {row,order:row.balju_order,conflict:true,links:[],adjustment:null};
+  }
   const own=product(row)?row.exclusive_delivery:goods.some(e=>e.exclusive_delivery);
   const fee=own&&row.kind==="purchase"?null:row.reviewed_freight;
   // Only a return against the fee voucher changes invoiced freight. Payments,
@@ -12117,9 +12123,12 @@ function freightAdjustment({adjustment}){
     "확정 택배비 순액 "+amountHTML(net,true)].filter(Boolean).join(" · ");
 }
 
+const dispatchConflict="택배비 연결 확인 필요 · 주문번호와 택배비 전표를 대조하세요.";
+
 function dispatchReturnHTML(original,entries,showOrder=true){
   const info=dispatchEvidence(original,entries);
   if(!info)return "";
+  if(info.conflict)return '<small class="baljuWarning" data-return-dispatch>'+dispatchConflict+'</small>';
   const {order,fee,links,missing}=info;
   const parts=showOrder&&original.balju_line?[esc(orderReference(original))]:[];
   if(original.cost_type==="shipping"){
@@ -12140,6 +12149,7 @@ function dispatchReturnHTML(original,entries,showOrder=true){
 
 function dispatchHTML(info,navigate=false){
   if(!info)return "";
+  if(info.conflict)return '<div class="finlines linkedTrades" data-dispatch-evidence><strong class="baljuWarning">'+dispatchConflict+'</strong></div>';
   const {row,order,own,fee,missing,links}=info;
   const original=row.original_booking;
   const parts=["출고 검토",esc(row.source_shipped),esc(order),esc(row.balju_line)];

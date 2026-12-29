@@ -600,14 +600,14 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
 }
 import {linkedTradeRows,dispatchEvidence} from "../static/erp/ledger.js";
 {
-  const item={kind:"sale",party_id:"A",freight_key:"K",booking_batch:"B",state:"draft",reviewed_freight:3200,
+  const item={id:"i",sku_id:"p",kind:"sale",party_id:"A",freight_key:"K",booking_batch:"B",state:"draft",reviewed_freight:3200,
     original_booking:{fee:3100},balju_order:"O",balju_line:"1"};
-  const fee={...item,cost_type:"shipping",reference:"K",original_booking:null,balju_order:null,balju_line:null};
-  const other=[{party_id:"P"},{kind:"purchase"},{booking_batch:"C"},{reference:"X"},{state:"discarded"},
+  const fee={...item,id:"f",sku_id:null,gross:3200,cost_type:"shipping",reference:"K",original_booking:null,balju_order:null,balju_line:null};
+  const other=[{party_id:"P"},{kind:"purchase"},{booking_batch:"C"},{state:"discarded"},
     {freight_key:"Z"}].map(o=>({...fee,...o}));
   assert.equal(dispatchEvidence(item,other).missing,true);
   assert.deepEqual(dispatchEvidence(item,[...other,fee]).links,[fee]);
-  const next={...item,balju_line:"2",state:"posted"};
+  const next={...item,id:"j",balju_line:"2",state:"posted"};
   assert.deepEqual(dispatchEvidence(fee,[item,next,...other]).links,[item,next]);
   assert.equal(dispatchEvidence({...item,exclusive_delivery:true,kind:"purchase"},[]).fee,null);
   assert.equal(dispatchEvidence({...item,exclusive_delivery:true},[]).fee,3200);
@@ -7876,6 +7876,21 @@ import {dispatchFreightIndex} from "../static/erp/desktop.js";
   assert.equal(dispatchFreightIndex([item,fee,{...other,balju_order:"SO-3"}]).size,0);
   assert.equal(dispatchFreightIndex([item,fee,{...fee,id:"dup"}]).size,0);
   assert.equal(dispatchFreightIndex([fee]).size,0);
+  for(const group of [[item,fee,{...other,balju_order:"SO-3"}],[item,fee,{...fee,id:"dup"}],
+      [item,{...fee,gross:3200}],[item,{...fee,reference:"X"}],[fee],[item,{...fee,reviewed_freight:3200}]]){
+    for(const row of group){
+      const info=dispatchEvidence(row,[...group,refund]);
+      assert.equal(info.conflict,true);
+      assert.deepEqual(info.links,[]);
+      assert.equal(info.adjustment,null);
+      assert.equal(info.order,row.balju_order);
+    }
+  }
+  const cancelled={...fee,reversal_id:"undo"};
+  const evidence=dispatchEvidence(item,[item,cancelled,refund]);
+  assert.deepEqual(evidence.links,[cancelled]);
+  assert.equal(evidence.adjustment,null);
+  console.log("PASS dispatch evidence rejects ambiguous or missing origins and keeps cancelled freight history");
   console.log("PASS one verified charge per dispatch order, no line alias, manual copy or cross-party lookup");
 }
 import {returnHistoryScope} from "../static/erp/desktop.js";
