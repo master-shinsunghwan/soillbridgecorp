@@ -5403,6 +5403,14 @@ export function taxForRepricedLine(row,basis){
   return String(basis.change.tax-basis.change.delta);
 }
 
+// While typing, use the projected change. After blur, use only the basis saved for this row.
+export function manualLineAdjustment(row,party,kind,exempt){
+  if(!exempt||!row.sku||!party||!trades.includes(kind))return null;
+  const pending=roundItemGross(row.qty,row.price,row.tax,exempt.has(row.sku));
+  if(pending)return pending.error?null:pending;
+  return lineRoundingBasis({...row,party,kind},row.roundingBasis)?.change??null;
+}
+
 function itemRoundingText(result){
   if(result.error)return result.error;
   return "품목별 10원 반올림 · 합계 "+money(result.before)+"원 → "+money(result.gross)+
@@ -11348,7 +11356,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
         ${r.holdHint?`<small data-line-hold>${esc(r.holdHint)}</small>`:""}
         ${r.unchecked?`<b data-order-conflict>${kind==="sale"?"매출":"매입"} 중복 확인 불가</b>`:""}
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
-        ${r.recent?`<small data-line-recent>${esc(r.recent)}</small>`:""}
+        ${r.recent?`<small data-line-recent data-internal-note>${esc(r.recent)}</small>`:""}
         ${r.privateLabel?`<small data-line-private>${esc(r.privateLabel)}</small>`:""}
         ${r.line.itemNote?`<small data-internal-note>내부 비고 · ${esc(r.line.itemNote)}</small>`:""}</span>
       </button>`).join("");
@@ -11641,7 +11649,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${check?.notes[i]?`<br><strong data-internal-note data-preview-supply style="color:var(--alert)">${esc(check.notes[i])}</strong>`:""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
       ${holdHint?`<br><small data-line-hold>${esc(holdHint)}</small>`:""}
-      ${recent?`<br><small data-line-recent>${esc(recent)}</small>`:""}
+      ${recent?`<br><small data-line-recent data-internal-note>${esc(recent)}</small>`:""}
       ${privateLabel?`<br><small data-line-private>${esc(privateLabel)}</small>`:""}
       ${stockWarning?'<br><strong class="lineConflict">'+esc(stockWarning)+'</strong>':""}
       ${warning?"<br>"+esc(warning):""}</span>
@@ -11950,6 +11958,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
     const title=manualActionTitle(row);
     const menu=document.createElement("dialog");
     menu.id="manualRowActions";
+    menu.dataset.internalNote="";
     menu.setAttribute("aria-labelledby","manualRowTitle");
     menu.innerHTML='<h2 id="manualRowTitle"></h2><div class="rowChoices"></div><div class="buttons"><button type="button">닫기</button></div>';
     menu.querySelector("h2").textContent=title;
@@ -12217,8 +12226,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
     for(const item of items){
       item.roundingIssue=tradeRoundingIssue(item.line,tradeExempt());
       // The adjustment follows the item through sorting, never its list position.
-      const basis=lineRoundingBasis({...item.line,party:f.party.value,kind:f.kind.value},item.line.roundingBasis);
-      if(basis&&!item.roundingIssue)item.adjustment=basis.change;
+      if(!item.roundingIssue)item.adjustment=manualLineAdjustment(item.line,f.party.value,f.kind.value,tradeExempt());
       item.recent=recentFor(item.line);
       item.privateLabel=privateFor(item.line);
       item.projection=projections.get(item.line);
@@ -12460,6 +12468,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
     const priceItems=pricedItems();
     const stockWarnings=lines.map(row=>manualStockWarning(row,f.kind.value,stockById));
     const displayRows=dueRows();
+    let adjustedCount=0,taxDelta=0;
     const items=manualOrderRows(displayRows,catalog,taxFreeItems,lineSpecs).map((item,i)=>{
       const {line:row,label:taxLabel,tax:lineTax,taxFree}=item;
       const match=linkedMatch(row);
@@ -12485,7 +12494,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
       }else missing++;
       const gross=ready?amount+lineTax:null;
       const total=ready?money(gross)+"원":"입력 중";
-      const detail=manualActionDetail(item,gross,catalog,stockById,db.componentRecipes);
+      const change=ready&&manualLineAdjustment(lines[i],f.party.value,f.kind.value,tradeExempt());
+      if(change){
+        adjustedCount++;
+        taxDelta+=change.delta;
+      }
+      const adjustment=change?itemRoundingText(change):"";
+      const detail=[manualActionDetail(item,gross,catalog,stockById,db.componentRecipes),adjustment].filter(Boolean).join(" · ");
       const description=`aria-describedby="manualName${i}${item.spec?" manualSpec"+i:""} manualDetail${i}"`;
       const recent=recentFor(row);
       const privateLabel=privateFor(row);
@@ -12496,12 +12511,13 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
           ${manualSpecLabel(item.spec,i)}
           ${match?`<small class="lineConflict" data-line-source>중복 확인 · ${esc(match.label)}</small>`:""}
           ${row.itemNote?`<small data-internal-note>내부 비고 · ${esc(row.itemNote)}</small>`:""}
-          ${recent?`<small data-line-recent>${esc(recent)}</small>`:""}
+          ${recent?`<small data-line-recent data-internal-note>${esc(recent)}</small>`:""}
           ${privateLabel?`<small data-line-private>${esc(privateLabel)}</small>`:""}
           ${quantityReminder(row)?`<small class="lineConflict">${esc(quantityReminder(row))}</small>`:""}
           ${reviewPrice(row)?`<small class="lineConflict">${esc(priceReminder(row))}</small>`:""}
           ${taxLabel?`<small data-line-tax class="${lineTax>0n?"lineConflict":"priceNote"}">${esc(taxLabel)}</small>`:""}
           <span>${ready?money(row.qty)+" × "+amountHTML(row.price,true)+" + 세액 "+amountHTML(row.tax,true):""}</span>
+          ${adjustment?`<small data-line-adjustment data-internal-note>${highlightWon(esc(adjustment))}</small>`:""}
           <small${row.warehouseReset?' class="lineConflict"':""}>${esc(row.warehouse||"장부만")}</small>
           ${stockWarnings[i]?`<small class="lineConflict" data-line-stock-warning>${esc(stockWarnings[i].split("\n")[0])}</small>`:""}
           ${roundingIssue?`<small class="lineConflict" data-line-rounding>${esc(roundingIssue.message)}</small>`:""}
@@ -12571,6 +12587,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,{l
         </div>
         차이 = 입력 세액 − 각 계산 기준액. 입력값은 유지됩니다.
       </details>`:""}
+      ${adjustedCount?`<div class="manualQuantities" data-adjustment-total data-internal-note>품목별 10원 반올림 ${adjustedCount}건 · 세액 조정 합계 ${amountHTML((taxDelta>0?"+":"")+taxDelta,true)}</div>`:""}
       <span data-line-total>공급가 ${amountHTML(supply,true)} · 세액 ${amountHTML(tax,true)}</span>
       <strong>합계 ${amountHTML(supply+tax,true)}</strong>
       ${issue?`<small class="lineConflict">${esc(issue.message)} ${duplicateLinks}</small>`:""}</div>
@@ -18342,7 +18359,11 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const info=document.createElement("small");
           info.dataset.itemRounding="";
           info.className=rounding.error?"baljuWarning":"priceNote";
-          info.textContent=itemRoundingText(rounding);
+          if(rounding.error)info.textContent=rounding.error;
+          else{
+            info.dataset.internalNote="";
+            info.innerHTML=highlightWon(esc(itemRoundingText(rounding)));
+          }
           $("gross").append(info);
           if(rounding.error)f.tax.setCustomValidity(rounding.error);
         }
@@ -18364,6 +18385,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(qtySource){
           const note=document.createElement("div");
           note.dataset.recentQuantity="";
+          note.dataset.internalNote="";
           const issue=priceIssue(entries.get(terms.current.recentQtyId));
           if(issue)note.className="baljuWarning";
           note.textContent=issue?qtySource+" · "+issue:qtySource;
@@ -18389,6 +18411,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           note.style.display="block";
           note.style.overflowWrap="anywhere";
           note.dataset.recentSource="";
+          note.dataset.internalNote="";
           note.textContent=["선택 단가",recentPriceScope(terms.current,chosen,f.qty.value),
             chosen.trade_date,recentVoucherLabel(chosen),money(chosen.price)+"원",
             historicalPrivateLabel(chosen)].filter(Boolean).join(" · ");

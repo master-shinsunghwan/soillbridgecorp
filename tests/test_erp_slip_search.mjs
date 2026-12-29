@@ -113,7 +113,7 @@ import {plannedBookPreview,previewTradeRow} from "../static/erp/ledger.js";
   assert.equal(book.balance,200);
   console.log("PASS hypothetical settlement uses full valid trade only");
 }
-import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis,taxForRepricedLine} from "../static/erp/ledger.js";
+import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis,manualLineAdjustment,taxForRepricedLine} from "../static/erp/ledger.js";
 {
   const shared={id:"hidden",name:"같은 상호",code:"S1"};
   assert.equal(manualBookCaption(shared,false),"S1 · 같은 상호");
@@ -127,6 +127,19 @@ import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis,
   const down=lineRoundingBasis(row,null,roundItemGross(1,2961,301));
   assert.equal(lineRoundingBasis(row,up).change.delta,3);
   assert.equal(lineRoundingBasis(row,down).change.delta,-2);
+  const projected=(patch={},exempt=new Set())=>manualLineAdjustment({...row,roundingBasis:up,...patch},"S1","sale",exempt);
+  assert.equal(projected().delta,3);
+  assert.equal(projected({tax:"301"}).delta,-2);
+  assert.equal(projected({tax:"301"}).tax,299);
+  assert.equal(projected({roundingBasis:down}).delta,-2);
+  assert.equal(projected({tax:""}),null);
+  assert.equal(projected({tax:"0"}),null);
+  assert.equal(projected({price:"2966",tax:"0"},new Set(["PAN"])),null);
+  assert.equal(projected({sku:"LID"}),null);
+  assert.equal(projected({},null),null);
+  assert.equal(manualLineAdjustment({...row,roundingBasis:up},"S2","sale",new Set()),null);
+  assert.equal(manualLineAdjustment({...row,roundingBasis:up},"S1","purchase",new Set()),null);
+  console.log("PASS item list distinguishes typed tax from the last adjustment and drops stale line origins");
   assert.equal(lineRoundingBasis(row,null),null);
   assert.equal(lineRoundingBasis(row,up,{error:"invalid"}),null);
   for(const key of Object.keys(row))assert.equal(lineRoundingBasis({...row,[key]:""},up),null);
