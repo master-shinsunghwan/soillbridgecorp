@@ -1,6 +1,6 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
-import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickCashChange,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
+import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,quickItemShortcut,quickCashChange,quickCashSplit,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
 import {historyStockDetails,journalEntryIndex,checkedPartyBalances} from "../static/erp/desktop.js";
 import {dueDraftKey,dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
@@ -4734,6 +4734,41 @@ assert.doesNotMatch(slipSaveKeys(true,false),/연속 저장/);
   assert.match(quickCashChange(3260n,"5000"),/거스름돈 .*1,740원/);
   assert.match(quickCashChange(9850n,"10,000"),/거스름돈 .*150원/);
   console.log("PASS quick cash preview keeps keypad addition out of free text and compares exact tender to rounded total");
+  {
+    const splitTender=(received,change,card)=>quickCashSplit(3260n,received,change,card);
+    const allocation=splitTender("5,000","2,000","100");
+    assert.equal(allocation.minimum,1740n);
+    assert.equal(allocation.cash,3000n);
+    assert.equal(allocation.card,100n);
+    assert.equal(allocation.balance,160n);
+    assert.equal(splitTender("5000","1740").balance,0n);
+    assert.equal(splitTender("5000","5000").cash,0n);
+    assert.equal(splitTender("5000","5000","3260").balance,0n);
+    assert.equal(splitTender("3257","","3").balance,0n);
+    assert.equal(splitTender("3257","1","3").balance,1n);
+    assert.equal(splitTender("0").balance,3260n);
+    assert.equal(splitTender("999,999,999,999").change,999999996739n);
+    for(const value of ["-1","5,00","2e2","10.5","<img>","9999999999999"]){
+      assert.equal(splitTender(value).field,"tender");
+      assert.equal(splitTender("5000",value).field,"change");
+      assert.equal(splitTender("5000","2400",value).field,"card");
+    }
+    assert.equal(splitTender("","0","0").field,"tender");
+    for(const value of ["0","1739","5001"])assert.equal(splitTender("5000",value).field,"change");
+    for(const value of ["261","3261"])assert.equal(splitTender("5000","2000",value).field,"card");
+    for(let tender=0;tender<6600;tender+=13){
+      const auto=splitTender(String(tender));
+      assert.equal(auto.change,BigInt(Math.max(0,tender-3260)));
+      for(const change of [auto.minimum,(auto.minimum+BigInt(tender))/2n,BigInt(tender)]){
+        const original=splitTender(String(tender),String(change));
+        const {cash,card,balance}=splitTender(String(tender),String(change),String(original.balance/2n));
+        assert.equal(cash+change,BigInt(tender));
+        assert.equal(cash+card+balance,3260n);
+        assert.ok(cash>=0n&&card>=0n&&balance>=0n);
+      }
+    }
+    console.log("PASS manual change bounds and split amounts reconcile exactly without negative or rounded tender");
+  }
   assert.equal(manualListShortcut({key:"F5"}),undefined);
   assert.equal(manualListShortcut({key:"c",altKey:true}),undefined);
   console.log("PASS multi-line F11 payment focus and Alt+X close honor IME and shortcut boundaries");
