@@ -508,6 +508,44 @@ activity.push({id:"return",effective_on:"2026-02-04",factor:-1});
 if(compare().shippingDiff||compare().review)throw Error("shipping correction");
 console.log("PASS linked splits, unrelated rows, fees, shipping refunds and corrections");
 {
+  const parts=matched.evidence.get(matched.rows[0]).entries;
+  assert.deepEqual(parts.map(e=>[e.qty,e.goods,e.reviewed]),[[1,10000,null],[1,10000,null]]);
+  const loose=audit({...split,items:[]},{finance:{entries,activity}},"p");
+  assert.equal(loose.rows.length,2);
+  assert.ok(loose.rows.every(row=>loose.evidence.get(row).source===null));
+  for(const side of ["purchase","sale"]){
+    const original={...entry,kind:side,quantity:1,tax:299,gross:3260,reviewed_amount:3257};
+    const ret={...credit,kind:side+"_return",gross:3260,tax:299};
+    function compareOne(total,target=original,factor=1){
+      const sign=(target.kind===side?1:-1)*factor;
+      const file={...report,side,goods:total,items:[{...item,event:sign<0?"반품/취소":side,qty:sign,goods:total}]};
+      const result=audit(file,{finance:{entries:[original,target],activity:[{id:target.id,effective_on:"2026-02-02",factor}]}},"p");
+      return [result,result.evidence.get(result.rows[0]).entries[0]];
+    }
+    const [equal,basis]=compareOne(3260);
+    assert.equal(equal.review,0);
+    assert.deepEqual([basis.goods,basis.reviewed,basis.rounding,basis.tax],[3260,3257,3,299]);
+    const [raw]=compareOne(3257);
+    assert.equal(raw.review,1);
+    assert.equal(raw.diff,-3n);
+    assert.match(raw.rows[0].at(-1),/상품 차액 -3원.*10원 반올림 세액 \+3원/);
+    const [cancelled,cancel]=compareOne(-3257,original,-1);
+    assert.equal(cancelled.diff,3n);
+    assert.deepEqual([cancel.goods,cancel.reviewed,cancel.rounding,cancel.tax],[-3260,-3257,-3,-299]);
+    assert.match(cancel.kind,/취소/);
+    const [,returned]=compareOne(-3260,ret);
+    assert.deepEqual([returned.tax,returned.reviewed,returned.rounding],[-299,null,0]);
+    const [,undo]=compareOne(3260,ret,-1);
+    assert.deepEqual([undo.tax,undo.reviewed,undo.rounding],[299,null,0]);
+    assert.equal(undo.kind,side==="sale"?"반입 취소":"반출 취소");
+    const [invalid,mismatch]=compareOne(3260,{...original,reviewed_amount:3000});
+    assert.equal(invalid.review,1);
+    assert.equal(mismatch.reviewed,null);
+    assert.equal(mismatch.rounding,0);
+  }
+  console.log("PASS settlement evidence separates signed booking adjustments, cancellations and returns from actual differences");
+}
+{
   const review=(qty,values,price=3257)=>linkComparison({price,amount:price*qty,ok:true},qty,
     values.map(([quantity,gross])=>({quantity,gross})));
   assert.equal(review(1,[[1,3257]]).match,true);

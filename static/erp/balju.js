@@ -58,16 +58,24 @@ export function audit(report,db,partyId){
       costs[parent.cost_type]+=BigInt(sign)*BigInt(e.gross);
       continue;
     }
+    // Only the original booking and its cancellation have a reviewed amount.
+    // A partial return has its own posted tax, never a share inferred here.
+    const raw=e.kind===side&&e.reviewed_amount!=null?e.reviewed_amount:null;
+    const valid=Number.isSafeInteger(raw)&&raw>0&&(raw===e.gross||Math.round(raw/10)*10===e.gross);
+    const kind=e.kind===side?title[side]:side==="sale"?"반입":"반출";
     events.push({ref:e.reference,uid:parent?.balju_line,order:parent?.balju_order,
       link:parent?.balju_link,original:e.kind===side&&a.factor===1,
-      rounding:e.kind===side&&e.reviewed_amount!=null?sign*(e.gross-e.reviewed_amount):0,
+      day:a.effective_on,kind:kind+(a.factor<0?" 취소":""),tax:Number.isSafeInteger(e.tax)?sign*e.tax:null,
+      reviewed:valid?sign*raw:null,invalidReview:raw!=null&&!valid,
+      rounding:valid?sign*(e.gross-raw):0,
       credit:sign<0,qty:sign*e.quantity,goods:sign*e.gross});
   }
   const key=r=>JSON.stringify([r.uid,r.order,r.credit]);
   const remaining=group(events,key);
-  const issues=[...report.issues];
+  const issues=[...report.issues],evidence=new Map();
   const rows=report.items.map(r=>{
     const checks=[...r.issues];
+    let matched;
     const k=key({...r,credit:r.event==="반품/취소"});
     const candidates=remaining.get(k);
     if(!checks.length&&r.uid){
@@ -78,6 +86,8 @@ export function audit(report,db,partyId){
         const qty=candidates.reduce((sum,e)=>sum+e.qty,0);
         const gross=candidates.reduce((sum,e)=>sum+BigInt(e.goods),0n);
         remaining.delete(k);
+        matched=candidates;
+        if(candidates.some(e=>e.invalidReview))checks.push("검토액과 기장액 확인 필요");
         if(r.qty!==qty)checks.push("원장 수량 "+fmt(qty));
         if(BigInt(r.goods)!==gross){
           checks.push("상품 차액 "+fmt(BigInt(r.goods)-gross)+"원");
@@ -86,12 +96,18 @@ export function audit(report,db,partyId){
         }
       }
     }
-    return [r.row,r.event,r.uid||"—",r.order||"—",fmt(r.qty),fmt(r.goods),fmt(r.shipping),
+    const row=[r.row,r.event,r.uid||"—",r.order||"—",fmt(r.qty),fmt(r.goods),fmt(r.shipping),
       fmt(r.total),checks.join(" · ")||"상품 일치"];
+    if(matched)evidence.set(row,{entries:matched,source:r.goods});
+    return row;
   });
   for(const list of remaining.values()){
-    for(const e of list)rows.push(["ERP",e.ref,e.uid||"—",e.order||"—",fmt(e.qty),fmt(e.goods),"—","—",
-      e.uid?"미대조 원장":"외부 번호 없는 전표"]);
+    for(const e of list){
+      const row=["ERP",e.ref,e.uid||"—",e.order||"—",fmt(e.qty),fmt(e.goods),"—","—",
+        e.uid?"미대조 원장":"외부 번호 없는 전표"];
+      evidence.set(row,{entries:[e],source:null});
+      rows.push(row);
+    }
   }
   const ledger=events.reduce((sum,e)=>sum+BigInt(e.goods),0n);
   const freightDifferences=[],missingFreight=[];
@@ -101,8 +117,38 @@ export function audit(report,db,partyId){
     if(!charged.has(order)&&quantities.get(order)>0n&&reviewed.get(order)>0)
       missingFreight.push({order,reviewed:reviewed.get(order)});
   }
-  return {rows,issues,ledger,costs,freightDifferences,missingFreight,shippingDiff:BigInt(report.shipping||0)-costs.shipping,
+  return {rows,evidence,issues,ledger,costs,freightDifferences,missingFreight,shippingDiff:BigInt(report.shipping||0)-costs.shipping,
     diff:BigInt(report.goods)-ledger,review:rows.filter(r=>r.at(-1)!=="상품 일치").length};
+}
+
+// Show the posted amount and the pre-rounding review separately. Only the
+// posted amount is used for reconciliation, even when a difference is small.
+function auditDetail(cell,label,{entries,source}){
+  const panel=add(cell,"details","");
+  const summary=add(panel,"summary",label+" · 전표 "+entries.length+"건");
+  summary.style.cursor="pointer";
+  const body=add(panel,"div","");
+  body.style.cssText="white-space:normal;overflow-wrap:anywhere;max-width:32em";
+  function amount(line,name,value,signed=false){
+    line.append(name+" ");
+    const text=(signed&&value>0?"+":"")+fmt(value)+"원";
+    markAmount(add(line,"span",text),value);
+  }
+  for(const e of entries){
+    add(body,"strong",[e.kind,e.ref,e.day].join(" · "));
+    const line=add(body,"div","수량 "+fmt(e.qty)+" · ");
+    amount(line,"기장액",e.goods);
+    if(e.tax!=null)amount(line," · 세액",e.tax);
+    if(e.invalidReview)add(body,"div","검토액과 기장액 확인 필요").className="baljuWarning";
+    if(e.reviewed==null)continue;
+    const basis=add(body,"div","");
+    amount(basis,"기장 전 검토액",e.reviewed);
+    if(e.rounding)amount(basis," · 10원 반올림 세액",e.rounding,true);
+  }
+  if(source!=null&&entries.every(e=>e.reviewed!=null)){
+    const reviewed=entries.reduce((sum,e)=>sum+BigInt(e.reviewed),0n);
+    amount(add(body,"div",""),"정산서 − 검토액",BigInt(source)-reviewed,true);
+  }
 }
 
 // This is an arithmetic comparison, not evidence of how a posted voucher was made.
@@ -158,7 +204,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
     picker.replaceChildren();party.replaceChildren();
     el("baljuChoices").hidden=true;
   }
-  function table(headers,rows){
+  function table(headers,rows,evidence){
     const pager=add(out,"div","");
     pager.className="period";
     const wrapper=add(out,"div","");
@@ -180,6 +226,10 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
       for(const [i,value] of row.entries()){
         const td=add(tr,"td",typeof value==="object"?"":value);
         td.dataset.label=headers[i];
+        if(i===row.length-1&&evidence?.has(row)){
+          td.replaceChildren();
+          auditDetail(td,value,evidence.get(row));
+        }
         if(["상품","배송비","합계","매입단가","매출단가","정산 배송비","ERP 배송비","배송비 차액","검토 배송비"].includes(headers[i]))markAmount(td,value);
         if(typeof value==="object")td.append(value);
       }
@@ -221,7 +271,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
           result.freightDifferences.map(r=>[r.order,fmt(r.expected),fmt(r.amount),fmt(r.diff)]));
       }
       add(out,"small","정산기간 내 확정 전표 기준 · 차액은 원본에서 ERP를 뺀 값입니다. 수수료는 확인용이며 자동 차감하지 않습니다.");
-      table(["행","구분","고유번호","주문번호","수량","상품","배송비","합계","확인"],result.rows);
+      table(["행","구분","고유번호","주문번호","수량","상품","배송비","합계","확인"],result.rows,result.evidence);
       return;
     }
     if(report.type==="orders"){
