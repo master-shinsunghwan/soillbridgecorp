@@ -792,7 +792,7 @@ import {tradeBasisNotice} from "../static/erp/ledger.js";
   }
   assert.doesNotMatch(tradeBasisNotice(entries,[{...old,balance:0}],scope),/바뀌었습니다/);
 }
-import {linkedTradeRows,dispatchEvidence,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
+import {linkedTradeButton,linkedTradeRows,dispatchEvidence,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
 import {dispatchProduct} from "../static/erp/booking.js";
 import {audit as auditRoundedSale} from "../static/erp/balju.js";
 
@@ -874,6 +874,19 @@ import {audit as auditRoundedSale} from "../static/erp/balju.js";
   assert.deepEqual(linkedTradeRows(ret,rows),[credit,refund]);
   assert.deepEqual(linkedTradeRows(receipt,rows),[]);
   console.log("PASS linked payments, reversals, return credits and refunds stay on the correct trade");
+}
+{
+  const link=(kind,extra={})=>linkedTradeButton({kind,reference:"<A-1>",trade_date:"2026-12-30",gross:6514,state:"posted",...extra},2);
+  for(const kind of ["sale_return","purchase_return"]){
+    assert.match(link(kind),/data-linked-history="2"[^>]*>\s*확정 .*&lt;A-1&gt;.*data-amount="negative">-6,514원/);
+    assert.match(link(kind,{state:"draft"}),/초안 .*data-amount="negative">-6,514원/);
+    assert.match(link(kind,{reversal_id:"rev",gross:-6514}),/취소 .*data-amount="negative">-6,514원/);
+    assert.match(link(kind,{gross:0}),/data-amount="zero">0원/);
+    assert.doesNotMatch(link(kind,{gross:null}),/data-amount/);
+  }
+  for(const kind of ["payment","receipt","sale_credit","purchase_credit","sale_refund","purchase_refund"])
+    assert.match(link(kind),/data-amount="positive">6,514원/);
+  console.log("PASS linked merchandise returns match history signs without changing cash, credit or refund amounts");
 }
 import {plannedTrade,selectedReturn,tradeTarget,returnSource,returnReferenceLookup} from "../static/erp/desktop.js";
 {
@@ -3527,12 +3540,29 @@ import {historyLineContext} from "../static/erp/ledger.js";
   const back={...line,kind:"sale_return",target_id:parent.id,party_id:"S",balju_line:null,balju_order:null,quantity:2};
   const history=(change={},html=false)=>historyLineContext({entries:[parent,{...back,...change}],
     products:[{...finance.products[0],unit:"개"}]},"2",result,html);
-  assert.equal(history(),"원매출 <원매출> · P1 · 팬 · 수량 2개 · -9,000원 · 발주모아 SO · 주문행 10");
+  assert.equal(history(),"원매출 <원매출> · P1 · 팬 · 반품 수량 2개 · -9,000원 · 발주모아 SO · 주문행 10");
   assert.match(history({},true),/&lt;원매출&gt;.*data-amount="negative">-9,000원/);
+  assert.equal(history({gross:-9000}),history());
   for(const change of [{party_id:"other"},{sku_id:"other"},{kind:"purchase_return"},{target_id:"other"}])
     assert.equal(history(change),"");
   assert.doesNotMatch(history({balju_line:"11"}),/원매출|주문행 10/);
   console.log("PASS history order context matches the same entry, date, reference and serial");
+}
+{
+  const result={reference:"R",date:"2026-12-30",serial:7};
+  const original={id:"1",kind:"purchase",party_id:"P",sku_id:"A",reference:"<WH>",manual_stock_id:"W"};
+  const back={id:"2",reference:"R",trade_date:result.date,serial:7,party_id:"P",sku_id:"A",target_id:"1",
+    kind:"purchase_return",quantity:1,gross:3260,tax:299,state:"draft"};
+  const history=(change={},source={},html=false)=>historyLineContext({entries:[{...original,...source},{...back,...change}],
+    products:[{id:"A",code:"A",unit:"개"}]},"2",result,html);
+  assert.equal(history(),"원매입 <WH> · A · 반품 수량 1개 · 초안 공급가액 -2,961원 · 세액 -299원 · 합계 -3,260원");
+  assert.match(history({state:"posted",reversal_id:"x"},{},true),/&lt;WH&gt;.*취소 전 공급가액 .*negative">-2,961원.*negative">-299원.*negative">-3,260원/);
+  assert.match(history({tax:0,state:"posted"}),/공급가액 -3,260원 · 세액 0원 · 합계 -3,260원/);
+  for(const patch of [{sku_id:"B"},{party_id:"Q"},{kind:"sale"},{balju_order:"O"},{balju_line:"L"},{movement_id:"M"},{balju_link:"X"}])
+    assert.equal(history({},patch),"");
+  assert.equal(history({balju_link:"X"}),"");
+  assert.equal(history({target_id:null}),"");
+  console.log("PASS manual return history shows signed supply, tax and total only for the matched source");
 }
 import {ledgerReferenceIndex,ledgerLineLookup} from "../static/erp/ledger.js";
 {
