@@ -3705,6 +3705,24 @@ export function tradedProductScope(finance,side,party){
   return {ids,party,side,revision:book.revision};
 }
 
+// Alias matches identify products, never a price or a warehouse. Keep the
+// registered code first so an exact code query cannot hit another alias.
+export function tradePrivateAliases(db,kind,partyId){
+  const aliases=new Map();
+  if(!partyId||!trades.includes(kind)||!db.permissions.includes("erp_finance_view")||
+      uniqueRecord(db.parties,partyId)?.trade_side!==kind||!Array.isArray(db.finance.privateItems)||
+      !Array.isArray(db.finance.privateBooks)||db.finance.privateBooks.some(b=>
+        b.party_id===partyId&&b.side===kind&&!b.enabled))return aliases;
+  const seen=new Set();
+  for(const row of db.finance.privateItems){
+    if(row.party_id!==partyId||row.side!==kind)continue;
+    if(seen.has(row.sku_id)){aliases.delete(row.sku_id);continue;}
+    seen.add(row.sku_id);
+    if(row.active&&!row.suspended&&row.alias?.trim())aliases.set(row.sku_id,row.alias.trim());
+  }
+  return aliases;
+}
+
 // Reference information only. Selecting a product never selects a warehouse or a price.
 // Specifications belong to today's catalog. Never treat them as a historical slip value.
 export function currentSlipSpecs(db,raw=currentProductSpecs(db)){
@@ -3737,6 +3755,7 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
   const grade=visible&&kind==="sale"&&Array.isArray(db.itemProfiles)?customerGrade(db,partyId):null;
   const gradeName=grade&&gradeLabel(db.finance,grade);
   const kitFor=saleKitLookup(db);
+  const privateAliases=selectedId?null:tradePrivateAliases(db,kind,partyId);
   const products=selectedId?db.finance.products.filter(p=>p.id===selectedId):db.finance.products;
   return products.map(product=>{
     const {id,code,name,unit}=product;
@@ -3773,6 +3792,11 @@ export function voucherProducts(db,kind,partyId,selectedId=null){
         (balance?(balance.approved&&s.held>0?" · 홀딩 중 선택 매출처 ":" · 선택 매출처 ")+holdBalanceText(balance,unit):"");
     })||[];
     const info={labels,inventory};
+    const alias=privateAliases?.get(id);
+    if(alias){
+      fields.push(alias);
+      info.privateAlias=alias;
+    }
     if(visible)info.hasStock=(locations||[]).reduce((sum,s)=>sum+BigInt(s.actual),0n)>0n;
     if(visible&&kind==="sale")info.hasAvailable=hasAvailable;
     return [id,code+" · "+name+" ("+unit+")",fields,info];
@@ -6272,6 +6296,23 @@ export function previousScopeLabel(db,scope,compact=false){
     return [kinds[kind],!compact&&partner?.name,partner?.code,costs[cost]].filter(Boolean).join(" · ");
   if(compact)return [kinds[kind],partner?.code,item?.code].filter(Boolean).join(" · ");
   return [kinds[kind],partner?.name,partner?.code,item?.code,item?.name].filter(Boolean).join(" · ");
+}
+
+// Only show codes and the source of cleared values. Never carry another
+// party's private alias, amounts or order references into the current slip.
+export function clearedTermsNotice(db,previous,scope){
+  const {kind,party,sku,resetQty,resetPrice,qtyOrigin,recentQtyId,recentPair,recentId,privatePriceOrigin,catalogLabel}=previous;
+  const before=previousScopeLabel(db,JSON.stringify([party,kind,sku,""]),true);
+  const after=previousScopeLabel(db,scope,true);
+  const [partner]=JSON.parse(scope);
+  const quantity=resetQty&&(qtyOrigin||(recentQtyId||recentPair&&recentId?"최근 거래":"선택"));
+  const price=resetPrice&&(privatePriceOrigin?"전용품목":recentId?"최근 거래":catalogLabel?"품목대장":"선택");
+  const source=quantity&&quantity===price?quantity+" 수량·단가":
+    [quantity&&quantity+" 수량",price&&price+" 단가"].filter(Boolean).join(" · ");
+  const change=resetQty&&resetPrice?"수량을 1로 되돌리고 단가를 비웠습니다.":
+    resetQty?"수량을 1로 되돌렸습니다.":"단가를 비웠습니다.";
+  return before+" → "+after+(partner?"":" · 거래처 미선택")+" / "+source+" 적용 해제. "+
+    change+" 세액과 재고 반영을 다시 확인하세요.";
 }
 
 // An explicit VAT amount may precede the item or price. Do not infer a
@@ -17759,6 +17800,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(form.elements.costType){
       terms.notice=document.createElement("p");
       terms.notice.className="baljuWarning";
+      terms.notice.dataset.termReset="";
+      terms.notice.dataset.internalNote="";
       terms.notice.setAttribute("role","status");
       terms.notice.hidden=true;
       $("priceInfo").after(terms.notice);
@@ -18451,7 +18494,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         f.qty.readOnly=charge;
         if(charge)f.sku.value="";
         if(terms.current){
-          const {keep,resetQty,resetPrice}=checkAppliedTerms(terms.current,{
+          const previous=terms.current;
+          const {keep,resetQty,resetPrice}=checkAppliedTerms(previous,{
             kind:f.kind.value,party:f.party.value,sku:f.sku.value,qty:f.qty.value,price:f.price.value
           });
           terms.current=keep;
@@ -18461,14 +18505,16 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             f.tax.value="";
             if(f.manualStock)f.manualStock.value="";
             delete payload.privateBasis;
-            const cleared=resetQty&&resetPrice?"수량을 1로 되돌리고 단가를 비웠습니다.":
-              resetQty?"수량을 1로 되돌렸습니다.":"단가를 비웠습니다.";
-            terms.notice.textContent="거래 조건이 바뀌어 "+cleared+" 세액과 재고 반영을 다시 확인하세요.";
+            terms.cleared={...previous,resetQty,resetPrice};
             terms.notice.hidden=false;
           }
         }
         if(charge)f.qty.value="1";
         if(f.tax.value!==""&&f.price.value!=="")terms.notice.hidden=true;
+        if(!terms.notice.hidden&&terms.cleared){
+          const text=clearedTermsNotice(db,terms.cleared,taxScope(f));
+          if(terms.notice.textContent!==text)terms.notice.textContent=text;
+        }
         const scopeKey=missing?null:taxScope(f);
         terms.priceBasis=retainedPriceBasis(terms.priceBasis,scopeKey,f.price.value);
         const review=scopeKey&&terms.priceBasis&&terms.priceBasis.scope!==scopeKey;

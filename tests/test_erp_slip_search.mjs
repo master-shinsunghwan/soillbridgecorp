@@ -7737,6 +7737,44 @@ import {privateReportRow} from "../static/erp/ledger.js";
   console.log("PASS internal private book reports keep item fields intact across dynamic columns and kit stock");
 }
 
+import {tradePrivateAliases} from "../static/erp/ledger.js";
+{
+  const row={party_id:"s",side:"sale",sku_id:"p",alias:"전용 팬",active:true};
+  const db={parties:[{id:"s",trade_side:"sale"},{id:"b",trade_side:"purchase"}],permissions:["erp_finance_view"],
+    finance:{privateBooks:[],privateItems:[row,{...row,party_id:"b",side:"purchase",alias:"매입용"},
+      {...row,sku_id:"k"},{...row,sku_id:"hidden",active:false},{...row,sku_id:"suspended",suspended:true}]}};
+  assert.deepEqual([...tradePrivateAliases(db,"sale","s")],[["p","전용 팬"],["k","전용 팬"]]);
+  assert.deepEqual([...tradePrivateAliases(db,"purchase","b")],[["p","매입용"]]);
+  assert.equal(tradePrivateAliases(db,"sale","b").size,0);
+  assert.equal(tradePrivateAliases({...db,permissions:[]},"sale","s").size,0);
+  db.finance.privateItems.push({...row,alias:"충돌"});
+  assert.deepEqual([...tradePrivateAliases(db,"sale","s")],[["k","전용 팬"]]);
+  db.finance.privateBooks.push({party_id:"s",side:"sale",enabled:false});
+  assert.equal(tradePrivateAliases(db,"sale","s").size,0);
+  console.log("PASS quick item aliases belong only to active unambiguous rows of the selected trade book");
+}
+
+import {clearedTermsNotice} from "../static/erp/ledger.js";
+{
+  const db={parties:[{id:"src",code:"S1",name:"예시"},{id:"dest",code:"S2",name:"예시"},
+    {id:"buyer",code:"P1",name:"예시"}],finance:{products:[{id:"pan",code:"PAN"},{id:"kit",code:"KIT"}]}};
+  const terms={kind:"sale",party:"src",sku:"pan",qty:"4",price:"1810",qtyOrigin:"전용품목",
+    privatePriceOrigin:true,resetQty:true,resetPrice:true};
+  const notice=(override={},scope=["dest","sale","pan",""])=>clearedTermsNotice(db,{...terms,...override},JSON.stringify(scope));
+  assert.match(notice(),/매출 · S1 · PAN → 매출 · S2 · PAN .*전용품목 수량·단가 적용 해제/);
+  assert.match(notice({resetQty:false}),/전용품목 단가 적용 해제. 단가를 비웠습니다/);
+  assert.match(notice({resetPrice:false}),/전용품목 수량 적용 해제. 수량을 1로 되돌렸습니다/);
+  assert.match(notice({},["","purchase","pan",""]),/매입 · PAN · 거래처 미선택/);
+  assert.match(notice({},["buyer","purchase","kit",""]),/매입 · P1 · KIT/);
+  assert.match(notice({},["dest","sale","","shipping"]),/매출 · S2 · 배송비/);
+  const mixed=notice({privatePriceOrigin:false,recentId:"S-101",recentQtyId:null});
+  assert.match(mixed,/전용품목 수량 · 최근 거래 단가/);
+  assert.doesNotMatch(mixed,/1810|S-101|src|dest|예시/);
+  assert.match(notice({qtyOrigin:"품목대장",privatePriceOrigin:false,catalogLabel:"1등급"}),/품목대장 수량·단가/);
+  assert.match(notice({qtyOrigin:null,recentQtyId:"A-1",privatePriceOrigin:false,catalogLabel:"기준"}),/최근 거래 수량 · 품목대장 단가/);
+  console.log("PASS quick trade names cleared terms by side and code without exposing previous amounts or references");
+}
+
 import {savedPrivateItem} from "../static/erp/ledger.js";
 {
   const data={party:"s",side:"sale",sku:"p",request:"00000000-1111-2222-3333-444444444444",revision:1,

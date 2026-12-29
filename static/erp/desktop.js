@@ -4291,6 +4291,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     guide.className="skuNote";
     guide.textContent=search?"선택한 품목코드로 확정 내역을 검색합니다.":
       bulk?"등록하면 선택한 순서대로 전표에 추가됩니다.":"품목만 선택합니다. 품목대장 기준 단가와 수량은 참고용입니다.";
+    if(options.some(option=>option[3]?.privateAlias))guide.textContent+=" 선택한 거래처의 전용 별칭으로도 찾을 수 있습니다.";
     if(fromPrivate&&db?.permissions?.includes("erp_view"))guide.textContent+=" 전체 품목을 찾을 수 있도록 재고 필터를 끄고 열었습니다.";
     else if(traded?.locked)guide.textContent+=" 전용품목장 사용 중에는 거래품목 검색을 함께 사용할 수 없습니다.";
     list.before(guide);
@@ -4567,6 +4568,7 @@ export function findLedgerRow(options,scope,type,actor,choose,db=null,field=null
     return found.map(([id,label,,info])=>{
       const notice=bulk&&privateNotice?.(id,picks.get(id));
       const text=item&&info?`<strong>${esc(label)}</strong>
+        ${info.privateAlias?'<span data-private-alias>전용 별칭 · '+esc(info.privateAlias)+'</span>':""}
         ${notice?'<span data-private-not-applied>'+esc(notice)+'</span>':""}
         ${info.labels.length?"<span>"+esc(info.labels.join(" · "))+"</span>":""}
         ${info.inventory.map(line=>"<span class='skuStock'>"+esc(line)+"</span>").join("")}`:esc(label);
