@@ -409,9 +409,15 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 }
 #priceInfo button{display:inline-block;margin-right:6px}
 #priceInfo button:first-of-type{display:block}
-#recentPrice[open]{width:min(700px,96vw);display:flex;flex-direction:column}
+#recentPrice[open]{width:min(840px,96vw);display:flex;flex-direction:column}
 #recentPrice :is(h2,p){margin:0;padding:12px 14px;overflow-wrap:anywhere}
-#recentPrice>div:first-of-type{overflow:auto}
+#recentPrice .recentRows{overflow:auto;min-height:min(160px,40dvh)}
+#recentPrice .buttons details{flex:1;min-width:0}
+#recentPrice .buttons summary{cursor:pointer;color:var(--green);padding:6px 0}
+#recentPrice .recentAmounts{display:block;text-align:right}
+#recentPrice [data-booking-round]{display:block}
+#recentPrice [data-recent="book"]{min-width:88px}
+#recentPrice [data-recent="action"] button{min-width:72px}
 #recentPrice>section{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 14px 10px;color:var(--green)}
 #recentPrice>section label{display:flex;align-items:center;gap:6px;margin:0}
 #recentPrice>section input{width:84px}
@@ -420,21 +426,30 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #recentPrice table{display:table;width:100%;min-width:0}
 #recentPrice thead{display:table-header-group}
 #recentPrice :is(th,td){white-space:normal;overflow-wrap:anywhere;text-align:left}
-#recentPrice :is(th,td):nth-child(n+3){text-align:right}
+#recentPrice :is([data-recent="qty"],[data-recent="price"],[data-recent="tax"]){text-align:right;white-space:nowrap}
+#recentPrice :is([data-recent="action"],[data-recent="day"]){text-align:center;white-space:nowrap}
 #recentPrice tbody tr:hover,#recentPrice tbody tr:focus-within td{background:var(--selected)}
 #recentPrice tbody tr:focus-within td:first-child{box-shadow:inset 3px 0 var(--green)}
 #recentPrice .buttons span{flex:1;color:var(--muted);font-size:13px;line-height:1.5}
 @media screen and (max-width:760px){
  #recentPrice[open]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:none;border-radius:0}
+ #recentPrice :is(h2,p){padding:7px 12px}
+ #recentPrice>section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:0 10px 8px}
+ #recentPrice>section label{display:grid;gap:3px;font-size:13px;min-width:0}
+ #recentPrice>section :is(input[type=search],input[type=number],select){width:100%;padding:6px;font-size:16px}
+ #recentPrice>section :is(label:has([type=search]),[role=status]){grid-column:1/-1}
+ #recentPrice .buttons{padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+ #recentPrice .recentRows{flex:1 0 min(245px,50dvh)}
  #recentPrice table,#recentPrice tbody{display:block}
- #recentPrice thead{display:none}
- #recentPrice tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 82px;border-top:1px solid var(--control)}
- #recentPrice tr td:nth-child(n){display:block;min-width:0;text-align:left;border:0;padding:7px}
- #recentPrice td:nth-child(3)::before{content:"수량 ";color:var(--muted)}
- #recentPrice td:nth-child(4)::before{content:"단가 ";color:var(--muted)}
- #recentPrice td:nth-child(5)::before{content:"세액 ";color:var(--muted)}
- #recentPrice tr td:last-child{grid-column:3;grid-row:1/4;align-self:center}
- #recentPrice td button{min-width:0;width:100%}
+ #recentPrice thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #recentPrice tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;border-top:1px solid var(--control);padding:5px 8px}
+ #recentPrice tbody td{display:block;grid-column:1/-1;min-width:0;border:0;padding:4px}
+ #recentPrice td[data-recent="day"]{grid-column:1;text-align:left;align-self:center}
+ #recentPrice td[data-recent="action"]{grid-column:2;grid-row:1}
+ #recentPrice td:is([data-recent="book"],[data-recent="qty"],[data-recent="price"],[data-recent="tax"])::before{content:attr(data-label);float:left;margin-right:8px;color:var(--muted)}
+ #recentPrice td[data-recent="book"]{font-weight:600}
+ #recentPrice [data-recent="voucher"] small{line-height:1.5}
+ #recentPrice .recentAmounts{margin-top:4px}
 }
 #statementPeriod[open]{display:flex;flex-direction:column;width:min(760px,96vw);font-variant-numeric:tabular-nums}
 #statementPeriod form{display:grid;gap:10px;grid-template-columns:160px 160px minmax(0,1fr);padding:12px;background:var(--soft)}

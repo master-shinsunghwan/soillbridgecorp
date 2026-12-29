@@ -257,6 +257,11 @@ export function priceReturnNote(source,used){
     used.pending&&side+" 초안 "+money(used.pending)].filter(Boolean).join(" · ");
 }
 
+export function recentPriceColumns(compare){
+  return [["day","일자"],["voucher","전표번호"],...(compare?[["book","장부명 · 코드"]]:[]),
+    ["qty","수량"],["price","단가"],["tax","세액"],["action",compare?"조회":"적용"]];
+}
+
 function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,returned,checkPrice){
   const rows=allRows.filter(r=>r.party_id===form.elements.party.value);
   const previous=document.getElementById("recentPrice");
@@ -271,7 +276,7 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
       <label>표시 순서<select data-price-sort><option value="">최근순</option><option value="asc">단가 낮은 순</option><option value="desc">단가 높은 순</option></select></label>
       <label>검색<input type="search" placeholder="전표 · 일자 · 적요 · 주문" aria-label="전표번호 또는 일자, 적요, 전용 별칭, 주문번호, 주문행" autocomplete="off"></label>
       <span role="status"></span></section>
-    <div><table><thead><tr><th>일자</th><th>전표번호</th><th>수량</th><th>단가</th><th>세액</th><th>적용</th></tr></thead>
+    <div class="recentRows"><table><thead><tr></tr></thead>
     <tbody></tbody></table></div>
     <div class="buttons"><span id="recentPriceHelp">↑ ↓로 이동 후 Enter 또는 적용을 누르세요. 단가만 적용하면 입력 수량을 유지합니다. 두 방식 모두 세액은 비워 둡니다. 수량·단가를 함께 가져오면 이전 세액도 따로 적용할 수 있습니다.</span>
     <button type="button" data-close>닫기</button></div>`;
@@ -320,28 +325,36 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
   function addRow(source){
     const tr=body.insertRow();
     const voucher=recentVoucherLabel(source);
-    for(const value of [source.trade_date,voucher,money(source.quantity),money(source.price),money(source.tax)]){
-      tr.insertCell().textContent=value;
-    }
     const compare=book.value==="all";
-    const details=compare?comparisonDetails(source):recentPriceDetails(source);
+    const values={day:source.trade_date,voucher,book:source.party+" · "+source.party_code,
+      qty:money(source.quantity),price:money(source.price),tax:money(source.tax)};
+    const cells={};
+    for(const [key,title] of columns){
+      const cell=cells[key]=tr.insertCell();
+      cell.dataset.recent=key;
+      cell.dataset.label=title;
+      if(key!=="action")cell.textContent=values[key];
+      if(key==="price"||key==="tax")cell.dataset.amount=amountTone(source[key]);
+    }
+    const details=compare?[orderReference(source)].filter(Boolean):recentPriceDetails(source);
     const amounts=recentLineAmounts(source);
-    if(amounts.합계!=null)details.push("원거래 행 공급가 "+money(amounts.공급가)+"원 · 합계 "+money(amounts.합계)+"원");
     if(details.length){
       const note=document.createElement("small");
       note.textContent=details.join(" · ");
-      tr.cells[1].append(document.createElement("br"),note);
+      cells.voucher.append(document.createElement("br"),note);
     }
+    if(amounts.합계!=null)cells.voucher.insertAdjacentHTML("beforeend",
+      '<small class="recentAmounts">원거래 행 공급가 '+amountHTML(amounts.공급가,true)+' · <strong>합계 '+amountHTML(amounts.합계,true)+'</strong></small>');
     if(!compare){
       const adjustment=bookingAdjustment(source,true);
-      if(adjustment)tr.cells[1].insertAdjacentHTML("beforeend","<br>"+adjustment);
+      if(adjustment)cells.voucher.insertAdjacentHTML("beforeend",adjustment);
     }
     const progress=priceReturnNote(source,returned.get(source.id));
     if(progress){
       const detail=document.createElement("small");
       detail.dataset.priceReturn="";
       detail.textContent=progress;
-      tr.cells[1].append(document.createElement("br"),detail);
+      cells.voucher.append(document.createElement("br"),detail);
     }
     const use=document.createElement("button");
     use.type="button";
@@ -349,19 +362,19 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
       use.textContent="조회 전용";
       use.setAttribute("aria-disabled","true");
       use.setAttribute("aria-label",source.party_code+" "+voucher+" 조회 전용");
-      tr.insertCell().append(use);
+      cells.action.append(use);
       return;
     }
     if(priceOnly()){
       const preview=document.createElement("small");
       preview.id="recentSupply-"+tr.sectionRowIndex;
       preview.textContent=recentSupplyPreview(form.elements.qty.value,source.price);
-      tr.cells[1].append(document.createElement("br"),preview);
+      cells.voucher.append(document.createElement("br"),preview);
       use.setAttribute("aria-describedby",preview.id);
     }
     use.textContent=priceOnly()?"단가만":"적용";
     use.setAttribute("aria-label",voucher+(priceOnly()?" 단가만 적용":" 수량과 단가 적용"));
-    tr.insertCell().append(use);
+    cells.action.append(use);
     const apply=async()=>{
       if(!modal.open||book.value==="all"||!await checkPrice(use,source,false,status))return;
       const f=form.elements;
@@ -386,6 +399,13 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
   const count=modal.querySelector("input[type=number]"),status=modal.querySelector("[role=status]");
   const search=modal.querySelector("input[type=search]");
   const help=modal.querySelector("#recentPriceHelp"),applyHelp=help.textContent;
+  if(window.matchMedia("(max-width:760px), (max-height:560px)").matches){
+    const details=document.createElement("details"),summary=document.createElement("summary");
+    summary.textContent="검색·적용 도움말";
+    help.before(details);
+    details.append(summary,help);
+  }
+  let columns;
   const sort=modal.querySelector("[data-price-sort]");
   sort.onchange=render;
   const normalLabel=search.getAttribute("aria-label"),normalHint=search.placeholder;
@@ -400,7 +420,9 @@ function chooseRecentPrice(allRows,product,form,actor,rememberTerms,marked,retur
     if(!compare&&rows.some(r=>r.reviewed_amount!=null))help.textContent+=" · 기장 전후 비교 예시 검토액:3257 합계:3260";
     search.placeholder=compare?"거래처 · 전표 · 일자 · 주문":normalHint;
     search.setAttribute("aria-label",compare?search.placeholder:normalLabel);
-    modal.querySelector("thead th:last-child").textContent=compare?"조회":"적용";
+    columns=recentPriceColumns(compare);
+    modal.querySelector("thead tr").innerHTML=columns.map(([key,title])=>
+      `<th scope="col" data-recent="${key}">${title}</th>`).join("");
   };
   bindSearchInput(search,render);
   modal.onkeydown=e=>{

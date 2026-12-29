@@ -7606,7 +7606,15 @@ import {appliedPrivateName,matchingSlipLine,journalLineMatcher,journalMovementLi
   console.log("PASS active private item by exact party, trade side and SKU");
 }
 
-import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,recentBookScope} from "../static/erp/ledger.js";
+import {filterRecentPrices,recentVoucherLabel,recentSupplyPreview,recentBookKey,recentBookScope,recentPriceColumns} from "../static/erp/ledger.js";
+{
+  const labels=compare=>recentPriceColumns(compare).map(([key,title])=>title);
+  assert.deepEqual(labels(false),["일자","전표번호","수량","단가","세액","적용"]);
+  assert.deepEqual(labels(true),["일자","전표번호","장부명 · 코드","수량","단가","세액","조회"]);
+  assert.deepEqual(recentPriceColumns(true).filter(([key])=>key!=="book").map(([key])=>key),
+    recentPriceColumns(false).map(([key])=>key));
+  console.log("PASS recent price comparison has a dedicated book column without shifting quantity, price and tax labels");
+}
 {
   assert.equal(recentBookKey(7,"purchase"),"erp.recentPriceBook.7.purchase");
   assert.notEqual(recentBookKey(7,"sale"),recentBookKey(7,"purchase"));
