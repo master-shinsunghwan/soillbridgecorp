@@ -11372,7 +11372,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     for(const [label,target] of [
       ["품목 수정",editButton],["거래내역",row.querySelector("[data-line-history]")],
       ["최근단가",row.querySelector("[data-line-price]")],["순서 변경",sort],
-      ["품목 일괄등록",bulk],["입력 행 삭제",row.querySelector("[data-remove]")]
+      ["다음 품목 추가",add],["품목 일괄등록",bulk],["입력 행 삭제",row.querySelector("[data-remove]")]
     ]){
       if(!target||target.disabled||target.hidden)continue;
       const action=document.createElement("button");
