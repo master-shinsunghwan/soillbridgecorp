@@ -3148,9 +3148,113 @@ export function quickHistoryError(db,fresh){
   return "";
 }
 
+export function quickRevisionData(row,values,actor,request,exempt=false){
+  const trade=trades.includes(row.kind);
+  if(!row.quick_editable||!row.quick_entry||row.author!==actor||row.state!=="draft"||
+      (trade?!row.sku_id:!["income","expense"].includes(row.kind))||
+      row.manual_group||row.manual_stock_id||row.movement_id||row.balju_order||row.balju_link||
+      row.balju_line||row.booking_batch||row.bank_ref||row.target_id||row.private_basis||row.due_plan)
+    return {error:"본인이 입력한 미확정 단일 빠른전표만 수정할 수 있습니다."};
+  const qty=trade?values.qty:"1",price=values.price,tax=trade?values.tax:"0";
+  const issue=entryAmountIssue({qty,price,tax});
+  if(issue)return {error:issue.message};
+  const memo=values.memo.trim();
+  if(!memo||memo.length>160)return {error:"적요를 1~160자로 입력하세요."};
+  if(trade&&exempt&&Number(tax))return {error:"면세 품목의 세액을 확인하세요."};
+  const rounding=trade&&roundItemGross(qty,price,tax,exempt);
+  if(rounding?.error)return rounding;
+  const adjusted=rounding?.tax??Number(tax),supply=Number(qty)*Number(price);
+  if(Number(qty)===row.quantity&&Number(price)===row.price&&adjusted===row.tax&&memo===row.memo)
+    return {error:"변경한 내용이 없습니다."};
+  const data={op:"draft",request,actor,quickEntry:true,replacesQuick:row.id,kind:row.kind,date:row.trade_date,
+    reference:row.reference,memo,price:Number(price)};
+  if(trade)Object.assign(data,{sku:row.sku_id,party:row.party_id,qty:Number(qty),tax:Number(tax)});
+  else data.book=row.book_id;
+  for(const [key,value] of Object.entries({slipNote:row.slip_note,slipPriority:row.slip_priority,
+    itemNote:row.item_note,noProof:row.no_proof,proofBasis:row.proof_basis,paymentPlan:row.payment_plan}))
+    if(value!=null)data[key]=value;
+  return {data,gross:supply+adjusted,supply,adjusted};
+}
+
+function editQuickDraft(db,api,row,done){
+  if($("quickRevision"))return;
+  const modal=document.createElement("dialog"),trade=trades.includes(row.kind);
+  const product=trade&&db.finance.products.find(p=>p.id===row.sku_id);
+  const exempt=trade&&taxFreeProductIds(db).has(row.sku_id);
+  modal.id="quickRevision";
+  modal.className="ledgerPicker";
+  modal.setAttribute("aria-label","빠른전표 초안 수정");
+  modal.innerHTML=`<h2>빠른전표 초안 수정 · ${esc(caption(row))}</h2>
+    <p>${[row.trade_date,row.reference,row.party_code,row.party||row.book,product?.code,product?.name].filter(Boolean).map(esc).join(" · ")}</p>
+    <form autocomplete="off">
+      <div class="pickerFields">
+        ${trade?'<label>수량<input name="qty" inputmode="numeric" maxlength="8" required></label>':""}
+        <label>${trade?"단가":"금액"}<input name="price" inputmode="numeric" maxlength="12" required></label>
+        ${trade?'<label>세액<input name="tax" inputmode="numeric" maxlength="12" required></label>':""}
+      </div>
+      <div class="pickerFields"><label>적요<input name="memo" maxlength="160" required></label></div>
+      <p data-change></p>
+      <p>같은 전표번호로 새 초안을 저장합니다. 이전 초안은 폐기 내역에 남고 장부와 재고는 확정 전까지 바뀌지 않습니다.</p>
+      <p role="alert"></p>
+      <div class="buttons"><button type="button" data-close>닫기</button>
+        <button type="submit" class="primary">수정 초안 저장</button></div>
+    </form>`;
+  const form=modal.querySelector("form"),f=form.elements,save=form.querySelector("[type=submit]");
+  const close=form.querySelector("[data-close]"),alert=form.querySelector("[role=alert]"),diff=form.querySelector("[data-change]");
+  const request=requestKey();
+  let busy=false;
+  f.price.value=row.price;
+  f.memo.value=row.memo;
+  if(trade){f.qty.value=row.quantity;f.tax.value=row.tax;}
+  function review(){
+    const result=quickRevisionData(row,Object.fromEntries(new FormData(form)),db.actor,request,exempt);
+    alert.textContent=result.error||"";
+    save.disabled=!!result.error;
+    diff.textContent="기존 합계 "+money(row.gross)+"원"+(result.error?"":(trade?
+      " → 공급가 "+money(result.supply)+"원 + 세액 "+money(result.adjusted)+"원 = ":" → ")+money(result.gross)+"원");
+    return result;
+  }
+  form.oninput=e=>{
+    if(trade&&(e.target===f.qty||e.target===f.price)&&!exempt)f.tax.value="";
+    review();
+  };
+  form.onkeydown=e=>{
+    if(e.key==="Enter"&&e.target.tagName==="INPUT"){
+      e.preventDefault();
+      if(e.isComposing||e.repeat)return;
+      (f[({qty:"price",price:trade?"tax":"memo",tax:"memo"})[e.target.name]]||save).focus();
+    }
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(busy)return;
+    const {data}=review();
+    if(!data||!window.confirm(diff.textContent+"\n이전 초안을 보관하고 수정한 초안으로 교체할까요?"))return;
+    busy=true;
+    form.inert=true;
+    try{
+      await submitLedgerAction(api,data);
+    }catch(err){
+      busy=false;
+      form.inert=false;
+      alert.textContent=err.message;
+      return;
+    }
+    modal.close();
+    done(request);
+  };
+  close.onclick=()=>modal.close();
+  modal.oncancel=e=>{if(busy)e.preventDefault();};
+  modal.onclose=()=>modal.remove();
+  document.body.append(modal);
+  review();
+  modal.showModal();
+  (trade?f.qty:f.price).select();
+}
+
 // Keep the refreshed report across openings without replacing in-progress form data.
-function quickHistoryLauncher(db,api,day,onSaved){
-  const report={finance:db.finance,asOf:db.asOf};
+function quickHistoryLauncher(db,api,day,onSaved,refresh){
+  const report={finance:db.finance,asOf:db.asOf,refresh};
   return ()=>quickHistory(db,day(),onSaved,api,report);
 }
 function quickTodayButton(db,api){
@@ -3252,6 +3356,18 @@ function quickHistory(db,day,onSaved,api,report){
       };
       links.push(link);
       number.replaceChildren(printed,link);
+      if(report.refresh&&r.quick_editable&&db.permissions.includes("erp_finance_write")){
+        const edit=document.createElement("button");
+        edit.type="button";
+        edit.dataset.editQuick="";
+        edit.setAttribute("aria-haspopup","dialog");
+        edit.textContent="초안 수정";
+        edit.onclick=()=>editQuickDraft({...db,finance:report.finance},api,r,id=>{
+          selected=id;
+          loadReport(true);
+        });
+        cell.parentElement.lastElementChild.append(edit);
+      }
       const origin=quickHistoryOrigin(r,origins);
       const account=journalAccount(r.kind);
       const accountNote=account&&account!==kinds[r.kind]?"계정과목 · "+account:"";
@@ -3270,14 +3386,15 @@ function quickHistory(db,day,onSaved,api,report){
     if(!current)selected=null;
     if(restore)(current||reload).focus();
   }
-  reload.onclick=async()=>{
+  reload.onclick=()=>loadReport(false);
+  async function loadReport(saved){
     if(reload.disabled)return;
     loading=true;
     draw();
     try{
-      const fresh=await api();
+      const fresh=saved?await report.refresh("수정 초안을 저장했습니다.","snapshot"):await api();
       if(!modal.open)return;
-      report.error=quickHistoryError(db,fresh);
+      report.error=saved&&!fresh?"수정 초안 저장 완료 · 다시 조회하세요.":quickHistoryError(db,fresh);
       if(!report.error){
         report.finance=fresh.finance;
         report.asOf=fresh.asOf;
@@ -3290,7 +3407,8 @@ function quickHistory(db,day,onSaved,api,report){
     const restore=!modal.contains(document.activeElement)||document.activeElement===reload;
     draw(restore);
     if(restore&&report.error)reload.focus();
-  };
+    if(saved&&!report.error)status.textContent="수정 초안 저장 완료 · "+status.textContent;
+  }
   const sync=e=>{
     if(!modal.open||e.storageArea!==localStorage)return;
     // The parent picker handles its own storage events. onSaved covers local writes.
@@ -3363,7 +3481,7 @@ export function copiedCashLabel(books,scope,source,target){
   return parts.join(" / ");
 }
 
-function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook,date,dateNotice,scopeId,api}={}){
+function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook,date,dateNotice,scopeId,api,refresh}={}){
   if(document.querySelector("dialog[open]"))return;
   const actor=db.actor,unavailable=new Set();
   const lookup=id=>unavailable.has(id)?null:getEntry(id);
@@ -3413,7 +3531,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     modal.remove();
     switchBook(chosen,notice);
   };
-  if(!source)modal.querySelector("[data-quick-report]").onclick=quickHistoryLauncher(db,api,day,syncFavorites);
+  if(!source)modal.querySelector("[data-quick-report]").onclick=quickHistoryLauncher(db,api,day,syncFavorites,refresh);
   function syncFavorites(book){
     if(book!==cash)return;
     render();
@@ -10510,7 +10628,7 @@ export async function showEntryHistory(db,api,entry,initial){
 }
 
 const discardedHeadings=["폐기일시 (한국)","자료일자","전표번호","일련번호","장부명 · 코드","장부번호","구분","적요","금액","세액","최초작성자","폐기자","폐기 방법"];
-const discardMethods={receipt:"일괄 수금",settlement:"전표 전체 수금·지급",manual:"품목 일괄",single:"개별"};
+const discardMethods={revision:"빠른전표 수정 대체",receipt:"일괄 수금",settlement:"전표 전체 수금·지급",manual:"품목 일괄",single:"개별"};
 const exactDiscarded=new Set([3,5,8,9,10,11]);
 export function discardedValues(r){
   const label=[r.party,r.party_code,r.book].filter(Boolean).join(" · ");
@@ -16761,7 +16879,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }:null;
       return quickTrade(db,isCash(),op==="favorite"?selected:null,id=>entries.get(id),
         (row,quickDay,fastEntry,review)=>openForm("copySlip",{favorite:row,quickDay,fastEntry,...review}),
-        (kind,quickDay,quickPicker)=>openForm(kind,{quickDay,quickPicker}),products,{api,switchBook,date:quickDay||view.journalDay,dateNotice,
+        (kind,quickDay,quickPicker)=>openForm(kind,{quickDay,quickPicker}),products,{api,refresh,switchBook,date:quickDay||view.journalDay,dateNotice,
           scopeId:view.journalEntry?null:view.scope});
     }
     if(op==="useCredit")return useCredit(selected);

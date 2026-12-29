@@ -1204,10 +1204,13 @@ def save_plan(db, uid, data):
 
 def entry_history(db, data):
     entry = ident(data, "entry")
-    record = get(db, """SELECT e.reference,e.serial,e.trade_date,e.state,e.reversed_on,e.reason,
+    record = get(db, """SELECT e.reference,e.serial,e.trade_date,e.state,e.reversed_on,e.reason,e.gross,
+            old.serial AS old_serial,old.gross AS old_gross,n.serial AS new_serial,
             a.actor AS author,a.created_at,a.operation,d.actor AS reviewer,d.created_at AS decided_at,
             r.actor AS canceled_by,r.created_at AS canceled_at
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+        LEFT JOIN erp.ledger_entry old ON old.decision_id=e.id AND old.state='discarded'
+        LEFT JOIN erp.ledger_entry n ON n.id=e.decision_id AND e.state='discarded'
         LEFT JOIN erp.action d ON d.id=e.decision_id LEFT JOIN erp.action r ON r.id=e.reversal_id
         WHERE e.id=%s""", (entry,))
     events = []
@@ -1215,9 +1218,15 @@ def entry_history(db, data):
     def event(when, actor, label, note=""):
         events.append({"time": when, "actor": actor, "label": label, "note": note})
 
-    event(record["created_at"], record["author"],
-          "선택 복사 초안" if record["operation"] == "copy_slips" else "전표 등록")
-    if record["decided_at"]:
+    if record["old_serial"]:
+        event(record["created_at"], record["author"], "빠른전표 수정",
+              f"이전 일련번호 {record['old_serial']} · {record['old_gross']:,}원 → {record['gross']:,}원")
+    else:
+        event(record["created_at"], record["author"],
+              "선택 복사 초안" if record["operation"] == "copy_slips" else "전표 등록")
+    if record["new_serial"]:
+        event(record["decided_at"], record["reviewer"], "초안 수정 대체", f"새 일련번호 {record['new_serial']}")
+    elif record["decided_at"]:
         event(record["decided_at"], record["reviewer"],
               "초안 폐기" if record["state"] == "discarded" else "장부 확정")
     for revision in db.execute("""SELECT s.saved_at,s.revision,s.reason,a.actor
@@ -1251,7 +1260,8 @@ def discarded_list(db, data):
         SELECT e.id,e.serial,e.trade_date,e.reference,e.kind,e.tax,e.gross,e.memo,
             p.name AS party,p.code AS party_code,b.name AS book,c.book_no,a.actor AS author,d.actor AS reviewer,
             d.created_at AS discarded_at,
-            CASE WHEN d.operation <> 'discard' THEN NULL
+            CASE WHEN d.operation='draft' AND d.payload ? 'replacesQuick' THEN 'revision'
+                 WHEN d.operation <> 'discard' THEN NULL
                  WHEN e.receipt_group IS NOT NULL THEN 'receipt'
                  WHEN a.operation = 'voucher_settlement' THEN 'settlement'
                  WHEN a.operation = 'draft' AND
@@ -1786,6 +1796,54 @@ def automatic_slip_reference(db, data):
         number += 1
 
 
+# Only standalone quick drafts can be superseded. Unknown source fields may
+# represent a linked workflow. Reject those rather than dropping its metadata.
+QUICK_BASE = {"op", "actor", "request", "date", "kind", "reference", "quickEntry",
+              "replacesQuick", "memo", "price", "noProof", "slipNote", "slipPriority"}
+QUICK_TRADE = {"party", "sku", "qty", "tax", "proofBasis", "paymentPlan", "itemNote"}
+
+
+def editable_quick(row, source):
+    if (not source or source.get("op") != "draft" or source.get("quickEntry") is not True
+            or row["state"] != "draft" or any(row[k] for k in (
+                "manual_stock_id", "movement_id", "target_id", "receipt_group", "bank_ref",
+                "balju_order", "balju_line", "balju_link", "cost_type"))):
+        return False
+    trade = row["kind"] in TRADES and row["sku_id"] is not None
+    if not trade and row["kind"] not in ("income", "expense"):
+        return False
+    return not (source.keys() - QUICK_BASE - (QUICK_TRADE if trade else {"book"})
+                - {"autoReference", "manualStock", "costType"})
+
+
+def revise_quick(db, uid, data):
+    # A new action ID doubles as the old draft's decision ID. Both changes
+    # commit together, so concurrent posts, edits and retries cannot fork it.
+    previous = ident(data, "replacesQuick")
+    row = get(db, """SELECT e.*,a.actor AS author,a.payload AS source,n.actor AS editor
+        FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.id
+        JOIN erp.action n ON n.id=%s WHERE e.id=%s FOR UPDATE OF e""", (uid, previous))
+    source = row["source"]
+    if (row["author"] != row["editor"] or not editable_quick(row, source)
+            or data.get("quickEntry") is not True or data.get("kind") != row["kind"]
+            or data.get("date") != row["trade_date"].isoformat() or data.get("reference") != row["reference"]):
+        raise Invalid("본인이 입력한 미확정 단일 빠른전표만 수정할 수 있습니다. 다시 조회하세요.")
+    trade = row["kind"] in TRADES
+    fixed = ("slipPriority", "slipNote", "noProof", "itemNote", "proofBasis", "paymentPlan")
+    if (data.keys() - QUICK_BASE - (QUICK_TRADE if trade else {"book"})
+            or any(data.get(k) != source.get(k) for k in fixed)
+            or (trade and (ident(data, "party") != row["party_id"] or ident(data, "sku") != row["sku_id"]))
+            or (not trade and ident(data, "book") != row["book_id"])):
+        raise Invalid("거래처·품목·장부와 거래 조건은 원래 초안과 같아야 합니다.")
+    check_date(db, row, row["trade_date"])
+    db.execute("UPDATE erp.ledger_entry SET state='discarded',decision_id=%s WHERE id=%s", (uid, previous))
+    gross = draft(db, uid, data)
+    if (row["gross"] == gross and row["price"] == data["price"]
+            and row["quantity"] == data.get("qty", 1) and row["memo"] == text(data, "memo", 160)):
+        raise Invalid("변경한 내용이 없습니다.")
+    return {"saved": True}
+
+
 def apply(db, uid, data, *, stock_allowed=True):
     op = data["op"]
     # Display provenance only. Never infer quick entry from a reference or a price.
@@ -1807,6 +1865,10 @@ def apply(db, uid, data, *, stock_allowed=True):
         validate_payment_plan(db, data)
     if "paymentMethod" in data and op != "voucher_settlement":
         raise Invalid("실제 결제방법은 전표 전체 수금·지급에서 지정하세요.")
+    if "replacesQuick" in data:
+        if op != "draft":
+            raise Invalid("빠른전표 수정 요청을 확인하세요.")
+        return revise_quick(db, uid, data)
     if "autoReference" in data:
         # Keep the original action payload intact for idempotent retries.
         data = dict(data, reference=automatic_slip_reference(db, data))
@@ -2284,6 +2346,8 @@ def read(db):
                     THEN {RETURN_QUARANTINE_USED} END AS quarantine_used,
                {PRIVATE_ITEM_SOURCE} AS private_item_source,
                a.operation='draft' AND coalesce(a.payload->'quickEntry'='true'::jsonb,false) AS quick_entry,
+               CASE WHEN a.operation='draft' AND e.state='draft' AND a.payload->'quickEntry'='true'::jsonb
+                    THEN a.payload END AS edit_source,
                a.payload->>'separateReason' AS separate_reason,
                CASE WHEN a.operation='draft' THEN a.payload->>'itemNote' END AS item_note,
                CASE WHEN a.operation IN ('draft','voucher_settlement') THEN a.payload->>'slipNote' END AS slip_note,
@@ -2342,6 +2406,10 @@ def read(db):
     groups = {e["receipt_group"]: e["bank_ref"] for e in entries if e["receipt_group"] and e["bank_ref"]}
     categories, versions = slip_categories(db)
     for entry in entries:
+        source = entry.pop("edit_source")
+        entry["quick_editable"] = editable_quick(entry, source)
+        if entry["quick_editable"] and "proofBasis" in source:
+            entry["proof_basis"] = source["proofBasis"]
         voucher = vouchers.get(entry["manual_group"])
         if entry["settlement_group"]:
             head = settlements.get(entry["settlement_group"])

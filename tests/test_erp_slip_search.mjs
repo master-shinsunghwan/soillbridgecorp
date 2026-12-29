@@ -1464,7 +1464,34 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickRevisionData,reportRow} from "../static/erp/ledger.js";
+{
+  const row={id:"first",author:3,quick_editable:true,quick_entry:true,state:"draft",kind:"purchase",
+    sku_id:"pan",party_id:"P1",quantity:1,price:2961,tax:299,memo:"기존",trade_date:"2026-12-29",
+    reference:"AP-1",no_proof:false,proof_basis:false,slip_note:"메모",payment_plan:{book:"B",method:"cash"}};
+  const values={qty:"2",price:"2993",tax:"599",memo:" 수정 "};
+  const change=(entry=row,edits=values)=>quickRevisionData(entry,edits,3,"new");
+  const {data,gross,supply,adjusted}=change();
+  assert.deepEqual([gross,supply,adjusted],[6590,5986,604]);
+  assert.deepEqual(data,{op:"draft",actor:3,request:"new",quickEntry:true,replacesQuick:"first",kind:"purchase",
+    sku:"pan",party:"P1",reference:"AP-1",date:"2026-12-29",qty:2,price:2993,tax:599,memo:"수정",
+    noProof:false,proofBasis:false,slipNote:"메모",paymentPlan:row.payment_plan});
+  assert.match(change(row,{qty:"1",price:"2961",tax:"296",memo:"기존"}).error,/변경한/);
+  assert.match(change(row,{...values,tax:"0",price:"101"}).error,/음수/);
+  assert.match(quickRevisionData(row,values,3,"new",true).error,/면세/);
+  for(const invalid of [{quick_editable:false},{author:1},{quick_entry:false},{state:"posted"},{sku_id:null},
+                         {kind:"purchase_return"},{kind:"receipt"},{balju_order:"B"},{balju_link:"L"},
+                         {booking_batch:"BB"},{movement_id:"M"},{private_basis:"P"},{manual_group:"G"},
+                         {manual_stock_id:"S"},{due_plan:{}},{target_id:"T"},{bank_ref:"ABC"}])
+    assert.ok(change({...row,...invalid}).error);
+  const cash=change({id:"cash",author:3,quick_editable:true,quick_entry:true,state:"draft",kind:"expense",
+    quantity:1,book_id:"safe",price:500,tax:0,memo:"택시비",trade_date:"2026-12-29",reference:"E-1"});
+  assert.equal(cash.gross,2993);
+  assert.equal(cash.data.book,"safe");
+  assert.equal("tax" in cash.data,false);
+  assert.equal(row.tax,299);
+  console.log("PASS quick draft corrections preserve source identity, reject links and preview adjusted product tax only");
+}
 {
   const today="2026-12-30";
   assert.deepEqual(quickHistoryMonth("2024-02-13",today),{from:"2024-02-01",to:"2024-02-29"});

@@ -2569,6 +2569,130 @@ class Inventory(unittest.TestCase):
         self.assertEqual(sum(r["remaining"] for r in self.ledger_state()["entries"]
                              if r["manual_group"] == group), 132500)
 
+    def test_quick_revision_keeps_one_active_draft_and_audits_both_sides(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        book = self.book()
+        for kind in ("income", "expense", "sale", "purchase"):
+            key = str(uuid4())
+            fields = dict(kind=kind, date="2026-02-02", reference=key, memo="수정 전", price=3257,
+                          quickEntry=True, noProof=False, slipNote="참고")
+            trade = kind in ("sale", "purchase")
+            if trade:
+                fields.update(qty=1, price=2961, tax=296, party=self.part, sku=sku,
+                              proofBasis=False, paymentPlan={"book": book, "method": "cash"})
+            else:
+                fields.update(book=book)
+            self.write("draft", request=key, **fields)
+            def current():
+                return [r for r in self.ledger_state()["entries"] if r["reference"] == key]
+            self.assertTrue(current()[0]["quick_editable"])
+            self.assertNotIn("edit_source", current()[0])
+            change = dict(fields, replacesQuick=key, price=2993 if trade else 3259, memo="수정 후")
+            if trade:
+                change.update(qty=2, tax=599)
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", replacesQuick=key, **fields)
+            for invalid in [dict(actor=2), dict(noProof=True), dict(reference=key+"a"), dict(date="2026-02-03"),
+                            dict(quickEntry=False), dict(slipNote="누락"), dict(manualStock=self.stock),
+                            dict(extraItems=[]), dict(baljuLine="QA"), dict(price=0)]:
+                with self.assertRaises(erp.Invalid):
+                    self.write("draft", **dict(change, **invalid))
+            self.assertEqual(str(current()[0]["id"]), key)
+            new = str(uuid4())
+            self.assertTrue(self.write("draft", request=new, **change)["saved"])
+            self.assertTrue(self.write("draft", request=new, **change)["duplicate"])
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", **change)
+            self.assertEqual(len(current()), 1)
+            row = current()[0]
+            self.assertEqual((str(row["id"]), row["state"], row["memo"], row["slip_note"]),
+                             (new, "draft", "수정 후", "참고"))
+            self.assertEqual((row["gross"],row["tax"]), (6590,604) if trade else (3259,0))
+            self.assertEqual(row["payment_plan"], fields.get("paymentPlan"))
+            with erp.connect() as db:
+                import workhub_ledger as ledger
+                old = db.execute("SELECT state,gross,memo FROM erp.ledger_entry WHERE id=%s", (key,)).fetchone()
+                self.assertEqual((old["state"],old["gross"],old["memo"]), ("discarded",3260 if trade else 3257,"수정 전"))
+                self.assertIn("수정",ledger.entry_history(db,dict(entry=key))["events"][-1]["label"])
+                self.assertIn("수정",ledger.entry_history(db,dict(entry=new))["events"][0]["label"])
+                self.assertFalse(db.execute("SELECT id FROM erp.ledger_activity WHERE id IN (%s,%s)",(key,new)).fetchall())
+            self.write("post", entry=new)
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", **dict(change, replacesQuick=new, memo="확정 후"))
+            self.assertFalse(current()[0]["quick_editable"])
+        self.quantity(100,0,0,100)
+
+    def test_quick_revision_retains_prior_serials_and_cannot_race_post(self):
+        from workhub_ledger import entry_history, discarded_list
+        key, second = str(uuid4()), str(uuid4())
+        fields = dict(kind="expense", date="2026-02-02", book=self.book(), reference=key, memo="원본",
+                      price=2257, quickEntry=True)
+        self.write("draft", request=key, **fields)
+        self.write("draft", request=second, replacesQuick=key, **dict(fields, memo="두 번째"))
+        third = str(uuid4())
+        self.write("draft", request=third, replacesQuick=second, **dict(fields, memo="세 번째", price=2259))
+        day = datetime.now(erp.KST).date().isoformat()
+        with erp.connect() as db:
+            records = discarded_list(db, {"from":day,"to":day,"query":key})["items"]
+            self.assertEqual([(r["memo"], r["discard_method"]) for r in records],
+                             [("두 번째","revision"),("원본","revision")])
+            self.assertEqual([r["label"] for r in entry_history(db, {"entry":second})["events"]],
+                             ["빠른전표 수정","초안 수정 대체"])
+        gate = threading.Barrier(2)
+        def race(edit):
+            gate.wait(timeout=10)
+            try:
+                if edit:
+                    self.write("draft", replacesQuick=third, **dict(fields, memo="네 번째"))
+                else:
+                    self.write("post", entry=third)
+                return 1
+            except erp.Invalid:
+                return 0
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(pool.map(race,[True,False])),1)
+        current = [r for r in self.ledger_state()["entries"] if r["reference"] == key]
+        self.assertEqual(len(current),1)
+        self.assertIn((current[0]["state"],current[0]["memo"]), [("posted","세 번째"),("draft","네 번째")])
+
+    def test_quick_revision_rechecks_import_and_stock_and_blocks_replacement_race(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        base = dict(kind="sale", party=self.part, sku=sku, qty=1, price=1000, tax=100,
+                    memo="기존", date="2026-02-02", quickEntry=True)
+        for extras in (dict(manualStock=self.stock), dict(quickEntry=None), dict(baljuOrder="S-101")):
+            key = str(uuid4())
+            fields = dict(base, reference=key, **extras)
+            if "baljuOrder" not in fields:
+                fields["price"] = 4000
+            if not fields.get("quickEntry"):
+                fields.pop("quickEntry")
+            if "baljuOrder" in fields:
+                fields.update(baljuOrder="S-101",baljuLine=key,baljuAmount=1100)
+                fields.pop("quickEntry")
+            self.write("draft", request=key, **fields)
+            with self.assertRaises(erp.Invalid):
+                self.write("draft", **dict(base, reference=key, replacesQuick=key, memo="다른 입력"))
+        key = str(uuid4())
+        self.write("draft", request=key, reference=key, **dict(base, price=2000, tax=200))
+        with self.assertRaises(erp.Invalid):
+            self.write("draft", reference=key, replacesQuick=key, **base)
+        with self.assertRaises(erp.Invalid):
+            self.write("draft", reference=key, replacesQuick=key, **dict(base, price=101, tax=0))
+        gate = threading.Barrier(2)
+        def revise(price):
+            gate.wait(timeout=10)
+            try:
+                self.write("draft", reference=key, replacesQuick=key, **dict(base,price=price))
+                return 1
+            except erp.Invalid:
+                return 0
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(pool.map(revise,[3000,4000])),1)
+        active = [r for r in self.ledger_state()["entries"] if r["reference"]==key]
+        self.assertEqual(len(active),1)
+        self.assertEqual(active[0]["state"],"draft")
+        self.quantity(100,0,0,100)
+
     def test_quick_entry_source_preserved_for_every_manual_row(self):
         self.write("sku", code=self.code+"B", name="뚜껑", unit="개", warehouse="본창고", safety=0)
         skus = {p["code"]: str(p["id"]) for p in self.ledger_state()["products"]}
