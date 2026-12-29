@@ -5512,7 +5512,7 @@ import {missingTradeParty} from "../static/erp/ledger.js";
   assert.doesNotMatch(missingTradeParty("sale",null,true),/등록/);
   console.log("PASS ledger party prompt separates codes without assuming legacy roles");
 }
-import {quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
+import {recentQuickParty,quickCashEntry,revealQuickDescription,quickEntryKey,quickFavoriteEnter,quickSettlementRows,manualKindKey,cashDateLimit,quickHistoryRows,quickHistoryAmounts,quickSlipStep,directSlipStep,slipDateDigits,slipDatePreview,quickFavoriteNumbers,registerQuickFavorite,slipArrow,recentPriceMove,selectSlipZero} from "../static/erp/ledger.js";
 {
   const up={key:"ArrowUp"},down={key:"ArrowDown"},enter={key:"Enter"};
   assert.equal(recentPriceMove(up,-1,3),2);
@@ -6056,6 +6056,26 @@ import {slipButtonStep} from "../static/erp/ledger.js";
   assert.equal(quickSlipStep({key:"Tab"},"memo",sale),undefined);
   assert.equal(quickSlipStep({...key,keyCode:229},"memo",sale),undefined);
   console.log("PASS quick entry advances without implicit submit, skipping fixed quantities and linked return prices");
+}
+{
+  const from="2026-01-01",to="2026-01-31";
+  const party={id:"s",code:"S1",name:"가상",trade_side:"sale"};
+  const buyer={...party,id:"b",code:"B1",trade_side:"purchase"};
+  const first={author:3,id:"one",serial:1,trade_date:to,state:"posted",kind:"sale",quick_entry:true,
+    party_id:"s",party:"가상",party_code:"S1",sku_id:"A",price:2961,qty:7,tax:2073};
+  const last={...first,id:"two",serial:2,trade_date:from,state:"draft",kind:"purchase",party_id:"b",party_code:"B1"};
+  const recent=(entries,parties=[party,buyer],actor=3)=>recentQuickParty({actor,finance:{entries},parties});
+  assert.deepEqual(recent([last,first]),{kind:"purchase",partyId:"b",code:"B1",name:"가상"});
+  for(const change of [{author:2},{quick_entry:false},{state:"discarded"},{kind:"sale_return"},{reversal_id:"x"},
+    {factor:-1},{credit_source_id:"c"},{receipt_group:"g"},{cost_type:"fee"},
+    {target_id:"t"},{balju_line:"A-1"},{balju_link:"l"},{booking_batch:"m"},{movement_id:"m"},{bank_ref:"ref"}])
+    assert.deepEqual(recent([first,{...last,...change}]),{kind:"sale",partyId:"s",code:"S1",name:"가상"});
+  for(const change of [{id:"one"},{serial:1},{serial:null},{sku_id:""},{party_code:"S1"},{party:"다른 이름"},{party_id:"s"}])
+    assert.equal(recent([first,{...last,...change}]),null);
+  for(const list of [[party],[buyer,buyer],[buyer,{...buyer,id:"dup"}],[{...buyer,trade_side:null}]])
+    assert.equal(recent([first,last],list),null);
+  assert.equal(recent([first,last],[party,buyer],0),null);
+  console.log("PASS journal quick entry offers only the current actor's verified last product party and side");
 }
 {
   const from="2026-01-01",to="2026-01-31";

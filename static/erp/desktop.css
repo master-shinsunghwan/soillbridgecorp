@@ -1603,6 +1603,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #quickTrade .quickKinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:6px;padding:12px 12px 0}
 #quickTrade .quickKinds button{min-height:38px;background:var(--soft);color:var(--green);font-weight:600}
 #quickTrade .quickKinds button:is(:hover,:focus-visible){background:var(--selected)}
+#quickTrade [data-quick-recent]{display:block;margin:8px 12px 0;width:calc(100% - 24px);min-height:38px;white-space:normal;overflow-wrap:anywhere;color:var(--green);border-color:var(--green)}
+#quickTrade [data-quick-recent]:is(:hover,:focus-visible){background:var(--selected)}
 @media screen and (min-width:761px){
  #quickTrade .quickKinds.partyKinds{grid-template-columns:repeat(3,minmax(0,1fr))}
 }

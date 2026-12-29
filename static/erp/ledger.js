@@ -3088,6 +3088,27 @@ export function quickHistoryAmounts({kind,gross,tax}){
   return {gross:signed(BigInt(gross)),tax:signed(BigInt(tax??0))};
 }
 
+// A backdated slip can be the last one entered. Use the ledger identity, not the trade date.
+export function recentQuickParty(db){
+  const actor=db?.actor,entries=db?.finance?.entries;
+  if(!Number.isSafeInteger(actor)||actor<=0||!Array.isArray(entries))return null;
+  let last=null;
+  for(const row of entries){
+    if(row?.author!==actor||row.quick_entry!==true||!trades.includes(row.kind)||
+        !["draft","posted"].includes(row.state)||row.factor===-1||row.reversal_id||row.target_id||row.target||row.book_id||
+        row.balju_line||row.balju_link||row.balju_order||row.booking_batch||row.movement_id||row.bank_ref||
+        row.credit_source_id||row.receipt_group||row.cost_type)continue;
+    if(!Number.isSafeInteger(row.serial)||row.serial<=0)return null;
+    if(!last||row.serial>last.serial)last=row;
+  }
+  if(!last||!last.sku_id||uniqueRecord(entries,last.id)!==last||
+      entries.some(row=>row!==last&&row?.serial===last.serial))return null;
+  const party=uniqueRecord(db.parties,last.party_id);
+  if(!party?.code||!party.name||party.code!==last.party_code||party.name!==last.party||
+      party.trade_side!==last.kind||db.parties.some(p=>p!==party&&p?.code===party.code))return null;
+  return {kind:last.kind,partyId:party.id,code:party.code,name:party.name};
+}
+
 export function quickHistoryRows(entries,actor,from,to,state){
   if(!Number.isSafeInteger(actor)||actor<=0||!from||!to||from>to)return [];
   const rows=[];
@@ -4380,6 +4401,48 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     };
   }
   let checking=false;
+  function beginCheck(message){
+    const controls=modal.querySelectorAll(":scope > :not(.buttons):not([role=status]), :scope > .buttons button:not([data-close])");
+    checking=true;
+    status.textContent=message;
+    status.tabIndex=-1;
+    status.focus();
+    for(const el of controls)el.inert=true;
+    return restore=>{
+      checking=false;
+      for(const el of controls)el.inert=false;
+      if(modal.open&&document.activeElement===status)
+        (restore?.isConnected&&modal.contains(restore)&&!restore.disabled?restore:input).focus();
+    };
+  }
+  // The unfiltered journal alone offers this choice. Never copy a transaction or change the active ledger.
+  const recent=switchBook&&!cash&&!source&&!scopeId&&recentQuickParty(db);
+  if(recent){
+    const button=document.createElement("button");
+    button.type="button";
+    button.dataset.quickRecent="";
+    button.textContent="최근 "+kinds[recent.kind]+" · "+recent.name+" · "+recent.code+"  새로 입력";
+    button.title="거래처와 구분만 사용합니다. 품목과 금액은 새로 입력하세요.";
+    modal.querySelector(".quickKinds").after(button);
+    button.onclick=async()=>{
+      if(checking)return;
+      const finish=beginCheck("최근 거래처를 확인하고 있습니다.");
+      try{
+        const fresh=await api();
+        if(!modal.open)return;
+        const error=priceAccessError(db,fresh),now=!error&&recentQuickParty(fresh);
+        if(!now||now.partyId!==recent.partyId||now.kind!==recent.kind||now.code!==recent.code||now.name!==recent.name){
+          status.textContent=error||"최근 거래처 또는 구분이 바뀌었습니다. 새로고침 후 다시 확인하세요.";
+          return;
+        }
+      }catch{
+        status.textContent="최근 거래처를 확인하지 못했습니다. 다시 시도하세요.";
+        return;
+      }finally{finish(button);}
+      status.textContent="";
+      startNew(recent.kind,day(),{close:()=>modal.close(),recentParty:recent.partyId});
+    };
+  }
   async function pick(slot,id,fastEntry){
     if(checking)return;
     if(!id){status.textContent="등록되지 않은 번호입니다.";return;}
@@ -4395,12 +4458,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     };
     if(!current())return;
     let restore=document.activeElement,copyReturns,copyBooks;
-    const controls=modal.querySelectorAll(":scope > :not(.buttons):not([role=status]), :scope > .buttons button:not([data-close])");
-    checking=true;
-    status.textContent="원전표를 확인하고 있습니다.";
-    status.tabIndex=-1;
-    status.focus();
-    for(const el of controls)el.inert=true;
+    const finish=beginCheck("원전표를 확인하고 있습니다.");
     try{
       const fresh=await api();
       if(!modal.open||!current())return;
@@ -4429,12 +4487,7 @@ function quickTrade(db,cash,source,getEntry,choose,startNew,products,{switchBook
     }catch{
       if(modal.open&&current())status.textContent="원전표 조회에 실패했습니다. 입력을 유지했습니다. 다시 시도하세요.";
       return;
-    }finally{
-      checking=false;
-      for(const el of controls)el.inert=false;
-      if(modal.open&&document.activeElement===status)
-        (restore?.isConnected&&modal.contains(restore)&&!restore.disabled?restore:input).focus();
-    }
+    }finally{finish(restore);}
     modal.close();
     choose(r,day(),fastEntry,{copyReturns,copyBooks});
   }
@@ -17777,7 +17830,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       op="add";
     }
     const quickCash=isCash()&&(op==="income"||op==="expense");
-    const scope=fromMoves?fromMoves.party:view.scope;
+    const scope=fromMoves?fromMoves.party:quickPicker?.recentParty||view.scope;
     const preset=copying?r.kind:source?.side||(shipment?"sale":(trades.includes(op)||quickCash)?op:db.parties.find(p=>p.id===scope)?.trade_side);
     if(trades.includes(op)||quickCash)op="add";
     const connected=op==="settle"||op==="credit";
