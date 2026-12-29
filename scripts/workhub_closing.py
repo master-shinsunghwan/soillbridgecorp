@@ -75,6 +75,8 @@ def activity(db, party, side, start, end):
     return db.execute("""
         SELECT a.action_id,a.effective_on,a.factor,e.kind,e.reference,e.price,e.quantity,e.gross,
                p.cost_type,p.balju_link,coalesce(h.balju_line,p.balju_line) AS uid,
+               CASE WHEN e.balju_line IS NOT NULL AND origin.payload ? 'baljuLine'
+                    THEN e.gross-(origin.payload->>'baljuAmount')::bigint END AS rounding,
                CASE WHEN origin.payload ? 'originalBooking' AND NOT
                     (p.kind='purchase' AND coalesce(origin.payload->'exclusiveDelivery'='true'::jsonb,false))
                     THEN origin.payload->'reviewedFreight' END AS reviewed_freight,
@@ -157,6 +159,8 @@ def compare(report, events, party):
             qty += sign*e["quantity"]
             amount += sign*e["gross"]
             ref = f"{e['reference']} · {e['effective_on']} · {e['code'] or ''} {e['name'] or ''}"
+            if e["rounding"]:
+                ref += f" · 10원 반올림 세액 {sign*e['rounding']:+,}원"
             if e["factor"] < 0:
                 ref += " · 취소"
             elif e["kind"].endswith("_return"):

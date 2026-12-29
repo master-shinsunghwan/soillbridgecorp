@@ -1,7 +1,20 @@
-import {markAmount} from "./amounts.js";
+import {markAmount,roundItemGross} from "./amounts.js";
 const $=id=>document.getElementById(id);
 const won=n=>n==null?"—":n.toLocaleString("ko-KR")+"원";
 const sides={purchase:"매입",sale:"매출"};
+
+// Keep the reviewed tax-inclusive unit intact, even if ERP gross / qty is fractional.
+export function dispatchProduct(row,qty,unit){
+  const base=BigInt(row.unit);
+  const price=Number((BigInt(unit)*BigInt(row.price)+base/2n)/base);
+  if(price<1||price>unit)return {error:"공급단가와 세액 확인"};
+  const amount=qty*unit,tax=amount-price*qty;
+  const change=roundItemGross(qty,price,tax,row.exempt);
+  if(change?.error)return change;
+  const gross=change?.gross??amount;
+  return {gross,price,tax:change?.tax??tax,text:won(amount)+(change?
+    " → ERP "+won(gross)+" (세액 "+(change.delta>0?"+":"")+won(change.delta)+")":"")};
+}
 const titles=["선택","주문 · 고유번호","구분 · 거래처","품목 · 수량","전표일","원본 단가","최근 단가","상품금액","검토 결과"];
 const cell=(parent,tag,value)=>{
   const el=document.createElement(tag);
@@ -73,11 +86,17 @@ function dailyReview(db,rows,groups,host,chosen,canWrite,update){
           continue;
         }
         if(rows[i+1].movement&&q!==rows[i+1].qty)issue="자사 출고 수량과 불일치";
-        goods+=BigInt(s*q);
-        cost+=BigInt(b*q);
+        const saleLine=dispatchProduct(rows[i+1],q,s);
+        const buyLine=g.saleOnly?null:dispatchProduct(rows[i],q,b);
+        if(buyLine?.error||saleLine.error){
+          issue=info.textContent=buyLine?.error?"매입 "+buyLine.error:"매출 "+saleLine.error;
+          continue;
+        }
+        goods+=BigInt(saleLine.gross);
+        cost+=BigInt(buyLine?.gross??0);
         if(!g.saleOnly)indices.push(i);
         indices.push(i+1);
-        info.textContent=(g.saleOnly?"":"매입 "+won(b*q)+" · ")+"매출 "+won(s*q);
+        info.textContent=(buyLine?"매입 "+buyLine.text+" · ":"")+"매출 "+saleLine.text;
       }
       if(approve&&!approve.checked)issue=["합포 확인 대기",issue].filter(Boolean).join(" · ");
       const freight=BigInt(charge??0);
@@ -185,13 +204,14 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
   toolbar.hidden=out.hidden=daily;
   let edits=[];
   if(daily)intro.textContent="로그인한 담당자 기준 · 원본 출고일로 조회합니다. 단가는 세액 포함, 상품 공급단가는 직전 거래 비율로 계산합니다. 택배비는 주문별 한 번, 세액 0원으로 별도 초안을 만듭니다. 단독상품의 택배비는 매출에만 반영합니다. 확인 필요 건은 저장에서 제외합니다.";
+  intro.textContent+=" 상품은 품목별 세금 포함 합계를 10원 단위로 반올림해 세액만 조정합니다.";
   function message(value,error=false){
     status.setAttribute("role",error?"alert":"status");
     status.textContent=value;
   }
   function totals(){
     const sums={purchase:0,sale:0};
-    for(const index of chosen)sums[rows[index].kind]+=rows[index].amount;
+    for(const index of chosen)sums[rows[index].kind]+=rows[index].erpAmount??rows[index].amount;
     $("batchAmounts").textContent=chosen.size?
       `선택 ${chosen.size}건　매입 ${won(sums.purchase)} · 매출 ${won(sums.sale)}`:"";
     save.textContent=saved?"저장한 초안 보기":"선택 초안 저장";
@@ -241,7 +261,9 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
       markAmount(add(won(r.unit)),r.unit);
       const prior=r.priorQty?r.priorAmount/r.priorQty:null;
       markAmount(add(won(prior),r.priorDate),prior);
-      markAmount(add(won(r.amount),r.tax!=null?"세액 "+won(r.tax):""),r.amount);
+      const gross=r.erpAmount??r.amount,delta=gross-r.amount;
+      markAmount(add(won(gross),delta?"원본 "+won(r.amount)+" · 세액 "+won(r.erpTax)+" ("+
+        (delta>0?"+":"")+won(delta)+")":r.tax!=null?"세액 "+won(r.tax):""),gross);
       const result=add(r.reasons.join(" · ")||"작성 가능",r.state==="existing"?r.reference:
         r.movement?"ERP 출고 연결":r.price!=null?"공급단가 "+won(r.price):"");
       result.className=r.state;
@@ -278,7 +300,7 @@ export function bookingReview(db,files,refresh,showDrafts,daily=false){
           message(canWrite?"저장 전 수정할 수 있습니다. 다시 대조하거나 출고 기준을 변경하면 수정값이 초기화됩니다.":"조회 전용입니다.");
         }else{
           paint();
-          message(canWrite?"최근 단가는 같은 거래처·품목·방향의 확정 금액을 수량으로 나눈 값입니다. 필터 변경 시 선택이 해제됩니다.":"조회 전용입니다.");
+          message(canWrite?"최근 단가는 같은 거래처·품목·방향의 직전 확정 전표 기준입니다. 발주모아 초안으로 등록한 건은 반올림 전 검토 금액을 사용합니다. 필터 변경 시 선택이 해제됩니다.":"조회 전용입니다.");
         }
       }else{
         const count=result.count;

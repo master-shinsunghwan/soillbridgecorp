@@ -40,7 +40,10 @@ def review(db, data, source, use_movement_day, lock):
     def matching(name, side):
         return [p for p in parties[name] if p["trade_side"] in (None, side)]
     products = {p["code"]: p for p in db.execute(
-        "SELECT id,code,name FROM erp.sku WHERE code=ANY(%s) ORDER BY id" +
+        """SELECT s.id,s.code,s.name,(SELECT a.payload->'taxFree'='true'::jsonb
+            FROM erp.item_profile i JOIN erp.action a ON a.id=i.id WHERE i.sku_id=s.id
+            ORDER BY i.revision DESC LIMIT 1) AS exempt
+            FROM erp.sku s WHERE s.code=ANY(%s) ORDER BY s.id""" +
         (" FOR UPDATE" if lock else ""), (codes,))}
     if lock:
         db.execute("""SELECT k.id FROM erp.stock_key k JOIN erp.reservation r ON r.stock_id=k.id
@@ -54,9 +57,12 @@ def review(db, data, source, use_movement_day, lock):
         FROM erp.fulfilment f WHERE f.operation='ship' AND f.line_ref=ANY(%s)""", (uids,)), "line_ref")
     existing = {(r["kind"],r["balju_line"]): r for r in db.execute("""
         SELECT a.kind,a.balju_line,a.balju_order,a.party_id,a.sku_id,a.state,a.reference,
-               sum(e.quantity) AS qty,sum(e.gross) AS amount
+               sum(e.quantity) AS qty,
+               sum(CASE WHEN e.balju_line IS NOT NULL AND origin.payload ? 'baljuLine'
+                        THEN (origin.payload->>'baljuAmount')::bigint ELSE e.gross END) AS amount
         FROM erp.ledger_entry a JOIN erp.ledger_entry e
           ON e.id=a.id OR (a.balju_link IS NOT NULL AND e.balju_link=a.balju_link)
+        JOIN erp.action origin ON origin.id=e.id
         WHERE a.balju_line=ANY(%s) AND a.state<>'discarded' AND a.reversal_id IS NULL
         GROUP BY a.id""", (uids,))}
     refs = {("BM-"+tag+"-"+uid).lower() for uid in uids for tag in ("P","S")}
@@ -153,12 +159,21 @@ def review(db, data, source, use_movement_day, lock):
                 reasons.append("첫 거래 · 단가·세액 확인")
             else:
                 row.update(basis=str(prior["id"]), priorRef=prior["reference"], priorDate=str(prior["trade_date"]),
-                           priorAmount=prior["gross"], priorQty=prior["quantity"])
-                if prior["gross"] != row["unit"]*prior["quantity"]:
+                           priorAmount=prior["reviewed_amount"] or prior["gross"], priorQty=prior["quantity"])
+                if row["priorAmount"] != row["unit"]*prior["quantity"]:
                     reasons.append("기존 단가와 차이")
                 else:
                     row["price"] = prior["price"]
-                    row["tax"] = row["amount"] - row["price"]*row["qty"]
+                    supply = row["price"] * row["qty"]
+                    row["tax"] = row["amount"] - supply
+                    row["exempt"] = bool(product["exempt"])
+                    gross = (row["amount"] + 5) // 10 * 10
+                    if row["tax"] < 0 or gross < supply or gross > MAX_AMOUNT:
+                        reasons.append("품목별 10원 반올림 후 세액 또는 합계 확인")
+                    elif row["exempt"] and not row["tax"] and gross != supply:
+                        reasons.append("면세 품목의 공급가액 확인")
+                    else:
+                        row.update(erpAmount=gross, erpTax=gross-supply)
             if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE party_id=%s AND sku_id=%s AND kind=%s
                     AND trade_date BETWEEN %s::date-7 AND %s::date+7 AND state<>'discarded'
                     AND reversal_id IS NULL AND balju_link IS NULL AND balju_line IS NULL
@@ -313,7 +328,7 @@ def dispatch_groups(db, rows):
 
 def dispatch_apply(db, actor, rows, groups, selected, edits, batch, source):
     # Each group is indivisible. Prices are tax-inclusive source units. Preserve
-    # the prior supply/gross ratio and keep the exact difference as tax.
+    # the prior supply/gross ratio. draft() checks this exact amount before rounding.
     if not isinstance(edits, list) or not edits or len(edits)>100:
         raise Invalid("출고 검토 항목을 확인하세요.")
     indexed = {g["lines"][0]: g for g in groups}

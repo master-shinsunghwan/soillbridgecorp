@@ -637,7 +637,33 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
-import {linkedTradeRows,dispatchEvidence} from "../static/erp/ledger.js";
+import {linkedTradeRows,dispatchEvidence,bookingAdjustment} from "../static/erp/ledger.js";
+import {dispatchProduct} from "../static/erp/booking.js";
+import {audit as auditRoundedSale} from "../static/erp/balju.js";
+
+// Round dispatch gross after quantity, keeping the reviewed price separate.
+{
+  const base={unit:7700,price:7000};
+  const line=dispatchProduct(base,3,3257);
+  assert.equal(line.price,2961);
+  assert.equal(line.tax,887);
+  assert.equal(line.gross,9770);
+  assert.match(line.text,/9,771원 → ERP 9,770원 .*세액 -1원/);
+  assert.equal(dispatchProduct(base,1,3255).gross,3260);
+  assert.match(dispatchProduct(base,1,999999999999).error,/12자리/);
+  assert.match(dispatchProduct(base,1,1).error,/음수/);
+  assert.match(dispatchProduct({unit:100,price:100,exempt:true},1,3257).error,/면세/);
+  const row={balju_line:"U1",reviewed_amount:9771,gross:9770};
+  assert.match(bookingAdjustment(row),/9,771.*9,770.*-1/);
+  assert.equal(bookingAdjustment({...row,reviewed_amount:null}),"");
+  assert.equal(bookingAdjustment({...row,balju_line:null}),"");
+  const result=auditRoundedSale({side:"sale",start:"2026-02-01",end:"2026-02-01",goods:9771,issues:[],
+    items:[{uid:"U1",order:"O",goods:9771,qty:3,shipping:0,total:9771,issues:[]}]},{finance:{
+    entries:[{...row,id:"S",kind:"sale",party_id:"P",balju_order:"O",quantity:3}],
+    activity:[{id:"S",effective_on:"2026-02-01",factor:1}]}}, "P");
+  assert.equal(result.diff,1n);
+  assert.match(result.rows[0].at(-1),/상품 차액 1원.*10원 반올림 세액 -1원/);
+}
 {
   const item={id:"i",sku_id:"p",kind:"sale",party_id:"A",freight_key:"K",booking_batch:"B",state:"draft",reviewed_freight:3200,
     original_booking:{fee:3100},balju_order:"O",balju_line:"1"};

@@ -1007,8 +1007,12 @@ def draft(db, uid, data, receipt_group=None):
             raise Invalid("발주모아 전표는 품목을 지정한 매입·매출만 가능합니다.")
         entry["balju_line"] = text(data, "baljuLine", 64)
         entry["balju_order"] = text(data, "baljuOrder", 100)
+        # Match the unadjusted source exactly, then round only the new ledger entry.
+        # The action keeps the reviewed amount and tax for reimport and price history.
         if money(data, "baljuAmount", 1) != entry["gross"]:
             raise Invalid("세액을 포함한 합계와 원본 상품금액이 다릅니다. 단가·세액을 확인하세요.")
+        entry["tax"] = rounded_product_tax(db, entry)
+        entry["gross"] = entry["quantity"] * entry["price"] + entry["tax"]
         if db.execute("""SELECT 1 FROM erp.ledger_entry WHERE kind=%s AND balju_line=%s
                       AND state<>'discarded' AND reversal_id IS NULL""", (kind,entry["balju_line"])).fetchone():
             raise Invalid("이미 등록된 발주모아 주문상품고유번호입니다. 초안과 확정 내역을 확인하세요.")
@@ -1020,7 +1024,7 @@ def draft(db, uid, data, receipt_group=None):
                 AND balju_link IS NULL AND balju_line IS NULL AND reversal_id IS NULL
                 AND state<>'discarded' AND quantity<=%s AND gross<=%s LIMIT %s""",
                 (kind,entry["party_id"],entry["sku_id"],entry["trade_date"],entry["trade_date"],
-                 entry["quantity"],max(entry["gross"], (entry["gross"] + 5) // 10 * 10),
+                 entry["quantity"],max(entry["gross"], data["baljuAmount"]),
                  None if "reviewedCandidates" in data else 1)).fetchall()
         if "reviewedCandidates" in data:
             current = sorted(f"{row['id']}:{row['state']}" for row in candidates)
@@ -1076,8 +1080,11 @@ def draft(db, uid, data, receipt_group=None):
 
 def last_trade(db, party_id, sku_id, kind, trade_date):
     return db.execute("""
-        SELECT e.id,e.price,e.gross,e.quantity,e.reference,e.trade_date
+        SELECT e.id,e.price,e.gross,e.quantity,e.reference,e.trade_date,
+               CASE WHEN e.balju_line IS NOT NULL AND origin.payload ? 'baljuLine'
+                    THEN (origin.payload->>'baljuAmount')::bigint END AS reviewed_amount
         FROM erp.ledger_entry e JOIN erp.action a ON a.id=e.decision_id
+        JOIN erp.action origin ON origin.id=e.id
         WHERE e.party_id=%s AND e.sku_id=%s AND e.kind=%s AND e.trade_date<=%s
           AND e.state='posted' AND e.reversal_id IS NULL
         ORDER BY e.trade_date DESC, a.created_at DESC, a.id DESC LIMIT 1""",
@@ -1357,7 +1364,7 @@ def copy_prefix(uid, data):
     return f"CP-{day(data):%Y%m%d}-{uid.hex[:10]}-"
 
 
-def rounded_copy_tax(db, row):
+def rounded_product_tax(db, row):
     """Copy the supply unchanged. Apply the policy to each new product line only."""
     if row["cost_type"]:
         return row["tax"]
@@ -1399,7 +1406,7 @@ def copy_slips(db, uid, data):
                       reference=f"{prefix}{index:02}")
         if r["kind"] in TRADES:
             values.update(party=str(r["party_id"]), sku=str(r["sku_id"]) if r["sku_id"] else "",
-                          qty=r["quantity"], tax=rounded_copy_tax(db, r), costType=r["cost_type"])
+                          qty=r["quantity"], tax=rounded_product_tax(db, r), costType=r["cost_type"])
         else:
             values["book"] = str(r["book_id"])
         draft(db, child_action(db, uid), values)
@@ -2291,6 +2298,8 @@ def read(db):
                CASE WHEN a.operation='draft' AND a.payload->'oneVoucher'='true'::jsonb
                     THEN coalesce(a.payload->>'manualItem','1') END AS voucher_line,
                a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,
+               CASE WHEN e.balju_line IS NOT NULL AND a.payload ? 'baljuLine'
+                    THEN a.payload->'baljuAmount' END AS reviewed_amount,
                CASE WHEN a.payload ? 'bookingBatch' AND a.payload ? 'originalBooking' THEN
                    jsonb_build_object('qty',a.payload#>'{{originalBooking,qty}}',
                        'unit',a.payload#>'{{originalBooking,unit}}','amount',a.payload#>'{{originalBooking,amount}}',

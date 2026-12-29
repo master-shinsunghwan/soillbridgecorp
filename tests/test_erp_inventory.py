@@ -4315,6 +4315,22 @@ class Inventory(unittest.TestCase):
         self.assertEqual([e["actor"] for e in events],[2,1])
         self.assertFalse(any(e["active"] for e in events))
 
+    def test_closing_keeps_ten_won_difference(self):
+        report, party, prior = self.closing_setup()
+        item = report["items"][0]
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        uid = self.code+"-extra"
+        draft = self.entry("sale",False,party=party,sku=sku,qty=1,price=2961,tax=296,baljuLine=uid,
+                   baljuOrder="ORD-02",baljuAmount=3257,date="2026-02-02")
+        self.write("post",entry=draft,basis=prior,priceChecked="yes")
+        report["items"].append(dict(item,uid=uid,order="ORD-02",goods=3257,qty=1,shipping=0,total=3257))
+        report["goods"] += 3257
+        report["total"] += 3257
+        row = self.closing_review(report)[0]
+        self.assertEqual(row["diff"],-3)
+        self.assertIn("10원 반올림 세액 +3원",str(row["rows"]))
+        self.assertIn("상품금액 차이",str(row["rows"]))
+
     def test_closing_offset_and_missing_rows(self):
         report, party, trade = self.closing_setup("purchase")
         item = report["items"][0]
@@ -4504,6 +4520,69 @@ class Inventory(unittest.TestCase):
                 path.write_text(json.dumps(dict(document,items=bad)),encoding="utf8")
                 with self.assertRaisesRegex(erp.Invalid,"운임표"):
                     preview()
+
+    def test_dispatch_ten_won_and_reviewed_unit(self):
+        import workhub_booking as book
+        files = self.booking_files(shipment=False)
+        code = files["prices"][0]["sku"]
+        headers = {"X-Workhub-Source":"direct","X-Workhub-Dispatch":"[]","X-Workhub-Rows":"[0,1]"}
+        with patch.object(book,"product_freight",return_value={code:(False,3257,False)}):
+            with erp.connect() as db:
+                preview = book.process(db,1,files,"preview",headers)
+            headers["X-Workhub-Review"] = preview["version"]
+            for price in (1, 999999999999):
+                headers["X-Workhub-Dispatch"] = f"[[0,3257,false,[[1,{price},4358]],false]]"
+                with self.assertRaises(erp.Invalid), erp.connect() as db:
+                    book.process(db,1,files,"apply",headers)
+            headers["X-Workhub-Dispatch"] = "[[0,3257,false,[[3,3257,4358]],false]]"
+            with erp.connect() as db:
+                result = book.process(db,1,files,"apply",headers)
+        rows = [e for e in self.ledger_state()["entries"] if e["booking_batch"]==result["batch"]]
+        self.assertEqual([e["gross"] for e in rows if e["cost_type"]],[3257,3257])
+        for e in rows:
+            if e["cost_type"]:
+                continue
+            buy = e["kind"]=="purchase"
+            self.assertEqual((e["original_booking"]["amount"],e["reviewed_amount"],e["price"],e["tax"],e["gross"]),
+                             (15400,9771,2961,887,9770) if buy else (22000,13074,3962,1184,13070))
+            self.write("post",entry=str(e["id"]),basis=preview["rows"][0 if buy else 1]["basis"],priceChecked="yes")
+        self.assertTrue(all("기존 전표와 원본 불일치" in r["reasons"] for r in self.booking(files,source="direct")["rows"]))
+        for source in files.values():
+            source[0]["uid"] += "-again"
+        for kind, unit in (("purchase",3257),("sale",4358)):
+            files["prices"][0][kind].update(price=unit,amount=unit*2)
+        preview = self.booking(files,source="direct")
+        self.assertEqual([(r["state"],r["amount"],r["erpAmount"],r["erpTax"]) for r in preview["rows"]],
+                         [("ready",6514,6510,588),("ready",8716,8720,796)])
+        result = self.booking(files,preview,source="direct")
+        batch = [e for e in self.ledger_state()["entries"] if e["booking_batch"]==result["batch"]]
+        self.assertEqual(sorted(e["gross"] for e in batch),[6510,8720])
+        self.assertEqual([r["state"] for r in self.booking(files,source="direct")["rows"]],["existing","existing"])
+
+    def test_booking_ten_won_partial_returns_and_exemption(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        uid = self.entry("sale",sku=sku,qty=3,price=2961,tax=888,baljuLine=self.code,baljuOrder="TEST",baljuAmount=9771)
+        self.entry("sale_return",target=uid,qty=1,price=2961,tax=296)
+        with self.assertRaisesRegex(erp.EntryChanged,"잔액"):
+            self.entry("sale_return",False,target=uid,qty=2,price=2961,tax=592)
+        with self.assertRaisesRegex(erp.EntryChanged,"세액"):
+            self.entry("sale_return",False,target=uid,qty=1,price=2961,tax=592)
+        self.entry("sale_return",target=uid,qty=2,price=2961,tax=591)
+        self.write("item_profile",sku=sku,revision=0,alias="면세",brand="",qty=None,price=None,taxFree=True)
+        with self.assertRaisesRegex(erp.Invalid,"면세"):
+            self.entry("purchase",False,sku=sku,qty=1,price=3257,tax=0,baljuLine=self.code,baljuOrder="TEST",baljuAmount=3257)
+        self.quantity(100,0,0,100)
+
+    def test_booking_single_source_exact_before_rounding(self):
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        data = dict(sku=sku,qty=1,price=2961,tax=296,baljuLine=self.code,baljuOrder="TEST")
+        with self.assertRaisesRegex(erp.Invalid,"원본 상품금액"):
+            self.entry("purchase",False,**data,baljuAmount=3258)
+        uid = self.entry("purchase",False,**data,baljuAmount=3257)
+        row = next(e for e in self.ledger_state()["entries"] if str(e["id"])==uid)
+        self.assertEqual((row["reviewed_amount"],row["price"],row["tax"],row["gross"]),(3257,2961,299,3260))
+        with self.assertRaisesRegex(erp.Invalid,"이미 등록"):
+            self.entry("purchase",False,**data,baljuAmount=3257)
 
     def test_dispatch_product_fee_and_edits(self):
         import workhub_booking as book

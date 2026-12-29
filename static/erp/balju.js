@@ -60,6 +60,7 @@ export function audit(report,db,partyId){
     }
     events.push({ref:e.reference,uid:parent?.balju_line,order:parent?.balju_order,
       link:parent?.balju_link,original:e.kind===side&&a.factor===1,
+      rounding:e.kind===side&&e.reviewed_amount!=null?sign*(e.gross-e.reviewed_amount):0,
       credit:sign<0,qty:sign*e.quantity,goods:sign*e.gross});
   }
   const key=r=>JSON.stringify([r.uid,r.order,r.credit]);
@@ -78,7 +79,11 @@ export function audit(report,db,partyId){
         const gross=candidates.reduce((sum,e)=>sum+BigInt(e.goods),0n);
         remaining.delete(k);
         if(r.qty!==qty)checks.push("원장 수량 "+fmt(qty));
-        if(BigInt(r.goods)!==gross)checks.push("상품 차액 "+fmt(BigInt(r.goods)-gross)+"원");
+        if(BigInt(r.goods)!==gross){
+          checks.push("상품 차액 "+fmt(BigInt(r.goods)-gross)+"원");
+          const delta=candidates.reduce((sum,e)=>sum+e.rounding,0);
+          if(delta)checks.push("10원 반올림 세액 "+(delta>0?"+":"")+fmt(delta)+"원");
+        }
       }
     }
     return [r.row,r.event,r.uid||"—",r.order||"—",fmt(r.qty),fmt(r.goods),fmt(r.shipping),
@@ -224,7 +229,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         if(old){
           if(candidates.length===1&&candidates[0].id!==old[0].party_id)return "기존 전표 거래처 불일치";
           if(old[0].balju_order!==r.order||old[0].sku_id!==sku?.id||
-              old.reduce((s,e)=>s+e.quantity,0)!==r.qty||old.reduce((s,e)=>s+e.gross,0)!==r[side].amount)
+              old.reduce((s,e)=>s+e.quantity,0)!==r.qty||old.reduce((s,e)=>s+(e.reviewed_amount??e.gross),0)!==r[side].amount)
             return "기존 전표와 원본 차이";
           return (old[0].state==="draft"?"초안 ":"확정 ")+old.map(e=>e.reference).join(", ");
         }

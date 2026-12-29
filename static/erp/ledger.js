@@ -1,4 +1,5 @@
-import {amountHTML,amountTone,highlightWon} from "./amounts.js";
+import {amountHTML,amountTone,highlightWon,entryAmountIssue,roundItemGross} from "./amounts.js";
+export {roundItemGross};
 import {dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
@@ -5217,18 +5218,6 @@ function wholeWonInput(value){
   return /^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(value);
 }
 
-// Round once after quantity × unit price. Neither the supply nor unit price changes.
-export function roundItemGross(qty,price,tax,exempt=false){
-  if(entryAmountIssue({qty,price,tax}))return null;
-  const supply=BigInt(qty)*BigInt(price),before=supply+BigInt(tax);
-  const gross=(before+5n)/10n*10n;
-  if(before===gross)return null;
-  if(exempt&&BigInt(tax)===0n)return {error:"면세 품목은 세액을 늘릴 수 없습니다. 공급가액이 10원 단위가 되도록 단가·수량을 확인하세요."};
-  if(gross<supply)return {error:"10원 단위 반올림 시 세액이 음수가 됩니다. 단가·수량과 세액을 확인하세요."};
-  if(gross>=1000000000000n)return {error:"10원 단위 반올림 후 합계가 12자리를 초과합니다."};
-  return {before:Number(before),gross:Number(gross),tax:Number(gross-supply),delta:Number(gross-before)};
-}
-
 function itemRoundingText(result){
   if(result.error)return result.error;
   return "품목별 10원 반올림 · 합계 "+money(result.before)+"원 → "+money(result.gross)+
@@ -9861,7 +9850,7 @@ function setReviewText(element,text){
 }
 
 // Imported totals are fixed to the file's order line. The server repeats this check.
-function bindSourceTotal(form,source){
+function bindSourceTotal(form,source,exempt){
   const panel=form.querySelector("[data-source-check]"),f=form.elements;
   const {row,side}=source;
   const expected=row[side].amount;
@@ -9871,9 +9860,10 @@ function bindSourceTotal(form,source){
   return (save=false)=>{
     const result=compareEntryTotal(expected,[{qty:f.qty.value,price:f.price.value,tax:f.tax.value}]);
     const text=result.state==="incomplete"?"단가와 세액을 입력하면 원본과 대조합니다.":totalCheckText(result);
-    setReviewText(status,text);
-    panel.dataset.state=result.state;
-    if(!save||result.state==="match")return true;
+    const change=result.state==="match"&&roundItemGross(f.qty.value,f.price.value,f.tax.value,exempt);
+    setReviewText(status,text+(change?" · "+itemRoundingText(change)+(change.error?"":" · 저장 세액 "+money(change.tax)+"원"):""));
+    panel.dataset.state=change?.error?"invalid":result.state;
+    if(!save||result.state==="match"&&!change?.error)return true;
     f.price.focus();
     return false;
   };
@@ -10912,16 +10902,6 @@ export function manualLineIssue(row){
   if(!row.sku)return {field:"sku",message:"등록된 품목을 선택하세요."};
   if(!row.memo.trim()||row.memo.startsWith("?"))return {field:"memo",message:"적요를 입력하거나 검색을 완료하세요."};
   return entryAmountIssue(row);
-}
-
-function entryAmountIssue(row){
-  if(!/^\d{1,8}$/.test(row.qty)||Number(row.qty)<=0)return {field:"qty",message:"수량을 1~99,999,999 사이의 정수로 입력하세요."};
-  if(!/^\d{1,12}$/.test(row.price)||Number(row.price)<=0)return {field:"price",message:"단가를 1원 이상의 12자리 이내 정수로 입력하세요."};
-  const supply=BigInt(row.qty)*BigInt(row.price);
-  if(supply>=1000000000000n)return {field:"price",message:"수량과 단가의 곱이 1조 원 미만이어야 합니다."};
-  if(!/^\d{1,12}$/.test(row.tax))return {field:"tax",message:"세액을 입력하세요. 세액이 없으면 0을 입력하세요."};
-  if(supply+BigInt(row.tax)>=1000000000000n)return {field:"tax",message:"세액을 포함한 합계가 1조 원 미만이어야 합니다."};
-  return null;
 }
 
 function privateQuoteName(quote){
@@ -12346,6 +12326,14 @@ function dispatchReturnHTML(original,entries,showOrder=true){
     parts.filter(Boolean).join(" · ")+"</small>";
 }
 
+export function bookingAdjustment(row){
+  if(!row.balju_line||!Number.isSafeInteger(row.reviewed_amount)||row.reviewed_amount===row.gross)return "";
+  const delta=row.gross-row.reviewed_amount;
+  return '<div class="finlines linkedTrades" data-booking-round><span>품목별 10원 반올림 · 검토 '+
+    amountHTML(row.reviewed_amount,true)+" → ERP "+amountHTML(row.gross,true)+
+    " · 세액 "+amountHTML((delta>0?"+":"")+delta,true)+"</span></div>";
+}
+
 function dispatchHTML(info,navigate=false){
   if(!info)return "";
   if(info.conflict)return '<div class="finlines linkedTrades" data-dispatch-evidence><strong class="baljuWarning">'+dispatchConflict+'</strong></div>';
@@ -12353,7 +12341,7 @@ function dispatchHTML(info,navigate=false){
   const original=row.original_booking;
   const parts=["출고 검토",esc(row.source_shipped),esc(order),esc(row.balju_line)];
   if(original){
-    const unit=row.gross/row.quantity,diff=row.gross-original.amount;
+    const reviewed=row.reviewed_amount??row.gross,unit=reviewed/row.quantity,diff=reviewed-original.amount;
     const terms=(qty,price)=>money(qty)+" × "+amountHTML(price,true);
     if(original.qty!==row.quantity||original.unit!==unit){
       parts.push("원본(세포함) "+terms(original.qty,original.unit)+" → 검토 "+terms(row.quantity,unit),
@@ -13356,7 +13344,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${lineValue(k,v)}</strong></span>`).join("")}</div>
       ${itemNoteSummary(r)}
       ${slipNoteSummary(r)}
-      ${dispatchHTML(dispatch,true)}
+      ${dispatchHTML(dispatch,true)}${bookingAdjustment(r)}
       ${returnSourceLabel(originalTrade,r)?dispatchReturnHTML(originalTrade,db.finance.entries):""}
       ${links.length?`<div class="finlines linkedTrades"><strong>연결 내역</strong>
         ${links.map((e,i)=>`<button type="button" data-linked-history="${i}" aria-haspopup="dialog">
@@ -15585,7 +15573,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
         ${itemNoteSummary(r)}
         ${slipNoteSummary(r)}
-        ${dispatchHTML(dispatchEvidence(r,db.finance.entries))}
+        ${dispatchHTML(dispatchEvidence(r,db.finance.entries))}${bookingAdjustment(r)}
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
         ${impact?`<div class="totalCheck" data-decision-total><strong>${impact.total}</strong><small>${impact.detail}</small></div>`:
           `<p data-decision-total><strong>${r.receipt_group?"선택한 전표 배정액":"합계"} ${amountHTML(r.gross,true)}</strong>${r.book_id?"":"<small>세액 "+amountHTML(r.tax,true)+" 포함</small>"}</p>`}`;
@@ -16560,7 +16548,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,true):null;
     if(batch&&form.elements.slipNote)form.elements.slipNote.title="품목을 선택하기 전에는 F12로 품목 찾기";
     const reviewCandidates=source&&bindFileCandidates(form,source,payload);
-    if(source)checkTotal=bindSourceTotal(form,source);
+    if(source)checkTotal=bindSourceTotal(form,source,taxFreeItems.has(source.sku.id));
     $("moneyError").textContent="";
     const findItem=$("findItem");
     const itemHistory=$("voucherItemHistory");
