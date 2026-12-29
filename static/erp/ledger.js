@@ -10424,14 +10424,17 @@ export function returnQuantityOptions(kind,stock,quantity,max){
   return {suggested:cap?String(cap):"",draft:source,notice};
 }
 
+function knownStockCount(value){
+  return Number.isSafeInteger(value)||typeof value==="string"&&/^-?\d+$/.test(value);
+}
+
 export function manualKitAvailability(stocks,parts,qty){
   if(!parts.length||!/^\d{1,8}$/.test(qty)||!Number(qty))return null;
   const seen=new Set(),shortages=[];
   let capacity=null;
   for(const part of parts){
     const value=stocks.get(part.stock)?.available;
-    if(seen.has(part.stock)||!Number.isSafeInteger(part.qty)||part.qty<1||
-        !(Number.isSafeInteger(value)||typeof value==="string"&&/^-?\d+$/.test(value)))return null;
+    if(seen.has(part.stock)||!Number.isSafeInteger(part.qty)||part.qty<1||!knownStockCount(value))return null;
     seen.add(part.stock);
     const available=BigInt(value),perKit=BigInt(part.qty);
     const possible=available>0n?available/perKit:0n;
@@ -10472,6 +10475,61 @@ function showKitRequirements(panel,data,kits,qty,kind){
   panel.lastElementChild.textContent=manualKitRequirements(stocks,data.componentRecipes,kits,qty,kind).join("\n");
 }
 
+function validManualParts(stocks,recipes,kit,parts){
+  return kit.warehouse&&Array.isArray(parts)&&parts.length&&
+    new Set(parts.map(p=>p?.stock)).size===parts.length&&
+    parts.every(p=>p?.stock&&p.stock!==kit.id&&stocks.get(p.stock)?.warehouse===kit.warehouse&&
+      !recipes[p.stock]?.parts?.length&&Number.isSafeInteger(p.qty)&&p.qty>0);
+}
+
+// What-if only. A ledger-only kit may consume the same stock as another kit
+// or an explicit warehouse sale. Never allocate a kit to a guessed warehouse.
+export function manualSharedParts(items,stocks,recipes){
+  if(!items.some(item=>item.kitLines?.length)||items.some(item=>item.warning))return [];
+  const demand=new Map(),parents=new Map();
+  for(const stock of stocks.values()){
+    if(stock.code)parents.set(stock.code,parents.has(stock.code)?null:stock);
+  }
+  for(const [i,{line,code,unit,kitLines}] of items.entries()){
+    if(!line.manualStock&&!kitLines?.length)continue;
+    const kit=!line.manualStock;
+    const stock=kit?parents.get(code):stocks.get(line.manualStock);
+    if(!stock?.warehouse||!code||!unit||stock.code!==code||stock.unit!==unit||
+        !/^\d{1,8}$/.test(line.qty)||!Number(line.qty))return [];
+    const parts=recipes?.[stock.id]?.parts;
+    if(kit&&!validManualParts(stocks,recipes,stock,parts))return [];
+    if(!kit&&parts?.length)return [];
+    for(const part of kit?parts:[{stock:line.manualStock,qty:1}]){
+      if(!demand.has(part.stock))demand.set(part.stock,[]);
+      demand.get(part.stock).push({index:i,kit,qty:BigInt(line.qty)*BigInt(part.qty)});
+    }
+  }
+  const shared=[];
+  for(const [id,uses] of demand){
+    if(uses.length<2||!uses.some(use=>use.kit))continue;
+    const stock=stocks.get(id);
+    if(!stock.code||!stock.unit||!knownStockCount(stock.available))return [];
+    const need=uses.reduce((sum,use)=>sum+use.qty,0n),available=BigInt(stock.available);
+    shared.push({stock,uses,need,available,missing:need>available?need-available:0n});
+  }
+  return shared;
+}
+
+function sharedPartPreview(shared){
+  if(!shared.length)return "";
+  const short=shared.filter(row=>row.missing>0n).length;
+  return `<details class="priceNote" data-shared-parts data-internal-note ${short?"open":""}>
+    <summary>세트와 함께 출고할 때 · 공통 구성품 ${shared.length}건${short?` · <strong class="lineConflict">부족 ${short}건</strong>`:""}</summary>
+    <small>조회 시점 기준 · 세트는 장부만 반영하며 이 계산으로 재고를 예약하거나 차감하지 않습니다.</small>
+    ${shared.map(({stock,uses,need,available,missing})=>{
+      const qty=n=>money(n)+esc(stock.unit);
+      return `<p>${esc(stock.warehouse)} · ${esc(stock.code)} · ${esc(stock.name)}<br>
+        ${uses.map(use=>(use.index+1)+"번 "+(use.kit?"세트":"단품")+" "+qty(use.qty)).join(" + ")} = ${qty(need)}<br>
+        판매가능 ${qty(available)} · ${missing?`<strong class="lineConflict">${qty(missing)} 부족</strong>`:"잔여 "+qty(available-need)}</p>`;
+    }).join("")}
+  </details>`;
+}
+
 export function manualKitRequirements(stocks,recipes,parents,qty,kind){
   const kits=parents.filter(kit=>recipes?.[kit.id]?.parts?.length);
   if(!kits.length)return [];
@@ -10481,9 +10539,7 @@ export function manualKitRequirements(stocks,recipes,parents,qty,kind){
   for(const kit of kits){
     lines.push(kit.warehouse+" · "+money(qty)+"세트");
     const parts=recipes[kit.id].parts;
-    if(!kit.warehouse||new Set(parts.map(p=>p?.stock)).size!==parts.length||
-        parts.some(p=>!p?.stock||p.stock===kit.id||stocks.get(p.stock)?.warehouse!==kit.warehouse||
-          recipes[p.stock]?.parts?.length||!Number.isSafeInteger(p.qty)||p.qty<1)){
+    if(!validManualParts(stocks,recipes,kit,parts)){
       lines.push("구성품 창고와 수량을 확인하세요.");
       continue;
     }
@@ -11058,7 +11114,7 @@ export function manualPreviewNote(value,single){
   </details>`;
 }
 
-function previewManualLines(items,heading,caption,conflict,form,categories,catalog,kind,stocks,edit){
+function previewManualLines(items,heading,caption,conflict,form,categories,catalog,kind,stocks,recipes,edit){
   const {date,slipCategory,slipNote,slipPriority,noProof}=form.elements;
   const single=form.querySelector("#manualVoucher").checked;
   const proof=noProof?.disabled?null:noProof;
@@ -11105,6 +11161,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${slipCategory&&!slipCategory.disabled?'<button type="button" data-review-category>거래범주 확인</button>':""}</p>`:""}
     ${manualPreviewMarks(slipPriority?.value,proof?.checked,proof?.dataset.basis==="true",single)}
     ${manualPreviewNote(slipNote?.value,single)}
+    ${kind==="sale"&&!conflict&&complete===items.length?sharedPartPreview(manualSharedParts(items,stocks,recipes)):""}
     ${dateIssue?`<p class="baljuWarning">${esc(dateIssue)} <button type="button" data-review-date>거래일 확인</button></p>`:""}
     <div class="pickerList">${rows}</div>
     <p>${complete===items.length?complete+"건":items.length+"건 중 입력 완료 "+complete+"건만 합산"} · 공급가 ${money(supply)}원 · 세액 ${money(tax)}원 · <strong>합계 ${money(supply+tax)}원</strong></p>
@@ -11668,7 +11725,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     const payment=manualPreviewPayment(f.kind.value,single.checked,f.paymentMethod?.value,payload.duePlan,book);
     const caption=[f.date.value,f.party.selectedOptions[0]?.text,f.reference.value,
       single.checked?"한 전표":"품목별 분리",payment].filter(Boolean).join(" · ");
-    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),form,db.finance.slipCategories,catalog,f.kind.value,stockById,index=>{
+    previewManualLines(items,heading,caption,voucherConflict(lines,single.checked,f.kind.value,stockById),form,db.finance.slipCategories,catalog,f.kind.value,stockById,db.componentRecipes,index=>{
       if(!preview.isConnected||save.disabled)return;
       const row=lines[index];
       const issue=manualLineIssue(row);

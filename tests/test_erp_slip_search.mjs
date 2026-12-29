@@ -6197,7 +6197,35 @@ import {manualWarehouseHint,manualWarehouseReset,manualWarehouseResetText,return
   assert.equal(rows[0].id,"0");
   console.log("PASS manual warehouse comparison excludes selected shortage and keeps stock order");
 }
-import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements} from "../static/erp/ledger.js";
+import {manualKitAvailability,warehouseKitCapacity,manualKitRequirements,manualSharedParts} from "../static/erp/ledger.js";
+{
+  const stock=(id,warehouse="본창고",code=id)=>({id,code,warehouse,unit:"개",available:14});
+  const stocks=new Map([stock("KIT"),stock("SET"),stock("PAN"),stock("LID"),stock("P2","보조","PAN")].map(s=>[s.id,s]));
+  const recipes={KIT:{parts:[{stock:"PAN",qty:3},{stock:"LID",qty:1}]},SET:{parts:[{stock:"PAN",qty:1}]}};
+  const kit={code:"KIT",line:{qty:"3"},unit:"개",kitLines:["소요량"]};
+  const pan={code:"PAN",line:{qty:"6",manualStock:"PAN"},unit:"개"};
+  const set={...kit,code:"SET"};
+  const check=(items,db=stocks,rules=recipes)=>manualSharedParts(items,db,rules);
+  const [short]=check([pan,kit]);
+  assert.deepEqual(short.uses,[{index:0,kit:false,qty:6n},{index:1,kit:true,qty:9n}]);
+  assert.equal(short.need,15n);
+  assert.equal(short.missing,1n);
+  assert.equal(check([kit,set])[0].need,12n);
+  assert.equal(check([kit,set])[0].missing,0n);
+  assert.equal(check([kit,set,pan])[0].missing,4n);
+  assert.equal(check([kit,{...pan,line:{qty:"5",manualStock:"PAN"}}])[0].missing,0n);
+  assert.equal(stocks.get("PAN").available,14);
+  for(const other of [{...pan,line:{qty:"6"}},{...pan,line:{qty:"6",manualStock:"P2"}},
+      {...pan,unit:"박스"},{...pan,warning:"중복"},{...pan,line:{qty:"0",manualStock:"PAN"}}])
+    assert.deepEqual(check([kit,other]),[]);
+  for(const parts of [[{stock:"P2",qty:1}], [...recipes.KIT.parts,...recipes.KIT.parts], [null], []])
+    assert.deepEqual(check([kit,pan],stocks,{KIT:{parts}}),[]);
+  assert.deepEqual(check([kit,pan],new Map(stocks).set("k2",stock("k2","보조","KIT"))),[]);
+  assert.deepEqual(check([kit,pan],new Map(stocks).set("PAN",{...stock("PAN"),available:null})),[]);
+  assert.deepEqual(check([kit,pan],stocks,{...recipes,PAN:recipes.SET}),[]);
+  assert.deepEqual(check([kit,pan],stocks,{}),[]);
+  console.log("PASS manual preview shares component demand only across unambiguous kit and selected warehouse rows");
+}
 {
   const parents=[{id:"p",warehouse:"본창고"},{id:"q",warehouse:"보조"}];
   const stocks=new Map([["a",{warehouse:"본창고",code:"PAN",name:"팬",unit:"개",available:8}],
