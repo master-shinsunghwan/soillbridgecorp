@@ -2713,7 +2713,7 @@ import {statementComparisonRows,filterStatementComparison,comparisonPrintError} 
   console.log("PASS side-specific statement amounts, source memo, original sale vs return, real zero vs missing and invalid amount filters");
 }
 
-import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,purchaseLinkTotals} from "../static/erp/ledger.js";
+import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineReview,purchaseSnapshotMatches,tradeLinkSnapshotMatches,tradeRefreshError,purchaseLinkTotals} from "../static/erp/ledger.js";
 {
   const line=(state,gross)=>({state,entry:{gross}});
   const matches=Array.from({length:51},()=>line("확정",1100));
@@ -2737,6 +2737,14 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   const sale={...party,trade_side:"sale"};
   const sales={...db,parties:[sale]};
   const linked=(patch,kind="sale")=>tradeLinkSnapshotMatches(sales,{...sales,...patch},"P","S",kind);
+  const period={party:"P",side:"sale",start:"2026-01-01",end:"2026-01-30"};
+  const refresh=(closedPeriods,rows=[{sku:"S"}])=>tradeRefreshError(sales,
+    {...sales,finance:{products:[sku],entries:[],closedPeriods}},"P","sale",rows);
+  assert.equal(refresh([period]),"");
+  assert.equal(refresh([],[{sku:""}]),"");
+  for(const periods of [undefined,null,[{...period,side:"income"}],[{...period,start:"2026-02-01"}]])
+    assert.match(refresh(periods),/정산 마감/);
+  for(const rows of [[],[{sku:"S"},{sku:"other"}]])assert.match(refresh([],rows),/품목/);
   assert.ok(linked({}));
   assert.equal(linked({},"purchase"),false);
   assert.equal(linked({},"sale_return"),false);
@@ -3234,7 +3242,7 @@ import {quickSettlementReview,settlementAvailabilityChange,settlementReselectNot
   console.log("PASS settlement reselect compares availability only for the same open original");
 }
 import {journalReturnDateChoice} from "../static/erp/ledger.js";
-import {repeatedTradeReview,repeatedChargeWarning,previousTradeState} from "../static/erp/ledger.js";
+import {repeatedTradeReview,repeatedChargeWarning,previousTradeState,refreshedCashDraft} from "../static/erp/ledger.js";
 {
   const a={id:"a",reference:"CONT",state:"draft",kind:"sale",party_id:"P",sku_id:"S",
     trade_date:"2026-12-23",quantity:1,price:2961,tax:299,gross:3260};
@@ -3348,6 +3356,20 @@ import {closedDateChoice,copiedTradeDateChoice,tradeDateReview,reversalArchiveRe
     /출금 합계 2,200원 · 예상 장부 잔액 -2,700원/);
   assert.doesNotMatch(repeatedCashWarning(cash,fields,[]),/예상 장부 잔액/);
   const posted={...cash,state:"posted"};
+  assert.match(previousDraftReview([cash],cash),/data-previous-status role="status"/);
+  assert.equal(refreshedCashDraft(cash,[cash]),cash);
+  assert.equal(refreshedCashDraft(cash,[{...posted,id:"other"}]),null);
+  assert.equal(refreshedCashDraft(cash,[posted]),posted);
+  assert.equal(refreshedCashDraft(cash,[{...posted,reversal_id:"R"}]).reversal_id,"R");
+  for(const rows of [undefined,[cash,posted],...[{book_id:"C"},{trade_date:"2026-12-22"},
+    {reference:"other"},{memo:"수정"},{kind:"expense"},{gross:900},{bank_ref:"import"},
+    {state:"draft",reversal_id:"R"},{state:"invalid"}].map(change=>[{...posted,...change}])]){
+    const current=refreshedCashDraft(cash,rows);
+    assert.equal(current.state,"unknown");
+    const note=repeatedCashWarning(cash,fields,books,current);
+    assert.match(note,/잔액을 다시 갱신/);
+    assert.doesNotMatch(note,/예상 장부 잔액|두 건|이미 확정/);
+  }
   assert.match(repeatedCashWarning(cash,fields,books,posted),/이미 확정/);
   assert.doesNotMatch(repeatedCashWarning(cash,fields,books,posted),/두 건|예상 장부 잔액/);
   assert.equal(repeatedCashWarning(cash,fields,books,null),"");
