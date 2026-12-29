@@ -1,7 +1,7 @@
 import {amountHTML,amountTone,highlightWon,entryAmountIssue,roundItemGross} from "./amounts.js";
 export {roundItemGross};
-import {dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
-export {ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
+import {bookingAdjustment,dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+export {bookingAdjustment,ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,mirrorSlipDisplay,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
@@ -11282,13 +11282,24 @@ export function ledgerHistorySide(row){
   if(row.kind==="purchase"||row.kind==="purchase_return")return "purchase";
 }
 
-function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntry,through}={}){
+// Link refresh checks duplicates only. Keep F8 on the same snapshot as the displayed price.
+export function tradeBasisNotice(entries,linked,scope){
+  if(entries===linked)return "";
+  if(!Array.isArray(linked))return "연결 거래와 대조 불가 · 장부를 다시 조회하세요.";
+  return latestPrice(entries,scope)?.id!==latestPrice(linked,scope)?.id?
+    "이전 단가 근거 전표가 바뀌었습니다. 현재 내역은 기존 조회 기준입니다. 장부를 다시 조회한 뒤 확인하세요.":
+    "연결 거래 재조회는 이전 단가와 F8 내역에 반영되지 않습니다.";
+}
+
+function showVoucherHistory(db,partyId,side,product,{fromLedger=false,returnEntry,through,linked=db}={}){
   const voucherParty=db.parties.find(p=>p.id===partyId);
   // The prior price on an unsaved trade is selected by transaction day and ledger, not row order.
   const tradeBasis=through&&voucherParty&&trades.includes(side)?{
     side,sku:product.id,party:partyId,through,
     entry:latestPrice(db.finance.entries,{sku_id:product.id,kind:side,party_id:partyId,trade_date:through})?.id
   }:null;
+  if(tradeBasis&&linked!==db)tradeBasis.notice=tradeBasisNotice(db.finance.entries,linked?.finance?.entries,
+    {sku_id:product.id,kind:side,party_id:partyId,trade_date:through});
   slipSearch(db,null,product.code,null,null,{fromVoucher:true,fromLedger,fromReturn:!!returnEntry,returnEntry,voucherParty,side,tradeBasis},product);
 }
 
@@ -12737,15 +12748,6 @@ function dispatchReturnHTML(original,entries,showOrder=true){
   parts.push(freightAdjustment(info));
   return '<small class="'+(missing?"baljuWarning":"priceNote")+'" data-return-dispatch>'+
     parts.filter(Boolean).join(" · ")+"</small>";
-}
-
-export function bookingAdjustment(row,compact=false){
-  if(!row.balju_line||!Number.isSafeInteger(row.reviewed_amount)||row.reviewed_amount===row.gross)return "";
-  const delta=row.gross-row.reviewed_amount;
-  const detail="품목별 10원 반올림 · 검토 "+amountHTML(row.reviewed_amount,true)+" → ERP "+amountHTML(row.gross,true)+
-    " · 세액 "+amountHTML((delta>0?"+":"")+delta,true);
-  return compact?'<small data-booking-round>'+detail+'</small>':
-    '<div class="finlines linkedTrades" data-booking-round><span>'+detail+'</span></div>';
 }
 
 function dispatchHTML(info,navigate=false){
@@ -17057,7 +17059,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(sku.disabled||!sku.value)return;
       const product=db.finance.products.find(p=>p.id===sku.value);
       if(product)showVoucherHistory(db,form.elements.party.value,form.elements.kind.value,product,
-        {through:!source&&!shipment&&priceCutoff(form.elements.date)});
+        {through:!source&&!shipment&&priceCutoff(form.elements.date),linked:linkData(form.elements.party.value,product.id)});
     };
     const issued=$("lookupSaleStatements");
     const purchases=$("lookupPurchaseLinks");
@@ -17331,6 +17333,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         form.oninput();
         const time=fresh.asOf?.slice(11,19);
         status.textContent=(button===reloadDraft?"전체 품목 ":"")+label+" 조회 완료"+(time?" · "+time+" (한국)":"");
+        if(button===reloadLinks&&!source&&!shipment)status.textContent+=" · 이전 단가와 F8 내역은 기존 조회 기준";
       }catch{
         if(active()){
           status.textContent=label+" 조회 실패 · 기존 조회값 유지 · 다시 시도하세요.";

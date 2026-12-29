@@ -715,6 +715,20 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
+import {tradeBasisNotice} from "../static/erp/ledger.js";
+{
+  const scope={party_id:"P",sku_id:"SKU",kind:"purchase",trade_date:"2026-12-28"};
+  const old={...scope,id:"B",price_order:1,state:"posted"};
+  const next={...old,id:"A",price_order:2};
+  const entries=[old];
+  assert.equal(tradeBasisNotice(entries,entries,scope),"");
+  assert.match(tradeBasisNotice(entries,null,scope),/대조 불가/);
+  for(const patch of [{sku_id:"X"},{kind:"sale"},{party_id:"S"},{trade_date:"2026-12-29"},{state:"draft"},{reversal_id:"C"}])
+    assert.doesNotMatch(tradeBasisNotice(entries,[old,{...next,...patch}],scope),/바뀌었습니다/);
+  assert.match(tradeBasisNotice(entries,[old,next],scope),/근거 전표가 바뀌었습니다/);
+  assert.match(tradeBasisNotice(entries,[{...old,reversal_id:"C"}],scope),/근거 전표가 바뀌었습니다/);
+  assert.match(tradeBasisNotice([],entries,scope),/근거 전표가 바뀌었습니다/);
+}
 import {linkedTradeRows,dispatchEvidence,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
 import {dispatchProduct} from "../static/erp/booking.js";
 import {audit as auditRoundedSale} from "../static/erp/balju.js";
@@ -743,6 +757,19 @@ import {audit as auditRoundedSale} from "../static/erp/balju.js";
     activity:[{id:"S",effective_on:"2026-02-01",factor:1}]}}, "P");
   assert.equal(result.diff,1n);
   assert.match(result.rows[0].at(-1),/상품 차액 1원.*10원 반올림 세액 -1원/);
+}
+{
+  const base={kind:"sale",sku_id:"P",balju_order:"O",balju_line:"L",reviewed_amount:3257,gross:3260,tax:299};
+  assert.match(bookingAdjustment(base,true),/3,257.*3,260.*\+3원/);
+  assert.match(bookingAdjustment({...base,kind:"purchase",factor:-1},true),/-3,257.*-3,260.*-3원/);
+  assert.match(bookingAdjustment({...base,factor:-1,reviewed_amount:3264}),/-3,264.*-3,260.*\+4원/);
+  for(const patch of [{kind:"purchase_return"},{kind:"sale_return"},{cost_type:"shipping"},{balju_line:""},{reviewed_amount:null}])
+    assert.equal(bookingAdjustment({...base,...patch}),"");
+  for(const patch of [{reviewed_amount:3254},{reviewed_amount:3265},{tax:2},{tax:-1},{tax:3261},{reviewed_amount:"3257"},{gross:3259}]){
+    const bad=bookingAdjustment({...base,...patch},true);
+    assert.match(bad,/검토액 확인 필요/);
+    assert.doesNotMatch(bad,/10원 반올림/);
+  }
 }
 {
   const item={id:"i",sku_id:"p",kind:"sale",party_id:"A",freight_key:"K",booking_batch:"B",state:"draft",reviewed_freight:3200,

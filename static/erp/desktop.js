@@ -1016,6 +1016,25 @@ export function slipOrigin(row,entries,freight){
   return result;
 }
 
+// A reversal negates the original line. A return has its own amount and never inherits this comparison.
+export function bookingAdjustment(row,compact=false){
+  if(!row?.balju_line||row.cost_type||row.kind&&!["sale","purchase"].includes(row.kind))return "";
+  const {reviewed_amount:before,gross,tax}=row;
+  if(before==null||before===gross)return "";
+  const valid=Number.isSafeInteger(before)&&before>0&&Number.isSafeInteger(gross)&&
+    Math.round(before/10)*10===gross&&gross>0&&
+    (tax==null||Number.isSafeInteger(tax)&&tax>=0&&tax<gross&&before>=gross-tax);
+  const sign=row.factor===-1?-1:1;
+  let detail="기장 전 검토액 확인 필요";
+  if(valid){
+    const delta=sign*(gross-before);
+    detail="품목별 10원 반올림 · 검토 "+amountHTML(sign*before,true)+" → ERP "+amountHTML(sign*gross,true)+
+      " · 세액 "+amountHTML((delta>0?"+":"")+delta,true);
+  }
+  return compact?'<small data-booking-round>'+detail+'</small>':
+    '<div class="finlines linkedTrades" data-booking-round><span>'+detail+'</span></div>';
+}
+
 function orderDetail(info){
   return [info.order&&"발주모아 "+info.order,info.line&&"주문행 "+info.line].filter(Boolean).join(" · ");
 }
@@ -2366,6 +2385,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       const empty=previous&&!previous.entry?"거래일 기준으로 이 거래처와 품목의 이전 확정 단가가 없습니다.":
         productHistory&&emptyProductHistory(db,index,q.code);
       summary.textContent=(empty||"조건에 맞는 확정 전표가 없습니다.")+range+(stats.hidden?"":" 아래 집계는 기간 전체입니다.");
+      if(tradeBasis?.notice)summary.textContent="기존 조회 결과 · "+summary.textContent+" · "+tradeBasis.notice;
       showReturnScope();
       print.disabled=stats.hidden;
       return;
@@ -2395,6 +2415,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(includesLinkedReturns(q))summary.textContent+=" · 연결 반품과 취소는 각 처리일 기준입니다.";
     if(q.currentSpec?.trim())summary.textContent+=" · 현재 품목대장 규격으로 검색했습니다.";
     if(aliasScope)summary.textContent+=" · "+aliasScope;
+    if(tradeBasis?.notice)summary.textContent+=" · "+tradeBasis.notice;
     showReturnScope();
     const heading=slipPrintTitle(mode,shown,found,tabbed);
     const caption=heading?`<caption>${esc(heading)}<br><small data-print-conditions>${esc(slipPrintConditions(q,fields.order.selectedOptions[0].text))}</small></caption>`:"";
@@ -2418,7 +2439,9 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
         const stock=showStocks&&stockDetails.get(r.id);
         const info=r.originInfo;
         const details=[info.charge,autoOrder?orderDetail({...info,order:""}):orderDetail(info)].filter(Boolean).join(" · ");
+        const adjustment=r.sku_id?bookingAdjustment(r,true):"";
         const current=(details?`<small data-order-detail data-internal-note>${esc(details)}</small>`:"")+
+          (adjustment?`<span data-internal-note>${adjustment}</span>`:"")+
           (stock?`<small data-internal-note data-history-stock>${esc(stock)}</small>`:"")+
           (spec?`<small data-internal-note data-history-spec>현재 규격 · ${esc(spec)}</small>`:"")+
           (applied?`<small data-internal-note data-history-alias>거래 당시 전용 별칭 · ${esc(applied)}</small>`:"");
@@ -6011,8 +6034,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
     const noteHit=journalNoteHit(r,v.query,r&&v.query?journalSearchFields(r,products,currentSpecs,columns):[]);
     const allocationStock=r?.settlement_group&&sourceStock?.(entries.get(r.target_id),r);
     const info=r?.originInfo||slipOrigin(r,entries,freight),detail=orderDetail(info);
+    const adjustment=r?.sku_id?bookingAdjustment(r,true):"";
     $("dayItems").innerHTML=`<table>${slipLineTable(r,product,voucher,products,{detailDb:db,charge:info.charge})}</table>
       ${detail?`<div class="dayNoteHit" data-order-detail data-internal-note>${esc(detail)}</div>`:""}
+      ${adjustment?`<div class="dayNoteHit" data-internal-note>${adjustment}</div>`:""}
       ${returnProgress(r,returns.get(r?.id),product?.unit)}
       ${allocationStock?`<div class="dayNoteHit" data-allocation-stock>배정 원전표 창고·수량 · ${esc(allocationStock)}</div>`:""}
       ${r?.reversed_on&&r.reason?`<div class="dayNoteHit">${esc(r.reversed_on)} · 취소 사유 · ${esc(r.reason)}</div>`:""}
