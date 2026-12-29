@@ -113,7 +113,7 @@ import {plannedBookPreview,previewTradeRow} from "../static/erp/ledger.js";
   assert.equal(book.balance,200);
   console.log("PASS hypothetical settlement uses full valid trade only");
 }
-import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis,manualLineAdjustment,taxForRepricedLine} from "../static/erp/ledger.js";
+import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis,retainedRoundingBasis,manualLineAdjustment,taxForRepricedLine} from "../static/erp/ledger.js";
 {
   const shared={id:"hidden",name:"같은 상호",code:"S1"};
   assert.equal(manualBookCaption(shared,false),"S1 · 같은 상호");
@@ -161,6 +161,17 @@ import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis,
     assert.deepEqual(roundItemGross(row.qty,row.price,restored),basis.change);
   }
   console.log("PASS quantity and price edits reapply rounding to the original line tax without drift");
+  const next={...row,party:"S2"};
+  for(const [basis,raw] of [[up,"296"],[down,"301"]]){
+    const pending=retainedRoundingBasis({...row,party:""},basis);
+    const same=retainedRoundingBasis(next,pending);
+    assert.equal(same.party,"S2");
+    assert.equal(basis.party,"S1");
+    assert.equal(taxForRepricedLine({...next,price:"2966"},same),raw);
+    for(const change of [{price:"2962"},{qty:"2"},{tax:"300"},{sku:"LID"},{kind:"purchase"}])
+      assert.equal(retainedRoundingBasis({...next,...change},basis),null);
+  }
+  console.log("PASS changing only the party on a retained manual item never compounds the displayed adjustment");
 }
 {
   assert.deepEqual(roundItemGross("1","2961","296"),{before:3257,gross:3260,tax:299,delta:3});

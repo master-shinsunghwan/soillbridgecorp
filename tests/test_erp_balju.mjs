@@ -1,4 +1,4 @@
-import {audit,linkComparison} from "../static/erp/balju.js";
+import {audit,linkComparison,linkSelectionError} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
 import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
 {
@@ -562,4 +562,34 @@ console.log("PASS linked splits, unrelated rows, fees, shipping refunds and corr
   assert.equal(review(101,Array(101).fill([1,3257])).match,false);
   assert.equal(review(1,[]).match,false);
   console.log("PASS exact posted links with advisory per-line rounding and no inferred matches");
+}
+{
+  const sku={id:"a",code:"A",unit:"개",name:"팬"};
+  const row={order:"S-101",uid:"A-1",sku:"A",qty:2,sale:{ok:true,price:3260,amount:6520}};
+  const source={row,sku,party:"s",side:"sale",company:"공통"};
+  const line={kind:"sale",state:"posted",party_id:"s",sku_id:"a",quantity:1,price:2961,tax:299,gross:3260};
+  const parts=[{...line,id:"e1",reference:"1"},{...line,id:"e2",reference:"2"}];
+  const db={actor:1,permissions:["erp_finance_view","erp_finance_write"],
+    parties:[{id:"s",trade_side:"sale",code:"S",name:"공통"},{id:"p",trade_side:"purchase",code:"P",name:"공통"}],
+    finance:{products:[sku],entries:parts}};
+  const check=change=>{
+    const fresh=structuredClone(db);
+    change(fresh,fresh.finance,fresh.finance.entries[0]);
+    return linkSelectionError(db,fresh,source,"s",new Map(parts.map(e=>[e.id,e])));
+  };
+  assert.equal(check((_,f)=>f.entries.reverse()),"");
+  assert.equal(check((_,f)=>f.entries.push({...line,id:"e3",balju_line:"A-10"},
+    {...line,id:"e4",balju_line:"A-1",kind:"purchase"},{...line,id:"e5",balju_line:"A-1",reversal_id:"r"})),"");
+  assert.match(check((_,f)=>f.entries.push({...line,id:"e3",balju_line:"A-1"})),/고유번호/);
+  assert.match(check((_,f,e)=>f.entries.push(e)),/선택한 전표/);
+  assert.match(check((_,f)=>f.entries.pop()),/선택한 전표/);
+  for(const diff of [{kind:"purchase"},{party_id:"p"},{sku_id:"b"},{state:"draft"},{reversal_id:"r"},
+    {quantity:2},{price:2962,tax:298},{gross:3257},{balju_link:"x"},{movement_id:"ship"}])
+    assert.match(check((_,f,e)=>Object.assign(e,diff)),/선택한 전표/);
+  assert.match(check(d=>d.actor++),/계정/);
+  assert.match(check(d=>d.parties[0].code="S2"),/거래처/);
+  assert.match(check(d=>d.parties.push({id:"x",name:" 공통 ",trade_side:"sale"})),/거래처/);
+  assert.match(check((_,f)=>f.products.push({...sku,id:"b",code:"a"})),/품목/);
+  assert.match(check((_,f)=>f.products[0].unit="박스"),/품목/);
+  console.log("PASS exact party, product and selected split entries checked again before linking an order line");
 }

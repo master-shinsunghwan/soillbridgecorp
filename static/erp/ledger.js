@@ -5896,6 +5896,13 @@ export function lineRoundingBasis(row,previous,change){
     previous.qty===qty&&previous.price===price&&previous.tax===tax?previous:null;
 }
 
+// If the operator changes only the party on a retained manual line, its
+// displayed tax is still adjusted. Preserve the arithmetic, not price approval.
+export function retainedRoundingBasis(row,basis){
+  if(!basis||!row.sku||basis.party===row.party)return basis;
+  return lineRoundingBasis({...row,party:basis.party},basis)?{...basis,party:row.party}:null;
+}
+
 // The displayed tax already includes the last ten-won adjustment. Repricing
 // the same item must start from the entered tax, even after several edits.
 export function taxForRepricedLine(row,basis){
@@ -18065,13 +18072,25 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(findItem)findItem.onclick=()=>findCatalog();
     if(manual&&findItem&&form.elements.sku&&form.elements.qty){
       const {sku,qty}=form.elements;
+      // Only a quick-entry detour from the SKU has a return destination.
+      // Normal quantity entry still advances to the price.
+      let returnSku="";
       const switchItemQuantity=e=>{
-        if(e.code!=="NumpadDivide"||!plainEntryKey(e,true))return;
+        if(!plainEntryKey(e,true))return;
+        if(e.key==="Enter"&&e.target===qty&&returnSku&&returnSku===sku.value&&!sku.disabled){
+          e.preventDefault();
+          if(writing||e.repeat||!qty.reportValidity())return;
+          focusSlipField(sku);
+          return;
+        }
+        if(e.code!=="NumpadDivide")return;
         if(sku.disabled||qty.disabled||qty.readOnly||findItem.hidden||!sku.value)return;
         e.preventDefault();
         if(writing||e.repeat)return;
+        returnSku=quickDay&&e.target===sku?sku.value:"";
         focusSlipField(e.target===sku?qty:sku);
       };
+      qty.addEventListener("blur",()=>{returnSku="";});
       sku.addEventListener("keydown",switchItemQuantity);
       qty.addEventListener("keydown",switchItemQuantity);
     }
@@ -18341,12 +18360,17 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const roundTrade=op==="add"&&!needsBook&&!source;
     function alignTradeTax(editing){
       const f=form.elements;
-      if(!roundTrade||!f.tax||f.tax.readOnly||f.tax.disabled||f.costType?.value||!trades.includes(f.kind.value)){
+      if(!roundTrade||!f.tax||f.tax.readOnly||f.costType?.value||!trades.includes(f.kind.value)){
         terms.roundingBasis=null;
         return null;
       }
       const row={party:f.party?.value,kind:f.kind.value,sku:f.sku?.value,
         qty:f.qty.value,price:f.price.value,tax:f.tax.value};
+      if(manual)terms.roundingBasis=retainedRoundingBasis(row,terms.roundingBasis);
+      if(f.tax.disabled){
+        terms.roundingBasis=lineRoundingBasis(row,terms.roundingBasis);
+        return null;
+      }
       const baseTax=taxForRepricedLine(row,terms.roundingBasis);
       if(baseTax!==row.tax){
         if(terms.taxBasis?.tax===row.tax)terms.taxBasis={...terms.taxBasis,tax:baseTax};
@@ -18512,7 +18536,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           findItem.textContent=missing?(f.kind.value==="sale"?"매출처 먼저 선택":"매입처 먼저 선택"):"품목 찾기";
           f.sku.title=f.qty.title=findItem.hidden||missing?"":"품목 찾기 (F12)";
           if(manual&&f.sku.title&&f.sku.value){
-            f.sku.title+=" · 숫자 키패드 ÷ 수량으로 이동";
+            f.sku.title+=quickDay?" · 숫자 키패드 ÷ 수량으로 이동 후 Enter로 품목 복귀":" · 숫자 키패드 ÷ 수량으로 이동";
             f.qty.title+=" · 숫자 키패드 ÷ 품목으로 이동";
           }
           if(quickDay&&f.sku.title&&!f.sku.disabled&&f.sku.value)

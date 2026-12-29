@@ -178,6 +178,45 @@ export function linkComparison(source,quantity,entries){
   return {qty,amount,diff,match,hint};
 }
 
+// Links do not change balances. Another reviewer can link a posted line
+// without changing the totals shown by this window.
+export function linkSelectionError(db,fresh,{row,side,sku,party,company},partyId,selected){
+  if(!fresh||fresh.actor!==db.actor||!["erp_finance_view","erp_finance_write"].every(p=>fresh.permissions?.includes(p)))
+    return "로그인 계정 또는 권한이 변경되었습니다. 다시 로그인하세요.";
+  const changed="선택한 전표의 상태나 금액이 변경되었습니다. 원장을 새로 조회하세요.";
+  if(!["purchase","sale"].includes(side)||!row[side]?.ok||!selected.size||selected.size>100)return changed;
+  let original;
+  for(const data of [db,fresh]){
+    const parties=data.parties?.filter(p=>p.id===partyId);
+    const current=parties?.[0];
+    if(!current||parties.length!==1||(current.trade_side&&current.trade_side!==side)||
+        original&&["code","name","trade_side"].some(key=>original[key]!==current[key])||
+        party&&(party!==partyId||identity(current.name)!==identity(company)||
+          data.parties.some(p=>p.id!==partyId&&(!p.trade_side||p.trade_side===side)&&identity(p.name)===identity(company))))
+      return "거래처 코드·상호·매입매출 구분을 다시 확인하세요.";
+    original=current;
+    const products=data.finance?.products?.filter(p=>p.id===sku.id||identity(p.code)===identity(row.sku));
+    if(products?.length!==1||identity(sku.code)!==identity(row.sku)||
+        ["id","code","name","unit"].some(key=>products[0][key]!==sku[key]))
+      return "품목 코드·명칭·단위가 변경되거나 중복되었습니다. 다시 조회하세요.";
+    if(!Array.isArray(data.finance.entries))return changed;
+    const found=new Map();
+    for(const entry of data.finance.entries){
+      if(entry.kind===side&&entry.balju_line===row.uid&&!entry.reversal_id&&entry.state!=="discarded")
+        return "해당 주문상품고유번호에 연결된 전표가 있습니다. 기존 내역을 확인하세요.";
+      if(!selected.has(entry.id))continue;
+      const prior=selected.get(entry.id);
+      if(found.has(entry.id)||entry.kind!==side||entry.party_id!==partyId||entry.sku_id!==sku.id||
+          entry.state!=="posted"||entry.reversal_id||entry.balju_line||entry.balju_link||
+          ["id","trade_date","reference","movement_id","quantity","price","tax","gross"].some(k=>entry[k]!==prior[k]))
+        return changed;
+      found.set(entry.id,entry);
+    }
+    if(found.size!==selected.size||!linkComparison(row[side],row.qty,[...found.values()]).match)return changed;
+  }
+  return "";
+}
+
 export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
   const dialog=el("baljuDialog"), files=el("baljuFiles"), picker=el("baljuPicker");
   const out=el("baljuResult"), note=el("baljuStatus"), party=el("baljuParty");
@@ -360,7 +399,9 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         const line=add(list,"label","");
         const tick=add(line,"input","");
         tick.type="checkbox";tick.checked=selected.has(e.id);
-        add(line,"span",detail);
+        const info=add(line,"span",detail);
+        add(info,"br","");
+        add(info,"small","단가 "+fmt(e.price)+"원 · 공급가 "+fmt(e.gross-e.tax)+"원 · 세액 "+fmt(e.tax)+"원");
         add(line,"strong",e.quantity+sku.unit+" · "+fmt(e.gross)+"원");
         tick.onchange=()=>{
           if(tick.checked)selected.set(e.id,e);else selected.delete(e.id);
@@ -373,15 +414,23 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
     selector.onchange=()=>{selected.clear();choices();};
     search.oninput=choices;
     close.onclick=()=>modal.close();
-    save.onclick=async()=>{
+    const submit=async()=>{
       if(save.disabled)return;
+      const partyId=selector.value,token=generation,lines=new Map(selected);
+      err.textContent="";
       const request=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
       const controls=modal.querySelectorAll("input:enabled,select:enabled,button:enabled");
       controls.forEach(c=>c.disabled=true);
       modal.oncancel=e=>e.preventDefault();
       try{
-        await api({op:"link_balju",actor:db.actor,request,kind:side,party:selector.value,sku:sku.id,
-          entries:[...selected.keys()],baljuLine:row.uid,baljuOrder:row.order,baljuAmount:row[side].amount,qty:row.qty});
+        const fresh=await api();
+        if(!modal.open||save.onclick!==submit)return;
+        if(token!==generation||!dialog.open||partyId!==selector.value)
+          throw Error("선택한 파일 또는 거래처가 변경되었습니다. 다시 조회하세요.");
+        const issue=linkSelectionError(db,fresh,source,partyId,lines);
+        if(issue)throw Error(issue);
+        await api({op:"link_balju",actor:db.actor,request,kind:side,party:partyId,sku:sku.id,
+          entries:[...lines.keys()],baljuLine:row.uid,baljuOrder:row.order,baljuAmount:row[side].amount,qty:row.qty});
         modal.close();
         if(!await refresh("기존 전표 연결 완료")){
           clear();files.value="";
@@ -391,9 +440,16 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
         render();
         note.textContent=row.order+" · "+selected.size+"건 연결 완료. 재고와 장부 금액은 그대로입니다.";
       }catch(error){err.textContent=error.message;}
-      finally{controls.forEach(c=>c.disabled=false);modal.oncancel=null;}
+      finally{
+        if(save.onclick===submit){controls.forEach(c=>c.disabled=false);modal.oncancel=null;}
+      }
     };
-    modal.onclose=()=>{list.replaceChildren();selector.replaceChildren();search.oninput=selector.onchange=save.onclick=null;};
+    save.onclick=submit;
+    modal.onclose=()=>{
+      list.replaceChildren();selector.replaceChildren();
+      search.disabled=close.disabled=false;
+      search.oninput=selector.onchange=save.onclick=modal.oncancel=null;
+    };
     choices();modal.showModal();
   }
   picker.onchange=()=>{
