@@ -606,7 +606,7 @@ function draw(){
       statements:(data,rows)=>journalStatements(data,rows,api),history:entry=>showEntryHistory(db,api,entry),
       enterTrade:(kind,id)=>ledger.openJournal(db,kind,id,v),
       openPlan:entry=>planEditor(db,entry,api,refresh),
-      journalCopyBook,compareStatements,sourceStock:voucherStockLabels(db),
+      journalCopyBook,compareStatements:(data,filters)=>compareStatements(data,filters,api),sourceStock:voucherStockLabels(db),
       privateItem:row=>privateSlipAction(db,row,api,refresh),
       reviewMoves:db.permissions.includes("erp_view")&&db.permissions.includes("erp_finance_view")&&
         db.orders&&db.fulfilment?()=>reviewOrderVouchers(v):null,

@@ -547,8 +547,25 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #statementComparison :is(th,td){white-space:normal;overflow-wrap:anywhere;text-align:left;padding:8px;line-height:1.5}
 #statementComparison :is(th,td):nth-child(3){width:20%}
 #statementComparison :is(th,td):is(:nth-child(4),:nth-child(5),:nth-child(6)){width:11%;text-align:right}
-.comparisonTable td span{display:block}
-#statementComparison td span+span{color:var(--muted);margin-top:5px}
+.comparisonTable td>span{display:block}
+#statementComparison td>[data-side=saved]{color:var(--muted)}
+:is(#statementComparison,#statementPrint) .comparisonTable td{vertical-align:top}
+:is(#statementComparison,#statementPrint) .comparisonTable td>[data-amount]{display:block;text-align:right}
+:is(#statementComparison,#statementPrint) .comparisonTable [data-amount]{white-space:normal;min-width:0;overflow-wrap:anywhere}
+:is(#statementComparison,#statementPrint) .comparisonTable td[data-label="합계"]>[data-amount],
+#statementComparison [role=status] [data-amount],#statementPrint .comparisonSummary [data-amount]{font-weight:750}
+#statementPrint .comparisonSummary{font-weight:600}
+@supports (grid-template-rows:subgrid){
+ @media print,screen and (min-width:761px){
+  :is(#statementComparison,#statementPrint) .comparisonTable,
+  :is(#statementComparison,#statementPrint) .comparisonTable :is(thead,tbody){display:block}
+  #statementComparison .comparisonTable thead{position:sticky;top:0;z-index:1}
+  :is(#statementComparison,#statementPrint) .comparisonTable tr{display:grid;grid-template-columns:17% 16% 20% 11% 10% 11% 15%;grid-auto-flow:column;row-gap:5px}
+  :is(#statementComparison,#statementPrint) .comparisonTable tr>:is(td,th):nth-child(n){width:auto;min-width:0}
+  :is(#statementComparison,#statementPrint) .comparisonTable tr td{display:grid;grid-row:1/3;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);align-items:start}
+  :is(#statementComparison,#statementPrint) .comparisonTable tr>:is(td,th):nth-child(n+4){text-align:right}
+ }
+}
 #statementComparison td strong{color:var(--green)}
 #statementComparison .different td strong{color:var(--clay)}
 @media screen and (max-width:1100px){
@@ -567,11 +584,18 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #statementComparison tr{display:block;border-top:3px solid var(--line)}
  #statementComparison tr td:nth-child(n){display:grid;grid-template-columns:1fr 1fr;width:100%;text-align:left;gap:3px 8px;min-width:0;padding:6px 12px}
  #statementComparison td:before{content:attr(data-label);grid-column:1/-1;color:var(--muted);font-size:11px}
- #statementComparison td span+span{margin:0}
+ #statementPrint .comparisonTable tbody tr{display:block}
+ #statementPrint .comparisonTable tbody tr td:nth-child(n),#statementComparison .comparisonTable tbody tr td:nth-child(n){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 8px;text-align:left;min-width:0}
+ #statementPrint .comparisonTable tbody td:before{grid-column:1/-1}
+ :is(#statementComparison,#statementPrint) .comparisonTable td>span{min-width:0;overflow-wrap:anywhere}
  #statementComparison>div.buttons{position:sticky;bottom:0;background:var(--soft)}
 }
 @media print{
  #statementComparison[open]{display:none!important}
+ /* Retain table groups so the column headings repeat after a page break. */
+ #statementPrint .comparisonTable{display:table;table-layout:fixed;width:100%}
+ #statementPrint .comparisonTable thead{display:table-header-group}
+ #statementPrint .comparisonTable tbody{display:table-row-group}
  #statementPrint .comparisonTable tr{break-inside:avoid}
 }
 #statementRegister[open]{display:flex;flex-direction:column;width:min(1220px,96vw)}
@@ -609,6 +633,13 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #statementRegister .issueLineInfo{grid-column:1/-1;overflow-wrap:anywhere;white-space:pre-wrap;padding:4px 6px;background:var(--soft);font-size:12px;text-align:left}
 #statementRegister .issueGrid :is(b,span){background:var(--surface);padding:5px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #statementRegister .issueGrid b{background:var(--soft);font-weight:550}
+#statementRegister .issueGrid [data-amount]{min-width:0;white-space:normal}
+#statementRegister .issueGrid [data-label="합계"],#statementRegister .buttons [role=status] [data-amount]{font-weight:750}
+#statementRegister .buttons [role=status] [data-amount]{width:auto;margin-right:0;max-width:100%;white-space:normal}
+@media screen{
+ #statementRegister .issueGrid span[data-trade-tone]{background:var(--trade-bg);color:var(--trade-fg);align-self:start;justify-self:start;padding:3px 5px}
+ #statementRegister .issueGrid span[data-trade-tone]:before{color:inherit}
+}
 #statementRegister .issueGrid :is(b,span):nth-child(n+6){text-align:right}
 @media screen and (max-width:760px){
  #statementRegister .issueSelected td:last-child{grid-column:1/-1}
@@ -641,7 +672,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #statementRegister[open]{scroll-padding-bottom:0}
 }
 @media print{
- #statementRegister[open]{display:none!important}
+ #statementRegister[open],body:has(#statementRegister[open]) #moneyDialog[open]{display:none!important}
 }
 #statementPrint{width:min(1140px,96vw)}
 #statementPrint .buttons{display:flex;flex-wrap:wrap;position:sticky;top:0;z-index:1;background:var(--soft);align-items:center}

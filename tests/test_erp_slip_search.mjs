@@ -2354,7 +2354,7 @@ import {priorityMark,priorityText,slipMemoCell} from "../static/erp/desktop.js";
   assert.match(slipMemoCell({memo:"가".repeat(100),slip_priority:"very_important"}),/매우중요.*data-slip-memo/);
   console.log("PASS internal priority labels preserve normal rows, escaping and long memo controls");
 }
-import {statementComparisonRows,filterStatementComparison} from "../static/erp/reports.js";
+import {statementComparisonRows,filterStatementComparison,comparisonPrintError} from "../static/erp/reports.js";
 {
   const sale={id:"s",state:"posted",party_id:"A",party:"판매처",party_code:"매출01",sku_id:"p",kind:"sale",
     reference:"S1",quantity:3,price:1000,gross:3300,tax:300,trade_date:"2026-12-20",balju_order:"주문01",balju_line:"uid1"};
@@ -2392,6 +2392,27 @@ import {statementComparisonRows,filterStatementComparison} from "../static/erp/r
   assert.equal(credit.live.tax,-100n);
   assert.equal(credit.difference,0n);
   const before=compare([sale,returned],[revision([sale])]);
+  {
+    const db={actor:3,permissions:["erp_finance_view","erp_finance_write"],parties:[{id:"A",name:sale.party,code:sale.party_code}],
+      finance:{entries:[sale,returned],products:[sku],revisions:[revision([sale])]}};
+    const fields={source:"live",party:"A",query:"주문번호:주문01 주문행:uid1"};
+    const check=(edits,filters=fields)=>comparisonPrintError(db,{...db,finance:{...db.finance,...edits}},
+      filters,filterStatementComparison(before,filters));
+    const another={...returned,id:"r2",reference:"R2"};
+    assert.equal(check({entries:[sale,returned,{...sale,id:"s2",balju_line:"uid2"}]}),"");
+    assert.equal(check({entries:[sale,returned,another]},{...fields,kind:"sale"}),"");
+    assert.match(check({entries:[sale,returned,another]}),/중단/);
+    assert.match(check({entries:[sale,{...returned,reversal_id:"void"}]}),/중단/);
+    assert.match(check({entries:[sale,{...returned,id:"r3"}]}),/중단/);
+    assert.match(check({entries:[{...sale,balju_line:"uid2"},returned]}),/중단/);
+    assert.match(check({revisions:[snapshot]},{...fields,source:"saved"}),/중단/);
+    assert.match(check({products:[{...sku,unit:"박스"}]}),/중단/);
+    assert.match(check({revisions:[revision([sale,sale])]}),/중단/);
+    assert.match(comparisonPrintError(db,{...db,actor:5},fields,before),/권한/);
+    assert.match(comparisonPrintError(db,{...db,permissions:["erp_finance_view"]},fields,before),/권한/);
+    assert.match(comparisonPrintError(db,{...db,parties:[]},fields,before),/중단/);
+    console.log("PASS statement comparison print replays filters, rejects replaced or missing lines and checks the actor");
+  }
   assert.deepEqual(before[1].reasons,["반입 미반영"]);
   assert.equal(before[1].difference,-1100n);
   const canceled=compare([sale,{...returned,reversal_id:"rev"}],[snapshot]);
