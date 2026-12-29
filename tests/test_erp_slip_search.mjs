@@ -8127,7 +8127,30 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   console.log("PASS private item renewal by serial, four modes, skipped and inactive products");
 }
 
-import {privateReportRow} from "../static/erp/ledger.js";
+import {privateReportRow,privatePrintSelection} from "../static/erp/ledger.js";
+{
+  const pan={sku_id:"pan",id:"1",price:2500},lid={sku_id:"lid",id:"2",price:1200};
+  const marks=privatePrintSelection(),rows=[pan,lid];
+  const order=(a,b)=>a.price-b.price;
+  marks.set([pan],true);
+  assert.deepEqual(marks.summary([lid]),{count:1,hidden:1,all:false});
+  marks.set(rows,true);
+  assert.deepEqual(marks.summary([lid]),{count:2,hidden:1,all:true});
+  assert.deepEqual(marks.rows(order),[lid,pan]);
+  assert.deepEqual(rows,[pan,lid]);
+  marks.set([lid],false);
+  assert.ok(marks.has(pan)&&!marks.has(lid));
+  assert.deepEqual(marks.summary([]),{count:1,hidden:1,all:false});
+  marks.retain([lid,{...pan,id:"3"}]);
+  assert.deepEqual(marks.rows(order),[]);
+  marks.set(rows,true);
+  marks.retain([{...pan,party_id:"other"}]);
+  assert.equal(marks.summary([]).count,0);
+  marks.set(rows,true);
+  marks.clear();
+  assert.equal(marks.rows(order).length,0);
+  console.log("PASS private print selection keeps filtered marks, sorts independently and drops stale book rows");
+}
 {
   const row={sku_id:"k",alias:"판매용 팬",quantity:3,price:3150,active:true};
   const product={code:"KIT",name:"세트",unit:"개"};

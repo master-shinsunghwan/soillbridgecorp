@@ -347,6 +347,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #privateItemBook .privateOnly input{width:17px;min-height:0;height:17px;accent-color:var(--green)}
 #tradePreview.privatePriceReport .buttons>div{grid-column:1/-1}
 #privateItemBook section{overflow:auto}
+#privateItemBook .privateMarks{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 12px;border-top:1px solid var(--line);background:var(--soft)}
+#privateItemBook .privateMarks span{flex:1;color:var(--green);font-size:13px;font-weight:600}
+#privateItemBook label.privateMark{display:flex;align-items:center;gap:6px;cursor:pointer;min-height:30px;font:inherit}
+#privateItemBook .privateMark input{width:17px;min-height:0;height:17px;flex:none;margin:0;accent-color:var(--green)}
+#privateItemBook tr:has([data-print-mark]:checked) td{background:var(--selected)}
 #privateItemBook tr:has(:is([data-private-option],[data-edit-private]):focus) td{background:var(--selected)}
 #privateItemBook :is([data-private-option],[data-edit-private]):focus-visible{outline:2px solid var(--leaf);outline-offset:2px}
 #privateItemBook table{display:table;width:100%;min-width:860px}
@@ -398,6 +403,11 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #privateItemBook .privateFilter>select{width:100%;grid-row:3;grid-column:1;padding-inline:3px}
  #privateItemBook .privateFilter label:nth-child(4){grid-row:2;grid-column:1}
  #privateItemBook .privateFilter [data-new]{grid-row:3;grid-column:2}
+ #privateItemBook .privateMarks{position:sticky;top:0;z-index:1;padding:6px 8px;gap:4px}
+ #privateItemBook tr:has([data-print-mark]){scroll-margin-top:86px}
+ #privateItemBook .privateMarks span{flex-basis:100%;order:-1}
+ #privateItemBook .privateMarks button{flex:auto;min-width:0;padding:6px 4px;font-size:12px}
+ #privateItemBook label.privateMark{min-height:38px}
  #privateItemBook .privateFilter [data-close]{grid-row:3;grid-column:2}
  #privateItemBook .privateFilter label:has([name=sortBy]){grid-row:6;grid-column:2}
  #privateItemBook .privateFilter [data-reset-private-sort]{grid-row:6;grid-column:1;padding-inline:4px}

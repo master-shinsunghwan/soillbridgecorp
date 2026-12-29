@@ -5065,7 +5065,30 @@ export function privateReportRow(row,product,{columns,brands,stock,shared,taxFre
   return [...cells,flags.join(" · ")];
 }
 
-function printPrivateBook(party,columns,rows,stopped,scope){
+// Marks refer to the exact snapshot rows, never to a display index or to
+// another revision of the same SKU. Filtering only changes the visible set.
+export function privatePrintSelection(){
+  const marked=new Set();
+  return {
+    retain(book){
+      const allowed=new Set(book);
+      for(const row of marked)if(!allowed.has(row))marked.delete(row);
+    },
+    has:row=>marked.has(row),
+    set(rows,checked){
+      for(const row of rows)checked?marked.add(row):marked.delete(row);
+    },
+    clear:()=>marked.clear(),
+    rows:compare=>[...marked].sort(compare),
+    summary(visible){
+      let shown=0;
+      for(const row of visible)if(marked.has(row))shown++;
+      return {count:marked.size,hidden:marked.size-shown,all:shown>0&&shown===visible.length};
+    }
+  };
+}
+
+function printPrivateBook(party,columns,rows,stopped,scope,selected=false){
   if(!rows.length||document.getElementById("tradePreview"))return;
   const dialog=document.createElement("dialog");
   dialog.id="tradePreview";
@@ -5074,7 +5097,7 @@ function printPrivateBook(party,columns,rows,stopped,scope){
   dialog.innerHTML=`<div class="buttons"><div><button type="button" data-close>닫기</button>
     <button type="button" class="primary">인쇄</button></div></div>
     <section><h2>전용품목대장 · ${esc(party)}</h2>
-      <p>내부용 · ${stopped?"사용 해제 장부 · ":""}조회 결과 ${rows.length}품목 · 기준단가 원, 세액 별도</p>
+      <p>내부용 · ${stopped?"사용 해제 장부 · ":""}${selected?"선택 내역":"조회 결과"} ${rows.length}품목 · 기준단가 원, 세액 별도</p>
       <p>${esc(scope)}</p>
       <div><table><thead><tr>${columns.map(h=>"<th>"+esc(h)+"</th>").join("")}</tr></thead>
       <tbody>${rows.map(row=>reportRow(row,columns)).join("")}</tbody></table></div></section>`;
@@ -5576,11 +5599,18 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     ${pick?"":`<label class="privateOnly"><input name="privateOnly" type="checkbox">전용품목장 사용 거래처만</label>`}
     <label>정렬<select name="sortBy">${opts(sort.options,"code")}</select></label>
     <button type="button" data-reset-private-sort>정렬 초기화</button>
-    ${write?'<button type="button" data-renew>전용품목 갱신</button><button type="button" class="primary" data-new>품목 추가</button><button type="button" data-print-private>인쇄</button>':""}
+    ${write?'<button type="button" data-renew>전용품목 갱신</button><button type="button" class="primary" data-new>품목 추가</button><button type="button" data-print-private>조회분 인쇄</button>':""}
     ${write?'<button type="button" data-copy-private>전용품목장 복사</button>':""}
     <button type="button" data-close>닫기</button></form>
     <div class="privateState" hidden><span></span>${write?'<button type="button" data-switch></button><button type="button" data-switch-back hidden>취소</button>':""}</div>
-    <p role="status"></p><section></section><form class="privateEdit" hidden></form>`;
+    <p role="status"></p>
+    ${write?`<div class="privateMarks" hidden>
+      <button type="button" data-mark-visible>조회분 전체 선택</button>
+      <span aria-live="polite" data-mark-count></span>
+      <button type="button" data-clear-marks>모두 해제</button>
+      <button type="button" data-preview-marks>선택 미리보기</button>
+    </div>`:""}
+    <section></section><form class="privateEdit" hidden></form>`;
   const filter=modal.querySelector(".privateFilter"),f=filter.elements;
   if(sortKey){
     try{f.sortBy.value=sort.read(localStorage.getItem(sortKey));}catch{}
@@ -5604,6 +5634,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   f.state.parentElement.after(mode);
   const editor=modal.querySelector(".privateEdit"),status=modal.querySelector("[role=status]");
   const printBook=filter.querySelector("[data-print-private]");
+  const marks=privatePrintSelection(),tools=modal.querySelector(".privateMarks");
   const list=modal.querySelector("section"),create=modal.querySelector("[data-new]");
   const chosen=new Map();
   let selectionSummary="";
@@ -5743,6 +5774,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       resetSwitch();
       toggle.focus();
     }
+    tools.addEventListener("click",()=>{if(pendingSwitch)resetSwitch();},true);
     back.onclick=cancelSwitch;
     toggle.onkeydown=e=>{
       if(e.repeat&&(e.key==="Enter"||e.key===" "))e.preventDefault();
@@ -5764,7 +5796,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       const selected=pendingSwitch;
       if(selected.party!==party||selected.side!==side)return cancelSwitch();
       switching=true;
-      filter.inert=list.inert=toggle.disabled=back.disabled=true;
+      tools.inert=filter.inert=list.inert=toggle.disabled=back.disabled=true;
       try{
         status.textContent="거래처와 전용품목장 전체를 확인하고 있습니다.";
         const issue=privateSwitchError(db,await api(),selected);
@@ -5777,7 +5809,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         draw();
         status.textContent=err.message;
       }finally{
-        filter.inert=list.inert=toggle.disabled=back.disabled=switching=false;
+        tools.inert=filter.inert=list.inert=toggle.disabled=back.disabled=switching=false;
       }
     };
     modal.oncancel=e=>{
@@ -5789,7 +5821,12 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   }
   function draw(){
     list.replaceChildren();
-    if(printBook){printBook.disabled=true;printBook.onclick=null;}
+    if(printBook){
+      tools.hidden=true;
+      printBook.disabled=true;
+      printBook.onclick=null;
+      if(!f.party.value)marks.clear();
+    }
     const stopped=setting()?.enabled===false;
     if(write)filter.querySelector("[data-copy-private]").disabled=stopped||!f.party.value;
     bar.hidden=!f.party.value||!!pick;
@@ -5800,15 +5837,18 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     if(!products.size){status.textContent="먼저 품목관리 대장에 상품을 등록하세요.";return;}
     const matches=ledgerMatcher(f.query.value,mode.value);
     const book=items();
+    const printable=printBook&&book.filter(row=>products.has(row.sku_id));
+    if(printBook)marks.retain(printable);
     const shared=stopped?new Set():sharedAliasSkus(book);
     const side=f.side.value;
     if(!stockBySide.has(side))stockBySide.set(side,privateStockTotals(db,side));
     const stock=stockBySide.get(side);
+    const compare=privateItemOrder(products,brands,stock,f.sortBy.value);
     const result=chosenOnly?[...chosen.values()]:(multi?multi.quotes:book).filter(row=>{
       const p=products.get(row.sku_id);
       return p&&(f.state.value==="all"||(f.state.value==="active")===row.active)&&
         matches([p.code,p.name,row.alias,brands.get(p.code)||""]);
-    }).sort(privateItemOrder(products,brands,stock,f.sortBy.value));
+    }).sort(compare);
     status.textContent=result.length+"품목 · 기준단가는 세액 별도 · 수량과 단가는 수기 전표에서 선택 적용합니다.";
     if(multi){
       limitAlert.clear();
@@ -5843,10 +5883,48 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         (hidden?" · 검색 결과 밖 "+hidden+"개 포함":"");
       status.insertAdjacentHTML("beforeend","　"+highlightWon(esc(selectionSummary)));
     }
-    if(!result.length)return;
-    const table=document.createElement("table");
     const headers=[...sort.columns.map(([,label])=>label),...(multi?[]:["상태","최근 변경 (한국)"]),
       ...(write?["관리"]:pick?["적용"]:[])];
+    const checks=new Map();
+    function updateMarks(){
+      const {count,hidden,all}=marks.summary(result);
+      tools.querySelector("[data-mark-count]").textContent="인쇄 선택 "+count+"개"+(hidden?" · 조회 밖 "+hidden+"개 포함":"");
+      tools.querySelector("[data-mark-visible]").textContent=all?"조회분 해제":"조회분 전체 선택";
+      tools.querySelector("[data-preview-marks]").disabled=!count;
+      tools.querySelector("[data-clear-marks]").disabled=!count;
+      for(const [row,box] of checks)if(box.checked!==marks.has(row))box.checked=marks.has(row);
+    }
+    if(printBook){
+      const preview=selected=>{
+        if(!modal.open||switching||!editor.hidden||f.side.value!==side)return;
+        const columns=headers.slice(0,headers.indexOf("상태")+1);
+        const context={columns:sort.columns,brands,stock,shared,taxFree,stopped};
+        const source=selected?marks.rows(compare):result;
+        if(!source.length||source.some(row=>row.party_id!==f.party.value||row.side!==side))return;
+        const rows=source.map(row=>privateReportRow(row,products.get(row.sku_id),context));
+        const asOf=Number.isFinite(Date.parse(db.asOf))?historyTime(db.asOf)+" (한국) 조회 기준":"조회 시각 미확인";
+        const scope=[asOf];
+        if(!selected)scope.push("개별 상태 "+f.state.selectedOptions[0].text);
+        scope.push(f.sortBy.selectedOptions[0].text);
+        if(selected){
+          const {hidden}=marks.summary(result);
+          if(hidden)scope.push("조회 밖 "+hidden+"개 포함");
+        }else if(f.query.value.trim())scope.push(mode.selectedOptions[0].text+" "+f.query.value.trim());
+        printPrivateBook(selectedBookLabel(),columns,rows,stopped,scope.join(" · "),selected);
+      };
+      printBook.disabled=!result.length;
+      printBook.title="현재 조회한 품목 전체 미리보기";
+      printBook.onclick=()=>preview(false);
+      const select=tools.querySelector("[data-mark-visible]");
+      select.disabled=!result.length;
+      select.onclick=()=>{marks.set(result,!marks.summary(result).all);updateMarks();};
+      tools.querySelector("[data-clear-marks]").onclick=()=>{marks.clear();updateMarks();};
+      tools.querySelector("[data-preview-marks]").onclick=()=>preview(true);
+      tools.hidden=!printable.length;
+      updateMarks();
+    }
+    if(!result.length)return;
+    const table=document.createElement("table");
     const head=table.createTHead().insertRow(),body=table.createTBody();
     for(const [index,label] of headers.entries()){
       const th=document.createElement("th");
@@ -5880,6 +5958,22 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         return td;
       }
       for(const value of [p.code,p.name,row.alias,...(brands.size?[brands.get(p.code)||""]:[]),p.unit])cell(value);
+      if(printBook){
+        const box=document.createElement("input"),label=document.createElement("label");
+        box.type="checkbox";
+        box.dataset.printMark=row.sku_id;
+        box.setAttribute("aria-label",p.code+" "+p.name+" 인쇄 선택");
+        box.checked=marks.has(row);
+        box.onchange=()=>{
+          if(pendingSwitch)resetSwitch();
+          marks.set([row],box.checked);
+          updateMarks();
+        };
+        checks.set(row,box);
+        label.className="privateMark";
+        label.append(box,p.code);
+        tr.cells[0].replaceChildren(label);
+      }
       const descriptions=[];
       if(shared.has(row.sku_id)){
         const hint=document.createElement("small");
@@ -5982,18 +6076,6 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       if(pick)tr.lastElementChild.dataset.choiceLabel=p.code+" · "+p.name;
     }
     list.append(table);
-    if(printBook){
-      printBook.disabled=false;
-      printBook.onclick=()=>{
-        const columns=headers.slice(0,headers.indexOf("상태")+1);
-        const context={columns:sort.columns,brands,stock,shared,taxFree,stopped};
-        const rows=result.map(row=>privateReportRow(row,products.get(row.sku_id),context));
-        const asOf=Number.isFinite(Date.parse(db.asOf))?historyTime(db.asOf)+" (한국) 조회 기준":"조회 시각 미확인";
-        const scope=[asOf,"개별 상태 "+f.state.selectedOptions[0].text,f.sortBy.selectedOptions[0].text];
-        if(f.query.value.trim())scope.push(mode.selectedOptions[0].text+" "+f.query.value.trim());
-        printPrivateBook(selectedBookLabel(),columns,rows,stopped,scope.join(" · "));
-      };
-    }
   }
   function closeEditor(original){
     editor.hidden=true;
@@ -6008,7 +6090,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     bar.hidden=true;
     const request=requestKey(),party=f.party.value,side=f.side.value;
     let current;
-    list.hidden=filter.hidden=true;
+    tools.hidden=list.hidden=filter.hidden=true;
     editor.hidden=false;
     status.textContent=f.party.selectedOptions[0].text+" · "+kinds[side];
     editor.innerHTML=select("sku","품목코드 · 품목명",Array.from(products,([id,p])=>
