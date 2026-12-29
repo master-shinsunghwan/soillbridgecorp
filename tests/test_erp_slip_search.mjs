@@ -7841,6 +7841,43 @@ const finance={
     {id:"s",factor:1,effective_on:"2026-12-21"}]
 };
 const data=slipIndex(finance);
+import {dispatchFreightIndex} from "../static/erp/desktop.js";
+{
+  const item={...sale,party_id:"A",state:"posted",booking_batch:"B",balju_order:"SO-2",balju_line:"U2",
+    freight_key:"F2",original_booking:{fee:3100},reviewed_freight:3900};
+  const other={...item,id:"s2",balju_line:"U3",reference:"TEST-03"};
+  const fee={id:"f",party_id:"A",kind:"sale",state:"posted",booking_batch:"B",reference:"F2",
+    freight_key:"F2",cost_type:"shipping",reviewed_freight:3900,gross:3900,memo:"별도 비용"};
+  const refund={id:"refund",party_id:"A",kind:"sale_return",state:"posted",reference:"R",target_id:"f",gross:3900};
+  const rows=[item,other,fee,refund];
+  const search=dispatchFreightIndex(rows);
+  assert.equal(search.get("f").freightOrder,"SO-2");
+  assert.equal(fee.freightOrder,undefined);
+  assert.equal(fee.balju_order,undefined);
+  assert.equal(copyableSlip(fee,false),false);
+  assert.equal(journalCopyBook(fee),"");
+  assert.equal(copyableSlip({...fee,booking_batch:null,freight_key:null},false),true);
+  const pick={entry:search.get("f"),search:[fee.memo]};
+  for(const lookup of [returnLookup,settlementLookup,ledgerLineLookup]){
+    assert.ok(lookup("주문번호:SO-2")(pick));
+    assert.ok(!lookup("주문번호:SO-2 주문행:U2")(pick));
+    assert.ok(!lookup("주문번호:so-2")(pick));
+  }
+  const activity=rows.map(e=>({id:e.id,factor:1,effective_on:"2026-12-28"}));
+  const ix=slipIndex({...finance,entries:rows,activity});
+  const ids=q=>findSlips(ix,{baljuOrder:"SO-2",...q}).map(e=>e.id).sort();
+  assert.deepEqual(ids({}),["f","s","s2"]);
+  assert.deepEqual(ids({baljuLine:"U2"}),["s"]);
+  assert.deepEqual(ids({includeReturns:true}),["f","refund","s","s2"]);
+  for(const change of [{party_id:"B"},{kind:"purchase"},{booking_batch:"Z"},{reference:"X"},{gross:3200},
+      {freight_key:null},{state:"discarded"},{sku_id:"p"},{balju_order:"edited"}]){
+    assert.equal(dispatchFreightIndex([item,{...fee,...change}]).size,0);
+  }
+  assert.equal(dispatchFreightIndex([item,fee,{...other,balju_order:"SO-3"}]).size,0);
+  assert.equal(dispatchFreightIndex([item,fee,{...fee,id:"dup"}]).size,0);
+  assert.equal(dispatchFreightIndex([fee]).size,0);
+  console.log("PASS one verified charge per dispatch order, no line alias, manual copy or cross-party lookup");
+}
 import {returnHistoryScope} from "../static/erp/desktop.js";
 {
   for(const side of ["sale","purchase"]){

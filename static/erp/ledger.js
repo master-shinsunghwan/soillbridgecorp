@@ -1,5 +1,5 @@
 import {amountHTML,amountTone,highlightWon} from "./amounts.js";
-import {ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {dispatchFreightIndex,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -1300,7 +1300,7 @@ const sign = r => r.factor===-1 ? -1 : 1;
 export function copyBlockReason(r,cashView){
   if(r?.state!=="posted")return "확정 전표만 가능";
   if(r.factor===-1||r.reversal_id)return "취소 전표";
-  if(r.balju_order||r.balju_line||r.balju_link)return "발주모아 연결";
+  if(r.booking_batch||r.balju_order||r.balju_line||r.balju_link)return "발주모아 연결";
   if(r.movement_id)return "물류 수불 연결";
   if(r.bank_ref)return "통장 거래 연결";
   if(r.receipt_group)return "일괄 수금 연결";
@@ -12583,12 +12583,18 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const text=settlementBalancePreview(row,entries.get(id),op,plans.get(id),pendingByTarget.get(id));
     return `<div class="priceNote" data-allocation-balance>${highlightWon(esc(text||"원전표 잔액 확인 필요"))}</div>`;
   }
-  let movementById,returnReference,sourceStock;
+  let movementById,returnReference,sourceStock,freight;
+  const searchEntry=row=>freight.has(row.id)?{...row,freightOrder:freight.get(row.id).freightOrder}:row;
+  const lookupOrder=row=>{
+    const order=freight.get(row.id)?.freightOrder;
+    return order?"발주모아 "+order+" · 주문 택배비"+(row.combined_approved?" · 합포":""):orderReference(row);
+  };
   function prepareLedger(data,key,state){
     db=data;mode=key;view=state;
     sourceStock=voucherStockLabels(db);
     movementById=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
     entries=new Map(db.finance.entries.map(e=>[e.id,e]));
+    freight=dispatchFreightIndex(db.finance.entries);
     returnReference=returnReferenceLookup(entries,db.finance.activity);
     creditBalances=returnCreditBalances(entries);
     plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
@@ -12774,8 +12780,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
-      const found=matchingSlipLine(r,view.id,e=>match({entry:e,skuCode:skuCodes?.get(e.sku_id),search:[e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
-        e.target,e.party_code,e.reason,e.balju_line,e.balju_order,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),products.get(e.sku_id),searchSpecs.get(e.sku_id)]}));
+      const found=matchingSlipLine(r,view.id,e=>match({entry:searchEntry(e),skuCode:skuCodes?.get(e.sku_id),search:[e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
+        e.target,e.party_code,e.reason,e.balju_line,e.balju_order||freight.get(e.id)?.freightOrder,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),products.get(e.sku_id),searchSpecs.get(e.sku_id)]}));
       if(found)listHits.set(r,found.id);
       return !!found;
     });
@@ -13629,8 +13635,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     }
     quickPicker?.close();
     const limits=new Map();
-    const identity=r=>[r.party_code,r.party,recentVoucherLabel(r),products.get(r.sku_id)||r.memo,
-      currentSpecs.get(r.sku_id),orderReference(r),shipmentLabel(r)].filter(Boolean).join(" · ");
+    const identity=r=>[r.party_code,r.party,recentVoucherLabel(r),freight.has(r.id)?"":products.get(r.sku_id)||r.memo,
+      currentSpecs.get(r.sku_id),lookupOrder(r),shipmentLabel(r)].filter(Boolean).join(" · ");
     const summary=r=>["미결 "+money(r.remaining)+"원",r.draft>0n&&"초안 "+money(r.draft)+"원 제외",
       limits.get(r.id)<r.free&&day+" 기준",kinds[kind]+" 가능 "+money(limits.get(r.id))+"원",
       limits.get(r.id)===0n&&"거래일 확인 필요"].filter(Boolean).join(" · ");
@@ -13648,7 +13654,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const label=r.trade_date+" · "+identity(r)+" · "+summary(r);
       const basis=settlementBreakdown(r,linked);
       const amounts={합계:r.gross,미결:r.remaining,초안:r.draft??0n,가능:limit};
-      return {entry:r,skuCode:skuCodes.get(r.sku_id),option:[r.id,label],amounts,movementLine:journalMovementLine(r,movementById),
+      return {entry:searchEntry(r),skuCode:skuCodes.get(r.sku_id),option:[r.id,label],amounts,movementLine:journalMovementLine(r,movementById),
         search:[label,r.reference,r.memo,r.slip_note,r.item_note,appliedPrivateName(r,false),basis.text,...basis.terms,...scheduleFor(r).terms]};
     });
     showOriginals({op:"pickSettlement",kind,quickDay:day,ledgerDay:restore?.ledgerDay&&day,ledgerParty:restore?.ledgerParty},name+" · 미결 "+(paying?"매입":"매출")+" 선택",candidates,(f,info,id,scoped)=>{
@@ -13696,7 +13702,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const warehouses=new Map(canMove()?db.stock.map(s=>[s.id,s.warehouse]):[]);
     const stockSource=e=>canMove()?returnStockSource(e):"";
     const source=e=>{
-      return [orderReference(e),shipmentLabel(e),
+      return [lookupOrder(e),shipmentLabel(e),
         returnWarehouseHint(e,warehouses.get(e.manual_stock_id))||stockSource(e)].filter(Boolean).join(" · ");
     };
     const room=e=>e.movement_id?"원전표 잔여 "+money(returnRoom(e))+" · 회수분 중 반입 가능 "+
@@ -13704,7 +13710,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const returns=originalReturns(entries);
     const scheduleFor=e=>originalSchedule(e,plans.get(e.id),pendingByTarget.get(e.id));
     const candidates=originals.map(e=>{
-      const label=[e.trade_date,recentVoucherLabel(e),e.party,e.party_code,products.get(e.sku_id)||e.memo,
+      const label=[e.trade_date,recentVoucherLabel(e),e.party,e.party_code,freight.has(e.id)?"":products.get(e.sku_id)||e.memo,
         currentSpecs.get(e.sku_id),
         room(e),pendingLabel(e),source(e),e.remaining?"미결 "+money(e.remaining)+"원":"완납"].filter(Boolean).join(" · ");
       const balance=returnBalance(e,returned.get(e.id));
@@ -13716,7 +13722,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       // The original line balance excludes pending returns, not payments or recovery limits.
       if(balance)Object.assign(quantities,{잔여공급가:balance.supply,잔여세액:balance.tax,잔여합계:balance.total});
       const warehouse=hasManualWarehouse(e)?warehouses.get(e.manual_stock_id):null;
-      return {entry:e,skuCode:skuCodes.get(e.sku_id),option:[e.id,label],quantities,warehouse,stockSource:stockSource(e),movementLine:journalMovementLine(e,movementById),
+      return {entry:searchEntry(e),skuCode:skuCodes.get(e.sku_id),option:[e.id,label],quantities,warehouse,stockSource:stockSource(e),movementLine:journalMovementLine(e,movementById),
         search:[label,e.reference,e.memo,e.slip_note,e.item_note,appliedPrivateName(e,false),...scheduleFor(e).terms,
         ...(returns.get(e.id)||[]).map(({row})=>row.reference),
         ...originalAmountTerms(e.price,e.gross,left>0&&left<e.quantity?balance?.total:undefined)],blocked:blocked(e)};
@@ -13726,7 +13732,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       const options=matches.filter(c=>!c.blocked).map(c=>c.option);
       f.original.innerHTML='<option value="">선택</option>'+opts(originalOptions(options,entries,f.originalOrder.value),id);
       const current=entries.get(f.original.value);
-      info.textContent=current?[current.party_code,recentVoucherLabel(current),products.get(current.sku_id),current.memo,
+      info.textContent=current?[current.party_code,recentVoucherLabel(current),products.get(current.sku_id),freight.has(current.id)?"":current.memo,
         currentSpecs.get(current.sku_id),
         source(current),"원수량 "+money(current.quantity),room(current),pendingLabel(current)].filter(Boolean).join(" · "):
         !scoped.length?"선택한 거래처의 원전표가 없습니다. 거래처 조건을 확인하세요.":
@@ -13836,7 +13842,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyTitle").textContent=title+(request.quickDay?" · "+request.quickDay:"");
     $("moneyFields").innerHTML='<label class="slipNote">원전표 검색 (F12)<input type="search" name="lookup" aria-keyshortcuts="F12" autocomplete="off" placeholder="전표 · 거래처 · 품목 · 주문번호 · 주문행"></label>'+
       '<small>검색어를 띄어 쓰고 Enter 또는 ↓를 누르면 결과로 이동합니다. 한 건이면 선택 후 내용을 보여줍니다.</small>'+
-      '<details class="originalHelp"><summary>검색 조건과 예시</summary><small>정확히 찾으려면 대소문자를 구분해 거래처코드:S1 품목코드:PAN 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. '+
+      '<details class="originalHelp"><summary>검색 조건과 예시</summary><small>정확히 찾으려면 대소문자를 구분해 거래처코드:S1 품목코드:PAN 전표번호:SB-01처럼 입력하세요. 다품목은 전표행:2 또는 엑셀의 전표행번호:SB-01-02, 발주모아는 주문번호:SO-01 주문행:ROW-10으로 좁힐 수 있습니다. 주문번호만 입력하면 연결된 택배비도 표시합니다. 주문행을 지정하면 품목만 표시합니다. '+
       '공백을 포함한 번호는 전표번호:"QA 123" 또는 전표행번호:"QA 123-02"처럼 입력하세요. '+
       (["sale_return","receipt"].includes(request.kind)?"출고 물류행은 물류행:SB-TEST-001로 찾을 수 있습니다. ":"")+
       (request.op==="pickOriginal"&&canMove()?"원전표 구분은 재고처리:장부만, 재고처리:창고, 재고처리:연동으로 검색하세요. ":"")+
@@ -15231,7 +15237,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           const pending=returnDraftHint(r,entries.values(),pendingByTarget.get(r.id));
           if(pending)html+=`<small class="priceNote" data-pending-allocation>기존 초안 · ${originalMoneyHTML(pending)}</small>`;
         }
-        if(orderReference(r))html+=`<p>${esc(orderReference(r))}</p>`;
+        if(lookupOrder(r))html+=`<p>${esc(lookupOrder(r))}</p>`;
         if(op==="credit")html+=dispatchReturnHTML(r,db.finance.entries,false);
         if(op==="settle"){
           html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}

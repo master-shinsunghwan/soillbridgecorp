@@ -954,22 +954,53 @@ export function journalRow(r){
     r.party&&r.book?r.book:r.reason||r.balju_order||"",incoming?fmt(amount):"",incoming?"":fmt(amount),voucherNumber(r)];
 }
 
+// Match only within one reviewed dispatch. Keep the order on a search copy:
+// a freight voucher is never a product line, even for a single-item parcel.
+export function dispatchFreightIndex(rows){
+  const groups=new Map(),index=new Map();
+  for(const e of rows){
+    if(!e.id||!e.booking_batch||!e.freight_key||!e.party_id||!["sale","purchase"].includes(e.kind)||
+        !["draft","posted"].includes(e.state))continue;
+    const key=JSON.stringify([e.booking_batch,e.party_id,e.kind,e.freight_key]);
+    const group=groups.get(key)||{};
+    groups.set(key,group);
+    if(!Number.isSafeInteger(e.reviewed_freight)||e.reviewed_freight<=0||
+        group.amount&&group.amount!==e.reviewed_freight)group.conflict=true;
+    group.amount=e.reviewed_freight;
+    if(e.cost_type==="shipping"){
+      if(group.charge||e.reference!==e.freight_key||e.sku_id||e.balju_order||e.balju_line||
+          e.gross!==e.reviewed_freight)group.conflict=true;
+      group.charge=e;
+    }else if(e.original_booking&&e.balju_line&&e.balju_order&&e.sku_id&&!e.cost_type){
+      if(group.order&&group.order!==e.balju_order||e.kind==="purchase"&&e.exclusive_delivery)group.conflict=true;
+      group.order=e.balju_order;
+    }else group.conflict=true;
+  }
+  for(const {order,charge,conflict} of groups.values()){
+    if(order&&charge&&!conflict)index.set(charge.id,{...charge,freightOrder:order});
+  }
+  return index;
+}
+
 // The search index only contains posted activities exposed to this finance user.
 export function slipIndex(finance){
+  const freight=dispatchFreightIndex(finance.entries);
   const entries=new Map(finance.entries.map(r=>[r.id,r]));
   const sku=new Map(finance.products.map(p=>[p.id,p]));
   return finance.activity.map(a=>{
-    const r={...entries.get(a.id),...a};
+    const r={...(freight.get(a.id)||entries.get(a.id)),...a};
     const product=sku.get(r.sku_id);
     const line=journalRow(r);
     const source=entries.get(r.target_id);
+    const feeSource=freight.get(r.target_id);
     const returnSource=source&&["sale","purchase"].includes(source.kind)&&r.kind===source.kind+"_return"&&
-      r.party_id&&source.party_id===r.party_id&&r.sku_id&&source.sku_id===r.sku_id?
+      r.party_id&&source.party_id===r.party_id&&(r.sku_id?source.sku_id===r.sku_id:feeSource?.state==="posted")?
       source.voucher_ref||source.reference:"";
     const returnLineRef=returnSource&&source.reference!==returnSource?source.reference:"";
     // Preserve direct links. A return may inherit a search match only from its own verified source.
-    const returnIdentity=returnSource&&!r.balju_order&&!r.balju_line&&source.balju_order&&source.balju_line?
-      {balju_order:source.balju_order,balju_line:source.balju_line}:null;
+    const returnIdentity=!returnSource||r.balju_order||r.balju_line?null:
+      feeSource?{freightOrder:feeSource.freightOrder}:
+      source.balju_order&&source.balju_line?{balju_order:source.balju_order,balju_line:source.balju_line}:null;
     const direction=line[6]?"in":line[7]?"out":"credit";
     return {...r,code:product?.code||"",product:product?.name||"",unit:product?.unit||"",
       direction,account:line[3],type:line[2],journalNote:line[5],returnSource,returnLineRef,returnIdentity,
@@ -1381,7 +1412,7 @@ export function originalLookup(query,pattern,values,ledgerFields=false,includeMa
 
 function journalSearchFields(e,products,specs,columns){
   const product=products.get(e.sku_id);
-  return [...columns(e),e.reversed_on?e.reason:"",e.reference,priorityText(e),proofText(e),e.target,e.party_code,e.balju_order,
+  return [...columns(e),e.reversed_on?e.reason:"",e.reference,priorityText(e),proofText(e),e.target,e.party_code,e.balju_order||e.freightOrder,
     e.balju_line,e.bank_ref,appliedPrivateName(e,false),product?.name,product?.code,specs.get(e.sku_id)]
     .map(value=>String(value??""));
 }
@@ -1452,7 +1483,7 @@ export function slipProductChoices(products,specs){
 
 export function baljuIdentityMatcher(query){
   const order=query.baljuOrder?.trim(),line=query.baljuLine?.trim();
-  return r=>(!order||r.balju_order===order)&&(!line||r.balju_line===line);
+  return r=>(!order||(r.balju_order||r.freightOrder)===order)&&(!line||r.balju_line===line);
 }
 
 // The return dialog is tied to one original item row. Other rows can share
@@ -1926,7 +1957,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
   const returnOrigin=party&&view.fromReturn&&returnHistoryScope(db.finance.entries,view.returnEntry,party.id,view.side,pickerItem);
   const productHistory=itemHistory&&!pickerItem;
   const linkedSearch=(tabbed||view.fromLedger||productHistory||printPicker||party||(pickerItem&&view.fromVoucher))&&
-    index.some(r=>r.balju_order||r.balju_line||r.returnIdentity);
+    index.some(r=>r.balju_order||r.freightOrder||r.balju_line||r.returnIdentity);
   modal.id="slipSearch";
   modal.setAttribute("aria-labelledby","slipTitle");
   const field=(name,title,type="search",attr="")=>`<label>${title}<input name="${name}" type="${type}" ${attr}></label>`;
@@ -5572,8 +5603,9 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   const products=new Map(db.finance.products.map(r=>[r.id,r]));
   const currentSpecs=currentProductSpecs(db);
   const moves=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
+  const freight=dispatchFreightIndex(db.finance.entries);
   const source=db.finance.activity.map(a=>{
-    const row={...entries.get(a.id),...a};
+    const row={...(freight.get(a.id)||entries.get(a.id)),...a};
     row.movementLine=journalMovementLine(row,moves);
     return row;
   }).reverse();
