@@ -756,25 +756,26 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #slipSearch .ioStats summary{cursor:pointer;font-weight:600;padding:9px 12px;color:var(--green);background:var(--soft);overflow-wrap:anywhere}
 #slipSearch .ioSheet small{display:block;padding:6px 12px}
 #slipSearch .ioLine{display:grid;grid-template-columns:1fr .75fr 1.6fr repeat(3,1.5fr);border-top:1px solid var(--line)}
-#slipSearch .ioLine span{text-align:right;padding:4px 10px;overflow-wrap:anywhere}
-#slipSearch .ioLine span:first-child{text-align:left}
+#slipSearch .ioLine>span{text-align:right;padding:4px 10px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+#slipSearch .ioLine>span:first-child{text-align:left}
+#slipSearch .ioStats :is(summary,small) [data-amount]{max-width:100%;white-space:normal;overflow-wrap:anywhere;font-weight:750}
+#slipSearch .ioLine>span[data-label="합계"]{font-weight:750}
 #slipSearch .costSummary{padding:8px 12px;word-break:keep-all}
 #slipSearch .costSummary .costRow{grid-template-columns:1fr 1.5fr 1fr}
 #slipSearch .costSummary .costRow:last-child{color:var(--green);font-weight:600}
 #slipSearch .ioHead{background:var(--soft)}
-#slipSearch .ioTotal{background:var(--selected);font-weight:600;color:var(--green)}
+#slipSearch .ioTotal{background:var(--selected);font-weight:750;color:var(--green)}
 @media screen and (max-width:760px){
  #slipSearch .ioLine{grid-template-columns:repeat(3,minmax(0,1fr));padding:6px}
- #slipSearch .ioLine span{padding:2px 4px;font-size:13px}
- #slipSearch .ioLine span:nth-child(4){text-align:left}
- #slipSearch .ioLine span::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;font-weight:400}
+ #slipSearch .ioLine>span{padding:2px 4px;font-size:13px}
+ #slipSearch .ioLine>span::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;font-weight:400}
  #slipSearch .ioHead{display:none}
 }
 @media print{
  #slipSearch .ioStats{break-inside:avoid;font-size:9pt}
  #slipSearch .ioStats:not([open]){display:none}
  #slipSearch .ioStats summary{list-style:none}
- #slipSearch .ioLine span{padding:2px}
+ #slipSearch .ioLine>span{padding:2px}
 }
 #slipSearch section{overflow:auto;max-height:46dvh}
 #slipSearch .historyPrintScope{display:none}
@@ -821,7 +822,7 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #slipSearch tr[data-hit] td:nth-child(n){min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left;border:none;padding:0}
  #slipSearch tr[data-hit] td:is([data-label="품목코드 · 품목명"],[data-label="적요"],.slipNote){grid-column:1/-1}
  #slipSearch tr[data-hit] td.slipNote{min-width:0;max-width:none;white-space:pre-wrap}
- #slipSearch tr[data-hit] td:last-child{text-align:right}
+ #slipSearch tr[data-hit] td:is([data-amount],[data-label="수량"],:last-child){text-align:right}
  #slipSearch td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px}
  #slipSearch td button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
 }

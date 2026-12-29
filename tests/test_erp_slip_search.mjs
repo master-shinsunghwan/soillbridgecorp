@@ -4213,7 +4213,7 @@ import {statementEmailCheck,revisionSummary,revisionBlock} from "../static/erp/d
   assert.ok(statementEmailCheck(from,to,"second@example.test",false).message);
   console.log("PASS statement email preflight separates initial recipient alternatives from primary-only resend");
 }
-import {slipIndex,findSlips,itemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
+import {slipIndex,findSlips,itemSlipTotals,renderItemSlipTotals,itemReportGroups,averageUnitPrice,journalReportRows,partyBalances,productAliases,productAliasIndex,productPrintMatch} from "../static/erp/desktop.js";
 import {copyableSlip,bookReportRows,labelPages,labelLayout,partyLedgerGroups,ledgerPrintPhones,ledgerPrintAddresses,ledgerDescription,ledgerRollup,ledgerSubtotals,ledgerVoucherCount,recentPrices,priceSourceError,privateQuote,renewalCandidates,favoriteKey,activePrivateParties,quickTradeDate,quickFavoriteSlot,quickFavoriteChanged,quickDescriptionChanged,descriptionChanged,checkDescriptions,quickCashAmount,quickFavoriteRows,moveFavoriteSlot} from "../static/erp/ledger.js";
 {
   const key=n=>favoriteKey(3,true,n);
@@ -7951,6 +7951,41 @@ const items=[item,returned,purchase,{...returned,kind:"purchase_return",quantity
   {...item,quantity:1,unit:"세트",tax:0,gross:3000,manual_stock_id:null},
   {...item,state:"draft"},{...item,sku_id:null},{...item,kind:"receipt"},{...item,cost_type:"shipping"}];
 const summary=itemSlipTotals(items);
+{
+  const shared={...item,voucher_ref:"M",manual_group:"M",party_id:1};
+  const second={...shared,sku_id:"LID",quantity:1,unit:"<세트>",gross:3000,tax:0};
+  const view=renderItemSlipTotals([shared,second,returned,...items.slice(5)],true);
+  assert.deepEqual([view.vouchers,view.count],[2,3]);
+  assert.match(view.html,/기간 전체 · 품목 전표 2건 · 상세 3행/);
+  assert.match(view.html,/상세행 수/);
+  assert.match(view.html,/data-trade-tone="sale">매출/);
+  assert.match(view.html,/data-trade-tone="return">반입/);
+  assert.match(view.html,/data-label="공급가액" data-amount="negative">-2,000</);
+  assert.match(view.html,/data-label="합계" data-amount="positive">11,800</);
+  assert.match(view.html,/data-label="세액" data-amount="zero">0</);
+  assert.match(view.html,/8 개 \/ 1 &lt;세트&gt;/);
+  assert.doesNotMatch(view.html,/<세트>|data-label="거래 수량" data-amount/);
+  assert.equal(renderItemSlipTotals(items.slice(5)).html,"");
+  assert.equal(renderItemSlipTotals([second]).vouchers,1);
+  assert.doesNotMatch(view.html,/입력창 한도/);
+  const history=renderItemSlipTotals([item,returned,{...returned,state:"draft"}],false,true);
+  assert.match(history.html,/확정 전표만 집계합니다.*입력창 한도/);
+  assert.match(history.html,/8 개/);
+  assert.equal(history.count,2);
+  const undo=renderItemSlipTotals([shared,second,{...shared,factor:-1},{...second,factor:-1}]);
+  assert.match(undo.html,/품목 전표 2건 · 상세 4행 · 취소 2행 포함/);
+  assert.match(undo.html,/순매출 <span data-amount="zero">0원/);
+  console.log("PASS item summary separates confirmed voucher events and detail rows from non-item or draft entries");
+}
+{
+  const order={...item,reference:"123",balju_order:"123",party_id:"S",balju_line:1};
+  const group=renderItemSlipTotals([order,{...order,balju_line:2},{...purchase,balju_order:"123",balju_line:1}]);
+  assert.equal(group.vouchers,3);
+  assert.match(group.html,/검색 결과 전체/);
+  const big=renderItemSlipTotals(Array(10000).fill({...item,gross:999999999999}));
+  assert.match(big.html,/data-label="합계" data-amount="positive">9,999,999,999,990,000</);
+  console.log("PASS item summary preserves distinct Balju lines and high precision money");
+}
 {
   const q={productHistory:true,count:"custom",limit:"1234"};
   const partial=historyPrintScope(items,[item,returned,purchase],q,"");

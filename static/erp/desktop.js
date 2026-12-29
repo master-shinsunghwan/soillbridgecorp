@@ -1592,7 +1592,7 @@ export function itemReportGroups(index,{from,to,party,sku,mode,average}){
     line.count++;line.quantity+=quantity;line.net+=net;line.tax+=tax;line.gross+=gross;
   }
   if(average)for(const group of groups.values())group.average=averageUnitPrice(group.net,group.quantity);
-  const totals={...itemSlipTotals(rows),vouchers:ledgerVoucherCount(rows),reversals:rows.filter(r=>r.factor===-1).length};
+  const totals=itemReportTotals(rows);
   if(transactions){
     const lines=rows.reverse().map(r=>({id:r.id,factor:r.factor,day:r.effective_on,party:r.party,partyCode:r.party_code,
       code:r.code,product:r.product,unit:r.unit,kind:r.kind,reference:r.reference,printedReference:printedVoucherNumber(r),price:r.price,
@@ -1739,21 +1739,27 @@ export function matchedCostSummary(finance,from,to,{party,sku}={}){
     <div class="ioLine costRow"><span>매출차익</span><span data-label="금액" data-amount="${amountTone(t.profit)}">${fmt(t.profit)}원</span><span data-label="비율">${t.rate}</span></div>`;
 }
 
-function renderItemSlipTotals(rows,periodOnly=false){
-  const {groups,sales,purchases,count}=itemSlipTotals(rows);
-  if(!count)return "";
-  const labels=["구분","건수","거래 수량","공급가액","세액","합계"];
-  const line=(label,b,cls="")=>{
+function itemReportTotals(items){
+  return {...itemSlipTotals(items),vouchers:ledgerVoucherCount(items),reversals:items.filter(r=>r.factor===-1).length};
+}
+
+export function renderItemSlipTotals(rows,periodOnly=false,returnHistory=false){
+  const {groups,sales,purchases,count,vouchers,reversals}=itemReportTotals(rows.filter(isItemSlip));
+  if(!count)return {html:"",vouchers,count};
+  const labels=["구분","상세행 수","거래 수량","공급가액","세액","합계"];
+  const line=(label,b,kind="")=>{
     const quantities=Array.from(b.quantities,([unit,q])=>fmt(q)+" "+unit);
-    const cells=[label,fmt(b.count),quantities.join(" / ")||"—",fmt(b.net),fmt(b.tax),fmt(b.gross)];
-    return `<div class="ioLine ${cls}">${cells.map((v,i)=>`<span data-label="${labels[i]}">${esc(v)}</span>`).join("")}</div>`;
+    const cells=[tradeLabel(kind,label),fmt(b.count),esc(quantities.join(" / ")||"—"),fmt(b.net),fmt(b.tax),fmt(b.gross)];
+    return `<div class="ioLine${kind?"":" ioTotal"}">${cells.map((v,i)=>
+      `<span data-label="${labels[i]}"${i>=3?' data-amount="'+amountTone(v)+'"':""}>${v}</span>`).join("")}</div>`;
   };
-  return `<summary>입출구분별 집계 · ${periodOnly?"기간 전체 · ":""}품목 전표 ${fmt(count)}건　매출 ${fmt(sales.net)}원 · 매입 ${fmt(purchases.net)}원 (세액 별도)</summary>
-    <div class="ioSheet"><small>${periodOnly?"기간 전체 · 품목 및 거래처 조건 제외":"검색 전체"} ${fmt(rows.length)}건 기준 · 품목 없는 거래와 입출금 제외 · 장부만 처리한 품목 포함 · 반품과 취소는 차감</small>
+  const html=`<summary>입출구분별 집계 · ${periodOnly?"기간 전체 · ":""}품목 전표 ${fmt(vouchers)}건 · 상세 ${fmt(count)}행${reversals?" · 취소 "+fmt(reversals)+"행 포함":""}　순매출 ${amountHTML(sales.net,true)} · 순매입 ${amountHTML(purchases.net,true)} (세액 별도)</summary>
+    <div class="ioSheet"><small>${periodOnly?"기간 전체 · 품목 및 거래처 조건 제외":"검색 결과 전체"} · ${returnHistory?"확정 전표만 집계합니다. 반품 가능 수량은 초안과 회수 내역을 반영한 입력창 한도를 확인하세요.":"품목 없는 거래와 입출금 제외 · 장부만 처리한 품목 포함"} · 반품과 취소는 차감</small>
     <div class="ioLine ioHead">${labels.map(h=>"<span>"+h+"</span>").join("")}</div>
-    ${Array.from(groups,([kind,b])=>line(kinds[kind],b)).join("")}
-    ${line("순매출",sales,"ioTotal")}${line("순매입",purchases,"ioTotal")}
-    <small>매출 부가세 ${fmt(sales.tax)}원　매입 부가세 ${fmt(purchases.tax)}원 · 거래 수량은 실재고 증감과 다를 수 있습니다.</small></div>`;
+    ${Array.from(groups,([kind,b])=>line(kinds[kind],b,kind)).join("")}
+    ${line("순매출",sales)}${line("순매입",purchases)}
+    <small>매출 부가세 ${amountHTML(sales.tax,true)}　매입 부가세 ${amountHTML(purchases.tax,true)} · 거래 수량은 실재고 증감과 다를 수 있습니다.</small></div>`;
+  return {html,vouchers,count};
 }
 
 // An unfinished native date can have an empty value without being an open-ended filter.
@@ -2246,7 +2252,8 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
       scoped?matches.filter(r=>r.party_id===alias.party.id&&[alias.side,alias.side+"_return"].includes(r.kind)):matches;
     const periodOnly=moves&&q.scope==="period";
     const totals=periodOnly?findSlips(index,{from:q.from,to:q.to}).filter(isItemSlip):found;
-    stats.innerHTML=renderItemSlipTotals(totals,periodOnly);
+    const statsView=renderItemSlipTotals(totals,periodOnly,view.fromReturn);
+    stats.innerHTML=statsView.html;
     stats.hidden=!stats.firstChild;
     if(periodOnly&&!stats.hidden){
       const box=document.createElement("div");
@@ -2258,7 +2265,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     if(moves&&!stats.hidden){
       const period=q.from||q.to?(q.from||"처음")+" ~ "+(q.to||"끝"):"전체 기간";
       printScope.textContent="입출구분별 집계 · "+period+"\n"+
-        (periodOnly?"기간 전체 (날짜만 적용)":"검색 결과 전체")+" · 집계 대상 "+fmt(totals.length)+"건";
+        (periodOnly?"기간 전체 (날짜만 적용)":"검색 결과 전체")+" · 집계 대상 "+fmt(statsView.vouchers)+"건 · 상세 "+fmt(statsView.count)+"행";
     }
     if(!found.length){
       if(moves&&!stats.hidden)printScope.textContent+=" · 검색 전표 0건";
@@ -2270,7 +2277,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
     }
     shown=found.slice(0,Number(q.count==="custom"?q.limit:q.count)||found.length);
     if(moves){
-      printScope.textContent+="\n전표 목록 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력"+
+      printScope.textContent+="\n전표 목록 · 상세행 기준 · 검색 "+fmt(found.length)+"건 중 "+fmt(shown.length)+"건 출력"+
         (scopedMove?" · 선택한 거래처코드만 표시":"")+" · "+fields.order.selectedOptions[0].text;
     }else if(printScope)printScope.textContent=historyPrintScope(found,shown,q,fields.order.selectedOptions[0].text)+
       (aliasScope?" · "+aliasScope:"");
@@ -2317,7 +2324,7 @@ export function slipSearch(db,pick,code="",moves=null,alias=null,view={},pickerI
           (spec?`<small data-internal-note data-history-spec>현재 규격 · ${esc(spec)}</small>`:"")+
           (applied?`<small data-internal-note data-history-alias>거래 당시 전용 별칭 · ${esc(applied)}</small>`:"");
         return `<tr data-hit="${i}" tabindex="-1">`+titles.map(t=>
-          `<td data-label="${t}"${noteClass(t)}>${t==="구분"?tradeLabel(r.kind,cells[t]):esc(cells[t])}${t==="적요"?tag+note:t==="품목코드 · 품목명"?current:""}</td>`).join("")+
+          `<td data-label="${t}"${noteClass(t)}${(t==="금액"||t==="단가")&&cells[t]?' data-amount="'+amountTone(cells[t])+'"':""}>${t==="구분"?tradeLabel(r.kind,cells[t]):esc(cells[t])}${t==="적요"?tag+note:t==="품목코드 · 품목명"?current:""}</td>`).join("")+
           (pickerItem?`<td>${esc(printedVoucherNumber(r))}</td></tr>`:`<td><button type="button">${esc(printedVoucherNumber(r))}</button></td></tr>`);
       }).join("")+"</tbody></table>";
     out.scrollTop=out.scrollLeft=0;print.disabled=false;
