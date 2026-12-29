@@ -1142,7 +1142,19 @@ import {voucherTaxComparison,lineTaxComparison,blankTradeTaxes,adjustedLineTaxes
   const exempt=new Set(["B"]);
   const lines=[row("A","2961"),row("B","3007"),row("C","3"),row("D","909090909090"),row("E","4000","0")];
   const targets=blankTradeTaxes(lines,exempt,"round");
-  assert.deepEqual(targets[0],{index:0,tax:"299"});
+  assert.deepEqual(targets[0],{index:0,tax:"299",change:{before:3257,gross:3260,tax:299,delta:3}});
+  const pair=[row("A","2961"),{...row("C","1501"),qty:"2"}];
+  for(const mode of ["round","truncate"]){
+    const batch=blankTradeTaxes(pair,exempt,mode);
+    assert.deepEqual(batch[1],{index:1,tax:"298",change:{before:3302,gross:3300,tax:298,delta:-2}});
+    const sorted=batch.map(({index,tax,change})=>{
+      const line={...pair[index],party:"P",kind:"sale",tax};
+      return {...line,roundingBasis:lineRoundingBasis(line,null,change)};
+    }).reverse();
+    assert.deepEqual(sorted.map(line=>lineRoundingBasis(line,line.roundingBasis).change.delta),[-2,3]);
+    assert.equal(lineRoundingBasis({...sorted[0],qty:"1"},sorted[0].roundingBasis),null);
+    assert.deepEqual(blankTradeTaxes(sorted,exempt,mode),[]);
+  }
   assert.equal(targets.length,3);
   assert.match(targets[1].error,/음수/);
   assert.match(targets[2].error,/12자리/);

@@ -5220,7 +5220,8 @@ export function blankTradeTaxes(lines,exempt,mode,skip=-1){
   return blankItemTaxes(lines,exempt,mode,skip).map(({index,tax})=>{
     const row=lines[index];
     const change=roundItemGross(row.qty,row.price,tax,exempt.has(row.sku));
-    return change?.error?{index,error:change.error}:{index,tax:String(change?.tax??tax)};
+    if(change?.error)return {index,error:change.error};
+    return change?{index,tax:String(change.tax),change}:{index,tax};
   });
 }
 
@@ -11024,6 +11025,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
       <span data-value="amount">${displayNumber(r.amount)}</span>
       <span data-value="tax">${displayNumber(r.tax)}</span>
       <span class="orderNote">${valid(r.line)?"":"<b>입력 중</b> "}${r.label?"<b>"+r.label+"</b> ":""}${r.taxReminder?"<b>"+esc(r.taxReminder)+"</b> ":""}
+        ${r.adjustment?`<small data-line-adjustment data-internal-note>10원 반올림 · 세액 ${r.adjustment.delta>0?"+":""}${money(r.adjustment.delta)}원</small>`:""}
         ${r.qtyReminder?"<b>"+esc(r.qtyReminder)+"</b> ":""}
         ${r.reviewPrice?"<b>단가 재확인</b> ":""}
         ${paired.has(i)?`<b data-order-pair>${paired.get(i)+1}번과 중복</b>`:""}
@@ -11301,6 +11303,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
       ${line.memo.trim()?"<br>적요 · "+esc(line.memo.trim()):""}
       ${line.itemNote?`<small data-internal-note data-preview-item-note><br>품목 비고 · 내부용 · ${esc(line.itemNote)}</small>`:""}
       <br>${esc(detail)}${taxFree?" · 면세 품목":""}${stockLabel?"<br>"+esc(stockLabel):""}
+      ${items[i].adjustment?`<br><small data-line-adjustment data-internal-note>${esc(itemRoundingText(items[i].adjustment))}</small>`:""}
       ${check?.notes[i]?`<br><strong data-internal-note data-preview-supply style="color:var(--alert)">${esc(check.notes[i])}</strong>`:""}
       ${projection?`<br><small data-line-projection>${esc(projection)}</small>`:""}
       ${holdHint?`<br><small data-line-hold>${esc(holdHint)}</small>`:""}
@@ -11485,14 +11488,16 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
       return;
     }
     if(!await checkTaxItems(button,targets.map(row=>row.index)))return;
-    for(const {index,tax} of targets){
+    for(const {index,tax,change} of targets){
       const row=lines[index];
       row.tax=tax;
+      row.roundingBasis=lineRoundingBasis({...row,party:f.party.value,kind:f.kind.value},null,change);
       row.taxBasis={scope:taxScope(f,row.sku),qty:row.qty,price:row.price,tax,
         method:mode==="zero"?"면세 일괄 0원":mode==="round"?"일괄 반올림":"일괄 버림"};
       if(index===current){
         f.tax.value=tax;
         terms.taxBasis=row.taxBasis;
+        terms.roundingBasis=row.roundingBasis;
       }
     }
     form.oninput();
@@ -11851,6 +11856,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     const items=manualOrderRows(lines,catalog,taxFreeItems,lineSpecs);
     for(const item of items){
       item.roundingIssue=tradeRoundingIssue(item.line,tradeExempt());
+      // The adjustment follows the item through sorting, never its list position.
+      const basis=lineRoundingBasis({...item.line,party:f.party.value,kind:f.kind.value},item.line.roundingBasis);
+      if(basis&&!item.roundingIssue)item.adjustment=basis.change;
       item.recent=recentFor(item.line);
       item.privateLabel=privateFor(item.line);
       item.projection=projections.get(item.line);
