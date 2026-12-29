@@ -12081,6 +12081,53 @@ function syncRepeatButtons(repeat,save){
   save.title=(repeat.checked?"초안 저장 후 연속 입력 · ":"")+"Ctrl+Enter 한 건 저장 · Shift+Enter 저장 버튼으로 이동";
 }
 
+// Freight is another voucher in this dispatch, never a payment allocation.
+export function dispatchEvidence(row,entries){
+  if(!row?.booking_batch||!row.freight_key||!row.party_id||!["sale","purchase"].includes(row.kind)||
+      !Number.isSafeInteger(row.reviewed_freight))return null;
+  const product=e=>!e.cost_type&&e.original_booking&&e.balju_line&&e.balju_order;
+  const charge=e=>e.cost_type==="shipping"&&e.reference===row.freight_key;
+  if(!product(row)&&!charge(row))return null;
+  const related=entries.filter(e=>e.booking_batch===row.booking_batch&&e.freight_key===row.freight_key&&
+    e.kind===row.kind&&e.party_id===row.party_id&&["draft","posted"].includes(e.state));
+  const goods=related.filter(product),fees=related.filter(charge);
+  const own=product(row)?row.exclusive_delivery:goods.some(e=>e.exclusive_delivery);
+  const fee=own&&row.kind==="purchase"?null:row.reviewed_freight;
+  return {row,own,fee,order:row.balju_order||goods[0]?.balju_order,
+    missing:fee>0&&!fees.length,links:charge(row)?goods:fees};
+}
+
+function dispatchHTML(info,navigate=false){
+  if(!info)return "";
+  const {row,order,own,fee,missing,links}=info;
+  const original=row.original_booking;
+  const parts=["출고 검토",esc(row.source_shipped),esc(order),esc(row.balju_line)];
+  if(original){
+    const unit=row.gross/row.quantity,diff=row.gross-original.amount;
+    const terms=(qty,price)=>money(qty)+" × "+amountHTML(price,true);
+    if(original.qty!==row.quantity||original.unit!==unit){
+      parts.push("원본(세포함) "+terms(original.qty,original.unit)+" → 검토 "+terms(row.quantity,unit),
+        "상품 차액 "+amountHTML((diff>0?"+":"")+diff,true));
+    }else parts.push("원본 일치(세포함) "+terms(row.quantity,unit));
+  }
+  if(row.combined_approved)parts.push("합포 확인");
+  if(fee===null)parts.push("단독상품 · 매출에만 택배비 적용");
+  else{
+    if(own)parts.push("소일브릿지 단독상품");
+    if(Number.isSafeInteger(original?.fee)&&original.fee!==fee)
+      parts.push("제품별 택배비 "+amountHTML(original.fee,true));
+    parts.push("주문당 검토 택배비 "+amountHTML(fee,true));
+    if(missing)parts.push('<strong class="baljuWarning">택배비 전표 없음</strong>');
+  }
+  const related=links.map((e,i)=>{
+    const label=(e.cost_type?"택배비":"품목 "+esc(e.balju_line))+" "+
+      (e.reversal_id?"취소":e.state==="draft"?"초안":"확정")+" "+amountHTML(e.gross,true);
+    return navigate?'<button type="button" data-dispatch-link="'+i+'">'+label+' 열기</button>':"<span>"+label+"</span>";
+  });
+  return '<div class="finlines linkedTrades" data-dispatch-evidence><span>'+
+    parts.filter(Boolean).join(" · ")+"</span>"+related.join("")+"</div>";
+}
+
 export function linkedTradeRows(parent,entries){
   if(!parent?.id||!parent.party_id)return [];
   const incoming=parent.kind==="sale"||parent.kind==="purchase";
@@ -12984,6 +13031,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(balance&&balance.left>balance.pending)actions+=btn("useCredit",modeName(r)+" 등록",true);
       }
     }
+    const dispatch=dispatchEvidence(r,db.finance.entries);
     const links=linkedTradeRows(r,db.finance.entries);
     const plan=db.finance.plans?.find(p=>p.entry_id===r.id);
     if(!isCash()&&(r.remaining>0||plan)){
@@ -13051,6 +13099,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       <div class="finlines">${lines.filter(([,v])=>v).map(([k,v])=>`<span>${k}　<strong>${lineValue(k,v)}</strong></span>`).join("")}</div>
       ${itemNoteSummary(r)}
       ${slipNoteSummary(r)}
+      ${dispatchHTML(dispatch,true)}
       ${links.length?`<div class="finlines linkedTrades"><strong>연결 내역</strong>
         ${links.map((e,i)=>`<button type="button" data-linked-history="${i}" aria-haspopup="dialog">
           ${e.reversal_id?"취소":e.state==="draft"?"초안":"확정"} · ${esc(e.trade_date)} · ${esc(e.reference)} · ${tradeLabel(e.kind,kinds[e.kind])} ${amountHTML(e.gross,true)} · 이력
@@ -13066,6 +13115,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(origin)out.querySelector("[data-return-source]").onclick=()=>visitEntry(r,origin,"[data-return-source]");
     const memoButton=out.querySelector("[data-voucher-memo]");
     if(memoButton)memoButton.onclick=()=>showSlipMemo(combinedMemo);
+    for(const button of out.querySelectorAll("[data-dispatch-link]")){
+      const i=Number(button.dataset.dispatchLink);
+      button.onclick=()=>visitEntry(r,dispatch.links[i],'[data-dispatch-link="'+i+'"]');
+    }
     for(const button of out.querySelectorAll("[data-linked-history]")){
       const link=links[Number(button.dataset.linkedHistory)];
       button.onclick=()=>showEntryHistory(db,api,link.id);
@@ -15271,6 +15324,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         <p>${esc(r.party||"")}　${esc(r.book||"")}　${esc(r.memo)}</p>
         ${itemNoteSummary(r)}
         ${slipNoteSummary(r)}
+        ${dispatchHTML(dispatchEvidence(r,db.finance.entries))}
         ${r.slip_category?`<p>거래범주　${esc(voucherLabels(r))}</p>`:""}
         ${impact?`<div class="totalCheck" data-decision-total><strong>${impact.total}</strong><small>${impact.detail}</small></div>`:
           `<p data-decision-total><strong>${r.receipt_group?"선택한 전표 배정액":"합계"} ${amountHTML(r.gross,true)}</strong>${r.book_id?"":"<small>세액 "+amountHTML(r.tax,true)+" 포함</small>"}</p>`}`;

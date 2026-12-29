@@ -461,6 +461,18 @@ const report={side:"sale",start:"2026-02-01",end:"2026-02-28",items:[item,refund
   activity.push({id:"back",effective_on:"2026-02-04",factor:-1});
   assert.deepEqual(check().freightDifferences,[]);
   console.log("PASS shipment audit detects offsetting fees and uses original charges for returns and reversals");
+  data[0].original_booking={fee:3100};
+  data[0].reviewed_freight=3200;
+  activity.splice(activity.findIndex(e=>e.id==="f0"),1);
+  source.items[0].shipping=0;
+  assert.deepEqual(check().freightDifferences,[]);
+  assert.deepEqual(check().missingFreight,[{order:"order-0",reviewed:3200}]);
+  data[0].reviewed_freight=0;
+  assert.deepEqual(check().missingFreight,[]);
+  data[0].reviewed_freight=3200;
+  activity.push({id:"s0",effective_on:"2026-02-04",factor:-1});
+  assert.deepEqual(check().missingFreight,[]);
+  console.log("PASS missing approved freight when both totals are zero excludes free or reversed goods");
 }
 const result=audit(report,db,"p");
 if(result.diff!==0n||result.review||result.rows.length!==2)throw Error("sale + return");

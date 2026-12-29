@@ -75,6 +75,9 @@ def activity(db, party, side, start, end):
     return db.execute("""
         SELECT a.action_id,a.effective_on,a.factor,e.kind,e.reference,e.price,e.quantity,e.gross,
                p.cost_type,p.balju_link,coalesce(h.balju_line,p.balju_line) AS uid,
+               CASE WHEN origin.payload ? 'originalBooking' AND NOT
+                    (p.kind='purchase' AND coalesce(origin.payload->'exclusiveDelivery'='true'::jsonb,false))
+                    THEN origin.payload->'reviewedFreight' END AS reviewed_freight,
                CASE WHEN origin.payload ? 'bookingBatch' AND origin.payload ? 'reviewedFreight'
                     THEN coalesce(origin.payload->>'freightKey',p.reference) END AS freight_key,
                coalesce(h.balju_order,p.balju_order) AS ordering,
@@ -117,6 +120,7 @@ def compare(report, events, party):
     references = {freight_ref(dict(kind=report["side"], party=str(party), order=order)): order
                   for order in orders}
     freight = {}
+    reviewed, quantities = {}, defaultdict(int)
     index = defaultdict(list)
     costs = {"shipping": 0, "fee": 0}
     rows = []
@@ -128,6 +132,9 @@ def compare(report, events, party):
         if order and (e["cost_type"] == "shipping" or order == e["ordering"]):
             freight.setdefault(order, dict(label="배송비", order=order, source=shipping[order],
                 amount=0, refs=[], issues=[], notes=[]))
+            if not e["cost_type"] and type(e["reviewed_freight"]) is int:
+                quantities[order] += sign*e["quantity"]
+                reviewed[order] = e["reviewed_freight"]
         if e["cost_type"]:
             costs[e["cost_type"]] += sign*e["gross"]
             if e["cost_type"] == "shipping" and order:
@@ -182,7 +189,10 @@ def compare(report, events, party):
     for charge in freight.values():
         if charge["source"] != charge["amount"]:
             charge["issues"].append("주문별 배송비 차이")
-        if charge["refs"] or charge["source"]:
+        order = charge["order"]
+        if not charge["refs"] and quantities[order]>0 and reviewed.get(order,0)>0:
+            charge["issues"].append(f"검토 배송비 {reviewed[order]:,}원 · 확정 전표 없음")
+        if charge["refs"] or charge["source"] or charge["issues"]:
             charge["detail"] = " / ".join(charge.pop("refs")) or "연결 배송비 전표 없음"
             rows.append(charge)
     for item in report["items"]:

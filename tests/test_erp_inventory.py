@@ -4534,6 +4534,42 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(erp.Invalid):
                 self.closing_review(report,wrong["version"])
 
+    def test_dispatch_missing_fee_with_zero_statement(self):
+        import workhub_booking as book
+        files = self.booking_files(shipment=False)
+        order = files["orders"][0]
+        headers = {"X-Workhub-Source":"direct","X-Workhub-Dispatch":"[]","X-Workhub-Rows":"[0,1]"}
+        with patch.object(book,"product_freight",return_value={order["sku"]:(True,3100,False)}):
+            with erp.connect() as db:
+                preview = book.process(db,1,files,"preview",headers)
+            headers["X-Workhub-Review"] = preview["version"]
+            headers["X-Workhub-Dispatch"] = "[[0,3200,false,[[2,7700,11000]],true]]"
+            with erp.connect() as db:
+                result = book.process(db,1,files,"apply",headers)
+        rows = [e for e in self.ledger_state()["entries"] if e["booking_batch"]==result["batch"]]
+        self.assertEqual(len(rows),3)
+        for entry in rows:
+            if entry["cost_type"]:
+                self.write("discard",entry=str(entry["id"]),reason="가상 배송비 폐기")
+            else:
+                basis = next(r["basis"] for r in preview["rows"] if r["kind"]==entry["kind"])
+                self.write("post",entry=str(entry["id"]),basis=basis)
+        for side, name, label, gross in (("purchase",order["purchaseName"],"매입",15400),
+                                          ("sale",order["saleName"],"매출",22000)):
+            item = dict(order=order["order"],uid=order["uid"],qty=2,goods=gross,shipping=0,
+                        event=label,issues=[])
+            report = dict(party=name,side=side,items=[item],start=order["shipped"],end=order["shipped"],
+                          goods=gross,shipping=0,total=gross,issues=[],type="settlement")
+            review = self.closing_review(report)[0]
+            self.assertEqual(review["diff"],0)
+            if side=="purchase":
+                self.assertEqual(review["issues"],[])
+            else:
+                self.assertIn("상세 오류 1건",review["issues"])
+                self.assertIn("검토 배송비 3,200원 · 확정 전표 없음",str(review["rows"]))
+                with self.assertRaises(erp.Invalid):
+                    self.closing_review(report,review["version"])
+
     def test_dispatch_warehouse_and_identity(self):
         import workhub_booking as book
         files = self.booking_files()

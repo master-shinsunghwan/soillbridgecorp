@@ -2268,6 +2268,13 @@ def read(db):
                CASE WHEN a.operation='draft' AND a.payload->'oneVoucher'='true'::jsonb
                     THEN coalesce(a.payload->>'manualItem','1') END AS voucher_line,
                a.payload->>'bookingBatch' AS booking_batch, a.payload->>'shipped' AS source_shipped,
+               CASE WHEN a.payload ? 'bookingBatch' AND a.payload ? 'originalBooking' THEN
+                   jsonb_build_object('qty',a.payload#>'{{originalBooking,qty}}',
+                       'unit',a.payload#>'{{originalBooking,unit}}','amount',a.payload#>'{{originalBooking,amount}}',
+                       'fee',a.payload#>'{{originalBooking,fee}}') END AS original_booking,
+               CASE WHEN a.payload ? 'bookingBatch' THEN a.payload->'reviewedFreight' END AS reviewed_freight,
+               CASE WHEN a.payload ? 'bookingBatch' THEN a.payload->'combinedApproved' END AS combined_approved,
+               CASE WHEN a.payload ? 'bookingBatch' THEN a.payload->'exclusiveDelivery' END AS exclusive_delivery,
                CASE WHEN a.payload ? 'bookingBatch' AND a.payload ? 'reviewedFreight'
                     THEN coalesce(a.payload->>'freightKey',e.reference) END AS freight_key,
                -- Drafts have no decision timestamp or ID. Break ties without changing posted price precedence.

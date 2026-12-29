@@ -27,6 +27,7 @@ export function audit(report,db,partyId){
   const entries=new Map(db.finance.entries.map(e=>[e.id,e]));
   const costs={shipping:0n,fee:0n};
   const parcels=new Map(),sourceFreight=new Map(),ledgerFreight=new Map();
+  const reviewed=new Map(),quantities=new Map(),charged=new Set();
   for(const r of report.items){
     if(r.order)sourceFreight.set(r.order,(sourceFreight.get(r.order)||0n)+BigInt(r.shipping||0));
   }
@@ -45,6 +46,12 @@ export function audit(report,db,partyId){
     if(order&&(parent.cost_type==="shipping"||parent.balju_order===order)){
       const amount=parent.cost_type==="shipping"?BigInt(sign)*BigInt(e.gross):0n;
       ledgerFreight.set(order,(ledgerFreight.get(order)||0n)+amount);
+      if(parent.cost_type==="shipping")charged.add(order);
+      else if(parent.original_booking&&Number.isSafeInteger(parent.reviewed_freight)&&
+              !(side==="purchase"&&parent.exclusive_delivery)){
+        reviewed.set(order,parent.reviewed_freight);
+        quantities.set(order,(quantities.get(order)||0n)+BigInt(sign)*BigInt(e.quantity));
+      }
     }
     if(parent?.cost_type){
       costs[parent.cost_type]+=BigInt(sign)*BigInt(e.gross);
@@ -81,12 +88,14 @@ export function audit(report,db,partyId){
       e.uid?"미대조 원장":"외부 번호 없는 전표"]);
   }
   const ledger=events.reduce((sum,e)=>sum+BigInt(e.goods),0n);
-  const freightDifferences=[];
+  const freightDifferences=[],missingFreight=[];
   for(const [order,amount] of ledgerFreight){
     const expected=sourceFreight.get(order)||0n;
     if(expected!==amount)freightDifferences.push({order,expected,amount,diff:expected-amount});
+    if(!charged.has(order)&&quantities.get(order)>0n&&reviewed.get(order)>0)
+      missingFreight.push({order,reviewed:reviewed.get(order)});
   }
-  return {rows,issues,ledger,costs,freightDifferences,shippingDiff:BigInt(report.shipping||0)-costs.shipping,
+  return {rows,issues,ledger,costs,freightDifferences,missingFreight,shippingDiff:BigInt(report.shipping||0)-costs.shipping,
     diff:BigInt(report.goods)-ledger,review:rows.filter(r=>r.at(-1)!=="상품 일치").length};
 }
 
@@ -139,7 +148,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
       for(const [i,value] of row.entries()){
         const td=add(tr,"td",typeof value==="object"?"":value);
         td.dataset.label=headers[i];
-        if(["상품","배송비","합계","매입단가","매출단가","정산 배송비","ERP 배송비","배송비 차액"].includes(headers[i]))markAmount(td,value);
+        if(["상품","배송비","합계","매입단가","매출단가","정산 배송비","ERP 배송비","배송비 차액","검토 배송비"].includes(headers[i]))markAmount(td,value);
         if(typeof value==="object")td.append(value);
       }
       }
@@ -169,7 +178,11 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
       status.className=result.issues.length||result.review||result.diff?"baljuWarning":"priceNote";
       const charges=add(out,"p","ERP 배송비 "+fmt(result.costs.shipping)+"원　배송비 차액 "+
         fmt(result.shippingDiff)+"원　별도 수수료 "+fmt(result.costs.fee)+"원");
-      charges.className=result.shippingDiff||result.freightDifferences.length?"baljuWarning":"priceNote";
+      charges.className=result.shippingDiff||result.freightDifferences.length||result.missingFreight.length?"baljuWarning":"priceNote";
+      if(result.missingFreight.length){
+        add(out,"strong","검토 배송비 확정 전표 없음 "+result.missingFreight.length+"건").className="baljuWarning";
+        table(["주문번호","검토 배송비"],result.missingFreight.map(r=>[r.order,fmt(r.reviewed)]));
+      }
       if(result.freightDifferences.length){
         add(out,"strong","주문별 배송비 차이 "+result.freightDifferences.length+"건").className="baljuWarning";
         table(["주문번호","정산 배송비","ERP 배송비","배송비 차액"],

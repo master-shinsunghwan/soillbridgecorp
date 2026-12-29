@@ -584,6 +584,9 @@ def handle(handler, user, post=False):
             if data.get("actor") != int(user["id"]):
                 raise Invalid("로그인 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
             op = data["op"]
+            if any(k in data for k in ("bookingBatch","bookingBasis","originalBooking","freightKey",
+                                        "combinedApproved","reviewedFreight","exclusiveDelivery")):
+                raise Invalid("출고 검토 기록은 발주모아 출고 대조에서만 저장할 수 있습니다.")
             if (size>8192 and not (op == "draft" and "extraItems" in data)
                     and op not in ("bank_batch", "transfer_xlsx", "journal_xlsx", "statement_xlsx", "ledger_xlsx")):
                 raise Invalid("요청 크기를 확인하세요.")

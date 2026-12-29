@@ -598,7 +598,23 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
-import {linkedTradeRows} from "../static/erp/ledger.js";
+import {linkedTradeRows,dispatchEvidence} from "../static/erp/ledger.js";
+{
+  const item={kind:"sale",party_id:"A",freight_key:"K",booking_batch:"B",state:"draft",reviewed_freight:3200,
+    original_booking:{fee:3100},balju_order:"O",balju_line:"1"};
+  const fee={...item,cost_type:"shipping",reference:"K",original_booking:null,balju_order:null,balju_line:null};
+  const other=[{party_id:"P"},{kind:"purchase"},{booking_batch:"C"},{reference:"X"},{state:"discarded"},
+    {freight_key:"Z"}].map(o=>({...fee,...o}));
+  assert.equal(dispatchEvidence(item,other).missing,true);
+  assert.deepEqual(dispatchEvidence(item,[...other,fee]).links,[fee]);
+  const next={...item,balju_line:"2",state:"posted"};
+  assert.deepEqual(dispatchEvidence(fee,[item,next,...other]).links,[item,next]);
+  assert.equal(dispatchEvidence({...item,exclusive_delivery:true,kind:"purchase"},[]).fee,null);
+  assert.equal(dispatchEvidence({...item,exclusive_delivery:true},[]).fee,3200);
+  assert.equal(dispatchEvidence({...item,reviewed_freight:0},[]).missing,false);
+  assert.equal(dispatchEvidence({...item,booking_batch:null},[fee]),null);
+  console.log("PASS dispatch links isolate company, side, batch, freight and exclusive purchase");
+}
 {
   const sale={id:"S",party_id:"A",kind:"sale"};
   const receipt={id:"R",target_id:"S",party_id:"A",kind:"receipt",state:"posted"};
