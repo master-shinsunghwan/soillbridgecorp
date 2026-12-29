@@ -11475,7 +11475,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     return blankTradeTaxes(lines,taxFreeItems,mode,f.tax.validity.badInput?current:-1);
   }
   // Opening a second dialog invalidates an in-flight tax check. Defer only
-  // the last requested preview or sort until the verified edit has landed.
+  // the last requested review or calculator until the verified edit has landed.
   let pendingTax=null;
   async function checkTaxItems(button,indices){
     if(!indices.length||save.disabled||button.hasAttribute("data-price-checking"))return false;
@@ -11490,7 +11490,9 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     if(!pendingTax?.button.hasAttribute("data-price-checking"))return false;
     pendingTax.review=target;
     const status=form.querySelector("[data-tax-check]");
-    if(status)status.textContent="과세 구분을 확인한 뒤 "+(target===preview?"명세 미리보기를":"순서 변경을")+" 엽니다.";
+    const action=target===preview?"명세 미리보기를":target===sort?"순서 변경을":
+      target.id==="pricePad"?"단가 계산기를":"세액 계산을";
+    if(status)status.textContent="과세 구분을 확인한 뒤 "+action+" 엽니다.";
     return true;
   }
   function finishTaxReview(){
@@ -12302,7 +12304,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
   }
   const reviewRows=()=>(lines.length===1?[read()]:lines).map(row=>previewTradeRow(row,tradeExempt(),true));
   const dueIssue=(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,tradeExempt());
-  return {update,review,collect,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue};
+  return {update,review,collect,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue,deferTaxReview};
 }
 
 // A different category can explain a repeat but never suppresses the duplicate check.
@@ -17133,7 +17135,12 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const basis=manualTaxBasis(form.elements);
         if(basis)terms.taxBasis={...basis,method:"전표 복사",sourceDay:r.trade_date};
       }
-      calculate.onclick=()=>openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value),batch,verifyTax);
+      calculate.onclick=()=>{
+        if(batch?.deferTaxReview(calculate))return;
+        // F4 opens the dialog before blur. Snapshot the same tax as a button click.
+        finishAmount();
+        openManualAmounts(form,terms,taxFreeItems.has(form.elements.sku.value),batch,verifyTax);
+      };
       form.elements.tax.addEventListener("input",()=>{terms.taxBasis=enteredTaxBasis(form.elements);});
       terms.taxHint=document.createElement("p");
       terms.taxHint.className="baljuWarning";
@@ -17174,6 +17181,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
     const pad=$("pricePad");
     if(pad)pad.onclick=()=>{
+      if(batch?.deferTaxReview(pad))return;
       const f=form.elements;
       const cashBook=needsBook&&!connected&&f.date.validity.valid&&!form.querySelector("[data-refresh-cash-balance]:disabled")?
         balanceDb.finance.books.find(b=>b.id===f.book.value&&b.opening_date<=f.date.value):null;
