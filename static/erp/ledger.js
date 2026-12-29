@@ -1,6 +1,6 @@
 import {amountHTML,amountTone,highlightWon} from "./amounts.js";
-import {tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
-export {ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
+import {ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+export {ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
 import {batchLimitAlert,bindSearchInput,bindLookupSteps,journalRowStep,lookupOrder,bindLineVisibility,tradeTarget,returnSource,returnReferenceLookup,allocationLabel} from "./desktop.js";
@@ -4834,19 +4834,6 @@ export function ledgerItemAmounts(records){
     side.gross+=gross;
   }
   return totals;
-}
-
-// Count only explicit shared vouchers, even when a filter hides their first line.
-// A reversal is a separate event. Never merge rows by a displayed reference alone.
-export function ledgerVoucherCount(rows){
-  const seen=new Set();
-  let singles=0;
-  for(const r of rows){
-    const group=r.settlement_group||(r.voucher_ref&&r.manual_group);
-    if(!group){singles++;continue;}
-    seen.add(JSON.stringify([r.settlement_group?"settlement":"manual",group,r.party_id,r.kind,r.effective_on,sign(r)]));
-  }
-  return singles+seen.size;
 }
 
 function ledgerTypeTotals(records){

@@ -7998,7 +7998,37 @@ assert.deepEqual(voucherRows(["transfer","out"],"selected"),[journal[1],paid]);
 assert.deepEqual(voucherRows(["transfer","out"],"period","in"),[]);
 assert.deepEqual(voucherRows(["transfer","out","in"]),journal.slice(0,4));
 console.log("PASS journal voucher combinations and scopes");
-import {journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTotals,journalCreditTotals} from "../static/erp/desktop.js";
+import {journalPrintCells,journalPrintCount,journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTotals,journalCreditTotals} from "../static/erp/desktop.js";
+{
+  const headers=["날짜","전표번호","구분","적요","입금액","출금액","잔액"];
+  const cells=journalPrintCells(headers,["2026-12-23","00100","입금","<검산> 2,000원","1,000","","-2,000"],"receipt");
+  assert.match(cells,/data-trade-tone="income">입금/);
+  assert.match(journalPrintCells(["비고"],["350원 · 장부 차감"],"sale_credit"),/data-amount="positive">350원/);
+  assert.doesNotMatch(journalPrintCells(["비고"],["배송료 350원"],"sale"),/data-amount/);
+  assert.match(cells,/data-label="전표번호">00100</);
+  assert.match(cells,/data-label="적요">&lt;검산&gt; 2,000원</);
+  assert.match(cells,/data-label="입금액" data-amount="positive">1,000</);
+  assert.match(cells,/data-label="출금액"><\/td>/);
+  assert.match(cells,/data-label="잔액" data-amount="negative">-2,000</);
+  assert.equal(cells.match(/data-amount=/g).length,2);
+  for(const label of ["입고입금액","출고출금액","입금·매입액","출금·매출액","장부 차감액","단가","공급가액","세액","합계"])
+    assert.match(journalPrintCells([label],["0"],"sale"),/data-amount="zero">0</);
+  const group={kind:"sale",manual_group:"m",voucher_ref:"00100",factor:1};
+  assert.equal(journalPrintCount([{entry:group},{entry:{...group}},{entry:{...group,factor:-1}}]),"전표 2건 · 상세 3행");
+  assert.equal(journalPrintCount([{entry:{balju_order:"A"}},{entry:{balju_order:"A"}}]),"2건");
+  console.log("PASS cash and journal print columns preserve codes, empty amounts and grouped counts");
+}
+{
+  const detail={entry:{price:1200},sku:{code:"A<2",name:"<img> 500원",unit:"개"},detail:{quantity:-2,net:-2400n,tax:-240n}};
+  const markup=journalPrintCells(["구분","적요","순수량"],["반입","<b> 99원","-2"],"sale_return",detail);
+  assert.match(markup,/data-trade-tone="return">반입/);
+  assert.match(markup,/&lt;b&gt; 99원 · A&lt;2 · &lt;img&gt; 500원/);
+  assert.match(markup,/data-label="순수량">-2</);
+  assert.equal(markup.match(/data-amount="negative"/g).length,2);
+  assert.equal(markup.match(/data-amount="positive"/g).length,1);
+  assert.doesNotMatch(markup,/<img>|<b>/);
+  console.log("PASS inline item details escape labels and tone only immutable amount fields");
+}
 {
   const row=(kind,gross,factor=1)=>({entry:{kind,gross,factor}});
   const data=[row("income",2000),row("receipt",500),row("purchase_refund",750),

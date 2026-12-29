@@ -834,6 +834,24 @@ export function printedVoucherNumber(r){
     voucherNumber(r)+" · "+r.reference:voucherNumber(r);
 }
 
+// Count only explicit shared vouchers, even when a filter hides their first line.
+// A reversal is a separate event. Never merge rows by a displayed reference alone.
+export function ledgerVoucherCount(rows){
+  const seen=new Set();
+  let singles=0;
+  for(const r of rows){
+    const group=r.settlement_group||(r.voucher_ref&&r.manual_group);
+    if(!group){singles++;continue;}
+    seen.add(JSON.stringify([r.settlement_group?"settlement":"manual",group,r.party_id,r.kind,r.effective_on,r.factor===-1?-1:1]));
+  }
+  return singles+seen.size;
+}
+
+export function journalPrintCount(data){
+  const count=ledgerVoucherCount(data.map(row=>row.entry));
+  return count===data.length?fmt(count)+"건":"전표 "+fmt(count)+"건 · 상세 "+fmt(data.length)+"행";
+}
+
 // These rows exist only in the list. Decisions, history, print and copying always use original IDs.
 export const rowLines=r=>r?.displayLines||(r?[r]:[]);
 // More than one line may match the same voucher number. Keep the selected line
@@ -900,6 +918,10 @@ export function journalAccount(kind){
 
 // Use the filtered activity lines, including reversals on their effective day.
 export function journalReturnSummary(rows,products){
+  return journalReturnLines(rows,products,false);
+}
+
+function journalReturnLines(rows,products,html){
   const groups=new Map();
   for(const row of rows){
     if(row.kind!=="sale_return"&&row.kind!=="purchase_return")continue;
@@ -916,7 +938,9 @@ export function journalReturnSummary(rows,products){
   return ["sale_return","purchase_return"].filter(k=>groups.has(k)).map(k=>{
     const b=groups.get(k);
     const quantities=Array.from(b.units,([unit,n])=>fmt(n)+" "+unit).join(" / ");
-    return kinds[k]+" · "+quantities+" · 공급가액 "+fmt(b.net)+"원 · 세액 "+fmt(b.tax)+"원 · 합계 "+fmt(b.gross)+"원";
+    const won=n=>html?amountHTML(n,true):fmt(n)+"원";
+    const heading=html?tradeLabel(k,kinds[k])+" · "+esc(quantities):kinds[k]+" · "+quantities;
+    return heading+" · 공급가액 "+won(b.net)+" · 세액 "+won(b.tax)+" · 합계 "+won(b.gross);
   });
 }
 
@@ -3221,9 +3245,9 @@ function arrangeJournal(data,apply){
   arrangePrintRows(data,apply,{
     id:"journalOrder",title:"거래내역 출력순서 바꾸기",
     note:"이번 인쇄와 엑셀에만 적용합니다. 조회 조건이나 정렬을 바꾸면 초기화됩니다.",
-    reference:row=>row.entry.reference,
+    reference:row=>printedVoucherNumber(row.entry),
     describe:({entry:r,label,line,incoming,outgoing,detail,sku})=>[
-      [line[0],label,line[2]].join(" · "),[r.reference,line[4]].join("　"),
+      [line[0],label,line[2]].join(" · "),[printedVoucherNumber(r),line[4]].join("　"),
       ...(detail?[[sku.code,sku.name,"순수량 "+fmt(detail.quantity)+" "+(sku.unit||"")].join(" · ")]:[]),
       "금액 "+(r.kind.endsWith("_credit")?line[5]:fmt(incoming||outgoing)+"원")+
       " · 세액 "+fmt(detail?.tax??(BigInt(r.tax||0)*(r.factor===-1?-1n:1n)))+"원"]
@@ -3309,17 +3333,35 @@ export function statementVoucherRows(source,row){
   return sale.kind==="sale"&&sale.voucher_ref?manualPrintRows(source,sale):[];
 }
 
+// Classify by the column, never by matching digits in a reference, unit or memo.
+const printAmounts=new Set(["입금액","출금액","잔액","입고입금액","출고출금액","입금·매입액","출금·매출액","장부 차감액","단가","공급가액","세액","합계"]);
+export function journalPrintCells(headers,cells,kind,inline=null){
+  return cells.map((value,i)=>{
+    const label=headers[i],tone=printAmounts.has(label)&&amountTone(value);
+    const attr=tone?' data-amount="'+tone+'"':"";
+    let text=label==="구분"?tradeLabel(kind,value):esc(value);
+    if(label==="적요"&&inline)text=[text,journalItemNote(inline)].filter(Boolean).join(" · ");
+    if(label==="비고"&&journalCredits.includes(kind))text=highlightWon(text);
+    return '<td data-label="'+esc(label)+'"'+attr+'>'+text+'</td>';
+  }).join("");
+}
+
+function journalItemNote({sku,detail,entry}){
+  return esc(sku.code+" · "+sku.name+"　"+fmt(detail.quantity)+" "+sku.unit)+
+    " × "+amountHTML(entry.price,true)+"　공급가액 "+amountHTML(detail.net,true)+" · 세액 "+amountHTML(detail.tax,true);
+}
+
 function journalItemsSheet(data,title,scope,total,manual=false,returns=""){
   const headers=["날짜","거래처","구분","전표번호","품목","순수량","단가","공급가액","세액","합계"];
   const body=data.map(({entry:r,sku,line,label,detail:d})=>{
     const cells=[line[0],label,line[2],printedVoucherNumber(r),sku.code+" · "+sku.name,
       fmt(d.quantity)+" "+sku.unit,fmt(r.price),fmt(d.net),fmt(d.tax),fmt(d.gross)];
-    return "<tbody><tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${esc(v)}</td>`).join("")+"</tr>"+
+    return "<tbody><tr>"+journalPrintCells(headers,cells,r.kind)+"</tr>"+
       (r.memo?`<tr class="printNote"><td colspan="${headers.length}">${esc(r.memo)}</td></tr>`:"")+"</tbody>";
   }).join("");
   const {purchases,sales}=itemSlipTotals(data.map(row=>row.entry));
-  const sum=(label,b)=>!total||!b.count?"":`<p class="printSum">${label} ${b.count}건　공급가액 ${fmt(b.net)}원　세액 ${fmt(b.tax)}원　합계 ${fmt(b.gross)}원</p>`;
-  return `<section><h2>${title}</h2><p>${scope}　출력 ${data.length}건 · 원</p>
+  const sum=(label,b)=>!total||!b.count?"":`<p class="printSum">${label} ${b.count}건　공급가액 ${amountHTML(b.net,true)}　세액 ${amountHTML(b.tax,true)}　합계 ${amountHTML(b.gross,true)}</p>`;
+  return `<section><h2>${title}</h2><p>${scope}　출력 ${journalPrintCount(data)} · 원</p>
     <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
     ${sum("순매입",purchases)}${sum("순매출",sales)}${returns}
     <small>${manual?"함께 입력한 원거래 기준입니다. 반품·결제는 별도 전표입니다.":
@@ -3350,10 +3392,15 @@ export function journalCreditTotals(rows){
   return checkedJournalTotals(rows.filter(row=>journalCredits.includes(row.kind)));
 }
 export function checkedJournalTotals(rows,showAllMovements=false){
+  return journalTotals(rows,showAllMovements,false);
+}
+function journalTotals(rows,showAllMovements,html){
   const sums=journalAmounts(rows);
   if(showAllMovements)for(const key of journalMovements)if(!sums.has(key))sums.set(key,0n);
   return [...journalMovements,...journalCredits]
-    .filter(key=>sums.has(key)).map(key=>kinds[key]+" "+fmt(sums.get(key))+"원").join("　");
+    .filter(key=>sums.has(key)).map(key=>html?
+      tradeLabel(key,kinds[key])+" "+amountHTML(sums.get(key),true):
+      kinds[key]+" "+fmt(sums.get(key))+"원").join("　");
 }
 
 function compactJournalSheet(data,title,scope,total,finance,balanceDay,returns=""){
@@ -3361,21 +3408,21 @@ function compactJournalSheet(data,title,scope,total,finance,balanceDay,returns="
   const rows=data.map(({entry:r,line,sku,label})=>{
     const memo=[...new Set([r.memo,sku?.name].filter(Boolean))].join(" · ");
     const credit=r.kind.endsWith("_credit")?fmt(BigInt(r.gross)*BigInt(r.factor)):"";
-    const cells=[line[0],label,line[2],r.reference,memo,line[6],line[7],credit];
-    return "<tbody><tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${esc(v)}</td>`).join("")+"</tr></tbody>";
+    const cells=[line[0],label,line[2],printedVoucherNumber(r),memo,line[6],line[7],credit];
+    return "<tbody><tr>"+journalPrintCells(headers,cells,r.kind)+"</tr></tbody>";
   }).join("");
   let totals="",balances="";
   if(total){
-    totals=`<p class="printSum">${checkedJournalTotals(data.map(r=>r.entry),true)}</p>`;
+    totals=`<p class="printSum">${journalTotals(data.map(r=>r.entry),true,true)}</p>`;
   }
   if(balanceDay){
     const report=dayComparison(finance,balanceDay);
     const amounts=[report.books.at(-1),...report.balances];
-    balances=`<p class="journalBalances">전체 장부 · ${esc(balanceDay)} 기준　${amounts.map(([label,,v])=>label+" "+fmt(v)+"원").join("　")}<br>
+    balances=`<p class="journalBalances">전체 장부 · ${esc(balanceDay)} 기준　${amounts.map(([label,,v])=>esc(label)+" "+amountHTML(v,true)).join("　")}<br>
       잔액은 검색·출력 조건과 관계없이 해당 날짜까지의 확정 내역과 장부 기초잔액을 포함합니다.</p>`;
   }
   return `<section class="journalCompact"><h2>${title} · 간단히</h2>
-    <p>${scope}　${data.length}건 · 원</p>
+    <p>${scope}　${journalPrintCount(data)} · 원</p>
     <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${rows}</table></div>
     ${totals}${returns}<small>반입·반출은 각각 매출·매입의 차감액입니다. 취소는 해당 구분에서 빼고, 이월 차감은 입출금에 포함하지 않습니다.</small>
     ${balances}</section>`;
@@ -3433,8 +3480,8 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
   const selected=rows.filter(r=>checked.has(slipKey(r))).length;
   modal.innerHTML=`<form class="buttons">
     <label>인쇄자료<select name="scope"><option value="all">조회 결과 전체</option>
-      ${cash?"":'<option value="selected">선택자료 ('+selected+'건)</option>'}
-      <option value="current">해당전표 · ${esc(current?.reference)}</option></select></label>
+      ${cash?"":'<option value="selected">선택자료 ('+fmt(selected)+'행)</option>'}
+      <option value="current">해당전표 · ${current?esc(printedVoucherNumber(current)):""}</option></select></label>
     <label>구분<select name="kind"><option value="">모든자료</option>
       <option value="in">${cash?"입금":"입고·입금"}</option><option value="out">${cash?"출금":"출고·출금"}</option></select></label>
     <label>정렬순서<select name="order"><option value="">거래별</option><option value="party">거래처순</option>
@@ -3517,7 +3564,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
         periodLabel.remove();
       }else{
         if(!periodLabel.isConnected)f.layout.closest("label").after(periodLabel);
-        if(q.cashPeriodBalance==="show")periodNote=`<p data-cash-period>${cashPeriod.openedDuring?"기간 중 개설잔액":"이월"} ${fmt(cashPeriod.opening)}원　종료일 잔액 ${fmt(cashPeriod.closing)}원</p>`;
+        if(q.cashPeriodBalance==="show")periodNote=`<p data-cash-period>${cashPeriod.openedDuring?"기간 중 개설잔액":"이월"} ${amountHTML(cashPeriod.opening,true)}　종료일 잔액 ${amountHTML(cashPeriod.closing,true)}</p>`;
       }
     }
     if(!cash){
@@ -3531,9 +3578,9 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     {
       const download=form.querySelector("[data-xlsx]"),status=form.querySelector("[data-sheet-status]");
       const tooMany=data.length>300;
-      status.textContent=tooMany?"엑셀은 300건까지 지원합니다. 기간이나 선택 범위를 줄이세요.":
-        cash?"엑셀은 조회 행과 거래 직후 잔액만 저장 · 소계·기간 잔액 제외 · 최대 300건":
-        compact?"엑셀은 거래행만 저장 · 소계와 잔액 제외":"엑셀은 소계 제외 · 최대 300건";
+      status.textContent=tooMany?"엑셀은 상세 300행까지 지원합니다. 기간이나 선택 범위를 줄이세요.":
+        cash?"엑셀은 조회 행과 거래 직후 잔액만 저장 · 소계·기간 잔액 제외 · 최대 300행":
+        compact?"엑셀은 거래행만 저장 · 소계와 잔액 제외":"엑셀은 소계 제외 · 최대 300행";
       download.disabled=!data.length||tooMany;
       download.onclick=async()=>{
         const inputs=[...form.querySelectorAll("select:enabled,input:enabled,button:enabled")];
@@ -3547,7 +3594,7 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
             {op:"journal_xlsx",detail:!!q.detail};
           await downloadSheet({...sheet,actor:db.actor,
             rows:data.map(({entry})=>[entry.id,entry.factor])});
-          status.textContent="엑셀 "+data.length+"건 · 소계 제외";
+          status.textContent="엑셀 "+fmt(data.length)+"행 · 소계 제외";
         }catch(err){status.textContent=err.message;}
         finally{for(const control of inputs)control.disabled=false;}
       };
@@ -3563,8 +3610,8 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
       return;
     }
     const returnTotals=part=>q.total&&!cash&&!manual?
-      journalReturnSummary(part.map(row=>row.entry),products)
-        .map(text=>`<p class="printSum" data-print-return>장부 반영 · ${esc(text)}</p>`).join(""):"";
+      journalReturnLines(part.map(row=>row.entry),products,true)
+        .map(html=>`<p class="printSum" data-print-return>장부 반영 · ${html}</p>`).join(""):"";
     if(items||compact){
       const scope=`${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}${custom?" · 수동순서":""}${condition}`;
       if(items){
@@ -3588,21 +3635,17 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
         plus+=incoming;minus+=outgoing;
         const cells=[line[0],label,line[2],printedVoucherNumber(r),...(q.detail?[line[3],line[4],cash?[r.party,r.party_code].filter(Boolean).join(" · "):line[5]]:[]),
           incoming?fmt(incoming):"",outgoing?fmt(outgoing):"",...(cash?[fmt(r.book_balance)]:[])];
-        const note=q.detail&&detail?`${sku.code} · ${sku.name}　${fmt(detail.quantity)} ${sku.unit} × ${fmt(r.price)}원　공급가액 ${fmt(detail.net)}원 · 세액 ${fmt(detail.tax)}원`:
-          !q.detail&&r.kind.endsWith("_credit")?line[5]:"";
-        const inline=!cash&&q.detail&&q.inlineDetail&&note;
-        if(inline){
-          const memo=headers.indexOf("적요");
-          cells[memo]=[cells[memo],note].filter(Boolean).join(" · ");
-        }
-        return "<tbody><tr>"+cells.map((v,i)=>`<td data-label="${headers[i]}">${esc(v)}</td>`).join("")+"</tr>"+
-          (note&&!inline?`<tr class="printNote"><td colspan="${headers.length}">${esc(note)}</td></tr>`:"")+"</tbody>";
+        const item=q.detail&&detail?{sku,detail,entry:r}:null;
+        const inline=!cash&&q.inlineDetail?item:null;
+        const note=item&&!inline?journalItemNote(item):!q.detail&&r.kind.endsWith("_credit")?highlightWon(esc(line[5])):"";
+        return "<tbody><tr>"+journalPrintCells(headers,cells,r.kind,inline)+"</tr>"+
+          (note?`<tr class="printNote"><td colspan="${headers.length}">${note}</td></tr>`:"")+"</tbody>";
       }).join("");
       const credits=q.total&&!cash?journalCreditTotals(part.map(row=>row.entry)):"";
       return `<section><h2>${title} · ${q.layout==="single"?"전표":"거래내역서"}</h2>
-        <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${part.length}건 · 원${custom?" · 수동순서":""}${voucherNote}${condition}</p>
+        <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${journalPrintCount(part)} · 원${custom?" · 수동순서":""}${voucherNote}${condition}</p>
         <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
-        ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${fmt(plus)}원　${cash?"출금":"출고출금"} ${fmt(minus)}원${cash?"　증감 "+fmt(plus-minus)+"원":credits?"　"+credits:""}</p>`:""}
+        ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${amountHTML(plus,true)}　${cash?"출금":"출고출금"} ${amountHTML(minus,true)}${cash?"　증감 "+amountHTML(plus-minus,true):credits?"　"+highlightWon(esc(credits)):""}</p>`:""}
         ${returnTotals(part)}
         ${periodNote}
         <small>${cash?(cashSearch?"검색 조건 적용 · 조회분만 집계. ":"")+(q.kind==="out"?"출금만 집계. ":q.kind==="in"?"입금만 집계. ":"")+"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
@@ -5647,7 +5690,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
       const line=document.createElement("div");
       line.dataset.selectedTotals="";
       line.setAttribute("role","status");
-      line.textContent="선택 "+count+"행 합계 · "+checkedJournalTotals(rows.filter(r=>checked.has(slipKey(r))));
+      line.innerHTML="선택 "+fmt(count)+"행 합계 · "+journalTotals(rows.filter(r=>checked.has(slipKey(r))),false,true);
       summary.append(line);
     }
     syncArrange();
@@ -5952,10 +5995,10 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
         (pending?`　· 대조 필요 ${pending}건 합계 제외`:"");
     }else $("daySum").innerHTML=`${listRows.length}건${listRows.length!==rows.length?" · 상세 "+rows.length+"행":""}　 입고입금액　${amountHTML(sum(6))}　 출고출금액　${amountHTML(sum(7))}　 ·　거래·결제 합산, 통장 잔액과 구분`;
     if(!v.split){
-      for(const text of journalReturnSummary(rows,products)){
+      for(const html of journalReturnLines(rows,products,true)){
         const line=document.createElement("div");
         line.dataset.dayReturnTotal="";
-        line.innerHTML=highlightWon(esc(text));
+        line.innerHTML=html;
         $("daySum").append(line);
       }
     }
@@ -6049,6 +6092,7 @@ export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,
   $("dayPrint").onclick=()=>validJournalPeriod()&&journalPrint(db,rows,rows.find(r=>r.id===v.id&&r.factor===v.factor),
     {checked,from:v.from,to:v.to});
   $("dayArrange").onclick=()=>{
+    if(!validJournalPeriod())return;
     const current=rows.find(r=>r.id===v.id&&r.factor===v.factor);
     if(!current)return;
     const day=current.effective_on;
