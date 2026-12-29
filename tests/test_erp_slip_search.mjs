@@ -5350,6 +5350,15 @@ import {slipButtonStep} from "../static/erp/ledger.js";
 {
   for(const key of ["2","x","매"])assert.equal(manualKindKey({key}),"choose");
   assert.equal(manualKindKey({key:"Delete"}),"keep");
+  for(const choices of [["sale","purchase"],["expense","income"]]){
+    const enter={key:"Enter"},blank={value:""};
+    assert.equal(manualKindKey(enter,choices,blank),"lookup");
+    for(const book of [{value:"selected"},{hidden:true},{disabled:true},null])
+      assert.equal(manualKindKey(enter,choices,book),undefined);
+    for(const flag of ["repeat","ctrlKey","shiftKey","altKey","metaKey","isComposing","defaultPrevented"])
+      assert.equal(manualKindKey({...enter,[flag]:true},choices,blank),undefined);
+    assert.equal(manualKindKey({...enter,keyCode:229},choices,blank),undefined);
+  }
   for(const key of ["Enter","Tab","Escape","Alt","ArrowDown","F12","Backspace"])
     assert.equal(manualKindKey({key}),undefined);
   for(const key of ["a","3","Delete"]){

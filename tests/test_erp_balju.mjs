@@ -1,4 +1,4 @@
-import {audit} from "../static/erp/balju.js";
+import {audit,linkComparison} from "../static/erp/balju.js";
 import assert from "node:assert/strict";
 import {orderRowSearch,transferRowSearch} from "../static/erp/stock.js";
 {
@@ -507,3 +507,18 @@ if(compare().shippingDiff!==3500n||compare().review||compare().diff)throw Error(
 activity.push({id:"return",effective_on:"2026-02-04",factor:-1});
 if(compare().shippingDiff||compare().review)throw Error("shipping correction");
 console.log("PASS linked splits, unrelated rows, fees, shipping refunds and corrections");
+{
+  const review=(qty,values,price=3257)=>linkComparison({price,amount:price*qty,ok:true},qty,
+    values.map(([quantity,gross])=>({quantity,gross})));
+  assert.equal(review(1,[[1,3257]]).match,true);
+  assert.equal(review(1,[[1,3260]]).match,false);
+  assert.match(review(1,[[1,3260]]).hint,/10원 반올림.*3,257원 → 3,260원.*연결할 수 없/);
+  assert.match(review(2,[[2,6510]]).hint,/6,514원 → 6,510원/);
+  assert.match(review(2,[[1,3260],[1,3260]]).hint,/전표별.*6,520원/);
+  assert.equal(review(2,[[1,3261],[1,3259]]).hint,"");
+  assert.equal(review(2,[[1,3260]]).hint,"");
+  assert.equal(review(2,[[2,6520]]).hint,"");
+  assert.equal(review(101,Array(101).fill([1,3257])).match,false);
+  assert.equal(review(1,[]).match,false);
+  console.log("PASS exact posted links with advisory per-line rounding and no inferred matches");
+}

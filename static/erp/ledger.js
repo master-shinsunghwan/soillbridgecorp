@@ -2128,8 +2128,9 @@ export function missingTradeParty(side,scope,available=true){
   return `${role}를 선택하면 품목과 금액을 입력할 수 있습니다.`;
 }
 
-export function manualKindKey(e,quickChoices=[]){
+export function manualKindKey(e,quickChoices=[],book){
   if(!plainEntryKey(e))return;
+  if(e.key==="Enter"&&book&&!book.value&&!book.disabled&&!book.hidden)return "lookup";
   if(e.key==="Delete")return "keep";
   const kind=tradeNumberKey(e);
   if(kind&&quickChoices.includes(kind))return kind;
@@ -16402,7 +16403,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         kind.title=quickChoices.map(k=>tradeNumber(k)+"번 "+kinds[k]).join(" · ");
         if(manual){
           if(quickDay)(form.elements.book||form.elements.party).title+=" · 선택 후 Enter로 거래 구분 이동";
-          kind.title+=" · Enter로 다음 칸 이동 · Space로 목록 열기";
+          kind.title+=" · Enter로 다음 칸 이동 (장부 미선택 시 찾기) · Space로 목록 열기";
         }
       }
       kind.onkeydown=e=>{
@@ -16411,8 +16412,19 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           e.preventDefault();
           return;
         }
-        const action=manualKindKey(e,quickChoices);
+        // Confirm the direction before opening a missing book. Esc and Tab
+        // must still let the operator change sides after cancelling a search.
+        const book=form.elements.book||form.elements.party;
+        const action=manualKindKey(e,quickChoices,book);
         if(!action)return;
+        if(action==="lookup"){
+          e.preventDefault();
+          if(!writing&&!kind.disabled){
+            book.focus();
+            book.closest(".entryBook")?.querySelector("button")?.click();
+          }
+          return;
+        }
         if(quickChoices.includes(action)){
           e.preventDefault();
           if(writing||kind.disabled||kind.value===action)return;

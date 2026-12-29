@@ -105,6 +105,32 @@ export function audit(report,db,partyId){
     diff:BigInt(report.goods)-ledger,review:rows.filter(r=>r.at(-1)!=="상품 일치").length};
 }
 
+// This is an arithmetic comparison, not evidence of how a posted voucher was made.
+// A split shipment can be rounded per voucher. Never use that to relax the link.
+export function linkComparison(source,quantity,entries){
+  const expected=BigInt(source.amount);
+  let qty=0,amount=0n,rounded=false,compatible=source.ok&&Number.isSafeInteger(source.price)&&
+    source.price>0&&BigInt(source.price)*BigInt(quantity)===expected;
+  for(const e of entries){
+    const gross=BigInt(e.gross);
+    qty+=e.quantity;
+    amount+=gross;
+    if(!compatible)continue;
+    const raw=BigInt(source.price)*BigInt(e.quantity);
+    if(gross===raw)continue;
+    if(gross===(raw+5n)/10n*10n)rounded=true;
+    else compatible=false;
+  }
+  const diff=expected-amount;
+  const match=entries.length>0&&entries.length<=100&&qty===quantity&&diff===0n;
+  let hint="";
+  if(compatible&&rounded&&qty===quantity&&diff!==0n){
+    hint=(entries.length>1?"전표별 ":"")+"10원 반올림 계산과 일치 · "+fmt(expected)+"원 → "+fmt(amount)+
+      "원. 원본 금액과 달라 연결할 수 없습니다. 새 초안을 만들기 전에 기존 전표를 확인하세요.";
+  }
+  return {qty,amount,diff,match,hint};
+}
+
 export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
   const dialog=el("baljuDialog"), files=el("baljuFiles"), picker=el("baljuPicker");
   const out=el("baljuResult"), note=el("baljuStatus"), party=el("baljuParty");
@@ -209,7 +235,7 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
     const skus=new Map(db.finance.products.map(p=>[identity(p.code),p]));
     const names=group(db.parties,p=>identity(p.name));
     const existing=group(db.finance.entries.filter(e=>e.balju_line&&!e.reversal_id),e=>e.kind+":"+e.balju_line);
-    const available=group(db.finance.entries.filter(e=>e.state==="posted"&&!e.balju_line&&!e.reversal_id&&e.sku_id),
+    const available=group(db.finance.entries.filter(e=>e.state==="posted"&&!e.balju_line&&!e.balju_link&&!e.reversal_id&&e.sku_id),
       e=>e.kind+":"+e.sku_id);
     const canWrite=db.permissions.includes("erp_finance_write");
     add(out,"p","기존 수기 전표와 중복되지 않는지 확인하세요. 주문 내역과 단가를 함께 선택하면 거래처를 불러옵니다.");
@@ -265,14 +291,13 @@ export function baljuUI(getDb,openDraft,api,refresh,showDrafts){
     selector.disabled=Boolean(source.party);
     search.value="";err.textContent="";
     function totals(){
-      let qty=0,amount=0n;
-      for(const e of selected.values()){qty+=e.quantity;amount+=BigInt(e.gross);}
-      const diff=BigInt(row[side].amount)-amount;
-      save.disabled=selected.size<1||selected.size>100||qty!==row.qty||diff!==0n;
+      const {qty,amount,diff,match,hint}=linkComparison(row[side],row.qty,[...selected.values()]);
+      save.disabled=!match;
       const panel=el("linkTotals");
       panel.className=save.disabled?"baljuWarning":"priceNote";
       panel.textContent="선택 "+selected.size+"건 · "+qty+sku.unit+" · "+fmt(amount)+"원　차이 "+
         (row.qty-qty)+sku.unit+" / "+fmt(diff)+"원";
+      if(hint)add(panel,"div",hint);
     }
     function choices(){
       list.replaceChildren();
