@@ -6570,6 +6570,11 @@ import {voucherProducts,privateStockTotals,privateItemOrder,privateItemSort,priv
   assert.equal(basic.next("quantity","actual"),"code");
   assert.equal(new Set(full.options.map(([key])=>key)).size,18);
   console.log("PASS private book sort uses only visible fields and reverses both numeric and text columns");
+  assert.equal(full.storageKey(4,false),"erp.privateItem.sort.4");
+  assert.equal(full.storageKey(4,true),"erp.privatePicker.sort.4");
+  assert.notEqual(full.storageKey(4,true),full.storageKey(5,true));
+  for(const actor of [null,undefined,"4",0,-1,1.5])assert.equal(basic.storageKey(actor,true),null);
+  console.log("PASS private picker order is independent of management print order and other users");
 }
 {
   const line={kind:"sale",party:"S1",sku:"PAN",qty:"4",price:"1710"};

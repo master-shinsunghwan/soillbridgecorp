@@ -406,6 +406,8 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
  #privateItemBook.privateBatch .buttons button{min-width:0;flex:1}
  #privateItemBook [data-private-option]{width:100%}
  #privateItemBook td[data-label="적용"]{grid-column:1/-1}
+ #privateItemBook td[data-choice-label]::before{content:attr(data-choice-label);color:var(--ink);font-weight:600;font-size:12px;margin-bottom:4px}
+ #privateItemBook .privateFilter:has([aria-keyshortcuts="Alt+A"]) :is(label:has([name=sortBy]),[data-reset-private-sort]){grid-row:5}
  #privateItemBook [data-retry-items]{width:100%;margin-top:8px}
  #privateItemBook.privateBatch tr{scroll-margin-bottom:78px}
  #privateItemBook .privateFilter:has([data-new]) [data-close]{grid-column:1}

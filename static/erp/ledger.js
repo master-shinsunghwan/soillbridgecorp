@@ -5455,7 +5455,10 @@ export function privateItemSort(brand,inventory){
   const options=columns.flatMap(([key,label,numeric])=>[
     [key,label+(numeric?" 낮은순":" 오름차순")],["-"+key,label+(numeric?" 높은순":" 내림차순")]]);
   const read=value=>options.some(([key])=>key===value)?value:"code";
-  return {columns,options,read,next:(current,key)=>read(current===key?"-"+key:key)};
+  // Picking a price should not change the order of the management book or its printout.
+  const storageKey=(actor,picking)=>Number.isSafeInteger(actor)&&actor>0?
+    (picking?"erp.privatePicker.sort.":"erp.privateItem.sort.")+actor:null;
+  return {columns,options,read,storageKey,next:(current,key)=>read(current===key?"-"+key:key)};
 }
 
 // Call with the complete party/side book so filtering by code cannot hide a conflict.
@@ -5564,15 +5567,15 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
   const stockBySide=new Map();
   const sort=privateItemSort(brands.size>0,db.permissions.includes("erp_view"));
   const taxFree=taxFreeProductIds(db);
-  const sortKey=!pick&&db.actor?"erp.privateItem.sort."+db.actor:null;
+  const sortKey=sort.storageKey(db.actor,!!pick);
   modal.innerHTML=`<h2>전용품목대장</h2><form class="privateFilter">
     <label>장부 구분<select name="side"><option value="sale">매출처</option><option value="purchase">매입처</option></select></label>
     <label>거래처 · 코드<select name="party"></select></label>
     <label>품목코드 · 품목명 · 별칭${brands.size?" · 브랜드":""}<input name="query" type="search" maxlength="80"></label>
     <label>상태<select name="state"><option value="active">사용 중</option><option value="all">전체</option><option value="stopped">사용 중지</option></select></label>
-    ${pick?"":`<label class="privateOnly"><input name="privateOnly" type="checkbox">전용품목장 사용 거래처만</label>
-      <label>정렬<select name="sortBy">${opts(sort.options,"code")}</select></label>
-      <button type="button" data-reset-private-sort>정렬 초기화</button>`}
+    ${pick?"":`<label class="privateOnly"><input name="privateOnly" type="checkbox">전용품목장 사용 거래처만</label>`}
+    <label>정렬<select name="sortBy">${opts(sort.options,"code")}</select></label>
+    <button type="button" data-reset-private-sort>정렬 초기화</button>
     ${write?'<button type="button" data-renew>전용품목 갱신</button><button type="button" class="primary" data-new>품목 추가</button><button type="button" data-print-private>인쇄</button>':""}
     ${write?'<button type="button" data-copy-private>전용품목장 복사</button>':""}
     <button type="button" data-close>닫기</button></form>
@@ -5583,6 +5586,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     try{f.sortBy.value=sort.read(localStorage.getItem(sortKey));}catch{}
   }
   function saveSort(value){
+    if(chosenOnly)return;
     f.sortBy.value=sort.read(value);
     let stored=false;
     try{
@@ -5593,7 +5597,8 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       }
     }catch{}
     draw();
-    status.textContent+=stored?"":" · 이번 창에만 정렬 적용";
+    if(pick)list.scrollTop=0;
+    if(!stored)status.append(" · 이번 창에만 정렬 적용");
   }
   const mode=searchMode(db.actor,draw);
   f.state.parentElement.after(mode);
@@ -5803,11 +5808,12 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       const p=products.get(row.sku_id);
       return p&&(f.state.value==="all"||(f.state.value==="active")===row.active)&&
         matches([p.code,p.name,row.alias,brands.get(p.code)||""]);
-    }).sort(privateItemOrder(products,brands,stock,f.sortBy?.value));
+    }).sort(privateItemOrder(products,brands,stock,f.sortBy.value));
     status.textContent=result.length+"품목 · 기준단가는 세액 별도 · 수량과 단가는 수기 전표에서 선택 적용합니다.";
     if(multi){
       limitAlert.clear();
-      f.query.disabled=mode.disabled=chosenOnly;
+      // Keep the selected rows in click order, independent of result sorting.
+      f.query.disabled=mode.disabled=f.sortBy.disabled=resetSort.disabled=chosenOnly;
       review.disabled=!chosen.size&&!chosenOnly;
       review.textContent=chosenOnly?"검색 결과":`선택목록 (${chosen.size})`;
       apply.disabled=!chosen.size;
@@ -5846,7 +5852,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
       const th=document.createElement("th");
       th.scope="col";
       const key=sort.columns[index]?.[0];
-      if(key&&f.sortBy){
+      if(key&&!chosenOnly){
         const direction=f.sortBy.value===key?"ascending":f.sortBy.value==="-"+key?"descending":"";
         if(direction)th.setAttribute("aria-sort",direction);
         const button=document.createElement("button");
@@ -5973,6 +5979,7 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
         button.onclick=()=>edit(row);
         cell("").append(button);
       }
+      if(pick)tr.lastElementChild.dataset.choiceLabel=p.code+" · "+p.name;
     }
     list.append(table);
     if(printBook){
@@ -6166,7 +6173,8 @@ function privateItemBook(db,view,api,refresh,pick=null,multi=null){
     load();
     (original?e.alias:e.sku).focus();
   }
-  if(f.sortBy)filter.querySelector("[data-reset-private-sort]").onclick=()=>saveSort("code");
+  const resetSort=filter.querySelector("[data-reset-private-sort]");
+  resetSort.onclick=()=>saveSort("code");
   filter.onsubmit=e=>e.preventDefault();
   bindSearchInput(filter,event=>{
     if(event.target===mode)return;
