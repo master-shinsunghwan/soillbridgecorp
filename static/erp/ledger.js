@@ -1936,9 +1936,32 @@ export function voucherSettlementBlock(lines,entries){
     if(!Number.isSafeInteger(now.remaining)||now.remaining<0||now.remaining!==line.remaining)
       return "품목별 미결 잔액이 변경되었습니다. 장부를 다시 조회하세요.";
   }
-  // A matching balance cannot establish that all linked entries were returned.
+  const pending=[];
+  const mismatch=settlementLinkBlock(sources,entries,pending);
+  if(mismatch)return mismatch;
+  return pending.length?"연결된 초안 "+pending.length+"건 · "+voucherDraftSummary(lines,pending)+
+    " · 연결된 초안을 먼저 확정하거나 폐기하세요.":"";
+}
+
+// Individual payments can use the unreserved balance alongside a pending draft.
+// Only check the chosen side and party, without requiring an entire multi-line voucher.
+export function settlementSourceBlock(finance,kind,scope,day,onlyId){
+  if(!uniqueEntryIds(finance.entries))return invalidEntryIds;
+  const plans=voucherPlanBlock(finance.plans);
+  if(plans)return plans;
+  const side=kind==="payment"?"purchase":"sale",sources=new Map();
+  for(const row of finance.entries){
+    if(row.kind!==side||row.state!=="posted"||row.reversal_id||row.trade_date>day||
+       (scope&&row.party_id!==scope)||(onlyId&&row.id!==onlyId))continue;
+    if(!Number.isSafeInteger(row.remaining)||row.remaining<0)return "미결 잔액을 확인할 수 없습니다. 다시 조회하세요.";
+    if(row.remaining>0)sources.set(row.id,row);
+  }
+  return settlementLinkBlock(sources,finance.entries);
+}
+
+function settlementLinkBlock(sources,entries,pending){
   // Count each posted net allocation once, excluding canceled rows and unused credit.
-  const pending=[],applied=new Map();
+  const applied=new Map();
   const mismatch="품목별 결제·반품 내역과 미결 잔액을 확인하지 못했습니다. 다시 조회하세요.";
   for(const e of entries){
     const source=sources.get(e.target_id);
@@ -1948,15 +1971,14 @@ export function voucherSettlementBlock(lines,entries){
     if(e.party_id!==source.party_id||![cash,source.kind+"_return",source.kind+"_credit"].includes(e.kind)||
        !Number.isSafeInteger(e.gross)||e.gross<=0||!Number.isSafeInteger(credit)||credit<0||credit>e.gross||
        (credit&&e.kind!==source.kind+"_return"))return mismatch;
-    if(e.state==="draft")pending.push(e);
+    if(e.state==="draft")pending?.push(e);
     else if(e.state==="posted")applied.set(source.id,(applied.get(source.id)||0n)+BigInt(e.gross-credit));
     else return mismatch;
   }
-  for(const line of lines){
-    if(!Number.isSafeInteger(line.gross)||BigInt(line.gross-line.remaining)!==(applied.get(line.id)||0n))return mismatch;
+  for(const line of sources.values()){
+    if(!Number.isSafeInteger(line.gross)||BigInt(line.gross)-BigInt(line.remaining)!==(applied.get(line.id)||0n))return mismatch;
   }
-  return pending.length?"연결된 초안 "+pending.length+"건 · "+voucherDraftSummary(lines,pending)+
-    " · 연결된 초안을 먼저 확정하거나 폐기하세요.":"";
+  return "";
 }
 
 export function voucherDraftSummary(lines,pending){
@@ -14581,6 +14603,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const paying=kind==="payment",name=paying?"출금 · 지급":"입금 · 수금";
     // A direct settlement stays with its source party even in the all-parties ledger.
     const scope=restore?.ledgerParty??view.scope;
+    const warning=settlementSourceBlock(db.finance,kind,scope,day);
+    if(warning)return missingSource(warning,quickPicker);
     const {rows,reason,previousReserved}=quickSettlementReview(db.finance.entries,kind,day,scope,restore?.id);
     if(!books.length||!rows.length){
       return missingSource(!books.length?"입출금 장부를 먼저 등록하세요.":
@@ -16096,6 +16120,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     quickPicker?.close();
     let r=original||favorite||selected;
     if(op==="settle"&&!quickDay){
+      const warning=settlementSourceBlock(db.finance,r?.kind==="sale"?"receipt":"payment",r?.party_id,kstDate(),r?.id);
+      if(warning)return missingSource(warning);
       r=openTrades(db.finance.entries,kstDate()).find(row=>row.id===r?.id);
       if(!r||r.free<=0n){
         $("notice").classList.remove("success");
@@ -16548,7 +16574,14 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             $("moneyError").textContent=reason+" 원전표 다시 선택을 재시도하세요.";
             return;
           }
-          const review=quickSettlementReview(latest.finance.entries,selection.kind,lookupDay,selection.ledgerParty??view.scope,selection.id);
+          const scope=selection.ledgerParty??view.scope;
+          const warning=settlementSourceBlock(latest.finance,selection.kind,scope,lookupDay);
+          if(warning){
+            reason=warning;
+            $("moneyError").textContent=warning+" 입력 내용은 유지됩니다.";
+            return;
+          }
+          const review=quickSettlementReview(latest.finance.entries,selection.kind,lookupDay,scope,selection.id);
           catalogChange=voucherCatalogChange(r,db,latest);
           catalogChange=catalogChange||settlementPlanChange(r,latest.finance.entries.find(e=>e.id===r.id),
             db.finance.books,latest.finance.books);

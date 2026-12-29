@@ -1,7 +1,7 @@
 import {componentNeeds,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "../static/erp/stock.js";
 import assert from "node:assert/strict";
 import {manualActionDetail,manualPreviewCategories,manualPreviewMarks,manualPreviewNote,manualPreviewPayment,manualListShortcut,manualLineBlocker,manualAppendInvalid} from "../static/erp/ledger.js";
-import {historyStockDetails} from "../static/erp/desktop.js";
+import {historyStockDetails,journalEntryIndex} from "../static/erp/desktop.js";
 import {dueDraftKey,dueLineDetails,voucherStockLabels} from "../static/erp/ledger.js";
 import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSummary,usedReferences,referenceConflict,referenceDirection,voucherBookPreview,voucherDecisionPreview} from "../static/erp/ledger.js";
 {
@@ -1603,7 +1603,7 @@ import {voucherSettlementDate} from "../static/erp/ledger.js";
   assert.equal(voucherSettlementDate(lines,[{...row,state:"discarded"},{...row,target_id:"z"}]).min,"2026-12-01");
   console.log("PASS full settlement date includes latest linked reversal on fully paid lines");
 }
-import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftSummary,voucherSettlementBlock,settlementBooksMatch,cashBalanceSnapshot,reviewedCashRows} from "../static/erp/ledger.js";
+import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftSummary,voucherSettlementBlock,settlementSourceBlock,settlementBooksMatch,cashBalanceSnapshot,reviewedCashRows} from "../static/erp/ledger.js";
 {
   const b={id:"b",name:"현금",balance:"0",opening_date:"2026-01-01"};
   const plan={...b,id:"p",name:"예금"};
@@ -1657,6 +1657,18 @@ import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftS
   console.log("PASS posting and reversal refresh verifies exact cash rows and group membership before resuming");
 }
 {
+  const posted={id:"line",state:"posted",gross:3300};
+  const undone={...posted,reversal_id:"void"};
+  const activity={id:"line",factor:1},reverse={...activity,factor:-1};
+  const index=(entries,...rows)=>journalEntryIndex({entries,activity:rows});
+  assert.equal(index([undone,{id:"other",state:"draft"}],reverse,activity).get("line"),undone);
+  assert.equal(index([posted],activity).get("line"),posted);
+  for(const value of [index([posted]),index([posted,posted],activity),index([],activity),
+      index([posted],activity,activity),index([undone],activity),index([posted],activity,reverse),
+      index([{...posted,gross:null}],activity),index([{...posted,state:"draft"}],activity)])assert.equal(value,null);
+  console.log("PASS journal rejects missing, duplicate and unpaired posting or reversal rows");
+}
+{
   const a={id:"a",kind:"sale",party_id:"p",state:"posted",gross:500,remaining:500,balju_line:"order1"};
   const b={...a,id:"b",gross:200,remaining:200,balju_line:null};
   const review=rows=>voucherSettlementBlock([a,b],rows);
@@ -1668,6 +1680,19 @@ import {voucherScheduleText,voucherSchedules,voucherAppliedDetails,voucherDraftS
   const returned={...draft,state:"posted",credit_amount:50};
   const partial={...b,remaining:100};
   assert.equal(voucherSettlementBlock([a,partial],[partial,a,returned]),"");
+  const single=(entries,plans=[],party="p",id)=>settlementSourceBlock({entries,plans},"receipt",party,"2026-12-30",id);
+  const reserved={...draft,id:"pending",gross:40};
+  assert.equal(single([partial,a,returned,reserved]),"");
+  assert.match(single([partial,partial,returned]),/전표 식별자/);
+  assert.match(single([partial,a,reserved]),/결제·반품 내역/);
+  assert.match(single([a],[{entry_id:a.id},{entry_id:a.id}]),/예정 내역/);
+  assert.match(single([{...partial,remaining:null}]),/미결 잔액/);
+  assert.equal(single([partial,a],[],"p",a.id),"");
+  assert.equal(single([partial,a],[],"other"),"");
+  assert.equal(single([a,{...partial,trade_date:"2026-12-31"}]),"");
+  assert.equal(single([a,{...partial,kind:"purchase"}]),"");
+  assert.match(single([partial,a,{...returned,party_id:"other"}]),/결제·반품 내역/);
+  assert.equal(single([a,b,{...returned,reversal_id:"cancel"}]),"");
   assert.equal(review([a,b,{...returned,reversal_id:"cancel"}]),"");
   assert.equal(review([a,b,{...returned,credit_amount:150}]),"");
   assert.match(voucherSettlementBlock([a,partial],[a,partial]),/결제·반품 내역/);

@@ -5705,15 +5705,41 @@ export function journalPlanLabel(entry,factor,plan,write,free){
     return entry.kind==="sale"?"수금 약속":"지급 예정";
   return plan?"일정 이력":"";
 }
+// Each posted entry contributes one activity and, if reversed, one cancellation.
+// Never print or sum a partial journal when the two lists disagree.
+export function journalEntryIndex({entries,activity}){
+  if(!Array.isArray(entries)||!Array.isArray(activity))return null;
+  const index=new Map(),posted=new Set(),reversed=new Set();
+  for(const row of entries){
+    if(!row?.id||index.has(row.id))return null;
+    index.set(row.id,row);
+    if(row.state!=="posted")continue;
+    if(!Number.isSafeInteger(row.gross))return null;
+    posted.add(row.id);
+    if(row.reversal_id)reversed.add(row.id);
+  }
+  for(const row of activity){
+    const expected=row?.factor===1?posted:row?.factor===-1?reversed:null;
+    if(!expected?.delete(row.id))return null;
+  }
+  return posted.size||reversed.size?null:index;
+}
+
 export function daybook(db,v,navigate,refresh,copySelection,{receipt,statements,readParty,history,openPlan,enterTrade,openMemos,reviewMoves,privateItem,journalCopyBook,compareStatements,sourceStock}={}){
   const area=$("daybook");
+  const entries=journalEntryIndex(db.finance);
+  if(!entries){
+    area.onkeydown=null;
+    area.innerHTML='<div class="journalBar"><span role="alert">전표와 확정·취소 내역이 일치하지 않아 거래내역을 표시할 수 없습니다.</span><button type="button" id="dayReload">다시 조회</button></div>';
+    $("dayReload").onclick=()=>refresh();
+    return;
+  }
   const plans=new Map((db.finance.plans||[]).map(p=>[p.entry_id,p]));
   const available=new Map(openTrades(db.finance.entries,db.asOf.slice(0,10)).map(e=>[e.id,e.free]));
   const detailKey="erp.journal.detail."+db.actor;
   let detailOpen=true;
   try{detailOpen=localStorage.getItem(detailKey)!=="closed";}catch{}
   if(v.period===undefined||(v.period==="0"&&v.from!==dateKst()))setPeriod(v,"0");
-  const entries=new Map(db.finance.entries.map(r=>[r.id,r]));
   const products=new Map(db.finance.products.map(r=>[r.id,r]));
   const currentSpecs=currentProductSpecs(db);
   const moves=new Map((db.fulfilment||[]).map(m=>[m.action_id,m]));
