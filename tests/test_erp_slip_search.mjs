@@ -701,7 +701,7 @@ import {movementColumnOrder,moveColumn,columnRow} from "../static/erp/desktop.js
   assert.match(row,/data-column="1" aria-label="처리량 검색"[^>]*value="2".*data-column="0" aria-label="창고 검색"[^>]*value="본사"/);
   console.log("PASS movement column locks, optional measure and filter identity");
 }
-import {linkedTradeRows,dispatchEvidence,bookingAdjustment} from "../static/erp/ledger.js";
+import {linkedTradeRows,dispatchEvidence,bookingAdjustment,tradeRoundingDifference} from "../static/erp/ledger.js";
 import {dispatchProduct} from "../static/erp/booking.js";
 import {audit as auditRoundedSale} from "../static/erp/balju.js";
 
@@ -719,6 +719,8 @@ import {audit as auditRoundedSale} from "../static/erp/balju.js";
   assert.match(dispatchProduct({unit:100,price:100,exempt:true},1,3257).error,/면세/);
   const row={balju_line:"U1",reviewed_amount:9771,gross:9770};
   assert.match(bookingAdjustment(row),/9,771.*9,770.*-1/);
+  assert.match(bookingAdjustment(row,true),/^<small data-booking-round>.*9,771.*9,770.*-1.*<\/small>$/);
+  assert.equal(bookingAdjustment({...row,reviewed_amount:9770},true),"");
   assert.equal(bookingAdjustment({...row,reviewed_amount:null}),"");
   assert.equal(bookingAdjustment({...row,balju_line:null}),"");
   const result=auditRoundedSale({side:"sale",start:"2026-02-01",end:"2026-02-01",goods:9771,issues:[],
@@ -2739,6 +2741,24 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   assert.equal(find({tax:1}).balju_line,"A");
   assert.equal(matchingTradeSource([{...row,quantity:1,price:2961,tax:296}],scope,"1","2961","299").balju_line,"A");
   console.log("PASS manual purchase hints catch exact and ten-won rounded linked purchases");
+  for(const kind of ["sale","purchase"]){
+    const draft={...scope,kind};
+    for(const [tax,gap] of [[296,"+3"],[301,"-2"],[299,""]]){
+      const original={...row,kind,quantity:1,price:2961,tax,reference:"OLD"};
+      const match=matchingTradeSource([original],draft,"1","2961","299");
+      const delta=tradeRoundingDifference(match,"299");
+      const label=manualLinkSummary([original],"299").label;
+      if(gap){
+        assert.ok(delta.includes("세액 "+gap+"원"));
+        assert.ok(label.includes(delta));
+      }else{
+        assert.equal(delta,"");
+        assert.doesNotMatch(label,/반올림/);
+      }
+      assert.equal(matchingTradeSource([original],{...draft,trade_date:"2026-12-26"},"1","2961","299"),undefined);
+    }
+  }
+  console.log("PASS linked sale and purchase warnings separate equal tax from rounding adjustments");
 }
 {
   const scope={kind:"sale",party_id:"s",sku_id:"pan",trade_date:"2026-12-25"};

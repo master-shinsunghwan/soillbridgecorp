@@ -172,7 +172,7 @@ function orderReference(r){
 
 // Match the first history button and make additional matches visible without
 // adding order identifiers to the draft or its printable description.
-export function manualLinkSummary(matches){
+export function manualLinkSummary(matches,tax){
   let first,count=0;
   for(const row of matches){
     first??=row;
@@ -182,7 +182,7 @@ export function manualLinkSummary(matches){
   const source=first.movement_id?"물류":"발주모아";
   const state=first.state==="draft"?"초안":"확정";
   const order=[first.balju_order&&"주문 "+first.balju_order,first.balju_line&&"주문행 "+first.balju_line];
-  const label=[source,state+" "+first.reference,...order,count>1?"외 "+(count-1)+"건":""].filter(Boolean).join(" · ");
+  const label=[source,state+" "+first.reference,...order,tradeRoundingDifference(first,tax),count>1?"외 "+(count-1)+"건":""].filter(Boolean).join(" · ");
   return {reference:first.reference,label};
 }
 
@@ -7961,8 +7961,9 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
         item.append(note);
       }
       if(!row.sku_id)return;
+      const tax=adjustments[i]?.tax??row.tax;
       const matches=Array.from(matchingTradeSources(linked.get(row.sku_id)||[],{...row,trade_date:date.value},
-        row.quantity,row.price,row.tax));
+        row.quantity,row.price,tax));
       const match=matches[0];
       if(!match)return;
       conflicts++;
@@ -7972,7 +7973,8 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       link.setAttribute("aria-haspopup","dialog");
       const source=match.balju_line?"발주모아 "+(match.balju_order||"—")+" · 주문행 "+match.balju_line:
         match.balju_link?"발주모아":"물류";
-      link.textContent=source+" · "+(match.state==="draft"?"초안 ":"확정 ")+match.reference+" 이력 보기";
+      const difference=tradeRoundingDifference(match,tax);
+      link.textContent=source+" · "+(difference?difference+" · ":"")+(match.state==="draft"?"초안 ":"확정 ")+match.reference+" 이력 보기";
       link.onclick=()=>showEntryHistory(snapshot,api,match.id);
       item.append(link);
       moreConflictHistory(item,matches,snapshot,api);
@@ -7982,7 +7984,7 @@ export function copySelectedSlips(db,rows,api,refresh,navigate){
       !date.validity.valid?(date.validity.rangeOverflow?"복사 일자는 오늘까지 선택할 수 있습니다.":"올바른 복사 일자를 입력하세요."):"",
       closed?"복사 일자가 정산 마감 기간에 해당하는 전표가 "+closed+"건 있습니다. 거래일과 선택 내역을 확인하세요.":"",
       tooEarly?"선택한 입출금 장부의 기초잔액 기준일("+opening+")부터 복사할 수 있습니다.":"",
-      conflicts?"선택한 "+conflicts+"건이 복사 일자의 연결 전표와 거래처·품목·수량·단가·세액이 같습니다. 해당 행의 이력을 확인하세요.":""
+      conflicts?"선택한 "+conflicts+"건은 복사 일자의 연결 전표와 중복됩니다. 품목별 10원 반올림을 포함해 확인했습니다. 해당 행의 이력을 확인하세요.":""
     ].filter(Boolean).join(" ");
     checkSettlements();
   }
@@ -8491,6 +8493,18 @@ function tradeLineReview(entry,draft){
   return {price,tax,gross,same:price===0n&&tax===0n&&gross===0n};
 }
 
+// Only for rows matched by matchingTradeSources. A duplicate can differ
+// from a historical slip by the adjustment, even with identical supply.
+export function tradeRoundingDifference(entry,tax){
+  if(!Number.isSafeInteger(entry.tax)||!/^\d{1,12}$/.test(tax))return "";
+  const delta=Number(tax)-entry.tax;
+  return delta?"10원 반올림 기준 중복 · 입력값 − 기존 전표 · 세액 "+(delta>0?"+":"")+money(delta)+"원":"";
+}
+
+function duplicateReview(entry,tax){
+  return (tradeRoundingDifference(entry,tax)||"거래일과 품목·수량·단가·세액 일치")+" · 중복 여부 확인 · 수기 저장 차단";
+}
+
 function reviewLabel(review){
   const delta=n=>(n>0n?"+":"")+money(n)+"원";
   return review.same?"동일 품목·수량·단가·세액 · 중복 여부 확인":
@@ -8752,9 +8766,10 @@ function purchaseLinks(db,api,fields,snapshot,onRefresh){
       if(e.memo?.trim()&&item!==e.memo)info.append(document.createElement("br"),"전표 적요 · "+e.memo.trim());
       info.insertAdjacentHTML("beforeend","<br>수량 "+money(e.quantity)+" · 단가 "+amountHTML(e.price,true)+
         " · 세액 "+amountHTML(e.tax,true));
+      info.insertAdjacentHTML("beforeend",bookingAdjustment(e,true));
       if(duplicate||review){
         const line=document.createElement("small");
-        line.textContent=duplicate?"거래일과 품목·수량·단가·세액 일치 · 중복 여부 확인 · 수기 저장 차단":reviewLabel(review);
+        line.textContent=duplicate?duplicateReview(e,draft.tax):reviewLabel(review);
         line.innerHTML=highlightWon(line.innerHTML);
         info.append(document.createElement("br"),line);
       }
@@ -9072,6 +9087,7 @@ function saleOrderLookup(db,api,context,openShipment){
       <label>조회 범위<select name="scope">
         <option value="">전체 수주</option><option value="ready">출고 선택 가능</option>
         <option value="open">미출고 잔량</option><option value="linked">연결 전표 있음</option>
+        ${skuId&&compareDay?'<option value="duplicate">중복 저장 차단 대상</option>':""}
         <optgroup label="출고 일정">
           <option value="late">기한 경과</option><option value="today">오늘 출고</option>
           <option value="upcoming">출고 예정</option><option value="unset">날짜 미지정</option>
@@ -9252,6 +9268,8 @@ function saleOrderLookup(db,api,context,openShipment){
   const hasBill=(row,test)=>row.imported.some(test)||row.ledgerReturns.some(test)||row.setSale?.bills.some(test)||
     row.events.some(event=>event.bills.some(test));
   const reviewSale=bill=>saleLineReview(bill,draft);
+  const inputScope={kind:"sale",party_id:partyId,sku_id:skuId,trade_date:day};
+  const duplicateSale=bill=>matchingTradeSource([bill],inputScope,draft.qty,draft.price,draft.tax);
   function addHistory(line,bill,returns=[]){
     const amount=bill.kind==="sale_return"?-bill.gross:bill.gross;
     const history=add(line,"button",(bill.state==="draft"?"초안 ":"확정 ")+bill.reference+" · ");
@@ -9266,8 +9284,10 @@ function saleOrderLookup(db,api,context,openShipment){
     if(bill.kind==="sale"&&[bill.quantity,bill.price,bill.tax].every(Number.isSafeInteger)){
       add(history,"small","").innerHTML=(unit?"단위 "+esc(unit)+" · ":"")+"수량 "+money(bill.quantity)+
         " · 단가 "+amountHTML(bill.price,true)+" · 세액 "+amountHTML(bill.tax,true);
+      history.insertAdjacentHTML("beforeend",bookingAdjustment(bill,true));
       const review=reviewSale(bill);
-      if(review)add(history,"small","").innerHTML=highlightWon(esc(reviewLabel(review)));
+      if(review)add(history,"small","").innerHTML=highlightWon(esc(duplicateSale(bill)?
+        duplicateReview(bill,draft.tax):reviewLabel(review)));
     }
     history.setAttribute("aria-haspopup","dialog");
     history.onclick=()=>showEntryHistory(data,api,bill.id);
@@ -9327,6 +9347,7 @@ function saleOrderLookup(db,api,context,openShipment){
         case "orderDayDiff":return differs(saleOrderDay(order));
         case "shipDayDiff":return events.some(e=>e.move.operation==="ship"&&differs(e.move.moved_on));
         case "returnDayDiff":return events.some(e=>e.move.operation==="return"&&differs(e.move.moved_on));
+        case "duplicate":return hasBill(row,duplicateSale);
         case "saleDiff":return hasBill(row,bill=>reviewSale(bill)?.same===false);
         case "saleSame":return hasBill(row,bill=>reviewSale(bill)?.same===true);
         case "return":return orderMatches(order,"returned",today);
@@ -11456,7 +11477,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
       indexed=data;
     }
     const scope={kind:f.kind.value,party_id:f.party.value,trade_date:f.date.value,sku_id:row.sku};
-    return manualLinkSummary(matchingTradeSources(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax));
+    return manualLinkSummary(matchingTradeSources(bySku.get(row.sku)||[],scope,row.qty,row.price,row.tax),row.tax);
   }
   const add=$("addManualItem"),list=$("manualItemList"),f=form.elements;
   const unitFor=sku=>{
@@ -11937,7 +11958,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
           if(kits)item.kitLines=manualKitRequirements(stockById,db.componentRecipes,kits,row.qty,f.kind.value);
         }
       }
-      item.warning=[match?"발주모아·물류 연결 거래와 일치 · "+match.label:match===null?"연결 내역 재조회 필요":"",
+      item.warning=[match?"발주모아·물류 연결 거래 중복 확인 · "+match.label:match===null?"연결 내역 재조회 필요":"",
         item.qtyReminder,reviewPrice(row)?priceReminder(row):"",
         changedTaxBasis(row)?taxReminder(row):hasExemptTax(row)?"세액 재확인":""
       ].filter(Boolean).join(" / ");
@@ -12677,12 +12698,13 @@ function dispatchReturnHTML(original,entries,showOrder=true){
     parts.filter(Boolean).join(" · ")+"</small>";
 }
 
-export function bookingAdjustment(row){
+export function bookingAdjustment(row,compact=false){
   if(!row.balju_line||!Number.isSafeInteger(row.reviewed_amount)||row.reviewed_amount===row.gross)return "";
   const delta=row.gross-row.reviewed_amount;
-  return '<div class="finlines linkedTrades" data-booking-round><span>품목별 10원 반올림 · 검토 '+
-    amountHTML(row.reviewed_amount,true)+" → ERP "+amountHTML(row.gross,true)+
-    " · 세액 "+amountHTML((delta>0?"+":"")+delta,true)+"</span></div>";
+  const detail="품목별 10원 반올림 · 검토 "+amountHTML(row.reviewed_amount,true)+" → ERP "+amountHTML(row.gross,true)+
+    " · 세액 "+amountHTML((delta>0?"+":"")+delta,true);
+  return compact?'<small data-booking-round>'+detail+'</small>':
+    '<div class="finlines linkedTrades" data-booking-round><span>'+detail+'</span></div>';
 }
 
 function dispatchHTML(info,navigate=false){
@@ -17673,7 +17695,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           warning.dataset[purchase?"purchaseConflict":"saleConflict"]="";
           warning.setAttribute("role","status");
           const label=shipment?"수기":conflict.movement_id?"출고 연결":"발주모아";
-          warning.textContent=label+(purchase?" 매입":" 매출")+"과 거래처·품목·거래일·수량·단가·세액이 같습니다. 중복 저장을 막기 위해 기존 전표를 확인하세요. ";
+          const difference=tradeRoundingDifference(conflict,values.get("tax"));
+          warning.textContent=label+(purchase?" 매입":" 매출")+"과 거래처·품목·거래일·수량·단가"+
+            (difference?" 일치 · "+difference+". ":"·세액이 같습니다. ")+"중복 저장을 막기 위해 기존 전표를 확인하세요. ";
           if(conflict.balju_line){
             const order=document.createElement("div");
             order.textContent="주문 "+(conflict.balju_order||"—")+" · 주문행 "+conflict.balju_line;
