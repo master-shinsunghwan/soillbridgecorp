@@ -1944,6 +1944,11 @@ body:has(#moneyDialog[open] #moneyClose[aria-keyshortcuts],#slipMemos[open] form
 #setFulfilment strong,#setFulfilment [role=status]{color:var(--green);font-weight:650}
 #setFulfilment [data-linked]:not(:empty){display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:10px 0;font-size:13px}
 #setFulfilment [data-linked] button{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--green)}
+#setFulfilment .parentVouchers{display:grid;grid-template-columns:minmax(0,1fr);width:100%;gap:5px;overflow-wrap:anywhere}
+#setFulfilment .parentVouchers small{color:var(--muted)}
+#setFulfilment .parentVouchers button{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;justify-content:space-between;text-align:left;height:auto}
+#setFulfilment .parentVouchers [data-amount]{margin-left:auto;font-weight:650}
+#setFulfilment .linkedReturns{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:8px;background:var(--soft)}
 #setFulfilment [role=alert],#setFulfilment form:has([aria-invalid=true]) [role=status]{color:var(--alert)}
 #setFulfilment :is([role=alert],[role=status]){margin:8px 0;word-break:keep-all}
 #setFulfilment input[aria-invalid=true]{border-color:var(--alert)}

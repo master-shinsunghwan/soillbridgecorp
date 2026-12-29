@@ -290,7 +290,7 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileReview
   assert.equal(check([{...closed,party:"T"}]),"");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
 }
-import {linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+import {parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
 {
   const sale={id:"s",kind:"sale",state:"posted",party_id:"A",sku_id:"SKU",quantity:10,gross:11000,balju_order:"O",balju_line:"L"};
   const ret={id:"r",target_id:"s",kind:"sale_return",state:"posted",party_id:"A",sku_id:"SKU",quantity:2,gross:2200};
@@ -304,6 +304,14 @@ import {linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLoo
     assert.deepEqual(lookup({...sale,...edit}),[]);
   assert.match(linkedReturnRoom(sale,linked),/반입 확정 2 − 초안 1 = 장부상 반입 가능 7/);
   assert.match(linkedReturnRoom(sale,[{...ret,quantity:11}]),/확인 필요/);
+  const parent={bills:[sale],quantity:10,gross:11000n};
+  assert.equal(parentSaleBalance(parent,linked),"본품 매출 확정 10세트 · 반입 확정 2세트 · 반입 초안 1세트 · 순매출 8세트 8,800원");
+  assert.match(parentSaleBalance({...parent,bills:[{...sale,state:"draft"}]},[]),/초안 · 순매출 미반영/);
+  assert.match(parentSaleBalance(parent,[ret,{...pending,quantity:9}]),/확인 필요/);
+  assert.match(parentSaleBalance(parent,[{...ret,target_id:"x"}]),/확인 필요/);
+  assert.match(parentSaleBalance(parent,[{...ret,quantity:10,gross:11000}]),/순매출 0세트 0원/);
+  assert.match(parentSaleBalance({...parent,gross:9007199254740993n},[ret]),/9,007,199,254,738,793원/);
+  console.log("PASS parent sale net quantity and value exclude unposted credits and reject excessive credits per bill");
   const component={setSale:{bills:[sale]},imported:[],events:[],ledgerReturns:linked};
   assert.equal(saleLookupTotals([component,component]),"연결 전표 3건 · 확정 매출 11,000원 · 반입 2,200원 · 순매출 8,800원 · 초안 매출 0원 · 반입 1,100원");
   const buy={...sale,kind:"purchase"};

@@ -8245,7 +8245,7 @@ export function linkedReturnRoom(source,returns){
     (draft?" − 초안 "+money(draft):"")+" = 장부상 "+kind+" 가능 "+money(left);
 }
 
-function linkedReturnDetails(source,returns,unit,openHistory){
+function linkedReturnDetails(source,returns,unit,openHistory,dialog=true){
   const block=document.createElement("div");
   block.className="linkedReturns";
   const label=linkedReturnRoom(source,returns);
@@ -8253,7 +8253,7 @@ function linkedReturnDetails(source,returns,unit,openHistory){
   for(const row of returns){
     const button=document.createElement("button");
     button.type="button";
-    button.setAttribute("aria-haspopup","dialog");
+    if(dialog)button.setAttribute("aria-haspopup","dialog");
     const kind=row.kind==="sale_return"?"반입":"반출";
     button.innerHTML=`<span><span${kind==="반입"?' data-trade-tone="return"':""}>${kind}</span> ${row.state==="posted"?"확정":"초안"} · ${esc(row.reference)} · ${esc(row.trade_date)} · ${money(row.quantity)}${esc(unit||"")}</span>`+
       amountHTML(-BigInt(row.gross),true);
@@ -8533,6 +8533,54 @@ export function saleLookupOrder(value){
 
 // A kit invoice can appear under several components and a shipment can
 // be visible through multiple links. Only count each ERP entry once.
+// A kit's parent is billed once. Only posted, original-line credits
+// reduce its net sale. Physical return capacity stays on the components.
+export function parentSaleBalance({bills,quantity,gross},returns){
+  if(bills.some(e=>e.state!=="posted"))return "본품 매출 초안 · 순매출 미반영";
+  let credit=0n,posted=0,draft=0;
+  const left=new Map(bills.map(e=>[e.id,e.quantity]));
+  for(const row of returns){
+    const room=left.get(row.target_id);
+    if(!room||!Number.isSafeInteger(row.quantity)||row.quantity<=0||row.quantity>room||
+       !Number.isSafeInteger(row.gross)||row.gross<0)return "본품 반입 전표 확인 필요";
+    left.set(row.target_id,room-row.quantity);
+    if(row.state==="draft")draft+=row.quantity;
+    else{
+      credit+=BigInt(row.gross);
+      posted+=row.quantity;
+    }
+  }
+  return "본품 매출 확정 "+money(quantity)+"세트 · 반입 확정 "+money(posted)+"세트"+
+    (draft?" · 반입 초안 "+money(draft)+"세트":"")+" · 순매출 "+money(quantity-posted)+"세트 "+
+    money(gross-credit)+"원";
+}
+
+export function setParentVouchers(db,selected,openEntry){
+  if(!selected.balju_order||!selected.component_line)return;
+  const item=saleOrderRows(db,selected.party_id).find(({order})=>
+    order.id===selected.id&&order.component_id===selected.component_id&&
+    order.balju_order===selected.balju_order&&order.component_line===selected.component_line&&
+    order.component_parent===selected.component_parent);
+  if(!item?.setSale)return;
+  const {setSale}=item,returnsFor=linkedLedgerReturns(db.finance.entries);
+  const returns=setSale.bills.flatMap(returnsFor);
+  const panel=document.createElement("div");
+  panel.className="parentVouchers";
+  panel.innerHTML="<strong>"+highlightWon(parentSaleBalance(setSale,returns))+"</strong>"+
+    "<small>장부 기준 · 구성품 반품 가능 수량과 별도</small>";
+  for(const bill of setSale.bills){
+    const button=document.createElement("button");
+    button.type="button";
+    button.innerHTML='<span><span data-trade-tone="sale">매출</span> '+(bill.state==="draft"?"초안":"확정")+
+      " · "+esc(bill.reference)+" · "+money(bill.quantity)+"세트</span>"+amountHTML(bill.gross,true);
+    button.onclick=()=>openEntry(bill.id);
+    panel.append(button);
+    const linked=returns.filter(r=>r.target_id===bill.id);
+    if(linked.length)panel.append(linkedReturnDetails(bill,linked,"세트",openEntry,false));
+  }
+  return panel;
+}
+
 export function saleLookupTotals(rows){
   const seen=new Set();
   const totals={posted:{sale:0n,sale_return:0n},draft:{sale:0n,sale_return:0n}};
@@ -8945,6 +8993,7 @@ function saleOrderLookup(db,api,context,openShipment){
       (composition.lots===quantity?"":" · 수량 확인"));
     if(composition.lots!==quantity)note.className="componentWarning";
     if(bills.length>1)add(panel,"strong","").innerHTML="확정 "+bills.length+"건 합계 "+amountHTML(gross,true);
+    if(ledgerReturns.length)add(panel,"strong","").innerHTML=highlightWon(parentSaleBalance(setSale,ledgerReturns));
     const links=add(panel,"div","");
     for(const bill of bills)addHistory(links,bill,ledgerReturns);
     return panel.querySelector("button");

@@ -1,6 +1,6 @@
 import {planEditor} from "./receivables.js";
 import * as lucide from "/lucide/dist/esm/lucide.js";
-import {ledgerUI,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
+import {ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,partyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
   movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
@@ -2573,7 +2573,7 @@ document.addEventListener("click",e=>{
     });
   }
   if(d.fulfilComponents!==undefined&&active==="orders"&&selected?.component_id)
-    return componentFulfilment(db,selected,api,async message=>await refresh(message)?db:null,id=>{go("ledger");ledger.focusEntry(id);});
+    return componentFulfilment(db,selected,api,async message=>await refresh(message)?db:null,id=>{go("ledger");ledger.focusEntry(id);},setParentVouchers);
   if(d.signal!==undefined){
     const filter=view().signal===d.signal?"":d.signal;
     go(filter?["soon","recent"].includes(filter)?"holds":"stock":active,"");

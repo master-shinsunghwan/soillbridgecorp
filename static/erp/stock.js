@@ -412,7 +412,7 @@ export function setEntries(db,plan){
   return result;
 }
 
-export function componentFulfilment(db,selected,api,refresh,openEntry){
+export function componentFulfilment(db,selected,api,refresh,openEntry,parentVouchers){
   if(!db.permissions.includes("erp_view")||document.querySelector("dialog[open]"))return;
   let plan=setBalance(db.orders,selected);
   if(!plan)return;
@@ -445,6 +445,9 @@ export function componentFulfilment(db,selected,api,refresh,openEntry){
     find("[data-parent]").textContent=[parent?.warehouse,parent?.code,parent?.name,selected.party,
       selected.component_line,selected.balju_order].filter(Boolean).join(" · ");
     find("[data-summary]").textContent="최초 "+selected.component_lots+"세트　출고·취소 가능 "+plan.open+"세트　반품 가능 "+plan.back+"세트";
+    const open=id=>{if(!busy){modal.close();openEntry(id);}};
+    const panel=parentVouchers(db,selected,open);
+    if(panel)box.append(panel);
     const links=setEntries(db,plan);
     if(links.length){
       box.append("수불 연결 전표");
@@ -453,7 +456,7 @@ export function componentFulfilment(db,selected,api,refresh,openEntry){
         link.type="button";
         link.textContent=items.get(row.stock_id).code+" · "+(entry.kind==="sale"?"매출":"반품 감액")+
           (entry.state==="draft"?" 초안 ":" 확정 ")+entry.reference;
-        link.onclick=()=>{if(!busy){modal.close();openEntry(entry.id);}};
+        link.onclick=()=>open(entry.id);
         box.append(link);
       }
     }
