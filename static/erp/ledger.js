@@ -9253,7 +9253,12 @@ export function shipmentDateWarning(periods,party,date,shipped){
   return tradeDateReview(periods,party,"sale",date,shipped).warning;
 }
 
-function saleOrderLookup(db,api,context,openShipment){
+export function saleLookupAvailable(data){
+  return Array.isArray(data?.permissions)&&data.permissions.includes("erp_view")&&data.permissions.includes("erp_finance_view")&&
+    [data.stock,data.orders,data.fulfilment,data.finance?.entries,data.finance?.products].every(Array.isArray);
+}
+
+function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
   if(document.getElementById("saleOrderLookup")||!context())return;
   const {partyId,skuId,day,draft}=context();
   const compareDay=!!tradeWeekday(day);
@@ -9312,7 +9317,7 @@ function saleOrderLookup(db,api,context,openShipment){
   }catch{}
   const prev=get("[data-prev]"),next=get("[data-next]"),pageLabel=get(".buttons span");
   const pageSize=25;
-  let data=db,rows=[],page=0,busy=false,picked=null,lookupFailed=false;
+  let data=saleLookupAvailable(snapshot)?snapshot:null,rows=[],page=0,busy=false,picked=null,lookupFailed=false;
   const add=(parent,tag,text)=>{
     const el=document.createElement(tag);
     el.textContent=text;
@@ -9363,13 +9368,14 @@ function saleOrderLookup(db,api,context,openShipment){
     try{
       const fresh=await api();
       if(!modal.open)return;
-      if(!current()||!fresh?.permissions?.includes("erp_view")||
+      if(!current()||!saleLookupAvailable(fresh)||
           !tradeLinkSnapshotMatches(db,fresh,partyId,skuId,"sale"))
         throw new Error("조회 권한 또는 거래처·품목이 변경되었습니다. 입력 창을 닫고 다시 조회하세요.");
       if(!validClosingPeriods(fresh.finance.closedPeriods))
         throw new Error("정산 마감 기간을 확인하지 못했습니다. 다시 조회하세요.");
       data=fresh;
       rows=lookupRows(data);
+      onRefresh(fresh);
       lookupFailed=false;
       if(target){
         const item=rows.find(r=>r.order.id===target.reservation_id);
@@ -9391,7 +9397,7 @@ function saleOrderLookup(db,api,context,openShipment){
         if(editable()&&match&&tradeWeekday(date)&&date<=kstDate()&&!warning&&
             ["party_id","sku_id","quantity","moved_on","line_ref"].every(k=>match.move[k]===target[k])){
           modal.close();
-          openShipment(match.move,date,data.finance.closedPeriods);
+          openShipment(match.move,date);
           return;
         }
         render();
@@ -9401,6 +9407,7 @@ function saleOrderLookup(db,api,context,openShipment){
       render();
     }catch(error){
       if(!modal.open)return;
+      onRefresh(null);
       lookupFailed=true;
       clearChoice();
       rows=[];
@@ -9663,8 +9670,10 @@ function saleOrderLookup(db,api,context,openShipment){
   modal.onclose=()=>modal.remove();
   document.body.append(modal);
   modal.showModal();
-  rows=lookupRows(db);
-  render();
+  if(data){
+    rows=lookupRows(data);
+    render();
+  }else update();
 }
 
 export function entryHistoryTable(db,events){
@@ -15483,7 +15492,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     };
     reviewPeriod.onclick=async()=>{
       const reload=form.querySelector("[data-return-reload]");
-      const links=Array.from(form.querySelectorAll("[data-draft-links],#lookupPurchaseLinks"));
+      const links=Array.from(form.querySelectorAll("[data-draft-links],#lookupPurchaseLinks,#lookupSaleOrders"));
       if(writing||reviewPeriod.disabled||reload?.disabled||links.some(button=>button.disabled))return;
       for(const button of links)button.disabled=true;
       const restoreFocus=holdLookupFocus(reviewPeriod);
@@ -16162,9 +16171,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         '<label hidden><span data-supply-label></span><input data-supply-review inputmode="numeric" placeholder="품목 공급가 (원)" autocomplete="off" aria-describedby="totalCheckHelp supplyCheckResult"></label>'+
         '<small id="supplyCheckResult" data-supply-result aria-live="polite"></small></details>';
       if(op==="add"&&!source&&!shipment&&(!copying||multiCopy)){
-        if(!needsBook&&!fromMoves&&!quickDay)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> '+
+        // F9 uses its own input order but needs the same source checks as the journal.
+        if(!needsBook&&!fromMoves)html+='<button type="button" id="lookupSaleStatements" aria-haspopup="dialog" hidden>거래명세서 내역</button> '+
           '<button type="button" id="lookupPurchaseLinks" aria-haspopup="dialog" hidden>발주모아 매입 연결 내역</button> ';
-        if(!needsBook&&!fromMoves&&!quickDay&&db.permissions.includes("erp_view")&&db.fulfilment&&db.orders)
+        if(!needsBook&&!fromMoves&&saleLookupAvailable(db))
           html+='<button type="button" id="lookupSaleOrders" aria-haspopup="dialog" hidden>수주·출고 내역</button> ';
         if(!needsBook&&!fromMoves)html+='<button type="button" id="addManualItem" aria-keyshortcuts="Insert" title="품목 입력란·목록 또는 결제방법·결제장부에서 Insert">다음 품목 추가 (Insert)</button> '+
           '<button type="button" id="bulkManualItems" aria-haspopup="dialog" aria-keyshortcuts="F2 F5 F12" title="전표 공통 입력란 또는 품목 목록에서 F2로 품목 추가 · 단가·세액에서는 F12도 가능 · 여러 품목일 때 F5로 목록 이동">품목 일괄등록</button> '+
@@ -17278,20 +17288,34 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(linkSnapshot===db)return db;
       return tradeLinkSnapshotMatches(db,linkSnapshot,party,sku,form.elements.kind.value)?linkSnapshot:null;
     }
+    // Keep the duplicate warnings and the next lookup on the same validated snapshot.
+    function syncTradeLookup(button,fresh){
+      if(!dialog.open||!button.isConnected||writing)return;
+      replaceLinkSnapshot(fresh);
+      if(linkStatus)linkStatus.textContent="";
+      form.oninput();
+    }
     if(purchases)purchases.onclick=()=>{
       const fields=form.elements;
-      if(!writing&&dialog.open)purchaseLinks(db,api,fields,linkData(fields.party.value,fields.sku.value),fresh=>{
-        if(!dialog.open||!purchases.isConnected)return;
-        replaceLinkSnapshot(fresh);
-        if(linkStatus)linkStatus.textContent="";
-        form.oninput();
-      });
+      if(!writing&&dialog.open)purchaseLinks(db,api,fields,linkData(fields.party.value,fields.sku.value),
+        fresh=>syncTradeLookup(purchases,fresh));
     };
     const orders=$("lookupSaleOrders");
     if(issued)issued.onclick=()=>{
       const {party,kind}=form.elements;
       if(writing||!dialog.open||kind.value!=="sale"||!party.value)return;
-      statementRegister(db,{scope:party.value},api,refresh,null,id=>showEntryHistory(db,api,id));
+      const current=linkData(party.value,form.elements.sku.value);
+      if(!Array.isArray(current?.finance.revisions)||!Array.isArray(current.finance.products)){
+        // Never fall back to the opening register after a failed or partial refresh.
+        const message="거래명세서 내역을 확인하지 못했습니다. 연결 거래를 다시 조회하세요.";
+        if(!reloadLinks){$("moneyError").textContent=message;return;}
+        reloadLinks.hidden=linkStatus.hidden=false;
+        linkStatus.textContent=message;
+        linkStatus.style.color="var(--alert)";
+        reloadLinks.focus();
+        return;
+      }
+      statementRegister(current,{scope:party.value},api,refresh,null,id=>showEntryHistory(current,api,id));
     };
     function findCatalog(initialQuery="",fromPrivate=false){
       const f=form.elements;
@@ -18376,12 +18400,15 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const draft={party:f.party.value,sku:f.sku.value,qty:f.qty.value,price:f.price.value,tax:f.tax.value};
         return {partyId:f.party.value,skuId:f.sku.value,day:f.date.value,empty,draft};
       }
-      orders.onclick=()=>saleOrderLookup(db,api,context,(shipment,day,periods)=>{
-        if(!context()?.empty)return;
-        db.finance.closedPeriods=periods;
-        dialog.close();
-        openForm("add",{shipment,shipmentDay:day});
-      });
+      orders.onclick=()=>{
+        const fields=form.elements;
+        saleOrderLookup(db,api,context,linkData(fields.party.value,fields.sku.value),
+          fresh=>syncTradeLookup(orders,fresh),(shipment,day)=>{
+            if(!context()?.empty)return;
+            dialog.close();
+            openForm("add",{shipment,shipmentDay:day});
+          });
+      };
     }
     dialog.showModal();
     if(op==="book")form.elements.name.focus();

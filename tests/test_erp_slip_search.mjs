@@ -407,7 +407,7 @@ import {shipmentDateWarning,shipmentSourceWarning,fileDraftCandidates,fileCandid
   assert.equal(check([{...closed,party:"T"}]),"");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
 }
-import {parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
+import {saleLookupAvailable,parentSaleBalance,linkedLedgerReturns,linkedReturnRoom,purchaseNet,saleLookupOrder,saleLookupDates,saleMovementDay,saleOrderIdentityMatcher,saleLookupTotals,saleReturnableUnits,saleReturnableText} from "../static/erp/ledger.js";
 {
   const sale={id:"s",kind:"sale",state:"posted",party_id:"A",sku_id:"SKU",quantity:10,gross:11000,balju_order:"O",balju_line:"L"};
   const ret={id:"r",target_id:"s",kind:"sale_return",state:"posted",party_id:"A",sku_id:"SKU",quantity:2,gross:2200};
@@ -2736,6 +2736,13 @@ import {matchingTradeSource,matchingTradeSources,purchaseLineReview,saleLineRevi
   console.log("PASS refreshed purchase checks respect actor, permissions, party and item units");
   const sale={...party,trade_side:"sale"};
   const sales={...db,parties:[sale]};
+  const snapshot={...sales,permissions:[...sales.permissions,"erp_view"],stock:[],orders:[],fulfilment:[],
+    finance:{products:[sku],entries:[]}};
+  assert.equal(saleLookupAvailable(snapshot),true);
+  for(const patch of [{permissions:sales.permissions},{permissions:["erp_view"]},{permissions:"erp_view erp_finance_view"},{stock:null},
+    {orders:null},{fulfilment:null},{finance:{products:[]}},{finance:{entries:[]}}])
+    assert.equal(saleLookupAvailable({...snapshot,...patch}),false);
+  assert.equal(saleLookupAvailable(null),false);
   const linked=(patch,kind="sale")=>tradeLinkSnapshotMatches(sales,{...sales,...patch},"P","S",kind);
   const period={party:"P",side:"sale",start:"2026-01-01",end:"2026-01-30"};
   const refresh=(closedPeriods,rows=[{sku:"S"}])=>tradeRefreshError(sales,
