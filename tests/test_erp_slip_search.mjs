@@ -69,7 +69,31 @@ import {partyPrivateSummary,statementCopySource,statementCopyError,manualLinkSum
   }
   console.log("PASS whole voucher cash preview validates allocations and book");
 }
-import {plannedBookPreview} from "../static/erp/ledger.js";
+import {plannedBookPreview,previewTradeRow} from "../static/erp/ledger.js";
+{
+  const source=Object.freeze({sku:"A",qty:"1",price:"2961",tax:"296",supplyReview:"2961"});
+  const taxable=new Set(),book={balance:10000};
+  const up=previewTradeRow(source,taxable);
+  const down=previewTradeRow({...source,sku:"B",tax:"301"},taxable);
+  assert.deepEqual(up,{...source,tax:"299"});
+  assert.equal(down.tax,"299");
+  assert.equal(source.tax,"296");
+  assert.match(plannedBookPreview(book,"sale",[up,down]),/6,520원 전액 수금 시 예상 16,520원/);
+  assert.match(plannedBookPreview(book,"purchase",[up,down]),/6,520원 전액 지급 시 예상 3,480원/);
+  assert.equal(previewTradeRow(source,null),source);
+  assert.equal(previewTradeRow(up,taxable),up);
+  for(const row of [{...source,tax:""},{...source,tax:"0"},{...source,price:"3007",tax:"0"}])
+    assert.equal(previewTradeRow(row,new Set(["A"])),row);
+  assert.deepEqual(previewTradeRow(source,taxable,true),up);
+  for(const row of [{...source,tax:"0"},{...source,price:"3007",tax:"0"}]){
+    const check=previewTradeRow(row,new Set(["A"]),true);
+    assert.equal(check.tax,"");
+    assert.equal(check.price,row.price);
+    assert.equal(row.tax,"0");
+    assert.equal(previewTradeRow(row,null,true),row);
+  }
+  console.log("PASS live payment totals use each adjusted item tax without mutating the input or rounding charges");
+}
 {
   const book={balance:200},row={sku:"A",qty:"2",price:"150",tax:"30"};
   assert.match(plannedBookPreview(book,"purchase",[row]),/330원 전액 지급 시 예상 -130원 · 결제 미반영/);

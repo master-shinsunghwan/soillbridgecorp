@@ -5694,7 +5694,7 @@ function openManualAmounts(form,terms,marked,batch,verifyTax){
   const review=form.querySelector("details.totalCheck");
   const originalTotal=review?.querySelector("[data-slip-review]").value;
   const originalVat=review?.querySelector("[data-vat-review]").value;
-  const rows=review?batch?.dueRows()||[{qty,supplyReview:review.querySelector("[data-supply-review]").value}]:[];
+  const rows=review?batch?.reviewRows()||[{qty,supplyReview:review.querySelector("[data-supply-review]").value}]:[];
   const active=batch?.currentIndex()??0;
   const sku=f.sku.value;
   if(mode)mode.oninput=()=>{
@@ -9885,8 +9885,18 @@ function dueTradeDateIssue(date){
   return entryDateWarning(date.validity,date.max)||date.validationMessage;
 }
 
-// Ctrl+M only needs an amount for a single line, including freight and fees.
-// Do not require a memo or SKU until the corresponding entry step.
+// Preview the active line without changing the number being typed, the
+// original review amounts, or the draft that still has to pass validation.
+export function previewTradeRow(row,exempt,review=false){
+  if(!exempt)return row;
+  const change=roundItemGross(row.qty,row.price,row.tax,exempt.has(row.sku));
+  if(!change)return row;
+  // A blocked tax can still match a typed reference arithmetically. Keep the
+  // supply comparable but do not mark the gross or tax as reconciled.
+  if(change.error)return review?{...row,tax:""}:row;
+  return {...row,tax:String(change.tax)};
+}
+
 function tradeRoundingIssue(row,exempt){
   if(!exempt)return null;
   const taxFree=exempt.has(row.sku);
@@ -9894,6 +9904,8 @@ function tradeRoundingIssue(row,exempt){
   return problem?{field:taxFree?"price":"tax",message:problem}:null;
 }
 
+// Ctrl+M only needs an amount for a single line, including freight and fees.
+// Do not require a memo or SKU until the corresponding entry step.
 export function dueEntryIssue(rows,date,party,tradeExempt=null){
   const dateIssue=date&&dueTradeDateIssue(date);
   if(dateIssue)return {field:"date",message:dateIssue};
@@ -10074,7 +10086,7 @@ export function calculatedAmountReview(rows,active,amounts,total,vat){
   return text?"적용 시 원본 대조 · "+text:"";
 }
 
-function bindTotalCheck(form,batch,focusSlipField){
+function bindTotalCheck(form,batch,focusSlipField,taxFreeItems){
   const panel=form.querySelector("details.totalCheck");
   if(!panel)return null;
   const field=panel.querySelector("[data-slip-review]"),status=panel.querySelector("[role=status]");
@@ -10124,7 +10136,8 @@ function bindTotalCheck(form,batch,focusSlipField){
     scope=key;
     field.disabled=vatField.disabled=!f.party.value;
     if(field.value||vatField.value)cleared=false;
-    const rows=batch?batch.dueRows():[{qty:f.qty.value,price:f.price.value,tax:f.tax.value,supplyReview:supply.value}];
+    const rows=batch?batch.reviewRows():[previewTradeRow({sku:f.sku.value,qty:f.qty.value,price:f.price.value,
+      tax:f.tax.value,supplyReview:supply.value},f.costType.value?null:taxFreeItems,true)];
     const {total:result,vat,supply:net,items,first,matched,state,target,entryField,reviewLines,conflict,referenceGap}=compareDraftAmounts(field.value,rows,vatField.value);
     // Only a single item can be compared to the entire voucher's net amount.
     const netHint=items.length===1&&items[0].state==="idle"&&net?.difference&&!supply.disabled&&f.sku.value?
@@ -11239,7 +11252,7 @@ function previewManualLines(items,heading,caption,conflict,form,categories,catal
   const {date,slipCategory,slipNote,slipPriority,noProof}=form.elements;
   const single=form.querySelector("#manualVoucher").checked;
   const proof=noProof?.disabled?null:noProof;
-  const check=previewReferenceCheck(items.map(item=>item.line),
+  const check=previewReferenceCheck(items.map(item=>item.roundingIssue?{...item.line,tax:""}:item.line),
     form.querySelector("[data-slip-review]")?.value||"",form.querySelector("[data-vat-review]")?.value||"");
   const lookup=form.querySelector(".categoryLookup input");
   const pending=!!lookup?.value.trim();
@@ -12059,7 +12072,8 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     const collisions=[],unchecked=[],memoReviews=[];
     const priceItems=pricedItems();
     const stockWarnings=lines.map(row=>manualStockWarning(row,f.kind.value,stockById));
-    const items=manualOrderRows(lines,catalog,taxFreeItems,lineSpecs).map((item,i)=>{
+    const displayRows=dueRows();
+    const items=manualOrderRows(displayRows,catalog,taxFreeItems,lineSpecs).map((item,i)=>{
       const {line:row,label:taxLabel,tax:lineTax,taxFree}=item;
       const match=linkedMatch(row);
       if(match===null)unchecked.push(`<button type="button" data-review-source="${i}">${i+1}번 · 연결 내역 확인</button>`);
@@ -12126,7 +12140,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
       [`<button type="button" data-review-tax-line="${i}" aria-label="${i+1}번째 품목 세액 확인">${i+1}번</button>`]:[]);
     const stockReviews=stockWarnings.flatMap((warning,i)=>warning?
       [`<button type="button" data-review-stock-line="${i}" aria-label="${i+1}번째 품목 재고 확인">${i+1}번</button>`]:[]);
-    const issue=voucherConflict(lines,single.checked&&!missing,f.kind.value,stockById);
+    const issue=voucherConflict(displayRows,single.checked&&!missing,f.kind.value,stockById);
     const splits=issue||missing?[]:manualWarehouseSplits(complete,catalog,stockById);
     const compareTax=single.checked&&!missing&&!issue&&complete.length>exemptCount;
     const base=supply-exemptSupply,entered=tax-exemptTax;
@@ -12224,9 +12238,14 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     else if(canLeaveManualLine()&&requireLine(read()))bulk.click();
     return true;
   }
-  const dueRows=()=>lines.length===1?[read()]:lines;
+  function dueRows(){
+    const rows=lines.length===1?[read()]:lines;
+    const row=previewTradeRow(rows[current],tradeExempt());
+    return row===rows[current]?rows:rows.map((item,i)=>i===current?row:item);
+  }
+  const reviewRows=()=>(lines.length===1?[read()]:lines).map(row=>previewTradeRow(row,tradeExempt(),true));
   const dueIssue=(rows=dueRows())=>dueEntryIssue(rows,f.date,f.party,tradeExempt());
-  return {update,review,collect,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,dueIssue};
+  return {update,review,collect,edit,replaceStock,showChecks,canLeaveManualLine,appendFromShortcut,currentIndex:()=>current,dueRows,reviewRows,dueIssue};
 }
 
 // A different category can explain a repeat but never suppresses the duplicate check.
@@ -14733,7 +14752,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       primary.onclick=()=>{
         const id=db.finance.partyPrimaryBooks?.[f.party.value];
         if(writing||!dialog.open||primary.hidden||book.disabled||book.value||!id||
-           id!==primary.value||!paymentBooks(books,method.value,f.date.value).some(b=>b.id===id)||
+           !f.date.value||!f.date.validity.valid||id!==primary.value||!paymentBooks(books,method.value,f.date.value).some(b=>b.id===id)||
            !Array.from(book.options).some(o=>o.value===id&&!o.disabled))return;
         book.value=id;
         book.dispatchEvent(new Event("input",{bubbles:true}));
@@ -14778,23 +14797,33 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         hint.textContent="거래처를 먼저 선택한 뒤 결제장부를 찾으세요.";
         return;
       }
-      const key=method.value+"/"+f.date.value;
+      // An incomplete date is common while typing. Preserve a manual choice
+      // but wait for a valid date before suggesting a party's primary book.
+      const pendingDate=planning&&(!f.date.value||!f.date.validity.valid);
+      const key=method.value+"/"+f.date.value+(pendingDate?"/pending":"");
       if(previous===key){
-        if(primary)primary.hidden=!primary.value||!!book.value;
-        if(book.value&&hint.textContent!==readyHint)hint.textContent=readyHint;
+        if(primary)primary.hidden=pendingDate||!primary.value||!!book.value;
+        if(!pendingDate&&book.value&&hint.textContent!==readyHint)hint.textContent=readyHint;
         return;
       }
       const keep=previous&&previous.split("/")[0]!==method.value?"":book.value;
       previous=key;
       const available=paymentBooks(books,method.value,f.date.value);
-      const party=planning?f.party.value:settlementParty;
+      const party=pendingDate?null:planning?f.party.value:settlementParty;
       book.innerHTML='<option value="">선택</option>'+opts(paymentBookOptions(available,db.finance.partyPrimaryBooks,party),keep);
       const reset=keep&&!book.value?paymentBookReset(books.find(b=>b.id===keep),f.date.value):"";
       if(primary){
-        const preferred=available.find(b=>b.id===db.finance.partyPrimaryBooks?.[party]);
+        const preferred=party&&available.find(b=>b.id===db.finance.partyPrimaryBooks?.[party]);
         primary.value=preferred?.id||"";
         primary.textContent=preferred?"주결제 장부 선택 · "+bookLabel(preferred):"";
         primary.hidden=!preferred||!!book.value;
+      }
+      if(pendingDate){
+        hint.textContent=(reset?reset+" ":"")+"거래일을 확인하면 주결제 장부와 결제 후 예상 잔액을 다시 확인할 수 있습니다.";
+        retry.hidden=false;
+        retry.textContent="거래일 확인";
+        retry.onclick=()=>f.date.focus();
+        return;
       }
       retry.hidden=available.length>0;
       if(!available.length){
@@ -16856,7 +16885,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     let linkSnapshot=db;
     if($("addManualItem"))batch=manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,linkData,focusSlipField,
       multiCopy?statementCopy.slice(1):[],refreshInput,verifyPrice,verifyTax,finishAmount);
-    if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField);
+    if(batch||copyReview)checkTotal=bindTotalCheck(form,batch,focusSlipField,taxFreeItems);
     const updateCopyQuantity=copyReview?bindQuantityReview(form,terms,
       sku=>db.finance.products.find(p=>p.id===sku)?.unit,focusSlipField,true):null;
     if(batch&&form.elements.slipNote)form.elements.slipNote.title="품목을 선택하기 전에는 F12로 품목 찾기";
@@ -17487,6 +17516,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       const rounding=alignTradeTax(editingAmount);
       const values=new FormData(form);
+      if(editingAmount&&rounding&&!rounding.error)values.set("tax",String(rounding.tax));
       if(batch){
         values.set("party",form.elements.party.value);
         values.set("kind",form.elements.kind.value);
@@ -17783,7 +17813,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         const f=form.elements;
         if(zeroTax)zeroTax.hidden=f.tax.disabled||f.tax.value!==""||f.tax.validity.badInput||!f.price.validity.valid;
         if(f.costType&&!f.party.value)$("gross").textContent="거래처 선택 후 합계를 확인하세요.";
-        else if(warning)$("gross").textContent=warning;
+        else if(warning||rounding?.error)$("gross").textContent=warning||"";
         else $("gross").innerHTML="합계 "+amountHTML(gross,true);
         if(rounding){
           const info=document.createElement("small");
@@ -17795,7 +17825,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         }
         const breakdown=form.querySelector("[data-line-breakdown]");
         if(breakdown){
-          breakdown.hidden=!!warning||!f.party?.value||!f.qty.value||!f.price.value||!f.tax.value;
+          breakdown.hidden=!!warning||!!rounding?.error||!f.party?.value||!f.qty.value||!f.price.value||!f.tax.value;
           breakdown.innerHTML=breakdown.hidden?"":"공급가액 "+amountHTML(lineSupply,true)+" · 세액 "+amountHTML(lineTax,true);
         }
         const origin=terms.current?.qtyOrigin&&retainedQuantityLabel(terms.current,
@@ -17922,8 +17952,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       updatePayment?.();
       if(planBalance){
         const f=form.elements,book=f.planBook,id=book.disabled?"":book.value;
-        const preview=id&&!warning&&f.party.value?plannedBookPreview(db.finance.books.find(b=>b.id===id),
-          f.kind.value,batch?.dueRows()??[{qty:f.qty.value,price:f.price.value,tax:f.tax.value}],totalsReady):"";
+        const rows=batch?.dueRows()??[{qty:f.qty.value,price:f.price.value,tax:values.get("tax")}];
+        const preview=id&&!warning&&!rounding?.error&&f.party.value&&f.date.validity.valid&&!batch?.dueIssue(rows)?
+          plannedBookPreview(db.finance.books.find(b=>b.id===id),f.kind.value,rows,totalsReady):"";
         showSlipBalance(planBalance,id,true,book,preview);
       }
       updateDue?.();
