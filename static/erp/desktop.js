@@ -4808,6 +4808,11 @@ export function periodCashRows(finance,from,to,bookId=""){
   return {books,dates,summary:["합계",...sum,end(sum)]};
 }
 
+export function cashReportStart(from,end,first){
+  // Before any book opens, show the empty result for the selected day.
+  return from||(first>end?end:first);
+}
+
 export function periodCashReport(db,view,scope=""){
   if(!db.finance||document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),today=db.asOf.slice(0,10);
@@ -4825,8 +4830,8 @@ export function periodCashReport(db,view,scope=""){
   const print=form.querySelector("[type=submit]");
   for(const b of db.finance.books)f.book.add(new Option(bookLabel(b),b.id));
   f.book.value=scope;
-  f.from.value=view.from||first;
   f.to.value=view.to||today;
+  f.from.value=cashReportStart(view.from,f.to.value,first);
   function table(label,rows){
     const columns=[label,"이월","기간 중 개설잔액","입금","출금","마감잔액"];
     return `<div><table><thead><tr>${columns.map(c=>"<th>"+c+"</th>").join("")}</tr></thead>

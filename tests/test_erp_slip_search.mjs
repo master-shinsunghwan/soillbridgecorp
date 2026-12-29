@@ -5451,7 +5451,7 @@ import {statementPrintOptions,journalArchive,journalBalances} from "../static/er
     {copies:"buyer",amounts:true,total:false});
   console.log("PASS statement print preferences validate copy type and independent amount flags without document data");
 }
-import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,dayComparison,dayMessage,periodCashRows,reportBookClass} from "../static/erp/desktop.js";
+import {rankQuote,gradeChanges,suggestedGrades,inOutColumns,inOutRows,inOutGroupName,inOutCell,slipBounds,slipRangeLabel,dayComparison,dayMessage,periodCashRows,cashReportStart,reportBookClass} from "../static/erp/desktop.js";
 {
   assert.equal(reportBookClass({name:"현금"}),"unclassified");
   assert.equal(reportBookClass({name:"현금",profile:{report_class:"deposit"}}),"deposit");
@@ -6697,6 +6697,10 @@ import {matchedCostSummary} from "../static/erp/desktop.js";
   const cashActivity=[row("e","2024-02-28",0,0,250),row("e","2024-02-29",0,0,-250,-1),
     row("b","2024-03-01",0,0,-1500),row("f","2024-03-01",0,0,123),row("e","2024-03-02",0,0,1)];
   const finance={entries:cashEntries,activity:cashActivity,books};
+  assert.equal(cashReportStart("","2024-02-29","2024-03-01"),"2024-02-29");
+  assert.equal(cashReportStart("","2024-03-02","2024-03-01"),"2024-03-01");
+  assert.equal(cashReportStart("2024-02-28","2024-02-29","2024-03-01"),"2024-02-28");
+  console.log("PASS cash reports preserve explicit periods and avoid reversed defaults before opening");
   const period=periodCashRows(finance,"2024-02-29","2024-03-01");
   assert.deepEqual(period.summary,["합계",5250n,5000n,0n,1750n,8500n]);
   assert.deepEqual(period.dates,[["2024-02-29",5250n,0n,0n,250n,5000n],["2024-03-01",5000n,5000n,0n,1500n,8500n]]);
