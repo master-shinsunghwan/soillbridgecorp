@@ -1,5 +1,5 @@
 import {amountHTML,amountTone,highlightWon} from "./amounts.js";
-import {dispatchFreightIndex,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
+import {dispatchFreightIndex,slipOrigin,ledgerVoucherCount,tradeTone,tradeAttribute,tradeLabel,slipPeriodError,cashOpeningHint,reportBookClass,alignLedgerSelection,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup,originalLookup,journalMovementLine,movementLineLookup} from "./desktop.js";
 export {ledgerVoucherCount,ledgerSearchStep,ledgerReferenceIndex,ledgerLineLookup};
 import {returnAllocations,returnProgress,slipSearch,currentProductSpecs,journalAccount,baljuIdentityMatcher,bookSlotOptions,slipStockDetail} from "./desktop.js";
 import {columns,compare,renderComparison} from "./reconcile.js";
@@ -12609,6 +12609,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     return `<div class="priceNote" data-allocation-balance>${highlightWon(esc(text||"원전표 잔액 확인 필요"))}</div>`;
   }
   let movementById,returnReference,sourceStock,freight;
+  const chargeName=row=>slipOrigin(row,entries,freight).charge;
   const searchEntry=row=>freight.has(row.id)?{...row,freightOrder:freight.get(row.id).freightOrder}:row;
   const lookupOrder=row=>{
     const order=freight.get(row.id)?.freightOrder;
@@ -12806,7 +12807,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!matchesColumns(values,view.filters))return false;
       if(!q)return true;
       const found=matchingSlipLine(r,view.id,e=>match({entry:searchEntry(e),skuCode:skuCodes?.get(e.sku_id),search:[e.reference,voucherNumber(e),e.memo,e.slip_note,e.item_note,priorityText(e),proofText(e),e.party,e.book,
-        e.target,e.party_code,e.reason,e.balju_line,e.balju_order||freight.get(e.id)?.freightOrder,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),products.get(e.sku_id),searchSpecs.get(e.sku_id)]}));
+        e.target,e.party_code,e.reason,e.balju_line,e.balju_order||freight.get(e.id)?.freightOrder,e.bank_ref,e.booking_batch,voucherLabels(e),appliedPrivateName(e,false),products.get(e.sku_id)||chargeName(e),searchSpecs.get(e.sku_id)]}));
       if(found)listHits.set(r,found.id);
       return !!found;
     });
@@ -13158,7 +13159,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       return ["선택 행 반영","공급가 계산","원금액 계산","반품 처리","현재 미결","미처리"].includes(title)?
         highlightWon(esc(value)):esc(value);
     }
-    out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null})}</table>
+    out.innerHTML=`<table class="lineItems">${slipLineTable(r,product,voucher,catalog,{cashBook:isCash(),detailDb:voucher?db:null,charge:chargeName(r)})}</table>
       <div class="summary"><strong>${esc(r.voucher_ref||r.reference)}　${tradeLabel(r.kind,caption(r))}　${view.drafts?"초안":r.reversal_id?"취소 이력":"확정"}</strong>
       <span data-slip-display></span>
       <b data-amount="${amountTone(total)}">${voucher?"전표 합계 ":settlement.length?"결제 합계 ":""}${money(total)}원</b></div>
@@ -13661,7 +13662,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     quickPicker?.close();
     const limits=new Map();
     const identity=r=>[r.party_code,r.party,recentVoucherLabel(r),freight.has(r.id)?"":products.get(r.sku_id)||r.memo,
-      currentSpecs.get(r.sku_id),lookupOrder(r),shipmentLabel(r)].filter(Boolean).join(" · ");
+      currentSpecs.get(r.sku_id),lookupOrder(r)||chargeName(r),shipmentLabel(r)].filter(Boolean).join(" · ");
     const summary=r=>["미결 "+money(r.remaining)+"원",r.draft>0n&&"초안 "+money(r.draft)+"원 제외",
       limits.get(r.id)<r.free&&day+" 기준",kinds[kind]+" 가능 "+money(limits.get(r.id))+"원",
       limits.get(r.id)===0n&&"거래일 확인 필요"].filter(Boolean).join(" · ");
@@ -13727,7 +13728,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const warehouses=new Map(canMove()?db.stock.map(s=>[s.id,s.warehouse]):[]);
     const stockSource=e=>canMove()?returnStockSource(e):"";
     const source=e=>{
-      return [lookupOrder(e),shipmentLabel(e),
+      return [lookupOrder(e)||chargeName(e),shipmentLabel(e),
         returnWarehouseHint(e,warehouses.get(e.manual_stock_id))||stockSource(e)].filter(Boolean).join(" · ");
     };
     const room=e=>e.movement_id?"원전표 잔여 "+money(returnRoom(e))+" · 회수분 중 반입 가능 "+

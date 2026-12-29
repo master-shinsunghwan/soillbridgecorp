@@ -7843,17 +7843,45 @@ const finance={
     {id:"s",factor:1,effective_on:"2026-12-21"}]
 };
 const data=slipIndex(finance);
-import {dispatchFreightIndex} from "../static/erp/desktop.js";
+import {dispatchFreightIndex,slipOrigin} from "../static/erp/desktop.js";
 {
   const item={...sale,party_id:"A",state:"posted",booking_batch:"B",balju_order:"SO-2",balju_line:"U2",
     freight_key:"F2",original_booking:{fee:3100},reviewed_freight:3900};
   const other={...item,id:"s2",balju_line:"U3",reference:"TEST-03"};
   const fee={id:"f",party_id:"A",kind:"sale",state:"posted",booking_batch:"B",reference:"F2",
-    freight_key:"F2",cost_type:"shipping",reviewed_freight:3900,gross:3900,memo:"별도 비용"};
+    freight_key:"F2",cost_type:"shipping",reviewed_freight:3900,gross:3900,quantity:1,price:3900,tax:0,memo:"별도 비용"};
   const refund={id:"refund",party_id:"A",kind:"sale_return",state:"posted",reference:"R",target_id:"f",gross:3900};
   const rows=[item,other,fee,refund];
   const search=dispatchFreightIndex(rows);
   assert.equal(search.get("f").freightOrder,"SO-2");
+  const entries=new Map(rows.map(e=>[e.id,e]));
+  const origin=r=>slipOrigin(r,entries,search);
+  assert.deepEqual(origin(fee),{charge:"주문 택배비",order:"SO-2",line:""});
+  assert.deepEqual(origin(refund),{charge:"택배비 감액",order:"SO-2",line:""});
+  assert.deepEqual(origin(item),{charge:"",order:"SO-2",line:"U2"});
+  assert.deepEqual(origin({...refund,target_id:item.id,sku_id:item.sku_id}),origin(item));
+  assert.deepEqual(origin({...refund,kind:"receipt",target_id:item.id}),origin(item));
+  assert.equal(origin({...refund,kind:"receipt"}).order,"SO-2");
+  assert.equal(origin({...refund,kind:"receipt"}).charge,"");
+  for(const change of [{party_id:"B"},{kind:"payment"},{sku_id:"foreign"},{target_id:"unknown"}])
+    assert.equal(origin({...refund,...change}).order,"");
+  assert.equal(origin({...refund,balju_order:"DIRECT"}).order,"DIRECT");
+  assert.equal(origin({...refund,balju_line:"different"}).order,"");
+  assert.equal(origin({...fee,id:"other",booking_batch:null}).charge,"배송비");
+  assert.equal(origin({...fee,id:"other",cost_type:"fee",booking_batch:null}).charge,"수수료");
+  assert.equal(slipOrigin(fee,entries,new Map()).order,"");
+  assert.equal(slipOrigin(refund,entries,new Map()).charge,"");
+  assert.equal(origin({...refund,kind:"receipt",sku_id:"unrelated"}).order,"");
+  for(const [cost_type,label] of [["fee","수수료 감액"],["shipping","배송비 감액"]]){
+    const manual=new Map([["f",{...fee,cost_type,booking_batch:null,freight_key:null}]]);
+    assert.deepEqual(slipOrigin(refund,manual,new Map()),{charge:label,order:"",line:""});
+    assert.equal(slipOrigin({...refund,party_id:"B"},manual,new Map()).charge,"");
+    assert.equal(slipOrigin({...refund,kind:"receipt"},manual,new Map()).charge,"");
+  }
+  assert.equal(origin({...item,cost_type:"shipping"}).charge,"");
+  assert.match(slipLineTable(fee,null,null,null,{charge:origin(fee).charge}),/주문 택배비/);
+  assert.doesNotMatch(slipLineTable(fee,null,null,null,{charge:origin(fee).charge}),/미지정/);
+  console.log("PASS charge names and linked order labels without manufacturing item codes or inheriting across parties");
   assert.equal(fee.freightOrder,undefined);
   assert.equal(fee.balju_order,undefined);
   assert.equal(copyableSlip(fee,false),false);
@@ -7868,6 +7896,11 @@ import {dispatchFreightIndex} from "../static/erp/desktop.js";
   const activity=rows.map(e=>({id:e.id,factor:1,effective_on:"2026-12-28"}));
   const ix=slipIndex({...finance,entries:rows,activity});
   const ids=q=>findSlips(ix,{baljuOrder:"SO-2",...q}).map(e=>e.id).sort();
+  assert.deepEqual(ids({product:"주문 택배비"}),["f"]);
+  assert.deepEqual(ids({product:"택배비 감액",includeReturns:true}),["refund"]);
+  assert.deepEqual(ids({product:"택배비 감액"}),[]);
+  assert.deepEqual(ids({product:"택배비",code:"PAN",includeReturns:true}),[]);
+  assert.deepEqual(ids({memo:"주문 택배비"}),[]);
   assert.deepEqual(ids({}),["f","s","s2"]);
   assert.deepEqual(ids({baljuLine:"U2"}),["s"]);
   assert.deepEqual(ids({includeReturns:true}),["f","refund","s","s2"]);
