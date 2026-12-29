@@ -542,6 +542,9 @@ console.log("PASS linked splits, unrelated rows, fees, shipping refunds and corr
     assert.equal(invalid.review,1);
     assert.equal(mismatch.reviewed,null);
     assert.equal(mismatch.rounding,0);
+    const [negative,badTax]=compareOne(3260,{...original,tax:0});
+    assert.equal(negative.review,1);
+    assert.equal(badTax.reviewed,null);
   }
   console.log("PASS settlement evidence separates signed booking adjustments, cancellations and returns from actual differences");
 }

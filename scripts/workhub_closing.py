@@ -73,10 +73,10 @@ def reopen(db, actor, data):
 
 def activity(db, party, side, start, end):
     return db.execute("""
-        SELECT a.action_id,a.effective_on,a.factor,e.kind,e.reference,e.price,e.quantity,e.gross,
+        SELECT a.action_id,a.effective_on,a.factor,e.kind,e.reference,e.price,e.quantity,e.gross,e.tax,
                p.cost_type,p.balju_link,coalesce(h.balju_line,p.balju_line) AS uid,
-               CASE WHEN e.balju_line IS NOT NULL AND origin.payload ? 'baljuLine'
-                    THEN e.gross-(origin.payload->>'baljuAmount')::bigint END AS rounding,
+               CASE WHEN e.kind IN ('purchase','sale') AND e.balju_line IS NOT NULL AND origin.payload ? 'baljuLine'
+                    THEN origin.payload->'baljuAmount' END AS reviewed_amount,
                CASE WHEN origin.payload ? 'originalBooking' AND NOT
                     (p.kind='purchase' AND coalesce(origin.payload->'exclusiveDelivery'='true'::jsonb,false))
                     THEN origin.payload->'reviewedFreight' END AS reviewed_freight,
@@ -153,17 +153,31 @@ def compare(report, events, party):
 
     def line(item, matches):
         problems = list(item["issues"]) if item else ["정산서 누락 또는 미연결 전표"]
-        notes, refs = [], []
+        notes, refs, reviewed_amounts = [], [], []
+        kinds = {"sale": "매출", "purchase": "매입", "sale_return": "반입", "purchase_return": "반출"}
         qty = amount = 0
         for e, sign in matches:
             qty += sign*e["quantity"]
             amount += sign*e["gross"]
+            action = kinds[e["kind"]] + (" 취소" if e["factor"] < 0 else "")
             ref = f"{e['reference']} · {e['effective_on']} · {e['code'] or ''} {e['name'] or ''}"
-            if e["rounding"]:
-                ref += f" · 10원 반올림 세액 {sign*e['rounding']:+,}원"
+            ref += f" · {action} 수량 {sign*e['quantity']:,} · 기장액 {sign*e['gross']:,}원 · 세액 {sign*e['tax']:,}원"
+            # A linked manual row or a return need not have an original review.
+            # Use the signed posting for closing, even if the review explains a difference.
+            raw = e["reviewed_amount"]
+            if raw is not None:
+                if (type(raw) is not int or raw <= 0 or raw < e["gross"]-e["tax"]
+                        or e["gross"] not in (raw, (raw+5)//10*10)):
+                    problems.append("검토액과 기장액 확인 필요")
+                else:
+                    reviewed_amounts.append(sign*raw)
+                    ref += f" · 기장 전 검토액 {sign*raw:,}원"
+                    if raw != e["gross"]:
+                        ref += f" · 10원 반올림 세액 {sign*(e['gross']-raw):+,}원"
             if e["factor"] < 0:
-                ref += " · 취소"
-            elif e["kind"].endswith("_return"):
+                refs.append(ref)
+                continue
+            if e["kind"].endswith("_return"):
                 if e["recovered"] is not None:
                     ref += f" · 회수 {e['recovered']}개 중 {e['quantity']}개 연결"
                 else:
@@ -176,6 +190,9 @@ def compare(report, events, party):
             if not link or not all(e["balju_link"]==link and e["kind"]==report["side"]
                                    and e["factor"]==1 for e, _ in matches):
                 problems.append("원장 중복 또는 복수 거래 확인")
+        if item and matches and not problems and len(reviewed_amounts) == len(matches):
+            gap = item["goods"]-sum(reviewed_amounts)
+            refs.append("정산서 − 검토액 " + (f"{gap:+,}원" if gap else "0원"))
         if item and not matches:
             problems.append("ERP 전표 누락 또는 주문번호 불일치")
         elif item:

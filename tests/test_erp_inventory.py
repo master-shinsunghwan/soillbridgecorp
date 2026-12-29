@@ -4330,6 +4330,54 @@ class Inventory(unittest.TestCase):
         self.assertEqual(row["diff"],-3)
         self.assertIn("10원 반올림 세액 +3원",str(row["rows"]))
         self.assertIn("상품금액 차이",str(row["rows"]))
+        detail = next(r["detail"] for r in row["rows"] if r.get("uid")==uid)
+        self.assertIn("기장액 3,260원 · 세액 299원 · 기장 전 검토액 3,257원",detail)
+        self.assertIn("정산서 − 검토액 0원",detail)
+        with self.assertRaises(erp.Invalid):
+            self.closing_review(report,row["version"],"검토액과 일치")
+        report["items"][-1].update(goods=3300,total=3300)
+        report["goods"] += 43
+        report["total"] += 43
+        other = self.closing_review(report)[0]
+        self.assertEqual(other["diff"],40)
+        self.assertIn("정산서 − 검토액 +43원",str(other["rows"]))
+        report["items"][-1].update(goods=3260,total=3260)
+        report["goods"] -= 40
+        report["total"] -= 40
+        matched = self.closing_review(report)[0]
+        self.assertFalse(matched["issues"])
+        self.assertIn("정산서 − 검토액 +3원",str(matched["rows"]))
+
+    def test_closing_rounding_cancellation_and_invalid_review(self):
+        from workhub_closing import activity, compare
+        report, party, trade = self.closing_setup("purchase")
+        sku = str(next(p["id"] for p in self.ledger_state()["products"] if p["code"] == self.code.upper()))
+        uid = self.code+"-extra"
+        draft = self.entry("purchase",False,party=party,sku=sku,qty=3,price=2961,tax=888,baljuLine=uid,
+                           baljuOrder="ORD-02",baljuAmount=9771,date="2026-02-02")
+        self.write("post",entry=draft,basis=trade,priceChecked="yes")
+        self.write("reverse",entry=draft,date="2026-02-03",reason="가상 취소")
+        day = "2026-02-03"
+        item = dict(report["items"][0],event="반품/취소",uid=uid,order="ORD-02",goods=-9770,qty=-3,shipping=0,total=-9770)
+        report.update(start=day,end=day,items=[item],goods=-9770,shipping=0,total=-9770)
+        result = self.closing_review(report)[0]
+        self.assertFalse(result["issues"])
+        self.assertEqual(result["diff"],0)
+        detail = result["rows"][0]["detail"]
+        self.assertIn("매입 취소 수량 -3 · 기장액 -9,770원 · 세액 -887원",detail)
+        self.assertIn("기장 전 검토액 -9,771원 · 10원 반올림 세액 +1원",detail)
+        self.assertIn("정산서 − 검토액 +1원",detail)
+        with erp.connect() as db:
+            events = activity(db,party,"purchase",day,day)
+        invalid = [{"reviewed_amount": value} for value in [0, True, "9771", 9800]]
+        # Rounding 9,769 to 9,770 would imply negative original VAT on a 9,770 supply.
+        invalid.append(dict(reviewed_amount=9769, tax=0))
+        for bad in invalid:
+            rows, amount, _ = compare(report,[dict(events[0],**bad)],party)
+            self.assertEqual(amount,-9770)
+            self.assertIn("검토액과 기장액 확인 필요",rows[0]["issues"])
+            self.assertNotIn("반올림",rows[0]["detail"])
+            self.assertNotIn("정산서 − 검토액",rows[0]["detail"])
 
     def test_closing_offset_and_missing_rows(self):
         report, party, trade = self.closing_setup("purchase")
@@ -4375,6 +4423,9 @@ class Inventory(unittest.TestCase):
         row = self.closing_review(credit)[0]
         self.assertFalse(row["issues"])
         self.assertIn("실물 회수",str(row["rows"]))
+        returned = next(r for r in row["rows"] if r["label"]=="반품/취소")
+        self.assertIn("반입 수량 -1 · 기장액 -10,000원",returned["detail"])
+        self.assertNotIn("검토액",returned["detail"])
         self.closing_review(credit,row["version"],"직송 반품 확인")
         self.quantity(100,0,0,100)
 

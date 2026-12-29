@@ -61,7 +61,8 @@ export function audit(report,db,partyId){
     // Only the original booking and its cancellation have a reviewed amount.
     // A partial return has its own posted tax, never a share inferred here.
     const raw=e.kind===side&&e.reviewed_amount!=null?e.reviewed_amount:null;
-    const valid=Number.isSafeInteger(raw)&&raw>0&&(raw===e.gross||Math.round(raw/10)*10===e.gross);
+    const valid=Number.isSafeInteger(raw)&&raw>0&&(!Number.isSafeInteger(e.tax)||raw>=e.gross-e.tax)&&
+      (raw===e.gross||Math.round(raw/10)*10===e.gross);
     const kind=e.kind===side?title[side]:side==="sale"?"반입":"반출";
     events.push({ref:e.reference,uid:parent?.balju_line,order:parent?.balju_order,
       link:parent?.balju_link,original:e.kind===side&&a.factor===1,
