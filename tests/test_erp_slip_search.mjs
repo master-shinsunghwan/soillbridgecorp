@@ -84,7 +84,25 @@ import {plannedBookPreview} from "../static/erp/ledger.js";
   assert.equal(book.balance,200);
   console.log("PASS hypothetical settlement uses full valid trade only");
 }
-import {roundItemGross,roundedManualAmounts} from "../static/erp/ledger.js";
+import {manualBookCaption,roundItemGross,roundedManualAmounts,lineRoundingBasis} from "../static/erp/ledger.js";
+{
+  const shared={id:"hidden",name:"같은 상호",code:"S1"};
+  assert.equal(manualBookCaption(shared,false),"S1 · 같은 상호");
+  assert.equal(manualBookCaption({...shared,code:"P1"},false),"P1 · 같은 상호");
+  assert.equal(manualBookCaption(shared,true),"같은 상호");
+  assert.equal(manualBookCaption({...shared,profile:{book_no:"101"}},true),"101 · 같은 상호");
+}
+{
+  const row={party:"S1",kind:"sale",sku:"PAN",qty:"1",price:"2961",tax:"299"};
+  const up=lineRoundingBasis(row,null,roundItemGross(1,2961,296));
+  const down=lineRoundingBasis(row,null,roundItemGross(1,2961,301));
+  assert.equal(lineRoundingBasis(row,up).change.delta,3);
+  assert.equal(lineRoundingBasis(row,down).change.delta,-2);
+  assert.equal(lineRoundingBasis(row,null),null);
+  assert.equal(lineRoundingBasis(row,up,{error:"invalid"}),null);
+  for(const key of Object.keys(row))assert.equal(lineRoundingBasis({...row,[key]:""},up),null);
+  console.log("PASS manual tax adjustment text belongs to one line and its original trade context");
+}
 {
   assert.deepEqual(roundItemGross("1","2961","296"),{before:3257,gross:3260,tax:299,delta:3});
   assert.deepEqual(roundItemGross("3","1001","300"),{before:3303,gross:3300,tax:297,delta:-3});

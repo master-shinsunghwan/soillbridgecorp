@@ -5228,6 +5228,15 @@ function wholeWonInput(value){
   return /^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})$/.test(value);
 }
 
+// A displayed adjustment belongs to the edited line, even when two lines
+// have the same item and the same final tax. It is never part of the draft API.
+export function lineRoundingBasis(row,previous,change){
+  const {party,kind,sku,qty,price,tax}=row;
+  if(change)return !change.error&&String(change.tax)===tax?{party,kind,sku,qty,price,tax,change}:null;
+  return previous&&previous.party===party&&previous.kind===kind&&previous.sku===sku&&
+    previous.qty===qty&&previous.price===price&&previous.tax===tax?previous:null;
+}
+
 function itemRoundingText(result){
   if(result.error)return result.error;
   return "품목별 10원 반올림 · 합계 "+money(result.before)+"원 → "+money(result.gross)+
@@ -5737,6 +5746,8 @@ function openManualAmounts(form,terms,marked,batch,verifyTax){
         (batch?.currentIndex()??0)!==active||f.qty.value!==qty||f.price.value!==price||f.tax.value!==tax)return;
     if(fromTotal)f.price.value=r.price;
     f.tax.value=r.tax;
+    terms.roundingBasis=lineRoundingBasis({party:f.party.value,kind:f.kind.value,sku,qty,
+      price:f.price.value,tax:f.tax.value},null,r.adjustment);
     terms.taxBasis={scope,qty,price:f.price.value,tax:f.tax.value,
       method:mode?.value==="zero"?"세액 0원":fromTotal?"합계 역산":field.value==="truncate"?"버림":"반올림"};
     form.oninput();
@@ -11590,7 +11601,10 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
   const lines=[{},...copyExtras.map(row=>{
     const copy=copiedStatementItem(row,db.finance.products.find(p=>p.id===row.sku_id),taxScope(f,row.sku_id));
     const change=roundItemGross(copy.qty,copy.price,copy.tax,taxFreeItems.has(copy.sku));
-    if(change&&!change.error)copy.tax=copy.taxBasis.tax=String(change.tax);
+    if(change&&!change.error){
+      copy.tax=copy.taxBasis.tax=String(change.tax);
+      copy.roundingBasis=lineRoundingBasis({...copy,party:f.party.value,kind:f.kind.value},null,change);
+    }
     return copy;
   })];
   let current=0;
@@ -11615,6 +11629,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     if(terms.priceBasis)line.priceBasis=terms.priceBasis;
     if(terms.qtyBasis)line.qtyBasis=terms.qtyBasis;
     if(terms.taxBasis)line.taxBasis=terms.taxBasis;
+    if(terms.roundingBasis)line.roundingBasis=terms.roundingBasis;
     return line;
   };
   const tradeExempt=()=>f.tax.hasAttribute("data-round-trade")&&!f.costType.value?taxFreeItems:null;
@@ -11650,6 +11665,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
     terms.priceBasis=row.priceBasis;
     terms.qtyBasis=row.qtyBasis;
     terms.taxBasis=row.taxBasis;
+    terms.roundingBasis=row.roundingBasis;
     terms.notice.hidden=true;
     $("moneyError").textContent="";
     // Restore the warehouse in the same pass. A temporary ledger-only line can
@@ -12145,7 +12161,7 @@ function manualItemEditor(form,products,payload,db,terms,taxFreeItems,entries,li
       return true;
     }
     if(!review())return false;
-    const [first,...extraItems]=lines.map(({warehouse,warehouseReset,memoLocked,autoMemo,descriptionBasis,itemMemoBasis,appliedTerms,supplyReview,taxBasis,priceBasis,qtyBasis,...row})=>({
+    const [first,...extraItems]=lines.map(({warehouse,warehouseReset,memoLocked,autoMemo,descriptionBasis,itemMemoBasis,appliedTerms,supplyReview,taxBasis,roundingBasis,priceBasis,qtyBasis,...row})=>({
       ...row,qty:Number(row.qty),price:Number(row.price),tax:Number(row.tax)
     }));
     delete data.manualStock;
@@ -12583,6 +12599,12 @@ export function slipFocusScroll(field,top,bottom){
   if(bottom<=top||field.bottom<=field.top)return 0;
   if(field.top<top||field.bottom-field.top>bottom-top)return Math.round(field.top-top);
   return Math.ceil(Math.max(0,field.bottom-bottom));
+}
+
+// Keep same-name suppliers and buyers distinguishable even in a narrow title.
+export function manualBookCaption(book,cash){
+  const code=cash?book.profile?.book_no:book.code;
+  return [code,book.name].filter(Boolean).join(" · ");
 }
 
 export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedgerReady}) {
@@ -15858,9 +15880,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     $("moneyTitle").textContent=source?"발주모아 "+kinds[source.side]+" 초안":shipment?"출고에서 매출 작성":recoveries.length?"회수에서 반입 작성 · 반품 감액":draft?"수기 거래 입력":action;
     $("moneyFields").innerHTML=html;
     const memoButton=form.querySelector("[data-entry-memo]");
+    const memoStatus=form.querySelector("[data-entry-memo-status]");
+    let savedMemo;
     if(memoButton)memoButton.onclick=()=>{
       const key=needsBook?"book":"party",book=form.elements[key],day=form.elements.date;
-      const status=form.querySelector("[data-entry-memo-status]");
       if(writing||!canWrite()||!day.reportValidity())return;
       if(!book.reportValidity()||!book.value)return;
       const id=book.value,date=day.value,actor=db.actor;
@@ -15868,8 +15891,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         active:()=>dialog.open&&dialog.contains(memoButton)&&!writing&&canWrite()&&
           db.actor===actor&&book.value===id&&day.value===date,
         resume:(message,label)=>{
-          status.hidden=!message;
-          status.textContent=message?date+" · "+label+" · 메모 "+message+"전표는 저장하지 않았습니다.":"";
+          savedMemo=message?{id,date}:null;
+          memoStatus.hidden=!message;
+          memoStatus.textContent=message?date+" · "+label+" · 메모 "+message+"전표는 저장하지 않았습니다.":"";
           memoButton.focus();
         }
       });
@@ -17120,18 +17144,22 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     // File-backed drafts compare exact source amounts first on the server.
     // ERP shipments lock the quantity, while their price and tax are entered here.
     const roundTrade=op==="add"&&!needsBook&&!source;
-    let lastRound;
     function alignTradeTax(editing){
       const f=form.elements;
-      if(!roundTrade||!f.tax||f.tax.readOnly||f.tax.disabled||f.costType?.value||!trades.includes(f.kind.value))return null;
-      const key=()=>[f.kind.value,f.sku?.value,f.qty.value,f.price.value,f.tax.value].join("|");
-      const result=roundItemGross(f.qty.value,f.price.value,f.tax.value,taxFreeItems.has(f.sku?.value));
-      if(!result)return lastRound?.key===key()?lastRound.result:null;
+      if(!roundTrade||!f.tax||f.tax.readOnly||f.tax.disabled||f.costType?.value||!trades.includes(f.kind.value)){
+        terms.roundingBasis=null;
+        return null;
+      }
+      const row={party:f.party?.value,kind:f.kind.value,sku:f.sku?.value,
+        qty:f.qty.value,price:f.price.value,tax:f.tax.value};
+      const result=roundItemGross(row.qty,row.price,row.tax,taxFreeItems.has(row.sku));
+      terms.roundingBasis=lineRoundingBasis(row,terms.roundingBasis);
+      if(!result)return terms.roundingBasis?.change||null;
       if(result.error||editing)return result;
       const old=f.tax.value;
       f.tax.value=String(result.tax);
       if(terms.taxBasis?.tax===old)terms.taxBasis={...terms.taxBasis,tax:f.tax.value};
-      lastRound={key:key(),result};
+      terms.roundingBasis=lineRoundingBasis({...row,tax:f.tax.value},null,result);
       return result;
     }
     // Keyboard actions can snapshot a line before the number input blurs.
@@ -17149,6 +17177,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           if(!writing&&form.contains(field)&&dialog.open&&alignTradeTax(true))refreshInput();
         });
       }
+      form.elements.tax.addEventListener("input",()=>{terms.roundingBasis=null;});
       form.elements.tax.dataset.roundTrade="";
     }
     form.oninput=e=>refreshInput(null,!!e&&["qty","price","tax"].includes(e.target?.name));
@@ -17196,8 +17225,27 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           f.date.value=kstDate();
         }
       }
-      if(view.journalEntry&&!copying&&!quickDay&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
-      else if(regular&&op==="add")$("moneyTitle").textContent="수기 거래 입력 · "+kinds[form.elements.kind.value];
+      if(direct&&op==="add"&&!copying){
+        const f=form.elements,id=(needsBook?f.book:f.party).value;
+        if(savedMemo&&(savedMemo.id!==id||savedMemo.date!==f.date.value)){
+          savedMemo=null;
+          memoStatus.hidden=true;
+          memoStatus.textContent="";
+        }
+        const caption=quickDay?"빠른전표입력":view.journalEntry?"거래 입력":"수기 거래 입력";
+        const title=$("moneyTitle"),heading=caption+" · "+kinds[f.kind.value];
+        const selectedBook=needsBook?books.find(b=>b.id===id):db.parties.find(p=>p.id===id);
+        const label=selectedBook?manualBookCaption(selectedBook,needsBook):"";
+        if(title.firstChild?.textContent!==heading||title.lastElementChild?.textContent!==(label||undefined)){
+          title.textContent=heading;
+          if(label){
+            const account=document.createElement("small");
+            account.style.cssText="display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:normal";
+            account.title=account.textContent=label;
+            title.append(account);
+          }
+        }
+      }else if(view.journalEntry&&!copying&&!quickDay&&!shipment&&!recoveryId)$("moneyTitle").textContent="거래 입력 · "+kinds[form.elements.kind.value];
       if(partyHint){
         const field=form.elements.party;
         const label=field.value?field.selectedOptions[0].text:form.elements.costType?
@@ -17764,6 +17812,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
             vat.onclick=async()=>{
               if(!canApply()||!await checkPrice(vat,chosen)||!canApply())return;
               f.tax.value=chosen.tax;
+              terms.roundingBasis=null;
               if(terms.taxHint)terms.taxBasis={scope:taxScope(f),qty:f.qty.value,price:f.price.value,
                 tax:f.tax.value,method:"최근 거래 세액",sourceDay:chosen.trade_date};
               form.oninput();
