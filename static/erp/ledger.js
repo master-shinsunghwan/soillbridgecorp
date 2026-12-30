@@ -2956,11 +2956,15 @@ export function directSlipStep(e,name,fields){
   // Movement entry starts with the trade side. Enter reviews the party again
   // after Esc, even when the stock ledger already supplied a party.
   const movement=fields.kind?.dataset?.movementEntry==="true";
+  // Keep credit entry on the stock path. An explicit payment plan also needs a book.
+  const afterStock=movement&&fields.paymentMethod?.value&&fields.paymentMethod.value!=="credit"&&
+    !fields.paymentMethod.disabled&&fields.planBook&&!fields.planBook.disabled&&!fields.planBook.hidden&&
+    !fields.planBook.value?"planBook":"reference";
   if(movement){
     if(name==="kind"&&fields.party&&!fields.party.disabled)return "party";
     if(name==="party"&&!fields.costType&&fields.party?.value&&fields.sku&&!fields.sku.disabled)return "sku";
-    if(name==="slipCategory")return fields.manualStock&&!fields.manualStock.disabled&&!fields.manualStock.hidden?"manualStock":"reference";
-    if(name==="manualStock"&&fields.manualStock&&!fields.manualStock.disabled)return "reference";
+    if(name==="slipCategory")return fields.manualStock&&!fields.manualStock.disabled&&!fields.manualStock.hidden?"manualStock":afterStock;
+    if(name==="manualStock"&&fields.manualStock&&!fields.manualStock.disabled)return afterStock;
   }
   if(name==="kind"){
     const kind=fields.kind;
@@ -2999,7 +3003,8 @@ export function directSlipStep(e,name,fields){
       if(field&&!field.disabled&&!field.readOnly&&!field.hidden&&field.validity?.valid===false)return key;
     }
   }
-  const order=["qty","price","tax","memo","slipCategory","paymentMethod",...(movement?["manualStock"]:returnReviewFields(fields)),"reference"];
+  const tail=movement?["manualStock",afterStock]:["paymentMethod",...returnReviewFields(fields),"reference"];
+  const order=["qty","price","tax","memo","slipCategory",...tail];
   const index=order.indexOf(name);
   if(index<0||(index>3&&!selectedTradeCategory(name,fields)))return;
   return order.slice(index+1).find(key=>{
@@ -20017,7 +20022,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(!referenceLast)html+=amounts;
       // A favorite seeds a new manual trade. Never carry over the old book
       // or payment instruction. A new plan requires an explicit choice.
-      if((manual||favorite)&&op==="add"&&!needsBook){
+      if((manualAmountsEntry||favorite)&&op==="add"&&!needsBook){
         html+='<section class="paymentPlan">'+methodSelect()+
           select("planBook","결제장부",[],"")+'<small data-payment-hint aria-live="polite"></small>'+
           '<small class="priceNote" data-plan-balance aria-live="polite" hidden></small>'+
