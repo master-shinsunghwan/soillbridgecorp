@@ -843,17 +843,46 @@ export function printedVoucherNumber(r){
 
 // Count only explicit shared vouchers, even when a filter hides their first line.
 // A reversal is a separate event. Never merge rows by a displayed reference alone.
+function journalGroupKey(r){
+  const group=r.settlement_group||(r.voucher_ref&&r.manual_group);
+  return group&&JSON.stringify([r.settlement_group?"settlement":"manual",group,r.party_id,r.kind,r.effective_on,r.factor===-1?-1:1]);
+}
 export function ledgerVoucherCount(rows){
   const seen=new Set();
   let singles=0;
   for(const r of rows){
-    const group=r.settlement_group||(r.voucher_ref&&r.manual_group);
-    if(!group){singles++;continue;}
-    seen.add(JSON.stringify([r.settlement_group?"settlement":"manual",group,r.party_id,r.kind,r.effective_on,r.factor===-1?-1:1]));
+    const key=journalGroupKey(r);
+    if(!key){singles++;continue;}
+    seen.add(key);
   }
   return singles+seen.size;
 }
 
+// Count the whole print run before splitting it into single-line pages.
+export function journalPartialNote(data,settlementHeads=new Map()){
+  const groups=new Map();
+  for(const {entry:r} of data){
+    const key=journalGroupKey(r);
+    if(!key)continue;
+    // Only the head stores the allocation count, and it can be outside the filter.
+    const head=settlementHeads.get(r.settlement_group);
+    const same=head&&head.settlement_group===r.settlement_group&&head.party_id===r.party_id&&
+      head.book_id===r.book_id&&head.kind===r.kind&&head.trade_date===r.trade_date;
+    const total=r.settlement_group?(same?head.settlement_count:r.settlement_count):r.voucher_count;
+    const group=groups.get(key)||{payment:!!r.settlement_group,total,ids:new Set()};
+    if(total!==group.total)group.total=null;
+    group.ids.add(r.id);
+    groups.set(key,group);
+  }
+  let vouchers=0,payments=0;
+  for(const {total,ids,payment} of groups.values()){
+    if(!Number.isSafeInteger(total)||total<=ids.size)continue;
+    if(payment)payments++;
+    else vouchers++;
+  }
+  return [vouchers&&"묶음 전표 "+fmt(vouchers)+"건은 일부 품목만 출력",
+    payments&&"결제 전표 "+fmt(payments)+"건은 일부 배정만 출력"].filter(Boolean).join(" · ");
+}
 export function journalPrintCount(data){
   const count=ledgerVoucherCount(data.map(row=>row.entry));
   return count===data.length?fmt(count)+"건":"전표 "+fmt(count)+"건 · 상세 "+fmt(data.length)+"행";
@@ -3924,6 +3953,10 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
   const today=dateKst();
   modal.setAttribute("aria-label",title+" 인쇄 메뉴");
   const selected=rows.filter(r=>checked.has(slipKey(r))).length;
+  const settlementHeads=new Map();
+  if(rows.some(r=>r.settlement_group)){
+    for(const e of db.finance.entries)if(e.settlement_group===e.id)settlementHeads.set(e.id,e);
+  }
   modal.innerHTML=`<form class="buttons">
     <label>인쇄자료<select name="scope"><option value="all">조회 결과 전체</option>
       ${cash?"":'<option value="selected">선택자료 ('+fmt(selected)+'행)</option>'}
@@ -3974,8 +4007,8 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     f.scope.value="current";
     for(const option of [...f.scope.options])if(!option.selected)option.remove();
   }else if(selected)f.scope.value="selected";
-  let custom=null,orderEntry=arrangeNow?current:null;
-  function resetOrder(){custom=null;orderEntry=arrangeNow?current:null;draw();}
+  let custom=null,orderEntry=current;
+  function resetOrder(){custom=null;orderEntry=current;draw();}
   const categories=cash?()=>({filtered:rows,condition:""}):reportCategoryFilter(form,rows,resetOrder);
   const periodLabel=cash&&cashPeriod&&!cashSearch?document.createElement("label"):null;
   if(periodLabel)periodLabel.innerHTML='기간 잔액<select name="cashPeriodBalance"><option value="">표시 안 함</option><option value="show">이월·종료 잔액 표시</option></select>';
@@ -3999,10 +4032,17 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
       else q.vouchers=options.getAll("voucher");
     }
     const voucherNote=(q.vouchers&&q.vouchers.length<Object.keys(journalVoucherLabels).length?
-      " · "+q.vouchers.map(v=>journalVoucherLabels[v]).join(" · "):"")+
+      " · "+(q.vouchers.map(v=>journalVoucherLabels[v]).join(" · ")||"전표 구분 미선택"):"")+
       (q.vouchers&&q.excludeNoProof?" · 증빙없음 표시 제외":"");
     const {filtered,condition}=categories();
     const data=custom??journalReportRows(filtered,products,q,current,checked,cash);
+    const before=q.scope==="selected"?selected:q.scope==="current"?(current?1:0):rows.length;
+    const range=before!==data.length?fmt(before)+"행 중 "+fmt(data.length)+"행 출력":"";
+    const scopeLabel=range&&q.scope==="selected"?"선택자료":f.scope.selectedOptions[0].text;
+    const direction=q.kind?f.kind.selectedOptions[0].text:"";
+    const sorting=custom?"수동순서":(items||f.order.value)?f.order.selectedOptions[0].text:"";
+    const scopeNote=[scopeLabel,range,direction,sorting,journalPartialNote(data,settlementHeads)].filter(Boolean).map(esc).join(" · ");
+    const scope=esc(from||"처음")+" ~ "+esc(to||"현재")+"　"+scopeNote+voucherNote+condition;
     let periodNote="";
     if(periodLabel){
       if(q.scope!=="all"||q.kind||q.layout!=="list"||data.length!==rows.length){
@@ -4053,33 +4093,31 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
     sheets.replaceChildren();
     if(!data.length){
       const reason=items&&!q.itemSides.length?"매입·반출 또는 매출·반입을 선택하세요.":
+        q.vouchers&&!q.vouchers.length?"입금전표, 출금전표, 대체전표 중 하나 이상을 선택하세요.":
         q.scope==="selected"&&!selected?"선택된 전표가 없습니다.":
         items&&q.kind?"품목 거래 구분과 입출 구분에 모두 맞는 전표가 없습니다. 구분을 모든자료로 바꿔 보세요.":
         "구분에 맞는 전표가 없습니다.";
-      sheets.innerHTML='<p role="status">'+reason+"</p>";
+      sheets.innerHTML='<p role="status">'+scope+"<br>"+reason+"</p>";
       return;
     }
     const returnTotals=part=>q.total&&!cash&&!manual?
       journalReturnLines(part.map(row=>row.entry),products,true)
         .map(html=>`<p class="printSum" data-print-return>장부 반영 · ${html}</p>`).join(""):"";
     if(items||compact){
-      const scope=`${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}${custom?" · 수동순서":""}${condition}`;
       if(items){
         const sides=q.itemSides.map(side=>manual?kinds[side]:side==="purchase"?"매입·반출":"매출·반입").join(" / ");
-        const direction=q.kind?" · "+esc(f.kind.selectedOptions[0].text):"";
-        const sorting=custom?"":" · "+esc(f.order.selectedOptions[0].text);
-        sheets.innerHTML=journalItemsSheet(data,itemTitle,scope+" · "+sides+direction+sorting,q.total,manual,returnTotals(data));
+        sheets.innerHTML=journalItemsSheet(data,itemTitle,scope+" · "+sides,q.total,manual,returnTotals(data));
       }else{
         const balance=f.balanceDate.value;
-        const note=q.kind?" · "+esc(f.kind.selectedOptions[0].text):"";
-        sheets.innerHTML=compactJournalSheet(data,compactTitle,scope+note+voucherNote,q.total,db.finance,
+        sheets.innerHTML=compactJournalSheet(data,compactTitle,scope,q.total,db.finance,
           balance==="start"?from:balance==="end"?to:null,returnTotals(data));
       }
       return;
     }
     const headers=["날짜","장부명","구분","전표번호",...(q.detail?["계정과목","적요",cash?"거래처":"비고"]:[]),
       ...(cash?["입금액","출금액","잔액"]:["입고입금액","출고출금액"])];
-    function sheet(part){
+    function sheet(part,index){
+      const position=q.layout==="single"&&data.length>1?" · "+fmt(index+1)+"/"+fmt(data.length)+"행":"";
       let plus=0n,minus=0n;
       const body=part.map(({entry:r,line,label,detail,sku,incoming,outgoing})=>{
         plus+=incoming;minus+=outgoing;
@@ -4093,14 +4131,14 @@ export function journalPrint(db,rows,current,{cash=false,cashPeriod=null,cashSea
       }).join("");
       const credits=q.total&&!cash?journalCreditTotals(part.map(row=>row.entry)):"";
       return `<section><h2>${title} · ${q.layout==="single"?"전표":"거래내역서"}</h2>
-        <p>${esc(from||"처음")} ~ ${esc(to||"현재")}　${esc(f.scope.selectedOptions[0].text)}　${journalPrintCount(part)} · 원${custom?" · 수동순서":""}${voucherNote}${condition}</p>
+        <p>${scope}　${journalPrintCount(part)}${position} · 원</p>
         <div><table><thead><tr>${headers.map(h=>"<th>"+h+"</th>").join("")}</tr></thead>${body}</table></div>
         ${q.total?`<p class="printSum">${cash?"입금":"입고입금"} ${amountHTML(plus,true)}　${cash?"출금":"출고출금"} ${amountHTML(minus,true)}${cash?"　증감 "+amountHTML(plus-minus,true):credits?"　"+highlightWon(esc(credits)):""}</p>`:""}
         ${returnTotals(part)}
         ${periodNote}
         <small>${cash?(cashSearch?"검색 조건 적용 · 조회분만 집계. ":"")+(q.kind==="out"?"출금만 집계. ":q.kind==="in"?"입금만 집계. ":"")+"잔액은 각 거래 직후의 장부 잔액입니다.":"거래와 결제를 함께 표시합니다. 통장 잔액과 구분하세요."}</small></section>`;
     }
-    sheets.innerHTML=q.layout==="single"?data.map(r=>sheet([r])).join(""):sheet(data);
+    sheets.innerHTML=q.layout==="single"?data.map((r,i)=>sheet([r],i)).join(""):sheet(data);
   }
   form.onchange=e=>{
     updateItems?.(e.target);

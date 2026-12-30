@@ -10382,7 +10382,29 @@ assert.deepEqual(voucherRows(["transfer","out"],"selected"),[journal[1],paid]);
 assert.deepEqual(voucherRows(["transfer","out"],"period","in"),[]);
 assert.deepEqual(voucherRows(["transfer","out","in"]),journal.slice(0,4));
 console.log("PASS journal voucher combinations and scopes");
-import {journalPrintCells,journalPrintCount,journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTotals,journalCreditTotals} from "../static/erp/desktop.js";
+import {journalPrintCells,journalPrintCount,journalPartialNote,journalPrintFormat,journalItemFormat,journalKindTotals,checkedJournalTotals,journalCreditTotals} from "../static/erp/desktop.js";
+{
+  const first={id:"one",manual_group:"one",voucher_ref:"shared",voucher_count:2,kind:"sale",party_id:"P",factor:1};
+  const second={...first,id:"two"};
+  const pay={id:"pay",kind:"receipt",settlement_group:"pay",settlement_count:2,party_id:"P",factor:1};
+  const note=(...entries)=>journalPartialNote(entries.map(entry=>({entry})));
+  assert.equal(note(first,second,pay,{...pay,id:"pay2"}),"");
+  const heads=new Map([[pay.id,pay]]);
+  const child={entry:{...pay,id:"pay2",settlement_count:null}};
+  assert.equal(journalPartialNote([child],heads),"결제 전표 1건은 일부 배정만 출력");
+  assert.equal(journalPartialNote([child,{entry:pay}],heads),"");
+  for(const change of [{book_id:"other"},{party_id:"Q"},{trade_date:"other"},{kind:"payment"}]){
+    assert.equal(journalPartialNote([{entry:{...child.entry,...change}}],heads),"");
+  }
+  assert.equal(note(second),"묶음 전표 1건은 일부 품목만 출력");
+  assert.equal(note(first,first,pay),"묶음 전표 1건은 일부 품목만 출력 · 결제 전표 1건은 일부 배정만 출력");
+  for(const change of [{factor:-1},{party_id:"Q"},{kind:"purchase"},{effective_on:"2026-01-07"}]){
+    assert.equal(note(first,{...second,...change}),"묶음 전표 2건은 일부 품목만 출력");
+  }
+  assert.equal(note({...first,voucher_count:undefined},{...pay,settlement_count:null}),"");
+  assert.equal(note({balju_order:"S-101",balju_line:"A-1",voucher_count:2}),"");
+  console.log("PASS print scope distinguishes filtered voucher lines and allocations without grouping order references");
+}
 {
   const headers=["날짜","전표번호","구분","적요","입금액","출금액","잔액"];
   const cells=journalPrintCells(headers,["2026-12-23","00100","입금","<검산> 2,000원","1,000","","-2,000"],"receipt");
