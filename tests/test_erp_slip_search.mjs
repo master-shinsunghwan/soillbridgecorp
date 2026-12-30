@@ -1545,6 +1545,14 @@ import {manualLineBreakdown,manualOrderRows,sortManualOrder,manualQuantityReview
   assert.deepEqual(sortManualOrder(notes,"note").map(r=>r.line.itemNote),["가","나"]);
   assert.equal(sortManualOrder(notes,"note")[0].line.sku,"B");
   console.log("PASS internal item notes follow the line when sorting");
+  const stockLines=[{...a,itemMemos:["","","<본창고>","",""]},{...b,itemMemos:["","","","","예비"]}];
+  const sortedMemos=sortManualOrder(manualOrderRows(stockLines,items),"qty",true)
+    .map(row=>manualMemoSummary(row.line,{stacked:true}));
+  assert.match(sortedMemos[0],/data-internal-note>품목 메모 5 · 내부용.*예비/);
+  assert.match(sortedMemos[1],/data-internal-note>품목 메모 3 · 내부용.*&lt;본창고&gt;/);
+  assert.doesNotMatch(sortedMemos[0],/본창고/);
+  assert.deepEqual(stockLines.map(line=>line.manualStock),["w1","w2"]);
+  console.log("PASS reordered memo labels and escaped contents stay with their own warehouse line");
   const units=manualOrderRows([a,blank,b,c],new Map([...items,["B",{unit:"묶음"}]]));
   assert.deepEqual(sortManualOrder(units,"unit").map(r=>r.line),[a,c,b,blank]);
   assert.deepEqual(sortManualOrder(units,"unit",true).map(r=>r.line),[b,a,c,blank]);

@@ -15169,7 +15169,7 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
       <span data-order-duplicate aria-live="polite" hidden></span>
     </p>
     <div data-order-splits></div>
-    <p>↑↓ 선택 · Ctrl+↑↓ 순서 이동 · 확인한 순서대로 ${single?"품목":"전표"} 번호가 붙습니다.</p>
+    <p>Tab·↑↓ 선택 · Ctrl+↑↓ 순서 이동 · 확인한 순서대로 ${single?"품목":"전표"} 번호가 붙습니다.</p>
     <div class="buttons"><button type="button" data-up>위로</button><button type="button" data-down>아래로</button>
       <button type="button" data-close>취소</button><button type="button" data-apply class="primary">확인</button></div>`;
   const get=selector=>modal.querySelector(selector);
@@ -15215,7 +15215,8 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
         ${r.conflict?`<b data-order-conflict>중복 확인 · ${esc(r.conflict)}</b>`:""}${esc(r.line.memo)}
         ${r.recent?`<small data-line-recent data-internal-note>${esc(r.recent)}</small>`:""}
         ${r.privateLabel?`<small data-line-private>${esc(r.privateLabel)}</small>`:""}
-        ${r.line.itemNote?`<small data-internal-note>내부 비고 · ${esc(r.line.itemNote)}</small>`:""}</span>
+        ${r.line.itemNote?`<small data-internal-note>내부 비고 · ${esc(r.line.itemNote)}</small>`:""}
+        ${manualMemoSummary(r.line,{stacked:true})}</span>
       </button>`).join("");
     picker.value=key;
     direction.disabled=!key;
@@ -15226,13 +15227,16 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
       button.setAttribute("aria-pressed",String(active));
       button.textContent=manualOrderColumns[field]+(active?(desc?" ↓":" ↑"):"");
     }
+    syncSelection();
+    const row=rows.children[selected];
+    if(focus)row.focus({preventScroll:true});
+    row.scrollIntoView({block:"nearest"});
+  }
+  function syncSelection(){
     get("[role=status]").textContent=(key?manualOrderColumns[key]+" "+direction.textContent+" · ":"")+
       (selected+1)+" / "+order.length+" 선택";
     up.disabled=selected===0;
     down.disabled=selected===order.length-1;
-    const row=rows.children[selected];
-    if(focus)row.focus({preventScroll:true});
-    row.scrollIntoView({block:"nearest"});
   }
   function sortBy(field,descending){
     const active=order[selected];
@@ -15254,9 +15258,22 @@ function showManualOrder(initial,current,caption,slipNote,single,valid,kind,cata
     key="";desc=false;
     display();
   };
+  // Tab and a pointer click must move the same line as the up/down controls.
+  // Keep the focused button alive, especially between pointer down and click.
+  function selectOrderRow(e){
+    const target=e.target.closest("button[data-index]");
+    if(!target)return;
+    const index=Number(target.dataset.index);
+    if(index===selected)return;
+    rows.children[selected].setAttribute("aria-pressed","false");
+    selected=index;
+    target.setAttribute("aria-pressed","true");
+    syncSelection();
+  }
+  rows.addEventListener("focusin",selectOrderRow);
   rows.onclick=e=>{
-    const target=e.target.closest("[data-index]");
-    if(target){selected=Number(target.dataset.index);display();}
+    selectOrderRow(e);
+    e.target.closest("button[data-index]")?.focus({preventScroll:true});
   };
   rows.onkeydown=e=>{
     const target=e.target.closest("button[data-index]");
@@ -15731,11 +15748,11 @@ const stockMemoFields=`<details class="priceNote" data-item-memos data-internal-
     <input type="text" data-item-memo maxlength="${limit}" placeholder="${limit}자 이내" autocomplete="off" enterkeyhint="next"></label>`).join("")}
 </details>`;
 
-export function manualMemoSummary(line){
+export function manualMemoSummary(line,{stacked=false}={}){
   const slots=line.itemMemos;
   if(!Array.isArray(slots)||slots.length!==memoLimits.length)return "";
   return slots.map((value,i)=>typeof value==="string"&&value.trim()?
-    `<small data-internal-note><br>품목 메모 ${i+1} · 내부용　${esc(value)}</small>`:"").join("");
+    `<small data-internal-note>${stacked?"":"<br>"}품목 메모 ${i+1} · 내부용　${esc(value)}</small>`:"").join("");
 }
 
 function bindStockMemos(form){
