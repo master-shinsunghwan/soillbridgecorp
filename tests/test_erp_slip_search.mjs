@@ -3499,7 +3499,14 @@ import {slipLineTable,slipQuantities,slipColumns,slipPrintTitle,singlePrintItem,
   const price=movementMeasure(source,"priceAsc");
   assert.deepEqual([...list].sort(price.compare).map(price.read),[0,150,1600,"",""]);
   assert.deepEqual(list.map(movementMeasure(source,"price").read),["",1600,0,150,""]);
-  for(const key of ["price","priceAsc"]){
+  const desc=movementMeasure(source,"priceDesc");
+  assert.equal(price.sort,"ascending");
+  assert.equal(desc.sort,"descending");
+  assert.equal(movementMeasure(source,"price").sort,null);
+  assert.deepEqual([...list].sort(desc.compare).map(desc.read),[1600,150,0,"",""]);
+  assert.equal(desc.compare(move,{...move}),0);
+  assert.equal(desc.compare(list[0],list[4]),0);
+  for(const key of ["price","priceAsc","priceDesc"]){
     assert.equal(movementMeasure({...source,permissions:["erp_view"]},key),null);
     assert.equal(movementMeasure({...source,finance:null},key),null);
     for(const invalid of [{operation:"reverse"},{action_id:"other"},{stock_id:"X"},{entry_id:null}])

@@ -366,6 +366,12 @@ body:has(#daybook:not([hidden])) #moneyTitle{position:sticky;top:0;z-index:1}
 #privateItemBook :is([data-private-option],[data-edit-private]):focus-visible{outline:2px solid var(--leaf);outline-offset:2px}
 #privateItemBook table{display:table;width:100%;min-width:860px}
 #privateItemBook thead{display:table-header-group}
+#list th [data-move-price-sort]{padding:0;min-height:0;min-width:0;border:0;background:transparent;color:inherit;font:inherit}
+#list th [data-move-price-sort]::after{content:" ↕"}
+#list th[aria-sort=ascending] [data-move-price-sort]::after{content:" ↑"}
+#list th[aria-sort=descending] [data-move-price-sort]::after{content:" ↓"}
+#list th [data-move-price-sort]:focus-visible{outline:2px solid var(--leaf)}
+#list th [data-move-price-sort]:hover{text-decoration:underline}
 #privateItemBook th [data-private-sort]{min-width:0;width:100%;border:0;min-height:26px;padding:2px 0;background:transparent;color:inherit;text-align:left;font:inherit}
 #privateItemBook th [data-private-sort]::after{content:" ↕";color:var(--muted)}
 #privateItemBook th[aria-sort]{background:var(--selected);color:var(--green)}

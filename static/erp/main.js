@@ -3,7 +3,7 @@ import * as lucide from "/lucide/dist/esm/lucide.js";
 import {orderInputLimit,checkedInventoryHolds,ledgerUI,setParentVouchers,ledgerEntryShortcut,copySelectedSlips,journalCopyBook,partyInfo,showEntryHistory,discardedPreview,movementTradeDefaults,slipMemos,privateSlipAction,warehouseKitCapacity,voucherStockLabels} from "./ledger.js";
 import {alignLedgerSelection,menus,tree,daybook,journalActionKey,focusJournalTree,setPeriod,bindSearchInput,bindColumns,columnRow,matchesColumns,slipSearch,productPrint,productTypeMatch,itemReport,checkedPartyBalances,productAliasIndex,productAliases,productBrandMatch,productCatalogMatch,openBookFavorites,ledgerMatcher,bindLookupSteps} from "./desktop.js";
 import {componentPreview,componentFulfilment,orderVouchers,voucherReview,journalVoucherReview,sortVoucherReview,voucherAmounts,shippingState,orderMatches,orderRowSearch,transferRowSearch,orderStatus,orderStateMarkup,orderReturnLimit,reviewedOrderReturn,sortOrderRows,copyOrder,
-  movementPostingTone,movementPreferences,movementScope,movementPrintRows,movementFields,movementField,movementMeasure} from "./stock.js";
+  movementPostingTone,movementPreferences,movementScope,movementPrintRows,movementFields,movementField,isMovementPrice,movementMeasure} from "./stock.js";
 import {rankPreview,gradeSettingsDialog,suggestedGrades,movementColumnOrder,bindMovementColumns} from "./desktop.js";
 import {stockReport,journalReceipt,journalStatements,compareStatements} from "./reports.js";
 import {orderImport} from "./order-import.js";
@@ -594,6 +594,7 @@ function prepareMovementFields(v){
     numbers.add(new Option("원전표 세액","tax"));
     numbers.add(new Option("원전표 단가","price"));
     numbers.add(new Option("거래단가순 ↑","priceAsc"));
+    numbers.add(new Option("거래단가순 ↓","priceDesc"));
   }
   const measure=movementMeasure(db,v.moveMeasure);
   if(!measure)v.moveMeasure="";
@@ -1029,6 +1030,20 @@ function draw(){
     for(const [offset,control] of [fieldSelect,measureSelect].entries()){
       const column=first+offset,heading=columns[order.indexOf(column)];
       if(heading){
+        if(control===measureSelect&&isMovementPrice(control.value)){
+          if(measure.sort)heading.setAttribute("aria-sort",measure.sort);
+          const toggle=document.createElement("button");
+          toggle.type="button";
+          toggle.dataset.movePriceSort="";
+          toggle.textContent=heading.textContent;
+          toggle.setAttribute("aria-label","원전표 단가 "+(measure.sort==="ascending"?"내림차순":"오름차순")+" 정렬");
+          toggle.onclick=()=>{
+            control.value=measure.sort==="ascending"?"priceDesc":"priceAsc";
+            control.dispatchEvent(new Event("change"));
+            $("list").querySelector("[data-move-price-sort]")?.focus({preventScroll:true});
+          };
+          heading.replaceChildren(toggle);
+        }
         heading.title=control.title+" · 오른쪽 버튼으로 변경";
         heading.oncontextmenu=event=>{
           event.preventDefault();
@@ -1037,11 +1052,12 @@ function draw(){
         };
       }
       control.onchange=()=>{
+        const keepPriceFilter=control===measureSelect&&isMovementPrice(v.moveMeasure)&&isMovementPrice(control.value);
         v[control.id]=control.value;
         if(control===fieldSelect){
           try{localStorage.setItem("erp.moveField."+db.actor,v.moveField);}catch{}
         }
-        if(v.filters)delete v.filters[column];
+        if(v.filters&&!keepPriceFilter)delete v.filters[column];
         v.scroll=0;
         draw();
         const updated=$("list").querySelector('input[data-column="'+column+'"]');
