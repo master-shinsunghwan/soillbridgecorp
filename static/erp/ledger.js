@@ -5321,10 +5321,12 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
     button.onclick=async()=>{
       if(checking)return;
       const finish=beginCheck("최근 거래처를 확인하고 있습니다.");
+      let fresh;
       try{
-        const fresh=await api();
+        fresh=await api();
         if(!modal.open)return;
-        const error=priceAccessError(db,fresh),now=!error&&recentQuickParty(fresh);
+        const error=priceAccessError(db,fresh)||linkReviewError(fresh.finance);
+        const now=!error&&recentQuickParty(fresh);
         if(!now||now.partyId!==recent.partyId||now.kind!==recent.kind||now.code!==recent.code||now.name!==recent.name){
           status.textContent=error||"최근 거래처 또는 구분이 바뀌었습니다. 새로고침 후 다시 확인하세요.";
           return;
@@ -5334,7 +5336,7 @@ function quickTrade(db,cash,source,choose,startNew,products,{switchBook,date,dat
         return;
       }finally{finish(button);}
       status.textContent="";
-      startNew(recent.kind,day(),{close:()=>modal.close(),recentParty:recent.partyId});
+      startNew(recent.kind,day(),{close:()=>modal.close(),recentParty:recent.partyId,recentSnapshot:fresh});
     };
   }
   async function pick(slot,id,fastEntry){
@@ -19380,6 +19382,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(!isCash()&&quickDay&&(op==="payment"||op==="receipt"))return chooseQuickSettlement(op,quickDay,null,quickPicker);
     if(op==="sale_return"||op==="purchase_return")return chooseOriginal(op,quickDay,null,quickPicker);
     quickPicker?.close();
+    // Recent-party entry rechecks the books like a copy but starts with a blank trade.
+    const entrySnapshot=copySnapshot||quickPicker?.recentSnapshot;
     let r=original||favorite||selected;
     if((op==="settle"||op==="credit")&&invalidBooking(r))return missingSource(bookingMismatch);
     if(op==="settle"&&!quickDay){
@@ -19513,7 +19517,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
           html+=`${settlementAccountHint(initial)}${settlementPartyHint(r)}
           <p class="priceNote" data-settlement-available>${originalMoneyHTML(availableSettlement(initial,r.free,r.draft))}</p>`;
         }
-      }else if(!needsBook) html+=select("party","거래처",partners(initial,copySnapshot),scope)+
+      }else if(!needsBook) html+=select("party","거래처",partners(initial,entrySnapshot),scope)+
         '<small data-entry-party aria-live="polite"></small>';
       if(connected||!needsBook)html+='<button type="button" data-slip-party-info aria-haspopup="dialog" hidden>거래처 정보</button>';
       if(needsBook)html+=select("book","입출금 장부",
@@ -20000,7 +20004,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         if(manual||copyReview)partyByKind.set(previousKind,f.party.value);
         previousKind=f.kind.value;
         const preferred=partyByKind.get(previousKind)??scope;
-        f.party.innerHTML='<option value="">선택</option>'+opts(partners(previousKind,copySnapshot),preferred);
+        f.party.innerHTML='<option value="">선택</option>'+opts(partners(previousKind,entrySnapshot),preferred);
         if(f.manualStock)f.manualStock.value="";
         if(f.paymentMethod)f.paymentMethod.value="credit";
         form.oninput();
@@ -20959,8 +20963,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const scopedParty=partyHint&&regular?db.parties.find(p=>p.id===scope):null;
     const partyDetails=form.querySelector("[data-slip-party-info]");
     const slipParty=()=>form.elements.party?.value??payload.party;
-    if(copySnapshot&&form.elements.party)bookPickerSources.set(form.elements.party,copySnapshot);
-    if(partyDetails)partyDetails.onclick=()=>partyInfo(copySnapshot||db,api,slipParty(),null,true);
+    if(entrySnapshot&&form.elements.party)bookPickerSources.set(form.elements.party,entrySnapshot);
+    if(partyDetails)partyDetails.onclick=()=>partyInfo(entrySnapshot||db,api,slipParty(),null,true);
     const balanceHint=form.querySelector("[data-slip-balance]");
     // Copy and F9 already checked the source against a newer snapshot.
     // Keep the ledger choices stable, but never reuse the pre-check balances.
@@ -21010,7 +21014,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     if(productPanel)productPanel.ontoggle=renderProductInfo;
     let displayedSku;
     let balanceId;
-    const planDb=form.elements.planBook&&copySnapshot?copyPaymentSnapshot(db,copySnapshot.finance):db;
+    const planDb=form.elements.planBook&&entrySnapshot?copyPaymentSnapshot(db,entrySnapshot.finance):db;
     const updatePayment=form.elements.planBook?bindPaymentFields(true,null,planDb):null;
     const planBalance=form.querySelector("[data-plan-balance]");
     const updateDue=batch&&$("setDuePlan")?bindDueDraft(form,payload,batch,db):null;
@@ -21343,8 +21347,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         balanceId=selectedId;
         // Resolve both activity and entries from the same copy check, including
         // payments posted after the initial ledger load.
-        const valid=!copySnapshot||tradePartyMatches(db,copySnapshot,selectedId,form.elements.kind.value);
-        showSlipBalance(balanceHint,valid?selectedId:"",false,null,"",copySnapshot||db);
+        const valid=!entrySnapshot||tradePartyMatches(db,entrySnapshot,selectedId,form.elements.kind.value);
+        showSlipBalance(balanceHint,valid?selectedId:"",false,null,"",entrySnapshot||db);
       }
       syncSlipWeekday(form.elements.date);
       if(!returnDate){
