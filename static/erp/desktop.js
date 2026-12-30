@@ -3886,6 +3886,32 @@ export function adjacentTradeDates(dates,from,to){
   return {previous,next};
 }
 
+// A reversal shares its voucher ID with the original, even on the same day.
+export function journalDateRow(source,view){
+  if(!view.id)return null;
+  let current=null;
+  for(const row of source){
+    if(row.id!==view.id||row.factor!==view.factor)continue;
+    if(current||!row.effective_on)return null;
+    current=row;
+  }
+  return current;
+}
+
+export function journalDateTarget(source,current,from,to){
+  if(current&&(!from||current.effective_on>=from)&&(!to||current.effective_on<=to))return current;
+  if(!from||from!==to)return null;
+  // Jump by entry serial without reordering the ledger or its running balances.
+  let first=null;
+  for(const row of source){
+    if(row.effective_on!==from)continue;
+    if(!/^[1-9]\d*$/.test(row.serial))return null;
+    if(!first||BigInt(row.serial)<BigInt(first.serial)||
+       row.id===first.id&&row.factor===1&&first.factor===-1)first=row;
+  }
+  return first;
+}
+
 export function findJournalDate(v,source,apply,scope=""){
   if(document.querySelector("dialog[open]"))return;
   const modal=document.createElement("dialog"),today=dateKst();
@@ -3931,9 +3957,11 @@ export function findJournalDate(v,source,apply,scope=""){
     form.addEventListener("input",updateLinks);
     updateLinks();
   }
+  const listId=scope?"finList":"dayList";
+  // An empty filtered ledger may still remember a previous ID.
+  const current=$(listId)?.querySelector("tr.selected,.cards .active")?journalDateRow(source,v):null;
   if(days.length){
-    const current=source.find(r=>r.id===v.id&&r.factor===v.factor)?.effective_on;
-    const anchor=current||(v.from===v.to?v.from:null);
+    const anchor=current?.effective_on||(v.from===v.to?v.from:null);
     let active=days.find(button=>button.dataset.date===anchor)||days[0];
     for(const button of days)button.tabIndex=button===active?0:-1;
     active.autofocus=true;
@@ -3954,8 +3982,15 @@ export function findJournalDate(v,source,apply,scope=""){
   function choose(from,to,period){
     if(from&&to&&from>to){modal.querySelector("[role=status]").textContent="종료일이 시작일보다 빠릅니다.";return;}
     modal.close();
-    Object.assign(v,{from,to,scroll:0,query:"",filters:{}},scope?{id:null,factor:undefined}:{period});
+    const selected=journalDateTarget(source,current,from,to);
+    Object.assign(v,{from,to,scroll:0,query:"",filters:{},id:selected?.id??null,factor:selected?.factor});
+    if(!scope)v.period=period;
     apply();
+    const target=$(listId);
+    if(selected&&target&&v.id===selected.id&&v.factor===selected.factor){
+      alignLedgerSelection(target);
+      v.scroll=target.scrollTop;
+    }
   }
   form.onclick=e=>{
     const button=e.target.closest("button");

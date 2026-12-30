@@ -1,4 +1,4 @@
-import {adjacentTradeDates,journalDateCounts,tradeTone,tradeLabel,tradeAttribute,dailyReportDate,dailyReportRows} from "../static/erp/desktop.js";
+import {adjacentTradeDates,journalDateCounts,journalDateRow,journalDateTarget,tradeTone,tradeLabel,tradeAttribute,dailyReportDate,dailyReportRows} from "../static/erp/desktop.js";
 
 {
   const html=dailyReportRows([["매출합계",11000n,0n],["매입합계",0n,0n],["반입합계",0n,2200n]],"trades");
@@ -58,6 +58,35 @@ import {adjacentTradeDates,journalDateCounts,tradeTone,tradeLabel,tradeAttribute
   assert.deepEqual(adjacentTradeDates(dates,"","2026-03-06"),{previous:"",next:"2026-03-07"});
   assert.deepEqual(adjacentTradeDates(dates,"2026-03-04",""),{previous:"2026-02-27",next:""});
   console.log("PASS adjacent trade dates skip gaps and stay outside the selected range");
+}
+{
+  const original={id:17,factor:1,effective_on:"2026-12-23"};
+  const reversal={...original,factor:-1},draft={id:18,effective_on:"2026-12-24"};
+  const rows=[original,reversal,draft];
+  assert.equal(journalDateRow(rows,{id:17,factor:-1}),reversal);
+  assert.equal(journalDateRow(rows,{id:17,factor:1}),original);
+  assert.equal(journalDateRow(rows,{id:18}),draft);
+  assert.equal(journalDateRow(rows,{id:17}),null);
+  assert.equal(journalDateRow([original],reversal),null);
+  assert.equal(journalDateRow([...rows,{...draft}],draft),null);
+  assert.equal(journalDateRow(rows,{}),null);
+  console.log("PASS date picker resolves only the selected ledger line and posting direction");
+}
+{
+  const date="2026-12-23",next="2026-12-24";
+  const orig={id:"a",factor:1,serial:"9007199254740992",effective_on:date};
+  const undo={...orig,factor:-1},later={...orig,id:"b",serial:"9007199254740993"};
+  const other={id:"c",factor:1,serial:1,effective_on:next};
+  const rows=[other,later,undo,orig];
+  assert.equal(journalDateTarget(rows,other,date,date),orig);
+  assert.equal(journalDateTarget(rows,undo,date,date),undo);
+  assert.equal(journalDateTarget(rows,later,"",date),later);
+  assert.equal(journalDateTarget(rows,orig,next,""),null);
+  assert.equal(journalDateTarget(rows,null,date,next),null);
+  assert.equal(journalDateTarget([other],null,date,date),null);
+  assert.equal(journalDateTarget([{...other,serial:null}],null,next,next),null);
+  assert.deepEqual(rows,[other,later,undo,orig]);
+  console.log("PASS single day jump by earliest serial preserves explicit selection and running order");
 }
 import {allocationLabel,returnProgress,returnAllocations,journalReturnSummary} from "../static/erp/desktop.js";
 {
