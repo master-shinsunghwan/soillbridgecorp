@@ -3565,9 +3565,9 @@ function showQuickItemDetail(list,index,report){
   const status=modal.querySelector("[role=status]"),body=modal.querySelector(".itemBody");
   function show(i){
     index=i;
-    const {row}=list[i];
+    const {row,held}=list[i];
     status.textContent=caption(row)+" · "+(i+1)+" / "+list.length+" · "+
-      historyTime(report.asOf)+" 조회 기준";
+      historyTime(report.asOf)+" 조회 기준"+(held?" · 검토 보류 · "+held:"");
     body.innerHTML=quickItemBreakdown(row,report.finance,positions,report.stockLabel);
     showQuickTerms(body,row,report);
     prev.disabled=i===0;
@@ -3792,7 +3792,8 @@ export function quickReviewHolds(rows,report){
     if(r.balju_order||r.balju_line||r.balju_link||r.booking_batch)return "발주모아 연동 내역 확인 필요";
     if(r.manual_stock_id||r.movement_id)return "재고 이동 내역 확인 필요";
     if(r.bank_ref)return "통장 연결 내역 확인 필요";
-    if(r.manual_group||r.receipt_group||r.settlement_group||r.credit_source_id||
+    if(r.manual_group)return r.voucher_ref?"한 전표 · 전체 품목 확인 필요":"함께 입력한 품목 확인 필요";
+    if(r.receipt_group||r.settlement_group||r.credit_source_id||
        (r.target_id?!linked:r.quick_editable!==true))return "장부에서 연결 내역 확인 필요";
     if(linked){
       const source=sources.get(r.target_id);
@@ -3824,6 +3825,31 @@ export function quickReviewHolds(rows,report){
     if(issue)holds.set(entry.id,issue);
   }
   return holds;
+}
+
+// Navigate only within the visible report. A held line remains part of its
+// original voucher and totals, even when several lines share one reference.
+export function quickReviewStops(rows,holds){
+  const candidates=[],held=[],reasons=new Map(),indices=new Map();
+  for(const [index,{entry,status}] of rows.entries()){
+    indices.set(entry.id,index);
+    if(status!=="draft")continue;
+    const reason=holds.get(entry.id);
+    if(!reason){
+      candidates.push(index);
+      continue;
+    }
+    held.push(index);
+    if(!reasons.has(reason))reasons.set(reason,[]);
+    reasons.get(reason).push(index);
+  }
+  const choices=Array.from(reasons);
+  if(choices.length>1)choices.unshift(["보류 전체",held]);
+  function next(id,group=candidates){
+    const start=indices.get(id)??-1;
+    return group.find(i=>i>start)??group[0];
+  }
+  return {candidates,choices,next};
 }
 
 function quickDraftError(db,fresh,row,linked=""){
@@ -4284,7 +4310,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       <small>빠른전표로 저장한 거래만 원래 거래일과 현재 상태로 표시합니다. 경로 기록 전 자료와 폐기 건은 제외합니다.<br>
       반입·반출은 감액으로 표시합니다. 취소 건은 원래 금액으로 따로 합산합니다.<br>
       ‘입력 시 예정’은 매입·매출 입력 당시 지정한 결제방법과 장부입니다. 실제 수금·지급은 별도 행이며 잔액은 원장에서 확인하세요.</small>`;
-    const links=[],details=[],candidates=[];
+    const links=[],details=[];
     const canReview=report.refresh&&report.navigate&&db.permissions.includes("erp_finance_write");
     const holds=canReview?quickReviewHolds(rows,report):new Map();
     for(const [i,cell] of section.querySelectorAll("tbody tr td:nth-child(5)").entries()){
@@ -4352,7 +4378,6 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
         cell.parentElement.lastElementChild.append(edit);
       }
       if(canReview&&rows[i].status==="draft"&&!held){
-        candidates.push(link);
         const review=document.createElement("button");
         review.type="button";
         review.dataset.quickReview=r.id;
@@ -4369,7 +4394,7 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
       cell.append(detail);
       if(item||["receipt","payment"].includes(r.kind)&&origins.get(r.target_id)?.sku_id){
         const button=document.createElement("button"),index=details.length;
-        details.push({row:r,button});
+        details.push({row:r,button,held});
         button.type="button";
         button.dataset.historyDetail="";
         button.textContent="품목 상세";
@@ -4383,21 +4408,33 @@ function quickHistory(db,day,onSaved,api,report,inputDay){
         cell.append(button);
       }
     }
-    if(canReview&&!report.printIssue&&(candidates.length||holds.size)){
+    if(canReview&&!report.printIssue&&totals.has("draft")){
       const summary=document.createElement("small");
       summary.dataset.historyHint="";
       summary.dataset.reviewSummary="";
-      summary.textContent=`조회 기준 검토 후보 ${candidates.length}건 · 보류 ${holds.size}건 · 확정 검토 시 최신 내역을 다시 확인합니다. `;
-      if(candidates.length){
+      const stops=quickReviewStops(rows,holds);
+      summary.textContent=`조회 기준 검토 후보 ${stops.candidates.length}건 · 보류 ${holds.size}건 (행 기준) · 확정 검토 시 최신 내역을 다시 확인합니다. `;
+      if(stops.candidates.length){
         const next=document.createElement("button");
         next.type="button";
         next.textContent="다음 검토 후보";
         next.title="전표번호로 이동 · 마지막 후보 다음은 첫 후보";
-        next.onclick=()=>{
-          const index=candidates.findIndex(link=>link.dataset.historyEntry===selected?.id);
-          candidates[(index+1)%candidates.length].focus();
-        };
+        next.onclick=()=>links[stops.next(selected?.id)]?.focus();
         summary.append(next);
+      }
+      if(stops.choices.length){
+        const jump=document.createElement("select");
+        jump.dataset.reviewHolds="";
+        jump.setAttribute("aria-label","보류 사유별 다음 전표로 이동");
+        jump.title="같은 사유를 다시 선택하면 다음 보류 행으로 이동합니다.";
+        jump.innerHTML='<option value="">보류 사유별 이동</option>'+
+          opts(stops.choices.map(([label,group],i)=>[String(i),label+" · "+group.length+"건"]));
+        jump.onchange=()=>{
+          const choice=stops.choices[jump.selectedIndex-1];
+          jump.selectedIndex=0;
+          if(choice)links[stops.next(selected?.id,choice[1])]?.focus();
+        };
+        summary.append(" ",jump);
       }
       section.querySelector("p").after(summary);
     }

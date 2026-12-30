@@ -1478,7 +1478,7 @@ import {manualOrderRows,sortManualOrder,manualQuantityReview,manualQuantityParts
   console.log("PASS manual item order keeps original rows, units, stock, quotes, stable ties and missing tax apart from zero");
 }
 
-import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickHistoryPeriods,quickHistoryShifts,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
+import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview,quickHistoryOrigin,quickHistoryPayment,quickHistoryError,quickHistoryMonth,quickHistoryPeriods,quickHistoryShifts,quickRevisionData,quickRevisionPayment,quickRevisionBalanceError,quickDraftReviewError,quickReviewHolds,quickReviewStops,revisionDescriptionError,reportRow} from "../static/erp/ledger.js";
 {
   const book={id:"b",name:"본사 금고",balance:"10000",opening_date:"2026-01-01"};
   const source={id:"s",quick_entry:true,quick_editable:true,state:"draft",author:5,kind:"sale",trade_date:"2026-12-30",
@@ -1525,7 +1525,25 @@ import {quickHistoryItem,quickItemBreakdown,quickHistoryStock,quickPrivateReview
     assert.match(hold({...credit,...change}),match);
     assert.ok(inspect({...credit,...change}));
   }
+  assert.match(hold({...credit,manual_group:"m",voucher_ref:"M"}),/전체 품목/);
+  assert.match(hold({...credit,manual_group:"m"}),/함께 입력/);
   console.log("PASS quick review holds separate closed, linked and unverifiable drafts before fresh individual review");
+  const visible=["draft","posted","draft","draft","draft","reversed","draft"].map((status,i)=>
+    ({entry:{id:"row"+i,reference:"same"},status}));
+  const holds=new Map([["row1","skip"],["row3","장부"],["row2","마감"],["row6","마감"],["absent","skip"]]);
+  const stops=quickReviewStops(visible,holds);
+  assert.deepEqual(stops.candidates,[0,4]);
+  assert.deepEqual(stops.choices,[["보류 전체",[2,3,6]],["마감",[2,6]],["장부",[3]]]);
+  assert.equal(stops.next("row2"),4);
+  assert.equal(stops.next("row4"),0);
+  assert.equal(stops.next("row5",stops.choices[0][1]),6);
+  assert.equal(stops.next("row3",stops.choices[1][1]),6);
+  assert.equal(stops.next("row6",stops.choices[1][1]),2);
+  assert.equal(stops.next("absent",stops.choices[2][1]),3);
+  assert.deepEqual(quickReviewStops([visible[2],visible[6]],holds).choices,[["마감",[0,1]]]);
+  assert.equal(quickReviewStops([visible[2]],holds).next("row2"),undefined);
+  assert.deepEqual(quickReviewStops([],holds).choices,[]);
+  console.log("PASS quick review jumps follow visible draft order across held reasons without merging same-reference lines");
   assert.equal(inspect(),"");
   for(const gross of [3257,0,null]){
     const entry={...credit,gross};
