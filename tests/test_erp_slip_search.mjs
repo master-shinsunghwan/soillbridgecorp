@@ -522,6 +522,14 @@ import {shipmentRegistration,shipmentDateWarning,shipmentSourceWarning,fileDraft
   assert.match(reapply.warning(sale),/취소한/);
   assert.equal(reapply.warning(reapply.min),"");
   assert.match(reg([{...reversal,reversed_on:null}]).warning(sale),/취소일/);
+  for(const reversed_on of ["2026-12-19","2026-12-24",null])
+    assert.match(reg([{...reversal,reversed_on}]).issue,/취소일/);
+  assert.equal(reapply.issue,"");
+  const snapshot={asOf:"2026-12-22T15:00:00Z",finance:{entries:[],closedPeriods:[]}};
+  for(const moved_on of ["0001-01-01","9999-12-31","2026-12-24","2026-02-29"])
+    assert.match(shipmentRegistration(snapshot,"S",{...move,moved_on}).issue,/출고일/);
+  assert.match(tradeDateReview([],"S","sale",sale,reapply.min,false,move).warning,/취소일 2026-12-22/);
+  assert.equal(tradeDateReview([],"S","sale",reapply.min,reapply.min,false,move).warning,"");
   console.log("PASS sale registration uses server day and exact shipment reversal and closing limits");
   console.log("PASS shipment sale date needs a known shipping day and validated closing periods");
 }
@@ -6472,6 +6480,11 @@ import {continuedMovementDefaults} from "../static/erp/ledger.js";
   assert.equal(choose(today,later).value,later);
   assert.match(choose(today,later).text,/원매출일/);
   assert.equal(choose(later,later).value,today);
+  const relink=movementDateChoice(ship,today,later,today);
+  assert.equal(relink.value,later);
+  assert.match(relink.text,/출고일 2026-12-21 · 기존 전표 취소일 2026-12-23/);
+  assert.equal(relink.label,"기존 전표 취소일 적용");
+  assert.equal(movementDateChoice(ship,later,later,today).value,today);
   assert.equal(choose(today,today).value,"");
   assert.equal(choose("", "2026-12-25").value,"");
   assert.equal(movementDateChoice({...ship,moved_on:"2026-02-29"},today,original,today),null);
@@ -6480,6 +6493,8 @@ import {continuedMovementDefaults} from "../static/erp/ledger.js";
   const hint=(move,date,min=original,party="S",kind="sale")=>
     movementDateChoice(move,date,min,today,closed,party,kind);
   assert.equal(hint(ship,today).value,"");
+  assert.equal(hint(ship,today,later).value,"");
+  assert.match(hint(ship,today,later).text,/취소일.*마감/);
   assert.match(hint(ship,today).text,/정산 마감/);
   assert.equal(hint(ship,original).value,today);
   assert.equal(hint(recovery,today,later,"S","sale_return").value,"");

@@ -1540,13 +1540,14 @@ export function movementDateChoice(move,date,min,today,periods,party,kind){
   const earliest=day>min?day:min;
   if(date===day&&day===today&&min<=day)return null;
   const later=earliest>day;
-  const text=label+" "+day+(later?" · 원매출일 "+earliest+"부터 입력 가능":
+  const lowerLabel=move.operation==="ship"?"기존 전표 취소일":"원매출일";
+  const text=label+" "+day+(later?" · "+lowerLabel+" "+earliest+"부터 입력 가능":
     date&&date!==day?" · 거래일과 다릅니다.":"");
   if(earliest>today||date===earliest&&earliest===today)return {text,label:"",value:""};
   const value=date===earliest?today:earliest;
   if(closedTradePeriod(periods,party,kind,value))
     return {text:text+" · "+value+" 정산 마감으로 적용 불가",label:"",value:""};
-  return {text,label:(date===earliest?"오늘":later?"원매출일":label)+" 적용",value};
+  return {text,label:(date===earliest?"오늘":later?lowerLabel:label)+" 적용",value};
 }
 export function closedTradePeriod(periods,party,kind,day){
   const side=kind?.replace(/_return$/,"");
@@ -1639,10 +1640,11 @@ export function rejectedTradeDay(error,data,entries){
     return {party,side,start:data.date,end:data.date,rejected:true};
 }
 
-export function tradeDateReview(periods,party,kind,day,min,reversal=false){
+export function tradeDateReview(periods,party,kind,day,min,reversal=false,shipment=null){
   if(min&&tradeWeekday(day)&&day<min){
     const label=reversal?"취소일은 원전표 거래일 ":kind?.endsWith("_return")?
-      "원거래와 회수 일자를 확인하세요. ":"출고일을 확인하세요. ";
+      "원거래와 회수 일자를 확인하세요. ":shipment&&min>shipment.moved_on?
+      "기존 전표 취소일 ":"출고일을 확인하세요. ";
     return {warning:label+min+" 당일 또는 이후로 선택하세요."};
   }
   const period=closedTradePeriod(periods,party,kind,day);
@@ -13073,9 +13075,10 @@ export function shipmentRegistration(snapshot,party,move){
   let issue="";
   if(!today||!move?.action_id||!party||!Array.isArray(finance?.entries))
     issue="출고와 기준일을 확인하지 못했습니다. 다시 조회하세요.";
+  else if(!min||min==="0001-01-01"||min==="9999-12-31"||min>today)issue="출고일을 확인하지 못했습니다. 다시 조회하세요.";
   else for(const entry of finance.entries){
     if(entry.movement_id!==move.action_id||entry.state==="discarded"||!entry.reversal_id)continue;
-    if(!tradeWeekday(entry.reversed_on)){
+    if(!tradeWeekday(entry.reversed_on)||entry.reversed_on<shipped||entry.reversed_on>today){
       issue="기존 전표 취소일을 확인하지 못했습니다. 다시 조회하세요.";
       break;
     }
@@ -13089,7 +13092,7 @@ export function shipmentRegistration(snapshot,party,move){
     if(problem)return problem;
     return date<min?"기존 전표를 취소한 "+min+" 당일부터 다시 연결할 수 있습니다.":"";
   }
-  return {today,min,warning};
+  return {today,min,issue,warning};
 }
 
 export function shipmentDateWarning(periods,party,date,shipped){
@@ -13268,7 +13271,7 @@ function saleOrderLookup(db,api,context,snapshot,onRefresh,openShipment){
         if(editable()&&match&&!warning&&
             ["party_id","sku_id","quantity","moved_on","line_ref"].every(k=>match.move[k]===target[k])){
           modal.close();
-          openShipment(match.move,date);
+          openShipment(match.move,date,data);
           return;
         }
         render();
@@ -20211,7 +20214,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     form.elements.book.focus();
     if(sourceEntry&&recheckVouchers.has(sourceEntry))check.click();
   }
-  function bindPeriodCheck(reversal=null,refreshDateChoice=null){
+  function bindPeriodCheck(reversal=null,refreshDateChoice=null,shipment=null){
     const periodHint=form.querySelector("[data-closed-period]");
     if(!periodHint)return null;
     const f=form.elements;
@@ -20229,7 +20232,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(reversal)syncSlipWeekday(f.date);
       const review=tradeDateReview(entryPeriods(),
         reversal?.party_id??payload.party??f.party?.value,reversal?.kind??f.kind?.value,
-        f.date.value,f.date.min,!!reversal);
+        f.date.value,f.date.min,!!reversal,shipment);
       const {period}=review;
       const invalid=entryDateWarning(f.date.validity,f.date.max,reversal?"취소일":"거래일");
       const warning=returnHint&&!returnHint.hidden?"":
@@ -20623,7 +20626,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
         target.focus({preventScroll:true});
     };
   }
-  function openForm(op,{shipment,shipmentDay,source,favorite,original,copySnapshot,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,historyReport,fastEntry,statementCopy,previousDraft,continuedAuto}) {
+  function openForm(op,{shipment,shipmentDay,shipmentSnapshot,source,favorite,original,copySnapshot,selection,recoveryId,fromMoves,quickDay,quickPicker,dateNotice,historyReport,fastEntry,statementCopy,previousDraft,continuedAuto}) {
     if(op==="voucherSettle")return openVoucherSettlement();
     if(selected&&(op==="post"||op==="manualPost")){
       const group=selected.settlement_group?settlementRows(selected):
@@ -20767,6 +20770,9 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     const needsBook=op==="settle"||op==="add"&&isCash();
     const {historyDb,priceEntries,error:historyError}=tradeOpeningHistory(db,entries,!needsBook&&entrySnapshot);
     if(historyError)return missingSource(historyError);
+    // The order picker may have reloaded a reversal after the register opened.
+    const saleDates=shipment&&shipmentRegistration(shipmentSnapshot||db,shipment.party_id,shipment);
+    if(saleDates?.issue)return missingSource(saleDates.issue);
     // Date shortcuts, the numeric editor and native validity all read the
     // register's periods. Adopt the validated copy/F9 check, including reopen.
     if(historyDb!==db)db.finance.closedPeriods=historyDb.finance.closedPeriods;
@@ -20820,7 +20826,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
     let carried=!!lastDay;
     const dateLabel=copying?"복사 일자":"거래일";
     const date=slipDateField(dateLabel,
-      statementCopy?kstDate():shipmentDay||shipment?.moved_on||fromMoves?.day||quickDay||selection?.ledgerDay||journalDay||lastDay||kstDate());
+      statementCopy?kstDate():shipmentDay||saleDates?.min||fromMoves?.day||quickDay||selection?.ledgerDay||journalDay||lastDay||kstDate());
     const code=requestKey();
     payload={op:draft?"draft":op==="book"?"cash_book":op,request:code,actor:db.actor};
     if(draft&&quickDay)payload.quickEntry=true;
@@ -21802,7 +21808,8 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       }
       form.elements.qty.readOnly=true;
       form.elements.qty.tabIndex=-1;
-      form.elements.date.min=shipment.moved_on;
+      form.elements.date.min=saleDates.min;
+      form.elements.date.max=saleDates.today;
     }
     if(recoveries.length){
       const f=form.elements;
@@ -22081,7 +22088,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(recentId)Object.assign(terms.current,{recentId,recentPair:withQuantity});
       terms.notice.hidden=true;
     }
-    let linkSnapshot=historyDb,returnReview;
+    let linkSnapshot=shipmentSnapshot||historyDb,returnReview;
     const latestReturns=()=>returnReview??=draftReturnReview(linkSnapshot.finance);
     const linkedReturnNote=row=>linkSnapshot&&row.balju_line&&!row.movement_id?latestReturns().linked(row):"";
     function priceIssue(row){
@@ -22355,7 +22362,7 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       change.hidden=!choice?.value;
       change.textContent=choice?.label||"";
     };
-    const updatePeriod=bindPeriodCheck(op==="reverse"?r:null,refreshDateChoice);
+    const updatePeriod=bindPeriodCheck(op==="reverse"?r:null,refreshDateChoice,shipment);
     const cashDateHint=form.querySelector("[data-cash-date]");
     const partyHint=form.querySelector("[data-entry-party]");
     const scopedParty=partyHint&&regular?db.parties.find(p=>p.id===scope):null;
@@ -22582,8 +22589,13 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       if(source?.side==="sale"&&db.permissions.includes("erp_view")&&
           (!fresh.permissions.includes("erp_view")||!shipmentRowsMatch(fresh)))return shipmentRowsWarning;
       if(shipment){
-        const error=shipmentRefreshError(db,fresh,shipment);
+        const dates=shipmentRegistration(fresh,party,shipment);
+        const error=shipmentRefreshError(db,fresh,shipment)||dates.issue;
         if(error)return error;
+        const date=form.elements.date;
+        if(dates.min<date.min||dates.today<date.max)return "출고의 취소 이력 또는 기준일을 다시 확인하세요.";
+        date.min=dates.min;
+        date.max=dates.today;
       }
       // Refresh duplicate and date checks together. Keep the selected order and price basis.
       replaceLinkSnapshot(fresh);
@@ -23521,10 +23533,10 @@ export function ledgerUI({refresh,api,navigate,openParty,showJournalDraft,onLedg
       orders.onclick=()=>{
         const fields=form.elements;
         saleOrderLookup(db,api,context,linkData(fields.party.value,fields.sku.value),
-          fresh=>syncTradeLookup(orders,fresh),movementEntry?null:(shipment,day)=>{
+          fresh=>syncTradeLookup(orders,fresh),movementEntry?null:(shipment,day,shipmentSnapshot)=>{
             if(!context()?.empty)return;
             dialog.close();
-            openForm("add",{shipment,shipmentDay:day});
+            openForm("add",{shipment,shipmentDay:day,shipmentSnapshot});
           });
       };
     }
