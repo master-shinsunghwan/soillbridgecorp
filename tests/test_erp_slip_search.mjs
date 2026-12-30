@@ -6005,6 +6005,26 @@ import {recentStockRows,recentStockSelection} from "../static/erp/ledger.js";
   }
   console.log("PASS recent movements isolate physical changes by exact SKU and party, with only verified posted prices");
 }
+import {recentStockKey,recentStockPreferences} from "../static/erp/ledger.js";
+{
+  const first=recentStockKey(7,"sale");
+  assert.ok(first);
+  assert.notEqual(first,recentBookKey(7,"sale"));
+  assert.notEqual(first,recentStockKey(7,"purchase"));
+  assert.notEqual(first,recentStockKey(8,"sale"));
+  for(const actor of [0,-1,1.5,"7",undefined,NaN])assert.equal(recentStockKey(actor,"sale"),null);
+  for(const kind of ["sale_return","payment","",null])assert.equal(recentStockKey(7,kind),null);
+  for(const limit of [1,10,500]){
+    assert.deepEqual(recentStockPreferences({book:"all",limit,scope:"losses",party:"s",warehouse:"w",price:2961}),
+      {book:"all",limit});
+  }
+  for(const limit of [null,0,-1,true,1.5,501,NaN,Infinity,"17","1e2"]){
+    assert.deepEqual(recentStockPreferences({book:"unknown",limit}),{book:"current",limit:10});
+  }
+  assert.deepEqual(recentStockPreferences(null),{book:"current",limit:10});
+  assert.deepEqual(recentStockPreferences({book:"current",limit:42}),{book:"current",limit:42});
+  console.log("PASS recent stock preferences isolate accounts and trade directions and contain only a scope and valid count");
+}
 {
   const db={finance:{},permissions:["erp_finance_write"],parties:[{id:"s",name:"유통"},{id:"p",name:"유통"}]};
   const v=Object.freeze({moveParty:"p",from:"2026-12-17",to:"2026-12-17",id:"movement-id",exactStock:"sku1",

@@ -317,6 +317,16 @@ export function recentStockSelection(rows,{party,warehouse,scope}){
       scope==="transfer"&&["transfer","transfer_in"].includes(r.operation)));
 }
 
+export function recentStockKey(actor,kind){
+  return Number.isSafeInteger(actor)&&actor>0&&trades.includes(kind)?"erp.recentStock."+actor+"."+kind:null;
+}
+
+export function recentStockPreferences(saved){
+  const count=saved?.limit;
+  return {book:saved?.book==="all"?"all":"current",
+    limit:Number.isInteger(count)&&count>=1&&count<=500?count:10};
+}
+
 function openRecentStock(db,api,form){
   if($("recentStock")?.open)return;
   $("recentStock")?.remove();
@@ -336,22 +346,52 @@ function openRecentStock(db,api,form){
       <label>창고<select name="warehouse"><option value="">전체 창고</option></select></label>
       <label>자료수<input type="number" min="1" max="500" value="10" required inputmode="numeric"></label>
     </section>
-    <p role="status"></p>
+    <p><span role="status"></span> <button type="button" data-show-all hidden>이번만 전체 거래처 보기</button>
+      <small data-preference></small></p>
     <div class="recentRows"><table><thead><tr><th>일시 (한국)</th><th>구분</th><th>창고</th><th>실물 증감</th>
       <th>원전표 단가</th><th>거래처번호</th><th>거래처명</th></tr></thead><tbody></tbody></table></div>
     <div class="buttons"><small>전체 최근 수불 500건 안에서 조회합니다. 단가는 직접 연결된 유효한 확정 전표만 표시합니다.</small>
       <button type="button" data-reload>다시 조회</button><button type="button" data-close>닫기</button></div>`;
   const [book,scope,warehouse]=modal.querySelectorAll("select"),limit=modal.querySelector("input");
   const status=modal.querySelector("[role=status]"),body=modal.querySelector("tbody"),reload=modal.querySelector("[data-reload]");
+  const key=recentStockKey(db.actor,kind),notice=modal.querySelector("[data-preference]");
+  const showAll=modal.querySelector("[data-show-all]");
+  let saved,temporary=false,editingLimit=false;
+  const unavailable=" · 설정을 저장할 수 없어 이번 창에만 적용합니다.";
+  if(key)try{saved=JSON.parse(localStorage.getItem(key));}catch{}
+  const preferences=recentStockPreferences(saved);
+  book.value=preferences.book;
+  limit.value=preferences.limit;
+  const validLimit=()=>limit.validity.valid&&Number.isInteger(limit.valueAsNumber);
+  function remember(){
+    if(!key||!rows){notice.textContent=unavailable;return;}
+    try{
+      localStorage.setItem(key,JSON.stringify(preferences));
+      notice.textContent="";
+    }catch{notice.textContent=unavailable;}
+  }
+  function commitLimit(){
+    if(!editingLimit)return;
+    editingLimit=false;
+    if(validLimit()){
+      preferences.limit=limit.valueAsNumber;
+      remember();
+    }
+  }
   let rows=null,previousWarehouse="";
   function render(){
     body.replaceChildren();
+    showAll.hidden=true;
     if(!rows)return;
-    if(!limit.validity.valid){status.textContent="자료수는 1~500 사이의 정수로 입력하세요.";return;}
-    const matches=recentStockSelection(rows,{party:book.value==="current"?party:"",warehouse:warehouse.value,scope:scope.value});
+    if(!validLimit()){status.textContent="자료수는 1~500 사이의 정수로 입력하세요.";return;}
+    const filters={warehouse:warehouse.value,scope:scope.value};
+    const current=book.value==="current";
+    const matches=recentStockSelection(rows,{...filters,party:current?party:""});
+    showAll.hidden=!current||matches.length>0||!recentStockSelection(rows,filters).length;
     const visible=matches.slice(0,limit.valueAsNumber);
-    status.textContent=matches.length?"조건 일치 "+matches.length+"건 중 최근 "+visible.length+"건":
-      "조건에 맞는 실물 증감이 없습니다. 전체 거래처 또는 다른 구분을 선택하세요.";
+    status.textContent=(temporary?"이번만 전체 거래처 · ":"")+(matches.length?
+      "조건 일치 "+matches.length+"건 중 최근 "+visible.length+"건":
+      (current?"현거래처에 ":"")+"조건에 맞는 실물 증감이 없습니다.");
     const labels={ship:"출고",return:"반품 입고",receive:"입고",loss:"분실",dispose:"폐기",
       transfer:"이동 출고",transfer_in:"이동 입고",post:"전표 확정",reverse:"전표 취소",opening_adjust:"기초재고 수정"};
     body.innerHTML=visible.map(r=>{
@@ -370,8 +410,9 @@ function openRecentStock(db,api,form){
     reload.disabled=true;
     rows=null;
     body.replaceChildren();
+    showAll.hidden=true;
     if(!warehouse.disabled)previousWarehouse=warehouse.value;
-    warehouse.disabled=true;
+    book.disabled=scope.disabled=limit.disabled=warehouse.disabled=true;
     warehouse.replaceChildren(new Option("전체 창고",""));
     status.textContent="수불 내역을 조회하고 있습니다.";
     try{
@@ -386,16 +427,36 @@ function openRecentStock(db,api,form){
       if(previousWarehouse&&!rows.some(r=>r.warehouse===previousWarehouse))
         warehouse.add(new Option(previousWarehouse+" · 내역 없음",previousWarehouse));
       warehouse.value=previousWarehouse;
-      warehouse.disabled=false;
+      book.disabled=scope.disabled=limit.disabled=warehouse.disabled=false;
       render();
     }catch{
       status.textContent="수불 내역을 불러오지 못했습니다. 다시 조회하세요.";
     }finally{reload.disabled=false;}
   }
-  modal.oninput=render;
+  modal.oninput=e=>{
+    if(e.target===limit)editingLimit=true;
+    if(e.target===book)temporary=false;
+    render();
+  };
+  limit.onchange=commitLimit;
+  book.onchange=()=>{
+    if(!rows)return;
+    temporary=false;
+    preferences.book=book.value==="all"?"all":"current";
+    remember();
+    render();
+  };
+  // No matches never widens the saved scope without an explicit choice.
+  showAll.onclick=()=>{
+    if(!rows||showAll.hidden)return;
+    temporary=true;
+    book.value="all";
+    render();
+    book.focus();
+  };
   reload.onclick=read;
   modal.querySelector("[data-close]").onclick=()=>modal.close();
-  modal.onclose=()=>modal.remove();
+  modal.onclose=()=>{commitLimit();modal.remove();};
   document.body.append(modal);
   modal.showModal();
   read();
